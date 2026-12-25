@@ -1,6 +1,8 @@
 #include "adapter/pet_language.h"
 
 #include "adapter/pet_script.h"
+#include "adapter/runtime.h"
+#include "adapter/statics.h"
 #include "compiler/syntax/token.h"
 
 #ifdef TOOLS_ENABLED
@@ -18,6 +20,12 @@ using namespace godot;
 namespace petrichor {
 
 PetLanguage *PetLanguage::singleton = nullptr;
+
+// The scene tree is gone, and the engine is still there (main/main.cpp:5312-5349; 6b1d992).
+void PetLanguage::_finish() {
+	clear_statics(Runtime::get().project()); // While their scripts are there, whose code can run with it.
+	PetScript::finish();
+}
 
 PackedStringArray PetLanguage::_get_reserved_words() const {
 #define PETRICHOR_WORD(m_name, m_text) m_text,

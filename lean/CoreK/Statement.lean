@@ -18,6 +18,29 @@ theorem would not show a mistake that `check` made there:
 
 CoreK/Check.lean lists who keeps each clause of §8.2.3, those that no rule looks at
 too.
+
+## What the theorems ask of a reference with a binding
+
+A call through a slot goes by the class of the receiver's binding, which the value says
+(`Value.bound`). So the arguments, the slots and the host's answers have to say it
+truly. `Program.isOf` is what "a value of type `C`" means there:
+
+- The class is one of the program, and is `C` or stands below it. Whoever makes a
+  reference has looked: the adapter when it lets an object in (§6.1.2), and a request that
+  answers with one by its declared type.
+- An object is `RefCounted` only where references of the class carry a holding. A script
+  whose native root is `Object` can be put on a `RefCounted` object. Its class then has the
+  row that releases it (Σ⑤), and carries one.
+- No slot that is seen through the class is open. That is no wish about the source. The
+  only way to a binding is the entry of the class's row `class.attach`, and `checkWhole`
+  refuses a program that has the row and leaves a slot open (`filled_of_objects`). An
+  abstract class has no such row, also where it leaves nothing open, and where the unit
+  says which classes are abstract, `checkWhole` compares.
+
+A reference may also not say its class. Then it is of those types only that no slot is
+seen through, so a program without slots asks of its references what it always did.
+That a class is one of the program means the whole one: an object of another domain that
+has a script of the same name is none.
 -/
 import CoreK.Semantics
 

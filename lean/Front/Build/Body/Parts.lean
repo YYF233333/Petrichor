@@ -69,17 +69,40 @@ end
 
 mutual
 
-/-- Each operation gets operands of the types that it takes, and each choice two values of its own type. -/
+/-- Each operation gets operands of the types that it takes, each choice two values of its own type, and what is asked of an
+object, an object. -/
 def Exp.holds : Exp → Bool
-  | .const .. | .var .. | .member .. => true
+  | .const .. | .var .. | .self .. => true
+  | .read _ x _ => Cell.holds x
   | .op _ o es => es.map Exp.type == o.wants && holdsAll es
-  | .call _ _ es _ => holdsAll es
+  | .call _ to es _ => Target.holds to && holdsAll es
+  | .new _ _ es xs _ => holdsAll es && holdsGiven xs
   | .pick c a b t => c.type == .builtin .bool && a.type == t && b.type == t && Exp.holds c && Exp.holds a && Exp.holds b
-  | .shown t e => t.peel.1 ≤ e.type.peel.1 && Exp.holds e
+  | .shown t e => layers (e.type.peel.1 - t.peel.1) t == e.type && Exp.holds e
+  | .after a b => Exp.holds a && Exp.holds b
+
+def Recv.holds : Recv → Bool
+  | .self => true
+  | .on e => Builtin.Host.isObject e.type && Exp.holds e
+
+def Target.holds : Target → Bool
+  | .dispatch on .. | .chosen on .. => Recv.holds on
+  | .super .. | .static .. => true
+
+def Cell.holds : Cell → Bool
+  | .of on _ => Recv.holds on
+  | .static .. | .backing .. | .autoload _ | .singleton _ => true
+
+def Given.holds : Given → Bool
+  | .mk _ _ e => Exp.holds e
 
 def holdsAll : List Exp → Bool
   | [] => true
   | e :: es => Exp.holds e && holdsAll es
+
+def holdsGiven : List Given → Bool
+  | [] => true
+  | x :: xs => Given.holds x && holdsGiven xs
 
 end
 

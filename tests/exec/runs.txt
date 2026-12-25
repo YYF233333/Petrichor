@@ -12,9 +12,10 @@
 #                            empty), as the host may change any slot meanwhile
 #   expect EVENTS => EXIT    the events and the exit, as lean/MainE.lean shows them
 #   exit EXIT                the exit alone, as lean/Main.lean shows it
-# Values: 5, true, obj9, obj9@2 (object 9 with binding 2), ref9 (the same for a
-# RefCounted object, whose id has its top bit set), #7 (task 7), fault4, reason2,
-# ticket7, site, Empty, Full(V),
+# Values: 5, true, obj9, obj9@2 (object 9 with binding 2), obj9@2:script.C (the
+# same where a call through a slot asks for the class of the binding), ref9 (the
+# same for a RefCounted object, whose id has its top bit set), #7 (task 7),
+# fault4, reason2, ticket7, site, Empty, Full(V),
 # sync0 and run1 (contexts). A value with parts is written without blanks:
 # () and (ref1,5) for a tuple, record or struct, None and Some(ref1) for a T?,
 # LEFT and Give(ref1,3) for an enum. A float is its bits: 0x3ff8000000000000 is 1.5.
@@ -28,8 +29,11 @@
 # cannot enter, and those on floats and values with parts (exec/k/products.k,
 # exec/k/sums.k, exec/k/floats.k and exec/k/forms, from tests/exec/e); the
 # build checks each expectation against Lean's semantics (corek-trace). Left
-# out: the cases whose host answers outside Σ (tests/core-e/wrongtype.e) and
-# the runs of programs that admission rejects; the executor assumes both away.
+# out: the cases whose host answers outside Σ (tests/core-e/wrongtype.e) or
+# gives an object of a class that the program does not have (by-class.e), and
+# the runs of programs that admission rejects; the executor assumes these away.
+# Those of shared-copy.e too, whose arrays and vectors no value here can be:
+# property.e has the same calls on a held object and a number.
 
 case exec/k/lowered/merge-move.k f true
 reply 0 ref9
@@ -1324,3 +1328,132 @@ store cell[Item][ref9]=Some(ref1)
 reply 0 ref1 ; cell[int][ref1]=4
 reply 0
 expect load cell[Item][ref9]=Full(Some(ref1)); value.copy[Item](ref1); load cell[int][ref1]=Full(4); release(ref1) => ok(5) gives []
+
+# tests/core-e/dispatch.e, `d.hit() + d.hit(3)` on an Enemy known as its interface
+# (tests/core-e/pending/dispatch.pet): 10 less the method's own default, 1, is 9, less 3
+# is 6, and 9 + 6 is 15 (spec §3.3 point 1).
+case exec/k/lowered/dispatch.k script.A.func.strike sync0 obj1@1:script.A.Enemy
+store rt.binding_live.script.Shared.Damageable[obj1@1:script.A.Enemy]=true
+store rt.binding_live.script.A.Enemy[obj1@1:script.A.Enemy]=true
+store rt.depth[]=0
+store member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=10
+reply 0
+expect load member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=Full(10); swap member.script.A.Enemy.hp[obj1@1:script.A.Enemy]:9<-Full(10); load member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=Full(9); load member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=Full(9); swap member.script.A.Enemy.hp[obj1@1:script.A.Enemy]:6<-Full(9); load member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=Full(6); value.drop[script.Shared.Damageable](obj1@1:script.A.Enemy) => ok(15) gives []
+
+case exec/k/lowered/dispatch.k script.A.func.strike sync0 obj1@1:script.A.Enemy
+store rt.binding_live.script.Shared.Damageable[obj1@1:script.A.Enemy]=false
+store rt.binding_live.script.A.Enemy[obj1@1:script.A.Enemy]=false
+store rt.depth[]=0
+store member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=10
+reply 0 fault3
+reply 0
+expect rt.fail.BindingTerminated(site); value.drop[script.Shared.Damageable](obj1@1:script.A.Enemy) => fault(fault3) gives []
+
+# tests/core-e/by-class.e: one body, and objects of several classes (spec §2.6.3 point 2).
+# Base.hurt gives n and Sub.hurt ten times what Base's gives. Low has none of its own.
+# twice: self.hurt(n) + self.hurt(1).
+case exec/k/lowered/by-class.k script.Base.func.twice sync0 obj1@1:script.Base 4
+store rt.binding_live.script.Base[obj1@1:script.Base]=true
+store rt.depth[]=0
+expect  => ok(5) gives []
+
+case exec/k/lowered/by-class.k script.Base.func.twice sync0 obj1@1:script.Sub 4
+store rt.binding_live.script.Base[obj1@1:script.Sub]=true
+store rt.depth[]=0
+expect  => ok(50) gives []
+
+case exec/k/lowered/by-class.k script.Base.func.twice sync0 obj1@1:script.Low 4
+store rt.binding_live.script.Base[obj1@1:script.Low]=true
+store rt.depth[]=0
+expect  => ok(50) gives []
+
+# strike: d.hurt(n) of an interface, which Kept has too, a RefCounted class with another base.
+case exec/k/lowered/by-class.k script.A.func.strike sync0 obj1@1:script.Base 4
+store rt.binding_live.script.Hit[obj1@1:script.Base]=true
+store rt.depth[]=0
+reply 0
+expect value.drop[script.Hit](obj1@1:script.Base) => ok(4) gives []
+
+case exec/k/lowered/by-class.k script.A.func.strike sync0 obj1@1:script.Low 4
+store rt.binding_live.script.Hit[obj1@1:script.Low]=true
+store rt.depth[]=0
+reply 0
+expect value.drop[script.Hit](obj1@1:script.Low) => ok(40) gives []
+
+case exec/k/lowered/by-class.k script.A.func.strike sync0 ref1@1:script.Kept 4
+store rt.binding_live.script.Hit[ref1@1:script.Kept]=true
+store rt.depth[]=0
+reply 0
+reply 0
+expect test.note(4); value.drop[script.Hit](ref1@1:script.Kept) => ok(-4) gives []
+
+# The binding is checked before the depth, and each at the call (spec §4.2.2 point 2, §4.1.3 point 2).
+case exec/k/lowered/by-class.k script.Base.func.twice sync0 obj1@1:script.Sub 4
+store rt.binding_live.script.Base[obj1@1:script.Sub]=false
+store rt.depth[]=1024
+reply 0 fault3
+expect rt.fail.BindingTerminated(site) => fault(fault3) gives []
+
+case exec/k/lowered/by-class.k script.Base.func.twice sync0 obj1@1:script.Sub 4
+store rt.binding_live.script.Base[obj1@1:script.Sub]=true
+store rt.depth[]=1024
+reply 0 fault8
+expect rt.fail.CallDepth(site) => fault(fault8) gives []
+
+case exec/k/lowered/by-class.k script.A.func.strike sync0 ref1@1:script.Kept 4
+store rt.binding_live.script.Hit[ref1@1:script.Kept]=false
+store rt.depth[]=0
+reply 0 fault3
+reply 0
+expect rt.fail.BindingTerminated(site); value.drop[script.Hit](ref1@1:script.Kept) => fault(fault3) gives []
+
+# again: d.hurt(n) + d.hurt(1). The script goes while the first call runs, which ends as it does.
+case exec/k/lowered/by-class.k script.A.func.again sync0 ref1@1:script.Kept 4
+store rt.binding_live.script.Hit[ref1@1:script.Kept]=true
+store rt.depth[]=0
+reply 0 ; rt.binding_live.script.Hit[ref1@1:script.Kept]=false rt.depth[]=0
+reply 0 fault3
+reply 0
+expect test.note(4); rt.fail.BindingTerminated(site); value.drop[script.Hit](ref1@1:script.Kept) => fault(fault3) gives []
+
+# tests/core-e/property.e: `x.points.append(next())` on a property known from an interface
+# (spec §4.3.2 point 3; tests/core-e/pending/shared-copy.pet, and results.txt beside it).
+# Plain's is a variable, so its object is read before next() and the setter does not run.
+case exec/k/lowered/property.k script.A.func.add sync0 obj1@1:script.Plain
+store member.script.Plain.points[obj1@1:script.Plain]=ref7
+store static.script.A.made[]=0
+store rt.binding_live.script.Path[obj1@1:script.Plain]=true
+store rt.binding_live.script.Plain[obj1@1:script.Plain]=true
+store rt.shares.script.Path.self.points.get[obj1@1:script.Plain]=true
+store rt.depth[]=0
+reply 0 ref7 ; static.script.A.made[]=0 rt.depth[]=0
+reply 0 true
+reply 0
+reply 0
+expect load rt.shares.script.Path.self.points.get[obj1@1:script.Plain]=Full(true); load member.script.Plain.points[obj1@1:script.Plain]=Full(ref7); value.copy[Points](ref7); load static.script.A.made[]=Full(0); swap static.script.A.made[]:1<-Full(0); load static.script.A.made[]=Full(1); test.push(ref7, 1); value.drop[Points](ref7); value.drop[script.Path](obj1@1:script.Plain) => ok() gives []
+
+# Line's is the engine's: next() runs first, then the getter, and the setter takes the changed copy.
+case exec/k/lowered/property.k script.A.func.add sync0 obj1@1:script.Line
+store static.script.A.made[]=0
+store rt.binding_live.script.Path[obj1@1:script.Line]=true
+store rt.shares.script.Path.self.points.get[obj1@1:script.Line]=false
+store rt.depth[]=0
+reply 0 ref8 ; rt.binding_live.script.Path[obj1@1:script.Line]=true rt.depth[]=0
+reply 0 true ; rt.binding_live.script.Path[obj1@1:script.Line]=true rt.depth[]=0
+reply 0
+reply 0
+reply 0
+expect load rt.shares.script.Path.self.points.get[obj1@1:script.Line]=Full(false); load static.script.A.made[]=Full(0); swap static.script.A.made[]:1<-Full(0); load static.script.A.made[]=Full(1); test.line_points(obj1@1:script.Line); test.push(ref8, 1); test.set_line_points(obj1@1:script.Line, ref8); value.drop[Points](ref8); value.drop[script.Path](obj1@1:script.Line) => ok() gives []
+
+# The script goes while the getter runs, so the setter is not entered: the caller still holds the copy.
+case exec/k/lowered/property.k script.A.func.add sync0 obj1@1:script.Line
+store static.script.A.made[]=0
+store rt.binding_live.script.Path[obj1@1:script.Line]=true
+store rt.shares.script.Path.self.points.get[obj1@1:script.Line]=false
+store rt.depth[]=0
+reply 0 ref8 ; rt.binding_live.script.Path[obj1@1:script.Line]=false rt.depth[]=0
+reply 0 true ; rt.binding_live.script.Path[obj1@1:script.Line]=false rt.depth[]=0
+reply 0 fault3
+reply 0
+reply 0
+expect load rt.shares.script.Path.self.points.get[obj1@1:script.Line]=Full(false); load static.script.A.made[]=Full(0); swap static.script.A.made[]:1<-Full(0); load static.script.A.made[]=Full(1); test.line_points(obj1@1:script.Line); test.push(ref8, 1); rt.fail.BindingTerminated(site); value.drop[Points](ref8); value.drop[script.Path](obj1@1:script.Line) => fault(fault3) gives []

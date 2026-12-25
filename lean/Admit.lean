@@ -13,5 +13,5 @@ def admit (text : ByteArray) : Except String ByteArray := do
   let some s := String.fromUTF8? text | throw "the text is not UTF-8"
   let k ← CoreE.lowerChecked (← CoreE.parse s)
   match check k with
-  | .ok () => KArtifact.encode k true
+  | .ok () => KArtifact.encode k .whole
   | .error v => throw s!"admission: {v.show}"

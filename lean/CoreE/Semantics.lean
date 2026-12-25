@@ -41,10 +41,13 @@ slot raises the error Σ③ names for the family in the same way. `view T`
 gives the same value; where `T` carries a holding, the operand's moves to
 the result, as with `Full`.
 
-`direct f` enters entry `f` (`Run`): the callee's frame takes the holdings of
-its owning inputs from the caller's, runs, and on an `ok` exit its results,
-with holdings on their owning positions, return to the caller; an error or a
-stop exits the caller in turn, as such replies of a request do.
+`direct f` enters entry `f`, and `dispatch k` the entry that implements slot `k`
+for the class of the receiver's binding (`Run`): the callee's frame takes the
+holdings of its owning inputs from the caller's, runs, and on an `ok` exit its
+results, with holdings on their owning positions, return to the caller; an error
+or a stop exits the caller in turn, as such replies of a request do. The caller
+goes by one contract alone, the entry's own or the slot's (`EProgram.callOf`):
+Σ sees to it that each entry that implements a slot keeps to the slot's.
 
 A wake from `await` checks the call key's precondition on the store it
 finds, as the resumed code counts a layer again; where it is false, the
@@ -194,6 +197,18 @@ def EProgram.releaseOf (p : EProgram) (t : TyId) : Option UInt32 :=
 /-- The request Σ⑤ marks as raising the program error `k`. -/
 def EProgram.failOf (p : EProgram) (k : String) : Option UInt32 :=
   (p.sigma.requests.findIdx? (·.fails == some k)).map UInt32.ofNat
+
+/-- The contract that the call `o` relies on: that of the entry it names, or of its slot. -/
+def EProgram.callOf (p : EProgram) : Op → Option Contract
+  | .direct f => (p.entries[f.toNat]?).bind fun e => p.sigma.contractOf e.name
+  | .via k => (p.sigma.contracts[k.toNat]?).filter (·.slot)
+  | _ => none
+
+/-- The entry that the call `o` on `vs` enters. -/
+def EProgram.entered (p : EProgram) (vs : List Value) : Op → Option Nat
+  | .direct f => some f.toNat
+  | .via k => ((p.callOf (.via k)).bind (p.sigma.selects · vs)).bind fun n => p.entries.findIdx? (·.name == n)
+  | _ => none
 
 /-- `Empty+content` of a storage family, as an id of the type table. -/
 def slotTy (p : Program) (s : UInt32) : TyId :=
@@ -538,7 +553,7 @@ def execE (st : State) (inp : Input) : Op → List EV → State
   | .borrow, [a] => { st with ctl := .ret [{ v := a.v }] }
   | .borrow, _ => st.stuck .badOp
   -- A frame alone cannot enter another entry; `stepP` does.
-  | .direct _, _ => st.stuck .badOp
+  | .direct _, _ | .via _, _ => st.stuck .badOp
   | .load s, args =>
     if !st.lends true args (List.range args.length) then st.stuck .dead else
     match st.store[slotKey s args]? with
@@ -661,15 +676,15 @@ def cleanE (st : State) (inp : Input) : List Nat → Next → State
         | none => st.stuck .badInput
       | _ => st.stuck .badInput
 
-/-- The first precondition of op `o` that is false of `args` now (Σ③, Σ⑤,
-`call direct`). -/
+/-- The first precondition of op `o` that is false of `args` now (Σ③, Σ⑤, a
+slot's, `call direct`). -/
 def failedPre (st : State) (o : Op) (args : List EV) : Option Pre :=
   let pres := match o with
     | .load s => ((p.sigma.storages[s.toNat]?).map Storage.pres).getD []
     | .swapIn s | .swapOut s => ((p.sigma.storages[s.toNat]?).map Storage.writePres).getD []
     | .row q => ((p.sigma.prims[q.toNat]?).map PrimDecl.pres).getD []
     | .ask r => ((p.sigma.requests[r.toNat]?).map Request.pres).getD []
-    | .direct f => p.sigma.callPresOf (contract p ((p.entries[f.toNat]?).getD default))
+    | .direct _ | .via _ => ((p.callOf o).map p.sigma.callPresOf).getD []
     | _ => []
   pres.find? fun pr => !pr.holds p.sigma st.store (args.map EV.v)
 
@@ -760,7 +775,13 @@ end
 
 /-! ## Calls -/
 
-/-- A caller suspended at `op[direct f]`: its entry and its state. -/
+/-- The call that a running frame is at, and its operands. -/
+def State.call? (st : State) : Option (Op × List EV) :=
+  match st.status, st.ctl with
+  | .run, .exec o args => if o.calls then some (o, args) else none
+  | _, _ => none
+
+/-- A caller suspended at a call: its entry and its state. -/
 structure Caller where
   entry : Nat
   st : State
@@ -779,39 +800,42 @@ variable (p : EProgram)
 
 def EProgram.entry (i : Nat) : EEntry := p.entries[i]?.getD default
 
-/-- `op[direct f](args)` from the top frame: `f` starts with the arguments,
-taking the holdings of its owning inputs from the caller. -/
-def callE (r : Run) (f : UInt32) (args : List EV) : Run :=
-  let callee := p.entry f.toNat
-  match takeAt r.top.held args (p.sigma.ownPos (contract p callee).inputs).toList with
-  | none => { r with top := r.top.stuck .unheld }
-  | some held =>
-    let inputs := (contract p callee).inputs
-    if !({ r.top with held } : State).lends false args
-        ((List.range args.length).filter fun j => p.sigma.isBorrow (inputs[j]?.getD noRef))
-    then { r with top := r.top.stuck .dead } else
-    { entry := f.toNat, top := startE p callee (args.map (·.v)) r.top.store,
-      calls := ⟨r.entry, { r.top with held, loans := [] }⟩ :: r.calls }
+/-- The call `o` on `args` from the top frame: the entry that it enters starts
+with the arguments, taking the holdings of the owning inputs from the caller. -/
+def callE (r : Run) (o : Op) (args : List EV) : Run :=
+  match p.callOf o, p.entered (args.map (·.v)) o with
+  | some c, some f =>
+    match takeAt r.top.held args (p.sigma.ownPos c.inputs).toList with
+    | none => { r with top := r.top.stuck .unheld }
+    | some held =>
+      if !({ r.top with held } : State).lends false args
+          ((List.range args.length).filter fun j => p.sigma.isBorrow (c.inputs[j]?.getD noRef))
+      then { r with top := r.top.stuck .dead } else
+      { entry := f, top := startE p (p.entry f) (args.map (·.v)) r.top.store,
+        calls := ⟨r.entry, { r.top with held, loans := [] }⟩ :: r.calls }
+  | _, _ => { r with top := r.top.stuck .noEntry }
 
-/-- The top frame, of entry `callee`, has exited by `k`: its caller resumes
-with the store as the callee left it. Results return with holdings on the
-owning positions of the callee's outputs; an error or a stop exits the
-caller. A callee hands nothing to the finisher. The `call` has an arm for
-each exit of the callee's contract, but none for stop where the caller runs
-only in sync(i) (§8.2.3 point 5): an exit without an arm, which only a
-context or an exit against the contracts brings, is stuck there. -/
-def returnE (callee : Nat) (cl : Caller) (rest : List Caller) (done : State) (k : ExitKind)
+/-- The contract that the caller goes by in the call it is suspended at. -/
+def Caller.contract (cl : Caller) : Contract := ((cl.st.call?).bind (p.callOf ·.1)).getD default
+
+/-- The callee has exited by `k`: its caller resumes with the store as the
+callee left it. Results return with holdings on the owning positions of the
+contract's outputs; an error or a stop exits the caller. A callee hands nothing
+to the finisher. The `call` has an arm for each exit of the contract, but none
+for stop where the caller runs only in sync(i) (§8.2.3 point 5): an exit
+without an arm, which only a context or an exit against the contracts brings,
+is stuck there. -/
+def returnE (cl : Caller) (rest : List Caller) (done : State) (k : ExitKind)
     (vals : List Value) (handed : List Value) : Run :=
   let e := p.entry cl.entry
   let st := { cl.st with store := done.store }
-  let armed := (contract p (p.entry callee)).exits.any (·.kind == k) &&
-    (k != .stop || (contract p e).ctxs.contains .run)
+  let armed := (cl.contract p).exits.any (·.kind == k) && (k != .stop || (contract p e).ctxs.contains .run)
   let top : State :=
     if !handed.isEmpty then st.stuck .leak else
     if !armed then st.stuck .noArm else
     match k, vals with
     | .ok, _ =>
-      let outs := (contract p (p.entry callee)).outputs
+      let outs := (cl.contract p).outputs
       let (st, evs) := acquireAll st { tag := "ok", payload := outs } (p.sigma.ownPos outs) vals
       checked p e st (.ret evs)
     | .fault, [f] => exitAll p e st .fault f
@@ -822,15 +846,15 @@ def returnE (callee : Nat) (cl : Caller) (rest : List Caller) (done : State) (k 
 /-- One step of a run. Entering a callee and returning from it are steps of
 their own, as Core-K's `call` and `end` are. -/
 def stepP (r : Run) (inp : Input) : Run :=
-  match r.top.status, r.top.ctl with
-  | .run, .exec (.direct f) args =>
-    match failedPre p r.top (.direct f) args with
+  match r.top.call? with
+  | some (o, args) =>
+    match failedPre p r.top o args with
     | some pr => { r with top := raise p r.top pr }
-    | none => callE p r f args
-  | _, _ =>
+    | none => callE p r o args
+  | none =>
     let top := stepE p (p.entry r.entry) r.top inp
     match top.status, r.calls with
-    | .done k vals _ handed, cl :: rest => returnE p r.entry cl rest top k vals handed
+    | .done k vals _ handed, cl :: rest => returnE p cl rest top k vals handed
     | _, _ => { r with top }
 
 /-- Entry `eid` called from outside with `vs`. -/

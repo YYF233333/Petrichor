@@ -624,8 +624,10 @@ private:
 			r_header.fields.push_back({ field.text, found });
 			if (field.text == "node_paths") {
 				texts_in(at, node_paths_);
-			} else if (field.text == "parent_id_path") {
-				numbers_in(at, parent_ids_);
+			} else if (field.text == "parent_id_path" || field.text == "owner_uid_path" || field.text == "from_uid_path" || field.text == "to_uid_path") {
+				std::vector<int32_t> &ids = id_paths_[field.text];
+				ids.clear(); // The last one of a name counts.
+				numbers_in(at, ids);
 			}
 		}
 		r_header.span.end = failed_ ? tokens_.at() : tokens_.next().span.end;
@@ -695,7 +697,7 @@ private:
 	void section() {
 		Header header;
 		node_paths_.clear();
-		parent_ids_.clear();
+		id_paths_.clear();
 		if (!read_header(header)) {
 			fail("the name of a section");
 			return;
@@ -755,7 +757,7 @@ private:
 		made.name = text_of(p_header, "name");
 		made.parent_path = text_of(p_header, "parent");
 		made.unique_id = number_of(p_header, "unique_id", 0);
-		made.parent_id_path = parent_ids_;
+		made.parent_id_path = id_paths_["parent_id_path"];
 		made.type = text_of(p_header, "type");
 		if (const Value *instance = field(p_header, "instance"); instance && instance->kind == ValueKind::ExtResource) {
 			made.instance = instance->text;
@@ -767,6 +769,7 @@ private:
 		}
 		made.instance_placeholder = text_of(p_header, "instance_placeholder");
 		made.owner_path = text_of(p_header, "owner");
+		made.owner_id_path = id_paths_["owner_uid_path"];
 		made.index = number_of(p_header, "index", -1);
 		made.span = p_header.span;
 		made.name_span = field(p_header, "name")->span;
@@ -794,6 +797,8 @@ private:
 		made.from = text_of(p_header, "from");
 		made.to = text_of(p_header, "to");
 		made.method = text_of(p_header, "method");
+		made.from_id_path = id_paths_["from_uid_path"];
+		made.to_id_path = id_paths_["to_uid_path"];
 		// Object::CONNECT_PERSIST
 		made.flags = uint32_t(number_of(p_header, "flags", 2));
 		made.unbinds = number_of(p_header, "unbinds", 0);
@@ -811,8 +816,9 @@ private:
 	Tokens tokens_;
 	std::shared_ptr<SceneModel> model_;
 	std::unordered_map<std::string, uint32_t> numbers_;
-	std::vector<std::string> node_paths_; // Of the header that was read last.
-	std::vector<int32_t> parent_ids_;
+	// Of the header that was read last, the paths of ids by their fields.
+	std::vector<std::string> node_paths_;
+	std::unordered_map<std::string, std::vector<int32_t>> id_paths_;
 	bool failed_ = false;
 };
 
@@ -820,6 +826,24 @@ private:
 
 std::shared_ptr<const SceneModel> read_text(SceneKey p_key, const base::SourceText &p_text) {
 	return TextReader(std::move(p_key), p_text).read();
+}
+
+std::vector<std::string> paths_in(std::string_view p_text) {
+	std::vector<std::string> found;
+	const auto ends = [](std::string_view p_path, std::string_view p_end) { return p_path.size() > p_end.size() && p_path.substr(p_path.size() - p_end.size()) == p_end; };
+	for (size_t at = p_text.find_first_of("\"'"); at != std::string_view::npos; at = p_text.find_first_of("\"'", at)) {
+		const char quote = p_text[at++];
+		const size_t end = p_text.find_first_of(quote == '"' ? "\"\n" : "'\n", at);
+		if (end == std::string_view::npos) {
+			break;
+		}
+		const std::string_view path = p_text.substr(at, end - at);
+		if (p_text[end] == quote && (path.substr(0, 6) == "uid://" || ends(path, ".tscn") || ends(path, ".scn") || ends(path, ".tres") || ends(path, ".res"))) {
+			found.emplace_back(path);
+		}
+		at = end + 1;
+	}
+	return found;
 }
 
 } // namespace petrichor::compiler::scene

@@ -33,7 +33,7 @@ private theorem lift_edge (kp : Program) (st : CoreK.State) (fr : CoreK.Frame)
     (more rest : List CoreK.Frame) (inp : Input) :
     NotDone (execEdge kp st fr more inp) →
       execEdge kp (appendStack st rest) fr (more ++ rest) inp = appendStack (execEdge kp st fr more inp) rest := by
-  dsimp only [execEdge, finish, appendStack]
+  dsimp only [execEdge, execCall, finish, appendStack]
   repeat' first | exact fun _ => rfl | exact lift_deliver kp st more rest _ _ _ _ | split
 
 private theorem lift_step (kp : Program) (fr : CoreK.Frame) (store : Store)

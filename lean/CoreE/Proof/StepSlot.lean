@@ -2,7 +2,7 @@
 Theorem 2, step 3: slot ops (`load`, `swapIn`, `swapOut`) and value ops
 (`Full`, `Empty`, `view`).
 -/
-import CoreE.Proof.Lends
+import CoreE.Proof.Checks
 import CoreE.Proof.Join
 
 namespace CoreE
@@ -13,7 +13,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {tr : List Event} {blk : Block}
   {o : Op} {l : Loc} {as : List Atom} {args : List EV} {x : VarId} {v : Value}
 
-variable {dst : State × List Event} {store : Store}
+variable {store : Store}
 
 private def written (fr : CoreK.Frame) (x : VarId) (v : Value) : CoreK.Frame :=
   { fr with env := Env.bind fr.env [x] [v], pc := fr.pc + 1 }
@@ -36,20 +36,6 @@ private theorem statement {q : Stmt} {rest : List Stmt}
   obtain ⟨hbound, A', _⟩ := bind_result (evs := []) S.lowered A hc hb hm hx v fr.block (fr.pc + 1)
   refine ⟨A', Env.get_set_eq hbound, hrest, ?_, hblk, hp, he⟩
   simp [single, tK, tstep, traced, waitsK, step, hblk, hp, he]
-
-private theorem error_rel {r : UInt32}
-    (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (hr : st.status = .run)
-    (code : CodeAt cx ke T W st.store { c with ctl := .exec (.ask r) l [.lit (.loc l)] } fr) :
-    SimRel cx ke T W eid ({ st with ctl := .exec (.ask r) [{ v := .site }] }, tr)
-      (single fr st.store tr) := by
-  refine ⟨rfl, hr, rfl, fun _ => ⟨{ c with ctl := .exec (.ask r) l [.lit (.loc l)] },
-    fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-  exact { toAgrees := { A with kont := by simpa only [KontOk, hc, Match.ctx] using A.kont }
-          code := code
-          ctl := ⟨rfl, LRel.cons ⟨rfl, (fun _ ht => by cases ht), (fun _ hz => by cases hz), fun _ _ => .inr rfl⟩ LRel.nil⟩
-          wellScoped := by intro _ he; cases he
-          todo := fun _ _ e => by cases e
-          ctlTags := by intro ev hev t ht; simp [Ctl.evs] at hev; subst hev; cases ht }
 
 private theorem ret_rel {ev : EV} {gam : Array (Option Atom)} {loans : Loans}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (hr : st.status = .run)
@@ -371,76 +357,6 @@ private theorem branch_step {arms : Array Arm} {tag : String} {b : BlockId} {des
     tK (kprog cx es) h (single fr store tr) = single (enterBlock fr b) store tr := by
   refine case_step (arm := branch tag b) rfl rfl hb endpc hed hv ht hf ?_
   simp [takeArm, goto, branch, Program.entry, A.entry, S.entry, hd, evalAtoms, Env.bind_nil_right, enterBlock]
-
-private def checksFor (as : List Atom) (pres : List Pre) : List (Fact × String) :=
-  (pres.map fun pr => (pr.inst as.toArray, pr.fault)).filter (!·.1.ground)
-
-private def firstFailure (cx : LCx) (st : State) (args : List EV) (pres : List Pre) : Option Pre :=
-  pres.find? fun pr => !pr.holds cx.sig st.store (args.map EV.v)
-
-/-- A true check continues with the same operands, even when its destination
-is reused by another check. A false one reaches the first failing request. -/
-private theorem checks (S : Setting cx ke T W eid es)
-    (run : st.status = .run) (hc : c.ctl = .exec o l as) (pres : List Pre)
-    (A : Agrees cx ke T W eid σ st c fr vs) (ha : LRel (VAgree (Match.ctx σ st c fr)) args as)
-    (hb : ke.blocks[fr.block]? = some blk)
-    (hi : OpImpl cx ke T W c (checksFor as pres) (blk.stmts.toList.drop fr.pc) blk.edge)
-    (bad : ∀ pr, firstFailure cx st args pres = some pr → dst = (raise cx.p st pr, tr))
-    (good : firstFailure cx st args pres = none → ∀ f b,
-      Agrees cx ke T W eid σ st c f vs → LRel (VAgree (Match.ctx σ st c f)) args as →
-      ke.blocks[f.block]? = some b → OpImpl cx ke T W c [] (b.stmts.toList.drop f.pc) b.edge →
-      Fair (kprog cx es) h (single f st.store tr) → Follows cx ke T W eid es h dst (single f st.store tr))
-    (F : Fair (kprog cx es) h (single fr st.store tr)) :
-    Follows cx ke T W eid es h dst (single fr st.store tr) := by
-  induction pres generalizing fr blk with
-  | nil => exact good rfl fr blk A ha hb hi F
-  | cons pr ps ih =>
-    let fact := pr.inst as.toArray
-    let val := pr.holds cx.sig st.store (args.map EV.v)
-    have ev : evalAtoms fr.env as = some (args.map EV.v) := evalAtoms_of_lrel ha
-    have test : fact.test (kprog cx es) st.store fr.env = val :=
-      Pre.test_inst (as := as.toArray) (by simpa using ev) pr _ _
-    have tail (ok : val = true) : firstFailure cx st args (pr :: ps) = firstFailure cx st args ps := by
-      simp [firstFailure, show pr.holds _ _ _ = true from ok]
-    simp only [checksFor, List.map_cons, List.filter_cons] at hi
-    change OpImpl _ _ _ _ _ (if (!fact.ground) = true then (fact, pr.fault) :: checksFor as ps
-      else checksFor as ps) _ _ at hi
-    split at hi
-    next notGround =>
-      generalize hss : blk.stmts.toList.drop fr.pc = ss, hedge : blk.edge = ed at hi
-      cases hi with
-      | @check _ _ _ _ _ _ _ r ok yes no dest hc' hfail _ _ fresh _ hy _ rest _ hn =>
-        rw [hc] at hc'
-        cases hc'
-        obtain ⟨err, he, impl⟩ := S.lowered.blocks _ _ hn
-        obtain ⟨A1, hv, hend, hs, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss fresh (.bool val)
-        let f := written fr ok (.bool val)
-        have step1 : tK (kprog cx es) h (single fr st.store tr) = single f st.store tr := by
-          rw [hs]
-          have vars : (fact.vars.all fun z => (fr.env.get z).isSome) = true := inst_vars ev pr
-          have reach : fact.reaches fr = true := F.guard rfl fun hg inp => by
-            simp [step, single, hblk, hp, hq, execStmt, vars, hg, CoreK.State.stuck]
-          simp [eventK, hblk, hp, hq, execStmt, vars, reach, test, f, written, single]
-        refine .prepend (fun _ => rfl) step1 (Or.inl rfl) ?_
-        cases hvb : val with
-        | false =>
-          have step2 : tK (kprog cx es) h (single f st.store tr) = single (enterBlock f no) st.store tr :=
-            branch_step (tag := "false") S A1 hblk hend hedge hv (by simp [hvb, caseTag]) rfl he
-          have fail : firstFailure cx st args (pr :: ps) = some pr := by
-            simp [firstFailure, show pr.holds _ _ _ = false from hvb]
-          refine .one (fun _ => rfl) ?_
-          rw [step2, bad pr fail, raise, hfail]
-          exact error_rel (fr := enterBlock f no) { A1 with } hc run (Or.inl ⟨err, he, impl⟩)
-        | true =>
-          have step2 : tK (kprog cx es) h (single f st.store tr) = single (enterBlock f yes) st.store tr :=
-            branch_step (tag := "true") S A1 hblk hend hedge hv (by simp [hvb, caseTag]) rfl hy
-          rw [tail hvb] at bad good
-          refine .prepend (fun _ => rfl) step2 (Or.inl rfl) ?_
-          exact ih { A1 with } (args_written hc fresh ha (.bool val)) hy rest bad good (step2 ▸ (step1 ▸ F.step).step)
-    next ground =>
-      have ok : val = true := test.symm.trans (Fact.ground_holds (by simpa using ground) _ _ _)
-      rw [tail ok] at bad good
-      exact ih A ha hb hi bad good F
 
 variable {s : UInt32} {sto : Storage}
 
@@ -1020,10 +936,14 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
       have rel := plain (store := st.store) (tr := tr) A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
       rw [run] at rel
       exact rel
-  | prim hc' | ask hc' | direct hc' =>
+  | prim hc' | ask hc' =>
     rw [hc] at hc'
     cases hc'
     contradiction
+  | call hc' he' =>
+    rw [hc] at hc'
+    cases hc'
+    cases o <;> first | contradiction | simp [EProgram.callOf] at he'
 
 /-- Slot and value ops. -/
 theorem step_slot_op :
@@ -1066,13 +986,14 @@ theorem step_slot_op :
   rw [chk] at hop
   right
   rw [run]
-  refine checks S run hc pres M.toAgrees ha hb hop ?_ ?_ (by rw [run] at F; exact F)
+  refine follow_checks S run hc (by simpa only [he, Ctl.evs] using M.ctlTags) pres M.toAgrees ha hb hop
+    (by rw [run] at F; exact F) ?_ ?_
   · intro pr bad
     have wait : waitsE cx.p st = false := by
       cases o <;> first | contradiction | simp [waitsE, run, he]
     rw [tE_quiet run (by simp [eventE, run, he, fail, bad]) wait]
     simp [stepE, run, he, fail, bad]
-  · intro good f b A ha' hb' hi' F'
+  · intro good f b _ A ha' hb' hi' F'
     exact execute S F' run he hc op (fail.trans good) A ha' hb' hi'
 
 end CoreE

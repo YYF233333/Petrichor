@@ -6,8 +6,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -17,10 +19,45 @@
 // time linear in their size, and nothing at run time that admission
 // guarantees (principle A6.3). It knows nothing of Godot: the storage families
 // (Σ③) and requests (Σ⑤) that a program uses are bound at load by a Host.
+//
+// Each script of a project has an image of its own. exec/domain.h links those
+// that take from each other.
 
 namespace petrichor::exec {
 
+class Image;
 class Thread;
+struct Class;
+struct EntryInfo;
+struct Group;
+
+// Where a call enters. The number of an entry says nothing without its image.
+struct EntryRef {
+	const Image *image = nullptr; // Null: nowhere.
+	uint32_t entry = 0;
+
+	explicit operator bool() const { return image; }
+	bool operator==(const EntryRef &p_other) const { return image == p_other.image && entry == p_other.entry; }
+	const EntryInfo &info() const;
+};
+
+// The place of a step in the source of a program. A Site of a run is the
+// address of one, or 0.
+struct Place {
+	const Image *image;
+	std::string text; // As print_loc writes it.
+	// From 1 on; 0 where the program came without its table of lines
+	// (exec/lines.h), or no source writes it.
+	uint32_t line;
+};
+
+// What a Fault stands for beside its kind: where the error arose, and what the
+// program says to it.
+struct Raised {
+	std::shared_ptr<const Image> image; // Keeps the place, also once the run is no longer in that code.
+	const Place *place = nullptr;
+	std::string message;
+};
 
 // A storage family as a host gives it. `load` writes the slot's content as
 // Empty+A to `r_out`; `swap` writes the old content there and stores `p_new`
@@ -52,13 +89,15 @@ struct PrimFn {
 	void *context;
 };
 
-class Image;
+// The class whose instance the binding of a reference is, or null once the
+// binding has ended.
+using ClassOf = const Class *(*)(const BindingRef &p_reference);
 
 // Binds what a program declares to what runs it, once for each row that it
 // uses. Each method reports why it cannot in `r_error`. `p_types` are the
 // records of the row's type arguments: {Item} for array.at[Item]. What a row
 // needs of them its function finds in the context, which stays as long as
-// the image does.
+// the image does. None of them runs code of a program or loads a resource.
 class Host {
 public:
 	using Types = std::vector<const TypeRecord *>;
@@ -77,11 +116,16 @@ public:
 	// The records of the types that its programs name (exec/type_record.h). By
 	// default those that all hosts without `copy` and `drop` share.
 	virtual TypeRecords &records();
+	// By which a call through a slot finds what its receiver has in it. A host
+	// without one has no objects whose methods are overridden.
+	virtual ClassOf class_of() const;
 };
 
-// The low half of a Fault is the number of its place (Image::site). A request
-// whose host does not know the place leaves this there, and the executor puts
-// that of the request.
+// The low half of a Fault is the number that Thread::raise gave it. A request
+// whose host does not know the place leaves this there, or raises it with a
+// message alone. The executor then puts the error at the place of the request,
+// or where no source writes that, at the nearest call on the way out that has
+// one.
 constexpr uint32_t NO_SITE = 0xFFFFFFFF;
 
 struct LoadError {
@@ -91,6 +135,7 @@ struct LoadError {
 		MALFORMED, // An index, count or width that the program's own tables contradict.
 		UNSUPPORTED, // A construct this executor does not run yet.
 		UNBOUND, // The host has no storage family, request or call key of the program's as it declares them.
+		UNLINKED, // A file that the program takes from is not there, does not load, or has another row than the program says.
 	};
 	Kind kind;
 	std::string detail;
@@ -104,13 +149,12 @@ struct EntryInfo {
 	std::vector<Slot> literals;
 	std::vector<uint32_t> param_slots; // The first block's parameters.
 	std::vector<uint32_t> param_widths;
+	std::vector<const TypeRecord *> params, outputs; // Their types, and those of the results.
 	const k::Contract *contract;
 	bool counts; // Entering counts a layer of call depth (δ = 1).
 	bool final; // A task body or an independent sync(i).
 };
 
-// Held by shared_ptr from load: a host's request that starts a task on it
-// (task.start) keeps it with shared_from_this.
 // The precondition of Σ's call key (`call direct pre ...`), as a wake checks
 // it on the store (CoreK.Pre.holds): a primitive, or one bool, on leaves that
 // are literals or reads of one-slot contents.
@@ -124,11 +168,16 @@ struct CallPre {
 	std::vector<Leaf> leaves;
 };
 
-class Image : public std::enable_shared_from_this<Image> {
+class Image {
 public:
 	const k::Artifact &artifact() const { return source; }
 	const k::Program &program() const { return source.program; }
 	const std::string &str(k::Str p_index) const { return source.str(p_index); }
+	// The path of the script whose program it is; "" where nobody knows it.
+	const std::string &path() const { return file; }
+	// The program for as long as this is there, with all the code that its own
+	// can enter without a dispatch.
+	std::shared_ptr<const Image> hold() const;
 	// How a value of the type sits in slots; one of kind OTHER and width
 	// NO_FORM where the executor has no form for it. A borrow &A has A's.
 	const TypeRecord &record(k::TyId p_type) const;
@@ -142,41 +191,81 @@ public:
 	std::string request_text(uint32_t p_request) const;
 	// The kind of the type; the A of Ticket[A] and Empty+A in `r_inner`.
 	ValueKind kind(k::TyId p_type, k::TyId &r_inner) const;
-	// The entry of the name, or -1.
+	// The program's own entry of the name, or -1.
 	int32_t find_entry(const std::string &p_name) const;
 	const EntryInfo &entry(uint32_t p_entry) const { return entries[p_entry]; }
-	const std::string &site(uint64_t p_site) const { return sites[p_site]; }
-	// The line of the source where the site stands, from 1 on; 0 where the
-	// program came without its table of lines (exec/lines.h), or no source
-	// writes it.
-	uint32_t line(uint64_t p_site) const { return site_lines[p_site]; }
+	// The program whose own the row or entry of the name is: another file's where it takes the name
+	// from there.
+	const Image &owner(const std::string &p_name) const;
+	// The entry of the name, there.
+	EntryRef find(const std::string &p_name) const;
+	// The script's class of the name that the program names, its own or another
+	// file's, or null.
+	const Class *find_class(const std::string &p_name) const;
+	// The class of the file itself. Null with why where the program is not that of a file.
+	const Class *file_class(std::string &r_why) const;
+	// Where the program says that something stands, or null for a place that
+	// none of its steps has.
+	const Place *place_of(const k::Loc &p_loc) const;
 	// Whether the call key's preconditions hold on the store now, where a
 	// read of an Empty slot fails one.
 	bool call_pres_hold(Thread &p_thread) const;
 
+	Image() = default;
+	Image(const Image &) = delete;
+	Image &operator=(const Image &) = delete;
+
 	// Internal to the executor.
 	k::Artifact source;
+	std::string file;
 	std::vector<Form> forms;
 	std::vector<uint32_t> code;
 	std::vector<EntryInfo> entries;
+	std::unordered_map<std::string, uint32_t> entry_index;
 	std::vector<StorageFns> storages;
 	std::vector<RequestFn> asks; // By request, where the program asks it.
 	std::vector<PrimFn> prims; // By primitive, where the host supplies it.
 	std::vector<std::unique_ptr<const FunctionSite>> functions; // What func.new, func.static and func.method make (exec/function.h).
-	std::vector<std::string> sites;
-	std::vector<uint32_t> site_lines;
+	std::deque<Place> sites; // They keep their addresses.
 	std::vector<CallPre> call_pres;
+	// Where its rows with a name are: those that another file can take, or that it takes itself.
+	struct Row {
+		enum Table {
+			TYPE,
+			DECL,
+			CONTRACT,
+			STORAGE,
+		};
+		Table table;
+		uint32_t index;
+	};
+	std::unordered_map<std::string, std::vector<Row>> rows;
+	std::unordered_map<std::string, k::TyId> script_types; // The type of each script's class and interface that it names.
+	// What it takes from other files.
+	std::unordered_map<std::string, std::string> foreign; // The path of the script that has the name.
+	std::unordered_map<std::string, const Image *> needs; // The program of each such script.
+	std::unordered_map<std::string, const Class *> classes; // Each script's class that it names.
+	std::vector<EntryRef> externs; // What CALLX enters.
+	std::vector<const std::string *> slots; // The slots that CALLD looks into (Class::dispatch).
+	ClassOf class_of = nullptr;
+	const Group *group = nullptr;
+	std::weak_ptr<const Group> held_by; // `group`, which owns the image.
 	// Lives as long as the image: what keeps its text literals, and what a host
 	// makes for it while it loads.
 	mutable std::vector<std::shared_ptr<const void>> kept;
 	void keep(std::shared_ptr<const void> p_held) const { kept.push_back(std::move(p_held)); }
 };
 
-// Loads an artifact. Without `p_require_admission`, a program that no checker
-// admitted loads too; only tests and benchmarks of programs outside the
-// checker's subset ask for that. `p_lines` is the artifact's table of lines,
-// if there is one.
-std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error, const std::vector<uint8_t> &p_lines = {});
+inline const EntryInfo &EntryRef::info() const {
+	return image->entry(entry);
+}
+
+// Loads an artifact that takes nothing from another script. Without
+// `p_require_admission`, a program that no checker admitted loads too; only
+// tests and benchmarks of programs outside the checker's subset ask for that.
+// `p_lines` is the artifact's table of lines, if there is one, and `p_path`
+// the script, for an artifact that does not say it.
+std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error, const std::vector<uint8_t> &p_lines = {}, const std::string &p_path = {});
 
 // How a run of an entry ended, or that it stopped short.
 struct Outcome {
@@ -186,12 +275,14 @@ struct Outcome {
 		WAITING, // A request gave NO_ANSWER; the run is dropped.
 		// The run did what admission rules out (spec §8.2.3 第 5 点), which
 		// only a program that no checker admitted does: a stop reached a call
-		// without a stop arm, or a sync run parked. The run is dropped.
+		// without a stop arm, a sync run parked, or a call entered nothing. The
+		// run is dropped.
 		STUCK,
 	};
 	Status status = DONE;
 	k::ExitKind exit = k::ExitKind::OK;
 	std::vector<Slot> values; // The exit's payload: the results, or the Fault or Reason.
+	Raised at; // Of a Fault.
 	// What a final exit hands to the finisher, in establishment order, each
 	// variable's type and slots.
 	std::vector<std::pair<k::TyId, std::vector<Slot>>> hand;
@@ -212,6 +303,14 @@ public:
 		const Lent *outer;
 	};
 	const Lent *lent = nullptr;
+
+	// The Fault with the number of `p_at` in the run that goes on, from which its
+	// Outcome takes it. An error goes to the end of the run that it arises in, as
+	// nothing in a program holds it up (spec §4.1.3), so the run keeps what is
+	// said of it, and a run without an error keeps nothing.
+	Slot raise(Slot p_fault, Raised p_at);
+	// Internal to the executor: what the run that goes on has raised.
+	std::vector<Raised> *raised = nullptr;
 
 	// The area's top, which `release` returns to after `push`es above it.
 	struct Mark {
@@ -242,7 +341,7 @@ Thread &this_thread();
 
 // Runs an entry to its end, with its frames in the thread's area. `p_args` are
 // the first block's parameters, slot after slot. A park is STUCK: only a task
-// body waits.
+// body waits. Whoever asks holds the image.
 Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const Slot *p_args);
 
 // A task body (spec §5.3): its frame lives on the heap, and it runs on the
@@ -271,6 +370,7 @@ private:
 	Frame *frame = nullptr;
 	uint32_t entry = 0;
 	const uint32_t *park = nullptr;
+	std::vector<Raised> raised; // Of all its runs, as a Fault may be there after a park.
 };
 
 } // namespace petrichor::exec

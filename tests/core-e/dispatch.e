@@ -1,4 +1,3 @@
-unit "res://shared.pet" at "0" [script.Shared.Damageable, script.Shared.Damageable.self.hit, rt.binding_live.script.Shared.Damageable]
 type Object = class
 type Node = class extends Object
 type script.Shared.Damageable = interface
@@ -12,10 +11,11 @@ request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 request value.drop[script.Shared.Damageable](script.Shared.Damageable) take [0] yields releases { done() }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract script.Shared.Damageable.self.hit(Ctx, Unowned[script.Shared.Damageable], { A0(), A1(int) }) -> (int) slot delta 1 pre @rt.binding_live.script.Shared.Damageable(#1) else BindingTerminated { ok fault stop }
-contract script.A.Enemy.func.hit(Ctx, script.A.Enemy, { A0(), A1(int), A2(int, bool) }) -> (int) delta 1 { ok fault stop }
-contract script.A.func.strike(Ctx, script.Shared.Damageable) -> (int) delta 1 { ok fault stop }
-impl script.A.Enemy: script.Shared.Damageable.self.hit = script.A.Enemy.func.hit
+contract script.Shared.Damageable.self.hit(Ctx, Unowned[script.Shared.Damageable], { A0(), A1(int) }) -> (int) ctx sync slot delta 1 pre @rt.binding_live.script.Shared.Damageable(#1) else BindingTerminated { ok fault }
+contract script.A.Enemy.func.hit(Ctx, script.A.Enemy, { A0(), A1(int), A2(int, bool) }) -> (int) ctx sync delta 1 { ok fault }
+contract script.A.Enemy.as.Shared.Damageable.self.hit(Ctx, script.A.Enemy, { A0(), A1(int) }) -> (int) ctx sync delta 0 { ok fault }
+contract script.A.func.strike(Ctx, script.Shared.Damageable) -> (int) ctx sync delta 1 { ok fault }
+impl script.A.Enemy: script.Shared.Damageable.self.hit = script.A.Enemy.as.Shared.Damageable.self.hit
 
 script.A.Enemy.func.hit(ctx: Ctx, self: script.A.Enemy, args: { A0(), A1(int), A2(int, bool) }) -> (int) {
     let (amount_0, crit_0) = case args {
@@ -35,6 +35,14 @@ script.A.Enemy.func.hit(ctx: Ctx, self: script.A.Enemy, args: { A0(), A1(int), A
             op[load member.script.A.Enemy.hp](self) @Enemy.hit#func_11
         })
     )
+}
+
+script.A.Enemy.as.Shared.Damageable.self.hit(ctx: Ctx, self: script.A.Enemy, args: { A0(), A1(int) }) -> (int) {
+    let (given_0) = case args {
+        A0() -> op[make { A0(), A1(int), A2(int, bool) } A0]() @ℓ
+        A1(a_0) -> op[make { A0(), A1(int), A2(int, bool) } A1](a_0) @ℓ
+    } in
+    return(op[direct script.A.Enemy.func.hit](ctx, self, given_0) @ℓ)
 }
 
 script.A.func.strike(ctx: Ctx, d: script.Shared.Damageable) -> (int) {

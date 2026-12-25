@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <memory>
 #include <mutex>
 
@@ -111,14 +112,18 @@ Methods methods_of(const StringName &p_class) {
 	return made;
 }
 
+bool is_engines_own(const StringName &p_class) {
+	const ClassDBSingleton::APIType from = ClassDBSingleton::get_singleton()->class_get_api_type(p_class);
+	return from == ClassDBSingleton::API_CORE || from == ClassDBSingleton::API_EDITOR;
+}
+
 // The method as this Godot's ClassDB lists it, of the class or a base of it;
 // empty where there is none.
 Dictionary method_info(const StringName &p_class, const StringName &p_method) {
 	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
 	std::lock_guard<std::mutex> lock(methods_mutex);
 	for (StringName cls = p_class; !cls.is_empty() && db->class_exists(cls); cls = db->get_parent_class(cls)) {
-		const ClassDBSingleton::APIType from = db->class_get_api_type(cls);
-		if (from != ClassDBSingleton::API_CORE && from != ClassDBSingleton::API_EDITOR) {
+		if (!is_engines_own(cls)) {
 			const Methods own = methods_of(cls);
 			if (own.has(p_method)) {
 				return own[p_method];
@@ -135,6 +140,22 @@ Dictionary method_info(const StringName &p_class, const StringName &p_method) {
 	return Dictionary();
 }
 
+// The virtual methods of the engine's own classes, in the order of the bytes of their names.
+struct Virtual {
+	std::string_view name; // "Class.method".
+	int64_t least, most; // Of the ints that it can give.
+};
+const Virtual VIRTUALS[] = {
+#include "adapter/virtuals.gen.inc"
+};
+
+// The method of one of the engine's own classes itself, or null.
+const Virtual *find_virtual(const StringName &p_class, const StringName &p_method) {
+	const std::string name = utf8(p_class) + "." + utf8(p_method);
+	const Virtual *found = std::lower_bound(std::begin(VIRTUALS), std::end(VIRTUALS), std::string_view(name), [](const Virtual &p_virtual, std::string_view p_name) { return p_virtual.name < p_name; });
+	return found != std::end(VIRTUALS) && found->name == name ? found : nullptr;
+}
+
 GDExtensionMethodBindPtr method_bind(const StringName &p_class, const StringName &p_method, const Dictionary &p_info) {
 	return p_info.is_empty() ? nullptr : gdextension_interface::classdb_get_method_bind(p_class._native_ptr(), p_method._native_ptr(), number(p_info, "hash"));
 }
@@ -147,6 +168,33 @@ std::pair<StringName, StringName> split_member(std::string_view p_class_dot_memb
 		return {};
 	}
 	return { StringName(godot_string(p_class_dot_member.substr(0, dot))), StringName(godot_string(p_class_dot_member.substr(dot + 1))) };
+}
+
+bool is_virtual(const StringName &p_class, const StringName &p_method) {
+	// A class can bind an ordinary method by the name of a virtual one of its base, so the nearest
+	// does not decide.
+	for (StringName cls = p_class; !cls.is_empty(); cls = ClassDBSingleton::get_singleton()->get_parent_class(cls)) {
+		if (is_engines_own(cls)) {
+			if (find_virtual(cls, p_method)) {
+				return true;
+			}
+			continue;
+		}
+		const Methods own = methods_of(cls);
+		if (const Dictionary *found = own.getptr(p_method); found && number(*found, "flags") & GDEXTENSION_METHOD_FLAG_VIRTUAL) {
+			return true;
+		}
+	}
+	return false;
+}
+
+std::pair<int64_t, int64_t> virtual_result_range(const StringName &p_class, const StringName &p_method) {
+	for (StringName cls = p_class; !cls.is_empty(); cls = ClassDBSingleton::get_singleton()->get_parent_class(cls)) {
+		if (const Virtual *found = find_virtual(cls, p_method)) {
+			return { found->least, found->most };
+		}
+	}
+	return { INT64_MIN, INT64_MAX };
 }
 
 std::optional<exec::EngineFacts::Method> GodotFacts::method(std::string_view p_class_dot_method, std::string &r_type) const {
@@ -205,7 +253,7 @@ bool GodotFacts::derives(std::string_view p_class, std::string_view p_base) cons
 }
 
 bool GodotFacts::binds(const std::string &p_name) const {
-	return library::has_row(p_name) || is_engine_row(p_name) || is_static_row(p_name);
+	return library::has_row(p_name) || is_engine_row(p_name) || is_static_row(p_name) || starts_with(p_name, "rt.fail_with.");
 }
 
 namespace {

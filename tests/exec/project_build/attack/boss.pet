@@ -1,0 +1,4 @@
+class_name Boss extends Enemy
+
+pub func hit(n: int = 2) -> void:
+	super.hit(n)

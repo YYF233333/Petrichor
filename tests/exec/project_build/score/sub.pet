@@ -1,0 +1,2 @@
+class_name Sub extends Base
+implements Shared.Score

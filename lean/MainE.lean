@@ -30,11 +30,20 @@ def obj (n : UInt64) : Value := .obj n
 /-- A reference of a `bound` class: object `n` with binding `b`. -/
 def ref (n : UInt64) (b : Nat) : Value := .bound n b
 
+/-- Object 1 with binding 1 of class `cls`; a `script.Kept` is `RefCounted`. -/
+def seen (cls : String) : Value := .bound (if cls == "script.Kept" then 0x8000000000000001 else 1) 1 cls
+
+/-- The store of `dispatch.e` before its Enemy is hit. -/
+def enemyStore (hp : Int64) (live : Bool := true) : List Slot :=
+  let v := seen "script.A.Enemy"
+  [(("rt.binding_live.script.Shared.Damageable", [v]), .bool live), (("rt.binding_live.script.A.Enemy", [v]), .bool live),
+   (("rt.depth", []), .int 0), (("member.script.A.Enemy.hp", [v]), .int hp)]
+
 /-- Runs `c` in Core-E and in its Core-K lowering with the same host script;
 both must give the expected events and exit. -/
-def runBoth (c : RunCase) : IO Bool := do
+def runText (c : RunCase) (text : String) : IO Bool := do
   let path := fixtureDir / c.file
-  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  let .ok p := CoreE.parse text | report false path "does not parse"
   let some eid := p.entries.findIdx? (·.name == c.entry) | report false path s!"no entry {c.entry}"
   let store := storeOf p.sigma c.store
   let (r, tr) := runP p (scripted c.script.toArray) 10000 (startP p eid c.args store)
@@ -44,6 +53,8 @@ def runBoth (c : RunCase) : IO Bool := do
   let gotK := showRun p.sigma stK.status trK
   if gotE != gotK then return ← report false path s!"{c.entry}: Core-E {gotE}, Core-K {gotK}"
   report (gotE == c.expect) path s!"{c.entry}: {gotE}"
+
+def runBoth (c : RunCase) : IO Bool := do runText c (← IO.FS.readFile (fixtureDir / c.file))
 
 /-- Entries whose lowering runs no check of the named primitive: its
 precondition is a fact on literals that holds. -/
@@ -554,8 +565,140 @@ def runCases : List RunCase := [
   { file := "wrongtype.e", entry := "body", args := [.int 3], script := [reply 0 [.int 5], reply 0 [.int 6]]
     expect := "make(3); make(3) => ok(5) gives []" },
   { file := "wrongtype.e", entry := "tick", args := [.int 3], script := [reply 0 [.int 7], .resume (item 4) {}]
-    expect := "wait(3); await 7 => ok(ref4) gives []" }
+    expect := "wait(3); await 7 => ok(ref4) gives []" },
+  -- §3.3 point 1: the default is that of the method entered, 1, and then 3 (pending/results.txt). An
+  -- entry of the class stands between the slot and the method, which takes one more argument.
+  { file := "dispatch.e", entry := "script.A.func.strike", args := [.ctx .sync 0, seen "script.A.Enemy"]
+    store := enemyStore 10, script := [rel]
+    expect := "load member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=Full(10); swap member.script.A.Enemy.hp[obj1@1:script.A.Enemy]:9<-Full(10); load member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=Full(9); load member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=Full(9); swap member.script.A.Enemy.hp[obj1@1:script.A.Enemy]:6<-Full(9); load member.script.A.Enemy.hp[obj1@1:script.A.Enemy]=Full(6); value.drop[script.Shared.Damageable](obj1@1:script.A.Enemy) => ok(15) gives []" },
+  { file := "dispatch.e", entry := "script.A.func.strike", args := [.ctx .sync 0, seen "script.A.Enemy"]
+    store := enemyStore 10 false, script := [reply 0 [.fault 3], rel]
+    expect := "rt.fail.BindingTerminated(site); value.drop[script.Shared.Damageable](obj1@1:script.A.Enemy) => fault(fault3) gives []" }
 ]
+
+/-! ## Dispatch
+
+`by-class.e` has callers that know only a class or an interface. `Base` and `Sub`, whose `hurt`
+calls `Base`'s, are nodes. `Low` has no `hurt` of its own. `Kept` is `RefCounted` and has nothing
+in common with them but the interface. A class that declares `hurt` again has a row for each of
+the two slots. -/
+
+/-- The store of a run on `v`: whether its binding holds, seen through each of the
+two, and the call depth. -/
+def classStore (v : Value) (live : Bool := true) (depth : Int64 := 0) : List Slot :=
+  [(("rt.binding_live.script.Base", [v]), .bool live), (("rt.binding_live.script.Hit", [v]), .bool live), (("rt.depth", []), .int depth)]
+
+def classCases : List RunCase :=
+  let run (entry cls : String) (script : List Input) (expect : String) : RunCase :=
+    { file := "by-class.e", entry, args := [.ctx .sync 0, seen cls, .int 4], store := classStore (seen cls), script, expect }
+  let twice := run "script.Base.func.twice"
+  let strike := run "script.A.func.strike"
+  [ -- §2.6.3.2: a call of `self` enters the method of the object's class, `super` the one it names.
+    twice "script.Base" [] " => ok(5) gives []", twice "script.Sub" [] " => ok(50) gives []", twice "script.Low" [] " => ok(50) gives []",
+    -- The same body through the interface.
+    strike "script.Base" [rel] "value.drop[script.Hit](obj1@1:script.Base) => ok(4) gives []",
+    strike "script.Low" [rel] "value.drop[script.Hit](obj1@1:script.Low) => ok(40) gives []",
+    strike "script.Kept" [rel, rel] "test.note(4); value.drop[script.Hit](ref1@1:script.Kept) => ok(-4) gives []",
+    -- An object whose class has nothing there: no checked program makes one.
+    twice "script.Other" [] " => stuck CoreK.Stuck.noEntry",
+    -- §4.2.2 point 2, §4.1.3 point 2: the binding is checked before the depth, each at the call.
+    { twice "script.Sub" [reply 0 [.fault 3]] "rt.fail.BindingTerminated(site) => fault(fault3) gives []" with
+      store := classStore (seen "script.Sub") false 1024 },
+    { twice "script.Sub" [reply 0 [.fault 8]] "rt.fail.CallDepth(site) => fault(fault8) gives []" with
+      store := classStore (seen "script.Sub") true 1024 },
+    -- What the caller holds is released behind the error.
+    { strike "script.Kept" [reply 0 [.fault 3], rel] "rt.fail.BindingTerminated(site); value.drop[script.Hit](ref1@1:script.Kept) => fault(fault3) gives []" with
+      store := classStore (seen "script.Kept") false },
+    -- The script goes while the first of two calls runs: that call ends as it does, and the next one fails.
+    run "script.A.func.again" "script.Kept" [endedIn "script.Kept", reply 0 [.fault 3], rel]
+      "test.note(4); rt.fail.BindingTerminated(site); value.drop[script.Hit](ref1@1:script.Kept) => fault(fault3) gives []" ]
+where
+  /-- A reply that leaves the binding ended, in the order of the storages. -/
+  endedIn (cls : String) : Input :=
+    .reply 0 [] (({} : Store).insert (0, [seen cls]) (.bool false) |>.insert (1, [seen cls]) (.bool false) |>.insert (2, []) (.int 0))
+
+/-- What the check refuses beside the entries of `by-class.e`. A receiver is seen as the slot's
+class first, and what it rests on stays held. -/
+def classRejects : List (String × String × String) := [
+  ("dispatch on another type", "dispatch script.Hit.self.hurt: a value has the wrong type", "
+    contract g(Ctx, script.Base) -> (int) ctx sync { ok fault }
+    g(ctx: Ctx, b: script.Base) -> (int) { return(op[dispatch script.Hit.self.hurt](ctx, b, 1) @ℓ) }"),
+  ("dispatch with a context of its own", "dispatch script.Hit.self.hurt: a context other than the run's", "
+    contract g(Ctx, Ctx, Unowned[script.Hit]) -> (int) ctx sync { ok fault }
+    g(ctx: Ctx, other: Ctx, d: Unowned[script.Hit]) -> (int) { return(op[dispatch script.Hit.self.hurt](other, d, 1) @ℓ) }") ]
+
+/-! `property.e` is `shared-copy.e` with values that a scripted host can write down: a held `Points`
+for the array and a number for what is pushed. `Plain.points` is a variable, whose getter gives the
+object that is in it. `Line.points` is the engine's, which gives a copy and takes one back. -/
+
+def propertyCases : List RunCase :=
+  let run (cls : String) (shares : Bool) (script : List Input) (expect : String) : RunCase :=
+    { file := "property.e", entry := "script.A.func.add", args := [.ctx .sync 0, seen cls], script, expect
+      store := [(("member.script.Plain.points", [seen cls]), item 7), (("static.script.A.made", []), .int 0),
+        (("rt.binding_live.script.Path", [seen cls]), .bool true), (("rt.binding_live.script.Plain", [seen cls]), .bool true),
+        (("rt.shares.script.Path.self.points.get", [seen cls]), .bool shares), (("rt.depth", []), .int 0)] }
+  [ -- §4.3.2 point 3, shared: the object first, and what is pushed is seen in it, so the setter does not run.
+    run "script.Plain" true [left "script.Plain" 0 [item 7], left "script.Plain" 1 [.bool true], rel, rel]
+      "load rt.shares.script.Path.self.points.get[obj1@1:script.Plain]=Full(true); load member.script.Plain.points[obj1@1:script.Plain]=Full(ref7); value.copy[Points](ref7); load static.script.A.made[]=Full(0); swap static.script.A.made[]:1<-Full(0); load static.script.A.made[]=Full(1); test.push(ref7, 1); value.drop[Points](ref7); value.drop[script.Path](obj1@1:script.Plain) => ok() gives []",
+    -- Copied: the getter waits for the arguments, and the setter takes the changed copy.
+    run "script.Line" false [left "script.Line" 1 [item 8], left "script.Line" 1 [.bool true], rel, rel, rel]
+      "load rt.shares.script.Path.self.points.get[obj1@1:script.Line]=Full(false); load static.script.A.made[]=Full(0); swap static.script.A.made[]:1<-Full(0); load static.script.A.made[]=Full(1); test.line_points(obj1@1:script.Line); test.push(ref8, 1); test.set_line_points(obj1@1:script.Line, ref8); value.drop[Points](ref8); value.drop[script.Path](obj1@1:script.Line) => ok() gives []",
+    -- The script goes while the getter runs. The setter is not entered, so the caller still holds the
+    -- copy that it was to take, and releases it first.
+    run "script.Line" false [left "script.Line" 1 [item 8] false, left "script.Line" 1 [.bool true] false, reply 0 [.fault 3], rel, rel]
+      "load rt.shares.script.Path.self.points.get[obj1@1:script.Line]=Full(false); load static.script.A.made[]=Full(0); swap static.script.A.made[]:1<-Full(0); load static.script.A.made[]=Full(1); test.line_points(obj1@1:script.Line); test.push(ref8, 1); rt.fail.BindingTerminated(site); value.drop[Points](ref8); value.drop[script.Path](obj1@1:script.Line) => fault(fault3) gives []" ]
+where
+  /-- A reply that leaves `made` at `n` and the binding as `live` says, in the order of the storages. -/
+  left (cls : String) (n : Int64) (vs : List Value) (live : Bool := true) : Input :=
+    .reply 0 vs (({} : Store).insert (1, []) (.int n) |>.insert (2, [seen cls]) (.bool live) |>.insert (5, []) (.int 0))
+
+/-! `shared-copy.e` changes a property that it knows from an interface. Behind it stand a class
+whose `points` is a variable, and one whose `points` belongs to the engine, which gives a copy
+and takes one back. The two cases of `pending/results.txt` for it run on these. -/
+
+def sharedRows : String := "
+  type script.B.Plain = class extends Object bound implements [script.Shared.Path]
+  type script.B.Line = class extends Object bound implements [script.Shared.Path]
+  storage member.script.B.Plain.points(script.B.Plain): PackedVector2Array shared empty SlotEmpty
+  request value.copy[PackedVector2Array](PackedVector2Array) borrow [0] { done(PackedVector2Array) }
+  request line.points(script.B.Line) { done(PackedVector2Array) }
+  request line.set_points(script.B.Line, PackedVector2Array) borrow [1] { done() }
+  contract script.B.Plain.var.points.get(Ctx, script.B.Plain) -> (PackedVector2Array) delta 1 { ok fault stop }
+  contract script.B.Plain.var.points.set(Ctx, script.B.Plain, PackedVector2Array) -> () delta 1 { ok fault stop }
+  contract script.B.Line.var.points.get(Ctx, script.B.Line) -> (PackedVector2Array) delta 1 { ok fault stop }
+  contract script.B.Line.var.points.set(Ctx, script.B.Line, PackedVector2Array) -> () delta 1 { ok fault stop }
+  impl script.B.Plain: script.Shared.Path.self.points.get = script.B.Plain.var.points.get
+  impl script.B.Plain: script.Shared.Path.self.points.set = script.B.Plain.var.points.set
+  impl script.B.Line: script.Shared.Path.self.points.get = script.B.Line.var.points.get
+  impl script.B.Line: script.Shared.Path.self.points.set = script.B.Line.var.points.set
+  script.B.Plain.var.points.get(ctx: Ctx, self: script.B.Plain) -> (PackedVector2Array) {
+    return(op[ask value.copy[PackedVector2Array]](op[load member.script.B.Plain.points](self) @ℓ) @ℓ)
+  }
+  script.B.Plain.var.points.set(ctx: Ctx, self: script.B.Plain, new: PackedVector2Array) -> () {
+    scope s { seq(op[swapIn member.script.B.Plain.points](self, new) @ℓ, values()) }
+  }
+  script.B.Line.var.points.get(ctx: Ctx, self: script.B.Line) -> (PackedVector2Array) {
+    return(op[ask line.points](self) @ℓ)
+  }
+  script.B.Line.var.points.set(ctx: Ctx, self: script.B.Line, new: PackedVector2Array) -> () {
+    scope s { seq(op[ask line.set_points](self, new) @ℓ, values()) }
+  }"
+
+def sharedCases : List RunCase :=
+  let case_ (cls : String) (shares : Bool) (script : List Input) (expect : String) : RunCase :=
+    { file := "shared-copy.e", entry := "script.A.func.add", args := [.ctx .sync 0, seen cls], script, expect
+      store := [(("rt.binding_live.script.Shared.Path", [seen cls]), .bool true), (("rt.shares.script.Shared.Path.self.points.get", [seen cls]), .bool shares),
+        (("static.script.A.made", []), .int 0), (("rt.depth", []), .int 0), (("member.script.B.Plain.points", [seen cls]), .handle 7)] }
+  -- §4.3.2 point 3, shared: the array first, and what is pushed is seen in it, so the setter does not run.
+  [ case_ "script.B.Plain" true [left "script.B.Plain" 0 [.handle 8], reply 0 [.bool true], rel, rel]
+      "load rt.shares.script.Shared.Path.self.points.get[obj1@1:script.B.Plain]=Full(true); load member.script.B.Plain.points[obj1@1:script.B.Plain]=Full(#7); value.copy[PackedVector2Array](#7); load static.script.A.made[]=Full(0); swap static.script.A.made[]:1<-Full(0); packed.push[PackedVector2Array](#8, Vector2{}); value.drop[PackedVector2Array](#8); value.drop[script.Shared.Path](obj1@1:script.B.Plain) => ok() gives []",
+    -- Copied: the getter waits for the arguments, and the setter takes the changed copy.
+    case_ "script.B.Line" false [left "script.B.Line" 1 [.handle 8], left "script.B.Line" 1 [.bool true], rel, rel, rel]
+      "load rt.shares.script.Shared.Path.self.points.get[obj1@1:script.B.Line]=Full(false); load static.script.A.made[]=Full(0); swap static.script.A.made[]:1<-Full(0); line.points(obj1@1:script.B.Line); packed.push[PackedVector2Array](#8, Vector2{}); line.set_points(obj1@1:script.B.Line, #8); value.drop[PackedVector2Array](#8); value.drop[script.Shared.Path](obj1@1:script.B.Line) => ok() gives []" ]
+where
+  /-- A reply that leaves the call possible and `made` at `n`, in the order of the storages. -/
+  left (cls : String) (n : Int64) (vs : List Value) : Input :=
+    .reply 0 vs (({} : Store).insert (0, [seen cls]) (.bool true) |>.insert (2, []) (.int n) |>.insert (3, []) (.int 0))
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
 def rejectCases : List (String × String) := [
@@ -860,7 +1003,7 @@ private def admissionCases : List AdmissionCase := [
     contract f(int) -> (int) { ok }
     f(n: int) -> (int) { op[value](n) @ℓ }" },
   { label := "pending direct of another unit's entry",
-    expectError := some "a call through a slot or of another unit's entry has no lowering yet", input := CoreE.parse "
+    expectError := some "a call of another unit's entry has no lowering yet", input := CoreE.parse "
     contract g(int) -> (int) { ok }
     contract f(int) -> (int) { ok }
     f(n: int) -> (int) { op[direct g](n) @ℓ }" }
@@ -887,7 +1030,7 @@ def pending (path : System.FilePath) : IO Bool := do
   | .ok () => report false path "accepted, though it belongs to pending/"
   | .error e =>
     let known := ["subset/pending", "subset/storage", "no release request for a holding",
-      "a call through a slot or of another unit's entry has no lowering yet", "a call at type arguments has no lowering yet"]
+      "a call of another unit's entry has no lowering yet", "a call at type arguments has no lowering yet"]
     report (known.any fun k => e.startsWith k) path s!"refused: {e}"
 
 private def checkAdmission (c : AdmissionCase) : IO Bool := do
@@ -927,11 +1070,19 @@ def main (args : List String) : IO UInt32 := do
   for c in admissionCases do
     total := total + 1
     unless ← checkAdmission c do failed := failed + 1
+  let classes ← IO.FS.readFile (fixtureDir / "by-class.e")
+  for (label, e, more) in classRejects do
+    total := total + 1
+    unless ← checkAdmission { label, expectError := some e, input := CoreE.parse (classes ++ more) } do failed := failed + 1
   for (f, en, q) in uncheckedCases do
     total := total + 1
     unless ← unchecked f en q do failed := failed + 1
-  for c in runCases do
+  for c in runCases ++ classCases ++ propertyCases do
     total := total + 1
     unless ← runBoth c do failed := failed + 1
+  let shared := (← IO.FS.readFile (fixtureDir / "shared-copy.e")) ++ sharedRows
+  for c in sharedCases do
+    total := total + 1
+    unless ← runText c shared do failed := failed + 1
   IO.println s!"{total - failed}/{total} passed"
   return if failed == 0 then 0 else 1

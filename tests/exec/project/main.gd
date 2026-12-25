@@ -71,6 +71,7 @@ func _initialize() -> void:
 	rejected()
 	classes()
 	sigma()
+	same_class()
 	call_depth()
 	reentry()
 	counter()
@@ -165,6 +166,43 @@ func sigma() -> void:
 	var guarded := lowered("exec/k/accessor")
 	OS.remove_logger(errors)
 	check(guarded == null and "the engine can reach hp of script.Guarded, and this run time does not run its setter yet" in "".join(errors.codes), "a class with a setter is refused by the property's name: %s" % [errors.codes])
+
+
+# Whether the array that the object's `fresh` makes (guarded.e) has the object's own script as the
+# type of its items (spec §6.1.2 第 2 点). `callv` gives null for a call that fails, and goes on
+# (core/object/object.cpp:833-849; 6b1d992).
+func tagged(node: Node) -> bool:
+	var made: Variant = node.callv("fresh", [])
+	return made is Array and made.get_typed_script() != null and made.get_typed_script() == node.get_script()
+
+
+# Programs that are loaded each by itself can have a class of one name, script.Guarded here. The
+# first one keeps its own while another is refused for its Σ, refused for its class, loaded, and gone.
+func same_class() -> void:
+	var first := PetExecTest.load_core_e("res://guarded.e")
+	var node := Node.new()
+	node.set_script(first)
+	check(first != null and tagged(node), "a program's array of its class has the script of that class")
+	var changed := FileAccess.open("res://guarded-frame.e", FileAccess.WRITE)
+	changed.store_string(FileAccess.get_file_as_string("res://guarded.e").replace("request array.new", "storage rt.frame(): int ro\nrequest array.new"))
+	changed.close()
+	var errors := Errors.new()
+	OS.add_logger(errors)
+	var refused := PetExecTest.load_core_e("res://guarded-frame.e")
+	check(refused == null and tagged(node), "and still has when a program with a class of that name is refused for its Σ")
+	refused = PetExecTest.load_core_e("res://k/exec-k-accessor.e")
+	OS.remove_logger(errors)
+	check(refused == null and tagged(node), "and when one is refused for what its class has")
+	check(errors.codes.size() == 2 and "the run time has no rt.frame" in errors.codes[0] and "does not run its setter yet" in errors.codes[1], "each for that reason alone: %s" % [errors.codes])
+	var second := PetExecTest.load_core_e("res://guarded.e")
+	var other := Node.new()
+	other.set_script(second)
+	check(second != null and second != first and tagged(other) and tagged(node), "two such programs that run each have their own")
+	other.free()
+	var left: WeakRef = weakref(second)
+	second = null
+	check(left.get_ref() == null and tagged(node), "and the first one has it when the second is gone")
+	node.free()
 
 
 # spec §4.1.3: the call that would enter layer 1025 fails where it is made.
@@ -318,7 +356,8 @@ func planned_stop() -> void:
 	peer.set_script(lowered("exec/k/peer"))
 	var pinger := Pinger.new()
 	var mate := Node.new()
-	mate.set_script(lowered("exec/k/peer"))
+	# start_linger takes another Peer of this program. Loading the fixture again would make a different class.
+	mate.set_script(peer.get_script())
 	peer.call("start_linger", pinger, mate)
 	check(not ended("script.Peer.linger stop(reason1)") and not ended("script.Peer.child stop(reason0)"), "linger and its child sleep after they start")
 	pinger.action = peer.free
@@ -338,12 +377,12 @@ func deep_wake() -> void:
 	peer.set_script(lowered("exec/k/peer"))
 	var pinger := Pinger.new()
 	var mate := Node.new()
-	mate.set_script(lowered("exec/k/peer"))
+	mate.set_script(peer.get_script())
 	peer.call("start_linger", pinger, mate)
 	var emitter := Emitter.new()
 	emitter.source = pinger
 	var diver := Node.new()
-	diver.set_script(lowered("exec/k/peer"))
+	diver.set_script(peer.get_script())
 	diver.call("dive", 1023, emitter)
 	check(ended("script.Peer.linger fault(CallDepth)") and PetExecTest.depth() == 0, "a wake at layer 1024 ends linger in a CallDepth error")
 	check(ended("script.Peer.child stop(reason0)"), "the child task that linger held is let go of, and stops with REQUESTED: %s" % [PetExecTest.task_log()])

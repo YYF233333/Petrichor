@@ -60,6 +60,19 @@ theorem Follows.prepend (len : y.1.status = .run → y.1.stack.length = 1) (step
   obtain ⟨shown, one⟩ := between i (Nat.le_of_succ_le_succ hi)
   exact ⟨shown.elim (fun e => obs.imp e.trans e.trans) Or.inr, one⟩
 
+/-- Core-K steps of which nothing shows come before. -/
+theorem Follows.after {n : Nat} (hn : iter (tK (kprog cx es) h) n y = y')
+    (quiet : ∀ i ≤ n, obsY (iter (tK (kprog cx es) h) i y) = obsY y ∧
+      (iter (tK (kprog cx es) h) i y).1.stack.length = 1)
+    (next : Follows cx ke T W eid es h x y') : Follows cx ke T W eid es h x y := by
+  induction n generalizing y with
+  | zero => cases hn; exact next
+  | succ n ih =>
+    have first := (quiet 1 (by omega)).1
+    refine .prepend (fun _ => (quiet 0 (Nat.zero_le _)).2) rfl (.inl first) (ih hn fun i hi => ?_)
+    obtain ⟨shown, one⟩ := quiet (i + 1) (by omega)
+    exact ⟨shown.trans first.symm, one⟩
+
 /-- A Core-K step that shows nothing new. -/
 theorem SimOne.prepend (len : y.1.status = .run → y.1.stack.length = 1) (step : tK (kprog cx es) h y = y')
     (obs : obsY y' = obsY y) (next : SimOne cx ke T W eid es h x y') : SimOne cx ke T W eid es h x y :=
@@ -152,6 +165,7 @@ def SimOneP (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x
 /-- What a stack case assumes. -/
 structure StackSetting (p : EProgram) (es : Array Entry) (wit : Nat → Wit) : Prop where
   wit : WitOk p es wit
+  size : es.size = p.entries.size
   sigma : checkSigma p.sigma = .ok ()
 
 section
@@ -1016,11 +1030,9 @@ theorem PlanRel.keep {x x' : Ctx} {cv : VarId} {s : UInt32} {t : Nat} {n : PlanN
   · exact LRel.keep keep hn live tags
 
 /-- A pair that `SimRelSoon` relates is simulated while Core-K keeps one frame. -/
-theorem sim_soon {x : State × List Event} {k : CoreK.State × List Event}
+theorem Follows.soon {x : State × List Event} {k : CoreK.State × List Event}
     (hlen : k.1.stack.length = 1)
-    (step : SimRelSoon cx ke T W eid es h (tE cx.p cx.e h x) (tK (kprog cx es) h k)) :
-    SimOne cx ke T W eid es h x k := by
-  right
+    (step : SimRelSoon cx ke T W eid es h x (tK (kprog cx es) h k)) : Follows cx ke T W eid es h x k := by
   rcases step with hr | ⟨ho, hl, hr⟩
   · refine ⟨0, hr, ?_⟩
     intro i hi

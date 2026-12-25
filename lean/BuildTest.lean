@@ -94,8 +94,8 @@ def main (args : List String) : IO UInt32 := do
       | .done => do
         IO.FS.writeBinFile (folder / s!"{i}.petk") b.program.artifact
         IO.FS.writeBinFile (folder / s!"{i}.lines") b.program.lines
-        let (p, admitted) ← IO.ofExcept (KArtifact.decode b.program.artifact)
-        unless admitted do throw (IO.userError s!"{b.path}: the artifact does not say that it was admitted")
+        let (p, admission) ← IO.ofExcept (KArtifact.decode b.program.artifact)
+        if admission == .none then throw (IO.userError s!"{b.path}: the artifact does not say that it was admitted")
         IO.FS.writeFile (folder / s!"{i}.txt") p.print
         pure "done"
       | .invalid => pure "invalid"

@@ -758,6 +758,25 @@ def parseUnit : P UnitRef := do
   let print ← parseStr
   return { name, print, names := ← listOf "[" "]" ident }
 
+def parseDecl : P DeclInfo := do
+  let name ← ident
+  let form ← match ← ident with
+    | "concrete" => pure DeclForm.concrete
+    | "abstract" => pure .abstract
+    | "interface" => pure .interface
+    | k => P.fail s!"expected concrete, abstract or interface, found '{k}'"
+  let outer ← after "in" none (some <$> ident)
+  let required ← after "required" #[] (listOf "[" "]" ident)
+  expectKw "at"
+  return { name, form, outer, required, print := ← parseStr }
+
+def parseProperty : P HostProperty := do
+  let owner ← ident
+  expectSym ":"
+  let name ← parseStr
+  let #[usage, hint] ← parseIdxList | P.fail "expected [usage, hint]"
+  return { owner, name, usage, hint, text := ← parseStr }
+
 def parseRequest : P Request := do
   let name ← ident
   let targs ← parseTyArgs
@@ -930,7 +949,13 @@ def Program.link (p : Program) : Program :=
 def parseSigmaRow (sig : Program) : P (Option Program) := do
   match ← peek, ← peekAt 1 with
   | .ident "call", .ident "direct" => advance; advance; return some { sig with callPres := ← parsePres }
+  | .ident "home", .str _ =>
+    if sig.home.isSome then P.fail "a program has one home"
+    advance
+    return some { sig with home := some { path := ← parseStr, root := ← ident } }
   | .ident "unit", .str _ => advance; return some { sig with units := sig.units.push (← parseUnit) }
+  | .ident "decl", .ident _ => advance; return some { sig with decls := sig.decls.push (← parseDecl) }
+  | .ident "property", .ident _ => advance; return some { sig with properties := sig.properties.push (← parseProperty) }
   | .ident "type", .ident _ => advance; return some { sig with typeDecls := sig.typeDecls.push (← parseTypeDecl) }
   | .ident "prim", .ident _ => advance; return some { sig with prims := sig.prims.push (← parsePrim) }
   | .ident "storage", .ident _ => advance; return some { sig with storages := sig.storages.push (← parseStorage) }
@@ -1003,7 +1028,7 @@ def showObject (id : UInt64) : String :=
   if isCounted id then s!"ref{id - 0x8000000000000000}" else s!"obj{id}"
 
 /-- A value as the runs of the tests write it: `obj9@2` is object 9 with
-binding 2, `#4` a task or another entity by its identity, and a `float` its
+binding 2, `obj9@2:script.C` the same where the run says the binding's class, `#4` a task or another entity by its identity, and a `float` its
 bits. -/
 def Value.show : Value → String := go false
 where
@@ -1012,7 +1037,7 @@ where
     | .int v => toString v.toInt
     | .bool b => toString b
     | .obj o => showObject o
-    | .bound o b => s!"{showObject o}@{b}"
+    | .bound o b n => s!"{showObject o}@{b}{if n.isEmpty then "" else ":" ++ n}"
     | .fault n => s!"fault{n}"
     | .reason n => s!"reason{n}"
     | .site => "site"
@@ -1079,25 +1104,58 @@ def showTypeDecl (ty : TyId → String) (d : TypeDecl) : String :=
     let body := commas (cases.toList.map fun (t, v) => s!"{t} = {v.toInt}")
     s!"type {n} = enum" ++ (if isOpen then " open" else "") ++ (if cases.isEmpty then " { }" else " { " ++ body ++ " }")
 
+def showDecl (d : DeclInfo) : String :=
+  let form := match d.form with
+    | .concrete => "concrete"
+    | .abstract => "abstract"
+    | .interface => "interface"
+  s!"decl {d.name} {form}{(d.outer.map (" in " ++ ·)).getD ""}" ++
+    (if d.required.isEmpty then "" else s!" required [{commas d.required.toList}]") ++ s!" at {quote d.print}"
+
+def showStorage (ty : TyId → String) (s : Storage) : String :=
+  s!"storage {s.name}{showArgs ty s.targs}({commas (s.locators.toList.map ty)}): {ty s.content}" ++
+    (if s.access == .read then " ro" else "") ++ (if s.shared then " shared" else "") ++ showPres ty s.pres ++
+    (if s.wpres.isEmpty then "" else " write" ++ showPres ty s.wpres) ++ ((s.empty.map (" empty " ++ ·)).getD "")
+
+def showTypeParams (ty : TyId → String) : Array TypeParam → String := showArgs fun x =>
+  if x.bounds.isEmpty then x.name else x.name ++ ": " ++ " & ".intercalate (x.bounds.toList.map ty)
+
+def showContract (ty : TyId → String) (c : Contract) : String :=
+  let tys (xs : Array TyId) := commas (xs.toList.map ty)
+  s!"contract {c.name}{showTypeParams ty c.typeParams}({tys c.inputs}) -> ({tys c.outputs})" ++
+    (match c.ctxs with
+      | [.sync] => " ctx sync"
+      | [.run] => " ctx run"
+      | _ => "") ++ (if c.final then " final" else "") ++ (if c.slot then " slot" else "") ++
+    (match c.delta with
+      | some d => if d then " delta 1" else " delta 0"
+      | none => "") ++ ((c.version.map (" version " ++ ·)).getD "") ++ showPres ty c.pres ++
+    " {" ++ String.join (c.exits.toList.map (" " ++ ·.kind.tag)) ++ " }"
+
+/-- The rows of `name` that a program takes from another unit or gives to one, as text:
+its type, its contract and its storage families. -/
+def Program.rowsNamed (p : Program) (name : String) : List String :=
+  let ty := showTy p.types
+  (p.typeDecls.toList.filter (·.name == name)).map (showTypeDecl ty) ++ (p.decls.toList.filter (·.name == name)).map showDecl ++
+    (p.contracts.toList.filter (·.name == name)).map (showContract ty) ++
+    (p.storages.toList.filter (·.name == name)).map (showStorage ty)
+
 def Program.print (p : Program) : String := Id.run do
   let ty := showTy p.types
   let tys (xs : Array TyId) := commas (xs.toList.map ty)
   let targs := showArgs ty
   let mut out := ""
+  if let some h := p.home then out := out ++ s!"home {quote h.path} {h.root}\n"
   for u in p.units do
     out := out ++ s!"unit {quote u.name} at {quote u.print} [{commas u.names.toList}]\n"
   for d in p.typeDecls do
     out := out ++ showTypeDecl ty d ++ "\n"
+  for d in p.decls do
+    out := out ++ showDecl d ++ "\n"
   for q in p.prims do
     out := out ++ s!"prim {q.name}{targs q.targs}({tys q.params}) -> {ty q.result}{showPres ty q.pres}\n"
   for s in p.storages do
-    out := out ++ s!"storage {s.name}{targs s.targs}({tys s.locators}): {ty s.content}"
-    if s.access == .read then out := out ++ " ro"
-    if s.shared then out := out ++ " shared"
-    out := out ++ showPres ty s.pres
-    if !s.wpres.isEmpty then out := out ++ " write" ++ showPres ty s.wpres
-    if let some k := s.empty then out := out ++ s!" empty {k}"
-    out := out ++ "\n"
+    out := out ++ showStorage ty s ++ "\n"
   for r in p.requests do
     out := out ++ s!"request {r.name}{targs r.targs}({tys r.params})"
     if !r.take.isEmpty then out := out ++ " take " ++ showIdx r.take
@@ -1116,30 +1174,15 @@ def Program.print (p : Program) : String := Id.run do
       | .stop => out := out ++ " stop"
     out := out ++ " }\n"
   if !p.callPres.isEmpty then out := out ++ "call direct" ++ showPres ty p.callPres ++ "\n"
-  let tps := showArgs fun (x : TypeParam) =>
-    if x.bounds.isEmpty then x.name else x.name ++ ": " ++ " & ".intercalate (x.bounds.toList.map ty)
   let fact (vars : Array String) (f : Fact) : String := showFact ty (fun x => vars[x.toNat]?.getD s!"?{x}") f
   for c in p.contracts do
-    out := out ++ s!"contract {c.name}{tps c.typeParams}({tys c.inputs}) -> ({tys c.outputs})"
-    match c.ctxs with
-    | [.sync] => out := out ++ " ctx sync"
-    | [.run] => out := out ++ " ctx run"
-    | _ => pure ()
-    if c.final then out := out ++ " final"
-    if c.slot then out := out ++ " slot"
-    match c.delta with
-    | some d => out := out ++ (if d then " delta 1" else " delta 0")
-    | none => pure ()
-    if let some v := c.version then out := out ++ " version " ++ v
-    out := out ++ showPres ty c.pres
-    out := out ++ " {"
-    for x in c.exits do
-      out := out ++ " " ++ x.kind.tag
-    out := out ++ " }\n"
+    out := out ++ showContract ty c ++ "\n"
   for i in p.insts do
     out := out ++ s!"inst {i.name}{targs i.targs}({tys i.inputs}) -> ({tys i.outputs})\n"
   for i in p.impls do
     out := out ++ s!"impl {i.owner}: {i.key} = {i.entry}\n"
+  for x in p.properties do
+    out := out ++ s!"property {x.owner}: {quote x.name} [{x.usage}, {x.hint}] {quote x.text}\n"
   for e in p.entries do
     let v := fun (x : VarId) => e.vars[x.toNat]?.getD s!"?{x}"
     for b in e.blocks do
@@ -1171,7 +1214,7 @@ def Program.print (p : Program) : String := Id.run do
       if xs.isEmpty then " { }\n" else
       " {\n" ++ String.join (xs.toList.map fun r =>
         s!"        {r.tag}({commas (r.binds.toList.map v)}) -> {target r.target}\n") ++ "    }\n"
-    out := out ++ s!"{e.name}{tps e.typeParams}({commas (e.inputs.toList.map ty)}) -> ({commas (e.outputs.toList.map ty)}) \{\n"
+    out := out ++ s!"{e.name}{showTypeParams ty e.typeParams}({commas (e.inputs.toList.map ty)}) -> ({commas (e.outputs.toList.map ty)}) \{\n"
     for b in e.blocks do
       out := out ++ s!"{b.name}({commas (b.params.toList.map fun (x, t) => v x ++ ": " ++ ty t)}):\n"
       for s in b.stmts do

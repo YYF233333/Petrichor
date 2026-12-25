@@ -1,3 +1,4 @@
+home "res://b \"c\".pet" script.A
 unit "engine" at "4.8" [Object, Node]
 unit "res://a \"b\".pet" at "0" []
 type Object = class
@@ -11,6 +12,9 @@ type script.Order = { Idle(), Give(item: Node, count: int) }
 type script.Side = enum { LEFT = 0, RIGHT = -5 }
 type Key = enum open { KEY_A = 65 }
 type None_ = enum { }
+decl script.A abstract required [member.script.A.left, member.script.A.right] at "0123456789abcdef"
+decl script.B concrete in script.A at ""
+decl Hit interface at "7f"
 prim floatOfInt(int) -> float
 prim shiftLeft(int, int) -> int pre shiftOk(#1) else ShiftRange
 prim same[func() -> int](func() -> int, func() -> int) -> bool
@@ -27,6 +31,8 @@ contract walk[X: Default & Ord, Y](Ctx, Type[X], &script.Pose, func(...int) -> i
 inst walk[int, func() -> int](Ctx, Type[int], &script.Pose, func(...int) -> int) -> (int)
 impl script.A: slot.Hit.hit = leaf
 impl script.Pose: default.tags = leaf
+property script.A: "Motion, \"x\"" [64, 0] "motion_"
+property script.A: "speed" [4102, 1] "0,10,0.1"
 block walk loop uses [t] facts [q(@array.size[int](xs), 0x7ff0000000000000)] borrows [p caller, s slot, y of t]
 
 walk[X: Default & Ord, Y](Ctx, Type[X], &script.Pose, func(...int) -> int) -> (X) {

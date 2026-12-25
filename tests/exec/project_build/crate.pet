@@ -1,0 +1,7 @@
+class_name Crate extends Node implements Shared.Damageable
+
+pub var planks := 8
+
+pub func hit(amount: int = 2) -> int:
+	planks -= amount
+	return planks

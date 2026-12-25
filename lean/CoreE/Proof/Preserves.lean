@@ -51,22 +51,25 @@ private theorem stepE_not_done (p : EProgram) (e : EEntry) (s : State) (inp : In
   exact False.elim (ne ⟨_, _, _, _, by assumption⟩)
 
 private theorem top_step (p : EProgram) (h : THost) (r : Run) (tr : List Event)
-    (hr : r.top.status = .run) (nc : ∀ f args, r.top.ctl ≠ .exec (.direct f) args)
+    (hr : r.top.status = .run) (nc : ∀ o args, r.top.ctl = .exec o args → o.calls = false)
     (nr : r.calls ≠ [] → ¬ ∃ k vs g a, r.top.ctl = .clean [] (.exit k vs g a)) :
     let z := tE p (p.entry r.entry) h (r.top, tr)
     tP p h (r, tr) = ({ r with top := z.1 }, z.2) ∧ (r.calls ≠ [] → NotDone z.1.status) := by
   have hn (inp : Input) (hc : r.calls ≠ []) := stepE_not_done p (p.entry r.entry) r.top inp hr (nr hc)
-  have hstep (inp : Input) : stepP p r inp = { r with top := stepE p (p.entry r.entry) r.top inp } := by
-    unfold stepP
+  have no : r.top.call? = none := by
+    unfold State.call?
     split
-    · exact False.elim (nc _ _ (by assumption))
-    · dsimp only
-      split
-      · rename_i he hc
-        have hd := hn inp (by rw [hc]; simp)
-        rw [he] at hd
-        exact False.elim hd
-      · rfl
+    · rename_i o args _ hc
+      rw [nc o args hc]; rfl
+    · rfl
+  have hstep (inp : Input) : stepP p r inp = { r with top := stepE p (p.entry r.entry) r.top inp } := by
+    simp only [stepP, no]
+    split
+    · rename_i he hc
+      have hd := hn inp (by rw [hc]; simp)
+      rw [he] at hd
+      exact False.elim hd
+    · rfl
   simp only [tP, tE, tstep, traced, hr, ↓reduceIte, hstep]
   exact ⟨trivial, hn _⟩
 
@@ -76,7 +79,7 @@ private def extend (rest : List CoreK.Frame) (v : CoreK.State × List Event) : C
 private theorem lift_top {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {h : THost}
     {r : Run} {tr : List Event} {y : CoreK.State × List Event}
     (H : StackSetting p es wit) (F : Fair { p.sigma with entries := es } h y) (rel : SimRelP p wit (r, tr) y) (hr : r.top.status = .run)
-    (nc : ∀ f args, r.top.ctl ≠ .exec (.direct f) args)
+    (nc : ∀ o args, r.top.ctl = .exec o args → o.calls = false)
     (nr : r.calls ≠ [] → ¬ ∃ k vs g a, r.top.ctl = .clean [] (.exit k vs g a)) :
     SimOneP p es wit h (r, tr) y := by
   let w := wit r.entry
@@ -187,11 +190,12 @@ private theorem sim_step {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {
     (rel : SimRelP p wit x y) (F : Fair { p.sigma with entries := es } h y) : SimOneP p es wit h x y := by
   by_cases hr : x.1.top.status = .run
   case neg => exact halted rel hr
-  by_cases hcall : ∃ f args, x.1.top.ctl = .exec (.direct f) args
+  by_cases hcall : ∃ o args, x.1.top.ctl = .exec o args ∧ o.calls = true
   · exact step_call p es wit h x y H rel F hr hcall
   by_cases hret : x.1.calls ≠ [] ∧ ∃ k vs g a, x.1.top.ctl = .clean [] (.exit k vs g a)
   · exact step_return p es wit h x y H rel hr hret.1 hret.2
-  exact lift_top H F rel hr (fun f args eq => hcall ⟨f, args, eq⟩) (fun cs e => hret ⟨cs, e⟩)
+  exact lift_top H F rel hr (fun o args eq => Bool.eq_false_iff.mpr fun call => hcall ⟨o, args, eq, call⟩)
+    (fun cs e => hret ⟨cs, e⟩)
 
 /-- Theorem 2: a Core-E program and its lowering show the same observations. -/
 theorem lowering_preserves : LoweringPreserves := by
@@ -204,7 +208,7 @@ theorem lowering_preserves : LoweringPreserves := by
   have start := start_rel p es wit eid vs store hw hid hl hctx
   have := sim_obs (tP p h) (tK { p.sigma with entries := es } h) (fun x => (x.1.top.status, x.2)) (fun y => (y.1.status, y.2))
     (fun x y => SimRelP p wit x y ∧ Fair { p.sigma with entries := es } h y) μP
-    (fun x y rel => (sim_step ⟨hw, check_sigma A.source⟩ rel.1 rel.2).imp (fun r => ⟨⟨r.1, rel.2⟩, r.2⟩)
+    (fun x y rel => (sim_step ⟨hw, hsize, check_sigma A.source⟩ rel.1 rel.2).imp (fun r => ⟨⟨r.1, rel.2⟩, r.2⟩)
       fun ⟨k, r, pre⟩ => ⟨k, ⟨r, rel.2.later (k + 1)⟩, pre⟩)
     (fun x y rel => Prod.ext rel.1.2.1.2.1 rel.1.2.1.1) ⟨start, F⟩
   simp only [obsE, obsK, runP, runK, traced_iter]

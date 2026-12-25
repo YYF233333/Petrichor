@@ -9,6 +9,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <cstring>
+#include <set>
 #endif
 
 using namespace godot;
@@ -40,10 +41,20 @@ std::vector<uint8_t> for_game(const Built &p_script) {
 		return p_script.artifact;
 	}
 	std::string why = NO_PROGRAM;
-	for (const std::string &error : p_script.errors) {
+	for (const std::string &error : p_script.reports.errors) {
 		why += (why.size() + 1 == sizeof(NO_PROGRAM) ? "" : "\n") + error;
 	}
 	return { why.begin(), why.end() };
+}
+
+void list_gaps(const CheckedFile &p_file) {
+	if (p_file.gaps.empty()) {
+		return;
+	}
+	UtilityFunctions::print_verbose(vformat("%s was not checked in full:", p_file.path));
+	for (const std::string &gap : p_file.gaps) {
+		UtilityFunctions::print_verbose(String("  ") + godot_string(gap));
+	}
 }
 
 PackedByteArray packed(const std::vector<uint8_t> &p_bytes) {
@@ -56,18 +67,27 @@ PackedByteArray packed(const std::vector<uint8_t> &p_bytes) {
 }
 
 bool write_artifacts() {
-	bool ok = true;
-	for (const Built &script : EditorProject::build_all(true)) {
-		for (const std::string &error : script.errors) {
-			UtilityFunctions::push_error(godot_string(error));
-		}
-		// Hints too, for which the engine has no other place.
-		for (const std::vector<std::string> *notices : { &script.warnings, &script.hints }) {
-			for (const std::string &notice : *notices) {
-				UtilityFunctions::push_warning(godot_string(notice));
+	const BuiltProject built = EditorProject::build_all(true);
+	std::set<std::string> said; // Two scenes can use one animation.
+	const auto show = [&](const Reports &p_reports) {
+		for (const std::string &error : p_reports.errors) {
+			if (said.insert(error).second) {
+				UtilityFunctions::push_error(godot_string(error));
 			}
 		}
-		ok = ok && script.errors.empty();
+		// Hints too, for which the engine has no other place.
+		for (const std::vector<std::string> *notices : { &p_reports.warnings, &p_reports.hints }) {
+			for (const std::string &notice : *notices) {
+				if (said.insert(notice).second) {
+					UtilityFunctions::push_warning(godot_string(notice));
+				}
+			}
+		}
+	};
+	bool ok = true;
+	for (const Built &script : built.scripts) {
+		show(script.reports);
+		ok = ok && script.reports.errors.empty();
 		const String path = artifact_path(script.path);
 		DirAccess::make_dir_recursive_absolute(path.get_base_dir());
 		if (!store(path, for_game(script)) || !store(path + String(".lines"), script.lines)) {
@@ -75,7 +95,21 @@ bool write_artifacts() {
 			ok = false;
 		}
 	}
-	return ok;
+	bool sound = true;
+	int64_t partly = 0;
+	for (const CheckedFile &file : built.files) {
+		show(file.reports);
+		sound = sound && file.reports.errors.empty();
+		partly += !file.gaps.empty();
+		list_gaps(file);
+	}
+	if (!is_headless()) {
+		return ok;
+	}
+	if (partly > 0) {
+		UtilityFunctions::print(vformat("Scenes and resource files that Petrichor did not check in full: %d. Run with --verbose to see what and why.", partly));
+	}
+	return ok && sound;
 }
 
 #endif

@@ -18,7 +18,12 @@ def parseLeaf (text : String) : Option Value := do
     let n ← id.toNat?
     guard (n + bit < UInt64.size)
     match b with
-    | some b => return .bound (UInt64.ofNat (n + bit)) (← b.toNat?)
+    | some b =>
+      -- The class of the binding, which only a call through a slot asks for.
+      let (b, cls) := match b.splitOn ":" with
+        | [b, cls] => (b, cls)
+        | _ => (b, "")
+      return .bound (UInt64.ofNat (n + bit)) (← b.toNat?) cls
     | none => return .obj (UInt64.ofNat (n + bit))
   if let some digits := s.dropPrefix? "0x" then
     guard (digits.copy.length == 16)

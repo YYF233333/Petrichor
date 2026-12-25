@@ -9,9 +9,11 @@ has rows at several types, and the rows of a dictionary are asked for by keys th
 same without being equal.
 
 The machine forgets the `@loc` of an operation, as no rule reads it (CoreK/Loc.lean). `Trail`
-follows the continuation beside it, so an error has its place without a change there. Calls that
-the machine leaves open (`Op.via`, `Op.inst`) are led to their entry here, by the class of the
-receiver, and those of the library's contracts are answered.
+follows the continuation beside it, so an error has its place without a change there.
+
+A call through a slot enters what the machine finds by the class in the receiver's binding, so
+each reference that goes in says it (`classed`). Calls that the machine leaves open (`left`) are
+led to their entry here, and those of the library's contracts are answered.
 
 A row is one line of `answer`, `slot` or `library`. One that is missing ends the run with its
 name. A contract of a container's method is answered by `Meaning.Method`, as the tree's side is:
@@ -118,6 +120,22 @@ def depth (d : Drive) : Nat :=
   d.below + (d.run.entry :: d.run.calls.map (·.entry)).countP fun e =>
     ((p.sigma.contractOf (p.entry e).name).bind (·.delta)) == some true
 
+/-! ## References -/
+
+/-- §4.2.2.2 Whether the object still has the script that the reference is for. One that was freed has none. -/
+def live (w : World) (v : Value) : Except String Bool := do
+  let .bound _ b _ := v | throw "a reference without a script"
+  let some o := (World.object? v).bind (w.objects[·]?) | throw "no object"
+  return b != 0 && o.binding == b
+
+/-- §4.2.2.2 §8.2.2 A value as the machine gets it: its references say the class whose script they are for. The world knows it of the
+script that an object has now, and a reference to an earlier one keeps what it says. -/
+def classed (w : World) : Value → Value := mapThings fun v => match v with
+  | .bound id b "" => match (World.object? v).bind (w.objects[·]?) with
+    | some o => if b != 0 && o.binding == b then .bound id b o.cls else v
+    | none => v
+  | v => v
+
 /-! ## Slots -/
 
 /-- The class and the variable in the name of a family, behind `lead`. -/
@@ -146,8 +164,9 @@ def slot (t : Tables) (d : Drive) (s : CoreK.Storage) (key : List Value) : Excep
     let inner := match typeOf p 64 s.content with | some (.option t) => t | _ => .void
     return (w.read v inner (if s.name == "dict.key" then l else x)).map some_
   | name, key =>
-    if name.startsWith "rt.binding_live." then return some (.bool true) else
-    match variable? "member." name, key with
+    match variable? "rt.binding_live." name, key with
+    | some _, [v] => return some (.bool (← live w v))
+    | _, _ => match variable? "member." name, key with
     | some (c, x), [v] =>
       let some n := World.object? v | throw "a member of no object"
       return w.slot n (c, x)
@@ -508,7 +527,9 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       | [] => throw name
     else if name.startsWith "engine.new." then
       let c := (name.drop 11).toString
-      held (w.made c ((engineChain engineClasses.length c).contains "RefCounted") [])
+      let (w, v) := w.made c ((engineChain engineClasses.length c).contains "RefCounted") []
+      -- §4.2.2.2: without a script there is no binding.
+      held (w, v.unbind)
     else match accessor name, args with
     | some (x, false), [o] =>
       let some n := World.object? o | throw s!"{name}: no object"
@@ -615,7 +636,7 @@ def reads (st : CoreE.State) : List (UInt32 × List Value) :=
       | .swapIn s => ([(s, vs.dropLast)], writes s)
       | .swapOut s => ([(s, vs)], writes s)
       | .ask r => ([], (p.sigma.requests[r.toNat]?.map CoreK.Request.pres).getD [])
-      | .direct f => ([], ((p.sigma.contractOf (p.entry f.toNat).name).map p.sigma.callPresOf).getD [])
+      | .direct _ | .via _ => ([], ((p.callOf o).map p.sigma.callPresOf).getD [])
       | _ => ([], [])
     let arg : CoreK.PArg → Option Value
       | .arg i => vs[i]?
@@ -630,7 +651,7 @@ def supply (t : Tables) (d : Drive) : Except String Drive := do
   for (s, key) in reads p d.run.top do
     let some family := p.sigma.storages[s.toNat]? | throw "no such storage"
     match ← slot p t d family key with
-    | some v => store := store.insert (s, key) v
+    | some v => store := store.insert (s, key) (classed d.world v)
     | none => store := store.erase (s, key)
   return { d with run := { d.run with top := { d.run.top with store } } }
 
@@ -654,20 +675,31 @@ def follow (before after : CoreE.State) (t : Trail) : Trail :=
   | .ret _, .op _ _ [] :: _ => { waiting := less, now := t.waiting.headD .none }
   | _, _ => { t with waiting := less }
 
-/-- §2.6.3.2 The entry that a contract leads to: its own, or for a slot the one of the nearest class of the receiver. -/
-def target (w : World) (k : CoreK.Contract) (args : List Value) : Option Nat :=
-  let entry (name : String) := p.entries.findIdx? (·.name == name)
-  (entry k.name).orElse fun _ => do
-    let n ← args.findSome? World.object?
-    let o ← w.objects[n]?
-    let impl ← (bases p o.cls).findSome? fun c => p.sigma.impls.find? fun i => i.owner == c && i.key == k.name
-    entry impl.entry
+/-- A call that the machine leaves open, with its types at this call: an `X` that is `int` holds nothing. -/
+structure Left where
+  callee : CoreK.Contract
+  targs : List TyId := []
+  inputs : List TyId
+  outputs : List TyId
+  args : List EV
 
-/-- A call of a contract that the machine leaves open. `inputs` and `outputs` are its types at this call: an `X` that is `int`
-holds nothing. -/
-def open_ (d : Drive) (loc : CoreK.Loc) (k : CoreK.Contract) (targs inputs outputs : List TyId) (args : List EV) : Except String Drive := do
+/-- What the next step calls that the machine leaves open: a contract that is no slot, or one at type arguments. -/
+def left (st : CoreE.State) : Except String (Option Left) := do
+  match st.ctl with
+  | .exec (.via c) args =>
+    let some k := p.sigma.contracts[c.toNat]? | throw "no such contract"
+    return if k.slot then none else some { callee := k, inputs := k.inputs.toList, outputs := k.outputs.toList, args }
+  | .exec (.inst i) args =>
+    let some inst := p.sigma.insts[i.toNat]? | throw "no such instance"
+    let some k := p.sigma.contractOf inst.name | throw s!"no contract {inst.name}"
+    if k.slot then throw s!"{k.name}: a slot at type arguments"
+    return some { callee := k, targs := inst.targs.toList, inputs := inst.inputs.toList, outputs := inst.outputs.toList, args }
+  | _ => return none
+
+/-- A call that the machine leaves open enters the entry of its name, or is one of the library's. -/
+def open_ (d : Drive) (loc : CoreK.Loc) : Left → Except String Drive := fun { callee := k, targs, inputs, outputs, args } => do
   let st := d.run.top
-  match target p d.world k (args.map (·.v)) with
+  match p.entries.findIdx? (·.name == k.name) with
   | some f => return { d with run := { d.run with top := { st with ctl := .exec (.direct (.ofNat f)) args } } }
   | none =>
     let owned := p.sigma.ownPos inputs.toArray
@@ -678,7 +710,7 @@ def open_ (d : Drive) (loc : CoreK.Loc) (k : CoreK.Contract) (targs inputs outpu
     match ← library d.world loc k.name types operands takes with
     | .values w _ vs =>
       -- What the language leaves open of a result (`unstated`) is none where the contract has none.
-      let vs := if outputs.isEmpty then [] else vs
+      let vs := if outputs.isEmpty then [] else vs.map (classed w)
       let (st, evs) := CoreE.acquireAll { st with held := rest } { tag := "ok", payload := outputs.toArray } (p.sigma.ownPos outputs.toArray) vs
       return { d with world := w, run := { d.run with top := { st with ctl := .ret evs } } }
     | .fault w =>
@@ -689,15 +721,9 @@ def open_ (d : Drive) (loc : CoreK.Loc) (k : CoreK.Contract) (targs inputs outpu
 def step (t : Tables) (enter : Nat → World → String → List Value → Except String (World × Option (List Value))) (d : Drive) :
     Except String Drive := do
   let trail := d.trails.headD {}
-  match d.run.top.ctl with
-  | .exec (.via c) args =>
-    let some k := p.sigma.contracts[c.toNat]? | throw "no such contract"
-    open_ p d trail.now k [] k.inputs.toList k.outputs.toList args
-  | .exec (.inst i) args =>
-    let some inst := p.sigma.insts[i.toNat]? | throw "no such instance"
-    let some k := p.sigma.contractOf inst.name | throw s!"no contract {inst.name}"
-    open_ p d trail.now k inst.targs.toList inst.inputs.toList inst.outputs.toList args
-  | _ =>
+  match ← left p d.run.top with
+  | some call => open_ p d trail.now call
+  | none =>
     let d ← supply p t d
     let st := d.run.top
     let (world, input) ← if !CoreE.waitsE p st then pure (← absorb p d (CoreE.eventE p st), CoreK.Input.none)
@@ -705,7 +731,7 @@ def step (t : Tables) (enter : Nat → World → String → List Value → Excep
         | some ({ fails := some kind, .. }, _) =>
           pure (d.world.say (.fault kind trail.now), .reply 0 [.fault d.world.log.size] st.store)
         | some (row, args) => match ← answer p t d trail.now (enter (depth p d)) row args with
-          | .values w reply vs => pure (w, .reply reply vs st.store)
+          | .values w reply vs => pure (w, .reply reply (vs.map (classed w)) st.store)
           | .fault w =>
             let some reply := row.replies.findIdx? (·.kind == .fault) | throw s!"{row.name} cannot fail"
             pure (w, .reply reply [.fault w.log.size] st.store)
@@ -731,7 +757,7 @@ def enter (t : Tables) : Nat → Nat → World → String → List Value → Exc
   | 0, _, _, name, _ => throw s!"no end of {name}"
   | fuel + 1, below, w, name, args => do
     let some eid := p.entries.findIdx? (·.name == name) | throw s!"no entry {name}"
-    let mut d : Drive := { run := CoreE.startP p eid args {}, world := w, below }
+    let mut d : Drive := { run := CoreE.startP p eid (args.map (classed w)) {}, world := w, below }
     for _ in List.range 1000000 do
       match d.run.top.status, d.run.calls with
       | .run, _ => d ← step p t (enter t fuel) d

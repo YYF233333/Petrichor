@@ -372,7 +372,7 @@ exec_gen_dir = build_dir + "/gen/exec/"
 lean_gen = ["build/gen/lean/KArtifact/" + f for f in ("Codec.lean", "Main.lean", "format.txt")]
 env.Command(
     [exec_gen_dir + "kformat.gen.h", exec_gen_dir + "kformat.gen.cpp"] + lean_gen,
-    [File("lean/CoreK/Syntax.lean"), File("lean/CoreK/Check.lean"), File("src/exec/format_gen.py")] + [File(f) for f in format_gen.lean_files("lean/CoreK/Check.lean")],
+    [File("lean/CoreK/Syntax.lean"), File("lean/CoreK/Check.lean"), File("src/exec/format_gen.py")] + [File(f) for f in format_gen.lean_files("lean/CoreK/Parts.lean")],
     Action(lambda target, source, env: format_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(target[1]), "build/gen/lean"), "Generating the Core-K artifact format"),
 )
 env.Command(
@@ -475,6 +475,12 @@ if "library" in COMMAND_LINE_TARGETS:
         [engine_api, File("src/library/builtin_rows.py")],
         Action(lambda target, source, env: builtin_rows.generate(str(source[0]), str(target[0])), "Generating $TARGET"),
     )
+    # The engine's virtual methods, which its release builds do not list (src/adapter/engine.h).
+    library_env.Command(
+        build_dir + "/gen/adapter/virtuals.gen.inc",
+        [File(api_file), File("src/compiler/builtin_api_gen.py")],
+        Action(lambda target, source, env: builtin_api_gen.generate_virtuals(str(source[0]), str(target[0])), "Generating $TARGET"),
+    )
     library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp") + Glob(build_dir + "/src/adapter/editor/*.cpp") + Glob(build_dir + "/src/library/*.cpp") + [library_gen_dir + "rows.gen.cpp"])
     library_env.NoCache(library)
     Alias("library", library)
@@ -498,6 +504,12 @@ def lowered_programs():
         k_directory = "tests/exec/k" + directory[len("tests/exec/e") :]
         pairs += [(f"{directory}/{n}", f"{k_directory}/{n[: -len('.e')]}.k") for n in sorted(names) if n.endswith(".e")]
     return pairs
+
+# The Core-K programs that several files deliver: in each folder of
+# tests/exec/k/parts, whole.k and beside it the part of each file.
+def part_programs():
+    folders = sorted(entry.path.replace("\\", "/") for entry in os.scandir("tests/exec/k/parts"))
+    return [(folder + "/whole.k", [f"{folder}/{n}" for n in sorted(os.listdir(folder)) if n != "whole.k"]) for folder in folders]
 
 # Each lowered program that is not what `coree-test lower` gives now for its
 # Core-E.
@@ -562,8 +574,12 @@ def encode_fixtures(target, source, env):
     # which tests/exec/project has Lean lower and admit in the engine's process.
     lowered = [(e, os.path.abspath(fixture_stem(k))) for e, k in lowered_programs()]
     try:
-        subprocess.run([lake, "-q", "build", "admit"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        subprocess.run([lake, "-q", "build", "admit", "CoreK.Parts"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
         run_on_files(lake, "admit", [f"{os.path.abspath(e)}={stem}.petk" for e, stem in lowered])
+        # A part runs only with the others, so k-artifact vouches for none.
+        for whole, parts in part_programs():
+            made = [f"{os.path.abspath(p)}={os.path.abspath(fixture_stem(p))}.petk" for p in parts]
+            subprocess.run([lake, "env", "lean", "--run", os.path.abspath("tests/exec/parts.lean"), os.path.abspath(whole), *made], cwd="lean", check=True, capture_output=True, encoding="utf-8")
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd[:4])} failed:\n{error.stdout}{error.stderr}")
         return 1
@@ -595,7 +611,7 @@ def encode_fixtures(target, source, env):
 # copies, so that a cached build brings them with it.
 fixtures = env.Command(
     [exec_gen_dir + "fixtures.gen.inc"] + [fixture_stem(k) + x for k in k_programs() for x in (".petk", ".txt")] + [fixture_stem(k) + ".e" for _, k in lowered_programs()],
-    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/KTrace.lean") + format_gen.lean_files("lean/MainE.lean") + format_gen.lean_files("lean/AdmitMain.lean")],
+    [File("tests/exec/runs.txt"), File("tests/exec/parts.lean"), File("lean/lakefile.toml")] + [File(f) for f in format_gen.lean_files("lean/CoreK/Parts.lean")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/KTrace.lean") + format_gen.lean_files("lean/MainE.lean") + format_gen.lean_files("lean/AdmitMain.lean")],
     Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact and admit"),
 )
 env.SideEffect(lake_runs, fixtures)

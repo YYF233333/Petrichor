@@ -16,8 +16,9 @@ struct FunctionSite {
 		STATIC, // One function for each entry (第 3 点).
 		METHOD, // One for each entry and receiver, which it does not hold (第 1 点).
 	};
-	const Image *image;
-	uint32_t entry;
+	const Image *image; // The program that has the row.
+	EntryRef target; // Nowhere where `slot` says what to look into.
+	const std::string *slot; // Of a method that can be overridden (Image::slots), else null.
 	Kind kind;
 	// What goes behind the Ctx, before the arguments of a call: what a closure
 	// captured, or the receiver.
@@ -27,8 +28,11 @@ struct FunctionSite {
 // What a value of a function type points to.
 struct Function {
 	std::atomic<uint32_t> holds{ 1 }; // One for each value.
-	std::shared_ptr<const Image> image; // As long as a call may enter it.
-	const FunctionSite *site; // The image's.
+	std::shared_ptr<const Image> image; // Keeps the site, and the target unless a slot had it.
+	const FunctionSite *site;
+	// What a call enters. It is nowhere for a method of a receiver whose binding
+	// had ended, and no call through that one gets so far (rt.callable).
+	EntryRef target;
 	std::vector<Slot> bound;
 };
 
@@ -52,7 +56,8 @@ uint64_t hash_function(Slot p_value);
 const BindingRef *receiver_of(Slot p_function);
 
 // Calls it, as run_sync runs an entry. `p_args` are the Ctx and the arguments,
-// slot after slot. Its receiver's binding holds.
+// slot after slot. Its receiver's binding holds, and somebody holds the
+// function until the call ends.
 Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args);
 
 } // namespace petrichor::exec

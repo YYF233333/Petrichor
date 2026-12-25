@@ -2,15 +2,20 @@
 
 #include "adapter/build.h"
 #include "adapter/crossing.h"
+#include "adapter/engine.h"
 #include "adapter/exec_test.h"
+#include "adapter/load.h"
 #include "adapter/pet_language.h"
 #include "adapter/runtime.h"
-#include "exec/print.h"
+#include "adapter/text.h"
 #include "library/hold.h"
+#include "library/item.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/classes/node.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/godot.hpp>
@@ -20,10 +25,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
-#include <deque>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -43,56 +49,160 @@ const StringName &as_name(GDExtensionConstStringNamePtr p_name) {
 	return *reinterpret_cast<const StringName *>(p_name);
 }
 
-bool starts_with(const std::string &p_text, const std::string &p_prefix) {
-	return p_text.rfind(p_prefix, 0) == 0;
+// The objects that programs have begun to make on this thread and that nobody has yet, the newest
+// last. A RefCounted one goes with its holds, and is none of them.
+thread_local std::vector<uint64_t> begun;
+
+// Frees an object that nobody gets, unless code that ran meanwhile has.
+void free_object(uint64_t p_object) {
+	if (Object *left = library::is_counted(p_object) ? nullptr : ObjectDB::get_instance(p_object)) {
+		memdelete(left);
+	}
 }
 
-void call(PetInstance *p_instance, uint32_t p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) {
-	r_return = Runtime::get().call(*p_instance->script->image, p_entry, *p_instance, p_args, p_count, r_error);
+// Without an instance the entry is one that takes none.
+void call(PetInstance *p_instance, exec::EntryRef p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error, bool *r_failed = nullptr) {
+	const size_t before = begun.size();
+	bool failed = false;
+	r_return = Runtime::get().call(p_entry, p_instance, p_args, p_count, r_error, &failed);
+	// An error between object.new and object.deliver leaves the object to nobody (spec §5.1.2
+	// 第 2 点).
+	while (begun.size() > before) {
+		const uint64_t left = begun.back();
+		begun.pop_back();
+		if (failed) {
+			free_object(left);
+		}
+	}
+	if (r_failed) {
+		*r_failed = failed;
+	}
 }
 
 // The place of the declaration that an entry for the host stands for, which the front end
-// gives to the steps of the entry (lean/Front/Build/Emit.lean). NO_SITE where it has none.
-uint32_t declared_at(const exec::Image &p_image, uint32_t p_entry) {
-	for (const k::Block &block : p_image.program().entries[p_entry].blocks) {
+// gives to the steps of the entry (lean/Front/Build/Emit.lean). Null where it has none.
+const exec::Place *declared_at(exec::EntryRef p_entry) {
+	for (const k::Block &block : p_entry.image->program().entries[p_entry.entry].blocks) {
 		const k::Edge::Ask *ask = block.edge.if_is<k::Edge::Ask>();
 		const k::Loc::Code *at = ask ? ask->loc.if_is<k::Loc::Code>() : nullptr;
-		if (!at || at->role) {
-			continue;
-		}
-		const auto site = std::find(p_image.sites.begin(), p_image.sites.end(), exec::print_loc(p_image.artifact(), ask->loc));
-		if (site != p_image.sites.end()) {
-			return uint32_t(site - p_image.sites.begin());
+		if (const exec::Place *place = at && !at->role ? p_entry.image->place_of(ask->loc) : nullptr) {
+			return place;
 		}
 	}
-	return exec::NO_SITE;
+	return nullptr;
 }
 
 // Answered here, so that the engine looks no further; the writer goes on (spec §6.3.2).
-void refuse_write(const exec::Image &p_image, const std::string &p_member, k::TyId p_type, const Variant &p_given, uint32_t p_site) {
+void refuse_write(const std::string &p_member, const exec::TypeRecord &p_type, const Variant &p_given, const exec::Place *p_place) {
 	// The kinds before OBJECT hold no object. The text of one is what its `_to_string` gives
 	// (core/variant/variant.cpp:1740-1747, core/object/object.cpp:1029-1046; 6b1d992), and an
 	// error calls no code of the program to show a value (spec §4.1.3 第 1 点).
 	const Variant::Type held = p_given.get_type();
 	const String shown = held < Variant::OBJECT ? String(" ") + p_given.stringify() : String();
-	const String what = vformat("member %s: %s takes no %s%s", godot_string(p_member), godot_string(p_image.type_text(p_type)), Variant::get_type_name(held), shown);
-	Runtime::get().refuse(p_image, "WriteRefused", p_site, utf8_of(what));
+	const String what = vformat("member %s: %s takes no %s%s", godot_string(p_member), godot_string(p_type.text), Variant::get_type_name(held), shown);
+	Runtime::get().refuse("WriteRefused", p_place, utf8_of(what));
+}
+
+// What a class is called inside of its file: `Inner` or `Outer.Inner`. Empty for that of the file.
+std::string inner_name(const exec::Class &p_class) {
+	std::string why;
+	const exec::Class *file = p_class.image->file_class(why);
+	const std::string within = file ? file->name + "." : "";
+	return file && p_class.name.compare(0, within.size(), within) == 0 ? p_class.name.substr(within.size()) : "";
+}
+
+// The script as an error names it: its file, and with that a class inside of it.
+std::string told(const PetScript &p_script) {
+	if (!p_script.cls) {
+		return utf8_of(p_script.get_path());
+	}
+	const std::string &path = p_script.cls->image->path(), inner = inner_name(*p_script.cls);
+	return path.empty() ? p_script.cls->name : (inner.empty() ? path : inner + " in " + path);
+}
+
+// Reports that members which must have a value have none (spec §5.1.2 第 2 点).
+void refuse_lacking(const PetInstance &p_instance) {
+	const exec::Place *place = nullptr;
+	std::string names;
+	for (const exec::Member *m : p_instance.lacking()) {
+		names += (names.empty() ? "" : ", ") + m->name;
+		// Only what the host reaches has a place in the program.
+		const Property *property = place ? nullptr : p_instance.script->property(StringName(godot_string(m->name)));
+		place = property ? declared_at(property->get) : place;
+	}
+	// Whoever hears of it can take the script off the object.
+	const std::shared_ptr<const exec::Image> image = p_instance.script->image;
+	Runtime::get().refuse("RequiredMissing", place, told(**p_instance.script) + " has no value for " + names);
+}
+
+// A script instance with such a member: that of the object, or of a node below it. Null where
+// each has its values.
+const PetInstance *incomplete(uint64_t p_object) {
+	const PetInstance *instance = PetInstance::of(p_object);
+	if (instance && !instance->lacking().empty()) {
+		return instance;
+	}
+	const Node *node = p_object ? Object::cast_to<Node>(ObjectDB::get_instance(p_object)) : nullptr;
+	for (int32_t i = 0; node && i < node->get_child_count(true); i++) {
+		if (const PetInstance *found = incomplete(node->get_child(i, true)->get_instance_id())) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+// Whether the script's code for a node that comes into the tree may run now. The first time,
+// each member that must have a value has to have one (spec §5.1.2 第 2 点): not before, as a
+// scene writes its values after the script is there. The notification reaches the script
+// before `_enter_tree` does (docs/engine-facts.md), and where that one was refused, so is this.
+bool may_enter(PetInstance &r_instance, bool p_notified) {
+	if (r_instance.entering == PetInstance::REFUSED) {
+		r_instance.entering = PetInstance::SEEN;
+		return p_notified;
+	}
+	const Node *node = r_instance.entering == PetInstance::UNSEEN ? Object::cast_to<Node>(r_instance.owner) : nullptr;
+	if (!node || !node->is_inside_tree()) {
+		return true;
+	}
+	const bool complete = r_instance.lacking().empty();
+	r_instance.entering = complete || !p_notified ? PetInstance::SEEN : PetInstance::REFUSED;
+	if (!complete) {
+		refuse_lacking(r_instance);
+	}
+	return complete;
+}
+
+// Gives the `@onready` members their values, before the code of the script that the host runs as
+// the node is ready: once in a binding, also where it fails, and then that code does not run (spec
+// §5.1.1 第 2 点). False then. It can take the script off the node.
+bool get_ready(PetInstance *p_instance) {
+	const exec::EntryRef entry = p_instance->script->cls->ready;
+	const Node *node = entry && !p_instance->readied ? Object::cast_to<Node>(p_instance->owner) : nullptr;
+	if (!node || !node->is_node_ready()) {
+		return true;
+	}
+	p_instance->readied = true;
+	Variant nothing;
+	GDExtensionCallError error;
+	bool failed = false;
+	call(p_instance, entry, nullptr, 0, nothing, error, &failed);
+	return !failed;
 }
 
 // A method that was read by its name (spec §6.3.2 第 1 点): it enters what the name was
 // published for, on the script instance that it was read from. The handle finds none once
 // that instance has ended, so another script on the object is never called instead. It
-// keeps neither the object nor the instance.
+// keeps neither the object nor the instance, whose script keeps the entry's program.
 class MethodCallable : public CallableCustom {
 	uint64_t object;
 	uint64_t binding;
-	uint32_t entry;
+	exec::EntryRef entry;
 	StringName name;
 
-	std::tuple<uint64_t, uint32_t> key() const { return { binding, entry }; }
+	std::tuple<uint64_t, uintptr_t, uint32_t> key() const { return { binding, uintptr_t(entry.image), entry.entry }; }
 
 public:
-	MethodCallable(const PetInstance &p_instance, const StringName &p_name, uint32_t p_entry) :
+	MethodCallable(const PetInstance &p_instance, const StringName &p_name, exec::EntryRef p_entry) :
 			object(p_instance.id), binding(p_instance.binding), entry(p_entry), name(p_name) {}
 
 	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) {
@@ -102,16 +212,15 @@ public:
 		return static_cast<const MethodCallable *>(p_a)->key() < static_cast<const MethodCallable *>(p_b)->key();
 	}
 
-	uint32_t hash() const override { return uint32_t(binding ^ (binding >> 32)) * 31 + entry; }
+	uint32_t hash() const override { return (uint32_t(binding ^ (binding >> 32)) * 31 + uint32_t(std::hash<const exec::Image *>()(entry.image))) * 31 + entry.entry; }
 	String get_as_text() const override { return vformat("<Petrichor method %s>", name); }
 	CompareEqualFunc get_compare_equal_func() const override { return &MethodCallable::equal; }
 	CompareLessFunc get_compare_less_func() const override { return &MethodCallable::less; }
 	bool is_valid() const override { return PetInstance::bound(binding) != nullptr; }
 	ObjectID get_object() const override { return ObjectID(object); }
 	int get_argument_count(bool &r_is_valid) const override {
-		const PetInstance *instance = PetInstance::bound(binding);
-		r_is_valid = instance != nullptr;
-		return instance ? int(instance->script->image->program().entries[entry].blocks[0].params.size() - 2) : 0;
+		r_is_valid = is_valid();
+		return r_is_valid ? int(Runtime::taken(entry).most) : 0;
 	}
 	void call(const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) const override {
 		PetInstance *instance = PetInstance::bound(binding);
@@ -133,37 +242,36 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		if (const Property *property = instance->script->property(as_name(p_name))) {
 			// The entry can take the script off the object.
 			const std::shared_ptr<const exec::Image> image = instance->script->image;
-			const uint32_t entry = property->set;
+			const exec::EntryRef entry = property->set;
 			const Variant *args[] = { &given };
 			Variant result;
 			GDExtensionCallError error;
 			call(instance, entry, args, 1, result, error);
 			if (error.error != GDEXTENSION_CALL_OK) {
-				refuse_write(*image, utf8_of(String(as_name(p_name))), image->entry(entry).contract->inputs[2], given, declared_at(*image, entry));
+				refuse_write(utf8_of(String(as_name(p_name))), *entry.info().params[2], given, declared_at(entry));
 			}
 			return true;
 		}
 		if (const Method *method = instance->script->method(as_name(p_name))) {
 			const std::shared_ptr<const exec::Image> image = instance->script->image;
-			Runtime::get().refuse(*image, "WriteRefused", declared_at(*image, method->entry), "member " + utf8_of(String(as_name(p_name))) + ": a method takes no value");
+			Runtime::get().refuse("WriteRefused", declared_at(method->entry), "member " + utf8_of(String(as_name(p_name))) + ": a method takes no value");
 			return true;
 		}
 		// Of a fixture. Written as a swap is: the new value is in the cell before
 		// the old one goes (docs/engine-facts.md, E16); the kinds that a test
 		// writes so carry no holding to release.
-		const Member *m = instance->script->member(as_name(p_name));
+		const exec::Member *m = instance->script->member(as_name(p_name));
 		if (!m) {
 			return false;
 		}
-		const exec::Image &image = *instance->script->image;
 		std::vector<Slot> value;
-		if (!Runtime::to_slots(image, m->content, given, value)) {
-			refuse_write(image, m->name, m->content, given, exec::NO_SITE);
+		if (!Runtime::to_slots(*m->type, given, value)) {
+			refuse_write(m->name, *m->type, given, nullptr);
 			return true;
 		}
 		Slot *cell = instance->members.get() + m->offset;
-		std::memcpy(cell, value.data(), sizeof(Slot) * m->width);
-		cell[m->width] = 1;
+		std::memcpy(cell, value.data(), sizeof(Slot) * m->type->width);
+		cell[m->type->width] = 1;
 		return true;
 	};
 	info.get_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionVariantPtr r_value) -> GDExtensionBool {
@@ -178,17 +286,16 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			value = Callable(memnew(MethodCallable(*instance, as_name(p_name), method->entry)));
 			return true;
 		}
-		const Member *m = instance->script->member(as_name(p_name));
+		const exec::Member *m = instance->script->member(as_name(p_name));
 		if (!m) {
 			return false;
 		}
 		const Slot *cell = instance->members.get() + m->offset;
-		if (!cell[m->width]) {
-			Runtime::get().report(*instance->script->image, Runtime::fault("SlotEmpty"), "member " + m->name);
-		}
 		value = Variant();
-		if (cell[m->width] && !Runtime::to_variant(*instance->script->image, m->content, cell, value)) {
-			Runtime::get().report(*instance->script->image, Runtime::fault(Runtime::gone(*instance->script->image, m->content)), "member " + m->name);
+		if (!cell[m->type->width]) {
+			Runtime::get().report("SlotEmpty", "member " + m->name);
+		} else if (!Runtime::to_variant(*m->type, cell, value)) {
+			Runtime::get().report(Runtime::gone(*m->type), "member " + m->name);
 		}
 		return true;
 	};
@@ -200,12 +307,10 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	// The lists point to what the script keeps, which the engine copies before it gives
 	// them back.
 	info.get_property_list_func = [](GDExtensionScriptInstanceDataPtr p_instance, uint32_t *r_count) -> const GDExtensionPropertyInfo * {
-		const auto &properties = self(p_instance)->script->properties;
-		GDExtensionPropertyInfo *list = new GDExtensionPropertyInfo[properties.size()];
-		*r_count = 0;
-		for (const KeyValue<StringName, Property> &p : properties) {
-			list[(*r_count)++] = p.value.info._to_gdextension();
-		}
+		const std::vector<PropertyInfo> &shown = self(p_instance)->script->shown;
+		GDExtensionPropertyInfo *list = new GDExtensionPropertyInfo[shown.size()];
+		*r_count = uint32_t(shown.size());
+		std::transform(shown.begin(), shown.end(), list, [](const PropertyInfo &p_info) { return p_info._to_gdextension(); });
 		return list;
 	};
 	info.free_property_list_func = [](GDExtensionScriptInstanceDataPtr, const GDExtensionPropertyInfo *p_list, uint32_t) { delete[] p_list; };
@@ -222,19 +327,24 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			method.argument_count = uint32_t(m.value.params.size());
 			method.arguments = new GDExtensionPropertyInfo[m.value.params.size()];
 			std::transform(m.value.params.begin(), m.value.params.end(), method.arguments, [](const PropertyInfo &p_param) { return p_param._to_gdextension(); });
+			// Those of a script instance stand one behind the other (docs/engine-facts.md).
+			method.default_argument_count = uint32_t(m.value.params.size() - m.value.least);
+			method.default_arguments = reinterpret_cast<GDExtensionVariantPtr *>(new Variant[method.default_argument_count]);
 		}
 		return list;
 	};
 	info.free_method_list_func = [](GDExtensionScriptInstanceDataPtr, const GDExtensionMethodInfo *p_list, uint32_t p_count) {
 		for (uint32_t i = 0; i < p_count; i++) {
 			delete[] p_list[i].arguments;
+			delete[] reinterpret_cast<Variant *>(p_list[i].default_arguments);
 		}
 		delete[] p_list;
 	};
 	info.get_property_type_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionBool *r_is_valid) -> GDExtensionVariantType {
 		const Property *property = self(p_instance)->script->property(as_name(p_name));
 		*r_is_valid = property != nullptr;
-		return property ? GDExtensionVariantType(property->info.type) : GDEXTENSION_VARIANT_TYPE_NIL;
+		const Crossing *crossing = property ? find_crossing(*property->get.info().outputs[0]) : nullptr;
+		return crossing ? GDExtensionVariantType(crossing->type) : GDEXTENSION_VARIANT_TYPE_NIL;
 	};
 	info.validate_property_func = [](GDExtensionScriptInstanceDataPtr, GDExtensionPropertyInfo *) -> GDExtensionBool { return false; };
 	info.has_method_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name) -> GDExtensionBool {
@@ -246,29 +356,56 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		return int64_t(count);
 	};
 	info.call_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_method, const GDExtensionConstVariantPtr *p_args, GDExtensionInt p_count, GDExtensionVariantPtr r_return, GDExtensionCallError *r_error) {
-		const Method *method = self(p_instance)->script->method(as_name(p_method));
-		if (!method) {
-			*r_error = { GDEXTENSION_CALL_ERROR_INVALID_METHOD, 0, 0 };
+		PetInstance *instance = self(p_instance);
+		const Method *method = instance->script->method(as_name(p_method));
+		*r_error = { method ? GDEXTENSION_CALL_OK : GDEXTENSION_CALL_ERROR_INVALID_METHOD, 0, 0 };
+		// The engine asks for `_enter_tree` of a script without one too.
+		if (instance->entering != PetInstance::SEEN && as_name(p_method) == StringName("_enter_tree") && !may_enter(*instance, false)) {
 			return;
 		}
-		call(self(p_instance), method->entry, reinterpret_cast<const Variant **>(const_cast<GDExtensionConstVariantPtr *>(p_args)), int(p_count), *reinterpret_cast<Variant *>(r_return), *r_error);
+		if (!method) {
+			return;
+		}
+		// What runs can take the script off the object.
+		const exec::EntryRef entry = method->entry;
+		const std::optional<std::pair<int64_t, int64_t>> range = method->range;
+		const std::shared_ptr<const exec::Image> image = range ? instance->script->image : nullptr;
+		if (instance->script->cls->ready && !instance->readied && as_name(p_method) == StringName("_ready")) {
+			const uint64_t binding = instance->binding;
+			if (!get_ready(instance) || !PetInstance::bound(binding)) {
+				return;
+			}
+		}
+		Variant &result = *reinterpret_cast<Variant *>(r_return);
+		call(instance, entry, reinterpret_cast<const Variant **>(const_cast<GDExtensionConstVariantPtr *>(p_args)), int(p_count), result, *r_error);
+		// spec §6.2 第 2 点.
+		if (range && result.get_type() == Variant::INT && (int64_t(result) < range->first || int64_t(result) > range->second)) {
+			Runtime::get().refuse("NarrowInt", declared_at(entry), utf8_of(vformat("method %s gives %d, and the engine takes %d to %d", as_name(p_method), result, range->first, range->second)));
+			result = Variant();
+		}
 	};
 	// Each class's own `_notification`, the base's first, or last where the engine
 	// goes the other way (spec §6.3.2 第 3 点).
 	info.notification_func = [](GDExtensionScriptInstanceDataPtr p_instance, int32_t p_what, GDExtensionBool p_reversed) {
 		PetExecTest::mark_stack();
 		// A copy: what runs can take the script off the object.
-		std::vector<uint32_t> entries = self(p_instance)->script->notifications;
+		std::vector<exec::EntryRef> entries = self(p_instance)->script->notifications;
+		const uint64_t binding = self(p_instance)->binding;
+		if (p_what == Node::NOTIFICATION_ENTER_TREE && !may_enter(*self(p_instance), true)) {
+			return;
+		}
+		if (p_what == Node::NOTIFICATION_READY && !get_ready(self(p_instance))) {
+			return;
+		}
 		if (entries.empty()) {
 			return;
 		}
 		if (p_reversed) {
 			std::reverse(entries.begin(), entries.end());
 		}
-		const uint64_t binding = self(p_instance)->binding;
 		const Variant what = int64_t(p_what);
 		const Variant *args[] = { &what };
-		for (const uint32_t entry : entries) {
+		for (const exec::EntryRef &entry : entries) {
 			PetInstance *instance = PetInstance::bound(binding);
 			if (!instance) {
 				return;
@@ -294,15 +431,14 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		PetInstance *instance = self(p_instance);
 		PetInstance::unbind(instance->binding);
 		Runtime::get().close_root(instance->binding);
-		// The members of the class itself first, then those of its bases, each in
-		// the order of the program.
-		const exec::Image &image = *instance->script->image;
-		for (const ScriptClass *cls = instance->script->cls; cls; cls = cls->base) {
-			for (const Member &m : cls->members) {
-				Slot *cell = instance->members.get() + m.offset;
-				if (const exec::TypeRecord &type = image.record(m.content); cell[m.width] && type.drop) {
-					cell[m.width] = 0; // What the release runs finds it empty.
-					type.drop(type, cell);
+		// The last one first, and so those of the bases after those of the class itself (spec
+		// §4.3.1 第 4 点).
+		for (const exec::Class *cls = instance->script->cls; cls; cls = cls->base) {
+			for (auto m = cls->members.rbegin(); m != cls->members.rend(); ++m) {
+				Slot *cell = instance->members.get() + m->offset;
+				if (cell[m->type->width] && m->type->drop) {
+					cell[m->type->width] = 0; // What the release runs finds it empty.
+					m->type->drop(*m->type, cell);
 				}
 			}
 		}
@@ -312,23 +448,6 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 }
 
 const GDExtensionScriptInstanceInfo3 INSTANCE_INFO = instance_info();
-
-struct MemberSite {
-	const exec::Image *image;
-	uint32_t offset;
-	uint32_t width;
-};
-
-std::mutex member_mutex;
-std::deque<MemberSite> member_sites;
-
-// The cells of the binding that a reference carries, in its second slot. Two
-// scripts may declare classes of one name, so the binding must be of this
-// image's script, whose members the site lays out.
-Slot *cell_of(const MemberSite &p_site, const Slot *p_reference) {
-	PetInstance *instance = PetInstance::bound(p_reference[1]);
-	return instance && instance->script->image.get() == p_site.image ? instance->members.get() + p_site.offset : nullptr;
-}
 
 // The table of bindings, in chunks that never move, so that a handle is
 // checked without a lock.
@@ -391,51 +510,24 @@ void PetInstance::unbind(uint64_t p_binding) {
 	}
 }
 
-bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
-	const k::Storage &st = p_image.program().storages[p_storage];
-	const std::string name = p_image.str(st.name), prefix = "member.";
-	const size_t dot = name.rfind('.');
-	const std::string cls = dot > prefix.size() ? name.substr(prefix.size(), dot - prefix.size()) : "";
-	const ProgramClasses *classes = ProgramClasses::of(p_image, r_error);
-	if (!classes) {
-		return false;
-	}
-	const ScriptClass *of = classes->find(cls);
-	if (!of) {
-		r_error = "the members of " + cls + ", a class of another file, are not implemented yet";
-		return false;
-	}
-	k::TyId inner = exec::NO_TYPE;
-	const auto member = std::find_if(of->members.begin(), of->members.end(), [&](const Member &m) { return m.name == name.substr(dot + 1); });
-	if (member == of->members.end() || st.access != k::Access::READ_WRITE || st.locators.size() != 1 || p_image.type_text(st.locators[0]) != cls || p_image.kind(st.locators[0], inner) != exec::ValueKind::BINDING || member->width == exec::NO_FORM) {
-		r_error = "a member is member." + cls + ".<name>(" + cls + "): T, writable, of a T with slots, and " + cls + " is bound";
-		return false;
-	}
-	std::lock_guard<std::mutex> lock(member_mutex);
-	member_sites.push_back({ &p_image, member->offset, member->width });
-	r_fns.load = [](exec::Thread &, void *p_site, const Slot *p_key, Slot *r_out) {
-		const MemberSite &site = *static_cast<const MemberSite *>(p_site);
-		const Slot *cell = cell_of(site, p_key);
-		cell ? std::memcpy(r_out, cell, sizeof(Slot) * (site.width + 1)) : std::memset(r_out, 0, sizeof(Slot) * (site.width + 1));
-	};
-	r_fns.read = r_fns.load;
-	r_fns.swap = [](exec::Thread &, void *p_site, const Slot *p_key, const Slot *p_new, Slot *r_out) {
-		const MemberSite &site = *static_cast<const MemberSite *>(p_site);
-		Slot *cell = cell_of(site, p_key);
-		if (!cell) {
-			std::memset(r_out, 0, sizeof(Slot) * (site.width + 1));
-			return;
+std::vector<const exec::Member *> PetInstance::lacking() const {
+	std::vector<const exec::Member *> found;
+	for (const exec::Member *m : script->cls->required) {
+		if (!members[m->offset + m->type->width]) {
+			found.push_back(m);
 		}
-		std::memcpy(r_out, cell, sizeof(Slot) * (site.width + 1));
-		if (p_new) {
-			std::memcpy(cell, p_new, sizeof(Slot) * site.width);
-			cell[site.width] = 1;
-		} else {
-			std::memset(cell, 0, sizeof(Slot) * (site.width + 1));
-		}
-	};
-	r_fns.context = &member_sites.back();
-	return true;
+	}
+	return found;
+}
+
+bool library::is_complete(uint64_t p_object) {
+	return !incomplete(p_object);
+}
+
+void library::end_making(uint64_t p_object) {
+	if (const auto at = std::find(begun.rbegin(), begun.rend(), p_object); at != begun.rend()) {
+		begun.erase(std::next(at).base());
+	}
 }
 
 void PetScript::_bind_methods() {
@@ -447,7 +539,7 @@ namespace {
 // How the engine describes a value of the type (spec §6.3.2 第 2 点): as any Variant where it
 // has no type for it, such as int?. An object of a script's class is one of the engine's
 // class that the script extends.
-PropertyInfo described(const exec::Image &p_image, const exec::TypeRecord &p_type, uint32_t p_usage, const StringName &p_name = StringName()) {
+PropertyInfo described(const exec::TypeRecord &p_type, uint32_t p_usage, const StringName &p_name = StringName()) {
 	using exec::ValueKind;
 	const Crossing *crossing = find_crossing(p_type);
 	PropertyInfo info(crossing ? crossing->type : Variant::NIL, p_name, PROPERTY_HINT_NONE, "", p_usage);
@@ -458,10 +550,9 @@ PropertyInfo described(const exec::Image &p_image, const exec::TypeRecord &p_typ
 		const exec::TypeRecord &cls = p_type.cases.empty() ? p_type : *p_type.cases[1].parts[0].type;
 		std::string engine = cls.name;
 		if (cls.kind == ValueKind::BINDING) {
-			std::string why;
-			const ProgramClasses *classes = ProgramClasses::of(p_image, why);
-			const ScriptClass *own = classes ? classes->find(cls.name) : nullptr;
-			engine = own ? own->engine : "Object";
+			// An interface has none: its objects are of any.
+			const std::shared_ptr<const exec::Class> script = exec::class_of(Runtime::get().records(), cls);
+			engine = script ? script->engine : "Object";
 		}
 		info.class_name = godot_string(engine);
 	}
@@ -471,7 +562,7 @@ PropertyInfo described(const exec::Image &p_image, const exec::TypeRecord &p_typ
 		String items;
 		bool any = true; // Each item can be any Variant, which goes without a hint.
 		for (const exec::TypeRecord *arg : p_type.args) {
-			const PropertyInfo item = described(p_image, *arg, PROPERTY_USAGE_NONE);
+			const PropertyInfo item = described(*arg, PROPERTY_USAGE_NONE);
 			const Variant::Type type = arg->kind == ValueKind::ENUM ? Variant::INT : item.type;
 			any = any && type == Variant::NIL;
 			items += String(items.is_empty() ? "" : ";") + (type == Variant::OBJECT ? String(item.class_name) : (type == Variant::NIL ? String("Variant") : Variant::get_type_name(type)));
@@ -484,129 +575,138 @@ PropertyInfo described(const exec::Image &p_image, const exec::TypeRecord &p_typ
 	return info;
 }
 
+// What a call of the entry takes from the host and gives back (Runtime::taken).
+Method method_of(exec::EntryRef p_entry, bool p_on_object = true) {
+	Method method;
+	method.entry = p_entry;
+	const exec::EntryInfo &info = p_entry.info();
+	if (!info.outputs.empty()) {
+		method.result = described(*info.outputs[0], PROPERTY_USAGE_DEFAULT);
+	}
+	const Taken taken = Runtime::taken(p_entry, p_on_object);
+	method.least = taken.least;
+	for (size_t i = 0; i < taken.most; i++) {
+		method.params.push_back(described(taken.type(i), PROPERTY_USAGE_DEFAULT));
+	}
+	return method;
+}
+
+// Whether the entry is one that PetScript::maker can be: the host enters it with sync(i), it gives an
+// object of the class, and it takes the arguments that C.class.attach does, whose form the loader
+// has checked (exec/domain.cpp, for_host).
+bool makes(const exec::Class &p_class, exec::EntryRef p_entry) {
+	const exec::EntryInfo &info = p_entry.info(), &attach = p_class.attach.info();
+	const std::vector<k::ExecCtx> &ctxs = info.contract->ctxs;
+	const std::vector<k::TyId> &inputs = info.contract->inputs, &attached = attach.contract->inputs;
+	return std::find(ctxs.begin(), ctxs.end(), k::ExecCtx::SYNC) != ctxs.end() &&
+			!info.params.empty() && info.params[0]->kind == exec::ValueKind::CTX &&
+			info.outputs.size() == 1 && info.outputs[0] == p_class.type &&
+			std::equal(info.params.begin() + 1, info.params.end(), attach.params.begin() + 2, attach.params.end()) &&
+			std::equal(inputs.begin() + 1, inputs.end(), attached.begin() + 2, attached.end());
+}
+
 } // namespace
 
-bool PetScript::read(const ScriptClass &p_class, std::string &r_error) {
+bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 	cls = &p_class;
+	image = cls->image->hold();
 	base = StringName(godot_string(cls->engine));
 	if (!ClassDBSingleton::get_singleton()->class_exists(base)) {
 		r_error = cls->name + " extends " + cls->engine + ", which this Godot has no class of";
 		return false;
 	}
-	parent = cls->base ? of_class(*image, *cls->base) : Ref<PetScript>();
-	if (cls->base && parent.is_null()) {
-		r_error = cls->name + " extends " + cls->base->name + ", which is no script";
-		return false;
-	}
-	const Within within(*image);
-	const k::Program &p = image->program();
-	// The host enters C.extends.m and C.class.attach with sync(i), the owner and
-	// the arguments (Runtime::call).
-	const auto enterable = [&](uint32_t p_entry) {
-		const exec::EntryInfo &info = image->entry(p_entry);
-		const auto &params = p.entries[p_entry].blocks[0].params;
-		bool sync = false;
-		for (k::ExecCtx c : info.contract->ctxs) {
-			sync = sync || c == k::ExecCtx::SYNC;
-		}
-		k::TyId inner;
-		// The owner is an Unowned[C] where the class's values carry a holding (spec §8.2.2).
-		const std::string owner = params.size() < 2 ? std::string() : image->type_text(params[1].second);
-		if (!sync || (owner != cls->name && owner != "Unowned[" + cls->name + "]") || image->kind(params[0].second, inner) != exec::ValueKind::CTX) {
-			r_error = info.name + " is no entry for the host: (Ctx, " + cls->name + " or an Unowned of it, ...) with the context sync";
+	if (cls->can_instantiate && cls->attach) {
+		// Each class of a file that has objects has it (lean/Front/Build/Emit/Class.lean, ofClass).
+		const std::string name = cls->name + ".class.new";
+		maker = image->find(name);
+		if (maker ? !makes(*cls, maker) : image->program().home.has_value()) {
+			r_error = "there is no " + name + " that gives an object and takes the arguments of " + cls->attach.info().name;
 			return false;
 		}
-		return true;
-	};
-	if (parent.is_valid()) {
+	}
+	if (cls->base) {
+		parent = find(*cls->base, r_error);
+		if (parent.is_null()) {
+			r_error = "the script that it extends does not run: " + r_error;
+			return false;
+		}
 		methods = parent->methods;
 		properties = parent->properties;
 		notifications = parent->notifications;
+		shown = parent->shown;
 	}
-	const std::string bridge = cls->name + ".extends.";
-	const int32_t own = image->find_entry(bridge + "_notification");
-	if (own >= 0) {
-		notifications.push_back(uint32_t(own));
-	}
-	struct Accessors {
-		int32_t get = -1;
-		int32_t set = -1;
-	};
-	std::map<std::string, Accessors> accessors;
-	for (uint32_t i = 0; i < p.entries.size(); i++) {
-		const std::string &name = image->entry(i).name;
-		const size_t dot = starts_with(name, bridge) ? name.find('.', bridge.size()) : std::string::npos;
-		if (const std::string part = dot == std::string::npos ? "" : name.substr(dot + 1); part == "get" || part == "set") {
-			if (!enterable(i)) {
-				return false;
-			}
-			Accessors &both = accessors[name.substr(bridge.size(), dot - bridge.size())];
-			(part == "get" ? both.get : both.set) = int32_t(i);
-			continue;
-		}
-		if (starts_with(name, bridge) && dot == std::string::npos) {
-			if (!enterable(i)) {
-				return false;
-			}
-			// The engine calls these four itself, and finds none of them by its name (spec
-			// §6.3.1). An override of any other of its virtual methods it finds.
-			if (int32_t(i) == own) {
+	// Its own, in the order of the program.
+	std::vector<std::pair<std::string, Property>> own;
+	for (const auto &[name, entry] : cls->host) {
+		if (const size_t dot = name.rfind('.'); dot != std::string::npos) {
+			const std::string of = name.substr(0, dot), part = name.substr(dot + 1);
+			if (part != "get" && part != "set") {
 				continue;
 			}
-			const std::string m = name.substr(bridge.size());
-			if (m == "_init" || m == "_get" || m == "_set") {
-				r_error = cls->name + " has " + m + ", which this run time does not call yet";
-				return false;
+			auto found = std::find_if(own.begin(), own.end(), [&](const auto &p_own) { return p_own.first == of; });
+			if (found == own.end()) {
+				own.emplace_back(of, Property());
+				found = std::prev(own.end());
 			}
-			Method method;
-			method.entry = i;
-			if (const std::vector<k::TyId> &outputs = image->entry(i).contract->outputs; !outputs.empty()) {
-				method.result = described(*image, image->record(outputs[0]), PROPERTY_USAGE_DEFAULT);
-			}
-			const auto &params = p.entries[i].blocks[0].params;
-			for (size_t at = 2; at < params.size(); at++) {
-				method.params.push_back(described(*image, image->record(params[at].second), PROPERTY_USAGE_DEFAULT));
-			}
-			methods.insert(StringName(godot_string(m)), method);
+			(part == "get" ? found->second.get : found->second.set) = entry;
+			continue;
 		}
-	}
-	for (const auto &[name, both] : accessors) {
-		// With one alone, the other direction would go past it into the slot.
-		if (both.get < 0 || both.set < 0) {
-			r_error = "the engine can reach " + name + " of " + cls->name + ", and this run time does not run its " + (both.get < 0 ? "setter" : "getter") + " yet";
+		// The engine calls these four itself, and finds none of them by its name (spec
+		// §6.3.1). An override of any other of its virtual methods it finds.
+		if (name == "_notification") {
+			notifications.push_back(entry);
+			continue;
+		}
+		if (name == "_init" || name == "_get" || name == "_set") {
+			r_error = cls->name + " has " + name + ", which this run time does not call yet";
 			return false;
 		}
-		const k::Contract &get = *image->entry(uint32_t(both.get)).contract;
-		const k::Contract &set = *image->entry(uint32_t(both.set)).contract;
-		if (get.inputs.size() != 2 || get.outputs.size() != 1 || set.inputs.size() != 3 || !set.outputs.empty() || get.outputs[0] != set.inputs[2]) {
+		Method method = method_of(entry);
+		if (const auto range = virtual_result_range(base, StringName(godot_string(name))); range.first != INT64_MIN || range.second != INT64_MAX) {
+			method.range = range;
+		}
+		methods.insert(StringName(godot_string(name)), method);
+	}
+	for (const auto &[name, both] : own) {
+		// With one alone, the other direction would go past it into the slot.
+		if (!both.get || !both.set) {
+			r_error = "the engine can reach " + name + " of " + cls->name + ", and this run time does not run its " + (both.get ? "getter" : "setter") + " yet";
+			return false;
+		}
+		const exec::EntryInfo &get = both.get.info(), &set = both.set.info();
+		if (get.params.size() != 2 || get.outputs.size() != 1 || set.params.size() != 3 || !set.outputs.empty() || get.outputs[0] != set.params[2]) {
 			r_error = "the property " + name + " of " + cls->name + " is no pair of get(Ctx, C) -> (T) and set(Ctx, C, T) -> ()";
 			return false;
 		}
-		// It is neither stored nor in the inspector, as `@export` alone makes one so (spec §6.5).
-		const StringName as(godot_string(name));
-		properties.insert(as, { uint32_t(both.get), uint32_t(both.set), described(*image, image->record(get.outputs[0]), PROPERTY_USAGE_SCRIPT_VARIABLE, as) });
+		properties.insert(StringName(godot_string(name)), both);
 	}
-	attach = image->find_entry(cls->name + ".class.attach");
-	return attach < 0 || enterable(uint32_t(attach));
-}
-
-Variant PetScript::_new(const Variant **p_args, GDExtensionInt p_count, GDExtensionCallError &r_error) {
-	r_error = { GDEXTENSION_CALL_OK, 0, 0 };
-	if (p_count != 0) {
-		r_error.error = GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
-		return Variant();
+	// An exported one has a row that says how the engine shows and stores it, and so has the
+	// heading of a group. What only `@reflect` publishes is neither stored nor in the inspector
+	// (spec §6.5).
+	std::vector<std::string> rows;
+	for (const k::HostProperty *row : cls->properties) {
+		const std::string &name = image->str(row->name);
+		const auto found = std::find_if(own.begin(), own.end(), [&](const auto &p_own) { return p_own.first == name; });
+		const bool heading = row->usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP);
+		if (!heading && found == own.end()) {
+			r_error = cls->name + " shows " + name + ", which the engine cannot reach";
+			return false;
+		}
+		PropertyInfo info(Variant::NIL, StringName(godot_string(name)), PROPERTY_HINT_NONE, "", row->usage);
+		if (!heading) {
+			info = described(*found->second.get.info().outputs[0], row->usage, info.name);
+			rows.push_back(name);
+		}
+		info.hint = row->hint;
+		info.hint_string = godot_string(image->str(row->text));
+		shown.push_back(info);
 	}
-	// Before there is an object, which would be left without its script. The front end does
-	// not see every name that the engine's class has (src/compiler/engine/host_facts.cpp,
-	// is_hidden), so the class that the script extends can clash too.
-	if (!fits(base)) {
-		return Variant();
+	for (const auto &[name, both] : own) {
+		if (std::find(rows.begin(), rows.end(), name) == rows.end()) {
+			shown.push_back(described(*both.get.info().outputs[0], PROPERTY_USAGE_SCRIPT_VARIABLE, StringName(godot_string(name))));
+		}
 	}
-	Variant object = ClassDB::instantiate(base);
-	Object *o = object;
-	ERR_FAIL_NULL_V(o, Variant());
-	o->set_script(this);
-	return object;
+	return true;
 }
 
 const Method *PetScript::method(const StringName &p_name) const {
@@ -617,93 +717,181 @@ const Property *PetScript::property(const StringName &p_name) const {
 	return properties.getptr(p_name);
 }
 
-const Member *PetScript::member(const StringName &p_name) const {
-	const Member *const *found = fixture_members.getptr(p_name);
+const exec::Member *PetScript::member(const StringName &p_name) const {
+	const exec::Member *const *found = fixture_members.getptr(p_name);
 	return found ? *found : nullptr;
 }
 
 namespace {
 
 std::mutex scripts_mutex;
-// Of each class of an image, one that a script had before it was loaded anew
-// too, as its code may still run.
-std::map<std::pair<const exec::Image *, std::string>, PetScript *> scripts;
-// Set while `make` attaches the script to its new object.
+// The one script of each class, which keeps the class.
+std::map<const exec::Class *, PetScript *> scripts;
+// Those of the project stay until the game ends, and with them the static variables of all classes
+// that are in their files or that these need (spec §2.5, `@static_unload`). The script of an
+// artifact that is loaded by itself goes with the last one who has it.
+std::vector<Ref<PetScript>> kept;
+
+bool is_of_project(const exec::Class &p_class) {
+	return p_class.image->group->domain.get() == &Runtime::get().project();
+}
+
+// Whether the script is set now on an object that a program makes (PetScript::make), and which that
+// gives its first values. `_instance_create` gets to know it so: the engine calls that meanwhile.
 thread_local bool making = false;
+
+// The script of the class that is there, or null.
+Ref<PetScript> script_of(const exec::Class &p_class) {
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	const auto found = scripts.find(&p_class);
+	return found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
+}
+
+// The new script, or the one that another thread has made of its class meanwhile.
+Ref<PetScript> enlisted(const Ref<PetScript> &p_script) {
+	const bool stays = is_of_project(*p_script->cls);
+	std::lock_guard<std::mutex> lock(scripts_mutex);
+	const auto [at, added] = scripts.try_emplace(p_script->cls, p_script.ptr());
+	Ref<PetScript> there = added ? p_script : Ref<PetScript>(at->second);
+	if (there.is_null()) { // The one that was there is going: it can be held no more.
+		at->second = p_script.ptr();
+		there = p_script;
+	}
+	if (stays && there == p_script) {
+		kept.push_back(there);
+	}
+	return there;
+}
 
 } // namespace
 
 PetScript::~PetScript() {
 	std::lock_guard<std::mutex> lock(scripts_mutex);
-	for (auto it = scripts.begin(); it != scripts.end();) {
-		it = it->second == this ? scripts.erase(it) : std::next(it);
+	if (const auto found = scripts.find(cls); found != scripts.end() && found->second == this) {
+		scripts.erase(found);
 	}
 }
 
-// The script of the class that is there, or null.
-static Ref<PetScript> script_of(const exec::Image &p_image, const std::string &p_class) {
-	std::lock_guard<std::mutex> lock(scripts_mutex);
-	const auto found = scripts.find({ &p_image, p_class });
-	return found == scripts.end() ? Ref<PetScript>() : Ref<PetScript>(found->second);
+void PetScript::finish() {
+	// What goes with a script can run code, which can load another one.
+	for (std::vector<Ref<PetScript>> going(1); !going.empty();) {
+		going.clear(); // Not under the lock, which each script takes as it goes.
+		std::lock_guard<std::mutex> lock(scripts_mutex);
+		going.swap(kept);
+	}
 }
 
-Ref<PetScript> PetScript::of_class(const exec::Image &p_image, const ScriptClass &p_class) {
-	Ref<PetScript> script = script_of(p_image, p_class.name);
-	if (script.is_valid()) {
+Ref<PetScript> PetScript::of_file(const std::shared_ptr<const exec::Image> &p_image, std::string &r_why) {
+	const exec::Class *file = p_image ? p_image->file_class(r_why) : nullptr;
+	Ref<PetScript> script = file ? script_of(*file) : Ref<PetScript>();
+	if (!file || script.is_valid()) {
 		return script;
 	}
 	script.instantiate();
-	script->image = p_image.shared_from_this();
-	if (std::string why; !script->read(p_class, why)) {
-		UtilityFunctions::push_error(godot_string(why));
-		return Ref<PetScript>();
+	return script->read(*file, r_why) ? enlisted(script) : Ref<PetScript>();
+}
+
+Ref<PetScript> PetScript::of_path(const String &p_path, std::string &r_why) {
+	exec::LoadError error;
+	const std::shared_ptr<const exec::Image> made = Runtime::get().project().open(utf8_of(p_path), error);
+	r_why = error.detail;
+	return of_file(made, r_why);
+}
+
+Ref<PetScript> PetScript::find(const exec::Class &p_class, std::string &r_why) {
+	Ref<PetScript> script = script_of(p_class);
+	if (script.is_valid()) {
+		return script;
 	}
-	std::lock_guard<std::mutex> lock(scripts_mutex);
-	scripts[{ &p_image, p_class.name }] = script.ptr();
+	const exec::Image &program = *p_class.image;
+	if (std::string why; is_of_project(p_class) && program.file_class(why) == &p_class) {
+		// Scenes name the resource of its file, which gets its path there.
+		script = load_resource(godot_string(program.path()));
+		if (script.is_null() || script->cls != &p_class) {
+			r_why = "the engine has loaded " + program.path() + " without this program";
+			return Ref<PetScript>();
+		}
+		return script;
+	}
+	script.instantiate();
+	// As with GDScript, a class inside of a file has no path of its own. An error of a GDScript
+	// shows this name in its place (modules/gdscript/gdscript.cpp:1381-1387; 6b1d992).
+	script->set_name(godot_string(inner_name(p_class)));
+	return script->read(p_class, r_why) ? enlisted(script) : Ref<PetScript>();
+}
+
+Ref<PetScript> PetScript::of_class(const exec::Class &p_class) {
+	std::string why;
+	const Ref<PetScript> script = find(p_class, why);
+	if (script.is_null()) {
+		UtilityFunctions::push_error(vformat("There is no script of %s: %s", godot_string(p_class.name), godot_string(why)));
+	}
 	return script;
 }
 
-// The class of the name whose code the program has that names it, or null.
-static const ScriptClass *class_within(const std::string &p_class) {
-	std::string why;
-	const ProgramClasses *classes = Within::image() ? ProgramClasses::of(*Within::image(), why) : nullptr;
-	return classes ? classes->find(p_class) : nullptr;
+// C.new(...) without values for members, which the host cannot give here: it gets no object that
+// lacks one (spec §5.1.2 第 2 点).
+Variant PetScript::_new(const Variant **p_args, GDExtensionInt p_count, GDExtensionCallError &r_error) {
+	r_error = { GDEXTENSION_CALL_OK, 0, 0 };
+	// What `new` takes is not known without a program.
+	if (!_can_instantiate()) {
+		const char *why = Engine::get_singleton()->is_editor_hint() ? "scripts do not run in the editor" : (cls ? "it is abstract" : "it has no program");
+		UtilityFunctions::push_error(vformat("%s makes no object: %s", godot_string(told(*this)), why));
+		return Variant();
+	}
+	// Said here once. `make` can only say to the program that there is no object.
+	if (!fits(base)) {
+		return Variant();
+	}
+	const Ref<PetScript> script(this); // The code that runs can let go of it.
+	if (!maker) {
+		// Of a program written by hand: the host makes the object, and puts the script on it.
+		if (p_count) {
+			r_error = { GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS, 0, 0 };
+			return Variant();
+		}
+		const Variant made = ClassDB::instantiate(base);
+		Object *o = made;
+		ERR_FAIL_NULL_V(o, Variant());
+		o->set_script(script);
+		return made;
+	}
+	// Nil where the arguments do not fit, and after an error, which is reported.
+	Variant made;
+	::petrichor::call(nullptr, maker, p_args, int(p_count), made, r_error);
+	const Object *o = made;
+	const uint64_t id = o ? o->get_instance_id() : 0;
+	if (const PetInstance *lacks = incomplete(id)) {
+		refuse_lacking(*lacks);
+		free_object(id); // A RefCounted one goes with `made`.
+		return Variant();
+	}
+	return made;
 }
 
-bool PetScript::is_known(const std::string &p_class) {
-	return class_within(p_class) != nullptr;
-}
-
-Ref<PetScript> PetScript::named(const std::string &p_class) {
-	const ScriptClass *cls = class_within(p_class);
-	return cls ? of_class(*Within::image(), *cls) : Ref<PetScript>();
-}
-
-String PetScript::source_path(const exec::Image *p_image) {
-	std::string why;
-	const ProgramClasses *classes = ProgramClasses::of(*p_image, why);
-	const Ref<PetScript> script = classes ? script_of(*p_image, classes->file().name) : Ref<PetScript>();
-	const String path = script.is_valid() ? script->get_path() : String();
-	// An artifact that is loaded by itself has its source's name and one letter more, in
-	// whatever case the source writes its own (artifact_path).
-	return path.get_extension().to_lower() == "petk" ? path.left(path.length() - 1) : path;
-}
-
-const PetInstance *PetScript::make(const exec::Image &p_image, const ScriptClass &p_class) {
-	const Ref<PetScript> script = of_class(p_image, p_class);
-	// The Variant holds a RefCounted object as long as this function runs. Nobody would have
-	// another one that gets no script, so whether it can is asked first.
-	const Variant made = script.is_valid() && script->fits(script->base) ? ClassDB::instantiate(script->base) : Variant();
-	Object *o = made;
-	if (!o) {
+const PetInstance *PetScript::make(const exec::Class &p_class) {
+	const Ref<PetScript> script = of_class(p_class);
+	// The front end does not see every name that the engine's class has
+	// (src/compiler/engine/host_facts.cpp, is_hidden), so the class that the script extends can
+	// clash too. That is asked before there is an object.
+	if (script.is_null() || !script->_can_instantiate() || !script->fits(script->base)) {
 		return nullptr;
 	}
+	// It holds a RefCounted object as long as this function runs.
+	const Variant made = ClassDB::instantiate(script->base);
+	Object *o = made;
+	ERR_FAIL_NULL_V(o, nullptr);
+	const uint64_t id = o->get_instance_id();
 	making = true;
 	o->set_script(script);
 	making = false;
-	const PetInstance *instance = PetInstance::of(o->get_instance_id());
-	if (instance) {
-		library::hold_object(instance->id);
+	const PetInstance *instance = PetInstance::of(id);
+	if (!instance) {
+		free_object(id);
+	} else if (library::is_counted(id)) {
+		library::hold_object(id);
+	} else {
+		begun.push_back(id);
 	}
 	return instance;
 }
@@ -711,7 +899,7 @@ const PetInstance *PetScript::make(const exec::Image &p_image, const ScriptClass
 // In the editor a script does not run, and its objects have placeholders, as with GDScript
 // (modules/gdscript/gdscript.cpp:257-263; 6b1d992).
 bool PetScript::_can_instantiate() const {
-	return image != nullptr && !Engine::get_singleton()->is_editor_hint();
+	return cls && cls->can_instantiate && !Engine::get_singleton()->is_editor_hint();
 }
 
 // The engine's own. An object has its script only through an instance
@@ -729,6 +917,12 @@ bool PetScript::fits(const StringName &p_class) const {
 		}
 	}
 	ClassDBSingleton &db = *ClassDBSingleton::get_singleton();
+	// A program that counts no references to the class would let such an object go too early. The
+	// compiler writes none for a class whose objects can have a count (spec §8.2.1).
+	if (!cls->type->holds && db.is_parent_class(p_class, "RefCounted")) {
+		ERR_PRINT(vformat("%s can't be assigned to an object of type %s: its program counts no references to its class.", godot_string(told(*this)), p_class));
+		return false;
+	}
 	HashSet<StringName> native;
 	for (const Variant &each : Array(db.class_get_property_list(p_class))) {
 		const Dictionary info = each;
@@ -740,20 +934,24 @@ bool PetScript::fits(const StringName &p_class) const {
 		}
 	}
 	bool fit = true;
-	const auto check = [&](const StringName &p_name, uint32_t p_entry) {
-		if (native.has(p_name) || db.class_has_method(p_class, p_name) || db.class_has_signal(p_class, p_name) || db.class_has_enum(p_class, p_name) || db.class_has_integer_constant(p_class, p_name)) {
-			Runtime::get().refuse(*image, "MemberClash", declared_at(*image, p_entry), utf8_of(vformat("member %s: %s has one of its own by this name", p_name, p_class)));
+	const auto check = [&](const StringName &p_name, exec::EntryRef p_entry) {
+		// ClassDB keeps virtual methods apart from those that it has bound, and has_method asks for
+		// the latter alone (core/object/class_db.cpp:1530-1537, 1667-1698; 6b1d992).
+		if (native.has(p_name) || db.class_has_method(p_class, p_name) || is_virtual(p_class, p_name) || db.class_has_signal(p_class, p_name) || db.class_has_enum(p_class, p_name) || db.class_has_integer_constant(p_class, p_name)) {
+			Runtime::get().refuse("MemberClash", declared_at(p_entry), utf8_of(vformat("member %s: %s has one of its own by this name", p_name, p_class)));
 			fit = false;
 		}
 	};
 	for (const KeyValue<StringName, Property> &p : properties) {
 		check(p.key, p.value.get);
 	}
-	// An override of a virtual method of the engine does not clash: ClassDB keeps those
-	// apart from the methods that it has bound, and has_method asks for the latter alone
-	// (core/object/class_db.cpp:1530-1537, 1667-1698; 6b1d992).
+	// A method overrides a virtual one of the class that the script extends (spec §2.2), on each
+	// object that it goes on. By the name of one that only the object's class has, it is another
+	// method, which the engine would call all the same.
 	for (const KeyValue<StringName, Method> &m : methods) {
-		check(m.key, m.value.entry);
+		if (!is_virtual(base, m.key)) {
+			check(m.key, m.value.entry);
+		}
 	}
 	if (fit) {
 		std::lock_guard<std::mutex> lock(scripts_mutex);
@@ -767,12 +965,19 @@ bool PetScript::fits(const StringName &p_class) const {
 // Object::set_script stores the same pointer afterwards
 // (core/object/object.cpp:1068).
 void *PetScript::_instance_create(Object *p_for_object) const {
+	// Objects that the code here makes are others.
+	const bool made = std::exchange(making, false);
 	// The program takes the object to be of the script's base, and Object::
 	// set_script asks no such thing (core/object/object.cpp:1065-1068); as
 	// GDScript does (modules/gdscript/gdscript.cpp:417-421; 6b1d992), an object
 	// of another class gets no instance.
 	if (!p_for_object->is_class(base)) {
-		ERR_PRINT(vformat("%s extends %s, so it can't be assigned to an object of type %s.", godot_string(cls->name), base, p_for_object->get_class()));
+		ERR_PRINT(vformat("%s extends %s, so it can't be assigned to an object of type %s.", godot_string(told(*this)), base, p_for_object->get_class()));
+		return nullptr;
+	}
+	// It has no arguments for one that it attaches the script to (spec §5.1.2 第 2 点).
+	if (const size_t least = !made && cls->attach ? Runtime::taken(cls->attach).least : 0) {
+		Runtime::get().refuse("CallArgs", nullptr, told(*this) + " is not attached: its _init needs " + std::to_string(least) + (least == 1 ? " argument" : " arguments"));
 		return nullptr;
 	}
 	if (!fits(p_for_object->get_class())) {
@@ -789,13 +994,20 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 		memdelete(instance);
 		return nullptr;
 	}
+	// One that a program makes has its values looked at as it is handed over (_new, object.deliver).
+	if (made || !Object::cast_to<Node>(p_for_object) || instance->lacking().empty()) {
+		instance->entering = PetInstance::SEEN;
+	}
+	const uint64_t binding = instance->binding;
 	void *bound = gdextension_interface::script_instance_create3(&INSTANCE_INFO, instance);
 	gdextension_interface::object_set_script_instance(p_for_object->_owner, bound);
-	if (attach >= 0 && !std::exchange(making, false)) {
+	if (cls->attach && !made) {
+		Variant nothing;
 		GDExtensionCallError error;
-		Runtime::get().call(*image, uint32_t(attach), *instance, nullptr, 0, error);
+		::petrichor::call(instance, cls->attach, nullptr, 0, nothing, error);
 	}
-	return bound;
+	// The first values can take the script off the object again.
+	return PetInstance::bound(binding) ? bound : nullptr;
 }
 
 bool PetScript::_instance_has(Object *p_object) const {
@@ -809,19 +1021,56 @@ Variant PetScript::_get_script_method_argument_count(const StringName &p_method)
 
 namespace {
 
-Dictionary method_info(const StringName &p_name, const Method &p_method) {
+Dictionary method_info(const StringName &p_name, const Method &p_method, uint32_t p_flags = METHOD_FLAGS_DEFAULT) {
 	MethodInfo info(p_method.result, p_name);
+	info.flags = p_flags;
 	for (const PropertyInfo &param : p_method.params) {
 		info.arguments.push_back(param);
+	}
+	info.default_arguments.resize(uint32_t(p_method.params.size() - p_method.least));
+	return info;
+}
+
+// An object of the script, as `new` gives it. GDScript takes a class_name to be a script's where the
+// project lists it (modules/gdscript/gdscript_analyzer.cpp:5916-5926, core/object/script_language.cpp:293-300;
+// 6b1d992). A script without a name there gives objects of the engine's class.
+PropertyInfo made_by(const PetScript &p_script) {
+	PropertyInfo info(Variant::OBJECT, StringName());
+	info.class_name = p_script.base;
+	const Variant path = p_script.get_path();
+	for (const Variant &each : Array(ProjectSettings::get_singleton()->get_global_class_list())) {
+		const Dictionary entry = each;
+		if (entry.get("path", Variant()) == path) {
+			info.class_name = entry["class"].operator StringName();
+		}
 	}
 	return info;
 }
 
 } // namespace
 
+bool PetScript::takes_arguments() const {
+	return cls && cls->attach && Runtime::taken(cls->attach).most > 0;
+}
+
+bool PetScript::_has_method(const StringName &p_method) const {
+	return method(p_method) || (p_method == StringName("_init") && takes_arguments());
+}
+
 Dictionary PetScript::_get_method_info(const StringName &p_method) const {
-	const Method *found = method(p_method);
-	return found ? method_info(p_method, *found) : Dictionary();
+	if (const Method *found = method(p_method)) {
+		return method_info(p_method, *found);
+	}
+	if (p_method != StringName("_init") || !takes_arguments()) {
+		return Dictionary();
+	}
+	// It is `new` that the host can call, on the script and without an object, and so it has that
+	// name. GDScript does not look at it for a call. By the name `_init` it would take `x._init`, of
+	// an object x, to be a method that can be read (modules/gdscript/gdscript_analyzer.cpp:3739-3741,
+	// 4361-4368, 6069-6076; 6b1d992).
+	Method made = method_of(cls->attach);
+	made.result = made_by(*this);
+	return method_info("new", made, METHOD_FLAGS_DEFAULT | METHOD_FLAG_STATIC);
 }
 
 ScriptLanguage *PetScript::_get_language() const {
@@ -838,8 +1087,8 @@ TypedArray<Dictionary> PetScript::_get_script_method_list() const {
 
 TypedArray<Dictionary> PetScript::_get_script_property_list() const {
 	TypedArray<Dictionary> list;
-	for (const KeyValue<StringName, Property> &p : properties) {
-		list.push_back(Dictionary(p.value.info));
+	for (const PropertyInfo &info : shown) {
+		list.push_back(Dictionary(info));
 	}
 	return list;
 }
@@ -858,27 +1107,63 @@ String PetLoader::_get_resource_type(const String &p_path) const {
 }
 
 Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines, bool p_fixture) {
-	Ref<PetScript> script;
-	script.instantiate();
+	// An artifact has its source's name and one letter more, in whatever case the source writes its
+	// own (artifact_path).
+	const String source_path = p_origin.get_extension().to_lower() == "petk" ? p_origin.left(p_origin.length() - 1) : p_origin;
 	exec::LoadError error;
-	script->image = exec::load(p_data, p_size, Runtime::get(), true, error, p_lines);
+	const std::shared_ptr<const exec::Image> made = exec::load(p_data, p_size, Runtime::get(), true, error, p_lines, utf8_of(source_path));
 	std::string why = error.detail;
-	const ProgramClasses *classes = script->image ? ProgramClasses::of(*script->image, why) : nullptr;
-	if (!classes || !script->read(classes->file(), why)) {
+	const Ref<PetScript> script = of_file(made, why);
+	if (script.is_null()) {
 		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
-		return Ref<PetScript>();
+		return script;
 	}
-	for (const ScriptClass *at = p_fixture ? script->cls : nullptr; at; at = at->base) {
-		for (const Member &m : at->members) {
+	for (const exec::Class *at = p_fixture ? script->cls : nullptr; at; at = at->base) {
+		for (const exec::Member &m : at->members) {
 			const StringName name(godot_string(m.name));
 			if (!script->fixture_members.has(name)) {
 				script->fixture_members.insert(name, &m);
 			}
 		}
 	}
-	std::lock_guard<std::mutex> lock(scripts_mutex);
-	scripts[{ script->image.get(), script->cls->name }] = script.ptr();
 	return script;
+}
+
+namespace {
+
+// The program in the file, and the table of lines beside it (exec/lines.h). False with why there is none.
+bool read_artifact(const String &p_path, exec::UnitFile &r_file, std::string &r_why) {
+	const PackedByteArray bytes = FileAccess::get_file_as_bytes(p_path);
+	if (bytes.is_empty()) {
+		r_why = "there is no " + utf8_of(p_path) + ", which the editor writes when it runs the project";
+		return false;
+	}
+	const int64_t mark = sizeof(NO_PROGRAM) - 1;
+	if (bytes.slice(0, mark).get_string_from_ascii() == String(NO_PROGRAM)) {
+		r_why = utf8_of(bytes.slice(mark).get_string_from_utf8());
+		return false;
+	}
+	r_file.artifact.assign(bytes.ptr(), bytes.ptr() + bytes.size());
+	if (FileAccess::file_exists(p_path + String(".lines"))) {
+		const PackedByteArray table = FileAccess::get_file_as_bytes(p_path + String(".lines"));
+		r_file.lines.assign(table.ptr(), table.ptr() + table.size());
+	}
+	return true;
+}
+
+} // namespace
+
+bool PetScript::read_unit(const std::string &p_path, exec::UnitFile &r_file, std::string &r_why) {
+	const String source = godot_string(p_path);
+	// An export has the artifact in the place of the source. Without either the script is gone,
+	// even where what an earlier build wrote for it is still there.
+	const bool exported = !FileAccess::file_exists(source);
+	const String path = exported ? source + String("k") : artifact_path(source);
+	if (exported && !FileAccess::file_exists(path)) {
+		r_why = "the file is not there";
+		return false;
+	}
+	return read_artifact(path, r_file, r_why);
 }
 
 #ifdef TOOLS_ENABLED
@@ -918,7 +1203,7 @@ bool PetScript::_is_tool() const {
 	return header.is_tool;
 }
 bool PetScript::_is_abstract() const {
-	return header.is_abstract;
+	return cls ? !cls->can_instantiate : header.is_abstract;
 }
 #else
 bool PetScript::_is_valid() const {
@@ -944,56 +1229,44 @@ bool PetScript::_is_tool() const {
 	return false;
 }
 bool PetScript::_is_abstract() const {
-	return false;
+	return cls && !cls->can_instantiate;
 }
 #endif
 
 // The editor opens the source of a .pet. A game loads its artifact (build.h).
 Variant PetLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {
-	String path = p_path;
-	if (p_path.get_extension().to_lower() == "pet") {
 #ifdef TOOLS_ENABLED
-		if (Engine::get_singleton()->is_editor_hint()) {
-			const String source = FileAccess::get_file_as_string(p_path);
-			if (FileAccess::get_open_error() != OK) {
-				return FileAccess::get_open_error();
-			}
-			Ref<PetScript> script;
-			script.instantiate();
-			script->set_source(source, p_original_path);
-			return script;
+	if (Engine::get_singleton()->is_editor_hint() && p_path.get_extension().to_lower() == "pet") {
+		const String source = FileAccess::get_file_as_string(p_path);
+		if (FileAccess::get_open_error() != OK) {
+			return FileAccess::get_open_error();
 		}
+		Ref<PetScript> script;
+		script.instantiate();
+		script->set_source(source, p_original_path);
+		return script;
+	}
 #endif
-		path = artifact_path(p_path);
+	Ref<PetScript> script;
+	std::string why;
+	exec::UnitFile file;
+	// An export has the artifact in the place of the source, and `p_path` is that file then
+	// (core/io/resource_loader.cpp:538-541; 6b1d992). It is the project's script all the same.
+	if (p_original_path.get_extension().to_lower() == "pet") {
+		script = PetScript::of_path(p_original_path, why);
+	} else if (read_artifact(p_path, file, why)) {
+		script = PetScript::of_artifact(file.artifact.data(), file.artifact.size(), p_original_path, file.lines);
 	}
-	// A script that cannot run is a script without instances, as in GDScript
-	// (modules/gdscript/gdscript_resource_format.cpp:42-60; 6b1d992). Without any, the scene
-	// that names it would not load, with all that is in it.
-	Ref<PetScript> cannot_run;
-	cannot_run.instantiate();
-	if (!FileAccess::file_exists(p_path)) {
-		// What an earlier build wrote for it can still be there.
-		UtilityFunctions::push_error(vformat("%s does not run: the file is not there", p_original_path));
-		return cannot_run;
+	if (script.is_null()) {
+		if (!why.empty()) {
+			UtilityFunctions::push_error(vformat("%s does not run: %s", p_original_path, godot_string(why)));
+		}
+		// A script that cannot run is a script without instances, as in GDScript
+		// (modules/gdscript/gdscript_resource_format.cpp:42-60; 6b1d992). Without any, the scene
+		// that names it would not load, with all that is in it.
+		script.instantiate();
 	}
-	const PackedByteArray bytes = FileAccess::get_file_as_bytes(path);
-	if (bytes.is_empty()) {
-		UtilityFunctions::push_error(vformat("%s does not run: there is no %s, which the editor writes when it runs the project", p_original_path, path));
-		return cannot_run;
-	}
-	const int64_t mark = sizeof(NO_PROGRAM) - 1;
-	if (bytes.slice(0, mark).get_string_from_ascii() == String(NO_PROGRAM)) {
-		UtilityFunctions::push_error(vformat("%s does not run: %s", p_original_path, bytes.slice(mark).get_string_from_utf8()));
-		return cannot_run;
-	}
-	// The table of lines beside it (exec/lines.h).
-	std::vector<uint8_t> lines;
-	if (FileAccess::file_exists(path + ".lines")) {
-		const PackedByteArray table = FileAccess::get_file_as_bytes(path + ".lines");
-		lines.assign(table.ptr(), table.ptr() + table.size());
-	}
-	const Ref<PetScript> script = PetScript::of_artifact(bytes.ptr(), size_t(bytes.size()), p_original_path, lines);
-	return script.is_valid() ? script : cannot_run;
+	return script;
 }
 
 #ifdef TOOLS_ENABLED

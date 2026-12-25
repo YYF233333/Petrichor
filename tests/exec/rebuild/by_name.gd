@@ -1,6 +1,7 @@
 extends RefCounted
 
-# Uses burn.pet as a GDScript does that knows only names. It judges nothing (../rebuild.py).
+# Uses burn.pet as a GDScript does that knows only names, and puts scripts on objects of other
+# classes. It judges nothing (../rebuild.py).
 
 
 class Heard:
@@ -35,10 +36,13 @@ static func look() -> Dictionary:
 	unit.set_script(script)
 	var again := [called(advance, 1.0), unit.get("hp")]
 	unit.free()
-	# An AnimationPlayer has an `advance` of its own.
-	var player := AnimationPlayer.new()
-	player.set_script(script)
-	var attached := player.get_script() != null
-	player.free()
+	# An AnimationPlayer has an `advance` of its own, a Button a `_pressed` that the engine calls,
+	# and a Panel neither. The `_process` of count.pet is that of every Node.
+	var attached := []
+	for pair: Array in [[AnimationPlayer.new(), "burn"], [Button.new(), "press"], [Panel.new(), "press"], [Button.new(), "count"]]:
+		var on: Node = pair[0]
+		on.set_script(load("res://%s.pet" % pair[1]))
+		attached.append(on.get_script() != null)
+		on.free()
 	OS.remove_logger(heard)
 	return {"found": found, "states": states, "left": left, "again": again, "attached": attached, "errors": heard.errors}

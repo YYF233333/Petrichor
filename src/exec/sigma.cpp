@@ -35,6 +35,20 @@ struct Checker {
 		return nullptr;
 	}
 
+	// Whether references of the type of the name carry a binding: a script's class or an interface.
+	bool is_bound(std::string_view p_name) const {
+		if (const k::TypeDecl::Cls *c = class_named(p_name)) {
+			return c->bound;
+		}
+		for (const k::TypeDecl &d : p.type_decls) {
+			const k::TypeDecl::Iface *i = d.if_is<k::TypeDecl::Iface>();
+			if (i && image.str(i->name) == p_name) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	std::string types_text(const std::vector<k::TyId> &p_types) const {
 		if (p_types.size() == 1) {
 			return image.type_text(p_types[0]);
@@ -69,9 +83,8 @@ struct Checker {
 			return true;
 		}
 		if (argument == "C") {
-			// rt.binding_live[C] of a class whose values carry a binding.
-			const k::TypeDecl::Cls *c = class_named(p_argument);
-			if (!c || !c->bound) {
+			// rt.binding_live[C] of a class or interface whose values carry a binding.
+			if (!is_bound(p_argument)) {
 				return false;
 			}
 			r_texts = { std::string(p_argument) };

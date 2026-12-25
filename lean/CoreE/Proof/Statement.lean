@@ -1,7 +1,7 @@
 /-
 Theorem 2, stated: a Core-E program and its lowering show the same events.
 `Preserves.lean` proves it (`lowering_preserves`), and `Example.lean` proves
-that its assumptions hold together (`assumptions_met`).
+that its assumptions hold together (`assumptions_met`, `assumptions_met_slot`).
 
 It assumes what theorem 1 (`CoreK/Statement.lean`) assumes, and says nothing of
 a run that breaks one of them. Who sees to each:
@@ -19,6 +19,11 @@ a run that breaks one of them. Who sees to each:
   slots fit their types because only checked code and the adapter write them.
 - `HostFits`: each answer of the host has the types that Σ gives it. The adapter
   sees to that: it checks every value that comes from the engine (§6.1.2).
+
+A reference with a binding fits its type only where the binding's class is one of
+the program that leaves no slot open (`Program.isOf`), so both of the last two ask
+that of each such reference. The loader sees to it: it gives a binding to objects of
+such a class alone. Then a `dispatch` always finds its entry.
 -/
 import CoreE.Trace
 import CoreE.Lower

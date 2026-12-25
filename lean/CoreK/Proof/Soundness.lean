@@ -164,6 +164,99 @@ theorem armFact_ok {eid : Nat} (G : Good p eid) {b n : Nat} {S : List VarId} {fr
     · simp only [hc] at hf; simp at hf
   · simp at hf
 
+/-! ## Calls
+
+A direct call goes by the entry's own contract, one through a slot by the slot's. What
+`checkCall` found by either is enough for the entry that is entered (`Serves`). -/
+
+theorem Serves.refl {c : Contract} (closed : c.typeParams.isEmpty = true) (final : c.final = false) : Serves p c c :=
+  ⟨closed, final, rfl, rfl, fun _ h => h, fun x h => ⟨x, h, rfl⟩⟩
+
+/-- The arguments of a checked call have values of the types that its contract says. -/
+theorem call_args {eid b n : Nat} {S : List VarId} {fr : Frame} {name : String} {c : Contract} {args : Array Atom}
+    {arms : Array Arm} (CF : ContractFacts p c) (hrel : Rel p ec store (ctxOf p eid) b n S fr)
+    (hchk : checkCall (ctxOf p eid) b S n name c args arms = .ok ()) :
+    ∃ vs, evalAtoms fr.env args.toList = some vs ∧ p.FitsList vs c.inputs.toList := by
+  simp only [checkCall, Except.bind_unit_ok, req_ok] at hchk
+  obtain ⟨-, -, -, hlen, hargs, -⟩ := hchk
+  have hlen := beq_iff_eq.mp hlen
+  refine atoms_eval_of_typed (p := p) (env := fr.env) hlen fun j hj => ?_
+  refine inputOk_eval (ctxOf_p p eid) hrel.env ?_ (req_ok.mp (forIdx_ok hargs j hj))
+  have hi : j < c.inputs.size := hlen ▸ hj
+  simpa [Array.getElem?_eq_getElem hi] using CF.inputs j hi
+
+/-- A checked call by contract `c` enters an entry whose own contract serves for it. -/
+theorem call_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List Frame}
+    (hrun : st.status = .run) (hstore : p.storeOk st.store)
+    (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
+    (hpc : fr.pc = (p.entry fr.entry).blocks[fr.block].stmts.size) {S : List VarId}
+    {to : Callee} {args : Array Atom} {loc : Loc} {arms : Array Arm} {name : String} {c f : Contract}
+    (hedge : (p.entry fr.entry).blocks[fr.block].edge = .call to args loc arms)
+    (hchk : checkCall (ctxOf p fr.entry) fr.block S (p.entry fr.entry).blocks[fr.block].stmts.size name c args arms = .ok ())
+    (hrel : Rel p ec st.store (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S fr)
+    (hcallers : CallersOk p ec fr.entry rest) {vs : List Value} (hvs : evalAtoms fr.env args.toList = some vs)
+    {eid : Nat} (hlt : eid < p.entries.size) (hcon : p.contractOf (p.entry eid).name = some f) (sv : Serves p c f)
+    (hin : p.FitsList vs f.inputs.toList) : Inv p ec (execCall p st fr rest args c vs (some eid)) := by
+  have G := good hc hfe
+  have hcx := ctxOf_p p fr.entry
+  have hblk := frame_blk hb
+  simp only [checkCall, Except.bind_unit_ok, req_ok, hcx] at hchk
+  obtain ⟨-, -, hctxs, hlen, hargs, hstable, hpre, hchk⟩ := hchk
+  have hlen := beq_iff_eq.mp hlen
+  have haccept := List.contains_iff_mem.mp (List.all_eq_true.mp hctxs ec hrel.accepts)
+  cases htk : takeAll S (picks args (p.ownPos c.inputs)) with
+  | none => simp [htk] at hchk
+  | some S' =>
+    simp only [htk, Except.bind_unit_ok] at hchk
+    obtain ⟨hlentl, hcover, -, hexits⟩ := hchk
+    obtain ⟨h', he', hp', hsub'⟩ := take_args hrel.held htk hvs (ownPos_lt hlen)
+    have hrel' : Rel p ec st.store (ctxOf p fr.entry) fr.block
+        (p.entry fr.entry).blocks[fr.block].stmts.size S' { fr with held := h' } :=
+      ⟨hrel.env, fun y hy => hrel.scope y (hsub' y hy), hp', hrel.size, hrel.facts, hrel.vals,
+        hrel.accepts, hrel.context, hrel.loans⟩
+    have hlentl := req_ok.mp hlentl
+    simp only [lentLive, Bool.and_eq_true, List.all_eq_true] at hlentl
+    have hdead := hrel'.lends G (slots := false) hvs (pos := (List.range args.size).filter fun j =>
+        p.isBorrow (c.inputs[j]?.getD noRef)) fun j hj y hy => by
+      have hj1 := List.mem_range.mp (List.mem_filter.mp hj).1
+      have hin := req_ok.mp (forIdx_ok hargs j hj1)
+      have hl := hlentl.1 j hj
+      rw [hy, Option.getD_some] at hin hl
+      refine ⟨inputOk_scope hin, hl, .inl ?_⟩
+      exact Array.all_eq_true_iff_forall_mem.mp hstable _ (Array.mem_of_getElem? hy)
+    simp only [execCall, pres_hold hpre hrel.facts hvs, Bool.not_true, Bool.false_eq_true, ite_false, he', hdead]
+    rw [← sv.own]
+    refine inv_of hrun hstore (enter_ok hc hlt hcon hin (sv.ctxs ec haccept) (hrel.context.eval hvs)) ?_
+    refine ⟨⟨hfe, hb, (hblk ▸ hpc : fr.pc = (fr.blk p).stmts.size), to, args, loc, arms, S', f,
+      (by show (fr.blk p).edge = _; rw [hblk, hedge]), hlt, hcon, sv.final, ?_, ?_⟩, hcallers⟩
+    · intro z hz hstop
+      obtain ⟨x, hx, hkind⟩ := sv.exits z hz
+      rw [← hkind] at hstop ⊢
+      have hneed : (x.kind != .stop || (ctxOf p fr.entry).c.ctxs.contains .run) = true := by
+        by_cases hs : x.kind = .stop
+        · simp [hs, ← hstop hs, hrel.accepts]
+        · simp [hs]
+      obtain ⟨arm, hfind⟩ := findArm_of_call_cover hcover (Array.mem_filter.mpr ⟨hx, hneed⟩)
+      obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp hx
+      have := forIdx_ok hexits k hk
+      simp only [Array.getElem?_eq_getElem hk, Option.getD_some, hfind] at this
+      have tys : exitTys (ctxOf p fr.entry) f = exitTys (ctxOf p fr.entry) c := by
+        funext k; cases k <;> simp [exitTys, sv.outputs]
+      simp only [hpc, exitGive, tys]
+      refine ⟨arm, _, hfind, this, fun store' => ?_⟩
+      apply (kept_ready G hb hrel.facts store').append
+      split
+      · rename_i hs
+        have hr := hstop (by simpa using hs)
+        exact ran_ready (args := args) (ts := c.inputs)
+          hrel.env (hr ▸ hrel.context) (fun j hj => req_ok.mp (forIdx_ok hargs j hj)) store'
+      · intro f hf; cases hf
+    · refine ⟨st.store, fr.loans, ?_⟩
+      show Rel p ec st.store (ctxOf p fr.entry) fr.block fr.pc S' { fr with held := h' }
+      rw [hpc]
+      exact ⟨hrel'.env, hrel'.scope, hrel'.held, hrel'.size, hrel'.facts, hrel'.vals, hrel'.accepts,
+        hrel'.context, hrel'.loans⟩
+
 /-- One edge preserves the invariant. -/
 theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List Frame} {inp : Input}
     (hrun : st.status = .run) (hstack : st.stack = fr :: rest) (hstore : p.storeOk st.store)
@@ -404,82 +497,42 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             exact inv_of hrun hstore hok (he ▸ hcallers)
   | call callee args loc arms =>
     rw [hedge] at hchk
+    have open_ {name : String} {c : Contract} {S : List VarId} {n : Nat}
+        (h : checkCall (ctxOf p fr.entry) fr.block S n name c args arms = .ok ()) :
+        c.typeParams.isEmpty = true ∧ c.final = false := by
+      simp only [checkCall, Except.bind_unit_ok, req_ok] at h
+      exact ⟨h.1, by simpa using h.2.1⟩
     cases callee with
-    | var _ | slot _ => simp [checkEdge] at hchk
+    | var _ => simp [checkEdge] at hchk
+    | slot o =>
+      simp only [checkEdge, Except.bind_unit_ok, req_ok, hcx] at hchk
+      obtain ⟨-, hchk⟩ := hchk
+      cases hcon : p.contracts[o.ref.toNat]? with
+      | none => simp [hcon] at hchk
+      | some c =>
+        simp only [hcon, Except.bind_unit_ok, req_ok, Bool.and_eq_true] at hchk
+        obtain ⟨⟨slot, -⟩, hchk⟩ := hchk
+        have closed := (open_ hchk).1
+        obtain ⟨vs, hvs, hvty⟩ := call_args (contractOf_facts G.sigma (G.sigma.contract_at hcon) closed) hrel hchk
+        obtain ⟨eid, f, hto, hlt, hf, sv, hin⟩ := slot_enters hc hcon (by simp [Contract.isSlot, slot, closed]) hvty
+        simp only [hcon, hvs, hto]
+        exact call_ok hc hrun hstore hfe hb hpc hedge hchk hrel hcallers hvs hlt hf sv.toServes hin
     | op o =>
-      simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
+      simp only [checkEdge, Except.bind_unit_ok, req_ok, hcx] at hchk
       obtain ⟨-, hchk⟩ := hchk
       cases hce : p.entries[o.ref.toNat]? with
-      | none => simp [hcx, hce] at hchk
+      | none => simp [hce] at hchk
       | some ce =>
-        simp only [hcx, hce] at hchk
+        simp only [hce] at hchk
         cases hcon : p.contractOf ce.name with
         | none => simp [hcon] at hchk
         | some c =>
-          simp only [hcon, Except.bind_unit_ok, req_ok] at hchk
-          obtain ⟨closed, hfin, hctxs, hlen, hargs, hstable, hpre, hchk⟩ := hchk
-          have hlen := beq_iff_eq.mp hlen
-          have haccept := List.contains_iff_mem.mp (List.all_eq_true.mp hctxs ec hrel.accepts)
-          have hfin : c.final = false := by simpa using hfin
-          have CF := contractOf_facts G.sigma hcon closed
-          obtain ⟨vs, hvs, hvty⟩ := atoms_eval_of_typed (p := p) (env := fr.env) hlen (fun j hj => by
-            refine inputOk_eval hcx hrel.env ?_ (req_ok.mp (forIdx_ok hargs j hj))
-            have hi : j < c.inputs.size := hlen ▸ hj
-            simpa [Array.getElem?_eq_getElem hi] using CF.inputs j hi)
-          cases htk : takeAll S (picks args (p.ownPos c.inputs)) with
-          | none => simp [htk] at hchk
-          | some S' =>
-            simp only [htk, Except.bind_unit_ok] at hchk
-            obtain ⟨hlentl, hcover, -, hexits⟩ := hchk
-            obtain ⟨h', he', hp', hsub'⟩ := take_args hrel.held htk hvs (ownPos_lt hlen)
-            have hrel' : Rel p ec st.store (ctxOf p fr.entry) fr.block
-                (p.entry fr.entry).blocks[fr.block].stmts.size S' { fr with held := h' } :=
-              ⟨hrel.env, fun y hy => hrel.scope y (hsub' y hy), hp', hrel.size, hrel.facts, hrel.vals,
-                hrel.accepts, hrel.context, hrel.loans⟩
-            have hlentl := req_ok.mp hlentl
-            simp only [lentLive, Bool.and_eq_true, List.all_eq_true] at hlentl
-            have hdead := hrel'.lends G (slots := false) hvs (pos := (List.range args.size).filter fun j =>
-                p.isBorrow (c.inputs[j]?.getD noRef)) fun j hj y hy => by
-              have hj1 := List.mem_range.mp (List.mem_filter.mp hj).1
-              have hin := req_ok.mp (forIdx_ok hargs j hj1)
-              have hl := hlentl.1 j hj
-              rw [hy, Option.getD_some] at hin hl
-              refine ⟨inputOk_scope hin, hl, .inl ?_⟩
-              exact Array.all_eq_true_iff_forall_mem.mp hstable _ (Array.mem_of_getElem? hy)
-            have hlt : o.ref.toNat < p.entries.size := (Array.getElem?_eq_some_iff.mp hce).1
-            have hent : p.entry o.ref.toNat = ce := by
-              simp [Program.entry, hce]
-            simp only [hce, hcon, hvs, pres_hold hpre hrel.facts hvs, Bool.not_true, Bool.false_eq_true,
-              ite_false, he', hdead]
-            refine inv_of hrun hstore (enter_ok hc hlt (by rw [hent]; exact hcon) hvty haccept
-              (hrel.context.eval hvs)) ?_
-            refine ⟨⟨hfe, hb, (hblk ▸ hpc : fr.pc = (fr.blk p).stmts.size), o, args, loc, arms, S', c,
-              (by show (fr.blk p).edge = _; rw [hblk, hedge]), rfl, hlt,
-              (by show p.contractOf (p.entry o.ref.toNat).name = some c; rw [hent]; exact hcon), hfin, ?_, ?_⟩,
-              hcallers⟩
-            · intro x hx hstop
-              have hneed : (x.kind != .stop || (ctxOf p fr.entry).c.ctxs.contains .run) = true := by
-                by_cases hs : x.kind = .stop
-                · simp [hs, ← hstop hs, hrel.accepts]
-                · simp [hs]
-              obtain ⟨arm, hfind⟩ := findArm_of_call_cover hcover (Array.mem_filter.mpr ⟨hx, hneed⟩)
-              obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp hx
-              have := forIdx_ok hexits k hk
-              simp only [Array.getElem?_eq_getElem hk, Option.getD_some, hfind] at this
-              simp only [hpc]
-              refine ⟨arm, _, hfind, this, fun store' => ?_⟩
-              apply (kept_ready G hb hrel.facts store').append
-              split
-              · rename_i hs
-                have hr := hstop (by simpa using hs)
-                exact ran_ready (args := args) (ts := c.inputs)
-                  hrel.env (hr ▸ hrel.context) (fun j hj => req_ok.mp (forIdx_ok hargs j hj)) store'
-              · intro f hf; cases hf
-            · refine ⟨st.store, fr.loans, ?_⟩
-              show Rel p ec st.store (ctxOf p fr.entry) fr.block fr.pc S' { fr with held := h' }
-              rw [hpc]
-              exact ⟨hrel'.env, hrel'.scope, hrel'.held, hrel'.size, hrel'.facts, hrel'.vals, hrel'.accepts,
-                hrel'.context, hrel'.loans⟩
+          simp only [hcon] at hchk
+          obtain ⟨closed, final⟩ := open_ hchk
+          obtain ⟨vs, hvs, hvty⟩ := call_args (contractOf_facts G.sigma hcon closed) hrel hchk
+          simp only [hce, hcon, hvs]
+          exact call_ok hc hrun hstore hfe hb hpc hedge hchk hrel hcallers hvs (Array.getElem?_eq_some_iff.mp hce).1
+            (by simpa [Program.entry, hce] using hcon) (.refl closed final) hvty
   | ask o args loc arms =>
     rw [hedge] at hchk
     simp only [checkEdge] at hchk

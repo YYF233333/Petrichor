@@ -21,8 +21,9 @@ inductive Value where
   | bool (b : Bool)
   | obj (id : UInt64)
   /-- A reference of a `bound` class: the object and the binding it was formed
-  with (§8.2.2). -/
-  | bound (id : UInt64) (b : Nat)
+  with (§8.2.2). `cls` is the class whose script the binding is of, whatever type
+  the reference is seen at. It never changes, and `dispatch` goes by it. -/
+  | bound (id : UInt64) (b : Nat) (cls : String := "")
   | fault (n : Nat)
   | reason (n : Nat)
   | site
@@ -63,7 +64,7 @@ and a `Seg` whole, which one request releases. Any other object is released by n
 a `Node` seen as an `Object` comes with nothing here, though its type carries a
 holding. A value of parts has what its parts have. -/
 def Value.tokens : Value → List Value
-  | .obj o | .bound o _ => if isCounted o then [.obj o] else []
+  | .obj o | .bound o _ _ => if isCounted o then [.obj o] else []
   | .text k s => [.text k s]
   | .handle n => [.handle n]
   | .variant v => [.variant v]
@@ -84,7 +85,7 @@ def Value.items : Value → List Value
 
 /-- The object alone, without the binding a reference carries. -/
 def Value.unbind : Value → Value
-  | .bound o _ => .obj o
+  | .bound o _ _ => .obj o
   | v => v
 
 def Lit.value : Lit → Option Value

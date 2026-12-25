@@ -76,7 +76,7 @@ def Value.ofRef (v : Value) : Ref → Bool
     | .obj _ => true
     | _ => false
   | .bound => match v with
-    | .bound _ _ => true
+    | .bound .. => true
     | _ => false
   | .task => match v with
     | .handle _ => true

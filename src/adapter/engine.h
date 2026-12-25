@@ -30,6 +30,19 @@ public:
 // "Class.member".
 std::pair<godot::StringName, godot::StringName> split_member(std::string_view p_class_dot_member);
 
+// Whether the engine calls the method itself, by its name, on an object of the class: a virtual
+// method of the class or of a base of it. ClassDB lists those in debug builds of the engine alone
+// (core/object/class_db.cpp:946-948, 1672-1698, 1757-1776; 6b1d992), so those of the engine's own
+// classes come from the API that this library is built for. That API leaves out what every object
+// has, such as `_to_string`. Of an extension's class a release build tells none.
+bool is_virtual(const godot::StringName &p_class, const godot::StringName &p_method);
+
+// The ints that the engine takes as the result of the virtual method, the least and the greatest.
+// It cuts others off without a word (core/object/make_virtuals.py:174; 6b1d992), so whoever gives
+// it the result of an override looks first (spec §6.2 第 2 点). Of an extension's method ClassDB
+// does not tell, and all are taken.
+std::pair<int64_t, int64_t> virtual_result_range(const godot::StringName &p_class, const godot::StringName &p_method);
+
 bool is_engine_row(const std::string &p_name);
 bool bind_engine(const exec::Image &p_image, uint32_t p_request, exec::RequestFn &r_fn, std::string &r_error);
 

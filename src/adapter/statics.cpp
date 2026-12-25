@@ -1,12 +1,12 @@
 #include "adapter/statics.h"
 
-#include "adapter/classes.h"
 #include "adapter/runtime.h"
+#include "exec/domain.h"
 
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
-#include <deque>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -20,6 +20,8 @@ namespace {
 using exec::Slot;
 using exec::TypeRecord;
 
+const std::string STATIC = "static.script.";
+
 bool starts_with(const std::string &p_text, const std::string &p_prefix) {
 	return p_text.compare(0, p_prefix.size(), p_prefix) == 0;
 }
@@ -30,6 +32,16 @@ struct Cell {
 	std::vector<Slot> slots;
 };
 
+// Lets go of what the variable has. Code that runs with that finds it Empty, and can
+// fill it again.
+void empty(Cell &r_cell) {
+	std::vector<Slot> old(r_cell.slots.size());
+	old.swap(r_cell.slots);
+	if (old.back() && r_cell.type->drop) {
+		r_cell.type->drop(*r_cell.type, old.data());
+	}
+}
+
 enum class State : uint8_t {
 	COLD,
 	RUNNING,
@@ -37,21 +49,40 @@ enum class State : uint8_t {
 	FAILED,
 };
 
-struct Class {
-	const exec::Image *image;
-	Class *base = nullptr; // The script's class that it extends.
-	int32_t entry = -1; // C.class.static, which sets its variables, or none.
+// A class as it is set up.
+struct Side {
+	const exec::Class *cls = nullptr;
+	std::vector<Cell *> cells; // Its own variables, in the order of the program.
+	Side *base = nullptr; // Of the script's class that it extends.
+	exec::EntryRef entry; // C.class.static, which sets its variables, or nowhere.
 	std::atomic<State> state{ State::COLD };
 	std::thread::id runner; // Who sets it up, while it is RUNNING.
+	std::string why; // The error that it FAILED by. A text, as that can be of a program that is gone since.
+	uint64_t turn = 0; // Its key in `set_up`, from 1 on.
+
+	Side() = default;
+	~Side();
+	Side(const Side &) = delete;
+	Side &operator=(const Side &) = delete;
 };
 
 // Over the states of all classes, and who waits for which: a wait can close a
 // circle through the classes of several programs.
 std::mutex state_mutex;
 std::condition_variable changed;
-std::map<std::thread::id, const Class *> waiting;
+std::map<std::thread::id, const Side *> waiting;
+// The classes that are READY or FAILED, in the order in which they got so, without those
+// that clear_statics has been through.
+std::map<uint64_t, Side *> set_up;
+uint64_t turns = 0;
 
-// The classes of one program, for as long as its image.
+Side::~Side() {
+	std::lock_guard<std::mutex> lock(state_mutex);
+	set_up.erase(turn);
+}
+
+// The static side of one program's own classes, which every program that takes from it shares.
+// It is there for as long as the image, which those that take from it keep.
 class Statics {
 	static std::mutex &all_mutex() {
 		static std::mutex mutex;
@@ -63,17 +94,23 @@ class Statics {
 	}
 
 	const exec::Image &image;
-	std::map<std::string, Class> classes;
-	std::deque<Cell> cells;
+	std::map<const exec::Class *, Side> sides;
+	std::vector<std::pair<std::string, Cell>> cells; // In the order of the program, whoever asks first.
 
 public:
 	explicit Statics(const exec::Image &p_image) :
-			image(p_image) {}
-	~Statics() {
-		for (auto cell = cells.rbegin(); cell != cells.rend(); ++cell) {
-			if (cell->slots.back() && cell->type->drop) {
-				cell->type->drop(*cell->type, cell->slots.data());
+			image(p_image) {
+		for (const k::Storage &st : image.program().storages) {
+			const std::string &name = image.str(st.name);
+			const TypeRecord &type = image.record(st.content);
+			if (starts_with(name, STATIC) && &image.owner(name) == &image && type.width != exec::NO_FORM) {
+				cells.push_back({ name, Cell{ &type, std::vector<Slot>(type.width + 1) } });
 			}
+		}
+	}
+	~Statics() {
+		for (auto at = cells.rbegin(); at != cells.rend(); ++at) {
+			empty(at->second);
 		}
 		std::lock_guard<std::mutex> lock(all_mutex());
 		all().erase(&image);
@@ -81,7 +118,8 @@ public:
 	Statics(const Statics &) = delete;
 	Statics &operator=(const Statics &) = delete;
 
-	static std::shared_ptr<Statics> of(const exec::Image &p_image) {
+	// Only while programs are linked, which one thread does at a time in each domain.
+	static Statics &of(const exec::Image &p_image) {
 		std::lock_guard<std::mutex> lock(all_mutex());
 		std::shared_ptr<Statics> found = all()[&p_image].lock();
 		if (!found) {
@@ -89,33 +127,42 @@ public:
 			all()[&p_image] = found;
 			p_image.keep(found);
 		}
-		return found;
+		return *found;
 	}
 
-	// The class whose code the program has, or null with why.
-	Class *find(const std::string &p_name, std::string &r_error) {
-		if (const auto found = classes.find(p_name); found != classes.end()) {
+	// The side of a class, whose program can be another. Null with why.
+	static Side *side(const exec::Class &p_class, std::string &r_error) {
+		Statics &statics = of(*p_class.image);
+		if (const auto found = statics.sides.find(&p_class); found != statics.sides.end()) {
 			return &found->second;
 		}
-		const ProgramClasses *known = ProgramClasses::of(image, r_error);
-		const ScriptClass *cls = known ? known->find(p_name) : nullptr;
-		if (!cls) {
-			r_error = known ? "the static side of " + p_name + ", a class of another file, is not implemented yet" : r_error;
+		Side *base = p_class.base ? side(*p_class.base, r_error) : nullptr;
+		if (p_class.base && !base) {
 			return nullptr;
 		}
-		Class *base = cls->base ? find(cls->base->name, r_error) : nullptr;
-		if (cls->base && !base) {
+		const std::string name = p_class.name + ".class.static";
+		const exec::EntryRef entry = p_class.image->find(name);
+		if (entry && (entry.info().params.size() != 1 || entry.info().params[0]->kind != exec::ValueKind::CTX)) {
+			r_error = name + " takes a Ctx alone";
 			return nullptr;
 		}
-		Class &made = classes[p_name];
-		made.image = &image;
+		Side &made = statics.sides[&p_class];
+		made.cls = &p_class;
 		made.base = base;
-		made.entry = image.find_entry(p_name + ".class.static");
+		made.entry = entry;
+		const std::string prefix = "static." + p_class.name + ".";
+		for (auto &[variable, cell] : statics.cells) {
+			// Behind a further dot it is one of a class inside of this one.
+			if (starts_with(variable, prefix) && variable.find('.', prefix.size()) == std::string::npos) {
+				made.cells.push_back(&cell);
+			}
+		}
 		return &made;
 	}
 
-	Cell &cell(const TypeRecord &p_type) {
-		return cells.emplace_back(Cell{ &p_type, std::vector<Slot>(p_type.width + 1) });
+	Cell *cell(const std::string &p_name) {
+		const auto found = std::find_if(cells.begin(), cells.end(), [&](const auto &p_cell) { return p_cell.first == p_name; });
+		return found == cells.end() ? nullptr : &found->second;
 	}
 };
 
@@ -135,8 +182,8 @@ void swap(exec::Thread &, void *p_cell, const Slot *, const Slot *p_new, Slot *r
 }
 
 // Sets the class up unless that has been done, or is being done by this
-// thread. 0, or the Fault.
-Slot ensure(exec::Thread &p_thread, Class &r_class) {
+// thread. 0, or the Fault, and then in `r_why` the error that the class failed by.
+Slot ensure(exec::Thread &p_thread, Side &r_class, std::string &r_why) {
 	if (r_class.state.load(std::memory_order_acquire) == State::READY) {
 		return 0;
 	}
@@ -148,8 +195,9 @@ Slot ensure(exec::Thread &p_thread, Class &r_class) {
 				return 0; // It goes on with what is there so far (§5.2.2 第 2 点).
 			}
 			// Whether the thread that sets it up waits, over others, for this one.
-			for (const Class *next = &r_class; next;) {
+			for (const Side *next = &r_class; next;) {
 				if (next->runner == me) {
+					r_why = "StaticFailed";
 					return Runtime::fault("StaticFailed");
 				}
 				const auto on = waiting.find(next->runner);
@@ -159,21 +207,32 @@ Slot ensure(exec::Thread &p_thread, Class &r_class) {
 			changed.wait(lock);
 			waiting.erase(me);
 		}
-		if (r_class.state != State::COLD) {
-			return r_class.state == State::READY ? 0 : Runtime::fault("StaticFailed");
+		if (r_class.state == State::READY) {
+			return 0;
+		}
+		if (r_class.state == State::FAILED) {
+			// Another error, which tells of the first (§5.2.2 第 1 点). Its place is where the
+			// class is needed now, which the executor knows.
+			r_why = r_class.why;
+			return p_thread.raise(Runtime::fault("StaticFailed"), { nullptr, nullptr, "the class failed to set up before, by " + r_why });
 		}
 		r_class.runner = me;
 		r_class.state = State::RUNNING;
 	}
 	// An error of the base's is this class's too.
-	Slot failed = r_class.base ? ensure(p_thread, *r_class.base) : 0;
-	if (!failed && r_class.entry >= 0) {
-		failed = Runtime::get().run_static(p_thread, *r_class.image, uint32_t(r_class.entry));
+	Slot failed = r_class.base ? ensure(p_thread, *r_class.base, r_why) : 0;
+	// The entry itself ends with an error where a variable that needs a value has none
+	// (lean/Front/Build/Emit/Class.lean).
+	if (!failed && r_class.entry) {
+		failed = Runtime::get().run_static(p_thread, r_class.entry, r_why);
 	}
-	// Not looked at yet: whether each variable that needs a value has one by now
-	// (§5.2.2 第 1 点). That waits for the description of the class (BACKLOG.md).
 	{
 		std::lock_guard<std::mutex> lock(state_mutex);
+		if (failed) {
+			r_class.why = r_why;
+		}
+		r_class.turn = ++turns;
+		set_up.emplace(r_class.turn, &r_class);
 		r_class.state.store(failed ? State::FAILED : State::READY, std::memory_order_release);
 	}
 	changed.notify_all();
@@ -181,7 +240,8 @@ Slot ensure(exec::Thread &p_thread, Class &r_class) {
 }
 
 uint32_t ensure_class(exec::Thread &p_thread, void *p_class, const Slot *, Slot *r_payload) {
-	const Slot failed = ensure(p_thread, *static_cast<Class *>(p_class));
+	std::string why;
+	const Slot failed = ensure(p_thread, *static_cast<Side *>(p_class), why);
 	if (failed) {
 		r_payload[0] = failed;
 	}
@@ -191,38 +251,71 @@ uint32_t ensure_class(exec::Thread &p_thread, void *p_class, const Slot *, Slot 
 } // namespace
 
 bool is_static_row(const std::string &p_name) {
-	return p_name == "rt.ensure_class" || starts_with(p_name, "static.script.");
+	return p_name == "rt.ensure_class" || starts_with(p_name, STATIC);
 }
 
 bool bind_static(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
 	const k::Storage &st = p_image.program().storages[p_storage];
 	const std::string name = p_image.str(st.name), type = p_image.type_text(st.content);
 	const std::string line = p_image.storage_text(p_storage);
-	const TypeRecord &content = p_image.record(st.content);
 	if (line != "storage " + name + "(): " + type + " shared empty SlotEmpty" && line != "storage " + name + "(): " + type + " ro shared empty SlotEmpty") {
 		r_error = "the run time's line is storage " + name + "(): " + type + " shared empty SlotEmpty";
 		return false;
 	}
-	const std::shared_ptr<Statics> statics = Statics::of(p_image);
-	const std::string cls = name.substr(std::string("static.").size(), name.rfind('.') - std::string("static.").size());
-	if (content.width == exec::NO_FORM || !statics->find(cls, r_error)) {
-		r_error = r_error.empty() ? "no form for " + type : r_error;
+	Cell *cell = Statics::of(p_image.owner(name)).cell(name);
+	if (!cell || cell->type != &p_image.record(st.content)) {
+		r_error = "no form for " + type;
 		return false;
 	}
-	r_fns = { load, load, swap, &statics->cell(content) };
+	r_fns = { load, load, swap, cell };
 	return true;
 }
 
 bool bind_ensure_class(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error) {
-	const std::string cls = p_types.size() == 1 ? p_types[0]->text : "";
-	const std::string expected = "request rt.ensure_class[" + cls + "](Ctx, Type[" + cls + "]) yields { ready() failed(Fault) fault }";
+	const std::string name = p_types.size() == 1 ? p_types[0]->text : "";
+	const std::string expected = "request rt.ensure_class[" + name + "](Ctx, Type[" + name + "]) yields { ready() failed(Fault) fault }";
 	if (p_image.request_text(p_request) != expected) {
 		r_error = "the run time's line is " + expected;
 		return false;
 	}
-	Class *found = Statics::of(p_image)->find(cls, r_error);
-	r_fn = { ensure_class, found };
-	return found;
+	const exec::Class *cls = p_image.find_class(name);
+	if (!cls) {
+		r_error = "the program declares no class " + name;
+		return false;
+	}
+	Side *side = Statics::side(*cls, r_error);
+	r_fn = { ensure_class, side };
+	return side;
+}
+
+void clear_statics(const exec::Domain &p_domain) {
+	// Code that runs meanwhile can set up another class, which is the last one then. Each
+	// has one turn, so this ends whatever that code puts into the variables.
+	while (true) {
+		std::shared_ptr<const exec::Image> keep; // What a variable has can be the last that needs the program.
+		const Side *last = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(state_mutex);
+			const auto found = std::find_if(set_up.rbegin(), set_up.rend(), [&](const auto &p_entry) {
+				return p_entry.second->cls->image->group->domain.get() == &p_domain;
+			});
+			if (found == set_up.rend()) {
+				return;
+			}
+			last = found->second;
+			keep = last->cls->image->hold();
+			set_up.erase(std::next(found).base());
+		}
+		if (!keep.use_count()) {
+			continue; // It is going already, and its variables with it.
+		}
+		for (auto cell = last->cells.rbegin(); cell != last->cells.rend(); ++cell) {
+			// A number or the like holds nothing, and stays for the code that runs meanwhile.
+			if ((*cell)->type->drop) {
+				empty(**cell);
+			}
+		}
+	}
 }
 
 } // namespace petrichor

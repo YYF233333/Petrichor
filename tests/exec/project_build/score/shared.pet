@@ -1,0 +1,4 @@
+class_name Shared
+
+pub interface Score:
+	func value(x: int) -> int?

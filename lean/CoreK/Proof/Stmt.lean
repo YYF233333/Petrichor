@@ -972,7 +972,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             (.plain (by rw [hty]; exact lent_cls hk) (fun _ h => by rw [ctxOf_p, hty, hk] at h; cases h)), hstore⟩
         · rw [hn] at hnm
           simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
-        · rw [hty]; exact fits_view ha ht hr harg.2 hvt
+        · rw [hty]; exact fits_view ha ht hr harg.2 (G.sigma.up harg.1.2) hvt
         · cases ho : (ctxOf p fr.entry).p.owns ty <;> simp [ho] at hchk
           · exact .inl hchk.symm
           · split at hchk <;> rename_i hz <;> cases hchk
@@ -1005,7 +1005,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · rcases borrowish_kind hb with ⟨c, hc⟩ | ⟨a, _, hc, -⟩ <;> · rw [ctxOf_p, hty, hk] at hc; cases hc
         · rw [hn] at hnm
           simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
-        · rw [hty]; exact fits_view_unowned hk ha hc hr (G.sigma.unowned _ _ hk) hva
+        · rw [hty]; exact fits_view_unowned hk ha hc hr (G.sigma.unowned _ _ hk) (G.sigma.up harg.2) hva
     · -- A view of what is lent, as the same type under another name.
       rename_i u hk hn
       simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq, Except.pure_ok_iff] at hchk
@@ -1062,7 +1062,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             first
             | (simp [Program.simple, kt] at hs; done)
             | simp [execStmt, hnr, evalAtoms, evalAtom, hv, kt, hn, hnt, show p.making ty _ 1 = none from hnm]
-        · rw [hvw, hty]; exact fits_same harg.2 hvt
+        · rw [hvw, hty]; exact fits_same G.sigma.up harg.2 hvt
     · -- `borrow` or a primitive.
       rename_i hnf hne hnv hnu
       split at hchk

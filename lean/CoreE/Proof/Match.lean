@@ -293,22 +293,27 @@ def callCfg (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (held1 : List 
   { c.passed with ctl := .ret [], held := held1,
                   gam := forget c.passed.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
 
-/-- A caller of entry `eid` suspended at `op[direct f]` with `f` the entry
-`callee` above it on the stack: the Core-E state as `callE` keeps it, the
-callee's holdings taken, and the Core-K frame at the `call` edge `gen` emits
-for it, which agree on the configuration that receives the callee's exit. The
-store is the callee's. -/
+/-- What a caller that goes by contract `g` may rely on of the entry that it
+entered, whose contract is `f`: results of the same types, and no exit that `g`
+does not have. -/
+structure Returns (g f : Contract) : Prop where
+  outputs : f.outputs = g.outputs
+  exits : ∀ x ∈ f.exits, ∃ y ∈ g.exits, y.kind = x.kind
+
+/-- A caller of entry `eid` suspended at a call, with `callee` the entry above
+it on the stack: the Core-E state as `callE` keeps it, the callee's holdings
+taken, and the Core-K frame at the `call` edge `gen` emits for it, which agree
+on the configuration that receives the callee's exit. The store is the
+callee's. -/
 structure CallerMatch (w : Wit) (eid callee : Nat) (sE : State) (fr : CoreK.Frame) : Prop where
   run : sE.status = .run
-  call : ∃ (f : UInt32) (args : List EV) (c : Cfg) (l : Loc) (as : List Atom) (fe : EEntry) (ce : Contract)
+  call : ∃ (o : Op) (args : List EV) (c : Cfg) (l : Loc) (as : List Atom) (ce : Contract)
       (held1 : List (Nat × VarId)) (blk : Block) (σ : Nat → VarId) (vs : List EVar),
-    sE.ctl = .exec (.direct f) args ∧ c.ctl = .exec (.direct f) l as ∧
-    w.cx.p.entries[f.toNat]? = some fe ∧ w.cx.sig.contractOf fe.name = some ce ∧
+    sE.ctl = .exec o args ∧ o.calls = true ∧ c.ctl = .exec o l as ∧ w.cx.p.callOf o = some ce ∧
+    Returns ce (contract w.cx.p (w.cx.p.entry callee)) ∧
     takeS c.held as (w.cx.sig.ownPos ce.inputs).toList = some held1 ∧
     w.ke.blocks[fr.block]? = some blk ∧ OpImpl w.cx w.ke w.T w.W c [] (blk.stmts.toList.drop fr.pc) blk.edge ∧
     Agrees w.cx w.ke w.T w.W eid σ sE (callCfg w.cx c as ce held1) fr vs
-  /-- What it calls is the entry above it. -/
-  target : ∀ f args, sE.ctl = .exec (.direct f) args → f.toNat = callee
 
 /-- The relation of theorem 2 between traced runs of program `p` and its
 lowering: the top frames are related as `SimRel` relates an entry run alone,

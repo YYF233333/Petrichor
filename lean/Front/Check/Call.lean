@@ -363,17 +363,24 @@ def exactly (es : List Builtin.Entry) (ss : List Shape) : List Builtin.Entry :=
   | none => if ss matches [.none _] then es else es.filter (!·.exact)
 
 /-- The one of these signatures that takes the operands `ss` of the call `n` best, at the types that
-they tell. `on` is the node of the value before the dot, the first operand of each. -/
-def choice (c : Cx) (n : UInt32) (on : Option UInt32) (es : Judge St (CoreK.Spot × List Builtin.Entry)) (ss : List Shape) : Judge St ((t : View) × Operator.Ready ss t) := do
+they tell. `recv` gives the type of the object or value that it is called on, the first operand of each. -/
+def choiceOn (c : Cx) (n : UInt32) (recv : Option (Judge St View)) (es : Judge St (CoreK.Spot × List Builtin.Entry)) (ss : List Shape) :
+    Judge St ((t : View) × Operator.Ready ss t) := do
   let (spot, es) ← es
-  let es := exactly (← ofKind c es (ss.drop on.toList.length)) (ss.drop on.toList.length)
-  let recv ← match on with
-    | some on => (some ·.ty) <$> look (.type on)
+  let args := ss.drop recv.toList.length
+  let es := exactly (← ofKind c es args) args
+  let of ← match recv with
+    | some t => (some ·.ty) <$> t
     | none => pure none
-  let ks ← candidates c n recv (ss.drop on.toList.length) es
+  let ks ← candidates c n of args es
   let k ← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss (es.length ≤ 1 || ss matches [.array ..])
   asks c n spot k.types k.asks
   Operator.ready c n ss k
+
+/-- The same, where `on` is the node of the value before the dot. -/
+def choice (c : Cx) (n : UInt32) (on : Option UInt32) (es : Judge St (CoreK.Spot × List Builtin.Entry)) (ss : List Shape) :
+    Judge St ((t : View) × Operator.Ready ss t) :=
+  choiceOn c n (on.map fun on => look (.type on)) es ss
 
 /-- The call of that signature. -/
 def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (CoreK.Spot × List Builtin.Entry)) : Step :=

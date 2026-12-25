@@ -96,5 +96,11 @@ Tag class_tag(const Type &p_class);
 bool knows_class(const Type &p_class);
 // Whether the script instance is there that a reference was formed with.
 bool binding_holds(uint64_t p_binding);
+// Whether each member that must have a value has one, in the script instance of the object and in
+// those of all nodes below it (spec §5.1.2 point 2).
+bool is_complete(uint64_t p_object);
+// The program no longer makes the object that object.new has given it: an error that ends the
+// run leaves it alone from here on.
+void end_making(uint64_t p_object);
 
 } // namespace petrichor::library

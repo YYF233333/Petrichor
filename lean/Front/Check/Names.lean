@@ -659,16 +659,15 @@ where
 
 /-! ### `super` -/
 
-/-- `super.m`: the nearest `n` above the class around the place (§2.6.3 point 3).
-Whether it is a method, and has a body, the call tells. -/
+/-- `super.m`: the nearest `n` above the class around the place (§2.6.3 point 3), a static one where there is
+no object. Whether it is a method, and has a body, the call tells. -/
 def above (p : Site) (at_ : UInt32) (n : NameId) : J σ Thing := do
   let some c ← classAt p | .refuse .noSelf ⟨p.piece, .node at_⟩
-  if !p.self then .refuse .noSelf ⟨p.piece, .node at_⟩
   match ← .item (.base c) with
   | none => .stop (.item (.base c))
   | some b =>
     match ← inherited n (← walkBound) b.cls (b.args.map plain) with
-    | some m => m.use p at_ n
+    | some m => if !m.static && !p.self then .refuse .noSelf ⟨p.piece, .node at_⟩ else m.use p at_ n
     | none =>
       if let some r ← hidden [c] then .stop r
       else .refuse (.noMember n (some b.ty)) ⟨p.piece, .name at_⟩

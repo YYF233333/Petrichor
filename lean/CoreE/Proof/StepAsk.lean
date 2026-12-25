@@ -2,7 +2,7 @@
 Theorem 2, step 3: a request. Core-K checks the request's precondition,
 asks the host and takes the arm of its reply.
 -/
-import CoreE.Proof.Lends
+import CoreE.Proof.Checks
 import CoreE.Proof.Reply
 
 namespace CoreE
@@ -155,7 +155,7 @@ private theorem op_ask {ss : List Stmt} {ed : Edge} (hi : OpImpl cx ke T W c [] 
     rw [hc] at he
     cases he
     exact ⟨rfl, _, _, _, hr, ht, ⟨hl, ha⟩, rfl⟩
-  | _ => simp_all
+  | _ => simp_all [EProgram.callOf]
 
 private theorem answered (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = .run) (hc : c.ctl = .exec (.ask r) l as) (hb : ke.blocks[fr.block]? = some blk)
@@ -216,7 +216,7 @@ private theorem ask_step (S : Setting cx ke T W eid es)
     (hb : ke.blocks[fr.block]? = some blk)
     (hi : OpImpl cx ke T W c [] (blk.stmts.toList.drop fr.pc) blk.edge)
     (hpre : failedPre cx.p st (.ask r) evs = none) :
-    SimOne cx ke T W eid es h (st, tr) (single fr st.store tr) := by
+    Follows cx ke T W eid es h (tE cx.p cx.e h (st, tr)) (single fr st.store tr) := by
   obtain ⟨hss, rq, rest, arms, hr, ht, ha, hed⟩ := op_ask hi hc
   have hv := M.ctl
   rw [he, hc] at hv
@@ -241,7 +241,7 @@ private theorem ask_step (S : Setting cx ke T W eid es)
   have hw : waitsK (kprog cx es) (single fr st.store tr).1 = true := by
     simp [single, waitsK, hblk, hpc, hed]
   let pending := tr ++ [Event.ask r (evs.map EV.v)]
-  apply sim_soon rfl
+  apply Follows.soon rfl
   suffices both : ∀ tr', SimRelSoon cx ke T W eid es h (execE cx.p cx.e st (h pending) (.ask r) evs, tr')
       (execEdge (kprog cx es) (single fr st.store tr).1 fr [] (h pending), tr') by
     have hstep (inp : Input) : step (kprog cx es) (single fr st.store tr).1 inp =
@@ -269,147 +269,6 @@ private theorem ask_step (S : Setting cx ke T W eid es)
     simp only [hy, hf, htake]
     exact hrel
 
-/-! ## The precondition checks -/
-
-private theorem check_steps (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
-    (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .exec (.ask r) l as) (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
-    (htags : ∀ v ∈ evs, v.Below st.tags) (hb : ke.blocks[fr.block]? = some blk)
-    {pr : Pre} {ok : VarId} {good bad : BlockId} {dest err : Block}
-    (hss : blk.stmts.toList.drop fr.pc = [.check ok (cx.sig.findTy .bool) (pr.inst as.toArray)])
-    (hedge : blk.edge = .case (.var ok) (checkArms good bad)) (hfresh : ok ∉ c.live)
-    (hgood : ke.blocks[good.toNat]? = some dest) (hbad : ke.blocks[bad.toNat]? = some err) :
-    ∃ f₁ f₂, tK (kprog cx es) h (single fr st.store tr) = (single f₁ st.store tr) ∧
-      tK (kprog cx es) h (single f₁ st.store tr) = (single f₂ st.store tr) ∧
-      f₂.block = (if pr.holds cx.p.sigma st.store (evs.map EV.v) then good else bad).toNat ∧
-      f₂.pc = 0 ∧ Agrees cx ke T W eid σ st c f₂ vs ∧ LRel (VAgree (Match.ctx σ st c f₂)) evs as := by
-  have hblk : fr.blk (kprog cx es) = blk := by
-    simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
-  obtain ⟨hpc, hstmt, hend⟩ := stmt_at hss
-  have hm : Stmt.check ok (cx.sig.findTy .bool) (pr.inst as.toArray) ∈ blk.stmts.toList :=
-    hstmt ▸ Array.getElem_mem_toList hpc
-  have hbound : ok.toNat < fr.env.size := by
-    rw [A.envSize]; exact (S.lowered.binds _ _ hb).2.1 _ hm
-  let b := pr.holds cx.p.sigma st.store (evs.map EV.v)
-  let fr1 : CoreK.Frame := { fr with pc := fr.pc + 1, env := Env.bind fr.env [ok] [.bool b] }
-  let fr2 : CoreK.Frame := { fr1 with block := (if b then good else bad).toNat, pc := 0 }
-  have hev : evalAtoms fr.env as = some (evs.map EV.v) := evalAtoms_of_lrel hv
-  have ht : (pr.inst as.toArray).test (kprog cx es) st.store fr.env = b :=
-    Pre.test_inst (as := as.toArray) hev pr (kprog cx es) _
-  have hf : ∀ z ∈ [ok], z ∉ c.live := by simpa using hfresh
-  have reach : (pr.inst as.toArray).reaches fr = true := F.guard rfl fun hg inp => by
-    simp [single, step, hblk, hpc, hstmt, execStmt, inst_vars hev, hg, CoreK.State.stuck]
-  obtain ⟨Af, keep⟩ := bind_fresh A (by simp [hc]) hf (by
-    intro b0 h0 z hz
-    obtain rfl := List.mem_singleton.mp hz
-    exact (S.lowered.inputs _ _ _ hb h0).2.2.1 _ hm) [.bool b]
-  refine ⟨fr1, fr2, ?_, ?_, rfl, rfl, { Af with }, LRel.keep keep hv ?_ htags⟩
-  · rw [tK_quiet (st := (single fr st.store tr).1) rfl
-      (by simp only [single, eventK, hblk, hpc, dite_true, hstmt]) (by simp [single, waitsK, hblk, hpc])]
-    simp only [single, step, hblk, hpc, dite_true, hstmt]
-    simp [execStmt, inst_vars hev, reach, ht, fr1]
-  · refine check_case (ks := (single fr1 st.store tr).1) (fr := fr1) (b := b)
-      (dest := if b then dest else err) rfl rfl hblk hend hedge ?_ ?_
-    · simp [fr1, Env.bind_one, Env.get_set_eq hbound]
-    · simp [Program.entry, fr1, A.entry, S.entry]
-      cases b
-      · exact hbad
-      · exact hgood
-  · intro z hz
-    rw [Cfg.live, List.mem_eraseDups, hc]
-    exact List.mem_append_right _ hz
-
-private theorem failed_check (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hs : st.status = .run) (he : st.ctl = .exec (.ask r) evs) (hc : c.ctl = .exec (.ask r) l as)
-    {pr : Pre} {err : UInt32} (hp : failedPre cx.p st (.ask r) evs = some pr)
-    (hr : cx.p.failOf pr.fault = some err) (hpc : fr.pc = 0)
-    (hw : W fr.block = some { c with ctl := .exec (.ask err) l [.lit (.loc l)] }) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) (single fr st.store tr) := by
-  rw [tE_quiet hs (by simp [eventE, hs, he, hp]) (by simp [waitsE, hs, he, hp])]
-  simp only [stepE, hs, he, hp, CoreE.raise, hr]
-  refine ⟨rfl, rfl, rfl, fun _ =>
-    ⟨{ c with ctl := .exec (.ask err) l [.lit (.loc l)] }, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-  have hk := A.kont
-  simp only [KontOk, hc] at hk
-  exact { toAgrees := { A with kont := hk }
-          code := Or.inl (at_target S.lowered hw hpc)
-          ctl := ⟨rfl, .cons ⟨rfl, (fun _ h => by cases h), (fun _ h => by cases h), fun _ _ => .inr rfl⟩ .nil⟩
-          wellScoped := by intro _ he; cases he
-          todo := fun _ _ h => by cases h
-          ctlTags := by simp [Ctl.evs, EV.Below] }
-
-/-- The initial frame has its original code. Every successful check enters
-the next block at pc zero, so when the checks run out its ask is at the end
-of the statement list, as required by WaitAt. -/
-private theorem check_chain (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
-    (hs : st.status = .run) (he : st.ctl = .exec (.ask r) evs) (hc : c.ctl = .exec (.ask r) l as)
-    (htags : ∀ v ∈ evs, v.Below st.tags) (pres : List Pre)
-    (hp : failedPre cx.p st (.ask r) evs = pres.find? (!·.holds cx.p.sigma st.store (evs.map EV.v)))
-    (A : Agrees cx ke T W eid σ st c fr vs) (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
-    (hb : ke.blocks[fr.block]? = some blk) (here : CodeAt cx ke T W st.store c fr ∨ fr.pc = 0)
-    (hi : OpImpl cx ke T W c ((pres.map fun pr => (pr.inst as.toArray, pr.fault)).filter (!·.1.ground))
-      (blk.stmts.toList.drop fr.pc) blk.edge) :
-    SimOne cx ke T W eid es h (st, tr) (single fr st.store tr) := by
-  induction pres generalizing fr blk with
-  | nil =>
-    change failedPre cx.p st (.ask r) evs = none at hp
-    change OpImpl cx ke T W c [] _ _ at hi
-    have code : CodeAt cx ke T W st.store c fr := by
-      rcases here with hcode | hpc
-      · exact hcode
-      obtain ⟨hss, rq, _, _, hr, _⟩ := op_ask hi hc
-      have hrE : cx.p.sigma.requests[r.toNat]? = some rq := hr
-      have hsz := congrArg List.length hss
-      refine Or.inr ⟨blk, hb, by simpa [hpc, eq_comm] using hsz, Or.inl
-        ⟨r, l, as, rq, evs.map EV.v, hc, hr, by rwa [hss] at hi, evalAtoms_of_lrel hv, ?_⟩⟩
-      simpa [failedPre, hrE, LCx.sig] using hp
-    exact ask_step S F
-      { toAgrees := A
-        code := code
-        ctl := by rw [he, hc]; exact ⟨rfl, hv⟩
-        wellScoped := by simp [he]
-        todo := by simp [he]
-        ctlTags := by rw [he]; exact htags } hs he hc hb hi hp
-  | cons pr pres ih =>
-    rw [List.find?_cons] at hp
-    simp only [List.map_cons, List.filter_cons] at hi
-    cases hg : (pr.inst as.toArray).ground with
-    | true =>
-      have hval : evalAtoms fr.env as.toArray.toList = some (evs.map EV.v) := evalAtoms_of_lrel hv
-      have ht : pr.holds cx.p.sigma st.store (evs.map EV.v) = true :=
-        (Pre.test_inst hval pr _ _).symm.trans (Fact.ground_holds hg _ _ _)
-      simp only [ht, Bool.not_true] at hp
-      simp only [hg, Bool.not_true, Bool.false_eq_true, ite_false] at hi
-      exact ih F hp A hv hb here hi
-    | false =>
-      simp only [hg, Bool.not_false, ite_true] at hi
-      generalize hss : blk.stmts.toList.drop fr.pc = ss, hed : blk.edge = ed at hi
-      cases hi with
-      | @check _ _ _ _ _ _ _ err ok good bad dest hc' hfail _ _ hfresh _ hgood _ hnext hbad hw =>
-        rw [hc] at hc'
-        cases hc'
-        obtain ⟨b, herr, _⟩ := hbad
-        obtain ⟨f₁, f₂, h1, h2, hblock, hpc, Af, hv'⟩ :=
-          check_steps (tr := tr) S F A hc hv htags hb hss hed hfresh hgood herr
-        refine .prepend (fun _ => rfl) h1 rfl ?_
-        have F₁ := h1 ▸ F.step
-        cases ht : pr.holds cx.p.sigma st.store (evs.map EV.v) with
-        | false =>
-          simp only [ht, Bool.not_false] at hp
-          simp only [ht, Bool.false_eq_true, ite_false] at hblock
-          right
-          refine ⟨0, ?_, ?_⟩
-          · simp only [iter, h2]
-            exact failed_check S Af hs he hc hp hfail hpc (by rw [hblock]; exact hw)
-          · intro i hi
-            obtain rfl := Nat.eq_zero_of_le_zero hi
-            exact ⟨Or.inl rfl, fun _ => rfl⟩
-        | true =>
-          simp only [ht, Bool.not_true] at hp
-          simp only [ht, ite_true] at hblock
-          refine .prepend (fun _ => rfl) h2 rfl ?_
-          exact ih (h2 ▸ F₁.step) hp Af hv' (hblock.symm ▸ hgood) (Or.inr hpc) (by rw [hpc]; exact hnext)
-
 /-- A request. -/
 theorem step_ask : CaseGoal fun _ st => ∃ r args, st.ctl = .exec (.ask r) args := by
   rintro cx ke T W eid es h ⟨st, tr⟩ ⟨ks, tr'⟩ S F ⟨htr, hst, hsto, hm⟩ hs ⟨r, evs, he⟩
@@ -433,15 +292,37 @@ theorem step_ask : CaseGoal fun _ st => ∃ r args, st.ctl = .exec (.ask r) args
     exact ⟨_, _, rfl, hv⟩
   rcases M.code with ⟨blk, hb, hi⟩ | ⟨blk, hb, hpc, wait⟩
   · have ht := M.ctlTags
-    rw [he] at ht
-    exact check_chain S F hs he hc ht ((cx.sig.requests[r.toNat]?).map Request.pres |>.getD [])
-      rfl M.toAgrees hv hb (Or.inl M.code) (impl_exec hi hc)
+    simp only [he, Ctl.evs] at ht
+    let pres := (cx.sig.requests[r.toNat]?).map Request.pres |>.getD []
+    have fail : failedPre cx.p st (.ask r) evs = firstFailure cx st evs pres := rfl
+    refine .inr (follow_checks S hs hc ht pres M.toAgrees hv hb (impl_exec hi hc) F ?_ ?_)
+    · intro pr bad
+      rw [tE_quiet hs (by simp [eventE, hs, he, fail, bad]) (by simp [waitsE, hs, he, fail, bad])]
+      simp [stepE, hs, he, fail, bad]
+    · intro good f b here A hv' hb' hi' F'
+      -- Behind a check the ask is all that its block has.
+      have code : CodeAt cx ke T W st.store c f := by
+        rcases here with rfl | hpc
+        · exact M.code
+        obtain ⟨hss, rq, _, _, hr, _⟩ := op_ask hi' hc
+        have hsz := congrArg List.length hss
+        refine .inr ⟨b, hb', by simpa [hpc, eq_comm] using hsz, .inl
+          ⟨r, l, as, rq, evs.map EV.v, hc, hr, by rwa [hss] at hi', evalAtoms_of_lrel hv', ?_⟩⟩
+        simpa [firstFailure, pres, hr] using good
+      exact ask_step S F'
+        { toAgrees := A
+          code := code
+          ctl := by rw [he, hc]; exact ⟨rfl, hv'⟩
+          wellScoped := by simp [he]
+          todo := by simp [he]
+          ctlTags := by rw [he]; exact ht } hs he hc hb' hi' (fail.trans good)
   · rcases wait with ⟨_, _, _, rq, vals, hc', hr, hi, hev, hp⟩ | ⟨_, _, _, _, _, _, _, _, _, hc', _⟩
     · rw [hc] at hc'
       cases hc'
       have hvals : evalAtoms fr.env as = some (evs.map EV.v) := evalAtoms_of_lrel hv
       rw [hvals] at hev
       cases hev
+      right
       apply ask_step S F M hs he hc hb
       · rw [List.drop_eq_nil_iff.mpr (by simp [hpc])]
         exact hi

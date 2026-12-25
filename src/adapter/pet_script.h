@@ -3,7 +3,7 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/editor/script_header.h"
 #endif
-#include "adapter/classes.h"
+#include "exec/domain.h"
 #include "exec/exec.h"
 
 #include <godot_cpp/classes/resource_format_loader.hpp>
@@ -14,19 +14,21 @@
 #include <godot_cpp/templates/hash_map.hpp>
 #include <godot_cpp/templates/hash_set.hpp>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
-// A class whose code is in a Core-K artifact: that of a .pet (build.h), or a
-// .petk itself. The script that is loaded is the class of the file; each class
-// inside of it has a script of its own on the same image (of_class). The
-// engine reaches the host entries C.extends.m as methods m and the pairs
-// C.extends.p.get and C.extends.p.set as properties p, those of the bases too.
-// C.class.attach runs as each instance is made, and the storage families
-// member.C.s are its members, kept with the instance: the engine sees none of
-// them by its name (spec §6.3.1). The artifact's Σ is the run time's
-// (Runtime::check_sigma).
+// A class whose code is in a Core-K artifact: that of a .pet (build.h), which can take from those of
+// other scripts of the project, or a .petk by itself. The script that is loaded is the class of the
+// file; each class inside of it has a script of its own (of_class). The engine reaches the host entries
+// C.extends.m as methods m and the pairs C.extends.p.get and C.extends.p.set as properties p. Those of a
+// base are entries of the base's program, which the script enters there. C.class.new makes an object
+// where the host calls `new`, and C.class.attach runs on one that the host puts the script on.
+// C.class.ready runs as the node is ready, and the storage families member.C.s are the members of an
+// instance, kept with it: the engine sees none of them by its name (spec §6.3.1).
 //
 // The editor opens a .pet from its source, even when it has errors.
 
@@ -37,18 +39,23 @@ struct PetInstance;
 // What the engine finds by a name (spec §6.3.1), as the program publishes it. All that it
 // calls, reads, writes, asks for and lists comes from the tables of these two.
 
-// C.extends.m(Ctx, C, ...).
+// C.extends.m(Ctx, C, ...), as the class that publishes it declares it: an override that does not
+// publish it anew takes from the host what that one does (spec §6.3.1).
 struct Method {
-	uint32_t entry = 0;
+	exec::EntryRef entry;
 	godot::PropertyInfo result; // Without a type and NIL_IS_VARIANT where it gives nothing.
 	std::vector<godot::PropertyInfo> params; // Without names: an entry has none of the source's.
+	// How many of them a call has to give. The function itself works out what is left out. The lists
+	// for the engine have null as the default of each other one, as the program does not say yet
+	// which are constants, whose values belong there (spec §6.3.2 第 2 点).
+	size_t least = 0;
+	std::optional<std::pair<int64_t, int64_t>> range; // Of an override whose int the engine would cut off outside of it.
 };
 
 // C.extends.p.get(Ctx, C) -> (T) and C.extends.p.set(Ctx, C, T) -> ().
 struct Property {
-	uint32_t get = 0;
-	uint32_t set = 0;
-	godot::PropertyInfo info;
+	exec::EntryRef get;
+	exec::EntryRef set;
 };
 
 class PetScript : public godot::ScriptExtension {
@@ -56,7 +63,7 @@ class PetScript : public godot::ScriptExtension {
 
 	// The members that the engine finds by their names without an entry: those of a test's
 	// fixture, which of_artifact fills in as it makes the script. No other script has any.
-	godot::HashMap<godot::StringName, const Member *> fixture_members;
+	godot::HashMap<godot::StringName, const exec::Member *> fixture_members;
 	// The engine's classes that fits() has found to fit.
 	mutable godot::HashSet<godot::StringName> fitting;
 
@@ -64,20 +71,33 @@ class PetScript : public godot::ScriptExtension {
 	// (spec §6.3.1). It reports each that the class has a member of its own by.
 	bool fits(const godot::StringName &p_class) const;
 
+	// Whether `new` takes any arguments. False where there is no program that says so.
+	bool takes_arguments() const;
+
+	// Fills in what the program has of the class, or says why it is no script.
+	bool read(const exec::Class &p_class, std::string &r_error);
+	// The script of the class of the program's file. Null with why where there is none.
+	static godot::Ref<PetScript> of_file(const std::shared_ptr<const exec::Image> &p_image, std::string &r_why);
+	// What of_class gives, or why it cannot.
+	static godot::Ref<PetScript> find(const exec::Class &p_class, std::string &r_why);
+
 protected:
 	static void _bind_methods();
 
 public:
-	std::shared_ptr<const exec::Image> image;
-	const ScriptClass *cls = nullptr; // Of the image.
+	std::shared_ptr<const exec::Image> image; // Null where there is no program. It keeps the programs of the bases too.
+	const exec::Class *cls = nullptr; // Of the image.
+	// C.class.new(Ctx, ...) -> (C), by which the program makes an object too: it sets the class up, and
+	// only then is there an object, which gets its first values and runs `_init` with the arguments
+	// (spec §5.1.2 第 2 点). Nowhere for an abstract class, and in a program that a test writes by hand
+	// without one.
+	exec::EntryRef maker;
 	godot::Ref<PetScript> parent; // That of the script's class that it extends.
 	godot::StringName base; // The engine's class.
 	godot::HashMap<godot::StringName, Method> methods; // With those of the bases.
-	std::vector<uint32_t> notifications; // C.extends._notification of each class that has one, the base's first.
-	// What the host runs on an object that the script is attached to (spec
-	// §5.1.2): C.class.attach(Ctx, C).
-	int32_t attach = -1;
+	std::vector<exec::EntryRef> notifications; // C.extends._notification of each class that has one, the base's first.
 	godot::HashMap<godot::StringName, Property> properties; // With those of the bases.
+	std::vector<godot::PropertyInfo> shown; // What the engine lists of them, in its order, the base's first.
 
 #ifdef TOOLS_ENABLED
 	// The text of a .pet, and what it says of the class.
@@ -87,33 +107,35 @@ public:
 	void set_source(const godot::String &p_source, const godot::String &p_path);
 #endif
 
-	// A new script, or null if the artifact does not load. The error names `p_origin`.
+	// A new script of an artifact by itself, which takes nothing from other scripts and whose classes
+	// are no others' (exec::load). Null if it does not load, with an error that names `p_origin`.
 	// `p_fixture` is for PetExecTest::load_fixture alone.
 	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {}, bool p_fixture = false);
+	// A new script of the project (Runtime::project). Null with why where it does not run.
+	static godot::Ref<PetScript> of_path(const godot::String &p_path, std::string &r_why);
+	// The files of a script of the project, for exec::Domain. False with why the script has no program.
+	// It loads no resource.
+	static bool read_unit(const std::string &p_path, exec::UnitFile &r_file, std::string &r_why);
 
-	// Fills in what the image has of the class, or says why it is no script.
-	bool read(const ScriptClass &p_class, std::string &r_error);
-	// Of a class whose code the image has: the script that there is, or a new
-	// one. Null with an error pushed where it cannot be one.
-	static godot::Ref<PetScript> of_class(const exec::Image &p_image, const ScriptClass &p_class);
-	// Of a class by its name in the program that names it (Within). Null where that program
-	// has no code of it: a class of another file, which has no program here yet, even while
-	// a script of that name is loaded.
-	static godot::Ref<PetScript> named(const std::string &p_class);
-	static bool is_known(const std::string &p_class);
+	// The script of the class: that which scenes and other scripts have too, or a new one. It can load
+	// the resource of the class's file. Null with an error pushed where there is none.
+	static godot::Ref<PetScript> of_class(const exec::Class &p_class);
+	// Lets go of the project's scripts as the game ends, while the engine is still there. Until then
+	// each stays that has been loaded.
+	static void finish();
 	const Method *method(const godot::StringName &p_name) const;
 	const Property *property(const godot::StringName &p_name) const;
 	// Null but for a test's fixture.
-	const Member *member(const godot::StringName &p_name) const;
+	const exec::Member *member(const godot::StringName &p_name) const;
 
 	// An object of the engine's class that the class extends, bound to it, before
 	// anything has set its members (object.new), with one hold if it is
-	// RefCounted. Null where the engine makes none.
-	static const PetInstance *make(const exec::Image &p_image, const ScriptClass &p_class);
-	// The path of the source of an image's script, or "" where it has none.
-	static godot::String source_path(const exec::Image *p_image);
+	// RefCounted. Another one goes with the run that asks for it if that ends with an error,
+	// unless object.deliver has handed it over. Null where the engine makes none.
+	static const PetInstance *make(const exec::Class &p_class);
 	~PetScript();
-	// An object of the base class with this script, as GDScript's new().
+	// An object of the base class with this script, as GDScript's new(). It takes the arguments
+	// of `_init`.
 	godot::Variant _new(const godot::Variant **p_args, GDExtensionInt p_count, GDExtensionCallError &r_error);
 
 	bool _editor_can_reload_from_file() override { return false; }
@@ -132,7 +154,13 @@ public:
 	godot::StringName _get_doc_class_name() const override { return godot::StringName(); }
 	godot::TypedArray<godot::Dictionary> _get_documentation() const override { return {}; }
 	godot::String _get_class_icon_path() const override;
-	bool _has_method(const godot::StringName &p_method) const override { return method(p_method) != nullptr; }
+	// What the script declares. has_method of an object does not come here: it asks the instance, and
+	// that of the script itself asks _has_static_method (core/object/object.cpp:738-758; 6b1d992).
+	// GDScript checks a call of `new` by what this and _get_method_info answer to `_init`, and takes it
+	// to have no parameters where they know none (modules/gdscript/gdscript_analyzer.cpp:6020-6094).
+	// So they tell of one that has some. It is not in `methods`: nothing can call or read `_init` by
+	// its name, and no list has it (spec §6.3.1).
+	bool _has_method(const godot::StringName &p_method) const override;
 	bool _has_static_method(const godot::StringName &p_method) const override { return false; }
 	godot::Variant _get_script_method_argument_count(const godot::StringName &p_method) const override;
 	godot::Dictionary _get_method_info(const godot::StringName &p_method) const override;
@@ -171,6 +199,17 @@ struct PetInstance {
 	godot::Ref<PetScript> script;
 	std::unique_ptr<exec::Slot[]> members;
 	uint64_t binding = 0;
+	// Whether each member that must have a value has been seen to have one, which is asked of a
+	// node that the host made as it first comes into the tree (spec §5.1.2 第 2 点).
+	enum Entering : uint8_t {
+		UNSEEN,
+		REFUSED, // As it came in now: `_enter_tree` of this time does not run either.
+		SEEN,
+	} entering = UNSEEN;
+	bool readied = false; // C.class.ready has begun, which it does once (spec §5.1.1 第 2 点).
+
+	// The members that must have a value and have none.
+	std::vector<const exec::Member *> lacking() const;
 
 	// The object's binding to a PetScript while it holds, or null.
 	static PetInstance *of(uint64_t p_object);
@@ -181,11 +220,6 @@ struct PetInstance {
 	// Ends the binding: its handle finds nothing from then on.
 	static void unbind(uint64_t p_binding);
 };
-
-// Binds member.C.s to the cells of the object's binding to a script of the
-// image, of the class C or one that extends it. An object without one reads
-// Empty and keeps nothing.
-bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error);
 
 class PetLoader : public godot::ResourceFormatLoader {
 	GDCLASS(PetLoader, godot::ResourceFormatLoader);

@@ -1,0 +1,5 @@
+extends Control
+
+# Just a name in a Control. A Button calls its own `_pressed`.
+@reflect func _pressed() -> void:
+	pass

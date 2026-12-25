@@ -64,6 +64,14 @@ private inductive Payload (p : Program) (ce : Contract) : ExitKind → List Valu
   | fault (v : Value) : Payload p ce .fault [v] []
   | stop (v : Value) : Payload p ce .stop [v] []
 
+/-- What the callee gives by its own contract `f` it gives by the one that the caller goes by. -/
+private theorem Payload.by {p : Program} {f : Contract} (R : Returns ce f) (data : Payload p f k vals given) :
+    Payload p ce k vals given := by
+  cases data with
+  | ok hl => rw [R.outputs] at hl ⊢; exact .ok hl
+  | fault v => exact .fault v
+  | stop v => exact .stop v
+
 private theorem end_step (S : Setting cx ke T W eid es) (E : MatchExit cx ke T W eid st c fr)
     (he : st.ctl = .clean [] (.exit k vals given handed))
     (hr : ks.status = .run) (hs : ks.stack = fr :: tail) :
@@ -126,18 +134,16 @@ private def ArmFor (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opt
   ArmTo ke T W c.live a k.tag (exitReply cx ce ⟨k⟩).payload.toList
     (replyCfg cx (callArm cx c as ce k) c.held (exitReply cx ce ⟨k⟩))
 
-private theorem call_arms {f : UInt32} {l : Loc} {fe : EEntry} {ss : List Stmt} {ed : Edge}
-    (hi : OpImpl cx ke T W c [] ss ed) (hc : c.ctl = .exec (.direct f) l as)
-    (he : cx.p.entries[f.toNat]? = some fe) (hcon : cx.sig.contractOf fe.name = some ce)
-    (ht : takeS c.held as (cx.sig.ownPos ce.inputs).toList = some hs) :
-    ∃ arms : List Arm, ed = .call (.op (opRef fe.name f)) as.toArray l arms.toArray ∧
+private theorem call_arms {o : Op} {l : Loc} {ss : List Stmt} {ed : Edge}
+    (hi : OpImpl cx ke T W c [] ss ed) (hc : c.ctl = .exec o l as) (call : o.calls = true)
+    (hce : cx.p.callOf o = some ce) (ht : takeS c.held as (cx.sig.ownPos ce.inputs).toList = some hs) :
+    ∃ arms : List Arm, ed = .call (calleeOf o ce) as.toArray l arms.toArray ∧
       arms.length = (callExits cx ce).length ∧
       ∀ ax ∈ arms.zip (callExits cx ce), ArmFor cx ke T W (callCfg cx c as ce hs) as ce ax.1 ax.2.kind := by
-  cases hi with
-  | direct hc' he' hcon' _ _ _ ht' hl ha _ =>
+  cases o <;> cases call <;> cases hi with
+  | call hc' hce' _ _ _ ht' hl ha _ =>
     rw [hc] at hc'; cases hc'
-    rw [he] at he'; cases he'
-    rw [hcon] at hcon'; cases hcon'
+    rw [hce] at hce'; cases hce'
     rw [ht] at ht'; cases ht'
     refine ⟨_, rfl, hl, ?_⟩
     rintro ⟨a, ⟨k⟩⟩ hm
@@ -186,13 +192,13 @@ variable {cl : Caller} {rest : List Caller} {callee : Nat} {done : State}
 private theorem take_exit (S : Setting cx ke T W cl.entry es)
     (A : Agrees cx ke T W cl.entry σ { cl.st with store := done.store } c fr vs)
     (hc : c.ctl = .ret []) (hr : cl.st.status = .run) (he : cx.p.entry cl.entry = cx.e)
-    (hce : contract cx.p (cx.p.entry callee) = ce)
+    (hce : cl.contract cx.p = ce)
     (armed : (ce.exits.any (·.kind == k) && (k != .stop || cx.c.ctxs.contains .run)) = true)
     (data : Payload cx.sig ce k vals given) (hb : ke.blocks[fr.block]? = some blk)
     (hz : arm.binds ∈ blk.edge.armBinds.toList) (ht : arm.target ∈ blk.edge.targets.toList)
     (ha : ArmFor cx ke T W c as ce arm k) :
     ∃ f, takeArm (kprog cx es) fr arm vals given = .ok f ∧
-      After cx ke T W cl.entry es h tail tr (returnE cx.p callee cl rest done k vals []).top
+      After cx ke T W cl.entry es h tail tr (returnE cx.p cl rest done k vals []).top
         ⟨f :: tail, done.store, .run⟩ := by
   let r := exitReply cx ce ⟨k⟩
   have htag : r.tag = k.tag := by cases k <;> rfl
@@ -223,26 +229,29 @@ private theorem take_exit (S : Setting cx ke T W cl.entry es)
     simp only [List.append_nil]
     exact Or.inl ⟨exit_all S Af hr rfl rfl (by simp) hev hpc hw, fun _ => rfl⟩
 
-/-- The call edge in the suspended frame is a call of this callee.
-Delivery uses the callee's store even when the caller cannot continue. -/
+/-- The call edge in the suspended frame has its arms by the contract that the
+caller goes by, which covers how the callee exits. Delivery uses the callee's store
+even when the caller cannot continue. -/
 private theorem delivery {w : Wit} (S : Setting w.cx w.ke w.T w.W cl.entry es)
     (M : CallerMatch w cl.entry callee cl.st fr) (he : w.cx.p.entry cl.entry = w.cx.e)
     (decl : (contract w.cx.p (w.cx.p.entry callee)).exits.any (·.kind == k) = true)
     (data : Payload w.cx.sig (contract w.cx.p (w.cx.p.entry callee)) k vals given)
     (hstore : done.store = ks.store) (hr : ks.status = .run) :
-    After w.cx w.ke w.T w.W cl.entry es h tail tr (returnE w.cx.p callee cl rest done k vals handed).top
+    After w.cx w.ke w.T w.W cl.entry es h tail tr (returnE w.cx.p cl rest done k vals handed).top
       (deliver (kprog w.cx es) ks (fr :: tail) k vals given handed) := by
   cases handed with
   | cons a handed =>
     exact Or.inl ⟨⟨rfl, rfl, hstore, fun e => by cases e⟩, fun e => by cases e⟩
   | nil =>
-    obtain ⟨f, args, c, l, as, fe, ce, hs, blk, σ, vs, hctl, hc, hfe, hcon, ht, hb, hi, A⟩ := M.call
-    have hce : contract w.cx.p (w.cx.p.entry callee) = ce := by
-      rw [← M.target f args hctl]
-      have hcon' : w.cx.p.sigma.contractOf fe.name = some ce := hcon
-      simp only [EProgram.entry, hfe, Option.getD_some, contract, hcon']
-    rw [hce] at decl data
-    obtain ⟨arms, hed, hl, ha⟩ := call_arms hi hc hfe hcon ht
+    obtain ⟨o, args, c, l, as, ce, hs, blk, σ, vs, hctl, call, hc, hcall, R, ht, hb, hi, A⟩ := M.call
+    have hce : cl.contract w.cx.p = ce := by simp [Caller.contract, State.call?, M.run, hctl, call, hcall]
+    replace decl : ce.exits.any (·.kind == k) = true := by
+      simp only [Array.any_eq_true'] at decl ⊢
+      obtain ⟨x, hx, e⟩ := decl
+      obtain ⟨y, hy, same⟩ := R.exits x hx
+      exact ⟨y, hy, by rw [same]; exact e⟩
+    replace data := data.by R
+    obtain ⟨arms, hed, hl, ha⟩ := call_arms hi hc call hcall ht
     have hblk : fr.blk (kprog w.cx es) = blk := by
       simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
     simp only [deliver, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ite_false, hblk, hed]
@@ -273,8 +282,8 @@ private theorem entry_setting (H : StackSetting p es wit) (hi : eid < p.entries.
   · rw [LCx.sig, hp]; exact H.sigma
 
 private theorem return_step (hr : st.status = .run) (hc : st.ctl = .clean [] (.exit k vals given handed)) :
-    tP p h (⟨callee, st, cl :: rest⟩, tr) = (returnE p callee cl rest st k vals handed, tr) := by
-  simp [tP, tstep, traced, eventE, waitsE, stepP, stepE, hr, hc, cleanE]
+    tP p h (⟨callee, st, cl :: rest⟩, tr) = (returnE p cl rest st k vals handed, tr) := by
+  simp [tP, tstep, traced, eventE, waitsE, stepP, State.call?, stepE, hr, hc, cleanE]
   rfl
 
 private theorem lift_after {x : Run × List Event} {s : CoreK.State} {u : Run}

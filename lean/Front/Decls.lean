@@ -426,6 +426,18 @@ structure SavedValue where
   own   : Bool := true
   deriving Inhabited
 
+/-- What nobody knows of an object, because a file that it rests on could not be read. All that the object says of
+itself holds, but it can be less than there is (§6.6.1). -/
+structure Unsure where
+  /-- The engine can have made it of a class below `cls.native`. -/
+  native : Bool := false
+  /-- It can have a script, where `cls` has none. -/
+  script : Bool := false
+  /-- Other values can be stored for it. That can be so of an object whose script is known: one that a file puts on
+  the root of a scene that nobody has read takes over what that scene stores there. -/
+  given  : Bool := false
+  deriving DecidableEq, Repr, Inhabited
+
 /-- An object that opening the file creates. -/
 structure SavedObject where
   /-- The path of a node from the root, which is `.` itself. None for a
@@ -447,6 +459,7 @@ structure SavedObject where
   /-- Each name once, in the order in which it is first stored, from the innermost
   scene outwards. The outermost value counts. `script` is in `cls`. -/
   given  : List SavedValue
+  unsure : Unsure := {}
   deriving Inhabited
 
 /-- A connection that the file or a scene in it stores (§7.1.2). -/
@@ -497,8 +510,9 @@ structure Saved where
   /-- Of the innermost scenes first. -/
   connections : List SavedConnection
   uses        : List SavedUse
-  /-- Something of it could not be read, so what is not here is not known to be
-  missing (§6.6.1). -/
+  /-- Something of it could not be read, and which parts that bears on is not told. So of
+  nothing that is not here is it known to be missing (§6.6.1), whatever the objects say.
+  Where it is told, `SavedObject.unsure` has it and this is not set. -/
   partial_    : Bool
   role        : SavedRole
   deriving Inhabited

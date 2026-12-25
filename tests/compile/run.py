@@ -24,6 +24,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BIN = ROOT / "lean/.lake/build/bin"
 OUT = ROOT / "build/compile-test"
 CLASS = "script.in.res_3a_2f_2fcode_2epet"  # What Front/Naming.lean calls that of res://code.pet.
+SELF = f"obj1@1:{CLASS}"  # The host supplies the class of the binding, including for calls on self.
 failures = []
 notices = {}  # (project, path) -> the (severity, code, text) of each warning and hint that `compiled` read.
 
@@ -90,6 +91,9 @@ class Host:
     def does(self, name, args):
         if name.startswith("rt.fail."):
             self.failed = name.removeprefix("rt.fail.")
+        elif name == f"rt.ensure_class[{CLASS}]":
+            # This fixture has no static state to initialize.
+            return
         elif name == "value.text[int]":
             self.new(args[0])
         elif name in ("value.copy[String]", "value.text[String]"):
@@ -117,9 +121,9 @@ class Ran:
         members = {} if n is None else {"n": str(n), "log": host.new(log)}
 
         def store():
-            slots = {f"rt.binding_live.{CLASS}[obj1@1]": live, "rt.object_alive[obj1]": "true", "rt.depth[]": depth}
+            slots = {f"rt.binding_live.{CLASS}[{SELF}]": live, "rt.object_alive[obj1]": "true", "rt.depth[]": depth}
             return [f"{slot}={value}" for slot, value in slots.items() if f"storage {slot[:slot.index('[')]}(" in declared] + \
-                [f"member.{CLASS}.{member}[obj1@1]={value}" for member, value in members.items()]
+                [f"member.{CLASS}.{member}[{SELF}]={value}" for member, value in members.items()]
 
         def goes(lines):
             (out / "runs.txt").write_text("\n".join(lines + ["expect ?"]) + "\n", encoding="utf-8")
@@ -129,15 +133,15 @@ class Ran:
         def answered(given):
             return lines + [f"reply 0 {given} ; " + " ".join(store())]
 
-        lines = [f"case 0.txt {CLASS}.{function} sync0 obj1@1 {' '.join(str(a) for a in args)}", *(f"store {slot}" for slot in store())]
+        lines = [f"case 0.txt {CLASS}.{function} sync0 {SELF} {' '.join(str(a) for a in args)}", *(f"store {slot}" for slot in store())]
         self.trace, end = goes(lines)
         while True:
-            members.update(re.findall(r"swap member\.%s\.(\w+)\[obj1@1\]:(.+?)<-" % re.escape(CLASS), self.trace))
+            members.update(re.findall(rf"swap member\.{re.escape(CLASS)}\.(\w+)\[{re.escape(SELF)}\]:(.+?)<-", self.trace))
             if end != "running":
                 break
             # A run shows a request only with its answer, and takes one with as many values as the request gives.
             given, (trace, _) = next((given, end) for given in ("", f"#{len(host.texts) + 1}") if (end := goes(answered(given))))
-            asked, given_to = re.match(r"([\w.]+(?:\[\w+\])?)\((.*?)\)(?:; |$)", trace[len(self.trace):].removeprefix("; ")).groups()
+            asked, given_to = re.match(r"([\w.]+(?:\[[\w.]+\])?)\((.*?)\)(?:; |$)", trace[len(self.trace):].removeprefix("; ")).groups()
             host.does(asked, given_to.split(", ") if given_to else [])
             live = "false" if asked == gone else live
             lines = answered("fault3" if host.failed else given)
@@ -234,7 +238,7 @@ def runs():
         gives("sum", [to], f"ok({total})")
     # §4.2: operands from the left to the right, whatever binds tighter.
     r = gives("order", [], "ok(7)", after=7)
-    check(re.findall(r"\.n\[obj1@1\]:(\S+?)<-", r.trace) == ["1", "12", "123", "7"], f"order marks 1, 2 and 3: {r.trace}")
+    check(re.findall(rf"\.n\[{re.escape(SELF)}\]:(\S+?)<-", r.trace) == ["1", "12", "123", "7"], f"order marks 1, 2 and 3: {r.trace}")
     # §4.3.2: the right side runs before the target is read.
     gives("late", [], "ok()", n=50, after=500)
     # §3.5.1: `and` and `or` evaluate the right side only where the left one leaves it open.
@@ -387,21 +391,79 @@ WARNED = """extends Node
 @onready @export var armor: int = 6
 """
 
+NAMED = """extends Node
+
+const RULE := "onready_export"
+
+@warning_ignore_start(RULE)
+@onready @export var hp: int = 5
+@warning_ignore_restore("onready" + "_export")
+@onready @export var armor: int = 6
+"""
+
+NAMED_WITHIN = """extends Node
+
+const RULE := "root_path"
+
+func f(n: int) -> int:
+	@warning_ignore(RULE)
+	return n
+"""
+
+NO_NAMES = """extends Node
+
+const RULE := "root_path"
+var hp := 5
+@warning_ignore_start(1 + 2)
+@warning_ignore_start(hp)
+
+func f() -> int:
+	const RULE := 5
+	@warning_ignore(RULE)
+	return hp
+"""
+
+HEAD = """@warning_ignore_start("onready_export")
+@warning_ignore("unused_ignore")
+extends Node
+
+@warning_ignore("root_path")
+var hp := 5
+@warning_ignore_start("unused_ignore")
+@warning_ignore("root_path")
+var armor := 6
+"""
+
 
 def annotated():
     """The annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
-    found = compiled("notes", {"misused.pet": MISUSED, "warned.pet": WARNED, "useless.pet": "extends Node\n\n@warning_ignore(\"onready_export\")\nvar hp := 5\n"})
+    found = compiled("notes", {"misused.pet": MISUSED, "warned.pet": WARNED, "useless.pet": "extends Node\n\n@warning_ignore(\"onready_export\")\nvar hp := 5\n",
+                               "named.pet": NAMED, "named_within.pet": NAMED_WITHIN, "no_names.pet": NO_NAMES, "head.pet": HEAD})
+
+    def places(path, texts):
+        return [":".join(text.removeprefix(f"res://{path}:").split(":")[:2]) for text in texts if not is_marked(text)]
 
     def lines(path, texts):
-        return [int(text.removeprefix(f"res://{path}:").split(":")[0]) for text in texts if not is_marked(text)]
+        return [int(place.split(":")[0]) for place in places(path, texts)]
 
     # What is ignored cannot be ignored again, what is not cannot be restored, and 12345 is the name of no warning.
     errors = found["misused.pet"][1]
     check(sorted(set(lines("misused.pet", errors))) == [5, 8, 11], f"misused.pet has errors in the lines 5, 8 and 11: {errors}")
     check(found["useless.pet"] == ("done", []), f"useless.pet compiles: {found['useless.pet']}")
+    # §3.6.3 point 2: an argument is a constant, with the names that the code there has. 1 + 2 and the RULE of `f` are the name
+    # of no warning, and the variable is no constant. Each is an error of the source, at the argument.
+    status, errors = found["no_names.pet"]
+    check(status == "invalid" and sorted(set(places("no_names.pet", errors))) == ["10:18", "5:23", "6:23"], f"no_names.pet has errors at 5:23, 6:23 and 10:18: {status} {errors}")
+    for path in ("named_within.pet", "head.pet"):
+        check(found[path] == ("done", []), f"{path} compiles: {found[path]}")
     # §2.2 point 3: `@onready` beside `@export` is legal and gets a warning.
-    check(all(map(is_marked, found["warned.pet"][1])), f"warned.pet has no error: {found['warned.pet']}")
-    for path, wanted in (("warned.pet", [("warning", "onready_export", 5)]), ("useless.pet", [("hint", "unused_ignore", 3)])):
+    for path in ("warned.pet", "named.pet"):
+        check(all(map(is_marked, found[path][1])), f"{path} has no error: {found[path]}")
+    # In named.pet a constant opens the region and another one of that value ends it. In head.pet the hints of lines 1 and 5
+    # stand before and behind the head of the class, where line 2 ignores them, and that of line 8 is in the region of line 7.
+    for path, wanted in (("warned.pet", [("warning", "onready_export", 5)]), ("useless.pet", [("hint", "unused_ignore", 3)]),
+                         ("named.pet", [("warning", "onready_export", 8)]), ("named_within.pet", [("hint", "unused_ignore", 6)]),
+                         ("head.pet", [("hint", "unused_ignore", 1), ("hint", "unused_ignore", 5)])):
         said = [(severity, code, *lines(path, [text])) for severity, code, text in notices["notes", path]]
         check(said == wanted, f"{path} is told {wanted}: {said}")
 
@@ -415,6 +477,10 @@ def unknown():
     if found["code.pet"][0] == "done":
         r = Ran("one", "func.f")
         check(r.end == "ok(1)", f"its constant is 1: {r.end}")
+        # Inlining the value must keep the declaration it came from. Otherwise an old caller
+        # could run with a file that now gives the constant another value (§8.2.2).
+        program = (OUT / "one/out/0.txt").read_text(encoding="utf-8")
+        check('unit "res://a.pet"' in program and "decl script.Clash " in program, f"the owner of Clash.K is missing: {program}")
     found = compiled("two", {**scripts, "z.pet": scripts["a.pet"].replace("1", "2"), "hides.pet": "extends Node\n\nfunc f(Clash: int) -> int:\n\treturn Clash\n"})
     check([found[path][0] for path in ("a.pet", "z.pet", "hides.pet")] == ["invalid", "invalid", "done"], f"with two: {found}")
     check(found["code.pet"][0] != "done", f"code.pet gets no program from one of the two: {found['code.pet']}")

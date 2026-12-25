@@ -6,7 +6,7 @@
 #include "adapter/editor/scene_reader.h"
 #include "adapter/load.h"
 #include "adapter/text.h"
-#include "compiler/scene/scene_model.h"
+#include "compiler/scene/scene_facts.h"
 #include "compiler/syntax/parser.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
@@ -129,10 +129,97 @@ std::vector<std::string> uids_in(std::string_view p_text) {
 	return uids;
 }
 
-// The editor identifies its headless mode this way (editor/editor_node.cpp:8568-8569,
-// 6b1d992).
-bool is_headless() {
-	return DisplayServer::get_singleton()->get_name() == "headless";
+std::optional<std::string> path_of_uid(const std::string &p_uid) {
+	ResourceUID &known = *ResourceUID::get_singleton();
+	const int64_t id = known.text_to_id(godot_string(p_uid));
+	return id != ResourceUID::INVALID_ID && known.has_id(id) ? std::optional<std::string>(utf8_of(known.get_id_path(id))) : std::nullopt;
+}
+
+front::World::Foreign foreign_script(const base::ProjectTables &p_tables, const snapshot::ScriptClassInfo *p_info, const base::SourceText *p_text) {
+	front::World::Foreign script;
+	if (p_info) {
+		if (p_info->global_name.is_valid()) {
+			script.global_name = p_tables.names.text(p_info->global_name);
+		}
+		if (p_info->base_script.is_valid()) {
+			script.base_script = p_tables.paths.text(p_info->base_script);
+		}
+		script.native_base = p_info->native_base;
+	}
+	if (p_text) {
+		script.mentions = compiler::scene::paths_in(p_text->text());
+	}
+	return script;
+}
+
+// The project beside its scripts, from what `p_disk` has of it. It has the engine load
+// nothing: that would run the project's `@tool` scripts.
+front::World world_of(const base::ProjectTables &p_tables, const snapshot::Snapshot &p_disk, const std::vector<front::Source> &p_sources, std::vector<std::string> p_skipped) {
+	front::World world;
+	world.skipped = std::move(p_skipped);
+	std::set<std::string> uids;
+	const auto take_uids = [&](std::string_view p_text) {
+		const std::vector<std::string> found = uids_in(p_text);
+		uids.insert(found.begin(), found.end());
+	};
+	for (const front::Source &source : p_sources) {
+		take_uids(source.bytes);
+	}
+	for (const base::FileId id : p_disk.files()) {
+		const snapshot::FileEntry &entry = *p_disk.file(id);
+		if (entry.kind == FileKind::Script) {
+			continue;
+		}
+		front::World::File file{ std::string(p_tables.paths.text(id)), "", front::World::Other{} };
+		if (const snapshot::ResourceInfo *info = p_disk.resource(id)) {
+			file.type = info->type;
+		}
+		std::shared_ptr<const base::SourceText> text = entry.text;
+		const bool has_text = entry.kind != FileKind::Other && entry.kind != FileKind::BinaryScene && entry.kind != FileKind::BinaryResource;
+		// One of a language that `kind_of` does not know is a script all the same.
+		const bool other_language = entry.kind == FileKind::Other && ClassDBSingleton::get_singleton()->is_parent_class(godot_string(file.type), "Script");
+		if (other_language) {
+			text = read_text(file.path);
+		}
+		if (has_text && !text && !FileAccess::file_exists(godot_string(file.path))) {
+			continue; // It went meanwhile.
+		}
+		if (text) {
+			take_uids(text->text());
+		}
+		if (other_language || entry.kind == FileKind::GDScript || entry.kind == FileKind::CSharp) {
+			file.held = foreign_script(p_tables, p_disk.script_class(id), text.get());
+		} else if (entry.kind != FileKind::Other && !has_text) {
+			file.held = front::World::Unread::NotAsked;
+		} else if (text) {
+			file.held = front::World::Layer{ compiler::scene::read_text({ id, "" }, *text), text };
+		} else if (has_text) {
+			file.held = front::World::Unread::Unreadable;
+		}
+		world.files.push_back(std::move(file));
+	}
+	for (const std::string &uid : uids) {
+		if (std::optional<std::string> path = path_of_uid(uid)) {
+			world.uids.emplace_back(uid, std::move(*path));
+		}
+	}
+	const snapshot::ProjectSettings &settings = p_disk.settings();
+	if (settings.main_scene.is_valid()) {
+		world.main = std::string(p_tables.paths.text(settings.main_scene));
+	}
+	for (const snapshot::Autoload &autoload : settings.autoloads) {
+		world.autoloads.push_back({ std::string(p_tables.names.text(autoload.name)), std::string(p_tables.paths.text(autoload.path)), autoload.singleton });
+	}
+	return world;
+}
+
+// As the user reads them.
+Reports reports_of(std::vector<std::string> p_errors, const std::vector<front::Notice> &p_notices) {
+	Reports reports{ std::move(p_errors), {}, {} };
+	for (const front::Notice &notice : p_notices) {
+		(notice.hint ? reports.hints : reports.warnings).push_back(notice.text + " (" + notice.code + ")");
+	}
+	return reports;
 }
 
 // The tree of the editor's file system is empty until its first scan has ended
@@ -171,22 +258,22 @@ Doubt doubt_of(EditorFileSystem &r_system, const Array &p_global_classes) {
 	return {};
 }
 
-// Ends the first scan, so that the file system has what each script declares. A build from the
-// command line begins while the scan's thread runs (main/main.cpp:5231-5239; 6b1d992), and what
-// comes after the thread is done by the node of the file system in its next frame
-// (editor/file_system/editor_file_system.cpp:1764-1817), which would be too late. False if
-// that cannot be done here.
+// Ends the first scan where that can be done here. A build from the command line begins while
+// the scan's thread runs (main/main.cpp:5231-5239; 6b1d992), which first forgets every uid and
+// then finds them again (editor/file_system/editor_file_system.cpp:513, 1396-1407). The class of
+// each file and what each script declares are there once the node of the file system has done in
+// its next frame what comes after the thread (:1764-1817). That would be too late.
 //
 // Not in a window: somebody may wait for it, and there may be no thread that ends (`doubt_of`).
 // Nor before an export, which begins as soon as the scan has ended, and builds too
 // (editor/editor_node.cpp:1403-1475; 6b1d992).
-bool end_first_scan(EditorFileSystem &r_system) {
+void end_first_scan(EditorFileSystem &r_system) {
 	if (has_scanned(r_system) || !is_headless()) {
-		return false;
+		return;
 	}
 	for (const String &arg : OS::get_singleton()->get_cmdline_args()) {
 		if (arg.begins_with("--export-")) {
-			return false;
+			return;
 		}
 	}
 	// The thread waits for nothing here: the editor waits for it in the same way when it quits
@@ -195,7 +282,6 @@ bool end_first_scan(EditorFileSystem &r_system) {
 		OS::get_singleton()->delay_msec(1);
 	}
 	r_system.notification(Node::NOTIFICATION_PROCESS);
-	return true;
 }
 
 // What the class of a script of another language stands on. The editor's file system reads
@@ -287,6 +373,12 @@ Dictionary at(const base::Location &p_location, const syntax::ParsedFile &p_file
 
 } // namespace
 
+// The editor identifies its headless mode this way (editor/editor_node.cpp:8568-8569,
+// 6b1d992).
+bool is_headless() {
+	return DisplayServer::get_singleton()->get_name() == "headless";
+}
+
 EditorProject *EditorProject::get() {
 	if (!opened && !tried) {
 		tried = true;
@@ -304,7 +396,7 @@ void EditorProject::close() {
 	opened.reset();
 }
 
-void EditorProject::read_disk() {
+void EditorProject::read_disk(bool p_anew) {
 	files_changed_ = false;
 	base::ProjectTables &tables = project_.tables();
 	snapshot::SnapshotBuilder builder(tables.paths, ++revision_, snapshot::Snapshot::View::Disk, engine_classes());
@@ -313,13 +405,14 @@ void EditorProject::read_disk() {
 	const Doubt doubt = system ? doubt_of(*system, global_classes) : Doubt();
 	std::map<std::string, Known> files;
 	std::set<std::string> uids;
-	for (const auto &[path, stat] : walk_project(project_directory())) {
-		const auto known = files_.find(path);
-		Known now = known != files_.end() && known->second.stat == stat ? known->second : Known{ stat, nullptr, {} };
+	for (const auto &[path, stat] : walk_project(project_directory(), &skipped_)) {
 		snapshot::FileEntry entry;
 		entry.path = tables.paths.intern(path);
-		const std::string type = system ? utf8_of(system->get_file_type(godot_string(path))) : std::string();
 		entry.kind = kind_of(path);
+		const auto known = files_.find(path);
+		const bool keeps = known != files_.end() && known->second.stat == stat && (!p_anew || entry.kind == FileKind::Script);
+		Known now = keeps ? known->second : Known{ stat, nullptr, {} };
+		const std::string type = system ? utf8_of(system->get_file_type(godot_string(path))) : std::string();
 		if (entry.kind == FileKind::Other && type == "PackedScene") {
 			entry.kind = FileKind::BinaryScene; // It is imported.
 		}
@@ -353,9 +446,8 @@ void EditorProject::read_disk() {
 		}
 	}
 	for (const std::string &uid : uids) {
-		const int64_t id = ResourceUID::get_singleton()->text_to_id(godot_string(uid));
-		if (id != ResourceUID::INVALID_ID && ResourceUID::get_singleton()->has_id(id)) {
-			builder.set_uid(uid, tables.paths.intern(utf8_of(ResourceUID::get_singleton()->get_id_path(id))));
+		if (const std::optional<std::string> path = path_of_uid(uid)) {
+			builder.set_uid(uid, tables.paths.intern(*path));
 		}
 	}
 	builder.set_settings(read_settings(tables));
@@ -595,10 +687,10 @@ PackedStringArray EditorProject::functions_of(const syntax::ParsedFile &p_file, 
 	return functions;
 }
 
-std::vector<Built> EditorProject::build_all(bool p_debug) {
-	std::vector<Built> scripts;
+BuiltProject EditorProject::build_all(bool p_debug) {
+	BuiltProject built;
 	const auto fails = [&](const std::string &p_path, const std::string &p_why) {
-		scripts.push_back({ godot_string(p_path), {}, {}, { p_path + ": " + p_why }, {}, {} });
+		built.scripts.push_back({ godot_string(p_path), {}, {}, { { p_path + ": " + p_why }, {}, {} } });
 	};
 	EditorProject *project = get();
 	if (!project) {
@@ -607,9 +699,12 @@ std::vector<Built> EditorProject::build_all(bool p_debug) {
 				fails(path, "Petrichor cannot compile it without its Lean library.");
 			}
 		}
-		return scripts;
+		return built;
 	}
-	project->read_disk(); // The editor may not have noticed yet what another program wrote.
+	EditorFileSystem &system = *EditorInterface::get_singleton()->get_resource_filesystem();
+	end_first_scan(system);
+	const bool scanned = has_scanned(system);
+	project->read_disk(true); // The editor may not have noticed yet what another program wrote.
 	const auto untold = [&]() -> std::string {
 		for (const base::FileId file : project->disk_->files()) {
 			if (const snapshot::ScriptClassInfo *info = project->disk_->script_class(file); info && info->unread) {
@@ -618,13 +713,11 @@ std::vector<Built> EditorProject::build_all(bool p_debug) {
 		}
 		return std::string();
 	};
-	if (!untold().empty() && end_first_scan(*EditorInterface::get_singleton()->get_resource_filesystem())) {
-		project->read_disk();
-	}
+	const std::string again = "Build again after the scan. On the command line, use --headless, and do not export with the same command";
 	std::vector<front::Source> sources;
 	std::string unread; // Why the scripts that can be read are not compiled either.
 	if (const std::string path = untold(); !path.empty()) {
-		unread = "Godot has not ended its first scan of the project, and cannot tell yet which class_name " + path + " has. Build again after the scan. On the command line, use --headless, and do not export with the same command";
+		unread = "Godot has not ended its first scan of the project, and cannot tell yet which class_name " + path + " has. " + again;
 	}
 	for (const base::FileId file : project->disk_->files()) {
 		if (project->disk_->file(file)->kind != FileKind::Script) {
@@ -646,23 +739,48 @@ std::vector<Built> EditorProject::build_all(bool p_debug) {
 		for (const front::Source &source : sources) {
 			fails(source.path, "This is no error in the script. Petrichor did not compile it, because " + unread + ".");
 		}
-		return scripts;
+		return built;
 	}
-	const project::Project::Build build = project->project_.build(project->disk_, sources, p_debug);
+	if (sources.empty()) {
+		return built; // There is no script for a scene to have.
+	}
+	// Before the scan has ended, a uid or a file that the engine does not know yet would look as
+	// if it were not there. So nothing is said of the project beside the scripts.
+	const std::string early = "Godot has not ended its first scan of the project, so nothing was taken from its scenes and resources. " + again + ".";
+	std::optional<front::World> world;
+	if (scanned) {
+		world = world_of(project->project_.tables(), *project->disk_, sources, project->skipped_);
+	} else {
+		built.files.push_back({ "res://project.godot", {}, { early } });
+	}
+	const project::Project::Build build = project->project_.build(project->disk_, sources, std::move(world), p_debug);
 	if (const std::string defect = why_not_done(build.ticket.wait()); !defect.empty()) {
 		for (const front::Source &source : sources) {
 			fails(source.path, "This is a defect of the compiler, not of your code: it could not compile the project: " + defect);
 		}
-		return scripts;
+		return built;
 	}
-	for (const front::Compiled &script : *build.found) {
-		Built built{ godot_string(script.path), script.artifact, script.lines, script.errors, {}, {} };
-		for (const front::Notice &notice : script.notices) {
-			(notice.hint ? built.hints : built.warnings).push_back(notice.text + " (" + notice.code + ")");
+	for (const front::Compiled &script : build.found->scripts) {
+		std::vector<std::string> errors = script.errors;
+		if (!scanned && script.status == front::Compiled::Status::Unsupported) {
+			errors.push_back(script.path + ": [unsupported] " + early); // That can be all that it wants.
 		}
-		scripts.push_back(std::move(built));
+		built.scripts.push_back({ godot_string(script.path), script.artifact, script.lines, reports_of(std::move(errors), script.notices) });
 	}
-	return scripts;
+	if (build.found->scenes) {
+		for (const front::SceneReport &scene : *build.found->scenes) {
+			std::vector<std::string> errors;
+			for (const front::SceneReport::Fault &fault : scene.errors) {
+				errors.push_back(fault.text);
+			}
+			std::vector<std::string> gaps;
+			for (const front::SceneReport::Gap &gap : scene.gaps) {
+				gaps.push_back(gap.text + (gap.unsupported ? " (unsupported)" : ""));
+			}
+			built.files.push_back({ godot_string(scene.path), reports_of(std::move(errors), scene.notices), std::move(gaps) });
+		}
+	}
+	return built;
 }
 
 std::string EditorProject::check_all() {

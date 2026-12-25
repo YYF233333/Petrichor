@@ -22,11 +22,11 @@ size_t SceneModel::heap_bytes() const {
 	}
 	bytes += heap_of(nodes);
 	for (const Node &node : nodes) {
-		bytes += heap_of(node.parent_id_path) + heap_of(node.groups);
+		bytes += heap_of(node.parent_id_path) + heap_of(node.owner_id_path) + heap_of(node.groups);
 	}
 	bytes += heap_of(connections);
 	for (const Connection &connection : connections) {
-		bytes += heap_of(connection.binds);
+		bytes += heap_of(connection.from_id_path) + heap_of(connection.to_id_path) + heap_of(connection.binds);
 	}
 	bytes += heap_of(editable_children) + heap_of(ext_resources) + heap_of(sub_resources) + heap_of(diagnostics);
 	for (const base::Diagnostic &diagnostic : diagnostics) {

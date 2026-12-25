@@ -24,7 +24,7 @@ import sys
 import tempfile
 from typing import NamedTuple
 
-from run import GODOT, ROOT, copy_project
+from run import GODOT, ROOT, amiss, copy_project
 
 ROOT = pathlib.Path(ROOT)
 HERE = ROOT / "tests" / "exec" / "project_build"
@@ -51,7 +51,8 @@ class Lean:
             raise SystemExit(f"{self.exe} is not there: `lake build build-test` in lean/ makes it")
 
     def build(self, files):
-        """Gives the compiler the files in their order here."""
+        """Gives the compiler the scripts in their order here."""
+        files = {name: text for name, text in files.items() if name.endswith(".pet")}
         with tempfile.TemporaryDirectory() as folder:
             project, out = pathlib.Path(folder, "project"), pathlib.Path(folder, "out")
             write(project, files)
@@ -84,14 +85,15 @@ class Godot:
         self.project = ROOT / "build" / "exec-project-build"
 
     def run(self, *arguments):
-        said = subprocess.run([self.exe, "--headless", "--path", self.project, *arguments], timeout=600, capture_output=True, encoding="utf-8", errors="replace")
-        return said.returncode, said.stdout + said.stderr
+        ran = subprocess.run([self.exe, "--headless", "--path", self.project, *arguments], timeout=600, capture_output=True, encoding="utf-8", errors="replace")
+        return ran.returncode, ran.stdout, ran.stderr
 
     def build(self, files):
         shutil.rmtree(self.project, ignore_errors=True)
         copy_project(self.project)
         write(self.project, files)
-        code, said = self.run("--build-solutions", "--quit")
+        code, printed, reported = self.run("--build-solutions", "--quit")
+        said = printed + reported
         made = {}
         for name in files:
             if not name.endswith(".pet"):
@@ -108,16 +110,20 @@ class Godot:
             raise SystemExit(f"--build-solutions ended with {code}, which does not fit {[(n, m.state) for n, m in made.items()]}:\n{said}")
         return made
 
-    def play(self, nodes):
-        """What a scene with a node for each of the scripts says in its first frames, and whether
-        the game came to its end."""
-        text = f"[gd_scene load_steps={len(nodes) + 1} format=3]\n\n"
-        text += "".join(f'[ext_resource type="Script" path="res://{name}" id="{i}"]\n' for i, name in enumerate(nodes))
-        text += '\n[node name="Main" type="Node"]\n'
-        text += "".join(f'\n[node name="N{i}" type="Node" parent="."]\nscript = ExtResource("{i}")\n' for i, _ in enumerate(nodes))
-        write(self.project, {"main.tscn": text})
-        code, said = self.run("--quit-after", str(FRAMES), "res://main.tscn")
-        return said + f"\nthe game ended with {code}", code == 0
+    def play(self):
+        """The lines that main.tscn prints in its first frames, all that the game says, and whether
+        it came to its end with nothing amiss (run.py)."""
+        code, printed, reported = self.run("--no-header", "--quit-after", str(FRAMES), "res://main.tscn")
+        return [line.strip() for line in printed.splitlines() if line.strip()], f"{printed}{reported}\nthe game ended with {code}", code == 0 and not amiss(reported)
+
+
+def scene(nodes):
+    """main.tscn with a node for each of the scripts, in this order."""
+    text = f"[gd_scene load_steps={len(nodes) + 1} format=3]\n\n"
+    text += "".join(f'[ext_resource type="Script" path="res://{name}" id="{i}"]\n' for i, name in enumerate(nodes))
+    text += '\n[node name="Main" type="Node"]\n'
+    text += "".join(f'\n[node name="N{i}" type="Node" parent="."]\nscript = ExtResource("{i}")\n' for i, _ in enumerate(nodes))
+    return {"main.tscn": text}
 
 
 def write(folder, files):
@@ -272,9 +278,10 @@ def names_godot(tool):
         if not done:
             continue
         # A node for the first path, two for the next: how often a number comes says whose it is.
-        said, ended = tool.play([path for i, path in enumerate(project, 1) for _ in range(i)])
+        write(tool.project, scene([path for i, path in enumerate(project, 1) for _ in range(i)]))
+        printed, said, ended = tool.play()
         check(ended, "names: the game comes to its end", said)
-        numbers = [int(line) for line in said.splitlines() if re.fullmatch(r"\d+", line.strip())]
+        numbers = [int(line) for line in printed if re.fullmatch(r"\d+", line)]
         for i, (path, (_, first)) in enumerate(project.items(), 1):
             check([numbers.count(n) for n in first] == [i] * len(first), f"names: each node with {path} ({i}) counts {first} for itself", said)
 
@@ -284,20 +291,22 @@ def names_godot(tool):
 
 def outside_godot(tool):
     """An autoload and two GDScript classes have names that scripts take too. Each error is said of
-    its own script, and the one without an error runs."""
+    its own script, and the one without an error runs. A GDScript asks one with an error for an
+    object (§2.1.1.2, §5.1.2)."""
     settings = (ROOT / "tests" / "exec" / "project" / "project.godot").read_text(encoding="utf-8")
     refused = {
         "music.pet": ("class_name Music\nextends Node\n", "1:12"),
         # The GDScript with the name comes first by its path, and then last.
         "early.pet": ("class_name Early\nextends Node\n", "1:12"),
         "late.pet": ("class_name Late\nextends Node\n", "1:12"),
-        "wrong.pet": ('extends Node\n\nvar volume: int = "loud"\n', "3:19"),
+        "wrong.pet": ('class_name BadVolume extends Node\n\nvar volume: int = "loud"\n', "3:19"),
     }
     made = tool.build({
         "project.godot": settings + '\n[autoload]\n\nMusic="*res://player.gd"\n',
         "player.gd": "extends Node\n",
         "a.gd": "class_name Early\nextends Node\n",
         "z.gd": "class_name Late\nextends Node\n",
+        "asks.gd": "extends Node\n\nfunc _ready() -> void:\n\tprint(BadVolume.new())\n",
         # A parameter is nearer than an autoload (§2.3.3).
         "volume.pet": "extends Node\n\nfunc louder(Music: int) -> int:\n\treturn Music * 2\n\nfunc _ready() -> void:\n\tprint(louder(21))\n",
         **{name: text for name, (text, _) in refused.items()},
@@ -308,47 +317,103 @@ def outside_godot(tool):
     done = made["volume.pet"].state == "done"
     check(done, "outside: volume.pet beside them gets its program", *told({"volume.pet": made["volume.pet"]}))
     if done:
-        said, ended = tool.play(["volume.pet"])
-        check(ended and "\n42\n" in said.replace("\r", ""), "outside: and it runs", said)
+        write(tool.project, scene(["volume.pet", "asks.gd"]))
+        printed, said, ended = tool.play()
+        check(ended and printed[:1] == ["42"], "outside: and it runs", said)
+        # What ClassDB says where it is asked for a class that is not there (core/object/class_db.cpp:575; 6b1d992).
+        check(printed[1:] == ["<null>"] and "Cannot get class" not in said and "res://wrong.pet makes no object" in said,
+              "outside: wrong.pet gives no object, and does not ask the engine for one of no class", said)
 
 
 # Programs that need the code of another script.
 
 
+class Program(NamedTuple):
+    files: dict  # Its own main.tscn is among them, if the nodes of the scene need more than a script.
+    nodes: list  # The scripts that a node each gets, in this order, where it has no main.tscn.
+    prints: list  # All that the game prints.
+    faults: tuple = ()  # Kind, script and line of each ProgramError, in the order they arise.
+    engine: bool = False  # It uses members of engine classes that build-test does not know.
+
+
+def folder(name):
+    return {path.name: path.read_text(encoding="utf-8") for path in sorted((HERE / name).iterdir())}
+
+
+def attack():
+    """One scene for both the editor build and the exported game. Grunt and Boss start at (0, 7)
+    with speed 2.5. Their first attacks use their own defaults of 1 and 2. The second attacks
+    both take 3. Only x changes (§3.3, §4.3.2, §6.5)."""
+    return Program(folder("attack"), [], [
+        "FIRST Grunt (2.5, 7.0)", "NEXT Grunt (10.0, 7.0)",
+        "FIRST Boss (5.0, 7.0)", "NEXT Boss (12.5, 7.0)",
+    ], engine=True)
+
+
 def pressure():
-    """name -> its scripts, the one that a node gets, and what the game prints. The programs are
-    those of the cases, and only get a `_ready` that starts them."""
+    """The programs `dispatch` and `child` are those of the cases, and only get a `_ready` that
+    starts them."""
     pending = {name: (PENDING / f"{name}.pet").read_text(encoding="utf-8") for name in ("dispatch", "child")}
-    shared, parent = ((HERE / name).read_text(encoding="utf-8") for name in ("shared.pet", "parent.pet"))
+    shared, parent, crate = ((HERE / name).read_text(encoding="utf-8") for name in ("shared.pet", "parent.pet", "crate.pet"))
     _, look, _ = savings()
+    fighters = folder("fighter")
+    # The class that extends the other one is loaded first, and look.gd is ready after both.
+    fight = ["armored.pet", "fighter.pet", "look.gd"]
+    host = "extends Node\n\nfunc _ready() -> void:\n\tfor fighter in get_parent().get_children().slice(0, 2):\n"
+    parts = fighters["fighter.pet"][: fighters["fighter.pet"].index("total / parts")].count("\n") + 1
     return {
         # Only a type comes from the other script, and none of its code runs (§2.3.5).
-        "type": (
+        "type": Program(
             {"parent.pet": parent,
              "holder.pet": "extends Node\n\nvar held: Parent? = null\n\nfunc has(p: Parent?) -> bool:\n\treturn p != null\n\nfunc _ready() -> void:\n\tprint(1 if has(held) else 2)\n"},
-            "holder.pet", ["2"]),
+            ["holder.pet"], ["2"]),
+        # The engine enters Fighter's _ready on both, which takes 4. Armored's hurt gives half of it
+        # to Fighter's, and a script of the host reads the hp of each (§2.6.3.3, §6.3.1).
+        "fighter": Program({**fighters, "look.gd": host + '\t\tprint(fighter.get("hp"))\n'}, fight, ["8", "6"]),
+        # The host calls the method that both have from Fighter: 2 of 4, then a part of 4 in none,
+        # which ends that call alone, at its line in Fighter's file (§4.1.3, §6.3.2).
+        "bleed": Program(
+            {**fighters, "look.gd": host + '\t\tfighter.callv("bleed", [4, 2])\n\t\tfighter.callv("bleed", [4, 0])\n\t\tprint(fighter.get("hp"))\n'},
+            fight, ["7", "4"], (("IntDivByZero", "fighter.pet", parts),) * 2),
+        "attack": attack(),
+        # Sub has the method of Base for an interface that gives `int?`: 3 + 1, and Some of it where
+        # the call goes through the interface (§2.6.3.2).
+        "score": Program(folder("score"), ["judge.pet"], ["4", "Some(4)"]),
         # grow adds the 4 of secret() to the first balance, 0 (account.pet). Purse is there to read it.
-        "account": (
+        "account": Program(
             {"account.pet": (CASES / "lib" / "account.pet").read_text(encoding="utf-8"),
              "look.pet": "extends Node" + look + "\nclass Purse extends Savings:\n\tfunc count() -> int:\n\t\tgrow()\n\t\treturn balance\n\nfunc _ready() -> void:\n\tprint(Purse.new().count())\n"},
-            "look.pet", ["4"]),
-        # results.txt, dispatch: hp 10 gives 9 by Enemy's own default and then 6, together 15.
-        "dispatch": (
-            {"shared.pet": shared,
-             "strike.pet": "extends Node\n\n" + pending["dispatch"] + "\nfunc _ready() -> void:\n\tvar foe := Enemy.new()\n\tprint(strike(foe))\n\tprint(foe.hp)\n\tfoe.free()\n"},
-            "strike.pet", ["15", "6"]),
+            ["look.pet"], ["4"]),
+        # results.txt, dispatch: hp 10 gives 9 by Enemy's own default and then 6, together 15. The
+        # same call enters Crate's method, in another file: 8 gives 6 by its default, 2, and then 3.
+        "dispatch": Program(
+            {"shared.pet": shared, "crate.pet": crate,
+             "strike.pet": "extends Node\n\n" + pending["dispatch"] + "\nfunc _ready() -> void:\n\tvar foe := Enemy.new()\n\tprint(strike(foe))\n\tprint(foe.hp)\n\tfoe.free()\n\tvar crate := Crate.new()\n\tprint(strike(crate))\n\tprint(crate.planks)\n\tcrate.free()\n"},
+            ["strike.pet"], ["15", "6", "9", "3"]),
         # results.txt, child: Child's hurt gives half of 5 to Parent's, and Shield keeps 2 of 5.
-        "child": (
+        "child": Program(
             {"parent.pet": parent,
              "child.pet": pending["child"] + "\nfunc _ready() -> void:\n\tprint(twice(5))\n\tvar shield := Shield.new()\n\tprint(shield.absorb(5))\n\tshield.free()\n"},
-            "child.pet", ["8", "2"]),
+            ["child.pet"], ["8", "2"]),
+        # What an argument makes lives until the end of its statement, and what a variable holds as
+        # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
+        # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.
+        "held": Program(
+            {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("held")},
+            ["held.pet"],
+            ["use ab", "result 1", "drop b", "drop a",
+             "result 2", "after", "drop kept",
+             "result 2", "drop made", "after", "drop kept"], engine=True),
     }
 
 
 def press(tool):
     accepted, programs = 0, pressure()
-    for name, (files, start, prints) in programs.items():
-        made = tool.build(files)
+    for name, (files, nodes, prints, faults, engine) in programs.items():
+        if engine and isinstance(tool, Lean):
+            print(f"WAIT {name}: not built, as build-test does not know the members of the engine that it uses")
+            continue
+        made = tool.build({**scene(nodes), **files})
         print(f"     {name}:", *told(made), sep="\n     ")
         if any(m.state == "invalid" for m in made.values()):
             print(f"FAIL {name}: the source is legal, and is refused")
@@ -357,10 +422,14 @@ def press(tool):
         elif isinstance(tool, Lean):
             print(f"WAIT {name}: it has programs, and only a game shows whether it prints {prints}")
         else:
-            said, ended = tool.play([start])
-            right = ended and [line.strip() for line in said.splitlines() if re.fullmatch(r"-?\d+", line.strip())] == prints and "ProgramError" not in said
+            printed, said, ended = tool.play()
+            errors = tuple((kind, script, int(line)) for kind, script, line in re.findall(
+                r"ProgramError: (\w+)[^\n]*\n\s*at: [^\n]*\(res://([^\s():]*\.pet):(\d+)\)", said))
+            # Any other error is one that the game should not have.
+            right = ended and printed == prints and said.count("ERROR: ") == len(faults) and errors == faults
             accepted += right
-            print(f"ok   {name}: the game prints {prints}" if right else f"FAIL {name}: the game does not print {prints}:\n{said}")
+            wanted = f"{prints}" + (f" with {faults}" if faults else " without an error")
+            print(f"ok   {name}: the game prints {wanted}" if right else f"FAIL {name}: the game does not print {wanted}:\n{said}")
     print(f"{accepted} of {len(programs)} accepted")
     return int(accepted < len(programs))
 

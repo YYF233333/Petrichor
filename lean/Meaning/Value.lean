@@ -386,7 +386,7 @@ container that the engine could have, an object is seen with the script that it 
 reference. -/
 def read (w : World) (box : Value) (t : Ty) (v : Value) : Option Value :=
   let now : Value → Value
-    | .bound id b => .bound id (((object? (.bound id b)).bind (w.objects[·]?.map (·.binding))).getD b)
+    | .bound id b _ => .bound id (((object? (.bound id b)).bind (w.objects[·]?.map (·.binding))).getD b)
     | v => v
   let v := if (w.box? box).any fun b => (mark b.ty).isSome then mapThings now v else v
   if w.delivers t v then some (seenAs t v) else none

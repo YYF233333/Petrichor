@@ -6,14 +6,20 @@
 // Lean reads the scripts itself, and numbers their files by their places in the input. So it
 // gets no answer that rests on a script as C++ reads it, or that has the number of a file.
 
+#include "compiler/base/source.h"
 #include "compiler/engine/host_facts.h"
 #include "compiler/front/solver.h"
 #include "compiler/front/wire.gen.h"
+#include "compiler/scene/scene_model.h"
+#include "compiler/snapshot/engine_api.h"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace petrichor::compiler::front {
@@ -21,6 +27,55 @@ namespace petrichor::compiler::front {
 struct Source {
 	std::string path; // The full `res://` path.
 	std::string bytes; // Of the file, with the byte-order mark that it may begin with.
+};
+
+// The project beside these scripts, as the host has read it: each file on its own, with its
+// references as they are written. What a scene has in the end and what is missing, Lean works
+// out (lean/Front/Scene/Model.lean).
+struct World {
+	// A scene or a resource, with the text that its places are in, if it was read from one.
+	struct Layer {
+		std::shared_ptr<const scene::SceneModel> model;
+		std::shared_ptr<const base::SourceText> text;
+	};
+	// A script of another language.
+	struct Foreign {
+		std::string global_name; // Empty if it has none.
+		// What it extends: the path of a script, or else a class of the engine. Both are empty
+		// where nobody knows.
+		std::string base_script;
+		std::string native_base;
+		std::vector<std::string> mentions; // The paths in its strings.
+	};
+	// Why there is nothing of a scene or resource, by the numbers of the input.
+	enum class Unread : uint32_t {
+		Unreadable,
+		Refused, // The engine does not load it.
+		NotAsked, // It is no text, and nobody has had the engine load it.
+	};
+	struct Other {}; // No rule asks what is in it.
+
+	struct File {
+		std::string path;
+		std::string type; // The engine's class of what is in it. Empty where nobody knows.
+		std::variant<Layer, Foreign, Unread, Other> held;
+	};
+	struct Autoload {
+		std::string name;
+		std::string path;
+		bool global = false; // Its name is one outside every class.
+	};
+
+	std::vector<File> files; // Every file but the scripts that are built, by their paths.
+	// What is in the project's directory and not looked at, a directory with a "/" at its end.
+	// Whether something is in there, nobody knows.
+	std::vector<std::string> skipped;
+	// Every uid that a text writes and the engine knows, with its path.
+	std::vector<std::pair<std::string, std::string>> uids;
+	// The path of the main scene. A path of the settings is empty where they have a uid that
+	// the engine does not know.
+	std::optional<std::string> main;
+	std::vector<Autoload> autoloads; // In the order of the settings.
 };
 
 // A warning or a hint.
@@ -46,9 +101,38 @@ struct Compiled {
 	std::vector<Notice> notices;
 };
 
-wire::Bytes build_input(bool p_debug, const std::vector<Source> &p_sources);
+// What the check of a scene or resource file has found, or that of the project's settings,
+// whose path is res://project.godot. It says nothing of any script, and takes no program away.
+struct SceneReport {
+	struct Fault {
+		std::string code;
+		std::string text; // "path:line:column: message"
+	};
+	// What was not checked, and why. It is no error.
+	struct Gap {
+		// The compiler does not support it yet. Otherwise something in the project could not be
+		// read.
+		bool unsupported = false;
+		std::string text;
+	};
+	std::string path;
+	std::vector<Fault> errors;
+	std::vector<Notice> notices;
+	std::vector<Gap> gaps; // Empty only if all of it was checked.
+};
+
+struct BuildAnswer {
+	std::vector<Compiled> scripts; // Of each source, in their order.
+	// None where no scene was checked, which is not that there is nothing wrong. A scene that
+	// was checked is there without errors too.
+	std::optional<std::vector<SceneReport>> scenes;
+};
+
+// `p_world` is null where nobody has read the rest of the project. That says nothing about
+// what is there. The engine tells which class it makes for a name in a scene.
+wire::Bytes build_input(bool p_debug, const std::vector<Source> &p_sources, const World *p_world, const snapshot::EngineApiTable &p_engine);
 // Gives why the bytes are no answer about these sources, or nothing.
-std::string read_build(const wire::Bytes &p_answer, const std::vector<Source> &p_sources, std::vector<Compiled> &r_scripts);
+std::string read_build(const wire::Bytes &p_answer, const std::vector<Source> &p_sources, BuildAnswer &r_answer);
 
 // What a build may ask, which Front.Build.Scripts.fact passes on: the numbers and texts of
 // names, what the engine declares, and which names the project has outside every class beside

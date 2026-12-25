@@ -1,4 +1,7 @@
+#include "exec/load.h"
+
 #include "exec/code.h"
+#include "exec/domain.h"
 #include "exec/function.h"
 #include "exec/lines.h"
 #include "exec/print.h"
@@ -70,22 +73,24 @@ struct Piece {
 	uint32_t src, width;
 };
 
-class Loader {
+class Loader final : public Loading {
 public:
 	Image &image;
 	Host &host;
+	std::set<std::string> &slot_names;
 	LoadError &error;
 	const Program &p;
 	std::vector<Layout> layouts;
-	std::unordered_map<std::string, uint64_t> site_index;
+	std::unordered_map<std::string, uint32_t> site_index;
 	std::map<std::pair<Lit::Kind, Str>, Slot> texts;
 	std::vector<bool> storage_used, request_used;
 	std::unordered_map<std::string, uint32_t> storage_index, prim_index; // By row_key.
+	std::unordered_map<std::string, uint32_t> contract_index, extern_index, slot_index; // By name.
 
 	Lines lines;
 
-	Loader(Image &p_image, Host &p_host, LoadError &r_error) :
-			image(p_image), host(p_host), error(r_error), p(p_image.source.program) {}
+	Loader(Image &p_image, Host &p_host, std::set<std::string> &r_slots, LoadError &r_error) :
+			image(p_image), host(p_host), slot_names(r_slots), error(r_error), p(p_image.source.program) {}
 
 	bool fail(LoadError::Kind p_kind, const std::string &p_detail) {
 		error = { p_kind, p_detail };
@@ -97,8 +102,7 @@ public:
 	// What of Σ this executor does not run yet, though the checker admits it
 	// (CoreK.checkOthers and checkContracts), as tests/core-k/check/accept/others.k.
 	bool sigma_known() {
-		const char *what = !p.units.empty() ? "rows of other units" : (!p.insts.empty() ? "calls at type arguments" : nullptr);
-		return !what || fail(LoadError::UNSUPPORTED, std::string("the program has ") + what);
+		return p.insts.empty() || fail(LoadError::UNSUPPORTED, "the program has calls at type arguments");
 	}
 
 	// A row's name and type arguments, which together are its key.
@@ -379,12 +383,8 @@ public:
 	}
 
 	const Contract *contract_of(const std::string &p_name) const {
-		for (const Contract &c : p.contracts) {
-			if (s(c.name) == p_name) {
-				return &c;
-			}
-		}
-		return nullptr;
+		const auto found = contract_index.find(p_name);
+		return found == contract_index.end() ? nullptr : &p.contracts[found->second];
 	}
 
 	const Arm *find_arm(const std::vector<Arm> &p_arms, const char *p_tag) const {
@@ -487,6 +487,14 @@ public:
 		for (const auto &[x, t] : e.blocks[0].params) {
 			info.param_slots.push_back(l.offset[x]);
 			info.param_widths.push_back(l.width[x]);
+			info.params.push_back(&image.record(t));
+		}
+		for (TyId t : info.contract->outputs) {
+			info.outputs.push_back(&image.record(t));
+		}
+		// Whoever calls it by the contract, of another file too, fills these.
+		if (info.param_widths != widths_of(info.contract->inputs)) {
+			return fail(LoadError::MALFORMED, info.name + " takes other values than its contract says");
 		}
 		return true;
 	}
@@ -627,7 +635,8 @@ public:
 				value = lit.as<Lit::Float>().bits;
 				break;
 			case Lit::LOC: {
-				value = site_of(lit.as<Lit::Loc>().l);
+				const Loc &loc = lit.as<Lit::Loc>().l;
+				value = loc.kind() == Loc::NONE ? 0 : Slot(uintptr_t(&image.sites[site_of(loc)]));
 				break;
 			}
 			case Lit::STR:
@@ -649,16 +658,18 @@ public:
 		return true;
 	}
 
-	// The number of the place (Image::site).
+	// The number of the place (Image::sites).
 	uint32_t site_of(const Loc &p_loc) {
 		const std::string text = print_loc(image.source, p_loc);
-		auto [it, added] = site_index.try_emplace(text, image.sites.size());
+		auto [it, added] = site_index.try_emplace(text, uint32_t(image.sites.size()));
 		if (added) {
-			image.sites.push_back(text);
-			image.site_lines.push_back(lines.line(image.source, p_loc));
+			image.sites.push_back({ &image, text, lines.line(image.source, p_loc) });
 		}
-		return uint32_t(it->second);
+		return it->second;
 	}
+
+	// The same of a step, or NO_SITE where no source writes it.
+	uint32_t step_site(const Loc &p_loc) { return p_loc.kind() == Loc::NONE ? NO_SITE : site_of(p_loc); }
 
 	// The slot of the frame that holds the number.
 	uint32_t literal(uint32_t p_entry, Slot p_value) {
@@ -1270,33 +1281,43 @@ public:
 			}
 			case Edge::CALL: {
 				const Edge::Call &c = p_edge.as<Edge::Call>();
-				const Callee::Op *op = c.callee.if_is<Callee::Op>();
 				if (c.callee.if_is<Callee::Var>()) {
 					return call_function(e, p_entry, c, at);
 				}
-				const OpRef &r = op ? op->r : c.callee.as<Callee::Slot>().r;
-				const Contract *contract = contract_of(c.callee);
-				uint32_t entry;
-				if (!contract || !r.args.empty()) {
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call to " + image.row_text(r.name, r.args) + ", which is no entry or slot of the program");
+				const Callee::Slot *slot = c.callee.if_is<Callee::Slot>();
+				const OpRef &r = slot ? slot->r : c.callee.as<Callee::Op>().r;
+				const std::string &name = s(r.name);
+				const Contract *contract = contract_of(name);
+				if (!contract || !r.args.empty() || contract->slot != bool(slot)) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call to " + image.row_text(r.name, r.args) + ", which is no " + (slot ? "slot" : "entry") + " of the program");
 				}
-				if (!entry_of(*contract, s(e.name) + ": a call to " + s(contract->name), entry)) {
-					return false;
-				}
-				const EntryInfo &callee = image.entries[entry];
-				if (callee.param_widths != widths_of(contract->inputs)) {
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call to " + s(contract->name) + ", as " + callee.name + " takes its values in another form");
-				}
-				if (callee.final) {
-					return fail(LoadError::MALFORMED, s(e.name) + ": a call to " + callee.name + ", which a task or the host starts");
+				if (contract->final) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": a call to " + name + ", which a task or the host starts");
 				}
 				std::vector<uint32_t> ops;
-				if (!operands(e, p_entry, c.args, callee.param_widths, "a call", ops)) {
+				if (!operands(e, p_entry, c.args, widths_of(contract->inputs), "a call", ops)) {
 					return false;
 				}
-				emit({ OP_CALL, entry, 0, 0, 0, uint32_t(c.args.size()) });
-				for (size_t i = 0; i < c.args.size(); i++) {
-					emit({ ops[2 * i], callee.param_slots[i], ops[2 * i + 1] });
+				const uint32_t given = uint32_t(c.args.size()), site = step_site(c.loc);
+				if (slot) {
+					// The linker has compared what each class has in the slot with the contract.
+					if (contract->inputs.size() < 2 || image.record(contract->inputs[1]).kind != ValueKind::BINDING) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": the slot " + name + " has no receiver");
+					}
+					emit({ OP_CALLD, slot_of(name), 0, 0, 0, site, given });
+					code.insert(code.end(), ops.begin(), ops.end());
+				} else if (const int32_t own = image.find_entry(name); own >= 0) {
+					emit({ OP_CALL, uint32_t(own), 0, 0, 0, site, given });
+					for (size_t i = 0; i < c.args.size(); i++) {
+						emit({ ops[2 * i], image.entries[size_t(own)].param_slots[i], ops[2 * i + 1] });
+					}
+				} else {
+					uint32_t outside;
+					if (!extern_of(name, s(e.name) + ": a call to " + name, outside)) {
+						return false;
+					}
+					emit({ OP_CALLX, outside, 0, 0, 0, site, given });
+					code.insert(code.end(), ops.begin(), ops.end());
 				}
 				// A sync context never stops: a caller that runs only in sync(i)
 				// takes no stop arm (spec §8.2.3 第 5 点; CoreK.checkEdge). The run
@@ -1312,7 +1333,7 @@ public:
 						continue;
 					}
 					if (!a) {
-						return fail(LoadError::MALFORMED, s(e.name) + ": the call to " + callee.name + " has no arm " + exit_tag(x.kind));
+						return fail(LoadError::MALFORMED, s(e.name) + ": the call to " + name + " has no arm " + exit_tag(x.kind));
 					}
 					if (!arm(e, p_entry, *a, at + 2 + uint32_t(x.kind), at)) {
 						return false;
@@ -1348,7 +1369,7 @@ public:
 				const size_t offsets = code.size();
 				code.resize(code.size() + r.replies.size());
 				const auto fault = std::find_if(r.replies.begin(), r.replies.end(), [](const Reply &y) { return y.kind == ReplyKind::FAULT; });
-				emit({ fault == r.replies.end() ? NO_ANSWER : uint32_t(fault - r.replies.begin()), a.loc.kind() == Loc::NONE ? NO_SITE : site_of(a.loc) });
+				emit({ fault == r.replies.end() ? NO_ANSWER : uint32_t(fault - r.replies.begin()), step_site(a.loc) });
 				for (size_t i = 0; i < r.replies.size(); i++) {
 					const Arm *y = find_arm(a.arms, s(r.replies[i].tag).c_str());
 					if (!y) {
@@ -1400,35 +1421,34 @@ public:
 		return fail(LoadError::MALFORMED, s(e.name) + ": an edge of no known kind");
 	}
 
-	// The entry of the contract's name, or for a slot the one that a class of the
-	// program has in it. The receiver has that class: the program derives no
-	// second one that fills the slot, and no other program derives from it, as
-	// sigma_known takes no rows of other units.
-	bool entry_of(const Contract &c, const std::string &p_line, uint32_t &r_entry) {
-		std::string name = s(c.name);
-		if (c.slot) {
-			const auto fills = [&](const Impl &x) { return s(x.key) == s(c.name); };
-			const auto found = std::find_if(p.impls.begin(), p.impls.end(), fills);
-			if (found == p.impls.end()) {
-				return fail(LoadError::UNSUPPORTED, p_line + ": no class of the program has an entry in the slot " + name);
-			}
-			if (std::find_if(found + 1, p.impls.end(), fills) != p.impls.end()) {
-				return fail(LoadError::UNSUPPORTED, p_line + ": several classes of the program have an entry in the slot " + name);
-			}
-			name = s(found->entry);
+	// The number of the slot (Image::slots).
+	uint32_t slot_of(const std::string &p_name) {
+		const auto [it, added] = slot_index.try_emplace(p_name, uint32_t(image.slots.size()));
+		if (added) {
+			image.slots.push_back(&*slot_names.insert(p_name).first);
 		}
-		const int32_t entry = image.find_entry(name);
-		r_entry = uint32_t(entry);
-		return entry >= 0 || fail(LoadError::UNSUPPORTED, p_line + ": the program has no entry " + name);
+		return it->second;
 	}
 
-	// The contract by which a direct call or one through a slot is made.
+	// The number of another file's entry (Image::externs). It has the contract that this program
+	// has of it, as the linker has compared the rows.
+	bool extern_of(const std::string &p_name, const std::string &p_line, uint32_t &r_extern) {
+		const auto [it, added] = extern_index.try_emplace(p_name, uint32_t(image.externs.size()));
+		r_extern = it->second;
+		if (added) {
+			image.externs.push_back(image.find(p_name));
+		}
+		return image.externs[r_extern] || fail(LoadError::UNLINKED, p_line + ", which has no code");
+	}
+
+	// The contract by which a direct call or one through a slot is made. The name says which:
+	// the number of an entry is only that of the program's own.
 	const Contract *contract_of(const Callee &p_callee) const {
 		if (const Callee::Slot *slot = p_callee.if_is<Callee::Slot>()) {
 			return contract_of(s(slot->r.name));
 		}
 		const Callee::Op *op = p_callee.if_is<Callee::Op>();
-		return op && op->r.ref < p.entries.size() ? contract_of(s(p.entries[op->r.ref].name)) : nullptr;
+		return op ? contract_of(s(op->r.name)) : nullptr;
 	}
 
 	// func.new.E(captured...), func.static.E() and func.method.E(receiver) make
@@ -1443,22 +1463,23 @@ public:
 		if (!contract || contract->pres.size() > (kind == FunctionSite::METHOD ? 1 : 0) || (!contract->pres.empty() && s(contract->pres[0].fault) != "BindingTerminated")) {
 			return fail(LoadError::UNSUPPORTED, line + ": the executor cannot check what " + enters + " needs before a call");
 		}
-		uint32_t entry;
-		if (!entry_of(*contract, line, entry)) {
-			return false;
+		FunctionSite site{ &image, {}, nullptr, kind, {} };
+		if (contract->slot) {
+			site.slot = image.slots[slot_of(enters)];
+		} else if (site.target = image.find(enters); !site.target) {
+			return fail(LoadError::UNSUPPORTED, line + ": there is no entry " + enters);
 		}
 		// It takes the Ctx, these values, and then the function's parameters.
-		const EntryInfo &info = image.entries[entry];
 		const TyNode *made = r.replies.size() == 1 && r.replies[0].payload.size() == 1 ? node(r.replies[0].payload[0]) : nullptr;
 		const TyNode::Func *f = made ? made->if_is<TyNode::Func>() : nullptr;
-		if (!f || info.final) {
+		if (!f || contract->final) {
 			return fail(LoadError::MALFORMED, line + ": it makes no function of an entry that a call enters");
 		}
 		if (f->opt || f->rest) {
 			return fail(LoadError::UNSUPPORTED, line + ": a function with parameters that can be left out");
 		}
 		std::vector<uint32_t> widths{ width::CTX };
-		std::vector<const TypeRecord *> bound;
+		std::vector<const TypeRecord *> &bound = site.bound;
 		for (TyId t : r.params) {
 			widths.push_back(image.width(t));
 			bound.push_back(&image.record(t));
@@ -1467,10 +1488,10 @@ public:
 			widths.push_back(image.width(t));
 		}
 		const bool receives = r.params.size() == 1 && image.record(r.params[0]).kind == ValueKind::BINDING;
-		if (info.param_widths != widths || (kind == FunctionSite::METHOD && !receives) || (kind == FunctionSite::STATIC && !bound.empty())) {
-			return fail(LoadError::MALFORMED, line + ": " + info.name + " takes other values");
+		if (widths_of(contract->inputs) != widths || ((kind == FunctionSite::METHOD || contract->slot) && !receives) || (kind == FunctionSite::STATIC && !bound.empty())) {
+			return fail(LoadError::MALFORMED, line + ": " + enters + " takes other values");
 		}
-		image.functions.push_back(std::make_unique<const FunctionSite>(FunctionSite{ &image, entry, kind, std::move(bound) }));
+		image.functions.push_back(std::make_unique<const FunctionSite>(std::move(site)));
 		const auto make = [](Thread &, void *p_site, const Slot *p_args, Slot *r_payload) -> uint32_t {
 			r_payload[0] = make_function(*static_cast<const FunctionSite *>(p_site), p_args);
 			return 0;
@@ -1515,7 +1536,7 @@ public:
 		if (!operands(e, p_entry, c.args, widths, "a call through a value", ops)) {
 			return false;
 		}
-		emit({ OP_CALLV, l.offset[fn], 0, 0, 0, uint32_t(c.args.size()) });
+		emit({ OP_CALLV, l.offset[fn], 0, 0, 0, step_site(c.loc), uint32_t(c.args.size()) });
 		code.insert(code.end(), ops.begin(), ops.end());
 		for (ExitKind kind : { ExitKind::OK, ExitKind::FAULT, ExitKind::STOP }) {
 			const Arm *a = find_arm(c.arms, exit_tag(kind));
@@ -1553,13 +1574,10 @@ public:
 		return true;
 	}
 
-	bool run() {
+	bool layout() override {
 		std::string foreign;
 		if (!sigma_known()) {
 			return false;
-		}
-		if (!make_forms(image.source, host.records(), image.forms, foreign)) {
-			return fail(LoadError::MALFORMED, foreign);
 		}
 		if (!host.check_sigma(image, foreign)) {
 			return fail(LoadError::UNBOUND, foreign);
@@ -1570,13 +1588,21 @@ public:
 		for (uint32_t i = 0; i < p.storages.size(); i++) {
 			storage_index.try_emplace(row_key(p.storages[i].name, p.storages[i].targs), i);
 		}
+		for (uint32_t i = 0; i < p.contracts.size(); i++) {
+			contract_index.try_emplace(s(p.contracts[i].name), i);
+		}
 		image.entries.resize(p.entries.size());
 		layouts.resize(p.entries.size());
 		for (uint32_t i = 0; i < p.entries.size(); i++) {
 			if (!layout_entry(i)) {
 				return false;
 			}
+			image.entry_index.try_emplace(image.entries[i].name, i);
 		}
+		return true;
+	}
+
+	bool generate() override {
 		storage_used.assign(p.storages.size(), false);
 		request_used.assign(p.requests.size(), false);
 		for (uint32_t i = 0; i < p.entries.size(); i++) {
@@ -1669,30 +1695,41 @@ TypeRecords &Host::records() {
 	return plain;
 }
 
-int32_t Image::find_entry(const std::string &p_name) const {
-	for (size_t i = 0; i < entries.size(); i++) {
-		if (entries[i].name == p_name) {
-			return int32_t(i);
-		}
-	}
-	return -1;
+ClassOf Host::class_of() const {
+	return nullptr;
 }
 
-std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error, const std::vector<uint8_t> &p_lines) {
-	std::shared_ptr<Image> image = std::make_shared<Image>();
-	std::string why;
-	if (!k::decode(p_data, p_size, image->source, why)) {
-		r_error = { LoadError::CORRUPT, why };
-		return nullptr;
-	}
-	const k::Header &h = image->source.header;
-	if (p_require_admission && (h.checker_id != k::CHECKER_ID || h.admitted_hash != h.body_hash)) {
-		r_error = { LoadError::NOT_ADMITTED, "no checker of this build admitted the program" };
-		return nullptr;
-	}
-	Loader loader(*image, p_host, r_error);
-	loader.lines.read(p_lines.data(), p_lines.size(), h.body_hash); // Without it an error has no line.
-	return loader.run() ? image : nullptr;
+int32_t Image::find_entry(const std::string &p_name) const {
+	const auto found = entry_index.find(p_name);
+	return found == entry_index.end() ? -1 : int32_t(found->second);
+}
+
+const Image &Image::owner(const std::string &p_name) const {
+	const auto path = foreign.find(p_name);
+	return path == foreign.end() ? *this : *needs.at(path->second);
+}
+
+EntryRef Image::find(const std::string &p_name) const {
+	const Image &of = owner(p_name);
+	const int32_t entry = of.find_entry(p_name);
+	return entry < 0 ? EntryRef() : EntryRef{ &of, uint32_t(entry) };
+}
+
+const Class *Image::find_class(const std::string &p_name) const {
+	const auto found = classes.find(p_name);
+	return found == classes.end() ? nullptr : found->second;
+}
+
+const Place *Image::place_of(const k::Loc &p_loc) const {
+	const std::string text = print_loc(source, p_loc);
+	const auto found = std::find_if(sites.begin(), sites.end(), [&](const Place &p_place) { return p_place.text == text; });
+	return found == sites.end() ? nullptr : &*found;
+}
+
+std::unique_ptr<Loading> start_loading(Image &r_image, Host &p_host, std::set<std::string> &r_slots, const std::vector<uint8_t> &p_lines, LoadError &r_error) {
+	std::unique_ptr<Loader> loader = std::make_unique<Loader>(r_image, p_host, r_slots, r_error);
+	loader->lines.read(p_lines.data(), p_lines.size(), r_image.source.header.body_hash); // Without it an error has no line.
+	return loader;
 }
 
 } // namespace petrichor::exec

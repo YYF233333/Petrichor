@@ -259,11 +259,10 @@ def way (i : TyId) : Way :=
   | .ref t => .lend t
   | t => .take t
 
-def ofContract (name : String) (pres : List Pre) : Option Sig := do
-  let c ← cx.p.contractOf name
+def ofContract (c : Contract) : Option Sig := do
   if c.final then none
   return { args := c.inputs.toList.map cx.way, result := c.outputs.toList.map cx.t, ends := true, yields := true
-           checks := (pres ++ c.pres).map (·.fault), faults := c.exits.any (·.kind == .fault)
+           checks := (cx.p.callPresOf c).map (·.fault), faults := c.exits.any (·.kind == .fault)
            stops := c.exits.any (·.kind == .stop), enters := some c.ctxs }
 
 /-- What an operation wants and gives, for the ones whose result does not depend on more
@@ -306,15 +305,11 @@ def sig (o : Op) (n : Nat) : Option Sig :=
              result := normal.map cx.t, ends := true, yields := r.yields
              checks := r.pres.map (·.fault), faults := r.replies.any (·.kind == .fault)
              stops := r.replies.any (·.kind == .stop), raises := !r.replies.any (·.kind == .normal) }
-  | .direct f => do
-    let name ← cx.entries[f.toNat]?
-    cx.ofContract name (cx.p.callPresOf (← cx.p.contractOf name))
-  | .via c => do
-    let c ← cx.p.contracts[c.toNat]?
-    cx.ofContract c.name (cx.p.callPresOf c)
+  | .direct f => do cx.ofContract (← cx.p.contractOf (← cx.entries[f.toNat]?))
+  | .via c => do cx.ofContract (← cx.p.contracts[c.toNat]?)
   | .inst i => do
     let i ← cx.p.insts[i.toNat]?
-    let s ← cx.ofContract i.name (cx.p.callPresOf (← cx.p.contractOf i.name))
+    let s ← cx.ofContract (← cx.p.contractOf i.name)
     return { s with args := i.inputs.toList.map cx.way, result := i.outputs.toList.map cx.t }
   | .rep t => some { args := List.replicate n .any, result := [.id (cx.p.tyIdOf (.named "Type" #[t]))] }
   | .make .. | .field .. | .borrow | .view _ | .value => none

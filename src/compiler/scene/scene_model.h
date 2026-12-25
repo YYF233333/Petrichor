@@ -135,6 +135,7 @@ struct Node {
 	uint32_t instance = NONE; // ext_resource id of the instanced scene; for the root, the inherited base scene
 	uint32_t instance_placeholder = NONE; // a path, for an instance placeholder
 	uint32_t owner_path = NONE; // as `parent_path`; usually none, for the root
+	std::vector<int32_t> owner_id_path; // as `parent_id_path`
 	ScriptSetting script_setting = ScriptSetting::Inherited;
 	uint32_t script = NONE; // the value (ExtResource or SubResource) when Set
 	std::vector<uint32_t> groups; // into strings
@@ -150,6 +151,7 @@ struct Node {
 
 struct Connection {
 	uint32_t signal = NONE, from = NONE, to = NONE, method = NONE; // into strings; paths as written
+	std::vector<int32_t> from_id_path, to_id_path; // as Node::parent_id_path
 	uint32_t flags = 0;
 	std::vector<uint32_t> binds; // into values
 	int32_t unbinds = 0;

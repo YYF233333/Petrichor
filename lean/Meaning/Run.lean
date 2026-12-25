@@ -138,7 +138,7 @@ def Env.setup (E : Env) (loc : At) (of : DeclId) : M Unit := do
 
 /-- §4.2.2.2a §4.2.2.2b §6.1.2.2g2 The object that a member is asked of, which has to have the script that the reference is for. One that was freed has none. -/
 def bound (loc : At) (v : Value) : M Nat := do
-  let .bound _ b := v | later "a reference without a script"
+  let .bound _ b _ := v | later "a reference without a script"
   let some n := World.object? v | later "no object"
   if b == 0 || ((← world).objects[n]?).all (·.binding != b) then fault "BindingTerminated" loc
   return n

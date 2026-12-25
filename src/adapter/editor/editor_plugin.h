@@ -45,8 +45,8 @@ public:
 	void _enter_tree() override;
 	void _exit_tree() override;
 	// Before the editor runs the project (and with --build-solutions), writes every script's
-	// artifact to artifact_path(). With any error, it reports each and the run does not
-	// start.
+	// artifact to artifact_path(), and reports each error. The run does not start if a script
+	// has one, nor does the command succeed if a scene has (write_artifacts).
 	bool _build() override;
 };
 

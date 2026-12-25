@@ -40,6 +40,7 @@ struct Draft {
 	bool tagged = false;
 	bool spare = false;
 	bool holds = false;
+	bool scripts = false; // A class or interface of a script, which each domain has of its own.
 	std::vector<TyId> args;
 	TyId inner = NO_TYPE;
 	TyId as = NO_TYPE; // A borrow &A: A, whose values it shares.
@@ -181,6 +182,14 @@ public:
 		return c && (n->args.empty() || n->args.size() == c->params.size()) ? c : nullptr;
 	}
 
+	// Whether the type names an interface, alike.
+	bool is_interface(TyId p_type) const {
+		const TyNode::Named *n = named(p_type);
+		const auto d = n ? decls.find(source.str(n->name)) : decls.end();
+		const TypeDecl::Iface *i = d == decls.end() ? nullptr : d->second->if_is<TypeDecl::Iface>();
+		return i && (n->args.empty() || n->args.size() == i->params.size());
+	}
+
 	// The type with `p_args` for the parameters `p_params`, as the type table
 	// has it, else NO_TYPE (CoreK.Program.subst).
 	TyId subst(TyId p_type, const std::vector<Str> &p_params, const std::vector<TyId> &p_args) const {
@@ -279,7 +288,7 @@ public:
 				if (name == "Type" && x.args.size() == 1) {
 					return plain(ValueKind::TYPE, width::TYPE);
 				}
-				if (name == "Unowned" && x.args.size() == 1 && class_of(x.args[0])) {
+				if (name == "Unowned" && x.args.size() == 1 && (class_of(x.args[0]) || is_interface(x.args[0]))) {
 					f.like = x.args[0];
 					return f;
 				}
@@ -320,7 +329,15 @@ public:
 				if (const TypeDecl::Cls *c = class_of(t)) {
 					f.spare = true;
 					f.holds = class_holds(name);
+					f.scripts = c->bound;
 					return c->bound ? plain(ValueKind::BINDING, width::BINDING) : plain(ValueKind::OBJECT, width::OBJECT);
+				}
+				if (is_interface(t)) {
+					// Its object may be RefCounted (spec §8.2.1).
+					f.spare = true;
+					f.holds = true;
+					f.scripts = true;
+					return plain(ValueKind::BINDING, width::BINDING);
 				}
 				const auto d = decls.find(name);
 				if (d == decls.end()) {
@@ -513,15 +530,16 @@ public:
 // itself through its arguments (a struct with an Array of itself), so the
 // types that lead to each other are keyed together: each by all that it leads
 // to among them, and by the records of what it leads to outside.
-class Linker {
+class Recorder {
 public:
 	const Maker &m;
 	const std::vector<std::string> &texts;
+	const uint32_t domain;
 	TypeRecords &records;
 	std::vector<const TypeRecord *> found;
 
-	Linker(const Maker &p_maker, const std::vector<std::string> &p_texts, TypeRecords &p_records) :
-			m(p_maker), texts(p_texts), records(p_records), found(p_maker.drafts.size()) {}
+	Recorder(const Maker &p_maker, const std::vector<std::string> &p_texts, uint32_t p_domain, TypeRecords &p_records) :
+			m(p_maker), texts(p_texts), domain(p_domain), records(p_records), found(p_maker.drafts.size()) {}
 
 	// A borrow is what it borrows.
 	TyId shared(TyId t) const {
@@ -631,7 +649,7 @@ private:
 			const Draft &d = m.drafts[seen[i]];
 			put(texts[seen[i]]);
 			put(d.name);
-			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.spare), uint64_t(d.holds), uint64_t(d.args.size()), uint64_t(d.cases.size()) }) {
+			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.spare), uint64_t(d.holds), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
 				put_number(x);
 			}
 			for (const Draft::Arm &c : d.cases) {
@@ -721,7 +739,7 @@ const Case *TypeRecord::find(const std::string &p_tag) const {
 	return nullptr;
 }
 
-bool make_forms(const Artifact &p_source, TypeRecords &p_records, std::vector<Form> &r_forms, std::string &r_error) {
+bool make_forms(const Artifact &p_source, uint32_t p_domain, TypeRecords &p_records, std::vector<Form> &r_forms, std::string &r_error) {
 	const std::vector<TyNode> &types = p_source.program.types;
 	for (TyId t = 0; t < types.size(); t++) {
 		TyNode node = types[t];
@@ -749,17 +767,17 @@ bool make_forms(const Artifact &p_source, TypeRecords &p_records, std::vector<Fo
 			d.why = Form::WIDE;
 		}
 	}
-	Linker linker(maker, texts, p_records);
-	linker.link();
+	Recorder recorder(maker, texts, p_domain, p_records);
+	recorder.link();
 	r_forms.assign(types.size(), {});
 	for (TyId t = 0; t < types.size(); t++) {
 		const Draft &d = maker.drafts[t];
 		Form &f = r_forms[t];
-		f.record = linker.found[t];
+		f.record = recorder.found[t];
 		f.inner = d.inner;
 		f.missing = d.missing;
 		f.why = d.why;
-		for (const Draft::Arm &c : maker.drafts[linker.shared(t)].cases) {
+		for (const Draft::Arm &c : maker.drafts[recorder.shared(t)].cases) {
 			f.parts.emplace_back();
 			for (const Draft::Item &part : c.parts) {
 				f.parts.back().push_back(part.type);

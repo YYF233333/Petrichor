@@ -294,6 +294,12 @@ struct Printer {
 		return "";
 	}
 
+	// showDecl
+	std::string decl(const DeclInfo &d) const {
+		const char *form = d.form == DeclForm::CONCRETE ? " concrete" : (d.form == DeclForm::ABSTRACT ? " abstract" : " interface");
+		return "decl " + s(d.name) + form + (d.outer ? " in " + s(*d.outer) : "") + (d.required.empty() ? "" : " required [" + names(d.required) + "]") + " at " + quote(s(d.print));
+	}
+
 	std::string storage(const Storage &st) const {
 		std::string out = "storage " + s(st.name) + type_args(st.targs) + "(" + types(st.locators) + "): " + ty(st.content);
 		out += st.access == Access::READ ? " ro" : "";
@@ -322,6 +328,25 @@ struct Printer {
 		return out + " }";
 	}
 
+	std::string contract(const Contract &c) const {
+		std::string out = "contract " + s(c.name) + type_params(c.type_params) + "(" + types(c.inputs) + ") -> (" + types(c.outputs) + ")";
+		if (c.ctxs.size() == 1) {
+			out += c.ctxs[0] == ExecCtx::SYNC ? " ctx sync" : " ctx run";
+		}
+		out += c.final ? " final" : "";
+		out += c.slot ? " slot" : "";
+		if (c.delta) {
+			out += *c.delta ? " delta 1" : " delta 0";
+		}
+		out += c.version ? " version " + s(*c.version) : "";
+		out += pres(c.pres);
+		out += " {";
+		for (const ExitSpec &x : c.exits) {
+			out += x.kind == ExitKind::OK ? " ok" : (x.kind == ExitKind::FAULT ? " fault" : " stop");
+		}
+		return out + " }";
+	}
+
 	std::string call_key() const {
 		return a.program.call_pres.empty() ? "" : "call direct" + pres(a.program.call_pres);
 	}
@@ -332,12 +357,15 @@ struct Printer {
 
 	std::string program() const {
 		const Program &p = a.program;
-		std::string out;
+		std::string out = p.home ? "home " + quote(s(p.home->path)) + " " + s(p.home->root) + "\n" : "";
 		for (const UnitRef &u : p.units) {
 			out += "unit " + quote(s(u.name)) + " at " + quote(s(u.print)) + " [" + names(u.names) + "]\n";
 		}
 		for (const TypeDecl &d : p.type_decls) {
 			out += type_decl(d) + "\n";
+		}
+		for (const DeclInfo &d : p.decls) {
+			out += decl(d) + "\n";
 		}
 		for (const PrimDecl &q : p.prims) {
 			out += prim(q) + "\n";
@@ -350,28 +378,16 @@ struct Printer {
 		}
 		out += call_key().empty() ? "" : call_key() + "\n";
 		for (const Contract &c : p.contracts) {
-			out += "contract " + s(c.name) + type_params(c.type_params) + "(" + types(c.inputs) + ") -> (" + types(c.outputs) + ")";
-			if (c.ctxs.size() == 1) {
-				out += c.ctxs[0] == ExecCtx::SYNC ? " ctx sync" : " ctx run";
-			}
-			out += c.final ? " final" : "";
-			out += c.slot ? " slot" : "";
-			if (c.delta) {
-				out += *c.delta ? " delta 1" : " delta 0";
-			}
-			out += c.version ? " version " + s(*c.version) : "";
-			out += pres(c.pres);
-			out += " {";
-			for (const ExitSpec &x : c.exits) {
-				out += x.kind == ExitKind::OK ? " ok" : (x.kind == ExitKind::FAULT ? " fault" : " stop");
-			}
-			out += " }\n";
+			out += contract(c) + "\n";
 		}
 		for (const Inst &i : p.insts) {
 			out += "inst " + s(i.name) + type_args(i.targs) + "(" + types(i.inputs) + ") -> (" + types(i.outputs) + ")\n";
 		}
 		for (const Impl &i : p.impls) {
 			out += "impl " + s(i.owner) + ": " + s(i.key) + " = " + s(i.entry) + "\n";
+		}
+		for (const HostProperty &x : p.properties) {
+			out += "property " + s(x.owner) + ": " + quote(s(x.name)) + " " + index_list({ x.usage, x.hint }) + " " + quote(s(x.text)) + "\n";
 		}
 		for (const Entry &e : p.entries) {
 			const auto v = [&](VarId x) { return var(e.vars, x); };
@@ -512,6 +528,18 @@ std::vector<std::string> print_types(const Artifact &p_artifact, size_t p_max) {
 
 std::string print_loc(const Artifact &p_artifact, const Loc &p_loc) {
 	return Printer{ p_artifact }.loc(p_loc);
+}
+
+std::string print_type_decl(const Artifact &p_artifact, uint32_t p_decl) {
+	return Printer{ p_artifact }.type_decl(p_artifact.program.type_decls[p_decl]);
+}
+
+std::string print_decl(const Artifact &p_artifact, uint32_t p_decl) {
+	return Printer{ p_artifact }.decl(p_artifact.program.decls[p_decl]);
+}
+
+std::string print_contract(const Artifact &p_artifact, uint32_t p_contract) {
+	return Printer{ p_artifact }.contract(p_artifact.program.contracts[p_contract]);
 }
 
 std::string print_prim(const Artifact &p_artifact, uint32_t p_prim) {

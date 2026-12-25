@@ -1,13 +1,16 @@
 #include "exec/function.h"
 
+#include "exec/domain.h"
+
 #include <algorithm>
 
 namespace petrichor::exec {
 
 Slot make_function(const FunctionSite &p_site, const Slot *p_bound) {
 	Function *f = new Function;
-	f->image = p_site.image->shared_from_this();
+	f->image = p_site.image->hold();
 	f->site = &p_site;
+	f->target = p_site.slot ? dispatched(*p_site.image, p_site.slot, { p_bound[0], p_bound[1] }) : p_site.target;
 	size_t width = 0;
 	for (const TypeRecord *type : p_site.bound) {
 		width += type->width;
@@ -43,7 +46,7 @@ void drop_function(const TypeRecord &, Slot *p_value) {
 
 bool same_function(Slot p_a, Slot p_b) {
 	const Function &a = function_of(p_a), &b = function_of(p_b);
-	return &a == &b || (a.site->kind != FunctionSite::CLOSURE && a.site->kind == b.site->kind && a.image == b.image && a.site->entry == b.site->entry && a.bound == b.bound);
+	return &a == &b || (a.site->kind != FunctionSite::CLOSURE && a.site->kind == b.site->kind && a.target == b.target && a.bound == b.bound);
 }
 
 uint64_t hash_function(Slot p_value) {
@@ -51,7 +54,7 @@ uint64_t hash_function(Slot p_value) {
 	if (f.site->kind == FunctionSite::CLOSURE) {
 		return p_value;
 	}
-	uint64_t hash = uint64_t(uintptr_t(f.image.get())) + f.site->entry;
+	uint64_t hash = uint64_t(uintptr_t(f.target.image)) + f.target.entry;
 	for (Slot slot : f.bound) {
 		hash = (hash ^ slot) * 0x100000001b3; // FNV-1a's prime.
 	}
@@ -65,7 +68,8 @@ const BindingRef *receiver_of(Slot p_function) {
 
 Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args) {
 	const Function &f = function_of(p_function);
-	const EntryInfo &entry = f.image->entry(f.site->entry);
+	const std::shared_ptr<const Image> image = f.target.image->hold();
+	const EntryInfo &entry = f.target.info();
 	std::vector<Slot> args(p_args, p_args + width::CTX);
 	args.insert(args.end(), f.bound.begin(), f.bound.end());
 	const Slot *given = p_args + width::CTX;
@@ -73,7 +77,7 @@ Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args) {
 		args.insert(args.end(), given, given + entry.param_widths[i]);
 		given += entry.param_widths[i];
 	}
-	return run_sync(p_thread, *f.image, f.site->entry, args.data());
+	return run_sync(p_thread, *image, f.target.entry, args.data());
 }
 
 } // namespace petrichor::exec

@@ -85,9 +85,9 @@ Project::Check Project::check(std::shared_ptr<const snapshot::Snapshot> p_snapsh
 	return { worker_.post(std::move(job), p_urgency), found };
 }
 
-Project::Build Project::build(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::vector<front::Source> p_sources, bool p_debug) {
-	const auto found = std::make_shared<std::vector<front::Compiled>>();
-	front::Job job = [this, snapshot = std::move(p_snapshot), sources = std::move(p_sources), p_debug, found](front::Bench &r_bench) -> Ended {
+Project::Build Project::build(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::vector<front::Source> p_sources, std::optional<front::World> p_world, bool p_debug) {
+	const auto found = std::make_shared<front::BuildAnswer>();
+	front::Job job = [this, snapshot = std::move(p_snapshot), sources = std::move(p_sources), world = std::move(p_world), p_debug, found](front::Bench &r_bench) -> Ended {
 		if (sources.empty()) {
 			return front::Done{};
 		}
@@ -97,7 +97,7 @@ Project::Build Project::build(std::shared_ptr<const snapshot::Snapshot> p_snapsh
 		const engine::HostFacts *before = state_ ? state_->facts().parts().host.get() : build_host_.get();
 		build_host_ = std::make_shared<const engine::HostFacts>(tables_, snapshot, inputs_, engine::ForeignScripts::Named(), before, 1);
 		front::wire::Bytes answer;
-		Ended ended = front::run_build(front_, front::BuildFacts(tables_, *snapshot, build_host_), front::build_input(p_debug, sources), r_bench.stop, answer);
+		Ended ended = front::run_build(front_, front::BuildFacts(tables_, *snapshot, build_host_), front::build_input(p_debug, sources, world ? &*world : nullptr, snapshot->engine()), r_bench.stop, answer);
 		if (!std::holds_alternative<front::Done>(ended)) {
 			return ended;
 		}

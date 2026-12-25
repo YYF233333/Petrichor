@@ -31,22 +31,22 @@
 2.1.1.2 | class_name | - | - | static | -
 2.1.1.3 | extends a script class, of this or another file | type declaration; unit row for the other file | units, baseArgs | form | child.e
 2.1.1.4 | inner class | another class of the same program | - | row | child.e
-2.1.1.5 | abstract class and method | a slot without an impl row | contract ... slot, impl | form | dispatch.e
+2.1.1.5 | abstract class and method | a slot without an impl row | contract ... slot, impl | runs | dispatch.e
 2.1.1.6 | generic class; refusal to create one from a scene | type C[X]; the adapter refuses | Type[X], object.new | form | static-generic.e
 2.1.2.1 | struct, its methods and default expressions | record type; entries; one entry per default | record, impl default.x | form | struct.e
 2.1.2.2 | S(x = e1) | let the written fields in order, direct the missing defaults, make | make, impl default.x | form | struct.e
 2.1.2.3 | struct method's self | input &S, or S where it carries no holding | &A | form | struct.e
 2.1.2.4 | types without a finite value | - | - | static | -
-2.1.3.1 | interface with methods, properties, signals | type I = interface; a slot for each method, getter, setter and signal | interface, contract ... slot | form | dispatch.e
+2.1.3.1 | interface with methods, properties, signals | type I = interface; a slot for each method, getter, setter and signal | interface, contract ... slot | runs | dispatch.e
 2.1.3.2 | several parents | - | interface extends [...] | form | -
-2.1.3.3 | implements several interfaces | one impl row for each requirement | implements [...], impl | form | dispatch.e
+2.1.3.3 | implements several interfaces | one impl row for each requirement | implements [...], impl | runs | dispatch.e
 2.1.4.1 | enum without payloads; E as a dictionary | make E TAG; load of a constant | enum, make, static.script.C.k | form | enum-closed.e
 2.1.4.1 | cases with one number are one value | make and case by the first name of the number | enum, make, enum.int, enum.of | form | enum-alias.e
 2.1.4.2 | enum with payloads | make E Tag(parts) | sum with field names, make | form | match.e
 2.2.1 | unique names | - | - | static | -
 2.2.2 | _init, _static_init, override rules | entries | - | runs | body-counter.e
 2.2.3 | default initial values; @late | swapIn of the default; the slot left Empty | member.script.C.s, array.new, packed.new, dict.new, make | row | construct.e
-2.2.4 | get and set | direct or dispatch of the accessor's entry; its own body uses load and swapIn | contract ... slot, member.script.C.s | form | shared-copy.e
+2.2.4 | get and set | direct or dispatch of the accessor's entry; its own body uses load and swapIn | contract ... slot, member.script.C.s | runs | shared-copy.e
 2.3.1 | declaration order | - | - | static | -
 2.3.2 | shadowing | names stay unique in an entry | - | static | -
 2.3.3 | name lookup | the operation chosen | - | static | -
@@ -64,16 +64,16 @@
 2.5 | annotations | the adapter's tables; the entries they open | - | outside | -
 2.6.1 | the kinds of types | the type nodes of CoreK/Syntax.lean | TyNode | form | -
 2.6.2.1 | type equality | ids of one hash-consed table | TyNode | runs | -
-2.6.2.2 | nominal subtypes | view T | class extends, implements, interface | form | dispatch.e
+2.6.2.2 | nominal subtypes | view T | class extends, implements, interface | runs | dispatch.e
 2.6.2.3 | upcast under T?, Result, Task, Settled | view T; the slots and the task stay as they are | view at any type | form | upcast-task.e
 2.6.2.3 | upcast to Object or an interface: what the holding becomes | view T; the result carries a holding | value.drop | form | upcast-held.e
 2.6.2.3 | upcast between Node and Object at a call: the holding on nothing | value | view at any type | form | upcast-mixed.e
 2.6.2.3 | upcast of a function | view T; the function stays the same one | view at any type | form | upcast.e
 2.6.3.1 | a function called at a type that allows other numbers of arguments | value; the call regroups the arguments | value | form | regroup.e
-2.6.3.1 | F in place of G at a slot, with more optional parameters | dispatch; the call regroups the arguments | impl | form | dispatch.e
+2.6.3.1 | F in place of G at a slot, with more optional parameters | dispatch of an entry that the class has for it, which regroups the arguments and calls F | impl | runs | dispatch.e
 2.6.3.2 | override | impl row for the slot | impl | form | child.e
 2.6.3.3 | super(...), super.m(...) | direct of the base's entry | units | form | child.e
-2.6.3.4 | interface property and signal | slots for getter, setter, signal | contract ... slot | form | shared-copy.e
+2.6.3.4 | interface property and signal | slots for getter, setter, signal | contract ... slot | runs | shared-copy.e
 2.7.1.1 | where type parameters stand | contract f[X], type C[X] | typeParams | form | generic.e
 2.7.1.2 | bounds and capabilities | contract f[X: A & B] | bounds | form | library.e
 2.7.1.3 | lookup of the preset names | - | - | static | -
@@ -145,7 +145,7 @@
 3.5.4.2 | inference: returns first | - | - | static | -
 3.5.4.3 | inference: groups | - | - | static | -
 3.5.5.1 | writing a field through its parents | field, make at each level, then replace or swapIn | field, make | form | struct.e
-3.5.5.2 | changing a property in place | load the policy, then one of two paths | rt.shares.script.C.self.p.get | form | shared-copy.e
+3.5.5.2 | changing a property in place | load the policy, then one of two paths | rt.shares.script.C.self.p.get | runs | shared-copy.e
 3.5.5.3 | p op= rhs | rhs first, then load, the operation, swapIn | - | runs | body-counter.e
 3.6.1.1 | capabilities: NIL | - | - | static | -
 3.6.1.2 | capabilities: fixed point | - | - | static | -
@@ -196,7 +196,7 @@
 4.3.2.1 | right side first | let | - | runs | order.e
 4.3.2.2 | place in segments, late negative index | let of each index, then size, load, swapIn at one index | indexFrom, array.at, array.size | form | copy-path.e
 4.3.2.2 | d[k] op= rhs keeps the key it found | the frozen key from dict.lock | dict.lock, dict.at, dict.set | form | -
-4.3.2.3 | shared or copied property | Empty+container: Full where it was read, Empty where it is read later | rt.shares.script.C.self.p.get | form | shared-copy.e
+4.3.2.3 | shared or copied property | Empty+container: Full where it was read, Empty where it is read later | rt.shares.script.C.self.p.get | runs | shared-copy.e
 4.4.1 | integers and floats | primitives | wrapInt32, wrapUint8, float32 | form | -
 4.4.2 | equality, order, same key | ask, or a primitive for a scalar | value.eq, value.less, dict.key | form | -
 4.4.3.1 | equality on cyclic graphs | the request | value.eq | form | -

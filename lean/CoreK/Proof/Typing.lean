@@ -91,6 +91,49 @@ theorem viewVal_entries (t : TyId) (v : Value) : ({ p with entries := es } : Pro
 
 end
 
+/-! ## What stands above a class -/
+
+theorem above_go_seen : ∀ (k : Nat) (front seen : List String), ∀ m ∈ seen ++ front, m ∈ Program.above.go p k front seen
+  | 0, _, _, _, hm => hm
+  | k + 1, front, seen, m, hm => by
+    simp only [Program.above.go]
+    split
+    · exact hm
+    · exact above_go_seen k _ _ m (List.mem_append_left _ hm)
+
+theorem above_self (n : String) : n ∈ p.above n := above_go_seen _ _ _ n (by simp)
+
+/-- What is closed under `supers` and has `front` has all that the search finds from there. -/
+theorem above_go_sub {S : List String} (hS : ∀ m ∈ S, ∀ k ∈ p.supers m, k ∈ S) :
+    ∀ (k : Nat) (front seen : List String), (∀ m ∈ seen ++ front, m ∈ S) → ∀ m ∈ Program.above.go p k front seen, m ∈ S
+  | 0, _, _, h, m, hm => h m hm
+  | k + 1, front, seen, h, m, hm => by
+    simp only [Program.above.go] at hm
+    split at hm
+    · exact h m hm
+    · refine above_go_sub hS k _ _ (fun x hx => ?_) m hm
+      rcases List.mem_append.mp hx with hx | hx
+      · exact h x hx
+      · have := (List.mem_filter.mp hx).1
+        rw [List.mem_eraseDups] at this
+        obtain ⟨y, hy, hxy⟩ := List.mem_flatMap.mp this
+        exact hS y (h y (List.mem_append_right _ hy)) x hxy
+
+/-- What `checkAbove` verifies of the classes and interfaces of the program. -/
+structure AboveFacts (p : Program) : Prop where
+  closed : ∀ n, (p.isClass n || p.isIface n) = true → ∀ m ∈ p.above n, ∀ k ∈ p.supers m, k ∈ p.above n
+  look : ∀ n, (p.isClass n || p.isIface n) = true → ∀ m ∈ p.above n, (p.classRef n).viewOk (p.classRef m) = true
+
+theorem AboveFacts.trans (h : AboveFacts p) {n m k : String} (hn : (p.isClass n || p.isIface n) = true)
+    (hm : m ∈ p.above n) (hk : k ∈ p.above m) : k ∈ p.above n :=
+  above_go_sub (h.closed n hn) _ _ _ (by simpa using hm) k hk
+
+theorem className_name {t : TyId} {n : String} (h : p.className t = some n) : p.nameOf t = some n := by
+  unfold Program.className at h
+  split at h
+  · exact h
+  · cases h
+
 /-! ## Kinds and values -/
 
 theorem kindOf_noRef (h : p.types.size < noRef.toNat) : p.kindOf noRef = .other := by
@@ -162,7 +205,7 @@ theorem fits_of_ref {v : Value} {t a : TyId} (hk : p.kindOf t = .ref a ∨ p.kin
       cases v <;> simp [Program.Fits, Program.hasTy, deref_ref hk, hc, Value.ofKind] at h
 
 theorem hasTy_leaf {v : Value} {t : TyId} (hk : (p.kindOf t).isLeaf = true) :
-    p.hasTy v t = (v.ofKind (p.kindOf t) && p.countedOk v t) := by
+    p.hasTy v t = (v.ofKind (p.kindOf t) && p.objectOk v t) := by
   have hd := deref_leaf hk
   cases hk' : p.kindOf t with
   | cls r => cases r <;> cases v <;> simp [Program.hasTy, hd, hk', Value.ofKind, Value.ofRef]
@@ -176,13 +219,13 @@ theorem ofKind_of_fits {v : Value} {t : TyId} {k : Kind} (hk : p.kindOf t = k)
   exact h.1
 
 theorem hasTy_ofKind {v : Value} {t : TyId} (hb : (p.kindOf t).isLeaf = true)
-    (h : v.ofKind (p.kindOf t) = true) (hc : p.countedOk v t = true) : p.hasTy v t = true := by
+    (h : v.ofKind (p.kindOf t) = true) (hc : p.objectOk v t = true) : p.hasTy v t = true := by
   rw [hasTy_leaf hb, h, hc]; rfl
 
 /-- Of a kind that is no class, no value is an object. -/
-theorem countedOk_of_kind {v : Value} {k : Kind} (h : v.ofKind k = true) (hk : k.isCls = false) (t : TyId) :
-    p.countedOk v t = true := by
-  cases v <;> cases k <;> simp_all [Value.ofKind, Kind.isCls, Program.countedOk]
+theorem objectOk_of_kind {v : Value} {k : Kind} (h : v.ofKind k = true) (hk : k.isCls = false) (t : TyId) :
+    p.objectOk v t = true := by
+  cases v <;> cases k <;> simp_all [Value.ofKind, Kind.isCls, Program.objectOk]
 
 theorem sub_cls {a t : TyId} (hs : p.sub a t = true) :
     (p.kindOf a).isCls = true ∧ (p.kindOf t).isCls = true := by
@@ -193,21 +236,28 @@ theorem sub_cls {a t : TyId} (hs : p.sub a t = true) :
     split at hm <;> split at hn <;> simp_all
   · contradiction
 
-/-- How a view changes a reference (`SigmaFacts.sub_ref`): an object with a
-binding may lose it, and a task stays one. -/
-def Ref.viewOk : Ref → Ref → Bool
-  | .task, .task | .bound, .bound | .bound, .object | .object, .object => true
-  | _, _ => false
+/-- What is an object of type `a` is one of type `t`. -/
+abbrev Program.Up (p : Program) (a t : TyId) : Prop := ∀ o n, p.isOf o n a = true → p.isOf o n t = true
 
 /-- A view keeps the object, and the binding where `t`'s values carry one. -/
 theorem fits_view {v : Value} {a t : TyId} {ra rt : Ref} (ha : p.kindOf a = .cls ra) (ht : p.kindOf t = .cls rt)
-    (hr : ra.viewOk rt = true) (ho : p.owns t = true ∨ p.owns a = false) (h : p.Fits v a) :
+    (hr : ra.viewOk rt = true) (ho : p.owns t = true ∨ p.owns a = false) (up : p.Up a t) (h : p.Fits v a) :
     p.Fits (p.viewVal t v) t := by
   rw [Program.Fits, hasTy_leaf (by rw [ha]; rfl), ha, Bool.and_eq_true] at h
   obtain ⟨hv, hc⟩ := h
-  have hc' : p.countedOk (p.viewVal t v) t = true := by
+  have keep (o : UInt64) (h : (!isCounted o || p.owns a) = true) : (!isCounted o || p.owns t) = true := by
+    rcases ho with ho | ho <;> simp_all
+  have hc' : p.objectOk (p.viewVal t v) t = true := by
     unfold Program.viewVal
-    rcases ho with ho | ho <;> split <;> cases v <;> simp_all [Program.countedOk, Value.unbind]
+    cases v with
+    | obj o => split <;> exact keep o hc
+    | bound o b n =>
+      have hc := Bool.and_eq_true_iff.mp hc
+      split
+      · exact Bool.and_eq_true_iff.mpr ⟨keep o hc.1, up o n hc.2⟩
+      · exact keep o hc.1
+      · exact Bool.and_eq_true_iff.mpr ⟨keep o hc.1, up o n hc.2⟩
+    | _ => split <;> rfl
   refine hasTy_ofKind (by rw [ht]; rfl) ?_ hc'
   rw [ht]
   replace hv : v.ofRef ra = true := hv
@@ -246,7 +296,8 @@ theorem bareBox_kind {t : TyId} (h : (p.bareBox t).isSome = true) : p.kindOf t =
 theorem same_kind {a t : TyId} (h : p.same a t = true) :
     p.owns a = p.owns t ∧ (a = t ∧ p.simple t = true ∨ (p.kindOf a = .handle ∧ p.kindOf t = .handle) ∨
       ∃ b u, p.kindOf a = .sum [("None", []), ("Some", [b])] ∧ p.kindOf t = .sum [("None", []), ("Some", [u])] ∧
-        p.kindOf b = p.kindOf u ∧ (p.kindOf u).isLeaf = true ∧ p.owns b = p.owns u) := by
+        p.kindOf b = p.kindOf u ∧ (p.kindOf u).isLeaf = true ∧ p.owns b = p.owns u ∧
+        ((p.kindOf u).isCls = false ∨ p.sub b u = true)) := by
   have boxes {a t : TyId} (h : ((p.bareBox a).isSome && p.bareBox a == p.bareBox t) = true) :
       p.kindOf a = .handle ∧ p.kindOf t = .handle := by
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -264,9 +315,9 @@ theorem same_kind {a t : TyId} (h : p.same a t = true) :
       refine ⟨b, u, by simp [Program.kindOf, ha], by simp [Program.kindOf, ht], ?_⟩
       rcases (Bool.or_eq_true _ _).mp h.2 with h' | h'
       · obtain ⟨kb, ku⟩ := boxes h'
-        exact ⟨kb.trans ku.symm, by rw [ku]; rfl, h.1⟩
+        exact ⟨kb.trans ku.symm, by rw [ku]; rfl, h.1, .inl (by rw [ku]; rfl)⟩
       · simp only [Bool.and_eq_true, beq_iff_eq] at h'
-        refine ⟨h'.2, ?_, h.1⟩
+        refine ⟨h'.2, ?_, h.1, .inr h'.1⟩
         have := (sub_cls h'.1).2
         cases e : p.kindOf u <;> simp_all [Kind.isCls, Kind.isLeaf]
     · cases h
@@ -285,18 +336,26 @@ theorem simple_lent {t : TyId} (h : p.simple t = true) : p.lent t = false := by
   cases hk : p.kindOf t <;> simp_all [Program.simple, Program.lent, Program.borrowish]
 
 theorem fits_leaf_kind {v : Value} {b u : TyId} (hk : p.kindOf b = p.kindOf u) (hl : (p.kindOf u).isLeaf = true)
-    (ho : p.owns b = p.owns u) (h : p.hasTy v b = true) : p.hasTy v u = true := by
+    (ho : p.owns b = p.owns u) (up : (p.kindOf u).isCls = false ∨ p.Up b u) (h : p.hasTy v b = true) :
+    p.hasTy v u = true := by
   rw [hasTy_leaf (hk ▸ hl), hk, Bool.and_eq_true] at h
   refine hasTy_ofKind hl h.1 ?_
+  rcases up with up | up
+  · exact objectOk_of_kind h.1 up u
   have := h.2
-  unfold Program.countedOk at this ⊢
-  split <;> simp_all
+  cases v with
+  | obj o => rw [Program.objectOk, ho] at this; exact this
+  | bound o b n =>
+    rw [Program.objectOk, ho, Bool.and_eq_true] at this
+    exact Bool.and_eq_true_iff.mpr ⟨this.1, up o n this.2⟩
+  | _ => rfl
 
 /-- A value of a type is one of the same type under another name. -/
-theorem fits_same {v : Value} {a t : TyId} (h : p.same a t = true) (hv : p.Fits v a) : p.Fits v t := by
-  obtain ⟨ho, ⟨rfl, -⟩ | ⟨ka, kt⟩ | ⟨b, u, ka, kt, hk, hl, hb⟩⟩ := same_kind h
+theorem fits_same {v : Value} {a t : TyId} (up : ∀ {b u}, p.sub b u = true → p.Up b u) (h : p.same a t = true)
+    (hv : p.Fits v a) : p.Fits v t := by
+  obtain ⟨ho, ⟨rfl, -⟩ | ⟨ka, kt⟩ | ⟨b, u, ka, kt, hk, hl, hb, hu⟩⟩ := same_kind h
   · exact hv
-  · exact fits_leaf_kind (ka.trans kt.symm) (by rw [kt]; rfl) ho hv
+  · exact fits_leaf_kind (ka.trans kt.symm) (by rw [kt]; rfl) ho (.inl (by rw [kt]; rfl)) hv
   · have da : p.deref a = a := deref_self fun c => by simp [ka]
     have dt : p.deref t = t := deref_self fun c => by simp [kt]
     unfold Program.Fits at hv ⊢
@@ -310,7 +369,7 @@ theorem fits_same {v : Value} {a t : TyId} (h : p.same a t = true) (hv : p.Fits 
       | true =>
         simp only [List.lookup, h0, h1] at hv ⊢
         cases w <;> simp only [Program.hasTyAll, Bool.false_eq_true, Bool.and_eq_true] at hv ⊢
-        exact ⟨fits_leaf_kind hk hl hb hv.1, hv.2⟩
+        exact ⟨fits_leaf_kind hk hl hb (hu.imp id up) hv.1, hv.2⟩
 
 /-- The result of a `view` that is no class's is the operand. -/
 theorem viewVal_same {a t : TyId} {v : Value} (h : p.same a (p.deref t) = true) : p.viewVal t v = v := by
@@ -321,12 +380,12 @@ theorem viewVal_same {a t : TyId} {v : Value} (h : p.same a (p.deref t) = true) 
 /-- A view as an `Unowned` of a class is one as the class. -/
 theorem fits_view_unowned {v : Value} {t a c : TyId} {ra rc : Ref} (ht : p.kindOf t = .unowned c)
     (ha : p.kindOf a = .cls ra) (hc : p.kindOf c = .cls rc) (hr : ra.viewOk rc = true) (ho : p.owns c = true)
-    (h : p.Fits v a) : p.Fits (p.viewVal t v) t := by
+    (up : p.Up a c) (h : p.Fits v a) : p.Fits (p.viewVal t v) t := by
   have hb : p.deref c = c := deref_leaf (by rw [hc]; rfl)
   have same : p.viewVal t v = p.viewVal c v := by
     simp only [Program.viewVal, deref_ref (.inr ht), hb]
   rw [Program.Fits, same, hasTy_ref (.inr ht) hb]
-  exact fits_view ha hc hr (.inl ho) h
+  exact fits_view ha hc hr (.inl ho) up h
 
 theorem fits_deref {v : Value} {t : TyId} (hb : p.deref (p.deref t) = p.deref t) (h : p.Fits v t) :
     p.Fits v (p.deref t) := by
@@ -344,7 +403,7 @@ theorem fits_empty {t a : TyId} (hk : p.kindOf t = .opt a) : p.Fits .empty t := 
 /-- A value of a kind that is no class has the types of that kind. -/
 theorem fits_plain {v : Value} {t : TyId} {k : Kind} (hk : p.kindOf t = k) (h : v.ofKind k = true)
     (hb : k.isLeaf = true) (hc : k.isCls = false) : p.Fits v t :=
-  hasTy_ofKind (hk ▸ hb) (hk ▸ h) (countedOk_of_kind h hc t)
+  hasTy_ofKind (hk ▸ hb) (hk ▸ h) (objectOk_of_kind h hc t)
 
 theorem subsetTy_of_plain {t : TyId} (h : p.plainTy t = true) : p.subsetTy t = true := by
   unfold Program.subsetTy
@@ -378,7 +437,7 @@ theorem Lit.fits_value {l : Lit} {k : Kind} (h : l.fits k = true) :
 theorem fits_lit {l : Lit} {t : TyId} (h : l.fits (p.kindOf t) = true) :
     ∃ v, l.value = some v ∧ p.Fits v t := by
   obtain ⟨v, hv, hk, hb, hc⟩ := Lit.fits_value h
-  exact ⟨v, hv, hasTy_ofKind hb hk (countedOk_of_kind hk hc t)⟩
+  exact ⟨v, hv, hasTy_ofKind hb hk (objectOk_of_kind hk hc t)⟩
 
 /-! ## Products -/
 
@@ -529,7 +588,7 @@ private theorem free (hs : PartFacts p) (v : Value) :
   have none {w : Value} (h : ∀ ts, p.hasTyAll w ts = false) (ts) (ht : p.hasTyAll w ts = true) : w.tokens = [] := by
     rw [h ts] at ht; cases ht
   have leaf {w : Value} {t : TyId} (hv : (∃ k s, w = .text k s) ∨ (∃ n, w = .handle n) ∨ ∃ u, w = .variant u)
-      (h : w.ofKind (p.kindOf (p.deref t)) && p.countedOk w (p.deref t) = true) (hb : p.lent t = false)
+      (h : w.ofKind (p.kindOf (p.deref t)) && p.objectOk w (p.deref t) = true) (hb : p.lent t = false)
       (ho : p.owns t = false) : w.tokens = [] := by
     rw [deref_of_plain hb, Bool.and_eq_true] at h
     rw [owns_of_leaf (ownLeaf_of_form h.1 hv)] at ho; cases ho
@@ -577,9 +636,11 @@ private theorem free (hs : PartFacts p) (v : Value) :
         exact both h.1 h.2 ht
   | obj o | bound o =>
     refine ⟨fun t h hb ho => ?_, fun ts ht _ => none (fun _ => rfl) ts ht⟩
-    simp only [Program.Fits, Program.hasTy, deref_of_plain hb, Bool.and_eq_true, Program.countedOk, ho,
-      Bool.or_false, Bool.not_eq_true'] at h
-    simp [Value.tokens, h.2]
+    have hc : isCounted o = false := by
+      simp only [Program.Fits, Program.hasTy, deref_of_plain hb, Bool.and_eq_true, Program.objectOk, ho,
+        Bool.or_false, Bool.not_eq_true'] at h
+      first | exact h.2 | exact h.2.1
+    simp [Value.tokens, hc]
   | text | handle | variant => exact ⟨fun t h => leaf (by simp) h, fun ts ht _ => none (fun _ => rfl) ts ht⟩
   | seg w =>
     refine ⟨fun t h hb ho => ?_, fun ts ht _ => none (fun _ => rfl) ts ht⟩

@@ -242,14 +242,17 @@ def codesOf (r : Raw) : List (Role × Raw) :=
 
 /-! ## Its trees -/
 
-/-- The code of a body, counted from its root. -/
-def treeOf (r : Raw) : (role : Role) → Option role.Tree
-  | .func | .getter => Stmt.partOfRaw? r.alone
-  | .setter => match Syntax.Accessor.ofRaw? r.alone with
+/-- The code of a body, with the numbers that `r` has. -/
+def treeFrom (r : Raw) : (role : Role) → Option role.Tree
+  | .func | .getter => Stmt.partOfRaw? r
+  | .setter => match Syntax.Accessor.ofRaw? r with
     | some (.setter _ params body) => some (params, body)
     | _ => none
-  | .init | .default _ => Expr.ofRaw? r.alone
-  | .annotation _ => Annotation.ofRaw? r.alone
+  | .init | .default _ => Expr.ofRaw? r
+  | .annotation _ => Annotation.ofRaw? r
+
+/-- The same, counted from its root. -/
+def treeOf (r : Raw) (role : Role) : Option role.Tree := treeFrom r.alone role
 
 /-- The head of the declaration whose tree is `r`, which counts from its root. -/
 def headOf (r : Raw) : Option Head := do

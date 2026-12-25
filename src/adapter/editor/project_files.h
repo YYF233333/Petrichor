@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace petrichor {
 
@@ -20,8 +21,9 @@ struct FileStat {
 
 // The project's files by res:// path, as the editor's file system sees them:
 // without hidden entries, other projects and directories with a .gdignore
-// file. It calls nothing of the engine, so a thread may walk them.
-std::map<std::string, FileStat> walk_project(const std::string &p_root);
+// file. It calls nothing of the engine, so a thread may walk them. What it passes over goes to
+// `r_skipped`, a directory with a "/" at its end: a file in there can be loaded all the same.
+std::map<std::string, FileStat> walk_project(const std::string &p_root, std::vector<std::string> *r_skipped = nullptr);
 // The project's directory in UTF-8, with a "/" at its end, for walk_project().
 std::string project_directory();
 // Of the file at a path of the engine's; nullopt if there is none.

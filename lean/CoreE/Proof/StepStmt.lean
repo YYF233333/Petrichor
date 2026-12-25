@@ -67,7 +67,7 @@ theorem impl_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     | prim hq hrt hx hT himpl =>
       rw [hc] at hq; cases hq
       exact ⟨_, _, rfl, hrt, hx, hT, himpl⟩
-    | _ => simp_all
+    | _ => simp_all [EProgram.callOf]
   | _ => simp_all
 
 theorem primRef_ne_borrow (q : Prim) : (primRef q).name ≠ "borrow" := by cases q <;> decide

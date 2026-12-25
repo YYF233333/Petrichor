@@ -18,12 +18,18 @@ const Type &class_of(const Type &p_type) {
 	return p_type.cases.empty() ? p_type : *p_type.cases[1].parts[0].type;
 }
 
+// The script's class that it is, in whichever file. Null for an interface, which has no
+// script, and once nobody holds the program.
+std::shared_ptr<const exec::Class> script_class(const Type &p_type) {
+	return exec::class_of(Runtime::get().records(), class_of(p_type));
+}
+
 } // namespace
 
 // The object takes the binding that it has now (spec §6.1.1).
 bool lend_reference(const Type &p_class, uint64_t p_object, Slot *r_slots) {
 	const PetInstance *instance = PetInstance::of(p_object);
-	if (!instance || !instance->script->cls->derives(class_of(p_class).name)) {
+	if (!instance || !instance->script->cls->derives(class_of(p_class))) {
 		return false;
 	}
 	r_slots[0] = instance->id;
@@ -42,7 +48,8 @@ Tag class_tag(const Type &p_class) {
 	tag.type = Variant::OBJECT;
 	const Type &cls = class_of(p_class);
 	if (cls.kind == exec::ValueKind::BINDING) {
-		if (const Ref<PetScript> script = PetScript::named(cls.name); script.is_valid()) {
+		const std::shared_ptr<const exec::Class> of = script_class(cls);
+		if (const Ref<PetScript> script = of ? PetScript::of_class(*of) : Ref<PetScript>(); script.is_valid()) {
 			tag.class_name = script->base;
 			tag.script = script;
 			return tag;
@@ -53,7 +60,7 @@ Tag class_tag(const Type &p_class) {
 }
 
 bool knows_class(const Type &p_class) {
-	return class_of(p_class).kind != exec::ValueKind::BINDING || PetScript::is_known(class_of(p_class).name);
+	return class_of(p_class).kind != exec::ValueKind::BINDING || script_class(p_class) != nullptr;
 }
 
 Slot fault_slot(FaultKind p_kind) {

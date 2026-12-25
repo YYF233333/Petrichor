@@ -720,24 +720,24 @@ private def callTarget (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (he
     (replyCfg cx (callArm cx { c.passed with gam := forget c.passed.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
       as ce x.kind) held (exitReply cx ce x))
 
-private theorem direct_build (d : Step cx c) (wrap : GenWrapGoal) {f : UInt32}
-    (hc : c.ctl = .exec (.direct f) l as) : Builds cx c (gen cx c) (Implements cx c) := by
+private theorem call_build (d : Step cx c) (wrap : GenWrapGoal) (hc : c.ctl = .exec o l as) (call : o.calls = true) :
+    Builds cx c (gen cx c) (Implements cx c) := by
   have hctl := hc
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst ctl
-  let c : Cfg := ⟨.exec (.direct f) l as, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
+  let c : Cfg := ⟨.exec o l as, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   rw [gen.eq_def]
-  dsimp only
-  cases hf : cx.p.entries[f.toNat]? with
-  | none => exact throw_build
-  | some fe =>
+  cases o <;> cases call
+  all_goals
     dsimp only
-    cases he : cx.sig.contractOf fe.name with
-    | none => exact throw_build
-    | some ce =>
+    split
+    · exact throw_build
+    · rename_i ce he
       apply need_build
-      intro hfinal
+      intro hclosed
+      apply need_build
+      intro _
       apply need_build
       intro hctx
       apply need_build
@@ -780,7 +780,7 @@ private theorem direct_build (d : Step cx c) (wrap : GenWrapGoal) {f : UInt32}
           apply checked_build d wrap hctl rfl
           rintro code sf hcheck ⟨hl, ha⟩
           apply hcheck
-          refine .direct hctl hf he (by simpa using hfinal) hctx ?_ ht hl ha (eq_of_beq hlen)
+          refine .call hctl he hclosed hctx ?_ ht hl ha (eq_of_beq hlen)
           intro p hp hk
           have h := List.all_eq_true.mp hvar p hp
           cases e : ctxVar <;> simp [hk, e] at h ⊢
@@ -796,7 +796,8 @@ theorem genOk_op_arms : GenStep Op2Cfg := by
     cases op <;> try contradiction
     · exact load_build d wrapChecks_ok hc
     · exact ask_build d wrapChecks_ok hs hc
-    · exact direct_build d wrapChecks_ok hc
+    · exact call_build d wrapChecks_ok hc rfl
+    · exact call_build d wrapChecks_ok hc rfl
   intro s ss ed t ok hw _ hg
   have b := h ok hw hg
   exact ⟨b.ok, b.post⟩

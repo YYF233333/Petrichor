@@ -17,6 +17,9 @@
 
 namespace petrichor {
 
+// Whether the editor runs without a window, as for a command.
+bool is_headless();
+
 // The project that is open in the editor, as the front end works on it: what is on the
 // disk, the project's settings and the engine's classes, and over that the texts that
 // stand in the script editor.
@@ -47,9 +50,10 @@ public:
 	// resources: a line for each, with its path, line and code, what stands at its place, and
 	// the message. It waits for all.
 	std::string check_all();
-	// Compiles every script as it is on the disk now. Each has an artifact or errors, also
-	// where the build as a whole fails, so that nobody goes on with an earlier artifact.
-	static std::vector<Built> build_all(bool p_debug);
+	// Compiles every script as it is on the disk now, and checks the scenes against them. Each
+	// script has an artifact or errors, also where the build as a whole fails, so that nobody
+	// goes on with an earlier artifact.
+	static BuiltProject build_all(bool p_debug);
 	// For the tests, a check that takes long: from now on none begins. With false they go on,
 	// and all that were asked for have ended when it returns.
 	void hold_checks(bool p_hold);
@@ -94,7 +98,9 @@ private:
 	// somebody types.
 	void ask_again();
 	void forget_text(const std::string &p_path);
-	void read_disk();
+	// A text stays as long as the time and the size of its file do, but `p_anew` has it read
+	// again, except those of the scripts that a build reads itself.
+	void read_disk(bool p_anew = false);
 
 	struct Known {
 		FileStat stat;
@@ -122,6 +128,7 @@ private:
 	std::map<std::string, std::shared_ptr<const compiler::scene::SceneModel>> scenes_;
 	std::set<std::string> loading_;
 	std::map<std::string, Known> files_;
+	std::vector<std::string> skipped_; // What walk_project() has passed over beside them.
 	std::map<std::string, Open> open_;
 	uint64_t revision_ = 0;
 	std::shared_ptr<const Snapshot> disk_;

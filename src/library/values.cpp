@@ -33,21 +33,33 @@ FaultKind rows::value_copy(const Type &T, Lent a0, Slot *r0) {
 
 void rows::value_drop(const Type &, Owned) {}
 
-// The last step of C.new(). That each member which must have a value has one
-// (spec §5.1.2) is not checked yet: the program does not say which members
-// those are, and an empty one can also be @late (BACKLOG.md).
+// The last step of C.new() and of instantiate(), which hand over an object that nobody has yet
+// (spec §5.1.2 point 2).
 Or<ObjectRef> rows::object_deliver(const Type &C, ObjectRef a0) {
+	const auto object = [&]() { return gdextension_interface::object_get_instance_from_id(a0.id); };
+	end_making(a0.id);
+	FaultKind fault = FaultKind::NONE;
 	if (C.kind == exec::ValueKind::OBJECT) {
 		// Of an engine's class, such as the root of a scene: the object itself.
-		return gdextension_interface::object_get_instance_from_id(a0.id) ? Or<ObjectRef>(a0) : Or<ObjectRef>(FaultKind::ObjectFreed);
+		fault = object() ? FaultKind::NONE : FaultKind::ObjectFreed;
+	} else if (!binding_holds(a0.binding)) {
+		fault = FaultKind::BindingTerminated;
 	}
-	if (binding_holds(a0.binding)) {
+	if (fault == FaultKind::NONE && !is_complete(a0.id)) {
+		fault = FaultKind::RequiredMissing;
+	}
+	if (fault == FaultKind::NONE) {
 		return a0;
 	}
-	if (C.holds) {
-		release_object(a0.id);
+	// Nobody gets it. Code that ran meanwhile can have freed it already.
+	if (is_counted(a0.id)) {
+		if (C.holds) {
+			release_object(a0.id);
+		}
+	} else if (const GDExtensionObjectPtr left = object()) {
+		gdextension_interface::object_destroy(left);
 	}
-	return FaultKind::BindingTerminated;
+	return fault;
 }
 
 Or<ObjectRef> rows::object_hold(const Type &, Lent a0) {

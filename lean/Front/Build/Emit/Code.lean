@@ -1,10 +1,8 @@
-import Front.Build.Emit.Rows
+import Front.Build.Emit.Object
 
 /-
 The code of a body in Core-E.
 
-- A value with a holding is either made by its code, or only lent: a literal, a local, the content
-  of a slot. A place that keeps it takes a copy of a lent one (§8.2.1).
 - What a statement makes and nobody keeps goes at its end (§4.3.1), so each has a `scope`.
 - A local is a name for a value that never changes. Assigning it gives another name, and where
   ways of the program meet, what they have assigned comes as results or parameters.
@@ -18,155 +16,6 @@ namespace Front.Build.Emit
 open Types
 open CoreE (EVar Label)
 
-def fresh (name : String) : M EVar := do
-  let s ← get
-  set { s with vars := s.vars.push name }
-  return .ofNat s.vars.size
-
-def label (name : String) : M Label := do
-  let s ← get
-  set { s with labels := s.labels.push name }
-  return .ofNat s.labels.size
-
-/-! ## Values -/
-
-structure Val where
-  code : CoreE.Expr
-  lent : Bool := false
-
-def Val.lit (l : CoreK.Lit) : Val := { code := .atom (.lit l), lent := true }
-
-/-- What stands in `e` goes at its end, but for its value. -/
-def enclosed : CoreE.Expr → CoreE.Expr
-  | .atom a => .atom a
-  | e => .scope "s" e
-
-/-- The value of `v`, a `t`, for a place that keeps it. -/
-def owned (t : Ty) (v : Val) : M CoreE.Expr := do
-  if holds t && v.lent then
-    let (copy, _) ← request { types := [("T", ← coreType t)] } "value.copy"
-    return .op (.ask copy) [v.code] (← here)
-  else return v.code
-
-def branch (cond yes no : CoreE.Expr) : CoreE.Expr := .case cond [("false", [], no), ("true", [], yes)]
-
-/-- A `case` looks at a variable, also by another name. So where `e` ends with a `bool` that is a literal, that is
-made one. -/
-def looked (e : CoreE.Expr) : CoreE.Expr :=
-  if ends e then .op (.prim .eqBool) [e, .atom (.lit (.bool true))] .none else e
-where
-  ends : CoreE.Expr → Bool
-    | .atom (.lit (.bool _)) => true
-    | .seq _ e | .let_ _ _ e | .scope _ e => ends e
-    | _ => false
-
-/-- Works `vs` out, one after the other, before the code that has their names. -/
-def named : List Val → M (List CoreK.Atom × (CoreE.Expr → CoreE.Expr))
-  | [] => return ([], id)
-  | v :: vs => do
-    match v.code with
-    | .atom a => do
-      let (as, k) ← named vs
-      return (a :: as, k)
-    | code => do
-      let x ← fresh "t"
-      let (as, k) ← named vs
-      return (.var x :: as, fun e => .let_ [x] (looked code) (k e))
-
-/-! ## Operations -/
-
-/-- The letters of a library row, from the types `given` where it has the types `wants`. -/
-def letters (targs : Array CoreK.TyId) (wants : List CoreK.TyId) (given : List Ty) : M Names := do
-  let types := (← read).library.types
-  let letter (t : CoreK.TyId) : Option String := match types[t.toNat]? with
-    | some (.named n args) => if args.isEmpty then some n else none
-    | _ => none
-  let found ← targs.toList.mapM fun a => do
-    let some n := letter a | stop "a row for a type that is made of others is not supported yet"
-    let some (_, t) := (wants.zip given).find? fun (w, _) => letter w == some n
-      | stop "a row whose types its operands do not tell is not supported yet"
-    return (n, ← coreType t)
-  return { types := found }
-
-/-- The row `name` on operands of the types `ps`, which gives a `t`. -/
-def row (name : String) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
-  let result ← coreResult t
-  for p in ps do discard <| coreType p
-  let loc ← here
-  let codes := vs.map (·.code)
-  if let some q := CoreK.Prim.byName name then
-    if let some p := q.pre then discard <| raises p.fault
-    return { code := .op (.prim q) codes loc }
-  let lib := (← read).library
-  if let some q := lib.prims.find? (·.name == name) then
-    let ν ← letters q.targs (q.params.toList ++ [q.result]) (ps ++ [t])
-    return { code := .op (.row (← prim ν q)) codes loc }
-  let some r := lib.requests.find? (·.name == name) | stop s!"the operation {name} is not supported yet"
-  -- The place and the descriptions of types are no operands of the source (gen_library.py).
-  let inner (w : CoreK.TyId) : Bool := match lib.types[w.toNat]? with
-    | some (.named n _) => n == "Site" || n == "Type" || n == "Ctx"
-    | _ => false
-  if r.params.any inner then stop s!"the operation {name} is not supported yet"
-  let gives := (r.replies.toList.filter (·.kind == .normal)).flatMap (·.payload.toList)
-  unless gives.length == result.length && r.params.size == ps.length do stop s!"the operation {name} has other operands"
-  let ν ← letters r.targs (r.params.toList ++ gives) (ps ++ if t = .void then [] else [t])
-  let (i, r) ← request ν name
-  let codes ← ((ps.zip vs).zipIdx).mapM fun ((p, v), j) => if r.take.contains (.ofNat j) then owned p v else return v.code
-  return { code := .op (.ask i) codes loc }
-
-mutual
-
-/-- What the form gives, where `env` stands for the types `Γ`. -/
-def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List CoreK.Atom → M Val
-  | .arg i _, env => match env[i]? with
-    | some a => return { code := .atom a, lent := true }
-    | none => stop "an operation has too few operands"
-  | .int n, _ => return .lit (.int n)
-  | .bool b, _ => return .lit (.bool b)
-  | .float x, _ => return .lit (.float x)
-  | .text s k, _ => return .lit (match k with | .string => .str s | .name => .name s | .path => .path s)
-  | .row (ps := ps) r es, env => do row (r.name.toString (escape := false)) ps t (← forms es env)
-  | .call .., _ => stop "calling a function value is not supported yet"
-  | .case (s := s) e _ arms, env => do
-    if s ≠ .builtin .bool then stop "taking a value of this type apart is not supported yet"
-    let cond ← form e env
-    return { code := .case (looked cond.code) (← formArms arms env) }
-  | .seq a b, env => do
-    let a ← form a env
-    let b ← form b env
-    return { b with code := .seq a.code b.code }
-  | .keep a b, env => do
-    let (xs, k) ← named [← form a env]
-    let b ← form b (env ++ xs)
-    return { b with code := k b.code }
-  | .on es f, env => do
-    let (xs, k) ← named (← forms es env)
-    let v ← form f xs
-    return { v with code := k v.code }
-  | .number e, env | .openEnum e, env => form e env
-  | .unit, _ => return { code := .values [] }
-
-def forms {Γ ts : List Ty} : Check.Forms Γ ts → List CoreK.Atom → M (List Val)
-  | .nil, _ => return []
-  | .cons e es, env => do
-    let v ← form e env
-    return v :: (← forms es env)
-
-/-- The arms of a `case` on a `bool`. Each gives a value of its own. -/
-def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.FormArms Γ tags t → List CoreK.Atom →
-    M (List (String × List EVar × CoreE.Expr))
-  | .nil, _ => return []
-  | .cons (tag := tag) e more, env => do
-    let e ← owned t (← form e env)
-    return (tag, [], enclosed e) :: (← formArms more env)
-  | .raise (tag := tag) kind more, env => do
-    let loc ← here
-    let e : CoreE.Expr := .op (.ask (← raises kind)) [.atom (.lit (.loc loc))] loc
-    return (tag, [], e) :: (← formArms more env)
-  | .raiseWith kind .., _ => stop s!"the program error {kind} with a text is not supported yet"
-
-end
-
 /-! ## Expressions -/
 
 structure Loop where
@@ -176,9 +25,7 @@ structure Loop where
   carries : List VarId
 
 /-- What the names of the source stand for at one point of the code. -/
-structure Locals where
-  ctx  : EVar
-  self : EVar
+structure Locals extends Scope where
   vars : List (VarId × CoreK.Atom) := []
   /-- The innermost loop around. -/
   loop : Option Loop := none
@@ -204,48 +51,99 @@ def constant : ConstVal → M CoreK.Lit
   | .nodePath s => return .path s
   | _ => stop "a constant of this type is not supported yet"
 
-/-- The function `d` of the class, and the number of its entry. -/
-def funcAt (d : DeclId) : M (Func × UInt32) := do
-  let some (f, i) := (← read).checked.cls.funcs.zipIdx.find? (·.1.decl == d)
-    | stop "calling a function that is not of this class is not supported yet"
-  return (f, .ofNat i)
+/-- What is inside of `v`, a `t`, under `layers` of `Option`. A test has shown that it is there, but a `case` has an arm
+for each tag: the one for `None` raises what `unwrap` does. -/
+def inside (t : Ty) : (layers : Nat) → Val → M Val
+  | 0, v => return v
+  | n + 1, v => do
+    let .option u := t | stop "a value is looked into that has no such layer"
+    let (x, steps) ← v.name
+    let y ← fresh "x"
+    let lent := v.lent && (← owns t)
+    let some_ ← owned u { code := .atom (.var y), lent }
+    let on := if lent then CoreE.Expr.op .borrow [.atom x] .none else .atom x
+    inside u n { steps, code := .case on [("None", [], ← failed "UnwrapFailed"), ("Some", [y], enclosed some_)] }
+
+/-- The type of the object, if it is not that of the class whose code this is. -/
+def typeOf : Recv → Option Ty
+  | .self => none
+  | .on e => some e.type
 
 mutual
+
+/-- The object that a step is about, before the step gets to it. It is held to the end of the statement. -/
+def object (env : Locals) : Recv → M Val
+  | .self => env.toScope.object
+  | .on e => do told e.type (← exp env e)
 
 def exp (env : Locals) : Exp → M Val
   | .const t v => do
     discard <| coreType t
     return .lit (← constant v)
-  | .var x _ => return { code := .atom (← env.atom x), lent := true }
-  | .member at_ d t => standing at_ do
-    let s ← storageOf d
-    -- What a slot lends ends with the next step that lets others run.
-    return { code := ← owned t { code := .op (.load s) [.atom (.var env.self)] (← here), lent := true } }
+  | .var x _ => return .named (← env.atom x)
+  | .self at_ _ => standing at_ (selfHeld env.toScope)
+  | .read at_ (.of on x) t => do
+    let found ← object env on
+    standing at_ (fetch env.toScope found x t (typeOf on))
+  | .read at_ (.static owner d) t => standing at_ (fetchStatic env.toScope owner d false t)
+  | .read at_ (.backing owner d) t => standing at_ (fetchStatic env.toScope owner d true t)
+  | .read at_ (.autoload x) t => standing at_ do return { code := .op (.ask (← autoload x t)) [] (← here) }
+  | .read at_ (.singleton c) _ => standing at_ do return { code := .op (.ask (← singleton c)) [] (← here) }
   | .op at_ o args => do
-    let (xs, k) ← named (← exps env args)
-    let v ← standing at_ (form o.form xs)
-    return { v with code := k v.code }
-  | .call at_ d args t => do
-    let vs ← exps env args
+    match ← exps env args, wraps o.form with
+    | [v], true => standing at_ (form o.form [v])
+    | vs, _ => do
+      let (xs, steps) ← toldAll o.wants vs
+      return (← standing at_ (form o.form (xs.map fun x => { x with lent := true }))).behind steps
+  | .call at_ (.dispatch on owner d) args _ | .call at_ (.chosen on owner d) args _ => do
+    let on ← object env on
+    let args ← exps env args
     standing at_ do
-      let (f, i) ← funcAt d
-      unless vs.length == f.params.length && t == f.result do stop s!"{f.name} is called with other types than it has"
-      let (args, k) ← named (← (f.params.zip vs).mapM fun (p, v) => return { code := ← owned p v })
+      let (on, first) ← received env.toScope owner on
+      let (args, steps) ← given d args
+      return { steps := first ++ steps, code := ← enter env.toScope (.slot d .call) (on :: args) }
+  | .call at_ (.super owner d) args _ => do
+    let args ← exps env args
+    standing at_ do
+      let (args, steps) ← given d args
+      let (on, view) ← received env.toScope owner (← env.toScope.object)
       -- What an argument ran can have taken the script off the object.
-      let loc ← here
-      let live := CoreE.Expr.op (.load (← liveStorage)) [.atom (.var env.self)] loc
-      let ended := CoreE.Expr.op (.ask (← raises "BindingTerminated")) [.atom (.lit (.loc loc))] loc
-      let args := (CoreK.Atom.var env.ctx :: .var env.self :: args).map CoreE.Expr.atom
-      return { code := k (branch live (.op (.direct i) args loc) ended) }
+      return { steps, code := ← bound env.toScope (view (← enter env.toScope (.func d) (on :: args))) }
+  | .call at_ (.static owner d) args _ => do
+    let args ← exps env args
+    standing at_ do
+      let (args, steps) ← given d args
+      return { steps, code := .seq (← ready env.toScope owner) (← enter env.toScope (.func d) args) }
+  | .new at_ (.engine c) _ sets _ => standing at_ do
+    unless sets.isEmpty do stop "a new object of the engine with values for its properties is not supported yet"
+    return { code := .op (.ask (← newEngine c)) [] (← here) }
+  | .new at_ (.script c) args sets _ => do
+    let args ← exps env args
+    let (values, more) ← settings env sets
+    standing at_ do
+      let (args, steps) ← match ← initOf deep c with
+        | some d => given d args
+        | none => do
+          unless args.isEmpty do stop "a class without \"_init\" is made with arguments"
+          pure ([], {})
+      let o ← fresh "new"
+      let made ← enter env.toScope (.new c) args
+      let stores ← (sets.zip values).mapM fun (.mk at_ x e, v) =>
+        return ([], ← standing at_ (store env.toScope (.named (.var o)) x e.type v (some (.cls (.script c) []))))
+      return { steps := steps ++ more ++ { codes := ([o], made) :: stores }
+               code := .op (.ask (← deliver c)) [.atom (.var o)] (← here) }
   | .pick c yes no t => do
     let c ← exp env c
-    let yes ← owned t (← exp env yes)
-    let no ← owned t (← exp env no)
-    return { code := branch (looked c.code) (enclosed yes) (enclosed no) }
+    let yes ← exp env yes
+    let no ← exp env no
+    chosen c t yes no
   | .shown t e => do
     discard <| coreType e.type
     discard <| coreType t
-    stop "a value that a test has shown to have another type is not supported yet"
+    inside e.type (e.type.peel.1 - t.peel.1) (← exp env e)
+  | .after first last => do
+    let steps ← (← exp env first).aside first.type
+    return (← exp env last).behind steps
 
 def exps (env : Locals) : List Exp → M (List Val)
   | [] => return []
@@ -253,10 +151,21 @@ def exps (env : Locals) : List Exp → M (List Val)
     let v ← exp env e
     return v :: (← exps env es)
 
+/-- The values that a new object gets beside its arguments. The object is made behind them. -/
+def settings (env : Locals) : List Given → M (List Val × Steps)
+  | [] => return ([], {})
+  | .mk _ _ e :: more => do
+    let v ← told e.type (← exp env e)
+    let (vs, steps) ← settings env more
+    return ({ v with steps := {} } :: vs, v.steps ++ steps)
+
 end
 
-/-- The value of `e` for a place that keeps it. What else `e` makes goes then. -/
-def kept (env : Locals) (e : Exp) : M CoreE.Expr := return enclosed (← owned e.type (← exp env e))
+/-- The value of `e` for a place that keeps it. What else `e` has made ends where this stands. -/
+def valued (env : Locals) (e : Exp) : M CoreE.Expr := do owned e.type (← exp env e)
+
+/-- The same where nothing else of the statement comes behind it. -/
+def kept (env : Locals) (e : Exp) : M CoreE.Expr := return enclosed (← valued env e)
 
 /-! ## Statements -/
 
@@ -278,22 +187,29 @@ end
 inductive Part where
   /-- Nothing gets behind them. -/
   | ends (code : CoreE.Expr)
-  /-- Their code, once what stands behind them is put in, and the locals there. -/
-  | goes (code : CoreE.Expr → CoreE.Expr) (env : Locals)
+  /-- Their code, once what stands behind them is put in, and the locals there. `temps` are values that do not end with these
+  statements, as they are only parts of one (§4.3.1 point 1). -/
+  | goes (code : CoreE.Expr → CoreE.Expr) (env : Locals) (temps : Temps := [])
 
 /-- `p`, and behind it `rest` if the program gets there. -/
 def Part.before (p : Part) (rest : Locals → M Part) : M Part := do
   match p with
   | .ends e => return .ends e
-  | .goes k env => match ← rest env with
+  | .goes k env temps => match ← rest env with
     | .ends e => return .ends (k e)
-    | .goes l env => return .goes (k ∘ l) env
+    | .goes l env more => return .goes (k ∘ l) env (temps ++ more)
+
+/-- `p` behind `steps`. -/
+def Part.behind (p : Part) (steps : Steps) : Part :=
+  match p with
+  | .ends e => .ends (steps e)
+  | .goes k env temps => .goes (fun rest => steps (k rest)) env (steps.temps ++ temps)
 
 /-- The code of `p`, with `last` at its end if the program gets there. -/
 def Part.ending (p : Part) (last : Locals → M CoreE.Expr) : M CoreE.Expr := do
   match p with
   | .ends e => return e
-  | .goes k env => return k (← last env)
+  | .goes k env _ => return k (← last env)
 
 /-- A local that statements assign. It is there before them. -/
 abbrev Changed := VarId × Var
@@ -308,31 +224,51 @@ def renamed (env : Locals) (changed : List Changed) : M (Locals × List EVar) :=
   let ys ← changed.mapM fun (_, v) => fresh v.name
   return (env.sets (changed.map (·.1)) ys, ys)
 
-/-- `rest` behind `code`, whose values have the names `ys` there. -/
-def giving (ys : List EVar) (code rest : CoreE.Expr) : CoreE.Expr :=
-  if ys.isEmpty then .seq code rest else .let_ ys code rest
-
 /-- The locals, for parameters with the names `ys`. Each holding stays at its place. -/
 def takes (env : Locals) (changed : List Changed) (ys : List EVar) : M (List CoreE.JParam) :=
   (changed.zip ys).mapM fun ((x, v), y) => do
     let t ← coreType v.type
-    if !holds v.type then return (y, t, .none)
+    if !(← owns v.type) then return (y, t, .none)
     let .var old ← env.atom x | stop "a local with such a value has no name"
     return (y, t, .at old)
 
-/-- `code`, whose ways jump to `l` with the locals `changed`, and to `defs`. What stands behind it goes on from `l`. -/
+/-- `code`, whose ways jump to `l` with the locals `changed` and then `temps`, and to `defs`. What stands behind it goes on
+from `l`. -/
 def meeting (env : Locals) (changed : List Changed) (l : Label) (defs : List (Label × List CoreE.JParam × CoreE.Expr))
-    (code : CoreE.Expr) : M Part := do
+    (code : CoreE.Expr) (temps : Temps := []) : M Part := do
   let (_, xs) ← renamed env changed
-  let last := (l, ← takes env changed xs, CoreE.Expr.values (xs.map (.atom <| .var ·)))
+  let more ← temps.mapM fun (_, t) => return (← fresh "t", ← coreType t, CoreE.Hold.append)
+  let last := (l, (← takes env changed xs) ++ more, CoreE.Expr.values ((xs ++ more.map (·.1)).map (.atom <| .var ·)))
   let (env, ys) ← renamed env changed
-  return .goes (giving ys (.join (defs ++ [last]) code)) env
+  return .goes (giving (ys ++ temps.map (·.1)) (.join (defs ++ [last]) code)) env temps
 
-/-- `p`, which begins at `env`, as a block of its own: what it binds ends with it. -/
+/-- `yes` or `no`, which both begin at `env`, as the `bool` `cond` says. What they have changed and what they hand on is
+the same behind both. -/
+def forked (env : Locals) (changed : List Changed) (cond : CoreE.Expr) (yes no : Part) : M Part := do
+  let left : Part → Temps
+    | .ends _ => []
+    | .goes _ _ temps => temps
+  let (onYes, onNo, temps) ← handing (left yes) (left no)
+  let way (p : Part) (h : Handing) (last : List CoreE.Expr → CoreE.Expr) : M CoreE.Expr := do
+    match p with
+    | .ends e => return enclosed e
+    | .goes k env _ =>
+      return enclosed (h.places (k (h.moves (last ((← env.exprs (changed.map (·.1))) ++ h.out)))))
+  let ways (last : List CoreE.Expr → CoreE.Expr) : M CoreE.Expr :=
+    return branch (looked cond) (← way yes onYes last) (← way no onNo last)
+  if yes matches .ends _ && no matches .ends _ then return .ends (← ways .values)
+  -- Only a parameter takes a holding over that was there before the ways part.
+  if ← changed.anyM fun (_, v) => owns v.type then
+    let after ← label "after"
+    return ← meeting env changed after [] (← ways (.jump after)) temps
+  let (env, ys) ← renamed env changed
+  return .goes (giving (ys ++ temps.map (·.1)) (← ways .values)) env temps
+
+/-- `p`, which begins at `env`, as a block of its own: what it binds and what it has made ends with it. -/
 def Part.block (p : Part) (env : Locals) (changed : List Changed) : M Part := do
   match p with
   | .ends e => return .ends (enclosed e)
-  | .goes k inner => do
+  | .goes k inner _ => do
     let last ← inner.exprs (changed.map (·.1))
     let (env, ys) ← renamed env changed
     return .goes (giving ys (enclosed (k (.values (last.map looked))))) env
@@ -342,24 +278,34 @@ def freshLocal (types : List Var) (x : VarId) : M EVar := do
   let some v := types[x]? | stop "a local is assigned that is not declared"
   fresh v.name
 
-/-- `x` stands for the value of `e` from here on. A literal or another local needs no name. -/
-def bindLocal (types : List Var) (x : VarId) (e : Exp) (env : Locals) : M Part := do
-  let code ← kept env e
+/-- `x` stands for the value of `code` from here on. A literal or another local needs no name. -/
+def bindLocal (types : List Var) (x : VarId) (code : CoreE.Expr) (env : Locals) : M Part := do
   if let .atom a := code then return .goes id (env.set x a)
   let y ← freshLocal types x
   return .goes (.let_ [y] (looked code)) (env.set x (.var y))
 
-/-- `x` gets another value, which takes the place of the old one among the holdings. The old one goes, and then what
-else `e` has made. -/
-def replaceLocal (types : List Var) (x : VarId) (e : Exp) (env : Locals) : M Part := do
+/-- `x` gets the value of `code`, a `t` for good. One with a holding takes the place of the old one among the holdings, and the
+old one goes then. With `enclosed` as `around`, what else `code` has made goes behind that. -/
+def setLocal (types : List Var) (x : VarId) (t : Ty) (code : CoreE.Expr) (env : Locals)
+    (around : CoreE.Expr → CoreE.Expr := id) : M Part := do
+  if !(← owns t) then return ← bindLocal types x (around code) env
   let .var old ← env.atom x | stop "a local with such a value has no name"
   let y ← freshLocal types x
-  let code ← owned e.type (← exp env e)
-  return .goes (.let_ [y] (enclosed (.replace old code))) (env.set x (.var y))
+  return .goes (.let_ [y] (around (.replace old code))) (env.set x (.var y))
 
-/-- The slot `s` of `self` gets the value of `code`, which is its own. The old one goes then. -/
-def assign (env : Locals) (s : UInt32) (code : CoreE.Expr) : M CoreE.Expr := do
-  return .scope "s" (.seq (.op (.swapIn s) [.atom (.var env.self), code] (← here)) (.values []))
+/-- `to` gets the value `v`, a `t`. That is evaluated before the object of `to` (§4.3.2 point 1), and before the class of a static
+variable is set up for it (§5.2.1 point 2). The old value goes at once, and what the statement has made at its end. -/
+def write (env : Locals) (to : Cell) (t : Ty) (v : Val) : M Steps := do
+  let v ← told t v
+  let value := { v with steps := {} }
+  match to with
+  | .of on x =>
+    let found ← object env on
+    let set ← store env.toScope { found with steps := {} } x t value (typeOf on)
+    return v.steps ++ found.steps ++ { codes := [([], set)] }
+  | .static owner d => return v.steps ++ { codes := [([], ← storeStatic env.toScope owner d false t value)] }
+  | .backing owner d => return v.steps ++ { codes := [([], ← storeStatic env.toScope owner d true t value)] }
+  | .autoload _ | .singleton _ => stop "nothing can be written there"
 
 def leave (env : Locals) (to : Loop → Label) : M CoreE.Expr := do
   let some loop := env.loop | stop "a jump out of no loop"
@@ -369,35 +315,22 @@ mutual
 
 def stm (types : List Var) : Stm → Locals → M Part
   | .run e, env => do
+    let steps ← (← exp env e).aside e.type
+    return .goes (.seq (enclosed (steps (.values [])))) env
+  | .bind x e, env => do bindLocal types x (← kept env e) env
+  | .set x e, env => do setLocal types x e.type (← valued env e) env (around := enclosed)
+  | .store at_ to e, env => do
     let v ← exp env e
-    let code := if e.type = .void then v.code else .seq v.code (.values [])
-    return .goes (.seq (enclosed code)) env
-  | .bind x e, env => bindLocal types x e env
-  | .set x e, env => if holds e.type then replaceLocal types x e env else bindLocal types x e env
-  | .store at_ d e, env => do
-    let code ← owned e.type (← exp env e)
-    let code ← standing at_ do assign env (← storageOf d) code
-    return .goes (.seq code) env
-  | .block body, env => do (← stms types body env).block env (← changedBy types env body)
+    let steps ← standing at_ (write env to e.type v)
+    return .goes (.seq (enclosed (steps (.values [])))) env
+  | .block body, env => do (← parts types body env).block env (← changedBy types env body)
   | .if_ c known yes no, env => do
     let cond ← kept env c
     if let some b := known then
       let changed ← changedBy types env (if b then yes else no)
       let way ← if b then stms types yes env else stms types no env
       return ← (Part.goes (.seq cond) env).before (way.block · changed)
-    let changed ← changedBy types env (yes ++ no)
-    let yes ← stms types yes env
-    let no ← stms types no env
-    let ways (last : List CoreE.Expr → CoreE.Expr) : M CoreE.Expr := do
-      let last (env : Locals) : M CoreE.Expr := return last (← env.exprs (changed.map (·.1)))
-      return branch (looked cond) (enclosed (← yes.ending last)) (enclosed (← no.ending last))
-    if yes matches .ends _ && no matches .ends _ then return .ends (← ways .values)
-    -- Only a parameter takes a holding over that was there before the ways part.
-    if changed.any (holds ·.2.type) then
-      let after ← label "after"
-      return ← meeting env changed after [] (← ways (.jump after))
-    let (env, ys) ← renamed env changed
-    return .goes (giving ys (← ways .values)) env
+    forked env (← changedBy types env (yes ++ no)) cond (← stms types yes env) (← stms types no env)
   | s@(.while_ c known body), env => do
     if known = some false then return .goes (.seq (← kept env c)) env
     let changed ← changedBy types env body
@@ -420,6 +353,31 @@ def stm (types : List Var) : Stm → Locals → M Part
 def stms (types : List Var) : List Stm → Locals → M Part
   | [], env => return .goes id env
   | s :: ss, env => do (← stm types s env).before fun env => stms types ss env
+
+/-- The parts of one statement, or of one condition. What they make on their way stays to the end of all of them (§4.3.1
+point 1), also where it is made on one of two ways only. -/
+def parts (types : List Var) : List Stm → Locals → M Part
+  | [], env => return .goes id env
+  | .run e :: ss, env => do
+    let steps ← (← exp env e).aside e.type
+    ((Part.goes id env).behind steps).before fun env => parts types ss env
+  | .bind x e :: ss, env => do
+    let v ← exp env e
+    let now ← bindLocal types x (← owned e.type { v with steps := {} }) env
+    (now.behind v.steps).before fun env => parts types ss env
+  | .set x e :: ss, env => do
+    let v ← exp env e
+    let now ← setLocal types x e.type (← owned e.type { v with steps := {} }) env
+    (now.behind v.steps).before fun env => parts types ss env
+  | .store at_ to e :: ss, env => do
+    let v ← exp env e
+    let steps ← standing at_ (write env to e.type v)
+    ((Part.goes id env).behind steps).before fun env => parts types ss env
+  | .if_ c _ yes no :: ss, env => do
+    let v ← exp env c
+    let now ← forked env (← changedBy types env (yes ++ no)) v.code (← parts types yes env) (← parts types no env)
+    (now.behind v.steps).before fun env => parts types ss env
+  | s :: ss, env => do (← stm types s env).before fun env => parts types ss env
 
 end
 

@@ -1,0 +1,6 @@
+class_name Base
+
+var offset := 1
+
+pub func value(x: int?) -> int:
+	return x.unwrap_or(0) + offset

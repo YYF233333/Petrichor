@@ -11,6 +11,8 @@
 
 namespace petrichor::exec {
 
+struct Class;
+
 constexpr uint32_t NO_FORM = 0xFFFFFFFF;
 
 // The kinds of value, by which a host reads and writes slots.
@@ -62,7 +64,8 @@ struct Case {
 // A host has one record for each type as a program declares it, by all that
 // the record says and leads to, and never frees one: a value outlives the
 // program that made it, and after a reload the same text can name a type of
-// another layout.
+// another layout. A class or interface of a script has one in each domain
+// (exec/domain.h), so that two of one name in two projects are two types.
 struct TypeRecord {
 	std::string text; // As the program prints the type.
 	std::string name; // The declared name, without type arguments; empty of a type without one.
@@ -88,6 +91,10 @@ struct TypeRecord {
 
 	const Case &case_of(const Slot *p_value) const;
 	const Case *find(const std::string &p_tag) const;
+
+	// Internal to the executor, under TypeRecords::mutex: the class of a script that it is the
+	// type of (class_of).
+	mutable std::weak_ptr<const Class> declared;
 };
 
 // The records of a host.
@@ -98,7 +105,7 @@ public:
 	// parts are finished; one of its `args` need not be.
 	virtual void hold(TypeRecord &) {}
 
-	// Internal to make_forms, which holds the lock while it adds.
+	// Internal to the executor. make_forms holds the lock while it adds.
 	std::mutex mutex;
 	std::unordered_map<std::string, std::unique_ptr<TypeRecord>> by_key;
 };

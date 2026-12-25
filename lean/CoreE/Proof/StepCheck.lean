@@ -54,7 +54,7 @@ private theorem op_prim {ss : List Stmt} {ed : Edge}
   | prim hq hrt hx _ hnext =>
     rw [hc] at hq; cases hq
     exact ⟨_, _, rfl, hrt, hx, hnext⟩
-  | _ => simp_all
+  | _ => simp_all [EProgram.callOf]
 
 private theorem quiet_stmt {p : Program} {stmt : Stmt} {rest : List Stmt}
     (hr : s.status = .run) (hs : s.stack = [fr]) (hb : fr.blk p = blk)

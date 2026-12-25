@@ -47,7 +47,8 @@ Rules beyond the grammar, as this subset reads them:
 - `view T` is a Core-K `pure view` of a value whose class derives from `T`;
 - `direct f` is a Core-K `call` of a non-final entry that accepts every
   context this one runs in, with one arm per exit of `f`: `ok` goes on with
-  the results, an error or a stop exits.
+  the results, an error or a stop exits. `dispatch k` is a `call dispatch` of
+  slot `k`, to which the same goes by the slot's contract.
 -/
 import CoreE.Semantics
 import Std.Data.ExtHashSet.Lemmas
@@ -873,7 +874,7 @@ def opChecks (cx : LCx) (o : Op) (as : List Atom) : List (Fact × String) :=
     | .swapIn s | .swapOut s => ((cx.sig.storages[s.toNat]?).map Storage.writePres).getD []
     | .row q => ((cx.sig.prims[q.toNat]?).map PrimDecl.pres).getD []
     | .ask r => ((cx.sig.requests[r.toNat]?).map Request.pres).getD []
-    | .direct f => cx.sig.callPresOf (contract cx.p ((cx.p.entries[f.toNat]?).getD default))
+    | .direct _ | .via _ => ((cx.p.callOf o).map cx.sig.callPresOf).getD []
     | _ => []
   let prim := match o with
     | .prim q => q.pre.toList.map fun pr => (factOf pr.check (checkArgs pr as), pr.fault)
@@ -955,6 +956,25 @@ def mergeHeld (r : OutRec) (vs : List VarId) : List (Nat × VarId) :=
 def reasonTy (cx : LCx) : TyId := cx.sig.findTy .reason
 
 def faultTy (cx : LCx) : TyId := cx.sig.findTy .fault
+
+/-- What the call `o`, which relies on contract `ce`, calls in Core-K. -/
+def calleeOf (o : Op) (ce : Contract) : Callee :=
+  match o with
+  | .direct f => .op (opRef ce.name f)
+  | .via k => .slot (opRef ce.name k)
+  | _ => .op (opRef ce.name noRef)
+
+/-- Why `o` is no call that the lowering takes (`EProgram.callOf`). -/
+def EProgram.noCall (p : EProgram) : Op → String
+  | .direct f => match p.entries[f.toNat]? with
+    | none => "no entry"
+    | some e => s!"no contract for {e.name}"
+  | .via _ => "a call of another unit's entry has no lowering yet"
+  | o => o.pending.getD "the operation has no lowering yet"
+
+theorem rank_call {p : EProgram} {o : Op} {ce : Contract} (h : p.callOf o = some ce) (quiet : UInt32 → Bool)
+    (l : Loc) (as : List Atom) : (SCtl.exec o l as).rank quiet = 1 := by
+  cases o <;> first | rfl | simp [EProgram.callOf] at h
 
 /-- Where a call's arm for exit `k` of a callee with contract `ce`, called
 on `as`, continues from `c`: a callee stops only in run(t), so the stop arm
@@ -1453,59 +1473,6 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let x ← fresh "b" ty
     let (ss, ed) ← gen cx (lentCfg cx c ty x a)
     return (.pure x ty (opRef "borrow" noRef) #[a] :: ss, ed)
-  | .exec (.direct f) l as => do
-    let some ke := cx.p.entries[f.toNat]? | throw "no entry"
-    let some ce := cx.sig.contractOf ke.name | throw s!"no contract for {ke.name}"
-    need (!ce.final) s!"direct {ke.name}: a final entry is not entered by a call"
-    need (cx.c.ctxs.all (ce.ctxs.contains ·)) s!"direct {ke.name}: it does not accept every context this entry runs in"
-    need (as.length == ce.inputs.size) s!"direct {ke.name}: {ce.inputs.size} values expected, {as.length} given"
-    -- A frame has one context, its own, which is the only one it passes on (§8.2.3 point 5).
-    need ((as.zip ce.inputs.toList).all fun (a, t) => cx.sig.kindOf t != .ctx || c.ctxVar.any (a == .var ·))
-      s!"direct {ke.name}: a context other than the run's"
-    -- An input typed `&u` is lent a `u` or a borrow; the others take their argument.
-    for (a, t) in as.zip ce.inputs.toList do
-      let ok ← match cx.sig.kindOf t with
-        | .ref u => lends cx a u
-        | _ => fits cx a t
-      need ok s!"direct {ke.name}: a value has the wrong type"
-    let take := cx.sig.ownPos ce.inputs
-    let some held := takeS c.held as take.toList | throw s!"direct {ke.name} takes a holding not held"
-    need (as.all (backed c held)) s!"direct {ke.name} takes the holding that another argument rests on"
-    for (a, t) in as.zip ce.inputs.toList do
-      if cx.sig.isBorrow t && heldVar c.held a then
-        need (heldVar held a) s!"direct {ke.name} lends a value it also takes"
-    let c1 : Cfg := { c.passed with ctl := .ret [], held, gam := forget c.passed.gam (movedVars c.held (picks as.toArray take)) }
-    -- A sync context never stops: a caller that runs only in sync(i) takes no stop arm.
-    let exits := ce.exits.toList.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
-    let arms ← exits.mapM fun x => do
-      let tys : List TyId := match x.kind with
-        | .ok => ce.outputs.toList
-        | .fault => [faultTy cx]
-        | .stop => [reasonTy cx]
-      need (!tys.contains noRef) s!"direct {ke.name}: the {x.kind.tag} payload type is not declared"
-      let zs ← tys.mapM (fresh "y")
-      let target ← match x.kind with
-        | .ok => do
-          let ob ← openBlock cx "ok" c1 tys
-          let gives := (cx.sig.ownPos ce.outputs).toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
-          let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
-          match planVar cx cy with
-          | some (cv, s) => fill ob { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) } (← gen cx { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) })
-          | none => fill ob cy (← gen cx cy)
-          pure ob.block
-        | k => do
-          need ((exitOf cx k).isSome) s!"the contract has no {k.tag} exit"
-          let eb := exitBy cx (callArm cx c1 as ce k) k [] c1.held
-          let ob ← openBlock cx k.tag eb tys
-          let ce' := exitBy cx eb k (ob.payload.map Atom.var) eb.held
-          fill ob ce' (← gen cx ce')
-          pure ob.block
-      return ({ tag := x.kind.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
-    let bads ← (← raisers cx (opChecks cx (.direct f) as)).mapM fun ⟨(fc, r), _hq⟩ => do
-      let bad ← openBlock cx "bad" c []
-      fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
-      pure (fc, bad.block)
-    wrapChecks cx c bads [] ([], .call (.op (opRef ke.name f)) as.toArray l arms.toArray)
   | .exec (.swapIn s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     need (sto.access == .readWrite) s!"{sto.name} is read-only"
@@ -1569,7 +1536,63 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       fill bad { c with ctl := .exec (.ask r') l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r') l [.lit (.loc l)] })
       pure (f, bad.block)
     wrapChecks cx c bads [] run
-  | .exec o .. => throw (o.pending.getD "the operation has no lowering yet")
+  -- What is left is `direct` and `dispatch`, by the contract that they rely on.
+  | .exec o l as =>
+    match _hcall : cx.p.callOf o with
+    | none => throw (cx.p.noCall o)
+    | some ce => do
+      let what := s!"{if o matches .via _ then "dispatch" else "direct"} {ce.name}"
+      need ce.typeParams.isEmpty s!"{what}: it is called without type arguments"
+      need (!ce.final) s!"{what}: a final entry is not entered by a call"
+      need (cx.c.ctxs.all (ce.ctxs.contains ·)) s!"{what}: it does not accept every context this entry runs in"
+      need (as.length == ce.inputs.size) s!"{what}: {ce.inputs.size} values expected, {as.length} given"
+      -- A frame has one context, its own, which is the only one it passes on (§8.2.3 point 5).
+      need ((as.zip ce.inputs.toList).all fun (a, t) => cx.sig.kindOf t != .ctx || c.ctxVar.any (a == .var ·))
+        s!"{what}: a context other than the run's"
+      -- An input typed `&u` is lent a `u` or a borrow; the others take their argument.
+      for (a, t) in as.zip ce.inputs.toList do
+        let ok ← match cx.sig.kindOf t with
+          | .ref u => lends cx a u
+          | _ => fits cx a t
+        need ok s!"{what}: a value has the wrong type"
+      let take := cx.sig.ownPos ce.inputs
+      let some held := takeS c.held as take.toList | throw s!"{what} takes a holding not held"
+      need (as.all (backed c held)) s!"{what} takes the holding that another argument rests on"
+      for (a, t) in as.zip ce.inputs.toList do
+        if cx.sig.isBorrow t && heldVar c.held a then
+          need (heldVar held a) s!"{what} lends a value it also takes"
+      let c1 : Cfg := { c.passed with ctl := .ret [], held, gam := forget c.passed.gam (movedVars c.held (picks as.toArray take)) }
+      -- A sync context never stops: a caller that runs only in sync(i) takes no stop arm.
+      let exits := ce.exits.toList.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
+      let arms ← exits.mapM fun x => do
+        let tys : List TyId := match x.kind with
+          | .ok => ce.outputs.toList
+          | .fault => [faultTy cx]
+          | .stop => [reasonTy cx]
+        need (!tys.contains noRef) s!"{what}: the {x.kind.tag} payload type is not declared"
+        let zs ← tys.mapM (fresh "y")
+        let target ← match x.kind with
+          | .ok => do
+            let ob ← openBlock cx "ok" c1 tys
+            let gives := (cx.sig.ownPos ce.outputs).toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
+            let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
+            match planVar cx cy with
+            | some (cv, s) => fill ob { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) } (← gen cx { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) })
+            | none => fill ob cy (← gen cx cy)
+            pure ob.block
+          | k => do
+            need ((exitOf cx k).isSome) s!"the contract has no {k.tag} exit"
+            let eb := exitBy cx (callArm cx c1 as ce k) k [] c1.held
+            let ob ← openBlock cx k.tag eb tys
+            let ce' := exitBy cx eb k (ob.payload.map Atom.var) eb.held
+            fill ob ce' (← gen cx ce')
+            pure ob.block
+        return ({ tag := x.kind.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
+      let bads ← (← raisers cx (opChecks cx o as)).mapM fun ⟨(fc, r), _hq⟩ => do
+        let bad ← openBlock cx "bad" c []
+        fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+        pure (fc, bad.block)
+      wrapChecks cx c bads [] ([], .call (calleeOf o ce) as.toArray l arms.toArray)
   | .park t l => do
     need (cx.c.final && cx.c.ctxs == [.run]) "await outside a task body"
     need ((exitOf cx .stop).isSome) "the contract has no stop exit"
@@ -1666,6 +1689,7 @@ decreasing_by
   all_goals
     simp_wf
     try simp only [Cfg.msr, exitBy_sz, exitBy_sk] at *
+    try simp only [hc, rank_call _hcall] at *
     simp only [Prod.lex_def, jumpCfg, retVar, loadCfg, viewCfg, makeCfg, lentCfg, armCfg, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
       skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
     try simp only [_hq, ↓reduceIte] at *

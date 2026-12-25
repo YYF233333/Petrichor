@@ -63,13 +63,13 @@ public:
 
 	struct Build {
 		front::Ticket ticket;
-		// To be read once the ticket has ended as Done: of each source, in their order.
-		std::shared_ptr<const std::vector<front::Compiled>> found;
+		// To be read once the ticket has ended as Done.
+		std::shared_ptr<const front::BuildAnswer> found;
 	};
-	// Compiles all scripts of the project. The snapshot answers for the engine, and for the names
-	// of autoloads and of classes of other languages; the scripts in it are not looked at.
-	// Somebody waits for it.
-	Build build(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::vector<front::Source> p_sources, bool p_debug);
+	// Compiles all scripts of the project, and checks its scenes against them. The snapshot
+	// answers for the engine, and for the names of autoloads and of classes of other languages;
+	// the scripts and scenes in it are not looked at. Somebody waits for it.
+	Build build(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::vector<front::Source> p_sources, std::optional<front::World> p_world, bool p_debug);
 
 	// Runs something else on the thread, after the checks that were posted as Awaited before.
 	front::Ticket run(front::Job p_job) { return worker_.post(std::move(p_job), front::Worker::Urgency::Awaited); }

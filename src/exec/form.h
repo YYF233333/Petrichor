@@ -32,8 +32,9 @@ struct Form {
 };
 
 // The forms of the program's types, by TyId, with the records of the host.
-// False, with why in `r_error`, where a type refers to one that does not come
-// before it.
-bool make_forms(const k::Artifact &p_source, TypeRecords &p_records, std::vector<Form> &r_forms, std::string &r_error);
+// `p_domain` is the number of the domain whose scripts have the classes and
+// interfaces. False, with why in `r_error`, where a type refers to one that
+// does not come before it.
+bool make_forms(const k::Artifact &p_source, uint32_t p_domain, TypeRecords &p_records, std::vector<Form> &r_forms, std::string &r_error);
 
 } // namespace petrichor::exec

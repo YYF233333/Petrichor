@@ -1,10 +1,13 @@
 import Front.Build.Contract
 import Front.Build.Project.Outline
 import Front.Check.Engine
+import Front.Scene
 
 /-
 What the view of a project answers about its files (`Front.Fact`). About its scripts only this
-module does, from their trees. About the engine the host does, whose numbers the names have.
+module does, from their trees. About scenes, resources, autoloads and scripts of other languages
+`Front.Scene` does, if somebody has supplied them. About the engine the host does, whose numbers the
+names have.
 
 Files have the numbers of `Front.Build.Snapshot`, so an answer with an order goes by the paths
 and never by these.
@@ -68,6 +71,17 @@ def scriptOf (number : String → NameId) (id : UInt32) (source : Source) : Scri
 def prelude_ : String :=
   "pub struct ConversionError:\n\tvar message: String\n\npub enum CancelReason { REQUESTED, OWNER_FREED, AWAITED_FREED }\n"
 
+/-- The settings of the project, which have the autoloads. -/
+def settings : String := "res://project.godot"
+
+/-- A place as every text of the compiler has it. -/
+def placeText (path : String) : Option Position → String
+  | some at_ => s!"{path}:{at_.line}:{at_.column}"
+  | none => path
+
+/-- As every text of the compiler begins. -/
+def placed (path : String) (at_ : Option Position) (text : String) : String := s!"{placeText path at_}: {text}"
+
 /-! ## All of them -/
 
 structure Scripts where
@@ -85,6 +99,8 @@ structure Scripts where
   counts  : Counts
   /-- The first file, by its path, of which nobody knows the `class_name`. -/
   headless : Option UInt32
+  /-- The project beside its scripts, if somebody has supplied it. -/
+  scenes  : Option Scene.Scenes
 
 /-- `m` is one more under `k`, in front. -/
 def under {κ : Type} [BEq κ] [Hashable κ] (all : Std.HashMap κ (List DeclId)) (k : κ) (m : DeclId) : Std.HashMap κ (List DeclId) :=
@@ -100,6 +116,15 @@ def scopesOf (made : Std.HashMap DeclId Made) (m : Made) : List DeclId :=
 
 /-- The least power of two above `n` (`Front.Counts`). -/
 def above (n : Nat) : Nat := 2 ^ (n.log2 + 1)
+
+/-- The strings in a script, one of which can be the path of a scene. Of a source without a tree it is whatever stands
+between two quotes: one too many only keeps a scene from being called unused. -/
+def Script.strings (s : Script) : List String :=
+  match s.text with
+  | .read _ nodes => nodes.toList.filterMap fun r => match r.data with
+    | .value (.string t) | .value (.stringName t) | .value (.nodePath t) => some t
+    | _ => none
+  | _ => ((String.fromUTF8? s.bytes).getD "").splitOn "\"" |>.flatMap (·.splitOn "'")
 
 def scriptsOf (host : DeclView) (snapshot : Snapshot) : Scripts :=
   let number (s : String) : NameId := host.fact (.name s)
@@ -124,7 +149,8 @@ def scriptsOf (host : DeclView) (snapshot : Snapshot) : Scripts :=
       | none => named
     globals := globals.foldr (init := {}) fun (n, d) globals => under globals n d
     counts := { classes := count (· == .cls), datas := count fun k => k == .struct_ || k == .enum_ }
-    headless := (byPath.find? (·.text matches .refused _)).map (·.id) }
+    headless := (byPath.find? (·.text matches .refused _)).map (·.id)
+    scenes := snapshot.world.map <| .of host Check.Engine.absolute <| (all.drop 1).map fun s => { path := s.path, texts := s.strings } }
 
 namespace Scripts
 variable (s : Scripts)
@@ -133,14 +159,21 @@ variable (s : Scripts)
 def at_ (within : Option UInt32) (path : String) : Option UInt32 :=
   s.numbers.get? (Check.Engine.absolute ((within.bind s.files.get?).elim "" (·.path)) path)
 
-/-- Nobody has supplied the scenes, nor what is in files that are no scripts. -/
-def fact : (f : Fact) → f.Ans
+/-- What a name means outside every class beside the scripts' own. The host has read of the settings and of other languages only
+that a name is taken. -/
+def outside (n : NameId) : List Global :=
+  match s.scenes with
+  | none => s.host.fact (.global n)
+  | some w => w.globals n ++ (s.host.fact (.global n)).filter fun | .unsupplied _ => false | _ => true
+
+/-- What the scripts and the engine tell, and of all else that nobody has supplied it. -/
+def ofScripts : (f : Fact) → f.Ans
   | .path file => (s.files.get? file).elim "" (·.path)
   | .counts => s.counts
   | .decl d => (s.made.get? d).map (·.decl)
   | .members d => s.members.getD d []
   | .named d n => s.named.getD (d, n) []
-  | .global n => (s.globals.getD n []).map .decl ++ s.host.fact (.global n)
+  | .global n => (s.globals.getD n []).map .decl ++ s.outside n
   | .hostClass (.script _) => none
   | .hostNames (.script _) => []
   | .hostMember (.cls (.script _)) _ => none
@@ -154,6 +187,8 @@ def fact : (f : Fact) → f.Ans
   | .saved _ => none
   | .headless => s.headless
   | f => s.host.fact f
+
+def fact (f : Fact) : f.Ans := (s.scenes.bind (·.fact f)).getD (s.ofScripts f)
 
 /-! ## Places -/
 
@@ -206,6 +241,19 @@ def position (p : Out.Place) : Option Position := do
     | none => some m.node
     | some role => (m.bodies.find? (·.role = role)).map (·.node)
   positionIn (← s.files.get? d.file) p.spot base
+
+/-- Where a part of the file `file` is written, which `stored` is of. That can be in another file, as an animation is. -/
+def savedPlace (stored : Option Scene.Stored) (file : UInt32) (spot : Out.SavedSpot) :
+    String × Option Position :=
+  match stored.bind (·.place spot) with
+  | some (n, mark) => (s.fact (.path n), mark.map fun m => ⟨m.line, m.column⟩)
+  | none => (s.fact (.path file), none)
+
+/-- The file, and where in it. -/
+def standing : Out.Stand → String × Option Position
+  | .code p => (s.fact (.path p.piece.file), s.position p)
+  | .saved file spot => s.savedPlace (s.scenes.bind (·.stored file)) file spot
+  | .autoload _ => (settings, none)
 
 end Scripts
 

@@ -49,7 +49,9 @@ def call (job : UInt8) (input : ByteArray) : Option (ByteArray × ByteArray) :=
     (Wire.savedInput.decode input).map fun file => (.empty, Wire.savedSaid.encode ((Check.savedOut v file).said v))
   | 5 =>
     (Wire.texts.decode input).map fun (at_, ts) => ((Codec.list (Codec.option Codec.string)).encode (v.texts at_ ts), .empty)
-  | 6 => (Build.Wire.snapshot input).map fun s => (Build.Wire.answer (Build.build v s), .empty)
+  | 6 => (Build.Wire.snapshot input).map fun s =>
+    let p := Build.project v s
+    (Build.Wire.answer (p.built s) p.scenes, .empty)
   | _ => none
 
 end DeclView

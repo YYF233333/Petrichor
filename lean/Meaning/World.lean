@@ -162,12 +162,12 @@ def ref (n : Nat) (counted : Bool) : Value :=
 
 /-- §4.2.2.2 A reference to the object `n` as one of the script `b`. -/
 def scriptRef (n : Nat) (counted : Bool) (b : Nat) : Value := match ref n counted with
-  | .bound id _ => .bound id b
+  | .bound id _ _ => .bound id b
   | v => v
 
 /-- §4.2.2.1 The number of the object that a reference leads to. -/
 def object? : Value → Option Nat
-  | .obj id | .bound id _ => some ((id &&& 0x7FFFFFFFFFFFFFFF).toNat - 1)
+  | .obj id | .bound id _ _ => some ((id &&& 0x7FFFFFFFFFFFFFFF).toNat - 1)
   | _ => none
 
 /-- §4.2.1a §4.2.1c §4.2.1d The things that a value holds: one hold for each place in it, in the order of its

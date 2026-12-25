@@ -1,0 +1,249 @@
+import Front.Build.Project.Exports
+import Front.Build.Project.Properties
+
+/-
+The classes and interfaces of the scripts as their programs are written from them (`Front.Build.Class`): what each declares
+itself, and what its objects have in the slots of all that stands above it.
+
+This rests on declarations of other files too. Where one of those has an error, or a conversion is not there that the rules on
+overriding promise, a class lacks something. Then there is a reason in its place (`Described.why`), and no program is written
+from the class or from one below it.
+-/
+
+namespace Front.Build
+open Types Out
+
+/-! ## What other files see -/
+
+section
+variable (v : DeclView)
+
+mutual
+
+def constText : ConstVal → String
+  | .later => "later"
+  | .none => "None"
+  | .some x => s!"Some({constText x})"
+  | .bool b => toString b
+  | .int n => toString n
+  | .float bits => s!"float({bits})"
+  | .string s => s.quote
+  | .stringName s => s!"&{s.quote}"
+  | .nodePath s => s!"^{s.quote}"
+  | .value t => s!"{DeclView.builtinText t}()"
+  | .enum_ e n => s!"{v.shown none (.enum_ e [])}({n})"
+  | .ok x => s!"Ok({constText x})"
+  | .err x => s!"Err({constText x})"
+  | .fields d xs => s!"{v.shownDecl none d []}({commas (constTexts xs)})"
+  | .resource file => s!"preload({(v.fact (.path file)).quote})"
+  | .object i => s!"object({i})"
+  | .array of xs => s!"{(of.map (v.shown none)).getD ""}[{commas (constTexts xs)}]"
+  | .dict of kvs => s!"{(of.map fun (k, t) => v.shown none k ++ ": " ++ v.shown none t).getD ""}\{{commas (pairTexts kvs)}}"
+  | .parts t xs => s!"{DeclView.builtinText t}({commas (constTexts xs)})"
+
+def constTexts : List ConstVal → List String
+  | [] => []
+  | x :: xs => constText x :: constTexts xs
+
+def pairTexts : List (ConstVal × ConstVal) → List String
+  | [] => []
+  | (k, x) :: rest => s!"{constText k}: {constText x}" :: pairTexts rest
+
+end
+
+/-- What a constant is another name for. -/
+def namedText : Named → String
+  | .type t => v.shownTy none t
+  | .decl d outer => v.shownDecl none d (outer.map (v.shownTy none))
+  | .array => "Array"
+  | .dict => "Dictionary"
+  | .packedScene => "PackedScene"
+  | .result => "Result"
+  | .task => "Task"
+  | .settled => "Settled"
+  | .void => "void"
+  | .cap c => reprStr c
+
+/-- What the declaration `d` tells whoever uses it. Of a body, a default and an initial value it tells only that they are
+there. The names of parameters matter to a signal alone (§3.4.3). -/
+def declText (d : DeclId) (e : Decl) : String :=
+  let type (p : Part) : String := ((v.item (.type d p)).map (v.shown none)).getD "?"
+  let marks := ([(e.pub, "pub"), (e.static, "static"), (e.async, "async"), (e.init, "init"), (e.body, "body"),
+    -- Whether its entry counts as a layer of calls depends on which kind it is (`Emit.Callee.getter`).
+    (e.getter == some .inline, "get"), (e.getter matches some (.named _), "get="),
+    (e.setter == some .inline, "set"), (e.setter matches some (.named _), "set=")].filter (·.1)).map (·.2)
+  let notes := ((e.annotations.map v.text).filter (· != "warning_ignore")).map ("@" ++ ·)
+  let params := e.params.zipIdx.map fun (p, i) =>
+    let name := if e.kind == .signal then (p.name.map v.text).getD "" ++ ": " else ""
+    s!"{if p.rest then "..." else ""}{name}{type (.param i)}{if p.optional then " = ..." else ""}"
+  let ends : List String := match e.kind with
+    | .func => ["->", type .result]
+    | .var | .field => [type .value]
+    | .case => [match v.item (.const d) with | .value x => constText v x | _ => ""]
+    | .const => match v.item (.alias d none) with
+      | .named n => ["is", namedText v n]
+      | _ => [type .value, match v.item (.const d) with | .value x => constText v x | _ => ""]
+    | _ => []
+  " ".intercalate <| [v.pathText d, reprStr e.kind] ++ marks ++ notes ++ e.typeParams.map v.text ++ [args params] ++ ends
+
+/-- The class or interface that a declaration stands in. -/
+def homeOf (d : DeclId) : Option DeclId :=
+  (v.around d).tail.find? fun a => (v.decl? a).any (·.kind matches .cls | .iface)
+
+/-- `Class.surface` of `m`, one of the declarations `made` of its file. A class or an interface in it is there by its own line,
+and has a text of its own for what is in it. `missing` are the variables that it asks a value for (`Check.asksOf`). That and
+what its construction leaves without one (`Item.required`) decide in other files whether a `new` or a scene gives enough. So
+the text can change with nothing but the code of an accessor. -/
+def surfaceOf (made : List Made) (m : Made) (missing : List String) : String :=
+  let sorted (ss : List String) : List String := ss.mergeSort (· ≤ ·)
+  let above := match m.decl.kind with
+    | .iface => sorted ((v.item (.iface m.id)).says.parents.map fun p => v.shownTy none p.ty)
+    | _ =>
+      let up := (v.item (.cls m.id)).says
+      v.shownTy none up.base.ty :: sorted (up.implements.map fun p => v.shownTy none p.ty)
+  let related := [Part.parent, .owner].map fun p => ((v.item (.type m.id p)).map (v.shown none)).getD ""
+  let left := sorted ((v.item (.required m.id)).map fun d => v.shownDecl none d [])
+  let inside := made.filter fun k => homeOf v k.id == some m.id
+  "\n".intercalate <| declText v m.id m.decl :: " ".intercalate (above ++ related) ::
+    s!"missing [{commas (sorted missing)}] left [{commas left}]" :: sorted (inside.map fun k => declText v k.id k.decl)
+
+end
+
+/-! ## What stands above -/
+
+/-- The scripts' classes above `d`, the nearest first, up to `n`. -/
+def scriptsAbove (v : DeclView) : Nat → DeclId → List DeclId
+  | 0, _ => []
+  | n + 1, d => match (v.item (.cls d)).says.base.cls with
+    | .script b => b :: scriptsAbove v n b
+    | .engine _ => []
+
+/-- The virtual method of the engine that a method `n` of the class `d` overrides. -/
+def overridden (v : DeclView) (d : DeclId) (n : NameId) : Option HostFunc :=
+  match v.fact (.hostMember (.cls (.engine (nativeBase v.hier (.script d)))) n) with
+  | some (_, .method f) => if f.virtual && !f.static then some f else none
+  | _ => none
+
+/-! ## A class by itself -/
+
+/-- Those that are there, and why the others are not. -/
+def parted {α : Type} (xs : List (Except Reason α)) : List α × List Reason :=
+  (xs.filterMap (·.toOption), xs.filterMap fun | .error why => some why | .ok _ => none)
+
+def isMarked (v : DeclView) (e : Decl) (note : String) : Bool := (e.annotations.map v.text).contains note
+
+/-- `asked` are the variables that its class asks a value for. -/
+def memberOf (v : DeclView) (asked : List DeclId) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Member := do
+  let some t := v.item (.type d .value) | .error (.item (.type d .value))
+  let first ← Check.firstValue v d
+  let through (a : Option Accessor) : Option Through := a.map fun | .inline => .code | .named n => .func (v.text n)
+  return {
+    decl := d, name := v.text n, type := t.ty, getter := through e.getter, setter := through e.setter, first
+    required := asked.contains d
+    reflect := isMarked v e "reflect" || isExported v e }
+
+/-- The function `d` of the class `c`, or of the interface `c`, below the scripts' classes `above`. -/
+def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (above : List DeclId) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Func := do
+  let some s := v.sigView? d |
+    .error (.item (((e.parts.map (Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d .result)))
+  let s := s.sig
+  let kind : FuncKind := if e.isInit then .init else if e.isStaticInit then .staticInit else if e.static then .static else .method
+  let f : Func := {
+    params := s.req ++ s.opt, least := s.req.length, rest := s.rest, result := s.ret, async := s.async
+    decl := d, name := v.text n, kind, body := e.body, hosted := false }
+  let begins := (overridden v c n).isSome && !above.any fun b => !(v.fact (.named b n)).isEmpty
+  return { f with hosted := !isIface && kind == .method && if f.layered then e.body else isMarked v e "reflect" || begins }
+
+/-- The class or interface `m` of the file `path`, whose declarations are `made` and whose groups of exports `headings`, but for
+what its objects have in slots. Then the exported variables without a row, and why something else is not there. -/
+def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List Made) (headings : List Exports.Note) (m : Made) :
+    Option (Class × List DeclId × List Reason) := do
+  let d := m.id
+  let isIface := m.decl.kind == .iface
+  let bound := v.classDepth (.script d) + 1
+  let above := if isIface then [] else scriptsAbove v bound d
+  let named : List (DeclId × Decl × NameId) := (v.fact (.members d)).filterMap fun k => do
+    let e ← v.decl? k
+    return (k, e, ← e.name)
+  let (asks, whyAsks) := parted ((named.filter fun (_, e, _) => e.kind == .var && isIface).map fun (k, e, n) => askedOf v k e n)
+  let (ofClass, vars) := (named.filter fun (_, e, _) => e.kind == .var && !isIface).partition (·.2.1.static)
+  let (asked, whyAsked) := Check.asksOf v bodies d
+  let (ofItself, whyItself) := parted (ofClass.map fun (k, _, _) => return (k, ← Check.asks v bodies d k))
+  let (members, whyMembers) := parted (vars.map fun (k, e, n) => memberOf v asked k e n)
+  let (statics, whyStatics) := parted (ofClass.map fun (k, e, n) => memberOf v ((ofItself.filter (·.2)).map (·.1)) k e n)
+  let needs := asked.filterMap fun k => do
+    let e ← v.decl? k
+    let owner ← e.parent
+    if owner == d then none else return Sym.of (← v.typeName? owner) (.member (v.text (← e.name)))
+  let (funcs, whyFuncs) := parted ((named.filter (·.2.1.kind == .func)).map fun (k, e, n) => funcOf v d isIface above k e n)
+  let name ← v.typeName? d
+  let (properties, unshown) := exportsOf v name d made headings
+  return ({
+    decl := d, name, path, outer := homeOf v d
+    isIface, isAbstract := isMarked v m.decl "abstract"
+    base := above.head?, bases := if isIface then [] else engineAbove v bound (.script d)
+    implements := if isIface then (v.item (.iface d)).says.parents.map (·.iface) else (v.item (.cls d)).says.implements.map (·.iface)
+    members, statics, needs, funcs, asks, fills := [], properties
+    surface := surfaceOf v made m (needs.map Sym.text ++ (members.filter (·.required)).map (·.name)) }, unshown,
+    whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs)
+
+/-! ## What it has in the slots above it -/
+
+/-- What the objects of `c` have in the slot of `g`: the nearest function of its name. None if there is none with a body. -/
+def fillOf (v : DeclView) (cs : Classes) (c : Class) (g : Func) : Option (Except Reason Fill) := do
+  let (_, f) ← cs.nearest? c g.name
+  if !f.body then none
+  if f.toSig = g.toSig then return .ok { asked := g.decl, runs := f.decl, adapt := none }
+  let at_ := declPlace v c.decl
+  return do
+    let params ← g.params.zipIdx.mapM fun (s, i) => match f.params[i]? <|> f.rest with
+      | some t => turned v at_ s t
+      | none => .error (.internal at_)
+    return { asked := g.decl, runs := f.decl, adapt := some { params, result := ← turned v at_ f.result g.result } }
+
+/-- Whether an interface of `c` asks for a method that its engine class has and no script. Nothing here can say what is in that
+slot. -/
+def hostServes (v : DeclView) (cs : Classes) (c : Class) : Bool :=
+  !c.isIface && (cs.ifaces c).any fun i => i.funcs.any fun g => (cs.nearest? c g.name).isNone &&
+    (v.fact (.hostMember (.cls (.engine (nativeBase v.hier (.script c.decl)))) (v.name g.name))).isSome
+
+def fillsOf (v : DeclView) (cs : Classes) (c : Class) : List Fill × List Reason :=
+  if c.isIface then ([], []) else
+  let before := ((c.base.bind cs.find?).map fun b => (cs.asked b).map (·.2.decl)).getD []
+  let new := (cs.asked c).filter fun (_, g) => c.funcs.any (·.name == g.name) || !before.contains g.decl
+  parted (new.filterMap fun (_, g) => fillOf v cs c g)
+
+/-! ## All of them -/
+
+structure Described where
+  classes : Classes
+  /-- Why something of a class is not in it. -/
+  lacks   : Std.HashMap DeclId (List Reason)
+  /-- The exported variables that have no row in `Class.properties`. That keeps their files from getting a program
+  (`Scripts.limits`). -/
+  unshown : List DeclId
+
+def Classes.of (cs : List Class) : Classes where
+  all := cs.foldl (init := {}) fun all c => all.insert c.decl c
+  owners := cs.foldl (init := {}) fun owners c =>
+    ((c.members ++ c.statics).map (·.decl) ++ c.asks.map (·.decl) ++ c.funcs.map (·.decl)).foldl (init := owners) fun owners d => owners.insert d c.decl
+
+/-- The classes of every file with a tree. -/
+def Scripts.described (s : Scripts) (known : Known) : Described :=
+  let v := s.view known
+  let found := (s.all.drop 1).flatMap fun script => match script.text with
+    | .read _ nodes => (script.made.filter (·.decl.kind matches .cls | .iface)).filterMap
+        (classOf v known.body? script.path script.made (Exports.headings v script nodes))
+    | _ => []
+  let alone := Classes.of (found.map (·.1))
+  let whole := found.map fun (c, _, why) =>
+    let (fills, more) := fillsOf v alone c
+    let (serves, others) := parted (servesOf v alone c)
+    ({ c with fills, serves }, why ++ more ++ others)
+  { classes := Classes.of (whole.map (·.1)), unshown := found.flatMap (·.2.1), lacks := whole.foldl (init := {}) fun lacks (c, why) => lacks.insert c.decl why }
+
+/-- Why the class lacks something, itself or in what stands above it. -/
+def Described.why (x : Described) (c : Class) : List Reason :=
+  (x.classes.line c ++ x.classes.ifaces c).flatMap fun k => x.lacks.getD k.decl []
+
+end Front.Build

@@ -7,20 +7,54 @@ The editor build, source comparisons and exports have their own entry in source.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GODOT = "C:/godot-official/4.8-stable/Godot_v4.8-stable_win64_console.exe"
+FLAGS = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
+# What no game of these tests may say, though each check that it came to holds. An error in a
+# GDScript ends the function it is in, so the checks below are not made and nothing counts them. A
+# ProgramError has its place in a .pet script or none, and a test may want one. Objects that nothing
+# has freed are told when Godot ends (core/object/object.cpp:2609; 6b1d992).
+AMISS = re.compile(r"SCRIPT ERROR: .*\n\s*at: .*\(res://.*\.gd:\d+\)|ObjectDB instances? .*leaked at exit")
+
+
+def amiss(said):
+    """Each place where a game says something that is AMISS."""
+    return [" ".join(found.split()) for found in AMISS.findall(said)]
 
 
 def run(args, timeout):
-    flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
-    code = subprocess.run(args, timeout=timeout, creationflags=flags).returncode
+    code = subprocess.run(args, timeout=timeout, creationflags=FLAGS).returncode
     if code != 0:
         print(f"Godot exited with {code}")
     return code
+
+
+def play(args, timeout):
+    """Runs a game and passes on what it says. Gives the code that it ends with, or 1 if that is 0
+    and something is AMISS."""
+    # Not through a pipe: the game that the program with the console starts on Windows outlives it
+    # after a timeout, and would keep the pipe open.
+    with tempfile.TemporaryFile() as out:
+        try:
+            code = subprocess.run(args, stdout=out, stderr=out, timeout=timeout, creationflags=FLAGS).returncode
+        finally:
+            out.seek(0)
+            said = out.read()
+            sys.stdout.flush()
+            sys.stdout.buffer.write(said)
+            sys.stdout.buffer.flush()
+    found = amiss(said.decode("utf-8", "replace").replace("\r\n", "\n"))
+    for text in found:
+        print(f"FAIL the game says: {text}")
+    if code != 0:
+        print(f"Godot exited with {code}")
+    return code or int(bool(found))
 
 
 def new_project(project):
@@ -74,7 +108,7 @@ def main(argv):
             shutil.copy(os.path.join(fixtures, name), os.path.join(project, "k"))
     shutil.copytree(os.path.join(ROOT, "tests", "core-e", "reject"), os.path.join(project, "reject"))
     shutil.copy(os.path.join(ROOT, "tests", "exec", "runs.txt"), project)
-    return run([godot, "--headless", "--path", project, "--script", script, *user], 600)
+    return play([godot, "--headless", "--path", project, "--script", script, *user], 600)
 
 
 if __name__ == "__main__":

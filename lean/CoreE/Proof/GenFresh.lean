@@ -105,7 +105,7 @@ def Op1Cfg (c : Cfg) : Prop :=
 /-- An op that ends its block with arms: a slot read, a request, a call. -/
 def Op2Cfg (c : Cfg) : Prop :=
   match c.ctl with
-  | .exec (.load _) .. | .exec (.ask _) .. | .exec (.direct _) .. => True
+  | .exec (.load _) .. | .exec (.ask _) .. | .exec (.direct _) .. | .exec (.via _) .. => True
   | _ => False
 
 /-- A wait, and the stop self-check. -/
@@ -1208,45 +1208,45 @@ private theorem genAsk {req : UInt32} {loc : Loc} {as : List Atom}
       refine checksS (loc := loc) ih rfl ?_ fun h => ⟨h.1, armsBody rfl rfl h.2⟩
       simp [SCtl.rank, hn]
 
-private theorem genDirect {f : UInt32} {loc : Loc} {as : List Atom}
-    (hc : c.ctl = .exec (.direct f) loc as) (ih : r.Recur cx c) : r.Gen cx c := by
+private theorem genCall {o : Op} {loc : Loc} {as : List Atom}
+    (hc : c.ctl = .exec o loc as) (call : o.calls = true) (ih : r.Recur cx c) : r.Gen cx c := by
   have hpos : 0 < c.msr := by simp only [Cfg.msr, hc, SCtl.sz]; omega
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   unfold Gen
   rw [gen.eq_def]
-  dsimp only
-  split
-  case h_2 => exact throwS
-  split
-  case h_2 => exact throwS
-  refine nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => nextS needS fun _ =>
-    nextS (forS ?_) fun _ => ?_
-  · rintro ⟨a, t⟩ _
+  cases o <;> cases call
+  all_goals
     dsimp only
     split
-    · exact bindRuns lendsS fun _ => bindRuns needS fun _ => pureRuns
-    · exact bindRuns fitsS fun _ => bindRuns needS fun _ => pureRuns
-  split
-  case h_2 => exact throwS
-  refine nextS needS fun _ => nextS (forS ?_) fun _ => bindS (mapS (R := r.arm) ?_) fun arms =>
-    checksS (loc := loc) ih rfl rfl fun h => ⟨h.1, armsBody rfl rfl h.2⟩
-  · rintro ⟨a, t⟩ _
-    dsimp only
+    · exact throwS
+    refine nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => nextS needS fun _ =>
+      nextS (forS ?_) fun _ => ?_
+    · rintro ⟨a, t⟩ _
+      dsimp only
+      split
+      · exact bindRuns lendsS fun _ => bindRuns needS fun _ => pureRuns
+      · exact bindRuns fitsS fun _ => bindRuns needS fun _ => pureRuns
     split
-    · exact bindRuns needS fun _ => pureRuns
-    · exact pureRuns
-  · intro y _
-    refine nextS needS fun _ => bindS freshListS fun zs => ?_
-    split
-    · refine bindS openS fun ob => ?_
-      split <;> refine armS ih ?_ (fun h => h)
-      all_goals
-        simp only [GenLt, Prod.lex_def, Cfg.msr, SCtl.sz, SCtl.rank, SCtl.todo, SCtl.flag,
-          SPlanNext.w, true_and]
-        omega
-    · refine nextS needS fun _ => bindS openS fun ob => armS ih (exitLt hpos) ?_
-      exact fun h => exitScope (exitCtx.trans (callCtx.trans h.1))
+    case h_2 => exact throwS
+    refine nextS needS fun _ => nextS (forS ?_) fun _ => bindS (mapS (R := r.arm) ?_) fun arms =>
+      checksS (loc := loc) ih rfl rfl fun h => ⟨h.1, armsBody rfl rfl h.2⟩
+    · rintro ⟨a, t⟩ _
+      dsimp only
+      split
+      · exact bindRuns needS fun _ => pureRuns
+      · exact pureRuns
+    · intro y _
+      refine nextS needS fun _ => bindS freshListS fun zs => ?_
+      split
+      · refine bindS openS fun ob => ?_
+        split <;> refine armS ih ?_ (fun h => h)
+        all_goals
+          simp only [GenLt, Prod.lex_def, Cfg.msr, SCtl.sz, SCtl.rank, SCtl.todo, SCtl.flag,
+            SPlanNext.w, true_and]
+          omega
+      · refine nextS needS fun _ => bindS openS fun ob => armS ih (exitLt hpos) ?_
+        exact fun h => exitScope (exitCtx.trans (callCtx.trans h.1))
 
 private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
     (hc : c.ctl = .exec o loc as) (ih : r.Recur cx c) : r.Gen cx c := by
@@ -1254,13 +1254,13 @@ private theorem genExec {o : Op} {loc : Loc} {as : List Atom}
   simp only at hc; subst hc
   cases o
   case ask => exact genAsk rfl ih
-  case direct => exact genDirect rfl ih
+  case direct | via => all_goals exact genCall rfl rfl ih
   case load => exact genLoad rfl ih
   all_goals
     unfold Gen
     rw [gen.eq_def]
     dsimp only
-  case via | inst | value => all_goals exact throwS
+  case inst | value => all_goals exact throwS
   case' prim =>
     refine nextS needS fun _ => nextS (forS ?_) fun _ => nextS needS fun _ => ?_
     · rintro ⟨a, t⟩ _

@@ -337,11 +337,16 @@ private theorem step_pending : CaseGoal fun _ st => ∃ o args, st.ctl = .exec o
     have hop := impl_exec hi hc
     rw [checks] at hop
     generalize List.drop fr.pc blk.stmts.toList = ss, blk.edge = ed at hop
-    cases hop <;> (simp_all only [SCtl.exec.injEq]; obtain ⟨rfl, -, -⟩ := hc; cases pend)
+    cases hop with
+    | call hc' hce =>
+      rw [hc] at hc'
+      cases hc'
+      cases o <;> first | (cases pend; done) | simp [EProgram.callOf] at hce
+    | _ => simp_all only [SCtl.exec.injEq]; obtain ⟨rfl, -, -⟩ := hc; cases pend
   | _ => rw [hc] at ctl; contradiction
 
 /-- Every running Core-E state not at a call steps as the simulation asks. -/
-theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct f) args := by
+theorem step_single : CaseGoal fun _ st => ∀ o args, st.ctl = .exec o args → o.calls = false := by
   intro cx ke T W eid es h x y H F r he noCall
   obtain ⟨s, tr⟩ := x
   have applyCase {P : LCx → State → Prop} (goal : CaseGoal P) :=
@@ -374,7 +379,7 @@ theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct
   | ret => exact sim_ret H F r he hc
   | exec op args =>
     cases op with
-    | direct => exact absurd hc (noCall _ _)
+    | direct | via => cases noCall _ _ hc
     | prim q =>
       cases hp : q.pre with
       | some pr => exact applyCase step_prim_pre ⟨q, args, pr, hc, hp⟩
@@ -384,7 +389,7 @@ theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct
     | ask => exact applyCase step_ask ⟨_, args, hc⟩
     | row | rep | load | swapIn | swapOut | full | empty | view | make | field | borrow =>
       exact applyCase step_slot_op ⟨_, args, hc, trivial⟩
-    | via | inst | value => exact applyCase step_pending ⟨_, args, hc, rfl⟩
+    | inst | value => exact applyCase step_pending ⟨_, args, hc, rfl⟩
   | park => exact applyCase step_park ⟨_, hc⟩
   | plan => exact applyCase step_plan ⟨_, _, _, hc⟩
   | clean todo next =>

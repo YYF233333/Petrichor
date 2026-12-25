@@ -95,7 +95,7 @@ theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
   have M' : Agrees cx ke T W eid σ { st with loans := [] } c { fr with loans := [] } vs :=
     { M.toAgrees with loans := rfl }
   have go : ∀ {z}, z ∉ c.live → z ∉ c.passed.live := fun h hz => h (passed_live hz)
-  apply sim_soon (by simp [hstack])
+  refine .inr (.soon (by simp [hstack]) ?_)
   -- Both machines ask the host with the same pending event and keep the
   -- same trace, including when the host gives no answer.
   suffices both : ∀ inp tr', SimRelSoon cx ke T W eid es h (stepE cx.p cx.e st inp, tr')

@@ -393,7 +393,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
   cases rest with
   | nil => simp [deliver, Inv]
   | cons cf rest' =>
-    obtain ⟨⟨hfe, hb, hpc, o, args, loc, arms, S, c', hedge, hcallee, hlt, hcon', hfin, harms, _, loans₀, hrel⟩, hrest⟩ :=
+    obtain ⟨⟨hfe, hb, hpc, to, args, loc, arms, S, c', hedge, hlt, hcon', hfin, harms, _, loans₀, hrel⟩, hrest⟩ :=
       hcallers
     rw [hcon] at hcon'; cases hcon'
     have hh := hhand hfin

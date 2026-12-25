@@ -1,0 +1,18 @@
+extends Node
+
+func use(a: Item, b: Item) -> int:
+	print("use ", a.name, b.name)
+	return 1
+
+func times(item: Item, n: int = 2) -> int:
+	return n
+
+func chosen(own: bool) -> void:
+	var kept := Item.new("kept")
+	print("result ", times(kept if own else Item.new("made")))
+	print("after")
+
+func _ready() -> void:
+	print("result ", use(Item.new("a"), Item.new("b")))
+	chosen(true)
+	chosen(false)

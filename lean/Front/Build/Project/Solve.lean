@@ -29,6 +29,9 @@ def Known.find? (known : Known) (i : Item) : Option (Answer i) :=
 def Known.put (known : Known) (i : Item) (a : Answer i) : Known :=
   known.insert i.owner (⟨i, a⟩ :: (known.getD i.owner []).filter (·.1 != i))
 
+/-- None for a body that nobody has worked out. -/
+def Known.body? (known : Known) (b : BodyId) : Option (Answer (.body b)) := known.find? (.body b)
+
 namespace Scripts
 variable (s : Scripts)
 
@@ -91,7 +94,10 @@ def work (known : Known) (i : Item) : Answer i :=
   match s.source i with
   | none => { ans := failed, diags := ofName v i, because := [.syntax i.owner.file] }
   | some source => match (if i matches .type .. | .const _ | .alias .. then s.twins v i.owner else []) with
-    | [] => v.workItem i source
+    | [] => match i, source with
+      -- With why the summary of a body is not certain, which the view does not tell.
+      | .required c, _ => Check.requiredItem v known.body? c
+      | i, source => v.workItem i source
     | diags => { ans := failed, diags }
 
 /-! ## Rounds -/
@@ -193,18 +199,31 @@ def values (v : DeclView) (made : List Made) : List Item :=
     | .field => m.decl.init
     | _ => false).map (.const ·.id)
 
-/-- Every item but the bodies, without the errors of circles. -/
-def solved : Known :=
+/-- What the class of a script extends, or none where its `extends` has an error. -/
+def baseOf (known : Known) (d : DeclId) : Option ClassRef := ((s.view known).item (.base d)).map (·.cls)
+
+/-- With which nodes run each class. `known` has the `base` of them all, so these answers are final, and they are there before
+the first item that may ask for them (`DeclView.mayAskFact`). -/
+def mount (known : Known) : Scripts := { s with scenes := s.scenes.map (·.withBases (s.baseOf known)) }
+
+/-- Every item, without the errors of circles, and the scripts with which they were worked out. Of the bodies there are only
+those by which the variables are known that still need a value: each `_init`, and the accessors that can ask for one. -/
+def solved : Scripts × Known :=
   let made := s.all.flatMap (·.made)
   let of (kind : DeclKind) (item : DeclId → Item) := (made.filter (·.decl.kind == kind)).map (item ·.id)
   let known := (s.settle {} (names made)).1
+  let s := s.mount known
   let v := s.view known
   let known := (s.settle known ((made.filter (!·.decl.typeParams.isEmpty)).map (.params ·.id) ++ s.types v true made)).1
   let (known, failed) := s.settle known (of .cls .cls ++ of .iface .iface)
   let known := s.faulty known failed
   let v := s.view known
   let known := (s.settle known (s.types v false made ++ values v made)).1
-  (s.settle known (made.reverse.map (.legal ·.id))).1
+  let known := (s.settle known (made.reverse.map (.legal ·.id))).1
+  let v := s.view known
+  let inits := (made.filter (·.decl.isInit)).map fun m => (⟨m.id, .func⟩ : BodyId)
+  let accessors := (made.filter (·.decl.kind == .cls)).flatMap fun m => Check.askedBodies v m.id
+  (s, (s.round (s.round known ((inits ++ accessors).eraseDups.map .body)).1 (of .cls .required)).1)
 
 /-! ## Items that wait for each other -/
 
@@ -221,16 +240,16 @@ def circleOf (known : Known) (i : Item) : Nat → (last : Item) → (found : Lis
     | none => none
     | some j => if j = i then some found.reverse else if found.contains j then none else circleOf known i n j (j :: found)
 
-/-- Every item but the bodies. -/
-def solve : Known :=
-  let known := s.solved
+/-- The same with the errors of circles. Whatever asks further needs the scripts that this gives. -/
+def solve : Scripts × Known :=
+  let (s, known) := s.solved
   let v := s.view known
   let items : List Item := s.made.toList.flatMap fun (d, _) => (known.getD d []).map (·.1)
   let circles := items.filterMap fun i => (circleOf known i (items.length + 1) i [i]).map fun circle =>
     (i, (cycleDiags v v.bodiesIn circle).filter fun d => d.at_ == Stand.code (declPlace v i.owner))
-  circles.foldl (init := known) fun known (i, diags) => match known.find? i with
+  (s, circles.foldl (init := known) fun known (i, diags) => match known.find? i with
     | some a => known.put i { a with diags }
-    | none => known
+    | none => known)
 
 end Scripts
 
@@ -245,5 +264,12 @@ def origin (known : Known) : Nat → Reason → Reason
         | [] => .item i
     | none => .item i
   | _ + 1, why => why
+
+/-- The file of an `origin`, and whether nothing is wrong there but that the compiler does not support it yet. -/
+def Scripts.blame (s : Scripts) (known : Known) : Reason → UInt32 × Bool
+  | .item i => (i.owner.file, (known.find? i).any (·.diags.all fun d => !d.isError || d.issue matches .internal _))
+  | .syntax file => (file, (s.files.get? file).any fun f => f.text matches .odd)
+  | .here p => (p.piece.file, false)
+  | .internal p => (p.piece.file, true)
 
 end Front.Build

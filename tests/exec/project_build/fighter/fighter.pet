@@ -1,0 +1,13 @@
+class_name Fighter extends Node
+
+@reflect var hp := 10
+
+func _ready() -> void:
+	hurt(4)
+
+func hurt(n: int) -> void:
+	hp -= n
+
+# One of the equal parts in which a wound takes `total`.
+@reflect func bleed(total: int, parts: int) -> void:
+	hurt(total / parts)

@@ -32,6 +32,12 @@ structure Base where
   /-- It stands behind `super`. -/
   super : Bool
 
+/-- `super(...)`, whose `super` stands at `n`: what stands above under the name of the function around (§2.6.3 point 3). -/
+def aboveOwn (c : Cx) (n : UInt32) : Step := Step.means n do
+  match ← decl? c.site.decl with
+  | some { kind := .func, name := some x, .. } => above c.site n x
+  | _ => Check.unwritten "classes" (c.at_ n)
+
 /-- What the name or member `g` gives, with the links behind it. -/
 def read (c : Cx) (g : Place.Seg) (next : List Link) : Step :=
   Read.step c g.node g.on next
@@ -66,6 +72,14 @@ def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option
       ≫ Call.finish c l.id b.on given ≫ (match b.on, x with | some on, some x => Place.unchanged c on x | _, _ => .stay)
       ≫ (match on, x with | some g, some x => Place.back c g x | _, _ => .stay)
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ b.node))
+
+/-- The result of the call `n`, on which the links `ls` stand. They have no wish for a type, so a new `Some(x)` gets its own
+there (§3.2.1). -/
+def standsOn (c : Cx) (n : UInt32) (ls : List Link) : Step :=
+  if ls.isEmpty then .stay else .record n do
+    match ← look (.got n) with
+    | .waits _ => .val <$> resolvedType c.where_ n
+    | known => return known
 
 /-- `None` or `null`. -/
 def isNull : Expr → Bool
@@ -248,7 +262,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
         | .member l (some x) :: ls =>
           ofSelf c b.id l.id x.name ls ≫ links c ⟨l.id, true, none, false⟩ ls none (if (Place.calls ls).isSome then some { node := l.id } else none)
         | ls => Read.self c b.id ≫ links c ⟨b.id, false, none, false⟩ ls
-      -- Alone it is no value, and `super(...)` is the `_init` above.
+      -- Alone it is no value.
       | .super b => match ls with
         | .member l (some x) :: .call k as :: ls =>
           Step.means l.id (above c.site b.id x.name) ≫ call c k ⟨l.id, true, none, true⟩ as (args c k.id 0 as)
@@ -256,7 +270,8 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
         | .member l (some x) :: .subscript m e :: .call k as :: ls =>
           Step.means l.id (above c.site b.id x.name) ≫ Step.means m.id (Brackets.applied c m.id l.id [.ofArg Front.Word.preload e])
             ≫ call c k ⟨m.id, true, none, true⟩ as (args c k.id 0 as) ≫ links c ⟨k.id, false, none, false⟩ ls
-        | .call l as :: ls => args c l.id 0 as ≫ c.unwritten "classes" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
+        | .call l as :: ls => aboveOwn c b.id ≫ call c l ⟨b.id, true, none, true⟩ as (args c l.id 0 as)
+            ≫ links c ⟨l.id, false, none, false⟩ ls
         | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
       | base =>
         let array := expr c base
@@ -352,7 +367,7 @@ def links (c : Cx) (b : Base) : List Link → (m : Option Types.NameId := none) 
     (match x with
       | some x => Read.member c l.id b.node b.thing x.name ≫ read c g ls ≫ c.see l.id (some b.node)
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls (x.map (·.name)) (if (Place.calls ls).isSome then some g else on)
-  | .call l as :: ls, m, on => call c l b as (args c l.id 0 as) m on ≫ links c ⟨l.id, false, none, false⟩ ls
+  | .call l as :: ls, m, on => call c l b as (args c l.id 0 as) m on ≫ standsOn c l.id ls ≫ links c ⟨l.id, false, none, false⟩ ls
   | .subscript l e :: ls, _, _ =>
     (if b.thing then Brackets.step c l.id b.node [.ofArg Front.Word.preload e] fun c => expr c e ≫ Operator.subscript c l.id b.node e.id
       else .means l.id (pure .value) ≫ expr c e ≫ Operator.subscript c l.id b.node e.id)
@@ -407,7 +422,7 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → (m : Option Typ
     (if b.thing then Brackets.step c l.id b.node [.ofArg Front.Word.preload e] element else .means l.id (pure .value) ≫ element c)
       ≫ (if ls.isEmpty then .stay else c.see l.id (some b.node))
       ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
-  | .call l as :: ls, m => call c l b as (args c l.id 0 as) m ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
+  | .call l as :: ls, m => call c l b as (args c l.id 0 as) m ≫ standsOn c l.id ls ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
   | .typeArgs l ts :: ls, _ =>
     (if b.thing then .means l.id (Brackets.applied c l.id b.node (Front.Written.ofTypes ts)) else .means l.id (pure .value))
       ≫ Brackets.severalOf c l.id b.node ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls

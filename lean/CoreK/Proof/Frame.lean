@@ -97,13 +97,14 @@ def ArmFacts (p : Program) (eid : Nat) (store : Store) (env : Env) (known : List
   ∀ f ∈ known, f.Holds p store env ∧
     ∀ y ∈ f.vars, ∀ bb jj kk, siteOf (ctxOf p eid).ds y ≠ .arm bb jj kk
 
-/-- A frame suspended at a call has a checked arm for every exit possible
-in the execution context. Its arm's facts hold in any store on return, and what
-it had read of slots before the call counts no more. -/
+/-- A frame suspended at a call, a direct one or one through a slot, has a checked arm
+for every exit that the entry it went into can take in the execution context. Its arm's
+facts hold in any store on return, and what it had read of slots before the call counts
+no more. -/
 def CallerOk (p : Program) (ec : ExecCtx) (cf : Frame) (callee : Nat) : Prop :=
   cf.entry < p.entries.size ∧ cf.block < (p.entry cf.entry).blocks.size ∧
   cf.pc = (cf.blk p).stmts.size ∧
-  ∃ o args loc arms S c, (cf.blk p).edge = .call (.op o) args loc arms ∧ o.ref.toNat = callee ∧
+  ∃ to args loc arms S c, (cf.blk p).edge = .call to args loc arms ∧
     callee < p.entries.size ∧ p.contractOf (p.entry callee).name = some c ∧ c.final = false ∧
     (∀ x ∈ c.exits, (x.kind = .stop → ec = .run) →
       ∃ arm known, findArm arms x.kind.tag = some arm ∧

@@ -29,7 +29,7 @@ static_assert(sizeof(double) == width::FLOAT * SLOT_BYTES && std::numeric_limits
 static_assert(width::BOOL == 1 && width::TAG == 1 && width::ENUM == 1, "a bool, a tag and the number of an enum take one slot each");
 static_assert(sizeof(uint64_t) == width::FAULT * SLOT_BYTES, "a Fault is a handle");
 static_assert(sizeof(uint64_t) == width::REASON * SLOT_BYTES, "a Reason is a CancelReason");
-static_assert(sizeof(uint64_t) == width::SITE * SLOT_BYTES, "a Site is an index");
+static_assert(sizeof(uint64_t) == width::SITE * SLOT_BYTES, "a Site is the address of a Place");
 static_assert(width::OBJECT == width::BINDING, "a reference is read at its base classes from the same slots");
 static_assert(sizeof(BindingRef) == width::BINDING * SLOT_BYTES, "a reference of a bound class is its ObjectID and binding");
 static_assert(sizeof(TicketId) == width::TICKET * SLOT_BYTES, "a Ticket is an index and a generation");

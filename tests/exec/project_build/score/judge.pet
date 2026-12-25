@@ -1,0 +1,9 @@
+extends Node
+
+func judged(score: Shared.Score) -> int?:
+	return score.value(3)
+
+func _ready() -> void:
+	var sub := Sub.new()
+	print(sub.value(3))
+	print(judged(sub))

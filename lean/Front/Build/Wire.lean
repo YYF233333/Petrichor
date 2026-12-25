@@ -1,5 +1,5 @@
-import Front.Codec
 import Front.Build.Contract
+import Front.Scene.Wire
 
 /-
 The bytes of `PETRICHOR_FRONT_BUILD` (src/admit/front.h), in 32-bit words, little-endian. Bytes
@@ -35,6 +35,27 @@ structure Built where
   /-- These say nothing of the status, and any can have them. -/
   notices : List Told
 
+/-- An error in a scene, a resource file or the settings. -/
+structure Fault where
+  code : String
+  /-- With its place, as an error of a script has it. -/
+  text : String
+
+/-- What was not checked in a scene, and why. It is no error. -/
+structure Gap where
+  /-- The compiler does not support it yet. Otherwise something in the project could not be read. -/
+  unsupported : Bool
+  text : String
+
+/-- What the check of a scene or resource file has found, or that of the settings, whose path is `res://project.godot`.
+It takes no program away. -/
+structure SceneBuilt where
+  path    : String
+  errors  : List Fault
+  notices : List Told
+  /-- Empty only if all of it was checked. -/
+  gaps    : List Gap
+
 namespace Wire
 
 def bytes : Read ByteArray := Read.word.bind fun size b i =>
@@ -47,7 +68,8 @@ def snapshot (input : ByteArray) : Option Snapshot :=
   let read : Read Snapshot := do
     let debug ← Codec.bool.get
     let scripts ← Codec.getList do return { path := ← text, bytes := ← bytes : Source }
-    return { debug, scripts }
+    let world ← (Codec.option Scene.Wire.world).get
+    return { debug, scripts, world }
   match read input 0 with
   | .ok s next => if next = input.size then some s else none
   | .refused _ => none
@@ -72,7 +94,20 @@ def putBuilt (b : Built) (out : ByteArray) : ByteArray :=
   let out := putList putText b.errors (putBytes b.program.lines (putBytes b.program.artifact out))
   putList putTold b.notices out
 
-def answer (bs : List Built) : ByteArray := putList putBuilt bs .empty
+def putFault (f : Fault) (out : ByteArray) : ByteArray := putText f.text (putText f.code out)
+
+def putGap (g : Gap) (out : ByteArray) : ByteArray := putText g.text (Codec.bool.put g.unsupported out)
+
+def putScene (s : SceneBuilt) (out : ByteArray) : ByteArray :=
+  putList putGap s.gaps (putList putTold s.notices (putList putFault s.errors (putText s.path out)))
+
+/-- `scenes` is none where they were not checked, which is not that nothing is wrong: one that was is in the list without
+errors too. -/
+def answer (bs : List Built) (scenes : Option (List SceneBuilt) := none) : ByteArray :=
+  let out := putList putBuilt bs .empty
+  match scenes with
+  | none => Codec.putWord 0 out
+  | some ss => putList putScene ss (Codec.putWord 1 out)
 
 end Wire
 

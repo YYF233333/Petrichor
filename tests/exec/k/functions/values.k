@@ -1,6 +1,8 @@
 type Object = class
 type RefCounted = class extends Object
 type script.A = class extends Object bound
+type script.B = class extends script.A bound
+storage rt.binding_live.script.A(script.A): bool ro shared empty BindingTerminated
 storage rt.callable[func(int) -> int](func(int) -> int): bool ro shared
 request func.new.add(RefCounted, int, RefCounted) take [0, 2] enters add { made(func(int) -> int) }
 request func.static.twice() enters twice { made(func(int) -> int) }
@@ -9,13 +11,15 @@ request value.drop[func(int) -> int](func(int) -> int) take [0] releases { done(
 request value.copy[func(int) -> int](func(int) -> int) borrow [0] { done(func(int) -> int) }
 contract add(Ctx, &RefCounted, int, &RefCounted, int) -> (int) delta 1 { ok fault stop }
 contract twice(Ctx, int) -> (int) delta 1 { ok fault stop }
-contract script.A.self.plus(Ctx, script.A, int) -> (int) slot delta 1 { ok fault stop }
+contract script.A.self.plus(Ctx, script.A, int) -> (int) slot delta 1 pre @rt.binding_live.script.A(#1) else BindingTerminated { ok fault stop }
 contract script.A.func.plus(Ctx, script.A, int) -> (int) delta 1 { ok fault stop }
+contract script.B.func.plus(Ctx, script.B, int) -> (int) delta 1 { ok fault stop }
 contract call(Ctx, func(int) -> int, int) -> (int) delta 1 { ok fault stop }
 contract closure(Ctx, RefCounted, int, RefCounted, int) -> (func(int) -> int, int) delta 1 { ok fault stop }
 contract static() -> (func(int) -> int) { ok }
 contract method(script.A) -> (func(int) -> int) { ok }
 impl script.A: script.A.self.plus = script.A.func.plus
+impl script.B: script.A.self.plus = script.B.func.plus
 
 add(Ctx, &RefCounted, int, &RefCounted, int) -> (int) {
 start(ctx: Ctx, first: &RefCounted, base: int, second: &RefCounted, n: int):
@@ -32,6 +36,12 @@ start(ctx: Ctx, n: int):
 script.A.func.plus(Ctx, script.A, int) -> (int) {
 start(ctx: Ctx, self: script.A, n: int):
     sum: int = pure addInt(n, 100)
+    end ok(sum)
+}
+
+script.B.func.plus(Ctx, script.B, int) -> (int) {
+start(ctx: Ctx, self: script.B, n: int):
+    sum: int = pure addInt(n, 200)
     end ok(sum)
 }
 

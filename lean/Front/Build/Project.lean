@@ -1,4 +1,7 @@
 import Front.Build.Notes
+import Front.Build.Project.Classes
+import Front.Build.Project.Scenes
+import Front.Build.Project.Statics
 
 /-
 From the sources of a project to what its bodies are checked by, and its programs written from: a
@@ -18,6 +21,8 @@ def reports (known : Known) (script : Script) : List Diag × List Reason :=
   let v := s.view known
   let answers := script.made.flatMap fun (m : Made) => (known.getD m.id []).map fun (one : Sigma Answer) =>
     let i := one.1
+    -- The check of the bodies says it.
+    if i matches .body _ then ([], []) else
     -- With all answers there are, as the first ones were given without. Those have the errors of circles.
     let a := s.work known i
     -- What the default of a field is as a constant only matters to a constant, and its body has the errors.
@@ -29,18 +34,13 @@ def reports (known : Known) (script : Script) : List Diag × List Reason :=
 /-- Of the file `file` without an error of its own: where the reason leads. -/
 def rests (known : Known) (file : UInt32) (why : Reason) : Problem :=
   let why := origin known (s.made.size + 1) why
-  let isGap (d : Diag) : Bool := !d.isError || d.issue matches .internal _
-  let (from_, unsupported) : UInt32 × Bool := match why with
-    | .item i => (i.owner.file, (known.find? i).any (·.diags.all isGap))
-    | .syntax file => (file, (s.files.get? file).any fun f => f.text matches .odd)
-    | .here p => (p.piece.file, false)
-    | .internal p => (p.piece.file, true)
+  let (from_, unsupported) := s.blame known why
   -- Then the file has an error of its own after all, and that is said already.
   let own : Option Diag := if from_ != file then none else
     (match why with
       | .item i => (known.find? i).bind (·.diags.find? Diag.isError)
       | _ => none) <|> (s.files.get? file).bind fun script => (s.reports known script).1.find? Diag.isError
-  if let some d := own then problemOf (s.view known) s.position s.span d else
+  if let some d := own then s.problem (s.view known) d else
   let path := (s.files.get? from_).elim "" (·.path)
   { unsupported, at_ := none
     text := if from_ == file then "A declaration of this script has no answer."
@@ -49,105 +49,89 @@ def rests (known : Known) (file : UInt32) (why : Reason) : Problem :=
 /-! ## What is not supported -/
 
 /-- What of the class of a file cannot stand in a program yet. The checks know it. -/
-def limits (v : DeclView) (script : Script) : List Problem :=
-  let nodes := match script.text with
-    | .read _ nodes => nodes
-    | _ => #[]
-  -- These stand among the members and are of none of them.
-  let groups := nodes.toList.filterMap fun r => do
-    let n := v.text (← if r.kind == .annotation then nameOf r else none)
-    if !Grammar.exportGroups.contains n then none
-    return notYet (positionIn script (.name 0) r.loc.id) s!"@{n}"
-  groups ++ script.made.flatMap fun (m : Made) =>
+def limits (v : DeclView) (described : Described) (script : Script) : List Problem :=
+  let cs := described.classes
+  script.made.flatMap fun (m : Made) =>
     let e := m.decl
     let says (what : String) : List Problem := [notYet (s.position (declPlace v m.id)) what]
     let only (cases : List (Bool × String)) : List Problem := cases.flatMap fun (is, what) => if is then says what else []
-    let around := (e.parent.bind v.decl?).map (·.kind)
+    let around : Option DeclKind := (e.parent.bind v.decl?).map (·.kind)
     -- One that is wrong there has an error (`Scripts.annotated`).
     let notes (known : List String) : List Problem := e.annotations.zipIdx.flatMap fun (n, i) =>
       let name := v.text n
       if name == "warning_ignore" || known.contains name || stands name e around != some true then []
       else [notYet (s.position (Check.noteAt m.id i)) s!"@{name}"]
-    if m.id.path == 0 then
-      only [(!e.typeParams.isEmpty, "type parameters"),
-        ((v.item (.cls m.id)).says.base.cls matches .script _, "a script that extends another script"),
-        (!m.head.interfaces.isEmpty, "\"implements\"")] ++ notes []
-    else if e.parent != some ⟨script.id, 0⟩ then []
-    else match e.kind with
-      | .var => only [(e.static, "static variables"), (e.getter.isSome || e.setter.isSome, "\"get\" and \"set\"")] ++ notes ["reflect"]
-      | .func =>
-        only [(e.isInit || e.isStaticInit, s!"\"{(e.name.map v.text).getD ""}\""), (e.static, "static functions"), (e.async, "async functions"),
-          (!e.typeParams.isEmpty, "type parameters"), (e.params.any fun p => p.optional || p.rest, "optional parameters")] ++ notes ["reflect"]
-      | .signal => says "signals"
-      | .cls => says "classes inside a script"
-      | .struct_ => says "structs"
-      | .enum_ => says "enums"
-      | .iface => says "interfaces"
-      | .const => notes []
-      | .case | .field => []
+    let generic := (!e.typeParams.isEmpty, "type parameters")
+    let given (as : List IfaceApp) := (as.any (!·.args.isEmpty), "an interface with type arguments")
+    -- What stands in a struct or an enum is not supported as little as that is.
+    if !(around matches none | some .cls | some .iface) then [] else
+    match e.kind with
+    | .cls =>
+      let up := (v.item (.cls m.id)).says
+      only [generic, (!up.base.args.isEmpty, "a base class with type arguments"), given up.implements,
+        ((cs.find? m.id).any (hostServes v cs), "an interface with a function that the engine's class has")] ++ notes ["abstract"]
+    | .iface => only [generic, given (v.item (.iface m.id)).says.parents]
+    | .var =>
+      if around == some .iface then notes ["readonly"] else
+      -- How the inspector shows it is not worked out for each type and each of these annotations (`Exports.shown`).
+      let exports := if described.unshown.contains m.id then [] else (Check.exports.map (·.1)).filter isExport
+      notes (["reflect", "onready", "late"] ++ exports)
+    | .func =>
+      let name := (e.name.map v.text).getD ""
+      -- The engine calls these on every object, but the run time only `_notification` so far. The others would never run.
+      let hook := name != "_notification" && !e.static && (Check.hooks.lookup name).isSome
+      only [(hook, s!"\"{name}\""), (e.async, "async functions"), generic,
+        (e.params.any (·.rest), "parameters that take any number of values")] ++ notes ["reflect", "abstract"]
+    | .signal => says "signals"
+    | .struct_ => says "structs"
+    | .enum_ => says "enums"
+    | .const => notes []
+    | .case | .field => []
 
-/-! ## Its class -/
-
-/-- The engine's classes from `c` upwards, up to `n`. -/
-def engineAbove (v : DeclView) : Nat → ClassRef → List String
-  | 0, _ => []
-  | n + 1, .script d => engineAbove v n (v.item (.cls d)).says.base.cls
-  | n + 1, .engine c => v.text c :: match (v.fact (.hostClass (.engine c))).bind (·.base) with
-    | some b => engineAbove v n b
-    | none => []
-
-def classOf (v : DeclView) (script : Script) (m : Made) : Class :=
-  let native := nativeBase v.hier (.script m.id)
-  let reflect (e : Decl) : Bool := (e.annotations.map v.text).contains "reflect"
-  let named : List (DeclId × Decl × NameId) := (v.fact (.members m.id)).filterMap fun d => do
-    let e ← v.decl? d
-    return (d, e, ← e.name)
-  { decl := m.id
-    name := { file := match m.decl.name with
-      | some n => .cls (v.text n)
-      | none => .path script.path }
-    bases := engineAbove v (v.classDepth (.script m.id) + 1) (.script m.id)
-    members := named.filterMap fun (d, e, n) => do
-      if e.kind != .var || e.static then none
-      return { decl := d, name := v.text n, type := (← v.item (.type d .value)).ty, reflect := reflect e }
-    funcs := named.filterMap fun (d, e, n) => do
-      if e.kind != .func then none
-      let params ← (List.range e.params.length).mapM fun i => (v.item (.type d (.param i))).map TyN.ty
-      let overrides := match v.fact (.hostMember (.cls (.engine native)) n) with
-        | some (_, .method f) => f.virtual && !f.static
-        | _ => false
-      return { decl := d, name := v.text n, params, result := (← v.item (.type d .result)).ty, hosted := overrides || reflect e } }
+/-! ## What a file gives -/
 
 /-- The code to check. `Scripts.notes` checks the annotations. -/
 def bodiesOf (script : Script) : List ((b : BodyId) × b.role.Tree) :=
   script.made.flatMap fun m => m.bodies.filterMap fun c =>
     if c.role matches .annotation _ then none else some ⟨⟨m.id, c.role⟩, c.tree⟩
 
-def file (known : Known) (script : Script) : Except (List Problem) File :=
-  match script.text, script.made with
+def file (known : Known) (described : Described) (script : Script) : Except (List Problem) File :=
+  let classes := script.made.filterMap fun m => described.classes.find? m.id
+  match script.text, classes with
   | .refused why, _ =>
     .error [{ unsupported := false, at_ := some (positionOf script why.place), text := s!"Syntax error: {why.what} (§{why.clause})." }]
   -- What is known of it can be wrong all the same: the name of its class.
   | .odd, _ | _, [] =>
     .error (notYet none "the syntax of this script" ::
-      ((s.reports known script).1.filter (·.isError)).map (problemOf (s.view known) s.position s.span))
-  | .read .., m :: _ =>
+      ((s.reports known script).1.filter (·.isError)).map (s.problem (s.view known)))
+  | .read _ nodes, cls :: inner =>
     let v := s.view known
     let (diags, why) := s.reports known script
+    let why := why ++ classes.flatMap described.why
     let notes := s.notes v script
     let diags := diags.filter fun d => !notes.misplaced.contains d.at_
-    let errors := (diags.filter (·.isError)).map (problemOf v s.position s.span) ++ notes.problems
+    let shared := (bodiesOf script).flatMap fun b => ambiguous v described.classes b.1 b.2
+    let errors := (diags.filter (·.isError) ++ shared).map (s.problem v) ++ notes.problems
     let rests := if errors.isEmpty then (why.take 1).map (s.rests known script.id) else []
     -- What else is wrong in the bodies is still to be found.
-    .ok { id := script.id, cls := classOf v script m, bodies := bodiesOf script, problems := errors ++ rests ++ s.limits v script
+    .ok { id := script.id, cls, inner, heads := script.made.map fun m => (m.id, m.head)
+          related := script.made.flatMap fun m => m.related.map (·.2)
+          exports := (script.made.filterMap (Exports.ofVariable v) ++ Exports.headings v script nodes).map (·.body)
+          bodies := bodiesOf script, problems := errors ++ rests ++ s.limits v described script
           said := diags.filter (!·.isError), ignored := notes.ignored }
 
 end Scripts
 
+/-- With what the check of its scenes, resource files and settings gives. None where nobody has supplied them. -/
+structure Whole extends Project where
+  scenes : Option (List SceneBuilt)
+
 /-- `host` answers for the engine, and has the numbers of the names. -/
-def project (host : DeclView) (snapshot : Snapshot) : Project :=
-  let s := scriptsOf host snapshot
-  let known := s.solve
-  { view := s.view known, files := (s.all.drop 1).map (s.file known), position := s.position, span := s.span, rests := s.rests known }
+def project (host : DeclView) (snapshot : Snapshot) : Whole :=
+  let (s, known) := (scriptsOf host snapshot).solve
+  let described := s.described known
+  let view := s.view known
+  { view, files := (s.all.drop 1).map (s.file known described), classes := described.classes
+    position := s.position, span := s.span, rests := s.rests known, problem := s.problem view, scenes := s.scenesBuilt known }
 
 end Front.Build

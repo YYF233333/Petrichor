@@ -324,6 +324,7 @@ theorem segs_noDot {s : Sym} (ok : s.ok = true) : ∀ x ∈ s.segs, NoDot x := b
       all_goals first
         | (subst m; exact id w')
         | (rcases m with rfl | rfl <;> (unfold NoDot; decide))
+        | (rcases m with rfl | rfl | rfl <;> (unfold NoDot; decide))
 
 /-! ## Segments tell symbols apart -/
 

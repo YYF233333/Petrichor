@@ -1,0 +1,305 @@
+import Front.Build.Emit.Property
+
+/-
+The entries of the classes of a file.
+
+A class has its functions, the initial values of its variables, `C.class.var`, which gives these to an object, and one
+entry for each thing that the host may enter: `C.extends.m` for a function, `C.extends.x.get` and `C.extends.x.set` for
+a variable. What the source keeps from the host has none. One that has objects has two more: `C.class.attach` makes an
+object of the host one of the class, and `C.class.new` makes a new one. Rows of the class (`CoreK.Impl`) say which entry
+is in each slot of its objects, and which ones the host enters.
+
+The code of a class above stands in the file of that class alone. Here it is only entered.
+-/
+
+namespace Front.Build.Emit
+open Types
+
+def bodyOf (d : DeclId) (role : CoreK.Role) : M (Option Body) :=
+  return (← read).checked.bodies.find? fun b => b.id.owner == d && b.id.role == role
+
+/-! ## Functions -/
+
+/-- Binds the parameters of `d` for the code `rest` of its body. Where a call can leave some out, they come together, and
+the function works out what is missing: in the order of the parameters, each in the sight of those before it, in the very
+layer of calls that the body has (§4.1.1 point 1, §4.1.3 point 2). -/
+def parameters (d : DeclId) (vars : List Var) (env : Locals) (rest : Locals → M CoreE.Expr) : M CoreE.Expr := do
+  let (types, least, _) ← signature d
+  if (← argsOf d).isNone then return ← rest env
+  let all ← env.atom 0
+  let names := (vars.take types.length).map (·.name)
+  let arms ← ((List.range (types.length + 1)).drop least).mapM fun j => do
+    let there ← (names.take j).mapM fresh
+    let start := there.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
+    let (env, k) ← (List.range' j (types.length - j)).foldlM (init := (start, id)) fun (env, k) i => do
+      let some { code := .value e, .. } ← bodyOf d (.default i) | stop "a parameter that a call leaves out has no default"
+      let x ← fresh (names.getD i "")
+      let code ← kept env e
+      return (env.set i (.var x), fun rest => k (.let_ [x] (looked code) rest))
+    return (s!"A{j}", there, k (.values (← env.exprs (List.range types.length))))
+  let xs ← names.mapM fresh
+  let env := xs.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
+  return .let_ xs (.case (.atom all) arms) (← rest env)
+
+def function (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩ do
+  let some { vars, code := .block result body, .. } ← bodyOf f.decl .func | stop s!"{f.name} has no body"
+  unless result == f.result && f.params.length ≤ vars.length do stop s!"the body of {f.name} is for another function"
+  let names := if (← argsOf f.decl).isSome then ["args"] else (vars.take f.params.length).map (·.name)
+  entry cls (.func f.decl) names fun env => do
+    parameters f.decl vars env fun env => do
+      (← stms vars body env).ending fun _ => return .values []
+
+/-- The accessors of the variable `m` (§2.2 point 4). One that is written out with it has its own code. That of `get = g` or
+`set = s` only calls the function, and no source has that step. So it has no place, and an error of it is at the read or write
+that came here. -/
+def accessors (cls : DeclId) (m : Member) : M (List CoreE.EEntry) := do
+  let e ← declaration m.decl
+  let one (a : Option Front.Accessor) (role : CoreK.Role) (c : Callee) (params : Nat) : M (List CoreE.EEntry) := do
+    let some a := a | return []
+    let make : M CoreE.EEntry := standing ⟨.decl m.decl, .name 0⟩ do
+      let some { vars, code := .block _ body, .. } ← bodyOf m.decl role | stop s!"an accessor of {m.name} has no code"
+      entry cls c ((vars.take params).map (·.name)) fun env => do (← stms vars body env).ending fun _ => return .values []
+    if a matches .inline then return [← make]
+    let placeless (cx : Cx) : Cx := { cx with checked := { cx.checked with loc := fun _ => .none, line := fun _ => none } }
+    try return [← withReader placeless make]
+    catch why => throw { why with at_ := some ⟨.decl m.decl, .name 0⟩ }
+  return (← one e.getter .getter (.getter m.decl) 0) ++ (← one e.setter .setter (.setter m.decl) 1)
+
+/-! ## Functions with another signature than their slot -/
+
+/-- `v` by the operation that the check has chosen, or as it is. It is there for good and goes into the result. -/
+def adapted (o : Option Op) (v : Val) : M CoreE.Expr := do
+  match o with
+  | none => return v.code
+  | some o => owned o.gives (← form o.form [v])
+
+/-- What the class `cls` puts into the slot of `asked`, for which `runs` has another signature (§2.6.3 point 2). It takes
+the arguments as `runs` wants them, calls that once and gives its result as the slot does. It has no code of the source, so
+its steps have no place, and it counts no layer. The arguments that a call leaves out stay left out: `runs` has the
+defaults.
+
+A static function always has such an entry, as it takes no object: that has done its part once the function is chosen. The
+class that declares the function is set up before (§5.2.1). -/
+def adapter (cls : DeclId) (asked runs : DeclId) (adapt : Option Adapt) : M CoreE.EEntry := do
+  let (types, least, _) ← signature asked
+  let params := (adapt.map (·.params)).getD []
+  let (wants, _, _) ← signature runs
+  let to (j : Nat) (xs : List CoreE.EVar) : M (List CoreE.Expr) :=
+    ((params.take j).zip xs).mapM fun (o, x) => adapted o { code := .atom (.var x) }
+  let more ← argsOf runs
+  let together ← argsOf asked
+  let names := if together.isSome then ["args"] else (List.range types.length).map fun i => s!"a{i}"
+  entry cls (.impl cls asked .call) names fun env => do
+    let args : List CoreE.Expr ← match adapt, together, more with
+      | none, _, _ => env.exprs (List.range names.length)
+      | _, none, none => to types.length (varsOf (← env.exprs (List.range types.length)))
+      | _, none, some all => do
+        let xs ← to types.length (varsOf (← env.exprs (List.range types.length)))
+        pure [.op (.make all s!"A{types.length}") xs .none]
+      | _, some _, some all => do
+        let arms ← ((List.range (types.length + 1)).drop least).mapM fun j => do
+          let xs ← (List.range j).mapM fun i => fresh s!"a{i}"
+          return (s!"A{j}", xs, CoreE.Expr.op (.make all s!"A{j}") (← to j xs) .none)
+        pure [.case (.atom (← env.atom 0)) arms]
+      | _, some _, none => stop "a function has to be given what its slot lets a call leave out"
+    unless wants.length ≥ types.length do stop "a function takes less than its slot"
+    let (args, k) ← named (args.map ({ code := · }))
+    let owner ← ownerOf runs
+    let args := args.map CoreE.Expr.atom
+    let run ← if (← declaration runs).static then
+        pure (CoreE.Expr.seq (← ready env.toScope owner) (← enter env.toScope (.func runs) args))
+      else do
+        let (on, view) ← received env.toScope owner (← env.toScope.object)
+        pure (view (← enter env.toScope (.func runs) (on :: args)))
+    match adapt.bind (·.result) with
+    | none => return k run
+    | some o => do
+      let r ← fresh "r"
+      return k (.let_ [r] run (← adapted (some o) { code := .atom (.var r) }))
+where
+  varsOf (es : List CoreE.Expr) : List CoreE.EVar := es.filterMap fun | .atom (.var x) => some x | _ => none
+
+/-! ## Objects -/
+
+/-- The initial value of a variable by itself, which counts as a layer of calls (§4.1.3 point 2). -/
+def initial (cls : DeclId) (m : Member) : M CoreE.EEntry := standing ⟨.decl m.decl, .name 0⟩ do
+  let some { code := .value e, .. } ← bodyOf m.decl .init | stop s!"{m.name} has no initial value"
+  unless e.type == m.type do stop s!"the initial value of {m.name} has another type"
+  entry cls (.init m.decl) [] fun env => kept env e
+
+/-- Gives variables that the class itself declares their first values, in the order of the source: those that get one as an
+object is made, or with `atReady` the `@onready` ones. The slot of any other keeps what is in it (§5.1.1). No expression of
+the source stands for these steps, so they are at the declaration of the variable (§4.1.3 point 1). -/
+def fields (c : Class) (atReady : Bool) : M CoreE.EEntry := do
+  entry c.decl (if atReady then .readyFields c.decl else .fields c.decl) [] fun env => do
+    let self ← env.toScope.object
+    let codes ← c.members.mapM fun m => let at_ : Out.Place := ⟨.decl m.decl, .name 0⟩; standing at_ do
+      let first (code : CoreE.Expr) : M CoreE.Expr := store env.toScope self (.backing c.decl m.decl) m.type { code }
+      match m.first, atReady with
+      | .written, false | .ready, true => first (← enter env.toScope (.init m.decl) [self.code])
+      | .default, false => do
+        let some e := defaultOf at_ m.type | stop "the default value of this type is not supported yet"
+        first (← owned m.type (← exp env e))
+      | _, _ => return .values []
+    return codes.foldr .seq (.values [])
+
+def hasReady (c : Class) : Bool := c.members.any (·.first == .ready)
+
+/-- Enters `part` of the class `c` and of those above it on the object `on`, which is one of `c`. The class that stands
+highest comes first (§5.1.1). A class for which there is none has nothing to do. -/
+def layers (at_ : Scope) (c : Class) (on : Val) (part : Class → Option Callee) : M CoreE.Expr := do
+  let steps ← ((← read).checked.classes.line c).reverse.filterMapM fun k => do
+    let some callee := part k | return none
+    let (on, view) ← received at_ k.decl on
+    return some (view (← enter at_ callee [on]))
+  return steps.foldr .seq (.values [])
+
+/-- The object `on`, a new one of the class `c`, gets its first values. -/
+def filled (at_ : Scope) (c : Class) (on : Val) : M CoreE.Expr := layers at_ c on fun k => some (.fields k.decl)
+
+/-- Gives the `@onready` variables of the object their first values, as the node is ready. The host enters it at most once
+for a binding, before any code of `_ready` (§5.1.1 point 2). A class without such variables of its own has none, and that of
+the nearest class above it does. -/
+def readied (c : Class) : M CoreE.EEntry := standing ⟨.decl c.decl, .name 0⟩ do
+  implement c.decl CoreK.readyKey (.ready c.decl)
+  entry c.decl (.ready c.decl) [] fun env => do
+    layers env.toScope c (← env.toScope.object) fun k => if hasReady k then some (.readyFields k.decl) else none
+
+/-- Runs the nearest `_init` on the object `on`, a new one of the class `c`, if there is one. `args` are the values that its
+entry takes. -/
+def initialized (at_ : Scope) (c : Class) (on : Val) (args : List CoreE.Expr) : M CoreE.Expr := do
+  let some d ← initOf deep c.decl | return .values []
+  let (on, view) ← received at_ (← ownerOf d) on
+  return view (← enter at_ (.func d) (on :: args))
+
+/-- The host gives the object a binding and empty slots. The nearest `_init` gets just the arguments the host supplied,
+so the method evaluates its own defaults. -/
+def attach (c : Class) : M CoreE.EEntry := standing ⟨.decl c.decl, .name 0⟩ do
+  implement c.decl CoreK.attachKey (.attach c.decl)
+  let (_, k) ← contractOf (.attach c.decl)
+  let names := (List.range (k.inputs.size - 2)).map fun i => s!"a{i}"
+  entry c.decl (.attach c.decl) names fun env => do
+    let on ← env.toScope.object
+    let args ← env.exprs (List.range names.length)
+    let values ← filled env.toScope c on
+    return .seq (← ready env.toScope c.decl) (.seq values (← initialized env.toScope c on args))
+
+/-- Makes a new object of the class, with the arguments for the nearest `_init`. Whoever calls it gives the object the
+other values that stand there, and then hands it over (§5.1.2 point 2). -/
+def new (c : Class) : M CoreE.EEntry := standing ⟨.decl c.decl, .name 0⟩ do
+  let (_, k) ← contractOf (.new c.decl)
+  let names := (List.range (k.inputs.size - 1)).map fun i => s!"a{i}"
+  entry c.decl (.new c.decl) names fun env => do
+    let made ← fresh "made"
+    let on : Val := .named (.var made)
+    let values ← filled env.toScope c on
+    let init ← initialized env.toScope c on (← env.exprs (List.range names.length))
+    let object := CoreE.Expr.op (.ask (← newObject c.decl)) [← describe (← referTo c.decl)] (← here)
+    return .seq (← ready env.toScope c.decl) (.let_ [made] object (.seq values (.seq init (.atom (.var made)))))
+
+/-! ## The class by itself -/
+
+/-- Raises an error if the static variable `m` of the class `c` has no value. To look, it takes the value out for a moment. Nobody
+can see that: nothing else runs in between, and other threads wait until the class is set up. The error says which variable it is,
+as it stands at the use of the class. -/
+def filledStatic (c : Class) (m : Member) : M CoreE.Expr := do
+  let v ← fresh "v"
+  let loc ← here
+  let old := CoreE.Expr.op (.swapOut (← storageOf m.decl)) [] loc
+  let text := s!"{(← read).view.shownDecl none c.decl []} has no value for {m.name}"
+  let lacks := CoreE.Expr.op (.ask (← raises "RequiredMissing" (told := true))) [.atom (.lit (.loc loc)), .atom (.lit (.str text))] loc
+  return .scope "s" (.case old [("Empty", [], lacks), ("Full", [v], ← fillStatic m.decl (.atom (.var v)))])
+
+/-- Gives the static variables that the class itself declares their first values, in the order of the source, and then runs its
+own `_static_init`. The run time enters it once, when the class above is set up (§5.2.2 point 1). A variable without a first
+value keeps what code that ran meanwhile has given it, and has to have one in the end.
+
+These steps are part of the use that sets the class up, and an error of theirs is there. So they have no place of their own.
+None for a class with nothing to do. -/
+def started (c : Class) : M (Option CoreE.EEntry) := do
+  let own := c.funcs.find? (·.kind == .staticInit)
+  if c.statics.isEmpty && own.isNone then return none
+  some <$> entry c.decl (.start c.decl) [] fun env => do
+    let firsts ← c.statics.mapM fun m => do
+      match m.first with
+      | .written => fillStatic m.decl (← enter env.toScope (.init m.decl) [])
+      | .default => do
+        let at_ : Out.Place := ⟨.decl m.decl, .name 0⟩
+        let some e := defaultOf at_ m.type | standing at_ (stop "the default value of this type is not supported yet")
+        fillStatic m.decl (← owned m.type (← exp env e))
+      | .missing | .late | .ready => return .values []
+    let run ← match own with
+      | some f => enter env.toScope (.func f.decl) []
+      | none => pure (.values [])
+    let checks ← (c.statics.filter (·.required)).mapM (filledStatic c)
+    return (firsts ++ run :: checks).foldr .seq (.values [])
+
+/-! ## The host -/
+
+/-- What the host enters for `d`, by its name. -/
+def hosted (cls d : DeclId) (via : Via) (params : List String) (code : Locals → M CoreE.Expr) : M CoreE.EEntry := do
+  let s := via.of (← nameOf d)
+  implement cls (".".intercalate ("extends" :: s.segs)) (.host d via)
+  entry cls (.host d via) params code
+
+/-- The host calls the function as it is in the class of the object, or this very one where it calls that of each class. -/
+def hostedFunction (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩ do
+  let params := List.range (← passes f.decl .call).1.length
+  hosted cls f.decl .call (params.map fun i => s!"a{i}") fun env => do
+    let to : Callee := if f.layered then .func f.decl else .slot f.decl .call
+    enter env.toScope to ((← env.toScope.object).code :: (← env.exprs params))
+
+/-- The host reads and writes the variable, by its accessors where it has them. -/
+def hostedMember (cls : DeclId) (m : Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
+  let get ← hosted cls m.decl .get [] fun env => do
+    return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (.member cls m.decl) m.type))
+  let set ← hosted cls m.decl .set ["to"] fun env => do
+    let [to] ← env.exprs [0] | stop "a value to write is missing"
+    store env.toScope (← env.toScope.object) (.member cls m.decl) m.type { code := to }
+  return [get, set]
+
+/-! ## A file -/
+
+/-- What the class or interface says of itself, whether anything here uses it or not: others rest on it. -/
+def described (c : Class) : M Unit := do
+  discard <| referTo c.decl
+  discard <| liveOf c.decl
+  -- What an interface asks for has no storage: only the class that serves says where it is.
+  if c.isIface then c.asks.forM slotsAsked
+  else
+    slotsOf c.decl
+    slotsOf c.decl (static := true)
+  -- In the order that the host shows them in, where a group can have the name of another one.
+  modify fun s => { s with sigma := { s.sigma with properties := s.sigma.properties ++ c.properties.toArray } }
+  for f in c.funcs do
+    if f.slotted then discard <| standing ⟨.decl f.decl, .name 0⟩ (contractOf (.slot f.decl .call))
+
+def ofClass (c : Class) : M (List CoreE.EEntry) := do
+  described c
+  if c.isIface then return []
+  let functions ← (c.funcs.filter (·.body)).mapM (function c.decl)
+  let initials ← ((c.members ++ c.statics).filter fun m => m.first == .written || m.first == .ready).mapM (initial c.decl)
+  let ofVariables ← (c.members ++ c.statics).mapM (accessors c.decl)
+  let start := (← started c).toList
+  let adapters ← c.fills.filterMapM fun f => do
+    -- The row rests on the slot, whether any code here calls it or not.
+    let key := (← contractOf (.slot f.asked .call)).2.name
+    if f.adapt.isNone && !(← declaration f.runs).static then
+      implement c.decl key (.func f.runs)
+      return none
+    implement c.decl key (.impl c.decl f.asked .call)
+    return some (← adapter c.decl f.asked f.runs f.adapt)
+  let properties := (← c.serves.mapM (serving c)).flatten
+  let whenReady ← if hasReady c then pure [← fields c true, ← readied c] else pure []
+  let objects ← if c.isAbstract then pure [] else pure [← attach c, ← new c]
+  let functionsOfHost ← (c.funcs.filter (·.hosted)).mapM (hostedFunction c.decl)
+  let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
+  return functions ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
+
+/-- The entries of the file, on the tables that are there. Calls name contracts (`called`). -/
+def file : M (Array CoreE.EEntry) := do
+  let cx ← read
+  callKey
+  return (← (cx.checked.cls :: cx.checked.inner).mapM ofClass).flatten.toArray
+
+end Front.Build.Emit

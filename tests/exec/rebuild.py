@@ -8,7 +8,7 @@ Between the builds one script changes: a first value, the line of a division, an
 spec makes certain, and its repair. After each build the game plays both scenes. rebuild/watch.gd
 notes what the scripts print, report and hold in each frame. What they should was worked out by
 hand from the spec. The logs and notes of each step stay beside the project. In the first step
-rebuild/by_name.gd also uses burn.pet by its names.
+rebuild/by_name.gd also uses burn.pet by its names, and puts scripts on objects of other classes.
 
 Requires an editor with the script compiler.
 """
@@ -210,19 +210,20 @@ def by_name(steps, *looks):
 
 
 def burning(steps):
-    """What rebuild/by_name.gd did with burn.pet (spec §6.3.1, §6.3.2). It burns 3 hp for each half second."""
-    seen, text = steps.looked or {}, read(OWN, "burn.pet")
+    """What rebuild/by_name.gd did (spec §6.3.1, §6.3.2). burn.pet burns 3 hp for each half second."""
+    seen = steps.looked or {}
     steps.same("`in` finds what burn.pet has marked, and nothing else", seen.get("found"), ["hp", "advance"])
     steps.same("a String for hp is refused, and the old value stays", seen.get("left"), 10)
     ran = seen.get("states") == [["ready", 10], ["burning", 4], ["burning", 1], ["down", 0], ["down", 0]]
     steps.check(ran, "the method that `get` gives runs on its object, also after a write to its name", seen.get("states"))
     # It belongs to the binding that it was read from (spec §4.2.2 point 2).
     steps.check(ran and seen["again"] == [None, 10], "that method leaves alone the next instance on the same object", seen.get("again"))
-    steps.same("burn.pet does not go on an object with an `advance` of its own", seen.get("attached"), False)
+    # burn.pet on an AnimationPlayer, press.pet on a Button and on a Panel, count.pet on a Button.
+    steps.same("a script goes on an object unless its class has a member, or a hook, by a name that the script makes known", seen.get("attached"), [False, False, True, True])
     # Written by the engine, a refusal stands at the declaration, and so does a name that clashes (spec §4.1.3, §6.3.2).
-    wanted = [("WriteRefused", "@reflect func advance"), ("WriteRefused", "@reflect var hp"), ("MemberClash", "@reflect func advance")]
+    wanted = [("WriteRefused", "burn.pet", "@reflect func advance"), ("WriteRefused", "burn.pet", "@reflect var hp"), ("MemberClash", "burn.pet", "@reflect func advance"), ("MemberClash", "press.pet", "@reflect func _pressed")]
     said = [(error.split()[:2], path, line) for error, path, line in seen.get("errors", [])]
-    steps.same("each refusal is said once, at the declaration", said, [(["ProgramError:", kind], "res://burn.pet", line_of(text, member)) for kind, member in wanted])
+    steps.same("each refusal is said once, at the declaration", said, [(["ProgramError:", kind], f"res://{script}", line_of(read(OWN, script), member)) for kind, script, member in wanted])
 
 
 def main(godot):
@@ -234,7 +235,7 @@ def main(godot):
     steps.write("divide.pet", divide)
     steps.write("count_marked.pet", marked(count, "hp"))
     steps.write("divide_marked.pet", marked(divide, "share", "rounds"))
-    for name in ("half.pet", "chain.pet", "burn.pet", "by_name.gd"):
+    for name in ("half.pet", "chain.pet", "burn.pet", "press.pet", "by_name.gd"):
         steps.write(name, read(OWN, name))
     for name, scripts in SCENES.items():
         steps.write(name + ".tscn", scene(*scripts))

@@ -1,0 +1,291 @@
+import Front.Build.Emit.Operation
+
+/-
+The values that the code of a body works with, and the operations that the checker has chosen on them.
+
+A value with a holding is either made by its code, or only lent: a literal, a local, the content
+of a slot. A place that keeps it takes a copy of a lent one (§8.2.1).
+
+What an expression makes on its way stays to the end of the statement (§4.3.1 point 1). So a value that somebody
+takes, a parameter or a member, is not handed over: it stays here by a name (`told`), and who takes it gets a copy. Only
+where nothing can tell when it goes, as with a text, the value itself goes there.
+-/
+
+namespace Front.Build.Emit
+open Types
+open CoreE (EVar Label)
+
+def fresh (name : String) : M EVar := do
+  let s ← get
+  set { s with vars := s.vars.push name }
+  return .ofNat s.vars.size
+
+def label (name : String) : M Label := do
+  let s ← get
+  set { s with labels := s.labels.push name }
+  return .ofNat s.labels.size
+
+/-- Names that hold something up to the end of the statement, with their types, in the order in which they came. A way that
+ends before the statement does has to hand them on (`Handing`). -/
+abbrev Temps := List (EVar × Ty)
+
+/-- What is done before a value is there, in this order. -/
+structure Steps where
+  /-- Each with the names of what it gives. -/
+  codes : List (List EVar × CoreE.Expr) := []
+  temps : Temps := []
+
+instance : Append Steps := ⟨fun a b => { codes := a.codes ++ b.codes, temps := a.temps ++ b.temps }⟩
+
+/-- `rest` behind `code`, whose values have the names `ys` there. -/
+def giving (ys : List EVar) (code rest : CoreE.Expr) : CoreE.Expr :=
+  if ys.isEmpty then .seq code rest else .let_ ys code rest
+
+/-- The code of the steps, and behind them the rest. -/
+instance : CoeFun Steps fun _ => CoreE.Expr → CoreE.Expr :=
+  ⟨fun s rest => s.codes.foldr (fun (ys, code) rest => giving ys code rest) rest⟩
+
+structure Val where
+  steps : Steps := {}
+  code  : CoreE.Expr
+  lent  : Bool := false
+
+def Val.lit (l : CoreK.Lit) : Val := { code := .atom (.lit l), lent := true }
+
+/-- What the name `a` stands for, which keeps it. -/
+def Val.named (a : CoreK.Atom) : Val := { code := .atom a, lent := true }
+
+def Val.behind (v : Val) (steps : Steps) : Val := { v with steps := steps ++ v.steps }
+
+/-- What stands in `e` goes at its end, but for its value. -/
+def enclosed : CoreE.Expr → CoreE.Expr
+  | .atom a => .atom a
+  | e => .scope "s" e
+
+/-- The whole code of `v`, a `t`, for a place that keeps the value. -/
+def owned (t : Ty) (v : Val) : M CoreE.Expr := do
+  if v.lent && (← owns t) then
+    let (copy, _) ← request { types := [("T", ← coreType t)] } "value.copy"
+    return v.steps (.op (.ask copy) [v.code] (← here))
+  else return v.steps v.code
+
+def branch (cond yes no : CoreE.Expr) : CoreE.Expr := .case cond [("false", [], no), ("true", [], yes)]
+
+/-- A `case` looks at a variable, also by another name. So where `e` ends with a `bool` that is a literal, that is
+made one. -/
+def looked (e : CoreE.Expr) : CoreE.Expr :=
+  if ends e then .op (.prim .eqBool) [e, .atom (.lit (.bool true))] .none else e
+where
+  ends : CoreE.Expr → Bool
+    | .atom (.lit (.bool _)) => true
+    | .seq _ e | .let_ _ _ e | .scope _ e => ends e
+    | _ => false
+
+/-! ## Names -/
+
+/-- A name for `v`, once what comes before it is done. What `v` holds goes with the name. -/
+def Val.name (v : Val) : M (CoreK.Atom × Steps) := do
+  if let .atom a := v.code then return (a, v.steps)
+  let x ← fresh "t"
+  return (.var x, v.steps ++ { codes := [([x], looked v.code)] })
+
+/-- Works `vs` out, one after the other, before the code that has their names. What they hold goes with these. -/
+def named : List Val → M (List CoreK.Atom × Steps)
+  | [] => return ([], {})
+  | v :: vs => do
+    let (a, steps) ← v.name
+    let (as, more) ← named vs
+    return (a :: as, steps ++ more)
+
+/-- Letting a `t` go that has a holding can end an object, and so run code of the program. A text never does. -/
+def canEnd : Ty → Bool
+  | .builtin b => !(b matches .bool | .int | .float | .string | .stringName | .nodePath)
+  | .option t => canEnd t
+  | .result a e => canEnd a || canEnd e
+  | _ => true
+
+/-- `v`, a `t`, by a name. Where nobody else holds it, it stays to the end of the statement, and is only lent from here
+on. A text is not: that can be handed over, once. -/
+def told (t : Ty) (v : Val) : M Val := do
+  let (a, steps) ← v.name
+  let own := !v.lent && (← owns t)
+  match a, own && canEnd t with
+  | .var x, true => return { steps := steps ++ { temps := [(x, t)] }, code := .atom a, lent := true }
+  | _, _ => return { steps, code := .atom a, lent := !own }
+
+/-- The same of each of `vs`, one after the other. What comes before them stands apart. -/
+def toldAll (ts : List Ty) (vs : List Val) : M (List Val × Steps) := do
+  let vs ← (ts.zip vs).mapM fun (t, v) => told t v
+  return (vs.map fun v => { v with steps := {} }, vs.foldl (fun s v => s ++ v.steps) {})
+
+/-- What `v` does, a `t` that nobody wants. -/
+def Val.aside (v : Val) (t : Ty) : M Steps := do
+  if !v.lent && canEnd t && (← owns t) then return (← told t v).steps
+  match v.code with
+  | .atom _ => return v.steps
+  | code => return v.steps ++ { codes := [([], code)] }
+
+/-! ## Two ways
+
+What a way has made does not end with it, but with the statement (§4.3.1 point 1). The code behind two ways has to find the
+same there, whichever was taken. So each hands on what it has made, and `None` in the places of the other one. -/
+
+/-- How one of two ways hands on what both have made for the rest of the statement. -/
+structure Handing where
+  /-- First, a place for each value, in the same order on both ways. -/
+  places : Steps := {}
+  /-- Last, each value of this way goes to its place. -/
+  moves  : Steps := {}
+  /-- What stands in the places then. -/
+  out    : List CoreE.Expr := []
+
+/-- The type of the place for a `t`, which can be empty. -/
+def placeOf (t : Ty) : Ty := if t matches .option _ then t else .option t
+
+/-- Both ways of `yes` and `no`, and what comes out behind them. -/
+def handing (yes no : Temps) : M (Handing × Handing × Temps) := do
+  let way (side : Bool) : M Handing := do
+    let mut h : Handing := {}
+    for ((a, t), mine) in yes.map (·, true) ++ no.map (·, false) do
+      let to ← coreType (placeOf t)
+      let x ← fresh "none"
+      h := { h with places := h.places ++ { codes := [([x], .op (.make to "None") [] .none)] } }
+      if mine == side then
+        let there := CoreE.Expr.atom (.var a)
+        let there := if t matches .option _ then there else .op (.make to "Some") [there] .none
+        let y ← fresh "t"
+        h := { h with moves := h.moves ++ { codes := [([y], .replace x there)] }, out := h.out ++ [.atom (.var y)] }
+      else h := { h with out := h.out ++ [.atom (.var x)] }
+    return h
+  return (← way true, ← way false, ← (yes ++ no).mapM fun (_, t) => return (← fresh "t", placeOf t))
+
+/-- `yes` or `no`, both a `t`, as the `bool` `c` says. -/
+def chosen (c : Val) (t : Ty) (yes no : Val) : M Val := do
+  let (onYes, onNo, temps) ← handing yes.steps.temps no.steps.temps
+  if temps.isEmpty then
+    return { steps := c.steps, code := branch (looked c.code) (enclosed (← owned t yes)) (enclosed (← owned t no)) }
+  let way (v : Val) (h : Handing) : M CoreE.Expr := do
+    let code ← owned t { v with steps := {} }
+    if t = .void then return enclosed ((h.places ++ v.steps ++ { codes := [([], code)] } ++ h.moves) (.values h.out))
+    let (r, value) ← Val.name { steps := v.steps, code }
+    return enclosed ((h.places ++ value ++ h.moves) (.values (h.out ++ [.atom r])))
+  let code := branch (looked c.code) (← way yes onYes) (← way no onNo)
+  let names := temps.map (·.1)
+  if t = .void then return { steps := c.steps ++ { codes := [(names, code)], temps }, code := .values [] }
+  let r ← fresh "t"
+  return { steps := c.steps ++ { codes := [(names ++ [r], code)], temps }, code := .atom (.var r) }
+
+/-- `code` as a value of the type `t`, which is above its own: the same value (§2.6.2 point 3). -/
+def viewed (t : CoreK.TyId) (code : CoreE.Expr) : M CoreE.Expr := do
+  match code with
+  | .atom (.var _) => return .op (.view t) [code] .none
+  | _ => do
+    let x ← fresh "t"
+    return .let_ [x] code (.op (.view t) [.atom (.var x)] .none)
+
+/-- Raises the program error `kind`. Nothing gets behind it. -/
+def failed (kind : String) : M CoreE.Expr := do
+  let loc ← here
+  return .op (.ask (← raises kind)) [.atom (.lit (.loc loc))] loc
+
+/-! ## Operations -/
+
+/-- The operands of one operation, each with its type and whether the operation keeps it, and what comes before them.
+Each stands where it is used, unless it stays to the end of the statement, or something comes before one behind it. -/
+def operands : List (Ty × Bool × Val) → M (List CoreE.Expr × Steps)
+  | [] => return ([], {})
+  | (t, keeps, v) :: more => do
+    let v ← if keeps then pure { v with code := ← owned t { v with steps := {} } }
+      else if !v.lent && canEnd t && (← owns t) then told t v
+      else pure v
+    let (es, later) ← operands more
+    if later.codes.isEmpty then return (v.code :: es, v.steps)
+    let (a, steps) ← v.name
+    return (.atom a :: es, steps ++ later)
+
+/-- The code of the operation `o` on `vs`, which have the types `ps` and are evaluated in this order. It gives a `t`. -/
+def perform (o : Operation) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
+  let loc ← here
+  let (es, steps) ← operands ((ps.zip vs).zipIdx.map fun ((p, v), i) => (p, o.takes.contains i, v))
+  let code ← match o.op, es with
+    | .view to, [e] => viewed to e
+    | _, _ => do
+      let all ← o.operands.mapM fun
+        | .ctx => stop "an operation that takes the run itself is not supported yet"
+        | .site => pure (CoreE.Expr.atom (.lit (.loc loc)))
+        | .type u => describe u
+        | .lit l => pure (.atom (.lit l))
+        | .arg i => match es[i]? with
+          | some e => pure e
+          | none => stop "an operation has too few operands"
+      pure (.op o.op all loc)
+  match o.result with
+  | .own => return { steps, code }
+  -- It can be used behind a step that lets others run.
+  | .lent => return { steps, code := ← owned t { code, lent := true } }
+  | .old => return { steps, code := .seq code (.values []) }
+
+/-- The form only puts its one operand under another type, or into an `Option` or a `Result`. What holds the operand goes
+on doing so in the new value (§4.3.1 point 1). -/
+def wraps {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
+  | .arg .. => true
+  | .number e | .openEnum e => wraps e
+  | .row r (.cons e .nil) => [`view, `Some, `Ok, `Err].contains r.name && wraps e
+  | _ => false
+
+mutual
+
+/-- What the form gives, where `env` stands for the types `Γ`. A form that uses an operand once can be given it for good. -/
+def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
+  | .arg i _, env => match env[i]? with
+    | some v => return v
+    | none => stop "an operation has too few operands"
+  | .int n, _ => return .lit (.int n)
+  | .bool b, _ => return .lit (.bool b)
+  | .float x, _ => return .lit (.float x)
+  | .text s k, _ => return .lit (match k with | .string => .str s | .name => .name s | .path => .path s)
+  | .row (ps := ps) r es, env => do
+    let vs ← forms es env
+    perform (← operation r.name ps t) ps t vs
+  | .call .., _ => stop "calling a function value is not supported yet"
+  | .case (s := s) e _ arms, env => do
+    let v ← form e env
+    if s = .builtin .bool then return { steps := v.steps, code := .case (looked v.code) (← formArms arms env) }
+    -- The arms are lent what they take out, so `e` is only lent to the `case` too.
+    let v ← told s v
+    let on := if ← owns s then CoreE.Expr.op .borrow [v.code] .none else v.code
+    return { steps := v.steps, code := .case on (← formArms arms env) }
+  | .seq (s := s) a b, env => do
+    let first ← (← form a env).aside s
+    return (← form b env).behind first
+  | .keep (s := s) a b, env => do
+    let a ← told s (← form a env)
+    return (← form b (env ++ [{ code := a.code, lent := true }])).behind a.steps
+  | .on (Δ := Δ) es f, env => do
+    let (xs, steps) ← toldAll Δ (← forms es env)
+    return (← form f (xs.map fun x => { x with lent := true })).behind steps
+  | .number e, env | .openEnum e, env => form e env
+  | .unit, _ => return { code := .values [] }
+
+def forms {Γ ts : List Ty} : Check.Forms Γ ts → List Val → M (List Val)
+  | .nil, _ => return []
+  | .cons e es, env => do
+    let v ← form e env
+    return v :: (← forms es env)
+
+/-- The arms of a `case`, which have what they take out behind `env`. Each gives a value of its own. -/
+def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.FormArms Γ tags t → List Val →
+    M (List (String × List EVar × CoreE.Expr))
+  | .nil, _ => return []
+  | .cons (tag := tag) (ps := ps) e more, env => do
+    let xs ← ps.mapM fun _ => fresh "x"
+    let e ← owned t (← form e (env ++ xs.map fun x => .named (.var x)))
+    return (tag, xs, enclosed e) :: (← formArms more env)
+  | .raise (tag := tag) (ps := ps) kind more, env => do
+    let xs ← ps.mapM fun _ => fresh "x"
+    return (tag, xs, ← failed kind) :: (← formArms more env)
+  | .raiseWith kind .., _ => stop s!"the program error {kind} with a text is not supported yet"
+
+end
+
+end Front.Build.Emit

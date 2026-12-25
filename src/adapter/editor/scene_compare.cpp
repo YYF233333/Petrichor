@@ -41,10 +41,7 @@ public:
 	std::vector<std::string> nodes() const {
 		std::vector<std::string> lines;
 		for (const scene::Node &node : model_.nodes) {
-			std::string line = "node " + text(node.parent_path) + "/" + text(node.name) + " type " + text(node.type) + " instance " + file(node.instance) + " placeholder " + text(node.instance_placeholder) + " owner " + text(node.owner_path) + " index " + std::to_string(node.index) + " id " + std::to_string(node.unique_id);
-			for (const int32_t id : node.parent_id_path) {
-				line += "/" + std::to_string(id);
-			}
+			std::string line = "node " + text(node.parent_path) + "/" + text(node.name) + " type " + text(node.type) + " instance " + file(node.instance) + " placeholder " + text(node.instance_placeholder) + " owner " + text(node.owner_path) + " index " + std::to_string(node.index) + " id " + std::to_string(node.unique_id) + ids(node.parent_id_path) + (node.owner_path == scene::NONE ? "" : " by" + ids(node.owner_id_path));
 			line += node.script_setting == scene::ScriptSetting::Set ? " script " + value(node.script) : (node.script_setting == scene::ScriptSetting::Cleared ? " script null" : "");
 			std::vector<std::string> groups;
 			for (const uint32_t group : node.groups) {
@@ -61,7 +58,7 @@ public:
 			}
 		}
 		for (const scene::Connection &connection : model_.connections) {
-			std::string line = "connection " + text(connection.from) + " " + text(connection.signal) + " " + text(connection.to) + " " + text(connection.method) + " flags " + std::to_string(connection.flags) + " unbinds " + std::to_string(connection.unbinds);
+			std::string line = "connection " + text(connection.from) + " " + text(connection.signal) + " " + text(connection.to) + " " + text(connection.method) + " flags " + std::to_string(connection.flags) + " unbinds " + std::to_string(connection.unbinds) + " ids" + ids(connection.from_id_path) + " to" + ids(connection.to_id_path);
 			for (const uint32_t bind : connection.binds) {
 				line += " " + value(bind);
 			}
@@ -94,6 +91,14 @@ public:
 
 private:
 	std::string text(uint32_t p_string) const { return p_string == scene::NONE ? std::string("-") : model_.string(p_string); }
+
+	static std::string ids(const std::vector<int32_t> &p_ids) {
+		std::string line;
+		for (const int32_t id : p_ids) {
+			line += "/" + std::to_string(id);
+		}
+		return line;
+	}
 
 	std::string file(uint32_t p_id) const {
 		const auto found = files_.find(text(p_id));

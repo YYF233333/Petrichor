@@ -1,4 +1,5 @@
 #include "exec/code.h"
+#include "exec/domain.h"
 #include "exec/function.h"
 #include "ops/prims.gen.h"
 
@@ -37,15 +38,59 @@ inline void copy_in(Slot *p_dst, const Slot *p_src, uint32_t p_slots) {
 Frame *enter(Thread &p_thread, Frame *p_caller, const uint32_t *p_ret, const Image &p_image, uint32_t p_entry) {
 	const EntryInfo &info = p_image.entries[p_entry];
 	const Thread::Mark below = p_thread.mark();
-	Frame *f = new (p_thread.push(FRAME_HEADER_SLOTS + info.slots)) Frame{ p_caller, p_ret, &p_image, below, p_entry, info.counts };
+	Frame *f = new (p_thread.push(FRAME_HEADER_SLOTS + info.slots)) Frame{ p_caller, p_ret, &p_image, below, p_entry, info.counts, {} };
 	copy_in(f->slots() + info.literal_base, info.literals.data(), uint32_t(info.literals.size()));
 	p_thread.depth += info.counts;
 	return f;
 }
 
+// Nothing of the frame is looked at any more: the last hold of a program lets go of what its
+// static variables hold, which can run code on this thread.
 void leave(Thread &p_thread, Frame *p_frame) {
+	const std::shared_ptr<const Group> held = std::move(p_frame->held);
 	p_thread.depth -= p_frame->counted;
 	p_thread.release(p_frame->below);
+}
+
+// Leaves the frames above the one that the run starts with.
+void leave_all(Thread &p_thread, Frame *p_frame, const Frame *p_base) {
+	while (p_frame != p_base) {
+		Frame *caller = p_frame->caller;
+		leave(p_thread, p_frame);
+		p_frame = caller;
+	}
+}
+
+// What the thread's run raises goes to a list of its own while this is there.
+class Raising {
+	Thread &thread;
+	std::vector<Raised> *const outer;
+
+public:
+	Raising(Thread &p_thread, std::vector<Raised> &r_raised) :
+			thread(p_thread), outer(p_thread.raised) { p_thread.raised = &r_raised; }
+	~Raising() { thread.raised = outer; }
+	Raising(const Raising &) = delete;
+	Raising &operator=(const Raising &) = delete;
+};
+
+// The Fault as it leaves a request or a call of the program. An error that nobody has given a
+// place yet is at that step, unless no source writes the step (CoreK.Loc.none), as in an entry that
+// Lean makes between a slot and a function: then it is at the call that led there. A place or a
+// message that it has stays.
+Slot located(Thread &p_thread, Slot p_fault, const Image &p_image, uint32_t p_site) {
+	const uint32_t number = uint32_t(p_fault);
+	if (p_site == NO_SITE) {
+		return p_fault;
+	}
+	if (number == NO_SITE) {
+		return p_thread.raise(p_fault, { p_image.hold(), &p_image.sites[p_site], {} });
+	}
+	if (std::vector<Raised> &raised = *p_thread.raised; number < raised.size() && !raised[number].place) {
+		raised[number].image = p_image.hold();
+		raised[number].place = &p_image.sites[p_site];
+	}
+	return p_fault;
 }
 
 void hand_over(const uint32_t *p_hand, Slot *p_fp, Outcome &r_outcome) {
@@ -87,9 +132,23 @@ void Thread::release(Mark p_mark) {
 	end = top == nullptr ? nullptr : chunks[current].slots.get() + chunks[current].size;
 }
 
+Slot Thread::raise(Slot p_fault, Raised p_at) {
+	raised->push_back(std::move(p_at));
+	return (p_fault & ~Slot(NO_SITE)) | Slot(raised->size() - 1);
+}
+
 Thread &this_thread() {
 	thread_local Thread thread;
 	return thread;
+}
+
+EntryRef dispatched(const Image &p_image, const std::string *p_slot, const BindingRef &p_receiver) {
+	const Class *cls = p_image.class_of ? p_image.class_of(p_receiver) : nullptr;
+	if (!cls) {
+		return {};
+	}
+	const auto found = cls->dispatch.find(p_slot);
+	return found == cls->dispatch.end() ? EntryRef() : found->second;
 }
 
 Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uint32_t *&r_park) {
@@ -116,6 +175,8 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		&&L_READ,
 		&&L_SWAP,
 		&&L_CALL,
+		&&L_CALLX,
+		&&L_CALLD,
 		&&L_CALLV,
 		&&L_ASK,
 		&&L_PARK,
@@ -246,8 +307,8 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 	OP(CALL) {
 		Frame *g = enter(t, f, pc, *f->image, pc[1]);
 		Slot *gp = g->slots();
-		for (uint32_t i = 0; i < pc[5]; i++) {
-			const uint32_t *m = pc + 6 + 3 * i;
+		for (uint32_t i = 0; i < pc[6]; i++) {
+			const uint32_t *m = pc + 7 + 3 * i;
 			copy(gp + m[1], fp + m[0], m[2]);
 		}
 		f = g;
@@ -256,21 +317,43 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		pc = code + f->image->entries[f->entry].start;
 		NEXT();
 	}
+	OP(CALLX)
+	OP(CALLD)
 	OP(CALLV) {
-		// The Ctx, what the function has bound, then the other arguments, each to
+		// The Ctx, what a function has bound, then the other arguments, each to
 		// its parameter.
-		const Function &fn = function_of(fp[pc[1]]);
-		const EntryInfo &callee = fn.image->entries[fn.site->entry];
-		Frame *g = enter(t, f, pc, *fn.image, fn.site->entry);
+		EntryRef to;
+		size_t bound = 0;
+		const Slot *from = nullptr;
+		if (pc[0] == OP_CALLX) {
+			to = f->image->externs[pc[1]];
+		} else if (pc[0] == OP_CALLD) {
+			const Slot *receiver = fp + pc[9];
+			to = dispatched(*f->image, f->image->slots[pc[1]], { receiver[0], receiver[1] });
+		} else {
+			const Function &fn = function_of(fp[pc[1]]);
+			to = fn.target;
+			bound = fn.site->bound.size();
+			from = fn.bound.data();
+		}
+		if (!to) {
+			leave_all(t, f, p_base);
+			out.status = Outcome::STUCK;
+			return out;
+		}
+		const EntryInfo &callee = to.info();
+		Frame *g = enter(t, f, pc, *to.image, to.entry);
+		if (pc[0] != OP_CALLX && to.image->group != f->image->group) {
+			g->held = to.image->held_by.lock();
+		}
 		Slot *gp = g->slots();
-		const size_t given = pc[5], bound = fn.site->bound.size();
-		const Slot *from = fn.bound.data();
+		const size_t given = pc[6];
 		for (size_t i = 0; i < bound; i++) {
 			copy_in(gp + callee.param_slots[1 + i], from, callee.param_widths[1 + i]);
 			from += callee.param_widths[1 + i];
 		}
 		for (size_t i = 0; i < given; i++) {
-			copy(gp + callee.param_slots[i ? i + bound : 0], fp + pc[6 + 2 * i], pc[7 + 2 * i]);
+			copy(gp + callee.param_slots[i ? i + bound : 0], fp + pc[7 + 2 * i], pc[8 + 2 * i]);
 		}
 		f = g;
 		fp = gp;
@@ -295,17 +378,13 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		const uint32_t reply = fn.call(t, fn.context, args, payload);
 		if (reply == NO_ANSWER) {
 			t.release(mark);
-			while (f != p_base) {
-				Frame *caller = f->caller;
-				leave(t, f);
-				f = caller;
-			}
+			leave_all(t, f, p_base);
 			out.status = Outcome::WAITING;
 			return out;
 		}
 		const uint32_t *arms = pc + 4 + 2 * n, *place = arms + 1 + arms[0];
-		if (reply == place[0] && uint32_t(payload[0]) == NO_SITE) {
-			payload[0] = (payload[0] & ~Slot(NO_SITE)) | place[1];
+		if (reply == place[0]) {
+			payload[0] = located(t, payload[0], *f->image, place[1]);
 		}
 		const uint32_t *arm = pc + arms[1 + reply];
 		for (uint32_t i = 0; i < arm[1]; i++) {
@@ -334,7 +413,11 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 				}
 				hand = pc + 2 + 2 * pc[1];
 			} else {
-				out.values.push_back(fp[pc[1]]);
+				const Slot why = fp[pc[1]];
+				out.values.push_back(why);
+				if (op == OP_END_FAULT && uint32_t(why) < t.raised->size()) {
+					out.at = (*t.raised)[uint32_t(why)];
+				}
 				hand = pc + 2;
 			}
 			out.exit = op == OP_END_OK ? k::ExitKind::OK : (op == OP_END_FAULT ? k::ExitKind::FAULT : k::ExitKind::STOP);
@@ -346,11 +429,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		Slot *cp = caller->slots();
 		if (call[2 + (op - OP_END_OK)] == 0) {
 			// A stop, where the call has no stop arm.
-			while (f != p_base) {
-				caller = f->caller;
-				leave(t, f);
-				f = caller;
-			}
+			leave_all(t, f, p_base);
 			out.status = Outcome::STUCK;
 			return out;
 		}
@@ -360,7 +439,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 				copy(cp + arm[2 + 2 * i], fp + pc[2 + 2 * i], pc[3 + 2 * i]);
 			}
 		} else {
-			cp[arm[2]] = fp[pc[1]];
+			cp[arm[2]] = op == OP_END_FAULT ? located(t, fp[pc[1]], *caller->image, call[5]) : fp[pc[1]];
 		}
 		leave(t, f);
 		f = caller;
@@ -402,6 +481,8 @@ return out;
 
 Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const Slot *p_args) {
 	const EntryInfo &info = p_image.entries[p_entry];
+	std::vector<Raised> raised;
+	const Raising raising(p_thread, raised);
 	Frame *f = enter(p_thread, nullptr, nullptr, p_image, p_entry);
 	for (size_t i = 0; i < info.param_slots.size(); i++) {
 		copy_in(f->slots() + info.param_slots[i], p_args, info.param_widths[i]);
@@ -421,7 +502,7 @@ std::unique_ptr<Task> Task::make(std::shared_ptr<const Image> p_image, uint32_t 
 	std::unique_ptr<Task> task(new Task());
 	const EntryInfo &info = p_image->entries[p_entry];
 	task->memory = std::make_unique<Slot[]>(FRAME_HEADER_SLOTS + info.slots);
-	task->frame = new (task->memory.get()) Frame{ nullptr, nullptr, p_image.get(), { nullptr, 0 }, p_entry, info.counts };
+	task->frame = new (task->memory.get()) Frame{ nullptr, nullptr, p_image.get(), { nullptr, 0 }, p_entry, info.counts, {} };
 	Slot *fp = task->frame->slots();
 	copy_in(fp + info.literal_base, info.literals.data(), uint32_t(info.literals.size()));
 	for (size_t i = 0; i < info.param_slots.size(); i++) {
@@ -437,6 +518,7 @@ Task::~Task() = default;
 
 // A task gives up its layer while it sleeps (spec §4.1.3).
 Outcome Task::run(Thread &p_thread, const uint32_t *p_pc) {
+	const Raising raising(p_thread, raised);
 	p_thread.depth += frame->counted;
 	park = nullptr;
 	Outcome out = execute(p_thread, frame, p_pc, park);

@@ -30,12 +30,28 @@ def Program.viewVal (p : Program) (t : TyId) (v : Value) : Value :=
   | .cls _ => v.unbind
   | _ => v
 
+/-- Object `o`, whose script is of class `n`, is one of type `t`.
+
+- `n` is a class of the program, and `t` is it or stands above it.
+- `o` is `RefCounted` only where references of `n` carry a holding (`Program.classHolds`).
+- `n` leaves no slot open. `checkWhole` sees to that for each class that has objects
+  (`filled_of_objects`), and no other class gets a binding, as only the entry of its row
+  of `attachKey` starts one.
+
+With `n` empty the program is not told the class. Nothing can be dispatched on such an
+object, so it is one of those types only that no slot is seen through. -/
+def Program.isOf (p : Program) (o : UInt64) (n : String) (t : TyId) : Bool :=
+  if n.isEmpty then (p.nameOf t).all fun c => p.slots.all fun (_, r) => !(p.above c).contains r
+  else p.isClass n && (p.nameOf t).any (p.above n).contains && (!isCounted o || p.classHolds n) && p.filled n
+
 /-- An object that somebody has to release stands only where the type `t`
-carries a holding. Everything else with something to release has a type that
-carries one for itself (`Program.ownLeaf`). -/
-def Program.countedOk (p : Program) (v : Value) (t : TyId) : Bool :=
+carries a holding, and one with a binding where its class is `t` or below it.
+Everything else with something to release has a type that carries a holding for
+itself (`Program.ownLeaf`). -/
+def Program.objectOk (p : Program) (v : Value) (t : TyId) : Bool :=
   match v with
-  | .obj o | .bound o _ => !isCounted o || p.owns t
+  | .obj o => !isCounted o || p.owns t
+  | .bound o _ n => (!isCounted o || p.owns t) && p.isOf o n t
   | _ => true
 
 mutual
@@ -62,7 +78,7 @@ def Program.hasTy (p : Program) : Value → TyId → Bool
   | .ticket _, t => match p.kindOf (p.deref t) with
     | .ticket _ => true
     | _ => false
-  | v, t => v.ofKind (p.kindOf (p.deref t)) && p.countedOk v (p.deref t)
+  | v, t => v.ofKind (p.kindOf (p.deref t)) && p.objectOk v (p.deref t)
 
 /-- `v` is the product of values of the types `ts`. -/
 def Program.hasTyAll (p : Program) : Value → List TyId → Bool
@@ -442,6 +458,31 @@ def caseTag : Value → Option (String × List Value)
   | .ctx .run t => some ("run", [.handle t])
   | _ => none
 
+/-- The name of the entry that a call by slot `c` with `vs` enters: the class of the
+receiver's binding says it. -/
+def Program.selects (p : Program) (c : Contract) (vs : List Value) : Option String :=
+  match (vs[1]? : Option Value) with
+  | some (.bound _ _ n) => p.dispatchTo n c.name
+  | _ => none
+
+/-- A call by contract `c` with the values `vs` of `args`, into entry `to`. The slot's
+contract says what the call takes and lends; the frame is the entry's own. -/
+def execCall (st : State) (fr : Frame) (rest : List Frame) (args : Array Atom) (c : Contract) (vs : List Value)
+    (to : Option Nat) : State :=
+  if !(p.callPresOf c).all (·.holds p st.store vs) then st.stuck .badOp else
+  match to with
+  | none => st.stuck .noEntry
+  | some eid =>
+    let taken := pickTokens vs (p.ownPos c.inputs)
+    match eraseAll fr.held taken with
+    | none => st.stuck .unheld
+    | some held =>
+      -- The callee may change a slot, so what is read of one is not lent to it.
+      let fr := { fr with held }
+      if !fr.lends false args vs ((List.range args.size).filter fun j => p.isBorrow (c.inputs[j]?.getD noRef))
+      then st.stuck .dead
+      else { st with stack := enter p eid vs taken :: { fr with loans := [] } :: rest }
+
 def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State :=
   let move (r : Except Stuck Frame) (store : Store) : State :=
     match r with
@@ -457,7 +498,12 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
       match findArm arms tag with
       | none => st.stuck .noArm
       | some arm => move (takeArm p fr arm payload []) st.store
-  | .call (.var _) _ _ _ | .call (.slot _) _ _ _ => st.stuck .pending
+  | .call (.var _) _ _ _ => st.stuck .pending
+  | .call (.slot o) args _ _ =>
+    match p.contracts[o.ref.toNat]?, evalAtoms fr.env args.toList with
+    | none, _ => st.stuck .noEntry
+    | _, none => st.stuck .undefined
+    | some c, some vs => execCall p st fr rest args c vs ((p.selects c vs).bind p.entryId)
   | .call (.op o) args _ _ =>
     match p.entries[o.ref.toNat]? with
     | none => st.stuck .noEntry
@@ -465,17 +511,7 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
       match p.contractOf ce.name, evalAtoms fr.env args.toList with
       | none, _ => st.stuck .noEntry
       | _, none => st.stuck .undefined
-      | some c, some vs =>
-        if !(p.callPresOf c).all (·.holds p st.store vs) then st.stuck .badOp else
-        let taken := pickTokens vs (p.ownPos c.inputs)
-        match eraseAll fr.held taken with
-        | none => st.stuck .unheld
-        | some held =>
-          -- The callee may change a slot, so what is read of one is not lent to it.
-          let fr := { fr with held }
-          if !fr.lends false args vs ((List.range args.size).filter fun j => p.isBorrow (c.inputs[j]?.getD noRef))
-          then st.stuck .dead
-          else { st with stack := enter p o.ref.toNat vs taken :: { fr with loans := [] } :: rest }
+      | some c, some vs => execCall p st fr rest args c vs (some o.ref.toNat)
   | .ask o args _ arms =>
     match p.requests[o.ref.toNat]?, evalAtoms fr.env args.toList with
     | none, _ => st.stuck .badOp

@@ -3,6 +3,7 @@
 #include "fixtures.h"
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -28,20 +29,32 @@ class FunctionRecords : public TypeRecords {
 };
 
 class FunctionHost : public Host {
+	static inline const FunctionHost *current = nullptr;
+
 public:
 	FunctionRecords types;
 	std::vector<std::string> asked;
-	Slot live = 0; // The one binding that holds.
+	const Image *image = nullptr;
+	std::map<Slot, std::string> classes{ { 3, "script.A" }, { 5, "script.B" } }; // Of the bindings that hold.
+
+	FunctionHost() { current = this; }
 
 	TypeRecords &records() override { return types; }
 
+	ClassOf class_of() const override {
+		return [](const BindingRef &p_reference) -> const Class * {
+			const auto found = current->classes.find(p_reference.binding);
+			return found == current->classes.end() ? nullptr : current->image->find_class(found->second);
+		};
+	}
+
 	bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &, StorageFns &r_fns, std::string &) override {
-		const auto callable = [](Thread &, void *p_live, const Slot *p_key, Slot *r_out) {
+		const auto callable = [](Thread &, void *, const Slot *p_key, Slot *r_out) {
 			const BindingRef *receiver = receiver_of(p_key[0]);
-			r_out[0] = !receiver || receiver->binding == *static_cast<const Slot *>(p_live);
+			r_out[0] = !receiver || current->classes.count(receiver->binding);
 			r_out[1] = 1;
 		};
-		r_fns = { callable, callable, nullptr, &live };
+		r_fns = { callable, callable, nullptr, nullptr };
 		return p_image.str(p_image.program().storages[p_storage].name) == "rt.callable";
 	}
 
@@ -66,13 +79,14 @@ struct Program {
 		LoadError error;
 		image = load_functions("exec/k/functions/values.k", host, error);
 		REQUIRE_MESSAGE(bool(image), error.detail);
+		host.image = image.get();
 		released.clear();
 	}
 
 	std::vector<Slot> run(const char *p_entry, const std::vector<Slot> &p_args) {
 		const Outcome out = run_sync(this_thread(), *image, uint32_t(image->find_entry(p_entry)), p_args.data());
-		CHECK(out.status == Outcome::DONE);
-		CHECK(out.exit == k::ExitKind::OK);
+		REQUIRE(out.status == Outcome::DONE);
+		REQUIRE(out.exit == k::ExitKind::OK);
 		return out.values;
 	}
 	Slot call(Slot p_function, Slot p_number) { return run("call", { 0, 0, p_function, p_number })[0]; }
@@ -116,53 +130,48 @@ TEST_CASE("A static method is one function each time it is taken") {
 
 TEST_CASE("A method is one function for each receiver, which it names and does not hold") {
 	Program p;
-	p.host.live = 3;
 	const Slot a = p.run("method", { 90, 3 })[0], b = p.run("method", { 90, 3 })[0];
-	const Slot other = p.run("method", { 91, 3 })[0], rebound = p.run("method", { 90, 4 })[0];
+	const Slot other = p.run("method", { 91, 3 })[0], rebound = p.run("method", { 90, 4 })[0], derived = p.run("method", { 92, 5 })[0];
 	CHECK(same_function(a, b));
 	CHECK(hash_function(a) == hash_function(b));
 	CHECK(!same_function(a, other));
 	CHECK(!same_function(a, rebound));
 	REQUIRE(receiver_of(a));
 	CHECK(receiver_of(a)->object_id == 90);
-	// By the entry that its class has in the slot, as long as the binding holds.
+	// By the entry that the class of the receiver has in the slot, as long as the binding holds.
 	CHECK(p.call(a, 5) == 1105);
+	CHECK(p.call(derived, 5) == 1205);
 	CHECK(p.call(rebound, 5) == Slot(-1));
-	const Slot args[] = { 0, 0, 6 };
-	const Outcome out = run_function(this_thread(), a, args);
-	CHECK(out.status == Outcome::DONE);
-	CHECK(out.values == std::vector<Slot>{ 106 });
-	for (Slot f : { a, b, other, rebound }) {
+	const auto by_host = [](Slot p_function) {
+		const Slot args[] = { 0, 0, 6 };
+		const Outcome out = run_function(this_thread(), p_function, args);
+		REQUIRE(out.status == Outcome::DONE);
+		return out.values;
+	};
+	CHECK(by_host(a) == std::vector<Slot>{ 106 });
+	CHECK(by_host(derived) == std::vector<Slot>{ 206 });
+	p.host.classes.erase(5);
+	CHECK(p.call(derived, 5) == Slot(-1));
+	for (Slot f : { a, b, other, rebound, derived }) {
 		p.drop(f);
 	}
 	CHECK(released.empty());
 }
 
-TEST_CASE("A call through a slot enters what the class has in it") {
-	FunctionHost host;
-	LoadError error;
-	const std::shared_ptr<const Image> image = load_functions("exec/k/functions/slot.k", host, error);
-	REQUIRE_MESSAGE(bool(image), error.detail);
-	const Slot args[] = { 0, 0, 90, 3, 5 };
-	const Outcome out = run_sync(this_thread(), *image, uint32_t(image->find_entry("call")), args);
-	CHECK(out.status == Outcome::DONE);
-	CHECK(out.values == std::vector<Slot>{ 105 });
-}
-
+// The first two are no programs that may run: Lean refuses the row of slot-form.k (sigma/impl), and
+// the class of no-impl.k that leaves a slot open (sigma/dispatch). The executor looks for both
+// itself, as what a class has in a slot can come from another file.
 TEST_CASE("A program that calls what the executor cannot enter is refused by the row") {
 	FunctionHost host;
 	LoadError error;
 	CHECK(!load_functions("exec/k/functions/slot-form.k", host, error));
-	CHECK(error.kind == LoadError::UNSUPPORTED);
-	CHECK(error.detail == "call: a call to script.A.self.plus, as script.A.func.plus takes its values in another form");
-	CHECK(!load_functions("exec/k/functions/slot-two.k", host, error));
-	CHECK(error.kind == LoadError::UNSUPPORTED);
-	CHECK(error.detail == "call: a call to script.A.self.plus: several classes of the program have an entry in the slot script.A.self.plus");
+	CHECK(error.kind == LoadError::MALFORMED);
+	CHECK(error.detail == "impl script.A: script.A.self.plus = script.A.func.plus: it takes or gives other values than the slot");
 	CHECK(!load_functions("exec/k/functions/no-impl.k", host, error));
-	CHECK(error.kind == LoadError::UNSUPPORTED);
-	CHECK(error.detail.find("no class of the program has an entry in the slot script.A.self.plus") != std::string::npos);
-	INFO(error.detail);
+	CHECK(error.kind == LoadError::MALFORMED);
+	CHECK(error.detail == "script.A is not abstract, and has nothing in the slot script.A.self.plus");
 	CHECK(!load_functions("exec/k/functions/left-out.k", host, error));
+	INFO(error.detail);
 	CHECK(error.kind == LoadError::UNSUPPORTED);
 	CHECK(error.detail.find("func(int, int =) -> int, which has parameters that can be left out") != std::string::npos);
 }

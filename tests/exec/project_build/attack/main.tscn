@@ -1,0 +1,25 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://enemy.pet" id="1"]
+[ext_resource type="Script" path="res://boss.pet" id="2"]
+[ext_resource type="Script" path="res://attack.pet" id="3"]
+
+[node name="Arena" type="Node"]
+
+[node name="Grunt" type="Node2D" parent="."]
+position = Vector2(0, 7)
+script = ExtResource("1")
+speed = 2.5
+
+[node name="Boss" type="Node2D" parent="."]
+position = Vector2(0, 7)
+script = ExtResource("2")
+speed = 2.5
+
+[node name="First" type="Node" parent="." node_paths=PackedStringArray("target")]
+script = ExtResource("3")
+target = NodePath("../Grunt")
+
+[node name="Second" type="Node" parent="." node_paths=PackedStringArray("target")]
+script = ExtResource("3")
+target = NodePath("../Boss")

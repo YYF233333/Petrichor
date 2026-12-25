@@ -53,7 +53,8 @@ STAGES = [
      ["library", [*PY, "tests/library/run.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]],
      # What the compiler makes of scripts, first without the engine and then in the editor.
      [["compile", [*PY, "tests/compile/run.py"]], ["project-lean", [*PY, "tests/exec/project_build.py", "lean"]],
-      ["project-godot", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT"]]]],
+      ["project-godot", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT"]],
+      ["project-linked", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT", "--pressure"]]]],
 ]
 
 

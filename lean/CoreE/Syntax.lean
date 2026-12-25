@@ -7,11 +7,10 @@ families, host requests and entry contracts are `CoreK.Program` fields, and
 names are kept only for printing.
 
 `Expr` has a form for each production of the grammar, and a construct of the
-language adds none: it is an operation (`Op`), a row of Σ, or an entry. The
-operations from `row` on are written and read back, but `checkE` refuses
-them, as it does Σ's rows and types that it does not know
-(`Op.pending`, `CoreK.Program.pending`): the lowering and the semantics do
-not take them yet.
+language adds none: it is an operation (`Op`), a row of Σ, or an entry. Text
+writes and reads back every operation. `checkE` refuses those that the lowering
+and the semantics do not take yet (`Op.pending`), as it does Σ's rows and types
+that it does not know (`CoreK.Program.pending`).
 
 What holds of every operation, new ones included:
 - The operands are evaluated left to right, then the op runs (§8.2.1).
@@ -82,10 +81,11 @@ inductive Op where
   /-- `type T`: the description `Type[T]`, from those of the type parameters
   that `T` names, in the order of the entry's. -/
   | rep (ty : TyId)
-  /-- `direct f` of an entry of another unit, or `dispatch k`, which enters
-  the entry that implements slot `k` for the class of the receiver's binding
-  (an index into `contracts`). The receiver is the first operand after the
-  context and the type descriptions. -/
+  /-- `dispatch k`: enters the entry that implements slot `k` (an index into
+  `contracts`) for the class of the receiver's binding. The receiver is the
+  first operand after the context and the type descriptions. Where `k` is no
+  slot, `direct` of an entry of another unit, which linking makes a `direct`
+  of an entry of the whole program; `checkE` refuses one that is left. -/
   | via (c : UInt32)
   /-- `direct f[A*]` or `dispatch k[A*]`: the same at type arguments (an
   index into `insts`), whose descriptions are operands like any other. -/
@@ -105,10 +105,14 @@ inductive Op where
 
 /-- Why `checkE` refuses the operation, where it has no lowering yet. -/
 def Op.pending : Op → Option String
-  | .via _ => some "a call through a slot or of another unit's entry has no lowering yet"
   | .inst _ => some "a call at type arguments has no lowering yet"
   | .value => some "a call of a function value has no lowering yet"
   | _ => none
+
+/-- `o` enters an entry: `direct` or `dispatch`. -/
+def Op.calls : Op → Bool
+  | .direct _ | .via _ => true
+  | _ => false
 
 /-- How a `join` parameter takes its argument's holding (§8.2.1). Text writes
 only `at x`; whether a parameter takes one follows from its type

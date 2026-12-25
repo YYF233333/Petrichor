@@ -266,11 +266,10 @@ def signatureText (v : About) (d : DeclId) (is wants : Ty) : String :=
         else s!"{name} returns nothing. Remove \"-> {v.shownTy v.near ret}\"."
     else
       match wants, is with
-      | .func _ [] _ _ value, .func _ [] _ _ ret => s!"{name} has the type {typeOf v value}, but {by_ e.getter} returns {typeOf v ret}."
-      | .func _ [] _ _ _, _ => s!"{by_ e.getter} needs arguments, so it cannot read {name}."
-      | .func _ [value] _ _ _, .func _ [t] _ _ .void => s!"{name} has the type {typeOf v value}, but {by_ e.setter} takes {typeOf v t}."
-      | .func _ [_] _ _ _, .func _ [_] _ _ ret => s!"{by_ e.setter} sets {name}, so it returns nothing. Remove \"-> {v.shownTy v.near ret}\"."
-      | .func _ [_] _ _ _, _ => s!"{by_ e.setter} must take 1 argument, the new value of {name}."
+      | .func _ [] _ _ value, .func _ [] [] none ret => s!"{name} has the type {typeOf v value}, but {by_ e.getter} returns {typeOf v ret}."
+      | .func _ [] _ _ _, _ => s!"To read {name}, {by_ e.getter} must have no parameters."
+      | .func _ [value] _ _ _, .func _ [t] [] none _ => s!"{name} has the type {typeOf v value}, but {by_ e.setter} takes {typeOf v t}."
+      | .func _ [_] _ _ _, _ => s!"To set {name}, {by_ e.setter} must have just one parameter, the new value. It must be required."
       | _, _ => plain
 where
   by_ (a : Option Front.Accessor) : String :=
@@ -386,6 +385,20 @@ def inheritedText (v : About) (d : DeclId) (also : List Stand) (n : NameId) : St
   | some c => s!"{quoted c}, which this class extends, already has {nameOf v n}. Choose another name."
   | none => s!"Every object already has {nameOf v n}. Choose another name."
 
+/-- A name that could be taken for two things: an alias (§2.3 point 7), or a static method by its name alone in the code of
+`d`, which a class below has too (§2.6.3 point 2). -/
+def twoMeaningsText (v : About) (d : DeclId) (also : List Stand) (n : NameId) : String :=
+  match v.decl? d with
+  | some { kind := .const, .. } | none =>
+    s!"{nameOf v n} is another type in \"extends\" than elsewhere in this class, because the class inherits a type of that name. Rename one of them."
+  | some e =>
+    let below := ((homesOf v also).head?.map quoted).getD "Another class"
+    let write := match e.parent.bind fun c => (v.decl? c).map (c, ·) with
+      | some (_, { parent := none, name := none, .. }) => s!"Give this script a \"class_name\", and write that and a dot before {nameOf v n}."
+      | some (c, _) => s!"Write \"{v.shownDecl v.near c []}.{v.text n}\"."
+      | none => ""
+    s!"{below} extends this class and has a {nameOf v n} of its own, so the name alone could mean either. {write}"
+
 /-- §3.2.2: what to write where a type is missing. `n` is the name at the mark in the declaration
 `d`: that of `d`, or of one of its parameters. -/
 def needsTypeText (v : About) (d : DeclId) (n : NameId) : String :=
@@ -467,8 +480,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
     let does := if wants matches .iface .. then "implement" else "extend"
     s!"{typeOf v is} does not {does} {typeOf v wants}."
   | .lacks t what => what.lacking (typeOf v t)
-  | .twoMeanings n =>
-    s!"{nameOf v n} is another type in \"extends\" than elsewhere in this class, because the class inherits a type of that name. Rename one of them."
+  | .twoMeanings n => twoMeaningsText v d also n
   | .cycle through => cycleText v d through
   | .needsType n => needsTypeText v d n
   | .leaks n =>

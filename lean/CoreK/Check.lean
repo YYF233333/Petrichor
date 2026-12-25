@@ -8,7 +8,8 @@ and the program itself: each key of a table is there once (§8.2.2), and no tabl
 has more rows than a 32-bit word numbers.
 
 Subset: no type parameters, existentials or function values, no calls of entries
-that are not in the program, no `Seg` or type descriptions as operands. What is
+that are not in the program, neither directly nor through a slot, no `Seg` or type
+descriptions as operands. What is
 outside is refused as `subset/...`. What a type is (`Kind`) and whether it
 carries a holding (`owns`) are defined for all types.
 
@@ -63,8 +64,13 @@ writes Core-K by hand sees to those clauses by themselves.
    - Preconditions: `inv4/pre`, `inv1/domain`, and theorem 1 (`Stuck.badOp`).
    - Which error a false one raises, and that nothing is evaluated twice: theorem 2.
 5. Exits, stops and depth
-   - Calls: `inv5/no-entry`, `no-contract`, `final-call`, `ctx`. That a request is
+   - Calls: `inv5/no-entry`, `no-contract`, `no-slot`, `final-call`, `ctx`. That a request is
      what the host really does: src/ops/library.e and whoever implements its rows.
+   - Dispatch: a caller goes by the slot alone (`checkCall`). That every entry in it does
+     what the slot says: `sigma/slot`, `impl`, `dispatch`, `inv5/no-entry`, and theorem 1
+     (`slot_enters`). That the binding holds: `inv4/pre`. That a row names the method that
+     the source means, and that a class which overrides a method has a row for every slot it
+     serves: whoever writes the rows, since a missed one finds the base class's entry.
    - Exits: `inv5/exit`, `hand`, `inv1/arity`, `operand`, `inv2/leak`.
    - A report comes after the tasks are closed: the run time (§4.1.3, §5.3.2).
    - The check for a stop: whoever writes the program. Theorem 2 gives it for the
@@ -338,10 +344,33 @@ def Program.nameOf (p : Program) (t : TyId) : Option String :=
 def Program.className (p : Program) (t : TyId) : Option String :=
   if (p.kindOf t).isCls then p.nameOf t else none
 
-/-- Class `a` is class `t` or derives from it. -/
+/-- What class or interface `n` names above itself: its base class and the interfaces
+that it lists, or the parents of an interface and `Object` (§2.6.2 point 2). -/
+def Program.supers (p : Program) (n : String) : List String :=
+  (p.typeDecls.findSome? fun
+    | .cls m b _ _ _ is => if m == n then some (b.toList ++ is.toList.filterMap p.nameOf) else none
+    | .iface m _ is => if m == n then some ("Object" :: is.toList.filterMap p.nameOf) else none
+    | _ => none).getD []
+
+/-- Class or interface `n` and all that stand above it. -/
+def Program.above (p : Program) (n : String) : List String := go (p.typeDecls.size + 1) [n] []
+where
+  go : Nat → List String → List String → List String
+    | 0, front, seen => seen ++ front
+    | k + 1, front, seen =>
+      let next := (front.flatMap p.supers).eraseDups.filter (!(seen ++ front).contains ·)
+      if next.isEmpty then seen ++ front else go k next (seen ++ front)
+
+/-- Class or interface `a` is `t` or stands below it. -/
 def Program.sub (p : Program) (a t : TyId) : Bool :=
   match p.className a, p.className t with
-  | some m, some n => (p.chain m).contains n
+  | some m, some n => (p.above m).contains n
+  | _, _ => false
+
+/-- A reference that looks like the first may be seen as one that looks like the second:
+an object with a binding may lose it, and a task stays one. -/
+def Ref.viewOk : Ref → Ref → Bool
+  | .task, .task | .bound, .bound | .bound, .object | .object, .object => true
   | _, _ => false
 
 /-- Σ⑤ has a request that releases a holding of class `n`. -/
@@ -505,10 +534,71 @@ def Program.storageId? (p : Program) (s : String) (ts : Array TyId) : Option Nat
 def Program.storageNamed (p : Program) (s : String) (ts : Array TyId) : Option Storage :=
   (p.storageId? s ts).bind (p.storages[·]?)
 
-/-- What a `call` of an entry with contract `c` needs first: the call key's
-checks, where the entry counts a layer (δ = 1). -/
+/-- What a `call` by contract `c` needs first, in order: for a slot that the
+receiver's binding holds, then the call key's checks, where a layer is counted (δ = 1). -/
 def Program.callPresOf (p : Program) (c : Contract) : List Pre :=
-  if c.delta == some true then p.callPres else []
+  c.pres ++ if c.delta == some true then p.callPres else []
+
+/-! ## Dispatch
+
+A call through a slot goes by the slot's contract alone. The class of the receiver's
+binding says which entry it enters, and `checkDispatch` has compared the two contracts. -/
+
+/-- A slot that a call may go through. One with type parameters is not taken yet. -/
+def Contract.isSlot (c : Contract) : Bool := c.slot && c.typeParams.isEmpty
+
+/-- The class or interface of the receiver that `c` takes behind the context. A receiver
+has a binding and carries no holding: where references of its class do, it is an `Unowned`. -/
+def Program.receiver (p : Program) (c : Contract) : Option String :=
+  match c.inputs[1]? with
+  | some t => if p.kindOf (p.deref t) == .cls .bound && !p.owns t && !p.borrowish t then p.nameOf (p.deref t) else none
+  | none => none
+
+/-- The slots, each with the class or interface that it is seen through. -/
+def Program.slots (p : Program) : List (Contract × String) :=
+  p.contracts.toList.filterMap fun c => if c.isSlot then (p.receiver c).map (c, ·) else none
+
+/-- The rows of class `n`, then those of its base classes, the nearest first. -/
+def Program.rowsOf (p : Program) (n : String) : List Impl :=
+  (p.chain n).flatMap fun c => p.impls.toList.filter (·.owner == c)
+
+/-- The entry that the first of `rows` for `key` names. -/
+def rowFor (rows : List Impl) (key : String) : Option String := (rows.find? (·.key == key)).map (·.entry)
+
+/-- The name of the entry that implements slot `key` for the objects of class `n`: that
+of the nearest row up the class's chain. -/
+def Program.dispatchTo (p : Program) (n key : String) : Option String := rowFor (p.rowsOf n) key
+
+/-- Each slot that is seen through class `n`, or what stands above it, has an entry for its objects. -/
+def Program.filled (p : Program) (n : String) : Bool :=
+  let above := p.above n
+  let rows := p.rowsOf n
+  p.slots.all fun (g, r) => !above.contains r || (rowFor rows g.name).isSome
+
+/-- The key of the row that says where the objects of a class come from: the entry that
+gives a new one its first values (§5.1.1). An abstract class has no such row, whether it
+leaves a method open or not. -/
+def attachKey : String := "class.attach"
+
+/-- The key of the row for what an object does once, before its first `_ready` (§5.1.1): the
+`@onready` variables of its class and of the bases. A class without such a row has that of
+the nearest base. -/
+def readyKey : String := "class.ready"
+
+/-- The row is for a member of the class that the host may reach by name. -/
+def Impl.isMember (i : Impl) : Bool := i.key.startsWith "extends."
+
+/-- The row says what the host enters: once for each object, or for a member. -/
+def Impl.isHost (i : Impl) : Bool := i.key == attachKey || i.key == readyKey || i.isMember
+
+/-- The row gives a field of a struct its default (§5.1.2). -/
+def Impl.isDefault (i : Impl) : Bool := i.key.startsWith "default."
+
+/-- Class `n` has objects of its own. -/
+def Program.hasObjects (p : Program) (n : String) : Bool := p.impls.any fun i => i.owner == n && i.key == attachKey
+
+/-- The entry of name `n`, by its number. -/
+def Program.entryId (p : Program) (n : String) : Option Nat := p.entries.findIdx? (·.name == n)
 
 /-! ## Definition sites -/
 
@@ -1164,6 +1254,44 @@ def lentLive (cx : Ctx) (S : List VarId) (args : Array Atom) (lent : List Nat) :
 
 def findArm (arms : Array Arm) (tag : String) : Option Arm := arms.find? (·.tag == tag)
 
+/-- A `call` by contract `c`, of what the program names `name`: an entry's own contract,
+or that of a slot, which says all that the caller needs of every entry in it. -/
+def checkCall (cx : Ctx) (b : Nat) (S : List VarId) (n : Nat) (name : String) (c : Contract) (args : Array Atom)
+    (arms : Array Arm) : CheckM Unit := do
+  let w := cx.where_ b
+  req c.typeParams.isEmpty w .inv5 "type-args" fun _ => s!"{name} is called without type arguments"
+  req (!c.final) w .inv5 "final-call" fun _ => s!"{name} is a final entry, not entered by call"
+  req (cx.c.ctxs.all (c.ctxs.contains ·)) w .inv5 "ctx"
+    fun _ => s!"{name} does not accept every execution context this entry runs in"
+  req (args.size == c.inputs.size) w .inv1 "arity" fun _ => s!"{name} takes {c.inputs.size}"
+  forIdx args.size fun j =>
+    req (cx.inputOk b n (args[j]?.getD (.lit .none)) (c.inputs[j]?.getD noRef)) w .inv1 "operand"
+      fun _ => s!"argument {j} to {name}"
+  req (args.all cx.stable) w .inv3 "yield" fun _ => s!"{name} gets a borrow read from a slot across the call"
+  req ((cx.p.callPresOf c).all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
+    fun _ => s!"{name} is called where the call's precondition is not known"
+  let some S' := takeAll S (picks args (cx.p.ownPos c.inputs)) | fail w .inv2 "take-unheld" fun _ => s!"{name} takes a holding not held"
+  req (lentLive cx S' args ((List.range args.size).filter fun j => cx.p.isBorrow (c.inputs[j]?.getD noRef)))
+    w .inv2 "moved" fun _ => s!"{name} is lent a value, or given one that rests on it, after it moved"
+  -- A sync context never stops (§8.2.3 point 5): a caller that runs only in
+  -- sync(i) takes no stop arm, and the stop arm learns that this run is run(t).
+  let needs := c.exits.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
+  let ran := (args.toList.zip c.inputs.toList).filterMap fun
+    | (.var y, t) => if cx.kind t == .ctx then some (isRunOf y) else none
+    | _ => none
+  checkCover w (needs.map (·.kind.tag)) (arms.filter fun a => needs.any (·.kind.tag == a.tag))
+  forIdx arms.size fun j =>
+    let tag := (arms[j]?.map (·.tag)).getD ""
+    req (c.exits.any (·.kind.tag == tag) && (arms.filter (·.tag == tag)).size == 1) w .inv1 "arm-extra"
+      fun _ => s!"no answer {tag}, or two arms for it"
+  forIdx c.exits.size fun k =>
+    let x := c.exits[k]?.getD default
+    match findArm arms x.kind.tag with
+    | some arm =>
+      checkArm cx b n S' (cx.kept b ++ if x.kind == .stop then ran else []) (exitTys cx c x.kind)
+        (exitGive cx c x.kind) arm
+    | none => .ok ()
+
 def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : CheckM Unit := do
   let w := cx.where_ b
   match edge with
@@ -1196,43 +1324,16 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
         checkArm cx b n (if whole then S.erase x ++ cx.p.ownArgs arm.binds.toList tys else S) (cx.facts b).toList
           (if whole then tys else tys.map cx.p.lentTy).toArray #[] arm
   | .call (.var _) _ _ _ => fail w .subset "call-value" fun _ => "call through a function value"
-  | .call (.slot o) _ _ _ => fail w .subset "call-slot" fun _ => s!"dispatch {o.name}: calls through a slot are not implemented yet"
+  | .call (.slot o) args _ arms =>
+    req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
+    let some c := cx.p.contracts[o.ref.toNat]? | fail w .inv5 "no-contract" fun _ => s!"no contract {o.name}"
+    req (c.slot && c.name == o.name) w .inv5 "no-slot" fun _ => s!"{o.name} is no slot"
+    checkCall cx b S n o.name c args arms
   | .call (.op o) args _ arms =>
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
     let some ce := cx.p.entries[o.ref.toNat]? | fail w .inv5 "no-entry" fun _ => s!"no entry {o.name}"
     let some c := cx.p.contractOf ce.name | fail w .inv5 "no-contract" fun _ => s!"no contract {o.name}"
-    req c.typeParams.isEmpty w .inv5 "type-args" fun _ => s!"{o.name} is called without type arguments"
-    req (!c.final) w .inv5 "final-call" fun _ => s!"{o.name} is a final entry, not entered by call"
-    req (cx.c.ctxs.all (c.ctxs.contains ·)) w .inv5 "ctx"
-      fun _ => s!"{o.name} does not accept every execution context this entry runs in"
-    req (args.size == c.inputs.size) w .inv1 "arity" fun _ => s!"{o.name} takes {c.inputs.size}"
-    forIdx args.size fun j =>
-      req (cx.inputOk b n (args[j]?.getD (.lit .none)) (c.inputs[j]?.getD noRef)) w .inv1 "operand"
-        fun _ => s!"argument {j} to {o.name}"
-    req (args.all cx.stable) w .inv3 "yield" fun _ => s!"{o.name} gets a borrow read from a slot across the call"
-    req ((cx.p.callPresOf c).all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
-      fun _ => s!"{o.name} is called where the call's precondition is not known"
-    let some S' := takeAll S (picks args (cx.p.ownPos c.inputs)) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
-    req (lentLive cx S' args ((List.range args.size).filter fun j => cx.p.isBorrow (c.inputs[j]?.getD noRef)))
-      w .inv2 "moved" fun _ => s!"{o.name} is lent a value, or given one that rests on it, after it moved"
-    -- A sync context never stops (§8.2.3 point 5): a caller that runs only in
-    -- sync(i) takes no stop arm, and the stop arm learns that this run is run(t).
-    let needs := c.exits.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
-    let ran := (args.toList.zip c.inputs.toList).filterMap fun
-      | (.var y, t) => if cx.kind t == .ctx then some (isRunOf y) else none
-      | _ => none
-    checkCover w (needs.map (·.kind.tag)) (arms.filter fun a => needs.any (·.kind.tag == a.tag))
-    forIdx arms.size fun j =>
-      let tag := (arms[j]?.map (·.tag)).getD ""
-      req (c.exits.any (·.kind.tag == tag) && (arms.filter (·.tag == tag)).size == 1) w .inv1 "arm-extra"
-        fun _ => s!"no answer {tag}, or two arms for it"
-    forIdx c.exits.size fun k =>
-      let x := c.exits[k]?.getD default
-      match findArm arms x.kind.tag with
-      | some arm =>
-        checkArm cx b n S' (cx.kept b ++ if x.kind == .stop then ran else []) (exitTys cx c x.kind)
-          (exitGive cx c x.kind) arm
-      | none => .ok ()
+    checkCall cx b S n o.name c args arms
   | .ask o args _ arms =>
     let some r := cx.p.requests[o.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no request {o.name}"
     req (o.args == r.targs) w .inv1 "static-args" fun _ => s!"{o.name}: the row has other type arguments"
@@ -1451,10 +1552,15 @@ semantics do not take yet. A type they do not take is refused where it is
 used (`subsetTy`), an operation where it stands. -/
 def Program.pending (p : Program) : Option String :=
   let marks (what name : String) (absent : Bool) : List String := if absent then [] else [s!"{what} {name}"]
+  let plain (t : TyId) : Bool := match p.types[t.toNat]? with
+    | some (.named _ args) => args.isEmpty
+    | _ => true
   (p.typeDecls.toList.flatMap (fun
       | .cls n _ _ _ baseArgs ifaces =>
-        marks "the base class's type arguments of" n baseArgs.isEmpty ++ marks "the interfaces of" n ifaces.isEmpty
-      | .iface n .. => [s!"interface {n}"]
+        marks "the base class's type arguments of" n baseArgs.isEmpty ++
+          marks "the type arguments of an interface of" n (ifaces.all plain)
+      | .iface n ps parents =>
+        marks "the type parameters of interface" n ps.isEmpty ++ marks "the type arguments of a parent of" n (parents.all plain)
       | .enum .. | .data .. => []) ++
     p.requests.toList.flatMap fun r => marks "the entry entered by" r.name r.enters.isNone).head?
 
@@ -1626,9 +1732,79 @@ def checkContracts (p : Program) : CheckM Unit := do
     | some c => if i.targs.isEmpty then fail { entry := i.name } .sigma "inst" fun _ => "no type arguments" else checkContract p c
     | none => fail { entry := i.name } .sigma "inst" fun _ => "no contract of that name"
 
+/-- What stands above each class and interface. `Program.above` searches for it, and
+this verifies what it found: all that one of them names is there as well, and a reference
+can be seen as each of them. -/
+def checkAbove (p : Program) : CheckM Unit :=
+  forIdx p.typeDecls.size fun k =>
+    let one (n : String) (is : Array TyId) : CheckM Unit := do
+      let above := p.above n
+      req (is.all fun t => (p.nameOf t).any p.isIface) { entry := n } .sigma "interface"
+        fun _ => "it lists a type that is no interface"
+      req (above.all fun m => (p.supers m).all above.contains && (p.classRef n).viewOk (p.classRef m)) { entry := n } .sigma "above"
+        fun _ => "its references cannot be seen as what stands above it: a class with an interface is bound, and Task has none"
+      req (!(p.supers n).any fun m => (p.above m).contains n) { entry := n } .sigma "above" fun _ => "it stands above itself"
+    match p.typeDecls[k]?.getD default with
+    | .cls n _ _ _ _ is | .iface n _ is => one n is
+    | _ => .ok ()
+
+/-- Entry contract `f` may stand in slot `g`: a call by `g` is one by `f`, but for the
+receiver, which `Program.takes` is about. Nothing is converted on the way in or out. An
+entry whose signature is another has one of its own in the slot, which converts and calls it. -/
+def Program.stands (p : Program) (g f : Contract) : Bool :=
+  f.typeParams.isEmpty && !f.final && !f.slot && (p.receiver f).isSome && f.inputs.size == g.inputs.size &&
+    ((List.range g.inputs.size).all fun j => j == 1 || f.inputs[j]? == g.inputs[j]?) && f.outputs == g.outputs &&
+    g.ctxs.all f.ctxs.contains && f.exits.all (fun x => g.exits.any (·.kind == x.kind)) &&
+    (f.delta != some true || g.delta == some true)
+
+/-- Entry contract `f` takes every object of class `n` as its receiver. One that is
+`RefCounted` is so in the type of the receiver too, which says whether to keep it alive. -/
+def Program.takes (p : Program) (n : String) (f : Contract) : Bool :=
+  (p.receiver f).any (p.above n).contains && (p.owns (p.deref (f.inputs[1]?.getD noRef)) || !p.classHolds n)
+
+/-- The check that the binding holds of the receiver behind the context, a `C` (Σ③). -/
+def Pre.isLive (c : String) (pr : Pre) : Bool :=
+  pr.check.isEmpty && pr.args == [.read ("rt.binding_live." ++ c) #[] [.arg 1]]
+
+/-- What a call through a slot rests on (§8.2.2), whoever makes it, as far as the rows of
+one unit tell.
+
+- A slot takes the context and a receiver whose binding is known to hold.
+- A row for a slot names an entry that may stand in it. That it takes the objects of each
+  class that finds it, and that no slot is left open, `checkWhole` looks at.
+- A row for the host names a final entry on an object of the class. What runs once for each
+  object goes through the class and its bases, so an entry for the objects of a base would
+  leave the class itself out.
+
+That a row names the method that the source means no rule here can see: whoever writes
+the program compares its rows with its declarations. -/
+def checkDispatch (p : Program) : CheckM Unit := do
+  reqKeys {} "the implementations" (fun (o, k) => s!"{k} of {o}") (p.impls.toList.map fun i => (i.owner, i.key))
+  forIdx p.contracts.size fun k =>
+    let g := p.contracts[k]?.getD default
+    if !g.isSlot then .ok () else do
+      let w : Where := { entry := g.name }
+      req (!g.final && g.inputs[0]?.any (p.kindOf · == .ctx)) w .sigma "slot" fun _ => "a slot is called, with the context first"
+      let some r := p.receiver g | fail w .sigma "slot" fun _ => "behind the context stands no receiver with a binding and no holding"
+      req (g.pres.any (·.isLive r)) w .sigma "slot" fun _ => s!"it does not need that the receiver's binding of {r} holds"
+  forIdx p.impls.size fun k =>
+    let i := p.impls[k]?.getD default
+    let w : Where := { entry := i.owner }
+    match (p.contractOf i.key).filter (·.isSlot) with
+    | some g => do
+      req (p.isClass i.owner && (p.receiver g).any (p.above i.owner).contains) w .sigma "impl"
+        fun _ => s!"{i.key} is no slot of the class"
+      let some f := p.contractOf i.entry | fail w .sigma "impl" fun _ => s!"{i.key}: no contract of the entry"
+      req f.typeParams.isEmpty w .subset "impl" fun _ => s!"{i.entry}: dispatch to an entry with type parameters"
+      req (p.stands g f) w .sigma "impl" fun _ => s!"{i.entry} takes or gives other than {i.key}"
+    | none => if !i.isHost then .ok () else do
+      let on := ((p.contractOf i.entry).filter fun f => f.final && f.ctxs.contains .sync).bind p.receiver
+      req (p.isClass i.owner && on.any (p.above i.owner).contains) w .sigma "host"
+        fun _ => s!"{i.key}: {i.entry} is no final entry on an object of the class that runs in sync"
+      req (i.isMember || on == some i.owner) w .sigma "attach" fun _ => s!"{i.key}: {i.entry} is for objects of another class"
+
 /-- What a program says of others names rows that it has. That a row of another unit is
-the same there is for the loader to see to, and that an entry fits the slot that it
-implements for whoever writes the program (§8.2.2). -/
+the same there is for the loader to see to (§8.2.2). -/
 def checkOthers (p : Program) : CheckM Unit := do
   forIdx p.units.size fun k =>
     let u := p.units[k]?.getD default
@@ -1661,6 +1837,8 @@ def checkSigma (p : Program) : CheckM Unit := do
   checkContracts p
   checkMarks p
   checkOthers p
+  checkAbove p
+  checkDispatch p
 
 /-- The entry against its contract λ, then every block. -/
 def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
@@ -1679,9 +1857,54 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
     fun _ => "first block parameters differ from the entry inputs"
   forIdx e.blocks.size fun b => checkBlock cx b
 
+/-- What only the whole program tells, with the rows and entries of all its units.
+
+- No entry has the name of a slot (§8.2.2). One would be a body that a direct call by that
+  name enters, past what the class of the receiver has there.
+- Each row is for a slot, for the host or for a field of a struct. Nothing would look a row
+  of another key up: the class would do what its base does, and no one would hear of it.
+- What a dispatch or the host can enter has its body here, as what a direct call enters
+  has (`inv5/no-entry`).
+- What a class finds in a slot, of its own or from a base class, takes its objects.
+- A class that has objects leaves no slot open. Its row of `attachKey` says that it has
+  some. Where the source's own word stands beside it (`decls`), the two agree: a concrete
+  class has the row, and an abstract one has not, whether it leaves a slot open or not. -/
+def checkWhole (p : Program) : CheckM Unit := do
+  forIdx p.entries.size fun k =>
+    let e := p.entries[k]?.getD default
+    req (!(p.contractOf e.name).any (·.slot)) { entry := e.name } .sigma "slot"
+      fun _ => "a slot has no entry of its name: its rows say what a call through it enters"
+  forIdx p.impls.size fun k => do
+    let i := p.impls[k]?.getD default
+    req ((p.contractOf i.key).any (·.slot) || i.isHost || (i.isDefault && !p.isClass i.owner)) { entry := i.owner }
+      .sigma "impl" fun _ => s!"{i.key} is no slot, and nothing that the host enters or that gives a field its default"
+    req (!(i.isHost || (p.contractOf i.key).any (·.isSlot)) || (p.entryId i.entry).isSome) { entry := i.owner }
+      .inv5 "no-entry" fun _ => s!"{i.key}: no entry {i.entry}"
+  forIdx p.decls.size fun k =>
+    let d := p.decls[k]?.getD default
+    req (match d.form with
+      | .concrete => p.isClass d.name && p.hasObjects d.name
+      | .abstract => p.isClass d.name && !p.hasObjects d.name
+      | .interface => p.isIface d.name) { entry := d.name } .sigma "decl"
+      fun _ => s!"its rows say otherwise: a class has one for {attachKey} exactly where it is not abstract"
+  let slots := p.slots
+  forIdx p.typeDecls.size fun k =>
+    match p.typeDecls[k]?.getD default with
+    | .cls n .. =>
+      let above := p.above n
+      let rows := p.rowsOf n
+      let objects := p.hasObjects n
+      let bad := slots.find? fun (g, r) => above.contains r && (match rowFor rows g.name with
+        | some f => !(p.contractOf f).any (p.takes n)
+        | none => objects)
+      req bad.isNone { entry := n } .sigma "dispatch" fun _ =>
+        s!"{(bad.map (·.1.name)).getD ""}: the class leaves it open and has objects, or the entry there does not take them"
+    | _ => .ok ()
+
 /-- The program may run (§8.2.3). -/
 def check (p : Program) : CheckM Unit := do
   checkSigma p
+  checkWhole p
   forIdx p.entries.size fun eid => checkEntry p eid
 
 end CoreK

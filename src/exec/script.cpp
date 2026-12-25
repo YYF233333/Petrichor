@@ -1,5 +1,7 @@
 #include "exec/script.h"
 
+#include "exec/domain.h"
+
 #include <charconv>
 #include <cinttypes>
 #include <cstdio>
@@ -21,6 +23,24 @@ constexpr uint64_t COUNTED = uint64_t(1) << 63;
 
 std::string show_object(uint64_t p_id) {
 	return (p_id & COUNTED ? "ref" : "obj") + std::to_string(p_id & ~COUNTED);
+}
+
+// The classes that the values of the run say its references to be of, each by its object and
+// binding: obj1@1:script.C.
+struct SaidClasses {
+	const Image *image = nullptr;
+	std::map<std::pair<Slot, Slot>, std::string> names;
+
+	const std::string *find(Slot p_object, Slot p_binding) const {
+		const auto found = names.find({ p_object, p_binding });
+		return found == names.end() ? nullptr : &found->second;
+	}
+};
+thread_local SaidClasses said;
+
+const Class *said_class(const BindingRef &p_reference) {
+	const std::string *name = said.find(p_reference.object_id, p_reference.binding);
+	return name ? said.image->find_class(*name) : nullptr;
 }
 
 // The bits of a float, as CoreK.hexBits writes them.
@@ -57,9 +77,12 @@ std::string show(const TypeRecord &p_type, const Slot *p_slots) {
 			// An engine object's second slot is not read.
 			case ValueKind::OBJECT:
 				return show_object(p_slots[0]);
-			// An object and the binding the reference carries: obj1@1.
-			case ValueKind::BINDING:
-				return show_object(p_slots[0]) + "@" + std::to_string(p_slots[1]);
+			// An object and the binding the reference carries: obj1@1, and its class
+			// where the run says it.
+			case ValueKind::BINDING: {
+				const std::string *cls = said.find(p_slots[0], p_slots[1]);
+				return show_object(p_slots[0]) + "@" + std::to_string(p_slots[1]) + (cls ? ":" + *cls : "");
+			}
 			default:
 				return "?";
 		}
@@ -192,10 +215,15 @@ bool parse_value(const TypeRecord &p_type, const std::string &p_text, std::vecto
 			break;
 	}
 	if (p_type.cases.empty()) {
-		const size_t at = p_type.kind == ValueKind::BINDING ? p_text.find('@') : p_text.size();
+		const size_t colon = p_type.kind == ValueKind::BINDING ? std::min(p_text.find(':'), p_text.size()) : p_text.size();
+		const std::string text = p_text.substr(0, colon);
+		const size_t at = p_type.kind == ValueKind::BINDING ? text.find('@') : text.size();
 		uint64_t id = 0;
-		if ((p_type.kind != ValueKind::OBJECT && p_type.kind != ValueKind::BINDING) || at == std::string::npos || !parse_object(p_text.substr(0, at), id) || (at < p_text.size() && !number(p_text, at + 1, n))) {
+		if ((p_type.kind != ValueKind::OBJECT && p_type.kind != ValueKind::BINDING) || at == std::string::npos || !parse_object(text.substr(0, at), id) || (at < text.size() && !number(text, at + 1, n))) {
 			return false;
+		}
+		if (colon < p_text.size()) {
+			said.names[{ Slot(id), Slot(n) }] = p_text.substr(colon + 1);
 		}
 		r_out.push_back(Slot(id));
 		r_out.push_back(Slot(n));
@@ -319,6 +347,8 @@ public:
 		r_fn = { &ScriptHost::ask, &bindings.back() };
 		return true;
 	}
+
+	ClassOf class_of() const override { return said_class; }
 
 	const Storage &storage(uint32_t p_index) const { return image->program().storages[p_index]; }
 
@@ -552,6 +582,7 @@ namespace {
 // Runs a case on the image whose rows `host` has bound.
 std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> &image, ScriptHost &host) {
 	host.image = image.get();
+	said = { image.get(), {} };
 	const int32_t entry = image->find_entry(p_case.entry);
 	if (entry < 0) {
 		return "no entry " + p_case.entry;

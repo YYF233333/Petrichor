@@ -339,9 +339,12 @@ at the slot's contract with the receiver typed `owner`; where neither the class
 nor a base has a row for a slot, the class is abstract. A lookup takes the
 nearest row up the class's chain. Where `owner` has type parameters, the
 dispatch reads the class's type arguments off the binding and passes a
-`Type[X]` for each. For a struct, the key `default.x` names the entry that
-gives field `x` its default (§5.1.2), which `value.default` and `value.decode`
-enter. -/
+`Type[X]` for each. The key `class.attach` names the entry that gives a new object
+of the class its first values, and an abstract class has no such row. For a struct,
+the key `default.x` names the entry that gives field `x` its default (§5.1.2),
+which `value.default` and `value.decode` enter. The keys `extends.m`,
+`extends.x.get` and `extends.x.set` name what the host enters for a member of a
+class, by the nearest row like a slot. -/
 structure Impl where
   owner : String
   key : String
@@ -353,12 +356,51 @@ unit, by the names of its type declarations, contracts and storage families.
 Whatever no row lists is this program's own. The units are the scripts, by
 path, `engine` and `library`. A row listed here says what this program relies
 on. The loader compares it with the unit's own row and refuses the program
-where they differ; `print`, the fingerprint of the unit's rows, lets it skip
-the comparison. -/
+where they differ; `print` is the fingerprint of the rows listed. -/
 structure UnitRef where
   name : String
   print : String
   names : Array String
+  deriving Repr, DecidableEq, Inhabited
+
+/-- `home "path" C`: the script that this program is the part of, and the class of
+the file. -/
+structure Home where
+  path : String
+  root : String
+  deriving Repr, DecidableEq, Inhabited
+
+/-- Whether a class has objects of its own (§2.1.1), or the type is an interface. -/
+inductive DeclForm where
+  | concrete
+  | abstract
+  | interface
+  deriving Repr, DecidableEq, Inhabited
+
+/-- `decl T form [in U] [required [s]] at "print"`: what a class or interface of a script is beside
+its `TypeDecl`, of which this is a part (§8.2.2). `print` is the fingerprint of what the
+declaration tells other files, so a program that was checked against another
+declaration is refused. -/
+structure DeclInfo where
+  name : String
+  form : DeclForm
+  /-- The type that it stands in; none for the class of a file. -/
+  outer : Option String
+  /-- The storage families of its own fields that nothing gives a first value: the slots
+  that have to be full when an object is handed over (§5.1.2). In the order of the source. -/
+  required : Array String := #[]
+  print : String
+  deriving Repr, DecidableEq, Inhabited
+
+/-- `property C: "name" [usage, hint] "text"`: how the host shows a member that it can
+reach, beside its type: `usage`, `hint` and `hint_string` of Godot's `PropertyInfo`. A
+group of members has such a row and no entry. -/
+structure HostProperty where
+  owner : String
+  name : String
+  usage : UInt32
+  hint : UInt32
+  text : String
   deriving Repr, DecidableEq, Inhabited
 
 /-- A row of Σ④ that `Prim` does not have: a primitive on scalars, or on the
@@ -479,6 +521,11 @@ structure Program where
   types : Array TyNode
   typeDecls : Array TypeDecl
   units : Array UnitRef := #[]
+  /-- None for a program that belongs to no file: one of the tests, or a whole that
+  is made of the parts of several files (`Program.parts`). -/
+  home : Option Home := none
+  decls : Array DeclInfo := #[]
+  properties : Array HostProperty := #[]
   prims : Array PrimDecl := #[]
   storages : Array Storage
   requests : Array Request

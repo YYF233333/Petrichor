@@ -676,11 +676,14 @@ def counts : Codec Counts :=
 def savedValue : Codec SavedValue :=
   (string.pair (constVal.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.name, x.value, x.own)) (fun _ => rfl)
 
+def unsure : Codec Unsure :=
+  (bool.pair (bool.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.native, x.script, x.given)) (fun _ => rfl)
+
 def savedObject : Codec SavedObject :=
   ((option string).pair (nodeClass.pair ((option nat).pair ((option nat).pair (bool.pair (bool.pair
-    ((option nodeClass).pair (list savedValue)))))))).iso
-    (fun (a, b, c, d, e, f, g, h) => ⟨a, b, c, d, e, f, g, h⟩)
-    (fun x => (x.path, x.cls, x.parent, x.owner, x.own, x.placed, x.was, x.given)) (fun _ => rfl)
+    ((option nodeClass).pair ((list savedValue).pair unsure)))))))).iso
+    (fun (a, b, c, d, e, f, g, h, i) => ⟨a, b, c, d, e, f, g, h, i⟩)
+    (fun x => (x.path, x.cls, x.parent, x.owner, x.own, x.placed, x.was, x.given, x.unsure)) (fun _ => rfl)
 
 def savedConnection : Codec SavedConnection :=
   (nat.pair (string.pair ((option nat).pair (string.pair (word.pair (nat.pair ((list constVal).pair bool))))))).iso

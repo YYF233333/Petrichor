@@ -671,15 +671,11 @@ The function that sets a property cannot be async. Move the part that waits into
 
     var d: int: get = get_d
                       ^^^^^
-"get_d" needs arguments, so it cannot read "d".
-
-    var e: int: set = set_e
-                      ^^^^^
-"set_e" sets "e", so it returns nothing. Remove "-> int".
+To read "d", "get_d" must have no parameters.
 
     var f: int: set = set_f
                       ^^^^^
-"set_f" must take 1 argument, the new value of "f".
+To set "f", "set_f" must have just one parameter, the new value. It must be required.
 
 ## override
 

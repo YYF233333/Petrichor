@@ -86,10 +86,13 @@ def Edits.takes (x : Edits) (t : Ty) : Bool :=
 /-! ## Rules -/
 
 /-- §2.5: each annotation once, one of the exports, and `@late` or `@onready`, but not both. The
-error stands at the later one. -/
+error stands at the later one. A `@warning_ignore` can be one of the declaration and stand apart from it
+(§1.4.1 item 1), and then it is not in `e`. So whoever has all of the file counts these
+(`Front.Build.Scripts.directives`). -/
 def clash_2_5 (d : DeclId) (e : Decl) : J σ Unit := do
   let all ← notes e
   .each <| all.map fun (s, n, i) => do
+    if s == "warning_ignore" then return
     let excludes (t : String) : Bool :=
       s == t || (exports.lookup s).isSome && (exports.lookup t).isSome ||
         s == "late" && t == "onready" || s == "onready" && t == "late"

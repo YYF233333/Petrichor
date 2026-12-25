@@ -291,26 +291,6 @@ struct SceneFacts::Data {
 
 	/* Who uses a file */
 
-	// Whatever stands between two quotes in one line: a string, or something in a comment.
-	// One too many keeps a scene from being called unused.
-	static std::vector<std::string> paths_in(std::string_view p_text) {
-		std::vector<std::string> found;
-		const auto ends = [](std::string_view p_path, std::string_view p_end) { return p_path.size() > p_end.size() && p_path.substr(p_path.size() - p_end.size()) == p_end; };
-		for (size_t at = p_text.find_first_of("\"'"); at != std::string_view::npos; at = p_text.find_first_of("\"'", at)) {
-			const char quote = p_text[at++];
-			const size_t end = p_text.find_first_of(quote == '"' ? "\"\n" : "'\n", at);
-			if (end == std::string_view::npos) {
-				break;
-			}
-			const std::string_view path = p_text.substr(at, end - at);
-			if (p_text[end] == quote && (path.substr(0, 6) == "uid://" || ends(path, ".tscn") || ends(path, ".scn") || ends(path, ".tres") || ends(path, ".res"))) {
-				found.emplace_back(path);
-			}
-			at = end + 1;
-		}
-		return found;
-	}
-
 	const std::set<uint32_t> &named_files() const {
 		if (named) {
 			return *named;

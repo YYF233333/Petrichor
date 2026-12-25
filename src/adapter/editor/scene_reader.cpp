@@ -55,8 +55,15 @@ public:
 		for (int32_t i = 0; i < state->get_node_count(); i++) {
 			node(*state.ptr(), i, nodes, at, i < ids.size() ? ids[i] : 0, id_paths);
 		}
+		// Not from get_connection_source_id_path(), which gives none for any connection
+		// (scene/resources/packed_scene.cpp:2265-2281; 6b1d992).
+		const PackedInt32Array connections = bundled.get("conns", PackedInt32Array());
+		at = 0;
 		for (int32_t i = 0; i < state->get_connection_count(); i++) {
 			scene::Connection made;
+			made.from_id_path = id_path(connections[at], id_paths);
+			made.to_id_path = id_path(connections[at + 1], id_paths);
+			at += 7 + connections[at + 5]; // The binds, and the unbinds behind them.
 			made.signal = text(state->get_connection_signal(i));
 			made.from = path(state->get_connection_source(i));
 			made.to = path(state->get_connection_target(i));
@@ -103,9 +110,19 @@ private:
 		return text(simple.is_empty() ? String(".") : simple);
 	}
 
+	// The path of ids beside the path by which the bundled form names a node.
+	static std::vector<int32_t> id_path(int32_t p_node, const Array &p_id_paths) {
+		if (p_node < 0 || !(p_node & FLAG_ID_IS_PATH) || (p_node & FLAG_MASK) >= p_id_paths.size()) {
+			return {};
+		}
+		const PackedInt32Array ids = p_id_paths[p_node & FLAG_MASK];
+		return { ids.ptr(), ids.ptr() + ids.size() };
+	}
+
 	void node(SceneState &r_state, int32_t p_index, const PackedInt32Array &p_nodes, int64_t &r_at, int32_t p_id, const Array &p_id_paths) {
 		scene::Node made;
 		const int32_t parent = p_nodes[r_at];
+		const int32_t owned_by = p_nodes[r_at + 1];
 		const int32_t property_count = p_nodes[r_at + 5];
 		const int64_t first_property = r_at + 6;
 		r_at = first_property + 2 * int64_t(property_count);
@@ -114,10 +131,7 @@ private:
 		made.name = text(r_state.get_node_name(p_index));
 		if (parent >= 0 && parent != NO_PARENT_SAVED) {
 			made.parent_path = path(r_state.get_node_path(p_index, true));
-			if (parent & FLAG_ID_IS_PATH && (parent & FLAG_MASK) < p_id_paths.size()) {
-				const PackedInt32Array ids = p_id_paths[parent & FLAG_MASK];
-				made.parent_id_path.assign(ids.ptr(), ids.ptr() + ids.size());
-			}
+			made.parent_id_path = id_path(parent, p_id_paths);
 		}
 		made.unique_id = p_id;
 		if (const String type = r_state.get_node_type(p_index); !type.is_empty()) {
@@ -130,6 +144,7 @@ private:
 		}
 		if (const NodePath owner = r_state.get_node_owner_path(p_index); !owner.is_empty() && owner != NodePath(".")) {
 			made.owner_path = path(owner);
+			made.owner_id_path = id_path(owned_by, p_id_paths);
 		}
 		for (const String &group : r_state.get_node_groups(p_index)) {
 			made.groups.push_back(text(group));
@@ -261,10 +276,13 @@ private:
 		list(model_->nodes, [&](const scene::Node &p_node) {
 			numbers({ p_node.name, p_node.parent_path, uint64_t(p_node.unique_id), p_node.type, p_node.instance, p_node.instance_placeholder, p_node.owner_path, uint64_t(p_node.script_setting), p_node.script, uint64_t(p_node.index), p_node.first_property, p_node.property_count });
 			list(p_node.parent_id_path, number);
+			list(p_node.owner_id_path, number);
 			list(p_node.groups, number);
 		});
 		list(model_->connections, [&](const scene::Connection &p_connection) {
 			numbers({ p_connection.signal, p_connection.from, p_connection.to, p_connection.method, p_connection.flags, uint64_t(p_connection.unbinds) });
+			list(p_connection.from_id_path, number);
+			list(p_connection.to_id_path, number);
 			list(p_connection.binds, number);
 		});
 		list(model_->editable_children, number);

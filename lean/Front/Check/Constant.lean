@@ -233,6 +233,14 @@ where
     | .value _ | .loose => return .later
     | .failed => .stop (.item (.const d))
 
+/-- What the name or link `n` is worth in front of the links `next`. None if it stands for a type there or for an enum of the
+engine: what is behind the dot is read from no value then. The name of an enum can be a value too, its table (`Read.step`). -/
+def inFront (n : UInt32) (on : Option UInt32) (base : Option Ans) (next : List Link) : Judge St (Option Ans) := do
+  let t ← look (.thing n)
+  let named_ := t matches .type _ | .host _ _ (.enum_ _) | .host _ _ (.cls _) | .global _ (.enum_ _)
+  if named_ && !next.isEmpty then if (← Read.table t next).isNone then return none
+  some <$> named c n on base
+
 /-- What has its own type before anything is done with it: a literal as an argument of `len`, the
 value `a if c else b` before a link. -/
 def settled (a : Ans) : Judge St Ans := do
@@ -246,6 +254,12 @@ def settled (a : Ans) : Judge St Ans := do
     | .ok v => return ans s.at_ t.unnamed v
     | .error e => return stopped s.at_ (.node s.at_) e
 
+/-- What the inner node is worth, as the node `n` around it, which the checked expression stands for (`Step.same`). So an error about it
+has the place where the check has said it. -/
+def handedOn (n : UInt32) : Ans → Ans
+  | .ok ⟨.val _ t o, .val v⟩ => .ok ⟨.val n t o, .val v⟩
+  | a => a
+
 mutual
 
 def expr : Expr → Judge St Ans
@@ -258,7 +272,7 @@ def expr : Expr → Judge St Ans
     | .nodePath x => return ans l.id (.builtin .nodePath) (.nodePath x)
     | .none | .null => return .ok ⟨.none l.id, .none⟩
     | .twoTo63 => .stop (.syntax l.id)
-  | .paren _ e => expr e
+  | .paren l e => handedOn l.id <$> expr e
   | .name l _ => named c l.id none none
   | .array l es => do return (all (← exprs es)).map fun ⟨ss, ls⟩ => ⟨.array l.id ss, .array ls⟩
   | .dict l es => do
@@ -284,21 +298,27 @@ def expr : Expr → Judge St Ans
     | (.and, _) :: _ => return both l.id true (a :: (← operands rest))
     | (.or, _) :: _ => return both l.id false (a :: (← operands rest))
     | _ => chain l.id first.id 0 a rest
-  | .postfix l base ls => do
+  | .postfix l base ls => handedOn l.id <$> do
+    -- With something behind it, `preload` of a script is the name of its class (§2.3 point 5), as `Check.Walk` has it.
+    match base, ls with
+    | .name _ Front.Word.preload, .call k [.value (.literal _ (.string path))] :: next =>
+      if !next.isEmpty && (← .fact (.resource (some c.site.decl.file) path)) matches .script _ then
+        return ← links ⟨k.id, none⟩ none next
+    | _, _ => pure ()
     let start : Option Ans ← match base with
       | .name b _ => match ls with
-        | .member .. :: _ | .subscript .. :: _ => value? (← named c b.id none none)
+        | .member .. :: _ | .subscript .. :: _ => inFront c b.id none none ls
         | _ => pure none
       | .super _ | .self _ => return .error (.not l.id)
-      | base => some <$> (expr base >>= settled c)
-    -- An array that is written there is looked through item by item.
+      | base => some <$> expr base
+    -- An array that is written there is looked through item by item, and gets no type (§3.2.4).
     let looked (s : Operator.Search) (k : UInt32) (as : List Ans) : Judge St Ans := do
       match all (as.take 1 ++ start.toList ++ as.drop 1) with
       | .error w => return .error w
       | .ok ⟨ss, ls⟩ =>
         let ⟨_, r⟩ ← Operator.searchOf c k s ss
         return used k (.node k) r ls
-    let other := links ⟨base.id, none⟩ start ls
+    let other := do links ⟨base.id, none⟩ (← start.mapM (settled c)) ls
     match ls with
     | .member _ (some x) :: .call k [.value e] :: ls => match Operator.search? x.name false base with
       | some s => do links ⟨k.id, none⟩ (some (← looked s k.id [← expr e])) ls
@@ -309,9 +329,6 @@ def expr : Expr → Judge St Ans
     | _ => other
   | e => return .error (.not e.id)
 where
-  /-- A name with a type or a function behind it has no value, and what follows can still have
-  one. -/
-  value? (a : Ans) : Judge St (Option Ans) := pure (some a)
   /-- `a` as a condition. -/
   truth (a : Ans) (f : Bool → Ans) : Ans :=
     match a with
@@ -384,14 +401,14 @@ def arms (n : UInt32) (last : Ans) : List (Expr × Expr) → Judge St Ans
     | .ok ⟨.val .., .val (.bool false)⟩, _, rest => return rest
     | _, _, _ => return .error (.is .later)
 
-/-- The links behind `b`, which is worth `a`. -/
+/-- The links behind `b`, which is worth `a`, or is no value. -/
 def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
   | [] => return a.getD (.error (.not b.node))
   | .member l _ :: ls => do
-    let on := if (← look (.got b.node)) matches .no _ then none else some b.node
+    let on := if a.isSome then some b.node else none
     let mine ← match ls with
       | .call .. :: _ => pure none
-      | _ => some <$> named c l.id on a
+      | _ => inFront c l.id on a ls
     links ⟨l.id, on⟩ (match ls with | .call .. :: _ => a | _ => mine) ls
   | .call l as :: ls => do
     let k ← look (.callee l.id)

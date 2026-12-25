@@ -129,6 +129,8 @@ inductive Of where
   /-- Runs the initial values of the class's own fields, and those of its
   `@onready` fields. -/
   | fields
+  | readyFields
+  /-- Runs those of all `@onready` fields that an instance has, for the host. -/
   | ready
   /-- Initializes the class (§5.2.1). -/
   | start
@@ -200,6 +202,7 @@ def Of.tail : Of → List String
   | .new => ["class", "new"]
   | .attach => ["class", "attach"]
   | .fields => ["class", "var"]
+  | .readyFields => ["class", "ready", "var"]
   | .ready => ["class", "ready"]
   | .start => ["class", "static"]
 

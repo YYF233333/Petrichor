@@ -58,10 +58,10 @@ def sameNames (d : DeclId) (e : Decl) : J σ (List (Symbol × Symbol)) := do
   match o.kind with
   | .iface => return pairs n (.decl d) (← needsIn (← .item (.iface c)).says.parents (← paramsAt c) ((← paramsAt c).map .param))
   | .cls =>
-    if !isInstance e || (← named n "_init") || (← named n "_static_init") then return []
+    if e.kind != .func || (← named n "_init") || (← named n "_static_init") then return []
     match ← aboveOf c n with
-    | some (.script m x _) => return if isInstance x then [(.decl d, .decl m)] else []
-    | some (.host o (.method f)) => return if f.virtual && !f.static then [(.decl d, .hostMember (.cls o) n)] else []
+    | some (.script m x _) => return if x.kind == .func && x.static == e.static then [(.decl d, .decl m)] else []
+    | some (.host o (.method f)) => return if !e.static && f.virtual && !f.static then [(.decl d, .hostMember (.cls o) n)] else []
     | _ => return []
   | _ => return []
 

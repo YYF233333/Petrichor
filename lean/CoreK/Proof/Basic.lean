@@ -48,6 +48,22 @@ theorem forIdx_ok {ε : Type} {n : Nat} {f : Nat → Except ε Unit} (h : forIdx
     ∀ j, j < n → f j = .ok () :=
   fun j hj => forIdx_go_ok (n - 0) 0 rfl h j (Nat.zero_le _) hj
 
+theorem firstDup_none {α : Type} [BEq α] [LawfulBEq α] : ∀ {ks : List α}, firstDup ks = none → ks.Nodup
+  | [], _ => List.nodup_nil
+  | k :: ks, h => by
+    rw [firstDup] at h
+    split at h
+    · cases h
+    · rename_i hc
+      exact List.nodup_cons.mpr ⟨by simpa using hc, firstDup_none h⟩
+
+theorem reqKeys_ok {α : Type} [BEq α] [LawfulBEq α] {w : Where} {table : String} {name : α → String} {ks : List α}
+    (h : reqKeys w table name ks = .ok ()) : ks.Nodup := by
+  unfold reqKeys at h
+  split at h
+  · cases h
+  · exact firstDup_none ‹_›
+
 /-! ## Holdings -/
 
 def flat (env : Env) (S : List VarId) : List Value :=

@@ -1,0 +1,5 @@
+class_name Enemy extends Node2D
+@export var speed: float = 40.0
+
+pub func hit(n: int = 1) -> void:
+	position.x += speed * n

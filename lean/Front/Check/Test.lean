@@ -409,7 +409,10 @@ def _root_.Check.Cx.asValue (c : Cx) (e : Syntax.Expr) (m : Exits → Step) : St
 
 /-- `e is t`, where `m` works out `e`. -/
 def _root_.Check.Cx.testType (c : Cx) (e : Syntax.Expr) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
-  (c.valueFor e.id (pure none) m).seq (asks e to.1 to.2 (isAsked c e.id (Front.Written.ofType t).at_ (c.written t)))
+  let at_ := (Front.Written.ofType t).at_
+  -- The type stays at its node: whoever goes through the tree again cannot ask what a name in it means here.
+  (c.valueFor e.id (pure none) m).seq <| (Step.typed at_ (do let _ ← look (.type e.id); c.written t)).seq <|
+    asks e to.1 to.2 (isAsked c e.id at_ (look (.type at_)))
 
 /-- `c` for `t`, which can be a type or a value. -/
 def _root_.Check.Cx.orType (c : Cx) (t : Syntax.Expr) : Cx :=

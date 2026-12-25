@@ -19,7 +19,8 @@ The parent of a node is the one with the shorter path, and its owner the root. I
 `Array[int]([1])`, and `value Color` is any `Color`.
 
 A line that ends in `inner` says what a scene inside this one does, and a node with `instance`
-is the root of one. A value takes the place of an `inner` one with its name.
+is the root of one. A value takes the place of an `inner` one with its name. A node with
+`unread` comes from a scene that nobody has read (`Front.Unsure`).
 -/
 
 namespace Check.Toy
@@ -43,6 +44,7 @@ structure Object where
   /-- The class or script is of an inner scene, and so is the place. -/
   inner  : Bool := false
   below  : Bool := false
+  unread : Bool := false
   given  : List (Nat × String × Stored × Bool) := []
   deriving Inhabited
 
@@ -137,7 +139,7 @@ partial def stored : R Stored := do
 
 def script : R (Option String) := do
   match ← peek with
-  | some (.word s) => if s == "inner" || s == "instance" then return none else return some (← fileName)
+  | some (.word s) => if ["inner", "instance", "unread"].contains s then return none else return some (← fileName)
   | _ => return none
 
 def isInner : R Bool := takes (.word "inner")
@@ -163,6 +165,7 @@ def fileLine (f : File) (l : Line) : R File := do
     let name ← nodePath
     let o : Object := { line := l.number, isNode := true, name, native := ← nameId (← word), script := ← script }
     let o := { o with inner := ← takes (.word "instance") }
+    let o := { o with unread := ← takes (.word "unread") }
     let o := if ← isInner then { o with inner := true, below := true } else o
     return { f with objects := f.objects ++ [o] }
   | "resource" =>
@@ -244,7 +247,7 @@ def File.saved (f : File) : Saved :=
         cls := ⟨o.native, o.script.map fun p => .script ⟨fileOf paths p, 0⟩⟩
         parent := if o.isNode && o.name != "." then index (above o.name) else none
         owner := if o.isNode && o.name != "." then some 0 else none
-        own := !o.inner, placed := !o.below
+        own := !o.inner, placed := !o.below, unsure := ⟨o.unread, o.unread, o.unread⟩
         given := o.given.map fun (_, k, v, inner) => { name := k, value := val v, own := !inner } }
     connections := f.connections.map fun c =>
       { source := (index c.source).getD 0, signal := c.signal, target := index c.target, method := c.method

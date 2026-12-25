@@ -6,7 +6,7 @@ Four parts, each with a new project of its own and a result of its own:
 rebuild   rebuild.py, the plainest scripts through several builds of one project
 access    access.py, a game with objects of classes in other files
 scripts   the five of tests/exec/pet in their scene, beside their GDScript twins
-export    packs of count.pet and divide.pet
+export    source-free packs of standalone scripts and of an attack scene with scripts that call one another
 
 Requires an editor with the script compiler. run.py tests the executor independently.
 """
@@ -19,8 +19,9 @@ import subprocess
 import sys
 
 import access
+import project_build
 import rebuild
-from run import GODOT, ROOT, copy_project, new_project, run, scene
+from run import GODOT, ROOT, copy_project, new_project, play, run, scene
 
 PET = os.path.join(ROOT, "tests", "exec", "pet")
 
@@ -44,7 +45,7 @@ def scripts(godot):
     if code != 0 or missing:
         print(f"FAIL the editor does not build tests/exec/pet: it ends with {code} and leaves out {', '.join(missing) or 'nothing'}")
         return False
-    return run([godot, "--headless", "--path", project, "--script", "res://source.gd"], 600) == 0
+    return play([godot, "--headless", "--path", project, "--script", "res://source.gd"], 600) == 0
 
 
 def export(godot):
@@ -116,6 +117,18 @@ def export(godot):
         places = {(file, int(line)) for file, line in re.findall(r"([^\s()]*):(\d+)", text) if not file.endswith((".cpp", ".h"))}
         wanted = {("res://divide.pet", division)} if debug else set()
         check(places == wanted, f"{what} names the places {places} in its scripts, not {wanted}", text)
+    # The export must put dependent scripts in the same program even when the engine loads
+    # their .petk files by a remapped path. Play the pack away from the project (§6.6.3).
+    attack = project_build.attack()
+    for name, content in attack.files.items():
+        write(name, content)
+    code, text, made = pack()
+    scripts = [name for name in attack.files if name.endswith(".pet")]
+    check(code == 0 and all((name + "k").encode() in made for name in scripts), "the attack export lacks a program", text)
+    check(b"target.hit(" not in made and b"class_name Enemy" not in made, "the attack export includes source", text)
+    text = play()
+    hits = [line for line in text.splitlines() if line.startswith(("FIRST ", "NEXT "))]
+    check(hits == attack.prints and "ERROR:" not in text, "calling both enemies in the exported game", text)
     # A synchronous method cannot await a signal (spec §3.4.2).
     write("later.pet", "extends Node\n\nfunc _ready() -> void:\n\tawait get_tree().process_frame\n")
     write("main.tscn", scene("later", "count"))

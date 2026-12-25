@@ -283,8 +283,8 @@ def replyCfg (cx : LCx) (c : Cfg) (held1 : List (Nat × VarId)) (y : Reply) (ps 
   | .fault => exitBy cx { c with ctl := .ret [], held := held1 } .fault (ps.map .var) held1
   | .stop => exitBy cx { c with ctl := .ret [], held := held1 } .stop (ps.map .var) held1
 
-/-- The exits of entry `f` (contract `ce`) that a `call` of it has arms for:
-all but a stop exit where the caller runs only in sync(i), which never stops. -/
+/-- The exits of contract `ce` that a `call` by it has arms for: all but a stop
+exit where the caller runs only in sync(i), which never stops. -/
 def callExits (cx : LCx) (ce : Contract) : List ExitSpec :=
   ce.exits.toList.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
 
@@ -534,14 +534,14 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
         (replyCfg cx { c.passed with gam := forget c.passed.gam (movedVars c.held (picks as.toArray rq.take)) } held1 ay.2)) →
       as.length = rq.params.size →
       OpImpl cx ke T W c [] [] (.ask (opRef rq.name r rq.targs) as.toArray l arms.toArray)
-  /-- `direct f`: a `call` with one arm per exit of `f`, but none for stop
-  where the caller runs only in sync(i); an arm's block is the one a reply of
-  that kind leads to (`exitReply`), the stop arm's knowing that the run is
-  run(t) (`callArm`). -/
-  | direct {c : Cfg} {f : UInt32} {fe : EEntry} {ce : Contract} {l : Loc} {as : List Atom}
+  /-- `direct f` or `dispatch k`, which relies on contract `ce`: a `call` with
+  one arm per exit of `ce`, but none for stop where the caller runs only in
+  sync(i); an arm's block is the one a reply of that kind leads to
+  (`exitReply`), the stop arm's knowing that the run is run(t) (`callArm`). -/
+  | call {c : Cfg} {o : Op} {ce : Contract} {l : Loc} {as : List Atom}
       {held1 : List (Nat × VarId)} {arms : List Arm} :
-      c.ctl = .exec (.direct f) l as → cx.p.entries[f.toNat]? = some fe → cx.sig.contractOf fe.name = some ce →
-      ce.final = false → cx.c.ctxs.all (ce.ctxs.contains ·) = true →
+      c.ctl = .exec o l as → cx.p.callOf o = some ce →
+      ce.typeParams.isEmpty = true → cx.c.ctxs.all (ce.ctxs.contains ·) = true →
       (∀ at_ ∈ as.zip ce.inputs.toList, cx.sig.kindOf at_.2 = .ctx → ∃ cv, c.ctxVar = some cv ∧ at_.1 = .var cv) →
       takeS c.held as (cx.sig.ownPos ce.inputs).toList = some held1 →
       arms.length = (callExits cx ce).length →
@@ -549,7 +549,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
         (replyCfg cx (callArm cx { c.passed with gam := forget c.passed.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
           as ce ax.2.kind) held1 (exitReply cx ce ax.2))) →
       as.length = ce.inputs.size →
-      OpImpl cx ke T W c [] [] (.call (.op (opRef fe.name f)) as.toArray l arms.toArray)
+      OpImpl cx ke T W c [] [] (.call (calleeOf o ce) as.toArray l arms.toArray)
 end
 
 /-- Every variable `blk` binds, as a parameter, a statement's result or an

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "adapter/classes.h"
 #include "adapter/text.h"
+#include "exec/domain.h"
 #include "exec/exec.h"
 
 #include <godot_cpp/variant/callable.hpp>
@@ -10,7 +10,6 @@
 #include <godot_cpp/variant/variant.hpp>
 
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -65,26 +64,27 @@ struct TaskRecord {
 	std::string entry;
 };
 
-// The program that names a class on this thread, for as long as this is there: the
-// one whose rows are bound, that runs, or whose value crosses. All programs share the
-// description of a type (exec::TypeRecord), so the name of a class alone does not tell
-// which of two programs with a class of that name is meant (PetScript::named).
-class Within {
-	const exec::Image *outer;
+// The arguments that the host can give to an entry, behind the Ctx and the owner, if it takes one.
+// Each is a parameter of its own. Where a call can leave some out they are one parameter together, the
+// Args[G] of the method as it is open to the host (spec §8.2.1 第 3 点), and the method that
+// runs works out the others by its own defaults (§6.3.2 第 1 点).
+struct Taken {
+	size_t least = 0, most = 0; // How many, both included.
+	// Of the argument `p_index`, below `most`.
+	const exec::TypeRecord &type(size_t p_index) const;
 
-public:
-	explicit Within(const exec::Image &p_image);
-	~Within();
-	Within(const Within &) = delete;
-	Within &operator=(const Within &) = delete;
-
-	// The innermost, or null.
-	static const exec::Image *image();
+	// How they stand in the entry, for Runtime::call.
+	const exec::EntryInfo *entry = nullptr;
+	size_t before = 0; // How many parameters stand before them.
+	const exec::TypeRecord *together = nullptr; // Args[G], with a case for each number of them, or null.
 };
 
 class Runtime final : public exec::Host {
 public:
 	static Runtime &get();
+
+	// The scripts of the game, which take from each other (PetScript::read_unit).
+	exec::Domain &project();
 
 	// The program's Σ is the one of src/ops/ops.txt, with this Godot's methods
 	// and signals (exec::check_sigma).
@@ -94,15 +94,23 @@ public:
 	bool make_text(exec::k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, exec::Slot &r_value) override;
 	bool bind_prim(const exec::Image &p_image, uint32_t p_prim, const Types &p_types, exec::PrimFn &r_fn, std::string &r_error) override;
 	exec::TypeRecords &records() override;
+	exec::ClassOf class_of() const override;
 
+	// What `call` accepts for an entry of a class for the host (exec::Class::host, attach and
+	// ready), whose form the loader has checked. Without `p_on_object` it is one that takes no
+	// owner: C.class.new (PetScript::maker).
+	static Taken taken(exec::EntryRef p_entry, bool p_on_object = true);
 	// The host enters an entry that takes the context sync: an independent
-	// sync(i) (spec §5.3.1). Its parameters are the Ctx, `p_self` and the
-	// arguments in turn. A ProgramError is reported here and gives null with
-	// CALL_OK (spec §4.1.3).
-	godot::Variant call(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error);
+	// sync(i) (spec §5.3.1). Its parameters are the Ctx, `p_self` unless that is null, and the
+	// arguments. Where their number or one of them is wrong, `r_error` says so, nothing
+	// runs, and whatever they held is let go. A ProgramError is reported here and gives
+	// null with CALL_OK (spec §4.1.3); `r_failed` tells it from a null that the entry gave.
+	godot::Variant call(exec::EntryRef p_entry, const PetInstance *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error, bool *r_failed = nullptr);
 	// Runs C.class.static, which sets the static variables of a class, in a
-	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault.
-	exec::Slot run_static(exec::Thread &p_thread, const exec::Image &p_image, uint32_t p_entry);
+	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault, which the run
+	// that needs the class goes on with. `r_why` then says what error that was, for those
+	// that need the class later.
+	exec::Slot run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why);
 	// The binding ends and its root(b) closes: the tasks it owns or runs a
 	// method of stop with OWNER_FREED (spec §5.3.3).
 	void close_root(uint64_t p_binding);
@@ -116,17 +124,17 @@ public:
 
 	// False where an object is gone or a reference's binding has ended, which
 	// goes out as null (spec §6.1.1); `gone` is the kind of that error.
-	static bool to_variant(const exec::Image &p_image, k::TyId p_type, const exec::Slot *p_slots, godot::Variant &r_value);
-	static const char *gone(const exec::Image &p_image, k::TyId p_type);
-	static bool to_slots(const exec::Image &p_image, k::TyId p_type, const godot::Variant &p_value, std::vector<exec::Slot> &r_out);
-	// A Fault of the run time's, of a kind of src/ops/ops.txt.
-	static exec::Slot fault(const char *p_kind, uint32_t p_site = exec::NO_SITE);
-	// The text of a ProgramError of a run of the image.
-	static std::string fault_text(const exec::Image &p_image, exec::Slot p_fault);
-	void report(const exec::Image &p_image, exec::Slot p_fault, const std::string &p_entry);
-	// Reports a ProgramError that no run raised: the host turned away what it was asked
-	// for. `p_what` tells what that was.
-	void refuse(const exec::Image &p_image, const char *p_kind, uint32_t p_site, const std::string &p_what);
+	static bool to_variant(const exec::TypeRecord &p_type, const exec::Slot *p_slots, godot::Variant &r_value);
+	static const char *gone(const exec::TypeRecord &p_type);
+	static bool to_slots(const exec::TypeRecord &p_type, const godot::Variant &p_value, std::vector<exec::Slot> &r_out);
+	// A Fault of the run time's, of a kind of src/ops/ops.txt. The executor
+	// raises it at the place of the request that gives it.
+	static exec::Slot fault(const char *p_kind);
+	// Reports a ProgramError that no run raised. `p_where` tells what the host did then.
+	void report(const char *p_kind, const std::string &p_where);
+	// The same where the host turned away what it was asked for, which `p_what` tells, at a
+	// place of a program or null.
+	void refuse(const char *p_kind, const exec::Place *p_place, const std::string &p_what);
 	void report_stuck(const std::string &p_entry);
 	std::string last_report;
 	// For tests: each task's end as "entry exit(values)", while on.
@@ -138,18 +146,13 @@ public:
 	void clear();
 
 private:
-	struct ObjectSite {
-		const exec::Image *image;
-		const ScriptClass *cls;
-	};
 	struct WaitSite {
 		godot::StringName signal;
 		uint32_t waiting;
 		uint32_t failed;
 	};
 	struct StartSite {
-		const exec::Image *image;
-		uint32_t entry;
+		exec::EntryRef entry;
 		uint32_t width; // Of the arguments, the Ctx first.
 		bool method; // The second argument is the receiver.
 		uint32_t started;
@@ -165,10 +168,7 @@ private:
 		godot::Callable callable;
 	};
 
-	std::mutex mutex; // Over the bindings, the waits and the task list, which other threads reach.
-	std::deque<ObjectSite> object_sites;
-	std::deque<WaitSite> wait_sites;
-	std::deque<StartSite> start_sites;
+	std::mutex mutex; // Over the waits and the task list, which other threads reach.
 	std::vector<Wait> waits;
 	std::vector<std::shared_ptr<TaskRecord>> tasks; // Each until it ends and its handle is gone.
 
@@ -181,11 +181,13 @@ private:
 	uint64_t open_wait(TaskRecord *p_task, uint64_t p_source, const godot::StringName &p_signal);
 	void close_wait(uint64_t p_ticket);
 	std::shared_ptr<TaskRecord> find(TaskRecord *p_task);
-	void say(const exec::Image &p_image, exec::Slot p_fault, const std::string &p_entry, const std::string &p_what);
+	// The ProgramError that a run of the entry ended with.
+	void report(const exec::Outcome &p_outcome, const std::string &p_entry);
+	void say(exec::Slot p_fault, const exec::Place *p_place, const std::string &p_entry, const std::string &p_what);
 
-	static uint32_t fail(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
-	static uint32_t fail_with(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
-	static uint32_t object_new(exec::Thread &p_thread, void *p_site, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t fail(exec::Thread &p_thread, void *p_kind, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t fail_with(exec::Thread &p_thread, void *p_kind, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t object_new(exec::Thread &p_thread, void *p_class, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t wait_signal(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_start(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_detach(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);

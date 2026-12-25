@@ -1,0 +1,4 @@
+class_name Armored extends Fighter
+
+func hurt(n: int) -> void:
+	super.hurt(n / 2)

@@ -28,7 +28,7 @@ public:
 	void _init() override {}
 	godot::String _get_type() const override { return "PetScript"; }
 	godot::String _get_extension() const override { return "pet"; }
-	void _finish() override {}
+	void _finish() override;
 
 	godot::PackedStringArray _get_reserved_words() const override;
 	bool _is_control_flow_keyword(const godot::String &p_keyword) const override;
