@@ -34,10 +34,7 @@ import Front.Proof.Transcript
 import Front.SceneSample
 import Front.Proof.OutSample
 import Front.Proof.Judge
-import Front.Proof.Quiet
 import Front.Proof.Reads
-import Front.Proof.Relations
-import Front.Proof.Common
 import Front.Proof.Meet
 import Front.Proof.Text
 import Front.TreeDecode

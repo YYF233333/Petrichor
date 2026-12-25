@@ -263,11 +263,9 @@ inductive Key where
   | declared (x : LocalId)
   | constant (x : LocalId)
   | alias (x : LocalId)
-  /-- Of the flow here, and of the `i`-th way that leads to a point, the last one first. -/
+  /-- Of the current flow. -/
   | now (k : FlowKey)
-  | way (w : Way) (i : Nat) (k : FlowKey)
   /-- What the source alone decides, so it is always known. -/
-  | ways (w : Way)
   | locals
   | named (n : NameId)
   deriving DecidableEq, Repr
@@ -291,8 +289,7 @@ abbrev Key.Val : Key → Type
   | .callee _ => Callee
   | .constant _ => Worth
   | .alias _ => Option Front.Named
-  | .now k | .way _ _ k => k.Val
-  | .ways _ => Nat
+  | .now k => k.Val
   | .locals => Array LocalDecl
   | .named _ => List LocalId
 
@@ -394,8 +391,6 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .constant x => (s.local x).constant
   | .alias x => (s.local x).alias
   | .now k => s.flow.at_ k
-  | .way w i k => match (s.to w)[i]? with | some e => e.at_ k | none => unset
-  | .ways w => .ok (s.to w).length
   | .locals => .ok (s.locals.map (·.decl))
   | .named n => .ok (s.names.getD n [])
 

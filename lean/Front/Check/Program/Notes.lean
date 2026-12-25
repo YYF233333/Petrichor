@@ -331,7 +331,7 @@ def unasked : List String := ["shared_resource", "text_conversion"]
 
 /-- What is left of the warnings and hints `said` of a file, in the order of the text, with a hint at each name that ignores
 none. A name that no warning has never does. Whether another one does is known only if all of the file has been checked, and if no
-error where it reaches can have kept a warning back (`Front.Quiet`). -/
+error where it reaches can have kept a warning back. -/
 def heard (v : DeclView) (position : Place → Option Position) (span : Place → Option Span) (ignored : List Ignored) (said : List Diag)
     (problems : List Problem) : List Notice :=
   let covers (i : Ignored) (code : String) (word : UInt32) : Bool := i.code == code && i.over.first ≤ word && word < i.over.stop

@@ -34,7 +34,7 @@ open Types
 abbrev DeclView.own (v : DeclView) (d : DeclId) : Bool := (v.decl? d).isSome
 
 /-- What `s ≤ t`, `s ⊑ t` and `s ⇒ t` rest on, in the scope `Δ`. `==` rests on
-nothing (`Front/Proof/Relations.lean`). -/
+nothing. -/
 def orderReads (Δ : Env) (s t : Ty) (v : DeclView) : List Item :=
   if s = t then [] else
     let own d := (v.decl? d).isSome
@@ -80,7 +80,7 @@ Members are compared under the names that both sides have, and which these are
 only the comparison finds out. So a member with an error is `unknown` in the view
 (`DeclView.scriptMember?`), and what is asked for here beforehand is only headers:
 those above the two types, and in the type arguments that come down from there.
-Then a no is certain (`canMeet_back`), and `mayMeet` is for `Judge.demand`. -/
+`mayMeet` withholds a mismatch until those headers are available. -/
 
 /-- No header that `t` is compared by has a fault, whichever side it is on. -/
 def clean (Δ : Env) (t : Ty) (v : DeclView) : Bool :=
@@ -143,8 +143,7 @@ def mayMeet (Δ : Env) (s t : Ty) (v : DeclView) : Bool := !meetOpen Δ s t v ||
 
 Through the fields of structs and enums, whose types can be inferred, a list of
 items would have to repeat the way that `has` and `finite` take. Instead a field
-with an error does all that is asked of it (`DeclView.partTy`), so a no is
-certain, and they ask for nothing in vain. -/
+with an error supplies a placeholder (`DeclView.partTy`). -/
 
 /-- `t` has the capability `P` in the scope `Δ`, or an error leaves it open. A
 type without a shape comes from no checked code, and nothing is said of it. -/
