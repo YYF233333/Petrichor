@@ -6,10 +6,11 @@ What an expression is worth as a constant (docs/spec 03 §3.6.3).
 
 `Constant.worth` goes through an expression that has been checked, and only where somebody
 asks: for a `const`, the number of a case, an argument of an annotation, a pattern, a
-condition. It chooses each operation as the step of the expression did, by the same judge,
-which is silent the second time as the first one has found no error. What the chosen `Form` and
-the conversions of the operands give is worked out by `Front.Check.Fold`. So no other
-expression costs anything for being no constant.
+condition. So no other expression costs anything for being no constant.
+
+It decides nothing. Which operation stands at a node and what a place makes of a value, the steps of the
+expression have left in the state (`Key.chosen`, `Got.made`). What the chosen `Form` and the conversions give
+is worked out by `Front.Check.Fold`.
 -/
 
 namespace Check.Constant
@@ -29,7 +30,9 @@ inductive Leaves : Shape → Type where
   | err {n : UInt32} {s : Shape} (l : Leaves s) : Leaves (.err n s)
   | array {n : UInt32} {es : List Shape} (ls : LeavesAll es) : Leaves (.array n es)
   | dict {n : UInt32} {ks vs : List Shape} (ls : LeavesAll ks) (ms : LeavesAll vs) : Leaves (.dict n ks vs)
-  | cond {n : UInt32} {x y : Shape} (c : ConstVal) (a : Leaves x) (b : Leaves y) : Leaves (.cond n x y)
+  | cond {n : UInt32} {x y : Shape} (c : Bool) (a : Leaves x) (b : Leaves y) : Leaves (.cond n x y)
+  /-- An arm that is not chosen and has no value. Nobody looks at it (§3.6.3 point 1). -/
+  | unknown {s : Shape} : Leaves s
 
 inductive LeavesAll : List Shape → Type where
   | nil : LeavesAll []
@@ -40,6 +43,35 @@ end
 def LeavesAll.append : {ss ts : List Shape} → LeavesAll ss → LeavesAll ts → LeavesAll (ss ++ ts)
   | _, _, .nil, ms => ms
   | _, _, .cons l ls, ms => .cons l (ls.append ms)
+
+mutual
+
+/-- The same leaves for the shape in which the check has seen them, whose values can stand at other nodes. None if it has
+another form, or a value of another type. -/
+def Leaves.on : {s : Shape} → Leaves s → (t : Shape) → Option (Leaves t)
+  | .val _ t _, .val v, .val _ u _ => if t.ty = u.ty then some (.val v) else none
+  | _, .none, .none _ => some .none
+  | _, .some l, .some _ t => return .some (← l.on t)
+  | _, .ok l, .ok _ t => return .ok (← l.on t)
+  | _, .err l, .err _ t => return .err (← l.on t)
+  | _, .array ls, .array _ ts => return .array (← ls.on ts)
+  | _, .dict ls ms, .dict _ ks vs => return .dict (← ls.on ks) (← ms.on vs)
+  | _, .cond c a b, .cond _ x y => return .cond c (← a.on x) (← b.on y)
+  | _, .unknown, _ => some .unknown
+  | _, _, _ => none
+
+def LeavesAll.on : {ss : List Shape} → LeavesAll ss → (ts : List Shape) → Option (LeavesAll ts)
+  | _, .nil, [] => some .nil
+  | _, .cons l ls, t :: ts => return .cons (← l.on t) (← ls.on ts)
+  | _, _, _ => none
+
+end
+
+/-- The answer of a condition, in the arm that is chosen. -/
+def Leaves.condition : {s : Shape} → Leaves s → Option Bool
+  | _, .val (.bool b) => Option.some b
+  | _, .cond c a b => if c then a.condition else b.condition
+  | _, _ => Option.none
 
 /-- What only loading gives, nobody knows whether making it fails. -/
 def sure (v : ConstVal) : Except Stop ConstVal := if v matches .later then .error .later else .ok v
@@ -82,6 +114,7 @@ mutual
 
 /-- Apply each conversion to the corresponding constant operand. -/
 def build : {s : Shape} → {t : Ty} → Build s t → Leaves s → Except Stop ConstVal
+  | _, _, _, .unknown => .error .later
   | _, _, .val h, .val v => h.fold v
   | _, _, .none, _ | _, _, .nil, _ => .ok .none
   | _, _, .some b, .some l => .some <$> build b l
@@ -93,10 +126,7 @@ def build : {s : Shape} → {t : Ty} → Build s t → Leaves s → Except Stop 
   | _, _, .wrap b, l => .some <$> build b l
   | _, _, .then_ b h, l => do h.fold (← build b l)
   -- Only the arm that is chosen is computed (§3.6.3 point 1).
-  | _, _, .cond a b, .cond c x y => match c with
-    | .bool true => build a x
-    | .bool false => build b y
-    | _ => .error .later
+  | _, _, .cond a b, .cond c x y => if c then build a x else build b y
 
 def buildAll : {ss : List Shape} → {t : Ty} → BuildAll ss t → LeavesAll ss → Except Stop (List ConstVal)
   | _, _, .nil, .nil => .ok []
@@ -143,14 +173,17 @@ structure Before where
   node : UInt32
   on   : Option UInt32
 
-/-- The arguments of a call, by their nodes and names. -/
-def givens (as : List Arg) : List Call.Given :=
+/-- The names of the arguments of a call. -/
+def namesOf (as : List Arg) : List (Option NameId) :=
   as.map fun
-    | .value e => { node := e.id }
-    | .named l x e => { node := e.id, name := some (x.name, l.id) }
+    | .value _ => none
+    | .named _ x _ => some x.name
 
 section
 variable (c : Cx)
+
+/-- The check has left something else at `n` than what the tree has there. -/
+def lost {α : Type} (n : UInt32) : Judge St α := .refuse (.internal "the constant does not follow from the check") (c.at_ n)
 
 /-- An operation that has been chosen, on operands of these shapes. -/
 def applied (n : UInt32) (spot : CoreK.Spot) {ss : List Shape} {t : View} (r : Operator.Ready ss t) (ls : LeavesAll ss) : Ans :=
@@ -162,6 +195,35 @@ def applied (n : UInt32) (spot : CoreK.Spot) {ss : List Shape} {t : View} (r : O
 def used (n : UInt32) (spot : CoreK.Spot) : {ss : List Shape} → {t : View} → Operator.Use ss t → LeavesAll ss → Ans
   | _, _, .whole r, ls => applied n spot r ls
   | _, _, .items r, .cons l (.cons (.array ls) ms) => applied n spot r ((LeavesAll.cons l ls).append ms)
+  | _, _, .items _, .cons _ (.cons .unknown _) => .error (.is .later)
+
+/-- The `i`-th operation of the node `n`, on operands that are worth `as`. `spot` stands for its failure. -/
+def operation (n : UInt32) (i : Nat) (spot : CoreK.Spot) (as : List Ans) : Judge St Ans := do
+  match all as with
+  | .error w => return .error w
+  | .ok ⟨_, ls⟩ =>
+    let o ← look (.chosen n i)
+    let some ls := ls.on o.operands | lost c n
+    return used n spot o.use ls
+
+/-- The value of the node `n`, which is worth `a` by itself, as its place takes it. -/
+def taken (n : UInt32) (a : Ans) : Judge St (Except Worth (View × ConstVal)) := do
+  match a with
+  | .error w => return .error w
+  | .ok x => match ← look (.got n) with
+    | .made m =>
+      let some l := x.2.on m.shape | lost c n
+      match build m.build l with
+      | .ok v => return .ok (m.type, v)
+      | .error e => return stopped m.shape.at_ (.node m.shape.at_) e
+    | .val t => match x with
+      | ⟨.val _ u _, .val v⟩ => if t.ty = u.ty then return .ok (t, v) else lost c n
+      | _ => lost c n
+    | _ => lost c n
+
+/-- The same as an operand of something else. -/
+def settled (n : UInt32) (a : Ans) : Judge St Ans := do
+  return (← taken c n a).bind fun (t, v) => ans n t v
 
 /-- The place of the field `x` of the struct `s`. -/
 def fieldAt (s : DeclId) (x : NameId) : List DeclId → Nat → Judge St (Option Nat)
@@ -241,19 +303,6 @@ def inFront (n : UInt32) (on : Option UInt32) (base : Option Ans) (next : List L
   if named_ && !next.isEmpty then if (← Read.table t next).isNone then return none
   some <$> named c n on base
 
-/-- What has its own type before anything is done with it: a literal as an argument of `len`, the
-value `a if c else b` before a link. -/
-def settled (a : Ans) : Judge St Ans := do
-  match a with
-  | .error w => return .error w
-  | .ok ⟨.val n t o, l⟩ => return .ok ⟨.val n t o, l⟩
-  | .ok ⟨s, l⟩ =>
-    let t ← together c.where_ s.at_ [s]
-    let b ← fit c.where_ s t
-    match build b l with
-    | .ok v => return ans s.at_ t.unnamed v
-    | .error e => return stopped s.at_ (.node s.at_) e
-
 /-- What the inner node is worth, as the node `n` around it, which the checked expression stands for (`Step.same`). So an error about it
 has the place where the check has said it. -/
 def handedOn (n : UInt32) : Ans → Ans
@@ -267,7 +316,9 @@ def expr : Expr → Judge St Ans
     | .int x => return ans l.id (.builtin .int) (.int x)
     | .float x => return ans l.id (.builtin .float) (.float x)
     | .bool b => return ans l.id (.builtin .bool) (.bool b)
-    | .string x => return ans l.id (.builtin .string) (.string x)
+    | .string x => do
+      let (b, v) ← Literal.text l.id x
+      return ans l.id (.builtin b) v
     | .stringName x => return ans l.id (.builtin .stringName) (.stringName x)
     | .nodePath x => return ans l.id (.builtin .nodePath) (.nodePath x)
     | .none | .null => return .ok ⟨.none l.id, .none⟩
@@ -285,19 +336,15 @@ def expr : Expr → Judge St Ans
   | .unary l .negate (.literal _ .twoTo63) => return ans l.id (.builtin .int) (.int (-9223372036854775808))
   | .unary l op e => do
     let a ← expr e
-    match op, e with
-    | .not, _ => return truth a fun b => ans l.id (.builtin .bool) (.bool !b)
-    | _, _ => match all [a] with
-      | .error w => return .error w
-      | .ok ⟨ss, ls⟩ =>
-        let ⟨_, r⟩ ← Operator.unaryOf c l.id e.id op ss
-        return applied l.id (.node l.id) r ls
+    match op with
+    | .not => return truth a fun b => ans l.id (.builtin .bool) (.bool !b)
+    | _ => operation c l.id 0 (.node l.id) [a]
   | .binary l first rest => do
     let a ← expr first
     match rest with
     | (.and, _) :: _ => return both l.id true (a :: (← operands rest))
     | (.or, _) :: _ => return both l.id false (a :: (← operands rest))
-    | _ => chain l.id first.id 0 a rest
+    | _ => chain l.id 0 a rest
   | .postfix l base ls => handedOn l.id <$> do
     -- With something behind it, `preload` of a script is the name of its class (§2.3 point 5), as `Check.Walk` has it.
     match base, ls with
@@ -312,28 +359,28 @@ def expr : Expr → Judge St Ans
       | .super _ | .self _ => return .error (.not l.id)
       | base => some <$> expr base
     -- An array that is written there is looked through item by item, and gets no type (§3.2.4).
-    let looked (s : Operator.Search) (k : UInt32) (as : List Ans) : Judge St Ans := do
-      match all (as.take 1 ++ start.toList ++ as.drop 1) with
-      | .error w => return .error w
-      | .ok ⟨ss, ls⟩ =>
-        let ⟨_, r⟩ ← Operator.searchOf c k s ss
-        return used k (.node k) r ls
-    let other := do links ⟨base.id, none⟩ (← start.mapM (settled c)) ls
+    let looked (k : UInt32) (x : Ans) (from_ : List Ans) : Judge St Ans := operation c k 0 (.node k) (x :: start.toList ++ from_)
+    let other := do
+      -- What a name stands for, has a type of its own.
+      let start ← if base matches .name .. then pure start else start.mapM (settled c base.id)
+      links ⟨base.id, none⟩ start ls
     match ls with
-    | .member _ (some x) :: .call k [.value e] :: ls => match Operator.search? x.name false base with
-      | some s => do links ⟨k.id, none⟩ (some (← looked s k.id [← expr e])) ls
-      | none => other
-    | .member _ (some x) :: .call k [.value e, .value i] :: ls => match Operator.search? x.name true base with
-      | some s => do links ⟨k.id, none⟩ (some (← looked s k.id [← expr e, ← expr i])) ls
-      | none => other
+    | .member _ (some x) :: .call k [.value e] :: ls =>
+      if (Operator.search? x.name false base).isSome then do links ⟨k.id, none⟩ (some (← looked k.id (← expr e) [])) ls
+      else other
+    | .member _ (some x) :: .call k [.value e, .value i] :: ls =>
+      if (Operator.search? x.name true base).isSome then do
+        links ⟨k.id, none⟩ (some (← looked k.id (← expr e) [← settled c i.id (← expr i)])) ls
+      else other
     | _ => other
   | e => return .error (.not e.id)
 where
   /-- `a` as a condition. -/
   truth (a : Ans) (f : Bool → Ans) : Ans :=
     match a with
-    | .ok ⟨.val .., .val (.bool b)⟩ => f b
-    | .ok _ => .error (.is .later)
+    | .ok x => match x.2.condition with
+      | some b => f b
+      | none => .error (.is .later)
     | .error w => .error w
   /-- `and`, or `or`. Every operand has to be a constant, and those behind the one that decides
   are not computed. -/
@@ -364,26 +411,20 @@ def operands : List (SyntaxKinds.BinaryOp × Expr) → Judge St (List Ans)
   | [] => pure []
   | (_, e) :: es => do return (← expr e) :: (← operands es)
 
-/-- The operators of one node, from the left. `left` is the operand on the left. -/
-def chain (n left : UInt32) (i : Nat) (a : Ans) : List (SyntaxKinds.BinaryOp × Expr) → Judge St Ans
+/-- The operators of one node, from the left. `a` is the operand on the left. -/
+def chain (n : UInt32) (i : Nat) (a : Ans) : List (SyntaxKinds.BinaryOp × Expr) → Judge St Ans
   | [] => return a
   | (op, e) :: es => do
     let b ← expr e
-    match all [a, b] with
-    | .error w => match ← chain n n (i + 1) (.error w) es with
-      | .error w => return .error w
-      | .ok _ => return .error w
-    | .ok ⟨ss, ls⟩ =>
-      let x ← match ss, ls with
-        | [.none _, .none _], _ => pure (ans n (.builtin .bool) (.bool (op matches .equal)))
-        | [.none _, .val ..], .cons _ (.cons (.val v) .nil) | [.val .., .none _], .cons (.val v) _ =>
-          pure (match v with
-            | .later => .error (.is .later)
-            | v => ans n (.builtin .bool) (.bool ((v matches .none) == (op matches .equal))))
-        | ss, ls => do
-          let ⟨_, u⟩ ← Operator.binaryOf c n left e.id op i ss
-          pure (used n (.operator n (.ofNat i)) u ls)
-      chain n n (i + 1) x es
+    -- A comparison with `None` is a test, and no operation (`Walk.nullIn`).
+    let isNone (v : ConstVal) : Ans := match v with
+      | .later => .error (.is .later)
+      | v => ans n (.builtin .bool) (.bool ((v matches .none) == (op matches .equal)))
+    let x ← match op matches .equal | .notEqual, a, b with
+      | true, .ok ⟨.none _, _⟩, .ok ⟨.none _, _⟩ => pure (isNone .none)
+      | true, .ok ⟨.none _, _⟩, .ok ⟨.val .., .val v⟩ | true, .ok ⟨.val .., .val v⟩, .ok ⟨.none _, _⟩ => pure (isNone v)
+      | _, a, b => operation c n i (.operator n (.ofNat i)) [a, b]
+    chain n (i + 1) x es
 
 /-- `v0 if c0 else ... else last`. -/
 def arms (n : UInt32) (last : Ans) : List (Expr × Expr) → Judge St Ans
@@ -395,11 +436,12 @@ def arms (n : UInt32) (last : Ans) : List (Expr × Expr) → Judge St Ans
     match k, v, rest with
     | .error (.not m), _, _ | _, .error (.not m), _ | _, _, .error (.not m) => return .error (.not m)
     | .error w, _, _ => return .error w
-    | .ok ⟨.val .., .val k⟩, .ok ⟨s, a⟩, .ok ⟨t, b⟩ => return .ok ⟨.cond n s t, .cond k a b⟩
-    -- One arm has no value. If it is the other one that is chosen, that decides.
-    | .ok ⟨.val .., .val (.bool true)⟩, v, _ => return v
-    | .ok ⟨.val .., .val (.bool false)⟩, _, rest => return rest
-    | _, _, _ => return .error (.is .later)
+    | .ok k, v, rest =>
+      let some yes := k.2.condition | return .error (.is .later)
+      -- One arm can have no value. If it is the other one that is chosen, that decides.
+      if let .error w := if yes then v else rest then return .error w
+      let arm : Ans → (s : Shape) × Leaves s := fun | .ok x => x | .error _ => ⟨.none n, .unknown⟩
+      return .ok ⟨.cond n (arm v).1 (arm rest).1, .cond yes (arm v).2 (arm rest).2⟩
 
 /-- The links behind `b`, which is worth `a`, or is no value. -/
 def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
@@ -412,10 +454,9 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
     links ⟨l.id, on⟩ (match ls with | .call .. :: _ => a | _ => mine) ls
   | .call l as :: ls => do
     let k ← look (.callee l.id)
-    let args ← arguments as
-    let given := givens as
+    let args ← arguments k.open_ as
     let x : Ans ← match k.target with
-      | .build _ tag => built l.id k tag given args
+      | .build fields _ => built l.id k fields ((namesOf as).zip args)
       | .wrap w => pure <| match args with
         | [.ok ⟨s, a⟩] => match w with
           | .some => .ok ⟨.some l.id s, .some a⟩
@@ -425,25 +466,19 @@ def links (b : Before) (a : Option Ans) : List Link → Judge St Ans
         | _ => .error (.not l.id)
       | .oneOf es => do
         if (← isPreload b.node) then pure (.error (.is .later)) else
+        match Call.onValue es, a with
         -- `get_child_count()` is one of `self`.
-        if b.on.isNone && es.any (fun e => !(e.receiver []).isEmpty) then pure (.error (.not l.id)) else
-        let args ← if k.alone then args.mapM (settled c) else pure args
-        match all ((if b.on.isSome then a.toList else []) ++ args) with
-        | .error w => pure (.error w)
-        | .ok ⟨ss, ls⟩ =>
-          let ⟨_, r⟩ ← Call.choice c l.id b.on (Call.entries l.id) ss
-          pure (applied l.id (.node l.id) r ls)
+        | true, none => pure (.error (.not l.id))
+        | true, some a => operation c l.id 0 (.node l.id) (a :: args)
+        -- A static function of the engine, behind a value.
+        | false, some (.error w) => pure (.error w)
+        | false, _ => operation c l.id 0 (.node l.id) args
       | _ => pure (.error (.not l.id))
-    links ⟨l.id, none⟩ (some x) ls
+    links ⟨l.id, none⟩ (some (← if ls.isEmpty then pure x else settled c l.id x)) ls
   | .subscript l e :: ls => do
     -- Type arguments, and no subscript.
     if !((← look (.thing l.id)) matches .value) then return ← links ⟨l.id, b.on⟩ none ls
-    let i ← expr e
-    let x : Ans ← match all [a.getD (.error (.not b.node)), i] with
-      | .error w => pure (.error w)
-      | .ok ⟨ss, ls⟩ =>
-        let ⟨_, r⟩ ← Operator.subscriptOf c l.id b.node ss
-        pure (applied l.id (.node l.id) r ls)
+    let x ← operation c l.id 0 (.node l.id) [a.getD (.error (.not b.node)), ← expr e]
     links ⟨l.id, none⟩ (some x) ls
   | .typeArgs l _ :: ls => links ⟨l.id, b.on⟩ none ls
   | .try_ l :: _ => return .error (.not l.id)
@@ -455,44 +490,38 @@ where
     | _ => return false
   /-- A struct, or a case with fields. A field that is left out has its default, which has to be
   a constant as well (§3.6.3 point 1). -/
-  built (n : UInt32) (k : Callee) (tag : Option NameId) (given : List Call.Given) (args : List Ans) : Judge St Ans := do
-    let .build fields _ := k.target | return .error (.not n)
-    let some owner := (match k.result with | .struct_ s _ => some s | _ => none) <|> none | caseBuilt n k tag given args
-    let vs ← values n k given args fields 0
-    return vs.bind fun vs => ans n k.result (.fields owner vs)
-  caseBuilt (n : UInt32) (k : Callee) (_ : Option NameId) (given : List Call.Given) (args : List Ans) : Judge St Ans := do
-    let .build fields _ := k.target | return .error (.not n)
-    let some f := fields.head? | return .error (.not n)
-    let some e ← decl? f | return .error (.not n)
-    let some d := e.parent | return .error (.not n)
-    let vs ← values n k given args fields 0
-    return vs.bind fun vs => ans n k.result (.fields d vs)
-  values (n : UInt32) (k : Callee) (given : List Call.Given) (args : List Ans) : List DeclId → Nat → Judge St (Except Worth (List ConstVal))
+  built (n : UInt32) (k : Callee) (fields : List DeclId) (args : List (Option NameId × Ans)) : Judge St Ans := do
+    let owner : Option DeclId ← match k.result, fields with
+      | .struct_ s _, _ => pure (some s)
+      | _, f :: _ => do pure ((← decl? f).bind (·.parent))
+      | _, [] => pure none
+    let some owner := owner | return .error (.not n)
+    return (← values n k args fields 0).bind fun vs => ans n k.result (.fields owner vs)
+  values (n : UInt32) (k : Callee) (args : List (Option NameId × Ans)) : List DeclId → Nat → Judge St (Except Worth (List ConstVal))
     | [], _ => pure (.ok [])
     | f :: fs, i => do
       let name := (k.fields[i]?).map (·.1)
-      let t := (k.params[i]?).getD .void
-      let v : Except Worth ConstVal ← match (given.zip args).find? (·.1.name.map (·.1) == name) with
-        | some (g, a) => match a with
-          | .error w => pure (.error w)
-          | .ok ⟨s, l⟩ => do
-            let b ← fit c.where_ s t.ty
-            pure (match build b l with | .ok v => .ok v | .error e => stopped g.node (.node g.node) e)
+      let v : Except Worth ConstVal ← match args.find? (·.1 == name) with
+        | some (_, .error w) => pure (.error w)
+        | some (_, .ok ⟨.val .., .val v⟩) => pure (.ok v)
+        | some _ => lost c n
         | none => do
           match ← .item (.const f) with
           | .value v => pure (.ok v)
           | .loose => pure (.error (.not n))
           | .failed => .stop (.item (.const f))
-      let vs ← values n k given args fs (i + 1)
+      let vs ← values n k args fs (i + 1)
       return match v, vs with
         | .ok v, .ok vs => .ok (v :: vs)
         | .error (.not m), _ | _, .error (.not m) => .error (.not m)
         | .error w, _ | _, .error w => .error w
 
-def arguments : List Arg → Judge St (List Ans)
+/-- What the arguments are worth as their places take them, or by themselves where the call is `open_`. -/
+def arguments (open_ : Bool) : List Arg → Judge St (List Ans)
   | [] => pure []
-  | .value e :: as => do return (← expr e) :: (← arguments as)
-  | .named _ _ e :: as => do return (← expr e) :: (← arguments as)
+  | .value e :: as | .named _ _ e :: as => do
+    let x ← expr e
+    return (← if open_ then pure x else settled c e.id x) :: (← arguments open_ as)
 
 end
 
@@ -534,20 +563,11 @@ end
 (§3.6.3 point 2). -/
 def kept (v : ConstVal) : ConstVal := if (within 65536 v).isSome then v else .later
 
-/-- What `e` is worth, which has been checked. With `goal`, as a value of that type. -/
-def worth (e : Expr) (goal : Option View := none) : Judge St Worth := do
-  match ← expr c e with
-  | .error w => return w
-  | .ok ⟨s, l⟩ =>
-    let t ← match goal with
-      | some t => pure t.ty
-      | none => together c.where_ s.at_ [s]
-    let b ← fit c.where_ s t
-    match build b l with
-    | .ok v => return .is (kept v)
-    | .error e => match (stopped (α := Unit) s.at_ (.node s.at_) e) with
-      | .error w => return w
-      | .ok _ => return .is .later
+/-- What `e` is worth as its place takes it, which has been checked. -/
+def worth (e : Expr) : Judge St Worth := do
+  return match ← taken c e.id (← expr c e) with
+    | .ok (_, v) => .is (kept v)
+    | .error w => w
 
 end
 

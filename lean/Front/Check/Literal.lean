@@ -40,6 +40,13 @@ def literal (c : Cx) (n : UInt32) (l : Syntax.Literal) : Step :=
   | none, .twoTo63 => c.unwritten "constants" n
   | none, _ => .nothing n
 
+/-- The text `x` that is written at the node `n`, as what the check has found it to be: a string, a name or a path. -/
+def text (n : UInt32) (x : String) : Judge St (Builtin × Front.ConstVal) := do
+  return match (← look (.got n)).own with
+    | some (.builtin .stringName) => (.stringName, .stringName x)
+    | some (.builtin .nodePath) => (.nodePath, .nodePath x)
+    | _ => (.string, .string x)
+
 /-! ## What the parts of a literal are for
 
 They are converted when the whole gets its type. A lambda among them wants to know before

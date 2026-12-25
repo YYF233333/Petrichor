@@ -75,11 +75,7 @@ def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option
 
 /-- The result of the call `n`, on which the links `ls` stand. They have no wish for a type, so a new `Some(x)` gets its own
 there (§3.2.1). -/
-def standsOn (c : Cx) (n : UInt32) (ls : List Link) : Step :=
-  if ls.isEmpty then .stay else .record n do
-    match ← look (.got n) with
-    | .waits _ => .val <$> resolvedType c.where_ n
-    | known => return known
+def standsOn (c : Cx) (n : UInt32) (ls : List Link) : Step := if ls.isEmpty then .stay else c.settle n
 
 /-- `None` or `null`. -/
 def isNull : Expr → Bool
@@ -243,7 +239,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
   -- A function of the language goes before what is declared (§2.3).
   | .postfix _ (.name _ Front.Word.is_instance_of) [.call k [.value e, .value t]] =>
     test fun to => c.testInstance e k.id t (expr c e)
-      (expr (c.orType t) t ≫ Call.among c k.id none [e.id, t.id] (pure (.node k.id, Builtin.isInstance))) to
+      (expr (c.orType t) t ≫ Call.among c k.id [e.id, t.id] Builtin.isInstance) to
   | .postfix l base ls => value <|
     -- What the place wants is for the last link, which can go by it.
     (match ls.getLast? with | some last => .want last.id (look (.goal l.id)) | none => .stay) ≫ (match base with
@@ -471,7 +467,7 @@ def stmt (c : Cx) : Stmt → Step
     else c.declaresOpen l.id x.name (t.map (c.written ·))
   | .const l (some x) t _ e =>
     if t.isNone && canName e then c.declaresAlias l.id x.name e.id (path c e (expr c e)) (Test.worthOf c e)
-    else c.declaresConst l.id x.name (t.map (c.written ·)) e.id (expr c e) fun t => Test.worthOf c e t
+    else c.declaresConst l.id x.name (t.map (c.written ·)) e.id (expr c e) (Test.worthOf c e)
   | .return_ l (some e) => c.returns l.id e.id (expr c e)
   | .return_ l none => if l.damaged then c.hole l.id else c.returnsNone l.id
   | .assign l op target e => assigns c l.id op target e.id (left c (Place.operator op).isSome target (expr c target)) (expr c e)

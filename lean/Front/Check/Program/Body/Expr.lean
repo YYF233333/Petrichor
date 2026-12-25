@@ -5,11 +5,11 @@ import Front.Check.Required
 /-
 The code of an expression that has been checked.
 
-The checker leaves in its state what each name stands for, what each call goes to and which type each place wants.
-Here the tree is gone through once more, and each operation and conversion is asked for again from the judge that
-the step of the checker asked, as `Front.Check.Constant` does for the value of a constant. So nothing is chosen by
-another rule, and what a round of a loop has only tried is not there. The operators of one node share its slot, so
-the type of the left operand comes from here and not from the state.
+The checker leaves in its state what each name stands for, what each call goes to, which operation stands at a node
+(`Key.chosen`) and what a place makes of a value (`Got.made`). Here the tree is gone through once more, and each
+operation and conversion is taken from there, as `Front.Check.Constant` does for the value of a constant. None is chosen
+here, and what a round of a loop has only tried is not there. The operands that the checker has seen have to be those
+that stand here, or it is an error of the compiler (`lost`).
 
 The state is the one behind the whole body. What was known only at a point of it, the step there has left at the node:
 the type that a name is read as (`Key.read`), and what can come of a condition (`Key.outcome`).
@@ -140,20 +140,22 @@ def value (n : UInt32) (t : View) (e : Exp) : Judge St Worked := do
 
 /-- `x`, which the node `n` gives, as its place takes it. -/
 def taken (n : UInt32) (x : Worked) : Judge St Exp := do
-  let e ← match x, ← look (.goal n) with
-    | ⟨.val .., .val e⟩, none => pure e
-    | ⟨s, p⟩, goal => do
-      let ⟨_, b⟩ ← decide c.where_ s goal
-      pure (built c.at_ b p)
-  if (← look (.type n)).ty ≠ e.type then lost c n
-  return e
+  match ← look (.got n), x.exp? with
+  | .made m, _ =>
+    let some p := x.2.on m.shape | lost c n
+    return built c.at_ m.build p
+  | .val t, some e => if e.type = t.ty then return e else lost c n
+  | _, _ => lost c n
 
 /-- The same as an operand of something else. -/
 def settled (n : UInt32) (x : Worked) : Judge St Worked := do
   let e ← taken c n x
   value n (← look (.type n)) e
 
-def condition (x : Worked) : Judge St Exp := do return built c.at_ (← fit c.where_ x.1 (.builtin .bool)) x.2
+def condition (x : Worked) : Judge St Exp :=
+  match x.2.condition with
+  | some e => pure e
+  | none => lost c x.1.at_
 
 /-- How the condition at `n` comes out, if the check has found that it does so only (§3.7.1 point 5). Where nothing
 reaches it, it does not come out at all. -/
@@ -274,14 +276,21 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
     | .case => noCode "a case of an enum" at_
   some <$> viewed c n e
 
-/-- An operation that has been chosen, on these operands. -/
-def applied (n : UInt32) (at_ : Out.Place) {ss : List Check.Shape} {t : View} (r : Operator.Ready ss t) (ps : PartsAll ss) :
-    Judge St Worked := value n t (.op at_ { form := r.op.form } (builds c.at_ r.how ps))
-
-/-- An operator that has been chosen, and its operands. -/
-def operation : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Op × List Exp
+/-- An operation that has been chosen, and its operands as it takes them. -/
+def used : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Op × List Exp
   | _, _, .whole r, ps => ({ form := r.op.form }, builds c.at_ r.how ps)
   | _, _, .items _, .cons _ (.cons p _) => nomatch p
+
+/-- The `i`-th operation of the node `n`, which is on the operands `xs`, and the type of its result. -/
+def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × List Exp) := do
+  let o ← look (.chosen n i)
+  let some ps := allOn xs o.operands | lost c n
+  return (o.type, used c o.use ps)
+
+/-- Its result. An error of it stands at `at_`. -/
+def operation (n : UInt32) (i : Nat) (at_ : Out.Place) (xs : List Worked) : Judge St Worked := do
+  let (t, op, es) ← chosen c n i xs
+  value n t (.op at_ op es)
 
 def literal (n : UInt32) (v : Syntax.Literal) : Judge St Worked := do
   match v with
@@ -291,11 +300,8 @@ def literal (n : UInt32) (v : Syntax.Literal) : Judge St Worked := do
   | .stringName x => value n (.builtin .stringName) (.const (.builtin .stringName) (.stringName x))
   | .nodePath x => value n (.builtin .nodePath) (.const (.builtin .nodePath) (.nodePath x))
   | .string x =>
-    let v : Builtin × ConstVal := match (← look (.goal n)).bind Check.Literal.asWanted with
-      | some .stringName => (.stringName, .stringName x)
-      | some .nodePath => (.nodePath, .nodePath x)
-      | _ => (.string, .string x)
-    value n (.builtin v.1) (.const (.builtin v.1) v.2)
+    let (b, v) ← Check.Literal.text n x
+    value n (.builtin b) (.const (.builtin b) v)
   | .none | .null => return ⟨.none n, .none⟩
   | .twoTo63 => lost c n
 
@@ -371,19 +377,16 @@ def writtenBack (n : UInt32) (w : Worked) : Judge St Worked := do
 
 /-- The call `n` of an operation of the language or the engine, one of `es`. -/
 def operated (n : UInt32) (b : Before) (a : Option Worked) (es : List Builtin.Entry) (args : List Worked) : Judge St Worked := do
-  let apply (recv : Option (Judge St View)) (xs : List Worked) : Judge St Worked := do
-    let ⟨ss, ps⟩ := all xs
-    let ⟨_, r⟩ ← Call.choiceOn c n recv (Call.entries n) ss
-    applied c n (c.at_ n) r ps
-  if es.any fun e => !(e.receiver (List.replicate e.vars .void)).isEmpty then
+  let apply := operation c n 0 (c.at_ n)
+  if Call.onValue es then
     match b.from_, a with
     | .value m, some x => do
-      let w ← apply (some (look (.type m))) (x :: args)
+      let w ← apply (x :: args)
       if ← changesIn b m then writtenBack c n w else return w
-    | .bare, _ | .super, _ => apply (some (pure c.view)) (ownObject c n :: args)
+    | .bare, _ | .super, _ => apply (ownObject c n :: args)
     | _, _ => noCode "a method of the name of an enum" (c.at_ n)
   else
-    let x ← apply none args
+    let x ← apply args
     -- A static function of the engine, behind a value.
     match a.bind Worked.exp?, x with
     | some a, ⟨.val m t o, .val e⟩ => return ⟨.val m t o, .val (behind a e)⟩
@@ -445,13 +448,11 @@ def expr : Expr → Judge St Worked
     let x ← expr e
     match op with
     | .not => value l.id (.builtin .bool) (.pick (← condition c x) (bool false) (bool true) (.builtin .bool))
-    | op =>
-      let ⟨_, r⟩ ← Operator.unaryOf c l.id e.id op [x.1]
-      applied c l.id ⟨c.site.piece, .operator l.id 0⟩ r (.cons x.2 .nil)
+    | _ => operation c l.id 0 ⟨c.site.piece, .operator l.id 0⟩ [x]
   | .binary l first rest => do
     let x ← expr first
     let others := operands rest
-    let along := chain l.id first.id 0 x rest
+    let along := chain l.id 0 x rest
     let joined (and_ : Bool) : Judge St Worked := do
       value l.id (.builtin .bool) (connected and_ (← (x :: (← others)).mapM (condition c)))
     match rest with
@@ -524,15 +525,11 @@ def operands : List (SyntaxKinds.BinaryOp × Expr) → Judge St (List Worked)
   | [] => pure []
   | (_, e) :: es => do return (← expr e) :: (← operands es)
 
-/-- The operators of one node, from the left. `left` is the node on the left, and then `n` itself with the result
-so far, which is `x`. -/
-def chain (n left : UInt32) (i : Nat) (x : Worked) : List (SyntaxKinds.BinaryOp × Expr) → Judge St Worked
+/-- The operators of one node, from the `i`-th on. `x` is what stands on the left of it, the result so far. -/
+def chain (n : UInt32) (i : Nat) (x : Worked) : List (SyntaxKinds.BinaryOp × Expr) → Judge St Worked
   | [] => return x
-  | (op, e) :: es => do
-    let y ← expr e
-    let ⟨t, u⟩ ← Operator.binaryOf c n left e.id op i [x.1, y.1]
-    let (o, operands) := operation c u (.cons x.2 (.cons y.2 .nil))
-    chain n n (i + 1) (← value n t (.op ⟨c.site.piece, .operator n (.ofNat i)⟩ o operands)) es
+  | (_, e) :: es => do
+    chain n (i + 1) (← operation c n i ⟨c.site.piece, .operator n (.ofNat i)⟩ [x, ← expr e]) es
 
 /-- `v0 if c0 else ... else last`. -/
 def arms (n : UInt32) (last : Worked) : List (Expr × Expr) → Judge St Worked
@@ -561,14 +558,13 @@ def links (b : Before) (a : Option Worked) : List Link → Judge St Worked
   | .call l as :: ls => do
     let k ← look (.callee l.id)
     -- Where the arguments decide which signature it is, they keep their form until that is chosen.
-    let args ← arguments (k.waits && !k.alone) as
-    links { node := l.id } (some (← called c l.id b a args)) ls
+    let args ← arguments k.open_ as
+    let x ← called c l.id b a args
+    links { node := l.id } (some (← if ls.isEmpty then pure x else settled c l.id x)) ls
   | .subscript l e :: ls => do
     if !((← look (.thing l.id)) matches .value) then noCode "type arguments" (c.at_ l.id)
     let some x := a | lost c l.id
-    let i ← expr e
-    let ⟨_, r⟩ ← Operator.subscriptOf c l.id b.node [x.1, i.1]
-    links { node := l.id } (some (← applied c l.id (c.at_ l.id) r (.cons x.2 (.cons i.2 .nil)))) ls
+    links { node := l.id } (some (← operation c l.id 0 (c.at_ l.id) [x, ← expr e])) ls
   | .typeArgs l _ :: _ => noCode "type arguments" (c.at_ l.id)
   | .try_ l :: _ => noCode "`?` behind a value" (c.at_ l.id)
 

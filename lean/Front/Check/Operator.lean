@@ -387,23 +387,16 @@ end
 
 /-! ## The steps -/
 
-/-- What an operation becomes on operands of these shapes. -/
-structure Ready (ss : List Shape) (t : View) where
-  op    : Candidate
-  how   : Builds ss op.wants
-  gives : op.gives = t.ty
-
 /-- `k` with the operands that it wants. The type it gives has no names of signals. -/
 def ready (c : Cx) (n : UInt32) (ss : List Shape) (k : Candidate) (view : Option View := none) : Judge St ((t : View) × Ready ss t) := do
   let some how ← Choice.buildAll c.where_ ss k.wants | .stop (.syntax n)
   let t := view.getD k.gives.unnamed
   if h : k.gives = t.ty then return ⟨t, k, how, h⟩ else .stop (.syntax n)
 
-/-- An operation on the operands as they are, or on the first one and the items of the second, with what stands
-behind it. -/
-inductive Use : List Shape → View → Type where
-  | whole {ss : List Shape} {t : View} (r : Ready ss t) : Use ss t
-  | items {x : Shape} {m : UInt32} {es more : List Shape} {t : View} (r : Ready (x :: es ++ more) t) : Use (x :: .array m es :: more) t
+/-- `k` on the operands as they are. -/
+def whole (c : Cx) (n : UInt32) (ss : List Shape) (k : Candidate) (view : Option View := none) : Judge St ((t : View) × Use ss t) := do
+  let ⟨t, r⟩ ← ready c n ss k view
+  return ⟨t, .whole r⟩
 
 /-- The types of `es`, each worked out by itself. -/
 def eachOwn (c : Cx) : List Shape → Judge St (List Ty)
@@ -480,8 +473,7 @@ where
   two (at_ : Place) (ss : List Shape) (x y : Shape) : Judge St ((t : View) × Use ss t) := do
     let whole (k : Option Candidate) (a b : Ty) : Judge St ((t : View) × Use ss t) := do
       let some k := k | .refuse (.noOperator op a b) at_
-      let ⟨t, r⟩ ← ready c n ss k
-      return ⟨t, .whole r⟩
+      Operator.whole c n ss k
     if x matches .none _ || y matches .none _ then
       -- `None` is asked for, and has no type to be compared by.
       let of (s : Shape) : Judge St Operand := if s matches .none _ then pure .none_ else .of <$> own c s
@@ -507,7 +499,7 @@ where
 /-- The `i`-th operator of the node `n`, on the values of `l` and `r`. Its result is that of `n`
 so far. -/
 def binary (c : Cx) (n l r : UInt32) (op : BinaryOp) (i : Nat) : Step :=
-  Step.parts n [l, r] (α := Use) (binaryOf c n l r op i)
+  Step.parts n i [l, r] (binaryOf c n l r op i)
 
 /-- What the call `n` of the method `s` is on an array that is written there, whose items are operands. The
 shapes are those of what is looked for, of the array, and of where to begin. -/
@@ -520,10 +512,10 @@ def searchOf (c : Cx) (n : UInt32) (s : Search) : (ss : List Shape) → Judge St
 
 /-- `[...].find(x)` and its kin at `n`: what the nodes `x`, `array` and `from_` give. -/
 def searches (c : Cx) (n array x : UInt32) (from_ : List UInt32) (s : Search) : Step :=
-  Step.parts n (x :: array :: from_) (α := Use) (searchOf c n s)
+  Step.parts n 0 (x :: array :: from_) (searchOf c n s)
 
 /-- What `op` is on an operand of this shape, which is that of `e`. -/
-def unaryOf (c : Cx) (n e : UInt32) (op : UnaryOp) (ss : List Shape) : Judge St ((t : View) × Ready ss t) := do
+def unaryOf (c : Cx) (n e : UInt32) (op : UnaryOp) (ss : List Shape) : Judge St ((t : View) × Use ss t) := do
       let [x] := ss | .stop (.syntax n)
       let t ← match x with | .val _ t _ => pure t.ty | s => together c.where_ s.at_ [s]
       if t = .void then .refuse .noValue (c.at_ e)
@@ -534,15 +526,15 @@ def unaryOf (c : Cx) (n e : UInt32) (op : UnaryOp) (ss : List Shape) : Judge St 
             Judge.fact (.operators true op.code b)
         | none, _ => pure none
       match found.bind fun e => (e.form [] 1).map fun f => ({ wants := _, gives := _, form := f } : Candidate) with
-      | some k => ready c n ss k
+      | some k => whole c n ss k
       | none => .refuse (.noUnary op t) (c.at_ n)
 
 /-- `op e`. -/
 def unary (c : Cx) (n e : UInt32) (op : UnaryOp) : Step :=
-  Step.parts n [e] (α := Ready) (unaryOf c n e op)
+  Step.parts n 0 [e] (unaryOf c n e op)
 
 /-- What `base[index]` reads. -/
-def subscriptOf (c : Cx) (n base : UInt32) (ss : List Shape) : Judge St ((t : View) × Ready ss t) := do
+def subscriptOf (c : Cx) (n base : UInt32) (ss : List Shape) : Judge St ((t : View) × Use ss t) := do
       let [x, _] := ss | .stop (.syntax n)
       let .val _ t _ := x | .stop (.syntax n)
       let (k, view) : Option Candidate × Option View ← match Builtin.index t.ty with
@@ -553,11 +545,11 @@ def subscriptOf (c : Cx) (n base : UInt32) (ss : List Shape) : Judge St ((t : Vi
             pure ((Builtin.Host.item b r.ty).map fun f => { wants := _, gives := _, form := f }, none)
           | _ => pure (none, none)
       match k with
-      | some k => ready c n ss k view
+      | some k => whole c n ss k view
       | none => .refuse (.notIterable t.ty .subscript) (c.at_ base)
 
 /-- `base[index]`, read. -/
 def subscript (c : Cx) (n base index : UInt32) : Step :=
-  Step.parts n [base, index] (α := Ready) (subscriptOf c n base)
+  Step.parts n 0 [base, index] (subscriptOf c n base)
 
 end Check.Operator

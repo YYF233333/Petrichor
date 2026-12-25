@@ -7,7 +7,7 @@ import Types.Proof.Dec.Shape
 How a value that waits becomes one of a type (§3.2.1), and which type it gets where nobody
 wants one (§3.2.3).
 
-- `Build s t` records the conversion, which the checker also uses for constants.
+- `Build s t` (`Front.Check.Chosen`) records the conversion, for the code and for constants.
   `fit` reports any mismatch at the part of the expression that caused it.
 - `together`: the type that the sources have in common, as the type layer decides it.
 -/
@@ -18,49 +18,15 @@ open Front (DeclView)
 
 /-! ## How it becomes a value of a type -/
 
-/-- What an array literal becomes, and what that wants of its items. -/
-inductive ArrayFor : Ty → Ty → Type where
-  | array {t : Ty} : ArrayFor (.array t) t
-  | packed {b c : Builtin} (h : b.elem? = some c) : ArrayFor (.builtin b) (.builtin c)
-  | bare : ArrayFor (.builtin .bareArray) .variant
-
-inductive DictFor : Ty → Ty → Ty → Type where
-  | dict {k v : Ty} : DictFor (.dict k v) k v
-  | bare : DictFor (.builtin .bareDict) .variant .variant
-
-mutual
-
-inductive Build : Shape → Ty → Type where
-  | val {n : UInt32} {s : View} {o : Origin} {t : Ty} (h : How s.ty t) : Build (.val n s o) t
-  | none {n : UInt32} {t : Ty} : Build (.none n) (.option t)
-  | nil {n : UInt32} : Build (.none n) .variant
-  | some {n : UInt32} {s : Shape} {t : Ty} (b : Build s t) : Build (.some n s) (.option t)
-  | ok {n : UInt32} {s : Shape} {a e : Ty} (b : Build s a) : Build (.ok n s) (.result a e)
-  | err {n : UInt32} {s : Shape} {a e : Ty} (b : Build s e) : Build (.err n s) (.result a e)
-  | array {n : UInt32} {es : List Shape} {t e : Ty} (f : ArrayFor t e) (bs : BuildAll es e) : Build (.array n es) t
-  | dict {n : UInt32} {ks vs : List Shape} {t k v : Ty} (f : DictFor t k v) (bs : BuildAll ks k) (cs : BuildAll vs v) :
-      Build (.dict n ks vs) t
-  /-- Its shape is inside the layers of `Option`, which go around it (§3.2.1). -/
-  | wrap {s : Shape} {t : Ty} (b : Build s t) : Build s (.option t)
-  /-- First what it is by itself, and that converted: a new array for a `Variant`. -/
-  | then_ {s : Shape} {u t : Ty} (b : Build s u) (h : How u t) : Build s t
-  /-- What is inside brings its `Some` with it: each arm of `Some(a if c else b)` is a `Some`. -/
-  | lifted {n : UInt32} {s : Shape} {t : Ty} (b : Build s t) : Build (.some n s) t
-  | cond {n : UInt32} {x y : Shape} {t : Ty} (a : Build x t) (b : Build y t) : Build (.cond n x y) t
-
-inductive BuildAll : List Shape → Ty → Type where
-  | nil {t : Ty} : BuildAll [] t
-  | cons {s : Shape} {ss : List Shape} {t : Ty} (b : Build s t) (bs : BuildAll ss t) : BuildAll (s :: ss) t
-
-end
-
-/-! ## Finding it -/
-
 /-- Both, each with its own errors. -/
 @[inline] def _root_.Out.Judge.both {σ α β : Type} (j : Judge σ α) (k : Judge σ β) : Judge σ (α × β) where
   run v s := match j.run v s, k.run v s with
     | (.ok a, ds), (.ok b, es) => (.ok (a, b), ds ++ es)
     | (.error r, ds), (_, es) | (.ok _, ds), (.error r, es) => (.error r, ds ++ es)
+
+/-- What `j` finds, where somebody else reports why it finds nothing. -/
+def _root_.Out.Judge.silent {α : Type} (j : Out.Judge St α) : Out.Judge St α where
+  run v s := ((j.run v s).1, [])
 
 /-- Where the code is, for the places of errors. -/
 structure Where where
@@ -312,20 +278,19 @@ end
 
 /-! ## The steps -/
 
-/-- How the node `n` becomes a value: of the type that its place wants, or of its own. -/
-def decide (w : Where) : (s : Shape) → Option View → Judge St ((t : View) × Build s t.ty)
-  | s, some t => return ⟨t, ← fit w s t.ty⟩
+/-- How `s` becomes a value: of the type that its place wants, or of its own. -/
+def decide (w : Where) : Shape → Option View → Judge St Became
+  | s, some t => return ⟨s, t, ← fit w s t.ty⟩
   | s, none => do
     let t ← together w s.at_ [s]
     let t ← if s.named then match viewOf t [s] with
         | some t => pure t
         | none => unwritten "goals" (w.at_ s.at_)
       else pure t.unnamed
-    return ⟨t, ← fit w s t.ty⟩
+    return ⟨s, t, ← fit w s t.ty⟩
 
 /-- The node `n` has been worked out, and here its value is wanted. If its place wants a type
 (`Step.want`), it becomes one of that. -/
-def resolvedType (w : Where) (n : UInt32) : Judge St View :=
-  Step.resolve n fun s goal => (·.1) <$> decide w s goal
+def made (w : Where) (n : UInt32) : Judge St Became := Step.resolve n (decide w)
 
 end Check

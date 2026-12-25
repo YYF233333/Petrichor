@@ -98,38 +98,46 @@ def variableType (c : Cx) (source : Judge St View) (type : Option (UInt32 × Jud
 /-! ## Whether there is an item -/
 
 open Syntax in
+/-- What a literal says of that. -/
+def ofLiteral : Expr → Option Bool
+  | .paren _ e => ofLiteral e
+  | .literal _ (.string s) => some !s.isEmpty
+  | .literal _ (.int n) => some (n > 0)
+  | .unary _ .negate (.literal ..) => some false
+  | .array _ es => some !es.isEmpty
+  | .dict _ es => some !es.isEmpty
+  | _ => none
+
+open Syntax in
 /-- `some true`: at least one. `some false`: none. Else nobody knows (§3.7.3 point 3). -/
-def some? (c : Cx) (e : Expr) : Judge St (Option Bool) :=
-  match e with
-  | .paren _ e => some? c e
-  | .literal _ (.string s) => return some (!s.isEmpty)
-  | .literal _ (.int n) => return some (n > 0)
-  | .unary _ .negate (.literal ..) => return some false
-  | .array _ es => return some (!es.isEmpty)
-  | .dict _ es => return some (!es.isEmpty)
-  | e => do
-    if (← Test.loose e).isSome then return none
-    match ← Test.worthOf c e with
-    | .is (.int n) => return some (n > 0)
-    | .is (.string s) => return some (!s.isEmpty)
-    | .is .later => Check.unwritten "constants" (c.at_ e.id)
-    | _ => return none
+def some? (c : Cx) (e : Expr) : Judge St (Option Bool) := do
+  if let some b := ofLiteral e then return some b
+  if (← Test.loose e).isSome then return none
+  match ← Test.worthOf c e with
+  | .is (.int n) => return some (n > 0)
+  | .is (.string s) => return some (!s.isEmpty)
+  | .is .later => Check.unwritten "constants" (c.at_ e.id)
+  | _ => return none
 
 /-! ## Ranges -/
 
 open Syntax in
+/-- The number that a literal is. -/
+def numberOf : Expr → Option Int
+  | .paren _ e => numberOf e
+  | .literal _ (.int n) => some n.toInt
+  | .unary _ .negate (.literal _ (.int n)) => some (-n.toInt)
+  | _ => none
+
+open Syntax in
 /-- The number that `e` is, if that is known before the program runs. -/
-def number (c : Cx) (e : Expr) : Judge St (Option Int) :=
-  match e with
-  | .paren _ e => number c e
-  | .literal _ (.int n) => return some n.toInt
-  | .unary _ .negate (.literal _ (.int n)) => return some (-n.toInt)
-  | e => do
-    if (← Test.loose e).isSome then return none
-    match ← Test.worthOf c e with
-    | .is (.int n) => return some n.toInt
-    | .is .later => Check.unwritten "constants" (c.at_ e.id)
-    | _ => return none
+def number (c : Cx) (e : Expr) : Judge St (Option Int) := do
+  if let some n := numberOf e then return some n
+  if (← Test.loose e).isSome then return none
+  match ← Test.worthOf c e with
+  | .is (.int n) => return some n.toInt
+  | .is .later => Check.unwritten "constants" (c.at_ e.id)
+  | _ => return none
 
 open Syntax in
 /-- Whether a range with these ends and this step has a number in it. A step of 0 is an error where

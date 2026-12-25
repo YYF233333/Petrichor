@@ -29,14 +29,32 @@ inductive PartsAll : List Check.Shape → Type where
 /-- An expression before its place takes it. -/
 abbrev Worked := (s : Check.Shape) × Parts s
 
-def all : List Worked → (ss : List Check.Shape) × PartsAll ss
-  | [] => ⟨[], .nil⟩
-  | ⟨s, p⟩ :: xs => let ⟨ss, ps⟩ := all xs; ⟨s :: ss, .cons p ps⟩
-
 /-- Its code, if it does not wait for a type. -/
 def Worked.exp? : Worked → Option Exp
   | ⟨_, .val e⟩ => some e
   | _ => none
+
+/-- The same parts for the shape in which the check has seen them. None if it has another form, or a value of another
+type. -/
+def Parts.on : {s : Check.Shape} → Parts s → (t : Check.Shape) → Option (Parts t)
+  | _, .val e, .val _ t _ => if e.type = t.ty then Option.some (.val e) else Option.none
+  | _, .none, .none _ => Option.some .none
+  | _, .some p, .some _ t => return .some (← p.on t)
+  | _, .ok p, .ok _ t => return .ok (← p.on t)
+  | _, .err p, .err _ t => return .err (← p.on t)
+  | _, .cond c a b, .cond _ x y => return .cond c (← a.on x) (← b.on y)
+  | _, _, _ => Option.none
+
+def allOn : List Worked → (ss : List Check.Shape) → Option (PartsAll ss)
+  | [], [] => some .nil
+  | x :: xs, s :: ss => return .cons (← x.2.on s) (← allOn xs ss)
+  | _, _ => none
+
+/-- The code of a condition, which gives a `bool` in each of its arms. -/
+def Parts.condition : {s : Check.Shape} → Parts s → Option Exp
+  | _, .val e => if e.type = .builtin .bool then Option.some e else Option.none
+  | _, .cond c a b => return .pick c (← a.condition) (← b.condition) (.builtin .bool)
+  | _, _ => Option.none
 
 section
 variable (at_ : UInt32 → Out.Place)

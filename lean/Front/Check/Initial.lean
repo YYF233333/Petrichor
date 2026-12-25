@@ -94,7 +94,7 @@ def constantValue (v : DeclView) (d : DeclId) (e : Expr) : Except Reason ConstAn
   | (.ok t, _) =>
     let e := e.grouped
     inside v ⟨d, .init⟩
-      (fun c => (c.valueFor e.id (pure (some t)) (Walk.expr c e)).seq (.worth e.id (Constant.worth c e (some t)))) fun c => do
+      (fun c => (c.valueFor e.id (pure (some t)) (Walk.expr c e)).seq (.worth e.id (Constant.worth c e))) fun c => do
         -- Until each row is computed (`Front.Check.FoldRow`), nobody knows whether it is one.
         if (← look (.worth e.id)) matches .uncomputed .. then Check.unwritten "constants" (c.at_ e.id)
         -- A default can run any code. Only a constant that needs it wants more of it.

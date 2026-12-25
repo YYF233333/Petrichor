@@ -11,10 +11,6 @@ back to a writable location, including a property that yields a copy.
 
 namespace Check
 
-/-- What `j` finds, where somebody else reports why it finds nothing. -/
-def _root_.Out.Judge.silent {α : Type} (j : Out.Judge St α) : Out.Judge St α where
-  run v s := ((j.run v s).1, [])
-
 /-- What `j` finds behind `m`, of which nothing stays, no error either. -/
 def _root_.Out.Judge.after {α : Type} (m : Step) (j : Out.Judge St α) : Out.Judge St α where
   run v s := ((j.run v (m.run v s)).1, [])
@@ -215,7 +211,7 @@ def behind (root : Option Path) (held : Known Trace) (f : Flow) : Flow :=
 /-- The result of `op=` at `n` as the type that the target takes. A wrong one stands at the value on the
 right, the node `e` (§3.5.5 point 3). -/
 def result (c : Cx) (n e : UInt32) : Step :=
-  .typed n (Step.resolve n fun s goal => (·.1) <$> (decide c.where_ s goal).moved (c.at_ n) (c.at_ e))
+  .record n (.made <$> Step.resolve n fun s goal => (decide c.where_ s goal).moved (c.at_ n) (c.at_ e))
 
 /-- The value of the node `value` goes where `gs` leads, whose whole stands at `n`. `root` is the path
 of what is written, if it can stand in a local. -/

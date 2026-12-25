@@ -110,7 +110,7 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (gi
     let waits := !Infer.allSettled ts
     if !waits then asks c n spot ts e.asks
     let ps := (e.params ts).map Ty.unnamed
-    return { target := .oneOf [e], spot, least := e.least, result := (e.result ts).unnamed, waits
+    return { target := .oneOf [e], types := ts, spot, least := e.least, result := (e.result ts).unnamed, waits
              params := if e.rest then ps.dropLast else ps, rest := if e.rest then ps.getLast? else none }
   | [], [e] => .refuse (.argCount e.least (if e.rest then none else some (many e)) given) (c.at_ n)
   | [], _ :: _ =>
@@ -281,6 +281,9 @@ def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool
     let t ← look (.thing base)
     counted c n (← ofThing c n t base on super (args.map (·.toArg)) (args.filter (·.name.isSome)).length) args damaged
 
+/-- The arguments keep the form that they have until a signature is chosen for them. -/
+def _root_.Check.Callee.open_ (k : Callee) : Bool := k.waits && !k.alone
+
 /-- The argument `g`, which stands at the place `i` of the call `n`. `m` works it out. It
 becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
@@ -290,9 +293,8 @@ def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
   (Step.want g.node goal).seq <| m.seq <|
     (Step.report do ByName.argument c n i g.toArg (← look (.callee n)).meant).seq <|
     .record g.node do
-      let k ← look (.callee n)
-      if k.waits && !k.alone then return .waits (← Step.shape g.node)
-      return .val (← resolvedType c.where_ g.node)
+      if (← look (.callee n)).open_ then return .waits (← Step.shape g.node)
+      return .made (← made c.where_ g.node)
 
 /-- One of the signatures `es` at the type of the receiver, for the arguments `ss`. What the
 types of the receiver leave open, the arguments tell, and then the place of the call. -/
@@ -362,40 +364,54 @@ def exactly (es : List Builtin.Entry) (ss : List Shape) : List Builtin.Entry :=
   | some e => [e]
   | none => if ss matches [.none _] then es else es.filter (!·.exact)
 
+/-- One of these is asked of the value before the dot, or of `self`, which is its first operand then. -/
+def onValue (es : List Builtin.Entry) : Bool := es.any fun e => !(e.receiver (List.replicate e.vars .void)).isEmpty
+
 /-- The one of these signatures that takes the operands `ss` of the call `n` best, at the types that
-they tell. `recv` gives the type of the object or value that it is called on, the first operand of each. -/
-def choiceOn (c : Cx) (n : UInt32) (recv : Option (Judge St View)) (es : Judge St (CoreK.Spot × List Builtin.Entry)) (ss : List Shape) :
-    Judge St ((t : View) × Operator.Ready ss t) := do
-  let (spot, es) ← es
-  let args := ss.drop recv.toList.length
+they tell. `of` is the type of the first operand, if that is what it is called on. An error about its types stands at `spot`. -/
+def choice (c : Cx) (n : UInt32) (spot : CoreK.Spot) (es : List Builtin.Entry) (of : Option Ty) (ss : List Shape) :
+    Judge St ((t : View) × Operator.Use ss t) := do
+  let args := ss.drop of.toList.length
   let es := exactly (← ofKind c es args) args
-  let of ← match recv with
-    | some t => (some ·.ty) <$> t
-    | none => pure none
   let ks ← candidates c n of args es
   let k ← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss (es.length ≤ 1 || ss matches [.array ..])
   asks c n spot k.types k.asks
-  Operator.ready c n ss k
+  Operator.whole c n ss k
 
-/-- The same, where `on` is the node of the value before the dot. -/
-def choice (c : Cx) (n : UInt32) (on : Option UInt32) (es : Judge St (CoreK.Spot × List Builtin.Entry)) (ss : List Shape) :
-    Judge St ((t : View) × Operator.Ready ss t) :=
-  choiceOn c n (on.map fun on => look (.type on)) es ss
+/-- The signature `e` at the types `ts`, which the callee has settled for `given` arguments. They are what it wants already. -/
+def settled (c : Cx) (n : UInt32) (e : Builtin.Entry) (ts : List Ty) (given : Nat) (ss : List Shape) :
+    Judge St ((t : View) × Operator.Use ss t) := do
+  let some form := e.form ts given | .stop (.syntax n)
+  Operator.whole c n ss (({ wants := _, gives := _, form } : Choice.Candidate).bare ss)
 
-/-- The call of that signature. -/
-def among (c : Cx) (n : UInt32) (on : Option UInt32) (args : List UInt32) (es : Judge St (CoreK.Spot × List Builtin.Entry)) : Step :=
-  Step.parts n (on.toList ++ args) (α := Operator.Ready) (choice c n on es)
+/-- The call of one of these signatures, which are called on nothing. -/
+def among (c : Cx) (n : UInt32) (args : List UInt32) (es : List Builtin.Entry) : Step :=
+  Step.parts n 0 args (choice c n (.node n) es none)
 
-/-- The signatures that the callee has, and where an error about its types stands. -/
-def entries (n : UInt32) : Judge St (CoreK.Spot × List Builtin.Entry) := do
+/-- The operation that the call `n` is, on the value of the node `on` before the dot, or on `self`, and on the arguments. -/
+def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Judge St Chosen := do
   let k ← look (.callee n)
   let .oneOf es := k.target | .stop (.syntax n)
-  return (k.spot, es)
+  let first : Option Shape ← if !onValue es then pure none else some <$> match on with
+    | some m => Step.shape m
+    | none => pure (.val n c.view {})
+  let args := args.filter (·.name.isNone)
+  let ss := first.toList ++ (← args.mapM fun g => Step.shape g.node)
+  let ⟨t, use⟩ ← match k.waits, es with
+    -- What is wrong with the source, the callee and the arguments have said.
+    | false, [e] => (settled c n e k.types args.length ss).silent
+    | _, es => do
+      let of : Option Ty ← match first with
+        | none => pure none
+        | some (.val _ t _) => pure (some t.ty)
+        | some _ => .stop (.syntax n)
+      choice c n k.spot es of ss
+  return ⟨ss, t, use⟩
 
-/-- Record the result once the arguments are known. `Some`, `Ok` and `Err` can wait
-for a target type. A signature already determined by the callee needs no second lookup. -/
+/-- Record the operation and the result once the arguments are known. `Some`, `Ok` and `Err` can wait
+for a target type. Where the callee has settled the signature, an error in an argument leaves the result known. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
-  .record n do
+  (Step.chooses n 0 (chosen c n on args)).seq <| .record n do
     let k ← look (.callee n)
     match k.target with
     | .wrap w =>
@@ -407,10 +423,7 @@ def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step
     | .bind =>
       let ss ← (on.getD n :: args.map (·.node)).mapM Step.shape
       return .val (← Bind.left c n (← look (.goal n)) ss)
-    | .oneOf es =>
-      if !k.waits then return .val k.result
-      let ss ← (on.toList ++ args.map (·.node)).mapM Step.shape
-      return .val (← choice c n on (pure (k.spot, es)) ss).1
+    | .oneOf _ => if k.waits then return .val (← look (.chosen n 0)).type else return .val k.result
     | _ => return .val k.result
 
 end Check.Call

@@ -83,20 +83,6 @@ end
 
 /-! ## The choice -/
 
-/-- An operation at types: what it wants of each operand. -/
-structure Candidate where
-  wants : List Ty
-  gives : Ty
-  form  : Form wants gives
-  /-- `Entry.exact` -/
-  exact : Bool := false
-  /-- `Entry.own` -/
-  own   : Bool := false
-  /-- The types that the operands told, and what they have to be able to do. That is asked of the one
-  that is chosen, so that the others report nothing. -/
-  types : List Ty := []
-  asks  : List Builtin.Ask := []
-
 /-- The candidate for the operands `ss`, where a bare container goes to a parameter that is one of
 Variants: a borrow of it is seen as that. No conversion does this (§3.1.1), so only an operation
 that says what it does with a bare one has such a parameter (`Infer.inward`). -/
@@ -185,11 +171,6 @@ def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) (onl
     | none => .refuse (.overload (Shape.allTypes ss) true) (w.at_ n)
 
 /-! ## The operands as it wants them -/
-
-/-- How each of the shapes becomes a value of its type. -/
-inductive Builds : List Shape → List Ty → Type where
-  | nil : Builds [] []
-  | cons {s : Shape} {t : Ty} {ss : List Shape} {ts : List Ty} (b : Build s t) (bs : Builds ss ts) : Builds (s :: ss) (t :: ts)
 
 /-- `none` if the numbers differ, which the count of arguments has seen to. -/
 def buildAll (w : Where) : (ss : List Shape) → (ts : List Ty) → Judge St (Option (Builds ss ts))

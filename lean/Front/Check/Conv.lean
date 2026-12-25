@@ -5,7 +5,7 @@ import Library
 /-
 How a value of one type becomes one of another (§3.1.1).
 
-`How s t` describes a conversion for constant evaluation. `convert`
+`How s t` (`Front.Check.Chosen`) describes a conversion, for the code and for constant evaluation. `convert`
 finds it. It branches on nothing but the forms of the two types and on `⊑`, whose answer no
 repair changes. That a type has a representation for the engine is demanded, since a yes
 there may be no more than doubt (`Judge.demand`).
@@ -15,24 +15,7 @@ namespace Check
 open Types CoreK Out
 open Front (DeclView)
 
-/-- `s ⊑ t`, in some view of the project. No repair takes it back. -/
-def Above (s t : Ty) : Prop := ∃ (v : DeclView) (Δ : Env), keeps v.hier Δ s t = true
-
-/-! ## Conversions -/
-
-inductive How : Ty → Ty → Type where
-  | same {t : Ty} : How t t
-  | up {s t : Ty} (h : Above s t) : How s t
-  /-- By a row of the library. -/
-  | row {s t : Ty} (r : Row [s] t) : How s t
-  | seq {s u t : Ty} (h : How s u) (k : How u t) : How s t
-  /-- A new layer of `Option` goes around. -/
-  | wrap {s t : Ty} (h : How s t) : How s (.option t)
-  /-- The layer stays: `None` is `None`, and the value inside converts. -/
-  | under {s t : Ty} (h : How s t) : How (.option s) (.option t)
-  | result {a b e f : Ty} (h : How a b) (k : How e f) : How (.result a e) (.result b f)
-
-/-- The same on an operand of a larger operation. -/
+/-- The conversion on an operand of a larger operation. -/
 def How.form : {Γ : List Ty} → {s t : Ty} → How s t → Form Γ s → Form Γ t
   | _, _, _, .same, x => x
   | _, _, _, .up _, x => .row Builtin.sameAs (.cons x .nil)

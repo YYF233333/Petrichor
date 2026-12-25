@@ -274,13 +274,12 @@ def assigned (n : UInt32) (op : SyntaxKinds.AssignOp) (to : Expr) (e : UInt32) (
       let (way, h) ← h.kept
       let (wholes, o) ← h.opened
       pure (first ++ way ++ wholes ++ [o.write v])
-    | some op, h => do
+    | some _, h => do
       -- The operation stands at the whole statement (§4.1.3), and takes the place as what tests have shown of it.
       let (way, h) ← h.kept
       let (wholes, o) ← h.opened
       let left ← viewed c last o.read
-      let ⟨t, u⟩ ← Operator.binaryOf c n last e op 0 [left.1, right.1]
-      let (f, [x, y]) := operation c u (.cons left.2 (.cons right.2 .nil)) | lost c n
+      let (t, f, [x, y]) ← chosen c n 0 [left, right] | lost c n
       let (first, y) ← keep y
       let v ← taken c n (← value n t (.op (c.at_ n) f [x, y]))
       pure (first ++ way ++ wholes ++ [o.write v])

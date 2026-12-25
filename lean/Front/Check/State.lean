@@ -1,6 +1,5 @@
 import Front.Out
-import Front.Check.Entry
-import Front.Check.Shape
+import Front.Check.Chosen
 
 namespace Check
 open Out Types
@@ -119,6 +118,8 @@ structure Callee where
   setsMembers : Bool := false
   /-- The members of the new object that the arguments with names set, and what goes there. -/
   sets   : List (NameId × View) := []
+  /-- What the type variables of the only signature are, unless it `waits`. -/
+  types  : List Ty := []
   /-- The arguments decide which signature it is, or which types it has. So they keep the form
   that they have until all are known. -/
   waits  : Bool := false
@@ -224,6 +225,8 @@ inductive Got where
   | val (t : View)
   /-- It becomes a value when its type is decided (`Front.Check.Shape`). -/
   | waits (s : Shape)
+  /-- Its place has made a value of this type of it. -/
+  | made (m : Became)
   deriving Inhabited
 
 def Got.type : Got → Known View
@@ -231,10 +234,16 @@ def Got.type : Got → Known View
   | .val t => .ok t
   -- Whoever wants the type has it decided first (`Step.resolve`).
   | .waits _ => .error (.syntax 0xFFFFFFFF)
+  | .made m => .ok m.type
 
 def Got.known : Got → Known Got
   | .no r => .error r
   | g => .ok g
+
+/-- The type that the value has by itself, before its place makes another of it. None if it waits for that place. -/
+def Got.own : Got → Option View
+  | .val t | .waits (.val _ t _) | .made ⟨.val _ t _, _, _⟩ => some t
+  | _ => none
 
 /-- What the state is asked for. -/
 inductive Key where
@@ -253,6 +262,9 @@ inductive Key where
   | thing (n : UInt32)
   /-- Of a call. -/
   | callee (n : UInt32)
+  /-- The `i`-th operation of the node, in the order in which they run: those of `a + b - c` share one node. A subscript, a
+  call and what has one operator have only the first. -/
+  | chosen (n : UInt32) (i : Nat)
   /-- Of a name or a member that is a value: the type that it is read as, by what tests have shown of it. It stays
   when the place of the node wants another one (`type`). -/
   | read (n : UInt32)
@@ -287,6 +299,7 @@ abbrev Key.Val : Key → Type
   | .goal _ => Option View
   | .thing _ => Thing
   | .callee _ => Callee
+  | .chosen .. => Chosen
   | .constant _ => Worth
   | .alias _ => Option Front.Named
   | .now k => k.Val
@@ -305,12 +318,13 @@ structure Slot where
   callee : Known Callee
   read   : Known View
   outcome : Known (Bool × Bool)
+  chosen : Array (Known Chosen) := #[]
 
 /-- Until a node has been checked it has no value. The file number stands for no file. -/
 def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
 /-- A place wants nothing until it says so, and a value has no trace. -/
-instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), unset, .ok {}, .ok none, .ok none, unset, unset, unset, unset⟩⟩
+instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), unset, .ok {}, .ok none, .ok none, unset, unset, unset, unset, #[]⟩⟩
 
 structure Local where
   decl     : LocalDecl
@@ -385,6 +399,7 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .goal n => (s.slot n).goal
   | .thing n => (s.slot n).thing
   | .callee n => (s.slot n).callee
+  | .chosen n i => (s.slot n).chosen.getD i unset
   | .read n => (s.slot n).read
   | .outcome n => (s.slot n).outcome
   | .declared x => (s.local x).type
@@ -540,6 +555,7 @@ def originOf (t : View) (trace : Known Trace) : Known Origin := if asksOrigin t 
 def Slot.origin (x : Slot) : Known Origin :=
   match x.got with
   | .val t => originOf t x.trace
+  | .made m => originOf m.type x.trace
   | _ => unset
 
 namespace Step
@@ -586,16 +602,21 @@ def shape (n : UInt32) : Judge St Shape := do
   match ← look (.got n) with
   | .no r => .stop r
   | .waits s => return s
-  | .val t =>
+  | .val t => value t
+  | .made m => value m.type
+where
+  value (t : View) : Judge St Shape := do
     let o ← Judge.look (fun s : St => (s.slot n).origin)
     return .val n t o
 
 /-- Check against a requested type. Without one the expression needs a type of its own. -/
-def resolve (n : UInt32) (k : Shape → Option View → Judge St View) : Judge St View := do
+def resolve (n : UInt32) (k : Shape → Option View → Judge St Became) : Judge St Became := do
   let g ← look (.got n)
   let goal ← look (.goal n)
-  if let .val a := g then
-    if fits a goal then return a
+  match g with
+  | .val a => if fits a goal then return ⟨.val n a {}, a, .val .same⟩
+  | .made m => if fits m.type goal then return m
+  | _ => pure ()
   k (← shape n) goal
 
 def mark (n : UInt32) : Step := record n (.waits <$> shape n)
@@ -612,10 +633,17 @@ def array (n : UInt32) (es : List UInt32) : Step :=
 def dict (n : UInt32) (ks vs : List UInt32) : Step :=
   record n do return .waits (.dict n (← ks.mapM shape) (← vs.mapM shape))
 
-/-- Select an operation once all its operands have a type or a literal shape. -/
-def parts (n : UInt32) (ns : List UInt32) {α : List Shape → View → Type}
-    (k : (ss : List Shape) → Judge St ((t : View) × α ss t)) : Step :=
-  typed n do return (← k (← ns.mapM shape)).1
+/-- The `i`-th operation of the node `n` is this. -/
+def chooses (n : UInt32) (i : Nat) (j : Judge St Chosen) : Step :=
+  put j fun x s => s.put n { s.slot n with chosen := (s.slot n).chosen.put i x unset }
+
+/-- Select the `i`-th operation of the node `n`, once all its operands have a type or a literal shape. Its result is that
+of `n` so far. -/
+def parts (n : UInt32) (i : Nat) (ns : List UInt32) (k : (ss : List Shape) → Judge St ((t : View) × Operator.Use ss t)) : Step :=
+  (chooses n i do
+    let ss ← ns.mapM shape
+    let ⟨t, use⟩ ← k ss
+    return ⟨ss, t, use⟩).seq (typed n do return (← look (.chosen n i)).type)
 
 end Step
 

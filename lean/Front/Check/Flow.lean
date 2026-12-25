@@ -20,12 +20,11 @@ local infixr:60 " ≫ " => Step.seq
 
 /-! ## Steps that report, or settle -/
 
-/-- When an expression stands alone, only a literal still needs a type. -/
-def Cx.settle (c : Cx) (n : UInt32) : Step := .typed n do
+/-- Where an expression stands alone, or links stand on it, only a literal still needs a type. -/
+def Cx.settle (c : Cx) (n : UInt32) : Step := .record n do
   match ← look (.got n) with
-  | .no r => .stop r
-  | .val t => return t
-  | .waits x => return (← decide c.where_ x (← look (.goal n))).1
+  | .waits s => .made <$> decide c.where_ s (← look (.goal n))
+  | known => return known
 
 /-- The statement at `n` belongs to a part that is not written yet. What it would do to the flow is not
 known, and no other error follows from that. -/
@@ -46,19 +45,20 @@ def Cx.fresh (c : Cx) (n : UInt32) (x : NameId) : Step := .report do
 
 def Cx.local_ (c : Cx) (n : UInt32) (x : NameId) (kind : LocalKind) : LocalDecl := { name := x, kind, node := n, block := c.inside.block }
 
-/-- `var x = e` at `n`, where `m` works `e` out. The type is that which is written, or that of `e`. -/
-def Cx.declares (c : Cx) (n : UInt32) (x : NameId) (kind : LocalKind) (type : Option (Judge St View)) (e : UInt32) (m : Step) : Step :=
+/-- `var x = e` at `n`, where `m` works `e` out. The type is that which is written, or that of `e`. `more` runs once `e` has
+its value, before the name means the new local. -/
+def Cx.declares (c : Cx) (n : UInt32) (x : NameId) (kind : LocalKind) (type : Option (Judge St View)) (e : UInt32) (m : Step)
+    (more : Step := .stay) : Step :=
   let goal : Judge St (Option View) := match type with | some t => some <$> t | none => pure none
   let own : Judge St View := match type with
     | some _ => do match ← look (.goal e) with | some t => return t | none => .stop (.syntax n)
     | none => look (.type e)
-  c.fresh n x ≫ .declare (c.local_ n x kind) e own (c.valueFor e goal m)
+  c.fresh n x ≫ .declare (c.local_ n x kind) e own (c.valueFor e goal m ≫ more)
 
-/-- `const x = e` at `n`, where `m` works `e` out and `w` says what it is worth as a value of the type that is
-written (§3.6.3). -/
+/-- `const x = e` at `n`, where `m` works `e` out and `w` says what its value is worth (§3.6.3). -/
 def Cx.declaresConst (c : Cx) (n : UInt32) (x : NameId) (type : Option (Judge St View)) (e : UInt32) (m : Step)
-    (w : Option View → Judge St Worth) : Step :=
-  c.declares n x .const type e (m ≫ .worth e do w (← look (.goal e))) ≫ .report (do let _ ← constant c.site.piece e)
+    (w : Judge St Worth) : Step :=
+  c.declares n x .const type e m (.worth e w) ≫ .report (do let _ ← constant c.site.piece e)
 
 /-- The same without a written type, where `e` can name a type. Then `x` is another name for it
 (§2.3.7). `m` finds what `e` stands for. -/

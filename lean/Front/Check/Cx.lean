@@ -60,7 +60,7 @@ variable (c : Cx)
 /-! ## Values where they are wanted -/
 
 /-- The node `n` has been worked out, and its value is wanted here. -/
-def value (n : UInt32) : Step := .typed n (resolvedType c.where_ n)
+def value (n : UInt32) : Step := .record n (.made <$> made c.where_ n)
 
 /-- `m` works the node `n` out, whose place wants what `goal` says. -/
 def valueFor (n : UInt32) (goal : Judge St (Option View)) (m : Step) : Step :=
