@@ -5,6 +5,13 @@
 runs tests/editor/project: what somebody sees who writes .pet scripts there
 (addons/checks/plugin.gd). Exits with 1 if a check failed.
 
+    python tests/editor/run.py [godot] --build
+
+Build the three converted games with their original resources through the project
+compiler. List each script's outcome and keep the editor output in build/editor-projects.
+This measures the current gaps on old inputs. It does not run the games or establish
+whether the compiler was right to refuse a script.
+
     python tests/editor/run.py [godot] --reports
 
 has the editor report on the projects of tests/front/real, and holds that to what the compiler
@@ -21,7 +28,9 @@ target=editor` built, and the editor runs headless. It has the priority of whoev
 below that of a full machine's other programs, Windows gives it next to no time.
 """
 
+import collections
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -68,13 +77,7 @@ def add_original(project, original):
                     out.write(text)
 
 
-def run(godot, project, argument):
-    """The exit code of the editor."""
-    checks = os.path.join(ROOT, "tests", "editor", "project", "addons", "checks")
-    if not os.path.exists(os.path.join(project, "addons", "checks")):
-        shutil.copytree(checks, os.path.join(project, "addons", "checks"))
-        with open(os.path.join(project, "project.godot"), "a", encoding="utf-8", newline="\n") as settings:
-            settings.write(f"\n[editor_plugins]\n\n{PLUGIN}\n")
+def install(project):
     libraries = os.path.join(ROOT, "tests", "exec", "project")
     shutil.copy(os.path.join(libraries, "petrichor.gdextension"), project)
     shutil.copytree(os.path.join(libraries, "bin"), os.path.join(project, "bin"))
@@ -84,6 +87,16 @@ def run(godot, project, argument):
     os.makedirs(os.path.join(project, ".godot"))
     with open(os.path.join(project, ".godot", "extension_list.cfg"), "w", encoding="utf-8", newline="\n") as out:
         out.write("res://petrichor.gdextension\n")
+
+
+def run(godot, project, argument):
+    """The exit code of the editor."""
+    checks = os.path.join(ROOT, "tests", "editor", "project", "addons", "checks")
+    if not os.path.exists(os.path.join(project, "addons", "checks")):
+        shutil.copytree(checks, os.path.join(project, "addons", "checks"))
+        with open(os.path.join(project, "project.godot"), "a", encoding="utf-8", newline="\n") as settings:
+            settings.write(f"\n[editor_plugins]\n\n{PLUGIN}\n")
+    install(project)
     return subprocess.run([godot, "--headless", "--editor", "--path", project, "--", argument], timeout=600).returncode
 
 
@@ -103,17 +116,56 @@ def same_scenes(name, project):
     return not nodes
 
 
+def prepared(name, original, prefix=""):
+    project = copy_to(prefix + name, os.path.join(ROOT, "tests", "compiler", "syntax-inputs", name))
+    if original:
+        folder = os.path.join(os.environ.get("PETRICHOR_ORIGINALS", os.path.join(ROOT, "thirdparty")), original)
+        if not os.path.exists(os.path.join(folder, "project.godot")):
+            print(f"{name}: {folder} is empty (git submodule update --init)")
+            return None
+        add_original(project, folder)
+    return project
+
+
+def builds(godot):
+    sys.path.insert(0, os.path.join(ROOT, "tests", "exec"))
+    from artifact import read_artifact
+
+    failed = False
+    for name, original in REAL.items():
+        if not original:
+            continue
+        project = prepared(name, original, "build-")
+        if not project:
+            failed = True
+            continue
+        install(project)
+        root = pathlib.Path(project)
+        scripts = sorted(p.relative_to(root) for p in root.rglob("*.pet"))
+        log = root.with_suffix(".log")
+        with log.open("wb") as out:
+            try:
+                code = subprocess.run([godot, "--headless", "--build-solutions", "--quit", "--path", project],
+                                      stdout=out, stderr=subprocess.STDOUT, timeout=180).returncode
+            except subprocess.TimeoutExpired:
+                code = "timeout"
+        counts = collections.Counter()
+        for path in scripts:
+            state = read_artifact(root, path.with_suffix(".petk")).state
+            counts[state] += 1
+            print(f"{name}/{path.as_posix()}: {state}")
+        print(f"{name}: exit {code}, {len(scripts)} scripts, {dict(counts)}, log {log}", flush=True)
+        failed |= code != 0 or not scripts or counts["done"] != len(scripts)
+    return int(failed)
+
+
 def reports(godot):
     different = 0
     for name, original in REAL.items():
-        project = copy_to(name, os.path.join(ROOT, "tests", "compiler", "syntax-inputs", name))
-        if original:
-            folder = os.path.join(os.environ.get("PETRICHOR_ORIGINALS", os.path.join(ROOT, "thirdparty")), original)
-            if not os.path.exists(os.path.join(folder, "project.godot")):
-                print(f"{name}: {folder} is empty (git submodule update --init)")
-                different += 1
-                continue
-            add_original(project, folder)
+        project = prepared(name, original)
+        if not project:
+            different += 1
+            continue
         code = run(godot, project, "--reports")
         with open(os.path.join(ROOT, "tests", "front", "real", name + ".txt"), encoding="utf-8") as file:
             expected = file.read().splitlines()[1:]
@@ -137,6 +189,8 @@ def reports(godot):
 
 def main(argv):
     godot = next((a for a in argv if not a.startswith("--")), GODOT)
+    if "--build" in argv:
+        return builds(godot)
     if "--reports" in argv:
         return reports(godot)
     return run(godot, copy_to("checks", os.path.join(ROOT, "tests", "editor", "project")), "--checks")

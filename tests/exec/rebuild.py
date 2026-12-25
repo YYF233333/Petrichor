@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 
+from artifact import read_artifact
 from run import GODOT, ROOT, new_project, scene
 
 PET = os.path.join(ROOT, "tests", "exec", "pet")
@@ -69,14 +70,7 @@ def place_of(text, piece):
 
 
 def built(project, name):
-    """The bytes of a file that the editor wrote for a game to load. None if it is not there or
-    says why the script has no program (NO_PROGRAM, src/adapter/build.h)."""
-    path = os.path.join(project, ".godot", "petrichor", name)
-    if not os.path.isfile(path):
-        return b""
-    with open(path, "rb") as file:
-        made = file.read()
-    return b"" if made.startswith(b"none\n") else made
+    return read_artifact(project, name).program or b""
 
 
 def reports(errors):

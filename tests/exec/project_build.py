@@ -24,6 +24,7 @@ import sys
 import tempfile
 from typing import NamedTuple
 
+from artifact import Made, in_source, read_artifact
 from run import GODOT, ROOT, amiss, copy_project
 
 ROOT = pathlib.Path(ROOT)
@@ -31,17 +32,6 @@ HERE = ROOT / "tests" / "exec" / "project_build"
 CASES = ROOT / "tests" / "cases"
 PENDING = ROOT / "tests" / "core-e" / "pending"
 FRAMES = 8
-
-
-class Made(NamedTuple):
-    state: str  # "done", "invalid" or "unsupported", or "no file" where the editor wrote none
-    errors: list  # "res://path:line:column: message"
-    program: object  # What two builds of one script are compared by.
-
-
-def in_source(errors):
-    """Those that say something against the source, and not that the compiler cannot do it yet."""
-    return [e for e in errors if not re.match(r"res://[^:]*(:\d+:\d+)?: \[unsupported\] ", e)]
 
 
 class Lean:
@@ -98,14 +88,7 @@ class Godot:
         for name in files:
             if not name.endswith(".pet"):
                 continue
-            artifact = self.project / ".godot" / "petrichor" / (name + "k")
-            data = artifact.read_bytes() if artifact.is_file() else b""
-            # src/adapter/build.h: an artifact without a program has its errors behind this line.
-            if data.startswith(b"none\n"):
-                errors = re.split(r"\n(?=res://)", data.decode(errors="replace").removeprefix("none\n"))
-                made[name] = Made("invalid" if in_source(errors) else "unsupported", errors, None)
-            else:
-                made[name] = Made("done", [], data) if data else Made("no file", [said], None)
+            made[name] = read_artifact(self.project, name + "k", said)
         if (code == 0) != all(m.state == "done" for m in made.values()):
             raise SystemExit(f"--build-solutions ended with {code}, which does not fit {[(n, m.state) for n, m in made.items()]}:\n{said}")
         return made
