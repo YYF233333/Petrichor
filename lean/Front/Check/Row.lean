@@ -1,5 +1,6 @@
 import Front.BuiltinNames
 import CoreK.Prims
+import Language.HostRows
 
 /- An operation available to constant evaluation. The type indices constrain its uses
 in methods.txt and in the signatures read from the host. -/
@@ -34,19 +35,22 @@ def makeNone : Row [] (.option t) := ⟨`None⟩
 def makeOk : Row [a] (.result a e) := ⟨`Ok⟩
 def makeErr : Row [e] (.result a e) := ⟨`Err⟩
 
-namespace Builtin.Host
+namespace Builtin
 
-/-- How many items `v[i]` can reach. -/
-def items : Builtin → Option Nat
-  | .vector2 | .vector2i => some 2
-  | .vector3 | .vector3i | .transform2D | .basis => some 3
-  | .vector4 | .vector4i | .quaternion | .color | .transform3D | .projection => some 4
-  | _ => none
+/-- Vector families shared by overloads, constant evaluation and operand checks. -/
+def floats : List Builtin := [.vector2, .vector3, .vector4]
+def ints : List Builtin := [.vector2i, .vector3i, .vector4i]
+
+namespace Host
+
+/-- The integer operations that require a nonzero divisor (§4.4.1). -/
+def needsDivisor (op : String) : Bool := op == "div" || op == "mod"
 
 def isObject (t : Ty) : Bool := t matches .cls .. | .iface .. | .packedScene _
 
 def call (c m : NameId) : Lean.Name := .num (.num `engine.call c.toNat) m.toNat
 
-end Builtin.Host
+end Host
+end Builtin
 
 end Check

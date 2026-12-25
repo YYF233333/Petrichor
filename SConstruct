@@ -175,8 +175,8 @@ env.Command(
 import language_gen
 
 lean_words = env.Command(
-    [build_dir + "/gen/compiler/words.gen.h"] + ["build/gen/lean/Language/" + f for f in ("Words.lean", "Table.lean")],
-    [File("src/ops/" + f) for f in ("methods.txt", "library.e")] + [File("src/" + f) for f in ("compiler/language_gen.py", "library/gen_library.py", "fresh.py")],
+    [build_dir + "/gen/compiler/words.gen.h"] + ["build/gen/lean/Language/" + f for f in ("Words.lean", "Table.lean", "HostRows.lean")],
+    [File("src/ops/" + f) for f in ("methods.txt", "library.e")] + [File("src/" + f) for f in ("compiler/language_gen.py", "library/gen_library.py", "library/builtin_rows.py", "fresh.py")],
     Action(lambda target, source, env: language_gen.generate(str(target[0]), "build/gen/lean"), "Generating $TARGETS"),
 )
 
@@ -435,7 +435,7 @@ if {"library", "lean_library"} & set(COMMAND_LINE_TARGETS):
     # the generated Library.lean (src/fresh.py), and rows.txt stands here itself.
     admit_library = env.Command(
         "tests/exec/project/bin/" + admit_name,
-        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", "src/library/rows.txt", lean_gen[0], lean_kinds[0], lean_words[1], lean_words[2], lean_rows[0]]] + [File(f) for f in admit_lean_files(["lean"])],
+        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", "src/library/rows.txt", lean_gen[0], lean_kinds[0], *lean_words[1:], lean_rows[0]]] + [File(f) for f in admit_lean_files(["lean"])],
         admit_action(build_admit_library, "Linking $TARGET"),
     )
     env.SideEffect(lake_runs, admit_runtime + admit_library)

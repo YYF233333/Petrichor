@@ -379,13 +379,9 @@ def intArg : V → Except Stop Int
   | .int i => .ok i.toInt
   | _ => .error .later
 
-def vecInt : Builtin → Bool
-  | .vector2i | .vector3i | .vector4i | .rect2i => true
-  | _ => false
+def vecInt (b : Builtin) : Bool := b == .rect2i || Builtin.ints.contains b
 
-def vector : Builtin → Bool
-  | .vector2 | .vector2i | .vector3 | .vector3i | .vector4 | .vector4i => true
-  | _ => false
+def vector (b : Builtin) : Bool := Builtin.floats.contains b || Builtin.ints.contains b
 
 def pointType (b : Builtin) : Builtin := if b == .rect2i then .vector2i else .vector2
 
@@ -796,7 +792,7 @@ def math (name : Lean.Name) (op : String) (r : Ty) (vs : Values) : Answer := do
     else give (.parts b [pos, arithmetic "sub" (pointType b) y pos])
   | "neg" | "add" | "sub" | "mul" | "div" | "mod" =>
     let .builtin b := r | throw .later
-    if vecInt b && (op == "div" || op == "mod") && !nonzero y then throw (.fails "IntDivByZero")
+    if vecInt b && Builtin.Host.needsDivisor op && !nonzero y then throw (.fails "IntDivByZero")
     give (arithmetic op b x y)
   | _ => colorMember op (items x) y
 
@@ -1417,9 +1413,8 @@ def hostRule (name : Lean.Name) : Rule :=
   | "int" | "float" => mathRule op
   | "Transform2D" | "Transform3D" | "Plane" | "Basis" | "AABB" | "Quaternion" | "Projection"
   | "String" | "StringName" | "NodePath" | "RID" | "Dictionary" | "Array" => .unavailable
-  | "util" => match op with
-    | "randomize" | "randi" | "randf" | "randi_range" | "randf_range" | "randfn" | "seed"
-    | "rid_allocate_id" | "is_instance_id_valid" | "instance_from_id" | "print" | "print_rich" | "printerr"
+  | "util" => if Builtin.Host.stateful.contains op then .effect else match op with
+    | "instance_from_id" | "print" | "print_rich" | "printerr"
     | "printraw" | "print_verbose" | "push_error" | "push_warning" | "printt" | "prints" => .effect
     | _ => .unavailable
   | _ => .effect

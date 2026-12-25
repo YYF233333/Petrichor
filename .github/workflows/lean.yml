@@ -25,6 +25,7 @@ on:
       - "src/compiler/syntax/gen_lean_kinds.py"
       - "src/compiler/language_gen.py"
       - "src/fresh.py"
+      - "src/library/builtin_rows.py"
       - "src/library/gen_library.py"
       - ".gitattributes"
       - ".github/workflows/lean.yml"

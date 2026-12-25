@@ -59,9 +59,6 @@ def onNumbers (name : String) (onInt : Form [int] int) (vectors : List Builtin) 
   [.plain [int] _ onInt, Host.one [float] float (.str `util (name ++ "f"))] ++
     vectors.map fun v => Host.one [.builtin v] (.builtin v) (Host.named v name)
 
-def floats : List Builtin := [.vector2, .vector3, .vector4]
-def ints : List Builtin := [.vector2i, .vector3i, .vector4i]
-
 /-- What `lerp` calls on each type (engine 6b1d992, core/variant/variant_utility.cpp:481-505). -/
 def lerps : List (Builtin × String) :=
   [(.vector2, "lerp"), (.vector3, "lerp"), (.vector4, "lerp"), (.color, "lerp"), (.quaternion, "slerp"), (.basis, "slerp"),

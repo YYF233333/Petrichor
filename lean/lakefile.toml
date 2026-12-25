@@ -248,11 +248,16 @@ name = "gen_library_py"
 path = "../src/library/gen_library.py"
 text = true
 
+[[input_file]]
+name = "builtin_rows_py"
+path = "../src/library/builtin_rows.py"
+text = true
+
 [[lean_lib]]
 name = "Language"
 srcDir = "../build/gen/lean"
-roots = ["Language.Words", "Language.Table"]
-needs = ["methods_txt", "library_e", "language_gen_py", "gen_library_py"]
+roots = ["Language.Words", "Language.Table", "Language.HostRows"]
+needs = ["methods_txt", "library_e", "language_gen_py", "gen_library_py", "builtin_rows_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # The operation signatures for constant evaluation, which src/library/gen_library.py

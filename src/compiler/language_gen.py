@@ -7,6 +7,7 @@ looks one up by its text:
 
     build/gen/lean/Language/Words.lean   `Front.words`, and `Word.append` for each
     build/gen/compiler/words.gen.h       the same list for C++
+    build/gen/lean/Language/HostRows.lean   effects and dimensions from the runtime's built-in rows
 
 Every line of methods.txt is in one of three places:
 
@@ -26,6 +27,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "src/library"))
 import fresh
+import builtin_rows
 import gen_library
 
 SCRIPT = "src/compiler/language_gen.py"
@@ -877,6 +879,30 @@ inline constexpr std::string_view LANGUAGE_WORDS[] = {{
 }} // namespace petrichor
 """
 
+def lean_host_rows(path):
+    """Let constant folding and emission use the same facts as the runtime."""
+    def names(values):
+        return ", ".join(f'"{s}"' for s in sorted(values))
+
+    items = "\n".join(f"  | .{t[0].lower() + t[1:]} => some {n}" for t, n in builtin_rows.ITEMS.items())
+    return f"""import Types.Ty
+
+/- Written by {SCRIPT} from src/library/builtin_rows.py. Do not edit. -/
+
+{fresh.lean_check(REPO, SCRIPT, ["src/library/builtin_rows.py"], path)}
+namespace Check.Builtin.Host
+open Types
+
+def stateful : List String := [{names(builtin_rows.STATEFUL)}]
+def yielding : List String := [{names(builtin_rows.YIELDS)}]
+
+def items : Builtin → Option Nat
+{items}
+  | _ => none
+
+end Check.Builtin.Host
+"""
+
 def generate(out_h, lean_dir):
     ours, _, wrong = sort(REPO / METHODS)
     if wrong:
@@ -887,6 +913,8 @@ def generate(out_h, lean_dir):
     fresh.write(out_h, cxx_words(out))
     path = pathlib.Path(lean_dir) / "Language/Table.lean"
     fresh.write(path, lean_table(entries(ours), path.resolve()))
+    path = pathlib.Path(lean_dir) / "Language/HostRows.lean"
+    fresh.write(path, lean_host_rows(path.resolve()))
 
 if __name__ == "__main__":
     if len(sys.argv) not in (1, 3):

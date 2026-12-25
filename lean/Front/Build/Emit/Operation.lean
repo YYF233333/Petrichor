@@ -134,25 +134,16 @@ where
 
 /-! ## Rows of the engine's value types -/
 
-/-- Functions that read or change a state of the engine, so that the same operands can give another value. As in
-`src/library/builtin_rows.py`, whose rule this follows. -/
-def stateful : List String :=
-  ["randomize", "randi", "randf", "randi_range", "randf_range", "randfn", "seed", "rid_allocate_id", "is_instance_id_valid"]
-
-/-- Those that run code of others. -/
-def yielding : List String := ["Callable.call", "Callable.callv", "Callable.rpc", "Callable.rpc_id", "Signal.emit"]
-
 /-- What `T.word...` needs first (§4.4.1). -/
 def valuePres (t : Builtin) (word : List String) : M (List CoreK.Pre) := do
   let onArg (check fault : String) (more : List CoreK.PLeaf) : M (List CoreK.Pre) := do
     discard <| raises fault
     return [{ check, args := .val (.arg 1) :: more, fault }]
-  let whole := [Builtin.vector2i, .vector3i, .vector4i].contains t
   match word with
-  | [op, "int"] => if whole && (op == "div" || op == "mod") then onArg "divisorOk" "IntDivByZero" [] else return []
   | [op, right] =>
-    if whole && (op == "div" || op == "mod") && right != "float" then stop s!"\"{op}\" of two vectors of int is not supported yet"
-    return []
+    if !Check.Builtin.ints.contains t || !Check.Builtin.Host.needsDivisor op || right == "float" then return []
+    if right == "int" then onArg "divisorOk" "IntDivByZero" []
+    else stop s!"\"{op}\" of two vectors of int is not supported yet"
   | ["axis"] | ["with_axis"] => match Check.Builtin.Host.items t with
     | some n => onArg "inRange" "IndexOutOfRange" [.val (.lit (.int (.ofNat n)))]
     | none => stop "an item of a value that has none"
@@ -175,11 +166,11 @@ def ofValue (name : String) (given result : List CoreK.TyId) : M (Option Operati
     | none => pure []
   let held ← heldAmong given
   let operands := (List.range given.length).map Operand.arg
-  match result, held.isEmpty && (← heldAmong result).isEmpty && !(first == "util" && word.any stateful.contains) with
+  match result, held.isEmpty && (← heldAmong result).isEmpty && !(first == "util" && word.any Check.Builtin.Host.stateful.contains) with
   | [r], true => return some { op := .row (← addPrim { name, params := given.toArray, result := r, pres }), operands }
   | _, _ =>
     let i ← addRequest {
-      name, params := given.toArray, take := #[], borrows := (held.map UInt32.ofNat).toArray, yields := yielding.contains name, pres
+      name, params := given.toArray, take := #[], borrows := (held.map UInt32.ofNat).toArray, yields := Check.Builtin.Host.yielding.contains name, pres
       replies := #[{ tag := "done", payload := result.toArray }] }
     return some { op := .ask i, operands }
 
