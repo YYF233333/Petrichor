@@ -1,0 +1,12 @@
+extends Node
+
+var whole := 5
+@reflect var halved := 0.0
+
+# By an int, which cuts towards zero, and what that gives by a float.
+func half(x: int) -> float:
+	return x / 2 / 2.0
+
+func _process(_delta: float) -> void:
+	halved = half(whole)
+	whole -= 1

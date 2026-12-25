@@ -40,7 +40,8 @@ FORMAT = [*PY, "src/exec/format_gen.py", "lean/CoreK/Syntax.lean", "lean/CoreK/C
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
     [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]]],
-    [["lake", ["lake", "build"]]],
+    # corek-trace is no default target, and SCons builds it only where it has no cached fixtures.
+    [[["lake", ["lake", "build"]], ["corek-trace", ["lake", "build", "corek-trace"]]]],
     [["front-test", ["lean:front-test", "../build/front-samples"]], ["corek-test", ["lean:corek-test"]], ["coree-test", ["lean:coree-test"]],
      ["fit-test", ["lean:fit-test"]], ["decl-test", ["lean:decl-test"]], ["modules", ["cd:lean", *PY, "../tools/check_lean_modules.py"]],
      *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
@@ -49,7 +50,10 @@ STAGES = [
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
      [["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]]],
-     ["library", [*PY, "tests/library/run.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]]],
+     ["library", [*PY, "tests/library/run.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]],
+     # What the compiler makes of scripts, first without the engine and then in the editor.
+     [["compile", [*PY, "tests/compile/run.py"]], ["project-lean", [*PY, "tests/exec/project_build.py", "lean"]],
+      ["project-godot", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT"]]]],
 ]
 
 
@@ -136,7 +140,7 @@ def check(godot, only):
         with concurrent.futures.ThreadPoolExecutor(len(stage)) as threads:
             for done in threads.map(lambda item: chain(item, folder, godot), [item for item in chosen if item]):
                 codes.update(done)
-        if any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "scons")):
+        if any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons")):
             break
     after = tree()
     # A new file that nobody has added is on this disk and in no commit.

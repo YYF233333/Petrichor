@@ -1,0 +1,14 @@
+extends Node
+
+# The names of north.pet for other things: `add` is a variable here and `total` a function.
+var step := 0.5
+var add := 800
+
+func total(by: int) -> int:
+	var step := by - 3
+	add -= step
+	return add
+
+func _process(by: float) -> void:
+	step += by
+	print(total(7))

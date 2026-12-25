@@ -1,0 +1,15 @@
+extends Node
+
+var a := 2
+var b := 4
+@reflect var quotient := 0
+
+# Two divisions of ints in one expression, each on a line of its own.
+func chain() -> int:
+	return (12 / a
+		/ b)
+
+func _process(_delta: float) -> void:
+	a -= 1
+	b -= 1
+	quotient = chain()

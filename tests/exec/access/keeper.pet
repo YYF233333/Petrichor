@@ -1,0 +1,10 @@
+extends Node
+
+func _ready() -> void:
+	var savings := Savings.new()
+	savings.grow()
+	savings.grow()
+	print(savings.held())
+	var account := Account.open()
+	account.owner_name = "Ann"
+	print(account.owner_name)

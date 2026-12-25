@@ -23,9 +23,13 @@ def run(args, timeout):
     return code
 
 
-def copy_project(project):
+def new_project(project):
+    """A project with the libraries alone, in the place of what an earlier run left there."""
+    if os.path.exists(project):
+        shutil.rmtree(project)
     source = os.path.join(ROOT, "tests", "exec", "project")
-    shutil.copytree(source, project, ignore=shutil.ignore_patterns(".godot", "k"))
+    shutil.copytree(os.path.join(source, "bin"), os.path.join(project, "bin"))
+    shutil.copy(os.path.join(source, "petrichor.gdextension"), project)
     # The engine loads at startup the extensions that this file lists
     # (core/register_core_types.cpp:404, core/extension/gdextension_manager.cpp:329-341;
     # 6b1d992), as the editor writes it when it finds them. The project has
@@ -33,6 +37,20 @@ def copy_project(project):
     os.makedirs(os.path.join(project, ".godot"))
     with open(os.path.join(project, ".godot", "extension_list.cfg"), "w", encoding="utf-8", newline="\n") as out:
         out.write("res://petrichor.gdextension\n")
+
+
+def copy_project(project):
+    new_project(project)
+    source = os.path.join(ROOT, "tests", "exec", "project")
+    shutil.copytree(source, project, ignore=shutil.ignore_patterns(".godot", "k", "bin"), dirs_exist_ok=True)
+
+
+def scene(*scripts):
+    """The text of a scene with a node for each of these .pet scripts of the project."""
+    text = f"[gd_scene load_steps={len(scripts) + 1} format=3]\n\n"
+    text += "".join(f'[ext_resource type="Script" path="res://{name}.pet" id="{name}"]\n' for name in scripts)
+    text += '\n[node name="Main" type="Node"]\n'
+    return text + "".join(f'\n[node name="{name}" type="Node" parent="."]\nscript = ExtResource("{name}")\n' for name in scripts)
 
 
 def main(argv):
@@ -48,7 +66,6 @@ def main(argv):
     if argv:
         godot = argv[0]
     project = os.path.join(ROOT, "build", "exec-project")
-    shutil.rmtree(project, ignore_errors=True)
     copy_project(project)
     os.makedirs(os.path.join(project, "k"))
     fixtures = os.path.join(ROOT, "build", "gen", "exec", "fixtures")

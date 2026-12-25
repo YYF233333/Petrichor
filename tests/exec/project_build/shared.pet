@@ -1,0 +1,4 @@
+class_name Shared
+
+pub interface Damageable:
+	func hit(amount: int = ...) -> int

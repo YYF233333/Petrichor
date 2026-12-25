@@ -1,0 +1,7 @@
+class_name Parent extends Node
+
+var hp := 10
+
+func hurt(n: int) -> int:
+	hp -= n
+	return hp

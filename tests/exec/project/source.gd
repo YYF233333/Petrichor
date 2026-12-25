@@ -7,13 +7,15 @@ class Mover:
 	func _process(delta: float) -> void:
 		position.x += 100.0 * delta
 
+# It keeps what the script prints, so that a number that is printed comes from the script.
 class Countdown:
 	extends Node
 	var hp := 10
+	var counted := []
 
 	func _process(_delta: float) -> void:
 		hp -= 1
-		print(hp)
+		counted.append(hp)
 
 class Spinner:
 	extends Node2D
@@ -43,51 +45,35 @@ class Numbers:
 var pairs := {}
 var numbers := Numbers.new()
 var divided := Errors.new()
+var scene: Node
 var divider: Node
 var frames := 0
 
 
-# tests/exec/source.py builds the scripts in the editor before this game starts.
+# tests/exec/source.py builds the scripts in the editor, with this scene, before this game starts.
 func _initialize() -> void:
 	OS.add_logger(numbers)
 	OS.add_logger(divided)
-	pair("move", Node2D.new(), Mover.new())
-	pair("count", Node.new(), Countdown.new())
-	pair("child", Node2D.new(), Reacher.new())
+	scene = (load("res://pet/scene.tscn") as PackedScene).instantiate()
+	for name: String in ["move", "count", "divide", "spin", "child"]:
+		check((scene.get_node(name).get_script() as Script).can_instantiate(), "tests/exec/pet/%s.pet has a program that loads" % name)
 	# Its second frame is an error, so it has no twin.
-	divider = Node.new()
-	divider.set_script(load("res://pet/divide.pet"))
-	root.add_child(divider)
-	# In a scene, which sets the exported speed.
-	store("res://pet/spin.tscn", """[gd_scene load_steps=2 format=3]
-[ext_resource type="Script" path="res://pet/spin.pet" id="1"]
-[node name="Spin" type="Node2D"]
-script = ExtResource("1")
-speed = 2.5
-""".to_utf8_buffer())
+	divider = scene.get_node("divide")
+	root.add_child(scene)
+	add_twin("move", Mover.new())
+	add_twin("count", Countdown.new())
 	var spinner := Spinner.new()
 	spinner.speed = 2.5
-	add_pair("spin", (load("res://pet/spin.tscn") as PackedScene).instantiate(), spinner)
+	add_twin("spin", spinner)
+	var reacher := Reacher.new()
+	var arm := Node2D.new()
+	arm.name = "Arm"
+	reacher.add_child(arm)
+	add_twin("child", reacher)
 
 
-func store(path: String, bytes: PackedByteArray) -> void:
-	FileAccess.open(path, FileAccess.WRITE).store_buffer(bytes)
-
-
-func pair(name: String, node: Node, twin: Node) -> void:
-	var script: Script = load("res://pet/%s.pet" % name)
-	check(script != null, "tests/exec/pet/%s.pet loads from its source" % name)
-	for each: Node in [node, twin]:
-		var arm := Node2D.new()
-		arm.name = "Arm"
-		each.add_child(arm)
-	node.set_script(script)
-	add_pair(name, node, twin)
-
-
-func add_pair(name: String, node: Node, twin: Node) -> void:
-	pairs[name] = [node, twin]
-	root.add_child(node)
+func add_twin(name: String, twin: Node) -> void:
+	pairs[name] = [scene.get_node(name), twin]
 	root.add_child(twin)
 
 
@@ -107,7 +93,7 @@ func same_as_twins() -> void:
 	same.call("count", func(node: Node) -> int: return node.get("hp"))
 	same.call("spin", func(node: Node2D) -> float: return node.rotation)
 	same.call("child", func(node: Node2D) -> Vector2: return node.get_node("Arm").position)
-	check(numbers.said.slice(0, 6) == [9, 9, 8, 8, 7, 7], "count.pet prints its numbers as GDScript does, in the same frames: %s" % [numbers.said])
+	check(numbers.said == pairs["count"][1].counted, "count.pet prints the numbers that GDScript counts: %s" % [numbers.said])
 
 
 func _process(_delta: float) -> bool:

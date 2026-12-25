@@ -1,0 +1,8 @@
+class_name Savings
+extends Account
+
+pub func grow() -> void:
+	balance += secret()
+
+pub func held() -> int:
+	return balance

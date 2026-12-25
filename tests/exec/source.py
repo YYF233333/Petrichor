@@ -1,19 +1,53 @@
-"""Build the scripts in tests/exec/pet, run them beside their GDScript twins and export a game.
+"""Compile .pet scripts in the editor, and run and export games of them.
 
-    python tests/exec/source.py [godot]
+    python tests/exec/source.py [godot] [--only rebuild|access|scripts|export]
+
+Four parts, each with a new project of its own and a result of its own:
+rebuild   rebuild.py, the plainest scripts through several builds of one project
+access    access.py, a game with objects of classes in other files
+scripts   the five of tests/exec/pet in their scene, beside their GDScript twins
+export    packs of count.pet and divide.pet
 
 Requires an editor with the script compiler. run.py tests the executor independently.
 """
 
+import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
 
-from run import GODOT, ROOT, copy_project, run
+import access
+import rebuild
+from run import GODOT, ROOT, copy_project, new_project, run, scene
+
+PET = os.path.join(ROOT, "tests", "exec", "pet")
 
 
-def exported(godot, project):
+def scripts(godot):
+    """The five scripts, built with the scene that they stand in, which tells the type of $Arm and
+    sets the speed of spin.pet."""
+    project = os.path.join(ROOT, "build", "exec-source")
+    copy_project(project)
+    pet = os.path.join(project, "pet")
+    shutil.copytree(PET, pet)
+    # The host reads these members by their names (spec §6.3.1).
+    for name, members in (("count.pet", ["hp"]), ("divide.pet", ["share", "rounds"])):
+        with open(os.path.join(pet, name), "w", encoding="utf-8", newline="") as out:
+            out.write(rebuild.marked(rebuild.read(PET, name), *members))
+    # --build-solutions calls the editor's build callbacks and fails if one fails
+    # (main/main.cpp:5231-5243, editor/editor_node.cpp:7858-7873; 6b1d992).
+    code = run([godot, "--headless", "--build-solutions", "--path", project, "--quit"], 600)
+    wanted = [f"pet/{name}{end}" for name in sorted(os.listdir(pet)) if name.endswith(".pet") for end in ("k", "k.lines")]
+    missing = [name for name in wanted if not rebuild.built(project, name)]
+    if code != 0 or missing:
+        print(f"FAIL the editor does not build tests/exec/pet: it ends with {code} and leaves out {', '.join(missing) or 'nothing'}")
+        return False
+    return run([godot, "--headless", "--path", project, "--script", "res://source.gd"], 600) == 0
+
+
+def export(godot):
     """An export of the scripts count.pet and divide.pet: a game that has their programs and no
     source, and that runs. A script without a program makes the export end with 1. The game
     says why that script does not run, and runs the others of the scene.
@@ -23,15 +57,14 @@ def exported(godot, project):
     engine looks for them (core/config/project_settings.cpp:732-759,
     platform/windows/os_windows.cpp:478-482; 6b1d992)."""
     folder = os.path.join(ROOT, "build", "exec-export")
-    shutil.rmtree(folder, ignore_errors=True)
-    game, run = os.path.join(folder, "project"), os.path.join(folder, "run")
-    os.makedirs(os.path.join(game, ".godot"))
-    os.makedirs(run)
-    shutil.copytree(os.path.join(project, "bin"), os.path.join(game, "bin"))
-    for name in ("petrichor.gdextension", os.path.join(".godot", "extension_list.cfg")):
-        shutil.copy(os.path.join(project, name), os.path.join(game, name))
+    if os.path.exists(folder):
+        shutil.rmtree(folder)
+    game, away = os.path.join(folder, "project"), os.path.join(folder, "run")
+    new_project(game)
+    # Where the engine looks for the libraries of an exported game, beside its program.
+    shutil.copytree(os.path.join(game, "bin"), away)
     for name in ("count.pet", "divide.pet"):
-        shutil.copy(os.path.join(ROOT, "tests", "exec", "pet", name), game)
+        shutil.copy(os.path.join(PET, name), game)
 
     def write(name, text):
         with open(os.path.join(game, name), "w", encoding="utf-8", newline="\n") as out:
@@ -40,49 +73,53 @@ def exported(godot, project):
     platform = {"win32": "Windows Desktop", "darwin": "macOS"}.get(sys.platform, "Linux")
     write("project.godot", 'config_version=5\n\n[application]\n\nconfig/name="Exported"\nrun/main_scene="res://main.tscn"\n')
     write("export_presets.cfg", f'[preset.0]\n\nname="Game"\nplatform="{platform}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\n\n[preset.0.options]\n')
+    write("main.tscn", scene("count", "divide"))
 
-    def scene(*scripts):
-        text = f"[gd_scene load_steps={len(scripts) + 1} format=3]\n\n"
-        text += "".join(f'[ext_resource type="Script" path="res://{name}.pet" id="{name}"]\n' for name in scripts)
-        text += '\n[node name="Main" type="Node"]\n'
-        text += "".join(f'\n[node name="{name}" type="Node" parent="."]\nscript = ExtResource("{name}")\n' for name in scripts)
-        write("main.tscn", text)
-
-    scene("count", "divide")
-
-    def export(*options):
-        made = os.path.join(run, "game.pck")
+    def pack(*options):
+        made = os.path.join(away, "game.pck")
+        if os.path.exists(made):
+            os.remove(made)  # An export that fails must not leave the one before it to be played.
         said = subprocess.run([godot, "--headless", "--path", game, *options, "--export-pack", "Game", made], timeout=600, capture_output=True, encoding="utf-8", errors="replace")
+        text = said.stdout + said.stderr
+        if not os.path.exists(made):
+            return said.returncode, text + "\nIt wrote no pack.", b""
         with open(made, "rb") as file:
-            return said.returncode, said.stdout + said.stderr, file.read()
+            return said.returncode, text, file.read()
 
     def play():
-        said = subprocess.run([program, "--headless", "--quit-after", "8"], cwd=run, timeout=120, capture_output=True, encoding="utf-8", errors="replace")
+        if not os.path.exists(os.path.join(away, "game.pck")):
+            return "There is no pack to play."
+        said = subprocess.run([program, "--headless", "--quit-after", "8"], cwd=away, timeout=120, capture_output=True, encoding="utf-8", errors="replace")
+        check(said.returncode == 0, f"the exported game ends with {said.returncode}", said.stdout + said.stderr)
         return said.stdout + said.stderr
 
-    program = os.path.join(run, "game.exe" if sys.platform == "win32" else "game")
+    program = os.path.join(away, "game.exe" if sys.platform == "win32" else "game")
     shutil.copy(godot.replace("_console.exe", ".exe"), program)
-    for name in os.listdir(os.path.join(project, "bin")):
-        shutil.copy(os.path.join(project, "bin", name), run)
     wrong = []
 
     def check(holds, what, text):
         if not holds:
             wrong.append(what + "\n" + text)
 
+    division = rebuild.line_of(rebuild.read(PET, "divide.pet"), "/ parts")
     for debug in (True, False):
-        code, text, pack = export(*(["--export-debug", "Game"] if debug else []))
+        code, text, made = pack(*(["--export-debug", "Game"] if debug else []))
         what = "a debug export" if debug else "a release export"
         check(code == 0, f"{what} ends with {code}", text)
-        check(b"count.petk" in pack and b"divide.petk" in pack, f"{what} has no programs", text)
-        check(b"12 / parts" not in pack and b"extends Node" not in pack, f"{what} has the source", text)
+        check(b"count.petk" in made and b"divide.petk" in made, f"{what} has no programs", text)
+        check(b"12 / parts" not in made and b"extends Node" not in made, f"{what} has the source", text)
+        check((b".petk.lines" in made) == debug, f"{what} has the lines of its scripts, or not, against what it should", text)
         text = play()
         check("\n9\n8\n7\n" in text.replace("\r", ""), f"count.pet does not count in {what}", text)
-        check("IntDivByZero" in text and ("(res://divide.pet:10)" in text) == debug, f"{what} names the line of an error, or not, against what it should", text)
+        check(text.count("IntDivByZero") == 1, f"divide.pet does not divide by zero once in {what}", text)
+        # Whatever stands before a number as a place does, but for the engine's own sources.
+        places = {(file, int(line)) for file, line in re.findall(r"([^\s()]*):(\d+)", text) if not file.endswith((".cpp", ".h"))}
+        wanted = {("res://divide.pet", division)} if debug else set()
+        check(places == wanted, f"{what} names the places {places} in its scripts, not {wanted}", text)
     # A synchronous method cannot await a signal (spec §3.4.2).
     write("later.pet", "extends Node\n\nfunc _ready() -> void:\n\tawait get_tree().process_frame\n")
-    scene("later", "count")
-    code, text, pack = export()
+    write("main.tscn", scene("later", "count"))
+    code, text, made = pack()
     check(code == 1 and "runs without the script res://later.pet, as it has no program: " in text, f"an export without a program for later.pet ends with {code}", text)
     text = play()
     check("res://later.pet does not run: " in text and "\n9\n8\n7\n" in text.replace("\r", ""), "count.pet does not run beside a script without a program", text)
@@ -90,28 +127,24 @@ def exported(godot, project):
     return not wrong
 
 
-def main(godot):
-    project = os.path.join(ROOT, "build", "exec-source")
-    shutil.rmtree(project, ignore_errors=True)
-    copy_project(project)
-    scripts = os.path.join(project, "pet")
-    shutil.copytree(os.path.join(ROOT, "tests", "exec", "pet"), scripts)
-    # --build-solutions calls the editor's build callbacks and fails if one fails
-    # (main/main.cpp:5231-5243, editor/editor_node.cpp:7858-7873; 6b1d992).
-    code = run([godot, "--headless", "--build-solutions", "--path", project, "--quit"], 600)
-    if code != 0:
-        return code
-    built = os.path.join(project, ".godot", "petrichor", "pet")
-    for name in sorted(os.listdir(scripts)):
-        if name.endswith(".pet"):
-            for made in (name + "k", name + "k.lines"):
-                if not os.path.isfile(os.path.join(built, made)):
-                    print(f"FAIL the editor did not write {made}")
-                    return 1
-    if not exported(godot, project):
-        return 1
-    return run([godot, "--headless", "--path", project, "--script", "res://source.gd"], 600)
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parts = {"rebuild": lambda godot: rebuild.main(godot) == 0, "access": lambda godot: access.main(godot) == 0, "scripts": scripts, "export": export}
+    options.add_argument("godot", nargs="?", default=GODOT)
+    options.add_argument("--only", choices=parts)
+    given = options.parse_args()
+    right = {}
+    for name, part in parts.items():
+        if given.only in (None, name):
+            print(f"== {name}", flush=True)
+            try:
+                right[name] = part(given.godot)
+            except subprocess.TimeoutExpired as late:
+                print(f"FAIL {late}")
+                right[name] = False
+    print("== " + ", ".join(f"{name}: {'ok' if held else 'not accepted'}" for name, held in right.items()))
+    return int(not all(right.values()))
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else GODOT))
+    sys.exit(main())

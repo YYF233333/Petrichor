@@ -1,0 +1,27 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://pet/move.pet" id="move"]
+[ext_resource type="Script" path="res://pet/count.pet" id="count"]
+[ext_resource type="Script" path="res://pet/divide.pet" id="divide"]
+[ext_resource type="Script" path="res://pet/spin.pet" id="spin"]
+[ext_resource type="Script" path="res://pet/child.pet" id="child"]
+
+[node name="Main" type="Node"]
+
+[node name="move" type="Node2D" parent="."]
+script = ExtResource("move")
+
+[node name="count" type="Node" parent="."]
+script = ExtResource("count")
+
+[node name="divide" type="Node" parent="."]
+script = ExtResource("divide")
+
+[node name="spin" type="Node2D" parent="."]
+script = ExtResource("spin")
+speed = 2.5
+
+[node name="child" type="Node2D" parent="."]
+script = ExtResource("child")
+
+[node name="Arm" type="Node2D" parent="child"]
