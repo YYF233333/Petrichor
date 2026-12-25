@@ -36,6 +36,17 @@ namespace {
 std::atomic<bool> recording{ false };
 std::vector<int64_t> marks;
 
+// The artifact of a Core-E file. False, with Lean's reason as an error, where it rejects it.
+bool admit_file(const String &p_path, std::vector<uint8_t> &r_artifact) {
+	const PackedByteArray text = FileAccess::get_file_as_bytes(p_path);
+	std::string why;
+	const bool ok = admit_core_e(text.ptr(), size_t(text.size()), r_artifact, why);
+	if (!ok) {
+		UtilityFunctions::push_error(vformat("%s does not load: %s", p_path, godot_string(why)));
+	}
+	return ok;
+}
+
 } // namespace
 
 void PetExecTest::_bind_methods() {
@@ -45,6 +56,7 @@ void PetExecTest::_bind_methods() {
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("check_project"), &PetExecTest::check_project);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("hold_checks", "hold"), &PetExecTest::hold_checks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("compare_scenes"), &PetExecTest::compare_scenes);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("load_fixture", "path"), &PetExecTest::load_fixture);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("log_tasks", "log"), &PetExecTest::log_tasks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("last_report"), &PetExecTest::last_report);
@@ -82,14 +94,19 @@ PackedStringArray PetExecTest::run_cases(const String &p_runs, const String &p_d
 }
 
 Ref<Script> PetExecTest::load_core_e(const String &p_path) {
-	const PackedByteArray text = FileAccess::get_file_as_bytes(p_path);
 	std::vector<uint8_t> artifact;
-	std::string why;
-	if (!petrichor::admit_core_e(text.ptr(), size_t(text.size()), artifact, why)) {
-		UtilityFunctions::push_error(vformat("%s does not load: %s", p_path, godot_string(why)));
+	return admit_file(p_path, artifact) ? PetScript::of_artifact(artifact.data(), artifact.size(), p_path) : Ref<PetScript>();
+}
+
+Ref<Script> PetExecTest::load_fixture(const String &p_path) {
+	std::vector<uint8_t> artifact;
+	if (p_path.get_extension() != "e") {
+		const PackedByteArray bytes = FileAccess::get_file_as_bytes(p_path);
+		artifact.assign(bytes.ptr(), bytes.ptr() + bytes.size());
+	} else if (!admit_file(p_path, artifact)) {
 		return Ref<Script>();
 	}
-	return PetScript::of_artifact(artifact.data(), artifact.size(), p_path);
+	return PetScript::of_artifact(artifact.data(), artifact.size(), p_path, {}, true);
 }
 
 String PetExecTest::check_project() {

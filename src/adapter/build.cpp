@@ -16,7 +16,7 @@ using namespace godot;
 namespace petrichor {
 
 String artifact_path(const String &p_script) {
-	return "res://.godot/petrichor/" + p_script.trim_prefix("res://").get_basename() + ".petk";
+	return "res://.godot/petrichor/" + p_script.trim_prefix("res://") + "k";
 }
 
 #ifdef TOOLS_ENABLED
@@ -56,12 +56,8 @@ PackedByteArray packed(const std::vector<uint8_t> &p_bytes) {
 }
 
 bool write_artifacts() {
-	const auto scripts = EditorProject::build_all();
-	if (!scripts) {
-		return false;
-	}
 	bool ok = true;
-	for (const Built &script : *scripts) {
+	for (const Built &script : EditorProject::build_all(true)) {
 		for (const std::string &error : script.errors) {
 			UtilityFunctions::push_error(godot_string(error));
 		}

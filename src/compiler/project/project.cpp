@@ -85,4 +85,32 @@ Project::Check Project::check(std::shared_ptr<const snapshot::Snapshot> p_snapsh
 	return { worker_.post(std::move(job), p_urgency), found };
 }
 
+Project::Build Project::build(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::vector<front::Source> p_sources, bool p_debug) {
+	const auto found = std::make_shared<std::vector<front::Compiled>>();
+	front::Job job = [this, snapshot = std::move(p_snapshot), sources = std::move(p_sources), p_debug, found](front::Bench &r_bench) -> Ended {
+		if (sources.empty()) {
+			return front::Done{};
+		}
+		go_to(r_bench, snapshot);
+		front::wire::Bytes answer;
+		std::string refused;
+		Ended ended = r_bench.solver.build(front::build_input(p_debug, sources), r_bench.stop, answer, refused);
+		if (!std::holds_alternative<front::Done>(ended)) {
+			return ended;
+		}
+		if (!refused.empty()) {
+			// Nothing tells which script asked.
+			for (const front::Source &source : sources) {
+				found->push_back({ source.path, front::Compiled::Status::Unsupported, {}, {}, { source.path + ": Petrichor cannot compile this project yet: a script needs " + refused + "." } });
+			}
+			return ended;
+		}
+		if (std::string why = front::read_build(answer, sources, *found); !why.empty()) {
+			return front::Failed{ std::move(why) };
+		}
+		return ended;
+	};
+	return { worker_.post(std::move(job), front::Worker::Urgency::Awaited), found };
+}
+
 } // namespace petrichor::compiler::project

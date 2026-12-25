@@ -48,24 +48,42 @@ void call(PetInstance *p_instance, uint32_t p_entry, const Variant **p_args, int
 	r_return = Runtime::get().call(*p_instance->script->image, p_entry, *p_instance, p_args, p_count, r_error);
 }
 
+// Answered here, so that the engine looks no further; the writer goes on (spec §6.3.2).
+void refuse_write(const exec::Image &p_image, const std::string &p_member, k::TyId p_type, const Variant &p_given) {
+	const String what = vformat("member %s: %s takes no %s %s", godot_string(p_member), godot_string(p_image.type_text(p_type)), Variant::get_type_name(p_given.get_type()), p_given.stringify());
+	Runtime::get().report(p_image, Runtime::fault("WriteRefused"), what.utf8().get_data());
+}
+
 GDExtensionScriptInstanceInfo3 instance_info() {
 	GDExtensionScriptInstanceInfo3 info = {};
-	// A member as a property. Written as a swap is: the new value is in the
-	// cell before the old one goes (docs/engine-facts.md, E16); the kinds a
-	// property takes carry no holding to release yet.
+	// What an entry reports is answered too: the engine looks no further (spec §6.3.2).
 	info.set_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionConstVariantPtr p_value) -> GDExtensionBool {
 		PetInstance *instance = self(p_instance);
+		const Variant &given = *reinterpret_cast<const Variant *>(p_value);
+		if (const Property *property = instance->script->property(as_name(p_name))) {
+			// The entry can take the script off the object.
+			const std::shared_ptr<const exec::Image> image = instance->script->image;
+			const uint32_t entry = property->set;
+			const Variant *args[] = { &given };
+			Variant result;
+			GDExtensionCallError error;
+			call(instance, entry, args, 1, result, error);
+			if (error.error != GDEXTENSION_CALL_OK) {
+				refuse_write(*image, utf8_of(String(as_name(p_name))), image->entry(entry).contract->inputs[2], given);
+			}
+			return true;
+		}
+		// Of a fixture. Written as a swap is: the new value is in the cell before
+		// the old one goes (docs/engine-facts.md, E16); the kinds that a test
+		// writes so carry no holding to release.
 		const Member *m = instance->script->member(as_name(p_name));
 		if (!m) {
 			return false;
 		}
 		const exec::Image &image = *instance->script->image;
-		const Variant &given = *reinterpret_cast<const Variant *>(p_value);
 		std::vector<Slot> value;
 		if (!Runtime::to_slots(image, m->content, given, value)) {
-			// Answered here, so that the engine looks no further; the writer goes on (spec §6.3.2).
-			const String what = vformat("member %s: %s takes no %s %s", godot_string(m->name), godot_string(image.type_text(m->content)), Variant::get_type_name(given.get_type()), given.stringify());
-			Runtime::get().report(image, Runtime::fault("WriteRefused"), what.utf8().get_data());
+			refuse_write(image, m->name, m->content, given);
 			return true;
 		}
 		Slot *cell = instance->members.get() + m->offset;
@@ -75,6 +93,12 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	};
 	info.get_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionVariantPtr r_value) -> GDExtensionBool {
 		PetInstance *instance = self(p_instance);
+		Variant &value = *reinterpret_cast<Variant *>(r_value);
+		if (const Property *property = instance->script->property(as_name(p_name))) {
+			GDExtensionCallError error;
+			call(instance, property->get, nullptr, 0, value, error);
+			return true;
+		}
 		const Member *m = instance->script->member(as_name(p_name));
 		if (!m) {
 			return false;
@@ -83,7 +107,6 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		if (!cell[m->width]) {
 			Runtime::get().report(*instance->script->image, Runtime::fault("SlotEmpty"), "member " + m->name);
 		}
-		Variant &value = *reinterpret_cast<Variant *>(r_value);
 		value = Variant();
 		if (cell[m->width] && !Runtime::to_variant(*instance->script->image, m->content, cell, value)) {
 			Runtime::get().report(*instance->script->image, Runtime::fault(Runtime::gone(*instance->script->image, m->content)), "member " + m->name);
@@ -349,7 +372,7 @@ bool PetScript::read(const ScriptClass &p_class, std::string &r_error) {
 	};
 	if (parent.is_valid()) {
 		methods = parent->methods;
-		members = parent->members;
+		properties = parent->properties;
 		notifications = parent->notifications;
 	}
 	const std::string bridge = cls->name + ".extends.";
@@ -357,14 +380,21 @@ bool PetScript::read(const ScriptClass &p_class, std::string &r_error) {
 	if (own >= 0) {
 		notifications.push_back(uint32_t(own));
 	}
+	struct Accessors {
+		int32_t get = -1;
+		int32_t set = -1;
+	};
+	std::map<std::string, Accessors> accessors;
 	for (uint32_t i = 0; i < p.entries.size(); i++) {
 		const std::string &name = image->entry(i).name;
 		const size_t dot = starts_with(name, bridge) ? name.find('.', bridge.size()) : std::string::npos;
-		// C.extends.p.set of a property p with a setter: a write by the engine
-		// would go past it into the slot.
 		if (const std::string part = dot == std::string::npos ? "" : name.substr(dot + 1); part == "get" || part == "set") {
-			r_error = "the engine can reach " + name.substr(bridge.size(), dot - bridge.size()) + " of " + cls->name + ", and this run time does not run its " + part + "ter yet";
-			return false;
+			if (!enterable(i)) {
+				return false;
+			}
+			Accessors &both = accessors[name.substr(bridge.size(), dot - bridge.size())];
+			(part == "get" ? both.get : both.set) = int32_t(i);
+			continue;
 		}
 		if (starts_with(name, bridge) && dot == std::string::npos) {
 			if (!enterable(i)) {
@@ -376,14 +406,22 @@ bool PetScript::read(const ScriptClass &p_class, std::string &r_error) {
 			methods.insert(StringName(godot_string(name.substr(bridge.size()))), i);
 		}
 	}
+	for (const auto &[name, both] : accessors) {
+		// With one alone, the other direction would go past it into the slot.
+		if (both.get < 0 || both.set < 0) {
+			r_error = "the engine can reach " + name + " of " + cls->name + ", and this run time does not run its " + (both.get < 0 ? "setter" : "getter") + " yet";
+			return false;
+		}
+		const k::Contract &get = *image->entry(uint32_t(both.get)).contract;
+		const k::Contract &set = *image->entry(uint32_t(both.set)).contract;
+		if (get.inputs.size() != 2 || get.outputs.size() != 1 || set.inputs.size() != 3 || !set.outputs.empty() || get.outputs[0] != set.inputs[2]) {
+			r_error = "the property " + name + " of " + cls->name + " is no pair of get(Ctx, C) -> (T) and set(Ctx, C, T) -> ()";
+			return false;
+		}
+		properties.insert(StringName(godot_string(name)), { uint32_t(both.get), uint32_t(both.set) });
+	}
 	attach = image->find_entry(cls->name + ".class.attach");
-	if (attach >= 0 && !enterable(uint32_t(attach))) {
-		return false;
-	}
-	for (const Member &m : cls->members) {
-		members.insert(StringName(godot_string(m.name)), &m);
-	}
-	return true;
+	return attach < 0 || enterable(uint32_t(attach));
 }
 
 Variant PetScript::_new(const Variant **p_args, GDExtensionInt p_count, GDExtensionCallError &r_error) {
@@ -405,8 +443,12 @@ int32_t PetScript::find(const StringName &p_method) const {
 	return entry ? int32_t(*entry) : -1;
 }
 
+const Property *PetScript::property(const StringName &p_name) const {
+	return properties.getptr(p_name);
+}
+
 const Member *PetScript::member(const StringName &p_name) const {
-	const Member *const *found = members.getptr(p_name);
+	const Member *const *found = fixture_members.getptr(p_name);
 	return found ? *found : nullptr;
 }
 
@@ -596,7 +638,7 @@ String PetLoader::_get_resource_type(const String &p_path) const {
 	return extension == "pet" || extension == "petk" ? String(PetScript::get_class_static()) : String();
 }
 
-Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines) {
+Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines, bool p_fixture) {
 	Ref<PetScript> script;
 	script.instantiate();
 	exec::LoadError error;
@@ -606,6 +648,14 @@ Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, cons
 	if (!classes || !script->read(classes->file(), why)) {
 		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
 		return Ref<PetScript>();
+	}
+	for (const ScriptClass *at = p_fixture ? script->cls : nullptr; at; at = at->base) {
+		for (const Member &m : at->members) {
+			const StringName name(godot_string(m.name));
+			if (!script->fixture_members.has(name)) {
+				script->fixture_members.insert(name, &m);
+			}
+		}
 	}
 	std::lock_guard<std::mutex> lock(scripts_mutex);
 	scripts[{ script->image.get(), script->cls->name }] = script.ptr();
@@ -702,6 +752,11 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 	// that names it would not load, with all that is in it.
 	Ref<PetScript> cannot_run;
 	cannot_run.instantiate();
+	if (!FileAccess::file_exists(p_path)) {
+		// What an earlier build wrote for it can still be there.
+		UtilityFunctions::push_error(vformat("%s does not run: the file is not there", p_original_path));
+		return cannot_run;
+	}
 	const PackedByteArray bytes = FileAccess::get_file_as_bytes(path);
 	if (bytes.is_empty()) {
 		UtilityFunctions::push_error(vformat("%s does not run: there is no %s, which the editor writes when it runs the project", p_original_path, path));

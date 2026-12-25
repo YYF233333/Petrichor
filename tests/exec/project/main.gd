@@ -45,17 +45,23 @@ var freed_counter: Node
 var frames := 0
 
 
-# The artifact that the build encoded of a Core-K program.
-# Null where it does not run.
+func file_of(path: String) -> String:
+	return "res://k/" + path.replace("/", "-")
+
+
+# The artifact that the build encoded of a Core-K program, as the engine loads
+# it for a game. Null where it does not run.
 func artifact(path: String) -> Script:
-	var script: Script = load("res://k/" + path.replace("/", "-") + ".petk")
+	var script: Script = load(file_of(path) + ".petk")
 	return script if script.can_instantiate() else null
 
 
 # The script of a lowered program, of its Core-E, which Lean lowers and admits
-# in this process.
+# in this process. These programs are written by hand and grant the host no
+# member by its name (spec §6.3.1). The checks read and write members of such
+# a fixture, which is a script of its own each time.
 func lowered(path: String) -> Script:
-	return PetExecTest.load_core_e("res://k/" + path.replace("/", "-") + ".e")
+	return PetExecTest.load_fixture(file_of(path) + ".e")
 
 
 func _initialize() -> void:
@@ -228,7 +234,13 @@ func start_waits() -> void:
 # tests/core-e/body-counter.e attaches with count at 0. Its _ready starts tick
 # and detaches it to the node. After a frame tick adds step(10) to count.
 func counter() -> void:
-	var script := artifact("exec/k/lowered/body-counter")
+	var path := "exec/k/lowered/body-counter"
+	var closed := Node.new()
+	closed.set_script(artifact(path))
+	var script := PetExecTest.load_fixture(file_of(path) + ".petk")
+	closed.set("count", 40)
+	check(closed.has_method("_ready") and not "count" in closed and closed.get("count") == null, "the script that the engine loads runs and keeps count to itself, also beside a fixture of its file (spec §6.3.1)")
+	closed.free()
 	counter_node = Node.new()
 	counter_node.set_script(script)
 	check(counter_node.get("count") == 0, "creating the instance sets count to 0")
@@ -250,6 +262,10 @@ func names() -> void:
 	counter.set_script(lowered("exec/k/names"))
 	check(counter.get("数量") == 7, "the member 数量 is a property under its name: %s" % counter.get("数量"))
 	check(counter.has_method("加") and counter.call("加", 2) == 9, "the host method 加 is a method under its name")
+	var closed := RefCounted.new()
+	closed.set_script(PetExecTest.load_core_e("res://k/exec-k-names.e"))
+	closed.set("数量", 1)
+	check(closed.get("数量") == null and closed.call("加", 2) == 9, "beside it, a script that is no fixture keeps its member to itself (spec §6.3.1): %s" % closed.get("数量"))
 
 
 # An object not of the script's base gets no instance of it, as GDScript

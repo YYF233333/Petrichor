@@ -507,21 +507,56 @@ PackedStringArray EditorProject::functions_of(const syntax::ParsedFile &p_file, 
 	return functions;
 }
 
-std::optional<std::vector<Built>> EditorProject::build_all() {
+std::vector<Built> EditorProject::build_all(bool p_debug) {
+	std::vector<Built> scripts;
+	const auto fails = [&](const std::string &p_path, const std::string &p_why) {
+		scripts.push_back({ godot_string(p_path), {}, {}, { p_path + ": " + p_why } });
+	};
 	EditorProject *project = get();
 	if (!project) {
-		return std::nullopt;
-	}
-	if (project->files_changed_) {
-		project->read_disk();
-	}
-	for (const base::FileId file : project->disk_->files()) {
-		if (project->disk_->file(file)->kind == FileKind::Script) {
-			UtilityFunctions::push_error("This version of Petrichor cannot compile .pet scripts.");
-			return std::nullopt;
+		for (const auto &[path, stat] : walk_project(project_directory())) {
+			if (kind_of(path) == FileKind::Script) {
+				fails(path, "Petrichor cannot compile it without its Lean library.");
+			}
 		}
+		return scripts;
 	}
-	return std::vector<Built>();
+	project->read_disk(); // The editor may not have noticed yet what another program wrote.
+	std::vector<front::Source> sources;
+	std::string unread; // One of those that are not among the sources.
+	for (const base::FileId file : project->disk_->files()) {
+		if (project->disk_->file(file)->kind != FileKind::Script) {
+			continue;
+		}
+		// Not the snapshot's text, which stays as long as the file's time and size do.
+		std::string path(project->project_.tables().paths.text(file));
+		const PackedByteArray bytes = FileAccess::get_file_as_bytes(godot_string(path));
+		const bool read = FileAccess::get_open_error() == OK;
+		if (read && uint64_t(bytes.size()) <= base::MAX_SOURCE_BYTES) {
+			sources.push_back({ std::move(path), std::string(reinterpret_cast<const char *>(bytes.ptr()), size_t(bytes.size())) });
+			continue;
+		}
+		fails(path, read ? "The script is too long." : "The script cannot be read.");
+		unread = std::move(path);
+	}
+	if (!unread.empty()) {
+		// Whatever uses it would look wrong without its declarations.
+		for (const front::Source &source : sources) {
+			fails(source.path, "Petrichor did not compile it, because it cannot read " + unread + ", another script of the project.");
+		}
+		return scripts;
+	}
+	const project::Project::Build build = project->project_.build(project->disk_, sources, p_debug);
+	if (const std::string defect = why_not_done(build.ticket.wait()); !defect.empty()) {
+		for (const front::Source &source : sources) {
+			fails(source.path, "This is a defect of the compiler, not of your code: it could not compile the project: " + defect);
+		}
+		return scripts;
+	}
+	for (const front::Compiled &script : *build.found) {
+		scripts.push_back({ godot_string(script.path), script.artifact, script.lines, script.errors });
+	}
+	return scripts;
 }
 
 std::string EditorProject::check_all() {

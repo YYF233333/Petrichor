@@ -8,6 +8,7 @@
 // is one project for what is on the disk and for what stands in the editor.
 
 #include "compiler/base/diagnostic.h"
+#include "compiler/front/build.h"
 #include "compiler/front/worker.h"
 #include "compiler/project/state.h"
 
@@ -59,6 +60,15 @@ public:
 	// in the background nobody needs the result once the files are others: whoever posts the
 	// next one drops the last, or the project goes back to the older state for it.
 	Check check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency);
+
+	struct Build {
+		front::Ticket ticket;
+		// To be read once the ticket has ended as Done: of each source, in their order.
+		std::shared_ptr<const std::vector<front::Compiled>> found;
+	};
+	// Compiles all scripts of the project. The snapshot answers for the engine alone. Somebody
+	// waits for it.
+	Build build(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::vector<front::Source> p_sources, bool p_debug);
 
 	// Runs something else on the thread, after the checks that were posted as Awaited before.
 	front::Ticket run(front::Job p_job) { return worker_.post(std::move(p_job), front::Worker::Urgency::Awaited); }

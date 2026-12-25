@@ -12,7 +12,8 @@
 namespace petrichor {
 
 // Where the editor keeps the artifact of the script at `p_script`: in the
-// project's cache, as a game run from the editor reads it.
+// project's cache, as a game run from the editor reads it. It keeps the whole
+// name of the file, as an export does: x.pet and x.PET can be two scripts.
 godot::String artifact_path(const godot::String &p_script);
 
 // An artifact without a program carries the diagnostics for the game to show.

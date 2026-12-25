@@ -11,7 +11,6 @@
 #include <atomic>
 #include <map>
 #include <memory>
-#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -48,9 +47,9 @@ public:
 	// resources: a line for each, with its path, line and code, what stands at its place, and
 	// the message. It waits for all.
 	std::string check_all();
-	// A project build that fails before it can produce any artifacts reports why
-	// and returns nullopt. An empty project succeeds with an empty list.
-	static std::optional<std::vector<Built>> build_all();
+	// Compiles every script as it is on the disk now. Each has an artifact or errors, also
+	// where the build as a whole fails, so that nobody goes on with an earlier artifact.
+	static std::vector<Built> build_all(bool p_debug);
 	// For the tests, a check that takes long: from now on none begins. With false they go on,
 	// and all that were asked for have ended when it returns.
 	void hold_checks(bool p_hold);

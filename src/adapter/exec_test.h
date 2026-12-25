@@ -30,6 +30,11 @@ public:
 	// The artifact that Lean gives Core-E text in this process; empty where
 	// it gives none.
 	static godot::PackedByteArray admit_core_e(const godot::PackedByteArray &p_text);
+	// A script of its own of a program written by hand, from its Core-E (.e) or its artifact
+	// (.petk). Unlike any other script's, its members are there for `get` and `set` without
+	// entries of the program (spec §6.3.1). It is not the script that the engine loads from
+	// that path, and leaves that one as it is.
+	static godot::Ref<godot::Script> load_fixture(const godot::String &p_path);
 	// Each task's end from now on, as "entry exit(values)" (Runtime::task_log).
 	static void log_tasks(bool p_log);
 	static godot::PackedStringArray task_log();

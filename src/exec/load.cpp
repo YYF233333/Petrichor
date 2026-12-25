@@ -94,8 +94,8 @@ public:
 
 	const std::string &s(Str p_index) const { return image.str(p_index); }
 
-	// What of Σ this executor does not run yet (CoreK.Program.pending). An
-	// admitted program has none of it: the checker refuses it too.
+	// What of Σ this executor does not run yet, though the checker admits it
+	// (CoreK.checkOthers and checkContracts), as tests/core-k/check/accept/others.k.
 	bool sigma_known() {
 		const char *what = !p.units.empty() ? "rows of other units" : (!p.insts.empty() ? "calls at type arguments" : nullptr);
 		return !what || fail(LoadError::UNSUPPORTED, std::string("the program has ") + what);

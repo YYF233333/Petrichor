@@ -79,6 +79,12 @@ typedef enum PetrichorFrontJob {
 	// messages (Front.Wire.texts). Answer: a text for each, or none where the type
 	// has no name there (a list of optional strings). Nothing beside it.
 	PETRICHOR_FRONT_TEXTS = 5,
+	// Input: whether it is a debug build, and every script of the project with its path and
+	// the bytes of its text (Front.Build.Wire). Answer: for each script, in the same order,
+	// its artifact and lines, or why it has none. Nothing beside it. Lean reads the scripts
+	// itself, and the prelude. It asks for no item, and of the facts for the texts of names
+	// and what the engine has.
+	PETRICHOR_FRONT_BUILD = 6,
 } PetrichorFrontJob;
 
 // The stack in bytes that the thread of a call has to have. Lean goes over a

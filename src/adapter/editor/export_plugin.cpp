@@ -13,12 +13,7 @@ namespace petrichor {
 void PetExportPlugin::_export_begin(const PackedStringArray &, bool p_is_debug, const String &, uint32_t) {
 	debug = p_is_debug;
 	scripts.clear();
-	auto built = EditorProject::build_all();
-	if (!built) {
-		failed = true;
-		return;
-	}
-	for (Built &script : *built) {
+	for (Built &script : EditorProject::build_all(p_is_debug)) {
 		const std::string path = utf8_of(script.path);
 		scripts.emplace(path, std::move(script));
 	}

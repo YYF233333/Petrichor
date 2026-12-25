@@ -19,10 +19,12 @@
 // A class whose code is in a Core-K artifact: that of a .pet (build.h), or a
 // .petk itself. The script that is loaded is the class of the file; each class
 // inside of it has a script of its own on the same image (of_class). The
-// engine reaches the host entries C.extends.m as methods m, those of the bases
-// too, C.class.attach runs as each instance is made, and the storage families
-// member.C.s are its members, kept with the instance. The artifact's Σ is the
-// run time's (Runtime::check_sigma).
+// engine reaches the host entries C.extends.m as methods m and the pairs
+// C.extends.p.get and C.extends.p.set as properties p, those of the bases too.
+// C.class.attach runs as each instance is made, and the storage families
+// member.C.s are its members, kept with the instance: the engine sees none of
+// them by its name (spec §6.3.1). The artifact's Σ is the run time's
+// (Runtime::check_sigma).
 //
 // The editor opens a .pet from its source, even when it has errors.
 
@@ -30,8 +32,19 @@ namespace petrichor {
 
 struct PetInstance;
 
+// What the engine reads and writes by a name: C.extends.p.get(Ctx, C) -> (T) and
+// C.extends.p.set(Ctx, C, T) -> ().
+struct Property {
+	uint32_t get;
+	uint32_t set;
+};
+
 class PetScript : public godot::ScriptExtension {
 	GDCLASS(PetScript, godot::ScriptExtension);
+
+	// The members that the engine finds by their names without an entry: those of a test's
+	// fixture, which of_artifact fills in as it makes the script. No other script has any.
+	godot::HashMap<godot::StringName, const Member *> fixture_members;
 
 protected:
 	static void _bind_methods();
@@ -46,7 +59,7 @@ public:
 	// What the host runs on an object that the script is attached to (spec
 	// §5.1.2): C.class.attach(Ctx, C).
 	int32_t attach = -1;
-	godot::HashMap<godot::StringName, const Member *> members; // With those of the bases.
+	godot::HashMap<godot::StringName, Property> properties; // With those of the bases.
 
 #ifdef TOOLS_ENABLED
 	// The text of a .pet, and what it says of the class.
@@ -56,8 +69,9 @@ public:
 	void set_source(const godot::String &p_source, const godot::String &p_path);
 #endif
 
-	// Null if the artifact does not load. The error names `p_origin`.
-	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {});
+	// A new script, or null if the artifact does not load. The error names `p_origin`.
+	// `p_fixture` is for PetExecTest::load_fixture alone.
+	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin, const std::vector<uint8_t> &p_lines = {}, bool p_fixture = false);
 
 	// Fills in what the image has of the class, or says why it is no script.
 	bool read(const ScriptClass &p_class, std::string &r_error);
@@ -71,6 +85,8 @@ public:
 	static void remember(const exec::Image &p_image, const ProgramClasses &p_classes);
 	static bool is_known(const std::string &p_class);
 	int32_t find(const godot::StringName &p_method) const;
+	const Property *property(const godot::StringName &p_name) const;
+	// Null but for a test's fixture.
 	const Member *member(const godot::StringName &p_name) const;
 
 	// An object of the engine's class that the class extends, bound to it, before
