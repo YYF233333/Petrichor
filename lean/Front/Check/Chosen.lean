@@ -17,7 +17,7 @@ open Front (DeclView)
 
 /-! ## A value of another type -/
 
-/-- `s ⊑ t`, in some view of the project. No repair takes it back. -/
+/-- `s ⊑ t`, in a view of the project. -/
 def Above (s t : Ty) : Prop := ∃ (v : DeclView) (Δ : Env), keeps v.hier Δ s t = true
 
 inductive How : Ty → Ty → Type where
@@ -122,5 +122,22 @@ structure Chosen where
   operands : List Shape
   type     : View
   use      : Operator.Use operands type
+
+/-- Writing a subscript either changes the container in place or produces a replacement value. -/
+inductive Update (container key value : Ty) where
+  | inside (put : Form [container, key, value] .void)
+  | replace (put : Form [container, key, value] container)
+  | readonly
+
+/-- The two operations on the same item. Array and dictionary values can retain signal parameter names. -/
+structure Element where
+  {container : Ty}
+  key : Ty
+  {value : Ty}
+  read : Form [container, key] value
+  update : Update container key value
+  view : Option View := none
+
+def Element.type (e : Element) : View := e.view.getD e.value.unnamed
 
 end Check

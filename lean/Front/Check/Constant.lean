@@ -294,7 +294,7 @@ engine: what is behind the dot is read from no value then. The name of an enum c
 def inFront (n : UInt32) (base : Option Ans) (next : List Link) : Judge St (Option Ans) := do
   let t ← look (.thing n)
   let named_ := t matches .type _ | .host _ _ (.enum_ _) | .host _ _ (.cls _) | .global _ (.enum_ _)
-  if named_ && !next.isEmpty then if (← Read.table t next).isNone then return none
+  if named_ && !next.isEmpty then if (← look (.found n)).isNone then return none
   some <$> named n base
 
 /-- What the inner node is worth, as the node `n` around it, which the checked expression stands for (`Step.same`). So an error about it

@@ -4,16 +4,12 @@ import Front.Check.Operator
 /-
 What is assigned to (§3.5.5, §4.3.2).
 
-An assignment needs the target type before it checks the value (`Judge.after`).
+The assignment target supplies the type wanted of the value.
 A field update replaces the enclosing value. The checker follows each replacement
 back to a writable location, including a property that yields a copy.
 -/
 
 namespace Check
-
-/-- What `j` finds behind `m`, of which nothing stays, no error either. -/
-def _root_.Out.Judge.after {α : Type} (m : Step) (j : Out.Judge St α) : Out.Judge St α where
-  run v s := ((j.run v (m.run v s)).1, [])
 
 /-! ## Errors at another place -/
 
@@ -48,31 +44,6 @@ structure Seg where
 
 /-! ## What a step finds -/
 
-/-- How a change to an element affects the enclosing value (§4.3.2). -/
-inductive Update where
-  | inside
-  | replace
-  | readonly
-
-structure Element where
-  key : Ty
-  type : View
-  update : Update
-
-/-- What stands in the brackets behind a `t`, which the node `base` gives. `key` reports it if nothing
-can, and all others ask silently. -/
-def element (c : Cx) (t : View) (base : UInt32) : Judge St Element := do
-  match Builtin.index t.ty with
-  | some i =>
-    let v : View := match t with | .array v | .dict _ v => v | _ => i.value.unnamed
-    return { key := i.key, type := v, update := if i.write.isSome then .inside else .readonly }
-  | none =>
-    if let .builtin b := t then
-      if let some r := (← .fact (.builtin b)).index then
-        if (Builtin.Host.items b).isSome then
-          return { key := .builtin .int, type := r, update := .replace }
-    .refuse (.notIterable t.ty .subscript) (c.at_ base)
-
 /-- The value is one of several parts, which nobody shares. `copied`: it comes from a property of
 the engine, whose packed arrays are copies. -/
 def isWhole (copied : Bool) : View → Bool
@@ -89,15 +60,10 @@ def isCopy : {t : View} → Read.Source t → Bool
   | _, .of _ | _, .property => true
   | _, _ => false
 
-def usesKey (g : Seg) : Judge St Bool := do
-  if g.indexed then return false
-  return (← look (.thing g.node)) matches .key _
-
-/-- The element that `g` is, with its index or the text that is its key. -/
-def elementOf (c : Cx) (g : Seg) : Judge St (Option Element) := do
-  let some on := g.on | return none
-  if !g.indexed && !(← usesKey g) then return none
-  some <$> (element c (← look (.type on)) on).silent
+/-- Select the read and write together, before checking the index or the value. -/
+def indexed (c : Cx) (n on : UInt32) : Step :=
+  Step.put (do return some (← Operator.element c on (← look (.type on)))) fun e s =>
+    s.put n { s.slot n with element := e }
 
 /-- How a text becomes a key of the type `t`. -/
 def asKey (c : Cx) (n : UInt32) (t : Ty) : Judge St (How (.builtin .string) t) := do
@@ -110,8 +76,7 @@ def asKey (c : Cx) (n : UInt32) (t : Ty) : Judge St (How (.builtin .string) t) :
 written, and `replaces` says so. -/
 def found (c : Cx) (g : Seg) : Judge St (Option Read.Found) := do
   let t ← look (.thing g.node)
-  if ← usesKey g then
-    let some e ← elementOf c g | return none
+  if let some e ← look (.element g.node) then
     let _ ← asKey c g.node e.key
     return some { type := e.type }
   if let .decl d args := t then
@@ -121,22 +86,28 @@ def found (c : Cx) (g : Seg) : Judge St (Option Read.Found) := do
 /-- The name or member `g`, whose meaning is known. With `last`, it is what is assigned to. Its value
 is read here only if something is written in it. -/
 def step (c : Cx) (g : Seg) (last : Bool) : Step :=
-  Step.finds g.node do
+  let prepare := match g.on with
+    | none => Step.stay
+    | some on => Step.on (fun s => (s.slot g.node).thing) fun
+      | .ok (.key _) => indexed c g.node on
+      | _ => .stay
+  prepare.seq <| Step.finds g.node do
     if last then found c g else Read.valueOf c g.node (← look (.thing g.node)) g.on
 
 /-- An update to a copy must propagate back to the property that supplied it. -/
-def needsWriteBack (c : Cx) (g : Seg) : Judge St Bool := do
-  if (← elementOf c g).isSome then return isWhole false (← look (.type g.node))
+def needsWriteBack (g : Seg) : Judge St Bool := do
+  if (← look (.element g.node)).isSome then return isWhole false (← look (.type g.node))
   let some f ← look (.found g.node) | return false
   return isWhole (isCopy f.source) f.type
 
-/-- The type that the index of `g` wants. -/
-def key (c : Cx) (on : UInt32) : Judge St (Option View) := do return some (← element c (← look (.type on)) on).key.unnamed
+/-- The type of an explicit index and the value read there. -/
+def key (n : UInt32) : Judge St (Option View) := do
+  let some e ← look (.element n) | .stop (.syntax n)
+  return some e.key.unnamed
 
-/-- The element `g`. -/
-def item (c : Cx) (n on index : UInt32) : Step :=
+def item (n index : UInt32) : Step :=
   Step.maybe n do
-    let e ← (element c (← look (.type on)) on).silent
+    let some e ← look (.element n) | .stop (.syntax n)
     let _ ← look (.type index)
     return some (e.type, {})
 
@@ -157,11 +128,11 @@ def fixed (x : LocalId) : Judge St (Option Out.Fixed) := do
 
 /-- Does this assignment replace the enclosing value too? -/
 def replaces (c : Cx) (g : Seg) (n : UInt32) (parent : Option Seg) : Judge St Bool := do
-  if let (some e, some on) := (← elementOf c g, g.on) then
+  if let (some e, some on) := (← look (.element g.node), g.on) then
     if ← isConst on then refuse c on .const
     match e.update with
-    | .inside => return ← parent.elim (pure false) (needsWriteBack c)
-    | .replace => return true
+    | .inside _ => return ← parent.elim (pure false) needsWriteBack
+    | .replace _ => return true
     | .readonly => refuse c n .string
   match ← look (.thing g.node) with
   | .local x =>
@@ -188,9 +159,9 @@ def replaces (c : Cx) (g : Seg) (n : UInt32) (parent : Option Seg) : Judge St Bo
 /-- The type that a value has to have to be assigned to `g`. If there is none, `chain` reports that at
 `n`. -/
 def wants (c : Cx) (g : Seg) (n : UInt32) : Judge St View := do
-  if let some e ← elementOf c g then return e.type
+  if let some e ← look (.element g.node) then return e.type
   if let .host _ _ (.prop t w ..) := ← look (.thing g.node) then return w.getD t
-  let some f ← (found c g).silent | .stop (.here (c.at_ n))
+  let some f ← look (.found g.node) | .stop (.here (c.at_ n))
   return f.type
 
 /-- Check each update from the last link back to the first writable owner. -/
@@ -255,10 +226,6 @@ def changes (n : UInt32) : Judge St Bool := return (← look (.callee n)).target
 def givesCopy (g : Seg) : Judge St Bool := do
   let some f ← look (.found g.node) | return false
   return isCopy f.source && Builtin.isPacked f.type.ty
-
-/-- Behind the call `n` of a method on `on`: nobody changes a constant (§3.5.5 point 1). -/
-def unchanged (c : Cx) (n on : UInt32) : Step := .report do
-  if ← isConst on then if ← changes n then refuse c on .const
 
 /-- Behind the call `n` of a method on `g`: a change of a copy needs a place to go back to. -/
 def back (c : Cx) (n : UInt32) (g : Seg) : Step := .report do

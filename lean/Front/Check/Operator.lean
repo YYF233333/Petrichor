@@ -533,20 +533,25 @@ def unaryOf (c : Cx) (n e : UInt32) (op : UnaryOp) (ss : List Shape) : Judge St 
 def unary (c : Cx) (n e : UInt32) (op : UnaryOp) : Step :=
   Step.parts n 0 [e] (unaryOf c n e op)
 
+/-- The item selected by a subscript, whether the expression reads or assigns it. -/
+def element (c : Cx) (base : UInt32) (t : View) : Judge St Element := do
+  if let some i := Builtin.index t.ty then
+    let view := match t with | .array v | .dict _ v => some v | _ => none
+    return { key := i.key, read := i.read, view
+             update := match i.write with | some put => .inside put | none => .readonly }
+  if let .builtin b := t then
+    if let some r := (← .fact (.builtin b)).index then
+      if let some read := Builtin.Host.item b r.ty then
+        let put : Form [.builtin b, int, r.ty] (.builtin b) :=
+          Builtin.of3 (Builtin.Host.row (Builtin.Host.named b "with_axis")) (.arg 0) (.arg 1) (.arg 2)
+        return { key := int, read, view := some r, update := .replace put }
+  .refuse (.notIterable t.ty .subscript) (c.at_ base)
+
 /-- What `base[index]` reads. -/
 def subscriptOf (c : Cx) (n base : UInt32) (ss : List Shape) : Judge St ((t : View) × Use ss t) := do
-      let [x, _] := ss | .stop (.syntax n)
-      let .val _ t _ := x | .stop (.syntax n)
-      let (k, view) : Option Candidate × Option View ← match Builtin.index t.ty with
-        | some i => pure (some { wants := _, gives := _, form := i.read }, match t with | .array v | .dict _ v => some v | _ => none)
-        | none => match t with
-          | .builtin b => do
-            let some r := (← .fact (.builtin b)).index | pure (none, none)
-            pure ((Builtin.Host.item b r.ty).map fun f => { wants := _, gives := _, form := f }, none)
-          | _ => pure (none, none)
-      match k with
-      | some k => whole c n ss k view
-      | none => .refuse (.notIterable t.ty .subscript) (c.at_ base)
+  let [.val _ t _, _] := ss | .stop (.syntax n)
+  let e ← element c base t
+  whole c n ss { wants := _, gives := _, form := e.read } e.view
 
 /-- `base[index]`, read. -/
 def subscript (c : Cx) (n base index : UInt32) : Step :=

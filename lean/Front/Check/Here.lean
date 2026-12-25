@@ -8,9 +8,6 @@ names speak of. For every name it asks for the declarations around the body agai
 type parameters and for the number of classes: of the questions of a body, about half. Here
 the same is worked out once (`here`), and `bareIn` looks a name up with it. That the two give
 the same is proved (`bareIn_same`).
-
-`here` rests on facts alone, which no repair changes. So a step that is made with it is the
-same step before and after one.
 -/
 
 namespace Check

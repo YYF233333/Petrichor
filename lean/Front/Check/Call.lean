@@ -93,13 +93,14 @@ def asks (spot : CoreK.Spot) (ts : List Ty) : List Builtin.Ask → Judge St Unit
 
 /-- The method `x` changes the container `t` that it is called on, as the engine describes it. The language
 gives them no method of its own that does. -/
-def changes (t : View) (x : NameId) : Judge St Bool := do
+def changes (t : View) (x : NameId) (method : Option Front.HostFunc) : Judge St Bool := do
   let kind : Option Builtin := match t with
     | .array _ | .builtin .bareArray => some .bareArray
     | .dict .. | .builtin .bareDict => some .bareDict
     | .builtin b => if b.elem?.isSome then some b else none
     | _ => none
   let some b := kind | return false
+  if let some f := method then return f.changes
   match ← .fact (.hostMember (.builtin b) x) with
   | some (_, .method f) => return f.changes
   | _ => return false
@@ -151,6 +152,14 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
   let given := args.length
   -- The name of what is called, and of a conversion its argument.
   let spot : CoreK.Spot := .name base
+  -- Argument checking depends on the signature even when the origin of the receiver is unknown.
+  let method (es : List Builtin.Entry) (of : View) (x : NameId) (f : Option Front.HostFunc) : Judge St Callee := do
+    let writes ← changes of x f
+    if writes then
+      if let some receiver := on then
+        if ← Judge.look (fun s : St => .ok ((s.slot receiver).trace.toOption.any (·.const))) then
+          .report ⟨.notWritable .const, .code (c.at_ receiver), []⟩
+    ofEntries c n spot es (some of.ty) given (changes := writes)
   let argOr : CoreK.Spot := (args.head?.map (.node ·.node)).getD (.node n)
   match t with
   | .decl d args =>
@@ -209,7 +218,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
         | .func .. => Builtin.onFunction of.ty name f
         | .signal () ps => Builtin.Host.onSeen _ _ (toRaw ps) (Builtin.Host.method b name f)
         | t => Builtin.Host.onContainer t b name f
-    ofEntries c n spot e.toList (some of.ty) given (changes := ← changes of x)
+    method e.toList of x (some f)
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
     | some on => do
@@ -220,7 +229,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
           return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
         if let .packedScene u := t then if x == Front.Word.instantiate then
           return { ← ofEntries c n spot [Builtin.instantiated u.ty] (some t.ty) (given - named) with setsMembers := true }
-        ofEntries c n spot (Builtin.methods t.ty x) (some t.ty) given (changes := ← changes t x)
+        method (Builtin.methods t.ty x) t x none
     | none =>
       if let some w := wrapOf x then
         if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
@@ -403,9 +412,8 @@ def among (c : Cx) (n : UInt32) (args : List UInt32) (es : List Builtin.Entry) :
   Step.parts n 0 args (choice c n (.node n) es none)
 
 /-- The operation that the call `n` is, on the value of the node `on` before the dot, or on `self`, and on the arguments. -/
-def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Judge St Chosen := do
-  let k ← look (.callee n)
-  let .oneOf es receiver := k.target | .stop (.syntax n)
+def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : Callee) (es : List Builtin.Entry)
+    (receiver : Receiver) : Judge St Chosen := do
   let first : Option Shape ← match receiver, on with
     | .unused, _ => pure none
     | _, some m => some <$> Step.shape m
@@ -426,19 +434,21 @@ def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Judg
 /-- Record the operation and the result once the arguments are known. `Some`, `Ok` and `Err` can wait
 for a target type. Where the callee has settled the signature, an error in an argument leaves the result known. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
-  (Step.chooses n 0 (chosen c n on args)).seq <| .record n do
-    let k ← look (.callee n)
-    match k.target with
-    | .wrap w =>
-      let e ← Step.shape ((args.head?.map (·.node)).getD n)
-      return .waits (match w with
-        | .some => .some n e
-        | .ok => .ok n e
-        | .err => .err n e)
-    | .bind =>
-      let ss ← (on.getD n :: args.map (·.node)).mapM Step.shape
-      return .val (← Bind.left c n (← look (.goal n)) ss)
-    | .oneOf .. => if k.waits then return .val (← look (.chosen n 0)).type else return .val k.result
-    | _ => return .val k.result
+  Step.on (fun s => (s.slot n).callee) fun
+    | .error r => .record n (.stop r)
+    | .ok k => match k.target with
+      | .wrap w => .record n do
+        let e ← Step.shape ((args.head?.map (·.node)).getD n)
+        return .waits (match w with
+          | .some => .some n e
+          | .ok => .ok n e
+          | .err => .err n e)
+      | .bind => .typed n do
+        let ss ← (on.getD n :: args.map (·.node)).mapM Step.shape
+        Bind.left c n (← look (.goal n)) ss
+      | .oneOf es receiver =>
+        (Step.chooses n 0 (chosen c n on args k es receiver)).seq <|
+          .typed n (if k.waits then return (← look (.chosen n 0)).type else pure k.result)
+      | _ => .typed n (pure k.result)
 
 end Check.Call

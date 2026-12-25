@@ -207,30 +207,26 @@ def leftLinks (b : Before) (x : Left) : List Link → Judge St Holder
       leftLinks next (← placeOf c next a ls.isEmpty) ls
   | .subscript l e :: ls => do
     if !((← look (.thing l.id)) matches .value) then noCode "type arguments" (c.at_ l.id)
-    let on ← look (.type b.node)
+    let some element ← look (.element l.id) | lost c l.id
     let at_ := c.at_ l.id
     let key ← taken c e.id (← expr c e)
     let some whole ← x.whole c b.node | lost c l.id
-    if whole.type ≠ on.ty then lost c l.id
+    if whole.type ≠ element.container then lost c l.id
     let next : Before := { node := l.id, from_ := .value b.node }
-    match Builtin.index on.ty with
-    | some i => do
-      let some write := i.write | lost c l.id
-      let (read, write) : Op × Op := ({ form := i.read }, { form := write })
+    let read : Op := { form := element.read }
+    match element.update with
+    | .inside put => do
+      let write : Op := { form := put }
       let item : Holder ← match provides whole, x with
         | .itself, _ => pure (.item at_ whole key read write)
         | .copy .., .holder h => pure (.copied h at_ key read write)
         | .copy .., _ => lost c l.id
         | .unknown what, _ => noCode what at_
       leftLinks next (.holder item) ls
-    | none => do
-      let .builtin t := on | lost c l.id
+    | .replace put => do
       let .holder h := x | noCode "a part of a value that no variable has" at_
-      let some r := (← .fact (.builtin t)).index | lost c l.id
-      let some read := Builtin.Host.item t r.ty | lost c l.id
-      let set : Form [.builtin t, .builtin .int, r.ty] (.builtin t) :=
-        Builtin.of3 (Builtin.Host.row (Builtin.Host.named t "with_axis")) (.arg 0) (.arg 1) (.arg 2)
-      leftLinks next (.holder (.part (← narrowed c b.node h) at_ [key] { form := read } { form := set })) ls
+      leftLinks next (.holder (.part (← narrowed c b.node h) at_ [key] read { form := put })) ls
+    | .readonly => lost c l.id
   | l :: _ => lost c l.id
 
 /-- What the left side `target` of an assignment comes to, and the node whose value it has. -/

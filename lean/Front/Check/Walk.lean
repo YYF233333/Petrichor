@@ -69,7 +69,7 @@ def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option
     | .named l x e => { node := e.id, literal := literal? e, partly := isPartly e, name := some (x.name, l.id) }
   if b.thing then
     Call.callee c l.id b.node b.on b.super l.damaged given ≫ args
-      ≫ Call.finish c l.id b.on given ≫ (match b.on, x with | some on, some _ => Place.unchanged c l.id on | _, _ => .stay)
+      ≫ Call.finish c l.id b.on given
       ≫ (match on, x with | some g, some _ => Place.back c l.id g | _, _ => .stay)
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ b.node))
 
@@ -160,8 +160,8 @@ where
     let last := gs.getLast?.getD {node := target.id}
     match Place.operator op with
     | none =>
-      c.valueFor e (.after left_ (some <$> Place.wants c last target.id)) value
-        ≫ left_ ≫ Place.store c target.id e gs root
+      -- Only the type check needs the target first. The checked statements evaluate the value first.
+      left_ ≫ c.valueFor e (some <$> Place.wants c last target.id) value ≫ Place.store c target.id e gs root
     | some op =>
       value ≫ left_ ≫ .want n (some <$> Place.wants c last target.id) ≫ Operator.binary c n last.node e op 0
         ≫ Place.result c n e ≫ Place.store c target.id n gs root
@@ -414,7 +414,7 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → (m : Option Typ
   | .subscript l e :: ls, _ =>
     let element (c : Cx) : Step :=
       if ls.any isCall then expr c e ≫ Operator.subscript c l.id b.node e.id
-      else c.valueFor e.id (Place.key c b.node) (expr c e) ≫ Place.item c l.id b.node e.id
+      else Place.indexed c l.id b.node ≫ c.valueFor e.id (Place.key l.id) (expr c e) ≫ Place.item l.id e.id
     (if b.thing then Brackets.step c l.id b.node [.ofArg Front.Word.preload e] element else .means l.id (pure .value) ≫ element c)
       ≫ (if ls.isEmpty then .stay else c.see l.id (some b.node))
       ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls

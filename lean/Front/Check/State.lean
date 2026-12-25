@@ -309,6 +309,8 @@ inductive Key where
   /-- The `i`-th operation of the node, in the order in which they run: those of `a + b - c` share one node. A subscript, a
   call and what has one operator have only the first. -/
   | chosen (n : UInt32) (i : Nat)
+  /-- Read and write operations for an indexed assignment. -/
+  | element (n : UInt32)
   /-- Of a name or a member that is a value: the type that it is read as, by what tests have shown of it. It stays
   when the place of the node wants another one (`type`). -/
   | read (n : UInt32)
@@ -350,6 +352,7 @@ abbrev Key.Val : Key → Type
   | .thing _ => Thing
   | .callee _ => Callee
   | .chosen .. => Chosen
+  | .element _ => Option Element
   | .found _ => Option Read.Found
   | .probe _ => Option Probe
   | .constant _ => Worth
@@ -361,25 +364,25 @@ abbrev Key.Val : Key → Type
 
 /-! ## The state -/
 
-structure Slot where
-  got    : Got
-  worth  : Known Worth
-  trace  : Known Trace
-  path   : Known (Option Path)
-  goal   : Known (Option View)
-  thing  : Known Thing
-  callee : Known Callee
-  read   : Known View
-  outcome : Known (Bool × Bool)
-  chosen : Array (Known Chosen)
-  found  : Known (Option Read.Found)
-  probe  : Known (Option Probe)
-
 /-- Until a node has been checked it has no value. The file number stands for no file. -/
 def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
-/-- A place wants nothing until it says so, and a value has no trace. -/
-instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), unset, .ok {}, .ok none, .ok none, unset, unset, unset, unset, #[], unset, unset⟩⟩
+structure Slot where
+  got    : Got := .no (.syntax 0xFFFFFFFF)
+  worth  : Known Worth := unset
+  trace  : Known Trace := .ok {}
+  path   : Known (Option Path) := .ok none
+  goal   : Known (Option View) := .ok none
+  thing  : Known Thing := unset
+  callee : Known Callee := unset
+  read   : Known View := unset
+  outcome : Known (Bool × Bool) := unset
+  chosen : Array (Known Chosen) := #[]
+  found  : Known (Option Read.Found) := unset
+  probe  : Known (Option Probe) := unset
+  element : Known (Option Element) := .ok none
+
+instance : Inhabited Slot := ⟨{}⟩
 
 structure Local where
   decl     : LocalDecl
@@ -456,6 +459,7 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .thing n => (s.slot n).thing
   | .callee n => (s.slot n).callee
   | .chosen n i => (s.slot n).chosen.getD i unset
+  | .element n => (s.slot n).element
   | .found n => (s.slot n).found
   | .probe n => (s.slot n).probe
   | .read n => (s.slot n).read
