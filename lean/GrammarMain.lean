@@ -1,5 +1,5 @@
 import Grammar.File
-import Front.TreeDecode
+import Front.Build.Project.Number
 
 /-!
 Reads files by chapter 1 of the spec (`Grammar.read`).
@@ -23,46 +23,6 @@ of a parser that counts these.
 -/
 
 open Syntax SyntaxKinds Grammar
-
-/-! ## Numbers for the nodes, in preorder -/
-
-mutual
-
-def number : Raw → UInt32 → Raw × UInt32
-  | .slots kind form loc attrs data a b c d e, id =>
-    let (a, next) := numberSlot a (id + 1)
-    let (b, next) := numberSlot b next
-    let (c, next) := numberSlot c next
-    let (d, next) := numberSlot d next
-    let (e, next) := numberSlot e next
-    (.slots kind form { loc with id } attrs data a b c d e, next)
-  | .list kind form loc attrs data items, id =>
-    let (items, next) := numberItems items (id + 1)
-    (.list kind form { loc with id } attrs data items, next)
-  | .chain loc first rest, id =>
-    let (first, next) := number first (id + 1)
-    let (rest, next) := numberOperands rest next
-    (.chain { loc with id } first rest, next)
-
-def numberSlot : Option Raw → UInt32 → Option Raw × UInt32
-  | none, id => (none, id)
-  | some part, id => let (part, next) := number part id; (some part, next)
-
-def numberItems : List Raw → UInt32 → List Raw × UInt32
-  | [], id => ([], id)
-  | item :: rest, id =>
-    let (item, next) := number item id
-    let (rest, next) := numberItems rest next
-    (item :: rest, next)
-
-def numberOperands : List (BinaryOp × Raw) → UInt32 → List (BinaryOp × Raw) × UInt32
-  | [], id => ([], id)
-  | (op, operand) :: rest, id =>
-    let (operand, next) := number operand id
-    let (rest, next) := numberOperands rest next
-    ((op, operand) :: rest, next)
-
-end
 
 /-! ## A tree as text -/
 
@@ -167,7 +127,7 @@ def readFile (bytes : ByteArray) : Except String (Source × Raw) :=
   match Grammar.read bytes with
   | .error no => .error s!"! {no.place} {lineOf bytes no.place} {no.clause} {no.what}"
   | .ok source =>
-    let (root, _) := number source.root.raw 0
+    let root := source.root.raw.alone
     if (root.check true 0).isNone || !root.nodes.all isWhole then .error "! the tree breaks a condition of Front.Tree" else .ok (source, root)
 
 def paths (list : Option String) : IO (List String) := do

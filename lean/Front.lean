@@ -82,3 +82,5 @@ import Front.Check.Proof.Names
 import Front.Check.Scene
 import Front.Check.Decl.Tables
 import Front.Check.Decl.Items
+import Front.Work
+import Front.Build

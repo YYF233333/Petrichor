@@ -352,7 +352,9 @@ where
 
 /-- Outside every class (§2.3 point 3). -/
 def global (n : NameId) : J σ (Option Thing) := do
-  match ← .fact (.global n) with
+  let meanings ← .fact (.global n)
+  if let some d := Front.disputed meanings then .stop (.item (.legal d))
+  match meanings with
   | [] =>
     -- As a value, a function of the language is a name like any other (§2.3 point 3).
     if n < Front.hiddenWords then return some (.language n)

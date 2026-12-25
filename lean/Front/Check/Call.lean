@@ -209,7 +209,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
         if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
         return { target := .wrap w, params := [.void], least := 1, result := .void, waits := true }
       if x = Front.Word.preload then ofEntries c n spot (← Engine.preload c args).toList none given
-      else ofEntries c n spot (Builtin.called x given (← Engine.aroundCalled x args)) none given (x = Front.Word.len)
+      else ofEntries c n spot (Builtin.called x given (← Engine.aroundCalled c x args)) none given (x = Front.Word.len)
   | .host _ _ (.method _) => missing c n "engine"
   | _ => value
 where

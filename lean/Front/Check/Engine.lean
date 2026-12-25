@@ -84,9 +84,26 @@ def classOfFile : Resource → Ty
   | .script c | .scene (some c) => .cls c []
   | _ => nodeTy
 
+/-- Nobody has supplied what the code at `at_` rests on (`Front.Resource.unsupplied`). -/
+def unsupplied {α : Type} (what : String) (at_ : Place) : J σ α := .refuse (.internal what) at_
+
+/-- What the scenes say of a path (`Fact.nodes`). -/
+def nodesAt (at_ : Place) (c : ClassRef) (path : String) : J σ Nodes := do
+  let ns ← .fact (.nodes c path)
+  if ns = .unsupplied then unsupplied "the paths of nodes" at_
+  return ns
+
+/-- The file at a path (`Fact.resource`). -/
+def fileAt (at_ : Place) (within : Option UInt32) (path : String) : J σ Resource := do
+  let file ← .fact (.resource within path)
+  if file = .unsupplied then unsupplied "files that are no scripts" at_
+  return file
+
 /-- The autoload with the global name `name`. -/
-def autoloadAt (name : String) : J σ (Option Ty) := do
-  return ((← .fact .autoloads).find? fun a => a.global && a.name == name).map fun a => classOfFile a.resource
+def autoloadAt (at_ : Place) (name : String) : J σ (Option Ty) := do
+  let all ← .fact .autoloads
+  if all.any (·.resource == .unsupplied) then unsupplied "autoloads" at_
+  return (all.find? fun a => a.global && a.name == name).map fun a => classOfFile a.resource
 
 /-- The scenes that lack a node, each by its root. -/
 def lacking (ns : Nodes) : List Stand := ns.missing.map fun f => .saved f (.object 0)
@@ -95,7 +112,7 @@ def lacking (ns : Nodes) : List Stand := ns.missing.map fun f => .saved f (.obje
 `want`: what its place asks for. `maybe`: it may be missing (`get_node_or_null`). -/
 def fromSelf (Δ : Env) (at_ : Place) (of : View) (path : String) (maybe : Bool) (want : Option Ty) : J σ Ty := do
   let some (d, _) := scriptOf of | return want.getD nodeTy
-  let ns ← .fact (.nodes (.script d) path)
+  let ns ← nodesAt at_ (.script d) path
   if !ns.missing.isEmpty then
     if !maybe then
       -- Of a node that is nowhere there is no type either.
@@ -112,9 +129,9 @@ def fromSelf (Δ : Env) (at_ : Place) (of : View) (path : String) (maybe : Bool)
 
 /-- The same from another object, whose static type is `of`: only what all places that are known
 agree on, and nothing is asked of the places. -/
-def fromOther (of : View) (path : String) : J σ Ty := do
+def fromOther (at_ : Place) (of : View) (path : String) : J σ Ty := do
   let .cls c@(.script _) _ := of | return nodeTy
-  match (← .fact (.nodes c path)).hits.map typeOfClass with
+  match (← nodesAt at_ c path).hits.map typeOfClass with
   | [] => return nodeTy
   | t :: ts => return if ts.all (· == t) then t else nodeTy
 
@@ -146,15 +163,15 @@ def nodeAt (c : Cx) (at_ : Place) (of : View) (from_ : Option String) (path : Op
   | .parent => if maybe then return nodeTy else return (← relative .parent of).getD nodeTy
   | .far => return nodeTy
   | .root x =>
-    let some t ← autoloadAt x | return nodeTy
+    let some t ← autoloadAt at_ x | return nodeTy
     let name ← .fact (.name x)
     if ← means c name then .report ⟨.rootPath name, .code at_, [.autoload name]⟩
     return t
   | .near => match from_ with
     | some "" => fromSelf c.Δ at_ of path maybe (asked goal)
     -- `$Head.get_node("Cam")` is `$Head/Cam`, but for a path that begins anew.
-    | some base => if (goes base) = .near then fromSelf c.Δ at_ c.view (base ++ "/" ++ path) maybe (asked goal) else fromOther of path
-    | none => fromOther of path
+    | some base => if (goes base) = .near then fromSelf c.Δ at_ c.view (base ++ "/" ++ path) maybe (asked goal) else fromOther at_ of path
+    | none => fromOther at_ of path
 
 /-- `$Path` and `%Unique`, which are `self.get_node(...)`. -/
 def written (c : Cx) (n : UInt32) (path : Option String) : Judge St View := do
@@ -204,15 +221,16 @@ def preload (c : Cx) (args : List Arg) : Judge St (Option Builtin.Entry) := do
   let [a] := args | return some (.plain [Builtin.string] resourceTy (Builtin.preloaded _ ""))
   let some path := a.text | Check.unwritten "constants" (c.at_ a.node)
   let file := c.site.decl.file
-  let some t := held (← .fact (.resource (some file) path)) | .refuse (.noFile path) (c.at_ a.node)
+  let some t := held (← fileAt (c.at_ a.node) (some file) path) | .refuse (.noFile path) (c.at_ a.node)
   return some (.plain [Builtin.string] t (Builtin.preloaded t (absolute (← .fact (.path file)) path)))
 
 /-- What the project says of the call of the function `x` of the language: what the file at a
 literal path is for `load`. It is looked for when the call runs, so it can still be missing. -/
-def aroundCalled (x : NameId) (args : List Arg) : Judge St Builtin.Around := do
+def aroundCalled (c : Cx) (x : NameId) (args : List Arg) : Judge St Builtin.Around := do
   if x != Front.Word.load then return {}
-  let some path := args.head?.bind Arg.text | return {}
-  return { wanted := held (← .fact (.resource none path)) }
+  let a :: _ := args | return {}
+  let some path := a.text | return {}
+  return { wanted := held (← fileAt (c.at_ a.node) none path) }
 
 /-- The class with this global name, if a `t` can be one. -/
 def classNamed (name : String) (t : Ty) : Judge St (Option Ty) := do

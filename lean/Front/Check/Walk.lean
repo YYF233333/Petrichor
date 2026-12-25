@@ -118,7 +118,9 @@ end
 /-- §2.3 point 5: `preload("path")` of a script, with something behind it, is the name of its class
 at the node `n`. `named` goes on from there, and `other` is the way for every other file. -/
 def ofScript (c : Cx) (path : String) (n : UInt32) (named other : Step) : Step :=
-  .byFact (.resource (some c.site.decl.file) path) fun
+  .byFact (.resource (some c.site.decl.file) path) fun file =>
+    -- Then `Engine.preload` says what the compiler lacks.
+    if file = .unsupplied then other else match file with
     | .script k => Step.means n (return .type (← ofFacts (·.classNamed k) fun _ _ f => Front.classNamed_same f k)) ≫ named
     | _ => other
 

@@ -474,5 +474,6 @@ def ofWhy (p : Piece) (under : Option DeclId) (at_ : UInt32) : Front.DeclView.Wh
   | .void => ⟨.voidPlace, .code ⟨p, .node at_⟩, []⟩
   | .notArray t => ⟨.mismatch t (.builtin .bareArray), .code ⟨p, .node at_⟩, []⟩
   | .noFile path => ⟨.noFile path, .code ⟨p, .node at_⟩, []⟩
+  | .unsupplied => ⟨.internal "files that are no scripts", .code ⟨p, .node at_⟩, []⟩
 
 end Out

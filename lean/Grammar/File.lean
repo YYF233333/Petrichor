@@ -94,7 +94,7 @@ def namesOf (words : List Word) : Array String × Std.HashMap String NameId :=
         else (names.push text, numbers.insert text names.size.toUInt32)
     | _ => (names, numbers)
 
-/-- What a source is: its tree, its words and its names, by their numbers in the tree. -/
+/-- What a source is: its tree, its words, and its names, each once, by where they first stand. -/
 structure Source where
   root : Root
   words : Array Word
@@ -103,11 +103,9 @@ structure Source where
   firsts : Array UInt32
   stops : Array UInt32
 
-/-- The syntax of the language. A source that is none is refused at the first word up to which no
-source can begin. -/
-def read (bytes : ByteArray) : Except Refusal Source := do
-  let { words, last, refusal } := wordsOf bytes
-  let (names, numbers) := namesOf words
+/-- What the words `found` are, with the numbers that `numbers` has for their names. -/
+def sourceOf (found : Words) (names : Array String) (numbers : Std.HashMap String NameId) : Except Refusal Source := do
+  let { words, last, refusal } := found
   let (here, behind) := match words with
     | [] => (last, [])
     | first :: more => (first, more ++ [last])
@@ -120,5 +118,18 @@ def read (bytes : ByteArray) : Except Refusal Source := do
     return { root := .file ⟨0, 0, size.toUInt32, false⟩ items, words := (words ++ [last]).toArray, names, firsts := left.firsts.reverse.toArray
              -- Every number is one of the nodes, so none is out of bounds.
              stops := left.stops.foldl (fun all (id, stop) => all.setIfInBounds id.toNat stop) (.replicate left.firsts.length size.toUInt32) }
+
+/-- The syntax of the language. A source that is none is refused at the first word up to which no
+source can begin. In the tree a name has the number of its place in `Source.names`. -/
+def read (bytes : ByteArray) : Except Refusal Source :=
+  let found := wordsOf bytes
+  let (names, numbers) := namesOf found.words
+  sourceOf found names numbers
+
+/-- The same, with the number that `number` has for each name, as for a project of several files. -/
+def readNamed (number : String → NameId) (bytes : ByteArray) : Except Refusal Source :=
+  let found := wordsOf bytes
+  let names := (namesOf found.words).1
+  sourceOf found names (names.foldl (fun all name => all.insert name (number name)) {})
 
 end Grammar

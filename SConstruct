@@ -238,7 +238,7 @@ def generate_prims(target, source, env):
     try:
         lake_run("-q", "build", "Ops", "ops-gen")
         lake_run("exe", "ops-gen", os.path.abspath(rows), os.path.abspath(vectors), os.path.abspath(kernel))
-        lake_run("env", "lean", "-M1200", os.path.abspath(kernel))
+        lake_run("env", "lean", "-M3000", os.path.abspath(kernel))
         emitted = lake_run("query", "+Ops.Prims:c").strip().splitlines()[-1]
         include = os.path.join(lake_run("env", "lean", "--print-prefix").strip(), "include", "lean")
     except subprocess.CalledProcessError as error:
@@ -431,9 +431,11 @@ if {"library", "lean_library"} & set(COMMAND_LINE_TARGETS):
         lean_library.build_library(target, str(admit_runtime[0]), toolchain, shutil.which("lake"), lean_prefix(), modules, GetOption("num_jobs"))
 
     admit_runtime = env.Command("build/admit/" + platform + "/libleanrt.a", [File("src/admit/lean_library.py"), File("src/admit/runtime_start.cpp"), File("lean/lean-toolchain")], admit_action(build_admit_runtime, "Building Lean's runtime from source"))
+    # Front.Build.Emit.Rows takes in two files by include_str. Of these library.e has its hash in
+    # the generated Library.lean (src/fresh.py), and rows.txt stands here itself.
     admit_library = env.Command(
         "tests/exec/project/bin/" + admit_name,
-        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0], lean_kinds[0], lean_words[1], lean_words[2], lean_rows[0]]] + [File(f) for f in admit_lean_files(["lean"])],
+        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", "src/library/rows.txt", lean_gen[0], lean_kinds[0], lean_words[1], lean_words[2], lean_rows[0]]] + [File(f) for f in admit_lean_files(["lean"])],
         admit_action(build_admit_library, "Linking $TARGET"),
     )
     env.SideEffect(lake_runs, admit_runtime + admit_library)

@@ -105,11 +105,10 @@ def params_2_3_6 (d : DeclId) (h : Head) : J σ Unit :=
     | some q => .refuse (.duplicate n) (nameIn d p.loc.id) [.code (nameIn d q.loc.id)]
     | none => return
 
-/-- §2.3.2: each name once among what a signal gives and the parameters of a method without a body. Of a
-function with one, the parameters are names of that body, whose check compares them. -/
-def args_2_3_2 (d : DeclId) (e : Decl) (h : Head) : J σ Unit :=
-  let names := if e.body then [] else
-    h.params.filterMap (fun p => p.name.map fun n => (n.name, p.loc.id)) ++ h.fields.map fun f => (f.name.name, f.loc.id)
+/-- §2.3.2: each name once among what a signal gives and the parameters of a function. That a local of the
+body does not have the name of a parameter, the check of the body sees (`Cx.fresh`). -/
+def args_2_3_2 (d : DeclId) (h : Head) : J σ Unit :=
+  let names := h.params.filterMap (fun p => p.name.map fun n => (n.name, p.loc.id)) ++ h.fields.map fun f => (f.name.name, f.loc.id)
   .each <| names.zipIdx.map fun ((n, at_), i) =>
     match (names.take i).find? (·.1 == n) with
     | some (_, first) => .refuse (.duplicate n) (nameIn d at_) [.code (nameIn d first)]

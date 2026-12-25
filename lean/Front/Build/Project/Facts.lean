@@ -1,0 +1,203 @@
+import Front.Build.Contract
+import Front.Build.Project.Outline
+import Front.Check.Engine
+
+/-
+What the view of a project answers about its files (`Front.Fact`). About its scripts only this
+module does, from their trees. About the engine the host does, whose numbers the names have.
+
+Files have the numbers of `Front.Build.Snapshot`, so an answer with an order goes by the paths
+and never by these.
+-/
+
+namespace Front.Build
+open Types Syntax SyntaxKinds
+
+/-! ## A file -/
+
+/-- What could be read of a source. -/
+inductive Text where
+  | read (words : Array Grammar.Word) (nodes : Array Raw)
+  | refused (why : Grammar.Refusal)
+  /-- A mistake of the compiler: its tree is none that the checks take. -/
+  | odd
+
+structure Script where
+  id    : UInt32
+  path  : String
+  bytes : ByteArray
+  /-- The byte with which each line begins. -/
+  lines : Array Nat
+  text  : Text
+  /-- Its class first. -/
+  made  : List Made
+
+/-- The class of a file that could not be read. What the project has under a name or as a member can be in there
+(`Decl.skipped`). -/
+def unread (id : UInt32) : Made where
+  id := ⟨id, 0⟩
+  decl := { kind := .cls, parent := none, name := none, skipped := true }
+  head := {}
+  node := 0
+  bodies := []
+  related := []
+
+def scriptOf (number : String → NameId) (id : UInt32) (source : Source) : Script :=
+  let lines := (source.bytes.data.foldl (init := (#[0], 1)) fun (lines, next) b =>
+    (if b == 10 then lines.push next else lines, next + 1)).1
+  let of (text : Text) (made : List Made) : Script := { id, path := source.path, bytes := source.bytes, lines, text, made }
+  match Grammar.readNamed number source.bytes with
+  | .error why => of (.refused why) [unread id]
+  | .ok found =>
+    let root := found.root.raw.alone
+    let alone := ("warning_ignore" :: Grammar.regions ++ Grammar.exportGroups).map number
+    match root.check false 0, (foundIn id root).mapM (madeOf alone) with
+    | some _, some made => of (.read found.words root.nodes.toArray) made
+    | _, _ => of .odd [unread id]
+
+/-- The declarations of the language itself (§2.6.1), as src/compiler/outline/decl_facts.cpp has them. -/
+def prelude_ : String :=
+  "pub struct ConversionError:\n\tvar message: String\n\npub enum CancelReason { REQUESTED, OWNER_FREED, AWAITED_FREED }\n"
+
+/-! ## All of them -/
+
+structure Scripts where
+  host    : DeclView
+  /-- The prelude first, then those of the snapshot in their order. -/
+  all     : List Script
+  /-- By their numbers. -/
+  files   : Std.HashMap UInt32 Script
+  numbers : Std.HashMap String UInt32
+  made    : Std.HashMap DeclId Made
+  members : Std.HashMap DeclId (List DeclId)
+  named   : Std.HashMap (DeclId × NameId) (List DeclId)
+  /-- What the names outside every class mean in the project. -/
+  globals : Std.HashMap NameId (List DeclId)
+  counts  : Counts
+  /-- The first file, by its path, of which nobody knows the `class_name`. -/
+  headless : Option UInt32
+
+/-- `m` is one more under `k`, in front. -/
+def under {κ : Type} [BEq κ] [Hashable κ] (all : Std.HashMap κ (List DeclId)) (k : κ) (m : DeclId) : Std.HashMap κ (List DeclId) :=
+  all.insert k (m :: all.getD k [])
+
+/-- Where a name is one of a declaration: around it, and that of a case of an enum without a name also in the class. -/
+def scopesOf (made : Std.HashMap DeclId Made) (m : Made) : List DeclId :=
+  match m.decl.parent with
+  | none => []
+  | some p => p :: match made.get? p with
+    | some { decl := { kind := .enum_, name := none, parent := some c, .. }, .. } => [c]
+    | _ => []
+
+/-- The least power of two above `n` (`Front.Counts`). -/
+def above (n : Nat) : Nat := 2 ^ (n.log2 + 1)
+
+def scriptsOf (host : DeclView) (snapshot : Snapshot) : Scripts :=
+  let number (s : String) : NameId := host.fact (.name s)
+  let all := (({ path := "", bytes := prelude_.toUTF8 } : Source) :: snapshot.scripts).zipIdx.map fun (source, i) =>
+    scriptOf number i.toUInt32 source
+  -- The path of the prelude is the least.
+  let byPath := all.mergeSort fun a b => a.path ≤ b.path
+  let made := all.flatMap (·.made)
+  let of := made.foldl (init := {}) fun of m => of.insert m.id m
+  let globals := byPath.flatMap fun s =>
+    if s.id = 0 then s.made.filterMap fun m => if m.decl.parent = some ⟨0, 0⟩ then m.decl.name.map (·, m.id) else none
+    else s.made.head?.toList.filterMap fun m => m.decl.name.map (·, m.id)
+  let count (is : DeclKind → Bool) := above (made.countP fun m => is m.decl.kind)
+  { host, all, made := of
+    files := all.foldl (init := {}) fun files s => files.insert s.id s
+    numbers := all.foldl (init := {}) fun numbers s => numbers.insert s.path s.id
+    members := made.foldr (init := {}) fun m members => match m.decl.parent with
+      | some p => under members p m.id
+      | none => members
+    named := made.foldr (init := {}) fun m named => match m.decl.name with
+      | some n => (scopesOf of m).foldl (init := named) fun named d => under named (d, n) m.id
+      | none => named
+    globals := globals.foldr (init := {}) fun (n, d) globals => under globals n d
+    counts := { classes := count (· == .cls), datas := count fun k => k == .struct_ || k == .enum_ }
+    headless := (byPath.find? fun s => !(s.text matches .read ..)).map (·.id) }
+
+namespace Scripts
+variable (s : Scripts)
+
+/-- The script that a path in the file `within`, or in the project, leads to. -/
+def at_ (within : Option UInt32) (path : String) : Option UInt32 :=
+  s.numbers.get? (Check.Engine.absolute ((within.bind s.files.get?).elim "" (·.path)) path)
+
+/-- Nobody has supplied the scenes, nor what is in files that are no scripts. -/
+def fact : (f : Fact) → f.Ans
+  | .path file => (s.files.get? file).elim "" (·.path)
+  | .counts => s.counts
+  | .decl d => (s.made.get? d).map (·.decl)
+  | .members d => s.members.getD d []
+  | .named d n => s.named.getD (d, n) []
+  | .global n => (s.globals.getD n []).map .decl ++ s.host.fact (.global n)
+  | .hostClass (.script _) => none
+  | .hostNames (.script _) => []
+  | .hostMember (.cls (.script _)) _ => none
+  | .resource within path => match s.at_ within path with
+    | some file => .script (.script ⟨file, 0⟩)
+    | none => .unsupplied
+  | .nodes .. => .unsupplied
+  | .autoloads => [{ name := "", resource := .unsupplied, global := true }]
+  -- Only the check of a scene asks for these.
+  | .sharers .. => []
+  | .saved _ => none
+  | .headless => s.headless
+  | f => s.host.fact f
+
+/-! ## Places -/
+
+/-- The node of a file that a spot of a piece is at, and which word of it. -/
+def word (nodes : Array Raw) (base : UInt32) (spot : CoreK.Spot) : Option UInt32 :=
+  let node (id : UInt32) : Option Raw := nodes[(base + id).toNat]?
+  match spot with
+  | .node id => (node id).map (·.loc.first)
+  | .name id => do
+    let r ← node id
+    let r := if r.kind = .file then ((linesOf r).find? (·.kind == .classNameClause)).getD r else r
+    return match r.data with
+      | .name (some n) => n.token
+      | _ => r.loc.first
+  | .operator id i => do
+    match ← node id with
+    -- An operator is behind the operand before it.
+    | .chain _ first rest => return (← (first :: rest.map (·.2))[i.toNat]?).loc.stop
+    | r => match r.kind with
+      | .assignStmt => return (← r.part Slot.Assign.target).loc.stop
+      | .typeTest => return (← r.part Slot.Typed.operand).loc.stop
+      | _ => return r.loc.first
+
+/-- Which of `starts`, from `low` on and before `high`, is the last one up to `place`. `n` halvings are enough. -/
+def lastUpTo (starts : Array Nat) (place : Nat) : (n low high : Nat) → Nat
+  | 0, low, _ => low
+  | n + 1, low, high =>
+    if high ≤ low + 1 then low else
+    let middle := (low + high) / 2
+    if (starts[middle]?).any (· ≤ place) then lastUpTo starts place n middle high else lastUpTo starts place n low middle
+
+/-- The line and the column of a byte. A character is one column, however many bytes it has. -/
+def positionOf (script : Script) (place : Nat) : Position :=
+  let line := lastUpTo script.lines place (script.lines.size.log2 + 1) 0 script.lines.size
+  let before := (script.bytes.extract ((script.lines[line]?).getD 0) place).data
+  { line := line.toUInt32 + 1, column := (before.countP (· &&& 0xC0 != 0x80)).toUInt32 + 1 }
+
+/-- `base` is the number of the node from which the ids of the piece count. -/
+def positionIn (script : Script) (spot : CoreK.Spot) (base : UInt32) : Option Position :=
+  match script.text with
+  | .read words nodes => do return positionOf script (← words[(← word nodes base spot).toNat]?).place
+  | _ => none
+
+def position (p : Out.Place) : Option Position := do
+  let (d, role) := match p.piece with
+    | .decl d => (d, none)
+    | .body b => (b.owner, some b.role)
+  let m ← s.made.get? d
+  let base ← match role with
+    | none => some m.node
+    | some role => (m.bodies.find? (·.role = role)).map (·.node)
+  positionIn (← s.files.get? d.file) p.spot base
+
+end Scripts
+
+end Front.Build

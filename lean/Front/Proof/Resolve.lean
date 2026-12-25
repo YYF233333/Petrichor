@@ -349,6 +349,8 @@ theorem globalMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {n : NameId} :
     MeaningOk v Δ (v.globalMeaning f n) := by
   intro x o hx
   unfold DeclView.globalMeaning at hx
+  split at hx
+  · simp at hx
   obtain ⟨g, hg, hx⟩ := List.exists_of_findSome?_eq_some hx
   have := ok.global n g hg
   split at hx
@@ -497,6 +499,8 @@ theorem resolve_ok (ok : FactsOk v) (nm : NamesOk v) (sc : Scope)
     all_goals cases h
   | .preload a p, x, h => by
     unfold DeclView.resolve at h
+    split at h
+    · cases h
     split at h
     · rename_i c hc; cases h; exact classNamed_ok ok (ok.resource _ _ _ hc)
     all_goals cases h

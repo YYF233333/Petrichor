@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "CompilerGoals", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "Grammar", "grammar"]
+defaultTargets = ["CoreK", "CoreE", "CompilerGoals", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "build-test", "syntax-check", "fit-test", "decl-test", "Grammar", "grammar"]
 
 [leanOptions]
 autoImplicit = false
@@ -143,6 +143,12 @@ name = "front-check"
 root = "FrontCheck"
 moreLeanArgs = ["-j1", "-M1200"]
 
+# Compiles scripts to artifacts without an engine.
+[[lean_exe]]
+name = "build-test"
+root = "BuildTest"
+moreLeanArgs = ["-j1", "-M1200"]
+
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the
 # C++ executor runs.
 [[lean_exe]]
@@ -264,8 +270,20 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "Front"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
+# Its module that takes in files by `include_str` (see MeaningRules below).
+[[input_file]]
+name = "library_rows"
+path = "../src/library/rows.txt"
+text = true
+
+[[lean_lib]]
+name = "FrontRows"
+roots = ["Front.Build.Emit.Rows"]
+needs = ["library_e", "library_rows"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
 # Chapter 1 of docs/spec as a function from the bytes of a file to the tree of
-# Front.Syntax, which nothing of the front end imports.
+# Front.Syntax. Of the front end only Front.Build imports it.
 [[lean_lib]]
 name = "Grammar"
 globs = ["Grammar.*"]

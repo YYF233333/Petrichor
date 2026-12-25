@@ -126,6 +126,16 @@ inductive Find where
   | statics
   deriving DecidableEq, Repr, Inhabited
 
+/-- The script's class that a name outside every class means, if it is also that of another one, of
+a class of the engine or of an autoload. That is an error at the `class_name` (§2.1.1 point 2), and no
+use tells which one it means. `legal` of the class fails for it and reports it (`Check.solveLegal`).
+A lookup names that item as its reason and does not ask for it, as it can still be to be worked
+out. The names of the prelude are the language's, whoever takes them. -/
+def disputed : List Global → Option DeclId
+  | .decl d :: others =>
+    if d.file != 0 && others.any (· matches .decl _ | .autoload _ | .host _) then some d else none
+  | _ => none
+
 /-- Type arguments put in. -/
 def Named.subst (σ : Subst Unit) : Named → Named
   | .type t => .type (t.subst σ)
@@ -245,6 +255,7 @@ def aroundMeaning (under : Option DeclId) (find : Find) (n : NameId) : List Decl
 /-- Outside every class: the project's names, then the engine's (§2.3). An
 autoload names a type as well as an object (§2.3). -/
 def globalMeaning (find : Find) (n : NameId) : Option Meaning :=
+  if let some d := disputed (v.fact (.global n)) then some (.failed (.item (.legal d))) else
   (v.fact (.global n)).findSome? fun
     | .decl d => some (.named (.decl d []) (some (.decl d)))
     | .autoload c =>
@@ -310,6 +321,8 @@ inductive Why where
   /-- The type after `...` is an array (§3.2.2). -/
   | notArray (is : Ty)
   | noFile (path : String)
+  /-- Nobody has supplied what is in the file (`Resource.unsupplied`): that is no error of the source. -/
+  | unsupplied
   deriving DecidableEq, Inhabited
 
 inductive Fail where
@@ -423,6 +436,7 @@ def resolve (sc : Scope) (find : Find) : Written → Res Named
     | some (.failed why) => .error (.quiet why)
     | none => .error (notFound find at_ (v.nowhere sc) (.undeclared n))
   | .preload at_ path =>
+    if v.fact (.resource (some sc.decl.file) path) = .unsupplied then .error (.error at_ .unsupplied) else
     match v.fact (.resource (some sc.decl.file) path) with
     | .script c => .ok (v.classNamed c)
     -- An error in a value too, so whoever uses the constant that has it knows why.
@@ -469,7 +483,9 @@ def symbol (sc : Scope) (find : Find) (w : Written) : Res (Option Out.Symbol) :=
   | .member at_ x n => do
     let t ← v.whole false at_ (← v.resolve sc find x)
     of (v.typeMeaning sc.under find t n)
-  | .preload _ path => match v.fact (.resource (some sc.decl.file) path) with
+  | .preload _ path =>
+    if v.fact (.resource (some sc.decl.file) path) = .unsupplied then .ok none else
+    match v.fact (.resource (some sc.decl.file) path) with
     | .script (.script d) => .ok (some (.file d.file))
     | _ => .ok none
   | _ => .ok none

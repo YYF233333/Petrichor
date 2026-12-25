@@ -1,6 +1,8 @@
 # SCons
 .sconsign*.dblite
 build/
+# Sources, which Windows takes for a folder of that name.
+!/lean/Front/Build/
 *.os
 *.obj
 compile_commands.json

@@ -366,6 +366,14 @@ structure Nodes where
   unknown : Bool
   deriving DecidableEq, Repr, Inhabited
 
+/-! A compiler that has only the scripts (`Front.Build`) says of the scenes and of all other files
+that nobody has supplied them, and not that nothing is there. It does so with the prelude, the file
+0: no path leads to it, and it is no scene. Whoever asks says that the compiler lacks it
+(`Check.Engine.unsupplied`). -/
+
+def Resource.unsupplied : Resource := .script (.script ⟨0, 0⟩)
+def Nodes.unsupplied : Nodes := { hits := [], missing := [0], unknown := true }
+
 /-- The members that a math value holds. The engine works out the others from
 them, such as `Rect2.end` and `Color.h`; `x`, `y` and `z` of a `Plane` are those of
 its `normal`. -/
@@ -466,7 +474,8 @@ structure Saved where
   role        : SavedRole
   deriving Inhabited
 
-/-- An autoload as `project.godot` lists it (§6.6.2). -/
+/-- An autoload as `project.godot` lists it (§6.6.2). If nobody has supplied the list, it has one
+whose `resource` says so. -/
 structure Autoload where
   name     : String
   resource : Resource

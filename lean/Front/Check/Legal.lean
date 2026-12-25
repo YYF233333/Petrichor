@@ -294,12 +294,13 @@ def notLegal (v : DeclView) (d : DeclId) (e : Decl) (h : Head) : List Reason :=
 
 /-- The call for `legal d` (`Front.Legal`). `wfEnv` and `wfTy` decide the answer. What they refuse
 has been reported at a type argument, or somewhere else for one of the reasons. If neither is so,
-the compiler is wrong, and says it. -/
+the compiler is wrong, and says it. It fails for a `class_name` that is taken too, as whoever uses
+that name rests on it (`Front.disputed`). -/
 def solveLegal (v : DeclView) (d : DeclId) (h : Head) : Answer (.legal d) :=
   match v.decl? d with
   | none => { ans := false, because := [.syntax d.file] }
   | some e =>
-    let (x, ds) := (Judge.once (heads d e h)).run v ()
+    let (x, ds) := (Judge.once (.each [taken_2_1_1_2 d e, heads d e h])).run v ()
     let because := (match x with | .error (.here _) | .ok _ => [] | .error r => [r]) ++ notLegal v d e h ++
       -- The file's own call reports it (`meanings_2_3_7`).
       (if e.kind == .cls && !v.faulty d e then (v.twoMeanings d (DeclView.writtenBase h.extends_)).toList else [])
