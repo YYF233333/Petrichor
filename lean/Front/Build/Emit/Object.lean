@@ -67,9 +67,13 @@ def native (at_ : Scope) (c : NameId) (v : Val) (is : Option Ty) (run : Val → 
   if counts then return { steps, code := enclosed (v.steps v.code), lent := v.lent }
   return v.behind steps
 
+def noAccessor {α : Type} (p : HostProp) : M α := do
+  stop s!"the property {(← read).externals.text p.name}, whose accessor the engine does not offer, is not supported yet"
+
 /-- The value of the property `p` of the object `on`, an `is` (`native`). -/
 def propertyOf (at_ : Scope) (on : Val) (p : HostProp) (is : Option Ty := none) : M Val := do
-  native at_ p.owner on is fun on => do perform (← property p false) [.cls (.engine p.owner) []] p.read [on]
+  let some get := p.getter (Γ := [.cls (.engine p.owner) []]) (.arg 0) | noAccessor p
+  native at_ p.owner on is fun on => form get [on]
 
 /-- `code`, if the binding of `on`, an object of `owner`, still holds (§4.2.2 point 2). -/
 def boundOn (owner : DeclId) (on code : CoreE.Expr) : M CoreE.Expr :=
@@ -107,8 +111,8 @@ def store (at_ : Scope) (on : Val) (x : Slot) (t : Ty) (v : Val) (is : Option Ty
     let (on, view) ← received at_ owner on
     return .scope "s" (view (← enter at_ (.slot d .set) [on, ← owned t v]))
   | .prop p =>
-    let some _ := p.write | stop "a property is written that nothing can write"
-    let set ← native at_ p.owner on is fun on => do perform (← property p true) [.cls (.engine p.owner) [], t] .void [on, v]
+    let some put := p.setter (Γ := [.cls (.engine p.owner) [], t]) (.arg 0) (.arg 1) | noAccessor p
+    let set ← native at_ p.owner on is fun on => form put [on, v]
     return .scope "s" (set.steps set.code)
 
 /-- The values `xs` for the parameters of `d`, as its entry takes them. Those that a call can leave out go together, with how

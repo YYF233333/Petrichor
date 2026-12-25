@@ -18,7 +18,7 @@ def Project.refused (p : Project) (f : File) (r : Refused) : List Problem :=
 /-- The bodies that have an interpretation and the diagnostics of all bodies of one file. -/
 structure FileBodies where
   file : File
-  bodies : List Body := []
+  bodies : List BodyResult := []
   failed : List Problem := []
   said : List Diag := []
 
@@ -39,7 +39,8 @@ def Project.checked (p : Project) (debug : Bool) (selected : FileBodies) (early 
   let problems := failed.filter (!among f.problems ·) ++ early ++ f.problems
   let problems := problems.filter (!among (problems.filter (!·.unsupported)) ·)
   let checked := if !problems.isEmpty then .error problems else .ok
-    { debug, cls := f.cls, inner := f.inner, classes := p.classes, bodies, uses := f.uses p.view bodies, loc := locOf p.view
+    { debug, cls := f.cls, inner := f.inner, classes := p.classes, bodies := bodies.map (·.toBody)
+      uses := f.uses p.view bodies, loc := locOf p.view
       line := fun at_ => (p.position at_).map (·.line) }
   (checked, heard p.view p.position p.span f.ignored (f.said ++ said) problems)
 

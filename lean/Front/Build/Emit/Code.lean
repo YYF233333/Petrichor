@@ -115,10 +115,7 @@ def exp (env : Locals) : Exp → M Val
     standing at_ do
       let (args, steps) ← given d args
       return { steps, code := .seq (← ready env.toScope owner) (← enter env.toScope (.func d) args) }
-  | .new at_ (.engine c) _ sets _ => standing at_ do
-    unless sets.isEmpty do stop "a new object of the engine with values for its properties is not supported yet"
-    return { code := .op (.ask (← newEngine c)) [] (← here) }
-  | .new at_ (.script c) args sets _ => do
+  | .new at_ c args sets _ => do
     let args ← exps env args
     let (values, more) ← settings env sets
     standing at_ do
@@ -170,20 +167,6 @@ def kept (env : Locals) (e : Exp) : M CoreE.Expr := return enclosed (← valued 
 
 /-! ## Statements -/
 
-mutual
-
-def assigned : Stm → List VarId
-  | .set x _ => [x]
-  | .block body | .while_ _ _ body => assignedAll body
-  | .if_ _ _ yes no => assignedAll yes ++ assignedAll no
-  | _ => []
-
-def assignedAll : List Stm → List VarId
-  | [] => []
-  | s :: ss => assigned s ++ assignedAll ss
-
-end
-
 /-- What statements do. -/
 inductive Part where
   /-- Nothing gets behind them. -/
@@ -216,7 +199,7 @@ def Part.ending (p : Part) (last : Locals → M CoreE.Expr) : M CoreE.Expr := do
 abbrev Changed := VarId × Var
 
 def changedBy (types : List Var) (env : Locals) (ss : List Stm) : M (List Changed) :=
-  ((assignedAll ss).eraseDups.filter fun x => env.vars.any (·.1 == x)).mapM fun x => do
+  ((setsIn ss).eraseDups.filter fun x => env.vars.any (·.1 == x)).mapM fun x => do
     let some v := types[x]? | stop "a local is assigned that is not declared"
     return (x, v)
 

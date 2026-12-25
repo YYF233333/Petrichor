@@ -84,7 +84,7 @@ def ofHead (d : DeclId) (h : Head) : List DeclId :=
 end Uses
 
 /-- The classes and interfaces of other files that `f` goes by, whose code is `bodies`, each once. -/
-def File.uses (v : DeclView) (f : File) (bodies : List Body) : List DeclId :=
+def File.uses (v : DeclView) (f : File) (bodies : List BodyResult) : List DeclId :=
   let heads := f.heads.flatMap fun (d, h) => Uses.ofHead v d h
   let related := f.related.flatMap fun t => Uses.ofWritten v { decl := f.cls.decl } .types (.ofType t)
   -- What these are worth is in the rows of the class (`Class.properties`).

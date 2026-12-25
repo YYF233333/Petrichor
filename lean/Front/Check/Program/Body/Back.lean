@@ -48,24 +48,17 @@ def operands? (Γ : List Ty) : (i : Nat) → (ts : List Ty) → Option (Forms Γ
 /-- The operation `o` on what the property `p` gives of an object, which stands in the place of the first operand. Behind it
 the property gets the changed value, and what comes out is what `o` gives. None if the property cannot be read and written so. -/
 def throughCopy (p : HostProp) (o : Op) : Option Op := do
-  let { wants := t :: ts, gives, form := change } := o | none
-  let (get, set) := (← p.get, ← p.set)
-  if p.read ≠ t || p.write ≠ some t then none
-  let owner : Ty := .cls (.engine p.owner) []
-  -- The engine reaches some properties by a number.
-  let read {Γ : List Ty} (on : Form Γ owner) : Form Γ t := match p.index with
-    | none => Builtin.of1 (Builtin.Host.row (Builtin.Host.call p.owner get)) on
-    | some i => Builtin.of2 (Builtin.Host.row (Builtin.Host.call p.owner get)) on (.int i.toInt64)
-  let write {Γ : List Ty} (on : Form Γ owner) (v : Form Γ t) : Form Γ .void := match p.index with
-    | none => Builtin.of2 (Builtin.Host.row (Builtin.Host.call p.owner set)) on v
-    | some i => Builtin.of3 (Builtin.Host.row (Builtin.Host.call p.owner set)) on (.int i.toInt64) v
-  -- Behind the operands stands the copy, and then what the change gives.
-  let Γ := owner :: ts
-  let at_ := Γ.length
-  let changed : Form (Γ ++ [t]) gives := .on (.cons (← operand? _ at_ t) (← operands? _ 1 ts)) change
-  let copy := read (← operand? Γ 0 owner)
-  if gives = .void then return { form := .keep copy (.seq changed (write (← operand? _ 0 owner) (← operand? _ at_ t))) }
-  return { form := .keep copy (.keep changed (.seq (write (← operand? _ 0 owner) (← operand? _ at_ t)) (← operand? _ (at_ + 1) gives))) }
+  let { wants := t :: ts, gives, form := change, method } := o | none
+  if h : p.read = t then
+    let owner : Ty := .cls (.engine p.owner) []
+    -- Behind the operands stands the copy, and then what the change gives.
+    let Γ := owner :: ts
+    let at_ := Γ.length
+    let copy : Form Γ t := h ▸ (← p.getter (Γ := Γ) (.arg 0))
+    let changed : Form (Γ ++ [t]) gives := .on (.cons (← operand? _ at_ t) (← operands? _ 1 ts)) change
+    let put ← p.setter (Γ := Γ ++ [t] ++ [gives]) (← operand? _ 0 owner) (← operand? _ at_ t)
+    return { method, form := .keep copy (.keep changed (.seq put (← operand? _ (at_ + 1) gives))) }
+  else none
 
 /-- The object `on` as one of the engine's class that has the property `p`, at the place where that is read. `self` is an `own`. -/
 def ownerOf (own : Ty) (at_ : Out.Place) (on : Recv) (p : HostProp) : Exp :=

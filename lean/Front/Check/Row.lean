@@ -34,4 +34,19 @@ def makeNone : Row [] (.option t) := ⟨`None⟩
 def makeOk : Row [a] (.result a e) := ⟨`Ok⟩
 def makeErr : Row [e] (.result a e) := ⟨`Err⟩
 
+namespace Builtin.Host
+
+/-- How many items `v[i]` can reach. -/
+def items : Builtin → Option Nat
+  | .vector2 | .vector2i => some 2
+  | .vector3 | .vector3i | .transform2D | .basis => some 3
+  | .vector4 | .vector4i | .quaternion | .color | .transform3D | .projection => some 4
+  | _ => none
+
+def isObject (t : Ty) : Bool := t matches .cls .. | .iface .. | .packedScene _
+
+def call (c m : NameId) : Lean.Name := .num (.num `engine.call c.toNat) m.toNat
+
+end Builtin.Host
+
 end Check

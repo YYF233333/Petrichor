@@ -255,7 +255,7 @@ def counted (k : Callee) (args : List Given) (damaged : Bool) : Judge St Callee 
     return { k with sets := ← setting k.result names [] }
 where
   /-- The members of a new `t` with these names, and what goes there. -/
-  setting (t : View) : List (NameId × UInt32) → List NameId → Judge St (List (NameId × View))
+  setting (t : View) : List (NameId × UInt32) → List NameId → Judge St (List (NameId × Setting))
     | [], _ => pure []
     | (x, at_) :: xs, seen => do
       if seen.contains x then .refuse (.duplicate x) ⟨c.site.piece, .name at_⟩

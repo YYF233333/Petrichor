@@ -25,7 +25,7 @@ def namedTree (l : Loc) (d : DeclId) (e : Decl) (x : NameId) (set : Bool) (f : I
 
 /-- Those of a file, or why there is no code for one. No source has these steps, so all that is said of them stands at the name
 behind the `=`. Whether the function can be an accessor at all, the check of the declaration has said. -/
-def File.named (v : DeclView) (f : File) : List (Except Refused Body) :=
+def File.named (v : DeclView) (f : File) : List (Except Refused BodyResult) :=
   f.heads.flatMap fun (d, h) => h.accessors.filterMap fun
     | .named l set f => do
       let e ← v.decl? d

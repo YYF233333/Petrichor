@@ -214,13 +214,6 @@ def unary (op : UnaryOp) (t : Builtin) (result : Ty) : Option Entry :=
 def member (t : Builtin) (name : String) (type : Ty) : Form [.builtin t] type :=
   of1 (row (named t name)) (.arg 0)
 
-/-- How many items `v[i]` can reach. -/
-def items : Builtin → Option Nat
-  | .vector2 | .vector2i => some 2
-  | .vector3 | .vector3i | .transform2D | .basis => some 3
-  | .vector4 | .vector4i | .quaternion | .color | .transform3D | .projection => some 4
-  | _ => none
-
 def item (t : Builtin) (type : Ty) : Option (Form [.builtin t, int] type) :=
   (items t).map fun _ => of2 (row (named t "axis")) (.arg 0) (.arg 1)
 
@@ -229,9 +222,6 @@ def constant (t : Builtin) (name : String) (type : Ty) : Form [] type := .row (r
 
 /-! ## Classes -/
 
-def isObject (t : Ty) : Bool := t matches .cls .. | .iface .. | .packedScene _
-
-def call (c m : NameId) : Lean.Name := .num (.num `engine.call c.toNat) m.toNat
 /-- What methods.txt says of single methods of `Object` and `WeakRef` (§6.2, §6.3.2, §2.6.1). -/
 def special (c m : NameId) : Option Entry :=
   let name : Ty := .builtin .stringName

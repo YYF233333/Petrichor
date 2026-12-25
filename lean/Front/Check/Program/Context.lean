@@ -7,6 +7,20 @@ import Front.Input
 namespace Front.Check.Program
 open Types
 
+/-- Only the code and its local variables cross into emission. -/
+structure BodyResult extends Body where
+  /-- The classes and interfaces that it goes by, also where nothing in `code` is of them (`Uses.ofBody`). -/
+  uses : List DeclId
+  /-- The warnings and hints of its check. -/
+  said : List Out.Diag := []
+
+/-- A property of the engine that can be reached by its methods. -/
+def hostProperty (v : DeclView) (owner name : NameId) : HostMember → Option HostProp
+  | .prop read write get set index _ =>
+    let visible (m : NameId) := !(v.text m).startsWith "_"
+    some { owner, name, read := read.ty, write := write.map TyN.ty, get := get.filter visible, set := set.filter visible, index }
+  | _ => none
+
 /-- The value that a variable of the type `t` has without one that is written, a local as well as one of a class
 (§2.2.3). None where the compiler has no code for it yet. The code stands at `at_`. -/
 def defaultOf (at_ : Out.Place) (t : Ty) : Option Exp :=

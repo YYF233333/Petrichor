@@ -246,20 +246,6 @@ def singleton (c : NameId) : M UInt32 := do
 /-- The object that the autoload `x` is now, as a `t` (§6.6.2). -/
 def autoload (x : NameId) (t : Ty) : M UInt32 := do gets s!"autoload.{(← read).externals.text x}" "ok" "failed" false t
 
-/-- Reads the property from its object, or writes it: a call of its method. One that the engine reaches by a number gets that
-behind the object. -/
-def property (p : HostProp) (write : Bool) : M Operation := do
-  let v := (← read).externals
-  let without {α : Type} : M α := stop s!"the property {v.text p.name}, whose accessor the engine does not offer, is not supported yet"
-  let some m := if write then p.set else p.get | without
-  if (v.text m).startsWith "_" then without
-  let index : List Operand := p.index.toList.map fun i => .lit (.int i.toInt64)
-  let on : List Ty := .cls (.engine p.owner) [] :: p.index.toList.map fun _ => .builtin .int
-  if write then
-    let some t := p.write | stop s!"the property {v.text p.name} cannot be written"
-    return { op := .ask (← callsMethod p.owner m (on ++ [t]) .void), operands := .arg 0 :: index ++ [.arg 1] }
-  return { op := .ask (← callsMethod p.owner m on p.read), operands := .arg 0 :: index }
-
 /-! ## Any operation -/
 
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/

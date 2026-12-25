@@ -102,6 +102,11 @@ inductive Meant where
   | object (name : Front.NameArg) (at_ : UInt32) (text : String)
   deriving DecidableEq, Inhabited
 
+/-- The member selected for a named assignment and the type it accepts. -/
+structure Setting where
+  member : Thing
+  type   : View
+
 /-- What a call at some place goes to, and what it takes and gives there. Its arguments
 want these types, so it is found before they are looked at. -/
 structure Callee where
@@ -117,7 +122,7 @@ structure Callee where
   /-- This construction accepts member assignments by name (§5.1.2). -/
   setsMembers : Bool := false
   /-- The members of the new object that the arguments with names set, and what goes there. -/
-  sets   : List (NameId × View) := []
+  sets   : List (NameId × Setting) := []
   /-- What the type variables of the only signature are, unless it `waits`. -/
   types  : List Ty := []
   /-- The arguments decide which signature it is, or which types it has. So they keep the form
@@ -135,7 +140,7 @@ structure Callee where
 def Callee.param (c : Callee) (i : Nat) (name : Option NameId := none) : Option View :=
   match name with
   | none => c.params[i]?.or c.rest
-  | some x => ((c.fields.findIdx? (·.1 == x)).bind (c.params[·]?)).or (c.sets.lookup x)
+  | some x => ((c.fields.findIdx? (·.1 == x)).bind (c.params[·]?)).or ((c.sets.lookup x).map (·.type))
 
 /-- What is known of a value beside its type. -/
 structure Trace where

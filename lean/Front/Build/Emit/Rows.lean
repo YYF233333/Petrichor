@@ -3,7 +3,6 @@ import CoreK.Text
 import CoreK.Check
 import Front.Build.Output
 import Front.Build.Digest
-import Front.Check.Host
 import Front.Text
 
 /-

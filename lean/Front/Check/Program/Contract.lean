@@ -1,5 +1,5 @@
 import Front.Check.Form
-import Front.Issue
+import Front.Place
 import Front.Naming
 import Front.Scene.Model
 
@@ -40,6 +40,8 @@ structure Op where
   {wants : List Ty}
   {gives : Ty}
   form : Check.Form wants gives
+  /-- A method can run other script code even if its result is a primitive value. -/
+  method : Bool := false
 
 /-- A property of the engine as its class declares it, with the methods by which the engine reaches it. -/
 structure HostProp where
@@ -52,9 +54,28 @@ structure HostProp where
   get   : Option NameId
   set   : Option NameId
   index : Option Int32
-  /-- The numbers that it can hold (§6.2). -/
-  range : Option IntRange
   deriving DecidableEq
+
+namespace HostProp
+
+/-- A property with an index passes that index immediately after the receiver.
+All reads, including those used to write a copy back, use the same operation. -/
+def getter {Γ : List Ty} (p : HostProp) (on : Check.Form Γ (.cls (.engine p.owner) [])) :
+    Option (Check.Form Γ p.read) := do
+  let call := Check.Builtin.Host.call p.owner (← p.get)
+  return match p.index with
+    | none => .row ⟨call⟩ (.cons on .nil)
+    | some i => .row ⟨call⟩ (.cons on (.cons (.int i.toInt64) .nil))
+
+def setter {Γ : List Ty} {t : Ty} (p : HostProp) (on : Check.Form Γ (.cls (.engine p.owner) [])) (v : Check.Form Γ t) :
+    Option (Check.Form Γ .void) := do
+  if p.write != some t then none else
+  let call := Check.Builtin.Host.call p.owner (← p.set)
+  return match p.index with
+    | none => .row ⟨call⟩ (.cons on (.cons v .nil))
+    | some i => .row ⟨call⟩ (.cons on (.cons (.int i.toInt64) (.cons v .nil)))
+
+end HostProp
 
 /-- What an object has under a name, where a value is read and written. -/
 inductive Slot where
@@ -118,7 +139,7 @@ inductive Exp where
   | call (at_ : Out.Place) (to : Target) (args : List Exp) (type : Ty)
   /-- `C.new(args, x = e)`: first `args` and `sets` are evaluated, then the object is made and gets what `sets` say
   (§5.1.2 point 2). `args` are for the nearest `_init` above `cls`, as those of a call. -/
-  | new (at_ : Out.Place) (cls : ClassRef) (args : List Exp) (sets : List Given) (type : Ty)
+  | new (at_ : Out.Place) (cls : DeclId) (args : List Exp) (sets : List Given) (type : Ty)
   /-- `yes if cond else no`. `a and b` is `b if a else false`. -/
   | pick (cond yes no : Exp) (type : Ty)
   /-- What is inside of `e` under the layers of `Option` that `type` does not have. Tests have shown that it is there
@@ -157,6 +178,21 @@ inductive Stm where
   | continue_
   /-- None where the function gives nothing. -/
   | return_ (e : Option Exp)
+
+mutual
+
+/-- The locals that it assigns. -/
+def Stm.sets : Stm → List VarId
+  | .set x _ => [x]
+  | .block ss | .while_ _ _ ss => setsIn ss
+  | .if_ _ _ a b => setsIn a ++ setsIn b
+  | _ => []
+
+def setsIn : List Stm → List VarId
+  | [] => []
+  | s :: ss => Stm.sets s ++ setsIn ss
+
+end
 
 mutual
 
@@ -201,10 +237,6 @@ structure Body where
   id   : BodyId
   vars : List Var
   code : Code
-  /-- The classes and interfaces that it goes by, also where nothing in `code` is of them (`Uses.ofBody`). -/
-  uses : List DeclId
-  /-- The warnings and hints of its check. -/
-  said : List Out.Diag := []
 
 /-! ## What a class is made of -/
 

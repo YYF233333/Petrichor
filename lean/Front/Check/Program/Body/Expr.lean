@@ -186,10 +186,10 @@ def receiver (b : Before) (a : Option Exp) : Judge St Recv :=
 def ownObject (n : UInt32) : Worked := ⟨.val n c.view {}, .val (.self (c.at_ n) c.view.ty)⟩
 
 /-- The property of the engine that a name stands for. -/
-def hostProp : Thing → Option HostProp
-  | .host (.cls (.engine k)) x (.prop read write get set index range) =>
-    some { owner := k, name := x, read := read.ty, write := write.map TyN.ty, get, set, index, range }
-  | _ => none
+def hostProp : Thing → Judge St (Option HostProp)
+  | .host (.cls (.engine k)) x m => ofFacts (hostProperty · k x m) fun _ _ f => by
+    cases m <;> simp only [hostProperty, DeclView.text, f]
+  | _ => pure none
 
 /-- Where an object has the variable or property `t`, which `n` names. -/
 def slotOf (n : UInt32) (t : Thing) : Judge St Slot := do
@@ -199,7 +199,7 @@ def slotOf (n : UInt32) (t : Thing) : Judge St Slot := do
     if e.kind != .var then noCode "a signal" (c.at_ n)
     return if (← decl? k).any (·.kind == .iface) then .asked k d else .member k d
   | t =>
-    let some p := hostProp t | lost c n
+    let some p ← hostProp t | lost c n
     return .prop p
 
 /-- `b` names the storage of the variable `d` of the class `k`, behind the value `a`, and not what others see of `d` (§2.2
@@ -288,9 +288,9 @@ def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × L
   return (o.type, used c o.use ps)
 
 /-- Its result. An error of it stands at `at_`. -/
-def operation (n : UInt32) (i : Nat) (at_ : Out.Place) (xs : List Worked) : Judge St Worked := do
+def operation (n : UInt32) (i : Nat) (at_ : Out.Place) (xs : List Worked) (method : Bool := false) : Judge St Worked := do
   let (t, op, es) ← chosen c n i xs
-  value n t (.op at_ op es)
+  value n t (.op at_ { op with method } es)
 
 def literal (n : UInt32) (v : Syntax.Literal) : Judge St Worked := do
   match v with
@@ -339,24 +339,24 @@ structure Passed where
   name  : Option (NameId × UInt32) := none
   value : Worked
 
-/-- `x = e` among the arguments of `C.new(...)`, for a new object of the type `t`. -/
-def given (t : View) (x : NameId) (n : UInt32) (e : Exp) : Judge St Given := do
-  return .mk ⟨c.site.piece, .name n⟩ (← slotOf c n (← member c.site n t x)) e
+/-- `x = e` writes to the same member that supplied the target type of `e`. -/
+def given (k : Callee) (x : NameId) (n : UInt32) (e : Exp) : Judge St Given := do
+  let some target := k.sets.lookup x | lost c n
+  return .mk ⟨c.site.piece, .name n⟩ (← slotOf c n target.member) e
 
 /-- `C.new(args)` at `n`, which goes to `k`. -/
 def created (n : UInt32) (k : Callee) (x : Created) (args : List Passed) : Judge St Worked := do
-  if !x.args.isEmpty then noCode "a class with type parameters" (c.at_ n)
+  let .script d := x.cls | lost c n
   let mut es := []
   let mut sets := []
   for a in args do
     let some e := a.value.exp? | lost c n
     match a.name with
     | none => es := es ++ [e]
-    | some (y, m) => sets := sets ++ [← given c k.result y m e]
+    | some (y, m) => sets := sets ++ [← given c k y m e]
   -- An error in the source, which no step of the check can see (`Check.filled_5_1_2_2`).
-  if let .script d := x.cls then
-    filled_5_1_2_2 (c.at_ n) d (sets.filterMap fun | .mk _ (.member _ d) _ => some d | _ => none)
-  value n k.result (.new (c.at_ n) x.cls es sets k.result.ty)
+  filled_5_1_2_2 (c.at_ n) d (sets.filterMap fun | .mk _ (.member _ d) _ => some d | _ => none)
+  value n k.result (.new (c.at_ n) d es sets k.result.ty)
 
 /-- The method that `b` names changes what it is called on, the value of the node `m`. -/
 def changesIn (b : Before) (m : UInt32) : Judge St Bool := do
@@ -377,7 +377,7 @@ def writtenBack (n : UInt32) (w : Worked) : Judge St Worked := do
 
 /-- The call `n` of an operation of the language or the engine, one of `es`. -/
 def operated (n : UInt32) (b : Before) (a : Option Worked) (es : List Builtin.Entry) (args : List Worked) : Judge St Worked := do
-  let apply := operation c n 0 (c.at_ n)
+  let apply := fun xs => operation c n 0 (c.at_ n) xs (method := !(b.from_ matches .bare))
   if Call.onValue es then
     match b.from_, a with
     | .value m, some x => do
@@ -396,8 +396,7 @@ def operated (n : UInt32) (b : Before) (a : Option Worked) (es : List Builtin.En
 def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : Judge St Worked := do
   let k ← look (.callee n)
   let at_ := c.at_ n
-  let thing ← look (.thing b.node)
-  if let .new x := thing then return ← created c n k x args
+  if let .create x := k.target then return ← created c n k x args
   if args.any (·.name.isSome) then noCode "an argument with a name" at_
   let args := args.map (·.value)
   let calls (to : Target) : Judge St Worked := do
@@ -420,6 +419,7 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
     if !(b.from_ matches .super) then lost c n
     calls (.super k d)
   | .static d => do
+    let thing ← look (.thing b.node)
     let (_, k) ← memberOf c n d (match thing with | .decl _ as => as | _ => [])
     match b.from_ with
     | .value _ => calls (.chosen (← receiver c b on) k d)

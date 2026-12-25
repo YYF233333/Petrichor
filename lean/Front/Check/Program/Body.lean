@@ -18,21 +18,6 @@ open Types Out Syntax _root_.Check
 
 namespace Selected
 
-mutual
-
-/-- The locals that it assigns. -/
-def Stm.sets : Stm → List VarId
-  | .set x _ => [x]
-  | .block ss | .while_ _ _ ss => setsIn ss
-  | .if_ _ _ a b => setsIn a ++ setsIn b
-  | _ => []
-
-def setsIn : List Stm → List VarId
-  | [] => []
-  | s :: ss => Stm.sets s ++ setsIn ss
-
-end
-
 /-! ## What `is` finds, on the ways through the code
 
 A condition that asks `x is T` of a local becomes statements: each such test leaves the reference that it has found in a
@@ -351,7 +336,7 @@ end Selected
 open Selected in
 /-- What the body `b` does, or why there is no code for it: the errors in it, or what the compiler does not
 support. Either way it has all that the check has said and that is no error. -/
-def body (v : DeclView) (b : BodyId) (source : b.role.Tree) (classes : Option Classes) : Except Refused Body :=
+def body (v : DeclView) (b : BodyId) (source : b.role.Tree) (classes : Option Classes) : Except Refused BodyResult :=
   let at_ := declPlace v b.owner
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
   | none, _ => .error { diags := [⟨.internal "no declaration has this body", .code at_, []⟩] }

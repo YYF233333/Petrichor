@@ -63,12 +63,6 @@ def armsRun {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.Fo
 
 end
 
-/-- The calls in a body of what stands behind a dot, by their nodes. -/
-def methodCalls (b : BodyId) (t : b.role.Tree) : List UInt32 :=
-  ((b.role.raws t).flatMap (·.nodes)).flatMap fun r => if r.kind != .postfixChain then [] else
-    -- First stands what the links are behind, and one that calls that calls a function by its name.
-    ((r.items.drop 2).filter (·.kind == .callLink)).map (·.loc.id)
-
 /-! ## On the way through the code -/
 
 /-- What can have happened on some way to a point. -/
@@ -100,8 +94,7 @@ structure Cx where
   own  : List DeclId
   /-- To use a static variable of this class sets up no class that could fill one of them. -/
   calm : DeclId → Bool
-  /-- `methodCalls` of the body. -/
-  methods : List UInt32 := []
+  classes : Classes
 
 structure Now where
   state : State
@@ -146,17 +139,12 @@ def look (at_ : Place) (d : DeclId) : M Unit := do
   let early : Diag := ⟨.emptySlot x, .code { at_ with spot }, [.code (declPlace c.v d)]⟩
   if !n.found.contains early then set { n with found := early :: n.found }
 
-def accessor (which : Decl → Option Accessor) (d : DeclId) : M Bool := return ((← read).v.decl? d).any fun e => (which e).isSome
+def accessor (which : Member → Option Through) (d : DeclId) : M Bool := do
+  let some m := (← read).classes.field? d | return true
+  return (which m).isSome
 
 /-- The class `k` is used, which sets it up the first time (§5.2.1). -/
 def touch (k : DeclId) : M Unit := do if !(← read).calm k then ran
-
-/-- The operation at this place is a method. -/
-def callsMethod (at_ : Place) : M Bool := do
-  let c ← read
-  return match at_.spot with
-    | .node n => c.methods.contains n
-    | _ => false
 
 def isSelf : Recv → Bool
   | .self | .on (.self ..) => true
@@ -188,7 +176,7 @@ mutual
 def exp : Exp → M Unit
   | .const .. | .var .. | .self .. => pure ()
   | .read at_ x _ => do cell x; loads at_ x
-  | .op at_ o es => do exps es; if (← callsMethod at_) || formRuns o.form then ran
+  | .op _ o es => do exps es; if o.method || formRuns o.form then ran
   | .call _ to es _ => do target to; exps es; ran
   | .new _ _ es xs _ => do exps es; givens xs; ran
   | .pick c a b _ => do exp c; either (exp a) (exp b)
@@ -292,47 +280,42 @@ end
 /-! ## A class -/
 
 section
--- What has been selected of all files, each with its `methodCalls`. Of one that is not there nobody knows what it does.
-variable (v : DeclView) (bodies : BodyId → Option (Body × List UInt32))
+variable (bodies : BodyId → Option Body)
 
+/-- A missing body might run arbitrary code. -/
 def body (b : BodyId) : M Unit := match bodies b with
   | none => ran
-  | some ({ code, .. }, methods) => withReader ({ · with methods }) <| match code with
+  | some b => match b.code with
     | .value e => exp e
     | .block _ ss => discard (stms ss)
 
-/-- The variables that the class `k` itself declares, in the order of the source. -/
-def varsOf (static : Bool) (k : DeclId) : List DeclId :=
-  (v.fact (.members k)).filter fun d => (v.decl? d).any fun e => e.kind == .var && e.static == static
+def firsts (ms : List Member) : M Unit := ms.forM fun m => do
+  match m.first with
+  | .written => body bodies ⟨m.decl, .init⟩; filled m.decl
+  | .value _ => filled m.decl
+  | .empty | .ready => pure ()
 
-/-- The variables `ds` get their first values. -/
-def firsts (ds : List DeclId) : M Unit := ds.forM fun d => do
-  match Check.firstValue v d with
-  | .ok .written => body bodies ⟨d, .init⟩; filled d
-  -- What has an error can be one with a value.
-  | .ok .default | .error _ => filled d
-  | .ok .missing | .ok .late | .ok .ready => pure ()
-
-/-- The `_init` that the class `k` itself declares runs, if there is one. -/
-def init (k : DeclId) : M Unit := do
-  let some d := (v.fact (.named k Word._init)).find? fun d => (v.decl? d).any (·.isInit) | return
-  for (p, i) in ((v.decl? d).elim [] (·.params)).zipIdx do
-    if p.default then either (body bodies ⟨d, .default i⟩) (pure ())
+/-- Check the initializer in its declaring class. A caller may supply an argument in place of a default. -/
+def init (c : Class) : M Unit := do
+  let some d := c.initializer | return
+  let some f := c.funcs.find? (·.decl == d) | return
+  for i in [f.least:f.params.length] do
+    either (body bodies ⟨d, .default i⟩) (pure ())
   body bodies ⟨d, .func⟩
 
-/-- The errors in the code of the class `c`. -/
-def ofClass (c : DeclId) : List Diag :=
-  if !(v.decl? c).any (·.kind == .cls) then [] else
-  let (line, why) := Check.classesFrom v v.walkBound c []
-  let run (own : List DeclId) (calm : DeclId → Bool) (s : State) (m : M Unit) : Now := ((m.run { v, own, calm }).run { state := s }).2
-  -- Each class is set up before its first object is there.
-  let object := run (line.flatMap (varsOf v false)) fun _ => true
-  let above := object { ran := !why.isEmpty } ((line.drop 1).reverse.forM fun k => firsts v bodies (varsOf v false k))
+/-- Use the same initialization order, accessors and field values that emission receives. -/
+def ofClass (p : Project) (c : Class) : List Diag :=
+  if c.isIface then [] else
+  let line := p.classes.line c
+  let run (own : List DeclId) (calm : DeclId → Bool) (s : State) (m : M Unit) : Now :=
+    ((m.run { v := p.view, own, calm, classes := p.classes }).run { state := s }).2
+  let object := run (line.flatMap fun k => k.members.map (·.decl)) fun _ => true
+  let above := object {} ((line.drop 1).reverse.forM fun k => firsts bodies k.members)
   let own := object above.state do
-    firsts v bodies (varsOf v false c)
-    init v bodies c
-  let statics := varsOf v true c
-  own.found.reverse ++ (run statics line.contains {} (firsts v bodies statics)).found.reverse
+    firsts bodies c.members
+    init bodies c
+  let statics := run (c.statics.map (·.decl)) (fun d => line.any (·.decl == d)) {} (firsts bodies c.statics)
+  own.found.reverse ++ statics.found.reverse
 
 end
 
@@ -340,13 +323,10 @@ end Early
 
 /-- §5.1.1: the reads in a file that are certain to come too early. `all` has the selected bodies of every file, as a class
 begins with the first values of those above it. -/
-def Project.early (p : Project) (all : List Body) : File → List Problem :=
-  let of : Std.HashMap DeclId (List Body) := all.foldl (init := {}) fun of b => of.insert b.id.owner (b :: of.getD b.id.owner [])
-  let trees : Std.HashMap UInt32 File := .ofList (p.files.filterMap fun f => f.toOption.map fun f => (f.id, f))
-  let bodies (b : BodyId) : Option (Body × List UInt32) := do
-    let made ← (of.getD b.owner []).find? (·.id == b)
-    let ⟨id, t⟩ ← (← trees.get? b.owner.file).bodies.find? (·.1 == b)
-    return (made, Early.methodCalls id t)
-  fun f => (f.cls :: f.inner).flatMap fun c => (Early.ofClass p.view bodies c.decl).map p.problem
+def Project.early (p : Project) (all : List BodyResult) : File → List Problem :=
+  let of : Std.HashMap DeclId (List Body) := all.foldl (init := {}) fun of b =>
+    of.insert b.id.owner (b.toBody :: of.getD b.id.owner [])
+  let body (b : BodyId) := (of.getD b.owner []).find? (·.id == b)
+  fun f => (f.cls :: f.inner).flatMap fun c => (Early.ofClass body p c).map p.problem
 
 end Front.Check.Program
