@@ -48,7 +48,7 @@ extern "C" PetrichorFrontStatus short_result(PetrichorFrontJob p_job, const uint
 	if (p_job == PETRICHOR_FRONT_ITEM) {
 		return test_front(p_job, p_input, p_size, p_ask, p_context, p_result, p_out);
 	}
-	if (p_job == PETRICHOR_FRONT_PROBE) {
+	if (p_job == PETRICHOR_FRONT_TEXTS) {
 		return PETRICHOR_FRONT_BAD_INPUT;
 	}
 	const uint8_t bytes[4] = {};
@@ -246,7 +246,7 @@ TEST_CASE("solver: bad calls and incomplete results publish nothing") {
 	CHECK(std::holds_alternative<Failed>(solver.files({ 1 }, GO)));
 	CHECK_FALSE(store.file(1));
 	Bytes output;
-	CHECK(std::holds_alternative<Failed>(solver.probe({}, GO, output)));
+	CHECK(std::holds_alternative<Failed>(solver.texts({}, GO, output)));
 }
 
 TEST_CASE("solver: distrust_since identifies the stale question") {
@@ -378,7 +378,7 @@ TEST_CASE("solver: requests end the whole chain once, then work resumes with the
 	CHECK(store.find(node(0)));
 }
 
-TEST_CASE("solver: saved files, autoloads, probes and texts use the same store") {
+TEST_CASE("solver: saved files, autoloads and texts use the same store") {
 	Project project;
 	project.nodes = { { 42, {} } };
 	Store store;
@@ -390,12 +390,9 @@ TEST_CASE("solver: saved files, autoloads, probes and texts use the same store")
 	CHECK(store.saved(std::nullopt));
 	Bytes input;
 	Program{ 0, { node(0) } }.write(input);
-	Bytes probe;
 	Bytes texts;
-	REQUIRE(done(solver.probe(input, GO, probe)));
 	REQUIRE(done(solver.texts(input, GO, texts)));
-	CHECK_FALSE(probe.empty());
-	CHECK(probe == texts);
+	CHECK_FALSE(texts.empty());
 	REQUIRE(done(solver.files({ 1 }, GO)));
 	const auto before = store.heap_bytes();
 	store.retain({ 2 });

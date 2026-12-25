@@ -8,7 +8,6 @@ and texts stand behind the count of their bytes, a list behind the count of its 
 
 namespace Front.Build
 open Front.Check.Program
-open Syntax (Read)
 
 /-- What became of a script. The numbers are those of the answer. -/
 inductive Status where
@@ -30,24 +29,22 @@ structure Built where
 
 namespace Wire
 
-def bytes : Read ByteArray := Read.word.bind fun size b i =>
-  if i + size.toNat ≤ b.size then .ok (b.extract i (i + size.toNat)) (i + size.toNat) else .refused i
+/-- Shared with the C++ driver by wire_gen.py. Change when either message layout changes. -/
+def revision : UInt32 := 0x50455401
 
-def text : Read String := bytes.bind fun b => Read.ofOption (String.fromUTF8? b)
+def source : Codec Source :=
+  (Scene.Wire.text.pair Scene.Wire.bytes).iso (fun (p, b) => ⟨p, b⟩) (fun x => (x.path, x.bytes)) (fun _ => rfl)
 
-/-- All of the bytes. None if they are something else. -/
-def snapshot (input : ByteArray) : Option Snapshot :=
-  let read : Read Snapshot := do
-    let debug ← Codec.bool.get
-    let scripts ← Codec.getList do return { path := ← text, bytes := ← bytes : Source }
-    let world ← (Codec.option Scene.Wire.world).get
-    return { debug, scripts, world }
-  match read input 0 with
-  | .ok s next => if next = input.size then some s else none
-  | .refused _ => none
+/-- The same version word starts the request and the answer. -/
+def version : Codec Unit :=
+  Codec.word.refine (fun n => if n == revision then some () else none) (fun _ => revision) (fun _ => rfl)
 
-def putBytes (b out : ByteArray) : ByteArray := Codec.putNat b.size out ++ b
-def putText (s : String) : ByteArray → ByteArray := putBytes s.toUTF8
+def snapshot : Codec Snapshot :=
+  (version.pair (Codec.bool.pair ((Codec.list source).pair (Codec.option Scene.Wire.world)))).iso
+    (fun (_, d, ss, w) => ⟨d, ss, w⟩) (fun s => ((), s.debug, s.scripts, s.world)) (fun _ => rfl)
+
+def putBytes := Scene.Wire.bytes.put
+def putText := Scene.Wire.text.put
 
 def Status.number : Status → UInt32
   | .done => 0
@@ -76,7 +73,7 @@ def putScene (s : SceneBuilt) (out : ByteArray) : ByteArray :=
 /-- `scenes` is none where they were not checked, which is not that nothing is wrong: one that was is in the list without
 errors too. -/
 def answer (bs : List Built) (scenes : Option (List SceneBuilt) := none) : ByteArray :=
-  let out := putList putBuilt bs .empty
+  let out := putList putBuilt bs (version.put () .empty)
   match scenes with
   | none => Codec.putWord 0 out
   | some ss => putList putScene ss (Codec.putWord 1 out)

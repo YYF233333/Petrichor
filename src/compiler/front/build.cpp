@@ -11,6 +11,8 @@ namespace petrichor::compiler::front {
 
 namespace {
 
+namespace tag = wire::build;
+
 void put_bytes(wire::Bytes &r_bytes, std::string_view p_text) {
 	wire::write_word(r_bytes, uint32_t(p_text.size()));
 	r_bytes.insert(r_bytes.end(), p_text.begin(), p_text.end());
@@ -142,13 +144,13 @@ private:
 		wire::write(bytes_, p_node.index);
 		switch (p_node.script_setting) {
 			case scene::ScriptSetting::Inherited:
-				word(0);
+				word(uint32_t(tag::Script::Kept));
 				break;
 			case scene::ScriptSetting::Cleared:
-				word(1);
+				word(uint32_t(tag::Script::Cleared));
 				break;
 			case scene::ScriptSetting::Set:
-				word(2);
+				word(uint32_t(tag::Script::Set));
 				value(p_node.script);
 				break;
 		}
@@ -174,54 +176,55 @@ private:
 	void element(uint32_t p_type) {
 		const scene::Value &type = model_.values[p_type];
 		const bool script = type.kind == scene::ValueKind::ExtResource;
-		word(type.kind == scene::ValueKind::Type ? 0 : (script ? 1 : 2));
+		word(uint32_t(type.kind == scene::ValueKind::Type ? tag::Elem::Engine : (script ? tag::Elem::Script : tag::Elem::Other)));
 		if (script || type.kind == scene::ValueKind::Type) {
 			text(type.text);
 		}
 	}
 
-	// A reader takes no more than 256 of them in each other.
+	// Only values from the text reader arrive here. It bounds nesting at the source
+	// (scene_text.cpp, DEEPEST). The live editor reader also handles cyclic arrays.
 	void value(uint32_t p_value) {
 		using scene::ValueKind;
 		const scene::Value &value = model_.values[p_value];
 		const auto child = [&](uint32_t p_index) { return model_.children[value.first_child + p_index]; };
-		const auto named = [&](uint32_t p_number) {
-			word(p_number);
+		const auto named = [&](tag::Value p_kind) {
+			word(uint32_t(p_kind));
 			text(value.text);
 		};
 		switch (value.kind) {
 			case ValueKind::Nil:
-				word(0);
+				word(uint32_t(tag::Value::Null));
 				break;
 			case ValueKind::Bool:
-				word(1);
+				word(uint32_t(tag::Value::Bool));
 				word(value.integer != 0);
 				break;
 			case ValueKind::Int:
-				word(2);
+				word(uint32_t(tag::Value::Int));
 				wire::write(bytes_, value.integer);
 				break;
 			case ValueKind::Float: {
 				uint64_t bits;
 				std::memcpy(&bits, &value.real, sizeof(bits));
-				word(3);
+				word(uint32_t(tag::Value::Float));
 				wire::write(bytes_, bits);
 				break;
 			}
 			case ValueKind::String:
-				named(4);
+				named(tag::Value::String);
 				break;
 			case ValueKind::StringName:
-				named(5);
+				named(tag::Value::StringName);
 				break;
 			case ValueKind::NodePath:
-				named(6);
+				named(tag::Value::NodePath);
 				break;
 			case ValueKind::Construct:
-				named(7);
+				named(tag::Value::Construct);
 				break;
 			case ValueKind::Array:
-				word(8);
+				word(uint32_t(tag::Value::Array));
 				word(value.types == 1);
 				if (value.types == 1) {
 					element(child(0));
@@ -232,7 +235,7 @@ private:
 				}
 				break;
 			case ValueKind::Dictionary:
-				word(9);
+				word(uint32_t(tag::Value::Dict));
 				word(value.types == 2);
 				if (value.types == 2) {
 					element(child(0));
@@ -245,16 +248,16 @@ private:
 				}
 				break;
 			case ValueKind::ExtResource:
-				named(10);
+				named(tag::Value::Ext);
 				break;
 			case ValueKind::SubResource:
-				named(11);
+				named(tag::Value::Sub);
 				break;
 			case ValueKind::File:
-				named(12);
+				named(tag::Value::File);
 				break;
 			case ValueKind::Object:
-				word(13);
+				word(uint32_t(tag::Value::Object));
 				type(value.text);
 				word(value.child_count);
 				for (uint32_t i = 0; i < value.child_count; i++) {
@@ -266,7 +269,7 @@ private:
 			case ValueKind::Property:
 			case ValueKind::Type:
 			case ValueKind::Unread:
-				word(14);
+				word(uint32_t(tag::Value::Unread));
 				break;
 		}
 	}
@@ -279,10 +282,13 @@ private:
 };
 
 void put_held(wire::Bytes &r_bytes, const World::File &p_file, const snapshot::EngineApiTable &p_engine) {
-	wire::write_word(r_bytes, uint32_t(p_file.held.index()));
+	static_assert(std::variant_size_v<decltype(p_file.held)> == tag::HELD_COUNT);
+	const auto held = [&](tag::Held p_kind) { wire::write_word(r_bytes, uint32_t(p_kind)); };
 	if (const World::Layer *layer = std::get_if<World::Layer>(&p_file.held)) {
+		held(tag::Held::Layer);
 		LayerWriter(r_bytes, *layer, p_engine).write();
 	} else if (const World::Foreign *script = std::get_if<World::Foreign>(&p_file.held)) {
+		held(tag::Held::Script);
 		wire::write(r_bytes, !script->global_name.empty());
 		if (!script->global_name.empty()) {
 			put_text(r_bytes, script->global_name);
@@ -291,12 +297,15 @@ void put_held(wire::Bytes &r_bytes, const World::File &p_file, const snapshot::E
 		const std::string &base = of_script ? script->base_script : script->native_base;
 		wire::write(r_bytes, !base.empty());
 		if (!base.empty()) {
-			wire::write_word(r_bytes, of_script ? 0 : 1);
+			wire::write_word(r_bytes, uint32_t(of_script ? tag::Base::File : tag::Base::Engine));
 			put_text(r_bytes, base);
 		}
 		put_list(r_bytes, script->mentions, [&](const std::string &p_path) { put_text(r_bytes, p_path); });
 	} else if (const World::Unread *why = std::get_if<World::Unread>(&p_file.held)) {
+		held(tag::Held::Unread);
 		wire::write_word(r_bytes, uint32_t(*why));
+	} else {
+		held(tag::Held::Other);
 	}
 }
 
@@ -351,7 +360,7 @@ bool read_list(wire::Reader &r_from, std::vector<T> &r_items, Read p_read) {
 
 bool read_script(wire::Reader &r_from, Compiled &r_script) {
 	uint32_t status;
-	if (!read_text(r_from, r_script.path) || !r_from.tag(status, 3) || !r_from.sized(r_script.artifact) || !r_from.sized(r_script.lines)) {
+	if (!read_text(r_from, r_script.path) || !r_from.tag(status, tag::STATUS_COUNT) || !r_from.sized(r_script.artifact) || !r_from.sized(r_script.lines)) {
 		return false;
 	}
 	r_script.status = Compiled::Status(status);
@@ -425,6 +434,7 @@ struct Call {
 
 wire::Bytes build_input(bool p_debug, const std::vector<Source> &p_sources, const World *p_world, const snapshot::EngineApiTable &p_engine) {
 	wire::Bytes bytes;
+	wire::write_word(bytes, tag::REVISION);
 	wire::write(bytes, p_debug);
 	put_list(bytes, p_sources, [&](const Source &p_source) {
 		put_bytes(bytes, p_source.path);
@@ -439,6 +449,10 @@ wire::Bytes build_input(bool p_debug, const std::vector<Source> &p_sources, cons
 
 std::string read_build(const wire::Bytes &p_answer, const std::vector<Source> &p_sources, BuildAnswer &r_answer) {
 	wire::Reader from(p_answer);
+	uint32_t revision;
+	if (!from.word(revision) || revision != tag::REVISION) {
+		return "the build answer has a different protocol revision";
+	}
 	uint32_t count;
 	if (!from.count(count) || count != p_sources.size()) {
 		return "the build does not answer for each script";

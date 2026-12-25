@@ -383,7 +383,6 @@ class Solver::Run final : public Items {
 			case PETRICHOR_FRONT_SAVED:
 				store_.put_saved(p_frame.file, std::move(p_result));
 				break;
-			case PETRICHOR_FRONT_PROBE:
 			case PETRICHOR_FRONT_TEXTS:
 				*output_ = std::move(p_result.answer);
 				break;
@@ -577,10 +576,6 @@ Ended Solver::saved(const std::vector<std::optional<uint32_t>> &p_files, const S
 		run.file(PETRICHOR_FRONT_SAVED, file);
 	}
 	return run.end();
-}
-
-Ended Solver::probe(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer) {
-	return Run(*this, p_stop).once(PETRICHOR_FRONT_PROBE, p_input, r_answer);
 }
 
 Ended Solver::texts(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer) {

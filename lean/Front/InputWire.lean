@@ -131,7 +131,7 @@ def pieceSource : (p : Out.Piece) → Form p.Source
   | .decl _ => head
   | .body b => body b.role
 
-/-- For `PETRICHOR_FRONT_PROBE`. -/
+/-- The node query format exercised by `SyntaxCheck`. -/
 def probe : Form ProbeInput :=
   (((plain Wire.piece).dependent pieceSource).pair (plain Codec.word)).as fun p => (⟨p.piece, p.source⟩, p.node)
 

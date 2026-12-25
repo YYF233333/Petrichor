@@ -321,7 +321,7 @@ import wire_gen
 wire = [build_dir + "/gen/compiler/front/wire.gen." + e for e in ("h", "cpp")]
 env.Command(
     wire,
-    [File(str(p)) for p in wire_gen.SOURCES + wire_gen.CODECS] + [File("src/compiler/front/wire_gen.py"), File("src/exec/format_gen.py")],
+    [File(str(p)) for p in wire_gen.SOURCES + wire_gen.CODECS + wire_gen.BUILD_FILES] + [File("src/compiler/front/wire_gen.py"), File("src/exec/format_gen.py")],
     Action(lambda target, source, env: wire_gen.generate(str(target[0]), str(target[1])), "Generating the C++ side of the front end's bytes"),
 )
 compiler_env = core_env.Clone()

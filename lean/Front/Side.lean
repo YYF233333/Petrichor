@@ -6,9 +6,8 @@ import Types.Spec
 What tools read of a checked declaration or body, by node: what each name stands
 for and its type there, and the types of what the code declares.
 
-A table holds what a tool asks about many places at once. A question about one
-place is answered by a call that checks its piece again with that node to watch
-(`Probe`), so there is no table of the types of all nodes. In the lists below,
+A table holds what a tool asks about many places at once. A single-node query would need
+`Probe` below. It has no editor entry point yet. In the lists below,
 `uses`, `same` and `locals` are the tables of `Front.Out`, "decl" is what the view
 has of a declaration (`Decl`, `HostFunc`, `Item.type`, `Item.const`), and "tree" is
 C++'s own, with the comments.

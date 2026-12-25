@@ -167,11 +167,6 @@ def fileSaid : Codec FileSaid :=
 def savedSaid : Codec SavedSaid :=
   ((list shown).pair (list savedName)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.reports, x.uses)) (fun _ => rfl)
 
-/-- For `PETRICHOR_FRONT_PROBE`. -/
-def probe : Codec Probe :=
-  ((option view).pair ((option view).pair (list (symbol.pair view)))).iso
-    (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.type, x.wants, x.locals)) (fun _ => rfl)
-
 /-- For `PETRICHOR_FRONT_TEXTS`: the declaration in which the types are to be
 written, or none for how messages show them. -/
 def texts : Codec (Option DeclId × List View) := (option declId).pair (list view)

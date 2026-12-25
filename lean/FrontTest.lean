@@ -1,3 +1,4 @@
+import Front.Build.Wire
 import Front.SceneSample
 import Front.Text
 import Front.Transcript
@@ -532,9 +533,32 @@ def errors : List Item :=
 
 end Names
 
+/-- C++ constructs this input independently and reads the answer with the production decoder. -/
+private def buildSample (folder : System.FilePath) : IO Unit := do
+  let path := "res://café.pet"
+  let layer : Front.Scene.Layer :=
+    { externals := [], subs := [], nodes := [], connections := [], broken := none
+      own := some { id := "", type := "Resource", props := [
+        { name := "values", value := .array none [.int (-7), .string "家"] }] } }
+  let world : Front.Scene.World :=
+    { files := [⟨"res://a.tres", "Resource", .layer layer⟩,
+                ⟨"res://b.gd", "Script", .script ⟨some "B", some (.engine "Node"), [path]⟩⟩,
+                ⟨"res://c.scn", "PackedScene", .unread .notAsked⟩,
+                ⟨"res://d.png", "", .other⟩]
+      skipped := ["res://skip/"], uids := [("uid://a", path)], main := some "res://c.scn"
+      autoloads := [⟨"Game", path, true⟩] }
+  let input := Front.Build.Wire.snapshot.encode ⟨true, [⟨path, "extends Node\n".toUTF8⟩], some world⟩
+  let output := Front.Build.Wire.answer
+    [⟨path, .unsupported, ⟨.empty, .empty⟩, ["missing"], [⟨true, "unused", "家"⟩]⟩]
+    (some [⟨"res://a.tres", [⟨"broken", "line 3"⟩], [], [⟨false, "file"⟩]⟩])
+  IO.FS.writeBinFile (folder / "build.input") input
+  IO.FS.writeBinFile (folder / "build.answer") output
+
 unsafe def main (args : List String) : IO Unit := do
   let folder : Option System.FilePath := args.head?.map (·)
-  if let some folder := folder then IO.FS.createDirAll folder
+  if let some folder := folder then
+    IO.FS.createDirAll folder
+    buildSample folder
   let run := run folder
   run legalProject (some legal) [.base broken]
   run cyclicProject none [.base broken]

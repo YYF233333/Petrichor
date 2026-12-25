@@ -47,12 +47,7 @@ struct World {
 		std::string native_base;
 		std::vector<std::string> mentions; // The paths in its strings.
 	};
-	// Why there is nothing of a scene or resource, by the numbers of the input.
-	enum class Unread : uint32_t {
-		Unreadable,
-		Refused, // The engine does not load it.
-		NotAsked, // It is no text, and nobody has had the engine load it.
-	};
+	using Unread = wire::build::Unread;
 	struct Other {}; // No rule asks what is in it.
 
 	struct File {
@@ -88,11 +83,7 @@ struct Notice {
 // What became of a script. One that is Done has an artifact, and any other has errors. Its
 // notices say nothing about that.
 struct Compiled {
-	enum class Status : uint32_t {
-		Done,
-		Invalid, // There is an error in the source.
-		Unsupported, // The compiler does not support something in it yet.
-	};
+	using Status = wire::build::Status;
 	std::string path;
 	Status status = Status::Done;
 	wire::Bytes artifact;

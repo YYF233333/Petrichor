@@ -71,10 +71,7 @@ typedef enum PetrichorFrontJob {
 	// (Front.Wire.savedInput). No answer. Beside it: its reports, and what its names
 	// stand for (Front.Wire.savedSaid).
 	PETRICHOR_FRONT_SAVED = 3,
-	// Input: the trees of a declaration's head or of a body, and one node of them
-	// (Front.InputWire.probe). Answer: what holds at that node (Front.Wire.probe).
-	// Nothing beside it.
-	PETRICHOR_FRONT_PROBE = 4,
+	// 4 is reserved. No editor node query is implemented.
 	// Input: types, and the declaration in which they are to be written or none for
 	// messages (Front.Wire.texts). Answer: a text for each, or none where the type
 	// has no name there (a list of optional strings). Nothing beside it.

@@ -1,3 +1,4 @@
+#include "compiler/front/build.h"
 #include "doctest.h"
 #include "front/transcript.h"
 
@@ -81,6 +82,9 @@ TEST_CASE("the samples' transcripts are written again as Lean wrote them") {
 	}
 	int seen = 0;
 	for (const auto &entry : std::filesystem::directory_iterator(*folder)) {
+		if (entry.path().extension() != ".transcript") {
+			continue;
+		}
 		const std::string project = entry.path().stem().string();
 		CAPTURE(project);
 		const std::optional<Transcript> transcript = sample(project);
@@ -97,4 +101,63 @@ TEST_CASE("the samples' transcripts are written again as Lean wrote them") {
 		CHECK(number(*transcript, tables));
 	}
 	CHECK(seen > 0);
+}
+
+TEST_CASE("whole project input and answer agree with Lean") {
+	const auto folder = samples_folder();
+	if (!folder) {
+		MESSAGE("no PETRICHOR_FRONT_SAMPLES, the folder that front-test writes");
+		return;
+	}
+	using namespace petrichor::compiler;
+	using front::World;
+	const std::vector<front::Source> sources{ { "res://café.pet", "extends Node\n" } };
+	auto model = std::make_shared<scene::SceneModel>();
+	model->kind = scene::ModelKind::Resource;
+	model->strings = { "Resource", "values", "家" };
+	model->type = 0;
+	model->values.resize(3);
+	model->values[0].kind = scene::ValueKind::Array;
+	model->values[0].child_count = 2;
+	model->children = { 1, 2 };
+	model->values[1].kind = scene::ValueKind::Int;
+	model->values[1].integer = -7;
+	model->values[2].kind = scene::ValueKind::String;
+	model->values[2].text = 2;
+	model->properties.push_back({ 1, 0, {}, false });
+	model->own_property_count = 1;
+	World world;
+	world.files = {
+		{ "res://a.tres", "Resource", World::Layer{ model, nullptr } },
+		{ "res://b.gd", "Script", World::Foreign{ "B", "", "Node", { sources[0].path } } },
+		{ "res://c.scn", "PackedScene", World::Unread::NotAsked },
+		{ "res://d.png", "", World::Other{} },
+	};
+	world.skipped = { "res://skip/" };
+	world.uids = { { "uid://a", sources[0].path } };
+	world.main = "res://c.scn";
+	world.autoloads = { { "Game", sources[0].path, true } };
+	const snapshot::EngineApiTable engine(std::vector<snapshot::EngineClass>{});
+	CHECK(front::build_input(true, sources, &world, engine) == file_bytes(*folder / "build.input"));
+
+	front::BuildAnswer answer;
+	REQUIRE(front::read_build(file_bytes(*folder / "build.answer"), sources, answer).empty());
+	REQUIRE(answer.scripts.size() == 1);
+	const auto &script = answer.scripts[0];
+	CHECK(script.status == front::Compiled::Status::Unsupported);
+	CHECK(script.errors == std::vector<std::string>{ "missing" });
+	REQUIRE(script.notices.size() == 1);
+	CHECK(script.notices[0].hint);
+	CHECK(script.notices[0].code == "unused");
+	CHECK(script.notices[0].text == "家");
+	REQUIRE(answer.scenes);
+	REQUIRE(answer.scenes->size() == 1);
+	const auto &report = answer.scenes->front();
+	CHECK(report.path == "res://a.tres");
+	REQUIRE(report.errors.size() == 1);
+	CHECK(report.errors[0].code == "broken");
+	CHECK(report.errors[0].text == "line 3");
+	REQUIRE(report.gaps.size() == 1);
+	CHECK_FALSE(report.gaps[0].unsupported);
+	CHECK(report.gaps[0].text == "file");
 }

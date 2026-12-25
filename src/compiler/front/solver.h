@@ -86,7 +86,6 @@ public:
 	Ended files(const std::vector<uint32_t> &p_files, const StopFlag &p_stop);
 	Ended saved(const std::vector<std::optional<uint32_t>> &p_files, const StopFlag &p_stop);
 	// The answer is not kept.
-	Ended probe(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
 	Ended texts(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
 
 	// For tests and measurements.
