@@ -22,8 +22,16 @@ structure FileBodies where
   failed : List Problem := []
   said : List Diag := []
 
+/-- A constructor or accessor can already have been checked for its summary. -/
+def Project.inspect (p : Project) (b : BodyId) (t : b.role.Tree) : Check.Inspection b :=
+  let known : Option (Check.Inspection b) := (p.inspected.getD b.owner []).findSome? fun ⟨k, run⟩ =>
+    if h : k = b then some (h ▸ run) else none
+  match known with
+  | some run => run
+  | none => Check.inspectBody p.view b t
+
 def Project.bodies (p : Project) (f : File) : FileBodies :=
-  let bodies := (f.bodies.map fun b => body p.view b.1 b.2 (some p.classes)) ++ f.named p.view
+  let bodies := (f.bodies.map fun b => body p.view b.1 (p.inspect b.1 b.2) (some p.classes)) ++ f.named p.view
   bodies.foldr (init := { file := f }) fun b out =>
     match b with
     | .ok b => { out with bodies := b :: out.bodies, said := b.said ++ out.said }

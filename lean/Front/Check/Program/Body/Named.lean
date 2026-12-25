@@ -30,7 +30,7 @@ def File.named (v : DeclView) (f : File) : List (Except Refused BodyResult) :=
     | .named l set f => do
       let e ← v.decl? d
       let b := namedTree l d e (← e.name) set f
-      return match body v b.1 b.2 none with
+      return match body v b.1 (Check.inspectBody v b.1 b.2) none with
         | .ok b => .ok { b with said := [] }
         | .error r =>
           let gaps := (r.diags.filter (·.issue matches .internal _)).map fun g => { g with at_ := .code (Check.nameIn d l.id), also := [] }

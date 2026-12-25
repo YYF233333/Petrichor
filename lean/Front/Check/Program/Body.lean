@@ -336,17 +336,15 @@ end Selected
 open Selected in
 /-- What the body `b` does, or why there is no code for it: the errors in it, or what the compiler does not
 support. Either way it has all that the check has said and that is no error. -/
-def body (v : DeclView) (b : BodyId) (source : b.role.Tree) (classes : Option Classes) : Except Refused BodyResult :=
+def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option Classes) : Except Refused BodyResult :=
   let at_ := declPlace v b.owner
-  match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
-  | none, _ => .error { diags := [⟨.internal "no declaration has this body", .code at_, []⟩] }
-  | _, (.error r, ds) => .error (if ds.any (·.isError) then { diags := ds } else unmade v at_ r [] ds)
-  | some e, (.ok Δ, ds) =>
-    let c := Cx.ofBody v b Δ
-    let (t, s) := runIn c v b e source
+  match checked with
+  | .missing => .error { diags := [⟨.internal "no declaration has this body", .code at_, []⟩] }
+  | .blocked r ds => .error (if ds.any (·.isError) then { diags := ds } else unmade v at_ r [] ds)
+  | .ready e c source t s ds =>
     -- Only names written in the source can be ambiguous. Named accessors supply their own receiver.
     let shared := classes.elim [] fun cs => ambiguous v cs b source s
-    let said := ds ++ bodyReports.once false s.reports.reverse ++ shared
+    let said := ds ++ shared
     if said.any (·.isError) then .error { diags := said } else
     let make : Judge St (Code × Array Var) := do (code { toCx := c } b.owner e at_ b.role t).run (← locals)
     let (made, ds) := make.run v s

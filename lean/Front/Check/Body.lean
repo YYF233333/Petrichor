@@ -66,16 +66,24 @@ def runIn (c : Cx) (v : DeclView) (b : BodyId) (e : Decl) (t : b.role.Tree) : b.
   if e.kind == .const && !e.typed && !(v.item (.alias b.owner none) matches .value) then (t, {})
   else (t, (bodyStep c b.owner e (declPlace v b.owner) b.role t).run v {})
 
-/-- The facts and diagnostics from checking a single body. -/
-def runBody (v : DeclView) (b : BodyId) (t : b.role.Tree) : St :=
-  match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
-  | some e, (.ok Δ, _) => (runIn (Cx.ofBody v b Δ) v b e t).2
-  | _, _ => {}
+/-- The original tree supplies source positions. The grouped tree is paired with
+the state whose slots refer to its nodes. Both the summary and the selected code
+consume this result, including when the body failed. -/
+inductive Inspection (b : BodyId) where
+  | missing
+  | blocked (why : Reason) (reports : List Diag)
+  | ready (decl : Decl) (context : Cx) (source tree : b.role.Tree) (state : St) (reports : List Diag)
 
-/-- Keep the first missing check in a body and all source diagnostics. -/
-def bodyReports (v : DeclView) (b : BodyId) (t : b.role.Tree) : List Diag :=
-  once false (runBody v b t).reports.reverse
+def inspectBody (v : DeclView) (b : BodyId) (source : b.role.Tree) : Inspection b :=
+  match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
+  | none, _ => .missing
+  | _, (.error r, ds) => .blocked r ds
+  | some e, (.ok Δ, ds) =>
+    let c := Cx.ofBody v b Δ
+    let (tree, state) := runIn c v b e source
+    .ready e c source tree state (ds ++ once false state.reports.reverse)
 where
+  /-- Keep the first missing check and all source diagnostics. -/
   once (seen : Bool) : List Diag → List Diag
     | [] => []
     | d :: ds => if d.issue matches .internal _ then if seen then once true ds else d :: once true ds else d :: once seen ds

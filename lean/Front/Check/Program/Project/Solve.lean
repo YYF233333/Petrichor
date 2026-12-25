@@ -207,7 +207,7 @@ def mount (known : Known) : Scripts := { s with scenes := s.scenes.map (·.withB
 
 /-- Every item, without the errors of circles, and the scripts with which they were worked out. Of the bodies there are only
 those by which the variables are known that still need a value: each `_init`, and the accessors that can ask for one. -/
-def solved : Scripts × Known :=
+def solved : Scripts × Known × Inspections :=
   let made := s.all.flatMap (·.made)
   let of (kind : DeclKind) (item : DeclId → Item) := (made.filter (·.decl.kind == kind)).map (item ·.id)
   let known := (s.settle {} (names made)).1
@@ -222,7 +222,16 @@ def solved : Scripts × Known :=
   let v := s.view known
   let inits := (made.filter (·.decl.isInit)).map fun m => (⟨m.id, .func⟩ : BodyId)
   let accessors := (made.filter (·.decl.kind == .cls)).flatMap fun m => Check.askedBodies v m.id
-  (s, (s.round (s.round known ((inits ++ accessors).eraseDups.map .body)).1 (of .cls .required)).1)
+  -- Only construction checks need these summaries now. Keep the same decisions
+  -- for selection, which runs once every class has its required fields.
+  let (known, inspected) := (inits ++ accessors).eraseDups.foldl (init := (known, ({} : Inspections))) fun (known, inspected) b =>
+    match s.source (.body b) with
+    | none => (known.put (.body b) (s.work known (.body b)), inspected)
+    | some t =>
+      let run := Check.inspectBody v b t
+      let a := Check.summaryOf v b run
+      (known.put (.body b) a, inspected.insert b.owner (⟨b, run⟩ :: inspected.getD b.owner []))
+  (s, (s.round known (of .cls .required)).1, inspected)
 
 /-! ## Items that wait for each other -/
 
@@ -240,15 +249,16 @@ def circleOf (known : Known) (i : Item) : Nat → (last : Item) → (found : Lis
     | some j => if j = i then some found.reverse else if found.contains j then none else circleOf known i n j (j :: found)
 
 /-- The same with the errors of circles. Whatever asks further needs the scripts that this gives. -/
-def solve : Scripts × Known :=
-  let (s, known) := s.solved
+def solve : Scripts × Known × Inspections :=
+  let (s, known, inspected) := s.solved
   let v := s.view known
   let items : List Item := s.made.toList.flatMap fun (d, _) => (known.getD d []).map (·.1)
   let circles := items.filterMap fun i => (circleOf known i (items.length + 1) i [i]).map fun circle =>
     (i, (cycleDiags v v.bodiesIn circle).filter fun d => d.at_ == Stand.code (declPlace v i.owner))
-  (s, circles.foldl (init := known) fun known (i, diags) => match known.find? i with
+  let known := circles.foldl (init := known) fun known (i, diags) => match known.find? i with
     | some a => known.put i { a with diags }
-    | none => known)
+    | none => known
+  (s, known, inspected)
 
 end Scripts
 

@@ -253,20 +253,17 @@ def gapsIn (ds : List Diag) : List Reason := ds.filterMap fun d => match d.issue
 /-- The answer for the body `b`: what one run of its check says, and what others need to know of it. If the check does not come
 to an end without an error, the summary has all that an `_init` can have done, and of the slots only those that are read for
 certain. -/
-def bodyAnswer (v : DeclView) (b : BodyId) (t : b.role.Tree) : Answer (.body b) :=
+def summaryOf (v : DeclView) (b : BodyId) (checked : Inspection b) : Answer (.body b) :=
   let init : Bool := b.role == .func && (v.decl? b.owner).any (·.isInit)
   -- Whatever a class asks for, an `_init` can have filled it. Whether one does is not known yet, nor needed.
   let all : Summary := if !init then {} else
     let owner := ((v.decl? b.owner).bind (·.parent)).getD b.owner
     { superInit := true
       assigns := ((classesFrom v v.walkBound owner []).1.flatMap (variablesOf v)).filter (firstValue v · matches .ok .missing) }
-  match v.decl? b.owner, ((scopeEnv (σ := Unit) b.owner).run v ()).1 with
-  | none, _ => { ans := all, because := [.syntax b.owner.file] }
-  | _, .error r => { ans := all, because := [r] }
-  | some e, .ok Δ =>
-    let c := Cx.ofBody v b Δ
-    let (t, s) := runIn c v b e t
-    let diags := bodyReports.once false s.reports.reverse
+  match checked with
+  | .missing => { ans := all, because := [.syntax b.owner.file] }
+  | .blocked r ds => { ans := all, diags := ds, because := [r] }
+  | .ready _ c _ t s diags =>
     let all := { all with reads := slotReads v b t s }
     let code : Option Syntax.Block := match b.role, t with
       | .func, t => if init then some t else none
@@ -277,6 +274,10 @@ def bodyAnswer (v : DeclView) (b : BodyId) (t : b.role.Tree) : Answer (.body b) 
       | (.error r, ds) => { ans := all, diags := diags ++ ds, because := [r] }
       | (.ok none, _) => { ans := all, diags }
       | (.ok (some done), _) => { ans := { all with assigns := done.fields.eraseDups, superInit := done.above }, diags }
+
+/-- The single-item entry also uses the project checker's body walk. -/
+def bodyAnswer (v : DeclView) (b : BodyId) (t : b.role.Tree) : Answer (.body b) :=
+  summaryOf v b (inspectBody v b t)
 
 /-! ## What the construction leaves empty -/
 

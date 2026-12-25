@@ -68,9 +68,13 @@ structure File where
   said    : List Out.Diag
   ignored : List Ignored
 
+/-- The bodies needed before the project can decide which fields a constructor must initialize. -/
+abbrev Inspections := Std.HashMap DeclId (List ((b : BodyId) × Check.Inspection b))
+
 /-- A file whose text has an error has that in place of the rest. -/
 structure Project where
-  view  : DeclView
+  view : DeclView
+  inspected : Inspections
   /-- One for each script of the snapshot, in its order. -/
   files : List (Except (List Problem) File)
   /-- Those of files with problems too: other files are checked by their declarations, and their programs rest on them. -/

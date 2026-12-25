@@ -126,10 +126,10 @@ structure Whole extends Project where
 
 /-- `host` answers for the engine, and has the numbers of the names. -/
 def project (host : DeclView) (snapshot : Snapshot) : Whole :=
-  let (s, known) := (scriptsOf host snapshot).solve
+  let (s, known, inspected) := (scriptsOf host snapshot).solve
   let described := s.described known
   let view := s.view known
-  { view, files := (s.all.drop 1).map (s.file known described), classes := described.classes
+  { view, inspected, files := (s.all.drop 1).map (s.file known described), classes := described.classes
     position := s.position, span := s.span, rests := s.rests known, problem := s.problem view, scenes := s.scenesBuilt known }
 
 end Front.Check.Program
