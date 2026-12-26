@@ -238,6 +238,9 @@ def invoke (f : CoreK.TyId) : M Operation := do
 
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/
 def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
+  if name == `value.deep_copy_resources then
+    if let t :: _ := ps then
+      unless isItem (← read).externals t do stop "duplicating resources in a non-native container is not supported yet"
   if name == `func.to_callable then
     if let [.func _ args _ _ result] := ps then
       if (result :: args).any (·.peel.2 matches .func .. | .signal ..) then
@@ -251,6 +254,10 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | _ => pure ()
   let given ← ps.mapM coreType
   let result ← coreResult t
+  match name, given, result with
+  | .str `make tag, _, [to] => return { op := .make to tag, operands, takes := ← heldAmong given }
+  | .str `field x, [from_], [_] => return { op := .field from_ x, operands, result := .lent }
+  | _, _, _ => pure ()
   if name == `func.call then
     let f :: _ := given | stop "a call has no function"
     return ← invoke f

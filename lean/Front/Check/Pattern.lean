@@ -116,6 +116,35 @@ def constructor (c : Cx) (n : UInt32) (tag : Tag) (ts : List Syntax.TypeExpr)
     return u
   select n check ≫ .each (ps.map fun p => p.atPosition inner)
 
+/-- A field written as `var x` means `x = var x` (§3.8.1). -/
+def fieldName : Syntax.ConstructorPart → Option (NameId × UInt32)
+  | .field l x _ | .pattern (.bind l (some x)) => some (x.name, l.id)
+  | _ => none
+
+def product (c : Cx) (n : UInt32) (tag : Tag) (d : DeclId) (parts : List Syntax.ConstructorPart)
+    (ps : List Part) (rest : Bool) : Step :=
+  let check : Judge St PatternTest := do
+    let fs ← Read.fields d
+    let names := fs.map (·.1)
+    let mut given : List (Nat × UInt32) := []
+    for (part, p) in parts.zip ps do
+      let some (x, at_) := fieldName part | .refuse (.unnamedField names) (c.at_ p.node)
+      let here : Place := ⟨c.site.piece, .name at_⟩
+      let some i := names.findIdx? (· == x) | .refuse (.noMember x (some (← look (.type n)).ty)) here
+      if let some first := given.lookup i then
+        .refuse (.duplicate x) here [.code ⟨c.site.piece, .name first⟩]
+      given := given ++ [(i, at_)]
+    let indices := given.map (·.1)
+    if !rest && indices.length != fs.length then
+      let missing := names.zipIdx.filterMap fun (x, i) => if indices.contains i then none else some x
+      .refuse (.missingFields missing) (c.at_ n)
+    return .fields tag (fs.map (·.2)) indices
+  let inner (i : Nat) : Judge St View := do
+    let .fields _ ts indices ← look (.pattern n) | .stop (.syntax n)
+    let some t := indices[i]?.bind (ts[·]?) | .stop (.syntax n)
+    return t
+  select n check ≫ .each (ps.mapIdx fun i p => p.atPosition (inner i))
+
 /-- Resolve the head before consulting its arguments (§1.6.3). A name
 that denotes a value leaves any following method call to the expression
 checker. A struct or a case with fields has no call reading here. -/
@@ -124,15 +153,28 @@ def head (c : Cx) (n : UInt32) : Syntax.TypePath → Judge St (Option Tag)
     let root ← Read.meaning c k.id x (ms.isEmpty && ts.isEmpty)
     match ← follow root ms with
     | some (.language y) => return if ms.isEmpty then builtIn y else none
-    | some (.type (.type (.struct_ ..))) => fields
+    | some (.type (.type (.struct_ d _))) => struct_ d
     | some (.type (.decl d _)) =>
-      if (← decl? d).any (·.kind == .struct_) then fields else return none
+      if (← decl? d).any (·.kind == .struct_) then struct_ d else return none
     | some (.decl d _) =>
-      if (← decl? d).any (·.kind == .case) && !(← .fact (.members d)).isEmpty then fields else return none
+      let some { kind := .case, parent := some owner, .. } ← decl? d | return none
+      if (← .fact (.members d)).isEmpty then return none
+      match ← look (.type n) with
+      | .enum_ (.script d) args =>
+        if owner != d then bad c n
+        if !args.isEmpty then unwritten "generic field patterns" (c.at_ n)
+      | _ => bad c n
+      return some (.case d)
     | _ => return none
   | _ => .stop (.syntax n)
 where
-  fields : Judge St (Option Tag) := unwritten "patterns with fields" (c.at_ n)
+  struct_ (d : DeclId) : Judge St (Option Tag) := do
+    match ← look (.type n) with
+    | .struct_ s args =>
+      if s != d then bad c n
+      if !args.isEmpty then unwritten "generic field patterns" (c.at_ n)
+    | _ => bad c n
+    return some .fields
   follow : Thing → List Syntax.TypeSegment → Judge St (Option Thing)
     | t, [] => return some t
     | .type t, .mk l x _ :: ms => do
@@ -143,11 +185,20 @@ where
 /-- A failed head still introduces its names. There is no fact about
 their types, so a use of them cannot by itself justify another error. -/
 def applied (c : Cx) (n : UInt32) (path : Syntax.TypePath) (ps : List Part)
-    (malformed parens : Bool) (other : Option Part) : Part :=
+    (parts : List Syntax.ConstructorPart) (rest parens : Bool) (other : Option Part) : Part :=
   let .mk _ (.mk _ _ ts) _ _ := path
   let binds : List Binding := ps.flatMap (·.binds)
   let choose : Judge St Step := do
-    if let some g ← head c n path then return constructor c n g ts ps malformed parens
+    if let some g ← head c n path then
+      if g matches .fields | .case _ then
+        let .mk _ _ members _ := path
+        if !ts.isEmpty || members.any (fun | .mk _ _ as => !as.isEmpty) then
+          unwritten "generic field patterns" (c.at_ n)
+        let d ← match g, ← look (.type n) with
+          | .fields, .struct_ d _ | .case d, _ => pure d
+          | _, _ => bad c n
+        return product c n g d parts ps rest
+      return constructor c n g ts ps (rest || parts.any (· matches .field ..)) parens
     if let some p := other then return p.check
     if !ts.isEmpty then unwritten "generic calls in patterns" (c.at_ n)
     bad c n
@@ -161,12 +212,15 @@ def applied (c : Cx) (n : UInt32) (path : Syntax.TypePath) (ps : List Part)
     row := fun cs => do
       match ← look (.pattern n) with
       | .tag g _ => return .tag g (← ps.mapM (·.row cs))
+      | .fields g ts indices =>
+        let written := indices.zip (← ps.mapM (·.row cs))
+        return .tag g (ts.mapIdx fun i _ => (written.lookup i).getD .any)
       | _ => match other with | some p => p.row cs | none => .stop (.syntax n) }
 
 /-- Only Finished on Settled[void] can omit the payload. A nearer
 declaration can still make the name a value. -/
 def bareName (c : Cx) (l k : Syntax.Loc) (x : NameId) (other : Part) : Part :=
-  if (builtIn x).isSome then applied c l.id (.mk k (.mk k x []) [] none) [] false false (some other)
+  if (builtIn x).isSome then applied c l.id (.mk k (.mk k x []) [] none) [] [] false false (some other)
   else other
 
 /-- Only `[..]` and `{..}` are whole columns, and only at a known container

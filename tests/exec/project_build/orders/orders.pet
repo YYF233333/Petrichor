@@ -1,0 +1,13 @@
+class_name Orders
+
+pub struct Step:
+	var pos: Vector2i
+	var path: Array[Vector2i]
+
+pub enum Action { Wait, Move(to: Step, cost: int) }
+
+pub static func play(action: Action) -> void:
+	match action:
+		Action.Wait: print("wait")
+		Action.Move(cost = 0, ..): print("free")
+		Action.Move(var cost, to = Step(var path, var pos)): print(cost, " ", pos, " ", path)

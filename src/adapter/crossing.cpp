@@ -200,7 +200,7 @@ const Crossing *find_crossing(const TypeRecord &p_type) {
 	std::string why;
 	for (const Crossing &c : SCALARS) {
 		if (c.kind == p_type.kind) {
-			return library::is_ready(p_type, why) ? &c : nullptr;
+			return library::is_native(p_type) && library::is_ready(p_type, why) ? &c : nullptr;
 		}
 	}
 	return nullptr;

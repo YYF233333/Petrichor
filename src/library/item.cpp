@@ -4,8 +4,10 @@
 
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/core/object.hpp>
+#include <godot_cpp/variant/callable_custom.hpp>
 
 #include <algorithm>
+#include <functional>
 
 using namespace godot;
 
@@ -14,6 +16,38 @@ namespace petrichor::library {
 namespace {
 
 using exec::ValueKind;
+
+bool boxed(const Type &p_type) {
+	return p_type.kind == ValueKind::TUPLE || (p_type.kind == ValueKind::SUM && !maybe_object(p_type));
+}
+
+// The private handle shares one immutable value across copies of the Variant.
+// Its last owner releases the fields (6b1d992 core/variant/callable.cpp:424-444).
+class Element final : public CallableCustom {
+	const Type &type;
+	std::vector<Slot> slots;
+
+	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) { return p_a == p_b; }
+	static bool less(const CallableCustom *p_a, const CallableCustom *p_b) { return std::less<>()(p_a, p_b); }
+
+public:
+	explicit Element(Owned &&p_value) :
+			type(p_value.type), slots(std::max(1u, type.width)) {
+		p_value.into(slots.data());
+	}
+	~Element() override { Owned::release(type, slots.data()); }
+
+	Lent lend() const { return { type, slots.data() }; }
+	uint32_t hash() const override { return uint32_t(uintptr_t(this)); }
+	String get_as_text() const override { return "<Petrichor value>"; }
+	CompareEqualFunc get_compare_equal_func() const override { return equal; }
+	CompareLessFunc get_compare_less_func() const override { return less; }
+	ObjectID get_object() const override { return ObjectID(); }
+	bool is_valid() const override { return false; }
+	void call(const Variant **, int, Variant &, GDExtensionCallError &r_error) const override {
+		r_error = { GDEXTENSION_CALL_ERROR_INVALID_METHOD, 0, 0 };
+	}
+};
 
 // An object that is gone comes out as the reference that it is, and using it is
 // the error; its binding is one that has ended (spec §6.1.2 point 2).
@@ -74,8 +108,20 @@ bool is_ready(const Type &p_type, std::string &r_why) {
 	const bool table = p_type.kind == ValueKind::DICTIONARY;
 	if (table || p_type.kind == ValueKind::ARRAY) {
 		// A class of another file has no program here yet.
-		const bool known = std::all_of(p_type.args.begin(), p_type.args.end(), [](const Type *p_arg) { return !p_arg || (p_arg->kind != ValueKind::BINDING && !maybe_object(*p_arg)) || knows_class(*p_arg); });
-		if (!known || !is_native(p_type) || (table && !is_native_key(*p_type.args[0]))) {
+		for (const Type *item : p_type.args) {
+			if (item && boxed(*item)) {
+				continue;
+			}
+			if (item && (item->kind == ValueKind::ARRAY || item->kind == ValueKind::DICTIONARY)) {
+				if (!is_ready(*item, r_why)) {
+					return false;
+				}
+			} else if (!item || !is_native(*item) || ((item->kind == ValueKind::BINDING || maybe_object(*item)) && !knows_class(*item))) {
+				r_why = p_type.text;
+				return false;
+			}
+		}
+		if (table && !is_native_key(*p_type.args[0])) {
 			r_why = p_type.text;
 			return false;
 		}
@@ -201,9 +247,46 @@ bool is_gone(const Variant &p_value) {
 	return type_of(p_value) == Variant::OBJECT && *payload(p_value) && !gdextension_interface::object_get_instance_from_id(*payload(p_value));
 }
 
-Variant into_item(Owned &&p_value) {
+std::optional<Lent> boxed_item(const Variant &p_value) {
+	if (type_of(p_value) == Variant::CALLABLE) {
+		const auto &handle = *static_cast<const Callable *>(inside(p_value));
+		if (const auto *item = dynamic_cast<const Element *>(handle.get_custom())) {
+			return item->lend();
+		}
+	}
+	return std::nullopt;
+}
+
+Variant into_element(Owned &&p_value) {
+	if (boxed(p_value.type)) {
+		return Callable(memnew(Element(std::move(p_value))));
+	}
 	const Owned value = std::move(p_value);
 	return to_item(value.type, value.lend().at);
+}
+
+bool lend_element(const Type &p_type, const Variant &p_value, Slot *r_slots) {
+	if (!boxed(p_type)) {
+		return lend_item(p_type, p_value, r_slots);
+	}
+	const auto item = boxed_item(p_value);
+	if (!item || &item->type != &p_type) {
+		return false;
+	}
+	std::copy_n(item->at, p_type.width, r_slots);
+	return true;
+}
+
+bool take_element(const Type &p_type, Variant &r_value, Slot *r_slots) {
+	if (!boxed(p_type)) {
+		return take_item(p_type, r_value, r_slots);
+	}
+	const auto item = boxed_item(r_value);
+	if (!item || &item->type != &p_type || !copy_value(p_type, item->at, r_slots)) {
+		return false;
+	}
+	r_value = Variant();
+	return true;
 }
 
 bool take_item(const Type &p_type, Variant &r_value, Slot *r_slots) {

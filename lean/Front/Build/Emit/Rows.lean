@@ -237,19 +237,22 @@ def storage (ν : Names) (name : String) : M UInt32 := do
   let wpres ← s.wpres.mapM (copyPre ν)
   addStorage { s with name := ← ν.family name, targs, locators, content, pres, wpres }
 
+/-- Types held by value, stopping at handles. A cycle reaches its starting type again. -/
+def contained (p : CoreK.Program) (t : CoreK.TyId) : List CoreK.TyId := go (p.types.size + 1) [t] []
+where
+  go : Nat → List CoreK.TyId → List CoreK.TyId → List CoreK.TyId
+    | 0, _, seen => seen
+    | n + 1, front, seen =>
+      let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
+      if next.isEmpty then seen else go n next (seen ++ next)
+
 /-- A copy of a value of the type can fail: it can find an object that takes no more references (`can_refuse` in
 src/library/bind.cpp). A container and a `Variant` are held as they are. -/
-def canRefuse (p : CoreK.Program) (t : CoreK.TyId) : Bool := go (p.types.size + 1) [t] []
-where
-  go : Nat → List CoreK.TyId → List CoreK.TyId → Bool
-    | 0, _, _ => true
-    | n + 1, front, seen =>
-      let object (u : CoreK.TyId) : Bool := match p.kindOf u with
-        | .cls .task => false
-        | .cls _ => p.owns u
-        | _ => false
-      let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
-      front.any object || (!next.isEmpty && go n next (seen ++ next))
+def canRefuse (p : CoreK.Program) (t : CoreK.TyId) : Bool :=
+  (t :: contained p t).any fun u => match p.kindOf u with
+    | .cls .task => false
+    | .cls _ => p.owns u
+    | _ => false
 
 /-- Only a parameter whose type carries a holding is taken or lent (`line_of` in src/library/bind.cpp). The row that lets
 a holding go says itself that its type carries one (`CoreK.Program.classHolds`). -/
@@ -380,6 +383,15 @@ def isItem (external : Externals) : Ty → Bool
   | .dict k t => isItem external k && isItem external t
   | _ => false
 
+/-- Structs and sums keep their slots in a private handle. Containers of them
+still hold the inner container itself. -/
+def canStore (external : Externals) : Ty → Bool
+  | .struct_ _ [] | .enum_ _ [] | .result .. => true
+  | .option t => !(t matches .iface ..)
+  | .array t => canStore external t
+  | .dict k t => canStore external k && canStore external t
+  | t => isItem external t
+
 /-- The engine's own table tells such keys apart as the language does (`is_native_key` there). -/
 def isKey (external : Externals) : Ty → Bool
   | .variant | .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict => false
@@ -411,10 +423,25 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
         declare n
         leaf n
       | none => do
-        let some (owner, e) := (← read).checked.classes.enums.get? d
-          | stop "values of a struct or an enum with fields are not supported yet"
+        let cs := (← read).checked.classes
+        if let some (owner, e) := cs.enums.get? d then
+          discard <| scriptClass deep owner
+          return ← leaf e.name
+        let some (owner, v) := cs.values.get? d | stop "a value type is missing from the checked project"
         discard <| scriptClass deep owner
-        leaf e.name
+        unless ← claim v.name (← classFor owner).path do return ← leaf v.name
+        let fields (fs : Fields) := fs.mapM fun (x, t) => do return (x, ← typeWith fuel t)
+        let (node, parts) ← match v.layout with
+          | .record fs => do
+            let xs ← fields fs
+            pure (CoreK.TyNode.record (xs.map fun (x, t, _) => (x, t)).toArray, xs.flatMap (·.2.2))
+          | .sum cases => do
+            let arms ← cases.mapM fun (tag, fs) => do return (tag, ← fields fs)
+            let tags := arms.map fun (tag, xs) => (tag, (xs.map fun (x, t, _) => (x, t)).toArray)
+            pure (CoreK.TyNode.sum tags.toArray .value, arms.flatMap fun (_, xs) => xs.flatMap (·.2.2))
+        addDecl (.data v.name #[] (← type node))
+        let t ← type (.named v.name #[])
+        return (t, t :: parts)
     | .option a => do
       declare "Option"
       made [a] (.named "Option")
@@ -434,11 +461,12 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       declare "PackedScene"
       made [a] (.named "PackedScene")
     | .array a => do
-      unless isItem (← read).externals a do stop "an array of values of this type is not supported yet"
+      unless canStore (← read).externals a do stop "an array of values of this type is not supported yet"
       made [a] (.named "Array")
     | .dict k a => do
       let ext := (← read).externals
-      unless isKey ext k && isItem ext a do stop "a dictionary with keys or values of this type is not supported yet"
+      let shared := isItem ext a
+      unless isKey ext k && (shared || (canStore ext a && !Check.Builtin.Host.isObject k.peel.2)) do stop "a dictionary with keys or values of this type is not supported yet"
       made [k, a] (.named "Dictionary")
     | _ => stop "values of this type are not supported yet"
 

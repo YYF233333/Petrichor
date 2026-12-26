@@ -1,0 +1,15 @@
+extends Node
+
+func _ready() -> void:
+	var targets := {"gate": Orders.Step(path = [], pos = Vector2i(2, 3))}
+	var original := targets.duplicate(true)
+	var queue: Array[Orders.Action] = [
+		Orders.Action.Move(cost = 3, to = targets["gate"]),
+		Orders.Action.Move(to = targets["gate"], cost = 0),
+		Orders.Action.Wait,
+	]
+	targets["gate"].pos.y += 1
+	targets["gate"].path.append(targets["gate"].pos)
+	while not queue.is_empty():
+		Orders.play(queue.pop_front().unwrap())
+	print(Variant(original))

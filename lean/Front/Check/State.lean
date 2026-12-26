@@ -338,6 +338,8 @@ inductive PatternTest where
   | equal {subject value : Ty} (op : Form [subject, value] (.builtin .bool))
   | empty {subject : Ty} (op : Form [subject] (.builtin .bool))
   | tag (which : Match.Tag) (part : Option View)
+  /-- The types in declaration order and, for each written part in order, its place in that list. -/
+  | fields (which : Match.Tag) (parts : List View) (indices : List Nat)
   | array (item : View)
   | dict (key value : View)
 
