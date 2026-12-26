@@ -1,5 +1,4 @@
 import Language.Table
-import Front.Text
 
 /-
 Operations of src/ops/methods.txt that src/compiler/language_gen.py cannot read

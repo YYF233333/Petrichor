@@ -1,3 +1,4 @@
+import Front.Check.Program.Project.Solve
 import Front.Check.Program.Project.Exports
 import Front.Check.Program.Project.Properties
 
@@ -85,10 +86,6 @@ def declText (d : DeclId) (e : Decl) : String :=
       | _ => [type .value, match v.item (.const d) with | .value x => constText v x | _ => ""]
     | _ => []
   " ".intercalate <| [v.pathText d, reprStr e.kind] ++ marks ++ notes ++ e.typeParams.map v.text ++ [args params] ++ ends
-
-/-- The class or interface that a declaration stands in. -/
-def homeOf (d : DeclId) : Option DeclId :=
-  (v.around d).tail.find? fun a => (v.decl? a).any (·.kind matches .cls | .iface)
 
 /-- `Class.surface` of `m`, one of the declarations `made` of its file. A class or an interface in it is there by its own line,
 and has a text of its own for what is in it. `missing` are the variables that it asks a value for (`Check.asksOf`). That and

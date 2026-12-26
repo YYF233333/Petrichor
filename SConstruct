@@ -220,7 +220,9 @@ import prims_c
 ops_gen_dir = build_dir + "/gen/ops/"
 # lean.h and the headers it includes.
 lean_headers = [ops_gen_dir + "include/lean/" + h for h in ("lean.h", "config.h", "version.h", "mimalloc.h")]
-lean_outputs = [ops_gen_dir + f for f in ("prims.rows.txt", "prims.vectors.gen.inc", "Vectors.lean", "prims.gen.c", "prims.gen.h", "ranges.gen.h")]
+lean_outputs = [ops_gen_dir + f for f in ("prims.rows.txt", "prims.vectors.gen.inc", "prims.gen.c", "prims.gen.h", "ranges.gen.h")]
+# The kernel checks the same scalar operations for every engine API.
+lean_outputs.append("build/gen/ops/Vectors.lean")
 
 def lean_sources():
     files = ["lean/Ops.lean", "lean/lakefile.toml", "lean/lean-toolchain", "lean/lake-manifest.json", "src/ops/prims_c.py"]
@@ -239,16 +241,14 @@ def generate_prims(target, source, env):
             f"that lean/lean-toolchain names ({release}), or put that release's bin directory on PATH."
         )
         return 1
-    rows, vectors, kernel, out_c, out_h, ranges = (str(t) for t in target[:6])
+    rows, vectors, out_c, out_h, ranges, kernel = (str(t) for t in target[:6])
 
     def lake_run(*args):
         return subprocess.run([lake, *args], cwd="lean", check=True, capture_output=True, text=True).stdout
 
     try:
-        lake_run("-q", "build", "Ops", "ops-gen")
         lake_run("exe", "ops-gen", os.path.abspath(rows), os.path.abspath(vectors), os.path.abspath(kernel), os.path.abspath(ranges))
-        lake_run("env", "lean", "-M3000", os.path.abspath(kernel))
-        emitted, engine = lake_run("-q", "query", "+Ops.Prims:c", "+Ops.Engine:c").strip().splitlines()[-2:]
+        emitted, requests, results = lake_run("-q", "query", "+Vectors:olean", "+Ops:olean", "+Ops.Prims:c", "+Ops.Engine:c", "+Ops.EngineResult:c").splitlines()[-3:]
         include = os.path.join(lake_run("env", "lean", "--print-prefix").strip(), "include", "lean")
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd)} failed:\n{error.stdout}{error.stderr}")
@@ -258,7 +258,7 @@ def generate_prims(target, source, env):
     with open(rows, encoding="utf-8") as file:
         names = re.findall(r"\bc (\w+)$", file.read(), re.M)
     try:
-        prims_c.extract(emitted, names, engine, out_c, out_h)
+        prims_c.extract(emitted, names, [requests, results], out_c, out_h)
     except ValueError as error:
         print(error)
         return 1

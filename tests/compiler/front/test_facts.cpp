@@ -117,7 +117,7 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 	MESSAGE(compared << " facts compared");
 }
 
-TEST_CASE("a project that takes over the tables of another one has the same facts") {
+TEST_CASE("a project that takes over the tables of another one has the same facts" * doctest::test_suite("table-reuse")) {
 	const auto facts = [](const ProjectFiles &p_project) {
 		std::vector<std::pair<wire::Bytes, wire::Bytes>> all;
 		for (const Answered &answered : p_project.transcript().facts) {

@@ -1,4 +1,6 @@
-import Front.Check.Program.Project.Solve
+import Front.Check.Program.Contract
+import Front.Check.Conv
+import Front.DeclNames
 
 /-
 The properties that interfaces ask for, and what each class has for them (§2.6.3 point 4): a variable of its own or of a

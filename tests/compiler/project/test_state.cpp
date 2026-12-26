@@ -310,7 +310,7 @@ std::string difference(const std::string &p_left, const std::string &p_right) {
 
 } // namespace
 
-TEST_CASE("after random edits the reports are those of a run from nothing") {
+TEST_CASE("after random edits the reports are those of a run from nothing" * doctest::test_suite("edit-reports")) {
 	if (!lean_front()) {
 		return;
 	}
@@ -319,7 +319,7 @@ TEST_CASE("after random edits the reports are those of a run from nothing") {
 	front::Solver::Counts from_nothing;
 	double most = 0;
 	front::Solver::Counts after_edits;
-	for (const std::string folder : PROJECTS) {
+	const auto check = [&](const std::string &folder) {
 		CAPTURE(folder);
 		Edits edits(files_in(folder), steps.seed);
 		base::ProjectTables tables;
@@ -381,6 +381,11 @@ TEST_CASE("after random edits the reports are those of a run from nothing") {
 			now = std::move(next);
 		}
 		after_edits.calls += ordinary.counts().calls;
+	};
+	for (const std::string folder : PROJECTS) {
+		SUBCASE(folder.c_str()) {
+			check(folder);
+		}
 	}
 	MESSAGE(lines << " reports; " << from_nothing.calls << " calls from nothing, " << after_edits.calls << " after edits; at most " << most << " times the questions of the start");
 }

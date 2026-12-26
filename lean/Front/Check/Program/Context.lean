@@ -1,5 +1,7 @@
 import Front.Check.Program.Contract
-import Front.Check.Required
+import Front.Check.Cx
+import Front.Check.Host
+import Front.DeclNames
 import Front.Input
 
 /- Inputs and intermediate results used only during checking. -/
@@ -85,6 +87,10 @@ def frozenContainer? (H : Hier) (at_ : Out.Place) (t : Ty) (v : ConstVal) : Opti
   let item ← (← Check.Builtin.Host.make (Γ := []) t v).as t
   let ready := Check.Builtin.of1 (Check.Library.value_freeze t) item
   return .op at_ { form := ready } []
+
+/-- The class or interface that a declaration stands in. -/
+def homeOf (v : DeclView) (d : DeclId) : Option DeclId :=
+  (v.around d).tail.find? fun a => (v.decl? a).any (·.kind matches .cls | .iface)
 
 /-- A place as the program names it. -/
 def locOf (v : DeclView) (p : Out.Place) : CoreK.Loc :=

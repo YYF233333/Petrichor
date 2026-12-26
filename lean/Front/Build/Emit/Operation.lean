@@ -180,9 +180,9 @@ def alive (i : Nat) : M CoreK.Pre := do
   copyPre {} { check := "", args := [.read "rt.object_alive" #[] [.arg i]], fault := "ObjectFreed" }
 
 /-- That the number at the place `i` fits the type of the parameter. -/
-def fits (i : Nat) (range : IntRange) : M CoreK.Pre := do
+def fits (i : Nat) (bounds : Int64 × Int64) : M CoreK.Pre := do
   discard <| raises "NarrowInt"
-  let (least, most) := range.bounds
+  let (least, most) := bounds
   return { check := "fitsInt", args := [.val (.arg i), .val (.lit (.int least)), .val (.lit (.int most))], fault := "NarrowInt" }
 
 def fault : M CoreK.TyId := type (.named "Fault" #[])

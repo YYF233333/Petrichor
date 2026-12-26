@@ -1,5 +1,7 @@
 import Front.Check.Program.Given
-import Front.Check.Program.Project.Solve
+import Front.Check.Program.Project.Facts
+import Front.Check.Program.Context
+import Front.Check.Decl.Arguments
 import Front.Message
 
 /-

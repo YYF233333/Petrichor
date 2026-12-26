@@ -2,6 +2,7 @@ import Front.BuiltinNames
 import Front.SourcePlace
 import Front.Values
 import Language.Words
+import Ops.IntRange
 import Types
 
 /-
@@ -29,6 +30,8 @@ for. A § is a section of docs/spec.
 
 namespace Front
 open Types
+
+export Ops (IntRange)
 
 /-! ## Facts about a script's declarations, from its outline -/
 

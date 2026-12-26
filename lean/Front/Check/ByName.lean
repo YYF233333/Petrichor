@@ -1,3 +1,4 @@
+import Front.Check.Scene
 import Front.Check.Engine
 
 /-

@@ -1,5 +1,6 @@
 import Front.Check.Cx
-import Front.Check.Scene
+import Front.Check.NodeClass
+import Front.Check.Decl.Arguments
 import Front.Check.Scenes
 
 /-
@@ -286,16 +287,6 @@ def around (c : Cx) (n : UInt32) (k m : NameId) (f : HostFunc) (of : View) (on :
     let some name := a.text | return {}
     return { wanted := ← classNamed (c.at_ a.node) name t.ty }
   | _, _ => return {}
-
-/-- `C.try_open(...)`, where `x` is not the name of the method `f` itself (`Names.static`). -/
-def tried (k x : NameId) (f : HostFunc) : Judge St (Option Builtin.Entry) := do
-  let some getter := f.error | return none
-  let some of := (← .fact (.text x)).dropPrefix? "try_" | return none
-  let error : Ty ← (do
-    match ← .fact (.hostMember (.cls (.engine k)) getter) with
-    | some (_, .method g) => return g.result.ty
-    | _ => return Builtin.errorTy)
-  return Builtin.Host.tried k (← .fact (.name of.toString)) f error
 
 /-! ## Properties -/
 

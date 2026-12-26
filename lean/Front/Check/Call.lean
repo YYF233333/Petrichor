@@ -1,3 +1,4 @@
+import Ops.Engine
 import Front.Check.Read
 import Front.Check.Written
 import Front.Check.Tasks
@@ -160,6 +161,23 @@ where
     let onValue := es.any fun e => !(e.receiver (List.replicate e.vars .void)).isEmpty
     .oneOf es (if !onValue then .unused else if changes then .changed else .read)
 
+/-- `C.try_open(...)` for the method `f` returns a value or its error (§6.2 point 3).
+The requested name `x` differs from the method name (`Names.static`). -/
+private def tried (k x : NameId) (f : Front.HostFunc) : Judge St (Option Builtin.Entry) := do
+  let some getter := f.error | return none
+  let some of := (← .fact (.text x)).dropPrefix? "try_" | return none
+  let error : Ty ← (do
+    match ← .fact (.hostMember (.cls (.engine k)) getter) with
+    | some (_, .method g) => return g.result.ty
+    | _ => return Builtin.errorTy)
+  let m ← .fact (.name of.toString)
+  let .enum_ (.engine o n) [] := error | return none
+  let t := match f.result.ty with | .option t => t | t => t
+  if Ops.Engine.canTry f.error.isSome f.static f.rest.isSome (t != .void) then
+    return Builtin.Host.entry [] f.params none (.result t (.enum_ (.engine o n) [])) (fun _ => some [])
+      (.num (.num `engine.try k.toNat) m.toNat)
+  return none
+
 /-- What the thing `t` is called for with these arguments, the last `named` of which have names. `on` is
 the node before the dot. -/
 def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (args : List Engine.Arg) (named : Nat := 0) : Judge St Callee := do
@@ -218,7 +236,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
       let (params, least, rest) ← Read.takes m args i.params 0
       return { target := .create d, params, least, rest, result, setsMembers := true }
   | .host (.cls (.engine k)) x (.method f) =>
-    if let some e ← Engine.tried k x f then return ← ofEntries c n spot [e] none given
+    if let some e ← tried k x f then return ← ofEntries c n spot [e] none given
     if k = Front.Word.PackedScene && x = Front.Word.instantiate then
       return { ← ofEntries c n spot (Builtin.Host.instantiatedAny f).toList none (given - named) with setsMembers := true }
     let of ← if f.static then pure .void else Engine.receiver c on
@@ -320,9 +338,6 @@ def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool
   Step.calls n do
     let t ← look (.thing base)
     counted c n (← ofThing c n t base on super (args.map (·.toArg)) (args.filter (·.name.isSome)).length) args damaged
-
-/-- The arguments keep the form that they have until a signature is chosen for them. -/
-def _root_.Check.Callee.open_ (k : Callee) : Bool := k.waits && !k.alone
 
 /-- The argument `g`, which stands at the place `i` of the call `n`. `m` works it out. It
 becomes what its place wants, or waits where the signature is not chosen yet. -/

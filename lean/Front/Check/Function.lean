@@ -1,4 +1,5 @@
 import Front.Check.Flow
+import Front.Check.Infer
 import Front.Check.Mention
 
 /-

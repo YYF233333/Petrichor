@@ -47,6 +47,14 @@ structure Cx where
   it has a value, and no error is one of a value. -/
   unlessType : Option (Judge St Unit) := none
 
+/-- The original tree supplies source positions. The grouped tree is paired with
+the state whose slots refer to its nodes. Both the summary and the selected code
+consume this result, including when the body failed. -/
+inductive Inspection (b : Front.BodyId) where
+  | missing
+  | blocked (why : Reason) (reports : List Diag)
+  | ready (decl : Front.Decl) (context : Cx) (source tree : b.role.Tree) (state : St) (reports : List Diag)
+
 /-- The node `n` is not known, and `r` says why. -/
 def Step.refused (n : UInt32) (r : Judge St Empty) : Step :=
   .typed n do nomatch ← r

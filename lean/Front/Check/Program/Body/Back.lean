@@ -1,4 +1,5 @@
-import Front.Check.Program.Body.Parts
+import Front.Check.Program.Contract
+import Front.Check.Common
 
 /-
 Changes of a container in place, where a property gives the container (§4.3.2 point 3).

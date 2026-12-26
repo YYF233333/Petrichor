@@ -1,4 +1,5 @@
-import Front.Check.Flow
+import Front.Check.Local
+import Front.Check.Read
 import Front.Check.Operator
 
 /-
@@ -234,6 +235,11 @@ def back (c : Cx) (n : UInt32) (g : Seg) : Step := .report do
   if ← givesCopy g then if ← changes n then chain c g.node [g]
 
 end Place
+
+/-- What stands before this is read, whatever is assigned behind it. -/
+def Place.isCall : Syntax.Link → Bool
+  | .member .. | .subscript .. => false
+  | _ => true
 
 /-- The operator of `op=`. -/
 def Place.operator : SyntaxKinds.AssignOp → Option SyntaxKinds.BinaryOp

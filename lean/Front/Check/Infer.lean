@@ -1,4 +1,4 @@
-import Front.Check.Choice
+import Front.Check.Goal
 
 /-
 Type arguments that a call leaves out (§3.5.4).

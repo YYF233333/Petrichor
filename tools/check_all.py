@@ -4,7 +4,8 @@
     python tools/check_all.py --verify [COMMIT]
 
 SCons uses the repository defaults. PETRICHOR_TEST_JOBS sets the number of independent
-projects or compiler test processes per group (default 4). The groups run together.
+projects or compiler test processes per group (default 4). A compiler group running
+alone defaults to up to 16 processes, one per available CPU.
 
 A run writes to a folder of its own, build/check/<time>-<tree>: the log of each step, and at
 the end result.json with the exit code of each. It counts only for the sources that it began
@@ -123,6 +124,8 @@ def run(step, folder, godot):
     if command[0] == "cd:lean":
         cwd, command = ROOT / "lean", command[1:]
     elif command[0].startswith("lean:"):
+        if name == "front-check":
+            env["LEAN_NUM_THREADS"] = str(JOBS)
         cwd, command = ROOT / "lean", [str(ROOT / "lean/.lake/build/bin" / (command[0][5:] + EXE)), *command[1:]]
     elif command[0] == "lake":
         cwd, command = ROOT / "lean", [*tool("lake"), *command[1:]]
@@ -147,20 +150,36 @@ def run(step, folder, godot):
     return name, code
 
 
-def compiler_checks(steps, folder, godot):
+def compiler_checks(steps, folder, godot, jobs):
     # Each capture has one writer. Start its Lean reader as soon as that process exits.
-    groups = {"state": "*test_state.cpp", "front-check": "*test_facts.cpp", "syntax-check": "*test_tree_wire.cpp"}
-    filters = {name: "--source-file=" + pattern for name, pattern in groups.items()}
-    filters["rest"] = "--source-file-exclude=" + ",".join(groups.values())
+    groups = {
+        "front-check": "*test_facts.cpp",
+        "syntax-check": "*test_tree_wire.cpp",
+        "state": "*test_state.cpp",
+        "recovery": "*test_tree.cpp",
+        "project": "*test_project.cpp",
+        "front": "*test_front_run.cpp",
+        "solver": "*test_solver.cpp",
+    }
+    filters = {name: ["--source-file=" + pattern] for name, pattern in groups.items()}
+    filters["rest"] = ["--source-file-exclude=" + ",".join(groups.values())]
+    filters["front-check"].append("--test-suite-exclude=table-reuse")
+    filters["table-reuse"] = ["--test-suite=table-reuse"]
+    # Keep the whole edit history of each project on one solver.
+    filters["state"].append("--test-suite-exclude=edit-reports")
+    projects = ("project", "deck", "breakout")
+    for name in projects:
+        filters["edits-" + name] = ["--test-suite=edit-reports", "--subcase=*/" + name]
+    filters["edits-rest"] = ["--test-suite=edit-reports", "--subcase-exclude=" + ",".join("*/" + name for name in projects)]
 
     def part(name):
-        producer = ["compiler-" + name, ["compiler-tests", filters[name]]]
+        producer = ["compiler-" + name, ["compiler-tests", *filters[name]]]
         result = run(producer, folder, godot)
         readers = [run(step, folder, godot) for step in steps if step[0] == name]
         return result, readers
 
     codes = {"compiler-tests": 0}
-    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         with (folder / "compiler-tests.log").open("wb") as log:
             for (name, code), readers in pool.map(part, filters):
                 log.write(f"== {name} (exit {code})\n".encode())
@@ -171,12 +190,13 @@ def compiler_checks(steps, folder, godot):
     return codes.items()
 
 
-def chain(item, folder, godot):
+def chain(item, folder, godot, alone):
     if item[0][0] == "compiler-tests":
         (ROOT / "build/syntax-bytes").unlink(missing_ok=True)
         shutil.rmtree(ROOT / "build/front-facts")
-        if JOBS > 1:
-            return compiler_checks(item[1:], folder, godot)
+        jobs = min(os.cpu_count() or 1, 16) if alone and "PETRICHOR_TEST_JOBS" not in os.environ else JOBS
+        if jobs > 1:
+            return compiler_checks(item[1:], folder, godot, jobs)
     return [run(step, folder, godot) for step in item]
 
 
@@ -193,10 +213,14 @@ def observations(folder, name):
     elif name == "compiler-tests":
         # Keep a failure with its project and captured item, even if another one fails the same assertion.
         failures = []
+        in_failure = False
         for line in lines:
             if ": ERROR:" in line or ": FATAL ERROR:" in line:
                 failures.append(line)
-            elif failures and line.startswith(("  values:", "  logged:", "          of :=")):
+                in_failure = True
+            elif line.startswith("====") or ": MESSAGE:" in line:
+                in_failure = False
+            elif in_failure and line.startswith(("  values:", "  logged:", "          of :=")):
                 failures[-1] += " " + line.strip()
         lines = failures
     return collections.Counter(lines)
@@ -241,8 +265,9 @@ def check(godot, only, previous=None):
     blocked = False
     for stage in STAGES:
         chosen = [[step for step in ([item] if isinstance(item[0], str) else item) if not only or step[0] in only] for item in stage]
+        chosen = [item for item in chosen if item]
         with concurrent.futures.ThreadPoolExecutor(len(stage)) as threads:
-            for done in threads.map(lambda item: chain(item, folder, godot), [item for item in chosen if item]):
+            for done in threads.map(lambda item: chain(item, folder, godot, len(chosen) == 1), chosen):
                 codes.update(done)
         blocked = any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons"))
         if blocked:
