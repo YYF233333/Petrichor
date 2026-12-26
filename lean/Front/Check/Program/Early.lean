@@ -253,7 +253,7 @@ def arms : List (MatchArm Stm) → M After
   | [] => return { next := some (← state) }
   | a :: as => do
     for (ts, i) in a.trials.zipIdx do onSome (i == 0) (trial ts)
-    let on ← onSome a.full do
+    let on ← onSome (a.full || (leavesInArms as && !continuesInArms as)) do
       discard (stms a.setup)
       if let some (g, _) := a.guard then exp g
       let before ← state
@@ -261,7 +261,7 @@ def arms : List (MatchArm Stm) → M After
       goOn before
       pure yes
     if a.full then return on
-    return on.join (← onSome false (arms as))
+    return on.join (← onSome (a.off || endsLoop a.body) (arms as))
 
 def stms : List Stm → M After
   | [] => return { next := some (← state) }

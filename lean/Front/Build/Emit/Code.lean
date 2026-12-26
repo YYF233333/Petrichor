@@ -360,7 +360,7 @@ def stm (types : List Var) : Stm → Locals → M Part
     let y ← fresh "subject"
     let (defs, code) ← matchArms types env (env.set x (.var y)) after (changed.map (·.1)) arms
     let start := enclosed (.let_ [y] (looked (← kept env e)) code)
-    let run := enclosed (.join defs start)
+    let run := if defs.isEmpty then start else enclosed (.join defs start)
     if s.leaves then return .ends run
     meeting env changed after [] run
   | s@(.while_ c known body), env => do
