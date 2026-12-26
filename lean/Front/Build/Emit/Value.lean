@@ -267,9 +267,8 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
   | .seq (s := s) a b, env => do
     let first ← (← form a env).aside s
     return (← form b env).behind first
-  | .release old, env => do
-    let v ← form old env
-    return { steps := v.steps, code := .scope "s" (.seq v.code (.values [])) }
+  | .scope body, env => do
+    return { code := .scope "s" (← owned t (← form body env)) }
   | .keep (s := s) a b, env => do
     let v ← form a env
     let (x, steps) ← v.name

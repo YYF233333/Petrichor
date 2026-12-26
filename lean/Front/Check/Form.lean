@@ -44,9 +44,9 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
       Form Γ t
   /-- `a`, then `b`. -/
   | seq {Γ : List Ty} {s t : Ty} (a : Form Γ s) (b : Form Γ t) : Form Γ t
-  /-- The displaced value of a write is released as soon as the write has
-  committed, even when later steps of the same expression can run code. -/
-  | release {Γ : List Ty} {s : Ty} (old : Form Γ s) : Form Γ .void
+  /-- Only the result leaves this operation. A removed entry is released
+  before the caller can use the result, even within the same statement. -/
+  | scope {Γ : List Ty} {t : Ty} (body : Form Γ t) : Form Γ t
   /-- `b` with the value of `a` beside its operands, which stands after them. So a value that
   is used twice is worked out once: `min(a, b, c)` compares the smaller of two with the next. -/
   | keep {Γ : List Ty} {s t : Ty} (a : Form Γ s) (b : Form (Γ ++ [s]) t) : Form Γ t

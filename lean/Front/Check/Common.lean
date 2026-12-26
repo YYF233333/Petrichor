@@ -96,7 +96,7 @@ def dictAt {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) :
 
 /-- `d[x] = y`. Release the old value after the new one is visible (§4.3.1 point 2). -/
 def dictPut {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) (y : Form Γ v) : Form Γ .void :=
-  .release (of3 (Library.dict_put k v) d x y)
+  .scope (.seq (of3 (Library.dict_put k v) d x y) .unit)
 
 /-! ## New containers -/
 
@@ -476,11 +476,11 @@ def edge (t : Ty) (last : Bool) : Form [.array t] t :=
     .case (of2 (core .eqInt) (.arg 1) (.int 0)) .bool
       (.cons (of2 (arrayRead t) (.arg 0) i) (.raise "EmptyContainer" .nil))
 
-/-- `dict.take` hands back the removed entry, including its key. Keep it
-until the end of the statement, and return whether it was present. -/
+/-- Release the removed value and key before handing back the presence
+flag. Even a miss goes through the same writable check. -/
 def eraseKey (k v : Ty) : Form [.dict k v, k] bool :=
   let take : Row [.dict k v, k] (.option (.record [] [.option k, .option v])) := ⟨`dict.take⟩
-  .case (of2 take (.arg 0) (.arg 1)) .option (.cons (.bool false) (.cons (.bool true) .nil))
+  .scope (.case (of2 take (.arg 0) (.arg 1)) .option (.cons (.bool false) (.cons (.bool true) .nil)))
 
 /-- Methods of containers that the script cannot read. -/
 def byHand (self : Ty) (n : NameId) : List Entry :=

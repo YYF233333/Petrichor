@@ -20,7 +20,7 @@ def Form.isPure {Γ : List Ty} {t : Ty} : Form Γ t → Bool
   | .call .. => false
   | .case e _ arms => e.isPure && arms.isPure
   | .seq a b | .keep a b => a.isPure && b.isPure
-  | .release a => a.isPure
+  | .scope a => a.isPure
   | .on es f => es.isPure && f.isPure
   | .number e | .openEnum e => e.isPure
 
@@ -118,9 +118,7 @@ def Form.eval {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
   | .seq a b, env => do
     let (_, env) ← a.eval env
     b.eval env
-  | .release a, env => do
-    let (_, env) ← a.eval env
-    return (.none, env)
+  | .scope a, env => a.eval env
   | .keep a b, env => do
     let (v, env) ← a.eval env
     let (w, inner) ← b.eval (env ++ [⟨v, .form⟩])
