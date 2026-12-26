@@ -1,5 +1,6 @@
 #include "library/builtin.h"
 
+#include "library/hold.h"
 #include "library/item.h"
 
 #include <godot_cpp/core/object.hpp>
@@ -75,6 +76,7 @@ struct Function {
 	std::vector<uint32_t> offsets;
 	bool gives = false;
 	Way result = Way::IN_PLACE;
+	const Type *optional = nullptr;
 	Variant::Type result_type = Variant::NIL;
 	uint32_t width = 0;
 	union {
@@ -259,8 +261,14 @@ uint32_t run_request(exec::Thread &, void *p_context, const Slot *p_args, Slot *
 			break;
 		case Way::OBJECT: {
 			const GDExtensionObjectPtr object = *reinterpret_cast<const GDExtensionObjectPtr *>(out);
-			r_payload[0] = object ? gdextension_interface::object_get_instance_id(object) : 0;
-			r_payload[1] = 0;
+			// The engine returns a borrowed pointer (6b1d992, callable.cpp:159,490
+			// and variant_utility.cpp:1124). The program keeps the result.
+			const ObjectRef ref(object ? gdextension_interface::object_get_instance_id(object) : 0, 0);
+			const bool held = object && hold_object(ref.id);
+			give(r_payload, ref);
+			if (f.optional) {
+				OptionOut{ *f.optional, r_payload }.set(held);
+			}
 			break;
 		}
 	}
@@ -288,9 +296,12 @@ std::unique_ptr<Function> function_of(const Builtin &p_row, const std::vector<co
 	}
 	if (p_result) {
 		f.gives = true;
-		f.result = way_of(*p_result);
+		const Type *object = maybe_object(*p_result);
+		const Type &given = object ? *object : *p_result;
+		f.optional = object ? p_result : nullptr;
+		f.result = way_of(given);
 		f.width = p_result->width;
-		f.result_type = engine_type(*p_result);
+		f.result_type = engine_type(given);
 	}
 	const GDExtensionVariantType type = GDExtensionVariantType(p_row.type);
 	const StringName what(p_row.what);
@@ -351,9 +362,9 @@ const void *bind_builtin(const std::string &p_name, const std::string &p_text, c
 		return nullptr;
 	}
 	static std::mutex mutex;
-	static std::map<const Builtin *, std::unique_ptr<Function>> all;
+	static std::map<std::pair<const Builtin *, const Type *>, std::unique_ptr<Function>> all;
 	std::lock_guard<std::mutex> lock(mutex);
-	std::unique_ptr<Function> &made = all[row];
+	std::unique_ptr<Function> &made = all[{ row, p_result }];
 	if (!made) {
 		made = function_of(*row, p_params, p_result);
 	}

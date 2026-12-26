@@ -303,8 +303,7 @@ uint32_t call_any(const Call &c, GDExtensionObjectPtr p_self, const Slot *p_args
 	GDExtensionCallError error;
 	gdextension_interface::object_method_bind_call(c.bind, p_self, args.data(), int64_t(args.size()), result._native_ptr(), &error);
 	if (c.result) {
-		// An int, or a Variant.
-		std::fill_n(r_payload, c.result->width, Slot(0));
+		std::fill_n(r_payload, c.result_type->width, Slot(0));
 		c.result->receive(*c.result_type, result, r_payload);
 	}
 	return 0;
@@ -496,8 +495,13 @@ bool bind_call(const exec::Image &p_image, const k::Request &r, std::string_view
 	}
 	const Dictionary result = info.get("return", Dictionary());
 	if (gives_value(result)) {
-		c.result = find_crossing(Variant::Type(number(result, "type")));
 		c.result_type = &p_image.record(r.replies[0].payload[0]);
+		// The variant call receives the program's type, ptrcall the API's.
+		c.result = c.any ? find_crossing(*c.result_type) : find_crossing(Variant::Type(number(result, "type")));
+		if (!c.result) {
+			r_error = "the result of " + p_image.str(r.name) + " cannot cross from the engine";
+			return false;
+		}
 	}
 	c.null = r.replies.size() == 2 && !r.replies[0].payload.empty() ? 1 : exec::NO_ANSWER;
 	if (starts_with(p_image.str(r.name), "engine.try.")) {

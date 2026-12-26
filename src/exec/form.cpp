@@ -478,6 +478,9 @@ public:
 	// Each child already has its final layout. No name of a sum, or of a
 	// constructor, participates in this decision.
 	void compact(Draft &f) const {
+		if (f.as != NO_TYPE || f.like != NO_TYPE) {
+			return; // A view inherits the original layout.
+		}
 		switch (f.kind) {
 			case ValueKind::OBJECT:
 			case ValueKind::BINDING:

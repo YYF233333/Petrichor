@@ -43,7 +43,7 @@ TYPES = """Nil bool int float String Vector2 Vector2i Rect2 Rect2i Vector3 Vecto
 
 
 def held(t):
-    return t in HELD or t.startswith("Packed")
+    return t.removesuffix("?") in HELD or t.startswith("Packed")
 
 
 def plain(t):
@@ -67,6 +67,9 @@ def rows(api):
 
     def add(name, params, result, how, **more):
         params = [plain(p) for p in params]
+        # Host facts expose an object returned by a built-in as nullable (§6.2).
+        if result == "Object":
+            result = "Object?"
         assert name not in out, name
         out[name] = (line_of(name, params, plain(result) if result else None, **more), how)
 

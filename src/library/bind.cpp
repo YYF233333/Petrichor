@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace petrichor::library {
@@ -117,9 +118,9 @@ bool can_refuse(const TypeRecord &p_type) {
 // records of the types live as long as the process, and so do these.
 const Bound *bound(const Entry &p_entry, const Types &p_types, const std::vector<const TypeRecord *> &p_operands, const std::vector<const TypeRecord *> &p_results) {
 	static std::mutex mutex;
-	static std::map<std::pair<const Entry *, Types>, std::unique_ptr<Bound>> all;
+	static std::map<std::tuple<const Entry *, Types, Types>, std::unique_ptr<Bound>> all;
 	std::lock_guard<std::mutex> lock(mutex);
-	std::unique_ptr<Bound> &made = all[{ &p_entry, p_types }];
+	std::unique_ptr<Bound> &made = all[{ &p_entry, p_types, p_results }];
 	if (!made) {
 		made = std::make_unique<Bound>();
 		made->types = p_types;

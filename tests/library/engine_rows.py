@@ -50,7 +50,7 @@ def expression(params, how):
 
 
 def left_out(name, params, result, body, line):
-    if {"Callable", "Signal", "Object"} & {*params, result}:
+    if {"Callable", "Signal", "Object"} & {*params, result.removesuffix("?")}:
         return "a Callable, a Signal or an object, which the test does not compare"
     if name.removeprefix("util.") in STATEFUL or name in ("Array.shuffle", "Array.pick_random"):
         return "gives something else each time"
@@ -71,7 +71,7 @@ def generate(api_path):
     for name, (line, how) in sorted(all_rows.items()):
         m = re.match(r"(prim|request) [\w.]+\((.*?)\)(?: -> (\w+))?", line)
         params = m[2].split(", ") if m[2] else []
-        done = re.search(r"done\((\w*)\)", line)
+        done = re.search(r"done\(([\w?]*)\)", line)
         result = m[3] or (done[1] if done else "")
         body = expression(params, how)
         if why := left_out(name, params, result, body, line):
