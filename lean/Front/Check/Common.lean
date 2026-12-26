@@ -1,4 +1,5 @@
 import Language.Table
+import Front.Check.Conv
 
 /-
 Operations of src/ops/methods.txt that src/compiler/language_gen.py cannot read
@@ -67,7 +68,7 @@ def gathered (Γ : List Ty) (first : Nat) : Option (Form Γ (.builtin .bareArray
     | i :: is => match h : (Γ ++ [(.array .variant : Ty)])[i]? with
       | some t =>
         let item : Form (Γ ++ [.array .variant]) .variant :=
-          if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of t) (.arg i h)
+          if v : t = .variant then .arg i (v ▸ h) else (boxed t).form (.arg i h)
         (push is).map (.seq (of2 (Library.array_push .variant) (.arg Γ.length at_) item))
       | none => none
   (push ((List.range Γ.length).drop first)).map (.keep (.row (Library.array_new .variant) .nil))

@@ -244,13 +244,16 @@ def hosted (cls d : DeclId) (via : Via) (params : List String) (code : Locals �
 
 /-- The host calls the function as it is in the class of the object, or this very one where it calls that of each class. -/
 def hostedFunction (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩ do
+  if f.params.any needsWrapper then stop "a typed function or signal parameter from the host is not supported yet"
   let params := List.range (← passes f.decl .call).1.length
   hosted cls f.decl .call (params.map fun i => s!"a{i}") fun env => do
     let to : Callee := if f.layered then .func f.decl else .slot f.decl .call
-    enter env.toScope to ((← env.toScope.object).code :: (← env.exprs params))
+    let run ← enter env.toScope to ((← env.toScope.object).code :: (← env.exprs params))
+    adapted env.ctx f.hostResult { code := run }
 
 /-- The host reads and writes the variable, by its accessors where it has them. -/
 def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
+  if needsWrapper m.type then stop "a reflected property of typed function or signal type is not supported yet"
   let get ← hosted cls m.decl .get [] fun env => do
     return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (m.slot cls) m.type))
   let set ← hosted cls m.decl .set ["to"] fun env => do
@@ -274,7 +277,7 @@ def described (c : Class) : M Unit := do
   for s in c.signals do
     standing ⟨.decl s.decl, .name 0⟩ do
       if let .signal _ ps := s.type then
-        if ps.any (·.peel.2 matches .func .. | .signal ..) then
+        if ps.any needsWrapper then
           stop "passing a typed function or signal in a reflected signal is not supported yet"
       let row : CoreK.HostSignal := {
         owner := ← symbolOf c.decl .self, name := s.name, names := s.names.toArray, type := ← coreType s.type, loc := ← here }

@@ -179,7 +179,9 @@ def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (above : List DeclId) (d
     params := s.req ++ s.opt, least := s.req.length, rest := s.rest, result := s.ret, async := s.async
     decl := d, name := v.text n, kind, body := e.body, hosted := false }
   let begins := (overridden v c n).isSome && !above.any fun b => !(v.fact (.named b n)).isEmpty
-  return { f with hosted := !isIface && kind == .method && if f.layered then e.body else isMarked v e "reflect" || begins }
+  let hosted := !isIface && kind == .method && if f.layered then e.body else isMarked v e "reflect" || begins
+  let hostResult : Option Op := if hosted then (Check.asCallable f.result).map fun ⟨_, how⟩ => { form := how.unary } else none
+  return { f with hosted, hostResult }
 
 /-- The class or interface `m` of the file `path`, whose declarations are `made` and whose groups of exports `headings`, but for
 what its objects have in slots. Then the exported variables without a row, and why something else is not there. -/
