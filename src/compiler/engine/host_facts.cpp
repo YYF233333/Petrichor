@@ -302,10 +302,11 @@ public:
 	wire::HostEnum enum_entry(bool p_bitfield, const std::vector<std::pair<std::string_view, int64_t>> &p_cases) const {
 		wire::HostEnum result;
 		result.bitfield = p_bitfield;
-		result.has_zero = p_bitfield;
+		// An engine enum is open. Its integer range contains zero even
+		// when none of its named constants have that value (§2.2.3).
+		result.has_zero = true;
 		for (const auto &[name, value] : p_cases) {
 			result.cases.emplace_back(id(name), value);
-			result.has_zero = result.has_zero || value == 0;
 		}
 		return result;
 	}

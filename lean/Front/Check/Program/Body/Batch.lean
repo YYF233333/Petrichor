@@ -47,13 +47,14 @@ def transfer {s : Ty} (how : Form [s] u) (assign : Bool) : Form [.array u, .arra
 /-- The engine knows the tag behind a bare array. A typed array instead
 gets its own fresh default for every new position. Shrinking never asks
 for a default, even if the element type has none. -/
-def resize (u : Ty) : Form [.array u, int] .void :=
+def resize (u : Ty) (fresh : Option (Form [] u)) : Form [.array u, int] .void :=
   let size := Library.array_size u
   let i : Form [.array u, int, .array u, int] int := .arg 3
   let grow : Form [.array u, int, .array u] .void :=
-    if Host.isObject u then require (negated (lt (of1 size (.arg 2)) (.arg 1))) "NoDefault" .unit
-    else traverse (of1 size (.arg 2)) (lt i (.arg 1)) (add i (.int 1))
-      (of2 (Library.array_push u) (.arg 2) (.row (Library.value_default u) .nil))
+    match fresh with
+    | none => require (negated (lt (of1 size (.arg 2)) (.arg 1))) "NoDefault" .unit
+    | some item => traverse (of1 size (.arg 2)) (lt i (.arg 1)) (add i (.int 1))
+      (of2 (Library.array_push u) (.arg 2) (.on .nil item))
   let native := of2 (⟨`Array.resize⟩ : Row [.builtin .bareArray, int] int) (raw (u := u) (.arg 2)) (.arg 1)
   let shrink : Form [.array u, int, .array u] .void := .seq native .unit
   let change := if u == .variant then shrink else choose (lt (.arg 1) (of1 size (.arg 2))) shrink grow

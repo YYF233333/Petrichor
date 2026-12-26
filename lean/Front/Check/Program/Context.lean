@@ -17,15 +17,7 @@ structure BodyResult extends Body where
 /-- The value that a variable of the type `t` has without one that is written, a local as well as one of a class
 (§2.2.3). None where the compiler has no code for it yet. The code stands at `at_`. -/
 def defaultOf (at_ : Out.Place) (t : Ty) : Option Exp :=
-  match t with
-  | .builtin .bool => some (.const t (.bool false))
-  | .builtin .int => some (.const t (.int 0))
-  | .builtin .float => some (.const t (.float 0))
-  | .builtin .string => some (.const t (.string ""))
-  | .builtin .stringName => some (.const t (.stringName ""))
-  | .builtin .nodePath => some (.const t (.nodePath ""))
-  | .option u => some (.op at_ { form := (.row Check.makeNone .nil : Check.Form [] (.option u)) } [])
-  | t => (Check.Builtin.emptyOf (Γ := []) t).map fun f => .op at_ { wants := [], gives := t, form := f } []
+  (Check.Builtin.fresh t).map fun f => .op at_ { wants := [], gives := t, form := f } []
 
 /-- A container constant must have a representation for every element,
 including the element type of an empty literal. Packed arrays cannot use

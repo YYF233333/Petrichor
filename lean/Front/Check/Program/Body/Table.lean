@@ -32,9 +32,9 @@ def getOrPut (k v : Ty) : Form [.dict k v, k, v] v :=
 
 /-- Make an implicit default only on a miss. Look up the key again after
 the default expression, before committing the new entry. -/
-def getOrAdd (k v : Ty) : Form [.dict k v, k] v :=
+def getOrAdd (k v : Ty) (fresh : Form [] v) : Form [.dict k v, k] v :=
   .case (of2 (Library.dict_value k v) (.arg 0) (.arg 1)) .option
-    (.cons (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (.row (Library.value_default v) .nil) .nil)))
+    (.cons (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (.on .nil fresh) .nil)))
       (getOrPut k v)) (.cons (.arg 2) .nil))
 
 def commitTable (a b : Form Γ (.dict k v)) : Form Γ .void :=
