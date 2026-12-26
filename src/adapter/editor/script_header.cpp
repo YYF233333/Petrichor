@@ -72,8 +72,7 @@ ScriptHeader read(const String &p_path, const String &p_source, std::set<String>
 	if (!cls.icon_path.empty()) {
 		header.icon_path = absolute(godot_string(cls.icon_path), p_path);
 	}
-	if (cls.base.kind == outline::BaseSyntax::Kind::Names && !cls.base.names.empty()) {
-		// Of a nested class the engine knows nothing, only of the one it stands in.
+	if (cls.base.kind == outline::BaseSyntax::Kind::Names && cls.base.names.size() == 1) {
 		header.base = godot_string(tables.names.text(cls.base.names[0]));
 	} else if (cls.base.kind == outline::BaseSyntax::Kind::Path) {
 		const String path = absolute(godot_string(cls.base.path), p_path);
@@ -133,8 +132,9 @@ Above above(const String &p_path) {
 			const auto file = syntax::parse(tables.paths.intern(utf8_of(p_path)), text);
 			const auto declarations = outline::build_outline(*file, tables);
 			const outline::BaseSyntax &written = declarations->file_class().base;
-			if (written.kind == outline::BaseSyntax::Kind::Names && !written.names.empty()) {
-				found.name = godot_string(tables.names.text(written.names[0]));
+			if (written.kind == outline::BaseSyntax::Kind::Names) {
+				// The project list has Outer, whose base need not be that of Outer.Inner.
+				found.name = written.names.size() == 1 ? godot_string(tables.names.text(written.names[0])) : String();
 			} else if (written.kind == outline::BaseSyntax::Kind::Path) {
 				found.name = String();
 				found.path = absolute(godot_string(written.path), p_path);
