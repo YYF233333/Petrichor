@@ -76,34 +76,45 @@ def operands {Γ : List Ty} : {ts : List Ty} → Forms Γ ts → (ps : List Ty) 
 
 mutual
 
-/-- Bind the operands once, including the defaults supplied by the entry.
-An implementation only uses primitives or other bodies directly. -/
-def expand {Γ : List Ty} {t : Ty} : Form Γ t → Form Γ t
-  | .row r es =>
-    let xs := expandAll es
+/-- A bare operand is a view at its use, not a typed container in a
+temporary. A bare dictionary can even have keys that a typed dictionary
+cannot share with the host (§6.1.2). Local bindings keep their indices. -/
+def expand {Γ : List Ty} {t : Ty} (Δ : List Ty) : Form Γ t → Option (Form Δ t)
+  | .arg i _ => seen Δ i t
+  | .int n => some (.int n)
+  | .float x => some (.float x)
+  | .bool b => some (.bool b)
+  | .text x k => some (.text x k)
+  | .unit => some .unit
+  | .row r es => do
+    let xs ← expandAll Δ es
     let ⟨ps, ys⟩ := operands xs
-    match body? items t ps r.name with
-    | some body => .on ys body
-    | none => .row r xs
-  | .case e tags arms => .case (expand e) tags (expandArms arms)
-  | .seq a b => .seq (expand a) (expand b)
-  | .keep a b => .keep (expand a) (expand b)
-  | .on es f => .on (expandAll es) (expand f)
-  | .scope a => .scope (expand a)
-  | .call f es => .call (expand f) (expandAll es)
-  | .number e => .number (expand e)
-  | .openEnum e => .openEnum (expand e)
-  | x => x
+    return match body? items t ps r.name with
+      | some body => .on ys body
+      | none => .row r xs
+  | .call f es => return .call (← expand Δ f) (← expandAll Δ es)
+  | .case e tags arms => return .case (← expand Δ e) tags (← expandArms Δ arms)
+  | .keep a b => return .keep (← expand Δ a) (← expand (Δ ++ [_]) b)
+  | .on es f => do
+    let ⟨ps, ys⟩ := operands (← expandAll Δ es)
+    return .on ys (← expand ps f)
+  | .scope a => return .scope (← expand Δ a)
+  | .seq a b => return .seq (← expand Δ a) (← expand Δ b)
+  | .loop (state := ts) init test step done => do
+    return .loop (← expandAll Δ init) (← expand (Δ ++ ts) test) (← expandAll (Δ ++ ts) step) (← expand (Δ ++ ts) done)
+  | .number a => return .number (← expand Δ a)
+  | .openEnum a => return .openEnum (← expand Δ a)
 
-def expandAll {Γ ts : List Ty} : Forms Γ ts → Forms Γ ts
-  | .nil => .nil
-  | .cons x xs => .cons (expand x) (expandAll xs)
+def expandAll {Γ ts : List Ty} (Δ : List Ty) : Forms Γ ts → Option (Forms Δ ts)
+  | .nil => some .nil
+  | .cons x xs => return .cons (← expand Δ x) (← expandAll Δ xs)
 
-def expandArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : FormArms Γ tags t → FormArms Γ tags t
-  | .nil => .nil
-  | .cons x xs => .cons (expand x) (expandArms xs)
-  | .raise k xs => .raise k (expandArms xs)
-  | .raiseWith k e xs => .raiseWith k (expand e) (expandArms xs)
+def expandArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} (Δ : List Ty) :
+    FormArms Γ tags t → Option (FormArms Δ tags t)
+  | .nil => some .nil
+  | .cons (ps := ps) x xs => return .cons (← expand (Δ ++ ps) x) (← expandArms Δ xs)
+  | .raise k xs => return .raise k (← expandArms Δ xs)
+  | .raiseWith (ps := ps) k e xs => return .raiseWith k (← expand (Δ ++ ps) e) (← expandArms Δ xs)
 
 end
 end Check.Builtin.Container

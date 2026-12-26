@@ -243,16 +243,20 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   some <$> viewed c n e
 
 /-- An operation that has been chosen, and its operands as it takes them. -/
-def used : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Op × List Exp
-  | _, _, .whole r, ps => ({ form := Builtin.Container.expand r.op.items r.op.form }, builds c.at_ r.how ps)
+def used : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Option (Op × List Exp)
+  | _, _, .whole r, ps => return (← applied r.op, builds c.at_ r.how ps)
   | _, _, .items r, .cons p (.cons (.array ps) more) =>
-    ({ form := Builtin.Container.expand r.op.items r.op.form }, builds c.at_ r.how ((PartsAll.cons p ps).append more))
+    return (← applied r.op, builds c.at_ r.how ((PartsAll.cons p ps).append more))
+where
+  applied (k : Choice.Candidate) : Option Op := do
+    return { form := ← Builtin.Container.expand k.items k.wants k.form }
 
 /-- The `i`-th operation of the node `n`, which is on the operands `xs`, and the type of its result. -/
 def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × List Exp) := do
   let o ← look (.chosen n i)
   let some ps := allOn xs o.operands | lost c n
-  return (o.type, used c o.use ps)
+  let some result := used c o.use ps | lost c n
+  return (o.type, result)
 
 /-- A search on a literal evaluates the items before its arguments.
 The chosen comparison takes the key first, as it does for `key in [...]`.

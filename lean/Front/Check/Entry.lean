@@ -18,6 +18,16 @@ def asDictionary : Row [.builtin .bareDict] (.dict .variant .variant) := sameAs
 def bareArray : Row [.array .variant] (.builtin .bareArray) := sameAs
 def bareDictionary : Row [.dict .variant .variant] (.builtin .bareDict) := sameAs
 
+/-- The operand at an index, with a view only for a bare container
+used at the item types inferred for it (§3.5.2). -/
+def seen (Γ : List Ty) (i : Nat) (t : Ty) : Option (Form Γ t) :=
+  if h : Γ[i]? = some t then some (.arg i h)
+  else if h : Γ[i]? = some (.builtin .bareArray) then
+    if g : t = .array .variant then some (g ▸ .row asArray (.cons (.arg i h) .nil)) else none
+  else if h : Γ[i]? = some (.builtin .bareDict) then
+    if g : t = .dict .variant .variant then some (g ▸ .row asDictionary (.cons (.arg i h) .nil)) else none
+  else none
+
 /-- What an entry asks of its type variables, beside the types of its operands. A variable is
 said by its place. -/
 inductive Ask where

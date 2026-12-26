@@ -91,49 +91,9 @@ def alone : Shape → Option Ty
     | _, _ => none
   | _ => none
 
-mutual
-
-/-- A bare operand is a view at its use, not a typed container in a
-temporary. A bare dictionary can even have keys that a typed dictionary
-cannot share with the host (§6.1.2). Local bindings keep their indices. -/
-def rebind {Γ : List Ty} {t : Ty} (Δ : List Ty) : Form Γ t → Option (Form Δ t)
-  | .arg i _ =>
-    if h : Δ[i]? = some t then some (.arg i h)
-    else if h : Δ[i]? = some (.builtin .bareArray) then
-      if g : t = .array .variant then some (g ▸ Builtin.of1 Builtin.asArray (.arg i h)) else none
-    else if h : Δ[i]? = some (.builtin .bareDict) then
-      if g : t = .dict .variant .variant then some (g ▸ Builtin.of1 Builtin.asDictionary (.arg i h)) else none
-    else none
-  | .int n => some (.int n)
-  | .float x => some (.float x)
-  | .bool b => some (.bool b)
-  | .text x k => some (.text x k)
-  | .unit => some .unit
-  | .row r es => return .row r (← rebindAll Δ es)
-  | .call f es => return .call (← rebind Δ f) (← rebindAll Δ es)
-  | .case e tags arms => return .case (← rebind Δ e) tags (← rebindArms Δ arms)
-  | .keep a b => return .keep (← rebind Δ a) (← rebind (Δ ++ [_]) b)
-  | .on es f => return .on (← rebindAll Δ es) f
-  | .scope a => return .scope (← rebind Δ a)
-  | .seq a b => return .seq (← rebind Δ a) (← rebind Δ b)
-  | .loop (state := ts) init test step done => do
-    return .loop (← rebindAll Δ init) (← rebind (Δ ++ ts) test) (← rebindAll (Δ ++ ts) step) (← rebind (Δ ++ ts) done)
-  | .number a => return .number (← rebind Δ a)
-  | .openEnum a => return .openEnum (← rebind Δ a)
-
-def rebindAll {Γ ts : List Ty} (Δ : List Ty) : Forms Γ ts → Option (Forms Δ ts)
-  | .nil => some .nil
-  | .cons x xs => return .cons (← rebind Δ x) (← rebindAll Δ xs)
-
-def rebindArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} (Δ : List Ty) :
-    FormArms Γ tags t → Option (FormArms Δ tags t)
-  | .nil => some .nil
-  | .cons (ps := ps) x xs => return .cons (← rebind (Δ ++ ps) x) (← rebindArms Δ xs)
-  | .raise k xs => return .raise k (← rebindArms Δ xs)
-  | .raiseWith (ps := ps) k e xs => return .raiseWith k (← rebind (Δ ++ ps) e) (← rebindArms Δ xs)
-
-end
-
+/-- The candidate for the operands `ss`, where a bare container goes to a parameter that is one of
+Variants: a borrow of it is seen as that. No conversion does this (§3.1.1), so only an operation
+that says what it does with a bare one has such a parameter (`Infer.inward`). -/
 def Candidate.bare (k : Candidate) (ss : List Shape) : Candidate :=
   let kind : Shape × Ty → Ty
     | (s, t) => match alone s, t with
@@ -142,8 +102,14 @@ def Candidate.bare (k : Candidate) (ss : List Shape) : Candidate :=
       | _, _ => t
   let Γ := (ss.zip k.wants).map kind
   if Γ = k.wants then k
-  else match rebind Γ k.form with
-    | some form => { k with wants := Γ, form }
+  else
+    let rec all : (i : Nat) → (ts : List Ty) → Option (Forms Γ ts)
+      | _, [] => some .nil
+      | i, t :: ts => do
+        let x ← Builtin.seen Γ i t
+        return .cons x (← all (i + 1) ts)
+    match all 0 k.wants with
+    | some es => { k with wants := Γ, form := .on es k.form }
     | none => k
 
 def fitsAll (Δ : Env) : List Shape → List Ty → Judge St Bool
