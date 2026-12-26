@@ -172,6 +172,14 @@ const Bound *bind(const Image &p_image, const std::string &p_name, const std::st
 			}
 		}
 	}
+	if (p_name == "variant.of" || p_name == "variant.as") {
+		const TypeRecord &t = *p_types.front();
+		const TypeRecord &item = is_option(t) ? *t.args.front() : t;
+		if ((item.kind == exec::ValueKind::ARRAY || item.kind == exec::ValueKind::DICTIONARY) && !is_native(item)) {
+			r_error = p_text + ": " + item.text + " has no native representation";
+			return nullptr;
+		}
+	}
 	if (p_name == "value.default" && !has_default(*p_types[0])) {
 		r_error = p_text + ": the default value of a struct is not implemented yet";
 		return nullptr;

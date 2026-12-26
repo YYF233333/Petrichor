@@ -23,7 +23,7 @@ struct Copier {
 	std::unordered_map<Slot, Variant> made;
 	Copier *keys = nullptr; // Of the keys of a table that is not frozen itself.
 
-	Variant array(const Variant &p_value) {
+	std::optional<Variant> array(const Variant &p_value) {
 		const Array &from = *reinterpret_cast<const Array *>(payload(p_value));
 		Array to;
 		if (from.is_typed()) {
@@ -34,8 +34,11 @@ struct Copier {
 		to.resize(size);
 		for (int64_t i = 0; i < size && i < from.size(); i++) {
 			// Into its place without a check: it is of the type that the item has.
-			Variant item = copy(*static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&from, i)));
-			std::swap(*static_cast<Variant *>(gdextension_interface::array_operator_index(&to, i)), item);
+			auto item = copy(*static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&from, i)));
+			if (!item) {
+				return std::nullopt;
+			}
+			std::swap(*static_cast<Variant *>(gdextension_interface::array_operator_index(&to, i)), *item);
 		}
 		if (freeze) {
 			to.make_read_only();
@@ -43,7 +46,7 @@ struct Copier {
 		return to;
 	}
 
-	Variant dictionary(const Variant &p_value) {
+	std::optional<Variant> dictionary(const Variant &p_value) {
 		const Dictionary &from = *reinterpret_cast<const Dictionary *>(payload(p_value));
 		Dictionary to;
 		if (from.is_typed()) {
@@ -55,15 +58,22 @@ struct Copier {
 		Copier &of_keys = freeze ? *this : (keys ? *keys : *(keys = &frozen));
 		const Entries entries(from);
 		for (int64_t i = 0; i < entries.size; i++) {
-			const Variant key = of_keys.copy(entries.key(i));
+			const auto name = of_keys.copy(entries.key(i));
+			if (!name) {
+				return std::nullopt;
+			}
+			const Variant &key = *name;
 			if (from.get_typed_key_builtin() == Variant::OBJECT && type_of(key) == Variant::OBJECT && *payload(key) && !gdextension_interface::object_get_instance_from_id(*payload(key))) {
 				// A debug build of the engine puts no object that is gone into a
 				// typed dictionary, so that its duplicate() leaves the entry out
 				// too (core/variant/container_type_validate.cpp:53-64; 6b1d992).
 				continue;
 			}
-			Variant value = copy(entries.value(i));
-			swap_entry(to, key, value);
+			auto value = copy(entries.value(i));
+			if (!value) {
+				return std::nullopt;
+			}
+			swap_entry(to, key, *value);
 		}
 		if (keys == &frozen) {
 			keys = nullptr;
@@ -74,7 +84,14 @@ struct Copier {
 		return to;
 	}
 
-	Variant copy(const Variant &p_value) {
+	std::optional<Variant> copy(const Variant &p_value) {
+		if (const auto item = boxed_item(p_value)) {
+			std::vector<Slot> slots(std::max(1u, item->type.width));
+			if (!copy(item->type, item->at, slots.data())) {
+				return std::nullopt;
+			}
+			return into_element(Owned(item->type, slots.data()));
+		}
 		const Variant::Type type = type_of(p_value);
 		if (type == Variant::ARRAY || type == Variant::DICTIONARY) {
 			if (const auto found = made.find(*payload(p_value)); found != made.end()) {
@@ -117,8 +134,8 @@ struct Copier {
 			return true;
 		}
 		if (p_type.kind == exec::ValueKind::ENGINE || p_type.kind == exec::ValueKind::ARRAY || p_type.kind == exec::ValueKind::DICTIONARY || resources >= 0) {
-			Variant value = copy(to_item(p_type, p_from));
-			return take_item(p_type, value, r_to);
+			auto value = copy(to_item(p_type, p_from));
+			return value && take_item(p_type, *value, r_to);
 		}
 		return copy_value(p_type, p_from, r_to);
 	}
@@ -131,7 +148,8 @@ FaultKind copied(Copier &&p_copier, const Type &p_type, const Slot *p_from, Slot
 } // namespace
 
 Variant frozen_copy(const Variant &p_value) {
-	return Copier{ true, -1, {}, nullptr }.copy(p_value);
+	// A key of a bare dictionary contains only native values.
+	return *Copier{ true, -1, {}, nullptr }.copy(p_value);
 }
 
 FaultKind rows::value_freeze(const Type &T, Lent a0, Slot *r0) {

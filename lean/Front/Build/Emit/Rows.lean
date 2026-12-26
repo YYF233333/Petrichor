@@ -379,6 +379,15 @@ def isItem (external : Externals) : Ty → Bool
   | .dict k t => isItem external k && isItem external t
   | _ => false
 
+/-- Structs and sums keep their slots in a private handle. Containers of them
+still hold the inner container itself. -/
+def canStore (external : Externals) : Ty → Bool
+  | .struct_ _ [] | .enum_ _ [] | .result .. => true
+  | .option t => !(t matches .iface ..)
+  | .array t => canStore external t
+  | .dict k t => canStore external k && canStore external t
+  | t => isItem external t
+
 /-- The engine's own table tells such keys apart as the language does (`is_native_key` there). -/
 def isKey (external : Externals) : Ty → Bool
   | .variant | .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict => false
@@ -448,11 +457,12 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       declare "PackedScene"
       made [a] (.named "PackedScene")
     | .array a => do
-      unless isItem (← read).externals a do stop "an array of values of this type is not supported yet"
+      unless canStore (← read).externals a do stop "an array of values of this type is not supported yet"
       made [a] (.named "Array")
     | .dict k a => do
       let ext := (← read).externals
-      unless isKey ext k && isItem ext a do stop "a dictionary with keys or values of this type is not supported yet"
+      let shared := isItem ext a
+      unless isKey ext k && (shared || (canStore ext a && !Check.Builtin.Host.isObject k.peel.2)) do stop "a dictionary with keys or values of this type is not supported yet"
       made [k, a] (.named "Dictionary")
     | _ => stop "values of this type are not supported yet"
 

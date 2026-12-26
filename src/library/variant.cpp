@@ -95,7 +95,7 @@ Or<Variant> rows::variant_of(const Type &T, Owned a0) {
 		const auto &now = T.case_of(a0.lend().at);
 		return now.parts.empty() ? Variant() : to_item(*now.parts[0].type, a0.lend().at + now.parts[0].offset);
 	}
-	return into_item(std::move(a0));
+	return to_item(T, a0.lend().at);
 }
 
 // The same container without what the program knows of its items.

@@ -100,6 +100,9 @@ bool unwrap(Node &r_node) {
 
 // An item of a container of the engine that holds values of the type.
 Node item_node(const Type &p_type, const Variant &p_value) {
+	if (const auto item = boxed_item(p_value)) {
+		return node_of(item->type, item->at);
+	}
 	if (library::is_option(p_type)) {
 		Node inner = item_node(*p_type.args[0], p_value);
 		inner.levels++;

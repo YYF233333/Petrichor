@@ -58,14 +58,14 @@ bool rows::array_writable(const Type &, List a0) {
 
 // The program has checked the index just before.
 bool rows::array_at(const Type &T, List a0, int64_t a1, Slot *r0) {
-	return lend_item(T, item(a0.shared(), a1), r0);
+	return lend_element(T, item(a0.shared(), a1), r0);
 }
 
 bool rows::array_at_swap(const Type &T, List a0, int64_t a1, const Slot *p_new, Slot *r_old) {
-	Variant made = p_new ? into_item(Owned(T, p_new)) : Variant();
+	Variant made = p_new ? into_element(Owned(T, p_new)) : Variant();
 	std::swap(made, item(shared(a0), a1));
 	// Where others have put something else there, it goes here.
-	return take_item(T, made, r_old);
+	return take_element(T, made, r_old);
 }
 
 Container rows::array_new(const Type &T) {
@@ -74,7 +74,7 @@ Container rows::array_new(const Type &T) {
 
 void rows::array_push(const Type &, List a0, Owned a1) {
 	Array &array = shared(a0);
-	insert(array, array.size(), into_item(std::move(a1)));
+	insert(array, array.size(), into_element(std::move(a1)));
 }
 
 // A bare array can be a typed one underneath, and takes what that takes (spec
@@ -91,21 +91,21 @@ FaultKind rows::array_admit(const Type &T, List a0, Owned a1, Slot *r0) {
 		tag.class_name = array.get_typed_class_name();
 		tag.script = array.get_typed_script();
 	}
-	Variant value = into_item(std::move(a1));
-	return receive(tag, value) && take_item(T, value, r0) ? FaultKind::NONE : FaultKind::ElementType;
+	Variant value = into_element(std::move(a1));
+	return receive(tag, value) && take_element(T, value, r0) ? FaultKind::NONE : FaultKind::ElementType;
 }
 
 void rows::array_insert(const Type &, List a0, int64_t a1, Owned a2) {
-	insert(shared(a0), a1, into_item(std::move(a2)));
+	insert(shared(a0), a1, into_element(std::move(a2)));
 }
 
 FaultKind rows::array_remove(const Type &T, List a0, int64_t a1, Slot *r0) {
 	Array &array = shared(a0);
 	// The item is known to fit before anything changes (spec §4.5.1).
-	if (!lend_item(T, item(array, a1), r0)) {
+	if (!lend_element(T, item(array, a1), r0)) {
 		return FaultKind::ElementType;
 	}
-	take_item(T, item(array, a1), r0);
+	take_element(T, item(array, a1), r0);
 	array.remove_at(a1);
 	return FaultKind::NONE;
 }
