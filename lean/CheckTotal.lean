@@ -4,16 +4,19 @@ Closure totality, axiom, and full-export coverage gate for exported Lean product
 1. `assertCleanClosure` walks the kernel terms of every constant reachable from
    a root inside the project's module prefixes, also following `@[implemented_by]`
    targets, `_unsafe_rec` definitions, and `@[csimp]` replacement targets AND
-   equivalence theorems (`Lean.Compiler.CSimp.ext`). Fails elaboration if any
+   equivalence theorems (`Lean.Compiler.CSimp.ext`), and the code that Lean has
+   compiled (LCNF), where all replacements are made. Fails elaboration if any
    reachable constant:
    - calls a panic-family constant (`panic`, `outOfBounds`, `sorryAx`, ...) or
      an external `!`-suffixed default-returning accessor (`getElem!`, `set!`, ...);
-   - calls an external `unsafe` constant;
-   - uses `Lean.Loop.mk` (`while` / `repeat` without termination proof);
+   - calls an external `unsafe` constant, or a `partial` one (`repeatM`, ...);
+   - uses `Lean.Loop.mk` (`while` / `repeat`) or `Lean.Order.fix` (`partial_fixpoint`);
    - is `opaque` / `partial` / `unsafe` or carries `@[implemented_by]` or `@[extern]`
      (unless explicitly listed in `allowedExterns`);
    - is in a module of neither the prefixes nor the toolchain;
+   - has no compiled code to read where compiled code calls it;
    - has a reachable `@[csimp]` target or proof depending on non-standard axioms.
+   So does an axiom in a module of the prefixes, reachable or not.
 2. `assertCleanAxioms` checks via `Lean.collectAxioms` that every root depends
    only on standard Lean well-founded axioms (`propext`, `Classical.choice`,
    `Quot.sound`) — never `sorryAx`, `Lean.ofReduceBool`, `Lean.trustCompiler`,
@@ -32,6 +35,7 @@ import Lean.Compiler.CSimpAttr
 import Lean.Compiler.ImplementedByAttr
 import Lean.Compiler.ExternAttr
 import Lean.Compiler.ExportAttr
+import Lean.Compiler.LCNF.PhaseExt
 
 namespace CheckTotal
 open Lean
@@ -64,22 +68,43 @@ def lastEndsBang (n : Name) : Bool :=
 def panicFamily : List Name :=
   [``panic, ``panicCore, ``panicWithPos, ``panicWithPosWithDecl, ``outOfBounds, ``sorryAx]
 
-def loopFamily : List Name := [``Lean.Loop.mk]
+def loopFamily : List Name :=
+  [``Lean.Loop.mk, ``Lean.Order.fix, ``Lean.Order.lfp, ``Lean.Order.lfp_monotone,
+   ``WellFounded.partialExtrinsicFix, ``WellFounded.partialExtrinsicFix₂, ``WellFounded.partialExtrinsicFix₃]
+
+def extrinsicFamily : List Name :=
+  [``WellFounded.extrinsicFix, ``WellFounded.extrinsicFix₂, ``WellFounded.extrinsicFix₃]
+
+structure Audit where
+  env : Environment
+  prefixes : List Name
+  allowedExterns : List Name
+  replacements : NameMap (Array Compiler.CSimp.Entry)
 
 structure Scan where
   seen : NameSet := {}
   work : Array Name := #[]
+  compiled : NameSet := {}
+  code : Array Name := #[]
   sites : Array (Name × Name) := #[]
   opaqueOrUnsafe : Array (Name × String) := #[]
   csimpDecls : Array (Name × Name) := #[]
 
-private def enqueue (n : Name) : StateM Scan Unit := do
-  let st ← get
-  if !st.seen.contains n then
-    set { st with seen := st.seen.insert n, work := st.work.push n }
+private abbrev AuditM := ReaderT Audit (StateM Scan)
 
-private def flag (n : Name) (why : String) : StateM Scan Unit :=
-  modify fun s => { s with opaqueOrUnsafe := s.opaqueOrUnsafe.push (n, why) }
+private def enqueue (n : Name) : AuditM Unit := do
+  if !(← get).seen.contains n then
+    modify fun s => { s with seen := s.seen.insert n, work := s.work.push n }
+
+private def enqueueCode (n : Name) : AuditM Unit := do
+  if !(← get).compiled.contains n then
+    modify fun s => { s with compiled := s.compiled.insert n, code := s.code.push n }
+
+private def flag (n : Name) (why : String) : AuditM Unit :=
+  modify fun s => if s.opaqueOrUnsafe.contains (n, why) then s else { s with opaqueOrUnsafe := s.opaqueOrUnsafe.push (n, why) }
+
+private def flagCall (n c : Name) : AuditM Unit :=
+  modify fun s => if s.sites.contains (n, c) then s else { s with sites := s.sites.push (n, c) }
 
 private def auditedEnv : CoreM Environment := do
   let env ← getEnv
@@ -87,8 +112,45 @@ private def auditedEnv : CoreM Environment := do
     throwError "CheckTotal: {env.mainModule} is a `module` and does not see what its imports keep private. Audit from a file without `module`."
   return env
 
-private def stepOne (env : Environment) (prefixes : List Name) (allowedExterns : List Name)
-    (n : Name) : StateM Scan Unit := do
+/-- The replacement that a constant would make as a `csimp` theorem (v4.34.1, Lean/Compiler/CSimpAttr.lean:43). -/
+private def replacement? (n : Name) (type : Expr) : Option Compiler.CSimp.Entry :=
+  match type.eq? with
+  | some (_, .const f us, .const g vs) => if us == vs then some ⟨f, g, n⟩ else none
+  | _ => none
+
+/-- Lean writes no `@[local csimp]` into the .olean, so each constant of that form in the audited modules counts as one. -/
+private def replacements (env : Environment) (prefixes : List Name) : NameMap (Array Compiler.CSimp.Entry) := Id.run do
+  let add (found : NameMap (Array Compiler.CSimp.Entry)) (e : Compiler.CSimp.Entry) :=
+    let known := (found.find? e.fromDeclName).getD #[]
+    if isToolchainModule env toolchainRoots e.thmName || known.any (·.thmName == e.thmName) then found
+    else found.insert e.fromDeclName (known.push e)
+  let state := Compiler.CSimp.ext.ext.getState env
+  let mut found := (Compiler.CSimp.ext.getState env).map.fold (fun found _ e => add found e) {}
+  found := state.scopedEntries.map.fold (fun found _ es => es.foldl add found) found
+  return env.constants.fold (init := found) fun found n ci =>
+    match replacement? n ci.type with
+    | some e => if ownModule env prefixes n then add found e else found
+    | none => found
+
+private def runsPartial (env : Environment) (n : Name) : Bool :=
+  let target := (Compiler.getImplementedBy? env n).getD n
+  (env.find? target matches some (.opaqueInfo _)) && env.contains (Compiler.mkUnsafeRecName target)
+
+private def uses (n c : Name) : AuditM Unit := do
+  let { env, prefixes, replacements, .. } ← read
+  let toolchain := isToolchainModule env toolchainRoots c
+  if panicFamily.contains c || loopFamily.contains c || (lastEndsBang c && !ownModule env prefixes c)
+      || (toolchain && (runsPartial env c || (env.find? c).any (·.isUnsafe))) then
+    flagCall n c
+  if !toolchain || replacements.contains c then
+    enqueue c
+
+private def stepOne (n : Name) : AuditM Unit := do
+  let { env, prefixes, allowedExterns, replacements } ← read
+  for e in (replacements.find? n).getD #[] do
+    modify fun s => { s with csimpDecls := s.csimpDecls.push (n, e.toDeclName) |>.push (n, e.thmName) }
+    uses n e.toDeclName
+    enqueue e.thmName
   if isToolchainModule env toolchainRoots n then return
   if !ownModule env prefixes n then
     flag n "outside the audited modules"
@@ -96,58 +158,58 @@ private def stepOne (env : Environment) (prefixes : List Name) (allowedExterns :
   let some ci := env.find? n | flag n "not in the environment"
   if Lean.isExtern env n && !allowedExterns.contains n then
     flag n "extern"
-  let kind : Option String :=
-    match ci with
-    | .opaqueInfo _ => if Lean.isExtern env n && allowedExterns.contains n then none else some "opaque/partial"
-    | .axiomInfo _ => some "axiom"
-    | _ => if ci.isUnsafe then some "unsafe" else none
-  if let some k := kind then
-    flag n k
+  if ci matches .opaqueInfo _ then
+    if !(Lean.isExtern env n && allowedExterns.contains n) then
+      flag n "opaque/partial"
+  else if ci.isUnsafe then
+    flag n "unsafe"
   if let some impl := Compiler.getImplementedBy? env n then
     flag n s!"implemented_by {impl}"
     enqueue impl
-  if let some cs := (Lean.Compiler.CSimp.ext.getState env).map.find? n then
-    modify fun s => { s with csimpDecls := s.csimpDecls.push (n, cs.toDeclName) |>.push (n, cs.thmName) }
-    if panicFamily.contains cs.toDeclName || loopFamily.contains cs.toDeclName then
-      modify fun s => { s with sites := s.sites.push (n, cs.toDeclName) }
-    if let some cci := env.find? cs.toDeclName then
-      if cci.isUnsafe then
-        flag cs.toDeclName s!"unsafe csimp target of {n}"
-    enqueue cs.toDeclName
-    enqueue cs.thmName
-  let body? : Option Expr :=
-    match ci with
-    | .defnInfo d => some d.value
-    | .opaqueInfo d => some d.value
-    | .thmInfo d => some d.value
-    | .axiomInfo _ | .inductInfo _ | .ctorInfo _ | .recInfo _ | .quotInfo _ => none
-  if let some body := body? then
-    for c in body.getUsedConstants do
-      if panicFamily.contains c || loopFamily.contains c || (lastEndsBang c && !ownModule env prefixes c) then
-        modify fun s => { s with sites := s.sites.push (n, c) }
-      if !isToolchainModule env toolchainRoots c then
-        enqueue c
-      else if (env.find? c).any (·.isUnsafe) then
-        modify fun s => { s with sites := s.sites.push (n, c) }
-  let rec_ := Name.str n "_unsafe_rec"
-  if (env.find? rec_).isSome then
+  for c in ((ci.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[] do
+    uses n c
+  let rec_ := Compiler.mkUnsafeRecName n
+  if env.contains rec_ then
     enqueue rec_
 
-private def drain (env : Environment) (prefixes : List Name) (allowedExterns : List Name) :
-    Nat → StateM Scan Bool
-  | 0 => do return (← get).work.isEmpty
-  | fuel + 1 => do
-    let st ← get
-    if h : st.work.size = 0 then
-      return true
-    else
-      let n := st.work[st.work.size - 1]
-      set { st with work := st.work.pop }
-      stepOne env prefixes allowedExterns n
-      drain env prefixes allowedExterns fuel
+/-- The constant that a name of the compiler's was made from: `f` of `f._at_.g.spec_0._redArg`. -/
+private def source? (env : Environment) : Name → Option Name
+  | .anonymous => none
+  | n@(.str p _) | n@(.num p _) => if env.contains n then some n else source? env p
+
+private def stepCode (n : Name) : AuditM Unit := do
+  let { env, prefixes, .. } ← read
+  if !ownModule env prefixes n then
+    flag n "outside the audited modules"
+    return
+  if (env.find? n matches some (.ctorInfo _)) || Lean.isExtern env n then return
+  let some { value := .code code, .. } := Compiler.LCNF.getDeclCore? env Compiler.LCNF.monoExt n
+    | flag n "no compiled code"
+  let calls := (code.forM (m := StateM NameSet) fun
+    | .let { value := .const c .., .. } _ => modify (·.insert c)
+    | _ => pure ()).run {} |>.2
+  for c in calls do
+    if let some source := source? env c then
+      if !isToolchainModule env toolchainRoots source then
+        enqueue source
+      -- The toolchain runs its ranges and `String.contains` on what implements `extrinsicFix`.
+      else if panicFamily.contains source || (runsPartial env source && !extrinsicFamily.any (Compiler.getImplementedBy? env · == some source)) then
+        flagCall n source
+    if !isToolchainModule env toolchainRoots c then
+      enqueueCode c
+
+private partial def drain : AuditM Unit := do
+  if let some n := (← get).code.back? then
+    modify fun s => { s with code := s.code.pop }
+    stepCode n
+    drain
+  else if let some n := (← get).work.back? then
+    modify fun s => { s with work := s.work.pop }
+    stepOne n
+    drain
 
 def assertCleanAxioms (roots : List Name) (allowed : List Name := standardAxioms) : CoreM Unit := do
-  let env ← getEnv
+  let env ← auditedEnv
   let mut bad : Array String := #[]
   for r in roots do
     if (env.find? r).isNone then
@@ -162,16 +224,22 @@ def assertCleanAxioms (roots : List Name) (allowed : List Name := standardAxioms
 def assertCleanClosure (roots : List Name) (prefixes : List Name)
     (allowedExterns : List Name := []) (allowedAxioms : List Name := standardAxioms) : CoreM Unit := do
   let env ← auditedEnv
-  let mut st : Scan := {}
   for r in roots do
     if (env.find? r).isNone then
       throwError s!"CheckTotal: root constant `{r}` not found"
-    let ((), st') := (enqueue r).run st
-    st := st'
-  let maxSteps := env.constants.fold (init := 1) fun acc _ _ => acc + 1
-  let (finished, finalSt) := (drain env prefixes allowedExterns maxSteps).run st
-  if !finished then
-    throwError "CheckTotal: internal traversal fuel exhausted"
+  let audit : Audit := { env, prefixes, allowedExterns, replacements := replacements env prefixes }
+  let begin : AuditM Unit := do
+    env.constants.forM fun n ci => do
+      if (ci matches .axiomInfo _) && ownModule env prefixes n then
+        flag n "axiom"
+    -- An unfolding in the compiler can bring up a toolchain constant that no term names.
+    for (f, _) in audit.replacements do
+      if isToolchainModule env toolchainRoots f then enqueue f
+    for r in roots do
+      enqueue r
+      enqueueCode r
+    drain
+  let finalSt := ((begin.run audit).run {}).2
   let mut badCsimp : Array String := #[]
   let mut checkedCsimp : NameSet := {}
   for (orig, target) in finalSt.csimpDecls do
