@@ -213,4 +213,7 @@ private:
 // The context that runs on this thread now: sync(0) outside any run.
 Ctx &current_ctx();
 
+// A reentrant callback may have stopped the task while the engine ran.
+bool stop_pending();
+
 } // namespace petrichor

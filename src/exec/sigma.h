@@ -20,6 +20,8 @@ public:
 	struct Method {
 		std::vector<ops::EngineType> operands; // The receiver first, unless it is static.
 		std::optional<ops::EngineType> result;
+		bool is_static = false;
+		bool variadic = false;
 	};
 	// None where the engine has no such method or it takes or gives a type
 	// whose values do not cross, which `r_type` then names.

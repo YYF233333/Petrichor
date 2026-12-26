@@ -320,6 +320,10 @@ struct RequestLine {
 };
 std::string request_line(const RequestLine &p_line);
 
+// The static method returning Error for a registered Class.method (§6.2).
+// Both the snapshot and the runtime look up the original name, without try_.
+const char *error_getter(std::string_view p_class_dot_method);
+
 // A type in an engine method's Σ line, as Σ spells it, and whether it is an
 // object (borrowed and checked alive as an argument, `?` as a result).
 struct EngineType {
@@ -329,20 +333,26 @@ struct EngineType {
 	bool null = false; // An object as an argument that can be missing: a `T?`, which the line does not check.
 	std::optional<std::pair<int64_t, int64_t>> range = std::nullopt; // An int as an argument that the engine takes as a narrower one.
 };
+// The contract under which the script uses the result of a method.
+enum class EngineReply { ORDINARY,
+	NON_NULL,
+	TRIED };
+
 // The Σ line of the request of a call to Class.method (ENGINE_CALL):
 // `p_operands` are the receiver, unless the method is static, and its
-// arguments; `p_result` is none for a method without a result; `p_non_null`
-// that src/compiler/binding_metadata.txt marks it returns-non-null. A program
+// arguments; `p_result` is the raw result, absent for a procedure. A program
 // may say of each object that it is lent, or of the values that carry a
 // holding alone (`p_held_alone`).
-std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, bool p_non_null, bool p_held_alone = false);
+std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, EngineReply p_reply, bool p_held_alone = false);
 
 // What a printed name of a storage family or request is: its row, none for an
 // engine method's request (ENGINE_CALL), and its static argument's text.
 struct SigmaName {
 	const SigmaRow *row = nullptr;
 	std::string_view argument;
+	const char *getter = nullptr; // The paired method for engine.try, otherwise null.
 };
+std::optional<SigmaName> engine_method_name(std::string_view p_name);
 std::optional<SigmaName> find_sigma_name(std::string_view p_name);
 
 // Each finds a row by name; null if there is none. A type without a holding

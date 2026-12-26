@@ -1,4 +1,5 @@
 import Front.Check.Common
+import Ops.Engine
 import Front.Decls
 
 /-
@@ -279,9 +280,10 @@ or the `error` that says why not (§6.2 point 3). -/
 def tried (c m : NameId) (f : HostFunc) (error : Ty) : Option Entry :=
   match error, (match f.result.ty with | .option t => t | t => t : Ty) with
   | .enum_ (.engine o n) [], t =>
-    let self : List Ty := if f.static then [] else [.cls (.engine c) []]
-    entry self f.params (f.rest.map (·.ty)) (.result t (.enum_ (.engine o n) [])) (fun _ => some [])
-      (.num (.num `engine.try c.toNat) m.toNat)
+    if Ops.Engine.canTry f.error.isSome f.static f.rest.isSome (t != .void) then
+      entry [] f.params none (.result t (.enum_ (.engine o n) [])) (fun _ => some [])
+        (.num (.num `engine.try c.toNat) m.toNat)
+    else none
   | _, _ => none
 
 /-- `C.new()`. -/

@@ -159,6 +159,11 @@ Ctx &current_ctx() {
 	return ctx;
 }
 
+bool stop_pending() {
+	const TaskRecord *task = running_task();
+	return task && task->stop_planned;
+}
+
 Runtime &Runtime::get() {
 	static Runtime runtime;
 	return runtime;

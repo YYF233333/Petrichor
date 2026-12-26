@@ -362,6 +362,11 @@ def pressure():
             {**fighters, "look.gd": host + '\t\tfighter.callv("bleed", [4, 2])\n\t\tfighter.callv("bleed", [4, 0])\n\t\tprint(fighter.get("hp"))\n'},
             fight, ["7", "4"], (("IntDivByZero", "fighter.pet", parts),) * 2),
         "attack": attack(),
+        # A failed read and an empty file return the same native values. Both
+        # the String and packed array must use this call's error code (§6.2).
+        "reads": Program({**folder("reads"), "empty.txt": "", "message.txt": "yes"}, ["reads.pet"], [
+            "Err(7)", 'Ok("")', 'Ok("yes")', "Err(7)", "Ok([])", "Ok([121, 101, 115])",
+        ], engine=True),
         # A predeclared enum and its alias expose the same typed, read-only dictionary
         # to callers in different scripts (§2.1.4, §2.6.1).
         "reason": Program(folder("reason"), ["policy.pet", "other.pet", "watch.gd"], [

@@ -170,7 +170,7 @@ TEST_CASE("await get_tree().process_frame calls the engine, which yields, then w
 	// The receiver is checked alive and borrowed; get_tree has returns-non-null
 	// (binding_metadata.txt), so a null is the fault reply; SceneTree is no
 	// RefCounted, so the result comes without a holding.
-	CHECK(ops::engine_sigma_line("Node.get_tree", { { "Node", true } }, ops::EngineType{ "SceneTree", true }, true) == "request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }");
+	CHECK(ops::engine_sigma_line("Node.get_tree", { { "Node", true } }, ops::EngineType{ "SceneTree", true }, ops::EngineReply::NON_NULL) == "request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }");
 	CHECK(text(*alive) == "rt.object_alive(Object) : bool r shared");
 	CHECK_FALSE(ops::find_holding("SceneTree"));
 	// After each request that yields, a task reads its plan (§8.2.3 第 5 条);
@@ -227,9 +227,9 @@ TEST_CASE("the first step's Σ lines print as Lean prints them, and each printed
 	CHECK(line(ops::SigmaRow::Table::REQUEST, start, "script.Counter.tick", { "script.Counter", "()" }) == "request task.start.script.Counter.tick(Ctx, script.Counter) borrow [1] yields { started(Task[()]) failed(Fault) fault }");
 	CHECK(line(ops::SigmaRow::Table::REQUEST, wait, "SceneTree.process_frame", { "()" }) == "request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }");
 	CHECK(line(ops::SigmaRow::Table::REQUEST, fail, "SlotEmpty", {}) == "request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }");
-	CHECK(ops::engine_sigma_line("Node.get_parent", { { "Node", true } }, ops::EngineType{ "Node", true }, false) == "request engine.call.Node.get_parent(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(Node?) }");
-	CHECK(ops::engine_sigma_line("Node.queue_free", { { "Node", true } }, std::nullopt, false) == "request engine.call.Node.queue_free(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }");
-	CHECK(ops::engine_sigma_line("Node.set_process", { { "Node", true }, { "bool", false } }, std::nullopt, false) == "request engine.call.Node.set_process(Node, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }");
+	CHECK(ops::engine_sigma_line("Node.get_parent", { { "Node", true } }, ops::EngineType{ "Node", true }, ops::EngineReply::ORDINARY) == "request engine.call.Node.get_parent(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(Node?) }");
+	CHECK(ops::engine_sigma_line("Node.queue_free", { { "Node", true } }, std::nullopt, ops::EngineReply::ORDINARY) == "request engine.call.Node.queue_free(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }");
+	CHECK(ops::engine_sigma_line("Node.set_process", { { "Node", true }, { "bool", false } }, std::nullopt, ops::EngineReply::ORDINARY) == "request engine.call.Node.set_process(Node, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }");
 
 	const struct {
 		const char *name;

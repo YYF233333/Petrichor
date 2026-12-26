@@ -22,10 +22,12 @@
 #                     A literal name is a static reference (spec §10.4).
 #   queries-member    As names-member, for a method that asks whether the
 #                     member exists, so a name the type lacks is no error.
-#   reports-error     The static method returns null or an empty value on
-#                     failure, and the static getter named next returns the
-#                     Error the call set. Its try_ version returns
-#                     Result[T, Error] (spec §10.3).
+#   reports-error     Pair a static method with the thread-local Error getter
+#                     for its try_ version (§6.2). A missing object means
+#                     failure. For other values, audit that every call sets
+#                     the code, including OK on success with an empty value.
+#                     FileAccess reads at 6b1d992: core/io/file_access.h:146,280-281
+#                     and core/io/file_access.cpp:242-243,901-931,1023-1024.
 
 # The audit of null (spec §10.2), by use in real code
 # (petrichor-corpus: surveys/corpus-counts/results/engine_objects.txt).

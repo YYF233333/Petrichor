@@ -10,6 +10,7 @@
 #include "library/native.h"
 #include "library/value.h"
 #include "ops/ops.h"
+#include "ops/prims.gen.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/core/object.hpp>
@@ -212,7 +213,9 @@ std::optional<exec::EngineFacts::Method> GodotFacts::method(std::string_view p_c
 	};
 	const int64_t flags = number(info, "flags");
 	Method made;
-	if (!(flags & GDEXTENSION_METHOD_FLAG_STATIC)) {
+	made.is_static = flags & GDEXTENSION_METHOD_FLAG_STATIC;
+	made.variadic = flags & GDEXTENSION_METHOD_FLAG_VARARG;
+	if (!made.is_static) {
 		made.operands.push_back(object_type(cls));
 	}
 	std::optional<ops::EngineType> type;
@@ -222,7 +225,7 @@ std::optional<exec::EngineFacts::Method> GodotFacts::method(std::string_view p_c
 		}
 		made.operands.push_back(*type);
 	}
-	if (flags & GDEXTENSION_METHOD_FLAG_VARARG) {
+	if (made.variadic) {
 		made.operands.push_back({ "Array", false, true });
 	}
 	const Dictionary result = info.get("return", Dictionary());
@@ -273,18 +276,17 @@ struct Call {
 	const TypeRecord *result_type = nullptr;
 	bool hold = false; // The object of the result needs a hold.
 	uint32_t null = exec::NO_ANSWER; // The reply where the engine gives no object.
-	// engine.try: Class.get_open_error, and the Result[R, int] that it and the
-	// call make.
+	// The getter and the two destinations in Result[T, Error] for engine.try.
 	GDExtensionMethodBindPtr error = nullptr;
-	const TypeRecord *tried = nullptr;
-};
+	const exec::Case *ok = nullptr;
+	const exec::Case *err = nullptr;
 
-void put_case(const TypeRecord &p_type, const char *p_tag, const Slot *p_value, Slot *r_slots) {
-	std::fill_n(r_slots, p_type.width, Slot(0));
-	const exec::Case &made = *p_type.find(p_tag);
-	std::copy_n(p_value, made.parts[0].width, r_slots + made.parts[0].offset);
-	p_type.mark(made, r_slots);
-}
+	Slot *begin_case(const exec::Case &p_case, Slot *r_slots) const {
+		std::fill_n(r_slots, result_type->width, Slot(0));
+		result_type->mark(p_case, r_slots);
+		return r_slots + p_case.parts.front().offset;
+	}
+};
 
 uint32_t call_any(const Call &c, GDExtensionObjectPtr p_self, const Slot *p_args, Slot *r_payload) {
 	std::vector<Variant> given(c.args.size() - 1);
@@ -351,6 +353,23 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	if (!c.result) {
 		return 0;
 	}
+	const bool object_result = c.result->way == Crossing::OBJECT;
+	const GDExtensionObjectPtr returned = object_result ? *reinterpret_cast<const GDExtensionObjectPtr *>(out) : nullptr;
+	if (c.error) {
+		// Same thread, before any conversion, destructor or log can replace the code (§6.2).
+		Slot code = 0;
+		if (pet_engine_reads_error(object_result, returned != nullptr, stop_pending())) {
+			gdextension_interface::object_method_bind_ptrcall(c.error, nullptr, nullptr, &code);
+		}
+		if (pet_engine_failed(object_result, returned != nullptr, code)) {
+			if (!object_result && native->destroy) {
+				native->destroy(out);
+			}
+			*c.begin_case(*c.err, r_payload) = code;
+			return 0;
+		}
+		r_payload = c.begin_case(*c.ok, r_payload);
+	}
 	if (c.result->way == Crossing::IN_PLACE) {
 		std::copy_n(out, c.result->width, r_payload);
 		return 0;
@@ -358,14 +377,6 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	if (c.result->way == Crossing::PACKED) {
 		library::share_packed(c.result->type, out, r_payload);
 		native->destroy(out);
-		return 0;
-	}
-	const GDExtensionObjectPtr returned = *reinterpret_cast<const GDExtensionObjectPtr *>(out);
-	if (!returned && c.tried) {
-		// Before anything else can set it anew (spec §6.2 第 3 点).
-		Slot code = 0;
-		gdextension_interface::object_method_bind_ptrcall(c.error, nullptr, nullptr, &code);
-		put_case(*c.tried, "Err", &code, r_payload);
 		return 0;
 	}
 	if (!returned && c.null != exec::NO_ANSWER) {
@@ -376,13 +387,9 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	if (c.hold) {
 		library::hold_object(object[0]);
 	}
-	if (c.tried) {
-		put_case(*c.tried, "Ok", object, r_payload);
-	} else {
-		std::copy_n(object, 2, r_payload);
-		if (library::is_option(*c.result_type)) {
-			library::OptionOut{ *c.result_type, r_payload }.set(returned != nullptr);
-		}
+	std::copy_n(object, 2, r_payload);
+	if (library::is_option(*c.result_type)) {
+		library::OptionOut{ *c.result_type, r_payload }.set(returned != nullptr);
 	}
 	return 0;
 }
@@ -473,8 +480,8 @@ Autoload &autoload_named(const StringName &p_name) {
 
 // Binding ----------------------------------------------------------------------------
 
-bool bind_call(const exec::Image &p_image, const k::Request &r, std::string_view p_method, exec::RequestFn &r_fn, std::string &r_error) {
-	const auto [cls, method] = split_member(p_method);
+bool bind_call(const exec::Image &p_image, const k::Request &r, const ops::SigmaName &p_method, exec::RequestFn &r_fn, std::string &r_error) {
+	const auto [cls, method] = split_member(p_method.argument);
 	const Dictionary info = method_info(cls, method);
 	Call c;
 	c.bind = method_bind(cls, method, info);
@@ -503,16 +510,27 @@ bool bind_call(const exec::Image &p_image, const k::Request &r, std::string_view
 			return false;
 		}
 	}
-	c.null = r.replies.size() == 2 && !r.replies[0].payload.empty() ? 1 : exec::NO_ANSWER;
-	if (starts_with(p_image.str(r.name), "engine.try.")) {
-		const StringName reads("get_open_error");
-		c.error = method_bind(cls, reads, method_info(cls, reads));
-		c.tried = &p_image.record(r.replies[0].payload[0]);
-		c.null = exec::NO_ANSWER;
-		if (!c.error || !c.tried->find("Ok") || !c.tried->find("Err")) {
-			r_error = "the class tells no reason";
+	if (p_method.getter) {
+		const StringName reads(p_method.getter);
+		const Dictionary reader = method_info(cls, reads);
+		const int64_t reader_flags = number(reader, "flags");
+		if ((reader_flags & GDEXTENSION_METHOD_FLAG_STATIC) && !(reader_flags & GDEXTENSION_METHOD_FLAG_VARARG) &&
+				Array(reader.get("args", Array())).is_empty() && number(reader.get("return", Dictionary()), "type") == Variant::INT) {
+			c.error = method_bind(cls, reads, reader);
+		}
+		if (!c.error) {
+			r_error = "the error getter does not have its declared signature";
 			return false;
 		}
+		c.ok = c.result_type->find("Ok");
+		c.err = c.result_type->find("Err");
+		if (!c.ok || !c.err || c.ok->parts.size() != 1 || c.err->parts.size() != 1 ||
+				c.ok->parts.front().width != c.result->width || c.err->parts.front().width != exec::width::INT) {
+			r_error = "the result does not carry the value and the error code";
+			return false;
+		}
+	} else if (r.replies.size() == 2) {
+		c.null = 1;
 	}
 	if (c.result && c.result->way == Crossing::OBJECT) {
 		// The engine gives a Ref of a RefCounted class, which has a hold, and the
@@ -528,7 +546,7 @@ bool bind_call(const exec::Image &p_image, const k::Request &r, std::string_view
 } // namespace
 
 bool is_engine_row(const std::string &p_name) {
-	return p_name == "engine.free" || starts_with(p_name, "engine.new.") || starts_with(p_name, "engine.try.") || starts_with(p_name, "engine.singleton.") || starts_with(p_name, "autoload.");
+	return p_name == "engine.free" || starts_with(p_name, "engine.new.") || starts_with(p_name, "engine.singleton.") || starts_with(p_name, "autoload.");
 }
 
 bool bind_engine(const exec::Image &p_image, uint32_t p_request, exec::RequestFn &r_fn, std::string &r_error) {
@@ -541,21 +559,8 @@ bool bind_engine(const exec::Image &p_image, uint32_t p_request, exec::RequestFn
 		}
 		return line == p_line;
 	};
-	if (starts_with(name, "engine.call.")) {
-		return bind_call(p_image, r, after("engine.call."), r_fn, r_error); // Its line is check_sigma's.
-	}
-	if (starts_with(name, "engine.try.")) {
-		const std::string method = after("engine.try.");
-		std::string type;
-		const std::optional<exec::EngineFacts::Method> facts = GodotFacts().method(method, type);
-		if (!facts || !facts->result || !facts->result->object) {
-			r_error = "this engine has no method " + method + " that gives an object";
-			return false;
-		}
-		std::string expected = ops::engine_sigma_line(method, facts->operands, std::nullopt, false, true);
-		expected.replace(expected.find("engine.call."), std::strlen("engine.call."), "engine.try.");
-		expected.replace(expected.rfind("{ ok() }"), std::string::npos, "{ ok(Result[" + facts->result->text + ", int]) failed(Fault) fault }");
-		return same(expected) && bind_call(p_image, r, method, r_fn, r_error);
+	if (const auto method = ops::engine_method_name(name)) {
+		return bind_call(p_image, r, *method, r_fn, r_error); // Both forms were checked by check_sigma.
 	}
 	if (starts_with(name, "engine.new.")) {
 		const std::string cls = after("engine.new.");

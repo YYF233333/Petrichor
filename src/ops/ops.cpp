@@ -1,6 +1,9 @@
 #include "ops/ops.h"
 
+#include "ops/prims.gen.h"
+
 #include <algorithm>
+#include <iterator>
 #include <type_traits>
 
 namespace petrichor::ops {
@@ -145,9 +148,22 @@ std::string sigma_line(const SigmaRow &p_row, std::string_view p_argument, const
 	return sigma_fill(p_row, sigma_template(p_row), p_argument, p_types);
 }
 
-std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, bool p_non_null, bool p_held_alone) {
+const char *error_getter(std::string_view p_class_dot_method) {
+	struct Report {
+		std::string_view method;
+		const char *getter;
+	};
+	static constexpr Report reports[] = {
+#include "ops/error_getters.gen.inc"
+	};
+	const Report *row = find(reports, std::size(reports), [&](const Report &r) { return r.method == p_class_dot_method; });
+	return row ? row->getter : nullptr;
+}
+
+std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, EngineReply p_reply, bool p_held_alone) {
 	RequestLine line;
-	line.name = std::string(ENGINE_CALL.name) + "." + std::string(p_class_dot_method);
+	const bool tried = p_reply == EngineReply::TRIED;
+	line.name = std::string(tried ? "engine.try" : ENGINE_CALL.name) + "." + std::string(p_class_dot_method);
 	for (size_t i = 0; i < p_operands.size(); i++) {
 		line.args.push_back(p_operands[i].text + (p_operands[i].null ? "?" : ""));
 		if (p_operands[i].held || (p_operands[i].object && ENGINE_CALL.borrow_objects && !p_held_alone)) {
@@ -156,7 +172,7 @@ std::string engine_sigma_line(std::string_view p_class_dot_method, const std::ve
 		if (const auto &range = p_operands[i].range) {
 			line.pres.push_back("pre fitsInt(#" + std::to_string(i) + ", " + std::to_string(range->first) + ", " + std::to_string(range->second) + ") else NarrowInt");
 		}
-		if (!p_operands[i].object || p_operands[i].null) {
+		if (!pet_engine_needs_alive(p_operands[i].object, p_operands[i].null)) {
 			continue;
 		}
 		const std::string_view pre = ENGINE_CALL.object_pre_text;
@@ -170,13 +186,13 @@ std::string engine_sigma_line(std::string_view p_class_dot_method, const std::ve
 	}
 	line.yields = ENGINE_CALL.yields;
 	RequestLine::Reply ok = { "ok", {}, "" };
-	const bool null_fault = p_result && p_result->object && p_non_null && ENGINE_CALL.null_fault >= 0;
+	const bool null_fault = pet_engine_null_fault(tried, p_result && p_result->object, p_reply == EngineReply::ORDINARY);
 	if (p_result) {
-		ok.payload.push_back(p_result->text + (p_result->object && !null_fault ? "?" : ""));
+		ok.payload.push_back(tried ? "Result[" + p_result->text + ", int]" : p_result->text + (p_result->object && !null_fault ? "?" : ""));
 	}
 	line.replies.push_back(ok);
-	if (null_fault) {
-		line.replies.push_back({ "null", { "Fault" }, "fault" });
+	if (tried || null_fault) {
+		line.replies.push_back({ tried ? "failed" : "null", { "Fault" }, "fault" });
 	}
 	return request_line(line);
 }
@@ -195,9 +211,20 @@ std::optional<SigmaName> find_sigma_name(std::string_view p_name) {
 			return SigmaName{ &row, p_name.substr(base.size() + 1) };
 		}
 	}
+	return engine_method_name(p_name);
+}
+
+std::optional<SigmaName> engine_method_name(std::string_view p_name) {
 	const std::string_view engine = ENGINE_CALL.name;
 	if (p_name.size() > engine.size() + 1 && p_name.substr(0, engine.size()) == engine && p_name[engine.size()] == '.') {
 		return SigmaName{ nullptr, p_name.substr(engine.size() + 1) };
+	}
+	constexpr std::string_view tried = "engine.try.";
+	if (p_name.substr(0, tried.size()) == tried) {
+		const std::string_view method = p_name.substr(tried.size());
+		if (const char *getter = error_getter(method)) {
+			return SigmaName{ nullptr, method, getter };
+		}
 	}
 	return std::nullopt;
 }

@@ -4,6 +4,7 @@
 #include "compiler/engine/foreign_scripts.h"
 #include "compiler/engine/written_value.h"
 #include "compiler/syntax/cst.h"
+#include "ops/ops.h"
 
 #include <algorithm>
 #include <charconv>
@@ -365,7 +366,7 @@ public:
 		if (const int filter = builtin::class_filter_param(p_method.owner, p_method.name); filter >= 0) {
 			made.filter = uint32_t(filter);
 		}
-		if (const char *getter = builtin::error_getter(p_method.owner, builtin::try_version(p_method.name))) {
+		if (const char *getter = ops::error_getter(p_method.owner + "." + p_method.name)) {
 			made.error = id(getter);
 		}
 		if (const std::optional<builtin::MemberName> name = builtin::member_name_param(p_method.owner, p_method.name)) {

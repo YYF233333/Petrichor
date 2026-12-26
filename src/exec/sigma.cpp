@@ -2,6 +2,7 @@
 
 #include "exec/print.h"
 #include "ops/ops.h"
+#include "ops/prims.gen.h"
 
 namespace petrichor::exec {
 
@@ -125,12 +126,16 @@ struct Checker {
 	// the arguments and as the result, and which int is narrower than 64 bits.
 	// The program's word is taken for these. They say what it checks before
 	// the call, and the run time passes null either way.
-	bool method(const k::Request &p_request, std::string_view p_name, const std::string &p_line) {
+	bool method(const k::Request &p_request, const ops::SigmaName &p_method, const std::string &p_line) {
+		const std::string_view p_name = p_method.argument;
 		std::string type;
 		std::optional<EngineFacts::Method> found = engine.method(p_name, type);
 		if (!found) {
 			const std::string name(p_name);
 			return fail(p_line, type.empty() ? "this engine has no method " + name + " that the run time calls" : name + " takes or gives a " + type + ", which does not cross between the run time and the engine");
+		}
+		if (p_method.getter && !pet_engine_can_try(true, found->is_static, found->variadic, found->result.has_value())) {
+			return fail(p_line, "try_ requires a static method with a fixed signature and a result");
 		}
 		std::vector<ops::EngineType> &operands = found->operands;
 		for (size_t i = 0; i < operands.size() && i < p_request.params.size(); i++) {
@@ -153,10 +158,11 @@ struct Checker {
 				operands[of->i].range = { *number(1), *number(2) };
 			}
 		}
-		const bool null_fault = p_request.replies.size() > 1;
+		const auto ordinary = p_request.replies.size() > 1 ? ops::EngineReply::NON_NULL : ops::EngineReply::ORDINARY;
+		const auto reply = p_method.getter ? ops::EngineReply::TRIED : ordinary;
 		std::string expected;
 		for (const bool held_alone : { true, false }) {
-			expected = ops::engine_sigma_line(p_name, operands, found->result, null_fault, held_alone);
+			expected = ops::engine_sigma_line(p_name, operands, found->result, reply, held_alone);
 			if (expected == p_line) {
 				return true;
 			}
@@ -171,7 +177,7 @@ struct Checker {
 			return engine.binds(p_name) || fail(p_line, "the run time has no " + p_name);
 		}
 		if (!found->row) {
-			return p_request ? method(*p_request, found->argument, p_line) : fail(p_line, "the run time has no " + p_name);
+			return p_request ? method(*p_request, *found, p_line) : fail(p_line, "the run time has no " + p_name);
 		}
 		std::vector<std::string> texts;
 		if (found->row->table != p_table || !variables(*found->row, found->argument, p_types, texts)) {
@@ -194,10 +200,12 @@ struct Checker {
 			}
 		}
 		for (uint32_t i = 0; i < p.requests.size(); i++) {
-			if (!p.requests[i].targs.empty()) {
+			const k::Request &r = p.requests[i];
+			// Library rows with type arguments are checked when bound. Engine
+			// methods take none and must match this line before binding.
+			if (!r.targs.empty() && !ops::engine_method_name(image.str(r.name))) {
 				continue;
 			}
-			const k::Request &r = p.requests[i];
 			if (!row(SigmaRow::Table::REQUEST, image.str(r.name), image.request_text(i), r.params, &r)) {
 				return false;
 			}

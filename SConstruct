@@ -167,14 +167,14 @@ sys.path.insert(0, Dir("src/compiler").abspath)
 import builtin_api_gen
 
 def generate_builtin_api(target, source, env):
-    builtin_api_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(source[3]) if len(source) > 3 else None)
+    builtin_api_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(target[1]), str(source[3]) if len(source) > 3 else None)
 
 builtin_api_source = build_dir + "/gen/builtin_api.gen.cpp"
 builtin_api_inputs = [File(api_file), File("src/compiler/binding_metadata.txt"), File("src/compiler/builtin_api_gen.py")]
 if api_version in ("4.5", "4.6"):
     builtin_api_inputs.append(File("thirdparty/godot-cpp/gdextension/extension_api-4-7.json"))
 env.Command(
-    builtin_api_source,
+    [builtin_api_source, build_dir + "/gen/ops/error_getters.gen.inc"],
     builtin_api_inputs,
     Action(generate_builtin_api, "Generating $TARGET"),
 )
@@ -248,7 +248,7 @@ def generate_prims(target, source, env):
         lake_run("-q", "build", "Ops", "ops-gen")
         lake_run("exe", "ops-gen", os.path.abspath(rows), os.path.abspath(vectors), os.path.abspath(kernel))
         lake_run("env", "lean", "-M3000", os.path.abspath(kernel))
-        emitted = lake_run("query", "+Ops.Prims:c").strip().splitlines()[-1]
+        emitted, engine = lake_run("-q", "query", "+Ops.Prims:c", "+Ops.Engine:c").strip().splitlines()[-2:]
         include = os.path.join(lake_run("env", "lean", "--print-prefix").strip(), "include", "lean")
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd)} failed:\n{error.stdout}{error.stderr}")
@@ -258,7 +258,7 @@ def generate_prims(target, source, env):
     with open(rows, encoding="utf-8") as file:
         names = re.findall(r"\bc (\w+)$", file.read(), re.M)
     try:
-        prims_c.extract(emitted, names, out_c, out_h)
+        prims_c.extract(emitted, names, engine, out_c, out_h)
     except ValueError as error:
         print(error)
         return 1

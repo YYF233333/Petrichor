@@ -1,4 +1,4 @@
-"""Takes the primitives from the C that Lean emits for lean/Ops/Prims.lean, and
+"""Takes scalar functions from the C that Lean emits for lean/Ops, and
 checks that what the build compiles of it needs nothing of Lean's runtime.
 
 The emitted file also holds a boxed wrapper of each definition and the
@@ -71,18 +71,19 @@ def _parse(path):
     return prologue, definitions, declarations, variables
 
 
-def extract(emitted, names, out_c, out_h):
-    """Writes the definitions of the functions `names` (C names) to out_c, and
-    their declarations to out_h, from the C that Lean emitted."""
+def _checked(emitted, names):
+    """Check one module before combining its scalar functions with the others."""
     prologue, definitions, declarations, variables = _parse(emitted)
+    if names is None:
+        names = [name for name in definitions if name.startswith("pet_engine_")]
     names = set(names)
-    module = "lean/Ops/Prims.lean"
+    module = str(emitted)
     for name in names:
         if name not in definitions:
             raise ValueError(f"{emitted}: no definition of {name}, which a row of lean/Ops/Table.lean names")
     for name in definitions:
         if name not in names and not name.endswith("___boxed") and not name.startswith("initialize_"):
-            raise ValueError(f"{module} compiles {name}, which is no row of lean/Ops/Table.lean")
+            raise ValueError(f"{module} compiles {name}, which is not among its scalar exports")
     others = (set(definitions) | variables) - names
     for name in names:
         body = "\n".join(definitions[name])
@@ -94,7 +95,15 @@ def extract(emitted, names, out_c, out_h):
         used = others & set(re.findall(r"[A-Za-z_]\w*", _STRING.sub('""', body)))
         if used:
             raise ValueError(f"{name} ({module}) uses {', '.join(sorted(used))}, which the build leaves out")
-    kept = [name for name in definitions if name in names]
+    return prologue, [(declarations[name], definitions[name]) for name in definitions if name in names]
+
+
+def extract(emitted, names, engine, out_c, out_h):
+    """Keep the Σ④ rows of Ops.Prims and the pet_engine_* functions of Ops.Engine.
+    One object, so the symbol and cross-target checks cover both modules."""
+    prologue, functions = _checked(emitted, names)
+    _, calls = _checked(engine, None)
+    functions.extend(calls)
     # Native code compiles this file too. No line here stops
     # -ffp-contract=fast, under which clang fuses two operations that it has
     # inlined into one place: whoever compiles this must not pass it.
@@ -107,16 +116,16 @@ def extract(emitted, names, out_c, out_h):
         "#pragma STDC FP_CONTRACT OFF",
         "#endif",
     ]
-    note = "from the C that Lean emitted for lean/Ops/Prims.lean by src/ops/prims_c.py. Do not edit."
+    note = "from the C that Lean emitted for lean/Ops by src/ops/prims_c.py. Do not edit."
     with open(out_c, "w", encoding="utf-8", newline="\n") as out:
         out.write(f"// The primitives, {note}\n")
         out.write("".join(line + "\n" for line in prologue))
         out.write('#include "prims.gen.h"\n')
-        out.write("".join(line + "\n" for name in kept for line in definitions[name]))
+        out.write("".join(line + "\n" for _, body in functions for line in body))
     with open(out_h, "w", encoding="utf-8", newline="\n") as out:
         out.write(f"// The primitives' declarations, {note}\n")
         out.write("#pragma once\n#include <stdint.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n")
-        out.write("".join(declarations[name].removeprefix("LEAN_EXPORT ") + "\n" for name in kept))
+        out.write("".join(decl.removeprefix("LEAN_EXPORT ") + "\n" for decl, _ in functions))
         out.write("#ifdef __cplusplus\n}\n#endif\n")
 
 
@@ -140,7 +149,7 @@ def check(nm, obj, names):
     runtime = sorted(name for name in undefined if RUNTIME.match(name))
     if runtime:
         raise ValueError(f"{obj} refers to Lean's runtime: {', '.join(runtime)}")
-    return f"defines the {len(names)} primitives; undefined: {' '.join(sorted(undefined)) or 'none'}"
+    return f"defines {len(names)} scalar functions; undefined: {' '.join(sorted(undefined)) or 'none'}"
 
 
 # Each platform a release ships to, as clang names it.

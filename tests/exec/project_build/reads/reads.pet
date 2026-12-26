@@ -1,0 +1,8 @@
+extends Node
+
+func _ready() -> void:
+	var paths := ["res://missing.txt", "res://empty.txt", "res://message.txt"]
+	for path in paths:
+		print(FileAccess.try_get_file_as_string(path))
+	for path in paths:
+		print(FileAccess.try_get_file_as_bytes(path))
