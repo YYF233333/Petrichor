@@ -59,9 +59,7 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
       if !e.static then pure (if super then .direct p d else .method p d)
       else do
         let chosen ← match on with
-          | none => do
-            let .cls (.script self) _ := c.view | pure false
-            if c.site.self && !super then climb (fun d => pure (d == p)) (← walkBound) self else pure false
+          | none => if super then pure false else c.selectsStatic p
           | some m => do pure !((← look (.thing m)) matches .type _)
         pure (.static p d chosen)
   return { target, params, least, rest, result }

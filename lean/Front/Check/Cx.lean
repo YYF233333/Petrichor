@@ -66,6 +66,12 @@ variable (c : Cx)
 @[inline] def at_ (n : UInt32) : Place := ⟨c.site.piece, .node n⟩
 @[inline] def where_ : Where := { piece := c.site.piece, Δ := c.Δ }
 
+/-- A bare static method takes its target from `self` only along the class line (§2.6.3). -/
+def selectsStatic (owner : DeclId) : Judge St Bool := do
+  if !c.site.self then return false
+  let .cls (.script self) _ := c.view | return false
+  climb (fun d => pure (d == owner)) (← walkBound) self
+
 /-! ## Values where they are wanted -/
 
 /-- The node `n` has been worked out, and its value is wanted here. -/

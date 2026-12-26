@@ -29,6 +29,9 @@ private def free (c : Cx) (scope : LambdaScope) (node : Raw) : Judge St (Option 
       return some ⟨some x, t.ty⟩
     | some (.decl d _) =>
       let some defn ← decl? d | .stop (.syntax node.loc.id)
+      if defn.kind == .func && defn.static then
+        let some owner := defn.parent | .stop (.syntax node.loc.id)
+        return if ← c.selectsStatic owner then self else none
       return if c.site.self && (defn.kind == .func || (defn.kind == .var && !defn.static) || defn.kind == .signal)
         then self else none
     | some (.host _ _ (.method f)) => return if f.static then none else self
