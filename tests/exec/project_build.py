@@ -393,6 +393,9 @@ def pressure():
         # Reading the coordinates and metadata of the route needs the folded values
         # of both the typed and Variant elements (§3.6.3).
         "route": Program(folder("route"), ["route.pet"], ["(5.0, 7.0)", "0.5", "3", "1.5", "(3.0, 6.0)"], engine=True),
+        # The result alone keeps the RefCounted alive. A missing receiver and a
+        # released node both give None on lookup (§4.2.2, §6.2).
+        "lookup": Program(folder("lookup"), ["lookup.pet"], ["true"] * 4, engine=True),
         # What an argument makes lives until the end of its statement, and what a variable holds as
         # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
         # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.

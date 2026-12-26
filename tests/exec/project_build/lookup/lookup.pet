@@ -1,0 +1,15 @@
+extends Node
+
+func fetch() -> Object?:
+	var item := RefCounted.new()
+	return instance_from_id(item.get_instance_id())
+
+func _ready() -> void:
+	var saved := fetch()
+	print(saved.unwrap().get_instance_id() != 0)
+	print(Callable(self, &"_ready").get_object() == self)
+	print(Signal().get_object() == None)
+	var old := Node.new()
+	var id := old.get_instance_id()
+	old.free()
+	print(instance_from_id(id) == None)
