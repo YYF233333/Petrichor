@@ -8,7 +8,7 @@
 
 namespace petrichor::exec {
 
-// A row func.new, func.static or func.method of a program, and what a function
+// A row func.new, func.bind, func.static or func.method of a program, and what a function
 // that it makes enters (spec §8.2.1 第 3 点).
 struct FunctionSite {
 	enum Kind {
@@ -23,6 +23,7 @@ struct FunctionSite {
 	// What goes behind the Ctx, before the arguments of a call: what a closure
 	// captured, or the receiver.
 	std::vector<const TypeRecord *> bound;
+	bool binds = false; // A bind closure calls its first capture and has the same receiver (§5.3.5).
 };
 
 // What a value of a function type points to.

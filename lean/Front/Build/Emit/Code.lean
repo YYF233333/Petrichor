@@ -92,7 +92,8 @@ def exp (env : Locals) : Exp → M Val
   | .closure at_ h values => do
     let vs ← exps env values
     standing at_ do
-      let row ← makeFunction "new" (← contractOf (.closure h)).2 h.type.ty
+      let kind := if h.name matches .bind .. then "bind" else "new"
+      let row ← makeFunction kind (← contractOf (.closure h)).2 h.type.ty
       let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, true, v))
       return { steps, code := .op (.ask row) xs (← here) }
   | .function at_ none _ d t => standing at_ do

@@ -68,6 +68,7 @@ func.to_callable src/adapter
 object.new src/adapter
 # The loader makes these of the entry that the row names (src/exec/function.h).
 func.new.script.C.func.f src/exec
+func.bind.script.C.func.f src/exec
 func.static.script.C.func.f src/exec
 func.method.script.C.self.m src/exec
 

@@ -214,6 +214,7 @@ struct PetInstance {
 	std::unique_ptr<exec::Slot[]> members;
 	std::mutex signal_mutex;
 	std::vector<std::shared_ptr<ScriptConnection>> connections;
+	std::vector<std::weak_ptr<ScriptConnection>> incoming;
 	uint64_t binding = 0;
 	// Whether each member that must have a value has been seen to have one, which is asked of a
 	// node that the host made as it first comes into the tree (spec §5.1.2 第 2 点).
