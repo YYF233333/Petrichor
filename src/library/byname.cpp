@@ -14,6 +14,22 @@ using namespace godot;
 
 namespace petrichor::library {
 
+namespace {
+
+bool construct(Variant::Type p_type, Variant &r_value) {
+	const Variant *args[] = { &r_value };
+	Variant made;
+	GDExtensionCallError error;
+	gdextension_interface::variant_construct(GDExtensionVariantType(p_type), made._native_ptr(), reinterpret_cast<const GDExtensionConstVariantPtr *>(args), 1, &error);
+	if (error.error != GDEXTENSION_CALL_OK) {
+		return false;
+	}
+	r_value = std::move(made);
+	return true;
+}
+
+} // namespace
+
 // The conversion of a value into a typed place that nobody knows before it
 // runs (spec §6.1.2 point 1): the implicit ones of §3.1.1 point 2, and a whole
 // float for an int.
@@ -39,12 +55,7 @@ bool receive(const Tag &p_tag, Variant &r_value) {
 	const auto from = [&](std::initializer_list<Variant::Type> p_types) {
 		for (const Variant::Type t : p_types) {
 			if (have == t) {
-				const Variant *args[] = { &r_value };
-				Variant made;
-				GDExtensionCallError error;
-				gdextension_interface::variant_construct(GDExtensionVariantType(want), made._native_ptr(), reinterpret_cast<const GDExtensionConstVariantPtr *>(args), 1, &error);
-				r_value = made;
-				return error.error == GDEXTENSION_CALL_OK;
+				return construct(want, r_value);
 			}
 		}
 		return false;
@@ -88,23 +99,54 @@ Variant key_of(const Dictionary &p_table, const Variant &p_key) {
 	return container && !p_table.has(p_key) ? frozen_copy(p_key) : p_key;
 }
 
+Tag key_tag(const Dictionary &p_table) {
+	Tag key;
+	key.type = p_table.get_typed_key_builtin();
+	if (key.type == Variant::OBJECT) {
+		key.class_name = p_table.get_typed_key_class_name();
+		key.script = p_table.get_typed_key_script();
+	}
+	return key;
+}
+
+// Dictionary::has converts a key to the table's hidden type, reporting an
+// error on failure. A pattern needs the converted key for counting and a
+// silent miss (Godot 6b1d992, core/variant/dictionary.cpp:228-232,
+// core/variant/container_type_validate.cpp:33-46).
+bool query_key(const Dictionary &p_table, Variant &r_key) {
+	const Tag tag = key_tag(p_table);
+	const auto want = Variant::Type(tag.type);
+	const auto have = type_of(r_key);
+	if (want == Variant::OBJECT) {
+		return !is_gone(r_key) && receive(tag, r_key);
+	}
+	if (want == Variant::NIL || want == have) {
+		return true;
+	}
+	if (want == Variant::COLOR && have == Variant::STRING) {
+		// Color(String) uses the same fallback but reports unknown names
+		// (Godot 6b1d992, core/math/color.h:277-283, color.cpp:396-409,450-456).
+		r_key = Variant::call_static(Variant::COLOR, "from_string", r_key, Color());
+		return true;
+	}
+	if (want == Variant::INT && have == Variant::FLOAT && !pet_float_fits_int(float_of(*payload(r_key)))) {
+		return false;
+	}
+	return Variant::can_convert_strict(have, want) && construct(want, r_key);
+}
+
 FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool p_replace) {
 	Dictionary &table = const_cast<Dictionary &>(p_table);
 	if (table.is_read_only()) {
 		return FaultKind::ReadOnly;
 	}
-	Tag key, value;
-	key.type = table.get_typed_key_builtin();
+	Tag value;
 	value.type = table.get_typed_value_builtin();
-	if (key.type == Variant::OBJECT) {
-		key.class_name = table.get_typed_key_class_name();
-		key.script = table.get_typed_key_script();
-	}
 	if (value.type == Variant::OBJECT) {
 		value.class_name = table.get_typed_value_class_name();
 		value.script = table.get_typed_value_script();
 	}
-	if (!receive(key, r_key) || !receive(value, r_value)) {
+	if (!receive(key_tag(table), r_key) || !receive(value, r_value)) {
 		return FaultKind::ElementType;
 	}
 	// A hidden key tag may make two inputs the same key. The value still
@@ -116,6 +158,15 @@ FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool 
 }
 
 } // namespace
+
+void rows::dict_raw_key(const Dictionary &a0, const Variant &a1, OptionOut out) {
+	Variant key = a1;
+	const bool valid = query_key(a0, key);
+	if (valid) {
+		new (out.slots) Variant(std::move(key));
+	}
+	out.set(valid);
+}
 
 FaultKind rows::dict_raw_get(const Dictionary &a0, const Variant &a1, OptionOut out) {
 	const bool found = a0.has(a1);

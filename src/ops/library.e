@@ -136,6 +136,7 @@ request dict.put[K, V](Dictionary[K, V], K, V) take [2] borrow [0, 1] pre @dict.
 request dict.take[K, V](Dictionary[K, V], K) borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { taken((K?, V?)?) failed(Fault) fault }
 request dict.keys[K, V](Dictionary[K, V]) borrow [0] { done(Array[K]) failed(Fault) fault }
 request dict.values[K, V](Dictionary[K, V]) borrow [0] { done(Array[V]) failed(Fault) fault }
+request dict.raw.key(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) }
 request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }
 request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
 request dict.raw.insert(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
