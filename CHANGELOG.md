@@ -13,14 +13,32 @@ Writing entries:
 
 ## Unreleased
 
+### Breaking changes
+
+- Runtime requires rebuilding 0.6 bytecode files (`.petk`) and export packs built with an earlier compiler to include the list of signals available to Godot ([ebcb6ccd](https://github.com/YYF233333/Petrichor/commit/ebcb6ccd)).
+
 ### Fixed to match the spec
 
+- Language uses the same numeric comparison for an optional value in a typed container search as for a direct equality check ([f0277519](https://github.com/YYF233333/Petrichor/commit/f0277519)).
+- Runtime accepts object keys and values in Godot containers that require an object and leave its class unspecified ([909dd3e1](https://github.com/YYF233333/Petrichor/commit/909dd3e1)).
+- Runtime disconnects a signal when the receiver of a bound method goes away ([77c66e66](https://github.com/YYF233333/Petrichor/commit/77c66e66)).
+- Editor finds reflected signals on a named base class when opening a scene and leaves out signals belonging to the enclosing class of a nested base ([6766ec34](https://github.com/YYF233333/Petrichor/commit/6766ec34), [38d01e1f](https://github.com/YYF233333/Petrichor/commit/38d01e1f)).
+- Language returns synchronous function values from reflected methods as `Callable` objects and preserves them when converting to Variant ([090f537c](https://github.com/YYF233333/Petrichor/commit/090f537c)).
 - Runtime now revokes pending waits when a script is removed and finishes cleanup on the task's thread before the next notification ([0e494eb0](https://github.com/YYF233333/Petrichor/commit/0e494eb0), [a4911ab8](https://github.com/YYF233333/Petrichor/commit/a4911ab8)).
 - Runtime can load expressions such as `strength * offset` with a number on the left and a vector on the right ([04145dfd](https://github.com/YYF233333/Petrichor/commit/04145dfd)).
 - Language checks required node paths such as `$Title` in a base script even when the scene uses a script that inherits from it through another script, so a missing node now produces a compile error ([86d1472e](https://github.com/YYF233333/Petrichor/commit/86d1472e)).
 
 ### Added
 
+- Language can construct structs by field name, use field defaults, call synchronous struct methods and unpack structs and enum cases in `match` ([a6c75d7b](https://github.com/YYF233333/Petrichor/commit/a6c75d7b), [4d56c134](https://github.com/YYF233333/Petrichor/commit/4d56c134), [1ab08659](https://github.com/YYF233333/Petrichor/commit/1ab08659)).
+- Language can keep structs, payload enums and optional numbers in arrays and as dictionary values ([d32e1f12](https://github.com/YYF233333/Petrichor/commit/d32e1f12)).
+- Language can connect, emit and disconnect script signals across files, including signals with multiple arguments ([f2e74b2c](https://github.com/YYF233333/Petrichor/commit/f2e74b2c)).
+- Editor and exported games can connect scene nodes through `@reflect` signals, including signals used only by the scene ([ebcb6ccd](https://github.com/YYF233333/Petrichor/commit/ebcb6ccd)).
+- Editor shows class hints for exported containers of resources and nodes ([437a9076](https://github.com/YYF233333/Petrichor/commit/437a9076)).
+- Runtime supports `load` for resource paths and checks the root type when instantiating a typed scene ([a6bf0c8b](https://github.com/YYF233333/Petrichor/commit/a6bf0c8b), [ba9fd364](https://github.com/YYF233333/Petrichor/commit/ba9fd364), [fb096578](https://github.com/YYF233333/Petrichor/commit/fb096578)).
+- Language supports `print_debug` and shows the call site when source locations are available ([fc017827](https://github.com/YYF233333/Petrichor/commit/fc017827)).
+- Runtime loads a scene referenced by `preload` with the declaring script, including in struct methods and field defaults ([b8eb3ec6](https://github.com/YYF233333/Petrichor/commit/b8eb3ec6), [7fec97d0](https://github.com/YYF233333/Petrichor/commit/7fec97d0), [154b3ca1](https://github.com/YYF233333/Petrichor/commit/154b3ca1)).
+- Language can use a class filter in `find_children` to work with the matching nodes directly ([2cf7b4d4](https://github.com/YYF233333/Petrichor/commit/2cf7b4d4)).
 - Language supports guarded `match` branches that unpack optional values, results, arrays and dictionaries ([5e9e641b](https://github.com/YYF233333/Petrichor/commit/5e9e641b)).
 - Language supports synchronous functions with fixed parameters as values, including captured local variables, bound arguments and custom sort callbacks ([bf730b4e](https://github.com/YYF233333/Petrichor/commit/bf730b4e)).
 - Runtime accepts synchronous callbacks for Tweens and engine signals with zero or one argument ([44ddce3b](https://github.com/YYF233333/Petrichor/commit/44ddce3b)).
