@@ -311,8 +311,12 @@ def symbolOf (c : DeclId) (what : Of) : M String := return (Sym.of (← typeName
 /-- More than any class or type here has above it or in it. -/
 def deep : Nat := 1024
 
-/-- The request that lets a value of the type go, which carries a holding. -/
-def letsGo (t : CoreK.TyId) : M Unit := discard <| request { types := [("T", t)] } "value.drop"
+/-- The release request for a class is shared by all its type arguments (CoreE.EProgram.releaseOf). -/
+def letsGo (t : CoreK.TyId) : M Unit := do
+  let t ← match (← get).sigma.className t with
+    | some name => type (.named name #[])
+    | none => pure t
+  discard <| request { types := [("T", t)] } "value.drop"
 
 /-- Declares the class `n` of the engine, and those above it. -/
 def engineClass : (fuel : Nat) → NameId → M String

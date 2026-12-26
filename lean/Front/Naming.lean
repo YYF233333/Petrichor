@@ -210,7 +210,7 @@ def libraryNames : List String := ["ConversionError", "CancelReason"]
 /-- Names that Core-E's types and the language's have (`lean/CoreK/Syntax.lean`,
 `TyNode`). An extension could call a class so; it is `class.Task` then. -/
 def coreNames : List String :=
-  ["Answer", "Args", "Array", "Callable", "Ctx", "Dictionary", "Empty", "Entry", "Fault", "Nat", "Option", "PackedScene",
+  ["Answer", "Args", "Array", "Callable", "Ctx", "Dictionary", "Empty", "Entry", "Fault", "Nat", "Option",
    "Reason", "Result", "Settled", "Signal", "Site", "Task", "Ticket", "Type", "Unowned", "V", "Variant", "func"] ++
   libraryNames ++ builtinNames.map (·.1)
 

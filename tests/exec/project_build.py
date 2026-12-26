@@ -374,7 +374,7 @@ def pressure():
             "resources.pet": (HERE / "resources.pet").read_text(encoding="utf-8"),
             **stats,
             **{p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/paths").glob("circle.*")},
-        }, ["resources.pet"], ["9", "9", "true"], (("LoadCycle", "circle.pet", 5), ("ResourceType", "resources.pet", 13)), engine=True),
+        }, ["resources.pet"], ["true", "9", "9", "true"], (("LoadCycle", "circle.pet", 5), ("ResourceType", "resources.pet", 15)), engine=True),
         # The array names its resource script. A saved dictionary of nodes must point to the new
         # scene's target after instantiation (§6.5.1).
         "roster": Program({**stats, **folder("roster")}, [], ["9", "true 24/17:Stats", "true"], engine=True),
