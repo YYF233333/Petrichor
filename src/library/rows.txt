@@ -72,6 +72,7 @@ signal.get_object_id src/adapter
 signal.is_null src/adapter
 func.to_callable src/adapter
 object.new src/adapter
+resource.preloaded src/adapter
 # The loader makes these of the entry that the row names (src/exec/function.h).
 func.new.script.C.func.f src/exec
 func.bind.script.C.func.f src/exec
@@ -83,7 +84,6 @@ value.native_option
 value.decode
 array.of
 array.rest
-array.filtered
 packed.from_array
 func.method.engine.Class.m
 func.from_callable
@@ -99,7 +99,6 @@ task.of
 task.delay
 task.all
 task.any
-resource.preloaded
 variant.accept
 rt.print_stack
 rt.stack

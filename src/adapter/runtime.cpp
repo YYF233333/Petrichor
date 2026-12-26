@@ -3,6 +3,7 @@
 #include "adapter/crossing.h"
 #include "adapter/engine.h"
 #include "adapter/exec_test.h"
+#include "adapter/load.h"
 #include "adapter/pet_script.h"
 #include "adapter/signal.h"
 #include "adapter/statics.h"
@@ -442,6 +443,9 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	}
 	if (starts_with(name, "engine.") || is_engine_row(name)) {
 		return returning(bind_engine(p_image, p_request, r_fn, r_error));
+	}
+	if (name == "resource.preloaded") {
+		return bind_preload(p_image, p_request, p_types, r_fn, r_error);
 	}
 	if (is_static_row(name)) {
 		return bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);

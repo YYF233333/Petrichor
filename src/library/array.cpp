@@ -68,6 +68,21 @@ bool rows::array_at_swap(const Type &T, List a0, int64_t a1, const Slot *p_new, 
 	return take_element(T, made, r_old);
 }
 
+// find_children keeps the Node label on its result (§6.2, Godot 6b1d992 scene/main/node.cpp:2036-2068).
+Or<Container> rows::array_filtered(const Type &, const Type &C, Owned p_nodes) {
+	const Array &nodes = lent<Array>(p_nodes.lend().at);
+	for (int64_t i = 0; i < nodes.size(); i++) {
+		Slot slots[MAX_NATIVE_WIDTH];
+		const Variant &value = item(nodes, i);
+		if (!lend_item(C, value, slots)) {
+			return FaultKind::ElementType;
+		}
+	}
+	Container result;
+	p_nodes.into(&result.handle);
+	return result;
+}
+
 Container rows::array_new(const Type &T) {
 	return new_array(T);
 }

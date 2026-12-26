@@ -1,0 +1,4 @@
+class_name Depot
+extends Node
+
+pub static var room: PackedScene[Node3D] = preload("room.tscn")

@@ -1,0 +1,3 @@
+extends Node
+func resources() -> Resource:
+	return preload("sub.tres")

@@ -375,11 +375,21 @@ def pressure():
             **stats,
             **{p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/paths").glob("circle.*")},
         }, ["resources.pet"], ["true", "9", "9", "true"], (("LoadCycle", "circle.pet", 5), ("ResourceType", "resources.pet", 15)), engine=True),
+        # A literal class filter gives writable MeshInstance3D elements, even though the
+        # engine labels its array Node (§6.2).
+        "filter": Program({"filter.pet": (HERE / "filter.pet").read_text(encoding="utf-8")}, ["filter.pet"], ["2 2"], engine=True),
+        # Loading the script must hold its room before anyone calls the method, even if another
+        # scene takes over the same path before the call (§6.6.3).
+        "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
+        # The resource held by the script calls Depot again in PREDELETE. Its preloaded scene
+        # must still be available when the game releases the scripts (§6.6.3).
+        "closing": Program({**folder("closing"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
+            ["actor.pet", "holder.pet"], ["res://room.tscn", "dropping", "res://room.tscn"], engine=True),
         # Repacking changes the actual root for both aliases. Only the typed alias still promises
         # Node3D, and it must refuse to deliver the Node2D (§6.6.3).
         "spawn": Program({
             "spawn.pet": (HERE / "spawn.pet").read_text(encoding="utf-8"),
-            "room.tscn": '[gd_scene format=3]\n\n[node name="Room" type="Node3D"]\n',
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
         }, ["spawn.pet"], ["Room", "true"], (("SceneRoot", "spawn.pet", 14),), engine=True),
         # The array names its resource script. A saved dictionary of nodes must point to the new
         # scene's target after instantiation (§6.5.1).
