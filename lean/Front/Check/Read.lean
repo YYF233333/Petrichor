@@ -202,10 +202,15 @@ def table (t : Thing) (next : List Link) : Judge St (Option Found) := do
     | .member _ (some x) :: _ => ofTable t names x.name
     | _ => pure false
   if !isValue then return none
-  let dict : View := .dict (.builtin .string) type
   if let .enum_ (.script d) [] := type then
-    return some { type := dict, source := .constant (enumTable d (← numbers d)), trace := { const := true } }
-  return some { type := dict, trace := { const := true } }
+    let e : View := .enum_ (.script d) []
+    let t : View := .dict (.builtin .string) e
+    let known := enumTable d (← numbers d)
+    -- The prelude has no script class. Its tables live with the library instead.
+    let source : Source t := if d.file == 0 then .free (.row (Library.enum_table e.ty) .nil) (some known)
+      else .constant known
+    return some { type := t, source, trace := { const := true } }
+  return some { type := .dict (.builtin .string) type, trace := { const := true } }
 
 /-- What `t` is as a value though it has none of its own: a function, or an enum. In front of
 arguments it is what the call goes to. -/

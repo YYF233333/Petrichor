@@ -574,15 +574,12 @@ PropertyInfo described(const exec::TypeRecord &p_type, uint32_t p_usage, const S
 // Inspectors display every declared name, including aliases absent from the execution layout.
 // Godot 6b1d992, modules/gdscript/gdscript_parser.cpp:4834-4855, 4874-4956, 4991-5002.
 String enum_choices(const exec::Image &p_image, const exec::TypeRecord &p_type) {
-	for (const k::TypeDecl &decl : p_image.program().type_decls) {
-		const auto *e = decl.if_is<k::TypeDecl::Enum>();
-		if (e && p_image.str(e->name) == p_type.name) {
-			PackedStringArray labels;
-			for (const auto &[key, number] : e->cases) {
-				labels.push_back(godot_string(p_image.str(key)).capitalize().xml_escape() + ":" + String::num_int64(number));
-			}
-			return String(",").join(labels);
+	if (const auto *e = enum_declaration(p_image, p_type)) {
+		PackedStringArray labels;
+		for (const auto &[key, number] : e->cases) {
+			labels.push_back(godot_string(p_image.str(key)).capitalize().xml_escape() + ":" + String::num_int64(number));
 		}
+		return String(",").join(labels);
 	}
 	return String();
 }

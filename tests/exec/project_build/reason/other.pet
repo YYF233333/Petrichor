@@ -1,0 +1,9 @@
+extends Node
+@reflect func reasons() -> Dictionary[String, CancelReason]:
+	return CancelReason
+func _ready() -> void:
+	const Alias = CancelReason
+	print(CancelReason.keys())
+	print(Alias.values())
+	print(CancelReason["OWNER_FREED"])
+	print(Alias.AWAITED_FREED == Alias["AWAITED_FREED"])

@@ -361,6 +361,11 @@ def pressure():
             {**fighters, "look.gd": host + '\t\tfighter.callv("bleed", [4, 2])\n\t\tfighter.callv("bleed", [4, 0])\n\t\tprint(fighter.get("hp"))\n'},
             fight, ["7", "4"], (("IntDivByZero", "fighter.pet", parts),) * 2),
         "attack": attack(),
+        # A predeclared enum and its alias expose the same typed, read-only dictionary
+        # to callers in different scripts (§2.1.4, §2.6.1).
+        "reason": Program(folder("reason"), ["policy.pet", "other.pet", "watch.gd"], [
+            '["REQUESTED", "OWNER_FREED", "AWAITED_FREED"]', "[0, 1, 2]", "1", "true", "true true", "true true",
+        ]),
         # The table keeps both names of 3. The history uses a checked constant from another
         # file, and the inspector and a call by name see the same numbers (§2.1.4, §6.1.2, §6.5.1).
         "gate": Program(folder("gate"), ["gate.pet", "history.pet", "watch.gd"], [

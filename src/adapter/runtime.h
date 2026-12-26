@@ -5,11 +5,13 @@
 #include "exec/exec.h"
 
 #include <godot_cpp/variant/callable.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/string_name.hpp>
 #include <godot_cpp/variant/variant.hpp>
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -30,6 +32,9 @@ enum StopReason : uint64_t {
 	OWNER_FREED = 1,
 	AWAITED_FREED = 2,
 };
+
+// The declaration preserves all aliases. The execution layout keeps only the first name of each number.
+const k::TypeDecl::Enum *enum_declaration(const exec::Image &p_image, const exec::TypeRecord &p_type);
 
 struct Crossing;
 struct PetInstance;
@@ -179,6 +184,7 @@ private:
 	};
 
 	std::mutex mutex; // Over the waits and the task list, which other threads reach.
+	std::map<const exec::TypeRecord *, godot::Dictionary> enum_tables;
 	std::vector<Wait> waits;
 	std::vector<std::shared_ptr<TaskRecord>> tasks; // Each until it ends and its handle is gone.
 

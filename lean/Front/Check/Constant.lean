@@ -248,11 +248,9 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
   let t ← look (.thing n)
   if let .local x := t then
     if !((← look .locals)[x]?.any (·.kind == .const)) then return .error (.not n)
-  if let .type _ := t then
-    if let some f ← look (.found n) then
-      if let .constant v := f.source then return ans n f.type v
-    return .error (.is .later)
   let some f ← look (.found n) | return .error (.not n)
+  if t matches .type _ then
+    if f.source matches .itself then return .error (.is .later)
   let found : Ans ← match f.source with
     | .local_ x => do
       match ← look (.constant x) with

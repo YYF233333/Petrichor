@@ -8,6 +8,7 @@
 #include "exec/sigma.h"
 #include "library/bind.h"
 #include "library/hold.h"
+#include "library/item.h"
 #include "library/native.h"
 #include "library/value.h"
 #include "ops/ops.h"
@@ -174,6 +175,7 @@ void Runtime::clear() {
 		close_wait(uint64_t(waits[i].generation) << 32 | i);
 	}
 	std::lock_guard<std::mutex> lock(mutex);
+	enum_tables.clear();
 	waits.clear();
 	tasks.clear();
 }
@@ -239,11 +241,51 @@ bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFn
 
 } // namespace
 
+const k::TypeDecl::Enum *enum_declaration(const exec::Image &p_image, const exec::TypeRecord &p_type) {
+	for (const k::TypeDecl &decl : p_image.program().type_decls) {
+		const auto *e = decl.if_is<k::TypeDecl::Enum>();
+		if (e && p_image.str(e->name) == p_type.name) {
+			return e;
+		}
+	}
+	return nullptr;
+}
+
 bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const Types &p_types, exec::StorageFns &r_fns, std::string &r_error) {
 	const k::Storage &st = p_image.program().storages[p_storage];
 	const std::string name = p_image.str(st.name);
 	if (library::has_row(name)) {
 		return library::bind_storage(p_image, p_storage, p_types, r_fns, r_error);
+	}
+	// Read-only: a load and a check read alike, and nothing swaps.
+	using Load = bool (*)(exec::Thread &, void *, const Slot *, Slot *);
+	const auto read_only = [&](Load p_load, void *p_context) {
+		r_fns = { p_load, p_load, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) { return false; }, p_context };
+		return true;
+	};
+	if (name == "enum.table" && p_types.size() == 1) {
+		const exec::TypeRecord &type = *p_types.front();
+		const auto *decl = enum_declaration(p_image, type);
+		const std::string expected = "storage enum.table[" + type.text + "](): Dictionary[String, " + type.text + "] ro shared empty SlotEmpty";
+		if (!decl || type.kind != ValueKind::ENUM || p_image.storage_text(p_storage) != expected) {
+			r_error = "expected the read-only table of a closed enum";
+			return false;
+		}
+		std::lock_guard<std::mutex> lock(mutex);
+		auto [entry, fresh] = enum_tables.try_emplace(&type);
+		Dictionary &table = entry->second;
+		if (fresh) {
+			table = library::new_dictionary(*p_image.record(st.content).args[0], type);
+			for (const auto &[key, number] : decl->cases) {
+				table[godot_string(p_image.str(key))] = number;
+			}
+			table.make_read_only();
+		}
+		return read_only([](exec::Thread &, void *p_context, const Slot *, Slot *r_out) {
+			std::memcpy(r_out, p_context, sizeof(Dictionary));
+			return true;
+		},
+				keep(p_image, table));
 	}
 	// rt.callable[F]: a call may enter the function. That of a method needs the
 	// binding of its receiver.
@@ -266,12 +308,6 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 	if (starts_with(name, "member.")) {
 		return bind_member(p_image, p_storage, r_fns, r_error);
 	}
-	// Read-only: a load and a check read alike, and nothing swaps.
-	using Load = bool (*)(exec::Thread &, void *, const Slot *, Slot *);
-	const auto read_only = [&](Load p_load, void *p_context) {
-		r_fns = { p_load, p_load, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) { return false; }, p_context };
-		return true;
-	};
 	if (name == "rt.depth") {
 		return read_only([](exec::Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth); return true; }, nullptr);
 	}

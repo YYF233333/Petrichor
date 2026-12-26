@@ -1,0 +1,4 @@
+class_name Disposition extends Node
+const Why = CancelReason
+@reflect func reasons() -> Dictionary[String, Why]:
+	return Why

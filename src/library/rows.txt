@@ -45,6 +45,7 @@ leaf.script.C.s.x src/adapter
 static.script.C.s src/adapter
 static.script.G.s src/adapter
 static.script.C.k src/adapter
+enum.table src/adapter
 rt.fail.K src/adapter
 rt.fail_with.K src/adapter
 engine.call.Class.method src/adapter

@@ -68,6 +68,7 @@ storage leaf.script.C.s.x(script.C): T shared pre @rt.binding_live.script.C(#0) 
 storage static.script.C.s(): T shared empty SlotEmpty
 storage static.script.G.s[X](Type[script.G[X]]): T shared empty SlotEmpty
 storage static.script.C.k(): T ro shared empty SlotEmpty
+storage enum.table[script.E](): Dictionary[String, script.E] ro shared empty SlotEmpty
 storage array.size[T](Array[T]): int ro shared
 storage array.writable[T](Array[T]): bool ro shared
 storage array.at[T](Array[T], int): T shared pre inRange(#1, @array.size[T](#0)) else IndexOutOfRange write pre @array.writable[T](#0) else ReadOnly empty ElementType
