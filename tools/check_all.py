@@ -3,11 +3,8 @@
     python tools/check_all.py --godot EXE [--only STEP,...] [--against PREVIOUS_RUN]
     python tools/check_all.py --verify [COMMIT]
 
-PETRICHOR_BUILD_JOBS sets SCons parallelism (default 6). PETRICHOR_TEST_JOBS above 1
-runs independent projects and compiler test files in parallel within their groups.
-The groups themselves run together. On a 16-vCPU Linux builder use 16 and 4 respectively.
-For a Linux test build, SCONSFLAGS=build_profile=tools/test-bindings.json limits the
-godot-cpp bindings to those used by the extension. Keep it set across incremental builds.
+SCons uses the repository defaults. PETRICHOR_TEST_JOBS sets the number of independent
+projects or compiler test processes per group (default 4). The groups run together.
 
 A run writes to a folder of its own, build/check/<time>-<tree>: the log of each step, and at
 the end result.json with the exit code of each. It counts only for the sources that it began
@@ -43,6 +40,9 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests/exec"))
+from project_jobs import JOBS
+
 RUNS = ROOT / "build" / "check"
 EXE = ".exe" if os.name == "nt" else ""
 INPUTS = "tests/compiler/syntax-inputs"
@@ -51,7 +51,6 @@ PROJECTS = ";".join(f"{INPUTS}/{name}" + (f"={original}" if original else "") fo
 LIBRARY = {"win32": "petrichor_admit*.dll", "darwin": "*petrichor_admit*.dylib"}.get(sys.platform, "libpetrichor_admit*.so")
 
 PY = [sys.executable]
-JOBS = int(os.environ.get("PETRICHOR_TEST_JOBS", "1"))
 
 
 def independent(*steps):
@@ -68,7 +67,7 @@ STAGES = [
     [["front-test", ["lean:front-test", "../build/front-samples"]], ["corek-test", ["lean:corek-test"]], ["coree-test", ["lean:coree-test"]],
      ["fit-test", ["lean:fit-test"]], ["decl-test", ["lean:decl-test"]], ["modules", ["cd:lean", *PY, "../tools/check_lean_modules.py"]],
      *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
-     ["scons", ["scons", "-j" + os.environ.get("PETRICHOR_BUILD_JOBS", "6"), "library", "lean_library", "case_reports", "compiler_tests", "build/gen/exec/fixtures.gen.inc"]]],
+     ["scons", ["scons", "library", "case_reports", "compiler_tests"]]],
     [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]], ["front-check", ["lean:front-check", "../build/front-facts"]]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],

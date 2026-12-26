@@ -1,8 +1,6 @@
 name: Fast CI
 
-# Not for a push that changes only Markdown, which no job here reads but the
-# tour that linux_smoke checks, or only proofs and examples in lean/. The
-# build compiles the primitives of lean/Ops, with the Lean that the package
+# The build compiles the primitives of lean/Ops, with the Lean that the package
 # names, encodes the Core-K programs of the tests with lean/CoreK, runs
 # tests/exec/runs.txt on Lean's semantics of Core-K (corek-trace) and links
 # lean/Admit.lean into the Lean library. The bytes in which the compiler tests
@@ -14,7 +12,6 @@ on:
     paths: &read
       - "**"
       - "!**.md"
-      - "docs/tour*.md"
       # The library that C++ links holds the whole checker, so all of Lean but what only
       # proofs and examples have.
       - "!lean/**/Proof/**"
@@ -66,7 +63,7 @@ jobs:
       # without a sysroot and checked as the build checks its own object.
       - if: matrix.build == 'default'
         run: |
-          scons -j"$(nproc)" compiler_tests case_reports lean_library
+          scons compiler_tests case_reports lean_library
           (cd lean && lake exe front-test ../build/front-samples)
           inputs=tests/compiler/syntax-inputs
           PETRICHOR_SYNTAX_BYTES=build/syntax-bytes PETRICHOR_FRONT_SAMPLES=build/front-samples \
@@ -83,7 +80,7 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:abort_on_error=1
         run: |
-          scons -j"$(nproc)" compiler_tests use_llvm=yes debug_symbols=yes sanitize=yes
+          scons compiler_tests use_llvm=yes debug_symbols=yes sanitize=yes
           ASAN_SYMBOLIZER_PATH=$(clang -print-prog-name=llvm-symbolizer) tests/compiler/bin/compiler_tests --fuzz=1:40
       # SCons touches cache hits. Drop superseded objects before saving.
       - run: &trim_cache find .scons_cache -mindepth 2 -type f ! -newer "$RUNNER_TEMP/scons-start" -delete
@@ -142,10 +139,10 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
+          key: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'tools/test-bindings.json', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
           restore-keys: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-
       - run: *start_cache
-      - run: scons -j"$(python -c 'import os; print(os.cpu_count())')" library build/gen/exec/fixtures.gen.inc
+      - run: scons library build/gen/exec/fixtures.gen.inc
       - run: *trim_cache
       - run: ls -l tests/exec/project/bin
       - uses: actions/cache@v4
@@ -168,55 +165,6 @@ jobs:
       - name: Report on real projects from the editor
         if: matrix.platform == 'linux'
         run: python tests/editor/run.py godot/${{ matrix.binary }} --reports
-
-  # Off on rebuild-0.6: it builds the editor library and runs tests/engine
-  # and tests/acceptance, which went with the 0.5 implementation.
-  linux_smoke:
-    if: false
-    runs-on: ubuntu-24.04
-    env:
-      GODOT: 4.8-stable
-      PETRICHOR_PREBUILT: "1"
-      PETRICHOR_TEST_TIMEOUT: "300"
-      SCONS_CACHE: ${{ github.workspace }}/.scons_cache
-    steps:
-      - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 thirdparty/godot-cpp
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: python -m pip install scons==4.9.1
-      - id: llvm
-        uses: ./.github/actions/llvm
-      - id: toolchain
-        run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: .scons_cache
-          key: smoke-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**') }}
-          restore-keys: smoke-${{ steps.toolchain.outputs.key }}-
-      - run: *start_cache
-      - run: scons -j"$(nproc)" target=editor
-      - run: *trim_cache
-      - uses: actions/cache@v4
-        id: editor
-        with:
-          path: godot
-          key: editor-linux-x86_64-${{ env.GODOT }}
-      - if: steps.editor.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/$GODOT/Godot_v${GODOT}_linux.x86_64.zip"
-          unzip -q godot.zip -d godot
-      - run: python tests/engine/run.py godot/Godot_v*_linux.x86_64 game language
-      - name: Check the tour with the Linux addon
-        run: |
-          project=tests/engine/project
-          mkdir -p addons/petrichor/bin
-          cp "$project/petrichor.gdextension" "$project/pet" addons/petrichor/
-          cp "$project/bin/libpetrichor.linux.editor.x86_64.so" "$project/bin/pet.linux.x86_64" addons/petrichor/bin/
-          chmod +x addons/petrichor/pet addons/petrichor/bin/pet.linux.x86_64
-          zip -qr tour-addon.zip addons
-          python tests/acceptance/run.py godot/Godot_v*_linux.x86_64 tour-addon.zip --tour
 
   vscode:
     runs-on: ubuntu-24.04

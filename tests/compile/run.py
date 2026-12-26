@@ -21,6 +21,9 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests/exec"))
+from project_jobs import JOBS
+
 BIN = ROOT / "lean/.lake/build/bin"
 OUT = ROOT / "build/compile-test"
 CLASS = "script.in.res_3a_2f_2fcode_2epet"  # What Front/Naming.lean calls that of res://code.pet.
@@ -498,7 +501,7 @@ def unknown():
 
 
 # Each compiles projects of its own, into folders of its own.
-with concurrent.futures.ThreadPoolExecutor() as threads:
+with concurrent.futures.ThreadPoolExecutor(JOBS) as threads:
     for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown)]:
         part.result()
 if "--keep" not in sys.argv and not failures:

@@ -60,6 +60,12 @@ def configure_godot_cpp():
     godot_cpp = Dir("thirdparty/godot-cpp")
     sys.path.append(godot_cpp.abspath)
     env = Environment(tools=["default"], PLATFORM="", api_version=DEFAULT_API, binding_hooks=None)
+    # An empty build_profile asks for all bindings. godot-cpp validates every
+    # supplied value as a file, so leave the option unset in that case.
+    if ARGUMENTS.get("build_profile") == "":
+        del ARGUMENTS["build_profile"]
+    else:
+        env["build_profile"] = "tools/test-bindings.json"
     env.PrependENVPath("PATH", os.getenv("PATH"))
     customs = ["custom.py"]
     profile = ARGUMENTS.get("profile", "")
@@ -89,6 +95,8 @@ def configure_godot_cpp():
         if scons_cache_path is not None:
             CacheDir(scons_cache_path)
         cpp_tool.generate(env)
+        # godot-cpp sets its own default in generate(). SCons gives -j priority.
+        SetOption("num_jobs", os.environ.get("PETRICHOR_BUILD_JOBS", min(16, os.cpu_count() or 1)))
     finally:
         env.fs.chdir(Dir("#"), change_os_dir=True)
     # godot-cpp runs clang-cl by name (thirdparty/godot-cpp/tools/windows.py:120-122),
@@ -151,6 +159,7 @@ def compiler_identity(env):
 
 if not GetOption("help"):
     print("C++ compiler: " + compiler_identity(env))
+    print(f"Petrichor: {GetOption('num_jobs')} jobs, bindings: {env.get('build_profile') or 'all'}")
 
 # The compiler's tables of built-in types and utility functions come from the
 # extension API that godot-cpp is built against.
@@ -536,7 +545,7 @@ def stale_lowerings():
         admitted = "\n-- admitted\n"
         return None if run.returncode == 0 and text.endswith(admitted) and text[: -len(admitted)] == stored else f"{lowered} is not the lowering of {source}"
 
-    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(GetOption("num_jobs")) as pool:
         return [s for s in pool.map(stale, lowered_programs()) if s]
 
 # Where a test program's artifact (.petk), its text (.txt) and, for a lowered

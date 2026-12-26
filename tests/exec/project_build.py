@@ -26,6 +26,7 @@ import tempfile
 from typing import NamedTuple
 
 from artifact import Made, in_source, read_artifact
+from project_jobs import JOBS
 from run import FLAGS, GODOT, ROOT, amiss, copy_project
 
 ROOT = pathlib.Path(ROOT)
@@ -452,7 +453,7 @@ def games(tool, programs):
             game.project = pathlib.Path(folder, "game")
             return try_program(game, *item)
 
-    with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("PETRICHOR_TEST_JOBS", "4"))) as pool:
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         yield from pool.map(play, programs.items())
 
 

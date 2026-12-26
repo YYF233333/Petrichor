@@ -7,10 +7,11 @@ import shutil
 import subprocess
 import sys
 
+JOBS = int(os.environ.get("PETRICHOR_TEST_JOBS", "4"))
+
 
 def projects(script, godot, names, check):
-    jobs = int(os.environ.get("PETRICHOR_TEST_JOBS", "1"))
-    if jobs == 1 or len(names) == 1:
+    if JOBS == 1 or len(names) == 1:
         return {name: check(godot, name) for name in names}
 
     def start(name):
@@ -28,7 +29,7 @@ def projects(script, godot, names, check):
         return name, code == 0, log
 
     right = {}
-    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         for name, held, log in pool.map(start, names):
             with log.open("rb") as output:
                 shutil.copyfileobj(output, sys.stdout.buffer)
