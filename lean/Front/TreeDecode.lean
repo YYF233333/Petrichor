@@ -455,7 +455,7 @@ def Pattern.ofRaw? : Raw → Option Pattern
     return .dict loc entries rest
   | .slots .constructorPattern _ loc attrs .nothing (some path) (some parts) none none none => do
     exactly attrs []
-    return .constructor loc (← TypePath.ofRaw? path) (← ConstructorPart.partOfRaw? parts)
+    return .constructor loc (← TypePath.ofRaw? path) (← ConstructorPart.partOfRaw? parts) none
   | r => do let (loc, why) ← Hole.ofRaw? r; return .hole loc why
 
 def Pattern.ofSlot? : Option Raw → Option (Option Pattern)

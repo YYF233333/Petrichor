@@ -264,8 +264,7 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (next : List Link) : Step :=
       | none => if next.isEmpty then nomatch ← noValue c n t else return none
 
 /-- What the name `x` alone stands for (§2.3). `called`: arguments stand behind it. -/
-def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
-  Step.means n do
+def meaning (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Judge St Thing := do
     if let some j := c.unlessType then j
     if called then if let some t ← calledByName x then return t
     match (← look (.named x)).head? with
@@ -273,6 +272,9 @@ def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
       | some t => return .type t
       | none => return .local y
     | none => bare c.here n x
+
+def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
+  Step.means n (meaning c n x called)
 
 /-- What the member `x` of `base` stands for. `thing`: `base` is a name or a member itself, and
 can stand for a type. Else it is a value, and the state says so. -/

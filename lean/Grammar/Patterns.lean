@@ -34,7 +34,7 @@ def constructor (deeper : Deeper) : Read Pattern := placed do
   let path ← typePath deeper
   let parts ← placed do return (.present · (← withRest "(" ")" (patternPart deeper)))
   match ← next with
-  | .sign "," | .sign ":" | .sign ")" | .sign "]" | .sign "}" | .word "when" => return (.constructor · path parts)
+  | .sign "," | .sign ":" | .sign ")" | .sign "]" | .sign "}" | .word "when" => return (.constructor · path parts none)
   | _ => refuse "1.6.3" "the pattern goes on"
 
 /-- [1.6], [1.6.1], [1.3.1c2] -/

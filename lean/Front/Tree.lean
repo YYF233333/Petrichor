@@ -298,7 +298,7 @@ def Pattern.raw : Pattern → Raw
   | .value loc value => slotted .valuePattern loc fun | Slot.Single.value => some value.raw
   | .array loc items rest => listed .arrayPattern loc (Pattern.raws items ++ restRaw rest)
   | .dict loc entries rest => listed .dictPattern loc (DictPatternEntry.raws entries ++ restRaw rest)
-  | .constructor loc path parts =>
+  | .constructor loc path parts _ =>
     slotted .constructorPattern loc fun
       | Slot.Constructor.type => some (path.raw 0)
       | .parts => some (ConstructorPart.rawPart parts)

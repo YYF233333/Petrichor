@@ -199,7 +199,8 @@ def stmt (c : Cx) (d : Done) : Stmt → Judge St After
     let body ← if any == some false then pure {} else block c d b
     let past := if any == some true then meet body.next body.again else some d
     return { next := meet past body.break_, out := body.out }
-  | .match_ l .. => unwritten "patterns" (c.at_ l.id)
+  | .match_ _ _ (.present _ bs) => arms c d bs
+  | .match_ _ _ (.missing l) => .stop (.syntax l.id)
   | .var .. | .const .. | .assert .. | .pass _ | .breakpoint _ | .annotation _ | .skipped _ | .hole .. =>
     return { next := some d }
 
@@ -211,6 +212,18 @@ def ifs (c : Cx) (d : Done) (last : After) : List IfBranch → Judge St After
     let yes ← if known == some false then pure {} else block c d b
     let no ← if known == some true then pure {} else ifs c d last bs
     return yes.join no
+
+/-- The same outcomes as in the body check: a covering branch removes
+the unmatched path, and only a successful guard enters its block. -/
+def arms (c : Cx) (d : Done) : List MatchBranch → Judge St After
+  | [] => return { next := some d }
+  | .mk l _ g b :: bs => do
+    let off ← match g with
+      | some e => do pure ((← known e.id) == some false)
+      | none => pure false
+    let yes ← if off then pure {} else block c d b
+    if (← known l.id) == some true then return yes
+    return yes.join (← arms c d bs)
 
 def block (c : Cx) (d : Done) : Syntax.Block → Judge St After
   | .present _ ss => stmts c d ss

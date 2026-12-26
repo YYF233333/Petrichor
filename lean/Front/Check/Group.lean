@@ -9,7 +9,7 @@ parentheses in it. `grouped` puts each chain together before anybody does. A tre
 link but around `super`, which stands only in `super(...)` and `super.m(...)`: what is written otherwise keeps the form
 that is refused. The nodes keep their numbers, so each place stays what it is.
 
-A pattern stays as it is written, since parentheses make a value of it (§1.6 point 4).
+Parentheses around an entire value pattern still distinguish it from a constructor (§1.6).
 -/
 
 namespace Syntax
@@ -28,6 +28,40 @@ def Expr.linked (l : Loc) (e : Expr) (ls : List Link) : Expr :=
   | .postfix _ (.super _) _ | .postfix _ (.name _ Front.Word.is_instance_of) _ => .postfix l e ls
   | .postfix _ b ms => .postfix l b (ms ++ ls)
   | e => .postfix l e ls
+
+/-! ## A constructor pattern read as a call (§1.6.3)
+
+Only name resolution can distinguish a constructor from an ordinary call.
+Reuse the nodes of the path and the argument list for the expression and
+its last link. A binding, a wildcard or `..` has no expression reading. -/
+
+mutual
+def Pattern.asExpr : Pattern → Option Expr
+  | .value _ e => some e
+  | .constructor _ _ _ e => e
+  | .array l ps none => Expr.array l <$> asElements ps
+  | .dict l es none => Expr.dict l <$> asEntries es
+  | _ => none
+
+def asElements : List Pattern → Option (List Expr)
+  | [] => some []
+  | p :: ps => return (← p.asExpr) :: (← asElements ps)
+
+def asEntries : List DictPatternEntry → Option (List DictEntry)
+  | [] => some []
+  | .entry l k (some p) :: es => return .entry l k (← p.asExpr) :: (← asEntries es)
+  | _ => none
+end
+
+def asCall (path : TypePath) (args : Loc) (parts : List ConstructorPart) : Option Expr := do
+  let .mk l (.mk b x []) ms none := path | none
+  let fields ← ms.mapM fun
+    | .mk s y [] => some (Link.member s (some ⟨y, s.first⟩))
+    | _ => none
+  let values ← parts.mapM fun
+    | .pattern p => Arg.value <$> p.asExpr
+    | .field k y p => Arg.named k y <$> p.asExpr
+  return .postfix l (.name b x) (fields ++ [.call args values])
 
 mutual
 
@@ -127,10 +161,38 @@ def groupedIfs : List IfBranch → List IfBranch
   | [] => []
   | .mk l e b :: bs => .mk l e.grouped (groupedBlock b) :: groupedIfs bs
 
+def Pattern.grouped : Pattern → Pattern
+  | .value l e => .value l e.grouped
+  | .array l ps r => .array l (groupedPatterns ps) r
+  | .dict l es r => .dict l (groupedKeys es) r
+  | .constructor l t (.present k (ps, r)) _ =>
+    let parts := groupedParts ps
+    .constructor l t (.present k (parts, r)) (if r.isSome then none else asCall t k parts)
+  | p => p
+
+def groupedPatterns : List Pattern → List Pattern
+  | [] => []
+  | p :: ps => p.grouped :: groupedPatterns ps
+
+def groupedKeys : List DictPatternEntry → List DictPatternEntry
+  | [] => []
+  | .entry l k (some p) :: es => .entry l k.grouped (some p.grouped) :: groupedKeys es
+  | .entry l k none :: es => .entry l k.grouped none :: groupedKeys es
+  | .missing l :: es => .missing l :: groupedKeys es
+
+def groupedParts : List ConstructorPart → List ConstructorPart
+  | [] => []
+  | .pattern p :: ps => .pattern p.grouped :: groupedParts ps
+  | .field l x p :: ps => .field l x p.grouped :: groupedParts ps
+
+def groupedList : Part (List Pattern) → Part (List Pattern)
+  | .present l ps => .present l (groupedPatterns ps)
+  | .missing l => .missing l
+
 def groupedMatches : List MatchBranch → List MatchBranch
   | [] => []
-  | .mk l ps (some g) b :: bs => .mk l ps (some g.grouped) (groupedBlock b) :: groupedMatches bs
-  | .mk l ps none b :: bs => .mk l ps none (groupedBlock b) :: groupedMatches bs
+  | .mk l ps (some g) b :: bs => .mk l (groupedList ps) (some g.grouped) (groupedBlock b) :: groupedMatches bs
+  | .mk l ps none b :: bs => .mk l (groupedList ps) none (groupedBlock b) :: groupedMatches bs
 
 end
 

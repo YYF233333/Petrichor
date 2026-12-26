@@ -65,8 +65,9 @@ def pattern : Pattern → List Types.NameId → List Types.NameId
   | .value _ e, k => expr e k
   | .array _ ps _, k => patterns ps k
   | .dict _ es _, k => keys es k
-  | .constructor _ _ (.present _ (ps, _)), k => parts ps k
-  | .wildcard _, k | .bind .., k | .constructor _ _ (.missing _), k | .hole .., k => k
+  | .constructor _ _ _ (some e), k => expr e k
+  | .constructor _ _ (.present _ (ps, _)) none, k => parts ps k
+  | .wildcard _, k | .bind .., k | .constructor _ _ (.missing _) none, k | .hole .., k => k
 
 def patterns : List Pattern → List Types.NameId → List Types.NameId
   | [], k => k

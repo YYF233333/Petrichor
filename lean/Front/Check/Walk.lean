@@ -6,6 +6,7 @@ import Front.Check.Function
 import Front.Check.Place
 import Front.Check.Loop
 import Front.Check.Each
+import Front.Check.Pattern
 
 /-
 The way through a body: one line for each form of the syntax, which gives the parts of the
@@ -488,7 +489,8 @@ def stmt (c : Cx) : Stmt → Step
     | .postfix _ (.name _ Front.Word.range) [.call _ [.value first, .value last, .value step]] =>
       c.eachIn l.id x t (some (first.id, expr c first)) (last.id, expr c last) (some (step.id, expr c step)) (Each.someIn c (some first) last (some step)) xs body
     | _ => c.eachOf l.id x t e.id value (e matches .array ..) (Each.some? c e) xs body
-  | .match_ l e _ => c.runs e.id (expr c e) ≫ c.unwrittenHere "patterns" l.id
+  | .match_ l e (.present _ bs) => Matching.check c l.id e.id (expr c e) (arms c bs)
+  | .match_ l e (.missing _) => c.runs e.id (expr c e) ≫ c.hole l.id
   | .break_ l => match c.inside.loop with
     | some n => .leave ⟨n, .out⟩
     | none => .report (.refuse .outsideLoop (c.at_ l.id))
@@ -497,6 +499,49 @@ def stmt (c : Cx) : Stmt → Step
     | none => .report (.refuse .outsideLoop (c.at_ l.id))
   | .breakpoint _ | .pass _ | .skipped _ | .annotation _ => .stay
   | .hole l _ => c.hole l.id
+
+def pattern (c : Cx) : Pattern → Matching.Part
+  | .wildcard l => { node := l.id }
+  | .bind l (some x) => { node := l.id, binds := [⟨x.name, l.id⟩] }
+  | .value l e =>
+    if isNull e then Matching.empty c l.id else
+    let value := Matching.value c l.id e (expr c e)
+    match e with
+    | .name k x => Matching.named c l.id k.id x [] [] false false (some value)
+    | _ => value
+  | .array l ps r => Matching.sequence c l.id (patterns c ps) r.isSome
+  | .dict l es r => Matching.dictionary c l.id (patternEntries c es) r.isSome
+  | .constructor l path (.present _ (ps, r)) call =>
+    let other := match call with
+      | some e => some (Matching.value c l.id e (expr c e))
+      | none => none
+    match path with
+    | .mk _ (.mk k x ts) [] none =>
+      let malformed := r.isSome || ps.any fun p => p matches .field ..
+      Matching.named c l.id k.id x ts (patternParts c ps) malformed true other
+    | _ => other.getD { node := l.id, check := Matching.select l.id (Matching.bad c l.id) }
+  | .constructor l _ (.missing _) _ | .bind l none | .hole l _ => { node := l.id, check := c.hole l.id }
+
+def patterns (c : Cx) : List Pattern → List Matching.Part
+  | [] => []
+  | p :: ps => pattern c p :: patterns c ps
+
+def patternParts (c : Cx) : List ConstructorPart → List Matching.Part
+  | [] => []
+  | .pattern p :: ps | .field _ _ p :: ps => pattern c p :: patternParts c ps
+
+def patternEntries (c : Cx) : List DictPatternEntry → List Matching.Entry
+  | [] => []
+  | .missing _ :: es => patternEntries c es
+  | .entry _ k none :: es => ⟨k, expr c k, none⟩ :: patternEntries c es
+  | .entry _ k (some p) :: es => ⟨k, expr c k, some (pattern c p)⟩ :: patternEntries c es
+
+def arms (c : Cx) : List MatchBranch → List Matching.Arm
+  | [] => []
+  | .mk l ps g b :: bs =>
+    let pats := match ps with | .present _ ps => patterns c ps | .missing _ => []
+    let guard := match g with | some e => some (e.id, fun to => expr c e (some to)) | none => none
+    ⟨l.id, root b, pats, guard, block c b⟩ :: arms c bs
 
 /-- Each condition, and what runs where it holds. -/
 def ifs (c : Cx) : List IfBranch → List (UInt32 × (Exits → Step) × Step)

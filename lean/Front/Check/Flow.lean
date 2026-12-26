@@ -151,6 +151,10 @@ def Cx.ends (c : Cx) (at_ : Place) : Step := .report do
 
 /-! ## Branches -/
 
+/-- The two ways that a loop or a match can go. The check that decided them reports separately. -/
+def Step.asked (yes no : Way) (a b : Judge St Bool) : Step where
+  run v s := s.forks yes no (a.run v s).1 (b.run v s).1 id id
+
 /-- `if` at `n`: each condition with its node, and what runs where it holds. All of them meet in one
 place, so a chain of `elif` is as deep as one `if`. -/
 def Cx.branches (c : Cx) (n : UInt32) (bs : List (UInt32 × (Exits → Step) × Step)) (last : Step) : Step :=

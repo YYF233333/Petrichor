@@ -16,10 +16,6 @@ open Front (DeclView)
 
 local infixr:60 " ≫ " => Step.seq
 
-/-- Whether a loop can take an item or go past it. `count` reports separately. -/
-def Step.asked (yes no : Way) (a b : Judge St Bool) : Step where
-  run v s := s.forks yes no (a.run v s).1 (b.run v s).1 id id
-
 namespace Each
 
 def intTy : View := .builtin .int

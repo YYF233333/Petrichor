@@ -253,8 +253,9 @@ inductive Pattern where
   | value (loc : Loc) (value : Expr)
   | array (loc : Loc) (items : List Pattern) (rest : Option Loc)
   | dict (loc : Loc) (entries : List DictPatternEntry) (rest : Option Loc)
-  /-- `path(parts, ..)`: the parts, then the `..`. -/
-  | constructor (loc : Loc) (path : TypePath) (parts : Part (List ConstructorPart × Option Loc))
+  /-- `path(parts, ..)`. Before name resolution, the same syntax may also be
+  a value expression. Grouping supplies that reading when possible (§1.6.3). -/
+  | constructor (loc : Loc) (path : TypePath) (parts : Part (List ConstructorPart × Option Loc)) (asCall : Option Expr)
   | hole (loc : Loc) (why : Hole)
 
 inductive DictPatternEntry where

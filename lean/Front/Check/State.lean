@@ -332,6 +332,15 @@ structure Iteration where
   type : View
   step : ItemStep := .same
 
+/-- How a pattern tests the value at its position (§3.8, §4.5.3). The source supplies
+the order of the parts, the presence of `..` and the names to bind. -/
+inductive PatternTest where
+  | equal {subject value : Ty} (op : Form [subject, value] (.builtin .bool))
+  | empty {subject : Ty} (op : Form [subject] (.builtin .bool))
+  | tag (which : Match.Tag) (part : Option View)
+  | array (item : View)
+  | dict (key value : View)
+
 /-- What the state is asked for. -/
 inductive Key where
   /-- Of a node: the type of its value, `void` for none. -/
@@ -356,6 +365,7 @@ inductive Key where
   | element (n : UInt32)
   | absence (n : UInt32)
   | iteration (n : UInt32)
+  | pattern (n : UInt32)
   /-- Of a name or a member that is a value: the type that it is read as, by what tests have shown of it. It stays
   when the place of the node wants another one (`type`). -/
   | read (n : UInt32)
@@ -400,6 +410,7 @@ abbrev Key.Val : Key → Type
   | .element _ => Option Element
   | .absence _ => Option Absence
   | .iteration _ => Iteration
+  | .pattern _ => PatternTest
   | .found _ => Option Read.Found
   | .probe _ => Option Probe
   | .constant _ => Worth
@@ -430,6 +441,7 @@ structure Slot where
   element : Known (Option Element) := .ok none
   absence : Known (Option Absence) := .ok none
   iteration : Known Iteration := unset
+  pattern : Known PatternTest := unset
 
 instance : Inhabited Slot := ⟨{}⟩
 
@@ -511,6 +523,7 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .element n => (s.slot n).element
   | .absence n => (s.slot n).absence
   | .iteration n => (s.slot n).iteration
+  | .pattern n => (s.slot n).pattern
   | .found n => (s.slot n).found
   | .probe n => (s.slot n).probe
   | .read n => (s.slot n).read
