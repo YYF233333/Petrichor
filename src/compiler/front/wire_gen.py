@@ -32,8 +32,9 @@ import re
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "src/exec"))
+sys.path[:0] = [str(REPO / "src"), str(REPO / "src/exec")]
 import format_gen
+import lean_source
 
 SOURCES = [REPO / "lean" / f for f in ("Types/Ty.lean", "CoreK/Loc.lean", "Ops/IntRange.lean", "Front/Values.lean", "Front/Decls.lean", "Front/Issue.lean", "Front/SourcePlace.lean", "Front/Place.lean", "Front/Symbol.lean", "Front/Side.lean", "Front/OutWire.lean")]
 CODECS = [REPO / "lean/Front" / f for f in ("Wire.lean", "OutWire.lean", "Transcript.lean")]
@@ -108,18 +109,18 @@ def groups(text, where):
 def declarations(path):
     """{name: (parameters, kind, body)}: for an abbreviation its type, for a
     structure its fields, for an inductive its constructors with their fields."""
-    lines = format_gen._strip_comments(path.read_text(encoding="utf-8").replace("\r\n", "\n")).split("\n")
+    lines = lean_source.plain(path.read_text(encoding="utf-8")).split("\n")
     found = {}
     for i, line in enumerate(lines):
         where = f"{path}:{i + 1}"
-        m = re.match(r"abbrev (\w+) := (.+)$", line)
+        m = re.match(rf"{lean_source.SEEN}abbrev (\w+) := (.+)$", line)
         if m:
             try:
                 found[m[1]] = ((), "alias", parse_type(m[2], where))
             except SystemExit:
                 pass  # Not every abbreviation is of a type that crosses.
             continue
-        m = re.match(r"(structure|inductive) (\w+)((?: \(\w+ : Type\))*) where\s*$", line)
+        m = re.match(rf"{lean_source.SEEN}(structure|inductive) (\w+)((?: \(\w+ : Type\))*) where\s*$", line)
         if not m:
             continue
         parameters = tuple(re.findall(r"\((\w+) :", m[3]))
@@ -153,7 +154,7 @@ def declarations(path):
 def answers(name):
     """{constructor: type} from `def <name>.Ans`."""
     text = (REPO / "lean/Front/Decls.lean").read_text(encoding="utf-8").replace("\r\n", "\n")
-    m = re.search(rf"^@\[reducible\] def {name}\.Ans : {name} → Type\n((?:  \|.*\n)+)", text, re.M)
+    m = re.search(rf"^{lean_source.SEEN}def {name}\.Ans : {name} → Type\n((?:  \|.*\n)+)", text, re.M)
     found = {}
     for line in m[1].splitlines():
         patterns, _, type_ = line.partition("=>")
@@ -172,7 +173,7 @@ def check_codecs(types, paths=CODECS):
         for left, name, right in re.findall(r"fun \(([a-z](?:, [a-z])*)\) => \.(\w+) ([a-z](?: [a-z])*)", text):
             if left.split(", ") != right.split():
                 fail(f"{path.name}: ({left}) becomes .{name} {right}")
-        for type_, body in re.findall(r"^def \w+ : Codec (\w+) :=(.*\n(?: .+\n)*)", text, re.M):
+        for type_, body in re.findall(rf"^{lean_source.SEEN}def \w+ : Codec (\w+) :=(.*\n(?: .+\n)*)", text, re.M):
             if type_ not in types or types[type_][1] == "alias":
                 continue
             _, kind, own = types[type_]
@@ -291,7 +292,7 @@ def build_tags():
     check_codecs(declared, [scene])
     writer = scene.read_text(encoding="utf-8").split("def putVal :", 1)[1].split("def putVals :", 1)[0]
     protocol = build.read_text(encoding="utf-8")
-    revision = re.search(r"^def revision : UInt32 := (0x[0-9a-fA-F]+)$", protocol, re.M)
+    revision = re.search(rf"^{lean_source.SEEN}def revision : UInt32 := (0x[0-9a-fA-F]+)$", protocol, re.M)
     if not revision:
         fail("missing build protocol revision")
     out = ["namespace build {\n", f"constexpr uint32_t REVISION = {revision[1]};\n"]

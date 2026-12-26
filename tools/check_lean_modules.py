@@ -12,6 +12,9 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+import lean_source  # noqa: E402
+
 PROGRAM = "root of a program that another build makes"
 EXCEPT = {
     "AdmitMain": PROGRAM,
@@ -76,8 +79,7 @@ def main(repository):
     while todo:
         m = todo.pop()
         if m in disk and m not in imports:
-            text = (lean / (m.replace(".", "/") + ".lean")).read_text(encoding="utf-8")
-            imports[m] = re.findall(r"^(?:public )?(?:meta )?import (?:all )?([\w.]+)", text, re.M)
+            imports[m] = lean_source.imports(lean / (m.replace(".", "/") + ".lean"))
             todo.extend(imports[m])
     seen = imports.keys()
     errors = list(boundary_errors(imports))

@@ -187,11 +187,16 @@ name = "format_gen_py"
 path = "../src/exec/format_gen.py"
 text = true
 
+[[input_file]]
+name = "lean_source_py"
+path = "../src/lean_source.py"
+text = true
+
 [[lean_lib]]
 name = "KArtifact"
 roots = ["KArtifact.Codec"]
 srcDir = "../build/gen/lean"
-needs = ["corek_syntax", "corek_loc", "format_gen_py"]
+needs = ["corek_syntax", "corek_loc", "format_gen_py", "lean_source_py"]
 moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_exe]]

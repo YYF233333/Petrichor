@@ -44,6 +44,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, "src"))
 import fresh
+import lean_source
 
 DEFAULTS = [os.path.join(REPO, p) for p in (
     "lean/CoreK/Syntax.lean", "lean/CoreK/Invoke.lean", "build/gen/exec/kformat.gen.h",
@@ -60,27 +61,6 @@ def fnv64(data):
     for b in data:
         h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
     return h
-
-
-def _strip_comments(text):
-    out, i, depth = [], 0, 0
-    while i < len(text):
-        if text.startswith("/-", i):
-            depth += 1
-            i += 2
-        elif depth and text.startswith("-/", i):
-            depth -= 1
-            i += 2
-        elif depth:
-            out.append("\n" if text[i] == "\n" else " ")
-            i += 1
-        elif text.startswith("--", i):
-            while i < len(text) and text[i] != "\n":
-                i += 1
-        else:
-            out.append(text[i])
-            i += 1
-    return "".join(out)
 
 
 def _type(text, where):
@@ -159,17 +139,17 @@ def read_types(path):
 
 def _file_types(path):
     with open(path, encoding="utf-8") as file:
-        lines = _strip_comments(file.read().replace("\r\n", "\n")).split("\n")
+        lines = lean_source.plain(file.read()).split("\n")
     types, i = {}, 0
     while i < len(lines):
         line = lines[i]
         where = f"{path}:{i + 1}"
         i += 1
-        m = re.match(r"abbrev (\w+) := (.+)$", line)
+        m = re.match(rf"{lean_source.SEEN}abbrev (\w+) := (.+)$", line)
         if m:
             types[m.group(1)] = ("alias", _type(m.group(2), where))
             continue
-        m = re.match(r"(structure|inductive) (\w+) where\s*$", line)
+        m = re.match(rf"{lean_source.SEEN}(structure|inductive) (\w+) where\s*$", line)
         if not m:
             continue
         kind, name = m.groups()
@@ -925,13 +905,12 @@ def lean_files(path, roots=("lean",)):
     def visit(path):
         if path in order:
             return
-        with open(path, encoding="utf-8") as file:
-            for module in re.findall(r"(?m)^import ([\w.]+)\s*$", file.read()):
-                for root in roots:
-                    imported = os.path.join(root, *module.split(".")) + ".lean"
-                    if os.path.exists(imported):
-                        visit(imported)
-                        break
+        for module in lean_source.imports(path):
+            for root in roots:
+                imported = os.path.join(root, *module.split(".")) + ".lean"
+                if os.path.exists(imported):
+                    visit(imported)
+                    break
         order.append(path)
 
     visit(os.path.abspath(path))
@@ -955,7 +934,7 @@ def generate(syntax, check, out_h, out_cpp, lean_dir):
     os.makedirs(os.path.join(lean_dir, "KArtifact"), exist_ok=True)
     codec = os.path.join(lean_dir, "KArtifact", "Codec.lean")
     # The files that decide the format; lean/lakefile.toml has them as inputs too.
-    sources = [os.path.relpath(p, REPO).replace(os.sep, "/") for p in lean_files(syntax, [os.path.join(REPO, "lean")])]
+    sources = [os.path.relpath(p, REPO).replace(os.sep, "/") for p in lean_files(syntax, [os.path.join(REPO, "lean")])] + ["src/lean_source.py"]
     check = fresh.lean_check(REPO, "src/exec/format_gen.py", sources, os.path.abspath(codec))
     outputs = {
         out_h: cxx_header(fmt, format_id, checker_id, parts_id),

@@ -7,12 +7,12 @@ there is asked by some rule.
 """
 
 import pathlib
-import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "src/compiler/front")]
 
+import wire_gen  # noqa: E402
 from spec_rules import rules  # noqa: E402
 
 GROUPS = {
@@ -22,12 +22,8 @@ GROUPS = {
 
 
 def questions():
-    text = (ROOT / "lean" / "Front" / "Decls.lean").read_text(encoding="utf-8")
-    found = []
-    for name in ("Fact", "Item"):
-        body = re.search(rf"^inductive {name} where\n(.*?)^  deriving", text, re.M | re.S)[1]
-        found += re.findall(r"^  \| (\w+)", re.sub(r"/--.*?-/", "", body, flags=re.S), re.M)
-    return found
+    declared = wire_gen.declarations(ROOT / "lean/Front/Decls.lean")
+    return [constructor for name in ("Fact", "Item") for constructor, _ in declared[name][2]]
 
 
 def main():

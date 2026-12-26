@@ -330,7 +330,7 @@ import wire_gen
 wire = [build_dir + "/gen/compiler/front/wire.gen." + e for e in ("h", "cpp")]
 env.Command(
     wire,
-    [File(str(p)) for p in wire_gen.SOURCES + wire_gen.CODECS + wire_gen.BUILD_FILES] + [File("src/compiler/front/wire_gen.py"), File("src/exec/format_gen.py")],
+    [File(str(p)) for p in wire_gen.SOURCES + wire_gen.CODECS + wire_gen.BUILD_FILES] + [File("src/compiler/front/wire_gen.py"), File("src/exec/format_gen.py"), File("src/lean_source.py")],
     Action(lambda target, source, env: wire_gen.generate(str(target[0]), str(target[1])), "Generating the C++ side of the front end's bytes"),
 )
 compiler_env = core_env.Clone()
@@ -382,7 +382,7 @@ lean_gen = ["build/gen/lean/KArtifact/" + f for f in ("Codec.lean", "Main.lean",
 admission = list(dict.fromkeys(f for root in (format_gen.DEFAULTS[1], "lean/CoreK/Parts.lean") for f in format_gen.lean_files(root)))
 env.Command(
     [exec_gen_dir + "kformat.gen.h", exec_gen_dir + "kformat.gen.cpp"] + lean_gen,
-    [File("src/exec/format_gen.py")] + [File(f) for f in admission],
+    [File("src/exec/format_gen.py"), File("src/lean_source.py")] + [File(f) for f in admission],
     Action(lambda target, source, env: format_gen.generate(*format_gen.DEFAULTS[:2], str(target[0]), str(target[1]), "build/gen/lean"), "Generating the Core-K artifact format"),
 )
 env.Command(
