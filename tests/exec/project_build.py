@@ -375,6 +375,12 @@ def pressure():
             **stats,
             **{p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/paths").glob("circle.*")},
         }, ["resources.pet"], ["true", "9", "9", "true"], (("LoadCycle", "circle.pet", 5), ("ResourceType", "resources.pet", 15)), engine=True),
+        # Repacking changes the actual root for both aliases. Only the typed alias still promises
+        # Node3D, and it must refuse to deliver the Node2D (§6.6.3).
+        "spawn": Program({
+            "spawn.pet": (HERE / "spawn.pet").read_text(encoding="utf-8"),
+            "room.tscn": '[gd_scene format=3]\n\n[node name="Room" type="Node3D"]\n',
+        }, ["spawn.pet"], ["Room", "true"], (("SceneRoot", "spawn.pet", 14),), engine=True),
         # The array names its resource script. A saved dictionary of nodes must point to the new
         # scene's target after instantiation (§6.5.1).
         "roster": Program({**stats, **folder("roster")}, [], ["9", "true 24/17:Stats", "true"], engine=True),

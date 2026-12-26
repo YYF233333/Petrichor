@@ -11,11 +11,13 @@
 #include "adapter/text.h"
 #include "library/hold.h"
 #include "library/item.h"
+#include "library/rows.gen.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/node.hpp>
+#include <godot_cpp/classes/packed_scene.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
@@ -543,6 +545,27 @@ std::vector<const exec::Member *> PetInstance::lacking() const {
 		}
 	}
 	return found;
+}
+
+library::Or<library::ObjectRef> library::rows::scene_instantiate(const Type &C, Lent p_scene, const Array &p_args) {
+	Object *scene = ObjectDB::get_instance(*p_scene.at);
+	const Variant made = scene->callv("instantiate", p_args);
+	Node *root = Object::cast_to<Node>(static_cast<Object *>(made));
+	if (!root) {
+		return FaultKind::NullFromEngine;
+	}
+	Slot slots[2];
+	if (!lend_item(C, made, slots)) {
+		memdelete(root);
+		return FaultKind::SceneRoot;
+	}
+	begun.push_back(slots[0]);
+	return ObjectRef(slots);
+}
+
+int64_t library::rows::scene_pack(const Type &, Lent p_scene, ObjectRef p_root) {
+	PackedScene *scene = Object::cast_to<PackedScene>(ObjectDB::get_instance(*p_scene.at));
+	return scene->pack(Object::cast_to<Node>(ObjectDB::get_instance(p_root.id)));
 }
 
 bool library::is_complete(uint64_t p_object) {
