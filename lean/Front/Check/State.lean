@@ -186,7 +186,8 @@ inductive Source : View → Type where
   | field {t : View} (s : DeclId) (x : NameId) : Source t
   | case {t : View} : Source t
   | constant {t : View} (v : ConstVal) : Source t
-  | free {t : View} (f : Form [] t.ty) : Source t
+  /-- Read the host value directly at runtime. A supplied value is for folding. -/
+  | free {t : View} (f : Form [] t.ty) (known : Option ConstVal := none) : Source t
   /-- A component such as `position.x`. The update produces a new enclosing value. -/
   | component {t : View} {R : Ty} (read : Form [R] t.ty) (write : Form [R, t.ty] R) : Source t
   /-- Reading `Node.owner` uses the promise on the receiver. A write uses the original property. -/

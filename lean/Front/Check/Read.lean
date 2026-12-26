@@ -122,9 +122,8 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
     | .builtin .int => return some { type := t, source := .free (by subst h; exact .int v) }
     | .enum_ (.engine o x) [] => return some { type := t, source := .free (by subst h; exact .openEnum (.int v)) }
     | _ => Check.unwritten "constants" (c.at_ n)
-  | .host (.builtin _) _ (.const t (some v)) => return some { type := t, source := .constant v }
-  | .host (.builtin b) x (.const t none) =>
-    return some { type := t, source := .free (Builtin.Host.constant b (← .fact (.text x)) t.ty) }
+  | .host (.builtin b) x (.const t v) =>
+    return some { type := t, source := .free (Builtin.Host.constant b (← .fact (.text x)) t.ty) v }
   | .host _ _ (.const ..) | .global _ (.const ..) => Check.unwritten "constants" (c.at_ n)
   | .host _ _ (.method _) | .host _ _ (.enum_ _) | .host _ _ (.cls _) => return none
   -- Of a script in another language (§7.3.1).

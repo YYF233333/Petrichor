@@ -1,0 +1,20 @@
+extends Node
+
+func _ready() -> void:
+	var base: Dictionary[String, float] = {"tea": 2.5}
+	var shown := base
+	var prices: Dictionary[StringName, int] = {&"milk": 4, &"tea": 2}
+	var full := base.merged(prices, true)
+	base.merge(prices)
+	print(shown.values())
+	print(full.values())
+	base.assign(prices)
+	print(shown.keys())
+	print(shown.values())
+	var amounts: Array[float] = [0.5]
+	var alias := amounts
+	var stock: Array[int] = [1, 2]
+	amounts.append_array(stock)
+	print(alias)
+	amounts.assign(stock)
+	print(alias)

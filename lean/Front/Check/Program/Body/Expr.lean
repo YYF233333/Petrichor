@@ -224,7 +224,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
         let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_
         let .constant _ := m.first | lost c n
         pure (behind a (constantRead at_ (.read at_ (.static { owner, decl := d }) type)))
-    | .free g => pure (behind a (.op at_ { form := g } []))
+    | .free g _ => pure (behind a (.op at_ { form := g } []))
     | .component g _ => match a with
       | some a => pure (.op at_ { form := g } [a])
       | none => lost c n

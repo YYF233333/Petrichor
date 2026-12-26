@@ -1,0 +1,12 @@
+extends Node
+
+const PATH: Array[Vector2] = [Vector2(1, 2), Vector2(4, 5)]
+const COLOR: Color = Color(0.25, 0.5, 1.0)
+const NOTE: Dictionary[String, Variant] = {"lives": 3, "extra": 1.5, "last": Vector2(3, 6)}
+
+func _ready() -> void:
+	print(PATH[0] + PATH[1])
+	print(COLOR.g)
+	print(NOTE["lives"])
+	print(NOTE["extra"])
+	print(NOTE["last"])

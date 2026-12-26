@@ -386,6 +386,13 @@ def pressure():
         # The same actor cannot enter the queue twice. Cancelling an actor is visible through
         # both names, and an empty queue has no next actor (§4.2.1 and §4.5.1).
         "turns": Program(folder("turns"), ["turns.pet"], ["false", "Some(3)", "Some(9)", "None"]),
+        # A price update converts names and values before resolving duplicate keys (§4.5.1).
+        # Only the merged copy takes the cheaper price. Assignment is visible to the old alias.
+        "shipment": Program(folder("shipment"), ["shipment.pet"], [
+            "[2.5, 4.0]", "[2.0, 4.0]", '["milk", "tea"]', "[4.0, 2.0]", "[0.5, 1.0, 2.0]", "[1.0, 2.0]"]),
+        # Reading the coordinates and metadata of the route needs the folded values
+        # of both the typed and Variant elements (§3.6.3).
+        "route": Program(folder("route"), ["route.pet"], ["(5.0, 7.0)", "0.5", "3", "1.5", "(3.0, 6.0)"], engine=True),
         # What an argument makes lives until the end of its statement, and what a variable holds as
         # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
         # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.
