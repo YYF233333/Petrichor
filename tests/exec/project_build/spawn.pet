@@ -1,0 +1,14 @@
+extends Node
+func _ready() -> void:
+	var level := load("room.tscn").unwrap()
+	var room := level.instantiate()
+	print(room.name)
+	room.free()
+	var any: PackedScene = level
+	var other := Node2D.new()
+	level.pack(other)
+	other.free()
+	var again := any.instantiate()
+	print(again is Node2D)
+	again.free()
+	level.instantiate()

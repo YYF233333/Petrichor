@@ -1,4 +1,4 @@
-# The rows of src/ops/library.e that have no function in src/library, for gen_rows.py.
+# Rows of src/ops/library.e whose functions gen_rows.py does not generate.
 # A line: the row's name, then where it is answered, or what it waits for.
 
 ELSEWHERE:
@@ -95,8 +95,6 @@ task.delay
 task.all
 task.any
 resource.preloaded
-scene.instantiate
-scene.pack
 variant.accept
 rt.print_debug
 rt.print_stack
