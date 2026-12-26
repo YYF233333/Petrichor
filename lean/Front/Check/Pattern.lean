@@ -117,21 +117,27 @@ def constructor (c : Cx) (n : UInt32) (tag : Tag) (ts : List Syntax.TypeExpr)
   select n check ≫ .each (ps.map fun p => p.atPosition inner)
 
 /-- A field written as `var x` means `x = var x` (§3.8.1). -/
-def fieldName : Syntax.ConstructorPart → Option NameId
-  | .field _ x _ | .pattern (.bind _ (some x)) => some x.name
+def fieldName : Syntax.ConstructorPart → Option (NameId × UInt32)
+  | .field l x _ | .pattern (.bind l (some x)) => some (x.name, l.id)
   | _ => none
 
 def product (c : Cx) (n : UInt32) (tag : Tag) (d : DeclId) (parts : List Syntax.ConstructorPart)
     (ps : List Part) (rest : Bool) : Step :=
   let check : Judge St PatternTest := do
     let fs ← fields d
-    let mut indices := []
-    for part in parts do
-      let some x := fieldName part | bad c n
-      let some i := fs.findIdx? (·.1 == x) | bad c n
-      if indices.contains i then bad c n
-      indices := indices ++ [i]
-    if !rest && indices.length != fs.length then bad c n
+    let names := fs.map (·.1)
+    let mut given : List (Nat × UInt32) := []
+    for (part, p) in parts.zip ps do
+      let some (x, at_) := fieldName part | .refuse (.unnamedField names) (c.at_ p.node)
+      let here : Place := ⟨c.site.piece, .name at_⟩
+      let some i := names.findIdx? (· == x) | .refuse (.noMember x (some (← look (.type n)).ty)) here
+      if let some first := given.lookup i then
+        .refuse (.duplicate x) here [.code ⟨c.site.piece, .name first⟩]
+      given := given ++ [(i, at_)]
+    let indices := given.map (·.1)
+    if !rest && indices.length != fs.length then
+      let missing := names.zipIdx.filterMap fun (x, i) => if indices.contains i then none else some x
+      .refuse (.missingFields missing) (c.at_ n)
     return .fields tag (fs.map (·.2)) indices
   let inner (i : Nat) : Judge St View := do
     let .fields _ ts indices ← look (.pattern n) | .stop (.syntax n)
