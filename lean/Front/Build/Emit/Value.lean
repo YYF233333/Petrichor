@@ -119,6 +119,14 @@ def toldAll (ts : List Ty) (vs : List Val) : M (List Val × Steps) := do
   let vs ← (ts.zip vs).mapM fun (t, v) => told t v
   return (vs.map fun v => { v with steps := {} }, vs.foldl (fun s v => s ++ v.steps) {})
 
+/-- Each of `vs` by a name, one after the other, for an operation that takes them over (`Op.handsOver`): what nobody else holds
+goes with the name to where that is used, once. What comes before them stands apart. -/
+def handedOver (vs : List Val) : M (List Val × Steps) := do
+  let vs ← vs.mapM fun v => do
+    let (a, steps) ← v.name
+    return (({ code := .atom a, lent := v.lent } : Val), steps)
+  return (vs.map (·.1), vs.foldl (fun s v => s ++ v.2) {})
+
 /-- What `v` does, a `t` that nobody wants. -/
 def Val.aside (v : Val) (t : Ty) : M Steps := do
   if !v.lent && canEnd t && (← owns t) then return (← told t v).steps

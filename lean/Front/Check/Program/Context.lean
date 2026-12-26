@@ -25,7 +25,7 @@ def defaultOf (at_ : Out.Place) (t : Ty) : Option Exp :=
   | .builtin .stringName => some (.const t (.stringName ""))
   | .builtin .nodePath => some (.const t (.nodePath ""))
   | .option u => some (.op at_ { form := (.row Check.makeNone .nil : Check.Form [] (.option u)) } [])
-  | _ => none
+  | t => (Check.Builtin.emptyOf (Γ := []) t).map fun f => .op at_ { wants := [], gives := t, form := f } []
 
 /-- A place as the program names it. -/
 def locOf (v : DeclView) (p : Out.Place) : CoreK.Loc :=

@@ -226,7 +226,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
 /-- An operation that has been chosen, and its operands as it takes them. -/
 def used : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Op × List Exp
   | _, _, .whole r, ps => ({ form := r.op.form }, builds c.at_ r.how ps)
-  | _, _, .items _, .cons _ (.cons p _) => nomatch p
+  | _, _, .items r, .cons p (.cons (.array ps) more) => ({ form := r.op.form }, builds c.at_ r.how ((PartsAll.cons p ps).append more))
 
 /-- The `i`-th operation of the node `n`, which is on the operands `xs`, and the type of its result. -/
 def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × List Exp) := do
@@ -408,6 +408,9 @@ def expr : Expr → Judge St Worked
       -- `super(...)`, of the function around.
       | .super b, ls => if isCalled ls then links { node := b.id, from_ := .super } none ls else noCode "`super`" (c.at_ b.id)
       | base, ls => do
+        -- What is looked for stands before the items in the operands, but behind them in the source.
+        if let .member .. :: .call k _ :: _ := ls then
+          if ← _root_.Check.Constant.byItems k.id then noCode "a search in an array that is written out" (c.at_ k.id)
         let x ← settled c base.id (← expr base)
         links { node := base.id } (some x) ls
     match x with
@@ -415,8 +418,14 @@ def expr : Expr → Judge St Worked
     | x => return x
   | .self l => value l.id c.view (.self (c.at_ l.id) c.view.ty)
   | .super l => noCode "`super`" (c.at_ l.id)
-  | .array l _ => noCode "an array that is written out" (c.at_ l.id)
-  | .dict l _ => noCode "a dictionary that is written out" (c.at_ l.id)
+  | .array l es => do
+    let ⟨ss, ps⟩ := allParts (← exprs es)
+    return ⟨.array l.id ss, .array ps⟩
+  | .dict l es => do
+    let (ks, vs) ← entries es
+    let ⟨ks, ps⟩ := allParts ks
+    let ⟨vs, qs⟩ := allParts vs
+    return ⟨.dict l.id ks vs, .dict ps qs⟩
   | .lambda l .. => noCode "a lambda" (c.at_ l.id)
   | .getNode l path => node c l.id path
   | .cast l e t => do
@@ -441,6 +450,25 @@ def expr : Expr → Judge St Worked
       value l.id (.builtin .bool) (isThere (c.at_ l.id) t (!negated) e)
   | .await l _ => noCode "`await`" (c.at_ l.id)
   | .type l _ | .hole l _ => lost c l.id
+
+def exprs : List Expr → Judge St (List Worked)
+  | [] => pure []
+  | e :: es => do return (← expr e) :: (← exprs es)
+
+/-- The keys of a dictionary that is written out, and its values. -/
+def entries : List DictEntry → Judge St (List Worked × List Worked)
+  | [] => pure ([], [])
+  | .entry _ k v :: es => do
+    let k ← expr k
+    let v ← expr v
+    let (ks, vs) ← entries es
+    return (k :: ks, v :: vs)
+  | .named l x v :: es => do
+    let k ← value l.id (.builtin .string) (.const (.builtin .string) (.string x))
+    let v ← expr v
+    let (ks, vs) ← entries es
+    return (k :: ks, v :: vs)
+  | .missing l :: _ => lost c l.id
 
 def operands : List (SyntaxKinds.BinaryOp × Expr) → Judge St (List Worked)
   | [] => pure []

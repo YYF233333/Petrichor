@@ -57,18 +57,12 @@ def constructed {Γ : List Ty} (t : Builtin) (xs : List (Made Γ)) : Made Γ :=
   ⟨.builtin t, .row (row (named t "new" ts)) es⟩
 
 def arrayOf {Γ : List Ty} (t : Ty) (xs : List (Made (Γ ++ [.array t]))) : Option (Form Γ (.array t)) := do
-  let new : Form Γ (.array t) := .row (Library.array_new t) .nil
-  if xs.isEmpty then return new
-  have it : (Γ ++ [(.array t : Ty)])[Γ.length]? = some (.array t) := by simp
   let xs ← xs.mapM (·.as t)
-  return .keep new (xs.foldr (fun x f => .seq (of2 (Library.array_push t) (.arg _ it) x) f) (.arg _ it))
+  return newArray t xs
 
 def dictOf {Γ : List Ty} (k v : Ty) (xs : List (Made (Γ ++ [.dict k v]) × Made (Γ ++ [.dict k v]))) : Option (Form Γ (.dict k v)) := do
-  let new : Form Γ (.dict k v) := .row (Library.dict_new k v) .nil
-  if xs.isEmpty then return new
-  have it : (Γ ++ [(.dict k v : Ty)])[Γ.length]? = some (.dict k v) := by simp
   let xs ← xs.mapM fun (x, y) => return (← x.as k, ← y.as v)
-  return .keep new (xs.foldr (fun (x, y) f => .seq (of3 (Library.dict_set k v) (.arg _ it) x y) f) (.arg _ it))
+  return newDict k v xs
 
 mutual
 

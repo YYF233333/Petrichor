@@ -12,19 +12,28 @@ becomes a value of the type that its place wants.
 namespace Front.Check.Program.Selected
 open Types Out _root_.Check
 
-/-- The code of the parts of an expression of this shape. An array or a dictionary that is written there has none
-yet. -/
+mutual
+
+/-- The code of the parts of an expression of this shape. -/
 inductive Parts : Check.Shape → Type where
   | val {n : UInt32} {t : View} {o : Types.Origin} (e : Exp) : Parts (.val n t o)
   | none {n : UInt32} : Parts (.none n)
   | some {n : UInt32} {s : Check.Shape} (p : Parts s) : Parts (.some n s)
   | ok {n : UInt32} {s : Check.Shape} (p : Parts s) : Parts (.ok n s)
   | err {n : UInt32} {s : Check.Shape} (p : Parts s) : Parts (.err n s)
+  | array {n : UInt32} {es : List Check.Shape} (ps : PartsAll es) : Parts (.array n es)
+  | dict {n : UInt32} {ks vs : List Check.Shape} (ps : PartsAll ks) (qs : PartsAll vs) : Parts (.dict n ks vs)
   | cond {n : UInt32} {x y : Check.Shape} (c : Exp) (a : Parts x) (b : Parts y) : Parts (.cond n x y)
 
 inductive PartsAll : List Check.Shape → Type where
   | nil : PartsAll []
   | cons {s : Check.Shape} {ss : List Check.Shape} (p : Parts s) (ps : PartsAll ss) : PartsAll (s :: ss)
+
+end
+
+def PartsAll.append : {ss ts : List Check.Shape} → PartsAll ss → PartsAll ts → PartsAll (ss ++ ts)
+  | _, _, .nil, qs => qs
+  | _, _, .cons p ps, qs => .cons p (ps.append qs)
 
 /-- An expression before its place takes it. -/
 abbrev Worked := (s : Check.Shape) × Parts s
@@ -34,6 +43,15 @@ def Worked.exp? : Worked → Option Exp
   | ⟨_, .val e⟩ => some e
   | _ => none
 
+/-- Several of them, which are parts of one. -/
+def allParts : List Worked → (ss : List Check.Shape) × PartsAll ss
+  | [] => ⟨[], .nil⟩
+  | ⟨s, p⟩ :: xs =>
+    let ⟨ss, ps⟩ := allParts xs
+    ⟨s :: ss, .cons p ps⟩
+
+mutual
+
 /-- The same parts for the shape in which the check has seen them. None if it has another form, or a value of another
 type. -/
 def Parts.on : {s : Check.Shape} → Parts s → (t : Check.Shape) → Option (Parts t)
@@ -42,19 +60,60 @@ def Parts.on : {s : Check.Shape} → Parts s → (t : Check.Shape) → Option (P
   | _, .some p, .some _ t => return .some (← p.on t)
   | _, .ok p, .ok _ t => return .ok (← p.on t)
   | _, .err p, .err _ t => return .err (← p.on t)
+  | _, .array ps, .array _ ts => return .array (← ps.on ts)
+  | _, .dict ps qs, .dict _ ks vs => return .dict (← ps.on ks) (← qs.on vs)
   | _, .cond c a b, .cond _ x y => return .cond c (← a.on x) (← b.on y)
   | _, _, _ => Option.none
 
-def allOn : List Worked → (ss : List Check.Shape) → Option (PartsAll ss)
-  | [], [] => some .nil
-  | x :: xs, s :: ss => return .cons (← x.2.on s) (← allOn xs ss)
-  | _, _ => none
+def PartsAll.on : {ss : List Check.Shape} → PartsAll ss → (ts : List Check.Shape) → Option (PartsAll ts)
+  | _, .nil, [] => some .nil
+  | _, .cons p ps, t :: ts => return .cons (← p.on t) (← ps.on ts)
+  | _, _, _ => none
+
+end
+
+def allOn (xs : List Worked) (ss : List Check.Shape) : Option (PartsAll ss) := (allParts xs).2.on ss
 
 /-- The code of a condition, which gives a `bool` in each of its arms. -/
 def Parts.condition : {s : Check.Shape} → Parts s → Option Exp
   | _, .val e => if e.type = .builtin .bool then Option.some e else Option.none
   | _, .cond c a b => return .pick c (← a.condition) (← b.condition) (.builtin .bool)
   | _, _ => Option.none
+
+/-! ## A container that is written out
+
+All its parts are evaluated in the order of the source, and then the container is made and takes them over (§4.1.1 point 1,
+§4.3.1 point 1). -/
+
+/-- An array of `n` items. -/
+def arrayForm (n : Nat) : {t e : Ty} → ArrayFor t e → Form (List.replicate n e) t
+  | _, e, .array => Builtin.newArray e (items e _)
+  | _, _, .packed (b := b) (c := c) _ => Builtin.newPacked b c (items _ _)
+  | _, _, .bare => Builtin.newBareArray (items _ _)
+where
+  items (e box : Ty) : List (Form (List.replicate n e ++ [box]) e) :=
+    (List.finRange n).map fun i => .arg i.val (Builtin.still (by rw [List.getElem?_replicate, ite_eq_left i.isLt]))
+
+/-- The types of `n` keys, each with its value behind it. -/
+def entryTypes (k v : Ty) : Nat → List Ty
+  | 0 => []
+  | n + 1 => k :: v :: entryTypes k v n
+
+theorem entryTypes_at (k v : Ty) : (n i : Nat) → i < n →
+    (entryTypes k v n)[2 * i]? = some k ∧ (entryTypes k v n)[2 * i + 1]? = some v
+  | 0, _, h => absurd h (Nat.not_lt_zero _)
+  | _ + 1, 0, _ => ⟨rfl, rfl⟩
+  | n + 1, i + 1, h => by simpa [entryTypes, Nat.mul_add_one] using entryTypes_at k v n i (Nat.lt_of_succ_lt_succ h)
+
+/-- A dictionary of `n` entries. -/
+def dictForm (n : Nat) : {t k v : Ty} → DictFor t k v → Form (entryTypes k v n) t
+  | _, k, v, .dict => Builtin.newDict k v (entries k v _)
+  | _, _, _, .bare => Builtin.newBareDict (entries _ _ _)
+where
+  entries (k v box : Ty) : List (Form (entryTypes k v n ++ [box]) k × Form (entryTypes k v n ++ [box]) v) :=
+    (List.finRange n).map fun i =>
+      let there := entryTypes_at k v n i.val i.isLt
+      (.arg (2 * i.val) (Builtin.still there.1), .arg (2 * i.val + 1) (Builtin.still there.2))
 
 section
 variable (at_ : UInt32 → Out.Place)
@@ -66,6 +125,8 @@ def converted (n : UInt32) {s t : Ty} : How s t → Exp → Exp
   | .same, e => e
   | h, e => on1 at_ n h.unary e
 
+mutual
+
 def built : {s : Check.Shape} → {t : Ty} → Check.Build s t → Parts s → Exp
   | .val n .., _, .val h, .val e => converted at_ n h e
   | .none n, .option t, .none, _ => .op (at_ n) { form := (.row makeNone .nil : Form [] (.option t)) } []
@@ -73,10 +134,22 @@ def built : {s : Check.Shape} → {t : Ty} → Check.Build s t → Parts s → E
   | .some n _, .option t, .some b, .some p => on1 at_ n (.row (makeSome (t := t)) (.cons (.arg 0) .nil)) (built b p)
   | .ok n _, .result a e, .ok b, .ok p => on1 at_ n (.row (makeOk (a := a) (e := e)) (.cons (.arg 0) .nil)) (built b p)
   | .err n _, .result a e, .err b, .err p => on1 at_ n (.row (makeErr (a := a) (e := e)) (.cons (.arg 0) .nil)) (built b p)
+  | .array n _, _, .array f bs, .array ps =>
+    let es := builtAll bs ps
+    .op (at_ n) { form := arrayForm es.length f, handsOver := true } es
+  | .dict n _ _, _, .dict f bs cs, .dict ps qs =>
+    let entries := (builtAll bs ps).zip (builtAll cs qs)
+    .op (at_ n) { form := dictForm entries.length f, handsOver := true } (entries.flatMap fun (k, v) => [k, v])
   | _, _, .lifted b, .some p => built b p
   | s, .option t, .wrap b, p => on1 at_ s.at_ (.row (makeSome (t := t)) (.cons (.arg 0) .nil)) (built b p)
   | s, _, .then_ b h, p => converted at_ s.at_ h (built b p)
   | _, t, .cond a b, .cond c x y => .pick c (built a x) (built b y) t
+
+def builtAll : {ss : List Check.Shape} → {t : Ty} → Check.BuildAll ss t → PartsAll ss → List Exp
+  | _, _, .nil, .nil => []
+  | _, _, .cons b bs, .cons p ps => built b p :: builtAll bs ps
+
+end
 
 /-- The operands as an operation wants them. -/
 def builds : {ss : List Check.Shape} → {ts : List Ty} → Choice.Builds ss ts → PartsAll ss → List Exp

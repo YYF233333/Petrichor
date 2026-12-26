@@ -378,6 +378,10 @@ def pressure():
             {"parent.pet": parent,
              "child.pet": pending["child"] + "\nfunc _ready() -> void:\n\tprint(twice(5))\n\tvar shield := Shield.new()\n\tprint(shield.absorb(5))\n\tshield.free()\n"},
             ["child.pet"], ["8", "2"]),
+        # Two of WOOD come to the 2 that are there, and STONE is a new key (§4.5.1). The variable
+        # `shown` has the same dictionary, so its 4 more are in `carried` (§4.2.1). `picked` begins
+        # as an array of its own (§2.2.3) and gets each of the three drops.
+        "bag": Program(folder("bag"), ["bag.pet"], ["4", "1", "5", "3"]),
         # What an argument makes lives until the end of its statement, and what a variable holds as
         # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
         # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.

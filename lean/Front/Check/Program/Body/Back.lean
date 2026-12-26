@@ -48,7 +48,7 @@ def operands? (Γ : List Ty) : (i : Nat) → (ts : List Ty) → Option (Forms Γ
 /-- The operation `o` on what the property `p` gives of an object, which stands in the place of the first operand. Behind it
 the property gets the changed value, and what comes out is what `o` gives. None if the property cannot be read and written so. -/
 def throughCopy (p : HostProp) (o : Op) : Option Op := do
-  let { wants := t :: ts, gives, form := change, method } := o | none
+  let { wants := t :: ts, gives, form := change, method, .. } := o | none
   if h : p.read = t then
     let owner : Ty := .cls (.engine p.owner) []
     -- Behind the operands stands the copy, and then what the change gives.

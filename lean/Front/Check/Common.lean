@@ -84,6 +84,57 @@ def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ 
   form := fun _ given =>
     if given < ps.length then none else (gathered _ (self.length + ps.length)).bind (form _)
 
+/-! ## Entries of a dictionary
+
+`direct dict.at` and `direct dict.set` (methods.txt, 4.5.1) stand for entries of the library with type parameters, which no
+program can call yet (`CoreE.Op.inst`). What they do is written out here once, for all forms that read or write an entry. -/
+
+/-- `d[x]`. -/
+def dictAt {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) : Form Γ v :=
+  have it : (Γ ++ [v])[Γ.length]? = some v := by simp
+  .case (of2 (Library.dict_value k v) d x) .option (.raise "KeyMissing" (.cons (.arg _ it) .nil))
+
+/-- `d[x] = y`. The old value goes with the statement, before all else that the statement has made. -/
+def dictPut {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) (y : Form Γ v) : Form Γ .void :=
+  .seq (of3 (Library.dict_put k v) d x y) .unit
+
+/-! ## New containers -/
+
+/-- What stands among the operands does so with more behind them. -/
+theorem still {Γ Δ : List Ty} {i : Nat} {t : Ty} (h : Γ[i]? = some t) : (Γ ++ Δ)[i]? = some t :=
+  (List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1).trans h
+
+/-- The container that `new` makes, which stands behind the operands while `put` puts each of `xs` into it. -/
+def containerOf {Γ : List Ty} {box s : Ty} {α : Type} (new : Form Γ box) (xs : List α)
+    (put : Form (Γ ++ [box]) box → α → Form (Γ ++ [box]) s) : Form Γ box :=
+  have it : (Γ ++ [box])[Γ.length]? = some box := by simp
+  if xs.isEmpty then new else .keep new (xs.foldr (fun x f => .seq (put (.arg _ it) x) f) (.arg _ it))
+
+def newArray {Γ : List Ty} (t : Ty) (xs : List (Form (Γ ++ [.array t]) t)) : Form Γ (.array t) :=
+  containerOf (.row (Library.array_new t) .nil) xs (of2 (Library.array_push t))
+
+def newPacked {Γ : List Ty} (b e : Builtin) (xs : List (Form (Γ ++ [.builtin b]) (.builtin e))) : Form Γ (.builtin b) :=
+  containerOf (.row (Library.packed_new (.builtin b)) .nil) xs (of2 (Library.packed_push (.builtin b) (.builtin e)))
+
+def newBareArray {Γ : List Ty} (xs : List (Form (Γ ++ [.array .variant]) .variant)) : Form Γ (.builtin .bareArray) :=
+  of1 (Library.container_bare (.array .variant) (.builtin .bareArray)) (newArray .variant xs)
+
+def newDict {Γ : List Ty} (k v : Ty) (xs : List (Form (Γ ++ [.dict k v]) k × Form (Γ ++ [.dict k v]) v)) : Form Γ (.dict k v) :=
+  containerOf (.row (Library.dict_new k v) .nil) xs fun d x => dictPut d x.1 x.2
+
+def newBareDict {Γ : List Ty} (xs : List (Form (Γ ++ [.dict .variant .variant]) .variant × Form (Γ ++ [.dict .variant .variant]) .variant)) :
+    Form Γ (.builtin .bareDict) :=
+  of1 (Library.container_bare (.dict .variant .variant) (.builtin .bareDict)) (newDict .variant .variant xs)
+
+/-- The container that a variable of the type begins with (§2.2.3). None for a type that is none. -/
+def emptyOf {Γ : List Ty} : (t : Ty) → Option (Form Γ t)
+  | .array t => some (newArray t [])
+  | .dict k v => some (newDict k v [])
+  | .builtin .bareArray => some (newBareArray [])
+  | .builtin .bareDict => some (newBareDict [])
+  | .builtin b => b.elem?.map fun e => newPacked b e []
+  | _ => none
+
 /-! ## Objects -/
 
 def object : Ty := .cls (.engine Front.Word.Object) []
@@ -281,8 +332,8 @@ view. -/
 def index : (r : Ty) → Option (Index r)
   | .array t => some (indexArray t)
   | .dict k v =>
-    let item : Form [.dict k v, k] v := of2 (Library.dict_at k v) (.arg 0) (.arg 1)
-    let put : Form [.dict k v, k, v] .void := of3 (Library.dict_set k v) (.arg 0) (.arg 1) (.arg 2)
+    let item : Form [.dict k v, k] v := dictAt (k := k) (.arg 0) (.arg 1)
+    let put : Form [.dict k v, k, v] .void := dictPut (k := k) (v := v) (.arg 0) (.arg 1) (.arg 2)
     some { key := k, value := v, read := item, write := some put }
   | .builtin .string => some { key := int, value := string, read := of2 Library.text_at (.arg 0) (.arg 1), write := none }
   | .builtin .bareDict => some {

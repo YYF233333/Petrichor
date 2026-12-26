@@ -1,0 +1,27 @@
+extends Node
+
+const WOOD = 1
+const STONE = 2
+
+var carried: Dictionary[int, int] = {WOOD: 2}
+var picked: Array[int]
+
+func pick_up(drops: Array[int]) -> void:
+	var i := 0
+	while i < drops.size():
+		var item := drops[i]
+		if not carried.has(item):
+			carried[item] = 0
+		carried[item] += 1
+		picked.append(item)
+		i += 1
+
+func _ready() -> void:
+	var drops: Array[int] = [WOOD, WOOD, STONE]
+	pick_up(drops)
+	print(carried[WOOD])
+	print(carried[STONE])
+	var shown := carried
+	shown[drops[2]] += 4
+	print(carried[STONE])
+	print(picked.size())

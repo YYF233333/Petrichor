@@ -27,6 +27,9 @@ structure Op where
   form : Check.Form wants gives
   /-- A method can run other script code even if its result is a primitive value. -/
   method : Bool := false
+  /-- What comes out takes the operands over, as the items of a new array: nothing else holds them to the end of the statement
+  (§4.3.1 point 1). The form uses each of them once. -/
+  handsOver : Bool := false
 
 mutual
 
