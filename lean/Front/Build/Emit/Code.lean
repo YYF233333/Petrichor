@@ -136,6 +136,8 @@ def exp (env : Locals) : Exp → M Val
       let (on, view) ← received env.toScope owner (← env.toScope.object)
       -- What an argument ran can have taken the script off the object.
       return { steps, code := ← bound env.toScope (view (← enter env.toScope (.func d) (on :: args))) }
+  | .call at_ (.initial d) _ _ => standing at_ do
+    return { code := ← enter env.toScope (.init d) [] }
   | .call at_ (.static owner d) args _ => do
     let args ← exps env args
     standing at_ do

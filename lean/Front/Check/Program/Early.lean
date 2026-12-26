@@ -186,7 +186,7 @@ def recv : Recv → M Unit
 
 def target : Target → M Unit
   | .dispatch on .. | .chosen on .. => recv on
-  | .super .. | .static .. => pure ()
+  | .super .. | .static .. | .initial _ => pure ()
 
 /-- What stands before the value that `x` holds. -/
 def cell : Cell → M Unit

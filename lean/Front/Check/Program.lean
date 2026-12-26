@@ -45,7 +45,7 @@ def Project.defaults (p : Project) (f : File) : Except (List Problem) (List Body
   let fields := (f.cls :: f.inner).flatMap fun c => c.members ++ c.statics
   (fields.filter (·.first matches .default)).mapM fun m => do
     let at_ : Place := ⟨.decl m.decl, .name 0⟩
-    let some e := defaultOf at_ m.type
+    let some e := defaultOf (some p.classes) at_ m.type
       | .error [{ unsupported := true, at_ := p.position at_, text := "the default value of this type is not supported yet" }]
     return { id := ⟨m.decl, .init⟩, vars := [], code := .value e }
 

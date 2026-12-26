@@ -184,7 +184,7 @@ def Recv.holds : Recv → Bool
 
 def Target.holds : Target → Bool
   | .dispatch on .. | .chosen on .. => Recv.holds on
-  | .super .. | .static .. => true
+  | .super .. | .static .. | .initial _ => true
 
 def Cell.holds : Cell → Bool
   | .of on _ => Recv.holds on

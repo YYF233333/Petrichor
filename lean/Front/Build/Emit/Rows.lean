@@ -297,6 +297,7 @@ def fieldFor (d : DeclId) : M Check.Program.Member := do
 def fieldType (d : DeclId) : M Ty := do
   match ← itemFor d with
   | .field m _ => return m.type
+  | .part f => return f.type
   | .property p => return p.type
   | .func _ => stop "a property reference names a function"
 
@@ -308,9 +309,12 @@ def ownerOf (d : DeclId) : M DeclId := do
 
 def unitOf (d : DeclId) : M String := do
   let cs := (← read).checked.classes
-  return (← classFor ((cs.items.get? d).map (·.1) |>.getD d)).path
+  let owner := ((cs.items.get? d).map (·.1)).getD d
+  return (← classFor (((cs.values.get? owner).map (·.1)).getD owner)).path
 
-def typeName (d : DeclId) : M TypeName := return (← classFor d).name
+def typeName (d : DeclId) : M TypeName := do
+  if let some (_, v) := (← read).checked.classes.values.get? d then return v.name
+  return (← classFor d).name
 
 def symbolOf (c : DeclId) (what : Of) : M String := return (Sym.of (← typeName c) what).text
 
@@ -434,8 +438,9 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
           return ← leaf e.name
         let some (owner, v) := cs.values.get? d | stop "a value type is missing from the checked project"
         discard <| scriptClass deep owner
-        unless ← claim v.name (← classFor owner).path do return ← leaf v.name
-        let fields (fs : Fields) := fs.mapM fun (x, t) => do return (x, ← typeWith fuel t)
+        let name := (Sym.of v.name .self).text
+        unless ← claim name (← classFor owner).path do return ← leaf name
+        let fields (fs : Fields) := fs.mapM fun f => do return (f.name, ← typeWith fuel f.type)
         let (node, parts) ← match v.layout with
           | .record fs => do
             let xs ← fields fs
@@ -444,8 +449,8 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
             let arms ← cases.mapM fun (tag, fs) => do return (tag, ← fields fs)
             let tags := arms.map fun (tag, xs) => (tag, (xs.map fun (x, t, _) => (x, t)).toArray)
             pure (CoreK.TyNode.sum tags.toArray .value, arms.flatMap fun (_, xs) => xs.flatMap (·.2.2))
-        addDecl (.data v.name #[] (← type node))
-        let t ← type (.named v.name #[])
+        addDecl (.data name #[] (← type node))
+        let t ← type (.named name #[])
         return (t, t :: parts)
     | .option a => do
       declare "Option"
