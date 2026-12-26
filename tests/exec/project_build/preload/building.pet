@@ -2,3 +2,6 @@ extends Node
 
 @reflect func room() -> Node3D:
 	return preload("room.tscn").instantiate()
+
+@reflect func spare(scene: PackedScene[Node3D] = Depot.room) -> Node3D:
+	return scene.instantiate()

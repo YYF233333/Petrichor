@@ -10,9 +10,8 @@
 #include <godot_cpp/classes/resource_uid.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <map>
-#include <unordered_set>
+#include <mutex>
 #include <vector>
 
 using namespace godot;
@@ -38,47 +37,65 @@ bool load_now(const String &p_path, Variant &r_value) {
 	return true;
 }
 
-struct ResourceValue {
-	Variant held;
-	Slot reference[2];
+} // namespace
+
+struct PreloadedValues {
+	struct Value {
+		Variant held;
+		exec::Slot reference[2];
+	};
+	std::map<String, Value> by_path;
 };
 
-using Values = std::map<String, ResourceValue>;
+namespace {
 
+// A scene can refer by type back to this file, and so keep its image.
+// Only the scripts own the resources, including those of inner classes.
 struct Preload {
 	const exec::TypeRecord *type;
 	std::vector<String> paths;
-	std::shared_ptr<const Values> values;
+	std::mutex mutex;
+	std::weak_ptr<const PreloadedValues> published;
 
-	bool prepare(std::string &r_error) {
-		if (std::atomic_load(&values)) {
-			return true;
+	std::shared_ptr<const PreloadedValues> current() {
+		std::lock_guard<std::mutex> lock(mutex);
+		return published.lock();
+	}
+
+	std::shared_ptr<const PreloadedValues> prepare(std::string &r_error) {
+		if (auto earlier = current()) {
+			return earlier;
 		}
-		auto loaded = std::make_shared<Values>();
+		auto loaded = std::make_shared<PreloadedValues>();
 		for (const String &path : paths) {
-			auto [it, added] = loaded->try_emplace(path);
+			auto [it, added] = loaded->by_path.try_emplace(path);
 			if (!added) {
 				continue;
 			}
-			ResourceValue &value = it->second;
+			auto &value = it->second;
 			if (!load_now(path, value.held)) {
 				r_error = "LoadCycle: " + utf8_of(path);
-				return false;
+				return nullptr;
 			}
-			if (!library::lend_item(*type, value.held, value.reference)) {
+			const Ref<PetScript> script = value.held;
+			if ((script.is_valid() && !script->image) || !library::lend_item(*type, value.held, value.reference)) {
 				r_error = "could not preload " + utf8_of(path) + " as " + type->text;
-				return false;
+				return nullptr;
 			}
 		}
-		std::shared_ptr<const Values> empty;
-		std::atomic_compare_exchange_strong(&values, &empty, std::shared_ptr<const Values>(std::move(loaded)));
-		return true;
+		std::lock_guard<std::mutex> lock(mutex);
+		if (auto earlier = published.lock()) {
+			return earlier;
+		}
+		published = loaded;
+		return loaded;
 	}
 };
 
 uint32_t preloaded(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
-	const Preload &row = *static_cast<const Preload *>(p_context);
-	const ResourceValue &value = row.values->at(library::lent<String>(p_args));
+	Preload &row = *static_cast<Preload *>(p_context);
+	const auto values = row.current();
+	const auto &value = values->by_path.at(library::lent<String>(p_args));
 	library::copy_value(*row.type, value.reference, r_payload);
 	return 0;
 }
@@ -121,24 +138,19 @@ bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Ho
 	return true;
 }
 
-// Loading a scene can ask for another script. Run outside the domain lock, before
-// any entry of the file or its linked code can run.
-bool prepare_preloads(const exec::Image &p_image, std::string &r_error) {
-	std::vector<const exec::Image *> todo{ &p_image };
-	std::unordered_set<const exec::Image *> seen;
-	while (!todo.empty()) {
-		const exec::Image *image = todo.back();
-		todo.pop_back();
-		if (!seen.insert(image).second) {
-			continue;
-		}
-		for (const auto &ask : image->asks) {
-			if (ask.call == &preloaded && !static_cast<Preload *>(ask.context)->prepare(r_error)) {
+bool needs_preloads(const exec::Image &p_image) {
+	return std::any_of(p_image.asks.begin(), p_image.asks.end(), [](const exec::RequestFn &p_ask) { return p_ask.call == &preloaded; });
+}
+
+// A call to another file does not load that file with this script (§6.6.3).
+bool prepare_preloads(const exec::Image &p_image, std::vector<std::shared_ptr<const PreloadedValues>> &r_held, std::string &r_error) {
+	for (const auto &ask : p_image.asks) {
+		if (ask.call == &preloaded) {
+			auto held = static_cast<Preload *>(ask.context)->prepare(r_error);
+			if (!held) {
 				return false;
 			}
-		}
-		for (const auto &entry : image->externs) {
-			todo.push_back(entry.image);
+			r_held.push_back(std::move(held));
 		}
 	}
 	return true;

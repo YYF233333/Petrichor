@@ -380,7 +380,7 @@ def pressure():
         "filter": Program({"filter.pet": (HERE / "filter.pet").read_text(encoding="utf-8")}, ["filter.pet"], ["2 2"], engine=True),
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
-        "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room"], engine=True),
+        "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
         # Repacking changes the actual root for both aliases. Only the typed alias still promises
         # Node3D, and it must refuse to deliver the Node2D (§6.6.3).
         "spawn": Program({
