@@ -62,6 +62,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       else [notYet (s.position (Check.noteAt m.id i)) s!"@{name}"]
     let generic := (!e.typeParams.isEmpty, "type parameters")
     let given (as : List IfaceApp) := (as.any (!·.args.isEmpty), "an interface with type arguments")
+    if around == some .struct_ && e.kind == .func then says "struct methods" else
     if !(around matches none | some .cls | some .iface) then [] else
     match e.kind with
     | .cls =>

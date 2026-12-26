@@ -153,13 +153,21 @@ def head (c : Cx) (n : UInt32) : Syntax.TypePath → Judge St (Option Tag)
     | some (.decl d _) =>
       let some { kind := .case, parent := some owner, .. } ← decl? d | return none
       if (← .fact (.members d)).isEmpty then return none
-      if (← look (.type n)).ty != .enum_ (.script owner) [] then bad c n
+      match ← look (.type n) with
+      | .enum_ (.script d) args =>
+        if owner != d then bad c n
+        if !args.isEmpty then unwritten "generic field patterns" (c.at_ n)
+      | _ => bad c n
       return some (.case d)
     | _ => return none
   | _ => .stop (.syntax n)
 where
   struct_ (d : DeclId) : Judge St (Option Tag) := do
-    if (← look (.type n)).ty != .struct_ d [] then bad c n
+    match ← look (.type n) with
+    | .struct_ s args =>
+      if s != d then bad c n
+      if !args.isEmpty then unwritten "generic field patterns" (c.at_ n)
+    | _ => bad c n
     return some .fields
   follow : Thing → List Syntax.TypeSegment → Judge St (Option Thing)
     | t, [] => return some t

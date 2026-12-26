@@ -330,12 +330,13 @@ def trial (env : Locals) (hit : Label) (xs : List VarId) (miss : CoreE.Expr) : T
   | .split e tag parts :: ts => do
     let t ← coreType e.type
     let some cases := (← get).sigma.armsOf t | stop "a pattern has no constructors"
-    let v ← valued env e
+    let v ← told e.type (← exp env e)
+    let on := if ← owns e.type then CoreE.Expr.op .borrow [v.code] .none else v.code
     let arms ← cases.mapM fun (name, fs) => do
       let ys ← fs.mapM fun _ => fresh "field"
       let branch ← if name == tag then trial (env.sets parts ys) hit xs miss ts else pure miss
       return (name, ys, branch)
-    return .case v arms
+    return v.steps (.case on arms)
   | .bind x e _ :: ts => do
     let y ← fresh "item"
     let code ← valued env e

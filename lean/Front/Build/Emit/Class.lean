@@ -264,7 +264,10 @@ def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntr
 def described (c : Class) : M Unit := do
   discard <| referTo c.decl
   discard <| liveOf c.decl
-  for (_, v) in c.values do discard <| coreType v.type
+  for (d, v) in c.values do
+    standing ⟨.decl d, .name 0⟩ do
+      let t ← coreType v.type
+      if (contained (← get).sigma t).contains t then stop "a value that contains itself by value is not supported yet"
   -- What an interface asks for has no storage: only the class that serves says where it is.
   if c.isIface then c.asks.forM slotsAsked
   else
