@@ -431,6 +431,11 @@ def pressure():
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("call_lifetime")},
             ["lifetime.pet", "depth.pet"], ["a", "drop a", "b", '["a", "b"]', "drop gone", "drop b", "0"],
             (("BindingTerminated", "lifetime.pet", 21), ("CallDepth", "depth.pet", 6)), engine=True),
+        # The queued step keeps its own position and the shared path. The deep
+        # copy keeps neither edit, even when encoded for the host (§4.2.1, §4.5.1, §6.4.1).
+        "orders": Program(folder("orders"), ["turn.pet"], [
+            "3 (2, 3) [(2, 4)]", "free", "wait", '{ "gate": { "pos": (2, 3), "path": [] } }',
+        ], engine=True),
         # What an argument makes lives until the end of its statement, and what a variable holds as
         # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
         # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.
