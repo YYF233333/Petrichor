@@ -1,4 +1,4 @@
-import Front.Check.Program.Body.Container
+import Front.Check.Program.Body.Sequence
 
 /- A library call can occur inside another operation. Instantiate its body
 with the chosen operand types before handing the form to emission. The
@@ -11,6 +11,8 @@ def giving {ps : List Ty} {t : Ty} (want : Ty) (body : Form ps t) : Option (Form
   if h : t = want then some (h ▸ body) else none
 
 def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
+  | [.builtin .int, .builtin .int, .builtin .int], `array.range => giving t materializedRange
+  | [.array u, .builtin .int, .builtin .int, .builtin .int, .builtin .bool], `array.slice => giving t (slice u)
   | [.array u, s, .builtin .int], `array.find => giving t (find (array u) s false)
   | [.array u, s, .builtin .int], `array.rfind => giving t (find (array u) s true)
   | [.array u, s], `array.count => giving t (count (array u) s)

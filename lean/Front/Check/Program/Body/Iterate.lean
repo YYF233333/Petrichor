@@ -43,15 +43,7 @@ def indexed {t s : Ty} (p : Out.Place) (source : Exp) (size : Form [t] int) (rea
   return { setup := [.bind owner source, .bind index (num 0)], index, more := less p i (op p size [xs])
            item := op p read [xs, i], next := plusOne p i }
 
-/-- Check even an empty range. -/
-def checkedStep : Form [int] int :=
-  .case (of2 (core .eqInt) (.arg 0) (.int 0)) .bool (.cons (.arg 0) (.raise "StepZero" .nil))
-
-/-- If addition wrapped, the result moved in the wrong direction. Stop at
-the bound instead of passing that value to another round. -/
-def nextIn : Form [int, int, int] int :=
-  .keep (of2 (core .addInt) (.arg 0) (.arg 2))
-    (.if_ (of3 Library.rangeHas (.arg 0) (.arg 3) (.arg 2)) (.arg 3) (.arg 1))
+open _root_.Check.Builtin.Container (checkedStep nextIn)
 
 def range (p : Out.Place) (start stop : Exp) (stride : Option Exp) : Making Cursor := do
   let index ← fresh int
