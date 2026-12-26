@@ -398,6 +398,7 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
         leaf n
       | _ => stop "values of a struct or an enum of a script are not supported yet"
     | .option a => made [a] fun ts => .option (ts[0]?.getD CoreK.noRef)
+    | .record [] parts => made parts .tuple
     | .result a e => do
       declare "Result"
       made [a, e] (.named "Result")

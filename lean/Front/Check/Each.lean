@@ -97,13 +97,17 @@ def fromKind {s t : Ty} (how : Form [s] t) (other : Form [.variant] t) : Form [.
   .case (of1 (Library.variant_as s) (.arg 0)) .option
     (.cons other (.cons (.on (.cons (.arg 1) .nil) how) .nil))
 
-def receive (t : Ty) : Judge St (Form [.variant] t) := do
-  let exact : Form [.variant] t := Builtin.promised "CastFailed" (of1 (Library.variant_as t) (.arg 0))
-  if h : t = int then return h.symm ▸ fromKind receivedInt (h ▸ exact)
-  let mut result := exact
-  for (_, b) in Front.builtinNames do
-    if let some h ← widen (.builtin b) t then result := fromKind h.unary result
-  return result
+def receiveInt : Form [.variant] int :=
+  fromKind receivedInt (Builtin.promised "CastFailed" (of1 (Library.variant_as int) (.arg 0)))
+
+def receive : (t : Ty) → Judge St (Form [.variant] t)
+  | .builtin .int => pure receiveInt
+  | .enum_ (.engine ..) [] => pure (.openEnum receiveInt)
+  | t => do
+    let mut result : Form [.variant] t := Builtin.promised "CastFailed" (of1 (Library.variant_as t) (.arg 0))
+    for (_, b) in Front.builtinNames do
+      if let some h ← widen (.builtin b) t then result := fromKind h.unary result
+    return result
 
 end
 

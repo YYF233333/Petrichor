@@ -311,10 +311,13 @@ def counted {r value : Ty} (size : {Γ : List Ty} → Form Γ r → Form Γ int)
   let find : Form [r, int] int := place (.arg 1) (size (.arg 0))
   { key := int, value, read := item find, write := some (put (place (.arg 1) (size (.arg 0)))) }
 
+def arrayRead (t : Ty) : Row [.array t, int] t :=
+  if isPacked t then Library.packed_item t else Library.array_at t
+
 /-- `a[i]`. Of an array of packed arrays a request gives the item (methods.txt, 4.4.4). -/
 def indexArray (t : Ty) : Index (.array t) :=
   counted (of1 (Library.array_size t))
-    (of2 (if isPacked t then (Library.packed_item t) else (Library.array_at t)) (.arg 0) ·)
+    (of2 (arrayRead t) (.arg 0) ·)
     (of3 (Library.array_at_write t) (.arg 0) · (.arg 2))
 
 def indexPacked (b e : Builtin) : Index (.builtin b) :=
@@ -456,14 +459,45 @@ def byKey (n : NameId) : List Entry :=
      onSelf D [.variant] .variant (.on (.cons (.arg 0) (.cons (.arg 1) (.cons null .nil))) orElse)]
   | _ => []
 
+/-- Negative indices count from the end. Only a missing item gives None.
+An item which is itself None still has its outer Some (§4.5.1). -/
+def arrayGet (t : Ty) : Form [.array t, int] (.option t) :=
+  .keep (of1 (Library.array_size t) (.arg 0)) <|
+    .keep (place (.arg 1) (.arg 2)) <|
+      .if_ (of2 (core .ltInt) (.arg 3) (.int 0)) (.row makeNone .nil) <|
+        .if_ (of2 (core .ltInt) (.arg 3) (.arg 2))
+          (of1 makeSome (of2 (arrayRead t) (.arg 0) (.arg 3))) (.row makeNone .nil)
+
+/-- First or last, without removing the element. The packed-item read
+also protects the contents of read-only arrays. -/
+def edge (t : Ty) (last : Bool) : Form [.array t] t :=
+  let i : Form [.array t, int] int := if last then of2 (core .subInt) (.arg 1) (.int 1) else .int 0
+  .keep (of1 (Library.array_size t) (.arg 0)) <|
+    .case (of2 (core .eqInt) (.arg 1) (.int 0)) .bool
+      (.cons (of2 (arrayRead t) (.arg 0) i) (.raise "EmptyContainer" .nil))
+
+/-- `dict.take` hands back the removed entry, including its key. Keep it
+until the end of the statement, and return whether it was present. -/
+def eraseKey (k v : Ty) : Form [.dict k v, k] bool :=
+  let take : Row [.dict k v, k] (.option (.record [] [.option k, .option v])) := ⟨`dict.take⟩
+  .case (of2 take (.arg 0) (.arg 1)) .option (.cons (.bool false) (.cons (.bool true) .nil))
+
 /-- Methods of containers that the script cannot read. -/
 def byHand (self : Ty) (n : NameId) : List Entry :=
   match self, n with
-  | .array t, Front.Word.get => [onSelf (.array t) [int] (.option t) (of2 (Library.array_get t) (.arg 0) (.arg 1))]
+  | .array t, Front.Word.get => [onSelf (.array t) [int] (.option t) (arrayGet t)]
+  | .array t, Front.Word.front | .array t, Front.Word.back =>
+    [onSelf (.array t) [] t (edge t (n == Front.Word.back))]
   | .array t, Front.Word.set => setAt (indexArray t)
   | .builtin .bareArray, Front.Word.get =>
-    [onSelf (.builtin .bareArray) [int] (.option .variant) (of2 (Library.array_get .variant) (of1 asArray (.arg 0)) (.arg 1))]
+    [onSelf (.builtin .bareArray) [int] (.option .variant)
+      (.on (.cons (of1 asArray (.arg 0)) (.cons (.arg 1) .nil)) (arrayGet .variant))]
+  | .builtin .bareArray, Front.Word.front | .builtin .bareArray, Front.Word.back =>
+    [onSelf (.builtin .bareArray) [] .variant (.on (.cons (of1 asArray (.arg 0)) .nil) (edge .variant (n == Front.Word.back)))]
   | .builtin .bareArray, Front.Word.set => ((index (.builtin .bareArray)).map setAt).getD []
+  | .dict k v, Front.Word.set =>
+    [onSelf (.dict k v) [k, v] bool (.seq (dictPut (k := k) (v := v) (.arg 0) (.arg 1) (.arg 2)) (.bool true))]
+  | .dict k v, Front.Word.erase => [onSelf (.dict k v) [k] bool (eraseKey k v)]
   | .dict .., Front.Word.merged => [merged]
   | .builtin .bareDict, Front.Word.merged => [bareMerged]
   | .builtin .bareDict, n => byKey n
