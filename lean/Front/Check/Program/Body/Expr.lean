@@ -254,6 +254,19 @@ def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × L
   let some ps := allOn xs o.operands | lost c n
   return (o.type, used c o.use ps)
 
+/-- A search on a literal evaluates the items before its arguments.
+The chosen comparison takes the key first, as it does for `key in [...]`.
+Reorder only references to the values already evaluated (§4.1.1). -/
+def behindItems (n : Nat) (op : Op) (args : List Exp) : Option (Op × List Exp) := do
+  let { wants := key :: ts, gives, form, .. } := op | none
+  let x :: es := args | none
+  let Γ := ts.take n ++ key :: ts.drop n
+  let rec rest : Nat → (us : List Ty) → Option (Forms Γ us)
+    | _, [] => some .nil
+    | i, u :: us => return .cons (← operand? Γ (if i < n then i else i + 1) u) (← rest (i + 1) us)
+  let call := Form.on (.cons (← operand? Γ n key) (← rest 0 ts)) form
+  return ({ wants := Γ, gives, form := call, method := true }, es.take n ++ x :: es.drop n)
+
 /-- Its result. An error of it stands at `at_`. -/
 def operation (n : UInt32) (i : Nat) (at_ : Out.Place) (xs : List Worked) (method : Bool := false) : Judge St Worked := do
   let (t, op, es) ← chosen c n i xs
@@ -428,11 +441,22 @@ def expr : Expr → Judge St Worked
       -- `super(...)`, of the function around.
       | .super b, ls => if isCalled ls then links { node := b.id, from_ := .super } none ls else noCode "`super`" (c.at_ b.id)
       | base, ls => do
-        -- What is looked for stands before the items in the operands, but behind them in the source.
-        if let .member .. :: .call k _ :: _ := ls then
-          if ← _root_.Check.Constant.byItems k.id then noCode "a search in an array that is written out" (c.at_ k.id)
-        let x ← settled c base.id (← expr base)
-        links { node := base.id } (some x) ls
+        let baseValue ← expr base
+        let ordinary := do links { node := base.id } (some (← settled c base.id baseValue)) ls
+        match ls with
+        | .member .. :: .call k (.value e :: extra) :: tail =>
+          if ← _root_.Check.Constant.byItems k.id then
+            let .array _ items := baseValue.1 | lost c k.id
+            let from_ ← match extra with
+              | [] => pure []
+              | [.value i] => do pure [← settled c i.id (← expr i)]
+              | _ => lost c k.id
+            let (t, op, args) ← chosen c k.id 0 ((← expr e) :: baseValue :: from_)
+            let some (op, args) := behindItems items.length op args | lost c k.id
+            let x ← value k.id t (.op (c.at_ k.id) op args)
+            links { node := k.id } (some (← if tail.isEmpty then pure x else settled c k.id x)) tail
+          else ordinary
+        | _ => ordinary
     match x with
     | ⟨.val _ t o, .val x⟩ => return ⟨.val l.id t o, .val x⟩
     | x => return x
