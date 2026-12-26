@@ -90,9 +90,6 @@ def plain (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate) := do
     ({ a with object := false }, { b with object := false }) else (a, b)
   -- Only arrays of one type add up.
   if l ≠ r && op matches .add && l matches .array _ && r matches .array _ then return none
-  if op matches .equal then
-    if l = .variant && r ≠ .variant then has c at_ why r .native
-    if r = .variant && l ≠ .variant then has c at_ why l .native
   -- Beside a `Variant` a case of an enum is a value like any other.
   let (a, b) := if l = .variant || r = .variant then ({ a with plain := false }, { b with plain := false }) else (a, b)
   match Builtin.binary op a b with
@@ -140,7 +137,11 @@ def equalSignal : (l r : Ty) → Option (List Ty × Form [l, r] bool)
 
 /-- On values that are no optional ones. A container and a function are compared with a bare one as what the
 engine has for them. -/
-def equalInside (l r : Ty) : Judge St (Option (Form [l, r] bool)) := do
+def equalInside (l r : Ty) (numbers : Bool) : Judge St (Option (Form [l, r] bool)) := do
+  if l = .variant || r = .variant then
+    if l ≠ .variant then has c at_ (.noOperator .equal l r) l .native
+    if r ≠ .variant then has c at_ (.noOperator .equal l r) r .native
+    return some (Builtin.withVariant l r numbers)
   if let some b := bareBeside l r then return ← equalBare c at_ b l r
   if let some (ps, f) := equalSignal l r then
     .each (ps.map (has c at_ (.noOperator .equal l r) · .native))
@@ -148,10 +149,10 @@ def equalInside (l r : Ty) : Judge St (Option (Form [l, r] bool)) := do
   return (← plain c at_ .equal l r).bind (onTypes [l, r] · bool)
 
 /-- `l == r`. The one with fewer layers of `Option` gets more of them around it. -/
-def equal (l r : Ty) : Judge St (Option (Form [l, r] bool)) := do
+def equal (l r : Ty) (numbers : Bool := false) : Judge St (Option (Form [l, r] bool)) := do
   let (i, u) := peel l
   let (k, v) := peel r
-  let some f ← equalInside c at_ u v | return none
+  let some f ← equalInside c at_ u v numbers | return none
   if h : u = l ∧ v = r then return some (h.1 ▸ h.2 ▸ f) else
   let m := max i k
   if h : layers (m - i) l = layers m u ∧ layers (m - k) r = layers m v then
@@ -210,7 +211,7 @@ def find (left : Place) (op : BinaryOp) (l r : Ty) : Judge St (Option Candidate)
   | .notIn => (·.bind opposite) <$> inside
   | op => plain c at_ op l r
 where
-  same : Judge St (Option Candidate) := do return (← equal c at_ l r).map fun f => { wants := _, gives := _, form := f }
+  same : Judge St (Option Candidate) := do return (← equal c at_ l r (numbers := true)).map fun f => { wants := _, gives := _, form := f }
   /-- Each item of `r` is compared as `==` does it (§3.2.4). -/
   inside : Judge St (Option Candidate) := do
     match itemOf r with

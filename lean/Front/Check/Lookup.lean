@@ -247,12 +247,24 @@ def inBuiltin (l r : Ty) : Option Entry := do
   let c ← asText (Γ := [.builtin a, .builtin b]) b (.arg 1)
   return .plain [.builtin a, .builtin b] bool (of2 (Host.row (Host.named .string "contains")) c x)
 
-/-- `x == v` for a `Variant` and a value that the engine can hold. -/
-def withVariant (l r : Ty) : Option Entry :=
+/-- Top-level equality allows exactly one extra pair of numeric kinds
+(§4.4.2). Matching and literal searches keep the original kinds (§3.8,
+§3.2.4), as do the elements of containers on either side of `==`. -/
+def variantNumbers : Form [.variant, .variant] bool :=
+  let intFloat : Form [.variant, .variant] bool :=
+    .case (of1 (Library.variant_as int) (.arg 0)) .option
+      (.cons (.bool false) (.cons
+        (.case (of1 (Library.variant_as float) (.arg 1)) .option
+          (.cons (.bool false) (.cons (of2 Library.eqIntFloat (.arg 2) (.arg 3)) .nil))) .nil))
+  .if_ (sameType .variant) (.bool true)
+    (.if_ intFloat (.bool true) (.on (.cons (.arg 1) (.cons (.arg 0) .nil)) intFloat))
+
+/-- Box either operand once, even when its numeric kind has to be tested. -/
+def withVariant (l r : Ty) (numbers : Bool) : Form [l, r] bool :=
   let whole (t : Ty) (i : Nat) (h : [l, r][i]? = some t) : Form [l, r] .variant :=
     if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of t) (.arg i h)
-  if l = .variant ∨ r = .variant then some (.plain [l, r] _ (of2 (Library.value_eq .variant) (whole l 0 rfl) (whole r 1 rfl)))
-  else none
+  .on (.cons (whole l 0 rfl) (.cons (whole r 1 rfl) .nil))
+    (if numbers then variantNumbers else sameType .variant)
 
 /-- `l op r`, where the language itself has the operator on these types. The engine's own, as
 those of vectors, come from the view (`Host.binary`). -/
@@ -278,9 +290,7 @@ where
       if op matches .equal then
         [.plain [l.type, r.type] _ (of2 Library.object_same (asObject l.type (.arg 0)) (asObject r.type (.arg 1)))]
       else []
-    else match byTypes op l.type r.type with
-      | [] => if op matches .equal then (withVariant l.type r.type).toList else []
-      | es => es
+    else byTypes op l.type r.type
 
 /-- `x == None` for a `T?`, and `x == null` for a `Variant`. -/
 def isNone : (t : Ty) → Option (Form [t] bool)

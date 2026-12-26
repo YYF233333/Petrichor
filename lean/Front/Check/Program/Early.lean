@@ -34,17 +34,18 @@ def plain : Ty → Bool
   | .enum_ (.engine ..) _ => true
   | _ => false
 
-def rowRuns (name : Lean.Name) (ps : List Ty) : Bool :=
+def rowRuns {ps : List Ty} {t : Ty} (r : Check.Row ps t) : Bool :=
+  let name := r.name
   -- An object can say itself what its text is (`_to_string`).
   if name == `value.text then !ps.all plain else
   let op := Check.Folding.hostOp name
-  !(Check.Row.isPure name || op.startsWith "print" || op.startsWith "push_error" || op.startsWith "push_warning")
+  !(r.isPure || op.startsWith "print" || op.startsWith "push_error" || op.startsWith "push_warning")
 
 mutual
 
 def formRuns {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
   | .arg .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => false
-  | .row (ps := ps) r es => rowRuns r.name ps || formsRun es
+  | .row r es => rowRuns r || formsRun es
   | .call .. => true
   | .case e _ arms => formRuns e || armsRun arms
   | .seq a b | .keep a b => formRuns a || formRuns b

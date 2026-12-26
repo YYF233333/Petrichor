@@ -372,6 +372,7 @@ def bounded (name : Lean.Name) (v : V) : Answer :=
 
 inductive Construct where
   | identity | some | none | ok | err | fields (id : DeclId) | native | isNil | kind | nativeOption
+  | asNumber (b : Builtin)
   | array | dict | parts (b : Builtin) | copy | someNative | writable | freeze | admitted
 
 def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answer :=
@@ -391,6 +392,7 @@ def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answe
   | .copy => bounded name v
   | .isNil => do give (.bool ((← head v) == .none))
   | .kind => do give (.int (kind (← head v)))
+  | .asNumber b => do give (if kind (← head v) == kindId b then .some v else .none)
   | .nativeOption => do give (if (← head v) == .none then .none else .some (nativeAs s v))
   | .array => bounded name (.array none vs)
   | .dict => give (.dict none [])
@@ -1473,7 +1475,7 @@ def hostRule (name : Lean.Name) : Rule :=
     | _ => .unavailable
   | _ => .effect
 
-def rule (name : Lean.Name) (ps : List Ty := []) : Rule :=
+def rule (name : Lean.Name) (ps : List Ty) (result : Ty) : Rule :=
   match name with
   | `Some => .build .some
   | `None => .build .none
@@ -1487,6 +1489,9 @@ def rule (name : Lean.Name) (ps : List Ty := []) : Rule :=
     if ps == [.variant] then .build .someNative else .build .nativeOption
   | `variant.isNil => .build .isNil
   | `variant.kind => .build .kind
+  | `variant.as => match result with
+    | .option (.builtin b) => if b == .int || b == .float then .build (.asNumber b) else .effect
+    | _ => .effect
   | `value.eq | `object.same | `handle.same => .compare "eq"
   | `value.less => .compare "lt"
   | `value.at_most => .compare "le"
@@ -1596,8 +1601,8 @@ def run (domain : Domain) (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Value
 
 end Folding
 
-def Row.isPure (name : Lean.Name) : Bool :=
-  match Folding.rule name with
+def Row.isPure {ps : List Ty} {t : Ty} (r : Row ps t) : Bool :=
+  match Folding.rule r.name ps t with
   | .effect => false
   | _ => true
 
@@ -1616,6 +1621,6 @@ def Row.changes (name : Lean.Name) : Bool :=
     | _ => false
 
 def Row.fold (domain : Folding.Domain) (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : List ConstVal) : Except Stop (ConstVal × ConstVal) :=
-  Folding.run domain name ps r vs (Folding.rule name ps)
+  Folding.run domain name ps r vs (Folding.rule name ps r)
 
 end Check
