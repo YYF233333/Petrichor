@@ -229,7 +229,8 @@ theorem objectOk_of_kind {v : Value} {k : Kind} (h : v.ofKind k = true) (hk : k.
 
 theorem sub_cls {a t : TyId} (hs : p.sub a t = true) :
     (p.kindOf a).isCls = true ∧ (p.kindOf t).isCls = true := by
-  unfold Program.sub at hs
+  replace hs := (Bool.and_eq_true_iff.mp hs).1
+  unfold Program.classBelow at hs
   split at hs
   · rename_i m n hm hn
     unfold Program.className at hm hn

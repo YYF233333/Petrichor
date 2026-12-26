@@ -359,8 +359,8 @@ where
       let next := (front.flatMap p.supers).eraseDups.filter (!(seen ++ front).contains ·)
       if next.isEmpty then seen ++ front else go k next (seen ++ front)
 
-/-- Class or interface `a` is `t` or stands below it. -/
-def Program.sub (p : Program) (a t : TyId) : Bool :=
+/-- The nominal part of a class view, before checking arguments. -/
+def Program.classBelow (p : Program) (a t : TyId) : Bool :=
   match p.className a, p.className t with
   | some m, some n => (p.above m).contains n
   | _, _ => false
@@ -417,11 +417,30 @@ def Program.simple (p : Program) (t : TyId) : Bool :=
   | .cls _ | .ctx | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
   | _ => true
 
+def covariantSum (n : String) : Bool := ["Option", "Result", "Settled"].contains n
+
+/-- Inside a task or scene the result type can change without changing
+the representation of the handle. A raw class forgets its arguments.
+The admitted subset has no instantiated base classes (`pending`). -/
+def Program.argView (p : Program) : Nat → TyId → TyId → Bool
+  | 0, _, _ => false
+  | k + 1, a, t =>
+    a == t || match p.types[a.toNat]?, p.types[t.toNat]? with
+    | some (.named m xs), some (.named n ys) =>
+      if ys.isEmpty then p.classBelow a t
+      else m == n && (covariantSum n || n == "Task" || n == "PackedScene") &&
+        xs.toList.isEqv ys.toList (p.argView k)
+    | _, _ => false
+
+/-- A class view respects the arguments even when both names are identical. -/
+def Program.sub (p : Program) (a t : TyId) : Bool :=
+  p.classBelow a t && p.argView (p.types.size + 1) a t
+
 /-- Only these named sums have covariant arguments (§2.6.2). Equal layouts
 or equal constructor names do not make two declarations interchangeable. -/
 def Program.covariant (p : Program) (a t : TyId) : Bool :=
   match p.types[a.toNat]?, p.types[t.toNat]? with
-  | some (.named n _), some (.named m _) => n == m && ["Option", "Result", "Settled"].contains n
+  | some (.named n _), some (.named m _) => n == m && covariantSum n
   | _, _ => false
 
 /-- A view leaves each constructor and its holdings in place. Compare the

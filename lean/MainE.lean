@@ -839,6 +839,26 @@ private structure AdmissionCase where
   expectError : Option String := none
 
 private def admissionCases : List AdmissionCase := [
+  { label := "A result preserves the type of a task it carries", input := CoreE.parse "
+    type Task[R] = class
+    type Result[T, E] = { Ok(T), Err(E) }
+    request drop[Result[Task[int], int]](Result[Task[int], int]) take [0] releases { done() }
+    request drop[Result[Task[String], int]](Result[Task[String], int]) take [0] releases { done() }
+    contract see(Result[Task[int], int]) -> (Result[Task[String], int]) { ok }
+    see(a: Result[Task[int], int]) -> (Result[Task[String], int]) {
+        op[view Result[Task[String], int]](a) @see#func_1
+    }", expectError := some "view: the value's type is not below it, or carries a holding that would be lost" },
+  { label := "A view widens corresponding alternatives, including nested ones", accept := true, input := CoreE.parse "
+    type Node = class
+    type Leaf = class extends Node
+    type Option[T] = { None(), Some(T) }
+    type Result[T, E] = { Ok(T), Err(E) }
+    type Settled[R] = { Finished(R), Cancelled(CancelReason) }
+    type CancelReason = enum { RESET = 0, STOP = 1 }
+    contract see(Result[Leaf?, Settled[Leaf]]) -> (Result[Node?, Settled[Node]]) { ok }
+    see(a: Result[Leaf?, Settled[Leaf]]) -> (Result[Node?, Settled[Node]]) {
+        op[view Result[Node?, Settled[Node]]](a) @see#func_1
+    }" },
   { label := "Gap 1 duplicate entries", input := CoreE.parse "
     contract f() -> () { ok }
     f() -> () { return() }

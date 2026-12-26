@@ -373,7 +373,8 @@ theorem sub_names {a t : TyId} (h : p.sub a t = true) :
   obtain ⟨ha, ht⟩ := sub_cls h
   obtain ⟨ra, hka⟩ : ∃ r, p.kindOf a = .cls r := by cases h : p.kindOf a <;> simp_all [Kind.isCls]
   obtain ⟨rt, hkt⟩ : ∃ r, p.kindOf t = .cls r := by cases h : p.kindOf t <;> simp_all [Kind.isCls]
-  unfold Program.sub at h
+  replace h := (Bool.and_eq_true_iff.mp h).1
+  unfold Program.classBelow at h
   split at h
   · rename_i m n hm hn
     exact ⟨ra, rt, m, n, hka, hkt, className_name hm, className_name hn, List.contains_iff_mem.mp h⟩
