@@ -16,7 +16,25 @@ def nextIn : Form [int, int, int] int :=
   .keep (add (.arg 0) (.arg 2))
     (choose (of3 Library.rangeHas (.arg 0) (.arg 3) (.arg 2)) (.arg 3) (.arg 1))
 
-variable {Γ : List Ty}
+variable {Γ : List Ty} {u : Ty}
+
+def raw (a : Form Γ (.array u)) : Form Γ (.builtin .bareArray) :=
+  of1 (Library.container_bare (.array u) (.builtin .bareArray)) a
+
+def commitArray (a b : Form Γ (.array u)) : Form Γ .void :=
+  .scope (.seq (of2 (Library.array_swap_all u) a b) .unit)
+
+/-- The static type of the items in a bare array does not tell us
+which engine tag a slice or replacement must keep. -/
+def emptyLike (u : Ty) : Form [.array u] (.array u) :=
+  if u == .variant then
+    .keep (of1 (Library.array_duplicate u) (.arg 0))
+      (.seq (commitArray (.arg 1) (newArray u [])) (.arg 1))
+  else newArray u []
+
+def deepCopy : (u : Ty) → Form [.array u] (.array u)
+  | .variant => of1 asArray (of1 (Library.value_deep_copy (.builtin .bareArray)) (raw (.arg 0)))
+  | t => of1 (Library.value_deep_copy (.array t)) (.arg 0)
 
 def traverse (start : Form Γ int) (more : Form (Γ ++ [int]) bool)
     (step : Form (Γ ++ [int]) int) (body : Form (Γ ++ [int]) .void) : Form Γ .void :=
@@ -53,8 +71,8 @@ def slice (u : Ty) : Form [.array u, int, int, int, bool] (.array u) :=
     .keep (.on (.cons (.arg 3) .nil) checkedStep) <|
     .keep (endpoint (.arg 1) (.arg 5) (.arg 6)) <|
     .keep (endpoint (.arg 2) (.arg 5) (.arg 6)) <|
-    .keep (newArray u []) <|
+    .keep (.on (.cons (.arg 0) .nil) (emptyLike u)) <|
     .seq (traverse (.arg 7) more step push)
-      (choose (.arg 4) (of1 (Library.value_deep_copy (.array u)) (.arg 9)) (.arg 9))
+      (choose (.arg 4) (.on (.cons (.arg 9) .nil) (deepCopy u)) (.arg 9))
 
 end Check.Builtin.Container

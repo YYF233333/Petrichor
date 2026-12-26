@@ -64,6 +64,10 @@ def dictOf {Γ : List Ty} (k v : Ty) (xs : List (Made (Γ ++ [.dict k v]) × Mad
   let xs ← xs.mapM fun (x, y) => return (← x.as k, ← y.as v)
   return newDict k v xs
 
+def bareDictOf {Γ : List Ty} (xs : List (Made (Γ ++ [.builtin .bareDict]) × Made (Γ ++ [.builtin .bareDict]))) :
+    Option (Form Γ (.builtin .bareDict)) := do
+  return newBareDict (← xs.mapM fun (k, v) => return (← k.as .variant, ← v.as .variant))
+
 mutual
 
 /-- The code of a value for a place that takes a `want`, of that type if it can have it, or else
@@ -83,8 +87,7 @@ def make {Γ : List Ty} (want : Ty) : ConstVal → Option (Made Γ)
     | none => do return ⟨_, bare (← arrayOf .variant (← makeAll .variant vs))⟩
   | .dict of vs => match (match want with | .dict k v => some (k, v) | _ => of.map fun (k, v) => (k.ty, v.ty)) with
     | some (k, v) => do return ⟨_, ← dictOf k v (← makePairs k v vs)⟩
-    | none => do
-      return ⟨_, of1 (Library.container_bare (.dict .variant .variant) (.builtin .bareDict)) (← dictOf .variant .variant (← makePairs .variant .variant vs))⟩
+    | none => do return ⟨_, ← bareDictOf (← makePairs .variant .variant vs)⟩
   | .parts t vs => match vs with
     | [] => some (constructed t [])
     -- The API can fill a packed array only from an array.

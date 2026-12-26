@@ -166,6 +166,17 @@ def ordered (op : BinaryOp) : Entry where
 
 /-- `l op r` where the types alone decide it. -/
 def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
+  | .builtin .bareArray, .builtin .bareArray =>
+    match op with
+    | .add =>
+      let left : Form [.builtin .bareArray, .builtin .bareArray] (.array .variant) :=
+        of2 (Library.array_concat .variant) (newArray .variant []) (of1 asArray (.arg 0))
+      [.plain _ _ (of1 bareArray (of2 (Library.array_concat .variant) left (of1 asArray (.arg 1))))]
+    | .equal => [.plain _ _ (sameType (.builtin .bareArray))]
+    | _ => []
+  | .builtin .bareDict, .builtin .bareDict =>
+    if op matches .equal then [.plain _ _ (sameType (.builtin .bareDict))]
+    else if op matches .in_ then [Table.in__Variant_Dictionary] else []
   | .builtin l, .builtin r =>
     match (comparison op l r).map (.plain _ _) with
     | some e => [e]

@@ -104,17 +104,15 @@ def cursor (c : At) (n : UInt32) (e : Expr) (t : Ty) (plan : IterSource) : Makin
     | _ => lost c n
   | .count => range p (num 0) (← value e) none
   | .indexed size read => indexed p (← value e) size read
-  | .keys k v =>
-    let d ← fresh (.dict k v)
-    let keys : Form [.dict k v] (.array k) := of1 (Library.dict_keys k v) (.arg 0)
-    let rest ← indexed p (op p keys [.var d (.dict k v)]) (of1 (Library.array_size k) (.arg 0)) (Builtin.indexArray k).read
+  | .keys (box := box) (k := k) keys =>
+    let d ← fresh box
+    let rest ← indexed p (op p keys [.var d box]) (of1 (Library.array_size k) (.arg 0)) (Builtin.indexArray k).read
     return { rest with setup := .bind d (← value e) :: rest.setup }
   | .literal (ss := ss) bs =>
     let ⟨_, parts⟩ ← expr c e
     let some (.array ps) := parts.on (.array e.id ss) | lost c n
     literal p t (← inputs c n t bs ps)
   | .custom => noCode "a user-defined iterator" p
-  | .untypedKeys => noCode "a snapshot of untyped dictionary keys" p
 
 def loop (c : At) (n : UInt32) (x : LocalId) (e : Expr) (body : List Stm) : Making Stm := do
   let plan ← look (.iteration n)

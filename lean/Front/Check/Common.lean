@@ -122,9 +122,12 @@ def newBareArray {Γ : List Ty} (xs : List (Form (Γ ++ [.array .variant]) .vari
 def newDict {Γ : List Ty} (k v : Ty) (xs : List (Form (Γ ++ [.dict k v]) k × Form (Γ ++ [.dict k v]) v)) : Form Γ (.dict k v) :=
   containerOf (.row (Library.dict_new k v) .nil) xs fun d x => dictPut d x.1 x.2
 
-def newBareDict {Γ : List Ty} (xs : List (Form (Γ ++ [.dict .variant .variant]) .variant × Form (Γ ++ [.dict .variant .variant]) .variant)) :
+/-- A bare dictionary uses the host's key relation from its first entry.
+It is not a Dictionary[Variant, Variant] (§4.4.4). -/
+def newBareDict {Γ : List Ty} (xs : List (Form (Γ ++ [.builtin .bareDict]) .variant × Form (Γ ++ [.builtin .bareDict]) .variant)) :
     Form Γ (.builtin .bareDict) :=
-  of1 (Library.container_bare (.dict .variant .variant) (.builtin .bareDict)) (newDict .variant .variant xs)
+  containerOf (.row (Library.value_default (.builtin .bareDict)) .nil) xs fun d x =>
+    of3 Library.dict_raw_set d x.1 x.2
 
 /-- The container that a variable of the type begins with (§2.2.3). None for a type that is none. -/
 def emptyOf {Γ : List Ty} : (t : Ty) → Option (Form Γ t)
@@ -437,13 +440,43 @@ where
 /-- `null` as a `Variant`: the `None` of any `X?`, for which the conversion is there. -/
 def null {Γ : List Ty} : Form Γ .variant := of1 (Library.variant_of (.option bool)) (.row makeNone .nil)
 
+/-- Neither iteration nor a keys() result may expose the caller's writable
+key containers. The snapshot is private to its consumer (§4.4.4). -/
+def rawKeys : Form [.builtin .bareDict] (.array .variant) :=
+  of1 asArray <| of1 (Library.value_freeze (.builtin .bareArray)) <|
+    of1 (⟨`Dictionary.keys⟩ : Row [.builtin .bareDict] (.builtin .bareArray)) (.arg 0)
+
+/-- keys() and values() give new, writable Array[Variant] values even
+if the original table carries engine tags. -/
+def listed (keys : Bool) : Form [.builtin .bareDict] (.array .variant) :=
+  let values : Form [.builtin .bareDict] (.array .variant) :=
+    of1 asArray (of1 (⟨`Dictionary.values⟩ : Row [.builtin .bareDict] (.builtin .bareArray)) (.arg 0))
+  of2 (Library.array_concat .variant) (newArray .variant []) (if keys then rawKeys else values)
+
 /-- Methods of a bare dictionary that find a key. The engine finds it in its own way there, so
 they go by rows of their own (§3.5.2 point 2). -/
 def byKey (n : NameId) : List Entry :=
   let D : Ty := .builtin .bareDict
+  let size : Form [D] int := of1 ⟨`Dictionary.size⟩ (.arg 0)
+  let locked : Form [D] bool := of1 ⟨`Dictionary.is_read_only⟩ (.arg 0)
+  let copy : Row [D, bool] D := ⟨`Dictionary.duplicate⟩
   let orElse : Form [D, .variant, .variant] .variant := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) .option
     (.cons (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.arg 2)) (.cons (.arg 3) .nil))
   match n with
+  | Front.Word.keys => [onSelf D [] (.array .variant) (listed true)]
+  | Front.Word.values => [onSelf D [] (.array .variant) (listed false)]
+  | Front.Word.size => [onSelf D [] int size]
+  | Front.Word.is_empty => [onSelf D [] bool (of2 (core .eqInt) size (.int 0))]
+  | Front.Word.is_read_only => [onSelf D [] bool locked]
+  | Front.Word.make_read_only => [onSelf D [] .void (of1 ⟨`Dictionary.make_read_only⟩ (.arg 0))]
+  | Front.Word.clear =>
+    -- Keep the old entries until even a destructor sees an empty table.
+    let clear : Form [D] .void := .scope (.keep (of2 copy (.arg 0) (.bool false))
+      (of1 (⟨`Dictionary.clear⟩ : Row [D] .void) (.arg 0)))
+    [onSelf D [] .void (.case locked .bool (.cons clear (.raise "ReadOnly" .nil)))]
+  | Front.Word.duplicate =>
+    [onSelf D [] D (of2 copy (.arg 0) (.bool false)), onSelf D [bool] D
+      (.if_ (.arg 1) (of1 (Library.value_deep_copy D) (.arg 0)) (of2 copy (.arg 0) (.bool false)))]
   | Front.Word.get =>
     [onSelf D [.variant] (.option .variant) (of2 Library.dict_raw_get (.arg 0) (.arg 1)),
      onSelf D [.variant, .variant] .variant

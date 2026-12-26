@@ -480,7 +480,8 @@ STAYS_BARE = {"filter", "slice", "duplicate", "duplicate_deep", "merged"}
 # what it is stored as, or refuses it with ElementType (§6.1.2).
 STORES = {"append", "push_back", "push_front", "insert", "fill"}
 # A bare dictionary finds its keys as the engine does, by rows of its own.
-BY_KEY = {"get", "set", "has", "erase", "get_or_add", "has_all"}
+BY_KEY = {"get", "set", "has", "erase", "get_or_add", "has_all", "size", "is_empty", "keys", "values",
+          "clear", "is_read_only", "make_read_only", "duplicate"}
 
 class Entry:
     bare = False

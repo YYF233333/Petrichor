@@ -132,7 +132,7 @@ mutual
 def built : {s : Check.Shape} → {t : Ty} → Check.Build s t → Parts s → Exp
   | .val n .., _, .val h, .val e => converted at_ n h e
   | .none n, .option t, .none, _ => .op (at_ n) { form := (.row makeNone .nil : Form [] (.option t)) } []
-  | _, _, .nil, _ => .const .variant .none
+  | .none n, .variant, .nil, _ => .op (at_ n) { form := (Builtin.null : Form [] .variant) } []
   | .some n _, .option t, .some b, .some p => on1 at_ n (.row (makeSome (t := t)) (.cons (.arg 0) .nil)) (built b p)
   | .ok n _, .result a e, .ok b, .ok p => on1 at_ n (.row (makeOk (a := a) (e := e)) (.cons (.arg 0) .nil)) (built b p)
   | .err n _, .result a e, .err b, .err p => on1 at_ n (.row (makeErr (a := a) (e := e)) (.cons (.arg 0) .nil)) (built b p)

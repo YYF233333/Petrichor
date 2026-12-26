@@ -1466,10 +1466,10 @@ def rule (name : Lean.Name) (ps : List Ty := []) : Rule :=
   | `array.duplicate | `packed.copy => .sequence .copy
   | `array.slice => .sequence .slice
   | `dict.new => .build .dict
-  | `dict.size => .table .size
-  | `dict.keys => .table .keys
-  | `dict.values => .table .values
-  | `dict.duplicate => .table .copy
+  | `dict.size | `Dictionary.size => .table .size
+  | `dict.keys | `Dictionary.keys => .table .keys
+  | `dict.values | `Dictionary.values => .table .values
+  | `dict.duplicate | `Dictionary.duplicate => .table .copy
   | `dict.swap_all => .table .swap
   | `dict.key => .table .find
   | `dict.lock => .table .lock

@@ -53,9 +53,11 @@ def array (t : Ty) : IterSource :=
 /-- What the loop variable receives before any conversion (§3.7.3). -/
 def item (c : Cx) (e : UInt32) (t : View) : Judge St Iteration := do
   match t with
-  | .dict k v => return { type := k, source := .keys k.ty v.ty }
+  | .dict k v =>
+    let keys : Form [.dict k.ty v.ty] (.array k.ty) := Builtin.of1 (Library.dict_keys k.ty v.ty) (.arg 0)
+    return { type := k, source := .keys keys }
   | .array t => return { type := t, source := array t.ty }
-  | .builtin .bareDict => return { type := .variant, source := .untypedKeys }
+  | .builtin .bareDict => return { type := .variant, source := .keys Builtin.rawKeys }
   | .builtin .bareArray =>
     let size : Form [.builtin .bareArray] Builtin.int :=
       Builtin.of1 (Library.array_size .variant) (Builtin.of1 Builtin.asArray (.arg 0))

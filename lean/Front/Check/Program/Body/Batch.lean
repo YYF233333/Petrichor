@@ -8,12 +8,6 @@ open Types
 
 variable {Γ : List Ty} {u : Ty}
 
-def raw (a : Form Γ (.array u)) : Form Γ (.builtin .bareArray) :=
-  of1 (Library.container_bare (.array u) (.builtin .bareArray)) a
-
-def commitArray (a b : Form Γ (.array u)) : Form Γ .void :=
-  .scope (.seq (of2 (Library.array_swap_all u) a b) .unit)
-
 /-- Only positions change. Neither operation converts or compares items. -/
 def reorder (u : Ty) (shuffle : Bool) : Form [.array u] .void :=
   let name := if shuffle then `Array.shuffle else `Array.reverse
@@ -41,13 +35,19 @@ def concatenate (u : Ty) (clear : Bool) : Form [.array u, .array u] (.array u) :
   let x := of2 (arrayRead u) (.arg 1) i
   let push := of2 (Library.array_push u) (.arg 2) (admitted (.arg 2) x)
   let loop : Form [.array u, .array u, .array u] .void := traverse (.int 0) more (add i (.int 1)) push
-  let copy := if clear then .seq (commitArray (.arg 2) (newArray u [])) loop else loop
-  .keep (of1 (Library.array_duplicate u) (.arg 0)) (.seq copy (.arg 2))
+  let first : Form [.array u, .array u] (.array u) :=
+    if clear then .on (.cons (.arg 0) .nil) (emptyLike u) else of1 (Library.array_duplicate u) (.arg 0)
+  .keep first (.seq loop (.arg 2))
 
 def transfer (u : Ty) (assign : Bool) : Form [.array u, .array u] .void :=
   let replacement : Form [.array u, .array u] (.array u) :=
     if assign && u != .variant then .arg 1 else concatenate u assign
   require (of1 (Library.array_writable u) (.arg 0)) "ReadOnly" (commitArray (.arg 0) replacement)
+
+/-- Look through the native view, then admit each new item against the
+destination tag before changing the array. -/
+def transferToBare (s : Ty) (assign : Bool) : Form [.array .variant, .array s] .void :=
+  .on (.cons (.arg 0) (.cons (of1 asArray (raw (.arg 1))) .nil)) (transfer .variant assign)
 
 /-- The engine knows the tag behind a bare array. A typed array instead
 gets its own fresh default for every new position. Shrinking never asks

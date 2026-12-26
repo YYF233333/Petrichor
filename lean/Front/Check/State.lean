@@ -319,10 +319,9 @@ inductive IterSource where
   | range
   | count
   | indexed {box elem : Ty} (size : Form [box] (.builtin .int)) (read : Form [box, .builtin .int] elem)
-  | keys (k v : Ty)
+  | keys {box k : Ty} (snapshot : Form [box] (.array k))
   | literal {ss : List Shape} (items : IterItems ss)
   | custom
-  | untypedKeys
 
 structure Iteration where
   source : IterSource
