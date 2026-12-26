@@ -1,4 +1,3 @@
-import Front.Out
 import Types.Spec.Common
 
 /-
@@ -14,7 +13,7 @@ item its goal, and `Step.resolve` checks it.
 -/
 
 namespace Check
-open Types Out
+open Types
 
 /-- For questions settled by the shape of a type alone, without
 consulting declarations, such as whether a built-in array is native. -/

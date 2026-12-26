@@ -1,3 +1,4 @@
+import Front.Check.NodeClass
 import Front.Check.Decl.Host
 import Front.Check.Decl.Omitted
 import Front.Check.Decl.Arguments
@@ -91,14 +92,6 @@ def classUncertain (o : SavedObject) : Bool := o.unsure.native || o.unsure.scrip
 /-- The file itself gives the object its class or its script. -/
 def InFile.owns (k : InFile) (i : Nat) : Bool := (k.objects[i]?).any (·.own)
 
-def typeOfClass (c : NodeClass) : Ty := .cls (c.script.getD (.engine c.native)) []
-
-/-- The object is a `t`, by its script or by the class that the engine gives it. -/
-def isA (c : NodeClass) (t : Ty) : J σ Bool := do
-  if let some s := c.script then
-    if ← below [] (.cls s []) t then return true
-  below [] (.cls (.engine c.native) []) t
-
 /-- The object is certainly none. For a class of the engine that rests on the one that the engine gives it, as a script
 stands on no other than the one it extends and those below that (`refusal`). For all else it rests on the script. -/
 def isNot (c : NodeClass) (unsure : Unsure) (t : Ty) : J σ Bool := do
@@ -112,19 +105,6 @@ def isNot (c : NodeClass) (unsure : Unsure) (t : Ty) : J σ Bool := do
 def ownClass (c : NodeClass) : J σ (Option (DeclId × Decl)) := do
   let some (.script d) := c.script | return none
   return (← decl? d).map (d, ·)
-
-/-- The class of the engine under `c`. -/
-def nativeOf (k : Nat) (c : ClassRef) : J σ NameId :=
-  ascend (fun _ _ _ => pure (.on ())) (fun _ _ _ => pure ()) (fun _ => ofHost k) k () c []
-where
-  /-- Above a script of another language. -/
-  ofHost : Nat → ClassRef → J σ NameId
-    | _, .engine n => return n
-    | 0, _ => return Front.Word.Object
-    | k + 1, c => do
-      match ← .fact (.hostClass c) with
-      | some { base := some b, .. } => ofHost k b
-      | _ => return Front.Word.Object
 
 /-! ## The value of a type -/
 

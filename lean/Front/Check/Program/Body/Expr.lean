@@ -1,6 +1,10 @@
 import Front.Check.Program.Body.Back
 import Front.Check.Program.Body.Expand
-import Front.Check.Required
+import Front.Check.Program.Body.Parts
+import Front.Check.Program.Context
+import Front.Check.Constant
+import Front.Check.Engine
+import Front.Check.Operator
 
 /-
 The code of an expression that has been checked.
@@ -334,6 +338,17 @@ def given (k : Callee) (x : NameId) (n : UInt32) (e : Exp) : Judge St Given := d
   let some target := k.sets.lookup x | lost c n
   return .mk ⟨c.site.piece, .name n⟩ target.member e
 
+/-- What the construction of `c` leaves empty and `given` does not have. -/
+private def owed (c : DeclId) (given : List DeclId) (v : DeclView) : Option (Issue × List Stand) :=
+  match (v.item (.required c)).filter (!given.contains ·) with
+  | [] => none
+  | ds => some (.missingFields (ds.filterMap fun d => (v.decl? d).bind (·.name)), ds.map fun d => .code (declPlace v d))
+
+/-- §5.1.2.2d2a: `C.new(...)`, whose arguments stand at `at_` and set `given` by name, gives what the construction
+leaves empty. `Item.required` comes after every body (`DeclView.stratum`), so no step of a body can ask this. -/
+private def filled_5_1_2_2 {σ : Type} (at_ : Out.Place) (c : DeclId) (given : List DeclId) : Judge σ Unit :=
+  .refuted (owed c given) at_
+
 /-- `C.new(args)` at `n`, which goes to `k`. -/
 def created (n : UInt32) (k : Callee) (d : DeclId) (args : List Passed) : Judge St Worked := do
   let mut es := []
@@ -343,7 +358,7 @@ def created (n : UInt32) (k : Callee) (d : DeclId) (args : List Passed) : Judge 
     match a.name with
     | none => es := es ++ [e]
     | some (y, m) => sets := sets ++ [← given c k y m e]
-  -- An error in the source, which no step of the check can see (`Check.filled_5_1_2_2`).
+  -- An error in the source, which no step of the check can see (`filled_5_1_2_2`).
   filled_5_1_2_2 (c.at_ n) d (sets.filterMap fun | .mk _ (.member field) _ => some field.decl | _ => none)
   value n k.result (.new (c.at_ n) d es sets k.result.ty)
 

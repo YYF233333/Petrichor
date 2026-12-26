@@ -1,4 +1,4 @@
-import Front.Check.Call
+import Front.Check.Literal
 import Front.Check.Fold
 
 /-

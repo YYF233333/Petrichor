@@ -1,7 +1,6 @@
 import Types
-import Ops.IntRange
 
-/- Values and integer ranges shared by the checker, host and emitter. -/
+/- Values shared by the checker, host and emitter. -/
 
 namespace Front
 open Types
@@ -102,7 +101,5 @@ def storedMembers : Builtin → List String
   | .plane => ["normal", "d"]
   | .color => ["r", "g", "b", "a"]
   | _ => []
-
-export Ops (IntRange)
 
 end Front

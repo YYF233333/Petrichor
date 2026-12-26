@@ -304,15 +304,4 @@ def requiredItem (v : DeclView) (bodies : Bodies) (c : DeclId) : Answer (.requir
     let (filled, more) := filledBy v bodies slots
     { ans := needs.filter (!filled.contains ·), because := why ++ more }
 
-/-- What the construction of `c` leaves empty and `given` does not have. -/
-def owed (c : DeclId) (given : List DeclId) (v : DeclView) : Option (Issue × List Stand) :=
-  match (v.item (.required c)).filter (!given.contains ·) with
-  | [] => none
-  | ds => some (.missingFields (ds.filterMap fun d => (v.decl? d).bind (·.name)), ds.map fun d => .code (declPlace v d))
-
-/-- §5.1.2.2d2a: `C.new(...)`, whose arguments stand at `at_` and set `given` by name, gives what the construction
-leaves empty. `Item.required` comes after every body (`DeclView.stratum`), so no step of a body can ask this. -/
-def filled_5_1_2_2 {σ : Type} (at_ : Place) (c : DeclId) (given : List DeclId) : Judge σ Unit :=
-  .refuted (owed c given) at_
-
 end Check

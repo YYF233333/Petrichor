@@ -1,5 +1,4 @@
 import Front.Check.Decl.Omitted
-import Front.Check.Decl.Arguments
 import Front.Check.Legal
 
 /-

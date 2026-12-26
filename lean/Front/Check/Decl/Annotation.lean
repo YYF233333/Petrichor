@@ -1,5 +1,4 @@
-import Front.Check.Decl.Interface
-import Front.Check.Legal
+import Front.Check.Decl.Names
 
 /-
 Annotations (§2.5), as far as their arguments do not matter: which go together, and what a

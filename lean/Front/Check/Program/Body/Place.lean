@@ -1,3 +1,4 @@
+import Front.Check.Place
 import Front.Check.Program.Body.Expr
 
 /-
@@ -128,7 +129,7 @@ def Holder.opened : Holder → Making (List Stm × Opened)
 
 /-- `ls` up to its last call, and the rest. What stands before a call is only read. -/
 def cutAtCall (ls : List Link) : List Link × List Link :=
-  let rest := (ls.reverse.takeWhile fun l => !Walk.isCall l).reverse
+  let rest := (ls.reverse.takeWhile fun l => !Place.isCall l).reverse
   (ls.take (ls.length - rest.length), rest)
 
 section

@@ -1,3 +1,5 @@
+import Ops.Engine
+import Ops.IntBounds
 import Front.Check.Program.Body.Named
 import Front.Check.Program.Early
 import Front.Check.Program.Project
@@ -6,7 +8,7 @@ import Front.Check.Program.Project
 before emitting Core-E or linking programs. -/
 
 namespace Front.Check.Program
-open Out
+open Types Out
 
 /-- Why there is no code of a body. -/
 def Project.refused (p : Project) (f : File) (r : Refused) : List Problem :=
@@ -62,6 +64,25 @@ def Project.checked (p : Project) (debug : Bool) (selected : FileBodies) (early 
              uses := f.uses p.view bodies, loc := locOf p.view, line := fun at_ => (p.position at_).map (·.line) }
   (checked, heard p.view p.position p.span f.ignored (f.said ++ said) problems)
 
+private def objectType (t : Ty) : Bool :=
+  Check.Builtin.Host.isObject (match t with | .option u => u | u => u)
+
+/-- The same rules are applied to the loaded method by the game (§8.2.2). -/
+private def methodCall (v : DeclView) (c m : NameId) (ps : List Ty) (t : Ty) (tried : Bool) :
+    Except String MethodCall := do
+  let member := s!"{v.text c}.{v.text m}"
+  let some (_, .method f) := v.fact (.hostMember (.cls (.engine c)) m)
+    | throw s!"{v.text c} has no method {v.text m} that the compiler can call"
+  let receiver := if f.static then [] else [none]
+  let ranges := receiver ++ f.params.map (·.range) ++ f.rest.toList.map fun _ => none
+  unless ps.length == ranges.length do throw s!"{member} is called with other operands than it has"
+  let checks := (ps.zip ranges).zipIdx.filterMap fun ((p, range), i) =>
+    if Ops.Engine.needsAlive (objectType p) (p matches .option _) then some (i, ArgumentCheck.alive)
+    else range.map fun r => (i, .fits r.bounds)
+  let failure := if tried then some "failed"
+    else if Ops.Engine.nullFault tried (objectType t) (t matches .option _) then some "null" else none
+  return { name := (if tried then "engine.try." else "engine.call.") ++ member, checks, failure }
+
 private def externals (v : DeclView) : Externals where
   text := v.text
   plainEnum := v.hier.isPlainEnum
@@ -71,10 +92,7 @@ private def externals (v : DeclView) : Externals where
     | none => some none
     | some (.engine b) => some (some b)
     | some (.script _) => none
-  ranges c m := do
-    let some (_, .method f) := v.fact (.hostMember (.cls (.engine c)) m) | none
-    let receiver := if f.static then [] else [none]
-    return receiver ++ f.params.map (·.range) ++ f.rest.toList.map fun _ => none
+  methodCall := methodCall v
   libraryType d := do
     if d.file != 0 then none else
     let .library n ← v.typeSym? d | none

@@ -152,6 +152,9 @@ structure Callee where
   spot   : CoreK.Spot := .node 0
   deriving Inhabited
 
+/-- The arguments keep the form that they have until a signature is chosen for them. -/
+def Callee.open_ (k : Callee) : Bool := k.waits && !k.alone
+
 /-- What the `i`-th argument is for, or the one with this name. -/
 def Callee.param (c : Callee) (i : Nat) (name : Option NameId := none) : Option View :=
   match name with

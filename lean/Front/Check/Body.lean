@@ -66,14 +66,6 @@ def runIn (c : Cx) (v : DeclView) (b : BodyId) (e : Decl) (t : b.role.Tree) : b.
   if e.kind == .const && !e.typed && !(v.item (.alias b.owner none) matches .value) then (t, {})
   else (t, (bodyStep c b.owner e (declPlace v b.owner) b.role t).run v {})
 
-/-- The original tree supplies source positions. The grouped tree is paired with
-the state whose slots refer to its nodes. Both the summary and the selected code
-consume this result, including when the body failed. -/
-inductive Inspection (b : BodyId) where
-  | missing
-  | blocked (why : Reason) (reports : List Diag)
-  | ready (decl : Decl) (context : Cx) (source tree : b.role.Tree) (state : St) (reports : List Diag)
-
 def inspectBody (v : DeclView) (b : BodyId) (source : b.role.Tree) : Inspection b :=
   match v.decl? b.owner, (scopeEnv (σ := Unit) b.owner).run v () with
   | none, _ => .missing

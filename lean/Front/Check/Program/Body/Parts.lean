@@ -1,5 +1,6 @@
-import Front.Check.Program.Context
-import Front.Check.Body
+import Front.Check.Program.Contract
+import Front.Check.Common
+import Front.Check.Goal
 
 /-
 From what the checker has chosen for the parts of an expression to its code.

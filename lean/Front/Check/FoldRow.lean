@@ -1,6 +1,6 @@
 import Front.Check.Folded
 import Front.Check.Shape
-import Ops
+import Ops.Prims
 
 /-
 One row on operands that are known (docs/spec 03 §3.6.3): its meaning before the program runs.

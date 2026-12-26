@@ -1,5 +1,5 @@
 import Front.Check.Program.Input
-import Front.Check.Program.Context
+import Front.Check.Program.Contract
 import Front.Check.Program.Project.Outline
 import Front.Check.Engine
 import Front.Scene

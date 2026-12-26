@@ -130,11 +130,6 @@ def ofScript (c : Cx) (path : String) (n : UInt32) (named other : Step) : Step :
     | .script k => Step.means n (return .type (← ofFacts (·.classNamed k) fun _ _ f => Front.classNamed_same f k)) ≫ named
     | _ => other
 
-/-- What stands before this is read, whatever is assigned behind it. -/
-def isCall : Link → Bool
-  | .member .. | .subscript .. => false
-  | _ => true
-
 /-- Whether `e` can name a type at all. -/
 def canName : Expr → Bool
   | .name .. => true
@@ -382,7 +377,7 @@ def left (c : Cx) (reads : Bool) : Expr → (value : Step) → Step
   | .postfix l base ls, _ => (match base with
       | .name b x =>
         let behind (n : UInt32) (ls : List Link) (links : Base → Step) : Step :=
-          (if ls.any isCall then Read.step c n none ls else Place.step c { node := n } ls reads)
+          (if ls.any Place.isCall then Read.step c n none ls else Place.step c { node := n } ls reads)
             ≫ c.see n ≫ links ⟨n, true, none, false⟩
         let named := Read.name c b.id x (ls matches .call .. :: _) ≫ behind b.id ls fun b => leftLinks c reads b ls
         match x, ls with
@@ -391,7 +386,7 @@ def left (c : Cx) (reads : Bool) : Expr → (value : Step) → Step
         | _, _ => named
       | .self b => match ls with
         | .member l (some x) :: ls =>
-          (if ls.any isCall then ofSelf c b.id l.id x.name ls
+          (if ls.any Place.isCall then ofSelf c b.id l.id x.name ls
             else Step.means l.id (if c.site.self then member c.site l.id c.view x.name else .refuse .noSelf (c.at_ b.id))
               ≫ Place.step c { node := l.id } ls reads)
             ≫ leftLinks c reads ⟨l.id, true, none, false⟩ ls
@@ -408,12 +403,12 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → (m : Option Typ
     let g : Place.Seg := { node := l.id, on := some b.node }
     (match x with
       | some x => Read.member c l.id b.node b.thing x.name
-        ≫ (if ls.any isCall then Read.step c l.id (some b.node) ls else Place.step c g ls reads)
+        ≫ (if ls.any Place.isCall then Read.step c l.id (some b.node) ls else Place.step c g ls reads)
         ≫ (if ls.isEmpty && !reads then .stay else c.see l.id (some b.node))
       | none => c.hole l.id) ≫ leftLinks c reads ⟨l.id, true, some b.node, false⟩ ls (x.map (·.name))
   | .subscript l e :: ls, _ =>
     let element (c : Cx) : Step :=
-      if ls.any isCall then expr c e ≫ Operator.subscript c l.id b.node e.id
+      if ls.any Place.isCall then expr c e ≫ Operator.subscript c l.id b.node e.id
       else Place.indexed c l.id b.node ≫ c.valueFor e.id (Place.key l.id) (expr c e) ≫ Place.item l.id e.id
     (if b.thing then Brackets.step c l.id b.node [.ofArg Front.Word.preload e] element else .means l.id (pure .value) ≫ element c)
       ≫ (if ls.isEmpty then .stay else c.see l.id (some b.node))

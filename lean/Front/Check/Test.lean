@@ -3,6 +3,7 @@ import Front.Check.Written
 import Front.Check.Conv
 import Front.Check.Read
 import Front.Check.Common
+import Front.Check.Operator
 import Front.Check.Constant
 
 /-

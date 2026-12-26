@@ -1,3 +1,4 @@
+import Front.Decls
 import Front.Check.Entry
 import Front.Check.Shape
 import Types.Dec.Order
