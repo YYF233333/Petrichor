@@ -75,7 +75,6 @@ value.native_option
 value.decode
 array.of
 array.rest
-array.filtered
 packed.from_array
 func.method.engine.Class.m
 func.from_callable

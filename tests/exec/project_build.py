@@ -375,6 +375,9 @@ def pressure():
             **stats,
             **{p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/paths").glob("circle.*")},
         }, ["resources.pet"], ["true", "9", "9", "true"], (("LoadCycle", "circle.pet", 5), ("ResourceType", "resources.pet", 15)), engine=True),
+        # A literal class filter gives writable MeshInstance3D elements, even though the
+        # engine labels its array Node (§6.2).
+        "filter": Program({"filter.pet": (HERE / "filter.pet").read_text(encoding="utf-8")}, ["filter.pet"], ["2 2"], engine=True),
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room"], engine=True),
