@@ -254,7 +254,8 @@ struct SceneFacts::Data {
 		}
 		std::optional<wire::ClassRef> at = p_node.script;
 		// Classes that extend each other in a circle have an error of their own.
-		for (std::vector<wire::ClassRef> seen; at; seen.push_back(*at)) {
+		std::vector<wire::ClassRef> seen;
+		while (at) {
 			const wire::ClassRef::Script *script = at->if_is<wire::ClassRef::Script>();
 			if (*at == p_class) {
 				return Runs::Yes;
@@ -262,12 +263,11 @@ struct SceneFacts::Data {
 			if (!script || std::find(seen.begin(), seen.end(), *at) != seen.end()) {
 				return Runs::No;
 			}
-			const wire::ClassRef from = *at;
+			seen.push_back(*at);
 			at = above(script->decl, p_items, r_missing);
 			if (!at) {
 				return Runs::Unknown;
 			}
-			seen.push_back(from);
 		}
 		return Runs::No;
 	}
