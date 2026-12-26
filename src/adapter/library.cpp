@@ -23,7 +23,7 @@ std::shared_ptr<const exec::Class> script_class(const Type &p_type) {
 
 // The object takes the binding that it has now (spec §6.1.1).
 bool lend_reference(const Type &p_class, uint64_t p_object, Slot *r_slots) {
-	const PetInstance *instance = PetInstance::of(p_object);
+	const auto instance = PetInstance::of(p_object);
 	if (!instance || !instance->script->cls->derives(p_class)) {
 		return false;
 	}

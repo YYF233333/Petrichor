@@ -195,7 +195,7 @@ bool Runtime::check_sigma(const exec::Image &p_image, std::string &r_error) {
 // A binding is of one class for as long as it holds: another script on the object is another one.
 exec::ClassOf Runtime::class_of() const {
 	return [](const exec::BindingRef &p_reference) -> const exec::Class * {
-		const PetInstance *instance = PetInstance::bound(p_reference.binding);
+		const auto instance = PetInstance::bound(p_reference.binding);
 		return instance ? instance->script->cls : nullptr;
 	};
 }
@@ -209,21 +209,16 @@ struct MemberSite {
 	const exec::Member *member;
 };
 
-Slot *cell_of(const MemberSite &p_site, const Slot *p_reference) {
-	PetInstance *instance = PetInstance::bound(p_reference[1]);
-	return instance && instance->script->cls->extends(*p_site.cls) ? instance->members.get() + p_site.member->offset : nullptr;
-}
-
 bool load_member(exec::Thread &, void *p_site, const Slot *p_key, Slot *r_out) {
 	const MemberSite &site = *static_cast<const MemberSite *>(p_site);
-	const Slot *cell = cell_of(site, p_key);
-	return cell && site.member->layout.read(cell, r_out);
+	const auto instance = PetInstance::bound(p_key[1]);
+	return instance && instance->script->cls->extends(*site.cls) && site.member->layout.read(instance->members.get() + site.member->offset, r_out);
 }
 
 bool swap_member(exec::Thread &, void *p_site, const Slot *p_key, const Slot *p_new, Slot *r_out) {
 	const MemberSite &site = *static_cast<const MemberSite *>(p_site);
-	Slot *cell = cell_of(site, p_key);
-	return cell && site.member->layout.swap(cell, p_new, r_out);
+	const auto instance = PetInstance::bound(p_key[1]);
+	return instance && instance->script->cls->extends(*site.cls) && site.member->layout.swap(instance->members.get() + site.member->offset, p_new, r_out);
 }
 
 bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
@@ -514,7 +509,7 @@ uint32_t Runtime::fail(exec::Thread &p_thread, void *p_kind, const Slot *p_args,
 }
 
 uint32_t Runtime::object_new(exec::Thread &, void *p_class, const Slot *, Slot *r_payload) {
-	const PetInstance *instance = PetScript::make(*static_cast<const exec::Class *>(p_class));
+	const auto instance = PetScript::make(*static_cast<const exec::Class *>(p_class));
 	if (!instance) {
 		r_payload[0] = make_fault("NullFromEngine");
 		return 1;

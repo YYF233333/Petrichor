@@ -132,7 +132,7 @@ public:
 	// anything has set its members (object.new), with one hold if it is
 	// RefCounted. Another one goes with the run that asks for it if that ends with an error,
 	// unless object.deliver has handed it over. Null where the engine makes none.
-	static const PetInstance *make(const exec::Class &p_class);
+	static std::shared_ptr<const PetInstance> make(const exec::Class &p_class);
 	~PetScript();
 	// An object of the base class with this script, as GDScript's new(). It takes the arguments
 	// of `_init`.
@@ -187,9 +187,7 @@ public:
 
 // The binding of a PetScript to an object: the instance's members, until the
 // binding ends (spec §4.2.2 第 2 点). A reference of the script's class
-// carries the binding's handle (spec §8.2.2): the index of its entry in the
-// table of bindings, then the entry's generation, which moves on when the
-// binding ends, so that no handle of an ended binding finds a later one.
+// carries the binding's handle (spec §8.2.2). Each attachment gets a fresh one.
 // The handle 0 finds none, now or later. A reference has it that is read from an
 // engine's container after its object is gone: the container kept the object
 // alone, so that the binding it had is no longer known (spec §6.1.2 第 2 点).
@@ -211,14 +209,13 @@ struct PetInstance {
 	// The members that must have a value and have none.
 	std::vector<const exec::Member *> lacking() const;
 
-	// The object's binding to a PetScript while it holds, or null.
-	static PetInstance *of(uint64_t p_object);
-	// The binding of a handle while it holds, or null.
-	static PetInstance *bound(uint64_t p_binding);
-	// A handle for the instance's new binding, or 0 where the table is full.
-	static uint64_t bind(PetInstance *p_instance);
-	// Ends the binding: its handle finds nothing from then on.
-	static void unbind(uint64_t p_binding);
+	// The association ends at unbind. A lookup already in progress keeps the
+	// instance storage through the access, without holding the host object.
+	static std::shared_ptr<PetInstance> of(uint64_t p_object);
+	static std::shared_ptr<PetInstance> bound(uint64_t p_binding);
+	static bool bind(const std::shared_ptr<PetInstance> &p_instance);
+	static std::shared_ptr<PetInstance> unbind(uint64_t p_binding);
+	~PetInstance();
 };
 
 class PetLoader : public godot::ResourceFormatLoader {
