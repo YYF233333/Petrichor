@@ -1,4 +1,4 @@
-import Front.Check.Program.Body.Iterate
+import Front.Check.Program.Body.Match
 import Front.Check.Program.Project.Statics
 import Front.Check.Program.Uses
 
@@ -228,10 +228,34 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     let (ss, _) ← block c b
     let loop ← Iterate.loop c l.id x e ss
     return ([loop], behindAll c.found [loop])
-  | .match_ l .. => noCode "`match`" (c.at_ l.id)
+  | .match_ _ e (.present _ bs) => do
+    let (run, v, found) ← worked c e
+    let x ← fresh v.type
+    let branches ← matchArms { c with found } (.var x v.type) bs
+    let s := Stm.match_ x v branches
+    return (run ++ [s], behindAll found [s])
+  | .match_ l _ (.missing _) => lost c l.id
   | .assert l .. => noCode "`assert`" (c.at_ l.id)
   | .breakpoint l => noCode "`breakpoint`" (c.at_ l.id)
   | .var l none .. | .const l none .. | .skipped l | .hole l _ => lost c l.id
+
+/-- A guard's tests run after its alternative's bindings are in scope.
+Both the bindings and any new views go away on the way to the next arm. -/
+def matchArms (c : At) (v : Exp) : List MatchBranch → Making (List (MatchArm Stm))
+  | [] => return []
+  | .mk l ps guard b :: bs => do
+    let trials ← Match.trials c v ps
+    let full := (← known l.id) == some true
+    let arm : MatchArm Stm := { trials, full, body := [] }
+    let (arm, onYes) ← match guard with
+      | none => pure (arm, c.found)
+      | some e => do
+        let (binds, views) ← findings { c with found := [] } l.id (← asksOf c e)
+        let (w, cond) ← tried { c with found := views ++ c.found } e
+        pure ({ arm with setup := binds ++ w.code, guard := some (cond, ← known e.id), views := views.reverse.map (·.kept) }, w.yes)
+    let (body, _) ← block { c with found := onYes } b
+    let rest ← matchArms c v bs
+    return { arm with body := if arm.off then [] else body } :: (if full then [] else rest)
 
 /-- Each condition is evaluated only where none before it has held. `last` runs if none does. -/
 def ifs (last : At → Making (List Stm × List Found)) (c : At) : List IfBranch → Making (List Stm × List Found)
@@ -276,7 +300,14 @@ def Stm.holds : Stm → Bool
   | .block ss | .scope ss => holdsEach ss
   | .if_ e _ a b => e.type == .builtin .bool && Exp.holds e && holdsEach a && holdsEach b
   | .while_ e _ b => e.type == .builtin .bool && Exp.holds e && holdsEach b
+  | .match_ _ e bs => Exp.holds e && holdsArms bs
   | .break_ | .continue_ | .return_ none => true
+
+def holdsArms : List (MatchArm Stm) → Bool
+  | [] => true
+  | a :: as =>
+    a.trials.all Match.holds && a.guard.all (fun (e, _) => e.type == .builtin .bool && Exp.holds e) &&
+      holdsEach a.setup && holdsEach a.body && holdsArms as
 
 def holdsEach : List Stm → Bool
   | [] => true

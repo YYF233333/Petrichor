@@ -203,6 +203,13 @@ def givens : List Given → M Unit
 
 end
 
+/-- A failed test skips the rest of the attempt. All steps only read,
+though a getter or equality operation may itself run user code. -/
+def trial : Trial → M Unit
+  | [] => pure ()
+  | .bind _ e _ :: ts => do exp e; trial ts
+  | .test e :: ts => do exp e; onSome false (trial ts)
+
 mutual
 
 /-- What it gives says where the code goes on. The state is then of no use. -/
@@ -217,6 +224,7 @@ def stm : Stm → M After
     goOn s
     let b ← if known == some true then pure {} else onSome (known == some false || endsLoop yes) (stms no)
     return a.join b
+  | .match_ _ e bs => do exp e; arms bs
   | .while_ c known ss => do
     if known == some false then
       exp c
@@ -240,6 +248,20 @@ def stm : Stm → M After
   | .return_ e => do
     if let some e := e then exp e
     return {}
+
+def arms : List (MatchArm Stm) → M After
+  | [] => return { next := some (← state) }
+  | a :: as => do
+    for (ts, i) in a.trials.zipIdx do onSome (i == 0) (trial ts)
+    let on ← onSome a.full do
+      discard (stms a.setup)
+      if let some (g, _) := a.guard then exp g
+      let before ← state
+      let yes ← if a.off then pure {} else stms a.body
+      goOn before
+      pure yes
+    if a.full then return on
+    return on.join (← onSome false (arms as))
 
 def stms : List Stm → M After
   | [] => return { next := some (← state) }
