@@ -62,6 +62,8 @@ inductive Target where
   | super (owner d : DeclId)
   /-- The static function `d` itself, once its class has been set up: `C.m()`, and `super.m()`. -/
   | static (owner d : DeclId)
+  /-- The expression for an omitted field. It sees no receiver and counts one layer (§4.1.3). -/
+  | initial (d : DeclId)
   /-- The nearest static function from the class on that the object really is of, which is found by its binding, behind the
   arguments: `x.m()`, and `m()` in the code of an object. Then the class that declares it is set up. It gets no object
   (§2.6.3 point 2). -/
@@ -386,7 +388,13 @@ structure Numbered where
   cases : List (String × Int64)
 
 /-- The declaration order is also the order of the arguments to Core-E's `make`. -/
-abbrev Fields := List (String × Ty)
+structure ValueField where
+  decl : DeclId
+  name : String
+  type : Ty
+  written : Bool
+
+abbrev Fields := List ValueField
 
 inductive Layout where
   | record (fields : Fields)
@@ -394,8 +402,13 @@ inductive Layout where
 
 structure DataType where
   type : Ty
-  name : String
+  name : TypeName
   layout : Layout
+
+def DataType.initials (v : DataType) : Fields :=
+  match v.layout with
+  | .record fs => fs.filter (·.written)
+  | .sum _ => []
 
 /-- A class or an interface of a script. -/
 structure Class where
@@ -461,16 +474,19 @@ inductive ClassItem where
   | field (m : Member) (static : Bool)
   | func (f : Func)
   | property (p : Asked)
+  | part (f : ValueField)
 
 def ClassItem.name : ClassItem → String
   | .field m _ => m.name
   | .func f => f.name
   | .property p => p.name
+  | .part f => f.name
 
 def ClassItem.static : ClassItem → Bool
   | .field _ s => s
   | .func f => f.kind == .static || f.kind == .staticInit
   | .property _ => false
+  | .part _ => true
 
 /-- The classes and interfaces of all scripts whose text could be read. -/
 structure Classes where

@@ -39,12 +39,6 @@ def inlineConstant? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
     let ready ← (← Builtin.Host.make (Γ := []) t v).as t
     return .op at_ { form := ready } []
 
-/-- Evaluate arguments in source order. Only their uses in `make` are in declaration order. -/
-def assemble {Γ : List Ty} (type : Ty) (tag : String) (fields : List ((t : Ty) × Form Γ t)) : Form Γ type :=
-  let args := fields.foldr (init := (⟨[], .nil⟩ : (ts : List Ty) × Forms Γ ts))
-    fun ⟨t, f⟩ ⟨ts, fs⟩ => ⟨t :: ts, .cons f fs⟩
-  .row ⟨.str `make tag⟩ args.2
-
 def field (s : DeclId) (x : String) (t : Ty) : Form [.struct_ s []] t :=
   Builtin.of1 ⟨.str `field x⟩ (.arg 0)
 
@@ -409,16 +403,16 @@ def created (n : UInt32) (k : Callee) (d : DeclId) (args : List Passed) : Judge 
   filled_5_1_2_2 (c.at_ n) d (sets.filterMap fun | .mk _ (.member field) _ => some field.decl | _ => none)
   value n k.result (.new (c.at_ n) d es sets k.result.ty)
 
-def constructed (n : UInt32) (k : Callee) (tag : Option NameId) (args : List Passed) : Judge St Worked := do
-  let some es := args.mapM (·.value.exp?) | lost c n
-  let Γ := es.map Exp.type
-  let fs ← (k.fields.zip k.params).mapM fun ((x, _), t) => do
-    let some i := args.findIdx? (·.name.any (·.1 == x)) | noCode "a field default" (c.at_ n)
-    let some f := operand? Γ i t.ty | lost c n
-    return (⟨t.ty, f⟩ : (t : Ty) × Form Γ t)
+def constructed (n : UInt32) (k : Callee) (fields : List DeclId) (tag : Option NameId)
+    (args : List Passed) : Judge St Worked := do
+  let names := (k.fields.map (·.1)).zip fields
+  let some given := args.mapM fun a => do
+    let (x, _) ← a.name
+    return (← names.lookup x, ← a.value.exp?) | lost c n
   let tag ← match tag with | some x => Judge.fact (.text x) | none => pure ""
-  let op : Op := { form := assemble k.result.ty tag fs, handsOver := true }
-  value n k.result (.op (c.at_ n) op es)
+  let layout := fields.zip (k.params.map (·.ty))
+  let some e := construct (c.at_ n) k.result.ty tag layout given | lost c n
+  value n k.result e
 
 /-- `w`, the call at `n` of a method that changes its first operand in place. If a property gives a copy for that, the property
 gets it back (§4.3.2 point 3). -/
@@ -455,7 +449,7 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   let k ← look (.callee n)
   let at_ := c.at_ n
   if let .create x := k.target then return ← created c n k x args
-  if let .build _ tag := k.target then return ← constructed c n k tag args
+  if let .build fields tag := k.target then return ← constructed c n k fields tag args
   if args.any (·.name.isSome) then noCode "an argument with a name" at_
   let args := args.map (·.value)
   let calls (to : Target) : Judge St Worked := do
