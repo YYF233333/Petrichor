@@ -175,7 +175,7 @@ def method (t : Builtin) (name : String) (f : HostFunc) : Option Entry :=
     (fun u => if f.static || u = .builtin t then some [] else none) (named t name)
 
 /-- The method `e` of a `t` on a `self`, which `as_` makes one. -/
-def onSeen (self t : Ty) (as_ : Row [self] t) (e : Option Entry) : Option Entry :=
+def onView (self t : Ty) (as_ : {Γ : List Ty} → Form Γ self → Form Γ t) (e : Option Entry) : Option Entry :=
   e.map fun e =>
     { e with
       known := fun u => if u = self then some [] else none
@@ -183,8 +183,11 @@ def onSeen (self t : Ty) (as_ : Row [self] t) (e : Option Entry) : Option Entry 
       form := fun ts given => (e.form ts given).bind fun g =>
         if h : e.receiver ts = [t] then
           have g : Form ([t] ++ spread e.rest (e.params ts) given) (e.result ts) := h ▸ g
-          some (.on (.cons (of1 as_ (.arg 0)) (operands [self] _)) g)
+          some (.on (.cons (as_ (.arg 0)) (operands [self] _)) g)
         else none }
+
+def onSeen (self t : Ty) (as_ : Row [self] t) : Option Entry → Option Entry :=
+  onView self t (fun x => of1 as_ x)
 
 /-- A method of the engine on a container with item types, `self`, which goes to it as the bare
 one of the type `t`: `xs.is_typed()`. For those that the language does not list (§3.5.2

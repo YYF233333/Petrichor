@@ -257,6 +257,14 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
         -- An enum's name can be its table too, whose methods are not its own.
         if let .type t ← look (.thing on) then if Builtin.hasStatic t x then return ← ofType t x
         let t ← look (.type on)
+        -- A binding retains just the signature shared by all incoming paths (§3.7.1).
+        if t == .builtin .bareCallable && (x == Front.Word.call || x == Front.Word.callv) then
+          if let some f := (← look (.trace on)).sig then
+            let es := (Builtin.methods f.ty x).filterMap fun e =>
+              Builtin.Host.onView (.builtin .bareCallable) f.ty
+                (fun a => Builtin.promised "CastFailed" (Builtin.of1 (Library.func_from_callable f.ty) a)) (some e)
+            if es.isEmpty then missing c n "calls through a known signature"
+            else return ← method es t x none
         if t matches .func .. then if x == Front.Word.bind then
           return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
         if let .packedScene u := t then if x == Front.Word.instantiate then
