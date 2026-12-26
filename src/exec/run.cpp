@@ -568,9 +568,13 @@ bool Image::call_pres_hold(Thread &p_thread) const {
 // preconditions on the store, before the task's frame counts; where they fail
 // it takes the park's deep arm (spec §8.2.3 第 5 点), which only a program
 // that no checker admitted lacks.
-Outcome Task::resume(Thread &p_thread, const Slot *p_value) {
+Outcome Task::resume(Thread &p_thread, const Slot *p_value, bool *r_received) {
 	const uint32_t *at = park;
-	if (!held->call_pres_hold(p_thread)) {
+	const bool enters = held->call_pres_hold(p_thread);
+	if (r_received) {
+		*r_received = enters;
+	}
+	if (!enters) {
 		if (at[8] == NO_SLOT) {
 			park = nullptr;
 			Outcome out;

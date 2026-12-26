@@ -199,7 +199,7 @@ int64_t PetExecTest::depth() {
 }
 
 bool PetExecTest::finds_binding(int64_t p_handle) {
-	return PetInstance::bound(uint64_t(p_handle)) != nullptr;
+	return PetInstance::live(uint64_t(p_handle));
 }
 
 void PetExecTest::record_stack(bool p_record) {

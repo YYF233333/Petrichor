@@ -57,7 +57,7 @@ public:
 	}
 	bool is_valid() const override {
 		const auto *receiver = exec::receiver_of(function);
-		return !receiver || PetInstance::bound(receiver->binding);
+		return !receiver || PetInstance::live(receiver->binding);
 	}
 	int get_argument_count(bool &r_is_valid) const override {
 		r_is_valid = is_valid();

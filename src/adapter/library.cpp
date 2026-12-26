@@ -33,7 +33,7 @@ bool lend_reference(const Type &p_class, uint64_t p_object, Slot *r_slots) {
 }
 
 bool binding_holds(uint64_t p_binding) {
-	return PetInstance::bound(p_binding) != nullptr;
+	return PetInstance::live(p_binding);
 }
 
 // An array of a script's objects is typed with their engine class and the

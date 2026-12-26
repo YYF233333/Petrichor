@@ -222,7 +222,9 @@ struct PetInstance {
 	static std::shared_ptr<PetInstance> of(uint64_t p_object);
 	static std::shared_ptr<PetInstance> bound(uint64_t p_binding);
 	static bool bind(const std::shared_ptr<PetInstance> &p_instance);
-	static std::shared_ptr<PetInstance> unbind(uint64_t p_binding);
+	static bool live(uint64_t p_binding);
+	static void unbind(uint64_t p_binding);
+	static bool drain_members();
 	~PetInstance();
 };
 

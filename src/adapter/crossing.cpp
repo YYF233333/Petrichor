@@ -59,7 +59,7 @@ bool give_object(const TypeRecord &, const Slot *p_slots, Variant &r_value) {
 
 // The object goes out only while the binding holds (spec §6.1.1).
 bool give_binding(const TypeRecord &, const Slot *p_slots, Variant &r_value) {
-	const bool holds = !p_slots[0] || PetInstance::bound(p_slots[1]);
+	const bool holds = !p_slots[0] || PetInstance::live(p_slots[1]);
 	r_value = holds && p_slots[0] ? Variant(object_of(p_slots[0])) : Variant();
 	return holds;
 }
