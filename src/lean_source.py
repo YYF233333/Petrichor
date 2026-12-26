@@ -29,7 +29,9 @@ _INTERPOLATES = re.compile(
 _START = re.compile(rf"\s*(?P<module>module{_END}\s*)?(?:prelude{_END})?")
 _IMPORT = re.compile(rf"\s*(?:public{_END}\s*)?(?:meta{_END}\s*)?import{_END}\s*(?:all{_END}\s*)?({NAME})(?=\s|\Z)")
 _UNREAD = re.compile(rf"\s*(?:(?:public|meta)\s+)*import{_END}[^\n]*")
-_COMMAND = re.compile(rf"(?P<said>{MODIFIERS})(?P<word>section|namespace|mutual|end|abbrev|def|inductive|structure|theorem|instance|class|opaque|axiom|example){_END}|{NAME}|\S")
+_COMMAND = re.compile(rf"(?<![.`])(?P<in>in{_END}\s*)?(?P<said>{MODIFIERS})(?P<word>section|namespace|mutual|end|abbrev|def|inductive|structure|theorem|instance|class|opaque|axiom|example){_END}|{NAME}|\S")
+_LABEL = re.compile(rf"\s+(?<!\n)({NAME})")
+_IN = re.compile(rf"\s+in{_END}")
 
 
 def plain(text):
@@ -126,18 +128,34 @@ class Declaration(typing.NamedTuple):
 def declarations(text):
     """Each `abbrev`, `def`, `inductive` and `structure` of a text that `plain` gave. In a `module` the ones without `public`
     outside a `public section` are private (Lean v4.34.1, src/Lean/Elab/DeclModifiers.lean:83-87)."""
-    scopes = [not _START.match(text)["module"]]
-    found = []
-    commands = [command for command in _COMMAND.finditer(text) if command["word"]]
+    scopes, lent, mutual = [not _START.match(text)["module"]], None, False
+    found, commands, depth = [], [], 0
+    for token in _COMMAND.finditer(text):
+        if token["word"] and not depth:
+            commands.append(token)
+        depth += (token[0] in "([{⟨") - (token[0] in ")]}⟩")
+        if depth < 0:
+            raise ValueError(f"line {text.count(chr(10), 0, token.start()) + 1}: `{token[0]}` closes nothing")
     for command, below in zip(commands, [*(c.start() for c in commands[1:]), len(text)]):
         word, at = command["word"], command.start("word")
         number = text.count("\n", 0, at) + 1
         said = re.sub(ATTRIBUTES, " ", command["said"]).split()
-        public = scopes[-1] or "public" in said
-        name = re.compile(rf"\s*({NAME})").match(text, command.end())
-        size = len(re.findall(_PART, name[1])) if name else 1
+        if not command["in"] and not mutual:
+            lent = None
+        public = scopes[-1] or "public" in said or bool(lent)
+        label = _LABEL.match(text, command.end())
+        size = len(re.findall(_PART, label[1])) if label else 1
+        single = word == "section" and _IN.match(text, command.end())
+        if command["in"] and word in ("section", "namespace", "end") and not (single and lent is None):
+            raise ValueError(f"line {number}: src/lean_source.py cannot read `in {word}`")
         if word == "mutual":
+            mutual = True
+        elif word == "end" and mutual:
+            mutual = False
+        elif single:
+            # Lean leaves a section open behind it (v4.34.1, src/Lean/Elab/BuiltinCommand.lean:529-534).
             scopes.append(scopes[-1])
+            lent = public
         elif word in ("section", "namespace"):
             scopes += [public] * size
         elif word == "end":
