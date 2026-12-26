@@ -4,6 +4,7 @@
 #include "adapter/engine.h"
 #include "adapter/exec_test.h"
 #include "adapter/pet_script.h"
+#include "adapter/signal.h"
 #include "adapter/statics.h"
 #include "exec/function.h"
 #include "exec/sigma.h"
@@ -393,6 +394,9 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	const std::string name = p_image.str(r.name);
 	if (library::has_row(name)) {
 		return library::bind_request(p_image, p_request, p_types, r_fn, r_error);
+	}
+	if (starts_with(name, "signal.")) {
+		return bind_signal(p_image, p_request, p_types, r_fn, r_error);
 	}
 	if (starts_with(name, "engine.") || is_engine_row(name)) {
 		return bind_engine(p_image, p_request, r_fn, r_error);
@@ -985,6 +989,55 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 		given.drop(given, out.values.data());
 	}
 	return result;
+}
+
+void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, const Variant **p_args, int p_count) {
+	const exec::BindingRef *receiver = exec::receiver_of(p_function);
+	const auto live = [receiver] { return !receiver || PetInstance::bound(receiver->binding); };
+	if (!live()) {
+		return;
+	}
+	const exec::EntryRef entry = exec::function_of(p_function).target;
+	const auto keep = entry.image->hold();
+	const exec::EntryInfo &info = entry.info();
+	exec::Thread &thread = exec::this_thread();
+	const Lending lending(thread, receiver ? receiver->object_id : 0);
+	const Ctx ctx = Ctx::sync(next_sync++);
+	const auto &layout = *info.params.front();
+	std::vector<Slot> slots(layout.width);
+	ctx.write(layout, slots.data());
+	// The delivered signature has no parameters or one, even when the
+	// method takes a wider type. The final type argument describes its result.
+	if (size_t(p_count) + 1 != p_signature.args.size() || (p_count && !to_slots(*p_signature.args[0], *p_args[0], slots))) {
+		report("CallArgs", info.name);
+		return;
+	}
+	if (!live() || thread.depth >= MAX_DEPTH) {
+		if (thread.depth >= MAX_DEPTH) {
+			report("CallDepth", info.name);
+		}
+		if (p_count && p_signature.args[0]->drop) {
+			p_signature.args[0]->drop(*p_signature.args[0], slots.data() + layout.width);
+		}
+		return;
+	}
+	const Constructions objects;
+	exec::Outcome out;
+	{
+		const Entered in(ctx);
+		out = exec::run_function(thread, p_function, slots.data());
+	}
+	if (out.status == exec::Outcome::STUCK) {
+		report_stuck(info.name);
+	} else if (out.exit == k::ExitKind::FAULT) {
+		report(out, info.name);
+	}
+	finish(*entry.image, out);
+	const bool failed = out.status != exec::Outcome::DONE || out.exit != k::ExitKind::OK;
+	if (!failed && !info.outputs.empty() && info.outputs[0]->drop) {
+		info.outputs[0]->drop(*info.outputs[0], out.values.data());
+	}
+	objects.finish(failed);
 }
 
 // Values ---------------------------------------------------------------------------

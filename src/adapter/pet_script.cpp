@@ -60,20 +60,29 @@ void free_object(uint64_t p_object) {
 	}
 }
 
-// Without an instance the entry is one that takes none.
-void call(PetInstance *p_instance, exec::EntryRef p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error, bool *r_failed = nullptr) {
-	const size_t before = begun.size();
-	bool failed = false;
-	r_return = Runtime::get().call(p_entry, p_instance, p_args, p_count, r_error, &failed);
-	// An error between object.new and object.deliver leaves the object to nobody (spec §5.1.2
-	// 第 2 点).
+} // namespace
+
+Constructions::Constructions() :
+		before(begun.size()) {}
+
+void Constructions::finish(bool p_failed) const {
 	while (begun.size() > before) {
 		const uint64_t left = begun.back();
 		begun.pop_back();
-		if (failed) {
+		if (p_failed) {
 			free_object(left);
 		}
 	}
+}
+
+namespace {
+
+// Without an instance the entry is one that takes none.
+void call(PetInstance *p_instance, exec::EntryRef p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error, bool *r_failed = nullptr) {
+	const Constructions objects;
+	bool failed = false;
+	r_return = Runtime::get().call(p_entry, p_instance, p_args, p_count, r_error, &failed);
+	objects.finish(failed);
 	if (r_failed) {
 		*r_failed = failed;
 	}

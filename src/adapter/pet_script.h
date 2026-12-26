@@ -36,6 +36,14 @@ namespace petrichor {
 
 struct PetInstance;
 
+// A new independent host entry can abandon objects between object.new and
+// object.deliver. Its cleanup must leave any outer construction alone.
+struct Constructions {
+	size_t before;
+	Constructions();
+	void finish(bool p_failed) const;
+};
+
 // What the engine finds by a name (spec §6.3.1), as the program publishes it. All that it
 // calls, reads, writes, asks for and lists comes from the tables of these two.
 
