@@ -308,6 +308,7 @@ def stm (types : List Var) : Stm → Locals → M Part
     let v ← exp env e
     let steps ← standing at_ (write env to e.type v)
     return .goes (.seq (enclosed (steps (.values [])))) env
+  | .scope body, env => do (← stms types body env).block env (← changedBy types env body)
   | .block body, env => do (← parts types body env).block env (← changedBy types env body)
   | .if_ c known yes no, env => do
     let cond ← kept env c

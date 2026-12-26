@@ -45,16 +45,30 @@ where
     if k.least > 1 || (k.param 0).map TyN.ty != some wants then none_ .loop
     return k
 
-/-- What the loop variable receives, before any conversion (§3.7.3). -/
-def item (c : Cx) (e : UInt32) (t : View) : Judge St View := do
+/-- Each index refers to the current array, including items appended by the body. -/
+def array (t : Ty) : IterSource :=
+  .indexed (box := .array t) (elem := t) (Builtin.of1 (Library.array_size t) (.arg 0))
+    (Builtin.indexArray t).read
+
+/-- What the loop variable receives before any conversion (§3.7.3). -/
+def item (c : Cx) (e : UInt32) (t : View) : Judge St Iteration := do
   match t with
-  | .dict k _ => return k
-  | .array t => return t
-  | .builtin .bareDict | .builtin .bareArray => return .variant
-  | .builtin .int | .builtin .string => return t
-  | .builtin b => if let some e := b.elem? then return .builtin e
+  | .dict k v => return { type := k, source := .keys k.ty v.ty }
+  | .array t => return { type := t, source := array t.ty }
+  | .builtin .bareDict => return { type := .variant, source := .untypedKeys }
+  | .builtin .bareArray =>
+    let size : Form [.builtin .bareArray] Builtin.int :=
+      Builtin.of1 (Library.array_size .variant) (Builtin.of1 Builtin.asArray (.arg 0))
+    return { type := .variant, source := .indexed size Builtin.indexBare.read }
+  | .builtin .int => return { type := t, source := .count }
+  | .builtin .string =>
+    let size : Form [Builtin.string] Builtin.int := Builtin.of1 Library.text_length (.arg 0)
+    return { type := t, source := .indexed size (Builtin.of2 Library.text_at (.arg 0) (.arg 1)) }
+  | .builtin b => if let some a := b.elem? then
+      let size : Form [.builtin b] Builtin.int := Builtin.of1 (Library.packed_size (.builtin b)) (.arg 0)
+      return { type := .builtin a, source := .indexed size (Builtin.indexPacked b a).read }
   | .param _ => Check.unwritten "flow" (c.at_ e)
-  | .cls .. | .iface .. => return ← own c e t
+  | .cls .. | .iface .. => return { type := ← own c e t, source := .custom }
   | _ => pure ()
   .refuse (.notIterable t.ty) (c.at_ e)
 
@@ -65,35 +79,35 @@ def wrong (S T : Ty) (d : Diag) : Diag := if ["not_testable", "bad_target"].cont
 def _root_.Out.Judge.told {α : Type} (f : Diag → Diag) (j : Judge St α) : Judge St α where
   run v s := let r := j.run v s; (r.1, r.2.map f)
 /-- `at_` is the type that is written. -/
-def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St Unit := do
-  if (← convert { at_ := c.at_ at_, Δ := c.Δ, is := S.ty, wants := T.ty } S.ty T.ty).isSome then return
-  if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return
+def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St ItemStep := do
+  if let some h ← convert { at_ := c.at_ at_, Δ := c.Δ, is := S.ty, wants := T.ty } S.ty T.ty then return .convert h
+  if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return .test
   if T matches .option _ then Check.unwritten "flow" (c.at_ at_)
   let (_, u) := S.under
   let some _ ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Probe))).told (wrong S.ty T.ty)
     | .stop (.here (c.at_ at_))
+  return .test
 
 /-- With an annotation each element of a literal is checked separately (§3.7.3).
 Those without an implicit conversion must admit a test when the loop reaches them. -/
-def checkItems (c : Cx) (t : View) : List Shape → Judge St Unit
-  | [] => pure ()
+def checkItems (c : Cx) (t : View) : (ss : List Shape) → Judge St (Option (BuildAll ss t.ty))
+  | [] => pure (some .nil)
   | s :: ss => do
-    let one : Judge St Unit := do
-      if ← Choice.fits c.Δ s t.ty then
-        let _ ← fit c.where_ s t.ty
-      else
-        let u := (← together c.where_ s.at_ [s]).unnamed
-        enter c s.at_ u t
-        let _ ← fit c.where_ s u.ty
-    let _ ← .both one (checkItems c t ss)
+    let one : Judge St (Option (Build s t.ty)) := do
+      if ← Choice.fits c.Δ s t.ty then return some (← fit c.where_ s t.ty)
+      let u := (← together c.where_ s.at_ [s]).unnamed
+      let _ ← enter c s.at_ u t
+      let _ ← fit c.where_ s u.ty
+      return none
+    let (x, xs) ← .both one (checkItems c t ss)
+    return (do return .cons (← x) (← xs) : Option (BuildAll (s :: ss) t.ty))
 
 /-- The annotation, when present, constrains the item. -/
-def variableType (c : Cx) (source : Judge St View) (type : Option (UInt32 × Judge St View)) : Judge St View := do
+def variableType (c : Cx) (source : Judge St Iteration) (type : Option (UInt32 × Judge St View)) : Judge St Iteration := do
   let s ← source
   let some (at_, t) := type | return s
   let t ← t
-  enter c at_ s t
-  return t
+  return { s with type := t, step := ← enter c at_ s.type t }
 
 /-! ## Whether there is an item -/
 
@@ -116,6 +130,8 @@ def some? (c : Cx) (e : Expr) : Judge St (Option Bool) := do
   match ← Test.worthOf c e with
   | .is (.int n) => return some (n > 0)
   | .is (.string s) => return some (!s.isEmpty)
+  | .is (.array _ xs) | .is (.parts _ xs) => return some (!xs.isEmpty)
+  | .is (.dict _ xs) => return some (!xs.isEmpty)
   | .is .later => Check.unwritten "constants" (c.at_ e.id)
   | _ => return none
 
@@ -153,21 +169,23 @@ def someIn (c : Cx) (first : Option Expr) (last : Expr) (step : Option Expr) : J
 end Each
 
 /-- A round introduces a fresh variable of the item type. -/
-def Cx.each (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (item : Judge St View)
+def Cx.each (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (item : Judge St Iteration)
     (count : Judge St (Option Bool)) (xs : List Loop.Assigned) (body : Step) : Step :=
   let after : Way := ⟨n, .after⟩
   let some_ : Way := ⟨n, .yes⟩
   let next : Way := ⟨n, .again⟩
   let round : Way := ⟨n, .no⟩
-  let sure (f : Option Bool → Bool) : Judge St Bool := f <$> count.silent
+  let mark := Step.put count fun r s => s.put n { s.slot n with
+    outcome := r.map fun first => (first != some false, first != some true) }
+  let select := Step.put item fun r s => s.put n { s.slot n with iteration := r }
   let declare := match x with
-    | some (name, block) => Step.declareOpen { name, kind := .loop, node := n, block } (do return (← item, true))
-    | none => Step.report (do let _ ← item)
+    | some (name, block) => Step.declareOpen { name, kind := .loop, node := n, block } (do return ((← look (.iteration n)).type, true))
+    | none => Step.stay
   c.region after <|
-    .report (do let _ ← count)
-    ≫ c.region some_ (.asked some_ after (sure (· != some false)) (sure (· != some true)))
+    mark
+    ≫ c.region some_ (.asked some_ after (Prod.fst <$> look (.outcome n)) (Prod.snd <$> look (.outcome n)))
     ≫ c.loops n round c.inside.depth xs (
-        c.region next (.scope (declare ≫ body) ≫ .leave next)
+        c.region next (.scope (select ≫ declare ≫ body) ≫ .leave next)
         ≫ .asked round ⟨n, .out⟩ (pure true) (pure true))
     ≫ .leave after
 
@@ -180,8 +198,9 @@ def Cx.eachOf (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (type : Opti
       c.each n x (do
         let t ← t
         let .array _ items ← Step.shape e | .stop (.syntax e)
-        Each.checkItems c t items
-        return t) count xs body
+        match ← Each.checkItems c t items with
+        | some bs => return { type := t, source := .literal bs }
+        | none => return { type := t, source := .custom, step := .test }) count xs body
   | _, _ =>
     c.valueFor e (pure none) m ≫
       c.each n x (Each.variableType c (do Each.item c e (← look (.type e))) type) count xs body
@@ -193,6 +212,6 @@ def Cx.eachIn (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (type : Opti
   let int : Judge St (Option View) := pure (some Each.intTy)
   let value : UInt32 × Step → Step := fun (e, m) => c.valueFor e int m
   first.elim .stay value ≫ value last ≫ step.elim .stay value ≫
-    c.each n x (Each.variableType c (pure Each.intTy) type) count xs body
+    c.each n x (Each.variableType c (pure { type := Each.intTy, source := .range }) type) count xs body
 
 end Check

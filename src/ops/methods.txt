@@ -303,8 +303,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | Dictionary[K, V][k] = v -> () | direct dict.set(#0, #1, #2) | ReadOnly ElementType
 4.5.1 | Dictionary[K, V].set(K, V) -> bool | direct dict.set(#0, #1, #2), then true | ReadOnly ElementType
 4.3.2 | Dictionary[K, V][k] op= v -> () | direct dict.lock(#0, #1), direct dict.at with the key it gave, the operator, direct dict.set with it | KeyMissing ElementType ReadOnly
-4.5.1 | Dictionary[K, V].get(K) -> V? | direct dict.get(#0, #1) | ElementType
-4.5.1 | Dictionary[K, V].get(K, V) -> V | case direct dict.get(#0, #1) { Some(x) -> x, None() -> #2 } | ElementType
+4.5.1 | Dictionary[K, V].get(K) -> V? | @dict.value(#0, #1) | ElementType
+4.5.1 | Dictionary[K, V].get(K, V) -> V | case @dict.value(#0, #1) { Some(x) -> x, None() -> #2 } | ElementType
 4.5.1 | Dictionary[K, V].get_or_add(K, V) -> V | direct dict.get_or_put(#0, #1, #2) | ReadOnly ElementType
 4.5.1 | Dictionary[K, V].get_or_add(K) -> V | direct dict.get_or_add(#0, #1) | ReadOnly ElementType
 3.5.2.2 | Dictionary[K, V].size() -> int | @dict.size(#0) | -

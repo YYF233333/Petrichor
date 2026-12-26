@@ -300,6 +300,27 @@ def Got.own : Got → Option View
   | .val t | .waits (.val _ t _) | .made ⟨.val _ t _, _, _⟩ => some t
   | _ => none
 
+/-- How a `for` loop obtains its items. The checker chooses the two operations
+of an indexed source together, and keeps the conversions of a literal. -/
+inductive IterSource where
+  | range
+  | count
+  | indexed {box elem : Ty} (size : Form [box] (.builtin .int)) (read : Form [box, .builtin .int] elem)
+  | keys (k v : Ty)
+  | literal {ss : List Shape} {t : Ty} (items : BuildAll ss t)
+  | custom
+  | untypedKeys
+
+inductive ItemStep where
+  | same
+  | convert {s t : Ty} (how : How s t)
+  | test
+
+structure Iteration where
+  source : IterSource
+  type : View
+  step : ItemStep := .same
+
 /-- What the state is asked for. -/
 inductive Key where
   /-- Of a node: the type of its value, `void` for none. -/
@@ -323,6 +344,7 @@ inductive Key where
   /-- Read and write operations for an indexed assignment. -/
   | element (n : UInt32)
   | absence (n : UInt32)
+  | iteration (n : UInt32)
   /-- Of a name or a member that is a value: the type that it is read as, by what tests have shown of it. It stays
   when the place of the node wants another one (`type`). -/
   | read (n : UInt32)
@@ -366,6 +388,7 @@ abbrev Key.Val : Key → Type
   | .chosen .. => Chosen
   | .element _ => Option Element
   | .absence _ => Option Absence
+  | .iteration _ => Iteration
   | .found _ => Option Read.Found
   | .probe _ => Option Probe
   | .constant _ => Worth
@@ -395,6 +418,7 @@ structure Slot where
   probe  : Known (Option Probe) := unset
   element : Known (Option Element) := .ok none
   absence : Known (Option Absence) := .ok none
+  iteration : Known Iteration := unset
 
 instance : Inhabited Slot := ⟨{}⟩
 
@@ -475,6 +499,7 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .chosen n i => (s.slot n).chosen.getD i unset
   | .element n => (s.slot n).element
   | .absence n => (s.slot n).absence
+  | .iteration n => (s.slot n).iteration
   | .found n => (s.slot n).found
   | .probe n => (s.slot n).probe
   | .read n => (s.slot n).read

@@ -112,6 +112,8 @@ inductive Stm where
   | store (at_ : Out.Place) (to : Cell) (e : Exp)
   /-- What they bind ends with them: the parts of one statement. -/
   | block (body : List Stm)
+  /-- A lexical scope. Each statement ends its own temporaries. -/
+  | scope (body : List Stm)
   /-- `known`: the check has found that the condition comes out only so. It is evaluated all the same. -/
   | if_ (cond : Exp) (known : Option Bool) (yes no : List Stm)
   | while_ (cond : Exp) (known : Option Bool) (body : List Stm)
@@ -125,7 +127,7 @@ mutual
 /-- The locals that it assigns. -/
 def Stm.sets : Stm → List VarId
   | .set x _ => [x]
-  | .block ss | .while_ _ _ ss => setsIn ss
+  | .block ss | .scope ss | .while_ _ _ ss => setsIn ss
   | .if_ _ _ a b => setsIn a ++ setsIn b
   | _ => []
 
@@ -140,7 +142,7 @@ mutual
 /-- It can end the loop around it. -/
 def Stm.breaks : Stm → Bool
   | .break_ => true
-  | .block ss => breaksIn ss
+  | .block ss | .scope ss => breaksIn ss
   | .if_ _ _ yes no => breaksIn yes || breaksIn no
   | _ => false
 
@@ -155,7 +157,7 @@ mutual
 /-- Nothing gets behind it. -/
 def Stm.leaves : Stm → Bool
   | .break_ | .continue_ | .return_ _ => true
-  | .block ss => leavesIn ss
+  | .block ss | .scope ss => leavesIn ss
   | .if_ _ known yes no => (known == some false || leavesIn yes) && (known == some true || leavesIn no)
   | .while_ _ known body => known == some true && !breaksIn body
   | _ => false
@@ -165,6 +167,24 @@ def leavesIn : List Stm → Bool
   | s :: ss => s.leaves || leavesIn ss
 
 end
+
+mutual
+
+/-- It can lead to the next round of the loop around it. -/
+def continues : Stm → Bool
+  | .continue_ => true
+  | .block ss | .scope ss => continuesIn ss
+  | .if_ _ _ yes no => continuesIn yes || continuesIn no
+  | _ => false
+
+def continuesIn : List Stm → Bool
+  | [] => false
+  | s :: ss => continues s || continuesIn ss
+
+end
+
+/-- Behind it there is no other round of the loop around it. -/
+def endsLoop (ss : List Stm) : Bool := leavesIn ss && !continuesIn ss
 
 inductive Code where
   /-- An initial value, or the default of a parameter, at the type of what it is for. The parameters before that one are the

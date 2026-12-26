@@ -176,15 +176,6 @@ def known (n : UInt32) : Judge St (Option Bool) := do
   let (yes, no) ← look (.outcome n)
   return if yes == no then none else some yes
 
-/-- Whether `for` finds an item in `e`, as `Walk.stmt` asks it (§3.7.3 point 3). -/
-def anyItem (c : Cx) (e : Expr) : Judge St (Option Bool) :=
-  match e with
-  | .postfix _ (.name _ Front.Word.range) [.call _ [.value last]] => Each.someIn c none last none
-  | .postfix _ (.name _ Front.Word.range) [.call _ [.value first, .value last]] => Each.someIn c (some first) last none
-  | .postfix _ (.name _ Front.Word.range) [.call _ [.value first, .value last, .value step]] =>
-    Each.someIn c (some first) last (some step)
-  | e => Each.some? c e
-
 mutual
 
 /-- `d` has been done before it. -/
@@ -203,8 +194,8 @@ def stmt (c : Cx) (d : Done) : Stmt → Judge St After
     let known ← known e.id
     let body ← if known == some false then pure {} else block c d b
     return { next := meet body.break_ (if known == some true then none else some d), out := body.out }
-  | .for_ _ _ _ e b => do
-    let any ← anyItem c e
+  | .for_ l _ _ _ b => do
+    let any ← known l.id
     let body ← if any == some false then pure {} else block c d b
     let past := if any == some true then meet body.next body.again else some d
     return { next := meet past body.break_, out := body.out }

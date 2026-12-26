@@ -203,29 +203,11 @@ end
 
 mutual
 
-/-- It can lead to the next round of the loop around it. -/
-def continues : Stm → Bool
-  | .continue_ => true
-  | .block ss => continuesIn ss
-  | .if_ _ _ yes no => continuesIn yes || continuesIn no
-  | _ => false
-
-def continuesIn : List Stm → Bool
-  | [] => false
-  | s :: ss => continues s || continuesIn ss
-
-end
-
-/-- Behind it there is no other round of the loop around it. -/
-def endsLoop (ss : List Stm) : Bool := leavesIn ss && !continuesIn ss
-
-mutual
-
 /-- What it gives says where the code goes on. The state is then of no use. -/
 def stm : Stm → M After
   | .run e | .bind _ e | .set _ e => do exp e; return { next := some (← state) }
   | .store _ x e => do exp e; cell x; stores x; return { next := some (← state) }
-  | .block ss => stms ss
+  | .block ss | .scope ss => stms ss
   | .if_ c known yes no => do
     exp c
     let s ← state

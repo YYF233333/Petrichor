@@ -1,4 +1,4 @@
-import Front.Check.Program.Body.Place
+import Front.Check.Program.Body.Iterate
 import Front.Check.Program.Project.Statics
 import Front.Check.Program.Uses
 
@@ -69,11 +69,6 @@ def asksIn : List (SyntaxKinds.BinaryOp × Expr) → Judge St (List (LocalId × 
   | (_, e) :: es => do return (← asksOf e) ++ (← asksIn es)
 
 end
-
-def fresh (t : Ty) : Making VarId := do
-  let x := (← get).size
-  modify (·.push { name := "found", type := t })
-  return x
 
 /-- A local for each of `asks` that has none yet, declared at the node `n`. -/
 def findings (n : UInt32) (asks : List (LocalId × Ty)) : Making (List Stm × List Found) := do
@@ -150,7 +145,7 @@ variable (c : At)
 /-- The local that the node `n` declares. -/
 def localAt (n : UInt32) : Judge St LocalId := do
   let ds ← look .locals
-  match ds.findIdx? fun d => d.node == n && (d.kind matches .var | .const) with
+  match ds.findIdx? fun d => d.node == n && (d.kind matches .var | .const | .loop) with
   | some x => return x
   | none => lost c n
 
@@ -219,7 +214,11 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
   | .break_ _ => return ([.break_], c.found)
   | .continue_ _ => return ([.continue_], c.found)
   | .pass _ | .annotation _ => return ([], c.found)
-  | .for_ l .. => noCode "`for`" (c.at_ l.id)
+  | .for_ l _ _ e b => do
+    let x ← localAt c l.id
+    let (ss, _) ← block c b
+    let loop ← Iterate.loop c l.id x e ss
+    return ([loop], behindAll c.found [loop])
   | .match_ l .. => noCode "`match`" (c.at_ l.id)
   | .assert l .. => noCode "`assert`" (c.at_ l.id)
   | .breakpoint l => noCode "`breakpoint`" (c.at_ l.id)
@@ -265,7 +264,7 @@ mutual
 def Stm.holds : Stm → Bool
   | .run e | .bind _ e | .set _ e | .return_ (some e) => Exp.holds e
   | .store _ x e => Cell.holds x && Exp.holds e
-  | .block ss => holdsEach ss
+  | .block ss | .scope ss => holdsEach ss
   | .if_ e _ a b => e.type == .builtin .bool && Exp.holds e && holdsEach a && holdsEach b
   | .while_ e _ b => e.type == .builtin .bool && Exp.holds e && holdsEach b
   | .break_ | .continue_ | .return_ none => true

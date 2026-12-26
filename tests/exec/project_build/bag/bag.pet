@@ -7,14 +7,15 @@ var carried: Dictionary[int, int] = {WOOD: 2}
 var picked: Array[int]
 
 func pick_up(drops: Array[int]) -> void:
-	var i := 0
-	while i < drops.size():
-		var item := drops[i]
-		if not carried.has(item):
-			carried[item] = 0
-		carried[item] += 1
+	for item in drops:
+		carried[item] = carried.get(item, 0) + 1
 		picked.append(item)
-		i += 1
+
+func most_recent(item: int) -> int:
+	for i in range(picked.size() - 1, -1, -1):
+		if picked[i] == item:
+			return i
+	return -1
 
 func _ready() -> void:
 	var drops: Array[int] = [WOOD, WOOD, STONE]
@@ -25,3 +26,4 @@ func _ready() -> void:
 	shown[drops[2]] += 4
 	print(carried[STONE])
 	print(picked.size())
+	print(most_recent(WOOD))
