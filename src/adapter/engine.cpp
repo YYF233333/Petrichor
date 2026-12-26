@@ -9,6 +9,7 @@
 #include "library/item.h"
 #include "library/native.h"
 #include "library/value.h"
+#include "ops/bindings.h"
 #include "ops/ops.h"
 #include "ops/prims.gen.h"
 
@@ -120,13 +121,16 @@ bool is_engines_own(const StringName &p_class) {
 
 // The method as this Godot's ClassDB lists it, of the class or a base of it;
 // empty where there is none.
-Dictionary method_info(const StringName &p_class, const StringName &p_method) {
+Dictionary method_info(const StringName &p_class, const StringName &p_method, StringName *r_owner = nullptr) {
 	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
 	std::lock_guard<std::mutex> lock(methods_mutex);
 	for (StringName cls = p_class; !cls.is_empty() && db->class_exists(cls); cls = db->get_parent_class(cls)) {
 		if (!is_engines_own(cls)) {
 			const Methods own = methods_of(cls);
 			if (own.has(p_method)) {
+				if (r_owner) {
+					*r_owner = cls;
+				}
 				return own[p_method];
 			}
 			continue;
@@ -135,6 +139,9 @@ Dictionary method_info(const StringName &p_class, const StringName &p_method) {
 			methods_kept[cls] = methods_of(cls);
 		}
 		if (const Dictionary *found = methods_kept[cls].getptr(p_method)) {
+			if (r_owner) {
+				*r_owner = cls;
+			}
 			return *found;
 		}
 	}
@@ -200,7 +207,8 @@ std::pair<int64_t, int64_t> virtual_result_range(const StringName &p_class, cons
 
 std::optional<exec::EngineFacts::Method> GodotFacts::method(std::string_view p_class_dot_method, std::string &r_type) const {
 	const auto [cls, name] = split_member(p_class_dot_method);
-	const Dictionary info = method_info(cls, name);
+	StringName declared;
+	const Dictionary info = method_info(cls, name, &declared);
 	if (info.is_empty()) {
 		return std::nullopt;
 	}
@@ -218,12 +226,20 @@ std::optional<exec::EngineFacts::Method> GodotFacts::method(std::string_view p_c
 	if (!made.is_static) {
 		made.operands.push_back(object_type(cls));
 	}
+	const std::string owner = utf8(declared), member = utf8(name);
+	uint32_t index = 0;
 	std::optional<ops::EngineType> type;
 	for (const Variant &arg : Array(info.get("args", Array()))) {
 		if (!crosses(arg, type)) {
 			return std::nullopt;
 		}
+		if (type->text == "int") {
+			if (const auto width = ops::param_int_range(owner, member, index)) {
+				type->range = ops::bounds(*width);
+			}
+		}
 		made.operands.push_back(*type);
+		index++;
 	}
 	if (made.variadic) {
 		made.operands.push_back({ "Array", false, true });

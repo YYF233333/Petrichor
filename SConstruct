@@ -167,14 +167,14 @@ sys.path.insert(0, Dir("src/compiler").abspath)
 import builtin_api_gen
 
 def generate_builtin_api(target, source, env):
-    builtin_api_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(target[1]), str(source[3]) if len(source) > 3 else None)
+    builtin_api_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(target[1]), str(target[2]), str(source[3]) if len(source) > 3 else None)
 
 builtin_api_source = build_dir + "/gen/builtin_api.gen.cpp"
 builtin_api_inputs = [File(api_file), File("src/compiler/binding_metadata.txt"), File("src/compiler/builtin_api_gen.py")]
 if api_version in ("4.5", "4.6"):
     builtin_api_inputs.append(File("thirdparty/godot-cpp/gdextension/extension_api-4-7.json"))
 env.Command(
-    [builtin_api_source, build_dir + "/gen/ops/error_getters.gen.inc"],
+    [builtin_api_source, build_dir + "/gen/ops/error_getters.gen.inc", build_dir + "/gen/ops/int_params.gen.inc"],
     builtin_api_inputs,
     Action(generate_builtin_api, "Generating $TARGET"),
 )
@@ -220,7 +220,7 @@ import prims_c
 ops_gen_dir = build_dir + "/gen/ops/"
 # lean.h and the headers it includes.
 lean_headers = [ops_gen_dir + "include/lean/" + h for h in ("lean.h", "config.h", "version.h", "mimalloc.h")]
-lean_outputs = [ops_gen_dir + f for f in ("prims.rows.txt", "prims.vectors.gen.inc", "Vectors.lean", "prims.gen.c", "prims.gen.h")]
+lean_outputs = [ops_gen_dir + f for f in ("prims.rows.txt", "prims.vectors.gen.inc", "Vectors.lean", "prims.gen.c", "prims.gen.h", "ranges.gen.h")]
 
 def lean_sources():
     files = ["lean/Ops.lean", "lean/lakefile.toml", "lean/lean-toolchain", "lean/lake-manifest.json", "src/ops/prims_c.py"]
@@ -239,21 +239,21 @@ def generate_prims(target, source, env):
             f"that lean/lean-toolchain names ({release}), or put that release's bin directory on PATH."
         )
         return 1
-    rows, vectors, kernel, out_c, out_h = (str(t) for t in target[:5])
+    rows, vectors, kernel, out_c, out_h, ranges = (str(t) for t in target[:6])
 
     def lake_run(*args):
         return subprocess.run([lake, *args], cwd="lean", check=True, capture_output=True, text=True).stdout
 
     try:
         lake_run("-q", "build", "Ops", "ops-gen")
-        lake_run("exe", "ops-gen", os.path.abspath(rows), os.path.abspath(vectors), os.path.abspath(kernel))
+        lake_run("exe", "ops-gen", os.path.abspath(rows), os.path.abspath(vectors), os.path.abspath(kernel), os.path.abspath(ranges))
         lake_run("env", "lean", "-M3000", os.path.abspath(kernel))
         emitted, engine = lake_run("-q", "query", "+Ops.Prims:c", "+Ops.Engine:c").strip().splitlines()[-2:]
         include = os.path.join(lake_run("env", "lean", "--print-prefix").strip(), "include", "lean")
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd)} failed:\n{error.stdout}{error.stderr}")
         return 1
-    for header in target[5:]:
+    for header in target[6:]:
         shutil.copyfile(os.path.join(include, os.path.basename(str(header))), str(header))
     with open(rows, encoding="utf-8") as file:
         names = re.findall(r"\bc (\w+)$", file.read(), re.M)

@@ -2,6 +2,7 @@ type Object = class
 type Node = class extends Object
 type script.Peer = class extends Node bound
 type Task[R] = class
+prim fitsInt(int, int, int) -> bool
 storage member.script.Peer.n(script.Peer): int shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
 storage member.script.Peer.pinger(script.Peer): Object shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
 storage member.script.Peer.src(script.Peer): Node shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
@@ -13,6 +14,7 @@ storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.ObjectFreed(Site) fails ObjectFreed { failed(Fault) fault }
+request rt.fail.NarrowInt(Site) fails NarrowInt { failed(Fault) fault }
 request rt.fail.SignalSourceGone(Site) fails SignalSourceGone { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 request task.start.script.Peer.watch(Ctx, script.Peer) borrow [1] yields { started(Task[()]) failed(Fault) fault }
@@ -24,7 +26,7 @@ request value.copy[Object](Object) borrow [0] { done(Object) failed(Fault) fault
 request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.Node.ready(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request task.wait_signal.Resource.changed(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
-request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
+request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed pre fitsInt(#1, -2147483648, 2147483647) else NarrowInt { ok() }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Peer.var.n(Ctx, script.Peer) -> (int) delta 1 { ok fault stop }
 contract script.Peer.class.attach(Ctx, script.Peer) -> () ctx sync final { ok fault }

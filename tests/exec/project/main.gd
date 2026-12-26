@@ -158,6 +158,8 @@ func sigma() -> void:
 	check(artifact("exec/k/sigma/unknown-row") == null, "a program with a storage family the run time has not does not load")
 	var errors := Errors.new()
 	OS.add_logger(errors)
+	var no_range := artifact("exec/k/sigma/no-range")
+	check(no_range == null and "fitsInt(#1, -2147483648, 2147483647)" in "".join(errors.codes), "Object.notification needs its int32 check before it can run")
 	var uncrossed := artifact("exec/k/sigma/uncrossed")
 	OS.remove_logger(errors)
 	check(uncrossed == null and "GDExtensionManager.load_extension_from_function takes or gives a pointer" in "".join(errors.codes), "a method with a pointer is refused as such: %s" % [errors.codes])

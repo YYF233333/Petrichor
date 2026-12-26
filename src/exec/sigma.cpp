@@ -121,11 +121,8 @@ struct Checker {
 		return !*p_row.variables && (argument.empty() || argument == "K");
 	}
 
-	// A call of an engine method. Some facts are the compiler's alone
-	// (src/compiler/binding_metadata.txt): which object can be missing, among
-	// the arguments and as the result, and which int is narrower than 64 bits.
-	// The program's word is taken for these. They say what it checks before
-	// the call, and the run time passes null either way.
+	// The program supplies the nullable views chosen at the source. The
+	// running host supplies the ABI and the target API's integer widths.
 	bool method(const k::Request &p_request, const ops::SigmaName &p_method, const std::string &p_line) {
 		const std::string_view p_name = p_method.argument;
 		std::string type;
@@ -140,23 +137,6 @@ struct Checker {
 		std::vector<ops::EngineType> &operands = found->operands;
 		for (size_t i = 0; i < operands.size() && i < p_request.params.size(); i++) {
 			operands[i].null = operands[i].object && image.type_text(p_request.params[i]) == operands[i].text + "?";
-		}
-		for (const k::Pre &pre : p_request.pres) {
-			if (image.str(pre.check) != "fitsInt" || pre.args.size() != 3) {
-				continue;
-			}
-			const auto arg = [&](size_t p_index) {
-				const k::PLeaf::Val *value = pre.args[p_index].if_is<k::PLeaf::Val>();
-				return value ? &value->a : nullptr;
-			};
-			const auto number = [&](size_t p_index) -> std::optional<int64_t> {
-				const k::PArg::Lit *lit = arg(p_index) ? arg(p_index)->if_is<k::PArg::Lit>() : nullptr;
-				return lit && lit->l.kind() == k::Lit::INT ? std::optional<int64_t>(lit->l.as<k::Lit::Int>().v) : std::nullopt;
-			};
-			const k::PArg::Arg *of = arg(0) ? arg(0)->if_is<k::PArg::Arg>() : nullptr;
-			if (of && of->i < operands.size() && operands[of->i].text == "int" && number(1) && number(2)) {
-				operands[of->i].range = { *number(1), *number(2) };
-			}
 		}
 		const auto ordinary = p_request.replies.size() > 1 ? ops::EngineReply::NON_NULL : ops::EngineReply::ORDINARY;
 		const auto reply = p_method.getter ? ops::EngineReply::TRIED : ordinary;

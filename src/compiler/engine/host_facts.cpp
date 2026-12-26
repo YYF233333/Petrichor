@@ -4,7 +4,7 @@
 #include "compiler/engine/foreign_scripts.h"
 #include "compiler/engine/written_value.h"
 #include "compiler/syntax/cst.h"
-#include "ops/ops.h"
+#include "ops/bindings.h"
 
 #include <algorithm>
 #include <charconv>
@@ -139,10 +139,10 @@ static_assert(std::size(BINARY_OPERATORS) == size_t(syntax::BinaryOp::Power) + 1
 const char *const UNARY_OPERATORS[] = { "unary-", "unary+", "~", "not" };
 static_assert(std::size(UNARY_OPERATORS) == size_t(syntax::UnaryOp::Not) + 1);
 
-std::optional<wire::IntRange> range_of(std::optional<builtin::IntRange> p_range) {
+std::optional<wire::IntRange> range_of(std::optional<ops::IntRange> p_range) {
 	return p_range ? std::optional<wire::IntRange>(wire::IntRange(uint32_t(*p_range))) : std::nullopt;
 }
-static_assert(uint32_t(builtin::IntRange::INT8) == uint32_t(wire::IntRange::Int8) && uint32_t(builtin::IntRange::CHAR32) == uint32_t(wire::IntRange::Char32));
+static_assert(uint32_t(ops::IntRange::INT8) == uint32_t(wire::IntRange::Int8) && uint32_t(ops::IntRange::CHAR32) == uint32_t(wire::IntRange::Char32));
 
 wire::NameKind kind_of(builtin::MemberName::Kind p_kind) {
 	switch (p_kind) {
@@ -353,7 +353,7 @@ public:
 			const bool nullable = takes_null && !builtin::param_non_null(p_method.owner, p_method.name, uint32_t(i));
 			View type = reported(param.type, false, nullable);
 			std::optional<wire::ConstVal> given = i >= first_default ? std::optional<wire::ConstVal>(value_in(param.default_value, type)) : std::nullopt;
-			made.params.push_back({ id(param.name), std::move(type), std::move(given), range_of(builtin::param_int_range(p_method.owner, p_method.name, uint32_t(i))) });
+			made.params.push_back({ id(param.name), std::move(type), std::move(given), range_of(ops::param_int_range(p_method.owner, p_method.name, uint32_t(i))) });
 		}
 		if (p_method.is_vararg) {
 			made.rest = View{ View::Variant{} };

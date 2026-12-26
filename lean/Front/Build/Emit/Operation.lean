@@ -175,16 +175,6 @@ def ofValue (name : String) (given result : List CoreK.TyId) : M (Option Operati
 
 /-! ## Rows of the engine's classes -/
 
-/-- The least and the greatest number that a type of the engine holds which is narrower than `int` (§6.2). The API says so of
-a parameter. A result has the type itself, and comes as an `int64_t` that was made of it (src/adapter/crossing.h). -/
-def bounds : IntRange → Int64 × Int64
-  | .int8 => (-128, 127)
-  | .int16 => (-32768, 32767)
-  | .int32 => (-2147483648, 2147483647)
-  | .uint8 => (0, 255)
-  | .uint16 => (0, 65535)
-  | .uint32 | .char32 => (0, 4294967295)
-
 /-- That the engine's object at the place `i` is still there. -/
 def alive (i : Nat) : M CoreK.Pre := do
   copyPre {} { check := "", args := [.read "rt.object_alive" #[] [.arg i]], fault := "ObjectFreed" }
@@ -192,7 +182,7 @@ def alive (i : Nat) : M CoreK.Pre := do
 /-- That the number at the place `i` fits the type of the parameter. -/
 def fits (i : Nat) (range : IntRange) : M CoreK.Pre := do
   discard <| raises "NarrowInt"
-  let (least, most) := bounds range
+  let (least, most) := range.bounds
   return { check := "fitsInt", args := [.val (.arg i), .val (.lit (.int least)), .val (.lit (.int most))], fault := "NarrowInt" }
 
 def fault : M CoreK.TyId := type (.named "Fault" #[])

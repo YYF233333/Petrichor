@@ -2,6 +2,7 @@ type Object = class
 type Node = class extends Object
 type script.Rebind = class extends Node bound
 type Task[R] = class
+prim fitsInt(int, int, int) -> bool
 storage member.script.Rebind.n(script.Rebind): int shared pre @rt.binding_live.script.Rebind(#0) else BindingTerminated empty SlotEmpty
 storage member.script.Rebind.mate(script.Rebind): script.Rebind shared pre @rt.binding_live.script.Rebind(#0) else BindingTerminated empty SlotEmpty
 storage rt.binding_live.script.Rebind(script.Rebind): bool ro shared empty BindingTerminated
@@ -11,6 +12,7 @@ storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.ObjectFreed(Site) fails ObjectFreed { failed(Fault) fault }
+request rt.fail.NarrowInt(Site) fails NarrowInt { failed(Fault) fault }
 request rt.fail.SignalSourceGone(Site) fails SignalSourceGone { failed(Fault) fault }
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 request task.start.script.Rebind.mark(Ctx, script.Rebind) borrow [1] yields { started(Task[()]) failed(Fault) fault }
@@ -19,7 +21,7 @@ request task.detach(Task, script.Rebind) borrow [0, 1] { done() failed(Fault) fa
 request task.release(Task) take [0] yields releases { done() }
 request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.Node.renamed(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
-request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
+request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed pre fitsInt(#1, -2147483648, 2147483647) else NarrowInt { ok() }
 request engine.call.Node.is_inside_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(bool) }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Rebind.var.n(Ctx, script.Rebind) -> (int) delta 1 { ok fault stop }

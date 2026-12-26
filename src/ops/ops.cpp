@@ -1,5 +1,6 @@
 #include "ops/ops.h"
 
+#include "ops/bindings.h"
 #include "ops/prims.gen.h"
 
 #include <algorithm>
@@ -146,6 +147,19 @@ std::string sigma_template(const SigmaRow &p_row) {
 
 std::string sigma_line(const SigmaRow &p_row, std::string_view p_argument, const std::vector<std::string> &p_types) {
 	return sigma_fill(p_row, sigma_template(p_row), p_argument, p_types);
+}
+
+std::optional<IntRange> int_range(const RangeEntry *p_rows, size_t p_count, std::string_view p_key) {
+	const RangeEntry *end = p_rows + p_count;
+	const RangeEntry *found = std::lower_bound(p_rows, end, p_key, [](const RangeEntry &row, std::string_view key) { return row.key < key; });
+	return found == end || p_key != found->key ? std::nullopt : std::optional<IntRange>(found->width);
+}
+
+std::optional<IntRange> param_int_range(std::string_view p_class, std::string_view p_method, uint32_t p_index) {
+	static constexpr RangeEntry params[] = {
+#include "ops/int_params.gen.inc"
+	};
+	return int_range(params, std::size(params), std::string(p_class) + "." + std::string(p_method) + ":" + std::to_string(p_index));
 }
 
 const char *error_getter(std::string_view p_class_dot_method) {

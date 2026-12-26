@@ -1,4 +1,5 @@
 import Types
+import Ops.IntRange
 
 /- Values and integer ranges shared by the checker, host and emitter. -/
 
@@ -102,10 +103,6 @@ def storedMembers : Builtin → List String
   | .color => ["r", "g", "b", "a"]
   | _ => []
 
-/-- Engine integers narrower than 64 bits, which a value is checked against
-before the call (§6.2). -/
-inductive IntRange where
-  | int8 | int16 | int32 | uint8 | uint16 | uint32 | char32
-  deriving DecidableEq, Repr, Inhabited
+export Ops (IntRange)
 
 end Front

@@ -24,11 +24,9 @@ extern const char *const NULLABLE_SIGNAL_PARAMS[];
 extern const size_t NULLABLE_SIGNAL_PARAMS_COUNT;
 extern const MemberNameEntry MEMBER_NAMES[];
 extern const size_t MEMBER_NAMES_COUNT;
-extern const Keyed INT_PARAMS[];
-extern const size_t INT_PARAMS_COUNT;
-extern const Keyed INT_PROPERTIES[];
+extern const ops::RangeEntry INT_PROPERTIES[];
 extern const size_t INT_PROPERTIES_COUNT;
-extern const Keyed INT_RESULTS[];
+extern const ops::RangeEntry INT_RESULTS[];
 extern const size_t INT_RESULTS_COUNT;
 extern const KeyedIndex PROPERTY_INDICES[];
 extern const size_t PROPERTY_INDICES_COUNT;
@@ -39,30 +37,6 @@ extern const Enum ENUMS[];
 extern const size_t ENUM_COUNT;
 
 namespace {
-
-// The generator sorts these by key.
-const Keyed *find_keyed(const Keyed *p_list, size_t p_count, const std::string &p_key) {
-	const Keyed *end = p_list + p_count;
-	const Keyed *found = std::lower_bound(p_list, end, p_key, [](const Keyed &a, const std::string &b) { return std::string_view(a.key) < b; });
-	return found == end || p_key != found->key ? nullptr : found;
-}
-
-// By IntRange, as the generator writes them (builtin_api_gen.py NARROW_INTS).
-constexpr std::string_view INT_RANGE_NAMES[] = { "int8", "int16", "int32", "uint8", "uint16", "uint32", "char32" };
-static_assert(std::size(INT_RANGE_NAMES) == size_t(IntRange::COUNT), "one name per range");
-
-std::optional<IntRange> int_range(const Keyed *p_list, size_t p_count, const std::string &p_key) {
-	const Keyed *found = find_keyed(p_list, p_count, p_key);
-	if (!found) {
-		return std::nullopt;
-	}
-	for (uint32_t range = 0; range < uint32_t(IntRange::COUNT); range++) {
-		if (found->value == INT_RANGE_NAMES[range]) {
-			return IntRange(range);
-		}
-	}
-	return std::nullopt;
-}
 
 // The generator sorts these lists.
 bool listed(const char *const *p_list, size_t p_count, const std::string &p_key) {
@@ -135,16 +109,12 @@ bool signal_param_nullable(std::string_view p_class, std::string_view p_signal, 
 	return listed(NULLABLE_SIGNAL_PARAMS, NULLABLE_SIGNAL_PARAMS_COUNT, std::string(p_class) + "." + std::string(p_signal) + ":" + std::to_string(p_index));
 }
 
-std::optional<IntRange> param_int_range(std::string_view p_class, std::string_view p_method, uint32_t p_index) {
-	return int_range(INT_PARAMS, INT_PARAMS_COUNT, std::string(p_class) + "." + std::string(p_method) + ":" + std::to_string(p_index));
+std::optional<ops::IntRange> property_int_range(std::string_view p_class, std::string_view p_property) {
+	return ops::int_range(INT_PROPERTIES, INT_PROPERTIES_COUNT, std::string(p_class) + "." + std::string(p_property));
 }
 
-std::optional<IntRange> property_int_range(std::string_view p_class, std::string_view p_property) {
-	return int_range(INT_PROPERTIES, INT_PROPERTIES_COUNT, std::string(p_class) + "." + std::string(p_property));
-}
-
-std::optional<IntRange> result_int_range(std::string_view p_class, std::string_view p_method) {
-	return int_range(INT_RESULTS, INT_RESULTS_COUNT, std::string(p_class) + "." + std::string(p_method));
+std::optional<ops::IntRange> result_int_range(std::string_view p_class, std::string_view p_method) {
+	return ops::int_range(INT_RESULTS, INT_RESULTS_COUNT, std::string(p_class) + "." + std::string(p_method));
 }
 
 // The generator sorts them by key.

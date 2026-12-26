@@ -320,10 +320,6 @@ struct RequestLine {
 };
 std::string request_line(const RequestLine &p_line);
 
-// The static method returning Error for a registered Class.method (§6.2).
-// Both the snapshot and the runtime look up the original name, without try_.
-const char *error_getter(std::string_view p_class_dot_method);
-
 // A type in an engine method's Σ line, as Σ spells it, and whether it is an
 // object (borrowed and checked alive as an argument, `?` as a result).
 struct EngineType {

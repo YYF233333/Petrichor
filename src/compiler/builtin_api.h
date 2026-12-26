@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ops/bindings.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -136,30 +138,9 @@ struct MemberNameEntry {
 
 std::optional<MemberName> member_name_param(std::string_view p_class, std::string_view p_method);
 
-// An entry of the generated metadata that has a value.
-struct Keyed {
-	const char *key; // "Class.method:index" or "Class.property".
-	const char *value;
-};
-
-// An engine integer narrower than int64, which the engine truncates or wraps
-// a value to: the extension API's "meta" of the argument.
-enum class IntRange : uint32_t {
-	INT8,
-	INT16,
-	INT32,
-	UINT8,
-	UINT16,
-	UINT32,
-	CHAR32, // A char32_t, unsigned 32 bits.
-	COUNT,
-};
-
-// The range of an engine integer parameter, or of the value a property's
-// setter takes, when it is narrower than int64 or unsigned (spec §10.6).
-std::optional<IntRange> param_int_range(std::string_view p_class, std::string_view p_method, uint32_t p_index);
-std::optional<IntRange> property_int_range(std::string_view p_class, std::string_view p_property);
-std::optional<IntRange> result_int_range(std::string_view p_class, std::string_view p_method);
+// Known widths of a property's value and a method's result (§6.2).
+std::optional<ops::IntRange> property_int_range(std::string_view p_class, std::string_view p_property);
+std::optional<ops::IntRange> result_int_range(std::string_view p_class, std::string_view p_method);
 
 struct KeyedIndex {
 	const char *key; // "Class.property", or "Class.method" of a class filter.

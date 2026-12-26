@@ -4,11 +4,13 @@ type Node = class extends Object
 type SceneTree = class extends MainLoop
 type script.Probe = class extends Node bound
 type Task[R] = class
+prim fitsInt(int, int, int) -> bool
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.ObjectFreed(Site) fails ObjectFreed { failed(Fault) fault }
+request rt.fail.NarrowInt(Site) fails NarrowInt { failed(Fault) fault }
 request rt.fail.SignalSourceGone(Site) fails SignalSourceGone { failed(Fault) fault }
 request task.start.script.Probe.wait_frame(Ctx, script.Probe) borrow [1] yields { started(Task[int]) failed(Fault) fault }
 request task.start.script.Probe.wait_ping(Ctx, script.Probe) borrow [1] yields { started(Task[int]) failed(Fault) fault }
@@ -18,7 +20,7 @@ request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request task.wait_signal.Node.renamed(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }
-request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }
+request engine.call.Object.notification(Object, int, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed pre fitsInt(#1, -2147483648, 2147483647) else NarrowInt { ok() }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Probe.tree_of(Ctx, script.Probe) -> (SceneTree) delta 1 { ok fault stop }
 contract script.Probe.extends.tree_of(Ctx, script.Probe) -> (SceneTree) ctx sync final { ok fault }
@@ -74,10 +76,14 @@ block script.Probe._notification chk9 uses [ctx_0, self_1, what_2, t_4] facts [i
 block script.Probe._notification bad10 uses [ctx_0, self_1, what_2, t_4, t_5]
 block script.Probe._notification failed11 uses [t_4]
 block script.Probe._notification rel12 uses [z_13]
-block script.Probe._notification ok13 uses [ctx_0, self_1, what_2, t_4, t_5] facts [@rt.object_alive(t_4)]
-block script.Probe._notification halt14 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Probe._notification go15 uses [ctx_0, self_1, what_2]
-block script.Probe._notification chk16 uses [ctx_0, self_1, what_2] facts [isRun(ctx_0)]
+block script.Probe._notification bad13 uses [ctx_0, self_1, what_2, t_4, t_5]
+block script.Probe._notification failed14 uses [t_4]
+block script.Probe._notification rel15 uses [z_15]
+block script.Probe._notification ok16 uses [ctx_0, self_1, what_2, t_4, t_5] facts [@rt.object_alive(t_4)]
+block script.Probe._notification ok17 uses [ctx_0, self_1, what_2, t_4, t_5] facts [@rt.object_alive(t_4), fitsInt(t_5, -2147483648, 2147483647)]
+block script.Probe._notification halt18 uses [ctx_0] facts [isRun(ctx_0)]
+block script.Probe._notification go19 uses [ctx_0, self_1, what_2]
+block script.Probe._notification chk20 uses [ctx_0, self_1, what_2] facts [isRun(ctx_0)]
 block script.Probe.extends._notification ok1 uses [ctx_0, self_1, what_2]
 block script.Probe.extends._notification bad3 uses [ctx_0, self_1, what_2]
 block script.Probe.extends._notification ok5 uses [ctx_0, self_1, what_2] facts [depthOk(@rt.depth())]
@@ -355,18 +361,18 @@ start0(ctx_0: Ctx, self_1: script.Probe, what_2: int):
     }
 out1():
     case ctx_0 {
-        sync(i_19) -> go15()
-        run(t_20) -> chk16(t_20)
+        sync(i_22) -> go19()
+        run(t_23) -> chk20(t_23)
     }
 false2():
     jump out1()
 true3():
     t_4: Object = pure view(self_1)
     t_5: int = pure subInt(what_2, 1)
-    ok_14: bool = check @rt.object_alive(t_4)
-    case ok_14 {
+    ok_17: bool = check @rt.object_alive(t_4)
+    case ok_17 {
         false() -> bad10()
-        true() -> ok13()
+        true() -> ok16()
     }
 ok4():
     case ctx_0 {
@@ -401,19 +407,35 @@ failed11(z_13: Fault):
     }
 rel12():
     end fault(z_13)
-ok13():
+bad13():
+    ask rt.fail.NarrowInt(_notification#func_4) @_notification#func_4 {
+        failed(y_14) -> failed14(y_14)
+    }
+failed14(z_15: Fault):
+    ask value.drop[Object](t_4) @ℓ {
+        done() -> rel15()
+    }
+rel15():
+    end fault(z_15)
+ok16():
+    ok_16: bool = check fitsInt(t_5, -2147483648, 2147483647)
+    case ok_16 {
+        false() -> bad13()
+        true() -> ok17()
+    }
+ok17():
     ask engine.call.Object.notification(t_4, t_5, false) @_notification#func_4 {
         ok() -> ok4()
     }
-halt14(z_15: Reason):
-    end stop(z_15)
-go15():
+halt18(z_18: Reason):
+    end stop(z_18)
+go19():
     end ok()
-chk16(z_16: &Task):
-    plan_17: Empty+Reason = load rt.task_plan(z_16)
-    case plan_17 {
-        Empty() -> go15()
-        Full(r_18) -> halt14(r_18)
+chk20(z_19: &Task):
+    plan_20: Empty+Reason = load rt.task_plan(z_19)
+    case plan_20 {
+        Empty() -> go19()
+        Full(r_21) -> halt18(r_21)
     }
 }
 

@@ -27,7 +27,7 @@ public:
 			{ "Node.is_inside_tree", { { node }, boolean } },
 			{ "Node.queue_free", { { node }, std::nullopt } },
 			{ "SceneTree.get_frame", { { tree }, integer } },
-			{ "Object.notification", { { object, integer, boolean }, std::nullopt } },
+			{ "Object.notification", { { object, { "int", false, false, false, std::pair{ INT32_MIN, INT32_MAX } }, boolean }, std::nullopt } },
 			{ "Node2D.set_rotation", { { node_2d, real }, std::nullopt } },
 			{ "Node2D.get_rotation", { { node_2d }, real } },
 			{ "Node2D.set_position", { { node_2d, vector2 }, std::nullopt } },
