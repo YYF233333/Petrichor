@@ -1,0 +1,5 @@
+extends Resource
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		print("dropping")
+		print(Depot.key())

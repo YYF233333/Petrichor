@@ -139,32 +139,59 @@ bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Ho
 	return true;
 }
 
-// Direct calls include struct methods and field defaults. They need the code's
-// script, but must not start its enclosing class (§5.2.1, §6.6.3).
-bool prepare_entries(const exec::Image &p_image, std::string &r_error) {
-	std::vector<const exec::Image *> pending{ &p_image };
+namespace {
+
+// Only executable links lead to code here. References to a type do not.
+std::vector<const exec::Image *> owners(std::vector<const exec::Image *> p_pending) {
+	std::vector<const exec::Image *> found;
 	std::unordered_set<const exec::Image *> seen;
-	while (!pending.empty()) {
-		const exec::Image *image = pending.back();
-		pending.pop_back();
+	while (!p_pending.empty()) {
+		const exec::Image *image = p_pending.back();
+		p_pending.pop_back();
 		if (!seen.insert(image).second) {
 			continue;
 		}
 		if (std::any_of(image->asks.begin(), image->asks.end(), [](const exec::RequestFn &p_ask) { return p_ask.call == &preloaded; })) {
-			const exec::Class *file = image->file_class(r_error);
-			if (!file) {
-				return false;
-			}
-			if (PetScript::of_class(*file).is_null()) {
-				r_error = "could not load " + image->path();
-				return false;
-			}
+			found.push_back(image);
 		}
 		for (const exec::EntryRef &entry : image->externs) {
-			pending.push_back(entry.image);
+			p_pending.push_back(entry.image);
+		}
+	}
+	return found;
+}
+
+} // namespace
+
+// Struct methods and field defaults need their script without starting its enclosing class (§5.2.1).
+bool prepare_entries(const exec::Image &p_image, std::string &r_error) {
+	for (const exec::Image *image : owners({ &p_image })) {
+		const exec::Class *file = image->file_class(r_error);
+		if (!file) {
+			return false;
+		}
+		if (PetScript::of_class(*file).is_null()) {
+			r_error = "could not load " + image->path();
+			return false;
 		}
 	}
 	return true;
+}
+
+std::vector<std::shared_ptr<const PreloadedValues>> retain_preloads(const std::vector<std::shared_ptr<const exec::Image>> &p_active) {
+	std::vector<std::shared_ptr<const PreloadedValues>> held;
+	std::vector<const exec::Image *> roots;
+	for (const auto &image : p_active) {
+		roots.push_back(image.get());
+	}
+	for (const exec::Image *image : owners(std::move(roots))) {
+		for (const auto &ask : image->asks) {
+			if (ask.call == &preloaded) {
+				held.push_back(static_cast<Preload *>(ask.context)->current());
+			}
+		}
+	}
+	return held;
 }
 
 // A call to another file does not load that file with this script (§6.6.3).

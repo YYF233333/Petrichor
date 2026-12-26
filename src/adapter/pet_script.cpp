@@ -843,11 +843,28 @@ PetScript::~PetScript() {
 }
 
 void PetScript::finish() {
-	// What goes with a script can run code, which can load another one.
-	for (std::vector<Ref<PetScript>> going(1); !going.empty();) {
-		going.clear(); // Not under the lock, which each script takes as it goes.
-		std::lock_guard<std::mutex> lock(scripts_mutex);
-		going.swap(kept);
+	for (;;) {
+		std::vector<Ref<PetScript>> going;
+		{
+			std::lock_guard<std::mutex> lock(scripts_mutex);
+			if (kept.empty()) {
+				return;
+			}
+			going.swap(kept);
+		}
+		// Releasing one script can run a resource's PREDELETE. Its calls can still
+		// use preloads after their declaring script has gone.
+		std::vector<std::shared_ptr<const exec::Image>> active;
+		{
+			std::lock_guard<std::mutex> lock(binding_mutex);
+			for (const auto &binding : bindings) {
+				if (auto instance = binding.second.lock()) {
+					active.push_back(instance->script->image);
+				}
+			}
+		}
+		const auto held = retain_preloads(active);
+		going.clear();
 	}
 }
 
