@@ -39,8 +39,6 @@ BUILTINS = {
 }
 # Letters that stand for a type; `B` is what a container without its item type is.
 LETTERS = ["X", "Y", "S", "U", "K", "V", "J", "P", "T", "R", "E", "B", "F"]
-# How the library writes a row for every signature.
-ANY_FUNCTION = "func(int) -> int"
 # The classes of the engine that the library speaks of. Their names have fixed numbers
 # (src/compiler/language_gen.py).
 CLASSES = {"Object", "Node", "WeakRef", "Resource", "Script"}
@@ -67,8 +65,6 @@ class Foreign(Exception):
 def lean_type(text, letters):
     """The type as a Lean term; the letters it uses go into `letters`."""
     text = text.strip()
-    if text == ANY_FUNCTION:
-        text = "F"
     if text.startswith("&"):
         return lean_type(text[1:], letters)
     if text == "()":
@@ -170,7 +166,7 @@ def signatures(source):
             result = lean_type(result_type(row), letters)
         except Foreign as why:
             fail(f"{row.name} has a type outside the language, {why}")
-        order = [{"script.C": "T", "script.I": "S", "script.E": "E", ANY_FUNCTION: "F"}.get(t, t) for t in row.types]
+        order = [{"script.C": "T", "script.I": "S", "script.E": "E"}.get(t, t) for t in row.types]
         order = [t for t in order if t in letters]
         order += [t for t in LETTERS if t in letters and t not in order]
         yield row, order, params, result

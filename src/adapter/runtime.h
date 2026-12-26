@@ -101,6 +101,7 @@ struct Taken {
 	const exec::EntryInfo *entry = nullptr;
 	size_t before = 0; // How many parameters stand before them.
 	const exec::TypeRecord *together = nullptr; // Args[G], with a case for each number of them, or null.
+	const exec::TypeRecord *signature = nullptr; // The function signature granted to a callable.
 };
 
 class Runtime final : public exec::Host {
@@ -130,8 +131,8 @@ public:
 	// runs, and whatever they held is let go. A ProgramError is reported here and gives
 	// null with CALL_OK (spec §4.1.3); `r_failed` tells it from a null that the entry gave.
 	godot::Variant call(exec::EntryRef p_entry, const PetInstance *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error, bool *r_failed = nullptr);
-	// The host calls a synchronous function as a signal target, dropping its result.
-	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, const godot::Variant **p_args, int p_count);
+	// A signal target grants no result, even when called directly (§6.3.3).
+	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, const godot::Variant **p_args, int p_count, godot::Variant *r_result, GDExtensionCallError &r_error);
 	// Runs C.class.static, which sets the static variables of a class, in a
 	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault, which the run
 	// that needs the class goes on with. `r_why` then says what error that was, for those

@@ -398,8 +398,8 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	if (library::has_row(name)) {
 		return library::bind_request(p_image, p_request, p_types, r_fn, r_error);
 	}
-	if (starts_with(name, "signal.")) {
-		return bind_signal(p_image, p_request, p_types, r_fn, r_error);
+	if (starts_with(name, "signal.") || name == "func.to_callable") {
+		return bind_callback(p_image, p_request, p_types, r_fn, r_error);
 	}
 	if (starts_with(name, "engine.") || is_engine_row(name)) {
 		return bind_engine(p_image, p_request, r_fn, r_error);
@@ -914,6 +914,9 @@ uint32_t Runtime::task_release(exec::Thread &, void *, const Slot *p_args, Slot 
 // The host's entries -----------------------------------------------------------------
 
 const exec::TypeRecord &Taken::type(size_t p_index) const {
+	if (signature) {
+		return *signature->args[p_index];
+	}
 	return together ? *together->cases.back().parts[p_index].type : *entry->params[before + p_index];
 }
 
@@ -1097,10 +1100,13 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	return result;
 }
 
-void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, const Variant **p_args, int p_count) {
+void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, const Variant **p_args, int p_count, Variant *r_result, GDExtensionCallError &r_error) {
 	const exec::BindingRef *receiver = exec::receiver_of(p_function);
 	const auto live = [receiver] { return !receiver || PetInstance::live(receiver->binding); };
 	if (!live()) {
+		if (r_result) {
+			r_error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
+		}
 		return;
 	}
 	const exec::EntryRef entry = exec::function_of(p_function).target;
@@ -1110,22 +1116,29 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, cons
 	const Lending lending(thread, receiver ? receiver->object_id : 0);
 	drain();
 	const Ctx ctx = Ctx::sync(next_sync++);
-	const auto &layout = *info.params.front();
-	std::vector<Slot> slots(layout.width);
-	ctx.write(layout, slots.data());
-	// The delivered signature has no parameters or one, even when the
-	// method takes a wider type. The final type argument describes its result.
-	if (size_t(p_count) + 1 != p_signature.args.size() || (p_count && !to_slots(*p_signature.args[0], *p_args[0], slots))) {
-		report("CallArgs", info.name);
+	const size_t count = p_signature.args.size() - 1;
+	const Taken inputs{ count, count, &info, 0, nullptr, &p_signature };
+	std::vector<Slot> slots;
+	bool dying = false;
+	if (!arguments(inputs, std::nullopt, ctx, p_args, p_count, slots, dying, r_error)) {
+		if (!r_result) {
+			r_error = { GDEXTENSION_CALL_OK, 0, 0 };
+			report("CallArgs", info.name);
+		}
 		return;
 	}
 	const bool valid = live();
 	if (!valid || (info.counts && thread.depth >= MAX_DEPTH)) {
 		if (valid) {
 			report("CallDepth", info.name);
+		} else if (r_result) {
+			r_error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
 		}
-		if (p_count && p_signature.args[0]->drop) {
-			p_signature.args[0]->drop(*p_signature.args[0], slots.data() + layout.width);
+		size_t at = slots.size();
+		for (size_t i = count; i-- > 0;) {
+			const auto &type = inputs.type(i);
+			at -= type.width;
+			library::Owned::release(type, slots.data() + at);
 		}
 		return;
 	}
@@ -1141,9 +1154,14 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, cons
 		report(out, info.name);
 	}
 	finish(ctx, *entry.image, out);
-	const bool failed = out.status != exec::Outcome::DONE || out.exit != k::ExitKind::OK;
-	if (!failed && !info.outputs.empty() && info.outputs[0]->drop) {
-		info.outputs[0]->drop(*info.outputs[0], out.values.data());
+	bool failed = out.status != exec::Outcome::DONE || out.exit != k::ExitKind::OK;
+	if (!failed && !info.outputs.empty()) {
+		const auto &result = *p_signature.args.back();
+		if (r_result && !to_variant(result, out.values.data(), *r_result)) {
+			failed = true;
+			report(gone(result), info.name);
+		}
+		library::Owned::release(*info.outputs[0], out.values.data());
 	}
 	objects.finish(failed);
 }
