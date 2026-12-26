@@ -1053,7 +1053,14 @@ def pending (path : System.FilePath) : IO Bool := do
   | .error e =>
     let known := ["subset/pending", "subset/storage", "no release request for a holding",
       "a call of another unit's entry has no lowering yet", "a call at type arguments has no lowering yet"]
-    report (known.any fun k => e.startsWith k) path s!"refused: {e}"
+    -- The function constructors now check. These examples still need a call
+    -- through a value, or a view at a different signature.
+    let pending := match path.fileName with
+      | some "closure.e" => e == "a call of a function value has no lowering yet"
+      | some "upcast.e" | some "upcast-held.e" | some "upcast-mixed.e" =>
+        e == "view: the value's type is not below it, or carries a holding that would be lost"
+      | _ => known.any fun k => e.startsWith k
+    report pending path s!"refused: {e}"
 
 private def checkAdmission (c : AdmissionCase) : IO Bool := do
   let .ok p := c.input | report false c.label "does not parse"

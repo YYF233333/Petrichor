@@ -615,7 +615,7 @@ structure WholeFacts (p : Program) : Prop where
 
 theorem whole_facts (h : checkWhole p = .ok ()) : WholeFacts p := by
   simp only [checkWhole, Except.bind_unit_ok] at h
-  obtain ⟨-, hi, -, hc⟩ := h
+  obtain ⟨-, -, hi, -, hc⟩ := h
   have each (n : String) (hn : p.isClass n = true) (g : Contract) (r : String) (hg : (g, r) ∈ p.slots)
       (hr : r ∈ p.above n) :
       (∀ e, rowFor (p.rowsOf n) g.name = some e → (p.contractOf e).any (p.takes n) = true) ∧
