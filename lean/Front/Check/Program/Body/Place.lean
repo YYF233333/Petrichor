@@ -189,9 +189,11 @@ def Left.whole (n : UInt32) : Left → Judge St (Option Exp)
 /-- Replace one field of the saved value, leaving its other fields alone (§4.3.2). -/
 def structPart (n : UInt32) (s : DeclId) (x : NameId) (t : Ty) (h : Holder) : Judge St Holder := do
   let name ← Judge.fact (.text x)
-  let some (_, { layout := .record fs, .. }) := c.classes.bind (·.values.get? s) | lost c n
+  let fs ← Read.fields s
   let whole : Ty := .struct_ s []
-  let args ← fs.mapM fun (y, u) => do
+  let args ← fs.mapM fun (key, view) => do
+    let u := view.ty
+    let y ← Judge.fact (.text key)
     let e : Form [whole, t] u ← if y == name then do
         let some val := operand? [whole, t] 1 u | lost c n
         pure val

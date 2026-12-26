@@ -21,11 +21,6 @@ def cases : View → Option (List (Tag × List View))
   | .settled t => some [(.finished, if t == .void then [] else [t]), (.cancelled, [reason])]
   | _ => none
 
-/-- The fields in the declaration, independent of the order in the pattern. -/
-def fields (d : DeclId) : Judge St (List (NameId × View)) := do
-  let names ← Judge.walk fun v => .ok (v.membersOf d .field)
-  names.mapM fun (x, f) => do return (x, ← Read.typeAt f .value [])
-
 abbrev Domain := List (DeclId × List (Tag × List View))
 
 def columns : View → List DeclId
@@ -44,10 +39,10 @@ def domain (c : Cx) (e : UInt32) : Nat → List DeclId → Domain → Judge St D
       let some defn ← decl? d | .stop (.syntax e)
       if !defn.typeParams.isEmpty then unwritten "generic pattern columns" (c.at_ e)
       let tags : List (Tag × List View) ←
-        if defn.kind == .struct_ then pure [(.fields, (← fields d).map (·.2))]
+        if defn.kind == .struct_ then pure [(.fields, (← Read.fields d).map (·.2))]
         else if defn.payload then do
           let cs ← Judge.walk fun v => .ok (v.membersOf d .case)
-          cs.mapM fun (_, k) => do return (.case k, (← fields k).map (·.2))
+          cs.mapM fun (_, k) => do return (.case k, (← Read.fields k).map (·.2))
         else pure (((← Read.numbers d).map (·.2)).eraseDups.map fun i => (.number i, []))
       return (d, tags)
     let seen := added ++ done

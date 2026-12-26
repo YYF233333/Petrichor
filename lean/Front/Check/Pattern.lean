@@ -124,7 +124,7 @@ def fieldName : Syntax.ConstructorPart → Option (NameId × UInt32)
 def product (c : Cx) (n : UInt32) (tag : Tag) (d : DeclId) (parts : List Syntax.ConstructorPart)
     (ps : List Part) (rest : Bool) : Step :=
   let check : Judge St PatternTest := do
-    let fs ← fields d
+    let fs ← Read.fields d
     let names := fs.map (·.1)
     let mut given : List (Nat × UInt32) := []
     for (part, p) in parts.zip ps do
