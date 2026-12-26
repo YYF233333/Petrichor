@@ -80,13 +80,13 @@ func writes() -> void:
 	names.append("c")
 
 
-#> 3.5.5.1 2.1.4.1b: the dictionary of an enum is a constant too, and read like one
+#> 3.5.5.1 2.1.4.1b 3.1.1.2b: the dictionary of an enum is read-only and its values have the enum type
 enum Suit { CLUBS, HEARTS }
 
 func of_enum() -> void:
 	Suit.clear()  #! not_writable at `Suit`
 	Suit.erase("CLUBS")  #! not_writable at `Suit`
-	Suit["CLUBS"] = 2  #! not_writable at `Suit`
+	Suit["CLUBS"] = 2  #! not_writable at `Suit`  #! mismatch at `2`
 	print(Suit.size(), Suit.keys(), Suit["HEARTS"])
 	var own := Suit.duplicate()
 	own.clear()
