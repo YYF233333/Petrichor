@@ -385,6 +385,13 @@ structure Numbered where
   name  : String
   cases : List (String × Int64)
 
+/-- The host can ask for a signal even if no expression of the project reads it (§6.3.2). -/
+structure HostedSignal where
+  decl : DeclId
+  name : String
+  names : List String
+  type : Ty
+
 /-- A class or an interface of a script. -/
 structure Class where
   decl : DeclId
@@ -412,6 +419,7 @@ structure Class where
   members : List Member
   statics : List Member
   enums : List Numbered := []
+  signals : List HostedSignal := []
   /-- The variables of classes above it whose slots have to be full in its own objects, because an accessor here reads them
   (§2.2 point 4). Objects of those classes, and of others below them, do not need that. -/
   needs   : List Sym := []

@@ -191,6 +191,9 @@ def Whole.has (w : Whole) (part : Program) (outside : String → Bool) : Except 
     unless part.owns (.ofNat i) == w.p.owns (f (.ofNat i)) do throw s!"type {i} carries a holding in one of the two alone"
   for d in part.typeDecls do same s!"type {d.name}" w.typeDecls[d.name]? (d.retype f)
   for d in part.decls do same s!"declaration of {d.name}" w.decls[d.name]? d
+  let signals := part.signals.map fun s => { s with type := f s.type }
+  let own (owner : String) := decls.contains owner && !outside owner
+  unless signals == w.p.signals.filter (own ·.owner) do throw "its classes have other signals"
   for q in part.prims do
     let q := q.retype f
     same s!"primitive {q.name}" w.prims[(q.name, q.targs)]? q

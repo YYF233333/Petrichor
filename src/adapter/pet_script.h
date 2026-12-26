@@ -45,8 +45,7 @@ struct Constructions {
 	void finish(bool p_failed) const;
 };
 
-// What the engine finds by a name (spec §6.3.1), as the program publishes it. All that it
-// calls, reads, writes, asks for and lists comes from the tables of these two.
+// What the engine finds by a name (spec §6.3.1), as the program publishes it.
 
 // C.extends.m(Ctx, C, ...), as the class that publishes it declares it: an override that does not
 // publish it anew takes from the host what that one does (spec §6.3.1).
@@ -65,6 +64,11 @@ struct Method {
 struct Property {
 	exec::EntryRef get;
 	exec::EntryRef set;
+};
+
+struct ReflectedSignal {
+	std::vector<godot::PropertyInfo> params;
+	const exec::Place *place = nullptr;
 };
 
 class PetScript : public godot::ScriptExtension {
@@ -106,6 +110,7 @@ public:
 	godot::HashMap<godot::StringName, Method> methods; // With those of the bases.
 	std::vector<exec::EntryRef> notifications; // C.extends._notification of each class that has one, the base's first.
 	godot::HashMap<godot::StringName, Property> properties; // With those of the bases.
+	godot::HashMap<godot::StringName, ReflectedSignal> signals;
 	std::vector<godot::PropertyInfo> shown; // What the engine lists of them, in its order, the base's first.
 
 #ifdef TOOLS_ENABLED
@@ -177,8 +182,8 @@ public:
 	bool _is_valid() const override;
 	bool _is_abstract() const override;
 	godot::ScriptLanguage *_get_language() const override;
-	bool _has_script_signal(const godot::StringName &p_signal) const override { return false; }
-	godot::TypedArray<godot::Dictionary> _get_script_signal_list() const override { return {}; }
+	bool _has_script_signal(const godot::StringName &p_signal) const override { return signals.has(p_signal); }
+	godot::TypedArray<godot::Dictionary> _get_script_signal_list() const override;
 	bool _has_property_default_value(const godot::StringName &p_property) const override { return false; }
 	godot::Variant _get_property_default_value(const godot::StringName &p_property) const override { return godot::Variant(); }
 	void _update_exports() override {}

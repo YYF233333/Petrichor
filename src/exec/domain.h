@@ -62,6 +62,7 @@ struct Class {
 	// `x.set` for a property, in the order of the program.
 	std::vector<std::pair<std::string, EntryRef>> host;
 	std::vector<const k::HostProperty *> properties; // How the host shows those, of the class itself.
+	std::vector<const k::HostSignal *> signals;
 	bool can_instantiate = false; // It is not abstract, and has something in each slot.
 
 	// Whether it is the class or has the interface of the record, itself or by a base.

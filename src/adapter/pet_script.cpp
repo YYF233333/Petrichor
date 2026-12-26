@@ -7,6 +7,7 @@
 #include "adapter/load.h"
 #include "adapter/pet_language.h"
 #include "adapter/runtime.h"
+#include "adapter/signal.h"
 #include "adapter/text.h"
 #include "library/hold.h"
 #include "library/item.h"
@@ -271,6 +272,11 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			Runtime::get().refuse("WriteRefused", declared_at(method->entry), "member " + utf8_of(String(as_name(p_name))) + ": a method takes no value");
 			return true;
 		}
+		if (const auto *signal = instance->script->signals.getptr(as_name(p_name))) {
+			const std::shared_ptr<const exec::Image> image = instance->script->image;
+			Runtime::get().refuse("WriteRefused", signal->place, "member " + utf8_of(String(as_name(p_name))) + ": a signal takes no value");
+			return true;
+		}
 		// Of a fixture. Written as a swap is: the new value is in the cell before
 		// the old one goes (docs/engine-facts.md, E16); the kinds that a test
 		// writes so carry no holding to release.
@@ -297,6 +303,10 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		}
 		if (const Method *method = instance->script->method(as_name(p_name))) {
 			value = Callable(memnew(MethodCallable(*instance, as_name(p_name), method->entry)));
+			return true;
+		}
+		if (instance->script->signals.has(as_name(p_name))) {
+			value = Signal(instance->owner, as_name(p_name));
 			return true;
 		}
 		const exec::Member *m = instance->script->member(as_name(p_name));
@@ -666,10 +676,30 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		}
 		methods = parent->methods;
 		properties = parent->properties;
+		signals = parent->signals;
 		notifications = parent->notifications;
 		shown = parent->shown;
 	}
 	// Its own, in the order of the program.
+	for (const k::HostSignal *row : cls->signals) {
+		const auto &type = image->record(row->type);
+		if (type.kind != exec::ValueKind::SIGNAL || !type.args.front()) {
+			r_error = image->str(row->name) + " has no signal payload that the run time can read";
+			return false;
+		}
+		const auto params = signal_parameters(*type.args.front());
+		ReflectedSignal signal;
+		signal.place = image->place_of(row->loc);
+		for (size_t i = 0; i < params.size(); i++) {
+			const auto &param = *params[i];
+			if (!find_crossing(param)) {
+				r_error = image->str(row->name) + " gives a " + param.text + " that cannot be passed to the host yet";
+				return false;
+			}
+			signal.params.push_back(described(param, PROPERTY_USAGE_DEFAULT, godot_string(image->str(row->names[i]))));
+		}
+		signals.insert(godot_string(image->str(row->name)), signal);
+	}
 	std::vector<std::pair<std::string, Property>> own;
 	for (const auto &[name, entry] : cls->host) {
 		if (const size_t dot = name.rfind('.'); dot != std::string::npos) {
@@ -981,23 +1011,26 @@ bool PetScript::fits(const StringName &p_class) const {
 		}
 	}
 	bool fit = true;
-	const auto check = [&](const StringName &p_name, exec::EntryRef p_entry) {
+	const auto check = [&](const StringName &p_name, const exec::Place *p_place) {
 		// ClassDB keeps virtual methods apart from those that it has bound, and has_method asks for
 		// the latter alone (core/object/class_db.cpp:1530-1537, 1667-1698; 6b1d992).
 		if (native.has(p_name) || db.class_has_method(p_class, p_name) || is_virtual(p_class, p_name) || db.class_has_signal(p_class, p_name) || db.class_has_enum(p_class, p_name) || db.class_has_integer_constant(p_class, p_name)) {
-			Runtime::get().refuse("MemberClash", declared_at(p_entry), utf8_of(vformat("member %s: %s has one of its own by this name", p_name, p_class)));
+			Runtime::get().refuse("MemberClash", p_place, utf8_of(vformat("member %s: %s has one of its own by this name", p_name, p_class)));
 			fit = false;
 		}
 	};
 	for (const KeyValue<StringName, Property> &p : properties) {
-		check(p.key, p.value.get);
+		check(p.key, declared_at(p.value.get));
+	}
+	for (const KeyValue<StringName, ReflectedSignal> &s : signals) {
+		check(s.key, s.value.place);
 	}
 	// A method overrides a virtual one of the class that the script extends (spec §2.2), on each
 	// object that it goes on. By the name of one that only the object's class has, it is another
 	// method, which the engine would call all the same.
 	for (const KeyValue<StringName, Method> &m : methods) {
 		if (!is_virtual(base, m.key)) {
-			check(m.key, m.value.entry);
+			check(m.key, declared_at(m.value.entry));
 		}
 	}
 	if (fit) {
@@ -1131,6 +1164,18 @@ TypedArray<Dictionary> PetScript::_get_script_method_list() const {
 	return list;
 }
 
+TypedArray<Dictionary> PetScript::_get_script_signal_list() const {
+	TypedArray<Dictionary> list;
+	for (const KeyValue<StringName, ReflectedSignal> &s : signals) {
+		MethodInfo info(s.key);
+		for (const PropertyInfo &param : s.value.params) {
+			info.arguments.push_back(param);
+		}
+		list.push_back(Dictionary(info));
+	}
+	return list;
+}
+
 TypedArray<Dictionary> PetScript::_get_script_property_list() const {
 	TypedArray<Dictionary> list;
 	for (const PropertyInfo &info : shown) {
@@ -1219,6 +1264,14 @@ void PetScript::set_source(const String &p_source, const String &p_path) {
 	header = read_header(p_path, p_source);
 	if (!image) {
 		base = native_base(header);
+		signals.clear();
+		for (const auto &[name, params] : header.signals) {
+			ReflectedSignal signal;
+			for (const auto &param : params) {
+				signal.params.emplace_back(Variant::NIL, param, PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT);
+			}
+			signals.insert(name, signal);
+		}
 	}
 }
 

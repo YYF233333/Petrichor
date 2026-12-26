@@ -42,6 +42,17 @@ struct ScriptConnection {
 	}
 };
 
+std::vector<const TypeRecord *> signal_parameters(const TypeRecord &p_type) {
+	if (p_type.kind != exec::ValueKind::TUPLE || !p_type.name.empty()) {
+		return { &p_type };
+	}
+	std::vector<const TypeRecord *> out;
+	for (const auto &part : p_type.cases.front().parts) {
+		out.push_back(part.type);
+	}
+	return out;
+}
+
 namespace {
 
 bool live(Slot p_function) {
@@ -187,6 +198,15 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 		exec::hold_function(signature, given, &function);
 	}
 	library::Owned hold(signature, &function);
+	const auto instance = signal.binding ? PetInstance::bound(signal.binding) : nullptr;
+	Object *source = instance ? instance->owner : ObjectDB::get_instance(signal.object);
+	if (signal.binding ? !instance : !source) {
+		if constexpr (Op == Operation::CONNECTED) {
+			r_payload[0] = false;
+			return 0;
+		}
+		return failed(r_payload, signal.binding ? "BindingTerminated" : "SignalSourceGone");
+	}
 	uint32_t flags = 0;
 	if constexpr (Op == Operation::CONNECT) {
 		if (given[1] > UINT32_MAX) {
@@ -200,28 +220,16 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 			return failed(r_payload, "ConnectFailed");
 		}
 	}
-	if (signal.binding) {
-		const auto instance = PetInstance::bound(signal.binding);
-		if (!instance) {
-			if constexpr (Op == Operation::CONNECTED) {
-				r_payload[0] = false;
-				return 0;
-			}
-			return failed(r_payload, "BindingTerminated");
-		}
+	if (instance && !instance->script->signals.has(signal.name)) {
 		return internal<Op>(*instance, signal.name, hold, flags, r_payload);
 	}
 	Slot taken;
 	hold.into(&taken);
 	const Callable target(memnew(Delivery(signature, taken, false)));
-	Object *source = ObjectDB::get_instance(signal.object);
-	const bool connected = source && source->is_connected(signal.name, target);
+	const bool connected = source->is_connected(signal.name, target);
 	if constexpr (Op == Operation::CONNECTED) {
 		r_payload[0] = connected;
 		return 0;
-	}
-	if (!source) {
-		return failed(r_payload, "SignalSourceGone");
 	}
 	if constexpr (Op == Operation::CONNECT) {
 		// The first connection owns the flags. Only a counted request may
@@ -236,27 +244,16 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 	return failed(r_payload, "ConnectFailed");
 }
 
-std::vector<const TypeRecord *> parameters(const TypeRecord &p_type) {
-	if (p_type.kind != exec::ValueKind::TUPLE || !p_type.name.empty()) {
-		return { &p_type };
-	}
-	std::vector<const TypeRecord *> out;
-	for (const auto &part : p_type.cases.front().parts) {
-		out.push_back(part.type);
-	}
-	return out;
-}
-
 uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
 	const auto &signal = library::lent<library::TypedSignal>(p_args);
 	const library::Lent payload(*static_cast<const TypeRecord *>(p_context), p_args + exec::width::SIGNAL);
-	if (signal.binding) {
+	auto instance = signal.binding ? PetInstance::bound(signal.binding) : nullptr;
+	if (signal.binding && !instance) {
+		return failed(r_payload, "BindingTerminated");
+	}
+	if (instance && !instance->script->signals.has(signal.name)) {
 		std::vector<std::shared_ptr<ScriptConnection>> snapshot;
 		{
-			const auto instance = PetInstance::bound(signal.binding);
-			if (!instance) {
-				return failed(r_payload, "BindingTerminated");
-			}
 			const std::lock_guard<std::mutex> lock(instance->signal_mutex);
 			auto &list = instance->connections;
 			// Keep every selected target until all one-shot counts have changed (§5.3.5).
@@ -269,6 +266,7 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 			}),
 					list.end());
 		}
+		instance.reset();
 		for (const auto &c : snapshot) {
 			if (c->flags & Object::CONNECT_DEFERRED) {
 				Delivery::defer(*c, payload);
@@ -281,7 +279,7 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	Array args;
 	args.push_back(signal.name);
 	const Slot *at = payload.at;
-	for (const TypeRecord *t : parameters(payload.type)) {
+	for (const TypeRecord *t : signal_parameters(payload.type)) {
 		Variant value;
 		if (!Runtime::to_variant(*t, at, value)) {
 			return failed(r_payload, Runtime::gone(*t));
@@ -292,6 +290,9 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	Object *source = ObjectDB::get_instance(signal.object);
 	if (!source) {
 		return failed(r_payload, "SignalSourceGone");
+	}
+	if (signal.binding && !PetInstance::live(signal.binding)) {
+		return failed(r_payload, "BindingTerminated");
 	}
 	const Lending lending(p_thread, signal.object);
 	source->callv("emit_signal", args);
@@ -352,7 +353,7 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 	} else if (p_types.size() == 2 && r.params.size() >= 2) {
 		const std::string &p = p_types[0]->text, &result = p_types[1]->text;
 		std::string args;
-		for (const auto *t : parameters(*p_types[0])) {
+		for (const auto *t : signal_parameters(*p_types[0])) {
 			args += (args.empty() ? "" : ", ") + t->text;
 		}
 		const std::string start = "request " + name + "[" + p + ", " + result + "](Signal[" + p + "], func(" + args + ") -> " + result;

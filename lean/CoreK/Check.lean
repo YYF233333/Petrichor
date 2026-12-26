@@ -1962,6 +1962,14 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
   some. Where the source's own word stands beside it (`decls`), the two agree: a concrete
   class has the row, and an abstract one has not, whether it leaves a slot open or not. -/
 def checkWhole (p : Program) : CheckM Unit := do
+  for s in p.signals do
+    let arity : Option Nat := do
+      let .named "Signal" #[t] ← p.types[s.type.toNat]? | none
+      match ← p.types[t.toNat]? with
+      | .tuple ts => some ts.size
+      | _ => some 1
+    req (p.isClass s.owner && arity == some s.names.size) { entry := s.owner } .sigma "signal"
+      fun _ => s!"{s.name} needs a class and a parameter name for each value it delivers"
   forIdx p.requests.size fun k => do
     let r := p.requests[k]?.getD default
     if let some name := r.enters then
