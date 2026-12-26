@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -193,6 +194,8 @@ public:
 	godot::Variant _get_rpc_config() const override { return godot::Variant(); }
 };
 
+struct ScriptConnection;
+
 // The binding of a PetScript to an object: the instance's members, until the
 // binding ends (spec §4.2.2 第 2 点). A reference of the script's class
 // carries the binding's handle (spec §8.2.2). Each attachment gets a fresh one.
@@ -204,6 +207,8 @@ struct PetInstance {
 	uint64_t id;
 	godot::Ref<PetScript> script;
 	std::unique_ptr<exec::Slot[]> members;
+	std::mutex signal_mutex;
+	std::vector<std::shared_ptr<ScriptConnection>> connections;
 	uint64_t binding = 0;
 	// Whether each member that must have a value has been seen to have one, which is asked of a
 	// node that the host made as it first comes into the tree (spec §5.1.2 第 2 点).

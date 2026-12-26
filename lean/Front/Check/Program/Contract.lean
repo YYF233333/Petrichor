@@ -87,6 +87,7 @@ inductive Exp where
   | read (at_ : Out.Place) (from_ : Cell) (type : Ty)
   /-- A static function can have a receiver too (§2.6.3 point 2). -/
   | function (at_ : Out.Place) (on : Option Recv) (owner d : DeclId) (type : Ty)
+  | signal (at_ : Out.Place) (on : Recv) (owner : DeclId) (name : String) (type : Ty)
   | closure (at_ : Out.Place) (head : ClosureHead) (values : List Exp)
   /-- `args` have the types `op.wants`. -/
   | op (at_ : Out.Place) (op : Op) (args : List Exp)
@@ -113,6 +114,7 @@ end
 def Exp.type : Exp → Ty
   | .const t _ | .var _ t | .self _ t | .read _ _ t | .function _ _ _ _ t | .call _ _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
   | .closure _ h _ => h.type.ty
+  | .signal _ _ _ _ t => t
   | .op _ o _ => o.gives
   | .after _ e => e.type
 

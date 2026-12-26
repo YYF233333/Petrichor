@@ -59,6 +59,8 @@ task.start.script.C.func.f src/adapter
 task.wait src/adapter
 task.detach src/adapter
 signal.engine.Class.s src/adapter
+signal.of.script.C.signal.s src/adapter
+signal.emit src/adapter
 signal.connect src/adapter
 signal.disconnect src/adapter
 signal.connected src/adapter
@@ -78,11 +80,9 @@ array.filtered
 packed.from_array
 func.method.engine.Class.m
 func.from_callable
-signal.of.script.C.signal.s
 signal.connect_async
 signal.disconnect_async
 signal.connected_async
-signal.emit
 signal.wait
 signal.wait_raw
 signal.to_raw

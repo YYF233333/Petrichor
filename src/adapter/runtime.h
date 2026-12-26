@@ -3,6 +3,7 @@
 #include "adapter/text.h"
 #include "exec/domain.h"
 #include "exec/exec.h"
+#include "library/value.h"
 
 #include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -17,6 +18,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 // The run time that Core-K programs meet in Godot: the storage families and
@@ -131,8 +133,13 @@ public:
 	// runs, and whatever they held is let go. A ProgramError is reported here and gives
 	// null with CALL_OK (spec §4.1.3); `r_failed` tells it from a null that the entry gave.
 	godot::Variant call(exec::EntryRef p_entry, const PetInstance *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error, bool *r_failed = nullptr);
-	// A signal target grants no result, even when called directly (§6.3.3).
-	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, const godot::Variant **p_args, int p_count, godot::Variant *r_result, GDExtensionCallError &r_error);
+	struct Callback {
+		const godot::Variant **args;
+		int count;
+		godot::Variant *result; // A signal target grants no result, even when called directly (§6.3.3).
+		GDExtensionCallError &error;
+	};
+	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input);
 	// Runs C.class.static, which sets the static variables of a class, in a
 	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault, which the run
 	// that needs the class goes on with. `r_why` then says what error that was, for those

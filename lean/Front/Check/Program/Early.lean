@@ -172,7 +172,7 @@ def exp : Exp → M Unit
   | .read at_ x _ => do cell x; loads at_ x
   | .closure _ _ es => exps es
   | .function _ none .. => pure ()
-  | .function _ (some on) .. => recv on
+  | .function _ (some on) .. | .signal _ on .. => recv on
   | .op _ o es => do exps es; if o.method || formRuns o.form then ran
   | .call _ to es _ => do target to; exps es; ran
   | .new _ _ es xs _ => do exps es; givens xs; ran

@@ -107,6 +107,12 @@ def exp (env : Locals) : Exp → M Val
         return { steps, code := ← boundOn owner on (.op (.ask row) [] (← here)) }
       let row ← makeFunction "method" (← contractOf (.slot d .call)).2 t
       return { steps, code := .op (.ask row) [on] (← here) }
+  | .signal at_ on owner name t => do
+    let found ← object env on
+    standing at_ do
+      let (on, steps) ← received env.toScope owner found
+      let row ← signalOf owner name t
+      return { steps, code := ← boundOn owner on (.op (.ask row) [on] (← here)) }
   | .op at_ o args => do
     match ← exps env args, wraps o.form with
     | [v], true => standing at_ (form env.ctx o.form [v])

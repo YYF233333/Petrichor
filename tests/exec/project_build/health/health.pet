@@ -1,0 +1,15 @@
+class_name HealthPool
+
+pub signal damaged(amount: int, kind: String)
+signal depleted
+
+var hp := 5
+
+pub func _init() -> void:
+	depleted.connect(func(): print("defeated"))
+
+pub func hurt(amount: int, kind: String) -> void:
+	hp -= amount
+	damaged.emit(amount, kind)
+	if hp <= 0:
+		depleted.emit()
