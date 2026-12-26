@@ -73,6 +73,8 @@ inductive Exp where
   /-- `self` as a value, which counts as any other (§4.3.1 point 3). -/
   | self (at_ : Out.Place) (type : Ty)
   | read (at_ : Out.Place) (from_ : Cell) (type : Ty)
+  /-- An instance method or a static function. A static function can have a receiver too (§2.6.3 point 2). -/
+  | function (at_ : Out.Place) (on : Option Recv) (owner d : DeclId) (type : Ty)
   /-- `args` have the types `op.wants`. -/
   | op (at_ : Out.Place) (op : Op) (args : List Exp)
   /-- `args` are those that the source gives, as the types of the parameters that the call sees. One that is left out is not
@@ -96,7 +98,7 @@ inductive Given where
 end
 
 def Exp.type : Exp → Ty
-  | .const t _ | .var _ t | .self _ t | .read _ _ t | .call _ _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
+  | .const t _ | .var _ t | .self _ t | .read _ _ t | .function _ _ _ _ t | .call _ _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
   | .op _ o _ => o.gives
   | .after _ e => e.type
 

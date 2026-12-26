@@ -406,6 +406,11 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       declare "Option"
       made [a] (.named "Option")
     | .record [] parts => made parts .tuple
+    | .func false ps [] none r => do
+      let (res, values) ← if r == .void then pure (← type (.tuple #[]), []) else typeWith fuel r
+      let (t, args) ← made ps (fun args => .func args 0 none res)
+      return (t, args ++ values)
+    | .func .. => stop "function values with optional, variadic or async signatures are not supported yet"
     | .result a e => do
       declare "Result"
       made [a, e] (.named "Result")
@@ -618,6 +623,14 @@ def contractOf (c : Callee) : M (UInt32 × CoreK.Contract) := do
   let k ← c.contract
   discard <| claim k.name (← unitOf c.home)
   return (← addContract k, k)
+
+/-- A function constructed for a particular entry. Its parameters and holdings
+are the ones that admission checks against that entry (§8.2.2). -/
+def makeFunction (kind : String) (entry : CoreK.Contract) (t : Ty) : M UInt32 := do
+  let f ← coreType t
+  let some r := (← get).sigma.functionRequest s!"func.{kind}.{entry.name}" entry f
+    | stop s!"the function type does not match {entry.name}"
+  addRequest r
 
 /-- The call of `c`. Where that is no slot, the entry takes the place of its contract once all entries stand together
 (`CoreE.linkDirect`). -/

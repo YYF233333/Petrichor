@@ -168,6 +168,8 @@ object, an object. -/
 def Exp.holds : Exp → Bool
   | .const .. | .var .. | .self .. => true
   | .read _ x _ => Cell.holds x
+  | .function _ none .. => true
+  | .function _ (some on) .. => Recv.holds on
   | .op _ o es => es.map Exp.type == o.wants && holdsAll es
   | .call _ to es _ => Target.holds to && holdsAll es
   | .new _ _ es xs _ => holdsAll es && holdsGiven xs

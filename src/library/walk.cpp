@@ -1,5 +1,6 @@
 #include "library/walk.h"
 
+#include "exec/function.h"
 #include "ops/prims.gen.h"
 
 #include <godot_cpp/core/object.hpp>
@@ -19,6 +20,10 @@ using namespace godot;
 namespace petrichor::library {
 
 using exec::ValueKind;
+
+bool same_handle(const Type &p_type, const Slot *p_a, const Slot *p_b) {
+	return p_type.kind == ValueKind::FUNC ? exec::same_function(p_a[0], p_b[0]) : std::equal(p_a, p_a + p_type.width, p_b);
+}
 
 Node node_of(const Variant &p_value) {
 	return { nullptr, type_of(p_value), inside(p_value), true };
@@ -355,7 +360,7 @@ bool equal(const Node &p_a, const Node &p_b, By p_by, Pairs &r_pairs) {
 		}
 		if (a.type->cases.empty() || b.type->cases.empty()) {
 			// A handle: a task, a function, a signal.
-			if (!std::equal(a.slots(), a.slots() + a.type->width, b.slots())) {
+			if (a.type->kind != b.type->kind || !same_handle(*a.type, a.slots(), b.slots())) {
 				return false;
 			}
 			continue;
@@ -450,6 +455,8 @@ uint32_t hash_of(const Node &p_node, int p_depth) {
 			}
 			return hash_fmix32(hash);
 		}
+		case ValueKind::FUNC:
+			return hash_one_uint64(exec::hash_function(a.slot()));
 		default:
 			return hash_one_uint64(a.slot());
 	}

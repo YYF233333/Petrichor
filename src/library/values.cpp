@@ -16,7 +16,7 @@ bool rows::object_same(ObjectRef a0, ObjectRef a1) {
 
 // Two handles of one type: a task, a function or a signal.
 bool rows::handle_same(const Type &T, Lent a0, Lent a1) {
-	return std::equal(a0.at, a0.at + T.width, a1.at);
+	return same_handle(T, a0.at, a1.at);
 }
 
 bool rows::variant_isNil(const Variant &a0) {

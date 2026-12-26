@@ -218,7 +218,20 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let some f ← look (.found n) | return none
   let type := f.type.ty
   let e : Exp ← match f.source with
-    | .itself => return none
+    | .itself => do
+      let .decl d _ := t | return none
+      let some defn ← decl? d | lost c n
+      let some owner := defn.parent | lost c n
+      if defn.kind != .func then return none
+      let on := !defn.static || (b.from_ matches .value _) || ((b.from_ matches .bare) && c.site.self)
+      if defn.static then
+        -- Only the current class is known to be initialized already (§5.2.1).
+        if c.view.ty != .cls (.script owner) [] then noCode "a static function value of another class" at_
+        if on && c.classes.any (fun cs => cs.all.toList.any fun (_, cls) =>
+            cls.fills.any fun f => f.asked == d && f.runs != d) then
+          noCode "a static function value overridden in a subclass" at_
+      let on ← if on then some <$> receiver c b a else pure none
+      pure (.function at_ on owner d type)
     | .local_ x => do
       let v := localValue c x type
       if (type == .variant || Builtin.isPacked type) && (← look .locals)[x]?.any (·.kind == .const) then
