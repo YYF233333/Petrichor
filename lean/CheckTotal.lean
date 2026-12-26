@@ -12,6 +12,7 @@ Closure totality, axiom, and full-export coverage gate for exported Lean product
    - uses `Lean.Loop.mk` (`while` / `repeat` without termination proof);
    - is `opaque` / `partial` / `unsafe` or carries `@[implemented_by]` or `@[extern]`
      (unless explicitly listed in `allowedExterns`);
+   - is in a module of neither the prefixes nor the toolchain;
    - has a reachable `@[csimp]` target or proof depending on non-standard axioms.
 2. `assertCleanAxioms` checks via `Lean.collectAxioms` that every root depends
    only on standard Lean well-founded axioms (`propext`, `Classical.choice`,
@@ -22,6 +23,8 @@ Closure totality, axiom, and full-export coverage gate for exported Lean product
    filters out Lean toolchain modules (`Init`, `Std`, `Lean`, `Lake`), and fails
    elaboration if ANY repository `@[export]` declaration is omitted from the
    audited root list (or if any listed root lacks `@[export]`).
+
+Audits and this file have no `module`, so that Lean loads what all imports keep private (v4.34.1, Lean/Environment.lean:2182).
 -/
 import Lean.Elab.Command
 import Lean.Util.CollectAxioms
@@ -75,21 +78,33 @@ private def enqueue (n : Name) : StateM Scan Unit := do
   if !st.seen.contains n then
     set { st with seen := st.seen.insert n, work := st.work.push n }
 
+private def flag (n : Name) (why : String) : StateM Scan Unit :=
+  modify fun s => { s with opaqueOrUnsafe := s.opaqueOrUnsafe.push (n, why) }
+
+private def auditedEnv : CoreM Environment := do
+  let env ← getEnv
+  if env.header.isModule then
+    throwError "CheckTotal: {env.mainModule} is a `module` and does not see what its imports keep private. Audit from a file without `module`."
+  return env
+
 private def stepOne (env : Environment) (prefixes : List Name) (allowedExterns : List Name)
     (n : Name) : StateM Scan Unit := do
-  let some ci := env.find? n | return
-  if !ownModule env prefixes n then return
+  if isToolchainModule env toolchainRoots n then return
+  if !ownModule env prefixes n then
+    flag n "outside the audited modules"
+    return
+  let some ci := env.find? n | flag n "not in the environment"
   if Lean.isExtern env n && !allowedExterns.contains n then
-    modify fun s => { s with opaqueOrUnsafe := s.opaqueOrUnsafe.push (n, "extern") }
+    flag n "extern"
   let kind : Option String :=
     match ci with
     | .opaqueInfo _ => if Lean.isExtern env n && allowedExterns.contains n then none else some "opaque/partial"
     | .axiomInfo _ => some "axiom"
     | _ => if ci.isUnsafe then some "unsafe" else none
   if let some k := kind then
-    modify fun s => { s with opaqueOrUnsafe := s.opaqueOrUnsafe.push (n, k) }
+    flag n k
   if let some impl := Compiler.getImplementedBy? env n then
-    modify fun s => { s with opaqueOrUnsafe := s.opaqueOrUnsafe.push (n, s!"implemented_by {impl}") }
+    flag n s!"implemented_by {impl}"
     enqueue impl
   if let some cs := (Lean.Compiler.CSimp.ext.getState env).map.find? n then
     modify fun s => { s with csimpDecls := s.csimpDecls.push (n, cs.toDeclName) |>.push (n, cs.thmName) }
@@ -97,7 +112,7 @@ private def stepOne (env : Environment) (prefixes : List Name) (allowedExterns :
       modify fun s => { s with sites := s.sites.push (n, cs.toDeclName) }
     if let some cci := env.find? cs.toDeclName then
       if cci.isUnsafe then
-        modify fun s => { s with opaqueOrUnsafe := s.opaqueOrUnsafe.push (cs.toDeclName, s!"unsafe csimp target of {n}") }
+        flag cs.toDeclName s!"unsafe csimp target of {n}"
     enqueue cs.toDeclName
     enqueue cs.thmName
   let body? : Option Expr :=
@@ -105,17 +120,15 @@ private def stepOne (env : Environment) (prefixes : List Name) (allowedExterns :
     | .defnInfo d => some d.value
     | .opaqueInfo d => some d.value
     | .thmInfo d => some d.value
-    | _ => none
+    | .axiomInfo _ | .inductInfo _ | .ctorInfo _ | .recInfo _ | .quotInfo _ => none
   if let some body := body? then
     for c in body.getUsedConstants do
       if panicFamily.contains c || loopFamily.contains c || (lastEndsBang c && !ownModule env prefixes c) then
         modify fun s => { s with sites := s.sites.push (n, c) }
-      if !ownModule env prefixes c then
-        if let some cci := env.find? c then
-          if cci.isUnsafe then
-            modify fun s => { s with sites := s.sites.push (n, c) }
-      else if (env.find? c).isSome then
+      if !isToolchainModule env toolchainRoots c then
         enqueue c
+      else if (env.find? c).any (·.isUnsafe) then
+        modify fun s => { s with sites := s.sites.push (n, c) }
   let rec_ := Name.str n "_unsafe_rec"
   if (env.find? rec_).isSome then
     enqueue rec_
@@ -148,7 +161,7 @@ def assertCleanAxioms (roots : List Name) (allowed : List Name := standardAxioms
 
 def assertCleanClosure (roots : List Name) (prefixes : List Name)
     (allowedExterns : List Name := []) (allowedAxioms : List Name := standardAxioms) : CoreM Unit := do
-  let env ← getEnv
+  let env ← auditedEnv
   let mut st : Scan := {}
   for r in roots do
     if (env.find? r).isNone then
@@ -180,7 +193,7 @@ def assertCleanClosure (roots : List Name) (prefixes : List Name)
   assertCleanAxioms roots allowedAxioms
 
 def assertAllExportsCovered (roots : List Name) (toolchain : List Name := toolchainRoots) : CoreM Unit := do
-  let env ← getEnv
+  let env ← auditedEnv
   let rootSet : NameSet := roots.foldl (init := {}) fun s n => s.insert n
   let mut missing : Array String := #[]
   let mut badRoots : Array String := #[]
