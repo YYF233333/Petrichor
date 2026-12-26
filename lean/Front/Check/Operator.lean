@@ -58,9 +58,7 @@ def ofHost (op : BinaryOp) (l r : Side) : Judge St (Option Candidate) := do
       form := .on (.cons (l.asNumber (.arg 0)) (.cons (r.asNumber (.arg 1)) .nil)) f }
 
 /-- The layers of `Option` around a type, and what is inside. -/
-def peel : Ty → Nat × Ty
-  | .option t => let (n, u) := peel t; (n + 1, u)
-  | t => (0, t)
+abbrev peel (t : Ty) := t.peel
 
 /-- `==` under `n` layers of `Option` on both sides: the same layer is empty in both, or none is
 and what is inside is equal. -/
@@ -148,18 +146,30 @@ def equalInside (l r : Ty) (numbers : Bool) : Judge St (Option (Form [l, r] bool
     return some f
   return (← plain c at_ .equal l r).bind (onTypes [l, r] · bool)
 
-/-- `l == r`. The one with fewer layers of `Option` gets more of them around it. -/
+private theorem peeled (t : Ty) : layers t.peel.1 t.peel.2 = t := by
+  cases t <;> try rfl
+  exact congrArg TyN.option (peeled _)
+
+private theorem more (t : Ty) (n : Nat) : layers n t = layers (n + t.peel.1) t.peel.2 := by
+  induction n with
+  | zero => rw [Nat.zero_add, layers, peeled]
+  | succ n ih => rw [Nat.succ_add]; exact congrArg TyN.option ih
+
+/-- Align the outer option layers before applying a comparison at the two payload types. -/
+def aligned (l r : Ty) (f : Form [l.peel.2, r.peel.2] bool) : Form [l, r] bool :=
+  if h : l.peel.2 = l ∧ r.peel.2 = r then
+    cast (congrArg (fun ts => Form ts bool) (by rw [h.1, h.2])) f
+  else
+    let m := max l.peel.1 r.peel.1
+    let lift (t : Ty) (h : t.peel.1 ≤ m) (x : Form [l, r] t) : Form [l, r] (layers m t.peel.2) :=
+      let e : layers (m - t.peel.1) t = layers m t.peel.2 := by rw [more t, Nat.sub_add_cancel h]
+      e ▸ (How.layers (m - t.peel.1)).form x
+    let a := lift l (Nat.le_max_left ..) (.arg 0)
+    let b := lift r (Nat.le_max_right ..) (.arg 1)
+    .on (.cons a (.cons b .nil)) (under f m)
+
 def equal (l r : Ty) (numbers : Bool := false) : Judge St (Option (Form [l, r] bool)) := do
-  let (i, u) := peel l
-  let (k, v) := peel r
-  let some f ← equalInside c at_ u v numbers | return none
-  if h : u = l ∧ v = r then return some (h.1 ▸ h.2 ▸ f) else
-  let m := max i k
-  if h : layers (m - i) l = layers m u ∧ layers (m - k) r = layers m v then
-    let a : Form [l, r] (layers m u) := h.1 ▸ (How.layers (m - i)).form (.arg 0)
-    let b : Form [l, r] (layers m v) := h.2 ▸ (How.layers (m - k)).form (.arg 1)
-    return some (.on (.cons a (.cons b .nil)) (under f m))
-  else return none
+  return (← equalInside c at_ l.peel.2 r.peel.2 numbers).map (aligned l r)
 
 /-- `x == None` for an `x` of the type `t`, if it can be that. -/
 def isNone (t : Ty) : Option (Form [t] bool) := Builtin.isNone t

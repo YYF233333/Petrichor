@@ -333,7 +333,9 @@ where
     | 0, s, t, x, y => do
       if s == .variant || t == .variant || s == .builtin .bareArray || t == .builtin .bareArray ||
           s == .builtin .bareDict || t == .builtin .bareDict then
-        return (← cmp false (native x) (native y)) == .eq
+        match native x, native y with
+        | .int i, .float f | .float f, .int i => return a != .variant && mixed i (.ofBits f) == .eq
+        | u, v => return (← cmp false u v) == .eq
       match x, y with
       | .int i, .float f | .enum_ _ i, .float f | .float f, .int i | .float f, .enum_ _ i =>
         return mixed i (.ofBits f) == .eq
@@ -1358,12 +1360,7 @@ inductive Search where
   deriving DecidableEq
 
 def matchesAt (t s : Ty) (x y : V) : Except Stop Bool := do
-  if t == s then return (← cmp false x y) == .eq
-  if s == .variant then
-    if let some u := Builtin.otherNumber t then
-      match u, y with
-      | .builtin .float, .float _ | .builtin .int, .int _ => return ← equalAt t u x y
-      | _, _ => pure ()
+  if t == s && t.peel.2 != .variant then return (← cmp false x y) == .eq
   if ready x && ready y then equalAt t s x y else .error .later
 
 def scan (t s : Ty) (needle : V) (count : Bool) (i : Nat) : Values → Except Stop Nat
