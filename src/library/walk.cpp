@@ -72,7 +72,7 @@ bool by_engine(GDExtensionPtrOperatorEvaluator p_operator, const Node &a, const 
 // How many Some a value of the node's type is in.
 int depth(const Node &a) {
 	int n = a.levels;
-	for (const Type *t = a.type; t && library::is_option(*t); t = t->cases[1].parts[0].type) {
+	for (const Type *t = a.type; t && library::is_option(*t); t = t->args[0]) {
 		n++;
 	}
 	return n;
@@ -96,7 +96,7 @@ bool unwrap(Node &r_node) {
 // An item of a container of the engine that holds values of the type.
 Node item_node(const Type &p_type, const Variant &p_value) {
 	if (library::is_option(p_type)) {
-		Node inner = item_node(*p_type.cases[1].parts[0].type, p_value);
+		Node inner = item_node(*p_type.args[0], p_value);
 		inner.levels++;
 		return inner;
 	}
@@ -441,8 +441,6 @@ uint32_t hash_of(const Node &p_node, int p_depth) {
 		}
 	}
 	switch (a.type->kind) {
-		case ValueKind::OBJECT: // T? of a class.
-		case ValueKind::BINDING:
 		case ValueKind::TUPLE:
 		case ValueKind::SUM: {
 			const auto &now = a.type->case_of(a.slots());
@@ -625,8 +623,6 @@ String text_of(const Node &a, bool p_inside, Path &r_path) {
 	}
 	const Type &type = *a.type;
 	switch (type.kind) {
-		case ValueKind::OBJECT: // T? of a class.
-		case ValueKind::BINDING:
 		case ValueKind::TUPLE:
 		case ValueKind::SUM: {
 			const auto &now = type.case_of(a.slots());

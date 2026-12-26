@@ -156,7 +156,12 @@ class Function:
             return None
         return SCALARS.get(t) or (t if t in ENGINE else None) or ("ObjectRef" if t in OBJECTS else None) or ("Container" if re.match(r"(Array|Dictionary)\[", t) else None)
 
+    def optional(self):
+        return len(self.gives) == 1 and self.gives[0].endswith("?")
+
     def results(self):
+        if self.optional():
+            return ["OptionOut r0"]
         return [] if self.by_value() or not self.gives else [f"Slot *r{i}" for i in range(len(self.gives))]
 
     def parameters(self):
@@ -186,7 +191,9 @@ class Function:
         given = [f"s.type({self.row.types.index(t)})" for t in self.letters]
         given += ["Ctx(a)"] if self.ctx else []
         given += [o.read(read(o.index)) for o in self.operands]
-        if self.results():
+        if self.optional():
+            given.append("OptionOut{ *s.result, r }")
+        elif self.results():
             given += ["r"] + [f"r + s.after({i})" for i in range(1, len(self.gives))]
         return f"rows::{self.name}({', '.join(given)})"
 

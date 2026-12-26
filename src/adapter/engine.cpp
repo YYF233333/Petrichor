@@ -283,7 +283,7 @@ void put_case(const TypeRecord &p_type, const char *p_tag, const Slot *p_value, 
 	std::fill_n(r_slots, p_type.width, Slot(0));
 	const exec::Case &made = *p_type.find(p_tag);
 	std::copy_n(p_value, made.parts[0].width, r_slots + made.parts[0].offset);
-	r_slots[p_type.tag] = Slot(made.value);
+	p_type.mark(made, r_slots);
 }
 
 uint32_t call_any(const Call &c, GDExtensionObjectPtr p_self, const Slot *p_args, Slot *r_payload) {
@@ -340,10 +340,12 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 			if (arg.way == Crossing::PACKED) {
 				args[i] = library::packed_at(arg.type, at);
 			} else if (arg.way == Crossing::OBJECT) {
-				objects[i] = at[0] ? gdextension_interface::object_get_instance_from_id(at[0]) : nullptr;
+				const TypeRecord &type = *c.args[i].type;
+				const bool none = library::is_option(type) && type.case_of(at).parts.empty();
+				objects[i] = none ? nullptr : gdextension_interface::object_get_instance_from_id(at[0]);
 				args[i] = &objects[i];
 			}
-			at += arg.width;
+			at += c.args[i].type->width;
 		}
 		gdextension_interface::object_method_bind_ptrcall(c.bind, self, args, out);
 	}
@@ -379,6 +381,9 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 		put_case(*c.tried, "Ok", object, r_payload);
 	} else {
 		std::copy_n(object, 2, r_payload);
+		if (library::is_option(*c.result_type)) {
+			library::OptionOut{ *c.result_type, r_payload }.set(returned != nullptr);
+		}
 	}
 	return 0;
 }

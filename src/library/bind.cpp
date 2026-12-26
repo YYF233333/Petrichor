@@ -124,6 +124,7 @@ const Bound *bound(const Entry &p_entry, const Types &p_types, const std::vector
 		made = std::make_unique<Bound>();
 		made->types = p_types;
 		made->operands = p_operands;
+		made->result = p_results.size() == 1 ? p_results.front() : nullptr;
 		uint32_t at = 0;
 		for (const TypeRecord *t : p_operands) {
 			made->offsets.push_back(at);

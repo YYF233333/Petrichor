@@ -31,7 +31,9 @@ bool has_default(const Type &p_type) {
 
 FaultKind rows::value_default(const Type &T, Slot *r0) {
 	std::fill_n(r0, T.width, Slot(0));
-	if (T.kind == ValueKind::ARRAY) {
+	if (is_option(T)) {
+		OptionOut{ T, r0 }.set(false);
+	} else if (T.kind == ValueKind::ARRAY) {
 		give(r0, new_array(*T.args[0]));
 	} else if (T.kind == ValueKind::DICTIONARY) {
 		give(r0, new_dictionary(*T.args[0], *T.args[1]));
@@ -41,7 +43,7 @@ FaultKind rows::value_default(const Type &T, Slot *r0) {
 		gdextension_interface::variant_construct(GDExtensionVariantType(T.engine), made._native_ptr(), nullptr, 0, &error);
 		take_item(T, made, r0);
 	}
-	// Else 0, false, 0.0, the case of number 0 and None: no bit is set.
+	// Else 0, false, 0.0, the case of number 0: no bit is set.
 	return FaultKind::NONE;
 }
 

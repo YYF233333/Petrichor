@@ -112,10 +112,27 @@ inline void give(Slot *r_at, const ObjectRef &p_value) {
 	r_at[1] = p_value.binding;
 }
 
-// T? of any T.
+// The library declaration, never the spelling of a user's constructors.
 inline bool is_option(const Type &p_type) {
-	return p_type.name == "Option" && p_type.args.size() == 1;
+	return p_type.name == "Option" && p_type.kind == exec::ValueKind::SUM && p_type.args.size() == 1;
 }
+
+inline const Type *maybe_object(const Type &p_type) {
+	if (!is_option(p_type)) {
+		return nullptr;
+	}
+	const Type *inner = p_type.args[0];
+	return inner && (inner->kind == exec::ValueKind::OBJECT || inner->kind == exec::ValueKind::BINDING) ? inner : nullptr;
+}
+
+// The first part of Some starts at the beginning of the result. Its
+// discriminator, if any, belongs to the result type, not the part.
+struct OptionOut {
+	const Type &type;
+	Slot *slots;
+
+	void set(bool p_some) const { type.mark(type.cases[p_some ? 1 : 0], slots); }
+};
 
 struct SiteRef {
 	Slot index;

@@ -547,7 +547,8 @@ PropertyInfo described(const exec::TypeRecord &p_type, uint32_t p_usage, const S
 		info.usage |= PROPERTY_USAGE_NIL_IS_VARIANT;
 	}
 	if (info.type == Variant::OBJECT) {
-		const exec::TypeRecord &cls = p_type.cases.empty() ? p_type : *p_type.cases[1].parts[0].type;
+		const exec::TypeRecord *inner = library::maybe_object(p_type);
+		const exec::TypeRecord &cls = inner ? *inner : p_type;
 		std::string engine = cls.name;
 		if (cls.kind == ValueKind::BINDING) {
 			// An interface has none: its objects are of any.

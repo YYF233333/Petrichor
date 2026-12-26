@@ -726,9 +726,7 @@ public:
 			pieces.push_back({ ops[i], ops[i + 1] });
 			end += ops[i + 1];
 		}
-		// Some of a T? that its reference tells is the reference.
-		// The number of an enum is its value, also of its only case.
-		const bool tells = f.kind == ValueKind::ENUM || (f.cases.size() > 1 && (f.tagged || p_case.parts.empty()));
+		const bool tells = f.writes_tag(p_case);
 		const Piece tag{ tells ? literal(p_entry, Slot(p_case.value)) : 0, tells ? 1u : 0u };
 		if (end == f.tag) {
 			pieces.push_back(tag);

@@ -20,8 +20,8 @@ enum class ValueKind {
 	INT,
 	BOOL,
 	FLOAT,
-	OBJECT, // A class without bound, or T? of one.
-	BINDING, // A bound class (spec §8.2.2), or T? of one.
+	OBJECT, // A class without bound.
+	BINDING, // A bound class (spec §8.2.2).
 	FAULT,
 	REASON,
 	SITE,
@@ -35,7 +35,7 @@ enum class ValueKind {
 	DICTIONARY, // Dictionary[K, V], alike.
 	EMPTY_PLUS,
 	TUPLE, // A product: a tuple, a record or a struct.
-	SUM, // T? but of a class, and an enum with payloads.
+	SUM, // An enum with payloads, including Option, Result and Settled.
 	ENUM, // A closed enum, by its number.
 	OTHER,
 };
@@ -89,6 +89,13 @@ struct TypeRecord {
 	bool (*copy)(const TypeRecord &p_type, const Slot *p_from, Slot *r_to) = nullptr;
 	void (*drop)(const TypeRecord &p_type, Slot *p_value) = nullptr;
 
+	// A payload can tell its own case. Other arms write their discriminator.
+	bool writes_tag(const Case &p_case) const { return tagged || (cases.size() > 1 && p_case.parts.empty()); }
+	void mark(const Case &p_case, Slot *r_slots) const {
+		if (writes_tag(p_case)) {
+			r_slots[tag] = Slot(p_case.value);
+		}
+	}
 	const Case &case_of(const Slot *p_value) const;
 	const Case *find(const std::string &p_tag) const;
 

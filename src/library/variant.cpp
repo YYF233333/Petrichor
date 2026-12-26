@@ -31,7 +31,7 @@ bool copy_out(const Type &p_type, const Variant &p_value, Slot *r_slots) {
 	return copy_value(p_type, slots, r_slots);
 }
 
-// A C? in the slots of C: the object seen as one, held, or None.
+// On success, the object as a C, held once more.
 bool cast(const Type &p_class, uint64_t p_id, Slot *r_slots) {
 	std::fill_n(r_slots, p_class.width, Slot(0));
 	const Object *object = p_id ? ObjectDB::get_instance(p_id) : nullptr;
@@ -42,10 +42,13 @@ Node *node(const ObjectRef &p_node) {
 	return Object::cast_to<Node>(ObjectDB::get_instance(p_node.id));
 }
 
-// The node seen as a C; the null one as None where the row takes that.
-FaultKind found(const Type &p_class, const Node *p_node, FaultKind p_other, Slot *r_slots) {
-	std::fill_n(r_slots, p_class.width, Slot(0));
-	return !p_node || cast(p_class, p_node->get_instance_id(), r_slots) ? FaultKind::NONE : p_other;
+// A missing node gives None. A present one of another type gives a fault.
+FaultKind found(const Type &p_class, const Node *p_node, FaultKind p_other, OptionOut out) {
+	if (p_node && !cast(p_class, p_node->get_instance_id(), out.slots)) {
+		return p_other;
+	}
+	out.set(p_node != nullptr);
+	return FaultKind::NONE;
 }
 
 // The pairs that Variant::construct takes and T(x) does not, as T has no
@@ -88,7 +91,7 @@ bool has_script(const Object *p_object, const Variant &p_script) {
 }
 
 Or<Variant> rows::variant_of(const Type &T, Owned a0) {
-	if (is_option(T) && T.kind == exec::ValueKind::SUM) {
+	if (is_option(T)) {
 		const auto &now = T.case_of(a0.lend().at);
 		return now.parts.empty() ? Variant() : to_item(*now.parts[0].type, a0.lend().at + now.parts[0].offset);
 	}
@@ -109,17 +112,13 @@ bool tag_proves(const Type &p_item) {
 	return p_item.kind != exec::ValueKind::ENUM && p_item.kind != exec::ValueKind::ARRAY && p_item.kind != exec::ValueKind::DICTIONARY;
 }
 
-FaultKind rows::variant_as(const Type &T, const Variant &a1, Slot *r0) {
-	std::fill_n(r0, T.width, Slot(0));
+FaultKind rows::variant_as(const Type &T, const Variant &a1, OptionOut out) {
 	bool is = true;
 	if (T.kind == exec::ValueKind::ARRAY || T.kind == exec::ValueKind::DICTIONARY) {
 		Slot slots[MAX_NATIVE_WIDTH];
 		is = std::all_of(T.args.begin(), T.args.end(), [](const Type *t) { return tag_proves(*t); }) && lend_item(T, a1, slots) && is_sound(T, slots, false);
 	}
-	is = is && copy_out(T, a1, r0);
-	if (!T.spare) {
-		r0[T.width] = is;
-	}
+	out.set(is && copy_out(T, a1, out.slots));
 	return FaultKind::NONE;
 }
 
@@ -150,18 +149,14 @@ bool rows::variant_has_script(const Variant &a0, ObjectRef a1) {
 	return object && has_script(object, ObjectDB::get_instance(a1.id));
 }
 
-void rows::object_as(const Type &C, ObjectRef a0, Slot *r0) {
-	cast(C, a0.id, r0);
+void rows::object_as(const Type &C, ObjectRef a0, OptionOut out) {
+	out.set(cast(C, a0.id, out.slots));
 }
 
 // Out of a reference that a script's class has formed: one whose script
 // instance is gone is nothing any more (spec §4.2.2 point 2).
-void rows::object_recast(const Type &, const Type &C, ObjectRef a0, Slot *r0) {
-	if (binding_holds(a0.binding)) {
-		cast(C, a0.id, r0);
-	} else {
-		std::fill_n(r0, C.width, Slot(0));
-	}
+void rows::object_recast(const Type &, const Type &C, ObjectRef a0, OptionOut out) {
+	out.set(binding_holds(a0.binding) && cast(C, a0.id, out.slots));
 }
 
 Or<ObjectRef> rows::object_weakref(ObjectRef a0) {
@@ -175,12 +170,9 @@ Or<ObjectRef> rows::object_weakref(ObjectRef a0) {
 	return ref;
 }
 
-void rows::object_weakref_get(const Type &C, ObjectRef a0, Slot *r0) {
+void rows::object_weakref_get(const Type &C, ObjectRef a0, OptionOut out) {
 	const WeakRef *ref = Object::cast_to<WeakRef>(ObjectDB::get_instance(a0.id));
-	std::fill_n(r0, C.width, Slot(0));
-	if (ref) {
-		copy_out(C, const_cast<WeakRef *>(ref)->get_ref(), r0);
-	}
+	out.set(ref && copy_out(C, const_cast<WeakRef *>(ref)->get_ref(), out.slots));
 }
 
 // spec §6.6.2 point 2.
@@ -194,19 +186,19 @@ Or<ObjectRef> rows::node_get(const Type &C, ObjectRef a0, const NodePath &a1) {
 	return ObjectRef(slots);
 }
 
-FaultKind rows::node_find(const Type &C, ObjectRef a0, const NodePath &a1, Slot *r0) {
+FaultKind rows::node_find(const Type &C, ObjectRef a0, const NodePath &a1, OptionOut out) {
 	const Node *at = node(a0);
-	return found(C, at ? at->get_node_or_null(a1) : nullptr, FaultKind::NodeMissing, r0);
+	return found(C, at ? at->get_node_or_null(a1) : nullptr, FaultKind::NodeMissing, out);
 }
 
-FaultKind rows::node_parent(const Type &C, ObjectRef a0, Slot *r0) {
+FaultKind rows::node_parent(const Type &C, ObjectRef a0, OptionOut out) {
 	const Node *at = node(a0);
-	return found(C, at ? at->get_parent() : nullptr, FaultKind::ParentType, r0);
+	return found(C, at ? at->get_parent() : nullptr, FaultKind::ParentType, out);
 }
 
-FaultKind rows::node_owner(const Type &C, ObjectRef a0, Slot *r0) {
+FaultKind rows::node_owner(const Type &C, ObjectRef a0, OptionOut out) {
 	const Node *at = node(a0);
-	return found(C, at ? at->get_owner() : nullptr, FaultKind::ParentType, r0);
+	return found(C, at ? at->get_owner() : nullptr, FaultKind::ParentType, out);
 }
 
 void rows::rt_print(const String &a0) {

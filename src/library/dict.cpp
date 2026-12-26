@@ -50,22 +50,6 @@ struct Key {
 	}
 };
 
-// A T? in slots: the T's, then the tag, unless the T has a value to spare for
-// None.
-uint32_t option_width(const Type &p_type) {
-	return p_type.width + (p_type.spare ? 0 : 1);
-}
-
-void none(const Type &p_type, Slot *r_slots) {
-	r_slots[p_type.spare ? 0 : p_type.width] = 0;
-}
-
-void some(const Type &p_type, Slot *r_slots) {
-	if (!p_type.spare) {
-		r_slots[p_type.width] = 1;
-	}
-}
-
 } // namespace
 
 void swap_entry(Dictionary &r_table, const Variant &p_key, Variant &r_value) {
@@ -91,66 +75,62 @@ bool rows::dict_writable(const Type &, const Type &, Table a0) {
 	return !a0.shared().is_read_only();
 }
 
-bool rows::dict_value(const Type &, const Type &V, Table a0, Lent a1, Slot *r0) {
+bool rows::dict_value(const Type &, const Type &V, Table a0, Lent a1, OptionOut out) {
 	const Key key(a0, a1.at);
 	if (key.twice) {
 		return false;
 	}
 	if (!key.found) {
-		none(V, r0);
+		out.set(false);
 		return true;
 	}
-	some(V, r0);
-	return lend_item(V, at(a0.shared(), key.value), r0);
+	out.set(true);
+	return lend_item(V, at(a0.shared(), key.value), out.slots);
 }
 
-bool rows::dict_key(const Type &K, const Type &, Table a0, Lent a1, Slot *r0) {
+bool rows::dict_key(const Type &K, const Type &, Table a0, Lent a1, OptionOut out) {
 	const Key key(a0, a1.at);
 	if (key.twice) {
 		return false;
 	}
 	if (!key.found) {
-		none(K, r0);
+		out.set(false);
 		return true;
 	}
-	some(K, r0);
-	std::copy_n(a1.at, K.width, r0);
+	out.set(true);
+	std::copy_n(a1.at, K.width, out.slots);
 	// The one difference that two keys of one entry can have here is the sign
 	// of a zero, and the table keeps the one that it has (spec §4.4.2).
 	if (type_of(key.value) == Variant::FLOAT && float_of(*a1.at) == 0) {
 		const Array keys = a0.shared().keys();
 		for (int64_t i = 0; i < keys.size(); i++) {
 			if (type_of(keys[i]) == Variant::FLOAT && double(keys[i]) == 0) {
-				r0[0] = bits_of(double(keys[i]));
+				out.slots[0] = bits_of(double(keys[i]));
 			}
 		}
 	}
 	return true;
 }
 
-FaultKind rows::dict_put(const Type &, const Type &V, Table a0, Lent a1, Owned a2, Slot *r0) {
+FaultKind rows::dict_put(const Type &, const Type &V, Table a0, Lent a1, Owned a2, OptionOut out) {
 	const Key key(a0, a1.at);
 	if (key.twice) {
 		return FaultKind::ElementType;
 	}
 	Dictionary &table = shared(a0);
 	Variant value = into_item(std::move(a2));
-	none(V, r0);
 	swap_entry(table, key.value, value);
-	if (key.found && take_item(V, value, r0)) {
-		some(V, r0);
-	}
+	out.set(key.found && take_item(V, value, out.slots));
 	return FaultKind::NONE;
 }
 
-// ((K?, V?)?): the pair, then its tag.
-FaultKind rows::dict_take(const Type &K, const Type &V, Table a0, Lent a1, Slot *r0) {
+// (K?, V?)? distinguishes a missing entry from an item that did not fit.
+FaultKind rows::dict_take(const Type &K, const Type &V, Table a0, Lent a1, OptionOut out) {
 	const Key key(a0, a1.at);
 	if (key.twice) {
 		return FaultKind::ElementType;
 	}
-	Slot *r_value = r0 + option_width(K);
-	r_value[option_width(V)] = key.found;
+	out.set(key.found);
 	if (!key.found) {
 		return FaultKind::NONE;
 	}
@@ -159,14 +139,11 @@ FaultKind rows::dict_take(const Type &K, const Type &V, Table a0, Lent a1, Slot 
 	// The program gets the last hold on both, so nothing runs in here.
 	Variant name = key.value;
 	table.erase(key.value);
-	none(K, r0);
-	if (take_item(K, name, r0)) {
-		some(K, r0);
-	}
-	none(V, r_value);
-	if (take_item(V, held, r_value)) {
-		some(V, r_value);
-	}
+	const auto &pair = out.type.args[0]->cases[0].parts;
+	const OptionOut key_out{ *pair[0].type, out.slots + pair[0].offset };
+	const OptionOut value_out{ *pair[1].type, out.slots + pair[1].offset };
+	key_out.set(take_item(K, name, key_out.slots));
+	value_out.set(take_item(V, held, value_out.slots));
 	return FaultKind::NONE;
 }
 

@@ -15,11 +15,6 @@ namespace {
 
 using exec::ValueKind;
 
-// The T of a T? of a class, which has the slots of T alone; null for another type.
-const Type *maybe_object(const Type &p_type) {
-	return is_option(p_type) && (p_type.kind == ValueKind::OBJECT || p_type.kind == ValueKind::BINDING) ? p_type.cases[1].parts[0].type : nullptr;
-}
-
 // An object that is gone comes out as the reference that it is, and using it is
 // the error; its binding is one that has ended (spec §6.1.2 point 2).
 bool lend_object(const Type &p_class, uint64_t p_id, Slot *r_slots) {
@@ -44,6 +39,9 @@ bool same_script(const Variant &a, const Variant &b) {
 } // namespace
 
 bool is_native(const Type &p_type) {
+	if (maybe_object(p_type)) {
+		return true;
+	}
 	switch (p_type.kind) {
 		case ValueKind::INT:
 		case ValueKind::BOOL:
@@ -76,7 +74,7 @@ bool is_ready(const Type &p_type, std::string &r_why) {
 	const bool table = p_type.kind == ValueKind::DICTIONARY;
 	if (table || p_type.kind == ValueKind::ARRAY) {
 		// A class of another file has no program here yet.
-		const bool known = std::all_of(p_type.args.begin(), p_type.args.end(), [](const Type *p_arg) { return !p_arg || p_arg->kind != ValueKind::BINDING || knows_class(*p_arg); });
+		const bool known = std::all_of(p_type.args.begin(), p_type.args.end(), [](const Type *p_arg) { return !p_arg || (p_arg->kind != ValueKind::BINDING && !maybe_object(*p_arg)) || knows_class(*p_arg); });
 		if (!known || !is_native(p_type) || (table && !is_native_key(*p_type.args[0]))) {
 			r_why = p_type.text;
 			return false;
@@ -97,7 +95,7 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots) {
 	const Slot *at = payload(p_value);
 	const bool none = held == Variant::NIL || (held == Variant::OBJECT && !*at);
 	if (const Type *inner = maybe_object(p_type)) {
-		std::fill_n(r_slots, p_type.width, Slot(0));
+		OptionOut{ p_type, r_slots }.set(!none);
 		return none || (held == Variant::OBJECT && lend_object(*inner, *at, r_slots));
 	}
 	switch (p_type.kind) {
@@ -152,6 +150,9 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots) {
 }
 
 Variant to_item(const Type &p_type, const Slot *p_slots) {
+	if (const Type *inner = maybe_object(p_type)) {
+		return p_type.case_of(p_slots).parts.empty() ? Variant() : to_item(*inner, p_slots);
+	}
 	switch (p_type.kind) {
 		case ValueKind::INT:
 		case ValueKind::ENUM:
@@ -221,6 +222,9 @@ namespace {
 
 // Whether an item can be wrong though the container is typed for it.
 bool can_be_unsound(const Type &p_type) {
+	if (maybe_object(p_type)) {
+		return true;
+	}
 	switch (p_type.kind) {
 		case ValueKind::ENUM:
 		case ValueKind::OBJECT:

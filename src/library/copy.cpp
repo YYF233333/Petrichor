@@ -102,7 +102,7 @@ struct Copier {
 			std::copy_n(p_from, p_type.width, r_to);
 			return true;
 		}
-		if (!p_type.cases.empty() && p_type.kind != exec::ValueKind::OBJECT && p_type.kind != exec::ValueKind::BINDING) {
+		if (!p_type.cases.empty()) {
 			std::copy_n(p_from, p_type.width, r_to);
 			const auto &parts = p_type.case_of(p_from).parts;
 			for (size_t i = 0; i < parts.size(); i++) {

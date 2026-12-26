@@ -117,10 +117,12 @@ FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool 
 
 } // namespace
 
-FaultKind rows::dict_raw_get(const Dictionary &a0, const Variant &a1, Slot *r0) {
+FaultKind rows::dict_raw_get(const Dictionary &a0, const Variant &a1, OptionOut out) {
 	const bool found = a0.has(a1);
-	new (r0) Variant(found ? a0.get(a1, Variant()) : Variant());
-	r0[sizeof(Variant) / sizeof(Slot)] = found;
+	if (found) {
+		new (out.slots) Variant(a0.get(a1, Variant()));
+	}
+	out.set(found);
 	return FaultKind::NONE;
 }
 

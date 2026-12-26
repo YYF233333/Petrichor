@@ -825,7 +825,7 @@ bool arguments(const Taken &p_taken, const std::optional<exec::BindingRef> &p_se
 	if (const exec::TypeRecord *all = p_taken.together) {
 		as = &all->cases[count - p_taken.least];
 		r_slots.resize(behind + all->width);
-		r_slots[behind + all->tag] = Slot(as->value);
+		all->mark(*as, r_slots.data() + behind);
 	}
 	for (size_t i = 0; i < count; i++) {
 		const exec::TypeRecord &type = p_taken.type(i);
@@ -959,7 +959,8 @@ bool Runtime::to_variant(const exec::TypeRecord &p_type, const Slot *p_slots, Va
 }
 
 const char *Runtime::gone(const exec::TypeRecord &p_type) {
-	return p_type.kind == ValueKind::BINDING ? "BindingTerminated" : "ObjectFreed";
+	const exec::TypeRecord *inner = library::maybe_object(p_type);
+	return (inner ? inner : &p_type)->kind == ValueKind::BINDING ? "BindingTerminated" : "ObjectFreed";
 }
 
 bool Runtime::to_slots(const exec::TypeRecord &p_type, const Variant &p_value, std::vector<Slot> &r_out) {

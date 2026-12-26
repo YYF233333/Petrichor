@@ -18,6 +18,7 @@ namespace petrichor::library {
 struct Bound {
 	std::vector<const Type *> types; // One for each type argument.
 	std::vector<const Type *> operands;
+	const Type *result = nullptr; // A single result written using its own layout.
 	std::vector<uint32_t> offsets; // Of each operand among the arguments' slots.
 	std::vector<uint32_t> results; // Of each result, and then the width of all.
 

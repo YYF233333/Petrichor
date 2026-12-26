@@ -35,11 +35,6 @@ Object *object_in(const Variant &p_value) {
 	return p_value.get_type() == Variant::OBJECT ? static_cast<Object *>(p_value) : nullptr;
 }
 
-// The class of a reference: of T?, which has its slots, T.
-const TypeRecord &class_of(const TypeRecord &p_type) {
-	return p_type.cases.empty() ? p_type : *p_type.cases[1].parts[0].type;
-}
-
 bool give_int(const TypeRecord &, const Slot *p_slots, Variant &r_value) {
 	r_value = int64_t(p_slots[0]);
 	return true;
@@ -103,24 +98,9 @@ bool receive_float(const TypeRecord &, const Variant &p_value, Slot *r_slots) {
 	return true;
 }
 
-// Of the declared class, which engine calls take as given.
-// None of a T?: the empty value or an empty object, but not one that is gone
-// (spec §6.1.1).
-bool receive_none(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
-	const Variant::Type held = library::type_of(p_value);
-	if (p_type.cases.empty() || !(held == Variant::NIL || (held == Variant::OBJECT && !*library::payload(p_value)))) {
-		return false;
-	}
-	std::fill_n(r_slots, p_type.width, Slot(0));
-	return true;
-}
-
 bool receive_object(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
-	if (receive_none(p_type, p_value, r_slots)) {
-		return true;
-	}
 	const Object *o = object_in(p_value);
-	if (!o || !o->is_class(godot_string(class_of(p_type).name))) {
+	if (!o || !o->is_class(godot_string(p_type.name))) {
 		return false;
 	}
 	r_slots[0] = uint64_t(o->get_instance_id());
@@ -132,12 +112,9 @@ bool receive_object(const TypeRecord &p_type, const Variant &p_value, Slot *r_sl
 // now, which must be of that one (spec §6.1.1): not of another that has its
 // name in another project.
 bool receive_binding(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
-	if (receive_none(p_type, p_value, r_slots)) {
-		return true;
-	}
 	const Object *o = object_in(p_value);
 	const PetInstance *instance = o ? PetInstance::of(o->get_instance_id()) : nullptr;
-	if (!instance || !instance->script->cls->derives(class_of(p_type))) {
+	if (!instance || !instance->script->cls->derives(p_type)) {
 		return false;
 	}
 	r_slots[0] = instance->id;
@@ -171,9 +148,12 @@ bool give_option(const TypeRecord &p_type, const Slot *p_slots, Variant &r_value
 }
 
 bool receive_option(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
-	r_slots[p_type.tag] = p_value.get_type() != Variant::NIL;
-	const TypeRecord &inner = *p_type.cases[1].parts[0].type;
-	return !r_slots[p_type.tag] || find_crossing(inner)->receive(inner, p_value, r_slots);
+	const TypeRecord &inner = *p_type.args[0];
+	// Null objects are also empty for C?, but a freed reference still has an id.
+	const bool none = p_value.get_type() == Variant::NIL ||
+			(library::maybe_object(p_type) && p_value.get_type() == Variant::OBJECT && !*library::payload(p_value));
+	library::OptionOut{ p_type, r_slots }.set(!none);
+	return none || find_crossing(inner)->receive(inner, p_value, r_slots);
 }
 
 const Crossing SCALARS[] = {
@@ -199,6 +179,7 @@ const std::array<Crossing, Variant::VARIANT_MAX> &engine_crossings() {
 	return all;
 }
 
+const Crossing OPTIONAL_OBJECT = { ValueKind::SUM, Variant::OBJECT, nullptr, exec::width::OBJECT, Crossing::OBJECT, give_option, receive_option };
 const Crossing OPTION = { ValueKind::SUM, Variant::NIL, nullptr, 0, Crossing::IN_PLACE, give_option, receive_option };
 
 } // namespace
@@ -207,8 +188,11 @@ const Crossing *find_crossing(const TypeRecord &p_type) {
 	if (p_type.kind == ValueKind::ENGINE) {
 		return &engine_crossings()[p_type.engine];
 	}
-	if (p_type.kind == ValueKind::SUM && library::is_option(p_type)) {
-		const TypeRecord &inner = *p_type.cases[1].parts[0].type;
+	if (library::maybe_object(p_type)) {
+		return &OPTIONAL_OBJECT;
+	}
+	if (library::is_option(p_type)) {
+		const TypeRecord &inner = *p_type.args[0];
 		const bool can_be_nil = library::is_option(inner) || (inner.kind == ValueKind::ENGINE && inner.engine == Variant::NIL);
 		return !can_be_nil && find_crossing(inner) ? &OPTION : nullptr;
 	}

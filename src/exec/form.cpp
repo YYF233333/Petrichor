@@ -461,12 +461,6 @@ public:
 			}
 			widest = std::max(widest, at);
 		}
-		if (f.name == "Option" && f.args.size() == 1 && drafts[f.args[0]].spare) {
-			// T? of a reference: None is the object that no reference has.
-			f.kind = drafts[f.args[0]].kind;
-			f.width = drafts[f.args[0]].width;
-			return;
-		}
 		f.tagged = f.cases.size() > 1;
 		f.tag = f.tagged ? uint32_t(widest) : 0;
 		f.width = uint32_t(widest) + (f.tagged ? width::TAG : 0);
