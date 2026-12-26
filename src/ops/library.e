@@ -136,6 +136,7 @@ request dict.put[K, V](Dictionary[K, V], K, V) take [2] borrow [0, 1] pre @dict.
 request dict.take[K, V](Dictionary[K, V], K) borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { taken((K?, V?)?) failed(Fault) fault }
 request dict.keys[K, V](Dictionary[K, V]) borrow [0] { done(Array[K]) failed(Fault) fault }
 request dict.values[K, V](Dictionary[K, V]) borrow [0] { done(Array[V]) failed(Fault) fault }
+request dict.raw.key(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) }
 request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }
 request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
 request dict.raw.insert(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
@@ -145,8 +146,8 @@ request func.new.script.C.func.f(T) take [0] enters script.C.func.f { made(func(
 request func.static.script.C.func.f() enters script.C.func.f { made(func(int) -> int) }
 request func.method.script.C.self.m(script.C) borrow [0] enters script.C.self.m pre @rt.binding_live.script.C(#0) else BindingTerminated { made(func(int) -> int) }
 request func.method.engine.Class.m(Object) borrow [0] pre @rt.object_alive(#0) else ObjectFreed { made(func(T) -> R) }
-request func.to_callable[func(int) -> int](func(int) -> int) take [0] { done(Callable) }
-request func.from_callable[func(int) -> int](Callable) borrow [0] { done((func(int) -> int)?) }
+request func.to_callable[F](F) take [0] { done(Callable) }
+request func.from_callable[F](Callable) borrow [0] { done(F?) }
 request callable.call(Callable, Array) borrow [0, 1] yields { done(Variant) failed(Fault) fault }
 request callable.callv(Callable, Array) borrow [0, 1] yields { done(Variant) }
 request signal.of.script.C.signal.s(script.C) borrow [0] { done(Signal[P]) }

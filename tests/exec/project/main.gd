@@ -6,13 +6,13 @@ extends "res://checks.gd"
 # programs that have Core-E load from it, lowered and admitted by Lean in this
 # process. Prints one line per check and quits with the number that failed.
 
-# Runs `action` once when the notification 77 reaches it.
 class Pinger:
 	extends Resource
 	var action := Callable()
+	var trigger := 77
 
 	func _notification(what: int) -> void:
-		if what == 77 and action.is_valid():
+		if what == trigger and action.is_valid():
 			var run := action
 			action = Callable()
 			run.call()
@@ -247,10 +247,6 @@ func reentry() -> void:
 	o.free()
 
 
-# spec §5.3: tasks that a host entry starts with task.start, detaches to its
-# object and lets go of: one awaits process_frame of its node's tree, one
-# whose signal comes from another thread first. One let go of undetached
-# stops where it sleeps.
 func start_waits() -> void:
 	PetExecTest.log_tasks(true) # Clears the log of the tasks before.
 	prober = lowered("exec/k/probe").new()
@@ -259,7 +255,7 @@ func start_waits() -> void:
 	check(PetExecTest.task_log().is_empty(), "the task sleeps after it starts")
 	process_frame.connect(on_frame)
 	prober.call("start_dropped")
-	check(ended("script.Probe.wait_frame stop(reason0)"), "a sleeping task let go of undetached takes its stop arm with REQUESTED")
+	check(ended("script.Probe.wait_frame stop(reason0)"), "an undetached child stops with REQUESTED when its synchronous entry exits")
 	var pinged: Object = lowered("exec/k/probe").new()
 	pinged.call("start_ping")
 	var thread := Thread.new()
@@ -346,13 +342,13 @@ func check_failures() -> void:
 	check(ended("script.Peer.watch fault(SignalSourceGone)"), "waiting for a signal of an object freed meanwhile is a SignalSourceGone error")
 	peer.free()
 	planned_stop()
+	task_threads()
+	task_sources()
+	task_delivery_failure()
+	root_threads()
+	reenter_cleanup()
 
 
-# A stop planned while the task runs (spec §8.2.3 第 5 点): linger, detached to
-# its peer, holds a child task of another peer that waits for it to be ready,
-# which it never is; freeing the peer while linger runs plans its stop, which
-# its next check finds. It stops, and letting go of the child it holds stops
-# that.
 func planned_stop() -> void:
 	var peer := Node.new()
 	peer.set_script(lowered("exec/k/peer"))
@@ -361,18 +357,125 @@ func planned_stop() -> void:
 	# start_linger takes another Peer of this program. Loading the fixture again would make a different class.
 	mate.set_script(peer.get_script())
 	peer.call("start_linger", pinger, mate)
-	check(not ended("script.Peer.linger stop(reason1)") and not ended("script.Peer.child stop(reason0)"), "linger and its child sleep after they start")
+	check(not ended("script.Peer.linger stop(reason1)") and not ended("script.Peer.child stop(reason1)"), "linger and its child sleep after they start")
 	pinger.action = peer.free
 	pinger.emit_changed()
 	check(ended("script.Peer.linger stop(reason1)") and not is_instance_valid(peer), "freeing the peer while linger runs plans its stop with OWNER_FREED, which linger takes at its next check")
-	check(ended("script.Peer.child stop(reason0)"), "stopping, linger lets go of its child, which stops with REQUESTED")
+	check(ended("script.Peer.child stop(reason1)"), "the child inherits OWNER_FREED from linger")
 	mate.free()
 	deep_wake()
 
 
-# A wake at layer 1024 (spec §4.1.3 第 2 点): linger sleeps holding a child task,
-# and Peer.dive, 1023 calls down, has an Emitter wake it. linger ends in
-# CallDepth, and what it holds goes to the finisher: the child stops.
+func task_threads() -> void:
+	var script := lowered("exec/k/rebind")
+	var caller: Object = script.new()
+	var other: Object = script.new()
+	PetExecTest.log_tasks(true)
+	caller.call("start_linger", other)
+	var wait: Callable = other.renamed.get_connections()[0].callable
+	var thread := Thread.new()
+	thread.start(func() -> void: other.set_script(null))
+	thread.wait_to_finish()
+	check(not wait.is_valid() and other.get_script() == null, "ending the binding on another thread revokes the wait immediately")
+	check(PetExecTest.task_log().is_empty(), "the thread ending the binding must not drive the sleeping frame: %s" % [PetExecTest.task_log()])
+	caller.call("read_now", caller)
+	check(PetExecTest.task_log() == PackedStringArray(["script.Rebind.linger stop(reason1)"]) and other.renamed.get_connections().is_empty(), "the next entry on the task's thread drains its stop and disconnects the wait: %s" % [PetExecTest.task_log()])
+	other.set_script(script)
+	PetExecTest.log_tasks(true)
+	thread.start(func() -> void: caller.call("start_linger", other))
+	thread.wait_to_finish()
+	check(other.renamed.get_connections().is_empty() and PetExecTest.task_log().size() == 1, "thread exit drains pending tasks before the thread can disappear: %s" % [PetExecTest.task_log()])
+	other.free()
+	caller.free()
+
+
+func task_sources() -> void:
+	var listener: Object = lowered("exec/k/maker").new()
+	var bar := ProgressBar.new()
+	PetExecTest.log_tasks(true)
+	listener.call("start_listen", bar)
+	var wait: Callable = bar.value_changed.get_connections()[0].callable
+	bar.free()
+	check(not wait.is_valid(), "a saved wait cannot claim a signal after its source is freed")
+	listener.call("another", 1).free()
+	check(PetExecTest.task_log() == PackedStringArray(["script.Maker.listen stop(reason2)"]), "the owner drains the lost source with AWAITED_FREED: %s" % [PetExecTest.task_log()])
+	listener.free()
+
+
+func task_delivery_failure() -> void:
+	var script := lowered("exec/k/peer")
+	var peer: Object = script.new()
+	var mate: Object = script.new()
+	var pinger := Pinger.new()
+	PetExecTest.log_tasks(true)
+	peer.call("start_linger", pinger, mate)
+	var wait: Callable = pinger.changed.get_connections()[0].callable
+	wait.call(42)
+	check(PetExecTest.task_log().size() == 2 and ended("script.Peer.linger fault(CallArgs)") and ended("script.Peer.child stop(reason0)"), "a bad delivery fails the wait and drains its child: %s" % [PetExecTest.task_log()])
+	check(not wait.is_valid() and mate.ready.get_connections().is_empty(), "the failed wait and its child cannot be resumed")
+	peer.free()
+	mate.free()
+
+
+func root_threads() -> void:
+	var script := lowered("exec/k/rebind")
+	var caller: Object = script.new()
+	var other: Object = script.new()
+	PetExecTest.take_report()
+	caller.call("start_linger", other)
+	var worker := Thread.new()
+	worker.start(func() -> void: caller.call("start_linger", other))
+	worker.wait_to_finish()
+	check(PetExecTest.last_report().contains("ForeignThread") and other.renamed.get_connections().size() == 1, "a second thread cannot detach a task into a live root: %s" % PetExecTest.last_report())
+	other.renamed.emit()
+	check(other.get("n") == 77, "the original task still runs on its own thread")
+	other.free()
+	caller.free()
+
+
+# During free_func, a second set_script could free the same instance twice
+# (6b1d992, core/object/object.cpp:1060–1062).
+class Held:
+	extends RefCounted
+	var owner: Node
+	var steps: Array
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			owner.set_script(null)
+			steps.append("released")
+
+
+func reenter_cleanup() -> void:
+	unbind_before_next_call(false)
+	unbind_before_next_call(true)
+
+
+func unbind_before_next_call(in_callback: bool) -> void:
+	var script := lowered("exec/k/peer")
+	var peer: Node = script.new()
+	var other: Node = script.new()
+	var steps := []
+	var held := Held.new()
+	held.owner = peer
+	held.steps = steps
+	peer.call("start_watch", held, other)
+	held = null
+	var observer := Pinger.new()
+	observer.action = func() -> void: steps.append("called")
+	if in_callback:
+		var remover := Pinger.new()
+		remover.action = func() -> void: peer.set_script(null)
+		observer.trigger = 0
+		other.call("ping", remover, observer)
+	else:
+		peer.set_script(null)
+		other.call("poke", observer)
+	check(steps == ["released", "called"], "release retired members before the next notification (in callback: %s): %s" % [in_callback, steps])
+	peer.free()
+	other.free()
+
+
 func deep_wake() -> void:
 	PetExecTest.log_tasks(true) # Clears the log, where planned_stop's child stopped.
 	var peer := Node.new()
@@ -387,7 +490,7 @@ func deep_wake() -> void:
 	diver.set_script(peer.get_script())
 	diver.call("dive", 1023, emitter)
 	check(ended("script.Peer.linger fault(CallDepth)") and PetExecTest.depth() == 0, "a wake at layer 1024 ends linger in a CallDepth error")
-	check(ended("script.Peer.child stop(reason0)"), "the child task that linger held is let go of, and stops with REQUESTED: %s" % [PetExecTest.task_log()])
+	check(ended("script.Peer.child stop(reason0)"), "linger failed, so the child stops with REQUESTED: %s" % [PetExecTest.task_log()])
 	diver.free()
 	emitter.free()
 	peer.free()
@@ -476,6 +579,7 @@ func rebind() -> void:
 	caller.call("start_linger", other)
 	check(PetExecTest.task_log().is_empty(), "linger sleeps until other is renamed")
 	other.set_script(null)
+	caller.call("read_now", caller)
 	check(ended("script.Rebind.linger stop(reason1)"), "taking the script off stops the task in root(b) with OWNER_FREED")
 	other.set_script(script)
 	other.name = "renamed"
@@ -609,8 +713,8 @@ func _process(_delta: float) -> bool:
 		named.free()
 		check(counter_node.get("count") == 0 and not ended("script.Counter.tick ok()"), "_ready started tick, which sleeps until the first frame")
 		freed_counter.free()
-		check(ended("script.Counter.tick stop(reason1)"), "freeing a node stops the tick it owns with OWNER_FREED")
 	if frames == 1:
+		check(ended("script.Counter.tick stop(reason1)"), "freeing a node stops the tick it owns with OWNER_FREED")
 		check(counter_node.get("count") == 2, "a frame later tick's step(10) made count 2: %s" % counter_node.get("count"))
 		check(clock.delta >= 0.0 and drifter.get("last") == clock.delta, "the engine calls _process(delta) with the frame's delta: %s" % drifter.get("last"))
 		check(drifter.rotation == Vector2(clock.delta, 0).x, "_process turns its node by it: %s" % drifter.rotation)

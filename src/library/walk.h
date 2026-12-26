@@ -28,6 +28,7 @@ struct Node {
 Node node_of(const Type &p_type, const Slot *p_at);
 Node node_of(const Variant &p_value);
 
+bool same_handle(const Type &p_type, const Slot *p_a, const Slot *p_b);
 bool equal(const Node &a, const Node &b);
 // Whether the two are one key of a dictionary.
 bool same_key(const Node &a, const Node &b);

@@ -31,6 +31,18 @@ structure Op where
   (§4.3.1 point 1). The form uses each of them once. -/
   handsOver : Bool := false
 
+/-- `none` names the captured receiver. -/
+structure Capture where
+  x    : Option VarId
+  type : Ty
+
+structure ClosureHead where
+  cls      : DeclId
+  name     : Of
+  captures : List Capture
+  params   : List VarId
+  type     : View
+
 mutual
 
 /-- The object that a step is about. -/
@@ -73,6 +85,9 @@ inductive Exp where
   /-- `self` as a value, which counts as any other (§4.3.1 point 3). -/
   | self (at_ : Out.Place) (type : Ty)
   | read (at_ : Out.Place) (from_ : Cell) (type : Ty)
+  /-- A static function can have a receiver too (§2.6.3 point 2). -/
+  | function (at_ : Out.Place) (on : Option Recv) (owner d : DeclId) (type : Ty)
+  | closure (at_ : Out.Place) (head : ClosureHead) (values : List Exp)
   /-- `args` have the types `op.wants`. -/
   | op (at_ : Out.Place) (op : Op) (args : List Exp)
   /-- `args` are those that the source gives, as the types of the parameters that the call sees. One that is left out is not
@@ -96,9 +111,31 @@ inductive Given where
 end
 
 def Exp.type : Exp → Ty
-  | .const t _ | .var _ t | .self _ t | .read _ _ t | .call _ _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
+  | .const t _ | .var _ t | .self _ t | .read _ _ t | .function _ _ _ _ t | .call _ _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
+  | .closure _ h _ => h.type.ty
   | .op _ o _ => o.gives
   | .after _ e => e.type
+
+inductive TrialStep where
+  | test (e : Exp)
+  | bind (x : VarId) (e : Exp) (candidate : Bool)
+
+abbrev Trial := List TrialStep
+
+def candidates (ts : Trial) : List VarId := ts.filterMap fun
+  | .bind x _ true => some x
+  | _ => none
+
+structure MatchArm (α : Type) where
+  trials : List Trial
+  /-- Coverage rules out a fallthrough past this arm (§3.8). -/
+  full : Bool
+  setup : List α := []
+  guard : Option (Exp × Option Bool) := none
+  views : List VarId := []
+  body : List α
+
+def MatchArm.off {α : Type} (a : MatchArm α) : Bool := a.guard.any (·.2 == some false)
 
 /-- A list of statements has only what can be reached (§3.7.1 point 5): nothing stands behind one that leaves
 (`Stm.leaves`), and what a condition rules out is empty. -/
@@ -116,6 +153,7 @@ inductive Stm where
   | scope (body : List Stm)
   /-- `known`: the check has found that the condition comes out only so. It is evaluated all the same. -/
   | if_ (cond : Exp) (known : Option Bool) (yes no : List Stm)
+  | match_ (x : VarId) (subject : Exp) (arms : List (MatchArm Stm))
   | while_ (cond : Exp) (known : Option Bool) (body : List Stm)
   | break_
   | continue_
@@ -129,7 +167,12 @@ def Stm.sets : Stm → List VarId
   | .set x _ => [x]
   | .block ss | .scope ss | .while_ _ _ ss => setsIn ss
   | .if_ _ _ a b => setsIn a ++ setsIn b
+  | .match_ _ _ arms => setsInArms arms
   | _ => []
+
+def setsInArms : List (MatchArm Stm) → List VarId
+  | [] => []
+  | a :: as => setsIn a.body ++ setsInArms as
 
 def setsIn : List Stm → List VarId
   | [] => []
@@ -144,7 +187,12 @@ def Stm.breaks : Stm → Bool
   | .break_ => true
   | .block ss | .scope ss => breaksIn ss
   | .if_ _ _ yes no => breaksIn yes || breaksIn no
+  | .match_ _ _ arms => breaksInArms arms
   | _ => false
+
+def breaksInArms : List (MatchArm Stm) → Bool
+  | [] => false
+  | a :: as => breaksIn a.body || breaksInArms as
 
 def breaksIn : List Stm → Bool
   | [] => false
@@ -160,7 +208,12 @@ def Stm.leaves : Stm → Bool
   | .block ss | .scope ss => leavesIn ss
   | .if_ _ known yes no => (known == some false || leavesIn yes) && (known == some true || leavesIn no)
   | .while_ _ known body => known == some true && !breaksIn body
+  | .match_ _ _ arms => leavesInArms arms
   | _ => false
+
+def leavesInArms : List (MatchArm Stm) → Bool
+  | [] => false
+  | a :: as => (a.off || leavesIn a.body) && (a.full || leavesInArms as)
 
 def leavesIn : List Stm → Bool
   | [] => false
@@ -175,7 +228,12 @@ def continues : Stm → Bool
   | .continue_ => true
   | .block ss | .scope ss => continuesIn ss
   | .if_ _ _ yes no => continuesIn yes || continuesIn no
+  | .match_ _ _ arms => continuesInArms arms
   | _ => false
+
+def continuesInArms : List (MatchArm Stm) → Bool
+  | [] => false
+  | a :: as => continuesIn a.body || continuesInArms as
 
 def continuesIn : List Stm → Bool
   | [] => false
@@ -194,10 +252,16 @@ inductive Code where
   `body` (`leavesIn`). -/
   | block (result : Ty) (body : List Stm)
 
+structure Closure where
+  head : ClosureHead
+  vars : List Var
+  body : List Stm
+
 structure Body where
   id   : BodyId
   vars : List Var
   code : Code
+  closures : List Closure := []
 
 /-! ## What a class is made of -/
 

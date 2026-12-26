@@ -23,6 +23,7 @@ PetLanguage *PetLanguage::singleton = nullptr;
 
 // The scene tree is gone, and the engine is still there (main/main.cpp:5312-5349; 6b1d992).
 void PetLanguage::_finish() {
+	Runtime::get().drain(true);
 	clear_statics(Runtime::get().project()); // While their scripts are there, whose code can run with it.
 	PetScript::finish();
 }
@@ -135,7 +136,14 @@ String PetLanguage::_make_function(const String &, const String &p_function_name
 	return "pub func " + p_function_name + "(" + String(", ").join(params) + ") -> void:\n\tpass\n";
 }
 
+// Godot threads and worker pool threads leave the script languages before
+// exit (6b1d992, core/os/thread.cpp:66, core/object/worker_thread_pool.cpp:602).
+void PetLanguage::_thread_exit() {
+	Runtime::get().drain(true);
+}
+
 void PetLanguage::_frame() {
+	Runtime::get().drain();
 #ifdef TOOLS_ENABLED
 	EditorProject::frame();
 #endif

@@ -7,7 +7,7 @@ says: theorem 1 (`CoreK.soundness`, `exits_clean`). Before the entries come Σ
 and the program itself: each key of a table is there once (§8.2.2), and no table
 has more rows than a 32-bit word numbers.
 
-Subset: no type parameters, existentials or function values, no calls of entries
+Subset: no type parameters, existentials or calls through function values, no calls of entries
 that are not in the program, neither directly nor through a slot, no `Seg` or type
 descriptions as operands. What is
 outside is refused as `subset/...`. What a type is (`Kind`) and whether it
@@ -1579,6 +1579,43 @@ def builtinTyNames : List String :=
    "PackedByteArray", "PackedInt32Array", "PackedInt64Array", "PackedFloat32Array", "PackedFloat64Array",
    "PackedStringArray", "PackedVector2Array", "PackedVector3Array", "PackedVector4Array", "PackedColorArray"]
 
+/-- The fixed-arity synchronous function of entry or slot `c` (§8.2.1 point 3, §8.2.2).
+After the context it takes the values kept at creation, then every argument of the
+function. An object method keeps only the binding. A closure owns what the entry
+borrows, with no holding on the arguments of subsequent calls. -/
+def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : TyId) : Option Request := do
+  let .func ps 0 none result ← p.types[f.toNat]? | none
+  let ctx :: inputs := c.inputs.toList | none
+  guard (!c.final && c.typeParams.isEmpty && c.ctxs.contains .sync && p.kindOf ctx == .ctx)
+  let outputs := if p.types[result.toNat]? == some (.tuple #[]) then #[] else #[result]
+  guard (c.outputs == outputs && inputs.length ≥ ps.size && ps.all p.plainTy)
+  let n := inputs.length - ps.size
+  guard (inputs.drop n == ps.toList)
+  let kept := (inputs.take n).toArray
+  let make (params : Array TyId) (take borrows : Array UInt32) (pres : List Pre := []) : Request :=
+    { name, params, take, borrows, yields := false, enters := some c.name, pres
+      replies := #[{ tag := "made", payload := #[f] }] }
+  if name == "func.method." ++ c.name then
+    let cls ← p.receiver c
+    guard (n == 1)
+    let live (i : Nat) : Pre := { check := "", args := [.read ("rt.binding_live." ++ cls) #[] [.arg i]], fault := "BindingTerminated" }
+    guard (c.pres == (if c.slot then [live 1] else []))
+    return make kept #[] #[0] [live 0]
+  guard (!c.slot && c.pres.isEmpty)
+  if name == "func.static." ++ c.name then
+    guard (n == 0)
+    return make #[] #[] #[]
+  guard (name == "func.new." ++ c.name)
+  let params := kept.map p.deref
+  guard ((kept.zip params).all fun (a, t) => p.plainTy t && p.kindOf t != .ctx &&
+    (if p.owns t then p.kindOf a == .ref t else a == t))
+  return make params (p.ownPos params) #[]
+
+def Program.wrapsEntry (p : Program) (r : Request) (entry : String) : Bool :=
+  ((p.contractOf entry).bind fun c => do
+    let #[{ payload := #[f], .. }] := r.replies | none
+    p.functionRequest r.name c f) == some r
+
 /-- The first row or mark of `p` that the checker, the lowering and the
 semantics do not take yet. A type they do not take is refused where it is
 used (`subsetTy`), an operation where it stands. -/
@@ -1594,7 +1631,7 @@ def Program.pending (p : Program) : Option String :=
       | .iface n ps parents =>
         marks "the type parameters of interface" n ps.isEmpty ++ marks "the type arguments of a parent of" n (parents.all plain)
       | .enum .. | .data .. => []) ++
-    p.requests.toList.flatMap fun r => marks "the entry entered by" r.name r.enters.isNone).head?
+    p.requests.toList.flatMap fun r => marks "the entry entered by" r.name (r.enters.all (p.wrapsEntry r))).head?
 
 /-! ## Tables -/
 
@@ -1918,13 +1955,18 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
   name enters, past what the class of the receiver has there.
 - Each row is for a slot, for the host or for a field of a struct. Nothing would look a row
   of another key up: the class would do what its base does, and no one would hear of it.
-- What a dispatch or the host can enter has its body here, as what a direct call enters
+- What a dispatch, a function value or the host can enter has its body here, as what a direct call enters
   has (`inv5/no-entry`).
 - What a class finds in a slot, of its own or from a base class, takes its objects.
 - A class that has objects leaves no slot open. Its row of `attachKey` says that it has
   some. Where the source's own word stands beside it (`decls`), the two agree: a concrete
   class has the row, and an abstract one has not, whether it leaves a slot open or not. -/
 def checkWhole (p : Program) : CheckM Unit := do
+  forIdx p.requests.size fun k => do
+    let r := p.requests[k]?.getD default
+    if let some name := r.enters then
+      req ((p.contractOf name).any (·.isSlot) || (p.entryId name).isSome) { entry := r.name }
+        .inv5 "no-entry" fun _ => s!"no entry {name}"
   forIdx p.entries.size fun k =>
     let e := p.entries[k]?.getD default
     req (!(p.contractOf e.name).any (·.slot)) { entry := e.name } .sigma "slot"

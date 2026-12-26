@@ -352,8 +352,8 @@ public:
 	~Task();
 
 	Outcome start(Thread &p_thread);
-	// The two arms of the park it sleeps in.
-	Outcome resume(Thread &p_thread, const Slot *p_value);
+	// When the deep arm is taken the caller still owns the answer.
+	Outcome resume(Thread &p_thread, const Slot *p_value, bool *r_received = nullptr);
 	Outcome stop(Thread &p_thread, Slot p_reason);
 	bool asleep() const { return park != nullptr; }
 	// The type of the value that resumes it.

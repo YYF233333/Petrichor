@@ -70,7 +70,7 @@ jobs:
       - uses: ./.github/actions/lean
       - name: Generate the artifact format
         working-directory: .
-        run: python src/exec/format_gen.py lean/CoreK/Syntax.lean lean/CoreK/Check.lean build/gen/exec/kformat.gen.h build/gen/exec/kformat.gen.cpp build/gen/lean
+        run: python src/exec/format_gen.py
       - name: Generate the kinds of syntax node
         working-directory: .
         run: python src/compiler/syntax/gen_lean_kinds.py

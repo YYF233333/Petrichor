@@ -58,6 +58,11 @@ rt.ensure_class src/adapter
 task.start.script.C.func.f src/adapter
 task.wait src/adapter
 task.detach src/adapter
+signal.engine.Class.s src/adapter
+signal.connect src/adapter
+signal.disconnect src/adapter
+signal.connected src/adapter
+func.to_callable src/adapter
 object.new src/adapter
 # The loader makes these of the entry that the row names (src/exec/function.h).
 func.new.script.C.func.f src/exec
@@ -72,16 +77,11 @@ array.rest
 array.filtered
 packed.from_array
 func.method.engine.Class.m
-func.to_callable
 func.from_callable
 signal.of.script.C.signal.s
-signal.engine.Class.s
-signal.connect
 signal.connect_async
 signal.disconnect_async
 signal.connected_async
-signal.disconnect
-signal.connected
 signal.emit
 signal.wait
 signal.wait_raw

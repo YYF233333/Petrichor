@@ -2,7 +2,7 @@
 
 #include "exec/domain.h"
 
-#include <algorithm>
+#include <utility>
 
 namespace petrichor::exec {
 
@@ -26,22 +26,39 @@ bool hold_function(const TypeRecord &, const Slot *p_from, Slot *r_to) {
 }
 
 void drop_function(const TypeRecord &, Slot *p_value) {
-	Function *f = &function_of(p_value[0]);
-	if (f->holds.fetch_sub(1, std::memory_order_acq_rel) != 1) {
-		return;
-	}
-	if (f->site->kind == FunctionSite::CLOSURE) {
-		// The last one captured goes first (spec §4.3.1).
-		const std::vector<const TypeRecord *> &types = f->site->bound;
-		Slot *at = f->bound.data() + f->bound.size();
-		for (size_t i = types.size(); i-- > 0;) {
-			at -= types[i]->width;
-			if (types[i]->drop) {
-				types[i]->drop(*types[i], at);
+	// A chain of bound functions has no call-depth limit. Keep each
+	// enclosing image until its captures have gone in reverse order.
+	struct Pending {
+		std::unique_ptr<Function> fn;
+		size_t next;
+		size_t end;
+	};
+	std::vector<Pending> pending;
+	const auto release = [&](Slot p_slot) {
+		Function &f = function_of(p_slot);
+		if (f.holds.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+			std::unique_ptr<Function> last(&f);
+			if (f.site->kind == FunctionSite::CLOSURE && !f.site->bound.empty()) {
+				pending.push_back({ std::move(last), f.site->bound.size(), f.bound.size() });
 			}
 		}
+	};
+	release(*p_value);
+	while (!pending.empty()) {
+		Pending &p = pending.back();
+		if (!p.next) {
+			pending.pop_back();
+			continue;
+		}
+		const TypeRecord &type = *p.fn->site->bound[--p.next];
+		p.end -= type.width;
+		Slot *at = p.fn->bound.data() + p.end;
+		if (type.drop == drop_function) {
+			release(*at);
+		} else if (type.drop) {
+			type.drop(type, at);
+		}
 	}
-	delete f;
 }
 
 bool same_function(Slot p_a, Slot p_b) {

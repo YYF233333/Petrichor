@@ -23,14 +23,15 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 using namespace godot;
@@ -41,8 +42,11 @@ namespace {
 
 using exec::Slot;
 
+// The lookup table must never release orphaned instances after the extension closes.
+using Instance = std::shared_ptr<PetInstance>;
+
 PetInstance *self(GDExtensionScriptInstanceDataPtr p_instance) {
-	return static_cast<PetInstance *>(p_instance);
+	return static_cast<Instance *>(p_instance)->get();
 }
 
 const StringName &as_name(GDExtensionConstStringNamePtr p_name) {
@@ -60,20 +64,29 @@ void free_object(uint64_t p_object) {
 	}
 }
 
-// Without an instance the entry is one that takes none.
-void call(PetInstance *p_instance, exec::EntryRef p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error, bool *r_failed = nullptr) {
-	const size_t before = begun.size();
-	bool failed = false;
-	r_return = Runtime::get().call(p_entry, p_instance, p_args, p_count, r_error, &failed);
-	// An error between object.new and object.deliver leaves the object to nobody (spec §5.1.2
-	// 第 2 点).
+} // namespace
+
+Constructions::Constructions() :
+		before(begun.size()) {}
+
+void Constructions::finish(bool p_failed) const {
 	while (begun.size() > before) {
 		const uint64_t left = begun.back();
 		begun.pop_back();
-		if (failed) {
+		if (p_failed) {
 			free_object(left);
 		}
 	}
+}
+
+namespace {
+
+// Without an instance the entry is one that takes none.
+void call(PetInstance *p_instance, exec::EntryRef p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error, bool *r_failed = nullptr) {
+	const Constructions objects;
+	bool failed = false;
+	r_return = Runtime::get().call(p_entry, p_instance, p_args, p_count, r_error, &failed);
+	objects.finish(failed);
 	if (r_failed) {
 		*r_failed = failed;
 	}
@@ -137,14 +150,14 @@ void refuse_lacking(const PetInstance &p_instance) {
 
 // A script instance with such a member: that of the object, or of a node below it. Null where
 // each has its values.
-const PetInstance *incomplete(uint64_t p_object) {
-	const PetInstance *instance = PetInstance::of(p_object);
+std::shared_ptr<const PetInstance> incomplete(uint64_t p_object) {
+	const auto instance = PetInstance::of(p_object);
 	if (instance && !instance->lacking().empty()) {
 		return instance;
 	}
 	const Node *node = p_object ? Object::cast_to<Node>(ObjectDB::get_instance(p_object)) : nullptr;
 	for (int32_t i = 0; node && i < node->get_child_count(true); i++) {
-		if (const PetInstance *found = incomplete(node->get_child(i, true)->get_instance_id())) {
+		if (const auto found = incomplete(node->get_child(i, true)->get_instance_id())) {
 			return found;
 		}
 	}
@@ -216,20 +229,21 @@ public:
 	String get_as_text() const override { return vformat("<Petrichor method %s>", name); }
 	CompareEqualFunc get_compare_equal_func() const override { return &MethodCallable::equal; }
 	CompareLessFunc get_compare_less_func() const override { return &MethodCallable::less; }
-	bool is_valid() const override { return PetInstance::bound(binding) != nullptr; }
+	bool is_valid() const override { return PetInstance::live(binding); }
 	ObjectID get_object() const override { return ObjectID(object); }
 	int get_argument_count(bool &r_is_valid) const override {
-		r_is_valid = is_valid();
-		return r_is_valid ? int(Runtime::taken(entry).most) : 0;
+		const auto instance = PetInstance::bound(binding);
+		r_is_valid = instance != nullptr;
+		return instance ? int(Runtime::taken(entry).most) : 0;
 	}
 	void call(const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) const override {
-		PetInstance *instance = PetInstance::bound(binding);
+		const auto instance = PetInstance::bound(binding);
 		if (!instance) {
 			r_error = { GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL, 0, 0 };
 			r_return = Variant();
 			return;
 		}
-		::petrichor::call(instance, entry, p_args, p_count, r_return, r_error);
+		::petrichor::call(instance.get(), entry, p_args, p_count, r_return, r_error);
 	}
 };
 
@@ -371,7 +385,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		const std::shared_ptr<const exec::Image> image = range ? instance->script->image : nullptr;
 		if (instance->script->cls->ready && !instance->readied && as_name(p_method) == StringName("_ready")) {
 			const uint64_t binding = instance->binding;
-			if (!get_ready(instance) || !PetInstance::bound(binding)) {
+			if (!get_ready(instance) || !PetInstance::live(binding)) {
 				return;
 			}
 		}
@@ -405,13 +419,13 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		const Variant what = int64_t(p_what);
 		const Variant *args[] = { &what };
 		for (const exec::EntryRef &entry : entries) {
-			PetInstance *instance = PetInstance::bound(binding);
+			const auto instance = PetInstance::bound(binding);
 			if (!instance) {
 				return;
 			}
 			Variant result;
 			GDExtensionCallError error;
-			call(instance, entry, args, 1, result, error);
+			call(instance.get(), entry, args, 1, result, error);
 		}
 	};
 	info.to_string_func = [](GDExtensionScriptInstanceDataPtr, GDExtensionBool *r_is_valid, GDExtensionStringPtr) { *r_is_valid = false; };
@@ -421,88 +435,89 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.get_script_func = [](GDExtensionScriptInstanceDataPtr p_instance) -> GDExtensionObjectPtr { return self(p_instance)->script->_owner; };
 	info.is_placeholder_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionBool { return false; };
 	info.get_language_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionScriptLanguagePtr { return PetLanguage::get_singleton()->_owner; };
-	// The binding ends: root(b) closes, whose tasks stop, then what the
-	// members hold goes. Engine methods the tasks call on the
-	// object reach it still: Object::_predelete deletes the script instance
-	// before ~Object takes its id out of ObjectDB (core/object/object.cpp:150,
-	// 2430; 6b1d992).
+	// Object::set_script and _predelete still point to this script instance
+	// until this callback returns (6b1d992, core/object/object.cpp:1060-1062,
+	// 150-151). Releasing a member here could run set_script a second time.
 	info.free_func = [](GDExtensionScriptInstanceDataPtr p_instance) {
-		PetInstance *instance = self(p_instance);
-		PetInstance::unbind(instance->binding);
-		Runtime::get().close_root(instance->binding);
-		// The last one first, and so those of the bases after those of the class itself (spec
-		// §4.3.1 第 4 点).
-		for (const exec::Class *cls = instance->script->cls; cls; cls = cls->base) {
-			for (auto m = cls->members.rbegin(); m != cls->members.rend(); ++m) {
-				m->layout.release(instance->members.get() + m->offset);
-			}
-		}
-		memdelete(instance);
+		Runtime::get().close_root(self(p_instance)->binding);
+		delete static_cast<Instance *>(p_instance);
 	};
 	return info;
 }
 
 const GDExtensionScriptInstanceInfo3 INSTANCE_INFO = instance_info();
 
-// The table of bindings, in chunks that never move, so that a handle is
-// checked without a lock.
-struct BindingEntry {
-	std::atomic<uint32_t> generation{ 1 }; // 0 once it has come round, with no instance: the handle 0 finds none.
-	PetInstance *instance = nullptr;
-};
-constexpr uint32_t CHUNK_BITS = 12;
-constexpr uint32_t CHUNK_SIZE = 1u << CHUNK_BITS;
-constexpr uint32_t CHUNK_COUNT = 1u << 14;
-std::unique_ptr<BindingEntry[]> binding_chunks[CHUNK_COUNT];
 std::mutex binding_mutex;
-std::vector<uint32_t> free_bindings;
-uint32_t bindings_made = 0;
+uint64_t next_binding = 1;
+std::unordered_map<uint64_t, std::weak_ptr<PetInstance>> bindings;
+std::unordered_map<uint64_t, uint64_t> by_object;
 
-BindingEntry *binding_entry(uint32_t p_index) {
-	BindingEntry *chunk = (p_index >> CHUNK_BITS) < CHUNK_COUNT ? binding_chunks[p_index >> CHUNK_BITS].get() : nullptr;
-	return chunk ? chunk + (p_index & (CHUNK_SIZE - 1)) : nullptr;
-}
+struct Retired {
+	std::shared_ptr<const exec::Image> image;
+	const exec::Class *cls;
+	std::unique_ptr<Slot[]> members;
+};
+thread_local std::deque<Retired> retired;
 
 } // namespace
 
-PetInstance *PetInstance::of(uint64_t p_object) {
-	const GDExtensionObjectPtr o = p_object ? gdextension_interface::object_get_instance_from_id(p_object) : nullptr;
-	PetInstance *instance = o ? static_cast<PetInstance *>(gdextension_interface::object_get_script_instance(o, PetLanguage::get_singleton()->_owner)) : nullptr;
-	return instance && bound(instance->binding) == instance ? instance : nullptr;
-}
-
-PetInstance *PetInstance::bound(uint64_t p_binding) {
-	const BindingEntry *e = binding_entry(uint32_t(p_binding));
-	return e && e->generation.load(std::memory_order_acquire) == uint32_t(p_binding >> 32) ? e->instance : nullptr;
-}
-
-uint64_t PetInstance::bind(PetInstance *p_instance) {
+std::shared_ptr<PetInstance> PetInstance::of(uint64_t p_object) {
 	std::lock_guard<std::mutex> lock(binding_mutex);
-	uint32_t index = 0;
-	if (!free_bindings.empty()) {
-		index = free_bindings.back();
-		free_bindings.pop_back();
-	} else if (bindings_made < CHUNK_SIZE * CHUNK_COUNT) {
-		index = bindings_made++;
-		if (!binding_chunks[index >> CHUNK_BITS]) {
-			binding_chunks[index >> CHUNK_BITS].reset(new BindingEntry[CHUNK_SIZE]);
-		}
-	} else {
-		return 0;
+	const auto found = by_object.find(p_object);
+	return found == by_object.end() ? nullptr : bindings.at(found->second).lock();
+}
+
+std::shared_ptr<PetInstance> PetInstance::bound(uint64_t p_binding) {
+	std::lock_guard<std::mutex> lock(binding_mutex);
+	const auto found = bindings.find(p_binding);
+	return found == bindings.end() ? nullptr : found->second.lock();
+}
+
+bool PetInstance::live(uint64_t p_binding) {
+	std::lock_guard<std::mutex> lock(binding_mutex);
+	return bindings.count(p_binding);
+}
+
+bool PetInstance::bind(const std::shared_ptr<PetInstance> &p_instance) {
+	std::lock_guard<std::mutex> lock(binding_mutex);
+	if (!next_binding) {
+		return false;
 	}
-	BindingEntry &e = *binding_entry(index);
-	e.instance = p_instance;
-	return uint64_t(e.generation.load(std::memory_order_relaxed)) << 32 | index;
+	p_instance->binding = next_binding++;
+	bindings.emplace(p_instance->binding, p_instance);
+	by_object.emplace(p_instance->id, p_instance->binding);
+	return true;
 }
 
 void PetInstance::unbind(uint64_t p_binding) {
 	std::lock_guard<std::mutex> lock(binding_mutex);
-	BindingEntry &e = *binding_entry(uint32_t(p_binding));
-	e.instance = nullptr;
-	// An entry whose generation would come round again is not used again.
-	if (e.generation.fetch_add(1, std::memory_order_release) + 1 != 0) {
-		free_bindings.push_back(uint32_t(p_binding));
+	auto removed = bindings.extract(p_binding);
+	by_object.erase(removed.mapped().lock()->id);
+}
+
+PetInstance::~PetInstance() {
+	for (const exec::Class *c = script->cls; c; c = c->base) {
+		for (const auto &m : c->members) {
+			if (m.layout.content().drop && m.layout.present(members.get() + m.offset)) {
+				retired.push_back({ script->image, script->cls, std::move(members) });
+				return;
+			}
+		}
 	}
+}
+
+bool PetInstance::drain_members() {
+	const bool any = !retired.empty();
+	while (!retired.empty()) {
+		Retired old = std::move(retired.front());
+		retired.pop_front();
+		for (const exec::Class *c = old.cls; c; c = c->base) {
+			for (auto m = c->members.rbegin(); m != c->members.rend(); ++m) {
+				m->layout.release(old.members.get() + m->offset);
+			}
+		}
+	}
+	return any;
 }
 
 std::vector<const exec::Member *> PetInstance::lacking() const {
@@ -890,7 +905,7 @@ Variant PetScript::_new(const Variant **p_args, GDExtensionInt p_count, GDExtens
 	::petrichor::call(nullptr, maker, p_args, int(p_count), made, r_error);
 	const Object *o = made;
 	const uint64_t id = o ? o->get_instance_id() : 0;
-	if (const PetInstance *lacks = incomplete(id)) {
+	if (const auto lacks = incomplete(id)) {
 		refuse_lacking(*lacks);
 		free_object(id); // A RefCounted one goes with `made`.
 		return Variant();
@@ -898,7 +913,7 @@ Variant PetScript::_new(const Variant **p_args, GDExtensionInt p_count, GDExtens
 	return made;
 }
 
-const PetInstance *PetScript::make(const exec::Class &p_class) {
+std::shared_ptr<const PetInstance> PetScript::make(const exec::Class &p_class) {
 	const Ref<PetScript> script = of_class(p_class);
 	// The front end does not see every name that the engine's class has
 	// (src/compiler/engine/host_facts.cpp, is_hidden), so the class that the script extends can
@@ -914,7 +929,7 @@ const PetInstance *PetScript::make(const exec::Class &p_class) {
 	making = true;
 	o->set_script(script);
 	making = false;
-	const PetInstance *instance = PetInstance::of(id);
+	const auto instance = PetInstance::of(id);
 	if (!instance) {
 		free_object(id);
 	} else if (library::is_counted(id)) {
@@ -1012,16 +1027,14 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	if (!fits(p_for_object->get_class())) {
 		return nullptr;
 	}
-	PetInstance *instance = memnew(PetInstance);
+	const auto instance = std::make_shared<PetInstance>();
 	instance->owner = p_for_object;
 	instance->id = p_for_object->get_instance_id();
 	instance->script = Ref<PetScript>(this);
 	instance->members.reset(new Slot[cls->slots]());
 	cls->init_members(instance->members.get());
-	instance->binding = PetInstance::bind(instance);
-	if (!instance->binding) {
+	if (!PetInstance::bind(instance)) {
 		ERR_PRINT("No more script bindings can be made: the table of bindings is full.");
-		memdelete(instance);
 		return nullptr;
 	}
 	// One that a program makes has its values looked at as it is handed over (_new, object.deliver).
@@ -1029,15 +1042,15 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 		instance->entering = PetInstance::SEEN;
 	}
 	const uint64_t binding = instance->binding;
-	void *bound = gdextension_interface::script_instance_create3(&INSTANCE_INFO, instance);
+	void *bound = gdextension_interface::script_instance_create3(&INSTANCE_INFO, new Instance(instance));
 	gdextension_interface::object_set_script_instance(p_for_object->_owner, bound);
 	if (cls->attach && !made) {
 		Variant nothing;
 		GDExtensionCallError error;
-		::petrichor::call(instance, cls->attach, nullptr, 0, nothing, error);
+		::petrichor::call(instance.get(), cls->attach, nullptr, 0, nothing, error);
 	}
 	// The first values can take the script off the object again.
-	return PetInstance::bound(binding) ? bound : nullptr;
+	return PetInstance::live(binding) ? bound : nullptr;
 }
 
 bool PetScript::_instance_has(Object *p_object) const {

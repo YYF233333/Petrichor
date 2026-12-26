@@ -1,0 +1,20 @@
+extends Node
+
+func _ready() -> void:
+	var tween := get_tree().create_tween()
+	tween.tween_callback(change_weapon)
+
+func change_weapon() -> void:
+	print("changed")
+
+func combine(name: String, n: int) -> String:
+	return name + str(n)
+
+@reflect func method() -> Callable:
+	return combine
+
+@reflect func keep(listener: Node) -> Callable:
+	var item := Item.new("token")
+	return func():
+		listener.call("clear_target")
+		print(item.name)

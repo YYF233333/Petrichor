@@ -1,0 +1,18 @@
+extends Node
+
+class Actor:
+	var speed: int
+
+	func _init(value: int) -> void:
+		speed = value
+
+func before(a: Actor, b: Actor, descending: bool) -> bool:
+	return a.speed > b.speed if descending else a.speed < b.speed
+
+func _ready() -> void:
+	var order: Array[Actor] = [Actor.new(2), Actor.new(7), Actor.new(3)]
+	order.sort_custom(func(a, b): return a.speed > b.speed)
+	print(order[0].speed, " ", order[1].speed, " ", order[2].speed)
+	var by_speed := before.bind(false)
+	order.sort_custom(by_speed)
+	print(order[0].speed, " ", order[1].speed, " ", order[2].speed)

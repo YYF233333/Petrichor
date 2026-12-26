@@ -95,6 +95,13 @@ void give(Slot *r_at, T &&p_value) {
 	new (r_at) T(std::move(p_value));
 }
 
+// An engine signal with a signature. Its object can already be gone.
+struct NativeSignal {
+	Slot object;
+	StringName name;
+};
+static_assert(sizeof(NativeSignal) == sizeof(Signal));
+
 // A reference as its slots hold it (src/exec/widths.txt: object, binding).
 struct ObjectRef {
 	uint64_t id = 0;

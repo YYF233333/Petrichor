@@ -5,28 +5,9 @@ import Language.Words
 import Ops.IntRange
 import Types
 
-/-
-What the front end asks about the declarations of the project and the engine
-(PLAN D3), who answers, and in what order.
-
-A question is a `Fact`, which C++ answers from its own data (the outlines, the
-global names, the engine's tables, the scenes) and which is always ready but for
-the two of `mayAskFact`, or an `Item`, which an earlier
-call of the front end worked out and C++ stores and hands back unchanged.
-Lean asks through a callback, `DeclView`: within one call an answer is a
-function of the view, and an answer once given as ready never changes.
-
-An item may not be worked out yet. The call then gets a placeholder, C++ notes
-the first such item, and the caller gets that item in place of the call's
-result (`Front.Solve` says why the first one, and why this finds exactly the
-cycles that no order of work resolves). So nothing here says whether an answer
-was ready, and the type relations need no third answer.
-
-What a call may ask follows from `DeclView.stratum`: only items of a lower
-stratum, and of its own stratum only what decides its answer. Whatever serves
-to check, and does not decide the answer, is asked by a call that nobody waits
-for. A § is a section of docs/spec.
--/
+/- A Fact comes from the project snapshot. An Item comes from a previous
+front-end call. If an Item is missing, the caller receives the first such
+dependency in place of the provisional answer (Front.Solve). -/
 
 namespace Front
 open Types
@@ -37,7 +18,6 @@ export Ops (IntRange)
 
 inductive DeclKind where
   | cls | struct_ | iface | enum_
-  /-- A case of an enum. -/
   | case
   | var | const | func | signal
   /-- A field of a struct, or of a case's payload. -/
@@ -81,7 +61,6 @@ structure Decl where
   typed : Bool := false
   /-- It has an initializer, a default, or for a case a number. -/
   init : Bool := false
-  /-- A function with a body. -/
   body : Bool := false
   /-- An enum some of whose cases have fields (§2.1.4). -/
   payload : Bool := false

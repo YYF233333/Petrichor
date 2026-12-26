@@ -18,6 +18,8 @@ Ticket      1      index into the thread's ticket table, generation in the high 
 Task        1      address of the run time's task record
 func        1      the address of a function (exec/function.h)
 Type        1      the address of the type's record (exec/type_record.h)
+# Signal[P] of an engine class takes the width of Signal below: ObjectID,
+# then StringName. It does not hold its source.
 # A value is read at every type that its own goes up to (spec §2.6.2 point 3)
 # from the same slots, and no upcast converts it, so an engine object takes
 # as many as a reference with a binding: a Task[C] seen as Task[Node] gives

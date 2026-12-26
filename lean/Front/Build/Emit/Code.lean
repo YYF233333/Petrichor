@@ -89,15 +89,33 @@ def exp (env : Locals) : Exp → M Val
   | .read at_ (.static f) t => standing at_ (fetchStatic env.toScope f t)
   | .read at_ (.autoload x) t => standing at_ do return { code := .op (.ask (← autoload x t)) [] (← here) }
   | .read at_ (.singleton c) _ => standing at_ do return { code := .op (.ask (← singleton c)) [] (← here) }
+  | .closure at_ h values => do
+    let vs ← exps env values
+    standing at_ do
+      let row ← makeFunction "new" (← contractOf (.closure h)).2 h.type.ty
+      let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, true, v))
+      return { steps, code := .op (.ask row) xs (← here) }
+  | .function at_ none _ d t => standing at_ do
+    let row ← makeFunction "static" (← contractOf (.func d)).2 t
+    return { code := .op (.ask row) [] (← here) }
+  | .function at_ (some on) owner d t => do
+    let on ← object env on
+    standing at_ do
+      let (on, steps) ← received env.toScope owner on
+      if (← itemFor d).static then
+        let row ← makeFunction "static" (← contractOf (.func d)).2 t
+        return { steps, code := ← boundOn owner on (.op (.ask row) [] (← here)) }
+      let row ← makeFunction "method" (← contractOf (.slot d .call)).2 t
+      return { steps, code := .op (.ask row) [on] (← here) }
   | .op at_ o args => do
     match ← exps env args, wraps o.form with
-    | [v], true => standing at_ (form o.form [v])
+    | [v], true => standing at_ (form env.ctx o.form [v])
     | vs, _ => do
       if o.handsOver then
         let (xs, steps) ← handedOver vs
-        return (← standing at_ (form o.form xs)).behind steps
+        return (← standing at_ (form env.ctx o.form xs)).behind steps
       let (xs, steps) ← toldAll o.wants vs
-      return (← standing at_ (form o.form (xs.map fun x => { x with lent := true }))).behind steps
+      return (← standing at_ (form env.ctx o.form (xs.map fun x => { x with lent := true }))).behind steps
   | .call at_ (.dispatch on owner d) args _ | .call at_ (.chosen on owner d) args _ => do
     let on ← object env on
     let args ← exps env args
@@ -296,6 +314,34 @@ def leave (env : Locals) (to : Loop → Label) : M CoreE.Expr := do
   let some loop := env.loop | stop "a jump out of no loop"
   return .jump (to loop) (← env.exprs loop.carries)
 
+abbrev Defn := Label × List CoreE.JParam × CoreE.Expr
+
+def receiving (types : List Var) (env : Locals) (xs : List VarId) : M (Locals × List CoreE.JParam) := do
+  let ps ← xs.mapM fun x => do
+    let some v := types[x]? | stop "no type for a pattern binding"
+    return (← fresh v.name, ← coreType v.type, if ← owns v.type then CoreE.Hold.append else .none)
+  return (env.sets xs (ps.map (·.1)), ps)
+
+def trial (env : Locals) (hit : Label) (xs : List VarId) (miss : CoreE.Expr) : Trial → M CoreE.Expr
+  | [] => do return .jump hit (← env.exprs xs)
+  | .test e :: ts => do
+    let v ← exp env e
+    return v.steps (branch (looked v.code) (← trial env hit xs miss ts) miss)
+  | .bind x e _ :: ts => do
+    let y ← fresh "item"
+    let code ← valued env e
+    return .let_ [y] (looked code) (← trial (env.set x (.var y)) hit xs miss ts)
+
+def attempts (env : Locals) (hits : List (List VarId × Label)) (miss : CoreE.Expr) : List Trial → M CoreE.Expr
+  | [] => pure miss
+  | ts :: more => do
+    let xs := candidates ts
+    let some hit := hits.lookup xs | stop "no destination for a pattern"
+    if more.isEmpty then return enclosed (← trial env hit xs miss ts)
+    let next ← label "retry"
+    let rest ← attempts env hits miss more
+    return .join [(next, [], rest)] (enclosed (← trial env hit xs (.jump next []) ts))
+
 mutual
 
 def stm (types : List Var) : Stm → Locals → M Part
@@ -317,6 +363,15 @@ def stm (types : List Var) : Stm → Locals → M Part
       let way ← if b then stms types yes env else stms types no env
       return ← (Part.goes (.seq cond) env).before (way.block · changed)
     forked env (← changedBy types env (yes ++ no)) cond (← stms types yes env) (← stms types no env)
+  | s@(.match_ x e arms), env => do
+    let changed ← changedBy types env [s]
+    let after ← label "after"
+    let y ← fresh "subject"
+    let (defs, code) ← matchArms types env (env.set x (.var y)) after (changed.map (·.1)) arms
+    let start := enclosed (.let_ [y] (looked (← kept env e)) code)
+    let run := if defs.isEmpty then start else enclosed (.join defs start)
+    if s.leaves then return .ends run
+    meeting env changed after [] run
   | s@(.while_ c known body), env => do
     if known = some false then return .goes (.seq (← kept env c)) env
     let changed ← changedBy types env body
@@ -335,6 +390,42 @@ def stm (types : List Var) : Stm → Locals → M Part
   | .continue_, env => return .ends (← leave env Loop.again)
   | .return_ none, _ => return .ends (.ret [])
   | .return_ (some e), env => return .ends (.ret [← kept env e])
+
+/-- Jumping to the guard releases trial temporaries. Jumping to the body
+also releases the subject (§4.5.3). Each binding order needs its own
+destination because a jump preserves the order of holdings. -/
+def matchArms (types : List Var) (env subject : Locals) (after : Label) (carry : List VarId) :
+    List (MatchArm Stm) → M (List Defn × CoreE.Expr)
+  | [] => do return ([], .jump after (← env.exprs carry))
+  | a :: as => do
+    let next ← label "miss"
+    let (rest, later) ← if a.full then pure ([], ← failed "NoMatch") else matchArms types env subject after carry as
+    let miss := CoreE.Expr.jump next []
+    let mut bodies := rest
+    let mut guards := []
+    let mut hits := []
+    for xs in (a.trials.map candidates).eraseDups do
+      let enter ← label "body"
+      let args := xs ++ a.views
+      if !a.off then
+        let (inside, ps) ← receiving types env args
+        let code ← (← stms types a.body inside).ending fun out => do return .jump after (← out.exprs carry)
+        bodies := (enter, ps, enclosed code) :: bodies
+      match a.guard with
+      | none => hits := (xs, enter) :: hits
+      | some (g, known) =>
+        let guard ← label "guard"
+        let (inside, ps) ← receiving types subject xs
+        let code ← (← stms types a.setup inside).ending fun out => do
+          let cond ← kept out g
+          if a.off then return .seq cond miss
+          let yes := CoreE.Expr.jump enter (← out.exprs args)
+          return if known == some true then .seq cond yes else branch (looked cond) yes miss
+        guards := (guard, ps, enclosed code) :: guards
+        hits := (xs, guard) :: hits
+    let tries ← attempts subject hits miss a.trials
+    let run := if guards.isEmpty then tries else enclosed (.join guards tries)
+    return (bodies, .join [(next, [], later)] run)
 
 def stms (types : List Var) : List Stm → Locals → M Part
   | [], env => return .goes id env

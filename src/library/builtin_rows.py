@@ -26,7 +26,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import fresh
 
 HELD = {"String", "StringName", "NodePath", "Array", "Dictionary", "Callable", "Signal", "Variant", "Object"}
-# methods.txt has the operators, constructors and conversions of these.
+# methods.txt supplies operations within this set. A scalar times a vector still uses the engine.
 SPEC_TYPES = {"int", "float", "bool", "Nil", "Array", "Dictionary"}
 WORDS = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod", "**": "pow", "unary-": "neg", "~": "inv", "&": "and", "|": "or", "^": "xor", "<<": "shl", ">>": "shr", "==": "eq", "<": "lt", "<=": "le"}
 # The numbers of the operators in GDExtensionVariantOperator.
@@ -80,14 +80,11 @@ def rows(api):
             params = ([] if m["is_static"] else [t]) + [a["type"] for a in m.get("arguments", [])] + (["Array"] if m["is_vararg"] else [])
             kind = ("STATIC" if m["is_static"] else "METHOD") + ("_ANY" if m["is_vararg"] else "")
             add(f"{t}.{m['name']}", params, m.get("return_type"), (kind, number, m["name"], m["hash"]))
-        if t in SPEC_TYPES:
-            continue
-        for c in cls["constructors"]:
-            params = [a["type"] for a in c.get("arguments", [])]
-            add(".".join([t, "new", *params]), params, t, ("CONSTRUCTOR", number, "", c["index"]))
         for o in cls["operators"]:
             right = o.get("right_type")
             if o["name"] not in WORDS or right in ("Variant", "Object", "Nil") or (o["name"] == "%" and t in ("String", "StringName")):
+                continue
+            if t in SPEC_TYPES and (t not in ("int", "float") or not right or right in SPEC_TYPES):
                 continue
             pres, how = "", ("OPERATOR", number, right or "Nil", OPERATORS[o["name"]])
             if o["name"] in "/%" and re.fullmatch(r"Vector\di", t) and right != "float":
@@ -96,6 +93,11 @@ def rows(api):
                 # smallest one by -1; the language divides in 64 (spec §4.4.1).
                 how = ("DIVIDE_ITEMS", number, "one" if right == "int" else "", o["name"] == "%")
             add(".".join([t, WORDS[o["name"]]] + ([right] if right else [])), [t] + ([right] if right else []), o["return_type"], how, pres=pres)
+        if t in SPEC_TYPES:
+            continue
+        for c in cls["constructors"]:
+            params = [a["type"] for a in c.get("arguments", [])]
+            add(".".join([t, "new", *params]), params, t, ("CONSTRUCTOR", number, "", c["index"]))
         for m in cls.get("members", []):
             add(f"{t}.{m['name']}", [t], m["type"], ("MEMBER", number, m["name"], 0))
             add(f"{t}.with_{m['name']}", [t, m["type"]], t, ("WITH_MEMBER", number, m["name"], 0))

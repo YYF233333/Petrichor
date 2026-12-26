@@ -294,6 +294,10 @@ public:
 				const bool array = name == "Array" && x.args.size() == 1;
 				const bool table = name == "Dictionary" && x.args.size() == 2;
 				for (const width::EngineType &e : width::ENGINE_TYPES) {
+					if (name == e.name && name == "Signal" && x.args.size() == 1) {
+						f.holds = true;
+						return plain(ValueKind::SIGNAL, e.slots);
+					}
 					if (name == e.name && (x.args.empty() || array || table)) {
 						f.holds = e.held;
 						f.engine = x.args.empty() ? e.number : 0;

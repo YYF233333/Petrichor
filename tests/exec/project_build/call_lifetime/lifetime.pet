@@ -1,0 +1,21 @@
+extends Node
+
+class Named extends Item:
+	func label() -> String:
+		return name
+
+func pick(item: Item, names: Array[String]) -> Item:
+	names.append(item.name)
+	return item
+
+func _ready() -> void:
+	var f := pick
+	var names: Array[String] = []
+	if true:
+		var a := f.call(Item.new("a"), names)
+		print(a.name)
+	var b := Item.new("b")
+	print(f.call(b, names).name)
+	print(names)
+	var read := Named.new("gone").label
+	print(read.call())

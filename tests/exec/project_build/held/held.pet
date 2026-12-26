@@ -12,7 +12,21 @@ func chosen(own: bool) -> void:
 	print("result ", times(kept if own else Item.new("made")))
 	print("after")
 
+func available(items: Array[Item], first: Item) -> bool:
+	if first.name != "used":
+		return true
+	items.remove_at(0)
+	print("removed ", first.name)
+	return false
+
+func peek() -> void:
+	var items := [Item.new("used"), Item.new("fresh")]
+	match items:
+		[var first, _], [var first] when available(items, first): print("available ", first.name)
+		[var next]: print("next ", next.name)
+
 func _ready() -> void:
 	print("result ", use(Item.new("a"), Item.new("b")))
 	chosen(true)
 	chosen(false)
+	peek()

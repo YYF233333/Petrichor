@@ -48,8 +48,6 @@ size_t vector_heap_bytes(const std::vector<T> &p_vector) {
 	return p_vector.capacity() * sizeof(T);
 }
 
-// The `##` comments of a file by line, and the rules of the old DocComments
-// (navigation.cpp:333-401) that say which declaration each documents.
 class DocLines {
 public:
 	explicit DocLines(const syntax::ParsedFile &p_file) :
@@ -753,7 +751,6 @@ private:
 			const TokenIndex value_name = syntax::name_token(tree_, tokens_, node);
 			const uint32_t value = add_decl(DeclKind::EnumValue, owner, node, value_name);
 			positions_[value] = uint32_t(i);
-			// A comment after a line's values is the last one's (navigation.cpp:1244-1247).
 			if (value_name != NO_TOKEN) {
 				const TokenIndex next = i + 1 < values.size() ? syntax::name_token(tree_, tokens_, values[i + 1]) : NO_TOKEN;
 				const bool last = next == NO_TOKEN || docs_.line_of(next) > docs_.line_of(value_name);

@@ -1,9 +1,3 @@
-// The parser's cursor, recovery, levels, declarations and statements
-// (chunks.md PARSE-STMT); expressions, types and patterns are in
-// parser_expr.cpp. The grammar is docs/spec/01; the recovery and most messages
-// are the old parser's (src/compiler/parser.cpp), whose lines the comments
-// cite; the tree is cst.h's.
-
 #include "compiler/syntax/parser_internal.h"
 
 #include <algorithm>
@@ -15,7 +9,7 @@ namespace {
 
 constexpr uint32_t LIMIT = MAX_NESTING;
 // Room under MAX_TREE_DEPTH for the nodes one level opens before the next
-// Level; PARSE-EXPR keeps the same margin in its frames.
+// Level. The expression parser reserves the same margin.
 constexpr uint32_t TREE_MARGIN = 32;
 
 uint8_t bit(uint8_t p_slot) {

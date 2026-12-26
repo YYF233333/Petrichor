@@ -59,7 +59,7 @@ public:
 	void _remove_named_global_constant(const godot::StringName &p_name) override { set_autoload(p_name, godot::Variant()); }
 
 	void _thread_enter() override {}
-	void _thread_exit() override {}
+	void _thread_exit() override;
 
 	godot::String _debug_get_error() const override { return godot::String(); }
 	int32_t _debug_get_stack_level_count() const override { return 0; }

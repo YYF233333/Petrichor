@@ -1,7 +1,5 @@
 #pragma once
 
-// Building a SyntaxTree (chunks.md: TREE owns it; the parser uses it).
-
 #include "compiler/syntax/cst.h"
 #include "compiler/syntax/token.h"
 

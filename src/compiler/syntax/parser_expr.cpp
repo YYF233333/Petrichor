@@ -1,9 +1,3 @@
-// Expressions, types and patterns: the PARSE-EXPR half of the parser
-// (parser_internal.h). The grammar, its messages and its count of the levels of
-// spec §2.7 are the old parser's (src/compiler/parser.cpp:325-944, 1164-1277);
-// what differs is the shape of the tree (parser.h) and that one call of
-// nested() parses every binary level of an expression in one frame.
-
 #include "compiler/syntax/parser_internal.h"
 
 #include <algorithm>

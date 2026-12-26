@@ -3,6 +3,10 @@ What the soundness of Core-K admission states, apart from its proof
 (`CoreK/Proof/Soundness.lean`): the conditions of a call from outside, and what
 a frame holds when it reaches an `end`.
 
+For a call through a function value the theorem covers its expansion
+(`CoreK.Invoke.expand`). The executor must return an answer of the given
+signature and keep the function alive through the call.
+
 What it does not state. The semantics goes on where one of these happens, so the
 theorem would not show a mistake that `check` made there:
 - An `Unowned` is used after its object has gone, also one viewed from a value

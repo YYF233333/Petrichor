@@ -181,6 +181,11 @@ struct Checker {
 		}
 		for (uint32_t i = 0; i < p.requests.size(); i++) {
 			const k::Request &r = p.requests[i];
+			// The admission checker compares a function constructor with
+			// the contract it names. Loader::makes_function binds that entry.
+			if (r.enters && starts_with(image.str(r.name), "func.")) {
+				continue;
+			}
 			// Library rows with type arguments are checked when bound. Engine
 			// methods take none and must match this line before binding.
 			if (!r.targs.empty() && !ops::engine_method_name(image.str(r.name))) {
