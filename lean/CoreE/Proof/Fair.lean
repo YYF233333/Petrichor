@@ -194,7 +194,7 @@ theorem Fair.case {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
       obtain ⟨hm, ht⟩ := findArm_mem hf
       obtain ⟨j, hj, rfl⟩ := arm_index hm
       have harm := forIdx_ok hchk.2 j hj
-      rw [Array.getElem?_eq_getElem hj, Option.getD_some, show arms[j].tag = "run" from ht, ite_eq_left (by simp)] at harm
+      rw [Array.getElem?_eq_getElem hj, Option.getD_some, show arms[j].tag = ExecCtx.run.tag from ht, ite_eq_left (by simp)] at harm
       simp only [checkArm, hz, Except.bind_unit_ok, checkTarget] at harm
       rw [show (ctxOf k fr.entry).e = k.entry fr.entry from rfl, htb] at harm
       simp only [Except.bind_unit_ok, ha, hp] at harm

@@ -204,7 +204,7 @@ def Program.subst (p : Program) (ps : List String) (args : List TyId) : Nat → 
       if as.isEmpty then ((ps.zip args).lookup n).getD t else p.tyIdOf (.named n (as.map go))
     | some (.tuple as) => p.tyIdOf (.tuple (as.map go))
     | some (.record fs) => p.tyIdOf (.record (fs.map fun (x, a) => (x, go a)))
-    | some (.sum arms st) => p.tyIdOf (.sum (arms.map fun (tag, fs) => (tag, fs.map fun (x, a) => (x, go a))) st)
+    | some (.sum arms role) => p.tyIdOf (.sum (arms.map fun (tag, fs) => (tag, fs.map fun (x, a) => (x, go a))) role)
     | some (.func as o rest r) => p.tyIdOf (.func (as.map go) o (rest.map go) (go r))
     | some (.borrow a) => p.tyIdOf (.borrow (go a))
     | some (.exist x a) => p.tyIdOf (.exist x (go a))
@@ -1341,10 +1341,10 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
         checkArm cx b n (refine S x arm.binds)
           ((cx.facts b).toList ++ if arm.tag == "true" then cx.armFact b n x else []) #[] #[] arm
     | .ctx =>
-      checkCover w #["sync", "run"] arms
+      checkCover w #[ExecCtx.sync.tag, ExecCtx.run.tag] arms
       forIdx arms.size fun j =>
         let arm := arms[j]?.getD default
-        if arm.tag == "run" then checkArm cx b n S ((cx.facts b).toList ++ [isRunOf x]) #[cx.taskRefTy] #[] arm
+        if arm.tag == ExecCtx.run.tag then checkArm cx b n S ((cx.facts b).toList ++ [isRunOf x]) #[cx.taskRefTy] #[] arm
         else checkArm cx b n S (cx.facts b).toList #[cx.intTy] #[] arm
     | _ =>
       let (t, whole) := cx.p.opened (cx.varTy x)

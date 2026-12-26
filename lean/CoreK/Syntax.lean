@@ -24,6 +24,15 @@ structure TypeParam where
   bounds : Array TyId
   deriving Repr, DecidableEq, Inhabited
 
+inductive ExecCtx where
+  | sync
+  | run
+  deriving Repr, DecidableEq, Hashable, Inhabited
+
+def ExecCtx.tag : ExecCtx → String
+  | .sync => "sync"
+  | .run => "run"
+
 /-- Only the two built-in protocols may lend a value inside a sum.
 Their identity is independent of constructor spelling and of layout. -/
 inductive SumRole where
@@ -101,7 +110,7 @@ def TyNode.stored? (t : TyNode) : Option TyId := do
 /-- The execution context (§8.2.3). Only the run-time boundary makes
 one. Its second arm lends the task, never a holding on it. -/
 def TyNode.context (serial taskRef : TyId) : TyNode :=
-  .sum #[("sync", #[("", serial)]), ("run", #[("", taskRef)])] .context
+  .sum #[(ExecCtx.sync.tag, #[("", serial)]), (ExecCtx.run.tag, #[("", taskRef)])] .context
 
 /-- Both the compiler and the text reader intern the two payloads first. -/
 def internContext {m : Type → Type} [Monad m] (put : TyNode → m TyId) : m TyId := do
@@ -269,11 +278,6 @@ structure Entry where
   deriving Repr, DecidableEq, Inhabited
 
 /-! ## Σ -/
-
-inductive ExecCtx where
-  | sync
-  | run
-  deriving Repr, DecidableEq, Hashable, Inhabited
 
 inductive ExitKind where
   | ok

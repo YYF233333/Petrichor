@@ -843,8 +843,8 @@ def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goCfg : Cfg) (goBody
       { tag := "Full", binds := #[r], target := { block := halt.block, args := #[.var r] } }]) ck.facts
   let i ← fresh "i" intTy
   let t ← fresh "t" tref
-  return ([], .case (.var cv) #[{ tag := "sync", binds := #[i], target := { block := go.block, args := #[] } },
-    { tag := "run", binds := #[t], target := { block := ck.block, args := #[.var t] } }])
+  return ([], .case (.var cv) #[{ tag := ExecCtx.sync.tag, binds := #[i], target := { block := go.block, args := #[] } },
+    { tag := ExecCtx.run.tag, binds := #[t], target := { block := ck.block, args := #[.var t] } }])
 
 /-- Where each holding lies among `live ++ results`; `none` if one is missing,
 or if a result's holding is also visible through `live` or passed twice. -/

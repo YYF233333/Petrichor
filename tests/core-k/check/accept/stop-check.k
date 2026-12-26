@@ -1,5 +1,6 @@
 type Task = class
 storage rt.task_plan(Task): Reason ro shared
+contract running(Ctx) -> (bool) { ok }
 contract helper(Ctx) -> (int) { ok stop }
 contract plain(Ctx) -> (int) { ok stop }
 contract body(Ctx) -> (int) ctx run final { ok stop }
@@ -7,6 +8,12 @@ contract host(Ctx) -> (int) ctx sync final { ok }
 block helper inside uses [c] facts [isRun(c)]
 block helper halted uses [c] facts [isRun(c)]
 block plain halted uses [c] facts [isRun(c)]
+
+running(Ctx) -> (bool) {
+start(c: Ctx):
+    active: bool = check isRun(c)
+    end ok(active)
+}
 
 helper(Ctx) -> (int) {
 start(c: Ctx):

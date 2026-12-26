@@ -739,6 +739,12 @@ store child[ref1]=ref9
 reply 0
 exit ok(3) gives []
 
+case core-k/check/accept/stop-check.k running sync(7)
+exit ok(false) gives []
+
+case core-k/check/accept/stop-check.k running run(#7)
+exit ok(true) gives []
+
 case core-k/check/accept/stop-check.k helper sync(0)
 exit ok(5) gives []
 

@@ -375,10 +375,10 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           obtain ⟨hmem, htag⟩ := findArm_mem hfind'
           obtain ⟨j, hj, rfl⟩ := arm_index hmem
           have hca := forIdx_ok harms j hj
-          simp [Array.getElem?_eq_getElem hj, htag] at hca
+          simp [Array.getElem?_eq_getElem hj, htag, ExecCtx.tag] at hca
           obtain ⟨f, hf, hok, he⟩ := takeArm_one hc hfe hb hrel (hsite j hj) hca (.int (Int64.ofNat i))
             (findTy_ok G.sigma (k := .int) rfl) rfl (facts_ready G hb hrel.facts) (.empty rfl (by simp)) fun _ => rfl
-          simp only [caseTag, hfind', hf]
+          simp only [caseTag, ExecCtx.tag, hfind', hf]
           exact inv_of hrun hstore hok (he ▸ hcallers)
         | run =>
           obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 1) (by simp)
@@ -386,7 +386,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           obtain ⟨hmem, htag⟩ := findArm_mem hfind'
           obtain ⟨j, hj, rfl⟩ := arm_index hmem
           have hca := forIdx_ok harms j hj
-          simp [Array.getElem?_eq_getElem hj, htag] at hca
+          simp [Array.getElem?_eq_getElem hj, htag, ExecCtx.tag] at hca
           obtain ⟨f, hf, hok, he⟩ := takeArm_one hc hfe hb hrel (hsite j hj) hca (.handle i)
             (taskRef_ty_ok G.sigma fr.entry _) rfl
             ((facts_ready G hb hrel.facts).append (isRunOf_ready hx hv st.store))
@@ -399,7 +399,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               · intro u hu; simp only [Value.tokens, List.mem_singleton] at hu; exact hu ▸ mem
               · rw [lends]; intro u hu; simp only [Value.tokens, List.mem_singleton] at hu; exact hu ▸ mem)
             fun _ => rfl
-          simp only [caseTag, hfind', hf]
+          simp only [caseTag, ExecCtx.tag, hfind', hf]
           exact inv_of hrun hstore hok (he ▸ hcallers)
       · -- The parts of a value: they take over its holding, or are lent as it is.
         rename_i _ hncx

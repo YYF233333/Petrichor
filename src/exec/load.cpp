@@ -30,7 +30,6 @@ enum class Scalar : uint8_t {
 	INT,
 	BOOL,
 	FLOAT,
-	CTX, // Only isRun takes one.
 };
 
 struct PrimInfo {
@@ -81,7 +80,6 @@ public:
 	LoadError &error;
 	const Program &p;
 	std::vector<Layout> layouts;
-	const TypeRecord *context = nullptr;
 	std::unordered_map<std::string, uint32_t> site_index;
 	std::map<std::pair<Lit::Kind, Str>, Slot> texts;
 	std::vector<bool> storage_used, request_used;
@@ -179,8 +177,6 @@ public:
 				return Scalar::BOOL;
 			case ValueKind::FLOAT:
 				return Scalar::FLOAT;
-			case ValueKind::SUM:
-				return image.record(p_type).is_context() ? Scalar::CTX : Scalar::NONE;
 			default:
 				return Scalar::NONE;
 		}
@@ -972,7 +968,7 @@ public:
 					if (!atom(e, p_entry, a, slot, w)) {
 						return false;
 					}
-					ops.add(slot, w, atom_scalar(l, a));
+					ops.add(slot, w, atom_scalar(l, a), atom_type(l, a));
 				}
 				return primitive(e, x.op.name, x.op.args, l.offset[x.dst], l.width[x.dst], scalar(x.ty), ops);
 			}
@@ -1045,7 +1041,11 @@ public:
 	struct Operands {
 		std::vector<uint32_t> slots, widths;
 		std::vector<Scalar> kinds;
-		void add(uint32_t p_slot, uint32_t p_width, Scalar p_kind) {
+		TyId first = NO_TYPE; // The type of the operand of a unary primitive.
+		void add(uint32_t p_slot, uint32_t p_width, Scalar p_kind, TyId p_type) {
+			if (slots.empty()) {
+				first = p_type;
+			}
 			slots.push_back(p_slot);
 			widths.push_back(p_width);
 			kinds.push_back(p_kind);
@@ -1095,10 +1095,11 @@ public:
 		// isRun(c), which Lean's Σ④ has for facts (CoreK.Prim.isRun) and the op
 		// table has not: the tag of the Ctx, 1 for run(t).
 		if (p_name == "isRun") {
-			if (p_slots.size() != 1 || p_kinds[0] != Scalar::CTX || p_result != Scalar::BOOL) {
+			const TypeRecord &ctx = image.record(p_ops.first);
+			if (p_slots.size() != 1 || !ctx.is_context() || p_result != Scalar::BOOL) {
 				return fail(LoadError::MALFORMED, s(e.name) + ": isRun takes a Ctx and gives a bool");
 			}
-			emit({ OP_MOVE, p_dst, p_slots[0] + context->tag, 1 });
+			emit({ OP_MOVE, p_dst, p_slots[0] + ctx.tag, 1 });
 			return true;
 		}
 		const PrimInfo *prim = nullptr;
@@ -1211,11 +1212,10 @@ public:
 				case CArg::LIT: {
 					const Atom a = arg.kind() == CArg::VAR ? Atom{ Atom::Var{ arg.as<CArg::Var>().x } } : Atom{ Atom::Lit{ arg.as<CArg::Lit>().l } };
 					uint32_t slot, w;
-					const Scalar kind = atom_scalar(l, a);
-					if (!atom(e, p_entry, a, slot, w) || (!hosts && !expect(e, w, kind == Scalar::CTX ? context->width : 1, "an operand of a check"))) {
+					if (!atom(e, p_entry, a, slot, w)) {
 						return false;
 					}
-					loaded.add(slot, w, kind);
+					loaded.add(slot, w, atom_scalar(l, a), atom_type(l, a));
 					break;
 				}
 				case CArg::READ: {
@@ -1234,7 +1234,7 @@ public:
 					emit({ OP_READ, family, at, uint32_t(r.locs.size()) });
 					code.insert(code.end(), ops.begin(), ops.end());
 					code.push_back(content);
-					loaded.add(at, content, scalar(st.content));
+					loaded.add(at, content, scalar(st.content), st.content);
 					tags.push_back(at + content);
 					at += content + width::TAG;
 					break;
@@ -1514,7 +1514,7 @@ public:
 		if (contract->inputs.empty() || !image.record(contract->inputs[0]).is_context()) {
 			return fail(LoadError::MALFORMED, line + ": the function takes its context first");
 		}
-		std::vector<uint32_t> widths{ context->width };
+		std::vector<uint32_t> widths{ image.width(contract->inputs[0]) };
 		std::vector<const TypeRecord *> &bound = site.bound;
 		for (TyId t : r.params) {
 			widths.push_back(image.width(t));
@@ -1568,7 +1568,7 @@ public:
 		if (c.args.empty() || !image.record(atom_type(l, c.args[0])).is_context()) {
 			return fail(LoadError::MALFORMED, s(e.name) + ": the call takes a context first");
 		}
-		std::vector<uint32_t> widths{ context->width }, ops;
+		std::vector<uint32_t> widths{ image.width(atom_type(l, c.args[0])) }, ops;
 		for (TyId t : f->params) {
 			widths.push_back(image.width(t));
 		}
@@ -1617,12 +1617,6 @@ public:
 		std::string foreign;
 		if (!sigma_known()) {
 			return false;
-		}
-		for (const Form &f : image.forms) {
-			if (f.record && f.record->is_context()) {
-				context = f.record;
-				break;
-			}
 		}
 		if (!host.check_sigma(image, foreign)) {
 			return fail(LoadError::UNBOUND, foreign);

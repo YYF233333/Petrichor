@@ -144,7 +144,7 @@ std::string outcome_text(const exec::EntryInfo &p_entry, const exec::Outcome &p_
 
 Ctx Ctx::read(const exec::TypeRecord &p_type, const Slot *p_slots) {
 	const exec::Case &arm = p_type.case_of(p_slots);
-	return { k::ExecCtx(arm.value), p_slots[arm.parts.front().offset] };
+	return { k::ExecCtx(&arm - p_type.cases.data()), p_slots[arm.parts.front().offset] };
 }
 
 void Ctx::write(const exec::TypeRecord &p_type, Slot *r_slots) const {

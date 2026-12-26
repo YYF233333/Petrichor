@@ -130,8 +130,7 @@ class Function:
         # The item of a packed array, which the row does not name among its types.
         text = row.line
         taken = marked(row.rest, "take")
-        self.operands = [Operand(p, i, i in taken) for i, p in enumerate(row.params) if not p.startswith("Type[") and p != "Ctx"]
-        self.ctx = "Ctx" in row.params
+        self.operands = [Operand(p, i, i in taken) for i, p in enumerate(row.params) if not p.startswith("Type[")]
         self.faults = False
         self.empty = False
         if row.kind == "request":
@@ -166,7 +165,6 @@ class Function:
 
     def parameters(self):
         out = [f"const Type &{t.removeprefix('script.')}" for t in self.letters]
-        out += ["Ctx ctx"] if self.ctx else []
         out += [f"{o.declared()}{'' if o.declared().endswith('&') else ' '}{o.name}" for o in self.operands]
         return out + self.results()
 
@@ -189,7 +187,6 @@ class Function:
     def call(self, read):
         """The call, its operands read by `read(i)`; the results go to r and on."""
         given = [f"s.type({self.row.types.index(t)})" for t in self.letters]
-        given += ["Ctx(a)"] if self.ctx else []
         given += [o.read(read(o.index)) for o in self.operands]
         if self.optional():
             given.append("OptionOut{ *s.result, r }")

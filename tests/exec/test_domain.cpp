@@ -224,6 +224,13 @@ TEST_CASE("A class has the code and the members of the one that it extends in an
 	CHECK(armored.can_instantiate);
 	CHECK(armored.extends(fighter));
 	CHECK(!fighter.extends(armored));
+	// Calls across files pass the same context, with no holding on its task.
+	REQUIRE(bool(fighter.attach));
+	REQUIRE(bool(armored.attach));
+	const TypeRecord &ctx = *fighter.attach.info().params.front();
+	CHECK(&ctx == armored.attach.info().params.front());
+	CHECK(ctx.is_context());
+	CHECK_FALSE(ctx.holds);
 	// These int fields need a separate discriminator. The base comes first.
 	CHECK(fighter.slots == 2);
 	CHECK(armored.slots == 4);

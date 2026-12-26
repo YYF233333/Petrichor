@@ -454,8 +454,8 @@ def caseTag : Value → Option (String × List Value)
   | .arm tag w => some (tag, w.items)
   | .pair v w => some ("fields", v :: w.items)
   | .unit => some ("fields", [])
-  | .ctx .sync i => some ("sync", [.int (Int64.ofNat i)])
-  | .ctx .run t => some ("run", [.handle t])
+  | .ctx .sync i => some (ExecCtx.sync.tag, [.int (Int64.ofNat i)])
+  | .ctx .run t => some (ExecCtx.run.tag, [.handle t])
   | _ => none
 
 /-- The name of the entry that a call by slot `c` with `vs` enters: the class of the

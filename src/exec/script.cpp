@@ -123,7 +123,7 @@ void tokens(const TypeRecord &p_type, const Slot *p_slots, std::vector<std::stri
 		if (p_slots[0] & COUNTED) {
 			r_out.push_back(show_object(p_slots[0]));
 		}
-	} else if (p_type.holds && !p_type.cases.empty()) {
+	} else if (!p_type.cases.empty() && !p_type.is_context()) {
 		for (const Part &part : p_type.case_of(p_slots).parts) {
 			tokens(*part.type, p_slots + part.offset, r_out);
 		}
@@ -269,7 +269,7 @@ std::string any_value(const TypeRecord &p_type, std::mt19937_64 &r_random, int &
 			case ValueKind::BINDING:
 				return "ref" + std::to_string(++r_objects) + "@1";
 			case ValueKind::TASK:
-				return "#" + std::to_string(r_random() % 9);
+				return "#" + std::to_string(1 + r_random() % 8);
 			case ValueKind::FAULT:
 				return "fault" + std::to_string(r_random() % 9);
 			default:
@@ -281,7 +281,12 @@ std::string any_value(const TypeRecord &p_type, std::mt19937_64 &r_random, int &
 	if (!c.parts.empty() || p_type.kind == ValueKind::TUPLE) {
 		std::vector<std::string> parts;
 		for (const Part &part : c.parts) {
-			parts.push_back(any_value(*part.type, r_random, r_objects));
+			// The serial of a synchronous execution is a natural number.
+			if (p_type.is_context() && part.type->kind == ValueKind::INT) {
+				parts.push_back(std::to_string(r_random() % 9));
+			} else {
+				parts.push_back(any_value(*part.type, r_random, r_objects));
+			}
 		}
 		text += "(" + join(parts, ",") + ")";
 	}

@@ -108,12 +108,12 @@ def fighterNames : List (String × String) := ["script.Fighter", "member.script.
   "script.Fighter.func._ready", "script.Fighter.func.gone"].map (·, "res://fighter.pet")
 def armoredNames : List (String × String) := ["script.Armored", "script.Armored.func.hurt", "script.Armored.class.attach"].map (·, "res://armored.pet")
 
-def borrowed : List (String × String) := ("Task", "library") :: outside
+def outsideWithTask : List (String × String) := ("Task", "library") :: outside
 
-def fighterBy (left : String) : Link.Maker := maker "Fighter" (fighterText left) (borrowed ++ fighterNames)
+def fighterBy (left : String) : Link.Maker := maker "Fighter" (fighterText left) (outsideWithTask ++ fighterNames)
 def fighter : Link.Maker := fighterBy "op[subInt](op[load member.script.Fighter.hp](self) @hurt#func_5, n) @hurt#func_5"
 def armoredBy (calls := "script.Fighter.func.hurt") (half := "op[divInt](n, 2) @hurt#func_6_0") (before := "")
-    (owners := borrowed ++ fighterNames ++ armoredNames) : Link.Maker :=
+    (owners := outsideWithTask ++ fighterNames ++ armoredNames) : Link.Maker :=
   maker "Armored" (before ++ armoredText calls half) owners
 def armored : Link.Maker := armoredBy
 /-- An abstract class without a method: a file without an entry. -/
@@ -156,7 +156,7 @@ def outcome (makers : List Link.Maker) : String := String.join <| (link makers).
 #guard outcome [{ fighter with run := fun _ => throw { at_ := none, text := "" } }, armored, lonely] == "srd"
 #guard outcome [armored, lonely] == "rd"
 #guard outcome [fighter, armoredBy (half := "true"), lonely] == "dsd"
-#guard outcome [fighter, armoredBy (owners := borrowed ++ armoredNames), lonely] == "dsd"
+#guard outcome [fighter, armoredBy (owners := outsideWithTask ++ armoredNames), lonely] == "dsd"
 #guard outcome [fighter, armoredBy (calls := "script.Fighter.func.gone")
   (before := "contract script.Fighter.func.gone(Ctx, script.Fighter, int) -> () ctx sync delta 1 { ok fault }\n"), lonely] == "dsd"
 #guard outcome [fighter, { armored with fits := fun _ => .error "" }, lonely] == "dsd"

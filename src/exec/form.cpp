@@ -256,7 +256,9 @@ public:
 			if (const TyNode::Record *record = p_node.if_is<TyNode::Record>()) {
 				f.kind = ValueKind::TUPLE;
 				f.cases = { { "fields", 0, fields(record->fields, p_params, p_args) } };
-			} else if (const TyNode::Sum *sum = p_node.if_is<TyNode::Sum>()) {
+			} else if (const auto *sum = p_node.if_is<TyNode::Sum>(); sum && sum->role == f.role) {
+				// A declared type has a value body (CoreK.Program.declKind).
+				// Only a direct sum node can carry a protocol role.
 				f.kind = ValueKind::SUM;
 				for (const auto &[tag, payload] : sum->arms) {
 					f.cases.push_back({ source.str(tag), int64_t(f.cases.size()), fields(payload, p_params, p_args) });
