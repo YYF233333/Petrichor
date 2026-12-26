@@ -21,6 +21,7 @@ import sys
 import access
 import project_build
 import rebuild
+from project_jobs import projects
 from run import GODOT, ROOT, copy_project, new_project, play, run, scene
 
 PET = os.path.join(ROOT, "tests", "exec", "pet")
@@ -45,7 +46,8 @@ def scripts(godot):
     if code != 0 or missing:
         print(f"FAIL the editor does not build tests/exec/pet: it ends with {code} and leaves out {', '.join(missing) or 'nothing'}")
         return False
-    return play([godot, "--headless", "--path", project, "--script", "res://source.gd"], 600) == 0
+    log = os.path.join(project, ".godot", "game.log")
+    return play([godot, "--headless", "--path", project, "--log-file", log, "--script", "res://source.gd"], 600) == 0
 
 
 def export(godot):
@@ -145,16 +147,20 @@ def main():
     parts = {"rebuild": lambda godot: rebuild.main(godot) == 0, "access": lambda godot: access.main(godot) == 0, "scripts": scripts, "export": export}
     options.add_argument("godot", nargs="?", default=GODOT)
     options.add_argument("--only", choices=parts)
+    options.add_argument("--job", choices=parts, help=argparse.SUPPRESS)
     given = options.parse_args()
-    right = {}
-    for name, part in parts.items():
-        if given.only in (None, name):
-            print(f"== {name}", flush=True)
-            try:
-                right[name] = part(given.godot)
-            except subprocess.TimeoutExpired as late:
-                print(f"FAIL {late}")
-                right[name] = False
+
+    def check(godot, name):
+        print(f"== {name}", flush=True)
+        try:
+            return parts[name](godot)
+        except subprocess.TimeoutExpired as late:
+            print(f"FAIL {late}")
+            return False
+
+    if given.job:
+        return int(not check(given.godot, given.job))
+    right = projects(__file__, given.godot, [given.only] if given.only else parts, check)
     print("== " + ", ".join(f"{name}: {'ok' if held else 'not accepted'}" for name, held in right.items()))
     return int(not all(right.values()))
 

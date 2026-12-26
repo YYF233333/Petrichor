@@ -3,6 +3,12 @@
     python tools/check_all.py --godot EXE [--only STEP,...] [--against PREVIOUS_RUN]
     python tools/check_all.py --verify [COMMIT]
 
+PETRICHOR_BUILD_JOBS sets SCons parallelism (default 6). PETRICHOR_TEST_JOBS above 1
+runs independent projects and compiler test files in parallel within their groups.
+The groups themselves run together. On a 16-vCPU Linux builder use 16 and 4 respectively.
+For a Linux test build, SCONSFLAGS=build_profile=tools/test-bindings.json limits the
+godot-cpp bindings to those used by the extension. Keep it set across incremental builds.
+
 A run writes to a folder of its own, build/check/<time>-<tree>: the log of each step, and at
 the end result.json with the exit code of each. It counts only for the sources that it began
 with: the tracked files are read into a git tree before and after, and a run during which they
@@ -45,6 +51,13 @@ PROJECTS = ";".join(f"{INPUTS}/{name}" + (f"={original}" if original else "") fo
 LIBRARY = {"win32": "petrichor_admit*.dll", "darwin": "*petrichor_admit*.dylib"}.get(sys.platform, "libpetrichor_admit*.so")
 
 PY = [sys.executable]
+JOBS = int(os.environ.get("PETRICHOR_TEST_JOBS", "1"))
+
+
+def independent(*steps):
+    return steps if JOBS > 1 else [steps]
+
+
 FORMAT = [*PY, "src/exec/format_gen.py", "lean/CoreK/Syntax.lean", "lean/CoreK/Check.lean", "build/gen/exec/kformat.gen.h", "build/gen/exec/kformat.gen.cpp", "build/gen/lean"]
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
@@ -55,16 +68,15 @@ STAGES = [
     [["front-test", ["lean:front-test", "../build/front-samples"]], ["corek-test", ["lean:corek-test"]], ["coree-test", ["lean:coree-test"]],
      ["fit-test", ["lean:fit-test"]], ["decl-test", ["lean:decl-test"]], ["modules", ["cd:lean", *PY, "../tools/check_lean_modules.py"]],
      *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
-     ["scons", ["scons", "-j6", "library", "lean_library", "case_reports", "compiler_tests", "build/gen/exec/fixtures.gen.inc"]]],
+     ["scons", ["scons", "-j" + os.environ.get("PETRICHOR_BUILD_JOBS", "6"), "library", "lean_library", "case_reports", "compiler_tests", "build/gen/exec/fixtures.gen.inc"]]],
     [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]], ["front-check", ["lean:front-check", "../build/front-facts"]]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
-     [["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]]],
-     ["library", [*PY, "tests/library/run.py", "GODOT"]], [["cold", [*PY, "tests/exec/cold.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]]],
-     # What the compiler makes of scripts, first without the engine and then in the editor.
-     [["compile", [*PY, "tests/compile/run.py"]], ["project-lean", [*PY, "tests/exec/project_build.py", "lean"]],
+     *independent(["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]]),
+     ["library", [*PY, "tests/library/run.py", "GODOT"]], *independent(["cold", [*PY, "tests/exec/cold.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]]),
+     *independent(["compile", [*PY, "tests/compile/run.py"]], ["project-lean", [*PY, "tests/exec/project_build.py", "lean"]],
       ["project-godot", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT"]],
-      ["project-linked", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT", "--pressure"]]]],
+      ["project-linked", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT", "--pressure"]])],
 ]
 
 
@@ -120,25 +132,53 @@ def run(step, folder, godot):
         command = [*tool("scons"), *command[1:]]
     elif command[0] == "compiler-tests":
         library = sorted((ROOT / "tests/exec/project/bin").glob(LIBRARY))
-        shutil.rmtree(ROOT / "build/syntax-bytes", ignore_errors=True)
         env.update(PETRICHOR_SYNTAX_BYTES="build/syntax-bytes", PETRICHOR_LEAN_LIBRARY=str(library[0]) if library else "missing", PETRICHOR_FRONT_SAMPLES="build/front-samples",
                    PETRICHOR_FRONT_FACTS="build/front-facts", PETRICHOR_FRONT_PROJECTS=PROJECTS)
-        command = [str(ROOT / "tests/compiler/bin" / ("compiler_tests" + EXE))]
+        command = [str(ROOT / "tests/compiler/bin" / ("compiler_tests" + EXE)), *command[1:]]
     elif name in CASES:
         command += ["--full", "--write", str(folder / f"{name}.states")]
-    started = time.time()
+    started = time.monotonic()
     with open(folder / f"{name}.log", "wb") as log:
         try:
             code = subprocess.run(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
         except OSError as problem:
             log.write(str(problem).encode())
             code = -1
-    print(f"{name}: {code} ({time.time() - started:.0f} s)", flush=True)
+    print(f"{name}: {code} ({time.monotonic() - started:.2f} s)", flush=True)
     return name, code
 
 
+def compiler_checks(steps, folder, godot):
+    # Each capture has one writer. Start its Lean reader as soon as that process exits.
+    groups = {"state": "*test_state.cpp", "front-check": "*test_facts.cpp", "syntax-check": "*test_tree_wire.cpp"}
+    filters = {name: "--source-file=" + pattern for name, pattern in groups.items()}
+    filters["rest"] = "--source-file-exclude=" + ",".join(groups.values())
+
+    def part(name):
+        producer = ["compiler-" + name, ["compiler-tests", filters[name]]]
+        result = run(producer, folder, godot)
+        readers = [run(step, folder, godot) for step in steps if step[0] == name]
+        return result, readers
+
+    codes = {"compiler-tests": 0}
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        with (folder / "compiler-tests.log").open("wb") as log:
+            for (name, code), readers in pool.map(part, filters):
+                log.write(f"== {name} (exit {code})\n".encode())
+                log.write((folder / f"{name}.log").read_bytes())
+                if code and codes["compiler-tests"] in (0, 1):
+                    codes["compiler-tests"] = code
+                codes.update(readers)
+    return codes.items()
+
+
 def chain(item, folder, godot):
-    return [run(item, folder, godot)] if isinstance(item[0], str) else [run(step, folder, godot) for step in item]
+    if item[0][0] == "compiler-tests":
+        (ROOT / "build/syntax-bytes").unlink(missing_ok=True)
+        shutil.rmtree(ROOT / "build/front-facts")
+        if JOBS > 1:
+            return compiler_checks(item[1:], folder, godot)
+    return [run(step, folder, godot) for step in item]
 
 
 def observations(folder, name):

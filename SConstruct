@@ -435,7 +435,7 @@ if {"library", "lean_library"} & set(COMMAND_LINE_TARGETS):
     # the generated Library.lean (src/fresh.py), and rows.txt stands here itself.
     admit_library = env.Command(
         "tests/exec/project/bin/" + admit_name,
-        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", "src/library/rows.txt", lean_gen[0], lean_kinds[0], *lean_words[1:], lean_rows[0]]] + [File(f) for f in admit_lean_files(["lean"])],
+        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["src/admit/lean_library.py", "lean/lakefile.toml", "lean/lean-toolchain", "src/library/rows.txt", lean_gen[0], lean_kinds[0], *lean_words[1:], lean_rows[0]]] + [File(f) for f in admit_lean_files(["lean"])],
         admit_action(build_admit_library, "Linking $TARGET"),
     )
     env.SideEffect(lake_runs, admit_runtime + admit_library)
@@ -452,6 +452,10 @@ if "library" in COMMAND_LINE_TARGETS:
     finally:
         godot_cpp_env.fs.chdir(Dir("#"), change_os_dir=True)
     library_env = godot_cpp_env.Clone()
+    # Unix shared objects have a suffix of their own. Keep the editor
+    # and the two export templates from replacing each other's objects.
+    if library_env["SHOBJSUFFIX"] != "$OBJSUFFIX":
+        library_env["SHOBJSUFFIX"] = env["suffix"] + library_env["SHOBJSUFFIX"]
     library_env.Append(CPPPATH=["src/", build_dir + "/gen"])
     library_env.Prepend(LIBS=[exec_library, ops_library])
     # The editor's library also runs the front end (src/adapter/build.h); a
@@ -513,11 +517,13 @@ def part_programs():
 
 # Each lowered program that is not what `coree-test lower` gives now for its
 # Core-E.
-def stale_lowerings(lake):
+def lean_exe(name):
+    return os.path.abspath(os.path.join("lean", ".lake", "build", "bin", name + (".exe" if os.name == "nt" else "")))
+
+def stale_lowerings():
     import concurrent.futures
 
-    subprocess.run([lake, "-q", "build", "coree-test"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
-    tool = os.path.abspath(os.path.join("lean", ".lake", "build", "bin", "coree-test" + (".exe" if os.name == "nt" else "")))
+    tool = lean_exe("coree-test")
 
     def stale(pair):
         source, lowered = pair
@@ -538,11 +544,11 @@ def stale_lowerings(lake):
 def fixture_stem(k):
     return exec_gen_dir + "fixtures/" + k[len("tests/") : -len(".k")].replace("/", "-")
 
-def run_on_files(lake, program, args):
+def run_on_files(program, args):
     """Runs a program of lean/ on all of them, some at a time: Windows takes a command line of
     32767 characters at most."""
     for i in range(0, len(args), 50):
-        subprocess.run([lake, "exe", program, *args[i : i + 50]], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        subprocess.run([lean_exe(program), *args[i : i + 50]], cwd="lean", check=True, capture_output=True, encoding="utf-8")
 
 def encode_fixtures(target, source, env):
     lake = shutil.which("lake")
@@ -557,11 +563,10 @@ def encode_fixtures(target, source, env):
     stems = [os.path.abspath(fixture_stem(p)) for p in programs]
     args = [f"{os.path.abspath(p)}={stem}" for p, stem in zip(programs, stems)]
     try:
-        subprocess.run([lake, "-q", "build", "KArtifact", "k-artifact"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
-        run_on_files(lake, "k-artifact", args)
-        subprocess.run([lake, "-q", "build", "corek-trace"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
-        traced = subprocess.run([lake, "exe", "corek-trace", "--print", os.path.abspath(str(source[0])), os.path.abspath("tests")], cwd="lean", check=True, capture_output=True, encoding="utf-8").stdout
-        stale = stale_lowerings(lake)
+        subprocess.run([lake, "-q", "build", "KArtifact", "k-artifact", "corek-trace", "coree-test", "admit", "CoreK.Parts"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        run_on_files("k-artifact", args)
+        traced = subprocess.run([lean_exe("corek-trace"), "--print", os.path.abspath(str(source[0])), os.path.abspath("tests")], cwd="lean", check=True, capture_output=True, encoding="utf-8").stdout
+        stale = stale_lowerings()
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd[:4])} failed:\n{error.stdout}{error.stderr}")
         return 1
@@ -574,8 +579,7 @@ def encode_fixtures(target, source, env):
     # which tests/exec/project has Lean lower and admit in the engine's process.
     lowered = [(e, os.path.abspath(fixture_stem(k))) for e, k in lowered_programs()]
     try:
-        subprocess.run([lake, "-q", "build", "admit", "CoreK.Parts"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
-        run_on_files(lake, "admit", [f"{os.path.abspath(e)}={stem}.petk" for e, stem in lowered])
+        run_on_files("admit", [f"{os.path.abspath(e)}={stem}.petk" for e, stem in lowered])
         # A part runs only with the others, so k-artifact vouches for none.
         for whole, parts in part_programs():
             made = [f"{os.path.abspath(p)}={os.path.abspath(fixture_stem(p))}.petk" for p in parts]

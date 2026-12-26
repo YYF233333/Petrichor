@@ -202,16 +202,22 @@ def build_runtime(target, sources, toolchain, lean_prefix, jobs):
 def build_library(target, runtime, toolchain, lake, lean_prefix, modules, jobs):
     """The library: the C that Lake emits for the modules, with SOURCES, the
     toolchain's Init and Std and the runtime."""
-    subprocess.run([lake, "-q", "build"] + [f"+{m}:c" for m in modules], cwd="lean", check=True, capture_output=True, text=True)
     out = os.path.join(os.path.dirname(runtime), "admit")
     os.makedirs(out, exist_ok=True)
     t = toolchain
     lean_include = os.path.join(lean_prefix, "include")
     commands, objects = [], []
-    for module in modules:
-        output = os.path.join(out, module + ".o")
-        commands.append(t.cc + t.target + ["-O3", "-DNDEBUG", "-w", "-I" + lean_include] + t.pic + ["-c", os.path.join("lean", ".lake", "build", "ir", *module.split(".")) + ".c", "-o", output])
-        objects.append(output)
+    if t.platform == "linux":
+        # Lake already builds position-independent objects for the test executables.
+        # The linker's version script below limits their exports to SYMBOLS.
+        query = subprocess.run([lake, "-q", "query", *[f"+{m}:c.o" for m in modules]], cwd="lean", check=True, capture_output=True, text=True)
+        objects = query.stdout.splitlines()
+    else:
+        subprocess.run([lake, "-q", "build", *[f"+{m}:c" for m in modules]], cwd="lean", check=True, capture_output=True, text=True)
+        for module in modules:
+            output = os.path.join(out, module + ".o")
+            commands.append(t.cc + t.target + ["-O3", "-DNDEBUG", "-w", "-I" + lean_include] + t.pic + ["-c", os.path.join("lean", ".lake", "build", "ir", *module.split(".")) + ".c", "-o", output])
+            objects.append(output)
     for source in SOURCES:
         output = os.path.join(out, "entry_" + os.path.splitext(os.path.basename(source))[0] + ".o")
         commands.append(t.cxx + t.target + ["-std=c++17", "-O2", "-fvisibility=hidden", "-Isrc", "-I" + lean_include] + t.pic + ["-c", source, "-o", output])

@@ -10,7 +10,7 @@ godot   builds through the editor (--build-solutions) and plays the result. Need
 
 --pressure takes legal programs that need the code of another script instead. One is accepted
 only when a game prints what the spec gives. Until then the run ends with 1 and says how far each
-one came.
+one came. PETRICHOR_TEST_JOBS sets the number of simultaneous Godot projects (default 4).
 """
 
 import argparse
@@ -447,7 +447,7 @@ def games(tool, programs):
             game.project = pathlib.Path(folder, "game")
             return try_program(game, *item)
 
-    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("PETRICHOR_TEST_JOBS", "4"))) as pool:
         yield from pool.map(play, programs.items())
 
 

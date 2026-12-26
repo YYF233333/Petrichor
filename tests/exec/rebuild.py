@@ -142,7 +142,10 @@ class Steps:
     def play(self, name, *looks):
         """What rebuild/watch.gd noted of the scene. `looked` is what the script `looks` found before it."""
         notes = os.path.join(self.work, f"{self.number}-{name}.json")
-        code, said = self.start(name, 120, "--quit-after", "600", "--", f"res://{name}.tscn", notes.replace("\\", "/"), *looks)
+        # This project and access.py share the default game log (Godot 6b1d992,
+        # core/os/os.cpp:336-350, main/main.cpp:2313-2340).
+        log = os.path.join(self.work, "game.log")
+        code, said = self.start(name, 120, "--log-file", log, "--quit-after", "600", "--", f"res://{name}.tscn", notes.replace("\\", "/"), *looks)
         ended = code == 0 and os.path.isfile(notes)
         self.check(ended, f"the game plays {name}.tscn to its end", f"Godot ends with {code}\n{said[-3000:]}")
         seen = json.loads(read(notes)) if ended else {"prints": [], "errors": [], "held": []}

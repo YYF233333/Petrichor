@@ -159,36 +159,44 @@ def builds(godot):
     return int(failed)
 
 
+def report(godot, name):
+    sys.stdout.flush()
+    if name == "random":
+        scenes = os.path.join(ROOT, "build", "editor-projects", name)
+        shutil.rmtree(scenes, ignore_errors=True)
+        subprocess.run([sys.executable, os.path.join(ROOT, "tests", "compiler", "front", "random_scenes.py"), scenes, "1", "40"], check=True)
+        code = run(godot, scenes, "--reports")
+        return same_scenes(name, scenes) and code == 0
+
+    project = prepared(name, REAL[name])
+    if not project:
+        return False
+    code = run(godot, project, "--reports")
+    with open(os.path.join(ROOT, "tests", "front", "real", name + ".txt"), encoding="utf-8") as file:
+        expected = file.read().splitlines()[1:]
+    with open(os.path.join(project, "reports.txt"), encoding="utf-8") as file:
+        lines = file.read().splitlines()
+    found = [line for line in lines if not missing(project, line)]
+    for line in sorted(set(expected) - set(found)):
+        print(f"{name}: only in the tests: {line}")
+    for line in sorted(set(found) - set(expected)):
+        print(f"{name}: only in the editor: {line}")
+    print(f"{name}: exit {code}, {len(found)} reports, and {len(lines) - len(found)} of missing files")
+    return same_scenes(name, project) and code == 0 and set(expected) == set(found)
+
+
 def reports(godot):
-    different = 0
-    for name, original in REAL.items():
-        project = prepared(name, original)
-        if not project:
-            different += 1
-            continue
-        code = run(godot, project, "--reports")
-        with open(os.path.join(ROOT, "tests", "front", "real", name + ".txt"), encoding="utf-8") as file:
-            expected = file.read().splitlines()[1:]
-        with open(os.path.join(project, "reports.txt"), encoding="utf-8") as file:
-            lines = file.read().splitlines()
-        found = [line for line in lines if not missing(project, line)]
-        for line in sorted(set(expected) - set(found)):
-            print(f"{name}: only in the tests: {line}")
-        for line in sorted(set(found) - set(expected)):
-            print(f"{name}: only in the editor: {line}")
-        print(f"{name}: exit {code}, {len(found)} reports, and {len(lines) - len(found)} of missing files")
-        same = same_scenes(name, project)
-        different += code != 0 or set(expected) != set(found) or not same
-    scenes = os.path.join(ROOT, "build", "editor-projects", "random")
-    shutil.rmtree(scenes, ignore_errors=True)
-    subprocess.run([sys.executable, os.path.join(ROOT, "tests", "compiler", "front", "random_scenes.py"), scenes, "1", "40"], check=True)
-    code = run(godot, scenes, "--reports")
-    different += not same_scenes("random", scenes) or code != 0
-    return int(different > 0)
+    sys.path.insert(0, os.path.join(ROOT, "tests", "exec"))
+    from project_jobs import projects
+
+    right = projects(__file__, godot, [*REAL, "random"], report)
+    return int(not all(right.values()))
 
 
 def main(argv):
     godot = next((a for a in argv if not a.startswith("--")), GODOT)
+    if "--job" in argv:
+        return int(not report(godot, argv[argv.index("--job") + 1]))
     if "--build" in argv:
         return builds(godot)
     if "--reports" in argv:
