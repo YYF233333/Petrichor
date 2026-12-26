@@ -198,11 +198,13 @@ def viewed (n : UInt32) (x : Exp) : Judge St Worked := do
 
 /-- Packed storage cannot be made read-only. A read from a constant gives
 the caller its own copy (§4.4.4 point 2). -/
-def constantRead (at_ : Out.Place) (e : Exp) : Exp :=
-  if Builtin.isPacked e.type then
-    let op : Form [e.type] e.type := Builtin.of1 (Library.packed_copy e.type) (.arg 0)
-    .op at_ { form := op } [e]
-  else e
+def constantRead (at_ : Out.Place) (v : ConstVal) (e : Exp) : Exp :=
+  match v with
+  | .parts b _ =>
+    if b.elem?.isNone then e else
+    let row := if e.type == .variant then Library.value_deep_copy e.type else Library.packed_copy e.type
+    .op at_ { wants := [e.type], form := Builtin.of1 row (.arg 0) } [e]
+  | _ => e
 
 /-- The value of the name or member `b`; none if it stands for a type or a function. `a` is the value before its dot. -/
 def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
@@ -215,7 +217,8 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
     | .itself => return none
     | .local_ x => do
       let v := localValue c x type
-      if Builtin.isPacked type && (← look .locals)[x]?.any (·.kind == .const) then pure (constantRead at_ v)
+      if (type == .variant || Builtin.isPacked type) && (← look .locals)[x]?.any (·.kind == .const) then
+        if let .is known ← look (.constant x) then pure (constantRead at_ known v) else pure v
       else pure v
     | .constant v => do
       if let some x := inlineConstant? at_ type v then pure (behind a x)
@@ -223,7 +226,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
         let .decl d _ := t | noCode "a constant of this type" at_
         let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_
         let .constant _ := m.first | lost c n
-        pure (behind a (constantRead at_ (.read at_ (.static { owner, decl := d }) type)))
+        pure (behind a (constantRead at_ v (.read at_ (.static { owner, decl := d }) type)))
     | .free g _ => pure (behind a (.op at_ { form := g } []))
     | .component g _ => match a with
       | some a => pure (.op at_ { form := g } [a])

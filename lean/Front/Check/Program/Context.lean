@@ -29,8 +29,8 @@ def constantData : Ty → Bool
   | t => scalar t
 where
   scalar : Ty → Bool
-    | .builtin b => Check.Builtin.ints.contains b || Check.Builtin.floats.contains b ||
-        [Types.Builtin.int, .bool, .float, .string, .stringName, .nodePath, .color, .rect2, .rect2i].contains b
+    | .builtin b => !(storedMembers b).isEmpty ||
+        [Types.Builtin.int, .bool, .float, .string, .stringName, .nodePath].contains b
     | .enum_ (.engine ..) [] => true
     | _ => false
 
@@ -53,8 +53,8 @@ end
 
 mutual
 
-/-- A packed array hidden in a Variant or another container has no
-independent copy on every read yet (§4.4.4). -/
+/-- A packed array nested inside a container has no independent
+copy on every path out of that container yet (§4.4.4). -/
 private def canFreeze : ConstVal → Bool
   | .parts b _ => b.elem?.isNone
   | .array tag xs => tag.all (fun t => constantData t.ty) && canFreezeAll xs
@@ -76,12 +76,11 @@ end
 start another class at a constant reference (§3.6.3). A packed constant
 has its own storage from which each read makes a copy (§4.4.4). -/
 def frozenContainer? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
-  if let (.builtin b, .parts p vs) := (t, v) then
+  if let .parts b vs := v then
     let e ← b.elem?
-    guard (p == b && constantData (.builtin e))
     let xs ← Check.Builtin.Host.makeAll (Γ := [.builtin b]) (.builtin e) vs
-    let ready : Check.Form [] (.builtin b) := Check.Builtin.newPacked b e (← xs.mapM (·.as (.builtin e)))
-    return .op at_ { form := ready } []
+    let ready : Check.Builtin.Host.Made [] := ⟨_, Check.Builtin.newPacked b e (← xs.mapM (·.as (.builtin e)))⟩
+    return .op at_ { form := ← ready.as t } []
   guard (holdsContainer v && canFreeze v && constantData t.peel.2)
   let item ← (← Check.Builtin.Host.make (Γ := []) t v).as t
   let ready := Check.Builtin.of1 (Check.Library.value_freeze t) item

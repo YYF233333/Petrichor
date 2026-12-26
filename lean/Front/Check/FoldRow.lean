@@ -156,9 +156,9 @@ def scalars (name : Lean.Name) : Values → Answer
 
 A Variant has no extra layer. In particular, a plain enum contributes just its number,
 including when it occurs in a container viewed through the engine. -/
-/-- The native representation of a plain enum has an integer tag. -/
+/-- The native representation of an open engine enum has an integer tag. -/
 def tagType : Ty → Ty
-  | .enum_ .. => .builtin .int
+  | .enum_ (.engine ..) _ => .builtin .int
   | .array u => .array (tagType u)
   | .dict k v => .dict (tagType k) (tagType v)
   | t => t
@@ -1170,9 +1170,13 @@ def table (name : Lean.Name) (t : Ty) (op : DictOp) (vs : Values) : Answer := do
   -- enough for lookup. Other host conversions are not folded.
   if isRaw name then
     if let .dict (some (key, _)) _ := arg vs 0 then
-      if op matches .has | .get | .read | .erase then
-        let .ok received := receive name .variant key.ty k | throw (.missing name)
-        k := received
+      let accept (x : V) : Except Stop V := (receive name .variant key.ty x).mapError fun _ => .missing name
+      match op with
+      | .has | .get | .read | .erase => k ← accept k
+      | .hasAll =>
+        let .array tag xs := k | throw .later
+        k := .array tag (← xs.mapM accept)
+      | _ => pure ()
   match op with
   | .size => give (num ps.length)
   | .keys => save name .bareArray (ps.map Prod.fst)
@@ -1295,7 +1299,7 @@ def tagged (tag field : String) (v : V) : V :=
 mutual
 def encode (name : Lean.Name) (t : Ty) (x : V) : Except Stop V := do
   -- Native containers cross unchanged, including the tags of an empty one.
-  if (x matches .array .. | .dict ..) && Types.has noDecls [] .native t then return nativeAs t x
+  if (x matches .array .. | .dict ..) && Types.has noDecls [] .native (tagType t) then return nativeAs t x
   match x with
   | .some a =>
     let .option u := t | throw .later
