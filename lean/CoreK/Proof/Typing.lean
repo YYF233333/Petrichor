@@ -292,42 +292,17 @@ theorem bareBox_kind {t : TyId} (h : (p.bareBox t).isSome = true) : p.kindOf t =
     · cases h
   · cases h
 
-/-- What two types have in common of which one's values are the other's. -/
 theorem same_kind {a t : TyId} (h : p.same a t = true) :
-    p.owns a = p.owns t ∧ (a = t ∧ p.simple t = true ∨ (p.kindOf a = .handle ∧ p.kindOf t = .handle) ∨
-      ∃ b u, p.kindOf a = .sum [("None", []), ("Some", [b])] ∧ p.kindOf t = .sum [("None", []), ("Some", [u])] ∧
-        p.kindOf b = p.kindOf u ∧ (p.kindOf u).isLeaf = true ∧ p.owns b = p.owns u ∧
-        ((p.kindOf u).isCls = false ∨ p.sub b u = true)) := by
-  have boxes {a t : TyId} (h : ((p.bareBox a).isSome && p.bareBox a == p.bareBox t) = true) :
-      p.kindOf a = .handle ∧ p.kindOf t = .handle := by
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    exact ⟨bareBox_kind h.1, bareBox_kind (h.2 ▸ h.1)⟩
-  simp only [Program.same, Bool.and_eq_true, beq_iff_eq] at h
-  refine ⟨h.1, ?_⟩
-  rcases (Bool.or_eq_true _ _).mp h.2 with h | h
-  · rcases (Bool.or_eq_true _ _).mp h with h | h
-    · exact .inl (by simpa using h)
-    · exact .inr (.inl (boxes h))
-  · refine .inr (.inr ?_)
-    split at h
-    · rename_i b u ha ht
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      refine ⟨b, u, by simp [Program.kindOf, ha], by simp [Program.kindOf, ht], ?_⟩
-      rcases (Bool.or_eq_true _ _).mp h.2 with h' | h'
-      · obtain ⟨kb, ku⟩ := boxes h'
-        exact ⟨kb.trans ku.symm, by rw [ku]; rfl, h.1, .inl (by rw [ku]; rfl)⟩
-      · simp only [Bool.and_eq_true, beq_iff_eq] at h'
-        refine ⟨h'.2, ?_, h.1, .inr h'.1⟩
-        have := (sub_cls h'.1).2
-        cases e : p.kindOf u <;> simp_all [Kind.isCls, Kind.isLeaf]
-    · cases h
+    p.owns a = p.owns t ∧ p.viewPart (p.types.size + 1) a t = true := by
+  have hv := (Bool.and_eq_true_iff.mp h).2
+  refine ⟨?_, hv⟩
+  simp only [Program.viewPart, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hv
+  rcases hv with rfl | h
+  · rfl
+  · exact h.1
 
-/-- Neither is a type whose values stand for others, are objects or are contexts. -/
-theorem same_simple {a t : TyId} (h : p.same a t = true) : p.simple a = true ∧ p.simple t = true := by
-  obtain ⟨-, ⟨rfl, h⟩ | ⟨ka, kt⟩ | ⟨_, _, ka, kt, -⟩⟩ := same_kind h
-  · exact ⟨h, h⟩
-  · simp [Program.simple, ka, kt]
-  · simp [Program.simple, ka, kt]
+theorem same_simple {a t : TyId} (h : p.same a t = true) : p.simple a = true ∧ p.simple t = true :=
+  Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1
 
 theorem simple_deref {t : TyId} (h : p.simple t = true) : p.deref t = t :=
   deref_self fun c => by constructor <;> (intro hk; simp [Program.simple, hk] at h)
@@ -350,26 +325,77 @@ theorem fits_leaf_kind {v : Value} {b u : TyId} (hk : p.kindOf b = p.kindOf u) (
     exact Bool.and_eq_true_iff.mpr ⟨this.1, up o n this.2⟩
   | _ => rfl
 
+/-- A view preserves the selected constructor. Its payload may itself contain a view. -/
+private theorem view_lookup {xs ys : List (String × List TyId)} {tag : String} {ts : List TyId}
+    {r : TyId → TyId → Bool}
+    (h : xs.isEqv ys (fun x y => x.1 == y.1 && x.2.isEqv y.2 r) = true)
+    (ht : xs.lookup tag = some ts) : ∃ us, ys.lookup tag = some us ∧ ts.isEqv us r = true := by
+  induction xs generalizing ys with
+  | nil => simp at ht
+  | cons x xs ih =>
+    obtain ⟨n, as⟩ := x
+    cases ys with
+    | nil => cases h
+    | cons y ys =>
+      obtain ⟨m, bs⟩ := y
+      simp only [List.isEqv_cons_cons, Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨rfl, parts⟩, tail⟩ := h
+      cases e : tag == n with
+      | true =>
+        simp only [List.lookup, e, Option.some.injEq] at ht
+        exact ⟨bs, by simp [List.lookup, e], ht ▸ parts⟩
+      | false =>
+        simp only [List.lookup, e] at ht ⊢
+        exact ih tail ht
+
+private theorem fits_parts {r : TyId → TyId → Bool}
+    (step : ∀ {a t v}, r a t = true → p.Fits v a → p.Fits v t)
+    {as bs : List TyId} {vs : Value} (h : as.isEqv bs r = true) (hv : p.hasTyAll vs as = true) :
+    p.hasTyAll vs bs = true := by
+  induction as generalizing bs vs with
+  | nil => cases bs <;> first | exact hv | cases h
+  | cons a as ih =>
+    cases bs with
+    | nil => cases h
+    | cons b bs =>
+      obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp h
+      cases vs <;> simp only [Program.hasTyAll, Bool.false_eq_true, Bool.and_eq_true] at hv ⊢
+      exact ⟨step head hv.1, ih tail hv.2⟩
+
+private theorem fits_part {k : Nat} {v : Value} {a t : TyId}
+    (up : ∀ {b u}, p.sub b u = true → p.Up b u) (h : p.viewPart k a t = true)
+    (hv : p.Fits v a) : p.Fits v t := by
+  induction k generalizing v a t with
+  | zero => cases h
+  | succ k ih =>
+    simp only [Program.viewPart, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with rfl | ⟨ho, (⟨ha, ht⟩ | ⟨hs, hk⟩) | ⟨_, hs⟩⟩
+    · exact hv
+    · have ka := bareBox_kind ha
+      have kt := bareBox_kind (p := p) (t := t) (ht ▸ ha)
+      exact fits_leaf_kind (ka.trans kt.symm) (by rw [kt]; rfl) ho (.inl (by rw [kt]; rfl)) hv
+    · refine fits_leaf_kind hk ?_ ho (.inr (up hs)) hv
+      have := (sub_cls hs).2
+      cases e : p.kindOf t <;> simp_all [Kind.isCls, Kind.isLeaf]
+    · split at hs
+      · rename_i xs ys ka kt
+        have da : p.deref a = a := deref_self fun c => by simp [ka]
+        have dt : p.deref t = t := deref_self fun c => by simp [kt]
+        unfold Program.Fits at hv ⊢
+        cases v <;> simp only [Program.hasTy, da, dt, ka, kt, Value.ofKind, Bool.false_and, Bool.false_eq_true] at hv ⊢
+        rename_i tag w
+        cases he : xs.lookup tag with
+        | none => simp [he] at hv
+        | some ts =>
+          obtain ⟨us, hu, parts⟩ := view_lookup hs he
+          rw [he] at hv
+          rw [hu]
+          exact fits_parts (fun h' v' => ih h' v') parts hv
+      · cases hs
+
 /-- A value of a type is one of the same type under another name. -/
 theorem fits_same {v : Value} {a t : TyId} (up : ∀ {b u}, p.sub b u = true → p.Up b u) (h : p.same a t = true)
-    (hv : p.Fits v a) : p.Fits v t := by
-  obtain ⟨ho, ⟨rfl, -⟩ | ⟨ka, kt⟩ | ⟨b, u, ka, kt, hk, hl, hb, hu⟩⟩ := same_kind h
-  · exact hv
-  · exact fits_leaf_kind (ka.trans kt.symm) (by rw [kt]; rfl) ho (.inl (by rw [kt]; rfl)) hv
-  · have da : p.deref a = a := deref_self fun c => by simp [ka]
-    have dt : p.deref t = t := deref_self fun c => by simp [kt]
-    unfold Program.Fits at hv ⊢
-    cases v <;> simp only [Program.hasTy, da, dt, ka, kt, Value.ofKind, Bool.false_and, Bool.false_eq_true] at hv ⊢
-    rename_i tag w
-    cases h0 : tag == "None" with
-    | true => simpa only [List.lookup, h0] using hv
-    | false =>
-      cases h1 : tag == "Some" with
-      | false => simp [List.lookup, h0, h1] at hv
-      | true =>
-        simp only [List.lookup, h0, h1] at hv ⊢
-        cases w <;> simp only [Program.hasTyAll, Bool.false_eq_true, Bool.and_eq_true] at hv ⊢
-        exact ⟨fits_leaf_kind hk hl hb (hu.imp id up) hv.1, hv.2⟩
+    (hv : p.Fits v a) : p.Fits v t := fits_part up (same_kind h).2 hv
 
 /-- The result of a `view` that is no class's is the operand. -/
 theorem viewVal_same {a t : TyId} {v : Value} (h : p.same a (p.deref t) = true) : p.viewVal t v = v := by

@@ -90,11 +90,11 @@ struct Printer {
 		switch (node.kind()) {
 			case TyNode::NAMED: {
 				const TyNode::Named &n = node.as<TyNode::Named>();
-				return n.args.empty() ? s(n.name) : s(n.name) + "[" + list(n.args) + "]";
-			}
-			case TyNode::OPTION: {
+				if (s(n.name) != "Option" || n.args.size() != 1) {
+					return n.args.empty() ? s(n.name) : s(n.name) + "[" + list(n.args) + "]";
+				}
 				// What a function or a prefix ends with would take the `?` for itself.
-				const TyId item = node.as<TyNode::Option>().a;
+				const TyId item = n.args[0];
 				const int kind = item < types.size() ? types[item].kind() : TyNode::NAMED;
 				const bool open = kind == TyNode::FUNC || kind == TyNode::EMPTY_PLUS || kind == TyNode::BORROW || kind == TyNode::EXIST;
 				return open ? "(" + ty(item) + ")?" : ty(item) + "?";

@@ -59,8 +59,6 @@ inductive TyNode where
   /-- Language value type `T`, type parameter `X`, named type `name[A*]`,
   internal atom (`Nat`, `Ticket`, `V`, ...) and `Entry[λ]`. -/
   | named (name : String) (args : Array TyId)
-  /-- `T?`, whose tags are `None()` and `Some(T)`. -/
-  | option (a : TyId)
   /-- `(A1, A2, ...)`. -/
   | tuple (elems : Array TyId)
   /-- `(x: A1, y: A2)`: a struct's fields in declaration order, or the record
@@ -501,7 +499,7 @@ inductive TypeDecl where
       (baseArgs : Array TyId) (ifaces : Array TyId)
   /-- An interface and its parents. Its values carry a binding. -/
   | iface (name : String) (params : Array String) (parents : Array TyId)
-  /-- A struct, whose `body` is a record, or an enum with payloads, `Result`
+  /-- A struct, whose `body` is a record, or an enum with payloads, `Option`, `Result`
   or `Settled`, whose `body` is a sum. -/
   | data (name : String) (params : Array String) (body : TyId)
   /-- An enum without payloads, by its distinct numbers, each with the first

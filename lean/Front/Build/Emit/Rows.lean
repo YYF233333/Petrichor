@@ -148,7 +148,6 @@ def copyTypeWith (library : CoreK.Program) (ν : Names) : (fuel : Nat) → CoreK
       | none => do
         declareWith library fuel n
         type (.named n (← as.mapM go))
-    | some (.option a) => type (.option (← go a))
     | some (.tuple as) => type (.tuple (← as.mapM go))
     | some (.record fs) => type (.record (← fs.mapM fun (x, a) => return (x, ← go a)))
     | some (.sum arms) => type (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))))
@@ -397,7 +396,9 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
         declare n
         leaf n
       | _ => stop "values of a struct or an enum of a script are not supported yet"
-    | .option a => made [a] fun ts => .option (ts[0]?.getD CoreK.noRef)
+    | .option a => do
+      declare "Option"
+      made [a] (.named "Option")
     | .record [] parts => made parts .tuple
     | .result a e => do
       declare "Result"

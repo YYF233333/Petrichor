@@ -14,6 +14,7 @@ type Object = class
 type RefCounted = class extends Object
 type script.A = class extends RefCounted bound
 type script.Item = class extends RefCounted bound
+type Option[T] = { None(), Some(T) }
 storage array.writable[int](Array[int]): bool ro shared
 storage rt.depth(): int ro
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }

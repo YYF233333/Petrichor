@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Item = class
 storage who(Item): Item empty SlotEmpty
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }

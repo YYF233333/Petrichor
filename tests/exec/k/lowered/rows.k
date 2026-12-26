@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Item = class
 storage ready[Item](Item): bool ro shared
 storage ready[int](Item): bool ro shared

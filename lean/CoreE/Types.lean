@@ -31,7 +31,6 @@ def subst (σ : List (String × TyId)) : Nat → TyId → StateM Table TyId
     | none => return t
     | some (.named n as) =>
       if as.isEmpty then return (σ.lookup n).getD t else intern (.named n (← as.mapM go))
-    | some (.option a) => intern (.option (← go a))
     | some (.tuple as) => intern (.tuple (← as.mapM go))
     | some (.record fs) => intern (.record (← fs.mapM fun (x, a) => return (x, ← go a)))
     | some (.sum arms) => intern (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))))

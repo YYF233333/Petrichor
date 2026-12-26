@@ -298,7 +298,7 @@ private def parsePostWith (child : P TyId) : P TyId := do
   for _ in [:(← tokenBudget)] do
     unless ← isSym "?" do break
     advance
-    t ← intern (.option t)
+    t ← intern (.named "Option" #[t])
   return t
 
 def parseTy : P TyId := do go (← tokenBudget)

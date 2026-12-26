@@ -202,7 +202,6 @@ def Program.subst (p : Program) (ps : List String) (args : List TyId) : Nat → 
     | none => noRef
     | some (.named n as) =>
       if as.isEmpty then ((ps.zip args).lookup n).getD t else p.tyIdOf (.named n (as.map go))
-    | some (.option a) => p.tyIdOf (.option (go a))
     | some (.tuple as) => p.tyIdOf (.tuple (as.map go))
     | some (.record fs) => p.tyIdOf (.record (fs.map fun (x, a) => (x, go a)))
     | some (.sum arms) => p.tyIdOf (.sum (arms.map fun (tag, fs) => (tag, fs.map fun (x, a) => (x, go a))))
@@ -270,7 +269,6 @@ def Program.namedKind (p : Program) (n : String) (args : List TyId) : Kind :=
 def Program.kindOf (p : Program) (t : TyId) : Kind :=
   match p.types[t.toNat]? with
   | some (.named n args) => p.namedKind n args.toList
-  | some (.option a) => .sum [("None", []), ("Some", [a])]
   | some (.tuple es) => .ofProd es.toList
   | some (.record fs) => .ofProd (fs.toList.map (·.2))
   | some (.sum arms) => .sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (·.2)))
@@ -419,13 +417,29 @@ def Program.simple (p : Program) (t : TyId) : Bool :=
   | .cls _ | .ctx | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
   | _ => true
 
-/-- Every value of type `a` is one of type `t` as it is (§8.2.1): the two are one type or one
-container, or `T?` of one, or of a class and a base class whose references look the same. -/
+/-- Only these named sums have covariant arguments (§2.6.2). Equal layouts
+or equal constructor names do not make two declarations interchangeable. -/
+def Program.covariant (p : Program) (a t : TyId) : Bool :=
+  match p.types[a.toNat]?, p.types[t.toNat]? with
+  | some (.named n _), some (.named m _) => n == m && ["Option", "Result", "Settled"].contains n
+  | _, _ => false
+
+/-- A view leaves each constructor and its holdings in place. Compare the
+instantiated payloads, including the unchanged ones. The fuel bounds descent
+through a type table that has not yet been admitted. -/
+def Program.viewPart (p : Program) : Nat → TyId → TyId → Bool
+  | 0, _, _ => false
+  | k + 1, a, t =>
+    a == t || (p.owns a == p.owns t &&
+      (((p.bareBox a).isSome && p.bareBox a == p.bareBox t) ||
+       (p.sub a t && p.kindOf a == p.kindOf t) ||
+       (p.covariant a t && match p.kindOf a, p.kindOf t with
+         | .sum xs, .sum ys => xs.isEqv ys fun x y => x.1 == y.1 && x.2.isEqv y.2 (p.viewPart k)
+         | _, _ => false)))
+
+/-- Classes themselves have a separate view, which can discard a binding. -/
 def Program.same (p : Program) (a t : TyId) : Bool :=
-  let box (a t : TyId) := (p.bareBox a).isSome && p.bareBox a == p.bareBox t
-  p.owns a == p.owns t && (a == t && p.simple t || box a t || (match p.types[a.toNat]?, p.types[t.toNat]? with
-    | some (.option b), some (.option u) => p.owns b == p.owns u && (box b u || p.sub b u && p.kindOf b == p.kindOf u)
-    | _, _ => false))
+  p.simple a && p.simple t && p.viewPart (p.types.size + 1) a t
 
 /-- A value of type `a`, only lent, can be seen as one of type `t`: it is one as it is, or an
 object of a class below. -/
@@ -1629,7 +1643,7 @@ def checkKeys (p : Program) : CheckM Unit := do
 /-- The types a type node is built from. -/
 def TyNode.parts : TyNode → List TyId
   | .named _ args => args.toList
-  | .option a | .emptyPlus a | .borrow a | .exist _ a => [a]
+  | .emptyPlus a | .borrow a | .exist _ a => [a]
   | .tuple es => es.toList
   | .record fs => fs.toList.map (·.2)
   | .sum arms => arms.toList.flatMap (·.2.toList.map (·.2))
@@ -1641,6 +1655,11 @@ neither a borrow nor `Ctx` is part of a value. -/
 def checkTypes (p : Program) : CheckM Unit :=
   forIdx p.types.size fun k => do
     let t := UInt32.ofNat k
+    req (match p.types[k]? with
+      | some (.named "Option" args) => match args.toList with
+        | [a] => p.kindOf t == .sum [("None", []), ("Some", [a])]
+        | _ => false
+      | _ => true) {} .sigma "option" fun _ => "Option must declare None() and Some(T)"
     let parts := (p.kindOf t).parts
     req (p.owns t || !parts.any p.owns) {} .sigma "owns" fun _ => s!"type {k} carries no holding, but a part of it does"
     req (!parts.contains noRef) {} .sigma "part" fun _ => s!"the type table lacks the type of a part of type {k}"

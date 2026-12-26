@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Link = (v: int, next: Link?)
 contract f(int) -> (int) { ok }
 

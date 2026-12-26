@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Item = class
 type Pose = (at: Item, size: int, name: Item)
 type Order = { Idle(), Give(Item, int), Both(Item, Item) }

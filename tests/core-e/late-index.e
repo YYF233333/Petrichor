@@ -1,4 +1,5 @@
 unit "library" at "0" [Answer, Result]
+type Option[T] = { None(), Some(T) }
 type Object = class
 type Task[R] = class
 type Result[T, E] = { Ok(T), Err(E) }

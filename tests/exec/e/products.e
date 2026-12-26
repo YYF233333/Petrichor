@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Item = class
 type Point = (x: int, y: int)
 type Owned = (held: Item, plain: int)

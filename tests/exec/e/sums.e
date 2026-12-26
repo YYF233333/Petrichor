@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Item = class
 type Result[R, E] = { Ok(R), Err(E) }
 type Way = enum { UP = 1, DOWN = 2, LEFT = 3, RIGHT = 4, NORTH = 1 }

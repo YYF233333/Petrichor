@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Object = class
 type script.Fighter = class extends Object bound
 type script.Fighter.Hurts = interface

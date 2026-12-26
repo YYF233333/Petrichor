@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Object = class
 type RefCounted = class extends Object
 type script.A.Ammo = class extends RefCounted bound

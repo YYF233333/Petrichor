@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Resource = class
 type PackedScene[T] = class extends Resource
 type Node = class

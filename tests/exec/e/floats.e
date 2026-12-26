@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Speed = (x: float, y: float)
 type Hit = { Miss(), At(Speed, float?), Id(int) }
 request weigh(float, Hit) { weighed(float) }

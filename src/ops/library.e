@@ -13,6 +13,7 @@ type script.I = interface
 type script.E = enum { A = 0, B = 5 }
 type CancelReason = enum { REQUESTED = 0, OWNER_FREED = 1, AWAITED_FREED = 2 }
 type ConversionError = (message: String)
+type Option[T] = { None(), Some(T) }
 type Result[T, E] = { Ok(T), Err(E) }
 type Settled[R] = { Finished(R), Cancelled(CancelReason) }
 type Answer[A] = { ok(A), fault(Fault) }

@@ -114,7 +114,7 @@ inline void give(Slot *r_at, const ObjectRef &p_value) {
 
 // T? of any T.
 inline bool is_option(const Type &p_type) {
-	return p_type.cases.size() == 2 && p_type.cases[0].tag == "None" && p_type.cases[1].tag == "Some";
+	return p_type.name == "Option" && p_type.args.size() == 1;
 }
 
 struct SiteRef {

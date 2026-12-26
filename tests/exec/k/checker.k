@@ -1,3 +1,4 @@
+type Option[T] = { None(), Some(T) }
 type Result[T, E] = { Ok(T), Err(E) }
 type Script2_4 = (x: float, y: float)
 type Enum2_7 = { Dot(), Circle(r: float) }

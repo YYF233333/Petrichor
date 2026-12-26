@@ -416,7 +416,7 @@ class Program:
         self.requests["body " + self.fname] = f"{self.fname}({head}) -> ({self.text(result)}) {{\n    return({body})\n}}\n"
 
     def source(self):
-        lines = ["type Item = class", "type Pair[A, B] = (a: A, b: B)"]
+        lines = ["type Option[T] = { None(), Some(T) }", "type Item = class", "type Pair[A, B] = (a: A, b: B)"]
         for name, (kind, of) in self.decls.items():
             if kind == "enum":
                 lines.append(f"type {name} = enum {{ " + ", ".join(f"{tag} = {n}" for tag, n in of) + " }")

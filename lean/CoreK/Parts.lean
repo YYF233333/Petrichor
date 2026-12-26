@@ -27,7 +27,6 @@ variable (f : TyId → TyId)
 
 def TyNode.retype : TyNode → TyNode
   | .named n as => .named n (as.map f)
-  | .option a => .option (f a)
   | .tuple es => .tuple (es.map f)
   | .record fs => .record (fs.map fun (x, a) => (x, f a))
   | .sum arms => .sum (arms.map fun (tag, fs) => (tag, fs.map fun (x, a) => (x, f a)))

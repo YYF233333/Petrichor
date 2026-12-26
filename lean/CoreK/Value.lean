@@ -109,12 +109,12 @@ where
     | fuel + 1, some node =>
       let showTy := go fuel
       match node with
-      | .named n args => if args.isEmpty then n else n ++ "[" ++ ", ".intercalate (args.toList.map showTy) ++ "]"
-      | .option a =>
+      | .named "Option" #[a] =>
         -- What a function or a prefix ends with would take the `?` for itself.
         match types[a.toNat]? with
         | some (.func ..) | some (.emptyPlus _) | some (.borrow _) | some (.exist ..) => "(" ++ showTy a ++ ")?"
         | _ => showTy a ++ "?"
+      | .named n args => if args.isEmpty then n else n ++ "[" ++ ", ".intercalate (args.toList.map showTy) ++ "]"
       | .tuple es => "(" ++ ", ".intercalate (es.toList.map showTy) ++ ")"
       | .record fs => "(" ++ ", ".intercalate (fs.toList.map (field showTy)) ++ ")"
       | .sum arms =>

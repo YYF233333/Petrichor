@@ -69,7 +69,6 @@ def inst (σ : List (String × TyId)) : Nat → TyId → TyId
       match if as.isEmpty then σ.lookup n else none with
       | some a => a
       | none => if as.isEmpty then t else p.tyIdOf (.named n (as.map (inst σ k)))
-    | some (.option a) => p.tyIdOf (.option (inst σ k a))
     | some (.emptyPlus a) => p.tyIdOf (.emptyPlus (inst σ k a))
     | some (.tuple as) => p.tyIdOf (.tuple (as.map (inst σ k)))
     | _ => t
@@ -92,7 +91,6 @@ def tags (t : TyId) : Option (List (String × List (String × TyId))) :=
     | some (.enum _ false cases) =>
       some ((cases.toList.filter fun (tag, n) => (cases.find? (·.2 == n)).any (·.1 == tag)).map fun (tag, _) => (tag, []))
     | _ => none
-  | some (.option a) => some [("None", []), ("Some", [("", a)])]
   | some (.sum arms) => some (arms.toList.map fun (tag, xs) => (tag, xs.toList))
   | some (.record xs) => some [("fields", xs.toList)]
   | some (.tuple xs) => some [("fields", (xs.toList.zipIdx).map fun (a, i) => (s!"_{i}", a))]
@@ -112,7 +110,7 @@ def owns (tparams : List String) : Nat → TyId → Bool
         | some (.data ..) => ((tags p t).getD []).any fun (_, xs) => xs.any fun (_, a) => owns tparams k a
         | _ => false
     | some (.func ..) => true
-    | some (.option a) | some (.emptyPlus a) | some (.exist _ a) => owns tparams k a
+    | some (.emptyPlus a) | some (.exist _ a) => owns tparams k a
     | some (.tuple as) => as.any (owns tparams k)
     | some (.record xs) => xs.any fun (_, a) => owns tparams k a
     | some (.sum arms) => arms.any fun (_, xs) => xs.any fun (_, a) => owns tparams k a

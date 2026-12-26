@@ -63,6 +63,7 @@ def typeOf : Nat → TyId → Option Ty
     match p.sigma.types[id.toNat]? with
     | some (.named n args) => match n, args.toList with
       | "Variant", [] => some .variant
+      | "Option", [t] => (typeOf fuel t).map .option
       | "Array", [t] => (typeOf fuel t).map .array
       | "Dictionary", [k, v] => do return .dict (← typeOf fuel k) (← typeOf fuel v)
       | n, [] => match (builtinNames.lookup n), decl n with
@@ -72,7 +73,6 @@ def typeOf : Nat → TyId → Option Ty
           | _ => some (.cls (.script d) [])
         | none, none => none
       | _, _ => none
-    | some (.option t) => (typeOf fuel t).map .option
     | some (.borrow t) => typeOf fuel t
     | _ => none
 
@@ -86,6 +86,7 @@ def ty (id : TyId) : Except String Ty :=
 def shape : Nat → TyId → Shape
   | 0, _ => .plain
   | fuel + 1, id => match p.sigma.types[id.toNat]? with
+    | some (.named "Option" #[t]) => .option (shape fuel t)
     | some (.named "Array" args) => match args.toList with | [t] => .array (shape fuel t) | _ => .plain
     | some (.named "Dictionary" args) => match args.toList with
       | [k, v] => .dict (shape fuel k) (shape fuel v)
@@ -93,7 +94,6 @@ def shape : Nat → TyId → Shape
     | some (.named n _) => match p.sigma.typeDecls.find? (·.name == n) with
       | some (.data ..) => .struct_ n
       | _ => .plain
-    | some (.option t) => .option (shape fuel t)
     | some (.borrow t) => shape fuel t
     | _ => .plain
 

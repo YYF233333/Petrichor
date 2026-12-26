@@ -1,6 +1,8 @@
 home "res://armored.pet" script.Armored
 unit "res://fighter.pet" at "0" [script.Fighter, script.Fighter.Hurts, member.script.Fighter.hp, rt.binding_live.script.Fighter, rt.binding_live.script.Fighter.Hurts, script.Fighter.class.var, script.Fighter.self.hurt, script.Fighter.Hurts.self.hurt, script.Fighter.func.hurt]
 unit "engine" at "0" [Object]
+unit "library" at "0" [Option]
+type Option[T] = { None(), Some(T) }
 type Object = class
 type script.Fighter = class extends Object bound
 type script.Fighter.Hurts = interface

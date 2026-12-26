@@ -56,8 +56,6 @@ bool same(const TyNode &a, const TyNode &b) {
 	switch (a.kind()) {
 		case TyNode::NAMED:
 			return a.as<TyNode::Named>().name == b.as<TyNode::Named>().name && a.as<TyNode::Named>().args == b.as<TyNode::Named>().args;
-		case TyNode::OPTION:
-			return a.as<TyNode::Option>().a == b.as<TyNode::Option>().a;
 		case TyNode::TUPLE:
 			return a.as<TyNode::Tuple>().elems == b.as<TyNode::Tuple>().elems;
 		case TyNode::RECORD:
@@ -84,9 +82,6 @@ void each_child(TyNode &n, F f) {
 	switch (n.kind()) {
 		case TyNode::NAMED:
 			std::for_each(std::get<TyNode::Named>(n.v).args.begin(), std::get<TyNode::Named>(n.v).args.end(), f);
-			break;
-		case TyNode::OPTION:
-			f(std::get<TyNode::Option>(n.v).a);
 			break;
 		case TyNode::TUPLE:
 			std::for_each(std::get<TyNode::Tuple>(n.v).elems.begin(), std::get<TyNode::Tuple>(n.v).elems.end(), f);
@@ -361,10 +356,6 @@ public:
 				}
 				return f;
 			}
-			case TyNode::OPTION:
-				f.kind = ValueKind::SUM;
-				f.cases = { { "None", 0, {} }, { "Some", 1, { { "", n.as<TyNode::Option>().a, 0, 0 } } } };
-				return f;
 			case TyNode::EMPTY_PLUS:
 				f.kind = ValueKind::EMPTY_PLUS;
 				f.inner = n.as<TyNode::EmptyPlus>().a;
@@ -470,10 +461,10 @@ public:
 			}
 			widest = std::max(widest, at);
 		}
-		if (const TyNode::Option *option = p.types[t].if_is<TyNode::Option>(); option && drafts[option->a].spare) {
+		if (f.name == "Option" && f.args.size() == 1 && drafts[f.args[0]].spare) {
 			// T? of a reference: None is the object that no reference has.
-			f.kind = drafts[option->a].kind;
-			f.width = drafts[option->a].width;
+			f.kind = drafts[f.args[0]].kind;
+			f.width = drafts[f.args[0]].width;
 			return;
 		}
 		f.tagged = f.cases.size() > 1;

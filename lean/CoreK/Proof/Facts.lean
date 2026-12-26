@@ -194,13 +194,13 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
     fun hn => by simpa [hn] using htask.2, ?_, above_facts habove, contract_named hkeys, ?_, ?_⟩
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
-    exact ⟨this.1, this.2.2.1⟩
+    exact ⟨this.2.1, this.2.2.2.1⟩
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
-    exact this.2.2.2.1
+    exact this.2.2.2.2.1
   · have := forIdx_ok hparts k hk
     simp only [Except.bind_unit_ok, req_ok] at this
-    exact this.2.2.2.2
+    exact this.2.2.2.2.2
   · intro r hr' y hy t ht
     obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp hr'
     obtain ⟨j, hj, rfl⟩ := Array.mem_iff_getElem.mp hy
