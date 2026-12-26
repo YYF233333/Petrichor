@@ -267,9 +267,19 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
   | .seq (s := s) a b, env => do
     let first ← (← form a env).aside s
     return (← form b env).behind first
+  | .release old, env => do
+    let v ← form old env
+    return { steps := v.steps, code := .scope "s" (.seq v.code (.values [])) }
   | .keep (s := s) a b, env => do
-    let a ← told s (← form a env)
-    return (← form b (env ++ [{ code := a.code, lent := true }])).behind a.steps
+    let v ← form a env
+    let (x, steps) ← v.name
+    let result ← form b (env ++ [.named x])
+    -- A new container is lent to each insertion. When it is the result of
+    -- the whole form, its owner passes to the caller as well.
+    if let .atom y := result.code then
+      if x == y then return ({ result with lent := v.lent } : Val).behind steps
+    let saved ← told s { v with code := .atom x, steps }
+    return result.behind saved.steps
   | .on (Δ := Δ) es f, env => do
     let (xs, steps) ← toldAll Δ (← forms es env)
     return (← form f (xs.map fun x => { x with lent := true })).behind steps

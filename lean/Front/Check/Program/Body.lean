@@ -191,7 +191,8 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
   | .const l (some _) _ _ e => do
     -- Another name for a type has no value (§2.3.7).
     if (← look (.alias (← localAt c l.id))).isSome then return ([], c.found)
-    return (← declared c l.id (← taken c e.id (← expr c e)), c.found)
+    let v ← taken c e.id (← expr c e)
+    return (← declared c l.id (frozen (c.at_ l.id) v), c.found)
   | .return_ _ (some e) => do
     let (run, v, found) ← worked c e
     return (run ++ [.return_ (some v)], found)

@@ -27,6 +27,20 @@ def defaultOf (at_ : Out.Place) (t : Ty) : Option Exp :=
   | .option u => some (.op at_ { form := (.row Check.makeNone .nil : Check.Form [] (.option u)) } [])
   | t => (Check.Builtin.emptyOf (Γ := []) t).map fun f => .op at_ { wants := [], gives := t, form := f } []
 
+/-- A constant owns a read-only container graph, even if another name is used
+to reach an inner array or dictionary (§3.6.3 point 1). -/
+def frozen (at_ : Out.Place) (e : Exp) : Exp :=
+  if containsContainer e.type then
+    let op : Check.Form [e.type] e.type := Check.Builtin.of1 (Check.Library.value_freeze e.type) (.arg 0)
+    .op at_ { form := op } [e]
+  else e
+where
+  containsContainer : Ty → Bool
+    | .array _ | .dict .. | .variant | .builtin .bareArray | .builtin .bareDict => true
+    | .option t => containsContainer t
+    | .result a b => containsContainer a || containsContainer b
+    | _ => false
+
 /-- A place as the program names it. -/
 def locOf (v : DeclView) (p : Out.Place) : CoreK.Loc :=
   let (decl, role) := v.pieceText p.piece

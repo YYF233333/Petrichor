@@ -123,7 +123,9 @@ def on1 (n : UInt32) {s t : Ty} (f : Form [s] t) (e : Exp) : Exp := .op (at_ n) 
 
 def converted (n : UInt32) {s t : Ty} : How s t → Exp → Exp
   | .same, e => e
-  | h, e => on1 at_ n h.unary e
+  -- Every conversion consumes its single input once. In particular,
+  -- boxing for an untyped array hands the item over to the Variant.
+  | h, e => .op (at_ n) { form := h.unary, handsOver := true } [e]
 
 mutual
 
