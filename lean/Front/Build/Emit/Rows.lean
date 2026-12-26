@@ -69,6 +69,8 @@ def stop {α : Type} (text : String) : M α := do throw ⟨(← read).at_, text�
 /-- What `m` writes stands at `p`. -/
 def standing {α : Type} (p : Out.Place) (m : M α) : M α := withReader ({ · with at_ := some p }) m
 
+def placeless (cx : Cx) : Cx := { cx with checked := { cx.checked with loc := fun _ => .none, line := fun _ => none } }
+
 def here : M CoreK.Loc := do
   let cx ← read
   let some p := cx.at_ | return .none
@@ -632,8 +634,6 @@ def contractOf (c : Callee) : M (UInt32 × CoreK.Contract) := do
   discard <| claim k.name (← unitOf c.home)
   return (← addContract k, k)
 
-/-- A function constructed for a particular entry. Its parameters and holdings
-are the ones that admission checks against that entry (§8.2.2). -/
 def makeFunction (kind : String) (entry : CoreK.Contract) (t : Ty) : M UInt32 := do
   let f ← coreType t
   let some r := (← get).sigma.functionRequest s!"func.{kind}.{entry.name}" entry f

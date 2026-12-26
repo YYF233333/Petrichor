@@ -222,8 +222,6 @@ def singleton (c : NameId) : M UInt32 := do
 /-- The object that the autoload `x` is now, as a `t` (§6.6.2). -/
 def autoload (x : NameId) (t : Ty) : M UInt32 := do gets s!"autoload.{(← read).externals.text x}" "ok" "failed" false t
 
-/-- Give the call its exact parameter and exit types for admission.
-The function itself stays alive until the call returns. -/
 def invoke (f : CoreK.TyId) : M Operation := do
   for (name, content) in [("rt.callable", "bool"), ("rt.call_depth", "int")] do
     discard <| claim name "library"

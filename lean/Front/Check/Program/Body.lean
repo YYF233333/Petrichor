@@ -328,8 +328,6 @@ def locals : Judge St (Array Var) := do
     vars := vars.push { name := ← Judge.fact (.text d.name), type }
   return vars
 
-/-- Select code using each function's own local table. All entries still share
-the same node numbers, resolved names and source positions. -/
 def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.role.Tree) :
     Judge St (Code × Array Var × List Closure) := do
   let nested ← Judge.look fun s : St => .ok <| s.slots.toList.zipIdx.filterMap fun (slot, n) =>

@@ -61,7 +61,6 @@ def accessors (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) 
       let some { vars, code := .block _ body, .. } ← bodyOf m.decl role | stop s!"an accessor of {m.name} has no code"
       entry cls c ((vars.take params).map (·.name)) fun env => do (← stms vars body env).ending fun _ => return .values []
     if a matches .code then return [← make]
-    let placeless (cx : Cx) : Cx := { cx with checked := { cx.checked with loc := fun _ => .none, line := fun _ => none } }
     try return [← withReader placeless make]
     catch why => throw { why with at_ := some ⟨.decl m.decl, .name 0⟩ }
   return (← one m.getter .getter (.getter m.decl) 0) ++ (← one m.setter .setter (.setter m.decl) 1)

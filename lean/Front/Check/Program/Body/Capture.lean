@@ -2,9 +2,7 @@ import Front.Check.Program.Context
 import Front.Check.Function
 import Front.Check.Tasks
 
-/- The entry a lambda gets. Walk the uses in source order, including nested
-lambdas: every enclosing function must pass these values on (§3.3 point 5).
-The check has resolved each name and saved the types at the creation point. -/
+/- Nested uses count at every enclosing lambda (§3.3 point 5). -/
 
 namespace Front.Check.Program.Selected
 open Types Out Syntax _root_.Check
@@ -17,13 +15,12 @@ def nameIn (name : String) : CoreK.Role → Option CodeName
   | .setter => some (.set name)
   | .annotation _ => none
 
-/-- A free local, or the receiver that an implicit or explicit use of `self` needs. -/
 private def free (c : Cx) (scope : LambdaScope) (node : Raw) : Judge St (Option Capture) := do
   let self := some ({ x := none, type := c.view.ty } : Capture)
   match node.kind with
   | .selfExpr | .getNode => return self
   | .name =>
-    if node.data matches .root none then return self
+    if node.data matches .root none then return if c.site.self then self else none
     let t ← Judge.look fun s : St => .ok (s.slot node.loc.id).thing.toOption
     match t with
     | some (.local x) =>
@@ -51,8 +48,6 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
     let type := View.mkFunc false types [] none (← signed (Walk.root scope.body))
     return (n, { cls, name := .lambda name i, captures, params := List.range' scope.first args.length, type })
 
-/-- A bind adapter appends the captured source values after the arguments
-of the call. Only then do the conversions chosen in `Check.Bind` run. -/
 def bindEntries (c : Cx) (cls : DeclId) (name : CodeName) (binds : List (UInt32 × BoundCall)) :
     Judge St (List (UInt32 × Closure)) := do
   binds.zipIdx.mapM fun ((n, plan), i) => do

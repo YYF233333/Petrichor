@@ -3,9 +3,6 @@ import Front.Build.Emit.Entry
 namespace Front.Build.Emit
 open Front.Check.Program
 
-/-- The context is followed by the captures, lent by the function value,
-then the arguments. A captured `self` is one of these ordinary values.
-The body uses it as an unowned receiver (§8.2.1). -/
 def closure (f : Closure) : M CoreE.EEntry := do
   let h := f.head
   let inputs := h.captures.map (·.x) ++ h.params.map some
@@ -24,6 +21,7 @@ def closure (f : Closure) : M CoreE.EEntry := do
           before := { codes := [([on], .op (.view (← receiverOf h.cls)) [.atom a] .none)] }
           env := { env with self := some on }
         else env := { env with self := some x }
-    return before (← (← stms f.vars f.body env).ending fun _ => return .values [])
+    let code : M CoreE.Expr := do return before (← (← stms f.vars f.body env).ending fun _ => return .values [])
+    if h.name matches .bind .. then withReader placeless code else code
 
 end Front.Build.Emit

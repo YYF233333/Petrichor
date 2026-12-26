@@ -415,11 +415,15 @@ def pressure():
         # The result alone keeps the RefCounted alive. A missing receiver and a
         # released node both give None on lookup (§4.2.2, §6.2).
         "lookup": Program(folder("lookup"), ["lookup.pet"], ["true"] * 4, engine=True),
-        # Each lambda takes base at creation, shares scores and reads offset at the call
-        # (§3.3.5). Both files call values of the same signature. Reading shift twice
-        # names one method, while each call to outer makes a new function (§4.2.3).
+        # Both files see the same method, a fresh lambda and 2 + 4 + 8 in its body (§3.3, §4.2.3).
         "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet"],
             ["true", "6", "false", "15", "16", "7 3 2", "2 3 7"]),
+        # A method leaves the receiver unheld. A bind adapter adds no layer
+        # to the 1024 that include _ready and the calls of again (§4.1.3).
+        "call_lifetime": Program(
+            {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("call_lifetime")},
+            ["lifetime.pet", "depth.pet"], ["a", "drop a", "b", '["a", "b"]', "drop gone", "drop b", "0"],
+            (("BindingTerminated", "lifetime.pet", 21), ("CallDepth", "depth.pet", 6)), engine=True),
         # What an argument makes lives until the end of its statement, and what a variable holds as
         # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
         # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.

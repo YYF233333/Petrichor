@@ -1,16 +1,10 @@
 import CoreK.Check
 import CoreK.Text
 
-/- Synchronous calls through a function value (§8.2.1 point 3).
-
-The semantics represents a function by a handle. It knows what a call
-takes, lends and returns but has no table of the entries behind handles.
-Use that signature as a row for the two machines' common answer semantics.
-Only the executor chooses the actual entry and passes its captured prefix.
-
-The artifact has a call edge and no such row. Before delivery, read each
-call back from its variable's type and compare the expanded program with
-the one that passed admission, including preconditions and all exits. -/
+/- For the proofs a function is a handle. Its signature describes the call
+and its possible answers. The VM supplies the entry and captured inputs.
+Delivery recovers that signature from the variable of each call edge and
+compares the expansion with the admitted program (§8.2.1 point 3). -/
 
 namespace CoreK.Invoke
 
@@ -19,8 +13,6 @@ def name := "func.call"
 def storage (f : TyId) (family : String) (content : TyId) : Storage :=
   { name := family, targs := #[f], locators := #[f], content, access := .read, shared := true }
 
-/-- The binding check comes first. A function that enters an adapter which
-counts no layer sees zero for this check (§4.1.3 point 2). -/
 def row (p : Program) (f : TyId) : Except String Request := do
   let some (.func args 0 none result) := p.types[f.toNat]? | throw "the call needs a fixed-arity function"
   let inputs := #[p.findTy .ctx, f] ++ args
@@ -34,8 +26,9 @@ def row (p : Program) (f : TyId) : Except String Request := do
            pres := [live, depth], replies := #[{ tag := "ok", payload := outputs },
              { tag := "fault", kind := .fault, payload := #[p.findTy .fault] }] }
 
-/-- Recover the rows used in the semantics from a delivered program. -/
 def expand (p : Program) : Except String Program := do
+  if p.requests.any (·.name == name) then throw "a function call is not a host request"
+  unless p.entries.any (·.blocks.any (·.edge matches .call (.var _) ..)) do return p
   let mut requests := p.requests
   let mut entries := #[]
   for e in p.entries do
@@ -59,8 +52,11 @@ def expand (p : Program) : Except String Program := do
     entries := entries.push { e with blocks }
   return { p with requests, entries }.link
 
-/-- Erase the internal call rows only after checking and linking the full
-program. A file in a group has its own numbering of types and requests. -/
+def checkDelivered (p : Program) : CheckM Unit := do
+  match expand p with
+  | .ok expanded => check expanded
+  | .error text => fail {} .subset "call-value" fun _ => text
+
 def deliver (p : Program) : Except String Program := do
   unless p.requests.any (·.name == name) do return p
   let entries ← p.entries.mapM fun e => do

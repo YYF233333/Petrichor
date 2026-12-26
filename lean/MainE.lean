@@ -1053,8 +1053,6 @@ def pending (path : System.FilePath) : IO Bool := do
   | .error e =>
     let known := ["subset/pending", "subset/storage", "no release request for a holding",
       "a call of another unit's entry has no lowering yet", "a call at type arguments has no lowering yet"]
-    -- The function constructors now check. These examples still need a call
-    -- through a value, or a view at a different signature.
     let pending := match path.fileName with
       | some "closure.e" => e == "a call of a function value has no lowering yet"
       | some "upcast.e" | some "upcast-held.e" | some "upcast-mixed.e" =>

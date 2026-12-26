@@ -40,7 +40,6 @@ def customSearch (u : Ty) : Form [.array u, u, comparator u, bool] int :=
   .on (.cons (of1 (Library.array_duplicate u) (.arg 0)) (.cons (.arg 1) (.cons (.arg 2) (.cons (.arg 3) .nil))))
     (byFunction u)
 
-/-- Compare each later item against the first best item so far. -/
 def extreme (u : Ty) : Form [.array u, bool] u :=
   let i : Form [.array u, bool, int, int, int] int := .arg 3
   let best : Form [.array u, bool, int, int, int] int := .arg 4
