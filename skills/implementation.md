@@ -7,7 +7,8 @@
   - Restructure to unify split concepts or entry points, narrow mutable state, remove code or make it easier to find.
   - Let the engine compute what it defines; keep any repeated engine behavior in step by construction or a check.
   - Look for an existing helper in the repository, standard library or dependencies before writing a general-purpose one.
-  - Write no comment that the code is understood without.
+  - Default to no comment. Express a constraint with a type, a shared definition, a proof or a check where someone can act on the result ([Grey](grey.md)). Keep a brief explanation when the reader still needs an external fact or a reason the code cannot show. Preserve licenses and machine inputs such as expected messages and audited citations.
+  - Correct misleading instructions promptly. Remove redundant comments as you work on the surrounding code. Aim for comments on fewer than 10% of new or changed nonblank source lines. The pre-commit check reports the share across the staged change without blocking it. Run `python -B tools/comment_share.py --all` for the current tree. The estimate covers Lean, C/C++ and Python in `lean/`, `src/` and `tools/`.
 - Repair a rule and not an example (`docs/principles.md` E3.3). Find every place where the rule applies, bring them to one, and name in the commit which others had it wrong.
 
 ## Tests
