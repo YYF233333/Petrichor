@@ -14,18 +14,19 @@ one came.
 """
 
 import argparse
+import concurrent.futures
+import copy
 import itertools
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from typing import NamedTuple
 
 from artifact import Made, in_source, read_artifact
-from run import GODOT, ROOT, amiss, copy_project
+from run import FLAGS, GODOT, ROOT, amiss, copy_project
 
 ROOT = pathlib.Path(ROOT)
 HERE = ROOT / "tests" / "exec" / "project_build"
@@ -75,11 +76,10 @@ class Godot:
         self.project = ROOT / "build" / "exec-project-build"
 
     def run(self, *arguments):
-        ran = subprocess.run([self.exe, "--headless", "--path", self.project, *arguments], timeout=600, capture_output=True, encoding="utf-8", errors="replace")
+        ran = subprocess.run([self.exe, "--headless", "--path", self.project, *arguments], timeout=600, creationflags=FLAGS, capture_output=True, encoding="utf-8", errors="replace")
         return ran.returncode, ran.stdout, ran.stderr
 
     def build(self, files):
-        shutil.rmtree(self.project, ignore_errors=True)
         copy_project(self.project)
         write(self.project, files)
         code, printed, reported = self.run("--build-solutions", "--quit")
@@ -96,7 +96,9 @@ class Godot:
     def play(self):
         """The lines that main.tscn prints in its first frames, all that the game says, and whether
         it came to its end with nothing amiss (run.py)."""
-        code, printed, reported = self.run("--no-header", "--quit-after", str(FRAMES), "res://main.tscn")
+        # Games with the same application name share the default log (6b1d992,
+        # core/os/os.cpp:336-350, main/main.cpp:2313-2340).
+        code, printed, reported = self.run("--no-header", "--log-file", self.project / ".godot/game.log", "--quit-after", str(FRAMES), "res://main.tscn")
         return [line.strip() for line in printed.splitlines() if line.strip()], f"{printed}{reported}\nthe game ended with {code}", code == 0 and not amiss(reported)
 
 
@@ -408,29 +410,47 @@ def pressure():
     }
 
 
+def try_program(tool, name, program):
+    files, nodes, prints, faults, engine = program
+    if engine and isinstance(tool, Lean):
+        return False, f"WAIT {name}: not built, as build-test does not know the members of the engine that it uses"
+    made = tool.build({**scene(nodes), **files})
+    report = "\n     ".join([f"     {name}:", *told(made)]) + "\n"
+    if any(m.state == "invalid" for m in made.values()):
+        return False, report + f"FAIL {name}: the source is legal, and is refused"
+    if any(m.state != "done" for m in made.values()):
+        return False, report + f"WAIT {name}: no program yet"
+    if isinstance(tool, Lean):
+        return False, report + f"WAIT {name}: it has programs, and only a game shows whether it prints {prints}"
+
+    printed, said, ended = tool.play()
+    errors = tuple((kind, script, int(line)) for kind, script, line in re.findall(
+        r"ProgramError: (\w+)[^\n]*\n\s*at: [^\n]*\(res://([^\s():]*\.pet):(\d+)\)", said))
+    # Any other error is one that the game should not have.
+    right = ended and printed == prints and said.count("ERROR: ") == len(faults) and errors == faults
+    wanted = f"{prints}" + (f" with {faults}" if faults else " without an error")
+    return right, report + (f"ok   {name}: the game prints {wanted}" if right else f"FAIL {name}: the game does not print {wanted}:\n{said}")
+
+
+def games(tool, programs):
+    tool.project.parent.mkdir(parents=True, exist_ok=True)
+
+    def play(item):
+        with tempfile.TemporaryDirectory(dir=tool.project.parent, prefix=tool.project.name + "-") as folder:
+            game = copy.copy(tool)
+            game.project = pathlib.Path(folder, "game")
+            return try_program(game, *item)
+
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        yield from pool.map(play, programs.items())
+
+
 def press(tool):
     accepted, programs = 0, pressure()
-    for name, (files, nodes, prints, faults, engine) in programs.items():
-        if engine and isinstance(tool, Lean):
-            print(f"WAIT {name}: not built, as build-test does not know the members of the engine that it uses")
-            continue
-        made = tool.build({**scene(nodes), **files})
-        print(f"     {name}:", *told(made), sep="\n     ")
-        if any(m.state == "invalid" for m in made.values()):
-            print(f"FAIL {name}: the source is legal, and is refused")
-        elif any(m.state != "done" for m in made.values()):
-            print(f"WAIT {name}: no program yet")
-        elif isinstance(tool, Lean):
-            print(f"WAIT {name}: it has programs, and only a game shows whether it prints {prints}")
-        else:
-            printed, said, ended = tool.play()
-            errors = tuple((kind, script, int(line)) for kind, script, line in re.findall(
-                r"ProgramError: (\w+)[^\n]*\n\s*at: [^\n]*\(res://([^\s():]*\.pet):(\d+)\)", said))
-            # Any other error is one that the game should not have.
-            right = ended and printed == prints and said.count("ERROR: ") == len(faults) and errors == faults
-            accepted += right
-            wanted = f"{prints}" + (f" with {faults}" if faults else " without an error")
-            print(f"ok   {name}: the game prints {wanted}" if right else f"FAIL {name}: the game does not print {wanted}:\n{said}")
+    results = (try_program(tool, *item) for item in programs.items()) if isinstance(tool, Lean) else games(tool, programs)
+    for right, report in results:
+        accepted += right
+        print(report, flush=True)
     print(f"{accepted} of {len(programs)} accepted")
     return int(accepted < len(programs))
 

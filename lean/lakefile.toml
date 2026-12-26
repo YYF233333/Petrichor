@@ -1,4 +1,5 @@
 name = "corek"
+moreLeanArgs = ["-j1", "-M3000"]
 defaultTargets = ["CoreK", "CoreE", "CompilerGoals", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "build-test", "syntax-check", "fit-test", "decl-test", "Grammar", "grammar"]
 
 [leanOptions]
@@ -6,20 +7,20 @@ autoImplicit = false
 
 [[lean_lib]]
 name = "CoreK"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "CoreE"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "CompilerGoals"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # What the test programs share.
 [[lean_lib]]
 name = "TestKit"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # The types of the language and the relations between them, which the front end
 # and the migration share. The proofs about the functions that decide them are
@@ -27,13 +28,13 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 [[lean_lib]]
 name = "Types"
 globs = ["Types.*"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # Which types migration writes where a project has none.
 [[lean_lib]]
 name = "Migrate"
 globs = ["Migrate.*"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # What the rules of Types/Spec rest on: principles, choices, answers of Godot, and
 # what follows. The answers and the texts that it cites are inputs, so that Lake
@@ -73,7 +74,7 @@ roots = [
   "Basis.Form", "Basis.Infer", "Basis.Model", "Basis.Operators", "Basis.Question", "Basis.Ranks", "Basis.Select", "Basis.Stands",
   "Basis.Syntax", "Basis.Test", "Basis.Upcast", "Basis.Whole",
 ]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "BasisAnswers"
@@ -82,91 +83,82 @@ roots = [
   "Basis.EngineLexical", "Basis.EngineMatch", "Basis.EngineOps", "Basis.EngineRanks", "Basis.EngineTypes",
 ]
 needs = ["godot_answers"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "BasisRefuses"
 roots = ["Basis.Refuses"]
 needs = ["godot_answers", "principles"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "BasisClaims"
 roots = ["Basis.Claims"]
 globs = ["Basis.Claims.+"]
 needs = ["principles", "scope"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "Basis"
 roots = []
 globs = ["Basis"]
 needs = ["spec_rules", "basis_modules"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # Counterexamples and examples of docs/spec, checked against the relations.
 [[lean_lib]]
 name = "SpecAudit"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_exe]]
 name = "corek-test"
 root = "Main"
-moreLeanArgs = ["-j1", "-M1200"]
 
 [[lean_exe]]
 name = "coree-test"
 root = "MainE"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # The invariants of Core-E programs, compared with checkE.
 [[lean_exe]]
 name = "fit-test"
 root = "FitTest"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # The checks on declarations, on the examples of tests/front/decl.
 [[lean_exe]]
 name = "decl-test"
 root = "DeclTest"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # Works sample projects out as C++ does and checks the order of its questions.
 [[lean_exe]]
 name = "front-test"
 root = "FrontTest"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # Holds what C++ answers about projects to what the theorems expect of it.
 [[lean_exe]]
 name = "front-check"
 root = "FrontCheck"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # Compiles scripts to artifacts without an engine.
 [[lean_exe]]
 name = "build-test"
 root = "BuildTest"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the
 # C++ executor runs.
 [[lean_exe]]
 name = "corek-trace"
 root = "KTrace"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # The scalar primitives and the rows of Σ④ (src/ops/ops.txt has the rest of
 # the operation table). The C++ build compiles the C emitted for Ops.Prims and
 # reads what ops-gen writes (SConstruct).
 [[lean_lib]]
 name = "Ops"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_exe]]
 name = "ops-gen"
 root = "Ops.Gen"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # The artifact form of Core-K programs, which src/exec/format_gen.py writes
 # into the build tree from CoreK/Syntax.lean, with the C++ decoder: SConstruct
@@ -193,13 +185,12 @@ name = "KArtifact"
 roots = ["KArtifact.Codec"]
 srcDir = "../build/gen/lean"
 needs = ["corek_syntax", "corek_loc", "format_gen_py"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_exe]]
 name = "k-artifact"
 srcDir = "../build/gen/lean"
 root = "KArtifact.Main"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # Core-E text to an admitted artifact, which the extension calls in its own
 # process: SConstruct compiles the C that Lake emits for it and the modules it
@@ -207,15 +198,15 @@ moreLeanArgs = ["-j1", "-M1200"]
 # encodes the lowered test programs from their Core-E.
 [[lean_lib]]
 name = "Admit"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "CheckTotal"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "AdmitGate"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # The node kinds, slots, attribute bits and operators of the parser's tree,
 # which src/compiler/syntax/gen_lean_kinds.py writes into the build tree from
@@ -223,7 +214,7 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 [[lean_lib]]
 name = "SyntaxKinds"
 srcDir = "../build/gen/lean"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # What the language itself has, which src/compiler/language_gen.py writes into the
 # build tree. Its sources are inputs, so that Lake builds the module again when one
@@ -258,7 +249,7 @@ name = "Language"
 srcDir = "../build/gen/lean"
 roots = ["Language.Words", "Language.Table", "Language.HostRows"]
 needs = ["methods_txt", "library_e", "language_gen_py", "gen_library_py", "builtin_rows_py"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # The operation signatures for constant evaluation, which src/library/gen_library.py
 # writes into the build tree from src/ops/library.e.
@@ -267,13 +258,13 @@ name = "Library"
 roots = ["Library"]
 srcDir = "../build/gen/lean"
 needs = ["library_e", "gen_library_py"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # The front end. Front.Syntax is the parser's tree, Front.TreeWire the bytes in
 # which it crosses from C++, Front.Decls what is asked about declarations.
 [[lean_lib]]
 name = "Front"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # Its module that takes in files by `include_str` (see MeaningRules below).
 [[input_file]]
@@ -285,31 +276,28 @@ text = true
 name = "FrontRows"
 roots = ["Front.Build.Emit.Rows"]
 needs = ["library_e", "library_rows"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # Chapter 1 of docs/spec as a function from the bytes of a file to the tree of
 # Front.Syntax. The whole-project checker reads the scripts with it.
 [[lean_lib]]
 name = "Grammar"
 globs = ["Grammar.*"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # Reads files by it and writes their trees.
 [[lean_exe]]
 name = "grammar"
 root = "GrammarMain"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # The trees and the inputs of calls that C++ writes, held to lean/Front.
 [[lean_exe]]
 name = "syntax-check"
 root = "SyntaxCheck"
-moreLeanArgs = ["-j1", "-M1200"]
 
 [[lean_exe]]
 name = "admit"
 root = "AdmitMain"
-moreLeanArgs = ["-j1", "-M1200"]
 
 # What docs/spec says a program means (skills/statements.md): the tree of the chosen
 # meaning, a verifier of it, its evaluation, and the comparison with a run of Core-E.
@@ -361,7 +349,7 @@ text = true
 
 [[lean_lib]]
 name = "Meaning"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # The modules of Meaning that take in a file by `include_str`, which Lake does not see by itself, each with its files
 # in `needs`. They are apart so that a change of such a file builds no other module again. Lake gives a module to the
@@ -370,16 +358,16 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "MeaningRules"
 roots = ["Meaning.Rules"]
 needs = ["rules_txt"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "MeaningSlice"
 roots = ["Meaning.Slice"]
 needs = ["engine_txt"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "MeaningClauses"
 roots = ["Meaning.Clauses"]
 needs = ["trial_lean", "refused_lean", "counted_lean", "hosted_lean", "leftout_lean", "waits_lean", "reentry_lean"]
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+moreLeanArgs = ["-DwarningAsError=true"]

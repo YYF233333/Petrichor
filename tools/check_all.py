@@ -8,6 +8,10 @@ the end result.json with the exit code of each. It counts only for the sources t
 with: the tracked files are read into a git tree before and after, and a run during which they
 changed is worth nothing, whatever its steps say.
 
+A failed prerequisite (generation, Lake or SCons) stops the run with status 2.
+A complete run with test failures returns 1. Partial runs also return 1.
+Check result.json before reusing artifacts for additional tests.
+
 --against names a previous run folder. It lists changes even within steps that failed
 both times. The complete difference goes to changes.txt. Added diagnostics may reflect
 changes to the inputs too. No comparison can turn a failing step into a pass.
@@ -46,7 +50,8 @@ FORMAT = [*PY, "src/exec/format_gen.py", "lean/CoreK/Syntax.lean", "lean/CoreK/C
 STAGES = [
     [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]]],
     # corek-trace is no default target, and SCons builds it only where it has no cached fixtures.
-    [[["lake", ["lake", "build"]], ["corek-trace", ["lake", "build", "corek-trace"]]]],
+    [["lake", ["lake", "build"]]],
+    [["corek-trace", ["lake", "build", "corek-trace"]]],
     [["front-test", ["lean:front-test", "../build/front-samples"]], ["corek-test", ["lean:corek-test"]], ["coree-test", ["lean:coree-test"]],
      ["fit-test", ["lean:fit-test"]], ["decl-test", ["lean:decl-test"]], ["modules", ["cd:lean", *PY, "../tools/check_lean_modules.py"]],
      *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
@@ -194,12 +199,14 @@ def check(godot, only, previous=None):
         (ROOT / "build" / name).mkdir(parents=True, exist_ok=True)
     print(f"{folder.relative_to(ROOT).as_posix()}: tree {before[:10]}, on {head[:10]}", flush=True)
     codes = {}
+    blocked = False
     for stage in STAGES:
         chosen = [[step for step in ([item] if isinstance(item[0], str) else item) if not only or step[0] in only] for item in stage]
         with concurrent.futures.ThreadPoolExecutor(len(stage)) as threads:
             for done in threads.map(lambda item: chain(item, folder, godot), [item for item in chosen if item]):
                 codes.update(done)
-        if any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons")):
+        blocked = any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons"))
+        if blocked:
             break
     after = tree()
     # A new file that nobody has added is on this disk and in no commit.
@@ -214,7 +221,9 @@ def check(godot, only, previous=None):
         print("worth nothing: these changed while it ran:", git("diff", "--name-only", before, after).replace("\n", ", "))
     if previous:
         changes(previous, folder, result)
-    return problems(result, before)
+    if blocked:
+        return 2
+    return int(bool(problems(result, before)))
 
 
 def problems(result, wanted):
@@ -257,7 +266,7 @@ def main():
     only = set(given.only.split(",")) if given.only else set()
     if unknown := only - set(STEPS):
         options.error(f"no such step: {', '.join(sorted(unknown))}; there are {', '.join(STEPS)}")
-    return 1 if check(given.godot, only, given.against) else 0
+    return check(given.godot, only, given.against)
 
 
 if __name__ == "__main__":
