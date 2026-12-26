@@ -95,7 +95,6 @@ task.delay
 task.all
 task.any
 resource.preloaded
-resource.load
 scene.instantiate
 scene.pack
 variant.accept

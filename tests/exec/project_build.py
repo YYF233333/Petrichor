@@ -367,6 +367,13 @@ def pressure():
         "reads": Program({**folder("reads"), "empty.txt": "", "message.txt": "yes"}, ["reads.pet"], [
             "Err(7)", 'Ok("")', 'Ok("yes")', "Err(7)", "Ok([])", "Ok([121, 101, 115])",
         ], engine=True),
+        # Circle's _init loads itself by its absolute path. Stats comes from the file until another
+        # resource takes its path, when only the literal load promises Stats (§6.6.3).
+        "resources": Program({
+            "resources.pet": (HERE / "resources.pet").read_text(encoding="utf-8"),
+            **{p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/project").glob("stats.*")},
+            **{p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/paths").glob("circle.*")},
+        }, ["resources.pet"], ["9", "9", "true"], (("LoadCycle", "circle.pet", 5), ("ResourceType", "resources.pet", 13)), engine=True),
         # A predeclared enum and its alias expose the same typed, read-only dictionary
         # to callers in different scripts (§2.1.4, §2.6.1).
         "reason": Program(folder("reason"), ["policy.pet", "other.pet", "watch.gd"], [

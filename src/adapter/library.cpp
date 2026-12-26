@@ -1,11 +1,16 @@
+#include "adapter/load.h"
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
 #include "adapter/text.h"
 #include "library/bind.h"
 #include "library/item.h"
+#include "library/rows.gen.h"
 
-// What src/library asks of the run time: of scripts and their bindings, and of
-// a ProgramError.
+#include <godot_cpp/classes/project_settings.hpp>
+#include <godot_cpp/classes/resource_uid.hpp>
+
+#include <algorithm>
+#include <vector>
 
 using namespace godot;
 
@@ -57,6 +62,20 @@ bool knows_class(const Type &p_class) {
 	const Type *inner = maybe_object(p_class);
 	const Type &cls = inner ? *inner : p_class;
 	return cls.kind != exec::ValueKind::BINDING || script_class(cls) != nullptr;
+}
+
+// In-progress loads precede the cache, even if the file already has a resource
+// (Godot 6b1d992, core/io/resource_loader.cpp:689-698,769-810,1046-1057).
+FaultKind rows::resource_load(const Type &, const String &p_path, OptionOut out) {
+	thread_local std::vector<String> loading;
+	const String path = p_path.is_relative_path() ? ("res://" + p_path).simplify_path() : ProjectSettings::get_singleton()->localize_path(ResourceUID::ensure_path(p_path));
+	if (std::find(loading.begin(), loading.end(), path) != loading.end()) {
+		return FaultKind::LoadCycle;
+	}
+	loading.push_back(path);
+	Variant value = load_resource(path);
+	loading.pop_back();
+	return take_item(out.type, value, out.slots) ? FaultKind::NONE : FaultKind::ResourceType;
 }
 
 Slot fault_slot(FaultKind p_kind) {

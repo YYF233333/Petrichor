@@ -1,0 +1,13 @@
+extends Node
+
+func _ready() -> void:
+	var cycle := "circle.tres"
+	load(cycle)
+	var path := "stats.tres"
+	var found := load(path) as Stats
+	print(found.unwrap().hp)
+	print(load("stats.tres").unwrap().hp)
+	var other := Resource.new()
+	other.take_over_path("res://stats.tres")
+	print((load(path) as Stats) == None)
+	print(load("stats.tres") != None)
