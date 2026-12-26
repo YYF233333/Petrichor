@@ -155,10 +155,12 @@ def copyTypeWith (library : CoreK.Program) (ν : Names) : (fuel : Nat) → CoreK
     | some (.sum arms st) => type (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))) st)
     | some (.func as o rest r) => do
       let args ← as.mapM go
-      -- In func(P) the empty signal payload stands for no argument.
+      -- A signal payload P is one type. In func(P) its tuple stands for the parameter list.
       let types := (← get).sigma.types
       let args := match args with
-        | #[a] => if ν.types.lookup "P" == some a && types[a.toNat]? == some (.tuple #[]) then #[] else args
+        | #[a] => match types[a.toNat]? with
+          | some (.tuple ps) => if ν.types.lookup "P" == some a then ps else args
+          | _ => args
         | _ => args
       type (.func args o (← rest.mapM go) (← go r))
     | some (.borrow a) => type (.borrow (← go a))
@@ -256,9 +258,8 @@ def canRefuse (p : CoreK.Program) (t : CoreK.TyId) : Bool :=
 
 /-- Only a parameter whose type carries a holding is taken or lent (`line_of` in src/library/bind.cpp). The row that lets
 a holding go says itself that its type carries one (`CoreK.Program.classHolds`). -/
-def request (ν : Names) (name : String) (key : String := name) : M (UInt32 × CoreK.Request) := do
-  if later.get.contains name then stop s!"the run time does not have {name} yet"
-  let some r := (← read).library.requests.find? (·.name == name) | stop s!"the library has no {name}"
+def copyRequest (ν : Names) (r : CoreK.Request) (key : String) : M (UInt32 × CoreK.Request) := do
+  if later.get.contains r.name then stop s!"the run time does not have {r.name} yet"
   let targs ← r.targs.mapM (copyType ν)
   let params ← r.params.mapM (copyType ν)
   let replies ← r.replies.mapM fun y => return { y with payload := ← y.payload.mapM (copyType ν) }
@@ -267,8 +268,12 @@ def request (ν : Names) (name : String) (key : String := name) : M (UInt32 × C
   let held (at_ : Array UInt32) := if r.releases then at_ else at_.filter fun i => (params[i.toNat]?).any sigma.owns
   let r := { r with
     name := key, targs, params, pres, take := held r.take, borrows := held r.borrows
-    replies := if name == "value.copy" && !targs.any (canRefuse sigma) then replies.filter (·.kind == .normal) else replies }
+    replies := if r.name == "value.copy" && !targs.any (canRefuse sigma) then replies.filter (·.kind == .normal) else replies }
   return (← addRequest r, r)
+
+def request (ν : Names) (name : String) (key : String := name) : M (UInt32 × CoreK.Request) := do
+  let some r := (← read).library.requests.find? (·.name == name) | stop s!"the library has no {name}"
+  copyRequest ν r key
 
 /-- What each call of an entry that counts a layer needs first (§4.1.3 point 2). -/
 def callKey : M Unit := do
@@ -445,9 +450,7 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .option a => do
       declare "Option"
       made [a] (.named "Option")
-    | .signal _ ps => do
-      if ps.length > 1 then stop "signals with several parameters are not supported yet"
-      made [Check.payload ps] (.named "Signal")
+    | .signal _ ps => made [Check.payload ps] (.named "Signal")
     | .record [] parts => made parts .tuple
     | .func false ps [] none r => do
       let (res, values) ← if r == .void then pure (← type (.tuple #[]), []) else typeWith fuel r
@@ -499,6 +502,12 @@ references to it (§8.2.2). -/
 def receiverOf (c : DeclId) : M CoreK.TyId := do
   let t ← referTo c
   if (← get).sigma.owns t then type (.named "Unowned" #[t]) else return t
+
+def signalOf (owner : DeclId) (name : String) (t : Ty) : M UInt32 := do
+  let id ← coreType t
+  let some (.named "Signal" #[p]) := (← get).sigma.types[id.toNat]? | stop "a signal needs its parameter types"
+  let ν : Names := { types := [("script.C", ← receiverOf owner), ("P", p)] }
+  return (← request ν "signal.of.script.C.signal.s" s!"signal.of.{← symbolOf owner (.signal name)}").1
 
 /-! ## Storage -/
 

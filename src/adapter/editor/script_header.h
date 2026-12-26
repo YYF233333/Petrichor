@@ -2,6 +2,10 @@
 
 #include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/string_name.hpp>
+
+#include <utility>
+#include <vector>
 
 namespace petrichor {
 
@@ -13,6 +17,7 @@ struct ScriptHeader {
 	// a file whose class has no name, what that one extends.
 	godot::String base;
 	godot::String icon_path;
+	std::vector<std::pair<godot::StringName, std::vector<godot::StringName>>> signals;
 	bool is_abstract = false;
 	bool is_tool = false;
 };

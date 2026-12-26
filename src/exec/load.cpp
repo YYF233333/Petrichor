@@ -1644,6 +1644,9 @@ public:
 	bool generate() override {
 		storage_used.assign(p.storages.size(), false);
 		request_used.assign(p.requests.size(), false);
+		for (const auto &signal : p.signals) {
+			step_site(signal.loc);
+		}
 		for (uint32_t i = 0; i < p.entries.size(); i++) {
 			if (!emit_entry(i)) {
 				return false;

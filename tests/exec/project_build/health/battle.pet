@@ -1,0 +1,17 @@
+extends Node
+
+var health := HealthPool.new()
+
+func announce(amount: int, kind: String) -> void:
+	print(kind, " ", amount)
+
+func first_hit(amount: int, kind: String) -> void:
+	print("first ", health.damaged.is_connected(first_hit))
+	health.damaged.disconnect(announce)
+
+func _ready() -> void:
+	health.damaged.connect(first_hit, CONNECT_ONE_SHOT)
+	health.damaged.connect(announce)
+	health.hurt(2, "ice")
+	health.hurt(3, "fire")
+	print(health.damaged.is_connected(announce))

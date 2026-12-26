@@ -603,6 +603,11 @@ class Linker {
 				r_class.properties.push_back(&x);
 			}
 		}
+		for (const HostSignal &x : p.signals) {
+			if (image.str(x.owner) == r_class.name) {
+				r_class.signals.push_back(&x);
+			}
+		}
 		if (const Image::Row *decl = row_of(image, r_class.name, Image::Row::DECL)) {
 			// All members are there now, and keep their addresses.
 			for (Str name : p.decls[decl->index].required) {

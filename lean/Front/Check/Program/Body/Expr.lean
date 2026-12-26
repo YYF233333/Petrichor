@@ -278,7 +278,9 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       | none => lost c n
     | .self => pure (.self at_ type)
     | .runtime => match t with
-      | .decl .. => noCode "a signal" at_
+      | .decl d _ => do
+        let some { kind := .signal, parent := some owner, name := some x, .. } ← decl? d | lost c n
+        pure (.signal at_ (← receiver c b a) owner (← .fact (.text x)) type)
       | .autoload x _ => pure (.read at_ (.autoload x) type)
       | .singleton (.engine k) => pure (.read at_ (.singleton k) type)
       | .host (.cls (.engine k)) s (.signal _) => do

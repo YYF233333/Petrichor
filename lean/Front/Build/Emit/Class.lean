@@ -275,6 +275,11 @@ def described (c : Class) : M Unit := do
     slotsOf c (static := true)
   -- In the order that the host shows them in, where a group can have the name of another one.
   modify fun s => { s with sigma := { s.sigma with properties := s.sigma.properties ++ c.properties.toArray } }
+  for s in c.signals do
+    standing ⟨.decl s.decl, .name 0⟩ do
+      let row : CoreK.HostSignal := {
+        owner := ← symbolOf c.decl .self, name := s.name, names := s.names.toArray, type := ← coreType s.type, loc := ← here }
+      modify fun st => { st with sigma := { st.sigma with signals := st.sigma.signals.push row } }
   for f in c.funcs do
     if f.slotted then discard <| standing ⟨.decl f.decl, .name 0⟩ (contractOf (.slot f.decl .call))
 

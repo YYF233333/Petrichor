@@ -98,13 +98,14 @@ for a particular engine member has its concrete `key` in the program. -/
 def ofLibrary (name : String) (given result : List CoreK.TyId) (key : String := name) : M (Option Operation) := do
   let library := (← read).library
   if let some r := library.requests.find? (·.name == name) then
+    let r := if name == "signal.emit" && given.length == 1 then { r with params := r.params.pop } else r
     let gives := (r.replies.toList.filter (·.kind == .normal)).flatMap (·.payload.toList)
     -- The letters first: a description needs them.
     let (_, wants) ← operandsOf pure r.params.toList
     unless wants.length == given.length && gives.length == result.length do stop s!"the operation {name} has other operands"
     let ν ← lettersOf (wants ++ gives) (given ++ result)
     let (operands, _) ← operandsOf (copyType ν) r.params.toList
-    let (i, row) ← request ν name key
+    let (i, row) ← copyRequest ν r key
     let takes := operands.zipIdx.filterMap fun
       | (.arg j, at_) => if row.take.contains (.ofNat at_) then some j else none
       | _ => none
@@ -250,6 +251,8 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | .num (.num way c) m =>
     if way == `engine.call then return { op := .ask (← callsMethod (.ofNat c) (.ofNat m) ps t), operands }
     if way == `engine.try then return { op := .ask (← callsMethod (.ofNat c) (.ofNat m) ps t (tried := true)), operands }
+    if way == `signal.engine then
+      if let .signal _ (_ :: _ :: _) := t then stop "engine signals with several parameters are not supported yet"
   | .num `engine.new c => return { op := .ask (← newEngine (.ofNat c)), operands }
   | _ => pure ()
   let given ← ps.mapM coreType
@@ -270,6 +273,7 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   match name, result with
   -- The holding goes over to the value as it is seen from here on.
   | "view", [to] => return { op := .view to, operands, takes := toKeep }
+  | "make", [to] => return { op := .make to "", operands, takes := toKeep }
   | "Some", [to] | "None", [to] | "Ok", [to] | "Err", [to] => return { op := .make to name, operands, takes := toKeep }
   | _, _ => pure ()
   if let some q := CoreK.Prim.byName name then

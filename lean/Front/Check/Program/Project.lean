@@ -81,7 +81,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       let hook := name != "_notification" && !e.static && (Check.hooks.lookup name).isSome
       only [(hook, s!"\"{name}\""), (e.async, "async functions"), generic,
         (e.params.any (·.rest), "parameters that take any number of values")] ++ notes ["reflect", "abstract"]
-    | .signal => says "signals"
+    | .signal => if around == some .iface then says "signals of an interface" else notes ["reflect"]
     | .struct_ | .enum_ => only [generic] ++ notes []
     | .const => notes []
     | .case | .field => []

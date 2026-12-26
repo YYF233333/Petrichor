@@ -1,0 +1,7 @@
+extends Node
+
+@reflect func _on_health_updated(value: int, source: String) -> void:
+	print("hud ", value, " ", source)
+
+@reflect func _on_revived() -> void:
+	print("revived")

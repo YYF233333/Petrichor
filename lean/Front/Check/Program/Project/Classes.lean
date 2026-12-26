@@ -160,6 +160,11 @@ def dataType? (v : DeclView) (d : DeclId) : Option (DeclId × DataType) := do
     | _ => none
   return (d, { type, name := (← v.typeSym? d).text, layout })
 
+def hostedSignal (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Reason HostedSignal := do
+  let some (.signal (some names) ps) := v.signalView? d |
+    .error (.item (((e.parts.map (Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d (.param 0))))
+  return { decl := d, name := v.text n, names := names.map v.text, type := .signal () (ps.map (·.ty)) }
+
 /-- A named enum has a single read-only dictionary, stored like any other container constant. -/
 def storedTable? (v : DeclView) (e : Numbered) : Option Member := do
   let name := v.text (← (← v.decl? e.decl).name)
@@ -213,6 +218,8 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     let owner ← e.parent
     if owner == d then none else return Sym.of (← v.typeName? owner) (.member (v.text (← e.name)))
   let (funcs, whyFuncs) := parted ((named.filter (·.2.1.kind == .func)).map fun (k, e, n) => funcOf v d isIface above k e n)
+  let (signals, whySignals) := parted <| named.filterMap fun (k, e, n) =>
+    if e.kind == .signal && isMarked v e "reflect" then some (hostedSignal v k e n) else none
   let name ← v.typeName? d
   let (properties, unshown) := exportsOf v name d made headings
   let parent := if isIface then none else some (v.item (.cls d)).says.base.cls
@@ -227,9 +234,9 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     decl := d, name, path, outer := homeOf v d, display := v.shownDecl none d []
     parent, counts, initializer, startup, isAbstract := isMarked v m.decl "abstract"
     implements := if isIface then (v.item (.iface d)).says.parents.map (·.iface) else (v.item (.cls d)).says.implements.map (·.iface)
-    members, enums, values, statics := enums.filterMap (storedTable? v) ++ constants ++ statics, needs, funcs, asks, fills := [], properties
+    members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics, needs, funcs, asks, fills := [], properties
     surface := surfaceOf v made m (needs.map Sym.text ++ (members.filter (·.required)).map (·.name)) }, unshown,
-    whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whyInit)
+    whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whySignals ++ whyInit)
 
 /-! ## What it has in the slots above it -/
 

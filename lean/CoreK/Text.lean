@@ -778,6 +778,16 @@ def parseProperty : P HostProperty := do
   let text ← if ← isKw "auto" then advance; pure none else some <$> parseStr
   return { owner, name, usage, hint, text }
 
+def parseSignal : P HostSignal := do
+  let owner ← ident
+  expectSym ":"
+  let name ← ident
+  let names ← listOf "(" ")" ident
+  expectSym ":"
+  let type ← parseTy
+  expectSym "@"
+  return { owner, name, names, type, loc := ← parseLoc }
+
 def parseRequest : P Request := do
   let name ← ident
   let targs ← parseTyArgs
@@ -957,6 +967,7 @@ def parseSigmaRow (sig : Program) : P (Option Program) := do
   | .ident "unit", .str _ => advance; return some { sig with units := sig.units.push (← parseUnit) }
   | .ident "decl", .ident _ => advance; return some { sig with decls := sig.decls.push (← parseDecl) }
   | .ident "property", .ident _ => advance; return some { sig with properties := sig.properties.push (← parseProperty) }
+  | .ident "signal", .ident _ => advance; return some { sig with signals := sig.signals.push (← parseSignal) }
   | .ident "type", .ident _ => advance; return some { sig with typeDecls := sig.typeDecls.push (← parseTypeDecl) }
   | .ident "prim", .ident _ => advance; return some { sig with prims := sig.prims.push (← parsePrim) }
   | .ident "storage", .ident _ => advance; return some { sig with storages := sig.storages.push (← parseStorage) }
@@ -1193,6 +1204,8 @@ def Program.print (p : Program) : String := Id.run do
   for x in p.properties do
     let text := (x.text.map quote).getD "auto"
     out := out ++ s!"property {x.owner}: {quote x.name} [{x.usage}, {x.hint}] {text}\n"
+  for x in p.signals do
+    out := out ++ s!"signal {x.owner}: {x.name}({commas x.names.toList}): {ty x.type} @{x.loc.show}\n"
   for e in p.entries do
     let v := fun (x : VarId) => e.vars[x.toNat]?.getD s!"?{x}"
     for b in e.blocks do

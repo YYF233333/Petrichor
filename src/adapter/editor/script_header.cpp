@@ -47,6 +47,28 @@ ScriptHeader read(const String &p_path, const String &p_source, std::set<String>
 	}
 	header.is_abstract = cls.is_abstract;
 	header.is_tool = cls.is_tool;
+	// Opening a scene connects its signals before the first build (6b1d992, core/object/object.cpp:1600-1619).
+	for (uint32_t i : declarations->children(0)) {
+		const auto &d = declarations->decls[i];
+		if (d.kind != base::DeclKind::Signal || !d.name.is_valid()) {
+			continue;
+		}
+		for (uint32_t j = 0; j < d.annotation_count; j++) {
+			const auto &note = declarations->annotations[d.first_annotation + j];
+			if (!note.name.is_valid() || tables.names.text(note.name) != "reflect") {
+				continue;
+			}
+			auto &signal = header.signals.emplace_back();
+			signal.first = godot_string(tables.names.text(d.name));
+			for (uint32_t k = 0; k < d.param_count; k++) {
+				const auto name = declarations->params[d.first_param + k].name;
+				if (name.is_valid()) {
+					signal.second.emplace_back(godot_string(tables.names.text(name)));
+				}
+			}
+			break;
+		}
+	}
 	if (!cls.icon_path.empty()) {
 		header.icon_path = absolute(godot_string(cls.icon_path), p_path);
 	}
@@ -58,6 +80,7 @@ ScriptHeader read(const String &p_path, const String &p_source, std::set<String>
 		if (r_seen.insert(path).second && path.get_extension() == "pet" && FileAccess::file_exists(path)) {
 			const ScriptHeader above = read(path, FileAccess::get_file_as_string(path), r_seen);
 			header.base = above.class_name.is_empty() ? above.base : above.class_name;
+			header.signals.insert(header.signals.end(), above.signals.begin(), above.signals.end());
 		}
 	}
 	return header;

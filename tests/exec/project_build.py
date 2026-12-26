@@ -424,6 +424,13 @@ def pressure():
         # until the call ends, and the tween still runs its method (§6.3.3).
         "tween": Program({"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("tween")},
             ["actor.pet", "host.gd"], ["true", "slot 3", "cleared", "token", "drop token", "changed"], engine=True),
+        # Both targets receive the first hit, even though the first disconnects the
+        # second. Only the local zero-argument signal fires on defeat (§5.3.5).
+        "health": Program(folder("health"), ["battle.pet"], ["first false", "ice 2", "defeated", "false"], engine=True),
+        # The scene also connects revived, which no script reads. Only @reflect
+        # exposes a name and the parameters to the host (§6.3.1, §6.3.2).
+        "hud": Program(folder("hud"), [], ["hud 6 shield", "self 6 shield", "true false", "value true source true",
+            "hud 9 potion", "self 9 potion", "revived"], engine=True),
         # The connection matches the method but can never return its result (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],
             ["true", "1", "true", "3", "false"], engine=True),
