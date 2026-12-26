@@ -117,13 +117,13 @@ where
   case (named : Bool) (before : List EnumValue) : Read EnumValue := placed do
     let name ← if named then identifier else declared
     -- §2.1.4: the last explicit case, if any, fixes the form of the remaining ones.
-    let previous := fun _ : Unit => before.find? fun e => !(e.case matches .plain)
+    let previous := fun (xs : List EnumValue) => xs.find? fun e => !(e.case matches .plain)
     let case ← if ← isNext (.sign "(") then do
         if !named then refuse "2.1.4" "an enum with fields must have a name"
-        if (previous ()).any (·.case matches .number _) then refuse "2.1.4" "a numbered enum cannot have fields"
+        if (previous before).any (·.case matches .number _) then refuse "2.1.4" "a numbered enum cannot have fields"
         pure (EnumCase.payload (← fields deeper false))
       else if ← isNext (.sign "=") then do
-        if (previous ()).any (·.case matches .payload _) then refuse "2.1.4" "an enum with fields cannot have numbers"
+        if (previous before).any (·.case matches .payload _) then refuse "2.1.4" "an enum with fields cannot have numbers"
         take
         pure (EnumCase.number (← deeper.expr loosest))
       else pure EnumCase.plain

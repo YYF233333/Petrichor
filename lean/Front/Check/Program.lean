@@ -64,6 +64,7 @@ def Project.checked (p : Project) (debug : Bool) (selected : FileBodies) (early 
 
 private def externals (v : DeclView) : Externals where
   text := v.text
+  plainEnum := v.hier.isPlainEnum
   engineBase n := do
     let h ← v.fact (.hostClass (.engine n))
     match h.base with

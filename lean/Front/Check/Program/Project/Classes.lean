@@ -155,7 +155,7 @@ def numbered? (v : DeclView) (d : DeclId) : Option Numbered := do
 def storedTable? (v : DeclView) (e : Numbered) : Option Member := do
   let name := v.text (← (← v.decl? e.decl).name)
   let type : Ty := .dict (.builtin .string) (.enum_ (.script e.decl) [])
-  let init ← frozenContainer? (declPlace v e.decl) type (Check.Read.enumTable e.decl e.cases)
+  let init ← frozenContainer? v.hier (declPlace v e.decl) type (Check.Read.enumTable e.decl e.cases)
   return { decl := e.decl, name, type, first := .constant init, required := false, reflect := false }
 
 /-- An unsupported constant may still fold into a scalar. Its runtime read,
@@ -164,7 +164,7 @@ def storedConstant? (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Option
   guard (e.kind == .const)
   let some t := v.item (.type d .value) | none
   let .value value := v.item (.const d) | none
-  let init ← frozenContainer? (declPlace v d) t.ty value
+  let init ← frozenContainer? v.hier (declPlace v d) t.ty value
   return { decl := d, name := v.text n, type := t.ty, first := .constant init, required := false, reflect := false }
 
 /-- The function `d` of the class `c`, or of the interface `c`, below the scripts' classes `above`. -/

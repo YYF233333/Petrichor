@@ -18,6 +18,14 @@ abbrev Values := List V
 abbrev Entries := List (V × V)
 abbrev Answer := Except Stop (V × V)
 
+/-- Membership in a script enum. The numbers themselves may still be under evaluation. -/
+abbrev Domain := DeclId → Int64 → Except Stop Bool
+
+def checkedNumber (domain : Domain) (e : EnumRef) (n : Int64) (fault : String) : Except Stop V := do
+  if let .script d := e then
+    unless ← domain d n do throw (.fails fault)
+  return .enum_ e n
+
 def give (v : V) (after : V := .none) : Answer := .ok (v, after)
 
 def limit := 65536
@@ -156,9 +164,9 @@ def scalars (name : Lean.Name) : Values → Answer
 
 A Variant has no extra layer. In particular, a plain enum contributes just its number,
 including when it occurs in a container viewed through the engine. -/
-/-- The native representation of an open engine enum has an integer tag. -/
+/-- The native representation of a plain enum has an integer tag (§6.1.2). -/
 def tagType : Ty → Ty
-  | .enum_ (.engine ..) _ => .builtin .int
+  | .enum_ _ [] => .builtin .int
   | .array u => .array (tagType u)
   | .dict k v => .dict (tagType k) (tagType v)
   | t => t
@@ -410,7 +418,7 @@ def zero (b : Builtin) : V :=
     .parts b (List.replicate 2 (.parts (pointType b) [z, z]))
   else .parts b (List.replicate (Front.storedMembers b).length (if vecInt b then num 0 else flt 0))
 
-def defaultValue (name : Lean.Name) : Ty → Except Stop V
+def defaultValue (domain : Domain) (name : Lean.Name) : Ty → Except Stop V
   | .variant | .option _ => .ok .none
   | .builtin .bool => .ok (.bool false)
   | .builtin .int => .ok (num 0)
@@ -423,7 +431,7 @@ def defaultValue (name : Lean.Name) : Ty → Except Stop V
   | .builtin b =>
     if vector b || b == .color || b == .rect2 || b == .rect2i || (Front.storedMembers b).isEmpty
     then .ok (zero b) else .error (.missing name)
-  | .enum_ (.engine o n) _ => .ok (.enum_ (.engine o n) 0)
+  | .enum_ e [] => checkedNumber domain e 0 "NoDefault"
   | .struct_ .. | .enum_ .. | .param _ => .error (.missing name)
   | _ => .error (.fails "NoDefault")
 
@@ -456,13 +464,13 @@ def save (name : Lean.Name) (b : Builtin) (xs : Values) (result : Option V := no
     | none => give (seqVal b xs)
     | some v => give v (seqVal b xs)
 
-def sized (name : Lean.Name) (b : Builtin) (t : Ty) (xs : Values) (n : Int) : Answer := do
+def sized (domain : Domain) (name : Lean.Name) (b : Builtin) (t : Ty) (xs : Values) (n : Int) : Answer := do
   if n < 0 then throw (.fails "ResizeNegative")
   if n > limit then throw (.missing name)
   let val := if b == .bareArray then ConstVal.none else num 0
   if n.toNat ≤ xs.length then save name b (xs.take n.toNat) (some val)
   else
-    let z ← defaultValue name t
+    let z ← defaultValue domain name t
     save name b (xs ++ List.replicate (n.toNat - xs.length) z) (some val)
 
 def relative (n : Nat) (i : Int) : Int := if i < 0 then n + i else i
@@ -509,7 +517,7 @@ inductive SeqOp where
   | atIdx (op : Access)
   | member (index : Nat) (write : Bool)
 
-def sequence (name : Lean.Name) (t : Ty) (op : SeqOp) (vs : Values) : Answer := do
+def sequence (domain : Domain) (name : Lean.Name) (t : Ty) (op : SeqOp) (vs : Values) : Answer := do
   let a := arg vs 0
   let v := arg vs 1
   let outer ← head a
@@ -527,7 +535,7 @@ def sequence (name : Lean.Name) (t : Ty) (op : SeqOp) (vs : Values) : Answer := 
   | .push => save name b (xs ++ [cut b v]) (some (if b == .bareArray then .none else .bool true))
   | .reverse => save name b xs.reverse (some .none)
   | .fill => save name b (List.replicate xs.length v) (some .none)
-  | .resize => sized name b (element t) xs (← intArg v)
+  | .resize => sized domain name b (element t) xs (← intArg v)
   | .slice | .packedSlice =>
     let i ← intArg v
     let j ← intArg (arg vs 2)
@@ -1086,7 +1094,7 @@ def hasAll (name : Lean.Name) : Values → Answer
 inductive DictOp where
   | size | keys | values | copy | swap | find | lock | has | hasAll | get | read | set | put | erase | ensure | putIfAbsent
 
-def found (name : Lean.Name) (op : DictOp) (t : Ty) (ps : Entries) (k v : V) (i : Nat) : Answer :=
+def found (domain : Domain) (name : Lean.Name) (op : DictOp) (t : Ty) (ps : Entries) (k v : V) (i : Nat) : Answer :=
   let p := pairAt ps i
   if i < ps.length then
     match op with
@@ -1108,7 +1116,7 @@ def found (name : Lean.Name) (op : DictOp) (t : Ty) (ps : Entries) (k v : V) (i 
     | .set | .put => store name .none (ps ++ [(k, v)])
     | .putIfAbsent => store name v (ps ++ [(k, v)])
     | .ensure => do
-      let d ← defaultValue name t
+      let d ← defaultValue domain name t
       store name d (ps ++ [(k, d)])
     | .erase => give (.bool false) (.dict none ps)
     | _ => .error .later
@@ -1121,7 +1129,7 @@ def fieldsOf : Ty → Ty × Ty
 
 /-- Receive one item, including a value coming out of a bare container (§6.1.2).
 A float must already be integral for reception as an int, unlike explicit int(f). -/
-def receive (name : Lean.Name) (s t : Ty) (x : V) : Except Stop V := do
+def receive (domain : Domain) (name : Lean.Name) (s t : Ty) (x : V) : Except Stop V := do
   if s == t then return x
   match t, x with
   | .variant, _ | .builtin .bareArray, .array .. | .builtin .bareDict, .dict .. => return nativeAs s x
@@ -1145,24 +1153,27 @@ def receive (name : Lean.Name) (s t : Ty) (x : V) : Except Stop V := do
     throw (.fails "ElementType")
   | .option u, _ =>
     if s == .variant && x == .none then return .none
-    if (peel s).1 ≤ (peel u).1 then return .some (← receive name s u x)
+    if (peel s).1 ≤ (peel u).1 then return .some (← receive domain name s u x)
     match s, x with
     | .option _, .none => return .none
-    | .option a, .some v => return .some (← receive name a u v)
+    | .option a, .some v => return .some (← receive domain name a u v)
     | _, _ => throw (.fails "ElementType")
   | .result a b, _ =>
     match s, x with
-    | .result p _, .ok v => return .ok (← receive name p a v)
-    | .result _ q, .err v => return .err (← receive name q b v)
+    | .result p _, .ok v => return .ok (← receive domain name p a v)
+    | .result _ q, .err v => return .err (← receive domain name q b v)
     | _, _ => throw (.fails "ElementType")
-  | .enum_ (.engine o n) _, .int i => return .enum_ (.engine o n) i
-  | .enum_ _ _, .int _ => throw (.missing name)
+  | .enum_ e [], .int i => checkedNumber domain e i "ElementType"
+  | .enum_ e [], .float u =>
+    let f := Float.ofBits u
+    if fits f && f.toInt64.toFloat == f then checkedNumber domain e f.toInt64 "ElementType"
+    else throw (.fails "ElementType")
   | .cls .., .object _ | .cls .., .resource _ | .iface .., .object _ | .packedScene _, .resource _ => return x
   | .array _, .array .. | .dict .., .dict .. => return x
   | _, _ => throw (.fails "ElementType")
 termination_by structural t
 
-def table (name : Lean.Name) (t : Ty) (op : DictOp) (vs : Values) : Answer := do
+def table (domain : Domain) (name : Lean.Name) (t : Ty) (op : DictOp) (vs : Values) : Answer := do
   let _ ← head (arg vs 0)
   let ps := entries (arg vs 0)
   let mut k := arg vs 1
@@ -1170,7 +1181,7 @@ def table (name : Lean.Name) (t : Ty) (op : DictOp) (vs : Values) : Answer := do
   -- enough for lookup. Other host conversions are not folded.
   if isRaw name then
     if let .dict (some (key, _)) _ := arg vs 0 then
-      let accept (x : V) : Except Stop V := (receive name .variant key.ty x).mapError fun _ => .missing name
+      let accept (x : V) : Except Stop V := (receive domain name .variant key.ty x).mapError fun _ => .missing name
       match op with
       | .has | .get | .read | .erase => k ← accept k
       | .hasAll =>
@@ -1186,37 +1197,37 @@ def table (name : Lean.Name) (t : Ty) (op : DictOp) (vs : Values) : Answer := do
   | .swap =>
     let _ ← head k
     store name (.dict none ps) (entries k)
-  | _ => found name op t ps k (arg vs 2) (← seek (isRaw name) k 0 ps)
+  | _ => found domain name op t ps k (arg vs 2) (← seek (isRaw name) k 0 ps)
 
 inductive Transfer where
   | pack | append | assign
 
-def transferItem (name : Lean.Name) (b : Builtin) (s t : Ty) (v : V) : Except Stop V :=
+def transferItem (domain : Domain) (name : Lean.Name) (b : Builtin) (s t : Ty) (v : V) : Except Stop V :=
   if s == t then .ok (cut b v)
-  else if ready v then (receive name s t v).map (cut b)
+  else if ready v then (receive domain name s t v).map (cut b)
   else .error .later
 
-def transferItems (name : Lean.Name) (b : Builtin) (s t : Ty) (write : Bool) (start xs : Values) : Answer := do
+def transferItems (domain : Domain) (name : Lean.Name) (b : Builtin) (s t : Ty) (write : Bool) (start xs : Values) : Answer := do
   if start.length + xs.length > limit then throw (.missing name)
-  let more ← xs.mapM (transferItem name b s t)
+  let more ← xs.mapM (transferItem domain name b s t)
   save name b (start ++ more) (if write then some .none else none)
 
 /-- A bare source can fail on any item. Check in order, even when the next item
 will only be known on load. -/
-def transfer (name : Lean.Name) (op : Transfer) (ps : List Ty) (r : Ty) (vs : Values) : Answer := do
+def transfer (domain : Domain) (name : Lean.Name) (op : Transfer) (ps : List Ty) (r : Ty) (vs : Values) : Answer := do
   let t := element (ps.headD .void)
   let a := vs.headD (.array none [])
   let _ ← head a
   match op with
   | .pack =>
     let b := match r with | .builtin b => b | _ => Builtin.bareArray
-    transferItems name b t (element r) false [] (items a)
+    transferItems domain name b t (element r) false [] (items a)
   | .assign | .append =>
     let v := arg vs 1
     let _ ← head v
     let s := element (ps[1]?.getD .void)
     let start := match op with | .append => items a | _ => []
-    transferItems name .bareArray s t true start (items v)
+    transferItems domain name .bareArray s t true start (items v)
 
 def less (a b : V) : Bool := (cmp false a b).toOption == some .lt
 
@@ -1251,7 +1262,7 @@ def arrays (name : Lean.Name) (op : String) (vs : Values) : Answer := do
 
 
 
-def mergeEntries (name : Lean.Name) (raw : Bool) (fromTy toTy : Ty) (initial incoming : Entries) (overwrite : Bool) :
+def mergeEntries (domain : Domain) (name : Lean.Name) (raw : Bool) (fromTy toTy : Ty) (initial incoming : Entries) (overwrite : Bool) :
     Except Stop Entries := do
   let (s, t) := fieldsOf fromTy
   let (k, v) := fieldsOf toTy
@@ -1261,8 +1272,8 @@ def mergeEntries (name : Lean.Name) (raw : Bool) (fromTy toTy : Ty) (initial inc
     let h := keyHash a
     indices := indices.insert h (i :: indices.getD h [])
   for (a, b) in incoming do
-    let key ← receive name s k a
-    let val ← receive name t v b
+    let key ← receive domain name s k a
+    let val ← receive domain name t v b
     let h := keyHash key
     let bucket := indices.getD h []
     match bucket.find? (fun i => (sameKey raw key (data[i]?.getD (.none, .none)).1).toOption == some true) with
@@ -1276,7 +1287,7 @@ def mergeEntries (name : Lean.Name) (raw : Bool) (fromTy toTy : Ty) (initial inc
       data := data.push (key, val)
   return data.toList
 
-def dictBulk (name : Lean.Name) (ps : List Ty) (vs : Values) : Answer := do
+def dictBulk (domain : Domain) (name : Lean.Name) (ps : List Ty) (vs : Values) : Answer := do
   let t := ps.headD .void
   let s := ps[1]?.getD .void
   let a := arg vs 0
@@ -1287,7 +1298,7 @@ def dictBulk (name : Lean.Name) (ps : List Ty) (vs : Values) : Answer := do
     let assign := name == `dict.assign
     let tag := match a with | .dict label _ => label | _ => none
     let dest := match tag with | some (k, v) => TyN.dict k.ty v.ty | none => t
-    let ys ← mergeEntries name tag.isSome s dest (if assign then [] else es) (entries v) (assign || arg vs 2 == .bool true)
+    let ys ← mergeEntries domain name tag.isSome s dest (if assign then [] else es) (entries v) (assign || arg vs 2 == .bool true)
     give .none (.dict tag ys)
   | `dict.sort => store name .none (es.mergeSort fun x y => !less y.1 x.1)
   | _ => throw .later
@@ -1537,19 +1548,24 @@ def rule (name : Lean.Name) (ps : List Ty := []) : Rule :=
   | `eqIntFloat | `ltIntFloat | `ltFloatInt | `leIntFloat | `leFloatInt | `posmodInt
   | `floatOfInt | `intOfFloat | `float32 | `wrapInt32 | `wrapUint8 | `fitsInt
   | `indexFrom | `rangeHas | `insertOk | `enum.int => .compute
-  | `powFloat | `snapFloat | `enum.of => .unavailable
+  | `enum.of => .compute
+  | `powFloat | `snapFloat => .unavailable
   | `RID.new | `Callable.new | `Signal.new => if ps.isEmpty then .compute else .effect
   | _ => hostRule name
 
-def compute (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Values) : Answer :=
+def compute (domain : Domain) (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Values) : Answer :=
   match name with
+  | `enum.of => do
+    let .enum_ e [] := r | throw (.missing name)
+    let [.int n] := vs | throw (.missing name)
+    give (← checkedNumber domain e n "EnumValue")
   | `array.range => range name vs
   | .str `text _ | `String.contains | `String.repeat | `value.text => texts name (ps.headD .void) vs
   | `value.hash => give (.int (keyHash (arg vs 0)).toInt64)
-  | `packed.new | `value.default | `RID.new | `Callable.new | `Signal.new => do give (← defaultValue name r)
+  | `packed.new | `value.default | `RID.new | `Callable.new | `Signal.new => do give (← defaultValue domain name r)
   | `value.encode | `value.encode_array | `value.encode_dict => do
     bounded name (← encode name (ps.headD .variant) (arg vs 0))
-  | .str `dict _ => dictBulk name ps vs
+  | .str `dict _ => dictBulk domain name ps vs
   | .str .anonymous _ | `enum.int => scalars name vs
   | _ =>
     if (owner name).startsWith "Packed" || owner name == "array" || owner name == "packed"
@@ -1565,17 +1581,17 @@ def makeRule (ps : List Ty) (r : Ty) : Option Construct :=
   | .builtin b => some (.parts b)
   | _ => none
 
-def run (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Values) : Rule → Answer
+def run (domain : Domain) (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Values) : Rule → Answer
   | .effect | .unavailable => .error (.missing name)
-  | .compute => strict (compute name ps r) vs
+  | .compute => strict (compute domain name ps r) vs
   | .build op => construct name (ps.headD .void) op vs
   | .make => match makeRule ps r with
     | some op => construct name (ps.headD .void) op vs
     | none => .error (.missing name)
-  | .sequence op => sequence name (ps.headD .void) op vs
-  | .table op => table name r op vs
+  | .sequence op => sequence domain name (ps.headD .void) op vs
+  | .table op => table domain name r op vs
   | .search op => search name op ps vs
-  | .transfer op => transfer name op ps r vs
+  | .transfer op => transfer domain name op ps r vs
   | .compare op => comparison op (arg vs 0) (arg vs 1)
 
 end Folding
@@ -1599,7 +1615,7 @@ def Row.changes (name : Lean.Name) : Bool :=
     | "reverse" | "sort" | "fill" | "clear" => true
     | _ => false
 
-def Row.fold (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : List ConstVal) : Except Stop (ConstVal × ConstVal) :=
-  Folding.run name ps r vs (Folding.rule name ps)
+def Row.fold (domain : Folding.Domain) (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : List ConstVal) : Except Stop (ConstVal × ConstVal) :=
+  Folding.run domain name ps r vs (Folding.rule name ps)
 
 end Check

@@ -359,19 +359,19 @@ def scriptClass : (fuel : Nat) → DeclId → M String
 /-- The run time keeps values of the type in the engine's containers (`is_ready` in src/library/item.cpp). Of an optional
 one it does so where `None` is the empty reference. The engine's container names the class of its elements, and there is
 none to name for an interface. -/
-def isItem (classes : Classes) : Ty → Bool
-  | .builtin _ | .variant | .cls .. | .packedScene _ | .enum_ (.engine ..) _ => true
-  | .enum_ (.script d) [] => classes.enums.contains d
+def isItem (external : Externals) : Ty → Bool
+  | .builtin _ | .variant | .cls .. | .packedScene _ => true
+  | .enum_ e [] => external.plainEnum e
   | .option t => Check.Builtin.Host.isObject t && !(t matches .iface ..)
-  | .array t => isItem classes t
-  | .dict k t => isItem classes k && isItem classes t
+  | .array t => isItem external t
+  | .dict k t => isItem external k && isItem external t
   | _ => false
 
 /-- The engine's own table tells such keys apart as the language does (`is_native_key` there). -/
-def isKey (classes : Classes) : Ty → Bool
+def isKey (external : Externals) : Ty → Bool
   | .variant | .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict => false
   | .builtin b => b.elem?.isNone
-  | t => isItem classes t
+  | t => isItem external t
 
 /-- The type as Core-E has it, and the types that it is made of. -/
 def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
@@ -413,11 +413,11 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       declare "PackedScene"
       made [a] (.named "PackedScene")
     | .array a => do
-      unless isItem (← read).checked.classes a do stop "an array of values of this type is not supported yet"
+      unless isItem (← read).externals a do stop "an array of values of this type is not supported yet"
       made [a] (.named "Array")
     | .dict k a => do
-      let classes := (← read).checked.classes
-      unless isKey classes k && isItem classes a do stop "a dictionary with keys or values of this type is not supported yet"
+      let ext := (← read).externals
+      unless isKey ext k && isItem ext a do stop "a dictionary with keys or values of this type is not supported yet"
       made [k, a] (.named "Dictionary")
     | _ => stop "values of this type are not supported yet"
 

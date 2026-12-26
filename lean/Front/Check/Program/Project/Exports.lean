@@ -34,6 +34,7 @@ def category : UInt32 := 128
 def group : UInt32 := 64
 def subgroup : UInt32 := 256
 def ofScript : UInt32 := 4096
+def classIsEnum : UInt32 := 65536
 
 /-- The usage, the hint and its text. -/
 structure Shown where
@@ -60,7 +61,7 @@ def plain (v : DeclView) : Ty → Option Shown
     let some { payload := false, .. } := v.decl? d | none
     let .ok cases := ((Check.Read.numbers d).run v ()).1 | none
     let text := ",".intercalate (cases.map fun (n, i) => s!"{n}:{i}")
-    return { usage := standard ||| 65536, hint := 2, text }
+    return { usage := standard ||| classIsEnum, hint := 2, text }
   | .builtin b => if b.elem?.isSome then none else some {}
   | .packedScene _ => some { hint := 17, text := v.text Word.PackedScene }
   | .cls c _ =>

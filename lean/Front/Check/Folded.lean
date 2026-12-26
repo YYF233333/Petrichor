@@ -28,6 +28,8 @@ inductive Stop where
   | later
   /-- It could be known now, but this row is not computed here. -/
   | missing (row : Lean.Name)
+  /-- The solver must first settle the number of this enum case. -/
+  | pending (branch : DeclId)
   deriving DecidableEq, Repr, Inhabited
 
 inductive Folded where

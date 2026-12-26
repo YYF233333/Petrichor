@@ -83,7 +83,7 @@ def found (c : Cx) (g : Seg) (reads : Bool) : Judge St (Option Read.Found) := do
     if (← decl? d).any (·.kind == .const) then return some { type := ← Read.typeAt d .value args }
   Read.valueOf c g.node t g.on reads
 
-/-- The name or member `g`, whose meaning is known. With `last`, it is what is assigned to. Its value
+/-- The name or member `g`, whose meaning is known. With no links after it, it is what is assigned to. Its value
 is read here only if something is written in it. -/
 def step (c : Cx) (g : Seg) (next : List Syntax.Link) (reads : Bool) : Step :=
   let prepare := match g.on with

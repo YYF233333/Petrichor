@@ -74,60 +74,60 @@ def Leaves.condition : {s : Shape} → Leaves s → Option Bool
   | _, _ => Option.none
 
 /-- A row on these operands, and what its first operand is then. -/
-def row {ps : List Ty} {r : Ty} (f : Row ps r) (vs : List ConstVal) : Except Stop (ConstVal × ConstVal) :=
-  Row.fold f.name ps r vs
+def row (domain : Folding.Domain) {ps : List Ty} {r : Ty} (f : Row ps r) (vs : List ConstVal) : Except Stop (ConstVal × ConstVal) :=
+  Row.fold domain f.name ps r vs
 
 /-- Run the checked conversion on the constant, including nested options and results. -/
-def _root_.Check.How.fold {s t : Ty} (h : How s t) (v : ConstVal) : Except Stop ConstVal :=
-  (h.unary.eval [{ value := v }]).map (·.1)
+def _root_.Check.How.fold {s t : Ty} (h : How s t) (domain : Folding.Domain) (v : ConstVal) : Except Stop ConstVal :=
+  (h.unary.eval domain [{ value := v }]).map (·.1)
 
 /-- A new container, and what is put into it, one after the other. -/
 def filled (new : Except Stop (ConstVal × ConstVal)) (push : ConstVal → List ConstVal → Except Stop (ConstVal × ConstVal))
     (items : List (List ConstVal)) : Except Stop ConstVal := do
   items.foldlM (fun a xs => (·.2) <$> push a xs) (← new).1
 
-def arrayOf : {t e : Ty} → ArrayFor t e → List ConstVal → Except Stop ConstVal
-  | _, t, .array, xs => filled (row (Library.array_new t) []) (fun a x => row (Library.array_push t) (a :: x)) (xs.map ([·]))
+def arrayOf (domain : Folding.Domain) : {t e : Ty} → ArrayFor t e → List ConstVal → Except Stop ConstVal
+  | _, t, .array, xs => filled (row domain (Library.array_new t) []) (fun a x => row domain (Library.array_push t) (a :: x)) (xs.map ([·]))
   | _, _, .packed (b := b) (c := c) _, xs =>
-    filled (row (Library.packed_new (.builtin b)) []) (fun a x => row (Library.packed_push (.builtin b) (.builtin c)) (a :: x)) (xs.map ([·]))
-  | _, _, .bare, xs => filled (row (Library.array_new .variant) []) (fun a x => row (Library.array_push .variant) (a :: x)) (xs.map ([·]))
+    filled (row domain (Library.packed_new (.builtin b)) []) (fun a x => row domain (Library.packed_push (.builtin b) (.builtin c)) (a :: x)) (xs.map ([·]))
+  | _, _, .bare, xs => filled (row domain (Library.array_new .variant) []) (fun a x => row domain (Library.array_push .variant) (a :: x)) (xs.map ([·]))
 
-def dictOf : {t k v : Ty} → DictFor t k v → List (ConstVal × ConstVal) → Except Stop ConstVal
-  | _, k, v, .dict, xs => filled (row (Library.dict_new k v) []) (fun d x => row (Library.dict_set k v) (d :: x)) (xs.map fun (a, b) => [a, b])
+def dictOf (domain : Folding.Domain) : {t k v : Ty} → DictFor t k v → List (ConstVal × ConstVal) → Except Stop ConstVal
+  | _, k, v, .dict, xs => filled (row domain (Library.dict_new k v) []) (fun d x => row domain (Library.dict_set k v) (d :: x)) (xs.map fun (a, b) => [a, b])
   | _, _, _, .bare, xs =>
-    filled (row (Library.value_default (.builtin .bareDict)) []) (fun d x => row Library.dict_raw_set (d :: x)) (xs.map fun (a, b) => [a, b])
+    filled (row domain (Library.value_default (.builtin .bareDict)) []) (fun d x => row domain Library.dict_raw_set (d :: x)) (xs.map fun (a, b) => [a, b])
 
 mutual
 
 /-- Apply each conversion to the corresponding constant operand. -/
-def build : {s : Shape} → {t : Ty} → Build s t → Leaves s → Except Stop ConstVal
+def build (domain : Folding.Domain) : {s : Shape} → {t : Ty} → Build s t → Leaves s → Except Stop ConstVal
   | _, _, _, .unknown => .error .later
-  | _, _, .val h, .val v => h.fold v
+  | _, _, .val h, .val v => h.fold domain v
   | _, _, .none, _ | _, _, .nil, _ => .ok .none
-  | _, _, .some b, .some l => .some <$> build b l
-  | _, _, .ok b, .ok l => .ok <$> build b l
-  | _, _, .err b, .err l => .err <$> build b l
-  | _, _, .array f bs, .array ls => do arrayOf f (← buildAll bs ls)
-  | _, _, .dict f bs cs, .dict ls ms => do dictOf f ((← buildAll bs ls).zip (← buildAll cs ms))
-  | _, _, .lifted b, .some l => build b l
-  | _, _, .wrap b, l => .some <$> build b l
-  | _, _, .then_ b h, l => do h.fold (← build b l)
+  | _, _, .some b, .some l => .some <$> build domain b l
+  | _, _, .ok b, .ok l => .ok <$> build domain b l
+  | _, _, .err b, .err l => .err <$> build domain b l
+  | _, _, .array f bs, .array ls => do arrayOf domain f (← buildAll domain bs ls)
+  | _, _, .dict f bs cs, .dict ls ms => do dictOf domain f ((← buildAll domain bs ls).zip (← buildAll domain cs ms))
+  | _, _, .lifted b, .some l => build domain b l
+  | _, _, .wrap b, l => .some <$> build domain b l
+  | _, _, .then_ b h, l => do h.fold domain (← build domain b l)
   -- Only the arm that is chosen is computed (§3.6.3 point 1).
-  | _, _, .cond a b, .cond c x y => if c then build a x else build b y
+  | _, _, .cond a b, .cond c x y => if c then build domain a x else build domain b y
 
-def buildAll : {ss : List Shape} → {t : Ty} → BuildAll ss t → LeavesAll ss → Except Stop (List ConstVal)
+def buildAll (domain : Folding.Domain) : {ss : List Shape} → {t : Ty} → BuildAll ss t → LeavesAll ss → Except Stop (List ConstVal)
   | _, _, .nil, .nil => .ok []
   | _, _, .cons b bs, .cons l ls => do
-    let x ← build b l
-    return x :: (← buildAll bs ls)
+    let x ← build domain b l
+    return x :: (← buildAll domain bs ls)
 
 end
 
-def builds : {ss : List Shape} → {ts : List Ty} → Choice.Builds ss ts → LeavesAll ss → Except Stop (List ConstVal)
+def builds (domain : Folding.Domain) : {ss : List Shape} → {ts : List Ty} → Choice.Builds ss ts → LeavesAll ss → Except Stop (List ConstVal)
   | _, _, .nil, .nil => .ok []
   | _, _, .cons b bs, .cons l ls => do
-    let x ← build b l
-    return x :: (← builds bs ls)
+    let x ← build domain b l
+    return x :: (← builds domain bs ls)
 
 /-! ## The worth of an expression -/
 
@@ -136,15 +136,23 @@ abbrev Ans := Except Worth ((s : Shape) × Leaves s)
 
 def ans (n : UInt32) (t : View) (v : ConstVal) : Ans := .ok ⟨.val n t {}, .val v⟩
 
-/-- The operation at the node `n`, for whose failure `spot` stands. -/
-def stopped {α : Type} (n : UInt32) (spot : CoreK.Spot) : Stop → Except Worth α
-  | .fails kind => .error (.fails spot kind)
-  | .later => .error (.is .later)
-  | .missing r => .error (.uncomputed n r)
+/-- The first number that has not yet been solved is a dependency, never a substitute zero. -/
+def numbers : Judge St Folding.Domain := .walk fun v => .ok fun d n => do
+  for (_, branch) in v.membersOf d .case do
+    let .value (.int i) := v.item (.const branch) | throw (.pending branch)
+    if i == n then return true
+  return false
 
-def ofFolded (n : UInt32) (spot : CoreK.Spot) (t : View) : Folded → Ans
-  | .known v => ans n t v
-  | .never => .error (.not n)
+/-- The operation at the node `n`, for whose failure `spot` stands. -/
+def stopped {α : Type} (n : UInt32) (spot : CoreK.Spot) : Stop → Judge St (Except Worth α)
+  | .fails kind => pure (.error (.fails spot kind))
+  | .later => pure (.error (.is .later))
+  | .missing r => pure (.error (.uncomputed n r))
+  | .pending d => .stop (.item (.const d))
+
+def ofFolded (n : UInt32) (spot : CoreK.Spot) (t : View) : Folded → Judge St Ans
+  | .known v => pure (ans n t v)
+  | .never => pure (.error (.not n))
   | .not why => stopped n spot why
 
 /-- All of them. One that is no constant goes before one that fails: the whole is none then. -/
@@ -168,16 +176,17 @@ variable (c : Cx)
 def lost {α : Type} (n : UInt32) : Judge St α := .refuse (.internal "the constant does not follow from the check") (c.at_ n)
 
 /-- An operation that has been chosen, on operands of these shapes. -/
-def applied (n : UInt32) (spot : CoreK.Spot) {ss : List Shape} {t : View} (r : Operator.Ready ss t) (ls : LeavesAll ss) : Ans :=
-  if !r.op.form.isPure then .error (.not n)
-  else match builds r.how ls with
+def applied (n : UInt32) (spot : CoreK.Spot) {ss : List Shape} {t : View} (r : Operator.Ready ss t) (ls : LeavesAll ss) : Judge St Ans := do
+  if !r.op.form.isPure then return .error (.not n)
+  let domain ← numbers
+  match builds domain r.how ls with
     | .error e => stopped n spot e
-    | .ok vs => ofFolded n spot t (r.op.form.fold vs)
+    | .ok vs => ofFolded n spot t (r.op.form.fold domain vs)
 
-def used (n : UInt32) (spot : CoreK.Spot) : {ss : List Shape} → {t : View} → Operator.Use ss t → LeavesAll ss → Ans
+def used (n : UInt32) (spot : CoreK.Spot) : {ss : List Shape} → {t : View} → Operator.Use ss t → LeavesAll ss → Judge St Ans
   | _, _, .whole r, ls => applied n spot r ls
   | _, _, .items r, .cons l (.cons (.array ls) ms) => applied n spot r ((LeavesAll.cons l ls).append ms)
-  | _, _, .items _, .cons _ (.cons .unknown _) => .error (.is .later)
+  | _, _, .items _, .cons _ (.cons .unknown _) => pure (.error (.is .later))
 
 /-- The `i`-th operation of the node `n`, on operands that are worth `as`. `spot` stands for its failure. -/
 def operation (n : UInt32) (i : Nat) (spot : CoreK.Spot) (as : List Ans) : Judge St Ans := do
@@ -186,7 +195,7 @@ def operation (n : UInt32) (i : Nat) (spot : CoreK.Spot) (as : List Ans) : Judge
   | .ok ⟨_, ls⟩ =>
     let o ← look (.chosen n i)
     let some ls := ls.on o.operands | lost c n
-    return used n spot o.use ls
+    used n spot o.use ls
 
 /-- The value of the node `n`, which is worth `a` by itself, as its place takes it. -/
 def taken (n : UInt32) (a : Ans) : Judge St (Except Worth (View × ConstVal)) := do
@@ -195,9 +204,9 @@ def taken (n : UInt32) (a : Ans) : Judge St (Except Worth (View × ConstVal)) :=
   | .ok x => match ← look (.got n) with
     | .made m =>
       let some l := x.2.on m.shape | lost c n
-      match build m.build l with
+      match build (← numbers) m.build l with
       | .ok v => return .ok (m.type, v)
-      | .error e => return stopped m.shape.at_ (.node m.shape.at_) e
+      | .error e => stopped m.shape.at_ (.node m.shape.at_) e
     | .val t => match x with
       | ⟨.val _ u _, .val v⟩ => if t.ty = u.ty then return .ok (t, v) else lost c n
       | _ => lost c n
@@ -254,7 +263,7 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
       let .decl d _ := t | pure (.error (.is .later))
       pure (ans n f.type (.fields d []))
     | .free _ (some v) => pure (ans n f.type v)
-    | .free form none => pure (ofFolded n (.name n) f.type (form.fold []))
+    | .free form none => ofFolded n (.name n) f.type (form.fold (← numbers) [])
     | .field s x => match base with
       | some (.ok ⟨.val .., .val v⟩) => match v with
         | .fields _ vs => do
@@ -265,7 +274,7 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
       | some (.error w) => pure (.error w)
       | _ => pure (.error (.not n))
     | .component form _ => match base with
-      | some (.ok ⟨.val .., .val v⟩) => pure (ofFolded n (.name n) f.type (form.fold [v]))
+      | some (.ok ⟨.val .., .val v⟩) => ofFolded n (.name n) f.type (form.fold (← numbers) [v])
       | some (.error w) => pure (.error w)
       | _ => pure (.error (.not n))
     | _ => pure (.error (.not n))
@@ -327,7 +336,7 @@ def expr : Expr → Judge St Ans
     | some (.known b) => return ans l.id (.builtin .bool) (.bool b)
     | some (.test operand f) =>
       match ← look (.worth operand) with
-      | .is v => return ofFolded l.id (.operator l.id 0) (.builtin .bool) (f.fold [v])
+      | .is v => return ← ofFolded l.id (.operator l.id 0) (.builtin .bool) (f.fold (← numbers) [v])
       | w => return .error w
     | none => pure ()
     let a ← expr first

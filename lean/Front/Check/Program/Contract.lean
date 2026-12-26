@@ -538,6 +538,8 @@ structure Externals where
   engineBase : NameId → Option (Option NameId)
   ranges : NameId → NameId → Option (List (Option IntRange))
   libraryType : DeclId → Option String
+  /-- Includes the enums of the prelude, which have no script class. -/
+  plainEnum : EnumRef → Bool
 
 /-- Each file has its own result. Emission cannot query a script for an alternative. -/
 structure Analysis where

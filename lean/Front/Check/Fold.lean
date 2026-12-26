@@ -96,7 +96,7 @@ def stored (name : Lean.Name) (i : Option Nat) (x : ConstVal × ConstVal) : Fold
 
 mutual
 
-def Form.eval {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
+def Form.eval (domain : Folding.Domain) {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
   | .arg i _, env => match env[i]? with
     -- Of a value that only loading gives, nobody knows whether making it fails.
     | some { value := .later, .. } => .error .later
@@ -108,64 +108,64 @@ def Form.eval {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
   | .float x, env => .ok (.float x, env)
   | .text s k, env => .ok (match k with | .string => .string s | .name => .stringName s | .path => .nodePath s, env)
   | .row (ps := ps) r es, env => do
-    let (vs, env) ← es.eval env
+    let (vs, env) ← es.eval domain env
     let name := r.name
-    let x ← Row.fold name ps t vs
+    let x ← Row.fold domain name ps t vs
     if Row.changes name then stored name (es.place?) x env else .ok (x.1, env)
   | .call .., _ => .error (.missing `call)
   | .case e _ arms, env => do
-    let (v, env) ← e.eval env
+    let (v, env) ← e.eval domain env
     let (k, vs) ← armOf v
-    arms.eval k vs env
+    arms.eval domain k vs env
   | .seq a b, env => do
-    let (_, env) ← a.eval env
-    b.eval env
-  | .scope a, env => a.eval env
+    let (_, env) ← a.eval domain env
+    b.eval domain env
+  | .scope a, env => a.eval domain env
   -- Only the program expands a library row into a loop. A constant is
   -- computed from the row itself, including the limit on constant data.
   | .loop .., _ => .error (.missing `loop)
   | .keep a b, env => do
-    let (v, env) ← a.eval env
-    let (w, inner) ← b.eval (env ++ [⟨v, .form⟩])
+    let (v, env) ← a.eval domain env
+    let (w, inner) ← b.eval domain (env ++ [⟨v, .form⟩])
     .ok (w, inner.take env.length)
   | .on es f, env => do
-    let (vs, env) ← es.eval env
-    let (v, _) ← f.eval (vs.map (⟨·, .shared⟩))
+    let (vs, env) ← es.eval domain env
+    let (v, _) ← f.eval domain (vs.map (⟨·, .shared⟩))
     .ok (v, env)
   | .number e, env => do
-    let (v, env) ← e.eval env
+    let (v, env) ← e.eval domain env
     match v with
     | .enum_ _ n => .ok (.int n, env)
     | .later => .error .later
     | _ => .error (.missing `number)
   | .openEnum (o := o) (n := x) e, env => do
-    let (v, env) ← e.eval env
+    let (v, env) ← e.eval domain env
     match v with
     | .int n => .ok (.enum_ (.engine o x) n, env)
     | .later => .error .later
     | _ => .error (.missing `openEnum)
   | .unit, env => .ok (.none, env)
 
-def Forms.eval {Γ ts : List Ty} : Forms Γ ts → Folds (List ConstVal)
+def Forms.eval (domain : Folding.Domain) {Γ ts : List Ty} : Forms Γ ts → Folds (List ConstVal)
   | .nil, env => .ok ([], env)
   | .cons e es, env => do
-    let (v, env) ← e.eval env
-    let (vs, env) ← es.eval env
+    let (v, env) ← e.eval domain env
+    let (vs, env) ← es.eval domain env
     .ok (v :: vs, env)
 
 /-- The `k`-th arm, which gets `vs`. -/
-def FormArms.eval {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : FormArms Γ tags t → Nat → List Operand → Folds ConstVal
+def FormArms.eval (domain : Folding.Domain) {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : FormArms Γ tags t → Nat → List Operand → Folds ConstVal
   | .nil, _, _, _ => .error (.missing `case)
   | .cons e _, 0, vs, env => do
-    let (v, inner) ← e.eval (env ++ vs)
+    let (v, inner) ← e.eval domain (env ++ vs)
     .ok (v, inner.take env.length)
-  | .cons _ more, k + 1, vs, env => more.eval k vs env
+  | .cons _ more, k + 1, vs, env => more.eval domain k vs env
   | .raise kind _, 0, _, _ => .error (.fails kind)
-  | .raise _ more, k + 1, vs, env => more.eval k vs env
+  | .raise _ more, k + 1, vs, env => more.eval domain k vs env
   | .raiseWith kind text _, 0, vs, env => do
-    let _ ← text.eval (env ++ vs)
+    let _ ← text.eval domain (env ++ vs)
     .error (.fails kind)
-  | .raiseWith _ _ more, k + 1, vs, env => more.eval k vs env
+  | .raiseWith _ _ more, k + 1, vs, env => more.eval domain k vs env
 
 end
 
@@ -175,23 +175,23 @@ def Folded.of : ConstVal → Folded
   | v => .known v
 
 /-- What the form gives on these operands, one for each of `Γ`. -/
-def Form.fold {Γ : List Ty} {t : Ty} (f : Form Γ t) (vs : List ConstVal) : Folded :=
+def Form.fold {Γ : List Ty} {t : Ty} (f : Form Γ t) (domain : Folding.Domain) (vs : List ConstVal) : Folded :=
   if !f.isPure then .never
-  else match f.eval (vs.map (⟨·, .constant⟩)) with
+  else match f.eval domain (vs.map (⟨·, .constant⟩)) with
     | .ok (v, _) => .of v
     | .error e => .not e
 
 theorem Folded.of_ne (v : ConstVal) : Folded.of v ≠ .never := by cases v <;> simp [Folded.of]
 
 /-- Which expression is a constant hangs on what it does, and never on its operands. -/
-theorem Form.fold_never {Γ : List Ty} {t : Ty} (f : Form Γ t) (vs : List ConstVal) :
-    f.fold vs = .never ↔ f.isPure = false := by
+theorem Form.fold_never {Γ : List Ty} {t : Ty} (f : Form Γ t) (domain : Folding.Domain) (vs : List ConstVal) :
+    f.fold domain vs = .never ↔ f.isPure = false := by
   unfold Form.fold
   cases f.isPure with
   | false => simp
   | true =>
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, reduceCtorEq, iff_false]
-    generalize f.eval (vs.map (⟨·, .constant⟩)) = x
+    generalize f.eval domain (vs.map (⟨·, .constant⟩)) = x
     cases x <;> simp [Folded.of_ne]
 
 end Check

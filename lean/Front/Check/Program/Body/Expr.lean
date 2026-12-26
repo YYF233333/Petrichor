@@ -371,7 +371,11 @@ def operated (n : UInt32) (b : Before) (a : Option Worked) (receiver : Check.Rec
   | .changed, .value _, some x => writtenBack c n (← apply (x :: args))
   | .read, .value _, some x => apply (x :: args)
   | _, .bare, _ | _, .super, _ => apply (ownObject c n :: args)
-  | _, _, _ => noCode "a method on this receiver" (c.at_ n)
+  | _, _, _ =>
+    let what ← match ← look (.thing b.node) with
+      | .host _ x (.method _) => do pure s!"the method `{← .fact (.text x)}` on this receiver"
+      | _ => pure "a method on this receiver"
+    noCode what (c.at_ n)
 
 /-- The call `n` of what `b` stands for, with the value `a` before the dot. -/
 def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : Judge St Worked := do

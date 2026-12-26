@@ -190,7 +190,8 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     let t := (← look (.declared x)).ty
     if let .is v ← look (.constant x) then
       if let some value := inlineConstant? (c.at_ l.id) t v then return ([.bind x value], c.found)
-      if let some value := frozenContainer? (c.at_ l.id) t v then return ([.bind x value], c.found)
+      let H ← (Judge.walk (fun v => .ok v.hier) : Judge St Hier)
+      if let some value := frozenContainer? H (c.at_ l.id) t v then return ([.bind x value], c.found)
       if holdsContainer v then noCode "a read-only constant container of this type" (c.at_ l.id)
     if t matches .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict then
       noCode "a read-only constant container of this type" (c.at_ l.id)
