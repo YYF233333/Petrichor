@@ -241,6 +241,8 @@ def needsWrapper (t : Ty) : Bool := t.peel.2 matches .func .. | .signal ..
 
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/
 def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
+  if name == `variant.as && needsWrapper t then
+    stop "recovering a typed function or signal from a Variant is not supported yet"
   if name == `func.to_callable then
     if let [.func _ args _ _ result] := ps then
       if (result :: args).any needsWrapper then
