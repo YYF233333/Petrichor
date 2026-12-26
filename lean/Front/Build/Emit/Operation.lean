@@ -13,7 +13,6 @@ difference to those rules is an error as the program is loaded, and never anothe
 namespace Front.Build.Emit
 open Front.Check.Program
 open Types
-open Check.Builtin.Host (isObject)
 
 /-- What stands at one place among the operands of a row. -/
 inductive Operand where
@@ -198,26 +197,21 @@ def fits (i : Nat) (range : IntRange) : M CoreK.Pre := do
 
 def fault : M CoreK.TyId := type (.named "Fault" #[])
 
-/-- The request for a method of the engine on operands of the types `ps`, the receiver first unless it is static, which
-gives a `t`. An object must be there before the call, as the engine does not look, and one that is not `T?` must come out.
-`tried`: it gives a `Result`, with what the class says of the error. -/
+/-- Materialize the checked preconditions in order and lend every held argument. -/
 def callsMethod (c m : NameId) (ps : List Ty) (t : Ty) (tried : Bool := false) : M UInt32 := do
-  let v := (← read).externals
-  let some ranges := v.ranges c m | stop s!"{v.text c} has no method {v.text m} that the compiler can call"
-  unless ps.length == ranges.length do stop s!"{v.text c}.{v.text m} is called with other operands than it has"
+  let call ← match (← read).externals.methodCall c m ps t tried with
+    | .ok call => pure call
+    | .error reason => stop reason
   let params ← ps.mapM coreType
-  let pres ← (ps.zip ranges).zipIdx.filterMapM fun ((p, range), i) => do
-    if isObject p then return some (← alive i)
-    match range with
-    | some range => return some (← fits i range)
-    | none => return none
-  let payload := (← coreResult t).toArray
-  let failure (tag : String) : M CoreK.Reply := return { tag, payload := #[← fault], kind := .fault }
-  let replies ← if tried then pure #[{ tag := "ok", payload }, ← failure "failed"]
-    else if isObject t then pure #[{ tag := "ok", payload }, ← failure "null"]
-    else pure #[{ tag := "ok", payload }]
+  let pres ← call.checks.mapM fun (i, check) => match check with
+    | .alive => alive i
+    | .fits r => fits i r
+  let ok : CoreK.Reply := { tag := "ok", payload := (← coreResult t).toArray }
+  let replies ← match call.failure with
+    | none => pure #[ok]
+    | some tag => pure #[ok, { tag, payload := #[← fault], kind := .fault }]
   addRequest {
-    name := s!"engine.{if tried then "try" else "call"}.{v.text c}.{v.text m}", params := params.toArray, take := #[]
+    name := call.name, params := params.toArray, take := #[]
     borrows := ((← heldAmong params).map UInt32.ofNat).toArray, yields := true, pres, replies }
 
 /-- A request that takes nothing and gives a `t` under `tag`, or the error under `failure`. -/

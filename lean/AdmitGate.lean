@@ -13,6 +13,11 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 #assert_all_exports_covered [
   admit,
   Front.front,
+  Ops.Engine.canTry,
+  Ops.Engine.needsAlive,
+  Ops.Engine.nullFault,
+  Ops.Engine.readsError,
+  Ops.Engine.failed,
   Ops.addInt,
   Ops.subInt,
   Ops.mulInt,
@@ -64,6 +69,7 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 
 #eval CheckTotal.assertCleanClosure
   [``admit,
+   ``Ops.Engine.canTry, ``Ops.Engine.needsAlive, ``Ops.Engine.nullFault, ``Ops.Engine.readsError, ``Ops.Engine.failed,
    ``Ops.addInt, ``Ops.subInt, ``Ops.mulInt, ``Ops.negInt,
    ``Ops.divInt, ``Ops.modInt, ``Ops.eqInt, ``Ops.ltInt, ``Ops.leInt,
    ``Ops.notBool, ``Ops.eqBool, ``Ops.divisorOk, ``Ops.depthOk,
@@ -86,6 +92,26 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 /-- info: 'Front.front' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Front.front
+
+/-- info: 'Ops.Engine.canTry' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.Engine.canTry
+
+/-- info: 'Ops.Engine.needsAlive' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.Engine.needsAlive
+
+/-- info: 'Ops.Engine.nullFault' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.Engine.nullFault
+
+/-- info: 'Ops.Engine.readsError' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.Engine.readsError
+
+/-- info: 'Ops.Engine.failed' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Ops.Engine.failed
 
 /-- info: 'Ops.addInt' does not depend on any axioms -/
 #guard_msgs in

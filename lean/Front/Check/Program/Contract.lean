@@ -1,6 +1,7 @@
 import Front.Check.Program.Slot
 import Front.SourcePlace
 import Front.Values
+import Ops.Engine
 import Front.Naming
 
 /- The result of whole-project checking. Emission consumes the checked
@@ -530,6 +531,19 @@ structure SceneBuilt where
   /-- Empty only if all of it was checked. -/
   gaps    : List Gap
 
+/-- A precondition of an engine method, in operand order (§6.2). -/
+inductive ArgumentCheck where
+  | alive
+  | fits (range : IntRange)
+
+/-- The request chosen by the source row. Only the ABI ranges come from the
+snapshot separately. The result and operand types already include the
+checker's decisions for accessors and calls with a more precise view. -/
+structure MethodCall where
+  name : String
+  checks : List (Nat × ArgumentCheck)
+  failure : Option String
+
 /-- Linkage information for names selected by the checker. The host supplies
 its ABI on demand. A method has one range per operand, including the receiver
 and rest array when present. -/
@@ -540,6 +554,22 @@ structure Externals where
   libraryType : DeclId → Option String
   /-- Includes the enums of the prelude, which have no script class. -/
   plainEnum : EnumRef → Bool
+
+private def objectType (t : Ty) : Bool :=
+  Check.Builtin.Host.isObject (match t with | .option u => u | u => u)
+
+/-- The same rules are applied to the loaded method by the game (§8.2.2). -/
+def Externals.methodCall (v : Externals) (c m : NameId) (ps : List Ty) (t : Ty) (tried : Bool) :
+    Except String MethodCall := do
+  let member := s!"{v.text c}.{v.text m}"
+  let some ranges := v.ranges c m | throw s!"{v.text c} has no method {v.text m} that the compiler can call"
+  unless ps.length == ranges.length do throw s!"{member} is called with other operands than it has"
+  let checks := (ps.zip ranges).zipIdx.filterMap fun ((p, range), i) =>
+    if Ops.Engine.needsAlive (objectType p) (p matches .option _) then some (i, ArgumentCheck.alive)
+    else range.map fun r => (i, .fits r)
+  let failure := if tried then some "failed"
+    else if Ops.Engine.nullFault tried (objectType t) (t matches .option _) then some "null" else none
+  return { name := (if tried then "engine.try." else "engine.call.") ++ member, checks, failure }
 
 /-- Each file has its own result. Emission cannot query a script for an alternative. -/
 structure Analysis where
