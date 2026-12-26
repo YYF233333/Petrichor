@@ -296,15 +296,8 @@ def leave (env : Locals) (to : Loop → Label) : M CoreE.Expr := do
   let some loop := env.loop | stop "a jump out of no loop"
   return .jump (to loop) (← env.exprs loop.carries)
 
-/-! ## Match
-
-The subject, the candidates of one trial and its temporaries have different
-lifetimes. A successful jump keeps its arguments and releases everything
-else above the destination's level (§4.3.1, §4.5.3). -/
-
 abbrev Defn := Label × List CoreE.JParam × CoreE.Expr
 
-/-- A branch receives new locals, not replacements for existing ones. -/
 def receiving (types : List Var) (env : Locals) (xs : List VarId) : M (Locals × List CoreE.JParam) := do
   let ps ← xs.mapM fun x => do
     let some v := types[x]? | stop "no type for a pattern binding"
@@ -321,8 +314,6 @@ def trial (env : Locals) (hit : Label) (xs : List VarId) (miss : CoreE.Expr) : T
     let code ← valued env e
     return .let_ [y] (looked code) (← trial (env.set x (.var y)) hit xs miss ts)
 
-/-- Every retry starts at the same subject, after the preceding attempt
-has ended. The guard does not have these retry labels in scope. -/
 def attempts (env : Locals) (hits : List (List VarId × Label)) (miss : CoreE.Expr) : List Trial → M CoreE.Expr
   | [] => pure miss
   | ts :: more => do
@@ -382,9 +373,9 @@ def stm (types : List Var) : Stm → Locals → M Part
   | .return_ none, _ => return .ends (.ret [])
   | .return_ (some e), env => return .ends (.ret [← kept env e])
 
-/-- The bodies are outside the scope of the subject. A guard is inside it,
-but outside the scope of the attempt. Alternatives that introduce the same
-names in a different order keep that order even at the end of the body. -/
+/-- Jumping to the guard releases trial temporaries. Jumping to the body
+also releases the subject (§4.5.3). Each binding order needs its own
+destination because a jump preserves the order of holdings. -/
 def matchArms (types : List Var) (env subject : Locals) (after : Label) (carry : List VarId) :
     List (MatchArm Stm) → M (List Defn × CoreE.Expr)
   | [] => do return ([], .jump after (← env.exprs carry))

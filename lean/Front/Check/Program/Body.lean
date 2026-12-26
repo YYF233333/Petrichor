@@ -168,9 +168,8 @@ def asksEach : List IfBranch → Judge St (List (LocalId × Ty))
 
 end
 
-/-- A guard can establish a view of an outer local that holds after the
-match. Keep it only if every way out has it. The guard's slot belongs to
-its branch, so transfer the view before leaving that branch. -/
+/-- A guard's slot ends with its branch. Transfer a view of an outer
+local only when all fallthrough paths establish it. -/
 def matching (c : At) (n : UInt32) (x : VarId) (subject : Exp)
     (bs : List (MatchArm Stm × List Found)) : Making (List Stm × List Found) := do
   let falls (a : MatchArm Stm) := !a.off && !leavesIn a.body
@@ -260,8 +259,6 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
   | .breakpoint l => noCode "`breakpoint`" (c.at_ l.id)
   | .var l none .. | .const l none .. | .skipped l | .hole l _ => lost c l.id
 
-/-- A guard's tests run after its alternative's bindings are in scope.
-Both the bindings and any new views go away on the way to the next arm. -/
 def matchArms (c : At) (v : Exp) : List MatchBranch → Making (List (MatchArm Stm × List Found))
   | [] => return []
   | .mk l ps guard b :: bs => do

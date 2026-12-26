@@ -203,8 +203,6 @@ def givens : List Given → M Unit
 
 end
 
-/-- A failed test skips the rest of the attempt. All steps only read,
-though a getter or equality operation may itself run user code. -/
 def trial : Trial → M Unit
   | [] => pure ()
   | .bind _ e _ :: ts => do exp e; trial ts

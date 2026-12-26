@@ -100,28 +100,22 @@ def Exp.type : Exp → Ty
   | .op _ o _ => o.gives
   | .after _ e => e.type
 
-/-- One alternative runs its steps from left to right. A failed test ends
-the attempt, including all its temporary values and candidate bindings. -/
 inductive TrialStep where
   | test (e : Exp)
   | bind (x : VarId) (e : Exp) (candidate : Bool)
 
 abbrev Trial := List TrialStep
 
-/-- The variables to pass on success, in the order they were acquired. -/
 def candidates (ts : Trial) : List VarId := ts.filterMap fun
   | .bind x _ true => some x
   | _ => none
 
-/-- A match branch. Only the first successful alternative reaches the guard.
-A false guard continues with the next branch. `full` means no way past the
-patterns remains and there is no guard (§3.8). -/
 structure MatchArm (α : Type) where
   trials : List Trial
+  /-- Coverage rules out a fallthrough past this arm (§3.8). -/
   full : Bool
   setup : List α := []
   guard : Option (Exp × Option Bool) := none
-  /-- Views established by the guard that the body can read. -/
   views : List VarId := []
   body : List α
 
@@ -143,7 +137,6 @@ inductive Stm where
   | scope (body : List Stm)
   /-- `known`: the check has found that the condition comes out only so. It is evaluated all the same. -/
   | if_ (cond : Exp) (known : Option Bool) (yes no : List Stm)
-  /-- Keep the subject in `x` until a branch is entered or all of them miss. -/
   | match_ (x : VarId) (subject : Exp) (arms : List (MatchArm Stm))
   | while_ (cond : Exp) (known : Option Bool) (body : List Stm)
   | break_

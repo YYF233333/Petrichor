@@ -1,9 +1,6 @@
 import Front.Check.Program.Body.Iterate
 import Front.Check.Receive
 
-/- The operations of one pattern, in evaluation order (§4.5.3). Each
-attempt starts over from the subject, including every element read. -/
-
 namespace Front.Check.Program.Selected.Match
 open Types Out Syntax _root_.Check
 
@@ -43,15 +40,14 @@ def value (c : At) (subject : Exp) (n : UInt32) (e : Expr) : Judge St Trial := d
   | .empty op => return [.test (.op p { form := op } [subject])]
   | _ => noCode "a task result pattern" p
 
-/-- Shape is checked before any user expression runs. A getter can then
-shrink a shared array. A missing index is a miss, not a subscript error. -/
+/-- A getter can shrink the array after the shape test. A missing
+index is a miss (§4.5.3). -/
 def item {box : Ty} (xs : Sequence box) (i : Int64) : Form [box] (.option xs.elem) :=
   choose (lt (.int i) (of1 xs.size (.arg 0)))
     (of1 makeSome (of2 xs.read (.arg 0) (.int i))) (.row makeNone .nil)
 
 def size {box : Ty} (xs : Sequence box) : Form [box] int := of1 xs.size (.arg 0)
 
-/-- Convert only the requested item of a packed array held in a Variant. -/
 def dynamicItem (i : Int64) {box : Ty} (xs : Sequence box) : Form [box] (.option .variant) :=
   .case (item xs i) .option (.cons (.row makeNone .nil)
     (.cons (of1 makeSome (of1 (Library.variant_of xs.elem) (.arg 1))) .nil))

@@ -109,10 +109,8 @@ Tag key_tag(const Dictionary &p_table) {
 	return key;
 }
 
-// Dictionary::has converts a key to the table's hidden type, reporting an
-// error on failure. A pattern needs the converted key for counting and a
-// silent miss (Godot 6b1d992, core/variant/dictionary.cpp:228-232,
-// core/variant/container_type_validate.cpp:33-46).
+// A pattern needs the converted key before lookup and a silent miss (Godot
+// 6b1d992, core/variant/dictionary.cpp:228-232, core/variant/container_type_validate.cpp:33-46).
 bool query_key(const Dictionary &p_table, Variant &r_key) {
 	const Tag tag = key_tag(p_table);
 	const auto want = Variant::Type(tag.type);
