@@ -1,5 +1,4 @@
-import Front.Check.Program.Body.Batch
-import Front.Check.Program.Body.Table
+import Front.Check.Program.Body.Order
 
 /- A library call can occur inside another operation. Instantiate its body
 with the chosen operand types before handing the form to emission. The
@@ -17,6 +16,14 @@ def exactBody {ps qs : List Ty} {t : Ty} (want : Ty) (body : Form ps t) : Option
   if h : ps = qs then giving want (h ▸ body) else none
 
 def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
+  | [.array u], `array.sort => giving t (sortArray u)
+  | [.dict k v], `dict.sort => giving t (sortTable k v)
+  | [.array u, .builtin .bool], `array.extreme => giving t (extreme u)
+  | [.array u, _, .builtin .bool], `array.bsearch => exactBody t (boundary u)
+  -- pick_random must fail before consuming randomness on an empty array.
+  | [.builtin .int], `rand.below =>
+    giving t (require (lt (.int 0) (.arg 0)) "EmptyContainer" (of1 Library.rand_below (.arg 0)))
+  | [.array u, .builtin .int], `array.item => giving t (of2 (arrayRead u) (.arg 0) (.arg 1))
   | [.array u], `array.reverse => giving t (reorder u false)
   | [.array u], `array.shuffle => giving t (reorder u true)
   | [.array u, .builtin .int], `array.resize => giving t (resize u)
