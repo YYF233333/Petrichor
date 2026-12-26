@@ -13,6 +13,10 @@ Writing entries:
 
 ## Unreleased
 
+### Fixed to match the spec
+
+- Language checks required node paths such as `$Title` in a base script even when the scene uses a script that inherits from it through another script, so a missing node now produces a compile error ([86d1472e](https://github.com/YYF233333/Petrichor/commit/86d1472e)).
+
 ### Added
 
 - Editor: When the editor loads Petrichor only after it started, as the first time a project is opened or, on Windows, while another Godot process has it open, a dialog now offers to restart the editor once it has scanned the project, where only a warning in the Output panel said to; the editor it restarts into loads Petrichor as it starts, with the autoloads and plugins that use Petrichor classes, also while the other Godot process stays open ([d5c56e0b](https://github.com/YYF233333/Petrichor/commit/d5c56e0b)).
