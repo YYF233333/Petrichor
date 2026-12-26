@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <map>
 #include <mutex>
+#include <unordered_set>
 #include <vector>
 
 using namespace godot;
@@ -138,8 +139,32 @@ bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Ho
 	return true;
 }
 
-bool needs_preloads(const exec::Image &p_image) {
-	return std::any_of(p_image.asks.begin(), p_image.asks.end(), [](const exec::RequestFn &p_ask) { return p_ask.call == &preloaded; });
+// Direct calls include struct methods and field defaults. They need the code's
+// script, but must not start its enclosing class (§5.2.1, §6.6.3).
+bool prepare_entries(const exec::Image &p_image, std::string &r_error) {
+	std::vector<const exec::Image *> pending{ &p_image };
+	std::unordered_set<const exec::Image *> seen;
+	while (!pending.empty()) {
+		const exec::Image *image = pending.back();
+		pending.pop_back();
+		if (!seen.insert(image).second) {
+			continue;
+		}
+		if (std::any_of(image->asks.begin(), image->asks.end(), [](const exec::RequestFn &p_ask) { return p_ask.call == &preloaded; })) {
+			const exec::Class *file = image->file_class(r_error);
+			if (!file) {
+				return false;
+			}
+			if (PetScript::of_class(*file).is_null()) {
+				r_error = "could not load " + image->path();
+				return false;
+			}
+		}
+		for (const exec::EntryRef &entry : image->externs) {
+			pending.push_back(entry.image);
+		}
+	}
+	return true;
 }
 
 // A call to another file does not load that file with this script (§6.6.3).

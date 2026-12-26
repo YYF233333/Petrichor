@@ -1,7 +1,6 @@
 #include "adapter/statics.h"
 
 #include "adapter/load.h"
-#include "adapter/pet_script.h"
 #include "adapter/runtime.h"
 #include "exec/domain.h"
 
@@ -182,8 +181,7 @@ Slot ensure(exec::Thread &p_thread, Side &r_class, std::string &r_why) {
 	}
 	// Static access needs no instance. Load the declaring script before running even
 	// its initializers or the first default argument (§5.2.1, §6.6.3).
-	if (needs_preloads(*r_class.cls->image) && PetScript::of_class(*r_class.cls).is_null()) {
-		r_why = "could not load " + r_class.cls->image->path();
+	if (!prepare_entries(*r_class.cls->image, r_why)) {
 		return p_thread.raise(Runtime::fault("StaticFailed"), { nullptr, nullptr, r_why });
 	}
 	const std::thread::id me = std::this_thread::get_id();
