@@ -18,6 +18,9 @@ bool is_native(const Type &p_type);
 godot::Array new_array(const Type &p_item);
 godot::Dictionary new_dictionary(const Type &p_key, const Type &p_value);
 
+// Exchange a checked value with the current entry, creating it if missing.
+void swap_entry(godot::Dictionary &r_table, const Variant &p_key, Variant &r_value);
+
 // Whether the type has a value for a member without one (spec §2.2) that the
 // library can make.
 bool has_default(const Type &p_type);

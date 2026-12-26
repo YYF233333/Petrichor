@@ -68,6 +68,12 @@ void some(const Type &p_type, Slot *r_slots) {
 
 } // namespace
 
+void swap_entry(Dictionary &r_table, const Variant &p_key, Variant &r_value) {
+	// Dictionary::set would reject an already checked reference to a node
+	// that is gone (§4.2.2, 6b1d992 core/variant/dictionary.cpp:207-216).
+	std::swap(r_value, at(r_table, p_key));
+}
+
 Dictionary new_dictionary(const Type &p_key, const Type &p_value) {
 	Dictionary made;
 	const Tag key = tag_of(p_key), value = tag_of(p_value);
@@ -130,9 +136,7 @@ FaultKind rows::dict_put(const Type &, const Type &V, Table a0, Lent a1, Owned a
 	Dictionary &table = shared(a0);
 	Variant value = into_item(std::move(a2));
 	none(V, r0);
-	// A checked value can refer to a node that is already gone (§4.2.2).
-	// Put it in the slot directly on insertion as well as replacement.
-	std::swap(value, at(table, key.value));
+	swap_entry(table, key.value, value);
 	if (key.found && take_item(V, value, r0)) {
 		some(V, r0);
 	}

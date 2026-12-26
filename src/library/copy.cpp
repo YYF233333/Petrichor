@@ -63,7 +63,7 @@ struct Copier {
 				continue;
 			}
 			Variant value = copy(entries.value(i));
-			std::swap(*static_cast<Variant *>(gdextension_interface::dictionary_operator_index(&to, key._native_ptr())), value);
+			swap_entry(to, key, value);
 		}
 		if (keys == &frozen) {
 			keys = nullptr;
