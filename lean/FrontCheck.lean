@@ -73,15 +73,17 @@ def main (args : List String) : IO UInt32 := do
   if files.isEmpty then
     IO.eprintln "front-check: no transcript to check"
     return 1
-  let mut failed := 0
-  for f in files do
+  let tasks ← files.mapM fun f => IO.asTask do
     let folder := f.withExtension ""
     let mut inputs := #[]
     if ← folder.isDir then
       for entry in ← folder.readDir do inputs := inputs.push (entry.fileName, ← IO.FS.readBinFile entry.path)
     let named := f.withExtension "pieces"
     let names ← if ← named.pathExists then some <$> IO.FS.readFile named else pure none
-    match checked (← IO.FS.readBinFile f) inputs names with
+    return checked (← IO.FS.readBinFile f) inputs names
+  let mut failed := 0
+  for f in files, task in tasks do
+    match ← IO.ofExcept (← IO.wait task) with
     | .ok held => IO.println s!"{f}: {held}"
     | .error wrong =>
       failed := failed + 1
