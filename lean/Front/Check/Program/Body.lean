@@ -185,9 +185,17 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     return (← declared c l.id v, c.found)
   | .const l (some _) _ _ e => do
     -- Another name for a type has no value (§2.3.7).
-    if (← look (.alias (← localAt c l.id))).isSome then return ([], c.found)
-    let v ← taken c e.id (← expr c e)
-    return (← declared c l.id (frozen (c.at_ l.id) v), c.found)
+    let x ← localAt c l.id
+    if (← look (.alias x)).isSome then return ([], c.found)
+    let t := (← look (.declared x)).ty
+    if let .is v ← look (.constant x) then
+      if isPlain t v then return ([.bind x (.const t v)], c.found)
+      if let some value := frozenContainer? (c.at_ l.id) t v then return ([.bind x value], c.found)
+      if holdsContainer v then noCode "a read-only constant container of this type" (c.at_ l.id)
+    if t matches .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict then
+      noCode "a read-only constant container of this type" (c.at_ l.id)
+    if Builtin.isPacked t then noCode "a packed array constant" (c.at_ l.id)
+    return (← declared c l.id (← taken c e.id (← expr c e)), c.found)
   | .return_ _ (some e) => do
     let (run, v, found) ← worked c e
     return (run ++ [.return_ (some v)], found)
@@ -284,7 +292,7 @@ def Code.holds : Code → Bool
 /-- What the body of `d` does, which is `e` and stands at `at_`. -/
 def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.Role) → r.Tree → Making Code
   | .annotation _, _ => noCode "an annotation" at_
-  -- Whoever reads a constant has its value, and nothing runs for it.
+  -- A constant has its folded value, either inline or in the class description.
   | .init, t => do
     if e.kind matches .const then return .block .void []
     ofClass
@@ -346,7 +354,7 @@ def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option 
     let shared := classes.elim [] fun cs => ambiguous v cs b source s
     let said := ds ++ shared
     if said.any (·.isError) then .error { diags := said } else
-    let make : Judge St (Code × Array Var) := do (code { toCx := c } b.owner e at_ b.role t).run (← locals)
+    let make : Judge St (Code × Array Var) := do (code { toCx := c, classes } b.owner e at_ b.role t).run (← locals)
     let (made, ds) := make.run v s
     -- What a new object lacks is the one error of the source that is only found here (`Selected.created`).
     let (wrong, ds) := (Judge.firsts ds).partition (·.issue matches .missingFields _)

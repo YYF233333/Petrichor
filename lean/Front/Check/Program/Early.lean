@@ -266,7 +266,7 @@ def body (b : BodyId) : M Unit := match bodies b with
 def firsts (ms : List Member) : M Unit := ms.forM fun m => do
   match m.first with
   | .written => body bodies ⟨m.decl, .init⟩; filled m.decl
-  | .default => filled m.decl
+  | .default | .constant _ => filled m.decl
   | .empty | .ready => pure ()
 
 /-- Check the initializer in its declaring class. A caller may supply an argument in place of a default. -/

@@ -225,6 +225,7 @@ def started (c : Class) : M (Option CoreE.EEntry) := do
     let firsts ← c.statics.mapM fun m => do
       match m.first with
       | .written => fillStatic m.decl (← enter env.toScope (.init m.decl) [])
+      | .constant e => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env e)
       | .default => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env (← initialValue m))
       | .empty | .ready => return .values []
     let run ← match own with

@@ -111,6 +111,7 @@ structure Found where
 
 /-- What the code around has, beside what the checker keeps. -/
 structure At extends Check.Cx where
+  classes : Option Classes := none
   /-- Each local and type once, the last one declared first. -/
   found : List Found := []
   /-- The locals whose first value comes by an assignment. Each is kept as a `t?`, which is `None` before that. -/
@@ -189,6 +190,14 @@ def viewed (n : UInt32) (x : Exp) : Judge St Worked := do
     -- Two tests can agree on what neither of them has asked.
     | none => noCode "what `is` shows here of the class of a variable" (c.at_ n)
 
+/-- Packed storage cannot be made read-only. A read from a constant gives
+the caller its own copy (§4.4.4 point 2). -/
+def constantRead (at_ : Out.Place) (e : Exp) : Exp :=
+  if Builtin.isPacked e.type then
+    let op : Form [e.type] e.type := Builtin.of1 (Library.packed_copy e.type) (.arg 0)
+    .op at_ { form := op } [e]
+  else e
+
 /-- The value of the name or member `b`; none if it stands for a type or a function. `a` is the value before its dot. -/
 def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let n := b.node
@@ -198,8 +207,17 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let type := f.type.ty
   let e : Exp ← match f.source with
     | .itself => return none
-    | .local_ x => pure (localValue c x type)
-    | .constant v => if isPlain type v then pure (behind a (.const type v)) else noCode "a constant of this type" at_
+    | .local_ x => do
+      let v := localValue c x type
+      if Builtin.isPacked type && (← look .locals)[x]?.any (·.kind == .const) then pure (constantRead at_ v)
+      else pure v
+    | .constant v => do
+      if isPlain type v then pure (behind a (.const type v))
+      else
+        let .decl d _ := t | noCode "a constant of this type" at_
+        let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_
+        let .constant _ := m.first | lost c n
+        pure (behind a (constantRead at_ (.read at_ (.static { owner, decl := d }) type)))
     | .free g => pure (behind a (.op at_ { form := g } []))
     | .component g _ => match a with
       | some a => pure (.op at_ { form := g } [a])

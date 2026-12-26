@@ -216,6 +216,8 @@ inductive Initial where
   | ready
   /-- The owner supplies an implicit value body. Other files need only the field type. -/
   | default
+  /-- A folded container, initialized once before the class's static variables. -/
+  | constant (value : Exp)
 
 structure Member where
   decl  : DeclId
@@ -223,7 +225,7 @@ structure Member where
   type  : Ty
   getter : Option Through := none
   setter : Option Through := none
-  /-- Where its first value comes from. Both explicit and implicit values use `Role.init`. -/
+  /-- Variable initializers use `Role.init`. Constants supply their folded value directly. -/
   first : Initial
   /-- The class that declares it asks for a value (`Check.asks`): its slot has to be full when an object is handed over (§5.1.2
   point 2). A class below can ask for one too (`Class.needs`). -/

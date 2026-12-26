@@ -27,19 +27,52 @@ def defaultOf (at_ : Out.Place) (t : Ty) : Option Exp :=
   | .option u => some (.op at_ { form := (.row Check.makeNone .nil : Check.Form [] (.option u)) } [])
   | t => (Check.Builtin.emptyOf (Γ := []) t).map fun f => .op at_ { wants := [], gives := t, form := f } []
 
-/-- A constant owns a read-only container graph, even if another name is used
-to reach an inner array or dictionary (§3.6.3 point 1). -/
-def frozen (at_ : Out.Place) (e : Exp) : Exp :=
-  if containsContainer e.type then
-    let op : Check.Form [e.type] e.type := Check.Builtin.of1 (Check.Library.value_freeze e.type) (.arg 0)
-    .op at_ { form := op } [e]
-  else e
+/-- A container constant must have a representation for every element,
+including the element type of an empty literal. Packed arrays cannot use
+the read-only storage of an Array (§4.4.4 point 2). -/
+def constantData : Ty → Bool
+  | .array t => constantData t
+  | .dict k v => scalar k && constantData v
+  | t => scalar t
 where
-  containsContainer : Ty → Bool
-    | .array _ | .dict .. | .variant | .builtin .bareArray | .builtin .bareDict => true
-    | .option t => containsContainer t
-    | .result a b => containsContainer a || containsContainer b
-    | _ => false
+  scalar (t : Ty) : Bool :=
+    t matches .builtin .int | .builtin .bool | .builtin .float | .builtin .string | .builtin .stringName | .builtin .nodePath
+
+mutual
+
+/-- A wrapper or a conversion to Variant can hide the container from the
+declared type. Re-evaluating such an initializer would lose its protection. -/
+def holdsContainer : ConstVal → Bool
+  | .array .. | .dict .. => true
+  | .parts b _ | .value b => b.elem?.isSome
+  | .some v | .ok v | .err v => holdsContainer v
+  | .fields _ vs => fieldsHoldContainer vs
+  | _ => false
+
+def fieldsHoldContainer : List ConstVal → Bool
+  | [] => false
+  | v :: vs => holdsContainer v || fieldsHoldContainer vs
+
+end
+
+/-- Build from the folded value. Evaluating the initializer again could
+start another class at a constant reference (§3.6.3). A packed constant
+has its own storage from which each read makes a copy (§4.4.4). -/
+def frozenContainer? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
+  if let (.builtin b, .parts p vs) := (t, v) then
+    let e ← b.elem?
+    guard (p == b && constantData (.builtin e))
+    let xs ← Check.Builtin.Host.makeAll (Γ := [.builtin b]) (.builtin e) vs
+    let ready : Check.Form [] (.builtin b) := Check.Builtin.newPacked b e (← xs.mapM (·.as (.builtin e)))
+    return .op at_ { form := ready } []
+  let ready := Check.Builtin.of1 (Check.Library.value_freeze t) (← material t v)
+  return .op at_ { form := ready } []
+where
+  material : (u : Ty) → ConstVal → Option (Check.Form [] u)
+    | .option u, .some w => do return Check.Builtin.of1 Check.makeSome (← material u w)
+    | u, w => do
+      guard ((u matches .array _ | .dict ..) && constantData u)
+      (← Check.Builtin.Host.make u w).as u
 
 /-- A place as the program names it. -/
 def locOf (v : DeclView) (p : Out.Place) : CoreK.Loc :=

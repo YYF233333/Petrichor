@@ -146,6 +146,15 @@ def memberOf (v : DeclView) (asked : List DeclId) (d : DeclId) (e : Decl) (n : N
     required := asked.contains d
     reflect := isMarked v e "reflect" || isExported v e }
 
+/-- An unsupported constant may still fold into a scalar. Its runtime read,
+if any, reports the missing representation at the use. -/
+def storedConstant? (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Option Member := do
+  guard (e.kind == .const)
+  let some t := v.item (.type d .value) | none
+  let .value value := v.item (.const d) | none
+  let init ← frozenContainer? (declPlace v d) t.ty value
+  return { decl := d, name := v.text n, type := t.ty, first := .constant init, required := false, reflect := false }
+
 /-- The function `d` of the class `c`, or of the interface `c`, below the scripts' classes `above`. -/
 def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (above : List DeclId) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Func := do
   let some s := v.sigView? d |
@@ -175,6 +184,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
   let (ofItself, whyItself) := parted (ofClass.map fun (k, _, _) => return (k, ← Check.asks v bodies d k))
   let (members, whyMembers) := parted (vars.map fun (k, e, n) => memberOf v asked k e n)
   let (statics, whyStatics) := parted (ofClass.map fun (k, e, n) => memberOf v ((ofItself.filter (·.2)).map (·.1)) k e n)
+  let constants := if isIface then [] else named.filterMap fun (k, e, n) => storedConstant? v k e n
   let needs := asked.filterMap fun k => do
     let e ← v.decl? k
     let owner ← e.parent
@@ -194,7 +204,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     decl := d, name, path, outer := homeOf v d, display := v.shownDecl none d []
     parent, counts, initializer, startup, isAbstract := isMarked v m.decl "abstract"
     implements := if isIface then (v.item (.iface d)).says.parents.map (·.iface) else (v.item (.cls d)).says.implements.map (·.iface)
-    members, statics, needs, funcs, asks, fills := [], properties
+    members, statics := constants ++ statics, needs, funcs, asks, fills := [], properties
     surface := surfaceOf v made m (needs.map Sym.text ++ (members.filter (·.required)).map (·.name)) }, unshown,
     whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whyInit)
 
