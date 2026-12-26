@@ -104,7 +104,6 @@ resource.load
 scene.instantiate
 scene.pack
 variant.accept
-rt.print_debug
 rt.print_stack
 rt.stack
 rt.break

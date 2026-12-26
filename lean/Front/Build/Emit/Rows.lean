@@ -38,7 +38,7 @@ def later : Thunk (List String) := .mk fun _ =>
 end
 
 #guard library.get.isOk
-#guard later.get.contains "rt.print_debug" && !later.get.contains "rt.print"
+#guard later.get.contains "rt.print_stack" && !later.get.contains "rt.print"
 
 structure Cx where
   checked : Check.Program.Checked

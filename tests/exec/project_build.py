@@ -421,6 +421,9 @@ def pressure():
         # exposes a name and the parameters to the host (§6.3.1, §6.3.2).
         "hud": Program(folder("hud"), [], ["hud 6 shield", "self 6 shield", "true false", "value true source true",
             "hud 9 potion", "self 9 potion", "revived"], engine=True),
+        # print_debug evaluates the arguments once, from left to right, and names the call
+        # (6b1d992, modules/gdscript/gdscript_utility_functions.cpp:350-363).
+        "debug_print": Program(folder("debug_print"), ["damage.pet"], ["hp 10 -> 7", "At: res://damage.pet:10:take_damage()"]),
         # The connection matches the method but can never return its result (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],
             ["true", "1", "true", "3", "false"], engine=True),

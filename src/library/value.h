@@ -143,9 +143,9 @@ struct OptionOut {
 };
 
 struct SiteRef {
-	Slot index;
+	Slot value;
 	explicit SiteRef(const Slot *p_at) :
-			index(*p_at) {}
+			value(*p_at) {}
 };
 
 struct Lent {
