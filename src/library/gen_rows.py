@@ -242,18 +242,17 @@ class Function:
             else:
                 body = f"	{self.give(call) if value else call + ';'}\n	return {self.normal};\n"
             return f"uint32_t ask_{self.name}(exec::Thread &, void *c, const Slot *a, Slot *r) {{\n{start}{body}}}\n"
-        # A storage: the content, then 1, or 0 for Empty.
-        width = "s.after(1)" if not value else "1" if self.gives[0] in SCALARS else "s.after(1)"
+        # The host returns presence independently of the content.
         if self.empty and value:
-            body = f"	const auto found = {call};\n	r[{width}] = found.has_value();\n	if (found) {{\n		{self.give('*found')}\n	}}\n"
+            body = f"\tconst auto found = {call};\n\tif (found) {{\n\t\t{self.give('*found')}\n\t}}\n\treturn found.has_value();\n"
         elif self.empty:
-            body = f"	r[{width}] = {call};\n"
+            body = f"\treturn {call};\n"
         else:
-            body = f"	{self.give(call) if value else call + ';'}\n	r[{width}] = 1;\n"
-        out = f"void load_{self.name}(exec::Thread &, void *c, const Slot *a, Slot *r) {{\n{start}{body}}}\n"
+            body = f"\t{self.give(call) if value else call + ';'}\n\treturn true;\n"
+        out = f"bool load_{self.name}(exec::Thread &, void *c, const Slot *a, Slot *r) {{\n{start}{body}}}\n"
         if self.writes:
             keys = call[len(f"rows::{self.name}("):-len(", r)")] if self.results() else call[len(f"rows::{self.name}("):-1]
-            out += f"void swap_{self.name}(exec::Thread &, void *c, const Slot *a, const Slot *n, Slot *r) {{\n{start}	r[{width}] = rows::{self.name}_swap({keys}, n, r);\n}}\n"
+            out += f"bool swap_{self.name}(exec::Thread &, void *c, const Slot *a, const Slot *n, Slot *r) {{\n{start}\treturn rows::{self.name}_swap({keys}, n, r);\n}}\n"
         return out
 
 

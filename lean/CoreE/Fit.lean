@@ -49,7 +49,7 @@ def norm : Nat → TyId → T
   | 0, t => .id t
   | k + 1, t =>
     match p.types[t.toNat]? with
-    | some (.emptyPlus a) => .empty (norm k a)
+    | some (.sum arms true) => .empty (norm k ((TyNode.sum arms true).stored?.getD noRef))
     | some (.borrow a) => .ref (norm k a)
     | _ => .id t
 
@@ -69,7 +69,6 @@ def inst (σ : List (String × TyId)) : Nat → TyId → TyId
       match if as.isEmpty then σ.lookup n else none with
       | some a => a
       | none => if as.isEmpty then t else p.tyIdOf (.named n (as.map (inst σ k)))
-    | some (.emptyPlus a) => p.tyIdOf (.emptyPlus (inst σ k a))
     | some (.tuple as) => p.tyIdOf (.tuple (as.map (inst σ k)))
     | _ => t
 
@@ -83,7 +82,7 @@ def tags (t : TyId) : Option (List (String × List (String × TyId))) :=
     | some (.data _ ps body) =>
       let put (xs : Array (String × TyId)) := xs.toList.map fun (x, a) => (x, inst p (ps.toList.zip as.toList) 6 a)
       match p.types[body.toNat]? with
-      | some (.sum arms) => some (arms.toList.map fun (tag, xs) => (tag, put xs))
+      | some (.sum arms false) => some (arms.toList.map fun (tag, xs) => (tag, put xs))
       | some (.record xs) => some [("fields", put xs)]
       | some (.tuple xs) => some [("fields", put (xs.map (("", ·))))]
       | _ => none
@@ -91,7 +90,7 @@ def tags (t : TyId) : Option (List (String × List (String × TyId))) :=
     | some (.enum _ false cases) =>
       some ((cases.toList.filter fun (tag, n) => (cases.find? (·.2 == n)).any (·.1 == tag)).map fun (tag, _) => (tag, []))
     | _ => none
-  | some (.sum arms) => some (arms.toList.map fun (tag, xs) => (tag, xs.toList))
+  | some (.sum arms false) => some (arms.toList.map fun (tag, xs) => (tag, xs.toList))
   | some (.record xs) => some [("fields", xs.toList)]
   | some (.tuple xs) => some [("fields", (xs.toList.zipIdx).map fun (a, i) => (s!"_{i}", a))]
   | _ => none
@@ -110,10 +109,10 @@ def owns (tparams : List String) : Nat → TyId → Bool
         | some (.data ..) => ((tags p t).getD []).any fun (_, xs) => xs.any fun (_, a) => owns tparams k a
         | _ => false
     | some (.func ..) => true
-    | some (.emptyPlus a) | some (.exist _ a) => owns tparams k a
+    | some (.exist _ a) => owns tparams k a
     | some (.tuple as) => as.any (owns tparams k)
     | some (.record xs) => xs.any fun (_, a) => owns tparams k a
-    | some (.sum arms) => arms.any fun (_, xs) => xs.any fun (_, a) => owns tparams k a
+    | some (.sum arms _) => arms.any fun (_, xs) => xs.any fun (_, a) => owns tparams k a
     | _ => false
 
 def T.owns (own : TyId → Bool) : T → Bool
@@ -456,7 +455,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       let tail := if j == n then rest.toList.map fun w => ("", cx.p.tyIdOf (.named "Seg" #[w])) else []
       (s!"A{j}", ((ps.toList.take j).map (("", ·)) ++ tail).toArray)
     let ways := if opt == 0 && rest.isNone then ps.toList.map fun t => Way.take (cx.t t)
-      else [.take (.id (cx.p.tyIdOf (.sum arms.toArray)))]
+      else [.take (.id (cx.p.tyIdOf (.sum arms.toArray false)))]
     need (ways.length == args.length) s!"{what}: another number of arguments"
     need (vs.all fun v => !(v.lender matches .slot _)) s!"{what}: runs others while a slot only lends it an operand"
     let holds ← operands cx.p h what (ways.zip args)

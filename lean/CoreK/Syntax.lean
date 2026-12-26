@@ -66,20 +66,30 @@ inductive TyNode where
   where names and types agree in order. -/
   | record (fields : Array (String × TyId))
   /-- `{ Tag1(...), Tag2(x: A, ...) }`. A payload position has its field's
-  name, `""` where the declaration gives none. -/
-  | sum (arms : Array (String × Array (String × TyId)))
+  name, `""` where the declaration gives none. Only a storage result may
+  carry a loan inside a sum. The flag marks that contract, not a layout. -/
+  | sum (arms : Array (String × Array (String × TyId))) (storage : Bool)
   /-- `func(A, B =, ...C) -> R`: a function value with signature. The last
   `opt` of `params` may be left out, `rest` is the element type of a variadic
   tail, `res` is `()` for `void`. An `async func` with completion type `R` has
   `res = Task[R]`: calling it starts the task. -/
   | func (params : Array TyId) (opt : UInt32) (rest : Option TyId) (res : TyId)
-  /-- `Empty+A`, written short for `{ Empty(), Full(A) }`. -/
-  | emptyPlus (a : TyId)
   /-- `&A`. -/
   | borrow (a : TyId)
   /-- `∃X. A`. -/
   | exist (x : String) (body : TyId)
   deriving Repr, DecidableEq, Hashable, Inhabited
+
+/-- The storage protocol of §8.2.2. A sum with the same names in source
+does not thereby acquire permission to contain a borrow. -/
+def TyNode.stored (a : TyId) : TyNode :=
+  .sum #[("Empty", #[]), ("Full", #[("", a)])] true
+
+def TyNode.stored? (t : TyNode) : Option TyId := do
+  let .sum arms true := t | none
+  let (_, fs) ← arms[1]?
+  let (_, a) ← fs[0]?
+  if t == .stored a then return a else none
 
 inductive Lit where
   | int (v : Int64)

@@ -268,13 +268,16 @@ public:
 			return nullptr;
 		}
 		switch (f.kind) {
-			case ValueKind::EMPTY_PLUS:
-				return f.find(op);
 			case ValueKind::TUPLE:
 				return op == "make" ? &f.cases[0] : nullptr;
 			case ValueKind::BOOL:
 			case ValueKind::CTX:
 				return nullptr;
+			case ValueKind::SUM:
+				if (const auto *sum = p.types[x.ty].if_is<TyNode::Sum>(); sum && sum->storage) {
+					return f.find(op);
+				}
+				[[fallthrough]];
 			default:
 				return op.rfind("make.", 0) == 0 ? f.find(op.substr(5)) : nullptr;
 		}
@@ -441,8 +444,8 @@ public:
 		if (!place(e, l, next)) {
 			return false;
 		}
-		// A check loads each slot it reads, Empty+A, into slots of its own
-		// after the variables, which every check of the entry reuses.
+		// A check needs each operand and the success bit that OP_ALL
+		// reads. These temporaries are outside the variables of the entry.
 		l.reads = uint32_t(next);
 		uint64_t reads = 0;
 		for (const Block &b : e.blocks) {
@@ -951,7 +954,7 @@ public:
 				if (const Case *c = making(x)) {
 					return make(e, p_entry, x, *c);
 				}
-				if (name == "make" || name.rfind("make.", 0) == 0 || name.rfind("field.", 0) == 0 || name == "borrow" || name == "view" || image.record(x.ty).kind == ValueKind::EMPTY_PLUS) {
+				if (name == "make" || name.rfind("make.", 0) == 0 || name.rfind("field.", 0) == 0 || name == "borrow" || name == "view" || name == "Empty" || name == "Full") {
 					const TyId of = x.op.args.empty() ? x.ty : x.op.args[0];
 					return fail(LoadError::MALFORMED, s(e.name) + ": there is no " + name + " of " + image.type_text(of) + " on these operands");
 				}
@@ -987,8 +990,10 @@ public:
 				if (content == NO_FORM) {
 					return fail(LoadError::UNSUPPORTED, s(family.name) + " holds a type the executor has no form for");
 				}
-				if (!expect(e, l.width[dst], content + width::TAG, "the result of a load or swap")) {
-					return false;
+				const TyId result = l.type[dst];
+				const auto *sum = p.types[result].if_is<TyNode::Sum>();
+				if (!sum || !sum->storage || image.record(result).cases[1].parts[0].width != content) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": load or swap needs a storage result of the content width");
 				}
 				std::vector<uint32_t> ops;
 				if (!operands(e, p_entry, args, widths_of(family.locators), "a storage locator", ops)) {
@@ -997,6 +1002,7 @@ public:
 				storage_used[op.ref] = true;
 				emit({ swap ? OP_SWAP : OP_LOAD, op.ref, l.offset[dst], uint32_t(args.size()) });
 				code.insert(code.end(), ops.begin(), ops.end());
+				code.push_back(result);
 				if (swap) {
 					uint32_t slot = NO_SLOT, w = content;
 					if (st.as<Stmt::Swap>().new_ && !atom(e, p_entry, *st.as<Stmt::Swap>().new_, slot, w)) {
@@ -1224,6 +1230,7 @@ public:
 					storage_used[family] = true;
 					emit({ OP_READ, family, at, uint32_t(r.locs.size()) });
 					code.insert(code.end(), ops.begin(), ops.end());
+					code.push_back(content);
 					loaded.add(at, content, scalar(st.content));
 					tags.push_back(at + content);
 					at += content + width::TAG;

@@ -52,7 +52,7 @@ public:
 		const auto callable = [](Thread &, void *, const Slot *p_key, Slot *r_out) {
 			const BindingRef *receiver = receiver_of(p_key[0]);
 			r_out[0] = !receiver || current->classes.count(receiver->binding);
-			r_out[1] = 1;
+			return true;
 		};
 		r_fns = { callable, callable, nullptr, nullptr };
 		return p_image.str(p_image.program().storages[p_storage].name) == "rt.callable";

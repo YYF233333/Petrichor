@@ -143,7 +143,6 @@ Holding holding_of(const Type &p_type) {
 			return { copy_object, drop_object };
 		case ValueKind::TUPLE:
 		case ValueKind::SUM:
-		case ValueKind::EMPTY_PLUS:
 			return { copy_parts, drop_parts };
 		case ValueKind::ENGINE:
 			break;

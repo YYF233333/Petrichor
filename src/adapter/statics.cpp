@@ -166,19 +166,23 @@ public:
 	}
 };
 
-void load(exec::Thread &, void *p_cell, const Slot *, Slot *r_out) {
+bool load(exec::Thread &, void *p_cell, const Slot *, Slot *r_out) {
 	const Cell &cell = *static_cast<const Cell *>(p_cell);
-	std::copy(cell.slots.begin(), cell.slots.end(), r_out);
+	if (!cell.slots.back()) {
+		return false;
+	}
+	std::copy_n(cell.slots.data(), cell.type->width, r_out);
+	return true;
 }
 
-void swap(exec::Thread &, void *p_cell, const Slot *, const Slot *p_new, Slot *r_out) {
+bool swap(exec::Thread &p_thread, void *p_cell, const Slot *p_key, const Slot *p_new, Slot *r_out) {
 	Cell &cell = *static_cast<Cell *>(p_cell);
-	std::copy(cell.slots.begin(), cell.slots.end(), r_out);
-	std::fill(cell.slots.begin(), cell.slots.end(), Slot(0));
+	const bool present = load(p_thread, p_cell, p_key, r_out);
 	if (p_new) {
 		std::copy_n(p_new, cell.type->width, cell.slots.begin());
-		cell.slots.back() = 1;
 	}
+	cell.slots.back() = p_new != nullptr;
+	return present;
 }
 
 // Sets the class up unless that has been done, or is being done by this

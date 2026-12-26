@@ -33,9 +33,8 @@ def subst (σ : List (String × TyId)) : Nat → TyId → StateM Table TyId
       if as.isEmpty then return (σ.lookup n).getD t else intern (.named n (← as.mapM go))
     | some (.tuple as) => intern (.tuple (← as.mapM go))
     | some (.record fs) => intern (.record (← fs.mapM fun (x, a) => return (x, ← go a)))
-    | some (.sum arms) => intern (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))))
+    | some (.sum arms st) => intern (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))) st)
     | some (.func as o rest r) => intern (.func (← as.mapM go) o (← rest.mapM go) (← go r))
-    | some (.emptyPlus a) => intern (.emptyPlus (← go a))
     | some (.borrow a) => intern (.borrow (← go a))
     | some (.exist x a) => intern (.exist x (← go a))
 
@@ -48,7 +47,7 @@ def parts (p : Program) (n : String) (args : Array TyId) : StateM Table Unit := 
         let types : List TyId := match (← get)[body.toNat]? with
           | some (.record fs) => fs.toList.map (·.2)
           | some (.tuple as) => as.toList
-          | some (.sum arms) => arms.toList.flatMap (·.2.toList.map (·.2))
+          | some (.sum arms false) => arms.toList.flatMap (·.2.toList.map (·.2))
           | _ => []
         for t in types do discard <| subst (ps.toList.zip args.toList) (← get).size t
 
@@ -78,8 +77,8 @@ def EProgram.complete (p : EProgram) : EProgram :=
     for n in ["int", "bool", "Fault", "Reason", "Site"] do discard <| Types.intern (.named n #[])
     for st in p.sigma.storages do
       -- What a slot gives up, and what it is read as (`loadTy`).
-      discard <| Types.intern (.emptyPlus st.content)
-      if p.sigma.owns st.content then discard <| Types.intern (.emptyPlus (← Types.intern (.borrow st.content)))
+      discard <| Types.intern (.stored st.content)
+      if p.sigma.owns st.content then discard <| Types.intern (.stored (← Types.intern (.borrow st.content)))
     -- The stop self-check reads plan(t) with t: &Task (`planned`).
     if p.sigma.storages.any (·.name == "rt.task_plan") then
       discard <| Types.intern (.borrow (← Types.intern (.named "Task" #[])))

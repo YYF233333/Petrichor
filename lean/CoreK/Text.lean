@@ -290,7 +290,7 @@ private def parseTyAtomWith (child : P TyId) : P TyId := do
     let arms ← listOf "{" "}" do
       let tag ← ident
       return (tag, ← listOf "(" ")" (parseField child))
-    intern (.sum arms)
+    intern (.sum arms false)
   | t, _ => P.fail s!"expected a type, found {t.show}"
 
 private def parsePostWith (child : P TyId) : P TyId := do
@@ -308,7 +308,7 @@ where
     match ← peek, ← peekAt 1 with
     | .ident "Empty", .sym "+" =>
       advance; advance
-      intern (.emptyPlus (← go fuel))
+      intern (.stored (← go fuel))
     | .sym "&", _ => advance; intern (.borrow (← go fuel))
     | .sym "%", _ =>
       advance
@@ -515,7 +515,7 @@ def parseStmt : P Stmt := do
     return .load dst ty op (← listOf "(" ")" parseAtom)
   | "swap" =>
     let s ← get
-    unless s.types[ty.toNat]? matches some (.emptyPlus _) do
+    unless (s.types[ty.toNat]?.bind TyNode.stored?).isSome do
       P.fail "the result of swap is declared Empty+A"
     let op ← parseOpRef
     let (args, new) ← parseSwapArgs

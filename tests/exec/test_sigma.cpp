@@ -70,7 +70,7 @@ public:
 		return exec::check_sigma(p_image, Facts(), r_error);
 	}
 	bool bind_storage(const Image &, uint32_t, const Types &, StorageFns &r_fns, std::string &) override {
-		r_fns = { [](Thread &, void *, const Slot *, Slot *) {}, [](Thread &, void *, const Slot *, Slot *) {}, [](Thread &, void *, const Slot *, const Slot *, Slot *) {}, nullptr };
+		r_fns = { [](Thread &, void *, const Slot *, Slot *) { return false; }, [](Thread &, void *, const Slot *, Slot *) { return false; }, [](Thread &, void *, const Slot *, const Slot *, Slot *) { return false; }, nullptr };
 		return true;
 	}
 	bool bind_request(const Image &, uint32_t, const Types &, RequestFn &r_fn, std::string &) override {

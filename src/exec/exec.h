@@ -59,15 +59,14 @@ struct Raised {
 	std::string message;
 };
 
-// A storage family as a host gives it. `load` writes the slot's content as
-// Empty+A to `r_out`; `swap` writes the old content there and stores `p_new`
-// (A's slots) or Empty when it is null. `read` is a check's read: what `load`
-// writes, but no load statement ran, which a host that records the loads of a
-// run as Lean's trace does (CoreK.execStmt) must not record.
+// A successful read writes just the content. The return value says whether
+// it was present. swap takes the old content out and stores p_new (or clears
+// the cell for null). read is a check's load, omitted from the program trace.
+// Only the executor knows how the resulting sum is laid out in the frame.
 struct StorageFns {
-	void (*load)(Thread &p_thread, void *p_context, const Slot *p_locators, Slot *r_out);
-	void (*read)(Thread &p_thread, void *p_context, const Slot *p_locators, Slot *r_out);
-	void (*swap)(Thread &p_thread, void *p_context, const Slot *p_locators, const Slot *p_new, Slot *r_out);
+	bool (*load)(Thread &p_thread, void *p_context, const Slot *p_locators, Slot *r_out);
+	bool (*read)(Thread &p_thread, void *p_context, const Slot *p_locators, Slot *r_out);
+	bool (*swap)(Thread &p_thread, void *p_context, const Slot *p_locators, const Slot *p_new, Slot *r_out);
 	void *context;
 };
 
@@ -189,7 +188,7 @@ public:
 	// The name of a row with its type arguments: `array.at[Item]`.
 	std::string row_text(k::Str p_name, const std::vector<k::TyId> &p_types) const;
 	std::string request_text(uint32_t p_request) const;
-	// The kind of the type; the A of Ticket[A] and Empty+A in `r_inner`.
+	// The kind of the type; the A of Ticket[A] in `r_inner`.
 	ValueKind kind(k::TyId p_type, k::TyId &r_inner) const;
 	// The program's own entry of the name, or -1.
 	int32_t find_entry(const std::string &p_name) const;

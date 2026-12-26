@@ -64,9 +64,9 @@ public:
 
 	bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &p_types, StorageFns &r_fns, std::string &) override {
 		note(p_image, p_image.program().storages[p_storage].name, p_types);
-		const auto load = [](Thread &, void *p_width, const Slot *, Slot *r_out) { std::fill_n(r_out, uintptr_t(p_width) + 1, 0); };
-		const auto swap = [](Thread &, void *p_width, const Slot *, const Slot *, Slot *r_out) { std::fill_n(r_out, uintptr_t(p_width) + 1, 0); };
-		r_fns = { load, load, swap, reinterpret_cast<void *>(uintptr_t(p_types[0]->width)) };
+		const auto load = [](Thread &, void *, const Slot *, Slot *) { return false; };
+		const auto swap = [](Thread &, void *, const Slot *, const Slot *, Slot *) { return false; };
+		r_fns = { load, load, swap, nullptr };
 		return true;
 	}
 

@@ -150,9 +150,8 @@ def copyTypeWith (library : CoreK.Program) (ν : Names) : (fuel : Nat) → CoreK
         type (.named n (← as.mapM go))
     | some (.tuple as) => type (.tuple (← as.mapM go))
     | some (.record fs) => type (.record (← fs.mapM fun (x, a) => return (x, ← go a)))
-    | some (.sum arms) => type (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))))
+    | some (.sum arms st) => type (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))) st)
     | some (.func as o rest r) => type (.func (← as.mapM go) o (← rest.mapM go) (← go r))
-    | some (.emptyPlus a) => type (.emptyPlus (← go a))
     | some (.borrow a) => type (.borrow (← go a))
     | some (.exist x a) => type (.exist x (← go a))
 
@@ -536,7 +535,7 @@ def argsOf (d : DeclId) : M (Option CoreK.TyId) := do
   if least == params.length then return none
   let ts ← params.mapM coreType
   let arms := ((List.range (params.length + 1)).drop least).map fun j => (s!"A{j}", ((ts.take j).map ("", ·)).toArray)
-  let t ← type (.sum arms.toArray)
+  let t ← type (.sum arms.toArray false)
   if (← get).sigma.owns t then letsGo t
   return some t
 

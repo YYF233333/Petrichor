@@ -30,8 +30,8 @@ struct Bound {
 
 using PrimCall = void (*)(void *p_context, const void *const *p_args, void *r_result);
 using AskCall = uint32_t (*)(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload);
-using LoadCall = void (*)(exec::Thread &p_thread, void *p_context, const Slot *p_locators, Slot *r_out);
-using SwapCall = void (*)(exec::Thread &p_thread, void *p_context, const Slot *p_locators, const Slot *p_new, Slot *r_out);
+using LoadCall = bool (*)(exec::Thread &p_thread, void *p_context, const Slot *p_locators, Slot *r_out);
+using SwapCall = bool (*)(exec::Thread &p_thread, void *p_context, const Slot *p_locators, const Slot *p_new, Slot *r_out);
 
 // A row of src/ops/library.e.
 struct Entry {

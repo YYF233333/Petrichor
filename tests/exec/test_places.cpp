@@ -28,7 +28,7 @@ public:
 	TroubleHost() { current = this; }
 
 	bool bind_storage(const Image &, uint32_t, const Types &, StorageFns &r_fns, std::string &) override {
-		const auto live = [](Thread &, void *, const Slot *, Slot *r_out) { r_out[0] = r_out[1] = 1; };
+		const auto live = [](Thread &, void *, const Slot *, Slot *r_out) { r_out[0] = 1; return true; };
 		r_fns = { live, live, nullptr, nullptr };
 		return true;
 	}

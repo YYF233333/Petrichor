@@ -39,27 +39,31 @@ class ObjectHost : public Host {
 		return found->second.members.data() + p_site.offset;
 	}
 
-	static void load(Thread &, void *p_site, const Slot *p_reference, Slot *r_out) {
+	static bool load(Thread &, void *p_site, const Slot *p_reference, Slot *r_out) {
 		const Site &site = *static_cast<const Site *>(p_site);
 		if (site.host->on_load) {
 			site.host->on_load();
 		}
-		std::copy_n(cell(site, p_reference), site.width + 1, r_out);
+		const Slot *at = cell(site, p_reference);
+		std::copy_n(at, site.width, r_out);
+		return at[site.width] != 0;
 	}
 
-	static void swap(Thread &, void *p_site, const Slot *p_reference, const Slot *p_new, Slot *r_out) {
+	static bool swap(Thread &, void *p_site, const Slot *p_reference, const Slot *p_new, Slot *r_out) {
 		const Site &site = *static_cast<const Site *>(p_site);
 		Slot *at = cell(site, p_reference);
-		std::copy_n(at, site.width + 1, r_out);
+		const bool present = at[site.width];
+		std::copy_n(at, site.width, r_out);
 		if (p_new) {
 			std::copy_n(p_new, site.width, at);
 		}
 		at[site.width] = p_new != nullptr;
+		return present;
 	}
 
-	static void live(Thread &, void *, const Slot *p_reference, Slot *r_out) {
+	static bool live(Thread &, void *, const Slot *p_reference, Slot *r_out) {
 		r_out[0] = current->objects.count(p_reference[1]);
-		r_out[1] = 1;
+		return true;
 	}
 
 public:

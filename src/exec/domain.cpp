@@ -753,7 +753,7 @@ class Linker {
 	static bool takes_arguments(const Image &p_image, const std::vector<TyId> &p_inputs) {
 		const TyNode::Sum *all = nullptr;
 		for (size_t i = 2; i < p_inputs.size(); i++) {
-			if (const TyNode::Sum *sum = p_image.program().types[p_inputs[i]].if_is<TyNode::Sum>()) {
+			if (const TyNode::Sum *sum = p_image.program().types[p_inputs[i]].if_is<TyNode::Sum>(); sum && !sum->storage) {
 				all = sum;
 			}
 		}

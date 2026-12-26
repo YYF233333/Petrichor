@@ -369,50 +369,49 @@ public:
 		return k;
 	}
 
-	// The content of a slot as Empty+A.
-	void read(const Key &p_key, uint32_t p_width, Slot *r_out) const {
+	bool read(const Key &p_key, Slot *r_out) const {
 		auto it = store.find(p_key);
 		if (it == store.end()) {
-			std::fill(r_out, r_out + p_width + 1, Slot(0));
-		} else {
-			std::copy(it->second.begin(), it->second.end(), r_out);
-			r_out[p_width] = 1;
+			return false;
 		}
+		std::copy(it->second.begin(), it->second.end(), r_out);
+		return true;
 	}
 
-	std::string show_old(const Storage &p_storage, const Slot *p_old) const {
-		const uint32_t w = image->width(p_storage.content);
-		return p_old[w] ? "Full(" + show(image->record(p_storage.content), p_old) + ")" : "Empty";
+	std::string show_old(const Storage &p_storage, bool p_present, const Slot *p_old) const {
+		return p_present ? "Full(" + show(image->record(p_storage.content), p_old) + ")" : "Empty";
 	}
 
-	static void load(Thread &p_thread, void *p_context, const Slot *p_key, Slot *r_out) {
-		read_slot(p_thread, p_context, p_key, r_out);
+	static bool load(Thread &p_thread, void *p_context, const Slot *p_key, Slot *r_out) {
+		const bool present = read_slot(p_thread, p_context, p_key, r_out);
 		const Binding &b = *static_cast<Binding *>(p_context);
 		ScriptHost &h = *b.host;
 		const Storage &st = h.storage(b.index);
-		h.events.push_back("load " + h.image->row_text(st.name, st.targs) + "[" + h.show_key(st, p_key) + "]=" + h.show_old(st, r_out));
+		h.events.push_back("load " + h.image->row_text(st.name, st.targs) + "[" + h.show_key(st, p_key) + "]=" + h.show_old(st, present, r_out));
+		return present;
 	}
 
 	// A check's read, which Lean's trace does not record.
-	static void read_slot(Thread &, void *p_context, const Slot *p_key, Slot *r_out) {
+	static bool read_slot(Thread &, void *p_context, const Slot *p_key, Slot *r_out) {
 		const Binding &b = *static_cast<Binding *>(p_context);
 		ScriptHost &h = *b.host;
-		h.read(h.key(b.index, p_key), h.image->width(h.storage(b.index).content), r_out);
+		return h.read(h.key(b.index, p_key), r_out);
 	}
 
-	static void swap(Thread &, void *p_context, const Slot *p_key, const Slot *p_new, Slot *r_out) {
+	static bool swap(Thread &, void *p_context, const Slot *p_key, const Slot *p_new, Slot *r_out) {
 		const Binding &b = *static_cast<Binding *>(p_context);
 		ScriptHost &h = *b.host;
 		const Storage &st = h.storage(b.index);
 		const uint32_t w = h.image->width(st.content);
 		const Key k = h.key(b.index, p_key);
-		h.read(k, w, r_out);
-		h.events.push_back("swap " + h.image->row_text(st.name, st.targs) + "[" + h.show_key(st, p_key) + "]:" + (p_new ? show(h.image->record(st.content), p_new) : "Empty") + "<-" + h.show_old(st, r_out));
+		const bool present = h.read(k, r_out);
+		h.events.push_back("swap " + h.image->row_text(st.name, st.targs) + "[" + h.show_key(st, p_key) + "]:" + (p_new ? show(h.image->record(st.content), p_new) : "Empty") + "<-" + h.show_old(st, present, r_out));
 		if (p_new) {
 			h.store[k] = std::vector<Slot>(p_new, p_new + w);
 		} else {
 			h.store.erase(k);
 		}
+		return present;
 	}
 
 	// `S[K,...]=V`, into a store.

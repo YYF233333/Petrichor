@@ -24,9 +24,9 @@
 //   MOVE     dst src width
 //   MAKE     dst n (src width)*n           the pieces of a value one after another
 //   ALL      dst n slot*n                  dst and every slot true: a check's reads
-//   LOAD     storage dst n (slot width)*n
-//   READ     storage dst n (slot width)*n  a check's read: LOAD through StorageFns::read
-//   SWAP     storage dst n (slot width)*n new  new: a slot, or NO_SLOT for Empty
+//   LOAD     storage dst n (slot width)*n result_type
+//   READ     storage dst n (slot width)*n content_width  a check reads content and success
+//   SWAP     storage dst n (slot width)*n result_type new  new: a slot, or NO_SLOT for Empty
 //   CALL     entry ok fault stop site n (src dst width)*n
 //            ok, fault and stop are offsets from the CALL to its arms, or 0:
 //            a stop that meets 0 leaves the run STUCK

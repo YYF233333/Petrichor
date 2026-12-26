@@ -96,7 +96,7 @@ struct Printer {
 				// What a function or a prefix ends with would take the `?` for itself.
 				const TyId item = n.args[0];
 				const int kind = item < types.size() ? types[item].kind() : TyNode::NAMED;
-				const bool open = kind == TyNode::FUNC || kind == TyNode::EMPTY_PLUS || kind == TyNode::BORROW || kind == TyNode::EXIST;
+				const bool open = kind == TyNode::FUNC || (kind == TyNode::SUM && types[item].as<TyNode::Sum>().storage) || kind == TyNode::BORROW || kind == TyNode::EXIST;
 				return open ? "(" + ty(item) + ")?" : ty(item) + "?";
 			}
 			case TyNode::TUPLE:
@@ -105,6 +105,9 @@ struct Printer {
 				return "(" + fields(node.as<TyNode::Record>().fields) + ")";
 			case TyNode::SUM: {
 				const TyNode::Sum &sum = node.as<TyNode::Sum>();
+				if (sum.storage && sum.arms.size() == 2 && sum.arms[1].second.size() == 1) {
+					return "Empty+" + ty(sum.arms[1].second.front().second);
+				}
 				if (sum.arms.empty()) {
 					return "{ }";
 				}
@@ -119,8 +122,6 @@ struct Printer {
 				out += f.rest ? (f.params.empty() ? "..." : ", ...") + ty(*f.rest) : "";
 				return out + ") -> " + ty(f.res);
 			}
-			case TyNode::EMPTY_PLUS:
-				return "Empty+" + ty(node.as<TyNode::EmptyPlus>().a);
 			case TyNode::BORROW:
 				return "&" + ty(node.as<TyNode::Borrow>().a);
 			case TyNode::EXIST:

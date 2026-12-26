@@ -33,7 +33,6 @@ enum class ValueKind {
 	ENGINE, // A value of the engine's own, as ptrcall has it; `engine` says which.
 	ARRAY, // Array[T]: its slot is the engine's Array.
 	DICTIONARY, // Dictionary[K, V], alike.
-	EMPTY_PLUS,
 	TUPLE, // A product: a tuple, a record or a struct.
 	SUM, // An enum with payloads, including Option, Result and Settled.
 	ENUM, // A closed enum, by its number.

@@ -72,13 +72,11 @@ bool same(const TyNode &a, const TyNode &b) {
 		case TyNode::RECORD:
 			return a.as<TyNode::Record>().fields == b.as<TyNode::Record>().fields;
 		case TyNode::SUM:
-			return a.as<TyNode::Sum>().arms == b.as<TyNode::Sum>().arms;
+			return a.as<TyNode::Sum>().storage == b.as<TyNode::Sum>().storage && a.as<TyNode::Sum>().arms == b.as<TyNode::Sum>().arms;
 		case TyNode::FUNC: {
 			const TyNode::Func &f = a.as<TyNode::Func>(), &g = b.as<TyNode::Func>();
 			return f.params == g.params && f.opt == g.opt && f.rest == g.rest && f.res == g.res;
 		}
-		case TyNode::EMPTY_PLUS:
-			return a.as<TyNode::EmptyPlus>().a == b.as<TyNode::EmptyPlus>().a;
 		case TyNode::BORROW:
 			return a.as<TyNode::Borrow>().a == b.as<TyNode::Borrow>().a;
 		case TyNode::EXIST:
@@ -118,9 +116,6 @@ void each_child(TyNode &n, F f) {
 			f(g.res);
 			break;
 		}
-		case TyNode::EMPTY_PLUS:
-			f(std::get<TyNode::EmptyPlus>(n.v).a);
-			break;
 		case TyNode::BORROW:
 			f(std::get<TyNode::Borrow>(n.v).a);
 			break;
@@ -365,11 +360,6 @@ public:
 				}
 				return f;
 			}
-			case TyNode::EMPTY_PLUS:
-				f.kind = ValueKind::EMPTY_PLUS;
-				f.inner = n.as<TyNode::EmptyPlus>().a;
-				f.cases = { { "Empty", 0, {} }, { "Full", 1, { { "", f.inner, 0, 0 } } } };
-				return f;
 			case TyNode::TUPLE: {
 				f.kind = ValueKind::TUPLE;
 				f.cases = { { "fields", 0, {} } };
@@ -516,7 +506,6 @@ public:
 			case ValueKind::SUM:
 				break;
 			default:
-				// Empty+A also crosses the load/swap ABI with a presence slot.
 				return;
 		}
 		// A separate tag provides its own unused range to an enclosing sum.
@@ -827,6 +816,14 @@ bool make_forms(const Artifact &p_source, uint32_t p_domain, TypeRecords &p_reco
 	const std::vector<TyNode> &types = p_source.program.types;
 	for (TyId t = 0; t < types.size(); t++) {
 		TyNode node = types[t];
+		if (const auto *sum = node.if_is<TyNode::Sum>(); sum && sum->storage) {
+			const auto &arms = sum->arms;
+			if (arms.size() != 2 || !arms[0].second.empty() || arms[1].second.size() != 1 ||
+					p_source.str(arms[0].first) != "Empty" || p_source.str(arms[1].first) != "Full" || !p_source.str(arms[1].second[0].first).empty()) {
+				r_error = "a storage result must be Empty or Full of one value";
+				return false;
+			}
+		}
 		TyId late = NO_TYPE;
 		each_child(node, [&](TyId &c) { late = c >= t ? c : late; });
 		if (late != NO_TYPE) {

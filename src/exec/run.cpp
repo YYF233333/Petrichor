@@ -294,14 +294,27 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		for (uint32_t i = 0, at = 0; i < n; at += pc[5 + 2 * i], i++) {
 			copy(key + at, fp + pc[4 + 2 * i], pc[5 + 2 * i]);
 		}
+		Slot *out = fp + pc[2];
+		const uint32_t layout = pc[4 + 2 * n];
+		bool present;
 		if (swap) {
-			const uint32_t value = pc[4 + 2 * n];
-			fns.swap(t, fns.context, key, value == NO_SLOT ? nullptr : fp + value, fp + pc[2]);
+			const uint32_t value = pc[5 + 2 * n];
+			present = fns.swap(t, fns.context, key, value == NO_SLOT ? nullptr : fp + value, out);
 		} else {
-			(pc[0] == OP_LOAD ? fns.load : fns.read)(t, fns.context, key, fp + pc[2]);
+			present = (pc[0] == OP_LOAD ? fns.load : fns.read)(t, fns.context, key, out);
+		}
+		if (pc[0] == OP_READ) {
+			// A check consumes a separate success bit even for compact sums.
+			if (!present) {
+				std::fill_n(out, layout, Slot(0));
+			}
+			out[layout] = present;
+		} else {
+			const TypeRecord &sum = f->image->record(layout);
+			sum.mark(sum.cases[present ? 1 : 0], out);
 		}
 		t.release(mark);
-		pc += 4 + 2 * n + swap;
+		pc += 5 + 2 * n + swap;
 		NEXT();
 	}
 	OP(CALL) {
@@ -539,13 +552,10 @@ bool Image::call_pres_hold(Thread &p_thread) const {
 				values[i] = leaf.value;
 				continue;
 			}
-			Slot read[2]; // One slot of content, and its tag.
 			const StorageFns &fns = storages[leaf.storage];
-			fns.read(p_thread, fns.context, leaf.locators.data(), read);
-			if (!read[1]) {
+			if (!fns.read(p_thread, fns.context, leaf.locators.data(), &values[i])) {
 				return false;
 			}
-			values[i] = read[0];
 		}
 		if (!(pre.prim ? pre.prim(values) : values[0])) {
 			return false;

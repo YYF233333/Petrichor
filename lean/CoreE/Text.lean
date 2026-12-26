@@ -41,8 +41,8 @@ def opWords : List String :=
 def parseOp (sig : CoreK.Program) : P Op := do
   let n ← ident
   match n with
-  | "Full" => return .full (← intern (.emptyPlus (← inBrackets)))
-  | "Empty" => return .empty (← intern (.emptyPlus (← inBrackets)))
+  | "Full" => return .full (← intern (.stored (← inBrackets)))
+  | "Empty" => return .empty (← intern (.stored (← inBrackets)))
   | "load" => return .load (← storage)
   | "swapIn" => return .swapIn (← storage)
   | "swapOut" => return .swapOut (← storage)
@@ -296,8 +296,8 @@ def showOp : Op → String
   | .value => "value"
 where
   showInner (t : TyId) : String :=
-    match p.sigma.types[t.toNat]? with
-    | some (.emptyPlus a) => showTy p.sigma.types a
+    match p.sigma.types[t.toNat]?.bind TyNode.stored? with
+    | some a => showTy p.sigma.types a
     | _ => s!"?{t}"
   row (key : Option RowKey) (i : UInt32) : String :=
     (key.map fun (n, ts) => n ++ showArgs (showTy p.sigma.types) ts).getD s!"?{i}"

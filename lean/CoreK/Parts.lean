@@ -29,9 +29,8 @@ def TyNode.retype : TyNode → TyNode
   | .named n as => .named n (as.map f)
   | .tuple es => .tuple (es.map f)
   | .record fs => .record (fs.map fun (x, a) => (x, f a))
-  | .sum arms => .sum (arms.map fun (tag, fs) => (tag, fs.map fun (x, a) => (x, f a)))
+  | .sum arms st => .sum (arms.map fun (tag, fs) => (tag, fs.map fun (x, a) => (x, f a))) st
   | .func ps o rest res => .func (ps.map f) o (rest.map f) (f res)
-  | .emptyPlus a => .emptyPlus (f a)
   | .borrow a => .borrow (f a)
   | .exist x a => .exist x (f a)
 

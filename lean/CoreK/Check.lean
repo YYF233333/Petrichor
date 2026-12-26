@@ -204,9 +204,8 @@ def Program.subst (p : Program) (ps : List String) (args : List TyId) : Nat → 
       if as.isEmpty then ((ps.zip args).lookup n).getD t else p.tyIdOf (.named n (as.map go))
     | some (.tuple as) => p.tyIdOf (.tuple (as.map go))
     | some (.record fs) => p.tyIdOf (.record (fs.map fun (x, a) => (x, go a)))
-    | some (.sum arms) => p.tyIdOf (.sum (arms.map fun (tag, fs) => (tag, fs.map fun (x, a) => (x, go a))))
+    | some (.sum arms st) => p.tyIdOf (.sum (arms.map fun (tag, fs) => (tag, fs.map fun (x, a) => (x, go a))) st)
     | some (.func as o rest r) => p.tyIdOf (.func (as.map go) o (rest.map go) (go r))
-    | some (.emptyPlus a) => p.tyIdOf (.emptyPlus (go a))
     | some (.borrow a) => p.tyIdOf (.borrow (go a))
     | some (.exist x a) => p.tyIdOf (.exist x (go a))
 
@@ -252,7 +251,7 @@ def Program.declKind (p : Program) (n : String) (args : List TyId) : Kind :=
         match p.types[body.toNat]? with
         | some (.record fs) => some (.ofProd (fs.toList.map (ty ·.2)))
         | some (.tuple as) => some (.ofProd (as.toList.map ty))
-        | some (.sum arms) => some (.sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (ty ·.2))))
+        | some (.sum arms false) => some (.sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (ty ·.2))))
         | _ => none
       else none).getD .other
 
@@ -271,9 +270,9 @@ def Program.kindOf (p : Program) (t : TyId) : Kind :=
   | some (.named n args) => p.namedKind n args.toList
   | some (.tuple es) => .ofProd es.toList
   | some (.record fs) => .ofProd (fs.toList.map (·.2))
-  | some (.sum arms) => .sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (·.2)))
+  | some (.sum arms true) => .opt ((TyNode.sum arms true).stored?.getD noRef)
+  | some (.sum arms false) => .sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (·.2)))
   | some (.func ..) => .handle
-  | some (.emptyPlus a) => .opt a
   | some (.borrow a) => .ref a
   | _ => .other
 
@@ -1662,10 +1661,10 @@ def checkKeys (p : Program) : CheckM Unit := do
 /-- The types a type node is built from. -/
 def TyNode.parts : TyNode → List TyId
   | .named _ args => args.toList
-  | .emptyPlus a | .borrow a | .exist _ a => [a]
+  | .borrow a | .exist _ a => [a]
   | .tuple es => es.toList
   | .record fs => fs.toList.map (·.2)
-  | .sum arms => arms.toList.flatMap (·.2.toList.map (·.2))
+  | .sum arms _ => arms.toList.flatMap (·.2.toList.map (·.2))
   | .func ps _ rest res => ps.toList ++ rest.toList ++ [res]
 
 /-- A type that carries no holding has no part that carries one, so what a part

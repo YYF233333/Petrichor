@@ -199,29 +199,33 @@ Slot *cell_of(const MemberSite &p_site, const Slot *p_reference) {
 	return instance && instance->script->cls->extends(*p_site.cls) ? instance->members.get() + p_site.offset : nullptr;
 }
 
-void load_member(exec::Thread &, void *p_site, const Slot *p_key, Slot *r_out) {
+bool load_member(exec::Thread &, void *p_site, const Slot *p_key, Slot *r_out) {
 	const MemberSite &site = *static_cast<const MemberSite *>(p_site);
 	const Slot *cell = cell_of(site, p_key);
-	cell ? std::memcpy(r_out, cell, sizeof(Slot) * (site.width + 1)) : std::memset(r_out, 0, sizeof(Slot) * (site.width + 1));
+	if (!cell || !cell[site.width]) {
+		return false;
+	}
+	std::copy_n(cell, site.width, r_out);
+	return true;
 }
 
-void swap_member(exec::Thread &, void *p_site, const Slot *p_key, const Slot *p_new, Slot *r_out) {
+bool swap_member(exec::Thread &, void *p_site, const Slot *p_key, const Slot *p_new, Slot *r_out) {
 	const MemberSite &site = *static_cast<const MemberSite *>(p_site);
 	Slot *cell = cell_of(site, p_key);
 	if (!cell) {
-		std::memset(r_out, 0, sizeof(Slot) * (site.width + 1));
-		return;
+		return false;
 	}
-	std::memcpy(r_out, cell, sizeof(Slot) * (site.width + 1));
+	const bool present = cell[site.width];
+	if (present) {
+		std::copy_n(cell, site.width, r_out);
+	}
 	if (p_new) {
-		std::memcpy(cell, p_new, sizeof(Slot) * site.width);
-		cell[site.width] = 1;
-	} else {
-		std::memset(cell, 0, sizeof(Slot) * (site.width + 1));
+		std::copy_n(p_new, site.width, cell);
 	}
+	cell[site.width] = p_new != nullptr;
+	return present;
 }
 
-// member.script.C.s: the member s of the class, of this file or another.
 bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
 	const k::Storage &st = p_image.program().storages[p_storage];
 	const std::string name = p_image.str(st.name), prefix = "member.";
@@ -254,9 +258,10 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 	if (name == "rt.callable" && p_types.size() == 1 && p_types[0]->kind == ValueKind::FUNC) {
 		const auto callable = [](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
 			const exec::BindingRef *receiver = exec::receiver_of(p_key[0]);
-			r_out[0] = !receiver || PetInstance::bound(receiver->binding), r_out[1] = 1;
+			r_out[0] = !receiver || PetInstance::bound(receiver->binding);
+			return true;
 		};
-		r_fns = { callable, callable, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) {}, nullptr };
+		r_fns = { callable, callable, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) { return false; }, nullptr };
 		return true;
 	}
 	if (is_static_row(name) && p_types.empty()) {
@@ -270,16 +275,16 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 		return bind_member(p_image, p_storage, r_fns, r_error);
 	}
 	// Read-only: a load and a check read alike, and nothing swaps.
-	using Load = void (*)(exec::Thread &, void *, const Slot *, Slot *);
+	using Load = bool (*)(exec::Thread &, void *, const Slot *, Slot *);
 	const auto read_only = [&](Load p_load, void *p_context) {
-		r_fns = { p_load, p_load, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) {}, p_context };
+		r_fns = { p_load, p_load, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) { return false; }, p_context };
 		return true;
 	};
 	if (name == "rt.depth") {
-		return read_only([](exec::Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; }, nullptr);
+		return read_only([](exec::Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth); return true; }, nullptr);
 	}
 	if (name == "rt.object_alive") {
-		return read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = p_key[0] && gdextension_interface::object_get_instance_from_id(p_key[0]), r_out[1] = 1; }, nullptr);
+		return read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = p_key[0] && gdextension_interface::object_get_instance_from_id(p_key[0]); return true; }, nullptr);
 	}
 	// rt.binding_live.C: whether the binding that a reference of C carries
 	// still holds (spec §8.2.2).
@@ -288,13 +293,14 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 			r_error = name + " takes one reference of a bound class";
 			return false;
 		}
-		return read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = PetInstance::bound(p_key[1]) != nullptr, r_out[1] = 1; }, nullptr);
+		return read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = PetInstance::bound(p_key[1]) != nullptr; return true; }, nullptr);
 	}
 	// plan(t): Full(r) once a stop for reason r is planned.
 	if (name == "rt.task_plan") {
 		return read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
 			const TaskRecord *task = reinterpret_cast<const TaskRecord *>(uintptr_t(p_key[0]));
-			r_out[0] = task->stop_reason, r_out[1] = task->stop_planned;
+			r_out[0] = task->stop_reason;
+			return task->stop_planned;
 		},
 				nullptr);
 	}
@@ -786,7 +792,8 @@ Taken Runtime::taken(exec::EntryRef p_entry, bool p_on_object) {
 	all.before = p_on_object ? 2 : 1;
 	all.least = all.most = info.params.size() - all.before;
 	// The loader has seen that such a sum is Args[G] (exec/domain.cpp, takes_arguments).
-	if (all.most == 1 && p_entry.image->program().types[info.contract->inputs[all.before]].kind() == k::TyNode::SUM) {
+	const auto *args = all.most == 1 ? p_entry.image->program().types[info.contract->inputs[all.before]].if_is<k::TyNode::Sum>() : nullptr;
+	if (args && !args->storage) {
 		all.together = info.params[all.before];
 		all.least = all.together->cases.front().parts.size();
 		all.most = all.together->cases.back().parts.size();
