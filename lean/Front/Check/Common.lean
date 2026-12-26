@@ -333,6 +333,12 @@ def indexBare : Index (.builtin .bareArray) :=
     (of3 (Library.array_at_write .variant) (of1 asArray (.arg 0)) ·
       (of2 (Library.array_admit .variant) (of1 asArray (.arg 0)) (.arg 2)))
 
+def bareIndex : Index (.builtin .bareDict) where
+  key := .variant
+  value := .variant
+  read := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) .option (.raise "KeyMissing" (.cons (.arg 2) .nil))
+  write := some (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2))
+
 /-- `x[k]`, where the language says what it is. The engine's other values have theirs in the
 view. -/
 def index : (r : Ty) → Option (Index r)
@@ -342,10 +348,7 @@ def index : (r : Ty) → Option (Index r)
     let put : Form [.dict k v, k, v] .void := dictPut (k := k) (v := v) (.arg 0) (.arg 1) (.arg 2)
     some { key := k, value := v, read := item, write := some put }
   | .builtin .string => some { key := int, value := string, read := of2 Library.text_at (.arg 0) (.arg 1), write := none }
-  | .builtin .bareDict => some {
-      key := .variant, value := .variant
-      read := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) .option (.raise "KeyMissing" (.cons (.arg 2) .nil))
-      write := some (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) }
+  | .builtin .bareDict => some bareIndex
   | .builtin .bareArray => some indexBare
   | .builtin b => b.elem?.map (indexPacked b)
   | _ => none

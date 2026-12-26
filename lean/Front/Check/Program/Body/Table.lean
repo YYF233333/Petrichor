@@ -40,32 +40,48 @@ def getOrAdd (k v : Ty) : Form [.dict k v, k] v :=
 def commitTable (a b : Form Γ (.dict k v)) : Form Γ .void :=
   .scope (.seq (of2 (Library.dict_swap_all k v) a b) .unit)
 
+/-- A bare source uses the host key relation. It need not have a type
+that is legal as a key of a language dictionary. -/
+structure Entries (d j w : Ty) where
+  keys : Form [d] (.array j)
+  read : Form [d, j] w
+
+def typedEntries (j w : Ty) : Entries (.dict j w) j w :=
+  ⟨of1 (Library.dict_keys j w) (.arg 0), dictAt (k := j) (v := w) (.arg 0) (.arg 1)⟩
+
+def bareEntries : Entries (.builtin .bareDict) .variant .variant :=
+  ⟨rawKeys, bareIndex.read⟩
+
 /-- Read with the original key, then use the converted one for both
 lookup and insertion. Even an entry that loses a collision has to
 satisfy the destination type (§4.5.1). -/
-def merge {j w : Ty} (key : Form [j] k) (value : Form [w] v) (assign : Bool) :
-    Form [.dict k v, .dict j w, bool] .void :=
-  let d := TyN.dict k v
-  let src := TyN.dict j w
-  let i : Form [d, src, bool, d, .array j, int] int := .arg 5
-  let more := lt i (of1 (Library.array_size j) (.arg 4))
-  let original := of2 (arrayRead j) (.arg 4) i
-  let converted : Form [d, src, bool, d, .array j, int, j] k := .on (.cons (.arg 6) .nil) key
-  let item : Form [d, src, bool, d, .array j, int, j, k] v :=
-    .on (.cons (dictAt (k := j) (v := w) (.arg 1) (.arg 6)) .nil) value
-  let put : Form [d, src, bool, d, .array j, int, j, k, v] .void :=
-    dictPut (k := k) (v := v) (.arg 3) (.arg 7) (.arg 8)
-  let skip : Form [d, src, bool, d, .array j, int, j, k, v] bool :=
-    choose (.arg 2) (.bool false) (containsKey (k := k) (v := v) (.arg 3) (.arg 7))
-  let entry := Form.keep original (.keep converted (.keep item (choose skip .unit put)))
-  let start : Form [d, src, bool] d :=
+def addEntries {d src j w : Ty} (source : Entries src j w) (key : Form [j] k) (value : Form [w] v)
+    (place : Form [d, k, v, bool] .void) : Form [d, src, bool] .void :=
+  let i : Form [d, src, bool, .array j, int] int := .arg 4
+  let more := lt i (of1 (Library.array_size j) (.arg 3))
+  let original := of2 (arrayRead j) (.arg 3) i
+  let converted : Form [d, src, bool, .array j, int, j] k := .on (.cons (.arg 5) .nil) key
+  let read : Form [d, src, bool, .array j, int, j] w := .on (.cons (.arg 1) (.cons (.arg 5) .nil)) source.read
+  let entry := Form.keep original <| .on
+    (.cons (.arg 0) (.cons converted (.cons (.on (.cons read .nil) value) (.cons (.arg 2) .nil)))) place
+  .keep (.on (.cons (.arg 1) .nil) source.keys) (traverse (.int 0) more (add i (.int 1)) entry)
+
+def putEntry (k v : Ty) : Form [.dict k v, k, v, bool] .void :=
+  let skip : Form [.dict k v, k, v, bool] bool :=
+    choose (.arg 3) (.bool false) (containsKey (k := k) (v := v) (.arg 0) (.arg 1))
+  choose skip .unit (dictPut (k := k) (v := v) (.arg 0) (.arg 1) (.arg 2))
+
+def merge {src j w : Ty} (source : Entries src j w) (key : Form [j] k) (value : Form [w] v) (assign : Bool) :
+    Form [.dict k v, src, bool] .void :=
+  let start : Form [.dict k v, src, bool] (.dict k v) :=
     if assign then newDict k v [] else of1 (Library.dict_duplicate k v) (.arg 0)
   require (of1 (Library.dict_writable k v) (.arg 0)) "ReadOnly" <| .scope <|
-    .keep start <| .keep (of1 (Library.dict_keys j w) (.arg 1)) <|
-    .seq (traverse (.int 0) more (add i (.int 1)) entry) (commitTable (.arg 0) (.arg 3))
+    .keep start <| .seq (.on (.cons (.arg 3) (.cons (.arg 1) (.cons (.arg 2) .nil)))
+      (addEntries source key value (putEntry k v))) (commitTable (.arg 0) (.arg 3))
 
-def assignTable {j w : Ty} (key : Form [j] k) (value : Form [w] v) : Form [.dict k v, .dict j w] .void :=
-  if h : k = j ∧ v = w then commitTable (.arg 0) (.arg 1 (by simp [h.1, h.2]))
-  else .on (.cons (.arg 0) (.cons (.arg 1) (.cons (.bool true) .nil))) (merge key value true)
+def assignTable {src j w : Ty} (source : Entries src j w) (key : Form [j] k) (value : Form [w] v) :
+    Form [.dict k v, src] .void :=
+  if h : src = .dict k v then commitTable (.arg 0) (.arg 1 (by simp [h]))
+  else .on (.cons (.arg 0) (.cons (.arg 1) (.cons (.bool true) .nil))) (merge source key value true)
 
 end Check.Builtin.Container

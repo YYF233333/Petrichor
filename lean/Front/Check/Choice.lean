@@ -83,30 +83,67 @@ end
 
 /-! ## The choice -/
 
-/-- The candidate for the operands `ss`, where a bare container goes to a parameter that is one of
-Variants: a borrow of it is seen as that. No conversion does this (§3.1.1), so only an operation
-that says what it does with a bare one has such a parameter (`Infer.inward`). -/
+/-- The type that an operand has by itself. A conditional has that of its arms, where it is one. -/
+def alone : Shape → Option Ty
+  | .val _ t _ => some t.ty
+  | .cond _ a b => match alone a, alone b with
+    | some s, some t => if s = t then some s else none
+    | _, _ => none
+  | _ => none
+
+mutual
+
+/-- A bare operand is a view at its use, not a typed container in a
+temporary. A bare dictionary can even have keys that a typed dictionary
+cannot share with the host (§6.1.2). Local bindings keep their indices. -/
+def rebind {Γ : List Ty} {t : Ty} (Δ : List Ty) : Form Γ t → Option (Form Δ t)
+  | .arg i _ =>
+    if h : Δ[i]? = some t then some (.arg i h)
+    else if h : Δ[i]? = some (.builtin .bareArray) then
+      if g : t = .array .variant then some (g ▸ Builtin.of1 Builtin.asArray (.arg i h)) else none
+    else if h : Δ[i]? = some (.builtin .bareDict) then
+      if g : t = .dict .variant .variant then some (g ▸ Builtin.of1 Builtin.asDictionary (.arg i h)) else none
+    else none
+  | .int n => some (.int n)
+  | .float x => some (.float x)
+  | .bool b => some (.bool b)
+  | .text x k => some (.text x k)
+  | .unit => some .unit
+  | .row r es => return .row r (← rebindAll Δ es)
+  | .call f es => return .call (← rebind Δ f) (← rebindAll Δ es)
+  | .case e tags arms => return .case (← rebind Δ e) tags (← rebindArms Δ arms)
+  | .keep a b => return .keep (← rebind Δ a) (← rebind (Δ ++ [_]) b)
+  | .on es f => return .on (← rebindAll Δ es) f
+  | .scope a => return .scope (← rebind Δ a)
+  | .seq a b => return .seq (← rebind Δ a) (← rebind Δ b)
+  | .loop (state := ts) init test step done => do
+    return .loop (← rebindAll Δ init) (← rebind (Δ ++ ts) test) (← rebindAll (Δ ++ ts) step) (← rebind (Δ ++ ts) done)
+  | .number a => return .number (← rebind Δ a)
+  | .openEnum a => return .openEnum (← rebind Δ a)
+
+def rebindAll {Γ ts : List Ty} (Δ : List Ty) : Forms Γ ts → Option (Forms Δ ts)
+  | .nil => some .nil
+  | .cons x xs => return .cons (← rebind Δ x) (← rebindAll Δ xs)
+
+def rebindArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} (Δ : List Ty) :
+    FormArms Γ tags t → Option (FormArms Δ tags t)
+  | .nil => some .nil
+  | .cons (ps := ps) x xs => return .cons (← rebind (Δ ++ ps) x) (← rebindArms Δ xs)
+  | .raise k xs => return .raise k (← rebindArms Δ xs)
+  | .raiseWith (ps := ps) k e xs => return .raiseWith k (← rebind (Δ ++ ps) e) (← rebindArms Δ xs)
+
+end
+
 def Candidate.bare (k : Candidate) (ss : List Shape) : Candidate :=
   let kind : Shape × Ty → Ty
-    | (.val _ (.builtin .bareArray) _, .array .variant) => .builtin .bareArray
-    | (.val _ (.builtin .bareDict) _, .dict .variant .variant) => .builtin .bareDict
-    | (_, t) => t
+    | (s, t) => match alone s, t with
+      | some (.builtin .bareArray), .array .variant => .builtin .bareArray
+      | some (.builtin .bareDict), .dict .variant .variant => .builtin .bareDict
+      | _, _ => t
   let Γ := (ss.zip k.wants).map kind
   if Γ = k.wants then k
-  else
-    let rec all : (i : Nat) → (ts : List Ty) → Option (Forms Γ ts)
-      | _, [] => some .nil
-      | i, t :: ts => do
-        let x : Form Γ t ←
-          if h : Γ[i]? = some t then some (.arg i h)
-          else if h : Γ[i]? = some (.builtin .bareArray) then
-            if g : t = .array .variant then some (g ▸ .row Builtin.asArray (.cons (.arg i h) .nil)) else none
-          else if h : Γ[i]? = some (.builtin .bareDict) then
-            if g : t = .dict .variant .variant then some (g ▸ .row Builtin.asDictionary (.cons (.arg i h) .nil)) else none
-          else none
-        return .cons x (← all (i + 1) ts)
-    match all 0 k.wants with
-    | some es => { k with wants := Γ, form := .on es k.form }
+  else match rebind Γ k.form with
+    | some form => { k with wants := Γ, form }
     | none => k
 
 def fitsAll (Δ : Env) : List Shape → List Ty → Judge St Bool
@@ -144,14 +181,6 @@ where
 def distinct : List Candidate → List (List Ty) → List Candidate
   | [], _ => []
   | c :: cs, seen => if seen.contains c.wants then distinct cs seen else c :: distinct cs (c.wants :: seen)
-
-/-- The type that an operand has by itself. A conditional has that of its arms, where it is one. -/
-def alone : Shape → Option Ty
-  | .val _ t _ => some t.ty
-  | .cond _ a b => match alone a, alone b with
-    | some s, some t => if s = t then some s else none
-    | _, _ => none
-  | _ => none
 
 /-- One candidate for the operands `ss`, or why there is none. One that wants of each operand
 what it is, beats all others, so no question is asked for it. -/

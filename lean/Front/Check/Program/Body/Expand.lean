@@ -44,9 +44,13 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.dict k v, _], `dict.get_or_add => exactBody t (getOrAdd k v)
   | [.dict k v, _, _], `dict.get_or_put => exactBody t (getOrPut k v)
   | [.dict k v, .dict j w, .builtin .bool], `dict.merge => do
-    giving t (merge (← item? items j k) (← item? items w v) false)
+    giving t (merge (typedEntries j w) (← item? items j k) (← item? items w v) false)
   | [.dict k v, .dict j w], `dict.assign => do
-    giving t (assignTable (← item? items j k) (← item? items w v))
+    giving t (assignTable (typedEntries j w) (← item? items j k) (← item? items w v))
+  | [.dict k v, .builtin .bareDict, .builtin .bool], `dict.merge => do
+    giving t (merge bareEntries (← item? items .variant k) (← item? items .variant v) false)
+  | [.dict k v, .builtin .bareDict], `dict.assign => do
+    giving t (assignTable bareEntries (← item? items .variant k) (← item? items .variant v))
   | [.builtin .int, .builtin .int, .builtin .int], `array.range => giving t materializedRange
   | [.array u, .builtin .int, .builtin .int, .builtin .int, .builtin .bool], `array.slice => giving t (slice u)
   | [.array u, s, .builtin .int], `array.find => giving t (find (array u) s false)
@@ -59,15 +63,27 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [p, s], `packed.count => do giving t (count (← packed p) s)
   | _, _ => none
 
+/-- Instantiate a row on the real dictionary when the only reason for
+its view was to tell inference the types of its keys and values. -/
+def operands {Γ : List Ty} : {ts : List Ty} → Forms Γ ts → (ps : List Ty) × Forms Γ ps
+  | _, .nil => ⟨_, .nil⟩
+  | _, .cons (t := .dict .variant .variant) (.row (ps := [.builtin .bareDict]) r (.cons x .nil)) xs =>
+    let ⟨_, ys⟩ := operands xs
+    if r.name == `view then ⟨_, .cons x ys⟩ else ⟨_, .cons (of1 r x) ys⟩
+  | _, .cons x xs =>
+    let ⟨_, ys⟩ := operands xs
+    ⟨_, .cons x ys⟩
+
 mutual
 
 /-- Bind the operands once, including the defaults supplied by the entry.
 An implementation only uses primitives or other bodies directly. -/
 def expand {Γ : List Ty} {t : Ty} : Form Γ t → Form Γ t
-  | .row (ps := ps) r es =>
+  | .row r es =>
     let xs := expandAll es
+    let ⟨ps, ys⟩ := operands xs
     match body? items t ps r.name with
-    | some body => .on xs body
+    | some body => .on ys body
     | none => .row r xs
   | .case e tags arms => .case (expand e) tags (expandArms arms)
   | .seq a b => .seq (expand a) (expand b)
