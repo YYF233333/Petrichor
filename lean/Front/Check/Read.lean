@@ -265,13 +265,13 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (next : List Link) : Step :=
 
 /-- What the name `x` alone stands for (§2.3). `called`: arguments stand behind it. -/
 def meaning (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Judge St Thing := do
-    if let some j := c.unlessType then j
-    if called then if let some t ← calledByName x then return t
-    match (← look (.named x)).head? with
-    | some y => match ← look (.alias y) with
-      | some t => return .type t
-      | none => return .local y
-    | none => bare c.here n x
+  if let some j := c.unlessType then j
+  if called then if let some t ← calledByName x then return t
+  match (← look (.named x)).head? with
+  | some y => match ← look (.alias y) with
+    | some t => return .type t
+    | none => return .local y
+  | none => bare c.here n x
 
 def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
   Step.means n (meaning c n x called)

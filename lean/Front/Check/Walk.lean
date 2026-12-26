@@ -507,7 +507,7 @@ def pattern (c : Cx) : Pattern → Matching.Part
     if isNull e then Matching.empty c l.id else
     let value := Matching.value c l.id e (expr c e)
     match e with
-    | .name k x => Matching.named c l.id k.id x [] [] false false (some value)
+    | .name k x => Matching.bareName c l k x value
     | _ => value
   | .array l ps r => Matching.sequence c l.id (patterns c ps) r.isSome
   | .dict l es r => Matching.dictionary c l.id (patternEntries c es) r.isSome
@@ -515,11 +515,8 @@ def pattern (c : Cx) : Pattern → Matching.Part
     let other := match call with
       | some e => some (Matching.value c l.id e (expr c e))
       | none => none
-    match path with
-    | .mk _ (.mk k x ts) [] none =>
-      let malformed := r.isSome || ps.any fun p => p matches .field ..
-      Matching.named c l.id k.id x ts (patternParts c ps) malformed true other
-    | _ => other.getD { node := l.id, check := Matching.select l.id (Matching.bad c l.id) }
+    let malformed := r.isSome || ps.any fun p => p matches .field ..
+    Matching.applied c l.id path (patternParts c ps) malformed true other
   | .constructor l _ (.missing _) _ | .bind l none | .hole l _ => { node := l.id, check := c.hole l.id }
 
 def patterns (c : Cx) : List Pattern → List Matching.Part

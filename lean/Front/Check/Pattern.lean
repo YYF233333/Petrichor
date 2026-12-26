@@ -57,6 +57,7 @@ def value (c : Cx) (n : UInt32) (e : Expr) (m : Step) : Part :=
     let some op ← Operator.equal c (c.at_ n) a.ty b.ty | bad c n
     return .equal op
   let constantHere := if (Test.names e).isSome then Step.stay else Step.report do
+    let _ ← look (.type rhs)
     let _ ← constant c.site.piece rhs
   { node := n
     check := m ≫ .want rhs target ≫ c.value rhs ≫ .worth rhs (Test.worthOf c e) ≫ constantHere ≫ select n compare
@@ -88,7 +89,7 @@ def builtIn (x : NameId) : Option Tag :=
   | _ => none
 
 def constructor (c : Cx) (n : UInt32) (tag : Tag) (ts : List Syntax.TypeExpr)
-    (ps : List Part) (malformed : Bool) (parens : Bool) : Part :=
+    (ps : List Part) (malformed : Bool) (parens : Bool) : Step :=
   let check : Judge St PatternTest := do
     let t ← look (.type n)
     let some parts := (cases t).bind (·.lookup tag) | bad c n
@@ -104,31 +105,58 @@ def constructor (c : Cx) (n : UInt32) (tag : Tag) (ts : List Syntax.TypeExpr)
   let inner : Judge St View := do
     let .tag _ (some u) ← look (.pattern n) | .stop (.syntax n)
     return u
-  { node := n
-    check := select n check ≫ .each (ps.map fun p => p.atPosition inner)
-    binds := ps.flatMap (·.binds)
-    row := fun cs => do
-      let .tag g _ ← look (.pattern n) | .stop (.syntax n)
-      return .tag g (← ps.mapM (·.row cs)) }
+  select n check ≫ .each (ps.map fun p => p.atPosition inner)
 
-/-- A plain call and a constructor pattern have the same syntax. Resolve
-the name before choosing, even for the payload-free `Finished`. -/
-def named (c : Cx) (n root : UInt32) (x : NameId) (ts : List Syntax.TypeExpr)
-    (ps : List Part) (malformed parens : Bool) (other : Option Part) : Part :=
-  let otherwise := other.getD { node := n, check := select n (bad c n), row := fun _ => .stop (.syntax n) }
-  match builtIn x with
-  | none => otherwise
-  | some g =>
-    let ctor := constructor c n g ts ps malformed parens
-    { ctor with
-      check := Read.name c root x ≫ .on (fun s => (s.slot root).thing) fun
-        | .ok (.language _) => ctor.check
-        | .ok _ => otherwise.check
-        | .error r => select n (.stop r)
-      row := fun cs => do
-        match ← look (.pattern n) with
-        | .tag .. => ctor.row cs
-        | _ => otherwise.row cs }
+/-- Resolve the head before consulting its arguments (§1.6.3). A name
+that denotes a value leaves any following method call to the expression
+checker. A struct or a case with fields has no call reading here. -/
+def head (c : Cx) (n : UInt32) : Syntax.TypePath → Judge St (Option Tag)
+  | .mk _ (.mk k x ts) ms none => do
+    let root ← Read.meaning c k.id x (ms.isEmpty && ts.isEmpty)
+    match ← follow root ms with
+    | some (.language y) => return if ms.isEmpty then builtIn y else none
+    | some (.type (.type (.struct_ ..))) => fields
+    | some (.type (.decl d _)) =>
+      if (← decl? d).any (·.kind == .struct_) then fields else return none
+    | some (.decl d _) =>
+      if (← decl? d).any (·.kind == .case) && !(← .fact (.members d)).isEmpty then fields else return none
+    | _ => return none
+  | _ => .stop (.syntax n)
+where
+  fields : Judge St (Option Tag) := unwritten "patterns with fields" (c.at_ n)
+  follow : Thing → List Syntax.TypeSegment → Judge St (Option Thing)
+    | t, [] => return some t
+    | .type t, .mk l x _ :: ms => do follow (← static c.site l.id t x) ms
+    | _, _ :: _ => return none
+
+/-- A failed head still introduces its names. There is no fact about
+their types, so a use of them cannot by itself justify another error. -/
+def applied (c : Cx) (n : UInt32) (path : Syntax.TypePath) (ps : List Part)
+    (malformed parens : Bool) (other : Option Part) : Part :=
+  let .mk _ (.mk _ _ ts) _ _ := path
+  let binds : List Binding := ps.flatMap (·.binds)
+  let choose : Judge St Step := do
+    if let some g ← head c n path then return constructor c n g ts ps malformed parens
+    if let some p := other then return p.check
+    if !ts.isEmpty then unwritten "generic calls in patterns" (c.at_ n)
+    bad c n
+  let check : Step := ⟨fun v s =>
+    let (result, ds) := choose.run v s
+    let m := match result with
+      | .ok step => step
+      | .error r => select n (.stop r) ≫ .each (binds.map fun (x : Binding) => Step.typed x.node (.stop r))
+    m.run v (s.say ds)⟩
+  { node := n, check, binds
+    row := fun cs => do
+      match ← look (.pattern n) with
+      | .tag g _ => return .tag g (← ps.mapM (·.row cs))
+      | _ => match other with | some p => p.row cs | none => .stop (.syntax n) }
+
+/-- An unparenthesized Finished has no payload. Other names are
+expressions, including a declaration that shadows Finished. -/
+def bareName (c : Cx) (l k : Syntax.Loc) (x : NameId) (other : Part) : Part :=
+  if x == Front.Word.Finished then applied c l.id (.mk k (.mk k x []) [] none) [] false false (some other)
+  else other
 
 /-- Only `[..]` and `{..}` are whole columns, and only at a known container
 type. A Variant must still pass the kind test. -/
@@ -170,7 +198,7 @@ def dictionary (c : Cx) (n : UInt32) (es : List Entry) (rest : Bool) : Part :=
   let one (e : Entry) : Step :=
     let k := e.key.id
     c.valueFor k (do return some (← types).1) e.check ≫ .worth k (Test.worthOf c e.key)
-      ≫ .report (do let _ ← constant c.site.piece k)
+      ≫ .report (do let _ ← look (.type k); let _ ← constant c.site.piece k)
       ≫ (match e.part with | none => .stay | some p => p.atPosition (Prod.snd <$> types))
   { node := n
     check := select n check ≫ .each (es.map one)
