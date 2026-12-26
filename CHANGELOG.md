@@ -19,6 +19,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language reports a preload cycle when a script needs a scene that loads the same script, and shows the path through the files ([980f2f19](https://github.com/YYF233333/Petrichor/commit/980f2f19)).
 - Language uses the same numeric comparison for an optional value in a typed container search as for a direct equality check ([f0277519](https://github.com/YYF233333/Petrichor/commit/f0277519)).
 - Runtime accepts object keys and values in Godot containers that require an object and leave its class unspecified ([909dd3e1](https://github.com/YYF233333/Petrichor/commit/909dd3e1)).
 - Runtime disconnects a signal when the receiver of a bound method goes away ([77c66e66](https://github.com/YYF233333/Petrichor/commit/77c66e66)).

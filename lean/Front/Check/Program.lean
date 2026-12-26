@@ -2,7 +2,7 @@ import Ops.Engine
 import Ops.IntBounds
 import Front.Check.Program.Body.Named
 import Front.Check.Program.Early
-import Front.Check.Program.Project
+import Front.Check.Program.Loads
 
 /- Whole-project checking ends here. A caller that needs diagnostics can stop
 before emitting Core-E or linking programs. -/
@@ -103,9 +103,11 @@ def check (host : DeclView) (s : Snapshot) : Analysis :=
   let p := project host s
   -- A base in another file can fill a slot before an initializer in this one reads it.
   let selected := p.files.map (·.map p.bodies)
-  let early := p.early (selected.flatMap fun file => file.toOption.elim [] (·.bodies))
+  let checked := selected.filterMap (·.toOption)
+  let early := p.early (checked.flatMap (·.bodies))
+  let cycles := Loads.cycles p (checked.map fun f => (f.file, f.bodies))
   let files : List (String × Except (List Problem) Checked × List Notice) := (s.scripts.zip selected).map fun (source, file) => (source.path, match file with
-    | .ok x => p.checked s.debug x (early x.file)
+    | .ok x => p.checked s.debug x (early x.file ++ cycles x.file.id)
     -- Of a file without a tree nothing else is known.
     | .error problems => (.error problems, []))
   { externals := externals p.view, debug := s.debug, position := p.position, files, scenes := p.scenes }
