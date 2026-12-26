@@ -153,7 +153,6 @@ struct EngineCall {
 	const char *name; // "engine.call": the request is engine.call[Class.method]
 	bool yields;
 	bool borrow_objects;
-	int32_t null_fault; // A row of FAULTS for a null result of a non-null method, or -1.
 	// The pre checked for each object argument, as the Σ line prints it, "$#"
 	// for the argument's position.
 	const char *object_pre_text;
@@ -330,9 +329,11 @@ struct EngineType {
 	std::optional<std::pair<int64_t, int64_t>> range = std::nullopt; // An int as an argument that the engine takes as a narrower one.
 };
 // The contract under which the script uses the result of a method.
-enum class EngineReply { ORDINARY,
+enum class EngineReply {
+	ORDINARY,
 	NON_NULL,
-	TRIED };
+	TRIED,
+};
 
 // The Σ line of the request of a call to Class.method (ENGINE_CALL):
 // `p_operands` are the receiver, unless the method is static, and its

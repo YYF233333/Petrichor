@@ -151,7 +151,7 @@ Dictionary method_info(const StringName &p_class, const StringName &p_method, St
 // The virtual methods of the engine's own classes, in the order of the bytes of their names.
 struct Virtual {
 	std::string_view name; // "Class.method".
-	int64_t least, most; // Of the ints that it can give.
+	std::optional<ops::IntRange> width;
 };
 const Virtual VIRTUALS[] = {
 #include "adapter/virtuals.gen.inc"
@@ -196,13 +196,16 @@ bool is_virtual(const StringName &p_class, const StringName &p_method) {
 	return false;
 }
 
-std::pair<int64_t, int64_t> virtual_result_range(const StringName &p_class, const StringName &p_method) {
+std::optional<std::pair<int64_t, int64_t>> virtual_result_range(const StringName &p_class, const StringName &p_method) {
 	for (StringName cls = p_class; !cls.is_empty(); cls = ClassDBSingleton::get_singleton()->get_parent_class(cls)) {
 		if (const Virtual *found = find_virtual(cls, p_method)) {
-			return { found->least, found->most };
+			if (found->width) {
+				return ops::bounds(*found->width);
+			}
+			break;
 		}
 	}
-	return { INT64_MIN, INT64_MAX };
+	return std::nullopt;
 }
 
 std::optional<exec::EngineFacts::Method> GodotFacts::method(std::string_view p_class_dot_method, std::string &r_type) const {
@@ -233,10 +236,8 @@ std::optional<exec::EngineFacts::Method> GodotFacts::method(std::string_view p_c
 		if (!crosses(arg, type)) {
 			return std::nullopt;
 		}
-		if (type->text == "int") {
-			if (const auto width = ops::param_int_range(owner, member, index)) {
-				type->range = ops::bounds(*width);
-			}
+		if (const auto width = ops::param_int_range(owner, member, index)) {
+			type->range = ops::bounds(*width);
 		}
 		made.operands.push_back(*type);
 		index++;
@@ -567,7 +568,11 @@ bool is_engine_row(const std::string &p_name) {
 
 bool bind_engine(const exec::Image &p_image, uint32_t p_request, exec::RequestFn &r_fn, std::string &r_error) {
 	const k::Request &r = p_image.program().requests[p_request];
-	const std::string name = p_image.str(r.name), line = p_image.request_text(p_request);
+	const std::string &name = p_image.str(r.name);
+	if (const auto method = ops::engine_method_name(name)) {
+		return bind_call(p_image, r, *method, r_fn, r_error); // Both forms were checked by check_sigma.
+	}
+	const std::string line = p_image.request_text(p_request);
 	const auto after = [&](const char *p_prefix) { return name.substr(std::strlen(p_prefix)); };
 	const auto same = [&](const std::string &p_line) {
 		if (line != p_line) {
@@ -575,9 +580,6 @@ bool bind_engine(const exec::Image &p_image, uint32_t p_request, exec::RequestFn
 		}
 		return line == p_line;
 	};
-	if (const auto method = ops::engine_method_name(name)) {
-		return bind_call(p_image, r, *method, r_fn, r_error); // Both forms were checked by check_sigma.
-	}
 	if (starts_with(name, "engine.new.")) {
 		const std::string cls = after("engine.new.");
 		r_fn = { &make, keep(StringName(godot_string(cls))) };

@@ -86,7 +86,7 @@ class Table:
         self.requests = {}  # name: {args, yields, borrows, takes, releases, pres, replies}
         self.calls = {}  # key: pre
         self.wholes = {}  # name: spec
-        self.engine_call = None  # {name, yields, borrow, pre, null}
+        self.engine_call = None  # {name, yields, borrow, pre}
         self.methods = {}  # "Type.name": {params, result, request, args}
         self.where = {}  # (kind, name): "file:line"
 
@@ -183,10 +183,10 @@ class Table:
 
     def _engine_call(self, rest, where):
         assert self.engine_call is None, f"{where}: engine-call is written twice"
-        match = re.match(r"([\w.]+)\[Class\.method\] (yields|noyield)( borrow objects)?(?: pre (.*? else \w+))?(?: null (\w+))?$", rest)
-        assert match, f"{where}: expected 'engine-call NAME[Class.method] yields|noyield [borrow objects] [pre TERM else FAULT] [null FAULT]'"
+        match = re.match(r"([\w.]+)\[Class\.method\] (yields|noyield)( borrow objects)?(?: pre (.*? else \w+))?$", rest)
+        assert match, f"{where}: expected 'engine-call NAME[Class.method] yields|noyield [borrow objects] [pre TERM else FAULT]'"
         pre = _pre(match.group(4), where) if match.group(4) else None
-        self.engine_call = {"name": match.group(1), "yields": match.group(2) == "yields", "borrow": bool(match.group(3)), "pre": pre, "null": match.group(5)}
+        self.engine_call = {"name": match.group(1), "yields": match.group(2) == "yields", "borrow": bool(match.group(3)), "pre": pre}
         self.where[("engine-call", "")] = where
 
     def _method(self, rest, where):
@@ -267,8 +267,6 @@ class Table:
         assert self.engine_call, "src/ops/ops.txt has no engine-call row"
         if self.engine_call["pre"]:
             pre(self.engine_call["pre"], ["Object"], self.where[("engine-call", "")])
-        if self.engine_call["null"]:
-            fault(self.engine_call["null"], self.where[("engine-call", "")])
         for name, m in self.methods.items():
             where = self.where[("method", name)]
             r = request(m["request"], where)
@@ -656,7 +654,7 @@ def generate(ops_path, prims_path, library_path, methods_path, out_path):
     ])
     e = table.engine_call
     engine_call = (
-        f"{{ {_c_string(e['name'])}, {str(e['yields']).lower()}, {str(e['borrow']).lower()}, {fault_index(e['null'])}, "
+        f"{{ {_c_string(e['name'])}, {str(e['yields']).lower()}, {str(e['borrow']).lower()}, "
         f"{_c_string(engine_pre)}, {need_rows(engine_needs)} }}"
     )
 

@@ -41,7 +41,7 @@ bool is_virtual(const godot::StringName &p_class, const godot::StringName &p_met
 // It cuts others off without a word (core/object/make_virtuals.py:174; 6b1d992), so whoever gives
 // it the result of an override looks first (spec §6.2 第 2 点). Of an extension's method ClassDB
 // does not tell, and all are taken.
-std::pair<int64_t, int64_t> virtual_result_range(const godot::StringName &p_class, const godot::StringName &p_method);
+std::optional<std::pair<int64_t, int64_t>> virtual_result_range(const godot::StringName &p_class, const godot::StringName &p_method);
 
 bool is_engine_row(const std::string &p_name);
 bool bind_engine(const exec::Image &p_image, uint32_t p_request, exec::RequestFn &r_fn, std::string &r_error);

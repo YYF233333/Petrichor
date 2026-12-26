@@ -95,32 +95,17 @@ whole finish_sync §5.3.2
 whole finish_task §5.3.2
 
 ## The engine call rule: engine-call NAME[Class.method] yields|noyield
-##   [borrow objects] [pre TERM else FAULT] [null FAULT]
-# A call of an engine method asks the request NAME[Class.method], whose row
-# the compiler makes from the method as the snapshot's EngineApiTable
-# gives it, the one source of engine signatures (principle E2.1: a project
-# calls classes of other extensions, which no JSON lists), by this rule, and
-# the runtime makes from ClassDB by the same rule (ops.h engine_sigma_line):
-#   - it takes the receiver, unless the method is static, then the method's
-#     arguments; each object argument is borrowed for the call (`borrow
-#     objects`) and checked alive before it by `pre`, in which #0 stands for
-#     that argument (§6.1.1), because ptrcall does not check the instance
-#     (core/extension/gdextension_interface.cpp:1350-1354);
-#   - it yields: any error the engine prints reaches the Loggers that a script
-#     can add (core/error/error_macros.cpp:126; core/core_bind.cpp:725-731,
-#     281-295, 243-245);
-#   - its reply is ok(R), R? for an object result; a RefCounted result comes
-#     with a holding, as its type says and ptrcall writes a Ref<T> into the
-#     return slot (core/variant/method_ptrcall.h:274-290); a method that
-#     src/compiler/binding_metadata.txt marks returns-non-null replies ok(R),
-#     and a null result is the reply null(Fault) fault, of the fault `null`
-#     names (§6.2 第 2 点). Node.get_tree returns null only after printing an
-#     error (scene/main/node.h:558-561), so it keeps yielding.
-# Engine source at 4.8-stable (6b1d992). The compiler takes int, bool and
-# object results and bool and object arguments so far, and names what else a
-# method needs. A product records each such row with the method's hash, by
-# which it is linked when loaded.
-engine-call engine.call[Class.method] yields borrow objects pre @rt.object_alive(#0) else ObjectFreed null NullFromEngine
+##   [borrow objects] [pre TERM else FAULT]
+# The snapshot describes the selected method. The loader compares it with
+# ClassDB and the integer widths from the target API. Both apply the rules
+# of lean/Ops/Engine.lean. Held arguments are borrowed. A Core program may
+# also mark the borrow of every object, including a plain Node.
+# Non-null object arguments must be live before ptrcall, which does not
+# check them (6b1d992, core/extension/gdextension_interface.cpp:1350-1354).
+# Any engine error may invoke a script logger, so both request forms yield
+# (6b1d992, core/error/error_macros.cpp:126 and core/core_bind.cpp:725-731).
+# The result of a registered engine.try method carries its Error in Result.
+engine-call engine.call[Class.method] yields borrow objects pre @rt.object_alive(#0) else ObjectFreed
 
 ## Methods of the language's types: method TYPE.NAME(PARAMS) -> RESULT = REQUEST(ARGS)
 # A call `t.NAME(args)` on a value of TYPE asks REQUEST with ARGS: #0 is the

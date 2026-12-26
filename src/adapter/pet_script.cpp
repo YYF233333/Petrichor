@@ -678,10 +678,9 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 			return false;
 		}
 		Method method = method_of(entry);
-		if (const auto range = virtual_result_range(base, StringName(godot_string(name))); range.first != INT64_MIN || range.second != INT64_MAX) {
-			method.range = range;
-		}
-		methods.insert(StringName(godot_string(name)), method);
+		const StringName member(godot_string(name));
+		method.range = virtual_result_range(base, member);
+		methods.insert(member, method);
 	}
 	for (const auto &[name, both] : own) {
 		// With one alone, the other direction would go past it into the slot.
