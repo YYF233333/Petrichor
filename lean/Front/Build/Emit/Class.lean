@@ -1,4 +1,5 @@
 import Front.Build.Emit.Property
+import Front.Build.Emit.Closure
 
 /-
 The entries of the classes of a file.
@@ -300,6 +301,8 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
 def file : M (Array CoreE.EEntry) := do
   let cx ← read
   callKey
-  return (← (cx.checked.cls :: cx.checked.inner).mapM ofClass).flatten.toArray
+  let entries ← (cx.checked.cls :: cx.checked.inner).mapM ofClass
+  let nested ← (cx.checked.bodies.flatMap (·.closures)).mapM closure
+  return (entries.flatten ++ nested).toArray
 
 end Front.Build.Emit

@@ -31,6 +31,21 @@ structure Op where
   (§4.3.1 point 1). The form uses each of them once. -/
   handsOver : Bool := false
 
+/-- A captured local (or `self`, with no local number), at the type it has
+where the closure is made (§3.3 point 5). -/
+structure Capture where
+  x    : Option VarId
+  type : Ty
+
+/-- A closure's entry and its inputs. The locals keep their numbers from the
+checker, even when only some of the outer ones are captured. -/
+structure ClosureHead where
+  cls      : DeclId
+  name     : Of
+  captures : List Capture
+  params   : List VarId
+  type     : View
+
 mutual
 
 /-- The object that a step is about. -/
@@ -75,6 +90,7 @@ inductive Exp where
   | read (at_ : Out.Place) (from_ : Cell) (type : Ty)
   /-- An instance method or a static function. A static function can have a receiver too (§2.6.3 point 2). -/
   | function (at_ : Out.Place) (on : Option Recv) (owner d : DeclId) (type : Ty)
+  | closure (at_ : Out.Place) (head : ClosureHead) (values : List Exp)
   /-- `args` have the types `op.wants`. -/
   | op (at_ : Out.Place) (op : Op) (args : List Exp)
   /-- `args` are those that the source gives, as the types of the parameters that the call sees. One that is left out is not
@@ -99,6 +115,7 @@ end
 
 def Exp.type : Exp → Ty
   | .const t _ | .var _ t | .self _ t | .read _ _ t | .function _ _ _ _ t | .call _ _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
+  | .closure _ h _ => h.type.ty
   | .op _ o _ => o.gives
   | .after _ e => e.type
 
@@ -196,10 +213,16 @@ inductive Code where
   `body` (`leavesIn`). -/
   | block (result : Ty) (body : List Stm)
 
+structure Closure where
+  head : ClosureHead
+  vars : List Var
+  body : List Stm
+
 structure Body where
   id   : BodyId
   vars : List Var
   code : Code
+  closures : List Closure := []
 
 /-! ## What a class is made of -/
 

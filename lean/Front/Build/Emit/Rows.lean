@@ -498,6 +498,7 @@ def Via.of (name : String) : Via → SlotName
 
 /-- What a call or the host enters, by the declaration that it is for. -/
 inductive Callee where
+  | closure (head : ClosureHead)
   /-- The function `d` itself, `C.func.m`. A static one has no receiver. -/
   | func (d : DeclId)
   /-- The initial value of the variable `d`. -/
@@ -527,13 +528,14 @@ inductive Callee where
 
 /-- The declaration whose file has it. -/
 def Callee.home : Callee → DeclId
+  | .closure h => h.cls
   | .func d | .init d | .getter d | .setter d | .fields d | .readyFields d | .attach d | .ready d | .new d | .start d | .slot d _ | .impl d _ _
   | .host d _ => d
 
 /-- It takes an object of the class behind the context. A slot does so for a static function too, which it chooses by it. -/
 def Callee.onObject : Callee → M Bool
   | .func d | .init d | .getter d | .setter d => return !(← itemFor d).static
-  | .new _ | .start _ => return false
+  | .new _ | .start _ | .closure _ => return false
   | _ => return true
 
 /-- The parameters of the function `d`, how many of them a call has to give, and its result. -/
@@ -581,6 +583,12 @@ private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
   return (← passes d .call).1
 
 def Callee.contract : Callee → M CoreK.Contract
+  | .closure h => do
+    let .func false ps [] none r := h.type.ty | stop "the closure needs a fixed synchronous signature"
+    let kept ← h.captures.mapM fun cap => do
+      let t ← coreType cap.type
+      if (← get).sigma.owns t then type (.borrow t) else pure t
+    entryOf h.cls h.name false (some (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
   | .func d => do
     let (params, outputs) ← passes d .call
     entryOf (← ownerOf d) (.code (.func (← nameOf d))) (← (Callee.func d).onObject) (some true) params outputs

@@ -89,6 +89,12 @@ def exp (env : Locals) : Exp → M Val
   | .read at_ (.static f) t => standing at_ (fetchStatic env.toScope f t)
   | .read at_ (.autoload x) t => standing at_ do return { code := .op (.ask (← autoload x t)) [] (← here) }
   | .read at_ (.singleton c) _ => standing at_ do return { code := .op (.ask (← singleton c)) [] (← here) }
+  | .closure at_ h values => do
+    let vs ← exps env values
+    standing at_ do
+      let row ← makeFunction "new" (← contractOf (.closure h)).2 h.type.ty
+      let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, true, v))
+      return { steps, code := .op (.ask row) xs (← here) }
   | .function at_ none _ d t => standing at_ do
     let row ← makeFunction "static" (← contractOf (.func d)).2 t
     return { code := .op (.ask row) [] (← here) }

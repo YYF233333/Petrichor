@@ -77,10 +77,12 @@ def St.back (s : St) (locals : Array Local) (names : Std.HashMap NameId (List Lo
 
 /-- The first pass infers a lambda's result without reporting errors twice.
 Both passes keep the information on the inner nodes. -/
-def Step.inLambda (fn : UInt32) (m : Step) (inferResult : Bool := false) : Step where
+def Step.inLambda (n : UInt32) (body : Syntax.Block) (m : Step) (inferResult : Bool := false) : Step where
   run v s :=
-    let t := ((m.run v s.inside).without ⟨fn, .out⟩).back s.locals s.names s.flow
-    if inferResult then { t with reports := s.reports } else t
+    let inside := (m.run v s.inside).without ⟨Walk.root body, .out⟩
+    let t := inside.back s.locals s.names s.flow
+    if inferResult then { t with reports := s.reports }
+    else t.put n { t.slot n with nested := some (.lambda ⟨body, s.locals.size, inside.locals⟩) }
 
 /-! ## Its signature (§3.2.2) -/
 
@@ -165,10 +167,10 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
       | .mk k _ x _ _ _ _ =>
         (match x with | some x => inner.fresh k.id x.name | none => .stay) ≫ .inputs [{ name := x.map (·.name), node := fn, type := signed k.id }]
     .each (params.zipIdx.map sign)
-      ≫ (if !looked || c.inside.seen then .stay else .inLambda fn (.each (params.map declared) ≫ body glanced) true)
+      ≫ (if !looked || c.inside.seen then .stay else .inLambda n b (.each (params.map declared) ≫ body glanced) true)
       ≫ .want fn (do match ← said with | some t => return some t | none => some <$> returned c n returns)
       ≫ (if c.inside.gives.isNone then .stay else
-          .inLambda fn (.each (params.map declared) ≫ body checked ≫ inner.ends (c.at_ n)))
+          .inLambda n b (.each (params.map declared) ≫ body checked ≫ inner.ends (c.at_ n)))
       ≫ .typed n type
 
 end Check

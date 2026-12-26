@@ -170,6 +170,7 @@ mutual
 def exp : Exp → M Unit
   | .const .. | .var .. | .self .. => pure ()
   | .read at_ x _ => do cell x; loads at_ x
+  | .closure _ _ es => exps es
   | .function _ none .. => pure ()
   | .function _ (some on) .. => recv on
   | .op _ o es => do exps es; if o.method || formRuns o.form then ran
