@@ -1,4 +1,8 @@
-import Ops.IntRange
+module
+
+public import Ops.IntRange
+
+public section
 
 namespace Ops
 

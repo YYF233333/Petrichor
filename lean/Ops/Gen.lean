@@ -10,6 +10,8 @@
   are about. `float32` gives none: `Float.toFloat32` is opaque to the
   kernel. The other operations on `Float` it evaluates on `Float.Model`.
 -/
+module
+
 import Ops.Table
 import Ops.IntBounds
 
@@ -106,7 +108,7 @@ def rangesHeader : String := Id.run do
 end Ops
 
 open Ops in
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   let [rowsOut, incOut, leanOut, rangesOut] := args | do
     IO.eprintln "usage: ops-gen <rows> <vectors.inc> <Vectors.lean> <ranges.gen.h>"
     return 2

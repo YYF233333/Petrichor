@@ -26,7 +26,11 @@ compiled code computed, and tests/exec/float_rows.py, which compares the executo
 with exact arithmetic outside Lean. AdmitGate does not check it: it follows only
 functions of this package.
 -/
+module
+
 set_option compiler.extract_closed false
+
+public section
 
 namespace Ops
 
@@ -142,7 +146,7 @@ keep more bits than a binary64 has: src/ops/prims_c.py says so in the file. -/
 /-- The precondition of `intOfFloat`: neither `NAN` nor an infinity, and within
 `[-2^63, 2^63)` (§3.1.2). No `float` lies between `-2^63 - 1` and `-2^63`, so
 truncation brings none back into the range. -/
-@[export pet_float_fits_int] def floatFitsInt (a : Float) : Bool :=
+@[expose, export pet_float_fits_int] def floatFitsInt (a : Float) : Bool :=
   decide (-(0x8000000000000000 : UInt64).toFloat ≤ a) && decide (a < (0x8000000000000000 : UInt64).toFloat)
 
 /-- Truncates toward zero. Precondition `floatFitsInt a`; elsewhere the result
@@ -171,21 +175,21 @@ other `float` is `NAN`, or lies beyond every `int` on the side of its sign. -/
 /-! ## Checks: primitives that decide a precondition (Ops.Table) -/
 
 /-- The precondition of `divInt` and `modInt`. -/
-@[export pet_divisor_ok] def divisorOk (b : Int64) : Bool := b != (0 : UInt64).toInt64
+@[expose, export pet_divisor_ok] def divisorOk (b : Int64) : Bool := b != (0 : UInt64).toInt64
 
 /-- The precondition of `shiftLeft` and `shiftRight` (§4.4.1). -/
-@[export pet_shift_ok] def shiftOk (b : Int64) : Bool := decide ((0 : UInt64).toInt64 ≤ b) && decide (b < (64 : UInt64).toInt64)
+@[expose, export pet_shift_ok] def shiftOk (b : Int64) : Bool := decide ((0 : UInt64).toInt64 ≤ b) && decide (b < (64 : UInt64).toInt64)
 /-- The precondition of `powInt` (§4.4.1). -/
-@[export pet_pow_ok] def powOk (a b : Int64) : Bool := decide ((0 : UInt64).toInt64 ≤ b) || a != (0 : UInt64).toInt64
+@[expose, export pet_pow_ok] def powOk (a b : Int64) : Bool := decide ((0 : UInt64).toInt64 ≤ b) || a != (0 : UInt64).toInt64
 
 /-- Whether `i` is the position of one of `n` items (§4.5.1). -/
-@[export pet_in_range] def inRange (i n : Int64) : Bool := decide ((0 : UInt64).toInt64 ≤ i) && decide (i < n)
+@[expose, export pet_in_range] def inRange (i n : Int64) : Bool := decide ((0 : UInt64).toInt64 ≤ i) && decide (i < n)
 /-- Whether an item can come to stand at position `i` of `n`, the end included (§4.5.1). -/
-@[export pet_insert_ok] def insertOk (i n : Int64) : Bool := decide ((0 : UInt64).toInt64 ≤ i) && decide (i ≤ n)
+@[expose, export pet_insert_ok] def insertOk (i n : Int64) : Bool := decide ((0 : UInt64).toInt64 ≤ i) && decide (i ≤ n)
 
 /-- Whether a call may enter one more layer: the active depth is below 1024
 (§4.1.3 第 2 点). -/
-@[export pet_depth_ok] def depthOk (d : Int64) : Bool := decide (d < (1024 : UInt64).toInt64)
+@[expose, export pet_depth_ok] def depthOk (d : Int64) : Bool := decide (d < (1024 : UInt64).toInt64)
 
 /-! ## The spec's rules, on the definitions -/
 

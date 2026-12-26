@@ -793,7 +793,9 @@ theorem Fn.name_nonempty {n : String} {f : Fn} (h : Fn.byName n = some f) : n.is
   | false => rfl
   | true =>
     obtain rfl := String.isEmpty_iff.mp e
-    exact absurd h (by rw [show Fn.byName "" = none from rfl]; simp)
+    have absent : Fn.byName "" = none := by
+      simp only [Fn.byName, show Prim.byName "" = none from rfl, Ops.find_empty]; rfl
+    exact absurd h (by simp [absent])
 
 theorem Fact.ground_holds {f : Fact} (h : f.ground = true) (p : Program) (store : Store) (env : Env) :
     f.Holds p store env := by

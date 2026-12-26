@@ -4,6 +4,10 @@ to the project snapshot. The game uses the same functions, extracted from
 Lean's C (prims_c.py), on the running engine's methods. Ops.EngineResult
 handles the replies. Only fixed-width values cross this boundary.
 -/
+module
+
+public section
+
 namespace Ops.Engine
 
 /-- An audited method with an error getter uses the static, fixed ptrcall ABI. -/

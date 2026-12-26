@@ -9,7 +9,11 @@ The rest of the operation table is src/ops/ops.txt. `ops-gen` (Ops.Gen)
 prints these rows in its line format, and src/ops/ops_gen.py reads them with
 it; a fault named here needs a `fault` row there.
 -/
+module
+
 import Ops.Prims
+
+public section
 
 namespace Ops
 
@@ -33,7 +37,7 @@ abbrev Pred : List Ty → Type
   | a :: as => a.denote → Pred as
 
 /-- `f` is true exactly where `p` holds. -/
-def Decides : (as : List Ty) → Fn as .bool → Pred as → Prop
+@[expose] def Decides : (as : List Ty) → Fn as .bool → Pred as → Prop
   | [], f, p => f = true ↔ p
   | _ :: as, f, p => ∀ x, Decides as (f x) (p x)
 
@@ -151,6 +155,9 @@ def cNames : List String := prims.map (·.c) ++ checks.map (·.c)
 
 theorem table_wf : names.Nodup ∧ cNames.Nodup ∧ prims.all Prim.preOk = true := by
   decide
+
+theorem find_empty : prims.find? (·.name == "") = none ∧ checks.find? (·.name == "") = none :=
+  ⟨rfl, rfl⟩
 
 /-! ## Rows as text, in the line format of src/ops/ops.txt -/
 

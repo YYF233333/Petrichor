@@ -2,6 +2,10 @@
 The engine ABI gives these widths to integer arguments (§6.2). The wire
 uses the constructor indices. Ops.IntBounds gives the limits for each width.
 -/
+module
+
+public section
+
 namespace Ops
 
 inductive IntRange where

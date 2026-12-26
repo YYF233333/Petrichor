@@ -1,4 +1,8 @@
 /- How the game reads the result of an engine request (§8.2.2). -/
+module
+
+public section
+
 namespace Ops.Engine
 
 /-- The getter reports the last operation on this thread. Value results
