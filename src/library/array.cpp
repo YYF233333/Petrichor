@@ -74,7 +74,7 @@ Or<Container> rows::array_filtered(const Type &, const Type &C, Owned p_nodes) {
 	for (int64_t i = 0; i < nodes.size(); i++) {
 		Slot slots[MAX_NATIVE_WIDTH];
 		const Variant &value = item(nodes, i);
-		if (is_gone(value) || !lend_item(C, value, slots)) {
+		if (!lend_item(C, value, slots)) {
 			return FaultKind::ElementType;
 		}
 	}
