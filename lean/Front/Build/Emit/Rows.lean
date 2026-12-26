@@ -407,10 +407,25 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
         declare n
         leaf n
       | none => do
-        let some (owner, e) := (← read).checked.classes.enums.get? d
-          | stop "values of a struct or an enum with fields are not supported yet"
+        let cs := (← read).checked.classes
+        if let some (owner, e) := cs.enums.get? d then
+          discard <| scriptClass deep owner
+          return ← leaf e.name
+        let some (owner, v) := cs.values.get? d | stop "a value type is missing from the checked project"
         discard <| scriptClass deep owner
-        leaf e.name
+        unless ← claim v.name (← classFor owner).path do return ← leaf v.name
+        let fields (fs : Fields) := fs.mapM fun (x, t) => do return (x, ← typeWith fuel t)
+        let (node, parts) ← match v.layout with
+          | .record fs => do
+            let xs ← fields fs
+            pure (CoreK.TyNode.record (xs.map fun (x, t, _) => (x, t)).toArray, xs.flatMap (·.2.2))
+          | .sum cases => do
+            let arms ← cases.mapM fun (tag, fs) => do return (tag, ← fields fs)
+            let tags := arms.map fun (tag, xs) => (tag, (xs.map fun (x, t, _) => (x, t)).toArray)
+            pure (CoreK.TyNode.sum tags.toArray .value, arms.flatMap fun (_, xs) => xs.flatMap (·.2.2))
+        addDecl (.data v.name #[] (← type node))
+        let t ← type (.named v.name #[])
+        return (t, t :: parts)
     | .option a => do
       declare "Option"
       made [a] (.named "Option")

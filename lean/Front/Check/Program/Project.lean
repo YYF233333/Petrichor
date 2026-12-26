@@ -62,7 +62,6 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       else [notYet (s.position (Check.noteAt m.id i)) s!"@{name}"]
     let generic := (!e.typeParams.isEmpty, "type parameters")
     let given (as : List IfaceApp) := (as.any (!·.args.isEmpty), "an interface with type arguments")
-    -- What stands in a struct or an enum is not supported as little as that is.
     if !(around matches none | some .cls | some .iface) then [] else
     match e.kind with
     | .cls =>
@@ -82,8 +81,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       only [(hook, s!"\"{name}\""), (e.async, "async functions"), generic,
         (e.params.any (·.rest), "parameters that take any number of values")] ++ notes ["reflect", "abstract"]
     | .signal => says "signals"
-    | .struct_ => says "structs"
-    | .enum_ => only [(e.payload, "enums with fields"), generic] ++ notes []
+    | .struct_ | .enum_ => only [generic] ++ notes []
     | .const => notes []
     | .case | .field => []
 

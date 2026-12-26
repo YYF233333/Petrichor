@@ -209,7 +209,7 @@ end
 def trial : Trial → M Unit
   | [] => pure ()
   | .bind _ e _ :: ts => do exp e; trial ts
-  | .test e :: ts => do exp e; onSome false (trial ts)
+  | .test e :: ts | .split e _ _ :: ts => do exp e; onSome false (trial ts)
 
 mutual
 

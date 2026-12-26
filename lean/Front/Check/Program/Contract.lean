@@ -118,6 +118,8 @@ def Exp.type : Exp → Ty
 
 inductive TrialStep where
   | test (e : Exp)
+  /-- Keep the fields in declaration order if the tag matches, otherwise try the next pattern. -/
+  | split (e : Exp) (tag : String) (parts : List VarId)
   | bind (x : VarId) (e : Exp) (candidate : Bool)
 
 abbrev Trial := List TrialStep
@@ -383,6 +385,18 @@ structure Numbered where
   name  : String
   cases : List (String × Int64)
 
+/-- The declaration order is also the order of the arguments to Core-E's `make`. -/
+abbrev Fields := List (String × Ty)
+
+inductive Layout where
+  | record (fields : Fields)
+  | sum (cases : List (String × Fields))
+
+structure DataType where
+  type : Ty
+  name : String
+  layout : Layout
+
 /-- A class or an interface of a script. -/
 structure Class where
   decl : DeclId
@@ -410,6 +424,7 @@ structure Class where
   members : List Member
   statics : List Member
   enums : List Numbered := []
+  values : List (DeclId × DataType) := []
   /-- The variables of classes above it whose slots have to be full in its own objects, because an accessor here reads them
   (§2.2 point 4). Objects of those classes, and of others below them, do not need that. -/
   needs   : List Sym := []
@@ -461,6 +476,7 @@ def ClassItem.static : ClassItem → Bool
 structure Classes where
   all   : Std.HashMap DeclId Class := {}
   enums : Std.HashMap DeclId (DeclId × Numbered) := {}
+  values : Std.HashMap DeclId (DeclId × DataType) := {}
   /-- Exact references to checked declarations, indexed together with their owners. -/
   items : Std.HashMap DeclId (DeclId × ClassItem) := {}
 

@@ -186,6 +186,19 @@ def Left.whole (n : UInt32) : Left → Judge St (Option Exp)
   | .value e => pure (some e)
   | .type => pure none
 
+/-- Replace one field of the saved value, leaving its other fields alone (§4.3.2). -/
+def structPart (n : UInt32) (s : DeclId) (x : NameId) (t : Ty) (h : Holder) : Judge St Holder := do
+  let name ← Judge.fact (.text x)
+  let some (_, { layout := .record fs, .. }) := c.classes.bind (·.values.get? s) | lost c n
+  let whole : Ty := .struct_ s []
+  let args ← fs.mapM fun (y, u) => do
+    let e : Form [whole, t] u ← if y == name then do
+        let some val := operand? [whole, t] 1 u | lost c n
+        pure val
+      else pure (Builtin.of1 ⟨.str `field y⟩ (.arg 0))
+    return (⟨u, e⟩ : (u : Ty) × Form [whole, t] u)
+  return .part h (c.at_ n) [] { form := field s name t } { wants := [whole, t], form := assemble whole "" args }
+
 /-- The place behind `b`, whose value is at `x`. -/
 def leftLinks (b : Before) (x : Left) : List Link → Judge St Holder
   | [] => do
@@ -193,6 +206,13 @@ def leftLinks (b : Before) (x : Left) : List Link → Judge St Holder
     return h
   | .member l _ :: ls => do
     match ← look (.found l.id) with
+    | some { source := .field s xName, type, .. } => do
+      let next : Before := { node := l.id, from_ := .value b.node }
+      match x with
+      | .holder h =>
+        let part ← structPart c l.id s xName type.ty (← narrowed c b.node h)
+        leftLinks next (.holder part) ls
+      | _ => leftLinks next (← placeOf c next (← x.whole c b.node) ls.isEmpty) ls
     -- A part of a value of the engine.
     | some { source := .component read write, .. } => do
       let .holder h := x | noCode "a part of a value that no variable has" (c.at_ l.id)

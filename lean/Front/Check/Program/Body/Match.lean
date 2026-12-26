@@ -122,6 +122,13 @@ def table (c : At) (n : UInt32) (v : Exp) : Making (Trial × Table) := do
                    convert := some fun x => op p convert [d, x]
                    has := fun x => op p has [d, x], get := fun x => op p get [d, x] })
 
+def tagName (c : At) (n : UInt32) : Types.Match.Tag → Judge St String
+  | .fields => return "fields"
+  | .case d => do
+    let some x := (← decl? d).bind (·.name) | lost c n
+    Judge.fact (.text x)
+  | _ => lost c n
+
 structure Entry where
   setup : Trial
   counted : Exp
@@ -140,6 +147,13 @@ def pattern (c : At) (v : Exp) : Pattern → Making Trial
     | .equal _ =>
       let some e := call | lost c l.id
       value c v l.id e
+    | .fields tag ts indices =>
+      let .present _ (ps, _) := parts | lost c l.id
+      let name ← tagName c l.id tag
+      let xs ← ts.mapM fun t => fresh t.ty
+      let fields := xs.zipWith (fun x t => Exp.var x t.ty) ts
+      let some sub := indices.mapM (fields[·]?) | lost c l.id
+      return .split v name xs :: (← partsOf c l.id sub ps)
     | .tag tag _ =>
       let .present _ ([.pattern sub], _) := parts | lost c l.id
       let (test, inner) ← tagged c l.id v tag
@@ -158,6 +172,12 @@ def pattern (c : At) (v : Exp) : Pattern → Making Trial
     let size := if rest.isSome then [] else [shape (c.at_ l.id) d.size (Iterate.num (.ofNat es.length)) false]
     return kind ++ size ++ jobs.flatMap fun j => j.setup ++ j.run
   | .hole l _ => lost c l.id
+
+def partsOf (c : At) (n : UInt32) (values : List Exp) : List ConstructorPart → Making Trial
+  | [] => return []
+  | .pattern p :: ps | .field _ _ p :: ps => do
+    let x :: xs := values | lost c n
+    return (← pattern c x p) ++ (← partsOf c n xs ps)
 
 def elements (c : At) (n : UInt32) (get : Int64 → Exp) (i : Int64) : List Pattern → Making Trial
   | [] => return []
@@ -196,6 +216,6 @@ def trials (c : At) (subject : Exp) : Syntax.Part (List Pattern) → Making (Lis
 
 def holds (ts : Trial) : Bool := ts.all fun
   | .test e => e.type == .builtin .bool && Exp.holds e
-  | .bind _ e _ => Exp.holds e
+  | .bind _ e _ | .split e _ _ => Exp.holds e
 
 end Front.Check.Program.Selected.Match

@@ -251,6 +251,10 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | _ => pure ()
   let given ← ps.mapM coreType
   let result ← coreResult t
+  match name, given, result with
+  | .str `make tag, _, [to] => return { op := .make to tag, operands, takes := ← heldAmong given }
+  | .str `field x, [from_], [_] => return { op := .field from_ x, operands, result := .lent }
+  | _, _, _ => pure ()
   if name == `func.call then
     let f :: _ := given | stop "a call has no function"
     return ← invoke f
