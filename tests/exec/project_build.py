@@ -418,7 +418,8 @@ def pressure():
         # Each lambda takes base at creation, shares scores and reads offset at the call
         # (§3.3.5). Both files call values of the same signature. Reading shift twice
         # names one method, while each call to outer makes a new function (§4.2.3).
-        "functions": Program(folder("functions"), ["callbacks.pet"], ["true", "6", "false", "15", "16"]),
+        "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet"],
+            ["true", "6", "false", "15", "16", "7 3 2", "2 3 7"]),
         # What an argument makes lives until the end of its statement, and what a variable holds as
         # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
         # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.
