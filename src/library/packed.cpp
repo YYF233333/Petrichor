@@ -85,8 +85,14 @@ int64_t rows::packed_size(const Type &, Packed a0) {
 	return visit(a0, [](const auto &p_array) { return int64_t(p_array.size()); });
 }
 
-void rows::packed_at(const Type &, Packed a0, int64_t a1, Slot *r0) {
-	visit(a0, [&](const auto &p_array) { lend(p_array[a1], r0); });
+bool rows::packed_at(const Type &, Packed a0, int64_t a1, Slot *r0) {
+	return visit(a0, [&](const auto &p_array) {
+		if (a1 < 0 || a1 >= p_array.size()) {
+			return false;
+		}
+		lend(p_array[a1], r0);
+		return true;
+	});
 }
 
 bool rows::packed_at_swap(const Type &, Packed a0, int64_t a1, const Slot *p_new, Slot *r_old) {

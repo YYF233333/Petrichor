@@ -71,7 +71,7 @@ storage array.size[T](Array[T]): int ro shared
 storage array.writable[T](Array[T]): bool ro shared
 storage array.at[T](Array[T], int): T shared pre inRange(#1, @array.size[T](#0)) else IndexOutOfRange write pre @array.writable[T](#0) else ReadOnly empty ElementType
 storage packed.size[P](P): int ro shared
-storage packed.at[P](P, int): T shared pre inRange(#1, @packed.size[P](#0)) else IndexOutOfRange
+storage packed.at[P](P, int): T shared write pre inRange(#1, @packed.size[P](#0)) else IndexOutOfRange empty IndexOutOfRange
 storage dict.size[K, V](Dictionary[K, V]): int ro shared
 storage dict.writable[K, V](Dictionary[K, V]): bool ro shared
 storage dict.value[K, V](Dictionary[K, V], K): V? ro shared empty ElementType

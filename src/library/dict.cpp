@@ -130,12 +130,10 @@ FaultKind rows::dict_put(const Type &, const Type &V, Table a0, Lent a1, Owned a
 	Dictionary &table = shared(a0);
 	Variant value = into_item(std::move(a2));
 	none(V, r0);
-	if (!key.found) {
-		table.set(key.value, value);
-		return FaultKind::NONE;
-	}
+	// A checked value can refer to a node that is already gone (§4.2.2).
+	// Put it in the slot directly on insertion as well as replacement.
 	std::swap(value, at(table, key.value));
-	if (take_item(V, value, r0)) {
+	if (key.found && take_item(V, value, r0)) {
 		some(V, r0);
 	}
 	return FaultKind::NONE;
