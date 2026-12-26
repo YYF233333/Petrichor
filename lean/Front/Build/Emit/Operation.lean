@@ -1,4 +1,5 @@
 import Front.Build.Emit.Rows
+import CoreK.Invoke
 
 /-
 What the operations that the checker has chosen are in Core-E, and the rows that they need.
@@ -221,6 +222,17 @@ def singleton (c : NameId) : M UInt32 := do
 /-- The object that the autoload `x` is now, as a `t` (§6.6.2). -/
 def autoload (x : NameId) (t : Ty) : M UInt32 := do gets s!"autoload.{(← read).externals.text x}" "ok" "failed" false t
 
+/-- Give the call its exact parameter and exit types for admission.
+The function itself stays alive until the call returns. -/
+def invoke (f : CoreK.TyId) : M Operation := do
+  for (name, content) in [("rt.callable", "bool"), ("rt.call_depth", "int")] do
+    discard <| claim name "library"
+    discard <| addStorage (CoreK.Invoke.storage f name (← type (.named content #[])))
+  discard <| raises "BindingTerminated"
+  let .ok r := CoreK.Invoke.row (← get).sigma f | stop "the call needs a fixed-arity synchronous function"
+  let operands := Operand.ctx :: (List.range (r.params.size - 1)).map Operand.arg
+  return { op := .ask (← addRequest r), operands, takes := r.take.toList.map (·.toNat - 1) }
+
 /-! ## Any operation -/
 
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/
@@ -234,6 +246,9 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | _ => pure ()
   let given ← ps.mapM coreType
   let result ← coreResult t
+  if name == `func.call then
+    let f :: _ := given | stop "a call has no function"
+    return ← invoke f
   let name := name.toString (escape := false)
   let toKeep ← heldAmong given
   match name, result with

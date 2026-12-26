@@ -2,6 +2,7 @@ import CoreE.Lower
 import CoreE.Text
 import CoreE.Types
 import CoreK.Parts
+import CoreK.Invoke
 import Front.Build.Output
 import Front.Build.Digest
 import Front.Build.Emit.Lines
@@ -171,7 +172,8 @@ def link (debug : Bool) (makers : List Maker) : List (Except Why Emitted) :=
     | none => throw (.rests ((missing there (makers.length + 1) part.needs []).getD m.path))
     | some result => (do
         result
-        let artifact ← failed "the artifact" (KArtifact.encode part.program (if part.needs.isEmpty then .whole else .part))
+        let program ← failed "a function call" (Invoke.deliver part.program)
+        let artifact ← failed "the artifact" (KArtifact.encode program (if part.needs.isEmpty then .whole else .part))
         return { artifact, lines := if debug then Emit.Lines.table (KArtifact.u64At artifact 16) part.lines else .empty }
       : Except Stop Emitted).mapError .stop
 

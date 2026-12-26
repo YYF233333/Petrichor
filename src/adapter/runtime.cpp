@@ -303,6 +303,16 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 		r_fns = { callable, callable, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) { return false; }, nullptr };
 		return true;
 	}
+	// The call checks the depth of the entry it is about to enter.
+	// A bind adapter counts no layer and makes its own checked call.
+	if (name == "rt.call_depth" && p_types.size() == 1 && p_types[0]->kind == ValueKind::FUNC) {
+		return read_only([](exec::Thread &p_thread, void *, const Slot *p_key, Slot *r_out) {
+			const auto target = exec::function_of(p_key[0]).target;
+			r_out[0] = target && target.info().counts ? p_thread.depth : 0;
+			return true;
+		},
+				nullptr);
+	}
 	if (is_static_row(name) && p_types.empty()) {
 		return bind_static(p_image, p_storage, r_fns, r_error);
 	}

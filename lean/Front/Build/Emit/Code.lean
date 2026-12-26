@@ -109,13 +109,13 @@ def exp (env : Locals) : Exp → M Val
       return { steps, code := .op (.ask row) [on] (← here) }
   | .op at_ o args => do
     match ← exps env args, wraps o.form with
-    | [v], true => standing at_ (form o.form [v])
+    | [v], true => standing at_ (form env.ctx o.form [v])
     | vs, _ => do
       if o.handsOver then
         let (xs, steps) ← handedOver vs
-        return (← standing at_ (form o.form xs)).behind steps
+        return (← standing at_ (form env.ctx o.form xs)).behind steps
       let (xs, steps) ← toldAll o.wants vs
-      return (← standing at_ (form o.form (xs.map fun x => { x with lent := true }))).behind steps
+      return (← standing at_ (form env.ctx o.form (xs.map fun x => { x with lent := true }))).behind steps
   | .call at_ (.dispatch on owner d) args _ | .call at_ (.chosen on owner d) args _ => do
     let on ← object env on
     let args ← exps env args
