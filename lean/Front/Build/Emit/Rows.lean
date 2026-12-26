@@ -151,7 +151,14 @@ def copyTypeWith (library : CoreK.Program) (ν : Names) : (fuel : Nat) → CoreK
     | some (.tuple as) => type (.tuple (← as.mapM go))
     | some (.record fs) => type (.record (← fs.mapM fun (x, a) => return (x, ← go a)))
     | some (.sum arms st) => type (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))) st)
-    | some (.func as o rest r) => type (.func (← as.mapM go) o (← rest.mapM go) (← go r))
+    | some (.func as o rest r) => do
+      let args ← as.mapM go
+      -- In func(P) the empty signal payload stands for no argument.
+      let types := (← get).sigma.types
+      let args := match args with
+        | #[a] => if ν.types.lookup "P" == some a && types[a.toNat]? == some (.tuple #[]) then #[] else args
+        | _ => args
+      type (.func args o (← rest.mapM go) (← go r))
     | some (.borrow a) => type (.borrow (← go a))
     | some (.exist x a) => type (.exist x (← go a))
 
@@ -244,7 +251,7 @@ where
 
 /-- Only a parameter whose type carries a holding is taken or lent (`line_of` in src/library/bind.cpp). The row that lets
 a holding go says itself that its type carries one (`CoreK.Program.classHolds`). -/
-def request (ν : Names) (name : String) : M (UInt32 × CoreK.Request) := do
+def request (ν : Names) (name : String) (key : String := name) : M (UInt32 × CoreK.Request) := do
   if later.get.contains name then stop s!"the run time does not have {name} yet"
   let some r := (← read).library.requests.find? (·.name == name) | stop s!"the library has no {name}"
   let targs ← r.targs.mapM (copyType ν)
@@ -254,7 +261,7 @@ def request (ν : Names) (name : String) : M (UInt32 × CoreK.Request) := do
   let sigma := (← get).sigma
   let held (at_ : Array UInt32) := if r.releases then at_ else at_.filter fun i => (params[i.toNat]?).any sigma.owns
   let r := { r with
-    targs, params, pres, take := held r.take, borrows := held r.borrows
+    name := key, targs, params, pres, take := held r.take, borrows := held r.borrows
     replies := if name == "value.copy" && !targs.any (canRefuse sigma) then replies.filter (·.kind == .normal) else replies }
   return (← addRequest r, r)
 
@@ -405,6 +412,9 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .option a => do
       declare "Option"
       made [a] (.named "Option")
+    | .signal _ ps => do
+      if ps.length > 1 then stop "signals with several parameters are not supported yet"
+      made [Check.payload ps] (.named "Signal")
     | .record [] parts => made parts .tuple
     | .result a e => do
       declare "Result"

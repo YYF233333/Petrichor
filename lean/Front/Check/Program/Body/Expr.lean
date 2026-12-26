@@ -176,6 +176,12 @@ def receiver (b : Before) (a : Option Exp) : Judge St Recv :=
   | .bare, none | .super, none => if c.site.self then pure .self else lost c b.node
   | _, _ => lost c b.node
 
+/-- The checked receiver as the engine takes it, also for a member of `self` written without a dot. -/
+def hostReceiver (b : Before) (a : Option Exp) (t : Ty) : Judge St Exp := do
+  let on ← receiver c b a
+  let at_ := c.at_ b.node
+  return seenAs at_ t (match on with | .self => .self at_ c.view.ty | .on e => e)
+
 /-- `self` as an operand, at the place of the node `n`. -/
 def ownObject (n : UInt32) : Worked := ⟨.val n c.view {}, .val (.self (c.at_ n) c.view.ty)⟩
 
@@ -242,11 +248,14 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       | .decl .. => noCode "a signal" at_
       | .autoload x _ => pure (.read at_ (.autoload x) type)
       | .singleton (.engine k) => pure (.read at_ (.singleton k) type)
-      | _ => noCode "a signal of the engine" at_
+      | .host (.cls (.engine k)) s (.signal _) => do
+        let row : _root_.Check.Row [Builtin.object] type := ⟨.num (.num `signal.engine k.toNat) s.toNat⟩
+        let op : Op := { wants := [Builtin.object], form := Builtin.of1 row (.arg 0) }
+        pure (.op at_ op [← hostReceiver c b a Builtin.object])
+      | .key _ => noCode "assignment to a dictionary key written as a member" at_
+      | _ => lost c n
     | .nodeOwner _ g => do
-      let on ← receiver c b a
-      let node := match on with | .self => .self at_ c.view.ty | .on e => e
-      pure (.op at_ { form := g } [seenAs at_ Builtin.nodeTy node])
+      pure (.op at_ { form := g } [← hostReceiver c b a Builtin.nodeTy])
     | .variable_ ref => do
       let x ← cellOf c b a ref
       match x with

@@ -56,6 +56,9 @@ def lettersIn (library program : CoreK.Program) : (fuel : Nat) → (want given :
       if ws.isEmpty && isLetter library n then [(n, t)] else match node with
         | some (.named m ts) => if m == n then all ws.toList ts.toList else []
         | _ => []
+    | some (.func ws _ rest r), some (.func ts _ more u) =>
+      -- The result still matches R when P in func(P) stands for no arguments.
+      lettersIn library program fuel r u ++ all ws.toList ts.toList ++ all rest.toList more.toList
     | some w, some t => all w.parts t.parts
     | _, _ => []
 
@@ -89,9 +92,9 @@ def heldAmong (ps : List CoreK.TyId) : M (List Nat) := do
   let sigma := (← get).sigma
   return (ps.zipIdx.filter (sigma.owns ·.1)).map (·.2)
 
-/-- The operation of the library with this name, on operands of the types `given`, which gives `result`. None where the
-library has none. -/
-def ofLibrary (name : String) (given result : List CoreK.TyId) : M (Option Operation) := do
+/-- The operation of the library with this name, on operands of the types `given`, which gives `result`. A request
+for a particular engine member has its concrete `key` in the program. -/
+def ofLibrary (name : String) (given result : List CoreK.TyId) (key : String := name) : M (Option Operation) := do
   let library := (← read).library
   if let some r := library.requests.find? (·.name == name) then
     let gives := (r.replies.toList.filter (·.kind == .normal)).flatMap (·.payload.toList)
@@ -100,7 +103,7 @@ def ofLibrary (name : String) (given result : List CoreK.TyId) : M (Option Opera
     unless wants.length == given.length && gives.length == result.length do stop s!"the operation {name} has other operands"
     let ν ← lettersOf (wants ++ gives) (given ++ result)
     let (operands, _) ← operandsOf (copyType ν) r.params.toList
-    let (i, row) ← request ν name
+    let (i, row) ← request ν name key
     let takes := operands.zipIdx.filterMap fun
       | (.arg j, at_) => if row.take.contains (.ofNat at_) then some j else none
       | _ => none
@@ -234,7 +237,11 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | _ => pure ()
   let given ← ps.mapM coreType
   let result ← coreResult t
-  let name := name.toString (escape := false)
+  let text := (← read).externals.text
+  let (name, key) := match name with
+    | .num (.num `signal.engine c) s =>
+      ("signal.engine.Class.s", s!"signal.engine.{text (.ofNat c)}.{text (.ofNat s)}")
+    | n => let key := n.toString (escape := false); (key, key)
   let toKeep ← heldAmong given
   match name, result with
   -- The holding goes over to the value as it is seen from here on.
@@ -244,7 +251,7 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   if let some q := CoreK.Prim.byName name then
     if let some p := q.pre then discard <| raises p.fault
     return { op := .prim q, operands }
-  if let some o := (← ofLibrary name given result) then return o
+  if let some o := (← ofLibrary name given result key) then return o
   if let some o := (← ofValue name given result) then return o
   stop s!"the operation {name} is not supported yet"
 
