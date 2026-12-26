@@ -27,9 +27,13 @@ def check(godot):
         if (project / ".godot").exists():
             raise RuntimeError("The first build needs a project without .godot")
         passed = True
-        for step in ("first scan", "reopen"):
+        # On first discovery let deferred documentation work run before teardown
+        # (godot#111048, 6b1d992 editor/doc/editor_help.cpp:3116,3447-3450).
+        # Keep --quit first to wait for the scan. --quit-after only changes
+        # the frame count (6b1d992 main/main.cpp:1752-1760,5207-5217).
+        for step, extra in (("first scan", ["--quit-after", "60"]), ("reopen", [])):
             (project / ".godot/petrichor/count.petk").unlink(missing_ok=True)
-            code = run([godot, "--headless", "--path", str(project), "--build-solutions", "--quit"], 180)
+            code = run([godot, "--headless", "--path", str(project), "--build-solutions", "--quit", *extra], 180)
             made = bool(built(project, "count.petk"))
             print(f"{step}: editor exit {code}, wrote count.petk: {made}", flush=True)
             if code or not made:
