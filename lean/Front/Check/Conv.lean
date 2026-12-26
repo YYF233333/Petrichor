@@ -98,10 +98,14 @@ def toBare : (s t : Ty) → Option (How s t)
 /-- To a type that only the engine reads (§3.1.1 point 5). -/
 def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
   | .variant, _ => none
-  | .signal _ ps, .variant | .option (.signal _ ps), .variant => some do
+  | .signal () ps, .variant => some do
     isOpen f
     crosses f ps
-    return .row (Library.variant_of _)
+    return .seq (.row (toRaw ps)) (.row (Library.variant_of _))
+  | .option (.signal () ps), .variant => some do
+    isOpen f
+    crosses f ps
+    return .seq (.under (.row (toRaw ps))) (.row (Library.variant_of _))
   | s, .variant => some do
     crosses f [s]
     if f.tight then .demand (Front.mayHave f.Δ .notNil s) (.mismatch f.is f.wants) f.at_

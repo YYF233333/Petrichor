@@ -248,7 +248,11 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     let e := if of.ty = .builtin b then Builtin.Host.method b name f
       else match of.ty with
         | .func .. => Builtin.onFunction of.ty name f
-        | .signal () ps => Builtin.Host.onSeen _ _ (toRaw ps) (Builtin.Host.method b name f)
+        | .signal () ps =>
+          if Read.ofSource.contains name then
+            Builtin.Host.entry [of.ty] f.params none f.result.ty
+              (fun t => if t == of.ty then some [] else none) (.str `signal name)
+          else Builtin.Host.onSeen _ _ (toRaw ps) (Builtin.Host.method b name f)
         | t => Builtin.Host.onContainer t b name f
     method e.toList of x (some f)
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given

@@ -164,6 +164,61 @@ uint32_t failed(Slot *r_payload, const char *p_kind) {
 	return 1;
 }
 
+bool visible(const library::TypedSignal &p_signal) {
+	if (!p_signal.binding) {
+		return true;
+	}
+	const auto instance = PetInstance::bound(p_signal.binding);
+	return instance && instance->script->signals.has(p_signal.name);
+}
+
+uint32_t to_raw(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	if (!visible(signal)) {
+		return failed(r_payload, "BindingTerminated");
+	}
+	Object *source = ObjectDB::get_instance(signal.object);
+	if (!source) {
+		return failed(r_payload, "SignalSourceGone");
+	}
+	library::give(r_payload, Signal(source, signal.name));
+	return 0;
+}
+
+uint32_t same_raw(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	const auto &raw = library::lent<Signal>(p_args + exec::width::SIGNAL);
+	r_payload[0] = uint64_t(raw.get_object_id()) == signal.object && raw.get_name() == signal.name && visible(signal);
+	return 0;
+}
+
+uint32_t source_object(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	const bool alive = ObjectDB::get_instance(signal.object) != nullptr;
+	if (alive && !library::hold_object(signal.object)) {
+		return failed(r_payload, "HoldRefused");
+	}
+	library::give(r_payload, library::ObjectRef{ signal.object, 0 });
+	library::OptionOut{ *static_cast<const TypeRecord *>(p_context), r_payload }.set(alive);
+	return 0;
+}
+
+uint32_t source_id(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	r_payload[0] = library::lent<library::TypedSignal>(p_args).object;
+	return 0;
+}
+
+uint32_t signal_name(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	library::give(r_payload, StringName(library::lent<library::TypedSignal>(p_args).name));
+	return 0;
+}
+
+uint32_t signal_empty(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	r_payload[0] = !signal.object && signal.name.is_empty();
+	return 0;
+}
+
 enum class Operation {
 	CONNECT,
 	DISCONNECT,
@@ -365,13 +420,35 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 			r_fn = { read_signal<true>, signal.get() };
 			return true;
 		}
-	} else if (name == "signal.emit" && p_types.size() == 1) {
+	} else if (p_types.size() == 1) {
 		const auto &payload = *p_types[0];
 		const std::string &p = payload.text;
-		const std::string args = p == "()" ? "" : ", " + p;
-		const std::string borrows = payload.holds ? "0, 1" : "0";
-		if (line == "request signal.emit[" + p + "](Signal[" + p + "]" + args + ") borrow [" + borrows + "] yields { done() failed(Fault) fault }") {
-			r_fn = { emit, const_cast<TypeRecord *>(&payload) };
+		const std::string start = "request " + name + "[" + p + "](Signal[" + p + "]";
+		const std::string unary = start + ") borrow [0] { done(";
+		if (name == "signal.emit") {
+			const std::string args = p == "()" ? "" : ", " + p;
+			const std::string borrows = payload.holds ? "0, 1" : "0";
+			if (line == start + args + ") borrow [" + borrows + "] yields { done() failed(Fault) fault }") {
+				r_fn = { emit, const_cast<TypeRecord *>(&payload) };
+				return true;
+			}
+		} else if (name == "signal.to_raw" && line == unary + "Signal) failed(Fault) fault }") {
+			r_fn = { to_raw, nullptr };
+			return true;
+		} else if (name == "signal.same_raw" && line == start + ", Signal) borrow [0, 1] { done(bool) }") {
+			r_fn = { same_raw, nullptr };
+			return true;
+		} else if (name == "signal.get_name" && line == unary + "StringName) }") {
+			r_fn = { signal_name, nullptr };
+			return true;
+		} else if (name == "signal.is_null" && line == unary + "bool) }") {
+			r_fn = { signal_empty, nullptr };
+			return true;
+		} else if (name == "signal.get_object_id" && line == unary + "int) }") {
+			r_fn = { source_id, nullptr };
+			return true;
+		} else if (name == "signal.get_object" && line == unary + "Object?) failed(Fault) fault }") {
+			r_fn = { source_object, const_cast<TypeRecord *>(&p_image.record(r.replies[0].payload[0])) };
 			return true;
 		}
 	} else if (p_types.size() == 2 && r.params.size() >= 2) {

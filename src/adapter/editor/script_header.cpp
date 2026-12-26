@@ -146,6 +146,19 @@ Above above(const String &p_path) {
 
 } // namespace
 
+Dictionary global_class(const Array &p_classes, const String &p_name) {
+	for (const Variant &each : p_classes) {
+		const Dictionary entry = each;
+		// The class is a StringName. Variant equality first checks the types (6b1d992,
+		// core/object/script_language.cpp:550-555; godot-cpp 7d69bf2, src/variant/variant.cpp:556-559).
+		const String name = entry.get("class", String());
+		if (name == p_name) {
+			return entry;
+		}
+	}
+	return {};
+}
+
 bool inherits_script(const String &p_path, const Ref<Script> &p_other) {
 	const Array classes = ProjectSettings::get_singleton()->get_global_class_list();
 	std::set<String> seen;
@@ -166,13 +179,7 @@ bool inherits_script(const String &p_path, const Ref<Script> &p_other) {
 		if (!next.name.is_empty() && ClassDBSingleton::get_singleton()->class_exists(next.name)) {
 			return false;
 		}
-		at = next.path;
-		for (const Variant &each : next.name.is_empty() ? Array() : classes) {
-			const Dictionary entry = each;
-			if (entry.get("class", String()) == Variant(next.name)) {
-				at = entry.get("path", String());
-			}
-		}
+		at = next.name.is_empty() ? next.path : global_class(classes, next.name).get("path", String()).operator String();
 		if (at.is_empty() || !FileAccess::file_exists(at)) {
 			return true;
 		}
@@ -180,20 +187,24 @@ bool inherits_script(const String &p_path, const Ref<Script> &p_other) {
 	return p_other.is_valid();
 }
 
-String native_base(const ScriptHeader &p_header) {
+String native_base(ScriptHeader &r_header) {
 	const Array classes = ProjectSettings::get_singleton()->get_global_class_list();
-	String base = p_header.base;
+	String base = r_header.base;
+	std::set<String> seen;
 	for (int64_t steps = 0; steps <= classes.size(); steps++) {
 		if (ClassDBSingleton::get_singleton()->class_exists(base)) {
 			return base;
 		}
-		for (const Variant &each : classes) {
-			const Dictionary entry = each;
-			if (entry.get("class", String()) == Variant(base)) {
-				base = entry.get("base", String());
-				break;
-			}
+		const Dictionary entry = global_class(classes, base);
+		if (entry.is_empty()) {
+			break;
 		}
+		const String path = entry.get("path", String());
+		if (path.get_extension() == "pet" && seen.insert(path).second && FileAccess::file_exists(path)) {
+			const ScriptHeader above = read(path, FileAccess::get_file_as_string(path), seen);
+			r_header.signals.insert(r_header.signals.end(), above.signals.begin(), above.signals.end());
+		}
+		base = entry.get("base", String());
 	}
 	return "RefCounted";
 }

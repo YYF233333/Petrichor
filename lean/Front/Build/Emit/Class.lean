@@ -273,6 +273,9 @@ def described (c : Class) : M Unit := do
   modify fun s => { s with sigma := { s.sigma with properties := s.sigma.properties ++ c.properties.toArray } }
   for s in c.signals do
     standing ⟨.decl s.decl, .name 0⟩ do
+      if let .signal _ ps := s.type then
+        if ps.any (·.peel.2 matches .func .. | .signal ..) then
+          stop "passing a typed function or signal in a reflected signal is not supported yet"
       let row : CoreK.HostSignal := {
         owner := ← symbolOf c.decl .self, name := s.name, names := s.names.toArray, type := ← coreType s.type, loc := ← here }
       modify fun st => { st with sigma := { st.sigma with signals := st.sigma.signals.push row } }
