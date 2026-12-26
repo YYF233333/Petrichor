@@ -46,11 +46,10 @@ structure Entries (d j w : Ty) where
   keys : Form [d] (.array j)
   read : Form [d, j] w
 
-def typedEntries (j w : Ty) : Entries (.dict j w) j w :=
-  ⟨of1 (Library.dict_keys j w) (.arg 0), dictAt (k := j) (v := w) (.arg 0) (.arg 1)⟩
-
-def bareEntries : Entries (.builtin .bareDict) .variant .variant :=
-  ⟨rawKeys, bareIndex.read⟩
+def entries? : (d : Ty) → Option ((j w : Ty) × Entries d j w)
+  | .dict j w => some ⟨j, w, of1 (Library.dict_keys j w) (.arg 0), dictAt (k := j) (v := w) (.arg 0) (.arg 1)⟩
+  | .builtin .bareDict => some ⟨.variant, .variant, rawKeys, bareIndex.read⟩
+  | _ => none
 
 /-- Read with the original key, then use the converted one for both
 lookup and insertion. Even an entry that loses a collision has to
@@ -71,17 +70,47 @@ def putEntry (k v : Ty) : Form [.dict k v, k, v, bool] .void :=
     choose (.arg 3) (.bool false) (containsKey (k := k) (v := v) (.arg 0) (.arg 1))
   choose skip .unit (dictPut (k := k) (v := v) (.arg 0) (.arg 1) (.arg 2))
 
-def merge {src j w : Ty} (source : Entries src j w) (key : Form [j] k) (value : Form [w] v) (assign : Bool) :
-    Form [.dict k v, src, bool] .void :=
-  let start : Form [.dict k v, src, bool] (.dict k v) :=
-    if assign then newDict k v [] else of1 (Library.dict_duplicate k v) (.arg 0)
-  require (of1 (Library.dict_writable k v) (.arg 0)) "ReadOnly" <| .scope <|
-    .keep start <| .seq (.on (.cons (.arg 3) (.cons (.arg 1) (.cons (.arg 2) .nil)))
-      (addEntries source key value (putEntry k v))) (commitTable (.arg 0) (.arg 3))
+/-- The receiver determines the key relation, the tags of the private
+copy and the way it replaces the original contents. -/
+structure Destination (d k v : Ty) where
+  writable : Form [d] bool
+  prepare : Bool → Form [d] d
+  put : Form [d, k, v, bool] .void
+  commit : Form [d, d] .void
 
-def assignTable {src j w : Ty} (source : Entries src j w) (key : Form [j] k) (value : Form [w] v) :
-    Form [.dict k v, src] .void :=
-  if h : src = .dict k v then commitTable (.arg 0) (.arg 1 (by simp [h]))
-  else .on (.cons (.arg 0) (.cons (.arg 1) (.cons (.bool true) .nil))) (merge source key value true)
+def typedDestination (k v : Ty) : Destination (.dict k v) k v where
+  writable := of1 (Library.dict_writable k v) (.arg 0)
+  prepare assign := if assign then newDict k v [] else of1 (Library.dict_duplicate k v) (.arg 0)
+  put := putEntry k v
+  commit := commitTable (.arg 0) (.arg 1)
+
+/-- A shallow copy keeps the hidden tags. Both inputs of the final
+assign have those tags (Godot 6b1d992, core/variant/dictionary.cpp:441-454,
+625-628). Keep old values alive until all new entries are visible. -/
+def bareDestination : Destination (.builtin .bareDict) .variant .variant where
+  writable := negated (of1 ⟨`Dictionary.is_read_only⟩ (.arg 0))
+  prepare assign :=
+    if assign then .keep (copyBare (.arg 0)) (.seq (of1 (⟨`Dictionary.clear⟩ : Row [.builtin .bareDict] .void) (.arg 1)) (.arg 1))
+    else copyBare (.arg 0)
+  put := choose (.arg 3) (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2))
+    (of3 Library.dict_raw_insert (.arg 0) (.arg 1) (.arg 2))
+  commit := .scope (.keep (copyBare (.arg 0)) (of2 ⟨`Dictionary.assign⟩ (.arg 0) (.arg 1)))
+
+def destination? : (d : Ty) → Option ((k v : Ty) × Destination d k v)
+  | .dict k v => some ⟨k, v, typedDestination k v⟩
+  | .builtin .bareDict => some ⟨.variant, .variant, bareDestination⟩
+  | _ => none
+
+def merge {d src j w : Ty} (dest : Destination d k v) (source : Entries src j w)
+    (key : Form [j] k) (value : Form [w] v) (assign : Bool) : Form [d, src, bool] .void :=
+  require (.on (.cons (.arg 0) .nil) dest.writable) "ReadOnly" <| .scope <|
+    .keep (.on (.cons (.arg 0) .nil) (dest.prepare assign)) <|
+    .seq (.on (.cons (.arg 3) (.cons (.arg 1) (.cons (.arg 2) .nil)))
+      (addEntries source key value dest.put)) (.on (.cons (.arg 0) (.cons (.arg 3) .nil)) dest.commit)
+
+def assignTable {d src j w : Ty} (dest : Destination d k v) (source : Entries src j w)
+    (key : Form [j] k) (value : Form [w] v) : Form [d, src] .void :=
+  if h : src = d ∧ d ≠ .builtin .bareDict then h.1.symm ▸ dest.commit
+  else .on (.cons (.arg 0) (.cons (.arg 1) (.cons (.bool true) .nil))) (merge dest source key value true)
 
 end Check.Builtin.Container

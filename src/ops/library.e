@@ -136,6 +136,7 @@ request dict.keys[K, V](Dictionary[K, V]) borrow [0] { done(Array[K]) failed(Fau
 request dict.values[K, V](Dictionary[K, V]) borrow [0] { done(Array[V]) failed(Fault) fault }
 request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }
 request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
+request dict.raw.insert(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
 request dict.raw.has(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
 request dict.raw.erase(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
 request func.new.script.C.func.f(T) take [0] enters script.C.func.f { made(func(int) -> int) }

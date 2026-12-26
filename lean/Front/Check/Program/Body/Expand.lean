@@ -43,14 +43,14 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.dict k v, s], `dict.find_key => giving t (findKey k v s)
   | [.dict k v, _], `dict.get_or_add => exactBody t (getOrAdd k v)
   | [.dict k v, _, _], `dict.get_or_put => exactBody t (getOrPut k v)
-  | [.dict k v, .dict j w, .builtin .bool], `dict.merge => do
-    giving t (merge (typedEntries j w) (← item? items j k) (← item? items w v) false)
-  | [.dict k v, .dict j w], `dict.assign => do
-    giving t (assignTable (typedEntries j w) (← item? items j k) (← item? items w v))
-  | [.dict k v, .builtin .bareDict, .builtin .bool], `dict.merge => do
-    giving t (merge bareEntries (← item? items .variant k) (← item? items .variant v) false)
-  | [.dict k v, .builtin .bareDict], `dict.assign => do
-    giving t (assignTable bareEntries (← item? items .variant k) (← item? items .variant v))
+  | [d, src, .builtin .bool], `dict.merge => do
+    let ⟨k, v, dest⟩ ← destination? d
+    let ⟨j, w, source⟩ ← entries? src
+    giving t (merge dest source (← item? items j k) (← item? items w v) false)
+  | [d, src], `dict.assign => do
+    let ⟨k, v, dest⟩ ← destination? d
+    let ⟨j, w, source⟩ ← entries? src
+    giving t (assignTable dest source (← item? items j k) (← item? items w v))
   | [.builtin .int, .builtin .int, .builtin .int], `array.range => giving t materializedRange
   | [.array u, .builtin .int, .builtin .int, .builtin .int, .builtin .bool], `array.slice => giving t (slice u)
   | [.array u, s, .builtin .int], `array.find => giving t (find (array u) s false)

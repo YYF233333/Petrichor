@@ -249,6 +249,9 @@ func _initialize() -> void:
 	after("dict.raw.erase", [], [{"a": 1}, "a"], [true], {})
 	after("dict.raw.set", [], [d.call({}), "b", 2.0], [], d.call({"b": 2}))
 	is_("dict.raw.set", [], [d.call({}), "b", "x"], "ElementType")
+	after("dict.raw.insert", [], [d.call({"a": 1}), &"a", 2.0], [], d.call({"a": 1}))
+	after("dict.raw.insert", [], [d.call({}), &"b", 2.0], [], d.call({"b": 2}))
+	is_("dict.raw.insert", [], [d.call({"a": 1}), "a", 1.5], "ElementType")
 	# copies
 	var nested := [[1, 2], {"k": [3]}]
 	var copy = ask("value.deep_copy", ["Variant"], [nested])[0]

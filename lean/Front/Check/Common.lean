@@ -421,6 +421,9 @@ def merged : Entry where
         (.seq (of3 (Library.dict_merge k v j u) (.arg 3) (.arg 1) (.arg 2)) (.arg 3)))
     | _, _ => none
 
+def copyBare {Γ : List Ty} (d : Form Γ (.builtin .bareDict)) : Form Γ (.builtin .bareDict) :=
+  of2 (⟨`Dictionary.duplicate⟩ : Row [.builtin .bareDict, bool] (.builtin .bareDict)) d (.bool false)
+
 /-- The same on a bare dictionary. -/
 def bareMerged : Entry where
   vars := 4
@@ -431,14 +434,11 @@ def bareMerged : Entry where
   result := fun _ => .builtin .bareDict
   asks := [.into 2 0, .into 3 1]
   form := fun
-    | [_, _, j, u], 1 => some (.keep copy (.seq (of3 (Library.dict_merge .variant .variant j u) (.arg 2) (.arg 1) (.bool false))
-        (of1 bareDictionary (.arg 2))))
-    | [_, _, j, u], 2 => some (.keep copy (.seq (of3 (Library.dict_merge .variant .variant j u) (.arg 3) (.arg 1) (.arg 2))
-        (of1 bareDictionary (.arg 3))))
+    | [_, _, j, u], 1 => some (.keep (copyBare (.arg 0))
+        (.seq (of3 (Library.dict_merge .variant .variant j u) (of1 asDictionary (.arg 2)) (.arg 1) (.bool false)) (.arg 2)))
+    | [_, _, j, u], 2 => some (.keep (copyBare (.arg 0))
+        (.seq (of3 (Library.dict_merge .variant .variant j u) (of1 asDictionary (.arg 3)) (.arg 1) (.arg 2)) (.arg 3)))
     | _, _ => none
-where
-  copy {Γ : List Ty} : Form (.builtin .bareDict :: Γ) (.dict .variant .variant) :=
-    of1 (Library.dict_duplicate .variant .variant) (of1 asDictionary (.arg 0))
 
 /-- `null` as a `Variant`: the `None` of any `X?`, for which the conversion is there. -/
 def null {Γ : List Ty} : Form Γ .variant := of1 (Library.variant_of (.option bool)) (.row makeNone .nil)
@@ -462,7 +462,6 @@ def byKey (n : NameId) : List Entry :=
   let D : Ty := .builtin .bareDict
   let size : Form [D] int := of1 ⟨`Dictionary.size⟩ (.arg 0)
   let locked : Form [D] bool := of1 ⟨`Dictionary.is_read_only⟩ (.arg 0)
-  let copy : Row [D, bool] D := ⟨`Dictionary.duplicate⟩
   let orElse : Form [D, .variant, .variant] .variant := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) .option
     (.cons (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.arg 2)) (.cons (.arg 3) .nil))
   match n with
@@ -474,12 +473,12 @@ def byKey (n : NameId) : List Entry :=
   | Front.Word.make_read_only => [onSelf D [] .void (of1 ⟨`Dictionary.make_read_only⟩ (.arg 0))]
   | Front.Word.clear =>
     -- Keep the old entries until even a destructor sees an empty table.
-    let clear : Form [D] .void := .scope (.keep (of2 copy (.arg 0) (.bool false))
+    let clear : Form [D] .void := .scope (.keep (copyBare (.arg 0))
       (of1 (⟨`Dictionary.clear⟩ : Row [D] .void) (.arg 0)))
     [onSelf D [] .void (.case locked .bool (.cons clear (.raise "ReadOnly" .nil)))]
   | Front.Word.duplicate =>
-    [onSelf D [] D (of2 copy (.arg 0) (.bool false)), onSelf D [bool] D
-      (.if_ (.arg 1) (of1 (Library.value_deep_copy D) (.arg 0)) (of2 copy (.arg 0) (.bool false)))]
+    [onSelf D [] D (copyBare (.arg 0)), onSelf D [bool] D
+      (.if_ (.arg 1) (of1 (Library.value_deep_copy D) (.arg 0)) (copyBare (.arg 0)))]
   | Front.Word.get =>
     [onSelf D [.variant] (.option .variant) (of2 Library.dict_raw_get (.arg 0) (.arg 1)),
      onSelf D [.variant, .variant] .variant

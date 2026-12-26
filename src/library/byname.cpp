@@ -88,17 +88,8 @@ Variant key_of(const Dictionary &p_table, const Variant &p_key) {
 	return container && !p_table.has(p_key) ? frozen_copy(p_key) : p_key;
 }
 
-} // namespace
-
-FaultKind rows::dict_raw_get(const Dictionary &a0, const Variant &a1, Slot *r0) {
-	const bool found = a0.has(a1);
-	new (r0) Variant(found ? a0.get(a1, Variant()) : Variant());
-	r0[sizeof(Variant) / sizeof(Slot)] = found;
-	return FaultKind::NONE;
-}
-
-FaultKind rows::dict_raw_set(const Dictionary &a0, Held<Variant> a1, Held<Variant> a2) {
-	Dictionary &table = const_cast<Dictionary &>(a0);
+FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool p_replace) {
+	Dictionary &table = const_cast<Dictionary &>(p_table);
 	if (table.is_read_only()) {
 		return FaultKind::ReadOnly;
 	}
@@ -113,11 +104,32 @@ FaultKind rows::dict_raw_set(const Dictionary &a0, Held<Variant> a1, Held<Varian
 		value.class_name = table.get_typed_value_class_name();
 		value.script = table.get_typed_value_script();
 	}
-	if (!receive(key, *a1) || !receive(value, *a2)) {
+	if (!receive(key, r_key) || !receive(value, r_value)) {
 		return FaultKind::ElementType;
 	}
-	table.set(key_of(table, *a1), *a2);
+	// A hidden key tag may make two inputs the same key. The value still
+	// has to fit when the existing entry wins (§4.5.1).
+	if (p_replace || !table.has(r_key)) {
+		table.set(key_of(table, r_key), r_value);
+	}
 	return FaultKind::NONE;
+}
+
+} // namespace
+
+FaultKind rows::dict_raw_get(const Dictionary &a0, const Variant &a1, Slot *r0) {
+	const bool found = a0.has(a1);
+	new (r0) Variant(found ? a0.get(a1, Variant()) : Variant());
+	r0[sizeof(Variant) / sizeof(Slot)] = found;
+	return FaultKind::NONE;
+}
+
+FaultKind rows::dict_raw_set(const Dictionary &a0, Held<Variant> a1, Held<Variant> a2) {
+	return put(a0, *a1, *a2, true);
+}
+
+FaultKind rows::dict_raw_insert(const Dictionary &a0, Held<Variant> a1, Held<Variant> a2) {
+	return put(a0, *a1, *a2, false);
 }
 
 Or<bool> rows::dict_raw_has(const Dictionary &a0, const Variant &a1) {
