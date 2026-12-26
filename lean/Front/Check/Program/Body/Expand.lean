@@ -1,4 +1,4 @@
-import Front.Check.Program.Body.Sequence
+import Front.Check.Program.Body.Batch
 
 /- A library call can occur inside another operation. Instantiate its body
 with the chosen operand types before handing the form to emission. The
@@ -11,6 +11,13 @@ def giving {ps : List Ty} {t : Ty} (want : Ty) (body : Form ps t) : Option (Form
   if h : t = want then some (h ▸ body) else none
 
 def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
+  | [.array u], `array.reverse => giving t (reorder u false)
+  | [.array u], `array.shuffle => giving t (reorder u true)
+  | [.array u, .builtin .int], `array.resize => giving t (resize u)
+  | [.array u, v], `array.fill => if h : v = u then h.symm ▸ giving t (fill u) else none
+  | [.array u, .array v], `array.concat => if h : v = u then h.symm ▸ giving t (concatenate u false) else none
+  | [.array u, .array v], `array.assign => if h : v = u then h.symm ▸ giving t (transfer u true) else none
+  | [.array u, .array v], `array.append_array => if h : v = u then h.symm ▸ giving t (transfer u false) else none
   | [.builtin .int, .builtin .int, .builtin .int], `array.range => giving t materializedRange
   | [.array u, .builtin .int, .builtin .int, .builtin .int, .builtin .bool], `array.slice => giving t (slice u)
   | [.array u, s, .builtin .int], `array.find => giving t (find (array u) s false)
