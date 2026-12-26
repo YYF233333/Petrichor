@@ -21,11 +21,10 @@ namespace {
 using exec::Slot;
 using exec::TypeRecord;
 
-// One reference to the function for as long as the host keeps the connection
-// or a copy of it (§6.3.3). Two references to a method agree on its identity.
 class Delivery final : public CallableCustom {
 	const TypeRecord &signature;
 	Slot function;
+	bool returns;
 
 	static Slot value(const CallableCustom *p_callable) { return static_cast<const Delivery *>(p_callable)->function; }
 	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) {
@@ -40,15 +39,15 @@ class Delivery final : public CallableCustom {
 	}
 
 public:
-	Delivery(const TypeRecord &p_signature, Slot p_function) :
-			signature(p_signature), function(p_function) {}
+	Delivery(const TypeRecord &p_signature, Slot p_function, bool p_returns) :
+			signature(p_signature), function(p_function), returns(p_returns) {}
 	~Delivery() override { exec::drop_function(signature, &function); }
 
 	uint32_t hash() const override {
 		const uint64_t h = exec::hash_function(function);
 		return uint32_t(h ^ (h >> 32));
 	}
-	String get_as_text() const override { return "<Petrichor signal target>"; }
+	String get_as_text() const override { return returns ? "<Petrichor function>" : "<Petrichor signal target>"; }
 	CompareEqualFunc get_compare_equal_func() const override { return &Delivery::equal; }
 	CompareLessFunc get_compare_less_func() const override { return &Delivery::less; }
 	ObjectID get_object() const override {
@@ -64,11 +63,22 @@ public:
 		return int(signature.args.size() - 1);
 	}
 	void call(const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) const override {
+		// Reentry may remove the last copy of this callable.
+		Slot active;
+		exec::hold_function(signature, &function, &active);
+		const library::Owned keep(signature, &active);
 		r_error = { GDEXTENSION_CALL_OK, 0, 0 };
-		r_return = Variant();
-		Runtime::get().deliver(function, signature, p_args, p_count);
+		Variant result;
+		Runtime::get().deliver(active, keep.type, p_args, p_count, returns ? &result : nullptr, r_error);
+		r_return = result;
 	}
 };
+
+uint32_t to_callable(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
+	const TypeRecord &signature = *static_cast<const TypeRecord *>(p_context);
+	library::give(r_payload, Callable(memnew(Delivery(signature, *p_args, true))));
+	return 0;
+}
 
 uint32_t read_signal(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
 	library::give(r_payload, library::NativeSignal{ p_args[0], *static_cast<const StringName *>(p_context) });
@@ -90,7 +100,7 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 	if constexpr (Op != Operation::CONNECT) {
 		exec::hold_function(signature, given, &function);
 	}
-	const Callable target(memnew(Delivery(signature, function)));
+	const Callable target(memnew(Delivery(signature, function, false)));
 	Object *source = ObjectDB::get_instance(signal.object);
 	const bool connected = source && source->is_connected(signal.name, target);
 	if constexpr (Op == Operation::CONNECTED) {
@@ -126,11 +136,25 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 
 } // namespace
 
-bool bind_signal(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error) {
+bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error) {
 	const auto &r = p_image.program().requests[p_request];
 	const std::string name = p_image.str(r.name), line = p_image.request_text(p_request);
 	const std::string prefix = "signal.engine.";
-	if (name.rfind(prefix, 0) == 0) {
+	if (name == "func.to_callable" && p_types.size() == 1 && p_types[0]->kind == exec::ValueKind::FUNC) {
+		const TypeRecord &signature = *p_types[0];
+		const std::string &f = signature.text;
+		for (size_t i = 0; i < signature.args.size(); ++i) {
+			const auto *t = signature.args[i];
+			if (!t || (!(i + 1 == signature.args.size() && t->text == "()") && !find_crossing(*t))) {
+				r_error = "calling " + f + " from the host is not supported yet";
+				return false;
+			}
+		}
+		if (line == "request func.to_callable[" + f + "](" + f + ") take [0] { done(Callable) }") {
+			r_fn = { to_callable, const_cast<TypeRecord *>(&signature) };
+			return true;
+		}
+	} else if (name.rfind(prefix, 0) == 0) {
 		const std::string member = name.substr(prefix.size());
 		const auto payload = GodotFacts().signal_payload(member);
 		if (payload && line == "request " + name + "(Object) borrow [0] { done(Signal[" + *payload + "]) }") {

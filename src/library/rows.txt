@@ -62,6 +62,7 @@ signal.engine.Class.s src/adapter
 signal.connect src/adapter
 signal.disconnect src/adapter
 signal.connected src/adapter
+func.to_callable src/adapter
 object.new src/adapter
 # The loader makes these of the entry that the row names (src/exec/function.h).
 func.new.script.C.func.f src/exec
@@ -76,7 +77,6 @@ array.rest
 array.filtered
 packed.from_array
 func.method.engine.Class.m
-func.to_callable
 func.from_callable
 signal.of.script.C.signal.s
 signal.connect_async
