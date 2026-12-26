@@ -92,6 +92,46 @@ def shape (p : Out.Place) (length : Exp) (count : Nat) (rest : Bool) : TrialStep
     else of2 (core .eqInt) (.arg 0) (.int n)
   .test (op p f [length])
 
+/-- Multiplicity only affects the number of keys required of an exact
+pattern. Every written occurrence still runs its own lookup. -/
+def distinct (c : At) (raw : Bool) (entries : List DictPatternEntry) : Judge St Nat := do
+  let mut keys : List ConstVal := []
+  for entry in entries do
+    let .entry _ e _ := entry | continue
+    let v ← constant c.site.piece e.id
+    let same (k : ConstVal) : Judge St Bool := do
+      let .ok b := Folding.sameKey raw k v
+        | noCode "a pattern with keys that can only be compared at run time" (c.at_ e.id)
+      return b
+    unless ← keys.anyM same do keys := v :: keys
+  return keys.length
+
+structure Table where
+  size : Exp
+  has : Exp → Exp
+  get : Exp → Exp
+
+/-- A bare table follows the engine's key relation, a typed table the
+language's. Neither presence test delivers the value stored under the key. -/
+def table (c : At) (n : UInt32) (v : Exp) : Making (Trial × Table) := do
+  let p := c.at_ n
+  let .dict key val ← look (.pattern n) | lost c n
+  if v.type matches .dict .. then
+    let k := key.ty
+    let u := val.ty
+    let size : Form [.dict k u] int := of1 (Library.dict_size k u) (.arg 0)
+    let has : Form [.dict k u, k] Builtin.bool := Builtin.Container.containsKey (k := k) (v := u) (.arg 0) (.arg 1)
+    let get : Form [.dict k u, k] (.option u) := of2 (Library.dict_value k u) (.arg 0) (.arg 1)
+    return ([], ⟨op p size [v], fun x => op p has [v, x], fun x => op p get [v, x]⟩)
+  let t := TyN.builtin .bareDict
+  let (steps, d) ← if v.type == .variant then
+      present c n (op p (of1 (Library.variant_as t) (.arg 0) : Form [.variant] (.option t)) [v])
+    else pure ([], v)
+  let size : Form [t] int := of1 ⟨`Dictionary.size⟩ (.arg 0)
+  let has : Form [t, .variant] Builtin.bool := of2 Library.dict_raw_has (.arg 0) (.arg 1)
+  let get : Form [t, .variant] (.option .variant) := of2 Library.dict_raw_get (.arg 0) (.arg 1)
+  return (steps, ⟨op p size [d], fun x => op p has [d, x], fun x => op p get [d, x]⟩)
+
 mutual
 
 def pattern (c : At) (v : Exp) : Pattern → Making Trial
@@ -113,7 +153,12 @@ def pattern (c : At) (v : Exp) : Pattern → Making Trial
   | .array l ps rest => do
     let (length, get) ← sequence c l.id v
     return shape (c.at_ l.id) length ps.length rest.isSome :: (← elements c l.id get 0 ps)
-  | .dict l .. => noCode "a dictionary pattern" (c.at_ l.id)
+  | .dict l es rest => do
+    let (kind, d) ← table c l.id v
+    let length ← if rest.isSome then pure [] else do
+      let count ← distinct c (!(v.type matches .dict ..)) es
+      pure [shape (c.at_ l.id) d.size count false]
+    return kind ++ length ++ (← entries c l.id d es)
   | .hole l _ => lost c l.id
 
 def elements (c : At) (n : UInt32) (get : Int64 → Exp) (i : Int64) : List Pattern → Making Trial
@@ -122,6 +167,18 @@ def elements (c : At) (n : UInt32) (get : Int64 → Exp) (i : Int64) : List Patt
   | p :: ps => do
     let (test, x) ← present c n (get i)
     return test ++ (← pattern c x p) ++ (← elements c n get (i + 1) ps)
+
+def entries (c : At) (n : UInt32) (d : Table) : List DictPatternEntry → Making Trial
+  | [] => return []
+  | .missing l :: _ => lost c l.id
+  | .entry _ key sub :: es => do
+    let k ← taken c key.id (← expr c key)
+    let steps ← match sub with
+      | none | some (.wildcard _) => pure [TrialStep.test (d.has k)]
+      | some p => do
+        let (test, x) ← present c n (d.get k)
+        pure (test ++ (← pattern c x p))
+    return steps ++ (← entries c n d es)
 
 end
 
