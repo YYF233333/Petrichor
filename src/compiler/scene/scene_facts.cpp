@@ -489,7 +489,7 @@ Answer<wire::Nodes> SceneFacts::Data::nodes(const wire::ClassRef &p_class, const
 			const bool by_script = p_class.if_is<wire::ClassRef::Script>();
 			const auto before = by_script ? known.find(script) : known.end();
 			const Runs runs = before != known.end() ? before->second : this->runs(live, p_class, p_items, missing);
-			if (by_script) {
+			if (by_script && before == known.end()) {
 				known.emplace(script, runs);
 			}
 			if (missing) {
