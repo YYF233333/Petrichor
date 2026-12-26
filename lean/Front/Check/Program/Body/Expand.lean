@@ -1,4 +1,5 @@
 import Front.Check.Program.Body.Batch
+import Front.Check.Program.Body.Table
 
 /- A library call can occur inside another operation. Instantiate its body
 with the chosen operand types before handing the form to emission. The
@@ -10,14 +11,26 @@ open Types
 def giving {ps : List Ty} {t : Ty} (want : Ty) (body : Form ps t) : Option (Form ps want) :=
   if h : t = want then some (h ▸ body) else none
 
+/-- Only instantiate a same-type implementation when every argument has
+the selected type. A cross-type transfer needs its own conversions. -/
+def exactBody {ps qs : List Ty} {t : Ty} (want : Ty) (body : Form ps t) : Option (Form qs want) :=
+  if h : ps = qs then giving want (h ▸ body) else none
+
 def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.array u], `array.reverse => giving t (reorder u false)
   | [.array u], `array.shuffle => giving t (reorder u true)
   | [.array u, .builtin .int], `array.resize => giving t (resize u)
-  | [.array u, v], `array.fill => if h : v = u then h.symm ▸ giving t (fill u) else none
-  | [.array u, .array v], `array.concat => if h : v = u then h.symm ▸ giving t (concatenate u false) else none
-  | [.array u, .array v], `array.assign => if h : v = u then h.symm ▸ giving t (transfer u true) else none
-  | [.array u, .array v], `array.append_array => if h : v = u then h.symm ▸ giving t (transfer u false) else none
+  | [.array u, _], `array.fill => exactBody t (fill u)
+  | [.array u, _], `array.concat => exactBody t (concatenate u false)
+  | [.array u, _], `array.assign => exactBody t (transfer u true)
+  | [.array u, _], `array.append_array => exactBody t (transfer u false)
+  | [.dict k v, _], `dict.has_all => exactBody t (hasAll k v)
+  | [.dict k v, s], `dict.find_key => giving t (findKey k v s)
+  | [.dict k v, _], `dict.get_or_add => exactBody t (getOrAdd k v)
+  | [.dict k v, _, _], `dict.get_or_put => exactBody t (getOrPut k v)
+  | [.dict k v, _, _], `dict.merge => exactBody t (merge k v)
+  | [.dict k v, _], `dict.assign =>
+    exactBody t (commitTable (.arg 0) (.arg 1) : Form [.dict k v, .dict k v] .void)
   | [.builtin .int, .builtin .int, .builtin .int], `array.range => giving t materializedRange
   | [.array u, .builtin .int, .builtin .int, .builtin .int, .builtin .bool], `array.slice => giving t (slice u)
   | [.array u, s, .builtin .int], `array.find => giving t (find (array u) s false)
