@@ -37,14 +37,6 @@ def makeErr : Row [e] (.result a e) := ⟨`Err⟩
 
 namespace Builtin
 
-/-- When the items have a numeric type, a Variant search key of the
-other numeric kind compares by exact value. With Variant items the
-two kinds stay distinct (§3.2.4). -/
-def otherNumber : Ty → Option Ty
-  | .builtin .float => some (.builtin .int)
-  | .builtin .int | .enum_ (.engine ..) [] => some (.builtin .float)
-  | _ => none
-
 /-- Vector families shared by overloads, constant evaluation and operand checks. -/
 def floats : List Builtin := [.vector2, .vector3, .vector4]
 def ints : List Builtin := [.vector2i, .vector3i, .vector4i]

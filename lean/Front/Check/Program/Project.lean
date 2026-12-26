@@ -62,8 +62,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       else [notYet (s.position (Check.noteAt m.id i)) s!"@{name}"]
     let generic := (!e.typeParams.isEmpty, "type parameters")
     let given (as : List IfaceApp) := (as.any (!·.args.isEmpty), "an interface with type arguments")
-    if around == some .struct_ && e.kind == .func then says "struct methods" else
-    if !(around matches none | some .cls | some .iface) then [] else
+    if !(around matches none | some .cls | some .iface | some .struct_) then [] else
     match e.kind with
     | .cls =>
       let up := (v.item (.cls m.id)).says
@@ -78,7 +77,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
     | .func =>
       let name := (e.name.map v.text).getD ""
       -- The engine calls these on every object, but the run time only `_notification` so far. The others would never run.
-      let hook := name != "_notification" && !e.static && (Check.hooks.lookup name).isSome
+      let hook := around != some .struct_ && name != "_notification" && !e.static && (Check.hooks.lookup name).isSome
       only [(hook, s!"\"{name}\""), (e.async, "async functions"), generic,
         (e.params.any (·.rest), "parameters that take any number of values")] ++ notes ["reflect", "abstract"]
     | .signal => if around == some .iface then says "signals of an interface" else notes ["reflect"]

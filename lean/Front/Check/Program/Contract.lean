@@ -64,6 +64,7 @@ inductive Target where
   | static (owner d : DeclId)
   /-- The expression for an omitted field. It sees no receiver and counts one layer (§4.1.3). -/
   | initial (d : DeclId)
+  | structMethod (d : DeclId) (on : Option Recv)
   /-- The nearest static function from the class on that the object really is of, which is found by its binding, behind the
   arguments: `x.m()`, and `m()` in the code of an object. Then the class that declares it is set up. It gets no object
   (§2.6.3 point 2). -/
@@ -406,6 +407,7 @@ structure DataType where
   type : Ty
   name : TypeName
   layout : Layout
+  funcs : List Func := []
 
 def DataType.initials (v : DataType) : Fields :=
   match v.layout with

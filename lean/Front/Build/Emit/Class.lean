@@ -288,6 +288,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   if c.isIface then return []
   let functions ← (c.funcs.filter (·.body)).mapM (function c.decl)
   let initials ← ((c.members ++ c.statics).filter fun m => m.first matches .written | .ready).mapM (initial c.decl ·.decl)
+  let methods ← c.values.mapM fun (d, v) => v.funcs.mapM (function d)
   let defaults ← c.values.mapM fun (d, v) => v.initials.mapM fun f => do
     implement d s!"default.{f.name}" (.init f.decl)
     initial d f.decl
@@ -306,7 +307,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   let objects ← if c.isAbstract then pure [] else pure [← attach c, ← new c]
   let functionsOfHost ← (c.funcs.filter (·.hosted)).mapM (hostedFunction c.decl)
   let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
-  return functions ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
+  return functions ++ methods.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
 
 /-- The entries of the file, on the tables that are there. Calls name contracts (`called`). -/
 def file : M (Array CoreE.EEntry) := do

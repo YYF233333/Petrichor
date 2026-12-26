@@ -505,6 +505,10 @@ def referTo (c : DeclId) : M CoreK.TyId := do
 /-- The receiver of a method of `c`, and what finds the slots of its objects: it keeps no object alive that counts
 references to it (§8.2.2). -/
 def receiverOf (c : DeclId) : M CoreK.TyId := do
+  if let some (_, v) := (← read).checked.classes.values.get? c then
+    let t ← coreType v.type
+    if (← get).sigma.owns t then return ← type (.borrow t)
+    return t
   let t ← referTo c
   if (← get).sigma.owns t then type (.named "Unowned" #[t]) else return t
 

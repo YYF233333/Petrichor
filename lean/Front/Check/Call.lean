@@ -53,13 +53,13 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
   let target : Target ← match o.kind with
-    | .struct_ => pure (.structMethod d)
+    | .struct_ => pure (.structMethod d e.static)
     | .iface => pure (.method p d)
     | _ =>
       if !e.static then pure (if super then .direct p d else .method p d)
       else do
         let chosen ← match on with
-          | none => pure (c.site.self && !super)
+          | none => if super then pure false else c.selectsStatic p
           | some m => do pure !((← look (.thing m)) matches .type _)
         pure (.static p d chosen)
   return { target, params, least, rest, result }

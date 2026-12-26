@@ -148,6 +148,14 @@ def numbered? (v : DeclView) (d : DeclId) : Option Numbered := do
   let .ok cases := ((Check.Read.numbers d).run v ()).1 | none
   return { decl := d, name := (← v.typeSym? d).text, cases }
 
+def signatureOf (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Func := do
+  let some s := v.sigView? d |
+    .error (.item (((e.parts.map (Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d .result)))
+  let s := s.sig
+  return {
+    params := s.req ++ s.opt, least := s.req.length, rest := s.rest, result := s.ret, async := s.async
+    decl := d, name := v.text n, kind := if e.static then .static else .method, body := e.body, hosted := false }
+
 def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × DataType)) := do
   let some { kind, payload, typeParams := [], .. } := v.decl? d | none
   guard (kind == .struct_ || kind == .enum_ && payload)
@@ -156,7 +164,11 @@ def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × Dat
     let some t := v.item (.type f .value) | .error (.item (.type f .value))
     return { decl := f, name := v.text x, type := t.ty, written := (v.decl? f).any (·.init) }
   return do
-    if kind == .struct_ then return (d, { type := .struct_ d [], name, layout := .record (← fields d) })
+    if kind == .struct_ then
+      let funcs ← (v.membersOf d .func).mapM fun (n, m) => do
+        let some e := v.decl? m | .error (.internal (declPlace v m))
+        signatureOf v m e n
+      return (d, { type := .struct_ d [], name, layout := .record (← fields d), funcs })
     let cases ← (v.membersOf d .case).mapM fun (x, k) => do return (v.text x, ← fields k)
     return (d, { type := .enum_ (.script d) [], name, layout := .sum cases })
 
@@ -183,15 +195,10 @@ def storedConstant? (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Option
 
 /-- The function `d` of the class `c`, or of the interface `c`, below the scripts' classes `above`. -/
 def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (above : List DeclId) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Func := do
-  let some s := v.sigView? d |
-    .error (.item (((e.parts.map (Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d .result)))
-  let s := s.sig
-  let kind : FuncKind := if e.isInit then .init else if e.isStaticInit then .staticInit else if e.static then .static else .method
-  let f : Func := {
-    params := s.req ++ s.opt, least := s.req.length, rest := s.rest, result := s.ret, async := s.async
-    decl := d, name := v.text n, kind, body := e.body, hosted := false }
+  let f ← signatureOf v d e n
+  let kind : FuncKind := if e.isInit then .init else if e.isStaticInit then .staticInit else f.kind
   let begins := (overridden v c n).isSome && !above.any fun b => !(v.fact (.named b n)).isEmpty
-  return { f with hosted := !isIface && kind == .method && if f.layered then e.body else isMarked v e "reflect" || begins }
+  return { f with kind, hosted := !isIface && kind == .method && if f.layered then e.body else isMarked v e "reflect" || begins }
 
 /-- The class or interface `m` of the file `path`, whose declarations are `made` and whose groups of exports `headings`, but for
 what its objects have in slots. Then the exported variables without a row, and why something else is not there. -/
@@ -279,7 +286,9 @@ def Classes.of (cs : List Class) : Classes where
   enums := cs.foldl (init := {}) fun all c => c.enums.foldl (fun a e => a.insert e.decl (c.decl, e)) all
   values := cs.foldl (init := {}) fun all c => c.values.foldl (fun a (d, t) => a.insert d (c.decl, t)) all
   items := cs.foldl (init := {}) fun items c =>
-    let items := c.values.foldl (fun a (d, v) => v.initials.foldl (fun a f => a.insert f.decl (d, .part f)) a) items
+    let items := c.values.foldl (fun a (d, v) =>
+      let a := v.initials.foldl (fun a f => a.insert f.decl (d, .part f)) a
+      v.funcs.foldl (fun a f => a.insert f.decl (d, .func f)) a) items
     let items := c.members.foldl (fun a m => a.insert m.decl (c.decl, .field m false)) items
     let items := c.statics.foldl (fun a m => a.insert m.decl (c.decl, .field m true)) items
     let items := c.asks.foldl (fun a p => a.insert p.decl (c.decl, .property p)) items

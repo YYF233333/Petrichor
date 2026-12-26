@@ -184,7 +184,8 @@ def Recv.holds : Recv → Bool
 
 def Target.holds : Target → Bool
   | .dispatch on .. | .chosen on .. => Recv.holds on
-  | .super .. | .static .. | .initial _ => true
+  | .structMethod _ (some (.on e)) => (e.type matches .struct_ ..) && Exp.holds e
+  | .super .. | .static .. | .initial _ | .structMethod _ _ => true
 
 def Cell.holds : Cell → Bool
   | .of on _ => Recv.holds on
