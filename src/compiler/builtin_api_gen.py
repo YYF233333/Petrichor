@@ -264,7 +264,7 @@ def generate(json_path, metadata_path, out_path, marks_path=None):
     classes = []
     for cls in api["builtin_classes"]:
         member_ref = members.add([f"{_c_string(m['name'])}, {_c_string(m['type'])}" for m in cls.get("members", [])])
-        constant_ref = constants.add([f"{_c_string(c['name'])}, {_c_string(c['type'])}" for c in cls.get("constants", [])])
+        constant_ref = constants.add([f"{_c_string(c['name'])}, {_c_string(c['type'])}, {_c_string(c['value'])}" for c in cls.get("constants", [])])
         operator_ref = operators.add([
             f"{_c_string(o['name'])}, {_c_string(o.get('right_type', ''))}, {_c_string(o['return_type'])}"
             for o in cls.get("operators", [])

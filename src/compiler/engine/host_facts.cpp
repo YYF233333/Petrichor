@@ -159,6 +159,14 @@ View value_of(wire::Builtin p_type) {
 	return View{ View::Builtin{ p_type } };
 }
 
+wire::HostMember number_member(const View &p_type, std::optional<int64_t> p_number) {
+	std::optional<wire::ConstVal> value;
+	if (p_number) {
+		value = wire::ConstVal{ wire::ConstVal::Int{ *p_number } };
+	}
+	return wire::HostMember{ wire::HostMember::Const{ p_type, value } };
+}
+
 // `A.B` in two. Without a dot the first is empty.
 std::pair<std::string_view, std::string_view> split(std::string_view p_name) {
 	const size_t dot = p_name.find('.');
@@ -275,7 +283,7 @@ public:
 		return numbered(p_type.variant);
 	}
 
-	// The default of a parameter.
+	// A constant or parameter default written in the extension API.
 	wire::ConstVal value_in(std::string_view p_text, const View &p_type) const {
 		const WrittenTypes types{
 			[this](std::string_view p_name) { return written(p_name, false); },
@@ -418,7 +426,7 @@ public:
 			return wire::HostMember{ wire::HostMember::Signal{ value_of(wire::Builtin::BareSignal) } };
 		}
 		if (const snapshot::ForeignConstant *found = find(p_members.constants)) {
-			return wire::HostMember{ wire::HostMember::Const{ reported(found->type, false, false), found->number } };
+			return number_member(reported(found->type, false, false), found->number);
 		}
 		return std::nullopt;
 	}
@@ -564,12 +572,12 @@ HostFacts::Data::Class HostFacts::Data::Reading::cls(const snapshot::EngineClass
 		r_enums.emplace(enum_key(id(p_class.name), id(found.name)), enum_entry(found.is_bitfield, cases));
 		made.members.emplace(id(found.name), wire::HostMember{ wire::HostMember::Enum{ found.is_bitfield } });
 		for (const auto &[name, number] : cases) {
-			made.members.emplace(id(name), wire::HostMember{ wire::HostMember::Const{ enum_type(p_class.name + "." + found.name), number } });
+			made.members.emplace(id(name), number_member(enum_type(p_class.name + "." + found.name), number));
 		}
 	}
 	for (const snapshot::EngineConstant &constant : p_class.constants) {
 		const View type = constant.enum_name.empty() ? value_of(wire::Builtin::Int) : enum_type(p_class.name + "." + constant.enum_name);
-		made.members.emplace(id(constant.name), wire::HostMember{ wire::HostMember::Const{ type, constant.value } });
+		made.members.emplace(id(constant.name), number_member(type, constant.value));
 	}
 	return made;
 }
@@ -605,11 +613,18 @@ HostFacts::Data::Value HostFacts::Data::Reading::value(const char *p_name) const
 		}
 		made.members.emplace(id(name), wire::HostMember{ wire::HostMember::Enum{ enums[i].is_bitfield } });
 		for (uint32_t k = 0; k < enums[i].value_count; k++) {
-			made.members.emplace(id(enums[i].values[k].name), wire::HostMember{ wire::HostMember::Const{ enum_type(enums[i].name), enums[i].values[k].value } });
+			made.members.emplace(id(enums[i].values[k].name), number_member(enum_type(enums[i].name), enums[i].values[k].value));
 		}
 	}
 	for (uint32_t i = 0; i < cls->constant_count; i++) {
-		made.members.emplace(id(cls->constants[i].name), wire::HostMember{ wire::HostMember::Const{ written(cls->constants[i].type, false), std::nullopt } });
+		const builtin::Constant &constant = cls->constants[i];
+		const View declared = written(constant.type, false);
+		const wire::ConstVal value = value_in(constant.value, declared);
+		std::optional<wire::ConstVal> known;
+		if (!value.if_is<wire::ConstVal::Later>()) {
+			known = value;
+		}
+		made.members.emplace(id(constant.name), wire::HostMember{ wire::HostMember::Const{ declared, known } });
 	}
 	return made;
 }

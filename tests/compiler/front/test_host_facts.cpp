@@ -333,9 +333,9 @@ func untyped(x):
 		REQUIRE(of);
 		return *of;
 	};
-	CHECK(constant("LIMIT").value == 30);
+	CHECK(constant("LIMIT").value == V{ V::Int{ 30 } });
 	CHECK(constant("LIMIT").type == value(B::Int));
-	CHECK(constant("FAR").value == 3);
+	CHECK(constant("FAR").value == V{ V::Int{ 3 } });
 	CHECK(constant("Mode").type == value(B::BareDict));
 	const auto hit = member(hero, "hit");
 	REQUIRE(hit);

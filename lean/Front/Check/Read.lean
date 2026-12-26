@@ -117,14 +117,15 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
   | .host (.builtin b) x (.prop t ..) =>
     let (read, write) := Builtin.Host.component b (← .fact (.text x)) t.ty
     return some { type := t, source := .component read write }
-  -- A value of the engine's type, as `Vector2.ZERO`. An `int` of one is known below.
+  | .host _ _ (.const t (some (.int v))) | .global _ (.const t (some v)) =>
+    match h : t with
+    | .builtin .int => return some { type := t, source := .free (by subst h; exact .int v) }
+    | .enum_ (.engine o x) [] => return some { type := t, source := .free (by subst h; exact .openEnum (.int v)) }
+    | _ => Check.unwritten "constants" (c.at_ n)
+  | .host (.builtin _) _ (.const t (some v)) => return some { type := t, source := .constant v }
   | .host (.builtin b) x (.const t none) =>
     return some { type := t, source := .free (Builtin.Host.constant b (← .fact (.text x)) t.ty) }
-  | .host _ _ (.const t v) | .global _ (.const t v) =>
-    match h : t, v with
-    | .builtin .int, some v => return some { type := t, source := .free (by subst h; exact .int v) }
-    | .enum_ (.engine o x) [], some v => return some { type := t, source := .free (by subst h; exact .openEnum (.int v)) }
-    | _, _ => Check.unwritten "constants" (c.at_ n)
+  | .host _ _ (.const ..) | .global _ (.const ..) => Check.unwritten "constants" (c.at_ n)
   | .host _ _ (.method _) | .host _ _ (.enum_ _) | .host _ _ (.cls _) => return none
   -- Of a script in another language (§7.3.1).
   | .host _ _ _ => Check.unwritten "engine" (c.at_ n)

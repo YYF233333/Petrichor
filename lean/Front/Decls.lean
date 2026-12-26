@@ -168,8 +168,8 @@ inductive HostMember where
   /-- Of an external script a bare `Signal`: whatever its declaration says, the engine delivers what
   is emitted. -/
   | signal (type : View)
-  /-- A constant or a case of an enum, with its number if it is one. -/
-  | const (type : View) (value : Option Int64)
+  /-- A named constant or enum case, with its value when the host supplies it. -/
+  | const (type : View) (value : Option ConstVal)
   /-- An enum or a bitfield. As a type, the first is itself and the second
   `int`. -/
   | enum_ (bitfield : Bool)

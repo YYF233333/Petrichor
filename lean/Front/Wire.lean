@@ -586,7 +586,7 @@ def member : Codec HostMember :=
     [⟨hostFunc, .method⟩,
      ⟨view.pair ((option view).pair ((option word).pair ((option word).pair ((option int32).pair (option int32Range))))),
       fun (a, b, c, d, e, f) => .prop a b c d e f⟩,
-     ⟨view, .signal⟩, ⟨view.pair (option int64), fun (a, b) => .const a b⟩, ⟨bool, .enum_⟩, ⟨classRef, .cls⟩,
+     ⟨view, .signal⟩, ⟨view.pair (option constVal), fun (a, b) => .const a b⟩, ⟨bool, .enum_⟩, ⟨classRef, .cls⟩,
      ⟨unit, fun _ => .unknown⟩]
     (fun
       | .method f => ⟨0, f⟩

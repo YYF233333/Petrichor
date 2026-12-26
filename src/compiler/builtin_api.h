@@ -50,6 +50,7 @@ struct Member {
 struct Constant {
 	const char *name;
 	const char *type;
+	const char *value;
 };
 
 // Constructors in the engine's order: the position is the index the runtime
