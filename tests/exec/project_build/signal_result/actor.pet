@@ -11,3 +11,9 @@ func _ready() -> void:
 
 @reflect func exposed() -> Callable:
 	return increment
+
+@reflect func counter() -> func() -> int:
+	return increment
+
+@reflect func boxed() -> Variant:
+	return increment

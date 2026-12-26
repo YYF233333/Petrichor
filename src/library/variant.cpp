@@ -1,3 +1,4 @@
+#include "exec/exec.h"
 #include "library/hold.h"
 #include "library/item.h"
 #include "library/rows.gen.h"
@@ -203,6 +204,15 @@ FaultKind rows::node_owner(const Type &C, ObjectRef a0, OptionOut out) {
 
 void rows::rt_print(const String &a0) {
 	UtilityFunctions::print(a0);
+}
+
+void rows::rt_print_debug(SiteRef a0, const String &a1) {
+	const exec::Place *at = exec::Place::from(a0.value);
+	if (at && at->located()) {
+		rt_print(a1 + utf8("\n   At: " + at->image->path() + ":" + std::to_string(at->line) + ":" + at->function() + "()"));
+	} else {
+		rt_print(a1);
+	}
 }
 
 int64_t rows::rand_below(int64_t a0) {

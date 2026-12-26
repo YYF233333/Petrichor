@@ -340,6 +340,8 @@ structure Func extends Sig where
   classes that overrides this virtual method of the engine. One that overrides it further down, unmarked, is called
   through this one (§6.3.1). -/
   hosted : Bool
+  /-- How a result goes to the host where its signature needs a wrapper. -/
+  hostResult : Option Op := none
 
 /-- The host calls that of each class by itself, and not only the nearest one (§6.3.2 point 3). -/
 def Func.layered (f : Func) : Bool := f.kind == .method && f.name == "_notification"

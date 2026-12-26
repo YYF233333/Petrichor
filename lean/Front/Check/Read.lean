@@ -286,6 +286,9 @@ def meaning (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Judge 
 def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
   Step.means n (meaning c n x called)
 
+/-- These queries are about the signal itself, including one that the host cannot see (§3.4.1). -/
+def ofSource : List String := ["get_name", "get_object", "get_object_id", "is_null"]
+
 /-- What the member `x` of `base` stands for. `thing`: `base` is a name or a member itself, and
 can stand for a type. Else it is a value, and the state says so. -/
 def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
@@ -307,8 +310,6 @@ def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
       handedOver (if (← .fact (.text x)) = "call_deferred" then (req ++ opt ++ rest.toList).map TyN.ty else [on.ty])
     return m
 where
-  /-- What a signal tells of itself, for which nobody looks into the engine's table (§3.4.1). -/
-  ofSource : List String := ["get_name", "get_object", "get_object_id", "is_null"]
   /-- The function or the signal goes to the engine, which can hold it only if it can hold what goes
   through it. -/
   handedOver (ts : List Ty) : Judge St Unit :=

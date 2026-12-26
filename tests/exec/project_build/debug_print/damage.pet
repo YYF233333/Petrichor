@@ -1,0 +1,13 @@
+extends Node
+
+var hp := 12
+
+func lose(amount: int) -> int:
+	hp -= amount
+	return hp
+
+func take_damage() -> void:
+	print_debug("hp ", lose(2), " -> ", lose(3))
+
+func _ready() -> void:
+	take_damage()

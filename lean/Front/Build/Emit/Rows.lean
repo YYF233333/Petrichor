@@ -38,7 +38,7 @@ def later : Thunk (List String) := .mk fun _ =>
 end
 
 #guard library.get.isOk
-#guard later.get.contains "rt.print_debug" && !later.get.contains "rt.print"
+#guard later.get.contains "rt.print_stack" && !later.get.contains "rt.print"
 
 structure Cx where
   checked : Check.Program.Checked
@@ -675,6 +675,9 @@ def Callee.contract : Callee → M CoreK.Contract
     return { g with name := ← symbolOf c what, inputs := g.inputs.setIfInBounds 1 (← receiverOf c), slot := false, pres := [], delta := some false }
   | .host d via => do
     let (params, outputs) ← passes d via
+    let outputs ← match ← itemFor d with
+      | .func { hostResult := some op, .. } => coreResult op.gives
+      | _ => pure outputs
     entryOf (← ownerOf d) (.host (via.of (← nameOf d))) true none params outputs
 where
   /-- The binding of the receiver has to hold (§8.2.2). A static function is chosen by an object as a method is, and then has

@@ -64,6 +64,12 @@ signal.emit src/adapter
 signal.connect src/adapter
 signal.disconnect src/adapter
 signal.connected src/adapter
+signal.to_raw src/adapter
+signal.same_raw src/adapter
+signal.get_name src/adapter
+signal.get_object src/adapter
+signal.get_object_id src/adapter
+signal.is_null src/adapter
 func.to_callable src/adapter
 object.new src/adapter
 # The loader makes these of the entry that the row names (src/exec/function.h).
@@ -86,9 +92,7 @@ signal.disconnect_async
 signal.connected_async
 signal.wait
 signal.wait_raw
-signal.to_raw
 signal.from_raw
-signal.same_raw
 task.cancel
 task.settled
 task.of
@@ -97,7 +101,6 @@ task.all
 task.any
 resource.preloaded
 variant.accept
-rt.print_debug
 rt.print_stack
 rt.stack
 rt.break

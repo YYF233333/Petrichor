@@ -237,6 +237,8 @@ def invoke (f : CoreK.TyId) : M Operation := do
 
 /-! ## Any operation -/
 
+def needsWrapper (t : Ty) : Bool := t.peel.2 matches .func .. | .signal ..
+
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/
 def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   if name == `value.deep_copy_resources then
@@ -244,7 +246,7 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
       unless isItem (← read).externals t do stop "duplicating resources in a non-native container is not supported yet"
   if name == `func.to_callable then
     if let [.func _ args _ _ result] := ps then
-      if (result :: args).any (·.peel.2 matches .func .. | .signal ..) then
+      if (result :: args).any needsWrapper then
         stop "a Callable taking or returning a typed function or signal is not supported yet"
   let operands := (List.range ps.length).map Operand.arg
   match name with

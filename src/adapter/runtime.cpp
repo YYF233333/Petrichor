@@ -535,7 +535,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 namespace {
 
 exec::Raised raised_at(Slot p_site, std::string p_message) {
-	const exec::Place *place = reinterpret_cast<const exec::Place *>(uintptr_t(p_site));
+	const exec::Place *place = exec::Place::from(p_site);
 	return { place ? place->image->hold() : nullptr, place, std::move(p_message) };
 }
 
@@ -1266,14 +1266,14 @@ void Runtime::say(Slot p_fault, const exec::Place *p_place, const std::string &p
 	const std::string text = "ProgramError: " + std::string(name_of(p_fault));
 	const std::string report = text + (p_place ? " at " + p_place->text : "") + p_entry + p_what;
 	PetExecTest::record_report(report);
-	if (!p_place || !p_place->line || p_place->image->path().empty()) {
+	if (!p_place || !p_place->located()) {
 		UtilityFunctions::push_error(godot_string(report));
 		return;
 	}
 	// As GDScript's errors: the engine shows the file and the line, and the
-	// editor goes there. The place names its function before the `#`.
+	// editor goes there.
 	const std::string what = text + p_what;
-	gdextension_interface::print_script_error(what.c_str(), p_place->text.substr(0, p_place->text.rfind('#')).c_str(), p_place->image->path().c_str(), int32_t(p_place->line), true);
+	gdextension_interface::print_script_error(what.c_str(), p_place->function().c_str(), p_place->image->path().c_str(), int32_t(p_place->line), true);
 }
 
 void Runtime::report_stuck(const std::string &p_entry) {

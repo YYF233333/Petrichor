@@ -49,6 +49,10 @@ struct Place {
 	// From 1 on; 0 where the program came without its table of lines
 	// (exec/lines.h), or no source writes it.
 	uint32_t line;
+
+	static const Place *from(Slot p_site) { return reinterpret_cast<const Place *>(uintptr_t(p_site)); }
+	std::string function() const { return text.substr(0, text.rfind('#')); }
+	bool located() const;
 };
 
 // What a Fault stands for beside its kind: where the error arose, and what the
@@ -257,6 +261,10 @@ public:
 
 inline const EntryInfo &EntryRef::info() const {
 	return image->entry(entry);
+}
+
+inline bool Place::located() const {
+	return line && !image->path().empty();
 }
 
 // Loads an artifact that takes nothing from another script. Without

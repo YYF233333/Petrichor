@@ -95,17 +95,31 @@ def toBare : (s t : Ty) → Option (How s t)
   | s, .builtin .bareCallable => if s matches .func .. then some (.row (Library.func_to_callable s)) else none
   | _, _ => none
 
+/-- The host receives a synchronous function as a Callable of its declared signature (§6.3.3). -/
+def asCallable : (s : Ty) → Option ((t : Ty) × How s t)
+  | .option f => return ⟨.option (.builtin .bareCallable), .under (← toBare f (.builtin .bareCallable))⟩
+  | f => return ⟨.builtin .bareCallable, ← toBare f (.builtin .bareCallable)⟩
+
+def boxed (s : Ty) : How s .variant :=
+  match asCallable s with
+  | some ⟨t, h⟩ => .seq h (.row (Library.variant_of t))
+  | none => .row (Library.variant_of s)
+
 /-- To a type that only the engine reads (§3.1.1 point 5). -/
 def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
   | .variant, _ => none
-  | .signal _ ps, .variant | .option (.signal _ ps), .variant => some do
+  | .signal () ps, .variant => some do
     isOpen f
     crosses f ps
-    return .row (Library.variant_of _)
+    return .seq (.row (toRaw ps)) (.row (Library.variant_of _))
+  | .option (.signal () ps), .variant => some do
+    isOpen f
+    crosses f ps
+    return .seq (.under (.row (toRaw ps))) (.row (Library.variant_of _))
   | s, .variant => some do
     crosses f [s]
     if f.tight then .demand (Front.mayHave f.Δ .notNil s) (.mismatch f.is f.wants) f.at_
-    return .row (Library.variant_of _)
+    return boxed s
   | .signal _ ps, .builtin .bareSignal => some do
     isOpen f
     crosses f ps
