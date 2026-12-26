@@ -575,22 +575,22 @@ def nameArg : Codec NameArg :=
     (fun _ => rfl)
 
 def hostFunc : Codec HostFunc :=
-  ((list hostParam).pair ((option view).pair (view.pair (bool.pair (bool.pair (bool.pair (word.pair ((option int32Range).pair
-    ((option nat).pair ((option word).pair (list nameArg))))))))))).iso
-    (fun (a, b, c, d, e, f, g, h, i, j, k) => ⟨a, b, c, d, e, f, g, h, i, j, k⟩)
-    (fun x => (x.params, x.rest, x.result, x.static, x.virtual, x.changes, x.hash, x.range, x.filter, x.error, x.names))
+  ((list hostParam).pair ((option view).pair (view.pair (bool.pair (bool.pair (bool.pair (word.pair
+    ((option nat).pair ((option word).pair (list nameArg)))))))))).iso
+    (fun (a, b, c, d, e, f, g, h, i, j) => ⟨a, b, c, d, e, f, g, h, i, j⟩)
+    (fun x => (x.params, x.rest, x.result, x.static, x.virtual, x.changes, x.hash, x.filter, x.error, x.names))
     (fun _ => rfl)
 
 def member : Codec HostMember :=
   sum
     [⟨hostFunc, .method⟩,
-     ⟨view.pair ((option view).pair ((option word).pair ((option word).pair ((option int32).pair (option int32Range))))),
-      fun (a, b, c, d, e, f) => .prop a b c d e f⟩,
+     ⟨view.pair ((option view).pair ((option word).pair ((option word).pair (option int32)))),
+      fun (a, b, c, d, e) => .prop a b c d e⟩,
      ⟨view, .signal⟩, ⟨view.pair (option constVal), fun (a, b) => .const a b⟩, ⟨bool, .enum_⟩, ⟨classRef, .cls⟩,
      ⟨unit, fun _ => .unknown⟩]
     (fun
       | .method f => ⟨0, f⟩
-      | .prop a b c d e f => ⟨1, (a, b, c, d, e, f)⟩
+      | .prop a b c d e => ⟨1, (a, b, c, d, e)⟩
       | .signal t => ⟨2, t⟩
       | .const t n => ⟨3, (t, n)⟩
       | .enum_ b => ⟨4, b⟩

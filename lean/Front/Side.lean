@@ -195,7 +195,7 @@ def Symbol.views (v : DeclView) (locals : List Local) : Symbol → Option (List 
   | .hostMember h n =>
     match v.fact (.hostMember h n) with
     | some (_, .method f) => some [f.view]
-    | some (_, .prop get set _ _ _ _) => some (get :: set.toList)
+    | some (_, .prop get set _ _ _) => some (get :: set.toList)
     | some (_, .signal t) | some (_, .const t _) => some [t]
     | _ => none
   | _ => none

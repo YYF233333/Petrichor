@@ -107,7 +107,7 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
   | .decl d args => ofDecl c n d args on reads
   | .host (.cls (.engine _)) _ (.signal t) =>
     return some { type := t, trace := host { signal := .host } }
-  | .host (.cls (.engine k)) x (.prop t w get set i _) =>
+  | .host (.cls (.engine k)) x (.prop t w get set i) =>
     let p ← Engine.propertyInfo k x t w get set i
     return some (← Engine.property p t (← Engine.receiver c on))
   | .host (.builtin b) x (.prop t ..) =>

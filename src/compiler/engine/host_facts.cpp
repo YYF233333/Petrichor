@@ -362,7 +362,6 @@ public:
 		made.static_ = p_method.is_static;
 		made.virtual_ = p_method.is_virtual;
 		made.hash = p_method.hash;
-		made.range = range_of(builtin::result_int_range(p_method.owner, p_method.name));
 		if (const int filter = builtin::class_filter_param(p_method.owner, p_method.name); filter >= 0) {
 			made.filter = uint32_t(filter);
 		}
@@ -421,7 +420,7 @@ public:
 		}
 		if (const snapshot::ForeignProperty *found = find(p_members.properties)) {
 			const View type = reported(found->type, false, true);
-			return wire::HostMember{ wire::HostMember::Prop{ type, type, std::nullopt, std::nullopt, std::nullopt, std::nullopt } };
+			return wire::HostMember{ wire::HostMember::Prop{ type, type, std::nullopt, std::nullopt, std::nullopt } };
 		}
 		if (find(p_members.signals)) {
 			return wire::HostMember{ wire::HostMember::Signal{ value_of(wire::Builtin::BareSignal) } };
@@ -552,7 +551,6 @@ HostFacts::Data::Class HostFacts::Data::Reading::cls(const snapshot::EngineClass
 		if (property.index >= 0) {
 			prop.index = property.index;
 		}
-		prop.range = range_of(builtin::property_int_range(property.owner, property.name));
 		made.members.emplace(id(property.name), wire::HostMember{ std::move(prop) });
 	}
 	for (const snapshot::EngineMethod &found : p_class.methods) {
@@ -599,7 +597,7 @@ HostFacts::Data::Value HostFacts::Data::Reading::value(const char *p_name) const
 	}
 	for (uint32_t i = 0; i < cls->member_count; i++) {
 		const View member = written(cls->members[i].type, true);
-		made.members.emplace(id(cls->members[i].name), wire::HostMember{ wire::HostMember::Prop{ member, member, std::nullopt, std::nullopt, std::nullopt, std::nullopt } });
+		made.members.emplace(id(cls->members[i].name), wire::HostMember{ wire::HostMember::Prop{ member, member, std::nullopt, std::nullopt, std::nullopt } });
 	}
 	for (uint32_t i = 0; i < cls->method_count; i++) {
 		const builtin::Method &found = cls->methods[i];

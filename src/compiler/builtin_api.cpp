@@ -24,10 +24,6 @@ extern const char *const NULLABLE_SIGNAL_PARAMS[];
 extern const size_t NULLABLE_SIGNAL_PARAMS_COUNT;
 extern const MemberNameEntry MEMBER_NAMES[];
 extern const size_t MEMBER_NAMES_COUNT;
-extern const ops::RangeEntry INT_PROPERTIES[];
-extern const size_t INT_PROPERTIES_COUNT;
-extern const ops::RangeEntry INT_RESULTS[];
-extern const size_t INT_RESULTS_COUNT;
 extern const KeyedIndex PROPERTY_INDICES[];
 extern const size_t PROPERTY_INDICES_COUNT;
 extern const GlobalConstant GLOBAL_CONSTANTS[];
@@ -107,14 +103,6 @@ bool param_non_null(std::string_view p_class, std::string_view p_method, uint32_
 
 bool signal_param_nullable(std::string_view p_class, std::string_view p_signal, uint32_t p_index) {
 	return listed(NULLABLE_SIGNAL_PARAMS, NULLABLE_SIGNAL_PARAMS_COUNT, std::string(p_class) + "." + std::string(p_signal) + ":" + std::to_string(p_index));
-}
-
-std::optional<ops::IntRange> property_int_range(std::string_view p_class, std::string_view p_property) {
-	return ops::int_range(INT_PROPERTIES, INT_PROPERTIES_COUNT, std::string(p_class) + "." + std::string(p_property));
-}
-
-std::optional<ops::IntRange> result_int_range(std::string_view p_class, std::string_view p_method) {
-	return ops::int_range(INT_RESULTS, INT_RESULTS_COUNT, std::string(p_class) + "." + std::string(p_method));
 }
 
 // The generator sorts them by key.

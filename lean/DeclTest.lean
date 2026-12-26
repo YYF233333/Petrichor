@@ -76,7 +76,7 @@ def hostMember (m : Made) : HostMember :=
   | .signal => .signal (.signal none (m.decl.parts.map type))
   | .const => .const (.builtin .int) (some (.int 0))
   | .enum_ => .enum_ false
-  | _ => .prop first (some first) none none none none
+  | _ => .prop first (some first) none none none
 
 partial def hostFind (c n : NameId) : Option (NameId × HostMember) := do
   let m ← w.hostClass c
@@ -125,7 +125,7 @@ def fact : (f : Fact) → f.Ans
     | none => []
   | .hostMember (.builtin .vector2) n =>
     if [w.name "x", w.name "y"].contains n then
-      some (none, .prop (.builtin .float) (some (.builtin .float)) none none none none)
+      some (none, .prop (.builtin .float) (some (.builtin .float)) none none none)
     else none
   | .hostMember (.cls (.engine c)) n => (w.hostFind c n).map fun (o, m) => (some (.engine o), m)
   | .resource _ p => match w.paths.find? (·.2 == p) with

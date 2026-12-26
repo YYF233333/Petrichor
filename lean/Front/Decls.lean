@@ -149,7 +149,6 @@ structure HostFunc where
   changes : Bool := false
   /-- By which the engine finds it; 0 where it has none. -/
   hash    : UInt32 := 0
-  range   : Option IntRange := none
   /-- The parameter that names the class of the objects in the result
   (§6.2). -/
   filter  : Option Nat := none
@@ -164,7 +163,6 @@ inductive HostMember where
   /-- `write` is the type a write takes. `get`, `set` and `index` say how the
   engine reaches it. -/
   | prop (read : View) (write : Option View) (get set : Option NameId) (index : Option Int32)
-      (range : Option IntRange)
   /-- Of an external script a bare `Signal`: whatever its declaration says, the engine delivers what
   is emitted. -/
   | signal (type : View)
@@ -1096,7 +1094,7 @@ def hostMember : HostMember → Member
                opt := (f.params.filter (·.optional)).map (·.type.ty)
                rest := f.rest.map TyN.ty, ret := f.result.ty }⟩
         (!f.virtual)⟩
-  | .prop r w _ _ _ _ => ⟨true, .prop r.ty (w.map TyN.ty)⟩
+  | .prop r w _ _ _ => ⟨true, .prop r.ty (w.map TyN.ty)⟩
   | .signal t =>
     match t with
     | .signal _ ps => ⟨true, .signal (ps.map TyN.ty)⟩

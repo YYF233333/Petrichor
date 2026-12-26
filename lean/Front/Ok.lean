@@ -48,7 +48,7 @@ def HostFunc.tys (f : HostFunc) : List Ty :=
 
 def HostMember.tys : HostMember → List Ty
   | .method f => f.tys
-  | .prop r w _ _ _ _ => r.ty :: (w.map TyN.ty).toList
+  | .prop r w _ _ _ => r.ty :: (w.map TyN.ty).toList
   | .signal t | .const t _ => [t.ty]
   | .enum_ _ | .cls _ | .unknown => []
 

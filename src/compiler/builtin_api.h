@@ -1,7 +1,5 @@
 #pragma once
 
-#include "ops/bindings.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -137,10 +135,6 @@ struct MemberNameEntry {
 };
 
 std::optional<MemberName> member_name_param(std::string_view p_class, std::string_view p_method);
-
-// Known widths of a property's value and a method's result (§6.2).
-std::optional<ops::IntRange> property_int_range(std::string_view p_class, std::string_view p_property);
-std::optional<ops::IntRange> result_int_range(std::string_view p_class, std::string_view p_method);
 
 struct KeyedIndex {
 	const char *key; // "Class.property", or "Class.method" of a class filter.
