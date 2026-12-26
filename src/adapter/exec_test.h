@@ -35,7 +35,10 @@ public:
 	// entries of the program (spec §6.3.1). It is not the script that the engine loads from
 	// that path, and leaves that one as it is.
 	static godot::Ref<godot::Script> load_fixture(const godot::String &p_path);
-	// Each task's end from now on, as "entry exit(values)" (Runtime::task_log).
+	// Each task's end from now on, as "entry exit(values)".
+	static bool logging_tasks();
+	static void record_task(const std::string &p_end);
+	static void record_report(const std::string &p_report);
 	static void log_tasks(bool p_log);
 	static godot::PackedStringArray task_log();
 	static godot::String last_report();

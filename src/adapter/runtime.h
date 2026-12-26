@@ -10,6 +10,7 @@
 #include <godot_cpp/variant/string_name.hpp>
 #include <godot_cpp/variant/variant.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -53,26 +54,38 @@ struct Ctx {
 	bool operator==(const Ctx &p_other) const { return kind == p_other.kind && payload == p_other.payload; }
 };
 
-// A task body (spec §5.3.1): it belongs to the thread that starts it, sleeps
-// in at most one wait at a time, and ends once. Its Task handle is its
-// address.
-struct TaskRecord {
+// A handle points here. Its count is independent of task ownership (§5.3.1).
+struct TaskRecord : std::enable_shared_from_this<TaskRecord> {
 	std::unique_ptr<exec::Task> task;
-	std::thread::id thread;
-	exec::Outcome outcome; // The last; final once `done`.
-	bool done = false;
-	uint64_t ticket = 0; // The wait it sleeps in; 0 when it does not.
-	// plan(t) (§8.2.3 第 5 条): a stop asked for while it ran.
-	bool stop_planned = false;
-	uint64_t stop_reason = 0;
-	// Its direct owner: the context that started it, until task.detach
-	// moves it to root(b) of the binding `root`, a handle (PetInstance).
-	Ctx owner;
-	uint64_t root = 0;
-	// The binding of a method's task, whose ending stops it.
-	uint64_t receiver = 0;
-	bool held = true; // Its handle, until task.release.
+	const std::thread::id thread = std::this_thread::get_id();
 	std::string entry;
+	Ctx owner; // A sync entry or a parent task, until detached to root.
+	uint64_t root = 0;
+	uint64_t receiver = 0;
+	size_t handles = 1;
+
+	// Only the owner runs the frame. Seal under Runtime::mutex, read plan
+	// from the running frame without the lock (§8.2.3).
+	static constexpr uint64_t NONE = UINT64_MAX;
+	std::atomic<uint64_t> plan{ NONE };
+	enum Stage {
+		RUNNING,
+		PARKED,
+		FINISHING,
+		DRAINING,
+		DONE,
+	} stage = RUNNING;
+	uint64_t ticket = 0;
+	exec::Outcome outcome;
+
+	~TaskRecord();
+	bool closing() const { return stage != DONE && (plan != NONE || stage == FINISHING || stage == DRAINING); }
+	bool belongs_to(Ctx p_ctx) const { return !root && owner == p_ctx; }
+	void cancel(uint64_t p_reason) {
+		if ((stage == RUNNING || stage == PARKED) && plan == NONE) {
+			plan = p_reason;
+		}
+	}
 };
 
 // The arguments that the host can give to an entry, behind the Ctx and the owner, if it takes one.
@@ -117,6 +130,8 @@ public:
 	// runs, and whatever they held is let go. A ProgramError is reported here and gives
 	// null with CALL_OK (spec §4.1.3); `r_failed` tells it from a null that the entry gave.
 	godot::Variant call(exec::EntryRef p_entry, const PetInstance *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error, bool *r_failed = nullptr);
+	// The host calls a synchronous function as a signal target, dropping its result.
+	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, const godot::Variant **p_args, int p_count);
 	// Runs C.class.static, which sets the static variables of a class, in a
 	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault, which the run
 	// that needs the class goes on with. `r_why` then says what error that was, for those
@@ -125,11 +140,10 @@ public:
 	// The binding ends and its root(b) closes: the tasks it owns or runs a
 	// method of stop with OWNER_FREED (spec §5.3.3).
 	void close_root(uint64_t p_binding);
-	// Drops a Task handle (task.release). A task that is not detached stops
-	// with REQUESTED.
+	// At a safe handoff on this thread, also before it leaves the language.
+	void drain(bool p_leaving = false);
 	void release(TaskRecord *p_task);
 
-	// The wait's callable, on the thread that emitted the signal.
 	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count);
 	bool ticket_live(uint64_t p_ticket);
 
@@ -147,10 +161,6 @@ public:
 	// place of a program or null.
 	void refuse(const char *p_kind, const exec::Place *p_place, const std::string &p_what);
 	void report_stuck(const std::string &p_entry);
-	std::string last_report;
-	// For tests: each task's end as "entry exit(values)", while on.
-	bool log_tasks = false;
-	std::vector<std::string> task_log;
 
 	// Before the library closes: the engine's values it keeps go while the
 	// engine is still there.
@@ -174,30 +184,27 @@ private:
 		}
 	};
 	struct Wait {
-		uint32_t generation = 0;
-		bool live = false;
-		TaskRecord *task = nullptr;
-		std::thread::id thread;
-		uint64_t source = 0;
+		std::shared_ptr<TaskRecord> task;
+		uint64_t source;
 		godot::StringName signal;
 		godot::Callable callable;
+		void disconnect() const;
 	};
 
-	std::mutex mutex; // Over the waits and the task list, which other threads reach.
+	std::mutex mutex;
 	std::map<const exec::TypeRecord *, godot::Dictionary> enum_tables;
-	std::vector<Wait> waits;
-	std::vector<std::shared_ptr<TaskRecord>> tasks; // Each until it ends and its handle is gone.
+	uint64_t next_ticket = 1;
+	std::map<uint64_t, Wait> waits;
+	std::vector<std::shared_ptr<TaskRecord>> tasks; // In adoption order.
 
 	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args);
-	void stop(TaskRecord &p_task, uint64_t p_reason);
-	// Takes what a run gave back: its holdings to the finisher, a park, an end.
 	void settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_outcome);
-	void finish(const exec::Image &p_image, const exec::Outcome &p_outcome);
-	void forget(TaskRecord *p_task);
+	void finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_outcome);
 	uint64_t open_wait(TaskRecord *p_task, uint64_t p_source, const godot::StringName &p_signal);
-	void close_wait(uint64_t p_ticket);
-	std::shared_ptr<TaskRecord> find(TaskRecord *p_task);
-	// The ProgramError that a run of the entry ended with.
+	// Under mutex. No call to a script, no destruction of values.
+	void seal();
+	std::shared_ptr<TaskRecord> first();
+	std::shared_ptr<TaskRecord> forget(TaskRecord *p_task);
 	void report(const exec::Outcome &p_outcome, const std::string &p_entry);
 	void say(exec::Slot p_fault, const exec::Place *p_place, const std::string &p_entry, const std::string &p_what);
 
