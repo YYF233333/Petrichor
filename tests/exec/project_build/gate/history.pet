@@ -1,0 +1,14 @@
+extends Node
+
+const State = Gate.State
+const START := State(3)
+const LABEL := State["AJAR"]
+enum { FIRST = 1, LAST }
+
+func _ready() -> void:
+	var history: Array[State] = [START]
+	history.resize(LAST)
+	var remembered: Dictionary[State, State] = {}
+	print(State.keys())
+	print(history, " ", START == LABEL, " ", State.OPEN)
+	print(remembered.get_or_add(State.OPEN))

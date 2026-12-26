@@ -571,6 +571,29 @@ PropertyInfo described(const exec::TypeRecord &p_type, uint32_t p_usage, const S
 	return info;
 }
 
+// Inspectors display every declared name, including aliases absent from the execution layout.
+// Godot 6b1d992, modules/gdscript/gdscript_parser.cpp:4834-4855, 4874-4956, 4991-5002.
+String enum_choices(const exec::Image &p_image, const exec::TypeRecord &p_type) {
+	for (const k::TypeDecl &decl : p_image.program().type_decls) {
+		const auto *e = decl.if_is<k::TypeDecl::Enum>();
+		if (e && p_image.str(e->name) == p_type.name) {
+			PackedStringArray labels;
+			for (const auto &[key, number] : e->cases) {
+				labels.push_back(godot_string(p_image.str(key)).capitalize().xml_escape() + ":" + String::num_int64(number));
+			}
+			return String(",").join(labels);
+		}
+	}
+	return String();
+}
+
+String item_hint(const exec::Image &p_image, const exec::TypeRecord &p_type) {
+	if (p_type.kind == exec::ValueKind::ENUM) {
+		return String::num_int64(Variant::INT) + "/" + String::num_int64(PROPERTY_HINT_ENUM) + ":" + enum_choices(p_image, p_type);
+	}
+	return String::num_int64(described(p_type, PROPERTY_USAGE_NONE).type) + ":";
+}
+
 // What a call of the entry takes from the host and gives back (Runtime::taken).
 Method method_of(exec::EntryRef p_entry, bool p_on_object = true) {
 	Method method;
@@ -694,16 +717,20 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 			rows.push_back(name);
 		}
 		info.hint = row->hint;
-		info.hint_string = godot_string(image->str(row->text));
-		if (info.hint == PROPERTY_HINT_ENUM && (info.usage & PROPERTY_USAGE_CLASS_IS_ENUM)) {
-			// Format the declared names with the engine, including same-number aliases
-			// (6b1d992, modules/gdscript/gdscript_parser.cpp:4834-4855).
-			PackedStringArray items = info.hint_string.split(",", false);
-			for (int64_t i = 0; i < items.size(); i++) {
-				const String item = items[i];
-				items[i] = item.get_slicec(':', 0).capitalize().xml_escape() + ":" + item.get_slicec(':', 1);
+		if (row->text) {
+			info.hint_string = godot_string(image->str(*row->text));
+		} else if (!heading) {
+			const exec::TypeRecord &type = *found->second.get.info().outputs[0];
+			if (type.kind == exec::ValueKind::ENUM) {
+				info.class_name = godot_string(type.name).trim_prefix("script.");
+				info.hint_string = enum_choices(*image, type);
+			} else {
+				PackedStringArray items;
+				for (const exec::TypeRecord *arg : type.args) {
+					items.push_back(item_hint(*image, *arg));
+				}
+				info.hint_string = String(";").join(items);
 			}
-			info.hint_string = String(",").join(items);
 		}
 		shown.push_back(info);
 	}

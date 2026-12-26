@@ -40,7 +40,7 @@ def classIsEnum : UInt32 := 65536
 structure Shown where
   usage : UInt32 := standard
   hint  : UInt32 := 0
-  text  : String := ""
+  text  : Option String := some ""
 
 /-! ## A plain `@export` -/
 
@@ -53,15 +53,22 @@ def globalName (v : DeclView) : Nat → ClassRef → Option String
     | some { parent := none, name := some x, .. } => some (v.text x)
     | _ => globalName v n (v.item (.cls d)).says.base.cls
 
+/-- Native container items whose inspector editors use a scalar or enum tag (§6.5.1).
+Node and resource items also require a class or a path hint. -/
+def simpleItem (v : DeclView) : Ty → Bool
+  | .builtin _ | .variant => true
+  | .enum_ (.script d) [] => v.hier.isPlainEnum (.script d)
+  | _ => false
+
 /-- By its type alone (gdscript_parser.cpp:4796-4866). A `T?` that is no object is any `Variant` for the engine (§6.5.1 point 4).
 The adapter formats the enum labels with the engine (6b1d992, gdscript_parser.cpp:4834-4855). -/
 def plain (v : DeclView) : Ty → Option Shown
   | .variant => some {}
   | .enum_ (.script d) [] => do
-    let some { payload := false, .. } := v.decl? d | none
-    let .ok cases := ((Check.Read.numbers d).run v ()).1 | none
-    let text := ",".intercalate (cases.map fun (n, i) => s!"{n}:{i}")
-    return { usage := standard ||| classIsEnum, hint := 2, text }
+    guard (v.hier.isPlainEnum (.script d))
+    return { usage := standard ||| classIsEnum, hint := 2, text := none }
+  | .array t => if simpleItem v t then some { hint := 23, text := none } else none
+  | .dict k t => if simpleItem v k && simpleItem v t then some { hint := 23, text := none } else none
   | .builtin b => if b.elem?.isSome then none else some {}
   | .packedScene _ => some { hint := 17, text := v.text Word.PackedScene }
   | .cls c _ =>

@@ -431,7 +431,8 @@ structure HostProperty where
   name : String
   usage : UInt32
   hint : UInt32
-  text : String
+  /-- A literal hint string, or `none` for an inspector hint derived from the declared type. -/
+  text : Option String
   deriving Repr, DecidableEq, Inhabited
 
 /-- A row of Σ④ that `Prim` does not have: a primitive on scalars, or on the

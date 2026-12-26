@@ -137,7 +137,7 @@ abbrev Ans := Except Worth ((s : Shape) × Leaves s)
 def ans (n : UInt32) (t : View) (v : ConstVal) : Ans := .ok ⟨.val n t {}, .val v⟩
 
 /-- The first number that has not yet been solved is a dependency, never a substitute zero. -/
-def numbers : Judge St Folding.Domain := .walk fun v => .ok fun d n => do
+def enumDomain : Judge St Folding.Domain := .walk fun v => .ok fun d n => do
   for (_, branch) in v.membersOf d .case do
     let .value (.int i) := v.item (.const branch) | throw (.pending branch)
     if i == n then return true
@@ -178,7 +178,7 @@ def lost {α : Type} (n : UInt32) : Judge St α := .refuse (.internal "the const
 /-- An operation that has been chosen, on operands of these shapes. -/
 def applied (n : UInt32) (spot : CoreK.Spot) {ss : List Shape} {t : View} (r : Operator.Ready ss t) (ls : LeavesAll ss) : Judge St Ans := do
   if !r.op.form.isPure then return .error (.not n)
-  let domain ← numbers
+  let domain ← enumDomain
   match builds domain r.how ls with
     | .error e => stopped n spot e
     | .ok vs => ofFolded n spot t (r.op.form.fold domain vs)
@@ -204,7 +204,7 @@ def taken (n : UInt32) (a : Ans) : Judge St (Except Worth (View × ConstVal)) :=
   | .ok x => match ← look (.got n) with
     | .made m =>
       let some l := x.2.on m.shape | lost c n
-      match build (← numbers) m.build l with
+      match build (← enumDomain) m.build l with
       | .ok v => return .ok (m.type, v)
       | .error e => stopped m.shape.at_ (.node m.shape.at_) e
     | .val t => match x with
@@ -263,7 +263,7 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
       let .decl d _ := t | pure (.error (.is .later))
       pure (ans n f.type (.fields d []))
     | .free _ (some v) => pure (ans n f.type v)
-    | .free form none => ofFolded n (.name n) f.type (form.fold (← numbers) [])
+    | .free form none => ofFolded n (.name n) f.type (form.fold (← enumDomain) [])
     | .field s x => match base with
       | some (.ok ⟨.val .., .val v⟩) => match v with
         | .fields _ vs => do
@@ -274,7 +274,7 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
       | some (.error w) => pure (.error w)
       | _ => pure (.error (.not n))
     | .component form _ => match base with
-      | some (.ok ⟨.val .., .val v⟩) => ofFolded n (.name n) f.type (form.fold (← numbers) [v])
+      | some (.ok ⟨.val .., .val v⟩) => ofFolded n (.name n) f.type (form.fold (← enumDomain) [v])
       | some (.error w) => pure (.error w)
       | _ => pure (.error (.not n))
     | _ => pure (.error (.not n))
@@ -336,7 +336,7 @@ def expr : Expr → Judge St Ans
     | some (.known b) => return ans l.id (.builtin .bool) (.bool b)
     | some (.test operand f) =>
       match ← look (.worth operand) with
-      | .is v => return ← ofFolded l.id (.operator l.id 0) (.builtin .bool) (f.fold (← numbers) [v])
+      | .is v => return ← ofFolded l.id (.operator l.id 0) (.builtin .bool) (f.fold (← enumDomain) [v])
       | w => return .error w
     | none => pure ()
     let a ← expr first

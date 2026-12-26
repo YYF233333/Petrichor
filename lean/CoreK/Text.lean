@@ -775,7 +775,8 @@ def parseProperty : P HostProperty := do
   expectSym ":"
   let name ← parseStr
   let #[usage, hint] ← parseIdxList | P.fail "expected [usage, hint]"
-  return { owner, name, usage, hint, text := ← parseStr }
+  let text ← if ← isKw "auto" then advance; pure none else some <$> parseStr
+  return { owner, name, usage, hint, text }
 
 def parseRequest : P Request := do
   let name ← ident
@@ -1190,7 +1191,8 @@ def Program.print (p : Program) : String := Id.run do
   for i in p.impls do
     out := out ++ s!"impl {i.owner}: {i.key} = {i.entry}\n"
   for x in p.properties do
-    out := out ++ s!"property {x.owner}: {quote x.name} [{x.usage}, {x.hint}] {quote x.text}\n"
+    let text := (x.text.map quote).getD "auto"
+    out := out ++ s!"property {x.owner}: {quote x.name} [{x.usage}, {x.hint}] {text}\n"
   for e in p.entries do
     let v := fun (x : VarId) => e.vars[x.toNat]?.getD s!"?{x}"
     for b in e.blocks do

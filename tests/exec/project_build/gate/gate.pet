@@ -1,0 +1,11 @@
+class_name Gate extends Node
+
+pub enum State { SHUT, HALF_OPEN = 3, AJAR = 3, OPEN }
+
+@export var state: State
+@reflect var previous: State?
+
+@reflect func change(next: State) -> State:
+	previous = state
+	state = next
+	return state

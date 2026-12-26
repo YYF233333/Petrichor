@@ -361,6 +361,12 @@ def pressure():
             {**fighters, "look.gd": host + '\t\tfighter.callv("bleed", [4, 2])\n\t\tfighter.callv("bleed", [4, 0])\n\t\tprint(fighter.get("hp"))\n'},
             fight, ["7", "4"], (("IntDivByZero", "fighter.pet", parts),) * 2),
         "attack": attack(),
+        # The table keeps both names of 3. The history uses a checked constant from another
+        # file, and the inspector and a call by name see the same numbers (§2.1.4, §6.1.2, §6.5.1).
+        "gate": Program(folder("gate"), ["gate.pet", "history.pet", "watch.gd"], [
+            '["SHUT", "HALF_OPEN", "AJAR", "OPEN"]', "[3, 0] true 4", "0",
+            "0 <null>", "3", "3 0", "true Shut:0,Half Open:3,Ajar:3,Open:4",
+        ]),
         # Sub has the method of Base for an interface that gives `int?`: 3 + 1, and Some of it where
         # the call goes through the interface (§2.6.3.2).
         "score": Program(folder("score"), ["judge.pet"], ["4", "Some(4)"]),

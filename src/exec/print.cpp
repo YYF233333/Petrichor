@@ -391,7 +391,7 @@ struct Printer {
 			out += "impl " + s(i.owner) + ": " + s(i.key) + " = " + s(i.entry) + "\n";
 		}
 		for (const HostProperty &x : p.properties) {
-			out += "property " + s(x.owner) + ": " + quote(s(x.name)) + " " + index_list({ x.usage, x.hint }) + " " + quote(s(x.text)) + "\n";
+			out += "property " + s(x.owner) + ": " + quote(s(x.name)) + " " + index_list({ x.usage, x.hint }) + " " + (x.text ? quote(s(*x.text)) : "auto") + "\n";
 		}
 		for (const Entry &e : p.entries) {
 			const auto v = [&](VarId x) { return var(e.vars, x); };
