@@ -1,0 +1,15 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://stats.pet" id="stats"]
+[ext_resource type="Resource" path="res://stats.tres" id="member"]
+[ext_resource type="Script" path="res://roster.pet" id="roster"]
+[ext_resource type="Script" path="res://watch.gd" id="watch"]
+
+[node name="Main" type="Node"]
+script = ExtResource("watch")
+
+[node name="Roster" type="Node" parent="."]
+script = ExtResource("roster")
+party = Array[ExtResource("stats")]([ExtResource("member")])
+
+[node name="Target" type="Node" parent="."]
