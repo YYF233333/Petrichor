@@ -193,6 +193,11 @@ def ofTable (t : Front.Named) (names : List NameId) (x : NameId) : Judge St Bool
   if Builtin.hasMethod (.dict (.builtin .string) .variant) x then return true
   return (← .fact (.hostMember (.builtin .bareDict) x)).isSome
 
+/-- A member selected from the enum as a table, rather than as a type. -/
+def tableMember (t : Front.Named) (x : NameId) : Judge St Bool := do
+  let some (_, names) ← casesOf t | return false
+  ofTable t names x
+
 /-- The dictionary, where the links behind the name take it for a value. -/
 def table (t : Thing) (next : List Link) : Judge St (Option Found) := do
   let .type t := t | return none
@@ -283,11 +288,7 @@ def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
     if thing then
       match ← look (.thing base) with
       | .type t =>
-        let isTable ← (do
-          match ← casesOf t with
-          | some (_, names) => ofTable t names x
-          | none => return false)
-        if !isTable then return ← static c.site n t x
+        if !(← tableMember t x) then return ← static c.site n t x
       | .global _ (.enum_ _) => Check.unwritten "names" (c.at_ n)
       | _ => pure ()
     let on ← look (.type base)

@@ -37,34 +37,31 @@ def split (domain : List (DeclId × List Int64)) : Split View
   | .enum_ (.script d) _ => (domain.lookup d).map (·.map fun n => (.number n, []))
   | t => cases t
 
-/-- Split a known value as far as the position can distinguish. In particular
-`Some(true)` covers just that one value, not all of `Some`. -/
-def known (cs : Split View) : View → ConstVal → Pat
-  | .builtin .bool, .bool b => .tag (.bool b) []
-  | .option _, .none => .tag .none []
-  | .option t, .some v => .tag .some [known cs t v]
-  | .result t _, .ok v => .tag .ok [known cs t v]
-  | .result _ u, .err v => .tag .err [known cs u v]
-  | .enum_ (.script d) ts, v =>
-    let t : View := .enum_ (.script d) ts
+/-- Project a constant onto the tags of its position. Keep the tags around
+an open column (`Some(1)`) for the size calculation. Which enum number
+a value takes depends on the chosen comparison, including Variant kinds. -/
+def known (cs : Split View) : View → ConstVal → (ConstVal → Bool) → Pat
+  | .builtin .bool, .bool b, _ => .tag (.bool b) []
+  | .option _, .none, _ => .tag .none []
+  | .option t, .some v, hit => .tag .some [known cs t v (hit ∘ ConstVal.some)]
+  | .result t _, .ok v, hit => .tag .ok [known cs t v (hit ∘ ConstVal.ok)]
+  | .result _ u, .err v, hit => .tag .err [known cs u v (hit ∘ ConstVal.err)]
+  | t@(.enum_ e _), _, hit =>
     let found := (cs t).bind fun tags => tags.find? fun
-      | (.number i, _) => match v with
-        | .enum_ _ j | .int j => i == j
-        | .float f => Folding.mixed i (.ofBits f) == .eq
-        | _ => false
+      | (.number i, _) => hit (.enum_ e i)
       | _ => false
     match found with | some (g, _) => .tag g [] | none => .other
-  | _, _ => .other
+  | _, _, _ => .other
 
-/-- Equality adds outer Some tags to the shallower operand (§3.5.1).
-When that is the subject, strip the corresponding tags of the constant. -/
-def compared (cs : Split View) (t u : View) (v : ConstVal) : Pat :=
-  let a := (Folding.peel t.ty).1
-  let b := (Folding.peel u.ty).1
+/-- Equality aligns the outer optional layers before it compares the
+payload. Project a value at the depth of the subject. -/
+def compared (cs : Split View) (t u : View) (v : ConstVal) (hit : ConstVal → Bool) : Pat :=
+  let a := t.peel.1
+  let b := u.peel.1
   remove (b - a) (Folding.align (a - b) v)
 where
   remove : Nat → ConstVal → Pat
-    | 0, x => known cs t x
+    | 0, x => known cs t x hit
     | n + 1, .some x => remove n x
     | _, _ => .other
 

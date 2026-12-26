@@ -39,6 +39,14 @@ def bad {α : Type} (c : Cx) (n : UInt32) : Judge St α := do
   let t ← look (.type n)
   .refuse (.badPattern t.ty) (c.at_ n)
 
+/-- A value in parentheses is compared at its own type. In particular
+`(Some(1.0))` can be compared with an `int?` without a float-to-int
+assignment. Only a form in need of a target asks the position for one. -/
+def needsType : Shape → Bool
+  | .none _ | .ok .. | .err .. => true
+  | .some _ s => needsType s
+  | s => Operator.isLiteral s
+
 /-- A name or an access chain can be read at run time. All other value
 patterns must be constants, even if the type has no coverage requirement. -/
 def value (c : Cx) (n : UInt32) (e : Expr) (m : Step) : Part :=
@@ -46,7 +54,7 @@ def value (c : Cx) (n : UInt32) (e : Expr) (m : Step) : Part :=
   let rhs := e.id
   let target : Judge St (Option View) := do
     let s ← Step.shape rhs
-    if Operator.isLiteral s || s matches .none _ | .some .. | .ok .. | .err .. then return some (← t)
+    if needsType s then return some (← t)
     return none
   let compare : Judge St PatternTest := do
     let a ← t
@@ -62,9 +70,10 @@ def value (c : Cx) (n : UInt32) (e : Expr) (m : Step) : Part :=
   { node := n
     check := m ≫ .want rhs target ≫ c.value rhs ≫ .worth rhs (Test.worthOf c e) ≫ constantHere ≫ select n compare
     row := fun cs => do
-      let _ ← look (.pattern n)
+      let .equal op ← look (.pattern n) | .stop (.syntax n)
       let some v := (← look (.worth rhs)).now? | return .other
-      return compared cs (← t) (← look (.type rhs)) v }
+      let domain ← Constant.enumDomain
+      return compared cs (← t) (← look (.type rhs)) v fun w => op.fold domain [w, v] matches .known (.bool true) }
 
 /-- A null pattern inspects the outer tag only. No equality on the payload
 is needed. On a Variant it compares against NIL. -/
@@ -126,7 +135,9 @@ where
   fields : Judge St (Option Tag) := unwritten "patterns with fields" (c.at_ n)
   follow : Thing → List Syntax.TypeSegment → Judge St (Option Thing)
     | t, [] => return some t
-    | .type t, .mk l x _ :: ms => do follow (← static c.site l.id t x) ms
+    | .type t, .mk l x _ :: ms => do
+      if ← Read.tableMember t x then return none
+      follow (← static c.site l.id t x) ms
     | _, _ :: _ => return none
 
 /-- A failed head still introduces its names. There is no fact about
@@ -152,10 +163,10 @@ def applied (c : Cx) (n : UInt32) (path : Syntax.TypePath) (ps : List Part)
       | .tag g _ => return .tag g (← ps.mapM (·.row cs))
       | _ => match other with | some p => p.row cs | none => .stop (.syntax n) }
 
-/-- An unparenthesized Finished has no payload. Other names are
-expressions, including a declaration that shadows Finished. -/
+/-- Only Finished on Settled[void] can omit the payload. A nearer
+declaration can still make the name a value. -/
 def bareName (c : Cx) (l k : Syntax.Loc) (x : NameId) (other : Part) : Part :=
-  if x == Front.Word.Finished then applied c l.id (.mk k (.mk k x []) [] none) [] false false (some other)
+  if (builtIn x).isSome then applied c l.id (.mk k (.mk k x []) [] none) [] false false (some other)
   else other
 
 /-- Only `[..]` and `{..}` are whole columns, and only at a known container
