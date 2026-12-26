@@ -1,5 +1,6 @@
 import Front.Check.Program.Context
 import Front.Check.Function
+import Front.Check.Tasks
 
 /- The entry a lambda gets. Walk the uses in source order, including nested
 lambdas: every enclosing function must pass these values on (§3.3 point 5).
@@ -49,5 +50,27 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
     let types ← args.mapM fun x => Judge.look fun _ : St => x.type
     let type := View.mkFunc false types [] none (← signed (Walk.root scope.body))
     return (n, { cls, name := .lambda name i, captures, params := List.range' scope.first args.length, type })
+
+/-- A bind adapter appends the captured source values after the arguments
+of the call. Only then do the conversions chosen in `Check.Bind` run. -/
+def bindEntries (c : Cx) (cls : DeclId) (name : CodeName) (binds : List (UInt32 × BoundCall)) :
+    Judge St (List (UInt32 × Closure)) := do
+  binds.zipIdx.mapM fun ((n, plan), i) => do
+    let at_ := c.at_ n
+    let missing := Judge.refuse (.internal "binding a function with optional or variadic parameters") at_
+    let .func false ps [] none r := plan.type.ty | missing
+    let .func false all [] none _ := plan.fn | missing
+    let [how] := plan.lands | missing
+    let kept := plan.fn :: plan.kept
+    let captures := kept.zipIdx.map fun (t, x) => Capture.mk (some x) t
+    let params := List.range' kept.length ps.length
+    let head : ClosureHead := { cls, name := .bind name i, captures, params, type := plan.type }
+    let vars := (kept ++ ps).zipIdx.map fun (t, x) => Var.mk s!"a{x}" t
+    let given := (params.zip ps).map fun (x, t) => Exp.var x t
+    let tail := how.zipIdx.map fun (h, x) => Exp.op at_ { form := h.form } [.var (x + 1) h.source]
+    let call : Form (plan.fn :: all) r := .row (Builtin.callValue plan.fn all r) (Builtin.Host.operands [] _)
+    let run := Exp.op at_ { form := call } (.var 0 plan.fn :: given ++ tail)
+    let body : List Stm := if r == .void then [.run run] else [.return_ (some run)]
+    return (n, { head, vars, body })
 
 end Front.Check.Program.Selected

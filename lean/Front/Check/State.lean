@@ -440,9 +440,19 @@ structure LambdaScope where
   first  : LocalId
   locals : Array Local
 
-/-- What a closure's own check leaves at its creation site. -/
+/-- Build the saved arguments once. Their conversions depend on how many
+arguments the eventual call supplies (§3.3 point 4). -/
+structure BoundCall where
+  fn     : Ty
+  type   : View
+  shapes : List Shape
+  kept   : List Ty
+  build  : Choice.Builds shapes kept
+  lands  : List (List Choice.ItemConversion)
+
 inductive Nested where
   | lambda (scope : LambdaScope)
+  | bind (call : BoundCall)
 
 structure Slot where
   nested : Option Nested := none

@@ -442,7 +442,12 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   | .structMethod _ => noCode "a member of a struct" at_
   | .create _ => lost c n
   | .build .. => noCode "a new struct or case" at_
-  | .bind => noCode "`bind`" at_
+  | .bind => do
+    let some (.bind plan) ← Judge.look (fun s : St => .ok (s.slot n).nested) | lost c n
+    let some h := c.closures.lookup n | lost c n
+    let some fn := on | lost c n
+    let some parts := allOn args plan.shapes | lost c n
+    value n h.type (.closure at_ h (fn :: builds c.at_ plan.build parts))
 
 mutual
 

@@ -16,19 +16,19 @@ section
 variable (c : Cx) (n : UInt32)
 
 /-- The bound values `ss`, which the entry keeps as the types `ts`, for parameters of the types `ps`. -/
-def lands : List Shape → List Ty → List Ty → Judge St Bool
-  | [], [], [] => return true
+def lands : List Shape → List Ty → List Ty → Judge St (Option (List Choice.ItemConversion))
+  | [], [], [] => return some []
   | s :: ss, t :: ts, p :: ps => do
     let h : Option (How t p) ← match s with
       | .val m u from_ => convert { origin := from_, at_ := c.at_ m, Δ := c.Δ, is := u.ty, wants := p } t p
       | _ => pure (if h : t = p then some (h ▸ .same) else none)
-    if h.isNone then return false
-    lands ss ts ps
-  | _, _, _ => return false
+    let some h := h | return none
+    return (← lands ss ts ps).map (⟨h.unary⟩ :: ·)
+  | _, _, _ => return none
 
 /-- `f.bind(...)`, where `ss` are `f` and the bound values, for a place that wants the function type `goal`. -/
-def left (goal : Option View) (ss : List Shape) : Judge St View := do
-  let .val _ (.func async req opt rest r) _ :: bs := ss | .stop (.syntax n)
+def left (goal : Option View) (ss : List Shape) : Judge St BoundCall := do
+  let .val _ f@(.func async req opt rest r) _ :: bs := ss | .stop (.syntax n)
   if async then Check.unwritten "tasks" (c.at_ n)
   Check.valuedAll c.where_ bs
   let fixed := req ++ opt
@@ -62,10 +62,19 @@ def left (goal : Option View) (ss : List Shape) : Judge St View := do
   let own (k : Nat) : List View := (List.range k).filterMap param
   let tail := if only.isNone && most = fixed.length then rest else none
   if tail.isSome then .report ⟨.internal "functions: not written yet", .code (c.at_ n), []⟩
-  let some _ ← Choice.buildAll c.where_ bs kept | .stop (.syntax n)
-  for k in good do
-    if !(← lands c bs kept (bound k)) then .stop (.syntax n)
-  return .mkFunc async (own least) ((own most).drop least) tail r
+  let some build ← Choice.buildAll c.where_ bs kept | .stop (.syntax n)
+  let moves ← good.mapM fun k => do
+    let some how ← lands c bs kept (bound k) | .stop (.syntax n)
+    return how
+  let type := View.mkFunc async (own least) ((own most).drop least) tail r
+  return { fn := f.ty, type, shapes := bs, kept, build, lands := moves }
+
+def step (args : List UInt32) : Step :=
+  let check := do left c n (← look (.goal n)) (← args.mapM Step.shape)
+  Step.put check fun x s =>
+    match x with
+    | .ok b => s.put n { s.slot n with nested := some (.bind b), got := .val b.type }
+    | .error r => s.put n { s.slot n with nested := none, got := .no r }
 
 end
 
