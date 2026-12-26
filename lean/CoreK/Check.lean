@@ -1888,6 +1888,15 @@ def checkOthers (p : Program) : CheckM Unit := do
     let i := p.impls[k]?.getD default
     req (p.typeDecls.any (·.name == i.owner) && (p.contractOf i.entry).isSome) { entry := i.owner } .sigma "impl"
       fun _ => s!"{i.key}: no type of that name, or no contract of the entry"
+  for s in p.signals do
+    let arity : Option Nat := do
+      let .named "Signal" args ← p.types[s.type.toNat]? | none
+      let [t] := args.toList | none
+      match ← p.types[t.toNat]? with
+      | .tuple ts => some ts.size
+      | _ => some 1
+    req (p.isClass s.owner && arity == some s.names.size) { entry := s.owner } .sigma "signal"
+      fun _ => s!"{s.name} needs a class and a parameter name for each value it delivers"
 
 /-- Only the context of the current execution may be used as `Ctx`
 (§8.2.3 point 5). It is not a type argument, even on a row with no
@@ -1962,14 +1971,6 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
   some. Where the source's own word stands beside it (`decls`), the two agree: a concrete
   class has the row, and an abstract one has not, whether it leaves a slot open or not. -/
 def checkWhole (p : Program) : CheckM Unit := do
-  for s in p.signals do
-    let arity : Option Nat := do
-      let .named "Signal" #[t] ← p.types[s.type.toNat]? | none
-      match ← p.types[t.toNat]? with
-      | .tuple ts => some ts.size
-      | _ => some 1
-    req (p.isClass s.owner && arity == some s.names.size) { entry := s.owner } .sigma "signal"
-      fun _ => s!"{s.name} needs a class and a parameter name for each value it delivers"
   forIdx p.requests.size fun k => do
     let r := p.requests[k]?.getD default
     if let some name := r.enters then
