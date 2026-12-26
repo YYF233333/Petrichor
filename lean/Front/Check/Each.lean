@@ -78,29 +78,69 @@ def wrong (S T : Ty) (d : Diag) : Diag := if ["not_testable", "bad_target"].cont
 /-- `j`, whose reports `f` tells in other words. -/
 def _root_.Out.Judge.told {α : Type} (f : Diag → Diag) (j : Judge St α) : Judge St α where
   run v s := let r := j.run v s; (r.1, r.2.map f)
+
+section
+open _root_.Check.Builtin (int float of1 of2)
+
+/-- §6.1.2 permits integral floats in the signed 64-bit range only. Check
+the range before truncating, and compare to the original without rounding. -/
+def receivedInt : Form [float] int :=
+  let lo : Form [float] Builtin.bool := of2 Library.leIntFloat (.int (-9223372036854775808)) (.arg 0)
+  let hi : Form [float] Builtin.bool := of2 Library.leFloatInt (.arg 0) (.int 9223372036854775807)
+  let exact : Form [float, int] int :=
+    .case (of2 Library.eqIntFloat (.arg 1) (.arg 0)) .bool (.raise "CastFailed" (.cons (.arg 1) .nil))
+  .case (.if_ lo hi (.bool false)) .bool
+    (.raise "CastFailed" (.cons (.keep (of1 Library.intOfFloat (.arg 0)) exact) .nil))
+
+/-- Test the native kind before applying its selected conversion. -/
+def fromKind {s t : Ty} (how : Form [s] t) (other : Form [.variant] t) : Form [.variant] t :=
+  .case (of1 (Library.variant_as s) (.arg 0)) .option
+    (.cons other (.cons (.on (.cons (.arg 1) .nil) how) .nil))
+
+def receive (t : Ty) : Judge St (Form [.variant] t) := do
+  let exact : Form [.variant] t := Builtin.promised "CastFailed" (of1 (Library.variant_as t) (.arg 0))
+  if h : t = int then return h.symm ▸ fromKind receivedInt (h ▸ exact)
+  let mut result := exact
+  for (_, b) in Front.builtinNames do
+    if let some h ← widen (.builtin b) t then result := fromKind h.unary result
+  return result
+
+end
+
 /-- `at_` is the type that is written. -/
 def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St ItemStep := do
   if let some h ← convert { at_ := c.at_ at_, Δ := c.Δ, is := S.ty, wants := T.ty } S.ty T.ty then return .convert h
-  if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return .test
+  if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return .receive (← receive T.ty)
   if T matches .option _ then Check.unwritten "flow" (c.at_ at_)
   let (_, u) := S.under
-  let some _ ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Probe))).told (wrong S.ty T.ty)
+  let some p ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Probe))).told (wrong S.ty T.ty)
     | .stop (.here (c.at_ at_))
-  return .test
+  let ours := match u with
+    | .cls (.script _) _ | .iface .. => true
+    | _ => false
+  return .test (p matches .sure) ours
 
 /-- With an annotation each element of a literal is checked separately (§3.7.3).
 Those without an implicit conversion must admit a test when the loop reaches them. -/
-def checkItems (c : Cx) (t : View) : (ss : List Shape) → Judge St (Option (BuildAll ss t.ty))
-  | [] => pure (some .nil)
+def checkItems (c : Cx) (t : View) : (ss : List Shape) → Judge St (IterItems ss)
+  | [] => pure .nil
   | s :: ss => do
-    let one : Judge St (Option (Build s t.ty)) := do
-      if ← Choice.fits c.Δ s t.ty then return some (← fit c.where_ s t.ty)
+    let one : Judge St ((u : Ty) × Build s u × ItemStep) := do
+      if ← Choice.fits c.Δ s t.ty then return ⟨t.ty, ← fit c.where_ s t.ty, .same⟩
       let u := (← together c.where_ s.at_ [s]).unnamed
-      let _ ← enter c s.at_ u t
-      let _ ← fit c.where_ s u.ty
-      return none
-    let (x, xs) ← .both one (checkItems c t ss)
-    return (do return .cons (← x) (← xs) : Option (BuildAll (s :: ss) t.ty))
+      let step ← enter c s.at_ u t
+      return ⟨u.ty, ← fit c.where_ s u.ty, step⟩
+    let (⟨_, b, step⟩, xs) ← .both one (checkItems c t ss)
+    return .cons b step xs
+
+/-- The ordinary common-type builds of a literal without an annotation. -/
+def commonItems {t : Ty} : {ss : List Shape} → BuildAll ss t → IterItems ss
+  | _, .nil => .nil
+  | _, .cons b rest => .cons b .same (commonItems rest)
+
+def literalSource : {s : Shape} → {t : Ty} → Build s t → Option IterSource
+  | _, _, .array _ bs => some (.literal (commonItems bs))
+  | _, _, _ => none
 
 /-- The annotation, when present, constrains the item. -/
 def variableType (c : Cx) (source : Judge St Iteration) (type : Option (UInt32 × Judge St View)) : Judge St Iteration := do
@@ -130,8 +170,9 @@ def some? (c : Cx) (e : Expr) : Judge St (Option Bool) := do
   match ← Test.worthOf c e with
   | .is (.int n) => return some (n > 0)
   | .is (.string s) => return some (!s.isEmpty)
-  | .is (.array _ xs) | .is (.parts _ xs) => return some (!xs.isEmpty)
-  | .is (.dict _ xs) => return some (!xs.isEmpty)
+  | .is (.array _ xs) | .is (.parts _ xs) =>
+    return if (← look (.trace e.id)).const then some (!xs.isEmpty) else none
+  | .is (.dict _ xs) => return if (← look (.trace e.id)).const then some (!xs.isEmpty) else none
   | .is .later => Check.unwritten "constants" (c.at_ e.id)
   | _ => return none
 
@@ -198,12 +239,15 @@ def Cx.eachOf (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (type : Opti
       c.each n x (do
         let t ← t
         let .array _ items ← Step.shape e | .stop (.syntax e)
-        match ← Each.checkItems c t items with
-        | some bs => return { type := t, source := .literal bs }
-        | none => return { type := t, source := .custom, step := .test }) count xs body
+        return { type := t, source := .literal (← Each.checkItems c t items) }) count xs body
   | _, _ =>
-    c.valueFor e (pure none) m ≫
-      c.each n x (Each.variableType c (do Each.item c e (← look (.type e))) type) count xs body
+    let source : Judge St Iteration := do
+      let result ← Each.item c e (← look (.type e))
+      if literal then
+        if let .made made ← look (.got e) then
+          if let some xs := Each.literalSource made.build then return { result with source := xs }
+      return result
+    c.valueFor e (pure none) m ≫ c.each n x (Each.variableType c source type) count xs body
 
 /-- `for x: type in range(first, last, step)` at `n`, without an array. Each of the three has its node and
 the step that works it out. -/

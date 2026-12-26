@@ -66,14 +66,32 @@ def range (p : Out.Place) (start stop : Exp) (stride : Option Exp) : Making Curs
   return { setup := setup ++ [.bind step (op p checkedStep [stride])], index
            more := op p cond args, item := i, next := op p nextIn args }
 
+def applyStep (c : At) (n : UInt32) (t : Ty) (step : ItemStep) (value : Exp) : Judge St Exp := do
+  match step with
+  | .same => return value
+  | .convert h => return converted c.at_ n h value
+  | .receive f => return op (c.at_ n) f [value]
+  | .test sure ours =>
+    let some v := castOf (c.at_ n) sure ours t value | lost c n
+    let required : Form [.option t] t := Builtin.promised "CastFailed" (.arg 0)
+    return op (c.at_ n) required [v]
+
+/-- Bind all items in source order. A test that depends on a live object
+remains in the expression for the selected round (§3.2.4). -/
+def inputs (c : At) (n : UInt32) (t : Ty) : {ss : List Check.Shape} → IterItems ss → PartsAll ss →
+    Making (List (Stm × Exp))
+  | _, .nil, .nil => pure []
+  | _, .cons b step bs, .cons p ps => do
+    let item := built c.at_ b p
+    let x ← fresh item.type
+    let take ← applyStep c n t step (.var x item.type)
+    return (.bind x item, take) :: (← inputs c n t bs ps)
+
 /-- Each source element is evaluated once and retained until the loop ends.
 The list has no array identity or storage type (§3.2.4). -/
-def literal (p : Out.Place) (t : Ty) (items : List Exp) : Making Cursor := do
+def literal (p : Out.Place) (t : Ty) (xs : List (Stm × Exp)) : Making Cursor := do
   let index ← fresh int
   let i := Exp.var index int
-  let xs ← items.mapM fun e => do
-    let x ← fresh t
-    return (Stm.bind x e, Exp.var x t)
   let rec select (j : Nat) : List Exp → Exp
     | [] => num 0
     | [x] => x
@@ -81,7 +99,7 @@ def literal (p : Out.Place) (t : Ty) (items : List Exp) : Making Cursor := do
   return { setup := xs.map (·.1) ++ [.bind index (num 0)], index, item := select 0 (xs.map (·.2))
            more := less p i (num (.ofNat xs.length)), next := plusOne p i }
 
-def cursor (c : At) (n : UInt32) (e : Expr) (plan : IterSource) : Making Cursor := do
+def cursor (c : At) (n : UInt32) (e : Expr) (t : Ty) (plan : IterSource) : Making Cursor := do
   let p := c.at_ n
   let value (x : Expr) : Judge St Exp := do taken c x.id (← expr c x)
   match plan with
@@ -99,22 +117,19 @@ def cursor (c : At) (n : UInt32) (e : Expr) (plan : IterSource) : Making Cursor 
     let keys : Form [.dict k v] (.array k) := of1 (Library.dict_keys k v) (.arg 0)
     let rest ← indexed p (op p keys [.var d (.dict k v)]) (of1 (Library.array_size k) (.arg 0)) (Builtin.indexArray k).read
     return { rest with setup := .bind d (← value e) :: rest.setup }
-  | .literal (ss := ss) (t := t) bs =>
+  | .literal (ss := ss) bs =>
     let ⟨_, parts⟩ ← expr c e
     let some (.array ps) := parts.on (.array e.id ss) | lost c n
-    literal p t (builtAll c.at_ bs ps)
+    literal p t (← inputs c n t bs ps)
   | .custom => noCode "a user-defined iterator" p
   | .untypedKeys => noCode "a snapshot of untyped dictionary keys" p
 
 def loop (c : At) (n : UInt32) (x : LocalId) (e : Expr) (body : List Stm) : Making Stm := do
   let plan ← look (.iteration n)
   let first ← known n
-  let q ← cursor c n e plan.source
+  let q ← cursor c n e plan.type.ty plan.source
   if first == some false then return .scope q.setup
-  let item ← match plan.step with
-    | .same => pure q.item
-    | .convert h => pure (converted c.at_ n h q.item)
-    | .test => noCode "an iteration variable that needs a dynamic test" (c.at_ n)
+  let item ← applyStep c n plan.type.ty plan.step q.item
   if item.type != plan.type.ty then lost c n
   -- The cursor is independent of x. Even continue takes the updated cursor.
   let round : List Stm := [Stm.bind x item, .set q.index q.next] ++ body

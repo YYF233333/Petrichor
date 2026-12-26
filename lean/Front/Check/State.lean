@@ -300,6 +300,19 @@ def Got.own : Got → Option View
   | .val t | .waits (.val _ t _) | .made ⟨.val _ t _, _, _⟩ => some t
   | _ => none
 
+/-- The work at entry to one round (§3.7.3). A view test runs only when
+the loop reaches the item, even if all the inputs are already available. -/
+inductive ItemStep where
+  | same
+  | convert {s t : Ty} (how : How s t)
+  | test (sure ours : Bool)
+  | receive {t : Ty} (how : Form [.variant] t)
+
+inductive IterItems : List Shape → Type where
+  | nil : IterItems []
+  | cons {s : Shape} {t : Ty} {ss : List Shape} (take : Build s t) (step : ItemStep) (rest : IterItems ss) :
+      IterItems (s :: ss)
+
 /-- How a `for` loop obtains its items. The checker chooses the two operations
 of an indexed source together, and keeps the conversions of a literal. -/
 inductive IterSource where
@@ -307,14 +320,9 @@ inductive IterSource where
   | count
   | indexed {box elem : Ty} (size : Form [box] (.builtin .int)) (read : Form [box, .builtin .int] elem)
   | keys (k v : Ty)
-  | literal {ss : List Shape} {t : Ty} (items : BuildAll ss t)
+  | literal {ss : List Shape} (items : IterItems ss)
   | custom
   | untypedKeys
-
-inductive ItemStep where
-  | same
-  | convert {s t : Ty} (how : How s t)
-  | test
 
 structure Iteration where
   source : IterSource
