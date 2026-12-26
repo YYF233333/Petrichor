@@ -414,14 +414,34 @@ exec::TypeRecords &Runtime::records() {
 bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error) {
 	const k::Request &r = p_image.program().requests[p_request];
 	const std::string name = p_image.str(r.name);
+	// Only a normal handoff can run deferred cleanup before the next
+	// instruction. A fault must reach its owner first (§4.1.3, §5.3.6).
+	const auto returning = [&](bool p_bound) {
+		if (p_bound && r.yields && !r.releases) {
+			struct Site {
+				exec::RequestFn fn;
+				const k::Request &row;
+			};
+			const auto run = [](exec::Thread &p_thread, void *p_site, const Slot *p_args, Slot *r_payload) {
+				const auto &site = *static_cast<const Site *>(p_site);
+				const uint32_t reply = site.fn.call(p_thread, site.fn.context, p_args, r_payload);
+				if (site.row.replies[reply].kind == k::ReplyKind::NORMAL) {
+					get().drain();
+				}
+				return reply;
+			};
+			r_fn = { run, keep(p_image, Site{ r_fn, r }) };
+		}
+		return p_bound;
+	};
 	if (library::has_row(name)) {
-		return library::bind_request(p_image, p_request, p_types, r_fn, r_error);
+		return returning(library::bind_request(p_image, p_request, p_types, r_fn, r_error));
 	}
 	if (starts_with(name, "signal.")) {
-		return bind_signal(p_image, p_request, p_types, r_fn, r_error);
+		return returning(bind_signal(p_image, p_request, p_types, r_fn, r_error));
 	}
 	if (starts_with(name, "engine.") || is_engine_row(name)) {
-		return bind_engine(p_image, p_request, r_fn, r_error);
+		return returning(bind_engine(p_image, p_request, r_fn, r_error));
 	}
 	if (is_static_row(name)) {
 		return bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);
@@ -829,6 +849,7 @@ void Runtime::finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_o
 	drain();
 	while (!r_outcome.hand.empty()) {
 		drop_last(p_image, r_outcome);
+		drain();
 	}
 }
 

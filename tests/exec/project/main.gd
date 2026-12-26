@@ -6,13 +6,13 @@ extends "res://checks.gd"
 # programs that have Core-E load from it, lowered and admitted by Lean in this
 # process. Prints one line per check and quits with the number that failed.
 
-# Runs `action` once when the notification 77 reaches it.
 class Pinger:
 	extends Resource
 	var action := Callable()
+	var trigger := 77
 
 	func _notification(what: int) -> void:
-		if what == 77 and action.is_valid():
+		if what == trigger and action.is_valid():
 			var run := action
 			action = Callable()
 			run.call()
@@ -447,6 +447,11 @@ class Held:
 
 
 func reenter_cleanup() -> void:
+	unbind_before_next_call(false)
+	unbind_before_next_call(true)
+
+
+func unbind_before_next_call(in_callback: bool) -> void:
 	var script := lowered("exec/k/peer")
 	var peer: Node = script.new()
 	var other: Node = script.new()
@@ -456,11 +461,17 @@ func reenter_cleanup() -> void:
 	held.steps = steps
 	peer.call("start_watch", held, other)
 	held = null
-	peer.set_script(null)
 	var observer := Pinger.new()
 	observer.action = func() -> void: steps.append("called")
-	other.call("poke", observer)
-	check(steps == ["released", "called"], "a member's destructor can clear the script again before the next method runs: %s" % [steps])
+	if in_callback:
+		var remover := Pinger.new()
+		remover.action = func() -> void: peer.set_script(null)
+		observer.trigger = 0
+		other.call("ping", remover, observer)
+	else:
+		peer.set_script(null)
+		other.call("poke", observer)
+	check(steps == ["released", "called"], "release retired members before the next notification (in callback: %s): %s" % [in_callback, steps])
 	peer.free()
 	other.free()
 
