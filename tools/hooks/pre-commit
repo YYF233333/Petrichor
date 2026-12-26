@@ -1,5 +1,7 @@
 #!/bin/sh
-python -B tools/comment_share.py || echo 'Comment share unavailable. Review the staged comments against skills/implementation.md.'
+if test -f tools/comment_share.py; then
+	python -B tools/comment_share.py || echo 'Comment share unavailable. Review the staged comments against skills/implementation.md.'
+fi
 
 # Only the files being committed: without --files, pre-commit stashes every
 # unstaged change in the tree, also those of other sessions.
