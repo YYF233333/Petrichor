@@ -168,6 +168,27 @@ def asksEach : List IfBranch → Judge St (List (LocalId × Ty))
 
 end
 
+/-- A guard can establish a view of an outer local that holds after the
+match. Keep it only if every way out has it. The guard's slot belongs to
+its branch, so transfer the view before leaving that branch. -/
+def matching (c : At) (n : UInt32) (x : VarId) (subject : Exp)
+    (bs : List (MatchArm Stm × List Found)) : Making (List Stm × List Found) := do
+  let falls (a : MatchArm Stm) := !a.off && !leavesIn a.body
+  let paths := (bs.filter (falls ·.1)).map (·.2) ++ (if bs.any (·.1.full) then [] else [c.found])
+  let view (fs : List Found) (f : Found) := fs.find? fun g => g.x == f.x && g.type == f.type && g.holds
+  let localNames := bs.flatMap fun (a, _) => a.trials.flatMap candidates
+  let common := (paths.headD c.found).filter fun f =>
+    f.holds && !localNames.contains f.x && paths.all fun fs => (view fs f).isSome
+  let (binds, added) ← findings c n (common.map fun f => (f.x, f.type))
+  let found := (added ++ c.found).map fun f => { f with holds := (view common f).isSome }
+  let transfer (fs : List Found) : List Stm := found.filterMap fun f => do
+    guard f.holds
+    let g ← view fs f
+    guard (g.kept != f.kept)
+    return .set f.kept (.var g.kept (.option g.type))
+  let arms := bs.map fun (a, fs) => if falls a then { a with body := a.body ++ transfer fs } else a
+  return (binds ++ [.match_ x subject arms], found)
+
 mutual
 
 /-- The code of a statement, and what `is` has found behind it, first in the locals that it declares. -/
@@ -228,12 +249,12 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     let (ss, _) ← block c b
     let loop ← Iterate.loop c l.id x e ss
     return ([loop], behindAll c.found [loop])
-  | .match_ _ e (.present _ bs) => do
+  | .match_ l e (.present _ bs) => do
     let (run, v, found) ← worked c e
     let x ← fresh v.type
-    let branches ← matchArms { c with found } (.var x v.type) bs
-    let s := Stm.match_ x v branches
-    return (run ++ [s], behindAll found [s])
+    let inner := { c with found }
+    let (ss, after) ← matching inner l.id x v (← matchArms inner (.var x v.type) bs)
+    return (run ++ ss, after)
   | .match_ l _ (.missing _) => lost c l.id
   | .assert l .. => noCode "`assert`" (c.at_ l.id)
   | .breakpoint l => noCode "`breakpoint`" (c.at_ l.id)
@@ -241,7 +262,7 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
 
 /-- A guard's tests run after its alternative's bindings are in scope.
 Both the bindings and any new views go away on the way to the next arm. -/
-def matchArms (c : At) (v : Exp) : List MatchBranch → Making (List (MatchArm Stm))
+def matchArms (c : At) (v : Exp) : List MatchBranch → Making (List (MatchArm Stm × List Found))
   | [] => return []
   | .mk l ps guard b :: bs => do
     let trials ← Match.trials c v ps
@@ -253,9 +274,9 @@ def matchArms (c : At) (v : Exp) : List MatchBranch → Making (List (MatchArm S
         let (binds, views) ← findings { c with found := [] } l.id (← asksOf c e)
         let (w, cond) ← tried { c with found := views ++ c.found } e
         pure ({ arm with setup := binds ++ w.code, guard := some (cond, ← known e.id), views := views.reverse.map (·.kept) }, w.yes)
-    let (body, _) ← block { c with found := onYes } b
+    let (body, after) ← block { c with found := onYes } b
     let rest ← matchArms c v bs
-    return { arm with body := if arm.off then [] else body } :: (if full then [] else rest)
+    return ({ arm with body := if arm.off then [] else body }, after) :: (if full then [] else rest)
 
 /-- Each condition is evaluated only where none before it has held. `last` runs if none does. -/
 def ifs (last : At → Making (List Stm × List Found)) (c : At) : List IfBranch → Making (List Stm × List Found)
