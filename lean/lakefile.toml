@@ -160,6 +160,13 @@ moreLeanArgs = ["-DwarningAsError=true"]
 name = "ops-gen"
 root = "Ops.Gen"
 
+# SCons writes these theorems with ops-gen. Only their statements and the
+# primitives they import determine whether the kernel needs to check them again.
+[[lean_lib]]
+name = "Vectors"
+srcDir = "../build/gen/ops"
+moreLeanArgs = ["-j4"]
+
 # The artifact form of Core-K programs, which src/exec/format_gen.py writes
 # into the build tree from CoreK/Syntax.lean, with the C++ decoder: SConstruct
 # generates it, builds it and encodes the test programs with k-artifact. The
@@ -202,6 +209,7 @@ moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "CheckTotal"
+precompileModules = true
 moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]

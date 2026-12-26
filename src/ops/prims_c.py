@@ -98,12 +98,13 @@ def _checked(emitted, names):
     return prologue, [(declarations[name], definitions[name]) for name in definitions if name in names]
 
 
-def extract(emitted, names, engine, out_c, out_h):
-    """Keep the Σ④ rows of Ops.Prims and the pet_engine_* functions of Ops.Engine.
-    One object, so the symbol and cross-target checks cover both modules."""
+def extract(emitted, names, engine_modules, out_c, out_h):
+    """Compile the Σ④ rows and the engine functions into one object for the
+    symbol and cross-target checks."""
     prologue, functions = _checked(emitted, names)
-    _, calls = _checked(engine, None)
-    functions.extend(calls)
+    for path in engine_modules:
+        _, calls = _checked(path, None)
+        functions.extend(calls)
     # Native code compiles this file too. No line here stops
     # -ffp-contract=fast, under which clang fuses two operations that it has
     # inlined into one place: whoever compiles this must not pass it.
