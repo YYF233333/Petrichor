@@ -74,7 +74,7 @@ def hostMember (m : Made) : HostMember :=
       static := m.decl.static
       virtual := m.decl.annotations.contains (w.name "virtual") }
   | .signal => .signal (.signal none (m.decl.parts.map type))
-  | .const => .const (.builtin .int) (some 0)
+  | .const => .const (.builtin .int) (some (.int 0))
   | .enum_ => .enum_ false
   | _ => .prop first (some first) none none none none
 
