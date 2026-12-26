@@ -1,4 +1,4 @@
-# The rows of src/ops/library.e that have no function in src/library, for gen_rows.py.
+# Rows of src/ops/library.e whose functions gen_rows.py does not generate.
 # A line: the row's name, then where it is answered, or what it waits for.
 
 ELSEWHERE:
@@ -59,13 +59,23 @@ task.start.script.C.func.f src/adapter
 task.wait src/adapter
 task.detach src/adapter
 signal.engine.Class.s src/adapter
+signal.of.script.C.signal.s src/adapter
+signal.emit src/adapter
 signal.connect src/adapter
 signal.disconnect src/adapter
 signal.connected src/adapter
+signal.to_raw src/adapter
+signal.same_raw src/adapter
+signal.get_name src/adapter
+signal.get_object src/adapter
+signal.get_object_id src/adapter
+signal.is_null src/adapter
 func.to_callable src/adapter
 object.new src/adapter
+resource.preloaded src/adapter
 # The loader makes these of the entry that the row names (src/exec/function.h).
 func.new.script.C.func.f src/exec
+func.bind.script.C.func.f src/exec
 func.static.script.C.func.f src/exec
 func.method.script.C.self.m src/exec
 
@@ -74,32 +84,22 @@ value.native_option
 value.decode
 array.of
 array.rest
-array.filtered
 packed.from_array
 func.method.engine.Class.m
 func.from_callable
-signal.of.script.C.signal.s
 signal.connect_async
 signal.disconnect_async
 signal.connected_async
-signal.emit
 signal.wait
 signal.wait_raw
-signal.to_raw
 signal.from_raw
-signal.same_raw
 task.cancel
 task.settled
 task.of
 task.delay
 task.all
 task.any
-resource.preloaded
-resource.load
-scene.instantiate
-scene.pack
 variant.accept
-rt.print_debug
 rt.print_stack
 rt.stack
 rt.break

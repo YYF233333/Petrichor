@@ -10,3 +10,7 @@ func _ready():
 	print(ordinary.call())
 	node.renamed.disconnect(ordinary)
 	print(node.renamed.is_connected(bridge))
+	var counter = node.counter()
+	print(counter == ordinary, " ", node.boxed() == ordinary)
+	if counter is Callable:
+		print(counter.call())

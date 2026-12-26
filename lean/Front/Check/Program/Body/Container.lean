@@ -1,4 +1,5 @@
 import Front.Check.Common
+import Front.Check.Operator
 
 /- Implementations of container operations for a running program (§4.5.1).
 The signature, including any conversions and default arguments, is the one
@@ -35,16 +36,14 @@ def packed (u : Ty) : Option (Sequence u) := do
 
 variable {box : Ty}
 
-/-- A type test exposes the other numeric kind without rounding either
-number. Keep the ordinary comparison for all other keys. -/
-def matchesItem (item : Ty) : (s : Ty) → Form [item, s] bool
-  | .variant =>
-    let usual : Form [item, .variant] bool := of2 (Library.value_eq_to item .variant) (.arg 0) (.arg 1)
-    match otherNumber item with
-    | none => usual
-    | some u => .case (of1 (Library.variant_as u) (.arg 1)) .option
-        (.cons usual (.cons (of2 (Library.value_eq_to item u) (.arg 0) (.arg 2)) .nil))
-  | s => of2 (Library.value_eq_to item s) (.arg 0) (.arg 1)
+/-- Only Variant items insist on the same numeric kind (§3.2.4). -/
+def matchesItem (item s : Ty) : Form [item, s] bool :=
+  let numeric (t : Ty) := t matches .variant | .builtin .int | .builtin .float | .enum_ ..
+  let a := item.peel.2
+  let b := s.peel.2
+  if item != .variant && ((a == .variant && numeric b) || (b == .variant && numeric a)) then
+    Operator.aligned item s (withVariant item.peel.2 s.peel.2 true)
+  else of2 (Library.value_eq_to item s) (.arg 0) (.arg 1)
 
 def Sequence.hit (xs : Sequence box) {s : Ty} (a : Form Γ box) (i : Form Γ int) (x : Form Γ s) : Form Γ bool :=
   .on (.cons (of2 xs.read a i) (.cons x .nil)) (matchesItem xs.elem s)

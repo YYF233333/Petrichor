@@ -39,6 +39,9 @@ def inlineConstant? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
     let ready ← (← Builtin.Host.make (Γ := []) t v).as t
     return .op at_ { form := ready } []
 
+def field (s : DeclId) (x : String) (t : Ty) : Form [.struct_ s []] t :=
+  Builtin.of1 ⟨.str `field x⟩ (.arg 0)
+
 /-- What stands before the dot of a name. -/
 inductive From where
   /-- Nothing, or `self`. -/
@@ -269,7 +272,9 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       | none => lost c n
     | .self => pure (.self at_ type)
     | .runtime => match t with
-      | .decl .. => noCode "a signal" at_
+      | .decl d _ => do
+        let some { kind := .signal, parent := some owner, name := some x, .. } ← decl? d | lost c n
+        pure (.signal at_ (← receiver c b a) owner (← .fact (.text x)) type)
       | .autoload x _ => pure (.read at_ (.autoload x) type)
       | .singleton (.engine k) => pure (.read at_ (.singleton k) type)
       | .host (.cls (.engine k)) s (.signal _) => do
@@ -285,8 +290,14 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       match x with
       | .static .. => pure (behind a (.read at_ x type))
       | _ => pure (.read at_ x type)
-    | .field .. => noCode "a field of a struct" at_
-    | .case => noCode "a case of an enum with fields" at_
+    | .field s x => do
+      let on ← receiver c b a
+      let base := match on with | .self => Exp.self at_ c.view.ty | .on e => e
+      pure (.op at_ { form := field s (← .fact (.text x)) type } [base])
+    | .case => do
+      let .decl d _ := t | lost c n
+      let some x := (← decl? d).bind (·.name) | lost c n
+      pure (.op at_ { wants := [], form := assemble type (← .fact (.text x)) [] } [])
   some <$> viewed c n e
 
 /-- An operation that has been chosen, and its operands as it takes them. -/
@@ -395,6 +406,17 @@ def created (n : UInt32) (k : Callee) (d : DeclId) (args : List Passed) : Judge 
   filled_5_1_2_2 (c.at_ n) d (sets.filterMap fun | .mk _ (.member field) _ => some field.decl | _ => none)
   value n k.result (.new (c.at_ n) d es sets k.result.ty)
 
+def constructed (n : UInt32) (k : Callee) (fields : List DeclId) (tag : Option NameId)
+    (args : List Passed) : Judge St Worked := do
+  let names := (k.fields.map (·.1)).zip fields
+  let some given := args.mapM fun a => do
+    let (x, _) ← a.name
+    return (← names.lookup x, ← a.value.exp?) | lost c n
+  let tag ← match tag with | some x => Judge.fact (.text x) | none => pure ""
+  let layout := fields.zip (k.params.map (·.ty))
+  let some e := construct (c.at_ n) k.result.ty tag layout given | lost c n
+  value n k.result e
+
 /-- `w`, the call at `n` of a method that changes its first operand in place. If a property gives a copy for that, the property
 gets it back (§4.3.2 point 3). -/
 def writtenBack (n : UInt32) (w : Worked) : Judge St Worked := do
@@ -430,6 +452,7 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   let k ← look (.callee n)
   let at_ := c.at_ n
   if let .create x := k.target then return ← created c n k x args
+  if let .build fields tag := k.target then return ← constructed c n k fields tag args
   if args.any (·.name.isSome) then noCode "an argument with a name" at_
   let args := args.map (·.value)
   let calls (to : Target) : Judge St Worked := do
@@ -448,9 +471,11 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   | .direct owner d => calls (.super owner d)
   | .static owner d true => do calls (.chosen (← receiver c b on) owner d)
   | .static owner d false => calls (.static owner d)
-  | .structMethod _ => noCode "a member of a struct" at_
-  | .create _ => lost c n
-  | .build .. => noCode "a new struct or case" at_
+  | .structMethod d false => do calls (.structMethod d (some (← receiver c b on)))
+  | .structMethod d true => do
+    let some es := args.mapM Worked.exp? | lost c n
+    value n k.result (behind on (.call at_ (.structMethod d none) es k.result.ty))
+  | .create _ | .build .. => lost c n
   | .bind => do
     let some (.bind plan) ← Judge.look (fun s : St => .ok (s.slot n).nested) | lost c n
     let some h := c.closures.lookup n | lost c n

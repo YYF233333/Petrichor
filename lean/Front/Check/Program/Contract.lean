@@ -62,6 +62,9 @@ inductive Target where
   | super (owner d : DeclId)
   /-- The static function `d` itself, once its class has been set up: `C.m()`, and `super.m()`. -/
   | static (owner d : DeclId)
+  /-- The expression for an omitted field. It sees no receiver and counts one layer (§4.1.3). -/
+  | initial (d : DeclId)
+  | structMethod (d : DeclId) (on : Option Recv)
   /-- The nearest static function from the class on that the object really is of, which is found by its binding, behind the
   arguments: `x.m()`, and `m()` in the code of an object. Then the class that declares it is set up. It gets no object
   (§2.6.3 point 2). -/
@@ -87,6 +90,7 @@ inductive Exp where
   | read (at_ : Out.Place) (from_ : Cell) (type : Ty)
   /-- A static function can have a receiver too (§2.6.3 point 2). -/
   | function (at_ : Out.Place) (on : Option Recv) (owner d : DeclId) (type : Ty)
+  | signal (at_ : Out.Place) (on : Recv) (owner : DeclId) (name : String) (type : Ty)
   | closure (at_ : Out.Place) (head : ClosureHead) (values : List Exp)
   /-- `args` have the types `op.wants`. -/
   | op (at_ : Out.Place) (op : Op) (args : List Exp)
@@ -113,11 +117,14 @@ end
 def Exp.type : Exp → Ty
   | .const t _ | .var _ t | .self _ t | .read _ _ t | .function _ _ _ _ t | .call _ _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
   | .closure _ h _ => h.type.ty
+  | .signal _ _ _ _ t => t
   | .op _ o _ => o.gives
   | .after _ e => e.type
 
 inductive TrialStep where
   | test (e : Exp)
+  /-- Keep the fields in declaration order if the tag matches, otherwise try the next pattern. -/
+  | split (e : Exp) (tag : String) (parts : List VarId)
   | bind (x : VarId) (e : Exp) (candidate : Bool)
 
 abbrev Trial := List TrialStep
@@ -333,6 +340,8 @@ structure Func extends Sig where
   classes that overrides this virtual method of the engine. One that overrides it further down, unmarked, is called
   through this one (§6.3.1). -/
   hosted : Bool
+  /-- How a result goes to the host where its signature needs a wrapper. -/
+  hostResult : Option Op := none
 
 /-- The host calls that of each class by itself, and not only the nearest one (§6.3.2 point 3). -/
 def Func.layered (f : Func) : Bool := f.kind == .method && f.name == "_notification"
@@ -383,6 +392,37 @@ structure Numbered where
   name  : String
   cases : List (String × Int64)
 
+/-- The declaration order is also the order of the arguments to Core-E's `make`. -/
+structure ValueField where
+  decl : DeclId
+  name : String
+  type : Ty
+  written : Bool
+
+abbrev Fields := List ValueField
+
+inductive Layout where
+  | record (fields : Fields)
+  | sum (cases : List (String × Fields))
+
+structure DataType where
+  type : Ty
+  name : TypeName
+  layout : Layout
+  funcs : List Func := []
+
+def DataType.initials (v : DataType) : Fields :=
+  match v.layout with
+  | .record fs => fs.filter (·.written)
+  | .sum _ => []
+
+/-- The host can ask for a signal even if no expression of the project reads it (§6.3.2). -/
+structure HostedSignal where
+  decl : DeclId
+  name : String
+  names : List String
+  type : Ty
+
 /-- A class or an interface of a script. -/
 structure Class where
   decl : DeclId
@@ -410,6 +450,8 @@ structure Class where
   members : List Member
   statics : List Member
   enums : List Numbered := []
+  values : List (DeclId × DataType) := []
+  signals : List HostedSignal := []
   /-- The variables of classes above it whose slots have to be full in its own objects, because an accessor here reads them
   (§2.2 point 4). Objects of those classes, and of others below them, do not need that. -/
   needs   : List Sym := []
@@ -446,21 +488,25 @@ inductive ClassItem where
   | field (m : Member) (static : Bool)
   | func (f : Func)
   | property (p : Asked)
+  | part (f : ValueField)
 
 def ClassItem.name : ClassItem → String
   | .field m _ => m.name
   | .func f => f.name
   | .property p => p.name
+  | .part f => f.name
 
 def ClassItem.static : ClassItem → Bool
   | .field _ s => s
   | .func f => f.kind == .static || f.kind == .staticInit
   | .property _ => false
+  | .part _ => true
 
 /-- The classes and interfaces of all scripts whose text could be read. -/
 structure Classes where
   all   : Std.HashMap DeclId Class := {}
   enums : Std.HashMap DeclId (DeclId × Numbered) := {}
+  values : Std.HashMap DeclId (DeclId × DataType) := {}
   /-- Exact references to checked declarations, indexed together with their owners. -/
   items : Std.HashMap DeclId (DeclId × ClassItem) := {}
 

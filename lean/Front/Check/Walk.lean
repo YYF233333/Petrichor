@@ -515,8 +515,7 @@ def pattern (c : Cx) : Pattern → Matching.Part
     let other := match call with
       | some e => some (Matching.value c l.id e (expr c e))
       | none => none
-    let malformed := r.isSome || ps.any fun p => p matches .field ..
-    Matching.applied c l.id path (patternParts c ps) malformed true other
+    Matching.applied c l.id path (patternParts c ps) ps r.isSome true other
   | .constructor l _ (.missing _) _ | .bind l none | .hole l _ => { node := l.id, check := c.hole l.id }
 
 def patterns (c : Cx) : List Pattern → List Matching.Part

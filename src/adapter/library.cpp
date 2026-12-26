@@ -4,9 +4,6 @@
 #include "library/bind.h"
 #include "library/item.h"
 
-// What src/library asks of the run time: of scripts and their bindings, and of
-// a ProgramError.
-
 using namespace godot;
 
 namespace petrichor::library {

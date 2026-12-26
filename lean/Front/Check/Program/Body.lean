@@ -201,7 +201,7 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     if let some x ← laterAt c l.id then
       modify (·.modify x fun y => { y with type := .option t.ty })
       return ([.bind x (nothing (c.at_ l.id) t.ty)], c.found)
-    let some v := defaultOf (c.at_ l.id) t.ty | noCode "a variable without a written value of this type" (c.at_ l.id)
+    let some v := defaultOf c.classes (c.at_ l.id) t.ty | noCode "a variable without a written value of this type" (c.at_ l.id)
     return (← declared c l.id v, c.found)
   | .const l (some _) _ _ e => do
     -- Another name for a type has no value (§2.3.7).
@@ -345,8 +345,7 @@ def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.R
   -- A constant has its folded value, either inline or in the class description.
   | .init, t => do
     if e.kind matches .const | .case then return .block .void []
-    ofClass
-    if e.kind != .var then noCode "a field of a struct" at_
+    if e.kind != .field then ofClass
     return .value (← taken c t.id (← expr c t))
   | .func, t => do
     ofClass
@@ -365,7 +364,7 @@ def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.R
     return .value (← taken c t.id (← expr c t))
 where
   ofClass : Judge St Unit := do
-    let .cls (.script _) _ := c.view | noCode "code outside a class" at_
+    unless c.view matches .cls (.script _) _ | .struct_ .. do noCode "code outside a class or struct" at_
     if !c.Δ.isEmpty then noCode "code with type parameters" at_
 
 /-- The locals as the checker numbers them. -/

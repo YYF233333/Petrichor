@@ -42,6 +42,11 @@ def typeAt (d : DeclId) (p : Front.Part) (args : List View) : Judge St View := d
   | none => .stop (.item (.type d p))
   | some t => if args.isEmpty then return t else return t.subst ((← paramsAt d).zip args)
 
+/-- Field types of a struct or a payload case in declaration order. -/
+def fields (d : DeclId) : Judge St (List (NameId × View)) := do
+  let names ← Judge.walk fun v => .ok (v.membersOf d .field)
+  names.mapM fun (x, f) => do return (x, ← typeAt f .value [])
+
 /-- What the parameters of the function `d` take, at the arguments `args` for the scopes around
 it: those that have to be given, how many, and the tail. -/
 def takes (d : DeclId) (args : List View) : List Front.ParamDecl → Nat → Judge St (List View × Nat × Option View)
@@ -281,6 +286,9 @@ def meaning (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Judge 
 def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
   Step.means n (meaning c n x called)
 
+/-- These queries are about the signal itself, including one that the host cannot see (§3.4.1). -/
+def ofSource : List String := ["get_name", "get_object", "get_object_id", "is_null"]
+
 /-- What the member `x` of `base` stands for. `thing`: `base` is a name or a member itself, and
 can stand for a type. Else it is a value, and the state says so. -/
 def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
@@ -302,8 +310,6 @@ def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
       handedOver (if (← .fact (.text x)) = "call_deferred" then (req ++ opt ++ rest.toList).map TyN.ty else [on.ty])
     return m
 where
-  /-- What a signal tells of itself, for which nobody looks into the engine's table (§3.4.1). -/
-  ofSource : List String := ["get_name", "get_object", "get_object_id", "is_null"]
   /-- The function or the signal goes to the engine, which can hold it only if it can hold what goes
   through it. -/
   handedOver (ts : List Ty) : Judge St Unit :=

@@ -47,7 +47,7 @@ bool receive(const Tag &p_tag, Variant &r_value) {
 			// None, or one that is gone, which may be handed on.
 			return have == Variant::OBJECT;
 		}
-		return object->is_class(p_tag.class_name) && (!p_tag.script.booleanize() || has_script(object, p_tag.script));
+		return p_tag.class_name.is_empty() || (object->is_class(p_tag.class_name) && (!p_tag.script.booleanize() || has_script(object, p_tag.script)));
 	}
 	if (have == want) {
 		return true;

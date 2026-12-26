@@ -143,6 +143,7 @@ request dict.raw.insert(Dictionary, Variant, Variant) take [1, 2] borrow [0] yie
 request dict.raw.has(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
 request dict.raw.erase(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
 request func.new.script.C.func.f(T) take [0] enters script.C.func.f { made(func(int) -> int) }
+request func.bind.script.C.func.f(func(int, int) -> int, int) take [0] enters script.C.func.f { made(func(int) -> int) }
 request func.static.script.C.func.f() enters script.C.func.f { made(func(int) -> int) }
 request func.method.script.C.self.m(script.C) borrow [0] enters script.C.self.m pre @rt.binding_live.script.C(#0) else BindingTerminated { made(func(int) -> int) }
 request func.method.engine.Class.m(Object) borrow [0] pre @rt.object_alive(#0) else ObjectFreed { made(func(T) -> R) }
@@ -164,6 +165,10 @@ request signal.wait_raw(Signal) borrow [0] yields { waiting(Ticket[Answer[Varian
 request signal.to_raw[P](Signal[P]) borrow [0] { done(Signal) failed(Fault) fault }
 request signal.from_raw[P](Signal) borrow [0] { done(Signal[P]?) }
 request signal.same_raw[P](Signal[P], Signal) borrow [0, 1] { done(bool) }
+request signal.get_name[P](Signal[P]) borrow [0] { done(StringName) }
+request signal.get_object[P](Signal[P]) borrow [0] { done(Object?) failed(Fault) fault }
+request signal.get_object_id[P](Signal[P]) borrow [0] { done(int) }
+request signal.is_null[P](Signal[P]) borrow [0] { done(bool) }
 request task.start.script.C.func.f(Ctx, T) take [1] yields enters script.C.func.f { started(Task[R]) failed(Fault) fault }
 request task.wait[R](Task[R]) borrow [0] yields { waiting(Ticket[Answer[R]]) failed(Fault) fault }
 request task.detach[script.C](Ctx, Task, script.C) borrow [1, 2] { done() failed(Fault) fault }

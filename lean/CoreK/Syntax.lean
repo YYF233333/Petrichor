@@ -435,6 +435,16 @@ structure HostProperty where
   text : Option String
   deriving Repr, DecidableEq, Inhabited
 
+/-- A signal that the host can look up (§6.3.2). Its type is the same `Signal[P]`
+as a read gives. Parameter names are not part of that type. -/
+structure HostSignal where
+  owner : String
+  name : String
+  names : Array String
+  type : TyId
+  loc : Loc
+  deriving Repr, DecidableEq, Inhabited
+
 /-- A row of Σ④ that `Prim` does not have: a primitive on scalars, or on the
 engine's values without identity (`Vector2.add`). A result never carries a
 holding, and an operand is only read. -/
@@ -558,6 +568,7 @@ structure Program where
   home : Option Home := none
   decls : Array DeclInfo := #[]
   properties : Array HostProperty := #[]
+  signals : Array HostSignal := #[]
   prims : Array PrimDecl := #[]
   storages : Array Storage
   requests : Array Request

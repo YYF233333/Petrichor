@@ -21,21 +21,39 @@ def cases : View → Option (List (Tag × List View))
   | .settled t => some [(.finished, if t == .void then [] else [t]), (.cancelled, [reason])]
   | _ => none
 
-/-- Numbered cases, with each alias after the first left out. -/
-def numbers (c : Cx) (e : UInt32) (d : DeclId) : Judge St (List Int64) := do
-  if (← decl? d).any (·.payload) then unwritten "patterns on enums with fields" (c.at_ e)
-  return ((← Read.numbers d).map (·.2)).eraseDups
+abbrev Domain := List (DeclId × List (Tag × List View))
 
-def enums (c : Cx) (e : UInt32) : View → Judge St (List (DeclId × List Int64))
-  | .enum_ (.script d) _ => do return [(d, ← numbers c e d)]
-  | .option t => enums c e t
-  | .result t u => do return (← enums c e t) ++ (← enums c e u)
-  | .settled t => do return (← enums c e t) ++ [(Front.cancelReason, ← numbers c e Front.cancelReason)]
-  | _ => return []
+def columns : View → List DeclId
+  | .struct_ d _ | .enum_ (.script d) _ => [d]
+  | .option t => columns t
+  | .result t u => columns t ++ columns u
+  | .settled t => Front.cancelReason :: columns t
+  | _ => []
 
-def split (domain : List (DeclId × List Int64)) : Split View
-  | .enum_ (.script d) _ => (domain.lookup d).map (·.map fun n => (.number n, []))
+/-- Include each declaration once, even for recursive payloads. -/
+def domain (c : Cx) (e : UInt32) : Nat → List DeclId → Domain → Judge St Domain
+  | _, [], done => return done
+  | 0, _, _ => unwritten "generic pattern columns" (c.at_ e)
+  | n + 1, front, done => do
+    let added ← front.mapM fun d => do
+      let some defn ← decl? d | .stop (.syntax e)
+      if !defn.typeParams.isEmpty then unwritten "generic pattern columns" (c.at_ e)
+      let tags : List (Tag × List View) ←
+        if defn.kind == .struct_ then pure [(.fields, (← Read.fields d).map (·.2))]
+        else if defn.payload then do
+          let cs ← Judge.walk fun v => .ok (v.membersOf d .case)
+          cs.mapM fun (_, k) => do return (.case k, (← Read.fields k).map (·.2))
+        else pure (((← Read.numbers d).map (·.2)).eraseDups.map fun i => (.number i, []))
+      return (d, tags)
+    let seen := added ++ done
+    let next := added.flatMap fun (_, tags) => tags.flatMap fun (_, ts) => ts.flatMap columns
+    domain c e n (next.eraseDups.filter fun d => !(seen.lookup d).isSome) seen
+
+def split (data : Domain) : Split View
+  | .enum_ (.script d) _ | .struct_ d _ => data.lookup d
   | t => cases t
+
+mutual
 
 /-- Project a constant onto the tags of its position. Keep the tags around
 an open column (`Some(1)`) for the size calculation. Which enum number
@@ -46,12 +64,26 @@ def known (cs : Split View) : View → ConstVal → (ConstVal → Bool) → Pat
   | .option t, .some v, hit => .tag .some [known cs t v (hit ∘ ConstVal.some)]
   | .result t _, .ok v, hit => .tag .ok [known cs t v (hit ∘ ConstVal.ok)]
   | .result _ u, .err v, hit => .tag .err [known cs u v (hit ∘ ConstVal.err)]
+  | t@(.struct_ ..), .fields _ vs, _ => product cs t .fields vs
+  | t@(.enum_ ..), .fields d vs, _ => product cs t (.case d) vs
   | t@(.enum_ e _), _, hit =>
     let found := (cs t).bind fun tags => tags.find? fun
       | (.number i, _) => hit (.enum_ e i)
       | _ => false
     match found with | some (g, _) => .tag g [] | none => .other
   | _, _, _ => .other
+
+where
+  product (cs : Split View) (t : View) (tag : Tag) (vs : List ConstVal) : Pat :=
+    match (cs t).bind (·.lookup tag) with
+    | some ts => .tag tag (knownFields cs ts vs)
+    | none => .other
+
+def knownFields (cs : Split View) : List View → List ConstVal → List Pat
+  | t :: ts, v :: vs => known cs t v (fun w => (Folding.cmp false w v).toOption == some .eq) :: knownFields cs ts vs
+  | _, _ => []
+
+end
 
 /-- Equality aligns the outer optional layers before it compares the
 payload. Project a value at the depth of the subject. -/
@@ -71,7 +103,7 @@ abbrev Evidence := Split View → Judge St Pat
 once over all unguarded alternatives, including those after that branch. -/
 def lastBranch (c : Cx) (e : UInt32) (rows : List (Nat × Evidence)) : Judge St (Option Nat) := do
   let t ← look (.type e)
-  let cs := split (← enums c e t)
+  let cs := split (← domain c e (← Judge.fact .counts).datas (columns t).eraseDups [])
   let rows ← rows.mapM fun (i, row) => do return (i, ← row cs)
   match Match.cover cs t rows with
   | .covered k => return some k

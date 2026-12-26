@@ -262,7 +262,7 @@ def variantNumbers : Form [.variant, .variant] bool :=
 /-- Box either operand once, even when its numeric kind has to be tested. -/
 def withVariant (l r : Ty) (numbers : Bool) : Form [l, r] bool :=
   let whole (t : Ty) (i : Nat) (h : [l, r][i]? = some t) : Form [l, r] .variant :=
-    if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of t) (.arg i h)
+    if v : t = .variant then .arg i (v ▸ h) else (boxed t).form (.arg i h)
   .on (.cons (whole l 0 rfl) (.cons (whole r 1 rfl) .nil))
     (if numbers then variantNumbers else sameType .variant)
 

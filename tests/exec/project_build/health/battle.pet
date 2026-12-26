@@ -1,0 +1,26 @@
+extends Node
+
+class Popup extends Node:
+	func show_damage(amount: int, kind: String, label: String) -> void:
+		print(label, " ", kind, " ", amount)
+
+var health := HealthPool.new()
+
+func announce(amount: int, kind: String) -> void:
+	print(kind, " ", amount)
+
+func first_hit(amount: int, kind: String) -> void:
+	print("first ", health.damaged.is_connected(first_hit))
+	health.damaged.disconnect(announce)
+
+func _ready() -> void:
+	health.damaged.connect(first_hit, CONNECT_ONE_SHOT)
+	health.damaged.connect(announce)
+	var popup := Popup.new()
+	var show := popup.show_damage.bind("popup")
+	health.damaged.connect(show)
+	health.hurt(2, "ice")
+	popup.free()
+	print(health.damaged.is_connected(show))
+	health.hurt(3, "fire")
+	print(health.damaged.is_connected(announce))

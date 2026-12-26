@@ -53,13 +53,13 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
   let target : Target ← match o.kind with
-    | .struct_ => pure (.structMethod d)
+    | .struct_ => pure (.structMethod d e.static)
     | .iface => pure (.method p d)
     | _ =>
       if !e.static then pure (if super then .direct p d else .method p d)
       else do
         let chosen ← match on with
-          | none => pure (c.site.self && !super)
+          | none => if super then pure false else c.selectsStatic p
           | some m => do pure !((← look (.thing m)) matches .type _)
         pure (.static p d chosen)
   return { target, params, least, rest, result }
@@ -248,7 +248,11 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     let e := if of.ty = .builtin b then Builtin.Host.method b name f
       else match of.ty with
         | .func .. => Builtin.onFunction of.ty name f
-        | .signal () ps => Builtin.Host.onSeen _ _ (toRaw ps) (Builtin.Host.method b name f)
+        | .signal () ps =>
+          if Read.ofSource.contains name then
+            Builtin.Host.entry [of.ty] f.params none f.result.ty
+              (fun t => if t == of.ty then some [] else none) (.str `signal name)
+          else Builtin.Host.onSeen _ _ (toRaw ps) (Builtin.Host.method b name f)
         | t => Builtin.Host.onContainer t b name f
     method e.toList of x (some f)
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given

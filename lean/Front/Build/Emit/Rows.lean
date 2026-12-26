@@ -38,7 +38,7 @@ def later : Thunk (List String) := .mk fun _ =>
 end
 
 #guard library.get.isOk
-#guard later.get.contains "rt.print_debug" && !later.get.contains "rt.print"
+#guard later.get.contains "rt.print_stack" && !later.get.contains "rt.print"
 
 structure Cx where
   checked : Check.Program.Checked
@@ -155,10 +155,12 @@ def copyTypeWith (library : CoreK.Program) (ν : Names) : (fuel : Nat) → CoreK
     | some (.sum arms st) => type (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))) st)
     | some (.func as o rest r) => do
       let args ← as.mapM go
-      -- In func(P) the empty signal payload stands for no argument.
+      -- A signal payload P is one type. In func(P) its tuple stands for the parameter list.
       let types := (← get).sigma.types
       let args := match args with
-        | #[a] => if ν.types.lookup "P" == some a && types[a.toNat]? == some (.tuple #[]) then #[] else args
+        | #[a] => match types[a.toNat]? with
+          | some (.tuple ps) => if ν.types.lookup "P" == some a then ps else args
+          | _ => args
         | _ => args
       type (.func args o (← rest.mapM go) (← go r))
     | some (.borrow a) => type (.borrow (← go a))
@@ -237,25 +239,27 @@ def storage (ν : Names) (name : String) : M UInt32 := do
   let wpres ← s.wpres.mapM (copyPre ν)
   addStorage { s with name := ← ν.family name, targs, locators, content, pres, wpres }
 
+/-- Types held by value, stopping at handles. A cycle reaches its starting type again. -/
+def contained (p : CoreK.Program) (t : CoreK.TyId) : List CoreK.TyId := go (p.types.size + 1) [t] []
+where
+  go : Nat → List CoreK.TyId → List CoreK.TyId → List CoreK.TyId
+    | 0, _, seen => seen
+    | n + 1, front, seen =>
+      let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
+      if next.isEmpty then seen else go n next (seen ++ next)
+
 /-- A copy of a value of the type can fail: it can find an object that takes no more references (`can_refuse` in
 src/library/bind.cpp). A container and a `Variant` are held as they are. -/
-def canRefuse (p : CoreK.Program) (t : CoreK.TyId) : Bool := go (p.types.size + 1) [t] []
-where
-  go : Nat → List CoreK.TyId → List CoreK.TyId → Bool
-    | 0, _, _ => true
-    | n + 1, front, seen =>
-      let object (u : CoreK.TyId) : Bool := match p.kindOf u with
-        | .cls .task => false
-        | .cls _ => p.owns u
-        | _ => false
-      let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
-      front.any object || (!next.isEmpty && go n next (seen ++ next))
+def canRefuse (p : CoreK.Program) (t : CoreK.TyId) : Bool :=
+  (t :: contained p t).any fun u => match p.kindOf u with
+    | .cls .task => false
+    | .cls _ => p.owns u
+    | _ => false
 
 /-- Only a parameter whose type carries a holding is taken or lent (`line_of` in src/library/bind.cpp). The row that lets
 a holding go says itself that its type carries one (`CoreK.Program.classHolds`). -/
-def request (ν : Names) (name : String) (key : String := name) : M (UInt32 × CoreK.Request) := do
-  if later.get.contains name then stop s!"the run time does not have {name} yet"
-  let some r := (← read).library.requests.find? (·.name == name) | stop s!"the library has no {name}"
+def copyRequest (ν : Names) (r : CoreK.Request) (key : String) : M (UInt32 × CoreK.Request) := do
+  if later.get.contains r.name then stop s!"the run time does not have {r.name} yet"
   let targs ← r.targs.mapM (copyType ν)
   let params ← r.params.mapM (copyType ν)
   let replies ← r.replies.mapM fun y => return { y with payload := ← y.payload.mapM (copyType ν) }
@@ -264,8 +268,12 @@ def request (ν : Names) (name : String) (key : String := name) : M (UInt32 × C
   let held (at_ : Array UInt32) := if r.releases then at_ else at_.filter fun i => (params[i.toNat]?).any sigma.owns
   let r := { r with
     name := key, targs, params, pres, take := held r.take, borrows := held r.borrows
-    replies := if name == "value.copy" && !targs.any (canRefuse sigma) then replies.filter (·.kind == .normal) else replies }
+    replies := if r.name == "value.copy" && !targs.any (canRefuse sigma) then replies.filter (·.kind == .normal) else replies }
   return (← addRequest r, r)
+
+def request (ν : Names) (name : String) (key : String := name) : M (UInt32 × CoreK.Request) := do
+  let some r := (← read).library.requests.find? (·.name == name) | stop s!"the library has no {name}"
+  copyRequest ν r key
 
 /-- What each call of an entry that counts a layer needs first (§4.1.3 point 2). -/
 def callKey : M Unit := do
@@ -289,6 +297,7 @@ def fieldFor (d : DeclId) : M Check.Program.Member := do
 def fieldType (d : DeclId) : M Ty := do
   match ← itemFor d with
   | .field m _ => return m.type
+  | .part f => return f.type
   | .property p => return p.type
   | .func _ => stop "a property reference names a function"
 
@@ -300,9 +309,12 @@ def ownerOf (d : DeclId) : M DeclId := do
 
 def unitOf (d : DeclId) : M String := do
   let cs := (← read).checked.classes
-  return (← classFor ((cs.items.get? d).map (·.1) |>.getD d)).path
+  let owner := ((cs.items.get? d).map (·.1)).getD d
+  return (← classFor (((cs.values.get? owner).map (·.1)).getD owner)).path
 
-def typeName (d : DeclId) : M TypeName := return (← classFor d).name
+def typeName (d : DeclId) : M TypeName := do
+  if let some (_, v) := (← read).checked.classes.values.get? d then return v.name
+  return (← classFor d).name
 
 def symbolOf (c : DeclId) (what : Of) : M String := return (Sym.of (← typeName c) what).text
 
@@ -311,8 +323,12 @@ def symbolOf (c : DeclId) (what : Of) : M String := return (Sym.of (← typeName
 /-- More than any class or type here has above it or in it. -/
 def deep : Nat := 1024
 
-/-- The request that lets a value of the type go, which carries a holding. -/
-def letsGo (t : CoreK.TyId) : M Unit := discard <| request { types := [("T", t)] } "value.drop"
+/-- The release request for a class is shared by all its type arguments (CoreE.EProgram.releaseOf). -/
+def letsGo (t : CoreK.TyId) : M Unit := do
+  let t ← match (← get).sigma.className t with
+    | some name => type (.named name #[])
+    | none => pure t
+  discard <| request { types := [("T", t)] } "value.drop"
 
 /-- Declares the class `n` of the engine, and those above it. -/
 def engineClass : (fuel : Nat) → NameId → M String
@@ -376,6 +392,15 @@ def isItem (external : Externals) : Ty → Bool
   | .dict k t => isItem external k && isItem external t
   | _ => false
 
+/-- Structs and sums keep their slots in a private handle. Containers of them
+still hold the inner container itself. -/
+def canStore (external : Externals) : Ty → Bool
+  | .struct_ _ [] | .enum_ _ [] | .result .. => true
+  | .option t => !(t matches .iface ..)
+  | .array t => canStore external t
+  | .dict k t => canStore external k && canStore external t
+  | t => isItem external t
+
 /-- The engine's own table tells such keys apart as the language does (`is_native_key` there). -/
 def isKey (external : Externals) : Ty → Bool
   | .variant | .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict => false
@@ -407,16 +432,30 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
         declare n
         leaf n
       | none => do
-        let some (owner, e) := (← read).checked.classes.enums.get? d
-          | stop "values of a struct or an enum with fields are not supported yet"
+        let cs := (← read).checked.classes
+        if let some (owner, e) := cs.enums.get? d then
+          discard <| scriptClass deep owner
+          return ← leaf e.name
+        let some (owner, v) := cs.values.get? d | stop "a value type is missing from the checked project"
         discard <| scriptClass deep owner
-        leaf e.name
+        let name := (Sym.of v.name .self).text
+        unless ← claim name (← classFor owner).path do return ← leaf name
+        let fields (fs : Fields) := fs.mapM fun f => do return (f.name, ← typeWith fuel f.type)
+        let (node, parts) ← match v.layout with
+          | .record fs => do
+            let xs ← fields fs
+            pure (CoreK.TyNode.record (xs.map fun (x, t, _) => (x, t)).toArray, xs.flatMap (·.2.2))
+          | .sum cases => do
+            let arms ← cases.mapM fun (tag, fs) => do return (tag, ← fields fs)
+            let tags := arms.map fun (tag, xs) => (tag, (xs.map fun (x, t, _) => (x, t)).toArray)
+            pure (CoreK.TyNode.sum tags.toArray .value, arms.flatMap fun (_, xs) => xs.flatMap (·.2.2))
+        addDecl (.data name #[] (← type node))
+        let t ← type (.named name #[])
+        return (t, t :: parts)
     | .option a => do
       declare "Option"
       made [a] (.named "Option")
-    | .signal _ ps => do
-      if ps.length > 1 then stop "signals with several parameters are not supported yet"
-      made [Check.payload ps] (.named "Signal")
+    | .signal _ ps => made [Check.payload ps] (.named "Signal")
     | .record [] parts => made parts .tuple
     | .func false ps [] none r => do
       let (res, values) ← if r == .void then pure (← type (.tuple #[]), []) else typeWith fuel r
@@ -430,11 +469,12 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       declare "PackedScene"
       made [a] (.named "PackedScene")
     | .array a => do
-      unless isItem (← read).externals a do stop "an array of values of this type is not supported yet"
+      unless canStore (← read).externals a do stop "an array of values of this type is not supported yet"
       made [a] (.named "Array")
     | .dict k a => do
       let ext := (← read).externals
-      unless isKey ext k && isItem ext a do stop "a dictionary with keys or values of this type is not supported yet"
+      let shared := isItem ext a
+      unless isKey ext k && (shared || (canStore ext a && !Check.Builtin.Host.isObject k.peel.2)) do stop "a dictionary with keys or values of this type is not supported yet"
       made [k, a] (.named "Dictionary")
     | _ => stop "values of this type are not supported yet"
 
@@ -465,8 +505,18 @@ def referTo (c : DeclId) : M CoreK.TyId := do
 /-- The receiver of a method of `c`, and what finds the slots of its objects: it keeps no object alive that counts
 references to it (§8.2.2). -/
 def receiverOf (c : DeclId) : M CoreK.TyId := do
+  if let some (_, v) := (← read).checked.classes.values.get? c then
+    let t ← coreType v.type
+    if (← get).sigma.owns t then return ← type (.borrow t)
+    return t
   let t ← referTo c
   if (← get).sigma.owns t then type (.named "Unowned" #[t]) else return t
+
+def signalOf (owner : DeclId) (name : String) (t : Ty) : M UInt32 := do
+  let id ← coreType t
+  let some (.named "Signal" #[p]) := (← get).sigma.types[id.toNat]? | stop "a signal needs its parameter types"
+  let ν : Names := { types := [("script.C", ← receiverOf owner), ("P", p)] }
+  return (← request ν "signal.of.script.C.signal.s" s!"signal.of.{← symbolOf owner (.signal name)}").1
 
 /-! ## Storage -/
 
@@ -625,6 +675,9 @@ def Callee.contract : Callee → M CoreK.Contract
     return { g with name := ← symbolOf c what, inputs := g.inputs.setIfInBounds 1 (← receiverOf c), slot := false, pres := [], delta := some false }
   | .host d via => do
     let (params, outputs) ← passes d via
+    let outputs ← match ← itemFor d with
+      | .func { hostResult := some op, .. } => coreResult op.gives
+      | _ => pure outputs
     entryOf (← ownerOf d) (.host (via.of (← nameOf d))) true none params outputs
 where
   /-- The binding of the receiver has to hold (§8.2.2). A static function is chosen by an object as a method is, and then has

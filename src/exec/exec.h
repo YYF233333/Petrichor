@@ -49,6 +49,10 @@ struct Place {
 	// From 1 on; 0 where the program came without its table of lines
 	// (exec/lines.h), or no source writes it.
 	uint32_t line;
+
+	static const Place *from(Slot p_site) { return reinterpret_cast<const Place *>(uintptr_t(p_site)); }
+	std::string function() const { return text.substr(0, text.rfind('#')); }
+	bool located() const;
 };
 
 // What a Fault stands for beside its kind: where the error arose, and what the
@@ -224,7 +228,7 @@ public:
 	std::vector<StorageFns> storages;
 	std::vector<RequestFn> asks; // By request, where the program asks it.
 	std::vector<PrimFn> prims; // By primitive, where the host supplies it.
-	std::vector<std::unique_ptr<const FunctionSite>> functions; // What func.new, func.static and func.method make (exec/function.h).
+	std::vector<std::unique_ptr<const FunctionSite>> functions; // The entries that function values call (exec/function.h).
 	std::deque<Place> sites; // They keep their addresses.
 	std::vector<CallPre> call_pres;
 	// Where its rows with a name are: those that another file can take, or that it takes itself.
@@ -257,6 +261,10 @@ public:
 
 inline const EntryInfo &EntryRef::info() const {
 	return image->entry(entry);
+}
+
+inline bool Place::located() const {
+	return line && !image->path().empty();
 }
 
 // Loads an artifact that takes nothing from another script. Without

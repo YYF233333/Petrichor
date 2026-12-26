@@ -4,6 +4,7 @@
 #include "adapter/admit.h"
 #include "adapter/editor/engine_classes.h"
 #include "adapter/editor/scene_reader.h"
+#include "adapter/editor/script_header.h"
 #include "adapter/load.h"
 #include "adapter/text.h"
 #include "compiler/scene/scene_facts.h"
@@ -312,16 +313,14 @@ snapshot::ScriptClassInfo class_info(base::ProjectTables &r_tables, EditorFileSy
 	}
 	String above = folder->get_file_script_class_extends(index);
 	for (int64_t steps = 0; steps <= p_global_classes.size() && !ClassDBSingleton::get_singleton()->class_exists(above); steps++) {
-		for (const Variant &each : p_global_classes) {
-			const Dictionary entry = each;
-			if (entry.get("class", String()) == Variant(above)) {
-				if (!info.base_script.is_valid()) {
-					info.base_script = r_tables.paths.intern(utf8_of(entry.get("path", String())));
-				}
-				above = entry.get("base", String());
-				break;
-			}
+		const Dictionary entry = global_class(p_global_classes, above);
+		if (entry.is_empty()) {
+			break;
 		}
+		if (!info.base_script.is_valid()) {
+			info.base_script = r_tables.paths.intern(utf8_of(entry.get("path", String())));
+		}
+		above = entry.get("base", String());
 	}
 	info.native_base = ClassDBSingleton::get_singleton()->class_exists(above) ? utf8_of(above) : std::string();
 	return info;

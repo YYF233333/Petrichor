@@ -170,7 +170,7 @@ def Exp.holds : Exp → Bool
   | .read _ x _ => Cell.holds x
   | .closure _ h xs => xs.map Exp.type == h.captures.map (·.type) && holdsAll xs
   | .function _ none .. => true
-  | .function _ (some on) .. => Recv.holds on
+  | .function _ (some on) .. | .signal _ on .. => Recv.holds on
   | .op _ o es => es.map Exp.type == o.wants && holdsAll es
   | .call _ to es _ => Target.holds to && holdsAll es
   | .new _ _ es xs _ => holdsAll es && holdsGiven xs
@@ -184,7 +184,8 @@ def Recv.holds : Recv → Bool
 
 def Target.holds : Target → Bool
   | .dispatch on .. | .chosen on .. => Recv.holds on
-  | .super .. | .static .. => true
+  | .structMethod _ (some (.on e)) => (e.type matches .struct_ ..) && Exp.holds e
+  | .super .. | .static .. | .initial _ | .structMethod _ _ => true
 
 def Cell.holds : Cell → Bool
   | .of on _ => Recv.holds on

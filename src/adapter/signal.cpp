@@ -5,26 +5,79 @@
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
 #include "exec/function.h"
+#include "library/hold.h"
 #include "library/value.h"
 
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/variant/callable_custom.hpp>
 
+#include <algorithm>
 #include <tuple>
 
 using namespace godot;
 
 namespace petrichor {
 
-namespace {
-
 using exec::Slot;
 using exec::TypeRecord;
+
+struct ScriptConnection {
+	uint64_t source;
+	StringName name;
+	const TypeRecord &signature;
+	Slot function;
+	uint32_t flags;
+	size_t count;
+
+	ScriptConnection(uint64_t p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags) :
+			source(p_source), name(p_name), signature(p_target.type), flags(p_flags), count(bool(p_flags & Object::CONNECT_REFERENCE_COUNTED)) {
+		p_target.into(&function);
+	}
+	~ScriptConnection() { exec::drop_function(signature, &function); }
+	bool remove() {
+		if (count > 1) {
+			--count;
+			return false;
+		}
+		return true;
+	}
+};
+
+void disconnect_incoming(const std::vector<std::weak_ptr<ScriptConnection>> &p_incoming) {
+	for (const auto &weak : p_incoming) {
+		const auto target = weak.lock();
+		if (const auto source = target ? PetInstance::bound(target->source) : nullptr) {
+			const std::lock_guard<std::mutex> lock(source->signal_mutex);
+			auto &list = source->connections;
+			list.erase(std::remove(list.begin(), list.end(), target), list.end());
+		}
+	}
+}
+
+std::vector<const TypeRecord *> signal_parameters(const TypeRecord &p_type) {
+	if (p_type.kind != exec::ValueKind::TUPLE || !p_type.name.empty()) {
+		return { &p_type };
+	}
+	std::vector<const TypeRecord *> out;
+	for (const auto &part : p_type.cases.front().parts) {
+		out.push_back(part.type);
+	}
+	return out;
+}
+
+namespace {
+
+bool live(Slot p_function) {
+	const auto *receiver = exec::receiver_of(p_function);
+	return !receiver || PetInstance::live(receiver->binding);
+}
 
 class Delivery final : public CallableCustom {
 	const TypeRecord &signature;
 	Slot function;
 	bool returns;
+	const TypeRecord *payload = nullptr;
+	std::vector<Slot> values;
 
 	static Slot value(const CallableCustom *p_callable) { return static_cast<const Delivery *>(p_callable)->function; }
 	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) {
@@ -41,7 +94,26 @@ class Delivery final : public CallableCustom {
 public:
 	Delivery(const TypeRecord &p_signature, Slot p_function, bool p_returns) :
 			signature(p_signature), function(p_function), returns(p_returns) {}
-	~Delivery() override { exec::drop_function(signature, &function); }
+	~Delivery() override {
+		if (payload) {
+			library::Owned::release(*payload, values.data());
+		}
+		exec::drop_function(signature, &function);
+	}
+
+	static void defer(const ScriptConnection &p_target, library::Lent p_payload) {
+		Slot held;
+		exec::hold_function(p_target.signature, &p_target.function, &held);
+		auto *queued = memnew(Delivery(p_target.signature, held, false));
+		const Callable call(queued);
+		queued->values.resize(p_payload.type.width);
+		if (!library::copy_value(p_payload.type, p_payload.at, queued->values.data())) {
+			Runtime::get().report("HoldRefused", "a deferred signal");
+			return;
+		}
+		queued->payload = &p_payload.type;
+		call.call_deferred();
+	}
 
 	uint32_t hash() const override {
 		const uint64_t h = exec::hash_function(function);
@@ -54,13 +126,10 @@ public:
 		const auto *receiver = exec::receiver_of(function);
 		return receiver ? ObjectID(receiver->object_id) : ObjectID();
 	}
-	bool is_valid() const override {
-		const auto *receiver = exec::receiver_of(function);
-		return !receiver || PetInstance::live(receiver->binding);
-	}
+	bool is_valid() const override { return live(function); }
 	int get_argument_count(bool &r_is_valid) const override {
 		r_is_valid = is_valid();
-		return int(signature.args.size() - 1);
+		return payload ? 0 : int(signature.args.size() - 1);
 	}
 	void call(const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) const override {
 		// Reentry may remove the last copy of this callable.
@@ -69,7 +138,11 @@ public:
 		const library::Owned keep(signature, &active);
 		r_error = { GDEXTENSION_CALL_OK, 0, 0 };
 		Variant result;
-		Runtime::get().deliver(active, keep.type, p_args, p_count, returns ? &result : nullptr, r_error);
+		if (payload) {
+			Runtime::get().deliver(active, keep.type, library::Lent(*payload, values.data()));
+		} else {
+			Runtime::get().deliver(active, keep.type, Runtime::Callback{ p_args, p_count, returns ? &result : nullptr, r_error });
+		}
 		r_return = result;
 	}
 };
@@ -80,8 +153,69 @@ uint32_t to_callable(exec::Thread &, void *p_context, const Slot *p_args, Slot *
 	return 0;
 }
 
+template <bool Script>
 uint32_t read_signal(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
-	library::give(r_payload, library::NativeSignal{ p_args[0], *static_cast<const StringName *>(p_context) });
+	library::give(r_payload, library::TypedSignal{ p_args[0], Script ? p_args[1] : 0, *static_cast<const StringName *>(p_context) });
+	return 0;
+}
+
+uint32_t failed(Slot *r_payload, const char *p_kind) {
+	r_payload[0] = Runtime::fault(p_kind);
+	return 1;
+}
+
+bool visible(const library::TypedSignal &p_signal) {
+	if (!p_signal.binding) {
+		return true;
+	}
+	const auto instance = PetInstance::bound(p_signal.binding);
+	return instance && instance->script->signals.has(p_signal.name);
+}
+
+uint32_t to_raw(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	if (!visible(signal)) {
+		return failed(r_payload, "BindingTerminated");
+	}
+	Object *source = ObjectDB::get_instance(signal.object);
+	if (!source) {
+		return failed(r_payload, "SignalSourceGone");
+	}
+	library::give(r_payload, Signal(source, signal.name));
+	return 0;
+}
+
+uint32_t same_raw(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	const auto &raw = library::lent<Signal>(p_args + exec::width::SIGNAL);
+	r_payload[0] = uint64_t(raw.get_object_id()) == signal.object && raw.get_name() == signal.name && visible(signal);
+	return 0;
+}
+
+uint32_t source_object(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	const bool alive = ObjectDB::get_instance(signal.object) != nullptr;
+	if (alive && !library::hold_object(signal.object)) {
+		return failed(r_payload, "HoldRefused");
+	}
+	library::give(r_payload, library::ObjectRef{ signal.object, 0 });
+	library::OptionOut{ *static_cast<const TypeRecord *>(p_context), r_payload }.set(alive);
+	return 0;
+}
+
+uint32_t source_id(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	r_payload[0] = library::lent<library::TypedSignal>(p_args).object;
+	return 0;
+}
+
+uint32_t signal_name(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	library::give(r_payload, StringName(library::lent<library::TypedSignal>(p_args).name));
+	return 0;
+}
+
+uint32_t signal_empty(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	r_payload[0] = !signal.object && signal.name.is_empty();
 	return 0;
 }
 
@@ -92,46 +226,156 @@ enum class Operation {
 };
 
 template <Operation Op>
+uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags, Slot *r_payload) {
+	std::shared_ptr<ScriptConnection> removed;
+	std::unique_lock<std::mutex> lock(p_source.signal_mutex);
+	auto &list = p_source.connections;
+	auto found = std::find_if(list.begin(), list.end(), [&](const auto &c) {
+		return c->name == p_name && exec::same_function(c->function, *p_target.lend().at);
+	});
+	if constexpr (Op == Operation::CONNECTED) {
+		r_payload[0] = found != list.end() && live((*found)->function);
+	} else if constexpr (Op == Operation::CONNECT) {
+		if (found == list.end()) {
+			const auto added = std::make_shared<ScriptConnection>(p_source.binding, p_name, p_target, p_flags);
+			list.push_back(added);
+			lock.unlock();
+			const auto *receiver = exec::receiver_of(added->function);
+			if (receiver && receiver->binding != p_source.binding) {
+				if (const auto listener = PetInstance::bound(receiver->binding)) {
+					const std::lock_guard<std::mutex> guard(listener->signal_mutex);
+					auto &incoming = listener->incoming;
+					incoming.erase(std::remove_if(incoming.begin(), incoming.end(), [](const auto &c) { return c.expired(); }), incoming.end());
+					incoming.emplace_back(added);
+				}
+			}
+		} else if (p_flags & Object::CONNECT_REFERENCE_COUNTED) {
+			++(*found)->count;
+		} else {
+			return failed(r_payload, "ConnectFailed");
+		}
+	} else {
+		if (found == list.end()) {
+			return failed(r_payload, "ConnectFailed");
+		}
+		if ((*found)->remove()) {
+			removed = std::move(*found);
+			list.erase(found);
+		}
+	}
+	return 0;
+}
+
+template <Operation Op>
 uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
-	const TypeRecord &signature = *static_cast<const TypeRecord *>(p_context);
-	const auto &signal = library::lent<library::NativeSignal>(p_args);
-	const Slot *given = p_args + sizeof(signal) / sizeof(Slot);
+	const auto &signature = *static_cast<const TypeRecord *>(p_context);
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	const Slot *given = p_args + exec::width::SIGNAL;
 	Slot function = *given;
 	if constexpr (Op != Operation::CONNECT) {
 		exec::hold_function(signature, given, &function);
 	}
-	const Callable target(memnew(Delivery(signature, function, false)));
-	Object *source = ObjectDB::get_instance(signal.object);
-	const bool connected = source && source->is_connected(signal.name, target);
+	library::Owned hold(signature, &function);
+	const auto instance = signal.binding ? PetInstance::bound(signal.binding) : nullptr;
+	Object *source = instance ? instance->owner : ObjectDB::get_instance(signal.object);
+	if (signal.binding ? !instance : !source) {
+		if constexpr (Op == Operation::CONNECTED) {
+			r_payload[0] = false;
+			return 0;
+		}
+		return failed(r_payload, signal.binding ? "BindingTerminated" : "SignalSourceGone");
+	}
+	uint32_t flags = 0;
+	if constexpr (Op == Operation::CONNECT) {
+		if (given[1] > UINT32_MAX) {
+			return failed(r_payload, "NarrowInt");
+		}
+		flags = uint32_t(given[1]);
+		if (!live(function)) {
+			return failed(r_payload, "BindingTerminated");
+		}
+		if (flags & Object::CONNECT_APPEND_SOURCE_OBJECT) {
+			return failed(r_payload, "ConnectFailed");
+		}
+	}
+	if (instance && !instance->script->signals.has(signal.name)) {
+		return internal<Op>(*instance, signal.name, hold, flags, r_payload);
+	}
+	Slot taken;
+	hold.into(&taken);
+	const Callable target(memnew(Delivery(signature, taken, false)));
+	const bool connected = source->is_connected(signal.name, target);
 	if constexpr (Op == Operation::CONNECTED) {
 		r_payload[0] = connected;
 		return 0;
 	}
-	if (!source) {
-		r_payload[0] = Runtime::fault("SignalSourceGone");
-		return 1;
-	}
 	if constexpr (Op == Operation::CONNECT) {
 		// The first connection owns the flags. Only a counted request may
 		// connect a second time (6b1d992, core/object/object.cpp:1624-1649).
-		const Slot flags = given[1];
-		if (flags > UINT32_MAX) {
-			r_payload[0] = Runtime::fault("NarrowInt");
-			return 1;
-		}
-		if (!target.is_valid()) {
-			r_payload[0] = Runtime::fault("BindingTerminated");
-			return 1;
-		}
-		if ((!connected || flags & Object::CONNECT_REFERENCE_COUNTED) && !(flags & Object::CONNECT_APPEND_SOURCE_OBJECT) && source->connect(signal.name, target, uint32_t(flags)) == OK) {
+		if ((!connected || flags & Object::CONNECT_REFERENCE_COUNTED) && source->connect(signal.name, target, flags) == OK) {
 			return 0;
 		}
 	} else if (connected) {
 		source->disconnect(signal.name, target);
 		return 0;
 	}
-	r_payload[0] = Runtime::fault("ConnectFailed");
-	return 1;
+	return failed(r_payload, "ConnectFailed");
+}
+
+uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
+	const auto &signal = library::lent<library::TypedSignal>(p_args);
+	const library::Lent payload(*static_cast<const TypeRecord *>(p_context), p_args + exec::width::SIGNAL);
+	auto instance = signal.binding ? PetInstance::bound(signal.binding) : nullptr;
+	if (signal.binding && !instance) {
+		return failed(r_payload, "BindingTerminated");
+	}
+	if (instance && !instance->script->signals.has(signal.name)) {
+		std::vector<std::shared_ptr<ScriptConnection>> snapshot;
+		{
+			const std::lock_guard<std::mutex> lock(instance->signal_mutex);
+			auto &list = instance->connections;
+			// Keep every selected target until all one-shot counts have changed (§5.3.5).
+			list.erase(std::remove_if(list.begin(), list.end(), [&](const auto &c) {
+				if (c->name != signal.name) {
+					return false;
+				}
+				snapshot.push_back(c);
+				return (c->flags & Object::CONNECT_ONE_SHOT) && c->remove();
+			}),
+					list.end());
+		}
+		instance.reset();
+		for (const auto &c : snapshot) {
+			if (c->flags & Object::CONNECT_DEFERRED) {
+				Delivery::defer(*c, payload);
+			} else {
+				Runtime::get().deliver(c->function, c->signature, payload);
+			}
+		}
+		return 0;
+	}
+	instance.reset();
+	Array args;
+	args.push_back(signal.name);
+	const Slot *at = payload.at;
+	for (const TypeRecord *t : signal_parameters(payload.type)) {
+		Variant value;
+		if (!Runtime::to_variant(*t, at, value)) {
+			return failed(r_payload, Runtime::gone(*t));
+		}
+		args.push_back(value);
+		at += t->width;
+	}
+	Object *source = ObjectDB::get_instance(signal.object);
+	if (!source) {
+		return failed(r_payload, "SignalSourceGone");
+	}
+	if (signal.binding && !PetInstance::live(signal.binding)) {
+		return failed(r_payload, "BindingTerminated");
+	}
+	const Lending lending(p_thread, signal.object);
+	source->callv("emit_signal", args);
+	return 0;
 }
 
 } // namespace
@@ -160,17 +404,60 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 		if (payload && line == "request " + name + "(Object) borrow [0] { done(Signal[" + *payload + "]) }") {
 			const auto signal = std::make_shared<StringName>(split_member(member).second);
 			p_image.keep(signal);
-			r_fn = { read_signal, signal.get() };
+			r_fn = { read_signal<false>, signal.get() };
+			return true;
+		}
+	} else if (name.rfind("signal.of.", 0) == 0 && r.params.size() == 1 && !r.replies.empty() && r.replies[0].payload.size() == 1) {
+		const auto &receiver = p_image.record(r.params[0]);
+		const auto &type = p_image.record(r.replies[0].payload[0]);
+		const size_t split = name.rfind(".signal.");
+		const auto owner = split == std::string::npos ? nullptr : p_image.find_class(name.substr(10, split - 10));
+		if (owner && receiver.kind == exec::ValueKind::BINDING && type.kind == exec::ValueKind::SIGNAL &&
+				receiver.text == (owner->type->holds ? "Unowned[" + owner->name + "]" : owner->name) &&
+				line == "request " + name + "(" + receiver.text + ") { done(" + type.text + ") }") {
+			const auto signal = std::make_shared<StringName>(godot_string(name.substr(split + 8)));
+			p_image.keep(signal);
+			r_fn = { read_signal<true>, signal.get() };
+			return true;
+		}
+	} else if (p_types.size() == 1) {
+		const auto &payload = *p_types[0];
+		const std::string &p = payload.text;
+		const std::string start = "request " + name + "[" + p + "](Signal[" + p + "]";
+		const std::string unary = start + ") borrow [0] { done(";
+		if (name == "signal.emit") {
+			const std::string args = p == "()" ? "" : ", " + p;
+			const std::string borrows = payload.holds ? "0, 1" : "0";
+			if (line == start + args + ") borrow [" + borrows + "] yields { done() failed(Fault) fault }") {
+				r_fn = { emit, const_cast<TypeRecord *>(&payload) };
+				return true;
+			}
+		} else if (name == "signal.to_raw" && line == unary + "Signal) failed(Fault) fault }") {
+			r_fn = { to_raw, nullptr };
+			return true;
+		} else if (name == "signal.same_raw" && line == start + ", Signal) borrow [0, 1] { done(bool) }") {
+			r_fn = { same_raw, nullptr };
+			return true;
+		} else if (name == "signal.get_name" && line == unary + "StringName) }") {
+			r_fn = { signal_name, nullptr };
+			return true;
+		} else if (name == "signal.is_null" && line == unary + "bool) }") {
+			r_fn = { signal_empty, nullptr };
+			return true;
+		} else if (name == "signal.get_object_id" && line == unary + "int) }") {
+			r_fn = { source_id, nullptr };
+			return true;
+		} else if (name == "signal.get_object" && line == unary + "Object?) failed(Fault) fault }") {
+			r_fn = { source_object, const_cast<TypeRecord *>(&p_image.record(r.replies[0].payload[0])) };
 			return true;
 		}
 	} else if (p_types.size() == 2 && r.params.size() >= 2) {
 		const std::string &p = p_types[0]->text, &result = p_types[1]->text;
-		const std::string args = p == "()" ? "" : p;
-		const std::string start = "request " + name + "[" + p + ", " + result + "](Signal[" + p + "], func(" + args + ") -> " + result;
-		if (!args.empty() && !find_crossing(*p_types[0])) {
-			r_error = "delivery of a signal carrying " + p + " is not implemented yet";
-			return false;
+		std::string args;
+		for (const auto *t : signal_parameters(*p_types[0])) {
+			args += (args.empty() ? "" : ", ") + t->text;
 		}
+		const std::string start = "request " + name + "[" + p + ", " + result + "](Signal[" + p + "], func(" + args + ") -> " + result;
 		auto *signature = const_cast<TypeRecord *>(&p_image.record(r.params[1]));
 		if (name == "signal.connect" && line == start + ", int) take [1] borrow [0] yields { done() failed(Fault) fault }") {
 			r_fn = { connection<Operation::CONNECT>, signature };

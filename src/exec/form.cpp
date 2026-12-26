@@ -296,7 +296,7 @@ public:
 				for (const width::EngineType &e : width::ENGINE_TYPES) {
 					if (name == e.name && name == "Signal" && x.args.size() == 1) {
 						f.holds = true;
-						return plain(ValueKind::SIGNAL, e.slots);
+						return plain(ValueKind::SIGNAL, width::SIGNAL);
 					}
 					if (name == e.name && (x.args.empty() || array || table)) {
 						f.holds = e.held;

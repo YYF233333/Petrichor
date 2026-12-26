@@ -121,15 +121,15 @@ where
 
 /-! ## Objects -/
 
-def initialValue (m : Check.Program.Member) : M Exp := do
-  let some { code := .value e, .. } ← bodyOf m.decl .init | stop s!"{m.name} has no initial value"
-  unless e.type == m.type do stop s!"the initial value of {m.name} has another type"
+def initialValue (d : DeclId) : M Exp := do
+  let some { code := .value e, .. } ← bodyOf d .init | stop s!"{← nameOf d} has no initial value"
+  unless e.type == (← fieldType d) do stop s!"the initial value of {← nameOf d} has another type"
   return e
 
 /-- An explicit initializer counts as a layer of calls (§4.1.3 point 2). -/
-def initial (cls : DeclId) (m : Check.Program.Member) : M CoreE.EEntry := standing ⟨.decl m.decl, .name 0⟩ do
-  let e ← initialValue m
-  entry cls (.init m.decl) [] fun env => kept env e
+def initial (cls d : DeclId) : M CoreE.EEntry := standing ⟨.decl d, .name 0⟩ do
+  let e ← initialValue d
+  entry cls (.init d) [] fun env => kept env e
 
 /-- Gives variables that the class itself declares their first values, in the order of the source: those that get one as an
 object is made, or with `atReady` the `@onready` ones. The slot of any other keeps what is in it (§5.1.1). No expression of
@@ -141,7 +141,7 @@ def fields (c : Class) (atReady : Bool) : M CoreE.EEntry := do
       let first (code : CoreE.Expr) : M CoreE.Expr := store env.toScope self (.member { owner := c.decl, decl := m.decl }) m.type { code }
       match m.first, atReady with
       | .written, false | .ready, true => first (← enter env.toScope (.init m.decl) [self.code])
-      | .default, false => first (← valued env (← initialValue m))
+      | .default, false => first (← valued env (← initialValue m.decl))
       | _, _ => return .values []
     return codes.foldr .seq (.values [])
 
@@ -226,7 +226,7 @@ def started (c : Class) : M (Option CoreE.EEntry) := do
       match m.first with
       | .written => fillStatic m.decl (← enter env.toScope (.init m.decl) [])
       | .constant e => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env e)
-      | .default => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env (← initialValue m))
+      | .default => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env (← initialValue m.decl))
       | .empty | .ready => return .values []
     let run ← match own with
       | some d => enter env.toScope (.func d) []
@@ -244,13 +244,16 @@ def hosted (cls d : DeclId) (via : Via) (params : List String) (code : Locals �
 
 /-- The host calls the function as it is in the class of the object, or this very one where it calls that of each class. -/
 def hostedFunction (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩ do
+  if f.params.any needsWrapper then stop "a typed function or signal parameter from the host is not supported yet"
   let params := List.range (← passes f.decl .call).1.length
   hosted cls f.decl .call (params.map fun i => s!"a{i}") fun env => do
     let to : Callee := if f.layered then .func f.decl else .slot f.decl .call
-    enter env.toScope to ((← env.toScope.object).code :: (← env.exprs params))
+    let run ← enter env.toScope to ((← env.toScope.object).code :: (← env.exprs params))
+    adapted env.ctx f.hostResult { code := run }
 
 /-- The host reads and writes the variable, by its accessors where it has them. -/
 def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
+  if needsWrapper m.type then stop "a reflected property of typed function or signal type is not supported yet"
   let get ← hosted cls m.decl .get [] fun env => do
     return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (m.slot cls) m.type))
   let set ← hosted cls m.decl .set ["to"] fun env => do
@@ -264,6 +267,10 @@ def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntr
 def described (c : Class) : M Unit := do
   discard <| referTo c.decl
   discard <| liveOf c.decl
+  for (d, v) in c.values do
+    standing ⟨.decl d, .name 0⟩ do
+      let t ← coreType v.type
+      if (contained (← get).sigma t).contains t then stop "a value that contains itself by value is not supported yet"
   -- What an interface asks for has no storage: only the class that serves says where it is.
   if c.isIface then c.asks.forM slotsAsked
   else
@@ -271,6 +278,14 @@ def described (c : Class) : M Unit := do
     slotsOf c (static := true)
   -- In the order that the host shows them in, where a group can have the name of another one.
   modify fun s => { s with sigma := { s.sigma with properties := s.sigma.properties ++ c.properties.toArray } }
+  for s in c.signals do
+    standing ⟨.decl s.decl, .name 0⟩ do
+      if let .signal _ ps := s.type then
+        if ps.any needsWrapper then
+          stop "passing a typed function or signal in a reflected signal is not supported yet"
+      let row : CoreK.HostSignal := {
+        owner := ← symbolOf c.decl .self, name := s.name, names := s.names.toArray, type := ← coreType s.type, loc := ← here }
+      modify fun st => { st with sigma := { st.sigma with signals := st.sigma.signals.push row } }
   for f in c.funcs do
     if f.slotted then discard <| standing ⟨.decl f.decl, .name 0⟩ (contractOf (.slot f.decl .call))
 
@@ -278,7 +293,11 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   described c
   if c.isIface then return []
   let functions ← (c.funcs.filter (·.body)).mapM (function c.decl)
-  let initials ← ((c.members ++ c.statics).filter fun m => m.first matches .written | .ready).mapM (initial c.decl)
+  let initials ← ((c.members ++ c.statics).filter fun m => m.first matches .written | .ready).mapM (initial c.decl ·.decl)
+  let methods ← c.values.mapM fun (d, v) => v.funcs.mapM (function d)
+  let defaults ← c.values.mapM fun (d, v) => v.initials.mapM fun f => do
+    implement d s!"default.{f.name}" (.init f.decl)
+    initial d f.decl
   let ofVariables ← (c.members ++ c.statics).mapM (accessors c.decl)
   let start := (← started c).toList
   let adapters ← c.fills.filterMapM fun f => do
@@ -294,7 +313,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   let objects ← if c.isAbstract then pure [] else pure [← attach c, ← new c]
   let functionsOfHost ← (c.funcs.filter (·.hosted)).mapM (hostedFunction c.decl)
   let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
-  return functions ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
+  return functions ++ methods.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
 
 /-- The entries of the file, on the tables that are there. Calls name contracts (`called`). -/
 def file : M (Array CoreE.EEntry) := do

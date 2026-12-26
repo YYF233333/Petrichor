@@ -393,6 +393,9 @@ struct Printer {
 		for (const HostProperty &x : p.properties) {
 			out += "property " + s(x.owner) + ": " + quote(s(x.name)) + " " + index_list({ x.usage, x.hint }) + " " + (x.text ? quote(s(*x.text)) : "auto") + "\n";
 		}
+		for (const HostSignal &x : p.signals) {
+			out += "signal " + s(x.owner) + ": " + s(x.name) + "(" + names(x.names) + "): " + ty(x.type) + " @" + loc(x.loc) + "\n";
+		}
 		for (const Entry &e : p.entries) {
 			const auto v = [&](VarId x) { return var(e.vars, x); };
 			const auto loan = [&](const Loan &l) {

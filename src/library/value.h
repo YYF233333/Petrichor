@@ -95,12 +95,13 @@ void give(Slot *r_at, T &&p_value) {
 	new (r_at) T(std::move(p_value));
 }
 
-// An engine signal with a signature. Its object can already be gone.
-struct NativeSignal {
+// A signal with a signature. Neither the object nor the binding need still be there.
+struct TypedSignal {
 	Slot object;
+	Slot binding;
 	StringName name;
 };
-static_assert(sizeof(NativeSignal) == sizeof(Signal));
+static_assert(sizeof(TypedSignal) == exec::width::SIGNAL * sizeof(Slot));
 
 // A reference as its slots hold it (src/exec/widths.txt: object, binding).
 struct ObjectRef {
@@ -142,9 +143,9 @@ struct OptionOut {
 };
 
 struct SiteRef {
-	Slot index;
+	Slot value;
 	explicit SiteRef(const Slot *p_at) :
-			index(*p_at) {}
+			value(*p_at) {}
 };
 
 struct Lent {

@@ -85,7 +85,7 @@ bool rows::dict_value(const Type &, const Type &V, Table a0, Lent a1, OptionOut 
 		return true;
 	}
 	out.set(true);
-	return lend_item(V, at(a0.shared(), key.value), out.slots);
+	return lend_element(V, at(a0.shared(), key.value), out.slots);
 }
 
 bool rows::dict_key(const Type &K, const Type &, Table a0, Lent a1, OptionOut out) {
@@ -118,9 +118,9 @@ FaultKind rows::dict_put(const Type &, const Type &V, Table a0, Lent a1, Owned a
 		return FaultKind::ElementType;
 	}
 	Dictionary &table = shared(a0);
-	Variant value = into_item(std::move(a2));
+	Variant value = into_element(std::move(a2));
 	swap_entry(table, key.value, value);
-	out.set(key.found && take_item(V, value, out.slots));
+	out.set(key.found && take_element(V, value, out.slots));
 	return FaultKind::NONE;
 }
 
@@ -143,7 +143,7 @@ FaultKind rows::dict_take(const Type &K, const Type &V, Table a0, Lent a1, Optio
 	const OptionOut key_out{ *pair[0].type, out.slots + pair[0].offset };
 	const OptionOut value_out{ *pair[1].type, out.slots + pair[1].offset };
 	key_out.set(take_item(K, name, key_out.slots));
-	value_out.set(take_item(V, held, value_out.slots));
+	value_out.set(take_element(V, held, value_out.slots));
 	return FaultKind::NONE;
 }
 

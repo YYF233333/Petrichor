@@ -8,7 +8,7 @@
 
 namespace petrichor::exec {
 
-// A row func.new, func.static or func.method of a program, and what a function
+// A row func.new, func.bind, func.static or func.method of a program, and what a function
 // that it makes enters (spec §8.2.1 第 3 点).
 struct FunctionSite {
 	enum Kind {
@@ -23,12 +23,14 @@ struct FunctionSite {
 	// What goes behind the Ctx, before the arguments of a call: what a closure
 	// captured, or the receiver.
 	std::vector<const TypeRecord *> bound;
+	bool binds = false; // A bind closure calls its first capture and has the same receiver (§5.3.5).
 };
 
 // What a value of a function type points to.
 struct Function {
 	std::atomic<uint32_t> holds{ 1 }; // One for each value.
-	std::shared_ptr<const Image> image; // Keeps the site, and the target unless a slot had it.
+	std::shared_ptr<const Image> image; // Keeps the site and all its dependencies.
+	std::shared_ptr<const Image> implementation; // An override can belong to a different group.
 	const FunctionSite *site;
 	// What a call enters. It is nowhere for a method of a receiver whose binding
 	// had ended, and no call through that one gets so far (rt.callable).

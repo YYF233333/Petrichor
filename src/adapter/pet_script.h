@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -35,6 +36,7 @@
 namespace petrichor {
 
 struct PetInstance;
+struct PreloadedValues;
 
 // A new independent host entry can abandon objects between object.new and
 // object.deliver. Its cleanup must leave any outer construction alone.
@@ -44,8 +46,7 @@ struct Constructions {
 	void finish(bool p_failed) const;
 };
 
-// What the engine finds by a name (spec §6.3.1), as the program publishes it. All that it
-// calls, reads, writes, asks for and lists comes from the tables of these two.
+// What the engine finds by a name (spec §6.3.1), as the program publishes it.
 
 // C.extends.m(Ctx, C, ...), as the class that publishes it declares it: an override that does not
 // publish it anew takes from the host what that one does (spec §6.3.1).
@@ -66,12 +67,18 @@ struct Property {
 	exec::EntryRef set;
 };
 
+struct ReflectedSignal {
+	std::vector<godot::PropertyInfo> params;
+	const exec::Place *place = nullptr;
+};
+
 class PetScript : public godot::ScriptExtension {
 	GDCLASS(PetScript, godot::ScriptExtension);
 
 	// The members that the engine finds by their names without an entry: those of a test's
 	// fixture, which of_artifact fills in as it makes the script. No other script has any.
 	godot::HashMap<godot::StringName, const exec::Member *> fixture_members;
+	std::vector<std::shared_ptr<const PreloadedValues>> preloads;
 	// The engine's classes that fits() has found to fit.
 	mutable godot::HashSet<godot::StringName> fitting;
 
@@ -105,6 +112,7 @@ public:
 	godot::HashMap<godot::StringName, Method> methods; // With those of the bases.
 	std::vector<exec::EntryRef> notifications; // C.extends._notification of each class that has one, the base's first.
 	godot::HashMap<godot::StringName, Property> properties; // With those of the bases.
+	godot::HashMap<godot::StringName, ReflectedSignal> signals;
 	std::vector<godot::PropertyInfo> shown; // What the engine lists of them, in its order, the base's first.
 
 #ifdef TOOLS_ENABLED
@@ -176,8 +184,8 @@ public:
 	bool _is_valid() const override;
 	bool _is_abstract() const override;
 	godot::ScriptLanguage *_get_language() const override;
-	bool _has_script_signal(const godot::StringName &p_signal) const override { return false; }
-	godot::TypedArray<godot::Dictionary> _get_script_signal_list() const override { return {}; }
+	bool _has_script_signal(const godot::StringName &p_signal) const override { return signals.has(p_signal); }
+	godot::TypedArray<godot::Dictionary> _get_script_signal_list() const override;
 	bool _has_property_default_value(const godot::StringName &p_property) const override { return false; }
 	godot::Variant _get_property_default_value(const godot::StringName &p_property) const override { return godot::Variant(); }
 	void _update_exports() override {}
@@ -193,6 +201,8 @@ public:
 	godot::Variant _get_rpc_config() const override { return godot::Variant(); }
 };
 
+struct ScriptConnection;
+
 // The binding of a PetScript to an object: the instance's members, until the
 // binding ends (spec §4.2.2 第 2 点). A reference of the script's class
 // carries the binding's handle (spec §8.2.2). Each attachment gets a fresh one.
@@ -204,6 +214,9 @@ struct PetInstance {
 	uint64_t id;
 	godot::Ref<PetScript> script;
 	std::unique_ptr<exec::Slot[]> members;
+	std::mutex signal_mutex;
+	std::vector<std::shared_ptr<ScriptConnection>> connections;
+	std::vector<std::weak_ptr<ScriptConnection>> incoming;
 	uint64_t binding = 0;
 	// Whether each member that must have a value has been seen to have one, which is asked of a
 	// node that the host made as it first comes into the tree (spec §5.1.2 第 2 点).

@@ -11,6 +11,9 @@ Slot make_function(const FunctionSite &p_site, const Slot *p_bound) {
 	f->image = p_site.image->hold();
 	f->site = &p_site;
 	f->target = p_site.slot ? dispatched(*p_site.image, p_site.slot, { p_bound[0], p_bound[1] }) : p_site.target;
+	if (p_site.slot && f->target && f->target.image->group != f->image->group) {
+		f->implementation = f->target.image->hold();
+	}
 	size_t width = 0;
 	for (const TypeRecord *type : p_site.bound) {
 		width += type->width;
@@ -79,8 +82,11 @@ uint64_t hash_function(Slot p_value) {
 }
 
 const BindingRef *receiver_of(Slot p_function) {
-	const Function &f = function_of(p_function);
-	return f.site->kind == FunctionSite::METHOD ? reinterpret_cast<const BindingRef *>(f.bound.data()) : nullptr;
+	const Function *f = &function_of(p_function);
+	while (f->site->binds) {
+		f = &function_of(f->bound.front());
+	}
+	return f->site->kind == FunctionSite::METHOD ? reinterpret_cast<const BindingRef *>(f->bound.data()) : nullptr;
 }
 
 Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args) {

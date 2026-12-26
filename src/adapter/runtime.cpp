@@ -3,6 +3,7 @@
 #include "adapter/crossing.h"
 #include "adapter/engine.h"
 #include "adapter/exec_test.h"
+#include "adapter/load.h"
 #include "adapter/pet_script.h"
 #include "adapter/signal.h"
 #include "adapter/statics.h"
@@ -443,6 +444,9 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	if (starts_with(name, "engine.") || is_engine_row(name)) {
 		return returning(bind_engine(p_image, p_request, r_fn, r_error));
 	}
+	if (name == "resource.preloaded") {
+		return bind_preload(p_image, p_request, p_types, r_fn, r_error);
+	}
 	if (is_static_row(name)) {
 		return bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);
 	}
@@ -535,7 +539,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 namespace {
 
 exec::Raised raised_at(Slot p_site, std::string p_message) {
-	const exec::Place *place = reinterpret_cast<const exec::Place *>(uintptr_t(p_site));
+	const exec::Place *place = exec::Place::from(p_site);
 	return { place ? place->image->hold() : nullptr, place, std::move(p_message) };
 }
 
@@ -1140,12 +1144,13 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	return result;
 }
 
-void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, const Variant **p_args, int p_count, Variant *r_result, GDExtensionCallError &r_error) {
+void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input) {
+	const Callback *host = std::get_if<Callback>(&p_input);
 	const exec::BindingRef *receiver = exec::receiver_of(p_function);
 	const auto live = [receiver] { return !receiver || PetInstance::live(receiver->binding); };
 	if (!live()) {
-		if (r_result) {
-			r_error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
+		if (host && host->result) {
+			host->error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
 		}
 		return;
 	}
@@ -1153,26 +1158,37 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, cons
 	const auto keep = entry.image->hold();
 	const exec::EntryInfo &info = entry.info();
 	exec::Thread &thread = exec::this_thread();
-	const Lending lending(thread, receiver ? receiver->object_id : 0);
+	const Lending lending(thread, host && receiver ? receiver->object_id : 0);
 	drain();
 	const Ctx ctx = Ctx::sync(next_sync++);
 	const size_t count = p_signature.args.size() - 1;
 	const Taken inputs{ count, count, &info, 0, nullptr, &p_signature };
 	std::vector<Slot> slots;
-	bool dying = false;
-	if (!arguments(inputs, std::nullopt, ctx, p_args, p_count, slots, dying, r_error)) {
-		if (!r_result) {
-			r_error = { GDEXTENSION_CALL_OK, 0, 0 };
-			report("CallArgs", info.name);
+	if (host) {
+		bool dying = false;
+		if (!arguments(inputs, std::nullopt, ctx, host->args, host->count, slots, dying, host->error)) {
+			if (!host->result) {
+				host->error = { GDEXTENSION_CALL_OK, 0, 0 };
+				report("CallArgs", info.name);
+			}
+			return;
 		}
-		return;
+	} else {
+		const auto &layout = *info.params.front();
+		const auto &payload = std::get<library::Lent>(p_input);
+		slots.resize(layout.width + payload.type.width);
+		ctx.write(layout, slots.data());
+		if (!library::copy_value(payload.type, payload.at, slots.data() + layout.width)) {
+			report("HoldRefused", info.name);
+			return;
+		}
 	}
 	const bool valid = live();
 	if (!valid || (info.counts && thread.depth >= MAX_DEPTH)) {
 		if (valid) {
 			report("CallDepth", info.name);
-		} else if (r_result) {
-			r_error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
+		} else if (host && host->result) {
+			host->error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
 		}
 		size_t at = slots.size();
 		for (size_t i = count; i-- > 0;) {
@@ -1197,7 +1213,7 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, cons
 	bool failed = out.status != exec::Outcome::DONE || out.exit != k::ExitKind::OK;
 	if (!failed && !info.outputs.empty()) {
 		const auto &result = *p_signature.args.back();
-		if (r_result && !to_variant(result, out.values.data(), *r_result)) {
+		if (host && host->result && !to_variant(result, out.values.data(), *host->result)) {
 			failed = true;
 			report(gone(result), info.name);
 		}
@@ -1254,14 +1270,14 @@ void Runtime::say(Slot p_fault, const exec::Place *p_place, const std::string &p
 	const std::string text = "ProgramError: " + std::string(name_of(p_fault));
 	const std::string report = text + (p_place ? " at " + p_place->text : "") + p_entry + p_what;
 	PetExecTest::record_report(report);
-	if (!p_place || !p_place->line || p_place->image->path().empty()) {
+	if (!p_place || !p_place->located()) {
 		UtilityFunctions::push_error(godot_string(report));
 		return;
 	}
 	// As GDScript's errors: the engine shows the file and the line, and the
-	// editor goes there. The place names its function before the `#`.
+	// editor goes there.
 	const std::string what = text + p_what;
-	gdextension_interface::print_script_error(what.c_str(), p_place->text.substr(0, p_place->text.rfind('#')).c_str(), p_place->image->path().c_str(), int32_t(p_place->line), true);
+	gdextension_interface::print_script_error(what.c_str(), p_place->function().c_str(), p_place->image->path().c_str(), int32_t(p_place->line), true);
 }
 
 void Runtime::report_stuck(const std::string &p_entry) {

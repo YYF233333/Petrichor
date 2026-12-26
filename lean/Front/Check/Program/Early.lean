@@ -172,7 +172,7 @@ def exp : Exp → M Unit
   | .read at_ x _ => do cell x; loads at_ x
   | .closure _ _ es => exps es
   | .function _ none .. => pure ()
-  | .function _ (some on) .. => recv on
+  | .function _ (some on) .. | .signal _ on .. => recv on
   | .op _ o es => do exps es; if o.method || formRuns o.form then ran
   | .call _ to es _ => do target to; exps es; ran
   | .new _ _ es xs _ => do exps es; givens xs; ran
@@ -185,8 +185,8 @@ def recv : Recv → M Unit
   | .on e => exp e
 
 def target : Target → M Unit
-  | .dispatch on .. | .chosen on .. => recv on
-  | .super .. | .static .. => pure ()
+  | .dispatch on .. | .chosen on .. | .structMethod _ (some on) => recv on
+  | .super .. | .static .. | .initial _ | .structMethod _ none => pure ()
 
 /-- What stands before the value that `x` holds. -/
 def cell : Cell → M Unit
@@ -209,7 +209,7 @@ end
 def trial : Trial → M Unit
   | [] => pure ()
   | .bind _ e _ :: ts => do exp e; trial ts
-  | .test e :: ts => do exp e; onSome false (trial ts)
+  | .test e :: ts | .split e _ _ :: ts => do exp e; onSome false (trial ts)
 
 mutual
 

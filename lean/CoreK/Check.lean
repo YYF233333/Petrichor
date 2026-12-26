@@ -1605,8 +1605,12 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
   if name == "func.static." ++ c.name then
     guard (n == 0)
     return make #[] #[] #[]
-  guard (name == "func.new." ++ c.name)
   let params := kept.map p.deref
+  if name == "func.bind." ++ c.name then
+    let first ← params[0]?
+    let .func .. ← p.types[first.toNat]? | none
+    pure ()
+  else guard (name == "func.new." ++ c.name)
   guard ((kept.zip params).all fun (a, t) => p.plainTy t && p.kindOf t != .ctx &&
     (if p.owns t then p.kindOf a == .ref t else a == t))
   return make params (p.ownPos params) #[]
@@ -1888,6 +1892,15 @@ def checkOthers (p : Program) : CheckM Unit := do
     let i := p.impls[k]?.getD default
     req (p.typeDecls.any (·.name == i.owner) && (p.contractOf i.entry).isSome) { entry := i.owner } .sigma "impl"
       fun _ => s!"{i.key}: no type of that name, or no contract of the entry"
+  for s in p.signals do
+    let arity : Option Nat := do
+      let .named "Signal" args ← p.types[s.type.toNat]? | none
+      let [t] := args.toList | none
+      match ← p.types[t.toNat]? with
+      | .tuple ts => some ts.size
+      | _ => some 1
+    req (p.isClass s.owner && arity == some s.names.size) { entry := s.owner } .sigma "signal"
+      fun _ => s!"{s.name} needs a class and a parameter name for each value it delivers"
 
 /-- Only the context of the current execution may be used as `Ctx`
 (§8.2.3 point 5). It is not a type argument, even on a row with no

@@ -29,6 +29,12 @@ bool has_default(const Type &p_type);
 // the type that it cannot.
 bool is_ready(const Type &p_type, std::string &r_why);
 
+// Non-native values remain in their typed slots, private to the script container.
+std::optional<Lent> boxed_item(const Variant &p_value);
+Variant into_element(Owned &&p_value);
+bool lend_element(const Type &p_type, const Variant &p_value, Slot *r_slots);
+bool take_element(const Type &p_type, Variant &r_value, Slot *r_slots);
+
 // The value that the Variant holds, lent: its slots hold no hold of their own
 // and last as long as the Variant keeps the value. False where it is no value
 // of the type.
@@ -38,8 +44,6 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots);
 Variant to_item(const Type &p_type, const Slot *p_slots);
 // Whether it is an object that is gone, which to_item() can give.
 bool is_gone(const Variant &p_value);
-// The same, with the hold that the value had.
-Variant into_item(Owned &&p_value);
 
 // Takes the value out of the Variant, which is NIL afterwards. False where it
 // is no value of the type; the Variant keeps it then.

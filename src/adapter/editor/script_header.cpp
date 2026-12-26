@@ -47,17 +47,39 @@ ScriptHeader read(const String &p_path, const String &p_source, std::set<String>
 	}
 	header.is_abstract = cls.is_abstract;
 	header.is_tool = cls.is_tool;
+	// Opening a scene connects its signals before the first build (6b1d992, core/object/object.cpp:1600-1619).
+	for (uint32_t i : declarations->children(0)) {
+		const auto &d = declarations->decls[i];
+		if (d.kind != base::DeclKind::Signal || !d.name.is_valid()) {
+			continue;
+		}
+		for (uint32_t j = 0; j < d.annotation_count; j++) {
+			const auto &note = declarations->annotations[d.first_annotation + j];
+			if (!note.name.is_valid() || tables.names.text(note.name) != "reflect") {
+				continue;
+			}
+			auto &signal = header.signals.emplace_back();
+			signal.first = godot_string(tables.names.text(d.name));
+			for (uint32_t k = 0; k < d.param_count; k++) {
+				const auto name = declarations->params[d.first_param + k].name;
+				if (name.is_valid()) {
+					signal.second.emplace_back(godot_string(tables.names.text(name)));
+				}
+			}
+			break;
+		}
+	}
 	if (!cls.icon_path.empty()) {
 		header.icon_path = absolute(godot_string(cls.icon_path), p_path);
 	}
-	if (cls.base.kind == outline::BaseSyntax::Kind::Names && !cls.base.names.empty()) {
-		// Of a nested class the engine knows nothing, only of the one it stands in.
+	if (cls.base.kind == outline::BaseSyntax::Kind::Names && cls.base.names.size() == 1) {
 		header.base = godot_string(tables.names.text(cls.base.names[0]));
 	} else if (cls.base.kind == outline::BaseSyntax::Kind::Path) {
 		const String path = absolute(godot_string(cls.base.path), p_path);
 		if (r_seen.insert(path).second && path.get_extension() == "pet" && FileAccess::file_exists(path)) {
 			const ScriptHeader above = read(path, FileAccess::get_file_as_string(path), r_seen);
 			header.base = above.class_name.is_empty() ? above.base : above.class_name;
+			header.signals.insert(header.signals.end(), above.signals.begin(), above.signals.end());
 		}
 	}
 	return header;
@@ -110,8 +132,9 @@ Above above(const String &p_path) {
 			const auto file = syntax::parse(tables.paths.intern(utf8_of(p_path)), text);
 			const auto declarations = outline::build_outline(*file, tables);
 			const outline::BaseSyntax &written = declarations->file_class().base;
-			if (written.kind == outline::BaseSyntax::Kind::Names && !written.names.empty()) {
-				found.name = godot_string(tables.names.text(written.names[0]));
+			if (written.kind == outline::BaseSyntax::Kind::Names) {
+				// The project list has Outer, whose base need not be that of Outer.Inner.
+				found.name = written.names.size() == 1 ? godot_string(tables.names.text(written.names[0])) : String();
 			} else if (written.kind == outline::BaseSyntax::Kind::Path) {
 				found.name = String();
 				found.path = absolute(godot_string(written.path), p_path);
@@ -122,6 +145,19 @@ Above above(const String &p_path) {
 }
 
 } // namespace
+
+Dictionary global_class(const Array &p_classes, const String &p_name) {
+	for (const Variant &each : p_classes) {
+		const Dictionary entry = each;
+		// The class is a StringName. Variant equality first checks the types (6b1d992,
+		// core/object/script_language.cpp:550-555; godot-cpp 7d69bf2, src/variant/variant.cpp:556-559).
+		const String name = entry.get("class", String());
+		if (name == p_name) {
+			return entry;
+		}
+	}
+	return {};
+}
 
 bool inherits_script(const String &p_path, const Ref<Script> &p_other) {
 	const Array classes = ProjectSettings::get_singleton()->get_global_class_list();
@@ -143,13 +179,7 @@ bool inherits_script(const String &p_path, const Ref<Script> &p_other) {
 		if (!next.name.is_empty() && ClassDBSingleton::get_singleton()->class_exists(next.name)) {
 			return false;
 		}
-		at = next.path;
-		for (const Variant &each : next.name.is_empty() ? Array() : classes) {
-			const Dictionary entry = each;
-			if (entry.get("class", String()) == Variant(next.name)) {
-				at = entry.get("path", String());
-			}
-		}
+		at = next.name.is_empty() ? next.path : global_class(classes, next.name).get("path", String()).operator String();
 		if (at.is_empty() || !FileAccess::file_exists(at)) {
 			return true;
 		}
@@ -157,20 +187,24 @@ bool inherits_script(const String &p_path, const Ref<Script> &p_other) {
 	return p_other.is_valid();
 }
 
-String native_base(const ScriptHeader &p_header) {
+String native_base(ScriptHeader &r_header) {
 	const Array classes = ProjectSettings::get_singleton()->get_global_class_list();
-	String base = p_header.base;
+	String base = r_header.base;
+	std::set<String> seen;
 	for (int64_t steps = 0; steps <= classes.size(); steps++) {
 		if (ClassDBSingleton::get_singleton()->class_exists(base)) {
 			return base;
 		}
-		for (const Variant &each : classes) {
-			const Dictionary entry = each;
-			if (entry.get("class", String()) == Variant(base)) {
-				base = entry.get("base", String());
-				break;
-			}
+		const Dictionary entry = global_class(classes, base);
+		if (entry.is_empty()) {
+			break;
 		}
+		const String path = entry.get("path", String());
+		if (path.get_extension() == "pet" && seen.insert(path).second && FileAccess::file_exists(path)) {
+			const ScriptHeader above = read(path, FileAccess::get_file_as_string(path), seen);
+			r_header.signals.insert(r_header.signals.end(), above.signals.begin(), above.signals.end());
+		}
+		base = entry.get("base", String());
 	}
 	return "RefCounted";
 }

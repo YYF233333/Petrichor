@@ -343,6 +343,7 @@ def pressure():
     shared, parent, crate = ((HERE / name).read_text(encoding="utf-8") for name in ("shared.pet", "parent.pet", "crate.pet"))
     _, look, _ = savings()
     fighters = folder("fighter")
+    stats = {p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/project").glob("stats.*")}
     # The class that extends the other one is loaded first, and look.gd is ready after both.
     fight = ["armored.pet", "fighter.pet", "look.gd"]
     host = "extends Node\n\nfunc _ready() -> void:\n\tfor fighter in get_parent().get_children().slice(0, 2):\n"
@@ -367,6 +368,32 @@ def pressure():
         "reads": Program({**folder("reads"), "empty.txt": "", "message.txt": "yes"}, ["reads.pet"], [
             "Err(7)", 'Ok("")', 'Ok("yes")', "Err(7)", "Ok([])", "Ok([121, 101, 115])",
         ], engine=True),
+        # Circle's _init loads itself by its absolute path. Stats comes from the file until another
+        # resource takes its path, when only the literal load promises Stats (§6.6.3).
+        "resources": Program({
+            "resources.pet": (HERE / "resources.pet").read_text(encoding="utf-8"),
+            **stats,
+            **{p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/paths").glob("circle.*")},
+        }, ["resources.pet"], ["true", "9", "9", "true"], (("LoadCycle", "circle.pet", 5), ("ResourceType", "resources.pet", 15)), engine=True),
+        # A literal class filter gives writable MeshInstance3D elements, even though the
+        # engine labels its array Node (§6.2).
+        "filter": Program({"filter.pet": (HERE / "filter.pet").read_text(encoding="utf-8")}, ["filter.pet"], ["2 2"], engine=True),
+        # Loading the script must hold its room before anyone calls the method, even if another
+        # scene takes over the same path before the call (§6.6.3).
+        "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
+        # The resource held by the script calls Depot again in PREDELETE. Its preloaded scene
+        # must still be available when the game releases the scripts (§6.6.3).
+        "closing": Program({**folder("closing"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
+            ["actor.pet", "holder.pet"], ["res://room.tscn", "dropping", "res://room.tscn"], engine=True),
+        # Repacking changes the actual root for both aliases. Only the typed alias still promises
+        # Node3D, and it must refuse to deliver the Node2D (§6.6.3).
+        "spawn": Program({
+            "spawn.pet": (HERE / "spawn.pet").read_text(encoding="utf-8"),
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, ["spawn.pet"], ["Room", "true"], (("SceneRoot", "spawn.pet", 14),), engine=True),
+        # The array names its resource script. A saved dictionary of nodes must point to the new
+        # scene's target after instantiation (§6.5.1).
+        "roster": Program({**stats, **folder("roster")}, [], ["9", "true 24/17:Stats", "true"], engine=True),
         # A predeclared enum and its alias expose the same typed, read-only dictionary
         # to callers in different scripts (§2.1.4, §2.6.1).
         "reason": Program(folder("reason"), ["policy.pet", "other.pet", "watch.gd"], [
@@ -413,9 +440,21 @@ def pressure():
         # until the call ends, and the tween still runs its method (§6.3.3).
         "tween": Program({"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("tween")},
             ["actor.pet", "host.gd"], ["true", "slot 3", "cleared", "token", "drop token", "changed"], engine=True),
-        # The connection matches the method but can never return its result (§6.3.3).
+        # All three targets receive the first hit. Disconnecting the second affects
+        # only future hits. Binding a label does not keep the popup alive (§5.3.5).
+        "health": Program(folder("health"), ["battle.pet"],
+            ["first false", "ice 2", "popup ice 2", "false", "defeated", "false"], engine=True),
+        # The scene also connects revived, which no script reads. Only @reflect
+        # exposes a name and the parameters to the host (§6.3.1, §6.3.2).
+        "hud": Program(folder("hud"), [], ["hud 6 shield", "self 6 shield", "true false", "value true source true",
+            "hud 9 potion", "self 9 potion", "revived"], engine=True),
+        # print_debug evaluates the arguments once, from left to right, and names the call
+        # (6b1d992, modules/gdscript/gdscript_utility_functions.cpp:350-363).
+        "debug_print": Program(folder("debug_print"), ["damage.pet"], ["hp 10 -> 7", "At: res://damage.pet:10:take_damage()"]),
+        # The connection matches the method but can never return its result.
+        # The same method returned by signature or as a Variant can (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],
-            ["true", "1", "true", "3", "false"], engine=True),
+            ["true", "1", "true", "3", "false", "true true", "4"], engine=True),
         # Reading the coordinates and metadata of the route needs the folded values
         # of both the typed and Variant elements (§3.6.3).
         "route": Program(folder("route"), ["route.pet"], ["(5.0, 7.0)", "0.5", "3", "1.5", "(3.0, 6.0)"], engine=True),
@@ -431,6 +470,11 @@ def pressure():
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("call_lifetime")},
             ["lifetime.pet", "depth.pet"], ["a", "drop a", "b", '["a", "b"]', "drop gone", "drop b", "0"],
             (("BindingTerminated", "lifetime.pet", 21), ("CallDepth", "depth.pet", 6)), engine=True),
+        # The queued step keeps its own position and the shared path. The deep
+        # copy keeps neither edit, even when encoded for the host (§4.2.1, §4.5.1, §6.4.1).
+        "orders": Program(folder("orders"), ["turn.pet"], [
+            "3 (2, 3) [(2, 4)]", "free", "wait", '{ "gate": { "pos": (2, 3), "path": [] } }',
+        ], engine=True),
         # What an argument makes lives until the end of its statement, and what a variable holds as
         # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
         # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.

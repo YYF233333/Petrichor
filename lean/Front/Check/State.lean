@@ -91,7 +91,7 @@ inductive Target where
   | direct (owner d : DeclId)
   /-- Dispatch on the receiver of a method declared by a class or interface. -/
   | method (owner d : DeclId)
-  | structMethod (d : DeclId)
+  | structMethod (d : DeclId) (static : Bool)
   | create (cls : DeclId)
   /-- A struct, or the case of an enum with this name, is made of these fields. -/
   | build (fields : List DeclId) (tag : Option NameId)
@@ -338,6 +338,8 @@ inductive PatternTest where
   | equal {subject value : Ty} (op : Form [subject, value] (.builtin .bool))
   | empty {subject : Ty} (op : Form [subject] (.builtin .bool))
   | tag (which : Match.Tag) (part : Option View)
+  /-- The types in declaration order and, for each written part in order, its place in that list. -/
+  | fields (which : Match.Tag) (parts : List View) (indices : List Nat)
   | array (item : View)
   | dict (key value : View)
 

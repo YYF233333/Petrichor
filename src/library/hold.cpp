@@ -135,7 +135,7 @@ constexpr Holding ENGINE_HOLDING = { copy_engine<T>, drop_engine<T> };
 Holding holding_of(const Type &p_type) {
 	switch (p_type.kind) {
 		case ValueKind::SIGNAL:
-			return ENGINE_HOLDING<NativeSignal>;
+			return ENGINE_HOLDING<TypedSignal>;
 		case ValueKind::ARRAY:
 			return ENGINE_HOLDING<Array>;
 		case ValueKind::DICTIONARY:

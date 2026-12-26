@@ -82,6 +82,7 @@ def exp (env : Locals) : Exp → M Val
     discard <| coreType t
     return .lit (← constant v)
   | .var x _ => return .named (← env.atom x)
+  | .self _ (.struct_ ..) => env.toScope.object
   | .self at_ _ => standing at_ (selfHeld env.toScope)
   | .read at_ (.of on x) t => do
     let found ← object env on
@@ -92,7 +93,8 @@ def exp (env : Locals) : Exp → M Val
   | .closure at_ h values => do
     let vs ← exps env values
     standing at_ do
-      let row ← makeFunction "new" (← contractOf (.closure h)).2 h.type.ty
+      let kind := if h.name matches .bind .. then "bind" else "new"
+      let row ← makeFunction kind (← contractOf (.closure h)).2 h.type.ty
       let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, true, v))
       return { steps, code := .op (.ask row) xs (← here) }
   | .function at_ none _ d t => standing at_ do
@@ -107,6 +109,12 @@ def exp (env : Locals) : Exp → M Val
         return { steps, code := ← boundOn owner on (.op (.ask row) [] (← here)) }
       let row ← makeFunction "method" (← contractOf (.slot d .call)).2 t
       return { steps, code := .op (.ask row) [on] (← here) }
+  | .signal at_ on owner name t => do
+    let found ← object env on
+    standing at_ do
+      let (on, steps) ← received env.toScope owner found
+      let row ← signalOf owner name t
+      return { steps, code := ← boundOn owner on (.op (.ask row) [on] (← here)) }
   | .op at_ o args => do
     match ← exps env args, wraps o.form with
     | [v], true => standing at_ (form env.ctx o.form [v])
@@ -130,6 +138,20 @@ def exp (env : Locals) : Exp → M Val
       let (on, view) ← received env.toScope owner (← env.toScope.object)
       -- What an argument ran can have taken the script off the object.
       return { steps, code := ← bound env.toScope (view (← enter env.toScope (.func d) (on :: args))) }
+  | .call at_ (.structMethod d on) args _ => do
+    let (before, first) ← match on with
+      | none => pure ([], ({} : Steps))
+      | some on => do
+        let v ← object env on
+        let type ← receiverOf (← ownerOf d)
+        let x := if (← get).sigma.isBorrow type then CoreE.Expr.op .borrow [v.code] .none else v.code
+        pure ([x], v.steps)
+    let args ← exps env args
+    standing at_ do
+      let (args, steps) ← given d args
+      return { steps := first ++ steps, code := ← enter env.toScope (.func d) (before ++ args) }
+  | .call at_ (.initial d) _ _ => standing at_ do
+    return { code := ← enter env.toScope (.init d) [] }
   | .call at_ (.static owner d) args _ => do
     let args ← exps env args
     standing at_ do
@@ -327,6 +349,16 @@ def trial (env : Locals) (hit : Label) (xs : List VarId) (miss : CoreE.Expr) : T
   | .test e :: ts => do
     let v ← exp env e
     return v.steps (branch (looked v.code) (← trial env hit xs miss ts) miss)
+  | .split e tag parts :: ts => do
+    let t ← coreType e.type
+    let some cases := (← get).sigma.armsOf t | stop "a pattern has no constructors"
+    let v ← told e.type (← exp env e)
+    let on := if ← owns e.type then CoreE.Expr.op .borrow [v.code] .none else v.code
+    let arms ← cases.mapM fun (name, fs) => do
+      let ys ← fs.mapM fun _ => fresh "field"
+      let branch ← if name == tag then trial (env.sets parts ys) hit xs miss ts else pure miss
+      return (name, ys, branch)
+    return v.steps (.case on arms)
   | .bind x e _ :: ts => do
     let y ← fresh "item"
     let code ← valued env e

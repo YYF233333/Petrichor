@@ -53,34 +53,45 @@ def globalName (v : DeclView) : Nat → ClassRef → Option String
     | some { parent := none, name := some x, .. } => some (v.text x)
     | _ => globalName v n (v.item (.cls d)).says.base.cls
 
-/-- Native container items whose inspector editors use a scalar or enum tag (§6.5.1).
-Node and resource items also require a class or a path hint. -/
-def simpleItem (v : DeclView) : Ty → Bool
-  | .builtin _ | .variant => true
-  | .enum_ (.script d) [] => v.hier.isPlainEnum (.script d)
-  | _ => false
-
-/-- By its type alone (gdscript_parser.cpp:4796-4866). A `T?` that is no object is any `Variant` for the engine (§6.5.1 point 4).
-The adapter formats the enum labels with the engine (6b1d992, gdscript_parser.cpp:4834-4855). -/
-def plain (v : DeclView) : Ty → Option Shown
-  | .variant => some {}
-  | .enum_ (.script d) [] => do
-    guard (v.hier.isPlainEnum (.script d))
-    return { usage := standard ||| classIsEnum, hint := 2, text := none }
-  | .array t => if simpleItem v t then some { hint := 23, text := none } else none
-  | .dict k t => if simpleItem v k && simpleItem v t then some { hint := 23, text := none } else none
-  | .builtin b => if b.elem?.isSome then none else some {}
+def objectHint (v : DeclView) : Ty → Option Shown
   | .packedScene _ => some { hint := 17, text := v.text Word.PackedScene }
   | .cls c _ =>
     let bound := v.classDepth c + 1
     let above := engineAbove v bound c
     let hint? : Option UInt32 := if above.contains "Resource" then some 17 else if above.contains "Node" then some 34 else none
     hint?.bind fun hint => (globalName v bound c).map fun text => { hint, text }
-  | .option t => match t with
-    | .builtin _ | .enum_ _ [] => some {}
-    | .cls .. | .packedScene _ => plain v t
-    | _ => none
+  | .option t => objectHint v t
   | _ => none
+
+/-- Godot 6b1d992, modules/gdscript/gdscript_parser.cpp:4874-4956,4991-5002. An object needs
+its class name even inside a container. The engine supplies the label text for enums. -/
+def container (v : DeclView) (items : List Ty) : Option Shown := do
+  if items.all (fun t => match t with
+      | .builtin _ | .variant | .array _ | .dict .. => true
+      | .enum_ (.script d) [] => v.hier.isPlainEnum (.script d)
+      | _ => false) then
+    return { hint := 23, text := none }
+  let parts ← items.mapM fun
+    | .builtin b => some s!"{Check.Folding.kindId b}:"
+    | .variant => some "0:"
+    | .array _ => some s!"{Check.Folding.kindId .bareArray}:"
+    | .dict .. => some s!"{Check.Folding.kindId .bareDict}:"
+    | t => do
+      let item ← objectHint v t
+      return s!"24/{item.hint}:{← item.text}"
+  return { hint := 23, text := ";".intercalate parts }
+
+/-- A nullable value other than an object needs a Variant property (§6.5.1 point 4). -/
+def plain (v : DeclView) : Ty → Option Shown
+  | .variant => some {}
+  | .enum_ (.script d) [] => do
+    guard (v.hier.isPlainEnum (.script d))
+    return { usage := standard ||| classIsEnum, hint := 2, text := none }
+  | .array t => container v [t]
+  | .dict k t => container v [k, t]
+  | .builtin b => if b.elem?.isSome then none else some {}
+  | .option (.builtin _) | .option (.enum_ _ []) => some {}
+  | t => objectHint v t
 
 /-! ## The others -/
 

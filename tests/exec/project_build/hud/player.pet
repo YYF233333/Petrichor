@@ -1,0 +1,9 @@
+extends Node
+
+@reflect signal health_updated(value: int, source: String)
+@reflect signal revived
+pub signal internal
+
+func _ready() -> void:
+	health_updated.connect(func(value, source): print("self ", value, " ", source))
+	health_updated.emit(6, "shield")

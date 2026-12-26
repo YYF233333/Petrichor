@@ -62,8 +62,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       else [notYet (s.position (Check.noteAt m.id i)) s!"@{name}"]
     let generic := (!e.typeParams.isEmpty, "type parameters")
     let given (as : List IfaceApp) := (as.any (!·.args.isEmpty), "an interface with type arguments")
-    -- What stands in a struct or an enum is not supported as little as that is.
-    if !(around matches none | some .cls | some .iface) then [] else
+    if !(around matches none | some .cls | some .iface | some .struct_) then [] else
     match e.kind with
     | .cls =>
       let up := (v.item (.cls m.id)).says
@@ -78,12 +77,11 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
     | .func =>
       let name := (e.name.map v.text).getD ""
       -- The engine calls these on every object, but the run time only `_notification` so far. The others would never run.
-      let hook := name != "_notification" && !e.static && (Check.hooks.lookup name).isSome
+      let hook := around != some .struct_ && name != "_notification" && !e.static && (Check.hooks.lookup name).isSome
       only [(hook, s!"\"{name}\""), (e.async, "async functions"), generic,
         (e.params.any (·.rest), "parameters that take any number of values")] ++ notes ["reflect", "abstract"]
-    | .signal => says "signals"
-    | .struct_ => says "structs"
-    | .enum_ => only [(e.payload, "enums with fields"), generic] ++ notes []
+    | .signal => if around == some .iface then says "signals of an interface" else notes ["reflect"]
+    | .struct_ | .enum_ => only [generic] ++ notes []
     | .const => notes []
     | .case | .field => []
 
@@ -122,6 +120,7 @@ end Scripts
 
 /-- With what the check of its scenes, resource files and settings gives. None where nobody has supplied them. -/
 structure Whole extends Project where
+  world : Option Scene.Scenes
   scenes : Option (List SceneBuilt)
 
 /-- `host` answers for the engine, and has the numbers of the names. -/
@@ -129,7 +128,7 @@ def project (host : DeclView) (snapshot : Snapshot) : Whole :=
   let (s, known, inspected) := (scriptsOf host snapshot).solve
   let described := s.described known
   let view := s.view known
-  { view, inspected, files := (s.all.drop 1).map (s.file known described), classes := described.classes
+  { view, inspected, files := (s.all.drop 1).map (s.file known described), classes := described.classes, world := s.scenes
     position := s.position, span := s.span, rests := s.rests known, problem := s.problem view, scenes := s.scenesBuilt known }
 
 end Front.Check.Program
