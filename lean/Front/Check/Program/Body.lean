@@ -294,9 +294,9 @@ def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.R
   | .annotation _, _ => noCode "an annotation" at_
   -- A constant has its folded value, either inline or in the class description.
   | .init, t => do
-    if e.kind matches .const then return .block .void []
+    if e.kind matches .const | .case then return .block .void []
     ofClass
-    if e.kind != .var then noCode "a field of a struct or a case of an enum" at_
+    if e.kind != .var then noCode "a field of a struct" at_
     return .value (← taken c t.id (← expr c t))
   | .func, t => do
     ofClass

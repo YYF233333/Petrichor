@@ -83,6 +83,7 @@ temporary. A bare dictionary can even have keys that a typed dictionary
 cannot share with the host (§6.1.2). Local bindings keep their indices. -/
 def expand {Γ : List Ty} {t : Ty} (Δ : List Ty) : Form Γ t → Option (Form Δ t)
   | .arg i _ => seen Δ i t
+  | .closedEnum d n => some (.closedEnum d n)
   | .int n => some (.int n)
   | .float x => some (.float x)
   | .bool b => some (.bool b)

@@ -146,6 +146,18 @@ def memberOf (v : DeclView) (asked : List DeclId) (d : DeclId) (e : Decl) (n : N
     required := asked.contains d
     reflect := isMarked v e "reflect" || isExported v e }
 
+def numbered? (v : DeclView) (d : DeclId) : Option Numbered := do
+  let some { kind := .enum_, payload := false, typeParams := [], .. } := v.decl? d | none
+  let .ok cases := ((Check.Read.numbers d).run v ()).1 | none
+  return { decl := d, name := (← v.typeSym? d).text, cases }
+
+/-- A named enum has a single read-only dictionary, stored like any other container constant. -/
+def storedTable? (v : DeclView) (e : Numbered) : Option Member := do
+  let name := v.text (← (← v.decl? e.decl).name)
+  let type : Ty := .dict (.builtin .string) (.enum_ (.script e.decl) [])
+  let init ← frozenContainer? (declPlace v e.decl) type (Check.Read.enumTable e.decl e.cases)
+  return { decl := e.decl, name, type, first := .constant init, required := false, reflect := false }
+
 /-- An unsupported constant may still fold into a scalar. Its runtime read,
 if any, reports the missing representation at the use. -/
 def storedConstant? (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Option Member := do
@@ -184,6 +196,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
   let (ofItself, whyItself) := parted (ofClass.map fun (k, _, _) => return (k, ← Check.asks v bodies d k))
   let (members, whyMembers) := parted (vars.map fun (k, e, n) => memberOf v asked k e n)
   let (statics, whyStatics) := parted (ofClass.map fun (k, e, n) => memberOf v ((ofItself.filter (·.2)).map (·.1)) k e n)
+  let enums := (v.fact (.members d)).filterMap (numbered? v)
   let constants := if isIface then [] else named.filterMap fun (k, e, n) => storedConstant? v k e n
   let needs := asked.filterMap fun k => do
     let e ← v.decl? k
@@ -204,7 +217,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     decl := d, name, path, outer := homeOf v d, display := v.shownDecl none d []
     parent, counts, initializer, startup, isAbstract := isMarked v m.decl "abstract"
     implements := if isIface then (v.item (.iface d)).says.parents.map (·.iface) else (v.item (.cls d)).says.implements.map (·.iface)
-    members, statics := constants ++ statics, needs, funcs, asks, fills := [], properties
+    members, enums, statics := enums.filterMap (storedTable? v) ++ constants ++ statics, needs, funcs, asks, fills := [], properties
     surface := surfaceOf v made m (needs.map Sym.text ++ (members.filter (·.required)).map (·.name)) }, unshown,
     whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whyInit)
 
@@ -246,6 +259,7 @@ structure Described where
 
 def Classes.of (cs : List Class) : Classes where
   all := cs.foldl (init := {}) fun all c => all.insert c.decl c
+  enums := cs.foldl (init := {}) fun all c => c.enums.foldl (fun a e => a.insert e.decl (c.decl, e)) all
   items := cs.foldl (init := {}) fun items c =>
     let items := c.members.foldl (fun a m => a.insert m.decl (c.decl, .field m false)) items
     let items := c.statics.foldl (fun a m => a.insert m.decl (c.decl, .field m true)) items

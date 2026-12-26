@@ -223,7 +223,9 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
     | .constant v => do
       if let some x := inlineConstant? at_ type v then pure (behind a x)
       else
-        let .decl d _ := t | noCode "a constant of this type" at_
+        let d ← match t with
+          | .decl d _ | .type (.decl d _) | .type (.type (.enum_ (.script d) _)) => pure d
+          | _ => noCode "a constant of this type" at_
         let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_
         let .constant _ := m.first | lost c n
         pure (behind a (constantRead at_ v (.read at_ (.static { owner, decl := d }) type)))
@@ -247,7 +249,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       | .static .. => pure (behind a (.read at_ x type))
       | _ => pure (.read at_ x type)
     | .field .. => noCode "a field of a struct" at_
-    | .case => noCode "a case of an enum" at_
+    | .case => noCode "a case of an enum with fields" at_
   some <$> viewed c n e
 
 /-- An operation that has been chosen, and its operands as it takes them. -/
@@ -369,7 +371,7 @@ def operated (n : UInt32) (b : Before) (a : Option Worked) (receiver : Check.Rec
   | .changed, .value _, some x => writtenBack c n (← apply (x :: args))
   | .read, .value _, some x => apply (x :: args)
   | _, .bare, _ | _, .super, _ => apply (ownObject c n :: args)
-  | _, _, _ => noCode "a method of the name of an enum" (c.at_ n)
+  | _, _, _ => noCode "a method on this receiver" (c.at_ n)
 
 /-- The call `n` of what `b` stands for, with the value `a` before the dot. -/
 def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : Judge St Worked := do

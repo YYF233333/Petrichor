@@ -83,7 +83,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
         (e.params.any (·.rest), "parameters that take any number of values")] ++ notes ["reflect", "abstract"]
     | .signal => says "signals"
     | .struct_ => says "structs"
-    | .enum_ => says "enums"
+    | .enum_ => only [(e.payload, "enums with fields"), generic] ++ notes []
     | .const => notes []
     | .case | .field => []
 

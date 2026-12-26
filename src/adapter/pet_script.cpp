@@ -559,7 +559,7 @@ PropertyInfo described(const exec::TypeRecord &p_type, uint32_t p_usage, const S
 		bool any = true; // Each item can be any Variant, which goes without a hint.
 		for (const exec::TypeRecord *arg : p_type.args) {
 			const PropertyInfo item = described(*arg, PROPERTY_USAGE_NONE);
-			const Variant::Type type = arg->kind == ValueKind::ENUM ? Variant::INT : item.type;
+			const Variant::Type type = item.type;
 			any = any && type == Variant::NIL;
 			items += String(items.is_empty() ? "" : ";") + (type == Variant::OBJECT ? String(item.class_name) : (type == Variant::NIL ? String("Variant") : Variant::get_type_name(type)));
 		}
@@ -695,6 +695,16 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		}
 		info.hint = row->hint;
 		info.hint_string = godot_string(image->str(row->text));
+		if (info.hint == PROPERTY_HINT_ENUM && (info.usage & PROPERTY_USAGE_CLASS_IS_ENUM)) {
+			// Format the declared names with the engine, including same-number aliases
+			// (6b1d992, modules/gdscript/gdscript_parser.cpp:4834-4855).
+			PackedStringArray items = info.hint_string.split(",", false);
+			for (int64_t i = 0; i < items.size(); i++) {
+				const String item = items[i];
+				items[i] = item.get_slicec(':', 0).capitalize().xml_escape() + ":" + item.get_slicec(':', 1);
+			}
+			info.hint_string = String(",").join(items);
+		}
 		shown.push_back(info);
 	}
 	for (const auto &[name, both] : own) {

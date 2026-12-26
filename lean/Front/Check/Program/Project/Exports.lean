@@ -53,9 +53,14 @@ def globalName (v : DeclView) : Nat → ClassRef → Option String
     | _ => globalName v n (v.item (.cls d)).says.base.cls
 
 /-- By its type alone (gdscript_parser.cpp:4796-4866). A `T?` that is no object is any `Variant` for the engine (§6.5.1 point 4).
-None where it is not worked out yet: for an enum, and for what holds other values. -/
+The adapter formats the enum labels with the engine (6b1d992, gdscript_parser.cpp:4834-4855). -/
 def plain (v : DeclView) : Ty → Option Shown
   | .variant => some {}
+  | .enum_ (.script d) [] => do
+    let some { payload := false, .. } := v.decl? d | none
+    let .ok cases := ((Check.Read.numbers d).run v ()).1 | none
+    let text := ",".intercalate (cases.map fun (n, i) => s!"{n}:{i}")
+    return { usage := standard ||| 65536, hint := 2, text }
   | .builtin b => if b.elem?.isSome then none else some {}
   | .packedScene _ => some { hint := 17, text := v.text Word.PackedScene }
   | .cls c _ =>
@@ -64,7 +69,7 @@ def plain (v : DeclView) : Ty → Option Shown
     let hint? : Option UInt32 := if above.contains "Resource" then some 17 else if above.contains "Node" then some 34 else none
     hint?.bind fun hint => (globalName v bound c).map fun text => { hint, text }
   | .option t => match t with
-    | .builtin _ => some {}
+    | .builtin _ | .enum_ _ [] => some {}
     | .cls .. | .packedScene _ => plain v t
     | _ => none
   | _ => none

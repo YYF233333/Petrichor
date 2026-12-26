@@ -57,6 +57,8 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
   /-- `f` on operands that `es` make: an operator on a case of an enum is the one on its
   number. -/
   | on {Γ Δ : List Ty} {t : Ty} (es : Forms Γ Δ) (f : Form Δ t) : Form Γ t
+  /-- A known value of a closed enum (§2.1.4). Its aliases share one tag. -/
+  | closedEnum {Γ : List Ty} (d : DeclId) (n : Int64) : Form Γ (.enum_ (.script d) [])
   /-- The number of a value of an engine's enum, and back. In Core-E it is that number, so
   neither writes code.
 

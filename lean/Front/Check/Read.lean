@@ -80,9 +80,10 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UI
     -- One with fields is built by a call.
     if !(← .fact (.members d)).isEmpty then return none
     if e.name.isNone then return none
-    if !(← tagged p) then
-      let .value (.int _) ← .item (.const d) | .stop (.item (.const d))
-    return some { type := .enum_ (.script p) args, source := .case }
+    let type : View := .enum_ (.script p) args
+    if o.payload then return some { type, source := .case }
+    let .value (.int k) ← .item (.const d) | .stop (.item (.const d))
+    return some { type, source := .constant (.enum_ (.script p) k) }
   | .signal =>
     if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
     let ts ← params d e.params 0
@@ -91,11 +92,6 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UI
                   trace := { origin := { signal := if open_ then .host else .hidden } } }
   | _ => return none
 where
-  /-- No case of the enum `p` has a number written, so no two have the same (§2.1.4). -/
-  tagged (p : DeclId) : Judge St Bool := do
-    for d in ← .fact (.members p) do
-      if (← decl? d).any (·.init) then return false
-    return true
   params (d : DeclId) : List Front.ParamDecl → Nat → Judge St (List View)
     | [], _ => pure []
     | _ :: ps, i => do return (← typeAt d (.param i) args) :: (← params d ps (i + 1))
@@ -163,10 +159,23 @@ def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List Vi
 It is a type, and as a value a read-only dictionary of its cases, by their names in the order of
 the source (§2.1.4 point 1); an enum of the engine too. -/
 
+/-- A plain enum, including aliases, in the order of its declaration. -/
+def numbers {σ : Type} (d : DeclId) : Judge σ (List (String × Int64)) := do
+  let mut entries := []
+  for k in ← .fact (.members d) do
+    if let some { kind := .case, name := some x, .. } ← decl? k then
+      let .value (.int i) ← .item (.const k) | .stop (.item (.const k))
+      entries := (← .fact (.text x), i) :: entries
+  return entries.reverse
+
+def enumTable (d : DeclId) (entries : List (String × Int64)) : ConstVal :=
+  .dict (some (.builtin .string, .enum_ (.script d) []))
+    (entries.map fun (name, i) => (.string name, .enum_ (.script d) i))
+
 /-- The enum is one without fields: its type, and the names of its cases. -/
 def casesOf (t : Front.Named) : Judge St (Option (View × List NameId)) := do
   match t with
-  | .decl d [] =>
+  | .decl d [] | .type (.enum_ (.script d) []) =>
     match ← decl? d with
     | some { kind := .enum_, payload := false, .. } =>
       let mut names := []
@@ -193,7 +202,10 @@ def table (t : Thing) (next : List Link) : Judge St (Option Found) := do
     | .member _ (some x) :: _ => ofTable t names x.name
     | _ => pure false
   if !isValue then return none
-  return some { type := .dict (.builtin .string) type }
+  let dict : View := .dict (.builtin .string) type
+  if let .enum_ (.script d) [] := type then
+    return some { type := dict, source := .constant (enumTable d (← numbers d)), trace := { const := true } }
+  return some { type := dict, trace := { const := true } }
 
 /-- What `t` is as a value though it has none of its own: a function, or an enum. In front of
 arguments it is what the call goes to. -/
@@ -243,7 +255,7 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (next : List Link) : Step :=
     match ← valueOf c n t on with
     | some f => return some f
     | none => match ← asValue c n t next with
-      | some f => return some { f with source := .itself }
+      | some f => return some (if f.source matches .runtime then { f with source := .itself } else f)
       | none => if next.isEmpty then nomatch ← noValue c n t else return none
 
 /-- What the name `x` alone stands for (§2.3). `called`: arguments stand behind it. -/

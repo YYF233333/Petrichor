@@ -110,14 +110,22 @@ def enumParts (deeper : Deeper) : Read (Option Ident × Option TypeParams × Par
   let typeParams ← if name.isSome then typeParams deeper else pure none
   -- [1.4.1.2b]
   if (← get).here.token == .sign "{" then nextLine
-  let values ← placed do return (.present · (← list "{" "}" (case name.isSome)))
+  let values ← placed do return (.present · (← listed "{" "}" true (case name.isSome)).1)
   return (name, typeParams, values)
 where
   /-- [1.4.1] `enum_case`. Those of an enum without a name are used by themselves ([1.3.1c1]). -/
-  case (named : Bool) : Read EnumValue := placed do
+  case (named : Bool) (before : List EnumValue) : Read EnumValue := placed do
     let name ← if named then identifier else declared
-    let case ← if ← isNext (.sign "(") then pure (EnumCase.payload (← fields deeper false))
-      else if ← takes (.sign "=") then pure (EnumCase.number (← deeper.expr loosest))
+    -- §2.1.4: the last explicit case, if any, fixes the form of the remaining ones.
+    let previous := fun _ : Unit => before.find? fun e => !(e.case matches .plain)
+    let case ← if ← isNext (.sign "(") then do
+        if !named then refuse "2.1.4" "an enum with fields must have a name"
+        if (previous ()).any (·.case matches .number _) then refuse "2.1.4" "a numbered enum cannot have fields"
+        pure (EnumCase.payload (← fields deeper false))
+      else if ← isNext (.sign "=") then do
+        if (previous ()).any (·.case matches .payload _) then refuse "2.1.4" "an enum with fields cannot have numbers"
+        take
+        pure (EnumCase.number (← deeper.expr loosest))
       else pure EnumCase.plain
     return ({ loc := ·, name, case })
 

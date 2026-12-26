@@ -313,6 +313,12 @@ structure Serve where
   /-- The rows by which a program reads and writes it: the storage of the variable, or the engine's methods. -/
   rows  : String × String
 
+/-- A closed enum in declaration order, including aliases (§2.1.4). -/
+structure Numbered where
+  decl  : DeclId
+  name  : String
+  cases : List (String × Int64)
+
 /-- A class or an interface of a script. -/
 structure Class where
   decl : DeclId
@@ -339,6 +345,7 @@ structure Class where
   itself, which no object has a slot for. `Member.required` of one of these is about the setup of the class (§5.2.2). -/
   members : List Member
   statics : List Member
+  enums : List Numbered := []
   /-- The variables of classes above it whose slots have to be full in its own objects, because an accessor here reads them
   (§2.2 point 4). Objects of those classes, and of others below them, do not need that. -/
   needs   : List Sym := []
@@ -389,6 +396,7 @@ def ClassItem.static : ClassItem → Bool
 /-- The classes and interfaces of all scripts whose text could be read. -/
 structure Classes where
   all   : Std.HashMap DeclId Class := {}
+  enums : Std.HashMap DeclId (DeclId × Numbered) := {}
   /-- Exact references to checked declarations, indexed together with their owners. -/
   items : Std.HashMap DeclId (DeclId × ClassItem) := {}
 

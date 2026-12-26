@@ -43,7 +43,7 @@ def rowRuns (name : Lean.Name) (ps : List Ty) : Bool :=
 mutual
 
 def formRuns {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
-  | .arg .. | .int _ | .bool _ | .float _ | .text .. | .unit => false
+  | .arg .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => false
   | .row (ps := ps) r es => rowRuns r.name ps || formsRun es
   | .call .. => true
   | .case e _ arms => formRuns e || armsRun arms

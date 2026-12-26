@@ -85,14 +85,16 @@ def found (c : Cx) (g : Seg) (reads : Bool) : Judge St (Option Read.Found) := do
 
 /-- The name or member `g`, whose meaning is known. With `last`, it is what is assigned to. Its value
 is read here only if something is written in it. -/
-def step (c : Cx) (g : Seg) (last reads : Bool) : Step :=
+def step (c : Cx) (g : Seg) (next : List Syntax.Link) (reads : Bool) : Step :=
   let prepare := match g.on with
     | none => Step.stay
     | some on => Step.on (fun s => (s.slot g.node).thing) fun
       | .ok (.key _) => indexed c g.node on
       | _ => .stay
   prepare.seq <| Step.finds g.node do
-    if last then found c g reads else Read.valueOf c g.node (← look (.thing g.node)) g.on
+    if next.isEmpty then return ← found c g reads
+    let t ← look (.thing g.node)
+    if t matches .type _ then Read.table t next else Read.valueOf c g.node t g.on
 
 /-- An update to a copy must propagate back to the property that supplied it. -/
 def needsWriteBack (g : Seg) : Judge St Bool := do

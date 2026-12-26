@@ -338,6 +338,8 @@ def scriptClass : (fuel : Nat) → DeclId → M String
     let name := (Sym.of c.name .self).text
     if ← claim name c.path then
       addInfo c name
+      for e in c.enums do
+        if ← claim e.name c.path then addDecl (.enum e.name false e.cases.toArray)
       let interfaces : M (Array CoreK.TyId) :=
         c.implements.toArray.mapM fun i => do type (.named (← scriptClass fuel i) #[])
       match c.parent with
@@ -357,18 +359,19 @@ def scriptClass : (fuel : Nat) → DeclId → M String
 /-- The run time keeps values of the type in the engine's containers (`is_ready` in src/library/item.cpp). Of an optional
 one it does so where `None` is the empty reference. The engine's container names the class of its elements, and there is
 none to name for an interface. -/
-def isItem : Ty → Bool
-  | .builtin _ | .variant | .cls .. | .packedScene _ | .enum_ .. => true
+def isItem (classes : Classes) : Ty → Bool
+  | .builtin _ | .variant | .cls .. | .packedScene _ | .enum_ (.engine ..) _ => true
+  | .enum_ (.script d) [] => classes.enums.contains d
   | .option t => Check.Builtin.Host.isObject t && !(t matches .iface ..)
-  | .array t => isItem t
-  | .dict k t => isItem k && isItem t
+  | .array t => isItem classes t
+  | .dict k t => isItem classes k && isItem classes t
   | _ => false
 
 /-- The engine's own table tells such keys apart as the language does (`is_native_key` there). -/
-def isKey : Ty → Bool
+def isKey (classes : Classes) : Ty → Bool
   | .variant | .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict => false
   | .builtin b => b.elem?.isNone
-  | t => isItem t
+  | t => isItem classes t
 
 /-- The type as Core-E has it, and the types that it is made of. -/
 def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
@@ -394,7 +397,11 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       | some n => do
         declare n
         leaf n
-      | _ => stop "values of a struct or an enum of a script are not supported yet"
+      | none => do
+        let some (owner, e) := (← read).checked.classes.enums.get? d
+          | stop "values of a struct or an enum with fields are not supported yet"
+        discard <| scriptClass deep owner
+        leaf e.name
     | .option a => do
       declare "Option"
       made [a] (.named "Option")
@@ -406,10 +413,11 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       declare "PackedScene"
       made [a] (.named "PackedScene")
     | .array a => do
-      unless isItem a do stop "an array of values of this type is not supported yet"
+      unless isItem (← read).checked.classes a do stop "an array of values of this type is not supported yet"
       made [a] (.named "Array")
     | .dict k a => do
-      unless isKey k && isItem a do stop "a dictionary with keys or values of this type is not supported yet"
+      let classes := (← read).checked.classes
+      unless isKey classes k && isItem classes a do stop "a dictionary with keys or values of this type is not supported yet"
       made [k, a] (.named "Dictionary")
     | _ => stop "values of this type are not supported yet"
 

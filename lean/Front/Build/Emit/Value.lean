@@ -249,6 +249,13 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
   | .arg i _, env => match env[i]? with
     | some v => return v
     | none => stop "an operation has too few operands"
+  | .closedEnum _ n, _ => do
+    let ty ← coreType t
+    let p := (← get).sigma
+    let some name := p.nameOf ty | stop "a closed enum has no name"
+    let some (.enum _ _ cases) := p.typeDecls.find? (·.name == name) | stop s!"{name} has no enum declaration"
+    let some (tag, _) := cases.find? (·.2 == n) | stop s!"{name} has no case numbered {n}"
+    return { code := .op (.make ty tag) [] .none }
   | .int n, _ => return .lit (.int n)
   | .bool b, _ => return .lit (.bool b)
   | .float x, _ => return .lit (.float x)

@@ -29,6 +29,10 @@ private def receiveInt (fault : String) : Form [.variant] int :=
 def receive (fault : String) : (t : Ty) → Judge St (Form [.variant] t)
   | .builtin .int => pure (receiveInt fault)
   | .enum_ (.engine ..) [] => pure (.openEnum (receiveInt fault))
+  | .enum_ (.script d) [] =>
+    let t : Ty := .enum_ (.script d) []
+    let value := of1 (Library.variant_of int) (receiveInt fault)
+    pure (Builtin.promised fault (of1 (Library.variant_as t) value))
   | t => do
     let mut result : Form [.variant] t := Builtin.promised fault (of1 (Library.variant_as t) (.arg 0))
     for (_, b) in Front.builtinNames do

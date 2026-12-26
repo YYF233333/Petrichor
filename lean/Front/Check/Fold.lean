@@ -15,7 +15,7 @@ mutual
 /-- No row of the form runs code of a program or of the engine, whichever way it goes (§3.6.3
 point 1). -/
 def Form.isPure {Γ : List Ty} {t : Ty} : Form Γ t → Bool
-  | .arg .. | .int _ | .bool _ | .float _ | .text .. | .unit => true
+  | .arg .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => true
   | .row r es => Row.isPure r.name && es.isPure
   | .call .. => false
   | .case e _ arms => e.isPure && arms.isPure
@@ -102,6 +102,7 @@ def Form.eval {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
     | some { value := .later, .. } => .error .later
     | some x => .ok (x.value, env)
     | none => .error (.missing `arg)
+  | .closedEnum d n, env => .ok (.enum_ (.script d) n, env)
   | .int n, env => .ok (.int n, env)
   | .bool b, env => .ok (.bool b, env)
   | .float x, env => .ok (.float x, env)

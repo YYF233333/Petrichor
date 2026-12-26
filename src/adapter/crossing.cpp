@@ -133,7 +133,7 @@ bool receive_native(const TypeRecord &p_type, const Variant &p_value, Slot *r_sl
 	if (!library::receive(library::tag_of(p_type), value) || !library::take_item(p_type, value, r_slots)) {
 		return false;
 	}
-	if (p_type.kind == ValueKind::ENGINE || library::is_sound(p_type, r_slots)) {
+	if ((p_type.kind != ValueKind::ARRAY && p_type.kind != ValueKind::DICTIONARY) || library::is_sound(p_type, r_slots)) {
 		return true;
 	}
 	p_type.drop(p_type, r_slots);
@@ -158,6 +158,7 @@ bool receive_option(const TypeRecord &p_type, const Variant &p_value, Slot *r_sl
 
 const Crossing SCALARS[] = {
 	{ ValueKind::INT, Variant::INT, "int", exec::width::INT, Crossing::IN_PLACE, give_int, receive_int },
+	{ ValueKind::ENUM, Variant::INT, nullptr, exec::width::ENUM, Crossing::IN_PLACE, give_int, receive_native },
 	{ ValueKind::BOOL, Variant::BOOL, "bool", exec::width::BOOL, Crossing::IN_PLACE, give_bool, receive_bool },
 	{ ValueKind::FLOAT, Variant::FLOAT, "float", exec::width::FLOAT, Crossing::IN_PLACE, give_float, receive_float },
 	{ ValueKind::OBJECT, Variant::OBJECT, nullptr, exec::width::OBJECT, Crossing::OBJECT, give_object, receive_object },
@@ -207,7 +208,7 @@ const Crossing *find_crossing(const TypeRecord &p_type) {
 
 const Crossing *find_crossing(Variant::Type p_type) {
 	for (const Crossing &c : SCALARS) {
-		if (c.type == p_type && c.kind != ValueKind::ARRAY && c.kind != ValueKind::DICTIONARY) {
+		if (c.type == p_type && c.kind != ValueKind::ENUM && c.kind != ValueKind::ARRAY && c.kind != ValueKind::DICTIONARY) {
 			return &c;
 		}
 	}

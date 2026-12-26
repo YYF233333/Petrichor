@@ -95,7 +95,10 @@ def make {Γ : List Ty} (want : Ty) : ConstVal → Option (Made Γ)
   | .string s => some ⟨_, .text s⟩
   | .stringName s => some ⟨_, .text s .name⟩
   | .nodePath s => some ⟨_, .text s .path⟩
-  | .enum_ _ n => some (match want with | .enum_ (.engine o x) [] => ⟨.enum_ (.engine o x) [], .openEnum (.int n)⟩ | _ => ⟨int, .int n⟩)
+  | .enum_ _ n => some (match want with
+    | .enum_ (.engine o x) [] => ⟨.enum_ (.engine o x) [], .openEnum (.int n)⟩
+    | .enum_ (.script d) [] => ⟨_, .closedEnum d n⟩
+    | _ => ⟨int, .int n⟩)
   | .array of vs => match (match want with | .array t => some t | _ => of.map TyN.ty) with
     | some t => do return ⟨_, ← arrayOf t (← makeAll t vs)⟩
     | none => do return ⟨_, bare (← arrayOf .variant (← makeAll .variant vs))⟩

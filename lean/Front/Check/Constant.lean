@@ -239,8 +239,10 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
   let t ← look (.thing n)
   if let .local x := t then
     if !((← look .locals)[x]?.any (·.kind == .const)) then return .error (.not n)
-  -- The script of a class, and the table of an enum.
-  if let .type _ := t then return .error (.is .later)
+  if let .type _ := t then
+    if let some f ← look (.found n) then
+      if let .constant v := f.source then return ans n f.type v
+    return .error (.is .later)
   let some f ← look (.found n) | return .error (.not n)
   let found : Ans ← match f.source with
     | .local_ x => do
@@ -248,7 +250,9 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
       | .is v => pure (ans n f.type v)
       | w => pure (.error w)
     | .constant v => pure (ans n f.type v)
-    | .case => do pure (ans n f.type (← caseOf t))
+    | .case => do
+      let .decl d _ := t | pure (.error (.is .later))
+      pure (ans n f.type (.fields d []))
     | .free _ (some v) => pure (ans n f.type v)
     | .free form none => pure (ofFolded n (.name n) f.type (form.fold []))
     | .field s x => match base with
@@ -266,17 +270,6 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
       | _ => pure (.error (.not n))
     | _ => pure (.error (.not n))
   return narrowed n (← look (.read n)) found
-where
-  /-- A case without fields: the number that a plain enum has, or the case itself. -/
-  caseOf (t : Thing) : Judge St ConstVal := do
-    let .decl d _ := t | return .later
-    let some p := (← decl? d).bind (·.parent) | return .later
-    if (← decl? p).any (·.payload) then return .fields d []
-    match ← .item (.const d) with
-    | .value (.int k) => return .enum_ (.script p) k
-    | .value _ | .loose => return .later
-    | .failed => .stop (.item (.const d))
-
 /-- What the name or link `n` is worth in front of the links `next`. None if it stands for a type there or for an enum of the
 engine: what is behind the dot is read from no value then. The name of an enum can be a value too, its table (`Read.step`). -/
 def inFront (n : UInt32) (base : Option Ans) (next : List Link) : Judge St (Option Ans) := do

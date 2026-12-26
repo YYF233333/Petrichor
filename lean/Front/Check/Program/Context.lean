@@ -31,7 +31,7 @@ where
   scalar : Ty → Bool
     | .builtin b => !(storedMembers b).isEmpty ||
         [Types.Builtin.int, .bool, .float, .string, .stringName, .nodePath].contains b
-    | .enum_ (.engine ..) [] => true
+    | .enum_ _ [] => true
     | _ => false
 
 mutual
