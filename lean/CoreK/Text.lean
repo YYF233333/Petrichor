@@ -278,7 +278,7 @@ private def parseTyAtomWith (child : P TyId) : P TyId := do
   | .ident n, _ =>
     advance
     let args ← if ← isSym "[" then listOf "[" "]" child else pure #[]
-    intern (.named n args)
+    if n == "Ctx" && args.isEmpty then internContext intern else intern (.named n args)
   | .sym "(", _ =>
     let fields ← listOf "(" ")" (parseField child)
     -- Brackets around one type only group it. No product has a single part without a name.
@@ -290,7 +290,7 @@ private def parseTyAtomWith (child : P TyId) : P TyId := do
     let arms ← listOf "{" "}" do
       let tag ← ident
       return (tag, ← listOf "(" ")" (parseField child))
-    intern (.sum arms false)
+    intern (.sum arms .value)
   | t, _ => P.fail s!"expected a type, found {t.show}"
 
 private def parsePostWith (child : P TyId) : P TyId := do
@@ -1049,7 +1049,8 @@ where
     | .reason n => s!"reason{n}"
     | .site => "site"
     | .ticket n => s!"ticket{n}"
-    | .ctx c n => s!"{match c with | .sync => "sync" | .run => "run"}{n}"
+    | .ctx .sync i => s!"sync({i})"
+    | .ctx .run t => s!"run(#{t})"
     | .unit => "()"
     | .empty => "Empty"
     | .full v => s!"Full({go false v})"

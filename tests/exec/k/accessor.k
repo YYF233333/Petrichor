@@ -1,3 +1,4 @@
+type Task[R] = class
 type Node = class extends Object
 type Object = class
 type script.Guarded = class extends Node bound

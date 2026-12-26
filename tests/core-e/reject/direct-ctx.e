@@ -1,3 +1,4 @@
+type Task[R] = class
 contract task(Ctx) -> () ctx run { ok }
 contract host(Ctx) -> () ctx sync final { ok }
 

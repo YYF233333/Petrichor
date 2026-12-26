@@ -1,6 +1,8 @@
 home "res://player.pet" script.Player
 unit "res://enemy.pet" at "0" [script.Enemy.func.answer]
 unit "engine" at "0" [Object]
+unit "library" at "0" [Task]
+type Task[R] = class
 type Object = class
 type script.Player = class extends Object bound
 decl script.Player abstract at "player-1"

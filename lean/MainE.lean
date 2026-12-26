@@ -217,16 +217,16 @@ def runCases : List RunCase := [
   -- A stop after task.start releases the Task[()] it got through task.release(Task).
   { file := "body-counter.e", entry := "script.Counter._ready", args := [.ctx .run 0, ref 1 1]
     store := counterRt, script := [replyC 0 [.handle 7] (counterRt ++ [(("rt.task_plan", [.handle 0]), .reason 9)]), replyC 0 []]
-    expect := "task.start.script.Counter.tick(run0, obj1@1); load rt.task_plan[#0]=Full(reason9); task.release(#7) => stop(reason9) gives []" },
+    expect := "task.start.script.Counter.tick(run(#0), obj1@1); load rt.task_plan[#0]=Full(reason9); task.release(#7) => stop(reason9) gives []" },
   { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, ref 1 1, .int 4]
     store := counterRt ++ [((countSlot, [ref 1 1]), .int 5), (("rt.task_plan", [.handle 0]), .reason 9)]
     expect := "load member.script.Counter.count[obj1@1]=Full(5); swap member.script.Counter.count[obj1@1]:4<-Full(5); load member.script.Counter.count[obj1@1]=Full(4) => ok(4) gives []" },
   { file := "body-counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, ref 1 1]
     store := counterRt, script := [replyC 0 [.handle 7], replyC 0 [], replyC 0 []]
-    expect := "task.start.script.Counter.tick(sync0, obj1@1); task.detach(#7, obj1@1); task.release(#7) => ok() gives []" },
+    expect := "task.start.script.Counter.tick(sync(0), obj1@1); task.detach(#7, obj1@1); task.release(#7) => ok() gives []" },
   { file := "body-counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, ref 1 1]
     store := counterRt, script := [replyC 0 [.handle 7], replyC 1 [.fault 2], replyC 0 []]
-    expect := "task.start.script.Counter.tick(sync0, obj1@1); task.detach(#7, obj1@1); task.release(#7) => fault(fault2) gives []" },
+    expect := "task.start.script.Counter.tick(sync(0), obj1@1); task.detach(#7, obj1@1); task.release(#7) => fault(fault2) gives []" },
   { file := "body-counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, ref 1 1]
     store := setSlot counterRt ("rt.depth", []) (.int 1024), script := [reply 0 [.fault 8]]
     expect := "rt.fail.CallDepth(site) => fault(fault8) gives []" },
@@ -967,6 +967,7 @@ private def admissionCases : List AdmissionCase := [
     contract f(Ctx, Empty+A) -> () ctx sync run { ok stop }
     f(ctx: Ctx, x: Empty+A) -> () { return() }" },
   { label := "Gap 8b optional cleanup on direct stop", accept := true, input := CoreE.parse "
+    type Task[R] = class
     type A = class
     request rel(A) take [0] releases { ok() }
     contract g(Ctx) -> () ctx sync run { ok stop }
@@ -1009,6 +1010,7 @@ private def admissionCases : List AdmissionCase := [
   { label := "dupctx duplicate entry parameter",
     expectError := some "f: duplicate parameter variable",
     input := CoreE.parse "
+    type Task[R] = class
     contract f(Ctx, Ctx) -> () ctx sync run { ok stop }
     f(c: Ctx, c: Ctx) -> () { return() }" },
   { label := "bad-vars parameter variable out of range",

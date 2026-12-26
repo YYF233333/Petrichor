@@ -535,7 +535,7 @@ def argsOf (d : DeclId) : M (Option CoreK.TyId) := do
   if least == params.length then return none
   let ts ← params.mapM coreType
   let arms := ((List.range (params.length + 1)).drop least).map fun j => (s!"A{j}", ((ts.take j).map ("", ·)).toArray)
-  let t ← type (.sum arms.toArray false)
+  let t ← type (.sum arms.toArray .value)
   if (← get).sigma.owns t then letsGo t
   return some t
 
@@ -554,7 +554,8 @@ def passes (d : DeclId) : Via → M (List CoreK.TyId × List CoreK.TyId)
 `stop` exit and needs no check for a planned one (§8.2.3 point 5). `delta`: whether it counts as a layer of calls (§4.1.3
 point 2). Only the host enters one that says nothing of it. -/
 def entryOf (c : DeclId) (what : Of) (self : Bool) (delta : Option Bool) (params outputs : List CoreK.TyId) : M CoreK.Contract := do
-  let ctx ← type (.named "Ctx" #[])
+  declare "Task"
+  let ctx ← CoreK.internContext type
   let self ← if self then pure [← receiverOf c] else pure []
   return {
     name := ← symbolOf c what, typeParams := #[], outputs := outputs.toArray, ctxs := [.sync]

@@ -1,3 +1,4 @@
+type Task[R] = class
 type Option[T] = { None(), Some(T) }
 type Result[T, E] = { Ok(T), Err(E) }
 type Script2_4 = (x: float, y: float)

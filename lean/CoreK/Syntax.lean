@@ -24,6 +24,14 @@ structure TypeParam where
   bounds : Array TyId
   deriving Repr, DecidableEq, Inhabited
 
+/-- Only the two built-in protocols may lend a value inside a sum.
+Their identity is independent of constructor spelling and of layout. -/
+inductive SumRole where
+  | value
+  | storage
+  | context
+  deriving Repr, DecidableEq, Hashable, Inhabited
+
 /-- One node of the type system A. Children are ids into the same table.
 
 The named types without a declaration, beside the language's own (`int`,
@@ -41,7 +49,7 @@ The named types without a declaration, beside the language's own (`int`,
   binding, that neither keeps the object alive nor is a borrow, so it may
   cross a wait: the receiver of a task body and of a method value (§5.3.1,
   §4.2.3 point 1). A slot takes it as a locator where it takes a `C`;
-- `Fault`, `Reason`, `Site`, `Ctx`.
+- `Fault`, `Reason`, `Site`.
 
 No value is converted where it is seen at another type, neither by an upcast
 nor in code with type parameters, so one object can be read at both types and
@@ -66,9 +74,8 @@ inductive TyNode where
   where names and types agree in order. -/
   | record (fields : Array (String × TyId))
   /-- `{ Tag1(...), Tag2(x: A, ...) }`. A payload position has its field's
-  name, `""` where the declaration gives none. Only a storage result may
-  carry a loan inside a sum. The flag marks that contract, not a layout. -/
-  | sum (arms : Array (String × Array (String × TyId))) (storage : Bool)
+  name, `""` where the declaration gives none. -/
+  | sum (arms : Array (String × Array (String × TyId))) (role : SumRole)
   /-- `func(A, B =, ...C) -> R`: a function value with signature. The last
   `opt` of `params` may be left out, `rest` is the element type of a variadic
   tail, `res` is `()` for `void`. An `async func` with completion type `R` has
@@ -83,13 +90,25 @@ inductive TyNode where
 /-- The storage protocol of §8.2.2. A sum with the same names in source
 does not thereby acquire permission to contain a borrow. -/
 def TyNode.stored (a : TyId) : TyNode :=
-  .sum #[("Empty", #[]), ("Full", #[("", a)])] true
+  .sum #[("Empty", #[]), ("Full", #[("", a)])] .storage
 
 def TyNode.stored? (t : TyNode) : Option TyId := do
-  let .sum arms true := t | none
+  let .sum arms .storage := t | none
   let (_, fs) ← arms[1]?
   let (_, a) ← fs[0]?
   if t == .stored a then return a else none
+
+/-- The execution context (§8.2.3). Only the run-time boundary makes
+one. Its second arm lends the task, never a holding on it. -/
+def TyNode.context (serial taskRef : TyId) : TyNode :=
+  .sum #[("sync", #[("", serial)]), ("run", #[("", taskRef)])] .context
+
+/-- Both the compiler and the text reader intern the two payloads first. -/
+def internContext {m : Type → Type} [Monad m] (put : TyNode → m TyId) : m TyId := do
+  let serial ← put (.named "int" #[])
+  let task ← put (.named "Task" #[])
+  let taskRef ← put (.borrow task)
+  put (.context serial taskRef)
 
 inductive Lit where
   | int (v : Int64)

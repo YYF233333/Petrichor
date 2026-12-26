@@ -49,13 +49,17 @@ def norm : Nat → TyId → T
   | 0, t => .id t
   | k + 1, t =>
     match p.types[t.toNat]? with
-    | some (.sum arms true) => .empty (norm k ((TyNode.sum arms true).stored?.getD noRef))
+    | some (.sum arms .storage) => .empty (norm k ((TyNode.sum arms .storage).stored?.getD noRef))
     | some (.borrow a) => .ref (norm k a)
     | _ => .id t
 
 def ty (t : TyId) : T := norm p 4 t
 
 def named (n : String) (args : Array TyId := #[]) : T := .id (p.tyIdOf (.named n args))
+
+def isContext : T → Bool
+  | .id t => p.kindOf t == .ctx
+  | _ => false
 
 def declOf (n : String) : Option TypeDecl := p.typeDecls.find? (·.name == n)
 
@@ -82,7 +86,7 @@ def tags (t : TyId) : Option (List (String × List (String × TyId))) :=
     | some (.data _ ps body) =>
       let put (xs : Array (String × TyId)) := xs.toList.map fun (x, a) => (x, inst p (ps.toList.zip as.toList) 6 a)
       match p.types[body.toNat]? with
-      | some (.sum arms false) => some (arms.toList.map fun (tag, xs) => (tag, put xs))
+      | some (.sum arms .value) => some (arms.toList.map fun (tag, xs) => (tag, put xs))
       | some (.record xs) => some [("fields", put xs)]
       | some (.tuple xs) => some [("fields", put (xs.map (("", ·))))]
       | _ => none
@@ -90,7 +94,7 @@ def tags (t : TyId) : Option (List (String × List (String × TyId))) :=
     | some (.enum _ false cases) =>
       some ((cases.toList.filter fun (tag, n) => (cases.find? (·.2 == n)).any (·.1 == tag)).map fun (tag, _) => (tag, []))
     | _ => none
-  | some (.sum arms false) => some (arms.toList.map fun (tag, xs) => (tag, xs.toList))
+  | some (.sum arms .value) => some (arms.toList.map fun (tag, xs) => (tag, xs.toList))
   | some (.record xs) => some [("fields", xs.toList)]
   | some (.tuple xs) => some [("fields", (xs.toList.zipIdx).map fun (a, i) => (s!"_{i}", a))]
   | _ => none
@@ -349,7 +353,7 @@ def exits (s : Sig) (what : String) : M Unit := do
   | none => need (!s.stops || (cx.contract.ctxs == [.run] && cx.contract.exits.any (·.kind == .stop))) s!"{what}: a stop where none can be"
   | some ctxs =>
     need (cx.contract.ctxs.all ctxs.contains) s!"{what}: a call in a context that the entry does not accept"
-    let gets := s.args.any fun w => match w with | .take t | .lend t => t == named cx.p "Ctx" | _ => false
+    let gets := s.args.any fun w => match w with | .take t | .lend t => isContext cx.p t | _ => false
     need (!s.stops || !mayRun || (cx.contract.exits.any (·.kind == .stop) && (gets || cx.contract.ctxs == [.run])))
       s!"{what}: a stop where none can be"
 
@@ -455,7 +459,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       let tail := if j == n then rest.toList.map fun w => ("", cx.p.tyIdOf (.named "Seg" #[w])) else []
       (s!"A{j}", ((ps.toList.take j).map (("", ·)) ++ tail).toArray)
     let ways := if opt == 0 && rest.isNone then ps.toList.map fun t => Way.take (cx.t t)
-      else [.take (.id (cx.p.tyIdOf (.sum arms.toArray false)))]
+      else [.take (.id (cx.p.tyIdOf (.sum arms.toArray .value)))]
     need (ways.length == args.length) s!"{what}: another number of arguments"
     need (vs.all fun v => !(v.lender matches .slot _)) s!"{what}: runs others while a slot only lends it an operand"
     let holds ← operands cx.p h what (ways.zip args)
@@ -472,7 +476,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       | _ => false
     cx.exits (if sure then { s with checks := [] } else s) what
     need (!s.yields || vs.all fun v => !(v.lender matches .slot _)) s!"{what}: runs others while a slot only lends it an operand"
-    need ((s.args.zip vs).all fun (_, v) => s.enters.isNone || v.ty != named cx.p "Ctx" || v.run)
+    need ((s.args.zip vs).all fun (_, v) => s.enters.isNone || !isContext cx.p v.ty || v.run)
       s!"{what}: a call with another context than the run's"
     match o with
     | .full _ | .swapIn _ => need (vs.all cx.lasts) s!"{what}: keeps an unowned reference"
@@ -745,7 +749,7 @@ def entry (p : Program) (own : TyId → Bool) (entries : Array String) (e : EEnt
     let (ins, held) ← e.params.foldlM (init := (([] : List V), ([] : List (Nat × Hold)))) fun (vs, holds) (_, t) => do
       let (v, holds) ← cx.make { holds } (cx.t t)
       return (vs ++ [v], holds)
-    let ctx := ins.findIdx? (·.ty == named p "Ctx")
+    let ctx := ins.findIdx? (isContext p ·.ty)
     let ins := ins.zipIdx.map fun (v, i) => { v with run := ctx == some i }
     -- It looks for a stop that was planned before it goes on (§8.2.3 point 5).
     need (ctx.isNone || !c.ctxs.contains .run || (p.storageId? "rt.task_plan" #[]).isNone || c.exits.any (·.kind == .stop))

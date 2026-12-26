@@ -47,8 +47,8 @@ TEST_CASE("Runs under a scripted host have the events and exits of Lean's semant
 // may do either; its run then ends stuck, as Lean's semantics does
 // (CoreK.Stuck.noArm), rather than going on in another state.
 TEST_CASE("A stop without a stop arm or a park in sync(i) leaves the run stuck") {
-	const char *runs = "case core-k/check/reject/sigma.ctx.nested.k main Full(run0) reason0\nexit stuck\n\n"
-					   "case core-k/check/reject/sigma.ctx.nested.k main Full(sync0) reason0\nexit ok() gives []\n\n"
+	const char *runs = "case core-k/check/reject/sigma.ctx.nested.k main Full(run(#0)) reason0\nexit stuck\n\n"
+					   "case core-k/check/reject/sigma.ctx.nested.k main Full(sync(0)) reason0\nexit ok() gives []\n\n"
 					   "case exec/k/stuck/sync-park.k f ticket3\nexit stuck\n";
 	std::vector<exec::ScriptCase> cases;
 	std::string error;

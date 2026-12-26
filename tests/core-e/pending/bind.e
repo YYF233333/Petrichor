@@ -1,3 +1,4 @@
+type Task[R] = class
 type Object = class
 storage rt.depth(): int ro
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }

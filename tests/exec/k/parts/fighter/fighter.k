@@ -1,6 +1,7 @@
 home "res://fighter.pet" script.Fighter
 unit "engine" at "0" [Object]
-unit "library" at "0" [Option]
+unit "library" at "0" [Task, Option]
+type Task[R] = class
 type Option[T] = { None(), Some(T) }
 type Object = class
 type script.Fighter = class extends Object bound

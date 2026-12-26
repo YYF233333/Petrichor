@@ -1,3 +1,4 @@
+type Task[R] = class
 type script.A.Dir = enum { NONE = 0, UP = 1, NORTH = 1, DOWN = 2 }
 prim enum.int[script.A.Dir](script.A.Dir) -> int
 request enum.of[script.A.Dir](int) { done(script.A.Dir) failed(Fault) fault }

@@ -1,3 +1,4 @@
+type Task[R] = class
 type Object = class
 type Node = class extends Object
 type script.A.Enemy = class extends Node bound

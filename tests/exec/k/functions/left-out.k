@@ -1,3 +1,4 @@
+type Task[R] = class
 contract call(Ctx, func(int, int =) -> int, int) -> (int) { ok fault stop }
 
 call(Ctx, func(int, int =) -> int, int) -> (int) {

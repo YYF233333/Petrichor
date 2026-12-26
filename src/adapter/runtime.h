@@ -34,12 +34,18 @@ enum StopReason : uint64_t {
 struct Crossing;
 struct PetInstance;
 
-// A Ctx as its two slots: sync(i) is { i, 0 }, run(t) { t, 1 } with t the
-// address of the task's record.
+struct TaskRecord;
+
+// Identity at the host boundary. Core-K lays out the two arms of Ctx.
 struct Ctx {
-	exec::Slot n = 0;
-	exec::Slot run = 0;
-	bool operator==(const Ctx &p_other) const { return n == p_other.n && run == p_other.run; }
+	k::ExecCtx kind = k::ExecCtx::SYNC;
+	exec::Slot payload = 0;
+
+	static Ctx sync(exec::Slot p_serial) { return { k::ExecCtx::SYNC, p_serial }; }
+	static Ctx running(TaskRecord &p_task) { return { k::ExecCtx::RUN, exec::Slot(uintptr_t(&p_task)) }; }
+	static Ctx read(const exec::TypeRecord &p_type, const exec::Slot *p_slots);
+	void write(const exec::TypeRecord &p_type, exec::Slot *r_slots) const;
+	bool operator==(const Ctx &p_other) const { return kind == p_other.kind && payload == p_other.payload; }
 };
 
 // A task body (spec §5.3.1): it belongs to the thread that starts it, sleeps
@@ -157,6 +163,10 @@ private:
 		bool method; // The second argument is the receiver.
 		uint32_t started;
 		uint32_t failed;
+
+		exec::Slot binding(const exec::Slot *p_args) const {
+			return method ? p_args[entry.info().params.front()->width + 1] : 0;
+		}
 	};
 	struct Wait {
 		uint32_t generation = 0;

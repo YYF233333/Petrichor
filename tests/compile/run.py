@@ -133,7 +133,7 @@ class Ran:
         def answered(given):
             return lines + [f"reply 0 {given} ; " + " ".join(store())]
 
-        lines = [f"case 0.txt {CLASS}.{function} sync0 {SELF} {' '.join(str(a) for a in args)}", *(f"store {slot}" for slot in store())]
+        lines = [f"case 0.txt {CLASS}.{function} sync(0) {SELF} {' '.join(str(a) for a in args)}", *(f"store {slot}" for slot in store())]
         self.trace, end = goes(lines)
         while True:
             members.update(re.findall(rf"swap member\.{re.escape(CLASS)}\.(\w+)\[{re.escape(SELF)}\]:(.+?)<-", self.trace))

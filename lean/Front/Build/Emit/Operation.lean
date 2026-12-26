@@ -75,7 +75,7 @@ def operandsOf (of : CoreK.TyId → M CoreK.TyId) (params : List CoreK.TyId) : M
   let mut wants := #[]
   for p in params do
     match library.types[p.toNat]? with
-    | some (.named "Ctx" _) => all := all.push .ctx
+    | some (.sum _ .context) => all := all.push .ctx
     | some (.named "Site" _) => all := all.push .site
     | some (.named "Type" args) => match (args : Array CoreK.TyId)[0]? with
       | some t => all := all.push (.type (← of t))

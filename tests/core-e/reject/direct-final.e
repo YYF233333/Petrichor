@@ -1,3 +1,4 @@
+type Task[R] = class
 contract body(Ctx) -> () ctx run final { ok }
 contract start(Ctx) -> () { ok }
 

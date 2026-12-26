@@ -155,6 +155,7 @@ def source (items : List (B Syntax.Item)) (spells : Types.NameId → String := t
 /-- The rows that the programs need, as src/ops/library.e has them but for one: `checkE` refuses
 to load `array.size` where the row names no error for an empty slot, and library.e names none. -/
 def rows : String := "
+type Task[R] = class
 type Object = class
 type RefCounted = class extends Object
 type script.A.Item = class extends RefCounted bound

@@ -28,6 +28,7 @@ structure SigmaRows (p : Program) : Prop where
   pending : p.pending = none
   sizes : ∀ t ∈ p.tableSizes, t.2 < noRef.toNat
   keys : checkKeys p = .ok ()
+  context : checkContext p = .ok ()
   types : checkTypes p = .ok ()
   classes : checkClasses p = .ok ()
   storages : checkStorages p = .ok ()
@@ -41,8 +42,8 @@ structure SigmaRows (p : Program) : Prop where
 
 theorem sigma_rows (h : checkSigma p = .ok ()) : SigmaRows p := by
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨pending, sizes, keys, -, types, classes, storages, prims, requests, calls, contracts, marks, -, above, dispatch⟩ := h
-  exact ⟨by simpa using pending, by simpa [Program.oversized] using sizes, keys, types, classes, storages, prims, requests,
+  obtain ⟨pending, sizes, keys, context, types, classes, storages, prims, requests, calls, contracts, marks, -, above, dispatch⟩ := h
+  exact ⟨by simpa using pending, by simpa [Program.oversized] using sizes, keys, context, types, classes, storages, prims, requests,
     of_decide_eq_true (Bool.and_eq_true_iff.mp calls).1, contracts, marks, above, dispatch⟩
 
 structure SigmaFacts (p : Program) : Prop where
@@ -178,9 +179,9 @@ theorem contract_named (hk : checkKeys p = .ok ()) {i : Nat} {c : Contract} (h :
   simpa using this
 
 theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
-  obtain ⟨-, sizes, hkeys, hparts, hclasses, hs, hq, hr, -, hc, -, habove, hdisp⟩ := sigma_rows h
-  simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨-, -, -, hctx, -⟩ := h
+  obtain ⟨-, sizes, hkeys, hcontext, hparts, hclasses, hs, hq, hr, -, hc, -, habove, hdisp⟩ := sigma_rows h
+  simp only [checkContext, Except.bind_unit_ok, req_ok] at hcontext
+  obtain ⟨hctx, -⟩ := hcontext
   simp only [checkContracts, Except.bind_unit_ok] at hc
   simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem, List.all_eq_true,
     bne_iff_ne] at hctx

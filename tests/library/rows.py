@@ -151,7 +151,7 @@ class Program:
         order = {"prim": 0, "storage": 1, "request": 2, "contract": 3}
         lines = sorted(self.lines.values(), key=lambda l: order[l.split()[0]])
         first = [l for l in lines if not l.startswith("contract")]
-        head = [*types, "type Option[T] = { None(), Some(T) }", f"type {CLASS} = class extends RefCounted bound", f"type {MODE} = enum {{ ON = 1, OFF = 2 }}"]
+        head = [*types, "type Task[R] = class", "type Option[T] = { None(), Some(T) }", f"type {CLASS} = class extends RefCounted bound", f"type {MODE} = enum {{ ON = 1, OFF = 2 }}"]
         return "\n".join(head + first + [l for l in lines if l.startswith("contract")]) + "\n\n" + "\n".join(self.bodies)
 
 

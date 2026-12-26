@@ -1,3 +1,4 @@
+type Task[R] = class
 storage keep(int): Ctx
 contract f(Ctx) -> (Ctx) { ok }
 

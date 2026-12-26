@@ -1,3 +1,4 @@
+type Task[R] = class
 type script.Rec = class bound
 storage rt.depth(): int ro
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }

@@ -56,7 +56,7 @@ Object *object(Slot p_id) {
 
 TaskRecord *running_task() {
 	const Ctx &ctx = current_ctx();
-	return ctx.run ? reinterpret_cast<TaskRecord *>(uintptr_t(ctx.n)) : nullptr;
+	return ctx.kind == k::ExecCtx::RUN ? reinterpret_cast<TaskRecord *>(uintptr_t(ctx.payload)) : nullptr;
 }
 
 // The context while a run goes on, and the one before it after.
@@ -141,6 +141,17 @@ std::string outcome_text(const exec::EntryInfo &p_entry, const exec::Outcome &p_
 }
 
 } // namespace
+
+Ctx Ctx::read(const exec::TypeRecord &p_type, const Slot *p_slots) {
+	const exec::Case &arm = p_type.case_of(p_slots);
+	return { k::ExecCtx(arm.value), p_slots[arm.parts.front().offset] };
+}
+
+void Ctx::write(const exec::TypeRecord &p_type, Slot *r_slots) const {
+	const exec::Case &arm = p_type.cases[size_t(kind)];
+	r_slots[arm.parts.front().offset] = payload;
+	p_type.mark(arm, r_slots);
+}
 
 Ctx &current_ctx() {
 	thread_local Ctx ctx;
@@ -409,7 +420,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		}
 		const exec::EntryRef entry = p_image.find(body);
 		const k::Contract *c = entry ? entry.info().contract : nullptr;
-		if (!c || !c->final || c->ctxs.size() != 1 || c->ctxs[0] != k::ExecCtx::RUN || r.params != c->inputs || r.params.size() < 2) {
+		if (!c || !c->final || c->ctxs.size() != 1 || c->ctxs[0] != k::ExecCtx::RUN || r.params != c->inputs || r.params.size() < 2 || !p_image.record(r.params.front()).is_context()) {
 			r_error = "it starts no task body of the program on its receiver";
 			return false;
 		}
@@ -619,7 +630,7 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 	}
 	exec::Outcome out;
 	{
-		const Entered in({ Slot(uintptr_t(task.get())), 1 });
+		const Entered in(Ctx::running(*task));
 		out = task->task->resume(thread, value.data());
 	}
 	settle(task, std::move(out));
@@ -674,7 +685,7 @@ void Runtime::stop(TaskRecord &p_task, uint64_t p_reason) {
 	const std::shared_ptr<TaskRecord> task = find(&p_task);
 	exec::Outcome out;
 	{
-		const Entered in({ Slot(uintptr_t(&p_task)), 1 });
+		const Entered in(Ctx::running(p_task));
 		out = p_task.task->stop(exec::this_thread(), p_reason);
 	}
 	settle(task, std::move(out));
@@ -708,11 +719,12 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	std::shared_ptr<TaskRecord> task = std::make_shared<TaskRecord>();
 	task->thread = std::this_thread::get_id();
 	task->entry = p_site.entry.info().name;
-	task->owner = { p_args[0], p_args[1] };
-	task->receiver = p_site.method ? p_args[3] : 0;
+	const exec::TypeRecord &layout = *p_site.entry.info().params.front();
+	task->owner = Ctx::read(layout, p_args);
+	task->receiver = p_site.binding(p_args);
 	std::vector<Slot> args(p_args, p_args + p_site.width);
-	args[0] = Slot(uintptr_t(task.get()));
-	args[1] = 1;
+	const Ctx ctx = Ctx::running(*task);
+	ctx.write(layout, args.data());
 	task->task = exec::Task::make(p_site.entry.image->hold(), p_site.entry.entry, args.data());
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -720,7 +732,7 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	}
 	exec::Outcome out;
 	{
-		const Entered in({ args[0], 1 });
+		const Entered in(ctx);
 		out = task->task->start(p_thread);
 	}
 	settle(task, std::move(out));
@@ -732,7 +744,7 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 // back; a fault on the way ends the task, not the asker.
 uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
 	const StartSite &site = *static_cast<const StartSite *>(p_context);
-	const char *fault = p_thread.depth >= MAX_DEPTH ? "CallDepth" : (site.method && !PetInstance::bound(p_args[3]) ? "BindingTerminated" : nullptr);
+	const char *fault = p_thread.depth >= MAX_DEPTH ? "CallDepth" : (site.method && !PetInstance::bound(site.binding(p_args)) ? "BindingTerminated" : nullptr);
 	if (fault) {
 		r_payload[0] = make_fault(fault);
 		return site.failed;
@@ -774,7 +786,7 @@ Taken Runtime::taken(exec::EntryRef p_entry, bool p_on_object) {
 	all.least = all.most = info.params.size() - all.before;
 	// The loader has seen that such a sum is Args[G] (exec/domain.cpp, takes_arguments).
 	const auto *args = all.most == 1 ? p_entry.image->program().types[info.contract->inputs[all.before]].if_is<k::TyNode::Sum>() : nullptr;
-	if (args && !args->storage) {
+	if (args && args->role == k::SumRole::VALUE) {
 		all.together = info.params[all.before];
 		all.least = all.together->cases.front().parts.size();
 		all.most = all.together->cases.back().parts.size();
@@ -793,7 +805,9 @@ bool arguments(const Taken &p_taken, const std::optional<exec::BindingRef> &p_se
 		r_error.expected = int32_t(count < p_taken.least ? p_taken.least : p_taken.most);
 		return false;
 	}
-	r_slots = { p_ctx.n, p_ctx.run };
+	const exec::TypeRecord &layout = *p_taken.entry->params.front();
+	r_slots.resize(layout.width);
+	p_ctx.write(layout, r_slots.data());
 	// Where the values begin that the entry gets with a hold of its own, and lets
 	// go: the receiver, unless the entry only borrows it, and the arguments.
 	std::vector<std::pair<size_t, const exec::TypeRecord *>> given;
@@ -854,12 +868,14 @@ std::string error_text(Slot p_fault, const exec::Raised &p_at) {
 
 Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why) {
 	const std::shared_ptr<const exec::Image> keep = p_entry.image->hold();
-	const Ctx ctx{ next_sync++, 0 };
-	const Slot args[2] = { ctx.n, ctx.run };
+	const Ctx ctx = Ctx::sync(next_sync++);
+	const exec::TypeRecord &layout = *p_entry.info().params.front();
+	std::vector<Slot> args(layout.width);
+	ctx.write(layout, args.data());
 	exec::Outcome out;
 	{
 		const Entered in(ctx);
-		out = exec::run_sync(p_thread, *p_entry.image, p_entry.entry, args);
+		out = exec::run_sync(p_thread, *p_entry.image, p_entry.entry, args.data());
 	}
 	finish(*p_entry.image, out);
 	if (out.status == exec::Outcome::STUCK) {
@@ -896,7 +912,7 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	if (p_self) {
 		self = exec::BindingRef{ p_self->id, p_self->binding };
 	}
-	const Ctx ctx{ next_sync++, 0 };
+	const Ctx ctx = Ctx::sync(next_sync++);
 	std::vector<Slot> slots;
 	bool is_dying = false;
 	if (!arguments(taken(p_entry, p_self != nullptr), self, ctx, p_args, p_count, slots, is_dying, r_error)) {

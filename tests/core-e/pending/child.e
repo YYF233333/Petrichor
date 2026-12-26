@@ -1,5 +1,6 @@
 unit "engine" at "4.8" [Object, Node]
 unit "res://parent.pet" at "0" [script.Parent, script.Parent.func.hurt, script.Parent.self.hurt, member.script.Parent.hp, rt.binding_live.script.Parent]
+type Task[R] = class
 type Object = class
 type Node = class extends Object
 type script.Parent = class extends Node bound

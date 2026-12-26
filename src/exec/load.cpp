@@ -81,6 +81,7 @@ public:
 	LoadError &error;
 	const Program &p;
 	std::vector<Layout> layouts;
+	const TypeRecord *context = nullptr;
 	std::unordered_map<std::string, uint32_t> site_index;
 	std::map<std::pair<Lit::Kind, Str>, Slot> texts;
 	std::vector<bool> storage_used, request_used;
@@ -178,8 +179,8 @@ public:
 				return Scalar::BOOL;
 			case ValueKind::FLOAT:
 				return Scalar::FLOAT;
-			case ValueKind::CTX:
-				return Scalar::CTX;
+			case ValueKind::SUM:
+				return image.record(p_type).is_context() ? Scalar::CTX : Scalar::NONE;
 			default:
 				return Scalar::NONE;
 		}
@@ -271,10 +272,12 @@ public:
 			case ValueKind::TUPLE:
 				return op == "make" ? &f.cases[0] : nullptr;
 			case ValueKind::BOOL:
-			case ValueKind::CTX:
 				return nullptr;
 			case ValueKind::SUM:
-				if (const auto *sum = p.types[x.ty].if_is<TyNode::Sum>(); sum && sum->storage) {
+				if (f.is_context()) {
+					return nullptr;
+				}
+				if (f.role == SumRole::STORAGE) {
 					return f.find(op);
 				}
 				[[fallthrough]];
@@ -992,7 +995,7 @@ public:
 				}
 				const TyId result = l.type[dst];
 				const auto *sum = p.types[result].if_is<TyNode::Sum>();
-				if (!sum || !sum->storage || image.record(result).cases[1].parts[0].width != content) {
+				if (!sum || sum->role != SumRole::STORAGE || image.record(result).cases[1].parts[0].width != content) {
 					return fail(LoadError::MALFORMED, s(e.name) + ": load or swap needs a storage result of the content width");
 				}
 				std::vector<uint32_t> ops;
@@ -1095,7 +1098,7 @@ public:
 			if (p_slots.size() != 1 || p_kinds[0] != Scalar::CTX || p_result != Scalar::BOOL) {
 				return fail(LoadError::MALFORMED, s(e.name) + ": isRun takes a Ctx and gives a bool");
 			}
-			emit({ OP_MOVE, p_dst, p_slots[0] + width::TASK, 1 });
+			emit({ OP_MOVE, p_dst, p_slots[0] + context->tag, 1 });
 			return true;
 		}
 		const PrimInfo *prim = nullptr;
@@ -1209,7 +1212,7 @@ public:
 					const Atom a = arg.kind() == CArg::VAR ? Atom{ Atom::Var{ arg.as<CArg::Var>().x } } : Atom{ Atom::Lit{ arg.as<CArg::Lit>().l } };
 					uint32_t slot, w;
 					const Scalar kind = atom_scalar(l, a);
-					if (!atom(e, p_entry, a, slot, w) || (!hosts && !expect(e, w, kind == Scalar::CTX ? width::CTX : 1, "an operand of a check"))) {
+					if (!atom(e, p_entry, a, slot, w) || (!hosts && !expect(e, w, kind == Scalar::CTX ? context->width : 1, "an operand of a check"))) {
 						return false;
 					}
 					loaded.add(slot, w, kind);
@@ -1508,7 +1511,10 @@ public:
 		if (f->opt || f->rest) {
 			return fail(LoadError::UNSUPPORTED, line + ": a function with parameters that can be left out");
 		}
-		std::vector<uint32_t> widths{ width::CTX };
+		if (contract->inputs.empty() || !image.record(contract->inputs[0]).is_context()) {
+			return fail(LoadError::MALFORMED, line + ": the function takes its context first");
+		}
+		std::vector<uint32_t> widths{ context->width };
 		std::vector<const TypeRecord *> &bound = site.bound;
 		for (TyId t : r.params) {
 			widths.push_back(image.width(t));
@@ -1559,7 +1565,10 @@ public:
 		if (f->opt || f->rest) {
 			return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call through a value of " + image.type_text(l.type[fn]) + ", which has parameters that can be left out");
 		}
-		std::vector<uint32_t> widths{ width::CTX }, ops;
+		if (c.args.empty() || !image.record(atom_type(l, c.args[0])).is_context()) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": the call takes a context first");
+		}
+		std::vector<uint32_t> widths{ context->width }, ops;
 		for (TyId t : f->params) {
 			widths.push_back(image.width(t));
 		}
@@ -1608,6 +1617,12 @@ public:
 		std::string foreign;
 		if (!sigma_known()) {
 			return false;
+		}
+		for (const Form &f : image.forms) {
+			if (f.record && f.record->is_context()) {
+				context = f.record;
+				break;
+			}
 		}
 		if (!host.check_sigma(image, foreign)) {
 			return fail(LoadError::UNBOUND, foreign);

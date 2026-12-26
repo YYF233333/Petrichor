@@ -1,3 +1,4 @@
+type Task[R] = class
 type Object = class
 storage array.size[int](Array[int]): int ro shared
 storage rt.depth(): int ro

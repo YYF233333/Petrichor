@@ -1,3 +1,4 @@
+type Task[R] = class
 type Option[T] = { None(), Some(T) }
 type Object = class
 type RefCounted = class extends Object

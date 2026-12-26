@@ -46,7 +46,8 @@ def maker (name text : String) (owners : List (String × String)) : Link.Maker w
 
 /-! ## The files -/
 
-def rows : String := "type Object = class
+def rows : String := "type Task[R] = class
+type Object = class
 type Node = class extends Object
 type script.Fighter = class extends Node bound
 decl script.Fighter concrete at \"f1\"
@@ -107,10 +108,12 @@ def fighterNames : List (String × String) := ["script.Fighter", "member.script.
   "script.Fighter.func._ready", "script.Fighter.func.gone"].map (·, "res://fighter.pet")
 def armoredNames : List (String × String) := ["script.Armored", "script.Armored.func.hurt", "script.Armored.class.attach"].map (·, "res://armored.pet")
 
-def fighterBy (left : String) : Link.Maker := maker "Fighter" (fighterText left) (outside ++ fighterNames)
+def borrowed : List (String × String) := ("Task", "library") :: outside
+
+def fighterBy (left : String) : Link.Maker := maker "Fighter" (fighterText left) (borrowed ++ fighterNames)
 def fighter : Link.Maker := fighterBy "op[subInt](op[load member.script.Fighter.hp](self) @hurt#func_5, n) @hurt#func_5"
 def armoredBy (calls := "script.Fighter.func.hurt") (half := "op[divInt](n, 2) @hurt#func_6_0") (before := "")
-    (owners := outside ++ fighterNames ++ armoredNames) : Link.Maker :=
+    (owners := borrowed ++ fighterNames ++ armoredNames) : Link.Maker :=
   maker "Armored" (before ++ armoredText calls half) owners
 def armored : Link.Maker := armoredBy
 /-- An abstract class without a method: a file without an entry. -/
@@ -153,7 +156,7 @@ def outcome (makers : List Link.Maker) : String := String.join <| (link makers).
 #guard outcome [{ fighter with run := fun _ => throw { at_ := none, text := "" } }, armored, lonely] == "srd"
 #guard outcome [armored, lonely] == "rd"
 #guard outcome [fighter, armoredBy (half := "true"), lonely] == "dsd"
-#guard outcome [fighter, armoredBy (owners := outside ++ armoredNames), lonely] == "dsd"
+#guard outcome [fighter, armoredBy (owners := borrowed ++ armoredNames), lonely] == "dsd"
 #guard outcome [fighter, armoredBy (calls := "script.Fighter.func.gone")
   (before := "contract script.Fighter.func.gone(Ctx, script.Fighter, int) -> () ctx sync delta 1 { ok fault }\n"), lonely] == "dsd"
 #guard outcome [fighter, { armored with fits := fun _ => .error "" }, lonely] == "dsd"
@@ -250,7 +253,8 @@ def familyText (inside : String) : String :=
   let entries := [entry "Base" "func.m" "delta 1" "values()", entry "Base" "func.n" "delta 1" "values()", entry "Grand" "func.m" "delta 1" "values()",
     entry "Sub" "as.I.self.m" "delta 0" s!"op[direct {inside}](ctx, op[view script.Base](self) @ℓ) @ℓ"] ++
     ["Base", "Sub", "Grand"].map (entry · "class.attach" "final" "values()")
-  "type Object = class
+  "type Task[R] = class
+type Object = class
 type Node = class extends Object
 type script.Base = class extends Node bound
 type script.I = interface
@@ -332,7 +336,8 @@ impl script.{c}: class.attach = script.{c}.class.attach\n"
   let own (c : String) := s!"\nscript.{c}.func.s(ctx: Ctx) -> () \{ values() }
 \nscript.{c}.class.attach(ctx: Ctx, self: script.{c}) -> () \{ values() }\n"
   let right (c : String) := s!"seq({sets c}, {calls c})"
-  "type Object = class
+  "type Task[R] = class
+type Object = class
 type Node = class extends Object
 type script.Base = class extends Node bound
 type script.Sub = class extends script.Base bound

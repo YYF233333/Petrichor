@@ -1,3 +1,4 @@
+type Task[R] = class
 request halt() { done() quit(Reason) stop }
 contract helper(Ctx) -> () { ok stop }
 contract host(Ctx) -> () ctx sync final { ok }

@@ -190,6 +190,7 @@ theorem call : fits (lowerE program) [pair] [] = true := by
 /-! ## A call through a slot
 
 ```
+type Task[R] = class
 type A = class bound
 storage rt.binding_live.A(A): bool ro shared empty BindingTerminated
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -209,7 +210,7 @@ namespace Slot
 def contract (name : String) : Contract :=
   { name
     typeParams := #[]
-    inputs := #[0, 1]
+    inputs := #[8, 1]
     outputs := #[2]
     ctxs := [.sync]
     delta := some false
@@ -217,9 +218,9 @@ def contract (name : String) : Contract :=
     exits := #[{ kind := .ok }, { kind := .fault }] }
 
 def sigma : Program :=
-  { types := #[.named "Ctx" #[], .named "A" #[], .named "int" #[], .named "bool" #[], .named "Fault" #[],
-      .named "Reason" #[], .named "Site" #[]]
-    typeDecls := #[.cls "A" none #[] true #[] #[]]
+  { types := #[.named "Task" #[], .named "A" #[], .named "int" #[], .named "bool" #[], .named "Fault" #[],
+      .named "Reason" #[], .named "Site" #[], .borrow 0, .context 2 7]
+    typeDecls := #[.cls "Task" none #["R"] false #[] #[], .cls "A" none #[] true #[] #[]]
     storages := #[{ name := "rt.binding_live.A", locators := #[1], content := 3, access := .read, shared := true
                     empty := some "BindingTerminated" }]
     requests := #[{ name := "rt.fail.BindingTerminated", params := #[6], take := #[], borrows := #[], yields := false
@@ -235,10 +236,10 @@ def sigma : Program :=
 def program : EProgram :=
   { sigma
     entries := #[
-      { name := "f", params := [(0, 0), (1, 1)], outputs := [2]
+      { name := "f", params := [(0, 8), (1, 1)], outputs := [2]
         body := .ret [.op (.via 1) [.atom (.var 0), .atom (.var 1)] .none]
         vars := #["ctx", "a"], labels := #[] },
-      { name := "A.get", params := [(0, 0), (1, 1)], outputs := [2]
+      { name := "A.get", params := [(0, 8), (1, 1)], outputs := [2]
         body := .ret [.atom (.lit (.int 5))]
         vars := #["ctx", "self"], labels := #[] }] }
 

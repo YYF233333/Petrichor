@@ -217,7 +217,6 @@ def builtinKind : String → Option Kind
   | "Fault" => some .fault
   | "Reason" => some .reason
   | "Site" => some .site
-  | "Ctx" => some .ctx
   | "String" => some (.text .string)
   | "StringName" => some (.text .name)
   | "NodePath" => some (.text .path)
@@ -251,7 +250,7 @@ def Program.declKind (p : Program) (n : String) (args : List TyId) : Kind :=
         match p.types[body.toNat]? with
         | some (.record fs) => some (.ofProd (fs.toList.map (ty ·.2)))
         | some (.tuple as) => some (.ofProd (as.toList.map ty))
-        | some (.sum arms false) => some (.sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (ty ·.2))))
+        | some (.sum arms .value) => some (.sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (ty ·.2))))
         | _ => none
       else none).getD .other
 
@@ -270,8 +269,9 @@ def Program.kindOf (p : Program) (t : TyId) : Kind :=
   | some (.named n args) => p.namedKind n args.toList
   | some (.tuple es) => .ofProd es.toList
   | some (.record fs) => .ofProd (fs.toList.map (·.2))
-  | some (.sum arms true) => .opt ((TyNode.sum arms true).stored?.getD noRef)
-  | some (.sum arms false) => .sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (·.2)))
+  | some (.sum _ .context) => .ctx
+  | some (.sum arms .storage) => .opt ((TyNode.sum arms .storage).stored?.getD noRef)
+  | some (.sum arms .value) => .sum (arms.toList.map fun (tag, fs) => (tag, fs.toList.map (·.2)))
   | some (.func ..) => .handle
   | some (.borrow a) => .ref a
   | _ => .other
@@ -1852,18 +1852,36 @@ def checkOthers (p : Program) : CheckM Unit := do
     req (p.typeDecls.any (·.name == i.owner) && (p.contractOf i.entry).isSome) { entry := i.owner } .sigma "impl"
       fun _ => s!"{i.key}: no type of that name, or no contract of the entry"
 
-/-- Σ tables the subset reads. -/
-def checkSigma (p : Program) : CheckM Unit := do
-  req p.pending.isNone {} .subset "pending" fun _ => s!"{p.pending.getD ""}: not implemented yet"
-  req (p.oversized noRef.toNat).isNone {} .sigma "size"
-    fun _ => s!"{(p.oversized noRef.toNat).getD ""} has more rows than a 32-bit word numbers"
-  checkKeys p
+/-- Only the context of the current execution may be used as `Ctx`
+(§8.2.3 point 5). It is not a type argument, even on a row with no
+explicit type application in its operands or results. -/
+def checkContext (p : Program) : CheckM Unit := do
   -- A run's `Ctx` values all come through entry inputs, so each is the run's
   -- context (§8.2.3 point 5): `Ctx` is no part of another type (so no value
   -- holds one inside it, and no resume gives one), and no slot or reply gives one.
   req (p.types.all (·.parts.all (p.kindOf · != .ctx)) && p.storages.all (p.kindOf ·.content != .ctx) &&
       p.requests.all (·.replies.all (·.payload.all (p.kindOf · != .ctx))))
     {} .sigma "ctx" fun _ => "Ctx is part of another type, or a slot or a reply gives one"
+  let allowed (ts : Array TyId) := ts.all (p.kindOf · != .ctx)
+  req (p.prims.all (allowed ·.targs) && p.storages.all (allowed ·.targs) &&
+      p.requests.all (allowed ·.targs) && p.insts.all (allowed ·.targs))
+    {} .sigma "ctx" fun _ => "Ctx is a type argument of a row"
+  let task := p.tyIdOf (.named "Task" #[])
+  -- The checker grants special control-flow facts to just this sum.
+  -- A declaration with the same arm names has the ordinary value role.
+  let serial := p.tyIdOf (.named "int" #[])
+  let taskRef := p.tyIdOf (.borrow task)
+  req (p.types.all fun t => match t with
+    | .sum _ .context => serial != noRef && task != noRef && taskRef != noRef && t == .context serial taskRef
+    | _ => true) {} .sigma "ctx" fun _ => "Ctx has sync(int) and run(&Task)"
+
+/-- Σ tables the subset reads. -/
+def checkSigma (p : Program) : CheckM Unit := do
+  req p.pending.isNone {} .subset "pending" fun _ => s!"{p.pending.getD ""}: not implemented yet"
+  req (p.oversized noRef.toNat).isNone {} .sigma "size"
+    fun _ => s!"{(p.oversized noRef.toNat).getD ""} has more rows than a 32-bit word numbers"
+  checkKeys p
+  checkContext p
   checkTypes p
   checkClasses p
   checkStorages p

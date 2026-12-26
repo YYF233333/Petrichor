@@ -1,6 +1,8 @@
 home "res://b \"c\".pet" script.A
 unit "engine" at "4.8" [Object, Node]
 unit "res://a \"b\".pet" at "0" []
+unit "library" at "0" [Task]
+type Task[R] = class
 type Object = class
 type Node = class extends Object
 type Hit = interface

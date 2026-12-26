@@ -18,7 +18,6 @@ Ticket      1      index into the thread's ticket table, generation in the high 
 Task        1      address of the run time's task record
 func        1      the address of a function (exec/function.h)
 Type        1      the address of the type's record (exec/type_record.h)
-Ctx         2      the sync(i) scope's serial or the task's address, then 0 for sync(i), 1 for run(t)
 # A value is read at every type that its own goes up to (spec §2.6.2 point 3)
 # from the same slots, and no upcast converts it, so an engine object takes
 # as many as a reference with a binding: a Task[C] seen as Task[Node] gives
@@ -28,6 +27,7 @@ Ctx         2      the sync(i) scope's serial or the task's address, then 0 for 
 # and nothing is allocated (src/exec/form.cpp):
 # - a tuple, record or struct: its fields' slots one after another, so () takes
 #   none;
+# - Ctx is the sum sync(int) | run(&Task). Its task is borrowed.
 # - Empty+A uses the same sum layout as any other value. The storage
 #   callback reports presence separately and writes only the content.
 #   Members and static variables use the record for Empty+A, too.

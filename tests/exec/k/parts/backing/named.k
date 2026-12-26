@@ -1,5 +1,7 @@
 home "res://named.pet" script.Named
 unit "engine" at "0" [Object]
+unit "library" at "0" [Task]
+type Task[R] = class
 type Object = class
 type script.Named = class extends Object bound
 decl script.Named concrete at "named-1"

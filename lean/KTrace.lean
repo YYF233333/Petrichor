@@ -32,8 +32,6 @@ def parseLeaf (text : String) : Option Value := do
   if let some n := s.dropPrefix? "fault" then return .fault (← n.toNat?)
   if let some n := s.dropPrefix? "reason" then return .reason (← n.toNat?)
   if let some n := s.dropPrefix? "ticket" then return .ticket (← n.toNat?)
-  if let some n := s.dropPrefix? "sync" then return .ctx .sync (← n.toNat?)
-  if let some n := s.dropPrefix? "run" then return .ctx .run (← n.toNat?)
   match text with
   | "true" => return .bool true
   | "false" => return .bool false
@@ -69,6 +67,13 @@ where
         guard (items.length == ts.length)
         return .product (← (items.zip ts).mapM fun (x, u) => go fuel u x)
       match p.kindOf (p.deref t) with
+      | .ctx =>
+        let some (.sum arms .context) := p.types[(p.deref t).toNat]? | none
+        let fields ← arms.toList.lookup tag
+        match tag, ← parts (fields.toList.map (·.2)) with
+        | "sync", .pair (.int i) .unit => guard (i >= 0); return .ctx .sync i.toInt.toNat
+        | "run", .pair (.handle task) .unit => return .ctx .run task
+        | _, _ => none
       | .opt a =>
         if s == "Empty" then return .empty
         guard (tag == "Full")

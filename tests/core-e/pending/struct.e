@@ -1,3 +1,4 @@
+type Task[R] = class
 type Object = class
 type script.A.Pose = (at: Vector2, tags: Array[String], scale: float)
 prim Vector2.new.float.float(float, float) -> Vector2

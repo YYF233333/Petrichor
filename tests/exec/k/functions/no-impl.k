@@ -1,3 +1,4 @@
+type Task[R] = class
 type Object = class
 type script.A = class extends Object bound
 decl script.A concrete at "0"

@@ -34,6 +34,5 @@ static_assert(width::OBJECT == width::BINDING, "a reference is read at its base 
 static_assert(sizeof(BindingRef) == width::BINDING * SLOT_BYTES, "a reference of a bound class is its ObjectID and binding");
 static_assert(sizeof(TicketId) == width::TICKET * SLOT_BYTES, "a Ticket is an index and a generation");
 static_assert(sizeof(void *) <= width::TASK * SLOT_BYTES, "a Task is an address");
-static_assert(width::CTX == width::TASK + width::TAG && width::TASK == 1, "a Ctx is a serial or a Task, then its tag");
 
 } // namespace petrichor::exec

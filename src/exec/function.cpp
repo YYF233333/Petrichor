@@ -70,9 +70,10 @@ Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args) {
 	const Function &f = function_of(p_function);
 	const std::shared_ptr<const Image> image = f.target.image->hold();
 	const EntryInfo &entry = f.target.info();
-	std::vector<Slot> args(p_args, p_args + width::CTX);
+	const uint32_t context = entry.param_widths.front();
+	std::vector<Slot> args(p_args, p_args + context);
 	args.insert(args.end(), f.bound.begin(), f.bound.end());
-	const Slot *given = p_args + width::CTX;
+	const Slot *given = p_args + context;
 	for (size_t i = 1 + f.site->bound.size(); i < entry.param_widths.size(); i++) {
 		args.insert(args.end(), given, given + entry.param_widths[i]);
 		given += entry.param_widths[i];

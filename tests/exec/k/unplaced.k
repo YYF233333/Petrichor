@@ -1,3 +1,4 @@
+type Task[R] = class
 type Object = class
 type script.A = class extends Object bound
 storage rt.binding_live.script.A(script.A): bool ro shared empty BindingTerminated

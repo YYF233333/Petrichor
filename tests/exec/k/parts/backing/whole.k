@@ -1,3 +1,4 @@
+type Task[R] = class
 type Object = class
 type script.Named = class extends Object bound
 type script.Again = class extends script.Named bound

@@ -1,4 +1,5 @@
 unit "res://shared.pet" at "0" [script.Shared.Path, script.Shared.Path.self.points.get, script.Shared.Path.self.points.set, rt.binding_live.script.Shared.Path, rt.shares.script.Shared.Path.self.points.get]
+type Task[R] = class
 type Object = class
 type script.Shared.Path = interface
 prim Vector2.new.float.float(float, float) -> Vector2

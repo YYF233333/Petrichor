@@ -1,3 +1,4 @@
+type Task[R] = class
 type Object = class
 type RefCounted = class extends Object
 type Node = class extends Object

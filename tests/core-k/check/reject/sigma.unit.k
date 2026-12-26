@@ -1,4 +1,5 @@
 unit "res://base.pet" at "7f" [script.Base, script.Base.self.miss]
+type Task[R] = class
 type Object = class
 type script.Base = class extends Object bound
 type script.Child = class extends script.Base bound

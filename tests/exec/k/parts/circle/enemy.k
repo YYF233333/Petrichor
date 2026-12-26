@@ -1,6 +1,8 @@
 home "res://enemy.pet" script.Enemy
 unit "res://player.pet" at "0" [script.Player.func.armor]
 unit "engine" at "0" [Object]
+unit "library" at "0" [Task]
+type Task[R] = class
 type Object = class
 type script.Enemy = class extends Object bound
 decl script.Enemy abstract at "enemy-1"

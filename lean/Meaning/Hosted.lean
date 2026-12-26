@@ -10,6 +10,7 @@ namespace Meaning.Hosted
 
 /-- The rows that most of the programs need, and the ends of what they hold. -/
 def rows : String := "
+type Task[R] = class
 type Object = class
 type RefCounted = class extends Object
 type script.A = class extends RefCounted bound

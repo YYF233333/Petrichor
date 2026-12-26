@@ -1,6 +1,8 @@
 home "res://again.pet" script.Again
 unit "res://named.pet" at "0" [script.Named, member.script.Named.target]
 unit "engine" at "0" [Object]
+unit "library" at "0" [Task]
+type Task[R] = class
 type Object = class
 type script.Named = class extends Object bound
 type script.Again = class extends script.Named bound

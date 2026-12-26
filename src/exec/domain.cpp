@@ -736,7 +736,7 @@ class Linker {
 		const EntryInfo &info = p_entry.info();
 		const Image &of = *p_entry.image;
 		const std::vector<TyId> &inputs = info.contract->inputs;
-		bool fits = takes_context(*info.contract, ExecCtx::SYNC) && inputs.size() >= 2 && of.record(inputs[0]).kind == ValueKind::CTX && &of.record(object_type(of, inputs[1])) == p_class.type;
+		bool fits = takes_context(*info.contract, ExecCtx::SYNC) && inputs.size() >= 2 && of.record(inputs[0]).is_context() && &of.record(object_type(of, inputs[1])) == p_class.type;
 		// The host fills the parameters by their types.
 		for (size_t i = 1; fits && i < inputs.size(); i++) {
 			fits = info.params[i] == &of.record(inputs[i]);
@@ -753,7 +753,7 @@ class Linker {
 	static bool takes_arguments(const Image &p_image, const std::vector<TyId> &p_inputs) {
 		const TyNode::Sum *all = nullptr;
 		for (size_t i = 2; i < p_inputs.size(); i++) {
-			if (const TyNode::Sum *sum = p_image.program().types[p_inputs[i]].if_is<TyNode::Sum>(); sum && !sum->storage) {
+			if (const TyNode::Sum *sum = p_image.program().types[p_inputs[i]].if_is<TyNode::Sum>(); sum && sum->role == SumRole::VALUE) {
 				all = sum;
 			}
 		}
@@ -777,8 +777,7 @@ class Linker {
 	static bool stands(const Image &p_image, const Contract &p_slot, const EntryRef &p_entry, std::string &r_why) {
 		const Contract &c = *p_entry.info().contract;
 		const Image &of = *p_entry.image;
-		// The record of a Ctx says what a `case` on one finds, as far as the program names those types.
-		const auto same = [&](TyId a, TyId b) { return p_image.type_text(a) == of.type_text(b) && (p_image.record(a).kind == ValueKind::CTX || &p_image.record(a) == &of.record(b)); };
+		const auto same = [&](TyId a, TyId b) { return p_image.type_text(a) == of.type_text(b) && &p_image.record(a) == &of.record(b); };
 		const auto all = [&](const std::vector<TyId> &a, const std::vector<TyId> &b, size_t p_but) {
 			bool equal = a.size() == b.size();
 			for (size_t i = 0; equal && i < a.size(); i++) {

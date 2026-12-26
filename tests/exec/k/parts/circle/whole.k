@@ -1,3 +1,4 @@
+type Task[R] = class
 type Object = class
 type script.Player = class extends Object bound
 type script.Enemy = class extends Object bound

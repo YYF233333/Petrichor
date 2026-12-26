@@ -112,13 +112,14 @@ where
       | .named "Option" #[a] =>
         -- What a function or a prefix ends with would take the `?` for itself.
         match types[a.toNat]? with
-        | some (.func ..) | some (.sum _ true) | some (.borrow _) | some (.exist ..) => "(" ++ showTy a ++ ")?"
+        | some (.func ..) | some (.sum _ .storage) | some (.borrow _) | some (.exist ..) => "(" ++ showTy a ++ ")?"
         | _ => showTy a ++ "?"
       | .named n args => if args.isEmpty then n else n ++ "[" ++ ", ".intercalate (args.toList.map showTy) ++ "]"
       | .tuple es => "(" ++ ", ".intercalate (es.toList.map showTy) ++ ")"
       | .record fs => "(" ++ ", ".intercalate (fs.toList.map (field showTy)) ++ ")"
-      | .sum arms true => "Empty+" ++ showTy ((TyNode.sum arms true).stored?.getD noRef)
-      | .sum arms false =>
+      | .sum _ .context => "Ctx"
+      | .sum arms .storage => "Empty+" ++ showTy ((TyNode.sum arms .storage).stored?.getD noRef)
+      | .sum arms .value =>
         if arms.isEmpty then "{ }" else
         "{ " ++ ", ".intercalate (arms.toList.map fun (g, fs) => g ++ "(" ++ ", ".intercalate (fs.toList.map (field showTy)) ++ ")") ++ " }"
       | .func ps opt rest res =>

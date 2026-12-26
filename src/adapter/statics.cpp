@@ -138,7 +138,7 @@ public:
 		}
 		const std::string name = p_class.name + ".class.static";
 		const exec::EntryRef entry = p_class.image->find(name);
-		if (entry && (entry.info().params.size() != 1 || entry.info().params[0]->kind != exec::ValueKind::CTX)) {
+		if (entry && (entry.info().params.size() != 1 || !entry.info().params[0]->is_context())) {
 			r_error = name + " takes a Ctx alone";
 			return nullptr;
 		}

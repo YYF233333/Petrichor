@@ -1,3 +1,4 @@
+type Task[R] = class
 request wait(int) yields { waiting(Ticket[int]) }
 contract inner(Ctx, int) -> (int) ctx run { ok stop }
 contract body(Ctx, int) -> (int) ctx run final { ok stop }

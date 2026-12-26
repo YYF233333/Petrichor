@@ -1,3 +1,4 @@
+type Task[R] = class
 type script.A.Side = enum { LEFT = 0, RIGHT = 5 }
 prim enum.int[script.A.Side](script.A.Side) -> int
 request enum.of[script.A.Side](int) { done(script.A.Side) failed(Fault) fault }

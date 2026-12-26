@@ -1,3 +1,4 @@
+type Task[R] = class
 type CanvasItem = class extends Node
 type Node = class extends Object
 type Node2D = class extends CanvasItem

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "exec/kformat.gen.h"
 #include "exec/value.h"
 
 #include <cstdint>
@@ -27,14 +28,13 @@ enum class ValueKind {
 	SITE,
 	TICKET,
 	TASK,
-	CTX,
 	TYPE, // Type[T]: the address of T's record.
 	FUNC, // The address of a Function (exec/function.h). `args`: the parameters, the items of a rest, the result.
 	ENGINE, // A value of the engine's own, as ptrcall has it; `engine` says which.
 	ARRAY, // Array[T]: its slot is the engine's Array.
 	DICTIONARY, // Dictionary[K, V], alike.
 	TUPLE, // A product: a tuple, a record or a struct.
-	SUM, // An enum with payloads, including Option, Result and Settled.
+	SUM, // Tagged alternatives, including the execution and storage protocols.
 	ENUM, // A closed enum, by its number.
 	OTHER,
 };
@@ -44,7 +44,7 @@ struct TypeRecord;
 // A part of a value, `offset` slots into it.
 struct Part {
 	std::string name; // The field's, `_0`, ... in a tuple; empty where nothing names it.
-	const TypeRecord *type; // Null only of a Ctx, in a program without int or Task.
+	const TypeRecord *type;
 	uint32_t offset;
 	uint32_t width;
 };
@@ -69,6 +69,7 @@ struct TypeRecord {
 	std::string text; // As the program prints the type.
 	std::string name; // The declared name, without type arguments; empty of a type without one.
 	ValueKind kind = ValueKind::OTHER;
+	k::SumRole role = k::SumRole::VALUE;
 	uint8_t engine = 0; // Of an ENGINE: its GDExtensionVariantType.
 	uint32_t width = NO_FORM; // In slots.
 	// What a `case` on a value takes it apart into, in the order of Core-K's
@@ -88,6 +89,8 @@ struct TypeRecord {
 	bool holds = false;
 	bool (*copy)(const TypeRecord &p_type, const Slot *p_from, Slot *r_to) = nullptr;
 	void (*drop)(const TypeRecord &p_type, Slot *p_value) = nullptr;
+
+	bool is_context() const { return role == k::SumRole::CONTEXT; }
 
 	// A payload can tell its own case. Other arms write their discriminator.
 	bool writes_tag(const Case &p_case) const { return tagged || (payload != NO_FORM && p_case.parts.empty()); }

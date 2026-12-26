@@ -59,8 +59,6 @@ std::string show(const TypeRecord &p_type, const Slot *p_slots) {
 			return show_float(p_slots[0]);
 		case ValueKind::TASK:
 			return "#" + std::to_string(p_slots[0]);
-		case ValueKind::CTX:
-			return (p_slots[1] ? "run" : "sync") + std::to_string(p_slots[0]);
 		case ValueKind::FAULT:
 			return "fault" + std::to_string(p_slots[0]);
 		case ValueKind::REASON:
@@ -102,7 +100,7 @@ std::string show(const TypeRecord &p_type, const Slot *p_slots) {
 // The slots of a value that its form reads, 0 for the others: what is equal
 // where the values are.
 void clean(const TypeRecord &p_type, const Slot *p_slots, Slot *r_out) {
-	if (p_type.cases.empty() || p_type.kind == ValueKind::CTX) {
+	if (p_type.cases.empty()) {
 		std::copy(p_slots, p_slots + p_type.width, r_out);
 		if (p_type.kind == ValueKind::OBJECT) {
 			r_out[1] = 0; // What a view left there.
@@ -125,7 +123,7 @@ void tokens(const TypeRecord &p_type, const Slot *p_slots, std::vector<std::stri
 		if (p_slots[0] & COUNTED) {
 			r_out.push_back(show_object(p_slots[0]));
 		}
-	} else if (!p_type.cases.empty() && p_type.kind != ValueKind::CTX) {
+	} else if (p_type.holds && !p_type.cases.empty()) {
 		for (const Part &part : p_type.case_of(p_slots).parts) {
 			tokens(*part.type, p_slots + part.offset, r_out);
 		}
@@ -202,14 +200,6 @@ bool parse_value(const TypeRecord &p_type, const std::string &p_text, std::vecto
 		case ValueKind::SITE:
 			r_out.push_back(0);
 			return p_text == "site";
-		case ValueKind::CTX: {
-			const bool run = p_text[0] == 'r';
-			if (!one(run ? "run" : "sync")) {
-				return false;
-			}
-			r_out.push_back(run);
-			return true;
-		}
 		default:
 			break;
 	}
@@ -278,6 +268,8 @@ std::string any_value(const TypeRecord &p_type, std::mt19937_64 &r_random, int &
 				return "ref" + std::to_string(++r_objects);
 			case ValueKind::BINDING:
 				return "ref" + std::to_string(++r_objects) + "@1";
+			case ValueKind::TASK:
+				return "#" + std::to_string(r_random() % 9);
 			case ValueKind::FAULT:
 				return "fault" + std::to_string(r_random() % 9);
 			default:

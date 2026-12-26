@@ -1,3 +1,4 @@
+type Task[R] = class
 type Option[T] = { None(), Some(T) }
 type Object = class
 storage array.at[in.X._0](Array[in.X._0], int): in.X._0 shared pre inRange(#1, @array.size[in.X._0](#0)) else IndexOutOfRange write pre @array.writable[in.X._0](#0) else ReadOnly

@@ -1,3 +1,4 @@
+type Task[R] = class
 contract main(Empty+Ctx, Reason) -> () ctx sync final { ok }
 contract f(Empty+Ctx, Reason) -> () { ok stop }
 block f branch uses [reason]

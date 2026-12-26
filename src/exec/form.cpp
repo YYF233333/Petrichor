@@ -42,6 +42,7 @@ struct Draft {
 		std::vector<Item> parts;
 	};
 	ValueKind kind = ValueKind::OTHER;
+	SumRole role = SumRole::VALUE;
 	uint8_t engine = 0;
 	uint32_t width = NO_FORM;
 	std::string name;
@@ -72,7 +73,7 @@ bool same(const TyNode &a, const TyNode &b) {
 		case TyNode::RECORD:
 			return a.as<TyNode::Record>().fields == b.as<TyNode::Record>().fields;
 		case TyNode::SUM:
-			return a.as<TyNode::Sum>().storage == b.as<TyNode::Sum>().storage && a.as<TyNode::Sum>().arms == b.as<TyNode::Sum>().arms;
+			return a.as<TyNode::Sum>().role == b.as<TyNode::Sum>().role && a.as<TyNode::Sum>().arms == b.as<TyNode::Sum>().arms;
 		case TyNode::FUNC: {
 			const TyNode::Func &f = a.as<TyNode::Func>(), &g = b.as<TyNode::Func>();
 			return f.params == g.params && f.opt == g.opt && f.rest == g.rest && f.res == g.res;
@@ -168,11 +169,6 @@ public:
 	}
 
 	const TyNode::Named *named(TyId p_type) const { return p_type < p.types.size() ? p.types[p_type].if_is<TyNode::Named>() : nullptr; }
-
-	bool is(TyId p_type, const char *p_name) const {
-		const TyNode::Named *n = named(p_type);
-		return n && n->args.empty() && source.str(n->name) == p_name;
-	}
 
 	// The declaration of the class that the type names, with no arguments or
 	// as many as it takes (CoreK.Program.declKind).
@@ -320,12 +316,6 @@ public:
 						f.tagged = true;
 						return plain(ValueKind::BOOL, width::BOOL);
 					}
-					if (name == "Ctx") {
-						f.cases = { { "sync", 0, { { "", int_type(), 0, width::INT } } }, { "run", 1, { { "", task_ref_type(), 0, width::TASK } } } };
-						f.tag = width::TASK;
-						f.tagged = true;
-						return plain(ValueKind::CTX, width::CTX);
-					}
 				}
 				if (const TypeDecl::Cls *c = class_of(t)) {
 					f.holds = class_holds(name);
@@ -368,8 +358,10 @@ public:
 				}
 				return f;
 			}
-			case TyNode::RECORD:
 			case TyNode::SUM:
+				f.role = n.as<TyNode::Sum>().role;
+				[[fallthrough]];
+			case TyNode::RECORD:
 				return body(n, {}, {});
 			case TyNode::BORROW:
 				f.as = n.as<TyNode::Borrow>().a;
@@ -387,26 +379,6 @@ public:
 			default:
 				return f;
 		}
-	}
-
-	// The first type that is int, or &Task: what the sync and run arms of a
-	// case on a Ctx bind (CoreK.ctxOf); NO_TYPE where the table has none.
-	TyId int_type() const {
-		for (TyId t = 0; t < p.types.size(); t++) {
-			if (is(t, "int")) {
-				return t;
-			}
-		}
-		return NO_TYPE;
-	}
-
-	TyId task_ref_type() const {
-		for (TyId t = 0; t < p.types.size(); t++) {
-			if (p.types[t].kind() == TyNode::BORROW && is(p.types[t].as<TyNode::Borrow>().a, "Task")) {
-				return t;
-			}
-		}
-		return NO_TYPE;
 	}
 
 	// Takes what the parts are into the draft of `t`.
@@ -431,7 +403,9 @@ public:
 			f.width = of.width;
 			f.niche = of.niche;
 			f.inner = of.inner;
-			f.holds = f.as != NO_TYPE && of.holds;
+			// A borrow and an Unowned view share the referent's bits. Neither
+			// contributes a holding to a sum that carries it.
+			f.holds = false;
 			return;
 		}
 		if (f.width != NO_FORM) {
@@ -718,7 +692,7 @@ private:
 			const Draft &d = m.drafts[seen[i]];
 			put(texts[seen[i]]);
 			put(d.name);
-			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.payload), uint64_t(d.holds), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
+			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.role), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.payload), uint64_t(d.holds), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
 				put_number(x);
 			}
 			for (const Draft::Arm &c : d.cases) {
@@ -768,6 +742,7 @@ private:
 			r->text = texts[t];
 			r->name = d.name;
 			r->kind = d.kind;
+			r->role = d.role;
 			r->engine = d.engine;
 			r->width = d.width;
 			r->tag = d.tag;
@@ -816,7 +791,7 @@ bool make_forms(const Artifact &p_source, uint32_t p_domain, TypeRecords &p_reco
 	const std::vector<TyNode> &types = p_source.program.types;
 	for (TyId t = 0; t < types.size(); t++) {
 		TyNode node = types[t];
-		if (const auto *sum = node.if_is<TyNode::Sum>(); sum && sum->storage) {
+		if (const auto *sum = node.if_is<TyNode::Sum>(); sum && sum->role == SumRole::STORAGE) {
 			const auto &arms = sum->arms;
 			if (arms.size() != 2 || !arms[0].second.empty() || arms[1].second.size() != 1 ||
 					p_source.str(arms[0].first) != "Empty" || p_source.str(arms[1].first) != "Full" || !p_source.str(arms[1].second[0].first).empty()) {
@@ -829,6 +804,28 @@ bool make_forms(const Artifact &p_source, uint32_t p_domain, TypeRecords &p_reco
 		if (late != NO_TYPE) {
 			r_error = "type " + std::to_string(t) + " refers to type " + std::to_string(late) + ", which does not come before it";
 			return false;
+		}
+		if (const auto *sum = node.if_is<TyNode::Sum>(); sum && sum->role == SumRole::CONTEXT) {
+			// The host constructs these two arms. A program cannot choose the
+			// type of the serial or take ownership of the running task.
+			const auto &arms = sum->arms;
+			const auto named = [&](TyId id, const char *name) {
+				const auto *n = types[id].if_is<TyNode::Named>();
+				return n && n->args.empty() && p_source.str(n->name) == name;
+			};
+			const auto arm = [&](size_t i, const char *tag) {
+				return p_source.str(arms[i].first) == tag && arms[i].second.size() == 1 &&
+						p_source.str(arms[i].second.front().first).empty();
+			};
+			if (arms.size() != 2 || !arm(0, "sync") || !arm(1, "run") || !named(arms[0].second.front().second, "int")) {
+				r_error = "Ctx requires sync(int) and run(&Task)";
+				return false;
+			}
+			const auto *loan = types[arms[1].second.front().second].if_is<TyNode::Borrow>();
+			if (!loan || !named(loan->a, "Task")) {
+				r_error = "the run arm of Ctx must borrow Task";
+				return false;
+			}
 		}
 	}
 	Maker maker(p_source);
@@ -855,7 +852,7 @@ bool make_forms(const Artifact &p_source, uint32_t p_domain, TypeRecords &p_reco
 		const Draft &d = maker.drafts[t];
 		Form &f = r_forms[t];
 		f.record = recorder.found[t];
-		if (const auto *sum = types[t].if_is<TyNode::Sum>(); sum && sum->storage) {
+		if (const auto *sum = types[t].if_is<TyNode::Sum>(); sum && sum->role == SumRole::STORAGE) {
 			r_forms[sum->arms[1].second[0].second].stored = f.record;
 		}
 		f.inner = d.inner;

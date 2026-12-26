@@ -1,3 +1,4 @@
+type Task[R] = class
 type Node = class
 request release(Node) take [0] releases { reply() }
 request use(Node) borrow [0] { done() }

@@ -595,7 +595,7 @@ bool makes(const exec::Class &p_class, exec::EntryRef p_entry) {
 	const std::vector<k::ExecCtx> &ctxs = info.contract->ctxs;
 	const std::vector<k::TyId> &inputs = info.contract->inputs, &attached = attach.contract->inputs;
 	return std::find(ctxs.begin(), ctxs.end(), k::ExecCtx::SYNC) != ctxs.end() &&
-			!info.params.empty() && info.params[0]->kind == exec::ValueKind::CTX &&
+			!info.params.empty() && info.params[0]->is_context() &&
 			info.outputs.size() == 1 && info.outputs[0] == p_class.type &&
 			std::equal(info.params.begin() + 1, info.params.end(), attach.params.begin() + 2, attach.params.end()) &&
 			std::equal(inputs.begin() + 1, inputs.end(), attached.begin() + 2, attached.end());

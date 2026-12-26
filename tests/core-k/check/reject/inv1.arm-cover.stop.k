@@ -1,3 +1,4 @@
+type Task[R] = class
 contract g(Ctx) -> (int) { ok stop }
 contract f(Ctx) -> (int) { ok stop }
 

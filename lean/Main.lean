@@ -55,9 +55,14 @@ def internalRejects : IO (Nat × Nat) := do
   let empty : Program := default
   let stores : Program := { empty with storages := #["a", "b", "c"].map fun n => { (default : Storage) with name := n } }
   let one : Program := { empty with entries := #[e] }
+  -- Context arms are implicit in text. The run arm may only lend a Task.
+  let wrongCtx : Program := { empty with
+    typeDecls := #[.cls "Task" none #["R"] false #[] #[]]
+    types := #[.named "int" #[], .named "Task" #[], .borrow 1, .context 0 1] }
   let results := [
     -- An unreachable block of `sum` jumps to a block index past the end.
     ← expectReject "no-block" "no-block" { p with entries := p.entries.set! 0 { e with blocks := e.blocks.push bad } },
+    ← expectReject "context with an owned task" "ctx" wrongCtx,
     ← expectReject "type listed twice" "unique" { p with types := p.types.push p.types[0]! },
     ← expect "three storage families, bound 3" (stores.oversized 3 == some "Σ③") s!"{stores.oversized 3}",
     ← expect "three storage families, bound 4" (stores.oversized 4 == none) s!"{stores.oversized 4}",
