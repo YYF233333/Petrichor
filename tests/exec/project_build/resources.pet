@@ -1,6 +1,8 @@
 extends Node
 
 func _ready() -> void:
+	var level: PackedScene? = load("main.tscn")
+	print(level != None)
 	var cycle := "circle.tres"
 	load(cycle)
 	var path := "stats.tres"

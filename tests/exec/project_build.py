@@ -343,6 +343,7 @@ def pressure():
     shared, parent, crate = ((HERE / name).read_text(encoding="utf-8") for name in ("shared.pet", "parent.pet", "crate.pet"))
     _, look, _ = savings()
     fighters = folder("fighter")
+    stats = {p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/project").glob("stats.*")}
     # The class that extends the other one is loaded first, and look.gd is ready after both.
     fight = ["armored.pet", "fighter.pet", "look.gd"]
     host = "extends Node\n\nfunc _ready() -> void:\n\tfor fighter in get_parent().get_children().slice(0, 2):\n"
@@ -371,9 +372,12 @@ def pressure():
         # resource takes its path, when only the literal load promises Stats (§6.6.3).
         "resources": Program({
             "resources.pet": (HERE / "resources.pet").read_text(encoding="utf-8"),
-            **{p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/project").glob("stats.*")},
+            **stats,
             **{p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/paths").glob("circle.*")},
-        }, ["resources.pet"], ["9", "9", "true"], (("LoadCycle", "circle.pet", 5), ("ResourceType", "resources.pet", 13)), engine=True),
+        }, ["resources.pet"], ["true", "9", "9", "true"], (("LoadCycle", "circle.pet", 5), ("ResourceType", "resources.pet", 15)), engine=True),
+        # The array names its resource script. A saved dictionary of nodes must point to the new
+        # scene's target after instantiation (§6.5.1).
+        "roster": Program({**stats, **folder("roster")}, [], ["9", "true 24/17:Stats", "true"], engine=True),
         # A predeclared enum and its alias expose the same typed, read-only dictionary
         # to callers in different scripts (§2.1.4, §2.6.1).
         "reason": Program(folder("reason"), ["policy.pet", "other.pet", "watch.gd"], [

@@ -1,0 +1,7 @@
+extends Node
+
+@export var party: Array[Stats] = []
+@export var targets: Dictionary[String, Node] = {}
+
+func _ready() -> void:
+	print(party[0].hp)
