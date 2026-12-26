@@ -289,8 +289,9 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       | .static .. => pure (behind a (.read at_ x type))
       | _ => pure (.read at_ x type)
     | .field s x => do
-      let some a := a | noCode "a field in a struct method" at_
-      pure (.op at_ { form := field s (← .fact (.text x)) type } [a])
+      let on ← receiver c b a
+      let base := match on with | .self => Exp.self at_ c.view.ty | .on e => e
+      pure (.op at_ { form := field s (← .fact (.text x)) type } [base])
     | .case => do
       let .decl d _ := t | lost c n
       let some x := (← decl? d).bind (·.name) | lost c n
@@ -468,7 +469,10 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   | .direct owner d => calls (.super owner d)
   | .static owner d true => do calls (.chosen (← receiver c b on) owner d)
   | .static owner d false => calls (.static owner d)
-  | .structMethod _ => noCode "a member of a struct" at_
+  | .structMethod d false => do calls (.structMethod d (some (← receiver c b on)))
+  | .structMethod d true => do
+    let some es := args.mapM Worked.exp? | lost c n
+    value n k.result (behind on (.call at_ (.structMethod d none) es k.result.ty))
   | .create _ | .build .. => lost c n
   | .bind => do
     let some (.bind plan) ← Judge.look (fun s : St => .ok (s.slot n).nested) | lost c n

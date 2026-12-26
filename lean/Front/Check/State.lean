@@ -91,7 +91,7 @@ inductive Target where
   | direct (owner d : DeclId)
   /-- Dispatch on the receiver of a method declared by a class or interface. -/
   | method (owner d : DeclId)
-  | structMethod (d : DeclId)
+  | structMethod (d : DeclId) (static : Bool)
   | create (cls : DeclId)
   /-- A struct, or the case of an enum with this name, is made of these fields. -/
   | build (fields : List DeclId) (tag : Option NameId)

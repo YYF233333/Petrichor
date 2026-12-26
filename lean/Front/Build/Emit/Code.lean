@@ -82,6 +82,7 @@ def exp (env : Locals) : Exp → M Val
     discard <| coreType t
     return .lit (← constant v)
   | .var x _ => return .named (← env.atom x)
+  | .self _ (.struct_ ..) => env.toScope.object
   | .self at_ _ => standing at_ (selfHeld env.toScope)
   | .read at_ (.of on x) t => do
     let found ← object env on
@@ -130,6 +131,18 @@ def exp (env : Locals) : Exp → M Val
       let (on, view) ← received env.toScope owner (← env.toScope.object)
       -- What an argument ran can have taken the script off the object.
       return { steps, code := ← bound env.toScope (view (← enter env.toScope (.func d) (on :: args))) }
+  | .call at_ (.structMethod d on) args _ => do
+    let (before, first) ← match on with
+      | none => pure ([], ({} : Steps))
+      | some on => do
+        let v ← object env on
+        let type ← receiverOf (← ownerOf d)
+        let x := if (← get).sigma.isBorrow type then CoreE.Expr.op .borrow [v.code] .none else v.code
+        pure ([x], v.steps)
+    let args ← exps env args
+    standing at_ do
+      let (args, steps) ← given d args
+      return { steps := first ++ steps, code := ← enter env.toScope (.func d) (before ++ args) }
   | .call at_ (.initial d) _ _ => standing at_ do
     return { code := ← enter env.toScope (.init d) [] }
   | .call at_ (.static owner d) args _ => do

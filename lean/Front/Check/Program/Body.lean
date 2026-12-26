@@ -364,7 +364,7 @@ def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.R
     return .value (← taken c t.id (← expr c t))
 where
   ofClass : Judge St Unit := do
-    let .cls (.script _) _ := c.view | noCode "code outside a class" at_
+    unless c.view matches .cls (.script _) _ | .struct_ .. do noCode "code outside a class or struct" at_
     if !c.Δ.isEmpty then noCode "code with type parameters" at_
 
 /-- The locals as the checker numbers them. -/
