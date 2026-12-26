@@ -1484,7 +1484,7 @@ public:
 		return op ? contract_of(s(op->r.name)) : nullptr;
 	}
 
-	// func.new.E(captured...), func.static.E() and func.method.E(receiver) make
+	// func.new.E(captured...), func.bind.E(function, ...), func.static.E() and func.method.E(receiver) make
 	// a function of the entry E, or of the one in the slot E.
 	bool makes_function(uint32_t p_request) {
 		const Request &r = p.requests[p_request];
@@ -1497,6 +1497,7 @@ public:
 			return fail(LoadError::UNSUPPORTED, line + ": the executor cannot check what " + enters + " needs before a call");
 		}
 		FunctionSite site{ &image, {}, nullptr, kind, {} };
+		site.binds = name.rfind("func.bind.", 0) == 0;
 		if (contract->slot) {
 			site.slot = image.slots[slot_of(enters)];
 		} else if (site.target = image.find(enters); !site.target) {

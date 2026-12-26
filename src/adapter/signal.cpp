@@ -22,14 +22,15 @@ using exec::Slot;
 using exec::TypeRecord;
 
 struct ScriptConnection {
+	uint64_t source;
 	StringName name;
 	const TypeRecord &signature;
 	Slot function;
 	uint32_t flags;
 	size_t count;
 
-	ScriptConnection(const StringName &p_name, library::Owned &p_target, uint32_t p_flags) :
-			name(p_name), signature(p_target.type), flags(p_flags), count(bool(p_flags & Object::CONNECT_REFERENCE_COUNTED)) {
+	ScriptConnection(uint64_t p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags) :
+			source(p_source), name(p_name), signature(p_target.type), flags(p_flags), count(bool(p_flags & Object::CONNECT_REFERENCE_COUNTED)) {
 		p_target.into(&function);
 	}
 	~ScriptConnection() { exec::drop_function(signature, &function); }
@@ -41,6 +42,17 @@ struct ScriptConnection {
 		return true;
 	}
 };
+
+void disconnect_incoming(const std::vector<std::weak_ptr<ScriptConnection>> &p_incoming) {
+	for (const auto &weak : p_incoming) {
+		const auto target = weak.lock();
+		if (const auto source = target ? PetInstance::bound(target->source) : nullptr) {
+			const std::lock_guard<std::mutex> lock(source->signal_mutex);
+			auto &list = source->connections;
+			list.erase(std::remove(list.begin(), list.end(), target), list.end());
+		}
+	}
+}
 
 std::vector<const TypeRecord *> signal_parameters(const TypeRecord &p_type) {
 	if (p_type.kind != exec::ValueKind::TUPLE || !p_type.name.empty()) {
@@ -161,16 +173,27 @@ enum class Operation {
 template <Operation Op>
 uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags, Slot *r_payload) {
 	std::shared_ptr<ScriptConnection> removed;
-	const std::lock_guard<std::mutex> lock(p_source.signal_mutex);
+	std::unique_lock<std::mutex> lock(p_source.signal_mutex);
 	auto &list = p_source.connections;
 	auto found = std::find_if(list.begin(), list.end(), [&](const auto &c) {
 		return c->name == p_name && exec::same_function(c->function, *p_target.lend().at);
 	});
 	if constexpr (Op == Operation::CONNECTED) {
-		r_payload[0] = found != list.end();
+		r_payload[0] = found != list.end() && live((*found)->function);
 	} else if constexpr (Op == Operation::CONNECT) {
 		if (found == list.end()) {
-			list.push_back(std::make_shared<ScriptConnection>(p_name, p_target, p_flags));
+			const auto added = std::make_shared<ScriptConnection>(p_source.binding, p_name, p_target, p_flags);
+			list.push_back(added);
+			lock.unlock();
+			const auto *receiver = exec::receiver_of(added->function);
+			if (receiver && receiver->binding != p_source.binding) {
+				if (const auto listener = PetInstance::bound(receiver->binding)) {
+					const std::lock_guard<std::mutex> guard(listener->signal_mutex);
+					auto &incoming = listener->incoming;
+					incoming.erase(std::remove_if(incoming.begin(), incoming.end(), [](const auto &c) { return c.expired(); }), incoming.end());
+					incoming.emplace_back(added);
+				}
+			}
 		} else if (p_flags & Object::CONNECT_REFERENCE_COUNTED) {
 			++(*found)->count;
 		} else {
@@ -262,7 +285,7 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 					return false;
 				}
 				snapshot.push_back(c);
-				return !live(c->function) || ((c->flags & Object::CONNECT_ONE_SHOT) && c->remove());
+				return (c->flags & Object::CONNECT_ONE_SHOT) && c->remove();
 			}),
 					list.end());
 		}
@@ -276,6 +299,7 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 		}
 		return 0;
 	}
+	instance.reset();
 	Array args;
 	args.push_back(signal.name);
 	const Slot *at = payload.at;

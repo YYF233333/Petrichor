@@ -1605,8 +1605,12 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
   if name == "func.static." ++ c.name then
     guard (n == 0)
     return make #[] #[] #[]
-  guard (name == "func.new." ++ c.name)
   let params := kept.map p.deref
+  if name == "func.bind." ++ c.name then
+    let first ← params[0]?
+    let .func .. ← p.types[first.toNat]? | none
+    pure ()
+  else guard (name == "func.new." ++ c.name)
   guard ((kept.zip params).all fun (a, t) => p.plainTy t && p.kindOf t != .ctx &&
     (if p.owns t then p.kindOf a == .ref t else a == t))
   return make params (p.ownPos params) #[]

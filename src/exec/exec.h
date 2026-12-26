@@ -224,7 +224,7 @@ public:
 	std::vector<StorageFns> storages;
 	std::vector<RequestFn> asks; // By request, where the program asks it.
 	std::vector<PrimFn> prims; // By primitive, where the host supplies it.
-	std::vector<std::unique_ptr<const FunctionSite>> functions; // What func.new, func.static and func.method make (exec/function.h).
+	std::vector<std::unique_ptr<const FunctionSite>> functions; // The entries that function values call (exec/function.h).
 	std::deque<Place> sites; // They keep their addresses.
 	std::vector<CallPre> call_pres;
 	// Where its rows with a name are: those that another file can take, or that it takes itself.

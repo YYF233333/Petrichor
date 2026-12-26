@@ -467,6 +467,7 @@ struct Retired {
 	const exec::Class *cls;
 	std::unique_ptr<Slot[]> members;
 	std::vector<std::shared_ptr<ScriptConnection>> connections;
+	std::vector<std::weak_ptr<ScriptConnection>> incoming;
 };
 thread_local std::deque<Retired> retired;
 
@@ -507,14 +508,14 @@ void PetInstance::unbind(uint64_t p_binding) {
 }
 
 PetInstance::~PetInstance() {
-	bool holds = !connections.empty();
+	bool holds = !connections.empty() || !incoming.empty();
 	for (const exec::Class *c = script->cls; c && !holds; c = c->base) {
 		holds = std::any_of(c->members.begin(), c->members.end(), [&](const exec::Member &m) {
 			return m.layout.content().drop && m.layout.present(members.get() + m.offset);
 		});
 	}
 	if (holds) {
-		retired.push_back({ script->image, script->cls, std::move(members), std::move(connections) });
+		retired.push_back({ script->image, script->cls, std::move(members), std::move(connections), std::move(incoming) });
 	}
 }
 
@@ -523,6 +524,7 @@ bool PetInstance::drain_members() {
 	while (!retired.empty()) {
 		Retired old = std::move(retired.front());
 		retired.pop_front();
+		disconnect_incoming(old.incoming);
 		old.connections.clear();
 		for (const exec::Class *c = old.cls; c; c = c->base) {
 			for (auto m = c->members.rbegin(); m != c->members.rend(); ++m) {
