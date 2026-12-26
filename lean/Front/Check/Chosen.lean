@@ -80,6 +80,11 @@ structure Became where
 
 namespace Choice
 
+/-- The conversion selected for an element, a key or a value of a batch input. -/
+structure ItemConversion where
+  {source target : Ty}
+  form : Form [source] target
+
 /-- An operation at types: what it wants of each operand. -/
 structure Candidate where
   wants : List Ty
@@ -93,6 +98,7 @@ structure Candidate where
   that is chosen, so that the others report nothing. -/
   types : List Ty := []
   asks  : List Builtin.Ask := []
+  items : List ItemConversion := []
 
 /-- How each of the shapes becomes a value of its type. -/
 inductive Builds : List Shape → List Ty → Type where

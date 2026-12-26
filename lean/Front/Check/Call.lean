@@ -6,6 +6,7 @@ import Front.Check.Infer
 import Front.Check.ByName
 import Front.Check.Dest
 import Front.Check.Bind
+import Front.Check.Receive
 
 /-
 Calls (§3.3). What a call goes to is found first (`callee`), so each argument knows what its
@@ -77,21 +78,32 @@ def ofFields (d : DeclId) (args : List View) (tag : Option NameId) (result : Vie
       params := params ++ [← Read.typeAt f .value args]
   return { target := .build fields tag, params, least := 0, result, fields := names }
 
-/-- What the type variables `ts` of an entry have to be able to do (§2.7.1, §3.2.4, §3.5.2). -/
-def asks (spot : CoreK.Spot) (ts : List Ty) : List Builtin.Ask → Judge St Unit
-  | [] => pure ()
+/-- Only an untyped source admits run-time reception. A declared
+`Array[Variant]` still has to meet ordinary assignment rules (§3.5.2). -/
+def itemConversion (source : Shape) (s t : Ty) : Judge St Choice.ItemConversion := do
+  let at_ := c.at_ source.at_
+  if let some h ← convert { at_, Δ := c.Δ, is := s, wants := t } s t then
+    return { form := h.unary }
+  if s == .variant && (Choice.alone source matches some (.builtin .bareArray) | some (.builtin .bareDict)) then
+    return { form := ← receive "ElementType" t }
+  .refuse (.mismatch s t) at_
+
+/-- What the type variables of an entry have to be able to do (§2.7.1, §3.2.4, §3.5.2).
+The first explicit argument supplies the items of a batch operation. -/
+def asks (spot : CoreK.Spot) (ts : List Ty) (source : Option Shape) : List Builtin.Ask → Judge St (List Choice.ItemConversion)
+  | [] => pure []
   | .has i cap :: more => do
     -- A value that is left out has to come from somewhere, so that is about the arguments.
     cap_2_7_2_1 c.Δ ⟨c.site.piece, if cap == .default then .node n else spot⟩ (ts.getD i .void) cap
-    asks spot ts more
+    asks spot ts source more
   | .equals a b :: more => do
     let (x, y) := (ts.getD a .void, ts.getD b .void)
     if (← Operator.equal c (c.at_ n) x y).isNone then .refuse (.noOperator .equal x y) (c.at_ n)
-    asks spot ts more
+    asks spot ts source more
   | .into a b :: more => do
-    let (x, y) := (ts.getD a .void, ts.getD b .void)
-    if x ≠ .variant then if !(← Choice.fits c.Δ (.val n x.unnamed {}) y) then .refuse (.mismatch x y) (c.at_ n)
-    asks spot ts more
+    let some arg := source | .stop (.syntax n)
+    let item ← itemConversion c arg (ts.getD a .void) (ts.getD b .void)
+    return item :: (← asks spot ts source more)
 
 /-- The method `x` changes the container `t` that it is called on, as the engine describes it. The language
 gives them no method of its own that does. -/
@@ -125,7 +137,7 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (gi
     if all && es.length > 1 then return open_ es
     let ts := known e
     let waits := !Infer.allSettled ts
-    if !waits then asks c n spot ts e.asks
+    if !waits then discard <| asks c n spot ts none e.asks
     let ps := (e.params ts).map Ty.unnamed
     return { target := target [e], types := ts, spot, least := e.least, result := (e.result ts).unnamed, waits
              params := if e.rest then ps.dropLast else ps, rest := if e.rest then ps.getLast? else none }
@@ -400,8 +412,8 @@ def choice (c : Cx) (n : UInt32) (spot : CoreK.Spot) (es : List Builtin.Entry) (
   let es := exactly (← ofKind c es args) args
   let ks ← candidates c n of args es
   let k ← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss (es.length ≤ 1 || ss matches [.array ..])
-  asks c n spot k.types k.asks
-  Operator.whole c n ss k
+  let items ← asks c n spot k.types args.head? k.asks
+  Operator.whole c n ss { k with items }
 
 /-- The signature `e` at the types `ts`, which the callee has settled for `given` arguments. They are what it wants already. -/
 def settled (c : Cx) (n : UInt32) (e : Builtin.Entry) (ts : List Ty) (given : Nat) (ss : List Shape) :

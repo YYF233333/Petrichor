@@ -81,42 +81,10 @@ def wrong (S T : Ty) (d : Diag) : Diag := if ["not_testable", "bad_target"].cont
 def _root_.Out.Judge.told {α : Type} (f : Diag → Diag) (j : Judge St α) : Judge St α where
   run v s := let r := j.run v s; (r.1, r.2.map f)
 
-section
-open _root_.Check.Builtin (int float of1 of2)
-
-/-- §6.1.2 permits integral floats in the signed 64-bit range only. Check
-the range before truncating, and compare to the original without rounding. -/
-def receivedInt : Form [float] int :=
-  let lo : Form [float] Builtin.bool := of2 Library.leIntFloat (.int (-9223372036854775808)) (.arg 0)
-  let hi : Form [float] Builtin.bool := of2 Library.leFloatInt (.arg 0) (.int 9223372036854775807)
-  let exact : Form [float, int] int :=
-    .case (of2 Library.eqIntFloat (.arg 1) (.arg 0)) .bool (.raise "CastFailed" (.cons (.arg 1) .nil))
-  .case (.if_ lo hi (.bool false)) .bool
-    (.raise "CastFailed" (.cons (.keep (of1 Library.intOfFloat (.arg 0)) exact) .nil))
-
-/-- Test the native kind before applying its selected conversion. -/
-def fromKind {s t : Ty} (how : Form [s] t) (other : Form [.variant] t) : Form [.variant] t :=
-  .case (of1 (Library.variant_as s) (.arg 0)) .option
-    (.cons other (.cons (.on (.cons (.arg 1) .nil) how) .nil))
-
-def receiveInt : Form [.variant] int :=
-  fromKind receivedInt (Builtin.promised "CastFailed" (of1 (Library.variant_as int) (.arg 0)))
-
-def receive : (t : Ty) → Judge St (Form [.variant] t)
-  | .builtin .int => pure receiveInt
-  | .enum_ (.engine ..) [] => pure (.openEnum receiveInt)
-  | t => do
-    let mut result : Form [.variant] t := Builtin.promised "CastFailed" (of1 (Library.variant_as t) (.arg 0))
-    for (_, b) in Front.builtinNames do
-      if let some h ← widen (.builtin b) t then result := fromKind h.unary result
-    return result
-
-end
-
 /-- `at_` is the type that is written. -/
 def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St ItemStep := do
   if let some h ← convert { at_ := c.at_ at_, Δ := c.Δ, is := S.ty, wants := T.ty } S.ty T.ty then return .convert h
-  if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return .receive (← receive T.ty)
+  if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return .receive (← receive "CastFailed" T.ty)
   if T matches .option _ then Check.unwritten "flow" (c.at_ at_)
   let (_, u) := S.under
   let some p ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Probe))).told (wrong S.ty T.ty)

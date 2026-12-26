@@ -29,25 +29,20 @@ def admitted (a : Form Γ (.array u)) (x : Form Γ u) : Form Γ u :=
 
 /-- Start with a copy of the left operand. Even for self-append the
 loop reads the unchanged right operand. -/
-def concatenate (u : Ty) (clear : Bool) : Form [.array u, .array u] (.array u) :=
-  let i : Form [.array u, .array u, .array u, int] int := .arg 3
-  let more := lt i (of1 (Library.array_size u) (.arg 1))
-  let x := of2 (arrayRead u) (.arg 1) i
+def concatenate {s : Ty} (how : Form [s] u) (clear : Bool) : Form [.array u, .array s] (.array u) :=
+  let i : Form [.array u, .array s, .array u, int] int := .arg 3
+  let more := lt i (of1 (Library.array_size s) (.arg 1))
+  let x := Form.on (.cons (of2 (arrayRead s) (.arg 1) i) .nil) how
   let push := of2 (Library.array_push u) (.arg 2) (admitted (.arg 2) x)
-  let loop : Form [.array u, .array u, .array u] .void := traverse (.int 0) more (add i (.int 1)) push
-  let first : Form [.array u, .array u] (.array u) :=
+  let loop : Form [.array u, .array s, .array u] .void := traverse (.int 0) more (add i (.int 1)) push
+  let first : Form [.array u, .array s] (.array u) :=
     if clear then .on (.cons (.arg 0) .nil) (emptyLike u) else of1 (Library.array_duplicate u) (.arg 0)
   .keep first (.seq loop (.arg 2))
 
-def transfer (u : Ty) (assign : Bool) : Form [.array u, .array u] .void :=
-  let replacement : Form [.array u, .array u] (.array u) :=
-    if assign && u != .variant then .arg 1 else concatenate u assign
+def transfer {s : Ty} (how : Form [s] u) (assign : Bool) : Form [.array u, .array s] .void :=
+  let replacement : Form [.array u, .array s] (.array u) :=
+    if h : s = u ∧ assign = true ∧ u ≠ .variant then .arg 1 (by simp [h.1]) else concatenate how assign
   require (of1 (Library.array_writable u) (.arg 0)) "ReadOnly" (commitArray (.arg 0) replacement)
-
-/-- Look through the native view, then admit each new item against the
-destination tag before changing the array. -/
-def transferToBare (s : Ty) (assign : Bool) : Form [.array .variant, .array s] .void :=
-  .on (.cons (.arg 0) (.cons (of1 asArray (raw (.arg 1))) .nil)) (transfer .variant assign)
 
 /-- The engine knows the tag behind a bare array. A typed array instead
 gets its own fresh default for every new position. Shrinking never asks

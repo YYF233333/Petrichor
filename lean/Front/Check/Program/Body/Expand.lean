@@ -1,3 +1,4 @@
+import Front.Check.Chosen
 import Front.Check.Program.Body.Order
 
 /- A library call can occur inside another operation. Instantiate its body
@@ -15,6 +16,12 @@ the selected type. A cross-type transfer needs its own conversions. -/
 def exactBody {ps qs : List Ty} {t : Ty} (want : Ty) (body : Form ps t) : Option (Form qs want) :=
   if h : ps = qs then giving want (h ▸ body) else none
 
+variable (items : List Choice.ItemConversion)
+
+def item? (s t : Ty) : Option (Form [s] t) :=
+  items.findSome? fun x =>
+    if h : x.source = s ∧ x.target = t then some (h.1 ▸ h.2 ▸ x.form) else none
+
 def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.array u], `array.sort => giving t (sortArray u)
   | [.dict k v], `dict.sort => giving t (sortTable k v)
@@ -28,19 +35,18 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.array u], `array.shuffle => giving t (reorder u true)
   | [.array u, .builtin .int], `array.resize => giving t (resize u)
   | [.array u, _], `array.fill => exactBody t (fill u)
-  | [.array u, _], `array.concat => exactBody t (concatenate u false)
-  | [.array .variant, .array s], `array.assign => giving t (transferToBare s true)
-  | [.array .variant, .array s], `array.append_array => giving t (transferToBare s false)
+  | [.array u, _], `array.concat => exactBody t (concatenate (s := u) (u := u) (.arg 0) false)
   | [.array .variant], `value.deep_copy => giving t (deepCopy .variant)
-  | [.array u, _], `array.assign => exactBody t (transfer u true)
-  | [.array u, _], `array.append_array => exactBody t (transfer u false)
+  | [.array u, .array s], `array.assign => do giving t (transfer (← item? items s u) true)
+  | [.array u, .array s], `array.append_array => do giving t (transfer (← item? items s u) false)
   | [.dict k v, _], `dict.has_all => exactBody t (hasAll k v)
   | [.dict k v, s], `dict.find_key => giving t (findKey k v s)
   | [.dict k v, _], `dict.get_or_add => exactBody t (getOrAdd k v)
   | [.dict k v, _, _], `dict.get_or_put => exactBody t (getOrPut k v)
-  | [.dict k v, _, _], `dict.merge => exactBody t (merge k v)
-  | [.dict k v, _], `dict.assign =>
-    exactBody t (commitTable (.arg 0) (.arg 1) : Form [.dict k v, .dict k v] .void)
+  | [.dict k v, .dict j w, .builtin .bool], `dict.merge => do
+    giving t (merge (← item? items j k) (← item? items w v) false)
+  | [.dict k v, .dict j w], `dict.assign => do
+    giving t (assignTable (← item? items j k) (← item? items w v))
   | [.builtin .int, .builtin .int, .builtin .int], `array.range => giving t materializedRange
   | [.array u, .builtin .int, .builtin .int, .builtin .int, .builtin .bool], `array.slice => giving t (slice u)
   | [.array u, s, .builtin .int], `array.find => giving t (find (array u) s false)
@@ -60,7 +66,7 @@ An implementation only uses primitives or other bodies directly. -/
 def expand {Γ : List Ty} {t : Ty} : Form Γ t → Form Γ t
   | .row (ps := ps) r es =>
     let xs := expandAll es
-    match body? t ps r.name with
+    match body? items t ps r.name with
     | some body => .on xs body
     | none => .row r xs
   | .case e tags arms => .case (expand e) tags (expandArms arms)
