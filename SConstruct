@@ -379,10 +379,11 @@ import format_gen
 
 exec_gen_dir = build_dir + "/gen/exec/"
 lean_gen = ["build/gen/lean/KArtifact/" + f for f in ("Codec.lean", "Main.lean", "format.txt")]
+admission = list(dict.fromkeys(f for root in (format_gen.DEFAULTS[1], "lean/CoreK/Parts.lean") for f in format_gen.lean_files(root)))
 env.Command(
     [exec_gen_dir + "kformat.gen.h", exec_gen_dir + "kformat.gen.cpp"] + lean_gen,
-    [File("lean/CoreK/Syntax.lean"), File("lean/CoreK/Check.lean"), File("src/exec/format_gen.py")] + [File(f) for f in format_gen.lean_files("lean/CoreK/Parts.lean")],
-    Action(lambda target, source, env: format_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(target[1]), "build/gen/lean"), "Generating the Core-K artifact format"),
+    [File("src/exec/format_gen.py")] + [File(f) for f in admission],
+    Action(lambda target, source, env: format_gen.generate(*format_gen.DEFAULTS[:2], str(target[0]), str(target[1]), "build/gen/lean"), "Generating the Core-K artifact format"),
 )
 env.Command(
     [exec_gen_dir + "prims.gen.inc", exec_gen_dir + "widths.gen.h"],
@@ -624,7 +625,7 @@ def encode_fixtures(target, source, env):
 # copies, so that a cached build brings them with it.
 fixtures = env.Command(
     [exec_gen_dir + "fixtures.gen.inc"] + [fixture_stem(k) + x for k in k_programs() for x in (".petk", ".txt")] + [fixture_stem(k) + ".e" for _, k in lowered_programs()],
-    [File("tests/exec/runs.txt"), File("tests/exec/parts.lean"), File("lean/lakefile.toml")] + [File(f) for f in format_gen.lean_files("lean/CoreK/Parts.lean")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/KTrace.lean") + format_gen.lean_files("lean/MainE.lean") + format_gen.lean_files("lean/AdmitMain.lean")],
+    [File("tests/exec/runs.txt"), File("tests/exec/parts.lean"), File("lean/lakefile.toml")] + [File(f) for f in admission] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/KTrace.lean") + format_gen.lean_files("lean/MainE.lean") + format_gen.lean_files("lean/AdmitMain.lean")],
     Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact and admit"),
 )
 env.SideEffect(lake_runs, fixtures)

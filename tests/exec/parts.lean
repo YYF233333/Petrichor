@@ -1,4 +1,5 @@
 import CoreK.Parts
+import CoreK.Invoke
 import KArtifact.Codec
 
 /-!
@@ -21,7 +22,10 @@ def main (args : List String) : IO UInt32 := do
   let parts ← parts.mapM fun arg => match arg.splitOn "=" with
     | [path, out] => return (← program path, out)
     | _ => throw (IO.userError s!"{arg} is not PART.k=OUT.petk")
-  if let .error e := (← program whole).checkParts (parts.map (·.1)).toArray then throw (IO.userError s!"{whole}: {e}")
+  let wholeProgram ← program whole
+  let checked : Except String Unit := do
+    (← Invoke.expand wholeProgram).checkParts (← parts.toArray.mapM fun (p, _) => Invoke.expand p)
+  if let .error e := checked then throw (IO.userError s!"{whole}: {e}")
   for (p, out) in parts do
-    IO.FS.writeBinFile out (← IO.ofExcept (KArtifact.encode p (if (check p).isOk then .whole else .part)))
+    IO.FS.writeBinFile out (← IO.ofExcept (KArtifact.encode p (if (Invoke.checkDelivered p).isOk then .whole else .part)))
   return 0

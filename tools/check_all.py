@@ -58,7 +58,7 @@ def independent(*steps):
     return steps if JOBS > 1 else [steps]
 
 
-FORMAT = [*PY, "src/exec/format_gen.py", "lean/CoreK/Syntax.lean", "lean/CoreK/Check.lean", "build/gen/exec/kformat.gen.h", "build/gen/exec/kformat.gen.cpp", "build/gen/lean"]
+FORMAT = [*PY, "src/exec/format_gen.py"]
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
     [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]]],
