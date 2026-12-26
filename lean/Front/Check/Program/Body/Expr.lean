@@ -1,4 +1,5 @@
 import Front.Check.Program.Body.Back
+import Front.Check.Program.Body.Expand
 import Front.Check.Required
 
 /-
@@ -243,8 +244,9 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
 
 /-- An operation that has been chosen, and its operands as it takes them. -/
 def used : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Op × List Exp
-  | _, _, .whole r, ps => ({ form := r.op.form }, builds c.at_ r.how ps)
-  | _, _, .items r, .cons p (.cons (.array ps) more) => ({ form := r.op.form }, builds c.at_ r.how ((PartsAll.cons p ps).append more))
+  | _, _, .whole r, ps => ({ form := Builtin.Container.expand r.op.form }, builds c.at_ r.how ps)
+  | _, _, .items r, .cons p (.cons (.array ps) more) =>
+    ({ form := Builtin.Container.expand r.op.form }, builds c.at_ r.how ((PartsAll.cons p ps).append more))
 
 /-- The `i`-th operation of the node `n`, which is on the operands `xs`, and the type of its result. -/
 def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × List Exp) := do

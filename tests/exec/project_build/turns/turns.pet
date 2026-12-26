@@ -1,0 +1,19 @@
+extends Node
+
+var waiting: Array[int]
+
+func enter(actor: int) -> void:
+	if not waiting.has(actor):
+		waiting.append(actor)
+
+func _ready() -> void:
+	enter(3)
+	enter(7)
+	enter(3)
+	enter(9)
+	var order := waiting
+	waiting.erase(7)
+	print(7 in order)
+	print(order.pop_front())
+	print(waiting.pop_back())
+	print(order.pop_front())

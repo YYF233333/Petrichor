@@ -49,6 +49,7 @@ def formRuns {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
   | .case e _ arms => formRuns e || armsRun arms
   | .seq a b | .keep a b => formRuns a || formRuns b
   | .scope a => formRuns a
+  | .loop start more next result => formsRun start || formRuns more || formsRun next || formRuns result
   | .on es f => formsRun es || formRuns f
   | .number e | .openEnum e => formRuns e
 

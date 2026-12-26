@@ -1309,6 +1309,11 @@ inductive Search where
 
 def matchesAt (t s : Ty) (x y : V) : Except Stop Bool := do
   if t == s then return (← cmp false x y) == .eq
+  if s == .variant then
+    if let some u := Builtin.otherNumber t then
+      match u, y with
+      | .builtin .float, .float _ | .builtin .int, .int _ => return ← equalAt t u x y
+      | _, _ => pure ()
   if ready x && ready y then equalAt t s x y else .error .later
 
 def scan (t s : Ty) (needle : V) (count : Bool) (i : Nat) : Values → Except Stop Nat
@@ -1332,6 +1337,7 @@ def search (name : Lean.Name) (op : Search) (ts : List Ty) (vs : Values) : Answe
   let t := if op == .findKey then (fieldsOf (ts.headD .void)).2 else element (ts.headD .void)
   let index : Except Stop Int := if op == .find || op == .rfind then intArg (arg vs 2) else pure 0
   let start ← index
+  let start := if op == .find && (a matches .parts ..) then relative xs.length start else start
   let i := fromIndex op xs.length start
   let j ← scan t (ts[1]?.getD t) (arg vs 1) (op == .count) i
     ((if op == .rfind then xs.reverse else xs).drop i)
@@ -1476,9 +1482,9 @@ def rule (name : Lean.Name) (ps : List Ty := []) : Rule :=
   | `dict.erase | `dict.raw.erase => .table .erase
   | `dict.get_or_add => .table .ensure
   | `dict.get_or_put => .table .putIfAbsent
-  | `array.find => .search .find
-  | `array.rfind => .search .rfind
-  | `array.count => .search .count
+  | `array.find | `packed.find => .search .find
+  | `array.rfind | `packed.rfind => .search .rfind
+  | `array.count | `packed.count => .search .count
   | `array.erase => .search .erase
   | `dict.find_key => .search .findKey
   | `array.extreme | `array.bsearch | `array.range

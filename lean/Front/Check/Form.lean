@@ -47,6 +47,10 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
   /-- Only the result leaves this operation. A removed entry is released
   before the caller can use the result, even within the same statement. -/
   | scope {Γ : List Ty} {t : Ty} (body : Form Γ t) : Form Γ t
+  /-- A loop local to one operation. The operands stay put. The values in
+  `state` follow them and are replaced together on each trip around. -/
+  | loop {Γ state : List Ty} {t : Ty} (start : Forms Γ state) (more : Form (Γ ++ state) (.builtin .bool))
+      (next : Forms (Γ ++ state) state) (result : Form (Γ ++ state) t) : Form Γ t
   /-- `b` with the value of `a` beside its operands, which stands after them. So a value that
   is used twice is worked out once: `min(a, b, c)` compares the smaller of two with the next. -/
   | keep {Γ : List Ty} {s t : Ty} (a : Form Γ s) (b : Form (Γ ++ [s]) t) : Form Γ t

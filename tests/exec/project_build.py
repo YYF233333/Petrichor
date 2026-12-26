@@ -383,6 +383,9 @@ def pressure():
         # as an array of its own (§2.2.3) and gets each of the three drops. Going back through
         # those in reverse (§4.5.2), the last WOOD was at index 1.
         "bag": Program(folder("bag"), ["bag.pet"], ["4", "1", "5", "3", "1"]),
+        # The same actor cannot enter the queue twice. Cancelling an actor is visible through
+        # both names, and an empty queue has no next actor (§4.2.1 and §4.5.1).
+        "turns": Program(folder("turns"), ["turns.pet"], ["false", "Some(3)", "Some(9)", "None"]),
         # What an argument makes lives until the end of its statement, and what a variable holds as
         # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
         # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.

@@ -21,6 +21,7 @@ def Form.isPure {Γ : List Ty} {t : Ty} : Form Γ t → Bool
   | .case e _ arms => e.isPure && arms.isPure
   | .seq a b | .keep a b => a.isPure && b.isPure
   | .scope a => a.isPure
+  | .loop start more next result => start.isPure && more.isPure && next.isPure && result.isPure
   | .on es f => es.isPure && f.isPure
   | .number e | .openEnum e => e.isPure
 
@@ -119,6 +120,9 @@ def Form.eval {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
     let (_, env) ← a.eval env
     b.eval env
   | .scope a, env => a.eval env
+  -- Only the program expands a library row into a loop. A constant is
+  -- computed from the row itself, including the limit on constant data.
+  | .loop .., _ => .error (.missing `loop)
   | .keep a b, env => do
     let (v, env) ← a.eval env
     let (w, inner) ← b.eval (env ++ [⟨v, .form⟩])

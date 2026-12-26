@@ -269,6 +269,20 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
     return (← form b env).behind first
   | .scope body, env => do
     return { code := .scope "s" (← owned t (← form body env)) }
+  | .loop (state := ts) start more next result, env => do
+    let again ← label "again"
+    let params : List CoreE.JParam ← ts.mapM fun u => do
+      if ← owns u then stop "a holding carried by a library loop is not supported yet"
+      return (← fresh "state", ← coreType u, .none)
+    let inside := env ++ params.map fun p => Val.named (.var p.1)
+    let jump (vs : List Val) : M CoreE.Expr := do
+      let args ← (ts.zip vs).mapM fun (u, v) => return enclosed (← owned u v)
+      return .jump again args
+    let test ← owned (.builtin .bool) (← form more inside)
+    let step ← jump (← forms next inside)
+    let done ← owned t (← form result inside)
+    let body := branch (looked (enclosed test)) (enclosed step) (enclosed done)
+    return { code := .join [(again, params, body)] (← jump (← forms start env)) }
   | .keep (s := s) a b, env => do
     let v ← form a env
     let (x, steps) ← v.name
