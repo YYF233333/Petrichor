@@ -24,6 +24,8 @@ def item? (s t : Ty) : Option (Form [s] t) :=
 
 def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.array u], `array.sort => giving t (sortArray u)
+  | [.array u, _], `array.sort_custom => exactBody t (customSort u)
+  | [.array u, _, _, .builtin .bool], `array.bsearch_custom => exactBody t (customSearch u)
   | [.dict k v], `dict.sort => giving t (sortTable k v)
   | [.array u, .builtin .bool], `array.extreme => giving t (extreme u)
   | [.array u, _, .builtin .bool], `array.bsearch => exactBody t (boundary u)

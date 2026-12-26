@@ -89,15 +89,33 @@ def exp (env : Locals) : Exp → M Val
   | .read at_ (.static f) t => standing at_ (fetchStatic env.toScope f t)
   | .read at_ (.autoload x) t => standing at_ do return { code := .op (.ask (← autoload x t)) [] (← here) }
   | .read at_ (.singleton c) _ => standing at_ do return { code := .op (.ask (← singleton c)) [] (← here) }
+  | .closure at_ h values => do
+    let vs ← exps env values
+    standing at_ do
+      let row ← makeFunction "new" (← contractOf (.closure h)).2 h.type.ty
+      let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, true, v))
+      return { steps, code := .op (.ask row) xs (← here) }
+  | .function at_ none _ d t => standing at_ do
+    let row ← makeFunction "static" (← contractOf (.func d)).2 t
+    return { code := .op (.ask row) [] (← here) }
+  | .function at_ (some on) owner d t => do
+    let on ← object env on
+    standing at_ do
+      let (on, steps) ← received env.toScope owner on
+      if (← itemFor d).static then
+        let row ← makeFunction "static" (← contractOf (.func d)).2 t
+        return { steps, code := ← boundOn owner on (.op (.ask row) [] (← here)) }
+      let row ← makeFunction "method" (← contractOf (.slot d .call)).2 t
+      return { steps, code := .op (.ask row) [on] (← here) }
   | .op at_ o args => do
     match ← exps env args, wraps o.form with
-    | [v], true => standing at_ (form o.form [v])
+    | [v], true => standing at_ (form env.ctx o.form [v])
     | vs, _ => do
       if o.handsOver then
         let (xs, steps) ← handedOver vs
-        return (← standing at_ (form o.form xs)).behind steps
+        return (← standing at_ (form env.ctx o.form xs)).behind steps
       let (xs, steps) ← toldAll o.wants vs
-      return (← standing at_ (form o.form (xs.map fun x => { x with lent := true }))).behind steps
+      return (← standing at_ (form env.ctx o.form (xs.map fun x => { x with lent := true }))).behind steps
   | .call at_ (.dispatch on owner d) args _ | .call at_ (.chosen on owner d) args _ => do
     let on ← object env on
     let args ← exps env args

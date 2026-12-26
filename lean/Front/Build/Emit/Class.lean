@@ -1,4 +1,5 @@
 import Front.Build.Emit.Property
+import Front.Build.Emit.Closure
 
 /-
 The entries of the classes of a file.
@@ -60,7 +61,6 @@ def accessors (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) 
       let some { vars, code := .block _ body, .. } ← bodyOf m.decl role | stop s!"an accessor of {m.name} has no code"
       entry cls c ((vars.take params).map (·.name)) fun env => do (← stms vars body env).ending fun _ => return .values []
     if a matches .code then return [← make]
-    let placeless (cx : Cx) : Cx := { cx with checked := { cx.checked with loc := fun _ => .none, line := fun _ => none } }
     try return [← withReader placeless make]
     catch why => throw { why with at_ := some ⟨.decl m.decl, .name 0⟩ }
   return (← one m.getter .getter (.getter m.decl) 0) ++ (← one m.setter .setter (.setter m.decl) 1)
@@ -68,10 +68,10 @@ def accessors (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) 
 /-! ## Functions with another signature than their slot -/
 
 /-- `v` by the operation that the check has chosen, or as it is. It is there for good and goes into the result. -/
-def adapted (o : Option Op) (v : Val) : M CoreE.Expr := do
+def adapted (ctx : CoreE.EVar) (o : Option Op) (v : Val) : M CoreE.Expr := do
   match o with
   | none => return v.code
-  | some o => owned o.gives (← form o.form [v])
+  | some o => owned o.gives (← form ctx o.form [v])
 
 /-- What the class `cls` puts into the slot of `asked`, for which `runs` has another signature (§2.6.3 point 2). It takes
 the arguments as `runs` wants them, calls that once and gives its result as the slot does. It has no code of the source, so
@@ -84,12 +84,12 @@ def adapter (cls : DeclId) (asked runs : DeclId) (adapt : Option Adapt) : M Core
   let { params := types, least, .. } ← signature asked
   let params := (adapt.map (·.params)).getD []
   let wants := (← signature runs).params
-  let to (j : Nat) (xs : List CoreE.EVar) : M (List CoreE.Expr) :=
-    ((params.take j).zip xs).mapM fun (o, x) => adapted o { code := .atom (.var x) }
   let more ← argsOf runs
   let together ← argsOf asked
   let names := if together.isSome then ["args"] else (List.range types.length).map fun i => s!"a{i}"
   entry cls (.impl cls asked .call) names fun env => do
+    let to (j : Nat) (xs : List CoreE.EVar) : M (List CoreE.Expr) :=
+      ((params.take j).zip xs).mapM fun (o, x) => adapted env.ctx o { code := .atom (.var x) }
     let args : List CoreE.Expr ← match adapt, together, more with
       | none, _, _ => env.exprs (List.range names.length)
       | _, none, none => to types.length (varsOf (← env.exprs (List.range types.length)))
@@ -115,7 +115,7 @@ def adapter (cls : DeclId) (asked runs : DeclId) (adapt : Option Adapt) : M Core
     | none => return k run
     | some o => do
       let r ← fresh "r"
-      return k (.let_ [r] run (← adapted (some o) { code := .atom (.var r) }))
+      return k (.let_ [r] run (← adapted env.ctx (some o) { code := .atom (.var r) }))
 where
   varsOf (es : List CoreE.Expr) : List CoreE.EVar := es.filterMap fun | .atom (.var x) => some x | _ => none
 
@@ -300,6 +300,8 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
 def file : M (Array CoreE.EEntry) := do
   let cx ← read
   callKey
-  return (← (cx.checked.cls :: cx.checked.inner).mapM ofClass).flatten.toArray
+  let entries ← (cx.checked.cls :: cx.checked.inner).mapM ofClass
+  let nested ← (cx.checked.bodies.flatMap (·.closures)).mapM closure
+  return (entries.flatten ++ nested).toArray
 
 end Front.Build.Emit

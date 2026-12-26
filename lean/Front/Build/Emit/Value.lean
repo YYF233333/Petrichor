@@ -213,14 +213,14 @@ def operands : List (Ty × Bool × Val) → M (List CoreE.Expr × Steps)
     return (.atom a :: es, steps ++ later)
 
 /-- The code of the operation `o` on `vs`, which have the types `ps` and are evaluated in this order. It gives a `t`. -/
-def perform (o : Operation) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
+def perform (ctx : EVar) (o : Operation) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
   let loc ← here
   let (es, steps) ← operands ((ps.zip vs).zipIdx.map fun ((p, v), i) => (p, o.takes.contains i, v))
   let code ← match o.op, es with
     | .view to, [e] => viewed to e
     | _, _ => do
       let all ← o.operands.mapM fun
-        | .ctx => stop "an operation that takes the run itself is not supported yet"
+        | .ctx => pure (.atom (.var ctx))
         | .site => pure (CoreE.Expr.atom (.lit (.loc loc)))
         | .type u => describe u
         | .lit l => pure (.atom (.lit l))
@@ -242,6 +242,9 @@ def wraps {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
   | .row r (.cons e .nil) => [`view, `Some, `Ok, `Err].contains r.name && wraps e
   | _ => false
 
+section
+variable (ctx : EVar)
+
 mutual
 
 /-- What the form gives, where `env` stands for the types `Γ`. A form that uses an operand once can be given it for good. -/
@@ -262,8 +265,12 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
   | .text s k, _ => return .lit (match k with | .string => .str s | .name => .name s | .path => .path s)
   | .row (ps := ps) r es, env => do
     let vs ← forms es env
-    perform (← operation r.name ps t) ps t vs
-  | .call .., _ => stop "calling a function value is not supported yet"
+    perform ctx (← operation r.name ps t) ps t vs
+  | .call (ps := ps) f es, env => do
+    let tfn := Ty.mkFunc false ps [] none t
+    let fn ← form f env
+    let args ← forms es env
+    perform ctx (← invoke (← coreType tfn)) (tfn :: ps) t (fn :: args)
   | .case (s := s) e _ arms, env => do
     let v ← form e env
     if s = .builtin .bool then return { steps := v.steps, code := .case (looked v.code) (← formArms arms env) }
@@ -324,6 +331,8 @@ def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.F
     let xs ← ps.mapM fun _ => fresh "x"
     return (tag, xs, ← failed kind) :: (← formArms more env)
   | .raiseWith kind .., _ => stop s!"the program error {kind} with a text is not supported yet"
+
+end
 
 end
 

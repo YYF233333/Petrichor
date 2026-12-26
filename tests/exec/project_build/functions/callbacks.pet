@@ -1,0 +1,25 @@
+extends Node
+
+var offset: int = 1
+
+func shift(n: int) -> int:
+	return n + offset
+
+func _ready() -> void:
+	var relay := Relay.new()
+	var f := shift
+	print(f == self.shift)
+	print(relay.apply(f, 5))
+
+	var base := 2
+	var scores: Array[int] = [3]
+	var outer := func():
+		return func(n: int) -> int:
+			return base + scores[0] + offset + n
+	base = 20
+	scores[0] = 4
+	offset = 8
+	var read := outer.call()
+	print(read == outer.call())
+	print(read.call(1))
+	print(relay.apply(read, 2))

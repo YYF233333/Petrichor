@@ -480,9 +480,7 @@ def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step
           | .some => .some n e
           | .ok => .ok n e
           | .err => .err n e)
-      | .bind => .typed n do
-        let ss ← (on.getD n :: args.map (·.node)).mapM Step.shape
-        Bind.left c n (← look (.goal n)) ss
+      | .bind => Bind.step c n (on.getD n :: args.map (·.node))
       | .oneOf es receiver =>
         (Step.chooses n 0 (chosen c n on args k es receiver)).seq <|
           .typed n (if k.waits then return (← look (.chosen n 0)).type else pure k.result)

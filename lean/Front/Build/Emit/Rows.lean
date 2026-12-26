@@ -69,6 +69,8 @@ def stop {α : Type} (text : String) : M α := do throw ⟨(← read).at_, text�
 /-- What `m` writes stands at `p`. -/
 def standing {α : Type} (p : Out.Place) (m : M α) : M α := withReader ({ · with at_ := some p }) m
 
+def placeless (cx : Cx) : Cx := { cx with checked := { cx.checked with loc := fun _ => .none, line := fun _ => none } }
+
 def here : M CoreK.Loc := do
   let cx ← read
   let some p := cx.at_ | return .none
@@ -416,6 +418,11 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       if ps.length > 1 then stop "signals with several parameters are not supported yet"
       made [Check.payload ps] (.named "Signal")
     | .record [] parts => made parts .tuple
+    | .func false ps [] none r => do
+      let (res, values) ← if r == .void then pure (← type (.tuple #[]), []) else typeWith fuel r
+      let (t, args) ← made ps (fun args => .func args 0 none res)
+      return (t, args ++ values)
+    | .func .. => stop "function values with optional, variadic or async signatures are not supported yet"
     | .result a e => do
       declare "Result"
       made [a, e] (.named "Result")
@@ -503,6 +510,7 @@ def Via.of (name : String) : Via → SlotName
 
 /-- What a call or the host enters, by the declaration that it is for. -/
 inductive Callee where
+  | closure (head : ClosureHead)
   /-- The function `d` itself, `C.func.m`. A static one has no receiver. -/
   | func (d : DeclId)
   /-- The initial value of the variable `d`. -/
@@ -532,13 +540,14 @@ inductive Callee where
 
 /-- The declaration whose file has it. -/
 def Callee.home : Callee → DeclId
+  | .closure h => h.cls
   | .func d | .init d | .getter d | .setter d | .fields d | .readyFields d | .attach d | .ready d | .new d | .start d | .slot d _ | .impl d _ _
   | .host d _ => d
 
 /-- It takes an object of the class behind the context. A slot does so for a static function too, which it chooses by it. -/
 def Callee.onObject : Callee → M Bool
   | .func d | .init d | .getter d | .setter d => return !(← itemFor d).static
-  | .new _ | .start _ => return false
+  | .new _ | .start _ | .closure _ => return false
   | _ => return true
 
 /-- The parameters of the function `d`, how many of them a call has to give, and its result. -/
@@ -586,6 +595,12 @@ private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
   return (← passes d .call).1
 
 def Callee.contract : Callee → M CoreK.Contract
+  | .closure h => do
+    let .func false ps [] none r := h.type.ty | stop "the closure needs a fixed synchronous signature"
+    let kept ← h.captures.mapM fun cap => do
+      let t ← coreType cap.type
+      if (← get).sigma.owns t then type (.borrow t) else pure t
+    entryOf h.cls h.name false (some (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
   | .func d => do
     let (params, outputs) ← passes d .call
     entryOf (← ownerOf d) (.code (.func (← nameOf d))) (← (Callee.func d).onObject) (some true) params outputs
@@ -628,6 +643,12 @@ def contractOf (c : Callee) : M (UInt32 × CoreK.Contract) := do
   let k ← c.contract
   discard <| claim k.name (← unitOf c.home)
   return (← addContract k, k)
+
+def makeFunction (kind : String) (entry : CoreK.Contract) (t : Ty) : M UInt32 := do
+  let f ← coreType t
+  let some r := (← get).sigma.functionRequest s!"func.{kind}.{entry.name}" entry f
+    | stop s!"the function type does not match {entry.name}"
+  addRequest r
 
 /-- The call of `c`. Where that is no slot, the entry takes the place of its contract once all entries stand together
 (`CoreE.linkDirect`). -/

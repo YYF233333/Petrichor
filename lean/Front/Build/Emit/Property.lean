@@ -28,19 +28,19 @@ def serving (c : Class) (s : Serve) : M (List CoreE.EEntry) := orAt ⟨.decl c.d
   -- Whoever changes it in place through the interface takes it for the very one (`Selected.provides`), and this can be a copy.
   if s.by_ matches .prop _ && a.type matches .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict then
     stop "an interface with an array or a dictionary that a property of the engine gives is not supported yet"
-  let turned (o : Option Op) (v : Val) : M Val := match o with
+  let turned (ctx : CoreE.EVar) (o : Option Op) (v : Val) : M Val := match o with
     | none => return v
-    | some o => form o.form [v]
+    | some o => form ctx o.form [v]
   let slot (via : Via) (names : List String) (code : Locals → M CoreE.Expr) : M CoreE.EEntry := do
     -- The row rests on the slot, whether any code here gets to it or not.
     implement c.decl (← contractOf (.slot a.decl via)).2.name (.impl c.decl a.decl via)
     entry c.decl (.impl c.decl a.decl via) names code
   let get ← slot .get [] fun env => do
     let is := (s.read.bind (·.wants.head?)).getD a.type
-    return enclosed (← owned a.type (← turned s.read (← fetch env.toScope (← env.toScope.object) s.by_ is)))
+    return enclosed (← owned a.type (← turned env.ctx s.read (← fetch env.toScope (← env.toScope.object) s.by_ is)))
   if !a.writes then return [get]
   let set ← slot .set ["to"] fun env => do
-    let to ← turned s.write { code := .atom (← env.atom 0) }
+    let to ← turned env.ctx s.write { code := .atom (← env.atom 0) }
     store env.toScope (← env.toScope.object) s.by_ ((s.write.map (·.gives)).getD a.type) to
   return [get, set]
 

@@ -425,7 +425,37 @@ abbrev Key.Val : Key → Type
 /-- Until a node has been checked it has no value. The file number stands for no file. -/
 def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
+structure Local where
+  decl     : LocalDecl
+  type     : Known View
+  constant : Known Worth
+  alias    : Known (Option Front.Named)
+  late     : Known Bool := .ok false
+  deriving Inhabited
+
+/-- The declarations inside a checked lambda. Their numbers are local to its body:
+another lambda can put a different parameter at the same number. -/
+structure LambdaScope where
+  body   : Syntax.Block
+  first  : LocalId
+  locals : Array Local
+
+/-- Build the saved arguments once. Their conversions depend on how many
+arguments the eventual call supplies (§3.3 point 4). -/
+structure BoundCall where
+  fn     : Ty
+  type   : View
+  shapes : List Shape
+  kept   : List Ty
+  build  : Choice.Builds shapes kept
+  lands  : List (List Choice.ItemConversion)
+
+inductive Nested where
+  | lambda (scope : LambdaScope)
+  | bind (call : BoundCall)
+
 structure Slot where
+  nested : Option Nested := none
   got    : Got := .no (.syntax 0xFFFFFFFF)
   worth  : Known Worth := unset
   trace  : Known Trace := .ok {}
@@ -444,14 +474,6 @@ structure Slot where
   pattern : Known PatternTest := unset
 
 instance : Inhabited Slot := ⟨{}⟩
-
-structure Local where
-  decl     : LocalDecl
-  type     : Known View
-  constant : Known Worth
-  alias    : Known (Option Front.Named)
-  late     : Known Bool := .ok false
-  deriving Inhabited
 
 /-- A local as the flow has it. -/
 structure Now where

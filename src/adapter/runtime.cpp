@@ -286,9 +286,19 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 		},
 				keep(p_image, table));
 	}
-	// rt.callable[F]: a call may enter the function. That of a method needs the
-	// binding of its receiver.
-	if (name == "rt.callable" && p_types.size() == 1 && p_types[0]->kind == ValueKind::FUNC) {
+	if (name == "rt.callable" || name == "rt.call_depth") {
+		if (p_types.size() != 1 || p_types[0]->kind != ValueKind::FUNC) {
+			r_error = name + " takes a function signature";
+			return false;
+		}
+		const std::string f = p_types[0]->text;
+		const std::string expected = "storage " + name + "[" + f + "](" + f + "): " + (name == "rt.callable" ? "bool" : "int") + " ro shared";
+		if (p_image.storage_text(p_storage) != expected) {
+			r_error = "expected " + expected;
+			return false;
+		}
+	}
+	if (name == "rt.callable") {
 		const auto callable = [](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
 			const exec::BindingRef *receiver = exec::receiver_of(p_key[0]);
 			r_out[0] = !receiver || PetInstance::live(receiver->binding);
@@ -296,6 +306,15 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 		};
 		r_fns = { callable, callable, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) { return false; }, nullptr };
 		return true;
+	}
+	// A bind adapter counts no layer and makes its own checked call.
+	if (name == "rt.call_depth") {
+		return read_only([](exec::Thread &p_thread, void *, const Slot *p_key, Slot *r_out) {
+			const auto target = exec::function_of(p_key[0]).target;
+			r_out[0] = target && target.info().counts ? p_thread.depth : 0;
+			return true;
+		},
+				nullptr);
 	}
 	if (is_static_row(name) && p_types.empty()) {
 		return bind_static(p_image, p_storage, r_fns, r_error);

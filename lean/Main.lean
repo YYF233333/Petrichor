@@ -10,7 +10,7 @@ def accepts (path : System.FilePath) : IO Bool := do
   match parse (← IO.FS.readFile path) with
   | .error e => report false path e
   | .ok p =>
-    match check p with
+    match Invoke.checkDelivered p with
     | .ok () => report true path "accepted"
     | .error v => report false path v.show
 
@@ -21,7 +21,7 @@ def rejects (path : System.FilePath) : IO Bool := do
   match parse (← IO.FS.readFile path) with
   | .error e => report false path e
   | .ok p =>
-    match check p with
+    match Invoke.checkDelivered p with
     | .ok () => report false path "accepted"
     | .error v =>
       report (v.rule.name == rule && v.code == code) path v.show
@@ -32,7 +32,7 @@ def expect (what : String) (ok : Bool) (detail : String) : IO Bool := do
 
 /-- `check` rejects `p` by check `code`. -/
 def expectReject (what code : String) (p : Program) : IO Bool :=
-  match check p with
+  match Invoke.checkDelivered p with
   | .error v => expect what (v.code == code) v.show
   | .ok () => expect what false "accepted"
 
@@ -59,7 +59,17 @@ def internalRejects : IO (Nat × Nat) := do
   let wrongCtx : Program := { empty with
     typeDecls := #[.cls "Task" none #["R"] false #[] #[]]
     types := #[.named "int" #[], .named "Task" #[], .borrow 1, .context 0 1] }
+  let functions := fixtureDir / "check" / "accept" / "function.k"
+  let .ok wire := parse (← IO.FS.readFile functions) | throw (IO.userError "function.k does not parse")
+  let .ok calls := Invoke.expand wire | throw (IO.userError "function.k has no call signature")
+  let altered := { calls with requests := calls.requests.map fun r =>
+    if r.name == Invoke.name then { r with pres := r.pres.take 1 } else r }
   let results := [
+    ← expect "function call" ((Invoke.deliver calls).toOption == some wire) "same after delivery",
+    ← expect "call without its depth check" (Invoke.deliver altered).toOption.isNone "refused at delivery",
+    ← expectReject "missing closure body" "no-entry" { wire with entries := #[] },
+    ← expectReject "function called outside sync" "call-value" { wire with
+      contracts := wire.contracts.map fun c => { c with ctxs := [.sync, .run] } },
     -- An unreachable block of `sum` jumps to a block index past the end.
     ← expectReject "no-block" "no-block" { p with entries := p.entries.set! 0 { e with blocks := e.blocks.push bad } },
     ← expectReject "context with an owned task" "ctx" wrongCtx,
@@ -171,7 +181,7 @@ def checkFile (src : String) : IO UInt32 := do
   match parse (← IO.FS.readFile src) with
   | .error e => IO.eprintln s!"{src}: {e}"; return 1
   | .ok p =>
-    match check p with
+    match Invoke.checkDelivered p with
     | .ok () => IO.println "accepted"; return 0
     | .error v => IO.println v.show; return 1
 

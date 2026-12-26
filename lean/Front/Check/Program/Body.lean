@@ -377,6 +377,28 @@ def locals : Judge St (Array Var) := do
     vars := vars.push { name := ← Judge.fact (.text d.name), type }
   return vars
 
+def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.role.Tree) :
+    Judge St (Code × Array Var × List Closure) := do
+  let nested ← Judge.look fun s : St => .ok <| s.slots.toList.zipIdx.filterMap fun (slot, n) =>
+    slot.nested.map (UInt32.ofNat n, ·)
+  let lambdas := nested.filterMap fun | (n, .lambda scope) => some (n, scope) | _ => none
+  let (heads, bound) ← if nested.isEmpty then pure ([], []) else do
+    let .cls (.script cls) _ := c.view | noCode "a lambda outside a class" at_
+    let some x := e.name | noCode "a lambda outside a named declaration" at_
+    let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a lambda in an annotation" at_
+    let binds := nested.filterMap fun | (n, .bind plan) => some (n, plan) | _ => none
+    pure (← lambdaHeads c.toCx cls name lambdas, ← bindEntries c.toCx cls name binds)
+  let c := { c with closures := heads ++ bound.map fun (n, f) => (n, f.head) }
+  let (main, vars) ← (code c b.owner e at_ b.role t).run (← locals)
+  let closures ← (heads.zip lambdas).mapM fun ((n, h), (_, scope)) => do
+    let inside := { c with toCx := c.ofLambda scope.body }
+    let make : Judge St ((List Stm × List Found) × Array Var) := do (block inside scope.body).run (← locals)
+    let ((ss, _), vs) ← (⟨fun v s => make.run v { s with locals := scope.locals }⟩ : Judge St _)
+    let .func _ _ _ _ result := h.type | lost c n
+    unless Code.holds (.block result.ty ss) do lost c n
+    return ({ head := h, vars := vs.toList, body := ss } : Closure)
+  return (main, vars, closures ++ bound.map (·.2))
+
 /-- The check has found no error in the body, and yet there is no code, for the reason `r`. What `ds` says then is
 about the compiler, or an error in another place is the reason. `said` is what the check has said. -/
 def unmade (v : DeclView) (at_ : Out.Place) (r : Reason) (ds said : List Diag) : Refused :=
@@ -404,15 +426,14 @@ def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option 
     let shared := classes.elim [] fun cs => ambiguous v cs b source s
     let said := ds ++ shared
     if said.any (·.isError) then .error { diags := said } else
-    let make : Judge St (Code × Array Var) := do (code { toCx := c, classes } b.owner e at_ b.role t).run (← locals)
-    let (made, ds) := make.run v s
+    let (made, ds) := (selected { toCx := c, classes } b e at_ t).run v s
     -- What a new object lacks is the one error of the source that is only found here (`Selected.created`).
     let (wrong, ds) := (Judge.firsts ds).partition (·.issue matches .missingFields _)
     let said := wrong ++ said
     match made, ds with
-    | .ok (code, vars), [] =>
+    | .ok (code, vars, closures), [] =>
       if !wrong.isEmpty then .error { diags := said }
-      else if Code.holds code then .ok { id := b, vars := vars.toList, code, uses := Uses.ofBody v b t s, said }
+      else if Code.holds code then .ok { id := b, vars := vars.toList, code, closures, uses := Uses.ofBody v b t s, said }
       else .error (unmade v at_ (.internal at_) [] said)
     | .ok _, ds => .error (unmade v at_ (.internal at_) ds said)
     | .error r, ds => .error (unmade v at_ r ds said)

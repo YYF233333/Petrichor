@@ -1,0 +1,4 @@
+class_name Relay
+
+pub func apply(callback: func(int) -> int, argument: int) -> int:
+	return callback.call(argument)

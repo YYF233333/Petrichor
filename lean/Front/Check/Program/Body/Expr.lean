@@ -1,4 +1,5 @@
 import Front.Check.Program.Body.Back
+import Front.Check.Program.Body.Capture
 import Front.Check.Program.Body.Expand
 import Front.Check.Program.Body.Parts
 import Front.Check.Program.Context
@@ -122,6 +123,7 @@ structure Found where
 /-- What the code around has, beside what the checker keeps. -/
 structure At extends Check.Cx where
   classes : Option Classes := none
+  closures : List (UInt32 × ClosureHead) := []
   /-- Each local and type once, the last one declared first. -/
   found : List Found := []
   /-- The locals whose first value comes by an assignment. Each is kept as a `t?`, which is `None` before that. -/
@@ -192,19 +194,28 @@ def cellOf (b : Before) (a : Option Exp) : FieldRef → Judge St Cell
 
 /-- `x`, whose type is that of the declaration, as what tests have shown of the name or member `n` (§3.7.1). What its place
 makes of that comes later. -/
-def viewed (n : UInt32) (x : Exp) : Judge St Worked := do
-  let read ← look (.read n)
-  let t := read.ty
-  if t = x.type then value n read x
-  else if layers (x.type.peel.1 - t.peel.1) t = x.type then value n read (.shown t x)
+def projected (n : UInt32) (t : Ty) (x : Exp) : Judge St Exp := do
+  if t = x.type then return x
+  else if layers (x.type.peel.1 - t.peel.1) t = x.type then return .shown t x
   else
     let kept : Option Found := match x with
       | .var x _ | .shown _ (.var x _) => c.found.find? fun f => f.x == x && f.type == t && f.holds
       | _ => none
     match kept with
-    | some f => value n read (.shown t (.var f.kept (.option t)))
+    | some f => return .shown t (.var f.kept (.option t))
     -- Two tests can agree on what neither of them has asked.
     | none => noCode "what `is` shows here of the class of a variable" (c.at_ n)
+
+def viewed (n : UInt32) (x : Exp) : Judge St Worked := do
+  let read ← look (.read n)
+  value n read (← projected c n read.ty x)
+
+def lambda (n : UInt32) : Judge St Worked := do
+  let some h := c.closures.lookup n | lost c n
+  let captures ← h.captures.mapM fun cap => match cap.x with
+    | none => pure (Exp.self (c.at_ n) cap.type)
+    | some x => do projected c n cap.type (localValue c x (← look (.declared x)).ty)
+  value n h.type (.closure (c.at_ n) h captures)
 
 /-- Packed storage cannot be made read-only. A read from a constant gives
 the caller its own copy (§4.4.4 point 2). -/
@@ -224,7 +235,20 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let some f ← look (.found n) | return none
   let type := f.type.ty
   let e : Exp ← match f.source with
-    | .itself => return none
+    | .itself => do
+      let .decl d _ := t | return none
+      let some defn ← decl? d | lost c n
+      let some owner := defn.parent | lost c n
+      if defn.kind != .func then return none
+      let on := !defn.static || (b.from_ matches .value _) || ((b.from_ matches .bare) && c.site.self)
+      if defn.static then
+        -- Only the current class is known to be initialized already (§5.2.1).
+        if c.view.ty != .cls (.script owner) [] then noCode "a static function value of another class" at_
+        if on && c.classes.any (fun cs => cs.all.toList.any fun (_, cls) =>
+            cls.fills.any fun f => f.asked == d && f.runs != d) then
+          noCode "a static function value overridden in a subclass" at_
+      let on ← if on then some <$> receiver c b a else pure none
+      pure (.function at_ on owner d type)
     | .local_ x => do
       let v := localValue c x type
       if (type == .variant || Builtin.isPacked type) && (← look .locals)[x]?.any (·.kind == .const) then
@@ -427,7 +451,12 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   | .structMethod _ => noCode "a member of a struct" at_
   | .create _ => lost c n
   | .build .. => noCode "a new struct or case" at_
-  | .bind => noCode "`bind`" at_
+  | .bind => do
+    let some (.bind plan) ← Judge.look (fun s : St => .ok (s.slot n).nested) | lost c n
+    let some h := c.closures.lookup n | lost c n
+    let some fn := on | lost c n
+    let some parts := allOn args plan.shapes | lost c n
+    value n h.type (.closure at_ h (fn :: builds c.at_ plan.build parts))
 
 mutual
 
@@ -513,7 +542,7 @@ def expr : Expr → Judge St Worked
     let ⟨ks, ps⟩ := allParts ks
     let ⟨vs, qs⟩ := allParts vs
     return ⟨.dict l.id ks vs, .dict ps qs⟩
-  | .lambda l .. => noCode "a lambda" (c.at_ l.id)
+  | .lambda l .. => lambda c l.id
   | .getNode l path => node c l.id path
   | .cast l e t => do
     let x ← taken c e.id (← expr e)
