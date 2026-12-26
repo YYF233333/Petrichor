@@ -409,6 +409,13 @@ def pressure():
         # Only the merged copy takes the cheaper price. Assignment is visible to the old alias.
         "shipment": Program(folder("shipment"), ["shipment.pet"], [
             "[2.5, 4.0]", "[2.0, 4.0]", '["milk", "tea"]', "[4.0, 2.0]", "[0.5, 1.0, 2.0]", "[1.0, 2.0]"]),
+        # The host releases its last copy during the callback. Its item stays
+        # until the call ends, and the tween still runs its method (§6.3.3).
+        "tween": Program({"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("tween")},
+            ["actor.pet", "host.gd"], ["true", "slot 3", "cleared", "token", "drop token", "changed"], engine=True),
+        # The connection matches the method but can never return its result (§6.3.3).
+        "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],
+            ["true", "1", "true", "3", "false"], engine=True),
         # Reading the coordinates and metadata of the route needs the folded values
         # of both the typed and Variant elements (§3.6.3).
         "route": Program(folder("route"), ["route.pet"], ["(5.0, 7.0)", "0.5", "3", "1.5", "(3.0, 6.0)"], engine=True),

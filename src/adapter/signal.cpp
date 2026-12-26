@@ -146,7 +146,7 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 		for (size_t i = 0; i < signature.args.size(); ++i) {
 			const auto *t = signature.args[i];
 			if (!t || (!(i + 1 == signature.args.size() && t->text == "()") && !find_crossing(*t))) {
-				r_error = "the host cannot call " + f;
+				r_error = "calling " + f + " from the host is not supported yet";
 				return false;
 			}
 		}

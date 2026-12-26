@@ -1,0 +1,13 @@
+extends Node
+
+var count: int = 0
+
+func increment() -> int:
+	count += 1
+	return count
+
+func _ready() -> void:
+	renamed.connect(increment)
+
+@reflect func exposed() -> Callable:
+	return increment
