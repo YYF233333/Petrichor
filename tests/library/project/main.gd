@@ -11,7 +11,7 @@ var count := 0
 var done := false
 
 # Slots that are never empty: the lowering takes no load of one yet.
-const NEVER_EMPTY := ["array.size", "array.writable", "packed.size", "packed.at", "dict.size", "dict.writable"]
+const NEVER_EMPTY := ["array.size", "array.writable", "packed.size", "dict.size", "dict.writable"]
 const NOT_YET := "not yet"
 
 func method(name: String, types: Array, more: String) -> String:
@@ -216,6 +216,12 @@ func _initialize() -> void:
 	after("packed.at", ["PackedStringArray"], [PackedStringArray(["a", "b"]), 1, "c"], [], PackedStringArray(["a", "c"]))
 	after("packed.at", ["PackedInt32Array"], [PackedInt32Array([1, 2]), 0, 1 << 32], [], PackedInt32Array([0, 2]))
 	is_("packed.at", ["PackedFloat32Array"], [PackedFloat32Array([0.5]), 0], [0.5])
+	is_("packed.at", ["PackedVector2Array"], [PackedVector2Array([Vector2(2, 3)]), 0], [Vector2(2, 3)])
+	is_("packed.at", ["PackedStringArray"], [PackedStringArray(["a"]), 0], ["a"])
+	# At this boundary the compiler has already normalized negative indices.
+	is_("packed.at", ["PackedStringArray"], [PackedStringArray(["a"]), -1], "IndexOutOfRange")
+	is_("packed.at", ["PackedVector2Array"], [PackedVector2Array([Vector2()]), 1], "IndexOutOfRange")
+	is_("packed.at", ["PackedInt32Array"], [PackedInt32Array([1]), 1, 7], "IndexOutOfRange")
 	is_("packed.size", ["PackedVector2Array"], [PackedVector2Array([Vector2()])], [1])
 	is_("packed.new", ["PackedColorArray"], [], [PackedColorArray()])
 	after("packed.insert", ["PackedInt64Array"], [PackedInt64Array([1, 3]), 1, 2], [0], PackedInt64Array([1, 2, 3]))
