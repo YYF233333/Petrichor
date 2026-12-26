@@ -17,6 +17,16 @@ using namespace k;
 constexpr uint64_t MAX_WIDTH = 1 << 16;
 constexpr size_t MAX_TEXT = 1 << 16;
 
+// A half-open range of unused slot values. Only the chosen slot stays
+// constrained in the empty arms of a sum. Its other slots may hold anything.
+struct Niche {
+	uint32_t offset = 0;
+	int64_t first = 0;
+	int64_t end = 0;
+
+	int64_t size() const { return end - first; }
+};
+
 // A type on the way to its record: what the record says, with the program's
 // types where the record has records.
 struct Draft {
@@ -38,7 +48,8 @@ struct Draft {
 	std::vector<Arm> cases;
 	uint32_t tag = 0;
 	bool tagged = false;
-	bool spare = false;
+	uint32_t payload = NO_FORM;
+	Niche niche;
 	bool holds = false;
 	bool scripts = false; // A class or interface of a script, which each domain has of its own.
 	std::vector<TyId> args;
@@ -322,14 +333,12 @@ public:
 					}
 				}
 				if (const TypeDecl::Cls *c = class_of(t)) {
-					f.spare = true;
 					f.holds = class_holds(name);
 					f.scripts = c->bound;
 					return c->bound ? plain(ValueKind::BINDING, width::BINDING) : plain(ValueKind::OBJECT, width::OBJECT);
 				}
 				if (is_interface(t)) {
 					// Its object may be RefCounted (spec §8.2.1).
-					f.spare = true;
 					f.holds = true;
 					f.scripts = true;
 					return plain(ValueKind::BINDING, width::BINDING);
@@ -430,7 +439,7 @@ public:
 			f.kind = of.kind;
 			f.engine = of.engine;
 			f.width = of.width;
-			f.spare = of.spare;
+			f.niche = of.niche;
 			f.inner = of.inner;
 			f.holds = f.as != NO_TYPE && of.holds;
 			return;
@@ -466,9 +475,89 @@ public:
 		f.width = uint32_t(widest) + (f.tagged ? width::TAG : 0);
 	}
 
+	// Each child already has its final layout. No name of a sum, or of a
+	// constructor, participates in this decision.
+	void compact(Draft &f) const {
+		switch (f.kind) {
+			case ValueKind::OBJECT:
+			case ValueKind::BINDING:
+			case ValueKind::TASK:
+			case ValueKind::FUNC:
+				f.niche = { 0, 0, 1 };
+				return;
+			case ValueKind::BOOL:
+				f.niche = { 0, 2, INT64_MAX };
+				return;
+			case ValueKind::ENUM: {
+				// Use a gap in the nonnegative numbers. No +1 on INT64_MAX.
+				std::vector<int64_t> used;
+				for (const Draft::Arm &c : f.cases) {
+					if (c.value >= 0 && c.value < INT64_MAX) {
+						used.push_back(c.value);
+					}
+				}
+				std::sort(used.begin(), used.end());
+				int64_t first = 0;
+				for (int64_t n : used) {
+					if (n - first > f.niche.size()) {
+						f.niche = { 0, first, n };
+					}
+					first = n + 1;
+				}
+				if (INT64_MAX - first > f.niche.size()) {
+					f.niche = { 0, first, INT64_MAX };
+				}
+				return;
+			}
+			case ValueKind::TUPLE:
+			case ValueKind::SUM:
+				break;
+			default:
+				// Empty+A also crosses the load/swap ABI with a presence slot.
+				return;
+		}
+		// A separate tag provides its own unused range to an enclosing sum.
+		if (f.tagged) {
+			f.niche = { f.tag, int64_t(f.cases.size()), INT64_MAX };
+		}
+		uint32_t payload = NO_FORM;
+		Niche best;
+		for (uint32_t i = 0; i < f.cases.size(); i++) {
+			if (f.cases[i].parts.empty()) {
+				continue;
+			}
+			if (payload != NO_FORM) {
+				return;
+			}
+			payload = i;
+			for (const Draft::Item &part : f.cases[i].parts) {
+				const Niche &part_niche = drafts[part.type].niche;
+				if (part_niche.size() > best.size()) {
+					best = part_niche;
+					best.offset += part.offset;
+				}
+			}
+		}
+		if (payload == NO_FORM || best.size() < int64_t(f.cases.size() - 1)) {
+			return;
+		}
+		if (f.tagged) {
+			f.width -= width::TAG;
+			f.tagged = false;
+			f.tag = best.offset;
+			f.payload = payload;
+			for (Draft::Arm &c : f.cases) {
+				if (c.parts.empty()) {
+					c.value = best.first++;
+				}
+			}
+		}
+		f.niche = best;
+	}
+
 	// Drafts the type after those that it has parts of, without recursion, as
 	// a program nests its types as deep as it likes.
-	void make(TyId p_type, std::vector<bool> &r_seen) {
+	void make(TyId p_type, std::vector<bool> &r_seen, SumLayout p_layout) {
 		struct Open {
 			TyId type;
 			Draft draft;
@@ -504,6 +593,9 @@ public:
 				continue;
 			}
 			complete(o.type, o.draft);
+			if (p_layout == SumLayout::COMPACT && o.draft.width != NO_FORM) {
+				compact(o.draft);
+			}
 			drafts[o.type] = std::move(o.draft);
 			order.push_back(o.type);
 			open.pop_back();
@@ -634,7 +726,7 @@ private:
 			const Draft &d = m.drafts[seen[i]];
 			put(texts[seen[i]]);
 			put(d.name);
-			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.spare), uint64_t(d.holds), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
+			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.payload), uint64_t(d.holds), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
 				put_number(x);
 			}
 			for (const Draft::Arm &c : d.cases) {
@@ -688,7 +780,7 @@ private:
 			r->width = d.width;
 			r->tag = d.tag;
 			r->tagged = d.tagged;
-			r->spare = d.spare;
+			r->payload = d.payload;
 			r->holds = d.holds;
 			for (const Draft::Arm &c : d.cases) {
 				Case of{ c.tag, c.value, {} };
@@ -707,12 +799,16 @@ private:
 } // namespace
 
 const Case &TypeRecord::case_of(const Slot *p_value) const {
-	for (size_t i = 0; i + 1 < cases.size(); i++) {
-		if (int64_t(p_value[tag]) == cases[i].value) {
+	if (cases.size() == 1) {
+		return cases.front();
+	}
+	const size_t other = payload == NO_FORM ? cases.size() - 1 : payload;
+	for (size_t i = 0; i < cases.size(); i++) {
+		if (i != other && int64_t(p_value[tag]) == cases[i].value) {
 			return cases[i];
 		}
 	}
-	return cases.back();
+	return cases[other];
 }
 
 const Case *TypeRecord::find(const std::string &p_tag) const {
@@ -739,7 +835,7 @@ bool make_forms(const Artifact &p_source, uint32_t p_domain, TypeRecords &p_reco
 	std::vector<bool> seen(types.size());
 	for (TyId t = 0; t < types.size(); t++) {
 		if (!seen[t]) {
-			maker.make(t, seen);
+			maker.make(t, seen, p_records.layout);
 		}
 	}
 	const std::vector<std::string> texts = print_types(p_source, MAX_TEXT);

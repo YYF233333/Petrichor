@@ -22,6 +22,7 @@ void let_go(const TypeRecord &, Slot *) {}
 
 class CountingRecords : public TypeRecords {
 public:
+	using TypeRecords::TypeRecords;
 	std::vector<std::string> held;
 	void hold(TypeRecord &r_type) override {
 		for (const Case &c : r_type.cases) {
@@ -43,6 +44,9 @@ struct Joined {
 
 class RowHost : public Host {
 public:
+	explicit RowHost(SumLayout p_layout = SumLayout::COMPACT) :
+			types(p_layout) {}
+
 	CountingRecords types;
 	std::vector<std::string> bound;
 	std::vector<std::unique_ptr<Joined>> joined;
@@ -170,10 +174,10 @@ TEST_CASE("A record says where the parts are, which types it leads to and what c
 	CHECK(pair.cases[0].parts[1].offset == 1);
 	CHECK(!pair.holds);
 	CHECK(!pair.copy);
-	// Yes(RefCounted, n: int), and the tag behind it.
+	// No uses the unused null id of Yes(RefCounted, n: int).
 	const TypeRecord &kept = *r.at("Kept");
-	CHECK(kept.tag == 3);
-	CHECK(kept.width == 4);
+	CHECK(kept.tag == 0);
+	CHECK(kept.width == 3);
 	CHECK(kept.holds);
 	CHECK(kept.copy == count_up);
 	CHECK(kept.drop == let_go);
@@ -183,7 +187,6 @@ TEST_CASE("A record says where the parts are, which types it leads to and what c
 	CHECK(r.at("Task[Tree]")->args[0] == &tree);
 	CHECK(r.at("Task[Tree]")->name == "Task");
 	CHECK(tree.holds);
-	CHECK(r.at("Node")->spare);
 	CHECK(!r.at("Node")->holds);
 	CHECK(r.at("RefCounted")->holds);
 	std::vector<std::string> held = host.types.held;
@@ -197,18 +200,29 @@ TEST_CASE("A record says where the parts are, which types it leads to and what c
 }
 
 TEST_CASE("Rows that take types and wide primitives reach the host's functions") {
-	RowHost host;
+	bool compact = true;
+	SUBCASE("Explicit tag") {
+		compact = false;
+	}
+	SUBCASE("Embedded discriminator") {}
+	RowHost host(compact ? SumLayout::COMPACT : SumLayout::TAGGED);
 	const std::shared_ptr<const Image> image = load_rows("exec/k/records/first.k", host);
 	std::vector<std::string> bound = host.bound;
 	std::sort(bound.begin(), bound.end());
-	CHECK(bound == std::vector<std::string>{ "cell Pair:3", "cell int:1", "pair.of", "same Pair:3", "take", "value.copy Kept:4", "value.copy Pair:3" });
+	CHECK(bound == std::vector<std::string>{ "cell Pair:3", "cell int:1", "pair.of", "same Pair:3", "take", compact ? "value.copy Kept:3" : "value.copy Kept:4", "value.copy Pair:3" });
 	const auto run = [&](const char *p_entry, const std::vector<Slot> &p_args) {
 		const Outcome out = run_sync(this_thread(), *image, uint32_t(image->find_entry(p_entry)), p_args.data());
 		CHECK(out.status == Outcome::DONE);
 		return out.values;
 	};
 	CHECK(run("f", { 70, 0, 5 }) == std::vector<Slot>{ 1, 5, 70, 0 });
-	CHECK(run("keep", { 80, 0, 6, 1, 90, 7 }) == std::vector<Slot>{ 80, 0, 6, 1 });
+	std::vector<Slot> kept{ 80, 0, 6 };
+	if (!compact) {
+		kept.push_back(1);
+	}
+	auto input = kept;
+	input.insert(input.end(), { 90, 7 });
+	CHECK(run("keep", input) == kept);
 	auto r = by_text(*image);
 	CHECK(run("kinds", {}) == std::vector<Slot>{ Slot(uintptr_t(r.at("Pair"))), Slot(uintptr_t(r.at("int"))) });
 }

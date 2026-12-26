@@ -110,10 +110,9 @@ void clean(const TypeRecord &p_type, const Slot *p_slots, Slot *r_out) {
 		return;
 	}
 	std::fill(r_out, r_out + p_type.width, Slot(0));
-	if (p_type.tagged) {
-		r_out[p_type.tag] = p_slots[p_type.tag];
-	}
-	for (const Part &part : p_type.case_of(p_slots).parts) {
+	const Case &of = p_type.case_of(p_slots);
+	p_type.mark(of, r_out);
+	for (const Part &part : of.parts) {
 		clean(*part.type, p_slots + part.offset, r_out + part.offset);
 	}
 }
@@ -248,9 +247,7 @@ bool parse_value(const TypeRecord &p_type, const std::string &p_text, std::vecto
 		}
 	}
 	value.resize(p_type.width);
-	if (p_type.tagged) {
-		value[p_type.tag] = Slot(c->value);
-	}
+	p_type.mark(*c, value.data());
 	r_out.insert(r_out.end(), value.begin(), value.end());
 	return true;
 }

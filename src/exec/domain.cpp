@@ -749,7 +749,7 @@ class Linker {
 
 	// Whether the arguments stand behind the object one by one, or where a call can leave some out,
 	// in one parameter together: the Args[G] of spec §8.2.1 第 3 点, whose case `Aj` has the first j of
-	// them. No type that the source writes is a sum without a name: T? is a node of its own.
+	// them. No type that the source writes is a sum without a name: T? names Option[T].
 	static bool takes_arguments(const Image &p_image, const std::vector<TyId> &p_inputs) {
 		const TyNode::Sum *all = nullptr;
 		for (size_t i = 2; i < p_inputs.size(); i++) {

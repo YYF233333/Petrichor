@@ -240,9 +240,9 @@ public:
 			r_at = part->offset;
 			return true;
 		}
-		// Some(a) of a T? without a tag of its own is a's slots.
+		// A payload with one part and no separate tag is exactly its operand.
 		const Case *c = making(x);
-		return c && c->parts.size() == 1 && image.record(x.ty).cases.size() == 2 && !image.record(x.ty).tagged;
+		return c && c->parts.size() == 1 && image.record(x.ty).payload != NO_FORM;
 	}
 
 	// The part that `field.x[T]` reads, or null.
@@ -816,8 +816,33 @@ public:
 	}
 
 	// Goes to the target of the case that the slot tells.
-	bool branch(const Entry &e, uint32_t p_entry, uint32_t p_slot, const std::vector<Case> &p_cases, const std::vector<const Target *> &p_targets) {
+	bool branch(const Entry &e, uint32_t p_entry, uint32_t p_slot, const std::vector<Case> &p_cases, const std::vector<const Target *> &p_targets, uint32_t p_payload) {
 		const size_t at = code.size(), n = p_cases.size();
+		if (p_payload != NO_FORM) {
+			// The payload word can be outside any dense jump table. Only empty
+			// arms have numbers to test. MATCH takes its last arm by default.
+			if (n == 2 && p_cases[1 - p_payload].value == 0) {
+				emit({ OP_BR, p_slot, 0, 0 });
+				return target(e, p_entry, *p_targets[p_payload], at + 2) && target(e, p_entry, *p_targets[1 - p_payload], at + 3);
+			}
+			std::vector<size_t> order;
+			for (size_t i = 0; i < n; i++) {
+				if (i != p_payload) {
+					order.push_back(i);
+				}
+			}
+			order.push_back(p_payload);
+			emit({ OP_MATCH, p_slot, uint32_t(n) });
+			for (size_t i : order) {
+				emit({ literal(p_entry, Slot(p_cases[i].value)), 0 });
+			}
+			for (size_t i = 0; i < n; i++) {
+				if (!target(e, p_entry, *p_targets[order[i]], at + 4 + 2 * i)) {
+					return false;
+				}
+			}
+			return true;
+		}
 		if (n == 2 && (p_cases[0].value == 0 || p_cases[1].value == 0)) {
 			const size_t zero = p_cases[0].value == 0 ? 0 : 1;
 			emit({ OP_BR, p_slot, 0, 0 });
@@ -1275,7 +1300,7 @@ public:
 				if (targets.size() == 1) {
 					return go(e, p_entry, *targets[0]);
 				}
-				return branch(e, p_entry, slot + (lit ? 0 : image.record(type).tag), cases, targets);
+				return branch(e, p_entry, slot + (lit ? 0 : image.record(type).tag), cases, targets, lit ? NO_FORM : image.record(type).payload);
 			}
 			case Edge::CALL: {
 				const Edge::Call &c = p_edge.as<Edge::Call>();

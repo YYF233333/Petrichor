@@ -53,7 +53,7 @@ struct Part {
 // One of the forms that a value of a type takes: an arm of a `case` on it.
 struct Case {
 	std::string tag;
-	int64_t value; // What the tag slot holds. The last case stands for every other value.
+	int64_t value; // The discriminator where this arm writes one.
 	std::vector<Part> parts;
 };
 
@@ -78,7 +78,8 @@ struct TypeRecord {
 	std::vector<Case> cases;
 	uint32_t tag = 0; // The slot that tells the cases apart, where there is more than one.
 	bool tagged = false; // That slot is the tag's own, after the parts of the widest case.
-	bool spare = false; // No value has 0 in slot 0, so that T? needs no tag of its own.
+	// With an embedded discriminator the payload arm accepts all remaining values.
+	uint32_t payload = NO_FORM;
 	// The type arguments. Null for one that the executor has no form for.
 	std::vector<const TypeRecord *> args;
 
@@ -90,7 +91,7 @@ struct TypeRecord {
 	void (*drop)(const TypeRecord &p_type, Slot *p_value) = nullptr;
 
 	// A payload can tell its own case. Other arms write their discriminator.
-	bool writes_tag(const Case &p_case) const { return tagged || (cases.size() > 1 && p_case.parts.empty()); }
+	bool writes_tag(const Case &p_case) const { return tagged || (payload != NO_FORM && p_case.parts.empty()); }
 	void mark(const Case &p_case, Slot *r_slots) const {
 		if (writes_tag(p_case)) {
 			r_slots[tag] = Slot(p_case.value);
@@ -104,9 +105,18 @@ struct TypeRecord {
 	mutable std::weak_ptr<const Class> declared;
 };
 
-// The records of a host.
+// All images of a host agree on how to pass values, including across views.
+enum class SumLayout {
+	TAGGED,
+	COMPACT,
+};
+
 class TypeRecords {
 public:
+	const SumLayout layout;
+
+	explicit TypeRecords(SumLayout p_layout = SumLayout::COMPACT) :
+			layout(p_layout) {}
 	virtual ~TypeRecords() = default;
 	// Sets `copy` and `drop` of a new record that `holds`. The records of its
 	// parts are finished; one of its `args` need not be.
