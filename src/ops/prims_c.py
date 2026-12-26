@@ -23,7 +23,8 @@ INITIALIZER = r"(?:runtime_|meta_)?initialize_"
 # Lean's runtime and mimalloc, module initializers, and Lean's names for its
 # own definitions and a package's; Mach-O and 32-bit Windows put an
 # underscore before a C name.
-RUNTIME = re.compile(rf"_?(lean_|mi_|{INITIALIZER}|l_|lp_)")
+RUNTIME = re.compile(rf"_{{0,2}}(lean_|mi_)|_?({INITIALIZER}|_init_|l_|lp_)")
+BOXED = "___boxed", "_00__boxed"
 
 _DEFINITION = re.compile(r"^.*?\b(\w+)\([^()]*\)\s*\{$")
 _DECLARATION = re.compile(r"^.*?\b(\w+)\s*(\([^()]*\))?\s*(=[^;]*)?;$")
@@ -83,7 +84,7 @@ def _checked(emitted, names):
         if name not in definitions:
             raise ValueError(f"{emitted}: no definition of {name}, which a row of lean/Ops/Table.lean names")
     for name in definitions:
-        if name not in names and not name.endswith("___boxed") and not re.match(INITIALIZER, name):
+        if name not in names and not name.endswith(BOXED) and not re.match(INITIALIZER, name):
             raise ValueError(f"{module} compiles {name}, which is not among its scalar exports")
     others = (set(definitions) | variables) - names
     for name in names:
