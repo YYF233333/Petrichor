@@ -664,6 +664,9 @@ bool makes(const exec::Class &p_class, exec::EntryRef p_entry) {
 bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 	cls = &p_class;
 	image = cls->image->hold();
+	if (!prepare_preloads(*image, r_error)) {
+		return false;
+	}
 	base = StringName(godot_string(cls->engine));
 	if (!ClassDBSingleton::get_singleton()->class_exists(base)) {
 		r_error = cls->name + " extends " + cls->engine + ", which this Godot has no class of";

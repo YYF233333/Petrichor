@@ -1,0 +1,4 @@
+extends Node
+
+@reflect func room() -> Node3D:
+	return preload("room.tscn").instantiate()
