@@ -23,11 +23,16 @@ open Types Out Syntax _root_.Check
 /-- The compiler cannot make code of what stands here yet. -/
 def noCode {α : Type} (what : String) (at_ : Out.Place) : Judge St α := .refuse (.internal what) at_
 
-/-- A value that is stored as it is written. -/
-def isPlain : Ty → ConstVal → Bool
+/-- Reading a known value without container identity must not start
+the class it came from (§3.6.3). -/
+def inlineConstant? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
+  match t, v with
   | .builtin .int, .int _ | .builtin .float, .float _ | .builtin .bool, .bool _ | .builtin .string, .string _
-  | .builtin .stringName, .stringName _ | .builtin .nodePath, .nodePath _ => true
-  | _, _ => false
+  | .builtin .stringName, .stringName _ | .builtin .nodePath, .nodePath _ => return .const t v
+  | _, _ =>
+    guard (!holdsContainer v)
+    let ready ← (← Builtin.Host.make (Γ := []) t v).as t
+    return .op at_ { form := ready } []
 
 /-- What stands before the dot of a name. -/
 inductive From where
@@ -213,7 +218,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       if Builtin.isPacked type && (← look .locals)[x]?.any (·.kind == .const) then pure (constantRead at_ v)
       else pure v
     | .constant v => do
-      if isPlain type v then pure (behind a (.const type v))
+      if let some x := inlineConstant? at_ type v then pure (behind a x)
       else
         let .decl d _ := t | noCode "a constant of this type" at_
         let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_

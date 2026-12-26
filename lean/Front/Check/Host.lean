@@ -75,6 +75,15 @@ of the one that it has by itself. `none` for one that no code makes: an object, 
 running program knows. -/
 def make {Γ : List Ty} (want : Ty) : ConstVal → Option (Made Γ)
   | .none => some (match want with | .option t => ⟨.option t, .row makeNone .nil⟩ | _ => ⟨.variant, null⟩)
+  | .some v => do
+    let .option t := want | none
+    return ⟨_, of1 makeSome (← (← make t v).as t)⟩
+  | .ok v => do
+    let .result t e := want | none
+    return ⟨.result t e, of1 makeOk (← (← make t v).as t)⟩
+  | .err v => do
+    let .result t e := want | none
+    return ⟨.result t e, of1 makeErr (← (← make e v).as e)⟩
   | .bool b => some ⟨_, .bool b⟩
   | .int n => some ⟨_, .int n⟩
   | .float x => some ⟨_, .float x⟩

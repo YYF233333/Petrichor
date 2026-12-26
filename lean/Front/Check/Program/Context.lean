@@ -35,8 +35,11 @@ def constantData : Ty → Bool
   | .dict k v => scalar k && constantData v
   | t => scalar t
 where
-  scalar (t : Ty) : Bool :=
-    t matches .builtin .int | .builtin .bool | .builtin .float | .builtin .string | .builtin .stringName | .builtin .nodePath
+  scalar : Ty → Bool
+    | .builtin b => Check.Builtin.ints.contains b || Check.Builtin.floats.contains b ||
+        [Types.Builtin.int, .bool, .float, .string, .stringName, .nodePath, .color, .rect2, .rect2i].contains b
+    | .enum_ (.engine ..) [] => true
+    | _ => false
 
 mutual
 
