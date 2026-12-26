@@ -1554,7 +1554,7 @@ def rule (name : Lean.Name) (ps : List Ty) (result : Ty) : Rule :=
   | `floatOfInt | `intOfFloat | `float32 | `wrapInt32 | `wrapUint8 | `fitsInt
   | `indexFrom | `rangeHas | `insertOk | `enum.int => .compute
   | `enum.of => .compute
-  | `powFloat | `snapFloat | `enum.table => .unavailable
+  | `powFloat | `snapFloat | `enum.table | `dict.raw.key => .unavailable
   | `RID.new | `Callable.new | `Signal.new => if ps.isEmpty then .compute else .effect
   | _ => hostRule name
 

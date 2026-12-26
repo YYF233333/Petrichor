@@ -19,7 +19,7 @@ private def receivedInt (fault : String) : Form [float] int :=
     (.raise fault (.cons (.keep (of1 Library.intOfFloat (.arg 0)) exact) .nil))
 
 /-- Test the native kind before applying its selected conversion. -/
-private def fromKind {s t : Ty} (how : Form [s] t) (other : Form [.variant] t) : Form [.variant] t :=
+def fromKind {s t : Ty} (how : Form [s] t) (other : Form [.variant] t) : Form [.variant] t :=
   .case (of1 (Library.variant_as s) (.arg 0)) .option
     (.cons other (.cons (.on (.cons (.arg 1) .nil) how) .nil))
 

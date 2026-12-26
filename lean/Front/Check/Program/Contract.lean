@@ -100,6 +100,27 @@ def Exp.type : Exp → Ty
   | .op _ o _ => o.gives
   | .after _ e => e.type
 
+inductive TrialStep where
+  | test (e : Exp)
+  | bind (x : VarId) (e : Exp) (candidate : Bool)
+
+abbrev Trial := List TrialStep
+
+def candidates (ts : Trial) : List VarId := ts.filterMap fun
+  | .bind x _ true => some x
+  | _ => none
+
+structure MatchArm (α : Type) where
+  trials : List Trial
+  /-- Coverage rules out a fallthrough past this arm (§3.8). -/
+  full : Bool
+  setup : List α := []
+  guard : Option (Exp × Option Bool) := none
+  views : List VarId := []
+  body : List α
+
+def MatchArm.off {α : Type} (a : MatchArm α) : Bool := a.guard.any (·.2 == some false)
+
 /-- A list of statements has only what can be reached (§3.7.1 point 5): nothing stands behind one that leaves
 (`Stm.leaves`), and what a condition rules out is empty. -/
 inductive Stm where
@@ -116,6 +137,7 @@ inductive Stm where
   | scope (body : List Stm)
   /-- `known`: the check has found that the condition comes out only so. It is evaluated all the same. -/
   | if_ (cond : Exp) (known : Option Bool) (yes no : List Stm)
+  | match_ (x : VarId) (subject : Exp) (arms : List (MatchArm Stm))
   | while_ (cond : Exp) (known : Option Bool) (body : List Stm)
   | break_
   | continue_
@@ -129,7 +151,12 @@ def Stm.sets : Stm → List VarId
   | .set x _ => [x]
   | .block ss | .scope ss | .while_ _ _ ss => setsIn ss
   | .if_ _ _ a b => setsIn a ++ setsIn b
+  | .match_ _ _ arms => setsInArms arms
   | _ => []
+
+def setsInArms : List (MatchArm Stm) → List VarId
+  | [] => []
+  | a :: as => setsIn a.body ++ setsInArms as
 
 def setsIn : List Stm → List VarId
   | [] => []
@@ -144,7 +171,12 @@ def Stm.breaks : Stm → Bool
   | .break_ => true
   | .block ss | .scope ss => breaksIn ss
   | .if_ _ _ yes no => breaksIn yes || breaksIn no
+  | .match_ _ _ arms => breaksInArms arms
   | _ => false
+
+def breaksInArms : List (MatchArm Stm) → Bool
+  | [] => false
+  | a :: as => breaksIn a.body || breaksInArms as
 
 def breaksIn : List Stm → Bool
   | [] => false
@@ -160,7 +192,12 @@ def Stm.leaves : Stm → Bool
   | .block ss | .scope ss => leavesIn ss
   | .if_ _ known yes no => (known == some false || leavesIn yes) && (known == some true || leavesIn no)
   | .while_ _ known body => known == some true && !breaksIn body
+  | .match_ _ _ arms => leavesInArms arms
   | _ => false
+
+def leavesInArms : List (MatchArm Stm) → Bool
+  | [] => false
+  | a :: as => (a.off || leavesIn a.body) && (a.full || leavesInArms as)
 
 def leavesIn : List Stm → Bool
   | [] => false
@@ -175,7 +212,12 @@ def continues : Stm → Bool
   | .continue_ => true
   | .block ss | .scope ss => continuesIn ss
   | .if_ _ _ yes no => continuesIn yes || continuesIn no
+  | .match_ _ _ arms => continuesInArms arms
   | _ => false
+
+def continuesInArms : List (MatchArm Stm) → Bool
+  | [] => false
+  | a :: as => continuesIn a.body || continuesInArms as
 
 def continuesIn : List Stm → Bool
   | [] => false

@@ -418,12 +418,15 @@ def pressure():
         # What an argument makes lives until the end of its statement, and what a variable holds as
         # long as the variable (§4.3.1). Worked out as `arguments` in ch4/release.pet and
         # `conditional` in ch4/holders-kept.pet. Item says when the last hold on it is gone.
+        # A guard removes the first item. On failure its binding ends before the next
+        # branch rereads the array. Retrying the second alternative would print "available" (§4.5.3).
         "held": Program(
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("held")},
             ["held.pet"],
             ["use ab", "result 1", "drop b", "drop a",
              "result 2", "after", "drop kept",
-             "result 2", "drop made", "after", "drop kept"], engine=True),
+             "result 2", "drop made", "after", "drop kept",
+             "removed used", "drop used", "next fresh", "drop fresh"], engine=True),
     }
 
 
