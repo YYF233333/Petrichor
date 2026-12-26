@@ -2,6 +2,7 @@
 
 #include "adapter/crossing.h"
 #include "adapter/engine.h"
+#include "adapter/exec_test.h"
 #include "adapter/pet_script.h"
 #include "adapter/statics.h"
 #include "exec/function.h"
@@ -647,8 +648,7 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 		}
 	}
 	if (!sleeper) {
-		last_report = "ProgramError: a signal emitted on another thread reached the wait of a task, which goes on waiting";
-		UtilityFunctions::push_error(godot_string(last_report));
+		report("ForeignThread", "a signal emitted on another thread reached the wait of a task, which goes on waiting");
 		return;
 	}
 	close_wait(p_ticket);
@@ -690,8 +690,8 @@ void Runtime::settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_
 	} else if (p_task->outcome.exit == k::ExitKind::FAULT) {
 		report(p_task->outcome, p_task->entry);
 	}
-	if (log_tasks) {
-		task_log.push_back(p_task->entry + " " + outcome_text(image.find(p_task->entry).info(), p_task->outcome));
+	if (PetExecTest::logging_tasks()) {
+		PetExecTest::record_task(p_task->entry + " " + outcome_text(image.find(p_task->entry).info(), p_task->outcome));
 	}
 	finish(image, p_task->outcome);
 	if (!p_task->held) {
@@ -1038,9 +1038,10 @@ void Runtime::refuse(const char *p_kind, const exec::Place *p_place, const std::
 // `p_entry` is in last_report alone: the engine shows the function of the place.
 void Runtime::say(Slot p_fault, const exec::Place *p_place, const std::string &p_entry, const std::string &p_what) {
 	const std::string text = "ProgramError: " + std::string(name_of(p_fault));
-	last_report = text + (p_place ? " at " + p_place->text : "") + p_entry + p_what;
+	const std::string report = text + (p_place ? " at " + p_place->text : "") + p_entry + p_what;
+	PetExecTest::record_report(report);
 	if (!p_place || !p_place->line || p_place->image->path().empty()) {
-		UtilityFunctions::push_error(godot_string(last_report));
+		UtilityFunctions::push_error(godot_string(report));
 		return;
 	}
 	// As GDScript's errors: the engine shows the file and the line, and the
@@ -1051,8 +1052,9 @@ void Runtime::say(Slot p_fault, const exec::Place *p_place, const std::string &p
 
 // Only a program that no checker admitted gets stuck (exec::Outcome::STUCK).
 void Runtime::report_stuck(const std::string &p_entry) {
-	last_report = "the run of " + p_entry + " did what admission rules out (a stop without a stop arm, or a park in sync(i)) and is dropped";
-	UtilityFunctions::push_error(godot_string(last_report));
+	const std::string report = "the run of " + p_entry + " did what admission rules out (a stop without a stop arm, or a park in sync(i)) and is dropped";
+	PetExecTest::record_report(report);
+	UtilityFunctions::push_error(godot_string(report));
 }
 
 } // namespace petrichor

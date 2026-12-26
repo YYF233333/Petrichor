@@ -18,6 +18,8 @@
 
 #include <atomic>
 #include <cstring>
+#include <mutex>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -32,6 +34,12 @@ using namespace godot;
 namespace petrichor {
 
 namespace {
+
+// A test can read a worker's report from the main thread.
+std::mutex log_mutex;
+std::string report;
+std::atomic<bool> logging{ false };
+std::vector<std::string> endings;
 
 std::atomic<bool> recording{ false };
 std::vector<int64_t> marks;
@@ -147,27 +155,43 @@ PackedByteArray PetExecTest::admit_core_e(const PackedByteArray &p_text) {
 	return out;
 }
 
+bool PetExecTest::logging_tasks() {
+	return logging;
+}
+
+void PetExecTest::record_task(const std::string &p_end) {
+	std::lock_guard<std::mutex> lock(log_mutex);
+	endings.push_back(p_end);
+}
+
 void PetExecTest::log_tasks(bool p_log) {
-	Runtime::get().log_tasks = p_log;
-	Runtime::get().task_log.clear();
+	std::lock_guard<std::mutex> lock(log_mutex);
+	logging = p_log;
+	endings.clear();
 }
 
 PackedStringArray PetExecTest::task_log() {
 	PackedStringArray out;
-	for (const std::string &line : Runtime::get().task_log) {
+	std::lock_guard<std::mutex> lock(log_mutex);
+	for (const std::string &line : endings) {
 		out.push_back(godot_string(line));
 	}
 	return out;
 }
 
+void PetExecTest::record_report(const std::string &p_report) {
+	std::lock_guard<std::mutex> lock(log_mutex);
+	report = p_report;
+}
+
 String PetExecTest::last_report() {
-	return godot_string(Runtime::get().last_report);
+	std::lock_guard<std::mutex> lock(log_mutex);
+	return godot_string(report);
 }
 
 String PetExecTest::take_report() {
-	const String report = last_report();
-	Runtime::get().last_report.clear();
-	return report;
+	std::lock_guard<std::mutex> lock(log_mutex);
+	return godot_string(std::exchange(report, {}));
 }
 
 int64_t PetExecTest::depth() {

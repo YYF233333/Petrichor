@@ -147,10 +147,6 @@ public:
 	// place of a program or null.
 	void refuse(const char *p_kind, const exec::Place *p_place, const std::string &p_what);
 	void report_stuck(const std::string &p_entry);
-	std::string last_report;
-	// For tests: each task's end as "entry exit(values)", while on.
-	bool log_tasks = false;
-	std::vector<std::string> task_log;
 
 	// Before the library closes: the engine's values it keeps go while the
 	// engine is still there.
