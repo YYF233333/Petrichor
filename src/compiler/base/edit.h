@@ -1,9 +1,5 @@
 #pragma once
 
-// A change to a file's text that names the text it replaces, which whoever
-// applies it checks first (carried over from the old diagnostic.h:16-34; the
-// formatter, quick fixes and rename produce them, decision 2.11).
-
 #include <cstdint>
 #include <string>
 #include <vector>

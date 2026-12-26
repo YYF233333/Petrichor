@@ -1,10 +1,6 @@
 #pragma once
 
-// Stable identities of declarations and of the code they own. A result of any
-// stage names a declaration by DeclId and a piece of code by BodyId, never by
-// a pointer, a node index or a position, so that an edit elsewhere in the file
-// leaves them, and the results keyed by them, unchanged (target architecture
-// §2 "稳定身份", §3 last paragraph, §14).
+// An edit outside a declaration can move its source range without changing its identity.
 
 #include "compiler/base/interner.h"
 #include "compiler/base/source.h"
@@ -119,9 +115,6 @@ enum class BodyRole : uint8_t {
 	AnnotationArgs, // Of the annotation `index` of the declaration, in source order.
 };
 
-// A body: its owner, its role and, for parameters and annotations, which one.
-// Nodes inside it are named relative to it (syntax/cst.h BodyNode), so its
-// results survive edits outside it (target architecture §8.1 step 4).
 struct BodyId {
 	DeclId owner;
 	BodyRole role = BodyRole::FuncBody;

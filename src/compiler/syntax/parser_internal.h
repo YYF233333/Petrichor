@@ -1,10 +1,5 @@
 #pragma once
 
-// The parser's insides, shared by the two halves of the parser that two
-// writers implement (chunks.md: PARSE-STMT owns this header, the cursor,
-// recovery, levels, declarations and statements; PARSE-EXPR owns
-// expressions, types and patterns). Not for use outside src/compiler/syntax/.
-
 #include "compiler/base/diagnostic.h"
 #include "compiler/syntax/cst.h"
 #include "compiler/syntax/lexer.h"
@@ -33,14 +28,12 @@ public:
 	Parser(base::FileId p_file, LexResult &r_lexed, bool p_lines = true);
 
 	void run_file();
-	// Parses one expression as the whole input (PARSE-EXPR).
 	void run_expression();
 	Lines &lines() { return lines_; }
 	SyntaxTree take_tree() { return builder_.finish(); }
-	std::vector<base::Diagnostic> take_diagnostics(); // PARSE-STMT
+	std::vector<base::Diagnostic> take_diagnostics();
 
-	// ---- Cursor (PARSE-STMT). Reads syntax tokens; trivia is passed
-	// into the builder as the cursor moves. ----
+	// Advancing also sends the intervening trivia to the tree builder.
 	TokenIndex at() const { return lines_.at(); } // the current syntax token
 	// Of the token at the cursor, or what the start of a line is there
 	// (lines.h), or of a later syntax token.
@@ -53,20 +46,11 @@ public:
 	bool at_line_end() const { return is_layout(peek()) || at_outer(); }
 	TokenIndex advance(); // consumes the current token, returns it
 	bool match(TokenKind p_kind); // consumes it if it is there
-	// Consumes the token if it is there. Otherwise fails at the current token
-	// with "Expected {p_what}, found {token}." (old parser.cpp:206-224): the
-	// message is reported unless the line has failed already, the rest of the
-	// logical line goes into an Error node as fail() takes it, and the result
-	// is false with the cursor at the line's end.
+	// Failure leaves the cursor at the end of the logical line.
 	bool expect(TokenKind p_kind, const char *p_what);
 	std::string found(const std::string &p_expected) const;
-	// The name after a keyword: consumes an identifier (or, where
-	// `p_keywords`, any name-like token) and reports "Expected {p_what}…"
-	// otherwise. Also reports a bare `None` as a name where spec §2.2 forbids
-	// it (old parser.cpp:230).
 	bool expect_name(const char *p_what, bool p_keywords = false);
 
-	// ---- Brackets (PARSE-STMT). ----
 	// After an error in brackets the parser goes on after their next comma, or
 	// after the bracket that closes them. A construct in brackets is
 	//   const TokenIndex open = open_brackets(...);
@@ -86,7 +70,6 @@ public:
 	// How many errors there were after which tokens were skipped or missing.
 	uint32_t failures() const { return failures_; }
 
-	// ---- Recovery (PARSE-STMT). ----
 	// Reports at `p_token` unless this line has already failed.
 	void report(TokenIndex p_token, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
 	// Reports, then takes the rest of the logical line, or of the item in the
@@ -98,7 +81,6 @@ public:
 	// Goes on after an error that was reported, and reports no other on the line.
 	void go_on();
 
-	// ---- Levels of spec §2.7 (PARSE-STMT). ----
 	// One level deeper while the guard lives; `too_deep()` says the limit is
 	// passed, which the caller answers by making a TooDeep node (skip_too_deep)
 	// unless it is a chain. Also counts tree depth against MAX_TREE_DEPTH.
@@ -120,7 +102,6 @@ public:
 	// construct at the cursor, up to its end, into a TooDeep node.
 	TreeBuilder::Done skip_too_deep();
 
-	// ---- Productions: declarations and statements (PARSE-STMT). ----
 	TreeBuilder::Done class_items(bool p_file); // File or a class Block
 	TreeBuilder::Done member(); // one class item, annotations first
 	// The annotations before a member of a `p_members`: a List of Annotation, or
@@ -150,14 +131,13 @@ public:
 	TreeBuilder::Done lambda_body();
 	TreeBuilder::Done statement();
 
-	// ---- Productions: expressions, types and patterns (PARSE-EXPR). ----
 	// An expression: `as`, ternary, binary levels, prefix operators, `is`,
 	// `await`, postfix chains, primaries, lambdas (whose parameters and body
 	// it parses with params() and block()). All binary levels are handled in
 	// one frame with an explicit stack of open chains (precedence climbing
 	// that wraps with TreeBuilder::precede()); it recurses only into real
 	// nesting: brackets, arguments, elements, indices, prefix and `await`
-	// operands, lambda bodies. So one level of spec §2.7 costs one frame of
+	// operands, lambda bodies. So one nesting level costs one frame of
 	// this function and its callees, which the stack budget tests measure.
 	TreeBuilder::Done expression();
 	// An assignment target or an expression statement's expression: the
@@ -304,25 +284,22 @@ private:
 	TreeBuilder builder_;
 	std::vector<base::Diagnostic> diagnostics_;
 	// The last token consumed that can end a node: not a layout token or a
-	// semicolon (old `last`). A missing comma or block is reported after it.
+	// semicolon. A missing comma or block is reported after it.
 	TokenIndex last_ = 0;
-	// The old `failed`: set by fail(), cleared when a layout token is consumed.
+	// A layout token clears the error state.
 	bool line_failed_ = false;
 	uint32_t failures_ = 0;
 	uint32_t silent_ = 0; // In how many blocks that follow from an error before them.
 	// Where the parser goes on in a line with an error, the first token after that
 	// line.
 	TokenIndex told_until_ = 0;
-	// Whether the line the last line break ended had failed (old `line_failed`).
 	bool previous_line_failed_ = false;
 	uint32_t level_ = 0;
-	// The deepest level reached since the innermost chain began (old
-	// `deepest`): Level raises it, PARSE-EXPR saves and lowers it around each
-	// chain and passes it to chain_link().
+	// Maximum nesting since the innermost chain began.
 	uint32_t deepest_ = 0;
 	// The level at which nesting past the limit was reported, or 0: until the
 	// structure around it ends, more nesting past the limit follows from the
-	// same error (old `reported_at`).
+	// same error.
 	uint32_t reported_level_ = 0;
 	// The last @warning_ignore whose statement or declaration has not come yet.
 	TokenIndex pending_ = NO_TOKEN;

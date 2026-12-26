@@ -1,11 +1,5 @@
 #pragma once
 
-// S2: a file's declaration skeleton, taken from its tree with no name
-// resolution (target architecture §3 table, S2; derivation §3.3). It is what
-// the global name table, declaration resolution, the engine's
-// _get_global_class_name, documentation and hot-reload comparison read of a
-// file without its bodies.
-
 #include "compiler/base/decl_id.h"
 #include "compiler/base/fingerprint.h"
 #include "compiler/syntax/parser.h"
@@ -31,10 +25,10 @@ struct BodyRef {
 	// and of its nodes (kind, slot mask, attributes, subtree size, and range
 	// counted in syntax tokens from the body's first), with its role and the
 	// kinds of the declarations from it up to the file class, which decide the
-	// level of spec §2.7 the body starts at (the same text in a deeper inner
+	// nesting level the body starts at (the same text in a deeper inner
 	// class may be cut to TooDeep sooner). No offsets, no trivia: typing
 	// whitespace or a comment, or an edit above it, changes no body
-	// fingerprint (target architecture §8.1). Equal fingerprints mean equal
+	// fingerprint. Equal fingerprints mean equal
 	// subtrees, node for node, so results keyed by syntax::BodyNode carry
 	// over; tests check this on random edits outside a body.
 	base::Fingerprint fingerprint;
@@ -75,14 +69,8 @@ struct BaseSyntax {
 	syntax::NodeIndex node = syntax::NO_NODE; // the ExtendsClause
 };
 
-// The `##` comment that documents a declaration, by the old rules
-// (navigation.cpp:330-401): a doc comment after code on the line of the
-// declaration's name; otherwise the block of lines holding only doc comments
-// right above the declaration's first token, annotations included. Of enum
-// values on one line, the comment after them is the last one's alone, and
-// the others take none (navigation.cpp:1244-1247); a payload field takes
-// none. The file class's is the first such block above its first member that
-// is not right above that member.
+// A trailing `##` belongs to the last declaration on its line. Otherwise the
+// preceding documentation block attaches across annotations.
 struct DocComment {
 	syntax::TokenIndex first = syntax::NO_TOKEN; // DocComment tokens, inclusive
 	syntax::TokenIndex last = syntax::NO_TOKEN;
@@ -92,7 +80,7 @@ struct DocComment {
 std::string doc_text(const syntax::TokenArray &p_tokens, const DocComment &p_doc);
 
 enum DeclFlags : uint16_t {
-	PUB = 1 << 0, // written `pub`; spec §4.2's members that count as pub are S4's
+	PUB = 1 << 0, // Explicit `pub` only.
 	STATIC = 1 << 1,
 	ASYNC = 1 << 2,
 	INFERRED = 1 << 3, // `:=`
@@ -155,7 +143,7 @@ struct ClassHeader {
 };
 
 // `@export_category`, `@export_group`, `@export_subgroup`: where the
-// inspector starts a group (old ast.h ExportGroupDecl). It belongs to no
+// inspector starts a group. It belongs to no
 // declaration; its arguments are a body of the class it stands in (role
 // AnnotationArgs), numbered after that class's own annotations in the order
 // of the groups: with `@tool` and `@icon(...)` on the file class, its first
@@ -215,7 +203,6 @@ public:
 	// Sorted by the names' text, each name once.
 	std::vector<AssignedName> assigned;
 
-	// The four fingerprints (target architecture §3 table, S2; overview item 5).
 	// Shape: every declaration's shape and every class header, in source order;
 	// what S3 and S4 compare to skip a file whose declarations did not change.
 	base::Fingerprint shape;
