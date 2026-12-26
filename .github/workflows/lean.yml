@@ -21,6 +21,7 @@ on:
       - "tests/cases/rules.txt"
       - "src/exec/format_gen.py"
       - "src/lean_source.py"
+      - "src/compiler/front/wire_gen.py"
       - "src/compiler/syntax/cst.h"
       - "src/compiler/syntax/token.h"
       - "src/compiler/syntax/gen_lean_kinds.py"

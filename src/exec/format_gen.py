@@ -138,26 +138,19 @@ def read_types(path):
 
 
 def _file_types(path):
-    with open(path, encoding="utf-8") as file:
-        lines = lean_source.plain(file.read()).split("\n")
-    types, i = {}, 0
-    while i < len(lines):
-        line = lines[i]
-        where = f"{path}:{i + 1}"
-        i += 1
-        m = re.match(rf"{lean_source.SEEN}abbrev (\w+) := (.+)$", line)
-        if m:
-            types[m.group(1)] = ("alias", _type(m.group(2), where))
+    types = {}
+    for declared in lean_source.declarations(lean_source.read(path)):
+        if not declared.seen:
             continue
-        m = re.match(rf"{lean_source.SEEN}(structure|inductive) (\w+) where\s*$", line)
+        m = re.fullmatch(r"abbrev (\w+) := (.+)", declared.head)
+        if m:
+            types[m.group(1)] = ("alias", _type(m.group(2), f"{path}:{declared.line}"))
+            continue
+        m = re.fullmatch(r"(structure|inductive) (\w+) where", declared.head)
         if not m:
             continue
         kind, name = m.groups()
-        body = []
-        while i < len(lines) and (not lines[i].strip() or lines[i].startswith((" ", "\t"))):
-            if lines[i].strip() and not lines[i].strip().startswith("deriving"):
-                body.append((f"{path}:{i + 1}", lines[i].strip()))
-            i += 1
+        body = [(f"{path}:{line}", text) for line, text in declared.body if not text.startswith("deriving")]
         if kind == "structure":
             fields = []
             for at, text in body:

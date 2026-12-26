@@ -17,7 +17,9 @@ OWN = "Types", "Grammar", "Meaning", "SpecAudit", "Basis"
 
 # What stands at the left edge and still belongs to what is above it.
 GOES_ON = re.compile(r"\||[)\]}⟩]|(?:where|termination_by|decreasing_by|deriving(?! instance)|with|by|else|then|in)\b")
-HEAD = re.compile(rf"(?:@\[[^\]]*\]\s*|(?:private|local|scoped|{lean_source.MODIFIER})\s+)*(#?\w+)\s*({lean_source.NAME})?")
+HEAD = re.compile(rf"{lean_source.MODIFIERS}(#?\w+)\s*({lean_source.NAME})?")
+# Commands that say where others stand, and hold no rule and no check.
+FRAME = {"module", "prelude", "import", "section", "end", "namespace", "open", "export"}
 
 
 class Command:
@@ -51,6 +53,8 @@ class Lean:
         text = self.paths[path].read_text(encoding="utf-8")
         bare = lean_source.plain(text)
         edges = [m.start() for m in re.finditer(r"^(?=[^\s\0])", bare, re.M) if not GOES_ON.match(bare, m.start())]
+        # Attributes and modifiers on lines of their own begin the command below them.
+        edges = [e for before, e in zip([None, *edges], edges) if before is None or not re.fullmatch(lean_source.MODIFIERS, bare[before:e])]
         return [Command(path, text.count("\n", 0, start) + 1, text[start:end], bare[start:end]) for start, end in zip(edges, [*edges[1:], len(text)])]
 
     def at(self, path, line):
@@ -71,7 +75,7 @@ class Lean:
     def asked(self, kind):
         """The files that a kind of run asks for: the rules with their checks (`own`), the proofs, or all of them. One that only
         imports others is no part of it."""
-        own = [p for p in self.paths if p.removesuffix(".lean").split("/")[0] in OWN and any(c.word not in ("module", "import") for c in self.commands(p))]
+        own = [p for p in self.paths if p.removesuffix(".lean").split("/")[0] in OWN and any(c.word not in FRAME or re.search(r"\bin\b", c.bare) for c in self.commands(p))]
         return own if kind == "all" else [p for p in own if ("Proof" in p.split("/")) == (kind == "proofs")]
 
     @functools.cached_property

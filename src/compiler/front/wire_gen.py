@@ -27,6 +27,7 @@ fields to the order of the types.
     python src/compiler/front/wire_gen.py [<out.h> <out.cpp>]
 """
 
+import itertools
 import pathlib
 import re
 import sys
@@ -109,28 +110,23 @@ def groups(text, where):
 def declarations(path):
     """{name: (parameters, kind, body)}: for an abbreviation its type, for a
     structure its fields, for an inductive its constructors with their fields."""
-    lines = lean_source.plain(path.read_text(encoding="utf-8")).split("\n")
     found = {}
-    for i, line in enumerate(lines):
-        where = f"{path}:{i + 1}"
-        m = re.match(rf"{lean_source.SEEN}abbrev (\w+) := (.+)$", line)
+    for declared in lean_source.declarations(lean_source.read(path)):
+        if not declared.seen:
+            continue
+        where = f"{path}:{declared.line}"
+        m = re.fullmatch(r"abbrev (\w+) := (.+)", declared.head)
         if m:
             try:
                 found[m[1]] = ((), "alias", parse_type(m[2], where))
             except SystemExit:
                 pass  # Not every abbreviation is of a type that crosses.
             continue
-        m = re.match(rf"{lean_source.SEEN}(structure|inductive) (\w+)((?: \(\w+ : Type\))*) where\s*$", line)
+        m = re.fullmatch(r"(structure|inductive) (\w+)((?: \(\w+ : Type\))*) where", declared.head)
         if not m:
             continue
         parameters = tuple(re.findall(r"\((\w+) :", m[3]))
-        body = []
-        for at in range(i + 1, len(lines)):
-            text = lines[at].strip()
-            if text and (not lines[at].startswith(" ") or text.startswith("deriving")):
-                break
-            if text:
-                body.append((f"{path}:{at + 1}", text))
+        body = [(f"{path}:{line}", text) for line, text in itertools.takewhile(lambda row: not row[1].startswith("deriving"), declared.body)]
         if m[1] == "structure":
             fields = []
             for at, text in body:
@@ -151,13 +147,19 @@ def declarations(path):
     return found
 
 
+def definition(path, head):
+    """The lines of the one definition whose first line begins so."""
+    found = [declared for declared in lean_source.declarations(lean_source.read(path)) if declared.head.startswith(head)]
+    if len(found) != 1:
+        fail(f"{path.name}: {len(found)} definitions begin with `{head}`")
+    return [found[0].head, *(text for _, text in found[0].body)]
+
+
 def answers(name):
     """{constructor: type} from `def <name>.Ans`."""
-    text = (REPO / "lean/Front/Decls.lean").read_text(encoding="utf-8").replace("\r\n", "\n")
-    m = re.search(rf"^{lean_source.SEEN}def {name}\.Ans : {name} → Type\n((?:  \|.*\n)+)", text, re.M)
     found = {}
-    for line in m[1].splitlines():
-        patterns, _, type_ = line.partition("=>")
+    for row in re.split(r"\n(?=\|)", "\n".join(definition(REPO / "lean/Front/Decls.lean", f"def {name}.Ans : {name} → Type")))[1:]:
+        patterns, _, type_ = row.partition("=>")
         for pattern in patterns.split("|")[1:]:
             found[pattern.split()[0].lstrip(".")] = parse_type(type_, name + ".Ans")
     return found
@@ -166,16 +168,19 @@ def answers(name):
 def check_codecs(types, paths=CODECS):
     """The codecs name their constructors and fields in the order of the types."""
     for path in paths:
-        text = path.read_text(encoding="utf-8")
+        text = lean_source.read(path)
         for left, right in re.findall(r"fun \(([a-z](?:, [a-z])*)\) => ⟨([a-z](?:, [a-z])*)⟩", text):
             if left != right:
                 fail(f"{path.name}: ({left}) becomes ⟨{right}⟩")
         for left, name, right in re.findall(r"fun \(([a-z](?:, [a-z])*)\) => \.(\w+) ([a-z](?: [a-z])*)", text):
             if left.split(", ") != right.split():
                 fail(f"{path.name}: ({left}) becomes .{name} {right}")
-        for type_, body in re.findall(rf"^{lean_source.SEEN}def \w+ : Codec (\w+) :=(.*\n(?: .+\n)*)", text, re.M):
+        for declared in lean_source.declarations(text):
+            codec = re.match(rf"def {lean_source.NAME} : Codec ({lean_source.NAME}) :=", declared.head)
+            type_ = codec and codec[1].split(".")[-1]
             if type_ not in types or types[type_][1] == "alias":
                 continue
+            body = "\n".join([declared.head[codec.end():], *(line for _, line in declared.body)])
             _, kind, own = types[type_]
             if kind == "structure":
                 order = re.findall(r"\b[a-z]\.([a-zA-Z]\w*)", body)
@@ -290,9 +295,8 @@ def build_tags():
     model, scene, output, build = BUILD_FILES
     declared = declarations(model)
     check_codecs(declared, [scene])
-    writer = scene.read_text(encoding="utf-8").split("def putVal :", 1)[1].split("def putVals :", 1)[0]
-    protocol = build.read_text(encoding="utf-8")
-    revision = re.search(rf"^{lean_source.SEEN}def revision : UInt32 := (0x[0-9a-fA-F]+)$", protocol, re.M)
+    writer = "\n".join(definition(scene, "def putVal :"))
+    revision = re.fullmatch(r"def revision : UInt32 := (0x[0-9a-fA-F]+)", " ".join(definition(build, "def revision :")))
     if not revision:
         fail("missing build protocol revision")
     out = ["namespace build {\n", f"constexpr uint32_t REVISION = {revision[1]};\n"]
@@ -300,9 +304,9 @@ def build_tags():
         src = declarations(output) if name == "Status" else declared
         keys = [k for k, _ in src[name][2]]
         if name == "Value":
-            numbers = re.findall(r"^  \| \.(\w+).*?putWord (\d+) b", writer, re.M)
+            numbers = re.findall(r"^\| \.(\w+).*?putWord (\d+) b", writer, re.M)
         elif name == "Status":
-            numbers = re.findall(r"^  \| \.(\w+) => (\d+)$", protocol, re.M)
+            numbers = re.findall(r"^\| \.(\w+) => (\d+)$", "\n".join(definition(build, "def Status.number :")), re.M)
         else:
             numbers = [(key, str(i)) for i, key in enumerate(keys)]
         if [key for key, _ in numbers] != keys or sorted(int(n) for _, n in numbers) != list(range(len(keys))):
