@@ -187,43 +187,24 @@ namespace {
 
 struct MemberSite {
 	const exec::Class *cls;
-	uint32_t offset;
-	uint32_t width;
+	const exec::Member *member;
 };
 
-// The cell of the binding that a reference carries, in its second slot. Its class has the
-// member, itself or by a base, in whichever file that is: each lays its members out behind
-// those of its base.
 Slot *cell_of(const MemberSite &p_site, const Slot *p_reference) {
 	PetInstance *instance = PetInstance::bound(p_reference[1]);
-	return instance && instance->script->cls->extends(*p_site.cls) ? instance->members.get() + p_site.offset : nullptr;
+	return instance && instance->script->cls->extends(*p_site.cls) ? instance->members.get() + p_site.member->offset : nullptr;
 }
 
 bool load_member(exec::Thread &, void *p_site, const Slot *p_key, Slot *r_out) {
 	const MemberSite &site = *static_cast<const MemberSite *>(p_site);
 	const Slot *cell = cell_of(site, p_key);
-	if (!cell || !cell[site.width]) {
-		return false;
-	}
-	std::copy_n(cell, site.width, r_out);
-	return true;
+	return cell && site.member->layout.read(cell, r_out);
 }
 
 bool swap_member(exec::Thread &, void *p_site, const Slot *p_key, const Slot *p_new, Slot *r_out) {
 	const MemberSite &site = *static_cast<const MemberSite *>(p_site);
 	Slot *cell = cell_of(site, p_key);
-	if (!cell) {
-		return false;
-	}
-	const bool present = cell[site.width];
-	if (present) {
-		std::copy_n(cell, site.width, r_out);
-	}
-	if (p_new) {
-		std::copy_n(p_new, site.width, cell);
-	}
-	cell[site.width] = p_new != nullptr;
-	return present;
+	return cell && site.member->layout.swap(cell, p_new, r_out);
 }
 
 bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
@@ -237,11 +218,11 @@ bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFn
 		return false;
 	}
 	const auto member = std::find_if(cls->members.begin(), cls->members.end(), [&](const exec::Member &m) { return m.name == name.substr(dot + 1); });
-	if (member == cls->members.end() || member->type != &p_image.record(st.content) || st.access != k::Access::READ_WRITE || st.locators.size() != 1 || p_image.type_text(st.locators[0]) != of) {
+	if (member == cls->members.end() || &member->layout.content() != &p_image.record(st.content) || st.access != k::Access::READ_WRITE || st.locators.size() != 1 || p_image.type_text(st.locators[0]) != of) {
 		r_error = "a member is member." + of + ".<name>(" + of + "): T, writable, of a T with slots, and " + of + " is bound";
 		return false;
 	}
-	r_fns = { load_member, load_member, swap_member, keep(p_image, MemberSite{ cls, member->offset, member->type->width }) };
+	r_fns = { load_member, load_member, swap_member, keep(p_image, MemberSite{ cls, &*member }) };
 	return true;
 }
 

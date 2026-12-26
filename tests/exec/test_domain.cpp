@@ -27,7 +27,7 @@ class ObjectHost : public Host {
 	struct Site {
 		ObjectHost *host;
 		const Class *cls;
-		uint32_t offset, width;
+		const Member *member;
 	};
 	std::vector<std::unique_ptr<Site>> sites;
 	static inline ObjectHost *current = nullptr;
@@ -36,7 +36,7 @@ class ObjectHost : public Host {
 		const auto found = p_site.host->objects.find(p_reference[1]);
 		REQUIRE(found != p_site.host->objects.end());
 		REQUIRE(found->second.cls->extends(*p_site.cls));
-		return found->second.members.data() + p_site.offset;
+		return found->second.members.data() + p_site.member->offset;
 	}
 
 	static bool load(Thread &, void *p_site, const Slot *p_reference, Slot *r_out) {
@@ -44,21 +44,12 @@ class ObjectHost : public Host {
 		if (site.host->on_load) {
 			site.host->on_load();
 		}
-		const Slot *at = cell(site, p_reference);
-		std::copy_n(at, site.width, r_out);
-		return at[site.width] != 0;
+		return site.member->layout.read(cell(site, p_reference), r_out);
 	}
 
 	static bool swap(Thread &, void *p_site, const Slot *p_reference, const Slot *p_new, Slot *r_out) {
 		const Site &site = *static_cast<const Site *>(p_site);
-		Slot *at = cell(site, p_reference);
-		const bool present = at[site.width];
-		std::copy_n(at, site.width, r_out);
-		if (p_new) {
-			std::copy_n(p_new, site.width, at);
-		}
-		at[site.width] = p_new != nullptr;
-		return present;
+		return site.member->layout.swap(cell(site, p_reference), p_new, r_out);
 	}
 
 	static bool live(Thread &, void *, const Slot *p_reference, Slot *r_out) {
@@ -91,7 +82,7 @@ public:
 		}
 		const auto member = std::find_if(cls->members.begin(), cls->members.end(), [&](const Member &m) { return m.name == name.substr(end + 1); });
 		REQUIRE(member != cls->members.end());
-		sites.push_back(std::make_unique<Site>(Site{ this, cls, member->offset, member->type->width }));
+		sites.push_back(std::make_unique<Site>(Site{ this, cls, &*member }));
 		r_fns = { load, load, swap, sites.back().get() };
 		return true;
 	}
@@ -117,6 +108,7 @@ public:
 	// An object with the binding, after its class's attach.
 	void make(Slot p_binding, const Class &p_class) {
 		objects[p_binding] = { &p_class, std::vector<Slot>(p_class.slots) };
+		p_class.init_members(objects[p_binding].members.data());
 		const Slot args[] = { 0, 0, p_binding, p_binding };
 		REQUIRE(bool(p_class.attach));
 		const Outcome out = run_sync(this_thread(), *p_class.attach.image, p_class.attach.entry, args);
@@ -232,7 +224,7 @@ TEST_CASE("A class has the code and the members of the one that it extends in an
 	CHECK(armored.can_instantiate);
 	CHECK(armored.extends(fighter));
 	CHECK(!fighter.extends(armored));
-	// Each member has a slot behind it that says whether it is Full, and those of the base come first.
+	// These int fields need a separate discriminator. The base comes first.
 	CHECK(fighter.slots == 2);
 	CHECK(armored.slots == 4);
 	CHECK(fighter.required.empty());

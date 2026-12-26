@@ -26,21 +26,17 @@ bool starts_with(const std::string &p_text, const std::string &p_prefix) {
 	return p_text.compare(0, p_prefix.size(), p_prefix) == 0;
 }
 
-// A variable: its slots, then whether it is Full.
 struct Cell {
-	const TypeRecord *type;
+	exec::CellLayout layout;
 	std::vector<Slot> slots;
-};
 
-// Lets go of what the variable has. Code that runs with that finds it Empty, and can
-// fill it again.
-void empty(Cell &r_cell) {
-	std::vector<Slot> old(r_cell.slots.size());
-	old.swap(r_cell.slots);
-	if (old.back() && r_cell.type->drop) {
-		r_cell.type->drop(*r_cell.type, old.data());
+	explicit Cell(const TypeRecord *p_state) :
+			layout{ p_state }, slots(p_state->width) {
+		layout.store(slots.data(), nullptr);
 	}
-}
+
+	void empty() { layout.release(slots.data()); }
+};
 
 enum class State : uint8_t {
 	COLD,
@@ -102,15 +98,15 @@ public:
 			image(p_image) {
 		for (const k::Storage &st : image.program().storages) {
 			const std::string &name = image.str(st.name);
-			const TypeRecord &type = image.record(st.content);
-			if (starts_with(name, STATIC) && &image.owner(name) == &image && type.width != exec::NO_FORM) {
-				cells.push_back({ name, Cell{ &type, std::vector<Slot>(type.width + 1) } });
+			const TypeRecord *state = image.form(st.content).stored;
+			if (starts_with(name, STATIC) && &image.owner(name) == &image && state) {
+				cells.emplace_back(name, Cell(state));
 			}
 		}
 	}
 	~Statics() {
 		for (auto at = cells.rbegin(); at != cells.rend(); ++at) {
-			empty(at->second);
+			at->second.empty();
 		}
 		std::lock_guard<std::mutex> lock(all_mutex());
 		all().erase(&image);
@@ -168,21 +164,12 @@ public:
 
 bool load(exec::Thread &, void *p_cell, const Slot *, Slot *r_out) {
 	const Cell &cell = *static_cast<const Cell *>(p_cell);
-	if (!cell.slots.back()) {
-		return false;
-	}
-	std::copy_n(cell.slots.data(), cell.type->width, r_out);
-	return true;
+	return cell.layout.read(cell.slots.data(), r_out);
 }
 
-bool swap(exec::Thread &p_thread, void *p_cell, const Slot *p_key, const Slot *p_new, Slot *r_out) {
+bool swap(exec::Thread &, void *p_cell, const Slot *, const Slot *p_new, Slot *r_out) {
 	Cell &cell = *static_cast<Cell *>(p_cell);
-	const bool present = load(p_thread, p_cell, p_key, r_out);
-	if (p_new) {
-		std::copy_n(p_new, cell.type->width, cell.slots.begin());
-	}
-	cell.slots.back() = p_new != nullptr;
-	return present;
+	return cell.layout.swap(cell.slots.data(), p_new, r_out);
 }
 
 // Sets the class up unless that has been done, or is being done by this
@@ -267,7 +254,7 @@ bool bind_static(const exec::Image &p_image, uint32_t p_storage, exec::StorageFn
 		return false;
 	}
 	Cell *cell = Statics::of(p_image.owner(name)).cell(name);
-	if (!cell || cell->type != &p_image.record(st.content)) {
+	if (!cell || &cell->layout.content() != &p_image.record(st.content)) {
 		r_error = "no form for " + type;
 		return false;
 	}
@@ -315,9 +302,7 @@ void clear_statics(const exec::Domain &p_domain) {
 		}
 		for (auto cell = last->cells.rbegin(); cell != last->cells.rend(); ++cell) {
 			// A number or the like holds nothing, and stays for the code that runs meanwhile.
-			if ((*cell)->type->drop) {
-				empty(**cell);
-			}
+			(*cell)->empty();
 		}
 	}
 }

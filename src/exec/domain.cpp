@@ -587,12 +587,12 @@ class Linker {
 			if (!starts_with(name, prefix) || name.find('.', prefix.size()) != std::string::npos) {
 				continue;
 			}
-			const TypeRecord &type = image.record(st.content);
-			if (type.width == NO_FORM) {
+			const TypeRecord *state = image.form(st.content).stored;
+			if (!state) {
 				return fail(image, LoadError::UNSUPPORTED, name + " holds a type the executor has no form for");
 			}
-			r_class.members.push_back({ name.substr(prefix.size()), &type, uint32_t(at) });
-			at += type.width + width::TAG;
+			r_class.members.push_back({ name.substr(prefix.size()), { state }, uint32_t(at) });
+			at += state->width;
 			if (at > MAX_INSTANCE) {
 				return fail(image, LoadError::UNSUPPORTED, r_class.name + " has too many members");
 			}
@@ -826,6 +826,46 @@ private:
 		return opened(p_path).image->hold();
 	}
 };
+
+void CellLayout::store(Slot *r_cell, const Slot *p_value) const {
+	if (p_value) {
+		std::copy_n(p_value, content().width, r_cell);
+	}
+	state->mark(state->cases[p_value ? 1 : 0], r_cell);
+}
+
+bool CellLayout::read(const Slot *p_cell, Slot *r_out) const {
+	if (!present(p_cell)) {
+		return false;
+	}
+	std::copy_n(p_cell, content().width, r_out);
+	return true;
+}
+
+bool CellLayout::swap(Slot *r_cell, const Slot *p_value, Slot *r_old) const {
+	const bool full = read(r_cell, r_old);
+	store(r_cell, p_value);
+	return full;
+}
+
+void CellLayout::release(Slot *r_cell) const {
+	const TypeRecord &type = content();
+	if (type.drop && present(r_cell)) {
+		// Marking Empty may overwrite the very id that has to be released.
+		// Move it out first. A callback from drop already sees the empty cell.
+		std::vector<Slot> old(r_cell, r_cell + type.width);
+		store(r_cell, nullptr);
+		type.drop(type, old.data());
+	}
+}
+
+void Class::init_members(Slot *r_members) const {
+	for (const Class *cls = this; cls; cls = cls->base) {
+		for (const Member &m : cls->members) {
+			m.layout.store(r_members + m.offset, nullptr);
+		}
+	}
+}
 
 bool Class::derives(const TypeRecord &p_type) const {
 	return has(above, &p_type);

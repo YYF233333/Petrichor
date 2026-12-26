@@ -265,13 +265,12 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			return false;
 		}
 		std::vector<Slot> value;
-		if (!Runtime::to_slots(*m->type, given, value)) {
-			refuse_write(m->name, *m->type, given, nullptr);
+		if (!Runtime::to_slots(m->layout.content(), given, value)) {
+			refuse_write(m->name, m->layout.content(), given, nullptr);
 			return true;
 		}
 		Slot *cell = instance->members.get() + m->offset;
-		std::memcpy(cell, value.data(), sizeof(Slot) * m->type->width);
-		cell[m->type->width] = 1;
+		m->layout.store(cell, value.data());
 		return true;
 	};
 	info.get_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionVariantPtr r_value) -> GDExtensionBool {
@@ -292,10 +291,10 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		}
 		const Slot *cell = instance->members.get() + m->offset;
 		value = Variant();
-		if (!cell[m->type->width]) {
+		if (!m->layout.present(cell)) {
 			Runtime::get().report("SlotEmpty", "member " + m->name);
-		} else if (!Runtime::to_variant(*m->type, cell, value)) {
-			Runtime::get().report(Runtime::gone(*m->type), "member " + m->name);
+		} else if (!Runtime::to_variant(m->layout.content(), cell, value)) {
+			Runtime::get().report(Runtime::gone(m->layout.content()), "member " + m->name);
 		}
 		return true;
 	};
@@ -435,11 +434,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		// §4.3.1 第 4 点).
 		for (const exec::Class *cls = instance->script->cls; cls; cls = cls->base) {
 			for (auto m = cls->members.rbegin(); m != cls->members.rend(); ++m) {
-				Slot *cell = instance->members.get() + m->offset;
-				if (cell[m->type->width] && m->type->drop) {
-					cell[m->type->width] = 0; // What the release runs finds it empty.
-					m->type->drop(*m->type, cell);
-				}
+				m->layout.release(instance->members.get() + m->offset);
 			}
 		}
 		memdelete(instance);
@@ -513,7 +508,7 @@ void PetInstance::unbind(uint64_t p_binding) {
 std::vector<const exec::Member *> PetInstance::lacking() const {
 	std::vector<const exec::Member *> found;
 	for (const exec::Member *m : script->cls->required) {
-		if (!members[m->offset + m->type->width]) {
+		if (!m->layout.present(members.get() + m->offset)) {
 			found.push_back(m);
 		}
 	}
@@ -989,6 +984,7 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	instance->id = p_for_object->get_instance_id();
 	instance->script = Ref<PetScript>(this);
 	instance->members.reset(new Slot[cls->slots]());
+	cls->init_members(instance->members.get());
 	instance->binding = PetInstance::bind(instance);
 	if (!instance->binding) {
 		ERR_PRINT("No more script bindings can be made: the table of bindings is full.");

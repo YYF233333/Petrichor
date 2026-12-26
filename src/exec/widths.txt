@@ -28,7 +28,9 @@ Ctx         2      the sync(i) scope's serial or the task's address, then 0 for 
 # and nothing is allocated (src/exec/form.cpp):
 # - a tuple, record or struct: its fields' slots one after another, so () takes
 #   none;
-# - Empty+A in the storage protocol: A followed by 0 for Empty or 1 for Full.
+# - Empty+A uses the same sum layout as any other value. The storage
+#   callback reports presence separately and writes only the content.
+#   Members and static variables use the record for Empty+A, too.
 # - A sum takes its widest payload plus a discriminator when it has more
 #   than one arm. In the compact layout a single payload arm may supply
 #   unused values in one slot for the empty arms. All other values there

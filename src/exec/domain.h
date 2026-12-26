@@ -24,11 +24,22 @@ namespace petrichor::exec {
 
 class Domain;
 
-// A member of a class: storage member.C.s, whose cell Empty+T each instance keeps at `offset`,
-// T first and behind it whether it is Full.
+// An instance or static field uses the same Empty+A as a swap result.
+// The slot address is also the address of the single payload of Full.
+struct CellLayout {
+	const TypeRecord *state;
+
+	const TypeRecord &content() const { return *state->cases[1].parts[0].type; }
+	bool present(const Slot *p_cell) const { return !state->case_of(p_cell).parts.empty(); }
+	void store(Slot *r_cell, const Slot *p_value) const;
+	bool read(const Slot *p_cell, Slot *r_out) const;
+	bool swap(Slot *r_cell, const Slot *p_value, Slot *r_old) const;
+	void release(Slot *r_cell) const;
+};
+
 struct Member {
 	std::string name;
-	const TypeRecord *type;
+	CellLayout layout;
 	uint32_t offset;
 };
 
@@ -55,6 +66,7 @@ struct Class {
 
 	// Whether it is the class or has the interface of the record, itself or by a base.
 	bool derives(const TypeRecord &p_type) const;
+	void init_members(Slot *r_members) const;
 	// The same of a class alone, in constant time.
 	bool extends(const Class &p_class) const { return p_class.lineage.size() <= lineage.size() && lineage[p_class.lineage.size() - 1] == &p_class; }
 

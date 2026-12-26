@@ -855,6 +855,9 @@ bool make_forms(const Artifact &p_source, uint32_t p_domain, TypeRecords &p_reco
 		const Draft &d = maker.drafts[t];
 		Form &f = r_forms[t];
 		f.record = recorder.found[t];
+		if (const auto *sum = types[t].if_is<TyNode::Sum>(); sum && sum->storage) {
+			r_forms[sum->arms[1].second[0].second].stored = f.record;
+		}
 		f.inner = d.inner;
 		f.missing = d.missing;
 		f.why = d.why;

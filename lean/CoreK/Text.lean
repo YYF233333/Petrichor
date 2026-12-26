@@ -985,6 +985,13 @@ def parseProgram : P Program := do
     match resolveBlockContract r e m with
     | .ok e => entries := entries.setIfInBounds k (e, m)
     | .error msg => throw msg
+  -- A hand-written unit can declare storage without reading it. Its class
+  -- still needs the layout of the cell, just as after Core-E completion.
+  -- A storage result is not storable. Leave such a declaration to
+  -- checkStorages instead of inventing an ill-formed nested sum.
+  for st in sig.storages do
+    unless ((← get).types[st.content.toNat]?.bind TyNode.stored?).isSome do
+      discard <| intern (.stored st.content)
   let s ← get
   return Program.link { sig with types := s.types, entries := entries.map Prod.fst }
 

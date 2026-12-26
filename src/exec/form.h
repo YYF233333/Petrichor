@@ -17,6 +17,7 @@ constexpr k::TyId NO_TYPE = 0xFFFFFFFF;
 // What a type of a program is: its record, and what only the program can say.
 struct Form {
 	const TypeRecord *record = nullptr; // Null where the executor has no form for the type.
+	const TypeRecord *stored = nullptr; // Empty+A if this type is used as storage content.
 	k::TyId inner = NO_TYPE; // The A of Ticket[A].
 	std::vector<std::vector<k::TyId>> parts; // The program's types for the parts of each case of the record.
 
