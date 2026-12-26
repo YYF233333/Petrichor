@@ -95,7 +95,7 @@ def arrayOf : {t e : Ty} → ArrayFor t e → List ConstVal → Except Stop Cons
 def dictOf : {t k v : Ty} → DictFor t k v → List (ConstVal × ConstVal) → Except Stop ConstVal
   | _, k, v, .dict, xs => filled (row (Library.dict_new k v) []) (fun d x => row (Library.dict_set k v) (d :: x)) (xs.map fun (a, b) => [a, b])
   | _, _, _, .bare, xs =>
-    filled (row (Library.dict_new .variant .variant) []) (fun d x => row (Library.dict_set .variant .variant) (d :: x)) (xs.map fun (a, b) => [a, b])
+    filled (row (Library.value_default (.builtin .bareDict)) []) (fun d x => row Library.dict_raw_set (d :: x)) (xs.map fun (a, b) => [a, b])
 
 mutual
 

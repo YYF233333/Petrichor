@@ -31,6 +31,7 @@ def defaultOf (at_ : Out.Place) (t : Ty) : Option Exp :=
 including the element type of an empty literal. Packed arrays cannot use
 the read-only storage of an Array (§4.4.4 point 2). -/
 def constantData : Ty → Bool
+  | .variant | .builtin .bareArray | .builtin .bareDict => true
   | .array t => constantData t
   | .dict k v => scalar k && constantData v
   | t => scalar t
@@ -58,6 +59,27 @@ def fieldsHoldContainer : List ConstVal → Bool
 
 end
 
+mutual
+
+/-- A packed array hidden in a Variant or another container has no
+independent copy on every read yet (§4.4.4). -/
+private def canFreeze : ConstVal → Bool
+  | .parts b _ => b.elem?.isNone
+  | .array tag xs => tag.all (fun t => constantData t.ty) && canFreezeAll xs
+  | .dict tag xs => tag.all (fun (k, v) => constantData (.dict k.ty v.ty)) && canFreezePairs xs
+  | .some x | .ok x | .err x => canFreeze x
+  | _ => true
+
+private def canFreezeAll : List ConstVal → Bool
+  | [] => true
+  | x :: xs => canFreeze x && canFreezeAll xs
+
+private def canFreezePairs : List (ConstVal × ConstVal) → Bool
+  | [] => true
+  | (x, y) :: xs => canFreeze x && canFreeze y && canFreezePairs xs
+
+end
+
 /-- Build from the folded value. Evaluating the initializer again could
 start another class at a constant reference (§3.6.3). A packed constant
 has its own storage from which each read makes a copy (§4.4.4). -/
@@ -68,14 +90,10 @@ def frozenContainer? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := d
     let xs ← Check.Builtin.Host.makeAll (Γ := [.builtin b]) (.builtin e) vs
     let ready : Check.Form [] (.builtin b) := Check.Builtin.newPacked b e (← xs.mapM (·.as (.builtin e)))
     return .op at_ { form := ready } []
-  let ready := Check.Builtin.of1 (Check.Library.value_freeze t) (← material t v)
+  guard (holdsContainer v && canFreeze v && constantData t.peel.2)
+  let item ← (← Check.Builtin.Host.make (Γ := []) t v).as t
+  let ready := Check.Builtin.of1 (Check.Library.value_freeze t) item
   return .op at_ { form := ready } []
-where
-  material : (u : Ty) → ConstVal → Option (Check.Form [] u)
-    | .option u, .some w => do return Check.Builtin.of1 Check.makeSome (← material u w)
-    | u, w => do
-      guard ((u matches .array _ | .dict ..) && constantData u)
-      (← Check.Builtin.Host.make u w).as u
 
 /-- A place as the program names it. -/
 def locOf (v : DeclView) (p : Out.Place) : CoreK.Loc :=

@@ -33,8 +33,8 @@ inductive ConstVal where
   /-- An object of the same scene or resource file (`Saved.objects`), also where
   the file writes the path to a node. -/
   | object (i : Nat)
-  /-- `of`: the type that a stored container carries. A constant's type is an
-  item of its own. -/
+  /-- `of` records the tags carried by a stored container, including when
+  a constant is seen through a bare container or Variant. -/
   | array (of : Option View) (vs : List ConstVal)
   | dict (of : Option (View × View)) (kvs : List (ConstVal × ConstVal))
   /-- Of a constant, a math value by its `storedMembers` or a packed array by its

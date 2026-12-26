@@ -215,27 +215,6 @@ def Shape.arms : Shape → List Shape
   | .cond _ a b => a.arms ++ b.arms
   | s => [s]
 
-/-- A hierarchy with nothing in it. `Hier.named` asks one only for what is above a class. -/
-private def flat : Hier where
-  objectId := 0
-  refCountedId := 0
-  resourceId := 0
-  packedSceneId := 0
-  nodeId := 0
-  conversionErrorId := default
-  cancelReasonId := default
-  positional _ := 0
-  cls? _ := none
-  iface? _ := none
-  struct? _ := none
-  enum? _ := none
-  engineEnum? _ _ := none
-  fieldTy? _ _ := none
-  caseNumber? _ _ := none
-  memberNames _ := []
-  member? _ _ := none
-  declCount _ := 0
-
 /-- `t`, with the names that `ss` give together. `none` if they have to be looked for in the
 bases of a class, as those of a `Box[Signal[int]]` that becomes a `Base[Signal[int]]`. -/
 def viewOf : Ty → List Shape → Option View
@@ -258,7 +237,7 @@ def viewOf : Ty → List Shape → Option View
       (← viewOf b <| arms.flatMap fun | .dict _ _ vs => vs | .val n (.dict _ u) o => [.val n u o] | _ => [])
   | t, ss =>
     let views := (ss.flatMap Shape.arms).filterMap fun | .val _ u _ => some u | _ => none
-    if views.any fun u => hasNames true u && u.ty ≠ t then none else some (flat.named views t)
+    if views.any fun u => hasNames true u && u.ty ≠ t then none else some (noDecls.named views t)
 
 mutual
 

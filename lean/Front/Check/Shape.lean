@@ -16,6 +16,28 @@ item its goal, and `Step.resolve` checks it.
 namespace Check
 open Types Out
 
+/-- For questions settled by the shape of a type alone, without
+consulting declarations, such as whether a built-in array is native. -/
+def noDecls : Hier where
+  objectId := 0
+  refCountedId := 0
+  resourceId := 0
+  packedSceneId := 0
+  nodeId := 0
+  conversionErrorId := default
+  cancelReasonId := default
+  positional _ := 0
+  cls? _ := none
+  iface? _ := none
+  struct? _ := none
+  enum? _ := none
+  engineEnum? _ _ := none
+  fieldTy? _ _ := none
+  caseNumber? _ _ := none
+  memberNames _ := []
+  member? _ _ := none
+  declCount _ := 0
+
 /-! ## What is known -/
 
 /-- `at_` is the node where an error with it stands. -/

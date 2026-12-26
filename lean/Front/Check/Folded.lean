@@ -7,8 +7,9 @@ is computed (`Front.Check.FoldRow`) and how rows are put together (`Front.Check.
 
 **How a value is written.** A `ConstVal` stands for a value of the type that the form says, and
 there is one way to write each: an `int` is `.int`, a `float` `.float` with its bits, a plain
-enum `.enum_`, an `Array[T]` or a bare `Array` `.array none` with its items, a dictionary
-`.dict none` with its entries in their order, a math value `.parts` with its
+enum `.enum_`, an array `.array` with its items, a dictionary `.dict` with its entries in order.
+Containers also record their native tags when a bare view or a Variant no longer tells them.
+A math value is `.parts` with its
 `Front.storedMembers`, a packed array `.parts` with its items, and a `Variant` is the value in
 it, where `NIL` is `.none` and a plain enum is its number. `.later` is a value that only
 loading the script gives.

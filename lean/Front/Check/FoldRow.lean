@@ -1,4 +1,5 @@
 import Front.Check.Folded
+import Front.Check.Shape
 import Ops
 
 /-
@@ -155,22 +156,39 @@ def scalars (name : Lean.Name) : Values → Answer
 
 A Variant has no extra layer. In particular, a plain enum contributes just its number,
 including when it occurs in a container viewed through the engine. -/
+/-- The native representation of a plain enum has an integer tag. -/
+def tagType : Ty → Ty
+  | .enum_ .. => .builtin .int
+  | .array u => .array (tagType u)
+  | .dict k v => .dict (tagType k) (tagType v)
+  | t => t
+
+/- When erasing a container type, save the tag it gave the host.
+A bare literal has no tag to add, but a bare view can already have one.
+The same rule applies to containers reached through an item. -/
 mutual
-def native : V → V
+def nativeAs (s : Ty) : V → V
   | .enum_ _ i => .int i
-  | .some x => native x
-  | .array _ xs => .array none (nativeList xs)
-  | .dict _ xs => .dict none (nativePairs xs)
+  | .some x => nativeAs (match s with | .option t => t | _ => .variant) x
+  | .array tag xs =>
+    let label := match s with | .array t => some (Ty.unnamed (tagType t)) | _ => tag
+    .array label (nativeList (label.map TyN.ty |>.getD .variant) xs)
+  | .dict tag xs =>
+    let label := match s with | .dict k v => some (Ty.unnamed (tagType k), Ty.unnamed (tagType v)) | _ => tag
+    let (k, v) := (label.map fun (k, v) => (k.ty, v.ty)).getD (.variant, .variant)
+    .dict label (nativePairs k v xs)
   | x => x
 
-def nativeList : Values → Values
+def nativeList (t : Ty) : Values → Values
   | [] => []
-  | x :: xs => native x :: nativeList xs
+  | x :: xs => nativeAs t x :: nativeList t xs
 
-def nativePairs : Entries → Entries
+def nativePairs (k v : Ty) : Entries → Entries
   | [] => []
-  | (x, y) :: xs => (native x, native y) :: nativePairs xs
+  | (x, y) :: xs => (nativeAs k x, nativeAs v y) :: nativePairs k v xs
 end
+
+def native := nativeAs .variant
 
 def items : V → Values
   | .array _ xs | .parts _ xs | .fields _ xs => xs
@@ -348,7 +366,7 @@ inductive Construct where
   | identity | some | none | ok | err | fields (id : DeclId) | native | isNil | kind | nativeOption
   | array | dict | parts (b : Builtin) | copy | someNative | writable | freeze | admitted
 
-def construct (name : Lean.Name) (op : Construct) (vs : Values) : Answer :=
+def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answer :=
   let v := arg vs 0
   match op with
   | .identity => give v
@@ -360,12 +378,12 @@ def construct (name : Lean.Name) (op : Construct) (vs : Values) : Answer :=
   | .ok => give (.ok v)
   | .err => give (.err v)
   | .fields d => give (.fields d vs)
-  | .native => bounded name (native v)
+  | .native => bounded name (nativeAs s v)
   | .someNative => give (.some (native v))
   | .copy => bounded name v
   | .isNil => do give (.bool ((← head v) == .none))
   | .kind => do give (.int (kind (← head v)))
-  | .nativeOption => do give (if (← head v) == .none then .none else .some (native v))
+  | .nativeOption => do give (if (← head v) == .none then .none else .some (nativeAs s v))
   | .array => bounded name (.array none vs)
   | .dict => give (.dict none [])
   | .parts t => bounded name (.parts t vs)
@@ -499,7 +517,7 @@ def sequence (name : Lean.Name) (t : Ty) (op : SeqOp) (vs : Values) : Answer := 
   let xs := items a
   match op with
   | .size => give (num (match outer with | .string s => s.length | _ => xs.length))
-  | .copy => save name b xs
+  | .copy => bounded name a
   | .concat | .append | .swap =>
     let _ ← head v
     match op with
@@ -514,7 +532,11 @@ def sequence (name : Lean.Name) (t : Ty) (op : SeqOp) (vs : Values) : Answer := 
     let i ← intArg v
     let j ← intArg (arg vs 2)
     let step ← match op with | .packedSlice => pure 1 | _ => intArg (arg vs 3)
-    if step == 0 then .error (.fails "StepZero") else save name b (slice xs i j step)
+    if step == 0 then throw (.fails "StepZero")
+    let part := slice xs i j step
+    match a with
+    | .array tag _ => bounded name (.array tag part)
+    | _ => save name b part
   | .atIdx k => access name b k xs (← intArg v) (arg vs 2)
   | .member i write => if write then give (seqVal b (xs.set i (cut b v))) else give (arg xs i)
 
@@ -1091,21 +1113,6 @@ def found (name : Lean.Name) (op : DictOp) (t : Ty) (ps : Entries) (k v : V) (i 
     | .erase => give (.bool false) (.dict none ps)
     | _ => .error .later
 
-def table (name : Lean.Name) (t : Ty) (op : DictOp) (vs : Values) : Answer := do
-  let _ ← head (arg vs 0)
-  let ps := entries (arg vs 0)
-  let k := arg vs 1
-  match op with
-  | .size => give (num ps.length)
-  | .keys => save name .bareArray (ps.map Prod.fst)
-  | .hasAll => strict (hasAll name) [.array none (ps.map Prod.fst), k]
-  | .values => save name .bareArray (ps.map Prod.snd)
-  | .copy => if ps.length > limit then .error (.missing name) else give (.dict none ps)
-  | .swap =>
-    let _ ← head k
-    store name (.dict none ps) (entries k)
-  | _ => found name op t ps k (arg vs 2) (← seek (isRaw name) k 0 ps)
-
 /-! ## Conversion, bulk writes and ordering (§4.5.1) -/
 
 def fieldsOf : Ty → Ty × Ty
@@ -1117,7 +1124,7 @@ A float must already be integral for reception as an int, unlike explicit int(f)
 def receive (name : Lean.Name) (s t : Ty) (x : V) : Except Stop V := do
   if s == t then return x
   match t, x with
-  | .variant, _ | .builtin .bareArray, .array .. | .builtin .bareDict, .dict .. => return native x
+  | .variant, _ | .builtin .bareArray, .array .. | .builtin .bareDict, .dict .. => return nativeAs s x
   | .builtin .int, .float u =>
     let f := Float.ofBits u
     if fits f && f.toInt64.toFloat == f then return .int f.toInt64
@@ -1154,6 +1161,28 @@ def receive (name : Lean.Name) (s t : Ty) (x : V) : Except Stop V := do
   | .array _, .array .. | .dict .., .dict .. => return x
   | _, _ => throw (.fails "ElementType")
 termination_by structural t
+
+def table (name : Lean.Name) (t : Ty) (op : DictOp) (vs : Values) : Answer := do
+  let _ ← head (arg vs 0)
+  let ps := entries (arg vs 0)
+  let mut k := arg vs 1
+  -- A bare view may retain a key tag. A successful reception is
+  -- enough for lookup. Other host conversions are not folded.
+  if isRaw name then
+    if let .dict (some (key, _)) _ := arg vs 0 then
+      if op matches .has | .get | .read | .erase then
+        let .ok received := receive name .variant key.ty k | throw (.missing name)
+        k := received
+  match op with
+  | .size => give (num ps.length)
+  | .keys => save name .bareArray (ps.map Prod.fst)
+  | .hasAll => strict (hasAll name) [.array none (ps.map Prod.fst), k]
+  | .values => save name .bareArray (ps.map Prod.snd)
+  | .copy => bounded name (arg vs 0)
+  | .swap =>
+    let _ ← head k
+    store name (.dict none ps) (entries k)
+  | _ => found name op t ps k (arg vs 2) (← seek (isRaw name) k 0 ps)
 
 inductive Transfer where
   | pack | append | assign
@@ -1218,7 +1247,7 @@ def arrays (name : Lean.Name) (op : String) (vs : Values) : Answer := do
 
 
 
-def mergeEntries (name : Lean.Name) (fromTy toTy : Ty) (initial incoming : Entries) (overwrite : Bool) :
+def mergeEntries (name : Lean.Name) (raw : Bool) (fromTy toTy : Ty) (initial incoming : Entries) (overwrite : Bool) :
     Except Stop Entries := do
   let (s, t) := fieldsOf fromTy
   let (k, v) := fieldsOf toTy
@@ -1232,7 +1261,7 @@ def mergeEntries (name : Lean.Name) (fromTy toTy : Ty) (initial incoming : Entri
     let val ← receive name t v b
     let h := keyHash key
     let bucket := indices.getD h []
-    match bucket.find? (fun i => (cmp true key (data[i]?.getD (.none, .none)).1).toOption == some .eq) with
+    match bucket.find? (fun i => (sameKey raw key (data[i]?.getD (.none, .none)).1).toOption == some true) with
     | some i =>
       if overwrite then
         let old := (data[i]?.getD (.none, .none)).1
@@ -1252,8 +1281,10 @@ def dictBulk (name : Lean.Name) (ps : List Ty) (vs : Values) : Answer := do
   match name with
   | `dict.assign | `dict.merge =>
     let assign := name == `dict.assign
-    let ys ← mergeEntries name s t (if assign then [] else es) (entries v) (assign || arg vs 2 == .bool true)
-    store name .none ys
+    let tag := match a with | .dict label _ => label | _ => none
+    let dest := match tag with | some (k, v) => TyN.dict k.ty v.ty | none => t
+    let ys ← mergeEntries name tag.isSome s dest (if assign then [] else es) (entries v) (assign || arg vs 2 == .bool true)
+    give .none (.dict tag ys)
   | `dict.sort => store name .none (es.mergeSort fun x y => !less y.1 x.1)
   | _ => throw .later
 
@@ -1263,6 +1294,8 @@ def tagged (tag field : String) (v : V) : V :=
 
 mutual
 def encode (name : Lean.Name) (t : Ty) (x : V) : Except Stop V := do
+  -- Native containers cross unchanged, including the tags of an empty one.
+  if (x matches .array .. | .dict ..) && Types.has noDecls [] .native t then return nativeAs t x
   match x with
   | .some a =>
     let .option u := t | throw .later
@@ -1531,9 +1564,9 @@ def makeRule (ps : List Ty) (r : Ty) : Option Construct :=
 def run (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Values) : Rule → Answer
   | .effect | .unavailable => .error (.missing name)
   | .compute => strict (compute name ps r) vs
-  | .build op => construct name op vs
+  | .build op => construct name (ps.headD .void) op vs
   | .make => match makeRule ps r with
-    | some op => construct name op vs
+    | some op => construct name (ps.headD .void) op vs
     | none => .error (.missing name)
   | .sequence op => sequence name (ps.headD .void) op vs
   | .table op => table name r op vs

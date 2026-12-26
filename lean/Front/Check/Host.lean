@@ -46,7 +46,12 @@ abbrev Made (Γ : List Ty) := (t : Ty) × Form Γ t
 def Made.as {Γ : List Ty} (x : Made Γ) (t : Ty) : Option (Form Γ t) :=
   if h : x.1 = t then some (h ▸ x.2)
   else if h : t = .variant then some (h ▸ of1 (Library.variant_of x.1) x.2)
-  else none
+  else match x with
+    | ⟨.array u, a⟩ => if h : t = .builtin .bareArray then
+        some (h ▸ of1 (Library.container_bare (.array u) (.builtin .bareArray)) a) else none
+    | ⟨.dict k v, d⟩ => if h : t = .builtin .bareDict then
+        some (h ▸ of1 (Library.container_bare (.dict k v) (.builtin .bareDict)) d) else none
+    | _ => none
 
 /-- `T.new.A.B` on these operands. -/
 def constructed {Γ : List Ty} (t : Builtin) (xs : List (Made Γ)) : Made Γ :=
