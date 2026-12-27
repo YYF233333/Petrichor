@@ -158,12 +158,13 @@ private structure Placed where
   name  : TypeName
   parts : List DeclId
 
-def expanded (x : Externals) (ready : List Checked) : Expanded :=
+/-- `deep` is that of `listed`. -/
+def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
   match ready with
   | [] => { scripts := [], source := {} }
   | first :: _ =>
     let cs := first.classes
-    let found : List Need := (listed cs (ready.flatMap fun c => c.cls :: c.inner) (ready.flatMap (·.bodies))).toList.flatMap
+    let found : List Need := (listed cs deep (ready.flatMap fun c => c.cls :: c.inner) (ready.flatMap (·.bodies))).toList.flatMap
       fun (d, all) => all.map (d, ·)
     let plain (c : Class) : Bool := c.typeParams.isEmpty && c.values.all (·.2.typeParams.isEmpty)
     if found.isEmpty && cs.all.values.all plain then { scripts := ready, source := {} } else
