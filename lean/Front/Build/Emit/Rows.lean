@@ -372,7 +372,9 @@ def scriptClass : (fuel : Nat) → DeclId → M String
       for e in c.enums do
         if ← claim e.name c.path then addDecl (.enum e.name false e.cases.toArray)
       let interfaces : M (Array CoreK.TyId) :=
-        c.implements.toArray.mapM fun i => do type (.named (← scriptClass fuel i) #[])
+        c.implements.toArray.mapM fun (i, args) => do
+          unless args.isEmpty do stop "an interface with these type arguments is not supported yet"
+          type (.named (← scriptClass fuel i) #[])
       match c.parent with
       | some parent =>
         let base ← match parent with
@@ -431,8 +433,8 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .builtin b => leaf (builtinText b)
     | .cls (.engine n) _ => leaf (← engineClass deep n)
     | .cls (.script d) [] | .iface d [] => leaf (← scriptClass deep d)
-    | .cls (.script d) args => do
-      let some c := (← read).checked.classes.at_? d args | stop "a class with these type arguments is not supported yet"
+    | .cls (.script d) args | .iface d args => do
+      let some c := (← read).checked.classes.at_? d args | stop "a class or interface with these type arguments is not supported yet"
       leaf (← scriptClass deep c)
     -- It is its number (`Check.Form.number`).
     | .enum_ (.engine ..) _ => leaf "int"

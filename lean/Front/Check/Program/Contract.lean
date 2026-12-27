@@ -464,8 +464,8 @@ structure Class where
   initializer : Option DeclId
   /-- The function that runs after this class initializes its static storage. -/
   startup : Option DeclId
-  /-- The interfaces that it names itself. -/
-  implements : List DeclId
+  /-- The interfaces that it names itself, with their type arguments. -/
+  implements : List (DeclId × List Ty)
   /-- Its own, in the order of the source. `members` are the variables of its objects, and `statics` those of the class
   itself, which no object has a slot for. `Member.required` of one of these is about the setup of the class (§5.2.2). -/
   members : List Member
@@ -503,6 +503,10 @@ def Class.base (c : Class) : Option DeclId :=
   match c.parent with
   | some (.script d) => some d
   | _ => none
+
+/-- What it names itself in `implements`, where its own type arguments are `args`. -/
+def Class.implementsAt (c : Class) (args : List Ty) : List (DeclId × List Ty) :=
+  c.implements.map fun (d, as) => (d, as.map (Ty.subst (c.typeParams.zip args)))
 
 /-- The storage that has to be full when an object of it, or of a class below, is handed over, beside what the classes above it
 ask for. -/
@@ -583,17 +587,22 @@ where
       | some b => go n b (c.parentArgs.map (Ty.subst (c.typeParams.zip args)))
       | none => []
 
-/-- The interfaces above `c`, each once: what a class names comes before what its base does, and an interface before its
-parents. -/
-def ifaces (c : Class) : List Class :=
-  ((cs.line c).flatMap (·.implements)).foldl (go cs.all.size) []
+/-- The interfaces above `c` with the type arguments that they have for `c`, each once: what a class names comes before what
+its base does, and an interface before its parents. -/
+def ifacesAt (c : Class) : List (Class × List Ty) :=
+  ((cs.lineAt c).flatMap fun (k, args) => k.implementsAt args).foldl (go cs.all.size) []
 where
-  go : Nat → List Class → DeclId → List Class
+  go : Nat → List (Class × List Ty) → DeclId × List Ty → List (Class × List Ty)
     | 0, seen, _ => seen
-    | n + 1, seen, d =>
-      if seen.any (·.decl == d) then seen else match cs.find? d with
-      | some i => i.implements.foldl (go n) (seen ++ [i])
+    | n + 1, seen, (d, args) =>
+      if seen.any (fun (i, as) => i.decl == d && as == args) then seen else match cs.find? d with
+      | some i => (i.implementsAt args).foldl (go n) (seen ++ [(i, args)])
       | none => seen
+
+def ifaces (c : Class) : List Class := (cs.ifacesAt c).map (·.1)
+
+/-- `c` and all above it, with the type arguments that they have for `c`. -/
+def aboveAt (c : Class) : List (Class × List Ty) := cs.lineAt c ++ cs.ifacesAt c
 
 /-- The nearest function `name` from `c` upwards. -/
 def nearest? (c : Class) (name : String) : Option (Class × Func) :=

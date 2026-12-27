@@ -248,7 +248,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     typeParams := v.scopeIds d, parentArgs := if isIface then [] else (v.item (.cls d)).says.base.args
     parent, counts, initializer := initializer.map (·.1), initArgs := (initializer.map fun (_, args) => args.map (·.ty)).getD []
     startup, isAbstract := isMarked v m.decl "abstract"
-    implements := if isIface then (v.item (.iface d)).says.parents.map (·.iface) else (v.item (.cls d)).says.implements.map (·.iface)
+    implements := (if isIface then (v.item (.iface d)).says.parents else (v.item (.cls d)).says.implements).map fun i => (i.iface, i.args)
     members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics, needs, funcs, asks, fills := [], properties
     surface := surfaceOf v made m (needs.map Sym.text ++ (members.filter (·.required)).map (·.name)) }, unshown,
     whyValues ++ whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whySignals ++ whyInit)
@@ -282,10 +282,11 @@ def hostServes (v : DeclView) (cs : Classes) (c : Class) : Bool :=
 
 def fillsOf (v : DeclView) (cs : Classes) (c : Class) : List Fill × List Reason :=
   if c.isIface then ([], []) else
-  let before := ((c.base.bind cs.find?).map fun b => (cs.asked b).map (·.2.decl)).getD []
-  let above : List (Class × List Ty) := cs.lineAt c ++ (cs.ifaces c).map (·, [])
-  parted <| above.flatMap fun (k, args) =>
-    let new := k.funcs.filter fun g => g.slotted && (c.funcs.any (·.name == g.name) || !before.contains g.decl)
+  let before : List (DeclId × List Ty) := match c.base.bind cs.find? with
+    | some b => (cs.aboveAt b).map fun (k, args) => (k.decl, args.map (Ty.subst (b.typeParams.zip c.parentArgs)))
+    | none => []
+  parted <| (cs.aboveAt c).flatMap fun (k, args) =>
+    let new := k.funcs.filter fun g => g.slotted && (c.funcs.any (·.name == g.name) || !before.contains (k.decl, args))
     new.filterMap (fillOf v cs c k args)
 
 /-! ## All of them -/

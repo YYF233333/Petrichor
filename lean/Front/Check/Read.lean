@@ -162,7 +162,7 @@ def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List Vi
   if e.async then Check.unwritten "tasks" (c.at_ n)
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
-  if !e.typeParams.isEmpty || (o.kind != .cls && !args.isEmpty) then Check.unwritten "calls" (c.at_ n)
+  if !e.typeParams.isEmpty || !(o.kind matches .cls | .iface) && !args.isEmpty then Check.unwritten "calls" (c.at_ n)
   let (s, fn) ← scriptFunction d e args
   if e.static then
     -- A later call through the value cannot initialize the declaring class (§5.2.1).
