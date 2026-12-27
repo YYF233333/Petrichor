@@ -1,0 +1,11 @@
+=== player.pet
+# §6.5.1, §5.1.2: each field leads to the next argument. The last one needs a node.
+extends Node
+struct Box[T]:
+	var x: T
+@export var nested: Box[Box[Box[Box[Box[Box[Box[Box[Box[Box[Box[Box[Box[Box[Box[Box[Node]]]]]]]]]]]]]]]]
+=== main.tscn
+role entry
+node . Node player.pet #! missing_fields
+node Child Node player.pet
+	nested/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x = node .

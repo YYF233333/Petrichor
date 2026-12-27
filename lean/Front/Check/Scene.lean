@@ -388,7 +388,7 @@ where
         match ← .item (.type m .value) with
         | none => .stop (.item (.type m .value))
         | some t =>
-          for (leaf, _) in ← leavesOf ((← .fact .counts).datas + 2) (← text n) (t.subst ((← paramsAt c).zip args)) do
+          for leaf in ← leavesOf (← text n) (t.subst ((← paramsAt c).zip args)) do
             found := found ++ [(leaf, m)]
       else if ← isShown e then found := found ++ [(← text n, m)]
     return .on (found, args)
@@ -435,15 +435,17 @@ end
 
 /-- The names `given` fill the place `path` of type `t`: a struct by the leaves of all fields without a
 default (§5.1.2.2). What has an error counts as filled. -/
-def isGiven (v : DeclView) («given» : List String) : Nat → String → View → Bool
-  | 0, _, _ => true
-  | n + 1, path, t =>
-    given.contains path || match t with
-      | .struct_ d args => (v.membersOf d .field).all fun (name, f) =>
-        (v.decl? f).any (·.init) || match v.item (.type f .value) with
-          | none => true
-          | some u => isGiven v given n s!"{path}/{v.fact (.text name)}" (u.subst ((v.scopeIds d).zip args))
-      | _ => false
+def isGiven (v : DeclView) («given» : List String) (path : String) (t : View) : Bool :=
+  (exportDepth v t.ty).all fun depth => filled depth path t
+where
+  filled : Nat → String → View → Bool
+    | n, path, t =>
+      given.contains path || match n, t with
+        | k + 1, .struct_ d args => (v.membersOf d .field).all fun (name, f) =>
+          (v.decl? f).any (·.init) || match v.item (.type f .value) with
+            | none => true
+            | some u => filled k s!"{path}/{v.fact (.text name)}" (u.subst ((v.scopeIds d).zip args))
+        | _, _ => false
 
 /-- The host finds the variable by its name. -/
 def isShownTo (v : DeclView) (e : Decl) : Bool :=
@@ -457,7 +459,7 @@ def isLacking (v : DeclView) («given» : List String) (f : DeclId) : Bool :=
   match v.decl? f, v.item (.type f .value) with
   | some e, some t =>
     let name := v.fact (.text (e.name.getD 0))
-    !(given.contains name || isShownTo v e && isGiven v given ((v.fact .counts).datas + 2) name t)
+    !(given.contains name || isShownTo v e && isGiven v given name t)
   | _, _ => false
 
 def lackingOf (issue : List NameId → Issue) (d : DeclId) («given» : List String) (v : DeclView) :

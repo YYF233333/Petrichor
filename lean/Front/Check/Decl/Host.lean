@@ -1,6 +1,9 @@
 module
 
 public import Front.Check.Decl.Annotation
+import Types.Proof.Dec.Cap
+import all Front.Reads
+import all Types.Spec.Cap
 
 public section
 
@@ -25,27 +28,87 @@ an error it could be. -/
 def mayBeA (v : DeclView) (Δ : Env) (n : NameId) (t : Ty) : Bool :=
   !((Front.lows v.own Δ true t).all fun i => !i.failed (v.item i)) || sub v.hier Δ t (.cls (.engine n) [])
 
-/-- §6.5.1: the type `t` can stand behind one name of the inspector, or, if it is a struct, each of
-its fields behind a longer one. `n` is more than there are structs, so a struct that holds itself
-runs out of it. `node`: the variable belongs to a node, which can point to others (point 4).
+/-- §6.5.1: a container occupies one property. Its contents still have to cross to the host and
+survive storage. Only a node can store a reference to another node. -/
+def storedLeaf (v : DeclView) (Δ : Env) (node : Bool) : Ty → Bool
+  | .variant | .packedScene _ | .enum_ (.engine ..) _ => true
+  | .builtin b => isStored b
+  | t@(.cls ..) | t@(.param _) => mayBeA v Δ Front.Word.Resource t || node && mayBeA v Δ Front.Word.Node t
+  | .enum_ (.script d) _ => !(v.decl? d).any (·.payload)
+  | .option t => !(t matches .variant | .option _) && storedLeaf v Δ node t
+  | .array t => Front.mayHave Δ .native (.array t) v && storedLeaf v Δ node t
+  | .dict k t => Front.mayHave Δ .native (.dict k t) v && storedLeaf v Δ node k && storedLeaf v Δ node t
+  | _ => false
 
-An interface is none: nothing says whether what stands behind it is a resource or a node. A type
-parameter is one if a class above it is. A container is stored whole, with elements that a value of
-their own could have. -/
-def canExport (v : DeclView) (Δ : Env) (node : Bool) : Nat → Ty → Bool
-  | 0, _ => false
-  | n + 1, t =>
-    match t with
-    | .variant | .packedScene _ | .enum_ (.engine ..) _ => true
-    | .builtin b => isStored b
-    | .cls .. | .param _ => mayBeA v Δ Front.Word.Resource t || node && mayBeA v Δ Front.Word.Node t
-    | .enum_ (.script d) _ => !(v.decl? d).any (·.payload)
-    | .struct_ d args =>
-      (v.membersOf d .field).all fun f => canExport v Δ node n ((v.partTy f.2 .value).subst ((v.scopeIds d).zip args))
-    | .option t => !(t matches .variant | .option _ | .struct_ ..) && canExport v Δ node n t
-    | .array t => Front.mayHave Δ .native (.array t) v && canExport v Δ node n t
-    | .dict k t => Front.mayHave Δ .native (.dict k t) v && canExport v Δ node n k && canExport v Δ node n t
-    | _ => false
+private theorem pathBound : ∃ n, ∀ ds : List DeclId, ds.Nodup → ds.length ≤ n := by
+  let words := (List.range (2 ^ 32)).map UInt32.ofNat
+  have word (i : UInt32) : i ∈ words :=
+    List.mem_map.mpr ⟨i.toNat, List.mem_range.mpr i.toNat_lt, UInt32.ofNat_toNat⟩
+  let ids := words.flatMap fun i => words.map fun j => DeclId.mk i j
+  refine ⟨ids.length, fun ds h => h.length_le_of_subset ?_⟩
+  intro d _
+  exact List.mem_flatMap.mpr ⟨d.file, word _, List.mem_map.mpr ⟨d.path, word _, rfl⟩⟩
+
+/-- A field that leads back to its declaration expands forever, even with new arguments. A
+parameter leads back to the argument in the caller's scope: Box[Box[int]] can use Box twice. -/
+private def fieldDepth (v : DeclView) (path : List DeclId) (unique : path.Nodup)
+    (params : List (TypeParamId × (Unit → Option Nat))) (t : Ty) : Option Nat :=
+  match t with
+  | .struct_ d args => do
+    if hd : d ∈ path then none else
+    let depths := (v.scopeIds d).zip (args.map fun a => fun _ => fieldDepth v path unique params a)
+    let depth ← (v.membersOf d .field).foldlM (init := 0) fun n f => do
+      let k ← fieldDepth v (d :: path) (List.nodup_cons.mpr ⟨hd, unique⟩) depths (v.partTy f.2 .value)
+      return max n k
+    return depth + 1
+  | .param p => match params.lookup p with
+    | some depth => depth ()
+    | none => some 0
+  | _ => some 0
+termination_by (pathBound.choose - path.length, sizeOf t)
+decreasing_by
+  · apply Prod.Lex.right
+    have := List.sizeOf_lt_of_mem (by assumption : a ∈ args)
+    simp; omega
+  · apply Prod.Lex.left
+    have := pathBound.choose_spec (d :: path) (List.nodup_cons.mpr ⟨hd, unique⟩)
+    simp only [List.length_cons] at *
+    omega
+
+/-- Number of struct fields along a longest path to a leaf, or no finite expansion. -/
+def exportDepth (v : DeclView) (t : Ty) : Option Nat := fieldDepth v [] .nil [] t
+
+private def storedAt (v : DeclView) (Δ : Env) (node : Bool) : Nat → Ty → Bool
+  | 0, .struct_ .. => false
+  | n + 1, .struct_ d args =>
+    (v.membersOf d .field).all fun f => storedAt v Δ node n ((v.partTy f.2 .value).subst ((v.scopeIds d).zip args))
+  | _, t => storedLeaf v Δ node t
+
+def canExport (v : DeclView) (Δ : Env) (node : Bool) (t : Ty) : Bool :=
+  (exportDepth v t).any fun depth => storedAt v Δ node depth t
+
+/-- In every shaped project, adding an array layer to a storable native element preserves exportability. -/
+theorem canExport_array {v : DeclView} (wf : Shaped v.hier) {Δ : Env} {node : Bool} {t : Ty}
+    (shape : ShapedTy v.hier Δ t) (elem : Types.Has v.hier Δ .elem t) (stored : canExport v Δ node t = true) :
+    canExport v Δ node (.array t) = true := by
+  have native : Types.Has v.hier Δ .native (.array t) := by
+    refine has_of_parts (by simp) (ps := [(.elem, t)]) rfl ?_
+    rintro q u m
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp m)
+    exact elem
+  have leaf : storedLeaf v Δ node t = true := by
+    unfold canExport at stored
+    cases e : exportDepth v t with
+    | none => simp [e] at stored
+    | some n =>
+      rw [e, Option.any_some] at stored
+      cases t with
+      | struct_ => exact absurd elem (not_has_no rfl)
+      | _ => cases n <;> exact stored
+  unfold canExport exportDepth
+  erw [fieldDepth.eq_def]
+  simp [storedAt, storedLeaf, leaf, Front.mayHave,
+    (has_iff wf (.array shape)).mpr native]
 
 /-! ## Rules -/
 
@@ -97,25 +160,26 @@ def stored_6_5_1 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
   match ← .item (.type d .value) with
   | none => .stop (.item (.type d .value))
   | some t =>
-    let fuel := (← .fact .counts).datas + 2
-    .demand (fun v => canExport v Δ node fuel t.ty) (.lacks t.ty .exported) (← partAt d s .value)
+    .demand (fun v => canExport v Δ node t.ty) (.lacks t.ty .exported) (← partAt d s .value)
 
 def fieldsOf (d : DeclId) : J σ (List (NameId × DeclId)) :=
   ofFacts (·.membersOf d .field) fun _ _ f => Front.membersOf_same f d .field
 
-/-- §6.5.1: the names under which the inspector shows a variable `at_` of the type `t`, with their
-types: one, or that of each field, `hit/damage`. `n` as for `canExport`, which is asked first. -/
-def leavesOf : Nat → String → View → J σ (List (String × View))
-  | 0, at_, t => return [(at_, t)]
-  | n + 1, at_, .struct_ d args => do
-    let ps ← paramsAt d
-    let mut found := []
-    for (name, f) in ← fieldsOf d do
-      match ← .item (.type f .value) with
-      | none => .stop (.item (.type f .value))
-      | some u => found := found ++ (← leavesOf n s!"{at_}/{← text name}" (u.subst (ps.zip args)))
-    return found
-  | _ + 1, at_, t => return [(at_, t)]
+/-- §6.5.1: the names of a variable's leaves. A recursive export has no table of names. -/
+def leavesOf (name : String) (t : View) : J σ (List String) := do
+  let some depth ← .walk (fun v => .ok (exportDepth v t.ty)) | return []
+  collect depth name t
+where
+  collect : Nat → String → View → J σ (List String)
+    | n + 1, path, .struct_ d args => do
+      let ps ← paramsAt d
+      let mut found := []
+      for (name, f) in ← fieldsOf d do
+        match ← .item (.type f .value) with
+        | none => .stop (.item (.type f .value))
+        | some u => found := found ++ (← collect n s!"{path}/{← text name}" (u.subst (ps.zip args)))
+      return found
+    | _, path, _ => return [path]
 
 /-- §6.3.1.4: classes of the engine have names with a `/` too, such as `params/bias` of
 `PinJoint3D`. What has the name of the variable itself is `above_2_2_2`'s. -/
@@ -127,7 +191,7 @@ def leaves_6_3_1_4 (d : DeclId) (e : Decl) : J σ Unit := do
   | some t =>
     if !(t matches .struct_ ..) then return
     let args := (← paramsAt c).map .param
-    for (leaf, _) in ← leavesOf ((← .fact .counts).datas + 2) (← text n) t do
+    for leaf in ← leavesOf (← text n) t do
       let name ← .fact (.name leaf)
       if (← inherited name (← walkBound) (.script c) args).isSome then .refuse (.inherited name) (← placeOf d)
   | none => .stop (.item (.type d .value))

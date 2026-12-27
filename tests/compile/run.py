@@ -442,6 +442,11 @@ var armor := 6
 
 def annotated():
     """The annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
+    # §6.5.1: the entire array is one leaf, however many layers its elements have.
+    grid = "extends Node\n@export var grid: Array[Array[Array[Array[Array[Array[int]]]]]] = []\n"
+    result = compiled("grid", {"grid.pet": grid})["grid.pet"]
+    check(result == ("done", []), f"the inspector can store the array: {result}")
+
     found = compiled("notes", {"misused.pet": MISUSED, "warned.pet": WARNED, "useless.pet": "extends Node\n\n@warning_ignore(\"onready_export\")\nvar hp := 5\n",
                                "named.pet": NAMED, "named_within.pet": NAMED_WITHIN, "no_names.pet": NO_NAMES, "head.pet": HEAD})
 
