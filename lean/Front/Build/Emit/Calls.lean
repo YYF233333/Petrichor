@@ -68,7 +68,7 @@ def argsOf (s : FuncSig) : M (Option CoreK.TyId) := do
 def markOf (fn : FuncUse) : M String := do
   if fn.typeArgs.isEmpty then return ""
   let there := (← read).checked.classes.instances.getD fn.decl []
-  let some i := there.find? (·.args == fn.typeArgs) | stop s!"{← nameOf fn.decl} with these type arguments is not supported yet"
+  let some i := there.find? (·.args == fn.typeArgs) | stop s!"\"{← nameOf fn.decl}\" with these type arguments is not supported yet"
   return i.mark
 
 def Via.mark : Via → M String

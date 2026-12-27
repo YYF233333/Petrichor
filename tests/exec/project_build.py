@@ -336,6 +336,13 @@ def attack():
     ], engine=True)
 
 
+def loot():
+    """The type arguments come from the call or are written there. Potion is a class of the script
+    that calls. The two uses of `count` have the same signature, and only their bodies differ: the
+    potion alone is a Potion, and it and the hero are both a Node (§2.7.3, §3.5.4)."""
+    return Program(folder("loot"), ["hero.pet"], ["9", "empty", "5", "true", "1", "2"])
+
+
 def pressure():
     """The programs `dispatch` and `child` are those of the cases, and only get a `_ready` that
     starts them."""
@@ -363,6 +370,7 @@ def pressure():
             {**fighters, "look.gd": host + '\t\tfighter.callv("bleed", [4, 2])\n\t\tfighter.callv("bleed", [4, 0])\n\t\tprint(fighter.get("hp"))\n'},
             fight, ["7", "4"], (("IntDivByZero", "fighter.pet", parts),) * 2),
         "attack": attack(),
+        "loot": loot(),
         # A failed read and an empty file return the same native values. Both
         # the String and packed array must use this call's error code (§6.2).
         "reads": Program({**folder("reads"), "empty.txt": "", "message.txt": "yes"}, ["reads.pet"], [
