@@ -19,6 +19,7 @@ import shutil
 import struct
 import subprocess
 import sys
+from textwrap import indent
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/exec"))
@@ -455,8 +456,69 @@ var armor := 6
 """
 
 
+def loop_heads():
+    """§3.7.2: recheck at the settled head and keep independent errors when a head is unresolved."""
+    loops = "".join("\t" * i + "while on:\n" for i in range(1, 10))
+    body = "\t" * 10
+    enter = "extends Node\nfunc f(on: bool, x: int?) -> void:\n\tif x == None:\n\t\treturn\n"
+    clear = enter + loops + body + "x = None\n"
+    typo = enter + """	while on:
+		if x == None:
+			pass
+		if missing is int:
+			pass
+		x = None
+"""
+    cycle = """extends Node
+class Base:
+	pass
+class Derived extends Base:
+	pass
+func g(on: bool, x: int?) -> void:
+	var f: Callable = func() -> Base: return Base.new()
+""" + loops + indent("""f = func():
+	if f.call() is Base:
+		return Derived.new()
+	return Base.new()
+var wrong: String = on
+x = missing
+""", body)
+    # Every loop loses a different narrowing. The signature of g depends on the innermost write.
+    inner = 'f = func() -> String: return ""\n'
+    for i in range(12):
+        inner = (f"var v{i} := x\nif v{i} == None:\n\treturn\nwhile on:\n" + indent(inner + f"v{i} = None\n", "\t"))
+    pressure = """extends Node
+func test(on: bool, x: int?) -> void:
+	var f: Callable = func() -> int: return 1
+	var g: Callable = func() -> int: return 1
+	while on:
+		if g.call() is String:
+			pass
+		g = func(): return f.call()
+""" + indent(inner, "\t\t")
+    found = compiled("heads", {"clear.pet": clear, "use.pet": clear + "\tvar v: int = x\n", "cycle.pet": cycle,
+                               "typo.pet": typo, "pressure.pet": pressure})
+    status, errors = found["pressure.pet"]
+    check(status in ("done", "unsupported") and all(map(is_marked, errors)), f"a pending signature gives no source error: {errors}")
+    check(found["clear.pet"] == ("done", []), f"the inner assignment removes the narrowing: {found['clear.pet']}")
+    for path, wanted in {
+        "use.pet": [('15:15', 'Expected "int", found "int?"')],
+        "typo.pet": [('8:6', '"missing" is not declared')],
+        "cycle.pet": [('16:10', 'The type of "f" is not the same in every round'),
+                      ('21:31', 'Expected "String", found "bool"'), ('22:15', '"missing" is not declared')],
+    }.items():
+        status, errors = found[path]
+        check(status == "invalid" and len(errors) == len(wanted) and
+              all(any(e.startswith(f"res://{path}:{place}: {why}") for e in errors) for place, why in wanted),
+              f"{path} reports only {wanted}: {status} {errors}")
+
+
 def annotated():
-    """The annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
+    """Exports (§6.5.1) and annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
+    grid = "extends Node\n@export var grid: Array[Array[Array[Array[Array[Array[int]]]]]] = []\n"
+    result = compiled("grid", {"grid.pet": grid})["grid.pet"]
+    check(result == ("done", []), f"the inspector can store the array: {result}")
+
     found = compiled("notes", {"misused.pet": MISUSED, "warned.pet": WARNED, "useless.pet": "extends Node\n\n@warning_ignore(\"onready_export\")\nvar hp := 5\n",
                                "named.pet": NAMED, "named_within.pet": NAMED_WITHIN, "no_names.pet": NO_NAMES, "head.pet": HEAD})
 
@@ -519,7 +581,7 @@ def unknown():
 
 # Each compiles projects of its own, into folders of its own.
 with concurrent.futures.ThreadPoolExecutor(JOBS) as threads:
-    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown)]:
+    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown, loop_heads)]:
         part.result()
 if "--keep" not in sys.argv and not failures:
     shutil.rmtree(OUT, ignore_errors=True)

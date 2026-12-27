@@ -199,7 +199,7 @@ def Cx.each (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (item : Judge 
   c.region after <|
     mark
     ≫ c.region some_ (.asked some_ after (Prod.fst <$> look (.outcome n)) (Prod.snd <$> look (.outcome n)))
-    ≫ c.loops n round c.inside.depth xs (
+    ≫ c.loops n round xs (
         c.region next (.scope (select ≫ declare ≫ body) ≫ .leave next)
         ≫ .asked round ⟨n, .out⟩ (pure true) (pure true))
     ≫ .leave after
