@@ -94,6 +94,7 @@ struct TaskRecord {
 	enum Stage {
 		RUNNING,
 		PARKED,
+		DECIDED,
 		FINISHING,
 		DRAINING,
 		DONE,
@@ -103,7 +104,7 @@ struct TaskRecord {
 
 	explicit TaskRecord(Ctx p_owner);
 	~TaskRecord();
-	bool closing() const { return stage != DONE && (plan != NONE || stage == FINISHING || stage == DRAINING); }
+	bool closing() const { return stage != DONE && (plan != NONE || stage == DECIDED || stage == FINISHING || stage == DRAINING); }
 	bool belongs_to(Ctx p_ctx) const { return !root && owner_id == p_ctx.id(); }
 	void cancel(uint64_t p_reason) {
 		if ((stage == RUNNING || stage == PARKED) && plan == NONE) {
@@ -248,6 +249,8 @@ private:
 		const exec::TypeRecord *payload = nullptr;
 		explicit Wait(const TaskRef &p_task) : task(p_task), source(0), binding(0), ticket(0) {}
 		void disconnect() const;
+		bool ready() const;
+		void select(const TaskRef &p_target, size_t p_index);
 		void published(const TaskRef &p_target);
 	};
 

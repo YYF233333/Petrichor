@@ -1,0 +1,33 @@
+extends Node
+
+signal finished
+
+class Scoreboard:
+	func first(score: Task[int]) -> Task[int]:
+		var shown := Task.any([score, Task.delay(10.0)])
+		shown.detach()
+		return shown
+
+async func play() -> void:
+	var current := score()
+	var board := track(current)
+	await finished
+
+async func score() -> int:
+	await finished
+	return 10
+
+async func track(current: Task[int]) -> void:
+	var board := Scoreboard.new()
+	watch(board.first(current)).detach()
+	await finished
+
+async func watch(t: Task[int]) -> void:
+	match await t.settled():
+		Cancelled(var why): print("reason ", why)
+		Finished(_): print("unexpected")
+
+func _ready() -> void:
+	var round := play()
+	round.cancel()
+	print("end")
