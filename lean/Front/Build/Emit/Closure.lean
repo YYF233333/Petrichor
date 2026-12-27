@@ -28,6 +28,12 @@ def closure (f : Closure) : M (List CoreE.EEntry) := do
           before := { codes := [([on], .op (.view (← receiverOf h.cls)) [.atom a] .none)] }
           env := { env with self := some on }
         else env := { env with self := some x }
+    if h.host.isSome then
+      let [{ x := some x, type }] := h.captures | stop "a method of the engine has one receiver"
+      if let some hold ← holdOf (← coreType type) then
+        let on ← fresh "on"
+        before := { codes := [([on], .op (.ask hold) [.atom (← env.atom x)] .none)] }
+        env := env.set x (.var on)
     let there := env
     let one (at_ : Locals) (body : List Stm) : M CoreE.Expr := do
       (← stms f.vars body at_).ending fun _ => return .values []

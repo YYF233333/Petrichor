@@ -50,7 +50,7 @@ def received (at_ : Scope) (owner : DeclId) (v : Val) : M (CoreE.Expr × Steps) 
 /-- `self` as a value like any other. Where the class counts references it is one more of them, which the object can
 refuse (§4.2.2 point 2, §4.3.1 point 3). -/
 def selfHeld (at_ : Scope) : M Val := do
-  match ← holdOf at_.cls with
+  match ← holdOf (← referTo at_.cls) with
   | none => at_.object
   | some hold => return { code := .op (.ask hold) [(← at_.object).code] (← here) }
 

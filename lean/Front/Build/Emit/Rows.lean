@@ -553,15 +553,17 @@ def owns (t : Ty) : M Bool := do
 def referTo (c : DeclId) : M CoreK.TyId := do
   coreType (if (← classFor c).isIface then .iface c [] else .cls (.script c) [])
 
-/-- The receiver of a method of `c`, and what finds the slots of its objects: it keeps no object alive that counts
-references to it (§8.2.2). -/
+/-- A reference like a `t` that keeps no object alive which counts references to it (§8.2.2). -/
+def unheld (t : CoreK.TyId) : M CoreK.TyId := do
+  if (← get).sigma.owns t then type (.named "Unowned" #[t]) else return t
+
+/-- The receiver of a method of `c`, and what finds the slots of its objects. -/
 def receiverOf (c : DeclId) : M CoreK.TyId := do
   if let some (_, v) := (← read).checked.classes.values.get? c then
     let t ← coreType v.type
     if (← get).sigma.owns t then return ← type (.borrow t)
     return t
-  let t ← referTo c
-  if (← get).sigma.owns t then type (.named "Unowned" #[t]) else return t
+  unheld (← referTo c)
 
 def signalOf (owner : DeclId) (name : String) (t : Ty) : M UInt32 := do
   let id ← coreType t
@@ -610,10 +612,10 @@ def newObject (c : DeclId) : M UInt32 := do return (← request (← namesOf c) 
 /-- Gives a new object out, or says what it lacks (§5.1.2). -/
 def deliver (c : DeclId) : M UInt32 := do return (← request (← namesOf c) "object.deliver").1
 
-/-- A reference that keeps the object alive, from one that does not. It can fail. None where the class counts none, and
+/-- A `t`, which keeps the object alive, from what `unheld` gives. It can fail. None where the class counts none, and
 the receiver is such a reference itself. -/
-def holdOf (c : DeclId) : M (Option UInt32) := do
-  if (← get).sigma.owns (← referTo c) then return some (← request (← namesOf c) "object.hold").1 else return none
+def holdOf (t : CoreK.TyId) : M (Option UInt32) := do
+  if (← get).sigma.owns t then return some (← request { types := [("script.C", t)] } "object.hold").1 else return none
 
 /-- The description of a type, which some requests take. -/
 def describe (t : CoreK.TyId) : M CoreE.Expr := return .op (.rep t) [] (← here)

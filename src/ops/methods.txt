@@ -96,7 +96,7 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of another type, a readonly property, or the name of a method or signal; it is reported, and the writer goes on
 
 ## Conversions
-4.2.2.2 | conv Unowned[C] to C -> C | ask object.hold(#0) | HoldRefused
+4.2.2.2 | conv Unowned[C] to C -> C | ask object.hold(#0) | HoldRefused ObjectFreed
 3.1.1.1 | conv S to T, where S goes up to T -> T | view T(#0) | -
 3.1.1.2 | conv int to float -> float | floatOfInt(#0) | -
 3.1.1.2 | conv enum E to int -> int | enum.int(#0) | -

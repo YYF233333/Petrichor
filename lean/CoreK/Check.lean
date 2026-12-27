@@ -1629,11 +1629,12 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
   guard (!c.slot && c.pres.isEmpty)
   if name.startsWith "func.method.engine." then
     let #[self] := kept | none
-    guard (p.kindOf self == .cls .object && !p.owns self)
-    let cls ← p.nameOf self
+    let object := p.deref self
+    guard (p.kindOf object == .cls .object && (if p.owns object then p.kindOf self == .unowned object else self == object))
+    let cls ← p.nameOf object
     let m ← (name.splitOn ".")[3 + (cls.splitOn ".").length]?
     guard (name == s!"func.method.engine.{cls}.{m}.{c.name}")
-    return make kept #[] #[0] [{ check := "", args := [.read "rt.object_alive" #[] [.arg 0]], fault := "ObjectFreed" }]
+    return make #[object] #[] #[0] [{ check := "", args := [.read "rt.object_alive" #[] [.arg 0]], fault := "ObjectFreed" }]
   if name == "func.static." ++ c.name then
     guard (n == 0)
     return make #[] #[] #[]
