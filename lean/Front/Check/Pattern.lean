@@ -186,6 +186,7 @@ where
     let some e ← decl? d | return t
     if e.typeParams.isEmpty then return t
     let .struct_ s args ← look (.type n) | return t
+    if args.isEmpty then return t
     let own := ((← paramsAt s).zip args).filterMap fun (p, a) => if p.owner == d then some a.ty else none
     if own.isEmpty then
       if e.kind == .cls then unwritten "omitted arguments of an inherited pattern" (c.at_ n)
