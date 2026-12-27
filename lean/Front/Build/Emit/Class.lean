@@ -384,7 +384,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
       -- The row rests on the slot, whether any code here calls it or not.
       let asked := g.declared
       let some runs := ((cs.forms answer).find? (·.typeArgs == g.typeArgs)).map (·.declared)
-        | stop s!"{answer.name} has no code for the type arguments of its slot"
+        | lacking answer.decl g.typeArgs s!"{answer.name} has no code for the type arguments of its slot"
       let key := (← contractOf (.slot (.call asked))).2.name
       if f.adapt.isNone && !(← itemFor f.runs).static then
         implement c.decl key (.func runs)

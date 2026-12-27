@@ -1,7 +1,7 @@
 # Documentation
 
-- Spec and documentation changes go straight to `dev`, which keeps only the Chinese documentation sources (`README.md`, `docs/*.zh.md` and the internal Chinese `docs/*.md`). `main` holds the latest release snapshot with all seven generated English editions (`skills/spec-translation.md`).
-- While the shared tree is on a brief's branch (`git branch --show-current`), commit documentation from a worktree of `dev` in your scratchpad.
+- Follow [文档文风](doc-style.md). Start from the decision the reader needs to make. Supply its missing premises where first needed, including facts that could change it. Describe the trigger, mechanism and observable result. Keep original evidence accessible to authorized readers.
+- Work on the assigned branch. The development line holds the Chinese sources. Release snapshots on `main` include generated English editions. Put task-specific rules at their entry points. Leave private history, assumptions about the reader and machine settings out of shared startup files.
 - Write `AGENTS.md`, skills, agent definitions and persistent notes for a fresh session, as positive rules with explicit scope.
 - A change of what the spec means follows [Statements of the spec](statements.md#when-the-spec-changes): it brings a case that tells the old from the new, and says for each changed rule what was worked out anew.
 - List each open question in your report as a pending choice (`docs/principles.md` E4.2) for the lead to collect, rather than adding it to `docs/spec/`.
@@ -17,7 +17,7 @@
 - `docs/how-it-is-built.zh.md` explains who does what, what correctness rests on, who answers for defects and what is not yet verified.
 - `docs/philosophy.md` describes the beliefs and qualities that guide language design.
 - `docs/principles.md` holds the numbered language constraints and conventions, then the engineering rules. Keep numbers stable when editing. Lean checks references to them.
-- `docs/spec/` holds the language specification. Start at its `README.md`.
+- `docs/spec/` explains the Lean specification. Start at its `README.md`.
 - `docs/engine-facts.md` holds engine citations.
 - `docs/architecture.md` holds implementation decisions, the constraints they keep, the source tree (§2.5) and the roadmap (§5), without progress notes.
 - `BACKLOG.md` holds unfinished work.

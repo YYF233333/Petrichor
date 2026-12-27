@@ -41,6 +41,9 @@ SConsignFile("build/.sconsign")
 # the lock with the process, however it ends; atexit keeps the file open.
 if not GetOption("help"):
     os.makedirs("build", exist_ok=True)
+    free_gib = shutil.disk_usage("build").free / 2**30
+    if free_gib < 8:
+        print(f"Low space: {free_gib:.1f} GiB free on {os.path.abspath('build')}. Check active builds and owned scratch copies (skills/build.md).")
     lock = open("build/.lock", "a")
     atexit.register(lock.close)
     try:

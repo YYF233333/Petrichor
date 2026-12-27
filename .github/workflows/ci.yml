@@ -151,6 +151,8 @@ jobs:
           curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/$GODOT/Godot_v${GODOT}_${{ matrix.zip }}"
           # Git Bash has no unzip on the Windows images from win22/20261207 on.
           if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 godot.zip -ogodot; else unzip -q godot.zip -d godot; fi
+      - run: python tests/core-e/generated.py thirdparty/godot-cpp/gdextension/extension_api-4-8.json build
+      - run: python tests/exec/cold.py godot/${{ matrix.binary }}
       - run: python tests/exec/run.py godot/${{ matrix.binary }}
       - run: python tests/library/run.py godot/${{ matrix.binary }}
       - run: python tests/exec/source.py godot/${{ matrix.binary }}
@@ -158,6 +160,9 @@ jobs:
       - name: Type into the script editor
         if: matrix.platform == 'linux'
         run: python tests/editor/run.py godot/${{ matrix.binary }}
+      - name: Build and load real projects
+        if: matrix.platform == 'linux'
+        run: python tests/editor/run.py godot/${{ matrix.binary }} --build --without-dialogue
       - name: Report on real projects from the editor
         if: matrix.platform == 'linux'
         run: python tests/editor/run.py godot/${{ matrix.binary }} --reports

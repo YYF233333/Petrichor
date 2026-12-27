@@ -1,6 +1,6 @@
 # Implementation
 
-- Work on the branch named in the brief, in the shared tree or the specified clone. Until the lead accepts that work, push only to the named branch. Report as soon as you push, without waiting for CI. Stop there unless the brief also assigns the next step. List the changes needed in user guides for the documentation author. Leave the guides to that author.
+- Work within the assigned paths. Fix nearby cheap defects, including stale instructions. When a clean fix needs a structural change beyond the brief, bring the affected interface and a distinguishing example to the lead first. Report user documentation needs with the change.
 - For repeatable checks use the existing hooks and CI (`tools/pre-commit-config.yaml`).
 - Keep only real complexity (`docs/principles.md` E3.1):
   - Remove dead paths, duplicated rules, single-use abstractions, unused generality and checks for impossible states. Replace a rare, hard-to-test fallback with a definite error where one would do.
@@ -10,6 +10,9 @@
   - Default to no comment. Express a constraint with a type, a shared definition, a proof or a check where someone can act on the result ([Grey](grey.md)). Keep a brief explanation when the reader still needs an external fact or a reason the code cannot show. Preserve licenses and machine inputs such as expected messages and audited citations.
   - Correct misleading instructions promptly. Remove redundant comments as you work on the surrounding code. Aim for comments on fewer than 10% of new or changed nonblank source lines. The pre-commit check reports the share across the staged change without blocking it. Run `python -B tools/comment_share.py --all` for the current tree. The estimate covers Lean, C/C++ and Python in `lean/`, `src/` and `tools/`.
 - Repair a rule and not an example (`docs/principles.md` E3.3). Find every place where the rule applies, bring them to one, and name in the commit which others had it wrong.
+
+- In the compiler, Check decides behavior once. Build consumes that decision. Keep representation optimizations separate from semantics. Check both the producer and the consumer, including the corresponding headers. A Lean proof answers only its stated question.
+- For host binding changes, trace additions in [binding metadata](../src/compiler/binding_metadata.txt) to the pinned engine and [§6.2](../docs/spec/06-godot-and-project.md). Preserve the evidence for ranges the dumped API omits. Exercise a version switch when changing shared generated rows.
 
 ## Tests
 

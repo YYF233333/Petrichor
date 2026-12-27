@@ -1,6 +1,6 @@
 """Runs all checks on one state of the sources, and says later whether a commit has passed them.
 
-    python tools/check_all.py --godot EXE [--only STEP,...] [--against PREVIOUS_RUN]
+    python tools/check_all.py --godot EXE [--only STEP,...] [--against PREVIOUS_RUN [--fail-on-regression]]
     python tools/check_all.py --verify [COMMIT]
 
 SCons uses the repository defaults. PETRICHOR_TEST_JOBS sets the number of independent
@@ -13,12 +13,19 @@ with: the tracked files are read into a git tree before and after, and a run dur
 changed is worth nothing, whatever its steps say.
 
 A failed prerequisite (generation, Lake or SCons) stops the run with status 2.
-A complete run with test failures returns 1. Partial runs also return 1.
+By default a complete run with test failures and a partial run both return 1.
 Check result.json before reusing artifacts for additional tests.
 
 --against names a previous run folder. It lists changes even within steps that failed
 both times. The complete difference goes to changes.txt. Added diagnostics may reflect
 changes to the inputs too. No comparison can turn a failing step into a pass.
+
+--fail-on-regression checks exit codes for --only or every current step. When the
+same step failed twice it compares case states, diagnostic texts, editor differences
+or compiler assertions. Other repeat failures need a passing baseline. Exit 3 means
+a new failure or added observations, 2 an incomplete comparison and 0 no additions.
+This leaves the actual results for --verify intact. Use matching tools and inputs
+and current binaries on both sides. Even a moved line can change the observations.
 
 --verify looks for a run on exactly the tree of COMMIT (HEAD without one) in which every step
 below ended with 0. A step that is missing, that failed or that came later into this list is
@@ -34,6 +41,7 @@ import concurrent.futures
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -62,7 +70,7 @@ FORMAT = [*PY, "src/exec/format_gen.py"]
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
     [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]],
-     ["grey", [*PY, "skills/grey.py", "check"]]],
+     ["grey", [*PY, "-B", "tools/check_context.py"]], ["tools", [*PY, "-B", "-m", "unittest", "discover", "-s", "tests/tools", "-v"]]],
     # corek-trace is no default target, and SCons builds it only where it has no cached fixtures.
     [["lake", ["lake", "build"]]],
     [["corek-trace", ["lake", "build", "corek-trace"]]],
@@ -71,6 +79,7 @@ STAGES = [
      *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
      *([f"coree-{name}", [*PY, f"tests/core-e/{name}.py"]] for name in ("coverage", "alive")),
      ["scons", ["scons", "library", "case_reports", "compiler_tests"]]],
+    [["generated", [*PY, "tests/core-e/generated.py", "thirdparty/godot-cpp/gdextension/extension_api-4-8.json", "build"]]],
     [["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
     [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]], ["front-check", ["lean:front-check", "../build/front-facts"]]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
@@ -94,17 +103,18 @@ def steps_of(stages):
 
 STEPS = [name for name, _ in steps_of(STAGES)]
 CASES = ("cases", "mutants", "pairs")
+DETAILS = (*CASES, "texts", "editor-real", "compiler-tests")
 
 
-def git(*args, **env):
-    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, encoding="utf-8", check=True, env={**os.environ, **env}).stdout.strip()
+def git(*args, stdin=None, **env):
+    return subprocess.run(["git", "-C", str(ROOT), *args], input=stdin, capture_output=True, text=True, encoding="utf-8", check=True, env={**os.environ, **env}).stdout.strip()
 
 
 def tree():
     """The tree of the tracked files as they are on the disk."""
     with tempfile.TemporaryDirectory() as folder:
         index = str(pathlib.Path(folder, "index"))
-        git("read-tree", "HEAD", GIT_INDEX_FILE=index)
+        git("update-index", "-z", "--index-info", stdin=git("ls-files", "--stage", "-z"), GIT_INDEX_FILE=index)
         git("add", "-u", ".", GIT_INDEX_FILE=index)
         return git("write-tree", GIT_INDEX_FILE=index)
 
@@ -204,61 +214,148 @@ def chain(item, folder, godot, alone):
     return [run(step, folder, godot) for step in item]
 
 
-def observations(folder, name):
+def observations(folder, name, note):
     """Keep multiplicities. A second report at the same place can itself be the regression."""
-    path = folder / (name + (".states" if name in CASES else ".log"))
-    if not path.is_file():
-        return None
+    path = folder / f"{name}.log"
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     if name in CASES:
-        return collections.Counter(line for line in lines if not line.startswith(("found | ", "#")))
-    if name == "editor-real":
-        lines = [line for line in lines if ": only in the " in line or ": exit " in line]
+        totals = re.fullmatch(r"all +(\d+) +(\d+) +(\d+) +(\d+)\n\d+ programs, \d+ without marks; (\d+) errors too much", "\n".join(lines[-2:]))
+        if not totals or any(line.startswith("the program ended in ") for line in lines):
+            raise ValueError(f"{path}: incomplete run, check for a program that ended early")
+        states = folder / f"{name}.states"
+        lines = [line for line in states.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+        counts = collections.Counter(line.partition(" | ")[0] for line in lines)
+        kinds = ("found", "elsewhere", "missed", "waiting", "too much")
+        if counts != {kind: int(n) for kind, n in zip(kinds, totals.groups()) if n != "0"}:
+            raise ValueError(f"{states}: counts disagree with {path}, rerun {name}")
+        lines = [line for line in lines if not line.startswith("found | ")]
+    elif name == "texts":
+        if not lines or not re.fullmatch(r"\d+ texts of \d+ codes", lines[-1]):
+            raise ValueError(f"{path}: missing text totals")
+        reports = []
+        for line in lines[:-1]:
+            if line.startswith("no text for "):
+                reports.extend("no text for " + code for code in line.removeprefix("no text for ").split(", "))
+            elif not line.endswith(" internal errors in the programs for the diagnostic texts"):
+                reports.append(line)
+        lines = reports
+    elif name == "editor-real":
+        projects = {p.stem for p in (ROOT / "tests/front/real").glob("*.txt")}
+        finished = {line.partition(":")[0] for line in lines if " resources compared," in line}
+        exits = [line.partition(",")[0] for line in lines if ": exit " in line]
+        recorded = {line.partition(":")[0] for line in exits}
+        if missing := ((projects | {"random"}) - finished) | (projects - recorded):
+            raise ValueError(f"{path}: missing project results for {', '.join(sorted(missing))}")
+        if "random" not in recorded:
+            note(f"{path}: no exit recorded for random, comparing its scene differences only")
+        reports = [line for line in lines if ": only in the " in line or ": node: " in line]
+        lines = reports + [line for line in exits if not line.endswith(": exit 0")]
     elif name == "compiler-tests":
-        # Keep a failure with its project and captured item, even if another one fails the same assertion.
-        failures = []
-        in_failure = False
+        parts = sum(line.startswith("== compiler-") for line in lines) or 1
+        if sum(line.startswith("[doctest] Status: ") for line in lines) != parts or any("test case CRASHED:" in line for line in lines):
+            raise ValueError(f"{path}: incomplete compiler tests, check the doctest summaries")
+        failures, header = [], []
+        block = None
         for line in lines:
-            if ": ERROR:" in line or ": FATAL ERROR:" in line:
-                failures.append(line)
-                in_failure = True
-            elif line.startswith("====") or ": MESSAGE:" in line:
-                in_failure = False
-            elif in_failure and line.startswith(("  values:", "  logged:", "          of :=")):
-                failures[-1] += " " + line.strip()
-        lines = failures
+            if line.startswith("===="):
+                header = []
+                block = header
+            elif ": ERROR:" in line or ": FATAL ERROR:" in line:
+                block = [*header, line]
+                failures.append(block)
+            elif line.startswith(("== compiler-", "[doctest]")) or ": MESSAGE:" in line:
+                block = None
+                if line.startswith("== compiler-") and not line.endswith(("(exit 0)", "(exit 1)")):
+                    failures.append([line])
+            elif block is not None and line:
+                block.append(line)
+        lines = ["\n".join(block) for block in failures]
     return collections.Counter(lines)
 
 
-def changes(previous, folder, result):
-    before = json.loads((previous / "result.json").read_text(encoding="utf-8"))
-    if any(r["tree"] != r["tree at the end"] or r.get("not in git") for r in (before, result)):
-        print("Cannot compare runs with changing or untracked sources.")
-        return
-    with (folder / "changes.txt").open("w", encoding="utf-8") as out:
+Run = collections.namedtuple("Run", "folder tree steps")
+
+
+def recorded(folder, result, scope):
+    path = folder / "result.json"
+    if not (isinstance(result, dict) and isinstance(result.get("steps"), dict) and isinstance(result.get("not run"), list)
+            and isinstance(result.get("tree"), str) and result["tree"]):
+        raise ValueError(f"{path}: missing or malformed run metadata, rerun with this version of check_all.py")
+    if result["tree"] != result.get("tree at the end"):
+        raise ValueError(f"{path}: sources changed or final tree missing, rerun on stable sources")
+    if result.get("not in git") != []:
+        raise ValueError(f"{path}: not in git: {result.get('not in git', 'unknown, rerun with this version of check_all.py')}")
+    for name in scope or ():
+        code = result["steps"].get(name)
+        if type(code) is not int or name in result["not run"]:
+            raise ValueError(f"{path}: {name} was not run or has no valid exit code, rerun this step")
+        log = folder / f"{name}.log"
+        if not log.is_file() or code == -1:
+            raise ValueError(f"{log}: missing log or failed to start, rerun this step")
+    return Run(folder, result["tree"], result["steps"])
+
+
+def changes(before, after, scope):
+    with (after.folder / "changes.txt").open("w", encoding="utf-8") as out:
         def note(line):
             print(line)
             print(line, file=out)
 
-        note(f"Comparing {previous} ({before['tree']}) to {folder} ({result['tree']})")
-        for name in STEPS:
-            old_code, code = before["steps"].get(name), result["steps"].get(name)
+        note(f"Comparing {before.folder} ({before.tree}) to {after.folder} ({after.tree})")
+        if scope:
+            note("Comparing exit codes for " + ", ".join(scope))
+        additions = incomplete = False
+        for name in scope or STEPS:
+            old_code, code = before.steps.get(name), after.steps.get(name)
             if old_code != code:
-                note(f"{name}: {before['steps'].get(name, 'not run')} -> {result['steps'].get(name, 'not run')}")
-            if name not in (*CASES, "texts", "editor-real", "compiler-tests") or old_code is None or code is None:
+                note(f"{name}: {before.steps.get(name, 'not run')} -> {after.steps.get(name, 'not run')}")
+                additions |= bool(code)
+            if old_code is None or code is None or (scope and not (old_code and code)):
                 continue
-            old, new = observations(previous, name), observations(folder, name)
-            if old is None or new is None:
-                note(f"{name}: no comparison, missing results")
+            if name not in DETAILS:
+                if scope:
+                    note(f"{name}: only exit codes are comparable, use a passing baseline for this step")
+                    incomplete = True
                 continue
+            try:
+                old, new = observations(before.folder, name, note), observations(after.folder, name, note)
+            except (ValueError, OSError) as error:
+                note(f"{name}: no comparison, {error}")
+                incomplete = True
+                continue
+            if scope and (not old or not new):
+                note(f"{name}: step failed without identifiable diagnostics, check both logs")
+                incomplete = True
+            if scope and name == "texts" and any(line.startswith("tests/front/texts.txt does not have") for line in old.keys() & new.keys()):
+                note("texts: both snapshots differ without the actual text differences, review tests/front/texts.txt")
+                incomplete = True
             added, gone = new - old, old - new
+            additions |= bool(added)
             note(f"{name}: {sum(added.values())} added, {sum(gone.values())} removed")
             for sign, items in (("+", added), ("-", gone)):
                 for line in sorted(items.elements()):
-                    print(sign, line, file=out)
+                    print(sign, line.replace("\n", f"\n{sign} "), file=out)
+        if scope:
+            if additions:
+                note("Added failures or observations. Check changes.txt and the inputs.")
+            if incomplete:
+                note("Comparison incomplete. See the steps above.")
+                return 2
+            if not additions:
+                note("No additions in the selected steps. Existing failures still count for --verify.")
+            return 3 if additions else 0
 
 
-def check(godot, only, previous=None):
+def check(godot, only, previous=None, fail_on_regression=False):
+    scope = [name for name in STEPS if not only or name in only] if fail_on_regression else None
+    old = None
+    if previous:
+        try:
+            old = recorded(previous, json.loads((previous / "result.json").read_text(encoding="utf-8")), scope)
+        except (ValueError, OSError) as error:
+            print(f"Cannot compare against {previous}: {error}")
+            if fail_on_regression:
+                return 2
     before, head = tree(), git("rev-parse", "HEAD")
     folder = RUNS / f"{time.strftime('%m%d-%H%M%S')}-{before[:10]}"
     folder.mkdir(parents=True)
@@ -273,7 +370,7 @@ def check(godot, only, previous=None):
         with concurrent.futures.ThreadPoolExecutor(len(stage)) as threads:
             for done in threads.map(lambda item: chain(item, folder, godot, len(chosen) == 1), chosen):
                 codes.update(done)
-        blocked = any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons"))
+        blocked = any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons", "generated"))
         if blocked:
             break
     after = tree()
@@ -287,11 +384,18 @@ def check(godot, only, previous=None):
     print("not run:", ", ".join(result["not run"]) or "none")
     if after != before:
         print("worth nothing: these changed while it ran:", git("diff", "--name-only", before, after).replace("\n", ", "))
-    if previous:
-        changes(previous, folder, result)
-    if blocked:
+    if blocked and fail_on_regression:
+        print("Cannot compare because a prerequisite failed. Check the failed steps above.")
         return 2
-    return int(bool(problems(result, before)))
+    if old:
+        try:
+            status = changes(old, recorded(folder, result, scope), scope)
+        except (ValueError, OSError) as error:
+            print(f"Cannot compare {folder}: {error}")
+            status = 2
+        if fail_on_regression:
+            return status
+    return 2 if blocked else int(bool(problems(result, before)))
 
 
 def problems(result, wanted):
@@ -322,9 +426,12 @@ def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--godot")
     options.add_argument("--against", type=pathlib.Path, help="compare diagnostics with a previous run folder")
+    options.add_argument("--fail-on-regression", action="store_true", help="use the comparison exit status with --against")
     options.add_argument("--only", help="names of steps with commas; such a run never counts as a pass")
     options.add_argument("--verify", nargs="?", const="HEAD", metavar="COMMIT")
     given = options.parse_args()
+    if given.fail_on_regression and (not given.against or given.verify):
+        options.error("--fail-on-regression requires --against and cannot be combined with --verify")
     if given.verify:
         return verify(given.verify)
     if not given.godot:
@@ -334,7 +441,7 @@ def main():
     only = set(given.only.split(",")) if given.only else set()
     if unknown := only - set(STEPS):
         options.error(f"no such step: {', '.join(sorted(unknown))}; there are {', '.join(STEPS)}")
-    return check(given.godot, only, given.against)
+    return check(given.godot, only, given.against, given.fail_on_regression)
 
 
 if __name__ == "__main__":

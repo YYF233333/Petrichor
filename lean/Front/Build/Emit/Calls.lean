@@ -64,7 +64,8 @@ def declared (d : DeclId) : M FuncUse := do
 def markAt (d : DeclId) (args : List Ty) : M String := do
   if args.isEmpty then return ""
   let there := (← read).checked.classes.instances.getD d []
-  let some i := there.find? (·.args == args) | stop s!"\"{← nameOf d}\" with these type arguments is not supported yet"
+  let some i := there.find? (·.args == args)
+    | lacking d args s!"\"{← nameOf d}\" with these type arguments is not supported yet"
   return i.mark
 
 def markOf (fn : FuncUse) : M String := markAt fn.decl fn.typeArgs
@@ -126,7 +127,7 @@ def Callee.contract : Callee → M CoreK.Contract
   | c@(.func f) | c@(.task f) => do
     let task := c matches .task _
     let (params, outputs) ← passes (.call f)
-    let cls ← ownerOf f.decl
+    let cls ← ownerOf f.decl f.typeArgs
     let self ← c.onObject
     let classes := (← read).checked.classes
     let value := if task && self then classes.values.get? cls else none

@@ -18,14 +18,28 @@ GODOT = "C:/godot-official/4.8-stable/Godot_v4.8-stable_win64_console.exe"
 FLAGS = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
 # What no game of these tests may say, though each check that it came to holds. An error in a
 # GDScript ends the function it is in, so the checks below are not made and nothing counts them. A
-# ProgramError has its place in a .pet script or none, and a test may want one. Objects that nothing
-# has freed are told when Godot ends (core/object/object.cpp:2609; 6b1d992).
-AMISS = re.compile(r"SCRIPT ERROR: .*\n\s*at: .*\(res://.*\.gd:\d+\)|ObjectDB instances? .*leaked at exit")
+# ProgramError has its place in a .pet script or none, and a test may want one. PetLoader puts a
+# script without instances in the place of one that does not run. What nothing has freed is told when
+# Godot ends (core/object/object.cpp:2609, core/io/resource.cpp:817-822, core/templates/rid_owner.h:430,
+# servers/rendering/renderer_canvas_cull.cpp:2733-2735; 6b1d992).
+AMISS = re.compile(
+    r"SCRIPT ERROR: .*\n\s*at: .*\(.*\.gd:\d+\)"
+    r"|ERROR: res://[^:\n]* does not run: (?s:.*?)(?=\n\s*at: |\Z)"
+    r"|(?:ERROR|WARNING): (?:\d+ )?(?:(?:ObjectDB instances?|RIDs? of type|RID allocations? of type) .*leaked|resources? still in use at exit).*"
+)
 
 
-def amiss(said):
-    """Each place where a game says something that is AMISS."""
-    return [" ".join(found.split()) for found in AMISS.findall(said)]
+def amiss(said, refusal=None):
+    """Each place where a game says something that is AMISS. A test that wants a script refused gives
+    the `refusal`, "res://<script> does not run: <why>", which the game then has to say once."""
+    found = [" ".join(text.split()) for text in AMISS.findall(said)]
+    if refusal is not None:
+        wanted = " ".join(f"ERROR: {refusal}".split())
+        if found.count(wanted) == 1:
+            found.remove(wanted)
+        else:
+            found.append(f"wanted once, found {found.count(wanted)} times: {wanted}")
+    return found
 
 
 def run(args, timeout):
@@ -35,9 +49,9 @@ def run(args, timeout):
     return code
 
 
-def play(args, timeout):
+def play(args, timeout, checked=True):
     """Runs a game and passes on what it says. Gives the code that it ends with, or 1 if that is 0
-    and something is AMISS."""
+    and something is AMISS, or a game with checks (`checked`) does not say that 0 failed."""
     # Not through a pipe: the game that the program with the console starts on Windows outlives it
     # after a timeout, and would keep the pipe open.
     with tempfile.TemporaryFile() as out:
@@ -49,12 +63,15 @@ def play(args, timeout):
             sys.stdout.flush()
             sys.stdout.buffer.write(said)
             sys.stdout.buffer.flush()
-    found = amiss(said.decode("utf-8", "replace").replace("\r\n", "\n"))
-    for text in found:
-        print(f"FAIL the game says: {text}")
+    text = said.decode("utf-8", "replace").replace("\r\n", "\n")
+    wrong = [f"the game says: {found}" for found in amiss(text)]
+    if checked and code == 0 and not re.search(r"(?m)^0 failed$", text):
+        wrong.append("the game ends with 0 and does not say `0 failed`, as it does after its checks")
+    for each in wrong:
+        print(f"FAIL {each}")
     if code != 0:
         print(f"Godot exited with {code}")
-    return code or int(bool(found))
+    return code or int(bool(wrong))
 
 
 def new_project(project, *, prelist=True):
@@ -90,8 +107,7 @@ def scene(*scripts):
 
 
 def main(argv):
-    godot = GODOT
-    script = "res://main.gd"
+    script = checks = "res://main.gd"
     user = []
     if "--" in argv:
         user = argv[argv.index("--") :]
@@ -99,8 +115,9 @@ def main(argv):
     if "--script" in argv:
         script = argv[argv.index("--script") + 1]
         del argv[argv.index("--script") : argv.index("--script") + 2]
-    if argv:
-        godot = argv[0]
+    godot, *unknown = argv or [GODOT]
+    if unknown:
+        raise SystemExit(f"tests/exec/run.py does not know {' '.join(unknown)}")
     project = os.path.join(ROOT, "build", "exec-project")
     copy_project(project)
     os.makedirs(os.path.join(project, "k"))
@@ -110,7 +127,7 @@ def main(argv):
             shutil.copy(os.path.join(fixtures, name), os.path.join(project, "k"))
     shutil.copytree(os.path.join(ROOT, "tests", "core-e", "reject"), os.path.join(project, "reject"))
     shutil.copy(os.path.join(ROOT, "tests", "exec", "runs.txt"), project)
-    return play([godot, "--headless", "--path", project, "--script", script, *user], 600)
+    return play([godot, "--headless", "--path", project, "--script", script, *user], 600, checked=script == checks)
 
 
 if __name__ == "__main__":
