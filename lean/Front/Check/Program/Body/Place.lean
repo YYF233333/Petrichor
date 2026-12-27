@@ -133,7 +133,7 @@ def Holder.opened : Holder → Making (List Stm × Opened)
 
 /-- `ls` up to its last call, and the rest. What stands before a call is only read. -/
 def cutAtCall (ls : List Link) : List Link × List Link :=
-  let rest := (ls.reverse.takeWhile fun l => !Place.isCall l).reverse
+  let rest := (ls.reverse.takeWhile fun l => !Place.isCall l || (l matches .typeArgs ..)).reverse
   (ls.take (ls.length - rest.length), rest)
 
 section
@@ -229,7 +229,11 @@ def leftLinks (b : Before) (x : Left) : List Link → Judge St Holder
       let a ← x.whole c b.node
       let next : Before := { node := l.id, from_ := if a.isSome then .value b.node else .type b.node }
       leftLinks next (← placeOf c next a ls.isEmpty) ls
+  | .typeArgs l _ :: ls => do
+    if !((← look (.thing l.id)) matches .type _) then noCode "type arguments" (c.at_ l.id)
+    leftLinks { node := l.id, from_ := .type l.id } .type ls
   | .subscript l e :: ls => do
+    if (← look (.thing l.id)) matches .type _ then return ← leftLinks { node := l.id, from_ := .type l.id } .type ls
     if !((← look (.thing l.id)) matches .value) then noCode "type arguments" (c.at_ l.id)
     let some element ← look (.element l.id) | lost c l.id
     let at_ := c.at_ l.id

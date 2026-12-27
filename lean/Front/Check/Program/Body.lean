@@ -369,8 +369,7 @@ def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.R
 where
   ofClass : Judge St Unit := do
     unless c.view matches .cls (.script _) _ | .struct_ .. do noCode "code outside a class or struct" at_
-    -- Only a function has instances (`Class.forms`).
-    if c.Δ.any (·.id.owner != d) then noCode "code in a declaration with type parameters" at_
+    if c.view matches .struct_ _ (_ :: _) then noCode "code in a struct with type parameters" at_
 
 /-- The locals as the checker numbers them. -/
 def locals : Judge St (Array Var) := do

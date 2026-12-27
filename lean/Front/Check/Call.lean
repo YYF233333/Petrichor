@@ -50,16 +50,17 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
   if e.async then missing c n "tasks"
   let own := e.typeParams.length
   let count := (← paramsAt d).length
-  -- Of a class with type parameters.
-  if count != own then missing c n "calls"
+  if ← Read.omits on then missing c n "calls"
   let infers := args.length != count
-  let args := if infers then (List.range own).map fun i => (Infer.opened n i).unnamed else args
+  let outer := args
+  let args := if infers then outer ++ (List.range own).map fun i => (Infer.opened n i).unnamed else args
   if super && !e.body then
     let some name := e.name | .stop (.syntax n)
     .refuse (.noBody name) (c.at_ n)
   let (s, fn) ← Read.scriptFunction d e args
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
+  if count != own && o.kind != .cls then missing c n "calls"
   let target : Target ← match o.kind with
     | .struct_ => pure (.structMethod fn e.static)
     | .iface => pure (.method p fn)
@@ -71,7 +72,7 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
           | some m => do pure !((← look (.thing m)) matches .type _)
         pure (.static p fn chosen)
   return { target, params := s.req ++ s.opt, least := s.req.length, rest := s.rest, result := callResult s.async s.ret
-           waits := infers, infers := if infers then some { decl := d, super } else none }
+           waits := infers, infers := if infers then some { decl := d, outer, super } else none }
 
 /-- What is made of fields with names, those of the struct or the case `d`. -/
 def ofFields (d : DeclId) (args : List View) (tag : Option NameId) (result : View) : Judge St Callee := do
@@ -235,13 +236,12 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
   | .new k@{ cls := .script d, init, .. } =>
     let some e ← decl? d | .stop (.syntax n)
     if e.annotations.contains (← .fact (.name "abstract")) then .refuse (.abstractNew (.cls (.script d) (k.args.map TyN.ty))) (c.at_ n)
-    if !k.args.isEmpty then missing c n "calls"
+    if ← Read.omits on then missing c n "calls"
     let result : View := .cls (.script d) k.args
     match init with
     | none => return { target := .create d, params := [], least := 0, result, setsMembers := true }
     | some (m, args) =>
       let some i ← decl? m | .stop (.syntax n)
-      if !args.isEmpty then missing c n "calls"
       let (params, least, rest) ← Read.takes m args i.params 0
       return { target := .create d, params, least, rest, result, setsMembers := true }
   | .host (.cls (.engine k)) x (.method f) =>
@@ -494,8 +494,8 @@ def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k :
     | some t => if Infer.settled t.ty then Infer.outward n k.result.ty t.ty else []
     | none => []
   let ts ← Infer.solve c.where_ n e.typeParams ss (Infer.ofAll n params ss ++ place) 0 e.typeParams.length
-  meet c.site.piece c.Δ (.decl f.decl []) (ts.map (n, ·))
-  ofFunction c n f.decl e (ts.map Ty.unnamed) f.super on
+  meet c.site.piece c.Δ (.decl f.decl (f.outer.map TyN.ty)) (ts.map (n, ·))
+  ofFunction c n f.decl e (f.outer ++ ts.map Ty.unnamed) f.super on
 
 /-- Record the operation and the result once the arguments are known. `Some`, `Ok` and `Err` can wait
 for a target type. Where the callee has settled the signature, an error in an argument leaves the result known. -/

@@ -26,7 +26,7 @@ open Types
 def bodyOf (d : DeclId) (role : CoreK.Role) (σ : Subst Unit := []) : M (Option Body) := do
   let some b := (← read).checked.bodies.find? fun b => b.id.owner == d && b.id.role == role | return none
   if σ.isEmpty then return some b
-  let some b := Generic.body σ b | stop "the code of a generic function does not follow its type arguments"
+  let some b := Generic.body (← read).checked.classes σ b | stop "the code of a generic function does not follow its type arguments"
   return some b
 
 /-! ## Functions -/

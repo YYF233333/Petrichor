@@ -378,8 +378,11 @@ structure Adapt where
 structure Fill where
   /-- The function whose slot it is: of this class, of one above it, or of an interface. -/
   asked : DeclId
+  /-- The type arguments that the class which declares it has here. -/
+  askedArgs : List Ty := []
   /-- The function that runs, of this class or of one above it. -/
   runs  : DeclId
+  runsArgs : List Ty := []
   /-- None if the two have the same signature. -/
   adapt : Option Adapt
 
@@ -487,6 +490,11 @@ structure Class where
   /-- What the check of other files can see of it, as a text for a fingerprint. The order of the declarations is not in it, and
   of the bodies only which variables the construction leaves without a value. -/
   surface : String
+  /-- Those that its parts can name, the ones of the scopes around it first. -/
+  typeParams : List TypeParamId := []
+  /-- The type arguments of the base, and of the class that declares `initializer`. -/
+  parentArgs : List Ty := []
+  initArgs : List Ty := []
 
 def Class.isIface (c : Class) : Bool := c.parent.isNone
 
@@ -529,11 +537,30 @@ structure Classes where
   /-- Of each generic function that the project uses. The check of a body needs none of them, so they are listed only before
   emission. -/
   instances : Std.HashMap DeclId (List Instance) := {}
+  /-- What a class with type parameters is at type arguments that the project uses, and so each of its variables and functions:
+  a declaration of its own. Listed as `instances` are. -/
+  atArgs : Std.HashMap DeclId (List (List Ty × DeclId)) := {}
+
+def Classes.of (cs : List Class) : Classes where
+  all := cs.foldl (init := {}) fun all c => all.insert c.decl c
+  enums := cs.foldl (init := {}) fun all c => c.enums.foldl (fun a e => a.insert e.decl (c.decl, e)) all
+  values := cs.foldl (init := {}) fun all c => c.values.foldl (fun a (d, t) => a.insert d (c.decl, t)) all
+  items := cs.foldl (init := {}) fun items c =>
+    let items := c.values.foldl (fun a (d, v) =>
+      let a := v.initials.foldl (fun a f => a.insert f.decl (d, .part f)) a
+      v.funcs.foldl (fun a f => a.insert f.decl (d, .func f)) a) items
+    let items := c.members.foldl (fun a m => a.insert m.decl (c.decl, .field m false)) items
+    let items := c.statics.foldl (fun a m => a.insert m.decl (c.decl, .field m true)) items
+    let items := c.asks.foldl (fun a p => a.insert p.decl (c.decl, .property p)) items
+    c.funcs.foldl (fun a f => a.insert f.decl (c.decl, .func f)) items
 
 namespace Classes
 variable (cs : Classes)
 
 def find? (d : DeclId) : Option Class := cs.all.get? d
+
+/-- What `d` is where its class has the type arguments `args`. None if it is not listed at these. -/
+def at_? (d : DeclId) (args : List Ty) : Option DeclId := ((cs.atArgs.getD d []).find? (·.1 == args)).map (·.2)
 
 /-- The functions that the program has for the declaration `f`: itself, or its instances if it is generic. -/
 def forms (f : Func) : List Func :=
@@ -545,6 +572,15 @@ where
   go : Nat → Class → List Class
     | 0, c => [c]
     | n + 1, c => c :: ((c.base.bind cs.find?).map (go n)).getD []
+
+/-- The same, each with the type arguments that it has for `c`. -/
+def lineAt (c : Class) : List (Class × List Ty) := go cs.all.size c (c.typeParams.map .param)
+where
+  go : Nat → Class → List Ty → List (Class × List Ty)
+    | 0, c, args => [(c, args)]
+    | n + 1, c, args => (c, args) :: match c.base.bind cs.find? with
+      | some b => go n b (c.parentArgs.map (Ty.subst (c.typeParams.zip args)))
+      | none => []
 
 /-- The interfaces above `c`, each once: what a class names comes before what its base does, and an interface before its
 parents. -/

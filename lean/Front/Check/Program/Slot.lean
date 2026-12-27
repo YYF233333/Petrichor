@@ -53,12 +53,14 @@ directly to storage. The read and the write can otherwise differ (§2.2 point 4)
 structure ScriptField where
   owner : DeclId
   decl : DeclId
+  /-- The type arguments of the owner. -/
+  ownerArgs : List Ty := []
   callsGet : Bool := false
   callsSet : Bool := false
   deriving DecidableEq
 
-def ScriptField.outside {α : Type} (owner d : DeclId) (getter setter : Option α) : ScriptField :=
-  { owner, decl := d, callsGet := getter.isSome, callsSet := setter.isSome }
+def ScriptField.outside {α : Type} (owner d : DeclId) (getter setter : Option α) (ownerArgs : List Ty := []) : ScriptField :=
+  { owner, decl := d, ownerArgs, callsGet := getter.isSome, callsSet := setter.isSome }
 
 /-- What an object has under a name, where a value is read and written. -/
 inductive Slot where

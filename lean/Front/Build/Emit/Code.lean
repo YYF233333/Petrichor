@@ -161,7 +161,9 @@ def exp (env : Locals) : Exp → M Val
     standing at_ do
       let (args, steps) ← given fn args
       return { steps, code := .seq (← ready env.toScope owner) (← enter env.toScope (.func fn) args) }
-  | .new at_ c args sets _ => do
+  | .new at_ c args sets t => do
+    -- `c` is the class itself only if the type has it.
+    if let .cls _ (_ :: _) := t then discard <| standing at_ (coreType t)
     let args ← exps env args
     let (values, more) ← settings env sets
     standing at_ do
