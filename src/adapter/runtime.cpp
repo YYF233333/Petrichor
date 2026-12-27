@@ -441,7 +441,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 			r_error = "the run time's line for signal.wait is another";
 			return false;
 		}
-		r_fn = { &Runtime::wait_signal, nullptr };
+		r_fn = { &Runtime::wait_signal, keep(p_image, WaitSite{ {}, p_types[0] }) };
 		return returning(true);
 	}
 	if ((name == "task.detach" || name == "task.cancel") && p_types.size() == 1) {
@@ -515,7 +515,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	const auto after = [&](const char *p_prefix) { return split_member(std::string_view(name).substr(std::strlen(p_prefix))); };
 	// task.wait_signal.Class.signal(source) { waiting(Ticket[P]) failed(Fault) fault }
 	if (starts_with(name, "task.wait_signal.")) {
-		r_fn = { &Runtime::wait_signal, keep(p_image, WaitSite{ after("task.wait_signal.").second, 0, 1 }) };
+		r_fn = { &Runtime::wait_signal, keep(p_image, WaitSite{ after("task.wait_signal.").second, nullptr }) };
 		return true;
 	}
 	// Admission checks enters against CoreK.Program.taskRequest.
@@ -601,8 +601,9 @@ uint32_t Runtime::wait_signal(exec::Thread &, void *p_context, const Slot *p_arg
 		r_payload[0] = make_fault("TaskNotOwner");
 		return 1;
 	}
-	const auto &signal = p_context ? library::TypedSignal{ p_args[0], 0, static_cast<const WaitSite *>(p_context)->signal } : library::lent<library::TypedSignal>(p_args);
-	const uint64_t ticket = get().open_wait(task, signal.object, signal.name, signal.binding);
+	const auto &site = *static_cast<const WaitSite *>(p_context);
+	const auto &signal = site.payload ? library::lent<library::TypedSignal>(p_args) : library::TypedSignal{ p_args[0], 0, site.signal };
+	const uint64_t ticket = get().open_wait(task, signal, site.payload);
 	if (!ticket) {
 		r_payload[0] = make_fault("SignalSourceGone");
 		return 1;
@@ -613,21 +614,27 @@ uint32_t Runtime::wait_signal(exec::Thread &, void *p_context, const Slot *p_arg
 
 // CONNECT_ONE_SHOT would consume the wait even on the wrong thread
 // (6b1d992, core/object/object.cpp:1301–1313).
-uint64_t Runtime::open_wait(TaskRecord *p_task, uint64_t p_source, const StringName &p_signal, uint64_t p_binding) {
-	Object *source = object(p_source);
-	if (!source || (p_binding && !PetInstance::live(p_binding))) {
+uint64_t Runtime::open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload) {
+	Object *source = object(p_signal.object);
+	const auto instance = p_signal.binding ? PetInstance::bound(p_signal.binding) : nullptr;
+	if (!source || (p_signal.binding && !instance)) {
 		return 0;
 	}
+	const bool internal = instance && !instance->script->signals.has(p_signal.name);
 	uint64_t ticket;
 	Callable callable;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		ticket = next_ticket++;
-		callable = Callable(memnew(WaitCallable(ticket)));
+		if (!internal) {
+			callable = Callable(memnew(WaitCallable(ticket)));
+		}
 		p_task->ticket = ticket;
-		waits.emplace(ticket, Wait{ p_task->shared_from_this(), p_source, p_binding, p_signal, callable });
+		waits.emplace(ticket, Wait{ p_task->shared_from_this(), p_signal.object, p_signal.binding, ticket, p_signal.name, callable });
 	}
-	if (source->connect(p_signal, callable) != OK) {
+	if (internal) {
+		connect_wait(*instance, p_signal.name, ticket, *p_payload);
+	} else if (source->connect(p_signal.name, callable) != OK) {
 		std::lock_guard<std::mutex> lock(mutex);
 		waits.erase(ticket);
 		p_task->ticket = 0;
@@ -643,14 +650,16 @@ bool Runtime::ticket_live(uint64_t p_ticket) {
 }
 
 void Runtime::Wait::disconnect() const {
-	if (Object *o = object(source)) {
+	if (callable.is_null()) {
+		disconnect_wait(binding, ticket);
+	} else if (Object *o = object(source)) {
 		if (o->is_connected(signal, callable)) {
 			o->disconnect(signal, callable);
 		}
 	}
 }
 
-void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
+void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count, const library::Lent *p_payload) {
 	drain();
 	std::shared_ptr<TaskRecord> task;
 	decltype(waits)::node_type claimed;
@@ -681,7 +690,13 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 	const auto *ok = type.find("ok");
 	const auto &payload = ok ? *ok->parts.front().type : type;
 	std::vector<Slot> value;
-	const bool fits = payload.kind == ValueKind::TUPLE ? p_count == 0 : (p_count == 1 && to_slots(payload, *p_args[0], value));
+	bool fits;
+	if (p_payload) {
+		value.resize(payload.width);
+		fits = &p_payload->type == &payload && library::copy_value(payload, p_payload->at, value.data());
+	} else {
+		fits = payload.kind == ValueKind::TUPLE ? p_count == 0 : (p_count == 1 && to_slots(payload, *p_args[0], value));
+	}
 	if (fits && ok) {
 		value.resize(type.width);
 		type.mark(*ok, value.data());

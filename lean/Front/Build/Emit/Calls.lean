@@ -86,11 +86,12 @@ def entryOf (c : DeclId) (what : Of) (self : Bool) (role : EntryRole) (params ou
   let ctx ← CoreK.internContext type
   let self ← if self then pure [← receiverOf c] else pure []
   let host := role matches .host
+  let run := !host && (← read).tasks
   let exits : Array CoreK.ExitSpec := #[{ kind := .ok }, { kind := .fault }]
   return {
-    name := ← symbolOf c what, typeParams := #[], outputs := outputs.toArray, ctxs := if host then [.sync] else [.sync, .run]
+    name := ← symbolOf c what, typeParams := #[], outputs := outputs.toArray, ctxs := if run then [.sync, .run] else [.sync]
     inputs := (ctx :: self ++ params).toArray
-    final := host, delta, version := none, exits := if host then exits else exits.push { kind := .stop } }
+    final := host, delta, version := none, exits := if run then exits.push { kind := .stop } else exits }
 
 /-- Both ways of building an object pass the same arguments to its constructor. -/
 private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do

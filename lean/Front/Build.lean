@@ -16,7 +16,7 @@ namespace Front.Build
 open Out Front.Check.Program
 
 /-- What makes the program of a file. -/
-def maker (p : Analysis) (library : CoreK.Program) (c : Check.Program.Checked) : Link.Maker where
+def maker (p : Analysis) (library : CoreK.Program) (tasks : Bool) (c : Check.Program.Checked) : Link.Maker where
   path := c.cls.path
   root := (Sym.of c.cls.name .self).text
   run sigma := do
@@ -25,14 +25,16 @@ def maker (p : Analysis) (library : CoreK.Program) (c : Check.Program.Checked) :
       -- By these rows it is known to be out of date once one of the classes has changed.
       for d in c.uses do discard <| Emit.scriptClass Emit.deep d
       return entries
-    let (entries, s) ← (file.run { checked := c, library, externals := p.externals }).run { sigma }
+    let (entries, s) ← (file.run { checked := c, library, tasks, externals := p.externals }).run { sigma }
     return { sigma := s.sigma, entries, owners := s.owners, lines := s.lines }
   fits whole := (c.cls :: c.inner).forM fun k => Verify.Classes.answers c.classes k whole
 
 /-- The programs of the files that are ready for one. -/
 def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except Link.Why Emitted) :=
   match Emit.library.get with
-  | .ok library => Link.link p.debug (ready.map (maker p library))
+  | .ok library =>
+    let tasks := ready.any fun c => (c.cls :: c.inner).any fun k => k.funcs.any (·.async)
+    Link.link p.debug (ready.map (maker p library tasks))
   | .error why => ready.map fun _ => .error (.stop { at_ := none, text := s!"src/ops/library.e: {why}" })
 
 /-! ## What the user reads -/

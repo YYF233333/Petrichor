@@ -64,7 +64,7 @@ def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.d
     let handle ← coreType f.gives
     let some row := (← get).sigma.taskRequest k handle | stop "the task does not match its entry"
     let inputs := env.ctx :: env.self.toList
-    return .op (.ask (← addRequest row)) (inputs.map (CoreE.Expr.atom ∘ CoreK.Atom.var) ++ (← env.exprs (List.range names.length))) (← here)
+    return .op (.ask (← addRequest row)) (inputs.map (CoreE.Expr.atom ∘ CoreK.Atom.var) ++ (← env.exprs (List.range names.length))) .none
   return [task, start]
 
 /-- The accessors of the variable `m` (§2.2 point 4). One that is written out with it has its own code. That of `get = g` or
@@ -339,7 +339,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
 def file : M (Array CoreE.EEntry) := do
   let cx ← read
   callKey
-  readFamily {} "rt.task_plan"
+  if cx.tasks then readFamily {} "rt.task_plan"
   let entries ← (cx.checked.cls :: cx.checked.inner).mapM ofClass
   let nested ← (cx.checked.bodies.flatMap (·.closures)).mapM closure
   return (entries.flatten ++ nested).toArray
