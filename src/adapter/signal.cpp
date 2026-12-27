@@ -432,9 +432,14 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 			r_fn = { returns ? &to_callable<true> : &to_callable<false>, const_cast<TypeRecord *>(&signature) };
 			return true;
 		}
-	} else if (name.rfind(prefix, 0) == 0) {
+	} else if (name.rfind(prefix, 0) == 0 && r.replies.size() == 1 && r.replies[0].payload.size() == 1) {
 		const std::string member = name.substr(prefix.size());
-		const auto payload = GodotFacts().signal_payload(member);
+		const auto &type = p_image.record(r.replies[0].payload[0]);
+		if (type.kind != exec::ValueKind::SIGNAL || !type.args[0]) {
+			r_error = "the payload of " + member + " has no layout";
+			return false;
+		}
+		const auto payload = GodotFacts().signal_payload(member, signal_parameters(*type.args[0]));
 		if (payload && line == "request " + name + "(Object) borrow [0] { done(Signal[" + *payload + "]) }") {
 			const auto signal = std::make_shared<StringName>(split_member(member).second);
 			p_image.keep(signal);

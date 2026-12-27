@@ -253,17 +253,31 @@ std::optional<exec::EngineFacts::Method> GodotFacts::method(std::string_view p_c
 }
 
 std::optional<std::string> GodotFacts::signal_payload(std::string_view p_class_dot_signal) const {
+	return signal_payload(p_class_dot_signal, {});
+}
+
+std::optional<std::string> GodotFacts::signal_payload(std::string_view p_class_dot_signal, const std::vector<const exec::TypeRecord *> &p_types) const {
 	const auto [cls, signal] = split_member(p_class_dot_signal);
 	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
 	if (cls.is_empty() || !db->class_exists(cls) || !db->class_has_signal(cls, signal)) {
 		return std::nullopt;
 	}
 	const Array args = Dictionary(db->class_get_signal(cls, signal)).get("args", Array());
-	if (args.is_empty()) {
-		return "()";
+	std::string payload;
+	for (int64_t i = 0; i < args.size(); ++i) {
+		const auto type = engine_type(args[i]);
+		if (!type) {
+			return std::nullopt;
+		}
+		if (i) {
+			payload += ", ";
+		}
+		payload += type->text;
+		if (type->object && size_t(i) < p_types.size() && library::maybe_object(*p_types[i])) {
+			payload += "?";
+		}
 	}
-	const std::optional<ops::EngineType> type = args.size() == 1 ? engine_type(args[0]) : std::nullopt;
-	return type ? std::optional<std::string>(type->text) : std::nullopt;
+	return args.size() == 1 ? payload : "(" + payload + ")";
 }
 
 bool GodotFacts::derives(std::string_view p_class, std::string_view p_base) const {
