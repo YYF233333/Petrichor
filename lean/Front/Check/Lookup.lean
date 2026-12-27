@@ -178,6 +178,7 @@ def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
         of2 (Library.array_concat .variant) (newArray .variant []) (of1 asArray (.arg 0))
       [.plain _ _ (of1 bareArray (of2 (Library.array_concat .variant) left (of1 asArray (.arg 1))))]
     | .equal => [.plain _ _ (sameType (.builtin .bareArray))]
+    | .less | .lessEqual | .greater | .greaterEqual => [ordered op]
     | _ => []
   | .builtin .bareDict, .builtin .bareDict =>
     if op matches .equal then [.plain _ _ (sameType (.builtin .bareDict))]
@@ -190,7 +191,7 @@ def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
       | some e => [e]
       | none =>
         if op matches .in_ && r == .bareDict then [Table.in__Variant_Dictionary]
-        else if op matches .less | .lessEqual | .greater | .greaterEqual && l == r && l.elem?.isSome then [ordered op]
+        else if op matches .less | .lessEqual | .greater | .greaterEqual && l == r && (l == .bool || l.elem?.isSome) then [ordered op]
         else (texts op l r).toList
   | l, r =>
     match op, r with
@@ -334,26 +335,23 @@ def packedFrom (b : Builtin) : List Entry :=
 /-- `T(v)` of a Variant: what it holds decides how it is converted (§3.1.2). No handle of the engine is
 made this way. -/
 def fromVariant (b : Builtin) : List Entry :=
-  let there : Bool := match b with
-    | .bareCallable | .bareSignal | .rid => false
-    | _ => true
-  if there then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct (.builtin b)) (.arg 0)) with exact := true }] else []
+  if b.fromVariant then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct (.builtin b)) (.arg 0)) with exact := true }] else []
 
 /-- `Array(xs)` and `Dictionary(d)`: what the engine knows such a one as (§6.4.1). -/
 def bareOf : Builtin → List Entry
   | .bareArray =>
-    [{ vars := 1, params := fun | [t] => [.array t] | _ => [], least := 1, result := fun _ => .builtin .bareArray, asks := [.has 0 .toVariant]
+    [.plain [.builtin .bareArray] _ (of1 (Library.value_encode_array (.builtin .bareArray)) (.arg 0)),
+     { vars := 1, params := fun | [t] => [.array t] | _ => [], least := 1, result := fun _ => .builtin .bareArray, asks := [.has 0 .toVariant]
        form := fun
         | [t], 1 => some (of1 (Library.value_encode_array (.array t)) (.arg 0))
-        | _, _ => none },
-     .plain [.builtin .bareArray] _ (of1 (Library.value_encode_array (.builtin .bareArray)) (.arg 0))]
+        | _, _ => none }]
   | .bareDict =>
-    [{ vars := 2, params := fun | [k, v] => [.dict k v] | _ => [], least := 1, result := fun _ => .builtin .bareDict
+    [.plain [.builtin .bareDict] _ (of1 (Library.value_encode_dict (.builtin .bareDict)) (.arg 0)),
+     { vars := 2, params := fun | [k, v] => [.dict k v] | _ => [], least := 1, result := fun _ => .builtin .bareDict
        asks := [.has 0 .toVariant, .has 1 .toVariant]
        form := fun
         | [k, v], 1 => some (of1 (Library.value_encode_dict (.dict k v)) (.arg 0))
-        | _, _ => none },
-     .plain [.builtin .bareDict] _ (of1 (Library.value_encode_dict (.builtin .bareDict)) (.arg 0))]
+        | _, _ => none }]
   | _ => []
 
 /-- `T(...)` for a type that the language makes itself. -/

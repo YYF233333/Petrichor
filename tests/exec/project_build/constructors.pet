@@ -4,6 +4,9 @@ func _ready() -> void:
 	var items := Array()
 	var table := Dictionary()
 	print(items.size(), " ", table.size(), " ", int(), " ", float(), " ", bool())
+	Array(items).append(4)
+	Dictionary(table)["score"] = 7
+	print(items, " ", table["score"])
 
 	var packed := PackedInt32Array([1, 2])
 	var copy := Array(packed)
@@ -13,5 +16,5 @@ func _ready() -> void:
 
 	var nodes := Array([], TYPE_OBJECT, &"Node", null)
 	var scores := Dictionary({}, TYPE_STRING, &"", null, TYPE_INT, &"", null)
-	print(nodes.get_typed_class_name(), " ", scores.get_typed_value_builtin() == TYPE_INT)
-	print(float(true), " ", bool(0.25))
+	print(nodes.get_typed_class_name(), " ", scores.get_typed_key_builtin() == TYPE_STRING, " ", scores.get_typed_value_builtin() == TYPE_INT)
+	print(float(true), " ", bool(0.25), " ", false < true, " ", false >= true)

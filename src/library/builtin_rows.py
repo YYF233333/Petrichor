@@ -95,7 +95,7 @@ def rows(api):
             add(".".join([t, WORDS[o["name"]]] + ([right] if right else [])), [t] + ([right] if right else []), o["return_type"], how, pres=pres)
         for c in cls["constructors"]:
             params = [a["type"] for a in c.get("arguments", [])]
-            if t in SPEC_TYPES and not (t in ("Array", "Dictionary") and params and params != [t]):
+            if t in SPEC_TYPES and (t not in ("Array", "Dictionary") or params in ([], [t])):
                 continue
             add(".".join([t, "new", *params]), params, t, ("CONSTRUCTOR", number, "", c["index"]))
         if t in SPEC_TYPES:

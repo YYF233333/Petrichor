@@ -150,25 +150,29 @@ namespace Builtin
 def null {Γ : List Ty} : Form Γ .variant :=
   .row (Library.variant_of (.option (.builtin .bool))) (.cons (.row makeNone .nil) .nil)
 
+def emptyValue {Γ : List Ty} : (b : Builtin) → Form Γ (.builtin b)
+  | .bool => .bool false
+  | .int => .int 0
+  | .float => .float 0
+  | .string => .text ""
+  | .stringName => .text "" .name
+  | .nodePath => .text "" .path
+  | .bareArray =>
+    .row (Library.container_bare (.array .variant) (.builtin .bareArray)) (.cons (.row (Library.array_new .variant) .nil) .nil)
+  | .bareDict => .row (Library.value_default (.builtin .bareDict)) .nil
+  | b => .row (if b.elem?.isSome then Library.packed_new (.builtin b) else ⟨Host.named b "new"⟩) .nil
+
 /-- Materialize a default already authorized by the checker (§2.2.3).
 A class field, a local, a missing key and every new array item need the
 same construction. An open type raises an error where the type put in has none,
 as a growing array does (§4.5.1). None means that its representation is not available. -/
 def fresh : (t : Ty) → Option (Form [] t)
-  | .builtin .bool => some (.bool false)
-  | .builtin .int => some (.int 0)
-  | .builtin .float => some (.float 0)
-  | .builtin .string => some (.text "")
-  | .builtin .stringName => some (.text "" .name)
-  | .builtin .nodePath => some (.text "" .path)
+  | .builtin b => some (emptyValue b)
   | .enum_ (.engine ..) [] => some (.openEnum (.int 0))
   | .enum_ (.script d) [] => some (.closedEnum d 0)
   | .option _ => some (.row makeNone .nil)
   | .array t => some (.row (Library.array_new t) .nil)
   | .dict k v => some (.row (Library.dict_new k v) .nil)
-  | .builtin .bareArray =>
-    some (.row (Library.container_bare (.array .variant) (.builtin .bareArray)) (.cons (.row (Library.array_new .variant) .nil) .nil))
-  | .builtin b => some (.row (if b.elem?.isSome then Library.packed_new (.builtin b) else Library.value_default (.builtin b)) .nil)
   | .variant => some null
   | .param p => some (.case (.row (openDefault p) .nil) .option (.raise "NoDefault" (.cons (.arg 0) .nil)))
   | _ => none

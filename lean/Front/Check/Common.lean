@@ -130,7 +130,7 @@ def newDict {Γ : List Ty} (k v : Ty) (xs : List (Form (Γ ++ [.dict k v]) k × 
 It is not a Dictionary[Variant, Variant] (§4.4.4). -/
 def newBareDict {Γ : List Ty} (xs : List (Form (Γ ++ [.builtin .bareDict]) .variant × Form (Γ ++ [.builtin .bareDict]) .variant)) :
     Form Γ (.builtin .bareDict) :=
-  containerOf (.row (Library.value_default (.builtin .bareDict)) .nil) xs fun d x =>
+  containerOf (emptyValue .bareDict) xs fun d x =>
     of3 Library.dict_raw_set d x.1 x.2
 
 /-! ## Objects -/
