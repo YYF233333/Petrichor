@@ -1,0 +1,25 @@
+extends Node
+
+enum Offer[T] { Empty, Prize(item: T) }
+
+func claim[T](offer: Offer[T], fallback: T) -> T:
+	match offer:
+		Offer.Empty: return fallback
+		Offer.Prize(item = var item): return item
+
+func label(offer: Offer[String]) -> String:
+	match offer:
+		Offer[String].Empty: return "empty"
+		Offer[String].Prize(var item): return item
+
+func _ready() -> void:
+	var explicit_item := Offer[String].Prize(item = "potion")
+	var inferred_item := Offer.Prize(item = 9)
+	var explicit_empty := Offer[String].Empty
+	var inferred_empty: Offer[int] = Offer.Empty
+	print(claim(explicit_item, "none"))
+	print(claim(inferred_item, 0))
+	print(claim(explicit_empty, "none"))
+	print(claim(inferred_empty, 4))
+	print(label(explicit_item))
+	print(label(explicit_empty))

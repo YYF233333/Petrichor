@@ -55,7 +55,7 @@ def domain (c : Cx) (e : UInt32) : Nat → List DeclId → Domain → Judge St D
   | n + 1, front, done => do
     let added : Domain ← front.mapM fun d => do
       let some defn ← decl? d | .stop (.syntax e)
-      if defn.kind == .enum_ && !defn.typeParams.isEmpty then unwritten "generic enum patterns" (c.at_ e)
+      if defn.kind == .enum_ && !defn.payload && !defn.typeParams.isEmpty then unwritten "generic enum patterns" (c.at_ e)
       let tags : List (Tag × List View) ←
         if defn.kind == .struct_ then pure [(.fields, (← Read.fields d).map (·.2))]
         else if defn.payload then do

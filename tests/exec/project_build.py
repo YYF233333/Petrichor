@@ -489,6 +489,9 @@ def pressure():
         # A suspended task returns a pair. Each side of the result matches a different first field (§3.8, §5.3).
         "pair_match": Program({"pair_match.pet": (HERE / "pair_match.pet").read_text(encoding="utf-8")},
             ["pair_match.pet"], ["8 gold", "gold", "silver", "pending"], engine=True),
+        # Explicit and inferred cases of a generic payload enum match across two instantiations (§2.7, §3.8).
+        "offer_match": Program({"offer_match.pet": (HERE / "offer_match.pet").read_text(encoding="utf-8")},
+            ["offer_match.pet"], ["potion", "9", "none", "4", "potion", "empty"]),
         # The score stops before the scoreboard is freed. Its cancellation decides the race (§5.3.4).
         "task_race": Program({"race.pet": (HERE / "task_race.pet").read_text(encoding="utf-8")}, ["race.pet"], ["reason 0", "end"], engine=True),
         # Awaiting an error adds no report. Only the detached failure lets its parent publish 5 (§5.3.2, §5.3.4).

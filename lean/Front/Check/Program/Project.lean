@@ -90,7 +90,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
     | .signal => if around == some .iface then says "signals of an interface"
       else notes (if inGeneric then [] else ["reflect"])
     | .struct_ => notes []
-    | .enum_ => only [generic, inside] ++ notes []
+    | .enum_ => (if e.payload then [] else only [generic, inside]) ++ notes []
     | .const => notes []
     | .case | .field => []
 

@@ -56,6 +56,16 @@ patterns must be constants, even if the type has no coverage requirement. -/
 def value (c : Cx) (n : UInt32) (e : Expr) (m : Step) : Part :=
   let t := look (.type n)
   let rhs := e.id
+  let preTarget : Judge St (Option View) := do
+    match e with
+    | .postfix _ _ ls =>
+      if ls.getLast? matches some (.member _ (some _)) then
+        match ← t with
+        | u@(.enum_ (.script d) (_ :: _)) =>
+          if (← decl? d).any (·.payload) then return some u else return none
+        | _ => return none
+      else return none
+    | _ => return none
   let target : Judge St (Option View) := do
     let s ← Step.shape rhs
     if needsType s then return some (← t)
@@ -72,7 +82,7 @@ def value (c : Cx) (n : UInt32) (e : Expr) (m : Step) : Part :=
     let _ ← look (.type rhs)
     let _ ← constant c.site.piece rhs
   { node := n
-    check := m ≫ .want rhs target ≫ c.value rhs ≫ .worth rhs (Test.worthOf c e) ≫ constantHere ≫ select n compare
+    check := .want rhs preTarget ≫ m ≫ .want rhs target ≫ c.value rhs ≫ .worth rhs (Test.worthOf c e) ≫ constantHere ≫ select n compare
     row := fun cs => do
       let .equal op ← look (.pattern n) | .stop (.syntax n)
       let some v := (← look (.worth rhs)).now? | return .other
@@ -164,13 +174,12 @@ def head (c : Cx) (n : UInt32) (ps : List Part) (parts : List Syntax.Constructor
     | some (.type (.type (.struct_ d args))) => struct_ d args
     | some (.type (.decl d outer)) =>
       if (← decl? d).any (·.kind == .struct_) then struct_ d outer else return none
-    | some (.decl d _) =>
+    | some (.decl d fixed) =>
       let some { kind := .case, parent := some owner, .. } ← decl? d | return none
       if (← .fact (.members d)).isEmpty then return none
+      if ms.getLast?.any (fun | .mk _ _ as => !as.isEmpty) then bad c n
       let .enum_ (.script e) args ← look (.type n) | bad c n
-      if owner != e then bad c n
-      if !args.isEmpty || ms.any (fun | .mk _ _ as => !as.isEmpty) then
-        unwritten "generic enum patterns" (c.at_ n)
+      if owner != e || fixed.map TyN.ty != args.map TyN.ty then bad c n
       return some (product c n (.case d) d args parts ps rest)
     | _ => return none
   | _ => .stop (.syntax n)
@@ -185,7 +194,11 @@ where
     let .decl d _ := x | return t
     let some e ← decl? d | return t
     if e.typeParams.isEmpty then return t
-    let .struct_ s args ← look (.type n) | return t
+    let target ← look (.type n)
+    let (s, args) := match target with
+      | .struct_ s args | .enum_ (.script s) args => (s, args)
+      | _ => (d, [])
+    if args.isEmpty then return t
     let own := ((← paramsAt s).zip args).filterMap fun (p, a) => if p.owner == d then some a.ty else none
     if own.isEmpty then
       if e.kind == .cls then unwritten "omitted arguments of an inherited pattern" (c.at_ n)
