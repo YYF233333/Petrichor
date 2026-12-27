@@ -270,6 +270,14 @@ def climb (test : DeclId → J σ Bool) (k : Nat) (c : DeclId) : J σ Bool :=
   ascend (fun _ d _ => do return if ← test d then .done true else .on ()) (fun _ _ _ => pure ()) (fun _ _ => pure false)
     k () (.script c) []
 
+/-- `e` is a method of the class `m`, and public because of what it overrides. -/
+def mayUse.overrides (e : Option Decl) (m : DeclId) : J σ Bool := do
+  match e with
+  | some { kind := .func, name := some n, .. } =>
+    if n == Front.Word._init then return false
+    climb (fun c => ofFacts (publicHere · n c) fun _ _ f => by simp only [publicHere, Front.decl_same f, f]) (← walkBound) m
+  | _ => return false
+
 /-- `MayUse`. It asks for the classes above only where nothing nearer decides. -/
 def mayUse (p : Site) (d : DeclId) : J σ Bool := do
   if d.file == p.decl.file then return true
@@ -286,20 +294,13 @@ where
       | m :: _ =>
         if (← decl? m).any (·.kind == .cls) then
           if ← derives m then return true
-          overrides e m
+          mayUse.overrides e m
         else go ds
   /-- The class around the place is `m` or derives from it. -/
   derives (m : DeclId) : J σ Bool := do
     match ← classAt p with
     | some c => climb (fun x => pure (x == m)) (← walkBound) c
     | none => return false
-  /-- `e` is a method of the class `m`, and public because of what it overrides. -/
-  overrides (e : Option Decl) (m : DeclId) : J σ Bool := do
-    match e with
-    | some { kind := .func, name := some n, .. } =>
-      if n == Front.Word._init then return false
-      climb (fun c => ofFacts (publicHere · n c) fun _ _ f => by simp only [publicHere, DeclView.decl?, f]) (← walkBound) m
-    | _ => return false
 
 /-- §2.4.1: the place `p` has the right to what it names at the node `at_`, the declaration `d`, or
 one of `others` has it. Every step of a path comes here, in an expression by `Member.use` and in a
@@ -365,8 +366,8 @@ def caseBefore (d : DeclId) (n : NameId) : J σ (Option (Except DeclId DeclId)) 
       | none => ((v.fact (.members t)).find? (isNamed v n)).map .error
     | _ => none)
   fun v w f => by
-    have named : isNamed v n = isNamed w n := funext fun m => by simp only [isNamed, DeclView.decl?, f]
-    simp only [DeclView.casesBefore, named, DeclView.decl?, f]
+    have named : isNamed v n = isNamed w n := funext fun m => by simp only [isNamed, Front.decl_same f]
+    simp only [Front.casesBefore_same f, named, Front.decl_same f, f]
 
 /-- `n(...)`: a function of the language or the engine goes before everything that is
 nearer, **locals too** (§2.3 point 3). So whoever checks a direct call asks this first,

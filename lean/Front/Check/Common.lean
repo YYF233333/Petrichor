@@ -330,6 +330,11 @@ def bareIndex : Index (.builtin .bareDict) where
   read := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) .option (.raise "KeyMissing" (.cons (.arg 2) .nil))
   write := some (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2))
 
+def readArray (t : Ty) : Form [.array t, int] t := (indexArray t).read
+def readPacked (b e : Builtin) : Form [.builtin b, int] (.builtin e) := (indexPacked b e).read
+def readBare : Form [.builtin .bareArray, int] .variant := indexBare.read
+def readBareDict : Form [.builtin .bareDict, .variant] .variant := bareIndex.read
+
 /-- `x[k]`, where the language says what it is. The engine's other values have theirs in the
 view. -/
 def index : (r : Ty) → Option (Index r)

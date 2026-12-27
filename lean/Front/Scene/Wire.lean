@@ -30,7 +30,7 @@ def bytes : Codec ByteArray where
     rw [ite_eq_left fits, own, ByteArray.size_append]
 
 def text : Codec String := bytes.refine String.fromUTF8? String.toUTF8 fun s => by
-  simp only [String.fromUTF8?, String.toUTF8]
+  simp only [String.fromUTF8?, String.toUTF8_eq_toByteArray]
   exact (dite_eq_left s.isValidUTF8).trans rfl
 
 /-! ## Values -/

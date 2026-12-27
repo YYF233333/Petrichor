@@ -30,6 +30,14 @@ theorem around_same (d : DeclId) : v.around d = w.around d := by
 theorem classNamed_same (c : ClassRef) : v.classNamed c = w.classNamed c := by
   simp [DeclView.classNamed, decl_same f]
 
+theorem membersOf_same (d : DeclId) (k : DeclKind) : v.membersOf d k = w.membersOf d k := by
+  simp only [DeclView.membersOf, decl_same f, f]
+
+theorem casesBefore_same (c : DeclId) : v.casesBefore c = w.casesBefore c := by
+  simp only [DeclView.casesBefore, decl_same f, f]
+
+theorem declPlace_same (d : DeclId) : Out.declPlace v d = Out.declPlace w d := by simp only [Out.declPlace, decl_same f]
+
 theorem walkBound_same : v.walkBound = w.walkBound := by simp [DeclView.walkBound, f]
 
 end Facts

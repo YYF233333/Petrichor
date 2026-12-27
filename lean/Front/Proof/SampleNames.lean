@@ -48,7 +48,17 @@ theorem words_ok {i : Nat} {s : String} (h : words.toList[i]? = some s) : textOf
   · unfold textOf
     rw [back, ite_eq_right (by omega)]
     simp [names, List.getD, List.getElem?_append_left l, h]
-  · exact (by decide +kernel : ∀ p ∈ words.toList.zipIdx, nameOf p.1 = .ofNat p.2)
+  · have under : ∀ w ∈ words.toList, w.toByteArray.data.toList.head? = some 95 → w = "_init" ∨ w = "_static_init" := by
+      decide +kernel
+    have none_ : position? s = none := by
+      unfold position?
+      by_cases b : s.toByteArray.data.toList.head? = some 95
+      · rcases under s (List.mem_of_getElem? h) b with rfl | rfl <;> simp [Char.isDigit]
+      · simp [b]
+    have place := (by decide +kernel : ∀ p ∈ words.toList.zipIdx, (places.find (key p.1)).getD names.length = p.2)
       (s, i) (List.mk_mem_zipIdx_iff_getElem?.mpr h)
+    unfold nameOf
+    rw [none_]
+    exact congrArg UInt32.ofNat place
 
 end Front.Sample

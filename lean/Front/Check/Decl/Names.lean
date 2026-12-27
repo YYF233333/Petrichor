@@ -16,7 +16,7 @@ variable {σ : Type}
 
 /-- The declaration `d`, at its name where it has one. -/
 def placeOf (d : DeclId) : J σ Place := ofFacts (declPlace · d)
-  fun _ _ f => by simp only [declPlace, Front.decl_same f]
+  fun _ _ f => Front.declPlace_same f d
 
 /-- A node in the tree of `d`, at the name that it writes. -/
 def nameIn (d : DeclId) (node : UInt32) : Place := ⟨.decl d, .name node⟩
@@ -179,7 +179,7 @@ where
 /-- §2.1.4.1: the number of a case for which none is written, one more than the case before it
 has. This is the answer to `const c`, as a written number is. -/
 def number_2_1_4_1 (c : DeclId) : J σ Int64 := do
-  match (← ofFacts (·.casesBefore c) fun _ _ f => by simp only [DeclView.casesBefore, DeclView.decl?, f]).getLast? with
+  match (← ofFacts (·.casesBefore c) fun _ _ f => Front.casesBefore_same f c).getLast? with
   | none => return 0
   | some b =>
     match ← .item (.const b) with

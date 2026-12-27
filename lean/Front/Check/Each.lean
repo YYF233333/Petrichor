@@ -44,7 +44,7 @@ where
 /-- Each index refers to the current array, including items appended by the body. -/
 def array (t : Ty) : IterSource :=
   .indexed (box := .array t) (elem := t) (Builtin.of1 (Library.array_size t) (.arg 0))
-    (Builtin.indexArray t).read
+    (Builtin.readArray t)
 
 /-- What the loop variable receives before any conversion (§3.7.3). -/
 def item (c : Cx) (e : UInt32) (t : View) : Judge St Iteration := do
@@ -57,14 +57,14 @@ def item (c : Cx) (e : UInt32) (t : View) : Judge St Iteration := do
   | .builtin .bareArray =>
     let size : Form [.builtin .bareArray] Builtin.int :=
       Builtin.of1 (Library.array_size .variant) (Builtin.of1 Builtin.asArray (.arg 0))
-    return { type := .variant, source := .indexed size Builtin.indexBare.read }
+    return { type := .variant, source := .indexed size Builtin.readBare }
   | .builtin .int => return { type := t, source := .count }
   | .builtin .string =>
     let size : Form [Builtin.string] Builtin.int := Builtin.of1 Library.text_length (.arg 0)
     return { type := t, source := .indexed size (Builtin.of2 Library.text_at (.arg 0) (.arg 1)) }
   | .builtin b => if let some a := b.elem? then
       let size : Form [.builtin b] Builtin.int := Builtin.of1 (Library.packed_size (.builtin b)) (.arg 0)
-      return { type := .builtin a, source := .indexed size (Builtin.indexPacked b a).read }
+      return { type := .builtin a, source := .indexed size (Builtin.readPacked b a) }
   | .param _ => Check.unwritten "flow" (c.at_ e)
   | .cls .. | .iface .. => return { type := ← own c e t, source := .custom }
   | _ => pure ()

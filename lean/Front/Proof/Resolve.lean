@@ -362,7 +362,11 @@ theorem globalMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {n : NameId} :
     · simp only [Option.some.injEq, Meaning.named.injEq] at hx
       cases hx.1
       cases c with
-      | none => exact classNamed_ok ok (node_top ok)
+      | none =>
+        have top := node_top ok
+        rw [Option.getD_none]
+        generalize ClassRef.engine Word.Node = c at top ⊢
+        exact classNamed_ok ok top
       | some c => exact classNamed_ok ok this
     · simp at hx
   · simp only [Option.some.injEq, Meaning.named.injEq] at hx

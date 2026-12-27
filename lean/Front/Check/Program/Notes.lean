@@ -325,9 +325,6 @@ def Span.meets (a b : Span) : Bool := a.first < b.stop && b.first < a.stop
 def warnings : List String :=
   ["onready_export", "shared_resource", "orphan_fields", "animation_target", "text_conversion", "node_nowhere", "root_path", unusedIgnore]
 
-theorem warnings_all (i : Issue) (h : i.severity ≠ .error) : warnings.contains i.code := by
-  cases i <;> first | exact absurd rfl h | simp [warnings, Issue.code]
-
 /-- The names of warnings that nothing in the compiler looks for yet. Nobody knows whether such a name is of use. -/
 def unasked : List String := ["shared_resource", "text_conversion"]
 

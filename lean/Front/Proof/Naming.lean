@@ -81,7 +81,7 @@ theorem small {c : Char} (hc : isLetter c = false) : c.toNat < 128 := by
   simp only [isLetter, Bool.or_eq_false_iff, decide_eq_false_iff_not] at hc
   omega
 
-theorem escapeCode_inj {c d : Char} (hc : isLetter c = false) (hd : isLetter d = false)
+private theorem escapeCode_inj {c d : Char} (hc : isLetter c = false) (hd : isLetter d = false)
     (h : escape.code c = escape.code d) : c = d := by
   simp only [escape.code, List.cons.injEq, and_true, true_and] at h
   exact Char.toNat_inj.mp (hex_inj _ (small hc) _ (small hd) h.1 h.2)
@@ -89,7 +89,7 @@ theorem escapeCode_inj {c d : Char} (hc : isLetter c = false) (hd : isLetter d =
 theorem underscore : isLetter '_' = false ∧ isDigit '_' = false := by decide
 
 /-- One character's code tells it apart from every other, whatever follows. -/
-theorem piece_inj {p : Char → Bool} (hp : ∀ c, isLetter c = true → p c = true) (hq : p '_' = false)
+private theorem piece_inj {p : Char → Bool} (hp : ∀ c, isLetter c = true → p c = true) (hq : p '_' = false)
     {c d : Char} {r r' : List Char}
     (h : (if p c then [c] else escape.code c) ++ r = (if p d then [d] else escape.code d) ++ r') : c = d ∧ r = r' := by
   by_cases a : p c = true <;> by_cases b : p d = true
@@ -113,7 +113,7 @@ theorem piece_inj {p : Char → Bool} (hp : ∀ c, isLetter c = true → p c = t
     have := List.append_inj this (by simp [escape.code])
     exact ⟨escapeCode_inj hc hd this.1, this.2⟩
 
-theorem rest_inj {a b : List Char} (h : a.flatMap escape.rest = b.flatMap escape.rest) : a = b := by
+private theorem rest_inj {a b : List Char} (h : a.flatMap escape.rest = b.flatMap escape.rest) : a = b := by
   have ne (c : Char) : escape.rest c ≠ [] := by
     unfold escape.rest; split <;> simp [escape.code]
   induction a generalizing b with
@@ -190,7 +190,7 @@ theorem index_noDot (i : Nat) : NoDot (index i) := by
   · have := Nat.isDigit_of_mem_toDigits (b := 10) (n := i) (by omega) (by omega) (Nat.toList_repr ▸ m)
     revert this; decide
 
-theorem code_noDot {c : Char} (h : isLetter c = false) : '.' ∉ escape.code c := by
+private theorem code_noDot {c : Char} (h : isLetter c = false) : '.' ∉ escape.code c := by
   have dot : ∀ a < 16, '.' ≠ hexDigit a := by decide +kernel
   have := small h
   simp [escape.code, dot (c.toNat / 16) (by omega), dot (c.toNat % 16) (by omega)]
@@ -967,7 +967,7 @@ theorem segs_dots {a : List PathStep} (ha : ∀ s ∈ a, s.ok = true) : ∀ x �
 
 theorem stepsText_inj {a b : List PathStep} (ha : ∀ s ∈ a, s.ok = true) (hb : ∀ s ∈ b, s.ok = true)
     (h : stepsText a = stepsText b) : a = b := by
-  have cls : "class" = join ["class"] := by decide
+  have cls : "class" = join ["class"] := String.intercalate_singleton.symm
   have one : ∀ x ∈ ["class"], '.' ∉ x.toList := by decide
   have ne (s : PathStep) (ss : List PathStep) : (s :: ss).flatMap PathStep.segs ≠ [] := by cases s <;> simp [PathStep.segs]
   have not_class {s : PathStep} {ss : List PathStep} (o : ∀ t ∈ s :: ss, t.ok = true)

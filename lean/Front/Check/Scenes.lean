@@ -30,9 +30,9 @@ def promised {Γ : List Ty} {t : Ty} (kind : String) (x : Form Γ (.option t)) :
 def parentAs (t : Ty) : Form [nodeTy] t := promised "ParentType" (of1 (Library.node_parent t) (.arg 0))
 
 /-- `node.owner`: a `Node?`, or `t` where the class has `@owner(t)`. -/
-def owner : Option Ty → (r : Ty) × Form [nodeTy] r
-  | none => ⟨_, of1 (Library.node_owner nodeTy) (.arg 0)⟩
-  | some t => ⟨t, promised "ParentType" (of1 (Library.node_owner t) (.arg 0))⟩
+def owner : (t : Option Ty) → Form [nodeTy] (t.getD (.option nodeTy))
+  | none => of1 (Library.node_owner nodeTy) (.arg 0)
+  | some t => promised "ParentType" (of1 (Library.node_owner t) (.arg 0))
 
 /-! ## Instances that come from the engine -/
 
@@ -115,7 +115,7 @@ def ofClass (c m : NameId) (f : HostFunc) (around : Around := {}) : Option Entry
       | none => some (onSelf nodeTy [] (.option nodeTy) (of1 (Library.node_parent nodeTy) (.arg 0)))
       | some t => some (onSelf nodeTy [] t (parentAs t))
   -- Whatever `@owner` says (§6.6.2 point 3).
-  | Front.Word.get_owner => if !node then plain else some (onSelf nodeTy [] (owner none).1 (owner none).2)
+  | Front.Word.get_owner => if !node then plain else some (onSelf nodeTy [] _ (owner none))
   | Front.Word.duplicate | Front.Word.duplicate_deep =>
     if node || c = Front.Word.Resource then
       let t := around.wanted.getD (core r)

@@ -294,10 +294,10 @@ def around (c : Cx) (n : UInt32) (k m : NameId) (f : HostFunc) (of : View) (on :
 def property (p : Front.Check.Program.HostProp) (t of : View) : Judge St Read.Found := do
   if p.owner = Front.Word.Node && (← .fact (.text p.name)) == "owner" then
     match ← relative .owner of with
-    | none => return { type := .option (.cls (.engine Front.Word.Node) []), source := .nodeOwner p (Builtin.owner none).2 }
+    | none => return { type := .option (.cls (.engine Front.Word.Node) []), source := .nodeOwner p (Builtin.owner none) }
     | some u =>
       let type := u.unnamed
-      return { type, source := .nodeOwner p (Builtin.owner (some type.ty)).2 }
+      return { type, source := .nodeOwner p (Builtin.owner (some type.ty)) }
   return { type := t, source := .variable_ (.of (.prop p)) }
 
 end Check.Engine

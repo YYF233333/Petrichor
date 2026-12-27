@@ -28,7 +28,7 @@ theorem run_bind {α β : Type} (j : Judge St α) (k : α → Judge St β) (v : 
 def Based (v : DeclView) (c : ClassRef) : Prop := ∀ c', c = .script c' → ∀ d e, Derives v d c' → v.decl? d = some e →
   e.kind = .cls → v.item (.base d) = some (v.item (.cls d)).says.base
 
-theorem host_total {v : DeclView} (s : St) (n : NameId) (c : ClassRef) (args : List View)
+private theorem host_total {v : DeclView} (s : St) (n : NameId) (c : ClassRef) (args : List View)
     (no : ∀ d, c = .script d → v.decl? d = none) :
     ∃ x, (inherited.hostOf (σ := St) n c).run v s = (.ok x, []) ∧
       match x with
@@ -307,7 +307,7 @@ theorem Based.up {b : DeclId} {args : List Ty} (good : Based v (.script d))
   exact good d rfl x o (.up hb hx)
 
 /-- `test` gives `f` and reports nothing. -/
-private def Tests (v : DeclView) (s : St) (test : DeclId → Judge St Bool) (f : DeclId → Bool) : Prop :=
+def Tests (v : DeclView) (s : St) (test : DeclId → Judge St Bool) (f : DeclId → Bool) : Prop :=
   ∀ c, (test c).run v s = (.ok (f c), [])
 
 private theorem climb_way (items : ItemsOk v) {s : St} {test : DeclId → Judge St Bool} {f : DeclId → Bool}
@@ -547,8 +547,9 @@ theorem levelOf_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site) 
   apply bind_member (MemberOf v n d e)
   · split
     · next kind =>
-      simpa only [MemberOf, kind] using inherited_iff facts items s n
+      obtain ⟨x, run, says⟩ := inherited_iff facts items s n
         (c := .script d) ((v.scopeIds d).map .param) (by simp [DeclView.declared, DeclView.cls?, hd, kind]) good
+      exact ⟨x, run, by cases x <;> simpa only [MemberOf, kind] using says⟩
     · next kind =>
       rw [run_bind _ _ v s _ (ownMember_eq v s d n)]
       cases named : (v.fact (.named d n)).head? with

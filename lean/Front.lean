@@ -73,8 +73,11 @@ import Front.Check.Body
 import Front.Check.Brackets
 import Front.Check.Entry
 import Front.Check.Lookup
+import Front.Check.LookupSample
 import Front.Check.Host
+import Front.Check.Proof.Accessor
 import Front.Check.Proof.Names
+import Front.Check.Proof.Notes
 import Front.Check.Proof.Parts
 import Front.Check.Scene
 import Front.Check.Decl.Tables

@@ -28,6 +28,10 @@ def How.form : {Γ : List Ty} → {s t : Ty} → How s t → Form Γ s → Form 
 
 def How.unary {s t : Ty} (how : How s t) : Form [s] t := how.form (.arg 0)
 
+/-- Without fields, so that it is a number. -/
+def widen.plain (e : EnumRef) : Judge St Bool :=
+  .walk (fun v => .ok (v.hier.isPlainEnum e))
+
 /-- Numbers, vectors, enums and texts (§3.1.1 point 2). -/
 def widen : (s t : Ty) → Judge St (Option (How s t))
   | .builtin .int, .builtin .float => return some (.row Library.floatOfInt)
@@ -40,14 +44,10 @@ def widen : (s t : Ty) → Judge St (Option (How s t))
   | .builtin .stringName, .builtin .string => return some (.row Library.text_of_name)
   | .builtin .nodePath, .builtin .string => return some (.row Library.text_of_path)
   | .enum_ e as, .builtin .int => do
-    if ← plain e then return some (.row (Library.enum_int (.enum_ e as))) else return none
+    if ← widen.plain e then return some (.row (Library.enum_int (.enum_ e as))) else return none
   | .enum_ e as, .builtin .float => do
-    if ← plain e then return some (.seq (.row (Library.enum_int (.enum_ e as))) (.row Library.floatOfInt)) else return none
+    if ← widen.plain e then return some (.seq (.row (Library.enum_int (.enum_ e as))) (.row Library.floatOfInt)) else return none
   | _, _ => return none
-where
-  /-- Without fields, so that it is a number. -/
-  plain (e : EnumRef) : Judge St Bool :=
-    .walk (fun v => .ok (v.hier.isPlainEnum e))
 
 /-- What is known of the source, and the place where an error stands. -/
 structure From where

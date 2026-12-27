@@ -48,7 +48,7 @@ structure Entries (d j w : Ty) where
 
 def entries? : (d : Ty) → Option ((j w : Ty) × Entries d j w)
   | .dict j w => some ⟨j, w, of1 (Library.dict_keys j w) (.arg 0), dictAt (k := j) (v := w) (.arg 0) (.arg 1)⟩
-  | .builtin .bareDict => some ⟨.variant, .variant, rawKeys, bareIndex.read⟩
+  | .builtin .bareDict => some ⟨.variant, .variant, rawKeys, readBareDict⟩
   | _ => none
 
 /-- Read with the original key, then use the converted one for both

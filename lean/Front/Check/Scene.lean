@@ -109,7 +109,7 @@ def ownClass (c : NodeClass) : J σ (Option (DeclId × Decl)) := do
 /-! ## The value of a type -/
 
 def casesOf (e : DeclId) : J σ (List (NameId × DeclId)) :=
-  ofFacts (·.membersOf e .case) fun _ _ f => by simp only [DeclView.membersOf, Front.decl_same f, f]
+  ofFacts (·.membersOf e .case) fun _ _ f => Front.membersOf_same f e .case
 
 /-- What a file that is stored as a value holds, as far as it is known. -/
 def fileIs (file : UInt32) (t : Ty) : J σ (Option Ty) := do

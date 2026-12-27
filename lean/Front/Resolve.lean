@@ -83,19 +83,19 @@ def languageType : String → Option Named
   | "NativeKey" => some (.cap .nativeKey)
   | s => (builtinNames.lookup s).map (.type <| .builtin ·)
 
-def languageTypes : Array (Option Named) := words.map languageType
+def languageTypes : Array (Option Named) := (words.toList.map languageType).toArray
 
 /-- `languageType` of the word `n`. -/
 def languageTypeOf (n : NameId) : Option Named := languageTypes[n.toNat]?.getD none
 
 def builtinWords : List (Builtin × NameId) :=
-  builtinNames.map fun (s, b) => (b, .ofNat (words.idxOf s))
+  builtinNames.map fun (s, b) => (b, .ofNat (words.toList.idxOf s))
 
 /-- The name of a value type, which owns enums such as `Vector3.Axis`. A container without type
 arguments is none of `builtinNames`, as its name takes some. -/
 def builtinName (b : Builtin) : NameId := match b with
-  | .bareArray => .ofNat (words.idxOf "Array")
-  | .bareDict => .ofNat (words.idxOf "Dictionary")
+  | .bareArray => .ofNat (words.toList.idxOf "Array")
+  | .bareDict => .ofNat (words.toList.idxOf "Dictionary")
   | b => (builtinWords.lookup b).getD 0
 
 -- Each has a name of its own.

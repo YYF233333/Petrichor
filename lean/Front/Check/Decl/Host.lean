@@ -97,7 +97,7 @@ def stored_6_5_1 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
     .demand (fun v => canExport v Δ node fuel t.ty) (.lacks t.ty .exported) (← partAt d s .value)
 
 def fieldsOf (d : DeclId) : J σ (List (NameId × DeclId)) :=
-  ofFacts (·.membersOf d .field) fun _ _ f => by simp only [DeclView.membersOf, Front.decl_same f, f]
+  ofFacts (·.membersOf d .field) fun _ _ f => Front.membersOf_same f d .field
 
 /-- §6.5.1: the names under which the inspector shows a variable `at_` of the type `t`, with their
 types: one, or that of each field, `hit/damage`. `n` as for `canExport`, which is asked first. -/

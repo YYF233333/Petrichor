@@ -106,7 +106,7 @@ def cursor (c : At) (n : UInt32) (e : Expr) (t : Ty) (plan : IterSource) : Makin
   | .indexed size read => indexed p (← value e) size read
   | .keys (box := box) (k := k) keys =>
     let d ← fresh box
-    let rest ← indexed p (op p keys [.var d box]) (of1 (Library.array_size k) (.arg 0)) (Builtin.indexArray k).read
+    let rest ← indexed p (op p keys [.var d box]) (of1 (Library.array_size k) (.arg 0)) (Builtin.readArray k)
     return { rest with setup := .bind d (← value e) :: rest.setup }
   | .literal (ss := ss) bs =>
     let ⟨_, parts⟩ ← expr c e
