@@ -1,0 +1,95 @@
+"""Whether the runners of Godot projects notice what an exit code of 0 leaves out.
+
+    python tests/tools/test_execution.py
+"""
+
+import contextlib
+import importlib.util
+import io
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+REFUSAL = 'res://later.pet does not run: res://later.pet:4:2: "await" can only stand in an async function.'
+REFUSED = f"ERROR: {REFUSAL}\n   at: push_error (core/variant/variant_utility.cpp:1024)\n"
+FAULTS = (
+    REFUSED,
+    "SCRIPT ERROR: Invalid call. Nonexistent function 'missing' in base 'Nil'.\n          at: _initialize (/home/user/petrichor/tests/editor/load.gd:5)\n",
+    # tests/exec/run.py has the places in the engine.
+    'WARNING: 1 RID of type "CanvasItem" was leaked.\n',
+    "WARNING: 1 ObjectDB instance was leaked at exit (run with `--verbose` for details).\n",
+    "ERROR: 1 RID allocations of type 'PN13RendererDummy14TextureStorage12DummyTextureE' were leaked at exit.\n",
+    "ERROR: 21 resources still in use at exit (run with --verbose for details).\n",
+)
+# Lines that a script prints itself.
+PRINTED = "res://door.pet does not run: locked\n2 resources still in use at exit\n"
+
+
+def runner(folder):
+    """tests/<folder>/run.py. Several folders have one, and no other test may get this one by its name."""
+    with mock.patch.dict(sys.modules), mock.patch.object(sys, "path", [str(ROOT / "tests/exec"), *sys.path]):
+        sys.modules.pop("run", None)
+        spec = importlib.util.spec_from_file_location(folder + "_run", ROOT / "tests" / folder / "run.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
+
+
+GAMES, EDITOR = runner("exec"), runner("editor")
+
+
+def play(said):
+    return GAMES.play([sys.executable, "-c", "import sys; sys.stdout.write(sys.argv[1])", said], 60)
+
+
+def load(said):
+    """The load of a project whose one script gets loaded, whatever else the engine says."""
+    def engine(command, stdout, **_):
+        stdout.write(f"loaded res://player.pet\n{said}".encode())
+        return subprocess.CompletedProcess(command, 0)
+
+    with tempfile.TemporaryDirectory() as folder, mock.patch.object(subprocess, "run", engine):
+        return EDITOR.load_programs("godot", pathlib.Path(folder, "game"), "game", [pathlib.Path("player.pet")])
+
+
+class Execution(unittest.TestCase):
+    def setUp(self):
+        shown = contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO(), "utf-8"))
+        shown.__enter__()
+        self.addCleanup(shown.__exit__, None, None, None)
+
+    def test_one_project(self):
+        with mock.patch.object(EDITOR, "prepared", return_value=None) as prepared:
+            code = EDITOR.main(["godot", "--build", "--project", "fps"])
+        self.assertEqual([call.args[0] for call in prepared.call_args_list], ["fps"])
+        self.assertNotEqual(code, 0)
+
+    def test_faults(self):
+        for fault in FAULTS:
+            with self.subTest("load", fault=fault):
+                self.assertFalse(load(fault))
+            with self.subTest("play", fault=fault):
+                self.assertNotEqual(play("0 failed\n" + fault), 0)
+
+    def test_no_checks(self):
+        self.assertNotEqual(play(""), 0)
+
+    def test_no_fault(self):
+        """divide.pet has its error on purpose, and count.pet can print once more after the result."""
+        wanted = "SCRIPT ERROR: ProgramError: IntDivByZero\n   at: _process (res://pet/divide.pet:10)\n"
+        self.assertTrue(load(PRINTED))
+        self.assertEqual(play(wanted + PRINTED + "0 failed\n-1\n"), 0)
+
+    def test_wanted_refusal(self):
+        self.assertEqual(GAMES.amiss(REFUSED, REFUSAL), [])
+        for said in ("", REFUSED * 2, REFUSED.replace("4:2", "5:2"), REFUSED.replace("later", "count"), *(REFUSED + fault for fault in FAULTS[1:])):
+            with self.subTest(said):
+                self.assertTrue(GAMES.amiss(said, REFUSAL))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,13 +5,17 @@
 runs tests/editor/project: what somebody sees who writes .pet scripts there
 (addons/checks/plugin.gd). Exits with 1 if a check failed.
 
-    python tests/editor/run.py [godot] --build [--without-dialogue]
+    python tests/editor/run.py [godot] --build [--project deck|fps|ring] [--without-dialogue]
 
-Build the three converted games with their original resources through the project
-compiler. Load every script that got a program, including those outside the startup
-scene. Keep both logs in build/editor-projects. This does not exercise gameplay or
-establish whether the compiler was right to refuse a script. With --without-dialogue
-the Ring copy omits the unused function that awaits a third-party GDScript coroutine.
+Build the three converted games, or the one of --project, with their original resources
+through the project compiler. Load every script that got a program, including those outside
+the startup scene. Keep both logs in build/editor-projects. This does not exercise gameplay
+or establish whether the compiler was right to refuse a script. With --without-dialogue
+the Ring copy omits the unused function that awaits a third-party GDScript coroutine, and
+the other copies stay as they are. An error in a GDScript, a script that does not run and a
+leak are diagnostics (amiss in tests/exec/run.py). Any of them fails the load. Those of the
+build are reported only, as what the editor leaks when it exits says nothing against the
+programs that it wrote.
 
     python tests/editor/run.py [godot] --reports
 
@@ -29,6 +33,7 @@ target=editor` built, and the editor runs headless. It has the priority of whoev
 below that of a full machine's other programs, Windows gives it next to no time.
 """
 
+import argparse
 import collections
 import os
 import pathlib
@@ -38,9 +43,14 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-GODOT = "C:/godot-official/4.8-stable/Godot_v4.8-stable_win64_console.exe"
+sys.path.insert(0, os.path.join(ROOT, "tests", "exec"))
+from artifact import read_artifact
+from project_jobs import projects
+from run import GODOT, amiss
+
 PLUGIN = 'enabled=PackedStringArray("res://addons/checks/plugin.cfg")'
 REAL = {"deck": "deck_builder_tutorial", "fps": "starter-kit-fps", "ring": "ring", "project": None}
+GAMES = [name for name, original in REAL.items() if original]
 
 
 def copy_to(name, folder):
@@ -139,26 +149,23 @@ def load_programs(godot, root, name, programs):
                                   stdout=out, stderr=subprocess.STDOUT, timeout=600).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
-    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
-    loaded = [line.removeprefix("loaded ") for line in lines if line.startswith("loaded ")]
-    for line in lines:
-        if " does not run: " in line:
-            print(line)
+    said = log.read_text(encoding="utf-8", errors="replace")
+    loaded = [line.removeprefix("loaded ") for line in said.splitlines() if line.startswith("loaded ")]
+    wrong = amiss(said)
+    for text in wrong:
+        print(f"{name}: load: {text}")
     for path in sorted(set(paths) - set(loaded)):
         print(f"{name}: did not load {path}")
-    print(f"{name}: exit {code}, loaded {len(loaded)}/{len(paths)}, log {log}", flush=True)
-    return code == 0 and loaded == paths
+    print(f"{name}: load: exit {code}, loaded {len(loaded)}/{len(paths)}, {len(wrong)} diagnostics, log {log}", flush=True)
+    return code == 0 and loaded == paths and not wrong
 
 
-def builds(godot, without_dialogue):
-    sys.path.insert(0, os.path.join(ROOT, "tests", "exec"))
-    from artifact import read_artifact
-
+def builds(godot, names, without_dialogue):
+    print(f"projects: {', '.join(names)}; not run: {', '.join(name for name in GAMES if name not in names) or 'none'}; "
+          f"changed: {'ring, without dialogue()' if without_dialogue and 'ring' in names else 'none'}", flush=True)
     failed = False
-    for name, original in REAL.items():
-        if not original:
-            continue
-        project = prepared(name, original, "load-" if without_dialogue else "build-")
+    for name in names:
+        project = prepared(name, REAL[name], "load-" if without_dialogue else "build-")
         if not project:
             failed = True
             continue
@@ -187,7 +194,10 @@ def builds(godot, without_dialogue):
             if state == "done":
                 programs.append(path)
             print(f"{name}/{path.as_posix()}: {state}")
-        print(f"{name}: exit {code}, {len(scripts)} scripts, {dict(counts)}, log {log}", flush=True)
+        left = amiss(log.read_text(encoding="utf-8", errors="replace"))
+        for text in left:
+            print(f"{name}: build (reported only): {text}")
+        print(f"{name}: build: exit {code}, {len(scripts)} scripts, {dict(counts)}, {len(left)} diagnostics (reported only), log {log}", flush=True)
         if programs:
             failed |= not load_programs(godot, root, name, programs)
         failed |= code != 0 or not scripts or counts["done"] != len(scripts)
@@ -201,6 +211,7 @@ def report(godot, name):
         shutil.rmtree(scenes, ignore_errors=True)
         subprocess.run([sys.executable, os.path.join(ROOT, "tests", "compiler", "front", "random_scenes.py"), scenes, "1", "40"], check=True)
         code = run(godot, scenes, "--reports")
+        print(f"{name}: exit {code}", flush=True)
         return same_scenes(name, scenes) and code == 0
 
     project = prepared(name, REAL[name])
@@ -221,22 +232,31 @@ def report(godot, name):
 
 
 def reports(godot):
-    sys.path.insert(0, os.path.join(ROOT, "tests", "exec"))
-    from project_jobs import projects
-
     right = projects(__file__, godot, [*REAL, "random"], report)
     return int(not all(right.values()))
 
 
 def main(argv):
-    godot = next((a for a in argv if not a.startswith("--")), GODOT)
-    if "--job" in argv:
-        return int(not report(godot, argv[argv.index("--job") + 1]))
-    if "--build" in argv:
-        return builds(godot, "--without-dialogue" in argv)
-    if "--reports" in argv:
-        return reports(godot)
-    return run(godot, copy_to("checks", os.path.join(ROOT, "tests", "editor", "project")), "--checks")
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    options.add_argument("godot", nargs="?", default=GODOT)
+    entry = options.add_mutually_exclusive_group()
+    entry.add_argument("--build", action="store_true")
+    entry.add_argument("--reports", action="store_true")
+    entry.add_argument("--job", choices=[*REAL, "random"], help=argparse.SUPPRESS)
+    options.add_argument("--project", choices=GAMES, action="append")
+    options.add_argument("--without-dialogue", action="store_true")
+    given = options.parse_args(argv)
+    if not given.build and (given.project or given.without_dialogue):
+        options.error("--project and --without-dialogue go with --build")
+    if given.project and len(given.project) > 1:
+        options.error("--project takes one project. All of them run without it")
+    if given.job:
+        return int(not report(given.godot, given.job))
+    if given.build:
+        return builds(given.godot, given.project or GAMES, given.without_dialogue)
+    if given.reports:
+        return reports(given.godot)
+    return run(given.godot, copy_to("checks", os.path.join(ROOT, "tests", "editor", "project")), "--checks")
 
 
 if __name__ == "__main__":

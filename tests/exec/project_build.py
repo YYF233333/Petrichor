@@ -94,13 +94,15 @@ class Godot:
             raise SystemExit(f"--build-solutions ended with {code}, which does not fit {[(n, m.state) for n, m in made.items()]}:\n{said}")
         return made
 
-    def play(self):
+    def play(self, refusal=None):
         """The lines that main.tscn prints in its first frames, all that the game says, and whether
-        it came to its end with nothing amiss (run.py)."""
+        it came to its end with nothing amiss (run.py) but the `refusal` that a test wants."""
         # Games with the same application name share the default log (6b1d992,
         # core/os/os.cpp:336-350, main/main.cpp:2313-2340).
         code, printed, reported = self.run("--no-header", "--log-file", self.project / ".godot/game.log", "--quit-after", str(FRAMES), "res://main.tscn")
-        return [line.strip() for line in printed.splitlines() if line.strip()], f"{printed}{reported}\nthe game ended with {code}", code == 0 and not amiss(reported)
+        found = amiss(reported, refusal)
+        said = "\n".join([f"{printed}{reported}", f"the game ended with {code}", *(f"diagnostic: {text}" for text in found)])
+        return [line.strip() for line in printed.splitlines() if line.strip()], said, code == 0 and not found
 
 
 def scene(nodes):
@@ -304,7 +306,7 @@ def outside_godot(tool):
     check(done, "outside: volume.pet beside them gets its program", *told({"volume.pet": made["volume.pet"]}))
     if done:
         write(tool.project, scene(["volume.pet", "asks.gd"]))
-        printed, said, ended = tool.play()
+        printed, said, ended = tool.play("res://wrong.pet does not run: " + "\n".join(made["wrong.pet"].errors))
         check(ended and printed[:1] == ["42"], "outside: and it runs", said)
         # What ClassDB says where it is asked for a class that is not there (core/object/class_db.cpp:575; 6b1d992).
         check(printed[1:] == ["<null>"] and "Cannot get class" not in said and "res://wrong.pet makes no object" in said,
