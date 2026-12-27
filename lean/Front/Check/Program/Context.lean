@@ -144,6 +144,7 @@ structure Project where
   position : Out.Place → Option Position
   /-- The words of a place in the code, in the file that it is in. -/
   span : Out.Place → Option Span
+  excerpt : (file : UInt32) → Span → Option String
   /-- Of a file without an error of its own: where the reason leads. -/
   rests : (file : UInt32) → Out.Reason → Problem
   /-- What becomes of a report in the code. -/

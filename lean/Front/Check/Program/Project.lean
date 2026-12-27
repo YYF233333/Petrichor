@@ -104,8 +104,8 @@ def bodiesOf (script : Script) : List ((b : BodyId) × b.role.Tree) :=
 def file (known : Known) (described : Described) (script : Script) : Except (List Problem) File :=
   let classes := script.made.filterMap fun m => described.classes.find? m.id
   match script.text, classes with
-  | .refused why, _ =>
-    .error [{ unsupported := false, at_ := some (positionOf script why.place), text := s!"Syntax error: {why.what} (§{why.clause})." }]
+  | .refused why _, _ =>
+    .error [{ unsupported := false, code := "syntax", at_ := some (positionOf script why.place), text := s!"Syntax error: {why.what} (§{why.clause})." }]
   -- What is known of it can be wrong all the same: the name of its class.
   | .odd, _ | _, [] =>
     .error (notYet none "the syntax of this script" ::
@@ -138,6 +138,6 @@ def project (host : DeclView) (snapshot : Snapshot) : Whole :=
   let described := s.described known
   let view := s.view known
   { view, inspected, files := (s.all.drop 1).map (s.file known described), classes := described.classes, world := s.scenes
-    position := s.position, span := s.span, rests := s.rests known, problem := s.problem view, scenes := s.scenesBuilt known }
+    position := s.position, span := s.span, excerpt := s.excerpt, rests := s.rests known, problem := s.problem view, scenes := s.scenesBuilt known }
 
 end Front.Check.Program

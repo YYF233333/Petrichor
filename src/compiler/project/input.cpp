@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <set>
+#include <string_view>
 #include <utility>
 
 namespace petrichor::compiler::project {
@@ -85,7 +86,8 @@ Input InputReader::read(const snapshot::Snapshot &p_snapshot, std::vector<std::s
 		}
 		if (entry.kind == FileKind::Script) {
 			if (entry.text) {
-				input.sources.push_back({ path_of(id), std::string(entry.text->text()) });
+				std::string bytes(entry.text->has_mark() ? base::BYTE_ORDER_MARK : std::string_view());
+				input.sources.push_back({ path_of(id), bytes.append(entry.text->text()) });
 			} else {
 				world.skipped.push_back(path_of(id));
 			}

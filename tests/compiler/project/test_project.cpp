@@ -4,8 +4,8 @@
 #include "front/lean_library.h"
 #include "project/edits.h"
 
+#include <algorithm>
 #include <map>
-#include <optional>
 #include <random>
 #include <set>
 #include <string>
@@ -25,42 +25,6 @@ using Urgency = front::Worker::Urgency;
 namespace {
 
 using Results = std::map<std::string, std::string>;
-
-// The reports of each script, scene, resource and the project settings, by path.
-Results results_of(const project::Checks &p_checks, const base::ProjectTables &p_tables) {
-	Results results;
-	for (const project::Checked &file : p_checks.files) {
-		std::string text;
-		for (const base::Diagnostic &report : file.reports) {
-			text += shown(report, p_tables) + '\n';
-		}
-		CHECK(results.emplace(p_tables.paths.text(file.file), text).second);
-	}
-	for (const project::CheckedSaved &saved : p_checks.saved) {
-		std::string text;
-		for (const base::Diagnostic &report : saved.reports) {
-			text += report.location.file.is_valid() ? shown(report, p_tables) + '\n' : report.message + '\n';
-		}
-		CHECK(results.emplace("saved " + (saved.file ? std::string(p_tables.paths.text(*saved.file)) : "settings"), text).second);
-	}
-	return results;
-}
-
-Results done(const project::Project::Check &p_check, const base::ProjectTables &p_tables) {
-	const front::Ended &ended = p_check.ticket.wait();
-	if (const front::Failed *failed = std::get_if<front::Failed>(&ended)) {
-		FAIL_CHECK(failed->why);
-	}
-	REQUIRE(std::holds_alternative<front::Done>(ended));
-	REQUIRE(p_check.found->state);
-	return results_of(*p_check.found, p_tables);
-}
-
-// What a project says that has seen nothing else.
-Results from_nothing(const FileBytes &p_files) {
-	project::Project other(lean_front());
-	return done(other.check(snapshot_of(p_files, other.tables()), std::nullopt, Urgency::Awaited), other.tables());
-}
 
 // As a build writes it.
 std::string placed(const std::string &p_path, const front::ScriptReport &p_report) {
@@ -98,8 +62,7 @@ Results done(const project::Project::Analysis &p_analysis) {
 	for (const front::CheckedScript &script : p_analysis.found->scripts) {
 		std::string text;
 		for (const front::ScriptReport &report : script.reports) {
-			CHECK(report.code.empty() == (report.severity == base::Severity::Error));
-			text += report.code + ' ' + placed(script.path, report) + '\n';
+			text += std::to_string(int(report.severity)) + ' ' + report.code + ' ' + placed(script.path, report) + '\n';
 		}
 		CHECK(results.emplace(script.path, text).second);
 	}
@@ -134,7 +97,7 @@ TEST_CASE("an analysis gives what a new project would, whatever was asked before
 		Results on_disk = analyzed_from_nothing(edits.files());
 		project::Project::Analysis all = edited.analyze(disk, {}, Urgency::Background);
 		std::string changes;
-		for (int step = fuzz.count ? fuzz.count : 3; step > 0; step--) {
+		for (int step = fuzz.count ? fuzz.count : 6; step > 0; step--) {
 			changes += '\n' + edits.step();
 			CAPTURE(changes);
 			const std::shared_ptr<const snapshot::Snapshot> now = snapshot_of(edits.files(), tables);
@@ -173,9 +136,8 @@ TEST_CASE("an analysis says of the sources what a build does") {
 		CAPTURE(folder);
 		project::Project both(lean_front());
 		const std::shared_ptr<const snapshot::Snapshot> now = snapshot_of(files_in(folder), both.tables());
-		const project::Input input = project::InputReader(both.tables()).read(*now, {}, nullptr);
 		const project::Project::Analysis analysis = both.analyze(now, {}, Urgency::Awaited);
-		const project::Project::Build build = both.build(now, input.sources, input.world, true);
+		const project::Project::Build build = both.build(now, std::vector<std::string>(), true);
 		finish(analysis);
 		finish(build);
 		REQUIRE(analysis.found->scripts.size() == build.found->scripts.size());
@@ -185,15 +147,21 @@ TEST_CASE("an analysis says of the sources what a build does") {
 			std::set<std::string> errors;
 			std::set<std::string> notices;
 			for (const front::ScriptReport &report : analysis.found->scripts[i].reports) {
-				(report.severity == base::Severity::Error ? errors : notices).insert(placed(built.path, report));
+				const bool error = report.severity == wire::Severity::Error;
+				(error ? errors : notices).insert((error ? "" : std::to_string(report.severity == wire::Severity::Hint) + report.code) + placed(built.path, report));
 			}
-			// Without an error in its source, a script can still lack its program.
-			if (!errors.empty()) {
-				CHECK(errors == std::set<std::string>(built.errors.begin(), built.errors.end()));
+			const std::set<std::string> refused(built.errors.begin(), built.errors.end());
+			CHECK(std::includes(refused.begin(), refused.end(), errors.begin(), errors.end()));
+			// Without an error in its source, a script can still lack its program: its code is not
+			// supported yet, or a script that it uses has none, which is said without a place.
+			for (const std::string &error : refused) {
+				const bool of_program = errors.empty() && (error.find(": [unsupported] ") != std::string::npos || error.rfind(built.path + ": This script uses ", 0) == 0);
+				CAPTURE(error);
+				CHECK((of_program || errors.count(error) > 0));
 			}
 			std::set<std::string> told;
 			for (const front::Notice &notice : built.notices) {
-				told.insert(notice.text);
+				told.insert(std::to_string(notice.hint) + notice.code + notice.text);
 			}
 			CHECK(notices == told);
 		}
@@ -243,104 +211,5 @@ TEST_CASE("an analysis that waits for the engine's model of a scene goes on once
 		const Results results = done(project.analyze(now, {}, Urgency::Awaited));
 		const std::string &said = results.at("res://gate.pet");
 		CHECK((said.find("res://gate.pet:3:") != std::string::npos && said.find("\"Door\"") != std::string::npos) == (node == "Window"));
-	}
-}
-
-TEST_CASE("a project gives what a new one would, whatever it is asked and in which order") {
-	if (!lean_front()) {
-		return;
-	}
-	const FuzzSettings fuzz = fuzz_settings();
-	int dropped = 0;
-	int finished = 0;
-	for (const std::string folder : { "tests/front/projects/legal", "tests/front/projects/names", "tests/front/projects/scene", "tests/compiler/syntax-inputs/ring/breakout" }) {
-		CAPTURE(folder);
-		const uint64_t seed = fuzz.count ? fuzz.seed : 1;
-		std::mt19937_64 random(seed);
-		const auto below = [&](size_t p_count) { return size_t(random() % p_count); };
-		Edits edits(files_in(folder), seed);
-		project::Project edited(lean_front());
-		base::ProjectTables &tables = edited.tables();
-		std::shared_ptr<const snapshot::Snapshot> disk = snapshot_of(edits.files(), tables);
-		Results on_disk = from_nothing(edits.files());
-		project::Project::Check all = edited.check(disk, std::nullopt, Urgency::Background);
-		std::string changes;
-		for (int step = fuzz.count ? fuzz.count : 6; step > 0; step--) {
-			changes += '\n' + edits.step();
-			CAPTURE(changes);
-			const std::shared_ptr<const snapshot::Snapshot> now = snapshot_of(edits.files(), tables);
-			const Results expected = from_nothing(edits.files());
-			// A few files, as they are open in the editor. Some of them are no scripts.
-			std::vector<base::FileId> open;
-			Results of_open;
-			for (const base::FileId file : now->files()) {
-				if (below(3) == 0) {
-					open.push_back(file);
-					if (const auto found = expected.find(std::string(tables.paths.text(file))); found != expected.end()) {
-						of_open.insert(*found);
-					}
-				}
-			}
-			const project::Project::Check typed = edited.check(now, open, Urgency::Awaited);
-			// Nobody needs this one any more, as when somebody types on.
-			edited.check(now, open, Urgency::Awaited).ticket.drop();
-			CHECK(done(typed, tables) == of_open);
-			// That of the disk goes on as if nothing had been between.
-			if (below(3) == 0) {
-				all.ticket.drop();
-				const bool gone = std::holds_alternative<front::Dropped>(all.ticket.wait());
-				dropped += gone;
-				CHECK(gone == !all.found->state);
-			} else {
-				finished++;
-				CHECK(done(all, tables) == on_disk);
-			}
-			if (below(2)) { // Saved.
-				disk = now;
-				on_disk = expected;
-			}
-			all = edited.check(disk, std::nullopt, Urgency::Background);
-		}
-		CHECK(done(all, tables) == on_disk);
-	}
-	MESSAGE(finished << " checks in the background ended, " << dropped << " were dropped before");
-}
-
-TEST_CASE("a check that waits for the engine's model of a scene goes on once it is there") {
-	if (!lean_front()) {
-		return;
-	}
-	project::Project project(lean_front());
-	base::ProjectTables &tables = project.tables();
-	const FileBytes files{ { "gate.pet", "extends Node2D\nfunc open() -> void:\n\t$Door.queue_free()\n" }, { "gate.scn", "" } };
-	const base::FileId file = tables.paths.intern("res://gate.scn");
-	const std::vector<base::FileId> scripts{ tables.paths.intern("res://gate.pet") };
-	std::shared_ptr<const snapshot::Snapshot> now = snapshot_of(files, tables);
-	for (const std::string node : { "Window", "Door" }) {
-		CAPTURE(node);
-		// Another version of the file, which nobody has read.
-		snapshot::SnapshotBuilder builder(tables.paths, *now, now->revision() + 1, snapshot::Snapshot::View::Disk);
-		snapshot::FileEntry entry;
-		entry.path = file;
-		entry.kind = snapshot::FileKind::BinaryScene;
-		entry.content = base::fingerprint_of(node);
-		builder.set_file(entry);
-		now = builder.build();
-		const project::Project::Check waiting = project.check(now, scripts, Urgency::Awaited);
-		const front::Needs *needs = std::get_if<front::Needs>(&waiting.ticket.wait());
-		REQUIRE(needs);
-		REQUIRE(needs->inputs.size() == 1);
-		const snapshot::SceneModelRequest *request = std::get_if<snapshot::SceneModelRequest>(&needs->inputs[0]);
-		REQUIRE(request);
-		CHECK(request->path == file);
-		CHECK(request->content == entry.content);
-		const auto text = base::SourceText::make("[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://gate.pet\" id=\"1\"]\n[node name=\"Gate\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n[node name=\"" + node + "\" type=\"Node\" parent=\".\"]\n");
-		const auto model = std::make_shared<scene::SceneModel>(*scene::read_text({ file, "" }, *text));
-		model->origin = scene::Origin::Engine;
-		model->content = entry.content;
-		project.inputs().put_scene_model(model);
-		// Of the same snapshot.
-		const Results results = done(project.check(now, scripts, Urgency::Awaited), tables);
-		CHECK((results.at("res://gate.pet").find("no_node") != std::string::npos) == (node == "Window"));
 	}
 }

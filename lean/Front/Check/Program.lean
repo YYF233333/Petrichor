@@ -121,6 +121,6 @@ def check (host : DeclView) (s : Snapshot) : Analysis :=
     | .ok x => p.checked x (early x.file ++ cycles x.file.id)
     -- Of a file without a tree nothing else is known.
     | .error problems => (.error problems, []))
-  { externals := externals p.view, debug := s.debug, position := p.position, files, scenes := p.scenes }
+  { externals := externals p.view, debug := s.debug, position := p.position, excerpt := p.excerpt, files, scenes := p.scenes }
 
 end Front.Check.Program

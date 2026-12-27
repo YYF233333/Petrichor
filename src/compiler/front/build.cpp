@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iterator>
 #include <string_view>
 #include <tuple>
 
@@ -382,20 +381,17 @@ bool read_scene(wire::Reader &r_from, SceneReport &r_scene) {
 }
 
 bool read_report(wire::Reader &r_from, ScriptReport &r_report) {
-	static constexpr base::Severity SEVERITIES[] = { base::Severity::Error, base::Severity::Warning, base::Severity::Hint };
-	uint32_t severity;
 	bool placed;
-	if (!r_from.tag(severity, uint32_t(std::size(SEVERITIES))) || !read_text(r_from, r_report.code) || !wire::read(r_from, placed)) {
+	if (!wire::read(r_from, r_report.severity) || !read_text(r_from, r_report.code) || !wire::read(r_from, placed)) {
 		return false;
 	}
-	r_report.severity = SEVERITIES[severity];
 	if (placed) {
 		base::SourcePosition &at = r_report.at.emplace();
 		if (!r_from.word(at.line) || !r_from.word(at.column)) {
 			return false;
 		}
 	}
-	return read_text(r_from, r_report.text);
+	return read_text(r_from, r_report.excerpt) && read_text(r_from, r_report.text);
 }
 
 bool read_checked(wire::Reader &r_from, CheckedScript &r_script) {

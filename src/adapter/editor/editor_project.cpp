@@ -3,13 +3,11 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/admit.h"
 #include "adapter/editor/engine_classes.h"
-#include "adapter/editor/foreign_members.h"
 #include "adapter/editor/scene_reader.h"
 #include "adapter/editor/script_header.h"
 #include "adapter/load.h"
 #include "adapter/text.h"
-#include "compiler/scene/scene_facts.h"
-#include "compiler/syntax/parser.h"
+#include "compiler/outline/outline.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/code_edit.hpp>
@@ -29,8 +27,8 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
-#include <chrono>
 #include <set>
+#include <string_view>
 #include <thread>
 
 using namespace godot;
@@ -135,84 +133,6 @@ std::optional<std::string> path_of_uid(const std::string &p_uid) {
 	ResourceUID &known = *ResourceUID::get_singleton();
 	const int64_t id = known.text_to_id(godot_string(p_uid));
 	return id != ResourceUID::INVALID_ID && known.has_id(id) ? std::optional<std::string>(utf8_of(known.get_id_path(id))) : std::nullopt;
-}
-
-front::World::Foreign foreign_script(const base::ProjectTables &p_tables, const snapshot::ScriptClassInfo *p_info, const base::SourceText *p_text) {
-	front::World::Foreign script;
-	if (p_info) {
-		if (p_info->global_name.is_valid()) {
-			script.global_name = p_tables.names.text(p_info->global_name);
-		}
-		if (p_info->base_script.is_valid()) {
-			script.base_script = p_tables.paths.text(p_info->base_script);
-		}
-		script.native_base = p_info->native_base;
-	}
-	if (p_text) {
-		script.mentions = compiler::scene::paths_in(p_text->text());
-	}
-	return script;
-}
-
-// The project beside its scripts, from what `p_disk` has of it. It has the engine load
-// nothing: that would run the project's `@tool` scripts.
-front::World world_of(const base::ProjectTables &p_tables, const snapshot::Snapshot &p_disk, const std::vector<front::Source> &p_sources, std::vector<std::string> p_skipped) {
-	front::World world;
-	world.skipped = std::move(p_skipped);
-	std::set<std::string> uids;
-	const auto take_uids = [&](std::string_view p_text) {
-		const std::vector<std::string> found = uids_in(p_text);
-		uids.insert(found.begin(), found.end());
-	};
-	for (const front::Source &source : p_sources) {
-		take_uids(source.bytes);
-	}
-	for (const base::FileId id : p_disk.files()) {
-		const snapshot::FileEntry &entry = *p_disk.file(id);
-		if (entry.kind == FileKind::Script) {
-			continue;
-		}
-		front::World::File file{ std::string(p_tables.paths.text(id)), "", front::World::Other{} };
-		if (const snapshot::ResourceInfo *info = p_disk.resource(id)) {
-			file.type = info->type;
-		}
-		std::shared_ptr<const base::SourceText> text = entry.text;
-		const bool has_text = entry.kind != FileKind::Other && entry.kind != FileKind::BinaryScene && entry.kind != FileKind::BinaryResource;
-		// One of a language that `kind_of` does not know is a script all the same.
-		const bool other_language = entry.kind == FileKind::Other && ClassDBSingleton::get_singleton()->is_parent_class(godot_string(file.type), "Script");
-		if (other_language) {
-			text = read_text(file.path);
-		}
-		if (has_text && !text && !FileAccess::file_exists(godot_string(file.path))) {
-			continue; // It went meanwhile.
-		}
-		if (text) {
-			take_uids(text->text());
-		}
-		if (other_language || entry.kind == FileKind::GDScript || entry.kind == FileKind::CSharp) {
-			file.held = foreign_script(p_tables, p_disk.script_class(id), text.get());
-		} else if (entry.kind != FileKind::Other && !has_text) {
-			file.held = front::World::Unread::NotAsked;
-		} else if (text) {
-			file.held = front::World::Layer{ compiler::scene::read_text({ id, "" }, *text), text };
-		} else if (has_text) {
-			file.held = front::World::Unread::Unreadable;
-		}
-		world.files.push_back(std::move(file));
-	}
-	for (const std::string &uid : uids) {
-		if (std::optional<std::string> path = path_of_uid(uid)) {
-			world.uids.emplace_back(uid, std::move(*path));
-		}
-	}
-	const snapshot::ProjectSettings &settings = p_disk.settings();
-	if (settings.main_scene.is_valid()) {
-		world.main = std::string(p_tables.paths.text(settings.main_scene));
-	}
-	for (const snapshot::Autoload &autoload : settings.autoloads) {
-		world.autoloads.push_back({ std::string(p_tables.names.text(autoload.name)), std::string(p_tables.paths.text(autoload.path)), autoload.singleton });
-	}
-	return world;
 }
 
 // As the user reads them.
@@ -346,13 +266,6 @@ CodeEdit *shown(const String &p_path) {
 	return current ? Object::cast_to<CodeEdit>(current->get_base_editor()) : nullptr;
 }
 
-bool can_supply(const front::Ended &p_ended) {
-	const front::Needs *needs = std::get_if<front::Needs>(&p_ended);
-	return needs && std::all_of(needs->inputs.begin(), needs->inputs.end(), [](const snapshot::InputRequest &p_request) {
-		return std::holds_alternative<snapshot::SceneModelRequest>(p_request) || std::holds_alternative<snapshot::ForeignMembersRequest>(p_request);
-	});
-}
-
 // Empty for a check that has its reports.
 std::string why_not_done(const front::Ended &p_ended) {
 	if (const front::Failed *failed = std::get_if<front::Failed>(&p_ended)) {
@@ -364,12 +277,52 @@ std::string why_not_done(const front::Ended &p_ended) {
 	return std::holds_alternative<front::Done>(p_ended) ? "" : "it was stopped";
 }
 
-Dictionary at(const base::Location &p_location, const syntax::ParsedFile &p_file) {
-	const base::SourcePosition position = p_file.lines.position(p_file.text().text(), p_location.span.begin);
-	Dictionary place;
-	place["line"] = position.line;
-	place["column"] = position.column;
-	return place;
+front::ScriptReport error_of(std::string p_text) {
+	front::ScriptReport report;
+	report.text = std::move(p_text);
+	return report;
+}
+
+// What the text of a script tells by itself.
+std::vector<front::ScriptReport> syntax_errors(const syntax::ParsedFile &p_file) {
+	std::vector<front::ScriptReport> reports;
+	for (const base::Diagnostic &found : p_file.diagnostics) {
+		if (found.severity == base::Severity::Error) {
+			reports.push_back(error_of(found.message));
+			reports.back().at = p_file.lines.position(p_file.text().text(), found.location.span.begin);
+		}
+	}
+	return reports;
+}
+
+// As ScriptLanguageExtension::_validate gives it.
+Dictionary validation(const String &p_path, const std::vector<front::ScriptReport> &p_reports, const PackedStringArray &p_functions) {
+	Array errors;
+	Array warnings;
+	for (const front::ScriptReport &report : p_reports) {
+		const base::SourcePosition at = report.at.value_or(base::SourcePosition{ 1, 1 });
+		Dictionary shown;
+		shown["line"] = at.line;
+		shown["column"] = at.column;
+		shown["message"] = godot_string(report.text);
+		if (report.severity == front::wire::Severity::Error) {
+			shown["path"] = p_path;
+			errors.push_back(shown);
+			continue;
+		}
+		// Hints too, for which the engine has no other place.
+		shown["start_line"] = at.line;
+		shown["end_line"] = at.line;
+		shown["string_code"] = godot_string(report.code);
+		warnings.push_back(shown);
+	}
+	Dictionary result;
+	result["valid"] = errors.is_empty();
+	result["errors"] = errors;
+	result["warnings"] = warnings;
+	result["safe_lines"] = PackedInt32Array();
+	result["functions"] = p_functions;
+	return result;
 }
 
 } // namespace
@@ -406,22 +359,31 @@ void EditorProject::read_disk(bool p_anew) {
 	const Doubt doubt = system ? doubt_of(*system, global_classes) : Doubt();
 	std::map<std::string, Known> files;
 	std::set<std::string> uids;
+	std::map<std::string, bool> scripts; // By the class that the engine gives a file.
 	for (const auto &[path, stat] : walk_project(project_directory(), &skipped_)) {
 		snapshot::FileEntry entry;
 		entry.path = tables.paths.intern(path);
 		entry.kind = kind_of(path);
 		const auto known = files_.find(path);
-		const bool keeps = known != files_.end() && known->second.stat == stat && (!p_anew || entry.kind == FileKind::Script);
+		const bool keeps = !p_anew && known != files_.end() && known->second.stat == stat;
 		Known now = keeps ? known->second : Known{ stat, nullptr, {} };
 		const std::string type = system ? utf8_of(system->get_file_type(godot_string(path))) : std::string();
-		if (entry.kind == FileKind::Other && type == "PackedScene") {
-			entry.kind = FileKind::BinaryScene; // It is imported.
+		if (entry.kind == FileKind::Other && !type.empty()) {
+			const auto [script, added] = scripts.try_emplace(type, false);
+			if (added) {
+				script->second = ClassDBSingleton::get_singleton()->is_parent_class(godot_string(type), "Script");
+			}
+			// A scene here is imported, and a script one of a language that `kind_of` does not know.
+			entry.kind = type == "PackedScene" ? FileKind::BinaryScene : (script->second ? FileKind::OtherScript : FileKind::Other);
 		}
 		const bool binary = entry.kind == FileKind::BinaryScene || entry.kind == FileKind::BinaryResource;
 		if (entry.kind != FileKind::Other && !binary) {
 			if (!now.text) {
 				now.text = read_text(path);
 				now.uids = now.text ? uids_in(now.text->text()) : std::vector<std::string>();
+			}
+			if (!now.text && !FileAccess::file_exists(godot_string(path))) {
+				continue; // It went meanwhile.
 			}
 			entry.text = now.text;
 			entry.state = now.text ? snapshot::FileState::Present : snapshot::FileState::Unreadable;
@@ -440,12 +402,6 @@ void EditorProject::read_disk(bool p_anew) {
 		files.emplace(path, std::move(now));
 	}
 	files_ = std::move(files);
-	for (const auto &[path, open] : open_) {
-		if (open.text) {
-			const std::vector<std::string> own = uids_in(open.text->text());
-			uids.insert(own.begin(), own.end());
-		}
-	}
 	for (const std::string &uid : uids) {
 		if (const std::optional<std::string> path = path_of_uid(uid)) {
 			builder.set_uid(uid, tables.paths.intern(*path));
@@ -477,13 +433,22 @@ std::shared_ptr<const EditorProject::Snapshot> EditorProject::editor_view() {
 				entry.text = open.text;
 				entry.unsaved = true;
 				builder.set_file(std::move(entry));
+				for (const std::string &uid : uids_in(open.text->text())) {
+					if (const std::optional<std::string> file = path_of_uid(uid)) {
+						builder.set_uid(uid, tables.paths.intern(*file));
+					}
+				}
 				same = false;
 			}
 		}
 		for (const auto &[path, model] : scenes_) {
+			const snapshot::FileEntry *saved = disk_->file(model->key.path);
+			if (!saved) {
+				continue; // Its file has gone since.
+			}
 			snapshot::FileEntry entry;
 			entry.path = model->key.path;
-			entry.kind = disk_->file(entry.path)->kind;
+			entry.kind = saved->kind;
 			entry.content = model->content;
 			entry.unsaved = true;
 			builder.set_file(std::move(entry));
@@ -522,10 +487,6 @@ bool EditorProject::supply(const front::Needs &p_needs, bool p_wait) {
 	ResourceLoader &loader = *ResourceLoader::get_singleton();
 	bool all = true;
 	for (const snapshot::InputRequest &request : p_needs.inputs) {
-		if (const auto *foreign = std::get_if<snapshot::ForeignMembersRequest>(&request)) {
-			project_.inputs().put_foreign_members(unread_members(*foreign));
-			continue;
-		}
 		const snapshot::SceneModelRequest *scene = std::get_if<snapshot::SceneModelRequest>(&request);
 		if (!scene || project_.inputs().scene_model(scene->path, scene->embedded, scene->content)) {
 			continue;
@@ -550,135 +511,83 @@ bool EditorProject::supply(const front::Needs &p_needs, bool p_wait) {
 	return all;
 }
 
+const front::Ended *EditorProject::check(std::optional<std::chrono::milliseconds> p_patience) {
+	const std::shared_ptr<const Snapshot> view = editor_view();
+	const auto begin = [&] {
+		inputs_ = project_.inputs().count();
+		check_ = project_.analyze(view, skipped_, front::Worker::Urgency::Awaited);
+	};
+	if (checked_ != view) {
+		if (checked_) {
+			check_.ticket.drop();
+		}
+		checked_ = view;
+		begin();
+	}
+	using Clock = std::chrono::steady_clock;
+	const Clock::time_point until = Clock::now() + p_patience.value_or(std::chrono::milliseconds(0));
+	for (;;) {
+		const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
+		const front::Ended *ended = p_patience ? check_.ticket.wait_for(std::max(left, std::chrono::milliseconds(0))) : &check_.ticket.wait();
+		const front::Needs *needs = ended ? std::get_if<front::Needs>(ended) : nullptr;
+		if (!needs) {
+			return ended;
+		}
+		if (!supply(*needs, !p_patience)) {
+			return nullptr;
+		}
+		if (project_.inputs().count() == inputs_) {
+			return ended; // It has all that it asks for, and would ask again.
+		}
+		begin();
+	}
+}
+
 Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 	const std::string path = utf8_of(p_path);
-	const base::FileId file = project_.tables().paths.intern(path);
 	const Text text = base::SourceText::make(utf8_of(p_text));
 	Open &open = open_[path];
 	if (!open.text || !text || open.text->fingerprint() != text->fingerprint()) {
 		open.text = text;
 		view_.reset();
 	}
-	const std::shared_ptr<const Snapshot> view = editor_view();
-	const auto check = [&] {
-		open.inputs = project_.inputs().count();
-		open.check = project_.check(view, { { file } }, front::Worker::Urgency::Awaited);
-	};
-	if (open.snapshot != view) {
-		if (open.snapshot) {
-			open.check.ticket.drop();
-		}
-		open.snapshot = view;
-		check();
-	}
-	const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(PATIENCE);
-	const auto wait = [&] {
-		return open.check.ticket.wait_for(std::max(std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()), std::chrono::milliseconds(0)));
-	};
-	const front::Ended *ended = wait();
-	while (ended && can_supply(*ended)) {
-		if (!supply(std::get<front::Needs>(*ended), false)) {
-			ended = nullptr;
-			break;
-		}
-		if (project_.inputs().count() == open.inputs) {
-			break; // It has all that it asks for, and would ask again.
-		}
-		check();
-		ended = wait();
-	}
+	const front::Ended *ended = check(std::chrono::milliseconds(PATIENCE));
+	open.snapshot = checked_;
 	open.late = !ended;
-	const std::string defect = ended ? why_not_done(*ended) : std::string();
-	if (ended && defect.empty()) {
-		open.last = open.check.found;
-	}
-
-	Dictionary result;
-	Array errors;
-	Array warnings;
-	bool valid = text != nullptr;
 	if (!text) {
-		Dictionary error;
-		error["line"] = 1;
-		error["column"] = 1;
-		error["path"] = p_path;
-		error["message"] = "The script is too long.";
-		errors.push_back(error);
-	} else if (!defect.empty()) {
-		valid = false;
-		Dictionary error;
-		error["line"] = 1;
-		error["column"] = 1;
-		error["path"] = p_path;
-		error["message"] = "This is a defect of the compiler, not of your code: it could not check the script: " + godot_string(defect);
-		errors.push_back(error);
+		return validation(p_path, { error_of("The script is too long.") }, PackedStringArray());
 	}
-	const auto show = [&](const base::Diagnostic &p_report, const syntax::ParsedFile &p_file) {
-		Dictionary shown = at(p_report.location, p_file);
-		shown["message"] = godot_string(p_report.message);
-		if (p_report.severity == base::Severity::Error) {
-			valid = false;
-			shown["path"] = p_path;
-			errors.push_back(shown);
-			return;
-		}
-		// Hints too, for which the engine has no other place.
-		shown["start_line"] = shown["line"];
-		shown["end_line"] = shown["line"];
-		shown["string_code"] = godot_string(p_report.warning);
-		warnings.push_back(shown);
-	};
-	const outline::Script *script = nullptr;
-	if (open.last) {
-		script = open.last->state->decls().script(file.index());
-	}
-	const bool current = !open.late && defect.empty() && script;
-	std::shared_ptr<const syntax::ParsedFile> parsed;
-	if (!current && text) {
-		// What the text itself tells, and the last reports of the rest.
-		parsed = syntax::parse(file, text);
-		for (const base::Diagnostic &report : parsed->diagnostics) {
-			show(report, *parsed);
-		}
-	}
-	if (script && (current || errors.is_empty())) {
-		for (const project::Checked &checked : open.last->files) {
-			for (const base::Diagnostic &report : checked.reports) {
-				if (report.location.file == file) {
-					show(report, *script->tree);
-				}
+	const std::shared_ptr<const syntax::ParsedFile> parsed = syntax::parse(project_.tables().paths.intern(path), text);
+	std::vector<front::ScriptReport> reports;
+	if (!ended) {
+		reports = syntax_errors(*parsed);
+	} else if (const std::string defect = why_not_done(*ended); !defect.empty()) {
+		reports.push_back(error_of("This is a defect of the compiler, not of your code: it could not check the script: " + defect));
+	} else {
+		for (const front::CheckedScript &script : check_.found->scripts) {
+			if (script.path == path) {
+				reports = script.reports;
 			}
 		}
 	}
-	result["valid"] = valid;
-	result["errors"] = errors;
-	result["warnings"] = warnings;
-	result["safe_lines"] = PackedInt32Array();
-	result["functions"] = current ? functions_of(*script->tree, *script->outline) : (parsed ? functions_of(*parsed, *outline::build_outline(*parsed, project_.tables())) : PackedStringArray());
-	return result;
+	return validation(p_path, reports, functions_of(*parsed));
 }
 
 Dictionary EditorProject::validate_text(const String &p_path, const String &p_text) {
 	const Text text = base::SourceText::make(utf8_of(p_text));
-	Dictionary result;
-	result["valid"] = false;
-	result["errors"] = Array();
-	result["warnings"] = Array();
-	result["safe_lines"] = PackedInt32Array();
-	result["functions"] = PackedStringArray();
-	if (text) {
-		const std::shared_ptr<const syntax::ParsedFile> parsed = syntax::parse(project_.tables().paths.intern(utf8_of(p_path)), text);
-		result["valid"] = std::none_of(parsed->diagnostics.begin(), parsed->diagnostics.end(), [](const base::Diagnostic &p_report) { return p_report.severity == base::Severity::Error; });
-		result["functions"] = functions_of(*parsed, *outline::build_outline(*parsed, project_.tables()));
+	if (!text) {
+		return validation(p_path, { error_of("The script is too long.") }, PackedStringArray());
 	}
-	return result;
+	const std::shared_ptr<const syntax::ParsedFile> parsed = syntax::parse(project_.tables().paths.intern(utf8_of(p_path)), text);
+	return validation(p_path, syntax_errors(*parsed), functions_of(*parsed));
 }
 
-PackedStringArray EditorProject::functions_of(const syntax::ParsedFile &p_file, const outline::Outline &p_outline) {
+PackedStringArray EditorProject::functions_of(const syntax::ParsedFile &p_file) {
+	const auto found = outline::build_outline(p_file, project_.tables());
 	PackedStringArray functions;
-	std::vector<std::string> prefixes(p_outline.decls.size());
-	for (uint32_t i = 1; i < p_outline.decls.size(); i++) {
-		const outline::Decl &decl = p_outline.decls[i];
+	std::vector<std::string> prefixes(found->decls.size());
+	for (uint32_t i = 1; i < found->decls.size(); i++) {
+		const outline::Decl &decl = found->decls[i];
 		if (!decl.name.is_valid()) {
 			continue;
 		}
@@ -719,49 +628,48 @@ BuiltProject EditorProject::build_all(bool p_debug) {
 		return std::string();
 	};
 	const std::string again = "Build again after the scan. On the command line, use --headless, and do not export with the same command";
-	std::vector<front::Source> sources;
+	std::vector<std::string> scripts;
 	std::string unread; // Why the scripts that can be read are not compiled either.
 	if (const std::string path = untold(); !path.empty()) {
 		unread = "Godot has not ended its first scan of the project, and cannot tell yet which class_name " + path + " has. " + again;
 	}
 	for (const base::FileId file : project->disk_->files()) {
-		if (project->disk_->file(file)->kind != FileKind::Script) {
+		const snapshot::FileEntry &entry = *project->disk_->file(file);
+		if (entry.kind != FileKind::Script) {
 			continue;
 		}
-		// Not the snapshot's text, which stays as long as the file's time and size do.
-		std::string path(project->project_.tables().paths.text(file));
-		const PackedByteArray bytes = FileAccess::get_file_as_bytes(godot_string(path));
-		const bool read = FileAccess::get_open_error() == OK;
-		if (read && uint64_t(bytes.size()) <= base::MAX_SOURCE_BYTES) {
-			sources.push_back({ std::move(path), std::string(reinterpret_cast<const char *>(bytes.ptr()), size_t(bytes.size())) });
+		const std::string path(project->project_.tables().paths.text(file));
+		if (entry.text) {
+			scripts.push_back(path);
 			continue;
 		}
-		fails(path, read ? "The script is too long." : "The script cannot be read.");
+		const bool too_long = project->files_.at(path).stat.size > int64_t(base::MAX_SOURCE_BYTES);
+		fails(path, too_long ? "The script is too long." : "The script cannot be read.");
 		unread = "it cannot read " + path + ", another script of the project";
 	}
 	if (!unread.empty()) {
 		// Whatever uses that file would look wrong without its declarations.
-		for (const front::Source &source : sources) {
-			fails(source.path, "This is no error in the script. Petrichor did not compile it, because " + unread + ".");
+		for (const std::string &path : scripts) {
+			fails(path, "This is no error in the script. Petrichor did not compile it, because " + unread + ".");
 		}
 		return built;
 	}
-	if (sources.empty()) {
+	if (scripts.empty()) {
 		return built; // There is no script for a scene to have.
 	}
 	// Before the scan has ended, a uid or a file that the engine does not know yet would look as
 	// if it were not there. So nothing is said of the project beside the scripts.
 	const std::string early = "Godot has not ended its first scan of the project, so nothing was taken from its scenes and resources. " + again + ".";
-	std::optional<front::World> world;
+	std::optional<std::vector<std::string>> skipped;
 	if (scanned) {
-		world = world_of(project->project_.tables(), *project->disk_, sources, project->skipped_);
+		skipped = project->skipped_;
 	} else {
 		built.files.push_back({ "res://project.godot", {}, { early } });
 	}
-	const project::Project::Build build = project->project_.build(project->disk_, sources, std::move(world), p_debug);
+	const project::Project::Build build = project->project_.build(project->disk_, std::move(skipped), p_debug);
 	if (const std::string defect = why_not_done(build.ticket.wait()); !defect.empty()) {
-		for (const front::Source &source : sources) {
-			fails(source.path, "This is a defect of the compiler, not of your code: it could not compile the project: " + defect);
+		for (const std::string &path : scripts) {
+			fails(path, "This is a defect of the compiler, not of your code: it could not compile the project: " + defect);
 		}
 		return built;
 	}
@@ -789,47 +697,34 @@ BuiltProject EditorProject::build_all(bool p_debug) {
 }
 
 std::string EditorProject::check_all() {
-	const auto view = editor_view();
-	project::Project::Check check = project_.check(view, std::nullopt, front::Worker::Urgency::Awaited);
-	for (uint64_t inputs = 0; can_supply(check.ticket.wait());) {
-		supply(std::get<front::Needs>(check.ticket.wait()), true);
-		if (project_.inputs().count() == inputs) {
-			break; // It has all that it asks for, and would ask again.
-		}
-		inputs = project_.inputs().count();
-		check = project_.check(view, std::nullopt, front::Worker::Urgency::Awaited);
-	}
-	if (const std::string defect = why_not_done(check.ticket.wait()); !defect.empty()) {
+	if (const std::string defect = why_not_done(*check(std::nullopt)); !defect.empty()) {
 		return defect;
 	}
+	constexpr size_t SCHEME = std::string_view("res://").size();
 	std::string text;
 	std::set<std::string> lines; // Two scenes can use one animation.
-	const auto add = [&](const base::Diagnostic &p_report, const std::shared_ptr<const base::SourceText> &p_text) {
-		std::string line = p_report.location.file.is_valid() ? std::string(project_.tables().paths.text(p_report.location.file).substr(6)) : "project.godot";
-		const std::string place = ": " + p_report.code + p_report.warning;
-		if (p_text) {
-			const base::Span span = p_report.location.span;
-			line += ":" + std::to_string(base::LineTable(p_text->text()).position(p_text->text(), span.begin).line) + place + " at `" + std::string(p_text->text().substr(span.begin, span.size())) + "`";
-		} else {
-			line += place;
-		}
-		line += ": " + p_report.message + "\n";
-		if (lines.insert(line).second) {
-			text += line;
+	const auto add = [&](const std::string &p_line) {
+		if (lines.insert(p_line).second) {
+			text += p_line.substr(SCHEME) + "\n";
 		}
 	};
-	const auto text_of = [&](base::FileId p_file) {
-		const snapshot::FileEntry *entry = p_file.is_valid() ? check.found->state->snapshot().file(p_file) : nullptr;
-		return entry ? entry->text : nullptr;
-	};
-	for (const project::Checked &file : check.found->files) {
-		for (const base::Diagnostic &report : file.reports) {
-			add(report, text_of(report.location.file));
+	for (const front::CheckedScript &script : check_.found->scripts) {
+		for (const front::ScriptReport &report : script.reports) {
+			std::string line = script.path;
+			line += report.at ? ":" + std::to_string(report.at->line) : "";
+			line += report.code.empty() ? "" : ": " + report.code;
+			line += report.excerpt.empty() ? "" : " at `" + report.excerpt + "`";
+			add(line + ": " + report.text);
 		}
 	}
-	for (const project::CheckedSaved &saved : check.found->saved) {
-		for (const base::Diagnostic &report : saved.reports) {
-			add(report, text_of(report.location.file));
+	if (check_.found->scenes) {
+		for (const front::SceneReport &scene : *check_.found->scenes) {
+			for (const front::SceneReport::Fault &fault : scene.errors) {
+				add(fault.text + " (" + fault.code + ")");
+			}
+			for (const front::Notice &notice : scene.notices) {
+				add(notice.text + " (" + notice.code + ")");
+			}
 		}
 	}
 	return text;
@@ -875,15 +770,9 @@ void EditorProject::extensions_changed() {
 }
 
 void EditorProject::forget_text(const std::string &p_path) {
-	const auto found = open_.find(p_path);
-	if (found == open_.end()) {
-		return;
+	if (open_.erase(p_path) > 0) {
+		view_.reset();
 	}
-	if (found->second.snapshot) {
-		found->second.check.ticket.drop();
-	}
-	open_.erase(found);
-	view_.reset();
 }
 
 void EditorProject::frame() {
@@ -905,8 +794,9 @@ void EditorProject::ask_again() {
 	}
 	const Open &open = found->second;
 	const bool outdated = files_changed_ || scenes_changed_ || !view_ || open.snapshot != view_;
-	const front::Ended *ended = open.late ? open.check.ticket.poll() : nullptr;
-	if (!outdated && ended && can_supply(*ended) && !supply(std::get<front::Needs>(*ended), false)) {
+	const front::Ended *ended = open.late ? check_.ticket.poll() : nullptr;
+	const front::Needs *needs = ended ? std::get_if<front::Needs>(ended) : nullptr;
+	if (!outdated && needs && !supply(*needs, false)) {
 		return;
 	}
 	if (outdated || ended) {

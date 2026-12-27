@@ -7,7 +7,6 @@
 // Lean reads the scripts itself, and numbers their files by their places in the input. So it
 // gets no answer that rests on a script as C++ reads it, or that has the number of a file.
 
-#include "compiler/base/diagnostic.h"
 #include "compiler/base/source.h"
 #include "compiler/engine/host_facts.h"
 #include "compiler/front/solver.h"
@@ -122,9 +121,10 @@ struct BuildAnswer {
 };
 
 struct ScriptReport {
-	base::Severity severity = base::Severity::Error;
-	std::string code; // The name of a warning or a hint in @warning_ignore.
+	wire::Severity severity = wire::Severity::Error;
+	std::string code; // Of a warning or a hint its name in @warning_ignore.
 	std::optional<base::SourcePosition> at; // None where it is about the script as a whole.
+	std::string excerpt; // The source at the place. Empty where that is not known.
 	std::string text; // Without the place.
 };
 

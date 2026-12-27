@@ -735,6 +735,8 @@ structure Span where
 structure Problem where
   /-- The compiler does not support it yet, so it says nothing against the source. -/
   unsupported : Bool
+  /-- `Issue.code`, where the problem comes from one. -/
+  code : String := ""
   at_  : Option Position
   text : String
   /-- Where the problem may have hidden warnings. None if the whole file is in doubt. -/
@@ -750,6 +752,7 @@ structure Notice where
   code : String
   at_  : Option Position
   text : String
+  span : Option Span
 
 /-- What the program of a file is written from. `bodies` has each body of `cls` and `inner` once. -/
 structure Checked where
@@ -821,6 +824,8 @@ structure Analysis where
   externals : Externals
   debug : Bool
   position : Out.Place → Option Position
+  /-- The source of these words of a file, whose number is that of the snapshot. -/
+  excerpt : (file : UInt32) → Span → Option String
   files : List (String × Except (List Problem) Checked × List Notice)
   scenes : Option (List SceneBuilt)
 

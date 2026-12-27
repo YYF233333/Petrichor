@@ -32,6 +32,7 @@ def problemOf (v : DeclView) (position : Place → Option Position) (span : Plac
     | .code at_ => f at_
     | _ => none
   { unsupported := isGap d
+    code := d.issue.code
     at_ := of position
     text := match d.issue with
       | .internal what => s!"The compiler does not support this yet ({what})."
@@ -257,9 +258,11 @@ arguments that are no literals. -/
 def ignoredIn (v : DeclView) (script : Script) (words : Array Grammar.Word) (nodes : Array Raw)
     (known : Std.HashMap UInt32 (Except (List Problem) ConstVal)) : List Ignored × List Problem := Id.run do
   let place (i : UInt32) : Option Position := (words[i.toNat]?).map fun w => positionOf script w.place
-  let wrong (at_ : Span) (text : String) : Problem := { unsupported := false, at_ := place at_.first, text, span := some at_ }
+  let wrongFor (code : String) (at_ : Span) (text : String) : Problem :=
+    { unsupported := false, code, at_ := place at_.first, text, span := some at_ }
+  let wrong := wrongFor "annotation"
   let spanOf (l : Loc) : Span := ⟨l.first, l.stop⟩
-  let textOf (i : Issue) : String := Diag.text v ⟨i, .code ⟨.decl ⟨script.id, 0⟩, .node 0⟩, []⟩
+  let said (at_ : Span) (i : Issue) : Problem := wrongFor i.code at_ (Diag.text v ⟨i, .code ⟨.decl ⟨script.id, 0⟩, .node 0⟩, []⟩)
   let reach := reaches words script nodes
   let mut ignored : Array Ignored := #[]
   -- The regions without an end so far, by their places in `ignored`.
@@ -278,7 +281,7 @@ def ignoredIn (v : DeclView) (script : Script) (words : Array Grammar.Word) (nod
       match value with
       | .error ps => problems := problems ++ ps
       -- What ignores a warning has to be known before the script is loaded (§3.6.3 point 2).
-      | .ok .later => problems := problems ++ [wrong at_ (textOf .notConst)]
+      | .ok .later => problems := problems ++ [said at_ .notConst]
       | .ok (.string code) =>
         let one (over : Span) : Ignored := { code, word := at_.first, at_ := place at_.first, over }
         if name == "warning_ignore" then
@@ -296,7 +299,7 @@ def ignoredIn (v : DeclView) (script : Script) (words : Array Grammar.Word) (nod
           | some i =>
             opened := opened.filter (·.1 != code)
             ignored := ignored.modify i fun x => { x with over := { x.over with stop := loc.first } }
-      | .ok _ => problems := problems ++ [wrong at_ (textOf (.annotation n.name .args))]
+      | .ok _ => problems := problems ++ [said at_ (.annotation n.name .args)]
   return (ignored.toList, problems)
 
 /-- The annotations of a file, those of all its declarations and statements. -/
@@ -332,14 +335,15 @@ def heard (v : DeclView) (position : Place → Option Position) (span : Place �
     let of {α : Type} (f : Place → Option α) : Option α := match d.at_ with
       | .code at_ => f at_
       | _ => none
-    ({ hint := d.issue.severity == .hint, code := d.issue.code, at_ := of position, text := d.text v }, (of span).map (·.first))
+    let span := of span
+    ({ hint := d.issue.severity == .hint, code := d.issue.code, at_ := of position, text := d.text v, span }, span.map (·.first))
   let useless := ignored.filter fun i => !warnings.contains i.code ||
     i.code != unusedIgnore && !unasked.contains i.code && !found.any (fun (n, word) => word.any (covers i n.code)) &&
       problems.all fun p => p.span.any (!i.over.meets ·)
   let hints : List (Notice × Option UInt32) := useless.map fun i =>
     let text := if warnings.contains i.code then s!"Nothing here is reported as {quoted i.code}, so there is nothing to ignore."
       else s!"There is no warning {quoted i.code}, so there is nothing to ignore."
-    ({ hint := true, code := unusedIgnore, at_ := i.at_, text }, some i.word)
+    ({ hint := true, code := unusedIgnore, at_ := i.at_, text, span := some ⟨i.word, i.word + 1⟩ }, some i.word)
   let left := (found ++ hints).filter fun (n, word) => !word.any fun word => ignored.any (covers · n.code word)
   let place (n : Notice) : Nat × Nat := (n.at_.map fun p => (p.line.toNat, p.column.toNat)).getD (0, 0)
   (left.map (·.1)).mergeSort fun a b =>

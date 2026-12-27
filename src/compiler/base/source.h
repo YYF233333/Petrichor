@@ -26,6 +26,7 @@ using FileId = Interned<struct FileTag>;
 // stays free as "no offset". The snapshot builder records a larger file as
 // unreadable (snapshot.h) rather than making a SourceText of it.
 inline constexpr uint32_t MAX_SOURCE_BYTES = 0xFFFFFFFEu;
+inline constexpr std::string_view BYTE_ORDER_MARK = "\xEF\xBB\xBF";
 
 // A half-open byte range [begin, end) of one file's text. Empty ranges are
 // legal: a missing token, a zero-width synthetic token, the caret of a
@@ -59,14 +60,17 @@ public:
 	static std::shared_ptr<const SourceText> make(std::string p_text);
 
 	std::string_view text() const { return text_; }
+	// Whether the file begins with a byte-order mark, which is not in the text.
+	bool has_mark() const { return has_mark_; }
 	uint32_t size() const { return uint32_t(text_.size()); }
 	const Fingerprint &fingerprint() const { return fingerprint_; }
 	size_t heap_bytes() const;
 
 private:
-	SourceText(std::string p_text, Fingerprint p_fingerprint);
+	SourceText(std::string p_text, bool p_has_mark, Fingerprint p_fingerprint);
 
 	std::string text_;
+	bool has_mark_;
 	Fingerprint fingerprint_;
 };
 

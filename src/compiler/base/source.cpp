@@ -8,15 +8,16 @@ std::shared_ptr<const SourceText> SourceText::make(std::string p_text) {
 	if (p_text.size() > MAX_SOURCE_BYTES) {
 		return nullptr;
 	}
-	if (p_text.compare(0, 3, "\xEF\xBB\xBF") == 0) {
-		p_text.erase(0, 3);
+	const bool has_mark = p_text.compare(0, BYTE_ORDER_MARK.size(), BYTE_ORDER_MARK) == 0;
+	if (has_mark) {
+		p_text.erase(0, BYTE_ORDER_MARK.size());
 	}
 	const Fingerprint fingerprint = fingerprint_of(p_text);
-	return std::shared_ptr<const SourceText>(new SourceText(std::move(p_text), fingerprint));
+	return std::shared_ptr<const SourceText>(new SourceText(std::move(p_text), has_mark, fingerprint));
 }
 
-SourceText::SourceText(std::string p_text, Fingerprint p_fingerprint) :
-		text_(std::move(p_text)), fingerprint_(p_fingerprint) {}
+SourceText::SourceText(std::string p_text, bool p_has_mark, Fingerprint p_fingerprint) :
+		text_(std::move(p_text)), has_mark_(p_has_mark), fingerprint_(p_fingerprint) {}
 
 size_t SourceText::heap_bytes() const {
 	// The buffer of a short string is inside the string.

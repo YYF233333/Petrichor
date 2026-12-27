@@ -2,6 +2,7 @@ module
 
 public import Front.Build.Output
 public import Front.Check.Program.Input
+public import Front.OutWire
 public import Front.Scene.Wire
 
 public section
@@ -71,22 +72,30 @@ def putPosition (at_ : Option Position) (out : ByteArray) : ByteArray :=
   | none => Codec.putWord 0 out
   | some p => Codec.putWord p.column (Codec.putWord p.line (Codec.putWord 1 out))
 
-/-- `severity` is 0 for an error, 1 for a warning and 2 for a hint. Only the last two have a `code`. -/
-def putReport (severity : UInt32) (code : String) (at_ : Option Position) (text : String) (out : ByteArray) : ByteArray :=
-  putText text (putPosition at_ (putText code (Codec.putWord severity out)))
+/-- Of a script. `excerpt` is the source at the place, or empty. -/
+structure Report where
+  severity : Out.Severity
+  code     : String
+  at_      : Option Position
+  excerpt  : String
+  text     : String
+  deriving BEq
 
-/-- What a build says of the source of a script, with each place by itself. -/
-def putChecked (file : String × Except (List Problem) Checked × List Notice) (out : ByteArray) : ByteArray :=
-  let (path, checked, notices) := file
-  let errors : List (Option Position × String) := match checked with
-    | .ok _ => []
-    | .error problems => (problems.map fun p => (p.at_, p.said)).eraseDups
-  let reports : List (ByteArray → ByteArray) :=
-    errors.map (fun (at_, text) => putReport 0 "" at_ text) ++
-    notices.map fun n => putReport (if n.hint then 2 else 1) n.code n.at_ n.text
-  putList (fun put => put) reports (putText path out)
+def putReport (r : Report) (out : ByteArray) : ByteArray :=
+  putText r.text (putText r.excerpt (putPosition r.at_ (putText r.code (Wire.severity.put r.severity out))))
 
+/-- What a build says of the source of each script. The first one is the file 1. -/
 def analysis (a : Analysis) : ByteArray :=
-  putScenes a.scenes (putList putChecked a.files (version.put () .empty))
+  let reports (file : UInt32) (checked : Except (List Problem) Checked) (notices : List Notice) : List Report :=
+    let excerpt (at_ : Option Span) : String := (at_.bind (a.excerpt file)).getD ""
+    let errors : List Report := match checked with
+      | .ok _ => []
+      | .error problems => problems.map fun p => .mk .error p.code p.at_ (excerpt p.span) p.said
+    let told : List Report := notices.map fun n => .mk (if n.hint then .hint else .warning) n.code n.at_ (excerpt n.span) n.text
+    errors.eraseDups ++ told
+  let putFile (file : (String × Except (List Problem) Checked × List Notice) × Nat) (out : ByteArray) : ByteArray :=
+    let ((path, checked, notices), i) := file
+    putList putReport (reports (i + 1).toUInt32 checked notices) (putText path out)
+  putScenes a.scenes (putList putFile a.files.zipIdx (version.put () .empty))
 
 end Front.ProgramWire
