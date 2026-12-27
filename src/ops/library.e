@@ -126,7 +126,7 @@ request packed.remove[P](P, int) borrow [0] pre inRange(#1, @packed.size[P](#0))
 request packed.resize[P](P, int) borrow [0] pre leInt(0, #1) else ResizeNegative { done(int) }
 request packed.copy[P](P) borrow [0] { done(P) }
 request packed.item[P](Array[P], int) borrow [0] pre inRange(#1, @array.size[P](#0)) else IndexOutOfRange { done(P) failed(Fault) fault }
-request packed.from_array[P](Array[T]) borrow [0] { done(P) failed(Fault) fault }
+request packed.from_array[P, S](Array[S]) borrow [0] { done(P) failed(Fault) fault }
 request dict.new[K, V](Type[K], Type[V]) { done(Dictionary[K, V]) }
 request dict.swap_all[K, V](Dictionary[K, V], Dictionary[K, V]) take [1] borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done(Dictionary[K, V]) }
 request dict.duplicate[K, V](Dictionary[K, V]) borrow [0] { done(Dictionary[K, V]) }

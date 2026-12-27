@@ -402,10 +402,10 @@ def pressure():
         # A literal class filter gives writable MeshInstance3D elements, even though the
         # engine labels its array Node (§6.2).
         "filter": Program({"filter.pet": (HERE / "filter.pet").read_text(encoding="utf-8")}, ["filter.pet"], ["2 2"], engine=True),
-        # A predicate replaces the current item and appends one more. Keep
-        # the original first item and visit the new last one (§4.5.1).
         "selection": Program({"selection.pet": (HERE / "selection.pet").read_text(encoding="utf-8")},
             ["selection.pet"], ["[0.25, 0.75]"]),
+        "packing": Program({"packing.pet": (HERE / "packing.pet").read_text(encoding="utf-8")},
+            ["packing.pet"], ["[1, 2] [3, 4]", "[255, 0]"], (("ElementType", "packing.pet", 13),)),
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),

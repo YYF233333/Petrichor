@@ -350,7 +350,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | P.resize(int) -> int | ask packed.resize(#0, #1) | ResizeNegative
 4.5.1 | P.slice(int, int = size()) -> P | ask PackedByteArray.slice(#0, #1, #2) and alike, by the rule, with the ends brought into range | -
 4.5.1 | P(P) -> P | ask packed.copy(#0) | -
-4.5.1 | P(Array) -> P | direct packed.from_array(#0) | ElementType
+4.5.1 | P(Array) -> P | ask packed.from_array(#0) | ElementType
 4.5.1 | P() -> P | ask packed.new() | -
 
 ## Texts
