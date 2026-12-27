@@ -339,8 +339,26 @@ structure Func extends FuncSig where
   hosted : Bool
   /-- How a result goes to the host where its signature needs a wrapper. -/
   hostResult : Option Op := none
+  /-- Those that its types can name, the ones of the scopes around it first. -/
+  typeParams : List TypeParamId := []
+  /-- What stands for them in an instance (`Func.at_`). The declaration itself has none. -/
+  typeArgs : List Ty := []
+  /-- What the names of an instance have behind those of the declaration. -/
+  mark : String := ""
 
-def Func.declared (f : Func) : FuncUse := ⟨f.decl, [], f.toFuncSig⟩
+def Func.declared (f : Func) : FuncUse := ⟨f.decl, f.typeArgs, f.toFuncSig⟩
+
+/-- What the code of an instance has for each type parameter. -/
+def Func.given (f : Func) : Subst Unit := f.typeParams.zip f.typeArgs
+
+/-- Type arguments with which the project uses a generic function. Different ones have different marks. -/
+structure Instance where
+  args : List Ty
+  mark : String
+
+/-- All type arguments go in at once (§2.7.3 point 3). -/
+def Func.at_ (f : Func) (i : Instance) : Func :=
+  { f with toFuncSig := f.toFuncSig.subst (f.typeParams.zip i.args), typeArgs := i.args, mark := i.mark }
 
 /-- The host calls that of each class by itself, and not only the nearest one (§6.3.2 point 3). -/
 def Func.layered (f : Func) : Bool := f.kind == .method && f.name == "_notification"
@@ -508,11 +526,18 @@ structure Classes where
   values : Std.HashMap DeclId (DeclId × DataType) := {}
   /-- Exact references to checked declarations, indexed together with their owners. -/
   items : Std.HashMap DeclId (DeclId × ClassItem) := {}
+  /-- Of each generic function that the project uses. The check of a body needs none of them, so they are listed only before
+  emission. -/
+  instances : Std.HashMap DeclId (List Instance) := {}
 
 namespace Classes
 variable (cs : Classes)
 
 def find? (d : DeclId) : Option Class := cs.all.get? d
+
+/-- The functions that the program has for the declaration `f`: itself, or its instances if it is generic. -/
+def forms (f : Func) : List Func :=
+  if f.typeParams.isEmpty then [f] else (cs.instances.getD f.decl []).map f.at_
 
 /-- `c` and the scripts' classes above it, the nearest first. There are no more than there are classes. -/
 def line (c : Class) : List Class := go cs.all.size c

@@ -368,7 +368,8 @@ def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.R
 where
   ofClass : Judge St Unit := do
     unless c.view matches .cls (.script _) _ | .struct_ .. do noCode "code outside a class or struct" at_
-    if !c.Δ.isEmpty then noCode "code with type parameters" at_
+    -- Only a function has instances (`Class.forms`).
+    if c.Δ.any (·.id.owner != d) then noCode "code in a declaration with type parameters" at_
 
 /-- The locals as the checker numbers them. -/
 def locals : Judge St (Array Var) := do
@@ -385,6 +386,7 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
     slot.nested.map (UInt32.ofNat n, ·)
   let lambdas := nested.filterMap fun | (n, .lambda scope) => some (n, scope) | _ => none
   let (heads, bound) ← if nested.isEmpty then pure ([], []) else do
+    if !c.Δ.isEmpty then noCode "a lambda or `bind` in code with type parameters" at_
     let .cls (.script cls) _ := c.view | noCode "a lambda outside a class" at_
     let some x := e.name | noCode "a lambda outside a named declaration" at_
     let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a lambda in an annotation" at_

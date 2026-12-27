@@ -129,18 +129,19 @@ def Classes.answers (cs : Classes) (c : Class) (p : CoreK.Program) : Except Stri
   unless d.form == (if c.isIface then CoreK.DeclForm.interface else if c.isAbstract then .abstract else .concrete) do
     throw s!"{cls} is declared in another way"
   if c.isIface then return
-  for (asked, f) in cs.asked c do
-    let key := text asked (.slot (.call f.name))
+  for (asked, f) in (cs.asked c).flatMap fun (k, f) => (cs.forms f).map (k, ·) do
+    -- An override has the type arguments of the call, and so the mark.
+    let key := text asked (.slot (.call f.name)) ++ f.mark
     let found := p.dispatchTo cls key
     match (cs.nearest? c f.name).filter (·.2.body), found with
     | none, none => unless c.isAbstract do throw s!"{cls} leaves {key} open, and is not abstract"
     | none, some entry => throw s!"{key} of {cls} is {entry}, and the class has no such method"
     | some (k, g), none => throw s!"{key} of {cls} is open, and {text k (.code (.func g.name))} answers for it"
     | some (k, g), some entry =>
-      let runs := text k (.code (.func g.name))
+      let runs := text k (.code (.func g.name)) ++ f.mark
       if entry != runs then
         -- An entry that converts, or sets a class up, and calls it. The class that has it finds the same method.
-        let own := (cs.line c).find? fun e => entry == text e (.impl asked.name (.call f.name))
+        let own := (cs.line c).find? fun e => entry == text e (.impl asked.name (.call f.name)) ++ f.mark
         unless own.any fun e => (cs.nearest? e f.name).any (·.2.decl == g.decl) do
           throw s!"{key} of {cls} is {entry}, and {runs} answers for it"
         let some e := p.entries.find? (·.name == entry) | throw s!"{key} of {cls} is {entry}, which has no code"

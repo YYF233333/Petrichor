@@ -157,7 +157,8 @@ def signatureOf (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Rea
     .error (.item (((e.parts.map (Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d .result)))
   return {
     toFuncSig := s.sig
-    decl := d, name := v.text n, kind := if e.static then .static else .method, body := e.body, hosted := false }
+    decl := d, name := v.text n, kind := if e.static then .static else .method, body := e.body, hosted := false
+    typeParams := v.scopeIds d }
 
 def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × DataType)) := do
   let some { kind, payload, typeParams := [], .. } := v.decl? d | none
@@ -256,13 +257,16 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
 def fillOf (v : DeclView) (cs : Classes) (c : Class) (g : Func) : Option (Except Reason Fill) := do
   let (_, f) ← cs.nearest? c g.name
   if !f.body then none
-  if f.toFuncSig = g.toFuncSig then return .ok { asked := g.decl, runs := f.decl, adapt := none }
+  -- The type parameters of an override are those of `g`, by their places (§2.6.3 point 1).
+  let own := if f.typeParams.isEmpty then f.toFuncSig
+    else f.toFuncSig.subst (f.typeParams.zip (g.typeParams.map fun p => (TyN.param p : Ty)))
+  if own = g.toFuncSig then return .ok { asked := g.decl, runs := f.decl, adapt := none }
   let at_ := declPlace v c.decl
   return do
-    let params ← g.params.zipIdx.mapM fun (s, i) => match f.params[i]? <|> f.rest with
+    let params ← g.params.zipIdx.mapM fun (s, i) => match own.params[i]? <|> own.rest with
       | some t => turned v at_ s t
       | none => .error (.internal at_)
-    return { asked := g.decl, runs := f.decl, adapt := some { params, result := ← turned v at_ f.ret g.ret } }
+    return { asked := g.decl, runs := f.decl, adapt := some { params, result := ← turned v at_ own.ret g.ret } }
 
 /-- Whether an interface of `c` asks for a method that its engine class has and no script. Nothing here can say what is in that
 slot. -/

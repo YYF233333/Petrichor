@@ -47,7 +47,12 @@ def missing {α : Type} (part : String) : Judge St α := Check.unwritten part (c
 /-- The function or method `d` of a script. A static method on a value is
 selected by the class of that value (§2.6.3 point 2). -/
 def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (on : Option UInt32 := none) : Judge St Callee := do
-  if !args.isEmpty || !e.typeParams.isEmpty then missing c n "calls"
+  let own := e.typeParams.length
+  let count := (← paramsAt d).length
+  -- Of a class with type parameters.
+  if count != own then missing c n "calls"
+  let infers := args.length != count
+  let args := if infers then (List.range own).map fun i => (Infer.opened n i).unnamed else args
   if super && !e.body then
     let some name := e.name | .stop (.syntax n)
     .refuse (.noBody name) (c.at_ n)
@@ -64,7 +69,8 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
           | none => if super then pure false else c.selectsStatic p
           | some m => do pure !((← look (.thing m)) matches .type _)
         pure (.static p fn chosen)
-  return { target, params := s.req ++ s.opt, least := s.req.length, rest := s.rest, result := callResult s.async s.ret }
+  return { target, params := s.req ++ s.opt, least := s.req.length, rest := s.rest, result := callResult s.async s.ret
+           waits := infers, infers := if infers then some { decl := d, super } else none }
 
 /-- What is made of fields with names, those of the struct or the case `d`. -/
 def ofFields (d : DeclId) (args : List View) (tag : Option NameId) (result : View) : Judge St Callee := do
@@ -479,12 +485,31 @@ def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : C
       choice c n k.spot es of ss
   return ⟨ss, t, use⟩
 
+/-- The call `n` of the generic function `f`, whose type arguments the arguments and the place of the call tell (§3.5.4).
+From there on it is the call with these written out. -/
+def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : Callee) (f : Inferred) : Judge St Callee := do
+  let some e ← decl? f.decl | .stop (.syntax n)
+  let ss ← args.mapM fun g => Step.shape g.node
+  let params := (List.range ss.length).filterMap fun i => (k.param i).map TyN.ty
+  let goal ← look (.goal n)
+  let place := match goal with
+    | some t => if Infer.settled t.ty then Infer.outward n k.result.ty t.ty else []
+    | none => []
+  let ts ← Infer.solve c.where_ n e.typeParams ss (Infer.ofAll n params ss ++ place) 0 e.typeParams.length
+  meet c.site.piece c.Δ (.decl f.decl []) (ts.map (n, ·))
+  ofFunction c n f.decl e (ts.map Ty.unnamed) f.super on
+
 /-- Record the operation and the result once the arguments are known. `Some`, `Ok` and `Err` can wait
 for a target type. Where the callee has settled the signature, an error in an argument leaves the result known. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
   Step.on (fun s => (s.slot n).callee) fun
     | .error r => .record n (.stop r)
-    | .ok k => match k.target with
+    | .ok k =>
+      if let some f := k.infers then
+        (Step.calls n (inferred c n on args k f)).seq <|
+          (Step.each (args.zipIdx.map fun (g, i) => c.valueFor g.node (do return (← look (.callee n)).param i) .stay)).seq <|
+          .typed n (do return (← look (.callee n)).result)
+      else match k.target with
       | .wrap w => .record n do
         let e ← Step.shape ((args.head?.map (·.node)).getD n)
         return .waits (match w with

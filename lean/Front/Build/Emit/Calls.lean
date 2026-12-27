@@ -65,8 +65,18 @@ def argsOf (s : FuncSig) : M (Option CoreK.TyId) := do
   if (← get).sigma.owns t then letsGo t
   return some t
 
+/-- What the names of the entry and the slot of `fn` have behind those of its declaration (`Func.mark`). -/
+def markOf (fn : FuncUse) : M String := do
+  if fn.typeArgs.isEmpty then return ""
+  let there := (← read).checked.classes.instances.getD fn.decl []
+  let some i := there.find? (·.args == fn.typeArgs) | stop s!"{← nameOf fn.decl} with these type arguments is not supported yet"
+  return i.mark
+
+def Via.mark : Via → M String
+  | .call f => markOf f
+  | .get _ | .set _ => return ""
+
 def inputsOf (fn : FuncUse) : M (List CoreK.TyId) := do
-  unless fn.typeArgs.isEmpty do stop "a script entry with type arguments is not supported yet"
   match ← argsOf fn.sig with
   | some t => return [t]
   | none => fn.sig.params.mapM coreType
@@ -109,6 +119,7 @@ def Callee.contract : Callee → M CoreK.Contract
     let (params, outputs) ← passes (.call f)
     let self ← c.onObject
     let k ← entryOf (← ownerOf f.decl) (.code (.func (← nameOf f.decl))) self (.call (!f.sig.async || task)) params outputs
+    let k := { k with name := k.name ++ (← markOf f) }
     unless task do return k
     return { k with name := k.name ++ (if self then ".run" else ".run_static"), ctxs := [.run], final := true
                     outputs := (← coreResult f.sig.ret).toArray }
@@ -131,7 +142,7 @@ def Callee.contract : Callee → M CoreK.Contract
     let d := via.decl
     let g ← slotContract via
     let what := Of.impl (← typeName (← ownerOf d)) (via.of (← nameOf d))
-    return { g with name := ← symbolOf c what, inputs := g.inputs.setIfInBounds 1 (← receiverOf c), slot := false, pres := [], delta := some false }
+    return { g with name := (← symbolOf c what) ++ (← via.mark), inputs := g.inputs.setIfInBounds 1 (← receiverOf c), slot := false, pres := [], delta := some false }
   | .host via => do
     let d := via.decl
     let (params, outputs) ← passes via
@@ -150,7 +161,8 @@ where
     let c ← ownerOf d
     let (params, outputs) ← passes via
     let pres ← line.pres.mapM (copyPre (← namesOf c))
-    return { ← entryOf c (.slot (via.of (← nameOf d))) true (.call layer) params outputs with slot := true, pres }
+    let k ← entryOf c (.slot (via.of (← nameOf d))) true (.call layer) params outputs
+    return { k with name := k.name ++ (← via.mark), slot := true, pres }
 
 /-- The contract of `c`, and its number. -/
 def contractOf (c : Callee) : M (UInt32 × CoreK.Contract) := do

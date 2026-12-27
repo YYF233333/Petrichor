@@ -32,7 +32,14 @@ def maker (p : Analysis) (library : CoreK.Program) (c : Check.Program.Checked) :
 /-- The programs of the files that are ready for one. -/
 def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except Link.Why Emitted) :=
   match Emit.library.get with
-  | .ok library => Link.link p.debug (ready.map (maker p library))
+  | .ok library =>
+    -- All files have the same declarations, and any of them can use a generic function of another.
+    let listed : Except String Classes := match ready with
+      | [] => .ok {}
+      | c :: _ => Generic.complete c.classes p.externals (ready.flatMap (·.bodies))
+    match listed with
+    | .ok classes => Link.link p.debug (ready.map fun c => maker p library { c with classes })
+    | .error why => ready.map fun _ => .error (.stop { at_ := none, text := why })
   | .error why => ready.map fun _ => .error (.stop { at_ := none, text := s!"src/ops/library.e: {why}" })
 
 /-! ## What the user reads -/
