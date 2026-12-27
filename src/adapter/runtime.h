@@ -73,6 +73,8 @@ struct TaskRecord {
 	uint64_t root = 0;
 	uint64_t receiver = 0;
 	std::vector<const exec::TypeRecord *> outputs; // Runtime::records owns these across image unloads.
+	const exec::TypeRecord *conversion = nullptr;
+	exec::Slot converter = 0;
 	std::atomic<size_t> references{ 0 };
 	TaskRecord *retain() {
 		++references;
@@ -226,8 +228,7 @@ private:
 		exec::EntryRef entry;
 		uint32_t width; // Of the arguments, the Ctx first.
 		bool method; // The second argument is the receiver.
-		uint32_t started;
-		uint32_t failed;
+		const exec::TypeRecord *conversion;
 
 		exec::Slot binding(const exec::Slot *p_args) const {
 			return method ? p_args[entry.info().params.front()->width + 1] : 0;

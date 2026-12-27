@@ -26,6 +26,7 @@ inductive Callee where
   | closure (head : ClosureHead)
   | func (fn : FuncUse)
   | task (fn : FuncUse)
+  | completion (cls : DeclId) (asked runs : FuncUse)
   | init (d : DeclId)
   | getter (d : DeclId)
   | setter (d : DeclId)
@@ -41,6 +42,7 @@ inductive Callee where
 
 def Callee.home : Callee → DeclId
   | .closure h => h.cls
+  | .completion d .. => d
   | .func f | .task f => f.decl
   | .slot via | .host via => via.decl
   | .init d | .getter d | .setter d | .fields d | .readyFields d | .attach d | .ready d | .new d | .start d | .impl d _ => d
@@ -49,7 +51,7 @@ def Callee.home : Callee → DeclId
 def Callee.onObject : Callee → M Bool
   | .func f | .task f => return !(← itemFor f.decl).static
   | .init d | .getter d | .setter d => return !(← itemFor d).static
-  | .new _ | .start _ | .closure _ => return false
+  | .new _ | .start _ | .closure _ | .completion .. => return false
   | _ => return true
 
 def declared (d : DeclId) : M FuncUse := do
@@ -115,6 +117,10 @@ def Callee.contract : Callee → M CoreK.Contract
       let t ← coreType cap.type
       if (← get).sigma.owns t then type (.borrow t) else pure t
     entryOf h.cls h.name false (.call (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
+  | .completion cls asked runs => do
+    let what := Of.impl (← typeName (← ownerOf asked.decl)) (.call (← nameOf asked.decl))
+    let k ← entryOf cls what false (.call false) [← coreType runs.sig.ret] [← coreType asked.sig.ret]
+    return { k with name := k.name ++ (← markOf asked) ++ ".complete" }
   | c@(.func f) | c@(.task f) => do
     let task := c matches .task _
     let (params, outputs) ← passes (.call f)
@@ -122,7 +128,7 @@ def Callee.contract : Callee → M CoreK.Contract
     let k ← entryOf (← ownerOf f.decl) (.code (.func (← nameOf f.decl))) self (.call (!f.sig.async || task)) params outputs
     let k := { k with name := k.name ++ (← markOf f) }
     unless task do return k
-    return { k with name := k.name ++ (if self then ".run" else ".run_static"), ctxs := [.run], final := true
+    return { k with name := CoreK.taskBodyName k.name self, ctxs := [.run], final := true
                     outputs := (← coreResult f.sig.ret).toArray }
   | .init d => do
     entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (.call true) [] [← coreType (← fieldType d)]
@@ -157,7 +163,7 @@ where
   comes behind the class. To read or write a property is no call by itself (§4.1.3 point 2). -/
   slotContract (via : Via) : M CoreK.Contract := do
     let d := via.decl
-    let layer := via matches .call _ && !(← itemFor d).static
+    let layer := (via matches .call { sig := { async := false, .. }, .. }) && !(← itemFor d).static
     let some line := (← read).library.contracts.find? (·.name == "script.C.self.m") | stop "the library has no slot"
     let c ← ownerOf d
     let (params, outputs) ← passes via
