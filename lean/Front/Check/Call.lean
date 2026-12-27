@@ -208,6 +208,12 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
           .report ⟨.notWritable .const, .code (c.at_ receiver), []⟩
     ofEntries c n spot es (some of.ty) given (changes := writes)
   let argOr : CoreK.Spot := (args.head?.map (.node ·.node)).getD (.node n)
+  let explicit (t : Ty) : Judge St Callee := do
+    if let .enum_ (.script d) _ := t then
+      if !(← widen.plain (.script d)) then .refuse (.notCallable t) (c.at_ n)
+    match Builtin.explicit t with
+    | [] => .refuse (.notCallable t) (c.at_ n)
+    | es => ofEntries c n argOr es none given
   match t with
   | .decl d args =>
     let some e ← decl? d | .stop (.syntax n)
@@ -234,16 +240,14 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
       let all := outer ++ (List.range e.typeParams.length).map fun i => (Infer.opened n i).unnamed
       let k ← ofFields d all none (.struct_ d all)
       return if e.typeParams.isEmpty then k else { k with waits := true, infers := some { decl := d, outer, super := false } }
-    | .enum_ => ofEntries c n argOr (Builtin.explicit (.enum_ (.script d) args)) none given
+    | .enum_ => explicit (.enum_ (.script d) args)
     | _ => .refuse (.notCallable (.cls (.script d) args)) (c.at_ n)
   | .type (.type (.struct_ d args)) => ofFields d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
   | .type (.type t) => match t with
     | .builtin b =>
       return { ← ofEntries c n argOr (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none given false true with
         meant := ByName.ofPair b args }
-    | t => match Builtin.explicit t with
-      | [] => .refuse (.notCallable t) (c.at_ n)
-      | es => ofEntries c n argOr es none given
+    | t => explicit t
   | .type .array => bare .bareArray given
   | .type .dict => bare .bareDict given
   | .type .packedScene | .type .result | .type .task | .type .settled | .type .void | .type (.cap _) => missing c n "names"
