@@ -23,7 +23,7 @@ MODE = f"{CLASS}.Mode"
 # The types whose values carry a holding (src/exec/widths.txt), and the classes here.
 HELD = set(re.findall(r"^engine (\w+) .* held$", (ROOT / "src/exec/widths.txt").read_text(encoding="utf-8"), re.M)) | {"RefCounted"}
 PACKED = {"PackedByteArray": "int", "PackedInt32Array": "int", "PackedInt64Array": "int", "PackedFloat32Array": "float", "PackedFloat64Array": "float",
-          "PackedStringArray": "String", "PackedVector2Array": "Vector2", "PackedVector3Array": "Vector3", "PackedColorArray": "Color"}
+          "PackedStringArray": "String", "PackedVector2Array": "Vector2", "PackedVector3Array": "Vector3", "PackedVector4Array": "Vector4", "PackedColorArray": "Color"}
 ITEMS = ["int", "float", "bool", "String", "StringName", "NodePath", "Vector2", "Vector2i", "Color", "Transform3D", "Variant", "Node?", "RefCounted", "Array[int]", "PackedInt32Array"]
 KEYS = ["int", "float", "String", "StringName", "Vector2", "Node?"]
 VALUES = ["int", "float", "String", "Variant", "RefCounted", "Array[int]"]
@@ -37,6 +37,8 @@ def types_of(name, letters):
         return [()]
     if name.startswith("array."):
         return [(t,) for t in ITEMS]
+    if name == "packed.from_array":
+        return [(p, s) for p, item in PACKED.items() for s in (item, "Variant")]
     if name.startswith("packed."):
         return [(t,) for t in PACKED]
     if name.startswith("dict."):
