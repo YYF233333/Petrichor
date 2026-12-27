@@ -254,7 +254,8 @@ private def close (brings : Found → Need → List Need) : (fuel : Nat) → Lis
     if there.contains need.2 then close brings n rest found
     else close brings n (brings found need ++ rest) (found.insert need.1 (need.2 :: there))
 
-def listed (scripts : List Class) (bodies : List Body) : Found :=
+/-- `deep`: more than any type has in it. -/
+def listed (deep : Nat) (scripts : List Class) (bodies : List Body) : Found :=
   let all := cs.all.values
   let start := (scripts.filter (·.typeParams.isEmpty)).flatMap (needsOfClass cs) ++
     (bodies.filter fun b => (unitOf cs b.id.owner).isNone).flatMap (needsOfBody cs)

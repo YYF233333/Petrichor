@@ -328,6 +328,9 @@ def symbolOf (c : DeclId) (what : Of) : M String := return (Sym.of (← typeName
 
 /-! ## Classes -/
 
+/-- More than any class or type here has above it or in it. -/
+def deep : Nat := 1024
+
 /-- The release request for a class is shared by all its type arguments (CoreE.EProgram.releaseOf). -/
 def letsGo (t : CoreK.TyId) : M Unit := do
   let t ← match (← get).sigma.className t with

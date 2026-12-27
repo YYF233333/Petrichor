@@ -24,7 +24,7 @@ def maker (p : Analysis) (library : CoreK.Program) (tasks : Bool) (c : Check.Pro
     let file : Emit.M (Array CoreE.EEntry) := do
       let entries ← Emit.file
       -- By these rows it is known to be out of date once one of the classes has changed.
-      for d in c.uses do discard <| Emit.scriptClass deep d
+      for d in c.uses do discard <| Emit.scriptClass Emit.deep d
       return entries
     let (entries, s) ← (file.run { checked := c, library, tasks, externals := p.externals }).run { sigma }
     return { sigma := s.sigma, entries, owners := s.owners, lines := s.lines }
@@ -35,7 +35,7 @@ def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except 
   match Emit.library.get with
   | .ok library =>
     -- All files have the same declarations, and any of them can use a generic one of another.
-    let expanded := Generic.expanded p.externals ready
+    let expanded := Generic.expanded p.externals Emit.deep ready
     let tasks := expanded.scripts.any fun c => (c.cls :: c.inner).any fun k => k.funcs.any (·.async)
     (Link.link p.debug (expanded.scripts.map (maker p library tasks))).map fun made => made.mapError fun
       | .stop s => .stop { s with at_ := s.at_.map expanded.place }
