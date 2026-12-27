@@ -536,8 +536,9 @@ func _ready():
         # released node both give None on lookup (§4.2.2, §6.2).
         "lookup": Program(folder("lookup"), ["lookup.pet"], ["true"] * 4, engine=True),
         # Both files see the same method, a fresh lambda and 2 + 4 + 8 in its body (§3.3, §4.2.3).
-        "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet"],
-            ["true", "6", "false", "15", "16", "7 3 2", "2 3 7"]),
+        # The value before the static method of a struct runs once, as the method is taken (§4.1.1).
+        "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet", "prices.pet"],
+            ["true", "6", "false", "15", "16", "7 3 2", "2 3 7", "93", "2 true", "7 2"]),
         # Adding an async declaration elsewhere keeps existing sync function-value behavior (§8.2.3).
         "functions_async": Program(
             {**folder("functions"), "idle_async.pet": (HERE / "mixed_functions/idle_async.pet").read_text(encoding="utf-8")},

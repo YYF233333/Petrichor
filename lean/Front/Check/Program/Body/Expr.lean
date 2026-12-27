@@ -259,8 +259,10 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       let d := fn.decl
       let some defn ← decl? d | lost c n
       let some owner := defn.parent | lost c n
-      let on := !defn.static || (b.from_ matches .value _) || ((b.from_ matches .bare) && c.site.self)
-      if defn.static then
+      -- A struct sets no class up and has no binding. Of its functions only a static one gets here (`Read.function`).
+      let ofStruct := (← decl? owner).any (·.kind matches .struct_)
+      let on := !ofStruct && (!defn.static || (b.from_ matches .value _) || ((b.from_ matches .bare) && c.site.self))
+      if defn.static && !ofStruct then
         -- Only the current class is known to be initialized already (§5.2.1).
         let here := match c.view.ty with
           | .cls (.script k) args => k == owner && args.isPrefixOf fn.typeArgs
@@ -270,7 +272,8 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
             cls.fills.any fun f => f.asked == d && f.runs != d) then
           noCode "a static function value overridden in a subclass" at_
       let on ← if on then some <$> receiver c b a else pure none
-      pure (.function at_ on owner fn)
+      let f : Exp := .function at_ on owner fn
+      pure (if ofStruct then behind a f else f)
     | .local_ x => do
       let v := localValue c x type
       if (type == .variant || Builtin.isPacked type) && (← look .locals)[x]?.any (·.kind == .const) then

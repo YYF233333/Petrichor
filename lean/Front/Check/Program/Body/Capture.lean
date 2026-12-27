@@ -40,7 +40,7 @@ private def free (c : Cx) (scope : LambdaScope) (node : Raw) : Judge St (Option 
       if defn.kind == .func && defn.static then
         let some owner := defn.parent | .stop (.syntax node.loc.id)
         return if ← c.selectsStatic owner then self else none
-      return if c.site.self && (defn.kind == .func || (defn.kind == .var && !defn.static) || defn.kind == .signal)
+      return if c.site.self && (defn.kind == .func || (defn.kind == .var && !defn.static) || defn.kind == .field || defn.kind == .signal)
         then self else none
     | some (.host _ _ (.method f)) => return if f.static then none else self
     | some (.host _ _ (.prop ..)) | some (.host _ _ (.signal ..)) => return self
@@ -53,6 +53,8 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
     let mut captures := []
     for node in (Stmt.rawPart scope.body).nodes do
       if let some cap ← free c scope node then
+        if cap.x.isNone && (c.view matches .struct_ ..) then
+          Judge.refuse (.internal "a lambda that uses the \"self\" of a struct") (c.at_ node.loc.id)
         unless captures.any (fun k : Capture => k.x == cap.x) do captures := captures ++ [cap]
     let args := (scope.locals.toList.drop scope.first).takeWhile (·.decl.kind == .param)
     let type ← look (.read n)

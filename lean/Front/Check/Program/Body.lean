@@ -392,9 +392,11 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
   let lambdas := nested.filterMap fun | (n, .inl scope) => some (n, scope) | _ => none
   let forwards := nested.filterMap fun | (n, .inr forward) => some (n, forward) | _ => none
   let (heads, bound) ← if nested.isEmpty then pure ([], []) else do
-    let .cls (.script cls) _ := c.view | noCode "a lambda outside a class" at_
-    let some x := e.name | noCode "a lambda outside a named declaration" at_
-    let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a lambda in an annotation" at_
+    let cls ← match c.view with
+      | .cls (.script d) _ | .struct_ d _ => pure d
+      | _ => noCode "a callback outside a class or struct" at_
+    let some x := e.name | noCode "a callback outside a named declaration" at_
+    let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a callback in an annotation" at_
     pure (← lambdaHeads c.toCx cls name lambdas, ← forwardEntries c.toCx cls name forwards)
   let c := { c with closures := heads ++ bound.map fun (n, f) => (n, f.head) }
   let (main, vars) ← (code c b.owner e at_ b.role t).run (← locals)
