@@ -1,0 +1,17 @@
+extends Node
+
+signal closed()
+
+func _ready() -> void:
+	var panel := Node2D.new()
+	closed.connect(panel.hide)
+	panel.renamed.connect(panel.set_z_index.bind(5))
+	print(closed.is_connected(panel.hide))
+	closed.emit()
+	panel.renamed.emit()
+	print(panel.visible, " ", panel.z_index)
+	var close := panel.hide
+	panel.free()
+	print(closed.is_connected(close))
+	closed.emit()
+	close.call()

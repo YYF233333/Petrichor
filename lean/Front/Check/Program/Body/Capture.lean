@@ -83,4 +83,20 @@ def bindEntries (c : Cx) (cls : DeclId) (name : CodeName) (binds : List (UInt32 
     let body : List Stm := if r == .void then [.run run] else [.return_ (some run)]
     return (n, { head, vars, body })
 
+/-- What the methods of the engine that are values enter. They are numbered behind the `first` binds. -/
+def methodEntries (c : Cx) (cls : DeclId) (name : CodeName) (first : Nat) (methods : List (UInt32 × View × Op)) :
+    Judge St (List (UInt32 × Closure)) := do
+  methods.zipIdx.mapM fun ((n, type, call), i) => do
+    let at_ := c.at_ n
+    let receiver :: ps := call.wants | Judge.refuse (.internal "a method of the engine without a receiver") at_
+    let decl := c.site.decl
+    let typeArgs : List Ty := (← paramsAt decl).map .param
+    let head : ClosureHead := {
+      cls, decl, typeArgs, name := .bind name (first + i), captures := [⟨some 0, receiver⟩]
+      params := List.range' 1 ps.length, type, receives := true }
+    let vars := call.wants.zipIdx.map fun (t, x) => Var.mk s!"a{x}" t
+    let run := Exp.op at_ call (call.wants.zipIdx.map fun (t, x) => .var x t)
+    let body : List Stm := if call.gives == .void then [.run run] else [.return_ (some run)]
+    return (n, { head, vars, body })
+
 end Front.Check.Program.Selected

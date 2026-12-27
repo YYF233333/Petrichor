@@ -309,7 +309,8 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 	if (name == "rt.callable") {
 		const auto callable = [](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
 			const exec::BindingRef *receiver = exec::receiver_of(p_key[0]);
-			r_out[0] = !receiver || PetInstance::live(receiver->binding);
+			// The entry of an engine's method raises ObjectFreed itself.
+			r_out[0] = !receiver || !receiver->binding || PetInstance::live(*receiver);
 			return true;
 		};
 		r_fns = { callable, callable, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) { return false; }, nullptr };
@@ -1410,7 +1411,7 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input, bool p_async) {
 	const Callback *host = std::get_if<Callback>(&p_input);
 	const exec::BindingRef *receiver = exec::receiver_of(p_function);
-	const auto live = [receiver] { return !receiver || PetInstance::live(receiver->binding); };
+	const auto live = [receiver] { return !receiver || PetInstance::live(*receiver); };
 	if (!live() || (p_async && !receiver)) {
 		if (host && host->result) {
 			host->error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;

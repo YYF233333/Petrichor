@@ -19,6 +19,9 @@ Slot make_function(const FunctionSite &p_site, const Slot *p_bound) {
 		width += type->width;
 	}
 	f->bound.assign(p_bound, p_bound + width);
+	if (p_site.host) {
+		f->bound[1] = 0; // `self` seen as the engine's class still carries its script's binding.
+	}
 	if (p_site.retain) {
 		p_site.retain(p_site.retain_context, f->retained);
 	}
@@ -67,9 +70,16 @@ void drop_function(const TypeRecord &, Slot *p_value) {
 	}
 }
 
+std::pair<const void *, uint32_t> entered(const Function &p_function) {
+	if (p_function.site->host) {
+		return { p_function.site->host, 0 };
+	}
+	return { p_function.target.image, p_function.target.entry };
+}
+
 bool same_function(Slot p_a, Slot p_b) {
 	const Function &a = function_of(p_a), &b = function_of(p_b);
-	return &a == &b || (a.site->kind != FunctionSite::CLOSURE && a.site->kind == b.site->kind && a.target == b.target && a.bound == b.bound);
+	return &a == &b || (a.site->kind != FunctionSite::CLOSURE && a.site->kind == b.site->kind && entered(a) == entered(b) && a.bound == b.bound);
 }
 
 uint64_t hash_function(Slot p_value) {
@@ -77,7 +87,8 @@ uint64_t hash_function(Slot p_value) {
 	if (f.site->kind == FunctionSite::CLOSURE) {
 		return p_value;
 	}
-	uint64_t hash = uint64_t(uintptr_t(f.target.image)) + f.target.entry;
+	const auto [at, number] = entered(f);
+	uint64_t hash = uint64_t(uintptr_t(at)) + number;
 	for (Slot slot : f.bound) {
 		hash = (hash ^ slot) * 0x100000001b3; // FNV-1a's prime.
 	}

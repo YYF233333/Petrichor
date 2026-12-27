@@ -50,6 +50,8 @@ structure ClosureHead where
   captures : List Capture
   params   : List VarId
   type     : View
+  /-- It is a method of the engine. The one capture is the receiver, which the function does not hold (§4.2.3 point 1). -/
+  receives : Bool := false
 
 mutual
 

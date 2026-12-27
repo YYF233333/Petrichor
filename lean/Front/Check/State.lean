@@ -215,6 +215,8 @@ inductive Source : View → Type where
   /-- The name stands for a function or a type, and that is taken for a value (`Read.asValue`). -/
   | itself {t : View} : Source t
   | function {t : View} (fn : Front.FuncUse) : Source t
+  /-- A method of the engine as a value. `call` is what the value does, and its first operand is the receiver. -/
+  | method {t : View} {ws : List Ty} {r : Ty} (call : Form ws r) : Source t
 
 /-- What the read of a name finds, before tests have shown more of it. -/
 structure Found where

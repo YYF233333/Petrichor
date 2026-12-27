@@ -193,6 +193,17 @@ def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List Vi
   else if o.kind == .struct_ then Check.unwritten "functions" (c.at_ n)
   return { type := s.view, source := .function fn, trace := { bound := e.async && !e.static } }
 
+private def rowName {Γ : List Ty} {t : Ty} : Form Γ t → Option Lean.Name
+  | .row r _ => some r.name
+  | _ => none
+
+/-- The method `x` of the engine's class `k`, if all its parameters have to be given and the call is one request. -/
+def ofEngine {t : View} (k x : NameId) (f : Front.HostFunc) : Option (Source t) := do
+  guard (f.rest.isNone && f.params.all (·.default.isNone))
+  let call ← (← Builtin.Host.ofClass k x f).form [] f.params.length
+  guard (rowName call == some (Builtin.Host.call k x))
+  return .method call
+
 /-! ## The name of an enum
 
 It is a type, and as a value a read-only dictionary of its cases, by their names in the order of
@@ -270,11 +281,11 @@ def asValue (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (next : List 
         if ← omits on then Check.unwritten "calls" (c.at_ n)
         some <$> function c n d e args
       | none => return none
-    | .host (.cls (.engine _)) _ (.method f) =>
+    | .host (.cls (.engine k)) x (.method f) =>
       if f.static then Check.unwritten "functions" (c.at_ n)
       let (req, opt) := f.params.partition (·.default.isNone)
       let type := View.mkFunc false (req.map (·.type)) (opt.map (·.type)) f.rest f.result
-      return some { type }
+      return some { type, source := (ofEngine k x f).getD .runtime }
     | .host _ _ (.method _) | .global _ (.utility _) | .language _ => Check.unwritten "functions" (c.at_ n)
     | .new _ => Check.unwritten "classes" (c.at_ n)
     | .type (.decl d []) =>

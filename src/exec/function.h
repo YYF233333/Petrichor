@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace petrichor::exec {
@@ -23,6 +24,9 @@ struct FunctionSite {
 	// What goes behind the Ctx, before the arguments of a call: what a closure
 	// captured, or the receiver.
 	std::vector<const TypeRecord *> bound;
+	// The engine's method that `target` calls, else null. Each use has an entry of its own, so
+	// this and the object are the identity. The receiver has no binding.
+	const std::string *host = nullptr;
 	bool binds = false; // A bind closure calls its first capture and has the same receiver (§5.3.5).
 	void (*retain)(void *p_context, std::vector<std::shared_ptr<const void>> &r_held) = nullptr;
 	void *retain_context = nullptr;
@@ -52,12 +56,15 @@ Slot make_function(const FunctionSite &p_site, const Slot *p_bound);
 bool hold_function(const TypeRecord &, const Slot *p_from, Slot *r_to);
 void drop_function(const TypeRecord &, Slot *p_value);
 
+// What a static function or a method enters, as its identity has it.
+std::pair<const void *, uint32_t> entered(const Function &p_function);
+
 // Identity (spec §4.2.3), and a hash that is the same for one function.
 bool same_function(Slot p_a, Slot p_b);
 uint64_t hash_function(Slot p_value);
 
 // The receiver of a method, whose binding must hold when the function is
-// called; null of any other function.
+// called; null of any other function. That of an engine's method has the binding 0.
 const BindingRef *receiver_of(Slot p_function);
 
 // Calls it, as run_sync runs an entry. `p_args` are the Ctx and the arguments,

@@ -90,7 +90,7 @@ namespace {
 
 bool live(Slot p_function) {
 	const auto *receiver = exec::receiver_of(p_function);
-	return !receiver || PetInstance::live(receiver->binding);
+	return !receiver || PetInstance::live(*receiver);
 }
 
 class Delivery final : public CallableCustom {
@@ -110,7 +110,8 @@ class Delivery final : public CallableCustom {
 		if (a.site->kind == exec::FunctionSite::CLOSURE && b.site->kind == exec::FunctionSite::CLOSURE) {
 			return value(p_a) < value(p_b);
 		}
-		return std::tie(a.site->kind, a.target.image, a.target.entry, a.bound) < std::tie(b.site->kind, b.target.image, b.target.entry, b.bound);
+		const auto x = exec::entered(a), y = exec::entered(b);
+		return std::tie(a.site->kind, x, a.bound) < std::tie(b.site->kind, y, b.bound);
 	}
 
 public:
@@ -314,13 +315,13 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 		}
 		flags = uint32_t(given[1]);
 		if (const auto *receiver = exec::receiver_of(function)) {
-			if (is_internal && receiver->binding != instance->binding) {
+			if (is_internal && receiver->binding && receiver->binding != instance->binding) {
 				listener = PetInstance::bound(receiver->binding);
 				if (!listener) {
 					return failed(r_payload, "BindingTerminated");
 				}
-			} else if (!PetInstance::live(receiver->binding)) {
-				return failed(r_payload, "BindingTerminated");
+			} else if (!PetInstance::live(*receiver)) {
+				return failed(r_payload, receiver->binding ? "BindingTerminated" : "ObjectFreed");
 			}
 		}
 		if (flags & Object::CONNECT_APPEND_SOURCE_OBJECT) {

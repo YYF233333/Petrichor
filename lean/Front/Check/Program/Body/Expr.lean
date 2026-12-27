@@ -248,7 +248,13 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let some f ← look (.found n) | return none
   let type := f.type.ty
   let e : Exp ← match f.source with
-    | .itself => return none
+    | .itself =>
+      if t matches .host _ _ (.method _) then noCode "this method of the engine as a value" at_
+      return none
+    | .method _ => do
+      let some h := c.closures.lookup n | lost c n
+      let [receiver] := h.captures | lost c n
+      pure (.closure at_ h [← hostReceiver c b a receiver.type])
     | .function fn => do
       let d := fn.decl
       let some defn ← decl? d | lost c n

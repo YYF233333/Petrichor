@@ -1535,7 +1535,15 @@ public:
 		for (TyId t : f->params) {
 			widths.push_back(image.width(t));
 		}
-		const bool receives = r.params.size() == 1 && image.record(r.params[0]).kind == ValueKind::BINDING;
+		bool receives = r.params.size() == 1 && image.record(r.params[0]).kind == ValueKind::BINDING;
+		if (kind == FunctionSite::METHOD && site.target && r.params.size() == 1 && image.record(r.params[0]).kind == ValueKind::OBJECT) {
+			for (uint32_t ask : site.target.info().asks) {
+				if (const std::string &called = s(p.requests[ask].name); called.rfind("engine.call.", 0) == 0) {
+					site.host = &*slot_names.insert(called).first;
+				}
+			}
+			receives = site.host;
+		}
 		if (widths_of(contract->inputs) != widths || ((kind == FunctionSite::METHOD || contract->slot) && !receives) || (kind == FunctionSite::STATIC && !bound.empty())) {
 			return fail(LoadError::MALFORMED, line + ": " + enters + " takes other values");
 		}

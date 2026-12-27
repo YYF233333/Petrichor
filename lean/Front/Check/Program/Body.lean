@@ -383,12 +383,17 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
   let nested ← Judge.look fun s : St => .ok <| s.slots.toList.zipIdx.filterMap fun (slot, n) =>
     slot.nested.map (UInt32.ofNat n, ·)
   let lambdas := nested.filterMap fun | (n, .lambda scope) => some (n, scope) | _ => none
-  let (heads, bound) ← if nested.isEmpty then pure ([], []) else do
+  let methods ← Judge.look fun s : St => .ok <| s.slots.toList.zipIdx.filterMap fun (slot, n) =>
+    match slot.found with
+    | .ok (some { type, source := .method call, .. }) => some (UInt32.ofNat n, type, ({ form := call, method := true } : Op))
+    | _ => none
+  let (heads, bound) ← if nested.isEmpty && methods.isEmpty then pure ([], []) else do
     let .cls (.script cls) _ := c.view | noCode "a lambda outside a class" at_
     let some x := e.name | noCode "a lambda outside a named declaration" at_
     let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a lambda in an annotation" at_
     let binds := nested.filterMap fun | (n, .bind plan) => some (n, plan) | _ => none
-    pure (← lambdaHeads c.toCx cls name lambdas, ← bindEntries c.toCx cls name binds)
+    let entries := (← bindEntries c.toCx cls name binds) ++ (← methodEntries c.toCx cls name binds.length methods)
+    pure (← lambdaHeads c.toCx cls name lambdas, entries)
   let c := { c with closures := heads ++ bound.map fun (n, f) => (n, f.head) }
   let (main, vars) ← (code c b.owner e at_ b.role t).run (← locals)
   let closures ← (heads.zip lambdas).mapM fun ((n, h), (_, scope)) => do
