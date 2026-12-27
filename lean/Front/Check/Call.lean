@@ -127,7 +127,7 @@ def changes (t : View) (x : NameId) (method : Option Front.HostFunc) : Judge St 
 /-- An operation of the language or the engine, if there is one that takes so many arguments. `all`:
 where there are several, the error is that none takes these arguments, also if only one takes so
 many. `changes`: it is a method that changes the container on which it is called. -/
-def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) (given : Nat) (alone : Bool := false) (all : Bool := false)
+def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) («given» : Nat) (alone : Bool := false) (all : Bool := false)
     (changes : Bool := false) : Judge St Callee := do
   let many (e : Builtin.Entry) : Nat := (e.params (List.replicate e.vars .void)).length
   let fits := es.filter fun e => e.least ≤ given && (e.rest || given ≤ many e)
@@ -449,7 +449,7 @@ def choice (c : Cx) (n : UInt32) (spot : CoreK.Spot) (es : List Builtin.Entry) (
   Operator.whole c n ss { k with items }
 
 /-- The signature `e` at the types `ts`, which the callee has settled for `given` arguments. They are what it wants already. -/
-def settled (c : Cx) (n : UInt32) (e : Builtin.Entry) (ts : List Ty) (given : Nat) (ss : List Shape) :
+def settled (c : Cx) (n : UInt32) (e : Builtin.Entry) (ts : List Ty) («given» : Nat) (ss : List Shape) :
     Judge St ((t : View) × Operator.Use ss t) := do
   let some form := e.form ts given | .stop (.syntax n)
   Operator.whole c n ss (({ wants := _, gives := _, form } : Choice.Candidate).bare ss)

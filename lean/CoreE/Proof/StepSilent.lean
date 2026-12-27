@@ -34,6 +34,7 @@ private theorem scope_join {e : EEntry} {ls : List Label}
     scopeDefs e vs (ls ++ defs.map (·.1)) defs = .ok () ∧
     scopeOk e vs (ls ++ defs.map (·.1)) x = .ok () := by
   rw [scopeOk, Scope.scopeOk] at h
+  dsimp only at h
   split at h
   · rename_i hls
     rw [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hls

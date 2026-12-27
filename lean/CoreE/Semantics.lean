@@ -109,7 +109,7 @@ inductive Frame where
 inductive Next where
   | ret (vs : List EV)
   | jump (h : Label) (vs : List EV)
-  | exit (k : ExitKind) (vs : List Value) (given handed : List Value)
+  | exit (k : ExitKind) (vs : List Value) («given» handed : List Value)
   deriving Inhabited
 
 /-- Where a run goes on once the stop self-check finds no stop planned. -/
@@ -303,7 +303,7 @@ def acquireAll (st : State) (y : Reply) (gives : Array UInt32) (vals : List Valu
 /-- Exits by `k` with `vals`, giving `given`; `rest` is what else is held.
 An entry entered by `call` releases it, last established first; a final entry
 hands it to the finisher in establishment order. -/
-def exitWith (st : State) (rest : List HoldE) (k : ExitKind) (vals : List Value) (given : List Value) : State :=
+def exitWith (st : State) (rest : List HoldE) (k : ExitKind) (vals : List Value) («given» : List Value) : State :=
   if (contract p e).final then
     { st with ctl := .clean [] (.exit k vals given (rest.flatMap (·.val.tokens))), held := [] }
   else { st with ctl := .clean (rest.map (·.tag)).reverse (.exit k vals given []) }

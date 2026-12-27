@@ -201,7 +201,7 @@ def onContainer (self : Ty) (t : Builtin) (name : String) (f : HostFunc) : Optio
 
 /-- The function `name(...)` of the engine. One that takes any number of values gets the text
 of them all (§3.5.3). -/
-def utility (name : String) (f : HostFunc) (given : Nat) : Option Entry :=
+def utility (name : String) (f : HostFunc) («given» : Nat) : Option Entry :=
   let ps := f.params.map (·.type.ty)
   let r := f.result.ty
   let at_ := Lean.Name.str `util name

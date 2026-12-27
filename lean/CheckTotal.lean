@@ -12,7 +12,7 @@ Closure totality, axiom, and full-export coverage gate for exported Lean product
    - calls an external `unsafe` constant, or a `partial` one (`repeatM`, ...);
    - uses `Lean.Loop.mk` (`while` / `repeat`) or `Lean.Order.fix` (`partial_fixpoint`);
    - is `opaque` / `partial` / `unsafe` or carries `@[implemented_by]` or `@[extern]`
-     (unless explicitly listed in `allowedExterns`);
+     (unless explicitly listed in `allowedExterns`, or Lean's own `T.ctorIdx`, which reads the tag);
    - is in a module of neither the prefixes nor the toolchain;
    - has no compiled code to read where compiled code calls it;
    - has a reachable `@[csimp]` target or proof depending on non-standard axioms.
@@ -80,6 +80,7 @@ structure Audit where
   prefixes : List Name
   allowedExterns : List Name
   replacements : NameMap (Array Compiler.CSimp.Entry)
+  tagImpls : NameSet
 
 structure Scan where
   seen : NameSet := {}
@@ -132,6 +133,45 @@ private def replacements (env : Environment) (prefixes : List Name) : NameMap (A
     | some e => if ownModule env prefixes n then add found e else found
     | none => found
 
+private def binders (n : Nat) : Array Expr :=
+  (Array.range n).map fun i => .bvar (n - 1 - i)
+
+/-- The type whose tag `impl` reads, if the tag is the number of the constructor (v4.37.1, Lean/Meta/Constructions/CtorIdx.lean:86-139). -/
+private def tagOf? (env : Environment) (impl : Name) : Option InductiveVal := do
+  let .defnInfo d ← env.find? impl | none
+  let .app (.app (.const ``getObjTagNat _) type) value := d.value.getLambdaBody | none
+  let .inductInfo t ← env.find? (← type.getAppFn.constName?) | none
+  let arity := t.numParams + t.numIndices + 1
+  guard (d.value.getNumHeadLambdas == arity && type.getAppArgs.push value == binders arity)
+  guard (t.numCtors > 1 && !t.isUnsafe && !Compiler.LCNF.isRuntimeBuiltinType t.name)
+  guard ((← env.find? (mkCasesOnName t.name)).levelParams.length > t.levelParams.length)
+  guard (!isExtern env impl && (Compiler.getImplementedBy? env impl).isNone && (getExportNameFor? env impl).isNone)
+  return t
+
+private def numbersCtorsOf (env : Environment) (n : Name) (t : InductiveVal) : Bool :=
+  match env.find? n with
+  | some (.defnInfo d) =>
+    let arity := t.numParams + t.numIndices + 1
+    let body := d.value.getLambdaBody
+    let args := body.getAppArgs
+    let fields (c : Name) := match env.find? c with
+      | some (.ctorInfo v) => some v.numFields
+      | _ => none
+    d.safety == .safe && d.value.getNumHeadLambdas == arity && body.getAppFn.isConstOf (mkCasesOnName t.name) &&
+      args.extract 0 t.numParams ++ args.extract (t.numParams + 1) (arity + 1) == binders arity &&
+      (args.extract (arity + 1)).toList.map (fun b => (some b.getNumHeadLambdas, b.getLambdaBody)) ==
+        t.ctors.zipIdx.map fun (c, i) => (fields c, mkRawNatLit i)
+  | _ => false
+
+private def isCtorIdx (env : Environment) (n impl : Name) : Bool :=
+  (tagOf? env impl).any (numbersCtorsOf env n)
+
+private def tagImpls (env : Environment) (prefixes : List Name) : NameSet :=
+  env.constants.fold (init := {}) fun found n _ =>
+    match Compiler.getImplementedBy? env n with
+    | some impl => if ownModule env prefixes n && isCtorIdx env n impl then found.insert impl else found
+    | none => found
+
 private def runsPartial (env : Environment) (n : Name) : Bool :=
   let target := (Compiler.getImplementedBy? env n).getD n
   (env.find? target matches some (.opaqueInfo _)) && env.contains (Compiler.mkUnsafeRecName target)
@@ -146,7 +186,7 @@ private def uses (n c : Name) : AuditM Unit := do
     enqueue c
 
 private def stepOne (n : Name) : AuditM Unit := do
-  let { env, prefixes, allowedExterns, replacements } ← read
+  let { env, prefixes, allowedExterns, replacements, tagImpls } ← read
   for e in (replacements.find? n).getD #[] do
     modify fun s => { s with csimpDecls := s.csimpDecls.push (n, e.toDeclName) |>.push (n, e.thmName) }
     uses n e.toDeclName
@@ -155,6 +195,7 @@ private def stepOne (n : Name) : AuditM Unit := do
   if !ownModule env prefixes n then
     flag n "outside the audited modules"
     return
+  if tagImpls.contains n then return
   let some ci := env.find? n | flag n "not in the environment"
   if Lean.isExtern env n && !allowedExterns.contains n then
     flag n "extern"
@@ -164,8 +205,9 @@ private def stepOne (n : Name) : AuditM Unit := do
   else if ci.isUnsafe then
     flag n "unsafe"
   if let some impl := Compiler.getImplementedBy? env n then
-    flag n s!"implemented_by {impl}"
-    enqueue impl
+    unless isCtorIdx env n impl do
+      flag n s!"implemented_by {impl}"
+      enqueue impl
   for c in ((ci.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[] do
     uses n c
   let rec_ := Compiler.mkUnsafeRecName n
@@ -227,7 +269,7 @@ def assertCleanClosure (roots : List Name) (prefixes : List Name)
   for r in roots do
     if (env.find? r).isNone then
       throwError s!"CheckTotal: root constant `{r}` not found"
-  let audit : Audit := { env, prefixes, allowedExterns, replacements := replacements env prefixes }
+  let audit : Audit := { env, prefixes, allowedExterns, replacements := replacements env prefixes, tagImpls := tagImpls env prefixes }
   let begin : AuditM Unit := do
     env.constants.forM fun n ci => do
       if (ci matches .axiomInfo _) && ownModule env prefixes n then

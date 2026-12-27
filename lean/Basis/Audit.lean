@@ -21,6 +21,9 @@ def rules : CommandElabM (Array (String × String)) := do
     | address :: print :: _ => if address.startsWith "#" then none else some (address, print)
     | _ => none
 
+def constantsOf (env : Environment) : Array (Name × ConstantInfo) :=
+  env.constants.fold (init := #[]) fun found n info => found.push (n, info)
+
 def reasonNames : Reason → Array Name
   | .follows ts _ => ts
   | _ => #[]
@@ -36,7 +39,7 @@ def determined : MetaM (Array Shown × Array (Name × List Name)) := do
   let env ← getEnv
   let mut shown := #[]
   let mut choices := #[]
-  for (n, info) in env.constants.map₁.toList do
+  for (n, info) in constantsOf env do
     let some i := env.getModuleIdxFor? n | continue
     unless env.header.moduleNames[i.toNat]!.getRoot == `Basis && !(`Basis.Refuses).isPrefixOf n && !n.isInternal do continue
     let isChoice (c : Name) : MetaM Bool := do
@@ -112,7 +115,7 @@ elab "#audit " parts:str* : command => do
     if c.claims.isEmpty then wrong := wrong.push m!"{c.address} has no claims"
   -- Axioms, in every module here and in those of the relations.
   let mine (m : Name) := m.getRoot == `Basis || m.getRoot == `Types || m.getRoot == `SpecAudit
-  for (n, info) in env.constants.map₁.toList do
+  for (n, info) in constantsOf env do
     if info matches .axiomInfo _ then
       if let some i := env.getModuleIdxFor? n then
         if mine env.header.moduleNames[i.toNat]! then wrong := wrong.push m!"{n} is an axiom"

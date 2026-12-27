@@ -113,8 +113,8 @@ private structure Cleaning (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat
   hc : c.ctl = .clean (σ a.tag :: todo.map σ) sn
   found : st.held.find? (·.tag == a.tag) = some a
   remaining : (a.tag :: todo).Nodup ∧ (∀ u ∈ a.tag :: todo, st.held.any (·.tag == u) = true) ∧
-    ∀ k vals given handed, next = .exit k vals given handed →
-      fr.held.Perm (given ++ handed ++ (st.held.filter ((a.tag :: todo).contains ·.tag)).flatMap (·.val.tokens))
+    ∀ k vals «given» handed, next = .exit k vals «given» handed →
+      fr.held.Perm («given» ++ handed ++ (st.held.filter ((a.tag :: todo).contains ·.tag)).flatMap (·.val.tokens))
   follows : NextRel cx (Match.ctx σ st c fr) next sn
   below : ∀ ev ∈ (Ctl.clean [] next).evs, ev.Below st.tags
 

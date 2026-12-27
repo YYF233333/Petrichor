@@ -189,7 +189,7 @@ contract script.A.func.demo(Ctx) -> () delta 1 { ok fault stop }
 "
 
 /-- `update` is the middle statement of `go`, and `given` the argument of `take`. -/
-def coreText (i : Int64) (update given : String) : String := rows ++ s!"
+def coreText (i : Int64) (update «given» : String) : String := rows ++ s!"
 script.A.func.right(ctx: Ctx, ys: Array[int]) -> (int) \{
     seq(op[ask rt.print](\"right\") @right#func_4,
     seq(op[ask array.push[int]](ys, 5) @right#func_10, return(10)))
@@ -218,7 +218,7 @@ script.A.func.demo(ctx: Ctx) -> () \{
 }
 "
 
-def core (i : Int64) (update given : String) : Except String CoreE.EProgram := CoreE.parse (coreText i update given)
+def core (i : Int64) (update «given» : String) : Except String CoreE.EProgram := CoreE.parse (coreText i update given)
 
 def right := "let (r) = op[direct script.A.func.right](ctx, op[ask value.copy[Array[int]]](xs) @go#func_19) @go#func_18 in "
 def index := "let (i) = op[direct script.A.func.index](ctx) @go#func_15 in "
@@ -236,7 +236,7 @@ def compares (i : Int64) (update : String) : Compare.Answer :=
 def free (w : World) : Bool := w.boxes.all (·.holds == 0) && !w.objects.any (·.alive)
 
 /-- What the tree and the Core-E show for one call of a function that leaves nothing behind. -/
-def shows (i : Int64) (update given f : String) : Except String (List String × List String) := do
+def shows (i : Int64) (update «given» f : String) : Except String (List String × List String) := do
   let p ← core i update given
   CoreE.checkE p
   let tree ← ((program i).run (program i).start none [.call f []]).mapError reprStr

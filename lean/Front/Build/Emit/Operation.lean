@@ -52,7 +52,7 @@ def isLetter (library : CoreK.Program) (n : String) : Bool :=
   n.startsWith "script." || !(CoreK.builtinTyNames.contains n || library.typeDecls.any (·.name == n))
 
 /-- What the letters in the type `want` of the library stand for, where the program has the type `given`. -/
-def lettersIn (library program : CoreK.Program) : (fuel : Nat) → (want given : CoreK.TyId) → List (String × CoreK.TyId)
+def lettersIn (library program : CoreK.Program) : (fuel : Nat) → (want «given» : CoreK.TyId) → List (String × CoreK.TyId)
   | 0, _, _ => []
   | fuel + 1, w, t =>
     let all (ws ts : List CoreK.TyId) := (ws.zip ts).flatMap fun (w, t) => lettersIn library program fuel w t
@@ -68,7 +68,7 @@ def lettersIn (library program : CoreK.Program) : (fuel : Nat) → (want given :
     | _, _ => []
 
 /-- The types of the program for the letters of a row, whose types are `wants` where the program has `given`. -/
-def lettersOf (wants given : List CoreK.TyId) : M Names := do
+def lettersOf (wants «given» : List CoreK.TyId) : M Names := do
   let library := (← read).library
   let program := (← get).sigma
   let fuel ← libraryFuel
@@ -99,7 +99,7 @@ def heldAmong (ps : List CoreK.TyId) : M (List Nat) := do
 
 /-- The operation of the library with this name, on operands of the types `given`, which gives `result`. A request
 for a particular engine member has its concrete `key` in the program. -/
-def ofLibrary (name : String) (given result : List CoreK.TyId) (key : String := name) : M (Option Operation) := do
+def ofLibrary (name : String) («given» result : List CoreK.TyId) (key : String := name) : M (Option Operation) := do
   let library := (← read).library
   if let some r := library.requests.find? (·.name == name) then
     let r := if name == "signal.emit" && given.length == 1 then { r with params := r.params.pop } else r
@@ -158,7 +158,7 @@ def valuePres (t : Builtin) (word : List String) : M (List CoreK.Pre) := do
   | _ => return []
 
 /-- `T.word...` of the value type `T` of the engine, and its functions `util.f`. -/
-def ofValue (name : String) (given result : List CoreK.TyId) : M (Option Operation) := do
+def ofValue (name : String) («given» result : List CoreK.TyId) : M (Option Operation) := do
   let first :: word := name.splitOn "." | return none
   -- A container without type arguments is none of `builtinNames`.
   let owner := (("Array", .bareArray) :: ("Dictionary", .bareDict) :: builtinNames).lookup first

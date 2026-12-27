@@ -109,7 +109,7 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 #guard_msgs in
 #print axioms Ops.Engine.readsError
 
-/-- info: 'Ops.Engine.failed' does not depend on any axioms -/
+/-- info: 'Ops.Engine.failed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Ops.Engine.failed
 
@@ -129,11 +129,11 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 #guard_msgs in
 #print axioms Ops.negInt
 
-/-- info: 'Ops.divInt' depends on axioms: [propext] -/
+/-- info: 'Ops.divInt' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms Ops.divInt
 
-/-- info: 'Ops.modInt' depends on axioms: [propext] -/
+/-- info: 'Ops.modInt' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms Ops.modInt
 
@@ -217,7 +217,7 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 #guard_msgs in
 #print axioms Ops.leFloatInt
 
-/-- info: 'Ops.floatOfInt' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Ops.floatOfInt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Ops.floatOfInt
 
@@ -225,7 +225,7 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 #guard_msgs in
 #print axioms Ops.intOfFloat
 
-/-- info: 'Ops.float32' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Ops.float32' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Ops.float32
 
@@ -233,7 +233,7 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 #guard_msgs in
 #print axioms Ops.floatFitsInt
 
-/-- info: 'Ops.posmodInt' depends on axioms: [propext] -/
+/-- info: 'Ops.posmodInt' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms Ops.posmodInt
 
@@ -241,27 +241,27 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 #guard_msgs in
 #print axioms Ops.powInt
 
-/-- info: 'Ops.bitNot' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Ops.bitNot' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Ops.bitNot
 
-/-- info: 'Ops.bitAnd' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Ops.bitAnd' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Ops.bitAnd
 
-/-- info: 'Ops.bitOr' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Ops.bitOr' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Ops.bitOr
 
-/-- info: 'Ops.bitXor' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Ops.bitXor' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Ops.bitXor
 
-/-- info: 'Ops.shiftLeft' depends on axioms: [propext] -/
+/-- info: 'Ops.shiftLeft' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms Ops.shiftLeft
 
-/-- info: 'Ops.shiftRight' depends on axioms: [propext] -/
+/-- info: 'Ops.shiftRight' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms Ops.shiftRight
 
@@ -269,7 +269,7 @@ export missing from the lists below, a reachable panic, loop, `partial` or
 #guard_msgs in
 #print axioms Ops.wrapInt32
 
-/-- info: 'Ops.wrapUint8' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Ops.wrapUint8' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Ops.wrapUint8
 

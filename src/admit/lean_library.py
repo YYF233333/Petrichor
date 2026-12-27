@@ -8,13 +8,13 @@ toolchain's Init and Std; and the entries of SOURCES, linked into one shared
 library that exports SYMBOLS alone and carries its own C++ standard library.
 
 The runtime follows Lean's src/CMakeLists.txt for a Release build and its
-sources src/runtime/CMakeLists.txt:1-36 without openssl.cpp, which only the
-Lean package calls, with the default TLS model of a library loaded after its
-process starts; the official libleanrt.a takes local-exec, which reads and
-writes another module's TLS from a library. libuv's sources and defines
-follow its CMakeLists.txt:175-335. On Windows the library is of MinGW-w64's
-ABI, as the toolchain's Init and Std are, and the extension, of MSVC's, calls
-it through C alone.
+sources src/runtime/CMakeLists.txt:60-98 without openssl.cpp and the solver
+that cadical.cpp can call, which only the Lean package uses, with the default
+TLS model of a library loaded after its process starts; the official
+libleanrt.a takes local-exec, which reads and writes another module's TLS from
+a library. libuv's sources and defines follow its CMakeLists.txt:175-336. On
+Windows the library is of MinGW-w64's ABI, as the toolchain's Init and Std are,
+and the extension, of MSVC's, calls it through C alone.
 """
 
 import concurrent.futures
@@ -26,16 +26,16 @@ import subprocess
 import tarfile
 import urllib.request
 
-LEAN = "4.34.1"
+LEAN = "4.37.1"
 # The archives that GitHub makes from the tags, and the members taken.
-# Lean's CMakeLists.txt:131-136 names mimalloc's tag; the toolchain's
+# Lean's CMakeLists.txt:159-164 names mimalloc's tag; the toolchain's
 # lib/libuv.a reports libuv's version.
 ARCHIVES = [
-    (f"https://github.com/leanprover/lean4/archive/refs/tags/v{LEAN}.tar.gz", "9bb0bed7bae752a281e9923163d50da4193e36480cf5f639658e2e1502294056", [f"lean4-{LEAN}/src/runtime", f"lean4-{LEAN}/src/util", f"lean4-{LEAN}/src/include"]),
-    ("https://github.com/microsoft/mimalloc/archive/refs/tags/v3.4.4.tar.gz", "8ba991a7266983bd5eefc36e140c24734f720fd9b1fd79ddaeff44ea85d16760", ["mimalloc-3.4.4"]),
-    ("https://github.com/libuv/libuv/archive/refs/tags/v1.52.1.tar.gz", "478baf2599bfbc882c355288c9cb6f92e0e7dda435fa04031fa5b607cf3f414c", ["libuv-1.52.1"]),
+    (f"https://github.com/leanprover/lean4/archive/refs/tags/v{LEAN}.tar.gz", "5f5bfdb0155cd36348c7f109ddd8a8600f585de61a1843c1032dcecfbeaeefed", [f"lean4-{LEAN}/src/runtime", f"lean4-{LEAN}/src/util", f"lean4-{LEAN}/src/include"]),
+    ("https://github.com/microsoft/mimalloc/archive/refs/tags/v3.4.5.tar.gz", "19a43af0645c57d348e729d5b31e23e912582911bb1047f795790834d3416221", ["mimalloc-3.4.5"]),
+    ("https://github.com/libuv/libuv/archive/refs/tags/v1.53.0.tar.gz", "279f3f67a24bb9921fe999ca6cd5e332fade8d515873ef9ba054b70e70a31d9e", ["libuv-1.53.0"]),
 ]
-RUNTIME = "debug thread mpz utf8 object apply exception interrupt memory stackinfo compact init_module io hash byteslice platform alloc allocprof sharecommon process object_ref mpn mutex uv/net_addr uv/event_loop uv/timer uv/tcp uv/udp uv/dns uv/system uv/signal".split()
+RUNTIME = "debug thread mpz utf8 object apply exception interrupt memory stackinfo compact init_module io hash byteslice platform alloc allocprof sharecommon process object_ref mpn mutex uv/net_addr uv/event_loop uv/timer uv/tcp uv/udp uv/dns uv/system uv/signal uv/process cadical".split()
 UV_COMMON = "fs-poll idna inet random strscpy strtok thread-common threadpool timer uv-common uv-data-getter-setters version".split()
 UV_WINDOWS = ["win/" + f for f in "async core detect-wakeup dl error fs fs-event getaddrinfo getnameinfo handle loop-watcher pipe thread poll process process-stdio signal snprintf stream tcp tty udp util winapi winsock".split()]
 UV_UNIX = ["unix/" + f for f in "async core dl fs getaddrinfo getnameinfo loop-watcher loop pipe poll process random-devurandom signal stream tcp thread tty udp".split()]
@@ -86,7 +86,7 @@ class Toolchain:
             self.uv_defines = ["-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-D_CRT_DECLARE_NONSTDC_NAMES=0"]
             self.uv_files = UV_COMMON + UV_WINDOWS
             self.link = ["-shared", "-static", "-Wl,--gc-sections", "-s"]
-            self.libs = [f"-l{lib}" for lib in "psapi user32 advapi32 iphlpapi userenv ws2_32 dbghelp ole32 shell32 icu bcrypt pthread".split()]
+            self.libs = [f"-l{lib}" for lib in "psapi user32 advapi32 iphlpapi userenv ws2_32 dbghelp ole32 shell32 synchronization icu bcrypt pthread".split()]
             self.group = True
         else:
             clang, clangxx = shutil.which("clang", path=path), shutil.which("clang++", path=path)
@@ -163,8 +163,8 @@ def build_runtime(target, sources, toolchain, lean_prefix, jobs):
     os.makedirs(objects, exist_ok=True)
     os.makedirs(os.path.join(include, "lean"), exist_ok=True)
     lean_src = os.path.join(sources, f"lean4-{LEAN}", "src")
-    mi = os.path.join(sources, "mimalloc-3.4.4")
-    uv = os.path.join(sources, "libuv-1.52.1")
+    mi = os.path.join(sources, "mimalloc-3.4.5")
+    uv = os.path.join(sources, "libuv-1.53.0")
     # config.h and version.h as the toolchain installed them: LEAN_MIMALLOC,
     # which Init and Std were compiled with, and no GMP, which only the
     # runtime reads.
@@ -188,8 +188,9 @@ def build_runtime(target, sources, toolchain, lean_prefix, jobs):
     for f in RUNTIME:
         add(t.cxx + runtime_flags + runtime_includes, os.path.join(lean_src, "runtime", f + ".cpp"), "rt_" + f.replace("/", "_"))
     add(t.cxx + runtime_flags + runtime_includes, os.path.join("src", "admit", "runtime_start.cpp"), "rt_start")
-    # src/runtime/CMakeLists.txt:38-52: as C++, with every symbol visible.
-    add(t.cxx + t.target + ["-x", "c++", "-std=c++20", "-O3", "-DNDEBUG", "-w", "-DMI_SHARED_LIB", "-DMI_SHARED_LIB_EXPORT", "-DMI_WIN_NOREDIRECT", "-DMI_SECURE=0", "-I" + os.path.join(mi, "include")] + t.pic, os.path.join(mi, "src", "static.c"), "rt_mimalloc")
+    # src/runtime/CMakeLists.txt:1-34: mimalloc and Lean's allocation of small objects as one file, with every symbol of mimalloc visible.
+    mimalloc = ["-DMI_SHARED_LIB", "-DMI_SHARED_LIB_EXPORT", "-DMI_WIN_NOREDIRECT", "-DMI_MAX_ALIGN_SIZE=8", "-DMI_SECURE=0", "-I" + os.path.join(mi, "include"), "-I" + os.path.join(mi, "src")]
+    add(t.cxx + runtime_flags + mimalloc + runtime_includes, os.path.join(lean_src, "runtime", "mimalloc.cpp"), "rt_mimalloc")
     for f in t.uv_files:
         add(t.cc + t.target + ["-std=gnu11", "-O3", "-DNDEBUG", "-w", "-fno-strict-aliasing", "-I" + os.path.join(uv, "include"), "-I" + os.path.join(uv, "src")] + t.pic + t.uv_defines, os.path.join(uv, "src", f + ".c"), "uv_" + f.replace("/", "_"))
     run_all(commands, jobs)

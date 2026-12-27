@@ -52,7 +52,8 @@ theorem wrapChecks_ok : GenWrapGoal := by
     obtain ⟨hfg, hcs⟩ := hcs
     subst g
 
-    rw [wrapChecks, need] at h
+    rw [wrapChecks] at h
+    dsimp only [need] at h
     split at h
     case isFalse => cases h
     rename_i hbt

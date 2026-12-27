@@ -114,7 +114,7 @@ def constant (n : NameId) : Option (Form [] float) :=
   | _ => none
 
 /-- The functions of the language that `n(...)` calls with this many arguments. -/
-def called (n : NameId) (given : Nat) (around : Around := {}) : List Entry :=
+def called (n : NameId) («given» : Nat) (around : Around := {}) : List Entry :=
   if !isFunction n then [] else
   match n with
   -- `str` needs a value, and those that print show an empty text without one (engine 6b1d992,

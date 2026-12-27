@@ -387,14 +387,14 @@ def given (k : Callee) (x : NameId) (n : UInt32) (e : Exp) : Judge St Given := d
   return .mk ⟨c.site.piece, .name n⟩ target.member e
 
 /-- What the construction of `c` leaves empty and `given` does not have. -/
-private def owed (c : DeclId) (given : List DeclId) (v : DeclView) : Option (Issue × List Stand) :=
+private def owed (c : DeclId) («given» : List DeclId) (v : DeclView) : Option (Issue × List Stand) :=
   match (v.item (.required c)).filter (!given.contains ·) with
   | [] => none
   | ds => some (.missingFields (ds.filterMap fun d => (v.decl? d).bind (·.name)), ds.map fun d => .code (declPlace v d))
 
 /-- §5.1.2.2d2a: `C.new(...)`, whose arguments stand at `at_` and set `given` by name, gives what the construction
 leaves empty. `Item.required` comes after every body (`DeclView.stratum`), so no step of a body can ask this. -/
-private def filled_5_1_2_2 {σ : Type} (at_ : Out.Place) (c : DeclId) (given : List DeclId) : Judge σ Unit :=
+private def filled_5_1_2_2 {σ : Type} (at_ : Out.Place) (c : DeclId) («given» : List DeclId) : Judge σ Unit :=
   .refuted (owed c given) at_
 
 /-- `C.new(args)` at `n`, which goes to `k`. -/

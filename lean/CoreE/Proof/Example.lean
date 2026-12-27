@@ -4,9 +4,8 @@ of each, and a host that answers what it asks: one takes a struct with a held an
 plain part apart, and one calls through a slot (`assumptions_met_slot`).
 
 The kernel runs `checkE`, the lowering and Core-K's `check` on each. The
-generator recurs along a well-founded order whose proof the kernel cannot unfold,
-so `guardWf` puts steps in front of that proof that it can take. Which proof
-stands there changes nothing: any two are equal by definition.
+generator recurs along a well-founded order, which the kernel cannot unfold, so
+`unroll` takes the first steps of it as a recursion on a number.
 -/
 import Lean.Elab.Term
 import CoreE.Proof.Statement
@@ -17,24 +16,32 @@ open CoreK
 
 namespace Example
 
-/-- `h` with `n` steps in front that the kernel can take without unfolding `h`. -/
-theorem guardWf {α : Sort _} {r : α → α → Prop} (h : WellFounded r) : Nat → WellFounded r
-  | 0 => h
-  | n + 1 => ⟨fun a => .intro a fun b _ => (guardWf h n).apply b⟩
+section
+universe u v
+variable {α : Sort u} {C : α → Sort v} {r : α → α → Prop} (h : WellFounded r) (F : ∀ x, (∀ y, r y x → C y) → C x)
+
+noncomputable def unroll : Nat → ∀ x, C x
+  | 0 => h.fix F
+  | n + 1 => fun x => F x fun y _ => unroll n y
+
+theorem unroll_eq : ∀ n, unroll h F n = h.fix F
+  | 0 => rfl
+  | n + 1 => funext fun x => by rw [unroll, unroll_eq n, h.fix_eq]
+
+end
 
 open Lean Meta Elab Term in
-/-- The value of a definition by well-founded recursion, guarded. -/
-elab "guarded% " id:ident : term => do
+elab "unrolled% " id:ident : term => do
   let i ← getConstInfo (← realizeGlobalConstNoOverload id)
   Meta.transform (i.value! (allowOpaque := true)) (pre := fun e => do
-    if e.isAppOf ``WellFounded.fix && e.getAppNumArgs ≥ 4 then
+    if e.isAppOf ``WellFounded.fix && e.getAppNumArgs ≥ 5 then
       let as := e.getAppArgs
-      return .continue (mkAppN e.getAppFn (as.set! 3 (← mkAppM ``guardWf #[as[3]!, mkNatLit 100])))
+      return .continue (mkAppN (← mkAppM ``unroll #[as[3]!, as[4]!, mkNatLit 100]) as[5:])
     return .continue)
 
-def genK := guarded% gen
+noncomputable def genK := unrolled% gen
 
-theorem gen_eq (cx : LCx) (c : Cfg) : gen cx c = genK cx c := by delta gen genK; rfl
+theorem gen_eq (cx : LCx) (c : Cfg) : gen cx c = genK cx c := by delta gen genK; simp only [unroll_eq]
 
 /-! ## What the kernel computes -/
 

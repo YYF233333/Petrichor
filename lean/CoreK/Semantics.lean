@@ -208,7 +208,7 @@ inductive Stuck where
 inductive Status where
   | run
   /-- `given` goes with the results; `handed` goes to the finisher. -/
-  | done (k : ExitKind) (vals : List Value) (given : List Value) (handed : List Value)
+  | done (k : ExitKind) (vals : List Value) («given» : List Value) (handed : List Value)
   | stuck (why : Stuck)
   deriving Inhabited
 
@@ -419,7 +419,7 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
 
 /-- Hands an exit of the top frame to its caller, or finishes the run. Only a
 run's own entry hands holdings to the finisher. -/
-def deliver (st : State) (rest : List Frame) (k : ExitKind) (vs : List Value) (given handed : List Value) :
+def deliver (st : State) (rest : List Frame) (k : ExitKind) (vs : List Value) («given» handed : List Value) :
     State :=
   match rest with
   | [] => { st with stack := [], status := .done k vs given handed }

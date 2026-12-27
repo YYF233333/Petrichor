@@ -246,8 +246,8 @@ structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   cleanup the frame holds what the exit gives and hands and what is still
   to release. -/
   todo : ∀ todo n, sE.ctl = .clean todo n → todo.Nodup ∧ (∀ t ∈ todo, sE.held.any (·.tag == t) = true) ∧
-    ∀ k vals given handed, n = .exit k vals given handed →
-      fr.held.Perm (given ++ handed ++ (sE.held.filter (todo.contains ·.tag)).flatMap (·.val.tokens))
+    ∀ k vals «given» handed, n = .exit k vals «given» handed →
+      fr.held.Perm («given» ++ handed ++ (sE.held.filter (todo.contains ·.tag)).flatMap (·.val.tokens))
   wellScoped : ∀ e', sE.ctl = .eval e' → scopeOk cx.e vs (c.joins.map (·.label)) e' = .ok ()
   ctlTags : ∀ ev ∈ sE.ctl.evs, ev.Below sE.tags
 
@@ -259,11 +259,11 @@ structure MatchExit (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Op
     (sE : State) (c : Cfg) (fr : CoreK.Frame) : Prop where
   entry : fr.entry = eid
   code : ∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge
-  next : ∃ k vals given handed as hand, sE.ctl = .clean [] (.exit k vals given handed) ∧
+  next : ∃ k vals «given» handed as hand, sE.ctl = .clean [] (.exit k vals «given» handed) ∧
     c.ctl = .clean [] (.exit k as hand) ∧ evalAtoms fr.env as = some vals ∧
-    given = (if k = .ok then ((exitOf cx .ok).map fun _ => pickTokens vals (cx.sig.ownPos cx.c.outputs)).getD [] else []) ∧
+    «given» = (if k = .ok then ((exitOf cx .ok).map fun _ => pickTokens vals (cx.sig.ownPos cx.c.outputs)).getD [] else []) ∧
     (evalAtoms fr.env (hand.map Atom.var)).map (·.flatMap Value.tokens) = some handed ∧
-    fr.held.Perm (given ++ handed)
+    fr.held.Perm («given» ++ handed)
 
 /-- The relation of theorem 2 between traced runs of entry `eid` alone: the
 same trace, status and store, and while running, one Core-K frame that

@@ -46,7 +46,7 @@ inductive Ask where
   deriving DecidableEq, Repr, Inhabited
 
 /-- The types of `given` arguments. With `rest`, the last parameter takes any number. -/
-@[expose] def spread (rest : Bool) (params : List Ty) (given : Nat) : List Ty :=
+@[expose] def spread (rest : Bool) (params : List Ty) («given» : Nat) : List Ty :=
   params.take given ++ if rest then List.replicate (given - params.length) (params.getLast?.getD .void) else []
 
 /-- An operand that no argument gives. It stands after the receiver, and calls fill it in. -/
@@ -100,7 +100,7 @@ structure Entry where
   bound : Bool := false
   /-- What it becomes at these types, over the receiver and the arguments that are given.
   Defaults are inside. `none` for another number of types or arguments. -/
-  form : (ts : List Ty) → (given : Nat) → Option (Form (receiver ts ++ spread rest (params ts) given) (result ts))
+  form : (ts : List Ty) → («given» : Nat) → Option (Form (receiver ts ++ spread rest (params ts) given) (result ts))
 
 namespace Entry
 
