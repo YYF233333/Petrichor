@@ -467,7 +467,23 @@ func g(on: bool) -> void:
 	return Base.new()
 var wrong: String = on
 """, body)
-    found = compiled("heads", {"clear.pet": clear, "use.pet": clear + "\tvar v: int = x\n", "cycle.pet": cycle, "typo.pet": typo})
+    # Every loop loses a different narrowing. The signature of g depends on the innermost write.
+    inner = 'f = func() -> String: return ""\n'
+    for i in range(12):
+        inner = (f"var v{i} := x\nif v{i} == None:\n\treturn\nwhile on:\n" + indent(inner + f"v{i} = None\n", "\t"))
+    pressure = """extends Node
+func test(on: bool, x: int?) -> void:
+	var f: Callable = func() -> int: return 1
+	var g: Callable = func() -> int: return 1
+	while on:
+		if g.call() is String:
+			pass
+		g = func(): return f.call()
+""" + indent(inner, "\t\t")
+    found = compiled("heads", {"clear.pet": clear, "use.pet": clear + "\tvar v: int = x\n", "cycle.pet": cycle,
+                               "typo.pet": typo, "pressure.pet": pressure})
+    status, errors = found["pressure.pet"]
+    check(status in ("done", "unsupported") and all(map(is_marked, errors)), f"a pending signature gives no source error: {errors}")
     check(found["clear.pet"] == ("done", []), f"the inner assignment removes the narrowing: {found['clear.pet']}")
     for path, wanted in {
         "use.pet": [('15:15', 'Expected "int", found "int?"')],
