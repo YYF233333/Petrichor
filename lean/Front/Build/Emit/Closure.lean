@@ -7,11 +7,11 @@ public section
 namespace Front.Build.Emit
 open Front.Check.Program
 
-def closure (f : Closure) : M CoreE.EEntry := do
+def closure (f : Closure) : M (List CoreE.EEntry) := do
   let h := f.head
   let inputs := h.captures.map (·.x) ++ h.params.map some
   let names := inputs.map fun x => (x.bind (f.vars[·]?)).elim "self" (·.name)
-  entry h.cls (.closure h) names fun params => do
+  let run (params : Locals) : M CoreE.Expr := do
     let mut env := { params with vars := [] }
     let mut before : Steps := {}
     for (id, i) in inputs.zipIdx do
@@ -27,5 +27,16 @@ def closure (f : Closure) : M CoreE.EEntry := do
         else env := { env with self := some x }
     let code : M CoreE.Expr := do return before (← (← stms f.vars f.body env).ending fun _ => return .values [])
     if h.name matches .bind .. then withReader placeless code else code
+
+  let caller := Callee.closure h
+  let .func true _ _ _ ret := h.type.ty | return [← entry h.cls caller names run]
+  if h.name matches .bind .. then return [← entry h.cls caller names run]
+  let body := Callee.closureTask h
+  let task ← entry h.cls body names run
+  let start ← entry h.cls caller names fun params => do
+    let kept ← h.captures.zipIdx.mapM fun (cap, i) => do owned cap.type (.named (← params.atom i))
+    let given ← params.exprs (List.range' h.captures.length h.params.length)
+    launch body (.task ret) params.ctx (kept ++ given)
+  return [task, start]
 
 end Front.Build.Emit

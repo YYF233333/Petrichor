@@ -24,6 +24,7 @@ def Via.of (name : String) : Via → SlotName
 
 inductive Callee where
   | closure (head : ClosureHead)
+  | closureTask (head : ClosureHead)
   | func (fn : FuncUse)
   | task (fn : FuncUse)
   | completion (cls : DeclId) (asked runs : FuncUse)
@@ -41,7 +42,7 @@ inductive Callee where
   | host (c : DeclId) (via : Via) (layer : Bool)
 
 def Callee.home : Callee → DeclId
-  | .closure h => h.cls
+  | .closure h | .closureTask h => h.cls
   | .completion d .. => d
   | .func f | .task f => f.decl
   | .slot via => via.decl
@@ -52,7 +53,7 @@ def Callee.home : Callee → DeclId
 def Callee.onObject : Callee → M Bool
   | .func f | .task f => return !(← itemFor f.decl).static
   | .init d | .getter d | .setter d => return !(← itemFor d).static
-  | .new _ | .start _ | .closure _ | .completion .. => return false
+  | .new _ | .start _ | .closure _ | .closureTask _ | .completion .. => return false
   | _ => return true
 
 def declared (d : DeclId) : M FuncUse := do
@@ -117,14 +118,19 @@ private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
   inputsOf (← declared d)
 
 def Callee.contract : Callee → M CoreK.Contract
-  | .closure h => do
-    let .func false ps [] none r := h.type.ty | stop "the closure needs a fixed synchronous signature"
+  | c@(.closure h) | c@(.closureTask h) => do
+    let .func async ps [] none ret := h.type.ty | stop "the closure needs a fixed signature"
+    let task := c matches .closureTask _
     let kept ← h.captures.mapM fun cap => do
       let t ← coreType cap.type
-      if (← get).sigma.owns t then type (.borrow t) else pure t
+      if !task && (← get).sigma.owns t then type (.borrow t) else pure t
+    let layer := task || (!async && h.name matches .lambda ..)
+    let outputs ← coreResult (callResult (async && !task) ret)
+    let k ← entryOf h.cls h.name false (.call layer) (kept ++ (← ps.mapM coreType)) outputs
     let some (code, role) := h.name.nested? | stop "a closure has the name of something else"
-    let k ← entryOf h.cls h.name false (.call (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
-    return { k with name := (← symbolOf h.cls (.code code)) ++ (← markAt h.decl h.typeArgs) ++ "." ++ ".".intercalate role }
+    let k := { k with name := (← symbolOf h.cls (.code code)) ++ (← markAt h.decl h.typeArgs) ++ "." ++ ".".intercalate role }
+    unless task do return k
+    return { k with name := CoreK.taskBodyName k.name false, ctxs := [.run], final := true }
   | .completion cls asked runs => do
     let what := Of.impl (← typeName (← ownerOf asked.decl)) (.call (← nameOf asked.decl))
     let k ← entryOf cls what false (.call false) [← coreType runs.sig.ret] [← coreType asked.sig.ret]

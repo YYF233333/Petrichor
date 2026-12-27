@@ -36,7 +36,8 @@ def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except 
   | .ok library =>
     -- All files have the same declarations, and any of them can use a generic one of another.
     let expanded := Generic.expanded p.externals ready
-    let tasks := expanded.scripts.any fun c => (c.cls :: c.inner).any fun k => k.funcs.any (·.async)
+    let tasks := expanded.scripts.any fun c => (c.cls :: c.inner).any (fun k => k.funcs.any (·.async)) ||
+      c.bodies.any (fun b => b.closures.any fun f => f.head.type matches .func true ..)
     (Link.link p.debug (expanded.scripts.map (maker p library tasks))).map fun made => made.mapError fun
       | .stop s => .stop { s with at_ := s.at_.map expanded.place }
       | why => why

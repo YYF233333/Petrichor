@@ -36,4 +36,12 @@ def implement (cls : DeclId) (key : String) (c : Callee) : M Unit := do
   discard <| put key (← get).sigma.impls (fun i => i.owner == owner && i.key == key) row
     fun p => { p with impls := p.impls.push row }
 
+def launch (body : Callee) (handle : Ty) (ctx : CoreE.EVar) (args : List CoreE.Expr)
+    (convert : Option (CoreK.TyId × UInt32) := none) : M CoreE.Expr := do
+  let body := (← contractOf body).2
+  let t ← coreType handle
+  let some row := (← get).sigma.taskRequest body t (convert.map (·.1)) | stop "the task does not match its entry"
+  let after := convert.toList.map fun (_, i) => CoreE.Expr.op (.ask i) [] .none
+  return .op (.ask (← addRequest row)) (.atom (.var ctx) :: args ++ after) .none
+
 end Front.Build.Emit

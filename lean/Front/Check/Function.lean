@@ -121,10 +121,11 @@ def returned (c : Cx) (n : UInt32) (rs : List (UInt32 × Syntax.Expr)) : Judge S
   | none => Check.unwritten "goals" (c.at_ n)
 
 /-- The context of the body `b` of a lambda. -/
-def Cx.ofLambda (c : Cx) (b : Syntax.Block) : Cx :=
+def Cx.ofLambda (c : Cx) (b : Syntax.Block) (async : Bool := false) : Cx :=
   let fn := Walk.root b
   { c with
-    inside := { fn, lambda := true, gives := some (signed fn), block := fn, depth := c.inside.depth } }
+    inAssert := false
+    inside := { fn, lambda := true, async, gives := some (signed fn), block := fn, depth := c.inside.depth } }
 
 /-- A lambda, whose body `b` is checked by `body` in a context that comes from `c.ofLambda b`. -/
 def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.Ident) (ps : Syntax.Params) (ret : Option Syntax.TypeExpr)
@@ -133,13 +134,12 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
   let later (part : String) : Judge St View := Check.unwritten part (c.at_ n)
   let params := match ps with | .present _ ps => ps | .missing _ => []
   let odd := params.any fun | .mk _ rest _ _ _ elided default => rest || elided || default.isSome
-  if async then c.unwritten "tasks" n
-  else if odd || (c.site.self && !(c.view matches .cls ..))
+  if odd || (c.site.self && !(c.view matches .cls ..))
     || name.any (fun x => (Syntax.Mention.params ps (Syntax.Mention.block b [])).contains x.name) then c.unwritten "functions" n
   else if (ps matches .missing _) || (b matches .missing _) then c.hole n
   else
     let fn := Walk.root b
-    let inner := c.ofLambda b
+    let inner := c.ofLambda b async
     -- The types first, since a type that is written means what it does outside.
     let sign (p : Syntax.Param × Nat) : Step := match p with
       | (.mk k _ x t _ _ _, i) => .want k.id <| some <$> match t with
@@ -165,7 +165,7 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
     let checked : Cx := { inner with inside := { inner.inside with seen := looked } }
     let type : Judge St View := do
       let ts ← params.mapM fun | .mk k .. => signed k.id
-      return .mkFunc false ts [] none (← signed fn)
+      return .mkFunc async ts [] none (← signed fn)
     let declared (p : Syntax.Param) : Step := match p with
       | .mk k _ x _ _ _ _ =>
         (match x with | some x => inner.fresh k.id x.name | none => .stay) ≫ .inputs [{ name := x.map (·.name), node := fn, type := signed k.id }]
@@ -174,6 +174,6 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
       ≫ .want fn (do match ← said with | some t => return some t | none => some <$> returned c n returns)
       ≫ (if c.inside.gives.isNone then .stay else
           .inLambda n b (.each (params.map declared) ≫ body checked ≫ inner.ends (c.at_ n)))
-      ≫ .typed n type
+      ≫ .maybe n (do return some (← type, {}))
 
 end Check
