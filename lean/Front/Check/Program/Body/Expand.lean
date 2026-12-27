@@ -44,7 +44,9 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
     let initial ← if hasDefault u || (u matches .param _) then some <$> fresh u else pure none
     giving t (resize u initial)
   | [.array u, _], `array.fill => exactBody t (fill u)
-  | [.array u, .func _ _ _ _ v], `array.map => exactBody t (mapArray u v)
+  | [.array u, _], `array.map => do
+    let .array v := t | none
+    exactBody t (mapArray u v)
   | [.array u, _], `array.filter => exactBody t (filterArray u)
   | [.array u, _], `array.concat => exactBody t (concatenate (s := u) (u := u) (.arg 0) false)
   | [.array .variant], `value.deep_copy => giving t (deepCopy .variant)
