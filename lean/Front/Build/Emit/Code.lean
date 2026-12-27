@@ -99,11 +99,13 @@ def exp (env : Locals) : Exp → M Val
   | .closure at_ h values => do
     let vs ← exps env values
     standing at_ do
-      if h.receives then
-        if ← h.captures.anyM fun cap => owns cap.type then
-          stop "a method value of an engine object that counts references is not supported yet"
-        discard <| alive 0
-      let kind := if h.receives then "method" else if h.name matches .bind .. then "bind" else "new"
+      let kind ← match h.host with
+        | some (k, m) => do
+          if ← h.captures.anyM fun cap => owns cap.type then
+            stop "a method value of an engine object that counts references is not supported yet"
+          discard <| alive 0
+          pure s!"method.engine.{← engineClass deep k}.{(← read).externals.text m}"
+        | none => pure (if h.name matches .bind .. then "bind" else "new")
       let row ← makeFunction kind (← contractOf (.closure h)).2 h.type.ty
       let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, true, v))
       return { steps, code := .op (.ask row) xs (← here) }

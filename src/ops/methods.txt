@@ -407,7 +407,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.3 | func(...).callv(Array[T]) -> R | ask array.duplicate(#1), then a case on its size, whose arms copy the fixed arguments and take the tail by ask array.rest; value(#0, ...) | CallArgs
 3.3 | the other methods of Callable on a func(...) | ask func.to_callable(#0), and what the Callable does. call_deferred goes to ask func.to_delivery(#0), which drops the result, and takes its arguments by the signature | -
 3.3 | func(...).bind(...) -> func(...) | ask func.bind.script.C.func.f of an entry that takes #0 and the arguments | -
-3.3 | obj.m as a value -> func(...) | ask func.method.script.C.self.m(#0), func.method.engine.Class.m(#0) for one of the engine, whose calls check their arguments as engine.call does | BindingTerminated ObjectFreed
+3.3 | obj.m as a value -> func(...) | ask func.method.script.C.self.m(#0), func.method.engine.Class.m.script.C.func.f(#0) for one of the engine, of an entry that takes #0 and asks engine.call.Class.method | BindingTerminated ObjectFreed
 3.3 | x.m as a value, x no object -> func(...) | ask func.new.script.C.func.f of an entry that takes #0 | -
 3.3 | C.m, C.new as a value -> func(...) | ask func.static.script.C.func.f() | -
 3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; CallFailed for call

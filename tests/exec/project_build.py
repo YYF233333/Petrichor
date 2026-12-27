@@ -483,9 +483,8 @@ def pressure():
         "health": Program(folder("health"), ["battle.pet"],
             ["first false", "ice 2", "popup ice 2", "false", "defeated", "false"],
             (("ConnectFailed", "battle.pet", 33),), engine=True),
-        # Two reads of a method of the engine are one function, which does not hold the node. Behind
-        # free() a signal skips it, and a call fails (§3.3, §4.2.3, §5.3.5).
-        "engine_methods": Program(folder("engine_methods"), ["panel.pet"], ["true", "false 5", "false"],
+        # Reads of hide in two files are one function, which does not hold the node (§4.2.3, §5.3.5).
+        "engine_methods": Program(folder("engine_methods"), ["panel.pet"], ["true true false", "false 5", "false"],
             (("ObjectFreed", "panel.pet", 17),), engine=True),
         # The scene also connects revived, which no script reads. Only @reflect
         # exposes a name and the parameters to the host (§6.3.1, §6.3.2).

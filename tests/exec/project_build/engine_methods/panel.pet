@@ -6,7 +6,7 @@ func _ready() -> void:
 	var panel := Node2D.new()
 	closed.connect(panel.hide)
 	panel.renamed.connect(panel.set_z_index.bind(5))
-	print(closed.is_connected(panel.hide))
+	print(closed.is_connected(panel.hide), " ", closed.is_connected(Closer.of(panel)), " ", closed.is_connected(panel.show))
 	closed.emit()
 	panel.renamed.emit()
 	print(panel.visible, " ", panel.z_index)

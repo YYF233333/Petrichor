@@ -197,12 +197,11 @@ private def rowName {Γ : List Ty} {t : Ty} : Form Γ t → Option Lean.Name
   | .row r _ => some r.name
   | _ => none
 
-/-- The method `x` of the engine's class `k`, if all its parameters have to be given and the call is one request. -/
 def ofEngine {t : View} (k x : NameId) (f : Front.HostFunc) : Option (Source t) := do
   guard (f.rest.isNone && f.params.all (·.default.isNone))
   let call ← (← Builtin.Host.ofClass k x f).form [] f.params.length
   guard (rowName call == some (Builtin.Host.call k x))
-  return .method call
+  return .method k x call
 
 /-! ## The name of an enum
 

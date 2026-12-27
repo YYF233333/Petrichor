@@ -145,7 +145,7 @@ request func.new.script.C.func.f(T) take [0] enters script.C.func.f { made(func(
 request func.bind.script.C.func.f(func(int, int) -> int, int) take [0] enters script.C.func.f { made(func(int) -> int) }
 request func.static.script.C.func.f() enters script.C.func.f { made(func(int) -> int) }
 request func.method.script.C.self.m(script.C) borrow [0] enters script.C.self.m pre @rt.binding_live.script.C(#0) else BindingTerminated { made(func(int) -> int) }
-request func.method.engine.Class.m(Object) borrow [0] pre @rt.object_alive(#0) else ObjectFreed { made(func(T) -> R) }
+request func.method.engine.Class.m.script.C.func.f(Object) borrow [0] enters script.C.func.f pre @rt.object_alive(#0) else ObjectFreed { made(func(T) -> R) }
 request func.to_callable[F](F) take [0] { done(Callable) }
 request func.to_delivery[F](F) take [0] { done(Callable) }
 request func.from_callable[F](Callable) borrow [0] { done(F?) }

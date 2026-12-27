@@ -1585,8 +1585,7 @@ def builtinTyNames : List String :=
 
 /-- The fixed-arity synchronous function of entry or slot `c` (§8.2.1 point 3, §8.2.2).
 After the context it takes the values kept at creation, then every argument of the
-function. An object method keeps only the binding, and one of the engine only the object,
-which its entry looks at again. A closure owns what the entry
+function. An object method keeps only the binding, an engine's the object. A closure owns what the entry
 borrows, with no holding on the arguments of subsequent calls. -/
 def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : TyId) : Option Request := do
   let .func ps 0 none result ← p.types[f.toNat]? | none
@@ -1601,15 +1600,19 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
     { name, params, take, borrows, yields := false, enters := some c.name, pres
       replies := #[{ tag := "made", payload := #[f] }] }
   if name == "func.method." ++ c.name then
+    let cls ← p.receiver c
     guard (n == 1)
-    let live (row fault : String) (i : Nat) : Pre := { check := "", args := [.read row #[] [.arg i]], fault }
-    let some cls := p.receiver c
-      | guard (!c.slot && c.pres.isEmpty && kept.all fun t => p.kindOf t == .cls .object && !p.owns t)
-        return make kept #[] #[0] [live "rt.object_alive" "ObjectFreed" 0]
-    let bound := live ("rt.binding_live." ++ cls) "BindingTerminated"
-    guard (c.pres == (if c.slot then [bound 1] else []))
-    return make kept #[] #[0] [bound 0]
+    let live (i : Nat) : Pre := { check := "", args := [.read ("rt.binding_live." ++ cls) #[] [.arg i]], fault := "BindingTerminated" }
+    guard (c.pres == (if c.slot then [live 1] else []))
+    return make kept #[] #[0] [live 0]
   guard (!c.slot && c.pres.isEmpty)
+  if name.startsWith "func.method.engine." then
+    let #[self] := kept | none
+    guard (p.kindOf self == .cls .object && !p.owns self)
+    let cls ← p.nameOf self
+    let m ← (name.splitOn ".")[3 + (cls.splitOn ".").length]?
+    guard (name == s!"func.method.engine.{cls}.{m}.{c.name}")
+    return make kept #[] #[0] [{ check := "", args := [.read "rt.object_alive" #[] [.arg 0]], fault := "ObjectFreed" }]
   if name == "func.static." ++ c.name then
     guard (n == 0)
     return make #[] #[] #[]

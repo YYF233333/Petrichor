@@ -1496,7 +1496,7 @@ public:
 	}
 
 	// func.new.E(captured...), func.bind.E(function, ...), func.static.E() and func.method.E(receiver) make
-	// a function of the entry E, or of the one in the slot E.
+	// a function of the entry E, or of the one in the slot E. func.method.engine.Class.m.E says whose identity it has.
 	bool makes_function(uint32_t p_request) {
 		const Request &r = p.requests[p_request];
 		const std::string line = image.request_text(p_request), name = s(r.name), &enters = s(*r.enters);
@@ -1509,6 +1509,9 @@ public:
 		}
 		FunctionSite site{ &image, {}, nullptr, kind, {} };
 		site.binds = name.rfind("func.bind.", 0) == 0;
+		if (const std::string native = "func.method.engine."; name.rfind(native, 0) == 0) {
+			site.host = &*slot_names.insert(name.substr(native.size(), name.size() - native.size() - enters.size() - 1)).first;
+		}
 		if (contract->slot) {
 			site.slot = image.slots[slot_of(enters)];
 		} else if (site.target = image.find(enters); !site.target) {
@@ -1535,15 +1538,7 @@ public:
 		for (TyId t : f->params) {
 			widths.push_back(image.width(t));
 		}
-		bool receives = r.params.size() == 1 && image.record(r.params[0]).kind == ValueKind::BINDING;
-		if (kind == FunctionSite::METHOD && site.target && r.params.size() == 1 && image.record(r.params[0]).kind == ValueKind::OBJECT) {
-			for (uint32_t ask : site.target.info().asks) {
-				if (const std::string &called = s(p.requests[ask].name); called.rfind("engine.call.", 0) == 0) {
-					site.host = &*slot_names.insert(called).first;
-				}
-			}
-			receives = site.host;
-		}
+		const bool receives = r.params.size() == 1 && image.record(r.params[0]).kind == (site.host ? ValueKind::OBJECT : ValueKind::BINDING);
 		if (widths_of(contract->inputs) != widths || ((kind == FunctionSite::METHOD || contract->slot) && !receives) || (kind == FunctionSite::STATIC && !bound.empty())) {
 			return fail(LoadError::MALFORMED, line + ": " + enters + " takes other values");
 		}

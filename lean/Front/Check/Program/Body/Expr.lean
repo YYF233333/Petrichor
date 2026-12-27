@@ -251,7 +251,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
     | .itself =>
       if t matches .host _ _ (.method _) then noCode "this method of the engine as a value" at_
       return none
-    | .method _ => do
+    | .method .. => do
       let some h := c.closures.lookup n | lost c n
       let [receiver] := h.captures | lost c n
       pure (.closure at_ h [← hostReceiver c b a receiver.type])

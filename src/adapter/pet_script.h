@@ -236,7 +236,6 @@ struct PetInstance {
 	static std::shared_ptr<PetInstance> bound(uint64_t p_binding);
 	static bool bind(const std::shared_ptr<PetInstance> &p_instance);
 	static bool live(uint64_t p_binding);
-	// Whether a method value can be called on it: without a binding, whether the object is there.
 	static bool live(const exec::BindingRef &p_receiver);
 	static void unbind(uint64_t p_binding);
 	static bool drain_members();

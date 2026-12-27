@@ -117,7 +117,7 @@ inductive Of where
   /-- The `i`-th lambda written in it, in the order of the source, lambdas in
   lambdas included. -/
   | lambda (c : CodeName) (i : Nat)
-  /-- What the function value of its `i`-th `bind` calls. -/
+  /-- What the function value of its `i`-th `bind` or method of the engine calls. -/
   | bind (c : CodeName) (i : Nat)
   | slot (s : SlotName)
   /-- What the class puts into the slot `s` of the class or interface `t`, where
