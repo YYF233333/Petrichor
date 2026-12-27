@@ -1,0 +1,16 @@
+extends Node
+
+const Coins = Stash[int]
+
+func _ready() -> void:
+	var tools := Stash.new("rope")
+	var coins: Stash[int] = Stash.new()
+	coins.add(5).amount += 2
+	var change := Coins.new(7)
+	print(tools.slots[0].item.length())
+	print(coins.slots[0].item * coins.slots[0].amount)
+	print(change.slots[0].item)
+	print(Stash[int].added)
+	print(Stash[String].added)
+	print(Ledger.kind(coins.slots[0]))
+	print(Ledger.kind(tools.slots[0]))

@@ -73,7 +73,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
     | .cls =>
       let up := (v.item (.cls m.id)).says
       let served := (cs.find? m.id).any fun c => !(cs.demands c).isEmpty && (cs.line c).any (!·.typeParams.isEmpty)
-      only [inside, given up.implements, (served, "an interface with properties on a class with type parameters"),
+      only [given up.implements, (served, "an interface with properties on a class with type parameters"),
         ((cs.find? m.id).any (hostServes v cs), "an interface with a function that the engine's class has")] ++ notes ["abstract"]
     | .iface => only [generic, inside, given (v.item (.iface m.id)).says.parents]
     | .var =>

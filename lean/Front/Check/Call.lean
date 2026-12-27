@@ -89,6 +89,14 @@ def ofFields (d : DeclId) (args : List View) (tag : Option NameId) (result : Vie
       params := params ++ [← Read.typeAt f .value args]
   return { target := .build fields tag, params, least := 0, result, fields := names }
 
+/-- A new object of the class `d` at the type arguments `args`, for which `init` runs. -/
+def ofNew (d : DeclId) (args : List View) (init : Option (DeclId × List View)) : Judge St Callee := do
+  let k : Callee := { target := .create d, params := [], least := 0, result := .cls (.script d) args, setsMembers := true }
+  let some (m, args) := init | return k
+  let some i ← decl? m | .stop (.syntax n)
+  let (params, least, rest) ← Read.takes m args i.params 0
+  return { k with params, least, rest }
+
 /-- Only an untyped source admits run-time reception. A declared
 `Array[Variant]` still has to meet ordinary assignment rules (§3.5.2). -/
 def itemConversion (source : Shape) (s t : Ty) : Judge St Choice.ItemConversion := do
@@ -233,17 +241,14 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
   | .type .dict => bare .bareDict given
   | .type .packedScene | .type .result | .type .task | .type .settled | .type .void | .type (.cap _) => missing c n "names"
   | .new { cls := .engine k, .. } => return { ← ofEntries c n spot [.plain [] _ (Builtin.Host.new k)] none (given - named) with setsMembers := true }
-  | .new k@{ cls := .script d, init, .. } =>
+  | .new { cls := .script d, args := of, init } =>
     let some e ← decl? d | .stop (.syntax n)
-    if e.annotations.contains (← .fact (.name "abstract")) then .refuse (.abstractNew (.cls (.script d) (k.args.map TyN.ty))) (c.at_ n)
-    if ← Read.omits on then missing c n "calls"
-    let result : View := .cls (.script d) k.args
-    match init with
-    | none => return { target := .create d, params := [], least := 0, result, setsMembers := true }
-    | some (m, args) =>
-      let some i ← decl? m | .stop (.syntax n)
-      let (params, least, rest) ← Read.takes m args i.params 0
-      return { target := .create d, params, least, rest, result, setsMembers := true }
+    if e.annotations.contains (← .fact (.name "abstract")) then .refuse (.abstractNew (.cls (.script d) (of.map TyN.ty))) (c.at_ n)
+    if !(← Read.omits on) then return ← ofNew n d of init
+    let own := e.typeParams.length
+    let outer := of.take (of.length - own)
+    let of := outer ++ (List.range own).map fun i => (Infer.opened n i).unnamed
+    return { ← ofNew n d of (← nearestInit (← walkBound) (.script d) of) with waits := true, infers := some { decl := d, outer, super := false } }
   | .host (.cls (.engine k)) x (.method f) =>
     if let some e ← tried k x f then return ← ofEntries c n spot [e] none given
     if k = Front.Word.PackedScene && x = Front.Word.instantiate then
@@ -483,19 +488,41 @@ def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : C
       choice c n k.spot es of ss
   return ⟨ss, t, use⟩
 
-/-- The call `n` of the generic function `f`, whose type arguments the arguments and the place of the call tell (§3.5.4).
+/-- `t` as the class `d` above it, with the type arguments that it has there. -/
+def asAbove (d : DeclId) : View → Judge St View
+  | .option t => return .option (← asAbove d t)
+  | .cls (.script e) args => do
+    let up : Option (List View) ← ascend (fun (args : List View) k _ => return if k == d then .done (some args) else .on args)
+      baseArgs (fun _ _ => pure none) (← walkBound) args (.script e) []
+    return .cls (.script (if up.isSome then d else e)) (up.getD args)
+  | t => return t
+
+/-- `t` in the form in which it can tell the type arguments in `p`: a `Queue[int]` goes to a `Shelf[T]` as the shelf that it is. -/
+def toward (c : Cx) (n : UInt32) (p : Ty) (t : View) : Judge St View := do
+  match p.peel.2 with
+  | .cls (.script d) (_ :: _) => asAbove d t
+  | .iface _ (_ :: _) => if t.peel.2 matches .cls .. then missing c n "calls" else return t
+  | _ => return t
+
+/-- The call `n` of what `f` is, whose type arguments the arguments and the place of the call tell (§3.5.4).
 From there on it is the call with these written out. -/
 def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : Callee) (f : Inferred) : Judge St Callee := do
   let some e ← decl? f.decl | .stop (.syntax n)
   let ss ← args.mapM fun g => Step.shape g.node
-  let params := (List.range ss.length).filterMap fun i => (k.param i).map TyN.ty
-  let goal ← look (.goal n)
-  let place := match goal with
-    | some t => if Infer.settled t.ty then Infer.outward n k.result.ty t.ty else []
-    | none => []
-  let ts ← Infer.solve c.where_ n e.typeParams ss (Infer.ofAll n params ss ++ place) 0 e.typeParams.length
+  let tells ← (args.zip ss).zipIdx.mapM fun ((g, s), i) => do
+    let some p := k.param i (g.name.map (·.1)) | return []
+    match s with
+    | .val m t o => return Infer.tells n p.ty (.val m (← toward c n p.ty t) o)
+    | s => return Infer.tells n p.ty s
+  let place ← match ← look (.goal n) with
+    | some t => if Infer.settled t.ty then pure (Infer.outward n (← toward c n t.ty k.result).ty t.ty) else pure []
+    | none => pure []
+  let ts ← Infer.solve c.where_ n e.typeParams ss (tells.flatten ++ place) 0 e.typeParams.length
   meet c.site.piece c.Δ (.decl f.decl (f.outer.map TyN.ty)) (ts.map (n, ·))
-  ofFunction c n f.decl e (f.outer ++ ts.map Ty.unnamed) f.super on
+  let all := f.outer ++ ts.map Ty.unnamed
+  if e.kind != .cls then return ← ofFunction c n f.decl e all f.super on
+  -- The number of the arguments has been checked, but not to which members those with names go.
+  counted c n (← ofNew n f.decl all (← nearestInit (← walkBound) (.script f.decl) all)) args true
 
 /-- Record the operation and the result once the arguments are known. `Some`, `Ok` and `Err` can wait
 for a target type. Where the callee has settled the signature, an error in an argument leaves the result known. -/
@@ -505,7 +532,7 @@ def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step
     | .ok k =>
       if let some f := k.infers then
         (Step.calls n (inferred c n on args k f)).seq <|
-          (Step.each (args.zipIdx.map fun (g, i) => c.valueFor g.node (do return (← look (.callee n)).param i) .stay)).seq <|
+          (Step.each (args.zipIdx.map fun (g, i) => c.valueFor g.node (do return (← look (.callee n)).param i (g.name.map (·.1))) .stay)).seq <|
           .typed n (do return (← look (.callee n)).result)
       else match k.target with
       | .wrap w => .record n do
