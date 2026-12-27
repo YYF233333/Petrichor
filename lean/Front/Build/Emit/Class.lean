@@ -2,6 +2,7 @@ module
 
 public import Front.Build.Emit.Property
 public import Front.Build.Emit.Closure
+public import Front.Build.Generic
 
 public section
 
@@ -21,8 +22,12 @@ namespace Front.Build.Emit
 open Front.Check.Program
 open Types
 
-def bodyOf (d : DeclId) (role : CoreK.Role) : M (Option Body) :=
-  return (← read).checked.bodies.find? fun b => b.id.owner == d && b.id.role == role
+/-- `σ` is what an instance has for the type parameters (`Func.given`). -/
+def bodyOf (d : DeclId) (role : CoreK.Role) (σ : Subst Unit := []) : M (Option Body) := do
+  let some b := (← read).checked.bodies.find? fun b => b.id.owner == d && b.id.role == role | return none
+  if σ.isEmpty then return some b
+  let some b := Generic.body σ b | stop "the code of a generic function does not follow its type arguments"
+  return some b
 
 /-! ## Functions -/
 
@@ -39,7 +44,7 @@ def parameters (f : Func) (vars : List Var) (env : Locals) (rest : Locals → M 
     let there ← (names.take j).mapM fresh
     let start := there.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
     let (env, k) ← (List.range' j (types.length - j)).foldlM (init := (start, id)) fun (env, k) i => do
-      let some { code := .value e, .. } ← bodyOf f.decl (.default i) | stop "a parameter that a call leaves out has no default"
+      let some { code := .value e, .. } ← bodyOf f.decl (.default i) f.given | stop "a parameter that a call leaves out has no default"
       let x ← fresh (names.getD i "")
       let code ← kept env e
       return (env.set i (.var x), fun rest => k (.let_ [x] (looked code) rest))
@@ -49,7 +54,7 @@ def parameters (f : Func) (vars : List Var) (env : Locals) (rest : Locals → M 
   return .let_ xs (.case (.atom all) arms) (← rest env)
 
 def function (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩ do
-  let some { vars, code := .block result body, .. } ← bodyOf f.decl .func | stop s!"{f.name} has no body"
+  let some { vars, code := .block result body, .. } ← bodyOf f.decl .func f.given | stop s!"{f.name} has no body"
   unless result == f.ret && f.params.length ≤ vars.length do stop s!"the body of {f.name} is for another function"
   let names := if !f.opt.isEmpty then ["args"] else (vars.take f.params.length).map (·.name)
   entry cls (.func f.declared) names fun env => do
@@ -292,36 +297,46 @@ def described (c : Class) : M Unit := do
       let row : CoreK.HostSignal := {
         owner := ← symbolOf c.decl .self, name := s.name, names := s.names.toArray, type := ← coreType s.type, loc := ← here }
       modify fun st => { st with sigma := { st.sigma with signals := st.sigma.signals.push row } }
-  for f in c.funcs do
+  for f in c.funcs.flatMap (← read).checked.classes.forms do
     if f.slotted then discard <| standing ⟨.decl f.decl, .name 0⟩ (contractOf (.slot (.call f.declared)))
 
 def ofClass (c : Class) : M (List CoreE.EEntry) := do
   described c
   if c.isIface then return []
-  let functions ← (c.funcs.filter (·.body)).mapM (function c.decl)
+  let cs := (← read).checked.classes
+  let functions ← ((c.funcs.filter (·.body)).flatMap cs.forms).mapM (function c.decl)
   let initials ← ((c.members ++ c.statics).filter fun m => m.first matches .written | .ready).mapM (initial c.decl ·.decl)
-  let methods ← c.values.mapM fun (d, v) => v.funcs.mapM (function d)
+  let methods ← c.values.mapM fun (d, v) => (v.funcs.flatMap cs.forms).mapM (function d)
   let defaults ← c.values.mapM fun (d, v) => v.initials.mapM fun f => do
     implement d s!"default.{f.name}" (.init f.decl)
     initial d f.decl
   let ofVariables ← (c.members ++ c.statics).mapM (accessors c.decl)
   let start := (← started c).toList
-  let adapters ← c.fills.filterMapM fun f => do
-    -- The row rests on the slot, whether any code here calls it or not.
-    let asked ← declared f.asked
-    let runs ← declared f.runs
-    let key := (← contractOf (.slot (.call asked))).2.name
-    if f.adapt.isNone && !(← itemFor f.runs).static then
-      implement c.decl key (.func runs)
-      return none
-    implement c.decl key (.impl c.decl (.call asked))
-    return some (← adapter c.decl asked runs f.adapt)
+  let adapters ← c.fills.mapM fun f => do
+    let .func whole ← itemFor f.asked | stop "a slot does not name a checked function"
+    let .func answer ← itemFor f.runs | stop "a slot has no checked function"
+    (cs.forms whole).filterMapM fun g => do
+      -- The row rests on the slot, whether any code here calls it or not.
+      let asked := g.declared
+      let some runs := ((cs.forms answer).find? (·.typeArgs == g.typeArgs)).map (·.declared)
+        | stop s!"{answer.name} has no code for the type arguments of its slot"
+      let key := (← contractOf (.slot (.call asked))).2.name
+      if f.adapt.isNone && !(← itemFor f.runs).static then
+        implement c.decl key (.func runs)
+        return none
+      implement c.decl key (.impl c.decl (.call asked))
+      let adapt ← match f.adapt with
+        | none => pure none
+        | some a => if g.given.isEmpty then pure (some a) else match Generic.adapt g.given a with
+          | some a => pure (some a)
+          | none => stop s!"the slot of {g.name} does not follow its type arguments"
+      return some (← adapter c.decl asked runs adapt)
   let properties := (← c.serves.mapM (serving c)).flatten
   let whenReady ← if hasReady c then pure [← fields c true, ← readied c] else pure []
   let objects ← if c.isAbstract then pure [] else pure [← attach c, ← new c]
   let functionsOfHost ← (c.funcs.filter (·.hosted)).mapM (hostedFunction c.decl)
   let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
-  return functions ++ methods.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
+  return functions ++ methods.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters.flatten ++ properties ++ objects ++ functionsOfHost ++ members.flatten
 
 /-- The entries of the file, on the tables that are there. Calls name contracts (`called`). -/
 def file : M (Array CoreE.EEntry) := do

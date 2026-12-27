@@ -232,7 +232,10 @@ def asValue (c : Cx) (n : UInt32) (t : Thing) (next : List Link) : Judge St (Opt
   | .call .. :: _ | .typeArgs .. :: _ => return none
   | _ => match t with
     | .decl d args => match ← decl? d with
-      | some e => if e.kind == .func then some <$> function c n d e args else return none
+      | some e =>
+        -- Brackets behind a generic function have its type arguments, and are no subscript of a value.
+        if e.kind != .func || (next matches .subscript .. :: _) && !e.typeParams.isEmpty then return none
+        some <$> function c n d e args
       | none => return none
     | .host (.cls (.engine _)) _ (.method f) =>
       if f.static then Check.unwritten "functions" (c.at_ n)
