@@ -43,7 +43,7 @@ def inlineConstant? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
     let ready ← (← Builtin.Host.make (Γ := []) t v).as t
     return .op at_ { form := ready } []
 
-def field (s : DeclId) (x : String) (t : Ty) : Form [.struct_ s []] t :=
+def field (whole : Ty) (x : String) (t : Ty) : Form [whole] t :=
   Builtin.of1 ⟨.str `field x⟩ (.arg 0)
 
 /-- What stands before the dot of a name. -/
@@ -306,10 +306,11 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       match x with
       | .static .. => pure (behind a (.read at_ x type))
       | _ => pure (.read at_ x type)
-    | .field s x => do
+    | .field _ x => do
       let on ← receiver c b a
       let base := match on with | .self => Exp.self at_ c.view.ty | .on e => e
-      pure (.op at_ { form := field s (← .fact (.text x)) type } [base])
+      unless base.type matches .struct_ .. do lost c n
+      pure (.op at_ { form := field base.type (← .fact (.text x)) type } [base])
     | .case => do
       let .decl d _ := t | lost c n
       let some x := (← decl? d).bind (·.name) | lost c n

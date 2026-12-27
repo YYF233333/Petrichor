@@ -161,9 +161,11 @@ def signatureOf (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Rea
     typeParams := v.scopeIds d }
 
 def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × DataType)) := do
-  let some { kind, payload, typeParams := [], .. } := v.decl? d | none
-  guard (kind == .struct_ || kind == .enum_ && payload)
+  let some { kind, payload, typeParams := own, .. } := v.decl? d | none
+  guard (kind == .struct_ || kind == .enum_ && payload && own.isEmpty)
   let name ← v.typeName? d
+  let typeParams := v.scopeIds d
+  let args : List Ty := typeParams.map .param
   let fields (o : DeclId) : Except Reason Fields := (v.membersOf o .field).mapM fun (x, f) => do
     let some t := v.item (.type f .value) | .error (.item (.type f .value))
     return { decl := f, name := v.text x, type := t.ty, written := (v.decl? f).any (·.init) }
@@ -172,9 +174,9 @@ def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × Dat
       let funcs ← (v.membersOf d .func).mapM fun (n, m) => do
         let some e := v.decl? m | .error (.internal (declPlace v m))
         signatureOf v m e n
-      return (d, { type := .struct_ d [], name, layout := .record (← fields d), funcs })
+      return (d, { type := .struct_ d args, name, layout := .record (← fields d), funcs, typeParams })
     let cases ← (v.membersOf d .case).mapM fun (x, k) => do return (v.text x, ← fields k)
-    return (d, { type := .enum_ (.script d) [], name, layout := .sum cases })
+    return (d, { type := .enum_ (.script d) args, name, layout := .sum cases, typeParams })
 
 def hostedSignal (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Reason HostedSignal := do
   let some (.signal (some names) ps) := v.signalView? d |

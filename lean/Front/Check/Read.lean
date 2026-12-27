@@ -47,9 +47,9 @@ def typeAt (d : DeclId) (p : Front.Part) (args : List View) : Judge St View := d
   | some t => if args.isEmpty then return t else return t.subst ((← paramsAt d).zip args)
 
 /-- Field types of a struct or a payload case in declaration order. -/
-def fields (d : DeclId) : Judge St (List (NameId × View)) := do
+def fields (d : DeclId) (args : List View := []) : Judge St (List (NameId × View)) := do
   let names ← Judge.walk fun v => .ok (v.membersOf d .field)
-  names.mapM fun (x, f) => do return (x, ← typeAt f .value [])
+  names.mapM fun (x, f) => do return (x, ← typeAt f .value args)
 
 /-- What the parameters of the function `d` take, at the arguments `args` for the scopes around
 it: those that have to be given, how many, and the tail. -/
