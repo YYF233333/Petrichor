@@ -112,9 +112,30 @@ def merge {d src j w : Ty} (dest : Destination d k v) (source : Entries src j w)
     .seq (.on (.cons (.arg 3) (.cons (.arg 1) (.cons (.arg 2) .nil)))
       (addEntries source key value dest.put)) (.on (.cons (.arg 0) (.cons (.arg 3) .nil)) dest.commit)
 
+private def checkEmptyKey (k v : Ty) : Form [.dict k v] .void :=
+  match k with
+  | .option t => .seq (containsKey (k := .option t) (v := v) (.arg 0) (.row makeNone .nil)) .unit
+  | _ => .unit
+
+/-- An exact copy can retain a key that was freed. Asking for its value by key fails
+in the engine (6b1d992 core/variant/dictionary.cpp:229-232). -/
+private def assignSame (k v : Ty) : Form [.dict k v, .dict k v] .void :=
+  let d := TyN.dict k v
+  let i : Form [d, d, d, .array k, .array v, int] int := .arg 5
+  let more := lt i (of1 (Library.array_size k) (.arg 3))
+  let key := of2 (arrayRead k) (.arg 3) i
+  let value := of2 (arrayRead v) (.arg 4) i
+  let check := traverse (.int 0) more (add i (.int 1)) (.seq key (.seq value .unit))
+  require (of1 (Library.dict_writable k v) (.arg 0)) "ReadOnly" <| .scope <|
+    .keep (of1 (Library.dict_duplicate k v) (.arg 1)) <|
+    .seq (.on (.cons (.arg 2) .nil) (checkEmptyKey k v)) <|
+    .keep (of1 (Library.dict_keys k v) (.arg 2)) <| .keep (of1 (Library.dict_values k v) (.arg 2)) <|
+    .seq check (commitTable (.arg 0) (.arg 2))
+
 def assignTable {d src j w : Ty} (dest : Destination d k v) (source : Entries src j w)
     (key : Form [j] k) (value : Form [w] v) : Form [d, src] .void :=
-  if h : src = d ∧ d ≠ .builtin .bareDict then h.1.symm ▸ dest.commit
+  if h : d = .dict k v ∧ src = .dict k v then
+    .on (.cons (.arg 0 (by simp [h.1])) (.cons (.arg 1 (by simp [h.2])) .nil)) (assignSame k v)
   else .on (.cons (.arg 0) (.cons (.arg 1) (.cons (.bool true) .nil))) (merge dest source key value true)
 
 end Check.Builtin.Container
