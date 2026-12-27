@@ -389,12 +389,8 @@ def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool
 becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
   let goal : Judge St (Option View) := do
-    let k ← look (.callee n)
-    let some t := k.param i (g.name.map (·.1)) | return none
-    if t = .void then return none
-    if Infer.settled t.ty then return some t
-    if !g.partly then return none
-    return some (t.subst (Infer.fixed n (← Infer.fromGoal n k.result.ty)))
+    -- As with the `int` of `func(int) -> U`.
+    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && (g.partly || Infer.settled t.ty)
   (Step.want g.node goal).seq <| m.seq <|
     (Step.report do ByName.argument c n i g.toArg (← look (.callee n)).meant).seq <|
     .record g.node do
@@ -428,7 +424,10 @@ def candidates (c : Cx) (n : UInt32) (on : Option Ty) (ss : List Shape) : List B
           | _ => none
         let tells := Infer.ofAll n (Builtin.spread e.rest (e.params opened) ss.length) ss ++ like
         if es.isEmpty then do
-          let tells := tells ++ (← Infer.fromGoal n (e.result opened))
+          let goal ← look (.goal n)
+          let tells := match goal with
+            | some t => if Infer.settled t.ty then tells ++ Infer.outward n (e.result opened) t.ty else tells
+            | none => tells
           pure (some (known ++ (← Infer.solve c.where_ n [] ss tells known.length count)))
         else pure ((Infer.guess tells known.length count).map (known ++ ·))
     let more ← candidates c n on ss es
@@ -519,7 +518,10 @@ def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k :
   let ss ← args.mapM fun g => Step.shape g.node
   let told := (args.zip ss).zipIdx.flatMap fun ((g, s), i) =>
     (k.param i (g.name.map (·.1))).elim [] fun p => Infer.tells n p.ty s
-  let place ← Infer.fromGoal n k.result.ty
+  let goal ← look (.goal n)
+  let place := match goal with
+    | some t => if Infer.settled t.ty then Infer.outward n k.result.ty t.ty else []
+    | none => []
   let ts ← Infer.decided c.where_ n f.decl e.typeParams (f.outer.map TyN.ty) ss (told ++ place)
   let all := f.outer ++ ts.map Ty.unnamed
   -- The number of the arguments has been checked, but not to which members those with names go.
