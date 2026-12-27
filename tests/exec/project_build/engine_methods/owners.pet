@@ -1,0 +1,20 @@
+extends Node
+
+func take_count() -> func() -> int:
+	var item := RefCounted.new()
+	var count := item.get_reference_count
+	print(count.call() > 0, " ", count == item.get_reference_count)
+	return count
+
+func call_freed() -> void:
+	var row := Node.new()
+	var id := row.get_instance_id
+	print(id.call() == row.get_instance_id())
+	row.free()
+	print(id.call())
+
+func _ready() -> void:
+	call_freed.call_deferred()
+	var count := take_count()
+	print(count.is_valid())
+	print(count.call())

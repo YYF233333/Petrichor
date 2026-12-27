@@ -126,7 +126,7 @@ request packed.remove[P](P, int) borrow [0] pre inRange(#1, @packed.size[P](#0))
 request packed.resize[P](P, int) borrow [0] pre leInt(0, #1) else ResizeNegative { done(int) }
 request packed.copy[P](P) borrow [0] { done(P) }
 request packed.item[P](Array[P], int) borrow [0] pre inRange(#1, @array.size[P](#0)) else IndexOutOfRange { done(P) failed(Fault) fault }
-request packed.from_array[P](Array[T]) borrow [0] { done(P) failed(Fault) fault }
+request packed.from_array[P, S](Array[S]) borrow [0] { done(P) failed(Fault) fault }
 request dict.new[K, V](Type[K], Type[V]) { done(Dictionary[K, V]) }
 request dict.swap_all[K, V](Dictionary[K, V], Dictionary[K, V]) take [1] borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done(Dictionary[K, V]) }
 request dict.duplicate[K, V](Dictionary[K, V]) borrow [0] { done(Dictionary[K, V]) }
@@ -145,7 +145,7 @@ request func.new.script.C.func.f(T) take [0] enters script.C.func.f { made(func(
 request func.bind.script.C.func.f(func(int, int) -> int, int) take [0] enters script.C.func.f { made(func(int) -> int) }
 request func.static.script.C.func.f() enters script.C.func.f { made(func(int) -> int) }
 request func.method.script.C.self.m(script.C) borrow [0] enters script.C.self.m pre @rt.binding_live.script.C(#0) else BindingTerminated { made(func(int) -> int) }
-request func.method.engine.Class.m(Object) borrow [0] pre @rt.object_alive(#0) else ObjectFreed { made(func(T) -> R) }
+request func.method.engine.Class.m.script.C.func.f(Object) borrow [0] enters script.C.func.f pre @rt.object_alive(#0) else ObjectFreed { made(func(T) -> R) }
 request func.to_callable[F](F) take [0] { done(Callable) }
 request func.to_delivery[F](F) take [0] { done(Callable) }
 request func.from_callable[F](Callable) borrow [0] { done(F?) }
@@ -179,6 +179,8 @@ request task.delay(Ctx, float) yields { started(Task[()]) failed(Fault) fault }
 request task.all(Ctx, Array[Task]) borrow [1] { started(Task[()]) failed(Fault) fault }
 request task.any(Ctx, Array[Task]) borrow [1] { started(Task[int]) failed(Fault) fault }
 request rt.ensure_class[script.C](Ctx, Type[script.C]) yields { ready() failed(Fault) fault }
+request constant.known.static.script.C.s() { done(bool) }
+request constant.publish.static.script.C.s(T) take [0] { done() }
 request object.new[script.C](Type[script.C]) yields { made(script.C) failed(Fault) fault }
 request object.deliver[script.C](script.C) take [0] yields { done(script.C) failed(Fault) fault }
 request object.as[script.C](Object) borrow [0] { done(script.C?) }

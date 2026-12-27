@@ -1,0 +1,20 @@
+extends Node
+
+class Battle:
+	var weight: int
+
+	func _init(value: int) -> void:
+		weight = value
+
+func _ready() -> void:
+	var pool := [Battle.new(2), Battle.new(0)]
+	var battles := pool.filter(func(battle: Battle):
+		if battle.weight == 2:
+			pool[0] = Battle.new(9)
+			pool.append(Battle.new(6))
+		return battle.weight > 0
+	)
+	var weights := battles.map(func(battle): return float(battle.weight))
+	var total := 8.0
+	weights.assign(weights.map(func(num): return num / total))
+	print(weights)

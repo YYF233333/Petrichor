@@ -142,6 +142,10 @@ def exp : Exp → Exp
   | .pick c a b t => .pick (exp c) (exp a) (exp b) (Ty.subst σ t)
   | .shown t e => .shown (Ty.subst σ t) (exp e)
   | .after a b => .after (exp a) (exp b)
+  | .started at_ owner args e =>
+    let there := part cs owner (tys σ args)
+    .started at_ there.1 there.2 (exp e)
+  | .shared at_ f e => .shared at_ (field cs σ f) (exp e)
 
 def recv : Recv → Recv
   | .self => .self
@@ -217,7 +221,7 @@ def body (b : Body) : Body :=
     | .value e => .value (exp cs σ e)
     | .block t ss => .block (Ty.subst σ t) (stms cs σ ss)
   let closures := b.closures.map fun k =>
-    ({ head := head cs σ k.head, vars := vars σ k.vars, body := stms cs σ k.body } : Closure)
+    ({ head := head cs σ k.head, vars := vars σ k.vars, bodies := k.bodies.map (stms cs σ) } : Closure)
   { b with vars := vars σ b.vars, code, closures }
 
 end

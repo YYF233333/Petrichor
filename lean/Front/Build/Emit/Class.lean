@@ -252,7 +252,7 @@ def filledStatic (c : Class) (m : Check.Program.Member) : M CoreE.Expr := do
   let loc ← here
   let old := CoreE.Expr.op (.swapOut (← storageOf m.decl)) [] loc
   let text := s!"{c.display} has no value for {m.name}"
-  let lacks := CoreE.Expr.op (.ask (← raises "RequiredMissing" (told := true))) [.atom (.lit (.loc loc)), .atom (.lit (.str text))] loc
+  let lacks ← failed "RequiredMissing" (some (.atom (.lit (.str text))))
   return .scope "s" (.case old [("Empty", [], lacks), ("Full", [v], ← fillStatic m.decl (.atom (.var v)))])
 
 /-- Gives the static variables that the class itself declares their first values, in the order of the source, and then runs its
@@ -297,7 +297,7 @@ run in the final entry directly so top-frame holdings stay until `Runtime::finis
 def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M CoreE.EEntry :=
   standing ⟨.decl runs.decl, .name 0⟩ do
     if asked.params.any needsWrapper then stop "a typed function or signal parameter from the host is not supported yet"
-    let params := List.range (← inputsOf asked.declared).length
+    let params := List.range (← inputsOf asked.declared.sig).length
     if !runs.body || runs.async then
       return ← hosted cls (.call asked.declared) (params.map fun i => s!"a{i}") false fun env => do
         let to : Callee := if asked.layered then .func asked.declared else .slot (.call asked.declared)

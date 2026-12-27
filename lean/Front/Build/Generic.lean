@@ -82,8 +82,7 @@ variable (cs : Classes)
 /-- `f` where its class or struct has the type arguments `args`. -/
 private def funcAt (σ : Subst Unit) (args : List Ty) (f : Func) : Option Func := do
   let decl ← if args.isEmpty then some f.decl else cs.at_? f.decl args
-  return { f with
-    decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length, hostResult := f.hostResult.map (op cs σ) }
+  return { f with decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length }
 
 /-- The struct or payload enum `v`, which is the declaration `own` there. -/
 private def valueAt (v : DataType) (own : DeclId) (args : List Ty) (name : TypeName) : Option DataType := do
@@ -130,9 +129,14 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Clas
     | none => pure none
   let members ← c.members.mapM field
   let statics ← c.statics.mapM field
+  let needs ← c.needs.mapM fun d => do
+    let (owner, _) ← cs.items.get? d
+    let (_, ts) ← (cs.lineAt c).find? (·.1.decl == owner)
+    there d ts
   let funcs ← c.funcs.mapM (funcAt cs σ args)
   let fills ← c.fills.mapM fill
-  return { c with decl, name, outer, parent, implements, initializer, startup, members, statics, funcs, fills, typeParams := [], parentArgs := [], initArgs := [] }
+  return { c with decl, name, outer, parent, implements, initializer, startup, members, statics, needs, funcs, fills
+                  typeParams := [], parentArgs := [], initArgs := [] }
 
 /-- What stays of a generic class that is the class of its file. The program of a file has to have a class of that name. -/
 private def shell (c : Class) : Class :=

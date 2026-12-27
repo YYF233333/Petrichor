@@ -97,8 +97,8 @@ def decided (r : VarId) (c : At) : Expr → Making Ways
     return { code := w.code ++ [.set r (.pick (.var r (.builtin .bool)) (bool false) (bool true) (.builtin .bool))], yes := w.no, no := w.yes }
   | .binary l first rest => do
     match rest with
-    | (.and, _) :: _ => decidedAll r c true (← decided r c first) rest
-    | (.or, _) :: _ => decidedAll r c false (← decided r c first) rest
+    | (.and, _) :: _ => decidedAll r c true first.id (← decided r c first) rest
+    | (.or, _) :: _ => decidedAll r c false first.id (← decided r c first) rest
     | _ => plain (.binary l first rest)
   | .typeTest l negated e t => do
     let kept : Option Found := match ← asked c e t with
@@ -116,14 +116,16 @@ where
   plain (e : Expr) : Making Ways := do
     return { code := [.set r (← condition c (← expr c e))], yes := c.found, no := c.found }
 
-/-- The other operands of `and` or `or`, each only where those before it leave the answer open. -/
-def decidedAll (r : VarId) (c : At) (and_ : Bool) (w : Ways) : List (SyntaxKinds.BinaryOp × Expr) → Making Ways
+/-- The other operands of `and` or `or`, each only where those before it, the last one at the node `n`, leave the answer open. -/
+def decidedAll (r : VarId) (c : At) (and_ : Bool) (n : UInt32) (w : Ways) : List (SyntaxKinds.BinaryOp × Expr) → Making Ways
   | [] => return w
   | (_, e) :: rest => do
+    let known ← known n
     let x ← decided r { c with found := if and_ then w.yes else w.no } e
     let on : Exp := .var r (.builtin .bool)
-    let code := w.code ++ [if and_ then .if_ on none x.code [] else .if_ on none [] x.code]
-    decidedAll r c and_ (if and_ then { code, yes := x.yes, no := met w.no x.no } else { code, yes := met w.yes x.yes, no := x.no }) rest
+    let code := if known == some !and_ then w.code
+      else w.code ++ [if and_ then .if_ on none x.code [] else .if_ on none [] x.code]
+    decidedAll r c and_ e.id (if and_ then { code, yes := x.yes, no := met w.no x.no } else { code, yes := met w.yes x.yes, no := x.no }) rest
 
 end
 
@@ -169,6 +171,22 @@ the whole: `if not (x is T): return`. -/
 def asksEach : List IfBranch → Judge St (List (LocalId × Ty))
   | [] => return []
   | .mk _ e _ :: bs => do return (← asksOf c e) ++ (← asksEach bs)
+
+def assertion (n : UInt32) (e : Expr) (message : Option Expr) : Making (List Stm) := do
+  let (binds, views) ← findings { c with found := [] } n (← asksOf c e)
+  let r ← fresh (.builtin .bool)
+  let w ← decided r { c with found := views ++ c.found } e
+  let cond := Exp.var r (.builtin .bool)
+  let empty := Exp.const (.builtin .string) (.string "")
+  let text ← match message with
+    | none => pure empty
+    | some m => do
+      let no := { c with found := w.no }
+      pure (.pick cond empty (← taken no m.id (← expr no m)) (.builtin .string))
+  let check : Form [.builtin .bool, .builtin .string] .void :=
+    .case (.arg 0) .bool (.raiseWith "AssertFailed" (.arg 1) (.cons .unit .nil))
+  if !c.debug then return []
+  return [.block (binds ++ [.bind r (bool false)] ++ w.code ++ [.run (.op (c.at_ n) { form := check } [cond, text])])]
 
 end
 
@@ -259,7 +277,7 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     let (ss, after) ← matching inner l.id x v (← matchArms inner (.var x v.type) bs)
     return (run ++ ss, after)
   | .match_ l _ (.missing _) => lost c l.id
-  | .assert l .. => noCode "`assert`" (c.at_ l.id)
+  | .assert l e m => do return (← assertion c l.id e m, c.found)
   | .breakpoint l => noCode "`breakpoint`" (c.at_ l.id)
   | .var l none .. | .const l none .. | .skipped l | .hole l _ => lost c l.id
 
@@ -381,14 +399,23 @@ def locals : Judge St (Array Var) := do
 def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.role.Tree) :
     Judge St (Code × Array Var × List Closure) := do
   let nested ← Judge.look fun s : St => .ok <| s.slots.toList.zipIdx.filterMap fun (slot, n) =>
-    slot.nested.map (UInt32.ofNat n, ·)
-  let lambdas := nested.filterMap fun | (n, .lambda scope) => some (n, scope) | _ => none
+    let entry : Option (LambdaScope ⊕ Forward) := match slot.nested, slot.found with
+      | some (.lambda scope), _ => some (.inl scope)
+      | some (.bind plan), _ => some (.inr (.bind plan))
+      | none, .ok (some { type, source := .method k m calls, .. }) =>
+        some (.inr (.method type k m (calls.map fun call =>
+          { wants := call.wants, gives := call.gives, form := call.form, method := true })))
+      | none, _ => none
+    entry.map (UInt32.ofNat n, ·)
+  let lambdas := nested.filterMap fun | (n, .inl scope) => some (n, scope) | _ => none
+  let forwards := nested.filterMap fun | (n, .inr forward) => some (n, forward) | _ => none
   let (heads, bound) ← if nested.isEmpty then pure ([], []) else do
-    let .cls (.script cls) _ := c.view | noCode "a lambda outside a class" at_
-    let some x := e.name | noCode "a lambda outside a named declaration" at_
-    let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a lambda in an annotation" at_
-    let binds := nested.filterMap fun | (n, .bind plan) => some (n, plan) | _ => none
-    pure (← lambdaHeads c.toCx cls name lambdas, ← bindEntries c.toCx cls name binds)
+    let cls ← match c.view with
+      | .cls (.script d) _ | .struct_ d _ => pure d
+      | _ => noCode "a callback outside a class or struct" at_
+    let some x := e.name | noCode "a callback outside a named declaration" at_
+    let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a callback in an annotation" at_
+    pure (← lambdaHeads c.toCx cls name lambdas, ← forwardEntries c.toCx cls name forwards)
   let c := { c with closures := heads ++ bound.map fun (n, f) => (n, f.head) }
   let (main, vars) ← (code c b.owner e at_ b.role t).run (← locals)
   let closures ← (heads.zip lambdas).mapM fun ((n, h), (_, scope)) => do
@@ -397,7 +424,7 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
     let ((ss, _), vs) ← (⟨fun v s => make.run v { s with locals := scope.locals }⟩ : Judge St _)
     let .func _ _ _ _ result := h.type | lost c n
     unless Code.holds (.block result.ty ss) do lost c n
-    return ({ head := h, vars := vs.toList, body := ss } : Closure)
+    return ({ head := h, vars := vs.toList, bodies := [ss] } : Closure)
   return (main, vars, closures ++ bound.map (·.2))
 
 /-- The check has found no error in the body, and yet there is no code, for the reason `r`. What `ds` says then is
@@ -417,7 +444,7 @@ end Selected
 open Selected in
 /-- What the body `b` does, or why there is no code for it: the errors in it, or what the compiler does not
 support. Either way it has all that the check has said and that is no error. -/
-def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option Classes) : Except Refused BodyResult :=
+def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option Classes) (debug : Bool) : Except Refused BodyResult :=
   let at_ := declPlace v b.owner
   match checked with
   | .missing => .error { diags := [⟨.internal "no declaration has this body", .code at_, []⟩] }
@@ -427,7 +454,7 @@ def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option 
     let shared := classes.elim [] fun cs => ambiguous v cs b source s
     let said := ds ++ shared
     if said.any (·.isError) then .error { diags := said } else
-    let (made, ds) := (selected { toCx := c, classes } b e at_ t).run v s
+    let (made, ds) := (selected { toCx := c, classes, debug } b e at_ t).run v s
     -- What a new object lacks is the one error of the source that is only found here (`Selected.created`).
     let (wrong, ds) := (Judge.firsts ds).partition (·.issue matches .missingFields _)
     let said := wrong ++ said

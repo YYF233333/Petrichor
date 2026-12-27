@@ -55,6 +55,23 @@ def materializedRange : Form [int, int, int] (.array int) :=
       .seq (traverse (.arg 0) (of3 Library.rangeHas i (.arg 1) (.arg 3))
         (advance i (.arg 1) (.arg 3)) push) (.arg 4)
 
+/-- Read the live length each round. Keep the item across the call, which
+can change or remove it before the predicate decides (§4.5.1). -/
+private def collect (u r v : Ty) (empty : Form [.array u] (.array v)) (save : Form [.array v, u, r] .void) :
+    Form [.array u, Ty.mkFunc false [u] [] none r] (.array v) :=
+  let i : Form [.array u, Ty.mkFunc false [u] [] none r, .array v, int] int := .arg 3
+  let more := lt i (of1 (Library.array_size u) (.arg 0))
+  let item := of2 (arrayRead u) (.arg 0) i
+  let step := Form.keep item <| .on
+    (.cons (.arg 2) (.cons (.arg 4) (.cons (.call (ps := [u]) (.arg 1) (.cons (.arg 4) .nil)) .nil))) save
+  .keep (.on (.cons (.arg 0) .nil) empty) <|
+    .seq (traverse (.int 0) more (add i (.int 1)) step) (.arg 2)
+
+def mapArray (u v : Ty) := collect u v v (newArray v []) (of2 (Library.array_push v) (.arg 0) (.arg 2))
+
+def filterArray (u : Ty) := collect u bool u (emptyLike u)
+  (choose (.arg 2) (of2 (Library.array_push u) (.arg 0) (.arg 1)) .unit)
+
 /-- Normalize the endpoint once, then clamp to [0,n] or [-1,n-1]
 according to the direction (§4.5.1). -/
 def endpoint (x n stride : Form Γ int) : Form Γ int :=

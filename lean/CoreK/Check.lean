@@ -446,6 +446,26 @@ def Program.covariant (p : Program) (a t : TyId) : Bool :=
   | some (.named n _), some (.named m _) => n == m && covariantSum n
   | _, _ => false
 
+/-- The lists of arguments that a function of the parameters `ps` takes. Its one parameter can be
+`Args[G]`, of two cases or more, where `Aj` has the first `j` of the longest (§8.2.1 point 3). -/
+def Program.argLists (p : Program) (ps : Array TyId) : List (List TyId) :=
+  match ps.toList with
+  | [t] => match p.types[t.toNat]? with
+    | some (.sum arms .value) =>
+      let arms := arms.toList.map fun (tag, fs) => (tag, fs.toList.map (·.2))
+      let all := (arms.getLastD ("", [])).2
+      let counts := (List.range (all.length + 1)).drop (all.length + 1 - arms.length)
+      if arms.length > 1 && arms == counts.map fun j => (s!"A{j}", all.take j) then arms.map (·.2) else [[t]]
+    | _ => [[t]]
+  | ts => [ts]
+
+/-- A function that takes all that one of type `t` does. The call regroups the arguments. -/
+def Program.funcView (p : Program) (a t : TyId) : Bool :=
+  match p.types[a.toNat]?, p.types[t.toNat]? with
+  | some (.func ps o rest r), some (.func qs o' rest' u) =>
+    o == 0 && o' == 0 && rest.isNone && rest'.isNone && r == u && (p.argLists qs).all (p.argLists ps).contains
+  | _, _ => false
+
 /-- A view leaves each constructor and its holdings in place. Compare the
 instantiated payloads, including the unchanged ones. The fuel bounds descent
 through a type table that has not yet been admitted. -/
@@ -457,7 +477,8 @@ def Program.viewPart (p : Program) : Nat → TyId → TyId → Bool
        (p.sub a t && p.kindOf a == p.kindOf t) ||
        (p.covariant a t && match p.kindOf a, p.kindOf t with
          | .sum xs, .sum ys => xs.isEqv ys fun x y => x.1 == y.1 && x.2.isEqv y.2 (p.viewPart k)
-         | _, _ => false)))
+         | _, _ => false) ||
+       p.funcView a t))
 
 /-- Classes themselves have a separate view, which can discard a binding. -/
 def Program.same (p : Program) (a t : TyId) : Bool :=
@@ -1585,7 +1606,7 @@ def builtinTyNames : List String :=
 
 /-- The fixed-arity synchronous function of entry or slot `c` (§8.2.1 point 3, §8.2.2).
 After the context it takes the values kept at creation, then every argument of the
-function. An object method keeps only the binding. A closure owns what the entry
+function. An object method keeps only the binding, an engine's the object. A closure owns what the entry
 borrows, with no holding on the arguments of subsequent calls. -/
 def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : TyId) : Option Request := do
   let .func ps 0 none result ← p.types[f.toNat]? | none
@@ -1606,6 +1627,14 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
     guard (c.pres == (if c.slot then [live 1] else []))
     return make kept #[] #[0] [live 0]
   guard (!c.slot && c.pres.isEmpty)
+  if name.startsWith "func.method.engine." then
+    let #[self] := kept | none
+    let object := p.deref self
+    guard (p.kindOf object == .cls .object && (if p.owns object then p.kindOf self == .unowned object else self == object))
+    let cls ← p.nameOf object
+    let m ← (name.splitOn ".")[3 + (cls.splitOn ".").length]?
+    guard (name == s!"func.method.engine.{cls}.{m}.{c.name}")
+    return make #[object] #[] #[0] [{ check := "", args := [.read "rt.object_alive" #[] [.arg 0]], fault := "ObjectFreed" }]
   if name == "func.static." ++ c.name then
     guard (n == 0)
     return make #[] #[] #[]

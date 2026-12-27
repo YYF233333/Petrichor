@@ -4,6 +4,7 @@ public import Front.Check.Program.Project.Solve
 public import Front.Check.Program.Project.Exports
 public import Front.Check.Program.Project.Properties
 public import Front.Check.Scene
+public import Front.Check.FoldRow
 
 public section
 
@@ -46,6 +47,7 @@ def constText : ConstVal → String
   | .array of xs => s!"{(of.map (v.shown none)).getD ""}[{commas (constTexts xs)}]"
   | .dict of kvs => s!"{(of.map fun (k, t) => v.shown none k ++ ": " ++ v.shown none t).getD ""}\{{commas (pairTexts kvs)}}"
   | .parts t xs => s!"{builtinText t}({commas (constTexts xs)})"
+  | .preload t path => s!"preload({path.quote}): {v.shownTy none t}"
 
 def constTexts : List ConstVal → List String
   | [] => []
@@ -143,7 +145,7 @@ def signatureOf (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Rea
     .error (.item (((e.parts.map (Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d .result)))
   return {
     toFuncSig := s.sig
-    decl := d, name := v.text n, kind := if e.static then .static else .method, body := e.body, hosted := false
+    decl := d, name := v.text n, kind := if e.static then .static else .method, body := e.body
     typeParams := v.scopeIds d }
 
 def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × DataType)) := do
@@ -177,13 +179,15 @@ def storedTable? (v : DeclView) (e : Numbered) : Option Member := do
   return { decl := e.decl, name, type, first := .constant init, required := false, reflect := false }
 
 /-- An unsupported constant may still fold into a scalar. Its runtime read,
-if any, reports the missing representation at the use. -/
+if any, reports the missing representation at the use. A container of
+resources waits for its first reader (`Exp.shared`). -/
 def storedConstant? (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Option Member := do
   guard (e.kind == .const)
   let some t := v.item (.type d .value) | none
   let .value value := v.item (.const d) | none
   let init ← frozenContainer? v.hier (declPlace v d) t.ty value
-  return { decl := d, name := v.text n, type := t.ty, first := .constant init, required := false, reflect := false }
+  let first : Initial := if Check.Folding.ready value then .constant init else .empty
+  return { decl := d, name := v.text n, type := t.ty, first, required := false, reflect := false }
 
 def hostPublisher (v : DeclView) (c : DeclId) (isIface : Bool) (d : DeclId) (e : Decl) (f : Func) :
     Except Reason (Option DeclId) :=
@@ -203,9 +207,8 @@ def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (d : DeclId) (e : Decl) 
   let f ← signatureOf v d e n
   let kind : FuncKind := if e.isInit then .init else if e.isStaticInit then .staticInit else f.kind
   let f := { f with kind }
-  let hosted := (← hostPublisher v c isIface d e f) == some d
-  let hostResult : Option Op := if hosted then (Check.asCallable f.ret).map fun ⟨_, how⟩ => { form := how.unary } else none
-  return { f with hosted, hostResult }
+  if (← hostPublisher v c isIface d e f) != some d then return f
+  return { f with publish := some fun t => (Check.asCallable t).map fun ⟨_, how⟩ => { form := how.unary } }
 
 /-- The class or interface `m` of the file `path`, whose declarations are `made` and whose groups of exports `headings`, but for
 what its objects have in slots. Then the exported variables without a row, and why something else is not there. -/
@@ -229,7 +232,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
   let needs := asked.filterMap fun k => do
     let e ← v.decl? k
     let owner ← e.parent
-    if owner == d then none else return Sym.of (← v.typeName? owner) (.member (v.text (← e.name)))
+    if owner == d then none else return (k, (Sym.of (← v.typeName? owner) (.member (v.text (← e.name)))).text)
   let (funcs, whyFuncs) := parted ((named.filter (·.2.1.kind == .func)).map fun (k, e, n) => funcOf v d isIface k e n)
   let (signals, whySignals) := parted <| named.filterMap fun (k, e, n) =>
     if e.kind == .signal && isMarked v e "reflect" then some (hostedSignal v k e n) else none
@@ -249,8 +252,9 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     parent, counts, initializer := initializer.map (·.1), initArgs := (initializer.map fun (_, args) => args.map (·.ty)).getD []
     startup, isAbstract := isMarked v m.decl "abstract"
     implements := (if isIface then (v.item (.iface d)).says.parents else (v.item (.cls d)).says.implements).map fun i => (i.iface, i.args)
-    members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics, needs, funcs, asks, fills := [], properties
-    surface := surfaceOf v made m (needs.map Sym.text ++ (members.filter (·.required)).map (·.name)) }, unshown,
+    members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics
+    needs := needs.map Prod.fst, funcs, asks, fills := [], properties
+    surface := surfaceOf v made m (needs.map Prod.snd ++ (members.filter (·.required)).map (·.name)) }, unshown,
     whyValues ++ whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whySignals ++ whyInit)
 
 /-! ## What it has in the slots above it -/

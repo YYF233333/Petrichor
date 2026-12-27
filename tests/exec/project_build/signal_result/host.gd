@@ -17,3 +17,6 @@ func _ready():
 	var action = node.through_native()
 	if action is Callable:
 		print(action.call())
+	var held = node.holder().read()
+	if held is Callable:
+		print(held.call())

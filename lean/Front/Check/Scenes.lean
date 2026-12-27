@@ -85,16 +85,7 @@ def load (wanted : Option Ty) : Entry :=
   let t := wanted.getD resourceTy
   .plain [string] (.option t) (of1 (Library.resource_load t) (.arg 0))
 
-/-- `preload(path)`, whose path is the one in the project that was found for it. -/
-def preloaded {Γ : List Ty} (t : Ty) (path : String) : Form Γ t := of1 (Library.resource_preloaded t) (.text path)
-
 namespace Host
-
-/-! ## Properties by name
-
-An extension cannot reach the accessors that begin with `_`, as the one that sets the `position`
-of a `Control`: the engine leaves them out of its API. Such a property is read and written by its
-name, which goes to the same accessor. -/
 
 /-- The same of a bare `PackedScene`, whose method `f` is. -/
 def instantiatedAny (f : HostFunc) : Option Entry :=

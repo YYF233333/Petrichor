@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace petrichor::exec {
@@ -23,6 +24,8 @@ struct FunctionSite {
 	// What goes behind the Ctx, before the arguments of a call: what a closure
 	// captured, or the receiver.
 	std::vector<const TypeRecord *> bound;
+	const std::string *host = nullptr; // "Class.m" of the engine, one method for all entries. Its receiver has the binding 0.
+	const TypeRecord *optional = nullptr; // Its signature, if a call can leave arguments out.
 	bool binds = false; // A bind closure calls its first capture and has the same receiver (§5.3.5).
 	void (*retain)(void *p_context, std::vector<std::shared_ptr<const void>> &r_held) = nullptr;
 	void *retain_context = nullptr;
@@ -53,6 +56,7 @@ bool hold_function(const TypeRecord &, const Slot *p_from, Slot *r_to);
 void drop_function(const TypeRecord &, Slot *p_value);
 
 // Identity (spec §4.2.3), and a hash that is the same for one function.
+std::pair<const void *, uint32_t> entered(const Function &p_function);
 bool same_function(Slot p_a, Slot p_b);
 uint64_t hash_function(Slot p_value);
 
@@ -60,9 +64,18 @@ uint64_t hash_function(Slot p_value);
 // called; null of any other function.
 const BindingRef *receiver_of(Slot p_function);
 
+// Whether the arguments stand one by one from `p_from` on, or where a call can leave some out, in
+// one parameter together: the Args[G] of spec §8.2.1 第 3 点, whose case `Aj` has the first j of
+// them. No type that the source writes is a sum without a name: T? names Option[T].
+bool takes_arguments(const Image &p_image, const std::vector<k::TyId> &p_inputs, size_t p_from);
+// The Args[G] of a function type, which the loader has seen to be one, or null.
+const TypeRecord *together(const TypeRecord &p_signature);
+// Puts the arguments of a call by the signature `p_as` as a function of the signature `p_own` takes them.
+void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args, Slot *r_args);
+
 // Calls it, as run_sync runs an entry. `p_args` are the Ctx and the arguments,
-// slot after slot. Its receiver's binding holds, and somebody holds the
-// function until the call ends.
-Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args);
+// slot after slot, by the signature `p_as` or else its own. Its receiver's binding
+// holds, and somebody holds the function until the call ends.
+Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args, const TypeRecord *p_as = nullptr);
 
 } // namespace petrichor::exec

@@ -13,6 +13,9 @@ public section
 namespace Front.Check.Program
 open Types
 
+/-- The check cannot give a program, but has no evidence against the source (§6.6.1, §7.3.1). -/
+def isGap (d : Out.Diag) : Bool := d.issue matches .internal _ | .unknownMember ..
+
 /-- Only the code and its local variables cross into emission. -/
 structure BodyResult extends Body where
   /-- The classes and interfaces that it goes by, also where nothing in `code` is of them (`Uses.ofBody`). -/
@@ -27,6 +30,7 @@ def constantData (H : Hier) : Ty → Bool
   | .variant | .builtin .bareArray | .builtin .bareDict => true
   | .array t => constantData H t
   | .dict k v => scalar k && constantData H v
+  | .cls .. | .packedScene _ => true
   | t => scalar t
 where
   scalar : Ty → Bool

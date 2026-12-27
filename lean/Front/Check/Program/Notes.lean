@@ -31,15 +31,15 @@ def problemOf (v : DeclView) (position : Place → Option Position) (span : Plac
   let of {α : Type} (f : Place → Option α) : Option α := match d.at_ with
     | .code at_ => f at_
     | _ => none
-  { unsupported := d.issue matches .internal _
+  { unsupported := isGap d
     at_ := of position
     text := match d.issue with
       | .internal what => s!"The compiler does not support this yet ({what})."
       | _ => d.text v
-    span := of span }
+    span := if d.issue matches .internal _ then none else of span }
 
-def notYet (at_ : Option Position) (what : String) (span : Option Span := none) : Problem :=
-  { unsupported := true, at_, text := s!"The compiler does not support {what} yet.", span }
+def notYet (at_ : Option Position) (what : String) : Problem :=
+  { unsupported := true, at_, text := s!"The compiler does not support {what} yet." }
 
 /-! ## How far a `@warning_ignore` reaches
 
@@ -108,11 +108,6 @@ def stands (name : String) (e : Decl) (around : Option DeclKind) : Option Bool :
     else if Check.groups.contains name then some false
     else none
 
-/-- What the annotations of the class of a file take, of which `Check.args_2_5` knows nothing, with an example. -/
-def ofClass : List (String × String) :=
-  [("icon", "the path of an image, as in \"@icon(\"res://icon.svg\")\""), ("parent", "a class, as in \"@parent(Node2D)\""),
-   ("owner", "a class, as in \"@owner(Node2D)\"")]
-
 /-- The values of the arguments of the annotation `n`, whose root is that of `b`, and what is wrong with them (§2.5, §3.6.3). -/
 def argued (v : DeclView) (b : BodyId) (n : NameId) (args : List Expr) : Except Reason (List ConstVal) × List Diag :=
   arguments v b args fun c => do
@@ -174,27 +169,23 @@ def annotated (v : DeclView) (m : Made) : List Problem × List Stand :=
     let at_ := Check.noteAt m.id i
     let name := v.text n
     let said (ds : List Diag) : List Problem := (ds.filter (·.isError)).map (s.problem v)
-    let takes : List Problem := match ofClass.lookup name with
-      | some what => [{ unsupported := false, at_ := s.position at_, text := s!"@{name} takes {what}.", span := s.span at_ }]
-      | none => []
     if name == "warning_ignore" then (problems, misplaced) else
     match stands name m.decl around with
     -- `Check.fits_2_5` says it of an export.
     | none => (if name.startsWith "export" then problems else said [⟨.undeclared n, .code at_, []⟩] ++ problems, misplaced)
     | some false => (said [⟨.annotation n .kind, .code at_, []⟩] ++ problems, .code at_ :: misplaced)
     | some true =>
-      if name == "parent" || name == "owner" then
-        let wrong := match args with
-          | [x] => said ((Check.nodeOf_2_5 (σ := Unit) m.id i (if name == "parent" then .parent else .owner) name x).run v ()).2
-          | _ => takes
-        (wrong ++ problems, misplaced)
+      if let some check := Check.nodeArgument (σ := Unit) m.id i n name args then
+        -- A repeat is diagnosed by clash_2_5. The type item belongs to the first annotation.
+        if m.decl.annotations.idxOf? n != some i then (problems, misplaced)
+        else (said (check.run v ()).2 ++ problems, misplaced)
       else
         let (found, ds) := argued v ⟨m.id, .annotation i⟩ n args
-        let wrong := match name, found with
-          | "icon", .ok [.string path] => if path == "" then takes else []
-          | "icon", .ok _ => takes
-          | _, _ => []
-        (said ds ++ wrong ++ problems, misplaced)
+        let badIcon := match name, found with
+          | "icon", .ok [.string path] => path.isEmpty
+          | "icon", .ok _ => true
+          | _, _ => false
+        (said (if badIcon then ds ++ [⟨.annotation n .args, .code at_, []⟩] else ds) ++ problems, misplaced)
 
 /-! ## Directives about warnings, and export groups -/
 
@@ -229,8 +220,7 @@ def directives (v : DeclView) (script : Script) (words : Array Grammar.Word) (no
       if i.owner.file == script.id then some (.error []) else
       let path := (s.files.get? i.owner.file).elim "" (·.path)
       let at_ := (words[a.word.toNat]?).map fun w => positionOf script w.place
-      some (.error [{ unsupported := true, at_, text := s!"This rests on a declaration in \"{path}\" that has no answer."
-                      span := some ⟨a.word, a.word + 1⟩ }])
+      some (.error [{ unsupported := true, at_, text := s!"This rests on a declaration in \"{path}\" that has no answer." }])
     | [], .error _ => none
     | ps, _ => some (.error ps)
   for (d, n, note) in amongMembers v script nodes do
@@ -284,7 +274,7 @@ def ignoredIn (v : DeclView) (script : Script) (words : Array Grammar.Word) (nod
       let value : Except (List Problem) ConstVal := match literal e, known.get? at_.first with
         | some x, _ => .ok x
         | none, some x => x
-        | none, none => .error [notYet (place at_.first) "the name of a warning that is not written as a string here" (some at_)]
+        | none, none => .error [notYet (place at_.first) "the name of a warning that is not written as a string here"]
       match value with
       | .error ps => problems := problems ++ ps
       -- What ignores a warning has to be known before the script is loaded (§3.6.3 point 2).
@@ -295,7 +285,7 @@ def ignoredIn (v : DeclView) (script : Script) (words : Array Grammar.Word) (nod
           match reach.get? loc.first with
           -- A hint about a directive before this one is no matter of what this one stands on.
           | some over => ignored := ignored.push (one (if code == unusedIgnore then { over with first := max over.first loc.first } else over))
-          | none => problems := problems ++ [notYet (place loc.first) "@warning_ignore in this place" (some (spanOf loc))]
+          | none => problems := problems ++ [notYet (place loc.first) "@warning_ignore in this place"]
         else if name == "warning_ignore_start" then
           if (opened.lookup code).isSome then problems := problems ++ [wrong at_ s!"{quoted code} is ignored here already."]
           else
@@ -345,7 +335,7 @@ def heard (v : DeclView) (position : Place → Option Position) (span : Place �
     ({ hint := d.issue.severity == .hint, code := d.issue.code, at_ := of position, text := d.text v }, (of span).map (·.first))
   let useless := ignored.filter fun i => !warnings.contains i.code ||
     i.code != unusedIgnore && !unasked.contains i.code && !found.any (fun (n, word) => word.any (covers i n.code)) &&
-      problems.all fun p => !p.unsupported && p.span.any (!i.over.meets ·)
+      problems.all fun p => p.span.any (!i.over.meets ·)
   let hints : List (Notice × Option UInt32) := useless.map fun i =>
     let text := if warnings.contains i.code then s!"Nothing here is reported as {quoted i.code}, so there is nothing to ignore."
       else s!"There is no warning {quoted i.code}, so there is nothing to ignore."

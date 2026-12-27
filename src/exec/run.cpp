@@ -350,6 +350,8 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		EntryRef to;
 		size_t bound = 0;
 		const Slot *from = nullptr;
+		size_t given = pc[6];
+		const TypeRecord *as = nullptr, *own = nullptr;
 		if (pc[0] == OP_CALLX) {
 			to = f->image->externs[pc[1]];
 		} else if (pc[0] == OP_CALLD) {
@@ -360,6 +362,8 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			to = fn.target;
 			bound = fn.site->bound.size();
 			from = fn.bound.data();
+			as = &f->image->record(pc[7 + 2 * given]);
+			own = fn.site->optional;
 		}
 		if (!to) {
 			leave_all(t, f, p_base);
@@ -372,10 +376,18 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			g->held = to.image->held_by.lock();
 		}
 		Slot *gp = g->slots();
-		const size_t given = pc[6];
 		for (size_t i = 0; i < bound; i++) {
 			copy_in(gp + callee.param_slots[1 + i], from, callee.param_widths[1 + i]);
 			from += callee.param_widths[1 + i];
+		}
+		if (own && own != as) {
+			std::vector<Slot> args;
+			for (size_t i = 1; i < given; i++) {
+				const Slot *arg = fp + pc[7 + 2 * i];
+				args.insert(args.end(), arg, arg + pc[8 + 2 * i]);
+			}
+			regroup(*as, *own, args.data(), gp + callee.param_slots[1 + bound]);
+			given = 1;
 		}
 		for (size_t i = 0; i < given; i++) {
 			copy(gp + callee.param_slots[i ? i + bound : 0], fp + pc[7 + 2 * i], pc[8 + 2 * i]);

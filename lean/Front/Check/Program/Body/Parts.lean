@@ -28,7 +28,8 @@ inductive Parts : Check.Shape → Type where
   | err {n : UInt32} {s : Check.Shape} (p : Parts s) : Parts (.err n s)
   | array {n : UInt32} {es : List Check.Shape} (ps : PartsAll es) : Parts (.array n es)
   | dict {n : UInt32} {ks vs : List Check.Shape} (ps : PartsAll ks) (qs : PartsAll vs) : Parts (.dict n ks vs)
-  | cond {n : UInt32} {x y : Check.Shape} (c : Exp) (a : Parts x) (b : Parts y) : Parts (.cond n x y)
+  /-- `known`: as in `Stm.if_`. -/
+  | cond {n : UInt32} {x y : Check.Shape} (c : Exp) (known : Option Bool) (a : Parts x) (b : Parts y) : Parts (.cond n x y)
 
 inductive PartsAll : List Check.Shape → Type where
   | nil : PartsAll []
@@ -67,7 +68,7 @@ def Parts.on : {s : Check.Shape} → Parts s → (t : Check.Shape) → Option (P
   | _, .err p, .err _ t => return .err (← p.on t)
   | _, .array ps, .array _ ts => return .array (← ps.on ts)
   | _, .dict ps qs, .dict _ ks vs => return .dict (← ps.on ks) (← qs.on vs)
-  | _, .cond c a b, .cond _ x y => return .cond c (← a.on x) (← b.on y)
+  | _, .cond c known a b, .cond _ x y => return .cond c known (← a.on x) (← b.on y)
   | _, _, _ => Option.none
 
 def PartsAll.on : {ss : List Check.Shape} → PartsAll ss → (ts : List Check.Shape) → Option (PartsAll ts)
@@ -79,10 +80,23 @@ end
 
 def allOn (xs : List Worked) (ss : List Check.Shape) : Option (PartsAll ss) := (allParts xs).2.on ss
 
+/-- `e` behind the value `a`, which is evaluated though nobody wants it (§4.1.1 point 1). -/
+def behind (a : Option Exp) (e : Exp) : Exp :=
+  match a with
+  | none | some (.const ..) | some (.var ..) | some (.self ..) => e
+  | some a => .after a e
+
+/-- `yes if c else no`, of which only what can be reached has code: the other one loads nothing (§6.6.3 point 2). -/
+def picked (c : Exp) (known : Option Bool) (yes no : Exp) (t : Ty) : Exp :=
+  match known with
+  | none => .pick c yes no t
+  | some true => behind (some c) yes
+  | some false => behind (some c) no
+
 /-- The code of a condition, which gives a `bool` in each of its arms. -/
 def Parts.condition : {s : Check.Shape} → Parts s → Option Exp
   | _, .val e => if e.type = .builtin .bool then Option.some e else Option.none
-  | _, .cond c a b => return .pick c (← a.condition) (← b.condition) (.builtin .bool)
+  | _, .cond c known a b => return picked c known (← a.condition) (← b.condition) (.builtin .bool)
   | _, _ => Option.none
 
 /-! ## A container that is written out
@@ -150,7 +164,7 @@ def built : {s : Check.Shape} → {t : Ty} → Check.Build s t → Parts s → E
   | _, _, .lifted b, .some p => built b p
   | s, .option t, .wrap b, p => on1 at_ s.at_ (.row (makeSome (t := t)) (.cons (.arg 0) .nil)) (built b p)
   | s, _, .then_ b h, p => converted at_ s.at_ h (built b p)
-  | _, t, .cond a b, .cond c x y => .pick c (built a x) (built b y) t
+  | _, t, .cond a b, .cond c known x y => picked c known (built a x) (built b y) t
 
 def builtAll : {ss : List Check.Shape} → {t : Ty} → Check.BuildAll ss t → PartsAll ss → List Exp
   | _, _, .nil, .nil => []
@@ -184,6 +198,7 @@ def Exp.holds : Exp → Bool
   | .pick c a b t => c.type == .builtin .bool && a.type == t && b.type == t && Exp.holds c && Exp.holds a && Exp.holds b
   | .shown t e => layers (e.type.peel.1 - t.peel.1) t == e.type && Exp.holds e
   | .after a b => Exp.holds a && Exp.holds b
+  | .started _ _ _ e | .shared _ _ e => Exp.holds e
 
 def Recv.holds : Recv → Bool
   | .self => true

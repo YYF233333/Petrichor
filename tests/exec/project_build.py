@@ -383,6 +383,13 @@ def pressure():
             {**fighters, "look.gd": host + '\t\tfighter.callv("bleed", [4, 2])\n\t\tfighter.callv("bleed", [4, 0])\n\t\tprint(fighter.get("hp"))\n'},
             fight, ["7", "4"], (("IntDivByZero", "fighter.pet", parts),) * 2),
         "attack": attack(),
+        # Ring's component writes through its owner. Clearing it changes the loose
+        # result immediately and the next promised read must fail (§6.6.2).
+        "relatives": Program(folder("relatives"), [], ["0.5", "true"], (("ParentType", "part.pet", 10),), engine=True),
+        # Ring writes through Control's hidden setter. OptionButton's takes a
+        # 32-bit index, so it must never receive the truncated 1 (§6.2).
+        "anchor": Program(folder("anchor"), ["anchor.pet", "select.pet"], ["(-1280.0, -720.0)", "(-1278.0, -720.0)"],
+            (("NarrowInt", "select.pet", 6),), engine=True),
         "loot": loot(),
         "stash": stash(),
         "rewards": Program({"rewards.pet": (HERE / "rewards.pet").read_text(encoding="utf-8")},
@@ -402,9 +409,21 @@ def pressure():
         # A literal class filter gives writable MeshInstance3D elements, even though the
         # engine labels its array Node (§6.2).
         "filter": Program({"filter.pet": (HERE / "filter.pet").read_text(encoding="utf-8")}, ["filter.pet"], ["2 2"], engine=True),
+        "selection": Program({"selection.pet": (HERE / "selection.pet").read_text(encoding="utf-8")},
+            ["selection.pet"], ["[0.25, 0.75]"]),
+        "packing": Program({"packing.pet": (HERE / "packing.pet").read_text(encoding="utf-8")},
+            ["packing.pet"], ["[1, 2] [3, 4]", "[255, 0]"], (("ElementType", "packing.pet", 13),)),
+        "inherited": Program({"inherited.pet": (HERE / "inherited.pet").read_text(encoding="utf-8")},
+            ["inherited.pet"], ["true"]),
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
+        # Reading a scene from another class's constant sets that class up first. By its own type, as
+        # a Resource, from a local constant and in a table it is one resource, and each read of the
+        # table gives the same one (§3.6.3, §6.6.3). main.tscn has the visitor in it, which names that
+        # scene only where a constant rules it out.
+        "constants": Program({**folder("constants"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
+            ["visitor.pet"], ["visitor", "gallery", "Room", "true true", "true true", "true false"], engine=True),
         # The resource held by the script calls Depot again in PREDELETE, and its
         # retired member still sees Depot's preloaded scene before shutdown drops it (§6.6.3).
         "closing": Program({**folder("closing"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
@@ -418,10 +437,11 @@ def pressure():
         }, ["first.pet", "vault.pet", "last.pet"], ["true", "true"], engine=True),
         # A closure returned from a standalone .petk keeps its preloaded scene cached
         # after the script reference drops, and releases it once the closure goes (§6.6.3).
+        # So does one that only starts a task whose body preloads the scene.
         "closure_artifact": Program({
             **folder("closure_artifact"),
             "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
-        }, ["watch.gd"], ["before true", "valid true cached true", "after false"], engine=True),
+        }, ["watch.gd"], ["before true", "valid true cached true", "after false"] * 2, engine=True),
         # Repacking changes the actual root for both aliases. Only the typed alias still promises
         # Node3D, and it must refuse to deliver the Node2D (§6.6.3).
         "spawn": Program({
@@ -483,6 +503,15 @@ def pressure():
         "health": Program(folder("health"), ["battle.pet"],
             ["first false", "ice 2", "popup ice 2", "false", "defeated", "false"],
             (("ConnectFailed", "battle.pet", 33),), engine=True),
+        # Reads of hide in two files are one function, which does not hold the node (§4.2.3, §5.3.5).
+        # The header is internal, and get_index leaves it out by default (§3.3, §6.2).
+        # The count does not keep its RefCounted alive either. Both calls come too late (§4.2.3).
+        "engine_methods": Program(folder("engine_methods"), ["panel.pet", "rows.pet", "owners.pet"],
+            ["true true false", "false 5", "false", "true true", "false", "0 1", "true"],
+            (("ObjectFreed", "panel.pet", 17), ("ObjectFreed", "owners.pet", 20), ("ObjectFreed", "owners.pet", 14)), engine=True),
+        # The bound 10 is the damage or the scale. Each call makes the default that it leaves out (§3.3).
+        "left_out": Program({"left_out.pet": (HERE / "left_out.pet").read_text(encoding="utf-8")}, ["left_out.pet"],
+            ["a 10 0.5", "b 2 10.0", "c 2 0.5", "c 10 0.5", "true false", "2", "d 3 0.5", "e 4 0.5"], engine=True),
         # The scene also connects revived, which no script reads. Only @reflect
         # exposes a name and the parameters to the host (§6.3.1, §6.3.2).
         "hud": Program(folder("hud"), [], ["hud 6 shield", "self 6 shield", "true false", "value true source true",
@@ -515,7 +544,7 @@ func _ready():
         # The connection matches the method but can never return its result.
         # The same method returned by signature or as a Variant can (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],
-            ["true", "1", "true", "3", "false", "true true", "4", "5"], engine=True),
+            ["true", "1", "true", "3", "false", "true true", "4", "5", "6"], engine=True),
         # The dropped result needs no native form, and a freed target is skipped (§3.3, §6.3.4).
         "deferred": Program(
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("deferred")},
@@ -527,8 +556,9 @@ func _ready():
         # released node both give None on lookup (§4.2.2, §6.2).
         "lookup": Program(folder("lookup"), ["lookup.pet"], ["true"] * 4, engine=True),
         # Both files see the same method, a fresh lambda and 2 + 4 + 8 in its body (§3.3, §4.2.3).
-        "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet"],
-            ["true", "6", "false", "15", "16", "7 3 2", "2 3 7"]),
+        # The value before the static method of a struct runs once, as the method is taken (§4.1.1).
+        "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet", "prices.pet"],
+            ["true", "6", "false", "15", "16", "7 3 2", "2 3 7", "93", "2 true", "7 2"]),
         # Adding an async declaration elsewhere keeps existing sync function-value behavior (§8.2.3).
         "functions_async": Program(
             {**folder("functions"), "idle_async.pet": (HERE / "mixed_functions/idle_async.pet").read_text(encoding="utf-8")},

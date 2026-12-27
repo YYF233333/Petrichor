@@ -144,11 +144,18 @@ structure HostFunc where
   names   : List NameArg := []
   deriving DecidableEq, Inhabited
 
+/-- A bound property method need not be a member that scripts can name. The index,
+when present, is the first parameter (§6.2). -/
+structure HostAccessor where
+  name : NameId
+  ranges : List (Option IntRange)
+  deriving DecidableEq, Inhabited
+
 inductive HostMember where
   | method (f : HostFunc)
   /-- `write` is the type a write takes. `get`, `set` and `index` say how the
   engine reaches it. -/
-  | prop (read : View) (write : Option View) (get set : Option NameId) (index : Option Int32)
+  | prop (read : View) (write : Option View) (get set : Option HostAccessor) (index : Option Int32)
   /-- Of an external script a bare `Signal`: whatever its declaration says, the engine delivers what
   is emitted. -/
   | signal (type : View)

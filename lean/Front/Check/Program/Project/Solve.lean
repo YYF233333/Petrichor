@@ -53,8 +53,10 @@ def typing (m : Made) (p : Part) : Option Typing :=
     | .init, some e | .default _, some e => .inferred e
     | _, _ => .omitted loc
   match p with
-  | .parent => (m.related.lookup (s.host.fact (.name "parent"))).map .written
-  | .owner => (m.related.lookup (s.host.fact (.name "owner"))).map .written
+  | .parent | .owner => do
+    let n := s.host.fact (.name (if p == .parent then "parent" else "owner"))
+    guard (m.decl.annotations.contains n)
+    return ((m.related.lookup n).map .written).getD (.omitted none)
   | p => match m.head.typeOf p, p with
     | some t, _ => some (.written t)
     | none, .param i => (m.head.params[i]?).map fun q => value (.default i) (some q.loc)
@@ -281,7 +283,7 @@ def origin (known : Known) : Nat → Reason → Reason
 
 /-- The file of an `origin`, and whether nothing is wrong there but that the compiler does not support it yet. -/
 def Scripts.blame (s : Scripts) (known : Known) : Reason → UInt32 × Bool
-  | .item i => (i.owner.file, (known.find? i).any (·.diags.all fun d => !d.isError || d.issue matches .internal _))
+  | .item i => (i.owner.file, (known.find? i).any (·.diags.all fun d => !d.isError || isGap d))
   | .syntax file => (file, (s.files.get? file).any fun f => f.text matches .odd)
   | .here p => (p.piece.file, false)
   | .internal p => (p.piece.file, true)

@@ -1,0 +1,12 @@
+extends Node
+
+func _ready() -> void:
+	const OWN = preload("room.tscn")
+	print("visitor")
+	var room := Gallery.ROOM.instantiate()
+	print(room.name)
+	room.free()
+	print(OWN == Gallery.ROOM, " ", OWN == Gallery.WIDE)
+	print(is_same(Gallery.ROOMS, Gallery.ROOMS), " ", Gallery.ROOMS["first"][0] == OWN)
+	var picked: PackedScene = preload("main.tscn") if false else OWN
+	print(picked == OWN, " ", false and preload("main.tscn") == Gallery.WIDE)

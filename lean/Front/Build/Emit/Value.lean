@@ -197,9 +197,9 @@ def viewed (t : CoreK.TyId) (code : CoreE.Expr) : M CoreE.Expr := do
     return .let_ [x] code (.op (.view t) [.atom (.var x)] .none)
 
 /-- Raises the program error `kind`. Nothing gets behind it. -/
-def failed (kind : String) : M CoreE.Expr := do
+def failed (kind : String) (message : Option CoreE.Expr := none) : M CoreE.Expr := do
   let loc ← here
-  return .op (.ask (← raises kind)) [.atom (.lit (.loc loc))] loc
+  return .op (.ask (← raises kind message.isSome)) (.atom (.lit (.loc loc)) :: message.toList) loc
 
 /-! ## Operations -/
 
@@ -238,11 +238,19 @@ def perform (ctx : EVar) (o : Operation) (ps : List Ty) (t : Ty) (vs : List Val)
   | .lent => return { steps, code := ← owned t { code, lent := true } }
   | .old => return { steps, code := .seq code (.values []) }
 
+/-- The arguments behind the function `vs[0]` as its `Args[G]`, if it has one. No type of the source stands for that. -/
+def together (tfn : Ty) (ps : List Ty) (vs : List Val) : M (List Ty × List Val) := do
+  let .func async req opt rest ret := tfn | return (ps, vs)
+  let some all ← argsOf ⟨async, req, opt, rest, ret⟩ | return (ps, vs)
+  let (es, steps) ← operands ((ps.zip (vs.drop 1)).map fun (p, v) => (p, true, v))
+  return ([.void], vs.take 1 ++ [{ steps, code := .op (.make all s!"A{ps.length}") es .none }])
+
 /-- Calls a function value `vs[0]` of type `tfn` on arguments `vs.tail` of types `ps`.
 Pure-sync entries emit `func.call`, task bodies (`[.run]`) emit `func.call.run`, and
 mixed `[.sync, .run]` entries bind operands once and branch on `ctx`. -/
 def callValue (ctx : EVar) (tfn : Ty) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
   let f ← coreType tfn
+  let (ps, vs) ← together tfn ps vs
   let ctxs := (← read).ctxs
   if ctxs == [.sync] then
     return ← perform ctx (← invoke f false) (tfn :: ps) t vs
@@ -391,7 +399,10 @@ def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.F
   | .raise (tag := tag) (ps := ps) kind more, env => do
     let xs ← ps.mapM fun _ => fresh "x"
     return (tag, xs, ← failed kind) :: (← formArms more env)
-  | .raiseWith kind .., _ => stop s!"the program error {kind} with a text is not supported yet"
+  | .raiseWith (tag := tag) (ps := ps) kind text more, env => do
+    let xs ← ps.mapM fun _ => fresh "x"
+    let v ← form text (env ++ xs.map fun x => .named (.var x))
+    return (tag, xs, enclosed (v.steps (← failed kind (some v.code)))) :: (← formArms more env)
 
 end
 

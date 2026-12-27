@@ -55,6 +55,8 @@ engine.new.Node src/adapter
 engine.try.Class.method src/adapter
 engine.free src/adapter
 rt.ensure_class src/adapter
+constant.known.static.script.C.s src/adapter
+constant.publish.static.script.C.s src/adapter
 task.start.script.C.func.f src/adapter
 task.wait src/adapter
 task.detach src/adapter
@@ -90,13 +92,12 @@ func.new.script.C.func.f src/exec
 func.bind.script.C.func.f src/exec
 func.static.script.C.func.f src/exec
 func.method.script.C.self.m src/exec
+func.method.engine.Class.m.script.C.func.f src/exec
 
 LATER:
 value.decode
 array.of
 array.rest
-packed.from_array
-func.method.engine.Class.m
 func.from_callable
 signal.from_raw
 variant.accept

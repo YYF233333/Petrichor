@@ -35,10 +35,9 @@ def scriptOf : View → Option (DeclId × List View)
   | _ => none
 
 /-- The same selected host slot is used by reads, writes and named assignments. -/
-def propertyInfo (owner name : NameId) (r : View) (w : Option View) (get set : Option NameId) (index : Option Int32) :
-    J σ Front.Check.Program.HostProp :=
-  ofFacts (fun v => .of (fun n => v.fact (.text n)) owner name r w get set index) fun _ _ h => by
-    simp only [h]
+def propertyInfo (owner name : NameId) (r : View) (w : Option View)
+    (get set : Option Front.HostAccessor) (index : Option Int32) : Front.Check.Program.HostProp :=
+  { owner, name, read := r.ty, write := w.map TyN.ty, get := get.map (·.name), set := set.map (·.name), index }
 
 /-! ## The parent and the owner (§6.6.2 point 3) -/
 

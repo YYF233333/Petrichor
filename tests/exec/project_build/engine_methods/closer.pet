@@ -1,0 +1,4 @@
+class_name Closer
+
+pub static func of(panel: Node2D) -> func() -> void:
+	return panel.hide

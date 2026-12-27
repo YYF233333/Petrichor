@@ -40,7 +40,7 @@ private def free (c : Cx) (scope : LambdaScope) (node : Raw) : Judge St (Option 
       if defn.kind == .func && defn.static then
         let some owner := defn.parent | .stop (.syntax node.loc.id)
         return if ← c.selectsStatic owner then self else none
-      return if c.site.self && (defn.kind == .func || (defn.kind == .var && !defn.static) || defn.kind == .signal)
+      return if c.site.self && (defn.kind == .func || (defn.kind == .var && !defn.static) || defn.kind == .field || defn.kind == .signal)
         then self else none
     | some (.host _ _ (.method f)) => return if f.static then none else self
     | some (.host _ _ (.prop ..)) | some (.host _ _ (.signal ..)) => return self
@@ -53,6 +53,8 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
     let mut captures := []
     for node in (Stmt.rawPart scope.body).nodes do
       if let some cap ← free c scope node then
+        if cap.x.isNone && (c.view matches .struct_ ..) then
+          Judge.refuse (.internal "a lambda that uses the \"self\" of a struct") (c.at_ node.loc.id)
         unless captures.any (fun k : Capture => k.x == cap.x) do captures := captures ++ [cap]
     let args := (scope.locals.toList.drop scope.first).takeWhile (·.decl.kind == .param)
     let type ← look (.read n)
@@ -60,27 +62,40 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
     let typeArgs : List Ty := (← paramsAt decl).map .param
     return (n, { cls, decl, typeArgs, name := .lambda name i, captures, params := List.range' scope.first args.length, type })
 
-def bindEntries (c : Cx) (cls : DeclId) (name : CodeName) (binds : List (UInt32 × BoundCall)) :
+inductive Forward where
+  | bind (plan : BoundCall)
+  | method (type : View) (cls name : NameId) (calls : List Op)
+
+def forwardEntries (c : Cx) (cls : DeclId) (name : CodeName) (forwards : List (UInt32 × Forward)) :
     Judge St (List (UInt32 × Closure)) := do
-  binds.zipIdx.mapM fun ((n, plan), i) => do
+  let decl := c.site.decl
+  let typeArgs : List Ty := (← paramsAt decl).map .param
+  forwards.zipIdx.mapM fun ((n, forward), i) => do
     let at_ := c.at_ n
-    let missing := Judge.refuse (.internal "binding a function with optional or variadic parameters") at_
-    let .func async ps [] none ret := plan.type.ty | missing
-    let .func _ all [] none _ := plan.fn | missing
-    let r := callResult async ret
-    let [how] := plan.lands | missing
-    let kept := plan.fn :: plan.kept
-    let captures := kept.zipIdx.map fun (t, x) => Capture.mk (some x) t
-    let params := List.range' kept.length ps.length
-    let decl := c.site.decl
-    let typeArgs : List Ty := (← paramsAt decl).map .param
-    let head : ClosureHead := { cls, decl, typeArgs, name := .bind name i, captures, params, type := plan.type }
-    let vars := (kept ++ ps).zipIdx.map fun (t, x) => Var.mk s!"a{x}" t
-    let given := (params.zip ps).map fun (x, t) => Exp.var x t
-    let tail := how.zipIdx.map fun (h, x) => Exp.op at_ { form := h.form } [.var (x + 1) h.source]
-    let call : Form (plan.fn :: all) r := .row (Builtin.callValue plan.fn all r) (Builtin.Host.operands [] _)
-    let run := Exp.op at_ { form := call } (.var 0 plan.fn :: given ++ tail)
-    let body : List Stm := if r == .void then [.run run] else [.return_ (some run)]
-    return (n, { head, vars, body })
+    let entry (kept ps : List Ty) (type : View) (host : Option (NameId × NameId)) (runs : List Exp) : UInt32 × Closure :=
+      let captures := kept.zipIdx.map fun (t, x) => Capture.mk (some x) t
+      let params := List.range' kept.length ps.length
+      let head : ClosureHead := { cls, decl, typeArgs, name := .bind name i, captures, params, type, host }
+      let vars := (kept ++ ps).zipIdx.map fun (t, x) => Var.mk s!"a{x}" t
+      let bodies : List (List Stm) := runs.map fun run => if run.type == .void then [.run run] else [.return_ (some run)]
+      (n, { head, vars, bodies })
+    match forward with
+    | .method type k m calls =>
+      let some full := calls.getLast? | .stop (.syntax n)
+      let runs := calls.map fun call => Exp.op at_ call (call.wants.zipIdx.map fun (t, x) => .var x t)
+      return entry (full.wants.take 1) (full.wants.drop 1) type (some (k, m)) runs
+    | .bind plan =>
+      let missing := Judge.refuse (.internal "binding a function with variadic parameters") at_
+      let .func async req opt none ret := plan.fn | missing
+      let .func _ own left none _ := plan.type.ty | missing
+      let r := callResult async ret
+      let kept := plan.fn :: plan.kept
+      let runs := plan.lands.zipIdx.map fun (how, j) =>
+        let given := ((own ++ left).take (own.length + j)).zipIdx.map fun (t, x) => Exp.var (kept.length + x) t
+        let tail := how.zipIdx.map fun (h, x) => Exp.op at_ { form := h.form } [.var (x + 1) h.source]
+        let ps := (req ++ opt).take (given.length + tail.length)
+        let call : Form (plan.fn :: ps) r := .row (Builtin.callValue plan.fn ps r) (Builtin.Host.operands [] _)
+        Exp.op at_ { form := call } (.var 0 plan.fn :: given ++ tail)
+      return entry kept (own ++ left) plan.type none runs
 
 end Front.Check.Program.Selected

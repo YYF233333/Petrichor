@@ -302,6 +302,13 @@ theorem bareBox_kind {t : TyId} (h : (p.bareBox t).isSome = true) : p.kindOf t =
     · cases h
   · cases h
 
+theorem funcView_kind {a t : TyId} (h : p.funcView a t = true) : p.kindOf a = .handle ∧ p.kindOf t = .handle := by
+  unfold Program.funcView at h
+  split at h
+  · rename_i ha ht
+    exact ⟨by simp [Program.kindOf, ha], by simp [Program.kindOf, ht]⟩
+  · cases h
+
 theorem same_kind {a t : TyId} (h : p.same a t = true) :
     p.owns a = p.owns t ∧ p.viewPart (p.types.size + 1) a t = true := by
   have hv := (Bool.and_eq_true_iff.mp h).2
@@ -379,7 +386,7 @@ private theorem fits_part {k : Nat} {v : Value} {a t : TyId}
   | zero => cases h
   | succ k ih =>
     simp only [Program.viewPart, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-    rcases h with rfl | ⟨ho, (⟨ha, ht⟩ | ⟨hs, hk⟩) | ⟨_, hs⟩⟩
+    rcases h with rfl | ⟨ho, ((⟨ha, ht⟩ | ⟨hs, hk⟩) | ⟨_, hs⟩) | hf⟩
     · exact hv
     · have ka := bareBox_kind ha
       have kt := bareBox_kind (p := p) (t := t) (ht ▸ ha)
@@ -402,6 +409,8 @@ private theorem fits_part {k : Nat} {v : Value} {a t : TyId}
           rw [hu]
           exact fits_parts (fun h' v' => ih h' v') parts hv
       · cases hs
+    · obtain ⟨ka, kt⟩ := funcView_kind hf
+      exact fits_leaf_kind (ka.trans kt.symm) (by rw [kt]; rfl) ho (.inl (by rw [kt]; rfl)) hv
 
 /-- A value of a type is one of the same type under another name. -/
 theorem fits_same {v : Value} {a t : TyId} (up : ∀ {b u}, p.sub b u = true → p.Up b u) (h : p.same a t = true)

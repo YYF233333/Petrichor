@@ -64,7 +64,7 @@ Or<ObjectRef> rows::object_deliver(const Type &C, ObjectRef a0) {
 
 Or<ObjectRef> rows::object_hold(const Type &, Lent a0) {
 	if (!hold_object(*a0.at)) {
-		return FaultKind::HoldRefused;
+		return gdextension_interface::object_get_instance_from_id(*a0.at) ? FaultKind::HoldRefused : FaultKind::ObjectFreed;
 	}
 	return ObjectRef(a0.at);
 }

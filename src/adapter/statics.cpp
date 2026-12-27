@@ -3,6 +3,7 @@
 #include "adapter/load.h"
 #include "adapter/runtime.h"
 #include "exec/domain.h"
+#include "library/value.h"
 
 #include <algorithm>
 #include <atomic>
@@ -22,6 +23,8 @@ using exec::Slot;
 using exec::TypeRecord;
 
 const std::string STATIC = "static.script.";
+const std::string KNOWN = "constant.known.";
+const std::string PUBLISH = "constant.publish.";
 
 bool starts_with(const std::string &p_text, const std::string &p_prefix) {
 	return p_text.compare(0, p_prefix.size(), p_prefix) == 0;
@@ -30,6 +33,7 @@ bool starts_with(const std::string &p_text, const std::string &p_prefix) {
 struct Cell {
 	exec::CellLayout layout;
 	std::vector<Slot> slots;
+	bool cleared = false; // By clear_statics: no reader makes the constant again.
 
 	explicit Cell(const TypeRecord *p_state) :
 			layout{ p_state }, slots(p_state->width) {
@@ -173,6 +177,30 @@ bool swap(exec::Thread &, void *p_cell, const Slot *, const Slot *p_new, Slot *r
 	return cell.layout.swap(cell.slots.data(), p_new, r_out);
 }
 
+// Several threads can make a constant at once. The first to publish it wins, and
+// the cell stays as it is from then on, so reading it needs no lock.
+std::mutex constant_mutex;
+
+uint32_t constant_known(exec::Thread &, void *p_cell, const Slot *, Slot *r_payload) {
+	const Cell &cell = *static_cast<const Cell *>(p_cell);
+	std::lock_guard<std::mutex> lock(constant_mutex);
+	r_payload[0] = cell.cleared || cell.layout.present(cell.slots.data());
+	return 0;
+}
+
+uint32_t constant_publish(exec::Thread &, void *p_cell, const Slot *p_args, Slot *) {
+	Cell &cell = *static_cast<Cell *>(p_cell);
+	{
+		std::lock_guard<std::mutex> lock(constant_mutex);
+		if (!cell.layout.present(cell.slots.data())) {
+			cell.layout.store(cell.slots.data(), p_args);
+			return 0;
+		}
+	}
+	const library::Owned spare(cell.layout.content(), p_args);
+	return 0;
+}
+
 // Sets the class up unless that has been done, or is being done by this
 // thread. 0, or the Fault, and then in `r_why` the error that the class failed by.
 Slot ensure(exec::Thread &p_thread, Side &r_class, std::string &r_why) {
@@ -248,7 +276,7 @@ uint32_t ensure_class(exec::Thread &p_thread, void *p_class, const Slot *, Slot 
 } // namespace
 
 bool is_static_row(const std::string &p_name) {
-	return p_name == "rt.ensure_class" || starts_with(p_name, STATIC);
+	return p_name == "rt.ensure_class" || starts_with(p_name, STATIC) || starts_with(p_name, KNOWN) || starts_with(p_name, PUBLISH);
 }
 
 bool bind_static(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
@@ -283,6 +311,26 @@ bool bind_ensure_class(const exec::Image &p_image, uint32_t p_request, const exe
 	Side *side = Statics::side(*cls, r_error);
 	r_fn = { ensure_class, side };
 	return side;
+}
+
+bool bind_constant(const exec::Image &p_image, uint32_t p_request, exec::RequestFn &r_fn, std::string &r_error) {
+	const k::Request &r = p_image.program().requests[p_request];
+	const std::string name = p_image.str(r.name);
+	const bool publishes = starts_with(name, PUBLISH);
+	const std::string variable = name.substr((publishes ? PUBLISH : KNOWN).size());
+	Cell *cell = Statics::of(p_image.owner(variable)).cell(variable);
+	if (!cell) {
+		r_error = "the program has no " + variable;
+		return false;
+	}
+	const TypeRecord &type = cell->layout.content();
+	const std::string expected = "request " + name + (publishes ? "(" + type.text + ") take [0] { done() }" : "() { done(bool) }");
+	if (p_image.request_text(p_request) != expected || (publishes && &p_image.record(r.params[0]) != &type)) {
+		r_error = "the run time's line is " + expected;
+		return false;
+	}
+	r_fn = { publishes ? constant_publish : constant_known, cell };
+	return true;
 }
 
 void static_initializers(const exec::RequestFn &p_ask, std::vector<std::pair<const void *, exec::EntryRef>> &r_out) {
@@ -323,6 +371,7 @@ void clear_statics(const exec::Domain &p_domain) {
 		}
 		for (auto cell = last->cells.rbegin(); cell != last->cells.rend(); ++cell) {
 			// A number or the like holds nothing, and stays for the code that runs meanwhile.
+			(*cell)->cleared = true;
 			(*cell)->empty();
 		}
 	}

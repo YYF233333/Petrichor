@@ -1,0 +1,25 @@
+extends Node
+
+signal fired(label: String)
+
+var made: int = 0
+
+func next() -> int:
+	made += 1
+	return made
+
+func show_hit(label: String, damage: int = next(), scale: float = 0.5) -> void:
+	print(label, " ", damage, " ", scale)
+
+func _ready() -> void:
+	var hit := show_hit.bind(next() * 10)
+	hit.call("a")
+	hit.call("b", 2)
+	fired.connect(show_hit)
+	fired.connect(hit)
+	fired.emit("c")
+	fired.disconnect(hit)
+	print(fired.is_connected(show_hit), " ", fired.is_connected(hit))
+	show_hit.call_deferred("d")
+	show_hit.call_deferred("e", 4)
+	print(made)

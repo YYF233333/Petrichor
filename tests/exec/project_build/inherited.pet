@@ -1,0 +1,16 @@
+extends Node
+
+class Base[T]:
+	var focus: Object:
+		get = read_focus
+
+	func read_focus() -> Object:
+		return self
+
+class Unit extends Base[int]:
+	func read_focus() -> Object:
+		return focus
+
+func _ready() -> void:
+	var unit := Unit.new(focus = self)
+	print(unit.focus == self)

@@ -22,25 +22,20 @@ structure HostProp where
 
 namespace HostProp
 
-/-- The methods visible to a script for this property. -/
-def of (text : NameId → String) (owner name : NameId) (r : View) (w : Option View)
-    (get set : Option NameId) (index : Option Int32) : HostProp :=
-  let visible (m : NameId) := !(text m).startsWith "_"
-  { owner, name, read := r.ty, write := w.map TyN.ty, get := get.filter visible, set := set.filter visible, index }
-
 /-- A property with an index passes that index immediately after the receiver.
 All reads, including those used to write a copy back, use the same operation. -/
 def getter {Γ : List Ty} (p : HostProp) (on : Check.Form Γ (.cls (.engine p.owner) [])) :
     Option (Check.Form Γ p.read) := do
-  let call := Check.Builtin.Host.call p.owner (← p.get)
+  guard p.get.isSome
+  let call := Check.Builtin.Host.call p.owner p.name `engine.get
   return match p.index with
     | none => .row ⟨call⟩ (.cons on .nil)
     | some i => .row ⟨call⟩ (.cons on (.cons (.int i.toInt64) .nil))
 
 def setter {Γ : List Ty} {t : Ty} (p : HostProp) (on : Check.Form Γ (.cls (.engine p.owner) [])) (v : Check.Form Γ t) :
     Option (Check.Form Γ .void) := do
-  if p.write != some t then none else
-  let call := Check.Builtin.Host.call p.owner (← p.set)
+  guard (p.write == some t && p.set.isSome)
+  let call := Check.Builtin.Host.call p.owner p.name `engine.set
   return match p.index with
     | none => .row ⟨call⟩ (.cons on (.cons v .nil))
     | some i => .row ⟨call⟩ (.cons on (.cons (.int i.toInt64) (.cons v .nil)))

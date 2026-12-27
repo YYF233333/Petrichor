@@ -99,9 +99,13 @@ def exp (env : Locals) : Exp → M Val
   | .closure at_ h values => do
     let vs ← exps env values
     standing at_ do
-      let kind := if h.name matches .bind .. then "bind" else "new"
+      let kind ← match h.host with
+        | some (k, m) => do
+          discard <| alive 0
+          pure s!"method.engine.{← engineClass deep k}.{(← read).externals.text m}"
+        | none => pure (if h.name matches .bind .. then "bind" else "new")
       let row ← makeFunction kind (← contractOf (.closure h)).2 h.type.ty
-      let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, true, v))
+      let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, h.host.isNone, v))
       return { steps, code := .op (.ask row) xs (← here) }
   | .function at_ none _ f => standing at_ do
     let row ← makeFunction "static" (← contractOf (.func f)).2 f.sig.ty
@@ -194,6 +198,14 @@ def exp (env : Locals) : Exp → M Val
   | .after first last => do
     let steps ← (← exp env first).aside first.type
     return (← exp env last).behind steps
+  | .started at_ owner ownerArgs e => do
+    let start ← standing at_ do
+      unless ownerArgs.isEmpty do stop "a constant of a class with these type arguments is not supported yet"
+      ready env.toScope owner
+    return (← exp env e).behind { codes := [([], start)] }
+  | .shared at_ f e => do
+    let make ← owned e.type (← exp env e)
+    standing at_ (fetchShared env.toScope f e.type (enclosed make))
 
 def exps (env : Locals) : List Exp → M (List Val)
   | [] => return []

@@ -137,7 +137,7 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
   | .host (.cls (.engine _)) _ (.signal t) =>
     return some { type := t, trace := host { signal := .host } }
   | .host (.cls (.engine k)) x (.prop t w get set i) =>
-    let p ← Engine.propertyInfo k x t w get set i
+    let p := Engine.propertyInfo k x t w get set i
     return some (← Engine.property p t (← Engine.receiver c on))
   | .host (.builtin b) x (.prop t ..) =>
     let (read, write) := Builtin.Host.component b (← .fact (.text x)) t.ty
@@ -192,6 +192,20 @@ def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List Vi
     if !(o.kind matches .struct_) then if !(← around c.site.decl).contains p then Check.unwritten "classes" (c.at_ n)
   else if o.kind == .struct_ then Check.unwritten "functions" (c.at_ n)
   return { type := s.view, source := .function fn, trace := { bound := e.async && !e.static } }
+
+private def rowName {Γ : List Ty} {t : Ty} : Form Γ t → Option Lean.Name
+  | .row r _ => some r.name
+  | _ => none
+
+def ofEngine {t : View} (k x : NameId) (f : Front.HostFunc) : Option (Source t) := do
+  guard f.rest.isNone
+  let e ← Builtin.Host.ofClass k x f
+  let least := (f.params.filter (·.default.isNone)).length
+  let calls ← (List.range' least (f.params.length + 1 - least)).mapM fun n => do
+    let call ← e.form [] n
+    guard (rowName call == some (Builtin.Host.call k x))
+    return ({ wants := _, gives := _, form := call } : Choice.Candidate)
+  return .method k x calls
 
 /-! ## The name of an enum
 
@@ -270,11 +284,11 @@ def asValue (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (next : List 
         if ← omits on then Check.unwritten "calls" (c.at_ n)
         some <$> function c n d e args
       | none => return none
-    | .host (.cls (.engine _)) _ (.method f) =>
+    | .host (.cls (.engine k)) x (.method f) =>
       if f.static then Check.unwritten "functions" (c.at_ n)
       let (req, opt) := f.params.partition (·.default.isNone)
       let type := View.mkFunc false (req.map (·.type)) (opt.map (·.type)) f.rest f.result
-      return some { type }
+      return some { type, source := (ofEngine k x f).getD .runtime }
     | .host _ _ (.method _) | .global _ (.utility _) | .language _ => Check.unwritten "functions" (c.at_ n)
     | .new _ => Check.unwritten "classes" (c.at_ n)
     | .type (.decl d []) =>
