@@ -333,9 +333,9 @@ structure Func extends FuncSig where
   kind : FuncKind
   /-- Not so where it is `@abstract`, and in an interface. -/
   body : Bool
-  /-- The host calls it by its name, and that begins here: it is marked `@reflect`, or it is the first one of the scripts'
-  classes that overrides this virtual method of the engine. One that overrides it further down, unmarked, is called
-  through this one (§6.3.1). -/
+  /-- This declaration opens its name to the host (§6.3.1): it is marked `@reflect`, is the first script override of an
+  engine virtual method, or is a `_notification` with a body. An unmarked override below inherits its published signature
+  (`Classes.hostsOf`). -/
   hosted : Bool
   /-- How a result goes to the host where its signature needs a wrapper. -/
   hostResult : Option Op := none
@@ -577,6 +577,19 @@ def variable? (c : Class) (name : String) : Option (Class × Member) :=
 
 /-- The properties whose slots the objects of `c` answer for. -/
 def demands (c : Class) : List (Class × Asked) := (cs.ifaces c).flatMap fun k => k.asks.map (k, ·)
+
+/-- The host method entries that `c` emits (§6.3.1): each method `c` opens itself, and each concrete synchronous override
+of a method opened above, paired with its publisher and the override's `Fill` from `c.fills`. -/
+def hostsOf (c : Class) : List (Func × Func × Option Adapt) :=
+  if c.isIface then [] else
+  c.funcs.filterMap fun f =>
+    if f.hosted then some (f, f, none)
+    else if f.kind != .method || f.layered || !f.body || f.async then none
+    else do
+      let asked ← (cs.line c).findSome? fun k =>
+        k.funcs.find? fun g => g.hosted && !g.layered && g.name == f.name
+      let fill ← c.fills.find? fun fill => fill.asked == asked.decl && fill.runs == f.decl
+      return (asked, f, fill.adapt)
 
 end Classes
 
