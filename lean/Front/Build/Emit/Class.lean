@@ -56,11 +56,12 @@ def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.d
     (← stms vars body env).ending fun _ => return .values []
   let caller := Callee.func f.declared
   unless f.async do return [← entry cls caller names run]
-  if (← read).checked.classes.values.contains cls then stop "an async struct method is not supported yet"
   let task ← entry cls (.task f.declared) names run
   let start ← entry cls caller names fun env => do
-    let args := env.self.toList.map (CoreE.Expr.atom ∘ CoreK.Atom.var) ++ (← env.exprs (List.range names.length))
-    launch (.task f.declared) f.gives env.ctx args
+    let on ← env.self.toList.mapM fun x => do
+      let some (_, v) := (← read).checked.classes.values.get? cls | return CoreE.Expr.atom (.var x)
+      owned v.type (.named (.var x))
+    launch (.task f.declared) f.gives env.ctx (on ++ (← env.exprs (List.range names.length)))
   return [task, start]
 
 /-- The accessors of the variable `m` (§2.2 point 4). One that is written out with it has its own code. That of `get = g` or

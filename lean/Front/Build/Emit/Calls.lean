@@ -120,10 +120,17 @@ def Callee.contract : Callee → M CoreK.Contract
   | c@(.func f) | c@(.task f) => do
     let task := c matches .task _
     let (params, outputs) ← passes (.call f)
+    let cls ← ownerOf f.decl
     let self ← c.onObject
-    let k ← entryOf (← ownerOf f.decl) (.code (.func (← nameOf f.decl))) self (.call (!f.sig.async || task)) params outputs
+    let classes := (← read).checked.classes
+    let value := if task && self then classes.values.get? cls else none
+    let params ← match value with
+      | some (_, v) => do pure ((← coreType v.type) :: params)
+      | none => pure params
+    let receiver := self && value.isNone
+    let k ← entryOf cls (.code (.func (← nameOf f.decl))) receiver (.call (!f.sig.async || task)) params outputs
     unless task do return k
-    return { k with name := CoreK.taskBodyName k.name self, ctxs := [.run], final := true
+    return { k with name := CoreK.taskBodyName k.name receiver, ctxs := [.run], final := true
                     outputs := (← coreResult f.sig.ret).toArray }
   | .init d => do
     entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (.call true) [] [← coreType (← fieldType d)]

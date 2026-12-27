@@ -33,7 +33,8 @@ def maker (p : Analysis) (library : CoreK.Program) (tasks : Bool) (c : Check.Pro
 def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except Link.Why Emitted) :=
   match Emit.library.get with
   | .ok library =>
-    let tasks := ready.any fun c => (c.cls :: c.inner).any (fun k => k.funcs.any (·.async)) ||
+    let tasks := ready.any fun c =>
+      (c.cls :: c.inner).any (fun k => k.funcs.any (·.async) || k.values.any fun (_, v) => v.funcs.any (·.async)) ||
       c.bodies.any (fun b => b.closures.any fun f => f.head.type matches .func true ..)
     Link.link p.debug (ready.map (maker p library tasks))
   | .error why => ready.map fun _ => .error (.stop { at_ := none, text := s!"src/ops/library.e: {why}" })

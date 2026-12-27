@@ -22,7 +22,7 @@ structure Scope where
   /-- The class that declares it. -/
   cls  : DeclId
   ctx  : EVar
-  /-- The receiver, whose type is `receiverOf cls`. -/
+  /-- A struct task keeps its own value. Other receivers use `receiverOf cls`. -/
   self : Option EVar
 
 def Scope.object (at_ : Scope) : M Val := do
@@ -33,7 +33,7 @@ def Scope.object (at_ : Scope) : M Val := do
 def enter (at_ : Scope) (c : Callee) (args : List CoreE.Expr) : M CoreE.Expr :=
   return .op (← called c) (.atom (.var at_.ctx) :: args) (← here)
 
-/-- The very receiver of this code, which holds nothing. -/
+/-- The very receiver of this code. -/
 def Scope.isSelf (at_ : Scope) : CoreK.Atom → Bool
   | .var x => at_.self == some x
   | _ => false
