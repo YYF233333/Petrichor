@@ -95,7 +95,6 @@ request value.deep_copy_resources[T](T, int) borrow [0] yields { done(T) failed(
 request value.encode[T](T) take [0] { done(Variant) failed(Fault) fault }
 request value.encode_array[T](T) take [0] { done(Array) failed(Fault) fault }
 request value.encode_dict[T](T) take [0] { done(Dictionary) failed(Fault) fault }
-request value.native_option[T](T) take [0] { done(Variant?) failed(Fault) fault }
 request value.decode[T](Type[T], Variant) borrow [1] yields { done(Result[T, ConversionError]) failed(Fault) fault }
 request object.hold[script.C](Unowned[script.C]) yields { done(script.C) failed(Fault) fault }
 request text.concat(String, String) borrow [0, 1] { done(String) }

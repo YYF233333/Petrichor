@@ -92,7 +92,6 @@ func.static.script.C.func.f src/exec
 func.method.script.C.self.m src/exec
 
 LATER:
-value.native_option
 value.decode
 array.of
 array.rest
