@@ -165,6 +165,9 @@ def builds : {ss : List Check.Shape} → {ts : List Ty} → Choice.Builds ss ts 
 
 end
 
+private def takes (f : FuncUse) (ts : List Ty) : Bool :=
+  f.sig.req.length ≤ ts.length && ts.zipIdx.all fun (t, i) => f.sig.at i == some t
+
 mutual
 
 /-- Each operation gets operands of the types that it takes, each choice two values of its own type, and what is asked of an
@@ -176,7 +179,7 @@ def Exp.holds : Exp → Bool
   | .function _ none .. => true
   | .function _ (some on) .. | .signal _ on .. => Recv.holds on
   | .op _ o es => es.map Exp.type == o.wants && holdsAll es
-  | .call _ to es => Target.holds to && holdsAll es
+  | .call _ to es => Target.holds (es.map Exp.type) to && holdsAll es
   | .new _ _ es xs _ => holdsAll es && holdsGiven xs
   | .pick c a b t => c.type == .builtin .bool && a.type == t && b.type == t && Exp.holds c && Exp.holds a && Exp.holds b
   | .shown t e => layers (e.type.peel.1 - t.peel.1) t == e.type && Exp.holds e
@@ -186,10 +189,11 @@ def Recv.holds : Recv → Bool
   | .self => true
   | .on e => Builtin.Host.isObject e.type && Exp.holds e
 
-def Target.holds : Target → Bool
-  | .dispatch on .. | .chosen on .. => Recv.holds on
-  | .structMethod _ (some (.on e)) => (e.type matches .struct_ ..) && Exp.holds e
-  | .super .. | .static .. | .initial .. | .structMethod _ _ => true
+def Target.holds (ts : List Ty) : Target → Bool
+  | .dispatch on _ f | .chosen on _ f => takes f ts && Recv.holds on
+  | .structMethod f (some (.on e)) => takes f ts && (e.type matches .struct_ ..) && Exp.holds e
+  | .super _ f | .static _ f | .structMethod f _ => takes f ts
+  | .initial .. => ts.isEmpty
 
 def Cell.holds : Cell → Bool
   | .of on _ => Recv.holds on

@@ -8,8 +8,6 @@ namespace Front.Build.Emit
 open Front.Check.Program
 open Types
 
-/-! ## Entries and slots -/
-
 inductive Via where
   | call (fn : FuncUse)
   | get (field : DeclId)
@@ -24,37 +22,22 @@ def Via.of (name : String) : Via → SlotName
   | .get _ => .get name
   | .set _ => .set name
 
-/-- What a call or the host enters, by the declaration that it is for. -/
 inductive Callee where
   | closure (head : ClosureHead)
-  /-- The function `d` itself, `C.func.m`. A static one has no receiver. -/
   | func (fn : FuncUse)
-  /-- The initial value of the variable `d`. -/
   | init (d : DeclId)
-  /-- What reads the variable `d`, or writes it, where an accessor does that (§2.2 point 4). No class below declares the variable
-  again, so it has no slot. That of `get = g` only calls `g`, by the slot which that has. -/
   | getter (d : DeclId)
   | setter (d : DeclId)
-  /-- Gives the variables that the class itself declares their first values, and those of its `@onready` ones. -/
   | fields (c : DeclId)
   | readyFields (c : DeclId)
-  /-- Its signature tells the host which arguments it may give the nearest `_init`, including which it may leave
-  out (§5.1.2 point 2). -/
   | attach (c : DeclId)
-  /-- Gives all `@onready` variables of an object of the class their first values. The host enters it once (§5.1.1 point 2). -/
   | ready (c : DeclId)
-  /-- Makes an object of the class. It takes what the nearest `_init` does. -/
   | new (c : DeclId)
-  /-- Gives the static variables that the class itself declares their first values, and runs its `_static_init`. The host
-  enters it once, behind that of the class above (§5.2.2 point 1). -/
   | start (c : DeclId)
-  /-- What each class below the one that declares `d` has for it. -/
   | slot (via : Via)
-  /-- What the class `c` puts into the slot of `d`, where the function that does it has another signature. -/
   | impl (c : DeclId) (via : Via)
   | host (via : Via)
 
-/-- The declaration whose file has it. -/
 def Callee.home : Callee → DeclId
   | .closure h => h.cls
   | .func f => f.decl
@@ -104,7 +87,7 @@ def entryOf (c : DeclId) (what : Of) (self : Bool) (role : EntryRole) (params ou
   return {
     name := ← symbolOf c what, typeParams := #[], outputs := outputs.toArray, ctxs := [.sync]
     inputs := (ctx :: self ++ params).toArray
-    final := delta.isNone, delta, version := none, exits := #[{ kind := .ok }, { kind := .fault }] }
+    final := role matches .host, delta, version := none, exits := #[{ kind := .ok }, { kind := .fault }] }
 
 /-- Both ways of building an object pass the same arguments to its constructor. -/
 private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
@@ -119,8 +102,7 @@ def Callee.contract : Callee → M CoreK.Contract
       if (← get).sigma.owns t then type (.borrow t) else pure t
     entryOf h.cls h.name false (.call (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
   | c@(.func f) => do
-    let params ← inputsOf f
-    let outputs ← coreResult f.sig.ret
+    let (params, outputs) ← passes (.call f)
     entryOf (← ownerOf f.decl) (.code (.func (← nameOf f.decl))) (← c.onObject) (.call true) params outputs
   | .init d => do
     entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (.call true) [] [← coreType (← fieldType d)]

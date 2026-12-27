@@ -52,8 +52,7 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
   if super && !e.body then
     let some name := e.name | .stop (.syntax n)
     .refuse (.noBody name) (c.at_ n)
-  let s ← Read.scriptSignature d e args
-  let fn : Front.FuncUse := ⟨d, args.map TyN.ty, s.sig⟩
+  let (s, fn) ← Read.scriptFunction d e args
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
   let target : Target ← match o.kind with
