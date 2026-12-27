@@ -123,7 +123,7 @@ const char *name_of(Slot p_fault) {
 }
 
 // "ok(1)", "stop(reason0)", "fault(CallDepth)".
-std::string outcome_text(const exec::EntryInfo &p_entry, const exec::Outcome &p_outcome) {
+std::string outcome_text(const exec::Host::Types &p_outputs, const exec::Outcome &p_outcome) {
 	if (p_outcome.status == exec::Outcome::STUCK) {
 		return "stuck";
 	}
@@ -131,7 +131,7 @@ std::string outcome_text(const exec::EntryInfo &p_entry, const exec::Outcome &p_
 		case k::ExitKind::OK: {
 			std::string text;
 			size_t at = 0;
-			for (const exec::TypeRecord *type : p_entry.outputs) {
+			for (const exec::TypeRecord *type : p_outputs) {
 				Variant value;
 				const bool out = Runtime::to_variant(*type, p_outcome.values.data() + at, value);
 				text += (text.empty() ? "" : ", ") + (out ? std::string(value.stringify().utf8().get_data()) : std::string(Runtime::gone(*type)));
@@ -441,6 +441,36 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		}
 		return p_bound;
 	};
+	if (starts_with(name, "task.start.")) {
+		const std::string body = name.substr(std::strlen("task.start."));
+		const exec::EntryRef entry = p_image.find(body);
+		const k::Contract *c = entry ? entry.info().contract : nullptr;
+		const bool method = !r.enters || (body.size() >= 4 && body.compare(body.size() - 4, 4, ".run") == 0);
+		if (!c || !c->final || c->ctxs.size() != 1 || c->ctxs[0] != k::ExecCtx::RUN || c->inputs.empty() || !entry.info().params.front()->is_context()) {
+			r_error = body + " is not a task entry";
+			return false;
+		}
+		if (method && (c->inputs.size() < 2 || entry.info().params[1]->kind != ValueKind::BINDING)) {
+			r_error = body + " has no receiver";
+			return false;
+		}
+		const auto &params = entry.info().params;
+		if (r.params.size() != params.size() + p_types.size() || p_types.size() > 1 ||
+				!std::equal(params.begin(), params.end(), r.params.begin(), [&](auto *t, auto u) { return t == &p_image.record(u); })) {
+			r_error = "the inputs of " + body + " do not match";
+			return false;
+		}
+		StartSite site{ entry, 0, method, p_types.empty() ? nullptr : p_types.front() };
+		if (site.conversion && (site.conversion->kind != ValueKind::FUNC || r.params.back() != r.targs.front() || !r.enters)) {
+			r_error = "the result conversion of " + body + " needs a function";
+			return false;
+		}
+		for (const auto *type : params) {
+			site.width += type->width;
+		}
+		r_fn = { &Runtime::task_start, keep(p_image, site) };
+		return true;
+	}
 	if (name == "signal.wait_raw") {
 		if (p_image.request_text(p_request) != "request signal.wait_raw(Signal) borrow [0] yields { waiting(Ticket[Answer[Variant]]) failed(Fault) fault }") {
 			r_error = "the run time's line for signal.wait_raw is another";
@@ -534,31 +564,6 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	// task.wait_signal.Class.signal(source) { waiting(Ticket[P]) failed(Fault) fault }
 	if (starts_with(name, "task.wait_signal.")) {
 		r_fn = { &Runtime::wait_signal, keep(p_image, WaitSite{ after("task.wait_signal.").second, nullptr }) };
-		return true;
-	}
-	// Admission checks enters against CoreK.Program.taskRequest.
-	if (starts_with(name, "task.start.")) {
-		const std::string body = name.substr(std::strlen("task.start."));
-		if (&p_image.owner(body) != &p_image) {
-			r_error = "a task body of another file is not implemented yet";
-			return false;
-		}
-		const exec::EntryRef entry = p_image.find(body);
-		const k::Contract *c = entry ? entry.info().contract : nullptr;
-		if (!c || !c->final || c->ctxs.size() != 1 || c->ctxs[0] != k::ExecCtx::RUN || r.params != c->inputs || r.params.empty() || !p_image.record(r.params.front()).is_context()) {
-			r_error = "it starts no task body of the program on its receiver";
-			return false;
-		}
-		const bool method = !r.enters || (body.size() >= 4 && body.compare(body.size() - 4, 4, ".run") == 0);
-		if (method && (r.params.size() < 2 || p_image.record(r.params[1]).kind != ValueKind::BINDING)) {
-			r_error = body + " has no receiver";
-			return false;
-		}
-		StartSite site{ entry, 0, method, 0, 1 };
-		for (k::TyId t : r.params) {
-			site.width += p_image.width(t);
-		}
-		r_fn = { &Runtime::task_start, keep(p_image, site) };
 		return true;
 	}
 	// task.detach(Task, C): C keeps the task in root(b) of the binding its
@@ -996,8 +1001,25 @@ void Runtime::drain(bool p_leaving) {
 			continue;
 		}
 		collect(task->id, task->outputs, task->outcome);
+		if (task->conversion) {
+			const library::Owned hold(*task->conversion, &task->converter);
+			if (task->outcome.status == exec::Outcome::DONE && task->outcome.exit == k::ExitKind::OK) {
+				const auto &entry = exec::function_of(task->converter).target.info();
+				const Ctx ctx = Ctx::running(*task);
+				std::vector<Slot> args(entry.params.front()->width);
+				ctx.write(*entry.params.front(), args.data());
+				args.insert(args.end(), task->outcome.values.begin(), task->outcome.values.end());
+				task->outputs = entry.outputs;
+				const Entered in(ctx);
+				task->outcome = exec::run_function(exec::this_thread(), task->converter, args.data());
+				if (task->outcome.exit == k::ExitKind::FAULT) {
+					report(task->outcome, task->entry);
+				}
+			}
+			task->conversion = nullptr;
+		}
 		if (task->task && PetExecTest::logging_tasks()) {
-			PetExecTest::record_task(task->entry + " " + outcome_text(task->task->image().find(task->entry).info(), task->outcome));
+			PetExecTest::record_task(task->entry + " " + outcome_text(task->outputs, task->outcome));
 		}
 		task->task.reset();
 		std::lock_guard<std::mutex> lock(mutex);
@@ -1080,6 +1102,10 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 		if (p_site.method && !PetInstance::live(task->receiver)) {
 			return nullptr;
 		}
+		if (p_site.conversion) {
+			task->conversion = p_site.conversion;
+			task->converter = p_args[p_site.width];
+		}
 		tasks.push_back(task);
 	}
 	exec::Outcome out;
@@ -1097,6 +1123,9 @@ uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot
 	const bool deep = p_thread.depth >= MAX_DEPTH;
 	TaskRecord *task = deep ? nullptr : get().start(site, p_thread, p_args);
 	if (!task) {
+		if (site.conversion) {
+			library::Owned::release(*site.conversion, const_cast<Slot *>(p_args + site.width));
+		}
 		size_t offset = site.width;
 		const auto &params = site.entry.info().params;
 		for (auto it = params.rbegin(); it != params.rend(); ++it) {
@@ -1106,10 +1135,10 @@ uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot
 			}
 		}
 		r_payload[0] = make_fault(deep ? "CallDepth" : "BindingTerminated");
-		return site.failed;
+		return 1;
 	}
 	r_payload[0] = Slot(uintptr_t(task));
-	return site.started;
+	return 0;
 }
 
 uint32_t Runtime::task_detach(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {

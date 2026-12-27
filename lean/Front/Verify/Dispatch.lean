@@ -24,10 +24,11 @@ namespace Front.Verify
 open Front.Check.Program
 open Types
 
-/-- The entries that `e` enters by a direct call. -/
-def enters (e : CoreK.Entry) : List String :=
+/-- The entries that `e` calls directly or starts as tasks. -/
+def enters (p : CoreK.Program) (e : CoreK.Entry) : List String :=
   e.blocks.toList.filterMap fun b => match b.edge with
     | .call (.op o) .. => some o.name
+    | .ask o .. => if o.name.startsWith "task.start." then (p.requests[o.ref.toNat]?).bind (·.enters) else none
     | _ => none
 
 /-- The entries that `e` enters, and the slots by which it enters one. -/
@@ -46,7 +47,7 @@ def early (p : CoreK.Program) (cls : String) (e : CoreK.Entry) : List String :=
   let step (seen : List CoreK.BlockId) : List CoreK.BlockId :=
     (seen ++ seen.flatMap fun i => (e.blocks[i.toNat]?.map next).getD []).eraseDups
   let reached := e.blocks.foldl (fun seen _ => step seen) [0]
-  enters { e with blocks := (reached.filterMap (e.blocks[·.toNat]?)).toArray }
+  enters p { e with blocks := (reached.filterMap (e.blocks[·.toNat]?)).toArray }
 
 /-- What the code of an entry gets to outside of itself: the storage of variables that it reads and that it writes, and the
 requests to the engine with their operands. -/
@@ -144,8 +145,9 @@ def Classes.answers (cs : Classes) (c : Class) (p : CoreK.Program) : Except Stri
         unless own.any fun e => (cs.nearest? e f.name).any (·.2.decl == g.decl) do
           throw s!"{key} of {cls} is {entry}, and {runs} answers for it"
         let some e := p.entries.find? (·.name == entry) | throw s!"{key} of {cls} is {entry}, which has no code"
-        let calls := enters e
-        unless !calls.isEmpty && calls.all (· == runs) do throw s!"{entry} calls {calls}, and {runs} answers for {key} of {cls}"
+        let calls := enters p e
+        let target := if g.async && g.ret != f.ret then CoreK.taskBodyName runs (g.kind != .static) else runs
+        unless !calls.isEmpty && calls.all (· == target) do throw s!"{entry} calls {calls}, and {runs} answers for {key} of {cls}"
         -- The object only chooses a static function. Its use is what sets up the class that declares it (§5.2.1).
         if g.kind == .static && !(early p (text k .self) e).isEmpty then
           throw s!"{entry} calls {runs} before {text k .self} is set up"

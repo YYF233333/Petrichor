@@ -1619,23 +1619,32 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
     (if p.owns t then p.kindOf a == .ref t else a == t))
   return make params (p.ownPos params) #[]
 
-def Program.taskRequest (p : Program) (c : Contract) (task : TyId) : Option Request := do
+def taskBodyName (name : String) (self : Bool) : String :=
+  name ++ (if self then ".run" else ".run_static")
+
+def Program.taskRequest (p : Program) (c : Contract) (task : TyId) (convert : Option TyId := none) : Option Request := do
   let some (.named "Task" #[r]) := p.types[task.toNat]? | none
   let outputs := if p.types[r.toNat]? == some (.tuple #[]) then #[] else #[r]
+  if let some f := convert then
+    let some (.func params 0 none result) := p.types[f.toNat]? | none
+    guard (params.size == 1 && params == c.outputs && outputs == #[result])
+  else guard (c.outputs == outputs)
   guard (c.final && !c.slot && c.ctxs == [.run] && c.inputs[0]?.any (p.kindOf · == .ctx))
-  guard (c.typeParams.isEmpty && c.pres.isEmpty && c.outputs == outputs)
+  guard (c.typeParams.isEmpty && c.pres.isEmpty && c.delta == some true)
   guard (c.name.endsWith ".run_static" || (c.name.endsWith ".run" && (p.receiver c).isSome))
   let fault := p.tyIdOf (.named "Fault" #[])
   guard (fault != noRef)
-  return { name := "task.start." ++ c.name, enters := some c.name, params := c.inputs
-           take := p.ownPos c.inputs, borrows := #[], yields := true
+  let targs := convert.toList.toArray
+  let params := c.inputs ++ targs
+  return { name := "task.start." ++ c.name, enters := some c.name, params, targs
+           take := p.ownPos params, borrows := #[], yields := true
            replies := #[{ tag := "started", payload := #[task] }, { tag := "failed", kind := .fault, payload := #[fault] }] }
 
 def Program.wrapsEntry (p : Program) (r : Request) (entry : String) : Bool :=
   ((p.contractOf entry).bind fun c => do
     if c.final then
       let t ← r.replies[0]?.bind (·.payload[0]?)
-      return ← p.taskRequest c t
+      return ← p.taskRequest c t r.targs[0]?
     let #[{ payload := #[f], .. }] := r.replies | none
     p.functionRequest r.name c f) == some r
 

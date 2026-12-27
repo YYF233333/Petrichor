@@ -48,6 +48,14 @@ def parameters (f : Func) (vars : List Var) (env : Locals) (rest : Locals → M 
   let env := xs.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
   return .let_ xs (.case (.atom all) arms) (← rest env)
 
+def launch (fn : FuncUse) (handle : Ty) (ctx : CoreE.EVar) (args : List CoreE.Expr)
+    (convert : Option (CoreK.TyId × UInt32) := none) : M CoreE.Expr := do
+  let body := (← contractOf (.task fn)).2
+  let t ← coreType handle
+  let some row := (← get).sigma.taskRequest body t (convert.map (·.1)) | stop "the task does not match its entry"
+  let after := convert.toList.map fun (_, i) => CoreE.Expr.op (.ask i) [] .none
+  return .op (.ask (← addRequest row)) (.atom (.var ctx) :: args ++ after) .none
+
 def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.decl f.decl, .name 0⟩ do
   let some { vars, code := .block result body, .. } ← bodyOf f.decl .func | stop s!"{f.name} has no body"
   unless result == f.ret && f.params.length ≤ vars.length do stop s!"the body of {f.name} is for another function"
@@ -57,14 +65,10 @@ def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.d
   let caller := Callee.func f.declared
   unless f.async do return [← entry cls caller names run]
   if (← read).checked.classes.values.contains cls then stop "an async struct method is not supported yet"
-  let body := Callee.task f.declared
-  let task ← entry cls body names run
+  let task ← entry cls (.task f.declared) names run
   let start ← entry cls caller names fun env => do
-    let k := (← contractOf body).2
-    let handle ← coreType f.gives
-    let some row := (← get).sigma.taskRequest k handle | stop "the task does not match its entry"
-    let inputs := env.ctx :: env.self.toList
-    return .op (.ask (← addRequest row)) (inputs.map (CoreE.Expr.atom ∘ CoreK.Atom.var) ++ (← env.exprs (List.range names.length))) .none
+    let args := env.self.toList.map (CoreE.Expr.atom ∘ CoreK.Atom.var) ++ (← env.exprs (List.range names.length))
+    launch f.declared f.gives env.ctx args
   return [task, start]
 
 /-- The accessors of the variable `m` (§2.2 point 4). One that is written out with it has its own code. That of `get = g` or
@@ -96,8 +100,17 @@ defaults.
 
 A static function always has such an entry, as it takes no object: that has done its part once the function is chosen. The
 class that declares the function is set up before (§5.2.1). -/
-def adapter (cls : DeclId) (asked runs : FuncUse) (adapt : Option Adapt) : M CoreE.EEntry := do
-  if runs.sig.async && (adapt.bind (·.result)).isSome then stop "adapting the result of an async function is not supported yet"
+def adapter (cls : DeclId) (asked runs : FuncUse) (adapt : Option Adapt) : M (List CoreE.EEntry) := do
+  let result := adapt.bind (·.result)
+  let (extra, convert) ← match runs.sig.async, result with
+    | true, some o => do
+      let callee := Callee.completion cls asked runs
+      let body ← entry cls callee ["result"] fun env => do
+        adapted env.ctx (some o) { code := .atom (← env.atom 0) }
+      let t := Ty.mkFunc false [runs.sig.ret] [] none asked.sig.ret
+      let make ← makeFunction "static" (← contractOf callee).2 t
+      pure ([body], some (← coreType t, make))
+    | _, _ => pure ([], none)
   let types := asked.sig.params
   let least := asked.sig.req.length
   let params := (adapt.map (·.params)).getD []
@@ -105,7 +118,7 @@ def adapter (cls : DeclId) (asked runs : FuncUse) (adapt : Option Adapt) : M Cor
   let more ← argsOf runs.sig
   let together ← argsOf asked.sig
   let names := if together.isSome then ["args"] else (List.range types.length).map fun i => s!"a{i}"
-  entry cls (.impl cls (.call asked)) names fun env => do
+  let wrapper ← entry cls (.impl cls (.call asked)) names fun env => do
     let to (j : Nat) (xs : List CoreE.EVar) : M (List CoreE.Expr) :=
       ((params.take j).zip xs).mapM fun (o, x) => adapted env.ctx o { code := .atom (.var x) }
     let args : List CoreE.Expr ← match adapt, together, more with
@@ -124,16 +137,20 @@ def adapter (cls : DeclId) (asked runs : FuncUse) (adapt : Option Adapt) : M Cor
     let (args, k) ← named (args.map ({ code := · }))
     let owner ← ownerOf runs.decl
     let args := args.map CoreE.Expr.atom
+    let call (args : List CoreE.Expr) := if convert.isSome then launch runs asked.sig.gives env.ctx args convert
+      else enter env.toScope (.func runs) args
     let run ← if (← itemFor runs.decl).static then
-        pure (CoreE.Expr.seq (← ready env.toScope owner) (← enter env.toScope (.func runs) args))
+        pure (CoreE.Expr.seq (← ready env.toScope owner) (← call args))
       else do
         let (on, view) ← received env.toScope owner (← env.toScope.object)
-        pure (view (← enter env.toScope (.func runs) (on :: args)))
-    match adapt.bind (·.result) with
+        pure (view (← call (on :: args)))
+    if runs.sig.async then return k run
+    match result with
     | none => return k run
     | some o => do
       let r ← fresh "r"
       return k (.let_ [r] run (← adapted env.ctx (some o) { code := .atom (.var r) }))
+  return wrapper :: extra
 where
   varsOf (es : List CoreE.Expr) : List CoreE.EVar := es.filterMap fun | .atom (.var x) => some x | _ => none
 
@@ -333,7 +350,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   let objects ← if c.isAbstract then pure [] else pure [← attach c, ← new c]
   let functionsOfHost ← (c.funcs.filter (·.hosted)).mapM (hostedFunction c.decl)
   let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
-  return functions.flatten ++ methods.flatten.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
+  return functions.flatten ++ methods.flatten.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters.flatten ++ properties ++ objects ++ functionsOfHost ++ members.flatten
 
 /-- The entries of the file, on the tables that are there. Calls name contracts (`called`). -/
 def file : M (Array CoreE.EEntry) := do
