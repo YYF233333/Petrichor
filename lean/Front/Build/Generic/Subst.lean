@@ -217,7 +217,7 @@ def body (b : Body) : Body :=
     | .value e => .value (exp cs σ e)
     | .block t ss => .block (Ty.subst σ t) (stms cs σ ss)
   let closures := b.closures.map fun k =>
-    ({ head := head cs σ k.head, vars := vars σ k.vars, body := stms cs σ k.body } : Closure)
+    ({ head := head cs σ k.head, vars := vars σ k.vars, bodies := k.bodies.map (stms cs σ) } : Closure)
   { b with vars := vars σ b.vars, code, closures }
 
 end

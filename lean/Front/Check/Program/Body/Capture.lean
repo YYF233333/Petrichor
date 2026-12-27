@@ -70,27 +70,29 @@ def forwardEntries (c : Cx) (cls : DeclId) (name : CodeName) (forwards : List (U
   let typeArgs : List Ty := (← paramsAt decl).map .param
   forwards.zipIdx.mapM fun ((n, forward), i) => do
     let at_ := c.at_ n
-    let entry (kept ps : List Ty) (type : View) (host : Option (NameId × NameId)) (run : Exp) : UInt32 × Closure :=
+    let entry (kept ps : List Ty) (type : View) (host : Option (NameId × NameId)) (runs : List Exp) : UInt32 × Closure :=
       let captures := kept.zipIdx.map fun (t, x) => Capture.mk (some x) t
       let params := List.range' kept.length ps.length
       let head : ClosureHead := { cls, decl, typeArgs, name := .bind name i, captures, params, type, host }
       let vars := (kept ++ ps).zipIdx.map fun (t, x) => Var.mk s!"a{x}" t
-      let body : List Stm := if run.type == .void then [.run run] else [.return_ (some run)]
-      (n, { head, vars, body })
+      let bodies : List (List Stm) := runs.map fun run => if run.type == .void then [.run run] else [.return_ (some run)]
+      (n, { head, vars, bodies })
     match forward with
     | .method type k m call =>
       let run := Exp.op at_ call (call.wants.zipIdx.map fun (t, x) => .var x t)
-      return entry (call.wants.take 1) (call.wants.drop 1) type (some (k, m)) run
+      return entry (call.wants.take 1) (call.wants.drop 1) type (some (k, m)) [run]
     | .bind plan =>
-      let missing := Judge.refuse (.internal "binding a function with optional or variadic parameters") at_
-      let .func async ps [] none ret := plan.type.ty | missing
-      let .func _ all [] none _ := plan.fn | missing
+      let missing := Judge.refuse (.internal "binding a function with variadic parameters") at_
+      let .func async req opt none ret := plan.fn | missing
+      let .func _ own left none _ := plan.type.ty | missing
       let r := callResult async ret
-      let [how] := plan.lands | missing
       let kept := plan.fn :: plan.kept
-      let given := ps.zipIdx.map fun (t, x) => Exp.var (kept.length + x) t
-      let tail := how.zipIdx.map fun (h, x) => Exp.op at_ { form := h.form } [.var (x + 1) h.source]
-      let call : Form (plan.fn :: all) r := .row (Builtin.callValue plan.fn all r) (Builtin.Host.operands [] _)
-      return entry kept ps plan.type none (.op at_ { form := call } (.var 0 plan.fn :: given ++ tail))
+      let runs := plan.lands.zipIdx.map fun (how, j) =>
+        let given := ((own ++ left).take (own.length + j)).zipIdx.map fun (t, x) => Exp.var (kept.length + x) t
+        let tail := how.zipIdx.map fun (h, x) => Exp.op at_ { form := h.form } [.var (x + 1) h.source]
+        let ps := (req ++ opt).take (given.length + tail.length)
+        let call : Form (plan.fn :: ps) r := .row (Builtin.callValue plan.fn ps r) (Builtin.Host.operands [] _)
+        Exp.op at_ { form := call } (.var 0 plan.fn :: given ++ tail)
+      return entry kept (own ++ left) plan.type none runs
 
 end Front.Check.Program.Selected

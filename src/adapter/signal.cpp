@@ -152,7 +152,7 @@ public:
 	bool is_valid() const override { return live(function); }
 	int get_argument_count(bool &r_is_valid) const override {
 		r_is_valid = is_valid();
-		return payload ? 0 : int(signature.args.size() - 1);
+		return payload ? 0 : int(Runtime::taken(signature).most);
 	}
 	void call(const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) const override {
 		// Reentry may remove the last copy of this callable.
@@ -421,13 +421,18 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 	if ((returns || name == "func.to_delivery") && p_types.size() == 1 && p_types[0]->kind == exec::ValueKind::FUNC) {
 		const TypeRecord &signature = *p_types[0];
 		const std::string &f = signature.text;
-		for (size_t i = 0; i < signature.args.size(); ++i) {
-			const auto *t = signature.args[i];
-			const bool crosses = i + 1 < signature.args.size() || (returns && t && t->text != "()");
-			if (!t || (crosses && !find_crossing(*t))) {
-				r_error = "calling " + f + " from the host is not supported yet";
-				return false;
+		bool crosses = std::all_of(signature.args.begin(), signature.args.end(), [](const TypeRecord *p_type) { return p_type != nullptr; });
+		if (crosses) {
+			const Taken inputs = Runtime::taken(signature);
+			for (size_t i = 0; crosses && i < inputs.most; i++) {
+				crosses = find_crossing(inputs.type(i)) != nullptr;
 			}
+			const TypeRecord &result = *signature.args.back();
+			crosses = crosses && (!returns || result.text == "()" || find_crossing(result));
+		}
+		if (!crosses) {
+			r_error = "calling " + f + " from the host is not supported yet";
+			return false;
 		}
 		if (line == "request " + name + "[" + f + "](" + f + ") take [0] { done(Callable) }") {
 			r_fn = { returns ? &to_callable<true> : &to_callable<false>, const_cast<TypeRecord *>(&signature) };

@@ -150,6 +150,8 @@ struct Taken {
 	size_t before = 0; // How many parameters stand before them.
 	const exec::TypeRecord *together = nullptr; // Args[G], with a case for each number of them, or null.
 	const exec::TypeRecord *signature = nullptr; // The function signature granted to a callable.
+
+	void join(const exec::TypeRecord *p_all);
 };
 
 class Runtime final : public exec::Host {
@@ -175,6 +177,7 @@ public:
 	// ready), whose form the loader has checked. Without `p_on_object` it is one that takes no
 	// owner: C.class.new (PetScript::maker).
 	static Taken taken(exec::EntryRef p_entry, bool p_on_object = true);
+	static Taken taken(const exec::TypeRecord &p_signature);
 	// The host enters an entry that takes the context sync: an independent
 	// sync(i) (spec §5.3.1). Its parameters are the Ctx, `p_self` unless that is null, and the
 	// arguments. Where their number or one of them is wrong, `r_error` says so, nothing

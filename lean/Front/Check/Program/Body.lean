@@ -402,7 +402,7 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
     let ((ss, _), vs) ← (⟨fun v s => make.run v { s with locals := scope.locals }⟩ : Judge St _)
     let .func _ _ _ _ result := h.type | lost c n
     unless Code.holds (.block result.ty ss) do lost c n
-    return ({ head := h, vars := vs.toList, body := ss } : Closure)
+    return ({ head := h, vars := vs.toList, bodies := [ss] } : Closure)
   return (main, vars, closures ++ bound.map (·.2))
 
 /-- The check has found no error in the body, and yet there is no code, for the reason `r`. What `ds` says then is

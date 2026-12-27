@@ -418,6 +418,10 @@ def isKey (external : Externals) : Ty → Bool
   | .builtin b => b.elem?.isNone
   | t => isItem external t
 
+/-- `Args[G]`: `Aj` holds the first `j` arguments, of which `least` have to be given (§8.2.1). -/
+def argsNode (least : Nat) (ts : List CoreK.TyId) : CoreK.TyNode :=
+  .sum (((List.range (ts.length + 1)).drop least).map fun j => (s!"A{j}", ((ts.take j).map ("", ·)).toArray)).toArray .value
+
 /-- The type as Core-E has it, and the types that it is made of. -/
 def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
   | 0, _ => stop "a type is made of too many others"
@@ -425,9 +429,11 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     let leaf (name : String) : M (CoreK.TyId × List CoreK.TyId) := do
       let t ← type (.named name #[])
       return (t, [t])
+    -- `()` stands for `void` in a type.
+    let part (p : Ty) : M (CoreK.TyId × List CoreK.TyId) := do
+      if p = .void then return (← type (.tuple #[]), []) else typeWith fuel p
     let made (parts : List Ty) (node : Array CoreK.TyId → CoreK.TyNode) : M (CoreK.TyId × List CoreK.TyId) := do
-      -- `()` stands for `void` in a type.
-      let ps ← parts.mapM fun p => if p = .void then return (← type (.tuple #[]), []) else typeWith fuel p
+      let ps ← parts.mapM part
       let t ← type (node (ps.map (·.1)).toArray)
       return (t, t :: ps.flatMap (·.2))
     match t with
@@ -487,12 +493,14 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .record names parts => do
       let fields := names.map (← read).externals.text
       made parts fun ts => .record (fields.toArray.zip ts)
-    | .func async ps [] none ret => do
-      let r := callResult async ret
-      let (res, values) ← if r == .void then pure (← type (.tuple #[]), []) else typeWith fuel r
-      let (t, args) ← made ps (fun args => .func args 0 none res)
-      return (t, args ++ values)
-    | .func .. => stop "function values with optional or variadic signatures are not supported yet"
+    | .func async req opt none ret => do
+      let (res, values) ← part (callResult async ret)
+      let ps ← (req ++ opt).mapM part
+      let ts := ps.map (·.1)
+      let args ← if opt.isEmpty then pure ts else pure [← type (argsNode req.length ts)]
+      let t ← type (.func args.toArray 0 none res)
+      return (t, t :: args ++ ps.flatMap (·.2) ++ values)
+    | .func .. => stop "function values with variadic signatures are not supported yet"
     | .result a e => do
       declare "Result"
       made [a, e] (.named "Result")
@@ -519,6 +527,18 @@ def coreType (t : Ty) : M CoreK.TyId := do
       modify fun s => { s with settled := s.settled.insert p }
       if (← get).sigma.owns p then letsGo p
   return t
+
+/-- What an entry of the signature takes together, if a call can leave arguments out. -/
+def argsOf (s : FuncSig) : M (Option CoreK.TyId) := do
+  if s.opt.isEmpty then return none
+  let t ← type (argsNode s.req.length (← s.params.mapM coreType))
+  if (← get).sigma.owns t then letsGo t
+  return some t
+
+def inputsOf (s : FuncSig) : M (List CoreK.TyId) := do
+  match ← argsOf s with
+  | some t => return [t]
+  | none => s.params.mapM coreType
 
 /-- As what an entry or an operation gives: `void` is nothing. -/
 def coreResult (t : Ty) : M (List CoreK.TyId) := if t = .void then return [] else return [← coreType t]

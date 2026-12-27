@@ -174,7 +174,7 @@ end
 
 private def needsOfBody (b : Body) : List Need :=
   classesInAll (b.vars.map (·.type)) ++ (match b.code with | .value e => needsOf cs e | .block _ ss => needsOfStms cs ss) ++
-    b.closures.flatMap fun k => classesInAll (k.vars.map (·.type)) ++ needsOfStms cs k.body
+    b.closures.flatMap fun k => classesInAll (k.vars.map (·.type)) ++ k.bodies.flatMap (needsOfStms cs)
 
 /-- What those of the functions take and give that come with their class or struct. -/
 private def signatures (fs : List Func) : List Ty := (fs.filter fun f => !isGeneric cs f).flatMap fun f => f.ret :: f.params

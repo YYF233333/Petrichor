@@ -112,6 +112,23 @@ public:
 		return p.insts.empty() || fail(LoadError::UNSUPPORTED, "the program has calls at type arguments");
 	}
 
+	// So that a sum without a name is always the Args[G] of a function (together). A borrow has the
+	// record of what it borrows.
+	bool functions_known() {
+		const auto lent = [&](TyId t) {
+			const TyNode::Borrow *b = p.types[t].if_is<TyNode::Borrow>();
+			const TyNode::Sum *sum = b ? p.types[b->a].if_is<TyNode::Sum>() : nullptr;
+			return sum && sum->role == SumRole::VALUE;
+		};
+		for (TyId t = 0; t < p.types.size(); t++) {
+			const TyNode::Func *f = p.types[t].if_is<TyNode::Func>();
+			if (f && (!takes_arguments(image, f->params, 0) || std::any_of(f->params.begin(), f->params.end(), lent))) {
+				return fail(LoadError::UNSUPPORTED, image.type_text(t) + " takes its arguments neither one by one nor together, with a case A<j> for each number j of them");
+			}
+		}
+		return true;
+	}
+
 	// A row's name and type arguments, which together are its key.
 	std::string row_key(Str p_name, const std::vector<TyId> &p_types) const {
 		std::string key = s(p_name);
@@ -1529,6 +1546,8 @@ public:
 		if (contract->inputs.empty() || !image.record(contract->inputs[0]).is_context()) {
 			return fail(LoadError::MALFORMED, line + ": the function takes its context first");
 		}
+		const TypeRecord &signature = image.record(r.replies[0].payload[0]);
+		site.optional = together(signature) ? &signature : nullptr;
 		std::vector<uint32_t> widths{ image.width(contract->inputs[0]) };
 		std::vector<const TypeRecord *> &bound = site.bound;
 		for (TyId t : r.params) {
@@ -1593,6 +1612,7 @@ public:
 		}
 		emit({ OP_CALLV, l.offset[fn], 0, 0, 0, step_site(c.loc), uint32_t(c.args.size()) });
 		code.insert(code.end(), ops.begin(), ops.end());
+		code.push_back(l.type[fn]);
 		for (ExitKind kind : { ExitKind::OK, ExitKind::FAULT, ExitKind::STOP }) {
 			const Arm *a = find_arm(c.arms, exit_tag(kind));
 			if (!a && kind != ExitKind::STOP) {
@@ -1631,7 +1651,7 @@ public:
 
 	bool layout() override {
 		std::string foreign;
-		if (!sigma_known()) {
+		if (!sigma_known() || !functions_known()) {
 			return false;
 		}
 		if (!host.check_sigma(image, foreign)) {

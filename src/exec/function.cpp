@@ -2,6 +2,7 @@
 
 #include "exec/domain.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace petrichor::exec {
@@ -103,7 +104,45 @@ const BindingRef *receiver_of(Slot p_function) {
 	return f->site->kind == FunctionSite::METHOD ? reinterpret_cast<const BindingRef *>(f->bound.data()) : nullptr;
 }
 
-Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args) {
+bool takes_arguments(const Image &p_image, const std::vector<k::TyId> &p_inputs, size_t p_from) {
+	const k::TyNode::Sum *all = nullptr;
+	for (size_t i = p_from; i < p_inputs.size(); i++) {
+		if (const auto *sum = p_image.program().types[p_inputs[i]].if_is<k::TyNode::Sum>(); sum && sum->role == k::SumRole::VALUE) {
+			all = sum;
+		}
+	}
+	if (!all) {
+		return true;
+	}
+	if (p_inputs.size() != p_from + 1 || all->arms.size() < 2 || all->arms.back().second.size() + 1 < all->arms.size()) {
+		return false;
+	}
+	const auto &longest = all->arms.back().second;
+	size_t count = longest.size() + 1 - all->arms.size();
+	return std::all_of(all->arms.begin(), all->arms.end(), [&](const auto &p_arm) {
+		const auto &[tag, given] = p_arm;
+		const size_t n = count++;
+		return given.size() == n && p_image.str(tag) == "A" + std::to_string(n) && std::equal(given.begin(), given.end(), longest.begin(), [](const auto &a, const auto &b) { return a.second == b.second; });
+	});
+}
+
+const TypeRecord *together(const TypeRecord &p_signature) {
+	const TypeRecord *all = p_signature.args.size() == 2 ? p_signature.args.front() : nullptr;
+	return all && all->kind == ValueKind::SUM && all->role == k::SumRole::VALUE && all->name.empty() ? all : nullptr;
+}
+
+void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args, Slot *r_args) {
+	const TypeRecord *some = together(p_as), &all = *together(p_own);
+	const size_t count = some ? some->case_of(p_args).parts.size() : p_as.args.size() - 1;
+	const Case &to = all.cases[count - all.cases.front().parts.size()];
+	all.mark(to, r_args);
+	for (const Part &part : to.parts) {
+		std::copy_n(p_args, part.width, r_args + part.offset);
+		p_args += part.width;
+	}
+}
+
+Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args, const TypeRecord *p_as) {
 	const Function &f = function_of(p_function);
 	const std::shared_ptr<const Image> image = f.target.image->hold();
 	const EntryInfo &entry = f.target.info();
@@ -111,6 +150,12 @@ Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args) {
 	std::vector<Slot> args(p_args, p_args + context);
 	args.insert(args.end(), f.bound.begin(), f.bound.end());
 	const Slot *given = p_args + context;
+	if (const TypeRecord *own = f.site->optional; own && p_as && p_as != own) {
+		const size_t at = args.size();
+		args.resize(at + together(*own)->width);
+		regroup(*p_as, *own, given, args.data() + at);
+		return run_sync(p_thread, *image, f.target.entry, args.data());
+	}
 	for (size_t i = 1 + f.site->bound.size(); i < entry.param_widths.size(); i++) {
 		args.insert(args.end(), given, given + entry.param_widths[i]);
 		given += entry.param_widths[i];

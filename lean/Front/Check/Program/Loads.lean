@@ -79,7 +79,7 @@ end
 
 def body (b : BodyResult) : Requests :=
   let own := match b.code with | .value e => exp e | .block _ ss => stms ss
-  own ++ b.closures.flatMap (stms ·.body)
+  own ++ b.closures.flatMap (·.bodies.flatMap stms)
 
 def file : Scene.Target → Option UInt32
   | .script d => some d.file

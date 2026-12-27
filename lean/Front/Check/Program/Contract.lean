@@ -279,7 +279,8 @@ inductive Code where
 structure Closure where
   head : ClosureHead
   vars : List Var
-  body : List Stm
+  /-- One for each number of arguments that a call can give, the least first. -/
+  bodies : List (List Stm)
 
 structure Body where
   id   : BodyId
