@@ -57,14 +57,24 @@ struct Ctx {
 };
 
 // A handle points here. Its count is independent of task ownership (§5.3.1).
-struct TaskRecord : std::enable_shared_from_this<TaskRecord> {
+struct TaskRecord {
 	std::unique_ptr<exec::Task> task;
 	const std::thread::id thread = std::this_thread::get_id();
 	std::string entry;
 	Ctx owner; // A sync entry or a parent task, until detached to root.
 	uint64_t root = 0;
 	uint64_t receiver = 0;
-	size_t handles = 1;
+	std::vector<const exec::TypeRecord *> outputs;
+	std::atomic<size_t> references{ 0 };
+	TaskRecord *retain() {
+		++references;
+		return this;
+	}
+	void release() {
+		if (!--references) {
+			delete this;
+		}
+	}
 
 	// Only the owner runs the frame. Seal under Runtime::mutex, read plan
 	// from the running frame without the lock (§8.2.3).
@@ -88,6 +98,29 @@ struct TaskRecord : std::enable_shared_from_this<TaskRecord> {
 			plan = p_reason;
 		}
 	}
+};
+
+class TaskRef {
+	TaskRecord *value;
+
+public:
+	explicit TaskRef(TaskRecord *p_task) :
+			value(p_task ? p_task->retain() : nullptr) {}
+	TaskRef() : value(nullptr) {}
+	TaskRef(const TaskRef &p_from) : TaskRef(p_from.value) {}
+	TaskRef &operator=(TaskRef p_from) {
+		std::swap(value, p_from.value);
+		return *this;
+	}
+	~TaskRef() {
+		if (value) {
+			value->release();
+		}
+	}
+	TaskRecord *get() const { return value; }
+	TaskRecord *operator->() const { return value; }
+	TaskRecord &operator*() const { return *value; }
+	explicit operator bool() const { return value; }
 };
 
 // The arguments that the host can give to an entry, behind the Ctx and the owner, if it takes one.
@@ -150,7 +183,6 @@ public:
 	void close_root(uint64_t p_binding);
 	// At a safe handoff on this thread, also before it leaves the language.
 	void drain(bool p_leaving = false);
-	void release(TaskRecord *p_task);
 
 	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count, const library::Lent *p_payload = nullptr);
 	bool ticket_live(uint64_t p_ticket);
@@ -191,12 +223,13 @@ private:
 		}
 	};
 	struct Wait {
-		std::shared_ptr<TaskRecord> task;
+		TaskRef task;
 		uint64_t source;
 		uint64_t binding;
 		uint64_t ticket;
 		godot::StringName signal;
 		godot::Callable callable;
+		TaskRef target;
 		void disconnect() const;
 	};
 
@@ -204,16 +237,16 @@ private:
 	std::map<const exec::TypeRecord *, godot::Dictionary> enum_tables;
 	uint64_t next_ticket = 1;
 	std::map<uint64_t, Wait> waits;
-	std::vector<std::shared_ptr<TaskRecord>> tasks; // In adoption order.
+	std::vector<TaskRef> tasks; // In adoption order.
 
 	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args);
-	void settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_outcome);
+	void answer(const TaskRef &p_task, std::vector<exec::Slot> p_value, exec::Slot p_fault);
+	void settle(const TaskRef &p_task, exec::Outcome p_outcome);
 	void finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_outcome);
 	uint64_t open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload);
 	// Under mutex. No call to a script, no destruction of values.
 	void seal();
-	std::shared_ptr<TaskRecord> first();
-	std::shared_ptr<TaskRecord> forget(TaskRecord *p_task);
+	TaskRef first();
 	void report(const exec::Outcome &p_outcome, const std::string &p_entry);
 	void say(exec::Slot p_fault, const exec::Place *p_place, const std::string &p_entry, const std::string &p_what);
 
@@ -221,6 +254,7 @@ private:
 	static uint32_t fail_with(exec::Thread &p_thread, void *p_kind, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t object_new(exec::Thread &p_thread, void *p_class, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t wait_signal(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t task_wait(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_start(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_detach(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_cancel(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
