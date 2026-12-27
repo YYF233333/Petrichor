@@ -62,7 +62,7 @@ FORMAT = [*PY, "src/exec/format_gen.py"]
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
     [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]],
-     ["grey", [*PY, "skills/grey.py", "check"]]],
+     ["grey", [*PY, "-B", "tools/check_context.py"]], ["tools", [*PY, "-B", "-m", "unittest", "discover", "-s", "tests/tools", "-v"]]],
     # corek-trace is no default target, and SCons builds it only where it has no cached fixtures.
     [["lake", ["lake", "build"]]],
     [["corek-trace", ["lake", "build", "corek-trace"]]],
@@ -71,7 +71,8 @@ STAGES = [
      *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
      *([f"coree-{name}", [*PY, f"tests/core-e/{name}.py"]] for name in ("coverage", "alive")),
      ["scons", ["scons", "library", "case_reports", "compiler_tests"]]],
-    [["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
+    [["generated", [*PY, "tests/core-e/generated.py", "thirdparty/godot-cpp/gdextension/extension_api-4-8.json", "build"]],
+     ["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
     [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]], ["front-check", ["lean:front-check", "../build/front-facts"]]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],

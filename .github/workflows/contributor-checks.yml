@@ -1,0 +1,23 @@
+name: Contributor checks
+
+on:
+  push:
+    branches: [dev, main, rebuild-0.6, rebuild-0.6-spec]
+  pull_request:
+    branches: [dev, main, rebuild-0.6, rebuild-0.6-spec]
+
+permissions:
+  contents: read
+
+jobs:
+  workflow:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -B tools/check_context.py --staged
+      - run: python -B -m unittest discover -s tests/tools -v

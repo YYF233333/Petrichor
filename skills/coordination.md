@@ -1,11 +1,44 @@
-# Briefs and acceptance
+# 主控
 
-- Work on the current release's gating list first (`docs/architecture.md` §5, `BACKLOG.md`). When its acceptance measure stops moving, report that fact. Leave the step open and milestone proposals to the owner.
-- Each minor release includes a simplification pass (guided by Mode C of `skills/review.md` and `BACKLOG.md`'s First) that unifies split concepts and removes debt without adding features.
-- Brief another agent as a peer. Give the goal, constraints and concrete referents missing from the tree. Distinguish the problem from any proposed solution. Omit coaching, behavioral rules and personal opinions. Give the implementer the agreed design and its limits. For a language rule change, dispatch the implementation after the agreed spec change is committed.
-- Checking a known claim and looking for what you missed need different briefs. The opening of [Review and triage](review.md) says what each one gives the reader and what it holds back.
-- Brief the author of a statement of the spec by [Statements of the spec](statements.md): what they may read, a checkout without the checker, and that known defects are kept from them.
-- In a code review brief, name the mode in `skills/review.md`: A for behavior, B for one property across many entry points, C for structure. Upstream scans follow `skills/watch.md`, and session reviews `skills/supervise.md`.
-- Read the report and branch diff. Check code and text from other models against the project instructions as well as for correctness. Handle findings by [分诊](review.md#分诊), which also says when an independent check is needed and who may do it. Have the implementer fix them on the branch.
-- Ask of every reported run what it tests independently and what it cannot notice ([Tests](implementation.md#tests)), and pass both on to the owner with the number.
-- Check the applicable CI runs before accepting the result. Distinguish a skipped workflow from a pass. Name any checks still pending.
+先核对维护者要拿到的结果、当前分支与原始输入。优先处理当前版本的交付缺口（[路线图](../docs/architecture.md) §5 和 [待办](../BACKLOG.md)）。每个小版本留一次结构收敛。若交付指标停滞，给出停在哪里和仍缺什么。不要用通过的样例数替代目标。
+
+## 选入口
+
+- 一人能完成的短任务，直接给目标、范围、原件和交付条件。只做测量时源码只读。
+- 并行编译器工作，每组沿一份输入贯通一个业务目标。默认两组开发，一组[集成](pair/integration.md)持续联跑已提交的结果，另有人独立[查缺口](pair/gaps.md)。并发受可用的检出、独占构建目录、内存和磁盘限制。共用语义或接口先由一组决定并提交，依赖方从该版本开始。
+- 核实已知发现给原判断和复现。找遗漏时另开无历史的会话，按[审查方式](review.md)给版本、原件和目标，初读后再交换意见。独立撰写规范、用例或审查形式化须先按[可读范围](statements.md)隔离材料。结对人不能再充当该项独立初读者。
+
+## 派一组或多组
+
+获准后为每组准备干净的分支和工作树。在被忽略的 `build/` 下写本次计划，例如 `build/round.json`。`base` 用实际起点，示例的工作树需事先就绪。输入和写入范围是仓库相对路径。`slot` 是执行机上独占的可写构建目录标识，别名要先归一。同一次计划外的占用需另查。
+
+```json
+{
+  "base": "HEAD",
+  "tasks": {
+    "load": {
+      "worktree": "build/load",
+      "slot": "linux-load",
+      "goal": "列出实际装入的脚本和未装入的脚本",
+      "inputs": ["tests/editor/run.py", "tests/editor/load.gd"],
+      "write": ["tests/editor"],
+      "done": "能区分只编译成功、实际装入和提前退出。保留原输出。",
+      "checks": ["project-load"]
+    }
+  }
+}
+```
+
+- 有时限时在顶层写带时区的 `deadline`，如 `2030-01-01T18:00:00+09:00`。`reserve_minutes` 默认 20，短任务相应缩短。主控设置收口及停工定时器，等事件或回报。到点交当前结果。
+- `design` 只给主写，放已定实现方案。`goal`、`inputs` 和 `done` 也给独立记录员，只放目标、原件和可观察结果。`checks` 只列本次应成功的 `check_all` 步骤。手动验证用 `done` 写明运行入口和判据。集成组写 `"integration": true, "write": []`，后续逐次指定待验证的合成版本。
+- `python tools/dispatch.py prepare build/round.json --check` 预演。去掉 `--check` 在同处生成 `round.briefs/`，所列后置检查会带上同次运行所需的 Lake 和 SCons 步骤。保留输出的种子，`--seed N` 可重现角色抽签。工具只准备简报，不启动程序、授权或改工作树。中途调整范围用新文件重列同批所有组，加 `--update build/round.briefs`。保留原基线、工作树和角色，通知原组停用旧简报。
+
+每组随机交换 Codex 与 Claude Code 的[主写](pair/writer.md)和[复核](pair/reviewer.md)角色，Codex 兼任唯一[执行者](pair/operator.md)。从对应工作树开两个新上下文，分别把 `组名/writer.md` 和 `组名/reviewer.md` 的**正文**作为首条任务。用主控的消息通道或 CLI 标准输入。接不到主仓私有文件的检出只补本机所需的运行入口。另开独立上下文，只给 `gaps.md` 和允许看的候选版本。切勿整包转交。
+
+主控在同一对会话之间转交首轮对照、每个检查点和修订反馈。第一段跑通即提交给集成。后续只做交付还缺的工作。最早交付的一组在主控指定后接手合流。范围变更、证据推翻前提或维护者叫停时及时通知涉及的所有人。
+
+## 收口
+
+1. 读取各组的实际差异与原始输出。用 `python tools/dispatch.py close build/round.briefs/load --reviewed <复核时的完整提交或树号> --result <运行目录>/result.json` 核对交接。没有指定步骤时可改用 `--tested <实跑时的完整提交或树号>`，另附命令和日志。集成组只在自己的分支合入主控指定的提交，每个指定提交在交接时加一次 `--include <完整提交号>`，主控另查合并差异和冲突决议。未跑或有分歧就按未完交回。
+2. 问清[实跑能排除什么](implementation.md#tests)。排除换样、过滤和提前退出，核对关联层是否消费了同一决定。核对仅说明版本和范围相符。查看失败、跳过、平台、未触发的 CI 与缺口记录。按[分诊](review.md#分诊)让原组处理阻断项。合成版本单独验收后按[合入](merge.md)交付。
+3. 把影响选择的差异放在报告开头。按原则和事实可决定的事项列出编号、依据和重开条件。只有原则缺失或冲突、证据是否充足（E3.2）、多个极大一致集的取舍（E4.1）和未经授权的不可逆或外部动作需要先问维护者。留作编译错误的未定选择按 E4.2 列出。

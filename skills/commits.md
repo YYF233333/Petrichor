@@ -1,5 +1,7 @@
 # Writing and committing
 
+Enable the repository hooks in a new clone with `git config --local core.hooksPath tools/hooks` and install the prerequisites in [setup](../docs/getting-started.zh.md). Relative paths use the hooks in the worktree making the commit. Changes to agent routes and Grey references are checked against the staged tree, even for a deletion.
+
 - Other sessions share the working tree and index. Commit only your own files, by path (`git commit -m … -- <paths>`).
 - Do not rebase or force-push.
 - Write commit `Why:` lines for the same audience as reports.

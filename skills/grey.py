@@ -37,15 +37,20 @@ def new(title):
     print(path)
 
 
-def check(paths):
+def links(text):
+    prose = re.sub(r'(`+).+?\1', '', text)
+    return re.findall(r'\]\((?![a-z]{2,}:|#)([^)#?\s]+)', prose)
+
+
+def check(paths, read=lambda path: path.read_text(encoding='utf-8'), exists=Path.exists):
     failed = False
     for path in map(Path.resolve, paths):
-        text = path.read_text(encoding="utf-8")
+        text = read(path)
         # Code examples can contain Markdown headings and links.
         text = re.sub(r"^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$", "<code>", text, flags=re.M | re.S)
-        for link in re.findall(r"\]\((?![a-z]{2,}:|#)([^)#?\s]+)", re.sub(r"(`+).+?\1", "", text)):
+        for link in links(text):
             target = (path.parent / link).resolve()
-            if not (target.is_relative_to(ROOT) and target.exists()):
+            if not (target.is_relative_to(ROOT) and exists(target)):
                 print(f"{path}: {link} is not in this repository. Link removed material at a commit that has it.", file=sys.stderr)
                 failed = True
         if path.name != "README.md" or not path.parent.name.startswith("GREY-"):
