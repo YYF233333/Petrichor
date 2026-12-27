@@ -380,6 +380,8 @@ inductive Construct where
   | identity | some | none | ok | err | fields (id : DeclId) | native | isNil | kind | nativeOption
   | asNumber (b : Builtin)
   | array | dict | parts (b : Builtin) | copy | someNative | writable | freeze | admitted
+  /-- What it makes depends on the type put in for a type parameter. -/
+  | open_
 
 def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answer :=
   let v := arg vs 0
@@ -403,6 +405,7 @@ def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answe
   | .array => bounded name (.array none vs)
   | .dict => give (.dict none [])
   | .parts t => bounded name (.parts t vs)
+  | .open_ => .error .later
 
 /-! ## Sequences
 
@@ -1488,6 +1491,7 @@ def rule (name : Lean.Name) (ps : List Ty) (result : Ty) : Rule :=
   | `variant.of | `container.bare => .build .native
   | `value.native_option =>
     if ps == [.variant] then .build .someNative else .build .nativeOption
+  | `native.option => .build .open_
   | `variant.isNil => .build .isNil
   | `variant.kind => .build .kind
   | `variant.as => match result with

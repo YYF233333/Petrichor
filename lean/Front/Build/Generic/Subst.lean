@@ -10,7 +10,8 @@ Type arguments in checked code (§2.7.3 point 2).
 
 The check looks at a generic body once, by the constraints of its type parameters. What it has chosen there holds for all
 type arguments: here they only take the places of the parameters, all at once. So no operation, member or conversion is
-chosen again, and nothing here can fail. The type of `form` ensures that the operands, results and arms still fit together.
+chosen again, and nothing here can fail. Which steps an open type takes to a `Variant` hangs on the type put in, so
+`Check.Row.settled` writes them out here. The type of `form` ensures that the operands, results and arms still fit together.
 A declaration that has no instance in `Classes.atArgs` keeps its type arguments, and emission says that they are not supported.
 -/
 
@@ -42,7 +43,7 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Check.Form (Γ.map (Ty.su
     have same : Ty.subst σ k.ty = k.ty := by cases k <;> apply subst_builtin
     rw [same]
     exact .text s k
-  | .row r es => .row ⟨r.name⟩ (forms es)
+  | .row r es => Check.Row.settled ⟨r.name⟩ (forms es)
   | .call f es => .call (by simpa only [subst_mkFunc, List.map_nil, Option.map_none] using form f) (forms es)
   | .case e h arms => .case (form e) (splits σ h) (formArms arms)
   | .seq a b => .seq (form a) (form b)
