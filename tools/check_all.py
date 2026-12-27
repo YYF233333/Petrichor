@@ -68,6 +68,7 @@ STAGES = [
     [["front-test", ["lean:front-test", "../build/front-samples"]], ["corek-test", ["lean:corek-test"]], ["coree-test", ["lean:coree-test"]],
      ["fit-test", ["lean:fit-test"]], ["decl-test", ["lean:decl-test"]], ["modules", ["cd:lean", *PY, "../tools/check_lean_modules.py"]],
      *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
+     *([f"coree-{name}", [*PY, f"tests/core-e/{name}.py"]] for name in ("coverage", "alive")),
      ["scons", ["scons", "library", "case_reports", "compiler_tests"]]],
     [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]], ["front-check", ["lean:front-check", "../build/front-facts"]]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],

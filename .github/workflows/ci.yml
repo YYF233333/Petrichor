@@ -1,20 +1,14 @@
 name: Fast CI
 
-# The build compiles the primitives of lean/Ops, with the Lean that the package
-# names, encodes the Core-K programs of the tests with lean/CoreK, runs
-# tests/exec/runs.txt on Lean's semantics of Core-K (corek-trace) and links
-# lean/Admit.lean into the Lean library. The bytes in which the compiler tests
-# write syntax trees and call inputs are held to lean/Front (syntax-check). A
-# push that skips this workflow does not cancel the run of an earlier push.
+# The Lean library links Admit and Front.Entry. Front.Entry imports modules
+# under Front/Proof and Types/Proof. A push that skips this workflow does not
+# cancel the run of an earlier push.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
     paths: &read
       - "**"
       - "!**.md"
-      # The library that C++ links holds the whole checker, so all of Lean but what only
-      # proofs and examples have.
-      - "!lean/**/Proof/**"
       - "!.github/workflows/lean.yml"
   pull_request:
     branches: [dev, main]
@@ -52,11 +46,13 @@ jobs:
       - id: llvm
         uses: ./.github/actions/llvm
       - id: toolchain
-        run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+        run: &cache_keys |
+          echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+          echo "sources=${{ hashFiles('SConstruct', 'src/**', 'lean/**', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/Front/**', 'lean/Types/Ty.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
+          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ steps.toolchain.outputs.sources }}-${{ hashFiles('tests/compiler/**', 'tests/cases/case_reports.cpp', 'thirdparty/doctest/**') }}
           restore-keys: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-
       - run: &start_cache touch "$RUNNER_TEMP/scons-start"
       # The primitives' C, for each platform that a release ships to, compiled
@@ -135,11 +131,11 @@ jobs:
       - if: runner.os == 'Windows'
         run: echo 'C:\mingw64\bin' >> "$GITHUB_PATH"
       - id: toolchain
-        run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+        run: *cache_keys
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'tools/test-bindings.json', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
+          key: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-${{ steps.toolchain.outputs.sources }}-${{ hashFiles('tools/test-bindings.json') }}
           restore-keys: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-
       - run: *start_cache
       - run: scons library build/gen/exec/fixtures.gen.inc
