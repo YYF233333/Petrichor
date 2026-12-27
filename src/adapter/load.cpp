@@ -156,18 +156,17 @@ void add_target(std::vector<PreloadTarget> &r_out, PreloadTarget p_target) {
 	}
 }
 
-void collect_entry_preloads(exec::EntryRef p_root, std::vector<PreloadTarget> &r_targets, std::vector<std::pair<const void *, exec::EntryRef>> &r_statics) {
-	std::vector<exec::EntryRef> pending{ p_root };
+void collect_entry_preloads(std::vector<exec::EntryRef> p_pending, std::vector<PreloadTarget> &r_targets, std::vector<std::pair<const void *, exec::EntryRef>> &r_statics, std::vector<const exec::Class *> *r_made = nullptr) {
 	std::set<std::pair<const exec::Image *, uint32_t>> seen;
-	while (!pending.empty()) {
-		const exec::EntryRef cur = pending.back();
-		pending.pop_back();
+	while (!p_pending.empty()) {
+		const exec::EntryRef cur = p_pending.back();
+		p_pending.pop_back();
 		if (!cur || !seen.emplace(cur.image, cur.entry).second) {
 			continue;
 		}
 		const exec::EntryInfo &info = cur.info();
 		for (const exec::EntryRef &next : info.calls) {
-			pending.push_back(next);
+			p_pending.push_back(next);
 		}
 		for (uint32_t req : info.asks) {
 			const exec::RequestFn &ask = cur.image->asks[req];
@@ -179,10 +178,53 @@ void collect_entry_preloads(exec::EntryRef p_root, std::vector<PreloadTarget> &r
 					}
 				}
 			} else {
-				pending.push_back(Runtime::task_body(ask));
+				p_pending.push_back(Runtime::task_body(ask));
 				static_initializers(ask, r_statics);
+				if (const exec::Class *made = r_made ? Runtime::made_class(ask) : nullptr) {
+					r_made->push_back(made);
+				}
 			}
 		}
+	}
+}
+
+// What the code for an object of the class, and of each class that this makes objects of, can read:
+// what the host enters, that of the bases too, what is in the slots, and the functions of its files.
+// Code that is not among these can have given it one, which holds nothing that it reads through a slot.
+std::vector<PreloadTarget> class_preloads(const exec::Class &p_class) {
+	std::vector<PreloadTarget> targets;
+	std::vector<const exec::Class *> classes{ &p_class };
+	std::vector<std::pair<const void *, exec::EntryRef>> statics;
+	std::unordered_set<const void *> seen;
+	for (size_t next_class = 0, next_static = 0;;) {
+		std::vector<exec::EntryRef> entries;
+		for (; next_class < classes.size(); next_class++) {
+			const exec::Class &cls = *classes[next_class];
+			if (!seen.insert(&cls).second) {
+				continue;
+			}
+			for (const exec::Class *at : cls.lineage) {
+				for (const auto &[name, entry] : at->host) {
+					entries.push_back(entry);
+				}
+				for (const auto &site : at->image->functions) {
+					entries.push_back(site->target);
+				}
+			}
+			for (const auto &[slot, entry] : cls.dispatch) {
+				entries.push_back(entry);
+			}
+		}
+		for (; next_static < statics.size(); next_static++) {
+			const auto [side, entry] = statics[next_static];
+			if (seen.insert(side).second && static_pending(side)) {
+				entries.push_back(entry);
+			}
+		}
+		if (entries.empty()) {
+			return targets;
+		}
+		collect_entry_preloads(std::move(entries), targets, statics, &classes);
 	}
 }
 
@@ -260,7 +302,7 @@ void Runtime::bind_function(const exec::Image &p_image, exec::FunctionSite &r_si
 	}
 	auto plan = std::make_shared<FunctionPreloads>();
 	std::vector<std::pair<const void *, exec::EntryRef>> statics;
-	collect_entry_preloads(r_site.target, plan->always, statics);
+	collect_entry_preloads({ r_site.target }, plan->always, statics);
 	std::unordered_set<const void *> seen_sides;
 	for (size_t i = 0; i < statics.size(); i++) {
 		const auto [side, entry] = statics[i];
@@ -268,7 +310,7 @@ void Runtime::bind_function(const exec::Image &p_image, exec::FunctionSite &r_si
 			continue;
 		}
 		std::vector<PreloadTarget> targets;
-		collect_entry_preloads(entry, targets, statics);
+		collect_entry_preloads({ entry }, targets, statics);
 		targets.erase(std::remove_if(targets.begin(), targets.end(), [&](const PreloadTarget &p_target) {
 			return std::find(plan->always.begin(), plan->always.end(), p_target) != plan->always.end();
 		}),
@@ -324,21 +366,19 @@ bool prepare_entries(const exec::Image &p_image, std::string &r_error) {
 	return true;
 }
 
-std::vector<std::shared_ptr<const PreloadedValue>> retain_preloads(const std::vector<std::shared_ptr<const exec::Image>> &p_active) {
-	std::vector<std::shared_ptr<const PreloadedValue>> held;
-	std::vector<const exec::Image *> roots;
-	for (const auto &image : p_active) {
-		roots.push_back(image.get());
-	}
-	for (const exec::Image *image : owners(std::move(roots))) {
-		for (const auto &ask : image->asks) {
-			if (ask.call == &preloaded) {
-				Preload &row = *static_cast<Preload *>(ask.context);
-				for (const auto &item : row.ordered) {
-					if (auto value = row.current(*item.second)) {
-						held.push_back(std::move(value));
-					}
-				}
+std::unordered_set<std::shared_ptr<const PreloadedValue>> retain_preloads(const std::vector<std::pair<uint64_t, std::shared_ptr<const exec::Class>>> &p_live) {
+	std::unordered_set<std::shared_ptr<const PreloadedValue>> held;
+	std::unordered_map<const exec::Class *, std::vector<PreloadTarget>> by_class;
+	for (const auto &[object, cls] : p_live) {
+		const auto [found, added] = by_class.try_emplace(cls.get());
+		if (added) {
+			found->second = class_preloads(*cls);
+		}
+		for (const PreloadTarget &target : found->second) {
+			auto value = target.row->current(*target.entry);
+			// An object that is a preloaded resource itself is no reason to keep that one.
+			if (value && value->reference[0] != object) {
+				held.insert(std::move(value));
 			}
 		}
 	}

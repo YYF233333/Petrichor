@@ -611,6 +611,13 @@ func _ready():
             **folder("running_artifact"),
             "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
         }, ["watch.gd"], ["res://room.tscn"] * 4, engine=True),
+        # Depot preloads the room and the resource that gets a script. As the game ends, that one's
+        # PREDELETE comes from its base and reads the room by a method of its own. That it could also
+        # ask Depot for itself does not keep it longer than the room (§6.6.3).
+        "closing_item": Program({
+            **folder("closing_item"),
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, ["watch.pet"], ["res://room.tscn"] * 2, engine=True),
     }
 
 

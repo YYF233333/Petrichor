@@ -1,0 +1,6 @@
+extends Node
+
+func _ready() -> void:
+	print(Depot.key())
+	var t = Depot.item()
+	t.set_script(load("res://token.pet"))

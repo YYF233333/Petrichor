@@ -5,6 +5,8 @@
 #include <godot_cpp/classes/resource.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 
+#include <unordered_set>
+
 namespace petrichor {
 
 // The resource at a path as the engine's loader gives it, or null. Not by the methods of
@@ -21,7 +23,8 @@ inline godot::Ref<godot::Resource> loaded_resource(const godot::String &p_path) 
 bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
 struct PreloadedValue;
 bool prepare_entries(const exec::Image &p_image, std::string &r_error);
-std::vector<std::shared_ptr<const PreloadedValue>> retain_preloads(const std::vector<std::shared_ptr<const exec::Image>> &p_active);
+// What the code of these objects, each with its id and class, can still read of what is loaded.
+std::unordered_set<std::shared_ptr<const PreloadedValue>> retain_preloads(const std::vector<std::pair<uint64_t, std::shared_ptr<const exec::Class>>> &p_live);
 // What code of the program that the host enters or wakes has to hold until it is back.
 struct PreloadBatch;
 std::vector<std::shared_ptr<const PreloadBatch>> retain_running(const exec::Image &p_image);
