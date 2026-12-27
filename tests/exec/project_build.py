@@ -519,7 +519,7 @@ func _ready():
         # The connection matches the method but can never return its result.
         # The same method returned by signature or as a Variant can (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],
-            ["true", "1", "true", "3", "false", "true true", "4", "5"], engine=True),
+            ["true", "1", "true", "3", "false", "true true", "4", "5", "6"], engine=True),
         # The dropped result needs no native form, and a freed target is skipped (§3.3, §6.3.4).
         "deferred": Program(
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("deferred")},

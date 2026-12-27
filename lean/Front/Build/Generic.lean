@@ -82,8 +82,7 @@ variable (cs : Classes)
 /-- `f` where its class or struct has the type arguments `args`. -/
 private def funcAt (σ : Subst Unit) (args : List Ty) (f : Func) : Option Func := do
   let decl ← if args.isEmpty then some f.decl else cs.at_? f.decl args
-  return { f with
-    decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length, hostResult := f.hostResult.map (op cs σ) }
+  return { f with decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length }
 
 /-- The struct or payload enum `v`, which is the declaration `own` there. -/
 private def valueAt (v : DataType) (own : DeclId) (args : List Ty) (name : TypeName) : Option DataType := do

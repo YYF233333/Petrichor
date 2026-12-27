@@ -175,7 +175,7 @@ def Callee.contract : Callee → M CoreK.Contract
     let d := via.decl
     let (params, outputs) ← passes via
     let outputs ← match ← itemFor d with
-      | .func { hostResult := some op, .. } => coreResult op.gives
+      | .func f => f.hostResult.elim (pure outputs) (coreResult ·.gives)
       | _ => pure outputs
     entryOf c (.host (via.of (← nameOf d))) true (.host layer) params outputs
 where

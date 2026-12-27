@@ -143,7 +143,7 @@ def signatureOf (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Rea
     .error (.item (((e.parts.map (Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d .result)))
   return {
     toFuncSig := s.sig
-    decl := d, name := v.text n, kind := if e.static then .static else .method, body := e.body, hosted := false
+    decl := d, name := v.text n, kind := if e.static then .static else .method, body := e.body
     typeParams := v.scopeIds d }
 
 def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × DataType)) := do
@@ -203,9 +203,8 @@ def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (d : DeclId) (e : Decl) 
   let f ← signatureOf v d e n
   let kind : FuncKind := if e.isInit then .init else if e.isStaticInit then .staticInit else f.kind
   let f := { f with kind }
-  let hosted := (← hostPublisher v c isIface d e f) == some d
-  let hostResult : Option Op := if hosted then (Check.asCallable f.ret).map fun ⟨_, how⟩ => { form := how.unary } else none
-  return { f with hosted, hostResult }
+  if (← hostPublisher v c isIface d e f) != some d then return f
+  return { f with publish := some fun t => (Check.asCallable t).map fun ⟨_, how⟩ => { form := how.unary } }
 
 /-- The class or interface `m` of the file `path`, whose declarations are `made` and whose groups of exports `headings`, but for
 what its objects have in slots. Then the exported variables without a row, and why something else is not there. -/

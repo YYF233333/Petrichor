@@ -338,12 +338,9 @@ structure Func extends FuncSig where
   kind : FuncKind
   /-- Not so where it is `@abstract`, and in an interface. -/
   body : Bool
-  /-- This declaration opens its name to the host (§6.3.1): it is marked `@reflect`, is the first script override of an
-  engine virtual method, or is a `_notification` with a body. An unmarked override below inherits its published signature
-  (`Classes.hostsOf`). -/
-  hosted : Bool
-  /-- How a result goes to the host where its signature needs a wrapper. -/
-  hostResult : Option Op := none
+  /-- A declaration that publishes its name supplies the conversion for its concrete result type.
+  Overrides inherit the published signature (§6.3.1). -/
+  publish : Option (Ty → Option Op) := none
   /-- Those that its types can name, the ones of the scopes around it first. -/
   typeParams : List TypeParamId := []
   /-- What stands for them in an instance (`Func.at_`). The declaration itself has none. -/
@@ -352,6 +349,8 @@ structure Func extends FuncSig where
   mark : String := ""
 
 def Func.declared (f : Func) : FuncUse := ⟨f.decl, f.typeArgs, f.toFuncSig⟩
+
+def Func.hostResult (f : Func) : Option Op := f.publish.bind (· f.ret)
 
 /-- What the code of an instance has for each type parameter. -/
 def Func.given (f : Func) : Subst Unit := f.typeParams.zip f.typeArgs
@@ -643,11 +642,11 @@ of a method opened above, paired with its publisher and the override's `Fill` fr
 def hostsOf (c : Class) : List (Func × Func × Option Adapt) :=
   if c.isIface then [] else
   c.funcs.filterMap fun f =>
-    if f.hosted then some (f, f, none)
+    if f.publish.isSome then some (f, f, none)
     else if f.kind != .method || f.layered || !f.body || f.async then none
     else do
       let asked ← (cs.line c).findSome? fun k =>
-        k.funcs.find? fun g => g.hosted && !g.layered && g.name == f.name
+        k.funcs.find? fun g => g.publish.isSome && !g.layered && g.name == f.name
       let fill ← c.fills.find? fun fill => fill.asked == asked.decl && fill.runs == f.decl
       return (asked, f, fill.adapt)
 
