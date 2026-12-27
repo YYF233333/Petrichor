@@ -1,11 +1,6 @@
 #pragma once
 
-// A build of every script of a project, and the check of it that makes no program
-// (PETRICHOR_FRONT_BUILD and PETRICHOR_FRONT_CHECK of admit/front.h): the bytes of the input
-// and the answers, as lean/Front/ProgramWire.lean has them, and what the calls may ask.
-//
-// Lean reads the scripts itself, and numbers their files by their places in the input. So it
-// gets no answer that rests on a script as C++ reads it, or that has the number of a file.
+// Lean numbers scripts in input order. Host facts must be independent of those IDs.
 
 #include "admit/front.h"
 #include "compiler/base/source.h"
@@ -123,33 +118,28 @@ struct BuildAnswer {
 
 struct ScriptReport {
 	wire::Severity severity = wire::Severity::Error;
-	std::string code; // Of a warning or a hint its name in @warning_ignore.
+	std::string code;
 	std::optional<base::SourcePosition> at; // None where it is about the script as a whole.
 	std::string excerpt; // The source at the place. Empty where that is not known.
-	std::string text; // Without the place.
+	std::string text;
 };
 
 struct CheckedScript {
 	std::string path;
-	std::vector<ScriptReport> reports; // In the order of the text, and those without a place last.
+	std::vector<ScriptReport> reports;
 };
 
 struct CheckAnswer {
-	std::vector<CheckedScript> scripts; // Of each source, in their order.
-	std::optional<std::vector<SceneReport>> scenes; // As in a BuildAnswer.
+	std::vector<CheckedScript> scripts;
+	std::optional<std::vector<SceneReport>> scenes;
 };
 
-// For both calls. `p_world` is null where nobody has read the rest of the project. That says
-// nothing about what is there. The engine tells which class it makes for a name in a scene.
+// A null world means the scan is incomplete.
 wire::Bytes build_input(bool p_debug, const std::vector<Source> &p_sources, const World *p_world, const snapshot::EngineApiTable &p_engine);
-// Each gives why the bytes are no answer about these sources, or nothing.
 std::string read_build(const wire::Bytes &p_answer, const std::vector<Source> &p_sources, BuildAnswer &r_answer);
 std::string read_check(const wire::Bytes &p_answer, const std::vector<Source> &p_sources, CheckAnswer &r_answer);
 
-// What both calls may ask, which Front.Check.Program.Scripts.fact passes on: the numbers and texts of
-// names, what the engine declares, and which names the project has outside every class beside
-// its scripts. All of it is there before the build begins, so an answer depends on the
-// question alone, and none waits for the engine.
+// The worker answers from the snapshot without calling into the engine.
 class BuildFacts {
 public:
 	// The tables have to outlive it.
@@ -166,8 +156,6 @@ private:
 	std::unordered_map<wire::NameId, std::vector<wire::Global>> outside_;
 };
 
-// Makes one of the two calls. It ends as Failed where one side does not keep to the
-// interface, which says nothing about a script.
 Ended run_project(PetrichorFront p_front, PetrichorFrontJob p_job, const BuildFacts &p_facts, const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
 
 } // namespace petrichor::compiler::front

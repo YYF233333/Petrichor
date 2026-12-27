@@ -89,11 +89,8 @@ typedef enum PetrichorFrontJob {
 	// autoloads and scripts in other languages have. The last it needs only without the rest
 	// of the project.
 	PETRICHOR_FRONT_BUILD = 6,
-	// Input: that of a build. Answer: for each script, in the same order, what a build says of
-	// its source, with the severity, the name and the place of each report by itself, and then
-	// the scenes as a build has them (Front.ProgramWire.analysis). Nothing beside it.
-	// It makes no program, so what only that finds is not here: that the code of a script is
-	// not supported yet, or that a script which it uses has no program.
+	// Same input as BUILD. Front.ProgramWire.analysis returns structured diagnostics
+	// before emission and linking.
 	PETRICHOR_FRONT_CHECK = 7,
 } PetrichorFrontJob;
 
