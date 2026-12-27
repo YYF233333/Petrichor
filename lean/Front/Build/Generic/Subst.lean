@@ -10,8 +10,9 @@ Type arguments in checked code (§2.7.3 point 2).
 
 The check looks at a generic body once, by the constraints of its type parameters. What it has chosen there holds for all
 type arguments: here they only take the places of the parameters, all at once. So no operation, member or conversion is
-chosen again, and nothing here can fail. Which steps an open type takes to a `Variant` hangs on the type put in, so
-`Check.Row.settled` writes them out here. The type of `form` ensures that the operands, results and arms still fit together.
+chosen again, and nothing here can fail. Which steps an open type takes to a `Variant`, and what its default is, hangs on the
+type put in, so `Check.Row.settled` writes that out here. The type of `form` ensures that the operands, results and arms still
+fit together.
 A declaration that has no instance in `Classes.atArgs` keeps its type arguments, and emission says that they are not supported.
 -/
 
@@ -20,7 +21,7 @@ open Front.Check.Program
 open Types
 
 section
-variable (σ : Subst Unit)
+variable (cs : Classes) (σ : Subst Unit)
 
 private def tys (ts : List Ty) : List Ty := ts.map (Ty.subst σ)
 
@@ -43,7 +44,7 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Check.Form (Γ.map (Ty.su
     have same : Ty.subst σ k.ty = k.ty := by cases k <;> apply subst_builtin
     rw [same]
     exact .text s k
-  | .row r es => Check.Row.settled ⟨r.name⟩ (forms es)
+  | .row r es => Check.Row.settled cs.default? ⟨r.name⟩ (forms es)
   | .call f es => .call (by simpa only [subst_mkFunc, List.map_nil, Option.map_none] using form f) (forms es)
   | .case e h arms => .case (form e) (splits σ h) (formArms arms)
   | .seq a b => .seq (form a) (form b)
@@ -73,10 +74,10 @@ def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.F
 end
 
 def op (o : Op) : Op :=
-  if σ.isEmpty then o else { form := form σ o.form, method := o.method, handsOver := o.handsOver }
+  if σ.isEmpty then o else { form := form cs σ o.form, method := o.method, handsOver := o.handsOver }
 
 def adapt (a : Adapt) : Adapt :=
-  { params := a.params.map (·.map (op σ)), result := a.result.map (op σ) }
+  { params := a.params.map (·.map (op cs σ)), result := a.result.map (op cs σ) }
 
 private def vars (xs : List Var) : List Var := xs.map fun x => { x with type := Ty.subst σ x.type }
 
@@ -129,7 +130,10 @@ def exp : Exp → Exp
     let there := part cs owner (tys σ args)
     .signal at_ (recv on) there.1 x (Ty.subst σ t) there.2
   | .closure at_ h es => .closure at_ (head cs σ h) (exps es)
-  | .op at_ o es => .op at_ (op σ o) (exps es)
+  | .op at_ o es =>
+    -- By itself it can be that of a struct too, whose parts are calls.
+    let known := if o.form.isOpenDefault then defaultOf (some cs) at_ (Ty.subst σ o.gives) else none
+    known.getD (.op at_ (op cs σ o) (exps es))
   | .call at_ to es => .call at_ (target to) (exps es)
   | .new at_ c es xs t =>
     let t := Ty.subst σ t

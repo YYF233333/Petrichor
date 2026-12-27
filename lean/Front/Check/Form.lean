@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Row
+public import Library
 
 public section
 
@@ -138,11 +139,55 @@ def Form.layered : {Γ : List Ty} → {s : Ty} → Form Γ s → (t : Ty) → Op
       | _, _ => none
   | _, _, _, _ => none
 
-/-- The row `r` on `es`, where types have been put in for type parameters. -/
-def Row.settled {Γ ps : List Ty} {t : Ty} (r : Row ps t) (es : Forms Γ ps) : Form Γ t :=
+/-! ## The value of a type without one that is written (§2.2.3) -/
+
+/-- What an open type has. Only the type put in tells whether it has one, and no program has this row. -/
+def openDefault (p : TypeParamId) : Row [] (.option (.param p)) := ⟨`open.default⟩
+
+namespace Builtin
+
+/-- `null` as a `Variant`: the `None` of any `X?`, for which the conversion is there. -/
+def null {Γ : List Ty} : Form Γ .variant :=
+  .row (Library.variant_of (.option (.builtin .bool))) (.cons (.row makeNone .nil) .nil)
+
+/-- Materialize a default already authorized by the checker (§2.2.3).
+A class field, a local, a missing key and every new array item need the
+same construction. An open type raises an error where the type put in has none,
+as a growing array does (§4.5.1). None means that its representation is not available. -/
+def fresh : (t : Ty) → Option (Form [] t)
+  | .builtin .bool => some (.bool false)
+  | .builtin .int => some (.int 0)
+  | .builtin .float => some (.float 0)
+  | .builtin .string => some (.text "")
+  | .builtin .stringName => some (.text "" .name)
+  | .builtin .nodePath => some (.text "" .path)
+  | .enum_ (.engine ..) [] => some (.openEnum (.int 0))
+  | .enum_ (.script d) [] => some (.closedEnum d 0)
+  | .option _ => some (.row makeNone .nil)
+  | .array t => some (.row (Library.array_new t) .nil)
+  | .dict k v => some (.row (Library.dict_new k v) .nil)
+  | .builtin .bareArray =>
+    some (.row (Library.container_bare (.array .variant) (.builtin .bareArray)) (.cons (.row (Library.array_new .variant) .nil) .nil))
+  | .builtin b => some (.row (if b.elem?.isSome then Library.packed_new (.builtin b) else Library.value_default (.builtin b)) .nil)
+  | .variant => some null
+  | .param p => some (.case (.row (openDefault p) .nil) .option (.raise "NoDefault" (.cons (.arg 0) .nil)))
+  | _ => none
+
+end Builtin
+
+/-- It is what `Builtin.fresh` gives for an open type. -/
+def Form.isOpenDefault {Γ : List Ty} {t : Ty} : Form Γ t → Bool
+  | .case (.row r .nil) _ _ => r.name == `open.default
+  | _ => false
+
+/-- The row `r` on `es`, where types have been put in for type parameters. `default?`: the default of a known type, or that it
+has none. -/
+def Row.settled (default? : (t : Ty) → Option (Form [] (.option t))) {Γ ps : List Ty} {t : Ty} (r : Row ps t) (es : Forms Γ ps) :
+    Form Γ t :=
   let known : Option (Form Γ t) := match ps, t, r, es with
     | [_], .variant, r, .cons x .nil => if r.name == `variant.of then some x.boxed else none
     | [_], .option t, r, .cons x .nil => if r.name == `native.option then x.layered (.option t) else none
+    | [], .option t, r, .nil => if r.name == `open.default then (default? t).map (.on .nil) else none
     | _, _, _, _ => none
   known.getD (.row r es)
 

@@ -635,7 +635,58 @@ def variable? (c : Class) (name : String) : Option (Class × Member) :=
 /-- The properties whose slots the objects of `c` answer for. -/
 def demands (c : Class) : List (Class × Asked) := (cs.ifaces c).flatMap fun k => k.asks.map (k, ·)
 
+/-- Whether a variable of the type `t` has a value without one that is written (§2.2.3). None while `t` is open, and for a
+declaration that is not listed. -/
+def hasDefault? : (t : Ty) → Option Bool
+  | .param _ => none
+  | .variant | .builtin _ | .option _ | .array _ | .dict .. | .enum_ (.engine ..) _ => some true
+  | .enum_ (.script d) _ => match cs.enums.get? d with
+    | some (_, e) => some (e.cases.any (·.2 == 0))
+    -- With fields it has none.
+    | none => (cs.values.get? d).map fun _ => false
+  | .struct_ d args => (cs.values.get? ((cs.at_? d args).getD d)).map fun (_, v) => v.fields.all (·.written)
+  | _ => some false
+
+/-- The default of a known type, or that it has none. None where the compiler has no code for it. -/
+def default? (t : Ty) : Option (Check.Form [] (.option t)) := do
+  if ← cs.hasDefault? t then return .row Check.makeSome (.cons (← Check.Builtin.fresh t) .nil)
+  else return .row Check.makeNone .nil
+
 end Classes
+
+namespace Selected
+open _root_.Check
+
+def assemble {Γ : List Ty} (type : Ty) (tag : String) (fields : List ((t : Ty) × Form Γ t)) : Form Γ type :=
+  let args := fields.foldr (init := (⟨[], .nil⟩ : (ts : List Ty) × Forms Γ ts))
+    fun ⟨t, f⟩ ⟨ts, fs⟩ => ⟨t :: ts, .cons f fs⟩
+  .row ⟨.str `make tag⟩ args.2
+
+/-- Evaluate the supplied arguments in source order and the omitted ones in
+declaration order. Only the uses of these values in `make` are reordered (§5.1.2). -/
+def construct (at_ : Out.Place) (type : Ty) (tag : String) (fields : List (DeclId × Ty))
+    («given» : List (DeclId × Exp)) : Option Exp := do
+  let ownerArgs := match type with | .struct_ _ args | .enum_ _ args => args | _ => []
+  let defaults := fields.filterMap fun (d, t) =>
+    if given.any (·.1 == d) then none else some (d, Exp.call at_ (.initial d t ownerArgs) [])
+  let ordered := given ++ defaults
+  let args := ordered.map (·.2)
+  let Γ := args.map Exp.type
+  let fs ← fields.mapM fun (d, t) => do
+    let i ← ordered.findIdx? (·.1 == d)
+    if h : Γ[i]? = some t then return (⟨t, .arg i h⟩ : (t : Ty) × Form Γ t)
+    else none
+  return .op at_ { wants := Γ, form := assemble type tag fs, handsOver := true } args
+
+end Selected
+
+/-- The value that a variable of the type `t` has without one that is written, a local as well as one of a class
+(§2.2.3). None where the compiler has no code for it yet. The code stands at `at_`. -/
+def defaultOf (classes : Option Classes) (at_ : Out.Place) (t : Ty) : Option Exp := do
+  if let .struct_ d args := t then
+    let (_, { layout := .record fs, typeParams, .. }) ← classes.bind (·.values.get? d) | none
+    return ← Selected.construct at_ t "" (fs.map fun f => (f.decl, Ty.subst (typeParams.zip args) f.type)) []
+  return .op at_ { wants := [], gives := t, form := ← Check.Builtin.fresh t } []
 
 /-! ## Places -/
 

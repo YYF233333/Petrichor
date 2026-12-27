@@ -83,7 +83,7 @@ variable (cs : Classes)
 private def funcAt (σ : Subst Unit) (args : List Ty) (f : Func) : Option Func := do
   let decl ← if args.isEmpty then some f.decl else cs.at_? f.decl args
   return { f with
-    decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length, hostResult := f.hostResult.map (op σ) }
+    decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length, hostResult := f.hostResult.map (op cs σ) }
 
 /-- The struct `v`, which is the declaration `own` there. -/
 private def valueAt (v : DataType) (own : DeclId) (args : List Ty) (name : TypeName) : Option DataType := do
@@ -108,7 +108,7 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Clas
   let fill (f : Fill) : Option Fill := do
     let asked ← there f.asked f.askedArgs
     let runs ← there f.runs f.runsArgs
-    return { asked, runs, adapt := f.adapt.map (adapt σ) }
+    return { asked, runs, adapt := f.adapt.map (adapt cs σ) }
   let decl ← here c.decl
   let outer ← match c.outer with
     | some o => pure (some (← there o (outerArgs cs c)))
