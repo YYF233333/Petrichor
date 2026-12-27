@@ -743,7 +743,6 @@ structure Notice where
 
 /-- What the program of a file is written from. `bodies` has each body of `cls` and `inner` once. -/
 structure Checked where
-  debug  : Bool
   cls    : Class
   inner  : List Class
   /-- Of all files. The program names what it uses of them by their declarations, and has none of their bodies. -/

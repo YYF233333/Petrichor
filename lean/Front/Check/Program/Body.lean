@@ -170,6 +170,22 @@ def asksEach : List IfBranch → Judge St (List (LocalId × Ty))
   | [] => return []
   | .mk _ e _ :: bs => do return (← asksOf c e) ++ (← asksEach bs)
 
+def assertion (n : UInt32) (e : Expr) (message : Option Expr) : Making (List Stm) := do
+  let (binds, views) ← findings { c with found := [] } n (← asksOf c e)
+  let r ← fresh (.builtin .bool)
+  let w ← decided r { c with found := views ++ c.found } e
+  let cond := Exp.var r (.builtin .bool)
+  let empty := Exp.const (.builtin .string) (.string "")
+  let text ← match message with
+    | none => pure empty
+    | some m => do
+      let no := { c with found := w.no }
+      pure (.pick cond empty (← taken no m.id (← expr no m)) (.builtin .string))
+  let check : Form [.builtin .bool, .builtin .string] .void :=
+    .case (.arg 0) .bool (.raiseWith "AssertFailed" (.arg 1) (.cons .unit .nil))
+  if !c.debug then return []
+  return [.block (binds ++ [.bind r (bool false)] ++ w.code ++ [.run (.op (c.at_ n) { form := check } [cond, text])])]
+
 end
 
 /-- A guard's slot ends with its branch. Transfer a view of an outer
@@ -259,7 +275,7 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     let (ss, after) ← matching inner l.id x v (← matchArms inner (.var x v.type) bs)
     return (run ++ ss, after)
   | .match_ l _ (.missing _) => lost c l.id
-  | .assert l .. => noCode "`assert`" (c.at_ l.id)
+  | .assert l e m => do return (← assertion c l.id e m, c.found)
   | .breakpoint l => noCode "`breakpoint`" (c.at_ l.id)
   | .var l none .. | .const l none .. | .skipped l | .hole l _ => lost c l.id
 
@@ -417,7 +433,7 @@ end Selected
 open Selected in
 /-- What the body `b` does, or why there is no code for it: the errors in it, or what the compiler does not
 support. Either way it has all that the check has said and that is no error. -/
-def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option Classes) : Except Refused BodyResult :=
+def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option Classes) (debug : Bool) : Except Refused BodyResult :=
   let at_ := declPlace v b.owner
   match checked with
   | .missing => .error { diags := [⟨.internal "no declaration has this body", .code at_, []⟩] }
@@ -427,7 +443,7 @@ def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option 
     let shared := classes.elim [] fun cs => ambiguous v cs b source s
     let said := ds ++ shared
     if said.any (·.isError) then .error { diags := said } else
-    let (made, ds) := (selected { toCx := c, classes } b e at_ t).run v s
+    let (made, ds) := (selected { toCx := c, classes, debug } b e at_ t).run v s
     -- What a new object lacks is the one error of the source that is only found here (`Selected.created`).
     let (wrong, ds) := (Judge.firsts ds).partition (·.issue matches .missingFields _)
     let said := wrong ++ said

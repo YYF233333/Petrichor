@@ -1,0 +1,18 @@
+extends Node
+
+func message(label: String) -> String:
+	print("message ", label)
+	return "failed " + label
+
+func test(ok: bool) -> bool:
+	print("condition ", ok)
+	return ok
+
+func _ready() -> void:
+	var present: int? = 5
+	print("value ", present.expect(message("some")))
+	assert(test(true), message("skipped"))
+	assert(test(false), message("check"))
+	var missing: Result[int, String] = Err("error")
+	print(missing.expect(message("result")))
+	print("continued")

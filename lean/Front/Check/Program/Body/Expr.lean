@@ -129,6 +129,7 @@ structure Found where
 
 /-- What the code around has, beside what the checker keeps. -/
 structure At extends Check.Cx where
+  debug : Bool
   classes : Option Classes := none
   closures : List (UInt32 × ClosureHead) := []
   /-- Each local and type once, the last one declared first. -/

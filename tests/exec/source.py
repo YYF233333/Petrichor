@@ -51,7 +51,7 @@ def scripts(godot):
 
 
 def export(godot):
-    """An export of the scripts count.pet and divide.pet: a game that has their programs and no
+    """An export of count.pet, divide.pet and messages.pet: a game that has their programs and no
     source, and that runs. A script without a program makes the export end with 1. The game
     says why that script does not run, and runs the others of the scene.
 
@@ -68,6 +68,7 @@ def export(godot):
     shutil.copytree(os.path.join(game, "bin"), away)
     for name in ("count.pet", "divide.pet"):
         shutil.copy(os.path.join(PET, name), game)
+    shutil.copy(os.path.join(ROOT, "tests", "exec", "export", "messages.pet"), game)
 
     def write(name, text):
         with open(os.path.join(game, name), "w", encoding="utf-8", newline="\n") as out:
@@ -76,7 +77,7 @@ def export(godot):
     platform = {"win32": "Windows Desktop", "darwin": "macOS"}.get(sys.platform, "Linux")
     write("project.godot", 'config_version=5\n\n[application]\n\nconfig/name="Exported"\nrun/main_scene="res://main.tscn"\n')
     write("export_presets.cfg", f'[preset.0]\n\nname="Game"\nplatform="{platform}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\n\n[preset.0.options]\n')
-    write("main.tscn", scene("count", "divide"))
+    write("main.tscn", scene("count", "divide", "messages"))
 
     def pack(*options):
         made = os.path.join(away, "game.pck")
@@ -105,6 +106,7 @@ def export(godot):
             wrong.append(what + "\n" + text)
 
     division = rebuild.line_of(rebuild.read(PET, "divide.pet"), "/ parts")
+    assertion = rebuild.line_of(rebuild.read(game, "messages.pet"), "assert(test(false)")
     for debug in (True, False):
         code, text, made = pack(*(["--export-debug", "Game"] if debug else []))
         what = "a debug export" if debug else "a release export"
@@ -115,9 +117,15 @@ def export(godot):
         text = play()
         check("\n9\n8\n7\n" in text.replace("\r", ""), f"count.pet does not count in {what}", text)
         check(text.count("IntDivByZero") == 1, f"divide.pet does not divide by zero once in {what}", text)
+        events = [line for line in text.splitlines() if line.startswith(("condition ", "message ", "value ", "continued"))]
+        expected = ["message some", "value 5"] + (["condition true", "condition false", "message check"] if debug else ["message result"])
+        check(events == expected, f"{what} evaluates the conditions and messages in the wrong order", text)
+        fault = "AssertFailed" if debug else "ExpectFailed"
+        detail = "failed check" if debug else "failed result"
+        check(text.count(fault) == 1 and detail in text, f"{what} loses the {fault} message", text)
         # Whatever stands before a number as a place does, but for the engine's own sources.
         places = {(file, int(line)) for file, line in re.findall(r"([^\s()]*):(\d+)", text) if not file.endswith((".cpp", ".h"))}
-        wanted = {("res://divide.pet", division)} if debug else set()
+        wanted = {("res://divide.pet", division), ("res://messages.pet", assertion)} if debug else set()
         check(places == wanted, f"{what} names the places {places} in its scripts, not {wanted}", text)
     # The export must put dependent scripts in the same program even when the engine loads
     # their .petk files by a remapped path. Play the pack away from the project (§6.6.3).
