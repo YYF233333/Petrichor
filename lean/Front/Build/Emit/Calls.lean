@@ -38,13 +38,14 @@ inductive Callee where
   | start (c : DeclId)
   | slot (via : Via)
   | impl (c : DeclId) (via : Via)
-  | host (via : Via)
+  | host (c : DeclId) (via : Via) (layer : Bool)
 
 def Callee.home : Callee → DeclId
   | .closure h => h.cls
   | .completion d .. => d
   | .func f | .task f => f.decl
-  | .slot via | .host via => via.decl
+  | .slot via => via.decl
+  | .host d _ _ => d
   | .init d | .getter d | .setter d | .fields d | .readyFields d | .attach d | .ready d | .new d | .start d | .impl d _ => d
 
 /-- It takes an object of the class behind the context. A slot does so for a static function too, which it chooses by it. -/
@@ -92,14 +93,17 @@ def passes : Via → M (List CoreK.TyId × List CoreK.TyId)
 
 inductive EntryRole where
   | call (layer : Bool)
-  | host
+  | host (layer : Bool)
 
 def entryOf (c : DeclId) (what : Of) (self : Bool) (role : EntryRole) (params outputs : List CoreK.TyId) : M CoreK.Contract := do
-  let delta := match role with | .call layer => some layer | .host => none
+  let delta := match role with
+    | .call layer => some layer
+    | .host true => some true
+    | .host false => none
   declare "Task"
   let ctx ← CoreK.internContext type
   let self ← if self then pure [← receiverOf c] else pure []
-  let host := role matches .host
+  let host := role matches .host _
   let run := !host && (← read).tasks
   let exits : Array CoreK.ExitSpec := #[{ kind := .ok }, { kind := .fault }]
   return {
@@ -144,23 +148,23 @@ def Callee.contract : Callee → M CoreK.Contract
     entryOf (← ownerOf d) (.code (.set (← nameOf d))) (← c.onObject) (.call ((← fieldFor d).setter == some .code)) params outputs
   | .fields c => entryOf c .fields true (.call false) [] []
   | .readyFields c => entryOf c .readyFields true (.call false) [] []
-  | .attach c => do entryOf c .attach true .host (← constructorParams c) []
-  | .ready c => entryOf c .ready true .host [] []
+  | .attach c => do entryOf c .attach true (.host false) (← constructorParams c) []
+  | .ready c => entryOf c .ready true (.host false) [] []
   | .new c => do entryOf c .new false (.call false) (← constructorParams c) [← referTo c]
-  | .start c => entryOf c .start false .host [] []
+  | .start c => entryOf c .start false (.host false) [] []
   | .slot via => slotContract via
   | .impl c via => do
     let d := via.decl
     let g ← slotContract via
     let what := Of.impl (← typeName (← ownerOf d)) (via.of (← nameOf d))
     return { g with name := (← symbolOf c what) ++ (← via.mark), inputs := g.inputs.setIfInBounds 1 (← receiverOf c), slot := false, pres := [], delta := some false }
-  | .host via => do
+  | .host c via layer => do
     let d := via.decl
     let (params, outputs) ← passes via
     let outputs ← match ← itemFor d with
       | .func { hostResult := some op, .. } => coreResult op.gives
       | _ => pure outputs
-    entryOf (← ownerOf d) (.host (via.of (← nameOf d))) true .host params outputs
+    entryOf c (.host (via.of (← nameOf d))) true (.host layer) params outputs
 where
   /-- The binding of the receiver has to hold (§8.2.2). A static function is chosen by an object as a method is, and then has
   nothing to do with it (§2.6.3): the entry in the slot sets its class up and calls it. That call counts the layer, as it

@@ -397,4 +397,10 @@ end
 
 end
 
+/-- `v` by the operation that the check has chosen, or as it is. It is there for good and goes into the result. -/
+def adapted (ctx : CoreE.EVar) (o : Option Op) (v : Val) : M CoreE.Expr := do
+  match o with
+  | none => return v.code
+  | some o => owned o.gives (← form ctx o.form [v])
+
 end Front.Build.Emit

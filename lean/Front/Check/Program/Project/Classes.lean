@@ -3,6 +3,7 @@ module
 public import Front.Check.Program.Project.Solve
 public import Front.Check.Program.Project.Exports
 public import Front.Check.Program.Project.Properties
+public import Front.Check.Scene
 
 public section
 
@@ -110,21 +111,6 @@ def surfaceOf (made : List Made) (m : Made) (missing : List String) : String :=
 
 end
 
-/-! ## What stands above -/
-
-/-- The scripts' classes above `d`, the nearest first, up to `n`. -/
-def scriptsAbove (v : DeclView) : Nat → DeclId → List DeclId
-  | 0, _ => []
-  | n + 1, d => match (v.item (.cls d)).says.base.cls with
-    | .script b => b :: scriptsAbove v n b
-    | .engine _ => []
-
-/-- The virtual method of the engine that a method `n` of the class `d` overrides. -/
-def overridden (v : DeclView) (d : DeclId) (n : NameId) : Option HostFunc :=
-  match v.fact (.hostMember (.cls (.engine (nativeBase v.hier (.script d)))) n) with
-  | some (_, .method f) => if f.virtual && !f.static then some f else none
-  | _ => none
-
 /-! ## A class by itself -/
 
 /-- Those that are there, and why the others are not. -/
@@ -199,14 +185,27 @@ def storedConstant? (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Option
   let init ← frozenContainer? v.hier (declPlace v d) t.ty value
   return { decl := d, name := v.text n, type := t.ty, first := .constant init, required := false, reflect := false }
 
-/-- The function `d` of the class `c`, or of the interface `c`, below the scripts' classes `above`. -/
-def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (above : List DeclId) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Func := do
+def hostPublisher (v : DeclView) (c : DeclId) (isIface : Bool) (d : DeclId) (e : Decl) (f : Func) :
+    Except Reason (Option DeclId) :=
+  if isIface || f.kind != .method then pure none
+  else if f.layered then pure (if e.body then some d else none)
+  else
+    let args : List View := (v.scopeIds c).map .param
+    let run : Check.J Unit (Option DeclId) := do
+      match ← Check.openedBy v.walkBound d e args with
+      | some (.script m _ _) => return some m
+      | some (.host _) => return some (← Check.firstOf v.walkBound d e args).1
+      | _ => return none
+    (run.run v ()).1
+
+/-- The function `d` of the class `c`, or of the interface `c`. -/
+def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Func := do
   let f ← signatureOf v d e n
   let kind : FuncKind := if e.isInit then .init else if e.isStaticInit then .staticInit else f.kind
-  let begins := (overridden v c n).isSome && !above.any fun b => !(v.fact (.named b n)).isEmpty
-  let hosted := !isIface && kind == .method && if f.layered then e.body else isMarked v e "reflect" || begins
+  let f := { f with kind }
+  let hosted := (← hostPublisher v c isIface d e f) == some d
   let hostResult : Option Op := if hosted then (Check.asCallable f.ret).map fun ⟨_, how⟩ => { form := how.unary } else none
-  return { f with kind, hosted, hostResult }
+  return { f with hosted, hostResult }
 
 /-- The class or interface `m` of the file `path`, whose declarations are `made` and whose groups of exports `headings`, but for
 what its objects have in slots. Then the exported variables without a row, and why something else is not there. -/
@@ -215,7 +214,6 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
   let d := m.id
   let isIface := m.decl.kind == .iface
   let bound := v.classDepth (.script d) + 1
-  let above := if isIface then [] else scriptsAbove v bound d
   let named : List (DeclId × Decl × NameId) := (v.fact (.members d)).filterMap fun k => do
     let e ← v.decl? k
     return (k, e, ← e.name)
@@ -232,7 +230,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     let e ← v.decl? k
     let owner ← e.parent
     if owner == d then none else return Sym.of (← v.typeName? owner) (.member (v.text (← e.name)))
-  let (funcs, whyFuncs) := parted ((named.filter (·.2.1.kind == .func)).map fun (k, e, n) => funcOf v d isIface above k e n)
+  let (funcs, whyFuncs) := parted ((named.filter (·.2.1.kind == .func)).map fun (k, e, n) => funcOf v d isIface k e n)
   let (signals, whySignals) := parted <| named.filterMap fun (k, e, n) =>
     if e.kind == .signal && isMarked v e "reflect" then some (hostedSignal v k e n) else none
   let name ← v.typeName? d

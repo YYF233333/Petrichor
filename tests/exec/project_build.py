@@ -381,6 +381,8 @@ def pressure():
         "attack": attack(),
         "loot": loot(),
         "stash": stash(),
+        "rewards": Program({"rewards.pet": (HERE / "rewards.pet").read_text(encoding="utf-8")},
+            ["rewards.pet"], ["cancelled", "opening", "Coin", "Pass"], engine=True),
         # A failed read and an empty file return the same native values. Both
         # the String and packed array must use this call's error code (§6.2).
         "reads": Program({**folder("reads"), "empty.txt": "", "message.txt": "yes"}, ["reads.pet"], [
@@ -492,11 +494,13 @@ def pressure():
              "watch.gd": """extends Node
 func _ready():
     var t = load("res://tasks.pet").new()
+    t.through_helper()
     t.awaits_failed()
     t.child_failed()
     t.child_failed_detached()
 """},
-            ["watch.gd"], ["failing", "before", "drop own", "failing", "goes on", "failing", "goes on", "5"],
+            ["watch.gd"], ["a starts", "drop helper", "after", "drop a", "drop own",
+                           "failing", "before", "drop own", "failing", "goes on", "failing", "goes on", "5"],
             (("IntDivByZero", "tasks.pet", failure),) * 3, engine=True),
         # The connection matches the method but can never return its result.
         # The same method returned by signature or as a Variant can (§6.3.3).

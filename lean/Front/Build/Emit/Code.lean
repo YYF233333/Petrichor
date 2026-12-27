@@ -34,6 +34,8 @@ structure Locals extends Scope where
   vars : List (VarId × CoreK.Atom) := []
   /-- The innermost loop around. -/
   loop : Option Loop := none
+  /-- Return conversions applied before leaving a host entry, in order. -/
+  returns : List Op := []
 
 def Locals.set (env : Locals) (x : VarId) (a : CoreK.Atom) : Locals :=
   { env with vars := (x, a) :: env.vars.filter (·.1 != x) }
@@ -429,7 +431,12 @@ def stm (types : List Var) : Stm → Locals → M Part
   | .break_, env => return .ends (← leave env Loop.out)
   | .continue_, env => return .ends (← leave env Loop.again)
   | .return_ none, _ => return .ends (.ret [])
-  | .return_ (some e), env => return .ends (.ret [← kept env e])
+  | .return_ (some e), env => do
+    let code ← kept env e
+    let code ← env.returns.foldlM (init := code) fun code o => do
+      let r ← fresh "r"
+      return enclosed (.let_ [r] (looked code) (← adapted env.ctx (some o) { code := .atom (.var r) }))
+    return .ends (.ret [code])
 
 /-- Jumping to the guard releases trial temporaries. Jumping to the body
 also releases the subject (§4.5.3). Each binding order needs its own
