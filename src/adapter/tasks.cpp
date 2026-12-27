@@ -138,7 +138,9 @@ uint32_t Runtime::builtin(exec::Thread &, void *p_context, const Slot *p_args, S
 	{
 		std::lock_guard<std::mutex> lock(runtime.mutex);
 		runtime.tasks.push_back(task);
-		task->stage = task->ticket ? TaskRecord::PARKED : TaskRecord::FINISHING;
+		if (task->stage != TaskRecord::DECIDED) {
+			task->stage = task->ticket ? TaskRecord::PARKED : TaskRecord::FINISHING;
+		}
 	}
 	runtime.drain();
 	r_payload[0] = Slot(uintptr_t(task->retain()));
@@ -154,9 +156,7 @@ uint64_t Runtime::observe(const TaskRef &p_task, const std::vector<TaskRef> &p_t
 			if (p_task->kind == TaskRecord::ALL && t->outcome.exit == k::ExitKind::OK) {
 				continue;
 			}
-			wait.target = t;
-			wait.index = i;
-			wait.watching.clear();
+			wait.select(t, i);
 			break;
 		}
 		wait.watching.emplace(t->id, i);
@@ -169,16 +169,29 @@ uint64_t Runtime::observe(const TaskRef &p_task, const std::vector<TaskRef> &p_t
 	return p_task->ticket;
 }
 
+bool Runtime::Wait::ready() const {
+	return target && (task->stage == TaskRecord::DECIDED || (task->stage == TaskRecord::PARKED && !task->closing()));
+}
+
+void Runtime::Wait::select(const TaskRef &p_target, size_t p_index) {
+	target = p_target;
+	index = p_index;
+	watching.clear();
+	// A combinator has its result before another cleanup can cancel it. A waiting frame is still revocable (§5.3.4).
+	if (!task->task) {
+		task->stage = TaskRecord::DECIDED;
+	}
+}
+
 void Runtime::Wait::published(const TaskRef &p_target) {
 	auto it = watching.find(p_target->id);
-	if (it == watching.end()) {
+	if (it == watching.end() || task->closing()) {
 		return;
 	}
-	index = it->second;
-	watching.erase(it);
-	if (task->kind != TaskRecord::ALL || watching.empty() || p_target->outcome.exit != k::ExitKind::OK) {
-		target = p_target;
-		watching.clear();
+	if (task->kind == TaskRecord::ALL && watching.size() > 1 && p_target->outcome.exit == k::ExitKind::OK) {
+		watching.erase(it);
+	} else {
+		select(p_target, it->second);
 	}
 }
 

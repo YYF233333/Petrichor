@@ -471,13 +471,14 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		r_fn = { &Runtime::task_start, keep(p_image, site) };
 		return true;
 	}
+	// Do not run pending cleanup between installing a ticket and parking its frame.
 	if (name == "signal.wait_raw") {
 		if (p_image.request_text(p_request) != "request signal.wait_raw(Signal) borrow [0] yields { waiting(Ticket[Answer[Variant]]) failed(Fault) fault }") {
 			r_error = "the run time's line for signal.wait_raw is another";
 			return false;
 		}
 		r_fn = { &Runtime::wait_signal, nullptr };
-		return returning(true);
+		return true;
 	}
 	if (name == "task.settled" || name == "task.of" || name == "task.delay" || name == "task.any" || name == "task.all") {
 		return returning(bind_task(p_image, p_request, p_types, r_fn, r_error));
@@ -490,7 +491,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 			return false;
 		}
 		r_fn = signal ? exec::RequestFn{ &Runtime::wait_signal, keep(p_image, WaitSite{ {}, p_types[0] }) } : exec::RequestFn{ &Runtime::task_wait, nullptr };
-		return returning(true);
+		return true;
 	}
 	if ((name == "task.detach" || name == "task.cancel") && p_types.size() == 1) {
 		const bool cancel = name == "task.cancel";
@@ -959,7 +960,7 @@ void Runtime::drain(bool p_leaving) {
 				task->stage = TaskRecord::DRAINING;
 			} else {
 				for (auto &[id, waiting] : waits) {
-					if (!waiting.queued && waiting.target && waiting.task->thread == std::this_thread::get_id() && waiting.task->stage == TaskRecord::PARKED && !waiting.task->closing()) {
+					if (!waiting.queued && waiting.task->thread == std::this_thread::get_id() && waiting.ready()) {
 						waiting.queued = true;
 						(waiting.task->task ? wake : wave).push_back(id);
 					}
@@ -968,12 +969,14 @@ void Runtime::drain(bool p_leaving) {
 				if (!queue.empty()) {
 					const auto it = waits.find(queue.front());
 					queue.pop_front();
-					if (it == waits.end() || it->second.task->closing()) {
+					if (it == waits.end() || !it->second.ready()) {
 						continue;
 					}
 					task = it->second.task;
 					task->ticket = 0;
-					task->stage = TaskRecord::RUNNING;
+					if (task->task) {
+						task->stage = TaskRecord::RUNNING;
+					}
 					wait = waits.extract(it);
 				}
 			}
@@ -986,7 +989,7 @@ void Runtime::drain(bool p_leaving) {
 		}
 		// Reentry can change the first leaf after each release.
 		if (wait) {
-			if (task->stage == TaskRecord::RUNNING) {
+			if (task->stage == TaskRecord::RUNNING || task->stage == TaskRecord::DECIDED) {
 				receive(wait.mapped());
 			} else {
 				wait.mapped().disconnect();
