@@ -97,8 +97,8 @@ def decided (r : VarId) (c : At) : Expr → Making Ways
     return { code := w.code ++ [.set r (.pick (.var r (.builtin .bool)) (bool false) (bool true) (.builtin .bool))], yes := w.no, no := w.yes }
   | .binary l first rest => do
     match rest with
-    | (.and, _) :: _ => decidedAll r c true (← decided r c first) rest
-    | (.or, _) :: _ => decidedAll r c false (← decided r c first) rest
+    | (.and, _) :: _ => decidedAll r c true first.id (← decided r c first) rest
+    | (.or, _) :: _ => decidedAll r c false first.id (← decided r c first) rest
     | _ => plain (.binary l first rest)
   | .typeTest l negated e t => do
     let kept : Option Found := match ← asked c e t with
@@ -116,14 +116,16 @@ where
   plain (e : Expr) : Making Ways := do
     return { code := [.set r (← condition c (← expr c e))], yes := c.found, no := c.found }
 
-/-- The other operands of `and` or `or`, each only where those before it leave the answer open. -/
-def decidedAll (r : VarId) (c : At) (and_ : Bool) (w : Ways) : List (SyntaxKinds.BinaryOp × Expr) → Making Ways
+/-- The other operands of `and` or `or`, each only where those before it, the last one at the node `n`, leave the answer open. -/
+def decidedAll (r : VarId) (c : At) (and_ : Bool) (n : UInt32) (w : Ways) : List (SyntaxKinds.BinaryOp × Expr) → Making Ways
   | [] => return w
   | (_, e) :: rest => do
+    let known ← known n
     let x ← decided r { c with found := if and_ then w.yes else w.no } e
     let on : Exp := .var r (.builtin .bool)
-    let code := w.code ++ [if and_ then .if_ on none x.code [] else .if_ on none [] x.code]
-    decidedAll r c and_ (if and_ then { code, yes := x.yes, no := met w.no x.no } else { code, yes := met w.yes x.yes, no := x.no }) rest
+    let code := if known == some !and_ then w.code
+      else w.code ++ [if and_ then .if_ on none x.code [] else .if_ on none [] x.code]
+    decidedAll r c and_ e.id (if and_ then { code, yes := x.yes, no := met w.no x.no } else { code, yes := met w.yes x.yes, no := x.no }) rest
 
 end
 

@@ -407,9 +407,10 @@ def pressure():
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
         # Reading a scene from another class's constant sets that class up first. By its own type, as
         # a Resource, from a local constant and in a table it is one resource, and each read of the
-        # table gives the same one (§3.6.3, §6.6.3).
+        # table gives the same one (§3.6.3, §6.6.3). main.tscn has the visitor in it, which names that
+        # scene only where a constant rules it out.
         "constants": Program({**folder("constants"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
-            ["visitor.pet"], ["visitor", "gallery", "Room", "true true", "true true"], engine=True),
+            ["visitor.pet"], ["visitor", "gallery", "Room", "true true", "true true", "true false"], engine=True),
         # The resource held by the script calls Depot again in PREDELETE, and its
         # retired member still sees Depot's preloaded scene before shutdown drops it (§6.6.3).
         "closing": Program({**folder("closing"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},

@@ -581,7 +581,6 @@ def storageOf (d : DeclId) : M UInt32 := do
 
 /-! ## Requests about a class -/
 
-/-- Asks whether the static `d` has a value, or gives it its first one. -/
 def constantRequest (row : String) (d : DeclId) : M UInt32 := do
   let c ← ownerOf d
   let m ← fieldFor d

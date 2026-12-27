@@ -74,12 +74,6 @@ def connected (and_ : Bool) : List Exp → Exp
   | e :: es => if and_ then .pick e (connected and_ es) (bool false) (.builtin .bool)
     else .pick e (bool true) (connected and_ es) (.builtin .bool)
 
-/-- `e` behind the value `a`, which is evaluated though nobody wants it (§4.1.1 point 1). -/
-def behind (a : Option Exp) (e : Exp) : Exp :=
-  match a with
-  | none | some (.const ..) | some (.var ..) | some (.self ..) => e
-  | some a => .after a e
-
 /-- `e` as a `t` that is above its type. -/
 def seenAs (at_ : Out.Place) (t : Ty) (e : Exp) : Exp :=
   let x : Form [e.type] e.type := .arg 0
@@ -181,6 +175,15 @@ reaches it, it does not come out at all. -/
 def known (n : UInt32) : Judge St (Option Bool) := do
   let (yes, no) ← look (.outcome n)
   return if yes == no then none else some yes
+
+/-- The operands of `and` or `or`, each with its node, up to one that decides. -/
+def evaluated (and_ : Bool) : List (UInt32 × Worked) → Judge St (List Exp)
+  | [] => return []
+  | [(_, x)] => do return [← condition c x]
+  | (n, x) :: xs => do
+    let e ← condition c x
+    if (← known n) == some !and_ then return [e]
+    return e :: (← evaluated and_ xs)
 
 /-! ## What belongs to a class -/
 
@@ -562,7 +565,8 @@ def expr : Expr → Judge St Worked
     let others := operands rest
     let along := chain l.id 0 x rest
     let joined (and_ : Bool) : Judge St Worked := do
-      value l.id (.builtin .bool) (connected and_ (← (x :: (← others)).mapM (condition c)))
+      let nodes := first.id :: rest.map (·.2.id)
+      value l.id (.builtin .bool) (connected and_ (← evaluated c and_ (nodes.zip (x :: (← others)))))
     match rest with
     | (.and, _) :: _ => joined true
     | (.or, _) :: _ => joined false
@@ -688,10 +692,11 @@ def chain (n : UInt32) (i : Nat) (x : Worked) : List (SyntaxKinds.BinaryOp × Ex
 def arms (n : UInt32) (last : Worked) : List (Expr × Expr) → Judge St Worked
   | [] => return last
   | (v, k) :: bs => do
+    let known ← known k.id
     let k ← condition c (← expr k)
     let v ← expr v
     let rest ← arms n last bs
-    return ⟨.cond n v.1 rest.1, .cond k v.2 rest.2⟩
+    return ⟨.cond n v.1 rest.1, .cond k known v.2 rest.2⟩
 
 /-- The links behind `b`, which has the value `a`, if it has one. -/
 def links (b : Before) (a : Option Worked) : List Link → Judge St Worked

@@ -338,13 +338,14 @@ def branches (c : Cx) : List (Expr × Expr) → List ((UInt32 × Step) × (UInt3
   | (v, k) :: bs => ((v.id, expr c v), (k.id, fun yes no => expr c k (some (yes, no)))) :: branches c bs
 
 /-- The operands of `and` or `or`. `first` is the one before `rest`, and `one` says that it leaves
-only one way to the next. -/
+only one way to the next. The outcome at an operand is that of all up to it. The last one has none. -/
 def connect (c : Cx) (and_ : Bool) (to : Exits) (id : UInt32) (one : Bool) (first : Exits → Step) :
     List (SyntaxKinds.BinaryOp × Expr) → Step
   | [] => first to
   | (_, e) :: rest =>
     let on : Way := ⟨id, if and_ then .yes else .no⟩
-    let m := first (if and_ then (on, to.2) else (to.1, on))
+    let (yes, no) := if and_ then (on, to.2) else (to.1, on)
+    let m := first (yes, no) ≫ .outcome id yes no
     (if one then m ≫ .resume on else c.region on m)
       ≫ connect c and_ to e.id (oneWay e and_) (fun to => expr c e (some to)) rest
 
@@ -358,7 +359,7 @@ def either (c : Cx) (to : Exits) : List (Expr × Expr) → Step
   | [] => .stay
   | (v, k) :: bs =>
     let (yes, no) := exits k.id
-    c.region no (c.region yes (expr c k (some (yes, no))) ≫ expr c v (some to)) ≫ either c to bs
+    c.region no (c.region yes (expr c k (some (yes, no)) ≫ .outcome k.id yes no) ≫ expr c v (some to)) ≫ either c to bs
 
 /-- The operators of one node, from the left: each runs before the next operand is worked out
 (§4.2). `left` is the operand on the left, and then `n` itself with the result so far. -/
