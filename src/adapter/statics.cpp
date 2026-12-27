@@ -285,6 +285,21 @@ bool bind_ensure_class(const exec::Image &p_image, uint32_t p_request, const exe
 	return side;
 }
 
+void static_initializers(const exec::RequestFn &p_ask, std::vector<std::pair<const void *, exec::EntryRef>> &r_out) {
+	if (p_ask.call != &ensure_class) {
+		return;
+	}
+	for (const Side *side = static_cast<const Side *>(p_ask.context); side; side = side->base) {
+		if (side->entry) {
+			r_out.emplace_back(side, side->entry);
+		}
+	}
+}
+
+bool static_pending(const void *p_side) {
+	return static_cast<const Side *>(p_side)->state.load(std::memory_order_acquire) == State::COLD;
+}
+
 void clear_statics(const exec::Domain &p_domain) {
 	// Code that runs meanwhile can set up another class, which is the last one then. Each
 	// has one turn, so this ends whatever that code puts into the variables.

@@ -24,6 +24,8 @@ struct FunctionSite {
 	// captured, or the receiver.
 	std::vector<const TypeRecord *> bound;
 	bool binds = false; // A bind closure calls its first capture and has the same receiver (§5.3.5).
+	void (*retain)(void *p_context, std::vector<std::shared_ptr<const void>> &r_held) = nullptr;
+	void *retain_context = nullptr;
 };
 
 // What a value of a function type points to.
@@ -36,6 +38,7 @@ struct Function {
 	// had ended, and no call through that one gets so far (rt.callable).
 	EntryRef target;
 	std::vector<Slot> bound;
+	std::vector<std::shared_ptr<const void>> retained; // Released before image and implementation.
 };
 
 inline Function &function_of(Slot p_value) {

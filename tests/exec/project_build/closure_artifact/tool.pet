@@ -1,0 +1,5 @@
+extends Node
+
+@reflect func maker() -> Callable:
+	return func() -> String:
+		return preload("room.tscn").resource_path

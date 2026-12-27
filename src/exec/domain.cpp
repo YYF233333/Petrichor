@@ -354,6 +354,24 @@ class Linker {
 		for (size_t i = 0; ok && i < group.size(); i++) {
 			ok = group[i]->loading->generate() || blame(*p_group->images[i]);
 		}
+		if (ok) {
+			p_group->binds_functions = std::any_of(p_group->needs.begin(), p_group->needs.end(), [](const std::shared_ptr<const Group> &p_need) { return p_need->binds_functions; }) ||
+					std::any_of(p_group->images.begin(), p_group->images.end(), [&](const std::unique_ptr<Image> &p_image) { return domain.host.needs_function_binding(*p_image); });
+			if (p_group->binds_functions) {
+				for (const std::unique_ptr<Image> &image : p_group->images) {
+					for (const std::unique_ptr<FunctionSite> &site : image->functions) {
+						domain.host.bind_function(*image, *site);
+					}
+				}
+			} else {
+				for (const std::unique_ptr<Image> &image : p_group->images) {
+					for (EntryInfo &entry : image->entries) {
+						std::vector<EntryRef>().swap(entry.calls);
+						std::vector<uint32_t>().swap(entry.asks);
+					}
+				}
+			}
+		}
 		return ok || unlink(p_paths);
 	}
 

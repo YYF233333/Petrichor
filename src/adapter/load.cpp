@@ -1,7 +1,10 @@
 #include "adapter/load.h"
 
 #include "adapter/pet_script.h"
+#include "adapter/runtime.h"
+#include "adapter/statics.h"
 #include "adapter/text.h"
+#include "exec/function.h"
 #include "library/hold.h"
 #include "library/item.h"
 #include "library/rows.gen.h"
@@ -12,7 +15,10 @@
 #include <algorithm>
 #include <map>
 #include <mutex>
+#include <set>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 using namespace godot;
@@ -40,65 +46,143 @@ bool load_now(const String &p_path, Variant &r_value) {
 
 } // namespace
 
-struct PreloadedValues {
-	struct Value {
-		Variant held;
-		exec::Slot reference[2];
-	};
-	std::map<String, Value> by_path;
+struct PreloadedValue {
+	Variant held;
+	exec::Slot reference[2];
 };
 
 namespace {
 
 // A scene can refer by type back to this file, and so keep its image.
-// Only the scripts own the resources, including those of inner classes.
+// Only scripts and closures that need a preloaded resource own it.
 struct Preload {
-	const exec::TypeRecord *type;
-	std::vector<String> paths;
-	std::mutex mutex;
-	std::weak_ptr<const PreloadedValues> published;
+	struct Entry {
+		std::weak_ptr<const PreloadedValue> published;
+	};
 
-	std::shared_ptr<const PreloadedValues> current() {
+	const exec::TypeRecord *type;
+	std::mutex mutex;
+	std::map<String, Entry> entries;
+	std::vector<std::pair<String, Entry *>> ordered;
+	std::unordered_map<uint32_t, std::vector<Entry *>> by_entry;
+
+	std::shared_ptr<const PreloadedValue> current(const Entry &p_entry) {
 		std::lock_guard<std::mutex> lock(mutex);
-		return published.lock();
+		return p_entry.published.lock();
 	}
 
-	std::shared_ptr<const PreloadedValues> prepare(std::string &r_error) {
-		if (auto earlier = current()) {
-			return earlier;
-		}
-		auto loaded = std::make_shared<PreloadedValues>();
-		for (const String &path : paths) {
-			auto [it, added] = loaded->by_path.try_emplace(path);
-			if (!added) {
+	bool prepare(std::vector<std::shared_ptr<const PreloadedValue>> &r_held, std::string &r_error) {
+		for (const auto &[path, entry] : ordered) {
+			if (auto earlier = current(*entry)) {
+				r_held.push_back(std::move(earlier));
 				continue;
 			}
-			auto &value = it->second;
-			if (!load_now(path, value.held)) {
+			auto loaded = std::make_shared<PreloadedValue>();
+			if (!load_now(path, loaded->held)) {
 				r_error = "LoadCycle: " + utf8_of(path);
-				return nullptr;
+				return false;
 			}
-			const Ref<PetScript> script = value.held;
-			if ((script.is_valid() && !script->image) || !library::lend_item(*type, value.held, value.reference)) {
+			const Ref<PetScript> script = loaded->held;
+			if ((script.is_valid() && !script->image) || !library::lend_item(*type, loaded->held, loaded->reference)) {
 				r_error = "could not preload " + utf8_of(path) + " as " + type->text;
-				return nullptr;
+				return false;
 			}
+			std::shared_ptr<const PreloadedValue> kept;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				if (auto earlier = entry->published.lock()) {
+					kept = std::move(earlier);
+				} else {
+					entry->published = loaded;
+					kept = std::move(loaded);
+				}
+			}
+			r_held.push_back(std::move(kept));
 		}
-		std::lock_guard<std::mutex> lock(mutex);
-		if (auto earlier = published.lock()) {
-			return earlier;
-		}
-		published = loaded;
-		return loaded;
+		return true;
 	}
 };
 
 uint32_t preloaded(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
 	Preload &row = *static_cast<Preload *>(p_context);
-	const auto values = row.current();
-	const auto &value = values->by_path.at(library::lent<String>(p_args));
-	library::copy_value(*row.type, value.reference, r_payload);
+	const auto value = row.current(row.entries.at(library::lent<String>(p_args)));
+	library::copy_value(*row.type, value->reference, r_payload);
 	return 0;
+}
+
+bool has_preload(const exec::Image &p_image) {
+	return std::any_of(p_image.asks.begin(), p_image.asks.end(), [](const exec::RequestFn &p_ask) { return p_ask.call == &preloaded; });
+}
+
+struct PreloadTarget {
+	Preload *row;
+	const Preload::Entry *entry;
+
+	bool operator==(const PreloadTarget &p_other) const {
+		return row == p_other.row && entry == p_other.entry;
+	}
+};
+
+struct StaticPreloads {
+	const void *side;
+	std::vector<PreloadTarget> targets;
+};
+
+struct FunctionPreloads {
+	std::vector<PreloadTarget> always;
+	std::vector<StaticPreloads> statics;
+};
+
+void add_target(std::vector<PreloadTarget> &r_out, PreloadTarget p_target) {
+	if (std::find(r_out.begin(), r_out.end(), p_target) == r_out.end()) {
+		r_out.push_back(p_target);
+	}
+}
+
+void collect_entry_preloads(exec::EntryRef p_root, std::vector<PreloadTarget> &r_targets, std::vector<std::pair<const void *, exec::EntryRef>> &r_statics) {
+	std::vector<exec::EntryRef> pending{ p_root };
+	std::set<std::pair<const exec::Image *, uint32_t>> seen;
+	while (!pending.empty()) {
+		const exec::EntryRef cur = pending.back();
+		pending.pop_back();
+		if (!cur || !seen.emplace(cur.image, cur.entry).second) {
+			continue;
+		}
+		const exec::EntryInfo &info = cur.info();
+		for (const exec::EntryRef &next : info.calls) {
+			pending.push_back(next);
+		}
+		for (uint32_t req : info.asks) {
+			const exec::RequestFn &ask = cur.image->asks[req];
+			if (ask.call == &preloaded) {
+				Preload *row = static_cast<Preload *>(ask.context);
+				if (const auto found = row->by_entry.find(cur.entry); found != row->by_entry.end()) {
+					for (const Preload::Entry *entry : found->second) {
+						add_target(r_targets, { row, entry });
+					}
+				}
+			} else {
+				static_initializers(ask, r_statics);
+			}
+		}
+	}
+}
+
+void retain_function_preloads(void *p_context, std::vector<std::shared_ptr<const void>> &r_held) {
+	const auto &plan = *static_cast<const FunctionPreloads *>(p_context);
+	const auto take = [&](const std::vector<PreloadTarget> &p_targets) {
+		for (const PreloadTarget &target : p_targets) {
+			if (auto value = target.row->current(*target.entry)) {
+				r_held.push_back(std::move(value));
+			}
+		}
+	};
+	take(plan.always);
+	for (const StaticPreloads &item : plan.statics) {
+		if (static_pending(item.side)) {
+			take(item.targets);
+		}
+	}
 }
 
 } // namespace
@@ -119,8 +203,9 @@ bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Ho
 	}
 	auto row = std::make_shared<Preload>();
 	row->type = p_types[0];
-	for (const k::Entry &entry : p_image.program().entries) {
-		for (const k::Block &block : entry.blocks) {
+	const auto &entries = p_image.program().entries;
+	for (uint32_t i = 0; i < entries.size(); i++) {
+		for (const k::Block &block : entries[i].blocks) {
 			const auto *ask = block.edge.if_is<k::Edge::Ask>();
 			if (!ask || ask->op.ref != p_request) {
 				continue;
@@ -131,12 +216,55 @@ bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Ho
 				r_error = "resource.preloaded needs the path literal supplied by the compiler";
 				return false;
 			}
-			row->paths.push_back(godot_string(p_image.str(text->text)));
+			const String path = godot_string(p_image.str(text->text));
+			auto [it, added] = row->entries.try_emplace(path);
+			if (added) {
+				row->ordered.emplace_back(path, &it->second);
+			}
+			auto &used = row->by_entry[i];
+			if (std::find(used.begin(), used.end(), &it->second) == used.end()) {
+				used.push_back(&it->second);
+			}
 		}
 	}
 	r_fn = { &preloaded, row.get() };
 	p_image.keep(std::move(row));
 	return true;
+}
+
+bool Runtime::needs_function_binding(const exec::Image &p_image) const {
+	return has_preload(p_image);
+}
+
+void Runtime::bind_function(const exec::Image &p_image, exec::FunctionSite &r_site) {
+	if (r_site.kind == exec::FunctionSite::METHOD || !r_site.target) {
+		return;
+	}
+	auto plan = std::make_shared<FunctionPreloads>();
+	std::vector<std::pair<const void *, exec::EntryRef>> statics;
+	collect_entry_preloads(r_site.target, plan->always, statics);
+	std::unordered_set<const void *> seen_sides;
+	for (size_t i = 0; i < statics.size(); i++) {
+		const auto [side, entry] = statics[i];
+		if (!seen_sides.insert(side).second) {
+			continue;
+		}
+		std::vector<PreloadTarget> targets;
+		collect_entry_preloads(entry, targets, statics);
+		targets.erase(std::remove_if(targets.begin(), targets.end(), [&](const PreloadTarget &p_target) {
+			return std::find(plan->always.begin(), plan->always.end(), p_target) != plan->always.end();
+		}),
+				targets.end());
+		if (!targets.empty()) {
+			plan->statics.push_back({ side, std::move(targets) });
+		}
+	}
+	if (plan->always.empty() && plan->statics.empty()) {
+		return;
+	}
+	r_site.retain = &retain_function_preloads;
+	r_site.retain_context = plan.get();
+	p_image.keep(std::move(plan));
 }
 
 namespace {
@@ -151,7 +279,7 @@ std::vector<const exec::Image *> owners(std::vector<const exec::Image *> p_pendi
 		if (!seen.insert(image).second) {
 			continue;
 		}
-		if (std::any_of(image->asks.begin(), image->asks.end(), [](const exec::RequestFn &p_ask) { return p_ask.call == &preloaded; })) {
+		if (has_preload(*image)) {
 			found.push_back(image);
 		}
 		for (const exec::EntryRef &entry : image->externs) {
@@ -178,8 +306,8 @@ bool prepare_entries(const exec::Image &p_image, std::string &r_error) {
 	return true;
 }
 
-std::vector<std::shared_ptr<const PreloadedValues>> retain_preloads(const std::vector<std::shared_ptr<const exec::Image>> &p_active) {
-	std::vector<std::shared_ptr<const PreloadedValues>> held;
+std::vector<std::shared_ptr<const PreloadedValue>> retain_preloads(const std::vector<std::shared_ptr<const exec::Image>> &p_active) {
+	std::vector<std::shared_ptr<const PreloadedValue>> held;
 	std::vector<const exec::Image *> roots;
 	for (const auto &image : p_active) {
 		roots.push_back(image.get());
@@ -187,7 +315,12 @@ std::vector<std::shared_ptr<const PreloadedValues>> retain_preloads(const std::v
 	for (const exec::Image *image : owners(std::move(roots))) {
 		for (const auto &ask : image->asks) {
 			if (ask.call == &preloaded) {
-				held.push_back(static_cast<Preload *>(ask.context)->current());
+				Preload &row = *static_cast<Preload *>(ask.context);
+				for (const auto &item : row.ordered) {
+					if (auto value = row.current(*item.second)) {
+						held.push_back(std::move(value));
+					}
+				}
 			}
 		}
 	}
@@ -195,14 +328,10 @@ std::vector<std::shared_ptr<const PreloadedValues>> retain_preloads(const std::v
 }
 
 // A call to another file does not load that file with this script (§6.6.3).
-bool prepare_preloads(const exec::Image &p_image, std::vector<std::shared_ptr<const PreloadedValues>> &r_held, std::string &r_error) {
+bool prepare_preloads(const exec::Image &p_image, std::vector<std::shared_ptr<const PreloadedValue>> &r_held, std::string &r_error) {
 	for (const auto &ask : p_image.asks) {
-		if (ask.call == &preloaded) {
-			auto held = static_cast<Preload *>(ask.context)->prepare(r_error);
-			if (!held) {
-				return false;
-			}
-			r_held.push_back(std::move(held));
+		if (ask.call == &preloaded && !static_cast<Preload *>(ask.context)->prepare(r_held, r_error)) {
+			return false;
 		}
 	}
 	return true;
