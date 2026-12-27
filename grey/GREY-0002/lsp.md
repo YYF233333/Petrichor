@@ -1,10 +1,10 @@
 # 直接取得编辑和选中后解析的对照
 
-在 Windows 上用 Godot 4.7.2、已有的编辑器插件和 [LspClient](../../tests/engine/run.py) 连接临时项目的语言服务器。两种客户端各用一条连接。第二次启动编辑器后交换连接顺序，结果相同。
+在 Windows 上用 Godot 4.7.2、已有的编辑器插件和 [LspClient](https://github.com/YYF233333/Petrichor/blob/0cde8eaaf389e4d50be59df6305fab00fe278f17/tests/engine/run.py#L1384) 连接临时项目的语言服务器。两种客户端各用一条连接。第二次启动编辑器后交换连接顺序，结果相同。
 
 ## 输入
 
-在 [LSP 测试项目](../../tests/engine/lsp)的副本根目录增加两个文件。使用 LF，保留行尾换行。`door.pet` 的第一版在 `extends Node` 和声明之间有三行空行。
+在 [LSP 测试项目](https://github.com/YYF233333/Petrichor/tree/0cde8eaaf389e4d50be59df6305fab00fe278f17/tests/engine/lsp)的副本根目录增加两个文件。使用 LF，保留行尾换行。`door.pet` 的第一版在 `extends Node` 和声明之间有三行空行。
 
 `caller.pet`
 

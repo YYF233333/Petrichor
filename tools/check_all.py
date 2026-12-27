@@ -61,7 +61,8 @@ def independent(*steps):
 FORMAT = [*PY, "src/exec/format_gen.py"]
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
-    [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]]],
+    [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]],
+     ["grey", [*PY, "skills/grey.py", "check"]]],
     # corek-trace is no default target, and SCons builds it only where it has no cached fixtures.
     [["lake", ["lake", "build"]]],
     [["corek-trace", ["lake", "build", "corek-trace"]]],
@@ -274,7 +275,7 @@ def check(godot, only, previous=None):
             break
     after = tree()
     # A new file that nobody has added is on this disk and in no commit.
-    strangers = git("ls-files", "--others", "--exclude-standard", "--", "src", "lean", "tests", "tools", "docs", ".github").split("\n")
+    strangers = git("ls-files", "--others", "--exclude-standard", "--", "src", "lean", "tests", "tools", "docs", "grey", "skills", ".github").split("\n")
     result = {"tree": before, "tree at the end": after, "head": head, "not in git": [name for name in strangers if name], "steps": codes, "not run": [name for name in STEPS if name not in codes]}
     unfinished = folder / "result.part"
     unfinished.write_text(json.dumps(result, indent=1), encoding="utf-8")
