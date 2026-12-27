@@ -406,6 +406,8 @@ def pressure():
             ["selection.pet"], ["[0.25, 0.75]"]),
         "packing": Program({"packing.pet": (HERE / "packing.pet").read_text(encoding="utf-8")},
             ["packing.pet"], ["[1, 2] [3, 4]", "[255, 0]"], (("ElementType", "packing.pet", 13),)),
+        "inherited": Program({"inherited.pet": (HERE / "inherited.pet").read_text(encoding="utf-8")},
+            ["inherited.pet"], ["true"]),
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),

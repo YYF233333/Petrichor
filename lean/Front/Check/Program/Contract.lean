@@ -485,7 +485,7 @@ structure Class where
   signals : List HostedSignal := []
   /-- The variables of classes above it whose slots have to be full in its own objects, because an accessor here reads them
   (§2.2 point 4). Objects of those classes, and of others below them, do not need that. -/
-  needs   : List Sym := []
+  needs   : List DeclId := []
   funcs   : List Func
   /-- For each slot above it and of its own that has another answer from this class on than in its base: where it declares the
   name, and where the slot is one of an interface that is not above its base. So the nearest class that has the slot here is
@@ -520,8 +520,8 @@ def Class.implementsAt (c : Class) (args : List Ty) : List (DeclId × List Ty) :
 
 /-- The storage that has to be full when an object of it, or of a class below, is handed over, beside what the classes above it
 ask for. -/
-def Class.required (c : Class) : List String :=
-  (c.needs ++ (c.members.filter (·.required)).map fun m => Sym.of c.name (.member m.name)).map Sym.text
+def Class.required (c : Class) : List DeclId :=
+  c.needs ++ (c.members.filter (·.required)).map (·.decl)
 
 /-- The checked declaration behind a reference from another body. -/
 inductive ClassItem where

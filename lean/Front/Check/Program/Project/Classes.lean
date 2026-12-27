@@ -228,7 +228,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
   let needs := asked.filterMap fun k => do
     let e ← v.decl? k
     let owner ← e.parent
-    if owner == d then none else return Sym.of (← v.typeName? owner) (.member (v.text (← e.name)))
+    if owner == d then none else return (k, (Sym.of (← v.typeName? owner) (.member (v.text (← e.name)))).text)
   let (funcs, whyFuncs) := parted ((named.filter (·.2.1.kind == .func)).map fun (k, e, n) => funcOf v d isIface k e n)
   let (signals, whySignals) := parted <| named.filterMap fun (k, e, n) =>
     if e.kind == .signal && isMarked v e "reflect" then some (hostedSignal v k e n) else none
@@ -248,8 +248,9 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     parent, counts, initializer := initializer.map (·.1), initArgs := (initializer.map fun (_, args) => args.map (·.ty)).getD []
     startup, isAbstract := isMarked v m.decl "abstract"
     implements := (if isIface then (v.item (.iface d)).says.parents else (v.item (.cls d)).says.implements).map fun i => (i.iface, i.args)
-    members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics, needs, funcs, asks, fills := [], properties
-    surface := surfaceOf v made m (needs.map Sym.text ++ (members.filter (·.required)).map (·.name)) }, unshown,
+    members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics
+    needs := needs.map Prod.fst, funcs, asks, fills := [], properties
+    surface := surfaceOf v made m (needs.map Prod.snd ++ (members.filter (·.required)).map (·.name)) }, unshown,
     whyValues ++ whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whySignals ++ whyInit)
 
 /-! ## What it has in the slots above it -/
