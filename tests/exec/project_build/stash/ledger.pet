@@ -1,0 +1,4 @@
+class_name Ledger
+
+pub static func kind(slot: Object) -> String:
+	return "coins" if slot is Stash[int].Slot else "other"

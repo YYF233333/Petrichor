@@ -125,7 +125,7 @@ holdings and results are fixed. -/
 others may have run, so no loan from a slot is there. `l` are the loans that `gen`
 goes on with into the `join`, whose merge block is `b`. -/
 abbrev defBase (c : Cfg) (l : Loans) (b : BlockId) (live : List VarId) : Cfg :=
-  ({ c with loans := l, sk := [.out b (live.map .var)] } : Cfg).passed
+  ({ c with runCtx := none, loans := l, sk := [.out b (live.map .var)] } : Cfg).passed
 
 /-- What `gen` fixes when it enters `join defs in x` from `c`: the variables
 `held at` takes over, the merge block `b` carrying `live`, and one plan per
@@ -190,7 +190,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   | op {c : Cfg} {o : Op} {x : Expr} {xs : List Expr} {l : Loc} : c.ctl = .eval (.op o (x :: xs) l) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .op o l [] xs :: c.sk }
   | await {c : Cfg} {x : Expr} {l : Loc} : c.ctl = .eval (.await x l) →
-      SStep cx ke T W c { c with ctl := .eval x, sk := .await l :: c.sk }
+      SStep cx ke T W c { c with ctl := .eval x, sk := .await (cx.p.waitSite x l) :: c.sk }
   | case {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)} {b : BlockId} {live : List VarId} {l : Loans} :
       c.ctl = .eval (.case x arms) → live = (caseBase c x).live →
       (∀ co, W b.toNat = some co → SameBase co (caseBase c x)) →
@@ -233,7 +233,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   | opDone {c : Cfg} {a : Atom} {o : Op} {l : Loc} {done : List Atom} {k : List SFrame} :
       c.ctl = .ret [a] → c.sk = .op o l done [] :: k →
       SStep cx ke T W c { c with ctl := .exec o l (done ++ [a]), sk := k }
-  | awaitRet {c : Cfg} {t : Atom} {l : Loc} {k : List SFrame} : c.ctl = .ret [t] → c.sk = .await l :: k →
+  | awaitRet {c : Cfg} {t : Atom} {l : WaitSite} {k : List SFrame} : c.ctl = .ret [t] → c.sk = .await l :: k →
       SStep cx ke T W c (checkedCfg cx { c with sk := k } (.park t l) { c with ctl := .park t l, sk := k })
   | jumpNext {c : Cfg} {a : Atom} {h : Label} {done : List Atom} {x : Expr} {xs : List Expr} {k : List SFrame} :
       c.ctl = .ret [a] → c.sk = .jump h done (x :: xs) :: k →
@@ -348,6 +348,11 @@ first where `ty` differs. -/
   if ty = pt then ss = [] ∧ ed = ask a
   else ∃ v, v ∉ live ∧ T v = pt ∧ ss = [.pure v pt (opRef "view" noRef) #[.var a]] ∧ ed = ask v
 
+@[expose] def wakeCfg (cx : LCx) (c : Cfg) (ty : TyId) (y : VarId) : Cfg :=
+  let held := if cx.sig.owns ty then c.held ++ [(c.lvl, y)] else c.held
+  let co := { c with ctl := .ret [.var y], held }
+  checkedCfg cx co (.ret [.var y]) co
+
 mutual
 /-- What `gen` emits from a configuration: `ss` then `ed`. -/
 inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Cfg → List Stmt → Edge → Prop
@@ -359,14 +364,15 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   /-- `await`, which only a task body, run only in run(t), reaches: the
   resumed block returns the value; the stopped block exits by stop; the deep
   block, if any, raises the call key's error. -/
-  | park {c : Cfg} {q : VarId} {l : Loc} {rt : TyId} {z w : VarId} {t1 t2 : Target} {t3 : Option Target} :
+  | park {c : Cfg} {q : VarId} {l : WaitSite} {rt : TyId} {z w : VarId} {t1 t2 : Target} {t3 : Option Target} :
       c.ctl = .park (.var q) l → cx.sig.kindOf (T q) = .ticket rt →
+      l.held = (if cx.sig.owns rt then some rt else none) →
       z ∉ c.live → w ∉ c.live → t1.args = #[.var z] → t2.args = #[.var w] →
       (∃ y, Params ke T t1.block.toNat [y] ∧ T y = rt ∧ y ∉ c.live ∧
-        W t1.block.toNat = some (checkedCfg cx { c.passed with ctl := .ret [.var y] } (.ret [.var y]) { c.passed with ctl := .ret [.var y] })) →
+        W t1.block.toNat = some (wakeCfg cx c.passed rt y)) →
       (∃ y, Params ke T t2.block.toNat [y] ∧ T y = reasonTy cx ∧ y ∉ c.live ∧
         W t2.block.toNat = some (exitBy cx c.passed .stop [.var y] c.held)) →
-      DeepImpl cx ke T W c l t3 → cx.c.ctxs = [.run] →
+      DeepImpl cx ke T W c l.loc t3 → cx.c.ctxs = [.run] →
       Impl cx ke T W c [] (.park (.var q) z t1 w t2 t3)
   /-- The stop self-check (§8.2.3 point 5): a `case` on the run's context `cv`
   goes on in block `go` for sync(i); for run(t), block `chk` loads `t`'s
@@ -390,12 +396,13 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   the value is only lent, the parts lent like it. -/
   | case {c : Cfg} {x : VarId} {t : TyId} {whole : Bool} {arms : List (String × List EVar × Expr)} {k : List SFrame}
       {tags : List (String × List TyId)} {armsK : List Arm} :
-      c.ctl = .ret [.var x] → c.sk = .case arms :: k → cx.sig.opened (T x) = (t, whole) → cx.sig.armsOf t = some tags →
+      c.ctl = .ret [.var x] → c.sk = .case arms :: k → caseArms cx.sig (T x) = some (t, whole, tags) →
+      (cx.sig.kindOf (T x) = .ctx → heldVar c.held (.var x) = false) →
       (∀ tt ∈ tags, (arms.filter (·.1 == tt.1)).length = 1) → (∀ arm ∈ arms, tags.any (·.1 == arm.1)) →
       armsK.length = arms.length →
       (∀ aa ∈ armsK.zip arms, ∃ parts tys, tags.lookup aa.2.1 = some parts ∧
         tys = (if whole then parts else parts.map cx.sig.lentTy) ∧ aa.2.2.1.length = tys.length ∧
-        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg cx c x whole tys aa.2.2.1 aa.2.2.2 k)) →
+        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg cx c x t whole aa.2.1 tys aa.2.2.1 aa.2.2.2 k)) →
       Impl cx ke T W c [] (.case (.var x) armsK.toArray)
   /-- Falling through to a merge block: the results, then the held values no
   name reaches after the merge, become its parameters, of their types, and

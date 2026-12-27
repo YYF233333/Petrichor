@@ -12,8 +12,9 @@ Whether the rows of a program say of each class what its declarations say.
 open. It cannot see that a row names another method than the source means: of two methods with one
 signature, or that of a base class where the class has overridden it since. So the rows are held
 to the declarations here. What answers is worked out by the rule itself (§2.6.3): the nearest
-method of the name from the class on upwards. `Class.fills`, from which the rows are written, is
-not read.
+method of the name from the class on upwards. Only the choice to convert a task's result comes
+from `Class.fills`. It can outlive the difference in types which called for it, as when a method
+returns `T: Node` for a slot returning `Node`, and one call chooses `T = Node`.
 
 A property that an interface asks for has two slots, and an entry in each that gets to the variable
 or the engine's property which serves. The types do not say which: two variables of a class can have
@@ -24,10 +25,11 @@ namespace Front.Verify
 open Front.Check.Program
 open Types
 
-/-- The entries that `e` enters by a direct call. -/
-def enters (e : CoreK.Entry) : List String :=
+/-- The entries that `e` calls directly or starts as tasks. -/
+def enters (p : CoreK.Program) (e : CoreK.Entry) : List String :=
   e.blocks.toList.filterMap fun b => match b.edge with
     | .call (.op o) .. => some o.name
+    | .ask o .. => if o.name.startsWith "task.start." then (p.requests[o.ref.toNat]?).bind (·.enters) else none
     | _ => none
 
 /-- The entries that `e` enters, and the slots by which it enters one. -/
@@ -46,7 +48,7 @@ def early (p : CoreK.Program) (cls : String) (e : CoreK.Entry) : List String :=
   let step (seen : List CoreK.BlockId) : List CoreK.BlockId :=
     (seen ++ seen.flatMap fun i => (e.blocks[i.toNat]?.map next).getD []).eraseDups
   let reached := e.blocks.foldl (fun seen _ => step seen) [0]
-  enters { e with blocks := (reached.filterMap (e.blocks[·.toNat]?)).toArray }
+  enters p { e with blocks := (reached.filterMap (e.blocks[·.toNat]?)).toArray }
 
 /-- What the code of an entry gets to outside of itself: the storage of variables that it reads and that it writes, and the
 requests to the engine with their operands. -/
@@ -129,23 +131,29 @@ def Classes.answers (cs : Classes) (c : Class) (p : CoreK.Program) : Except Stri
   unless d.form == (if c.isIface then CoreK.DeclForm.interface else if c.isAbstract then .abstract else .concrete) do
     throw s!"{cls} is declared in another way"
   if c.isIface then return
-  for (asked, f) in cs.asked c do
-    let key := text asked (.slot (.call f.name))
+  for (asked, f) in (cs.asked c).flatMap fun (k, f) => (cs.forms f).map (k, ·) do
+    -- An override has the type arguments of the call, and so the mark.
+    let key := text asked (.slot (.call f.name)) ++ f.mark
     let found := p.dispatchTo cls key
     match (cs.nearest? c f.name).filter (·.2.body), found with
     | none, none => unless c.isAbstract do throw s!"{cls} leaves {key} open, and is not abstract"
     | none, some entry => throw s!"{key} of {cls} is {entry}, and the class has no such method"
     | some (k, g), none => throw s!"{key} of {cls} is open, and {text k (.code (.func g.name))} answers for it"
     | some (k, g), some entry =>
-      let runs := text k (.code (.func g.name))
+      let runs := text k (.code (.func g.name)) ++ f.mark
       if entry != runs then
         -- An entry that converts, or sets a class up, and calls it. The class that has it finds the same method.
-        let own := (cs.line c).find? fun e => entry == text e (.impl asked.name (.call f.name))
+        let own := (cs.line c).find? fun e => entry == text e (.impl asked.name (.call f.name)) ++ f.mark
         unless own.any fun e => (cs.nearest? e f.name).any (·.2.decl == g.decl) do
           throw s!"{key} of {cls} is {entry}, and {runs} answers for it"
         let some e := p.entries.find? (·.name == entry) | throw s!"{key} of {cls} is {entry}, which has no code"
-        let calls := enters e
-        unless !calls.isEmpty && calls.all (· == runs) do throw s!"{entry} calls {calls}, and {runs} answers for {key} of {cls}"
+        let calls := enters p e
+        let result := g.ret.subst (g.typeParams.zip f.typeArgs)
+        let converts := g.async && own.any fun k => k.fills.any fun slot =>
+          slot.asked == f.decl && (slot.adapt.bind (·.result)).isSome
+        if g.async && result != f.ret && !converts then throw s!"{entry} does not convert the result for {key} of {cls}"
+        let target := if converts then CoreK.taskBodyName runs (g.kind != .static) else runs
+        unless !calls.isEmpty && calls.all (· == target) do throw s!"{entry} calls {calls}, and {runs} answers for {key} of {cls}"
         -- The object only chooses a static function. Its use is what sets up the class that declares it (§5.2.1).
         if g.kind == .static && !(early p (text k .self) e).isEmpty then
           throw s!"{entry} calls {runs} before {text k .self} is set up"

@@ -1035,7 +1035,7 @@ theorem PlanRel.keep {x x' : Ctx} {cv : VarId} {s : UInt32} {t : Nat} {n : PlanN
     simp [Cfg.live, hc, SCtl.vars, hx]
   cases n <;> cases next <;> simp only [PlanRel] at hn ⊢ <;> try contradiction
   · exact LRel.keep keep hn live tags
-  · exact keep.agree _ _ (fun x hx => live x (mem_atomVars.mpr (by simp [hx]))) (tags _ (by simp [Ctl.evs])) hn
+  · exact ⟨keep.agree _ _ (fun x hx => live x (mem_atomVars.mpr (by simp [hx]))) (tags _ (by simp [Ctl.evs])) hn.1, hn.2⟩
   · exact LRel.keep keep hn live tags
 
 /-- A pair that `SimRelSoon` relates is simulated while Core-K keeps one frame. -/

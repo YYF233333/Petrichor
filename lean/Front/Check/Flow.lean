@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Test
+public import Front.Check.Decl.Omitted
 
 public section
 
@@ -36,7 +37,9 @@ def Cx.unwrittenHere (c : Cx) (part : String) (n : UInt32) : Step :=
   c.unwritten part n ≫ { run := fun _ s => s.mapFlow (·.lost (.here (c.at_ n))) }
 
 /-- `m` works the node `n` out as a statement. -/
-def Cx.runs (c : Cx) (n : UInt32) (m : Step) : Step := m ≫ c.settle n
+def Cx.runs (c : Cx) (n : UInt32) (m : Step) : Step := m ≫ c.settle n ≫ .report do
+  let t ← look (.type n)
+  if t matches .task _ then .refuse (.dropped t.ty) (c.at_ n)
 
 /-! ## Declarations -/
 
@@ -128,11 +131,15 @@ def Cx.returns (c : Cx) (n e : UInt32) (m : Step) : Step :=
   let check := match c.inside.gives with
     | none => m ≫ .want n (do return if ← look .live then some .void else none)
     | some t =>
-      c.valueFor e (do match ← t with | .void => return none | t => return some t) m
-        ≫ .report do
-          if (← t) matches .void then
-            let _ ← look (.type e)
-            .refuse .returnsValue (c.at_ n)
+      Step.want e (do match ← t with | .void => return none | t => return some t) ≫ m ≫
+        Step.on (fun s => (s.slot e).goal) fun
+          | .ok none => c.settle e ≫ .report do
+            unless (← look (.type e)) matches .void do .refuse .returnsValue (c.at_ n)
+            if !c.inside.lambda then
+              let some d ← decl? c.site.decl | .stop (.syntax n)
+              if d.kind == .func && !d.typed && (← given_3_2_2 c.site.decl d .result).isNone then
+                .refuse .noValue (c.at_ e)
+          | _ => c.value e
   check ≫ .leave ⟨c.inside.fn, .out⟩
 
 /-- `return` at `n`. -/

@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <deque>
 #include <optional>
 #include <utility>
 
@@ -40,6 +41,7 @@ using exec::ValueKind;
 using exec::NO_SITE;
 // spec §4.1.3 第 2 点.
 constexpr int64_t MAX_DEPTH = 1024;
+std::atomic<uint64_t> next_scope{ 1 };
 
 Slot make_fault(const char *p_kind) {
 	return Runtime::fault(p_kind);
@@ -121,7 +123,7 @@ const char *name_of(Slot p_fault) {
 }
 
 // "ok(1)", "stop(reason0)", "fault(CallDepth)".
-std::string outcome_text(const exec::EntryInfo &p_entry, const exec::Outcome &p_outcome) {
+std::string outcome_text(const exec::Host::Types &p_outputs, const exec::Outcome &p_outcome) {
 	if (p_outcome.status == exec::Outcome::STUCK) {
 		return "stuck";
 	}
@@ -129,7 +131,7 @@ std::string outcome_text(const exec::EntryInfo &p_entry, const exec::Outcome &p_
 		case k::ExitKind::OK: {
 			std::string text;
 			size_t at = 0;
-			for (const exec::TypeRecord *type : p_entry.outputs) {
+			for (const exec::TypeRecord *type : p_outputs) {
 				Variant value;
 				const bool out = Runtime::to_variant(*type, p_outcome.values.data() + at, value);
 				text += (text.empty() ? "" : ", ") + (out ? std::string(value.stringify().utf8().get_data()) : std::string(Runtime::gone(*type)));
@@ -157,6 +159,13 @@ void Ctx::write(const exec::TypeRecord &p_type, Slot *r_slots) const {
 	p_type.mark(arm, r_slots);
 }
 
+uint64_t Ctx::id() const {
+	return kind == k::ExecCtx::SYNC ? payload : reinterpret_cast<const TaskRecord *>(uintptr_t(payload))->id;
+}
+
+TaskRecord::TaskRecord(Ctx p_owner) :
+		id(next_scope++), owner(p_owner), owner_id(owner.id()) {}
+
 Ctx &current_ctx() {
 	thread_local Ctx ctx;
 	return ctx;
@@ -181,8 +190,6 @@ void Runtime::clear() {
 	drain(true);
 	clear_engine();
 	enum_tables.clear();
-	waits.clear();
-	tasks.clear();
 }
 
 // Σ ------------------------------------------------------------------------------
@@ -394,12 +401,11 @@ exec::TypeRecords &Runtime::records() {
 			}
 			if (r_type.kind == ValueKind::TASK) {
 				r_type.copy = [](const exec::TypeRecord &, const Slot *p_task, Slot *r_out) {
-					std::lock_guard<std::mutex> lock(get().mutex);
-					++reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))->handles;
+					reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))->retain();
 					*r_out = *p_task;
 					return true;
 				};
-				r_type.drop = [](const exec::TypeRecord &, Slot *p_task) { get().release(reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))); };
+				r_type.drop = [](const exec::TypeRecord &, Slot *p_task) { reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))->release(); };
 			}
 		}
 	} all;
@@ -435,6 +441,70 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		}
 		return p_bound;
 	};
+	if (starts_with(name, "task.start.")) {
+		const std::string body = name.substr(std::strlen("task.start."));
+		const exec::EntryRef entry = p_image.find(body);
+		const k::Contract *c = entry ? entry.info().contract : nullptr;
+		const bool method = !r.enters || (body.size() >= 4 && body.compare(body.size() - 4, 4, ".run") == 0);
+		if (!c || !c->final || c->ctxs.size() != 1 || c->ctxs[0] != k::ExecCtx::RUN || c->inputs.empty() || !entry.info().params.front()->is_context()) {
+			r_error = body + " is not a task entry";
+			return false;
+		}
+		if (method && (c->inputs.size() < 2 || entry.info().params[1]->kind != ValueKind::BINDING)) {
+			r_error = body + " has no receiver";
+			return false;
+		}
+		const auto &params = entry.info().params;
+		if (r.params.size() != params.size() + p_types.size() || p_types.size() > 1 ||
+				!std::equal(params.begin(), params.end(), r.params.begin(), [&](auto *t, auto u) { return t == &p_image.record(u); })) {
+			r_error = "the inputs of " + body + " do not match";
+			return false;
+		}
+		StartSite site{ entry, 0, method, p_types.empty() ? nullptr : p_types.front() };
+		if (site.conversion && (site.conversion->kind != ValueKind::FUNC || r.params.back() != r.targs.front() || !r.enters)) {
+			r_error = "the result conversion of " + body + " needs a function";
+			return false;
+		}
+		for (const auto *type : params) {
+			site.width += type->width;
+		}
+		r_fn = { &Runtime::task_start, keep(p_image, site) };
+		return true;
+	}
+	// Do not run pending cleanup between installing a ticket and parking its frame.
+	if (name == "signal.wait_raw") {
+		if (p_image.request_text(p_request) != "request signal.wait_raw(Signal) borrow [0] yields { waiting(Ticket[Answer[Variant]]) failed(Fault) fault }") {
+			r_error = "the run time's line for signal.wait_raw is another";
+			return false;
+		}
+		r_fn = { &Runtime::wait_signal, nullptr };
+		return true;
+	}
+	if (name == "task.settled" || name == "task.of" || name == "task.delay" || name == "task.any" || name == "task.all") {
+		return returning(bind_task(p_image, p_request, p_types, r_fn, r_error));
+	}
+	if ((name == "signal.wait" || name == "task.wait") && p_types.size() == 1) {
+		const bool signal = name == "signal.wait";
+		const std::string &t = p_types[0]->text;
+		if (p_image.request_text(p_request) != "request " + name + "[" + t + "](" + (signal ? "Signal[" : "Task[") + t + "]) borrow [0] yields { waiting(Ticket[Answer[" + t + "]]) failed(Fault) fault }") {
+			r_error = "the run time's line for " + name + " is another";
+			return false;
+		}
+		r_fn = signal ? exec::RequestFn{ &Runtime::wait_signal, keep(p_image, WaitSite{ {}, p_types[0] }) } : exec::RequestFn{ &Runtime::task_wait, nullptr };
+		return true;
+	}
+	if ((name == "task.detach" || name == "task.cancel") && p_types.size() == 1) {
+		const bool cancel = name == "task.cancel";
+		const std::string &t = p_types[0]->text;
+		const std::string borrow = p_types[0]->holds ? "1, 2" : "1";
+		const std::string expected = "request " + name + "[" + t + "](Ctx, Task, " + t + (cancel ? "?" : "") + ") borrow [" + borrow + "]" + (cancel ? " yields" : "") + " { done() failed(Fault) fault }";
+		if (p_image.request_text(p_request) != expected || (p_types[0]->kind != ValueKind::BINDING && !(cancel && t == "Object"))) {
+			r_error = "the run time's line for " + name + " is " + expected;
+			return false;
+		}
+		r_fn = { cancel ? &Runtime::task_cancel : &Runtime::task_detach, keep(p_image, Types{ &p_image.record(r.params[0]), &p_image.record(r.params[2]) }) };
+		return returning(true);
+	}
 	if (library::has_row(name)) {
 		return returning(library::bind_request(p_image, p_request, p_types, r_fn, r_error));
 	}
@@ -494,28 +564,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	const auto after = [&](const char *p_prefix) { return split_member(std::string_view(name).substr(std::strlen(p_prefix))); };
 	// task.wait_signal.Class.signal(source) { waiting(Ticket[P]) failed(Fault) fault }
 	if (starts_with(name, "task.wait_signal.")) {
-		r_fn = { &Runtime::wait_signal, keep(p_image, WaitSite{ after("task.wait_signal.").second, 0, 1 }) };
-		return true;
-	}
-	// task.start.E(Ctx, C) { started(Task[R]) failed(Fault) fault }: E, a task
-	// body of the program, on its receiver.
-	if (starts_with(name, "task.start.")) {
-		const std::string body = name.substr(std::strlen("task.start."));
-		if (&p_image.owner(body) != &p_image) {
-			r_error = "a task body of another file is not implemented yet";
-			return false;
-		}
-		const exec::EntryRef entry = p_image.find(body);
-		const k::Contract *c = entry ? entry.info().contract : nullptr;
-		if (!c || !c->final || c->ctxs.size() != 1 || c->ctxs[0] != k::ExecCtx::RUN || r.params != c->inputs || r.params.size() < 2 || !p_image.record(r.params.front()).is_context()) {
-			r_error = "it starts no task body of the program on its receiver";
-			return false;
-		}
-		StartSite site{ entry, 0, p_image.record(r.params[1]).kind == ValueKind::BINDING, 0, 1 };
-		for (k::TyId t : r.params) {
-			site.width += p_image.width(t);
-		}
-		r_fn = { &Runtime::task_start, keep(p_image, site) };
+		r_fn = { &Runtime::wait_signal, keep(p_image, WaitSite{ after("task.wait_signal.").second, nullptr }) };
 		return true;
 	}
 	// task.detach(Task, C): C keeps the task in root(b) of the binding its
@@ -571,38 +620,69 @@ uint32_t Runtime::object_new(exec::Thread &, void *p_class, const Slot *, Slot *
 // Tasks and waits ------------------------------------------------------------------
 
 uint32_t Runtime::wait_signal(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
-	const WaitSite &site = *static_cast<const WaitSite *>(p_context);
 	TaskRecord *task = running_task();
 	if (!task) {
 		r_payload[0] = make_fault("TaskNotOwner");
-		return site.failed;
+		return 1;
 	}
-	const uint64_t ticket = get().open_wait(task, p_args[0], site.signal);
+	uint64_t ticket;
+	if (p_context) {
+		const auto &site = *static_cast<const WaitSite *>(p_context);
+		const auto &signal = site.payload ? library::lent<library::TypedSignal>(p_args) : library::TypedSignal{ p_args[0], 0, site.signal };
+		ticket = get().open_wait(task, signal, site.payload);
+	} else {
+		const auto &raw = library::lent<Signal>(p_args);
+		ticket = get().open_wait(task, { uint64_t(raw.get_object_id()), 0, raw.get_name() }, nullptr, true);
+	}
 	if (!ticket) {
 		r_payload[0] = make_fault("SignalSourceGone");
-		return site.failed;
+		return 1;
 	}
 	r_payload[0] = ticket;
-	return site.waiting;
+	return 0;
+}
+
+uint32_t Runtime::task_wait(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	auto *self = running_task();
+	auto *target = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
+	if (!self || target->thread != std::this_thread::get_id()) {
+		r_payload[0] = make_fault(self ? "ForeignThread" : "TaskNotOwner");
+		return 1;
+	}
+	r_payload[0] = get().observe(TaskRef(self), { TaskRef(target) });
+	return 0;
 }
 
 // CONNECT_ONE_SHOT would consume the wait even on the wrong thread
 // (6b1d992, core/object/object.cpp:1301–1313).
-uint64_t Runtime::open_wait(TaskRecord *p_task, uint64_t p_source, const StringName &p_signal) {
-	Object *source = object(p_source);
-	if (!source) {
+uint64_t Runtime::open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload, bool p_raw) {
+	Object *source = object(p_signal.object);
+	const auto instance = p_signal.binding ? PetInstance::bound(p_signal.binding) : nullptr;
+	if (!source || (p_signal.binding && !instance)) {
 		return 0;
 	}
+	const bool internal = instance && !instance->script->signals.has(p_signal.name);
 	uint64_t ticket;
 	Callable callable;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		ticket = next_ticket++;
-		callable = Callable(memnew(WaitCallable(ticket)));
+		if (!internal) {
+			callable = Callable(memnew(WaitCallable(ticket)));
+		}
 		p_task->ticket = ticket;
-		waits.emplace(ticket, Wait{ p_task->shared_from_this(), p_source, p_signal, callable });
+		auto &wait = waits.try_emplace(ticket, TaskRef(p_task)).first->second;
+		wait.source = p_signal.object;
+		wait.binding = p_signal.binding;
+		wait.ticket = ticket;
+		wait.raw = p_raw;
+		wait.payload = p_payload;
+		wait.signal = p_signal.name;
+		wait.callable = callable;
 	}
-	if (source->connect(p_signal, callable) != OK) {
+	if (internal) {
+		connect_wait(*instance, p_signal.name, ticket, *p_payload);
+	} else if (source->connect(p_signal.name, callable) != OK) {
 		std::lock_guard<std::mutex> lock(mutex);
 		waits.erase(ticket);
 		p_task->ticket = 0;
@@ -618,16 +698,21 @@ bool Runtime::ticket_live(uint64_t p_ticket) {
 }
 
 void Runtime::Wait::disconnect() const {
-	if (Object *o = object(source)) {
+	if (!source) {
+		return;
+	}
+	if (callable.is_null()) {
+		disconnect_wait(binding, ticket);
+	} else if (Object *o = object(source)) {
 		if (o->is_connected(signal, callable)) {
 			o->disconnect(signal, callable);
 		}
 	}
 }
 
-void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
+void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count, const library::Lent *p_payload) {
 	drain();
-	std::shared_ptr<TaskRecord> task;
+	TaskRef task;
 	decltype(waits)::node_type claimed;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -652,42 +737,99 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 		return;
 	}
 	claimed.mapped().disconnect();
-	const exec::TypeRecord &type = task->task->image().record(task->task->resume_type());
+	const auto &type = task->task ? task->task->image().record(task->task->resume_type()) : *task->outputs.front();
+	const auto *ok = type.name == "Answer" ? type.find("ok") : nullptr;
+	const auto &payload = ok ? *ok->parts.front().type : type;
 	std::vector<Slot> value;
-	const bool fits = type.kind == ValueKind::TUPLE ? p_count == 0 : (p_count == 1 && to_slots(type, *p_args[0], value));
-	exec::Thread &thread = exec::this_thread();
-	exec::Outcome out;
-	{
-		const Entered in(Ctx::running(*task));
-		const uint64_t plan = task->plan;
-		if (!fits || plan != TaskRecord::NONE) {
-			if (fits && type.drop) {
-				type.drop(type, value.data());
+	Slot fault = 0;
+	if (p_payload) {
+		value.resize(payload.width);
+		if (&p_payload->type != claimed.mapped().payload || (payload.width && !library::copy_value(payload, p_payload->at, value.data()))) {
+			fault = make_fault("HoldRefused");
+		}
+	} else if (claimed.mapped().raw) {
+		Variant raw;
+		if (p_count == 1) {
+			raw = *p_args[0];
+		} else if (p_count > 1) {
+			Array array;
+			for (int i = 0; i < p_count; ++i) {
+				array.push_back(*p_args[i]);
 			}
-			// This ticket carries the success payload alone. A bad delivery still
-			// needs the park's cleanup arm, then the fault wins (§5.3.2).
-			out = task->task->stop(thread, fits ? plan : REQUESTED);
-			if (!fits) {
-				out.exit = k::ExitKind::FAULT;
-				out.values = { make_fault("CallArgs") };
-			}
-		} else {
-			bool received;
-			out = task->task->resume(thread, value.data(), &received);
-			if (!received && type.drop) {
-				type.drop(type, value.data());
+			raw = array;
+		}
+		value.resize(payload.width);
+		library::give(value.data(), std::move(raw));
+	} else {
+		const auto parameters = signal_parameters(payload);
+		if (parameters.size() != size_t(p_count)) {
+			fault = make_fault("CallArgs");
+		}
+		for (size_t i = 0; !fault && i < parameters.size(); ++i) {
+			const size_t start = value.size();
+			if (!to_slots(*parameters[i], *p_args[i], value)) {
+				fault = make_fault("CallArgs");
+				size_t offset = start;
+				while (i) {
+					const auto &part = *parameters[--i];
+					offset -= part.width;
+					library::Owned::release(part, value.data() + offset);
+				}
 			}
 		}
 	}
-	settle(task, std::move(out));
+	answer(task, std::move(value), fault);
 	drain();
+}
+
+void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fault) {
+	if (!p_task->task) {
+		exec::Outcome out;
+		if (p_fault) {
+			out.values = { p_fault };
+			out.exit = k::ExitKind::FAULT;
+		} else {
+			out.values = std::move(p_value);
+		}
+		settle(p_task, std::move(out));
+		return;
+	}
+	const exec::TypeRecord &type = p_task->task->image().record(p_task->task->resume_type());
+	if (type.name == "Answer") {
+		p_value.resize(type.width);
+		if (p_fault) {
+			p_value[0] = p_fault;
+		}
+		type.mark(type.cases[p_fault ? 1 : 0], p_value.data());
+		p_fault = 0;
+	}
+	exec::Thread &thread = exec::this_thread();
+	exec::Outcome out;
+	bool received = false;
+	{
+		const Entered in(Ctx::running(*p_task));
+		const uint64_t plan = p_task->plan;
+		if (p_fault || plan != TaskRecord::NONE) {
+			out = p_task->task->stop(thread, p_fault ? REQUESTED : plan);
+			if (p_fault) {
+				out.exit = k::ExitKind::FAULT;
+				out.values = { p_fault };
+			}
+		} else {
+			out = p_task->task->resume(thread, p_value.data(), &received);
+		}
+	}
+	settle(p_task, std::move(out));
+	if (!received && !p_fault && type.drop) {
+		type.drop(type, p_value.data());
+	}
 }
 
 // Parents precede children. Once all direct causes are known, one pass
 // propagates them down the tree and revokes every affected wait (§5.3.2–3).
 void Runtime::seal() {
 	for (auto &[ticket, wait] : waits) {
-		if (!gdextension_interface::object_get_instance_from_id(wait.source)) {
+		if (wait.source && (!gdextension_interface::object_get_instance_from_id(wait.source) || (wait.binding && !PetInstance::live(wait.binding)))) {
 			wait.task->cancel(AWAITED_FREED);
 		}
 	}
@@ -713,7 +855,7 @@ void Runtime::close_root(uint64_t p_binding) {
 	seal();
 }
 
-void Runtime::settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_outcome) {
+void Runtime::settle(const TaskRef &p_task, exec::Outcome p_outcome) {
 	decltype(waits)::node_type unused;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -743,7 +885,7 @@ void Runtime::settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_
 
 // The first leaf of each closing owner, in adoption order. A running or
 // reentered leaf blocks its later siblings, but not an independent entry.
-std::shared_ptr<TaskRecord> Runtime::first() {
+TaskRef Runtime::first() {
 	for (auto it = tasks.begin(); it != tasks.end(); ++it) {
 		const auto &t = *it;
 		if (t->thread != std::this_thread::get_id() || !t->closing()) {
@@ -783,9 +925,22 @@ void drop_last(const exec::Image &p_image, exec::Outcome &r_outcome) {
 
 } // namespace
 
+void Runtime::stop(const TaskRef &p_task, uint64_t p_reason) {
+	exec::Outcome out;
+	if (p_task->task) {
+		const Entered in(Ctx::running(*p_task));
+		out = p_task->task->stop(exec::this_thread(), p_reason);
+	} else {
+		out.exit = k::ExitKind::STOP;
+		out.values = { p_reason };
+	}
+	settle(p_task, std::move(out));
+}
+
 void Runtime::drain(bool p_leaving) {
+	std::deque<uint64_t> wave, wake;
 	for (;;) {
-		std::shared_ptr<TaskRecord> task;
+		TaskRef task;
 		decltype(waits)::node_type wait;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
@@ -803,6 +958,27 @@ void Runtime::drain(bool p_leaving) {
 					wait = waits.extract(std::exchange(task->ticket, 0));
 				}
 				task->stage = TaskRecord::DRAINING;
+			} else {
+				for (auto &[id, waiting] : waits) {
+					if (!waiting.queued && waiting.task->thread == std::this_thread::get_id() && waiting.ready()) {
+						waiting.queued = true;
+						(waiting.task->task ? wake : wave).push_back(id);
+					}
+				}
+				auto &queue = wave.empty() ? wake : wave;
+				if (!queue.empty()) {
+					const auto it = waits.find(queue.front());
+					queue.pop_front();
+					if (it == waits.end() || !it->second.ready()) {
+						continue;
+					}
+					task = it->second.task;
+					task->ticket = 0;
+					if (task->task) {
+						task->stage = TaskRecord::RUNNING;
+					}
+					wait = waits.extract(it);
+				}
 			}
 		}
 		if (!task) {
@@ -813,34 +989,87 @@ void Runtime::drain(bool p_leaving) {
 		}
 		// Reentry can change the first leaf after each release.
 		if (wait) {
-			wait.mapped().disconnect();
-			exec::Outcome out;
-			{
-				const Entered in(Ctx::running(*task));
-				out = task->task->stop(exec::this_thread(), task->plan);
+			if (task->stage == TaskRecord::RUNNING || task->stage == TaskRecord::DECIDED) {
+				receive(wait.mapped());
+			} else {
+				wait.mapped().disconnect();
+				stop(task, task->plan);
 			}
-			settle(task, std::move(out));
 			continue;
 		}
-		const exec::Image &image = task->task->image();
 		if (!task->outcome.hand.empty()) {
-			drop_last(image, task->outcome);
+			drop_last(task->task->image(), task->outcome);
 			std::lock_guard<std::mutex> lock(mutex);
 			task->stage = TaskRecord::FINISHING;
 			continue;
 		}
-		if (PetExecTest::logging_tasks()) {
-			PetExecTest::record_task(task->entry + " " + outcome_text(image.find(task->entry).info(), task->outcome));
+		collect(task->id, task->outputs, task->outcome);
+		if (task->conversion) {
+			const library::Owned hold(*task->conversion, &task->converter);
+			if (task->outcome.status == exec::Outcome::DONE && task->outcome.exit == k::ExitKind::OK) {
+				const auto &entry = exec::function_of(task->converter).target.info();
+				const Ctx ctx = Ctx::running(*task);
+				std::vector<Slot> args(entry.params.front()->width);
+				ctx.write(*entry.params.front(), args.data());
+				args.insert(args.end(), task->outcome.values.begin(), task->outcome.values.end());
+				task->outputs = entry.outputs;
+				const Entered in(ctx);
+				task->outcome = exec::run_function(exec::this_thread(), task->converter, args.data());
+				if (task->outcome.exit == k::ExitKind::FAULT) {
+					report(task->outcome, task->entry);
+				}
+			}
+			task->conversion = nullptr;
 		}
+		if (task->task && PetExecTest::logging_tasks()) {
+			PetExecTest::record_task(task->entry + " " + outcome_text(task->outputs, task->outcome));
+		}
+		task->task.reset();
 		std::lock_guard<std::mutex> lock(mutex);
 		task->stage = TaskRecord::DONE;
-		if (!task->handles) {
-			forget(task.get());
+		for (auto &[_, waiting] : waits) {
+			waiting.published(task);
+		}
+		if (!task->root && task->outcome.exit == k::ExitKind::FAULT) {
+			debts[task->owner_id].emplace(task->id, Failure{ task->outcome.values[0], task->outcome.at });
+		}
+		tasks.erase(std::remove_if(tasks.begin(), tasks.end(), [&](const auto &active) { return active.get() == task.get(); }), tasks.end());
+	}
+}
+
+static void release_result(const exec::Host::Types &p_outputs, exec::Outcome &r_outcome) {
+	if (r_outcome.status == exec::Outcome::DONE && r_outcome.exit == k::ExitKind::OK) {
+		size_t offset = r_outcome.values.size();
+		for (auto it = p_outputs.rbegin(); it != p_outputs.rend(); ++it) {
+			offset -= (*it)->width;
+			library::Owned::release(**it, r_outcome.values.data() + offset);
 		}
 	}
 }
 
-void Runtime::finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_outcome) {
+void Runtime::collect(uint64_t p_owner, const Types &p_outputs, exec::Outcome &r_outcome) {
+	decltype(debts)::node_type due;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		due = debts.extract(p_owner);
+	}
+	if (!due || r_outcome.status != exec::Outcome::DONE) {
+		return;
+	}
+	auto &entries = due.mapped();
+	auto first = std::min_element(entries.begin(), entries.end(), [](const auto &a, const auto &b) {
+		return a.second.at.order < b.second.at.order;
+	});
+	if (first == entries.end() || (r_outcome.exit == k::ExitKind::FAULT && r_outcome.at.order <= first->second.at.order)) {
+		return;
+	}
+	release_result(p_outputs, r_outcome);
+	r_outcome.exit = k::ExitKind::FAULT;
+	r_outcome.values = { first->second.fault };
+	r_outcome.at = std::move(first->second.at);
+}
+
+void Runtime::finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outcome) {
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		for (const auto &t : tasks) {
@@ -850,33 +1079,28 @@ void Runtime::finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_o
 		}
 		seal();
 	}
+	if (r_outcome.exit == k::ExitKind::FAULT) {
+		report(r_outcome, p_entry.info().name);
+	}
 	drain();
 	while (!r_outcome.hand.empty()) {
-		drop_last(p_image, r_outcome);
+		drop_last(*p_entry.image, r_outcome);
 		drain();
 	}
+	collect(p_owner.id(), p_entry.info().outputs, r_outcome);
 }
 
-std::shared_ptr<TaskRecord> Runtime::forget(TaskRecord *p_task) {
-	const auto it = std::find_if(tasks.begin(), tasks.end(), [p_task](const auto &t) { return t.get() == p_task; });
-	auto last = std::move(*it);
-	tasks.erase(it);
-	return last;
+bool Runtime::foreign_root(uint64_t p_root) const {
+	return std::any_of(tasks.begin(), tasks.end(), [&](const auto &t) {
+		return t->root == p_root && t->thread != std::this_thread::get_id();
+	});
 }
 
-void Runtime::release(TaskRecord *p_task) {
-	std::shared_ptr<TaskRecord> last;
-	std::lock_guard<std::mutex> lock(mutex);
-	if (!--p_task->handles && p_task->stage == TaskRecord::DONE) {
-		last = forget(p_task);
-	}
-}
-
-TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, const Slot *p_args) {
-	const auto task = std::make_shared<TaskRecord>();
-	task->entry = p_site.entry.info().name;
+TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, const Slot *p_args, const char *&r_error) {
 	const exec::TypeRecord &layout = *p_site.entry.info().params.front();
-	task->owner = Ctx::read(layout, p_args);
+	const TaskRef task(new TaskRecord(Ctx::read(layout, p_args)));
+	task->outputs = p_site.entry.info().outputs;
+	task->entry = p_site.entry.info().name;
 	task->receiver = p_site.binding(p_args);
 	std::vector<Slot> args(p_args, p_args + p_site.width);
 	const Ctx ctx = Ctx::running(*task);
@@ -885,7 +1109,19 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		if (p_site.method && !PetInstance::live(task->receiver)) {
+			r_error = "BindingTerminated";
 			return nullptr;
+		}
+		if (const uint64_t root = current_ctx().delivery_root) {
+			if (foreign_root(root)) {
+				r_error = "ForeignThread";
+				return nullptr;
+			}
+			task->root = root;
+		}
+		if (p_site.conversion) {
+			task->conversion = p_site.conversion;
+			task->converter = p_args[p_site.width];
 		}
 		tasks.push_back(task);
 	}
@@ -896,22 +1132,39 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	}
 	settle(task, std::move(out));
 	drain();
-	return task.get();
+	return task->retain();
 }
 
 uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
 	const StartSite &site = *static_cast<const StartSite *>(p_context);
-	const bool deep = p_thread.depth >= MAX_DEPTH;
-	TaskRecord *task = deep ? nullptr : get().start(site, p_thread, p_args);
+	const char *error = "CallDepth";
+	TaskRecord *task = p_thread.depth >= MAX_DEPTH ? nullptr : get().start(site, p_thread, p_args, error);
 	if (!task) {
-		r_payload[0] = make_fault(deep ? "CallDepth" : "BindingTerminated");
-		return site.failed;
+		if (site.conversion) {
+			library::Owned::release(*site.conversion, const_cast<Slot *>(p_args + site.width));
+		}
+		size_t offset = site.width;
+		const auto &params = site.entry.info().params;
+		for (auto it = params.rbegin(); it != params.rend(); ++it) {
+			offset -= (*it)->width;
+			if ((*it)->drop) {
+				(*it)->drop(**it, const_cast<Slot *>(p_args + offset));
+			}
+		}
+		r_payload[0] = make_fault(error);
+		return 1;
 	}
 	r_payload[0] = Slot(uintptr_t(task));
-	return site.started;
+	return 0;
 }
 
-uint32_t Runtime::task_detach(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+uint32_t Runtime::task_detach(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
+	Ctx owner = current_ctx();
+	if (p_context) {
+		const auto &layout = *static_cast<const Types *>(p_context)->front();
+		owner = Ctx::read(layout, p_args);
+		p_args += layout.width;
+	}
 	auto *task = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
 	Runtime &runtime = get();
 	std::lock_guard<std::mutex> lock(runtime.mutex);
@@ -919,13 +1172,11 @@ uint32_t Runtime::task_detach(exec::Thread &, void *, const Slot *p_args, Slot *
 	const char *fault = nullptr;
 	if (task->thread != std::this_thread::get_id()) {
 		fault = "ForeignThread";
-	} else if (!task->belongs_to(current_ctx()) || stop_pending()) {
+	} else if (!task->belongs_to(owner) || stop_pending()) {
 		fault = "TaskNotOwner";
 	} else if (!PetInstance::live(root)) {
 		fault = "BindingTerminated";
-	} else if (std::any_of(runtime.tasks.begin(), runtime.tasks.end(), [&](const auto &t) {
-				   return t->root == root && t->stage != TaskRecord::DONE && t->thread != task->thread;
-			   })) {
+	} else if (runtime.foreign_root(root)) {
 		fault = "ForeignThread";
 	}
 	if (fault) {
@@ -933,25 +1184,41 @@ uint32_t Runtime::task_detach(exec::Thread &, void *, const Slot *p_args, Slot *
 		return 1;
 	}
 	task->root = root;
+	if (task->stage == TaskRecord::DONE && task->outcome.exit == k::ExitKind::FAULT) {
+		runtime.debts.at(task->owner_id).erase(task->id);
+	}
+	return 0;
+}
+
+uint32_t Runtime::task_cancel(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
+	const auto &types = *static_cast<const Types *>(p_context);
+	const auto owner = Ctx::read(*types[0], p_args);
+	p_args += types[0]->width;
+	auto *task = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
+	const bool self = !types[1]->case_of(p_args + 1).parts.empty();
+	Runtime &runtime = get();
+	std::lock_guard<std::mutex> lock(runtime.mutex);
+	if (task->thread != std::this_thread::get_id()) {
+		r_payload[0] = make_fault("ForeignThread");
+		return 1;
+	}
+	if (!task->belongs_to(owner) && !(self && task->root && task->root == p_args[2])) {
+		r_payload[0] = make_fault("TaskNotOwner");
+		return 1;
+	}
+	task->cancel(REQUESTED);
+	runtime.seal();
 	return 0;
 }
 
 TaskRecord::~TaskRecord() {
-	if (stage != DONE || outcome.status != exec::Outcome::DONE || outcome.exit != k::ExitKind::OK) {
-		return;
-	}
-	const auto &results = task->image().find(entry).info().outputs;
-	size_t offset = outcome.values.size();
-	for (auto it = results.rbegin(); it != results.rend(); ++it) {
-		offset -= (*it)->width;
-		if ((*it)->drop) {
-			(*it)->drop(**it, outcome.values.data() + offset);
-		}
+	if (stage == DONE) {
+		release_result(outputs, outcome);
 	}
 }
 
 uint32_t Runtime::task_release(exec::Thread &, void *, const Slot *p_args, Slot *) {
-	get().release(reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0])));
+	reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]))->release();
 	return 0;
 }
 
@@ -1038,8 +1305,6 @@ bool arguments(const Taken &p_taken, const std::optional<exec::BindingRef> &p_se
 	return true;
 }
 
-std::atomic<uint64_t> next_sync{ 1 };
-
 // An error as another one tells of it: `SlotEmpty at res://ids.pet:4: its message`.
 std::string error_text(Slot p_fault, const exec::Raised &p_at) {
 	std::string text = name_of(p_fault);
@@ -1055,7 +1320,7 @@ std::string error_text(Slot p_fault, const exec::Raised &p_at) {
 Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why) {
 	const std::shared_ptr<const exec::Image> keep = p_entry.image->hold();
 	drain();
-	const Ctx ctx = Ctx::sync(next_sync++);
+	const Ctx ctx = Ctx::sync(next_scope++);
 	const exec::TypeRecord &layout = *p_entry.info().params.front();
 	std::vector<Slot> args(layout.width);
 	ctx.write(layout, args.data());
@@ -1064,7 +1329,7 @@ Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::st
 		const Entered in(ctx);
 		out = exec::run_sync(p_thread, *p_entry.image, p_entry.entry, args.data());
 	}
-	finish(ctx, *p_entry.image, out);
+	finish(ctx, p_entry, out);
 	if (out.status == exec::Outcome::STUCK) {
 		report_stuck(p_entry.info().name);
 		r_why = "StaticFailed";
@@ -1076,7 +1341,7 @@ Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::st
 	r_why = error_text(out.values[0], out.at);
 	// The error is said to be where it arose, which the run that ended has told. The one that
 	// goes on numbers it for itself.
-	return out.at.image || !out.at.message.empty() ? p_thread.raise(out.values[0], std::move(out.at)) : out.values[0] | NO_SITE;
+	return p_thread.raise(out.values[0], std::move(out.at));
 }
 
 Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error, bool *r_failed) {
@@ -1107,7 +1372,7 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 		report("BindingTerminated", info.name);
 		return Variant();
 	}
-	const Ctx ctx = Ctx::sync(next_sync++);
+	const Ctx ctx = Ctx::sync(next_scope++);
 	std::vector<Slot> slots;
 	bool is_dying = false;
 	if (!arguments(taken(p_entry, p_self != nullptr), self, ctx, p_args, p_count, slots, is_dying, r_error)) {
@@ -1122,12 +1387,10 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 		const Entered in(ctx);
 		out = exec::run_sync(thread, image, p_entry.entry, slots.data());
 	}
-	finish(ctx, image, out);
+	finish(ctx, p_entry, out);
 	says = out.status != exec::Outcome::DONE || out.exit != k::ExitKind::OK;
 	if (out.status == exec::Outcome::STUCK) {
 		report_stuck(info.name);
-	} else if (out.exit == k::ExitKind::FAULT) {
-		report(out, info.name);
 	}
 	if (says || info.outputs.empty()) {
 		return Variant();
@@ -1144,11 +1407,11 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	return result;
 }
 
-void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input) {
+void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input, bool p_async) {
 	const Callback *host = std::get_if<Callback>(&p_input);
 	const exec::BindingRef *receiver = exec::receiver_of(p_function);
 	const auto live = [receiver] { return !receiver || PetInstance::live(receiver->binding); };
-	if (!live()) {
+	if (!live() || (p_async && !receiver)) {
 		if (host && host->result) {
 			host->error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
 		}
@@ -1160,7 +1423,10 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std:
 	exec::Thread &thread = exec::this_thread();
 	const Lending lending(thread, host && receiver ? receiver->object_id : 0);
 	drain();
-	const Ctx ctx = Ctx::sync(next_sync++);
+	Ctx ctx = Ctx::sync(next_scope++);
+	if (p_async) {
+		ctx.delivery_root = receiver->binding;
+	}
 	const size_t count = p_signature.args.size() - 1;
 	const Taken inputs{ count, count, &info, 0, nullptr, &p_signature };
 	std::vector<Slot> slots;
@@ -1206,10 +1472,8 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std:
 	}
 	if (out.status == exec::Outcome::STUCK) {
 		report_stuck(info.name);
-	} else if (out.exit == k::ExitKind::FAULT) {
-		report(out, info.name);
 	}
-	finish(ctx, *entry.image, out);
+	finish(ctx, entry, out);
 	bool failed = out.status != exec::Outcome::DONE || out.exit != k::ExitKind::OK;
 	if (!failed && !info.outputs.empty()) {
 		const auto &result = *p_signature.args.back();
@@ -1252,9 +1516,12 @@ Slot Runtime::fault(const char *p_kind) {
 	return fault_of(uint64_t(ops::find_fault(p_kind) - ops::FAULTS));
 }
 
-void Runtime::report(const exec::Outcome &p_outcome, const std::string &p_entry) {
-	const exec::Raised &at = p_outcome.at;
-	say(p_outcome.values[0], at.place, " (" + p_entry + ")", at.message.empty() ? "" : ": " + at.message);
+void Runtime::report(exec::Outcome &r_outcome, const std::string &p_entry) {
+	exec::Raised &at = r_outcome.at;
+	if (std::exchange(at.reported, true)) {
+		return;
+	}
+	say(r_outcome.values[0], at.place, " (" + p_entry + ")", at.message.empty() ? "" : ": " + at.message);
 }
 
 void Runtime::report(const char *p_kind, const std::string &p_where) {

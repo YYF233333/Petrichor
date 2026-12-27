@@ -3,7 +3,7 @@ module
 public import Front.Check.Pattern.Cover
 public import Front.Check.Flow
 public import Front.Check.Operator
-public import Front.Check.Written
+public import Front.Check.Brackets
 
 public section
 
@@ -56,6 +56,16 @@ patterns must be constants, even if the type has no coverage requirement. -/
 def value (c : Cx) (n : UInt32) (e : Expr) (m : Step) : Part :=
   let t := look (.type n)
   let rhs := e.id
+  let preTarget : Judge St (Option View) := do
+    match e with
+    | .postfix _ _ ls =>
+      if ls.getLast? matches some (.member _ (some _)) then
+        match ← t with
+        | u@(.enum_ (.script d) (_ :: _)) =>
+          if (← decl? d).any (·.payload) then return some u else return none
+        | _ => return none
+      else return none
+    | _ => return none
   let target : Judge St (Option View) := do
     let s ← Step.shape rhs
     if needsType s then return some (← t)
@@ -72,7 +82,7 @@ def value (c : Cx) (n : UInt32) (e : Expr) (m : Step) : Part :=
     let _ ← look (.type rhs)
     let _ ← constant c.site.piece rhs
   { node := n
-    check := m ≫ .want rhs target ≫ c.value rhs ≫ .worth rhs (Test.worthOf c e) ≫ constantHere ≫ select n compare
+    check := .want rhs preTarget ≫ m ≫ .want rhs target ≫ c.value rhs ≫ .worth rhs (Test.worthOf c e) ≫ constantHere ≫ select n compare
     row := fun cs => do
       let .equal op ← look (.pattern n) | .stop (.syntax n)
       let some v := (← look (.worth rhs)).now? | return .other
@@ -125,10 +135,10 @@ def fieldName : Syntax.ConstructorPart → Option (NameId × UInt32)
   | .field l x _ | .pattern (.bind l (some x)) => some (x.name, l.id)
   | _ => none
 
-def product (c : Cx) (n : UInt32) (tag : Tag) (d : DeclId) (parts : List Syntax.ConstructorPart)
-    (ps : List Part) (rest : Bool) : Step :=
+def product (c : Cx) (n : UInt32) (tag : Tag) (d : DeclId) (args : List View)
+    (parts : List Syntax.ConstructorPart) (ps : List Part) (rest : Bool) : Step :=
   let check : Judge St PatternTest := do
-    let fs ← Read.fields d
+    let fs ← Read.fields d args
     let names := fs.map (·.1)
     let mut given : List (Nat × UInt32) := []
     for (part, p) in parts.zip ps do
@@ -152,38 +162,53 @@ def product (c : Cx) (n : UInt32) (tag : Tag) (d : DeclId) (parts : List Syntax.
 /-- Resolve the head before consulting its arguments (§1.6.3). A name
 that denotes a value leaves any following method call to the expression
 checker. A struct or a case with fields has no call reading here. -/
-def head (c : Cx) (n : UInt32) : Syntax.TypePath → Judge St (Option Tag)
+def head (c : Cx) (n : UInt32) (ps : List Part) (parts : List Syntax.ConstructorPart)
+    (rest parens : Bool) : Syntax.TypePath → Judge St (Option Step)
   | .mk _ (.mk k x ts) ms none => do
     let root ← Read.meaning c k.id x (ms.isEmpty && ts.isEmpty)
-    match ← follow root ms with
-    | some (.language y) => return if ms.isEmpty then builtIn y else none
-    | some (.type (.type (.struct_ d _))) => struct_ d
-    | some (.type (.decl d _)) =>
-      if (← decl? d).any (·.kind == .struct_) then struct_ d else return none
-    | some (.decl d _) =>
+    match ← follow (← appliedTo root k.id ts) ms with
+    | some (.language y) =>
+      if !ms.isEmpty then return none
+      let malformed := rest || parts.any (· matches .field ..)
+      return (builtIn y).map fun g => constructor c n g ts ps malformed parens
+    | some (.type (.type (.struct_ d args))) => struct_ d args
+    | some (.type (.decl d outer)) =>
+      if (← decl? d).any (·.kind == .struct_) then struct_ d outer else return none
+    | some (.decl d fixed) =>
       let some { kind := .case, parent := some owner, .. } ← decl? d | return none
       if (← .fact (.members d)).isEmpty then return none
-      match ← look (.type n) with
-      | .enum_ (.script d) args =>
-        if owner != d then bad c n
-        if !args.isEmpty then unwritten "generic field patterns" (c.at_ n)
-      | _ => bad c n
-      return some (.case d)
+      if ms.getLast?.any (fun | .mk _ _ as => !as.isEmpty) then bad c n
+      let .enum_ (.script e) args ← look (.type n) | bad c n
+      if owner != e || fixed.map TyN.ty != args.map TyN.ty then bad c n
+      return some (product c n (.case d) d args parts ps rest)
     | _ => return none
   | _ => .stop (.syntax n)
 where
-  struct_ (d : DeclId) : Judge St (Option Tag) := do
-    match ← look (.type n) with
-    | .struct_ s args =>
-      if s != d then bad c n
-      if !args.isEmpty then unwritten "generic field patterns" (c.at_ n)
-    | _ => bad c n
-    return some .fields
+  struct_ (d : DeclId) (fixed : List Ty) : Judge St (Option Step) := do
+    let .struct_ s args ← look (.type n) | bad c n
+    if s != d || fixed != args.map TyN.ty then bad c n
+    return some (product c n .fields d args parts ps rest)
+  appliedTo (t : Thing) (k : UInt32) (ts : List Syntax.TypeExpr) : Judge St Thing := do
+    let .type x := t | return t
+    if !ts.isEmpty then return ← Brackets.onType c k x (ts.map Front.Written.ofType)
+    let .decl d _ := x | return t
+    let some e ← decl? d | return t
+    if e.typeParams.isEmpty then return t
+    let target ← look (.type n)
+    let (s, args) := match target with
+      | .struct_ s args | .enum_ (.script s) args => (s, args)
+      | _ => (d, [])
+    if args.isEmpty then return t
+    let own := ((← paramsAt s).zip args).filterMap fun (p, a) => if p.owner == d then some a.ty else none
+    if own.isEmpty then
+      if e.kind == .cls then unwritten "omitted arguments of an inherited pattern" (c.at_ n)
+      return t
+    return .type (.type (← Written.put c.site.piece k x own))
   follow : Thing → List Syntax.TypeSegment → Judge St (Option Thing)
     | t, [] => return some t
-    | .type t, .mk l x _ :: ms => do
+    | .type t, .mk l x ts :: ms => do
       if ← Read.tableMember t x then return none
-      follow (← static c.site l.id t x) ms
+      follow (← appliedTo (← static c.site l.id t x) l.id ts) ms
     | _, _ :: _ => return none
 
 /-- A failed head still introduces its names. There is no fact about
@@ -193,16 +218,7 @@ def applied (c : Cx) (n : UInt32) (path : Syntax.TypePath) (ps : List Part)
   let .mk _ (.mk _ _ ts) _ _ := path
   let binds : List Binding := ps.flatMap (·.binds)
   let choose : Judge St Step := do
-    if let some g ← head c n path then
-      if g matches .fields | .case _ then
-        let .mk _ _ members _ := path
-        if !ts.isEmpty || members.any (fun | .mk _ _ as => !as.isEmpty) then
-          unwritten "generic field patterns" (c.at_ n)
-        let d ← match g, ← look (.type n) with
-          | .fields, .struct_ d _ | .case d, _ => pure d
-          | _, _ => bad c n
-        return product c n g d parts ps rest
-      return constructor c n g ts ps (rest || parts.any (· matches .field ..)) parens
+    if let some step ← head c n ps parts rest parens path then return step
     if let some p := other then return p.check
     if !ts.isEmpty then unwritten "generic calls in patterns" (c.at_ n)
     bad c n

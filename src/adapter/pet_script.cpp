@@ -900,6 +900,7 @@ void PetScript::finish() {
 		}
 		const auto held = retain_preloads(active);
 		going.clear();
+		PetInstance::drain_members();
 	}
 }
 

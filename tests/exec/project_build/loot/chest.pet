@@ -1,0 +1,23 @@
+class_name Chest
+
+pub static func best[T: Ord](drops: Array[T]) -> T?:
+	if drops.is_empty():
+		return None
+	var found := drops[0]
+	for drop in drops:
+		if found < drop:
+			found = drop
+	return found
+
+pub static func pick[T](drops: Array[T], slot: int = 0) -> T?:
+	return drops[slot] if slot < drops.size() else None
+
+pub static func count[T: Node](items: Array[Node]) -> int:
+	var found := 0
+	for item in items:
+		if item is T:
+			found += 1
+	return found
+
+pub static func fit_slots[T](items: Array[T], slots: int) -> void:
+	items.resize(slots)

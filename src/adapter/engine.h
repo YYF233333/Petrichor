@@ -23,6 +23,7 @@ class GodotFacts final : public exec::EngineFacts {
 public:
 	std::optional<Method> method(std::string_view p_class_dot_method, std::string &r_type) const override;
 	std::optional<std::string> signal_payload(std::string_view p_class_dot_signal) const override;
+	std::optional<std::string> signal_payload(std::string_view p_class_dot_signal, const std::vector<const exec::TypeRecord *> &p_types) const;
 	bool derives(std::string_view p_class, std::string_view p_base) const override;
 	bool binds(const std::string &p_name) const override;
 };

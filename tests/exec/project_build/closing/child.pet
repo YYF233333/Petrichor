@@ -1,4 +1,5 @@
 extends Resource
+var mark := Mark.new()
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		print("dropping")

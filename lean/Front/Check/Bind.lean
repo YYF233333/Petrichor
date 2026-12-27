@@ -34,7 +34,6 @@ def lands : List Shape → List Ty → List Ty → Judge St (Option (List Choice
 def left (goal : Option View) (ss : List Shape) : Judge St BoundCall := do
   let .val _ f _ :: bs := ss | .stop (.syntax n)
   let .func async req opt rest r := f | .stop (.syntax n)
-  if async then Check.unwritten "tasks" (c.at_ n)
   Check.valuedAll c.where_ bs
   let fixed := req ++ opt
   let param (i : Nat) : Option View := fixed[i]?.or rest
@@ -78,7 +77,9 @@ def step (args : List UInt32) : Step :=
   let check := do left c n (← look (.goal n)) (← args.mapM Step.shape)
   Step.put check fun x s =>
     match x with
-    | .ok b => s.put n { s.slot n with nested := some (.bind b), got := .val b.type }
+    | .ok b =>
+      let trace : Known Trace := (s.slot (args.headD n)).trace.map fun t => { bound := t.bound }
+      s.put n { s.slot n with nested := some (.bind b), got := .val b.type, trace }
     | .error r => s.put n { s.slot n with nested := none, got := .no r }
 
 end

@@ -3,6 +3,7 @@ module
 public import Front.Check.Backing
 public import Front.Check.Lookup
 public import Front.Check.Engine
+public import Front.Check.Infer
 
 public section
 
@@ -47,9 +48,9 @@ def typeAt (d : DeclId) (p : Front.Part) (args : List View) : Judge St View := d
   | some t => if args.isEmpty then return t else return t.subst ((← paramsAt d).zip args)
 
 /-- Field types of a struct or a payload case in declaration order. -/
-def fields (d : DeclId) : Judge St (List (NameId × View)) := do
+def fields (d : DeclId) (args : List View := []) : Judge St (List (NameId × View)) := do
   let names ← Judge.walk fun v => .ok (v.membersOf d .field)
-  names.mapM fun (x, f) => do return (x, ← typeAt f .value [])
+  names.mapM fun (x, f) => do return (x, ← typeAt f .value args)
 
 /-- What the parameters of the function `d` take, at the arguments `args` for the scopes around
 it: those that have to be given, how many, and the tail. -/
@@ -61,6 +62,13 @@ def takes (d : DeclId) (args : List View) : List Front.ParamDecl → Nat → Jud
     let (ts, least, rest) ← takes d args ps (i + 1)
     return (t :: ts, if p.optional then 0 else least + 1, rest)
 
+/-- The node `on` before a dot is a generic class without its type arguments. Only for `new` something finds them yet (§3.5.4). -/
+def omits (on : Option UInt32) : Judge St Bool := do
+  let some m := on | return false
+  match ← look (.thing m) with
+  | .type (.decl d _) => return (← decl? d).any fun e => !e.typeParams.isEmpty
+  | _ => return false
+
 /-- The value of a script member. -/
 def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UInt32) (reads : Bool) : Judge St (Option Found) := do
   let some e ← decl? d | return none
@@ -71,13 +79,14 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UI
     let t ← typeAt d .value args
     let trace : Trace := { const := e.kind == .const }
     if e.kind == .const then if !(e.typed || e.init) then return none
-    if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
+    if (o.kind == .iface && !args.isEmpty) || (← omits on) then Check.unwritten "calls" (c.at_ n)
     if e.kind == .const then
       let .value v ← .item (.const d) | .stop (.item (.const d))
       return some { type := t, source := .constant v, trace }
     let direct ← usesBacking c p d e on
+    let ownerArgs := args.map TyN.ty
     let field : Front.Check.Program.ScriptField :=
-      if direct then { owner := p, decl := d } else .outside p d e.getter e.setter
+      if direct then { owner := p, decl := d, ownerArgs } else .outside p d e.getter e.setter ownerArgs
     let ref : FieldRef := if e.static then .static field else .of (objectSlot field (o.kind == .iface))
     return some { type := t, source := .variable_ ref, trace, backingRead := if reads && direct then some d else none }
   | .field =>
@@ -85,16 +94,27 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UI
     let some x := e.name | return none
     return some { type := ← typeAt d .value args, source := .field p x }
   | .case =>
-    if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
     -- One with fields is built by a call.
     if !(← .fact (.members d)).isEmpty then return none
     if e.name.isNone then return none
-    let type : View := .enum_ (.script p) args
-    if o.payload then return some { type, source := .case }
-    let .value (.int k) ← .item (.const d) | .stop (.item (.const d))
-    return some { type, source := .constant (.enum_ (.script p) k) }
+    if !o.payload then
+      if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
+      let .value (.int k) ← .item (.const d) | .stop (.item (.const d))
+      return some { type := .enum_ (.script p) args, source := .constant (.enum_ (.script p) k) }
+    let args ← if ← omits on then do
+      let own := o.typeParams.length
+      let outer := args.take (args.length - own)
+      let opened := outer ++ (List.range own).map fun i => (Infer.opened n i).unnamed
+      let goal ← look (.goal n)
+      let place := match goal with
+        | some t => if Infer.settled t.ty then Infer.outward n (.enum_ (.script p) (opened.map TyN.ty)) t.ty else []
+        | none => []
+      let ts ← Infer.decided c.where_ n p o.typeParams (outer.map TyN.ty) [] place
+      pure (outer ++ ts.map Ty.unnamed)
+    else pure args
+    return some { type := .enum_ (.script p) args, source := .case }
   | .signal =>
-    if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
+    if o.kind != .cls && !args.isEmpty then Check.unwritten "calls" (c.at_ n)
     let ts ← params d e.params 0
     let open_ := e.annotations.contains (← .fact (.name "reflect"))
     return some { type := .signal (← names e.params) ts
@@ -139,7 +159,7 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
   | .language x => match Builtin.constant x with
     | some f => return some { type := .builtin .float, source := .free f }
     | none => return none
-  | .part .. => Check.unwritten "tasks" (c.at_ n)
+  | .part _ t => return some { type := t }
   | .key _ => Check.unwritten "calls" (c.at_ n)
   | .type _ | .new _ | .singleton _ | .global .. | .value => return none
 
@@ -150,17 +170,28 @@ def scriptFunction (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (
   let s : Front.SigView := { async := e.async, req := ps.take least, opt := ps.drop least, rest, ret := ← typeAt d .result args }
   return (s, ⟨d, args.map TyN.ty, s.sig⟩)
 
+/-- `args` for the scopes around the generic function `d` and those that its place tells, where a function is wanted. What is done
+with the value tells nothing (§2.7.2 point 4). -/
+def placed (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (List View) := do
+  let (s, _) ← scriptFunction d e (args ++ (List.range e.typeParams.length).map fun i => (Infer.opened n i).unnamed)
+  let goal := (← look (.goal n)).map (·.ty.peel.2)
+  let told := match goal with
+    | some (.func _ req opt tail r) => Infer.ofFunction n s.sig (req ++ opt) tail r
+    | _ => []
+  let waits := goal.any fun f => (f matches .func ..) && !Infer.settled f
+  return args ++ (← Infer.decided c.where_ n d e.typeParams (args.map TyN.ty) [] told waits).map Ty.unnamed
+
 def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St Found := do
-  if e.async then Check.unwritten "tasks" (c.at_ n)
-  if !args.isEmpty || !e.typeParams.isEmpty then Check.unwritten "calls" (c.at_ n)
-  let (s, fn) ← scriptFunction d e args
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
+  let args ← if args.length == (← paramsAt d).length then pure args else placed c n d e args
+  if !(o.kind matches .cls | .iface) && !args.isEmpty then Check.unwritten "calls" (c.at_ n)
+  let (s, fn) ← scriptFunction d e args
   if e.static then
     -- A later call through the value cannot initialize the declaring class (§5.2.1).
     if !(o.kind matches .struct_) then if !(← around c.site.decl).contains p then Check.unwritten "classes" (c.at_ n)
   else if o.kind == .struct_ then Check.unwritten "functions" (c.at_ n)
-  return { type := s.view, source := .function fn }
+  return { type := s.view, source := .function fn, trace := { bound := e.async && !e.static } }
 
 /-! ## The name of an enum
 
@@ -226,13 +257,18 @@ def table (t : Thing) (next : List Link) : Judge St (Option Found) := do
   return some { type := .dict (.builtin .string) type, trace := { const := true } }
 
 /-- What `t` is as a value though it has none of its own: a function, or an enum. In front of
-arguments it is what the call goes to. -/
-def asValue (c : Cx) (n : UInt32) (t : Thing) (next : List Link) : Judge St (Option Found) := do
+arguments it is what the call goes to. `on` is the node before the dot. -/
+def asValue (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (next : List Link) : Judge St (Option Found) := do
   match next with
   | .call .. :: _ | .typeArgs .. :: _ => return none
   | _ => match t with
     | .decl d args => match ← decl? d with
-      | some e => if e.kind == .func then some <$> function c n d e args else return none
+      | some e =>
+        -- Brackets behind a generic function have its type arguments, and are no subscript of a value.
+        if e.kind != .func || (next matches .subscript .. :: _) && !e.typeParams.isEmpty && args.length != (← paramsAt d).length then
+          return none
+        if ← omits on then Check.unwritten "calls" (c.at_ n)
+        some <$> function c n d e args
       | none => return none
     | .host (.cls (.engine _)) _ (.method f) =>
       if f.static then Check.unwritten "functions" (c.at_ n)
@@ -272,7 +308,7 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (next : List Link) : Step :=
     let t ← look (.thing n)
     match ← valueOf c n t on with
     | some f => return some f
-    | none => match ← asValue c n t next with
+    | none => match ← asValue c n t on next with
       | some f => return some (if f.source matches .runtime then { f with source := .itself } else f)
       | none => if next.isEmpty then nomatch ← noValue c n t else return none
 
@@ -299,7 +335,12 @@ def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
     if thing then
       match ← look (.thing base) with
       | .type t =>
-        if !(← tableMember t x) then return ← static c.site n t x
+        if !(← tableMember t x) then
+          let m ← static c.site n t x
+          -- `Cache.Entry` leaves out those of `Cache`.
+          if m matches .type (.decl _ (_ :: _)) then
+            if ← omits base then Check.unwritten "names" (c.at_ n)
+          return m
       | .global _ (.enum_ _) => Check.unwritten "names" (c.at_ n)
       | _ => pure ()
     let on ← look (.type base)

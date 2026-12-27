@@ -1,0 +1,21 @@
+class_name Stash[T]
+
+pub static var added := 0
+pub var slots: Array[Slot] = []
+
+pub class Slot:
+	pub var item: T
+	pub var amount := 1
+
+	pub func _init(what: T) -> void:
+		item = what
+
+pub func _init(first: T? = None) -> void:
+	if first != None:
+		add(first)
+
+pub func add(what: T) -> Slot:
+	var slot := Slot.new(what)
+	slots.append(slot)
+	added += 1
+	return slot

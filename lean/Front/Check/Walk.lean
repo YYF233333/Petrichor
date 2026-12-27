@@ -56,12 +56,13 @@ def literal? : Expr → Option Literal
   | .paren _ e => literal? e
   | _ => none
 
-/-- A lambda or `f.bind(x)`. -/
+/-- A lambda, `f.bind(x)`, or what can name a generic function. -/
 def isPartly : Expr → Bool
-  | .lambda .. => true
+  | .lambda .. | .name .. => true
   | .paren _ e => isPartly e
   | .postfix _ _ ls => match ls.reverse with
     | .call .. :: .member _ (some x) :: _ => x.name == Front.Word.bind
+    | .member .. :: _ => true
     | _ => false
   | _ => false
 
@@ -297,7 +298,18 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
       | .literal _ .twoTo63 => value (Literal.literal c l.id (.int (-9223372036854775808)))
       | _ => value (expr c e ≫ Operator.unary c l.id e.id op)
     | _ => value (expr c e ≫ Operator.unary c l.id e.id op)
-  | .await l e => value (expr c e ≫ c.unwritten "tasks" l.id)
+  | .await l e => value (c.valueFor e.id (pure none) (expr c e) ≫ .maybe l.id do
+      let some d ← decl? c.site.decl | .stop (.syntax l.id)
+      let async := if c.inside.lambda then c.inside.async else d.async &&
+        (c.site.piece matches .body { role := .func, .. } | .body { role := .default _, .. })
+      unless async && !c.inAssert do
+        .refuse .awaitPlace (c.at_ l.id)
+      let t ← match ← look (.type e.id) with
+        | .task r => pure r
+        | .signal names ps => Judge.walk fun v => .ok (v.hier.awaited names ps)
+        | .builtin .bareSignal => pure .variant
+        | t => .refuse (.notAwaitable t.ty) (c.at_ e.id)
+      return some (t, {}))
   | .cast l e t => value (c.valueFor e.id (pure none) (expr c e) ≫ c.cast l.id e.id (Front.Written.ofType t).at_ (c.written t))
   | .typeTest _ negated e t => test fun to => c.testType e t (expr c e) (if negated then to.swap else to)
   | .hole l _ => value (c.hole l.id)
@@ -365,13 +377,14 @@ def links (c : Cx) (b : Base) : List Link → (m : Option Types.NameId := none) 
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls (x.map (·.name)) (if (Place.calls ls).isSome then some g else on)
   | .call l as :: ls, m, on => call c l b as (args c l.id 0 as) m on ≫ standsOn c l.id ls ≫ links c ⟨l.id, false, none, false⟩ ls
   | .subscript l e :: ls, _, _ =>
-    (if b.thing then Brackets.step c l.id b.node [.ofArg Front.Word.preload e] fun c => expr c e ≫ Operator.subscript c l.id b.node e.id
+    (if b.thing then
+        Brackets.step c l.id b.node b.on [.ofArg Front.Word.preload e] ls fun c => expr c e ≫ Operator.subscript c l.id b.node e.id
       else .means l.id (pure .value) ≫ expr c e ≫ Operator.subscript c l.id b.node e.id)
       ≫ c.see l.id (some b.node) ≫ (if ls.isEmpty then Brackets.last c l.id false else .stay) ≫ links c ⟨l.id, true, b.on, b.super⟩ ls
   | .typeArgs l ts :: ls, _, _ =>
     (if b.thing then .means l.id (Brackets.applied c l.id b.node (Front.Written.ofTypes ts)) else .means l.id (pure .value))
-      ≫ Brackets.severalOf c l.id b.node ≫ (if ls.isEmpty then Brackets.last c l.id false else .stay)
-      ≫ links c ⟨l.id, true, b.on, b.super⟩ ls
+      ≫ Brackets.severalOf c l.id b.node ≫ Brackets.function c l.id b.on ls
+      ≫ (if ls.isEmpty then Brackets.last c l.id false else .stay) ≫ links c ⟨l.id, true, b.on, b.super⟩ ls
   | .try_ l :: ls, _, _ => c.unwritten "tasks" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
 
 /-- What is assigned to, without what stands on the right. With `reads`, its value is wanted first, for
@@ -415,13 +428,13 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → (m : Option Typ
     let element (c : Cx) : Step :=
       if ls.any Place.isCall then expr c e ≫ Operator.subscript c l.id b.node e.id
       else Place.indexed c l.id b.node ≫ c.valueFor e.id (Place.key l.id) (expr c e) ≫ Place.item l.id e.id
-    (if b.thing then Brackets.step c l.id b.node [.ofArg Front.Word.preload e] element else .means l.id (pure .value) ≫ element c)
+    (if b.thing then Brackets.step c l.id b.node b.on [.ofArg Front.Word.preload e] ls element else .means l.id (pure .value) ≫ element c)
       ≫ (if ls.isEmpty then .stay else c.see l.id (some b.node))
       ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
   | .call l as :: ls, m => call c l b as (args c l.id 0 as) m ≫ standsOn c l.id ls ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
   | .typeArgs l ts :: ls, _ =>
     (if b.thing then .means l.id (Brackets.applied c l.id b.node (Front.Written.ofTypes ts)) else .means l.id (pure .value))
-      ≫ Brackets.severalOf c l.id b.node ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
+      ≫ Brackets.severalOf c l.id b.node ≫ Brackets.function c l.id b.on ls ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
   | .try_ l :: ls, _ => c.unwritten "tasks" l.id ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
 
 def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
@@ -449,10 +462,11 @@ def pathLinks (c : Cx) (b : Base) : List Link → Step
       ≫ (if ls.isEmpty then c.readOrType l.id (some b.node) else Read.step c l.id (some b.node) ls)
       ≫ c.see l.id (some b.node) ≫ pathLinks c ⟨l.id, true, some b.node, false⟩ ls
   | .member l none :: _ => c.hole l.id
-  | .subscript l e :: ls => (Brackets.step c l.id b.node [.ofArg Front.Word.preload e] fun c => expr c e ≫ Operator.subscript c l.id b.node e.id)
+  | .subscript l e :: ls =>
+    (Brackets.step c l.id b.node b.on [.ofArg Front.Word.preload e] ls fun c => expr c e ≫ Operator.subscript c l.id b.node e.id)
       ≫ (if ls.isEmpty then Brackets.last c l.id true else .stay) ≫ pathLinks c ⟨l.id, true, b.on, false⟩ ls
   | .typeArgs l ts :: ls => .means l.id (Brackets.applied c l.id b.node (Front.Written.ofTypes ts)) ≫ Brackets.severalOf c l.id b.node
-      ≫ (if ls.isEmpty then Brackets.last c l.id true else .stay) ≫ pathLinks c ⟨l.id, true, b.on, false⟩ ls
+      ≫ Brackets.function c l.id b.on ls ≫ (if ls.isEmpty then Brackets.last c l.id true else .stay) ≫ pathLinks c ⟨l.id, true, b.on, false⟩ ls
   | .call l _ :: ls | .try_ l :: ls => c.unwritten "names" l.id ≫ pathLinks c ⟨l.id, false, none, false⟩ ls
 
 /-- Runs `s`. A statement has no value. -/
@@ -471,7 +485,9 @@ def stmt (c : Cx) : Stmt → Step
   | .return_ l (some e) => c.returns l.id e.id (expr c e)
   | .return_ l none => if l.damaged then c.hole l.id else c.returnsNone l.id
   | .assign l op target e => assigns c l.id op target e.id (left c (Place.operator op).isSome target (expr c target)) (expr c e)
-  | .assert l e message => c.asserts l.id e.id (fun to => expr c e (some to)) (match message with | some m => some (m.id, expr c m) | none => none)
+  | .assert l e message =>
+    let c := { c with inAssert := true }
+    c.asserts l.id e.id (fun to => expr c e (some to)) (match message with | some m => some (m.id, expr c m) | none => none)
   | .if_ l bs last => c.branches l.id (ifs c bs) (match last with | some (.mk _ b) => block c b | none => .stay)
   | .while_ l e b =>
     let yes : Way := ⟨e.id, .yes⟩

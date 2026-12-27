@@ -103,6 +103,7 @@ inductive Target where
   /-- An operation of the language or of the engine's value types: one of these. The first
   has the parameters that the call shows its arguments. -/
   | oneOf (es : List Builtin.Entry) (on : Receiver)
+  | observe (name : NameId)
   /-- `Some(x)`, `Ok(x)`, `Err(x)`: it waits for its type as a literal does (§3.2.1). -/
   | wrap (w : Wrap)
   /-- `f.bind(...)`, where `f` stands before the dot (§3.3 point 4). -/
@@ -128,6 +129,14 @@ structure Setting where
   member : Front.Check.Program.Slot
   type   : View
 
+/-- A generic function, struct or class that is called or created without its type arguments (§2.7.2 point 3). -/
+structure Inferred where
+  decl  : DeclId
+  /-- The type arguments of the class around it, which are known. -/
+  outer : List View
+  super : Bool
+  deriving Inhabited
+
 /-- What a call at some place goes to, and what it takes and gives there. Its arguments
 want these types, so it is found before they are looked at. -/
 structure Callee where
@@ -149,6 +158,8 @@ structure Callee where
   /-- The arguments decide which signature it is, or which types it has. So they keep the form
   that they have until all are known. -/
   waits  : Bool := false
+  /-- The arguments decide the type arguments of this declaration, which are open in the types until then. -/
+  infers : Option Inferred := none
   /-- Each argument has the type that it has by itself, also a literal: `len([1, 2])`. -/
   alone  : Bool := false
   /-- By the places of the arguments. -/

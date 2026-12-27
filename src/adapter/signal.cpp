@@ -25,15 +25,23 @@ struct ScriptConnection {
 	uint64_t source;
 	StringName name;
 	const TypeRecord &signature;
-	Slot function;
+	Slot function = 0;
+	uint64_t ticket = 0;
 	uint32_t flags;
 	size_t count;
+	bool async = false;
 
-	ScriptConnection(uint64_t p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags) :
-			source(p_source), name(p_name), signature(p_target.type), flags(p_flags), count(bool(p_flags & Object::CONNECT_REFERENCE_COUNTED)) {
+	ScriptConnection(uint64_t p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags, bool p_async) :
+			source(p_source), name(p_name), signature(p_target.type), flags(p_flags), count(bool(p_flags & Object::CONNECT_REFERENCE_COUNTED)), async(p_async) {
 		p_target.into(&function);
 	}
-	~ScriptConnection() { exec::drop_function(signature, &function); }
+	ScriptConnection(uint64_t p_source, const StringName &p_name, uint64_t p_ticket, const TypeRecord &p_payload) :
+			source(p_source), name(p_name), signature(p_payload), ticket(p_ticket), flags(0), count(0) {}
+	~ScriptConnection() {
+		if (!ticket) {
+			exec::drop_function(signature, &function);
+		}
+	}
 	bool remove() {
 		if (count > 1) {
 			--count;
@@ -42,6 +50,19 @@ struct ScriptConnection {
 		return true;
 	}
 };
+
+void connect_wait(PetInstance &p_source, const StringName &p_name, uint64_t p_ticket, const TypeRecord &p_payload) {
+	const std::lock_guard<std::mutex> lock(p_source.signal_mutex);
+	p_source.connections.push_back(std::make_shared<ScriptConnection>(p_source.binding, p_name, p_ticket, p_payload));
+}
+
+void disconnect_wait(uint64_t p_binding, uint64_t p_ticket) {
+	if (const auto source = PetInstance::bound(p_binding)) {
+		const std::lock_guard<std::mutex> lock(source->signal_mutex);
+		auto &list = source->connections;
+		list.erase(std::remove_if(list.begin(), list.end(), [&](const auto &c) { return c->ticket == p_ticket; }), list.end());
+	}
+}
 
 void disconnect_incoming(const std::vector<std::weak_ptr<ScriptConnection>> &p_incoming) {
 	for (const auto &weak : p_incoming) {
@@ -76,6 +97,7 @@ class Delivery final : public CallableCustom {
 	const TypeRecord &signature;
 	Slot function;
 	bool returns;
+	bool async;
 	const TypeRecord *payload = nullptr;
 	std::vector<Slot> values;
 
@@ -92,8 +114,8 @@ class Delivery final : public CallableCustom {
 	}
 
 public:
-	Delivery(const TypeRecord &p_signature, Slot p_function, bool p_returns) :
-			signature(p_signature), function(p_function), returns(p_returns) {}
+	Delivery(const TypeRecord &p_signature, Slot p_function, bool p_returns, bool p_async = false) :
+			signature(p_signature), function(p_function), returns(p_returns), async(p_async) {}
 	~Delivery() override {
 		if (payload) {
 			library::Owned::release(*payload, values.data());
@@ -104,7 +126,7 @@ public:
 	static void defer(const ScriptConnection &p_target, library::Lent p_payload) {
 		Slot held;
 		exec::hold_function(p_target.signature, &p_target.function, &held);
-		auto *queued = memnew(Delivery(p_target.signature, held, false));
+		auto *queued = memnew(Delivery(p_target.signature, held, false, p_target.async));
 		const Callable call(queued);
 		queued->values.resize(p_payload.type.width);
 		if (!library::copy_value(p_payload.type, p_payload.at, queued->values.data())) {
@@ -139,9 +161,9 @@ public:
 		r_error = { GDEXTENSION_CALL_OK, 0, 0 };
 		Variant result;
 		if (payload) {
-			Runtime::get().deliver(active, keep.type, library::Lent(*payload, values.data()));
+			Runtime::get().deliver(active, keep.type, library::Lent(*payload, values.data()), async);
 		} else {
-			Runtime::get().deliver(active, keep.type, Runtime::Callback{ p_args, p_count, returns ? &result : nullptr, r_error });
+			Runtime::get().deliver(active, keep.type, Runtime::Callback{ p_args, p_count, returns ? &result : nullptr, r_error }, async);
 		}
 		r_return = result;
 	}
@@ -227,16 +249,16 @@ enum class Operation {
 };
 
 template <Operation Op>
-uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags, const std::shared_ptr<PetInstance> &p_listener, Slot *r_payload) {
+uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags, const std::shared_ptr<PetInstance> &p_listener, Slot *r_payload, bool p_async) {
 	std::shared_ptr<ScriptConnection> held;
 	std::unique_lock<std::mutex> lock(p_source.signal_mutex);
 	auto &list = p_source.connections;
 	auto found = std::find_if(list.begin(), list.end(), [&](const auto &c) {
-		return c->name == p_name && exec::same_function(c->function, *p_target.lend().at);
+		return !c->ticket && c->name == p_name && exec::same_function(c->function, *p_target.lend().at);
 	});
 	if constexpr (Op == Operation::CONNECT) {
 		if (found == list.end()) {
-			held = std::make_shared<ScriptConnection>(p_source.binding, p_name, p_target, p_flags);
+			held = std::make_shared<ScriptConnection>(p_source.binding, p_name, p_target, p_flags, p_async);
 			list.push_back(held);
 			lock.unlock();
 			if (p_listener) {
@@ -264,7 +286,7 @@ uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owne
 	return 0;
 }
 
-template <Operation Op>
+template <Operation Op, bool Async = false>
 uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
 	const auto &signature = *static_cast<const TypeRecord *>(p_context);
 	const auto &signal = library::lent<library::TypedSignal>(p_args);
@@ -306,11 +328,11 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 		}
 	}
 	if (is_internal) {
-		return internal<Op>(*instance, signal.name, hold, flags, listener, r_payload);
+		return internal<Op>(*instance, signal.name, hold, flags, listener, r_payload, Async);
 	}
 	Slot taken;
 	hold.into(&taken);
-	const Callable target(memnew(Delivery(signature, taken, false)));
+	const Callable target(memnew(Delivery(signature, taken, false, Async)));
 	const bool connected = source->is_connected(signal.name, target);
 	if constexpr (Op == Operation::CONNECTED) {
 		r_payload[0] = connected;
@@ -353,10 +375,12 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 		}
 		instance.reset();
 		for (const auto &c : snapshot) {
-			if (c->flags & Object::CONNECT_DEFERRED) {
+			if (c->ticket) {
+				Runtime::get().wake(c->ticket, nullptr, 0, &payload);
+			} else if (c->flags & Object::CONNECT_DEFERRED) {
 				Delivery::defer(*c, payload);
 			} else {
-				Runtime::get().deliver(c->function, c->signature, payload);
+				Runtime::get().deliver(c->function, c->signature, payload, c->async);
 			}
 		}
 		return 0;
@@ -392,6 +416,7 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 	const std::string name = p_image.str(r.name), line = p_image.request_text(p_request);
 	const std::string prefix = "signal.engine.";
 	const bool returns = name == "func.to_callable";
+	const bool async = name == "signal.connect_async" || name == "signal.disconnect_async" || name == "signal.connected_async";
 	if ((returns || name == "func.to_delivery") && p_types.size() == 1 && p_types[0]->kind == exec::ValueKind::FUNC) {
 		const TypeRecord &signature = *p_types[0];
 		const std::string &f = signature.text;
@@ -407,9 +432,14 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 			r_fn = { returns ? &to_callable<true> : &to_callable<false>, const_cast<TypeRecord *>(&signature) };
 			return true;
 		}
-	} else if (name.rfind(prefix, 0) == 0) {
+	} else if (name.rfind(prefix, 0) == 0 && r.replies.size() == 1 && r.replies[0].payload.size() == 1) {
 		const std::string member = name.substr(prefix.size());
-		const auto payload = GodotFacts().signal_payload(member);
+		const auto &type = p_image.record(r.replies[0].payload[0]);
+		if (type.kind != exec::ValueKind::SIGNAL || !type.args[0]) {
+			r_error = "the payload of " + member + " has no layout";
+			return false;
+		}
+		const auto payload = GodotFacts().signal_payload(member, signal_parameters(*type.args[0]));
 		if (payload && line == "request " + name + "(Object) borrow [0] { done(Signal[" + *payload + "]) }") {
 			const auto signal = std::make_shared<StringName>(split_member(member).second);
 			p_image.keep(signal);
@@ -429,7 +459,7 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 			r_fn = { read_signal<true>, signal.get() };
 			return true;
 		}
-	} else if (p_types.size() == 1) {
+	} else if (!async && p_types.size() == 1) {
 		const auto &payload = *p_types[0];
 		const std::string &p = payload.text;
 		const std::string start = "request " + name + "[" + p + "](Signal[" + p + "]";
@@ -460,23 +490,25 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 			r_fn = { source_object, const_cast<TypeRecord *>(&p_image.record(r.replies[0].payload[0])) };
 			return true;
 		}
-	} else if (p_types.size() == 2 && r.params.size() >= 2) {
-		const std::string &p = p_types[0]->text, &result = p_types[1]->text;
+	} else if (p_types.size() == (async ? 1 : 2) && r.params.size() >= 2) {
+		const std::string &p = p_types[0]->text;
+		const std::string result = async ? "Task[()]" : p_types[1]->text;
+		const std::string method = async ? name.substr(0, name.size() - 6) : name;
 		std::string args;
 		for (const auto *t : signal_parameters(*p_types[0])) {
 			args += (args.empty() ? "" : ", ") + t->text;
 		}
-		const std::string start = "request " + name + "[" + p + ", " + result + "](Signal[" + p + "], func(" + args + ") -> " + result;
+		const std::string start = "request " + name + "[" + p + (async ? "" : ", " + result) + "](Signal[" + p + "], func(" + args + ") -> " + result;
 		auto *signature = const_cast<TypeRecord *>(&p_image.record(r.params[1]));
-		if (name == "signal.connect" && line == start + ", int) take [1] borrow [0] yields { done() failed(Fault) fault }") {
-			r_fn = { connection<Operation::CONNECT>, signature };
+		if (method == "signal.connect" && line == start + ", int) take [1] borrow [0] yields { done() failed(Fault) fault }") {
+			r_fn = { async ? connection<Operation::CONNECT, true> : connection<Operation::CONNECT>, signature };
 			return true;
 		}
-		if (name == "signal.disconnect" && line == start + ") borrow [0, 1] yields { done() failed(Fault) fault }") {
+		if (method == "signal.disconnect" && line == start + ") borrow [0, 1] yields { done() failed(Fault) fault }") {
 			r_fn = { connection<Operation::DISCONNECT>, signature };
 			return true;
 		}
-		if (name == "signal.connected" && line == start + ") borrow [0, 1] { done(bool) }") {
+		if (method == "signal.connected" && line == start + ") borrow [0, 1] { done(bool) }") {
 			r_fn = { connection<Operation::CONNECTED>, signature };
 			return true;
 		}

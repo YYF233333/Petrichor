@@ -24,8 +24,13 @@ def How.form : {Γ : List Ty} → {s t : Ty} → How s t → Form Γ s → Form 
   | _, _, _, .row r, x => .row r (.cons x .nil)
   | _, _, _, .seq h k, x => k.form (h.form x)
   | _, _, _, .wrap h, x => .row makeSome (.cons (h.form x) .nil)
-  | Γ, _, _, .under h, x => .case x .option
-      (.cons (.row makeNone .nil) (.cons (.row makeSome (.cons (h.form (.arg Γ.length (by simp))) .nil)) .nil))
+  | Γ, _, _, .under h, x => x.under (h.form (.arg Γ.length (by simp)))
+  | Γ, _, .settled b, .settled (a := a) h, x =>
+    let yes : Row [b] (.settled b) := ⟨.str `make "Finished"⟩
+    let no : Row [.enum_ (.script Front.cancelReason) []] (.settled b) := ⟨.str `make "Cancelled"⟩
+    .case x .settled
+      (.cons (.row yes (.cons (h.form (.arg Γ.length (by simp))) .nil))
+        (.cons (.row no (.cons (.arg Γ.length (by simp)) .nil)) .nil))
   | Γ, _, _, .result h k, x => .case x .result
       (.cons (.row makeOk (.cons (h.form (.arg Γ.length (by simp))) .nil))
         (.cons (.row makeErr (.cons (k.form (.arg Γ.length (by simp))) .nil)) .nil))
@@ -96,7 +101,7 @@ def sameRaw (ps : List Ty) : Row [.signal () ps, .builtin .bareSignal] (.builtin
 /-- A container or a function as what the engine has for it, if it can hold it, which nobody asks here. -/
 def toBare : (s t : Ty) → Option (How s t)
   | .array _, .builtin .bareArray | .dict .., .builtin .bareDict => some (.row (Library.container_bare _ _))
-  | s, .builtin .bareCallable => if s matches .func .. then some (.row (Library.func_to_callable s)) else none
+  | s, .builtin .bareCallable => (callable s).map .row
   | _, _ => none
 
 /-- The host receives a synchronous function as a Callable of its declared signature (§6.3.3). -/
@@ -145,9 +150,8 @@ outermost of both stays (§3.1.1 point 3). So `None` of an `int?` is `Some(None)
 `int??`.
 
 A type parameter `X` can stand for a type that is nullable itself, unless a class or an
-interface bounds it. So the library decides what `None` becomes where an `X` goes to a
-`Variant?`, and an `X?` cannot go to a nullable `Variant` at all: where the new layer goes
-would depend on `X`. -/
+interface bounds it. So a nullable `Variant` needs room for one layer more than an `X` or an
+`X?` shows, and which one is new depends on `X` (`nativeOption`). -/
 def convert (f : From) (s t : Ty) : Judge St (Option (How s t)) := do
   if e : s = t then return some (e ▸ .same)
   if let some ⟨h⟩ ← isAbove f.Δ s t then return some (.up h)
@@ -157,14 +161,19 @@ termination_by (sizeOf t, 1)
 def forms (f : From) (s t : Ty) : Judge St (Option (How s t)) :=
   match t with
   | .option t =>
-    if t.peel.2 = .variant && s.peel.1 > 0 && mayBeNullable f.Δ s.peel.2 then return none
-    else if h : t = .variant ∧ s.peel.1 = 0 ∧ mayBeNullable f.Δ s = true then do
-      crosses f [s]
-      return some (h.1 ▸ .row (Library.value_native_option s))
+    if t.peel.2 = .variant && s.peel.1 > t.peel.1 && mayBeNullable f.Δ s.peel.2 then return none
+    else if h : t.peel.2 = .variant ∧ s.peel.1 = t.peel.1 ∧ mayBeNullable f.Δ s.peel.2 = true then do
+      crosses f [s.peel.2]
+      return some (.row (nativeOption s t h.1 h.2.1))
     else if s.peel.1 < t.peel.1 + 1 then do return (← convert { f with spare := true, tight := false } s t).map .wrap
     else match s with
       | .option s => do return (← convert { f with tight := !f.spare } s t).map .under
       | _ => return none
+  | .settled b => match s with
+    | .settled a => do
+      let some h ← convert { at_ := f.at_, Δ := f.Δ, is := f.is, wants := f.wants } a b | return none
+      return some (.settled h)
+    | _ => return none
   | .result b g => match s with
     | .result a e => do
       let some h ← convert { at_ := f.at_, Δ := f.Δ, is := f.is, wants := f.wants } a b | return none

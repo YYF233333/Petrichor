@@ -48,23 +48,44 @@ struct TaskRecord;
 struct Ctx {
 	k::ExecCtx kind = k::ExecCtx::SYNC;
 	exec::Slot payload = 0;
+	uint64_t delivery_root = 0;
 
 	static Ctx sync(exec::Slot p_serial) { return { k::ExecCtx::SYNC, p_serial }; }
 	static Ctx running(TaskRecord &p_task) { return { k::ExecCtx::RUN, exec::Slot(uintptr_t(&p_task)) }; }
 	static Ctx read(const exec::TypeRecord &p_type, const exec::Slot *p_slots);
 	void write(const exec::TypeRecord &p_type, exec::Slot *r_slots) const;
-	bool operator==(const Ctx &p_other) const { return kind == p_other.kind && payload == p_other.payload; }
+	uint64_t id() const;
 };
 
 // A handle points here. Its count is independent of task ownership (§5.3.1).
-struct TaskRecord : std::enable_shared_from_this<TaskRecord> {
+struct TaskRecord {
+	enum Kind { BODY,
+		SIGNAL,
+		TIMER,
+		SETTLED,
+		ALL,
+		ANY } kind = BODY;
 	std::unique_ptr<exec::Task> task;
 	const std::thread::id thread = std::this_thread::get_id();
 	std::string entry;
-	Ctx owner; // A sync entry or a parent task, until detached to root.
+	const uint64_t id;
+	const Ctx owner;
+	const uint64_t owner_id;
 	uint64_t root = 0;
 	uint64_t receiver = 0;
-	size_t handles = 1;
+	std::vector<const exec::TypeRecord *> outputs; // Runtime::records owns these across image unloads.
+	const exec::TypeRecord *conversion = nullptr;
+	exec::Slot converter = 0;
+	std::atomic<size_t> references{ 0 };
+	TaskRecord *retain() {
+		++references;
+		return this;
+	}
+	void release() {
+		if (!--references) {
+			delete this;
+		}
+	}
 
 	// Only the owner runs the frame. Seal under Runtime::mutex, read plan
 	// from the running frame without the lock (§8.2.3).
@@ -73,6 +94,7 @@ struct TaskRecord : std::enable_shared_from_this<TaskRecord> {
 	enum Stage {
 		RUNNING,
 		PARKED,
+		DECIDED,
 		FINISHING,
 		DRAINING,
 		DONE,
@@ -80,14 +102,38 @@ struct TaskRecord : std::enable_shared_from_this<TaskRecord> {
 	uint64_t ticket = 0;
 	exec::Outcome outcome;
 
+	explicit TaskRecord(Ctx p_owner);
 	~TaskRecord();
-	bool closing() const { return stage != DONE && (plan != NONE || stage == FINISHING || stage == DRAINING); }
-	bool belongs_to(Ctx p_ctx) const { return !root && owner == p_ctx; }
+	bool closing() const { return stage != DONE && (plan != NONE || stage == DECIDED || stage == FINISHING || stage == DRAINING); }
+	bool belongs_to(Ctx p_ctx) const { return !root && owner_id == p_ctx.id(); }
 	void cancel(uint64_t p_reason) {
 		if ((stage == RUNNING || stage == PARKED) && plan == NONE) {
 			plan = p_reason;
 		}
 	}
+};
+
+class TaskRef {
+	TaskRecord *value;
+
+public:
+	explicit TaskRef(TaskRecord *p_task) :
+			value(p_task ? p_task->retain() : nullptr) {}
+	TaskRef() : value(nullptr) {}
+	TaskRef(const TaskRef &p_from) : TaskRef(p_from.value) {}
+	TaskRef &operator=(TaskRef p_from) {
+		std::swap(value, p_from.value);
+		return *this;
+	}
+	~TaskRef() {
+		if (value) {
+			value->release();
+		}
+	}
+	TaskRecord *get() const { return value; }
+	TaskRecord *operator->() const { return value; }
+	TaskRecord &operator*() const { return *value; }
+	explicit operator bool() const { return value; }
 };
 
 // The arguments that the host can give to an entry, behind the Ctx and the owner, if it takes one.
@@ -118,6 +164,8 @@ public:
 	bool check_sigma(const exec::Image &p_image, std::string &r_error) override;
 	bool bind_storage(const exec::Image &p_image, uint32_t p_storage, const Types &p_types, exec::StorageFns &r_fns, std::string &r_error) override;
 	bool bind_request(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error) override;
+	bool needs_function_binding(const exec::Image &p_image) const override;
+	void bind_function(const exec::Image &p_image, exec::FunctionSite &r_site) override;
 	bool make_text(exec::k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, exec::Slot &r_value) override;
 	bool bind_prim(const exec::Image &p_image, uint32_t p_prim, const Types &p_types, exec::PrimFn &r_fn, std::string &r_error) override;
 	exec::TypeRecords &records() override;
@@ -139,7 +187,7 @@ public:
 		godot::Variant *result; // Null for a delivery, which grants no result even when called directly (§6.3.3).
 		GDExtensionCallError &error;
 	};
-	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input);
+	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input, bool p_async);
 	// Runs C.class.static, which sets the static variables of a class, in a
 	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault, which the run
 	// that needs the class goes on with. `r_why` then says what error that was, for those
@@ -150,9 +198,8 @@ public:
 	void close_root(uint64_t p_binding);
 	// At a safe handoff on this thread, also before it leaves the language.
 	void drain(bool p_leaving = false);
-	void release(TaskRecord *p_task);
 
-	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count);
+	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count, const library::Lent *p_payload = nullptr);
 	bool ticket_live(uint64_t p_ticket);
 
 	// False where an object is gone or a reference's binding has ended, which
@@ -177,51 +224,75 @@ public:
 private:
 	struct WaitSite {
 		godot::StringName signal;
-		uint32_t waiting;
-		uint32_t failed;
+		const exec::TypeRecord *payload;
 	};
 	struct StartSite {
 		exec::EntryRef entry;
 		uint32_t width; // Of the arguments, the Ctx first.
 		bool method; // The second argument is the receiver.
-		uint32_t started;
-		uint32_t failed;
+		const exec::TypeRecord *conversion;
 
 		exec::Slot binding(const exec::Slot *p_args) const {
 			return method ? p_args[entry.info().params.front()->width + 1] : 0;
 		}
 	};
 	struct Wait {
-		std::shared_ptr<TaskRecord> task;
+		TaskRef task;
 		uint64_t source;
+		uint64_t binding;
+		uint64_t ticket;
 		godot::StringName signal;
 		godot::Callable callable;
+		TaskRef target;
+		std::map<uint64_t, size_t> watching;
+		size_t index = 0;
+		bool queued = false;
+		bool raw = false;
+		const exec::TypeRecord *payload = nullptr;
+		explicit Wait(const TaskRef &p_task) : task(p_task), source(0), binding(0), ticket(0) {}
 		void disconnect() const;
+		bool ready() const;
+		void select(const TaskRef &p_target, size_t p_index);
+		void published(const TaskRef &p_target);
 	};
 
 	std::mutex mutex;
 	std::map<const exec::TypeRecord *, godot::Dictionary> enum_tables;
 	uint64_t next_ticket = 1;
 	std::map<uint64_t, Wait> waits;
-	std::vector<std::shared_ptr<TaskRecord>> tasks; // In adoption order.
+	std::vector<TaskRef> tasks; // In adoption order.
+	struct Failure {
+		exec::Slot fault;
+		exec::Raised at;
+	};
+	std::map<uint64_t, std::map<uint64_t, Failure>> debts;
 
-	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args);
-	void settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_outcome);
-	void finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_outcome);
-	uint64_t open_wait(TaskRecord *p_task, uint64_t p_source, const godot::StringName &p_signal);
+	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args, const char *&r_error);
+	void answer(const TaskRef &p_task, std::vector<exec::Slot> p_value, exec::Slot p_fault);
+	void settle(const TaskRef &p_task, exec::Outcome p_outcome);
+	void collect(uint64_t p_owner, const Types &p_outputs, exec::Outcome &r_outcome);
+	void finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outcome);
+	uint64_t open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload, bool p_raw = false);
+	uint64_t observe(const TaskRef &p_task, const std::vector<TaskRef> &p_targets);
+	void receive(Wait &p_wait);
+	void stop(const TaskRef &p_task, uint64_t p_reason);
+	bool bind_task(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
+	static uint32_t builtin(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	// Under mutex. No call to a script, no destruction of values.
 	void seal();
-	std::shared_ptr<TaskRecord> first();
-	std::shared_ptr<TaskRecord> forget(TaskRecord *p_task);
-	void report(const exec::Outcome &p_outcome, const std::string &p_entry);
+	TaskRef first();
+	bool foreign_root(uint64_t p_root) const;
+	void report(exec::Outcome &r_outcome, const std::string &p_entry);
 	void say(exec::Slot p_fault, const exec::Place *p_place, const std::string &p_entry, const std::string &p_what);
 
 	static uint32_t fail(exec::Thread &p_thread, void *p_kind, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t fail_with(exec::Thread &p_thread, void *p_kind, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t object_new(exec::Thread &p_thread, void *p_class, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t wait_signal(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t task_wait(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_start(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_detach(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t task_cancel(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_release(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 };
 

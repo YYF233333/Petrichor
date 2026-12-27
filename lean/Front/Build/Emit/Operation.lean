@@ -97,11 +97,28 @@ def heldAmong (ps : List CoreK.TyId) : M (List Nat) := do
   let sigma := (← get).sigma
   return (ps.zipIdx.filter (sigma.owns ·.1)).map (·.2)
 
+private def observation (r : CoreK.Request) (args results : List CoreK.TyId) : M Operation := do
+  let ([a], [t]) := (args, results) | stop "a task observation needs one input and one result"
+  let types := (← get).sigma.types
+  let some (.named "Task" #[res]) := types[t.toNat]? | stop "an observation must give a task"
+  let targs ← match types[a.toNat]? with
+    | some (.named "Signal" ps) => pure (if ps.size == 1 && ps[0]? != some res then ps.push res else ps)
+    | some (.named "Array" #[item]) => do
+      let some (.named "Task" ps) := types[item.toNat]? | stop "a task group expects tasks"
+      pure ps
+    | _ => stop "an observation needs a signal or an array of tasks"
+  let params := #[← CoreK.internContext type, a]
+  let replies ← r.replies.mapM fun y => do
+    let payload ← if y.kind == .normal then pure #[t] else y.payload.mapM (copyType {})
+    return { y with payload }
+  return { op := .ask (← addRequest { r with targs, params, replies }), operands := [.ctx, .arg 0] }
+
 /-- The operation of the library with this name, on operands of the types `given`, which gives `result`. A request
 for a particular engine member has its concrete `key` in the program. -/
 def ofLibrary (name : String) («given» result : List CoreK.TyId) (key : String := name) : M (Option Operation) := do
   let library := (← read).library
   if let some r := library.requests.find? (·.name == name) then
+    if ["task.of", "task.all", "task.any"].contains name then return some (← observation r given result)
     let r := if name == "signal.emit" && given.length == 1 then { r with params := r.params.pop } else r
     let gives := (r.replies.toList.filter (·.kind == .normal)).flatMap (·.payload.toList)
     -- The letters first: a description needs them.
@@ -230,12 +247,13 @@ def singleton (c : NameId) : M UInt32 := do
 /-- The object that the autoload `x` is now, as a `t` (§6.6.2). -/
 def autoload (x : NameId) (t : Ty) : M UInt32 := do gets s!"autoload.{(← read).externals.text x}" "ok" "failed" false t
 
-def invoke (f : CoreK.TyId) : M Operation := do
+def invoke (f : CoreK.TyId) (stops : Bool := false) : M Operation := do
   for (name, content) in [("rt.callable", "bool"), ("rt.call_depth", "int")] do
     discard <| claim name "library"
     discard <| addStorage (CoreK.Invoke.storage f name (← type (.named content #[])))
   discard <| raises "BindingTerminated"
-  let .ok r := CoreK.Invoke.row (← get).sigma f | stop "the call needs a fixed-arity synchronous function"
+  if stops then discard <| type (.named "Reason" #[])
+  let .ok r := CoreK.Invoke.row (← get).sigma f stops | stop "the call needs a fixed-arity synchronous function"
   let operands := Operand.ctx :: (List.range (r.params.size - 1)).map Operand.arg
   return { op := .ask (← addRequest r), operands, takes := r.take.toList.map (·.toNat - 1) }
 
@@ -259,8 +277,6 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | .num (.num way c) m =>
     if way == `engine.call then return { op := .ask (← callsMethod (.ofNat c) (.ofNat m) ps t), operands }
     if way == `engine.try then return { op := .ask (← callsMethod (.ofNat c) (.ofNat m) ps t (tried := true)), operands }
-    if way == `signal.engine then
-      if let .signal _ (_ :: _ :: _) := t then stop "engine signals with several parameters are not supported yet"
   | .num `engine.new c => return { op := .ask (← newEngine (.ofNat c)), operands }
   | _ => pure ()
   let given ← ps.mapM coreType
@@ -271,7 +287,7 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | _, _, _ => pure ()
   if name == `func.call then
     let f :: _ := given | stop "a call has no function"
-    return ← invoke f
+    return ← invoke f ((← read).ctxs == [.run])
   let text := (← read).externals.text
   let (name, key) := match name with
     | .num (.num `signal.engine c) s =>

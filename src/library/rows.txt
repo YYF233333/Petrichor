@@ -58,9 +58,20 @@ rt.ensure_class src/adapter
 task.start.script.C.func.f src/adapter
 task.wait src/adapter
 task.detach src/adapter
+signal.wait src/adapter
+task.cancel src/adapter
+task.all src/adapter
+task.any src/adapter
+task.of src/adapter
+task.delay src/adapter
+task.settled src/adapter
+signal.wait_raw src/adapter
 signal.engine.Class.s src/adapter
 signal.of.script.C.signal.s src/adapter
 signal.emit src/adapter
+signal.connected_async src/adapter
+signal.disconnect_async src/adapter
+signal.connect_async src/adapter
 signal.connect src/adapter
 signal.disconnect src/adapter
 signal.connected src/adapter
@@ -81,25 +92,13 @@ func.static.script.C.func.f src/exec
 func.method.script.C.self.m src/exec
 
 LATER:
-value.native_option
 value.decode
 array.of
 array.rest
 packed.from_array
 func.method.engine.Class.m
 func.from_callable
-signal.connect_async
-signal.disconnect_async
-signal.connected_async
-signal.wait
-signal.wait_raw
 signal.from_raw
-task.cancel
-task.settled
-task.of
-task.delay
-task.all
-task.any
 variant.accept
 rt.print_stack
 rt.stack

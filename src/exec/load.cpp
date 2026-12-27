@@ -83,6 +83,7 @@ public:
 	std::unordered_map<std::string, uint32_t> site_index;
 	std::map<std::pair<Lit::Kind, Str>, Slot> texts;
 	std::vector<bool> storage_used, request_used;
+	std::vector<EntryRef> func_targets;
 	std::unordered_map<std::string, uint32_t> storage_index, prim_index; // By row_key.
 	std::unordered_map<std::string, uint32_t> contract_index, extern_index, slot_index; // By name.
 
@@ -90,6 +91,13 @@ public:
 
 	Loader(Image &p_image, Host &p_host, std::set<std::string> &r_slots, LoadError &r_error) :
 			image(p_image), host(p_host), slot_names(r_slots), error(r_error), p(p_image.source.program) {}
+
+	template <typename T>
+	static void add_unique(std::vector<T> &r_items, const T &p_item) {
+		if (std::find(r_items.begin(), r_items.end(), p_item) == r_items.end()) {
+			r_items.push_back(p_item);
+		}
+	}
 
 	bool fail(LoadError::Kind p_kind, const std::string &p_detail) {
 		error = { p_kind, p_detail };
@@ -1340,6 +1348,7 @@ public:
 					emit({ OP_CALLD, slot_of(name), 0, 0, 0, site, given });
 					code.insert(code.end(), ops.begin(), ops.end());
 				} else if (const int32_t own = image.find_entry(name); own >= 0) {
+					add_unique(image.entries[p_entry].calls, EntryRef{ &image, uint32_t(own) });
 					emit({ OP_CALL, uint32_t(own), 0, 0, 0, site, given });
 					for (size_t i = 0; i < c.args.size(); i++) {
 						emit({ ops[2 * i], image.entries[size_t(own)].param_slots[i], ops[2 * i + 1] });
@@ -1349,6 +1358,7 @@ public:
 					if (!extern_of(name, s(e.name) + ": a call to " + name, outside)) {
 						return false;
 					}
+					add_unique(image.entries[p_entry].calls, image.externs[outside]);
 					emit({ OP_CALLX, outside, 0, 0, 0, site, given });
 					code.insert(code.end(), ops.begin(), ops.end());
 				}
@@ -1388,6 +1398,7 @@ public:
 					return fail(LoadError::MALFORMED, s(e.name) + ": " + s(a.op.name) + " on other types than its row's");
 				}
 				request_used[a.op.ref] = true;
+				add_unique(image.entries[p_entry].asks, a.op.ref);
 				uint32_t payload = 0;
 				for (const Reply &y : r.replies) {
 					uint32_t w = 0;
@@ -1528,12 +1539,13 @@ public:
 		if (widths_of(contract->inputs) != widths || ((kind == FunctionSite::METHOD || contract->slot) && !receives) || (kind == FunctionSite::STATIC && !bound.empty())) {
 			return fail(LoadError::MALFORMED, line + ": " + enters + " takes other values");
 		}
-		image.functions.push_back(std::make_unique<const FunctionSite>(std::move(site)));
+		func_targets[p_request] = site.target;
+		image.functions.push_back(std::make_unique<FunctionSite>(std::move(site)));
 		const auto make = [](Thread &, void *p_site, const Slot *p_args, Slot *r_payload) -> uint32_t {
 			r_payload[0] = make_function(*static_cast<const FunctionSite *>(p_site), p_args);
 			return 0;
 		};
-		image.asks[p_request] = { make, const_cast<FunctionSite *>(image.functions.back().get()) };
+		image.asks[p_request] = { make, image.functions.back().get() };
 		return true;
 	}
 
@@ -1645,6 +1657,7 @@ public:
 	bool generate() override {
 		storage_used.assign(p.storages.size(), false);
 		request_used.assign(p.requests.size(), false);
+		func_targets.assign(p.requests.size(), {});
 		for (const auto &signal : p.signals) {
 			step_site(signal.loc);
 		}
@@ -1682,6 +1695,13 @@ public:
 			}
 			if (request_used[i] && !host.bind_request(image, i, types, image.asks[i], why)) {
 				return fail(LoadError::UNBOUND, image.request_text(i) + ": " + why);
+			}
+		}
+		for (EntryInfo &entry : image.entries) {
+			for (uint32_t req : entry.asks) {
+				if (func_targets[req]) {
+					add_unique(entry.calls, func_targets[req]);
+				}
 			}
 		}
 		return true;

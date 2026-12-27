@@ -25,36 +25,50 @@ def cases : View → Option (List (Tag × List View))
   | .settled t => some [(.finished, if t == .void then [] else [t]), (.cancelled, [reason])]
   | _ => none
 
-abbrev Domain := List (DeclId × List (Tag × List View))
+structure Template where
+  params : List TypeParamId
+  tags : List (Tag × List View)
+
+def Template.at_ (s : Template) (args : List View) : List (Tag × List View) :=
+  if args.isEmpty then s.tags else
+    let σ := s.params.zip args
+    s.tags.map fun (g, ts) => (g, ts.map (View.subst σ))
+
+abbrev Domain := List (DeclId × Template)
 
 def columns : View → List DeclId
-  | .struct_ d _ | .enum_ (.script d) _ => [d]
+  | .struct_ d args | .enum_ (.script d) args => d :: inArgs args
   | .option t => columns t
   | .result t u => columns t ++ columns u
   | .settled t => Front.cancelReason :: columns t
   | _ => []
+where
+  inArgs : List View → List DeclId
+    | [] => []
+    | t :: ts => columns t ++ inArgs ts
 
-/-- Include each declaration once, even for recursive payloads. -/
+/-- A recursive field can change its type arguments. Collect each declaration
+once and substitute only where a pattern opens a column. -/
 def domain (c : Cx) (e : UInt32) : Nat → List DeclId → Domain → Judge St Domain
   | _, [], done => return done
-  | 0, _, _ => unwritten "generic pattern columns" (c.at_ e)
+  | 0, _, _ => .refuse (.internal "more pattern columns than data declarations") (c.at_ e)
   | n + 1, front, done => do
-    let added ← front.mapM fun d => do
+    let added : Domain ← front.mapM fun d => do
       let some defn ← decl? d | .stop (.syntax e)
-      if !defn.typeParams.isEmpty then unwritten "generic pattern columns" (c.at_ e)
+      if defn.kind == .enum_ && !defn.payload && !defn.typeParams.isEmpty then unwritten "generic enum patterns" (c.at_ e)
       let tags : List (Tag × List View) ←
         if defn.kind == .struct_ then pure [(.fields, (← Read.fields d).map (·.2))]
         else if defn.payload then do
           let cs ← Judge.walk fun v => .ok (v.membersOf d .case)
           cs.mapM fun (_, k) => do return (.case k, (← Read.fields k).map (·.2))
         else pure (((← Read.numbers d).map (·.2)).eraseDups.map fun i => (.number i, []))
-      return (d, tags)
+      return (d, { params := ← paramsAt d, tags })
     let seen := added ++ done
-    let next := added.flatMap fun (_, tags) => tags.flatMap fun (_, ts) => ts.flatMap columns
+    let next := added.flatMap fun (_, s) => s.tags.flatMap fun (_, ts) => ts.flatMap columns
     domain c e n (next.eraseDups.filter fun d => !(seen.lookup d).isSome) seen
 
 def split (data : Domain) : Split View
-  | .enum_ (.script d) _ | .struct_ d _ => data.lookup d
+  | .enum_ (.script d) args | .struct_ d args => (data.lookup d).map (·.at_ args)
   | t => cases t
 
 mutual

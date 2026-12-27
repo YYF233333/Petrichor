@@ -43,7 +43,7 @@ def inlineConstant? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
     let ready ← (← Builtin.Host.make (Γ := []) t v).as t
     return .op at_ { form := ready } []
 
-def field (s : DeclId) (x : String) (t : Ty) : Form [.struct_ s []] t :=
+def field (whole : Ty) (x : String) (t : Ty) : Form [whole] t :=
   Builtin.of1 ⟨.str `field x⟩ (.arg 0)
 
 /-- What stands before the dot of a name. -/
@@ -151,6 +151,12 @@ def value (n : UInt32) (t : View) (e : Exp) : Judge St Worked := do
   let o : Types.Origin ← if asksOrigin t then (·.origin) <$> look (.trace n) else pure {}
   return ⟨.val n t o, .val e⟩
 
+/-- What stands before these links has no value of its own there: they call it, or have its type arguments. -/
+def goesOn : List Link → Judge St Bool
+  | .subscript l _ :: _ => return !((← look (.thing l.id)) matches .value)
+  | .typeArgs .. :: _ => pure true
+  | ls => pure (isCalled ls)
+
 /-- `x`, which the node `n` gives, as its place takes it. -/
 def taken (n : UInt32) (x : Worked) : Judge St Exp := do
   match ← look (.got n), x.exp? with
@@ -250,7 +256,10 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       let on := !defn.static || (b.from_ matches .value _) || ((b.from_ matches .bare) && c.site.self)
       if defn.static then
         -- Only the current class is known to be initialized already (§5.2.1).
-        if c.view.ty != .cls (.script owner) [] then noCode "a static function value of another class" at_
+        let here := match c.view.ty with
+          | .cls (.script k) args => k == owner && args.isPrefixOf fn.typeArgs
+          | _ => false
+        if !here then noCode "a static function value of another class" at_
         if on && c.classes.any (fun cs => cs.all.toList.any fun (_, cls) =>
             cls.fills.any fun f => f.asked == d && f.runs != d) then
           noCode "a static function value overridden in a subclass" at_
@@ -264,21 +273,28 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
     | .constant v => do
       if let some x := inlineConstant? at_ type v then pure (behind a x)
       else
-        let d ← match t with
-          | .decl d _ | .type (.decl d _) | .type (.type (.enum_ (.script d) _)) => pure d
+        let (d, ownerArgs) ← match t with
+          | .decl d args => pure (d, args.map TyN.ty)
+          | .type (.decl d _) | .type (.type (.enum_ (.script d) _)) => pure (d, [])
           | _ => noCode "a constant of this type" at_
         let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_
         let .constant _ := m.first | lost c n
-        pure (behind a (constantRead at_ v (.read at_ (.static { owner, decl := d }) type)))
+        pure (behind a (constantRead at_ v (.read at_ (.static { owner, decl := d, ownerArgs }) type)))
     | .free g _ => pure (behind a (.op at_ { form := g } []))
     | .component g _ => match a with
       | some a => pure (.op at_ { form := g } [a])
       | none => lost c n
     | .self => pure (.self at_ type)
     | .runtime => match t with
-      | .decl d _ => do
+      | .part i _ => do
+        let some base := a | lost c n
+        let .record names _ := base.type | lost c n
+        let some name := names[i]? | lost c n
+        let row : _root_.Check.Row [base.type] type := ⟨.str `field (← .fact (.text name))⟩
+        pure (.op at_ { wants := [base.type], form := Builtin.of1 row (.arg 0) } [base])
+      | .decl d args => do
         let some { kind := .signal, parent := some owner, name := some x, .. } ← decl? d | lost c n
-        pure (.signal at_ (← receiver c b a) owner (← .fact (.text x)) type)
+        pure (.signal at_ (← receiver c b a) owner (← .fact (.text x)) type (args.map TyN.ty))
       | .autoload x _ => pure (.read at_ (.autoload x) type)
       | .singleton (.engine k) => pure (.read at_ (.singleton k) type)
       | .host (.cls (.engine k)) s (.signal _) => do
@@ -294,15 +310,25 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       match x with
       | .static .. => pure (behind a (.read at_ x type))
       | _ => pure (.read at_ x type)
-    | .field s x => do
+    | .field _ x => do
       let on ← receiver c b a
       let base := match on with | .self => Exp.self at_ c.view.ty | .on e => e
-      pure (.op at_ { form := field s (← .fact (.text x)) type } [base])
+      unless base.type matches .struct_ .. do lost c n
+      pure (.op at_ { form := field base.type (← .fact (.text x)) type } [base])
     | .case => do
       let .decl d _ := t | lost c n
       let some x := (← decl? d).bind (·.name) | lost c n
       pure (.op at_ { wants := [], form := assemble type (← .fact (.text x)) [] } [])
   some <$> viewed c n e
+
+/-- What the links `ls` stand on, at `b` behind the value `a`: the value of `b`, or still `a` where they go on with the name. -/
+def reached (b : Before) (a : Option Worked) (ls : List Link) : Judge St (Option Worked) := do
+  if ← goesOn ls then return a
+  match a with
+  | none => named c b none
+  | some x => match x.exp? with
+    | some e => named c b (some e)
+    | none => lost c b.node
 
 /-- An operation that has been chosen, and its operands as it takes them. -/
 def used (hasDefault : Ty → Bool) : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Option (Op × List Exp)
@@ -470,7 +496,15 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
       | .ok => ⟨.ok n s, .ok p⟩
       | .err => ⟨.err n s, .err p⟩
     | _ => lost c n
-  | .oneOf _ receiver => operated c n b a receiver args
+  | .observe _ => operated c n b a .unused args
+  | .oneOf es receiver => do
+    let [e] := es | operated c n b a receiver args
+    let some t := c.extraOperand e.extra | operated c n b a receiver args
+    let extra : Exp := match t.ty with
+      | .option u => if c.lexicalObject.isNone then nothing at_ u
+        else .op at_ { form := (Builtin.of1 makeSome (.arg 0) : Form [u] (.option u)) } [.self at_ u]
+      | _ => .self at_ t.ty
+    operated c n b a receiver (⟨.val n t {}, .val extra⟩ :: args)
   | .method owner d => do calls (.dispatch (← receiver c b on) owner d)
   | .direct owner d => calls (.super owner d)
   | .static owner d true => do calls (.chosen (← receiver c b on) owner d)
@@ -525,7 +559,7 @@ def expr : Expr → Judge St Worked
       | none => along
   | .postfix l base ls => do
     let ordinary (b : UInt32) (ls : List Link) (go : Option Worked → Judge St Worked) : Judge St Worked := do
-      go (← if isCalled ls then pure none else named c { node := b } none)
+      go (← reached c { node := b } none ls)
     let x ← match base, ls with
       -- The check looks at what stands in the brackets, and leaves nothing at the name.
       | .name b Front.Word.is_instance_of, _ => noCode "`is_instance_of`" (c.at_ b.id)
@@ -538,7 +572,7 @@ def expr : Expr → Judge St Worked
       -- A member of `self` is one without anything before it.
       | .self _, .member m (some _) :: ls => ordinary m.id ls fun a => links { node := m.id } a ls
       | .super _, .member m (some _) :: ls =>
-        if isCalled ls then links { node := m.id, from_ := .super } none ls else noCode "`super`" (c.at_ m.id)
+        if ← goesOn ls then links { node := m.id, from_ := .super } none ls else noCode "`super`" (c.at_ m.id)
       -- `super(...)`, of the function around.
       | .super b, ls => if isCalled ls then links { node := b.id, from_ := .super } none ls else noCode "`super`" (c.at_ b.id)
       | base, ls => do
@@ -593,7 +627,15 @@ def expr : Expr → Judge St Worked
     else
       let some e := castOf (c.at_ l.id) sure ours t x | lost c l.id
       value l.id (.builtin .bool) (isThere (c.at_ l.id) t (!negated) e)
-  | .await l _ => noCode "`await`" (c.at_ l.id)
+  | .await l e => do
+    let x ← taken c e.id (← expr e)
+    let r ← look (.read l.id)
+    let name := match x.type with
+      | .task _ => `task.wait
+      | .signal .. => `signal.wait
+      | _ => `signal.wait_raw
+    let row : _root_.Check.Row [x.type] r.ty := ⟨name⟩
+    value l.id r (.op (c.at_ l.id) { form := (Builtin.of1 row (.arg 0) : Form [x.type] r.ty) } [x])
   | .type l _ | .hole l _ => lost c l.id
 
 def exprs : List Expr → Judge St (List Worked)
@@ -641,14 +683,7 @@ def links (b : Before) (a : Option Worked) : List Link → Judge St Worked
     return x
   | .member l _ :: ls => do
     let next : Before := { node := l.id, from_ := if a.isSome then .value b.node else .type b.node }
-    if isCalled ls then links next a ls
-    else
-      let base ← match a with
-        | none => pure none
-        | some x => match x.exp? with
-          | some e => pure (some e)
-          | none => lost c l.id
-      links next (← named c next base) ls
+    links next (← reached c next a ls) ls
   | .call l as :: ls => do
     let k ← look (.callee l.id)
     -- Where the arguments decide which signature it is, they keep their form until that is chosen.
@@ -656,10 +691,23 @@ def links (b : Before) (a : Option Worked) : List Link → Judge St Worked
     let x ← called c l.id b a args
     links { node := l.id } (some (← if ls.isEmpty then pure x else settled c l.id x)) ls
   | .subscript l e :: ls => do
-    if !((← look (.thing l.id)) matches .value) then noCode "type arguments" (c.at_ l.id)
-    let some x := a | lost c l.id
-    links { node := l.id } (some (← operation c l.id 0 (c.at_ l.id) [x, ← expr e])) ls
-  | .typeArgs l _ :: _ => noCode "type arguments" (c.at_ l.id)
+    match ← look (.thing l.id) with
+    | .value => do
+      let some x := a | lost c l.id
+      links { node := l.id } (some (← operation c l.id 0 (c.at_ l.id) [x, ← expr e])) ls
+    -- The function has the type arguments, and the same receiver as without them.
+    | .decl .. => do
+      let next := { b with node := l.id }
+      links next (← reached c next a ls) ls
+    | .type _ => links { node := l.id, from_ := .type l.id } none ls
+    | _ => noCode "type arguments" (c.at_ l.id)
+  | .typeArgs l _ :: ls => do
+    match ← look (.thing l.id) with
+    | .decl .. => do
+      let next := { b with node := l.id }
+      links next (← reached c next a ls) ls
+    | .type _ => links { node := l.id, from_ := .type l.id } none ls
+    | _ => noCode "type arguments" (c.at_ l.id)
   | .try_ l :: _ => noCode "`?` behind a value" (c.at_ l.id)
 
 def arguments (waits : Bool) : List Arg → Judge St (List Passed)

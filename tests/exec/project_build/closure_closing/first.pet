@@ -1,0 +1,4 @@
+extends Node
+
+func _ready() -> void:
+	Vault.store_a(func() -> String: return preload("room_a.tscn").resource_path)

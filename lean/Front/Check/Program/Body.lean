@@ -223,7 +223,7 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     return (← declared c l.id (← taken c e.id (← expr c e)), c.found)
   | .return_ _ (some e) => do
     let (run, v, found) ← worked c e
-    return (run ++ [.return_ (some v)], found)
+    return (run ++ (if v.type == .void then [.run v, .return_ none] else [.return_ (some v)]), found)
   | .return_ _ none => return ([.return_ none], c.found)
   | .assign l op target e => do
     let ss ← assigned c l.id op target e.id (← expr c e)
@@ -353,7 +353,6 @@ def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.R
     return .value (← taken c t.id (← expr c t))
   | .func, t => do
     ofClass
-    if e.async then noCode "an async function" at_
     return .block (← partType d .result).ty (← block c t).1
   | .getter, t => do
     ofClass
@@ -369,7 +368,6 @@ def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.R
 where
   ofClass : Judge St Unit := do
     unless c.view matches .cls (.script _) _ | .struct_ .. do noCode "code outside a class or struct" at_
-    if !c.Δ.isEmpty then noCode "code with type parameters" at_
 
 /-- The locals as the checker numbers them. -/
 def locals : Judge St (Array Var) := do
@@ -394,7 +392,7 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
   let c := { c with closures := heads ++ bound.map fun (n, f) => (n, f.head) }
   let (main, vars) ← (code c b.owner e at_ b.role t).run (← locals)
   let closures ← (heads.zip lambdas).mapM fun ((n, h), (_, scope)) => do
-    let inside := { c with toCx := c.ofLambda scope.body }
+    let inside := { c with toCx := c.ofLambda scope.body (h.type matches .func true ..) }
     let make : Judge St ((List Stm × List Found) × Array Var) := do (block inside scope.body).run (← locals)
     let ((ss, _), vs) ← (⟨fun v s => make.run v { s with locals := scope.locals }⟩ : Judge St _)
     let .func _ _ _ _ result := h.type | lost c n

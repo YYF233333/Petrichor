@@ -377,9 +377,11 @@ def bounded (name : Lean.Name) (v : V) : Answer :=
   | _ => give v
 
 inductive Construct where
-  | identity | some | none | ok | err | fields (id : DeclId) | native | isNil | kind | nativeOption
+  | identity | some | none | ok | err | fields (id : DeclId) | native | isNil | kind
   | asNumber (b : Builtin)
-  | array | dict | parts (b : Builtin) | copy | someNative | writable | freeze | admitted
+  | array | dict | parts (b : Builtin) | copy | writable | freeze | admitted
+  /-- What it makes depends on the type put in for a type parameter. -/
+  | open_
 
 def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answer :=
   let v := arg vs 0
@@ -394,15 +396,14 @@ def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answe
   | .err => give (.err v)
   | .fields d => give (.fields d vs)
   | .native => bounded name (nativeAs s v)
-  | .someNative => give (.some (native v))
   | .copy => bounded name v
   | .isNil => do give (.bool ((← head v) == .none))
   | .kind => do give (.int (kind (← head v)))
   | .asNumber b => do give (if kind (← head v) == kindId b then .some v else .none)
-  | .nativeOption => do give (if (← head v) == .none then .none else .some (nativeAs s v))
   | .array => bounded name (.array none vs)
   | .dict => give (.dict none [])
   | .parts t => bounded name (.parts t vs)
+  | .open_ => .error .later
 
 /-! ## Sequences
 
@@ -1486,8 +1487,7 @@ def rule (name : Lean.Name) (ps : List Ty) (result : Ty) : Rule :=
   | `view | `borrow | `value.copy => .build .identity
   | `value.freeze | `value.deep_copy | `value.deep_copy_resources => .build .copy
   | `variant.of | `container.bare => .build .native
-  | `value.native_option =>
-    if ps == [.variant] then .build .someNative else .build .nativeOption
+  | `native.option | `open.default => .build .open_
   | `variant.isNil => .build .isNil
   | `variant.kind => .build .kind
   | `variant.as => match result with

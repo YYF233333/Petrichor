@@ -34,6 +34,8 @@ structure Locals extends Scope where
   vars : List (VarId × CoreK.Atom) := []
   /-- The innermost loop around. -/
   loop : Option Loop := none
+  /-- Return conversions applied before leaving a host entry, in order. -/
+  returns : List Op := []
 
 def Locals.set (env : Locals) (x : VarId) (a : CoreK.Atom) : Locals :=
   { env with vars := (x, a) :: env.vars.filter (·.1 != x) }
@@ -113,9 +115,10 @@ def exp (env : Locals) : Exp → M Val
         return { steps, code := ← boundOn owner on (.op (.ask row) [] (← here)) }
       let row ← makeFunction "method" (← contractOf (.slot (.call f))).2 f.sig.ty
       return { steps, code := .op (.ask row) [on] (← here) }
-  | .signal at_ on owner name t => do
+  | .signal at_ on owner name t ownerArgs => do
     let found ← object env on
     standing at_ do
+      unless ownerArgs.isEmpty do stop "a signal of a class with these type arguments is not supported yet"
       let (on, steps) ← received env.toScope owner found
       let row ← signalOf owner name t
       return { steps, code := ← boundOn owner on (.op (.ask row) [on] (← here)) }
@@ -154,14 +157,17 @@ def exp (env : Locals) : Exp → M Val
     standing at_ do
       let (args, steps) ← given fn args
       return { steps := first ++ steps, code := ← enter env.toScope (.func fn) (before ++ args) }
-  | .call at_ (.initial d _) _ => standing at_ do
+  | .call at_ (.initial d _ ownerArgs) _ => standing at_ do
+    unless ownerArgs.isEmpty do stop "a struct with these type arguments is not supported yet"
     return { code := ← enter env.toScope (.init d) [] }
   | .call at_ (.static owner fn) args => do
     let args ← exps env args
     standing at_ do
       let (args, steps) ← given fn args
       return { steps, code := .seq (← ready env.toScope owner) (← enter env.toScope (.func fn) args) }
-  | .new at_ c args sets _ => do
+  | .new at_ c args sets t => do
+    -- `c` is the class itself only if the type has it.
+    if let .cls _ (_ :: _) := t then discard <| standing at_ (coreType t)
     let args ← exps env args
     let (values, more) ← settings env sets
     standing at_ do
@@ -425,7 +431,12 @@ def stm (types : List Var) : Stm → Locals → M Part
   | .break_, env => return .ends (← leave env Loop.out)
   | .continue_, env => return .ends (← leave env Loop.again)
   | .return_ none, _ => return .ends (.ret [])
-  | .return_ (some e), env => return .ends (.ret [← kept env e])
+  | .return_ (some e), env => do
+    let code ← kept env e
+    let code ← env.returns.foldlM (init := code) fun code o => do
+      let r ← fresh "r"
+      return enclosed (.let_ [r] (looked code) (← adapted env.ctx (some o) { code := .atom (.var r) }))
+    return .ends (.ret [code])
 
 /-- Jumping to the guard releases trial temporaries. Jumping to the body
 also releases the subject (§4.5.3). Each binding order needs its own

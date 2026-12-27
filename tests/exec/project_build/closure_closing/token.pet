@@ -1,0 +1,9 @@
+class_name Token
+extends Resource
+
+pub var label: (func() -> String)? = None
+@export pub var target := ""
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		print(ResourceLoader.has_cached(target))

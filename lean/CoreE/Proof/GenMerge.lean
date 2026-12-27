@@ -232,7 +232,7 @@ private def scrutinee (cx : LCx) (c : Cfg) (x : Expr) (arms : List (String × Li
 
 private def resume (base : Cfg) (r : OutRec) (rs hs : List VarId) (l : Loans) : Cfg :=
   { base with ctl := .ret (rs.map .var), held := mergeHeld r (r.uses ++ rs ++ hs),
-              gam := forget base.gam (base.live.filter (!r.uses.contains ·)), loans := l }
+              gam := forget base.gam (base.live.filter (!r.uses.contains ·)), runCtx := none, loans := l }
 
 private theorem case_run {cx : LCx} {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)}
     {s s' : GS} {ss : List Stmt} {ed : Edge}
@@ -270,8 +270,8 @@ private theorem case_run {cx : LCx} {c : Cfg} {x : Expr} {arms : List (String ×
 private theorem wf_ret {s : GS} {c : Cfg} (hw : WF c s) (ks rs : List VarId)
     (held : List (Nat × VarId)) (nd : (held.map (·.2)).Nodup)
     (hh : ∀ v ∈ held.map (·.2), v.toNat < s.names.size)
-    (hr : ∀ v ∈ rs, v.toNat < s.names.size) (loans : Loans := c.loans) :
-    WF { c with gam := forget c.gam ks, ctl := .ret (rs.map .var), held, loans } s := by
+    (hr : ∀ v ∈ rs, v.toNat < s.names.size) (runCtx : Option VarId := c.runCtx) (loans : Loans := c.loans) :
+    WF { c with gam := forget c.gam ks, ctl := .ret (rs.map .var), held, runCtx, loans } s := by
   refine ⟨fun v hv => ?_, hw.joins, nd, hw.outs⟩
   have h := hw.kept v
   simp only [Cfg.kept, Cfg.live, List.mem_eraseDups, List.mem_append, SCtl.vars, atomVars_map_var] at hv h
@@ -307,7 +307,7 @@ private theorem wf_resume {s sp : GS} {m : Loans} {base : Cfg} {r : OutRec} {rs 
     WF (resume base r rs hs m) sp := by
   have held := a.merge_held hr
   rw [← List.append_assoc] at held
-  exact wf_ret (a.grows.wf hw) _ rs _ held.2 held.1 (fun v hv => (a.bounds v (List.mem_append_left _ hv)).2) m
+  exact wf_ret (a.grows.wf hw) _ rs _ held.2 held.1 (fun v hv => (a.bounds v (List.mem_append_left _ hv)).2) none m
 
 private theorem case_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {x : Expr}
     {arms : List (String × List EVar × Expr)} (hc : c.ctl = .eval (.case x arms))

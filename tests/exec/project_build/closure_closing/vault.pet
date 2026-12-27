@@ -1,0 +1,10 @@
+class_name Vault
+extends Node
+
+pub static func store_a(cb: func() -> String) -> void:
+	var t := preload("one.tres")
+	t.label = cb
+
+pub static func store_b(cb: func() -> String) -> void:
+	var t := preload("two.tres")
+	t.label = cb

@@ -336,6 +336,24 @@ def attack():
     ], engine=True)
 
 
+def loot():
+    """The type arguments come from the call or are written there. Potion is a class of the script
+    that calls. The two uses of `count` have the same signature, and only their bodies differ: the
+    potion alone is a Potion, and it and the hero are both a Node (§2.7.3, §3.5.4).
+    Only growing asks for a default, which int has and Potion lacks (§4.5.1)."""
+    files = folder("loot")
+    line = files["chest.pet"][:files["chest.pet"].index("items.resize(slots)")].count("\n") + 1
+    return Program(files, ["hero.pet"], ["9", "empty", "5", "true", "1", "2", "4 0 0"],
+                   (("NoDefault", "chest.pet", line),))
+
+
+def stash():
+    """The arguments tell the type of the first stash, and the variable that of the second. The third
+    has it from an alias, and counts with the second alone. Another script tells the slots of the two
+    types apart (§2.7.3 point 3, §3.5.4)."""
+    return Program(folder("stash"), ["camp.pet"], ["4", "15", "7", "2", "1", "coins", "other"])
+
+
 def pressure():
     """The programs `dispatch` and `child` are those of the cases, and only get a `_ready` that
     starts them."""
@@ -347,6 +365,8 @@ def pressure():
     # The class that extends the other one is loaded first, and look.gd is ready after both.
     fight = ["armored.pet", "fighter.pet", "look.gd"]
     host = "extends Node\n\nfunc _ready() -> void:\n\tfor fighter in get_parent().get_children().slice(0, 2):\n"
+    tasks = (CASES / "ch5/tasks.pet").read_text(encoding="utf-8")
+    failure = tasks[:tasks.index("1 / zero")].count("\n") + 1
     parts = fighters["fighter.pet"][: fighters["fighter.pet"].index("total / parts")].count("\n") + 1
     return {
         # Only a type comes from the other script, and none of its code runs (§2.3.5).
@@ -363,6 +383,10 @@ def pressure():
             {**fighters, "look.gd": host + '\t\tfighter.callv("bleed", [4, 2])\n\t\tfighter.callv("bleed", [4, 0])\n\t\tprint(fighter.get("hp"))\n'},
             fight, ["7", "4"], (("IntDivByZero", "fighter.pet", parts),) * 2),
         "attack": attack(),
+        "loot": loot(),
+        "stash": stash(),
+        "rewards": Program({"rewards.pet": (HERE / "rewards.pet").read_text(encoding="utf-8")},
+            ["rewards.pet"], ["cancelled", "opening", "Coin", "Pass"], engine=True),
         # A failed read and an empty file return the same native values. Both
         # the String and packed array must use this call's error code (§6.2).
         "reads": Program({**folder("reads"), "empty.txt": "", "message.txt": "yes"}, ["reads.pet"], [
@@ -381,10 +405,23 @@ def pressure():
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
-        # The resource held by the script calls Depot again in PREDELETE. Its preloaded scene
-        # must still be available when the game releases the scripts (§6.6.3).
+        # The resource held by the script calls Depot again in PREDELETE, and its
+        # retired member still sees Depot's preloaded scene before shutdown drops it (§6.6.3).
         "closing": Program({**folder("closing"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
-            ["actor.pet", "holder.pet"], ["res://room.tscn", "dropping", "res://room.tscn"], engine=True),
+            ["actor.pet", "holder.pet"], ["res://room.tscn", "dropping", "res://room.tscn", "true"], engine=True),
+        # Closures stored on a preloaded resource keep their own preloaded scenes cached
+        # through shutdown regardless of script release order (§6.6.3).
+        "closure_closing": Program({
+            **folder("closure_closing"),
+            "room_a.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+            "room_b.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, ["first.pet", "vault.pet", "last.pet"], ["true", "true"], engine=True),
+        # A closure returned from a standalone .petk keeps its preloaded scene cached
+        # after the script reference drops, and releases it once the closure goes (§6.6.3).
+        "closure_artifact": Program({
+            **folder("closure_artifact"),
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, ["watch.gd"], ["before true", "valid true cached true", "after false"], engine=True),
         # Repacking changes the actual root for both aliases. Only the typed alias still promises
         # Node3D, and it must refuse to deliver the Node2D (§6.6.3).
         "spawn": Program({
@@ -453,10 +490,32 @@ def pressure():
         # print_debug evaluates the arguments once, from left to right, and names the call
         # (6b1d992, modules/gdscript/gdscript_utility_functions.cpp:350-363).
         "debug_print": Program(folder("debug_print"), ["damage.pet"], ["hp 10 -> 7", "At: res://damage.pet:10:take_damage()"]),
+        # A suspended task returns a pair. Each side of the result matches a different first field (§3.8, §5.3).
+        "pair_match": Program({"pair_match.pet": (HERE / "pair_match.pet").read_text(encoding="utf-8")},
+            ["pair_match.pet"], ["8 gold", "gold", "silver", "pending"], engine=True),
+        # Explicit and inferred cases of a generic payload enum match across two instantiations (§2.7, §3.8).
+        "offer_match": Program({"offer_match.pet": (HERE / "offer_match.pet").read_text(encoding="utf-8")},
+            ["offer_match.pet"], ["potion", "9", "none", "4", "potion", "empty"]),
+        # The score stops before the scoreboard is freed. Its cancellation decides the race (§5.3.4).
+        "task_race": Program({"race.pet": (HERE / "task_race.pet").read_text(encoding="utf-8")}, ["race.pet"], ["reason 0", "end"], engine=True),
+        # Awaiting an error adds no report. Only the detached failure lets its parent publish 5 (§5.3.2, §5.3.4).
+        "task_failure": Program(
+            {"tasks.pet": tasks, "item.pet": (CASES / "lib/item.pet").read_text(encoding="utf-8"),
+             "watch.gd": """extends Node
+func _ready():
+    var t = load("res://tasks.pet").new()
+    t.through_helper()
+    t.awaits_failed()
+    t.child_failed()
+    t.child_failed_detached()
+"""},
+            ["watch.gd"], ["a starts", "drop helper", "after", "drop a", "drop own",
+                           "failing", "before", "drop own", "failing", "goes on", "failing", "goes on", "5"],
+            (("IntDivByZero", "tasks.pet", failure),) * 3, engine=True),
         # The connection matches the method but can never return its result.
         # The same method returned by signature or as a Variant can (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],
-            ["true", "1", "true", "3", "false", "true true", "4"], engine=True),
+            ["true", "1", "true", "3", "false", "true true", "4", "5"], engine=True),
         # The dropped result needs no native form, and a freed target is skipped (§3.3, §6.3.4).
         "deferred": Program(
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("deferred")},
@@ -470,12 +529,34 @@ def pressure():
         # Both files see the same method, a fresh lambda and 2 + 4 + 8 in its body (§3.3, §4.2.3).
         "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet"],
             ["true", "6", "false", "15", "16", "7 3 2", "2 3 7"]),
+        # Adding an async declaration elsewhere keeps existing sync function-value behavior (§8.2.3).
+        "functions_async": Program(
+            {**folder("functions"), "idle_async.pet": (HERE / "mixed_functions/idle_async.pet").read_text(encoding="utf-8")},
+            ["callbacks.pet", "turns.pet"], ["true", "6", "false", "15", "16", "7 3 2", "2 3 7"]),
         # A method leaves the receiver unheld. A bind adapter adds no layer
         # to the 1024 that include _ready and the calls of again (§4.1.3).
         "call_lifetime": Program(
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("call_lifetime")},
             ["lifetime.pet", "depth.pet"], ["a", "drop a", "b", '["a", "b"]', "drop gone", "drop b", "0"],
             (("BindingTerminated", "lifetime.pet", 21), ("CallDepth", "depth.pet", 6)), engine=True),
+        "call_lifetime_async": Program(
+            {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("call_lifetime"),
+             "idle_async.pet": (HERE / "mixed_functions/idle_async.pet").read_text(encoding="utf-8")},
+            ["lifetime.pet", "depth.pet"], ["a", "drop a", "b", '["a", "b"]', "drop gone", "drop b", "0"],
+            (("BindingTerminated", "lifetime.pet", 21), ("CallDepth", "depth.pet", 6)), engine=True),
+        # Async tasks calling sync function values return normally and propagate stop with LIFO cleanup (§5.3.2, §8.2.3).
+        "async_functions": Program(
+            {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"),
+             "relay.pet": (HERE / "functions/relay.pet").read_text(encoding="utf-8"),
+             "async_ok.pet": (HERE / "mixed_functions/async_ok.pet").read_text(encoding="utf-8"),
+             "async_stop.pet": (HERE / "mixed_functions/async_stop.pet").read_text(encoding="utf-8")},
+            ["async_ok.pet", "async_stop.pet"],
+            ["sync 11", "15 17 7 22", "drop ok_task", "sum 61",
+             "mixed returned 5", "drop mid_frame", "sync 5",
+             "direct waiting", "cancel direct 1", "drop direct_cb", "drop direct_task",
+             "mixed waiting", "cancel mixed 2", "drop mixed_cb", "drop mid_frame", "drop mixed_task",
+             "relay waiting", "cancel relay 3", "drop relay_cb", "drop relay_task",
+             "after emit"], engine=True),
         # The queued step keeps its own position and the shared path. The deep
         # copy keeps neither edit, even when encoded for the host (§4.2.1, §4.5.1, §6.4.1).
         "orders": Program(folder("orders"), ["turn.pet"], [

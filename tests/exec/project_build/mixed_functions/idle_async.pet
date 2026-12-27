@@ -1,0 +1,4 @@
+class_name IdleAsync
+
+pub async func noop(x: int) -> int:
+	return x

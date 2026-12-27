@@ -1,0 +1,38 @@
+extends Node
+
+class Offer:
+	signal opened()
+
+	async func claim[T: Node](prize: T) -> Node:
+		return prize
+
+class Gift extends Offer:
+	async func claim[T: Node](prize: T) -> T:
+		await opened
+		return prize
+
+async func result[T](job: Task[T]) -> Settled[T?]:
+	return await job.settled()
+
+async func announce(job: Task[Node]) -> void:
+	match await result(job):
+		Finished(var prize): print(prize.unwrap().name)
+		Cancelled(_): print("cancelled")
+
+func _ready() -> void:
+	var gift: Offer = Gift.new()
+	var coin := Node2D.new()
+	var pass_ := Node.new()
+	coin.name = "Coin"
+	pass_.name = "Pass"
+	var a := gift.claim(coin)
+	var b := gift.claim(pass_)
+	var c := gift.claim(coin)
+	announce(a).detach()
+	announce(b).detach()
+	announce(c).detach()
+	c.cancel()
+	print("opening")
+	gift.opened.emit()
+	coin.free()
+	pass_.free()

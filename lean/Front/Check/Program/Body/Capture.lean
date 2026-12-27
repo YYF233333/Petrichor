@@ -23,6 +23,10 @@ private def free (c : Cx) (scope : LambdaScope) (node : Raw) : Judge St (Option 
   let self := some ({ x := none, type := c.view.ty } : Capture)
   match node.kind with
   | .selfExpr | .getNode => return self
+  | .callLink =>
+    let some k ← Judge.look (fun s : St => .ok (s.slot node.loc.id).callee.toOption) | return none
+    let .oneOf [e] _ := k.target | return none
+    return if e.extra.isSome && c.lexicalObject.isSome then self else none
   | .name =>
     if node.data matches .root none then return if c.site.self then self else none
     let t ← Judge.look fun s : St => .ok (s.slot node.loc.id).thing.toOption
@@ -51,22 +55,26 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
       if let some cap ← free c scope node then
         unless captures.any (fun k : Capture => k.x == cap.x) do captures := captures ++ [cap]
     let args := (scope.locals.toList.drop scope.first).takeWhile (·.decl.kind == .param)
-    let types ← args.mapM fun x => Judge.look fun _ : St => x.type
-    let type := View.mkFunc false types [] none (← signed (Walk.root scope.body))
-    return (n, { cls, name := .lambda name i, captures, params := List.range' scope.first args.length, type })
+    let type ← look (.read n)
+    let decl := c.site.decl
+    let typeArgs : List Ty := (← paramsAt decl).map .param
+    return (n, { cls, decl, typeArgs, name := .lambda name i, captures, params := List.range' scope.first args.length, type })
 
 def bindEntries (c : Cx) (cls : DeclId) (name : CodeName) (binds : List (UInt32 × BoundCall)) :
     Judge St (List (UInt32 × Closure)) := do
   binds.zipIdx.mapM fun ((n, plan), i) => do
     let at_ := c.at_ n
     let missing := Judge.refuse (.internal "binding a function with optional or variadic parameters") at_
-    let .func false ps [] none r := plan.type.ty | missing
-    let .func false all [] none _ := plan.fn | missing
+    let .func async ps [] none ret := plan.type.ty | missing
+    let .func _ all [] none _ := plan.fn | missing
+    let r := callResult async ret
     let [how] := plan.lands | missing
     let kept := plan.fn :: plan.kept
     let captures := kept.zipIdx.map fun (t, x) => Capture.mk (some x) t
     let params := List.range' kept.length ps.length
-    let head : ClosureHead := { cls, name := .bind name i, captures, params, type := plan.type }
+    let decl := c.site.decl
+    let typeArgs : List Ty := (← paramsAt decl).map .param
+    let head : ClosureHead := { cls, decl, typeArgs, name := .bind name i, captures, params, type := plan.type }
     let vars := (kept ++ ps).zipIdx.map fun (t, x) => Var.mk s!"a{x}" t
     let given := (params.zip ps).map fun (x, t) => Exp.var x t
     let tail := how.zipIdx.map fun (h, x) => Exp.op at_ { form := h.form } [.var (x + 1) h.source]

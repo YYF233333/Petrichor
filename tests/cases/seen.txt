@@ -78,6 +78,7 @@ author | ch2/by-path/main.pet | 2.3.5a2: a script that is named by its path give
 author | ch2/by-path/main.pet | 2.3.5a3: alone it is the script
 author | ch2/by-path/main.pet | 2.3.7: the same through a constant in a function
 review | ch2/by-preload/main.pet | 2.3.5a2: a script that is loaded with the class is the class itself, without a name for it first
+author | ch2/enum-fields.pet | 2.1.4.2 3.1.2a: an enum with fields cannot be made from a number
 author | ch2/interface.pet | 2.1.3.2b 3.2.2b: whoever has the interface has the one that serves both
 review | ch2/leaks.pet | 2.4.3: nor as the bound of its own type parameter
 author | ch2/override.pet | 2.2.2a2 2.2.2a4: each class has its own `_init` and `_static_init`, but a variable of the name is one like any other
@@ -107,6 +108,7 @@ author | ch3/convert.pet | 3.1.2d: an array of a packed array's items is a new o
 author | ch3/convert.pet | 3.1.2e: an encoding does not change the kind of a container
 author | ch3/convert.pet | 3.1.2f 3.1.2c: a Variant with an Array in it gives that very array, one with a packed array a new one
 author | ch3/coverage.pet | 3.8.1b 3.8.2a 3.8.3a: a float in a Variant cannot cover an integer enum case
+author | ch3/coverage.pet | 3.8.1b 3.8.3e: a field takes the argument of its box, including the cases of an enum
 review | ch3/functions.pet | 3.2.2c: the rest of the arguments is an array, and its type says so
 review | ch3/functions.pet | 3.3.1d: `call_deferred` checks its arguments like `call`, and gives nothing
 author | ch3/functions.pet | 3.4.1c1 3.4.1c2: every signal tells where it is from, and the engine knows the connections of an open one

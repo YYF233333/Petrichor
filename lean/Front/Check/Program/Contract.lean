@@ -43,6 +43,9 @@ structure Capture where
 
 structure ClosureHead where
   cls      : DeclId
+  /-- The function or variable in whose code it stands, with the type arguments of a `FuncUse`. -/
+  decl     : DeclId
+  typeArgs : List Ty
   name     : Of
   captures : List Capture
   params   : List VarId
@@ -66,8 +69,9 @@ inductive Target where
   | super (owner : DeclId) (fn : FuncUse)
   /-- The static function itself, once its class has been set up: `C.m()`, and `super.m()`. -/
   | static (owner : DeclId) (fn : FuncUse)
-  /-- The expression for an omitted field. It sees no receiver and counts one layer (§4.1.3). -/
-  | initial (d : DeclId) (type : Ty)
+  /-- The expression for an omitted field. It sees no receiver and counts one layer (§4.1.3). `ownerArgs` are the type
+  arguments of the struct. -/
+  | initial (d : DeclId) (type : Ty) (ownerArgs : List Ty)
   | structMethod (fn : FuncUse) (on : Option Recv)
   /-- The nearest static function from the class on that the object really is of, which is found by its binding, behind the
   arguments: `x.m()`, and `m()` in the code of an object. Then the class that declares it is set up. It gets no object
@@ -94,7 +98,8 @@ inductive Exp where
   | read (at_ : Out.Place) (from_ : Cell) (type : Ty)
   /-- A static function can have a receiver too (§2.6.3 point 2). -/
   | function (at_ : Out.Place) (on : Option Recv) (owner : DeclId) (fn : FuncUse)
-  | signal (at_ : Out.Place) (on : Recv) (owner : DeclId) (name : String) (type : Ty)
+  /-- `ownerArgs` are the type arguments of the class `owner`, as in a `ScriptField`. -/
+  | signal (at_ : Out.Place) (on : Recv) (owner : DeclId) (name : String) (type : Ty) (ownerArgs : List Ty)
   | closure (at_ : Out.Place) (head : ClosureHead) (values : List Exp)
   /-- `args` have the types `op.wants`. -/
   | op (at_ : Out.Place) (op : Op) (args : List Exp)
@@ -120,14 +125,14 @@ end
 
 def Target.result : Target → Ty
   | .dispatch _ _ f | .super _ f | .static _ f | .structMethod f _ | .chosen _ _ f => f.sig.gives
-  | .initial _ t => t
+  | .initial _ t _ => t
 
 def Exp.type : Exp → Ty
   | .const t _ | .var _ t | .self _ t | .read _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
   | .function _ _ _ f => f.sig.ty
   | .call _ target _ => target.result
   | .closure _ h _ => h.type.ty
-  | .signal _ _ _ _ t => t
+  | .signal _ _ _ _ t _ => t
   | .op _ o _ => o.gives
   | .after _ e => e.type
 
@@ -333,14 +338,32 @@ structure Func extends FuncSig where
   kind : FuncKind
   /-- Not so where it is `@abstract`, and in an interface. -/
   body : Bool
-  /-- The host calls it by its name, and that begins here: it is marked `@reflect`, or it is the first one of the scripts'
-  classes that overrides this virtual method of the engine. One that overrides it further down, unmarked, is called
-  through this one (§6.3.1). -/
+  /-- This declaration opens its name to the host (§6.3.1): it is marked `@reflect`, is the first script override of an
+  engine virtual method, or is a `_notification` with a body. An unmarked override below inherits its published signature
+  (`Classes.hostsOf`). -/
   hosted : Bool
   /-- How a result goes to the host where its signature needs a wrapper. -/
   hostResult : Option Op := none
+  /-- Those that its types can name, the ones of the scopes around it first. -/
+  typeParams : List TypeParamId := []
+  /-- What stands for them in an instance (`Func.at_`). The declaration itself has none. -/
+  typeArgs : List Ty := []
+  /-- What the names of an instance have behind those of the declaration. -/
+  mark : String := ""
 
-def Func.declared (f : Func) : FuncUse := ⟨f.decl, [], f.toFuncSig⟩
+def Func.declared (f : Func) : FuncUse := ⟨f.decl, f.typeArgs, f.toFuncSig⟩
+
+/-- What the code of an instance has for each type parameter. -/
+def Func.given (f : Func) : Subst Unit := f.typeParams.zip f.typeArgs
+
+/-- Type arguments with which the project uses a generic function. Different ones have different marks. -/
+structure Instance where
+  args : List Ty
+  mark : String
+
+/-- All type arguments go in at once (§2.7.3 point 3). -/
+def Func.at_ (f : Func) (i : Instance) : Func :=
+  { f with toFuncSig := f.toFuncSig.subst (f.typeParams.zip i.args), typeArgs := i.args, mark := i.mark }
 
 /-- The host calls that of each class by itself, and not only the nearest one (§6.3.2 point 3). -/
 def Func.layered (f : Func) : Bool := f.kind == .method && f.name == "_notification"
@@ -360,8 +383,11 @@ structure Adapt where
 structure Fill where
   /-- The function whose slot it is: of this class, of one above it, or of an interface. -/
   asked : DeclId
+  /-- The type arguments that the class which declares it has here. -/
+  askedArgs : List Ty := []
   /-- The function that runs, of this class or of one above it. -/
   runs  : DeclId
+  runsArgs : List Ty := []
   /-- None if the two have the same signature. -/
   adapt : Option Adapt
 
@@ -409,6 +435,13 @@ structure DataType where
   name : TypeName
   layout : Layout
   funcs : List Func := []
+  /-- As in a `Class`. -/
+  typeParams : List TypeParamId := []
+
+def DataType.fields (v : DataType) : Fields :=
+  match v.layout with
+  | .record fs => fs
+  | .sum cases => cases.flatMap (·.2)
 
 def DataType.initials (v : DataType) : Fields :=
   match v.layout with
@@ -442,8 +475,8 @@ structure Class where
   initializer : Option DeclId
   /-- The function that runs after this class initializes its static storage. -/
   startup : Option DeclId
-  /-- The interfaces that it names itself. -/
-  implements : List DeclId
+  /-- The interfaces that it names itself, with their type arguments. -/
+  implements : List (DeclId × List Ty)
   /-- Its own, in the order of the source. `members` are the variables of its objects, and `statics` those of the class
   itself, which no object has a slot for. `Member.required` of one of these is about the setup of the class (§5.2.2). -/
   members : List Member
@@ -469,6 +502,11 @@ structure Class where
   /-- What the check of other files can see of it, as a text for a fingerprint. The order of the declarations is not in it, and
   of the bodies only which variables the construction leaves without a value. -/
   surface : String
+  /-- Those that its parts can name, the ones of the scopes around it first. -/
+  typeParams : List TypeParamId := []
+  /-- The type arguments of the base, and of the class that declares `initializer`. -/
+  parentArgs : List Ty := []
+  initArgs : List Ty := []
 
 def Class.isIface (c : Class) : Bool := c.parent.isNone
 
@@ -476,6 +514,10 @@ def Class.base (c : Class) : Option DeclId :=
   match c.parent with
   | some (.script d) => some d
   | _ => none
+
+/-- What it names itself in `implements`, where its own type arguments are `args`. -/
+def Class.implementsAt (c : Class) (args : List Ty) : List (DeclId × List Ty) :=
+  c.implements.map fun (d, as) => (d, as.map (Ty.subst (c.typeParams.zip args)))
 
 /-- The storage that has to be full when an object of it, or of a class below, is handed over, beside what the classes above it
 ask for. -/
@@ -508,11 +550,40 @@ structure Classes where
   values : Std.HashMap DeclId (DeclId × DataType) := {}
   /-- Exact references to checked declarations, indexed together with their owners. -/
   items : Std.HashMap DeclId (DeclId × ClassItem) := {}
+  /-- Whether a variable of each struct or enum has a value without one that is written (§2.2.3), as the check has found it. That
+  is the same for all type arguments, and those of the prelude are here too. -/
+  defaults : Std.HashMap DeclId Bool := {}
+  /-- Of each generic function that the project uses. The check of a body needs none of them, so they are listed only before
+  emission. -/
+  instances : Std.HashMap DeclId (List Instance) := {}
+  /-- What a class with type parameters is at type arguments that the project uses, and so each of its variables and functions:
+  a declaration of its own. Listed as `instances` are. -/
+  atArgs : Std.HashMap DeclId (List (List Ty × DeclId)) := {}
+
+def Classes.of (cs : List Class) : Classes where
+  all := cs.foldl (init := {}) fun all c => all.insert c.decl c
+  enums := cs.foldl (init := {}) fun all c => c.enums.foldl (fun a e => a.insert e.decl (c.decl, e)) all
+  values := cs.foldl (init := {}) fun all c => c.values.foldl (fun a (d, t) => a.insert d (c.decl, t)) all
+  items := cs.foldl (init := {}) fun items c =>
+    let items := c.values.foldl (fun a (d, v) =>
+      let a := v.initials.foldl (fun a f => a.insert f.decl (d, .part f)) a
+      v.funcs.foldl (fun a f => a.insert f.decl (d, .func f)) a) items
+    let items := c.members.foldl (fun a m => a.insert m.decl (c.decl, .field m false)) items
+    let items := c.statics.foldl (fun a m => a.insert m.decl (c.decl, .field m true)) items
+    let items := c.asks.foldl (fun a p => a.insert p.decl (c.decl, .property p)) items
+    c.funcs.foldl (fun a f => a.insert f.decl (c.decl, .func f)) items
 
 namespace Classes
 variable (cs : Classes)
 
 def find? (d : DeclId) : Option Class := cs.all.get? d
+
+/-- What `d` is where its class has the type arguments `args`. None if it is not listed at these. -/
+def at_? (d : DeclId) (args : List Ty) : Option DeclId := ((cs.atArgs.getD d []).find? (·.1 == args)).map (·.2)
+
+/-- The functions that the program has for the declaration `f`: itself, or its instances if it is generic. -/
+def forms (f : Func) : List Func :=
+  if f.typeParams.isEmpty then [f] else (cs.instances.getD f.decl []).map f.at_
 
 /-- `c` and the scripts' classes above it, the nearest first. There are no more than there are classes. -/
 def line (c : Class) : List Class := go cs.all.size c
@@ -521,17 +592,31 @@ where
     | 0, c => [c]
     | n + 1, c => c :: ((c.base.bind cs.find?).map (go n)).getD []
 
-/-- The interfaces above `c`, each once: what a class names comes before what its base does, and an interface before its
-parents. -/
-def ifaces (c : Class) : List Class :=
-  ((cs.line c).flatMap (·.implements)).foldl (go cs.all.size) []
+/-- The same, each with the type arguments that it has for `c`. -/
+def lineAt (c : Class) : List (Class × List Ty) := go cs.all.size c (c.typeParams.map .param)
 where
-  go : Nat → List Class → DeclId → List Class
+  go : Nat → Class → List Ty → List (Class × List Ty)
+    | 0, c, args => [(c, args)]
+    | n + 1, c, args => (c, args) :: match c.base.bind cs.find? with
+      | some b => go n b (c.parentArgs.map (Ty.subst (c.typeParams.zip args)))
+      | none => []
+
+/-- The interfaces above `c` with the type arguments that they have for `c`, each once: what a class names comes before what
+its base does, and an interface before its parents. -/
+def ifacesAt (c : Class) : List (Class × List Ty) :=
+  ((cs.lineAt c).flatMap fun (k, args) => k.implementsAt args).foldl (go cs.all.size) []
+where
+  go : Nat → List (Class × List Ty) → DeclId × List Ty → List (Class × List Ty)
     | 0, seen, _ => seen
-    | n + 1, seen, d =>
-      if seen.any (·.decl == d) then seen else match cs.find? d with
-      | some i => i.implements.foldl (go n) (seen ++ [i])
+    | n + 1, seen, (d, args) =>
+      if seen.any (fun (i, as) => i.decl == d && as == args) then seen else match cs.find? d with
+      | some i => (i.implementsAt args).foldl (go n) (seen ++ [(i, args)])
       | none => seen
+
+def ifaces (c : Class) : List Class := (cs.ifacesAt c).map (·.1)
+
+/-- `c` and all above it, with the type arguments that they have for `c`. -/
+def aboveAt (c : Class) : List (Class × List Ty) := cs.lineAt c ++ cs.ifacesAt c
 
 /-- The nearest function `name` from `c` upwards. -/
 def nearest? (c : Class) (name : String) : Option (Class × Func) :=
@@ -553,7 +638,67 @@ def variable? (c : Class) (name : String) : Option (Class × Member) :=
 /-- The properties whose slots the objects of `c` answer for. -/
 def demands (c : Class) : List (Class × Asked) := (cs.ifaces c).flatMap fun k => k.asks.map (k, ·)
 
+/-- The host method entries that `c` emits (§6.3.1): each method `c` opens itself, and each concrete synchronous override
+of a method opened above, paired with its publisher and the override's `Fill` from `c.fills`. -/
+def hostsOf (c : Class) : List (Func × Func × Option Adapt) :=
+  if c.isIface then [] else
+  c.funcs.filterMap fun f =>
+    if f.hosted then some (f, f, none)
+    else if f.kind != .method || f.layered || !f.body || f.async then none
+    else do
+      let asked ← (cs.line c).findSome? fun k =>
+        k.funcs.find? fun g => g.hosted && !g.layered && g.name == f.name
+      let fill ← c.fills.find? fun fill => fill.asked == asked.decl && fill.runs == f.decl
+      return (asked, f, fill.adapt)
+
+/-- Whether a variable of the type `t` has a value without one that is written (§2.2.3). None while `t` is open, and for a
+declaration of which that is not known. -/
+private def hasDefault? : (t : Ty) → Option Bool
+  | .param _ => none
+  | .struct_ d _ | .enum_ (.script d) _ => cs.defaults.get? d
+  -- No declaration has a say in it.
+  | t => some (Check.Builtin.fresh t).isSome
+
+/-- The default of a known type, or that it has none. None where the compiler has no code for it. -/
+def default? (t : Ty) : Option (Check.Form [] (.option t)) := do
+  if ← cs.hasDefault? t then return .row Check.makeSome (.cons (← Check.Builtin.fresh t) .nil)
+  else return .row Check.makeNone .nil
+
 end Classes
+
+namespace Selected
+open _root_.Check
+
+def assemble {Γ : List Ty} (type : Ty) (tag : String) (fields : List ((t : Ty) × Form Γ t)) : Form Γ type :=
+  let args := fields.foldr (init := (⟨[], .nil⟩ : (ts : List Ty) × Forms Γ ts))
+    fun ⟨t, f⟩ ⟨ts, fs⟩ => ⟨t :: ts, .cons f fs⟩
+  .row ⟨.str `make tag⟩ args.2
+
+/-- Evaluate the supplied arguments in source order and the omitted ones in
+declaration order. Only the uses of these values in `make` are reordered (§5.1.2). -/
+def construct (at_ : Out.Place) (type : Ty) (tag : String) (fields : List (DeclId × Ty))
+    («given» : List (DeclId × Exp)) : Option Exp := do
+  let ownerArgs := match type with | .struct_ _ args | .enum_ _ args => args | _ => []
+  let defaults := fields.filterMap fun (d, t) =>
+    if given.any (·.1 == d) then none else some (d, Exp.call at_ (.initial d t ownerArgs) [])
+  let ordered := given ++ defaults
+  let args := ordered.map (·.2)
+  let Γ := args.map Exp.type
+  let fs ← fields.mapM fun (d, t) => do
+    let i ← ordered.findIdx? (·.1 == d)
+    if h : Γ[i]? = some t then return (⟨t, .arg i h⟩ : (t : Ty) × Form Γ t)
+    else none
+  return .op at_ { wants := Γ, form := assemble type tag fs, handsOver := true } args
+
+end Selected
+
+/-- The value that a variable of the type `t` has without one that is written, a local as well as one of a class
+(§2.2.3). None where the compiler has no code for it yet. The code stands at `at_`. -/
+def defaultOf (classes : Option Classes) (at_ : Out.Place) (t : Ty) : Option Exp := do
+  if let .struct_ d args := t then
+    let (_, { layout := .record fs, typeParams, .. }) ← classes.bind (·.values.get? d) | none
+    return ← Selected.construct at_ t "" (fs.map fun f => (f.decl, Ty.subst (typeParams.zip args) f.type)) []
+  return .op at_ { wants := [], gives := t, form := ← Check.Builtin.fresh t } []
 
 /-! ## Places -/
 

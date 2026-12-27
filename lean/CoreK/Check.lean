@@ -545,7 +545,7 @@ def Program.plainTy (p : Program) (t : TyId) : Bool :=
 def Program.subsetTy (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
   | .opt a => p.plainTy a || p.isBorrow a
-  | .ticket a => p.plainTy a && !p.owns a
+  | .ticket a => p.plainTy a
   | .ref _ => p.isBorrow t
   | .unowned a => (p.kindOf a).isCls
   | _ => p.plainTy t
@@ -1398,7 +1398,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     let .ticket ta := cx.kind (cx.varTy q) | fail w .inv1 "ticket" fun _ => "park needs a Ticket[B]"
     req (cx.inRun b) w .inv5 "sync" fun _ => "park where the context may be sync(i), which never waits"
     req cx.c.final w .inv5 "park" fun _ => "park outside a task body: only the task's own frame sleeps"
-    checkArm cx b n S (cx.kept b) #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
+    checkArm cx b n S (cx.kept b) #[ta] (cx.p.ownPos #[ta]) { tag := "resume", binds := #[z], target := t1 }
     checkArm cx b n S (cx.kept b) #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
     match t3, cx.p.callPres with
     | some t3, _ :: _ => checkArm cx b n S (cx.kept b) #[] #[] { tag := "deep", binds := #[], target := t3 }
@@ -1619,8 +1619,32 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
     (if p.owns t then p.kindOf a == .ref t else a == t))
   return make params (p.ownPos params) #[]
 
+def taskBodyName (name : String) (self : Bool) : String :=
+  name ++ (if self then ".run" else ".run_static")
+
+def Program.taskRequest (p : Program) (c : Contract) (task : TyId) (convert : Option TyId := none) : Option Request := do
+  let some (.named "Task" #[r]) := p.types[task.toNat]? | none
+  let outputs := if p.types[r.toNat]? == some (.tuple #[]) then #[] else #[r]
+  if let some f := convert then
+    let some (.func params 0 none result) := p.types[f.toNat]? | none
+    guard (params.size == 1 && params == c.outputs && outputs == #[result])
+  else guard (c.outputs == outputs)
+  guard (c.final && !c.slot && c.ctxs == [.run] && c.inputs[0]?.any (p.kindOf · == .ctx))
+  guard (c.typeParams.isEmpty && c.pres.isEmpty && c.delta == some true)
+  guard (c.name.endsWith ".run_static" || (c.name.endsWith ".run" && (p.receiver c).isSome))
+  let fault := p.tyIdOf (.named "Fault" #[])
+  guard (fault != noRef)
+  let targs := convert.toList.toArray
+  let params := c.inputs ++ targs
+  return { name := "task.start." ++ c.name, enters := some c.name, params, targs
+           take := p.ownPos params, borrows := #[], yields := true
+           replies := #[{ tag := "started", payload := #[task] }, { tag := "failed", kind := .fault, payload := #[fault] }] }
+
 def Program.wrapsEntry (p : Program) (r : Request) (entry : String) : Bool :=
   ((p.contractOf entry).bind fun c => do
+    if c.final then
+      let t ← r.replies[0]?.bind (·.payload[0]?)
+      return ← p.taskRequest c t r.targs[0]?
     let #[{ payload := #[f], .. }] := r.replies | none
     p.functionRequest r.name c f) == some r
 

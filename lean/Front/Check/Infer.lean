@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Goal
+public import Front.Check.Legal
 
 public section
 
@@ -51,6 +52,17 @@ inductive Tell where
   | from_ (i : Nat) (s : Shape)
   /-- What comes out goes there. -/
   | to_ (i : Nat) (t : Ty)
+  /-- An `s` goes to a `t`, another class or interface. What stands above `s` can tell more. -/
+  | below (s t : Ty)
+
+def sameDecl : Ty → Ty → Bool
+  | .cls c _, .cls d _ => c == d
+  | .iface c _, .iface d _ => c == d
+  | _, _ => false
+
+def upTo (s t : Ty) : List Tell :=
+  if (t matches .cls (.script _) (_ :: _) | .iface _ (_ :: _)) && (s matches .cls .. | .iface .. | .param _) && !sameDecl s t
+  then [.below s t] else []
 
 section
 variable (n : UInt32)
@@ -89,7 +101,7 @@ def outward (p t : Ty) : List Tell :=
     | p, .option t => outward p t
     | .result a b, .result c d => outward a c ++ outward b d
     | .func _ ps _ _ r, .func _ qs _ _ t => sameAll n ps qs ++ outward r t
-    | p, t => same n p t
+    | p, t => same n p t ++ upTo p t
 
 /-- A value of the type `t` at the node `m` goes to a `p`. A layer of `Option` that only `p` has
 comes with the conversion. What a function takes is only bounded by it, from the other side. -/
@@ -104,7 +116,7 @@ def inward (m : UInt32) (p t : Ty) : List Tell :=
     | .array p, .builtin .bareArray => same n p .variant
     | .dict a b, .builtin .bareDict => same n a .variant ++ same n b .variant
     | .func _ ps _ _ r, .func _ qs _ _ t => bounds ps qs ++ inward m r t
-    | p, t => same n p t
+    | p, t => same n p t ++ upTo t p
 where
   bounds : List Ty → List Ty → List Tell
     | p :: ps, t :: ts => (match openedAs n p with | some i => [.to_ i t] | none => same n p t) ++ bounds ps ts
@@ -188,6 +200,42 @@ def solve (w : Where) (n : UInt32) (names : List NameId) (ss : List Shape) (ts :
       | [], some s => .refuse .untyped (w.at_ s.at_)
       | [], none => .refuse (.overload (Shape.allTypes ss) false) (w.at_ n)
       | _, _ => .refuse (.needsTypeArgs names) (w.at_ n)
+
+/-- What a place of the use at `n` tells. A `Queue[int]` goes to a `Shelf[T]` as the shelf that it is, if it is that with just one
+list of type arguments. -/
+def climbed (w : Where) (n : UInt32) : Tell → Judge St (List Tell)
+  | .below s t => do
+    let above : Option (List Ty) ← Judge.rests (fun v => Front.lows v.own w.Δ true s) fun v =>
+      Front.allUp v.hier w.Δ (Front.steps v.hier w.Δ s) s
+    match ((above.getD []).filter (sameDecl · t)).eraseDups with
+    -- The open types stand in one of the two.
+    | [u] => return same n t u ++ same n u t
+    | _ => return []
+  | x => return [x]
+
+/-- The type arguments `names` that the use at `n` of the declaration `d` leaves out, where `outer` are those of what stands
+around it. They have to keep their constraints. `waits`: a type in the place is open itself, and could tell more once it is known. -/
+def decided (w : Where) (n : UInt32) (d : DeclId) (names : List NameId) (outer : List Ty) (ss : List Shape) (ts : List Tell)
+    (waits : Bool := false) : Judge St (List Ty) := do
+  let ts := (← ts.mapM (climbed w n)).flatten
+  if waits then
+    for i in List.range names.length do
+      if (← solved w n ts i).isNone then Check.unwritten "functions" (w.at_ n)
+  let found ← solve w n names ss ts 0 names.length
+  meet w.piece w.Δ (.decl d outer) (found.map (n, ·))
+  return found
+
+/-- A function with the signature `s` goes to where one is wanted that takes `gs`, then any number of `tail`, and gives `r`
+(§2.6.3 point 1). A type that is open in the place itself tells nothing, as the result that `connect` drops. -/
+def ofFunction (n : UInt32) (s : FuncSig) (gs : List Ty) (tail : Option Ty) (r : Ty) : List Tell :=
+  let told (p g : Ty) : List Tell := if settled g then inward n n p g else []
+  let fixed := gs.zipIdx.flatMap fun (g, i) => match s.params[i]? <|> s.rest with
+    | some p => told p g
+    | none => []
+  let more := match tail with
+    | some g => (s.params.drop gs.length ++ s.rest.toList).flatMap (told · g)
+    | none => []
+  fixed ++ more ++ if settled r then outward n s.ret r else []
 
 /-- The same without a question or a report, for one of several signatures: each open type is
 that of the first value for it. -/

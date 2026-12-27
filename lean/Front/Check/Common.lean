@@ -440,32 +440,6 @@ def bareMerged : Entry where
         (.seq (of3 (Library.dict_merge .variant .variant j u) (of1 asDictionary (.arg 3)) (.arg 1) (.arg 2)) (.arg 3)))
     | _, _ => none
 
-/-- `null` as a `Variant`: the `None` of any `X?`, for which the conversion is there. -/
-def null {Γ : List Ty} : Form Γ .variant := of1 (Library.variant_of (.option bool)) (.row makeNone .nil)
-
-/-- Materialize a default already authorized by the checker (§2.2.3).
-A class field, a local, a missing key and every new array item need the
-same construction. None means that its representation is not available. -/
-def fresh : (t : Ty) → Option (Form [] t)
-  | .builtin .bool => some (.bool false)
-  | .builtin .int => some (.int 0)
-  | .builtin .float => some (.float 0)
-  | .builtin .string => some (.text "")
-  | .builtin .stringName => some (.text "" .name)
-  | .builtin .nodePath => some (.text "" .path)
-  | .enum_ (.engine ..) [] => some (.openEnum (.int 0))
-  | .enum_ (.script d) [] => some (.closedEnum d 0)
-  | .option _ => some (.row makeNone .nil)
-  | .array t => some (newArray t [])
-  | .dict k v => some (newDict k v [])
-  | .builtin .bareArray => some (newBareArray [])
-  | .builtin .bareDict => some (newBareDict [])
-  | .builtin b => match b.elem? with
-    | some e => some (newPacked b e [])
-    | none => some (.row (Library.value_default (.builtin b)) .nil)
-  | .variant => some null
-  | _ => none
-
 /-- Neither iteration nor a keys() result may expose the caller's writable
 key containers. The snapshot is private to its consumer (§4.4.4). -/
 def rawKeys : Form [.builtin .bareDict] (.array .variant) :=

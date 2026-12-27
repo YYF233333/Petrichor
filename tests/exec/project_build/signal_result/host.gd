@@ -14,3 +14,6 @@ func _ready():
 	print(counter == ordinary, " ", node.boxed() == ordinary)
 	if counter is Callable:
 		print(counter.call())
+	var action = node.through_native()
+	if action is Callable:
+		print(action.call())

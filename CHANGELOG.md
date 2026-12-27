@@ -15,10 +15,19 @@ Writing entries:
 
 ### Breaking changes
 
-- Runtime requires rebuilding 0.6 bytecode files (`.petk`) and export packs built with an earlier compiler to include the list of signals available to Godot ([ebcb6ccd](https://github.com/YYF233333/Petrichor/commit/ebcb6ccd)).
+- Runtime now keeps preloads alive for as long as a closure can use them, so clear any closure stored on a resource if it can preload that same resource, even on a branch that never runs ([f81fd592](https://github.com/YYF233333/Petrichor/commit/f81fd592)).
+- Runtime requires rebuilding older 0.6 bytecode files (`.petk`) and export packs to include the signals available to Godot and verify task and callback execution ([ebcb6ccd](https://github.com/YYF233333/Petrichor/commit/ebcb6ccd), [14e03c9a](https://github.com/YYF233333/Petrichor/commit/14e03c9a), [bb04d391](https://github.com/YYF233333/Petrichor/commit/bb04d391)).
 
 ### Fixed to match the spec
 
+- Language uses the concrete element type when resizing an array in a generic function, so integer arrays grow with zeros and arrays of objects can shrink ([0cafda08](https://github.com/YYF233333/Petrichor/commit/0cafda08), [508a1a88](https://github.com/YYF233333/Petrichor/commit/508a1a88)).
+- Language preserves optional layers when a generic value is converted to an optional `Variant` and gives Godot a working `Callable` when that value is a function ([6a077154](https://github.com/YYF233333/Petrichor/commit/6a077154)).
+- Language rejects an integer cast to an enum with payloads while keeping numeric enum casts available ([afc0e4f5](https://github.com/YYF233333/Petrichor/commit/afc0e4f5)).
+- Language uses the expected type inside `Some`, `Ok` and `Err` to infer the type of a nested constructor or function value ([b5063721](https://github.com/YYF233333/Petrichor/commit/b5063721)).
+- Runtime stops child tasks before releasing the local variables of a method called from Godot, including on early return ([740cb366](https://github.com/YYF233333/Petrichor/commit/740cb366)).
+- Runtime preserves the cancellation reason that decided a `Task.any` race when another task releases the owner during cleanup ([e9c291e2](https://github.com/YYF233333/Petrichor/commit/e9c291e2)).
+- Language lets a function declared to return `void` end with `return` followed by a call or wait whose result is also `void` ([671bcbbf](https://github.com/YYF233333/Petrichor/commit/671bcbbf), [deea1685](https://github.com/YYF233333/Petrichor/commit/deea1685)).
+- Runtime keeps preloaded resources available while a script releases its remaining members at shutdown ([63476eda](https://github.com/YYF233333/Petrichor/commit/63476eda)).
 - Runtime reports a disconnected internal signal consistently when the method receiver leaves, including when it leaves during subscription ([d3b6134a](https://github.com/YYF233333/Petrichor/commit/d3b6134a)).
 - Language lets a deferred call return a value such as a struct that Godot cannot receive, since the call discards the result ([47024612](https://github.com/YYF233333/Petrichor/commit/47024612)).
 - Runtime checks every source item before replacing an array or dictionary with `assign`, even when the two containers have the same declared type ([3246b042](https://github.com/YYF233333/Petrichor/commit/3246b042)).
@@ -35,6 +44,20 @@ Writing entries:
 
 ### Added
 
+- Language supports default values for a local or a field of type `T` in a generic declaration with a `T: Default` constraint ([0cafda08](https://github.com/YYF233333/Petrichor/commit/0cafda08)).
+- Language supports generic enums with payloads, including cases without fields and patterns that infer type arguments from the matched value ([cf00e415](https://github.com/YYF233333/Petrichor/commit/cf00e415)).
+- Language lets a script wait for a Godot signal with multiple arguments and read the result by field name, including through `Task.of` ([97492a86](https://github.com/YYF233333/Petrichor/commit/97492a86)).
+- Language supports taking generic functions and methods as values, with type arguments supplied explicitly or inferred from the expected signature ([6f9dc089](https://github.com/YYF233333/Petrichor/commit/6f9dc089)).
+- Language supports `match` on generic structs, including a struct inside a task result ([5f041748](https://github.com/YYF233333/Petrichor/commit/5f041748)).
+- Language supports asynchronous struct methods that keep the value of the struct as it was when called ([8294a979](https://github.com/YYF233333/Petrichor/commit/8294a979)).
+- Language supports asynchronous lambdas with captures and connecting asynchronous methods to signals, including methods with bound arguments ([74818291](https://github.com/YYF233333/Petrichor/commit/74818291), [e0541e4e](https://github.com/YYF233333/Petrichor/commit/e0541e4e)).
+- Language supports generic structs and interfaces, including structs nested in a generic class ([4f389f40](https://github.com/YYF233333/Petrichor/commit/4f389f40), [1fb615c1](https://github.com/YYF233333/Petrichor/commit/1fb615c1)).
+- Language adapts the completed result of an overridden asynchronous method to the signature seen by its caller ([bb04d391](https://github.com/YYF233333/Petrichor/commit/bb04d391), [7f28d5a8](https://github.com/YYF233333/Petrichor/commit/7f28d5a8)).
+- Language supports waiting for a signal or a timer, waiting for a group with `Task.all` or `Task.any`, and inspecting a task’s outcome with `settled()` ([deea1685](https://github.com/YYF233333/Petrichor/commit/deea1685), [ae85e3bc](https://github.com/YYF233333/Petrichor/commit/ae85e3bc)).
+- Language supports closures in generic functions and classes, with separate static state for each set of class arguments ([df964c31](https://github.com/YYF233333/Petrichor/commit/df964c31), [3a50dfcc](https://github.com/YYF233333/Petrichor/commit/3a50dfcc)).
+- Language supports synchronous callbacks in projects that also use asynchronous functions ([14e03c9a](https://github.com/YYF233333/Petrichor/commit/14e03c9a)).
+- Language supports generic functions with explicit or inferred type arguments and generic classes used across scripts ([fe30b102](https://github.com/YYF233333/Petrichor/commit/fe30b102), [df964c31](https://github.com/YYF233333/Petrichor/commit/df964c31), [d32f650f](https://github.com/YYF233333/Petrichor/commit/d32f650f)).
+- Language supports `async func`, `await`, and tasks that can be cancelled or detached from their caller ([cad9c617](https://github.com/YYF233333/Petrichor/commit/cad9c617), [0276dc7d](https://github.com/YYF233333/Petrichor/commit/0276dc7d), [44633f1b](https://github.com/YYF233333/Petrichor/commit/44633f1b)).
 - Language can construct structs by field name, use field defaults, call synchronous struct methods and unpack structs and enum cases in `match` ([a6c75d7b](https://github.com/YYF233333/Petrichor/commit/a6c75d7b), [4d56c134](https://github.com/YYF233333/Petrichor/commit/4d56c134), [1ab08659](https://github.com/YYF233333/Petrichor/commit/1ab08659)).
 - Language can keep structs, payload enums and optional numbers in arrays and as dictionary values ([d32e1f12](https://github.com/YYF233333/Petrichor/commit/d32e1f12)).
 - Language can connect, emit and disconnect script signals across files, including signals with multiple arguments ([f2e74b2c](https://github.com/YYF233333/Petrichor/commit/f2e74b2c)).

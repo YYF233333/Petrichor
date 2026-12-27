@@ -1,0 +1,236 @@
+module
+
+public import Front.BuiltinNames
+public import Front.Build.Generic.Subst
+public import Front.Build.Generic.Needs
+
+public section
+
+/-
+Generic classes and functions (§2.7.3).
+
+`expanded` gives each instance that a project needs a declaration and a name. A class with type arguments is then a class like
+any other, in the script of the generic one. So each has its own static variables (§2.7.3 point 3).
+-/
+
+namespace Front.Build.Generic
+open Front.Check.Program
+open Types
+
+/-! ## The names of instances
+
+A name has the whole identity of each type argument, also where Core-E has one type for two of them, as for an `int` and an
+enum of the engine. -/
+
+section
+variable (x : Externals) (cs : Classes)
+
+private def declText (d : DeclId) : Option String :=
+  match x.libraryType d, cs.all.get? d, cs.enums.get? d, cs.values.get? d with
+  | some n, _, _, _ => some n
+  | _, some c, _, _ => some (Sym.of c.name .self).text
+  | _, _, some (_, e), _ => some e.name
+  | _, _, _, some (_, v) => some (Sym.of v.name .self).text
+  | _, _, _, _ => none
+
+mutual
+
+/-- Different types have different texts: the names in it are those of `Sym.text`, and none has a bracket. -/
+private def typeText : Ty → Option String
+  | .void => some "void"
+  | .variant => some "Variant"
+  | .builtin b => some (builtinText b)
+  | .cls (.engine n) ts => return (Sym.engine (x.text n)).text ++ (← argsText ts)
+  | .cls (.script d) ts | .iface d ts | .struct_ d ts | .enum_ (.script d) ts => return (← declText x cs d) ++ (← argsText ts)
+  | .enum_ (.engine o n) ts => return (Sym.engineEnum (o.map x.text) (x.text n)).text ++ (← argsText ts)
+  | .packedScene t => return "PackedScene[" ++ (← typeText t) ++ "]"
+  | .option t => return "Option[" ++ (← typeText t) ++ "]"
+  | .result a e => return "Result[" ++ (← typeText a) ++ "," ++ (← typeText e) ++ "]"
+  | .task t => return "Task[" ++ (← typeText t) ++ "]"
+  | .settled t => return "Settled[" ++ (← typeText t) ++ "]"
+  | .array t => return "Array[" ++ (← typeText t) ++ "]"
+  | .dict k t => return "Dictionary[" ++ (← typeText k) ++ "," ++ (← typeText t) ++ "]"
+  | .func async ps qs none r =>
+    return (if async then "async" else "func") ++ "[" ++ (← argsText ps) ++ ";" ++ (← argsText qs) ++ ";;" ++ (← typeText r) ++ "]"
+  | .func async ps qs (some t) r =>
+    return (if async then "async" else "func") ++ "[" ++ (← argsText ps) ++ ";" ++ (← argsText qs) ++ ";" ++ (← typeText t) ++ ";" ++
+      (← typeText r) ++ "]"
+  | .signal _ ts => return "Signal[" ++ (← argsText ts) ++ "]"
+  | .record ns ts => return "record[" ++ ",".intercalate (ns.map x.text) ++ ";" ++ (← argsText ts) ++ "]"
+  | .param _ => none
+
+private def argsText : List Ty → Option String
+  | [] => some ""
+  | t :: ts => return "[" ++ (← typeText t) ++ "]" ++ (← argsText ts)
+
+end
+
+/-- The segment of a name that stands for type arguments, behind `is`. No name of a declaration goes on with a hard keyword
+(`Front.Naming`), so the two cannot be taken for a part of one. -/
+private def segment (args : List Ty) : Option String :=
+  return String.ofList (escape (← argsText x cs args).toList)
+
+end
+
+/-! ## Declarations at type arguments
+
+By the numbers in `Classes.atArgs`. None if something that they rest on is not listed there. -/
+
+section
+variable (cs : Classes)
+
+/-- `f` where its class or struct has the type arguments `args`. -/
+private def funcAt (σ : Subst Unit) (args : List Ty) (f : Func) : Option Func := do
+  let decl ← if args.isEmpty then some f.decl else cs.at_? f.decl args
+  return { f with
+    decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length, hostResult := f.hostResult.map (op cs σ) }
+
+/-- The struct or payload enum `v`, which is the declaration `own` there. -/
+private def valueAt (v : DataType) (own : DeclId) (args : List Ty) (name : TypeName) : Option DataType := do
+  let σ : Subst Unit := v.typeParams.zip args
+  let field (f : ValueField) : Option ValueField := do
+    let decl ← cs.at_? f.decl args
+    return { f with decl, type := Ty.subst σ f.type }
+  match v.layout with
+  | .record fs =>
+    let fields ← fs.mapM field
+    let funcs ← v.funcs.mapM (funcAt cs σ args)
+    return { type := .struct_ own [], name, layout := .record fields, funcs }
+  | .sum cases =>
+    let cases ← cases.mapM fun (tag, fs) => do return (tag, ← fs.mapM field)
+    return { type := .enum_ (.script own) [], name, layout := .sum cases }
+
+private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Class := do
+  let σ : Subst Unit := c.typeParams.zip args
+  let there (d : DeclId) (ts : List Ty) : Option DeclId := if ts.isEmpty then some d else cs.at_? d (ts.map (Ty.subst σ))
+  let here (d : DeclId) : Option DeclId := if args.isEmpty then some d else cs.at_? d args
+  let field (m : Check.Program.Member) : Option Check.Program.Member := do
+    let first := match m.first with
+      | .constant e => Initial.constant (exp cs σ e)
+      | x => x
+    let decl ← here m.decl
+    return { m with decl, type := Ty.subst σ m.type, first }
+  let fill (f : Fill) : Option Fill := do
+    let asked ← there f.asked f.askedArgs
+    let runs ← there f.runs f.runsArgs
+    return { asked, runs, adapt := f.adapt.map (adapt cs σ) }
+  let decl ← here c.decl
+  let outer ← match c.outer with
+    | some o => pure (some (← there o (outerArgs cs c)))
+    | none => pure none
+  let parent ← match c.parent with
+    | some (.script b) => pure (some (ClassRef.script (← there b c.parentArgs)))
+    | p => pure p
+  let implements : List (DeclId × List Ty) ← c.implements.mapM fun (d, ts) => return (← there d ts, [])
+  let initializer ← match c.initializer with
+    | some d => pure (some (← there d c.initArgs))
+    | none => pure none
+  let startup ← match c.startup with
+    | some d => pure (some (← here d))
+    | none => pure none
+  let members ← c.members.mapM field
+  let statics ← c.statics.mapM field
+  let funcs ← c.funcs.mapM (funcAt cs σ args)
+  let fills ← c.fills.mapM fill
+  return { c with decl, name, outer, parent, implements, initializer, startup, members, statics, funcs, fills, typeParams := [], parentArgs := [], initArgs := [] }
+
+/-- What stays of a generic class that is the class of its file. The program of a file has to have a class of that name. -/
+private def shell (c : Class) : Class :=
+  { c with
+    parent := (cs.line c).getLast?.bind (·.parent), isAbstract := true, initializer := none, startup := none, implements := []
+    members := [], statics := [], enums := [], values := [], signals := [], needs := [], funcs := [], fills := [], serves := []
+    properties := [], typeParams := [], parentArgs := [], initArgs := [] }
+
+end
+
+/-! ## The project -/
+
+/-- The scripts with an own class for each class with type arguments, in place of the generic one. -/
+structure Expanded where
+  scripts : List Checked
+  /-- The declaration in the source for each one of such a class. -/
+  source  : Std.HashMap DeclId DeclId
+
+def Expanded.place (e : Expanded) (p : Out.Place) : Out.Place :=
+  { p with piece := match p.piece with
+    | .decl d => .decl (e.source.getD d d)
+    | .body b => .body { b with owner := e.source.getD b.owner b.owner } }
+
+/-- A class or struct at type arguments, and the declarations in it. -/
+private structure Placed where
+  decl  : DeclId
+  args  : List Ty
+  name  : TypeName
+  parts : List DeclId
+
+/-- `deep` is that of `listed`. -/
+def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
+  match ready with
+  | [] => { scripts := [], source := {} }
+  | first :: _ =>
+    let cs := first.classes
+    let found : List Need := (listed cs deep (ready.flatMap fun c => c.cls :: c.inner) (ready.flatMap (·.bodies))).toList.flatMap
+      fun (d, all) => all.map (d, ·)
+    let plain (c : Class) : Bool := c.typeParams.isEmpty && c.values.all (·.2.typeParams.isEmpty)
+    if found.isEmpty && cs.all.values.all plain then { scripts := ready, source := {} } else
+    let placed : List Placed := found.filterMap fun (d, args) => do
+      let is ← segment x cs args
+      match cs.find? d, cs.values.get? d with
+      | some c, _ =>
+        let parts := (c.members ++ c.statics).map (·.decl) ++ c.funcs.map (·.decl)
+        return { decl := d, args, name := { c.name with inner := c.name.inner ++ ["is", is] }, parts }
+      | none, some (_, v) =>
+        -- The last part of the name is what the run time shows of a struct.
+        let inner := v.name.inner.dropLast ++ ["is", is] ++ v.name.inner.getLast?.toList
+        return { decl := d, args, name := { v.name with inner }, parts := v.fields.map (·.decl) ++ v.funcs.map (·.decl) }
+      | none, none => none
+    -- The order of the uses is no part of an artifact.
+    let text (p : Placed) : String := (Sym.of p.name .self).text
+    let placed := placed.mergeSort fun a b => decide (text a ≤ text b)
+    let parts : List ((DeclId × List Ty) × DeclId) := (placed.flatMap fun p => (p.decl :: p.parts).map (·, p.args)).zipIdx.map
+      fun (part, i) => (part, { part.1 with path := 0xFFFFFFFF - UInt32.ofNat i })
+    let atArgs : Std.HashMap DeclId (List (List Ty × DeclId)) := parts.foldl (init := {}) fun m ((d, args), own) =>
+      m.insert d ((args, own) :: m.getD d [])
+    let source : Std.HashMap DeclId DeclId := parts.foldl (init := {}) fun m ((d, _), own) => m.insert own d
+    let cs := { cs with atArgs }
+    let functions : List (DeclId × Instance) := found.filterMap fun (d, args) => do
+      let some (_, .func _) := cs.items.get? d | none
+      let n := outerCount cs d
+      let decl ← if n == 0 then some d else cs.at_? d (args.take n)
+      let is ← segment x cs (args.drop n)
+      return (decl, { args := args.drop n, mark := ".is." ++ is })
+    let instances : Std.HashMap DeclId (List Instance) :=
+      (functions.mergeSort fun a b => decide (a.2.mark ≤ b.2.mark)).foldr (init := {}) fun (d, i) m => m.insert d (i :: m.getD d [])
+    let structs : List (DeclId × List Ty × DeclId × DataType) := placed.filterMap fun p => do
+      let (home, v) ← cs.values.get? p.decl
+      let own ← cs.at_? p.decl p.args
+      return (home, p.args, own, ← valueAt cs v own p.args p.name)
+    -- A class declares those structs whose type arguments begin with its own.
+    let withStructs (c : Class) (args : List Ty) : Class :=
+      let own := structs.filterMap fun (home, as, v) => if home == c.decl && args.isPrefixOf as then some v else none
+      { c with values := c.values.filter (·.2.typeParams.isEmpty) ++ own }
+    let closed (c : Class) : Class :=
+      if !c.typeParams.isEmpty then shell cs c else
+      let c := withStructs c []
+      -- With a base or an interface that is not listed it keeps their type arguments, which `Emit.scriptClass` refuses.
+      (classAt cs c [] c.name).getD c
+    let made : List Class := placed.filterMap fun p => do classAt cs (withStructs (← cs.find? p.decl) p.args) p.args p.name
+    let kept := cs.all.values.filter fun c => c.typeParams.isEmpty || c.outer.isNone
+    let classes : Classes := { Classes.of (kept.map closed ++ made) with defaults := cs.defaults, instances, atArgs }
+    let scripts := ready.map fun c =>
+      let own := made.filter (·.decl.file == c.cls.decl.file)
+      let bodies := (c.bodies.filter fun b => outerCount cs b.id.owner == 0).map (body classes [])
+      let more := (placed.filter (·.decl.file == c.cls.decl.file)).flatMap fun p => c.bodies.filterMap fun b => do
+        let (o, _) ← cs.items.get? b.id.owner
+        if o != p.decl then none
+        let owner ← cs.at_? b.id.owner p.args
+        let b := body classes ((scopeOf cs p.decl).zip p.args) b
+        return { b with id := { b.id with owner } }
+      let e : Expanded := { scripts := [], source }
+      { c with
+        cls := closed c.cls, inner := (c.inner.filter (·.typeParams.isEmpty)).map closed ++ own, classes
+        bodies := bodies ++ more, uses := c.uses.filter fun d => (classes.find? d).isSome
+        loc := fun p => c.loc (e.place p), line := fun p => c.line (e.place p) }
+    { scripts, source }
+
+end Front.Build.Generic

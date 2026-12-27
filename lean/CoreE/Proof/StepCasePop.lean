@@ -35,21 +35,36 @@ private theorem case_kont {X : CoreE.Ctx} {js : List JInfo}
     cases sf <;> simp only [FrameRel] at rel
     exact ⟨_, _, by rw [rel], ok, sub, tail⟩
 
+private theorem caseArms_whole {p : Program} {xt t : TyId} {tags : List (String × List TyId)}
+    (h : caseArms p xt = some (t, true, tags)) :
+    p.opened xt = (t, true) ∧ p.armsOf t = some tags := by
+  unfold caseArms at h
+  split at h
+  · by_cases hc : (p.findTy .int != noRef && p.tyIdOf (.borrow (p.tyIdOf (.named "Task" #[]))) != noRef) = true <;>
+      simp [hc] at h
+  · cases ho : p.opened xt with
+    | mk t' w =>
+      rw [ho] at h
+      cases ha : p.armsOf t' with
+      | none => simp [ha] at h
+      | some ts => simp [ha] at h; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, ha⟩
+
 private theorem impl_case {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W c ss ed)
     (hc : c.ctl = .ret as) (hsk : c.sk = .case arms :: sk) :
     ss = [] ∧ ∃ x t whole tags, ∃ (armsK : List Arm), as = [.var x] ∧ ed = .case (.var x) armsK.toArray ∧
-      cx.sig.opened (T x) = (t, whole) ∧ cx.sig.armsOf t = some tags ∧ armsK.length = arms.length ∧
+      caseArms cx.sig (T x) = some (t, whole, tags) ∧
+      (cx.sig.kindOf (T x) = .ctx → heldVar c.held (.var x) = false) ∧ armsK.length = arms.length ∧
       ∀ aa ∈ armsK.zip arms, ∃ parts tys, tags.lookup aa.2.1 = some parts ∧
         tys = (if whole then parts else parts.map cx.sig.lentTy) ∧ aa.2.2.1.length = tys.length ∧
-        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg cx c x whole tys aa.2.2.1 aa.2.2.2 sk) := by
+        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg cx c x t whole aa.2.1 tys aa.2.2.1 aa.2.2.2 sk) := by
   cases hi with
   | silent hs _ => cases hs <;> simp_all
-  | case he hk ho ht _ _ hl ha =>
+  | case he hk hca hnh _ _ hl ha =>
     rw [hc] at he
     rw [hsk] at hk
     cases he
     cases hk
-    exact ⟨rfl, _, _, _, _, _, rfl, rfl, ho, ht, hl, ha⟩
+    exact ⟨rfl, _, _, _, _, _, rfl, rfl, hca, hnh, hl, ha⟩
   | _ => simp_all
 
 /-- The two searches stop at the same position, including when neither finds a tag. -/
@@ -88,13 +103,13 @@ private theorem arm_scope {e : EEntry} {ls : List Label} (hs : scopeArms e vf ls
 /-- The arm's body runs with its names bound to the payload. -/
 private theorem arm_bindE (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret as) (hk : st.kont = .case arms :: k) (hsk : c.sk = .case arms :: sk)
-    (hm : (tag, xs, body) ∈ arms) (ks : List VarId) (loans : Loans) {evs : List EV}
+    (hm : (tag, xs, body) ∈ arms) (ks : List VarId) (runCtx : Option VarId) (loans : Loans) {evs : List EV}
     (args : LRel (VAgree (Match.ctx σ st c fr)) evs (ps.map .var)) (hl : xs.length = ps.length)
     (below : ∀ ev ∈ evs, ev.Below st.tags) (pc : fr.pc = 0)
     (hw : W fr.block = some { c with
-      ctl := .eval body, sk := sk, gam := bindG (forget c.gam ks) xs (ps.map .var), loans }) :
+      ctl := .eval body, sk := sk, gam := bindG (forget c.gam ks) xs (ps.map .var), runCtx, loans }) :
     ∃ vs', Match cx ke T W eid σ { st with ctl := .eval body, kont := k, env := EEnv.bind st.env xs evs }
-      { c with ctl := .eval body, sk := sk, gam := bindG (forget c.gam ks) xs (ps.map .var), loans } fr vs' := by
+      { c with ctl := .eval body, sk := sk, gam := bindG (forget c.gam ks) xs (ps.map .var), runCtx, loans } fr vs' := by
   have kr := A.kont
   simp only [KontOk, hc, hk, hsk] at kr
   obtain ⟨vf, sub, kr⟩ := kr
@@ -162,17 +177,18 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
     (hc : c.ctl = .ret [.var x]) (hv : VAgree (Match.ctx σ st c fr) v (.var x))
     (hk : st.kont = .case arms :: k) (hsk : c.sk = .case arms :: sk)
     (he : caseTag v.v = some (tag, ws)) (hf : arms.find? (·.1 == tag) = some (tag, xs, body))
-    (ho : cx.sig.opened (T x) = (t, whole)) (ha : cx.sig.armsOf t = some tags) {parts : List TyId}
+    (hca : caseArms cx.sig (T x) = some (t, whole, tags))
+    (hnh : cx.sig.kindOf (T x) = .ctx → heldVar c.held (.var x) = false) {parts : List TyId}
     (hlook : tags.lookup tag = some parts) (htys : tys = if whole then parts else parts.map cx.sig.lentTy)
     (hl : xs.length = tys.length) (hp : ps.length = tys.length) (hty : ∀ yt ∈ ps.zip tys, T yt.1 = yt.2)
     (fresh : ∀ y ∈ ps, y ∉ c.live) (nd : ps.Nodup) (read : evalAtoms fr.env (ps.map .var) = some ws)
     {q : Program} (facts : PartFacts q) (howns : q.owns = cx.sig.owns) (typed : q.hasTys ws tys = true)
     (plain : whole = true → ∀ u ∈ tys, q.lent u = false)
     (tokens : whole = true → v.v.tokens = ws.flatMap Value.tokens)
-    (pc : fr.pc = 0) (hw : W fr.block = some (armCfg cx c x whole tys xs body sk ps)) :
+    (pc : fr.pc = 0) (hw : W fr.block = some (armCfg cx c x t whole tag tys xs body sk ps)) :
     let st' := retTo cx.p cx.e st [v]
     st'.status = st.status ∧ st'.store = st.store ∧
-      ∃ σ' vs', Match cx ke T W eid σ' st' (armCfg cx c x whole tys xs body sk ps) fr vs' := by
+      ∃ σ' vs', Match cx ke T W eid σ' st' (armCfg cx c x t whole tag tys xs body sk ps) fr vs' := by
   have hm := List.mem_of_find?_eq_some hf
   have hxs : xs.length = ps.length := hl.trans hp.symm
   have lend := lent_payload (σ := σ) (st := st) read fresh
@@ -190,11 +206,11 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
         ctl := .eval body, kont := k, env := EEnv.bind st.env xs (ws.map fun v => ({ v } : EV)) }) :
       let st' := retTo cx.p cx.e st [v]
       st'.status = st.status ∧ st'.store = st.store ∧
-        ∃ σ' vs', Match cx ke T W eid σ' st' (armCfg cx c x whole tys xs body sk ps) fr vs' := by
+        ∃ σ' vs', Match cx ke T W eid σ' st' (armCfg cx c x t whole tag tys xs body sk ps) fr vs' := by
     unfold armCfg at hw ⊢
     rw [same] at hw ⊢
     rw [hr]
-    obtain ⟨vs', m⟩ := arm_bindE L A hc hk hsk hm _ _ lend hxs untagged pc hw
+    obtain ⟨vs', m⟩ := arm_bindE L A hc hk hsk hm _ _ _ lend hxs untagged pc hw
     exact ⟨rfl, rfl, σ, vs', m⟩
   cases ht : heldTag st.held v with
   | none =>
@@ -203,13 +219,30 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
   | some u =>
     obtain ⟨htag, a, hain, rfl⟩ := heldTag_some ht
     have hx : σ a.tag = x := (Atom.var.inj (hv.2.1 _ htag (List.any_eq_true.mpr ⟨a, hain, by simp⟩))).symm
-    have aty : cx.p.sigma.opened a.ty = (t, whole) := by rw [← (A.vals a hain).2, hx]; exact ho
     have found : st.held.find? (·.tag == a.tag) = some a := find_tag A.unique hain
     cases whole with
     | false =>
+      have aty : ∃ t', cx.p.sigma.opened a.ty = (t', false) := by
+        have htx : a.ty = T x := by rw [← (A.vals a hain).2, hx]
+        rw [htx]
+        unfold caseArms at hca
+        split at hca
+        · rename_i hkctx
+          have hheld := ((heldTag_atom A.held hv).1 _ ht).2
+          rw [hnh (beq_iff_eq.mp hkctx)] at hheld
+          cases hheld
+        · cases ho : cx.sig.opened (T x) with
+          | mk t' w =>
+            rw [ho] at hca
+            cases ha' : cx.sig.armsOf t' with
+            | none => simp [ha'] at hca
+            | some ts => simp [ha'] at hca; rcases hca with ⟨rfl, rfl, rfl⟩; exact ⟨t', ho⟩
+      obtain ⟨t', aty⟩ := aty
       refine stays rfl ?_
       simp [retTo, hk, he, hf, ht, found, aty, arity]
     | true =>
+      obtain ⟨ho, ha⟩ := caseArms_whole hca
+      have aty : cx.p.sigma.opened a.ty = (t, true) := by rw [← (A.vals a hain).2, hx]; exact ho
       simp only [ite_true] at htys
       subst htys
       obtain ⟨σ', A', rel, below⟩ := split_agrees A hc hv hain htag read hp nd fresh hty facts howns typed (plain rfl) (tokens rfl)
@@ -221,7 +254,7 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
       unfold armCfg at hw ⊢
       simp only [ite_true] at hw ⊢
       rw [hr]
-      obtain ⟨vs', m⟩ := arm_bindE L A' hc hk hsk hm _ _ rel hxs below pc hw
+      obtain ⟨vs', m⟩ := arm_bindE L A' hc hk hsk hm _ _ _ rel hxs below pc hw
       exact ⟨rfl, rfl, σ', vs', m⟩
 
 /-- A value returns to a `case` frame. -/
@@ -246,7 +279,7 @@ theorem step_case_pop :
   obtain ⟨vf, _, kr⟩ := kr
   obtain ⟨sk, _, hsk, _⟩ := case_kont kr hn
   obtain ⟨blk, hb, hi⟩ := codeAt_first M.code (by simp [hc])
-  obtain ⟨hend, x, t, whole, tags, armsK, rfl, hedge, ho, ht, hl, ha⟩ := impl_case hi hc hsk
+  obtain ⟨hend, x, t, whole, tags, armsK, rfl, hedge, hca, hnh, hl, ha⟩ := impl_case hi hc hsk
   have hv : VAgree (Match.ctx σ st c fr) v (.var x) := by cases vals; assumption
   have ev : evalAtom fr.env (.var x) = some v.v := hv.1
   have hblk : fr.blk (kprog cx es) = blk := by simp [CoreK.Frame.blk, Program.entry, M.entry, S.entry, hb]
@@ -302,6 +335,7 @@ theorem step_case_pop :
   have facts := (sigma_facts (check_sigma F.checked)).parts
   have plain : whole = true → ∀ u ∈ tys, (kprog cx es).lent u = false := by
     rintro rfl u hu
+    obtain ⟨ho, ht⟩ := caseArms_whole hca
     obtain ⟨rfl, hlent⟩ : t = T x ∧ cx.sig.lent (T x) = false := by
       unfold Program.opened at ho
       split at ho <;> simp only [Prod.mk.injEq, Bool.false_eq_true, and_false] at ho
@@ -322,7 +356,7 @@ theorem step_case_pop :
     have := plain hwh (T y) (by rw [← tysT]; exact List.mem_cons_self ..)
     simp [Program.lent, Program.borrowish, hk] at this
   rw [← block] at hw
-  obtain ⟨status, store, σ', vs', m⟩ := arm_ret S.lowered Af hc hvf hk hsk hct hE ho ht hlook htys hxs pl ty pf pn read
+  obtain ⟨status, store, σ', vs', m⟩ := arm_ret S.lowered Af hc hvf hk hsk hct hE hca hnh hlook htys hxs pl ty pf pn read
     facts (funext (owns_entries es)) typed plain tokens pc hw
   change SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) (tK (kprog cx es) h (s, tr))
   rw [tE_quiet hrun (by simp [eventE, hret]) (by simp [waitsE, hret]), moved]

@@ -24,7 +24,10 @@ def Via.of (name : String) : Via → SlotName
 
 inductive Callee where
   | closure (head : ClosureHead)
+  | closureTask (head : ClosureHead)
   | func (fn : FuncUse)
+  | task (fn : FuncUse)
+  | completion (cls : DeclId) (asked runs : FuncUse)
   | init (d : DeclId)
   | getter (d : DeclId)
   | setter (d : DeclId)
@@ -36,19 +39,21 @@ inductive Callee where
   | start (c : DeclId)
   | slot (via : Via)
   | impl (c : DeclId) (via : Via)
-  | host (via : Via)
+  | host (c : DeclId) (via : Via) (layer : Bool)
 
 def Callee.home : Callee → DeclId
-  | .closure h => h.cls
-  | .func f => f.decl
-  | .slot via | .host via => via.decl
+  | .closure h | .closureTask h => h.cls
+  | .completion d .. => d
+  | .func f | .task f => f.decl
+  | .slot via => via.decl
+  | .host d _ _ => d
   | .init d | .getter d | .setter d | .fields d | .readyFields d | .attach d | .ready d | .new d | .start d | .impl d _ => d
 
 /-- It takes an object of the class behind the context. A slot does so for a static function too, which it chooses by it. -/
 def Callee.onObject : Callee → M Bool
-  | .func f => return !(← itemFor f.decl).static
+  | .func f | .task f => return !(← itemFor f.decl).static
   | .init d | .getter d | .setter d => return !(← itemFor d).static
-  | .new _ | .start _ | .closure _ => return false
+  | .new _ | .start _ | .closure _ | .closureTask _ | .completion .. => return false
   | _ => return true
 
 def declared (d : DeclId) : M FuncUse := do
@@ -64,8 +69,20 @@ def argsOf (s : FuncSig) : M (Option CoreK.TyId) := do
   if (← get).sigma.owns t then letsGo t
   return some t
 
+/-- What the names of `d` at type arguments of its own have behind those of the declaration (`Func.mark`). -/
+def markAt (d : DeclId) (args : List Ty) : M String := do
+  if args.isEmpty then return ""
+  let there := (← read).checked.classes.instances.getD d []
+  let some i := there.find? (·.args == args) | stop s!"\"{← nameOf d}\" with these type arguments is not supported yet"
+  return i.mark
+
+def markOf (fn : FuncUse) : M String := markAt fn.decl fn.typeArgs
+
+def Via.mark : Via → M String
+  | .call f => markOf f
+  | .get _ | .set _ => return ""
+
 def inputsOf (fn : FuncUse) : M (List CoreK.TyId) := do
-  unless fn.typeArgs.isEmpty do stop "a script entry with type arguments is not supported yet"
   match ← argsOf fn.sig with
   | some t => return [t]
   | none => fn.sig.params.mapM coreType
@@ -77,17 +94,23 @@ def passes : Via → M (List CoreK.TyId × List CoreK.TyId)
 
 inductive EntryRole where
   | call (layer : Bool)
-  | host
+  | host (layer : Bool)
 
 def entryOf (c : DeclId) (what : Of) (self : Bool) (role : EntryRole) (params outputs : List CoreK.TyId) : M CoreK.Contract := do
-  let delta := match role with | .call layer => some layer | .host => none
+  let delta := match role with
+    | .call layer => some layer
+    | .host true => some true
+    | .host false => none
   declare "Task"
   let ctx ← CoreK.internContext type
   let self ← if self then pure [← receiverOf c] else pure []
+  let host := role matches .host _
+  let run := !host && (← read).tasks
+  let exits : Array CoreK.ExitSpec := #[{ kind := .ok }, { kind := .fault }]
   return {
-    name := ← symbolOf c what, typeParams := #[], outputs := outputs.toArray, ctxs := [.sync]
+    name := ← symbolOf c what, typeParams := #[], outputs := outputs.toArray, ctxs := if run then [.sync, .run] else [.sync]
     inputs := (ctx :: self ++ params).toArray
-    final := role matches .host, delta, version := none, exits := #[{ kind := .ok }, { kind := .fault }] }
+    final := host, delta, version := none, exits := if run then exits.push { kind := .stop } else exits }
 
 /-- Both ways of building an object pass the same arguments to its constructor. -/
 private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
@@ -95,15 +118,39 @@ private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
   inputsOf (← declared d)
 
 def Callee.contract : Callee → M CoreK.Contract
-  | .closure h => do
-    let .func false ps [] none r := h.type.ty | stop "the closure needs a fixed synchronous signature"
+  | c@(.closure h) | c@(.closureTask h) => do
+    let .func async ps [] none ret := h.type.ty | stop "the closure needs a fixed signature"
+    let task := c matches .closureTask _
     let kept ← h.captures.mapM fun cap => do
       let t ← coreType cap.type
-      if (← get).sigma.owns t then type (.borrow t) else pure t
-    entryOf h.cls h.name false (.call (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
-  | c@(.func f) => do
+      if !task && (← get).sigma.owns t then type (.borrow t) else pure t
+    let layer := task || (!async && h.name matches .lambda ..)
+    let outputs ← coreResult (callResult (async && !task) ret)
+    let k ← entryOf h.cls h.name false (.call layer) (kept ++ (← ps.mapM coreType)) outputs
+    let some (code, role) := h.name.nested? | stop "a closure has the name of something else"
+    let k := { k with name := (← symbolOf h.cls (.code code)) ++ (← markAt h.decl h.typeArgs) ++ "." ++ ".".intercalate role }
+    unless task do return k
+    return { k with name := CoreK.taskBodyName k.name false, ctxs := [.run], final := true }
+  | .completion cls asked runs => do
+    let what := Of.impl (← typeName (← ownerOf asked.decl)) (.call (← nameOf asked.decl))
+    let k ← entryOf cls what false (.call false) [← coreType runs.sig.ret] [← coreType asked.sig.ret]
+    return { k with name := k.name ++ (← markOf asked) ++ ".complete" }
+  | c@(.func f) | c@(.task f) => do
+    let task := c matches .task _
     let (params, outputs) ← passes (.call f)
-    entryOf (← ownerOf f.decl) (.code (.func (← nameOf f.decl))) (← c.onObject) (.call true) params outputs
+    let cls ← ownerOf f.decl
+    let self ← c.onObject
+    let classes := (← read).checked.classes
+    let value := if task && self then classes.values.get? cls else none
+    let params ← match value with
+      | some (_, v) => do pure ((← coreType v.type) :: params)
+      | none => pure params
+    let receiver := self && value.isNone
+    let k ← entryOf cls (.code (.func (← nameOf f.decl))) receiver (.call (!f.sig.async || task)) params outputs
+    let k := { k with name := k.name ++ (← markOf f) }
+    unless task do return k
+    return { k with name := CoreK.taskBodyName k.name receiver, ctxs := [.run], final := true
+                    outputs := (← coreResult f.sig.ret).toArray }
   | .init d => do
     entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (.call true) [] [← coreType (← fieldType d)]
   | c@(.getter d) => do
@@ -114,35 +161,36 @@ def Callee.contract : Callee → M CoreK.Contract
     entryOf (← ownerOf d) (.code (.set (← nameOf d))) (← c.onObject) (.call ((← fieldFor d).setter == some .code)) params outputs
   | .fields c => entryOf c .fields true (.call false) [] []
   | .readyFields c => entryOf c .readyFields true (.call false) [] []
-  | .attach c => do entryOf c .attach true .host (← constructorParams c) []
-  | .ready c => entryOf c .ready true .host [] []
+  | .attach c => do entryOf c .attach true (.host false) (← constructorParams c) []
+  | .ready c => entryOf c .ready true (.host false) [] []
   | .new c => do entryOf c .new false (.call false) (← constructorParams c) [← referTo c]
-  | .start c => entryOf c .start false .host [] []
+  | .start c => entryOf c .start false (.host false) [] []
   | .slot via => slotContract via
   | .impl c via => do
     let d := via.decl
     let g ← slotContract via
     let what := Of.impl (← typeName (← ownerOf d)) (via.of (← nameOf d))
-    return { g with name := ← symbolOf c what, inputs := g.inputs.setIfInBounds 1 (← receiverOf c), slot := false, pres := [], delta := some false }
-  | .host via => do
+    return { g with name := (← symbolOf c what) ++ (← via.mark), inputs := g.inputs.setIfInBounds 1 (← receiverOf c), slot := false, pres := [], delta := some false }
+  | .host c via layer => do
     let d := via.decl
     let (params, outputs) ← passes via
     let outputs ← match ← itemFor d with
       | .func { hostResult := some op, .. } => coreResult op.gives
       | _ => pure outputs
-    entryOf (← ownerOf d) (.host (via.of (← nameOf d))) true .host params outputs
+    entryOf c (.host (via.of (← nameOf d))) true (.host layer) params outputs
 where
   /-- The binding of the receiver has to hold (§8.2.2). A static function is chosen by an object as a method is, and then has
   nothing to do with it (§2.6.3): the entry in the slot sets its class up and calls it. That call counts the layer, as it
   comes behind the class. To read or write a property is no call by itself (§4.1.3 point 2). -/
   slotContract (via : Via) : M CoreK.Contract := do
     let d := via.decl
-    let layer := via matches .call _ && !(← itemFor d).static
+    let layer := (via matches .call { sig := { async := false, .. }, .. }) && !(← itemFor d).static
     let some line := (← read).library.contracts.find? (·.name == "script.C.self.m") | stop "the library has no slot"
     let c ← ownerOf d
     let (params, outputs) ← passes via
     let pres ← line.pres.mapM (copyPre (← namesOf c))
-    return { ← entryOf c (.slot (via.of (← nameOf d))) true (.call layer) params outputs with slot := true, pres }
+    let k ← entryOf c (.slot (via.of (← nameOf d))) true (.call layer) params outputs
+    return { k with name := k.name ++ (← via.mark), slot := true, pres }
 
 /-- The contract of `c`, and its number. -/
 def contractOf (c : Callee) : M (UInt32 × CoreK.Contract) := do

@@ -49,6 +49,9 @@ structure Cx where
   checked : Check.Program.Checked
   library : CoreK.Program
   externals : Externals
+  tasks     : Bool := false
+  /-- Contexts accepted by the entry currently being emitted. -/
+  ctxs      : List CoreK.ExecCtx := [.sync]
   /-- Where the step stands that is written. -/
   at_     : Option Out.Place := none
 
@@ -365,13 +368,16 @@ def scriptClass : (fuel : Nat) → DeclId → M String
   | 0, _ => stop "a class stands above itself"
   | fuel + 1, d => do
     let c ← classFor d
+    unless c.parentArgs.isEmpty do stop "a base class with these type arguments is not supported yet"
     let name := (Sym.of c.name .self).text
     if ← claim name c.path then
       addInfo c name
       for e in c.enums do
         if ← claim e.name c.path then addDecl (.enum e.name false e.cases.toArray)
       let interfaces : M (Array CoreK.TyId) :=
-        c.implements.toArray.mapM fun i => do type (.named (← scriptClass fuel i) #[])
+        c.implements.toArray.mapM fun (i, args) => do
+          unless args.isEmpty do stop "an interface with these type arguments is not supported yet"
+          type (.named (← scriptClass fuel i) #[])
       match c.parent with
       | some parent =>
         let base ← match parent with
@@ -400,7 +406,7 @@ def isItem (external : Externals) : Ty → Bool
 /-- Structs and sums keep their slots in a private handle. Containers of them
 still hold the inner container itself. -/
 def canStore (external : Externals) : Ty → Bool
-  | .struct_ _ [] | .enum_ _ [] | .result .. => true
+  | .struct_ .. | .enum_ .. | .result .. | .signal .. | .task _ | .settled _ | .record .. => true
   | .option t => !(t matches .iface ..)
   | .array t => canStore external t
   | .dict k t => canStore external k && canStore external t
@@ -430,6 +436,15 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .builtin b => leaf (builtinText b)
     | .cls (.engine n) _ => leaf (← engineClass deep n)
     | .cls (.script d) [] | .iface d [] => leaf (← scriptClass deep d)
+    | .cls (.script d) args | .iface d args => do
+      let some c := (← read).checked.classes.at_? d args | stop "a class or interface with these type arguments is not supported yet"
+      leaf (← scriptClass deep c)
+    | .struct_ d (a :: as) => do
+      let some s := (← read).checked.classes.at_? d (a :: as) | stop "a struct with these type arguments is not supported yet"
+      typeWith fuel (.struct_ s [])
+    | .enum_ (.script d) (a :: as) => do
+      let some e := (← read).checked.classes.at_? d (a :: as) | stop "an enum with these type arguments is not supported yet"
+      typeWith fuel (.enum_ (.script e) [])
     -- It is its number (`Check.Form.number`).
     | .enum_ (.engine ..) _ => leaf "int"
     | .enum_ (.script d) [] | .struct_ d [] => match (← read).externals.libraryType d with
@@ -460,13 +475,24 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .option a => do
       declare "Option"
       made [a] (.named "Option")
+    | .task (.record [] []) => leaf "Task"
+    | .task t => do
+      declare "Task"
+      made [t] (.named "Task")
+    | .settled t => do
+      declare "Settled"
+      made [t] (.named "Settled")
     | .signal _ ps => made [Check.payload ps] (.named "Signal")
     | .record [] parts => made parts .tuple
-    | .func false ps [] none r => do
+    | .record names parts => do
+      let fields := names.map (← read).externals.text
+      made parts fun ts => .record (fields.toArray.zip ts)
+    | .func async ps [] none ret => do
+      let r := callResult async ret
       let (res, values) ← if r == .void then pure (← type (.tuple #[]), []) else typeWith fuel r
       let (t, args) ← made ps (fun args => .func args 0 none res)
       return (t, args ++ values)
-    | .func .. => stop "function values with optional, variadic or async signatures are not supported yet"
+    | .func .. => stop "function values with optional or variadic signatures are not supported yet"
     | .result a e => do
       declare "Result"
       made [a, e] (.named "Result")

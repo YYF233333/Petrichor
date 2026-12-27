@@ -2,6 +2,7 @@ module
 
 public import Front.Build.Emit.Property
 public import Front.Build.Emit.Closure
+public import Front.Build.Generic.Subst
 
 public section
 
@@ -21,8 +22,21 @@ namespace Front.Build.Emit
 open Front.Check.Program
 open Types
 
-def bodyOf (d : DeclId) (role : CoreK.Role) : M (Option Body) :=
-  return (← read).checked.bodies.find? fun b => b.id.owner == d && b.id.role == role
+/-- `σ` is what an instance has for the type parameters (`Func.given`). -/
+def bodyAt (σ : Subst Unit) (b : Body) : M Body := do
+  if σ.isEmpty then return b
+  return Generic.body (← read).checked.classes σ b
+
+def bodyOf (d : DeclId) (role : CoreK.Role) (σ : Subst Unit := []) : M (Option Body) := do
+  let some b := (← read).checked.bodies.find? fun b => b.id.owner == d && b.id.role == role | return none
+  return some (← bodyAt σ b)
+
+/-- The closures in `b`, for each instance of a function with type parameters. -/
+def closuresOf (b : Body) : M (List Closure) := do
+  let cs := (← read).checked.classes
+  let some (_, .func f) := cs.items.get? b.id.owner | return b.closures
+  if b.closures.isEmpty then return []
+  return (← (cs.forms f).mapM fun g => bodyAt g.given b).flatMap (·.closures)
 
 /-! ## Functions -/
 
@@ -39,7 +53,7 @@ def parameters (f : Func) (vars : List Var) (env : Locals) (rest : Locals → M 
     let there ← (names.take j).mapM fresh
     let start := there.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
     let (env, k) ← (List.range' j (types.length - j)).foldlM (init := (start, id)) fun (env, k) i => do
-      let some { code := .value e, .. } ← bodyOf f.decl (.default i) | stop "a parameter that a call leaves out has no default"
+      let some { code := .value e, .. } ← bodyOf f.decl (.default i) f.given | stop "a parameter that a call leaves out has no default"
       let x ← fresh (names.getD i "")
       let code ← kept env e
       return (env.set i (.var x), fun rest => k (.let_ [x] (looked code) rest))
@@ -48,13 +62,24 @@ def parameters (f : Func) (vars : List Var) (env : Locals) (rest : Locals → M 
   let env := xs.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
   return .let_ xs (.case (.atom all) arms) (← rest env)
 
-def function (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩ do
-  let some { vars, code := .block result body, .. } ← bodyOf f.decl .func | stop s!"{f.name} has no body"
+def functionBody (f : Func) : M (List Var × (Locals → M CoreE.Expr)) := do
+  let some { vars, code := .block result body, .. } ← bodyOf f.decl .func f.given | stop s!"{f.name} has no body"
   unless result == f.ret && f.params.length ≤ vars.length do stop s!"the body of {f.name} is for another function"
+  return (vars, fun env => parameters f vars env fun env => do
+    (← stms vars body env).ending fun _ => return .values [])
+
+def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.decl f.decl, .name 0⟩ do
+  let (vars, run) ← functionBody f
   let names := if !f.opt.isEmpty then ["args"] else (vars.take f.params.length).map (·.name)
-  entry cls (.func f.declared) names fun env => do
-    parameters f vars env fun env => do
-      (← stms vars body env).ending fun _ => return .values []
+  let caller := Callee.func f.declared
+  unless f.async do return [← entry cls caller names run]
+  let task ← entry cls (.task f.declared) names run
+  let start ← entry cls caller names fun env => do
+    let on ← env.self.toList.mapM fun x => do
+      let some (_, v) := (← read).checked.classes.values.get? cls | return CoreE.Expr.atom (.var x)
+      owned v.type (.named (.var x))
+    launch (.task f.declared) f.gives env.ctx (on ++ (← env.exprs (List.range names.length)))
+  return [task, start]
 
 /-- The accessors of the variable `m` (§2.2 point 4). One that is written out with it has its own code. That of `get = g` or
 `set = s` only calls the function, and no source has that step. So it has no place, and an error of it is at the read or write
@@ -72,11 +97,31 @@ def accessors (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) 
 
 /-! ## Functions with another signature than their slot -/
 
-/-- `v` by the operation that the check has chosen, or as it is. It is there for good and goes into the result. -/
-def adapted (ctx : CoreE.EVar) (o : Option Op) (v : Val) : M CoreE.Expr := do
-  match o with
-  | none => return v.code
-  | some o => owned o.gives (← form ctx o.form [v])
+/-- Converts arguments from `asked`'s signature to `runs`'s, packing them into `runs`'s argument sum when it has defaults. -/
+def passed (env : Locals) (asked runs : FuncSig) (adapt : Option Adapt) : M (List CoreE.Expr) := do
+  let types := asked.params
+  let least := asked.req.length
+  let params := (adapt.map (·.params)).getD []
+  let wants := runs.params
+  let more ← argsOf runs
+  let together ← argsOf asked
+  let count := if together.isSome then 1 else types.length
+  let to (j : Nat) (xs : List CoreE.EVar) : M (List CoreE.Expr) :=
+    ((params.take j).zip xs).mapM fun (o, x) => adapted env.ctx o { code := .atom (.var x) }
+  let varsOf (es : List CoreE.Expr) : List CoreE.EVar := es.filterMap fun | .atom (.var x) => some x | _ => none
+  unless wants.length ≥ types.length do stop "a function takes less than its slot"
+  match adapt, together, more with
+  | none, _, _ => env.exprs (List.range count)
+  | _, none, none => to types.length (varsOf (← env.exprs (List.range types.length)))
+  | _, none, some all => do
+    let xs ← to types.length (varsOf (← env.exprs (List.range types.length)))
+    pure [.op (.make all s!"A{types.length}") xs .none]
+  | _, some _, some all => do
+    let arms ← ((List.range (types.length + 1)).drop least).mapM fun j => do
+      let xs ← (List.range j).mapM fun i => fresh s!"a{i}"
+      return (s!"A{j}", xs, CoreE.Expr.op (.make all s!"A{j}") (← to j xs) .none)
+    pure [.case (.atom (← env.atom 0)) arms]
+  | _, some _, none => stop "a function has to be given what its slot lets a call leave out"
 
 /-- What the class `cls` puts into the slot of `asked`, for which `runs` has another signature (§2.6.3 point 2). It takes
 the arguments as `runs` wants them, calls that once and gives its result as the slot does. It has no code of the source, so
@@ -85,45 +130,37 @@ defaults.
 
 A static function always has such an entry, as it takes no object: that has done its part once the function is chosen. The
 class that declares the function is set up before (§5.2.1). -/
-def adapter (cls : DeclId) (asked runs : FuncUse) (adapt : Option Adapt) : M CoreE.EEntry := do
-  let types := asked.sig.params
-  let least := asked.sig.req.length
-  let params := (adapt.map (·.params)).getD []
-  let wants := runs.sig.params
-  let more ← argsOf runs.sig
+def adapter (cls : DeclId) (asked runs : FuncUse) (adapt : Option Adapt) : M (List CoreE.EEntry) := do
+  let result := adapt.bind (·.result)
+  let (extra, convert) ← match runs.sig.async, result with
+    | true, some o => do
+      let callee := Callee.completion cls asked runs
+      let body ← entry cls callee ["result"] fun env => do
+        adapted env.ctx (some o) { code := .atom (← env.atom 0) }
+      let t := Ty.mkFunc false [runs.sig.ret] [] none asked.sig.ret
+      let make ← makeFunction "static" (← contractOf callee).2 t
+      pure ([body], some (← coreType t, make))
+    | _, _ => pure ([], none)
   let together ← argsOf asked.sig
-  let names := if together.isSome then ["args"] else (List.range types.length).map fun i => s!"a{i}"
-  entry cls (.impl cls (.call asked)) names fun env => do
-    let to (j : Nat) (xs : List CoreE.EVar) : M (List CoreE.Expr) :=
-      ((params.take j).zip xs).mapM fun (o, x) => adapted env.ctx o { code := .atom (.var x) }
-    let args : List CoreE.Expr ← match adapt, together, more with
-      | none, _, _ => env.exprs (List.range names.length)
-      | _, none, none => to types.length (varsOf (← env.exprs (List.range types.length)))
-      | _, none, some all => do
-        let xs ← to types.length (varsOf (← env.exprs (List.range types.length)))
-        pure [.op (.make all s!"A{types.length}") xs .none]
-      | _, some _, some all => do
-        let arms ← ((List.range (types.length + 1)).drop least).mapM fun j => do
-          let xs ← (List.range j).mapM fun i => fresh s!"a{i}"
-          return (s!"A{j}", xs, CoreE.Expr.op (.make all s!"A{j}") (← to j xs) .none)
-        pure [.case (.atom (← env.atom 0)) arms]
-      | _, some _, none => stop "a function has to be given what its slot lets a call leave out"
-    unless wants.length ≥ types.length do stop "a function takes less than its slot"
-    let (args, k) ← named (args.map ({ code := · }))
+  let names := if together.isSome then ["args"] else (List.range asked.sig.params.length).map fun i => s!"a{i}"
+  let wrapper ← entry cls (.impl cls (.call asked)) names fun env => do
+    let (args, k) ← named ((← passed env asked.sig runs.sig adapt).map ({ code := · }))
     let owner ← ownerOf runs.decl
     let args := args.map CoreE.Expr.atom
+    let call (args : List CoreE.Expr) := if convert.isSome then launch (.task runs) asked.sig.gives env.ctx args convert
+      else enter env.toScope (.func runs) args
     let run ← if (← itemFor runs.decl).static then
-        pure (CoreE.Expr.seq (← ready env.toScope owner) (← enter env.toScope (.func runs) args))
+        pure (CoreE.Expr.seq (← ready env.toScope owner) (← call args))
       else do
         let (on, view) ← received env.toScope owner (← env.toScope.object)
-        pure (view (← enter env.toScope (.func runs) (on :: args)))
-    match adapt.bind (·.result) with
+        pure (view (← call (on :: args)))
+    if runs.sig.async then return k run
+    match result with
     | none => return k run
     | some o => do
       let r ← fresh "r"
       return k (.let_ [r] run (← adapted env.ctx (some o) { code := .atom (.var r) }))
-where
-  varsOf (es : List CoreE.Expr) : List CoreE.EVar := es.filterMap fun | .atom (.var x) => some x | _ => none
+  return wrapper :: extra
 
 /-! ## Objects -/
 
@@ -243,26 +280,59 @@ def started (c : Class) : M (Option CoreE.EEntry) := do
 /-! ## The host -/
 
 /-- What the host enters for `d`, by its name. -/
-def hosted (cls : DeclId) (via : Via) (params : List String) (code : Locals → M CoreE.Expr) : M CoreE.EEntry := do
+def hosted (cls : DeclId) (via : Via) (params : List String) (layer : Bool) (code : Locals → M CoreE.Expr) : M CoreE.EEntry := do
   let s := via.of (← nameOf via.decl)
-  implement cls (".".intercalate ("extends" :: s.segs)) (.host via)
-  entry cls (.host via) params code
+  implement cls (".".intercalate ("extends" :: s.segs)) (.host cls via layer)
+  entry cls (.host cls via layer) params code
 
-/-- The host calls the function as it is in the class of the object, or this very one where it calls that of each class. -/
-def hostedFunction (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩ do
-  if f.params.any needsWrapper then stop "a typed function or signal parameter from the host is not supported yet"
-  let params := List.range (← inputsOf f.declared).length
-  hosted cls (.call f.declared) (params.map fun i => s!"a{i}") fun env => do
-    let to : Callee := if f.layered then .func f.declared else .slot (.call f.declared)
-    let run ← enter env.toScope to ((← env.toScope.object).code :: (← env.exprs params))
-    adapted env.ctx f.hostResult { code := run }
+/-- Fails with `CallDepth` if entering this `delta 1` host entry exceeded the 1024-layer limit (§4.1.3). -/
+def checkDepth : M CoreE.Expr := do
+  let depth ← storage {} "rt.depth"
+  let ok := CoreE.Expr.op (.prim .depthOk)
+    [.op (.prim .subInt) [.op (.load depth) [] .none, .atom (.lit (.int 1))] .none] .none
+  return branch ok (.values []) (← failed "CallDepth")
+
+/-- The host entry for `runs` under `asked`'s published signature and result conversion. Concrete synchronous methods
+run in the final entry directly so top-frame holdings stay until `Runtime::finish`; abstract ones forward to the slot. -/
+def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M CoreE.EEntry :=
+  standing ⟨.decl runs.decl, .name 0⟩ do
+    if asked.params.any needsWrapper then stop "a typed function or signal parameter from the host is not supported yet"
+    let params := List.range (← inputsOf asked.declared).length
+    if !runs.body || runs.async then
+      return ← hosted cls (.call asked.declared) (params.map fun i => s!"a{i}") false fun env => do
+        let to : Callee := if asked.layered then .func asked.declared else .slot (.call asked.declared)
+        let run ← enter env.toScope to ((← env.toScope.object).code :: (← env.exprs params))
+        adapted env.ctx asked.hostResult { code := run }
+    let (vars, run) ← functionBody runs
+    let names := if !asked.opt.isEmpty then ["args"]
+      else if adapt.isNone then (vars.take asked.params.length).map (·.name)
+      else params.map fun i => s!"a{i}"
+    let returns := (adapt.bind (·.result)).toList ++ asked.hostResult.toList
+    hosted cls (.call asked.declared) names true fun env => do
+      let env := { env with returns }
+      let (as, k) ← named ((← passed env asked.toFuncSig runs.toFuncSig adapt).map ({ code := · }))
+      let body ←
+        if runs.opt.isEmpty && as.length ≥ 2 && (adapt.any fun a => a.params.any (·.isSome)) then do
+          -- Re-establish holdings in parameter order after request-based conversions; Core-K text has no 1-tuple.
+          let tup ← coreType (.record [] runs.params)
+          let pack ← fresh "args"
+          let ys ← ((vars.take runs.params.length).map (·.name)).mapM fresh
+          let env := ys.zipIdx.foldl (fun (env : Locals) (y, i) => env.set i (.var y)) { env with vars := [] }
+          pure (k (.let_ [pack] (.op (.make tup "") (as.map CoreE.Expr.atom) .none)
+            (.case (.atom (.var pack)) [("fields", ys, ← run env)])))
+        else do
+          let env := as.zipIdx.foldl (fun (env : Locals) (a, i) => env.set i a) { env with vars := [] }
+          pure (k (← run env))
+      let pre ← if asked.layered then checkDepth else do
+        pure (.seq (← bound env.toScope (.values [])) (← checkDepth))
+      return .seq pre body
 
 /-- The host reads and writes the variable, by its accessors where it has them. -/
 def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
   if needsWrapper m.type then stop "a reflected property of typed function or signal type is not supported yet"
-  let get ← hosted cls (.get m.decl) [] fun env => do
+  let get ← hosted cls (.get m.decl) [] false fun env => do
     return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (m.slot cls) m.type))
-  let set ← hosted cls (.set m.decl) ["to"] fun env => do
+  let set ← hosted cls (.set m.decl) ["to"] false fun env => do
     let [to] ← env.exprs [0] | stop "a value to write is missing"
     store env.toScope (← env.toScope.object) (m.slot cls) m.type { code := to }
   return [get, set]
@@ -292,43 +362,50 @@ def described (c : Class) : M Unit := do
       let row : CoreK.HostSignal := {
         owner := ← symbolOf c.decl .self, name := s.name, names := s.names.toArray, type := ← coreType s.type, loc := ← here }
       modify fun st => { st with sigma := { st.sigma with signals := st.sigma.signals.push row } }
-  for f in c.funcs do
+  for f in c.funcs.flatMap (← read).checked.classes.forms do
     if f.slotted then discard <| standing ⟨.decl f.decl, .name 0⟩ (contractOf (.slot (.call f.declared)))
 
 def ofClass (c : Class) : M (List CoreE.EEntry) := do
   described c
   if c.isIface then return []
-  let functions ← (c.funcs.filter (·.body)).mapM (function c.decl)
+  let cs := (← read).checked.classes
+  let functions ← ((c.funcs.filter (·.body)).flatMap cs.forms).mapM (function c.decl)
   let initials ← ((c.members ++ c.statics).filter fun m => m.first matches .written | .ready).mapM (initial c.decl ·.decl)
-  let methods ← c.values.mapM fun (d, v) => v.funcs.mapM (function d)
+  let methods ← c.values.mapM fun (d, v) => (v.funcs.flatMap cs.forms).mapM (function d)
   let defaults ← c.values.mapM fun (d, v) => v.initials.mapM fun f => do
     implement d s!"default.{f.name}" (.init f.decl)
     initial d f.decl
   let ofVariables ← (c.members ++ c.statics).mapM (accessors c.decl)
   let start := (← started c).toList
-  let adapters ← c.fills.filterMapM fun f => do
-    -- The row rests on the slot, whether any code here calls it or not.
-    let asked ← declared f.asked
-    let runs ← declared f.runs
-    let key := (← contractOf (.slot (.call asked))).2.name
-    if f.adapt.isNone && !(← itemFor f.runs).static then
-      implement c.decl key (.func runs)
-      return none
-    implement c.decl key (.impl c.decl (.call asked))
-    return some (← adapter c.decl asked runs f.adapt)
+  let adapters ← c.fills.mapM fun f => do
+    let .func whole ← itemFor f.asked | stop "a slot does not name a checked function"
+    let .func answer ← itemFor f.runs | stop "a slot has no checked function"
+    (cs.forms whole).flatMapM fun g => do
+      -- The row rests on the slot, whether any code here calls it or not.
+      let asked := g.declared
+      let some runs := ((cs.forms answer).find? (·.typeArgs == g.typeArgs)).map (·.declared)
+        | stop s!"{answer.name} has no code for the type arguments of its slot"
+      let key := (← contractOf (.slot (.call asked))).2.name
+      if f.adapt.isNone && !(← itemFor f.runs).static then
+        implement c.decl key (.func runs)
+        return []
+      implement c.decl key (.impl c.decl (.call asked))
+      let adapt := f.adapt.map (Generic.adapt cs g.given)
+      adapter c.decl asked runs adapt
   let properties := (← c.serves.mapM (serving c)).flatten
   let whenReady ← if hasReady c then pure [← fields c true, ← readied c] else pure []
   let objects ← if c.isAbstract then pure [] else pure [← attach c, ← new c]
-  let functionsOfHost ← (c.funcs.filter (·.hosted)).mapM (hostedFunction c.decl)
+  let functionsOfHost ← (cs.hostsOf c).mapM fun (asked, runs, adapt) => hostedFunction c.decl asked runs adapt
   let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
-  return functions ++ methods.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
+  return functions.flatten ++ methods.flatten.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters.flatten ++ properties ++ objects ++ functionsOfHost ++ members.flatten
 
 /-- The entries of the file, on the tables that are there. Calls name contracts (`called`). -/
 def file : M (Array CoreE.EEntry) := do
   let cx ← read
   callKey
+  if cx.tasks then readFamily {} "rt.task_plan"
   let entries ← (cx.checked.cls :: cx.checked.inner).mapM ofClass
-  let nested ← (cx.checked.bodies.flatMap (·.closures)).mapM closure
-  return (entries.flatten ++ nested).toArray
+  let nested ← (← cx.checked.bodies.mapM closuresOf).flatten.mapM closure
+  return (entries.flatten ++ nested.flatten).toArray
 
 end Front.Build.Emit

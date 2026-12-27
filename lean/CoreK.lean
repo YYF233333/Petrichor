@@ -8,3 +8,4 @@ public import CoreK.Parts
 public import CoreK.Semantics
 public import CoreK.Statement
 public import CoreK.Proof.Soundness
+public import CoreK.Proof.Invoke
