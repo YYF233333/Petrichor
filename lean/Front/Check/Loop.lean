@@ -132,56 +132,93 @@ namespace Loop
 /-- Retries across one outermost loop. Each nested loop can multiply its parent's work. -/
 def budget : Nat := 1024
 
-section
-variable (again : Way) (meet : DeclView → St → List Flow → Flow)
-  (at_ : Place) (told : St → List FlowKey → Issue × List Stand) (m : Step)
-
-/-- One walk without trials. Nested loops also get unknown heads, so recovery cannot double
-the work at each level. -/
-def recover (v : DeclView) (s : St) : St :=
-  m.run v { s with flow := s.flow.lost (.here at_), loopFuel := none }
-
-def go (v : DeclView) (s : St) (fuel : Nat) (seen : List Flow) (h : Flow) : St :=
-  let p := m.run v { s with flow := h, loopFuel := some fuel }
-  let back := meet v p (s.flow :: p.to again)
-  let n := h.advance back
-  if h.same n then p else
-  let stop (issue : Issue) (also : List Stand := []) :=
-    let q := recover at_ m v s
-    { q with loopFuel := p.loopFuel }.say [⟨issue, .code at_, also⟩]
-  if seen.any (·.same n) then
-    match h.clash n with
-    | [] => stop (.internal "unresolved facts at the loop head")
-    | ks => let (i, also) := told s ks; stop i also
-  else
-    match fuel, p.loopFuel with
-    | k + 1, some (left + 1) => go v s (min k left) (h :: seen) n
-    | _, _ => stop (.internal "loop analysis reached its work limit")
-termination_by fuel
-decreasing_by omega
-
-end
-
 /-- An assignment in the body: the name on the left, and its node. -/
 structure Assigned where
   name  : NameId
   node  : UInt32
   deriving Inhabited
 
+/-- Only writes can invalidate a prior projection or the evidence held with a value. A new
+local, or one the loop never writes, still has its own type. -/
+def uncertain (xs : List Assigned) (s : St) (why : Reason) : Flow :=
+  let writes := xs.filterMap fun x => (s.names.getD x.name []).head?
+  { s.flow with
+    now := s.flow.now.mapIdx fun i x => if writes.contains i then { x with held := .error why } else x
+    shown := s.flow.shown.map fun x => if writes.contains x.path.local_ then { x with what := .error why } else x }
+
+def oscillation (seen : List Flow) (h n : Flow) : List FlowKey :=
+  if seen.any (·.same n) then h.clash n else []
+
+theorem oscillation_iff {seen : List Flow} {h n : Flow} :
+    oscillation seen h n ≠ [] ↔
+      (∃ g ∈ seen, ∀ k, Flow.sameKnown (g.at_ k) (n.at_ k) = true) ∧
+      (∃ k x y, h.at_ k = .ok x ∧ n.at_ k = .ok y ∧ x ≠ y) := by
+  simp only [oscillation, ← Flow.same_iff, ← List.any_eq_true, ← Flow.clash_iff]
+  split <;> simp_all
+
+section
+variable (again : Way) (meet : DeclView → St → List Flow → Flow)
+  (at_ : Place) (xs : List Assigned) (told : St → List FlowKey → Issue × List Stand) (m : Step)
+
+/-- Check independent errors without assuming a disputed fact. At the limit nested loops
+also get a single pass. -/
+def recheck (v : DeclView) (s : St) (left : Nat) (head : Flow) (why : Reason) : St :=
+  match left with
+  | k + 1 => m.run v { s with flow := head, loopFuel := some (.ok k) }
+  | 0 => { m.run v { s with flow := head, loopFuel := some (.error why) } with loopFuel := some (.ok 0) }
+
+/-- The next hypothesis stayed put because part of the answer was missing. Check with those
+coordinates unknown and retain the errors that blocked them. -/
+def pending (v : DeclView) (s p : St) (left : Nat) (h back : Flow) : St :=
+  let reasons := (h.keys back).filterMap fun k => match h.at_ k, back.at_ k with
+    | .ok _, .error r => some r
+    | _, _ => none
+  let q := recheck m v s left back (reasons.headD (.internal at_))
+  let blocked := p.reports.filter fun d => d.isError && (match d.at_ with
+    | .code x => reasons.contains (.here x) || reasons.contains (.internal x)
+    | _ => false) && !q.reports.any (·.key == d.key)
+  q.say blocked
+
+def go (v : DeclView) (s : St) (fuel : Nat) (seen : List Flow) (h : Flow) : St :=
+  let p := m.run v { s with flow := h, loopFuel := some (.ok fuel) }
+  let back := meet v p (s.flow :: p.to again)
+  if h.same back then p else
+  let n := h.advance back
+  let left := min fuel ((p.loopFuel.bind Except.toOption).getD 0)
+  if h.same n then pending at_ m v s p left h back else
+  match oscillation seen h n with
+  | ks@(_ :: _) =>
+    let (i, also) := told s ks
+    let r := Reason.here at_
+    (recheck m v s left (uncertain xs s r) r).say [⟨i, .code at_, also⟩]
+  | [] => match _e : left with
+    | k + 1 => go v s k (h :: seen) n
+    | 0 =>
+      let r := Reason.internal at_
+      (recheck m v s 0 (uncertain xs s r) r).say [⟨.internal "loop analysis reached its work limit", .code at_, []⟩]
+termination_by fuel
+decreasing_by
+  have : left ≤ fuel := Nat.min_le_left ..
+  omega
+
+end
+
 end Loop
 
 /-- The loop at `n`, whose body assigns `xs`. `m` is one round of it, with the condition: it leaves to
 `again` for the next one and to `⟨n, .out⟩` for good. -/
-def Cx.loops (c : Cx) (n : UInt32) (again : Way) (depth : Nat) (xs : List Loop.Assigned) (m : Step) : Step :=
+def Cx.loops (c : Cx) (n : UInt32) (again : Way) (xs : List Loop.Assigned) (m : Step) : Step :=
   c.region ⟨n, .out⟩ <| .counted fun k =>
     let meet := Meet.flow c.Δ k
     let told (s : St) (ks : List FlowKey) : Issue × List Stand :=
       let names := (ks.filterMap fun | .empty x | .held x => (s.locals[x]?).map (·.decl.name) | .shown p => (s.locals[p.local_]?).map (·.decl.name) | _ => none).eraseDups
       (.loopTypes names, (xs.filter fun x => names.contains x.name).map fun x => .code (c.at_ x.node))
     { run := fun v s =>
-        let r := match if depth = 0 then some Loop.budget else s.loopFuel with
-          | none => Loop.recover (c.at_ n) m v s
-          | some fuel => Loop.go again meet (c.at_ n) told m v s fuel [] s.flow
+        let run := Loop.go again meet (c.at_ n) xs told m v s
+        let r := match s.loopFuel with
+          | none => { run Loop.budget [] s.flow with loopFuel := none }
+          | some (.ok fuel) => run fuel [] s.flow
+          | some (.error why) => m.run v (s.withFlow (Loop.uncertain xs s why))
         r.without again }
 
 end Check
