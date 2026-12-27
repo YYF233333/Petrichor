@@ -24,8 +24,12 @@ const HOVER_STYLEBOX := preload("res://scenes/card_ui/card_hover_stylebox.tres")
 	visuals.panel.set("theme_override_styles/panel", BASE_STYLEBOX)
 
 
-async func set_card(value: Card) -> void:
+func set_card(value: Card) -> void:
 	card = value
+	_show_card().detach()
+
+
+async func _show_card() -> void:
 	if not is_node_ready():
 		await ready
 

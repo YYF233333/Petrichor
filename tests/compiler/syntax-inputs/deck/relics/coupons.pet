@@ -18,10 +18,8 @@ pub func deactivate_relic(_owner: RelicUI) -> void:
 pub func add_shop_modifier(shop: Shop) -> void:
 	var shop_cost_modifier := shop.modifier_handler.get_modifier(Modifier.Type.SHOP_COST).expect("No shop cost modifier in shop!")
 
-	var coupons_modifier_value := shop_cost_modifier.get_value("coupons")
-
-	if coupons_modifier_value == None:
-		coupons_modifier_value = ModifierValue.create_new_modifier("coupons", ModifierValue.Type.PERCENT_BASED)
+	if shop_cost_modifier.get_value("coupons") == None:
+		var coupons_modifier_value := ModifierValue.create_new_modifier("coupons", ModifierValue.Type.PERCENT_BASED)
 		coupons_modifier_value.percent_value = -1 * discount / 100.0
 		shop_cost_modifier.add_new_value(coupons_modifier_value)
 

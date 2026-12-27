@@ -26,11 +26,14 @@ pub func update(run_stats: RunStats) -> void:
 		buy_button.disabled = true
 
 
-async func set_relic(new_relic: Relic) -> void:
+func set_relic(new_relic: Relic) -> void:
 	relic = new_relic
+	_show_relic().detach()
+
+
+async func _show_relic() -> void:
 	if not is_node_ready():
 		await ready
-
 
 	for relic_ui: RelicUI in relic_container.get_children():
 		relic_ui.queue_free()

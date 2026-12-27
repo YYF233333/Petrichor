@@ -50,9 +50,12 @@ func _show_tooltip(card: Card) -> void:
 	card_tooltip_popup.show_tooltip(card)
 
 
-async func set_rewards(new_cards: Array[Card]) -> void:
+func set_rewards(new_cards: Array[Card]) -> void:
 	rewards = new_cards
+	_show_rewards().detach()
 
+
+async func _show_rewards() -> void:
 	if not is_node_ready():
 		await ready
 

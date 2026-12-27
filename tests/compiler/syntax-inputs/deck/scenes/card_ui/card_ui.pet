@@ -78,12 +78,18 @@ pub func request_tooltip() -> void:
 	card_state_machine.on_mouse_exited()
 
 
-async func _set_card(value: Card?) -> void:
+func _set_card(value: Card?) -> void:
 	if not is_node_ready():
-		await ready
+		_set_card_when_ready(value).detach()
+		return
 
 	card = value
 	card_visuals.card = card.unwrap()
+
+
+async func _set_card_when_ready(value: Card?) -> void:
+	await ready
+	card = value
 
 
 func _set_playable(value: bool) -> void:

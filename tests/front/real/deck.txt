@@ -1,17 +1,1 @@
-117 files, 4082 calls, 346 made again
-relics/coupons.pet:25: no_member at `percent_value`: "ModifierValue?" has no "percent_value".
-relics/coupons.pet:26: mismatch at `coupons_modifier_value`: Expected "ModifierValue", found "ModifierValue?".
-scenes/card_ui/card_ui.pet:11: modifier at `_set_card`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/relic_handler/relic_ui.pet:4: modifier at `set_relic`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/shop/shop_card.pet:6: modifier at `set_card`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/shop/shop_relic.pet:6: modifier at `set_relic`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/status_handler/status_ui.pet:4: modifier at `set_status`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/ui/card_menu_ui.pet:9: modifier at `set_card`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/ui/card_rewards.pet:8: modifier at `set_rewards`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/ui/card_visuals.pet:4: modifier at `set_card`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/ui/mana_ui.pet:4: modifier at `_set_char_stats`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/ui/reward_button.pet:4: modifier at `set_reward_icon`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/ui/reward_button.pet:5: modifier at `set_reward_text`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-scenes/ui/status_tooltip.pet:4: modifier at `set_status`: The function that sets a property cannot be async. Move the part that waits into an async function, and start it with ".detach()".
-statuses/exposed.pet:21: no_member at `percent_value`: "ModifierValue?" has no "percent_value".
-statuses/exposed.pet:22: mismatch at `exposed_modifier_value`: Expected "ModifierValue", found "ModifierValue?".
+117 files, 4121 calls, 346 made again

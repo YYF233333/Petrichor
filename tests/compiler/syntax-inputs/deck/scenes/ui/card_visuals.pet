@@ -9,8 +9,12 @@ extends Control
 @onready var rarity: TextureRect = $Rarity
 
 
-async func set_card(value: Card) -> void:
+func set_card(value: Card) -> void:
 	card = value
+	_show_card().detach()
+
+
+async func _show_card() -> void:
 	if not is_node_ready():
 		await ready
 

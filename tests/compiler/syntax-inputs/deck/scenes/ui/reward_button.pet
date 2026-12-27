@@ -8,18 +8,24 @@ extends Button
 @onready var custom_text: Label = %CustomText
 
 
-async func set_reward_icon(new_icon: Texture2D) -> void:
+func set_reward_icon(new_icon: Texture2D) -> void:
 	reward_icon = new_icon
+	_show_reward_icon().detach()
 
+
+async func _show_reward_icon() -> void:
 	if not is_node_ready():
 		await ready
 
 	custom_icon.texture = reward_icon
 
 
-async func set_reward_text(new_text: String) -> void:
+func set_reward_text(new_text: String) -> void:
 	reward_text = new_text
+	_show_reward_text().detach()
 
+
+async func _show_reward_text() -> void:
 	if not is_node_ready():
 		await ready
 

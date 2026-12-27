@@ -7,10 +7,16 @@ extends HBoxContainer
 @onready var label: Label = $Label
 
 
-async func set_status(new_status: Status) -> void:
+func set_status(new_status: Status) -> void:
 	if not is_node_ready():
-		await ready
+		_set_status_when_ready(new_status).detach()
+		return
 
 	status = new_status
 	icon.texture = status.icon
 	label.text = status.get_tooltip()
+
+
+async func _set_status_when_ready(new_status: Status) -> void:
+	await ready
+	status = new_status

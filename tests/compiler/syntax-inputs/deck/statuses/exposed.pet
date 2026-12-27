@@ -14,10 +14,8 @@ pub func initialize_status(target: Node) -> void:
 
 	var dmg_taken_modifier := modifier_handler.get_modifier(Modifier.Type.DMG_TAKEN).expect("No dmg taken modifier on %s" % target)
 
-	var exposed_modifier_value := dmg_taken_modifier.get_value("exposed")
-
-	if not is_instance_valid(exposed_modifier_value):
-		exposed_modifier_value = ModifierValue.create_new_modifier("exposed", ModifierValue.Type.PERCENT_BASED)
+	if not is_instance_valid(dmg_taken_modifier.get_value("exposed")):
+		var exposed_modifier_value := ModifierValue.create_new_modifier("exposed", ModifierValue.Type.PERCENT_BASED)
 		exposed_modifier_value.percent_value = MODIFIER
 		dmg_taken_modifier.add_new_value(exposed_modifier_value)
 

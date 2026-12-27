@@ -37,7 +37,7 @@ func _ready() -> void:
 		if auto_get_scale:
 			shard_scale = (sprite.unwrap().get_parent() as Node2D).unwrap().scale # 要求sprite的父节点上为主要scale
 		var _rect = sprite.unwrap().get_rect()
-		var points: Array = []
+		var points: Array[Vector2] = []
 		#add outer frame points
 		points.append(_rect.position)
 		points.append(_rect.position + Vector2(_rect.size.x, 0))

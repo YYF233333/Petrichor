@@ -7,8 +7,12 @@ extends Control
 @onready var animation_player: AnimationPlayer = $AnimationPlayer
 
 
-async func set_relic(new_relic: Relic) -> void:
+func set_relic(new_relic: Relic) -> void:
 	relic = new_relic
+	_show_relic().detach()
+
+
+async func _show_relic() -> void:
 	if not is_node_ready():
 		await ready
 

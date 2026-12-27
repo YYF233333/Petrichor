@@ -28,11 +28,14 @@ pub func update(run_stats: RunStats) -> void:
 		buy_button.disabled = true
 
 
-async func set_card(new_card: Card) -> void:
+func set_card(new_card: Card) -> void:
 	card = new_card
+	_show_card().detach()
+
+
+async func _show_card() -> void:
 	if not is_node_ready():
 		await ready
-
 
 	for card_menu_ui: CardMenuUI in card_container.get_children():
 		card_menu_ui.queue_free()

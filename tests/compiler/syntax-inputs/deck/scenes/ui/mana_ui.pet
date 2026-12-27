@@ -6,12 +6,16 @@ extends Panel
 @onready var mana_label: Label = $ManaLabel
 
 
-async func _set_char_stats(value: CharacterStats) -> void:
+func _set_char_stats(value: CharacterStats) -> void:
 	char_stats = value
 
 	if not char_stats.stats_changed.is_connected(_on_stats_changed):
 		char_stats.stats_changed.connect(_on_stats_changed)
 
+	_show_mana().detach()
+
+
+async func _show_mana() -> void:
 	if not is_node_ready():
 		await ready
 
