@@ -115,6 +115,7 @@ mutual
 /-- How `s` becomes a `t`. Where a part does not, the error stands at that part, and each has
 its own. -/
 def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
+  | .val _ (.task _) _, .task (.record [] []) => return .val (.row Builtin.sameAs)
   | .val n s o, t => do
     if s = .void then .refuse .noValue (w.at_ n)
     match ← convert { origin := o, at_ := w.at_ n, Δ := w.Δ, is := s.ty, wants := t } s.ty t with

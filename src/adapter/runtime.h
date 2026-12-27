@@ -243,6 +243,7 @@ private:
 		size_t index = 0;
 		bool queued = false;
 		bool raw = false;
+		const exec::TypeRecord *payload = nullptr;
 		explicit Wait(const TaskRef &p_task) : task(p_task), source(0), binding(0), ticket(0) {}
 		void disconnect() const;
 		void published(const TaskRef &p_target);

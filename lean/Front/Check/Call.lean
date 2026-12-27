@@ -293,6 +293,8 @@ where
       let u ← Written.put c.site.piece base t []
       cap_2_7_2_1 c.Δ ⟨c.site.piece, (on.elim (.name base) .node)⟩ u .toVariant
       ofEntries c n (.name base) [.plain [.variant] _ (Builtin.of1 (Library.value_decode u) (.arg 0))] none args.length
+    else if t matches .task && [Front.Word.of, Front.Word.all, Front.Word.any].contains x then
+      return { target := .observe x, params := [.void], least := 1, result := .void, waits := true }
     else ofEntries c n (.name base) (Builtin.statics t x {}) none args.length
   /-- With one argument its type says what that means (§3.1.2). The others are the engine's own. -/
   bare (b : Builtin) (given : Nat) : Judge St Callee := do
@@ -479,6 +481,22 @@ def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : C
       choice c n k.spot es of ss
   return ⟨ss, t, use⟩
 
+def observation (c : Cx) (n : UInt32) (x : NameId) (args : List Given) : Judge St Chosen := do
+  let [a] := args | .stop (.syntax n)
+  let s ← Step.shape a.node
+  let arg ← match s with
+    | .array .. => pure none
+    | _ => some <$> (do return (← decide c.where_ s none).type)
+  let result ← match x, arg with
+    | Front.Word.of, some (.signal names ps) => Judge.walk fun v => .ok (some (v.hier.awaited names ps))
+    | _, _ => pure none
+  let names := match result with | some (.record ns _) => ns | _ => []
+  let [entry] := Builtin.ofTasks x { argument := arg.map TyN.ty, names }
+    | .refuse (.mismatch (arg.map TyN.ty |>.getD .void) (.builtin .bareSignal)) (c.at_ a.node)
+  let some form := entry.form [] 1 | .stop (.syntax n)
+  let ⟨t, use⟩ ← Operator.whole c n [s] { wants := _, gives := _, form } (result.map .task)
+  return ⟨[s], t, use⟩
+
 /-- Record the operation and the result once the arguments are known. `Some`, `Ok` and `Err` can wait
 for a target type. Where the callee has settled the signature, an error in an argument leaves the result known. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
@@ -492,6 +510,9 @@ def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step
           | .ok => .ok n e
           | .err => .err n e)
       | .bind => Bind.step c n (on.getD n :: args.map (·.node))
+      | .observe x =>
+        (Step.chooses n 0 (observation c n x args)).seq <|
+          .typed n (do return (← look (.chosen n 0)).type)
       | .oneOf es receiver =>
         (Step.chooses n 0 (chosen c n on args k es receiver)).seq <|
           .typed n (if k.waits then return (← look (.chosen n 0)).type else pure k.result)

@@ -1,4 +1,5 @@
 #include "adapter/runtime.h"
+#include "adapter/signal.h"
 #include "library/hold.h"
 #include "library/item.h"
 
@@ -21,6 +22,7 @@ struct TaskSite {
 	TaskRecord::Kind kind;
 	const TypeRecord &ctx;
 	const TypeRecord &result;
+	const TypeRecord *payload;
 	std::string name;
 };
 
@@ -40,16 +42,26 @@ bool Runtime::bind_task(const exec::Image &p_image, uint32_t p_request, const Ty
 		const auto &t = p_types[0]->text;
 		expected = "request task.settled[" + t + "](Ctx, Task[" + t + "]) borrow [1] { started(Task[Settled[" + t + "]]) failed(Fault) fault }";
 		kind = TaskRecord::SETTLED;
-	} else if (name == "task.of" && p_types.size() == 1) {
-		const auto &t = p_types[0]->text;
-		expected = "request task.of[" + t + "](Ctx, Signal[" + t + "]) borrow [1] yields { started(Task[" + t + "]) failed(Fault) fault }";
+	} else if (name == "task.of" && p_types.size() <= 2) {
+		if (p_types.empty()) {
+			expected = "request task.of(Ctx, Signal) borrow [1] yields { started(Task[Variant]) failed(Fault) fault }";
+		} else {
+			const auto &p = p_types.front()->text;
+			const auto &t = p_types.back()->text;
+			if (p_types.size() == 2 && signal_parameters(*p_types[0]) != signal_parameters(*p_types[1])) {
+				r_error = "the result does not have the fields of the signal";
+				return false;
+			}
+			expected = "request task.of[" + p + (p_types.size() == 2 ? ", " + t : "") + "](Ctx, Signal[" + p + "]) borrow [1] yields { started(Task[" + t + "]) failed(Fault) fault }";
+		}
 		kind = TaskRecord::SIGNAL;
 	} else if (name == "task.delay") {
 		expected = "request task.delay(Ctx, float) yields { started(Task[()]) failed(Fault) fault }";
 		kind = TaskRecord::TIMER;
 	} else if (name == "task.any" || name == "task.all") {
 		kind = name == "task.any" ? TaskRecord::ANY : TaskRecord::ALL;
-		expected = "request " + name + "(Ctx, Array[Task]) borrow [1] { started(Task[" + (kind == TaskRecord::ANY ? "int" : "()") + "]) failed(Fault) fault }";
+		const std::string type = p_types.empty() ? "" : "[" + p_types[0]->text + "]";
+		expected = "request " + name + type + "(Ctx, Array[Task" + type + "]) borrow [1] { started(Task[" + (kind == TaskRecord::ANY ? "int" : "()") + "]) failed(Fault) fault }";
 	} else {
 		r_error = "the run time has no " + p_image.request_text(p_request);
 		return false;
@@ -63,7 +75,7 @@ bool Runtime::bind_task(const exec::Image &p_image, uint32_t p_request, const Ty
 		r_error = "the result of " + name + " has no layout";
 		return false;
 	}
-	auto site = std::make_shared<TaskSite>(TaskSite{ kind, p_image.record(row.params.front()), *result, name });
+	auto site = std::make_shared<TaskSite>(TaskSite{ kind, p_image.record(row.params.front()), *result, p_types.empty() ? nullptr : p_types[0], name });
 	p_image.keep(site);
 	r_fn = { &Runtime::builtin, site.get() };
 	return true;
@@ -78,8 +90,9 @@ uint32_t Runtime::builtin(exec::Thread &, void *p_context, const Slot *p_args, S
 	p_args += site.ctx.width;
 	auto &runtime = get();
 	if (site.kind == TaskRecord::SIGNAL) {
-		const auto &source = library::lent<library::TypedSignal>(p_args);
-		if (!runtime.open_wait(task.get(), source, &site.result)) {
+		const auto source = site.payload ? library::lent<library::TypedSignal>(p_args)
+										 : library::TypedSignal{ uint64_t(library::lent<Signal>(p_args).get_object_id()), 0, library::lent<Signal>(p_args).get_name() };
+		if (!runtime.open_wait(task.get(), source, site.payload, !site.payload)) {
 			return failed(r_payload, "SignalSourceGone");
 		}
 	} else if (site.kind == TaskRecord::TIMER) {
