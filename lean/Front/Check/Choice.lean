@@ -74,6 +74,11 @@ def compare (Δ : Env) (s : Shape) (a b : Ty) : Judge St Better := do
     | .array _ es => match (Literal.item a.unnamed).map TyN.ty, (Literal.item b.unnamed).map TyN.ty with
       | some a, some b => compareAll Δ es a b
       | _, _ => pure .same
+    | .dict _ ks vs =>
+      match Literal.key a.unnamed, Literal.key b.unnamed, Literal.entry a.unnamed, Literal.entry b.unnamed with
+      | some ak, some bk, some av, some bv => do
+        return (← compareAll Δ ks ak.ty bk.ty).and (← compareAll Δ vs av.ty bv.ty)
+      | _, _, _, _ => pure .same
     | .cond _ x y => do return (← compare Δ x a b).and (← compare Δ y a b)
     | _ => pure .same
   let types ← if ← standsFor Δ a b then pure .first else if ← standsFor Δ b a then pure .second else pure .same

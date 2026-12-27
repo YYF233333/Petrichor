@@ -11,6 +11,10 @@ func _ready() -> void:
 	print(items, " ", table["score"])
 	print(Array([]), " ", Dictionary({}).size(), " ", INITIAL)
 
+	var quoted := Dictionary({"a": 1})
+	var named := Dictionary({a = 2})
+	print(quoted["a"], " ", named["a"], " ", quoted.get_typed_value_builtin() == TYPE_INT, " ", named.get_typed_key_builtin() == TYPE_STRING)
+
 	var packed := PackedInt32Array([1, 2])
 	var copy := Array(packed)
 	copy.append(3)
