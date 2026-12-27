@@ -1,6 +1,7 @@
 module
 
 public import Front.Out
+public import Front.Signature
 public import Front.Check.Chosen
 public import Front.Check.Program.Slot
 
@@ -90,12 +91,12 @@ inductive Receiver where
 /-- What a call goes to. -/
 inductive Target where
   /-- A static function selected by the named class, or by the receiver when `chosen`. -/
-  | static (owner d : DeclId) (chosen : Bool)
+  | static (owner : DeclId) (fn : Front.FuncUse) (chosen : Bool)
   /-- A direct call through `super`. -/
-  | direct (owner d : DeclId)
+  | direct (owner : DeclId) (fn : Front.FuncUse)
   /-- Dispatch on the receiver of a method declared by a class or interface. -/
-  | method (owner d : DeclId)
-  | structMethod (d : DeclId) (static : Bool)
+  | method (owner : DeclId) (fn : Front.FuncUse)
+  | structMethod (fn : Front.FuncUse) (static : Bool)
   | create (cls : DeclId)
   /-- A struct, or the case of an enum with this name, is made of these fields. -/
   | build (fields : List DeclId) (tag : Option NameId)
@@ -202,6 +203,7 @@ inductive Source : View → Type where
       (read : Form [.cls (.engine Front.Word.Node) []] t.ty) : Source t
   /-- The name stands for a function or a type, and that is taken for a value (`Read.asValue`). -/
   | itself {t : View} : Source t
+  | function {t : View} (fn : Front.FuncUse) : Source t
 
 /-- What the read of a name finds, before tests have shown more of it. -/
 structure Found where

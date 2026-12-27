@@ -178,7 +178,7 @@ def exp : Exp → M Unit
   | .function _ none .. => pure ()
   | .function _ (some on) .. | .signal _ on .. => recv on
   | .op _ o es => do exps es; if o.method || formRuns o.form then ran
-  | .call _ to es _ => do target to; exps es; ran
+  | .call _ to es => do target to; exps es; ran
   | .new _ _ es xs _ => do exps es; givens xs; ran
   | .pick c a b _ => do exp c; either (exp a) (exp b)
   | .shown _ e => exp e
@@ -190,7 +190,7 @@ def recv : Recv → M Unit
 
 def target : Target → M Unit
   | .dispatch on .. | .chosen on .. | .structMethod _ (some on) => recv on
-  | .super .. | .static .. | .initial _ | .structMethod _ none => pure ()
+  | .super .. | .static .. | .initial .. | .structMethod _ none => pure ()
 
 /-- What stands before the value that `x` holds. -/
 def cell : Cell → M Unit
@@ -302,7 +302,7 @@ def firsts (ms : List Member) : M Unit := ms.forM fun m => do
 def init (c : Class) : M Unit := do
   let some d := c.initializer | return
   let some f := c.funcs.find? (·.decl == d) | return
-  for i in [f.least:f.params.length] do
+  for i in [f.req.length:f.params.length] do
     either (body bodies ⟨d, .default i⟩) (pure ())
   body bodies ⟨d, .func⟩
 

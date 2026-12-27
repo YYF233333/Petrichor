@@ -1,0 +1,181 @@
+module
+
+public import Front.Build.Emit.Rows
+
+public section
+
+namespace Front.Build.Emit
+open Front.Check.Program
+open Types
+
+/-! ## Entries and slots -/
+
+inductive Via where
+  | call (fn : FuncUse)
+  | get (field : DeclId)
+  | set (field : DeclId)
+
+def Via.decl : Via → DeclId
+  | .call f => f.decl
+  | .get d | .set d => d
+
+def Via.of (name : String) : Via → SlotName
+  | .call _ => .call name
+  | .get _ => .get name
+  | .set _ => .set name
+
+/-- What a call or the host enters, by the declaration that it is for. -/
+inductive Callee where
+  | closure (head : ClosureHead)
+  /-- The function `d` itself, `C.func.m`. A static one has no receiver. -/
+  | func (fn : FuncUse)
+  /-- The initial value of the variable `d`. -/
+  | init (d : DeclId)
+  /-- What reads the variable `d`, or writes it, where an accessor does that (§2.2 point 4). No class below declares the variable
+  again, so it has no slot. That of `get = g` only calls `g`, by the slot which that has. -/
+  | getter (d : DeclId)
+  | setter (d : DeclId)
+  /-- Gives the variables that the class itself declares their first values, and those of its `@onready` ones. -/
+  | fields (c : DeclId)
+  | readyFields (c : DeclId)
+  /-- Its signature tells the host which arguments it may give the nearest `_init`, including which it may leave
+  out (§5.1.2 point 2). -/
+  | attach (c : DeclId)
+  /-- Gives all `@onready` variables of an object of the class their first values. The host enters it once (§5.1.1 point 2). -/
+  | ready (c : DeclId)
+  /-- Makes an object of the class. It takes what the nearest `_init` does. -/
+  | new (c : DeclId)
+  /-- Gives the static variables that the class itself declares their first values, and runs its `_static_init`. The host
+  enters it once, behind that of the class above (§5.2.2 point 1). -/
+  | start (c : DeclId)
+  /-- What each class below the one that declares `d` has for it. -/
+  | slot (via : Via)
+  /-- What the class `c` puts into the slot of `d`, where the function that does it has another signature. -/
+  | impl (c : DeclId) (via : Via)
+  | host (via : Via)
+
+/-- The declaration whose file has it. -/
+def Callee.home : Callee → DeclId
+  | .closure h => h.cls
+  | .func f => f.decl
+  | .slot via | .host via => via.decl
+  | .init d | .getter d | .setter d | .fields d | .readyFields d | .attach d | .ready d | .new d | .start d | .impl d _ => d
+
+/-- It takes an object of the class behind the context. A slot does so for a static function too, which it chooses by it. -/
+def Callee.onObject : Callee → M Bool
+  | .func f => return !(← itemFor f.decl).static
+  | .init d | .getter d | .setter d => return !(← itemFor d).static
+  | .new _ | .start _ | .closure _ => return false
+  | _ => return true
+
+def declared (d : DeclId) : M FuncUse := do
+  let .func f ← itemFor d | stop "a call does not name a checked function"
+  return f.declared
+
+/-- `Aj` holds the first `j` arguments. Only a function with defaults needs the sum (§8.2.1). -/
+def argsOf (s : FuncSig) : M (Option CoreK.TyId) := do
+  if s.opt.isEmpty then return none
+  let ts ← s.params.mapM coreType
+  let arms := ((List.range (ts.length + 1)).drop s.req.length).map fun j => (s!"A{j}", ((ts.take j).map ("", ·)).toArray)
+  let t ← type (.sum arms.toArray .value)
+  if (← get).sigma.owns t then letsGo t
+  return some t
+
+def inputsOf (fn : FuncUse) : M (List CoreK.TyId) := do
+  unless fn.typeArgs.isEmpty do stop "a script entry with type arguments is not supported yet"
+  match ← argsOf fn.sig with
+  | some t => return [t]
+  | none => fn.sig.params.mapM coreType
+
+def passes : Via → M (List CoreK.TyId × List CoreK.TyId)
+  | .call f => do return (← inputsOf f, ← coreResult f.sig.gives)
+  | .get d => do return ([], [← coreType (← fieldType d)])
+  | .set d => do return ([← coreType (← fieldType d)], [])
+
+inductive EntryRole where
+  | call (layer : Bool)
+  | host
+
+def entryOf (c : DeclId) (what : Of) (self : Bool) (role : EntryRole) (params outputs : List CoreK.TyId) : M CoreK.Contract := do
+  let delta := match role with | .call layer => some layer | .host => none
+  declare "Task"
+  let ctx ← CoreK.internContext type
+  let self ← if self then pure [← receiverOf c] else pure []
+  return {
+    name := ← symbolOf c what, typeParams := #[], outputs := outputs.toArray, ctxs := [.sync]
+    inputs := (ctx :: self ++ params).toArray
+    final := delta.isNone, delta, version := none, exits := #[{ kind := .ok }, { kind := .fault }] }
+
+/-- Both ways of building an object pass the same arguments to its constructor. -/
+private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
+  let some d := (← classFor c).initializer | return []
+  inputsOf (← declared d)
+
+def Callee.contract : Callee → M CoreK.Contract
+  | .closure h => do
+    let .func false ps [] none r := h.type.ty | stop "the closure needs a fixed synchronous signature"
+    let kept ← h.captures.mapM fun cap => do
+      let t ← coreType cap.type
+      if (← get).sigma.owns t then type (.borrow t) else pure t
+    entryOf h.cls h.name false (.call (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
+  | c@(.func f) => do
+    let params ← inputsOf f
+    let outputs ← coreResult f.sig.ret
+    entryOf (← ownerOf f.decl) (.code (.func (← nameOf f.decl))) (← c.onObject) (.call true) params outputs
+  | .init d => do
+    entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (.call true) [] [← coreType (← fieldType d)]
+  | c@(.getter d) => do
+    let (params, outputs) ← passes (.get d)
+    entryOf (← ownerOf d) (.code (.get (← nameOf d))) (← c.onObject) (.call ((← fieldFor d).getter == some .code)) params outputs
+  | c@(.setter d) => do
+    let (params, outputs) ← passes (.set d)
+    entryOf (← ownerOf d) (.code (.set (← nameOf d))) (← c.onObject) (.call ((← fieldFor d).setter == some .code)) params outputs
+  | .fields c => entryOf c .fields true (.call false) [] []
+  | .readyFields c => entryOf c .readyFields true (.call false) [] []
+  | .attach c => do entryOf c .attach true .host (← constructorParams c) []
+  | .ready c => entryOf c .ready true .host [] []
+  | .new c => do entryOf c .new false (.call false) (← constructorParams c) [← referTo c]
+  | .start c => entryOf c .start false .host [] []
+  | .slot via => slotContract via
+  | .impl c via => do
+    let d := via.decl
+    let g ← slotContract via
+    let what := Of.impl (← typeName (← ownerOf d)) (via.of (← nameOf d))
+    return { g with name := ← symbolOf c what, inputs := g.inputs.setIfInBounds 1 (← receiverOf c), slot := false, pres := [], delta := some false }
+  | .host via => do
+    let d := via.decl
+    let (params, outputs) ← passes via
+    let outputs ← match ← itemFor d with
+      | .func { hostResult := some op, .. } => coreResult op.gives
+      | _ => pure outputs
+    entryOf (← ownerOf d) (.host (via.of (← nameOf d))) true .host params outputs
+where
+  /-- The binding of the receiver has to hold (§8.2.2). A static function is chosen by an object as a method is, and then has
+  nothing to do with it (§2.6.3): the entry in the slot sets its class up and calls it. That call counts the layer, as it
+  comes behind the class. To read or write a property is no call by itself (§4.1.3 point 2). -/
+  slotContract (via : Via) : M CoreK.Contract := do
+    let d := via.decl
+    let layer := via matches .call _ && !(← itemFor d).static
+    let some line := (← read).library.contracts.find? (·.name == "script.C.self.m") | stop "the library has no slot"
+    let c ← ownerOf d
+    let (params, outputs) ← passes via
+    let pres ← line.pres.mapM (copyPre (← namesOf c))
+    return { ← entryOf c (.slot (via.of (← nameOf d))) true (.call layer) params outputs with slot := true, pres }
+
+/-- The contract of `c`, and its number. -/
+def contractOf (c : Callee) : M (UInt32 × CoreK.Contract) := do
+  let k ← c.contract
+  discard <| claim k.name (← unitOf c.home)
+  return (← addContract k, k)
+
+def makeFunction (kind : String) (entry : CoreK.Contract) (t : Ty) : M UInt32 := do
+  let f ← coreType t
+  let some r := (← get).sigma.functionRequest s!"func.{kind}.{entry.name}" entry f
+    | stop s!"the function type does not match {entry.name}"
+  addRequest r
+
+/-- The call of `c`. Where that is no slot, the entry takes the place of its contract once all entries stand together
+(`CoreE.linkDirect`). -/
+def called (c : Callee) : M CoreE.Op := return .via (← contractOf c).1
+
+end Front.Build.Emit

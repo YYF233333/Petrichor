@@ -23,7 +23,7 @@ def exp : Exp → Requests
   | .read _ x _ => cell x
   | .function _ (some on) .. | .signal _ on .. => recv on
   | .closure _ _ es => exprs es
-  | .call _ to es _ => target to ++ exprs es
+  | .call _ to es => target to ++ exprs es
   | .new _ _ es xs _ => exprs es ++ given xs
   | .pick c a b _ => exp c ++ exp a ++ exp b
   | .shown _ e => exp e
@@ -39,7 +39,7 @@ def cell : Cell → Requests
 
 def target : Target → Requests
   | .dispatch on .. | .chosen on .. | .structMethod _ (some on) => recv on
-  | .static .. | .super .. | .structMethod _ none | .initial _ => []
+  | .static .. | .super .. | .structMethod _ none | .initial .. => []
 
 def exprs : List Exp → Requests
   | [] => []

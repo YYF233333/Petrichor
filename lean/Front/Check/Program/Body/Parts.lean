@@ -176,7 +176,7 @@ def Exp.holds : Exp → Bool
   | .function _ none .. => true
   | .function _ (some on) .. | .signal _ on .. => Recv.holds on
   | .op _ o es => es.map Exp.type == o.wants && holdsAll es
-  | .call _ to es _ => Target.holds to && holdsAll es
+  | .call _ to es => Target.holds to && holdsAll es
   | .new _ _ es xs _ => holdsAll es && holdsGiven xs
   | .pick c a b t => c.type == .builtin .bool && a.type == t && b.type == t && Exp.holds c && Exp.holds a && Exp.holds b
   | .shown t e => layers (e.type.peel.1 - t.peel.1) t == e.type && Exp.holds e
@@ -189,7 +189,7 @@ def Recv.holds : Recv → Bool
 def Target.holds : Target → Bool
   | .dispatch on .. | .chosen on .. => Recv.holds on
   | .structMethod _ (some (.on e)) => (e.type matches .struct_ ..) && Exp.holds e
-  | .super .. | .static .. | .initial _ | .structMethod _ _ => true
+  | .super .. | .static .. | .initial .. | .structMethod _ _ => true
 
 def Cell.holds : Cell → Bool
   | .of on _ => Recv.holds on

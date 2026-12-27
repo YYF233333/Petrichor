@@ -145,23 +145,20 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
 
 /-! ## A function as a value (§3.3 point 3) -/
 
-/-- The function `d` of a script, at the arguments `args` for the scopes around it. -/
+def scriptSignature (d : DeclId) (e : Front.Decl) (args : List View) : Judge St Front.SigView := do
+  let (ps, least, rest) ← takes d args e.params 0
+  return { async := e.async, req := ps.take least, opt := ps.drop least, rest, ret := ← typeAt d .result args }
+
 def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St Found := do
   if e.async then Check.unwritten "tasks" (c.at_ n)
   if !args.isEmpty || !e.typeParams.isEmpty then Check.unwritten "calls" (c.at_ n)
-  let (params, least, rest) ← takes d args e.params 0
-  let result ← typeAt d .result args
+  let s ← scriptSignature d e args
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
-  let (req, opt) := (params.take least, params.drop least)
-  let type := View.mkFunc false req opt rest result
   if e.static then
-    -- Who calls the value does not know the class, which has to be initialized first (§5.2.1).
     if !(o.kind matches .struct_) then if !(← around c.site.decl).contains p then Check.unwritten "classes" (c.at_ n)
-    return { type }
-  match o.kind with
-  | .struct_ => Check.unwritten "functions" (c.at_ n)
-  | _ => return { type }
+  else if o.kind == .struct_ then Check.unwritten "functions" (c.at_ n)
+  return { type := s.view, source := .function ⟨d, args.map TyN.ty, s.sig⟩ }
 
 /-! ## The name of an enum
 

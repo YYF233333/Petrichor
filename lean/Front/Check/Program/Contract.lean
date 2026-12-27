@@ -2,6 +2,7 @@ module
 
 public import Front.Check.Program.Slot
 public import Front.SourcePlace
+public import Front.Signature
 public import Front.Values
 public import Front.Naming
 
@@ -57,22 +58,21 @@ inductive Recv where
   evaluated before the rest of the step and held to its end. -/
   | on (e : Exp)
 
-/-- What a call goes to. `d` is the function that the call sees, whose signature the arguments and the result have, and
-`owner` the class or interface that declares it. -/
+/-- The receiver and dispatch of a selected function. -/
 inductive Target where
   /-- The nearest implementation from the class on that the object really is of: `x.m()`, `self.m()` and `m()`. -/
-  | dispatch (on : Recv) (owner d : DeclId)
-  /-- `d` itself, on `self` and the binding of this code: `super.m()`. -/
-  | super (owner d : DeclId)
-  /-- The static function `d` itself, once its class has been set up: `C.m()`, and `super.m()`. -/
-  | static (owner d : DeclId)
+  | dispatch (on : Recv) (owner : DeclId) (fn : FuncUse)
+  /-- The function itself, on `self` and the binding of this code: `super.m()`. -/
+  | super (owner : DeclId) (fn : FuncUse)
+  /-- The static function itself, once its class has been set up: `C.m()`, and `super.m()`. -/
+  | static (owner : DeclId) (fn : FuncUse)
   /-- The expression for an omitted field. It sees no receiver and counts one layer (§4.1.3). -/
-  | initial (d : DeclId)
-  | structMethod (d : DeclId) (on : Option Recv)
+  | initial (d : DeclId) (type : Ty)
+  | structMethod (fn : FuncUse) (on : Option Recv)
   /-- The nearest static function from the class on that the object really is of, which is found by its binding, behind the
   arguments: `x.m()`, and `m()` in the code of an object. Then the class that declares it is set up. It gets no object
   (§2.6.3 point 2). -/
-  | chosen (on : Recv) (owner d : DeclId)
+  | chosen (on : Recv) (owner : DeclId) (fn : FuncUse)
 
 /-- What holds a value. -/
 inductive Cell where
@@ -93,14 +93,14 @@ inductive Exp where
   | self (at_ : Out.Place) (type : Ty)
   | read (at_ : Out.Place) (from_ : Cell) (type : Ty)
   /-- A static function can have a receiver too (§2.6.3 point 2). -/
-  | function (at_ : Out.Place) (on : Option Recv) (owner d : DeclId) (type : Ty)
+  | function (at_ : Out.Place) (on : Option Recv) (owner : DeclId) (fn : FuncUse)
   | signal (at_ : Out.Place) (on : Recv) (owner : DeclId) (name : String) (type : Ty)
   | closure (at_ : Out.Place) (head : ClosureHead) (values : List Exp)
   /-- `args` have the types `op.wants`. -/
   | op (at_ : Out.Place) (op : Op) (args : List Exp)
   /-- `args` are those that the source gives, as the types of the parameters that the call sees. One that is left out is not
   among them, and `None` that is written is: whoever is called has the defaults (§4.1.1 point 1). -/
-  | call (at_ : Out.Place) (to : Target) (args : List Exp) (type : Ty)
+  | call (at_ : Out.Place) (to : Target) (args : List Exp)
   /-- `C.new(args, x = e)`: first `args` and `sets` are evaluated, then the object is made and gets what `sets` say
   (§5.1.2 point 2). `args` are for the nearest `_init` above `cls`, as those of a call. -/
   | new (at_ : Out.Place) (cls : DeclId) (args : List Exp) (sets : List Given) (type : Ty)
@@ -118,8 +118,14 @@ inductive Given where
 
 end
 
+def Target.result : Target → Ty
+  | .dispatch _ _ f | .super _ f | .static _ f | .structMethod f _ | .chosen _ _ f => f.sig.gives
+  | .initial _ t => t
+
 def Exp.type : Exp → Ty
-  | .const t _ | .var _ t | .self _ t | .read _ _ t | .function _ _ _ _ t | .call _ _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
+  | .const t _ | .var _ t | .self _ t | .read _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
+  | .function _ _ _ f => f.sig.ty
+  | .call _ target _ => target.result
   | .closure _ h _ => h.type.ty
   | .signal _ _ _ _ t => t
   | .op _ o _ => o.gives
@@ -312,19 +318,6 @@ structure Member where
 def Member.slot (m : Member) (owner : DeclId) : Slot :=
   .member (.outside owner m.decl m.getter m.setter)
 
-/-- What a call passes, and what it gets. -/
-structure Sig where
-  /-- Of the parameters in their order, without the variadic tail. -/
-  params : List Ty
-  /-- A call gives so many of them at least. The grammar has those that can be left out behind the others. -/
-  least  : Nat
-  /-- Of one argument in the variadic tail. -/
-  rest   : Option Ty
-  /-- Of an `async` function, what it completes with. -/
-  result : Ty
-  async  : Bool
-  deriving DecidableEq
-
 inductive FuncKind where
   | method
   | static
@@ -334,7 +327,7 @@ inductive FuncKind where
   deriving DecidableEq
 
 /-- A function of a class, or a method that an interface asks for. -/
-structure Func extends Sig where
+structure Func extends FuncSig where
   decl : DeclId
   name : String
   kind : FuncKind
@@ -346,6 +339,8 @@ structure Func extends Sig where
   hosted : Bool
   /-- How a result goes to the host where its signature needs a wrapper. -/
   hostResult : Option Op := none
+
+def Func.declared (f : Func) : FuncUse := ⟨f.decl, [], f.toFuncSig⟩
 
 /-- The host calls that of each class by itself, and not only the nearest one (§6.3.2 point 3). -/
 def Func.layered (f : Func) : Bool := f.kind == .method && f.name == "_notification"

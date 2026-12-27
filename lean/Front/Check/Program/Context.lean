@@ -33,7 +33,7 @@ declaration order. Only the uses of these values in `make` are reordered (§5.1.
 def construct (at_ : Out.Place) (type : Ty) (tag : String) (fields : List (DeclId × Ty))
     («given» : List (DeclId × Exp)) : Option Exp := do
   let defaults := fields.filterMap fun (d, t) =>
-    if given.any (·.1 == d) then none else some (d, Exp.call at_ (.initial d) [] t)
+    if given.any (·.1 == d) then none else some (d, Exp.call at_ (.initial d t) [])
   let ordered := given ++ defaults
   let args := ordered.map (·.2)
   let Γ := args.map Exp.type

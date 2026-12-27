@@ -155,9 +155,8 @@ def numbered? (v : DeclView) (d : DeclId) : Option Numbered := do
 def signatureOf (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Func := do
   let some s := v.sigView? d |
     .error (.item (((e.parts.map (Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d .result)))
-  let s := s.sig
   return {
-    params := s.req ++ s.opt, least := s.req.length, rest := s.rest, result := s.ret, async := s.async
+    toFuncSig := s.sig
     decl := d, name := v.text n, kind := if e.static then .static else .method, body := e.body, hosted := false }
 
 def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × DataType)) := do
@@ -203,7 +202,7 @@ def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (above : List DeclId) (d
   let kind : FuncKind := if e.isInit then .init else if e.isStaticInit then .staticInit else f.kind
   let begins := (overridden v c n).isSome && !above.any fun b => !(v.fact (.named b n)).isEmpty
   let hosted := !isIface && kind == .method && if f.layered then e.body else isMarked v e "reflect" || begins
-  let hostResult : Option Op := if hosted then (Check.asCallable f.result).map fun ⟨_, how⟩ => { form := how.unary } else none
+  let hostResult : Option Op := if hosted then (Check.asCallable f.ret).map fun ⟨_, how⟩ => { form := how.unary } else none
   return { f with kind, hosted, hostResult }
 
 /-- The class or interface `m` of the file `path`, whose declarations are `made` and whose groups of exports `headings`, but for
@@ -257,13 +256,13 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
 def fillOf (v : DeclView) (cs : Classes) (c : Class) (g : Func) : Option (Except Reason Fill) := do
   let (_, f) ← cs.nearest? c g.name
   if !f.body then none
-  if f.toSig = g.toSig then return .ok { asked := g.decl, runs := f.decl, adapt := none }
+  if f.toFuncSig = g.toFuncSig then return .ok { asked := g.decl, runs := f.decl, adapt := none }
   let at_ := declPlace v c.decl
   return do
     let params ← g.params.zipIdx.mapM fun (s, i) => match f.params[i]? <|> f.rest with
       | some t => turned v at_ s t
       | none => .error (.internal at_)
-    return { asked := g.decl, runs := f.decl, adapt := some { params, result := ← turned v at_ f.result g.result } }
+    return { asked := g.decl, runs := f.decl, adapt := some { params, result := ← turned v at_ f.ret g.ret } }
 
 /-- Whether an interface of `c` asks for a method that its engine class has and no script. Nothing here can say what is in that
 slot. -/

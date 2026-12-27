@@ -1,6 +1,7 @@
 module
 
 public import Front.Build.Emit.Value
+public import Front.Build.Emit.Calls
 
 public section
 
@@ -97,7 +98,7 @@ def fetch (at_ : Scope) (on : Val) (x : Slot) (t : Ty) (is : Option Ty := none) 
     return { steps, code := ← boundOn owner on (← enter at_ (.getter d) [on]) }
   | .asked owner d =>
     let (on, steps) ← received at_ owner on
-    return { steps, code := ← enter at_ (.slot d .get) [on] }
+    return { steps, code := ← enter at_ (.slot (.get d)) [on] }
   | .prop p => propertyOf at_ on p is
 
 /-- `x` of the object `on` gets the value `v`, a `t`. The old one goes then. `is` as for `fetch`. -/
@@ -113,26 +114,21 @@ def store (at_ : Scope) (on : Val) (x : Slot) (t : Ty) (v : Val) (is : Option Ty
     return .scope "s" (view (← boundOn owner on (← enter at_ (.setter d) [on, ← owned t v])))
   | .asked owner d =>
     let (on, view) ← received at_ owner on
-    return .scope "s" (view (← enter at_ (.slot d .set) [on, ← owned t v]))
+    return .scope "s" (view (← enter at_ (.slot (.set d)) [on, ← owned t v]))
   | .prop p =>
     let some put := p.setter (Γ := [.cls (.engine p.owner) [], t]) (.arg 0) (.arg 1) | noAccessor p
     let set ← native at_ p.owner on is fun on => form at_.ctx put [on, v]
     return .scope "s" (set.steps set.code)
 
-/-- The values `xs` for the parameters of `d`, as its entry takes them. Those that a call can leave out go together, with how
-many there are (§8.2.1 point 3). -/
-def together (d : DeclId) (xs : List CoreE.Expr) : M (List CoreE.Expr) := do
-  match ← argsOf d with
-  | none => return xs
-  | some all => return [.op (.make all s!"A{xs.length}") xs .none]
-
-/-- The arguments `args` of a call that sees the signature of `d`, for its entry, and what comes before the call. The
-parameters go as the call ends, and `args` with the statement (§4.3.1). -/
-def given (d : DeclId) (args : List Val) : M (List CoreE.Expr × Steps) := do
-  let { params, least, .. } ← signature d
-  unless least ≤ args.length && args.length ≤ params.length do stop s!"{← nameOf d} is called with another number of arguments"
+def given (fn : FuncUse) (args : List Val) : M (List CoreE.Expr × Steps) := do
+  let params := fn.sig.params
+  unless fn.sig.req.length ≤ args.length && args.length ≤ params.length do
+    stop s!"{← nameOf fn.decl} is called with another number of arguments"
   let (args, steps) ← toldAll params args
-  return (← together d (← (params.zip args).mapM fun (t, v) => owned t v), steps)
+  let xs ← (params.zip args).mapM fun (t, v) => owned t v
+  match ← argsOf fn.sig with
+  | none => return (xs, steps)
+  | some all => return ([.op (.make all s!"A{xs.length}") xs .none], steps)
 
 /-- Sets the class `c` up if nobody has done so yet (§5.2.1). -/
 def ready (at_ : Scope) (c : DeclId) : M CoreE.Expr :=

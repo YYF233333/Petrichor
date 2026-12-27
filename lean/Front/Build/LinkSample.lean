@@ -231,7 +231,7 @@ def lacking (name : String) (rows : Bool) (p : Program) : Program :=
 `Sub` and has an `m` of its own. `CoreK.check` takes each of these programs. -/
 
 def fn (file path : UInt32) (name : String) (body : Bool := true) : Func :=
-  { params := [], least := 0, rest := none, result := .void, async := false, decl := ⟨file, path⟩, name, kind := .method, body, hosted := false }
+  { req := [], opt := [], rest := none, ret := .void, async := false, decl := ⟨file, path⟩, name, kind := .method, body, hosted := false }
 
 def cls (file : UInt32) (name : String) (base : Option UInt32) (funcs : List Func) (implements : List UInt32 := [])
     (isIface := false) : Class :=

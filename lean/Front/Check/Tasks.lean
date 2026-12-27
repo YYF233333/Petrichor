@@ -141,7 +141,7 @@ argument can be left out. Otherwise each item converts, or is tested, as it is t
 def ofFunction (f : Ty) (n : NameId) (argument : Option Ty) : List Entry :=
   match f with
   | .func async req opt rest r =>
-    let result := if async then .task r else r
+    let result := callResult async r
     match n with
     | Front.Word.call =>
       [{ receiver := fun _ => [f], params := fun _ => req ++ opt ++ rest.toList, rest := rest.isSome

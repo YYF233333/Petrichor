@@ -242,11 +242,11 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let some f ← look (.found n) | return none
   let type := f.type.ty
   let e : Exp ← match f.source with
-    | .itself => do
-      let .decl d _ := t | return none
+    | .itself => return none
+    | .function fn => do
+      let d := fn.decl
       let some defn ← decl? d | lost c n
       let some owner := defn.parent | lost c n
-      if defn.kind != .func then return none
       let on := !defn.static || (b.from_ matches .value _) || ((b.from_ matches .bare) && c.site.self)
       if defn.static then
         -- Only the current class is known to be initialized already (§5.2.1).
@@ -255,7 +255,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
             cls.fills.any fun f => f.asked == d && f.runs != d) then
           noCode "a static function value overridden in a subclass" at_
       let on ← if on then some <$> receiver c b a else pure none
-      pure (.function at_ on owner d type)
+      pure (.function at_ on owner fn)
     | .local_ x => do
       let v := localValue c x type
       if (type == .variant || Builtin.isPacked type) && (← look .locals)[x]?.any (·.kind == .const) then
@@ -461,7 +461,7 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   let args := args.map (·.value)
   let calls (to : Target) : Judge St Worked := do
     let some es := args.mapM Worked.exp? | lost c n
-    value n k.result (.call at_ to es k.result.ty)
+    value n k.result (.call at_ to es)
   let on := a.bind Worked.exp?
   match k.target with
   | .wrap w => match args with
@@ -478,7 +478,7 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   | .structMethod d false => do calls (.structMethod d (some (← receiver c b on)))
   | .structMethod d true => do
     let some es := args.mapM Worked.exp? | lost c n
-    value n k.result (behind on (.call at_ (.structMethod d none) es k.result.ty))
+    value n k.result (behind on (.call at_ (.structMethod d none) es))
   | .create _ | .build .. => lost c n
   | .bind => do
     let some (.bind plan) ← Judge.look (fun s : St => .ok (s.slot n).nested) | lost c n

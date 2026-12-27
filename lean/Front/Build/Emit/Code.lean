@@ -101,17 +101,17 @@ def exp (env : Locals) : Exp → M Val
       let row ← makeFunction kind (← contractOf (.closure h)).2 h.type.ty
       let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, true, v))
       return { steps, code := .op (.ask row) xs (← here) }
-  | .function at_ none _ d t => standing at_ do
-    let row ← makeFunction "static" (← contractOf (.func d)).2 t
+  | .function at_ none _ f => standing at_ do
+    let row ← makeFunction "static" (← contractOf (.func f)).2 f.sig.ty
     return { code := .op (.ask row) [] (← here) }
-  | .function at_ (some on) owner d t => do
+  | .function at_ (some on) owner f => do
     let on ← object env on
     standing at_ do
       let (on, steps) ← received env.toScope owner on
-      if (← itemFor d).static then
-        let row ← makeFunction "static" (← contractOf (.func d)).2 t
+      if (← itemFor f.decl).static then
+        let row ← makeFunction "static" (← contractOf (.func f)).2 f.sig.ty
         return { steps, code := ← boundOn owner on (.op (.ask row) [] (← here)) }
-      let row ← makeFunction "method" (← contractOf (.slot d .call)).2 t
+      let row ← makeFunction "method" (← contractOf (.slot (.call f))).2 f.sig.ty
       return { steps, code := .op (.ask row) [on] (← here) }
   | .signal at_ on owner name t => do
     let found ← object env on
@@ -128,45 +128,45 @@ def exp (env : Locals) : Exp → M Val
         return (← standing at_ (form env.ctx o.form xs)).behind steps
       let (xs, steps) ← toldAll o.wants vs
       return (← standing at_ (form env.ctx o.form (xs.map fun x => { x with lent := true }))).behind steps
-  | .call at_ (.dispatch on owner d) args _ | .call at_ (.chosen on owner d) args _ => do
+  | .call at_ (.dispatch on owner fn) args | .call at_ (.chosen on owner fn) args => do
     let on ← object env on
     let args ← exps env args
     standing at_ do
       let (on, first) ← received env.toScope owner on
-      let (args, steps) ← given d args
-      return { steps := first ++ steps, code := ← enter env.toScope (.slot d .call) (on :: args) }
-  | .call at_ (.super owner d) args _ => do
+      let (args, steps) ← given fn args
+      return { steps := first ++ steps, code := ← enter env.toScope (.slot (.call fn)) (on :: args) }
+  | .call at_ (.super owner fn) args => do
     let args ← exps env args
     standing at_ do
-      let (args, steps) ← given d args
+      let (args, steps) ← given fn args
       let (on, view) ← received env.toScope owner (← env.toScope.object)
       -- What an argument ran can have taken the script off the object.
-      return { steps, code := ← bound env.toScope (view (← enter env.toScope (.func d) (on :: args))) }
-  | .call at_ (.structMethod d on) args _ => do
+      return { steps, code := ← bound env.toScope (view (← enter env.toScope (.func fn) (on :: args))) }
+  | .call at_ (.structMethod fn on) args => do
     let (before, first) ← match on with
       | none => pure ([], ({} : Steps))
       | some on => do
         let v ← object env on
-        let type ← receiverOf (← ownerOf d)
+        let type ← receiverOf (← ownerOf fn.decl)
         let x := if (← get).sigma.isBorrow type then CoreE.Expr.op .borrow [v.code] .none else v.code
         pure ([x], v.steps)
     let args ← exps env args
     standing at_ do
-      let (args, steps) ← given d args
-      return { steps := first ++ steps, code := ← enter env.toScope (.func d) (before ++ args) }
-  | .call at_ (.initial d) _ _ => standing at_ do
+      let (args, steps) ← given fn args
+      return { steps := first ++ steps, code := ← enter env.toScope (.func fn) (before ++ args) }
+  | .call at_ (.initial d _) _ => standing at_ do
     return { code := ← enter env.toScope (.init d) [] }
-  | .call at_ (.static owner d) args _ => do
+  | .call at_ (.static owner fn) args => do
     let args ← exps env args
     standing at_ do
-      let (args, steps) ← given d args
-      return { steps, code := .seq (← ready env.toScope owner) (← enter env.toScope (.func d) args) }
+      let (args, steps) ← given fn args
+      return { steps, code := .seq (← ready env.toScope owner) (← enter env.toScope (.func fn) args) }
   | .new at_ c args sets _ => do
     let args ← exps env args
     let (values, more) ← settings env sets
     standing at_ do
       let (args, steps) ← match (← classFor c).initializer with
-        | some d => given d args
+        | some d => given (← declared d) args
         | none => do
           unless args.isEmpty do stop "a class without \"_init\" is made with arguments"
           pure ([], {})

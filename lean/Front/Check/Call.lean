@@ -52,21 +52,21 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
   if super && !e.body then
     let some name := e.name | .stop (.syntax n)
     .refuse (.noBody name) (c.at_ n)
-  let (params, least, rest) ← Read.takes d args e.params 0
-  let result ← Read.typeAt d .result args
+  let s ← Read.scriptSignature d e args
+  let fn : Front.FuncUse := ⟨d, args.map TyN.ty, s.sig⟩
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
   let target : Target ← match o.kind with
-    | .struct_ => pure (.structMethod d e.static)
-    | .iface => pure (.method p d)
+    | .struct_ => pure (.structMethod fn e.static)
+    | .iface => pure (.method p fn)
     | _ =>
-      if !e.static then pure (if super then .direct p d else .method p d)
+      if !e.static then pure (if super then .direct p fn else .method p fn)
       else do
         let chosen ← match on with
           | none => if super then pure false else c.selectsStatic p
           | some m => do pure !((← look (.thing m)) matches .type _)
-        pure (.static p d chosen)
-  return { target, params, least, rest, result }
+        pure (.static p fn chosen)
+  return { target, params := s.req ++ s.opt, least := s.req.length, rest := s.rest, result := callResult s.async s.ret }
 
 /-- What is made of fields with names, those of the struct or the case `d`. -/
 def ofFields (d : DeclId) (args : List View) (tag : Option NameId) (result : View) : Judge St Callee := do
