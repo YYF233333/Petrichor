@@ -53,7 +53,7 @@ struct Ctx {
 	static Ctx running(TaskRecord &p_task) { return { k::ExecCtx::RUN, exec::Slot(uintptr_t(&p_task)) }; }
 	static Ctx read(const exec::TypeRecord &p_type, const exec::Slot *p_slots);
 	void write(const exec::TypeRecord &p_type, exec::Slot *r_slots) const;
-	bool operator==(const Ctx &p_other) const { return kind == p_other.kind && payload == p_other.payload; }
+	uint64_t id() const;
 };
 
 // A handle points here. Its count is independent of task ownership (§5.3.1).
@@ -61,7 +61,9 @@ struct TaskRecord {
 	std::unique_ptr<exec::Task> task;
 	const std::thread::id thread = std::this_thread::get_id();
 	std::string entry;
-	Ctx owner; // A sync entry or a parent task, until detached to root.
+	const uint64_t id;
+	const Ctx owner;
+	const uint64_t owner_id;
 	uint64_t root = 0;
 	uint64_t receiver = 0;
 	std::vector<const exec::TypeRecord *> outputs; // Runtime::records owns these across image unloads.
@@ -90,9 +92,10 @@ struct TaskRecord {
 	uint64_t ticket = 0;
 	exec::Outcome outcome;
 
+	explicit TaskRecord(Ctx p_owner);
 	~TaskRecord();
 	bool closing() const { return stage != DONE && (plan != NONE || stage == FINISHING || stage == DRAINING); }
-	bool belongs_to(Ctx p_ctx) const { return !root && owner == p_ctx; }
+	bool belongs_to(Ctx p_ctx) const { return !root && owner_id == p_ctx.id(); }
 	void cancel(uint64_t p_reason) {
 		if ((stage == RUNNING || stage == PARKED) && plan == NONE) {
 			plan = p_reason;
@@ -240,16 +243,22 @@ private:
 	uint64_t next_ticket = 1;
 	std::map<uint64_t, Wait> waits;
 	std::vector<TaskRef> tasks; // In adoption order.
+	struct Failure {
+		exec::Slot fault;
+		exec::Raised at;
+	};
+	std::map<uint64_t, std::map<uint64_t, Failure>> debts;
 
 	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args);
 	void answer(const TaskRef &p_task, std::vector<exec::Slot> p_value, exec::Slot p_fault);
 	void settle(const TaskRef &p_task, exec::Outcome p_outcome);
-	void finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_outcome);
+	void collect(uint64_t p_owner, const Types &p_outputs, exec::Outcome &r_outcome);
+	void finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outcome);
 	uint64_t open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload);
 	// Under mutex. No call to a script, no destruction of values.
 	void seal();
 	TaskRef first();
-	void report(const exec::Outcome &p_outcome, const std::string &p_entry);
+	void report(exec::Outcome &r_outcome, const std::string &p_entry);
 	void say(exec::Slot p_fault, const exec::Place *p_place, const std::string &p_entry, const std::string &p_what);
 
 	static uint32_t fail(exec::Thread &p_thread, void *p_kind, const exec::Slot *p_args, exec::Slot *r_payload);

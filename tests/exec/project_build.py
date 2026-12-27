@@ -354,6 +354,8 @@ def pressure():
     # The class that extends the other one is loaded first, and look.gd is ready after both.
     fight = ["armored.pet", "fighter.pet", "look.gd"]
     host = "extends Node\n\nfunc _ready() -> void:\n\tfor fighter in get_parent().get_children().slice(0, 2):\n"
+    tasks = (CASES / "ch5/tasks.pet").read_text(encoding="utf-8")
+    failure = tasks[:tasks.index("1 / zero")].count("\n") + 1
     parts = fighters["fighter.pet"][: fighters["fighter.pet"].index("total / parts")].count("\n") + 1
     return {
         # Only a type comes from the other script, and none of its code runs (§2.3.5).
@@ -474,6 +476,18 @@ def pressure():
         # print_debug evaluates the arguments once, from left to right, and names the call
         # (6b1d992, modules/gdscript/gdscript_utility_functions.cpp:350-363).
         "debug_print": Program(folder("debug_print"), ["damage.pet"], ["hp 10 -> 7", "At: res://damage.pet:10:take_damage()"]),
+        # Awaiting an error adds no report. Only the detached failure lets its parent publish 5 (§5.3.2, §5.3.4).
+        "task_failure": Program(
+            {"tasks.pet": tasks, "item.pet": (CASES / "lib/item.pet").read_text(encoding="utf-8"),
+             "watch.gd": """extends Node
+func _ready():
+    var t = load("res://tasks.pet").new()
+    t.awaits_failed()
+    t.child_failed()
+    t.child_failed_detached()
+"""},
+            ["watch.gd"], ["failing", "before", "drop own", "failing", "goes on", "failing", "goes on", "5"],
+            (("IntDivByZero", "tasks.pet", failure),) * 3, engine=True),
         # The connection matches the method but can never return its result.
         # The same method returned by signature or as a Variant can (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],

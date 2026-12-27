@@ -81,7 +81,7 @@ public:
 Slot located(Thread &p_thread, Slot p_fault, const Image &p_image, uint32_t p_site) {
 	const uint32_t number = uint32_t(p_fault);
 	if (p_site == NO_SITE) {
-		return p_fault;
+		return number == NO_SITE ? p_thread.raise(p_fault, {}) : p_fault;
 	}
 	if (number == NO_SITE) {
 		return p_thread.raise(p_fault, { p_image.hold(), &p_image.sites[p_site], {} });
@@ -132,9 +132,21 @@ void Thread::release(Mark p_mark) {
 	end = top == nullptr ? nullptr : chunks[current].slots.get() + chunks[current].size;
 }
 
+static Slot record(std::vector<Raised> &r_raised, Slot p_fault, Raised p_at) {
+	static thread_local uint64_t next = 1;
+	if (!p_at.order) {
+		p_at.order = next++;
+	}
+	r_raised.push_back(std::move(p_at));
+	return (p_fault & ~Slot(NO_SITE)) | Slot(r_raised.size() - 1);
+}
+
 Slot Thread::raise(Slot p_fault, Raised p_at) {
-	raised->push_back(std::move(p_at));
-	return (p_fault & ~Slot(NO_SITE)) | Slot(raised->size() - 1);
+	return record(*raised, p_fault, std::move(p_at));
+}
+
+Slot Task::forward(Slot p_fault, const Raised &p_at) {
+	return record(raised, p_fault, p_at);
 }
 
 Thread &this_thread() {
