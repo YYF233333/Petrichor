@@ -370,7 +370,7 @@ def pressure():
     parts = fighters["fighter.pet"][: fighters["fighter.pet"].index("total / parts")].count("\n") + 1
     return {
         "constructors": Program({"constructors.pet": (HERE / "constructors.pet").read_text(encoding="utf-8")},
-            ["constructors.pet"], ["0 0 0 0.0 false", "[4] 7", "[1, 2, 3] [9, 2]", "Node true true", "1.0 true true false"], engine=True),
+            ["constructors.pet"], ["0 0 0 0.0 false", "[4] 7", "[] 0 [0, 1]", "[1, 2, 3] [9, 2]", "Node true true", "1.0 true true false"], engine=True),
         # Only a type comes from the other script, and none of its code runs (§2.3.5).
         "type": Program(
             {"parent.pet": parent,

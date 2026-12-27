@@ -153,7 +153,7 @@ def called (n : NameId) («given» : Nat) (around : Around := {}) : List Entry :
 
 /-! ## Operators -/
 
-/-- `<` and its kin on two of one type that has parts, or of a type parameter. -/
+/-- Order two values of the same type by its `Ord` capability. -/
 def ordered (op : BinaryOp) : Entry where
   vars := 1
   params := fun | [t] => [t, t] | _ => []
@@ -340,18 +340,18 @@ def fromVariant (b : Builtin) : List Entry :=
 /-- `Array(xs)` and `Dictionary(d)`: what the engine knows such a one as (§6.4.1). -/
 def bareOf : Builtin → List Entry
   | .bareArray =>
-    [.plain [.builtin .bareArray] _ (of1 (Library.value_encode_array (.builtin .bareArray)) (.arg 0)),
-     { vars := 1, params := fun | [t] => [.array t] | _ => [], least := 1, result := fun _ => .builtin .bareArray, asks := [.has 0 .toVariant]
+    [{ vars := 1, params := fun | [t] => [.array t] | _ => [], least := 1, result := fun _ => .builtin .bareArray, asks := [.has 0 .toVariant]
        form := fun
         | [t], 1 => some (of1 (Library.value_encode_array (.array t)) (.arg 0))
-        | _, _ => none }]
+        | _, _ => none },
+     .plain [.builtin .bareArray] _ (of1 (Library.value_encode_array (.builtin .bareArray)) (.arg 0))]
   | .bareDict =>
-    [.plain [.builtin .bareDict] _ (of1 (Library.value_encode_dict (.builtin .bareDict)) (.arg 0)),
-     { vars := 2, params := fun | [k, v] => [.dict k v] | _ => [], least := 1, result := fun _ => .builtin .bareDict
+    [{ vars := 2, params := fun | [k, v] => [.dict k v] | _ => [], least := 1, result := fun _ => .builtin .bareDict
        asks := [.has 0 .toVariant, .has 1 .toVariant]
        form := fun
         | [k, v], 1 => some (of1 (Library.value_encode_dict (.dict k v)) (.arg 0))
-        | _, _ => none }]
+        | _, _ => none },
+     .plain [.builtin .bareDict] _ (of1 (Library.value_encode_dict (.builtin .bareDict)) (.arg 0))]
   | _ => []
 
 /-- `T(...)` for a type that the language makes itself. -/

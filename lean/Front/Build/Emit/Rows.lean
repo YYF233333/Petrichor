@@ -48,7 +48,8 @@ def later : Thunk (List String) := .mk fun _ =>
 
 end
 
-#guard library.get.isOk
+#guard library.get.toOption.any fun l =>
+  l.requestsByName.size == l.requests.size && l.primsByName.size == l.prims.size
 #guard later.get.contains "rt.print_stack" && !later.get.contains "rt.print"
 
 structure Cx where
@@ -228,7 +229,6 @@ def readFamily (ν : Names) (name : String) : M Unit := do
   discard <| addStorage { s with name := ← ν.family name, targs, locators, content }
 
 def copyPre (ν : Names) (p : CoreK.Pre) : M CoreK.Pre := do
-  if !p.check.isEmpty && (CoreK.Fn.byName p.check).isNone then stop s!"the precondition {p.check} is not supported yet"
   let args ← p.args.mapM fun
     | .read s ts ls => do
       readFamily ν s
@@ -238,6 +238,8 @@ def copyPre (ν : Names) (p : CoreK.Pre) : M CoreK.Pre := do
   return { p with args }
 
 def copyPrim (ν : Names) (q : CoreK.PrimDecl) : M (UInt32 × CoreK.PrimDecl) := do
+  if q.pres.any fun p => !p.check.isEmpty && (CoreK.Fn.byName p.check).isNone then
+    stop s!"the operation {q.name} is not supported yet"
   let targs ← q.targs.mapM (copyType ν)
   let params ← q.params.mapM (copyType ν)
   let result ← copyType ν q.result

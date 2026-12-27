@@ -157,6 +157,7 @@ what it is, beats all others, so no question is asked for it. -/
 def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) (only : Bool := true) : Judge St Candidate := do
   let types := ss.mapM alone
   if let some ts := types then if let some c := cs.find? (·.wants = ts) then return c
+  let cs := cs.map (·.bare ss)
   -- `null` has no other type than the one that its place wants.
   let cs := if ss matches [.none _] then cs else cs.filter (!·.exact)
   let cs ← match distinct cs [] with
