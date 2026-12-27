@@ -277,8 +277,6 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | .num (.num way c) m =>
     if way == `engine.call then return { op := .ask (← callsMethod (.ofNat c) (.ofNat m) ps t), operands }
     if way == `engine.try then return { op := .ask (← callsMethod (.ofNat c) (.ofNat m) ps t (tried := true)), operands }
-    if way == `signal.engine then
-      if let .signal _ (_ :: _ :: _) := t then stop "engine signals with several parameters are not supported yet"
   | .num `engine.new c => return { op := .ask (← newEngine (.ofNat c)), operands }
   | _ => pure ()
   let given ← ps.mapM coreType
