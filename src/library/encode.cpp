@@ -30,7 +30,7 @@ struct Encoder {
 		// The only non-native items kept without a box are containers.
 		Slot handle;
 		return (p_type.kind == ValueKind::ARRAY || p_type.kind == ValueKind::DICTIONARY) &&
-				lend_item(p_type, p_item, &handle) && encode(p_type, &handle, r_value);
+				lend_item(p_type, p_item, &handle, ItemUse::TYPED) && encode(p_type, &handle, r_value);
 	}
 
 	bool container(const Type &p_type, const Slot *p_at, Variant &r_value) {
@@ -64,7 +64,7 @@ struct Encoder {
 	bool encode(const Type &p_type, const Slot *p_at, Variant &r_value) {
 		const bool many = p_type.kind == ValueKind::ARRAY || p_type.kind == ValueKind::DICTIONARY;
 		if (is_native(p_type)) {
-			if (many && !is_sound(p_type, p_at)) {
+			if (many && !is_sound(p_type, p_at, ItemUse::TYPED)) {
 				return false;
 			}
 			r_value = to_item(p_type, p_at);

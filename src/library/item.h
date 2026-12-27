@@ -35,10 +35,16 @@ Variant into_element(Owned &&p_value);
 bool lend_element(const Type &p_type, const Variant &p_value, Slot *r_slots);
 bool take_element(const Type &p_type, Variant &r_value, Slot *r_slots);
 
+enum class ItemUse {
+	RECEIVE,
+	PROBE,
+	TYPED,
+};
+
 // The value that the Variant holds, lent: its slots hold no hold of their own
 // and last as long as the Variant keeps the value. False where it is no value
 // of the type.
-bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots);
+bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse p_use = ItemUse::RECEIVE);
 
 // The value as a Variant with a hold of its own.
 Variant to_item(const Type &p_type, const Slot *p_slots);
@@ -47,7 +53,7 @@ bool is_gone(const Variant &p_value);
 
 // Takes the value out of the Variant, which is NIL afterwards. False where it
 // is no value of the type; the Variant keeps it then.
-bool take_item(const Type &p_type, Variant &r_value, Slot *r_slots);
+bool take_item(const Type &p_type, Variant &r_value, Slot *r_slots, ItemUse p_use = ItemUse::RECEIVE);
 
 // The entries of a dictionary in their order. A key alone does not lead to each
 // value: a debug build of the engine takes that of an object that is gone for
@@ -75,7 +81,7 @@ public:
 // language allows none, an object of another script, a number outside of an
 // enum. An object that is gone is no fault where the host hands the container
 // over (spec §6.1.2 points 1 to 3), and one where `is` asks (§3.1.3 point 3).
-bool is_sound(const Type &p_type, const Slot *p_container, bool p_gone = true);
+bool is_sound(const Type &p_type, const Slot *p_container, ItemUse p_use = ItemUse::RECEIVE);
 
 // What a typed container of the engine is typed with, for these items.
 struct Tag {

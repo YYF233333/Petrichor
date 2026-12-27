@@ -4,6 +4,7 @@ func _ready() -> void:
 	var mesh := MeshInstance3D.new()
 	add_child(mesh)
 	var visuals := find_children("*", "MeshInstance3D", true, false)
-	visuals[0].layers = 2
-	visuals.append(mesh)
+	var groups: Array[Array[MeshInstance3D]] = [visuals]
+	groups[0][0].layers = 2
+	groups[0].append(mesh)
 	print(mesh.layers, " ", visuals.size())
