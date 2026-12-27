@@ -393,7 +393,7 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
   let c := { c with closures := heads ++ bound.map fun (n, f) => (n, f.head) }
   let (main, vars) ← (code c b.owner e at_ b.role t).run (← locals)
   let closures ← (heads.zip lambdas).mapM fun ((n, h), (_, scope)) => do
-    let inside := { c with toCx := c.ofLambda scope.body }
+    let inside := { c with toCx := c.ofLambda scope.body (h.type matches .func true ..) }
     let make : Judge St ((List Stm × List Found) × Array Var) := do (block inside scope.body).run (← locals)
     let ((ss, _), vs) ← (⟨fun v s => make.run v { s with locals := scope.locals }⟩ : Judge St _)
     let .func _ _ _ _ result := h.type | lost c n

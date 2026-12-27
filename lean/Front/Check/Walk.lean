@@ -299,8 +299,9 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
     | _ => value (expr c e ≫ Operator.unary c l.id e.id op)
   | .await l e => value (c.valueFor e.id (pure none) (expr c e) ≫ .maybe l.id do
       let some d ← decl? c.site.decl | .stop (.syntax l.id)
-      unless d.async && !c.inside.lambda && !c.inAssert &&
-          (c.site.piece matches .body { role := .func, .. } | .body { role := .default _, .. }) do
+      let async := if c.inside.lambda then c.inside.async else d.async &&
+        (c.site.piece matches .body { role := .func, .. } | .body { role := .default _, .. })
+      unless async && !c.inAssert do
         .refuse .awaitPlace (c.at_ l.id)
       let t ← match ← look (.type e.id) with
         | .task r => pure r

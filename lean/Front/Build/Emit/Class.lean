@@ -48,14 +48,6 @@ def parameters (f : Func) (vars : List Var) (env : Locals) (rest : Locals → M 
   let env := xs.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
   return .let_ xs (.case (.atom all) arms) (← rest env)
 
-def launch (fn : FuncUse) (handle : Ty) (ctx : CoreE.EVar) (args : List CoreE.Expr)
-    (convert : Option (CoreK.TyId × UInt32) := none) : M CoreE.Expr := do
-  let body := (← contractOf (.task fn)).2
-  let t ← coreType handle
-  let some row := (← get).sigma.taskRequest body t (convert.map (·.1)) | stop "the task does not match its entry"
-  let after := convert.toList.map fun (_, i) => CoreE.Expr.op (.ask i) [] .none
-  return .op (.ask (← addRequest row)) (.atom (.var ctx) :: args ++ after) .none
-
 def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.decl f.decl, .name 0⟩ do
   let some { vars, code := .block result body, .. } ← bodyOf f.decl .func | stop s!"{f.name} has no body"
   unless result == f.ret && f.params.length ≤ vars.length do stop s!"the body of {f.name} is for another function"
@@ -68,7 +60,7 @@ def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.d
   let task ← entry cls (.task f.declared) names run
   let start ← entry cls caller names fun env => do
     let args := env.self.toList.map (CoreE.Expr.atom ∘ CoreK.Atom.var) ++ (← env.exprs (List.range names.length))
-    launch f.declared f.gives env.ctx args
+    launch (.task f.declared) f.gives env.ctx args
   return [task, start]
 
 /-- The accessors of the variable `m` (§2.2 point 4). One that is written out with it has its own code. That of `get = g` or
@@ -137,7 +129,7 @@ def adapter (cls : DeclId) (asked runs : FuncUse) (adapt : Option Adapt) : M (Li
     let (args, k) ← named (args.map ({ code := · }))
     let owner ← ownerOf runs.decl
     let args := args.map CoreE.Expr.atom
-    let call (args : List CoreE.Expr) := if convert.isSome then launch runs asked.sig.gives env.ctx args convert
+    let call (args : List CoreE.Expr) := if convert.isSome then launch (.task runs) asked.sig.gives env.ctx args convert
       else enter env.toScope (.func runs) args
     let run ← if (← itemFor runs.decl).static then
         pure (CoreE.Expr.seq (← ready env.toScope owner) (← call args))
@@ -359,6 +351,6 @@ def file : M (Array CoreE.EEntry) := do
   if cx.tasks then readFamily {} "rt.task_plan"
   let entries ← (cx.checked.cls :: cx.checked.inner).mapM ofClass
   let nested ← (cx.checked.bodies.flatMap (·.closures)).mapM closure
-  return (entries.flatten ++ nested).toArray
+  return (entries.flatten ++ nested.flatten).toArray
 
 end Front.Build.Emit

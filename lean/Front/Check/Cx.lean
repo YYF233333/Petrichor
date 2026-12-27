@@ -26,6 +26,7 @@ structure Inside where
   /-- The node of the function, to whose `WayKind.out` each `return` leads. -/
   fn    : UInt32 := 0
   lambda : Bool := false
+  async : Bool := false
   /-- What it gives. None where that is looked for in its `return`s (§3.2.2): then each leaves its
   value as it is, and a mark at its own node if it is reached. -/
   gives : Option (Judge St View) := some (pure .void)
