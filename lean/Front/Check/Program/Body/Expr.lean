@@ -240,8 +240,7 @@ def constantRead (at_ : Out.Place) (v : ConstVal) (e : Exp) : Exp :=
     .op at_ { wants := [e.type], form := Builtin.of1 row (.arg 0) } [e]
   | _ => e
 
-/-- `e`, a read of the constant `t`, whose value `v` has no container. If that is a resource, the read sets up the class
-that declares the constant, but not for a script (§3.6.3 point 3). -/
+/-- Reading a resource sets up the class that declares the constant, and reading a script does not (§3.6.3 point 3). -/
 def constantStarts (at_ : Out.Place) (t : Thing) (v : ConstVal) (e : Exp) : Judge St Exp := do
   let (some path, .decl d args) := (resource? v, t) | return e
   if (← .fact (.resource none path)) matches .script _ then return e
@@ -292,8 +291,12 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
           | .type (.decl d _) | .type (.type (.enum_ (.script d) _)) => pure (d, [])
           | _ => noCode "a constant of this type" at_
         let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_
-        let .constant _ := m.first | lost c n
-        pure (behind a (constantRead at_ v (.read at_ (.static { owner, decl := d, ownerArgs }) type)))
+        let field : ScriptField := { owner, decl := d, ownerArgs }
+        if m.first matches .constant _ then pure (behind a (constantRead at_ v (.read at_ (.static field) type)))
+        else
+          let H ← (Judge.walk (fun v => .ok v.hier) : Judge St Hier)
+          let some make := frozenContainer? H at_ type v | lost c n
+          pure (behind a (.shared at_ field make))
     | .free g _ => pure (behind a (.op at_ { form := g } []))
     | .component g _ => match a with
       | some a => pure (.op at_ { form := g } [a])

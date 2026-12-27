@@ -518,7 +518,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		return bind_preload(p_image, p_request, p_types, r_fn, r_error);
 	}
 	if (is_static_row(name)) {
-		return bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);
+		return starts_with(name, "constant.") ? bind_constant(p_image, p_request, r_fn, r_error) : bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);
 	}
 	if (!p_types.empty()) {
 		// object.new[C](Type[C]): an object with the binding of the script's class

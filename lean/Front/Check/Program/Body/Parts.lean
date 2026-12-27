@@ -184,7 +184,7 @@ def Exp.holds : Exp → Bool
   | .pick c a b t => c.type == .builtin .bool && a.type == t && b.type == t && Exp.holds c && Exp.holds a && Exp.holds b
   | .shown t e => layers (e.type.peel.1 - t.peel.1) t == e.type && Exp.holds e
   | .after a b => Exp.holds a && Exp.holds b
-  | .started _ _ _ e => Exp.holds e
+  | .started _ _ _ e | .shared _ _ e => Exp.holds e
 
 def Recv.holds : Recv → Bool
   | .self => true

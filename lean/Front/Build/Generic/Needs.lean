@@ -121,6 +121,7 @@ private def needsOf : Exp → List Need
   | .shown t e => classesIn t ++ needsOf e
   | .after a b => needsOf a ++ needsOf b
   | .started _ owner args e => needsOfOwner owner args ++ needsOf e
+  | .shared _ f e => needsOfOwner f.owner f.ownerArgs ++ needsOf e
 
 private def needsOfRecv : Recv → List Need
   | .self => []

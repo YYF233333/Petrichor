@@ -17,7 +17,6 @@ What the language says itself is not here (`Front.Check.Lookup`).
 namespace Check.Builtin
 open Types
 
-/-- `preload(path)`, whose path is the one in the project that was found for it. -/
 def preloaded {Γ : List Ty} (t : Ty) (path : String) : Form Γ t := of1 (Library.resource_preloaded t) (.text path)
 
 end Check.Builtin

@@ -180,14 +180,14 @@ def storedTable? (v : DeclView) (e : Numbered) : Option Member := do
 
 /-- An unsupported constant may still fold into a scalar. Its runtime read,
 if any, reports the missing representation at the use. A container of
-resources has none here: this script would load them for whoever reads it (§6.6.3 point 2). -/
+resources waits for its first reader (`Exp.shared`). -/
 def storedConstant? (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Option Member := do
   guard (e.kind == .const)
   let some t := v.item (.type d .value) | none
   let .value value := v.item (.const d) | none
-  guard (Check.Folding.ready value)
   let init ← frozenContainer? v.hier (declPlace v d) t.ty value
-  return { decl := d, name := v.text n, type := t.ty, first := .constant init, required := false, reflect := false }
+  let first : Initial := if Check.Folding.ready value then .constant init else .empty
+  return { decl := d, name := v.text n, type := t.ty, first, required := false, reflect := false }
 
 def hostPublisher (v : DeclView) (c : DeclId) (isIface : Bool) (d : DeclId) (e : Decl) (f : Func) :
     Except Reason (Option DeclId) :=

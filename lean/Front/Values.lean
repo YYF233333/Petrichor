@@ -46,8 +46,7 @@ inductive ConstVal where
   the width in which the value holds it (§4.4.1, `HostBuiltin.single`). An empty
   `Callable`, `Signal` or `RID` has none. -/
   | parts (t : Builtin) (vs : List ConstVal)
-  /-- What `preload` of the file at this path in the project gives, which has to be a `type` once it
-  is loaded, whatever the constant sees it as. Nothing else is known of it before (§3.6.3 point 2). -/
+  /-- A preloaded file, which has to be a `type`, whatever the constant sees it as. -/
   | preload (type : Ty) (path : String)
   deriving Inhabited
 

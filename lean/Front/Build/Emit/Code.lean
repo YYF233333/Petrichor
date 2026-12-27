@@ -199,6 +199,9 @@ def exp (env : Locals) : Exp → M Val
       unless ownerArgs.isEmpty do stop "a constant of a class with these type arguments is not supported yet"
       ready env.toScope owner
     return (← exp env e).behind { codes := [([], start)] }
+  | .shared at_ f e => do
+    let make ← owned e.type (← exp env e)
+    standing at_ (fetchShared env.toScope f e.type (enclosed make))
 
 def exps (env : Locals) : List Exp → M (List Val)
   | [] => return []
