@@ -366,6 +366,7 @@ def scriptClass : (fuel : Nat) → DeclId → M String
   | 0, _ => stop "a class stands above itself"
   | fuel + 1, d => do
     let c ← classFor d
+    unless c.parentArgs.isEmpty do stop "a base class with these type arguments is not supported yet"
     let name := (Sym.of c.name .self).text
     if ← claim name c.path then
       addInfo c name
@@ -431,6 +432,9 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .builtin b => leaf (builtinText b)
     | .cls (.engine n) _ => leaf (← engineClass deep n)
     | .cls (.script d) [] | .iface d [] => leaf (← scriptClass deep d)
+    | .cls (.script d) args => do
+      let some c := (← read).checked.classes.at_? d args | stop "a class with these type arguments is not supported yet"
+      leaf (← scriptClass deep c)
     -- It is its number (`Check.Form.number`).
     | .enum_ (.engine ..) _ => leaf "int"
     | .enum_ (.script d) [] | .struct_ d [] => match (← read).externals.libraryType d with

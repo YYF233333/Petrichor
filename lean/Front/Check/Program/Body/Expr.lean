@@ -269,12 +269,13 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
     | .constant v => do
       if let some x := inlineConstant? at_ type v then pure (behind a x)
       else
-        let d ← match t with
-          | .decl d _ | .type (.decl d _) | .type (.type (.enum_ (.script d) _)) => pure d
+        let (d, ownerArgs) ← match t with
+          | .decl d args => pure (d, args.map TyN.ty)
+          | .type (.decl d _) | .type (.type (.enum_ (.script d) _)) => pure (d, [])
           | _ => noCode "a constant of this type" at_
         let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_
         let .constant _ := m.first | lost c n
-        pure (behind a (constantRead at_ v (.read at_ (.static { owner, decl := d }) type)))
+        pure (behind a (constantRead at_ v (.read at_ (.static { owner, decl := d, ownerArgs }) type)))
     | .free g _ => pure (behind a (.op at_ { form := g } []))
     | .component g _ => match a with
       | some a => pure (.op at_ { form := g } [a])
@@ -683,10 +684,12 @@ def links (b : Before) (a : Option Worked) : List Link → Judge St Worked
       links { node := l.id } (some (← operation c l.id 0 (c.at_ l.id) [x, ← expr e])) ls
     -- The callee has the type arguments, and the call the same receiver as without them.
     | .decl .. => links { b with node := l.id } a ls
+    | .type _ => links { node := l.id, from_ := .type l.id } none ls
     | _ => noCode "type arguments" (c.at_ l.id)
   | .typeArgs l _ :: ls => do
     match ← look (.thing l.id) with
     | .decl .. => links { b with node := l.id } a ls
+    | .type _ => links { node := l.id, from_ := .type l.id } none ls
     | _ => noCode "type arguments" (c.at_ l.id)
   | .try_ l :: _ => noCode "`?` behind a value" (c.at_ l.id)
 

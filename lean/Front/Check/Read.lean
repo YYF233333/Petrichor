@@ -61,8 +61,15 @@ def takes (d : DeclId) (args : List View) : List Front.ParamDecl → Nat → Jud
     let (ts, least, rest) ← takes d args ps (i + 1)
     return (t :: ts, if p.optional then 0 else least + 1, rest)
 
+/-- The node `on` before a dot is a generic class without its type arguments. Nothing finds them yet (§3.5.4). -/
+def omits (on : Option UInt32) : Judge St Bool := do
+  let some m := on | return false
+  match ← look (.thing m) with
+  | .type (.decl d _) => return (← decl? d).any fun e => !e.typeParams.isEmpty
+  | _ => return false
+
 /-- The value of a script member. -/
-def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UInt32) (reads : Bool) : Judge St (Option Found) := do
+def ofDecl(c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UInt32) (reads : Bool) : Judge St (Option Found) := do
   let some e ← decl? d | return none
   let some p := e.parent | return none
   let some o ← decl? p | return none
@@ -71,13 +78,14 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UI
     let t ← typeAt d .value args
     let trace : Trace := { const := e.kind == .const }
     if e.kind == .const then if !(e.typed || e.init) then return none
-    if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
+    if (o.kind == .iface && !args.isEmpty) || (← omits on) then Check.unwritten "calls" (c.at_ n)
     if e.kind == .const then
       let .value v ← .item (.const d) | .stop (.item (.const d))
       return some { type := t, source := .constant v, trace }
     let direct ← usesBacking c p d e on
+    let ownerArgs := args.map TyN.ty
     let field : Front.Check.Program.ScriptField :=
-      if direct then { owner := p, decl := d } else .outside p d e.getter e.setter
+      if direct then { owner := p, decl := d, ownerArgs } else .outside p d e.getter e.setter ownerArgs
     let ref : FieldRef := if e.static then .static field else .of (objectSlot field (o.kind == .iface))
     return some { type := t, source := .variable_ ref, trace, backingRead := if reads && direct then some d else none }
   | .field =>

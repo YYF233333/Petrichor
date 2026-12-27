@@ -65,27 +65,31 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       if name == "warning_ignore" || known.contains name || stands name e around != some true then []
       else [notYet (s.position (Check.noteAt m.id i)) s!"@{name}"]
     let generic := (!e.typeParams.isEmpty, "type parameters")
+    let inGeneric := e.parent.any fun k => !(v.scopeIds k).isEmpty
+    let inside := (inGeneric, "a type in a class with type parameters")
     let given (as : List IfaceApp) := (as.any (!·.args.isEmpty), "an interface with type arguments")
     if !(around matches none | some .cls | some .iface | some .struct_) then [] else
     match e.kind with
     | .cls =>
       let up := (v.item (.cls m.id)).says
-      only [generic, (!up.base.args.isEmpty, "a base class with type arguments"), given up.implements,
+      let served := (cs.find? m.id).any fun c => !(cs.demands c).isEmpty && (cs.line c).any (!·.typeParams.isEmpty)
+      only [inside, given up.implements, (served, "an interface with properties on a class with type parameters"),
         ((cs.find? m.id).any (hostServes v cs), "an interface with a function that the engine's class has")] ++ notes ["abstract"]
-    | .iface => only [generic, given (v.item (.iface m.id)).says.parents]
+    | .iface => only [generic, inside, given (v.item (.iface m.id)).says.parents]
     | .var =>
       if around == some .iface then notes ["readonly"] else
       -- How the inspector shows it is not worked out for each type and each of these annotations (`Exports.shown`).
       let exports := if described.unshown.contains m.id then [] else (Check.exports.map (·.1)).filter isExport
-      notes (["reflect", "onready", "late"] ++ exports)
+      notes (["onready", "late"] ++ if inGeneric then [] else "reflect" :: exports)
     | .func =>
       let name := (e.name.map v.text).getD ""
       -- The engine calls these on every object, but the run time only `_notification` so far. The others would never run.
       let hook := around != some .struct_ && name != "_notification" && !e.static && (Check.hooks.lookup name).isSome
       only [(hook, s!"\"{name}\""),
         (e.params.any (·.rest), "parameters that take any number of values")] ++ notes ["reflect", "abstract"]
-    | .signal => if around == some .iface then says "signals of an interface" else notes ["reflect"]
-    | .struct_ | .enum_ => only [generic] ++ notes []
+    | .signal => if around == some .iface then says "signals of an interface"
+      else if inGeneric then says "signals of a class with type parameters" else notes ["reflect"]
+    | .struct_ | .enum_ => only [generic, inside] ++ notes []
     | .const => notes []
     | .case | .field => []
 

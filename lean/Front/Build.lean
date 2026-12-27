@@ -33,12 +33,12 @@ def maker (p : Analysis) (library : CoreK.Program) (tasks : Bool) (c : Check.Pro
 def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except Link.Why Emitted) :=
   match Emit.library.get with
   | .ok library =>
-    let tasks := ready.any fun c => (c.cls :: c.inner).any fun k => k.funcs.any (·.async)
-    -- All files have the same declarations, and any of them can use a generic function of another.
-    let classes : Classes := match ready with
-      | [] => {}
-      | c :: _ => Generic.complete c.classes p.externals (ready.flatMap (·.bodies))
-    Link.link p.debug (ready.map fun c => maker p library tasks { c with classes })
+    -- All files have the same declarations, and any of them can use a generic one of another.
+    let expanded := Generic.expanded p.externals ready
+    let tasks := expanded.scripts.any fun c => (c.cls :: c.inner).any fun k => k.funcs.any (·.async)
+    (Link.link p.debug (expanded.scripts.map (maker p library tasks))).map fun made => made.mapError fun
+      | .stop s => .stop { s with at_ := s.at_.map expanded.place }
+      | why => why
   | .error why => ready.map fun _ => .error (.stop { at_ := none, text := s!"src/ops/library.e: {why}" })
 
 /-! ## What the user reads -/

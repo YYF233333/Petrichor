@@ -6,14 +6,15 @@ public import Front.Check.Program.Contract
 public section
 
 /-
-Generic functions (§2.7.3).
+Generic classes and functions (§2.7.3).
 
 The check looks at a generic body once, by the constraints of its type parameters. What it has chosen there holds for all
 type arguments: here they only take the places of the parameters, all at once. So no operation, member or conversion is
 chosen again. An operation whose types do not fit together then is an error of the compiler, and gives `none`.
 
 - `body` is the code of an instance.
-- `complete` lists the instances that a project needs, those that one brings with it included.
+- `expanded` lists the instances that a project needs, those that one brings with it included. A class with type arguments is
+  then a class like any other, in the script of the generic one. So each has its own static variables (§2.7.3 point 3).
 -/
 
 namespace Front.Build.Generic
@@ -114,10 +115,36 @@ def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.F
 end
 
 def op (o : Op) : Option Op := do
+  if σ.isEmpty then return o
   let form ← form σ o.form (tys σ o.wants) (Ty.subst σ o.gives)
   return { form, method := o.method, handsOver := o.handsOver }
 
-def use (f : FuncUse) : FuncUse := ⟨f.decl, tys σ f.typeArgs, f.sig.subst σ⟩
+end
+
+section
+variable (cs : Classes) (σ : Subst Unit)
+
+/-- What `d` is where its class has type arguments, of which `args` are the first. The others are left. -/
+private def part (d : DeclId) (args : List Ty) : DeclId × List Ty :=
+  match (cs.atArgs.getD d []).find? fun (as, _) => as.isPrefixOf args with
+  | some (as, e) => (e, args.drop as.length)
+  | none => (d, args)
+
+def use (f : FuncUse) : FuncUse :=
+  let (decl, typeArgs) := part cs f.decl (tys σ f.typeArgs)
+  ⟨decl, typeArgs, f.sig.subst σ⟩
+
+/-- The class `d` that declares `f`. -/
+private def ownerOf (d : DeclId) (f : FuncUse) : DeclId := (part cs d (tys σ f.typeArgs)).1
+
+private def field (f : ScriptField) : ScriptField :=
+  let args := tys σ f.ownerArgs
+  let (decl, ownerArgs) := part cs f.decl args
+  { f with owner := (part cs f.owner args).1, decl, ownerArgs }
+
+private def slot : Slot → Slot
+  | .member f => .member (field cs σ f)
+  | x => x
 
 mutual
 
@@ -126,14 +153,17 @@ def exp : Exp → Option Exp
   | .var x t => some (.var x (Ty.subst σ t))
   | .self at_ t => some (.self at_ (Ty.subst σ t))
   | .read at_ x t => return .read at_ (← cell x) (Ty.subst σ t)
-  | .function at_ none owner f => some (.function at_ none owner (use σ f))
-  | .function at_ (some on) owner f => return .function at_ (some (← recv on)) owner (use σ f)
+  | .function at_ none owner f => some (.function at_ none (ownerOf cs σ owner f) (use cs σ f))
+  | .function at_ (some on) owner f => return .function at_ (some (← recv on)) (ownerOf cs σ owner f) (use cs σ f)
   | .signal at_ on owner x t => return .signal at_ (← recv on) owner x (Ty.subst σ t)
   -- The check admits none in generic code yet.
-  | .closure .. => none
+  | .closure at_ h es => if σ.isEmpty then return .closure at_ h (← exps es) else none
   | .op at_ o es => return .op at_ (← op σ o) (← exps es)
   | .call at_ to es => return .call at_ (← target to) (← exps es)
-  | .new at_ c es xs t => return .new at_ c (← exps es) (← givens xs) (Ty.subst σ t)
+  | .new at_ c es xs t =>
+    let t := Ty.subst σ t
+    let c := match t with | .cls _ args => (part cs c args).1 | _ => c
+    return .new at_ c (← exps es) (← givens xs) t
   | .pick c a b t => return .pick (← exp c) (← exp a) (← exp b) (Ty.subst σ t)
   | .shown t e => return .shown (Ty.subst σ t) (← exp e)
   | .after a b => return .after (← exp a) (← exp b)
@@ -143,17 +173,17 @@ def recv : Recv → Option Recv
   | .on e => return .on (← exp e)
 
 def target : Target → Option Target
-  | .dispatch on owner f => return .dispatch (← recv on) owner (use σ f)
-  | .super owner f => some (.super owner (use σ f))
-  | .static owner f => some (.static owner (use σ f))
+  | .dispatch on owner f => return .dispatch (← recv on) (ownerOf cs σ owner f) (use cs σ f)
+  | .super owner f => some (.super (ownerOf cs σ owner f) (use cs σ f))
+  | .static owner f => some (.static (ownerOf cs σ owner f) (use cs σ f))
   | .initial d t => some (.initial d (Ty.subst σ t))
-  | .structMethod f none => some (.structMethod (use σ f) none)
-  | .structMethod f (some on) => return .structMethod (use σ f) (some (← recv on))
-  | .chosen on owner f => return .chosen (← recv on) owner (use σ f)
+  | .structMethod f none => some (.structMethod (use cs σ f) none)
+  | .structMethod f (some on) => return .structMethod (use cs σ f) (some (← recv on))
+  | .chosen on owner f => return .chosen (← recv on) (ownerOf cs σ owner f) (use cs σ f)
 
 def cell : Cell → Option Cell
-  | .of on x => return .of (← recv on) x
-  | .static f => some (.static f)
+  | .of on x => return .of (← recv on) (slot cs σ x)
+  | .static f => some (.static (field cs σ f))
   | .autoload x => some (.autoload x)
   | .singleton c => some (.singleton c)
 
@@ -163,31 +193,31 @@ def exps : List Exp → Option (List Exp)
 
 def givens : List Given → Option (List Given)
   | [] => some []
-  | .mk at_ x e :: xs => return .mk at_ x (← exp e) :: (← givens xs)
+  | .mk at_ x e :: xs => return .mk at_ (slot cs σ x) (← exp e) :: (← givens xs)
 
 end
 
 private def trialStep : TrialStep → Option TrialStep
-  | .test e => return .test (← exp σ e)
-  | .split e tag parts => return .split (← exp σ e) tag parts
-  | .bind x e candidate => return .bind x (← exp σ e) candidate
+  | .test e => return .test (← exp cs σ e)
+  | .split e tag parts => return .split (← exp cs σ e) tag parts
+  | .bind x e candidate => return .bind x (← exp cs σ e) candidate
 
 mutual
 
 def stm : Stm → Option Stm
-  | .run e => return .run (← exp σ e)
-  | .bind x e => return .bind x (← exp σ e)
-  | .set x e => return .set x (← exp σ e)
-  | .store at_ to e => return .store at_ (← cell σ to) (← exp σ e)
+  | .run e => return .run (← exp cs σ e)
+  | .bind x e => return .bind x (← exp cs σ e)
+  | .set x e => return .set x (← exp cs σ e)
+  | .store at_ to e => return .store at_ (← cell cs σ to) (← exp cs σ e)
   | .block ss => return .block (← stms ss)
   | .scope ss => return .scope (← stms ss)
-  | .if_ c known yes no => return .if_ (← exp σ c) known (← stms yes) (← stms no)
-  | .match_ x e as => return .match_ x (← exp σ e) (← arms as)
-  | .while_ c known ss => return .while_ (← exp σ c) known (← stms ss)
+  | .if_ c known yes no => return .if_ (← exp cs σ c) known (← stms yes) (← stms no)
+  | .match_ x e as => return .match_ x (← exp cs σ e) (← arms as)
+  | .while_ c known ss => return .while_ (← exp cs σ c) known (← stms ss)
   | .break_ => some .break_
   | .continue_ => some .continue_
   | .return_ none => some (.return_ none)
-  | .return_ (some e) => return .return_ (some (← exp σ e))
+  | .return_ (some e) => return .return_ (some (← exp cs σ e))
 
 def stms : List Stm → Option (List Stm)
   | [] => some []
@@ -196,10 +226,10 @@ def stms : List Stm → Option (List Stm)
 def arms : List (MatchArm Stm) → Option (List (MatchArm Stm))
   | [] => some []
   | a :: more => do
-    let trials ← a.trials.mapM fun (t : List TrialStep) => t.mapM (trialStep σ)
+    let trials ← a.trials.mapM fun (t : List TrialStep) => t.mapM (trialStep cs σ)
     let guard ← match a.guard with
       | none => pure none
-      | some (e, known) => pure (some (← exp σ e, known))
+      | some (e, known) => pure (some (← exp cs σ e, known))
     let setup ← stms a.setup
     let body ← stms a.body
     let more ← arms more
@@ -208,11 +238,14 @@ def arms : List (MatchArm Stm) → Option (List (MatchArm Stm))
 end
 
 def body (b : Body) : Option Body := do
-  if !b.closures.isEmpty then none
+  if !σ.isEmpty && !b.closures.isEmpty then none
   let code ← match b.code with
-    | .value e => pure (Code.value (← exp σ e))
-    | .block t ss => pure (Code.block (Ty.subst σ t) (← stms σ ss))
-  return { b with vars := b.vars.map fun x => { x with type := Ty.subst σ x.type }, code }
+    | .value e => pure (Code.value (← exp cs σ e))
+    | .block t ss => pure (Code.block (Ty.subst σ t) (← stms cs σ ss))
+  let closures ← b.closures.mapM fun k => do
+    let body ← stms cs σ k.body
+    return { k with body }
+  return { b with vars := b.vars.map fun x => { x with type := Ty.subst σ x.type }, code, closures }
 
 def adapt (a : Adapt) : Option Adapt := do
   let params ← a.params.mapM turned
@@ -225,74 +258,134 @@ where
 
 end
 
-/-! ## The functions that code uses -/
+/-! ## What code needs of generic declarations -/
+
+/-- A generic class or function and all its type arguments. -/
+abbrev Need := DeclId × List Ty
 
 mutual
 
-def usesOf : Exp → List FuncUse
-  | .const .. | .var .. | .self .. => []
-  | .read _ x _ => usesOfCell x
-  | .function _ none _ f => [f]
-  | .function _ (some on) _ f => f :: usesOfRecv on
-  | .signal _ on .. => usesOfRecv on
-  | .closure _ _ es | .op _ _ es => usesOfAll es
-  | .call _ to es => usesOfTarget to ++ usesOfAll es
-  | .new _ _ es xs _ => usesOfAll es ++ usesOfGiven xs
-  | .pick c a b _ => usesOf c ++ usesOf a ++ usesOf b
-  | .shown _ e => usesOf e
-  | .after a b => usesOf a ++ usesOf b
+/-- The classes with type arguments that a type names. -/
+private def classesIn : Ty → List Need
+  | .cls (.script d) ts => (if ts.isEmpty then [] else [(d, ts)]) ++ classesInAll ts
+  | .cls (.engine _) ts | .iface _ ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => classesInAll ts
+  | .param _ | .void | .variant | .builtin _ => []
+  | .packedScene t | .option t | .task t | .settled t | .array t => classesIn t
+  | .result a b | .dict a b => classesIn a ++ classesIn b
+  | .func _ ps qs none r => classesInAll ps ++ classesInAll qs ++ classesIn r
+  | .func _ ps qs (some t) r => classesInAll ps ++ classesInAll qs ++ classesIn t ++ classesIn r
 
-def usesOfRecv : Recv → List FuncUse
-  | .self => []
-  | .on e => usesOf e
-
-def usesOfTarget : Target → List FuncUse
-  | .dispatch on _ f | .chosen on _ f | .structMethod f (some on) => f :: usesOfRecv on
-  | .super _ f | .static _ f | .structMethod f none => [f]
-  | .initial .. => []
-
-def usesOfCell : Cell → List FuncUse
-  | .of on _ => usesOfRecv on
-  | .static _ | .autoload _ | .singleton _ => []
-
-def usesOfAll : List Exp → List FuncUse
+private def classesInAll : List Ty → List Need
   | [] => []
-  | e :: es => usesOf e ++ usesOfAll es
-
-def usesOfGiven : List Given → List FuncUse
-  | [] => []
-  | .mk _ _ e :: xs => usesOf e ++ usesOfGiven xs
+  | t :: ts => classesIn t ++ classesInAll ts
 
 end
 
-private def usesOfStep : TrialStep → List FuncUse
-  | .test e | .bind _ e _ | .split e .. => usesOf e
+section
+variable (cs : Classes)
+
+/-- How many type parameters the class around the function or variable `d` has. -/
+private def outerCount (d : DeclId) : Nat :=
+  ((cs.items.get? d).bind fun (o, _) => (cs.find? o).map (·.typeParams.length)).getD 0
+
+/-- A class with type arguments brings the code of all its functions but those with type parameters of their own. -/
+private def needsOfUse (f : FuncUse) : List Need :=
+  let n := outerCount cs f.decl
+  let owner := if n == 0 then [] else ((cs.items.get? f.decl).map fun (o, _) => (o, f.typeArgs.take n)).toList
+  let own := if f.typeArgs.length > n then [(f.decl, f.typeArgs)] else []
+  owner ++ own ++ classesInAll (f.sig.ret :: f.sig.params ++ f.typeArgs)
+
+private def needsOfField (f : ScriptField) : List Need :=
+  if f.ownerArgs.isEmpty then [] else (f.owner, f.ownerArgs) :: classesInAll f.ownerArgs
 
 mutual
 
-def usesOfStm : Stm → List FuncUse
-  | .run e | .bind _ e | .set _ e | .return_ (some e) => usesOf e
-  | .store _ to e => usesOf e ++ usesOfCell to
-  | .block ss | .scope ss => usesOfStms ss
-  | .while_ c _ ss => usesOf c ++ usesOfStms ss
-  | .if_ c _ yes no => usesOf c ++ usesOfStms yes ++ usesOfStms no
-  | .match_ _ e as => usesOf e ++ usesOfArms as
+private def needsOf : Exp → List Need
+  | .const t _ | .var _ t | .self _ t => classesIn t
+  | .read _ x t => needsOfCell x ++ classesIn t
+  | .function _ none _ f => needsOfUse cs f
+  | .function _ (some on) _ f => needsOfUse cs f ++ needsOfRecv on
+  | .signal _ on _ _ t => needsOfRecv on ++ classesIn t
+  | .closure _ h es => classesIn h.type.ty ++ needsOfAll es
+  | .op _ o es => classesIn o.gives ++ needsOfAll es
+  | .call _ to es => needsOfTarget to ++ needsOfAll es
+  | .new _ _ es xs t => classesIn t ++ needsOfAll es ++ needsOfGiven xs
+  | .pick c a b t => classesIn t ++ needsOf c ++ needsOf a ++ needsOf b
+  | .shown t e => classesIn t ++ needsOf e
+  | .after a b => needsOf a ++ needsOf b
+
+private def needsOfRecv : Recv → List Need
+  | .self => []
+  | .on e => needsOf e
+
+private def needsOfTarget : Target → List Need
+  | .dispatch on _ f | .chosen on _ f | .structMethod f (some on) => needsOfUse cs f ++ needsOfRecv on
+  | .super _ f | .static _ f | .structMethod f none => needsOfUse cs f
+  | .initial _ t => classesIn t
+
+private def needsOfCell : Cell → List Need
+  | .of on (.member f) => needsOfField f ++ needsOfRecv on
+  | .of on _ => needsOfRecv on
+  | .static f => needsOfField f
+  | .autoload _ | .singleton _ => []
+
+private def needsOfAll : List Exp → List Need
+  | [] => []
+  | e :: es => needsOf e ++ needsOfAll es
+
+private def needsOfGiven : List Given → List Need
+  | [] => []
+  | .mk _ _ e :: xs => needsOf e ++ needsOfGiven xs
+
+end
+
+private def needsOfStep : TrialStep → List Need
+  | .test e | .bind _ e _ | .split e .. => needsOf cs e
+
+mutual
+
+private def needsOfStm : Stm → List Need
+  | .run e | .bind _ e | .set _ e | .return_ (some e) => needsOf cs e
+  | .store _ to e => needsOf cs e ++ needsOfCell cs to
+  | .block ss | .scope ss => needsOfStms ss
+  | .while_ c _ ss => needsOf cs c ++ needsOfStms ss
+  | .if_ c _ yes no => needsOf cs c ++ needsOfStms yes ++ needsOfStms no
+  | .match_ _ e as => needsOf cs e ++ needsOfArms as
   | .break_ | .continue_ | .return_ none => []
 
-def usesOfStms : List Stm → List FuncUse
+private def needsOfStms : List Stm → List Need
   | [] => []
-  | s :: ss => usesOfStm s ++ usesOfStms ss
+  | s :: ss => needsOfStm s ++ needsOfStms ss
 
-def usesOfArms : List (MatchArm Stm) → List FuncUse
+private def needsOfArms : List (MatchArm Stm) → List Need
   | [] => []
   | a :: more =>
-    a.trials.flatMap (·.flatMap usesOfStep) ++ usesOfStms a.setup ++ a.guard.toList.flatMap (usesOf ·.1) ++
-      usesOfStms a.body ++ usesOfArms more
+    a.trials.flatMap (·.flatMap (needsOfStep cs)) ++ needsOfStms a.setup ++ a.guard.toList.flatMap (needsOf cs ·.1) ++
+      needsOfStms a.body ++ needsOfArms more
 
 end
 
-def usesOfBody (b : Body) : List FuncUse :=
-  (match b.code with | .value e => usesOf e | .block _ ss => usesOfStms ss) ++ b.closures.flatMap (usesOfStms ·.body)
+private def needsOfBody (b : Body) : List Need :=
+  classesInAll (b.vars.map (·.type)) ++ (match b.code with | .value e => needsOf cs e | .block _ ss => needsOfStms cs ss) ++
+    b.closures.flatMap fun k => classesInAll (k.vars.map (·.type)) ++ needsOfStms cs k.body
+
+/-- `f` has type parameters of its own beside those of its class. -/
+private def isGeneric (c : Class) (f : Func) : Bool := f.typeParams.length > c.typeParams.length
+
+/-- What the class says of itself, and what its functions take and give. -/
+private def needsOfClass (c : Class) : List Need :=
+  let base := match c.base with
+    | some b => if c.parentArgs.isEmpty then [] else [(b, c.parentArgs)]
+    | none => []
+  let funcs := (c.funcs ++ c.values.flatMap (·.2.funcs)).filter fun f => !isGeneric c f
+  let parts := c.values.flatMap fun (_, v) => match v.layout with
+    | .record fs => fs.map (·.type)
+    | .sum cases => cases.flatMap fun (_, fs) => fs.map (·.type)
+  base ++ classesInAll (c.parentArgs ++ (c.members ++ c.statics).map (·.type) ++ c.asks.map (·.type) ++ c.signals.map (·.type) ++
+    parts ++ funcs.flatMap fun f => f.ret :: f.params) ++
+    (c.members ++ c.statics).flatMap fun m => match m.first with | .constant e => needsOf cs e | _ => []
+
+end
 
 /-! ## The names of instances
 
@@ -342,9 +435,10 @@ private def argsText : List Ty → Option String
 
 end
 
-/-- No name of a declaration goes on with a hard keyword (`Front.Naming`), so `is` cannot be taken for a part of one. -/
-private def markOf (args : List Ty) : Option String :=
-  return ".is." ++ String.ofList (escape (← argsText x cs args).toList)
+/-- The segment of a name that stands for type arguments, behind `is`. No name of a declaration goes on with a hard keyword
+(`Front.Naming`), so the two cannot be taken for a part of one. -/
+private def segment (args : List Ty) : Option String :=
+  return String.ofList (escape (← argsText x cs args).toList)
 
 end
 
@@ -368,7 +462,7 @@ private def paramsInAll : List Ty → List TypeParamId
 
 end
 
-/-- What a call gives for the type parameter `to_` has `from_` in it. `grows`: it is more than just that. -/
+/-- What code gives for the type parameter `to_` has `from_` in it. `grows`: it is more than just that. -/
 structure Flow where
   from_ : TypeParamId
   to_   : TypeParamId
@@ -382,17 +476,14 @@ private def reach (flows : List Flow) : Nat → List TypeParamId → List TypePa
     let next := ((flows.filter (·.from_ == p)).map (·.to_)).eraseDups.filter fun q => !seen.contains q
     reach flows n (next ++ todo) (next ++ seen)
 
-/-- The functions of which one instance brings others without end. By way of some calls a type argument then comes back to
-where it was, inside of a larger one. Where no such way is, types get larger only from one function to others that never lead
-back, and so the instances have an end. -/
+/-- The declarations of which one instance brings others without end. By way of some uses a type argument then comes back to
+where it was, inside of a larger one. Where no such way is, types get larger only from one declaration to others that never
+lead back, and so the instances have an end. -/
 def endless (flows : List Flow) : List DeclId :=
   let from_ (p : TypeParamId) := reach flows (flows.length + 1) [p] [p]
   ((flows.filter (·.grows)).flatMap fun f =>
     let on := from_ f.to_
     if on.contains f.from_ then (on.filter fun p => (from_ p).contains f.from_).map (·.owner) else []).eraseDups
-
-/-- A generic function and its type arguments. -/
-abbrev Need := DeclId × List Ty
 
 /-- All that comes with the needs. What is left where the fuel ends is not listed. -/
 private def close (brings : Need → List Need) :
@@ -407,41 +498,183 @@ private def close (brings : Need → List Need) :
 section
 variable (cs : Classes)
 
-def paramsOf (d : DeclId) : List TypeParamId :=
-  match cs.items.get? d with
-  | some (_, .func f) => f.typeParams
-  | _ => []
+/-- The type parameters of the class `d`, or of the function `d` behind those of its class. -/
+private def paramsOf (d : DeclId) : List TypeParamId :=
+  match cs.find? d, cs.items.get? d with
+  | some c, _ => c.typeParams
+  | none, some (_, .func f) => f.typeParams
+  | _, _ => []
 
-/-- `cs` with the instances that the code of all files needs. With an instance of a method come those of the functions that
-answer for it. One that is not listed has no code, and the call that needs it says so (`Emit.markOf`). -/
-def complete (x : Externals) (bodies : List Body) : Classes :=
-  let generic (d : DeclId) : Bool := !(paramsOf cs d).isEmpty
-  let needs (b : Body) : List Need := ((usesOfBody b).filter fun f => generic f.decl).map fun f => (f.decl, f.typeArgs)
-  let (open_, closed) := bodies.partition fun b => generic b.id.owner
-  let start := closed.flatMap needs
-  if start.isEmpty then cs else
-  let inside : Std.HashMap DeclId (List Need) := open_.foldl (init := {}) fun m b =>
-    m.insert b.id.owner (needs b ++ m.getD b.id.owner [])
-  let answers : List Fill := cs.all.fold (init := []) fun fs _ c => c.fills.filter (fun f => generic f.asked) ++ fs
-  let called : List Flow := (open_.flatMap needs).flatMap fun (d, ts) =>
-    ((paramsOf cs d).zip ts).flatMap fun (q, t) => (paramsIn t).map fun p => { from_ := p, to_ := q, grows := t != TyN.param p }
-  let answering : List Flow := answers.flatMap fun f =>
-    ((paramsOf cs f.asked).zip (paramsOf cs f.runs)).map fun (p, q) => { from_ := p, to_ := q, grows := false }
-  let left := endless (called ++ answering)
+/-- With which instances the code of the function or variable `d` comes: its own where it has type parameters of its own, or
+those of its class. None if there is just one such code. -/
+private def unitOf (d : DeclId) : Option DeclId :=
+  match cs.items.get? d with
+  | some (o, item) =>
+    let n := outerCount cs d
+    let own : Bool := match item with
+      | .func f => decide (f.typeParams.length > n)
+      | _ => false
+    if own then some d else if n > 0 then some o else none
+  | none => none
+
+/-- An instance of the method `asked` brings `need`, which answers for it below, in the type parameters of `asked`. -/
+private structure Answer where
+  asked : DeclId
+  /-- The type arguments of its class with which that is so, if not with all. -/
+  outer : Option (List Ty)
+  need  : Need
+
+private def answersOf (c : Class) : List Answer := c.fills.filterMap fun f => do
+  let ps : List Ty := (paramsOf cs f.asked).map .param
+  let n := f.askedArgs.length
+  if ps.length == n then none
+  let own := ps.drop n
+  if c.typeParams.isEmpty then return { asked := f.asked, outer := some f.askedArgs, need := (f.runs, f.runsArgs ++ own) }
+  -- For a class whose type arguments do not follow from those of `asked`, the program of its script says so.
+  let itself : List Ty := c.typeParams.map .param
+  if f.askedArgs != itself then none
+  let σ : Subst Unit := c.typeParams.zip ps
+  return { asked := f.asked, outer := none, need := (f.runs, f.runsArgs.map (Ty.subst σ) ++ own) }
+
+/-- The type arguments with which the scripts use each generic class and function. What is not listed has no code, and the use
+that needs it says so. -/
+private def listed (scripts : List Class) (bodies : List Body) : Std.HashMap DeclId (List (List Ty)) :=
+  let all := cs.all.values
+  let start := (scripts.filter (·.typeParams.isEmpty)).flatMap (needsOfClass cs) ++
+    (bodies.filter fun b => (unitOf cs b.id.owner).isNone).flatMap (needsOfBody cs)
+  let units : List (DeclId × List Need) :=
+    ((all.filter fun c => !c.typeParams.isEmpty).map fun c => (c.decl, needsOfClass cs c)) ++
+    (all.flatMap fun c => ((c.funcs ++ c.values.flatMap (·.2.funcs)).filter (isGeneric c)).map fun f =>
+      (f.decl, classesInAll (f.ret :: f.params))) ++
+    bodies.filterMap fun b => (unitOf cs b.id.owner).map (·, needsOfBody cs b)
+  let inside : Std.HashMap DeclId (List Need) := units.foldl (init := {}) fun m (d, needs) => m.insert d (needs ++ m.getD d [])
+  let answers := all.flatMap (answersOf cs)
+  let uses := units.flatMap (·.2) ++ answers.map (·.need)
+  let left := endless <| uses.flatMap fun (d, ts) => ((paramsOf cs d).zip ts).flatMap fun (q, t) =>
+    (paramsIn t).map fun p => { from_ := p, to_ := q, grows := t != TyN.param p }
   let brings (need : Need) : List Need :=
     let σ : Subst Unit := (paramsOf cs need.1).zip need.2
-    let own := (inside.getD need.1 []).map fun (d, ts) => (d, ts.map (Ty.subst σ))
-    let below := (answers.filter (·.asked == need.1)).map fun f => (f.runs, need.2)
-    (own ++ below).filter fun n => !left.contains n.1
+    let below := (answers.filter fun a => a.asked == need.1 && a.outer.all (·.isPrefixOf need.2)).map (·.need)
+    ((inside.getD need.1 [] ++ below).filter fun n => !left.contains n.1).map fun (d, ts) => (d, ts.map (Ty.subst σ))
   -- By the depth that `Emit` has for types too, for each use in the source.
-  let fuel := Emit.deep * (start.length + called.length + 1)
-  let found := close brings fuel (start.filter fun n => !left.contains n.1) {}
-  -- The order of the calls is no part of an artifact.
-  let instances := found.fold (init := {}) fun (m : Std.HashMap DeclId (List Instance)) d all =>
-    let named := all.filterMap fun args => (markOf x cs args).map fun mark => { args, mark : Instance }
-    m.insert d (named.mergeSort fun a b => decide (a.mark ≤ b.mark))
-  { cs with instances }
+  close brings (Emit.deep * (start.length + uses.length + 1)) (start.filter fun n => !left.contains n.1) {}
+
+/-- `c` with these type arguments and this name, by the declarations in `Classes.atArgs`. None if something of it is not
+listed. -/
+private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Class := do
+  let σ : Subst Unit := c.typeParams.zip args
+  let there (d : DeclId) (ts : List Ty) : Option DeclId := if ts.isEmpty then some d else cs.at_? d (tys σ ts)
+  let here (d : DeclId) : Option DeclId := if args.isEmpty then some d else cs.at_? d args
+  let field (m : Check.Program.Member) : Option Check.Program.Member := do
+    let first ← match m.first with
+      | .constant e => pure (Initial.constant (← exp cs σ e))
+      | x => pure x
+    let decl ← here m.decl
+    return { m with decl, type := Ty.subst σ m.type, first }
+  let func (f : Func) : Option Func := do
+    let hostResult ← match f.hostResult with
+      | some o => pure (some (← op σ o))
+      | none => pure none
+    let decl ← here f.decl
+    return { f with decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length, hostResult }
+  let fill (f : Fill) : Option Fill := do
+    let adapt ← match f.adapt with
+      | some a => pure (some (← adapt σ a))
+      | none => pure none
+    let asked ← there f.asked f.askedArgs
+    let runs ← there f.runs f.runsArgs
+    return { asked, runs, adapt }
+  let decl ← here c.decl
+  let parent ← match c.parent with
+    | some (.script b) => pure (some (ClassRef.script (← there b c.parentArgs)))
+    | p => pure p
+  let initializer ← match c.initializer with
+    | some d => pure (some (← there d c.initArgs))
+    | none => pure none
+  let startup ← match c.startup with
+    | some d => pure (some (← here d))
+    | none => pure none
+  let members ← c.members.mapM field
+  let statics ← c.statics.mapM field
+  let funcs ← c.funcs.mapM func
+  let fills ← c.fills.mapM fill
+  return { c with decl, name, parent, initializer, startup, members, statics, funcs, fills, typeParams := [], parentArgs := [], initArgs := [] }
+
+/-- What stays of a generic class that is the class of its file. The program of a file has to have a class of that name. -/
+private def shell (c : Class) : Class :=
+  { c with
+    parent := (cs.line c).getLast?.bind (·.parent), isAbstract := true, initializer := none, startup := none, implements := []
+    members := [], statics := [], enums := [], values := [], signals := [], needs := [], funcs := [], fills := [], serves := []
+    properties := [], typeParams := [], parentArgs := [], initArgs := [] }
 
 end
+
+/-- The scripts with an own class for each class with type arguments, in place of the generic one. -/
+structure Expanded where
+  scripts : List Checked
+  /-- The declaration in the source for each one of such a class. -/
+  source  : Std.HashMap DeclId DeclId
+
+def Expanded.place (e : Expanded) (p : Out.Place) : Out.Place :=
+  { p with piece := match p.piece with
+    | .decl d => .decl (e.source.getD d d)
+    | .body b => .body { b with owner := e.source.getD b.owner b.owner } }
+
+/-- A class at type arguments, and its name. -/
+private structure Placed where
+  whole : Class
+  args  : List Ty
+  name  : TypeName
+
+def expanded (x : Externals) (ready : List Checked) : Expanded :=
+  match ready with
+  | [] => { scripts := [], source := {} }
+  | first :: _ =>
+    let cs := first.classes
+    let found : List Need := (listed cs (ready.flatMap fun c => c.cls :: c.inner) (ready.flatMap (·.bodies))).toList.flatMap
+      fun (d, all) => all.map (d, ·)
+    if found.isEmpty && cs.all.values.all (·.typeParams.isEmpty) then { scripts := ready, source := {} } else
+    let placed : List Placed := found.filterMap fun (d, args) => do
+      let whole ← cs.find? d
+      let is ← segment x cs args
+      return { whole, args, name := { whole.name with inner := whole.name.inner ++ ["is", is] } }
+    -- The order of the uses is no part of an artifact.
+    let text (p : Placed) : String := (Sym.of p.name .self).text
+    let placed := placed.mergeSort fun a b => decide (text a ≤ text b)
+    -- The numbers go down from the last one, so no declaration of the source has them.
+    let parts : List ((DeclId × List Ty) × DeclId) := (placed.flatMap fun p =>
+      (p.whole.decl :: ((p.whole.members ++ p.whole.statics).map (·.decl) ++ p.whole.funcs.map (·.decl))).map (·, p.args)).zipIdx.map
+        fun (part, i) => (part, { part.1 with path := 0xFFFFFFFF - UInt32.ofNat i })
+    let atArgs : Std.HashMap DeclId (List (List Ty × DeclId)) := parts.foldl (init := {}) fun m ((d, args), own) =>
+      m.insert d ((args, own) :: m.getD d [])
+    let source : Std.HashMap DeclId DeclId := parts.foldl (init := {}) fun m ((d, _), own) => m.insert own d
+    let cs := { cs with atArgs }
+    let functions : List (DeclId × Instance) := found.filterMap fun (d, args) => do
+      if (cs.find? d).isSome then none
+      let n := outerCount cs d
+      let decl ← if n == 0 then some d else cs.at_? d (args.take n)
+      let is ← segment x cs (args.drop n)
+      return (decl, { args := args.drop n, mark := ".is." ++ is })
+    let instances : Std.HashMap DeclId (List Instance) :=
+      (functions.mergeSort fun a b => decide (a.2.mark ≤ b.2.mark)).foldr (init := {}) fun (d, i) m => m.insert d (i :: m.getD d [])
+    let closed (c : Class) : Class := if c.typeParams.isEmpty then (classAt cs c [] c.name).getD c else shell cs c
+    let made : List (Placed × Class) := placed.filterMap fun p => (classAt cs p.whole p.args p.name).map (p, ·)
+    let kept := cs.all.values.filter fun c => c.typeParams.isEmpty || c.outer.isNone
+    let classes : Classes := { Classes.of (kept.map closed ++ made.map (·.2)) with instances, atArgs }
+    let scripts := ready.map fun c =>
+      let own := made.filter fun (p, _) => p.whole.decl.file == c.cls.decl.file
+      let bodies := (c.bodies.filter fun b => outerCount cs b.id.owner == 0).map fun b => (body classes [] b).getD b
+      let more := own.flatMap fun (p, _) => c.bodies.filterMap fun b => do
+        let (o, _) ← cs.items.get? b.id.owner
+        if o != p.whole.decl then none
+        let owner ← cs.at_? b.id.owner p.args
+        let b ← body classes (p.whole.typeParams.zip p.args) b
+        return { b with id := { b.id with owner } }
+      let e : Expanded := { scripts := [], source }
+      { c with
+        cls := closed c.cls, inner := (c.inner.filter (·.typeParams.isEmpty)).map closed ++ own.map (·.2), classes
+        bodies := bodies ++ more, uses := c.uses.filter fun d => (classes.find? d).isSome
+        loc := fun p => c.loc (e.place p), line := fun p => c.line (e.place p) }
+    { scripts, source }
 
 end Front.Build.Generic

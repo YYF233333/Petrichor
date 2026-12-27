@@ -239,13 +239,15 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
   let bases := if isIface then [] else engineAbove v bound (.script d)
   let counts := bases.head? == some "Object" || bases.contains "RefCounted"
   let (initializer, whyInit) := if isIface then (none, []) else
-    match ((Check.nearestInit (σ := Unit) v.walkBound (.script d) []).run v ()).1 with
-    | .ok answer => (answer.map (·.1), [])
+    match ((Check.nearestInit (σ := Unit) v.walkBound (.script d) ((v.scopeIds d).map .param)).run v ()).1 with
+    | .ok answer => (answer, [])
     | .error r => (none, [r])
   let startup := (funcs.find? (·.kind == .staticInit)).map (·.decl)
   return ({
     decl := d, name, path, outer := homeOf v d, display := v.shownDecl none d []
-    parent, counts, initializer, startup, isAbstract := isMarked v m.decl "abstract"
+    typeParams := v.scopeIds d, parentArgs := if isIface then [] else (v.item (.cls d)).says.base.args
+    parent, counts, initializer := initializer.map (·.1), initArgs := (initializer.map fun (_, args) => args.map (·.ty)).getD []
+    startup, isAbstract := isMarked v m.decl "abstract"
     implements := if isIface then (v.item (.iface d)).says.parents.map (·.iface) else (v.item (.cls d)).says.implements.map (·.iface)
     members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics, needs, funcs, asks, fills := [], properties
     surface := surfaceOf v made m (needs.map Sym.text ++ (members.filter (·.required)).map (·.name)) }, unshown,
@@ -253,20 +255,24 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
 
 /-! ## What it has in the slots above it -/
 
-/-- What the objects of `c` have in the slot of `g`: the nearest function of its name. None if there is none with a body. -/
-def fillOf (v : DeclView) (cs : Classes) (c : Class) (g : Func) : Option (Except Reason Fill) := do
-  let (_, f) ← cs.nearest? c g.name
+/-- What the objects of `c` have in the slot of `g`, which `k` declares: the nearest function of its name. None if there is
+none with a body. `askedArgs` are the type arguments that `k` has for `c`. -/
+def fillOf (v : DeclView) (cs : Classes) (c k : Class) (askedArgs : List Ty) (g : Func) : Option (Except Reason Fill) := do
+  let (runsArgs, f) ← (cs.lineAt c).findSome? fun (h, args) => (h.funcs.find? (·.name == g.name)).map (args, ·)
   if !f.body then none
-  -- The type parameters of an override are those of `g`, by their places (§2.6.3 point 1).
-  let own := if f.typeParams.isEmpty then f.toFuncSig
-    else f.toFuncSig.subst (f.typeParams.zip (g.typeParams.map fun p => (TyN.param p : Ty)))
-  if own = g.toFuncSig then return .ok { asked := g.decl, runs := f.decl, adapt := none }
+  -- Both in the type parameters of `c`. Those of an override are those of `g`, by their places (§2.6.3 point 1).
+  let asks := g.toFuncSig.subst (k.typeParams.zip askedArgs)
+  let ofAsked : List Ty := (g.typeParams.drop k.typeParams.length).map .param
+  let own := f.toFuncSig.subst (f.typeParams.zip (runsArgs ++ ofAsked))
+  if own = asks then return .ok { asked := g.decl, askedArgs, runs := f.decl, runsArgs, adapt := none }
   let at_ := declPlace v c.decl
+  let Δ := v.env c.decl ++ (v.env g.decl).drop k.typeParams.length
   return do
-    let params ← g.params.zipIdx.mapM fun (s, i) => match own.params[i]? <|> own.rest with
-      | some t => turned v at_ s t (v.env g.decl)
+    let params ← asks.params.zipIdx.mapM fun (s, i) => match own.params[i]? <|> own.rest with
+      | some t => turned v at_ s t Δ
       | none => .error (.internal at_)
-    return { asked := g.decl, runs := f.decl, adapt := some { params, result := ← turned v at_ own.ret g.ret (v.env g.decl) } }
+    let result ← turned v at_ own.ret asks.ret Δ
+    return { asked := g.decl, askedArgs, runs := f.decl, runsArgs, adapt := some { params, result } }
 
 /-- Whether an interface of `c` asks for a method that its engine class has and no script. Nothing here can say what is in that
 slot. -/
@@ -277,8 +283,10 @@ def hostServes (v : DeclView) (cs : Classes) (c : Class) : Bool :=
 def fillsOf (v : DeclView) (cs : Classes) (c : Class) : List Fill × List Reason :=
   if c.isIface then ([], []) else
   let before := ((c.base.bind cs.find?).map fun b => (cs.asked b).map (·.2.decl)).getD []
-  let new := (cs.asked c).filter fun (_, g) => c.funcs.any (·.name == g.name) || !before.contains g.decl
-  parted (new.filterMap fun (_, g) => fillOf v cs c g)
+  let above : List (Class × List Ty) := cs.lineAt c ++ (cs.ifaces c).map (·, [])
+  parted <| above.flatMap fun (k, args) =>
+    let new := k.funcs.filter fun g => g.slotted && (c.funcs.any (·.name == g.name) || !before.contains g.decl)
+    new.filterMap (fillOf v cs c k args)
 
 /-! ## All of them -/
 
@@ -289,19 +297,6 @@ structure Described where
   /-- The exported variables that have no row in `Class.properties`. That keeps their files from getting a program
   (`Scripts.limits`). -/
   unshown : List DeclId
-
-def Classes.of (cs : List Class) : Classes where
-  all := cs.foldl (init := {}) fun all c => all.insert c.decl c
-  enums := cs.foldl (init := {}) fun all c => c.enums.foldl (fun a e => a.insert e.decl (c.decl, e)) all
-  values := cs.foldl (init := {}) fun all c => c.values.foldl (fun a (d, t) => a.insert d (c.decl, t)) all
-  items := cs.foldl (init := {}) fun items c =>
-    let items := c.values.foldl (fun a (d, v) =>
-      let a := v.initials.foldl (fun a f => a.insert f.decl (d, .part f)) a
-      v.funcs.foldl (fun a f => a.insert f.decl (d, .func f)) a) items
-    let items := c.members.foldl (fun a m => a.insert m.decl (c.decl, .field m false)) items
-    let items := c.statics.foldl (fun a m => a.insert m.decl (c.decl, .field m true)) items
-    let items := c.asks.foldl (fun a p => a.insert p.decl (c.decl, .property p)) items
-    c.funcs.foldl (fun a f => a.insert f.decl (c.decl, .func f)) items
 
 /-- The classes of every file with a tree. -/
 def Scripts.described (s : Scripts) (known : Known) : Described :=

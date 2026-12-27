@@ -131,6 +131,8 @@ structure Setting where
 /-- A generic function of a script, called without its type arguments (§2.7.2 point 3). -/
 structure Inferred where
   decl  : DeclId
+  /-- The type arguments of the class around it, which are known. -/
+  outer : List View
   super : Bool
   deriving Inhabited
 

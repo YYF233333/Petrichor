@@ -24,7 +24,7 @@ def named (c : Cx) (n : UInt32) (t : View) (x : NameId) : Judge St Setting := do
         return (← decl? d).bind fun e => if e.kind == .var && !e.static then e.name else none
       .refuse (.namedArg x (some own)) at_
     if e.kind != .var then .refuse (.notWritable .const) at_
-    let slot := objectSlot (.outside k d e.getter e.setter) ((← decl? k).any (·.kind == .iface))
+    let slot := objectSlot (.outside k d e.getter e.setter (args.map TyN.ty)) ((← decl? k).any (·.kind == .iface))
     return ⟨slot, ← Read.typeAt d .value args⟩
   | .host (.cls _) _ (.prop _ none ..) => .refuse (.notWritable .readonly) at_
   | .host (.cls (.engine k)) name (.prop t (some u) get set i) =>
