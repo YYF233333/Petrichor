@@ -1,4 +1,8 @@
-import Front.Scene.Stored
+module
+
+public import Front.Scene.Stored
+
+public section
 
 /-
 What a build answers about scenes, resources, autoloads and scripts of other languages (`Front.Fact`), from

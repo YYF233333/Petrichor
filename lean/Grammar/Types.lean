@@ -1,7 +1,11 @@
 /-
 Types: spec 01 §1.4.1, the productions from `type_params` on and items 4 and 5.
 -/
-import Grammar.Read
+module
+
+public import Grammar.Read
+
+public section
 
 namespace Grammar
 open Syntax

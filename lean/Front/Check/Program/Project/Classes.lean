@@ -1,6 +1,10 @@
-import Front.Check.Program.Project.Solve
-import Front.Check.Program.Project.Exports
-import Front.Check.Program.Project.Properties
+module
+
+public import Front.Check.Program.Project.Solve
+public import Front.Check.Program.Project.Exports
+public import Front.Check.Program.Project.Properties
+
+public section
 
 /-
 The classes and interfaces of the scripts as their programs are written from them (`Front.Check.Program.Class`): what each declares

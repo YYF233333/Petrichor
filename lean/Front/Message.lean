@@ -1,5 +1,9 @@
-import Front.Issue
-import Front.Text
+module
+
+public import Front.Issue
+public import Front.Text
+
+public section
 
 /-
 What a user reads of an error, warning or hint. The parser has the texts of its

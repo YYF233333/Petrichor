@@ -1,7 +1,11 @@
-import Front.Verify.Dispatch
-import Front.Build.Emit
-import Front.Build.Link
-import Front.Build.Output
+module
+
+public import Front.Verify.Dispatch
+public import Front.Build.Emit
+public import Front.Build.Link
+public import Front.Build.Output
+
+public section
 
 /-
 From the checked files of a project to an artifact for each, or to why there is

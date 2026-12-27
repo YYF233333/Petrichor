@@ -1,10 +1,14 @@
-import Front.Check.Local
-import Front.Check.Written
-import Front.Check.Conv
-import Front.Check.Read
-import Front.Check.Common
-import Front.Check.Operator
-import Front.Check.Constant
+module
+
+public import Front.Check.Local
+public import Front.Check.Written
+public import Front.Check.Conv
+public import Front.Check.Read
+public import Front.Check.Common
+public import Front.Check.Operator
+public import Front.Check.Constant
+
+public section
 
 /-
 Values with two exits (§3.1.3, §3.7.1): `is`, `as`, `== None`, `and`, `or`, `not`, and what these

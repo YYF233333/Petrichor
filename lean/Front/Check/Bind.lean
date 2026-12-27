@@ -1,4 +1,8 @@
-import Front.Check.Choice
+module
+
+public import Front.Check.Choice
+
+public section
 
 /-
 `f.bind(b, ...)`, whose function calls `f` with its own arguments and then these (§3.3 point 4).

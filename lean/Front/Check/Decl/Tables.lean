@@ -1,5 +1,9 @@
-import Front.Check.Decl
-import Front.Check.Decl.Arguments
+module
+
+public import Front.Check.Decl
+public import Front.Check.Decl.Arguments
+
+public section
 
 /-
 What the check of a declaration gives back beside its reports (`Out.DeclOut`): what the names in

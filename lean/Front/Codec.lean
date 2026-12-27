@@ -1,4 +1,9 @@
-import Front.Read
+module
+
+public import Front.Read
+import all Front.Read
+
+public section
 
 /-
 How values are written as 32-bit words, little-endian, and read back. A `Codec`

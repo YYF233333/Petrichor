@@ -1,4 +1,8 @@
-import Types
+module
+
+public import Types
+
+public section
 
 /- Values shared by the checker, host and emitter. -/
 

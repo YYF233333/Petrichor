@@ -1,4 +1,8 @@
-import Front.Issue
+module
+
+public import Front.Issue
+
+public section
 
 namespace Front
 

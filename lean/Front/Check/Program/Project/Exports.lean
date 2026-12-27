@@ -1,4 +1,8 @@
-import Front.Check.Program.Notes
+module
+
+public import Front.Check.Program.Notes
+
+public section
 
 /-
 How the inspector shows the exported variables of a class, and how scenes store them (§6.5): the rows `property` of its

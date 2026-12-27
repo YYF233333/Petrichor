@@ -1,5 +1,9 @@
-import Front.Check.Decl.Omitted
-import Front.Check.Legal
+module
+
+public import Front.Check.Decl.Omitted
+public import Front.Check.Legal
+
+public section
 
 /-
 The items that the checks of declarations answer, for the call `Front.DeclView.workItem`. The

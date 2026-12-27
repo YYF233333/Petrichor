@@ -1,5 +1,9 @@
-import Front.Check.Program.Body.Iterate
-import Front.Check.Receive
+module
+
+public import Front.Check.Program.Body.Iterate
+public import Front.Check.Receive
+
+public section
 
 namespace Front.Check.Program.Selected.Match
 open Types Out Syntax _root_.Check

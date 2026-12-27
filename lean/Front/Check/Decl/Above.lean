@@ -1,5 +1,9 @@
-import Front.Check.Decl.Names
-import Front.Check.Member
+module
+
+public import Front.Check.Decl.Names
+public import Front.Check.Member
+
+public section
 
 /-
 A member against the classes above its own (§2.2, §2.6.3): no name a second time, but for a

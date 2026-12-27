@@ -1,4 +1,8 @@
-import Front.Check.Program.Context
+module
+
+public import Front.Check.Program.Context
+
+public section
 
 /-
 A static method by its name alone, in static code (§2.6.3 point 2). It means that of the class in which the code stands. Where

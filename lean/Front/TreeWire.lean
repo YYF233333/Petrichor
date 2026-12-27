@@ -10,7 +10,11 @@ its parts in order. The parts of a List kind end with the byte 255, which is no
 kind. An operator of a `BinaryChain` is one byte between its operands. So the
 bytes hold no count and no size that could disagree with the parts.
 -/
-import Front.Tree
+module
+
+public import Front.Tree
+
+public section
 
 namespace Syntax
 open SyntaxKinds

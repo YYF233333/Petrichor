@@ -1,6 +1,10 @@
-import Front.Check.Decl.Items
-import Front.Check.Decl.Tables
-import Front.Check.Required
+module
+
+public import Front.Check.Decl.Items
+public import Front.Check.Decl.Tables
+public import Front.Check.Required
+
+public section
 
 /-
 What one call of the front end works out: an item, or the declarations of a file. The calls of

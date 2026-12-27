@@ -4,7 +4,11 @@ Bodies: spec 01 §1.2 items 2 to 4, and the ends of statements of §1.1 item 4.
 What the chapter says by `INDENT` and `DEDENT` is said here of the lines: those of
 a block stand equally far in, and further than the line that opened it.
 -/
-import Grammar.Read
+module
+
+public import Grammar.Read
+
+public section
 
 namespace Grammar
 open Syntax

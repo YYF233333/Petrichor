@@ -1,6 +1,10 @@
-import Front.Check.Program.Contract
-import Front.Check.Conv
-import Front.DeclNames
+module
+
+public import Front.Check.Program.Contract
+public import Front.Check.Conv
+public import Front.DeclNames
+
+public section
 
 /-
 The properties that interfaces ask for, and what each class has for them (§2.6.3 point 4): a variable of its own or of a

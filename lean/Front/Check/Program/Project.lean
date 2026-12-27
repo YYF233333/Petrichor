@@ -1,6 +1,10 @@
-import Front.Check.Program.Notes
-import Front.Check.Program.Project.Classes
-import Front.Check.Program.Project.Scenes
+module
+
+public import Front.Check.Program.Notes
+public import Front.Check.Program.Project.Classes
+public import Front.Check.Program.Project.Scenes
+
+public section
 
 /-
 From the sources of a project to what its bodies are checked by, and its programs written from: a

@@ -1,5 +1,10 @@
-import Front.Naming
-import Front.Ok
+module
+
+public import Front.Naming
+public import Front.Ok
+meta import Front.Naming
+
+public section
 
 /- Assign Core names and source locations to declarations in a project. -/
 

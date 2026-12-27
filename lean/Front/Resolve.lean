@@ -1,6 +1,13 @@
-import Front.BuiltinNames
-import Front.Place
-import Front.Symbol
+module
+
+public import Front.BuiltinNames
+public import Front.Place
+public import Front.Symbol
+meta import Types.Ty
+meta import Front.BuiltinNames
+meta import Language.Words
+
+public section
 
 /-
 What a type written in a script means (§2.3, §2.7.2), and the calls

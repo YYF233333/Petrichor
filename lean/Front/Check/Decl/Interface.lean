@@ -1,4 +1,8 @@
-import Front.Check.Decl.Above
+module
+
+public import Front.Check.Decl.Above
+
+public section
 
 /-
 What interfaces ask for (§2.1.3, §2.6.3 point 4), and the methods without a body that a

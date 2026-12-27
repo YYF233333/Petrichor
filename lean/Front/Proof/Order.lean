@@ -1,4 +1,12 @@
-import Front.Input
+module
+
+public import Front.Input
+import all Types.Dec.Meet
+import all Front.Decls
+import all Front.Resolve
+import all Front.Input
+
+public section
 
 /-
 What a header call gives does not depend on an item that the order of work keeps

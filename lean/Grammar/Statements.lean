@@ -1,7 +1,11 @@
 /-
 Statements: spec 01 §1.4.2, with annotations (§1.4.1) and `if` (§1.2 item 3).
 -/
-import Grammar.Patterns
+module
+
+public import Grammar.Patterns
+
+public section
 
 namespace Grammar
 open Syntax

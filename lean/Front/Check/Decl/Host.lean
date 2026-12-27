@@ -1,4 +1,8 @@
-import Front.Check.Decl.Annotation
+module
+
+public import Front.Check.Decl.Annotation
+
+public section
 
 /-
 What a declaration shows the host by its name (§6.3.1) and in the inspector (§6.5.1): types

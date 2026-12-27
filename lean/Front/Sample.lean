@@ -1,4 +1,8 @@
-import Front.Facts
+module
+
+public import Front.Facts
+
+public section
 
 /-
 Small projects, as C++ would answer about them. Their sources are in

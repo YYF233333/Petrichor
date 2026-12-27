@@ -2,7 +2,11 @@
 A whole file: spec 01 §1.4.1, `file` and items 1b to 1d. `Grammar.read` is the syntax of
 the language: from the bytes of a file to its tree, or to why there is none.
 -/
-import Grammar.Members
+module
+
+public import Grammar.Members
+
+public section
 
 namespace Grammar
 open Syntax SyntaxKinds

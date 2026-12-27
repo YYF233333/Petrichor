@@ -1,8 +1,12 @@
-import Front.Check.Program.Contract
-import Front.Check.Cx
-import Front.Check.Host
-import Front.DeclNames
-import Front.Input
+module
+
+public import Front.Check.Program.Contract
+public import Front.Check.Cx
+public import Front.Check.Host
+public import Front.DeclNames
+public import Front.Input
+
+public section
 
 /- Inputs and intermediate results used only during checking. -/
 

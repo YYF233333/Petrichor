@@ -1,4 +1,8 @@
-import Front.Check.Program.Body.Sequence
+module
+
+public import Front.Check.Program.Body.Sequence
+
+public section
 
 /- Operations on typed dictionaries (§4.5.1). A lookup by key uses the
 table relation. A lookup by value uses the same comparison as an array. -/

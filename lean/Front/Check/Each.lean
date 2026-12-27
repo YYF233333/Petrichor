@@ -1,6 +1,10 @@
-import Front.Check.Flow
-import Front.Check.Loop
-import Front.Check.Call
+module
+
+public import Front.Check.Flow
+public import Front.Check.Loop
+public import Front.Check.Call
+
+public section
 
 /-
 `for x in source` (§3.7.3, §4.5.2).

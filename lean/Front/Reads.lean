@@ -1,9 +1,13 @@
-import Front.Judge
-import Types.Dec.Cap
-import Types.Dec.Meet
-import Types.Dec.Order
-import Types.Dec.Shape
-import Types.Spec.Common
+module
+
+public import Front.Judge
+public import Types.Dec.Cap
+public import Types.Dec.Meet
+public import Types.Dec.Order
+public import Types.Dec.Shape
+public import Types.Spec.Common
+
+public section
 
 /-
 What the relations between types rest on (`Judge.rests`), one function for each

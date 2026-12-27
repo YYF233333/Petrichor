@@ -1,5 +1,24 @@
-import Front.OutSample
-import Front.Proof.Sample
+module
+
+public import Front.OutSample
+public import Front.Proof.Sample
+import all Types.Dec.Meet
+import all Front.BuiltinNames
+import all CoreK.Loc
+import all Front.SourcePlace
+import all Language.Words
+import all Front.Decls
+import all SyntaxKinds
+import all Front.Tree
+import all Front.Place
+import all Front.Resolve
+import all Front.Issue
+import all Front.Side
+import all Front.Out
+import all Front.Sample
+import all Front.OutSample
+
+public section
 
 /-
 The conditions on what the calls give can hold together, for outputs with errors

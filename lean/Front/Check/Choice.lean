@@ -1,5 +1,9 @@
-import Front.Check.Literal
-import Front.Check.Lookup
+module
+
+public import Front.Check.Literal
+public import Front.Check.Lookup
+
+public section
 
 /-
 Choosing among several signatures (§3.3 point 2): the constructors of the engine's types, its

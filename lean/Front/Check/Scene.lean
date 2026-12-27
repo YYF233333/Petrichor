@@ -1,7 +1,11 @@
-import Front.Check.NodeClass
-import Front.Check.Decl.Host
-import Front.Check.Decl.Omitted
-import Front.Check.Decl.Arguments
+module
+
+public import Front.Check.NodeClass
+public import Front.Check.Decl.Host
+public import Front.Check.Decl.Omitted
+public import Front.Check.Decl.Arguments
+
+public section
 
 /-
 Scenes, resources and autoloads against the scripts (§6.6.1, §7.1.2): whether each script can

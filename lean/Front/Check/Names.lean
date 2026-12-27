@@ -1,7 +1,11 @@
-import Front.Check.State
-import Front.Proof.FactReads
-import Front.Check.Builtin
-import Front.Check.Serves
+module
+
+public import Front.Check.State
+public import Front.Proof.FactReads
+public import Front.Check.Builtin
+public import Front.Check.Serves
+
+public section
 
 /-
 What a name in an expression stands for (§2.3), and who may use it (§2.4).

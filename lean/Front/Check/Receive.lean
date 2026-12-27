@@ -1,5 +1,9 @@
-import Front.Check.Conv
-import Front.Check.Scenes
+module
+
+public import Front.Check.Conv
+public import Front.Check.Scenes
+
+public section
 
 /- Reception from a Variant (§6.1.2). Both annotated iteration and
 bulk input from a bare container use these conversions. -/

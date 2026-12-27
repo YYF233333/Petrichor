@@ -1,7 +1,11 @@
-import Front.Check.Program.Slot
-import Front.SourcePlace
-import Front.Values
-import Front.Naming
+module
+
+public import Front.Check.Program.Slot
+public import Front.SourcePlace
+public import Front.Values
+public import Front.Naming
+
+public section
 
 /- The result of whole-project checking. Emission consumes the checked
 classes, bodies and external bindings without a source tree or declaration view. -/

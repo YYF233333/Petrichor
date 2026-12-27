@@ -1,4 +1,10 @@
-import Front.Check.Program.Notes
+module
+
+public import Front.Check.Program.Notes
+import all Front.Check.Program.Notes
+import all Front.Issue
+
+public section
 
 namespace Front.Check.Program
 open Out

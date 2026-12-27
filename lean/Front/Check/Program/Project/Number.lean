@@ -1,4 +1,8 @@
-import Front.TreeDecode
+module
+
+public import Front.TreeDecode
+
+public section
 
 /-
 The numbers of a tree. `Grammar.read` gives each node a number of its own, in no order that says

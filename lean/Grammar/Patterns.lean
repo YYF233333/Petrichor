@@ -1,7 +1,11 @@
 /-
 Patterns: spec 01 §1.6.
 -/
-import Grammar.Values
+module
+
+public import Grammar.Values
+
+public section
 
 namespace Grammar
 open Syntax

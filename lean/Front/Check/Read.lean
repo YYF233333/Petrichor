@@ -1,6 +1,10 @@
-import Front.Check.Backing
-import Front.Check.Lookup
-import Front.Check.Engine
+module
+
+public import Front.Check.Backing
+public import Front.Check.Lookup
+public import Front.Check.Engine
+
+public section
 
 /-
 Reading what has a name: a local, a member, a static variable, an object with a global name.

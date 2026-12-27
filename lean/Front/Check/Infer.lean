@@ -1,4 +1,8 @@
-import Front.Check.Goal
+module
+
+public import Front.Check.Goal
+
+public section
 
 /-
 Type arguments that a call leaves out (§3.5.4).

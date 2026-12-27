@@ -166,7 +166,7 @@ def render(cst, token):
         "  deriving DecidableEq, Repr, Inhabited",
         "",
         *coded("NodeKind", "`syntax::NodeKind`.", [(name, code) for code, (name, _) in enumerate(kinds)]),
-        "def NodeKind.layout : NodeKind → Layout",
+        "@[expose] def NodeKind.layout : NodeKind → Layout",
         *(f"  | .{lean_name(name)} => .{layout.lower()}" for name, layout in kinds),
         "",
         *coded("BinaryOp", "`syntax::BinaryOp`.", [(name, code) for code, name in enumerate(binary)]),

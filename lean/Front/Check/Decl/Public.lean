@@ -1,5 +1,9 @@
-import Front.Check.Decl.Interface
-import Front.Check.Legal
+module
+
+public import Front.Check.Decl.Interface
+public import Front.Check.Legal
+
+public section
 
 /-
 What the names in the head of a declaration stand for, and what follows from that: who can

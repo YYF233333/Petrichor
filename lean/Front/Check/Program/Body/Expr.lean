@@ -1,11 +1,15 @@
-import Front.Check.Program.Body.Back
-import Front.Check.Program.Body.Capture
-import Front.Check.Program.Body.Expand
-import Front.Check.Program.Body.Parts
-import Front.Check.Program.Context
-import Front.Check.Constant
-import Front.Check.Engine
-import Front.Check.Operator
+module
+
+public import Front.Check.Program.Body.Back
+public import Front.Check.Program.Body.Capture
+public import Front.Check.Program.Body.Expand
+public import Front.Check.Program.Body.Parts
+public import Front.Check.Program.Context
+public import Front.Check.Constant
+public import Front.Check.Engine
+public import Front.Check.Operator
+
+public section
 
 /-
 The code of an expression that has been checked.

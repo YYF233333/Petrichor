@@ -1,7 +1,11 @@
-import Front.Check.Conv
-import Front.Check.Shape
-import Types.Dec.Common
-import Types.Proof.Dec.Shape
+module
+
+public import Front.Check.Conv
+public import Front.Check.Shape
+public import Types.Dec.Common
+public import Types.Proof.Dec.Shape
+
+public section
 
 /-
 How a value that waits becomes one of a type (§3.2.1), and which type it gets where nobody
@@ -98,7 +102,7 @@ def together (w : Where) (n : UInt32) (ss : List Shape) : Judge St Ty := do
     else .refuse (.noCommonType (Shape.allTypes ss).eraseDups) (w.at_ n)
 
 /-- `n` layers around a type. -/
-def layers : Nat → Ty → Ty
+@[expose] def layers : Nat → Ty → Ty
   | 0, t => t
   | n + 1, t => .option (layers n t)
 

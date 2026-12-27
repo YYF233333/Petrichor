@@ -24,6 +24,10 @@ The rest is up to the calls: what they do not need, they must not ask for, or
 a circle would be the front end's and not the program's.
 -/
 
+module
+
+public section
+
 namespace Front
 
 inductive Run (Q : Type) (A : Q → Type) (α : Type) where

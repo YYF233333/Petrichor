@@ -6,8 +6,12 @@ What stands around the place decides which line breaks count (§1.1 item 3, §1.
 so it is an input: `Around`. The rest are the words of every grammar: one after
 another, separated by commas, in brackets, this or else that.
 -/
-import Grammar.Lines
-import Std.Data.HashMap
+module
+
+public import Grammar.Lines
+public import Std.Data.HashMap
+
+public section
 
 namespace Grammar
 open Syntax SyntaxKinds

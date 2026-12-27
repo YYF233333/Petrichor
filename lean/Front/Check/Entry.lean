@@ -1,4 +1,8 @@
-import Front.Check.Form
+module
+
+public import Front.Check.Form
+
+public section
 
 /-
 What is known of an operation that the language or the engine has: which types it takes and
@@ -42,7 +46,7 @@ inductive Ask where
   deriving DecidableEq, Repr, Inhabited
 
 /-- The types of `given` arguments. With `rest`, the last parameter takes any number. -/
-def spread (rest : Bool) (params : List Ty) (given : Nat) : List Ty :=
+@[expose] def spread (rest : Bool) (params : List Ty) (given : Nat) : List Ty :=
   params.take given ++ if rest then List.replicate (given - params.length) (params.getLast?.getD .void) else []
 
 /-- An operand that no argument gives. It stands after the receiver, and calls fill it in. -/

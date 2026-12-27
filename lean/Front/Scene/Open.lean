@@ -1,5 +1,9 @@
-import Front.Scene.Model
-import Std.Data.HashMap
+module
+
+public import Front.Scene.Model
+public import Std.Data.HashMap
+
+public section
 
 /-
 Scenes as they open: the scene that one inherits, those that it has instances of and what it changes in

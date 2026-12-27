@@ -1,4 +1,8 @@
-import Front.Build.Emit.Code
+module
+
+public import Front.Build.Emit.Code
+
+public section
 
 /-
 An entry of a class, and the row that says what the class uses it for.

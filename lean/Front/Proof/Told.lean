@@ -1,4 +1,11 @@
-import Front.Input
+module
+
+public import Front.Input
+import all Front.Decls
+import all Front.Resolve
+import all Front.Input
+
+public section
 
 /-! A header call without an answer has an error to report, or a reason. -/
 

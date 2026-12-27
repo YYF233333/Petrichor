@@ -1,5 +1,9 @@
-import CoreK.Parts
-import Front.Check.Program.Contract
+module
+
+public import CoreK.Parts
+public import Front.Check.Program.Contract
+
+public section
 
 /-
 Whether the rows of a program say of each class what its declarations say.

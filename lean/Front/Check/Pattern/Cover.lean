@@ -1,6 +1,10 @@
-import Front.Check.Read
-import Front.Check.FoldRow
-import Types.Dec.Cover
+module
+
+public import Front.Check.Read
+public import Front.Check.FoldRow
+public import Types.Dec.Cover
+
+public section
 
 /- The columns of the pattern matrix (§3.8). The matrix sees only tags.
 In particular a test that must run can tell it nothing about coverage. -/

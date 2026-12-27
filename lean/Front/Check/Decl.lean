@@ -1,9 +1,13 @@
-import Front.Check.Decl.Names
-import Front.Check.Decl.Above
-import Front.Check.Decl.Interface
-import Front.Check.Decl.Public
-import Front.Check.Decl.Accessor
-import Front.Check.Decl.Host
+module
+
+public import Front.Check.Decl.Names
+public import Front.Check.Decl.Above
+public import Front.Check.Decl.Interface
+public import Front.Check.Decl.Public
+public import Front.Check.Decl.Accessor
+public import Front.Check.Decl.Host
+
+public section
 
 /-
 What is wrong with a declaration (`Out.DeclOut`), beside what the calls for its items

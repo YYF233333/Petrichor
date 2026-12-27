@@ -1,9 +1,13 @@
 /-
 Expressions: spec 01 §1.4.2 with §1.5, and the functions in them.
 -/
-import Grammar.Blocks
-import Grammar.Ranks
-import Grammar.Types
+module
+
+public import Grammar.Blocks
+public import Grammar.Ranks
+public import Grammar.Types
+
+public section
 
 namespace Grammar
 open Syntax SyntaxKinds

@@ -1,5 +1,9 @@
-import Front.Check.Lookup
-import Front.Decls
+module
+
+public import Front.Check.Lookup
+public import Front.Decls
+
+public section
 
 /-
 Which names the types of the language have a meaning for (§3.5.2, §3.4, §3.3), as the lookup

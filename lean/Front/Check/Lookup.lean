@@ -1,5 +1,9 @@
-import Front.Check.Tasks
-import Front.Check.Scenes
+module
+
+public import Front.Check.Tasks
+public import Front.Check.Scenes
+
+public section
 
 /-
 How the checker finds what the language has under a name, an operator or a type. A name is

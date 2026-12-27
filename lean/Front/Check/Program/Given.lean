@@ -1,5 +1,9 @@
-import Front.Check.Program.Project.Outline
-import Front.Check.Body
+module
+
+public import Front.Check.Program.Project.Outline
+public import Front.Check.Body
+
+public section
 
 /-
 What the arguments of annotations are worth (§2.5): constants (§3.6.3), found by the judges of every other constant, with the

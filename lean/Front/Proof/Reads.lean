@@ -1,5 +1,14 @@
-import Front.Reads
-import Front.Proof.Hier
+module
+
+public import Front.Reads
+public import Front.Proof.Hier
+import all Types.Dec.Order
+import all Types.Dec.Meet
+import all Front.Decls
+import all Front.Resolve
+import all Front.Reads
+
+public section
 
 namespace Front
 open Types

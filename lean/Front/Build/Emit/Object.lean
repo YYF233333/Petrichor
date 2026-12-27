@@ -1,4 +1,8 @@
-import Front.Build.Emit.Value
+module
+
+public import Front.Build.Emit.Value
+
+public section
 
 /-
 Objects in the code of a body: what a step is about, and how a call gets into an entry.

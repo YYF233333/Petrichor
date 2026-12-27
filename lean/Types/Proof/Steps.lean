@@ -127,7 +127,7 @@ theorem above_iface {H : Hier} (wf : Shaped H) {Δ : Env} :
 
 /-- The constraints of a parameter can hold of one object together, as far as
 bases go. -/
-def BasesOk (H : Hier) (Δ : Env) : Prop :=
+@[expose] def BasesOk (H : Hier) (Δ : Env) : Prop :=
   ∀ p b, Δ.bound? p = some b → ∀ u ∈ b.uppers, ∀ v ∈ b.uppers, BasesMeet H Δ u.ty v.ty
 
 theorem BasesMeet.up {H : Hier} {Δ : Env} {s s' t t' : Ty} (h : BasesMeet H Δ s t)

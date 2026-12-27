@@ -1,6 +1,10 @@
-import Front.Facts
-import Front.Wire
-import Std.Data.HashMap.Lemmas
+module
+
+public import Front.Facts
+public import Front.Wire
+public import Std.Data.HashMap.Lemmas
+
+public section
 
 /-
 What was asked and answered about a project, for tests. The bytes are by the rules
@@ -33,7 +37,7 @@ structure Numbers where
 
 abbrev Question := Fact ⊕ Item
 
-@[reducible] def Question.Ans : Question → Type
+@[expose, reducible] def Question.Ans : Question → Type
   | .inl f => f.Ans
   | .inr i => i.Ans
 

@@ -1,4 +1,11 @@
-import Front.Ok
+module
+
+public import Front.Ok
+import all Types.Dec.Meet
+import all Front.Decls
+import all Front.Ok
+
+public section
 
 /-
 The view gives the type relations their premise, `Shaped`, whatever errors the

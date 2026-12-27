@@ -1,4 +1,8 @@
-import Front.Decls
+module
+
+public import Front.Decls
+
+public section
 
 /-
 What a build gets about the project beside its scripts: which files there are, what the scene and

@@ -1,5 +1,9 @@
-import Front.Check.Scene
-import Front.Check.Engine
+module
+
+public import Front.Check.Scene
+public import Front.Check.Engine
+
+public section
 
 /-
 Names of members in strings (§7.1.2): `obj.call("go", 1)`, `obj.set("hp", 3)`,

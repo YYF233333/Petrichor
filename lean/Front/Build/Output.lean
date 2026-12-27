@@ -1,4 +1,8 @@
-import Front.Check.Program.Contract
+module
+
+public import Front.Check.Program.Contract
+
+public section
 
 namespace Front.Build
 

@@ -37,6 +37,10 @@ have the property XID_Start or XID_Continue of Unicode 18.0. Written by tests/gr
 whose table has the same source (core/string/char_range.cpp).
 -/
 
+module
+
+public section
+
 namespace Grammar
 
 /-- XID_Start -/

@@ -1,5 +1,9 @@
-import Front.Check.Place
-import Front.Check.Program.Body.Expr
+module
+
+public import Front.Check.Place
+public import Front.Check.Program.Body.Expr
+
+public section
 
 /-
 What an assignment writes (§4.3.2).

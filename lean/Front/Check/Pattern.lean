@@ -1,7 +1,11 @@
-import Front.Check.Pattern.Cover
-import Front.Check.Flow
-import Front.Check.Operator
-import Front.Check.Written
+module
+
+public import Front.Check.Pattern.Cover
+public import Front.Check.Flow
+public import Front.Check.Operator
+public import Front.Check.Written
+
+public section
 
 /- Patterns (§1.6, §3.8). Check all alternatives in the outer scope. The
 matrix decides which branch first closes the fallthrough. Only then check

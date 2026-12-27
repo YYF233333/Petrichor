@@ -43,7 +43,9 @@ private def right : Types.View → Bool
 
 run_cmd do
   let env ← getEnv
-  unless builds env ``wrong && !builds env ``right do throwError "the audit does not see what it looks for"
+  -- `View.mkFunc` is in a file with `module`, which hides its body from every other such file.
+  unless builds env ``wrong && builds env ``Types.View.mkFunc && !builds env ``right do
+    throwError "The audit does not see what it looks for. This file must have no `module`."
   let found := among env `Front.Check (builds env)
   unless found.isEmpty do
     throwError "These build the view of a function by its constructor. Use View.mkFunc: {found.toList}"

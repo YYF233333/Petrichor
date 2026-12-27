@@ -1,5 +1,9 @@
-import Front.Build.Emit.Rows
-import CoreK.Invoke
+module
+
+public import Front.Build.Emit.Rows
+public import CoreK.Invoke
+
+public section
 
 /-
 What the operations that the checker has chosen are in Core-E, and the rows that they need.

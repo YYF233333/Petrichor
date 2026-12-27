@@ -6,7 +6,11 @@ line stands. Blanks, comments, empty lines, and line breaks behind a `\` are gon
 after this; whether the begin of a line counts, as it does not in brackets, is
 for Grammar.Read and Grammar.Blocks.
 -/
-import Grammar.Words
+module
+
+public import Grammar.Words
+
+public section
 
 namespace Grammar
 

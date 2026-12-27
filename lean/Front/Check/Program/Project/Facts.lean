@@ -1,8 +1,12 @@
-import Front.Check.Program.Input
-import Front.Check.Program.Contract
-import Front.Check.Program.Project.Outline
-import Front.Check.Engine
-import Front.Scene
+module
+
+public import Front.Check.Program.Input
+public import Front.Check.Program.Contract
+public import Front.Check.Program.Project.Outline
+public import Front.Check.Engine
+public import Front.Scene
+
+public section
 
 /-
 What the view of a project answers about its files (`Front.Fact`). About its scripts only this

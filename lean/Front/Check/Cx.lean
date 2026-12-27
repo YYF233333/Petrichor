@@ -1,5 +1,9 @@
-import Front.Check.Goal
-import Front.Check.Here
+module
+
+public import Front.Check.Goal
+public import Front.Check.Here
+
+public section
 
 /-
 What stays the same all through one body, and the steps that every part puts together.

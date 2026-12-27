@@ -1,6 +1,10 @@
-import Front.Check.Walk
-import Front.Check.Group
-import Front.Check.Decl.Items
+module
+
+public import Front.Check.Walk
+public import Front.Check.Group
+public import Front.Check.Decl.Items
+
+public section
 
 /-
 What an initial value tells before its body is checked: the type of a declaration that writes

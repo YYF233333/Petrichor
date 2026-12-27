@@ -1,4 +1,8 @@
-import Front.Check.Names
+module
+
+public import Front.Check.Names
+
+public section
 
 namespace Check
 open Types

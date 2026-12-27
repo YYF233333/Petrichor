@@ -1,6 +1,10 @@
-import Front.Issue
-import Front.Symbol
-import Types.Spec
+module
+
+public import Front.Issue
+public import Front.Symbol
+public import Types.Spec
+
+public section
 
 /-
 What tools read of a checked declaration or body, by node: what each name stands

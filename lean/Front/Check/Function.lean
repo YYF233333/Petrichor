@@ -1,6 +1,10 @@
-import Front.Check.Flow
-import Front.Check.Infer
-import Front.Check.Mention
+module
+
+public import Front.Check.Flow
+public import Front.Check.Infer
+public import Front.Check.Mention
+
+public section
 
 /-
 Lambdas (§3.3 point 5), and the parameters of every body.

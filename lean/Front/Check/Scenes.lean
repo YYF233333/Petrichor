@@ -1,4 +1,8 @@
-import Front.Check.Host
+module
+
+public import Front.Check.Host
+
+public section
 
 /-
 Nodes, scenes and resources (§6.6), and what else of the engine's classes gives a type that
@@ -16,7 +20,7 @@ namespace Check.Builtin
 open Types CoreK Out
 open Front (HostFunc)
 
-def nodeTy : Ty := .cls (.engine Front.Word.Node) []
+@[expose] def nodeTy : Ty := .cls (.engine Front.Word.Node) []
 def resourceTy : Ty := .cls (.engine Front.Word.Resource) []
 def errorTy : Ty := .enum_ (.engine none Front.Word.Error) []
 

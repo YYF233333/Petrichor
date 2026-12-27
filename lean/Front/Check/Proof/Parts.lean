@@ -1,4 +1,11 @@
-import Front.Check.Program.Body.Expr
+module
+
+public import Front.Check.Program.Body.Expr
+import all Front.Check.Program.Contract
+import all Front.Check.Program.Body.Parts
+import all Front.Check.Program.Body.Expr
+
+public section
 
 /- A conversion plan can be found by any search. Applying it to checked
 parts gives the requested type and cannot itself cause the consistency

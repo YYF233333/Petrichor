@@ -1,4 +1,8 @@
-import Front.Check.Row
+module
+
+public import Front.Check.Row
+
+public section
 
 /-
 The operands, result type and evaluation order of an operation (§3.6.3).
@@ -13,7 +17,7 @@ open Types
 inductive TextKind where
   | string | name | path
 
-def TextKind.ty : TextKind → Ty
+@[expose] def TextKind.ty : TextKind → Ty
   | .string => .builtin .string
   | .name => .builtin .stringName
   | .path => .builtin .nodePath

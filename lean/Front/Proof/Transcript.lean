@@ -1,5 +1,11 @@
-import Front.Transcript
-import Front.Proof.Facts
+module
+
+public import Front.Transcript
+public import Front.Proof.Facts
+import all Front.Facts
+import all Front.Transcript
+
+public section
 
 /-
 A transcript in which `front-check` finds nothing wrong tells of a project of which

@@ -1,5 +1,9 @@
-import Front.Check.Names
-import Types.Proof.Dec.Meet
+module
+
+public import Front.Check.Names
+public import Types.Proof.Dec.Meet
+
+public section
 
 /-
 Whether a member does what another one asks of its name: one that it overrides, or a

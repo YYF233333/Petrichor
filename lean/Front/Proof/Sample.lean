@@ -1,6 +1,18 @@
-import Front.Proof.SampleNames
-import Front.Proof.Hier
-import Front.Proof.Facts
+module
+
+public import Front.Proof.SampleNames
+public import Front.Proof.Hier
+public import Front.Proof.Facts
+import all Types.Dec.Meet
+import all Front.BuiltinNames
+import all Language.Words
+import all Front.Decls
+import all Front.Ok
+import all Types.Dec.Shape
+import all Front.Facts
+import all Front.Sample
+
+public section
 
 /-
 The two premises can hold together: `Sample.legal` meets both, with one class

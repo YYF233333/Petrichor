@@ -3,6 +3,10 @@ Reading from a place in bytes. `Front.Codec` reads words so, and
 `Front.TreeDecode` nodes.
 -/
 
+module
+
+public section
+
 namespace Syntax
 
 inductive Read.Result (α : Type) where
@@ -10,7 +14,7 @@ inductive Read.Result (α : Type) where
   | refused (place : Nat)
 
 /-- Reads from a place in the bytes. -/
-def Read (α : Type) : Type := ByteArray → Nat → Read.Result α
+@[expose] def Read (α : Type) : Type := ByteArray → Nat → Read.Result α
 
 namespace Read
 

@@ -1,4 +1,8 @@
-import Front.BuiltinNames
+module
+
+public import Front.BuiltinNames
+
+public section
 
 /-
 The names that Core-E gives to types, storage and entries. Programs and Σ look

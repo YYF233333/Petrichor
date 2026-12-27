@@ -1,4 +1,16 @@
-import Front.Check.Decl.Accessor
+module
+
+public import Front.Check.Decl.Accessor
+import all Front.Check.Decl.Accessor
+import all Front.Check.Choice
+import all Front.Check.Goal
+import all Front.Check.Shape
+import all Front.Check.Names
+import all Types.Spec.Names
+import all Types.Dec.Construct
+import all Types.Dec.Common
+
+public section
 
 /- What `Front.Check.Decl.Accessor` asks of a method that a property names. -/
 

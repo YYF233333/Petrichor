@@ -1,6 +1,10 @@
-import Front.Ok
-import Front.Side
-import Front.Judge
+module
+
+public import Front.Ok
+public import Front.Side
+public import Front.Judge
+
+public section
 
 /-
 What each call of the front end gives back, and what holds of it.

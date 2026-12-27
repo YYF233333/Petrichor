@@ -1,4 +1,8 @@
-import Front.Check.Initial
+module
+
+public import Front.Check.Initial
+
+public section
 
 /-
 A body by itself: what its code finds when it begins, and where it ends (§2.4, §3.2.2, §3.7.2).

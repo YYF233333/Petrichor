@@ -1,4 +1,13 @@
-import Front.Proof.Hier
+module
+
+public import Front.Proof.Hier
+import all Types.Spec.Meet
+import all Types.Spec.Wf
+import all Types.Dec.Meet
+import all Front.Decls
+import all Front.Ok
+
+public section
 
 /-
 What `legal` accepts is well-formed for the type relations.

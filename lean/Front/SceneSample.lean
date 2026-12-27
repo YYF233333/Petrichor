@@ -1,4 +1,8 @@
-import Front.Sample
+module
+
+public import Front.Sample
+
+public section
 
 /-
 Two projects with scenes, as C++ would answer about them. Their sources are

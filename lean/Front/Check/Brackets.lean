@@ -1,5 +1,9 @@
-import Front.Check.Read
-import Front.Check.Written
+module
+
+public import Front.Check.Read
+public import Front.Check.Written
+
+public section
 
 /-
 `x[...]` behind a name or a link (§1.4.2): the type arguments of a generic type or function, or

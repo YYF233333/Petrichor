@@ -1,5 +1,16 @@
-import Front.Check.Here
-import Front.Proof.Hier
+module
+
+public import Front.Check.Here
+public import Front.Proof.Hier
+import all Front.Decls
+import all Front.Resolve
+import all Front.Ok
+import all Front.Judge
+import all Front.Check.State
+import all Front.Check.Names
+import all Front.Check.Here
+
+public section
 
 /-
 The lookups of `Front.Check.Names` and `Front.Check.Here` find what the relations of the first say.

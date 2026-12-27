@@ -1,7 +1,11 @@
-import Front.Decls
-import Front.Check.Entry
-import Front.Check.Shape
-import Types.Dec.Order
+module
+
+public import Front.Decls
+public import Front.Check.Entry
+public import Front.Check.Shape
+public import Types.Dec.Order
+
+public section
 
 /-
 What the checker decides about an expression: how a value becomes one of another type, and which operation an operator,
@@ -19,7 +23,7 @@ open Front (DeclView)
 /-! ## A value of another type -/
 
 /-- `s ⊑ t`, in a view of the project. -/
-def Above (s t : Ty) : Prop := ∃ (v : DeclView) (Δ : Env), keeps v.hier Δ s t = true
+@[expose] def Above (s t : Ty) : Prop := ∃ (v : DeclView) (Δ : Env), keeps v.hier Δ s t = true
 
 inductive How : Ty → Ty → Type where
   | same {t : Ty} : How t t

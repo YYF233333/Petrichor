@@ -2,7 +2,12 @@
 The operators of expressions and which of them takes its operands first: the table
 of spec 01 §1.5, as data. A smaller rank binds tighter.
 -/
-import Grammar.Read
+module
+
+public import Grammar.Read
+import all Front.Syntax
+
+public section
 
 namespace Grammar
 open Syntax SyntaxKinds

@@ -1,4 +1,8 @@
-import Types
+module
+
+public import Types
+
+public section
 
 /- The spellings of built-in value types are shared by lookup, messages
 and the operation names in the runtime library. -/

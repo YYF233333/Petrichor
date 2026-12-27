@@ -1,4 +1,8 @@
-import Front.Check.Read
+module
+
+public import Front.Check.Read
+
+public section
 
 /- The writable members that can be set by name at construction (§5.1.2 point 2). -/
 

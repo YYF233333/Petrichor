@@ -1,5 +1,9 @@
-import Front.Build.Emit.Property
-import Front.Build.Emit.Closure
+module
+
+public import Front.Build.Emit.Property
+public import Front.Build.Emit.Closure
+
+public section
 
 /-
 The entries of the classes of a file.

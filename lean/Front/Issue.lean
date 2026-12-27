@@ -1,5 +1,9 @@
-import Front.Place
-import Front.Resolve
+module
+
+public import Front.Place
+public import Front.Resolve
+
+public section
 
 /-
 What the front end reports: every error and warning of spec chapters 1 to 7
@@ -406,7 +410,7 @@ def code : Issue → String
   | .orphanFields _ => "orphan_fields"
   | .animationTarget => "animation_target"
 
-def severity : Issue → Severity
+@[expose] def severity : Issue → Severity
   | .onreadyExport | .sharedResource | .orphanFields _ | .animationTarget => .warning
   | .textConversion .. | .nodeNowhere _ | .rootPath _ => .hint
   | _ => .error

@@ -1,6 +1,11 @@
-import Front.Codec
-import Front.Decls
-import Front.Place
+module
+
+public import Front.Codec
+public import Front.Decls
+public import Front.Place
+import all Front.Codec
+
+public section
 
 /-
 The bytes in which questions and answers cross between C++ and Lean.

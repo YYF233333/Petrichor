@@ -1,6 +1,10 @@
-import Front.Out
-import Front.Check.Chosen
-import Front.Check.Program.Slot
+module
+
+public import Front.Out
+public import Front.Check.Chosen
+public import Front.Check.Program.Slot
+
+public section
 
 namespace Check
 open Out Types
@@ -425,7 +429,7 @@ abbrev Key.Val : Key → Type
 /-! ## The state -/
 
 /-- Until a node has been checked it has no value. The file number stands for no file. -/
-def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
+@[expose] def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
 structure Local where
   decl     : LocalDecl
@@ -501,11 +505,11 @@ structure Flow where
 
 namespace Flow
 
-@[inline] def local_ (f : Flow) (x : LocalId) : Now := f.now.getD x ⟨unset, unset⟩
-@[inline] def seen (f : Flow) (p : Path) : Option Seen := f.shown.find? (·.path == p)
+@[expose, inline] def local_ (f : Flow) (x : LocalId) : Now := f.now.getD x ⟨unset, unset⟩
+@[expose, inline] def seen (f : Flow) (p : Path) : Option Seen := f.shown.find? (·.path == p)
 
 /-- All that a judge can learn from a flow. -/
-def at_ (f : Flow) : (k : FlowKey) → Known k.Val
+@[expose] def at_ (f : Flow) : (k : FlowKey) → Known k.Val
   | .live => f.live
   | .empty x => (f.local_ x).empty
   | .held x => (f.local_ x).held
@@ -528,7 +532,7 @@ structure St where
 namespace St
 
 @[inline] def slot (s : St) (n : UInt32) : Slot := s.slots.getD n.toNat default
-@[inline] def «local» (s : St) (x : LocalId) : Local := s.locals.getD x ⟨default, unset, unset, unset, unset⟩
+@[expose, inline] def «local» (s : St) (x : LocalId) : Local := s.locals.getD x ⟨default, unset, unset, unset, unset⟩
 
 /-- The ways that lead to `w`. -/
 def to (s : St) (w : Way) : List Flow := (s.exits.filter (·.1 == w)).map (·.2)

@@ -8,7 +8,11 @@ parts. `raw` is where a kind of cst.h and the forms that stand for it meet, and
 the only thing here that goes through the forms one by one. `Front.TreeWire`
 writes a `Raw` as bytes.
 -/
-import Front.Syntax
+module
+
+public import Front.Syntax
+
+public section
 
 namespace Syntax
 open SyntaxKinds
@@ -73,7 +77,7 @@ inductive Form where
   | slots | list | chain
   deriving DecidableEq
 
-def NodeKind.form (kind : NodeKind) : Form :=
+@[expose] def NodeKind.form (kind : NodeKind) : Form :=
   if kind = .binaryChain then .chain else match kind.layout with
     | .slots => .slots
     | .list => .list

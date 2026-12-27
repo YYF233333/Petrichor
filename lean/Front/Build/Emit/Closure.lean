@@ -1,4 +1,8 @@
-import Front.Build.Emit.Entry
+module
+
+public import Front.Build.Emit.Entry
+
+public section
 
 namespace Front.Build.Emit
 open Front.Check.Program

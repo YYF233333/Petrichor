@@ -1,4 +1,8 @@
-import Front.Check.Program.Project
+module
+
+public import Front.Check.Program.Project
+
+public section
 
 namespace Front.Check.Program.Loads
 open Types Out

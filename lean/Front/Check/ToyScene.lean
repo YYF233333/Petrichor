@@ -1,4 +1,8 @@
-import Front.Check.Toy
+module
+
+public import Front.Check.Toy
+
+public section
 
 /-
 A small reader of scenes, resources and autoloads for the examples of tests/front/decl. It is

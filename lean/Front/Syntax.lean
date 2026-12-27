@@ -56,8 +56,13 @@ form of its items.
   pattern, pattern_part     Pattern, ConstructorPart
   seq_item, map_pair        Pattern, DictPatternEntry; `..` is the pattern's `rest`
 -/
-import SyntaxKinds
-import Types.Ty
+module
+
+public import SyntaxKinds
+meta import SyntaxKinds
+public import Types.Ty
+
+public section
 
 namespace Syntax
 open SyntaxKinds

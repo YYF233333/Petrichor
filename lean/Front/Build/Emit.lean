@@ -1,4 +1,6 @@
-import Front.Build.Emit.Class
+module
+
+public import Front.Build.Emit.Class
 
 /-
 The program of a file in Core-E, from its classes and what their bodies do: `Emit.file`.

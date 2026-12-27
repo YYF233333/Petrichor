@@ -1,6 +1,10 @@
-import Front.Check.Local
-import Front.Check.Read
-import Front.Check.Operator
+module
+
+public import Front.Check.Local
+public import Front.Check.Read
+public import Front.Check.Operator
+
+public section
 
 /-
 What is assigned to (§3.5.5, §4.3.2).

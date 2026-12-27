@@ -1,4 +1,8 @@
-import Front.Check.Host
+module
+
+public import Front.Check.Host
+
+public section
 
 /-
 What signals, tasks and functions with a signature do (§3.3, §3.4): the lines of

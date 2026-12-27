@@ -1,6 +1,10 @@
-import Front.Check.Program.Context
-import Front.Check.Function
-import Front.Check.Tasks
+module
+
+public import Front.Check.Program.Context
+public import Front.Check.Function
+public import Front.Check.Tasks
+
+public section
 
 /- Nested uses count at every enclosing lambda (§3.3 point 5). -/
 

@@ -1,4 +1,8 @@
-import Front.Check.FoldRow
+module
+
+public import Front.Check.FoldRow
+
+public section
 
 /-
 Computing with constants (docs/spec 03 §3.6.3): what a `Form` gives on operands that are known.

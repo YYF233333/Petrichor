@@ -1,4 +1,8 @@
-import Front.Resolve
+module
+
+public import Front.Resolve
+
+public section
 
 /-
 What the answers meet, and who sees to it.

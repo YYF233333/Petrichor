@@ -1,6 +1,10 @@
-import Front.Build.Output
-import Front.Check.Program.Input
-import Front.Scene.Wire
+module
+
+public import Front.Build.Output
+public import Front.Check.Program.Input
+public import Front.Scene.Wire
+
+public section
 
 /-
 The bytes of `PETRICHOR_FRONT_BUILD` (src/admit/front.h), in 32-bit words, little-endian. Bytes

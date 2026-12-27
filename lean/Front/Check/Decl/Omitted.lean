@@ -1,4 +1,8 @@
-import Front.Check.Decl.Interface
+module
+
+public import Front.Check.Decl.Interface
+
+public section
 
 /-
 The types that a declaration leaves out (§3.2.2). A method takes them from the declarations

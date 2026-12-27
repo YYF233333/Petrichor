@@ -1,4 +1,8 @@
-import Front.Check.Decl
+module
+
+public import Front.Check.Decl
+
+public section
 
 /-
 A reader of declarations for the tests of the checks on them (DeclTest.lean): enough of

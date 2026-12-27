@@ -1,5 +1,12 @@
-import Front.Facts
-import Types.Proof.Dec.Shape
+module
+
+public import Front.Facts
+public import Types.Proof.Dec.Shape
+import all Front.Decls
+import all Front.Ok
+import all Front.Facts
+
+public section
 
 /-
 `wrongFacts` finds nothing only where `FactsOk` holds.

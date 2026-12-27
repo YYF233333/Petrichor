@@ -1,5 +1,9 @@
-import Front.Check.Meet
-import Front.Check.Local
+module
+
+public import Front.Check.Meet
+public import Front.Check.Local
+
+public section
 
 /-
 The head of a loop (§3.7.2): what is known there, where the way in meets all ways back.

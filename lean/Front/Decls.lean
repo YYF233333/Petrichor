@@ -1,9 +1,13 @@
-import Front.BuiltinNames
-import Front.SourcePlace
-import Front.Values
-import Language.Words
-import Ops.IntRange
-import Types
+module
+
+public import Front.BuiltinNames
+public import Front.SourcePlace
+public import Front.Values
+public import Language.Words
+public import Ops.IntRange
+public import Types
+
+public section
 
 /- A Fact comes from the project snapshot. An Item comes from a previous
 front-end call. If an Item is missing, the caller receives the first such
@@ -468,7 +472,7 @@ inductive Fact where
   | headless
   deriving DecidableEq, Repr, Inhabited
 
-@[reducible] def Fact.Ans : Fact → Type
+@[expose, reducible] def Fact.Ans : Fact → Type
   | .text _ | .path _ => String
   | .name _ => NameId
   | .counts => Counts
@@ -638,7 +642,7 @@ def Item.owner : Item → DeclId
   | .body b => b.owner
   | .loaded file => ⟨file, 0⟩
 
-@[reducible] def Item.Ans : Item → Type
+@[expose, reducible] def Item.Ans : Item → Type
   | .alias .. => AliasAns
   | .base _ => Option ClassApp
   | .params _ => Header (List Bound)

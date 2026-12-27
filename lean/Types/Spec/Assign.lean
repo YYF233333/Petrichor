@@ -75,7 +75,7 @@ def Ty.options : Nat → Ty → Ty
   | n + 1, t => .option (Ty.options n t)
 
 /-- The outer layers of `Option`, and the type inside them. -/
-def TyN.peel {N : Type} : TyN N → Nat × TyN N
+@[expose] def TyN.peel {N : Type} : TyN N → Nat × TyN N
   | .option t => (t.peel.1 + 1, t.peel.2)
   | t => (0, t)
 

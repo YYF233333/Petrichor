@@ -1,6 +1,10 @@
-import Front.Check.Program.Contract
-import Front.Check.Common
-import Front.Check.Goal
+module
+
+public import Front.Check.Program.Contract
+public import Front.Check.Common
+public import Front.Check.Goal
+
+public section
 
 /-
 From what the checker has chosen for the parts of an expression to its code.

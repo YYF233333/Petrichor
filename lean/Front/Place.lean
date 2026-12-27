@@ -1,5 +1,9 @@
-import Front.Decls
-import Front.Tree
+module
+
+public import Front.Decls
+public import Front.Tree
+
+public section
 
 /-
 Where something stands, in whatever a call gives back, and why something has no

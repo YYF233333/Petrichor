@@ -1,5 +1,9 @@
-import Front.Check.Body
-import Front.Check.Backing
+module
+
+public import Front.Check.Body
+public import Front.Check.Backing
+
+public section
 
 /-
 What an object has to have before it is handed over, and what its construction leaves empty (§5.1.2).

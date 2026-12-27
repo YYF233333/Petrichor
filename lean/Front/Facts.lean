@@ -1,5 +1,9 @@
-import Front.Ok
-import Types.Dec.Shape
+module
+
+public import Front.Ok
+public import Types.Dec.Shape
+
+public section
 
 /-
 `FactsOk` as a program, for the answers that C++ gives about a real project. The

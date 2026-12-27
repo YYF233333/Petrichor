@@ -1,4 +1,8 @@
-import Types.Spec.Common
+module
+
+public import Types.Spec.Common
+
+public section
 
 /-
 Values that are built for the type which their place wants (§3.2.1), where that type is only

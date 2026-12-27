@@ -1,4 +1,8 @@
-import Front.Check.Cx
+module
+
+public import Front.Check.Cx
+
+public section
 
 /-
 Where ways meet (§3.7.1 point 5): what is known from the facts on each path.

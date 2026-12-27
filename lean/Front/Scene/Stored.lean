@@ -1,6 +1,10 @@
-import Front.Place
-import Front.Resolve
-import Front.Scene.Open
+module
+
+public import Front.Place
+public import Front.Resolve
+public import Front.Scene.Open
+
+public section
 
 /-
 What a scene or resource file stores, as the checks take it (`Front.Saved`), and where each part of that is

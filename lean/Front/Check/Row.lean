@@ -1,6 +1,10 @@
-import Front.BuiltinNames
-import CoreK.Prims
-import Language.HostRows
+module
+
+public import Front.BuiltinNames
+public import CoreK.Prims
+public import Language.HostRows
+
+public section
 
 /- An operation available to constant evaluation. The type indices constrain its uses
 in methods.txt and in the signatures read from the host. -/
@@ -23,7 +27,7 @@ def payload : List Ty → Ty
   | ts => .record [] ts
 
 /-- The type of the language that the kind of a primitive's operand is. -/
-def kindTy : CoreK.Kind → Ty
+@[expose] def kindTy : CoreK.Kind → Ty
   | .bool => .builtin .bool
   | _ => .builtin .int
 

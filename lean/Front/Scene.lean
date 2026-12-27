@@ -1,5 +1,7 @@
-import Front.Scene.Facts
-import Front.Scene.Wire
+module
+
+public import Front.Scene.Facts
+public import Front.Scene.Wire
 
 /-
 Scenes, resources and autoloads for a build (§6.6):

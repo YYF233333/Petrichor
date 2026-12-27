@@ -1,5 +1,9 @@
-import Front.Check.Meet
-import Front.Check.Const
+module
+
+public import Front.Check.Meet
+public import Front.Check.Const
+
+public section
 
 /-
 The locals of a body: a declaration, the block in which a name means it, an assignment to the

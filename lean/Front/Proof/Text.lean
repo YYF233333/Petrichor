@@ -1,5 +1,14 @@
-import Front.Sample
-import Front.Text
+module
+
+public import Front.Sample
+public import Front.Text
+import all Front.Decls
+import all Front.Resolve
+import all Front.Sample
+import all Front.DeclNames
+import all Front.Text
+
+public section
 
 /-
 Types as text, on the project `legal` of `Front.Sample`: how they read, and how

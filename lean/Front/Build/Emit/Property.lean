@@ -1,4 +1,8 @@
-import Front.Build.Emit.Entry
+module
+
+public import Front.Build.Emit.Entry
+
+public section
 
 /-
 The properties that interfaces ask for (§2.6.3 point 4).

@@ -1,4 +1,8 @@
-import Front.Check.Names
+module
+
+public import Front.Check.Names
+
+public section
 
 /-
 What a name alone stands for in the code of a body (§2.3), once it is known to be no local.

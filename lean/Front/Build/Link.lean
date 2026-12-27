@@ -1,11 +1,15 @@
-import CoreE.Lower
-import CoreE.Text
-import CoreE.Types
-import CoreK.Parts
-import CoreK.Invoke
-import Front.Build.Output
-import Front.Build.Digest
-import Front.Build.Emit.Lines
+module
+
+public import CoreE.Lower
+public import CoreE.Text
+public import CoreE.Types
+public import CoreK.Parts
+public import CoreK.Invoke
+public import Front.Build.Output
+public import Front.Build.Digest
+public import Front.Build.Emit.Lines
+
+public section
 
 /-
 From what the generator makes of each file to the artifacts of all of them.

@@ -1,6 +1,10 @@
-import Front.Check.Decl.Above
-import Front.Check.Choice
-import Types.Dec.Construct
+module
+
+public import Front.Check.Decl.Above
+public import Front.Check.Choice
+public import Types.Dec.Construct
+
+public section
 
 /-
 Methods that a property names as its accessors (§2.2 point 4).

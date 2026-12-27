@@ -1,5 +1,9 @@
-import Front.InputWire
-import Front.TreeDecode
+module
+
+public import Front.InputWire
+public import Front.TreeDecode
+
+public section
 
 /-
 From the bytes of Front.InputWire back to what a call gets. The trees behind the
@@ -34,7 +38,7 @@ def wordsAt (bytes : ByteArray) : Except Nat (Nat × Nat) :=
 
 /-- Takes a value from the words at a place in the bytes, and from the front of
 the trees. -/
-def Get (α : Type) : Type := ByteArray → Nat → List Raw → Option (α × Nat × List Raw)
+@[expose] def Get (α : Type) : Type := ByteArray → Nat → List Raw → Option (α × Nat × List Raw)
 
 namespace Get
 variable {α β : Type}

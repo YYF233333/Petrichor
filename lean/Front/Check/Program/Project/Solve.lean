@@ -1,6 +1,10 @@
-import Front.Check.Program.Context
-import Front.Check.Program.Project.Facts
-import Front.Work
+module
+
+public import Front.Check.Program.Context
+public import Front.Check.Program.Project.Facts
+public import Front.Work
+
+public section
 
 /-
 Works out the items of a project (`Front.Item`): what the names in the heads mean, what stands above

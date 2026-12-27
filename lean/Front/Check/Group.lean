@@ -1,4 +1,8 @@
-import Front.Input
+module
+
+public import Front.Input
+
+public section
 
 /-
 Parentheses in front of links (§1.4.2): they only group, so `(a.m)(x)` is `a.m(x)`, `(Item).new()` is `Item.new()` and

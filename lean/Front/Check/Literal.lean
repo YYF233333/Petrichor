@@ -1,4 +1,8 @@
-import Front.Check.Meet
+module
+
+public import Front.Check.Meet
+
+public section
 
 /-
 The types of literals and conditional expressions (§3.2.1).

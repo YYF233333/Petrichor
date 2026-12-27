@@ -1,5 +1,9 @@
-import Front.Check.Program.Context
-import Front.Check.Fold
+module
+
+public import Front.Check.Program.Context
+public import Front.Check.Fold
+
+public section
 
 /-
 Reads of a variable that is certain to have no value yet (§5.1.1): in the first values of the variables of an object, in the

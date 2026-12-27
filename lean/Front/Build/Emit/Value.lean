@@ -1,4 +1,8 @@
-import Front.Build.Emit.Operation
+module
+
+public import Front.Build.Emit.Operation
+
+public section
 
 /-
 The values that the code of a body works with, and the operations that the checker has chosen on them.

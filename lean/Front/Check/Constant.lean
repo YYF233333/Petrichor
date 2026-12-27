@@ -1,5 +1,9 @@
-import Front.Check.Literal
-import Front.Check.Fold
+module
+
+public import Front.Check.Literal
+public import Front.Check.Fold
+
+public section
 
 /-
 What an expression is worth as a constant (docs/spec 03 §3.6.3).

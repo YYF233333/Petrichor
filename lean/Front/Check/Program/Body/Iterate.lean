@@ -1,4 +1,8 @@
-import Front.Check.Program.Body.Place
+module
+
+public import Front.Check.Program.Body.Place
+
+public section
 
 /- A checked iteration becomes a scope for its source and a loop with a private
 cursor. No cursor or source name can be assigned by the user's body (§4.5.2). -/

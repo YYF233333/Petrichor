@@ -1,4 +1,9 @@
-import Front.Decls
+module
+
+public import Front.Decls
+import all Front.Decls
+
+public section
 
 /-! `nativeBase` is the first class of the engine on the way up. -/
 

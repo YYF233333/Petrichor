@@ -184,13 +184,17 @@ def generate(source, out):
     # A file outside the repository, as a trial has it, is not looked at again.
     guard = fresh.lean_check(REPO, "src/library/gen_library.py", [source.resolve().relative_to(REPO).as_posix()], path) \
         if source.resolve().is_relative_to(REPO) else ""
-    text = f"""import Front.Check.Row
-import Language.Words
+    text = f"""module
+
+public import Front.Check.Row
+public import Language.Words
 
 /- Written by src/library/gen_library.py from {source.relative_to(REPO).as_posix() if source.is_relative_to(REPO) else source.name}. Do not edit. -/
 
 {guard}
 set_option linter.unusedVariables false
+
+public section
 
 namespace Check.Library
 open Types

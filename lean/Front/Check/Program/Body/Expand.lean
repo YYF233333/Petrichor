@@ -1,5 +1,9 @@
-import Front.Check.Chosen
-import Front.Check.Program.Body.Order
+module
+
+public import Front.Check.Chosen
+public import Front.Check.Program.Body.Order
+
+public section
 
 /- A library call can occur inside another operation. Instantiate its body
 with the chosen operand types before handing the form to emission. The

@@ -1,5 +1,11 @@
-import CoreK.Text
-import KArtifact.Codec
+module
+
+public import CoreK.Text
+public import KArtifact.Codec
+meta import KArtifact.Codec
+meta import CoreK.Text
+
+public section
 
 namespace Front.Build
 

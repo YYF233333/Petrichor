@@ -1,4 +1,8 @@
-import Front.Check.Program.Body.Container
+module
+
+public import Front.Check.Program.Body.Container
+
+public section
 
 /- Loops over a progression of indices. A range used as a value and a
 range used by a statement share the step and the stopping rule. -/

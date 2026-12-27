@@ -1,5 +1,9 @@
-import Front.Check.Common
-import Front.Decls
+module
+
+public import Front.Check.Common
+public import Front.Decls
+
+public section
 
 /-
 What the engine's API gives, as entries: constructors, methods, operators and members of its

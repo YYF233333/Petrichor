@@ -1,5 +1,9 @@
-import Front.Check.Common
-import Front.Check.Operator
+module
+
+public import Front.Check.Common
+public import Front.Check.Operator
+
+public section
 
 /- Implementations of container operations for a running program (§4.5.1).
 The signature, including any conversions and default arguments, is the one
@@ -27,7 +31,7 @@ structure Sequence (box : Ty) where
   size : Row [box] int
   read : Row [box, int] elem
 
-def array (u : Ty) : Sequence (.array u) := ⟨u, Library.array_size u, arrayRead u⟩
+@[expose] def array (u : Ty) : Sequence (.array u) := ⟨u, Library.array_size u, arrayRead u⟩
 
 def packed (u : Ty) : Option (Sequence u) := do
   let .builtin b := u | none

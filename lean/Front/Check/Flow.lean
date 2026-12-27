@@ -1,4 +1,8 @@
-import Front.Check.Test
+module
+
+public import Front.Check.Test
+
+public section
 
 /-
 Statements (§3.7): what is reached, assigned and known behind each.

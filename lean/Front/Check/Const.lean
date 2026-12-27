@@ -1,4 +1,8 @@
-import Front.Check.State
+module
+
+public import Front.Check.State
+
+public section
 
 /-
 What an expression is worth as a constant (docs/spec 03 §3.6.3), and who asks. Working it out is

@@ -1,4 +1,8 @@
-import Front.Build.Emit.Object
+module
+
+public import Front.Build.Emit.Object
+
+public section
 
 /-
 The code of a body in Core-E.

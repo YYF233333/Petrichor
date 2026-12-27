@@ -1,4 +1,9 @@
-import Front.Input
+module
+
+public import Front.Input
+import all Front.Input
+
+public section
 
 /-! `FileInput.check` finds everything wrong with an input that the view can
 show. -/

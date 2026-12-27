@@ -1,4 +1,11 @@
-import Front.Resolve
+module
+
+public import Front.Resolve
+import all Front.Decls
+import all Front.Place
+import all Front.Resolve
+
+public section
 
 namespace Front
 open Types

@@ -1,6 +1,15 @@
-import Front.Proof.Hier
-import Types.Proof.Names
-import Types.Proof.Subst
+module
+
+public import Front.Proof.Hier
+public import Types.Proof.Names
+public import Types.Proof.Subst
+import all Types.Spec.Names
+import all Types.Dec.Meet
+import all Front.Decls
+import all Front.Resolve
+import all Front.Ok
+
+public section
 
 /-
 A written type that resolves names only what exists, with the right number of

@@ -1,5 +1,9 @@
-import Front.Resolve
-import Front.Syntax
+module
+
+public import Front.Resolve
+public import Front.Syntax
+
+public section
 
 /-
 What a type written in the source is to the lookup of names: the syntax tree's

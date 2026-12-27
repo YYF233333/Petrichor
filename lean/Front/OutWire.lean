@@ -1,6 +1,10 @@
-import Front.Message
-import Front.Out
-import Front.Wire
+module
+
+public import Front.Message
+public import Front.Out
+public import Front.Wire
+
+public section
 
 /-
 The bytes of what a call gives back (src/admit/front.h), by the rules of

@@ -1,12 +1,16 @@
-import Front.Ask
-import Front.Build
-import Front.ProgramWire
-import Front.Check.Program
-import Front.Check.Scene
-import Front.InputDecode
-import Front.OutWire
-import Front.Text
-import Front.Work
+module
+
+public import Front.Ask
+public import Front.Build
+public import Front.ProgramWire
+public import Front.Check.Program
+public import Front.Check.Scene
+public import Front.InputDecode
+public import Front.OutWire
+public import Front.Text
+public import Front.Work
+
+public section
 
 /-
 One call of the front end (src/admit/front.h): from the bytes of its input to those of

@@ -1,5 +1,15 @@
-import Front.Reads
-import Front.Sample
+module
+
+public import Front.Reads
+public import Front.Sample
+import all Front.Decls
+import all Front.Resolve
+import all Front.Issue
+import all Types.Dec.Shape
+import all Front.Reads
+import all Front.Sample
+
+public section
 
 namespace Out.Trial
 open Types

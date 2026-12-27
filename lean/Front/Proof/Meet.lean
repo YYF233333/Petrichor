@@ -1,6 +1,15 @@
-import Front.Reads
-import Types.Proof.Members
-import Types.Proof.Dec.Meet
+module
+
+public import Front.Reads
+public import Types.Proof.Members
+public import Types.Proof.Dec.Meet
+import all Types.Spec.Meet
+import all Types.Dec.Order
+import all Types.Dec.Meet
+import all Front.Decls
+import all Front.Reads
+
+public section
 
 /-! Type tests in a project with no failed declarations. -/
 

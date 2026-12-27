@@ -725,10 +725,12 @@ def lean_table(out, path):
     binary = "\n".join(f"  | .{op}, .{a}, .{b} => some {name}" for op, (a, b), name in plain[2])
     new = "\n".join(f"  | .{p} => [{', '.join(names)}]" for p, names in explicit.items())
     every = ",\n    ".join(f"(\"{name}\", [{', '.join(chr(34) + f + chr(34) for f in e.faults)}], {name})" for name, e in out.items())
-    return f"""import Front.Check.Entry
+    return f"""module
+
+public import Front.Check.Entry
 import Language.Words
 import Library
-import SyntaxKinds
+public import SyntaxKinds
 
 /-
 Written by {SCRIPT}, whose head says what is here. Do not edit.
@@ -736,6 +738,8 @@ Written by {SCRIPT}, whose head says what is here. Do not edit.
 
 {fresh.lean_check(REPO, SCRIPT, [METHODS, LIBRARY, "src/library/gen_library.py"], path)}
 set_option linter.unusedVariables false
+
+public section
 
 namespace Check.Builtin.Table
 open Types SyntaxKinds

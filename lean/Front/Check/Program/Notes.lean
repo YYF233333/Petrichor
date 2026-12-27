@@ -1,8 +1,12 @@
-import Front.Check.Program.Given
-import Front.Check.Program.Project.Facts
-import Front.Check.Program.Context
-import Front.Check.Decl.Arguments
-import Front.Message
+module
+
+public import Front.Check.Program.Given
+public import Front.Check.Program.Project.Facts
+public import Front.Check.Program.Context
+public import Front.Check.Decl.Arguments
+public import Front.Message
+
+public section
 
 /-
 The annotations of a file (§2.5): whether each is one of the language and can stand where it does, what

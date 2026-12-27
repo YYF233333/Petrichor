@@ -1,4 +1,8 @@
-import Front.Syntax
+module
+
+public import Front.Syntax
+
+public section
 
 /- Names used as expressions in a lambda, including its defaults and nested bodies.
 The checker looks for references to the lambda's own name. -/

@@ -1,5 +1,9 @@
-import Front.Check.Program.Body.Batch
-import Front.Check.Program.Body.Table
+module
+
+public import Front.Check.Program.Body.Batch
+public import Front.Check.Program.Body.Table
+
+public section
 
 /- Ordered operations share the language's comparison, which can report
 a cycle. A failed comparison must not have changed the input (§4.5.1). -/

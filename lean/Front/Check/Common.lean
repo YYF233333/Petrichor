@@ -1,5 +1,9 @@
-import Language.Table
-import Front.Check.Conv
+module
+
+public import Language.Table
+public import Front.Check.Conv
+
+public section
 
 /-
 Operations of src/ops/methods.txt that src/compiler/language_gen.py cannot read
@@ -131,7 +135,7 @@ def newBareDict {Γ : List Ty} (xs : List (Form (Γ ++ [.builtin .bareDict]) .va
 
 /-! ## Objects -/
 
-def object : Ty := .cls (.engine Front.Word.Object) []
+@[expose] def object : Ty := .cls (.engine Front.Word.Object) []
 
 def asType {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t := of1 sameAs x
 

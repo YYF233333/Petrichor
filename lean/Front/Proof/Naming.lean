@@ -1,5 +1,12 @@
-import Front.DeclNames
-import Front.Proof.Hier
+module
+
+public import Front.DeclNames
+public import Front.Proof.Hier
+import all Front.Naming
+import all Front.SourcePlace
+import all Front.DeclNames
+
+public section
 
 /-
 Two symbols of Core-E with the same text are the same, a row of Σ is no symbol,

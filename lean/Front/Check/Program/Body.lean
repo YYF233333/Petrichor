@@ -1,6 +1,10 @@
-import Front.Check.Program.Body.Match
-import Front.Check.Program.Project.Statics
-import Front.Check.Program.Uses
+module
+
+public import Front.Check.Program.Body.Match
+public import Front.Check.Program.Project.Statics
+public import Front.Check.Program.Uses
+
+public section
 
 /-
 One body: it is checked, and if it has no error, this gives what it does (`Front.Check.Program.Body`).

@@ -1,6 +1,10 @@
-import Front.Check.Program.Project.Solve
-import Front.Check.Program.Notes
-import Front.Check.Scene
+module
+
+public import Front.Check.Program.Project.Solve
+public import Front.Check.Program.Notes
+public import Front.Check.Scene
+
+public section
 
 /-
 What the check of the scenes, the resource files and the autoloads of a project gives (§6.6.1, §7.1.2). The rules

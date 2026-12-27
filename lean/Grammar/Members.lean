@@ -1,7 +1,11 @@
 /-
 Declarations: spec 01 §1.4.1.
 -/
-import Grammar.Statements
+module
+
+public import Grammar.Statements
+
+public section
 
 namespace Grammar
 open Syntax

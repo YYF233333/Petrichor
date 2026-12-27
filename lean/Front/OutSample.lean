@@ -1,5 +1,9 @@
-import Front.Out
-import Front.Sample
+module
+
+public import Front.Out
+public import Front.Sample
+
+public section
 
 /-
 What the calls give for two versions of a method of `Front.Sample`, and for the

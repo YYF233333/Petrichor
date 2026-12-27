@@ -1,5 +1,9 @@
-import Front.Ok
-import Front.Written
+module
+
+public import Front.Ok
+public import Front.Written
+
+public section
 
 /-
 What each call gets besides the view: the trees of the source that it works
@@ -87,7 +91,7 @@ def Head.accessor (h : Head) (setter : Bool) : Option NameId :=
     | _ => none
 
 /-- The code of a body. Its form follows from what it is of. -/
-def _root_.CoreK.Role.Tree : Role → Type
+@[expose] def _root_.CoreK.Role.Tree : Role → Type
   | .func | .getter => Block
   -- `set(v)`: the parameter's name is in no declaration.
   | .setter => Params × Block
@@ -106,7 +110,7 @@ def _root_.CoreK.Role.raws : (r : Role) → r.Tree → List Raw
   | .init, e | .default _, e => [e.raw]
   | .annotation _, a => [a.raw]
 
-def Item.Source : Item → Type
+@[expose] def Item.Source : Item → Type
   | .alias .. => Expr
   -- None for a case of an enum without a number: it is one more than the last.
   | .const _ => Option Expr
@@ -131,7 +135,7 @@ def Item.piece : (i : Item) → i.Source → Out.Piece
   | .loaded file, _ => .decl ⟨file, 0⟩
 
 /-- The trees of a piece, as its own call gets them. -/
-def _root_.Out.Piece.Source : Out.Piece → Type
+@[expose] def _root_.Out.Piece.Source : Out.Piece → Type
   | .decl _ => Head
   | .body b => b.role.Tree
 

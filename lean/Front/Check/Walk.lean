@@ -1,12 +1,16 @@
-import Front.Check.Literal
-import Front.Check.Call
-import Front.Check.Brackets
-import Front.Check.Flow
-import Front.Check.Function
-import Front.Check.Place
-import Front.Check.Loop
-import Front.Check.Each
-import Front.Check.Pattern
+module
+
+public import Front.Check.Literal
+public import Front.Check.Call
+public import Front.Check.Brackets
+public import Front.Check.Flow
+public import Front.Check.Function
+public import Front.Check.Place
+public import Front.Check.Loop
+public import Front.Check.Each
+public import Front.Check.Pattern
+
+public section
 
 /-
 The way through a body: one line for each form of the syntax, which gives the parts of the

@@ -5,8 +5,12 @@ Each rule is about the characters in front of it. It gives the word that they
 begin with and how many of them belong to it. `[1.3.2c]` names the clause that a
 definition states, by the address that tests/cases/index.py gives it.
 -/
-import Front.Syntax
-import Grammar.Letters
+module
+
+public import Front.Syntax
+public import Grammar.Letters
+
+public section
 
 namespace Grammar
 open Syntax (Literal)

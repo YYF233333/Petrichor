@@ -1,5 +1,9 @@
-import Front.Check.Form
-import Front.Values
+module
+
+public import Front.Check.Form
+public import Front.Values
+
+public section
 
 /-
 What computing with constants gives (docs/spec 03 §3.6.3), before it is known how a single row

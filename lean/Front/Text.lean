@@ -1,5 +1,9 @@
-import Front.DeclNames
-import Front.Written
+module
+
+public import Front.DeclNames
+public import Front.Written
+
+public section
 
 /-
 Types as text, which has this one place: C++ gets types by their structure and

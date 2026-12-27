@@ -1,4 +1,8 @@
-import Front.Check.Program.Body.Sequence
+module
+
+public import Front.Check.Program.Body.Sequence
+
+public section
 
 /- Array operations that prepare a whole replacement. The destination
 remains visible through all its aliases until the swap (§4.1.2, §4.5.1). -/

@@ -1,4 +1,8 @@
-import Front.Check.Form
+module
+
+public import Front.Check.Form
+
+public section
 
 namespace Front.Check.Program
 open Types

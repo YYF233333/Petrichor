@@ -1,13 +1,17 @@
-import Ops.Engine
-import Front.Check.Read
-import Front.Check.Written
-import Front.Check.Tasks
-import Front.Check.Operator
-import Front.Check.Infer
-import Front.Check.ByName
-import Front.Check.Dest
-import Front.Check.Bind
-import Front.Check.Receive
+module
+
+public import Ops.Engine
+public import Front.Check.Read
+public import Front.Check.Written
+public import Front.Check.Tasks
+public import Front.Check.Operator
+public import Front.Check.Infer
+public import Front.Check.ByName
+public import Front.Check.Dest
+public import Front.Check.Bind
+public import Front.Check.Receive
+
+public section
 
 /-
 Calls (§3.3). What a call goes to is found first (`callee`), so each argument knows what its

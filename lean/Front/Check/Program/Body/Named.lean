@@ -1,5 +1,9 @@
-import Front.Check.Program.Body
-import Front.Check.Decl.Names
+module
+
+public import Front.Check.Program.Body
+public import Front.Check.Decl.Names
+
+public section
 
 /-
 The accessors that a property only names (§2.2 point 4).

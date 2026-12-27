@@ -1,4 +1,8 @@
-import Front.Check.Decl.Annotation
+module
+
+public import Front.Check.Decl.Annotation
+
+public section
 
 /-
 The arguments of annotations (§2.5, §6.6.2 point 3). They belong to the body of the annotation

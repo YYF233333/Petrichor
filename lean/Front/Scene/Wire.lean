@@ -1,5 +1,10 @@
-import Front.Scene.Model
-import Front.Wire
+module
+
+public import Front.Scene.Model
+public import Front.Wire
+import all Front.Wire
+
+public section
 
 /-
 The bytes of a `World`, as `Front.Wire` has everything, but for texts: these are the count of their bytes

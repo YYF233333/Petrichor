@@ -1,6 +1,10 @@
-import Front.Input
-import Front.TreeWire
-import Front.Wire
+module
+
+public import Front.Input
+public import Front.TreeWire
+public import Front.Wire
+
+public section
 
 /-
 The bytes in which a call gets what it works from: an item with the trees of its

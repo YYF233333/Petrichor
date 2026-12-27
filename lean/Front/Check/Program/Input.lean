@@ -1,4 +1,8 @@
-import Front.Scene.Model
+module
+
+public import Front.Scene.Model
+
+public section
 
 /- One snapshot for project checking, also used by the driver protocol. -/
 

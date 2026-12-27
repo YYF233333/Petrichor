@@ -1,7 +1,11 @@
-import Front.Check.Cx
-import Front.Check.Choice
-import Front.Check.Host
-import Front.Check.Legal
+module
+
+public import Front.Check.Cx
+public import Front.Check.Choice
+public import Front.Check.Host
+public import Front.Check.Legal
+
+public section
 
 /-
 Operators and subscripts (§3.5.1, §3.2.1, §3.2.4).

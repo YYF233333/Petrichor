@@ -1,4 +1,8 @@
-import Front.Decls
+module
+
+public import Front.Decls
+
+public section
 
 /-! What a name in the sources stands for (§2.3), for tools and for the right to it (§2.4). -/
 

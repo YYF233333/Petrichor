@@ -1,5 +1,9 @@
-import Front.Check.Legal
-import Front.Check.Cx
+module
+
+public import Front.Check.Legal
+public import Front.Check.Cx
+
+public section
 
 /-
 A type written in a body: behind `var x:`, `is` and `as`, in brackets, in a lambda (§2.6.1).

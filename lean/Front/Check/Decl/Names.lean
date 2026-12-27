@@ -1,4 +1,8 @@
-import Front.Check.Names
+module
+
+public import Front.Check.Names
+
+public section
 
 /-
 The names that declarations take (§2.1, §2.2, §2.3): once in a scope, against the names of

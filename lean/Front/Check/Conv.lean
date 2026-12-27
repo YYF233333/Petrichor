@@ -1,6 +1,10 @@
-import Front.Check.State
-import Front.Reads
-import Library
+module
+
+public import Front.Check.State
+public import Front.Reads
+public import Library
+
+public section
 
 /-
 How a value of one type becomes one of another (§3.1.1).

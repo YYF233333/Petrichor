@@ -14,7 +14,7 @@ namespace Types
 /-! ## Tables of built-in types and enums -/
 
 /-- The element type of a packed array (03:271). -/
-def Builtin.elem? : Builtin → Option Builtin
+@[expose] def Builtin.elem? : Builtin → Option Builtin
   | .packedByteArray | .packedInt32Array | .packedInt64Array => some .int
   | .packedFloat32Array | .packedFloat64Array => some .float
   | .packedStringArray => some .string

@@ -1,6 +1,10 @@
-import Front.Check.Decl.Names
-import Front.Check.Member
-import Types.Dec.Wf
+module
+
+public import Front.Check.Decl.Names
+public import Front.Check.Member
+public import Types.Dec.Wf
+
+public section
 
 /-
 Whether the types that a declaration writes keep the constraints of what they name

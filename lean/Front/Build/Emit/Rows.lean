@@ -1,9 +1,14 @@
-import CoreE.Syntax
-import CoreK.Text
-import CoreK.Check
-import Front.Build.Output
-import Front.Build.Digest
-import Front.BuiltinNames
+module
+
+public import CoreE.Syntax
+public import CoreK.Text
+public import CoreK.Check
+public import Front.Build.Output
+public import Front.Build.Digest
+public import Front.BuiltinNames
+meta import CoreK.Text
+
+public section
 
 /-
 The types and the rows of Σ that the program of a file is written with.

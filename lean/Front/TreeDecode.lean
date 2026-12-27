@@ -7,8 +7,12 @@ From bytes back to a syntax tree, in three passes that each do one thing:
 
 `lake exe syntax-check` runs the three passes on trees from real sources.
 -/
-import Front.Read
-import Front.TreeWire
+module
+
+public import Front.Read
+public import Front.TreeWire
+
+public section
 
 namespace Syntax
 open SyntaxKinds

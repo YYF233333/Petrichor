@@ -1,6 +1,10 @@
-import Front.Check.Program.Project.Number
-import Front.Input
-import Grammar.File
+module
+
+public import Front.Check.Program.Project.Number
+public import Front.Input
+public import Grammar.File
+
+public section
 
 /-
 The declarations of a file, from its tree: what `Front.Decl` says of each, its head, and the code of

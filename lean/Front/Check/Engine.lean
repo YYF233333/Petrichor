@@ -1,7 +1,11 @@
-import Front.Check.Cx
-import Front.Check.NodeClass
-import Front.Check.Decl.Arguments
-import Front.Check.Scenes
+module
+
+public import Front.Check.Cx
+public import Front.Check.NodeClass
+public import Front.Check.Decl.Arguments
+public import Front.Check.Scenes
+
+public section
 
 /-
 What the project says of the engine's objects, beyond the engine's API (§6.6): the node at a

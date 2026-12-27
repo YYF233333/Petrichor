@@ -1,4 +1,8 @@
-import Front.Wire
+module
+
+public import Front.Wire
+
+public section
 
 /-
 The view that C++ answers for (src/admit/front.h). This is the one place where

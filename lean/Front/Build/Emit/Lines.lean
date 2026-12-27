@@ -1,5 +1,9 @@
-import CoreK.Text
-import KArtifact.Codec
+module
+
+public import CoreK.Text
+public import KArtifact.Codec
+
+public section
 
 /- The table of lines beside an artifact, in the form that src/exec/lines.h tells and
 src/exec/lines.cpp reads. -/

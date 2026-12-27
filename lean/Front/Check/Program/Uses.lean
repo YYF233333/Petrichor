@@ -1,7 +1,11 @@
-import Front.Check.Program.Context
-import Front.Check.Program.Given
-import Front.Check.Body
-import Front.TreeDecode
+module
+
+public import Front.Check.Program.Context
+public import Front.Check.Program.Given
+public import Front.Check.Body
+public import Front.TreeDecode
+
+public section
 
 /-
 The classes that the code of a file goes by, though its program may have nothing of them.

@@ -1,5 +1,9 @@
-import Front.Input
-import Front.Reads
+module
+
+public import Front.Input
+public import Front.Reads
+
+public section
 
 /-
 Of several members with one name, the one that does what each of the others asks for (§2.6.3). It

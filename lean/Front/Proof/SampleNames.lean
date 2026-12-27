@@ -1,4 +1,10 @@
-import Front.Sample
+module
+
+public import Front.Sample
+import all Language.Words
+import all Front.Sample
+
+public section
 
 /-
 What `Sample.nameOf` and `Sample.textOf` say of each other. In a module of its own, as the kernel

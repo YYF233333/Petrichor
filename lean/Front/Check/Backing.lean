@@ -1,4 +1,8 @@
-import Front.Check.Cx
+module
+
+public import Front.Check.Cx
+
+public section
 
 /-
 Which code gets to the slot behind a property itself (§2.2 point 4).

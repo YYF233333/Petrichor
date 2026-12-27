@@ -1,5 +1,9 @@
-import CoreK.Loc
-import Types
+module
+
+public import CoreK.Loc
+public import Types
+
+public section
 
 /- A location used by both the front end and the emitter. Only the checker
 needs the source tree to interpret the node number. -/

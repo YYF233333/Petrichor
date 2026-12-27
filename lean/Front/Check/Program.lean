@@ -1,8 +1,12 @@
-import Ops.Engine
-import Ops.IntBounds
-import Front.Check.Program.Body.Named
-import Front.Check.Program.Early
-import Front.Check.Program.Loads
+module
+
+public import Ops.Engine
+public import Ops.IntBounds
+public import Front.Check.Program.Body.Named
+public import Front.Check.Program.Early
+public import Front.Check.Program.Loads
+
+public section
 
 /- Whole-project checking ends here. A caller that needs diagnostics can stop
 before emitting Core-E or linking programs. -/
