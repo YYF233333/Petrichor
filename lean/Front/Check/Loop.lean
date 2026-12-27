@@ -13,10 +13,8 @@ the meeting of the ways that then lead there. If that says the same, the round c
 next one assumes it, and nothing of the round stays. So a loop that takes nothing away of what was
 known before it is checked once.
 
-The rounds of loops in loops multiply: a loop whose body takes something away takes two for each of
-the one around it. `Loop.budget` bounds them, and from `Loop.deep` on there is one. What the last two
-rounds do not agree on is not known at the head, and it is an error if both know it.
-
+A repeated head witnesses oscillation. Running out of trials says only that the checker
+has no answer. In either case, check for independent errors with the head facts unknown.
 -/
 
 namespace Check
@@ -77,25 +75,10 @@ def sameKnown (a b : Known α) : Bool :=
   | .error _, .error _ => true
   | _, _ => false
 
-/-- What both know. `r` says why it is not known if they know different things. -/
-def bothKnow (r : Reason) (a b : Known α) : Known α :=
-  match a, b with
-  | .ok a, .ok b => if a = b then .ok a else .error r
-  | .error r, _ | _, .error r => .error r
-
 def differ (a b : Known α) : Bool :=
   match a, b with
   | .ok a, .ok b => a ≠ b
   | _, _ => false
-
-theorem bothKnow_ok {r : Reason} {a b : Known α} {x : α} : bothKnow r a b = .ok x ↔ a = .ok x ∧ b = .ok x := by
-  rcases a with _ | a <;> rcases b with _ | b
-  case ok.ok =>
-    by_cases h : a = b
-    · subst h; simp [bothKnow]
-    · simp only [bothKnow, h, ite_false, reduceCtorEq, false_iff, Except.ok.injEq]
-      exact fun ⟨e, f⟩ => h (e.trans f.symm)
-  all_goals simp [bothKnow]
 
 theorem differ_eq {a b : Known α} : differ a b = true ↔ ∃ x y, a = .ok x ∧ b = .ok y ∧ x ≠ y := by
   rcases a with _ | a <;> rcases b with _ | b <;> simp [differ]
@@ -123,44 +106,22 @@ theorem clash_iff {f g : Flow} : clash f g ≠ [] ↔ ∃ k x y, f.at_ k = .ok x
     rw [differ_eq.mpr ⟨x, y, d⟩] at this
     cases this
 
-/-- What both know. -/
-def common (r : Reason) (f g : Flow) : Flow where
-  live := bothKnow r f.live g.live
-  now := Array.ofFn (n := width f g) fun x =>
-    { empty := bothKnow r (f.local_ x).empty (g.local_ x).empty, held := bothKnow r (f.local_ x).held (g.local_ x).held }
-  shown := (paths f g).map fun p => { path := p, what := bothKnow r (f.at_ (.shown p)) (g.at_ (.shown p)) }
-  rest := bothKnow r f.rest g.rest
+theorem same_iff {f g : Flow} : f.same g = true ↔ ∀ k, sameKnown (f.at_ k) (g.at_ k) = true := by
+  exact ⟨fun h => of_keys (P := fun a b => sameKnown a b = true)
+    (fun _ => rfl) (fun _ _ _ h => h) (List.all_eq_true.mp h), fun h => List.all_eq_true.mpr fun k _ => h k⟩
 
-theorem common_at (r : Reason) (f g : Flow) (k : FlowKey) : (common r f g).at_ k = bothKnow r (f.at_ k) (g.at_ k) := by
-  cases k with
-  | live | rest => rfl
-  | empty x | held x =>
-    by_cases c : x < width f g
-    · simp [at_, common, local_, Array.getD, c]
-    · have := Nat.max_le.mp (Nat.not_lt.mp c)
-      have big : (common r f g).now.size ≤ x := by simpa [common] using Nat.not_lt.mp c
-      simp only [at_, past this.1, past this.2, past big]
-      rfl
-  | shown p =>
-    simp only [at_, seen, common]
-    rw [Meet.find_path (fun _ => rfl)]
-    split
-    · rename_i x h
-      split at h
-      · cases h; rfl
-      · cases h
-    · rename_i h
-      split at h
-      · cases h
-      · rename_i no
-        simp only [paths, List.mem_append, not_or] at no
-        have a := unsaid no.1
-        have b := unsaid no.2
-        simp only [at_, seen] at a b
-        rw [a, b]
+/-- §3.7.2.2: an undetermined coordinate keeps its hypothesis for the next round. -/
+def update {α : Type} (h n : Known α) : Known α :=
+  match n with
+  | .ok _ => n
+  | .error _ => h
 
-theorem common_ok {r : Reason} {f g : Flow} {k : FlowKey} {x : k.Val} :
-    (common r f g).at_ k = .ok x ↔ f.at_ k = .ok x ∧ g.at_ k = .ok x := by rw [common_at, bothKnow_ok]
+def advance (h n : Flow) : Flow where
+  live := update h.live n.live
+  now := Array.ofFn (n := width h n) fun x =>
+    { empty := update (h.local_ x).empty (n.local_ x).empty, held := update (h.local_ x).held (n.local_ x).held }
+  shown := (paths h n).eraseDups.map fun p => { path := p, what := update (h.at_ (.shown p)) (n.at_ (.shown p)) }
+  rest := update h.rest n.rest
 
 end Flow
 
@@ -168,53 +129,36 @@ end Flow
 
 namespace Loop
 
-/-- How often the head may change in a loop with so many loops of its function around it. One
-round takes away what the body assigns, and nearly every loop ends with that. -/
-def budget (depth : Nat) : Nat := [8, 4, 4, 2, 2, 2, 1, 1].getD depth 0
-
-/-- With so many loops around it, the body runs once, and what it takes away is the error `loop_types`:
-a second round of each would double the time with every loop. Nobody nests nine loops that each take away
-what a test has shown before them, and a type that is written settles it there too. -/
-def deep : Nat := 8
+/-- Retries across one outermost loop. Each nested loop can multiply its parent's work. -/
+def budget : Nat := 1024
 
 section
 variable (again : Way) (meet : DeclView → St → List Flow → Flow)
-  (at_ : Place) (told : St → List FlowKey → Issue × List Stand) (once : Bool) (m : Step)
+  (at_ : Place) (told : St → List FlowKey → Issue × List Stand) (m : Step)
 
-/-- One round from the head `h`. -/
-def pass (v : DeclView) (s : St) (h : Flow) : St := m.run v (s.withFlow h)
+/-- One walk without trials. Nested loops also get unknown heads, so recovery cannot double
+the work at each level. -/
+def recover (v : DeclView) (s : St) : St :=
+  m.run v { s with flow := s.flow.lost (.here at_), loopFuel := none }
 
-/-- The head to which the round `p` leads. -/
-def next (v : DeclView) (s p : St) : Flow := meet v p (s.flow :: p.to again)
-
-/-- The error of a head that goes on changing. -/
-def restless (s : St) (h n : Flow) : List Diag :=
-  match h.clash n with
-  | [] => []
-  | ks => let (i, also) := told s ks; [⟨i, .code at_, also⟩]
-
-/-- The round that counts, after at most so many others. -/
-def go (v : DeclView) (s : St) : Nat → Flow → St
-  | k, h =>
-    let p := pass m v s h
-    let n := next again meet v s p
-    if h.same n then p else
-    match k with
-    | 0 =>
-      let q := if once then p else pass m v s (h.common (.here at_) n)
-      q.say (restless at_ told s h n)
-    | k + 1 => go v s k n
-
-/-- The error of a loop at `at_`, if one of these is there. -/
-theorem restless_some {s : St} {h n : Flow} (c : h.clash n ≠ []) :
-    ∃ ks, restless at_ told s h n = [⟨(told s ks).1, .code at_, (told s ks).2⟩] := by
-  unfold restless
-  split
-  · contradiction
-  · exact ⟨_, rfl⟩
-
-theorem restless_none {s : St} {h n : Flow} (c : h.clash n = []) : restless at_ told s h n = [] := by
-  unfold restless; rw [c]
+def go (v : DeclView) (s : St) (fuel : Nat) (seen : List Flow) (h : Flow) : St :=
+  let p := m.run v { s with flow := h, loopFuel := some fuel }
+  let back := meet v p (s.flow :: p.to again)
+  let n := h.advance back
+  if h.same n then p else
+  let stop (issue : Issue) (also : List Stand := []) :=
+    let q := recover at_ m v s
+    { q with loopFuel := p.loopFuel }.say [⟨issue, .code at_, also⟩]
+  if seen.any (·.same n) then
+    match h.clash n with
+    | [] => stop (.internal "unresolved facts at the loop head")
+    | ks => let (i, also) := told s ks; stop i also
+  else
+    match fuel, p.loopFuel with
+    | k + 1, some (left + 1) => go v s (min k left) (h :: seen) n
+    | _, _ => stop (.internal "loop analysis reached its work limit")
+termination_by fuel
+decreasing_by omega
 
 end
 
@@ -235,7 +179,9 @@ def Cx.loops (c : Cx) (n : UInt32) (again : Way) (depth : Nat) (xs : List Loop.A
       let names := (ks.filterMap fun | .empty x | .held x => (s.locals[x]?).map (·.decl.name) | .shown p => (s.locals[p.local_]?).map (·.decl.name) | _ => none).eraseDups
       (.loopTypes names, (xs.filter fun x => names.contains x.name).map fun x => .code (c.at_ x.node))
     { run := fun v s =>
-        let r := Loop.go again meet (c.at_ n) told (Loop.deep ≤ depth) m v s (Loop.budget depth) s.flow
+        let r := match if depth = 0 then some Loop.budget else s.loopFuel with
+          | none => Loop.recover (c.at_ n) m v s
+          | some fuel => Loop.go again meet (c.at_ n) told m v s fuel [] s.flow
         r.without again }
 
 end Check

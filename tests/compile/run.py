@@ -440,6 +440,28 @@ var armor := 6
 """
 
 
+def loop_heads():
+    """§3.7.2: recheck at the settled head. Only a repeated, changing head shows oscillation."""
+    loops = "".join("\t" * i + "while on:\n" for i in range(1, 10))
+    body = "\t" * 10
+    clear = "extends Node\nfunc f(on: bool, x: int?) -> void:\n\tif x == None:\n\t\treturn\n" + loops + body + "x = None\n"
+    cycle = """extends Node
+class Base:
+	pass
+class Derived extends Base:
+	pass
+func g(on: bool) -> void:
+	var f: Callable = func() -> Base: return Base.new()
+""" + loops + body + ("\n" + body).join(["f = func():", "\tif f.call() is Base:", "\t\treturn Derived.new()", "\treturn Base.new()"]) + "\n"
+    found = compiled("heads", {"clear.pet": clear, "use.pet": clear + "\tvar v: int = x\n", "cycle.pet": cycle})
+    check(found["clear.pet"] == ("done", []), f"the inner assignment removes the narrowing: {found['clear.pet']}")
+    for path, place, why in (("use.pet", "15:15", 'Expected "int", found "int?"'),
+                             ("cycle.pet", "16:10", 'The type of "f" is not the same in every round')):
+        status, errors = found[path]
+        check(status == "invalid" and len(errors) == 1 and errors[0].startswith(f"res://{path}:{place}: {why}"),
+              f"{path} reports only {why} at {place}: {status} {errors}")
+
+
 def annotated():
     """The annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
     # §6.5.1: the entire array is one leaf, however many layers its elements have.
@@ -509,7 +531,7 @@ def unknown():
 
 # Each compiles projects of its own, into folders of its own.
 with concurrent.futures.ThreadPoolExecutor(JOBS) as threads:
-    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown)]:
+    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown, loop_heads)]:
         part.result()
 if "--keep" not in sys.argv and not failures:
     shutil.rmtree(OUT, ignore_errors=True)

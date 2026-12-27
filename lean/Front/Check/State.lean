@@ -543,6 +543,8 @@ structure St where
   /-- The ways that have not met yet, the last one first. -/
   exits   : List (Way × Flow) := []
   reports : List Diag := []
+  /-- Retries left for the enclosing loop and its nested loops. None outside a trial. -/
+  loopFuel : Option Nat := none
   deriving Inhabited
 
 namespace St
