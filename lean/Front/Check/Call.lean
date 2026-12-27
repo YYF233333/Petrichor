@@ -493,18 +493,6 @@ def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : C
       choice c n k.spot es of ss
   return ⟨ss, t, use⟩
 
-/-- What a place of the call `n` tells. A `Queue[int]` goes to a `Shelf[T]` as the shelf that it is, if it is that with just one
-list of type arguments. -/
-def climbed (c : Cx) (n : UInt32) : Infer.Tell → Judge St (List Infer.Tell)
-  | .below s t => do
-    let above : Option (List Ty) ← Judge.rests (fun v => Front.lows v.own c.Δ true s) fun v =>
-      Front.allUp v.hier c.Δ (Front.steps v.hier c.Δ s) s
-    match ((above.getD []).filter (Infer.sameDecl · t)).eraseDups with
-    -- The open types stand in one of the two.
-    | [u] => return Infer.same n t u ++ Infer.same n u t
-    | _ => return []
-  | x => return [x]
-
 /-- The call `n` of what `f` is, whose type arguments the arguments and the place of the call tell (§3.5.4).
 From there on it is the call with these written out. -/
 def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : Callee) (f : Inferred) : Judge St Callee := do
@@ -516,9 +504,7 @@ def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k :
   let place := match goal with
     | some t => if Infer.settled t.ty then Infer.outward n k.result.ty t.ty else []
     | none => []
-  let tells ← (told ++ place).mapM (climbed c n)
-  let ts ← Infer.solve c.where_ n e.typeParams ss tells.flatten 0 e.typeParams.length
-  meet c.site.piece c.Δ (.decl f.decl (f.outer.map TyN.ty)) (ts.map (n, ·))
+  let ts ← Infer.decided c.where_ n f.decl e.typeParams (f.outer.map TyN.ty) ss (told ++ place)
   let all := f.outer ++ ts.map Ty.unnamed
   -- The number of the arguments has been checked, but not to which members those with names go.
   match e.kind with
