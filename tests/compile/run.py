@@ -363,11 +363,26 @@ def refused():
         check(all(e.startswith(f"res://{path}:{place or ''}") for e in errors), f"{path}: the errors stand at {place}: {errors}")
     check(found["fine.pet"][0] == "done", f"fine.pet beside them compiles: {found['fine.pet']}")
 
-    # A file that breaks off (§1.4) can have a class_name that nobody can read. So a name that nothing has could be that one:
-    # its file has no error of its own, and says which one it rests on.
-    found = compiled("broken", {"syntax.pet": "extends Node\n\nfunc _ready() -> void:\n\tprint(1\n", "name.pet": UNDECLARED, "fine.pet": FINE})
+    def undeclared(errors):
+        return [e.startswith("res://name.pet:4:8: ") and '"other"' in e for e in errors] == [True]
+
+    # A file that breaks off (§1.4) without a class_name takes no name from the others.
+    broken = "extends Node\n\nfunc _ready() -> void:\n\tprint(1\n"
+    found = compiled("broken", {"syntax.pet": broken, "name.pet": UNDECLARED, "fine.pet": FINE})
     check([status for status, _ in found.values()] == ["invalid", "invalid", "done"], f"beside a file that breaks off: {found}")
+    check(undeclared(found["name.pet"][1]), f"name.pet has its own error: {found['name.pet']}")
+
+    # With a class_name that nobody can read, a name that nothing has could be that one: its file has no error of its own, and
+    # says which one it rests on.
+    found = compiled("unnamed", {"syntax.pet": "class_name\n" + broken, "name.pet": UNDECLARED, "fine.pet": FINE})
+    check([status for status, _ in found.values()] == ["invalid", "invalid", "done"], f"beside a class_name without a name: {found}")
     check(["res://syntax.pet" in e for e in found["name.pet"][1]] == [True], f"name.pet rests on syntax.pet: {found['name.pet']}")
+
+    # One that can be read is the name of that class, and of no other: only what uses it rests on its file.
+    found = compiled("named", {"syntax.pet": "class_name Broken\n" + broken, "name.pet": UNDECLARED, "use.pet": "extends Node\n\nvar held: Broken?\n", "fine.pet": FINE})
+    check([status for status, _ in found.values()] == ["invalid", "invalid", "invalid", "done"], f"beside a class that breaks off: {found}")
+    check(undeclared(found["name.pet"][1]), f"name.pet has its own error: {found['name.pet']}")
+    check(["res://syntax.pet" in e for e in found["use.pet"][1]] == [True], f"use.pet rests on syntax.pet: {found['use.pet']}")
 
     # An enum without cases (§2.1.4) breaks nothing off, so an error elsewhere stays one.
     found = compiled("empty", {"empty.pet": "extends Node\n\nenum Nothing {}\n", "name.pet": UNDECLARED})
