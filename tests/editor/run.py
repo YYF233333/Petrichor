@@ -8,9 +8,9 @@ runs tests/editor/project: what somebody sees who writes .pet scripts there
     python tests/editor/run.py [godot] --build
 
 Build the three converted games with their original resources through the project
-compiler. List each script's outcome and keep the editor output in build/editor-projects.
-This measures the current gaps on old inputs. It does not run the games or establish
-whether the compiler was right to refuse a script.
+compiler. Load every script that got a program, including those outside the startup
+scene. Keep both logs in build/editor-projects. This does not exercise gameplay or
+establish whether the compiler was right to refuse a script.
 
     python tests/editor/run.py [godot] --reports
 
@@ -127,6 +127,21 @@ def prepared(name, original, prefix=""):
     return project
 
 
+def load_programs(godot, root, programs):
+    driver = pathlib.Path(__file__).with_name("load.gd").resolve()
+    paths = ["res://" + path.as_posix() for path in programs]
+    log = root.with_suffix(".load.log")
+    with log.open("wb") as out:
+        ran = subprocess.run([godot, "--headless", "--path", root, "--script", driver, "--", *paths],
+                             stdout=out, stderr=subprocess.STDOUT, timeout=180)
+    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    loaded = [line.removeprefix("loaded ") for line in lines if line.startswith("loaded ")]
+    for path in sorted(set(paths) - set(loaded)):
+        print(f"{root.name}: did not load {path}")
+    print(f"{root.name}: exit {ran.returncode}, loaded {len(loaded)}/{len(paths)}, log {log}", flush=True)
+    return ran.returncode == 0 and loaded == paths
+
+
 def builds(godot):
     sys.path.insert(0, os.path.join(ROOT, "tests", "exec"))
     from artifact import read_artifact
@@ -150,11 +165,16 @@ def builds(godot):
             except subprocess.TimeoutExpired:
                 code = "timeout"
         counts = collections.Counter()
+        programs = []
         for path in scripts:
             state = read_artifact(root, path.with_suffix(".petk")).state
             counts[state] += 1
+            if state == "done":
+                programs.append(path)
             print(f"{name}/{path.as_posix()}: {state}")
         print(f"{name}: exit {code}, {len(scripts)} scripts, {dict(counts)}, log {log}", flush=True)
+        if programs:
+            failed |= not load_programs(godot, root, programs)
         failed |= code != 0 or not scripts or counts["done"] != len(scripts)
     return int(failed)
 
