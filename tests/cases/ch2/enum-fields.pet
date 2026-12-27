@@ -188,3 +188,10 @@ enum Never { MORE(next: Never) }
 
 func bad(x: Never) -> Result[int, Never]:
 	return Err(x)  #! lacks at `Err(x)`
+
+
+#> 2.1.4.2 3.1.2a: an enum with fields cannot be made from a number
+enum Offer[T] { Empty, Prize(item: T) }
+
+func cast() -> Offer[int]:
+	return Offer[int](1)  #! not_callable at `Offer[int](1)`
