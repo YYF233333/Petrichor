@@ -2,6 +2,7 @@
 
 #include "library/hold.h"
 
+#include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/variant/callable_custom.hpp>
@@ -136,7 +137,7 @@ bool is_ready(const Type &p_type, std::string &r_why) {
 	return true;
 }
 
-bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots) {
+bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse p_use) {
 	const Variant::Type held = type_of(p_value);
 	const Slot *at = payload(p_value);
 	const bool none = held == Variant::NIL || (held == Variant::OBJECT && !*at);
@@ -174,9 +175,20 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots) {
 				return false;
 			}
 			const Array &array = *reinterpret_cast<const Array *>(at);
-			const Tag tag = tag_of(*p_type.args[0]);
+			const Type &item = *p_type.args[0];
+			const Tag tag = tag_of(item);
+			if (array.get_typed_builtin() != tag.type) {
+				return false;
+			}
 			*r_slots = *at;
-			return array.get_typed_builtin() == tag.type && array.get_typed_class_name() == tag.class_name && same_script(array.get_typed_script(), tag.script);
+			const StringName name = array.get_typed_class_name();
+			const Variant script = array.get_typed_script();
+			if (name == tag.class_name && same_script(script, tag.script)) {
+				return true;
+			}
+			// Only an existing typed view can keep find_children's Node label (§6.2).
+			return p_use == ItemUse::TYPED && (item.kind == ValueKind::OBJECT || item.kind == ValueKind::BINDING) &&
+					name == StringName("Node") && same_script(script, Variant()) && ClassDBSingleton::get_singleton()->is_parent_class(tag.class_name, name);
 		}
 		case ValueKind::DICTIONARY: {
 			if (held != Variant::DICTIONARY) {
@@ -267,7 +279,7 @@ Variant into_element(Owned &&p_value) {
 
 bool lend_element(const Type &p_type, const Variant &p_value, Slot *r_slots) {
 	if (!boxed(p_type)) {
-		return lend_item(p_type, p_value, r_slots);
+		return lend_item(p_type, p_value, r_slots, ItemUse::TYPED);
 	}
 	const auto item = boxed_item(p_value);
 	if (!item || &item->type != &p_type) {
@@ -279,7 +291,7 @@ bool lend_element(const Type &p_type, const Variant &p_value, Slot *r_slots) {
 
 bool take_element(const Type &p_type, Variant &r_value, Slot *r_slots) {
 	if (!boxed(p_type)) {
-		return take_item(p_type, r_value, r_slots);
+		return take_item(p_type, r_value, r_slots, ItemUse::TYPED);
 	}
 	const auto item = boxed_item(r_value);
 	if (!item || &item->type != &p_type || !copy_value(p_type, item->at, r_slots)) {
@@ -289,9 +301,9 @@ bool take_element(const Type &p_type, Variant &r_value, Slot *r_slots) {
 	return true;
 }
 
-bool take_item(const Type &p_type, Variant &r_value, Slot *r_slots) {
+bool take_item(const Type &p_type, Variant &r_value, Slot *r_slots, ItemUse p_use) {
 	Slot lend[MAX_NATIVE_WIDTH];
-	if (!lend_item(p_type, r_value, lend)) {
+	if (!lend_item(p_type, r_value, lend, p_use)) {
 		return false;
 	}
 	// A hold that the engine refuses is one on an object that is being
@@ -321,19 +333,19 @@ bool can_be_unsound(const Type &p_type) {
 	}
 }
 
-bool is_sound_item(const Type &p_type, const Variant &p_item, bool p_gone) {
+bool is_sound_item(const Type &p_type, const Variant &p_item, ItemUse p_use) {
 	Slot slots[MAX_NATIVE_WIDTH];
-	return (p_gone || !is_gone(p_item)) && lend_item(p_type, p_item, slots) && ((p_type.kind != ValueKind::ARRAY && p_type.kind != ValueKind::DICTIONARY) || is_sound(p_type, slots, p_gone));
+	return (p_use != ItemUse::PROBE || !is_gone(p_item)) && lend_item(p_type, p_item, slots, p_use) && ((p_type.kind != ValueKind::ARRAY && p_type.kind != ValueKind::DICTIONARY) || is_sound(p_type, slots, p_use));
 }
 
 } // namespace
 
-bool is_sound(const Type &p_type, const Slot *p_container, bool p_gone) {
+bool is_sound(const Type &p_type, const Slot *p_container, ItemUse p_use) {
 	if (p_type.kind == ValueKind::ARRAY) {
 		const Type &item = *p_type.args[0];
 		const Array &array = lent<Array>(p_container);
 		for (int64_t i = 0; can_be_unsound(item) && i < array.size(); i++) {
-			if (!is_sound_item(item, *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&array, i)), p_gone)) {
+			if (!is_sound_item(item, *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&array, i)), p_use)) {
 				return false;
 			}
 		}
@@ -350,7 +362,7 @@ bool is_sound(const Type &p_type, const Slot *p_container, bool p_gone) {
 		const Variant &name = entries.key(i);
 		empty += type_of(name) == Variant::NIL || (type_of(name) == Variant::OBJECT && !*payload(name));
 		// Two kinds of None are two keys for the engine and one for the language.
-		if (empty > 1 || !is_sound_item(key, name, p_gone) || !is_sound_item(value, entries.value(i), p_gone)) {
+		if (empty > 1 || !is_sound_item(key, name, p_use) || !is_sound_item(value, entries.value(i), p_use)) {
 			return false;
 		}
 	}

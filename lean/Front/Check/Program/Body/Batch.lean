@@ -44,9 +44,7 @@ def concatenate {s : Ty} (how : Form [s] u) (clear : Bool) : Form [.array u, .ar
   .keep first (.seq loop (.arg 2))
 
 def transfer {s : Ty} (how : Form [s] u) (assign : Bool) : Form [.array u, .array s] .void :=
-  let replacement : Form [.array u, .array s] (.array u) :=
-    if h : s = u ∧ assign = true ∧ u ≠ .variant then .arg 1 (by simp [h.1]) else concatenate how assign
-  require (of1 (Library.array_writable u) (.arg 0)) "ReadOnly" (commitArray (.arg 0) replacement)
+  require (of1 (Library.array_writable u) (.arg 0)) "ReadOnly" (commitArray (.arg 0) (concatenate how assign))
 
 /-- The engine knows the tag behind a bare array. A typed array instead
 gets its own fresh default for every new position. Shrinking never asks

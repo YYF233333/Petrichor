@@ -135,7 +135,7 @@ struct Copier {
 		}
 		if (p_type.kind == exec::ValueKind::ENGINE || p_type.kind == exec::ValueKind::ARRAY || p_type.kind == exec::ValueKind::DICTIONARY || resources >= 0) {
 			auto value = copy(to_item(p_type, p_from));
-			return value && take_item(p_type, *value, r_to);
+			return value && take_item(p_type, *value, r_to, ItemUse::TYPED);
 		}
 		return copy_value(p_type, p_from, r_to);
 	}

@@ -117,7 +117,7 @@ FaultKind rows::variant_as(const Type &T, const Variant &a1, OptionOut out) {
 	bool is = true;
 	if (T.kind == exec::ValueKind::ARRAY || T.kind == exec::ValueKind::DICTIONARY) {
 		Slot slots[MAX_NATIVE_WIDTH];
-		is = std::all_of(T.args.begin(), T.args.end(), [](const Type *t) { return tag_proves(*t); }) && lend_item(T, a1, slots) && is_sound(T, slots, false);
+		is = std::all_of(T.args.begin(), T.args.end(), [](const Type *t) { return tag_proves(*t); }) && lend_item(T, a1, slots) && is_sound(T, slots, ItemUse::PROBE);
 	}
 	out.set(is && copy_out(T, a1, out.slots));
 	return FaultKind::NONE;

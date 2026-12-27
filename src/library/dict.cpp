@@ -159,15 +159,17 @@ Container rows::dict_new(const Type &K, const Type &V) {
 	return new_dictionary(K, V);
 }
 
-Container rows::dict_swap_all(const Type &, const Type &, Table a0, Owned a1) {
-	Dictionary &table = shared(a0);
-	Dictionary old = table.duplicate(false);
-	table.assign(lent<Dictionary>(a1.lend().at));
-	return old;
+// With matching tags assign copies the map, keeping freed keys (6b1d992 core/variant/dictionary.cpp:441-454,648-651).
+Container rows::dict_duplicate(const Type &K, const Type &V, Table a0) {
+	Dictionary copy = new_dictionary(K, V);
+	copy.assign(a0.shared());
+	return copy;
 }
 
-Container rows::dict_duplicate(const Type &, const Type &, Table a0) {
-	return a0.shared().duplicate(false);
+Container rows::dict_swap_all(const Type &K, const Type &V, Table a0, Owned a1) {
+	Container old = dict_duplicate(K, V, a0);
+	shared(a0).assign(lent<Dictionary>(a1.lend().at));
+	return old;
 }
 
 void rows::dict_freeze(const Type &, const Type &, Table a0) {
