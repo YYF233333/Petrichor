@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Test
+public import Front.Check.Decl.Omitted
 
 public section
 
@@ -134,6 +135,10 @@ def Cx.returns (c : Cx) (n e : UInt32) (m : Step) : Step :=
         Step.on (fun s => (s.slot e).goal) fun
           | .ok none => c.settle e ≫ .report do
             unless (← look (.type e)) matches .void do .refuse .returnsValue (c.at_ n)
+            if !c.inside.lambda then
+              let some d ← decl? c.site.decl | .stop (.syntax n)
+              if d.kind == .func && !d.typed && (← given_3_2_2 c.site.decl d .result).isNone then
+                .refuse .noValue (c.at_ e)
           | _ => c.value e
   check ≫ .leave ⟨c.inside.fn, .out⟩
 

@@ -36,6 +36,7 @@ inductive How : Ty → Ty → Type where
   /-- The layer stays: `None` is `None`, and the value inside converts. -/
   | under {s t : Ty} (h : How s t) : How (.option s) (.option t)
   | result {a b e f : Ty} (h : How a b) (k : How e f) : How (.result a e) (.result b f)
+  | settled {a b : Ty} (h : How a b) : How (.settled a) (.settled b)
 
 /-! ## A value that waits for its type -/
 

@@ -34,7 +34,6 @@ def tagged (c : At) (n : UInt32) (v : Exp) (tag : Types.Match.Tag) : Making (Tri
     let f : Form [.result a b] (.option b) :=
       .case (.arg 0) .result (.cons (.row makeNone .nil) (.cons (of1 makeSome (.arg 1)) .nil))
     present c n (op p f [v])
-  | .settled _, _ => noCode "a task result pattern" p
   | _, _ => lost c n
 
 def value (c : At) (subject : Exp) (n : UInt32) (e : Expr) : Judge St Trial := do
@@ -42,7 +41,8 @@ def value (c : At) (subject : Exp) (n : UInt32) (e : Expr) : Judge St Trial := d
   match ← look (.pattern n) with
   | .equal op => return [.test (.op p { form := op } [subject, ← taken c e.id (← expr c e)])]
   | .empty op => return [.test (.op p { form := op } [subject])]
-  | _ => noCode "a task result pattern" p
+  | .tag .finished none => return [.split subject "Finished" []]
+  | _ => lost c n
 
 /-- A getter can shrink the array after the shape test. A missing
 index is a miss (§4.5.3). -/
@@ -158,6 +158,11 @@ def pattern (c : At) (v : Exp) : Pattern → Making Trial
       let fields := xs.zipWith (fun x t => Exp.var x t.ty) ts
       let some sub := indices.mapM (fields[·]?) | lost c l.id
       return .split v name xs :: (← partsOf c l.id sub ps)
+    | .tag .finished (some t) | .tag .cancelled (some t) =>
+      let .present _ ([.pattern sub], _) := parts | lost c l.id
+      let tag := if (← look (.pattern l.id)) matches .tag .finished _ then "Finished" else "Cancelled"
+      let x ← fresh t.ty
+      return .split v tag [x] :: (← pattern c (.var x t.ty) sub)
     | .tag tag _ =>
       let .present _ ([.pattern sub], _) := parts | lost c l.id
       let (test, inner) ← tagged c l.id v tag

@@ -58,6 +58,12 @@ struct Ctx {
 
 // A handle points here. Its count is independent of task ownership (§5.3.1).
 struct TaskRecord {
+	enum Kind { BODY,
+		SIGNAL,
+		TIMER,
+		SETTLED,
+		ALL,
+		ANY } kind = BODY;
 	std::unique_ptr<exec::Task> task;
 	const std::thread::id thread = std::this_thread::get_id();
 	std::string entry;
@@ -235,7 +241,13 @@ private:
 		godot::StringName signal;
 		godot::Callable callable;
 		TaskRef target;
+		std::map<uint64_t, size_t> watching;
+		size_t index = 0;
+		bool queued = false;
+		bool raw = false;
+		explicit Wait(const TaskRef &p_task) : task(p_task), source(0), binding(0), ticket(0) {}
 		void disconnect() const;
+		void published(const TaskRef &p_target);
 	};
 
 	std::mutex mutex;
@@ -254,7 +266,12 @@ private:
 	void settle(const TaskRef &p_task, exec::Outcome p_outcome);
 	void collect(uint64_t p_owner, const Types &p_outputs, exec::Outcome &r_outcome);
 	void finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outcome);
-	uint64_t open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload);
+	uint64_t open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload, bool p_raw = false);
+	uint64_t observe(const TaskRef &p_task, const std::vector<TaskRef> &p_targets);
+	void receive(Wait &p_wait);
+	void stop(const TaskRef &p_task, uint64_t p_reason);
+	bool bind_task(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
+	static uint32_t builtin(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	// Under mutex. No call to a script, no destruction of values.
 	void seal();
 	TaskRef first();
