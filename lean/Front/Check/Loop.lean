@@ -204,8 +204,10 @@ def go (v : DeclView) (s : St) (fuel : Nat) (seen : List Flow) (h : Flow) : St :
       (withCauses h back p q).say [⟨.internal "loop analysis reached its work limit", .code at_, []⟩]
     | k + 1 =>
       let n := h.advance back
-      if h.same n then withCauses h back p (go v s k [] back)
-      else go v s k (h :: seen) n
+      -- A repeat only after filling unknowns calls for propagating those unknowns.
+      let tried := h :: seen
+      if tried.any (·.same n) then withCauses h back p (go v s k [] back)
+      else go v s k tried n
 termination_by fuel
 decreasing_by all_goals have : left ≤ fuel := Nat.min_le_left ..; omega
 

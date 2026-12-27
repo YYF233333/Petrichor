@@ -459,13 +459,14 @@ class Base:
 	pass
 class Derived extends Base:
 	pass
-func g(on: bool) -> void:
+func g(on: bool, x: int?) -> void:
 	var f: Callable = func() -> Base: return Base.new()
 """ + loops + indent("""f = func():
 	if f.call() is Base:
 		return Derived.new()
 	return Base.new()
 var wrong: String = on
+x = missing
 """, body)
     # Every loop loses a different narrowing. The signature of g depends on the innermost write.
     inner = 'f = func() -> String: return ""\n'
@@ -488,7 +489,8 @@ func test(on: bool, x: int?) -> void:
     for path, wanted in {
         "use.pet": [('15:15', 'Expected "int", found "int?"')],
         "typo.pet": [('8:6', '"missing" is not declared')],
-        "cycle.pet": [('16:10', 'The type of "f" is not the same in every round'), ('21:31', 'Expected "String", found "bool"')],
+        "cycle.pet": [('16:10', 'The type of "f" is not the same in every round'),
+                      ('21:31', 'Expected "String", found "bool"'), ('22:15', '"missing" is not declared')],
     }.items():
         status, errors = found[path]
         check(status == "invalid" and len(errors) == len(wanted) and
