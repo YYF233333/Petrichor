@@ -118,7 +118,9 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.1.2 | conv float to int, written int(f) -> int | intOfFloat(#0) | FloatToInt
 3.1.2 | conv int to enum E, written E(n) -> E | ask enum.of(#0) | EnumValue
 3.1.2 | conv bool to int, written int(b) -> int | case #0 { true() -> 1, false() -> 0 } | -
+3.1.2 | conv bool to float, written float(b) -> float | floatOfInt(case #0 { true() -> 1, false() -> 0 }) | -
 3.1.2 | conv int to bool, written bool(n) -> bool | notBool(eqInt(#0, 0)) | -
+3.1.2 | conv float to bool, written bool(f) -> bool | notBool(eqFloat(#0, 0.0)) | -
 3.1.2 | conv String to int or float, written int(s), float(s) -> int | ask String.to_int(#0), ask String.to_float(#0), by the rule | -
 # T is int, float, bool, String, StringName, NodePath or a math type of the engine. What v holds
 # is converted as by T(x) for an x of just that type: for int, float and bool by the lines above,
@@ -209,8 +211,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.1 | op <(String, String) -> bool | text.less(#0, #1) | -
 3.5.1 | op <=(String, String) -> bool | notBool(text.less(#1, #0)) | -
 3.5.1 | op <(Vector2, Vector2), and the other types the engine orders -> bool | Vector2.lt.Vector2(#0, #1), by the rule | -
-3.5.1 | op <(T, T), T with parts or a type parameter -> bool | ask value.less(#0, #1) | CyclicOrder
-3.5.1 | op <=(T, T), T with parts or a type parameter -> bool | ask value.at_most(#0, #1) | CyclicOrder
+3.5.1 | op <(T, T), T a bool, a type with parts or a type parameter -> bool | ask value.less(#0, #1) | CyclicOrder
+3.5.1 | op <=(T, T), T a bool, a type with parts or a type parameter -> bool | ask value.at_most(#0, #1) | CyclicOrder
 3.5.1 | op >(A, B), >=(A, B) -> bool | B < A, B <= A on the operands already evaluated | -
 3.5.1 | op in(T, Array[S]) -> bool | notBool(ltInt(direct array.find(#1, #0, 0), 0)) | -
 3.5.1 | op in(T, PackedInt32Array) -> bool | notBool(ltInt(direct packed.find(#1, #0, 0), 0)), and alike for the others | -

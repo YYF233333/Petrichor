@@ -47,6 +47,11 @@ def ints : List Builtin := [.vector2i, .vector3i, .vector4i]
 
 namespace Host
 
+/-- `T.word.A.B`. -/
+def named (t : Builtin) (word : String) (types : List Ty := []) : Lean.Name :=
+  types.foldl (fun n t => .str n (match t with | .builtin b => Front.builtinText b | .variant => "Variant" | _ => "Object"))
+    (.str (.mkSimple (Front.builtinText t)) word)
+
 /-- The integer operations that require a nonzero divisor (§4.4.1). -/
 def needsDivisor (op : String) : Bool := op == "div" || op == "mod"
 

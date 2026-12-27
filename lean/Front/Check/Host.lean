@@ -26,10 +26,6 @@ open Types SyntaxKinds
 open Front (HostFunc HostBuiltin HostParam ConstVal)
 
 def row {ps : List Ty} {r : Ty} (name : Lean.Name) : Row ps r := ⟨name⟩
-/-- `T.word.A.B`. -/
-def named (t : Builtin) (word : String) (types : List Ty := []) : Lean.Name :=
-  types.foldl (fun n t => .str n (match t with | .builtin b => Front.builtinText b | .variant => "Variant" | _ => "Object"))
-    (.str (.mkSimple (Front.builtinText t)) word)
 
 /-- Each operand of the row at its place. -/
 def operands : (done ts : List Ty) → Forms (done ++ ts) ts
@@ -64,13 +60,16 @@ def Made.as {Γ : List Ty} (x : Made Γ) (t : Ty) : Option (Form Γ t) :=
         some (h ▸ of1 (Library.container_bare (.dict k v) (.builtin .bareDict)) d) else none
     | _ => none
 
-/-- `T.new.A.B` on these operands. -/
+def construct {Γ : List Ty} (t : Builtin) : {ps : List Ty} → Forms Γ ps → Form Γ (.builtin t)
+  | [], .nil => emptyValue t
+  | ps, es => .row (row (named t "new" ps)) es
+
 def constructed {Γ : List Ty} (t : Builtin) (xs : List (Made Γ)) : Made Γ :=
   let rec all : List (Made Γ) → (ts : List Ty) × Forms Γ ts
     | [] => ⟨[], .nil⟩
     | x :: xs => let ⟨ts, es⟩ := all xs; ⟨x.1 :: ts, .cons x.2 es⟩
-  let ⟨ts, es⟩ := all xs
-  ⟨.builtin t, .row (row (named t "new" ts)) es⟩
+  let ⟨_, es⟩ := all xs
+  ⟨.builtin t, construct t es⟩
 
 def arrayOf {Γ : List Ty} (t : Ty) (xs : List (Made (Γ ++ [.array t]))) : Option (Form Γ (.array t)) := do
   let xs ← xs.mapM (·.as t)
@@ -177,7 +176,7 @@ def entry (self : List Ty) (params : List HostParam) (rest : Option Ty) (r : Ty)
 def create (t : Builtin) (h : HostBuiltin) : List Entry :=
   h.create.map fun f =>
     let ps := f.params.map (·.type.ty)
-    one ps (.builtin t) (named t "new" ps)
+    .plain ps _ (construct t (operands [] ps))
 
 /-- The method `x.name(...)` of a value type, or the static `T.name(...)`. The receiver is the
 first operand. -/

@@ -8,6 +8,7 @@ looks one up by its text:
     build/gen/lean/Language/Words.lean   `Front.words`, and `Word.append` for each
     build/gen/compiler/words.gen.h       the same list for C++
     build/gen/lean/Language/HostRows.lean   effects and dimensions from the runtime's built-in rows
+    build/gen/lean/builtins.e           the default API's rows for a standalone Lean build
 
 Every line of methods.txt is in one of three places:
 
@@ -339,8 +340,8 @@ BY_HAND = {
     "op !=(A, B)": OTHER_OP,
     "op <(E, E), E an enum without payloads": KINDS,
     "op <(Vector2, Vector2), and the other types the engine orders": ENGINE,
-    "op <(T, T), T with parts or a type parameter": KINDS,
-    "op <=(T, T), T with parts or a type parameter": KINDS,
+    "op <(T, T), T a bool, a type with parts or a type parameter": KINDS,
+    "op <=(T, T), T a bool, a type with parts or a type parameter": KINDS,
     "op >(A, B), >=(A, B)": OTHER_OP,
     "op in(T, PackedInt32Array)": BY_KIND,
     "op in(T, [a, b]), a literal": LITERAL,
@@ -910,7 +911,6 @@ namespace Check.Builtin.Host
 open Types
 
 def stateful : List String := [{names(builtin_rows.STATEFUL)}]
-def yielding : List String := [{names(builtin_rows.YIELDS)}]
 
 def items : Builtin → Option Nat
 {items}
@@ -935,4 +935,10 @@ def generate(out_h, lean_dir):
 if __name__ == "__main__":
     if len(sys.argv) not in (1, 3):
         sys.exit(__doc__)
-    generate(*(sys.argv[1:] or [REPO / "build/gen/compiler/words.gen.h", REPO / "build/gen/lean"]))
+    out_h, lean_dir = sys.argv[1:] or [REPO / "build/gen/compiler/words.gen.h", REPO / "build/gen/lean"]
+    version = re.search(r'^DEFAULT_API = "([\d.]+)"', (REPO / "SConstruct").read_text(encoding="utf-8"), re.M)[1]
+    api = REPO / "thirdparty/godot-cpp/gdextension" / f"extension_api-{version.replace('.', '-')}.json"
+    if not api.is_file():
+        sys.exit(f"{api} is missing. Run git submodule update --init thirdparty/godot-cpp.")
+    generate(out_h, lean_dir)
+    builtin_rows.generate(api, None, pathlib.Path(lean_dir) / "builtins.e")

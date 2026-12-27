@@ -8,11 +8,8 @@ public section
 /-
 What the operations that the checker has chosen are in Core-E, and the rows that they need.
 
-`Check.Row` names an operation and has the types of its operands and of its result. Most names are those of
-`src/ops/library.e`. The others are of the engine, and their rows follow from its API: the functions of its value types,
-by the rule of `src/library/builtin_rows.py`, and the methods of its classes, by that of `src/ops/ops.txt`
-(`engine-call`). The run time makes each row again from its own tables and refuses a program that has another one, so a
-difference to those rules is an error as the program is loaded, and never another meaning.
+`Check.Row` names an operation and gives its type. For a method of an engine class the
+request follows from its declaration. Other host operations have a row in the library.
 -/
 
 namespace Front.Build.Emit
@@ -69,7 +66,7 @@ def lettersIn (library program : CoreK.Program) : (fuel : Nat) → (want «given
 
 /-- The types of the program for the letters of a row, whose types are `wants` where the program has `given`. -/
 def lettersOf (wants «given» : List CoreK.TyId) : M Names := do
-  let library := (← read).library
+  let library := (← read).library.toProgram
   let program := (← get).sigma
   let fuel ← libraryFuel
   return { types := (wants.zip given).flatMap fun (w, t) => lettersIn library program fuel w t }
@@ -115,12 +112,12 @@ private def observation (r : CoreK.Request) (args results : List CoreK.TyId) : M
 
 /-- The operation of the library with this name, on operands of the types `given`, which gives `result`. A request
 for a particular engine member has its concrete `key` in the program. -/
-def ofLibrary (name : String) («given» result : List CoreK.TyId) (key : String := name) : M (Option Operation) := do
+def ofLibrary (name : String) («given» result : List CoreK.TyId) (key : String := name) : M Operation := do
   let library := (← read).library
-  if let some r := library.requests.find? (·.name == name) then
-    if ["task.of", "task.all", "task.any"].contains name then return some (← observation r given result)
+  if let some r := library.requestsByName[name]? then
+    if ["task.of", "task.all", "task.any"].contains name then return ← observation r given result
     let r := if name == "signal.emit" && given.length == 1 then { r with params := r.params.pop } else r
-    let gives := (r.replies.toList.filter (·.kind == .normal)).flatMap (·.payload.toList)
+    let gives := output r
     -- The letters first: a description needs them.
     let (_, wants) ← operandsOf pure r.params.toList
     unless wants.length == given.length && gives.length == result.length do stop s!"the operation {name} has other operands"
@@ -130,12 +127,14 @@ def ofLibrary (name : String) («given» result : List CoreK.TyId) (key : String
     let takes := operands.zipIdx.filterMap fun
       | (.arg j, at_) => if row.take.contains (.ofNat at_) then some j else none
       | _ => none
-    same name (operands.zip row.params.toList) given
-    return some { op := .ask i, operands, takes }
-  if let some q := library.prims.find? (·.name == name) then
+    same operands row.params (output row)
+    return { op := .ask i, operands, takes }
+  if let some q := library.primsByName[name]? then
     unless q.params.size == given.length do stop s!"the operation {name} has other operands"
-    let i ← prim (← lettersOf (q.params.toList ++ [q.result]) (given ++ result)) q
-    return some { op := .row i, operands := (List.range given.length).map .arg }
+    let (i, row) ← copyPrim (← lettersOf (q.params.toList ++ [q.result]) (given ++ result)) q
+    let operands := (List.range given.length).map Operand.arg
+    same operands row.params [row.result]
+    return { op := .row i, operands }
   let (family, writes) := match name.dropSuffix? ".write" with
     | some s => (s.toString, true)
     | none => (name, false)
@@ -147,57 +146,17 @@ def ofLibrary (name : String) («given» result : List CoreK.TyId) (key : String
     let content := types.getLast?.getD CoreK.noRef
     let held := (← get).sigma.owns content
     let operands := (List.range given.length).map .arg
-    return some <| if writes then
+    return if writes then
         { op := .swapIn i, operands, takes := if held then [s.locators.size] else [], result := .old }
       else { op := .load i, operands, result := if held then .lent else .own }
-  if library.contracts.any (·.name == name) then stop s!"the operation {name} is not supported yet"
-  return none
+  stop s!"the operation {name} is not supported yet"
 where
-  /-- The checker has written each conversion, so that a value has the very type that the row takes. -/
-  same (name : String) (row : List (Operand × CoreK.TyId)) (given : List CoreK.TyId) : M Unit := do
-    unless row.all fun | (.arg j, t) => given[j]? == some t | _ => true do stop s!"the operation {name} takes other types"
-
-/-! ## Rows of the engine's value types -/
-
-/-- What `T.word...` needs first (§4.4.1). -/
-def valuePres (t : Builtin) (word : List String) : M (List CoreK.Pre) := do
-  let onArg (check fault : String) (more : List CoreK.PLeaf) : M (List CoreK.Pre) := do
-    discard <| raises fault
-    return [{ check, args := .val (.arg 1) :: more, fault }]
-  match word with
-  | [op, right] =>
-    if !Check.Builtin.ints.contains t || !Check.Builtin.Host.needsDivisor op || right == "float" then return []
-    if right == "int" then onArg "divisorOk" "IntDivByZero" []
-    else stop s!"\"{op}\" of two vectors of int is not supported yet"
-  | ["axis"] | ["with_axis"] => match Check.Builtin.Host.items t with
-    | some n => onArg "inRange" "IndexOutOfRange" [.val (.lit (.int (.ofNat n)))]
-    | none => stop "an item of a value that has none"
-  | _ => return []
-
-/-- `T.word...` of the value type `T` of the engine, and its functions `util.f`. -/
-def ofValue (name : String) («given» result : List CoreK.TyId) : M (Option Operation) := do
-  let first :: word := name.splitOn "." | return none
-  -- A container without type arguments is none of `builtinNames`.
-  let owner := (("Array", .bareArray) :: ("Dictionary", .bareDict) :: builtinNames).lookup first
-  if owner.isNone && first != "util" then return none
-  -- Of a container the API knows no item types.
-  let types := (← get).sigma.types
-  let itemized (t : CoreK.TyId) : Bool := match types[t.toNat]? with
-    | some (.named n args) => (n == "Array" || n == "Dictionary") && !args.isEmpty
-    | _ => false
-  if (given ++ result).any itemized then stop s!"the operation {name} on a container with item types is not supported yet"
-  let pres ← match owner with
-    | some t => valuePres t word
-    | none => pure []
-  let held ← heldAmong given
-  let operands := (List.range given.length).map Operand.arg
-  match result, held.isEmpty && (← heldAmong result).isEmpty && !(first == "util" && word.any Check.Builtin.Host.stateful.contains) with
-  | [r], true => return some { op := .row (← addPrim { name, params := given.toArray, result := r, pres }), operands }
-  | _, _ =>
-    let i ← addRequest {
-      name, params := given.toArray, take := #[], borrows := (held.map UInt32.ofNat).toArray, yields := Check.Builtin.Host.yielding.contains name, pres
-      replies := #[{ tag := "done", payload := result.toArray }] }
-    return some { op := .ask i, operands }
+  output (r : CoreK.Request) : List CoreK.TyId :=
+    (r.replies.toList.filter (·.kind == .normal)).flatMap (·.payload.toList)
+  same (ops : List Operand) (params : Array CoreK.TyId) (out : List CoreK.TyId) : M Unit := do
+    unless (ops.zip params.toList).all fun | (.arg j, t) => given[j]? == some t | _ => true do
+      stop s!"the operation {name} takes other types"
+    unless out == result do stop s!"the operation {name} has a different result"
 
 /-! ## Rows of the engine's classes -/
 
@@ -299,8 +258,6 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   if let some q := CoreK.Prim.byName name then
     if let some p := q.pre then discard <| raises p.fault
     return { op := .prim q, operands }
-  if let some o := (← ofLibrary name given result key) then return o
-  if let some o := (← ofValue name given result) then return o
-  stop s!"the operation {name} is not supported yet"
+  ofLibrary name given result key
 
 end Front.Build.Emit
