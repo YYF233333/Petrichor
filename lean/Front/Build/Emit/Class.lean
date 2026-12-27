@@ -337,11 +337,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
         implement c.decl key (.func runs)
         return none
       implement c.decl key (.impl c.decl (.call asked))
-      let adapt ← match f.adapt with
-        | none => pure none
-        | some a => if g.given.isEmpty then pure (some a) else match Generic.adapt g.given a with
-          | some a => pure (some a)
-          | none => stop s!"the slot of {g.name} does not follow its type arguments"
+      let adapt := f.adapt.map (Generic.adapt g.given)
       return some (← adapter c.decl asked runs adapt)
   let properties := (← c.serves.mapM (serving c)).flatten
   let whenReady ← if hasReady c then pure [← fields c true, ← readied c] else pure []

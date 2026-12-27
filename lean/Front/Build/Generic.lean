@@ -2,6 +2,7 @@ module
 
 public import Front.Build.Emit.Rows
 public import Front.Check.Program.Contract
+import Types.Proof.Subst
 
 public section
 
@@ -10,7 +11,7 @@ Generic classes and functions (§2.7.3).
 
 The check looks at a generic body once, by the constraints of its type parameters. What it has chosen there holds for all
 type arguments: here they only take the places of the parameters, all at once. So no operation, member or conversion is
-chosen again. An operation whose types do not fit together then is an error of the compiler, and gives `none`.
+chosen again. The type of `form` ensures that the operands, results and arms still fit together.
 
 - `body` is the code of an instance.
 - `expanded` lists the instances that a project needs, those that one brings with it included. A class with type arguments is
@@ -23,101 +24,61 @@ open Types
 
 /-! ## Type arguments in the code -/
 
-private def cast? {Γ : List Ty} {t : Ty} (e : Check.Form Γ t) (u : Ty) : Option (Check.Form Γ u) :=
-  if h : t = u then some (h ▸ e) else none
-
-private def splits? : (t : Ty) → Option ((tags : List (String × List Ty)) × PLift (Check.Splits t tags))
-  | .builtin .bool => some ⟨_, ⟨.bool⟩⟩
-  | .option _ => some ⟨_, ⟨.option⟩⟩
-  | .result _ _ => some ⟨_, ⟨.result⟩⟩
-  | _ => none
-
 section
 variable (σ : Subst Unit)
 
 private def tys (ts : List Ty) : List Ty := ts.map (Ty.subst σ)
 
+private theorem splits {s : Ty} {tags : List (String × List Ty)} (h : Check.Splits s tags) :
+    Check.Splits (Ty.subst σ s) (tags.map fun x => (x.1, x.2.map (Ty.subst σ))) := by
+  cases h with
+  | bool => rw [subst_builtin]; exact .bool
+  | option => rw [subst_option]; exact .option
+  | result => rw [subst_result]; exact .result
+  | settled => simp only [subst_settled, List.map_cons, List.map_nil, subst_enum]; exact .settled
+
 mutual
 
-/-- The same operation on operands of the types `Δ`, which gives a `u`: what those of `e` are with the type arguments. -/
-def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → (Δ : List Ty) → (u : Ty) → Option (Check.Form Δ u)
-  | .arg i _, Δ, u => if h : Δ[i]? = some u then some (.arg i h) else none
-  | .int n, _, u => cast? (.int n) u
-  | .bool b, _, u => cast? (.bool b) u
-  | .float x, _, u => cast? (.float x) u
-  | .text s k, _, u => cast? (.text s k) u
-  | .row (ps := ps) r es, Δ, u => do
-    let es ← forms es Δ (tys σ ps)
-    return .row ⟨r.name⟩ es
-  | .call (ps := ps) f es, Δ, u => do
-    let f ← form f Δ (Ty.mkFunc false (tys σ ps) [] none u)
-    let es ← forms es Δ (tys σ ps)
-    return .call f es
-  | .case (s := s) e _ arms, Δ, u => do
-    let ⟨tags, ⟨h⟩⟩ ← splits? (Ty.subst σ s)
-    let e ← form e Δ (Ty.subst σ s)
-    let arms ← formArms arms Δ tags u
-    return .case e h arms
-  | .seq (s := s) a b, Δ, u => do
-    let a ← form a Δ (Ty.subst σ s)
-    let b ← form b Δ u
-    return .seq a b
-  | .scope a, Δ, u => do
-    let a ← form a Δ u
-    return .scope a
-  | .loop (state := ts) start more next result, Δ, u => do
-    let start ← forms start Δ (tys σ ts)
-    let more ← form more (Δ ++ tys σ ts) (.builtin .bool)
-    let next ← forms next (Δ ++ tys σ ts) (tys σ ts)
-    let result ← form result (Δ ++ tys σ ts) u
-    return .loop start more next result
-  | .keep (s := s) a b, Δ, u => do
-    let a ← form a Δ (Ty.subst σ s)
-    let b ← form b (Δ ++ [Ty.subst σ s]) u
-    return .keep a b
-  | .on (Δ := ts) es f, Δ, u => do
-    let es ← forms es Δ (tys σ ts)
-    let f ← form f (tys σ ts) u
-    return .on es f
-  | .closedEnum d n, _, u => cast? (.closedEnum d n) u
-  | .number (o := o) (n := n) e, Δ, u => do
-    let e ← form e Δ (.enum_ (.engine o n) [])
-    cast? (.number e) u
-  | .openEnum (o := o) (n := n) e, Δ, u => do
-    let e ← form e Δ (.builtin .int)
-    cast? (.openEnum (o := o) (n := n) e) u
-  | .unit, _, u => cast? .unit u
+def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Check.Form (Γ.map (Ty.subst σ)) (Ty.subst σ t)
+  | .arg i h => .arg i (by simp only [List.getElem?_map, h, Option.map_some])
+  | .int n => by rw [subst_builtin]; exact .int n
+  | .bool b => by rw [subst_builtin]; exact .bool b
+  | .float x => by rw [subst_builtin]; exact .float x
+  | .text s k => by
+    have same : Ty.subst σ k.ty = k.ty := by cases k <;> apply subst_builtin
+    rw [same]
+    exact .text s k
+  | .row r es => .row ⟨r.name⟩ (forms es)
+  | .call f es => .call (by simpa only [subst_mkFunc, List.map_nil, Option.map_none] using form f) (forms es)
+  | .case e h arms => .case (form e) (splits σ h) (formArms arms)
+  | .seq a b => .seq (form a) (form b)
+  | .scope a => .scope (form a)
+  | .loop start more next result =>
+    .loop (forms start) (by simpa only [List.map_append, subst_builtin] using form more)
+      (by simpa only [List.map_append] using forms next) (by simpa only [List.map_append] using form result)
+  | .keep a b => .keep (form a) (by simpa only [List.map_append, List.map_cons, List.map_nil] using form b)
+  | .on es f => .on (forms es) (form f)
+  | .closedEnum d n => by rw [subst_enum, List.map_nil]; exact .closedEnum d n
+  | .number e => by rw [subst_builtin]; exact .number (by simpa only [subst_enum, List.map_nil] using form e)
+  | .openEnum e => by rw [subst_enum, List.map_nil]; exact .openEnum (by simpa only [subst_builtin] using form e)
+  | .unit => by rw [subst_void]; exact .unit
 
-def forms {Γ ts : List Ty} : Check.Forms Γ ts → (Δ us : List Ty) → Option (Check.Forms Δ us)
-  | .nil, _, [] => some .nil
-  | .cons e es, Δ, u :: us => do
-    let e ← form e Δ u
-    let es ← forms es Δ us
-    return .cons e es
-  | _, _, _ => none
+def forms {Γ ts : List Ty} : Check.Forms Γ ts → Check.Forms (Γ.map (Ty.subst σ)) (ts.map (Ty.subst σ))
+  | .nil => .nil
+  | .cons e es => .cons (form e) (forms es)
 
 def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.FormArms Γ tags t →
-    (Δ : List Ty) → (tags : List (String × List Ty)) → (u : Ty) → Option (Check.FormArms Δ tags u)
-  | .nil, _, [], _ => some .nil
-  | .cons e more, Δ, (_, ps) :: rest, u => do
-    let e ← form e (Δ ++ ps) u
-    let more ← formArms more Δ rest u
-    return .cons e more
-  | .raise kind more, Δ, (_, _) :: rest, u => do
-    let more ← formArms more Δ rest u
-    return .raise kind more
-  | .raiseWith kind text more, Δ, (_, ps) :: rest, u => do
-    let text ← form text (Δ ++ ps) (.builtin .string)
-    let more ← formArms more Δ rest u
-    return .raiseWith kind text more
-  | _, _, _, _ => none
+    Check.FormArms (Γ.map (Ty.subst σ)) (tags.map fun x => (x.1, x.2.map (Ty.subst σ))) (Ty.subst σ t)
+  | .nil => .nil
+  | .cons e more => .cons (by simpa only [List.map_append] using form e) (formArms more)
+  | .raise kind more => .raise kind (formArms more)
+  | .raiseWith kind text more =>
+    .raiseWith kind (by simpa only [List.map_append, subst_builtin] using form text) (formArms more)
 
 end
 
-def op (o : Op) : Option Op := do
-  if σ.isEmpty then return o
-  let form ← form σ o.form (tys σ o.wants) (Ty.subst σ o.gives)
-  return { form, method := o.method, handsOver := o.handsOver }
+def op (o : Op) : Op :=
+  if σ.isEmpty then o else { form := form σ o.form, method := o.method, handsOver := o.handsOver }
 
 end
 
@@ -160,7 +121,7 @@ def exp : Exp → Option Exp
     return .signal at_ (← recv on) owner x (Ty.subst σ t) args
   -- The check admits none in generic code yet.
   | .closure at_ h es => if σ.isEmpty then return .closure at_ h (← exps es) else none
-  | .op at_ o es => return .op at_ (← op σ o) (← exps es)
+  | .op at_ o es => return .op at_ (op σ o) (← exps es)
   | .call at_ to es => return .call at_ (← target to) (← exps es)
   | .new at_ c es xs t =>
     let t := Ty.subst σ t
@@ -249,14 +210,8 @@ def body (b : Body) : Option Body := do
     return { k with body }
   return { b with vars := b.vars.map fun x => { x with type := Ty.subst σ x.type }, code, closures }
 
-def adapt (a : Adapt) : Option Adapt := do
-  let params ← a.params.mapM turned
-  let result ← turned a.result
-  return { params, result }
-where
-  turned : Option Op → Option (Option Op)
-    | none => some none
-    | some o => some <$> op σ o
+def adapt (a : Adapt) : Adapt :=
+  { params := a.params.map (·.map (op σ)), result := a.result.map (op σ) }
 
 end
 
@@ -578,15 +533,11 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Clas
     let decl ← here m.decl
     return { m with decl, type := Ty.subst σ m.type, first }
   let func (f : Func) : Option Func := do
-    let hostResult ← match f.hostResult with
-      | some o => pure (some (← op σ o))
-      | none => pure none
+    let hostResult := f.hostResult.map (op σ)
     let decl ← here f.decl
     return { f with decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length, hostResult }
   let fill (f : Fill) : Option Fill := do
-    let adapt ← match f.adapt with
-      | some a => pure (some (← adapt σ a))
-      | none => pure none
+    let adapt := f.adapt.map (adapt σ)
     let asked ← there f.asked f.askedArgs
     let runs ← there f.runs f.runsArgs
     return { asked, runs, adapt }
