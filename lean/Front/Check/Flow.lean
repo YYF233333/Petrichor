@@ -130,11 +130,11 @@ def Cx.returns (c : Cx) (n e : UInt32) (m : Step) : Step :=
   let check := match c.inside.gives with
     | none => m ≫ .want n (do return if ← look .live then some .void else none)
     | some t =>
-      c.valueFor e (do match ← t with | .void => return none | t => return some t) m
-        ≫ .report do
-          if (← t) matches .void then
-            let _ ← look (.type e)
-            .refuse .returnsValue (c.at_ n)
+      Step.want e (do match ← t with | .void => return none | t => return some t) ≫ m ≫
+        Step.on (fun s => (s.slot e).goal) fun
+          | .ok none => c.settle e ≫ .report do
+            unless (← look (.type e)) matches .void do .refuse .returnsValue (c.at_ n)
+          | _ => c.value e
   check ≫ .leave ⟨c.inside.fn, .out⟩
 
 /-- `return` at `n`. -/

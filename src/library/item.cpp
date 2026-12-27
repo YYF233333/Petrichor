@@ -19,7 +19,7 @@ namespace {
 using exec::ValueKind;
 
 bool boxed(const Type &p_type) {
-	return p_type.kind == ValueKind::TUPLE || (p_type.kind == ValueKind::SUM && !maybe_object(p_type));
+	return p_type.kind == ValueKind::TUPLE || p_type.kind == ValueKind::TASK || p_type.kind == ValueKind::SIGNAL || (p_type.kind == ValueKind::SUM && !maybe_object(p_type));
 }
 
 // The private handle shares one immutable value across copies of the Variant.

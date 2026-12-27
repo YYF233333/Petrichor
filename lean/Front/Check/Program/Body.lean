@@ -223,7 +223,7 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     return (← declared c l.id (← taken c e.id (← expr c e)), c.found)
   | .return_ _ (some e) => do
     let (run, v, found) ← worked c e
-    return (run ++ [.return_ (some v)], found)
+    return (run ++ (if v.type == .void then [.run v, .return_ none] else [.return_ (some v)]), found)
   | .return_ _ none => return ([.return_ none], c.found)
   | .assign l op target e => do
     let ss ← assigned c l.id op target e.id (← expr c e)

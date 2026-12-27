@@ -401,7 +401,7 @@ def isItem (external : Externals) : Ty → Bool
 /-- Structs and sums keep their slots in a private handle. Containers of them
 still hold the inner container itself. -/
 def canStore (external : Externals) : Ty → Bool
-  | .struct_ _ [] | .enum_ _ [] | .result .. => true
+  | .struct_ _ [] | .enum_ _ [] | .result .. | .signal .. | .task _ | .record .. => true
   | .option t => !(t matches .iface ..)
   | .array t => canStore external t
   | .dict k t => canStore external k && canStore external t
@@ -467,6 +467,9 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       made [t] (.named "Task")
     | .signal _ ps => made [Check.payload ps] (.named "Signal")
     | .record [] parts => made parts .tuple
+    | .record names parts => do
+      let fields := names.map (← read).externals.text
+      made parts fun ts => .record (fields.toArray.zip ts)
     | .func false ps [] none r => do
       let (res, values) ← if r == .void then pure (← type (.tuple #[]), []) else typeWith fuel r
       let (t, args) ← made ps (fun args => .func args 0 none res)

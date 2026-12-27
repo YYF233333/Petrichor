@@ -641,8 +641,7 @@ String text_of(const Node &a, bool p_inside, Path &r_path) {
 				if (!all.is_empty()) {
 					all += ", ";
 				}
-				// `_0`, `_1` are the names of a tuple's places, not of the source.
-				if (!part.name.empty() && part.name != "_" + std::to_string(&part - now.parts.data())) {
+				if (!part.name.empty()) {
 					all += utf8(part.name) + String(" = ");
 				}
 				all += text_of(node_of(*part.type, a.slots() + part.offset), true, r_path);
