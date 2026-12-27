@@ -20,6 +20,15 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Editor checks unsaved scripts and scenes with the project checker, accepts valid `@export_range` arguments and discards diagnostics from earlier edits ([d4aee0e9](https://github.com/YYF233333/Petrichor/commit/d4aee0e9), [23759e42](https://github.com/YYF233333/Petrichor/commit/23759e42)).
+- Editor reports unknown names in other files even when a syntax error follows a readable `class_name` ([38a04315](https://github.com/YYF233333/Petrichor/commit/38a04315)).
+- Language checks nested exported containers and required fields independently of how many unrelated enums a project declares ([4b355127](https://github.com/YYF233333/Petrichor/commit/4b355127)).
+- Language distinguishes a loop whose types repeat in a cycle from one that needs more analysis than the compiler can perform ([fab3b7c0](https://github.com/YYF233333/Petrichor/commit/fab3b7c0), [846ce99e](https://github.com/YYF233333/Petrichor/commit/846ce99e)).
+- Language loads scripts that use `Array()`, `Dictionary()`, `int()`, `float()`, `bool()` or `Array(packed_array)` and checks built-in calls against the target API before writing bytecode ([f7e15594](https://github.com/YYF233333/Petrichor/commit/f7e15594), [a5f80827](https://github.com/YYF233333/Petrichor/commit/a5f80827)).
+- Language preserves shared containers when constructing an untyped array or dictionary from one and considers keys and values when selecting a constructor for a dictionary literal ([39922b15](https://github.com/YYF233333/Petrichor/commit/39922b15), [8cbc89d1](https://github.com/YYF233333/Petrichor/commit/8cbc89d1)).
+- Language supports explicit conversions between booleans and floats, orders booleans and rejects ordering comparisons between untyped arrays ([f7e15594](https://github.com/YYF233333/Petrichor/commit/f7e15594), [158410d5](https://github.com/YYF233333/Petrichor/commit/158410d5)).
+- Runtime keeps preloaded resources available to an active call after its script is detached and to dependent callbacks during shutdown ([a2446823](https://github.com/YYF233333/Petrichor/commit/a2446823), [79b599ea](https://github.com/YYF233333/Petrichor/commit/79b599ea)).
+- Runtime calls an object's `_to_string()` when Godot displays it and shows the original array elements if that call edits the array ([155f9e10](https://github.com/YYF233333/Petrichor/commit/155f9e10)).
 - Language loads subclasses whose overridden getter needs a field declared on a generic base ([8e326880](https://github.com/YYF233333/Petrichor/commit/8e326880)).
 - Runtime returns a working Godot `Callable` when a reflected method returns a function through a type parameter ([1da1fd4b](https://github.com/YYF233333/Petrichor/commit/1da1fd4b)).
 - Language skips preloads on unreachable sides of conditional and short-circuit expressions while still checking the source ([86843188](https://github.com/YYF233333/Petrichor/commit/86843188)).
