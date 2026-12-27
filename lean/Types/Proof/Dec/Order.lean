@@ -1,5 +1,12 @@
-import Types.Dec.Order
-import Types.Proof.Bounds
+module
+
+public import Types.Dec.Order
+public import Types.Proof.Bounds
+import all Types.Normal
+import all Types.Spec.Meet
+import all Types.Dec.Order
+
+public section
 
 /-! Correctness of nominal subtyping and value-preserving upcasts. -/
 

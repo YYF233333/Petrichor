@@ -1,4 +1,8 @@
-import Types.Spec.Meet
+module
+
+public import Types.Spec.Meet
+
+public section
 
 /-
 What the theorems of this layer take as premises, and what the declaration

@@ -1,4 +1,8 @@
-import Types.Dec.Conv
+module
+
+public import Types.Dec.Conv
+
+public section
 
 /-
 What `T(e)` does (03 §3.1.2). The rule is a function: it says what happens, and

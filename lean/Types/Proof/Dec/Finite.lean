@@ -1,4 +1,11 @@
-import Types.Dec.Finite
+module
+
+public import Types.Dec.Finite
+import all Types.Normal
+import all Types.Spec.Cap
+import all Types.Dec.Finite
+
+public section
 
 /- A closed table bounds Finite from above. The search supplies such a table
 on a failed pass, and constructs Finite derivations for its positive rows. -/

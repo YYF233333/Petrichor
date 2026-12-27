@@ -1,6 +1,14 @@
-import Types.Dec.Conv
-import Types.Proof.Conv
-import Types.Proof.Dec.Meet
+module
+
+public import Types.Dec.Conv
+public import Types.Proof.Conv
+public import Types.Proof.Dec.Meet
+import all Types.Spec.Meet
+import all Types.Spec.Conv
+import all Types.Dec.Meet
+import all Types.Dec.Conv
+
+public section
 
 /-! Decisions for §3.1 and §3.5.1, and preservation of conversions under substitution. -/
 

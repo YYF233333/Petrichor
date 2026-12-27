@@ -1,13 +1,15 @@
-import Types.Spec.Sub
-import Types.Spec.Cap
-import Types.Spec.Assign
-import Types.Spec.Meet
-import Types.Spec.Wf
-import Types.Spec.Conv
-import Types.Spec.Common
-import Types.Spec.Names
-import Types.Spec.Cover
-import Types.Spec.Select
+module
+
+public import Types.Spec.Sub
+public import Types.Spec.Cap
+public import Types.Spec.Assign
+public import Types.Spec.Meet
+public import Types.Spec.Wf
+public import Types.Spec.Conv
+public import Types.Spec.Common
+public import Types.Spec.Names
+public import Types.Spec.Cover
+public import Types.Spec.Select
 
 /-
 Which rule of docs/spec is stated where. A rule is named by its section and

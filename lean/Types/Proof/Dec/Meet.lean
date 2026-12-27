@@ -1,9 +1,16 @@
-import Types.Dec.Meet
-import Types.Proof.Conv
-import Types.Proof.Bounds
-import Types.Proof.Dec.Order
-import Types.Proof.Dec.Cap
-import Types.Proof.Dec.Finite
+module
+
+public import Types.Dec.Meet
+public import Types.Proof.Conv
+public import Types.Proof.Bounds
+public import Types.Proof.Dec.Order
+public import Types.Proof.Dec.Cap
+public import Types.Proof.Dec.Finite
+import all Types.Spec.Assign
+import all Types.Spec.Meet
+import all Types.Dec.Meet
+
+public section
 
 namespace Types
 

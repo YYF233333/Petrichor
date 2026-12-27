@@ -1,12 +1,14 @@
-import Types.Ty
-import Types.Normal
-import Types.Spec
-import Types.Proof.Subst
-import Types.Proof.Order
-import Types.Proof.Steps
-import Types.Proof.Bounds
-import Types.Proof.Downcast
-import Types.Proof.Conv
-import Types.Dec.Construct
-import Types.Proof.Common
-import Types.Proof.Names
+module
+
+public import Types.Ty
+public import Types.Normal
+public import Types.Spec
+public import Types.Proof.Subst
+public import Types.Proof.Order
+public import Types.Proof.Steps
+public import Types.Proof.Bounds
+public import Types.Proof.Downcast
+public import Types.Proof.Conv
+public import Types.Dec.Construct
+public import Types.Proof.Common
+public import Types.Proof.Names

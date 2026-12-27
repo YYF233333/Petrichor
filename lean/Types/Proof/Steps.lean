@@ -1,4 +1,10 @@
-import Types.Proof.Order
+module
+
+public import Types.Proof.Order
+import all Types.Normal
+import all Types.Spec.Meet
+
+public section
 
 /-
 Going up keeps the shape, and the bases of one type form one line.

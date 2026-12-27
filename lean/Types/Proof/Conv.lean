@@ -1,5 +1,13 @@
-import Types.Spec.Conv
-import Types.Proof.Order
+module
+
+public import Types.Spec.Conv
+public import Types.Proof.Order
+import all Types.Spec.Cap
+import all Types.Spec.Assign
+import all Types.Spec.Meet
+import all Types.Normal
+
+public section
 
 /-
 At most one rule converts a type to another (03:9-23), and lemmas about layers

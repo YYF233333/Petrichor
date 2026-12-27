@@ -1,6 +1,16 @@
-import Types.Dec.Common
-import Types.Proof.Common
-import Types.Proof.Dec.Conv
+module
+
+public import Types.Dec.Common
+public import Types.Proof.Common
+public import Types.Proof.Dec.Conv
+import all Types.Spec.Sub
+import all Types.Spec.Conv
+import all Types.Spec.Common
+import all Types.Dec.Meet
+import all Types.Dec.Conv
+import all Types.Dec.Common
+
+public section
 
 /-! Correctness of target checking and common type inference (§3.2). -/
 

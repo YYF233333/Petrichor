@@ -117,7 +117,7 @@ theorem enters_kind (wf : Shaped H) {s t : Ty} (ns : Has H Δ .native s) (nt : H
     have b := (hasForm_iff H Δ (P := .native) trivial t).mpr nt
     rintro (rfl | ⟨b, rfl, e⟩ | k)
     · exact through (by simp [stays, a, b])
-    · exact through (by simp [stays, stays.within, a, hasForm, Hier.asks, yes, is, e])
+    · exact through (by simp [stays, a, hasForm, Hier.asks, yes, is]; exact beq_iff_eq.mpr e)
     · exact .inl k
 
 /-- The rule gives just the pairs under which Godot sees the same value. -/

@@ -1,4 +1,8 @@
-import Types.Ty
+module
+
+public import Types.Ty
+
+public section
 
 /-
 When a `match` covers every value (03 §3.8 items 2 and 3).
@@ -150,7 +154,7 @@ decreasing_by exact (column_le _ _ ps).2 ‹_›
 /-- Rows that tell more kinds of values apart are not looked into. -/
 def limit : Nat := 100000
 
-def Large (split : Split T) (t : T) (rows : List Row) : Prop :=
+@[expose] def Large (split : Split T) (t : T) (rows : List Row) : Prop :=
   limit < kinds split t (rows.map (·.2))
 
 instance (split : Split T) (t : T) (rows : List Row) : Decidable (Large split t rows) :=

@@ -1,4 +1,9 @@
-import Types.Ty
+module
+
+public import Types.Ty
+import all Types.Ty
+
+public section
 
 /-
 The normal form of function types, and substitution.

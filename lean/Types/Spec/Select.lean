@@ -1,4 +1,8 @@
-import Types.Ty
+module
+
+public import Types.Ty
+
+public section
 
 /-
 Which member a class may declare again (02 §2.2.2, §2.6.3 item 2), and which

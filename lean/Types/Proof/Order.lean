@@ -1,4 +1,11 @@
-import Types.Proof.Subst
+module
+
+public import Types.Proof.Subst
+import all Types.Normal
+import all Types.Spec.Sub
+import all Types.Spec.Meet
+
+public section
 
 /-
 `≤` and `⊑` are partial orders on types with a legal shape: two types that are
@@ -11,7 +18,7 @@ namespace Types
 /-! ## A step up lowers a rank -/
 
 /-- How far the declaration of `t` can still go up. `Object` is lowest. -/
-def Hier.height (H : Hier) : Ty → Nat
+@[expose] def Hier.height (H : Hier) : Ty → Nat
   | .cls c _ => if c = .engine H.objectId then 0 else (H.cls? c).elim 0 (·.depth) + 1
   | .iface i _ => (H.iface? i).elim 0 (·.depth) + 1
   | .packedScene t => H.height t
@@ -19,14 +26,14 @@ def Hier.height (H : Hier) : Ty → Nat
   | _ => 0
 
 /-- Scenes around `t`, and one for a type parameter. -/
-def Ty.wraps : Ty → Nat
+@[expose] def Ty.wraps : Ty → Nat
   | .packedScene t => Ty.wraps t + 1
   | .option t => Ty.wraps t
   | .param _ => 1
   | _ => 0
 
 /-- `t` ranks below `s`. -/
-def Hier.Lower (H : Hier) (t s : Ty) : Prop :=
+@[expose] def Hier.Lower (H : Hier) (t s : Ty) : Prop :=
   Ty.wraps t < Ty.wraps s ∨ Ty.wraps t = Ty.wraps s ∧ H.height t < H.height s
 
 theorem Hier.Lower.trans {H : Hier} {s t u : Ty} (h : H.Lower t s) (h' : H.Lower u t) :

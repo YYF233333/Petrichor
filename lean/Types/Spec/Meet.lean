@@ -1,4 +1,8 @@
-import Types.Spec.Assign
+module
+
+public import Types.Spec.Assign
+
+public section
 
 /-
 When a type meets the constraints of a parameter, when a method may stand for

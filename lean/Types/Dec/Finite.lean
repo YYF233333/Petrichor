@@ -1,5 +1,9 @@
-import Types.Proof.Subst
-import Std.Data.HashMap.Lemmas
+module
+
+public import Types.Proof.Subst
+public import Std.Data.HashMap.Lemmas
+
+public section
 
 /- Deciding whether a type has a value that can be built (§3.6.2). -/
 

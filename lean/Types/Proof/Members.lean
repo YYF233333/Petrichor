@@ -1,4 +1,12 @@
-import Types.Proof.Dec.Order
+module
+
+public import Types.Proof.Dec.Order
+import all Types.Normal
+import all Types.Spec.Cap
+import all Types.Spec.Assign
+import all Types.Spec.Meet
+
+public section
 
 /-
 An error in one member never makes two types exclude each other

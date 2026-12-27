@@ -1,5 +1,11 @@
-import Types.Spec.Names
-import Types.Proof.Steps
+module
+
+public import Types.Spec.Names
+public import Types.Proof.Steps
+import all Types.Spec.Names
+import all Types.Normal
+
+public section
 
 /-
 What `Hier.named` does to types: nothing. The view that sources form has the

@@ -1,4 +1,8 @@
-import Types.Spec.Meet
+module
+
+public import Types.Spec.Meet
+
+public section
 
 /-
 What a value can do beside being assigned (`Conv`): encoding (§6.4), `==` and `<`

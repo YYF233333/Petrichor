@@ -1,4 +1,9 @@
-import Types.Spec.Cover
+module
+
+public import Types.Spec.Cover
+import all Types.Spec.Cover
+
+public section
 
 /-
 What the answer to "does this `match` cover everything" says about the values

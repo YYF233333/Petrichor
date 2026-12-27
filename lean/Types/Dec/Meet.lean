@@ -1,6 +1,11 @@
-import Types.Dec.Order
-import Types.Dec.Cap
-import Types.Dec.Finite
+module
+
+public import Types.Dec.Order
+public import Types.Dec.Cap
+public import Types.Dec.Finite
+import all Types.Dec.Cap
+
+public section
 
 /-! Constraint satisfaction, signature replacement and object compatibility. -/
 

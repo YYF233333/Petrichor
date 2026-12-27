@@ -1,5 +1,12 @@
-import Types.Normal
-import Types.Spec
+module
+
+public import Types.Normal
+public import Types.Spec
+import all Types.Normal
+import all Types.Spec.Cap
+import all Types.Spec.Meet
+
+public section
 
 /-
 What a generic body establishes about its type parameters holds for every
@@ -9,12 +16,12 @@ lets a body be checked once.
 
 namespace Types
 
-theorem subst_eq (σ : Subst Unit) (t : Ty) : t.subst σ = TyN.replace Ty.mkFunc σ t := rfl
+theorem subst_eq (σ : Subst Unit) (t : Ty) : t.subst σ = TyN.replace Ty.mkFunc σ t := by rfl
 
-@[simp] theorem subst_void (σ : Subst Unit) : Ty.subst σ .void = .void := rfl
-@[simp] theorem subst_variant (σ : Subst Unit) : Ty.subst σ .variant = .variant := rfl
-@[simp] theorem subst_builtin (σ : Subst Unit) (b : Builtin) : Ty.subst σ (.builtin b) = .builtin b := rfl
-@[simp] theorem subst_param (σ : Subst Unit) (p : TypeParamId) : Ty.subst σ (.param p) = σ.get p := rfl
+@[simp] theorem subst_void (σ : Subst Unit) : Ty.subst σ .void = .void := by rfl
+@[simp] theorem subst_variant (σ : Subst Unit) : Ty.subst σ .variant = .variant := by rfl
+@[simp] theorem subst_builtin (σ : Subst Unit) (b : Builtin) : Ty.subst σ (.builtin b) = .builtin b := by rfl
+@[simp] theorem subst_param (σ : Subst Unit) (p : TypeParamId) : Ty.subst σ (.param p) = σ.get p := by rfl
 @[simp] theorem subst_cls (σ : Subst Unit) (c : ClassRef) (as : List Ty) :
     Ty.subst σ (.cls c as) = .cls c (as.map (Ty.subst σ)) := by
   simp [Ty.subst, TyN.replace, TyN.replaces_eq_map]
@@ -28,19 +35,19 @@ theorem subst_eq (σ : Subst Unit) (t : Ty) : t.subst σ = TyN.replace Ty.mkFunc
     Ty.subst σ (.enum_ e as) = .enum_ e (as.map (Ty.subst σ)) := by
   simp [Ty.subst, TyN.replace, TyN.replaces_eq_map]
 @[simp] theorem subst_scene (σ : Subst Unit) (t : Ty) :
-    Ty.subst σ (.packedScene t) = .packedScene (t.subst σ) := rfl
+    Ty.subst σ (.packedScene t) = .packedScene (t.subst σ) := by rfl
 @[simp] theorem subst_option (σ : Subst Unit) (t : Ty) :
-    Ty.subst σ (.option t) = .option (t.subst σ) := rfl
+    Ty.subst σ (.option t) = .option (t.subst σ) := by rfl
 @[simp] theorem subst_array (σ : Subst Unit) (t : Ty) :
-    Ty.subst σ (.array t) = .array (t.subst σ) := rfl
+    Ty.subst σ (.array t) = .array (t.subst σ) := by rfl
 @[simp] theorem subst_task (σ : Subst Unit) (t : Ty) :
-    Ty.subst σ (.task t) = .task (t.subst σ) := rfl
+    Ty.subst σ (.task t) = .task (t.subst σ) := by rfl
 @[simp] theorem subst_settled (σ : Subst Unit) (t : Ty) :
-    Ty.subst σ (.settled t) = .settled (t.subst σ) := rfl
+    Ty.subst σ (.settled t) = .settled (t.subst σ) := by rfl
 @[simp] theorem subst_dict (σ : Subst Unit) (s t : Ty) :
-    Ty.subst σ (.dict s t) = .dict (s.subst σ) (t.subst σ) := rfl
+    Ty.subst σ (.dict s t) = .dict (s.subst σ) (t.subst σ) := by rfl
 @[simp] theorem subst_result (σ : Subst Unit) (s t : Ty) :
-    Ty.subst σ (.result s t) = .result (s.subst σ) (t.subst σ) := rfl
+    Ty.subst σ (.result s t) = .result (s.subst σ) (t.subst σ) := by rfl
 @[simp] theorem subst_signal (σ : Subst Unit) (n : Unit) (ps : List Ty) :
     Ty.subst σ (.signal n ps) = .signal n (ps.map (Ty.subst σ)) := by
   simp [Ty.subst, TyN.replace, TyN.replaces_eq_map]
@@ -190,7 +197,7 @@ theorem of_shaped {H : Hier} {Δ : Env} {ps : List TypeParam} {args : List Ty}
 
 /-- `σ` gives every parameter of `Δ` a type that meets its constraints
 in `Δ'`. -/
-def Meets (H : Hier) (Δ Δ' : Env) (σ : Subst Unit) : Prop :=
+@[expose] def Meets (H : Hier) (Δ Δ' : Env) (σ : Subst Unit) : Prop :=
   ∀ p b, Δ.bound? p = some b →
     (∀ u ∈ b.uppers, Sub H Δ' (σ.get p) (u.ty.subst σ)) ∧
     ∀ c ∈ b.caps, Has H Δ' c.facet (σ.get p)

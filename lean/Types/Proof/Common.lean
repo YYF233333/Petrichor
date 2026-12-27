@@ -1,5 +1,17 @@
-import Types.Spec.Common
-import Types.Proof.Bounds
+module
+
+public import Types.Spec.Common
+public import Types.Proof.Bounds
+import all Types.Spec.Sub
+import all Types.Spec.Cap
+import all Types.Spec.Assign
+import all Types.Spec.Meet
+import all Types.Spec.Conv
+import all Types.Spec.Wf
+import all Types.Spec.Common
+import all Types.Normal
+
+public section
 
 /-
 A group of sources has at most one common type (03:94-105), so the steps can

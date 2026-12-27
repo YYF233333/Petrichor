@@ -1,5 +1,9 @@
-import Types.Spec.Sub
-import Types.Spec.Cap
+module
+
+public import Types.Spec.Sub
+public import Types.Spec.Cap
+
+public section
 
 /-
 Implicit conversion (§3.1.1), and which of it leaves the host with the same

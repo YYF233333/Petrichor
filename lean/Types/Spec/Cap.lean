@@ -1,4 +1,8 @@
-import Types.Ty
+module
+
+public import Types.Ty
+
+public section
 
 /-
 What a type can do that a constraint can ask for (§3.6.1), and which value
@@ -209,7 +213,7 @@ inductive Needs (H : Hier) : Facet → Ty → Need → Prop where
 an interface is an object. A key of a shared dictionary is stored in it, so it
 is an element and crosses; what crosses can be encoded (06:112-115). `Native`
 does not make an element: `int?` crosses, `Array[int?]` does not. -/
-def Bound.Grants (b : Bound) : Facet → Prop
+@[expose] def Bound.Grants (b : Bound) : Facet → Prop
   | .default => .default ∈ b.caps
   | .ord => .ord ∈ b.caps
   | .native => .native ∈ b.caps ∨ .nativeKey ∈ b.caps ∨ b.uppers ≠ []

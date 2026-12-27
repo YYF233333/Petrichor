@@ -1,4 +1,8 @@
-import Types.Spec.Cover
+module
+
+public import Types.Spec.Cover
+
+public section
 
 /-! Deciding whether a `match` covers every value (03 §3.8). -/
 

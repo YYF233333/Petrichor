@@ -1,6 +1,13 @@
-import Types.Dec.Wf
-import Types.Proof.Dec.Shape
-import Types.Proof.Dec.Meet
+module
+
+public import Types.Dec.Wf
+public import Types.Proof.Dec.Shape
+public import Types.Proof.Dec.Meet
+import all Types.Spec.Meet
+import all Types.Spec.Wf
+import all Types.Dec.Wf
+
+public section
 
 namespace Types
 

@@ -1,4 +1,8 @@
-import Types.Proof.Steps
+module
+
+public import Types.Proof.Steps
+
+public section
 
 /-! Deciding `≤` and `⊑` (§2.6.2). -/
 

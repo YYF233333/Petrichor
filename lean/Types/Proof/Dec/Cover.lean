@@ -1,5 +1,11 @@
-import Types.Dec.Cover
-import Types.Proof.Cover
+module
+
+public import Types.Dec.Cover
+public import Types.Proof.Cover
+import all Types.Spec.Cover
+import all Types.Dec.Cover
+
+public section
 
 /-! Correctness of the coverage matrix (03 §3.8). -/
 

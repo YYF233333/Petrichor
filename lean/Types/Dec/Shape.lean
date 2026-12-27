@@ -1,4 +1,8 @@
-import Types.Spec.Wf
+module
+
+public import Types.Spec.Wf
+
+public section
 
 /-! Deciding the shape of types and declarations. -/
 

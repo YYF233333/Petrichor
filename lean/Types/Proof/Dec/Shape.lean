@@ -1,4 +1,10 @@
-import Types.Dec.Shape
+module
+
+public import Types.Dec.Shape
+import all Types.Ty
+import all Types.Dec.Shape
+
+public section
 
 namespace Types
 

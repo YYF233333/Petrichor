@@ -1,4 +1,9 @@
-import Types.Dec.Meet
+module
+
+public import Types.Dec.Meet
+import all Types.Spec.Assign
+
+public section
 
 /-! Deciding conversion, comparison and `as`. -/
 

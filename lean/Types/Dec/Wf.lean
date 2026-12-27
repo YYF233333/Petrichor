@@ -1,5 +1,10 @@
-import Types.Dec.Shape
-import Types.Dec.Meet
+module
+
+public import Types.Dec.Shape
+public import Types.Dec.Meet
+import all Types.Ty
+
+public section
 
 /-! Deciding whether constraints hold in a type and among type parameters. -/
 

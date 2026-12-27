@@ -1,4 +1,8 @@
-import Types.Ty
+module
+
+public import Types.Ty
+
+public section
 
 /-
 The parameter names of signals (03:205-207): what an awaited signal gives, and

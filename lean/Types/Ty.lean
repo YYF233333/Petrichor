@@ -7,6 +7,9 @@ What the front end uses to recover from an error (an error type, the type of
 a `null` literal, a type it does not support yet) is not a type of the
 language and is not here.
 -/
+module
+
+public section
 
 namespace Types
 
@@ -180,7 +183,7 @@ def Ty.mkFunc (async : Bool) (req opt : List Ty) (rest : Option Ty) (ret : Ty) :
 
 mutual
 /-- The type of a view: names forgotten, functions in normal form. -/
-def TyN.ty {N : Type} : TyN N → Ty
+@[expose] def TyN.ty {N : Type} : TyN N → Ty
   | .void => .void
   | .variant => .variant
   | .builtin b => .builtin b
@@ -200,11 +203,11 @@ def TyN.ty {N : Type} : TyN N → Ty
   | .record ns ts => .record ns (TyN.tys ts)
   | .param p => .param p
 
-def TyN.tys {N : Type} : List (TyN N) → List Ty
+@[expose] def TyN.tys {N : Type} : List (TyN N) → List Ty
   | [] => []
   | t :: ts => TyN.ty t :: TyN.tys ts
 
-def TyN.ty? {N : Type} : Option (TyN N) → Option Ty
+@[expose] def TyN.ty? {N : Type} : Option (TyN N) → Option Ty
   | none => none
   | some t => some (TyN.ty t)
 end

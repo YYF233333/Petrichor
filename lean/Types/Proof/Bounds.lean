@@ -1,4 +1,10 @@
-import Types.Proof.Steps
+module
+
+public import Types.Proof.Steps
+import all Types.Normal
+import all Types.Spec.Meet
+
+public section
 
 /-
 The rules for common bounds (03:45-46) are not too strict: whenever some type
@@ -11,7 +17,7 @@ namespace Types
 /-! ## What lies above and below a type of a given shape -/
 
 /-- The signature of a function type. -/
-def Ty.sig : Ty → FuncSig
+@[expose] def Ty.sig : Ty → FuncSig
   | .func a ps qs r t => ⟨a, ps, qs, r, t⟩
   | _ => default
 
@@ -147,7 +153,7 @@ theorem shaped_at {H : Hier} {Δ : Env} {s : FuncSig} {i : Nat} {t : Ty} (w : Sh
 /-! ## The rules find every bound -/
 
 /-- Shapes whose only bound is the type itself. -/
-def Ty.isFixed : Ty → Bool
+@[expose] def Ty.isFixed : Ty → Bool
   | .void | .variant | .builtin _ | .struct_ .. | .enum_ .. | .array _ | .dict .. | .signal ..
   | .record .. => true
   | _ => false

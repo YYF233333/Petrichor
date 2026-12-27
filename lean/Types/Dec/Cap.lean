@@ -1,5 +1,11 @@
-import Types.Proof.Subst
-import Std.Data.HashSet.Lemmas
+module
+
+public import Types.Proof.Subst
+public import Std.Data.HashSet.Lemmas
+import all Types.Ty
+import all Types.Spec.Cap
+
+public section
 
 /- Deciding whether a type has a capability (§3.6.1). -/
 

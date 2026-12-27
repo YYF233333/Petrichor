@@ -1,5 +1,9 @@
-import Types.Spec.Conv
-import Types.Spec.Wf
+module
+
+public import Types.Spec.Conv
+public import Types.Spec.Wf
+
+public section
 
 /-
 Building a value for a target (§3.2.1), and the common type of a group of

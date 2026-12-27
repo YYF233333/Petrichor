@@ -1,5 +1,9 @@
-import Types.Dec.Conv
-import Types.Spec.Common
+module
+
+public import Types.Dec.Conv
+public import Types.Spec.Common
+
+public section
 
 /-! Building a value for a target and inferring a common type (§3.2). -/
 

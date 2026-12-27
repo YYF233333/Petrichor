@@ -1,5 +1,12 @@
-import Types.Proof.Bounds
-import Types.Proof.Dec.Meet
+module
+
+public import Types.Proof.Bounds
+public import Types.Proof.Dec.Meet
+import all Types.Spec.Assign
+import all Types.Spec.Meet
+import all Types.Dec.Meet
+
+public section
 
 /-
 `Compatible` is not too strict: a class whose members meet its obligations

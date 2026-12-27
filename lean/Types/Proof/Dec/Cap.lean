@@ -1,4 +1,9 @@
-import Types.Dec.Cap
+module
+
+public import Types.Dec.Cap
+import all Types.Dec.Cap
+
+public section
 
 /- Capability queries in a declaration's own parameters and at its uses. -/
 

@@ -838,8 +838,11 @@ def lean_words(out, functions, hidden, path):
     return f"""/-
 Written by {SCRIPT}. Do not edit.
 -/
+module
 
 {fresh.lean_check(REPO, SCRIPT, [METHODS], path)}
+public section
+
 namespace Front
 
 /-- The names that the language itself gives a meaning. The name table of a project takes
@@ -890,11 +893,15 @@ def lean_host_rows(path):
         return ", ".join(f'"{s}"' for s in sorted(values))
 
     items = "\n".join(f"  | .{t[0].lower() + t[1:]} => some {n}" for t, n in builtin_rows.ITEMS.items())
-    return f"""import Types.Ty
+    return f"""module
+
+public import Types.Ty
 
 /- Written by {SCRIPT} from src/library/builtin_rows.py. Do not edit. -/
 
 {fresh.lean_check(REPO, SCRIPT, ["src/library/builtin_rows.py"], path)}
+public section
+
 namespace Check.Builtin.Host
 open Types
 

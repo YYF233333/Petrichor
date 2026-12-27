@@ -1,4 +1,8 @@
-import Types.Ty
+module
+
+public import Types.Ty
+
+public section
 
 /-
 The nominal order `≤` and the value-preserving upcast `⊑` (§2.6.2, §2.6.3).
