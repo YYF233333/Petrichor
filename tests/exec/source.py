@@ -6,12 +6,19 @@ Four parts, each with a new project of its own and a result of its own:
 rebuild   rebuild.py, the plainest scripts through several builds of one project
 access    access.py, a game with objects of classes in other files
 scripts   the five of tests/exec/pet in their scene, beside their GDScript twins
-export    source-free packs of standalone scripts and of an attack scene with scripts that call one another
+export    source-free packs of standalone scripts and of an attack scene with scripts that call one another,
+          which the editor's own program plays with the editor's library
+
+    python tests/exec/source.py [godot] --only export --linux-template debug|release FILE
+
+exports the standalone scripts as a whole game instead, with this template of the engine and the
+library that `scons library target=template_<debug|release>` makes, and plays that game.
 
 Requires an editor with the script compiler. run.py tests the executor independently.
 """
 
 import argparse
+import filecmp
 import os
 import re
 import shutil
@@ -22,7 +29,7 @@ import access
 import project_build
 import rebuild
 from project_jobs import projects
-from run import GODOT, ROOT, copy_project, new_project, play, run, scene
+from run import GODOT, ROOT, amiss, copy_project, new_project, play, run, scene
 
 PET = os.path.join(ROOT, "tests", "exec", "pet")
 
@@ -50,7 +57,7 @@ def scripts(godot):
     return play([godot, "--headless", "--path", project, "--log-file", log, "--script", "res://source.gd"], 600) == 0
 
 
-def export(godot):
+def export(godot, template=None):
     """An export of count.pet, divide.pet and messages.pet: a game that has their programs and no
     source, and that runs. A script without a program makes the export end with 1. The game
     says why that script does not run, and runs the others of the scene.
@@ -58,14 +65,28 @@ def export(godot):
     The pack alone, since an export of a whole game needs the engine's templates. So the
     editor's own program runs it, beside the pack of the same name and the libraries, where the
     engine looks for them (core/config/project_settings.cpp:732-759,
-    platform/windows/os_windows.cpp:478-482; 6b1d992)."""
-    folder = os.path.join(ROOT, "build", "exec-export")
+    platform/windows/os_windows.cpp:478-482; 6b1d992).
+
+    With a `template`, "debug" or "release" and its file, the whole game of these three scripts
+    alone. The export copies the template and the library for it to an empty folder
+    (editor/export/editor_export_platform_pc.cpp:308-341, 365-408; 6b1d992). A library of the
+    engine's own can come with them (platform/linuxbsd/export/export_plugin.cpp:80-81; 6b1d992).
+    A program that needs another library of ours does not find it there, and runs no script."""
+    tier, source = template or (None, None)
+    folder = os.path.join(ROOT, "build", f"exec-export-{tier}" if template else "exec-export")
     if os.path.exists(folder):
         shutil.rmtree(folder)
     game, away = os.path.join(folder, "project"), os.path.join(folder, "run")
     new_project(game)
-    # Where the engine looks for the libraries of an exported game, beside its program.
-    shutil.copytree(os.path.join(game, "bin"), away)
+    if template:
+        os.mkdir(away)
+        program = os.path.join(away, "game.x86_64")
+    else:
+        # Where the engine looks for the libraries of an exported game, beside its program.
+        shutil.copytree(os.path.join(game, "bin"), away)
+        program = os.path.join(away, "game.exe" if sys.platform == "win32" else "game")
+        shutil.copy(godot.replace("_console.exe", ".exe"), program)
+    pck = os.path.join(away, "game.pck")
     for name in ("count.pet", "divide.pet"):
         shutil.copy(os.path.join(PET, name), game)
     shutil.copy(os.path.join(ROOT, "tests", "exec", "export", "messages.pet"), game)
@@ -75,88 +96,134 @@ def export(godot):
             out.write(text)
 
     platform = {"win32": "Windows Desktop", "darwin": "macOS"}.get(sys.platform, "Linux")
+    preset = "binary_format/embed_pck=false\n"
+    if template:
+        preset += f'binary_format/architecture="x86_64"\ncustom_template/{tier}="{source}"\n'
     write("project.godot", 'config_version=5\n\n[application]\n\nconfig/name="Exported"\nrun/main_scene="res://main.tscn"\n')
-    write("export_presets.cfg", f'[preset.0]\n\nname="Game"\nplatform="{platform}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\n\n[preset.0.options]\n')
+    write("export_presets.cfg", f'[preset.0]\n\nname="Game"\nplatform="{platform}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\n\n[preset.0.options]\n\n{preset}')
     write("main.tscn", scene("count", "divide", "messages"))
 
-    def pack(*options):
-        made = os.path.join(away, "game.pck")
-        if os.path.exists(made):
-            os.remove(made)  # An export that fails must not leave the one before it to be played.
-        said = subprocess.run([godot, "--headless", "--path", game, *options, "--export-pack", "Game", made], timeout=600, capture_output=True, encoding="utf-8", errors="replace")
+    def ends(step, *command, **options):
+        """How Godot ends and what it says, which stays in <step>.log."""
+        said = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", **options)
         text = said.stdout + said.stderr
-        if not os.path.exists(made):
-            return said.returncode, text + "\nIt wrote no pack.", b""
-        with open(made, "rb") as file:
-            return said.returncode, text, file.read()
+        with open(os.path.join(folder, step + ".log"), "w", encoding="utf-8", newline="\n") as log:
+            log.write(text)
+        return said.returncode, text
 
-    def play():
-        if not os.path.exists(os.path.join(away, "game.pck")):
+    def pack(step, *options):
+        if os.path.exists(pck):
+            os.remove(pck)  # An export that fails must not leave the one before it to be played.
+        way = ["--export-" + tier, "Game", program] if template else [*options, "--export-pack", "Game", pck]
+        code, text = ends(step + "-export", godot, "--headless", "--path", game, *way, timeout=600)
+        if not os.path.exists(pck):
+            return code, text + "\nIt wrote no pack.", b""
+        with open(pck, "rb") as file:
+            return code, text, file.read()
+
+    def play(step, refusal=None):
+        if not os.path.exists(pck):
             return "There is no pack to play."
-        said = subprocess.run([program, "--headless", "--quit-after", "8"], cwd=away, timeout=120, capture_output=True, encoding="utf-8", errors="replace")
-        check(said.returncode == 0, f"the exported game ends with {said.returncode}", said.stdout + said.stderr)
-        return said.stdout + said.stderr
+        log = os.path.join(folder, "game.log")
+        code, text = ends(step + "-play", program, "--headless", "--log-file", log, "--quit-after", "8", cwd=away, timeout=120)
+        found = amiss(text, refusal)
+        check(code == 0 and not found, f"the {step} game ends with {code} and has the diagnostics {found}", text)
+        return text
 
-    program = os.path.join(away, "game.exe" if sys.platform == "win32" else "game")
-    shutil.copy(godot.replace("_console.exe", ".exe"), program)
+    def same(made, other):
+        return os.path.isfile(made) and os.path.isfile(other) and filecmp.cmp(made, other, shallow=False)
+
     wrong = []
 
     def check(holds, what, text):
         if not holds:
             wrong.append(what + "\n" + text)
 
+    def result(right):
+        print("FAIL an export: " + "\n".join(wrong) if wrong else "ok   " + right)
+        print(f"     logs in {folder}", flush=True)
+        return not wrong
+
     division = rebuild.line_of(rebuild.read(PET, "divide.pet"), "/ parts")
     assertion = rebuild.line_of(rebuild.read(game, "messages.pet"), "assert(test(false)")
-    for debug in (True, False):
-        code, text, made = pack(*(["--export-debug", "Game"] if debug else []))
-        what = "a debug export" if debug else "a release export"
+    for step in [tier] if template else ["debug", "release"]:
+        debug = step == "debug"
+        code, text, made = pack(step, *(["--export-debug", "Game"] if debug else []))
+        what = f"a {step} export"
         check(code == 0, f"{what} ends with {code}", text)
         check(b"count.petk" in made and b"divide.petk" in made, f"{what} has no programs", text)
         check(b"12 / parts" not in made and b"extends Node" not in made, f"{what} has the source", text)
         check((b".petk.lines" in made) == debug, f"{what} has the lines of its scripts, or not, against what it should", text)
-        text = play()
+        if template:
+            library = f"libpetrichor.linux.template_{tier}.x86_64.so"
+            libraries = [name for name in os.listdir(away) if name.startswith("libpetrichor.") and name.endswith(".so")]
+            check(same(program, source), f"{what} has another program than {source}", text)
+            check(libraries == [library] and same(os.path.join(away, library), os.path.join(game, "bin", library)),
+                  f"{what} has the libraries {libraries}, not {library} alone as `scons library target=template_{tier}` makes it", text)
+            if wrong:
+                return result("")
+        text = play(step)
+        if template:
+            version = ends("version", godot, "--version", timeout=60)[1].strip()
+            check(f"Godot Engine v{version} " in text, f"the template is not of the editor's version, {version}", text)
         check("\n9\n8\n7\n" in text.replace("\r", ""), f"count.pet does not count in {what}", text)
-        check(text.count("IntDivByZero") == 1, f"divide.pet does not divide by zero once in {what}", text)
         events = [line for line in text.splitlines() if line.startswith(("condition ", "message ", "value ", "continued"))]
         expected = ["message some", "value 5"] + (["condition true", "condition false", "message check"] if debug else ["message result"])
         check(events == expected, f"{what} evaluates the conditions and messages in the wrong order", text)
         fault = "AssertFailed" if debug else "ExpectFailed"
         detail = "failed check" if debug else "failed result"
-        check(text.count(fault) == 1 and detail in text, f"{what} loses the {fault} message", text)
+        faults = re.findall(r"ProgramError: (\w+)", text)
+        check(sorted(faults) == sorted([fault, "IntDivByZero"]), f"{what} has the errors {faults}, not {fault} of messages.pet and IntDivByZero of divide.pet once each", text)
+        check(detail in text, f"{what} loses the {fault} message", text)
         # Whatever stands before a number as a place does, but for the engine's own sources.
         places = {(file, int(line)) for file, line in re.findall(r"([^\s()]*):(\d+)", text) if not file.endswith((".cpp", ".h"))}
         wanted = {("res://divide.pet", division), ("res://messages.pet", assertion)} if debug else set()
         check(places == wanted, f"{what} names the places {places} in its scripts, not {wanted}", text)
+    if template:
+        return result(f"a {tier} game exported with the template {source} and {library} runs its scripts without the source")
     # The export must put dependent scripts in the same program even when the engine loads
     # their .petk files by a remapped path. Play the pack away from the project (§6.6.3).
     attack = project_build.attack()
     for name, content in attack.files.items():
         write(name, content)
-    code, text, made = pack()
+    code, text, made = pack("attack")
     scripts = [name for name in attack.files if name.endswith(".pet")]
     check(code == 0 and all((name + "k").encode() in made for name in scripts), "the attack export lacks a program", text)
     check(b"target.hit(" not in made and b"class_name Enemy" not in made, "the attack export includes source", text)
-    text = play()
+    text = play("attack")
     hits = [line for line in text.splitlines() if line.startswith(("FIRST ", "NEXT "))]
     check(hits == attack.prints and "ERROR:" not in text, "calling both enemies in the exported game", text)
     # A synchronous method cannot await a signal (spec §3.4.2).
-    write("later.pet", "extends Node\n\nfunc _ready() -> void:\n\tawait get_tree().process_frame\n")
+    later = "extends Node\n\nfunc _ready() -> void:\n\tawait get_tree().process_frame\n"
+    write("later.pet", later)
     write("main.tscn", scene("later", "count"))
-    code, text, made = pack()
-    check(code == 1 and "runs without the script res://later.pet, as it has no program: " in text, f"an export without a program for later.pet ends with {code}", text)
-    text = play()
-    check("res://later.pet does not run: " in text and "\n9\n8\n7\n" in text.replace("\r", ""), "count.pet does not run beside a script without a program", text)
-    print("FAIL an export: " + "\n".join(wrong) if wrong else "ok   exported games run their scripts without the source, and a script without a program makes the export fail", flush=True)
-    return not wrong
+    code, text, made = pack("later")
+    # The game has to give the reason that the export gave, which stands at the `await`.
+    reasons = re.findall(r"runs without the script res://later\.pet, as it has no program: (.*)", text)
+    why = reasons[0] if len(reasons) == 1 else ""
+    check(code == 1 and why.startswith(f"res://later.pet:{rebuild.place_of(later, 'await')}: "), f"an export without a program for later.pet ends with {code}", text)
+    text = play("later", f"res://later.pet does not run: {why}")
+    check("\n9\n8\n7\n" in text.replace("\r", "") and "ProgramError" not in text, "count.pet does not run beside a script without a program", text)
+    return result("packs played by the editor's program (no export template) run their scripts without the source, and a script without a program makes the export fail")
 
 
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parts = {"rebuild": lambda godot: rebuild.main(godot) == 0, "access": lambda godot: access.main(godot) == 0, "scripts": scripts, "export": export}
+    parts = {"rebuild": lambda godot: rebuild.main(godot) == 0, "access": lambda godot: access.main(godot) == 0, "scripts": scripts, "export": lambda godot: export(godot, template)}
     options.add_argument("godot", nargs="?", default=GODOT)
-    options.add_argument("--only", choices=parts)
-    options.add_argument("--job", choices=parts, help=argparse.SUPPRESS)
+    which = options.add_mutually_exclusive_group()
+    which.add_argument("--only", choices=parts)
+    which.add_argument("--job", choices=parts, help=argparse.SUPPRESS)
+    options.add_argument("--linux-template", nargs=2, action="append", metavar=("debug|release", "FILE"))
     given = options.parse_args()
+    template = None
+    if given.linux_template:
+        [(tier, file), *more] = given.linux_template
+        if given.only != "export" or sys.platform != "linux":
+            options.error("--linux-template goes with --only export, on Linux")
+        if more or tier not in ("debug", "release") or not os.path.isfile(file):
+            options.error("--linux-template takes debug or release and the file of that template, once")
+        template = tier, os.path.abspath(file)
 
     def check(godot, name):
         print(f"== {name}", flush=True)
