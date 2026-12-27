@@ -60,7 +60,6 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
   let (s, fn) ← Read.scriptFunction d e args
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
-  if count != own && !(o.kind matches .cls | .iface) then missing c n "calls"
   let target : Target ← match o.kind with
     | .struct_ => pure (.structMethod fn e.static)
     | .iface => pure (.method p fn)
@@ -76,7 +75,7 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
 
 /-- What is made of fields with names, those of the struct or the case `d`. -/
 def ofFields (d : DeclId) (args : List View) (tag : Option NameId) (result : View) : Judge St Callee := do
-  if !args.isEmpty then missing c n "calls"
+  if tag.isSome && !args.isEmpty then missing c n "calls"
   let mut fields := []
   let mut names := []
   let mut params := []
@@ -225,8 +224,10 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     let some e ← decl? d | .stop (.syntax n)
     match e.kind with
     | .struct_ =>
-      if !e.typeParams.isEmpty then missing c n "calls"
-      ofFields c n d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
+      let outer := args.map Ty.unnamed
+      let all := outer ++ (List.range e.typeParams.length).map fun i => (Infer.opened n i).unnamed
+      let k ← ofFields c n d all none (.struct_ d all)
+      return if e.typeParams.isEmpty then k else { k with waits := true, infers := some { decl := d, outer, super := false } }
     | .enum_ => ofEntries c n argOr (Builtin.explicit (.enum_ (.script d) args)) none given
     | _ => .refuse (.notCallable (.cls (.script d) args)) (c.at_ n)
   | .type (.type (.struct_ d args)) => ofFields c n d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
@@ -519,9 +520,11 @@ def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k :
   let ts ← Infer.solve c.where_ n e.typeParams ss (tells.flatten ++ place) 0 e.typeParams.length
   meet c.site.piece c.Δ (.decl f.decl (f.outer.map TyN.ty)) (ts.map (n, ·))
   let all := f.outer ++ ts.map Ty.unnamed
-  if e.kind != .cls then return ← ofFunction c n f.decl e all f.super on
   -- The number of the arguments has been checked, but not to which members those with names go.
-  counted c n (← ofNew n f.decl all (← nearestInit (← walkBound) (.script f.decl) all)) args true
+  match e.kind with
+  | .func => ofFunction c n f.decl e all f.super on
+  | .struct_ => counted c n (← ofFields c n f.decl all none (.struct_ f.decl all)) args true
+  | _ => counted c n (← ofNew n f.decl all (← nearestInit (← walkBound) (.script f.decl) all)) args true
 
 /-- Record the operation and the result once the arguments are known. `Some`, `Ok` and `Err` can wait
 for a target type. Where the callee has settled the signature, an error in an argument leaves the result known. -/

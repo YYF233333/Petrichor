@@ -193,8 +193,9 @@ def Left.whole (n : UInt32) : Left → Judge St (Option Exp)
 /-- Replace one field of the saved value, leaving its other fields alone (§4.3.2). -/
 def structPart (n : UInt32) (s : DeclId) (x : NameId) (t : Ty) (h : Holder) : Judge St Holder := do
   let name ← Judge.fact (.text x)
-  let fs ← Read.fields s
-  let whole : Ty := .struct_ s []
+  let whole := h.now.type
+  let .struct_ _ own := whole | lost c n
+  let fs ← Read.fields s (own.map Ty.unnamed)
   let args ← fs.mapM fun (key, view) => do
     let u := view.ty
     let y ← Judge.fact (.text key)
@@ -203,7 +204,7 @@ def structPart (n : UInt32) (s : DeclId) (x : NameId) (t : Ty) (h : Holder) : Ju
         pure val
       else pure (Builtin.of1 ⟨.str `field y⟩ (.arg 0))
     return (⟨u, e⟩ : (u : Ty) × Form [whole, t] u)
-  return .part h (c.at_ n) [] { form := field s name t } { wants := [whole, t], form := assemble whole "" args }
+  return .part h (c.at_ n) [] { form := field whole name t } { wants := [whole, t], form := assemble whole "" args }
 
 /-- The place behind `b`, whose value is at `x`. -/
 def leftLinks (b : Before) (x : Left) : List Link → Judge St Holder

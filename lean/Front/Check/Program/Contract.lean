@@ -66,8 +66,9 @@ inductive Target where
   | super (owner : DeclId) (fn : FuncUse)
   /-- The static function itself, once its class has been set up: `C.m()`, and `super.m()`. -/
   | static (owner : DeclId) (fn : FuncUse)
-  /-- The expression for an omitted field. It sees no receiver and counts one layer (§4.1.3). -/
-  | initial (d : DeclId) (type : Ty)
+  /-- The expression for an omitted field. It sees no receiver and counts one layer (§4.1.3). `ownerArgs` are the type
+  arguments of the struct. -/
+  | initial (d : DeclId) (type : Ty) (ownerArgs : List Ty)
   | structMethod (fn : FuncUse) (on : Option Recv)
   /-- The nearest static function from the class on that the object really is of, which is found by its binding, behind the
   arguments: `x.m()`, and `m()` in the code of an object. Then the class that declares it is set up. It gets no object
@@ -121,7 +122,7 @@ end
 
 def Target.result : Target → Ty
   | .dispatch _ _ f | .super _ f | .static _ f | .structMethod f _ | .chosen _ _ f => f.sig.gives
-  | .initial _ t => t
+  | .initial _ t _ => t
 
 def Exp.type : Exp → Ty
   | .const t _ | .var _ t | .self _ t | .read _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
@@ -431,6 +432,13 @@ structure DataType where
   name : TypeName
   layout : Layout
   funcs : List Func := []
+  /-- As in a `Class`. -/
+  typeParams : List TypeParamId := []
+
+def DataType.fields (v : DataType) : Fields :=
+  match v.layout with
+  | .record fs => fs
+  | .sum cases => cases.flatMap (·.2)
 
 def DataType.initials (v : DataType) : Fields :=
   match v.layout with

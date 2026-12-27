@@ -128,7 +128,7 @@ structure Setting where
   member : Front.Check.Program.Slot
   type   : View
 
-/-- A generic function of a script, or a class that `new` creates, without its type arguments (§2.7.2 point 3). -/
+/-- A generic function, struct or class that is called or created without its type arguments (§2.7.2 point 3). -/
 structure Inferred where
   decl  : DeclId
   /-- The type arguments of the class around it, which are known. -/

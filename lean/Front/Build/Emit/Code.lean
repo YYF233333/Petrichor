@@ -155,7 +155,8 @@ def exp (env : Locals) : Exp → M Val
     standing at_ do
       let (args, steps) ← given fn args
       return { steps := first ++ steps, code := ← enter env.toScope (.func fn) (before ++ args) }
-  | .call at_ (.initial d _) _ => standing at_ do
+  | .call at_ (.initial d _ ownerArgs) _ => standing at_ do
+    unless ownerArgs.isEmpty do stop "a struct with these type arguments is not supported yet"
     return { code := ← enter env.toScope (.init d) [] }
   | .call at_ (.static owner fn) args => do
     let args ← exps env args
