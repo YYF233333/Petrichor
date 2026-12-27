@@ -1,7 +1,15 @@
 /-
 The invariant on frames, and entering a block along an edge.
 -/
-import CoreK.Proof.Loans
+module
+
+public import CoreK.Proof.Loans
+import all CoreK.Value
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreK.Statement
+
+public section
 
 namespace CoreK
 
@@ -10,7 +18,7 @@ variable {p : Program}
 /-! ## The invariant -/
 
 /-- Every context in the environment agrees with the context chosen at entry. -/
-def Env.InCtx (env : Env) (ec : ExecCtx) : Prop :=
+@[expose] def Env.InCtx (env : Env) (ec : ExecCtx) : Prop :=
   ∀ y v, env.get y = some v → v.inCtx ec = true
 
 theorem Env.InCtx.set {env : Env} {ec : ExecCtx} {v : Value} (h : env.InCtx ec)
@@ -67,7 +75,7 @@ theorem Fact.scoped_of {cx : Ctx} {b i : Nat} {f : Fact}
   · exact (hr s ts ls h).2 y hm
 
 /-- The result of an earlier check still describes its fact at the current store. -/
-def ValAt (cx : Ctx) (b j : Nat) (store : Store) (env : Env) : Prop :=
+@[expose] def ValAt (cx : Ctx) (b j : Nat) (store : Store) (env : Env) : Prop :=
   ∀ x ty f, (cx.e.blocks[b]?).bind (·.stmts[j]?) = some (.check x ty f) →
     f.Scoped cx b j ∧ env.get x = some (.bool (f.test cx.p store env))
 
@@ -86,14 +94,14 @@ structure Rel (p : Program) (ec : ExecCtx) (store : Store) (cx : Ctx) (b i : Nat
 
 /-- A running frame: its position passed the checker from some static state
 that describes it. -/
-def FrameOk (p : Program) (ec : ExecCtx) (store : Store) (fr : Frame) : Prop :=
+@[expose] def FrameOk (p : Program) (ec : ExecCtx) (store : Store) (fr : Frame) : Prop :=
   fr.entry < p.entries.size ∧ fr.block < (p.entry fr.entry).blocks.size ∧
   fr.pc ≤ (fr.blk p).stmts.size ∧
   ∃ S, checkFrom (ctxOf p fr.entry) fr.block (fr.blk p) fr.pc S = .ok () ∧
     Rel p ec store (ctxOf p fr.entry) fr.block fr.pc S fr
 
 /-- Facts that hold before the payload is bound and do not mention its names. -/
-def ArmFacts (p : Program) (eid : Nat) (store : Store) (env : Env) (known : List Fact) : Prop :=
+@[expose] def ArmFacts (p : Program) (eid : Nat) (store : Store) (env : Env) (known : List Fact) : Prop :=
   ∀ f ∈ known, f.Holds p store env ∧
     ∀ y ∈ f.vars, ∀ bb jj kk, siteOf (ctxOf p eid).ds y ≠ .arm bb jj kk
 
@@ -101,7 +109,7 @@ def ArmFacts (p : Program) (eid : Nat) (store : Store) (env : Env) (known : List
 for every exit that the entry it went into can take in the execution context. Its arm's
 facts hold in any store on return, and what it had read of slots before the call counts
 no more. -/
-def CallerOk (p : Program) (ec : ExecCtx) (cf : Frame) (callee : Nat) : Prop :=
+@[expose] def CallerOk (p : Program) (ec : ExecCtx) (cf : Frame) (callee : Nat) : Prop :=
   cf.entry < p.entries.size ∧ cf.block < (p.entry cf.entry).blocks.size ∧
   cf.pc = (cf.blk p).stmts.size ∧
   ∃ to args loc arms S c, (cf.blk p).edge = .call to args loc arms ∧
@@ -114,15 +122,15 @@ def CallerOk (p : Program) (ec : ExecCtx) (cf : Frame) (callee : Nat) : Prop :=
       ∀ store, ArmFacts p cf.entry store cf.env known) ∧
     ∃ store loans, Rel p ec store (ctxOf p cf.entry) cf.block cf.pc S { cf with loans }
 
-def CallersOk (p : Program) (ec : ExecCtx) : Nat → List Frame → Prop
+@[expose] def CallersOk (p : Program) (ec : ExecCtx) : Nat → List Frame → Prop
   | _, [] => True
   | callee, cf :: rest => CallerOk p ec cf callee ∧ CallersOk p ec cf.entry rest
 
-def StackOk (p : Program) (ec : ExecCtx) (store : Store) : List Frame → Prop
+@[expose] def StackOk (p : Program) (ec : ExecCtx) (store : Store) : List Frame → Prop
   | [] => False
   | fr :: rest => FrameOk p ec store fr ∧ CallersOk p ec fr.entry rest
 
-def Inv (p : Program) (ec : ExecCtx) (st : State) : Prop :=
+@[expose] def Inv (p : Program) (ec : ExecCtx) (st : State) : Prop :=
   match st.status with
   | .run => p.storeOk st.store ∧ StackOk p ec st.store st.stack
   | .done _ _ _ _ => True

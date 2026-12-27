@@ -1,7 +1,16 @@
 /-
 Typing of values and atoms, and primitives.
 -/
-import CoreK.Proof.Basic
+module
+
+public import CoreK.Proof.Basic
+import all CoreK.Syntax
+import all CoreK.Value
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+
+public section
 
 namespace CoreK
 
@@ -35,7 +44,7 @@ theorem described_kind {t a : TyId} (h : p.described t = some a) : p.kindOf t = 
   · cases h
 
 /-- An operation that no row declares is none that the program lists. -/
-@[simp] theorem rowAt_noRef (p : Program) : p.rowAt noRef = none := rfl
+@[simp] theorem rowAt_noRef (p : Program) : p.rowAt noRef = none := by rfl
 
 theorem rowVal_entries (q : PrimDecl) (vs : List Value) :
     ({ p with entries := es } : Program).rowVal q vs = p.rowVal q vs := by
@@ -93,7 +102,7 @@ end
 
 /-! ## What stands above a class -/
 
-theorem above_go_seen : ∀ (k : Nat) (front seen : List String), ∀ m ∈ seen ++ front, m ∈ Program.above.go p k front seen
+private theorem above_go_seen : ∀ (k : Nat) (front seen : List String), ∀ m ∈ seen ++ front, m ∈ Program.above.go p k front seen
   | 0, _, _, _, hm => hm
   | k + 1, front, seen, m, hm => by
     simp only [Program.above.go]
@@ -104,7 +113,7 @@ theorem above_go_seen : ∀ (k : Nat) (front seen : List String), ∀ m ∈ seen
 theorem above_self (n : String) : n ∈ p.above n := above_go_seen _ _ _ n (by simp)
 
 /-- What is closed under `supers` and has `front` has all that the search finds from there. -/
-theorem above_go_sub {S : List String} (hS : ∀ m ∈ S, ∀ k ∈ p.supers m, k ∈ S) :
+private theorem above_go_sub {S : List String} (hS : ∀ m ∈ S, ∀ k ∈ p.supers m, k ∈ S) :
     ∀ (k : Nat) (front seen : List String), (∀ m ∈ seen ++ front, m ∈ S) → ∀ m ∈ Program.above.go p k front seen, m ∈ S
   | 0, _, _, h, m, hm => h m hm
   | k + 1, front, seen, h, m, hm => by
@@ -700,7 +709,7 @@ theorem hasTys_get : ∀ {vs : List Value} {ts : List TyId}, p.hasTys vs ts = tr
     | succ j => simpa using hasTys_get h.2 j (by simpa using h1) (by simpa using h2)
   | [], _ :: _, h, _, _, _ | _ :: _, [], h, _, _, _ => by simp [Program.hasTys] at h
 
-def Program.FitsList (p : Program) (vs : List Value) (ts : List TyId) : Prop :=
+@[expose] def Program.FitsList (p : Program) (vs : List Value) (ts : List TyId) : Prop :=
   vs.length = ts.length ∧ ∀ j (h1 : j < vs.length) (h2 : j < ts.length), p.Fits vs[j] ts[j]
 
 theorem fitsList_of_hasTys {vs : List Value} {ts : List TyId} (h : p.hasTys vs ts = true) :
@@ -746,7 +755,7 @@ theorem evalAtoms_of_get {env : Env} : ∀ {as : List Atom},
 
 /-! ## Facts -/
 
-def Fact.Holds (p : Program) (store : Store) (env : Env) (f : Fact) : Prop :=
+@[expose] def Fact.Holds (p : Program) (store : Store) (env : Env) (f : Fact) : Prop :=
   f.test p store env = true
 
 variable {store : Store} {env : Env}
@@ -923,12 +932,12 @@ theorem evalAtoms_pick {env : Env} {as : List Atom} {vs : List Value} (h : evalA
     rfl
 
 /-- Every variable in scope at position `i` of block `b` has a value with the required shape. -/
-def EnvOk (p : Program) (cx : Ctx) (b i : Nat) (env : Env) : Prop :=
+@[expose] def EnvOk (p : Program) (cx : Ctx) (b i : Nat) (env : Env) : Prop :=
   ∀ x, cx.inScope b i x = true → ∃ v, env.get x = some v ∧ p.Fits v (cx.varTy x)
 
 /-- Each payload name has a value. When its type is in the subset,
 the value has the required shape. -/
-def ArmOk (p : Program) (arm : ArmCtx) (env : Env) : Prop :=
+@[expose] def ArmOk (p : Program) (arm : ArmCtx) (env : Env) : Prop :=
   ∀ k (hk : k < arm.size), ∃ v, env.get arm[k].1 = some v ∧ (p.subsetTy arm[k].2 = true → p.Fits v arm[k].2)
 
 theorem ArmOk.empty {env : Env} : ArmOk p #[] env := fun k hk => by simp at hk

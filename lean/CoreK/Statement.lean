@@ -46,7 +46,11 @@ seen through, so a program without slots asks of its references what it always d
 That a class is one of the program means the whole one: an object of another domain that
 has a script of the same name is none.
 -/
-import CoreK.Semantics
+module
+
+public import CoreK.Semantics
+
+public section
 
 namespace CoreK
 

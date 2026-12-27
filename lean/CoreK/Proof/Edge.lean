@@ -1,7 +1,16 @@
 /-
 Calls, returns and the eight edges preserve the invariant.
 -/
-import CoreK.Proof.Stmt
+module
+
+public import CoreK.Proof.Stmt
+import all CoreK.Value
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreK.Statement
+
+public section
 
 namespace CoreK
 open Std

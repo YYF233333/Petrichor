@@ -15,8 +15,12 @@ call key's precondition is false (the thread is too deep) enters the park's
 every storage slot by any value of the slot's content type, which stands for
 callbacks and other code running while control is away.
 -/
-import Std.Data.HashMap
-import CoreK.Check
+module
+
+public import Std.Data.HashMap
+public import CoreK.Check
+
+public section
 
 namespace CoreK
 open Std

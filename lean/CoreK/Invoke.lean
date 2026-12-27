@@ -1,5 +1,9 @@
-import CoreK.Check
-import CoreK.Text
+module
+
+public import CoreK.Check
+public import CoreK.Text
+
+public section
 
 /- For the proofs a function is a handle. Its signature describes the call
 and its possible answers. The VM supplies the entry and captured inputs.

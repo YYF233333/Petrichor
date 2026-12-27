@@ -1,7 +1,11 @@
 /-
 Run-time values.
 -/
-import CoreK.Syntax
+module
+
+public import CoreK.Syntax
+
+public section
 
 namespace CoreK
 

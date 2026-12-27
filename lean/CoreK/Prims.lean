@@ -7,8 +7,12 @@ time. The meaning of a listed one is found by its name (`Fn.byName`): the scalar
 ones are the definitions of lean/Ops, which the run time executes as C. Of a
 name that is not here, only the kind of what it gives is known (`hostFn`).
 -/
-import CoreK.Value
-import Ops.Table
+module
+
+public import CoreK.Value
+public import Ops.Table
+
+public section
 
 namespace CoreK
 
@@ -153,7 +157,7 @@ structure PrimSig where
   args : List Kind
   res : Kind
 
-def Prim.sig : Prim → PrimSig
+@[expose] def Prim.sig : Prim → PrimSig
   | .addInt | .subInt | .mulInt | .divInt => ⟨[.int, .int], .int⟩
   | .negInt => ⟨[.int], .int⟩
   | .modInt => ⟨[.int, .int], .int⟩

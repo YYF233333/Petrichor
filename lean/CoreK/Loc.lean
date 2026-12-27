@@ -7,6 +7,9 @@ has beside the program, made from the text that was compiled.
 No rule reads a place, and a `Site` has one value in both semantics: a wrong one
 can only make the report of an error name another place.
 -/
+module
+
+public section
 
 namespace CoreK
 

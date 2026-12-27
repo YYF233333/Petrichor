@@ -5,7 +5,11 @@ Types are hash-consed into one table per program, so structural type equality
 is id equality. Variables, blocks and entries are numbered; names are kept only
 for printing.
 -/
-import CoreK.Loc
+module
+
+public import CoreK.Loc
+
+public section
 
 namespace CoreK
 

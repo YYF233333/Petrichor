@@ -7,17 +7,23 @@ that one. It holds of every variable in scope, dead loans too: `.held z` says
 that the value is within `z`'s, whether or not the frame still has the holding.
 Only a use asks for that (`Rel.reaches` in `Stmt.lean`).
 -/
-import CoreK.Proof.Scope
+module
+
+public import CoreK.Proof.Scope
+import all CoreK.Prims
+import all CoreK.Check
+
+public section
 
 namespace CoreK
 
 /-- `z` is defined, and not by a statement of block `b` from `i` on. -/
-def NotAhead (cx : Ctx) (b i : Nat) (z : VarId) : Prop :=
+@[expose] def NotAhead (cx : Ctx) (b i : Nat) (z : VarId) : Prop :=
   (∀ j, siteOf cx.ds z = .stmt b j → j < i) ∧ ∀ d j k, siteOf cx.ds z ≠ .arm d j k
 
 /-- A value that rests on `l`, at position `i` of block `b`: what it has to release
 is found there. `ok` says that a loan from a slot still counts. -/
-def Rests (cx : Ctx) (b i : Nat) (env : Env) (lent loans : List Value) (ok : Prop) (l : Option Lender)
+@[expose] def Rests (cx : Ctx) (b i : Nat) (env : Env) (lent loans : List Value) (ok : Prop) (l : Option Lender)
     (v : Value) : Prop :=
   v.tokens = [] ∨ match l with
     | none => False
@@ -174,7 +180,7 @@ theorem lender_slot {x : VarId} {d j : Nat} (hs : siteOf cx.ds x = .stmt d j)
   simp only [Ctx.lender, Ctx.lender.go, h, hs, hst, Bool.not_true, Bool.false_eq_true, ite_false]
 
 /-- Statement `i` of block `b` is no `swap`. -/
-def NoSwapAt (cx : Ctx) (b i : Nat) : Prop :=
+@[expose] def NoSwapAt (cx : Ctx) (b i : Nat) : Prop :=
   ∀ x ty op args new, (cx.e.blocks[b]?).bind (·.stmts[i]?) ≠ some (.swap x ty op args new)
 
 theorem noSwap_succ {lo : Nat} (h : cx.noSwap b lo (i + 1) = true) (hlo : lo ≤ i) :

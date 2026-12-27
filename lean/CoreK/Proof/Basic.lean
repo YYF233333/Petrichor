@@ -1,7 +1,13 @@
 /-
 Lemmas about the checker's combinators, holdings lists and environments.
 -/
-import CoreK.Semantics
+module
+
+public import CoreK.Semantics
+import all CoreK.Check
+import all CoreK.Semantics
+
+public section
 
 namespace CoreK
 
@@ -27,7 +33,7 @@ theorem Except.bind_unit_ok {ε β : Type} {x : Except ε Unit} {f : Unit → Ex
     fail w r code d ≠ .ok a := by
   simp [fail]
 
-theorem forIdx_go_ok {ε : Type} {n : Nat} {f : Nat → Except ε Unit} :
+private theorem forIdx_go_ok {ε : Type} {n : Nat} {f : Nat → Except ε Unit} :
     ∀ k i, n - i = k → forIdx.go n f i = .ok () → ∀ j, i ≤ j → j < n → f j = .ok () := by
   intro k
   induction k with
@@ -66,7 +72,7 @@ theorem reqKeys_ok {α : Type} [BEq α] [LawfulBEq α] {w : Where} {table : Stri
 
 /-! ## Holdings -/
 
-def flat (env : Env) (S : List VarId) : List Value :=
+@[expose] def flat (env : Env) (S : List VarId) : List Value :=
   S.flatMap fun x => ((env.get x).map Value.tokens).getD []
 
 theorem flat_append (env : Env) (a b : List VarId) : flat env (a ++ b) = flat env a ++ flat env b := by

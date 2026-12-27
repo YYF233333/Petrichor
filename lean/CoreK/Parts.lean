@@ -14,8 +14,12 @@ that their names have (`Program.link`), on both sides.
 What a loader makes of the parts is the whole again, as long as it takes each name from the
 unit that is listed for it, and finds the same rows there.
 -/
-import CoreK.Check
-import CoreK.Text
+module
+
+public import CoreK.Check
+public import CoreK.Text
+
+public section
 
 namespace CoreK
 open Std

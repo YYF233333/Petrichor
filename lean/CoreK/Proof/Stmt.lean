@@ -1,7 +1,17 @@
 /-
 One statement preserves the invariant.
 -/
-import CoreK.Proof.Arm
+module
+
+public import CoreK.Proof.Arm
+import all CoreK.Syntax
+import all CoreK.Value
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreK.Statement
+
+public section
 
 namespace CoreK
 open Std
@@ -208,7 +218,7 @@ theorem flat_define {eid : Nat} {b i : Nat} {S : List VarId} {fr : Frame} {x : V
   rw [not_inScope_stmt hsite] at this; cases this
 
 theorem refine_one (S : List VarId) (z x : VarId) :
-    refine S z #[x] = S.map fun y => if y == z then x else y := rfl
+    refine S z #[x] = S.map fun y => if y == z then x else y := by rfl
 
 /-- Moving the holdings on `z` to `x`, whose value carries the same objects,
 names the same objects. -/

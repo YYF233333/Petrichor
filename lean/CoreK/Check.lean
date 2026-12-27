@@ -81,8 +81,12 @@ writes Core-K by hand sees to those clauses by themselves.
    - `park`: `inv5/park`, `sync`, `inv1/ticket`. That the ticket is of this wait and
      is taken once, and what the sleeping frame keeps: the run time.
 -/
-import CoreK.Prims
-import Std.Data.HashSet.Lemmas
+module
+
+public import CoreK.Prims
+public import Std.Data.HashSet.Lemmas
+
+public section
 
 namespace CoreK
 

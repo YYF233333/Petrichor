@@ -1,7 +1,14 @@
 /-
 Entering a block along an edge, and taking an arm.
 -/
-import CoreK.Proof.Frame
+module
+
+public import CoreK.Proof.Frame
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+
+public section
 
 namespace CoreK
 

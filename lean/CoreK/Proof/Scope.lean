@@ -1,7 +1,12 @@
 /-
 Definition sites and scope.
 -/
-import CoreK.Proof.Facts
+module
+
+public import CoreK.Proof.Facts
+import all CoreK.Check
+
+public section
 
 namespace CoreK
 

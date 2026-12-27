@@ -5,8 +5,18 @@ never reaches a stuck state. Every `end` it executes hands over exactly the
 holdings its contract names and leaves none behind, since an `end` that left
 one would be the stuck state `leak`.
 -/
-import CoreK.Proof.Edge
-import CoreK.Statement
+module
+
+public import CoreK.Proof.Edge
+public import CoreK.Statement
+import all CoreK.Syntax
+import all CoreK.Value
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreK.Statement
+
+public section
 
 namespace CoreK
 open Std
@@ -18,7 +28,7 @@ theorem inv_of {st : State} (hrun : st.status = .run) {f : Frame} {rest : List F
     Inv p ec { st with stack := f :: rest, store } := by
   simp only [Inv, hrun]; exact ⟨hs, hf, hr⟩
 
-theorem ctxOf_ds (p : Program) (e : Nat) : (ctxOf p e).ds = defSites (p.entry e) := rfl
+theorem ctxOf_ds (p : Program) (e : Nat) : (ctxOf p e).ds = defSites (p.entry e) := by rfl
 
 theorem frame_blk {fr : Frame} (hb : fr.block < (p.entry fr.entry).blocks.size) :
     fr.blk p = (p.entry fr.entry).blocks[fr.block] := by
@@ -136,8 +146,8 @@ theorem binds_none {cx : Ctx} {b n : Nat} {S : List VarId} {known : List Fact} {
   have : arm.binds.size = 0 := by simpa using h.1
   simp [this]
 
-theorem exitTys_size_fault (cx : Ctx) (c : Contract) : (exitTys cx c .fault).size = 1 := rfl
-theorem exitTys_size_stop (cx : Ctx) (c : Contract) : (exitTys cx c .stop).size = 1 := rfl
+theorem exitTys_size_fault (cx : Ctx) (c : Contract) : (exitTys cx c .fault).size = 1 := by rfl
+theorem exitTys_size_stop (cx : Ctx) (c : Contract) : (exitTys cx c .stop).size = 1 := by rfl
 
 /-- What the `true` arm of a `case` on `x` learns holds, when `x` is `true`. -/
 theorem armFact_ok {eid : Nat} (G : Good p eid) {b n : Nat} {S : List VarId} {fr : Frame}

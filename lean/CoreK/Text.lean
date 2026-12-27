@@ -6,8 +6,12 @@ syntax for types, literals, static arguments or Σ; the forms used here are this
 implementation's. `print` emits one canonical layout and `parse` accepts any
 whitespace, so a file in canonical layout reads back byte for byte.
 -/
-import Std.Data.HashMap
-import CoreK.Value
+module
+
+public import Std.Data.HashMap
+public import CoreK.Value
+
+public section
 
 namespace CoreK
 open Std

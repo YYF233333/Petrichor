@@ -1,8 +1,17 @@
 /-
 What a successful `check` establishes, unpacked into the facts the proof uses.
 -/
-import CoreK.Proof.Typing
-import CoreK.Statement
+module
+
+public import CoreK.Proof.Typing
+public import CoreK.Statement
+import all CoreK.Value
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreK.Statement
+
+public section
 
 namespace CoreK
 
@@ -754,8 +763,8 @@ structure EntryFacts (p : Program) (eid : Nat) : Prop where
     (ctxOf p eid).c.inputs
   blocks : ∀ b, b < (p.entry eid).blocks.size → checkBlock (ctxOf p eid) b = .ok ()
 
-theorem ctxOf_e (p : Program) (eid : Nat) : (ctxOf p eid).e = p.entry eid := rfl
-theorem ctxOf_p (p : Program) (eid : Nat) : (ctxOf p eid).p = p := rfl
+theorem ctxOf_e (p : Program) (eid : Nat) : (ctxOf p eid).e = p.entry eid := by rfl
+theorem ctxOf_p (p : Program) (eid : Nat) : (ctxOf p eid).p = p := by rfl
 
 theorem entry_facts {eid : Nat} (h : checkEntry p eid = .ok ()) : EntryFacts p eid := by
   simp only [checkEntry, Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at h
