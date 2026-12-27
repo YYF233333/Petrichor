@@ -68,7 +68,7 @@ inductive SFrame where
   | seq (b : Expr)
   | scope
   | op (o : Op) (loc : Loc) (done : List Atom) (rest : List Expr)
-  | await (loc : Loc)
+  | await (site : WaitSite)
   | case (arms : List (String × List EVar × Expr))
   | jump (h : Label) (done : List Atom) (rest : List Expr)
   | ret (done : List Atom) (rest : List Expr)
@@ -89,7 +89,7 @@ inductive SNext where
 /-- What follows the stop self-check (Core-E's `PlanNext`). -/
 inductive SPlanNext where
   | ret (as : List Atom)
-  | park (t : Atom) (loc : Loc)
+  | park (t : Atom) (site : WaitSite)
   /-- Returns from the entry with `as`. -/
   | done (as : List Atom)
   deriving Inhabited
@@ -98,7 +98,7 @@ inductive SCtl where
   | eval (e : Expr)
   | ret (as : List Atom)
   | exec (o : Op) (loc : Loc) (as : List Atom)
-  | park (t : Atom) (loc : Loc)
+  | park (t : Atom) (site : WaitSite)
   /-- The stop self-check (§8.2.3 point 5) of a run that may be run(t), whose
   `Ctx` is `cv`, reading family `s`; then `next` (Core-E's `Ctl.plan`). -/
   | plan (cv : VarId) (s : UInt32) (next : SPlanNext)
@@ -1151,7 +1151,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .scope _ x => gen cx { c with ctl := .eval x, sk := .scope :: c.sk, lvl := c.lvl + 1 }
     | .op o [] l => gen cx { c with ctl := .exec o l [] }
     | .op o (x :: xs) l => gen cx { c with ctl := .eval x, sk := .op o l [] xs :: c.sk }
-    | .await x l => gen cx { c with ctl := .eval x, sk := .await l :: c.sk }
+    | .await x l => gen cx { c with ctl := .eval x, sk := .await (cx.p.waitSite x l) :: c.sk }
     | .case x arms => do
       let base := caseBase c x
       -- The merge's frame lists all the code after it can read; a path's jump
@@ -1603,9 +1603,11 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (reasonTy cx != noRef) "the stop exit needs Reason"
     let .var q := t | throw "await on a literal"
     let .ticket rt := cx.sig.kindOf (← varTyG q) | throw "await needs a Ticket[B]"
+    need (l.held == if cx.sig.owns rt then some rt else none) "await needs the holding of its reply"
     let c1 : Cfg := { c.passed with ctl := .ret [] }
     let ok ← openBlock cx "woke" c1 [rt]
-    let co : Cfg := { c1 with ctl := .ret (ok.payload.map Atom.var) }
+    let held := if cx.sig.owns rt then c1.held ++ ok.payload.map (c.lvl, ·) else c1.held
+    let co : Cfg := { c1 with ctl := .ret (ok.payload.map Atom.var), held }
     -- A wait that resumes is checked for a planned stop, as is one about to
     -- begin (the `await` frame's return).
     match planVar cx co with
@@ -1622,7 +1624,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | [pr] => do
         let ⟨r, _hq⟩ ← raiser cx pr.fault
         let db ← openBlock cx "deep" c []
-        fill db { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+        fill db { c with ctl := .exec (.ask r) l.loc [.lit (.loc l.loc)] } (← gen cx { c with ctl := .exec (.ask r) l.loc [.lit (.loc l.loc)] })
         pure (some { block := db.block, args := #[] })
       | _ => throw "the call key has more than one precondition"
     let z ← fresh "v" rt

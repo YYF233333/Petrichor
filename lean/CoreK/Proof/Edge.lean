@@ -184,21 +184,21 @@ theorem SigmaFacts.reply_inCtx (hs : SigmaFacts p) {r : Request} {y : Reply} {an
   have hj' : j < y.payload.toList.length := hasTys_length h ▸ hj
   exact hs.inCtx (hasTys_get h j hj hj') (hs.replies r hr y hy _ (Array.mem_def.mpr (List.getElem_mem hj'))) ec
 
-/-- Context cases and both park arms bind one value and leave holdings unchanged. -/
+/-- Context cases and both park arms bind one value. A resume may acquire a holding. -/
 theorem takeArm_one (hc : check p = .ok ()) {store store' : Store} {fr : Frame}
     (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
-    {S : List VarId} {known : List Fact} {t : TyId} {arm : Arm} {j : Nat}
+    {S : List VarId} {known : List Fact} {t : TyId} {arm : Arm} {j : Nat} {give : Array UInt32}
     {loans : List Value} (hrel : Rel p ec store (ctxOf p fr.entry) fr.block
       (p.entry fr.entry).blocks[fr.block].stmts.size S { fr with loans })
     (hsite : ∀ k (hk : k < arm.binds.size), siteOf (ctxOf p fr.entry).ds arm.binds[k] = .arm fr.block j k)
     (hchk : checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S known
-      #[t] #[] arm = .ok ())
+      #[t] give arm = .ok ())
     (v : Value) (hfit : p.subsetTy t = true → p.Fits v t) (hctx : v.inCtx ec = true)
     (hfacts : ArmFacts p fr.entry store' fr.env known)
     (hpay : Backing (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size
       fr.env fr.lent loans True t ((ctxOf p fr.entry).payLender fr.block) v)
     (hslot : (ctxOf p fr.entry).quietEdge fr.block = true → loans = fr.loans) :
-    ∃ f, takeArm p fr arm [v] [] = .ok f ∧ FrameOk p ec store' f ∧ f.entry = fr.entry := by
+    ∃ f, takeArm p fr arm [v] (pickTokens [v] give) = .ok f ∧ FrameOk p ec store' f ∧ f.entry = fr.entry := by
   have G := good hc hfe
   have hl : [v].length = arm.binds.size := by
     have := hchk
@@ -208,7 +208,7 @@ theorem takeArm_one (hc : check p = .ok ()) {store store' : Store} {fr : Frame}
     hrel.accepts hrel.context (by simp [hctx]) hrel.env ?_ hrel.size hfacts hrel.loans
     (fun k hk _ => by simp at hk; subst k; exact hpay) hslot
   · simp at hk; subst k; exact hfit
-  · exact held_arm G.entry.back (env_size_ds G hrel) hsite hl hrel.scope hrel.held #[]
+  · exact held_arm G.entry.back (env_size_ds G hrel) hsite hl hrel.scope hrel.held give
 
 /-- A park's deep arm binds nothing and leaves holdings unchanged. -/
 theorem takeArm_none (hc : check p = .ok ()) {store store' : Store} {fr : Frame}

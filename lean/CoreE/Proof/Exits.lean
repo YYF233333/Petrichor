@@ -83,7 +83,7 @@ variable {n : PlanNext} {next : SPlanNext} {co : Cfg}
 
 @[expose] def afterSize : PlanNext → Nat
   | .ret _ => 1
-  | .park _ => 2
+  | .park .. => 2
   | .done _ => 0
 
 theorem go_rel (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)

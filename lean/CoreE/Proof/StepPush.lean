@@ -122,8 +122,8 @@ theorem step_seq : Pushes cx ke T W eid h st tr y (.seq x b) := by
   · exact fun _ _ h => by simpa [Scope.scopeOk, FrameOk, except_bind_ok, and_comm] using h
 
 theorem step_await : Pushes cx ke T W eid h st tr y (.await x l) := by
-  push x .await (.await l)
-  · trivial
+  push x (.await (cx.p.waitSite x l)) (.await (cx.p.waitSite x l))
+  · rfl
   · exact fun _ _ h => by simpa [Scope.scopeOk, FrameOk] using h
 
 theorem step_fail : Pushes cx ke T W eid h st tr y (.fail l x) := by

@@ -399,7 +399,7 @@ theorem step_single : CaseGoal fun _ st => ∀ o args, st.ctl = .exec o args →
     | row | rep | load | swapIn | swapOut | full | empty | view | make | field | borrow =>
       exact applyCase step_slot_op ⟨_, args, hc, trivial⟩
     | inst | value => exact applyCase step_pending ⟨_, args, hc, rfl⟩
-  | park => exact applyCase step_park ⟨_, hc⟩
+  | park => exact applyCase step_park ⟨_, _, hc⟩
   | plan => exact applyCase step_plan ⟨_, _, _, hc⟩
   | clean todo next =>
     cases todo with

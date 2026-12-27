@@ -1089,7 +1089,7 @@ private theorem parkEdge {ok st : BlockId} {t : Atom} {deep : Option Target} {rt
   · exact ⟨h.1.2, h.2⟩
   · exact ⟨Or.inl ho, Or.inl hs, fun d hm => Or.inl (hd d (by simpa using hm))⟩
 
-private theorem genPark {t : Atom} {loc : Loc} (hc : c.ctl = .park t loc)
+private theorem genPark {t : Atom} {loc : WaitSite} (hc : c.ctl = .park t loc)
     (ih : r.Recur cx c) : r.Gen cx c := by
   have hpos : 0 < c.msr := by simp only [Cfg.msr, hc, SCtl.sz]; omega
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
@@ -1103,7 +1103,7 @@ private theorem genPark {t : Atom} {loc : Loc} (hc : c.ctl = .park t loc)
   refine nextS varS fun _ => ?_
   split
   case h_2 => exact throwS
-  refine bindS openS fun ok => ?_
+  refine nextS needS fun _ => bindS openS fun ok => ?_
   split
   all_goals
     refine fillGenS ih ?_ (fun h => ⟨h.2, h.1⟩) fun _ =>

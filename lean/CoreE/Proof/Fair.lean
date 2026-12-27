@@ -139,6 +139,32 @@ theorem Fair.view {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
   refine tokens_of_free G.sigma.parts hwt ?_ ho
   cases e : k.kindOf (T z) <;> rw [e] at cls <;> first | exact lent_cls e | cases cls
 
+theorem Fair.resume_type {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Block}
+    {q z w : VarId} {t₁ t₂ : Target} {deep : Option Target} {T : VarId → TyId} {ke : Entry} {ty : TyId}
+    (F : Fair k h (⟨[fr], store, .run⟩, tr)) (hblk : fr.blk k = blk) (hpc : ¬fr.pc < blk.stmts.size)
+    (hed : blk.edge = .park (.var q) z t₁ w t₂ deep) (he : k.entry fr.entry = ke) (types : TypesOk ke T)
+    (hk : k.kindOf (T q) = .ticket ty) : resumeType k { fr with loans := [] } (.var q) = some ty := by
+  obtain ⟨ec, hi⟩ := F.inv
+  simp only [CoreK.Inv, StackOk] at hi
+  obtain ⟨-, ⟨hfe, _, _, _, hcheck, _⟩, -⟩ := hi
+  subst hblk
+  have hchk := checkFrom_edge hcheck hpc
+  rw [hed] at hchk
+  simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
+  obtain ⟨_, hchk⟩ := hchk
+  split at hchk
+  · rename_i t ht
+    have actual : k.kindOf (varTyAt ke (siteOf (defSites ke) q)) = .ticket t := by subst he; exact ht
+    have site := types q
+    have H : k.kindOf (varTyAt ke (siteOf (defSites ke) q)) = .ticket ty := by
+      cases hs : siteOf (defSites ke) q with
+      | param b i | stmt b i => rw [hs] at site; rw [site, hk]
+      | none | arm _ _ _ =>
+        rw [hs, show varTyAt ke _ = noRef from rfl, kindOf_noRef (good F.checked hfe).sigma.types] at actual
+        cases actual
+    simp [resumeType, he, H]
+  · cases hchk
+
 /-- A `case` in a fair run: the value has a tag, there is an arm for it that
 binds as many names as the payload has values. What the value has to release is
 what they have, unless it is a context, whose `run` arm lends the running task:
