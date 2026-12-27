@@ -90,6 +90,7 @@ struct Group {
 	std::vector<std::shared_ptr<const Group>> needs;
 	std::deque<Class> classes;
 	std::vector<std::unique_ptr<Image>> images;
+	bool binds_functions = false;
 };
 
 // The bytes of a script's artifact, and of its table of lines if there is one.

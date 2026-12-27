@@ -111,6 +111,8 @@ public:
 	virtual bool check_sigma(const Image &, std::string &) { return true; }
 	virtual bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &p_types, StorageFns &r_fns, std::string &r_error) = 0;
 	virtual bool bind_request(const Image &p_image, uint32_t p_request, const Types &p_types, RequestFn &r_fn, std::string &r_error) = 0;
+	virtual bool needs_function_binding(const Image &) const { return false; }
+	virtual void bind_function(const Image &, FunctionSite &) {}
 	virtual bool bind_prim(const Image &p_image, uint32_t p_prim, const Types &p_types, PrimFn &r_fn, std::string &r_error);
 	// The value in one slot of a String, StringName or NodePath that a program
 	// spells out. Its uses borrow it from the image (spec §8.1), which keeps
@@ -154,6 +156,8 @@ struct EntryInfo {
 	std::vector<uint32_t> param_widths;
 	std::vector<const TypeRecord *> params, outputs; // Their types, and those of the results.
 	const k::Contract *contract;
+	std::vector<EntryRef> calls; // Direct, cross-file and nested function targets.
+	std::vector<uint32_t> asks;
 	bool counts; // Entering counts a layer of call depth (δ = 1).
 	bool final; // A task body or an independent sync(i).
 };
@@ -228,7 +232,7 @@ public:
 	std::vector<StorageFns> storages;
 	std::vector<RequestFn> asks; // By request, where the program asks it.
 	std::vector<PrimFn> prims; // By primitive, where the host supplies it.
-	std::vector<std::unique_ptr<const FunctionSite>> functions; // The entries that function values call (exec/function.h).
+	std::vector<std::unique_ptr<FunctionSite>> functions; // The entries that function values call (exec/function.h).
 	std::deque<Place> sites; // They keep their addresses.
 	std::vector<CallPre> call_pres;
 	// Where its rows with a name are: those that another file can take, or that it takes itself.

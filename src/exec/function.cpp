@@ -19,6 +19,9 @@ Slot make_function(const FunctionSite &p_site, const Slot *p_bound) {
 		width += type->width;
 	}
 	f->bound.assign(p_bound, p_bound + width);
+	if (p_site.retain) {
+		p_site.retain(p_site.retain_context, f->retained);
+	}
 	return Slot(uintptr_t(f));
 }
 

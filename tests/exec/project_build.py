@@ -389,10 +389,23 @@ def pressure():
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
-        # The resource held by the script calls Depot again in PREDELETE. Its preloaded scene
-        # must still be available when the game releases the scripts (§6.6.3).
+        # The resource held by the script calls Depot again in PREDELETE, and its
+        # retired member still sees Depot's preloaded scene before shutdown drops it (§6.6.3).
         "closing": Program({**folder("closing"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
-            ["actor.pet", "holder.pet"], ["res://room.tscn", "dropping", "res://room.tscn"], engine=True),
+            ["actor.pet", "holder.pet"], ["res://room.tscn", "dropping", "res://room.tscn", "true"], engine=True),
+        # Closures stored on a preloaded resource keep their own preloaded scenes cached
+        # through shutdown regardless of script release order (§6.6.3).
+        "closure_closing": Program({
+            **folder("closure_closing"),
+            "room_a.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+            "room_b.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, ["first.pet", "vault.pet", "last.pet"], ["true", "true"], engine=True),
+        # A closure returned from a standalone .petk keeps its preloaded scene cached
+        # after the script reference drops, and releases it once the closure goes (§6.6.3).
+        "closure_artifact": Program({
+            **folder("closure_artifact"),
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, ["watch.gd"], ["before true", "valid true cached true", "after false"], engine=True),
         # Repacking changes the actual root for both aliases. Only the typed alias still promises
         # Node3D, and it must refuse to deliver the Node2D (§6.6.3).
         "spawn": Program({

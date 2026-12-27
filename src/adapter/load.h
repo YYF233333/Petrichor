@@ -19,9 +19,9 @@ inline godot::Ref<godot::Resource> loaded_resource(const godot::String &p_path) 
 }
 
 bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
-struct PreloadedValues;
+struct PreloadedValue;
 bool prepare_entries(const exec::Image &p_image, std::string &r_error);
-std::vector<std::shared_ptr<const PreloadedValues>> retain_preloads(const std::vector<std::shared_ptr<const exec::Image>> &p_active);
-bool prepare_preloads(const exec::Image &p_image, std::vector<std::shared_ptr<const PreloadedValues>> &r_held, std::string &r_error);
+std::vector<std::shared_ptr<const PreloadedValue>> retain_preloads(const std::vector<std::shared_ptr<const exec::Image>> &p_active);
+bool prepare_preloads(const exec::Image &p_image, std::vector<std::shared_ptr<const PreloadedValue>> &r_held, std::string &r_error);
 
 } // namespace petrichor

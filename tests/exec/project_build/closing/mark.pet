@@ -1,0 +1,9 @@
+class_name Mark
+extends RefCounted
+
+func key() -> String:
+	return Depot.key()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		print(ResourceLoader.has_cached("res://room.tscn"))
