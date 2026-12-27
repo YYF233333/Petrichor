@@ -421,8 +421,7 @@ structure DeclInfo where
   form : DeclForm
   /-- The type that it stands in; none for the class of a file. -/
   outer : Option String
-  /-- The storage families of its own fields that nothing gives a first value: the slots
-  that have to be full when an object is handed over (§5.1.2). In the order of the source. -/
+  /-- Storage families that must be full at handoff, including inherited fields (§5.1.2). -/
   required : Array String := #[]
   print : String
   deriving Repr, DecidableEq, Inhabited

@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from check_all import STEPS
+from check_all import STEPS, recorded
 
 ROOT = Path(__file__).resolve().parents[1]
 CARDS = ROOT / "skills/pair"
@@ -72,11 +72,15 @@ def timing(plan):
 def checks(names):
     unknown = set(names) - set(STEPS)
     require(not unknown, f"Unknown check_all steps: {sorted(unknown)}")
-    required = list(names)
+    required = set(names)
+    if {"front-check", "syntax-check"} & required:
+        required.add("compiler-tests")
+    if "compiler-tests" in required:
+        required.add("front-test")
     for gate in ("lake", "scons"):
-        if gate not in names and any(STEPS.index(name) > STEPS.index(gate) for name in names):
-            required.append(gate)
-    return required
+        if required.intersection(STEPS[STEPS.index(gate) + 1:]):
+            required.add(gate)
+    return [name for name in STEPS if name in required]
 
 
 def prepare(plan, seed, previous=None):
@@ -111,7 +115,8 @@ def prepare(plan, seed, previous=None):
             clean(root)
         for key in ("worktree", str(root)), ("branch", branch), ("slot", slot):
             other = used.setdefault((key[0], key[1].casefold()), name)
-            require(other == name, f"{name} and {other} share {key[0]} {key[1]}. Separate them or run in order")
+            if other != name:
+                raise ValueError(f"{name} and {other} share {key[0]} {key[1]}. Separate them or run in order. See grey/GREY-0006/README.md")
         inputs = items(row, "inputs")
         require(inputs, f"{name}: name the original inputs")
         for source in inputs:
@@ -125,7 +130,7 @@ def prepare(plan, seed, previous=None):
             require((root / source).resolve().is_relative_to(root), f"{name}: {source} points outside checkout")
             for prior, (owner, old_path) in paths.items():
                 if p.is_relative_to(prior) or prior.is_relative_to(p):
-                    raise ValueError(f"{name} ({source}) and {owner} ({old_path}) overlap. Assign one writer")
+                    raise ValueError(f"{name} ({source}) and {owner} ({old_path}) overlap. Assign one writer. See grey/GREY-0006/README.md")
             paths[p] = name, source
         if previous:
             require(integration == old["integration"], f"{name}: preserve original role")
@@ -151,9 +156,10 @@ def briefs(plan, jobs, time):
         yield f"{name}/job.json", json.dumps(job, indent=2, ensure_ascii=False)
         for role in ("writer", "reviewer"):
             actor = job[role]
-            parts = [f"# {name} · {actor}", *facts, time,
+            lead = "集成主责" if job["integration"] else "主写"
+            parts = [f"# {actor} · {lead if role == 'writer' else '复核'}", *facts, time,
                      f"工作树 {job['worktree']}  分支 {job['branch']}  独占槽 {job['slot']}",
-                     "主写 " + job["writer"] + "，复核 " + job["reviewer"] + "。仅 Codex 执行构建、实跑和本地提交。禁止推送、合入目标分支或另行派工。",
+                     lead + " " + job["writer"] + "，复核 " + job["reviewer"] + "。仅 Codex 执行构建、实跑和本地提交。禁止推送、合入目标分支或另行派工。",
                      "本组可改 " + ("、".join(job["write"]) or "无。由执行者仅在本组分支合入主控点名的提交，冲突交原组。")]
             if job["new"]:
                 parts.append("基线中没有，请确认新建路径 " + "、".join(job["new"]))
@@ -201,14 +207,13 @@ def close(job, reviewed, tested, result, includes):
     require(snapshot(root, reviewed) == tree, f"Reviewed {reviewed}, delivering tree {tree}. Review the difference")
     if result:
         run = read(result)
-        require(run["tree"] == run["tree at the end"] == tree, f"Run {run['tree']} -> {run['tree at the end']}, delivering {tree}")
-        require(not run["not in git"], f"Untracked during run: {run['not in git']}")
-        require(run["steps"], "Empty run")
         required = job["checks"] or checks(run["steps"])
+        require(required, "Empty run")
+        observed = recorded(result.parent, run, required)
+        require(observed.tree == tree, f"Run {observed.tree}, delivering {tree}")
         for name in required:
-            code = run["steps"].get(name)
-            require(code == 0, f"{name}: {'not run' if code is None else 'exit ' + str(code)}")
-            require((result.parent / f"{name}.log").is_file(), f"{name}: missing log")
+            code = observed.steps[name]
+            require(code == 0, f"{name}: exit {code}")
         print("Failed:", [name for name, code in run["steps"].items() if code], "Not run:", run["not run"])
     else:
         require(not job["checks"], f"Supply --result for {job['checks']}")
@@ -248,10 +253,11 @@ def main():
                 (folder / path).write_text(text + "\n", encoding="utf-8", newline="\n")
         print(f"seed {seed}", "preview" if args.check else folder, time)
         for name, job in jobs.items():
-            print(f"{name}: {job['writer']} writes, {job['reviewer']} reviews, slot {job['slot']}", *job["new"])
+            action = "integrates" if job["integration"] else "writes"
+            print(f"{name}: {job['writer']} {action}, {job['reviewer']} reviews, slot {job['slot']}", *job["new"])
     except (KeyError, TypeError, ValueError, OSError) as error:
-        number = "0006" if args.action == "prepare" else "0007"
-        sys.exit(f"{args.action}: {error}\ngrey/GREY-{number}/README.md")
+        hint = "\ngrey/GREY-0007/README.md" if args.action == "close" else ""
+        sys.exit(f"{args.action}: {error}{hint}")
 
 
 if __name__ == "__main__":

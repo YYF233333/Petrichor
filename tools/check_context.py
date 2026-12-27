@@ -43,7 +43,11 @@ def check(staged):
     archive = {p for p in files if p.startswith("grey/") and p.endswith(".md")}
     docs = pages(sorted(ENTRIES | guides | archive), staged)
     paths = {ROOT / p for p in files}
-    paths.update(parent for file in list(paths) for parent in file.parents if parent.is_relative_to(ROOT))
+    for file in list(paths):
+        parent = file.parent
+        while parent != ROOT and parent not in paths:
+            paths.add(parent)
+            parent = parent.parent
     failed = grey.check([ROOT / p for p in sorted(archive)], lambda p: docs[p.relative_to(ROOT).as_posix()], paths.__contains__)
     if "@AGENTS.md" not in docs["CLAUDE.md"].splitlines() or "AGENTS.md" not in grey.links(docs["GEMINI.md"]):
         sys.exit("Route CLAUDE.md and GEMINI.md to AGENTS.md")

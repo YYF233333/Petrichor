@@ -43,5 +43,6 @@ gen/
 /ORCHESTRATOR.md
 /.claude/
 /.codex/config.toml
+/.codex/hooks.json
 /.agents/
 /local/

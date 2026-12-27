@@ -79,8 +79,8 @@ STAGES = [
      *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
      *([f"coree-{name}", [*PY, f"tests/core-e/{name}.py"]] for name in ("coverage", "alive")),
      ["scons", ["scons", "library", "case_reports", "compiler_tests"]]],
-    [["generated", [*PY, "tests/core-e/generated.py", "thirdparty/godot-cpp/gdextension/extension_api-4-8.json", "build"]],
-     ["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
+    [["generated", [*PY, "tests/core-e/generated.py", "thirdparty/godot-cpp/gdextension/extension_api-4-8.json", "build"]]],
+    [["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
     [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]], ["front-check", ["lean:front-check", "../build/front-facts"]]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
@@ -370,7 +370,7 @@ def check(godot, only, previous=None, fail_on_regression=False):
         with concurrent.futures.ThreadPoolExecutor(len(stage)) as threads:
             for done in threads.map(lambda item: chain(item, folder, godot, len(chosen) == 1), chosen):
                 codes.update(done)
-        blocked = any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons"))
+        blocked = any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons", "generated"))
         if blocked:
             break
     after = tree()

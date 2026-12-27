@@ -23,7 +23,8 @@ def git(path, *args):
 
 class Dispatch(unittest.TestCase):
     def setUp(self):
-        temp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (ROOT / "build").mkdir(exist_ok=True)
+        temp = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT / "build"))).resolve()
         self.enterContext(patch.dict(os.environ, {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, clear=True))
         root = temp / "main"
         root.mkdir()
@@ -61,7 +62,10 @@ class Dispatch(unittest.TestCase):
                     dispatch.main()
                 message = str(caught.exception)
                 self.assertIn(error, message)
-                self.assertIn("GREY-0006" if args[0] == "prepare" else "GREY-0007", message)
+                if args[0] == "close":
+                    self.assertIn("GREY-0007", message)
+                else:
+                    self.assertEqual("GREY-0006" in message, error in ("worktree", "LINUX-1", "overlap"))
         return out.getvalue()
 
     def prepare(self, *extra, error=None):
@@ -122,21 +126,26 @@ class Dispatch(unittest.TestCase):
         result = self.a.parent / "result.json"
         run = {"tree": tree, "tree at the end": tree, "steps": {"editor": 0}, "not in git": [], "not run": ["other"]}
         args = ("close", self.out / "one", "--reviewed", head, "--result", result)
-        for status, error in ((None, "cold: not run"), (1, "cold: exit 1"), (0, None)):
-            if status is not None:
-                run["steps"]["cold"] = status
+        run["steps"]["cold"] = 0
+        result.write_text(json.dumps(run))
+        self.cli(*args, error="lake was not run")
+        for stage in ("lake", "scons", "cold"):
+            (result.parent / (stage + ".log")).write_text("ok")
+            run["steps"][stage] = 0
+        del run["steps"]["cold"]
+        result.write_text(json.dumps(run))
+        self.cli(*args, error="cold was not run")
+        for code in (1, 0):
+            run["steps"]["cold"] = code
             result.write_text(json.dumps(run))
-            if status == 0:
-                (result.parent / "cold.log").write_text("reopened")
-                self.cli(*args, error="lake: not run")
-                for stage in ("lake", "scons"):
-                    (result.parent / (stage + ".log")).write_text("ok")
-                    run["steps"][stage] = 0
-                result.write_text(json.dumps(run))
-            self.cli(*args, error=error)
+            self.cli(*args, error="cold: exit 1" if code else None)
         run["tree at the end"] = dispatch.snapshot(self.a, self.base)
         result.write_text(json.dumps(run))
-        self.cli(*args, error="delivering")
+        self.cli(*args, error="sources changed")
+
+    def test_readers_need_current_samples(self):
+        for reader in ("front-check", "syntax-check"):
+            self.assertTrue({"front-test", "compiler-tests"} <= set(dispatch.checks([reader])))
 
     def test_scope_update_preserves_both_roles_and_original_base(self):
         self.prepare()

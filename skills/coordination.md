@@ -19,10 +19,10 @@
     "load": {
       "worktree": "build/load",
       "slot": "linux-load",
-      "goal": "列出实际装入的脚本和未装入的脚本",
+      "goal": "核对本次构建列出的脚本中哪些得到装载确认",
       "inputs": ["tests/editor/run.py", "tests/editor/load.gd"],
       "write": ["tests/editor"],
-      "done": "能区分只编译成功、实际装入和提前退出。保留原输出。",
+      "done": "逐脚本核对装载输出，提前退出时将缺少确认的项列为未观察到。保留原输出。",
       "checks": ["project-load"]
     }
   }
@@ -30,8 +30,8 @@
 ```
 
 - 有时限时在顶层写带时区的 `deadline`，如 `2030-01-01T18:00:00+09:00`。`reserve_minutes` 默认 20，短任务相应缩短。主控设置收口及停工定时器，等事件或回报。到点交当前结果。
-- `design` 只给主写，放已定实现方案。`goal`、`inputs` 和 `done` 也给独立记录员，只放目标、原件和可观察结果。`checks` 只列本次应成功的 `check_all` 步骤。手动验证用 `done` 写明运行入口和判据。集成组写 `"integration": true, "write": []`，后续逐次指定待验证的合成版本。
-- `python tools/dispatch.py prepare build/round.json --check` 预演。去掉 `--check` 在同处生成 `round.briefs/`，所列后置检查会带上同次运行所需的 Lake 和 SCons 步骤。保留输出的种子，`--seed N` 可重现角色抽签。工具只准备简报，不启动程序、授权或改工作树。中途调整范围用新文件重列同批所有组，加 `--update build/round.briefs`。保留原基线、工作树和角色，通知原组停用旧简报。
+- `design` 只给主写，放已定实现方案。`goal`、`inputs` 和 `done` 也给独立记录员，只放目标、原件和可观察结果。`checks` 只列本次应成功的 `check_all` 步骤。手动验证用 `done` 写明运行入口和判据。集成组写 `"integration": true, "write": []`，后续逐次指定由本组合入的检查点。
+- `python tools/dispatch.py prepare build/round.json --check` 预演。去掉 `--check` 在同处生成 `round.briefs/`，简报列出同次运行还需的构建或样本生成步骤。保留输出的种子，`--seed N` 可重现角色抽签。工具只准备简报，不启动程序、授权或改工作树。中途调整范围用新文件重列同批所有组，加 `--update build/round.briefs`。保留原基线、工作树和角色，通知原组停用旧简报。
 
 每组随机交换 Codex 与 Claude Code 的[主写](pair/writer.md)和[复核](pair/reviewer.md)角色，Codex 兼任唯一[执行者](pair/operator.md)。从对应工作树开两个新上下文，分别把 `组名/writer.md` 和 `组名/reviewer.md` 的**正文**作为首条任务。用主控的消息通道或 CLI 标准输入。接不到主仓私有文件的检出只补本机所需的运行入口。另开独立上下文，只给 `gaps.md` 和允许看的候选版本。切勿整包转交。
 
