@@ -26,6 +26,12 @@ def How.form : {Γ : List Ty} → {s t : Ty} → How s t → Form Γ s → Form 
   | _, _, _, .wrap h, x => .row makeSome (.cons (h.form x) .nil)
   | Γ, _, _, .under h, x => .case x .option
       (.cons (.row makeNone .nil) (.cons (.row makeSome (.cons (h.form (.arg Γ.length (by simp))) .nil)) .nil))
+  | Γ, _, .settled b, .settled (a := a) h, x =>
+    let yes : Row [b] (.settled b) := ⟨.str `make "Finished"⟩
+    let no : Row [.enum_ (.script Front.cancelReason) []] (.settled b) := ⟨.str `make "Cancelled"⟩
+    .case x .settled
+      (.cons (.row yes (.cons (h.form (.arg Γ.length (by simp))) .nil))
+        (.cons (.row no (.cons (.arg Γ.length (by simp)) .nil)) .nil))
   | Γ, _, _, .result h k, x => .case x .result
       (.cons (.row makeOk (.cons (h.form (.arg Γ.length (by simp))) .nil))
         (.cons (.row makeErr (.cons (k.form (.arg Γ.length (by simp))) .nil)) .nil))
@@ -165,6 +171,11 @@ def forms (f : From) (s t : Ty) : Judge St (Option (How s t)) :=
     else match s with
       | .option s => do return (← convert { f with tight := !f.spare } s t).map .under
       | _ => return none
+  | .settled b => match s with
+    | .settled a => do
+      let some h ← convert { at_ := f.at_, Δ := f.Δ, is := f.is, wants := f.wants } a b | return none
+      return some (.settled h)
+    | _ => return none
   | .result b g => match s with
     | .result a e => do
       let some h ← convert { at_ := f.at_, Δ := f.Δ, is := f.is, wants := f.wants } a b | return none

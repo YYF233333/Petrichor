@@ -27,6 +27,7 @@ inductive Splits : Ty → List (String × List Ty) → Prop where
   | bool : Splits (.builtin .bool) [("false", []), ("true", [])]
   | option {t : Ty} : Splits (.option t) [("None", []), ("Some", [t])]
   | result {a e : Ty} : Splits (.result a e) [("Ok", [a]), ("Err", [e])]
+  | settled {a : Ty} : Splits (.settled a) [("Finished", [a]), ("Cancelled", [.enum_ (.script Front.cancelReason) []])]
 
 mutual
 
