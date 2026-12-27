@@ -306,7 +306,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
         | .task r => pure r
         | .signal names ps => Judge.walk fun v => .ok (v.hier.awaited names ps)
         | .builtin .bareSignal => pure .variant
-        | t => .refuse (.notAwaitable t.ty) (c.at_ l.id)
+        | t => .refuse (.notAwaitable t.ty) (c.at_ e.id)
       return some (t, {}))
   | .cast l e t => value (c.valueFor e.id (pure none) (expr c e) ≫ c.cast l.id e.id (Front.Written.ofType t).at_ (c.written t))
   | .typeTest _ negated e t => test fun to => c.testType e t (expr c e) (if negated then to.swap else to)

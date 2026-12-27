@@ -282,6 +282,12 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       | none => lost c n
     | .self => pure (.self at_ type)
     | .runtime => match t with
+      | .part i _ => do
+        let some base := a | lost c n
+        let .record names _ := base.type | lost c n
+        let some name := names[i]? | lost c n
+        let row : _root_.Check.Row [base.type] type := ⟨.str `field (← .fact (.text name))⟩
+        pure (.op at_ { wants := [base.type], form := Builtin.of1 row (.arg 0) } [base])
       | .decl d _ => do
         let some { kind := .signal, parent := some owner, name := some x, .. } ← decl? d | lost c n
         pure (.signal at_ (← receiver c b a) owner (← .fact (.text x)) type)

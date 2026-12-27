@@ -147,7 +147,7 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
   | .language x => match Builtin.constant x with
     | some f => return some { type := .builtin .float, source := .free f }
     | none => return none
-  | .part .. => Check.unwritten "tasks" (c.at_ n)
+  | .part _ t => return some { type := t }
   | .key _ => Check.unwritten "calls" (c.at_ n)
   | .type _ | .new _ | .singleton _ | .global .. | .value => return none
 

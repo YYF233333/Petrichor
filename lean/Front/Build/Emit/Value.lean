@@ -271,14 +271,22 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
     let vs ← forms es env
     if r.name == `task.wait || r.name == `signal.wait || r.name == `signal.wait_raw then
       let [v] := vs | stop "a wait needs one operand"
-      let result ← if t == .void then type (.tuple #[]) else coreType t
+      let delivered := match ps with
+        | [.signal _ args] => Check.payload args
+        | _ => t
+      let result ← if delivered == .void then type (.tuple #[]) else coreType delivered
       let (i, _) ← request { types := [("P", result), ("R", result)] } r.name.toString
       let answer ← type (.named "Answer" #[result])
       if (← get).sigma.owns answer then letsGo answer
       let loc ← here
       let x ← fresh "result"
       let e ← fresh "error"
-      let ok := if t == .void then CoreE.Expr.values [] else .atom (.var x)
+      let ok ← if delivered == t then pure (if t == .void then CoreE.Expr.values [] else .atom (.var x))
+        else do
+          let .record _ parts := t | stop "a signal gives no record"
+          let ys ← parts.mapM fun _ => fresh "field"
+          let make := CoreE.Expr.op (.make (← coreType t) "") (ys.map fun y => .atom (.var y)) loc
+          pure (.case (.atom (.var x)) [("fields", ys, make)])
       let wait := CoreE.Expr.await (.op (.ask i) [v.code] loc) loc
       return { steps := v.steps, code := .case wait [("ok", [x], ok), ("fault", [e], .fail loc (.atom (.var e)))] }
     perform ctx (← operation r.name ps t) ps t vs
