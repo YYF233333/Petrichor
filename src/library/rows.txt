@@ -58,6 +58,8 @@ rt.ensure_class src/adapter
 task.start.script.C.func.f src/adapter
 task.wait src/adapter
 task.detach src/adapter
+signal.wait src/adapter
+task.cancel src/adapter
 signal.engine.Class.s src/adapter
 signal.of.script.C.signal.s src/adapter
 signal.emit src/adapter
@@ -91,10 +93,8 @@ func.from_callable
 signal.connect_async
 signal.disconnect_async
 signal.connected_async
-signal.wait
 signal.wait_raw
 signal.from_raw
-task.cancel
 task.settled
 task.of
 task.delay

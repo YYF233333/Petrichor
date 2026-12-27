@@ -36,7 +36,9 @@ def Cx.unwrittenHere (c : Cx) (part : String) (n : UInt32) : Step :=
   c.unwritten part n ≫ { run := fun _ s => s.mapFlow (·.lost (.here (c.at_ n))) }
 
 /-- `m` works the node `n` out as a statement. -/
-def Cx.runs (c : Cx) (n : UInt32) (m : Step) : Step := m ≫ c.settle n
+def Cx.runs (c : Cx) (n : UInt32) (m : Step) : Step := m ≫ c.settle n ≫ .report do
+  let t ← look (.type n)
+  if t matches .task _ then .refuse (.dropped t.ty) (c.at_ n)
 
 /-! ## Declarations -/
 

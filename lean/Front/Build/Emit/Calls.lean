@@ -25,6 +25,7 @@ def Via.of (name : String) : Via → SlotName
 inductive Callee where
   | closure (head : ClosureHead)
   | func (fn : FuncUse)
+  | task (fn : FuncUse)
   | init (d : DeclId)
   | getter (d : DeclId)
   | setter (d : DeclId)
@@ -40,13 +41,13 @@ inductive Callee where
 
 def Callee.home : Callee → DeclId
   | .closure h => h.cls
-  | .func f => f.decl
+  | .func f | .task f => f.decl
   | .slot via | .host via => via.decl
   | .init d | .getter d | .setter d | .fields d | .readyFields d | .attach d | .ready d | .new d | .start d | .impl d _ => d
 
 /-- It takes an object of the class behind the context. A slot does so for a static function too, which it chooses by it. -/
 def Callee.onObject : Callee → M Bool
-  | .func f => return !(← itemFor f.decl).static
+  | .func f | .task f => return !(← itemFor f.decl).static
   | .init d | .getter d | .setter d => return !(← itemFor d).static
   | .new _ | .start _ | .closure _ => return false
   | _ => return true
@@ -84,10 +85,12 @@ def entryOf (c : DeclId) (what : Of) (self : Bool) (role : EntryRole) (params ou
   declare "Task"
   let ctx ← CoreK.internContext type
   let self ← if self then pure [← receiverOf c] else pure []
+  let host := role matches .host
+  let exits : Array CoreK.ExitSpec := #[{ kind := .ok }, { kind := .fault }]
   return {
-    name := ← symbolOf c what, typeParams := #[], outputs := outputs.toArray, ctxs := [.sync]
+    name := ← symbolOf c what, typeParams := #[], outputs := outputs.toArray, ctxs := if host then [.sync] else [.sync, .run]
     inputs := (ctx :: self ++ params).toArray
-    final := role matches .host, delta, version := none, exits := #[{ kind := .ok }, { kind := .fault }] }
+    final := host, delta, version := none, exits := if host then exits else exits.push { kind := .stop } }
 
 /-- Both ways of building an object pass the same arguments to its constructor. -/
 private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
@@ -101,9 +104,14 @@ def Callee.contract : Callee → M CoreK.Contract
       let t ← coreType cap.type
       if (← get).sigma.owns t then type (.borrow t) else pure t
     entryOf h.cls h.name false (.call (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
-  | c@(.func f) => do
+  | c@(.func f) | c@(.task f) => do
+    let task := c matches .task _
     let (params, outputs) ← passes (.call f)
-    entryOf (← ownerOf f.decl) (.code (.func (← nameOf f.decl))) (← c.onObject) (.call true) params outputs
+    let self ← c.onObject
+    let k ← entryOf (← ownerOf f.decl) (.code (.func (← nameOf f.decl))) self (.call (!f.sig.async || task)) params outputs
+    unless task do return k
+    return { k with name := k.name ++ (if self then ".run" else ".run_static"), ctxs := [.run], final := true
+                    outputs := (← coreResult f.sig.ret).toArray }
   | .init d => do
     entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (.call true) [] [← coreType (← fieldType d)]
   | c@(.getter d) => do

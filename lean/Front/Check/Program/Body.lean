@@ -353,7 +353,6 @@ def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.R
     return .value (← taken c t.id (← expr c t))
   | .func, t => do
     ofClass
-    if e.async then noCode "an async function" at_
     return .block (← partType d .result).ty (← block c t).1
   | .getter, t => do
     ofClass

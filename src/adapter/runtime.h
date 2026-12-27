@@ -194,6 +194,7 @@ private:
 	struct Wait {
 		std::shared_ptr<TaskRecord> task;
 		uint64_t source;
+		uint64_t binding;
 		godot::StringName signal;
 		godot::Callable callable;
 		void disconnect() const;
@@ -208,7 +209,7 @@ private:
 	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args);
 	void settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_outcome);
 	void finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_outcome);
-	uint64_t open_wait(TaskRecord *p_task, uint64_t p_source, const godot::StringName &p_signal);
+	uint64_t open_wait(TaskRecord *p_task, uint64_t p_source, const godot::StringName &p_signal, uint64_t p_binding = 0);
 	// Under mutex. No call to a script, no destruction of values.
 	void seal();
 	std::shared_ptr<TaskRecord> first();
@@ -222,6 +223,7 @@ private:
 	static uint32_t wait_signal(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_start(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_detach(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t task_cancel(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_release(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 };
 

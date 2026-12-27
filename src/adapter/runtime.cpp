@@ -435,6 +435,27 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		}
 		return p_bound;
 	};
+	if (name == "signal.wait" && p_types.size() == 1) {
+		const std::string &t = p_types[0]->text;
+		if (p_image.request_text(p_request) != "request signal.wait[" + t + "](Signal[" + t + "]) borrow [0] yields { waiting(Ticket[Answer[" + t + "]]) failed(Fault) fault }") {
+			r_error = "the run time's line for signal.wait is another";
+			return false;
+		}
+		r_fn = { &Runtime::wait_signal, nullptr };
+		return returning(true);
+	}
+	if ((name == "task.detach" || name == "task.cancel") && p_types.size() == 1) {
+		const bool cancel = name == "task.cancel";
+		const std::string &t = p_types[0]->text;
+		const std::string borrow = p_types[0]->holds ? "1, 2" : "1";
+		const std::string expected = "request " + name + "[" + t + "](Ctx, Task, " + t + (cancel ? "?" : "") + ") borrow [" + borrow + "]" + (cancel ? " yields" : "") + " { done() failed(Fault) fault }";
+		if (p_image.request_text(p_request) != expected || (p_types[0]->kind != ValueKind::BINDING && !(cancel && t == "Object"))) {
+			r_error = "the run time's line for " + name + " is " + expected;
+			return false;
+		}
+		r_fn = { cancel ? &Runtime::task_cancel : &Runtime::task_detach, keep(p_image, Types{ &p_image.record(r.params[0]), &p_image.record(r.params[2]) }) };
+		return returning(true);
+	}
 	if (library::has_row(name)) {
 		return returning(library::bind_request(p_image, p_request, p_types, r_fn, r_error));
 	}
@@ -497,8 +518,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		r_fn = { &Runtime::wait_signal, keep(p_image, WaitSite{ after("task.wait_signal.").second, 0, 1 }) };
 		return true;
 	}
-	// task.start.E(Ctx, C) { started(Task[R]) failed(Fault) fault }: E, a task
-	// body of the program, on its receiver.
+	// Admission checks enters against CoreK.Program.taskRequest.
 	if (starts_with(name, "task.start.")) {
 		const std::string body = name.substr(std::strlen("task.start."));
 		if (&p_image.owner(body) != &p_image) {
@@ -507,11 +527,16 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		}
 		const exec::EntryRef entry = p_image.find(body);
 		const k::Contract *c = entry ? entry.info().contract : nullptr;
-		if (!c || !c->final || c->ctxs.size() != 1 || c->ctxs[0] != k::ExecCtx::RUN || r.params != c->inputs || r.params.size() < 2 || !p_image.record(r.params.front()).is_context()) {
+		if (!c || !c->final || c->ctxs.size() != 1 || c->ctxs[0] != k::ExecCtx::RUN || r.params != c->inputs || r.params.empty() || !p_image.record(r.params.front()).is_context()) {
 			r_error = "it starts no task body of the program on its receiver";
 			return false;
 		}
-		StartSite site{ entry, 0, p_image.record(r.params[1]).kind == ValueKind::BINDING, 0, 1 };
+		const bool method = !r.enters || (body.size() >= 4 && body.compare(body.size() - 4, 4, ".run") == 0);
+		if (method && (r.params.size() < 2 || p_image.record(r.params[1]).kind != ValueKind::BINDING)) {
+			r_error = body + " has no receiver";
+			return false;
+		}
+		StartSite site{ entry, 0, method, 0, 1 };
 		for (k::TyId t : r.params) {
 			site.width += p_image.width(t);
 		}
@@ -571,26 +596,26 @@ uint32_t Runtime::object_new(exec::Thread &, void *p_class, const Slot *, Slot *
 // Tasks and waits ------------------------------------------------------------------
 
 uint32_t Runtime::wait_signal(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
-	const WaitSite &site = *static_cast<const WaitSite *>(p_context);
 	TaskRecord *task = running_task();
 	if (!task) {
 		r_payload[0] = make_fault("TaskNotOwner");
-		return site.failed;
+		return 1;
 	}
-	const uint64_t ticket = get().open_wait(task, p_args[0], site.signal);
+	const auto &signal = p_context ? library::TypedSignal{ p_args[0], 0, static_cast<const WaitSite *>(p_context)->signal } : library::lent<library::TypedSignal>(p_args);
+	const uint64_t ticket = get().open_wait(task, signal.object, signal.name, signal.binding);
 	if (!ticket) {
 		r_payload[0] = make_fault("SignalSourceGone");
-		return site.failed;
+		return 1;
 	}
 	r_payload[0] = ticket;
-	return site.waiting;
+	return 0;
 }
 
 // CONNECT_ONE_SHOT would consume the wait even on the wrong thread
 // (6b1d992, core/object/object.cpp:1301–1313).
-uint64_t Runtime::open_wait(TaskRecord *p_task, uint64_t p_source, const StringName &p_signal) {
+uint64_t Runtime::open_wait(TaskRecord *p_task, uint64_t p_source, const StringName &p_signal, uint64_t p_binding) {
 	Object *source = object(p_source);
-	if (!source) {
+	if (!source || (p_binding && !PetInstance::live(p_binding))) {
 		return 0;
 	}
 	uint64_t ticket;
@@ -600,7 +625,7 @@ uint64_t Runtime::open_wait(TaskRecord *p_task, uint64_t p_source, const StringN
 		ticket = next_ticket++;
 		callable = Callable(memnew(WaitCallable(ticket)));
 		p_task->ticket = ticket;
-		waits.emplace(ticket, Wait{ p_task->shared_from_this(), p_source, p_signal, callable });
+		waits.emplace(ticket, Wait{ p_task->shared_from_this(), p_source, p_binding, p_signal, callable });
 	}
 	if (source->connect(p_signal, callable) != OK) {
 		std::lock_guard<std::mutex> lock(mutex);
@@ -653,8 +678,14 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 	}
 	claimed.mapped().disconnect();
 	const exec::TypeRecord &type = task->task->image().record(task->task->resume_type());
+	const auto *ok = type.find("ok");
+	const auto &payload = ok ? *ok->parts.front().type : type;
 	std::vector<Slot> value;
-	const bool fits = type.kind == ValueKind::TUPLE ? p_count == 0 : (p_count == 1 && to_slots(type, *p_args[0], value));
+	const bool fits = payload.kind == ValueKind::TUPLE ? p_count == 0 : (p_count == 1 && to_slots(payload, *p_args[0], value));
+	if (fits && ok) {
+		value.resize(type.width);
+		type.mark(*ok, value.data());
+	}
 	exec::Thread &thread = exec::this_thread();
 	exec::Outcome out;
 	{
@@ -687,7 +718,7 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 // propagates them down the tree and revokes every affected wait (§5.3.2–3).
 void Runtime::seal() {
 	for (auto &[ticket, wait] : waits) {
-		if (!gdextension_interface::object_get_instance_from_id(wait.source)) {
+		if (!gdextension_interface::object_get_instance_from_id(wait.source) || (wait.binding && !PetInstance::live(wait.binding))) {
 			wait.task->cancel(AWAITED_FREED);
 		}
 	}
@@ -904,6 +935,14 @@ uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot
 	const bool deep = p_thread.depth >= MAX_DEPTH;
 	TaskRecord *task = deep ? nullptr : get().start(site, p_thread, p_args);
 	if (!task) {
+		size_t offset = site.width;
+		const auto &params = site.entry.info().params;
+		for (auto it = params.rbegin(); it != params.rend(); ++it) {
+			offset -= (*it)->width;
+			if ((*it)->drop) {
+				(*it)->drop(**it, const_cast<Slot *>(p_args + offset));
+			}
+		}
 		r_payload[0] = make_fault(deep ? "CallDepth" : "BindingTerminated");
 		return site.failed;
 	}
@@ -911,7 +950,13 @@ uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot
 	return site.started;
 }
 
-uint32_t Runtime::task_detach(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+uint32_t Runtime::task_detach(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
+	Ctx owner = current_ctx();
+	if (p_context) {
+		const auto &layout = *static_cast<const Types *>(p_context)->front();
+		owner = Ctx::read(layout, p_args);
+		p_args += layout.width;
+	}
 	auto *task = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
 	Runtime &runtime = get();
 	std::lock_guard<std::mutex> lock(runtime.mutex);
@@ -919,7 +964,7 @@ uint32_t Runtime::task_detach(exec::Thread &, void *, const Slot *p_args, Slot *
 	const char *fault = nullptr;
 	if (task->thread != std::this_thread::get_id()) {
 		fault = "ForeignThread";
-	} else if (!task->belongs_to(current_ctx()) || stop_pending()) {
+	} else if (!task->belongs_to(owner) || stop_pending()) {
 		fault = "TaskNotOwner";
 	} else if (!PetInstance::live(root)) {
 		fault = "BindingTerminated";
@@ -933,6 +978,27 @@ uint32_t Runtime::task_detach(exec::Thread &, void *, const Slot *p_args, Slot *
 		return 1;
 	}
 	task->root = root;
+	return 0;
+}
+
+uint32_t Runtime::task_cancel(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
+	const auto &types = *static_cast<const Types *>(p_context);
+	const auto owner = Ctx::read(*types[0], p_args);
+	p_args += types[0]->width;
+	auto *task = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
+	const bool self = !types[1]->case_of(p_args + 1).parts.empty();
+	Runtime &runtime = get();
+	std::lock_guard<std::mutex> lock(runtime.mutex);
+	if (task->thread != std::this_thread::get_id()) {
+		r_payload[0] = make_fault("ForeignThread");
+		return 1;
+	}
+	if (!task->belongs_to(owner) && !(self && task->root && task->root == p_args[2])) {
+		r_payload[0] = make_fault("TaskNotOwner");
+		return 1;
+	}
+	task->cancel(REQUESTED);
+	runtime.seal();
 	return 0;
 }
 

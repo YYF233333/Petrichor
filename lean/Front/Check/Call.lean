@@ -47,7 +47,6 @@ def missing {α : Type} (part : String) : Judge St α := Check.unwritten part (c
 /-- The function or method `d` of a script. A static method on a value is
 selected by the class of that value (§2.6.3 point 2). -/
 def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (on : Option UInt32 := none) : Judge St Callee := do
-  if e.async then missing c n "tasks"
   if !args.isEmpty || !e.typeParams.isEmpty then missing c n "calls"
   if super && !e.body then
     let some name := e.name | .stop (.syntax n)
@@ -134,7 +133,7 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) («
   let known (e : Builtin.Entry) : List Ty :=
     let ts := (on.bind e.known).getD []
     ts ++ (List.range (e.vars - ts.length)).map fun i => Infer.opened n (ts.length + i)
-  if fits.any (·.extra.isSome) then missing c n "tasks"
+  if fits.any (·.extra == some .self) && c.lexicalObject.isNone then .refuse .noSelf (c.at_ n)
   match fits, es with
   | [], [] => missing c n "engine"
   | [e], _ =>
@@ -276,7 +275,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
           return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
         if let .packedScene u := t then if x == Front.Word.instantiate then
           return { ← ofEntries c n spot [Builtin.instantiated u.ty] (some t.ty) (given - named) with setsMembers := true }
-        method (Builtin.methods t.ty x) t x none
+        method (Builtin.methods t.ty x { self := c.lexicalObject.map TyN.ty }) t x none
     | none =>
       if let some w := wrapOf x then
         if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
@@ -465,7 +464,10 @@ def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : C
     | _, some m => some <$> Step.shape m
     | _, none => pure (some (.val n c.view {}))
   let args := args.filter (·.name.isNone)
-  let ss := first.toList ++ (← args.mapM fun g => Step.shape g.node)
+  let extra := match es with
+    | [e] => (c.extraOperand e.extra).toList.map fun t => Shape.val n t {}
+    | _ => []
+  let ss := first.toList ++ extra ++ (← args.mapM fun g => Step.shape g.node)
   let ⟨t, use⟩ ← match k.waits, es with
     -- What is wrong with the source, the callee and the arguments have said.
     | false, [e] => (settled c n e k.types args.length ss).silent

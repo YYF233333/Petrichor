@@ -1619,8 +1619,23 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
     (if p.owns t then p.kindOf a == .ref t else a == t))
   return make params (p.ownPos params) #[]
 
+def Program.taskRequest (p : Program) (c : Contract) (task : TyId) : Option Request := do
+  let some (.named "Task" #[r]) := p.types[task.toNat]? | none
+  let outputs := if p.types[r.toNat]? == some (.tuple #[]) then #[] else #[r]
+  guard (c.final && !c.slot && c.ctxs == [.run] && c.inputs[0]?.any (p.kindOf · == .ctx))
+  guard (c.typeParams.isEmpty && c.pres.isEmpty && c.outputs == outputs)
+  guard (c.name.endsWith ".run_static" || (c.name.endsWith ".run" && (p.receiver c).isSome))
+  let fault := p.tyIdOf (.named "Fault" #[])
+  guard (fault != noRef)
+  return { name := "task.start." ++ c.name, enters := some c.name, params := c.inputs
+           take := p.ownPos c.inputs, borrows := #[], yields := true
+           replies := #[{ tag := "started", payload := #[task] }, { tag := "failed", kind := .fault, payload := #[fault] }] }
+
 def Program.wrapsEntry (p : Program) (r : Request) (entry : String) : Bool :=
   ((p.contractOf entry).bind fun c => do
+    if c.final then
+      let t ← r.replies[0]?.bind (·.payload[0]?)
+      return ← p.taskRequest c t
     let #[{ payload := #[f], .. }] := r.replies | none
     p.functionRequest r.name c f) == some r
 

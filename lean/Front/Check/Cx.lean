@@ -50,6 +50,7 @@ structure Cx where
   /-- Set where a type can stand as well as a value: it stops where a type does. Then no name in
   it has a value, and no error is one of a value. -/
   unlessType : Option (Judge St Unit) := none
+  inAssert : Bool := false
 
 /-- The original tree supplies source positions. The grouped tree is paired with
 the state whose slots refer to its nodes. Both the summary and the selected code
@@ -69,6 +70,14 @@ variable (c : Cx)
 @[inline] def site : Site := c.here.site
 @[inline] def at_ (n : UInt32) : Place := ⟨c.site.piece, .node n⟩
 @[inline] def where_ : Where := { piece := c.site.piece, Δ := c.Δ }
+
+def lexicalObject : Option View :=
+  if c.site.self && c.view matches .cls .. then some c.view else none
+
+def extraOperand : Option Builtin.Extra → Option View
+  | some .self => c.lexicalObject
+  | some .selfOrNone => some (.option (c.lexicalObject.getD Builtin.object.unnamed))
+  | none => none
 
 /-- A bare static method takes its target from `self` only along the class line (§2.6.3). -/
 def selectsStatic (owner : DeclId) : Judge St Bool := do

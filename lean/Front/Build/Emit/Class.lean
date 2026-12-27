@@ -48,13 +48,24 @@ def parameters (f : Func) (vars : List Var) (env : Locals) (rest : Locals → M 
   let env := xs.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
   return .let_ xs (.case (.atom all) arms) (← rest env)
 
-def function (cls : DeclId) (f : Func) : M CoreE.EEntry := standing ⟨.decl f.decl, .name 0⟩ do
+def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.decl f.decl, .name 0⟩ do
   let some { vars, code := .block result body, .. } ← bodyOf f.decl .func | stop s!"{f.name} has no body"
   unless result == f.ret && f.params.length ≤ vars.length do stop s!"the body of {f.name} is for another function"
   let names := if !f.opt.isEmpty then ["args"] else (vars.take f.params.length).map (·.name)
-  entry cls (.func f.declared) names fun env => do
-    parameters f vars env fun env => do
-      (← stms vars body env).ending fun _ => return .values []
+  let run (env : Locals) := parameters f vars env fun env => do
+    (← stms vars body env).ending fun _ => return .values []
+  let caller := Callee.func f.declared
+  unless f.async do return [← entry cls caller names run]
+  if (← read).checked.classes.values.contains cls then stop "an async struct method is not supported yet"
+  let body := Callee.task f.declared
+  let task ← entry cls body names run
+  let start ← entry cls caller names fun env => do
+    let k := (← contractOf body).2
+    let handle ← coreType f.gives
+    let some row := (← get).sigma.taskRequest k handle | stop "the task does not match its entry"
+    let inputs := env.ctx :: env.self.toList
+    return .op (.ask (← addRequest row)) (inputs.map (CoreE.Expr.atom ∘ CoreK.Atom.var) ++ (← env.exprs (List.range names.length))) (← here)
+  return [task, start]
 
 /-- The accessors of the variable `m` (§2.2 point 4). One that is written out with it has its own code. That of `get = g` or
 `set = s` only calls the function, and no source has that step. So it has no place, and an error of it is at the read or write
@@ -86,6 +97,7 @@ defaults.
 A static function always has such an entry, as it takes no object: that has done its part once the function is chosen. The
 class that declares the function is set up before (§5.2.1). -/
 def adapter (cls : DeclId) (asked runs : FuncUse) (adapt : Option Adapt) : M CoreE.EEntry := do
+  if runs.sig.async && (adapt.bind (·.result)).isSome then stop "adapting the result of an async function is not supported yet"
   let types := asked.sig.params
   let least := asked.sig.req.length
   let params := (adapt.map (·.params)).getD []
@@ -321,12 +333,13 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   let objects ← if c.isAbstract then pure [] else pure [← attach c, ← new c]
   let functionsOfHost ← (c.funcs.filter (·.hosted)).mapM (hostedFunction c.decl)
   let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
-  return functions ++ methods.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
+  return functions.flatten ++ methods.flatten.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters ++ properties ++ objects ++ functionsOfHost ++ members.flatten
 
 /-- The entries of the file, on the tables that are there. Calls name contracts (`called`). -/
 def file : M (Array CoreE.EEntry) := do
   let cx ← read
   callKey
+  readFamily {} "rt.task_plan"
   let entries ← (cx.checked.cls :: cx.checked.inner).mapM ofClass
   let nested ← (cx.checked.bodies.flatMap (·.closures)).mapM closure
   return (entries.flatten ++ nested).toArray

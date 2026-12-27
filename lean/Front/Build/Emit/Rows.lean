@@ -460,6 +460,10 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .option a => do
       declare "Option"
       made [a] (.named "Option")
+    | .task (.record [] []) => leaf "Task"
+    | .task t => do
+      declare "Task"
+      made [t] (.named "Task")
     | .signal _ ps => made [Check.payload ps] (.named "Signal")
     | .record [] parts => made parts .tuple
     | .func false ps [] none r => do

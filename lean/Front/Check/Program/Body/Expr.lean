@@ -470,7 +470,14 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
       | .ok => ⟨.ok n s, .ok p⟩
       | .err => ⟨.err n s, .err p⟩
     | _ => lost c n
-  | .oneOf _ receiver => operated c n b a receiver args
+  | .oneOf es receiver => do
+    let [e] := es | operated c n b a receiver args
+    let some t := c.extraOperand e.extra | operated c n b a receiver args
+    let extra : Exp := match t.ty with
+      | .option u => if c.lexicalObject.isNone then nothing at_ u
+        else .op at_ { form := (Builtin.of1 makeSome (.arg 0) : Form [u] (.option u)) } [.self at_ u]
+      | _ => .self at_ t.ty
+    operated c n b a receiver (⟨.val n t {}, .val extra⟩ :: args)
   | .method owner d => do calls (.dispatch (← receiver c b on) owner d)
   | .direct owner d => calls (.super owner d)
   | .static owner d true => do calls (.chosen (← receiver c b on) owner d)
@@ -593,7 +600,15 @@ def expr : Expr → Judge St Worked
     else
       let some e := castOf (c.at_ l.id) sure ours t x | lost c l.id
       value l.id (.builtin .bool) (isThere (c.at_ l.id) t (!negated) e)
-  | .await l _ => noCode "`await`" (c.at_ l.id)
+  | .await l e => do
+    let x ← taken c e.id (← expr e)
+    let r ← look (.read l.id)
+    let name := match x.type with
+      | .task _ => `task.wait
+      | .signal .. => `signal.wait
+      | _ => `signal.wait_raw
+    let row : _root_.Check.Row [x.type] r.ty := ⟨name⟩
+    value l.id r (.op (c.at_ l.id) { form := (Builtin.of1 row (.arg 0) : Form [x.type] r.ty) } [x])
   | .type l _ | .hole l _ => lost c l.id
 
 def exprs : List Expr → Judge St (List Worked)
