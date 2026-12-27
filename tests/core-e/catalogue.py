@@ -34,7 +34,7 @@ NOTATION = """Alias B C Ctor D E F Failed Full G Hit K LCA Link MOVE Missing Mov
     Unknown V X Y PackedInt32Array axis baseScript box call_error case_name common cv data dispatch encode f first func g heal_all i icon j keyDomain left loc m make name
     native nativeBase need next op project push required right root run s self_name set_x show static_func super sync take hit echo warning_ignore
     warning_ignore_restore warning_ignore_start owner parent export_tool_button read_only kill Vector2i Node ConversionError Callable
-    Cancelled Err Finished Ok Some Text default end existing false ident init step true void""".split()
+    Cancelled Err Finished Ok Some Text default dictify end existing false h ident init serialize step true void""".split()
 # Functions of GDScript that §3.5.3 says the language does not have.
 ABSENT = {"Color8", "convert", "type_exists", "inst_to_dict", "dict_to_inst"}
 # The hooks that a class defines for the engine or a loop to call, not calls of a program.
@@ -95,6 +95,11 @@ def main(args):
     for _, source, form, fault in lines:
         for name in re.findall(r"\b(?:ask|direct) ([\w.]+)|@([\w.]+)|\b([a-z]\w*(?:\.\w+)*|[A-Z]\w+(?:\.\w+)+)\(", form):
             name = next(filter(None, name))
+            if name == "Array.new.P":
+                for cls in api["builtin_classes"]:
+                    if cls["name"].startswith("Packed") and f"Array.new.{cls['name']}" not in ruled:
+                        errors.append(f"{source}: no row Array.new.{cls['name']}")
+                continue
             known = name in declared or name in ruled or name in BUILTIN
             if not known and not re.match(r"(?:make|view|value|values|case|raise|fail|copy|borrow|await|of|and|on|then|with|true|false|item|conv)$", name) and name not in ("site",):
                 errors.append(f"{source}: no row {name}")

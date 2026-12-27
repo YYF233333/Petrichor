@@ -175,9 +175,10 @@ def entry (self : List Ty) (params : List HostParam) (rest : Option Ty) (r : Ty)
 
 /-- The constructors `T(...)`. -/
 def create (t : Builtin) (h : HostBuiltin) : List Entry :=
-  h.create.map fun f =>
-    let ps := f.params.map (·.type.ty)
-    one ps (.builtin t) (named t "new" ps)
+  h.create.filterMap fun f =>
+    match f.params.map (·.type.ty) with
+    | [] => (fresh (.builtin t)).map (.plain [] _)
+    | ps => some (one ps (.builtin t) (named t "new" ps))
 
 /-- The method `x.name(...)` of a value type, or the static `T.name(...)`. The receiver is the
 first operand. -/

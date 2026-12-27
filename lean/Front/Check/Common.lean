@@ -263,13 +263,16 @@ def sameType (t : Ty) : Form [t, t] bool :=
 
 /-- Conversions that are written: `int(f)`, `bool(n)`, `Variant(x)` (§3.1.2). -/
 def written (t : Ty) : List Entry :=
+  let fromBool : Form [bool] int := .if_ (.arg 0) (.int 1) (.int 0)
   match t with
   | .builtin .int => [.plain [int] _ (.arg 0), .plain [float] _ (of1 Library.intOfFloat (.arg 0)),
       .plain [string] int (of1 ⟨`String.to_int⟩ (.arg 0)),
-      .plain [bool] _ (.if_ (.arg 0) (.int 1) (.int 0))]
+      .plain [bool] _ fromBool]
   | .builtin .float => [.plain [float] _ (.arg 0), .plain [int] _ (of1 Library.floatOfInt (.arg 0)),
+      .plain [bool] _ (of1 Library.floatOfInt fromBool),
       .plain [string] float (of1 ⟨`String.to_float⟩ (.arg 0))]
-  | .builtin .bool => [.plain [bool] _ (.arg 0), .plain [int] _ (negated (of2 (core .eqInt) (.arg 0) (.int 0)))]
+  | .builtin .bool => [.plain [bool] _ (.arg 0), .plain [int] _ (negated (of2 (core .eqInt) (.arg 0) (.int 0))),
+      .plain [float] _ (negated (of2 Library.eqFloat (.arg 0) (.float 0)))]
   | _ => []
 
 /-! ## Indexing -/

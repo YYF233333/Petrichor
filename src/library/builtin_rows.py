@@ -93,11 +93,13 @@ def rows(api):
                 # smallest one by -1; the language divides in 64 (spec §4.4.1).
                 how = ("DIVIDE_ITEMS", number, "one" if right == "int" else "", o["name"] == "%")
             add(".".join([t, WORDS[o["name"]]] + ([right] if right else [])), [t] + ([right] if right else []), o["return_type"], how, pres=pres)
-        if t in SPEC_TYPES:
-            continue
         for c in cls["constructors"]:
             params = [a["type"] for a in c.get("arguments", [])]
+            if t in SPEC_TYPES and not (t in ("Array", "Dictionary") and params and params != [t]):
+                continue
             add(".".join([t, "new", *params]), params, t, ("CONSTRUCTOR", number, "", c["index"]))
+        if t in SPEC_TYPES:
+            continue
         for m in cls.get("members", []):
             add(f"{t}.{m['name']}", [t], m["type"], ("MEMBER", number, m["name"], 0))
             add(f"{t}.with_{m['name']}", [t, m["type"]], t, ("WITH_MEMBER", number, m["name"], 0))
