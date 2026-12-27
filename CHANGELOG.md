@@ -15,11 +15,16 @@ Writing entries:
 
 ### Breaking changes
 
-- Runtime now keeps preloads alive for as long as a closure can use them, so clear any closure stored on a resource if it can preload that same resource, even on a branch that never runs ([f81fd592](https://github.com/YYF233333/Petrichor/commit/f81fd592)).
-- Runtime requires rebuilding older 0.6 bytecode files (`.petk`) and export packs to include the signals available to Godot and verify task and callback execution ([ebcb6ccd](https://github.com/YYF233333/Petrichor/commit/ebcb6ccd), [14e03c9a](https://github.com/YYF233333/Petrichor/commit/14e03c9a), [bb04d391](https://github.com/YYF233333/Petrichor/commit/bb04d391)).
+- Runtime keeps preloads alive while a closure can use them, including through a task it starts, so clear a callback stored on a resource if it can preload that same resource ([e01909f2](https://github.com/YYF233333/Petrichor/commit/e01909f2), [f81fd592](https://github.com/YYF233333/Petrichor/commit/f81fd592)).
+- Runtime requires rebuilding older 0.6 bytecode files (`.petk`) and export packs to include reflected signals and verify tasks and callbacks with optional parameters ([584391e6](https://github.com/YYF233333/Petrichor/commit/584391e6), [ebcb6ccd](https://github.com/YYF233333/Petrichor/commit/ebcb6ccd), [14e03c9a](https://github.com/YYF233333/Petrichor/commit/14e03c9a), [bb04d391](https://github.com/YYF233333/Petrichor/commit/bb04d391)).
 
 ### Fixed to match the spec
 
+- Language loads subclasses whose overridden getter needs a field declared on a generic base ([8e326880](https://github.com/YYF233333/Petrichor/commit/8e326880)).
+- Runtime returns a working Godot `Callable` when a reflected method returns a function through a type parameter ([1da1fd4b](https://github.com/YYF233333/Petrichor/commit/1da1fd4b)).
+- Language skips preloads on unreachable sides of conditional and short-circuit expressions while still checking the source ([86843188](https://github.com/YYF233333/Petrichor/commit/86843188)).
+- Language checks the types named by `@owner` and `@parent` in the editor and when building the project ([a99cf383](https://github.com/YYF233333/Petrichor/commit/a99cf383)).
+- Editor continues checking other expressions when it cannot verify a member of a script written in another language ([250e4c09](https://github.com/YYF233333/Petrichor/commit/250e4c09)).
 - Language uses the concrete element type when resizing an array in a generic function, so integer arrays grow with zeros and arrays of objects can shrink ([0cafda08](https://github.com/YYF233333/Petrichor/commit/0cafda08), [508a1a88](https://github.com/YYF233333/Petrichor/commit/508a1a88)).
 - Language preserves optional layers when a generic value is converted to an optional `Variant` and gives Godot a working `Callable` when that value is a function ([6a077154](https://github.com/YYF233333/Petrichor/commit/6a077154)).
 - Language rejects an integer cast to an enum with payloads while keeping numeric enum casts available ([afc0e4f5](https://github.com/YYF233333/Petrichor/commit/afc0e4f5)).
@@ -44,6 +49,13 @@ Writing entries:
 
 ### Added
 
+- Language supports static method values, `bind` and callbacks that do not capture `self` in structs ([9a03a062](https://github.com/YYF233333/Petrichor/commit/9a03a062)).
+- Language supports passing Godot methods as callbacks, including calls such as `parent.add_child.call_deferred(child)`, without keeping the receiver alive ([1f6f7223](https://github.com/YYF233333/Petrichor/commit/1f6f7223), [2b6ea92e](https://github.com/YYF233333/Petrichor/commit/2b6ea92e), [b36673fe](https://github.com/YYF233333/Petrichor/commit/b36673fe)).
+- Language supports callbacks with optional parameters and applies bound arguments after the arguments supplied by each call ([584391e6](https://github.com/YYF233333/Petrichor/commit/584391e6)).
+- Language supports preloaded scenes and resources in constants, including shared read-only arrays and dictionaries ([4dda86f3](https://github.com/YYF233333/Petrichor/commit/4dda86f3), [5df448fc](https://github.com/YYF233333/Petrichor/commit/5df448fc)).
+- Language supports `Array.map`, `Array.filter` and constructing packed arrays from typed or untyped arrays ([10b97f45](https://github.com/YYF233333/Petrichor/commit/10b97f45), [1b0c1d16](https://github.com/YYF233333/Petrichor/commit/1b0c1d16)).
+- Language supports `assert` in debug builds and messages on `expect` in all builds ([ddda0063](https://github.com/YYF233333/Petrichor/commit/ddda0063)).
+- Language supports `@owner` and `@parent` constraints and writing Godot properties with hidden setters such as `Control.global_position` ([14ee48ae](https://github.com/YYF233333/Petrichor/commit/14ee48ae), [75334b56](https://github.com/YYF233333/Petrichor/commit/75334b56)).
 - Language supports default values for a local or a field of type `T` in a generic declaration with a `T: Default` constraint ([0cafda08](https://github.com/YYF233333/Petrichor/commit/0cafda08)).
 - Language supports generic enums with payloads, including cases without fields and patterns that infer type arguments from the matched value ([cf00e415](https://github.com/YYF233333/Petrichor/commit/cf00e415)).
 - Language lets a script wait for a Godot signal with multiple arguments and read the result by field name, including through `Task.of` ([97492a86](https://github.com/YYF233333/Petrichor/commit/97492a86)).
