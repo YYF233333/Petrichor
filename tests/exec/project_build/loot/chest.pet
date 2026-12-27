@@ -18,3 +18,6 @@ pub static func count[T: Node](items: Array[Node]) -> int:
 		if item is T:
 			found += 1
 	return found
+
+pub static func fit_slots[T](items: Array[T], slots: int) -> void:
+	items.resize(slots)

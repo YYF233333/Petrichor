@@ -14,4 +14,8 @@ func _ready() -> void:
 	var floor_: Array[Node] = [potion, self]
 	print(Chest.count[Potion](floor_))
 	print(Chest.count[Node](floor_))
+	Chest.fit_slots(belt, 0)
 	potion.free()
+	Chest.fit_slots(damage, 5)
+	print(damage[2], " ", damage[4], " ", belt.size())
+	Chest.fit_slots(belt, 2)

@@ -301,6 +301,16 @@ structure Described where
   (`Scripts.limits`). -/
   unshown : List DeclId
 
+/-- For `Classes.defaults`. What is not certain is not in it. -/
+def Scripts.defaults (s : Scripts) (v : DeclView) : Std.HashMap DeclId Bool :=
+  (s.all.flatMap (·.made)).foldl (init := {}) fun all m =>
+    let has (t : View) : Option Bool := ((Check.hasDefault [] t).run v {}).1.toOption
+    let found := match m.decl.kind with
+      | .struct_ => has (.struct_ m.id [])
+      | .enum_ => has (.enum_ (.script m.id) [])
+      | _ => none
+    (found.map (all.insert m.id ·)).getD all
+
 /-- The classes of every file with a tree. -/
 def Scripts.described (s : Scripts) (known : Known) : Described :=
   let v := s.view known
@@ -313,7 +323,8 @@ def Scripts.described (s : Scripts) (known : Known) : Described :=
     let (fills, more) := fillsOf v alone c
     let (serves, others) := parted (servesOf v alone c)
     ({ c with fills, serves }, why ++ more ++ others)
-  { classes := Classes.of (whole.map (·.1)), unshown := found.flatMap (·.2.1), lacks := whole.foldl (init := {}) fun lacks (c, why) => lacks.insert c.decl why }
+  { classes := { Classes.of (whole.map (·.1)) with defaults := s.defaults v }
+    unshown := found.flatMap (·.2.1), lacks := whole.foldl (init := {}) fun lacks (c, why) => lacks.insert c.decl why }
 
 /-- Why the class lacks something, itself or in what stands above it. -/
 def Described.why (x : Described) (c : Class) : List Reason :=

@@ -339,8 +339,12 @@ def attack():
 def loot():
     """The type arguments come from the call or are written there. Potion is a class of the script
     that calls. The two uses of `count` have the same signature, and only their bodies differ: the
-    potion alone is a Potion, and it and the hero are both a Node (§2.7.3, §3.5.4)."""
-    return Program(folder("loot"), ["hero.pet"], ["9", "empty", "5", "true", "1", "2"])
+    potion alone is a Potion, and it and the hero are both a Node (§2.7.3, §3.5.4).
+    Only growing asks for a default, which int has and Potion lacks (§4.5.1)."""
+    files = folder("loot")
+    line = files["chest.pet"][:files["chest.pet"].index("items.resize(slots)")].count("\n") + 1
+    return Program(files, ["hero.pet"], ["9", "empty", "5", "true", "1", "2", "4 0 0"],
+                   (("NoDefault", "chest.pet", line),))
 
 
 def stash():
