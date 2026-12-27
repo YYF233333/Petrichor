@@ -36,8 +36,8 @@ def Project.inspect (p : Project) (b : BodyId) (t : b.role.Tree) : Check.Inspect
   | some run => run
   | none => Check.inspectBody p.view b t
 
-def Project.bodies (p : Project) (f : File) : FileBodies :=
-  let bodies := (f.bodies.map fun b => body p.view b.1 (p.inspect b.1 b.2) (some p.classes)) ++ f.named p.view
+def Project.bodies (p : Project) (debug : Bool) (f : File) : FileBodies :=
+  let bodies := (f.bodies.map fun b => body p.view b.1 (p.inspect b.1 b.2) (some p.classes) debug) ++ f.named p.view debug
   bodies.foldr (init := { file := f }) fun b out =>
     match b with
     | .ok b => { out with bodies := b :: out.bodies, said := b.said ++ out.said }
@@ -54,7 +54,7 @@ def Project.defaults (p : Project) (f : File) : Except (List Problem) (List Body
     return { id := ⟨m.decl, .init⟩, vars := [], code := .value e }
 
 /-- A file is ready for a program if it has no problem. What is said of it beside that decides nothing here (§7.1.2). -/
-def Project.checked (p : Project) (debug : Bool) (selected : FileBodies) (early : List Problem) :
+def Project.checked (p : Project) (selected : FileBodies) (early : List Problem) :
     Except (List Problem) Checked × List Notice :=
   let ⟨f, bodies, failed, said⟩ := selected
   -- That something is not supported is said once at a place, and not where there is an error: a declaration that is not
@@ -64,7 +64,7 @@ def Project.checked (p : Project) (debug : Bool) (selected : FileBodies) (early 
   let problems := problems.filter (!among (problems.filter (!·.unsupported)) ·)
   let checked := if !problems.isEmpty then .error problems else do
     let defaults ← p.defaults f
-    return { debug, cls := f.cls, inner := f.inner, classes := p.classes, bodies := bodies.map (·.toBody) ++ defaults
+    return { cls := f.cls, inner := f.inner, classes := p.classes, bodies := bodies.map (·.toBody) ++ defaults
              uses := f.uses p.view bodies, loc := locOf p.view, line := fun at_ => (p.position at_).map (·.line) }
   (checked, heard p.view p.position p.span f.ignored (f.said ++ said) problems)
 
@@ -106,12 +106,12 @@ private def externals (v : DeclView) : Externals where
 def check (host : DeclView) (s : Snapshot) : Analysis :=
   let p := project host s
   -- A base in another file can fill a slot before an initializer in this one reads it.
-  let selected := p.files.map (·.map p.bodies)
+  let selected := p.files.map (·.map (p.bodies s.debug))
   let checked := selected.filterMap (·.toOption)
   let early := p.early (checked.flatMap (·.bodies))
   let cycles := Loads.cycles p (checked.map fun f => (f.file, f.bodies))
   let files : List (String × Except (List Problem) Checked × List Notice) := (s.scripts.zip selected).map fun (source, file) => (source.path, match file with
-    | .ok x => p.checked s.debug x (early x.file ++ cycles x.file.id)
+    | .ok x => p.checked x (early x.file ++ cycles x.file.id)
     -- Of a file without a tree nothing else is known.
     | .error problems => (.error problems, []))
   { externals := externals p.view, debug := s.debug, position := p.position, files, scenes := p.scenes }

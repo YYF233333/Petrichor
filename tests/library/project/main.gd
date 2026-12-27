@@ -228,6 +228,8 @@ func _initialize() -> void:
 	after("packed.remove", ["PackedInt64Array"], [PackedInt64Array([1, 3]), 0], [], PackedInt64Array([3]))
 	after("packed.resize", ["PackedInt64Array"], [PackedInt64Array([1, 3]), 1], [0], PackedInt64Array([1]))
 	is_("packed.copy", ["PackedInt64Array"], [PackedInt64Array([1, 3])], [PackedInt64Array([1, 3])])
+	is_("packed.from_array", ["PackedVector2Array", "Variant"], [[Vector2i(1, 2)]], [PackedVector2Array([Vector2(1, 2)])])
+	is_("packed.from_array", ["PackedStringArray", "Variant"], [[RefCounted.new()]], "ElementType")
 	# dictionaries
 	var d := func(x): return Dictionary(x, TYPE_STRING, &"", null, TYPE_INT, &"", null)
 	is_("dict.new", ["String", "int"], [], [d.call({})])

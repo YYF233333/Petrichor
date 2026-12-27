@@ -197,9 +197,9 @@ def viewed (t : CoreK.TyId) (code : CoreE.Expr) : M CoreE.Expr := do
     return .let_ [x] code (.op (.view t) [.atom (.var x)] .none)
 
 /-- Raises the program error `kind`. Nothing gets behind it. -/
-def failed (kind : String) : M CoreE.Expr := do
+def failed (kind : String) (message : Option CoreE.Expr := none) : M CoreE.Expr := do
   let loc ← here
-  return .op (.ask (← raises kind)) [.atom (.lit (.loc loc))] loc
+  return .op (.ask (← raises kind message.isSome)) (.atom (.lit (.loc loc)) :: message.toList) loc
 
 /-! ## Operations -/
 
@@ -391,7 +391,10 @@ def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.F
   | .raise (tag := tag) (ps := ps) kind more, env => do
     let xs ← ps.mapM fun _ => fresh "x"
     return (tag, xs, ← failed kind) :: (← formArms more env)
-  | .raiseWith kind .., _ => stop s!"the program error {kind} with a text is not supported yet"
+  | .raiseWith (tag := tag) (ps := ps) kind text more, env => do
+    let xs ← ps.mapM fun _ => fresh "x"
+    let v ← form text (env ++ xs.map fun x => .named (.var x))
+    return (tag, xs, enclosed (v.steps (← failed kind (some v.code)))) :: (← formArms more env)
 
 end
 

@@ -338,12 +338,9 @@ structure Func extends FuncSig where
   kind : FuncKind
   /-- Not so where it is `@abstract`, and in an interface. -/
   body : Bool
-  /-- This declaration opens its name to the host (§6.3.1): it is marked `@reflect`, is the first script override of an
-  engine virtual method, or is a `_notification` with a body. An unmarked override below inherits its published signature
-  (`Classes.hostsOf`). -/
-  hosted : Bool
-  /-- How a result goes to the host where its signature needs a wrapper. -/
-  hostResult : Option Op := none
+  /-- A declaration that publishes its name supplies the conversion for its concrete result type.
+  Overrides inherit the published signature (§6.3.1). -/
+  publish : Option (Ty → Option Op) := none
   /-- Those that its types can name, the ones of the scopes around it first. -/
   typeParams : List TypeParamId := []
   /-- What stands for them in an instance (`Func.at_`). The declaration itself has none. -/
@@ -352,6 +349,8 @@ structure Func extends FuncSig where
   mark : String := ""
 
 def Func.declared (f : Func) : FuncUse := ⟨f.decl, f.typeArgs, f.toFuncSig⟩
+
+def Func.hostResult (f : Func) : Option Op := f.publish.bind (· f.ret)
 
 /-- What the code of an instance has for each type parameter. -/
 def Func.given (f : Func) : Subst Unit := f.typeParams.zip f.typeArgs
@@ -486,7 +485,7 @@ structure Class where
   signals : List HostedSignal := []
   /-- The variables of classes above it whose slots have to be full in its own objects, because an accessor here reads them
   (§2.2 point 4). Objects of those classes, and of others below them, do not need that. -/
-  needs   : List Sym := []
+  needs   : List DeclId := []
   funcs   : List Func
   /-- For each slot above it and of its own that has another answer from this class on than in its base: where it declares the
   name, and where the slot is one of an interface that is not above its base. So the nearest class that has the slot here is
@@ -521,8 +520,8 @@ def Class.implementsAt (c : Class) (args : List Ty) : List (DeclId × List Ty) :
 
 /-- The storage that has to be full when an object of it, or of a class below, is handed over, beside what the classes above it
 ask for. -/
-def Class.required (c : Class) : List String :=
-  (c.needs ++ (c.members.filter (·.required)).map fun m => Sym.of c.name (.member m.name)).map Sym.text
+def Class.required (c : Class) : List DeclId :=
+  c.needs ++ (c.members.filter (·.required)).map (·.decl)
 
 /-- The checked declaration behind a reference from another body. -/
 inductive ClassItem where
@@ -643,11 +642,11 @@ of a method opened above, paired with its publisher and the override's `Fill` fr
 def hostsOf (c : Class) : List (Func × Func × Option Adapt) :=
   if c.isIface then [] else
   c.funcs.filterMap fun f =>
-    if f.hosted then some (f, f, none)
+    if f.publish.isSome then some (f, f, none)
     else if f.kind != .method || f.layered || !f.body || f.async then none
     else do
       let asked ← (cs.line c).findSome? fun k =>
-        k.funcs.find? fun g => g.hosted && !g.layered && g.name == f.name
+        k.funcs.find? fun g => g.publish.isSome && !g.layered && g.name == f.name
       let fill ← c.fills.find? fun fill => fill.asked == asked.decl && fill.runs == f.decl
       return (asked, f, fill.adapt)
 
@@ -743,7 +742,6 @@ structure Notice where
 
 /-- What the program of a file is written from. `bodies` has each body of `cls` and `inner` once. -/
 structure Checked where
-  debug  : Bool
   cls    : Class
   inner  : List Class
   /-- Of all files. The program names what it uses of them by their declarations, and has none of their bodies. -/

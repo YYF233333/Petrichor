@@ -1,0 +1,13 @@
+extends Node
+
+func _ready() -> void:
+	var ints := [1, 2]
+	var mixed: Array = [3, 4.0]
+	var copy := PackedInt32Array(ints)
+	ints.clear()
+	print(copy, " ", PackedInt32Array(mixed))
+
+	var bytes: Array = [-1, 256]
+	print(PackedByteArray(bytes))
+	mixed.append(1.5)
+	print(PackedInt32Array(mixed))

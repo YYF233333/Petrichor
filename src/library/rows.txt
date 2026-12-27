@@ -95,7 +95,6 @@ LATER:
 value.decode
 array.of
 array.rest
-packed.from_array
 func.method.engine.Class.m
 func.from_callable
 signal.from_raw

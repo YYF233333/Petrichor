@@ -357,9 +357,10 @@ def engineClass : (fuel : Nat) → NameId → M String
 
 /-- The checked class information included in the artifact. -/
 def addInfo (c : Class) (name : String) : M Unit := do
+  let required ← c.required.mapM fun d => do symbolOf (← ownerOf d) (.member (← nameOf d))
   let row : CoreK.DeclInfo := {
     name, form := if c.isIface then .interface else if c.isAbstract then .abstract else .concrete
-    outer := ← c.outer.mapM (symbolOf · .self), required := c.required.toArray, print := digest c.surface }
+    outer := ← c.outer.mapM (symbolOf · .self), required := required.toArray, print := digest c.surface }
   discard <| put name (← get).sigma.decls (·.name == name) row fun p => { p with decls := p.decls.push row }
 
 /-- Declares the class or interface `d` of a script, and all that stands above it. A class whose objects can count

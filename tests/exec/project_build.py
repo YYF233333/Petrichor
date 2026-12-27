@@ -402,6 +402,12 @@ def pressure():
         # A literal class filter gives writable MeshInstance3D elements, even though the
         # engine labels its array Node (§6.2).
         "filter": Program({"filter.pet": (HERE / "filter.pet").read_text(encoding="utf-8")}, ["filter.pet"], ["2 2"], engine=True),
+        "selection": Program({"selection.pet": (HERE / "selection.pet").read_text(encoding="utf-8")},
+            ["selection.pet"], ["[0.25, 0.75]"]),
+        "packing": Program({"packing.pet": (HERE / "packing.pet").read_text(encoding="utf-8")},
+            ["packing.pet"], ["[1, 2] [3, 4]", "[255, 0]"], (("ElementType", "packing.pet", 13),)),
+        "inherited": Program({"inherited.pet": (HERE / "inherited.pet").read_text(encoding="utf-8")},
+            ["inherited.pet"], ["true"]),
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
@@ -515,7 +521,7 @@ func _ready():
         # The connection matches the method but can never return its result.
         # The same method returned by signature or as a Variant can (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],
-            ["true", "1", "true", "3", "false", "true true", "4", "5"], engine=True),
+            ["true", "1", "true", "3", "false", "true true", "4", "5", "6"], engine=True),
         # The dropped result needs no native form, and a freed target is skipped (§3.3, §6.3.4).
         "deferred": Program(
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("deferred")},

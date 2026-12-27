@@ -1,6 +1,7 @@
 #include "library/item.h"
 #include "library/rows.gen.h"
 
+#include <godot_cpp/core/type_info.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_color_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
@@ -137,6 +138,35 @@ int64_t rows::packed_resize(const Type &, Packed a0, int64_t a1) {
 void rows::packed_copy(const Type &P, Packed a0, Slot *r0) {
 	const Variant::Type type = Variant::Type(P.engine);
 	share_packed(type, library::packed_at(type, a0.at), r0);
+}
+
+FaultKind rows::packed_from_array(const Type &P, const Type &, List a0, Slot *r0) {
+	Slot slot;
+	packed_new(P, &slot);
+	Owned made(P, &slot);
+	const Array &source = a0.shared();
+	const bool valid = visit(Packed(P, &slot), [&](auto &r_array) {
+		using E = ItemOf<std::decay_t<decltype(r_array)>>;
+		Tag tag;
+		tag.type = GetTypeInfo<E>::VARIANT_TYPE;
+		for (int64_t i = 0; i < source.size(); i++) {
+			const Variant &item = source[i];
+			// Copying an object here could run user code (§4.1.2).
+			if (type_of(item) == Variant::OBJECT) {
+				return false;
+			}
+			Variant value = item;
+			if (!receive(tag, value) || r_array.push_back(item_of<E>(payload(value)))) {
+				return false;
+			}
+		}
+		return true;
+	});
+	if (!valid) {
+		return FaultKind::ElementType;
+	}
+	made.into(r0);
+	return FaultKind::NONE;
 }
 
 // Out of a constant or the key of a dictionary the item comes as an array of
