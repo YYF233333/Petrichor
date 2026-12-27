@@ -1,4 +1,4 @@
-"""Allocate Grey numbers across local Petrichor clones and check the shared README layout."""
+"""Allocate Grey numbers across local Petrichor clones, and check the README layout and relative links."""
 
 import argparse
 import re
@@ -7,7 +7,8 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-GREY = Path(__file__).resolve().parents[1] / "grey"
+ROOT = Path(__file__).resolve().parents[1]
+GREY = ROOT / "grey"
 INDEX = "材料索引"
 SECTIONS = ("处置", "边界", INDEX, "本号入口")
 
@@ -38,10 +39,17 @@ def new(title):
 
 def check(paths):
     failed = False
-    for path in paths:
+    for path in map(Path.resolve, paths):
         text = path.read_text(encoding="utf-8")
-        # Code examples can contain Markdown headings.
+        # Code examples can contain Markdown headings and links.
         text = re.sub(r"^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$", "<code>", text, flags=re.M | re.S)
+        for link in re.findall(r"\]\((?![a-z]{2,}:|#)([^)#?\s]+)", re.sub(r"(`+).+?\1", "", text)):
+            target = (path.parent / link).resolve()
+            if not (target.is_relative_to(ROOT) and target.exists()):
+                print(f"{path}: {link} is not in this repository. Link removed material at a commit that has it.", file=sys.stderr)
+                failed = True
+        if path.name != "README.md" or not path.parent.name.startswith("GREY-"):
+            continue
         title = f"# {path.parent.name} · "
         first, _, body = text.partition("\n")
         if not first.startswith(title) or not first[len(title):].strip():
@@ -70,7 +78,7 @@ def main():
     commands.add_parser("check").add_argument("paths", type=Path, nargs="*")
     args = parser.parse_args()
     if args.command == "check":
-        return check(args.paths or sorted(GREY.glob("GREY-*/README.md")))
+        return check(args.paths or sorted(GREY.rglob("*.md")))
     title = args.title.strip()
     if not title or len(title.splitlines()) != 1:
         parser.error("supply a one-line title")
