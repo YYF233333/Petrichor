@@ -56,6 +56,8 @@ structure Cx where
   checked : Check.Program.Checked
   library : Library
   externals : Externals
+  /-- `Generic.Expanded.lacks`. -/
+  lacks     : DeclId → List Ty → Option String
   tasks     : Bool := false
   /-- Contexts accepted by the entry currently being emitted. -/
   ctxs      : List CoreK.ExecCtx := [.sync]
@@ -80,6 +82,14 @@ structure St where
 abbrev M := ReaderT Cx (StateT St (Except Stop))
 
 def stop {α : Type} (text : String) : M α := do throw ⟨(← read).at_, text⟩
+
+/-- Stops where nothing stands for `d` at the type arguments `args`: with the reason if it is known, or else with `text`. -/
+def lacking {α : Type} (d : DeclId) (args : List Ty) (text : String) : M α := do stop (((← read).lacks d args).getD text)
+
+/-- `m`, which looks `d` up by its number alone, where the use has the type arguments `args`. -/
+def about {α : Type} (d : DeclId) (args : List Ty) (m : M α) : M α :=
+  if args.isEmpty then m else fun cx s =>
+    ((m.run cx).run s).mapError fun why => { why with text := (cx.lacks d args).getD why.text }
 
 /-- What `m` writes stands at `p`. -/
 def standing {α : Type} (p : Out.Place) (m : M α) : M α := withReader ({ · with at_ := some p }) m
@@ -301,11 +311,11 @@ def callKey : M Unit := do
 /-! ## Declarations -/
 
 def classFor (d : DeclId) : M Class := do
-  let some c := (← read).checked.classes.find? d | stop "a script class is missing from the checked project"
+  let some c := (← read).checked.classes.find? d | lacking d [] "a script class is missing from the checked project"
   return c
 
 def itemFor (d : DeclId) : M ClassItem := do
-  let some (_, item) := (← read).checked.classes.items.get? d | stop "a member is missing from the checked project"
+  let some (_, item) := (← read).checked.classes.items.get? d | lacking d [] "a member is missing from the checked project"
   return item
 
 def fieldFor (d : DeclId) : M Check.Program.Member := do
@@ -321,8 +331,8 @@ def fieldType (d : DeclId) : M Ty := do
 
 def nameOf (d : DeclId) : M String := return (← itemFor d).name
 
-def ownerOf (d : DeclId) : M DeclId := do
-  let some (owner, _) := (← read).checked.classes.items.get? d | stop "a member has no checked owner"
+def ownerOf (d : DeclId) (args : List Ty := []) : M DeclId := do
+  let some (owner, _) := (← read).checked.classes.items.get? d | lacking d args "a member has no checked owner"
   return owner
 
 def unitOf (d : DeclId) : M String := do
@@ -379,7 +389,7 @@ def scriptClass : (fuel : Nat) → DeclId → M String
   | 0, _ => stop "a class stands above itself"
   | fuel + 1, d => do
     let c ← classFor d
-    unless c.parentArgs.isEmpty do stop "a base class with these type arguments is not supported yet"
+    unless c.parentArgs.isEmpty do lacking d [] "a base class with these type arguments is not supported yet"
     let name := (Sym.of c.name .self).text
     if ← claim name c.path then
       addInfo c name
@@ -387,7 +397,7 @@ def scriptClass : (fuel : Nat) → DeclId → M String
         if ← claim e.name c.path then addDecl (.enum e.name false e.cases.toArray)
       let interfaces : M (Array CoreK.TyId) :=
         c.implements.toArray.mapM fun (i, args) => do
-          unless args.isEmpty do stop "an interface with these type arguments is not supported yet"
+          unless args.isEmpty do lacking d [] "an interface with these type arguments is not supported yet"
           type (.named (← scriptClass fuel i) #[])
       match c.parent with
       | some parent =>
@@ -454,13 +464,16 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .cls (.engine n) _ => leaf (← engineClass deep n)
     | .cls (.script d) [] | .iface d [] => leaf (← scriptClass deep d)
     | .cls (.script d) args | .iface d args => do
-      let some c := (← read).checked.classes.at_? d args | stop "a class or interface with these type arguments is not supported yet"
+      let some c := (← read).checked.classes.at_? d args
+        | lacking d args "a class or interface with these type arguments is not supported yet"
       leaf (← scriptClass deep c)
     | .struct_ d (a :: as) => do
-      let some s := (← read).checked.classes.at_? d (a :: as) | stop "a struct with these type arguments is not supported yet"
+      let some s := (← read).checked.classes.at_? d (a :: as)
+        | lacking d (a :: as) "a struct with these type arguments is not supported yet"
       typeWith fuel (.struct_ s [])
     | .enum_ (.script d) (a :: as) => do
-      let some e := (← read).checked.classes.at_? d (a :: as) | stop "an enum with these type arguments is not supported yet"
+      let some e := (← read).checked.classes.at_? d (a :: as)
+        | lacking d (a :: as) "an enum with these type arguments is not supported yet"
       typeWith fuel (.enum_ (.script e) [])
     -- It is its number (`Check.Form.number`).
     | .enum_ (.engine ..) _ => leaf "int"
@@ -473,7 +486,7 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
         if let some (owner, e) := cs.enums.get? d then
           discard <| scriptClass deep owner
           return ← leaf e.name
-        let some (owner, v) := cs.values.get? d | stop "a value type is missing from the checked project"
+        let some (owner, v) := cs.values.get? d | lacking d [] "a value type is missing from the checked project"
         discard <| scriptClass deep owner
         let name := (Sym.of v.name .self).text
         unless ← claim name (← classFor owner).path do return ← leaf name

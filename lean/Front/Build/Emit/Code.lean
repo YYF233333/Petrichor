@@ -93,7 +93,7 @@ def exp (env : Locals) : Exp → M Val
   | .read at_ (.of on x) t => do
     let found ← object env on
     standing at_ (fetch env.toScope found x t (typeOf on))
-  | .read at_ (.static f) t => standing at_ (fetchStatic env.toScope f t)
+  | .read at_ (.static f) t => standing at_ (about f.decl f.ownerArgs (fetchStatic env.toScope f t))
   | .read at_ (.autoload x) t => standing at_ do return { code := .op (.ask (← autoload x t)) [] (← here) }
   | .read at_ (.singleton c) _ => standing at_ do return { code := .op (.ask (← singleton c)) [] (← here) }
   | .closure at_ h values => do
@@ -122,7 +122,7 @@ def exp (env : Locals) : Exp → M Val
   | .signal at_ on owner name t ownerArgs => do
     let found ← object env on
     standing at_ do
-      unless ownerArgs.isEmpty do stop "a signal of a class with these type arguments is not supported yet"
+      unless ownerArgs.isEmpty do lacking owner ownerArgs "a signal of a class with these type arguments is not supported yet"
       let (on, steps) ← received env.toScope owner found
       let row ← signalOf owner name t
       return { steps, code := ← boundOn owner on (.op (.ask row) [on] (← here)) }
@@ -162,13 +162,14 @@ def exp (env : Locals) : Exp → M Val
       let (args, steps) ← given fn args
       return { steps := first ++ steps, code := ← enter env.toScope (.func fn) (before ++ args) }
   | .call at_ (.initial d _ ownerArgs) _ => standing at_ do
-    unless ownerArgs.isEmpty do stop "a struct with these type arguments is not supported yet"
+    unless ownerArgs.isEmpty do lacking d ownerArgs "a struct with these type arguments is not supported yet"
     return { code := ← enter env.toScope (.init d) [] }
   | .call at_ (.static owner fn) args => do
     let args ← exps env args
     standing at_ do
       let (args, steps) ← given fn args
-      return { steps, code := .seq (← ready env.toScope owner) (← enter env.toScope (.func fn) args) }
+      let start ← about owner fn.typeArgs (ready env.toScope owner)
+      return { steps, code := .seq start (← enter env.toScope (.func fn) args) }
   | .new at_ c args sets t => do
     -- `c` is the class itself only if the type has it.
     if let .cls _ (_ :: _) := t then discard <| standing at_ (coreType t)
@@ -200,12 +201,12 @@ def exp (env : Locals) : Exp → M Val
     return (← exp env last).behind steps
   | .started at_ owner ownerArgs e => do
     let start ← standing at_ do
-      unless ownerArgs.isEmpty do stop "a constant of a class with these type arguments is not supported yet"
+      unless ownerArgs.isEmpty do lacking owner ownerArgs "a constant of a class with these type arguments is not supported yet"
       ready env.toScope owner
     return (← exp env e).behind { codes := [([], start)] }
   | .shared at_ f e => do
     let make ← owned e.type (← exp env e)
-    standing at_ (fetchShared env.toScope f e.type (enclosed make))
+    standing at_ (about f.decl f.ownerArgs (fetchShared env.toScope f e.type (enclosed make)))
 
 def exps (env : Locals) : List Exp → M (List Val)
   | [] => return []
@@ -351,7 +352,7 @@ def write (env : Locals) (to : Cell) (t : Ty) (v : Val) : M Steps := do
     let found ← object env on
     let set ← store env.toScope { found with steps := {} } x t value (typeOf on)
     return v.steps ++ found.steps ++ { codes := [([], set)] }
-  | .static f => return v.steps ++ { codes := [([], ← storeStatic env.toScope f t value)] }
+  | .static f => return v.steps ++ { codes := [([], ← about f.decl f.ownerArgs (storeStatic env.toScope f t value))] }
   | .autoload _ | .singleton _ => stop "nothing can be written there"
 
 def leave (env : Locals) (to : Loop → Label) : M CoreE.Expr := do

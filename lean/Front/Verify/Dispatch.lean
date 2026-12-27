@@ -123,7 +123,8 @@ def Classes.serves (cs : Classes) (c i : Class) (a : Asked) (writes : Bool) (p :
     unless fits && is.reads.isEmpty && is.writes.isEmpty do
       throw s!"{entry} gets to {is.reads ++ is.writes ++ is.engine.map (·.1)}, and {row} is there for {key} of {cls}"
 
-/-- Each slot that the objects of `c` answer for comes to the method that is meant, in the closed program `p`. -/
+/-- Each slot that the objects of `c` answer for comes to the method that is meant, and each variable that they have to have full
+is one of theirs, in the closed program `p`. -/
 def Classes.answers (cs : Classes) (c : Class) (p : CoreK.Program) : Except String Unit := do
   let text (k : Class) (what : Of) : String := (Sym.of k.name what).text
   let cls := text c .self
@@ -131,6 +132,12 @@ def Classes.answers (cs : Classes) (c : Class) (p : CoreK.Program) : Except Stri
   unless d.form == (if c.isIface then CoreK.DeclForm.interface else if c.isAbstract then .abstract else .concrete) do
     throw s!"{cls} is declared in another way"
   if c.isIface then return
+  unless d.required.isEmpty do
+    let line := p.chain cls
+    for name in d.required do
+      let owner := join (name.splitOn ".").dropLast
+      unless line.any (fun k => owner == s!"member.{k}") && p.storages.any (·.name == name) do
+        throw s!"{cls} requires {name}, which is no variable of it or of a class above it"
   for (asked, f) in (cs.asked c).flatMap fun (k, f) => (cs.forms f).map (k, ·) do
     -- An override has the type arguments of the call, and so the mark.
     let key := text asked (.slot (.call f.name)) ++ f.mark
