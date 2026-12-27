@@ -181,8 +181,6 @@ void Runtime::clear() {
 	drain(true);
 	clear_engine();
 	enum_tables.clear();
-	waits.clear();
-	tasks.clear();
 }
 
 // Σ ------------------------------------------------------------------------------
@@ -394,12 +392,11 @@ exec::TypeRecords &Runtime::records() {
 			}
 			if (r_type.kind == ValueKind::TASK) {
 				r_type.copy = [](const exec::TypeRecord &, const Slot *p_task, Slot *r_out) {
-					std::lock_guard<std::mutex> lock(get().mutex);
-					++reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))->handles;
+					reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))->retain();
 					*r_out = *p_task;
 					return true;
 				};
-				r_type.drop = [](const exec::TypeRecord &, Slot *p_task) { get().release(reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))); };
+				r_type.drop = [](const exec::TypeRecord &, Slot *p_task) { reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))->release(); };
 			}
 		}
 	} all;
@@ -435,13 +432,14 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		}
 		return p_bound;
 	};
-	if (name == "signal.wait" && p_types.size() == 1) {
+	if ((name == "signal.wait" || name == "task.wait") && p_types.size() == 1) {
+		const bool signal = name == "signal.wait";
 		const std::string &t = p_types[0]->text;
-		if (p_image.request_text(p_request) != "request signal.wait[" + t + "](Signal[" + t + "]) borrow [0] yields { waiting(Ticket[Answer[" + t + "]]) failed(Fault) fault }") {
-			r_error = "the run time's line for signal.wait is another";
+		if (p_image.request_text(p_request) != "request " + name + "[" + t + "](" + (signal ? "Signal[" : "Task[") + t + "]) borrow [0] yields { waiting(Ticket[Answer[" + t + "]]) failed(Fault) fault }") {
+			r_error = "the run time's line for " + name + " is another";
 			return false;
 		}
-		r_fn = { &Runtime::wait_signal, keep(p_image, WaitSite{ {}, p_types[0] }) };
+		r_fn = signal ? exec::RequestFn{ &Runtime::wait_signal, keep(p_image, WaitSite{ {}, p_types[0] }) } : exec::RequestFn{ &Runtime::task_wait, nullptr };
 		return returning(true);
 	}
 	if ((name == "task.detach" || name == "task.cancel") && p_types.size() == 1) {
@@ -612,6 +610,22 @@ uint32_t Runtime::wait_signal(exec::Thread &, void *p_context, const Slot *p_arg
 	return 0;
 }
 
+uint32_t Runtime::task_wait(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	auto *self = running_task();
+	auto *target = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
+	if (!self || target->thread != std::this_thread::get_id()) {
+		r_payload[0] = make_fault(self ? "ForeignThread" : "TaskNotOwner");
+		return 1;
+	}
+	Runtime &runtime = get();
+	std::lock_guard<std::mutex> lock(runtime.mutex);
+	const uint64_t ticket = runtime.next_ticket++;
+	self->ticket = ticket;
+	runtime.waits.emplace(ticket, Wait{ TaskRef(self), 0, 0, ticket, {}, {}, TaskRef(target) });
+	r_payload[0] = ticket;
+	return 0;
+}
+
 // CONNECT_ONE_SHOT would consume the wait even on the wrong thread
 // (6b1d992, core/object/object.cpp:1301–1313).
 uint64_t Runtime::open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload) {
@@ -630,7 +644,7 @@ uint64_t Runtime::open_wait(TaskRecord *p_task, const library::TypedSignal &p_si
 			callable = Callable(memnew(WaitCallable(ticket)));
 		}
 		p_task->ticket = ticket;
-		waits.emplace(ticket, Wait{ p_task->shared_from_this(), p_signal.object, p_signal.binding, ticket, p_signal.name, callable });
+		waits.emplace(ticket, Wait{ TaskRef(p_task), p_signal.object, p_signal.binding, ticket, p_signal.name, callable, {} });
 	}
 	if (internal) {
 		connect_wait(*instance, p_signal.name, ticket, *p_payload);
@@ -650,6 +664,9 @@ bool Runtime::ticket_live(uint64_t p_ticket) {
 }
 
 void Runtime::Wait::disconnect() const {
+	if (target) {
+		return;
+	}
 	if (callable.is_null()) {
 		disconnect_wait(binding, ticket);
 	} else if (Object *o = object(source)) {
@@ -661,7 +678,7 @@ void Runtime::Wait::disconnect() const {
 
 void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count, const library::Lent *p_payload) {
 	drain();
-	std::shared_ptr<TaskRecord> task;
+	TaskRef task;
 	decltype(waits)::node_type claimed;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -697,43 +714,47 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count, const
 	} else {
 		fits = payload.kind == ValueKind::TUPLE ? p_count == 0 : (p_count == 1 && to_slots(payload, *p_args[0], value));
 	}
-	if (fits && ok) {
-		value.resize(type.width);
-		type.mark(*ok, value.data());
+	answer(task, std::move(value), fits ? 0 : make_fault(p_payload ? "HoldRefused" : "CallArgs"));
+	drain();
+}
+
+void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fault) {
+	const exec::TypeRecord &type = p_task->task->image().record(p_task->task->resume_type());
+	if (type.name == "Answer") {
+		p_value.resize(type.width);
+		if (p_fault) {
+			p_value[0] = p_fault;
+		}
+		type.mark(type.cases[p_fault ? 1 : 0], p_value.data());
+		p_fault = 0;
 	}
 	exec::Thread &thread = exec::this_thread();
 	exec::Outcome out;
 	{
-		const Entered in(Ctx::running(*task));
-		const uint64_t plan = task->plan;
-		if (!fits || plan != TaskRecord::NONE) {
-			if (fits && type.drop) {
-				type.drop(type, value.data());
-			}
-			// This ticket carries the success payload alone. A bad delivery still
-			// needs the park's cleanup arm, then the fault wins (§5.3.2).
-			out = task->task->stop(thread, fits ? plan : REQUESTED);
-			if (!fits) {
+		const Entered in(Ctx::running(*p_task));
+		const uint64_t plan = p_task->plan;
+		bool received = false;
+		if (p_fault || plan != TaskRecord::NONE) {
+			out = p_task->task->stop(thread, p_fault ? REQUESTED : plan);
+			if (p_fault) {
 				out.exit = k::ExitKind::FAULT;
-				out.values = { make_fault("CallArgs") };
+				out.values = { p_fault };
 			}
 		} else {
-			bool received;
-			out = task->task->resume(thread, value.data(), &received);
-			if (!received && type.drop) {
-				type.drop(type, value.data());
-			}
+			out = p_task->task->resume(thread, p_value.data(), &received);
+		}
+		if (!received && !p_fault && type.drop) {
+			type.drop(type, p_value.data());
 		}
 	}
-	settle(task, std::move(out));
-	drain();
+	settle(p_task, std::move(out));
 }
 
 // Parents precede children. Once all direct causes are known, one pass
 // propagates them down the tree and revokes every affected wait (§5.3.2–3).
 void Runtime::seal() {
 	for (auto &[ticket, wait] : waits) {
-		if (!gdextension_interface::object_get_instance_from_id(wait.source) || (wait.binding && !PetInstance::live(wait.binding))) {
+		if (!wait.target && (!gdextension_interface::object_get_instance_from_id(wait.source) || (wait.binding && !PetInstance::live(wait.binding)))) {
 			wait.task->cancel(AWAITED_FREED);
 		}
 	}
@@ -759,7 +780,7 @@ void Runtime::close_root(uint64_t p_binding) {
 	seal();
 }
 
-void Runtime::settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_outcome) {
+void Runtime::settle(const TaskRef &p_task, exec::Outcome p_outcome) {
 	decltype(waits)::node_type unused;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -789,7 +810,7 @@ void Runtime::settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_
 
 // The first leaf of each closing owner, in adoption order. A running or
 // reentered leaf blocks its later siblings, but not an independent entry.
-std::shared_ptr<TaskRecord> Runtime::first() {
+TaskRef Runtime::first() {
 	for (auto it = tasks.begin(); it != tasks.end(); ++it) {
 		const auto &t = *it;
 		if (t->thread != std::this_thread::get_id() || !t->closing()) {
@@ -831,7 +852,7 @@ void drop_last(const exec::Image &p_image, exec::Outcome &r_outcome) {
 
 void Runtime::drain(bool p_leaving) {
 	for (;;) {
-		std::shared_ptr<TaskRecord> task;
+		TaskRef task;
 		decltype(waits)::node_type wait;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
@@ -849,6 +870,17 @@ void Runtime::drain(bool p_leaving) {
 					wait = waits.extract(std::exchange(task->ticket, 0));
 				}
 				task->stage = TaskRecord::DRAINING;
+			} else {
+				for (auto it = waits.begin(); it != waits.end(); ++it) {
+					const Wait &w = it->second;
+					if (w.target && w.target->stage == TaskRecord::DONE && w.task->thread == std::this_thread::get_id() && w.task->stage == TaskRecord::PARKED && !w.task->closing()) {
+						task = w.task;
+						task->stage = TaskRecord::RUNNING;
+						task->ticket = 0;
+						wait = waits.extract(it);
+						break;
+					}
+				}
 			}
 		}
 		if (!task) {
@@ -859,6 +891,24 @@ void Runtime::drain(bool p_leaving) {
 		}
 		// Reentry can change the first leaf after each release.
 		if (wait) {
+			if (wait.mapped().target && task->stage == TaskRecord::RUNNING) {
+				const auto &target = *wait.mapped().target;
+				if (target.outcome.exit != k::ExitKind::STOP) {
+					const auto &type = task->task->image().record(task->task->resume_type());
+					const auto &payload = *type.cases[0].parts[0].type;
+					std::vector<Slot> result(payload.width);
+					Slot fault = 0;
+					if (target.outcome.exit == k::ExitKind::FAULT) {
+						fault = target.outcome.values[0];
+					} else if (payload.width && !library::copy_value(payload, target.outcome.values.data(), result.data())) {
+						fault = make_fault("HoldRefused");
+					}
+					answer(task, std::move(result), fault);
+					continue;
+				}
+				std::lock_guard<std::mutex> lock(mutex);
+				task->cancel(target.outcome.values[0]);
+			}
 			wait.mapped().disconnect();
 			exec::Outcome out;
 			{
@@ -878,11 +928,10 @@ void Runtime::drain(bool p_leaving) {
 		if (PetExecTest::logging_tasks()) {
 			PetExecTest::record_task(task->entry + " " + outcome_text(image.find(task->entry).info(), task->outcome));
 		}
+		task->task.reset();
 		std::lock_guard<std::mutex> lock(mutex);
 		task->stage = TaskRecord::DONE;
-		if (!task->handles) {
-			forget(task.get());
-		}
+		tasks.erase(std::remove_if(tasks.begin(), tasks.end(), [&](const auto &active) { return active.get() == task.get(); }), tasks.end());
 	}
 }
 
@@ -903,23 +952,9 @@ void Runtime::finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_o
 	}
 }
 
-std::shared_ptr<TaskRecord> Runtime::forget(TaskRecord *p_task) {
-	const auto it = std::find_if(tasks.begin(), tasks.end(), [p_task](const auto &t) { return t.get() == p_task; });
-	auto last = std::move(*it);
-	tasks.erase(it);
-	return last;
-}
-
-void Runtime::release(TaskRecord *p_task) {
-	std::shared_ptr<TaskRecord> last;
-	std::lock_guard<std::mutex> lock(mutex);
-	if (!--p_task->handles && p_task->stage == TaskRecord::DONE) {
-		last = forget(p_task);
-	}
-}
-
 TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, const Slot *p_args) {
-	const auto task = std::make_shared<TaskRecord>();
+	const TaskRef task(new TaskRecord);
+	task->outputs = p_site.entry.info().outputs;
 	task->entry = p_site.entry.info().name;
 	const exec::TypeRecord &layout = *p_site.entry.info().params.front();
 	task->owner = Ctx::read(layout, p_args);
@@ -942,7 +977,7 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	}
 	settle(task, std::move(out));
 	drain();
-	return task.get();
+	return task->retain();
 }
 
 uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
@@ -1021,7 +1056,7 @@ TaskRecord::~TaskRecord() {
 	if (stage != DONE || outcome.status != exec::Outcome::DONE || outcome.exit != k::ExitKind::OK) {
 		return;
 	}
-	const auto &results = task->image().find(entry).info().outputs;
+	const auto &results = outputs;
 	size_t offset = outcome.values.size();
 	for (auto it = results.rbegin(); it != results.rend(); ++it) {
 		offset -= (*it)->width;
@@ -1032,7 +1067,7 @@ TaskRecord::~TaskRecord() {
 }
 
 uint32_t Runtime::task_release(exec::Thread &, void *, const Slot *p_args, Slot *) {
-	get().release(reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0])));
+	reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]))->release();
 	return 0;
 }
 
