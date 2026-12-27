@@ -230,12 +230,13 @@ def singleton (c : NameId) : M UInt32 := do
 /-- The object that the autoload `x` is now, as a `t` (§6.6.2). -/
 def autoload (x : NameId) (t : Ty) : M UInt32 := do gets s!"autoload.{(← read).externals.text x}" "ok" "failed" false t
 
-def invoke (f : CoreK.TyId) : M Operation := do
+def invoke (f : CoreK.TyId) (stops : Bool := false) : M Operation := do
   for (name, content) in [("rt.callable", "bool"), ("rt.call_depth", "int")] do
     discard <| claim name "library"
     discard <| addStorage (CoreK.Invoke.storage f name (← type (.named content #[])))
   discard <| raises "BindingTerminated"
-  let .ok r := CoreK.Invoke.row (← get).sigma f | stop "the call needs a fixed-arity synchronous function"
+  if stops then discard <| type (.named "Reason" #[])
+  let .ok r := CoreK.Invoke.row (← get).sigma f stops | stop "the call needs a fixed-arity synchronous function"
   let operands := Operand.ctx :: (List.range (r.params.size - 1)).map Operand.arg
   return { op := .ask (← addRequest r), operands, takes := r.take.toList.map (·.toNat - 1) }
 
@@ -271,7 +272,7 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | _, _, _ => pure ()
   if name == `func.call then
     let f :: _ := given | stop "a call has no function"
-    return ← invoke f
+    return ← invoke f ((← read).ctxs == [.run])
   let text := (← read).externals.text
   let (name, key) := match name with
     | .num (.num `signal.engine c) s =>

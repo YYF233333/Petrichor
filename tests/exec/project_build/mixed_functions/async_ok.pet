@@ -1,0 +1,34 @@
+extends Node
+
+signal resume_now(delta: int)
+
+var base: int = 10
+
+func add_base(x: int) -> int:
+	return base + x
+
+func add_pair(x: int, extra: int) -> int:
+	return x + extra
+
+async func worker() -> int:
+	var relay := Relay.new()
+	var held := Item.new("ok_task")
+	var f := add_base
+	var a := f.call(5)
+	var b := relay.apply(f, 7)
+	var plus3 := add_pair.bind(3)
+	var c := plus3.call(4)
+	var delta := await resume_now
+	var g := func(n: int) -> int:
+		return n + delta
+	var d := relay.apply(g, 2)
+	print(a, " ", b, " ", c, " ", d)
+	return a + b + c + d
+
+async func driver() -> void:
+	print("sum ", await worker())
+
+func _ready() -> void:
+	print("sync ", Relay.new().apply(add_base, 1))
+	driver().detach()
+	resume_now.emit(20)

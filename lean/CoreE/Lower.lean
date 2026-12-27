@@ -925,7 +925,7 @@ def wrapChecks (cx : LCx) (c : Cfg) : List (Fact × BlockId) → List Fact → L
     let bt := cx.sig.findTy .bool
     need (bt != noRef) "bool is not declared"
     let good ← openBlock cx "ok" c []
-    setBlock good.block [] good.uses (← wrapChecks cx c rest (known ++ [f]) run) (known ++ [f])
+    setBlock good.block [] good.uses (← wrapChecks cx c rest (known ++ [f]) run) (good.facts ++ known ++ [f])
     let ok ← fresh "ok" bt
     return ([.check ok bt f],
       .case (.var ok) #[{ tag := "false", binds := #[], target := { block := bad, args := #[] } },
@@ -1043,19 +1043,39 @@ def armBorrows (cx : LCx) (c : Cfg) (x : VarId) (tys : List TyId) (ps : List Var
   | some l => (armLent cx tys ps).map ({ var := ·, lender := l })
   | none => []
 
+/-- The arms of a `case` on a value of type `xt`: `(t, whole, tags)`. A `Ctx`
+value carries no holding (`whole = false`) and branches into `sync(int)` and
+`run(&Task)`. -/
+def caseArms (p : Program) (xt : TyId) : Option (TyId × Bool × List (String × List TyId)) :=
+  if p.kindOf xt == .ctx then
+    let intTy := p.findTy .int
+    let taskRefTy := p.tyIdOf (.borrow (p.tyIdOf (.named "Task" #[])))
+    if intTy != noRef && taskRefTy != noRef then
+      some (xt, false, [(ExecCtx.sync.tag, [intTy]), (ExecCtx.run.tag, [taskRefTy])])
+    else none
+  else
+    let (t, whole) := p.opened xt
+    (p.armsOf t).map (t, whole, ·)
+
+/-- In the `run` arm of a `case` on `Ctx`, the scrutinee `x` is known to be `run(t)`. -/
+def armRunCtx (cx : LCx) (c : Cfg) (x : VarId) (t : TyId) (tag : String) : Option VarId :=
+  if cx.sig.kindOf t == .ctx && tag == ExecCtx.run.tag then some x else c.runCtx
+
 /-- What the block of an arm of a `case` on `x` carries besides its payload.
 Where the payload takes over `x`'s holding, `x` is not among it. -/
-def armOpen (c : Cfg) (x : VarId) (whole : Bool) (k : List SFrame) : Cfg :=
+def armOpen (cx : LCx) (c : Cfg) (x : VarId) (t : TyId) (whole : Bool) (tag : String) (k : List SFrame) : Cfg :=
   { c with ctl := .ret [], sk := k, gam := forget c.gam (movedVars c.held [.var x])
-           held := if whole then c.held.filter (·.2 != x) else c.held }
+           held := if whole then c.held.filter (·.2 != x) else c.held
+           runCtx := armRunCtx cx c x t tag }
 
 /-- The block of an arm of a `case` on `x` with payload `ps` of types `tys`,
 named `xs` in `body`. Where the payload takes the value apart (`whole`), its
 parts that carry a holding take `x`'s place. -/
-def armCfg (cx : LCx) (c : Cfg) (x : VarId) (whole : Bool) (tys : List TyId) (xs : List EVar) (body : Expr)
-    (k : List SFrame) (ps : List VarId) : Cfg :=
+def armCfg (cx : LCx) (c : Cfg) (x : VarId) (t : TyId) (whole : Bool) (tag : String) (tys : List TyId)
+    (xs : List EVar) (body : Expr) (k : List SFrame) (ps : List VarId) : Cfg :=
   { c with ctl := .eval body, sk := k, gam := bindG (forget c.gam (movedVars c.held [.var x])) xs (ps.map .var)
            held := if whole then refineS c.held x (cx.sig.ownArgs ps tys) else c.held
+           runCtx := armRunCtx cx c x t tag
            loans := c.loans.add (armLent cx tys ps) (lenderOf c (.var x)) }
 
 /-- `make` may take what `as`, of types `tys`, hold: each part whose type
@@ -1166,7 +1186,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let hs ← r.hide.mapM (fresh "h")
         -- Names of what the arriving paths no longer hold retire.
         let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
-                                    gam := forget base.gam (base.live.filter (!r.uses.contains ·)), loans := base.loans.met loans ob }
+                                    gam := forget base.gam (base.live.filter (!r.uses.contains ·)), runCtx := none,
+                                    loans := base.loans.met loans ob }
         setBlock ob (← typed (rs ++ hs)) r.uses (← gen cx co)
         record ob co
       return body
@@ -1197,7 +1218,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let outF : SFrame := .out ob (live.map Atom.var)
       let loans := c.toMeet cx (.join defs x) ob
       -- A definition is entered by a `jump`, before which others may have run.
-      let cd := { c with loans, sk := [outF] }.passed
+      let cd := { c with runCtx := none, loans, sk := [outF] }.passed
       let plans ← defs.mapM fun (h, ps, _) => do
         let ys ← ps.mapM fun (y, t, _) => fresh (cx.e.vars[y.toNat]?.getD "p") t
         let modes : List KHold := ps.map fun (_, _, m) =>
@@ -1234,7 +1255,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let rs ← r.tys.mapM (fresh "r")
         let hs ← r.hide.mapM (fresh "h")
         let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
-                                       gam := forget baseOut.gam (live.filter (!r.uses.contains ·)), loans := baseOut.loans.met loans ob }
+                                       gam := forget baseOut.gam (live.filter (!r.uses.contains ·)), runCtx := none,
+                                       loans := baseOut.loans.met loans ob }
         setBlock ob (← typed (rs ++ hs)) r.uses (← gen cx co)
         record ob co
       return body
@@ -1296,8 +1318,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       match as with
       | [.var x] => do
         let xt ← varTyG x
-        let (t, whole) := cx.sig.opened xt
-        let some tags := cx.sig.armsOf t | throw "case on a type without tags"
+        let some (t, whole, tags) := caseArms cx.sig xt | throw "case on a type without tags"
+        need (cx.sig.kindOf xt != .ctx || !heldVar c.held (.var x)) "case on a held context"
         need (tags.all fun (t, _) => (arms.filter (·.1 == t)).length == 1) "case needs exactly one arm per tag"
         need (arms.all fun (t, _, _) => tags.any (·.1 == t)) "case has an arm for no tag"
         let armsK ← arms.attach.mapM fun ⟨(tag, xs, body), hmem⟩ => do
@@ -1305,9 +1327,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let tys := if whole then parts else parts.map cx.sig.lentTy
           need (!tys.contains noRef) "case: the borrow of a part is not declared"
           need (xs.length == tys.length) "case arm binds another number of values"
-          let ob ← openBlock cx tag (armOpen c x whole k) tys
+          let ob ← openBlock cx tag (armOpen cx c x t whole tag k) tys
           let ob := { ob with borrows := armBorrows cx c x tys ob.payload }
-          let cb := armCfg cx c x whole tys xs body k ob.payload
+          let cb := armCfg cx c x t whole tag tys xs body k ob.payload
           have : body.sz ≤ Expr.armsSz arms := Expr.sz_le_arms hmem
           fill ob cb (← gen cx cb)
           let zs ← tys.mapM (fresh "c")

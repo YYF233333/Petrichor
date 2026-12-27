@@ -470,12 +470,34 @@ def pressure():
         # Both files see the same method, a fresh lambda and 2 + 4 + 8 in its body (§3.3, §4.2.3).
         "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet"],
             ["true", "6", "false", "15", "16", "7 3 2", "2 3 7"]),
+        # Adding an async declaration elsewhere keeps existing sync function-value behavior (§8.2.3).
+        "functions_async": Program(
+            {**folder("functions"), "idle_async.pet": (HERE / "mixed_functions/idle_async.pet").read_text(encoding="utf-8")},
+            ["callbacks.pet", "turns.pet"], ["true", "6", "false", "15", "16", "7 3 2", "2 3 7"]),
         # A method leaves the receiver unheld. A bind adapter adds no layer
         # to the 1024 that include _ready and the calls of again (§4.1.3).
         "call_lifetime": Program(
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("call_lifetime")},
             ["lifetime.pet", "depth.pet"], ["a", "drop a", "b", '["a", "b"]', "drop gone", "drop b", "0"],
             (("BindingTerminated", "lifetime.pet", 21), ("CallDepth", "depth.pet", 6)), engine=True),
+        "call_lifetime_async": Program(
+            {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("call_lifetime"),
+             "idle_async.pet": (HERE / "mixed_functions/idle_async.pet").read_text(encoding="utf-8")},
+            ["lifetime.pet", "depth.pet"], ["a", "drop a", "b", '["a", "b"]', "drop gone", "drop b", "0"],
+            (("BindingTerminated", "lifetime.pet", 21), ("CallDepth", "depth.pet", 6)), engine=True),
+        # Async tasks calling sync function values return normally and propagate stop with LIFO cleanup (§5.3.2, §8.2.3).
+        "async_functions": Program(
+            {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"),
+             "relay.pet": (HERE / "functions/relay.pet").read_text(encoding="utf-8"),
+             "async_ok.pet": (HERE / "mixed_functions/async_ok.pet").read_text(encoding="utf-8"),
+             "async_stop.pet": (HERE / "mixed_functions/async_stop.pet").read_text(encoding="utf-8")},
+            ["async_ok.pet", "async_stop.pet"],
+            ["sync 11", "15 17 7 22", "drop ok_task", "sum 61",
+             "mixed returned 5", "drop mid_frame", "sync 5",
+             "direct waiting", "cancel direct 1", "drop direct_cb", "drop direct_task",
+             "mixed waiting", "cancel mixed 2", "drop mixed_cb", "drop mid_frame", "drop mixed_task",
+             "relay waiting", "cancel relay 3", "drop relay_cb", "drop relay_task",
+             "after emit"], engine=True),
         # The queued step keeps its own position and the shared path. The deep
         # copy keeps neither edit, even when encoded for the host (§4.2.1, §4.5.1, §6.4.1).
         "orders": Program(folder("orders"), ["turn.pet"], [

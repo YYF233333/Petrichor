@@ -789,7 +789,7 @@ private theorem genCasePop {as : List Atom} {arms : List (String × List EVar ×
   · refine nextS varS fun ty => ?_
     split
     case h_2 => exact throwS
-    refine nextS needS fun _ => nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun _ =>
+    refine nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun _ =>
       pureS (fun h => armsBody rfl rfl h.2)
     rintro ⟨⟨tag, xs, e⟩, hm⟩ _
     refine nextS needS fun _ => nextS needS fun _ => bindS openS fun ob => fillGenS ih ?_ ?_ fun _ =>
@@ -867,7 +867,7 @@ private theorem mergeS {b : BlockId} {code : List Stmt × Edge} {base : Cfg} {lo
         let rs ← v.tys.mapM (fresh "r")
         let hs ← v.hide.mapM (fresh "h")
         let co : Cfg := {base with ctl := .ret (rs.map Atom.var), held := mergeHeld v (v.uses ++ rs ++ hs),
-                                   gam := forget base.gam (base.live.filter (!v.uses.contains ·)), loans}
+                                   gam := forget base.gam (base.live.filter (!v.uses.contains ·)), runCtx := none, loans}
         setBlock b (← typed (rs ++ hs)) v.uses (← gen cx co)
         record b co
       return code) r.body := by
@@ -902,9 +902,10 @@ private def plan (r : Range) (p : Label × List VarId × List (Nat × VarId) × 
   r.reserved p.2.2.2.block ∧ ∀ y ∈ p.2.1, r.newVar y
 
 private theorem joinScope {plans : List (Label × List VarId × List (Nat × VarId) × JInfo)}
-    {b : BlockId} {live : List Atom} {ctl : SCtl} {gam : Array (Option Atom)} {held : List (Nat × VarId)} {loans : Loans}
+    {b : BlockId} {live : List Atom} {ctl : SCtl} {gam : Array (Option Atom)} {held : List (Nat × VarId)}
+    {runCtx : Option VarId} {loans : Loans}
     (hc : r.scope c) (hb : r.reserved b) (hp : ∀ p ∈ plans, r.plan p) :
-    r.scope {c with ctl, gam, held, joins := c.joins ++ plans.map (·.2.2.2), sk := [.out b live], loans} := by
+    r.scope {c with ctl, gam, held, joins := c.joins ++ plans.map (·.2.2.2), sk := [.out b live], runCtx, loans} := by
   refine ⟨hc.1, ?_, ?_⟩
   · intro j hj
     rcases List.mem_append.mp hj with h | h

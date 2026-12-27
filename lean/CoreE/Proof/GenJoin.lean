@@ -95,7 +95,7 @@ private def bodyCfg (c : Cfg) (l : Loans) (x : Expr) (rs : List Raw) (b : BlockI
 
 private def mergeCfg (base : Cfg) (m : Loans) (r : OutRec) (xs hs : List VarId) : Cfg :=
   { base with ctl := .ret (xs.map Atom.var), held := mergeHeld r (r.uses ++ xs ++ hs),
-              gam := forget base.gam (base.live.filter (!r.uses.contains ·)), loans := m }
+              gam := forget base.gam (base.live.filter (!r.uses.contains ·)), runCtx := none, loans := m }
 
 private def merge (cx : LCx) (base : Cfg) (m : Loans) (b : BlockId) (body : Code) : GenM Code := do
   match ((← get).outs[b.toNat]?).join with

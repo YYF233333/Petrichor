@@ -22,7 +22,8 @@ def entry (cls : DeclId) (c : Callee) (names : List String) (code : Locals → M
   let xs ← names.mapM fresh
   let params := ctx :: self.toList ++ xs
   unless k.inputs.size == params.length do stop s!"{k.name} takes another number of values"
-  let body ← code { cls, ctx, self, vars := xs.zipIdx.map fun (x, i) => (i, .var x) }
+  let body ← withReader ({ · with ctxs := k.ctxs })
+    (code { cls, ctx, self, vars := xs.zipIdx.map fun (x, i) => (i, .var x) })
   let s ← get
   return { name := k.name, params := params.zip k.inputs.toList, outputs := k.outputs.toList, body
            vars := s.vars, labels := s.labels }

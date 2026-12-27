@@ -64,12 +64,31 @@ def internalRejects : IO (Nat × Nat) := do
   let .ok calls := Invoke.expand wire | throw (IO.userError "function.k has no call signature")
   let altered := { calls with requests := calls.requests.map fun r =>
     if r.name == Invoke.name then { r with pres := r.pres.take 1 } else r }
+  let mixedPath := fixtureDir / "check" / "accept" / "function_mixed.k"
+  let .ok wireMixed := parse (← IO.FS.readFile mixedPath) | throw (IO.userError "function_mixed.k does not parse")
+  let .ok callsMixed := Invoke.expand wireMixed | throw (IO.userError "function_mixed.k has no call signature")
+  let alteredMixed := { callsMixed with requests := callsMixed.requests.map fun r =>
+    if r.name == Invoke.runName then { r with pres := r.pres.take 1 } else r }
+  let mixedEntry := wireMixed.entries[0]!
+  let swappedMixed := { wireMixed with entries := wireMixed.entries.set! 0 { mixedEntry with
+    blocks := mixedEntry.blocks.set! 0 { mixedEntry.blocks[0]! with
+      edge := match mixedEntry.blocks[0]!.edge with
+        | .case a arms => .case a (arms.map fun arm =>
+            if arm.tag == ExecCtx.run.tag then { arm with target := { block := 1, args := #[] } } else arm)
+        | other => other } } }
+  let syncStopMixed := { wireMixed with entries := wireMixed.entries.set! 0 { mixedEntry with
+    blocks := mixedEntry.blocks.map fun blk =>
+      if blk.name == "halted" then { blk with contract := { blk.contract with facts := #[] } } else blk } }
   let results := [
     ← expect "function call" ((Invoke.deliver calls).toOption == some wire) "same after delivery",
     ← expect "call without its depth check" (Invoke.deliver altered).toOption.isNone "refused at delivery",
+    ← expect "mixed function call" ((Invoke.deliver callsMixed).toOption == some wireMixed) "same after delivery",
+    ← expect "mixed run call without its depth check" (Invoke.deliver alteredMixed).toOption.isNone "refused at delivery",
     ← expectReject "missing closure body" "no-entry" { wire with entries := #[] },
     ← expectReject "function called outside sync" "call-value" { wire with
       contracts := wire.contracts.map fun c => { c with ctxs := [.sync, .run] } },
+    ← expectReject "mixed call without stop reachable from run" "call-value" swappedMixed,
+    ← expectReject "mixed call end stop without isRun" "sync" syncStopMixed,
     -- An unreachable block of `sum` jumps to a block index past the end.
     ← expectReject "no-block" "no-block" { p with entries := p.entries.set! 0 { e with blocks := e.blocks.push bad } },
     ← expectReject "context with an owned task" "ctx" wrongCtx,
