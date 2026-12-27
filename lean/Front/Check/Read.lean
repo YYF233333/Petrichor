@@ -163,9 +163,11 @@ def scriptFunction (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (
 with the value tells nothing (§2.7.2 point 4). -/
 def placed (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (List View) := do
   let (s, _) ← scriptFunction d e (args ++ (List.range e.typeParams.length).map fun i => (Infer.opened n i).unnamed)
-  let (told, waits) := match (← look (.goal n)).map (·.ty.peel.2) with
-    | some f@(.func _ req opt tail r) => (Infer.ofFunction n s.sig (req ++ opt) tail r, !Infer.settled f)
-    | _ => ([], false)
+  let goal := (← look (.goal n)).map (·.ty.peel.2)
+  let told := match goal with
+    | some (.func _ req opt tail r) => Infer.ofFunction n s.sig (req ++ opt) tail r
+    | _ => []
+  let waits := goal.any fun f => (f matches .func ..) && !Infer.settled f
   return args ++ (← Infer.decided c.where_ n d e.typeParams (args.map TyN.ty) [] told waits).map Ty.unnamed
 
 def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St Found := do
