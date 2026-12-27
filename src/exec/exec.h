@@ -61,6 +61,8 @@ struct Raised {
 	std::shared_ptr<const Image> image; // Keeps the place, also once the run is no longer in that code.
 	const Place *place = nullptr;
 	std::string message;
+	uint64_t order = 0;
+	bool reported = false;
 };
 
 // A successful read writes just the content. The return value says whether
@@ -360,6 +362,7 @@ public:
 	~Task();
 
 	Outcome start(Thread &p_thread);
+	Slot forward(Slot p_fault, const Raised &p_at);
 	// When the deep arm is taken the caller still owns the answer.
 	Outcome resume(Thread &p_thread, const Slot *p_value, bool *r_received = nullptr);
 	Outcome stop(Thread &p_thread, Slot p_reason);
