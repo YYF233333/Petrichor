@@ -363,7 +363,7 @@ def check_prims(target, source, env):
         file.write(summary + "\n")
     return None
 
-prims_symbols = env.Command(str(prims_object[0]) + ".symbols.txt", prims_object + [ops_gen_dir + "prims.gen.h"], Action(check_prims, "Checking $SOURCE for Lean's runtime"))
+prims_symbols = env.Command(str(prims_object[0]) + ".symbols.txt", prims_object + [ops_gen_dir + "prims.gen.h", File("src/ops/prims_c.py")], Action(check_prims, "Checking $SOURCE for Lean's runtime"))
 ops_env = core_env.Clone()
 ops_env.Append(CPPPATH=[build_dir + "/gen"])
 ops_library = ops_env.StaticLibrary(build_dir + "/petrichor_ops" + shared_suffix + ops_env["LIBSUFFIX"], [build_dir + "/src/ops/ops.cpp", ops_source, prims_object])
@@ -379,7 +379,7 @@ import format_gen
 
 exec_gen_dir = build_dir + "/gen/exec/"
 lean_gen = ["build/gen/lean/KArtifact/" + f for f in ("Codec.lean", "Main.lean", "format.txt")]
-admission = list(dict.fromkeys(f for root in (format_gen.DEFAULTS[1], "lean/CoreK/Parts.lean") for f in format_gen.lean_files(root)))
+_, admission = format_gen.admission_files(format_gen.DEFAULTS[1])
 env.Command(
     [exec_gen_dir + "kformat.gen.h", exec_gen_dir + "kformat.gen.cpp"] + lean_gen,
     [File("src/exec/format_gen.py"), File("src/lean_source.py")] + [File(f) for f in admission],

@@ -48,14 +48,12 @@ def enumRef : Codec EnumRef :=
   sum [⟨declId, .script⟩, ⟨(option word).pair word, fun (o, n) => .engine o n⟩]
     (fun | .script d => ⟨0, d⟩ | .engine o n => ⟨1, (o, n)⟩) (by intro a; cases a <;> rfl) (by decide)
 
-def builtins : List Builtin :=
-  [.bool, .int, .float, .string, .stringName, .nodePath, .rid, .vector2, .vector2i, .vector3, .vector3i, .vector4,
-   .vector4i, .rect2, .rect2i, .transform2D, .transform3D, .plane, .quaternion, .aabb, .basis, .projection, .color,
-   .bareArray, .bareDict, .bareCallable, .bareSignal, .packedByteArray, .packedInt32Array, .packedInt64Array,
-   .packedFloat32Array, .packedFloat64Array, .packedStringArray, .packedVector2Array, .packedVector3Array,
-   .packedVector4Array, .packedColorArray]
-
-def builtin : Codec Builtin := enum builtins (by intro b; cases b <;> decide) (by decide)
+def builtin : Codec Builtin :=
+  enum [.bool, .int, .float, .string, .stringName, .nodePath, .rid, .vector2, .vector2i, .vector3, .vector3i, .vector4,
+        .vector4i, .rect2, .rect2i, .transform2D, .transform3D, .plane, .quaternion, .aabb, .basis, .projection, .color,
+        .bareArray, .bareDict, .bareCallable, .bareSignal, .packedByteArray, .packedInt32Array, .packedInt64Array,
+        .packedFloat32Array, .packedFloat64Array, .packedStringArray, .packedVector2Array, .packedVector3Array,
+        .packedVector4Array, .packedColorArray] (by intro b; cases b <;> decide) (by decide)
 
 /-! A type has types in it, so its reader is given a bound: how many types may
 stand in one another. The bytes that are left are one, since each type begins

@@ -24,6 +24,11 @@ def rules : CommandElabM (Array (String × String)) := do
 def constantsOf (env : Environment) : Array (Name × ConstantInfo) :=
   env.constants.fold (init := #[]) fun found n info => found.push (n, info)
 
+private def moduleRoot (env : Environment) (n : Name) : Name :=
+  match env.getModuleIdxFor? n with
+  | some i => env.header.moduleNames[i.toNat]!.getRoot
+  | none => env.mainModule.getRoot
+
 def reasonNames : Reason → Array Name
   | .follows ts _ => ts
   | _ => #[]
@@ -40,8 +45,7 @@ def determined : MetaM (Array Shown × Array (Name × List Name)) := do
   let mut shown := #[]
   let mut choices := #[]
   for (n, info) in constantsOf env do
-    let some i := env.getModuleIdxFor? n | continue
-    unless env.header.moduleNames[i.toNat]!.getRoot == `Basis && !(`Basis.Refuses).isPrefixOf n && !n.isInternal do continue
+    unless moduleRoot env n == `Basis && !(`Basis.Refuses).isPrefixOf n && !n.isInternal do continue
     let isChoice (c : Name) : MetaM Bool := do
       let some info := env.find? c | return false
       return info.type.getForallBody.getAppFn.isConstOf ``Choice
@@ -50,7 +54,7 @@ def determined : MetaM (Array Shown × Array (Name × List Name)) := do
       if result.isAppOfArity ``Determined 4 then
         let args := result.getAppArgs
         let names ← args[2]!.getUsedConstants.filterM fun c => isChoice c
-        let rule := (args[3]!.getUsedConstants.filter (env.getModuleIdxFor? · |>.any fun i => env.header.moduleNames[i.toNat]!.getRoot != `Init))[0]?
+        let rule := args[3]!.getUsedConstants.find? (fun c => moduleRoot env c != `Init)
         shown := shown.push ⟨n, args[3]!.getAppFn.constName?.getD (rule.getD .anonymous), names⟩
     else if ← isChoice n then
       let some value := info.value? | continue
@@ -114,11 +118,9 @@ elab "#audit " parts:str* : command => do
     unless known.contains c.address do wrong := wrong.push m!"the spec has no {c.address}"
     if c.claims.isEmpty then wrong := wrong.push m!"{c.address} has no claims"
   -- Axioms, in every module here and in those of the relations.
-  let mine (m : Name) := m.getRoot == `Basis || m.getRoot == `Types || m.getRoot == `SpecAudit
   for (n, info) in constantsOf env do
     if info matches .axiomInfo _ then
-      if let some i := env.getModuleIdxFor? n then
-        if mine env.header.moduleNames[i.toNat]! then wrong := wrong.push m!"{n} is an axiom"
+      if [`Basis, `Types, `SpecAudit].contains (moduleRoot env n) then wrong := wrong.push m!"{n} is an axiom"
   let theorems := (all.flatMap (·.claims.flatMap (reasonNames ·.reason))).toList.eraseDups
   let registered := premises.getState env
   liftTermElabM do

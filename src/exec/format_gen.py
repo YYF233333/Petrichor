@@ -916,24 +916,30 @@ def lean_files(path, roots=("lean",)):
     return order
 
 
+def admission_files(check):
+    lean = os.path.dirname(os.path.dirname(os.path.abspath(check)))
+    whole = lean_files(check, [lean])
+    parts = lean_files(os.path.join(lean, "CoreK", "Parts.lean"), [lean])
+    return whole, list(dict.fromkeys(whole + parts))
+
+
 def generate(syntax, check, out_h, out_cpp, lean_dir):
     fmt = Format(read_types(syntax))
     format_id = fnv64(fmt.text().encode())
-    lean = os.path.dirname(os.path.dirname(os.path.abspath(check)))
 
-    def fingerprint(*modules):
+    def fingerprint(paths):
         text = b""
-        for path in dict.fromkeys(p for m in modules for p in lean_files(m, [lean])):
+        for path in paths:
             with open(path, "rb") as file:
                 text += file.read().replace(b"\r\n", b"\n")
         return fnv64(text)
 
-    checker_id = fingerprint(check)
-    parts_id = fingerprint(check, os.path.join(lean, "CoreK", "Parts.lean"))
+    whole, parts = admission_files(check)
+    checker_id = fingerprint(whole)
+    parts_id = fingerprint(parts)
     os.makedirs(os.path.join(lean_dir, "KArtifact"), exist_ok=True)
     codec = os.path.join(lean_dir, "KArtifact", "Codec.lean")
-    # The files that decide the format; lean/lakefile.toml has them as inputs too.
-    sources = [os.path.relpath(p, REPO).replace(os.sep, "/") for p in lean_files(syntax, [os.path.join(REPO, "lean")])] + ["src/lean_source.py"]
+    sources = [os.path.relpath(p, REPO).replace(os.sep, "/") for p in parts] + ["src/lean_source.py"]
     check = fresh.lean_check(REPO, "src/exec/format_gen.py", sources, os.path.abspath(codec))
     outputs = {
         out_h: cxx_header(fmt, format_id, checker_id, parts_id),

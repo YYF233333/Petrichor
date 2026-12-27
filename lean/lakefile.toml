@@ -167,19 +167,17 @@ name = "Vectors"
 srcDir = "../build/gen/ops"
 moreLeanArgs = ["-j4"]
 
-# The artifact form of Core-K programs, which src/exec/format_gen.py writes
-# into the build tree from CoreK/Syntax.lean, with the C++ decoder: SConstruct
-# generates it, builds it and encodes the test programs with k-artifact. The
-# files that decide the form are inputs, so that Lake builds the module again
-# when one of them changes; it then says that the script has to run.
-[[input_file]]
-name = "corek_syntax"
-path = "CoreK/Syntax.lean"
+# The admission IDs in the generated codec depend on the sources of both checkers.
+[[input_dir]]
+name = "admission_core"
+path = "CoreK"
+filter.fileName = ["Check.lean", "Invoke.lean", "Loc.lean", "Parts.lean", "Prims.lean", "Syntax.lean", "Text.lean", "Value.lean"]
 text = true
 
-[[input_file]]
-name = "corek_loc"
-path = "CoreK/Loc.lean"
+[[input_dir]]
+name = "admission_ops"
+path = "Ops"
+filter.fileName = ["Prims.lean", "Table.lean"]
 text = true
 
 [[input_file]]
@@ -196,7 +194,7 @@ text = true
 name = "KArtifact"
 roots = ["KArtifact.Codec"]
 srcDir = "../build/gen/lean"
-needs = ["corek_syntax", "corek_loc", "format_gen_py", "lean_source_py"]
+needs = ["admission_core", "admission_ops", "format_gen_py", "lean_source_py"]
 moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_exe]]

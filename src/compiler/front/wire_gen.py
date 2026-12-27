@@ -185,8 +185,11 @@ def check_codecs(types, paths=CODECS):
             if kind == "structure":
                 order = re.findall(r"\b[a-z]\.([a-zA-Z]\w*)", body)
                 wanted = [f for f, _ in own]
-            elif "enum [" in body:
-                order = re.findall(r"\.(\w+)", body[body.index("enum [") : body.index("]")])
+            elif re.match(r"\s*enum\b", body):
+                tags = re.match(r"\s*enum\s*\[([^\]]*)\]", body)
+                if not tags:
+                    fail(f"{path.name}: list the constructors of {type_} in the enum codec so their order can be checked")
+                order = re.findall(r"\.(\w+)", tags[1])
                 wanted = [c for c, _ in own]
             elif "sum" in body:
                 rows = body[body.index("[") : body.index("(fun\n") if "(fun\n" in body else body.index("(fun |")]

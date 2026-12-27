@@ -15,7 +15,7 @@ import lean_source  # noqa: E402
 # The libraries that have rules or checks of them.
 OWN = "Types", "Grammar", "Meaning", "SpecAudit", "Basis"
 
-# What stands at the left edge and still belongs to what is above it.
+# What continues the previous command at the same indentation.
 GOES_ON = re.compile(r"\||[)\]}⟩]|(?:where|termination_by|decreasing_by|deriving(?! instance)|with|by|else|then|in)\b")
 HEAD = re.compile(rf"{lean_source.MODIFIERS}(#?\w+)\s*({lean_source.NAME})?")
 # Commands that say where others stand, and hold no rule and no check.
@@ -23,7 +23,7 @@ FRAME = {"module", "prelude", "import", "section", "end", "namespace", "open", "
 
 
 class Command:
-    """A declaration or another command: from one that begins at the left edge to the next."""
+    """A declaration or another command, including its attributes and modifiers."""
 
     def __init__(self, path, line, text, bare):
         self.path, self.line, self.text, self.bare = path, line, text, bare
@@ -52,7 +52,14 @@ class Lean:
     def commands(self, path):
         text = self.paths[path].read_text(encoding="utf-8")
         bare = lean_source.plain(text)
-        edges = [m.start() for m in re.finditer(r"^(?=[^\s\0])", bare, re.M) if not GOES_ON.match(bare, m.start())]
+        edges, margin = [], 0
+        for indent in re.finditer(r"^[ \t]*(?=[^\s\0])", bare, re.M):
+            at = indent.end()
+            if (margin is not None and len(indent[0]) > margin) or GOES_ON.match(bare, at):
+                continue
+            edges.append(at)
+            head = HEAD.match(bare, at)
+            margin = None if head and head[1] in ("namespace", "section") else len(indent[0])
         # Attributes and modifiers on lines of their own begin the command below them.
         edges = [e for before, e in zip([None, *edges], edges) if before is None or not re.fullmatch(lean_source.MODIFIERS, bare[before:e])]
         return [Command(path, text.count("\n", 0, start) + 1, text[start:end], bare[start:end]) for start, end in zip(edges, [*edges[1:], len(text)])]

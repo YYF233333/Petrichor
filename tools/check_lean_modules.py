@@ -9,10 +9,11 @@ Usage: python tools/check_lean_modules.py [repository]
 """
 from collections import deque
 import pathlib
-import re
 import sys
+import tomllib
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src/exec"))
+import format_gen  # noqa: E402
 import lean_source  # noqa: E402
 
 PROGRAM = "root of a program that another build makes"
@@ -28,23 +29,27 @@ def modules(folder, lean):
             if ".lake" not in p.parts}
 
 
-def roots(lean):
+def roots(lean, config):
     """The modules that the default targets name."""
-    toml = (lean / "lakefile.toml").read_text(encoding="utf-8")
-    listed = lambda key, text: re.findall(
-        r'"([^"]+)"', (re.search(key + r"\s*=\s*\[(.*?)\]", text, re.S) or [""] * 2)[1])
-    one = lambda key, text: (re.search(key + r'\s*=\s*"([^"]+)"', text) or [None] * 2)[1]
-    targets, found = listed("defaultTargets", toml), []
-    for block in re.split(r"\n(?=\[\[)", toml):
-        if one("name", block) not in targets:
+    found = []
+    for block in config["lean_lib"] + config["lean_exe"]:
+        if block["name"] not in config["defaultTargets"]:
             continue
-        named = listed("globs", block) or listed("roots", block) or [one("root", block) or one("name", block)]
+        named = block.get("globs") or block.get("roots") or [block.get("root", block["name"])]
         for m in named:
             base = lean / m[:-2].replace(".", "/")
             if m.endswith(".*") and base.with_suffix(".lean").exists():
                 found.append(m[:-2])
             found += modules(base, lean) if m.endswith((".*", ".+")) else [m]
     return found
+
+
+def admission_errors(lean, config):
+    needs = next(lib["needs"] for lib in config["lean_lib"] if lib["name"] == "KArtifact")
+    declared = {lean / d["path"] / f for d in config["input_dir"] if d["name"] in needs for f in d["filter"]["fileName"]}
+    _, inputs = format_gen.admission_files(lean / "CoreK/Invoke.lean")
+    for path in sorted(set(map(pathlib.Path, inputs)) - declared):
+        yield f"lean/lakefile.toml: KArtifact needs {path.relative_to(lean)} for its admission IDs"
 
 
 def boundary_errors(imports):
@@ -74,15 +79,16 @@ def boundary_errors(imports):
 
 
 def main(repository):
-    lean = pathlib.Path(repository) / "lean"
-    disk, imports, todo = modules(lean, lean), {}, roots(lean)
+    lean = pathlib.Path(repository).resolve() / "lean"
+    config = tomllib.loads((lean / "lakefile.toml").read_text(encoding="utf-8"))
+    disk, imports, todo = modules(lean, lean), {}, roots(lean, config)
     while todo:
         m = todo.pop()
         if m in disk and m not in imports:
             imports[m] = lean_source.imports(lean / (m.replace(".", "/") + ".lean"))
             todo.extend(imports[m])
     seen = imports.keys()
-    errors = list(boundary_errors(imports))
+    errors = [*boundary_errors(imports), *admission_errors(lean, config)]
     for error in errors:
         print(error)
     lost = sorted(disk - seen - EXCEPT.keys())
