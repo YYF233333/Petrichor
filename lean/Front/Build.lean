@@ -1,6 +1,7 @@
 module
 
 public import Front.Verify.Dispatch
+public import Front.Build.Generic
 public import Front.Build.Emit
 public import Front.Build.Link
 public import Front.Build.Output
@@ -23,7 +24,7 @@ def maker (p : Analysis) (library : CoreK.Program) (tasks : Bool) (c : Check.Pro
     let file : Emit.M (Array CoreE.EEntry) := do
       let entries ← Emit.file
       -- By these rows it is known to be out of date once one of the classes has changed.
-      for d in c.uses do discard <| Emit.scriptClass Emit.deep d
+      for d in c.uses do discard <| Emit.scriptClass deep d
       return entries
     let (entries, s) ← (file.run { checked := c, library, tasks, externals := p.externals }).run { sigma }
     return { sigma := s.sigma, entries, owners := s.owners, lines := s.lines }
