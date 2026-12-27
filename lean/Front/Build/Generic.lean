@@ -155,7 +155,9 @@ def exp : Exp → Option Exp
   | .read at_ x t => return .read at_ (← cell x) (Ty.subst σ t)
   | .function at_ none owner f => some (.function at_ none (ownerOf cs σ owner f) (use cs σ f))
   | .function at_ (some on) owner f => return .function at_ (some (← recv on)) (ownerOf cs σ owner f) (use cs σ f)
-  | .signal at_ on owner x t => return .signal at_ (← recv on) owner x (Ty.subst σ t)
+  | .signal at_ on owner x t args =>
+    let (owner, args) := part cs owner (tys σ args)
+    return .signal at_ (← recv on) owner x (Ty.subst σ t) args
   -- The check admits none in generic code yet.
   | .closure at_ h es => if σ.isEmpty then return .closure at_ h (← exps es) else none
   | .op at_ o es => return .op at_ (← op σ o) (← exps es)
@@ -295,8 +297,8 @@ private def needsOfUse (f : FuncUse) : List Need :=
   let own := if f.typeArgs.length > n then [(f.decl, f.typeArgs)] else []
   owner ++ own ++ classesInAll (f.sig.ret :: f.sig.params ++ f.typeArgs)
 
-private def needsOfField (f : ScriptField) : List Need :=
-  if f.ownerArgs.isEmpty then [] else (f.owner, f.ownerArgs) :: classesInAll f.ownerArgs
+private def needsOfOwner (owner : DeclId) (args : List Ty) : List Need :=
+  if args.isEmpty then [] else (owner, args) :: classesInAll args
 
 mutual
 
@@ -305,7 +307,7 @@ private def needsOf : Exp → List Need
   | .read _ x t => needsOfCell x ++ classesIn t
   | .function _ none _ f => needsOfUse cs f
   | .function _ (some on) _ f => needsOfUse cs f ++ needsOfRecv on
-  | .signal _ on _ _ t => needsOfRecv on ++ classesIn t
+  | .signal _ on owner _ t args => needsOfOwner owner args ++ needsOfRecv on ++ classesIn t
   | .closure _ h es => classesIn h.type.ty ++ needsOfAll es
   | .op _ o es => classesIn o.gives ++ needsOfAll es
   | .call _ to es => needsOfTarget to ++ needsOfAll es
@@ -324,9 +326,9 @@ private def needsOfTarget : Target → List Need
   | .initial _ t => classesIn t
 
 private def needsOfCell : Cell → List Need
-  | .of on (.member f) => needsOfField f ++ needsOfRecv on
+  | .of on (.member f) => needsOfOwner f.owner f.ownerArgs ++ needsOfRecv on
   | .of on _ => needsOfRecv on
-  | .static f => needsOfField f
+  | .static f => needsOfOwner f.owner f.ownerArgs
   | .autoload _ | .singleton _ => []
 
 private def needsOfAll : List Exp → List Need
@@ -648,7 +650,6 @@ def expanded (x : Externals) (ready : List Checked) : Expanded :=
     -- The order of the uses is no part of an artifact.
     let text (p : Placed) : String := (Sym.of p.name .self).text
     let placed := placed.mergeSort fun a b => decide (text a ≤ text b)
-    -- The numbers go down from the last one, so no declaration of the source has them.
     let parts : List ((DeclId × List Ty) × DeclId) := (placed.flatMap fun p =>
       (p.whole.decl :: ((p.whole.members ++ p.whole.statics).map (·.decl) ++ p.whole.funcs.map (·.decl))).map (·, p.args)).zipIdx.map
         fun (part, i) => (part, { part.1 with path := 0xFFFFFFFF - UInt32.ofNat i })

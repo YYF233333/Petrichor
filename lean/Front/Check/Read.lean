@@ -102,7 +102,7 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UI
     let .value (.int k) ← .item (.const d) | .stop (.item (.const d))
     return some { type, source := .constant (.enum_ (.script p) k) }
   | .signal =>
-    if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
+    if o.kind != .cls && !args.isEmpty then Check.unwritten "calls" (c.at_ n)
     let ts ← params d e.params 0
     let open_ := e.annotations.contains (← .fact (.name "reflect"))
     return some { type := .signal (← names e.params) ts
@@ -160,10 +160,10 @@ def scriptFunction (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (
 
 def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St Found := do
   if e.async then Check.unwritten "tasks" (c.at_ n)
-  if !args.isEmpty || !e.typeParams.isEmpty then Check.unwritten "calls" (c.at_ n)
-  let (s, fn) ← scriptFunction d e args
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
+  if !e.typeParams.isEmpty || (o.kind != .cls && !args.isEmpty) then Check.unwritten "calls" (c.at_ n)
+  let (s, fn) ← scriptFunction d e args
   if e.static then
     -- A later call through the value cannot initialize the declaring class (§5.2.1).
     if !(o.kind matches .struct_) then if !(← around c.site.decl).contains p then Check.unwritten "classes" (c.at_ n)
@@ -234,8 +234,8 @@ def table (t : Thing) (next : List Link) : Judge St (Option Found) := do
   return some { type := .dict (.builtin .string) type, trace := { const := true } }
 
 /-- What `t` is as a value though it has none of its own: a function, or an enum. In front of
-arguments it is what the call goes to. -/
-def asValue (c : Cx) (n : UInt32) (t : Thing) (next : List Link) : Judge St (Option Found) := do
+arguments it is what the call goes to. `on` is the node before the dot. -/
+def asValue (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (next : List Link) : Judge St (Option Found) := do
   match next with
   | .call .. :: _ | .typeArgs .. :: _ => return none
   | _ => match t with
@@ -243,6 +243,7 @@ def asValue (c : Cx) (n : UInt32) (t : Thing) (next : List Link) : Judge St (Opt
       | some e =>
         -- Brackets behind a generic function have its type arguments, and are no subscript of a value.
         if e.kind != .func || (next matches .subscript .. :: _) && !e.typeParams.isEmpty then return none
+        if ← omits on then Check.unwritten "calls" (c.at_ n)
         some <$> function c n d e args
       | none => return none
     | .host (.cls (.engine _)) _ (.method f) =>
@@ -283,7 +284,7 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (next : List Link) : Step :=
     let t ← look (.thing n)
     match ← valueOf c n t on with
     | some f => return some f
-    | none => match ← asValue c n t next with
+    | none => match ← asValue c n t on next with
       | some f => return some (if f.source matches .runtime then { f with source := .itself } else f)
       | none => if next.isEmpty then nomatch ← noValue c n t else return none
 
