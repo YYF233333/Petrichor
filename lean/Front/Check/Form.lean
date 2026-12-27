@@ -98,4 +98,52 @@ end
 def Form.if_ {Γ : List Ty} {t : Ty} (e : Form Γ (.builtin .bool)) (a b : Form (Γ ++ []) t) : Form Γ t :=
   .case e .bool (.cons b (.cons a .nil))
 
+/-- The layer of `x` stays: `None` is `None`, and `e` is made of the value inside. -/
+def Form.under {Γ : List Ty} {s t : Ty} (x : Form Γ (.option s)) (e : Form (Γ ++ [s]) t) : Form Γ (.option t) :=
+  .case x .option (.cons (.row makeNone .nil) (.cons (.row makeSome (.cons e .nil)) .nil))
+
+/-- The host receives a function as a Callable of its declared signature (§6.3.3). -/
+def callable (s : Ty) : Option (Row [s] (.builtin .bareCallable)) := if s matches .func .. then some ⟨`func.to_callable⟩ else none
+
+/-! ## An open type as a `Variant` (§3.1.1 points 3 and 5)
+
+The check chooses the operation by the constraints of the type parameter. Which steps it takes hangs on the type put in: a function
+is a Callable first, a `Variant` stays what it is, and a type that is nullable brings a layer of `Option`. `Row.settled` writes
+them out once that type is known. -/
+
+/-- An `X` or `X?` in a nullable `Variant` that has room for one layer more. If the type put in for `X` is nullable, all its layers
+stay, and else a new one goes around. No program has this row. -/
+def nativeOption (s t : Ty) (_ : t.peel.2 = .variant) (_ : s.peel.1 = t.peel.1) : Row [s] (.option t) := ⟨`native.option⟩
+
+/-- `x` as a `Variant`. -/
+def Form.boxed {Γ : List Ty} : {s : Ty} → Form Γ s → Form Γ .variant
+  | .variant, x => x
+  | .option s, x => match callable s with
+    | some r => box (x.under (.row r (.cons (.arg Γ.length (by simp)) .nil)))
+    | none => box x
+  | s, x => match callable s with
+    | some r => box (.row r (.cons x .nil))
+    | none => box x
+where
+  box {s : Ty} (x : Form Γ s) : Form Γ .variant := .row ⟨`variant.of⟩ (.cons x .nil)
+
+/-- `x` as a `t`: all its layers stay, and those that `t` has beyond them go around. None while the type inside is open. -/
+def Form.layered : {Γ : List Ty} → {s : Ty} → Form Γ s → (t : Ty) → Option (Form Γ t)
+  | _, .param _, _, .variant | _, .option _, _, .variant => none
+  | _, _, x, .variant => some x.boxed
+  | Γ, s, x, .option t =>
+    if s.peel.1 ≤ t.peel.1 then (x.layered t).map fun e => .row makeSome (.cons e .nil)
+    else match s, x with
+      | .option s, x => ((Form.arg Γ.length (by simp) : Form (Γ ++ [s]) s).layered t).map x.under
+      | _, _ => none
+  | _, _, _, _ => none
+
+/-- The row `r` on `es`, where types have been put in for type parameters. -/
+def Row.settled {Γ ps : List Ty} {t : Ty} (r : Row ps t) (es : Forms Γ ps) : Form Γ t :=
+  let known : Option (Form Γ t) := match ps, t, r, es with
+    | [_], .variant, r, .cons x .nil => if r.name == `variant.of then some x.boxed else none
+    | [_], .option t, r, .cons x .nil => if r.name == `native.option then x.layered (.option t) else none
+    | _, _, _, _ => none
+  known.getD (.row r es)
+
 end Check
