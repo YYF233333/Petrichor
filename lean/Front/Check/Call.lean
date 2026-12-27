@@ -291,7 +291,8 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     | none =>
       if let some w := wrapOf x then
         if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
-        return { target := .wrap w, params := [.void], least := 1, result := .void, waits := true }
+        let inner := (← look (.goal n)).bind (wrapped w)
+        return { target := .wrap w, params := [inner.getD .void], least := 1, result := .void, waits := true }
       if x = Front.Word.preload then ofEntries c n spot (← Engine.preload c args).toList none given
       else ofEntries c n spot (Builtin.called x given (← Engine.aroundCalled c x args)) none given (x = Front.Word.len)
   | .host _ _ (.method _) => missing c n "engine"
@@ -299,6 +300,12 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
 where
   wrapOf (x : NameId) : Option Wrap :=
     if x = Front.Word.Some then some .some else if x = Front.Word.Ok then some .ok else if x = Front.Word.Err then some .err else none
+  /-- What `e` is for in `Some(e)`, `Ok(e)` or `Err(e)`, where a `t` is wanted (§3.2.1). -/
+  wrapped : Wrap → (t : View) → Option View
+    | .some, .option t => some t
+    | .some, _ => none
+    | .ok, t => match t.peel.2 with | .result a _ => some a | _ => none
+    | .err, t => match t.peel.2 with | .result _ b => some b | _ => none
   /-- A function that the type `t` has by itself. -/
   ofType (t : Front.Named) (x : NameId) : Judge St Callee := do
     if x = Front.Word.try_from then
