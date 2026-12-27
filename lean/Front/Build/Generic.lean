@@ -211,7 +211,7 @@ def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
       (classAt cs c [] c.name).getD c
     let made : List Class := placed.filterMap fun p => do classAt cs (withStructs (← cs.find? p.decl) p.args) p.args p.name
     let kept := cs.all.values.filter fun c => c.typeParams.isEmpty || c.outer.isNone
-    let classes : Classes := { Classes.of (kept.map closed ++ made) with instances, atArgs }
+    let classes : Classes := { Classes.of (kept.map closed ++ made) with defaults := cs.defaults, instances, atArgs }
     let scripts := ready.map fun c =>
       let own := made.filter (·.decl.file == c.cls.decl.file)
       let bodies := (c.bodies.filter fun b => outerCount cs b.id.owner == 0).map (body classes [])

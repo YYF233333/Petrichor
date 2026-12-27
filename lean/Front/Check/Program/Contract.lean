@@ -550,6 +550,9 @@ structure Classes where
   values : Std.HashMap DeclId (DeclId × DataType) := {}
   /-- Exact references to checked declarations, indexed together with their owners. -/
   items : Std.HashMap DeclId (DeclId × ClassItem) := {}
+  /-- Whether a variable of each struct or enum has a value without one that is written (§2.2.3), as the check has found it. That
+  is the same for all type arguments, and those of the prelude are here too. -/
+  defaults : Std.HashMap DeclId Bool := {}
   /-- Of each generic function that the project uses. The check of a body needs none of them, so they are listed only before
   emission. -/
   instances : Std.HashMap DeclId (List Instance) := {}
@@ -636,16 +639,12 @@ def variable? (c : Class) (name : String) : Option (Class × Member) :=
 def demands (c : Class) : List (Class × Asked) := (cs.ifaces c).flatMap fun k => k.asks.map (k, ·)
 
 /-- Whether a variable of the type `t` has a value without one that is written (§2.2.3). None while `t` is open, and for a
-declaration that is not listed. -/
-def hasDefault? : (t : Ty) → Option Bool
+declaration of which that is not known. -/
+private def hasDefault? : (t : Ty) → Option Bool
   | .param _ => none
-  | .variant | .builtin _ | .option _ | .array _ | .dict .. | .enum_ (.engine ..) _ => some true
-  | .enum_ (.script d) _ => match cs.enums.get? d with
-    | some (_, e) => some (e.cases.any (·.2 == 0))
-    -- With fields it has none.
-    | none => (cs.values.get? d).map fun _ => false
-  | .struct_ d args => (cs.values.get? ((cs.at_? d args).getD d)).map fun (_, v) => v.fields.all (·.written)
-  | _ => some false
+  | .struct_ d _ | .enum_ (.script d) _ => cs.defaults.get? d
+  -- No declaration has a say in it.
+  | t => some (Check.Builtin.fresh t).isSome
 
 /-- The default of a known type, or that it has none. None where the compiler has no code for it. -/
 def default? (t : Ty) : Option (Check.Form [] (.option t)) := do
