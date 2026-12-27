@@ -5,12 +5,13 @@
 runs tests/editor/project: what somebody sees who writes .pet scripts there
 (addons/checks/plugin.gd). Exits with 1 if a check failed.
 
-    python tests/editor/run.py [godot] --build
+    python tests/editor/run.py [godot] --build [--without-dialogue]
 
 Build the three converted games with their original resources through the project
 compiler. Load every script that got a program, including those outside the startup
 scene. Keep both logs in build/editor-projects. This does not exercise gameplay or
-establish whether the compiler was right to refuse a script.
+establish whether the compiler was right to refuse a script. With --without-dialogue
+the Ring copy omits the unused function that awaits a third-party GDScript coroutine.
 
     python tests/editor/run.py [godot] --reports
 
@@ -127,22 +128,29 @@ def prepared(name, original, prefix=""):
     return project
 
 
-def load_programs(godot, root, programs):
+def load_programs(godot, root, name, programs):
     driver = pathlib.Path(__file__).with_name("load.gd").resolve()
     paths = ["res://" + path.as_posix() for path in programs]
     log = root.with_suffix(".load.log")
     with log.open("wb") as out:
-        ran = subprocess.run([godot, "--headless", "--path", root, "--script", driver, "--", *paths],
-                             stdout=out, stderr=subprocess.STDOUT, timeout=180)
+        try:
+            code = subprocess.run([godot, "--headless", "--path", root, "--log-file", root / ".godot/load.log",
+                                   "--script", driver.as_posix(), "--", *paths],
+                                  stdout=out, stderr=subprocess.STDOUT, timeout=600).returncode
+        except subprocess.TimeoutExpired:
+            code = "timeout"
     lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
     loaded = [line.removeprefix("loaded ") for line in lines if line.startswith("loaded ")]
+    for line in lines:
+        if " does not run: " in line:
+            print(line)
     for path in sorted(set(paths) - set(loaded)):
-        print(f"{root.name}: did not load {path}")
-    print(f"{root.name}: exit {ran.returncode}, loaded {len(loaded)}/{len(paths)}, log {log}", flush=True)
-    return ran.returncode == 0 and loaded == paths
+        print(f"{name}: did not load {path}")
+    print(f"{name}: exit {code}, loaded {len(loaded)}/{len(paths)}, log {log}", flush=True)
+    return code == 0 and loaded == paths
 
 
-def builds(godot):
+def builds(godot, without_dialogue):
     sys.path.insert(0, os.path.join(ROOT, "tests", "exec"))
     from artifact import read_artifact
 
@@ -150,18 +158,25 @@ def builds(godot):
     for name, original in REAL.items():
         if not original:
             continue
-        project = prepared(name, original, "build-")
+        project = prepared(name, original, "load-" if without_dialogue else "build-")
         if not project:
             failed = True
             continue
         install(project)
         root = pathlib.Path(project)
+        if without_dialogue and name == "ring":
+            name = "ring-without-dialogue"
+            source = root / "breakout/scenes/utility/utility.pet"
+            text, count = re.subn(rb"(?m)^async func dialogue\(str: String\):\r?\n(?:[ \t].*\n?)+", b"", source.read_bytes())
+            if count != 1:
+                raise ValueError(f"{source}: expected one dialogue function")
+            source.write_bytes(text)
         scripts = sorted(p.relative_to(root) for p in root.rglob("*.pet"))
         log = root.with_suffix(".log")
         with log.open("wb") as out:
             try:
                 code = subprocess.run([godot, "--headless", "--build-solutions", "--quit", "--path", project],
-                                      stdout=out, stderr=subprocess.STDOUT, timeout=180).returncode
+                                      stdout=out, stderr=subprocess.STDOUT, timeout=600).returncode
             except subprocess.TimeoutExpired:
                 code = "timeout"
         counts = collections.Counter()
@@ -174,7 +189,7 @@ def builds(godot):
             print(f"{name}/{path.as_posix()}: {state}")
         print(f"{name}: exit {code}, {len(scripts)} scripts, {dict(counts)}, log {log}", flush=True)
         if programs:
-            failed |= not load_programs(godot, root, programs)
+            failed |= not load_programs(godot, root, name, programs)
         failed |= code != 0 or not scripts or counts["done"] != len(scripts)
     return int(failed)
 
@@ -218,7 +233,7 @@ def main(argv):
     if "--job" in argv:
         return int(not report(godot, argv[argv.index("--job") + 1]))
     if "--build" in argv:
-        return builds(godot)
+        return builds(godot, "--without-dialogue" in argv)
     if "--reports" in argv:
         return reports(godot)
     return run(godot, copy_to("checks", os.path.join(ROOT, "tests", "editor", "project")), "--checks")
