@@ -250,10 +250,10 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
       unless isItem (← read).externals t do stop "duplicating resources in a non-native container is not supported yet"
   if name == `variant.as && needsWrapper t then
     stop "recovering a typed function or signal from a Variant is not supported yet"
-  if name == `func.to_callable then
-    if let [.func _ args _ _ result] := ps then
-      if (result :: args).any needsWrapper then
-        stop "a Callable taking or returning a typed function or signal is not supported yet"
+  if let [.func _ args _ _ result] := ps then
+    let crossing := if name == `func.to_callable then result :: args else if name == `func.to_delivery then args else []
+    if crossing.any needsWrapper then
+      stop "a Callable taking or returning a typed function or signal is not supported yet"
   let operands := (List.range ps.length).map Operand.arg
   match name with
   | .num (.num way c) m =>

@@ -136,7 +136,7 @@ public:
 	struct Callback {
 		const godot::Variant **args;
 		int count;
-		godot::Variant *result; // A signal target grants no result, even when called directly (§6.3.3).
+		godot::Variant *result; // Null for a delivery, which grants no result even when called directly (§6.3.3).
 		GDExtensionCallError &error;
 	};
 	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input);

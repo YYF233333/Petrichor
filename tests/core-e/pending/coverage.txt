@@ -252,7 +252,7 @@
 6.3.2.1 | obj.call, obj.get, obj.set, name in obj | ask | object.call, object.get, object.set, object.handles | row | -
 6.3.2.2 | method lists | the adapter's tables | - | outside | -
 6.3.2.3 | property lists, notifications | direct of each layer's entry by the adapter | - | outside | -
-6.3.3 | functions to and from Callable | ask | func.to_callable, func.from_callable | row | -
+6.3.3 | functions to and from Callable | ask | func.to_callable, func.to_delivery, func.from_callable | row | -
 6.3.4 | signals to and from Signal | ask | signal.to_raw, signal.from_raw | row | -
 6.4.1 | Variant(x), T.try_from(v) | ask | value.encode, value.decode, impl default.x | form | -
 6.4.2 | str, print, % | ask, by the description's names | value.text | form | text.e

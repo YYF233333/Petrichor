@@ -438,7 +438,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	if (library::has_row(name)) {
 		return returning(library::bind_request(p_image, p_request, p_types, r_fn, r_error));
 	}
-	if (starts_with(name, "signal.") || name == "func.to_callable") {
+	if (starts_with(name, "signal.") || name == "func.to_callable" || name == "func.to_delivery") {
 		return returning(bind_callback(p_image, p_request, p_types, r_fn, r_error));
 	}
 	if (starts_with(name, "engine.") || is_engine_row(name)) {

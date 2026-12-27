@@ -182,7 +182,7 @@ def onFunction (F : Ty) (name : String) (f : Front.HostFunc) : Option Entry :=
              if given < req.length || (rest.isNone && given > (req ++ opt).length) then none else
              (gathered _ 1).bind fun xs =>
                if h : (F :: spread rest.isSome (req ++ opt ++ rest.toList) given)[0]? = some F then
-                 some (of2 (Host.row (Host.named .bareCallable name)) (of1 (Library.func_to_callable F) (.arg 0 h)) xs)
+                 some (of2 (Host.row (Host.named .bareCallable name)) (of1 (Library.func_to_delivery F) (.arg 0 h)) xs)
                else none }
   | _, _ => Host.onSeen F (.builtin .bareCallable) (Library.func_to_callable F) (Host.method .bareCallable name f)
 

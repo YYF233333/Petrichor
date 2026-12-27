@@ -147,9 +147,10 @@ public:
 	}
 };
 
+template <bool Returns>
 uint32_t to_callable(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
 	const TypeRecord &signature = *static_cast<const TypeRecord *>(p_context);
-	library::give(r_payload, Callable(memnew(Delivery(signature, *p_args, true))));
+	library::give(r_payload, Callable(memnew(Delivery(signature, *p_args, Returns))));
 	return 0;
 }
 
@@ -384,18 +385,20 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 	const auto &r = p_image.program().requests[p_request];
 	const std::string name = p_image.str(r.name), line = p_image.request_text(p_request);
 	const std::string prefix = "signal.engine.";
-	if (name == "func.to_callable" && p_types.size() == 1 && p_types[0]->kind == exec::ValueKind::FUNC) {
+	const bool returns = name == "func.to_callable";
+	if ((returns || name == "func.to_delivery") && p_types.size() == 1 && p_types[0]->kind == exec::ValueKind::FUNC) {
 		const TypeRecord &signature = *p_types[0];
 		const std::string &f = signature.text;
 		for (size_t i = 0; i < signature.args.size(); ++i) {
 			const auto *t = signature.args[i];
-			if (!t || (!(i + 1 == signature.args.size() && t->text == "()") && !find_crossing(*t))) {
+			const bool crosses = i + 1 < signature.args.size() || (returns && t && t->text != "()");
+			if (!t || (crosses && !find_crossing(*t))) {
 				r_error = "calling " + f + " from the host is not supported yet";
 				return false;
 			}
 		}
-		if (line == "request func.to_callable[" + f + "](" + f + ") take [0] { done(Callable) }") {
-			r_fn = { to_callable, const_cast<TypeRecord *>(&signature) };
+		if (line == "request " + name + "[" + f + "](" + f + ") take [0] { done(Callable) }") {
+			r_fn = { returns ? &to_callable<true> : &to_callable<false>, const_cast<TypeRecord *>(&signature) };
 			return true;
 		}
 	} else if (name.rfind(prefix, 0) == 0) {

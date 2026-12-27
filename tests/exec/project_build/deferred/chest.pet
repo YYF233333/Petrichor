@@ -1,0 +1,25 @@
+extends Node
+
+struct Loot:
+	var item: Item
+	var coins: int
+
+class Trap extends Node:
+	func spring(damage: int) -> int:
+		print("spring ", damage)
+		return damage
+
+func open(name: String) -> Loot:
+	print("open")
+	return Loot(item = Item.new(name), coins = 5)
+
+func close() -> void:
+	print("closed")
+
+func _ready() -> void:
+	var trap := Trap.new()
+	trap.spring.call_deferred(3)
+	open.call_deferred("sword")
+	close.call_deferred()
+	trap.free()
+	print("ready")
