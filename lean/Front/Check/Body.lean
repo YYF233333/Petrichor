@@ -59,8 +59,11 @@ def bodyStep (c : Cx) (d : DeclId) (e : Decl) (at_ : Place) : (r : CoreK.Role) â
   -- The number of a case is worked out as an item, and nothing runs for it.
   | .init, t => if e.kind == .case then .stay else c.initial (do saidBefore d e; partType d .value) t
   | .default i, t => earlier d e i â‰« c.initial (partType d (.param i)) t
-  | .annotation _, .mk l _ _ as =>
-    if as.isEmpty then .stay else c.unwritten "constants" l.id
+  | .annotation i, .mk l (some n) _ args =>
+    .byFact (.text n.name) fun name => match nodeArgument d i n.name name args with
+      | some check => .report check
+      | none => if args.isEmpty then .stay else c.unwritten "constants" l.id
+  | .annotation _, .mk _ none .. => .stay
 
 /-- The facts and diagnostics from checking the body `b` of the declaration `e` in `c`, and the tree whose nodes they
 speak of, which is `t` as `Front.Check.Group` puts it. Who goes through the body again to use them takes that one. -/

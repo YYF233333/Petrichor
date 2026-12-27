@@ -108,11 +108,6 @@ def stands (name : String) (e : Decl) (around : Option DeclKind) : Option Bool :
     else if Check.groups.contains name then some false
     else none
 
-/-- What the annotations of the class of a file take, of which `Check.args_2_5` knows nothing, with an example. -/
-def ofClass : List (String × String) :=
-  [("icon", "the path of an image, as in \"@icon(\"res://icon.svg\")\""), ("parent", "a class, as in \"@parent(Node2D)\""),
-   ("owner", "a class, as in \"@owner(Node2D)\"")]
-
 /-- The values of the arguments of the annotation `n`, whose root is that of `b`, and what is wrong with them (§2.5, §3.6.3). -/
 def argued (v : DeclView) (b : BodyId) (n : NameId) (args : List Expr) : Except Reason (List ConstVal) × List Diag :=
   arguments v b args fun c => do
@@ -174,27 +169,23 @@ def annotated (v : DeclView) (m : Made) : List Problem × List Stand :=
     let at_ := Check.noteAt m.id i
     let name := v.text n
     let said (ds : List Diag) : List Problem := (ds.filter (·.isError)).map (s.problem v)
-    let takes : List Problem := match ofClass.lookup name with
-      | some what => [{ unsupported := false, at_ := s.position at_, text := s!"@{name} takes {what}.", span := s.span at_ }]
-      | none => []
     if name == "warning_ignore" then (problems, misplaced) else
     match stands name m.decl around with
     -- `Check.fits_2_5` says it of an export.
     | none => (if name.startsWith "export" then problems else said [⟨.undeclared n, .code at_, []⟩] ++ problems, misplaced)
     | some false => (said [⟨.annotation n .kind, .code at_, []⟩] ++ problems, .code at_ :: misplaced)
     | some true =>
-      if name == "parent" || name == "owner" then
-        let wrong := match args with
-          | [x] => said ((Check.nodeOf_2_5 (σ := Unit) m.id i (if name == "parent" then .parent else .owner) name x).run v ()).2
-          | _ => takes
-        (wrong ++ problems, misplaced)
+      if let some check := Check.nodeArgument (σ := Unit) m.id i n name args then
+        -- A repeat is diagnosed by clash_2_5. The type item belongs to the first annotation.
+        if m.decl.annotations.idxOf? n != some i then (problems, misplaced)
+        else (said (check.run v ()).2 ++ problems, misplaced)
       else
         let (found, ds) := argued v ⟨m.id, .annotation i⟩ n args
-        let wrong := match name, found with
-          | "icon", .ok [.string path] => if path == "" then takes else []
-          | "icon", .ok _ => takes
-          | _, _ => []
-        (said ds ++ wrong ++ problems, misplaced)
+        let badIcon := match name, found with
+          | "icon", .ok [.string path] => path.isEmpty
+          | "icon", .ok _ => true
+          | _, _ => false
+        (said (if badIcon then ds ++ [⟨.annotation n .args, .code at_, []⟩] else ds) ++ problems, misplaced)
 
 /-! ## Directives about warnings, and export groups -/
 

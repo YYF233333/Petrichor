@@ -99,3 +99,13 @@ pub interface Named:
 @parent(Missing) #! undeclared
 class_name OfMissing
 extends Node
+=== family.pet
+class_name Family
+class Secret extends Node:
+	pass
+pub class Box[T: Node] extends Node:
+	pass
+=== inaccessible.pet
+@parent(Family.Secret) #! not_pub
+@owner(Family.Box[int]) #! not_below
+extends Node

@@ -239,13 +239,12 @@ bool ScriptInputs::write(CallInput &r_input, const wire::Item &p_item) const {
 			const wire::Part &part = p_item.if_is<I::Type>()->p;
 			if (part.if_is<P::Parent>() || part.if_is<P::Owner>()) {
 				const NodeIndex type = related_type(*script, place, part.if_is<P::Parent>() ? "parent" : "owner");
-				if (type == NO_NODE) {
-					return false;
+				if (type != NO_NODE) {
+					// Front.Typing.written
+					r_input.word(0);
+					r_input.tree(declaration, type);
+					return true;
 				}
-				// Front.Typing.written
-				r_input.word(0);
-				r_input.tree(declaration, type);
-				return true;
 			}
 			const P::Param *param = part.if_is<P::Param>();
 			const NodeIndex at = param ? param_of(script->tree->tree, node, param->i) : NO_NODE;

@@ -292,13 +292,16 @@ structure Made where
 
 /-- None if a tree has no form of `Front.Syntax`, which is a mistake of the compiler. -/
 def madeOf (f : Found) : Option Made := do
+  let decl := declOf notes f
   -- Only the class of a file can have them (§2.5), whose numbers are those of the file.
-  let related := if f.owner.isSome then [] else (notes f.node.loc.id).filterMap fun a => do
+  let related := if f.owner.isSome then [] else (notes f.node.loc.id).zipIdx.filterMap fun (a, i) => do
     let .slots .typeOperand _ _ _ _ (some t) .. ← a.items.head? | none
-    return (← nameOf a, t)
+    let n ← nameOf a
+    guard (decl.annotations.idxOf? n == some i)
+    return (n, t)
   return {
     id := f.id
-    decl := declOf notes f
+    decl
     head := ← headOf f.node.alone
     node := f.node.loc.id
     bodies := ← (codesOf notes f.node).mapM fun (role, r) => (treeOf r role).map ({ role, tree := ·, node := r.loc.id })

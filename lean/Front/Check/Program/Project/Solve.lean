@@ -53,8 +53,10 @@ def typing (m : Made) (p : Part) : Option Typing :=
     | .init, some e | .default _, some e => .inferred e
     | _, _ => .omitted loc
   match p with
-  | .parent => (m.related.lookup (s.host.fact (.name "parent"))).map .written
-  | .owner => (m.related.lookup (s.host.fact (.name "owner"))).map .written
+  | .parent | .owner => do
+    let n := s.host.fact (.name (if p == .parent then "parent" else "owner"))
+    guard (m.decl.annotations.contains n)
+    return ((m.related.lookup n).map .written).getD (.omitted none)
   | p => match m.head.typeOf p, p with
     | some t, _ => some (.written t)
     | none, .param i => (m.head.params[i]?).map fun q => value (.default i) (some q.loc)
