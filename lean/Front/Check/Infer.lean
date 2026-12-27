@@ -19,8 +19,10 @@ namespace Check.Infer
 open Types CoreK Out
 open Front (DeclView)
 
+private def atCall (n : UInt32) (i : Nat) : TypeParamId := ⟨⟨0xFFFFFFFE, n⟩, i⟩
+
 /-- The `i`-th open type of the call at the node `n`. No declaration is in this file. -/
-def opened (n : UInt32) (i : Nat) : Ty := .param ⟨⟨0xFFFFFFFE, n⟩, i⟩
+def opened (n : UInt32) (i : Nat) : Ty := .param (atCall n i)
 
 def openedAs (n : UInt32) : Ty → Option Nat
   | .param ⟨⟨0xFFFFFFFE, m⟩, i⟩ => if m = n then some i else none
@@ -102,6 +104,15 @@ def outward (p t : Ty) : List Tell :=
     | .result a b, .result c d => outward a c ++ outward b d
     | .func _ ps _ _ r, .func _ qs _ _ t => sameAll n ps qs ++ outward r t
     | p, t => same n p t ++ upTo p t
+
+def fromGoal (p : Ty) : Judge St (List Tell) := do
+  let some goal ← look (.goal n) | return []
+  return if settled goal.ty then outward n p goal.ty else []
+
+/-- Only equalities can give an argument its goal before the other inputs are known (§3.5.4). -/
+def fixed (ts : List Tell) : Subst SigNames := ts.filterMap fun
+  | .same i t => some (atCall n i, t.unnamed)
+  | _ => none
 
 /-- A value of the type `t` at the node `m` goes to a `p`. A layer of `Option` that only `p` has
 comes with the conversion. What a function takes is only bounded by it, from the other side. -/
