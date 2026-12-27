@@ -19,6 +19,10 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime reports a disconnected internal signal consistently when the method receiver leaves, including when it leaves during subscription ([d3b6134a](https://github.com/YYF233333/Petrichor/commit/d3b6134a)).
+- Language lets a deferred call return a value such as a struct that Godot cannot receive, since the call discards the result ([47024612](https://github.com/YYF233333/Petrichor/commit/47024612)).
+- Runtime checks every source item before replacing an array or dictionary with `assign`, even when the two containers have the same declared type ([3246b042](https://github.com/YYF233333/Petrichor/commit/3246b042)).
+- Runtime keeps a filtered `find_children` result usable when a script stores it in another container, copies it or encodes it as a Variant ([48747735](https://github.com/YYF233333/Petrichor/commit/48747735)).
 - Language reports a preload cycle when a script needs a scene that loads the same script, and shows the path through the files ([980f2f19](https://github.com/YYF233333/Petrichor/commit/980f2f19)).
 - Language uses the same numeric comparison for an optional value in a typed container search as for a direct equality check ([f0277519](https://github.com/YYF233333/Petrichor/commit/f0277519)).
 - Runtime accepts object keys and values in Godot containers that require an object and leave its class unspecified ([909dd3e1](https://github.com/YYF233333/Petrichor/commit/909dd3e1)).

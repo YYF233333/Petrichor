@@ -13,6 +13,11 @@ func first_hit(amount: int, kind: String) -> void:
 	print("first ", health.damaged.is_connected(first_hit))
 	health.damaged.disconnect(announce)
 
+func connect_partner() -> func(int, String) -> void:
+	var partner := HealthPool.new()
+	health.damaged.connect(partner.hurt)
+	return partner.hurt
+
 func _ready() -> void:
 	health.damaged.connect(first_hit, CONNECT_ONE_SHOT)
 	health.damaged.connect(announce)
@@ -24,3 +29,5 @@ func _ready() -> void:
 	print(health.damaged.is_connected(show))
 	health.hurt(3, "fire")
 	print(health.damaged.is_connected(announce))
+	var gone := connect_partner()
+	health.damaged.disconnect(gone)

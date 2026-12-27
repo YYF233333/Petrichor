@@ -227,28 +227,23 @@ enum class Operation {
 };
 
 template <Operation Op>
-uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags, Slot *r_payload) {
-	std::shared_ptr<ScriptConnection> removed;
+uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags, const std::shared_ptr<PetInstance> &p_listener, Slot *r_payload) {
+	std::shared_ptr<ScriptConnection> held;
 	std::unique_lock<std::mutex> lock(p_source.signal_mutex);
 	auto &list = p_source.connections;
 	auto found = std::find_if(list.begin(), list.end(), [&](const auto &c) {
 		return c->name == p_name && exec::same_function(c->function, *p_target.lend().at);
 	});
-	if constexpr (Op == Operation::CONNECTED) {
-		r_payload[0] = found != list.end() && live((*found)->function);
-	} else if constexpr (Op == Operation::CONNECT) {
+	if constexpr (Op == Operation::CONNECT) {
 		if (found == list.end()) {
-			const auto added = std::make_shared<ScriptConnection>(p_source.binding, p_name, p_target, p_flags);
-			list.push_back(added);
+			held = std::make_shared<ScriptConnection>(p_source.binding, p_name, p_target, p_flags);
+			list.push_back(held);
 			lock.unlock();
-			const auto *receiver = exec::receiver_of(added->function);
-			if (receiver && receiver->binding != p_source.binding) {
-				if (const auto listener = PetInstance::bound(receiver->binding)) {
-					const std::lock_guard<std::mutex> guard(listener->signal_mutex);
-					auto &incoming = listener->incoming;
-					incoming.erase(std::remove_if(incoming.begin(), incoming.end(), [](const auto &c) { return c.expired(); }), incoming.end());
-					incoming.emplace_back(added);
-				}
+			if (p_listener) {
+				const std::lock_guard<std::mutex> guard(p_listener->signal_mutex);
+				auto &incoming = p_listener->incoming;
+				incoming.erase(std::remove_if(incoming.begin(), incoming.end(), [](const auto &c) { return c.expired(); }), incoming.end());
+				incoming.emplace_back(held);
 			}
 		} else if (p_flags & Object::CONNECT_REFERENCE_COUNTED) {
 			++(*found)->count;
@@ -256,11 +251,13 @@ uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owne
 			return failed(r_payload, "ConnectFailed");
 		}
 	} else {
-		if (found == list.end()) {
+		const bool connected = found != list.end() && live((*found)->function);
+		if constexpr (Op == Operation::CONNECTED) {
+			r_payload[0] = connected;
+		} else if (!connected) {
 			return failed(r_payload, "ConnectFailed");
-		}
-		if ((*found)->remove()) {
-			removed = std::move(*found);
+		} else if ((*found)->remove()) {
+			held = std::move(*found);
 			list.erase(found);
 		}
 	}
@@ -286,21 +283,30 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 		}
 		return failed(r_payload, signal.binding ? "BindingTerminated" : "SignalSourceGone");
 	}
+	const bool is_internal = instance && !instance->script->signals.has(signal.name);
 	uint32_t flags = 0;
+	std::shared_ptr<PetInstance> listener;
 	if constexpr (Op == Operation::CONNECT) {
 		if (given[1] > UINT32_MAX) {
 			return failed(r_payload, "NarrowInt");
 		}
 		flags = uint32_t(given[1]);
-		if (!live(function)) {
-			return failed(r_payload, "BindingTerminated");
+		if (const auto *receiver = exec::receiver_of(function)) {
+			if (is_internal && receiver->binding != instance->binding) {
+				listener = PetInstance::bound(receiver->binding);
+				if (!listener) {
+					return failed(r_payload, "BindingTerminated");
+				}
+			} else if (!PetInstance::live(receiver->binding)) {
+				return failed(r_payload, "BindingTerminated");
+			}
 		}
 		if (flags & Object::CONNECT_APPEND_SOURCE_OBJECT) {
 			return failed(r_payload, "ConnectFailed");
 		}
 	}
-	if (instance && !instance->script->signals.has(signal.name)) {
-		return internal<Op>(*instance, signal.name, hold, flags, r_payload);
+	if (is_internal) {
+		return internal<Op>(*instance, signal.name, hold, flags, listener, r_payload);
 	}
 	Slot taken;
 	hold.into(&taken);
