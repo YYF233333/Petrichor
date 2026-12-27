@@ -50,6 +50,8 @@ structure Cx where
   library : CoreK.Program
   externals : Externals
   tasks     : Bool := false
+  /-- Contexts accepted by the entry currently being emitted. -/
+  ctxs      : List CoreK.ExecCtx := [.sync]
   /-- Where the step stands that is written. -/
   at_     : Option Out.Place := none
 

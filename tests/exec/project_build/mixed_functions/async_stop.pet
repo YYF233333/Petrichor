@@ -1,0 +1,74 @@
+extends Node
+
+signal go(tag: int)
+
+var kept: Task[void]? = None
+
+func cancel_direct(x: int) -> int:
+	var inner := Item.new("direct_cb")
+	print("cancel direct ", x)
+	kept.unwrap().cancel()
+	print("not reached direct_cb")
+	return x
+
+func cancel_tag(x: int, label: String, item_name: String) -> int:
+	var inner := Item.new(item_name)
+	print("cancel ", label, " ", x)
+	kept.unwrap().cancel()
+	print("not reached ", item_name)
+	return x
+
+func call_mixed(cb: func(int) -> int, x: int) -> int:
+	var mid := Item.new("mid_frame")
+	var r := cb.call(x)
+	print("mixed returned ", r)
+	return r
+
+async func stop_via_direct() -> void:
+	var own := Item.new("direct_task")
+	print("direct waiting")
+	var n := await go
+	var cb := cancel_direct
+	var r := cb.call(n)
+	print("not reached direct_task ", r)
+
+async func stop_via_mixed() -> void:
+	var own := Item.new("mixed_task")
+	print("mixed waiting")
+	var n := await go
+	var cb := func(x: int) -> int:
+		return cancel_tag(x, "mixed", "mixed_cb")
+	var r := call_mixed(cb, n)
+	print("not reached mixed_task ", r)
+
+async func stop_via_relay() -> void:
+	var own := Item.new("relay_task")
+	var relay := Relay.new()
+	print("relay waiting")
+	var n := await go
+	var cb := cancel_tag.bind("relay", "relay_cb")
+	var r := relay.apply(cb, n)
+	print("not reached relay_task ", r)
+
+func _ready() -> void:
+	var inc := func(x: int) -> int:
+		return x + 1
+	print("sync ", call_mixed(inc, 4))
+
+	var t1 := stop_via_direct()
+	t1.detach()
+	kept = t1
+	go.emit(1)
+
+	var t2 := stop_via_mixed()
+	t2.detach()
+	kept = t2
+	go.emit(2)
+
+	var t3 := stop_via_relay()
+	t3.detach()
+	kept = t3
+	go.emit(3)
+
+	kept = None
+	print("after emit")

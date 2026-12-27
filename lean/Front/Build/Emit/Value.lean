@@ -238,6 +238,40 @@ def perform (ctx : EVar) (o : Operation) (ps : List Ty) (t : Ty) (vs : List Val)
   | .lent => return { steps, code := ← owned t { code, lent := true } }
   | .old => return { steps, code := .seq code (.values []) }
 
+/-- Calls a function value `vs[0]` of type `tfn` on arguments `vs.tail` of types `ps`.
+Pure-sync entries emit `func.call`, task bodies (`[.run]`) emit `func.call.run`, and
+mixed `[.sync, .run]` entries bind operands once and branch on `ctx`. -/
+def callValue (ctx : EVar) (tfn : Ty) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
+  let f ← coreType tfn
+  let ctxs := (← read).ctxs
+  if ctxs == [.sync] then
+    return ← perform ctx (← invoke f false) (tfn :: ps) t vs
+  if ctxs == [.run] then
+    return ← perform ctx (← invoke f true) (tfn :: ps) t vs
+  let syncOp ← invoke f false
+  let runOp ← invoke f true
+  let (es, steps) ← operands (((tfn :: ps).zip vs).zipIdx.map fun ((p, v), i) => (p, syncOp.takes.contains i, v))
+  let mut pre : Steps := steps
+  let mut atoms : List CoreE.Expr := []
+  for e in es do
+    match e with
+    | .atom a => atoms := atoms ++ [.atom a]
+    | _ =>
+      let x ← fresh "a"
+      pre := pre ++ { codes := [([x], e)] }
+      atoms := atoms ++ [.atom (.var x)]
+  discard <| type (.named "int" #[])
+  let taskTy ← type (.named "Task" #[])
+  discard <| type (.borrow taskTy)
+  let loc ← here
+  let i ← fresh "sync"
+  let task ← fresh "run"
+  let call (o : Operation) : CoreE.Expr := .op o.op (.atom (.var ctx) :: atoms) loc
+  let code := CoreE.Expr.case (.atom (.var ctx)) [
+    (CoreK.ExecCtx.sync.tag, [i], call syncOp),
+    (CoreK.ExecCtx.run.tag, [task], call runOp)]
+  return { steps := pre, code }
+
 /-- The form only puts its one operand under another type, or into an `Option` or a `Result`. What holds the operand goes
 on doing so in the new value (§4.3.1 point 1). -/
 def wraps {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
@@ -289,12 +323,15 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
           pure (.case (.atom (.var x)) [("fields", ys, make)])
       let wait := CoreE.Expr.await (.op (.ask i) [v.code] loc) loc
       return { steps := v.steps, code := .case wait [("ok", [x], ok), ("fault", [e], .fail loc (.atom (.var e)))] }
+    if r.name == `func.call then
+      let f :: rest := ps | stop "a call has no function"
+      return ← callValue ctx f rest t vs
     perform ctx (← operation r.name ps t) ps t vs
   | .call (ps := ps) f es, env => do
     let tfn := Ty.mkFunc false ps [] none t
     let fn ← form f env
     let args ← forms es env
-    perform ctx (← invoke (← coreType tfn)) (tfn :: ps) t (fn :: args)
+    callValue ctx tfn ps t (fn :: args)
   | .case (s := s) e _ arms, env => do
     let v ← form e env
     if s = .builtin .bool then return { steps := v.steps, code := .case (looked v.code) (← formArms arms env) }

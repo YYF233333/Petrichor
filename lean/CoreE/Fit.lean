@@ -167,6 +167,7 @@ structure Here where
   epoch : Nat := 0
   lvl   : Nat := 0
   joins : List (Label × JoinAt) := []
+  inRun : Bool := false
 
 /-- Where control goes on, with what values, holdings and epoch. `none`: it does not. -/
 abbrev Out := Option (List V × List (Nat × Hold) × Nat)
@@ -349,12 +350,12 @@ def operands (p : Program) (h : Here) (what : String) (vs : List (Way × V)) : M
 def raiser (k : String) : Bool := cx.p.requests.any fun r => r.fails == some k && r.pres.isEmpty
 
 /-- The entry has the exits that the operation may need, and the program the requests. -/
-def exits (s : Sig) (what : String) : M Unit := do
+def exits (s : Sig) (what : String) (inRun : Bool := false) : M Unit := do
   let mayRun := cx.contract.ctxs.contains .run
   need (s.checks.all cx.raiser) s!"{what}: no request raises an error that it checks for"
   need ((s.checks.isEmpty && !s.faults) || cx.contract.exits.any (·.kind == .fault)) s!"{what}: the entry has no exit for an error"
   match s.enters with
-  | none => need (!s.stops || (cx.contract.ctxs == [.run] && cx.contract.exits.any (·.kind == .stop))) s!"{what}: a stop where none can be"
+  | none => need (!s.stops || ((cx.contract.ctxs == [.run] || inRun) && cx.contract.exits.any (·.kind == .stop))) s!"{what}: a stop where none can be"
   | some ctxs =>
     need (cx.contract.ctxs.all ctxs.contains) s!"{what}: a call in a context that the entry does not accept"
     let gets := s.args.any fun w => match w with | .take t | .lend t => isContext cx.p t | _ => false
@@ -478,7 +479,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
     let sure : Bool := match o with
       | .prim q => q.pre.any fun pr => pr.check == .divisorOk && pr.args.all fun i => (vs[i]?).any (·.whole)
       | _ => false
-    cx.exits (if sure then { s with checks := [] } else s) what
+    cx.exits (if sure then { s with checks := [] } else s) what h.inRun
     need (!s.yields || vs.all fun v => !(v.lender matches .slot _)) s!"{what}: runs others while a slot only lends it an operand"
     need ((s.args.zip vs).all fun (_, v) => s.enters.isNone || !isContext cx.p v.ty || v.run)
       s!"{what}: a call with another context than the run's"
@@ -612,11 +613,19 @@ def expr (h : Here) : Expr → M Out
     match ← expr h a with
     | none => return none
     | some ([v], holds, epoch) =>
-      let (known, ref) ← match v.ty with
-        | .id t => pure ((tags cx.p t).map (·.map fun (n, xs) => (n, xs.map fun x => cx.t x.2)), false)
-        | .empty t => pure (some [("Empty", []), ("Full", [t])], false)
-        | .ref (.id t) => pure ((tags cx.p t).map (·.map fun (n, xs) => (n, xs.map fun x => cx.t x.2)), true)
-        | .ref (.empty t) => pure (some [("Empty", []), ("Full", [t])], true)
+      let (known, ref, ctxCase) ← match v.ty with
+        | .id t =>
+          if cx.p.kindOf t == .ctx then
+            let intTy := cx.p.findTy .int
+            let taskRefTy := cx.p.tyIdOf (.borrow (cx.p.tyIdOf (.named "Task" #[])))
+            let ts := if intTy != noRef && taskRefTy != noRef then
+              some [(ExecCtx.sync.tag, [cx.t intTy]), (ExecCtx.run.tag, [cx.t taskRefTy])]
+              else none
+            pure (ts, false, true)
+          else pure ((tags cx.p t).map (·.map fun (n, xs) => (n, xs.map fun x => cx.t x.2)), false, false)
+        | .empty t => pure (some [("Empty", []), ("Full", [t])], false, false)
+        | .ref (.id t) => pure ((tags cx.p t).map (·.map fun (n, xs) => (n, xs.map fun x => cx.t x.2)), true, false)
+        | .ref (.empty t) => pure (some [("Empty", []), ("Full", [t])], true, false)
         | .ref _ => throw "case on a borrow of a borrow"
       let some known := known | throw "case on a type without tags"
       need (known.all fun (n, _) => (as.filter (·.1 == n)).length == 1) "case without one arm for each tag"
@@ -625,7 +634,7 @@ def expr (h : Here) : Expr → M Out
       -- A held value ends here: its parts have it now.
       let names := match v.hold with | some x => h.names.filter fun _ w => w.hold != some x | none => h.names
       let before := match v.hold with | some x => holds.filter (·.2 != x) | none => holds
-      meet before (← arms { h with names } v ref known as)
+      meet before (← arms { h with names } v ref ctxCase known as)
     | _ => throw "case on another number of values"
   | .join defs a => do
     let labels := defs.map (·.1)
@@ -711,7 +720,7 @@ def exprs (h : Here) : List Expr → M Out
       | some (vs, holds, epoch) => return some (v :: vs, holds, epoch)
     | _ => throw "an operand gives other than one value"
 
-def arms (h : Here) (v : V) (ref : Bool) (known : List (String × List T)) :
+def arms (h : Here) (v : V) (ref ctxCase : Bool) (known : List (String × List T)) :
     List (String × List EVar × Expr) → M (List Out)
   | [] => return []
   | (n, xs, a) :: rest => do
@@ -722,8 +731,9 @@ def arms (h : Here) (v : V) (ref : Bool) (known : List (String × List T)) :
       else return (val t (some (← fresh)))
     -- The parts stand where the whole did.
     let holds := match v.hold with | some _ => inPlace h h.holds v.hold (parts.filterMap (·.hold)) | none => h.holds
-    let out ← expr (← Cx.bind { h with holds } xs parts) a
-    return out :: (← arms h v ref known rest)
+    let inRun := h.inRun || (ctxCase && n == ExecCtx.run.tag)
+    let out ← expr (← Cx.bind { h with holds, inRun } xs parts) a
+    return out :: (← arms h v ref ctxCase known rest)
 
 def bodies (h : Here) (infos : List (Label × JoinAt)) : List (Label × List JParam × Expr) → M (List Out)
   | [] => return []
@@ -735,7 +745,7 @@ def bodies (h : Here) (infos : List (Label × JoinAt)) : List (Label × List JPa
     let holds := (h.holds.map fun (l, x) => (l, (taken.lookup x).getD x)) ++
       (params.zip vs).filterMap fun ((_, m, _), v) => if m == .append then v.hold.map (h.lvl, ·) else none
     -- A definition can run after anything has yielded.
-    let out ← expr (← Cx.bind { h with holds, epoch := ← fresh } (ps.map (·.1)) vs) a
+    let out ← expr (← Cx.bind { h with holds, epoch := ← fresh, inRun := false } (ps.map (·.1)) vs) a
     return out :: (← bodies h infos rest)
 
 end

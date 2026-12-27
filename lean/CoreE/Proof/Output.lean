@@ -125,7 +125,7 @@ holdings and results are fixed. -/
 others may have run, so no loan from a slot is there. `l` are the loans that `gen`
 goes on with into the `join`, whose merge block is `b`. -/
 abbrev defBase (c : Cfg) (l : Loans) (b : BlockId) (live : List VarId) : Cfg :=
-  ({ c with loans := l, sk := [.out b (live.map .var)] } : Cfg).passed
+  ({ c with runCtx := none, loans := l, sk := [.out b (live.map .var)] } : Cfg).passed
 
 /-- What `gen` fixes when it enters `join defs in x` from `c`: the variables
 `held at` takes over, the merge block `b` carrying `live`, and one plan per
@@ -396,12 +396,13 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   the value is only lent, the parts lent like it. -/
   | case {c : Cfg} {x : VarId} {t : TyId} {whole : Bool} {arms : List (String × List EVar × Expr)} {k : List SFrame}
       {tags : List (String × List TyId)} {armsK : List Arm} :
-      c.ctl = .ret [.var x] → c.sk = .case arms :: k → cx.sig.opened (T x) = (t, whole) → cx.sig.armsOf t = some tags →
+      c.ctl = .ret [.var x] → c.sk = .case arms :: k → caseArms cx.sig (T x) = some (t, whole, tags) →
+      (cx.sig.kindOf (T x) = .ctx → heldVar c.held (.var x) = false) →
       (∀ tt ∈ tags, (arms.filter (·.1 == tt.1)).length = 1) → (∀ arm ∈ arms, tags.any (·.1 == arm.1)) →
       armsK.length = arms.length →
       (∀ aa ∈ armsK.zip arms, ∃ parts tys, tags.lookup aa.2.1 = some parts ∧
         tys = (if whole then parts else parts.map cx.sig.lentTy) ∧ aa.2.2.1.length = tys.length ∧
-        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg cx c x whole tys aa.2.2.1 aa.2.2.2 k)) →
+        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg cx c x t whole aa.2.1 tys aa.2.2.1 aa.2.2.2 k)) →
       Impl cx ke T W c [] (.case (.var x) armsK.toArray)
   /-- Falling through to a merge block: the results, then the held values no
   name reaches after the merge, become its parameters, of their types, and
