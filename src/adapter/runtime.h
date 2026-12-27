@@ -64,7 +64,7 @@ struct TaskRecord {
 	Ctx owner; // A sync entry or a parent task, until detached to root.
 	uint64_t root = 0;
 	uint64_t receiver = 0;
-	std::vector<const exec::TypeRecord *> outputs;
+	std::vector<const exec::TypeRecord *> outputs; // Runtime::records owns these across image unloads.
 	std::atomic<size_t> references{ 0 };
 	TaskRecord *retain() {
 		++references;

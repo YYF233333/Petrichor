@@ -487,6 +487,14 @@ def execCall (st : State) (fr : Frame) (rest : List Frame) (args : Array Atom) (
       then st.stuck .dead
       else { st with stack := enter p eid vs taken :: { fr with loans := [] } :: rest }
 
+def resumeType (fr : Frame) : Atom → Option TyId
+  | .var q =>
+    let e := p.entry fr.entry
+    match p.kindOf (varTyAt e (siteOf (defSites e) q)) with
+    | .ticket a => some a
+    | _ => none
+  | _ => none
+
 def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State :=
   let move (r : Except Stuck Frame) (store : Store) : State :=
     match r with
@@ -540,12 +548,14 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
               move (takeArm p { fr with held, lent, loans := [] } arm ans (pickTokens ans (p.ownPos y.payload))) store
         | .none => st
         | _ => st.stuck .badInput
-  | .park _ z t1 r t2 t3 =>
+  | .park a z t1 r t2 t3 =>
     let fr := { fr with loans := [] }
     match inp with
     | .resume v store =>
       if p.callPres.all (·.holds p store []) then
-        move (takeArm p fr { tag := "resume", binds := #[z], target := t1 } [v] []) store
+        match resumeType p fr a with
+        | some t => move (takeArm p fr { tag := "resume", binds := #[z], target := t1 } [v] (pickTokens [v] (p.ownPos #[t]))) store
+        | none => st.stuck .badInput
       else match t3 with
         | some t => move (takeArm p fr { tag := "deep", binds := #[], target := t } [] []) store
         | none => st.stuck .noArm
@@ -613,11 +623,7 @@ def awaits (st : State) : Await :=
       match p.requests[o.ref.toNat]? with
       | some r => .reply r
       | none => .nothing
-    | .park (.var q) _ _ _ _ _ =>
-      let e := p.entry fr.entry
-      match p.kindOf (varTyAt e (siteOf (defSites e) q)) with
-      | .ticket a => .park a
-      | _ => .nothing
+    | .park a .. => ((resumeType p fr a).map Await.park).getD .nothing
     | _ => .nothing
   | _, _ => .nothing
 

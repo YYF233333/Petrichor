@@ -26,7 +26,7 @@ open CoreK
   | .seq b => b.sz + 1
   | .scope => 2
   | .op _ _ rest => Expr.szs rest + 2
-  | .await => 2
+  | .await _ => 2
   | .case arms => Expr.armsSz arms + 1
   | .join _ => 1
   | .replace _ => 2
@@ -49,7 +49,7 @@ from it. -/
   | .eval e => e.sz
   | .ret _ => 1
   | .exec .. => 2
-  | .park _ => 2
+  | .park .. => 2
   | .clean _ n => n.w
   | .plan .. => 0
 

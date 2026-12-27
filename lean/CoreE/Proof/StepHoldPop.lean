@@ -20,7 +20,7 @@ open CoreK
 
 /-- The frames whose pop moves holdings or ends the expression. -/
 @[expose] def holdingFrame : Frame → Prop
-  | .scope | .replace _ | .fail | .await => True
+  | .scope | .replace _ | .fail | .await _ => True
   | .jump _ _ [] | .ret _ [] => True
   | _ => False
 
@@ -493,10 +493,11 @@ private theorem pop_step (S : Setting cx ke T W eid es) (M : Match cx ke T W eid
       omega
   | @awaitRet a l sk hc hsk =>
     obtain ⟨f, k, ek, rel, A⟩ := pop_known M.toAgrees hc hn hsk
-    cases f <;> try contradiction
+    cases f <;> simp only [FrameRel] at rel <;> try contradiction
+    cases rel
     obtain ⟨v, rfl, hv, _⟩ := one_value M he hc
-    refine checked_step (n := .park v) (next := .park a l) S A hs hstore hstack (hs.symm.trans hrun)
-      A.kont hv tags rfl code ?_ ?_
+    refine checked_step (n := .park v _) (next := .park a l) S A hs hstore hstack (hs.symm.trans hrun)
+      A.kont ⟨hv, rfl⟩ tags rfl code ?_ ?_
     · simp only [tE_ret hrun he, retTo, ek]
     · simp only [μE, he, ek, kontSz, Ctl.sz, CoreE.Frame.sz, afterSize]
       omega

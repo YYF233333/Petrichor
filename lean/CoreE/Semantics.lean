@@ -89,13 +89,28 @@ structure HoldE where
   ty : TyId
   deriving DecidableEq, Repr, Inhabited
 
+structure WaitSite where
+  loc : Loc
+  held : Option TyId
+  deriving Inhabited
+
+def EProgram.waitSite (p : EProgram) (x : Expr) (loc : Loc) : WaitSite :=
+  ⟨loc, do
+    let .op (.ask i) .. := x | none
+    let row ← p.sigma.requests[i.toNat]?
+    let y ← row.replies.find? (·.kind == .normal)
+    let #[t] := y.payload | none
+    let .ticket a := p.sigma.kindOf t | none
+    guard (p.sigma.owns a)
+    return a⟩
+
 inductive Frame where
   | values (done : List EV) (rest : List Expr)
   | let_ (xs : List EVar) (body : Expr)
   | seq (b : Expr)
   | scope
   | op (o : Op) (done : List EV) (rest : List Expr)
-  | await
+  | await (site : WaitSite)
   | case (arms : List (String × List EVar × Expr))
   | join (defs : List (Label × List JParam × Expr))
   /-- `replace(x, _)`: the new value goes to the position of `x`'s holding. -/
@@ -117,7 +132,7 @@ inductive PlanNext where
   /-- Values handed to the top frame. -/
   | ret (vs : List EV)
   /-- Waits on the ticket. -/
-  | park (t : EV)
+  | park (t : EV) (site : WaitSite)
   /-- Returns from the entry with these values. -/
   | done (vs : List EV)
   deriving Inhabited
@@ -128,7 +143,7 @@ inductive Ctl where
   | ret (vs : List EV)
   /-- An operation whose inputs are all evaluated. -/
   | exec (o : Op) (args : List EV)
-  | park (t : EV)
+  | park (t : EV) (site : WaitSite)
   /-- Holdings to release, by tag, in this order. -/
   | clean (todo : List Nat) (next : Next)
   /-- The stop self-check of task `t` (§8.2.3 point 5): reads slot `(s, [t])`
@@ -291,6 +306,11 @@ def acquire (st : State) (v : Value) (ty : TyId) : State × EV :=
   ({ st with held := st.held ++ [{ level := depth st.kont, tag := st.tags, val := v, ty }], tags := st.tags + 1 },
    { v, tag := some st.tags })
 
+def resumeValue (st : State) (held : Option TyId) (v : Value) : State × EV :=
+  match held with
+  | some ty => acquire st v ty
+  | none => (st, { v })
+
 /-- Results of a reply: positions in `gives`, those whose type carries a
 holding, come with a new one, established in position order. -/
 def acquireAll (st : State) (y : Reply) (gives : Array UInt32) (vals : List Value) : State × List EV :=
@@ -334,7 +354,7 @@ def planKey (s : UInt32) (t : Nat) : UInt32 × List Value := (s, [.handle t])
 /-- Goes on with `next`, no stop being planned. -/
 def goOn (st : State) : PlanNext → State
   | .ret vs => { st with ctl := .ret vs }
-  | .park t => { st with ctl := .park t }
+  | .park t l => { st with ctl := .park t l }
   | .done vs => doReturn p e st vs
 
 /-- Goes on with `next`, after the stop self-check where the run is `run(t)`:
@@ -428,7 +448,7 @@ def retTo (st : State) (vs : List EV) : State :=
     match rest with
     | x :: xs => { st with ctl := .eval x, kont := .op o (done ++ [v]) xs :: k }
     | [] => { st with ctl := .exec o (done ++ [v]), kont := k }
-  | .await :: k => one fun v => checked p e { st with kont := k } (.park v)
+  | .await l :: k => one fun v => checked p e { st with kont := k } (.park v l)
   | .case arms :: k => one fun v =>
     match caseTag v.v with
     | none => st.stuck .badValue
@@ -479,7 +499,7 @@ def evalE (st : State) : Expr → State
   | .scope _ x => { st with ctl := .eval x, kont := .scope :: st.kont }
   | .op o [] _ => { st with ctl := .exec o [] }
   | .op o (x :: xs) _ => { st with ctl := .eval x, kont := .op o [] xs :: st.kont }
-  | .await x _ => { st with ctl := .eval x, kont := .await :: st.kont }
+  | .await x l => { st with ctl := .eval x, kont := .await (p.waitSite x l) :: st.kont }
   | .case x arms => { st with ctl := .eval x, kont := .case arms :: st.kont }
   | .join defs x => { st with ctl := .eval x, kont := .join defs :: st.kont }
   | .jump h [] => doJump st h []
@@ -711,7 +731,7 @@ def stepE (st : State) (inp : Input) : State :=
       match failedPre p st o args with
       | some pr => raise p st pr
       | none => execE p e st inp o args
-    | .park _ =>
+    | .park _ l =>
       match inp with
       | .none => st
       | .resume v store =>
@@ -719,7 +739,9 @@ def stepE (st : State) (inp : Input) : State :=
         -- key's error instead (§8.2.1, `await`).
         match p.sigma.callPres.find? (!·.holds p.sigma store []) with
         | some pr => raise p { st with store, loans := [] } pr
-        | none => checked p e { st with store, loans := [] } (.ret [{ v }])
+        | none =>
+          let (s, value) := resumeValue { st with store, loans := [] } l.held v
+          checked p e s (.ret [value])
       | .stop w store => exitAll p e { st with store, loans := [] } .stop w
       | _ => st.stuck .badInput
     | .clean todo next => cleanE p st inp todo next
@@ -742,7 +764,7 @@ def eventE (st : State) : Option Event :=
     | .swapOut s => some (.swap s (args.map (·.v)) none (oldAt st.store (slotKey s args)))
     | .ask r => some (.ask r (args.map (·.v)))
     | _ => none
-  | .run, .park t => some (.park t.v)
+  | .run, .park t _ => some (.park t.v)
   | .run, .clean (t :: _) _ =>
     match releaseReq p st t with
     | .ok (some (r, v)) => some (.ask r [v])
@@ -754,7 +776,7 @@ def eventE (st : State) : Option Event :=
 def waitsE (st : State) : Bool :=
   match st.status, st.ctl with
   | .run, .exec (.ask r) args => (failedPre p st (.ask r) args).isNone
-  | .run, .park _ => true
+  | .run, .park .. => true
   | .run, .clean (t :: _) _ =>
     match releaseReq p st t with
     | .ok (some _) => true

@@ -239,17 +239,27 @@ private theorem History.stopBlock {base : Cfg} {v w : GS}
   have aw := av.filled (ps := [y]) h fun _ p => ⟨by simp [hp, p.1.2], p.2⟩
   exact aw.map fun _ ⟨⟨⟨p, yt⟩, _⟩, block⟩ => ⟨p, y, freshY, yt, block⟩
 
-variable {q cv : VarId} {l : Loc} {sid : UInt32} {next : SPlanNext}
+variable {q cv : VarId} {l : WaitSite} {sid : UInt32} {next : SPlanNext}
 
-private def wakeCfg (cx : LCx) (c : Cfg) (y : VarId) : Cfg :=
-  let co := { c with ctl := .ret [.var y] }
-  checkedCfg cx co (.ret [.var y]) co
+private theorem wake_wf {y : VarId} (hw : WF c s) (fresh : y ∉ c.live)
+    (lt : y.toNat < s.names.size) (take : Bool) :
+    WF { c with held := if take then c.held ++ [(c.lvl, y)] else c.held } s := by
+  cases take
+  · exact hw
+  have no : y ∉ c.held.map (·.2) := fun h => fresh (by simp [Cfg.live, h])
+  refine ⟨fun v hv => ?_, hw.joins, ?_, hw.outs⟩
+  · have known := hw.kept v
+    simp [Cfg.kept, Cfg.live] at hv known
+    grind
+  · simp [List.nodup_append, hw.held]
+    simp at no
+    grind
 
 private theorem History.woke (a : History cx c s t P) (ctx : WaitStart cx c s)
     (hc : c.ctl = .park (.var q) l) {v : GS} {k : Unit → GenM Code}
     (ho : openBlock cx "woke" { c.passed with ctl := .ret [] } [ty] t = .ok (ob, u))
     (h : (let as := ob.payload.map Atom.var
-          let co := { c.passed with ctl := .ret as }
+          let co := { c.passed with ctl := .ret as, held := if cx.sig.owns ty then c.held ++ ob.payload.map (c.lvl, ·) else c.held }
           match planVar cx co with
           | some (x, i) => do
             let d := { co with ctl := .plan x i (.ret as) }
@@ -259,26 +269,27 @@ private theorem History.woke (a : History cx c s t P) (ctx : WaitStart cx c s)
             let r ← fill ob co (← gen cx co)
             k r) u = .ok (body, v)) :
     ∃ w, History cx c s w (fun sf => P sf ∧
-      ∃ y, y ∉ c.live ∧ sf.T y = ty ∧ AtBlock cx ob.block [y] (wakeCfg cx c.passed y) sf) ∧ k () w = .ok (body, v) := by
+      ∃ y, y ∉ c.live ∧ sf.T y = ty ∧ AtBlock cx ob.block [y] (wakeCfg cx c.passed ty y) sf) ∧ k () w = .ok (body, v) := by
   obtain ⟨y, hy, hp, freshY, lt, au⟩ := a.openOne ctx.wf ho
   have run : (do
-      let r ← fill ob (wakeCfg cx c.passed y) (← gen cx (wakeCfg cx c.passed y))
+      let r ← fill ob (wakeCfg cx c.passed ty y) (← gen cx (wakeCfg cx c.passed ty y))
       k r) u = .ok (body, v) := by
     simp only [hy, List.map_cons, List.map_nil] at h
     simp only [wakeCfg, checkedCfg]
-    cases e : planVar cx { c.passed with ctl := .ret [.var y] } with
+    cases e : planVar cx { c.passed with ctl := .ret [.var y], held := if cx.sig.owns ty then c.held ++ [(c.lvl, y)] else c.held } with
     | none => rw [e] at h; exact h
     | some p => cases p; rw [e] at h; exact h
   obtain ⟨b, w, hg, rest⟩ := bind_ok run
   obtain ⟨⟨⟩, w₁, hf, hk⟩ := bind_ok rest
-  have gt : GenLt cx (wakeCfg cx c.passed y) c := by
+  have gt : GenLt cx (wakeCfg cx c.passed ty y) c := by
     simp only [wakeCfg, checkedCfg]
     split <;> simp [GenLt, Prod.lex_def, Cfg.msr, hc, SCtl.sz, SCtl.todo, SCtl.rank, SPlanNext.w]
-  have wd : WF (wakeCfg cx c.passed y) u := by
+  have wd : WF (wakeCfg cx c.passed ty y) u := by
     simp only [wakeCfg, checkedCfg]
-    split <;> apply ctl_wf (au.grow.wf ctx.wf).passed <;>
+    have wf := wake_wf (au.grow.wf ctx.wf).passed (fun h => freshY (passed_live h)) lt (cx.sig.owns ty)
+    split <;> apply ctl_wf wf <;>
       simpa [SCtl.vars, SPlanNext.vars, atomVars] using lt
-  have cd : CtlOk cx (wakeCfg cx c.passed y) u := by
+  have cd : CtlOk cx (wakeCfg cx c.passed ty y) u := by
     simp only [wakeCfg, checkedCfg]
     split
     · assumption
@@ -294,12 +305,12 @@ private theorem History.deep (a : History cx c s t P) (ctx : WaitStart cx c s)
       | [pr] => do
         let ⟨r, _hq⟩ ← raiser cx pr.fault
         let db ← openBlock cx "deep" c []
-        let d := { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
+        let d := { c with ctl := .exec (.ask r) l.loc [.lit (.loc l.loc)] }
         fill db d (← gen cx d)
         let deep : Option Target ← pure (some { block := db.block, args := #[] })
         k deep
       | _ => throw "the call key has more than one precondition" >>= k) t = .ok (body, u)) :
-    ∃ target v, History cx c s v (fun sf => P sf ∧ DeepImpl cx (sf.entry cx) sf.T sf.W c l target) ∧
+    ∃ target v, History cx c s v (fun sf => P sf ∧ DeepImpl cx (sf.entry cx) sf.T sf.W c l.loc target) ∧
       k target v = .ok (body, u) := by
   rcases pres : cx.sig.callPres with _ | ⟨pr, _ | ⟨a', rest⟩⟩ <;> rw [pres] at h
   · exact ⟨none, t, a.map (fun _ p => ⟨p, pres⟩), h⟩
@@ -310,7 +321,7 @@ private theorem History.deep (a : History cx c s t P) (ctx : WaitStart cx c s)
     obtain ⟨code, w, hg, h⟩ := bind_ok h
     obtain ⟨⟨⟩, w₁, hf, h⟩ := bind_ok h
     obtain ⟨params, av⟩ := a.openEmpty hv
-    have gt : GenLt cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] } c := by
+    have gt : GenLt cx { c with ctl := .exec (.ask r) l.loc [.lit (.loc l.loc)] } c := by
       simp [GenLt, Prod.lex_def, Cfg.msr, hc, SCtl.sz, SCtl.todo, SCtl.rank, quiet]
     have aw := av.call ctx gt
       (ctl_wf (av.grow.wf ctx.wf) (by simp [SCtl.vars, atomVars]))
@@ -341,6 +352,7 @@ private theorem park_step {ticket : Atom} (hf : GenFreshGoal) (hc : c.ctl = .par
     cases ht
     cases kind : cx.sig.kindOf (s.T q) <;> rw [kind] at h₃ <;> try cases h₃
     rename_i rt
+    obtain ⟨owns, h₃⟩ := need_bind_ok h₃
     obtain ⟨woke, t, ho, h⟩ := bind_ok h₃
     have a := start cx base ok
     obtain ⟨t₁, a₁, h⟩ := a.woke ctx (q := q) (l := l) rfl ho h
@@ -357,7 +369,7 @@ private theorem park_step {ticket : Atom} (hf : GenFreshGoal) (hc : c.ctl = .par
     apply a₅.map
     rintro sf ⟨⟨⟨g, y, yn, yt, yp, yc⟩, r, rn, rt', rp, rc⟩, hd⟩
     have qlt := hw.kept q (by simp [Cfg.kept, Cfg.live, SCtl.vars, atomVars])
-    exact .park rfl (by rw [g.T_eq ok.toSized qlt]; exact kind) znew wnew rfl rfl
+    exact .park rfl (by rw [g.T_eq ok.toSized qlt]; exact kind) (beq_iff_eq.mp owns) znew wnew rfl rfl
       ⟨y, yp, yt, yn, yc⟩ ⟨r, rp, rt', rn, rc⟩ hd (by simpa using (Bool.and_eq_true _ _).mp task |>.2)
 
 private theorem History.halt (a : History cx c s t P) (ctx : WaitStart cx c s)

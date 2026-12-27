@@ -545,7 +545,7 @@ def Program.plainTy (p : Program) (t : TyId) : Bool :=
 def Program.subsetTy (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
   | .opt a => p.plainTy a || p.isBorrow a
-  | .ticket a => p.plainTy a && !p.owns a
+  | .ticket a => p.plainTy a
   | .ref _ => p.isBorrow t
   | .unowned a => (p.kindOf a).isCls
   | _ => p.plainTy t
@@ -1398,7 +1398,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     let .ticket ta := cx.kind (cx.varTy q) | fail w .inv1 "ticket" fun _ => "park needs a Ticket[B]"
     req (cx.inRun b) w .inv5 "sync" fun _ => "park where the context may be sync(i), which never waits"
     req cx.c.final w .inv5 "park" fun _ => "park outside a task body: only the task's own frame sleeps"
-    checkArm cx b n S (cx.kept b) #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
+    checkArm cx b n S (cx.kept b) #[ta] (cx.p.ownPos #[ta]) { tag := "resume", binds := #[z], target := t1 }
     checkArm cx b n S (cx.kept b) #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
     match t3, cx.p.callPres with
     | some t3, _ :: _ => checkArm cx b n S (cx.kept b) #[] #[] { tag := "deep", binds := #[], target := t3 }

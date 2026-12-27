@@ -54,7 +54,7 @@ the same holding. -/
   | .seq b, .seq b' => b = b'
   | .scope, .scope => True
   | .op o d r, .op o' _ d' r' => o = o' ∧ r = r' ∧ LRel (VAgree x) d d'
-  | .await, .await _ => True
+  | .await l, .await k => l = k
   | .case arms, .case arms' => arms = arms'
   | .jump h d r, .jump h' d' r' => h = h' ∧ r = r' ∧ LRel (VAgree x) d d'
   | .ret d r, .ret d' r' => r = r' ∧ LRel (VAgree x) d d'
@@ -111,7 +111,7 @@ the `hand` variables hold. -/
 /-- What follows the stop self-check, on both sides. -/
 @[expose] def PlanRel (x : Ctx) : PlanNext → SPlanNext → Prop
   | .ret vs, .ret as | .done vs, .done as => LRel (VAgree x) vs as
-  | .park t, .park a _ => VAgree x t a
+  | .park t l, .park a k => VAgree x t a ∧ l = k
   | _, _ => False
 
 /-- The control of a Core-E state and of a static configuration. The stop
@@ -120,7 +120,7 @@ self-check of task `t` reads the context `cv` holds. -/
   | .eval e, .eval e' => e = e'
   | .ret vs, .ret as => LRel (VAgree x) vs as
   | .exec o vs, .exec o' _ as => o = o' ∧ LRel (VAgree x) vs as
-  | .park t, .park a _ => VAgree x t a
+  | .park t l, .park a k => VAgree x t a ∧ l = k
   | .clean todo n, .clean todo' n' => todo.map x.σ = todo' ∧ NextRel cx x n n'
   | .plan s t n, .plan cv s' n' => s = s' ∧ evalAtom x.envK (.var cv) = some (.ctx .run t) ∧ PlanRel x n n'
   | _, _ => False
@@ -188,10 +188,10 @@ at the request Core-E is about to make (`WaitAt`). -/
 /-- The values the control holds. -/
 @[expose] def Ctl.evs : Ctl → List EV
   | .ret vs | .exec _ vs => vs
-  | .park t => [t]
+  | .park t _ => [t]
   | .clean _ (.ret vs) | .clean _ (.jump _ vs) => vs
   | .plan _ _ (.ret vs) | .plan _ _ (.done vs) => vs
-  | .plan _ _ (.park t) => [t]
+  | .plan _ _ (.park t _) => [t]
   | _ => []
 
 /-- Every holding tag that `ev` carries is below `n`. -/

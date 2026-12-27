@@ -388,6 +388,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           simp [Array.getElem?_eq_getElem hj, htag, ExecCtx.tag] at hca
           obtain ⟨f, hf, hok, he⟩ := takeArm_one hc hfe hb hrel (hsite j hj) hca (.int (Int64.ofNat i))
             (findTy_ok G.sigma (k := .int) rfl) rfl (facts_ready G hb hrel.facts) (.empty rfl (by simp)) fun _ => rfl
+          simp only [pickTokens, List.flatMap_nil] at hf
           simp only [caseTag, ExecCtx.tag, hfind', hf]
           exact inv_of hrun hstore hok (he ▸ hcallers)
         | run =>
@@ -409,6 +410,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               · intro u hu; simp only [Value.tokens, List.mem_singleton] at hu; exact hu ▸ mem
               · rw [lends]; intro u hu; simp only [Value.tokens, List.mem_singleton] at hu; exact hu ▸ mem)
             fun _ => rfl
+          simp only [pickTokens, List.flatMap_nil] at hf
           simp only [caseTag, ExecCtx.tag, hfind', hf]
           exact inv_of hrun hstore hok (he ▸ hcallers)
       · -- The parts of a value: they take over its holding, or are lent as it is.
@@ -657,7 +659,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         have hk' : p.kindOf (varTyAt (p.entry fr.entry) (siteOf (defSites (p.entry fr.entry)) q)) = .ticket ta := by
           simpa [Ctx.kind, Ctx.varTy, hcx, ctxOf_e, ctxOf_ds] using hk
         have haw : awaits p st = .park ta := by
-          simp [awaits, hrun, hstack, hblk, hpc, hedge, hk']
+          simp [awaits, hrun, hstack, hblk, hpc, hedge, resumeType, hk']
         simp only [answerOk, haw] at hin
         have noisy : (ctxOf p fr.entry).quietEdge fr.block = true → fr.loans = [] := fun hq => by
           simp [Ctx.quietEdge, ctxOf_e, Array.getElem?_eq_getElem hb, hedge] at hq
@@ -691,7 +693,8 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             (fun k hk => by simp at hk; subst hk; simpa using hz) h1
             v (fun _ => hvt) (G.sigma.inCtx hvt hta ec) (kept_ready G hb hrel.facts store')
             (.plain (G.sigma.tickets _ _ hk) fun _ hc => absurd hc hta) noisy
-          simp only [hf, hdeep, ↓reduceIte]
+          change takeArm p _ _ _ (pickTokens [v] (p.ownPos #[ta])) = .ok f at hf
+          simp only [resumeType, hk', hf, hdeep, ↓reduceIte]
           exact inv_of hrun hstore' hok (he ▸ hcallers)
         | stop w store' =>
           obtain ⟨⟨n, rfl⟩, hstore'⟩ := hin
@@ -700,6 +703,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             (fun k hk => by simp at hk; subst hk; simpa using hr) h2
             (.reason n) (reason_ty_ok G.sigma rfl) rfl (kept_ready G hb hrel.facts store')
             (.empty rfl (by simp)) noisy
+          simp only [pickTokens, List.flatMap_nil] at hf
           simp only [hf]
           exact inv_of hrun hstore' hok (he ▸ hcallers)
         | none => exact hinv
