@@ -19,6 +19,7 @@ import shutil
 import struct
 import subprocess
 import sys
+from textwrap import indent
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/exec"))
@@ -441,10 +442,18 @@ var armor := 6
 
 
 def loop_heads():
-    """§3.7.2: recheck at the settled head. Only a repeated, changing head shows oscillation."""
+    """§3.7.2: recheck at the settled head and keep independent errors when a head is unresolved."""
     loops = "".join("\t" * i + "while on:\n" for i in range(1, 10))
     body = "\t" * 10
-    clear = "extends Node\nfunc f(on: bool, x: int?) -> void:\n\tif x == None:\n\t\treturn\n" + loops + body + "x = None\n"
+    enter = "extends Node\nfunc f(on: bool, x: int?) -> void:\n\tif x == None:\n\t\treturn\n"
+    clear = enter + loops + body + "x = None\n"
+    typo = enter + """	while on:
+		if x == None:
+			pass
+		if missing is int:
+			pass
+		x = None
+"""
     cycle = """extends Node
 class Base:
 	pass
@@ -452,19 +461,27 @@ class Derived extends Base:
 	pass
 func g(on: bool) -> void:
 	var f: Callable = func() -> Base: return Base.new()
-""" + loops + body + ("\n" + body).join(["f = func():", "\tif f.call() is Base:", "\t\treturn Derived.new()", "\treturn Base.new()"]) + "\n"
-    found = compiled("heads", {"clear.pet": clear, "use.pet": clear + "\tvar v: int = x\n", "cycle.pet": cycle})
+""" + loops + indent("""f = func():
+	if f.call() is Base:
+		return Derived.new()
+	return Base.new()
+var wrong: String = on
+""", body)
+    found = compiled("heads", {"clear.pet": clear, "use.pet": clear + "\tvar v: int = x\n", "cycle.pet": cycle, "typo.pet": typo})
     check(found["clear.pet"] == ("done", []), f"the inner assignment removes the narrowing: {found['clear.pet']}")
-    for path, place, why in (("use.pet", "15:15", 'Expected "int", found "int?"'),
-                             ("cycle.pet", "16:10", 'The type of "f" is not the same in every round')):
+    for path, wanted in {
+        "use.pet": [('15:15', 'Expected "int", found "int?"')],
+        "typo.pet": [('8:6', '"missing" is not declared')],
+        "cycle.pet": [('16:10', 'The type of "f" is not the same in every round'), ('21:31', 'Expected "String", found "bool"')],
+    }.items():
         status, errors = found[path]
-        check(status == "invalid" and len(errors) == 1 and errors[0].startswith(f"res://{path}:{place}: {why}"),
-              f"{path} reports only {why} at {place}: {status} {errors}")
+        check(status == "invalid" and len(errors) == len(wanted) and
+              all(any(e.startswith(f"res://{path}:{place}: {why}") for e in errors) for place, why in wanted),
+              f"{path} reports only {wanted}: {status} {errors}")
 
 
 def annotated():
-    """The annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
-    # §6.5.1: the entire array is one leaf, however many layers its elements have.
+    """Exports (§6.5.1) and annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
     grid = "extends Node\n@export var grid: Array[Array[Array[Array[Array[Array[int]]]]]] = []\n"
     result = compiled("grid", {"grid.pet": grid})["grid.pet"]
     check(result == ("done", []), f"the inspector can store the array: {result}")
