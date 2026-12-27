@@ -740,6 +740,9 @@ structure Problem where
   /-- Where the problem may have hidden warnings. None if the whole file is in doubt. -/
   span : Option Span := none
 
+/-- As the user reads it, without its place. A file can have both kinds, so each problem says which it is. -/
+def Problem.said (p : Problem) : String := if p.unsupported then s!"[unsupported] {p.text}" else p.text
+
 /-- A warning or a hint, as the user reads it. It takes no program away (§7.1.2), so it is no `Problem`. -/
 structure Notice where
   hint : Bool

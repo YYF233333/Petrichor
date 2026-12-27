@@ -10,10 +10,12 @@
 #include "compiler/base/diagnostic.h"
 #include "compiler/front/build.h"
 #include "compiler/front/worker.h"
+#include "compiler/project/input.h"
 #include "compiler/project/state.h"
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -61,6 +63,17 @@ public:
 	// next one drops the last, or the project goes back to the older state for it.
 	Check check(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<base::FileId>> p_files, front::Worker::Urgency p_urgency);
 
+	struct Analysis {
+		front::Ticket ticket;
+		// To be read once the ticket has ended as Done. Without scripts before, and after any
+		// other end.
+		std::shared_ptr<const front::CheckAnswer> found;
+	};
+	// Checks all scripts and scenes of the snapshot by the rules of a build, and makes no
+	// program. `p_skipped` is World::skipped. It asks for the models of binary files that are
+	// not in `inputs` yet, and has nothing to say before they are.
+	Analysis analyze(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::vector<std::string> p_skipped, front::Worker::Urgency p_urgency);
+
 	struct Build {
 		front::Ticket ticket;
 		// To be read once the ticket has ended as Done.
@@ -79,6 +92,8 @@ public:
 
 private:
 	const std::shared_ptr<const State> &go_to(front::Bench &r_bench, const std::shared_ptr<const snapshot::Snapshot> &p_snapshot);
+	// A call about the whole project, with the engine that the snapshot has.
+	front::Ended call(PetrichorFrontJob p_job, const std::shared_ptr<const snapshot::Snapshot> &p_snapshot, const front::wire::Bytes &p_input, const front::StopFlag &p_stop, front::wire::Bytes &r_answer);
 
 	PetrichorFront front_;
 	base::ProjectTables tables_;
@@ -86,8 +101,9 @@ private:
 	// Of the worker's thread alone: the solver's state.
 	std::shared_ptr<const State> state_;
 	uint64_t state_inputs_ = 0; // What was there when it was made (`InputStore::count`).
-	// Of the last build, which has the engine's tables for the next one.
-	std::shared_ptr<const engine::HostFacts> build_host_;
+	// Of the last call about the whole project, which has the engine's tables for the next one.
+	std::shared_ptr<const engine::HostFacts> host_;
+	InputReader reader_{ tables_ };
 	// Last, so that the thread has ended when the others go.
 	front::Worker worker_;
 };

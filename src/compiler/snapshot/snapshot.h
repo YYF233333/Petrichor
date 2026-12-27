@@ -13,6 +13,8 @@
 #include "compiler/snapshot/engine_api.h"
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -163,6 +165,7 @@ public:
 	const ResourceInfo *resource(base::FileId p_path) const;
 	// "uid://..." to path; invalid when unknown.
 	base::FileId uid_path(std::string_view p_uid) const;
+	const std::map<std::string, base::FileId, std::less<>> &uids() const;
 	const EngineApiTable &engine() const { return *engine_; }
 	// Scene models the snapshot carries: the editor's unsaved scenes, which the
 	// adapter packs into the editor's view when it publishes (target

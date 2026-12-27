@@ -7,8 +7,8 @@ public import Front.Scene.Wire
 public section
 
 /-
-The bytes of `PETRICHOR_FRONT_BUILD` (src/admit/front.h), in 32-bit words, little-endian. Bytes
-and texts stand behind the count of their bytes, a list behind the count of its items.
+The bytes of `PETRICHOR_FRONT_BUILD` and `PETRICHOR_FRONT_CHECK` (src/admit/front.h), in 32-bit words,
+little-endian. Bytes and texts stand behind the count of their bytes, a list behind the count of its items.
 -/
 
 namespace Front.ProgramWire
@@ -55,12 +55,38 @@ def putGap (g : Gap) (out : ByteArray) : ByteArray := putText g.text (Codec.bool
 def putScene (s : SceneBuilt) (out : ByteArray) : ByteArray :=
   putList putGap s.gaps (putList putTold s.notices (putList putFault s.errors (putText s.path out)))
 
-/-- `scenes` is none where they were not checked, which is not that nothing is wrong: one that was is in the list without
-errors too. -/
-def answer (bs : List Built) (scenes : Option (List SceneBuilt) := none) : ByteArray :=
-  let out := putList putBuilt bs (version.put () .empty)
+/-- None where they were not checked, which is not that nothing is wrong: one that was is in the list without errors too. -/
+def putScenes (scenes : Option (List SceneBuilt)) (out : ByteArray) : ByteArray :=
   match scenes with
   | none => Codec.putWord 0 out
   | some ss => putList putScene ss (Codec.putWord 1 out)
+
+def answer (bs : List Built) (scenes : Option (List SceneBuilt) := none) : ByteArray :=
+  putScenes scenes (putList putBuilt bs (version.put () .empty))
+
+/-! ## The answer of a check -/
+
+def putPosition (at_ : Option Position) (out : ByteArray) : ByteArray :=
+  match at_ with
+  | none => Codec.putWord 0 out
+  | some p => Codec.putWord p.column (Codec.putWord p.line (Codec.putWord 1 out))
+
+/-- `severity` is 0 for an error, 1 for a warning and 2 for a hint. Only the last two have a `code`. -/
+def putReport (severity : UInt32) (code : String) (at_ : Option Position) (text : String) (out : ByteArray) : ByteArray :=
+  putText text (putPosition at_ (putText code (Codec.putWord severity out)))
+
+/-- What a build says of the source of a script, with each place by itself. -/
+def putChecked (file : String × Except (List Problem) Checked × List Notice) (out : ByteArray) : ByteArray :=
+  let (path, checked, notices) := file
+  let errors : List (Option Position × String) := match checked with
+    | .ok _ => []
+    | .error problems => (problems.map fun p => (p.at_, p.said)).eraseDups
+  let reports : List (ByteArray → ByteArray) :=
+    errors.map (fun (at_, text) => putReport 0 "" at_ text) ++
+    notices.map fun n => putReport (if n.hint then 2 else 1) n.code n.at_ n.text
+  putList (fun put => put) reports (putText path out)
+
+def analysis (a : Analysis) : ByteArray :=
+  putScenes a.scenes (putList putChecked a.files (version.put () .empty))
 
 end Front.ProgramWire
