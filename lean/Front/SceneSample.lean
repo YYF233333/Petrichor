@@ -62,8 +62,8 @@ def hostMembers : List ((HostRef × NameId) × (Option ClassRef × HostMember)) 
      (some (engine "BoxContainer"),
        .const (.enum_ (.engine (some (nameOf "BoxContainer")) (nameOf "AlignmentMode")) []) (some (.int 0)))),
    ((.cls (engine "Button"), nameOf "text"),
-     (some (engine "Button"), .prop (.builtin .string) (some (.builtin .string)) (some (nameOf "get_text"))
-       (some (nameOf "set_text")) none)),
+     (some (engine "Button"), .prop (.builtin .string) (some (.builtin .string)) (some ⟨nameOf "get_text", []⟩)
+       (some ⟨nameOf "set_text", [none]⟩) none)),
    -- Of a class above.
    ((.cls (engine "Button"), nameOf "pressed"), (some (engine "BaseButton"), .signal (.signal default []))),
    ((.cls (engine "Button"), nameOf "add_child"),

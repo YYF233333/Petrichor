@@ -802,7 +802,7 @@ the request and its preconditions on demand from the host snapshot. -/
 structure Externals where
   text : NameId → String
   engineBase : NameId → Option (Option NameId)
-  methodCall : NameId → NameId → List Ty → Ty → Bool → Except String MethodCall
+  methodCall : Lean.Name → List Ty → Ty → Except String (Option MethodCall)
   libraryType : DeclId → Option String
   /-- Includes the enums of the prelude, which have no script class. -/
   plainEnum : EnumRef → Bool

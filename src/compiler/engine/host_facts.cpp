@@ -139,10 +139,11 @@ static_assert(std::size(BINARY_OPERATORS) == size_t(syntax::BinaryOp::Power) + 1
 const char *const UNARY_OPERATORS[] = { "unary-", "unary+", "~", "not" };
 static_assert(std::size(UNARY_OPERATORS) == size_t(syntax::UnaryOp::Not) + 1);
 
-std::optional<wire::IntRange> range_of(std::optional<ops::IntRange> p_range) {
-	return p_range ? std::optional<wire::IntRange>(wire::IntRange(uint32_t(*p_range))) : std::nullopt;
+std::optional<wire::IntRange> range_of(const snapshot::EngineMethod &p_method, uint32_t p_index) {
+	const auto range = ops::param_int_range(p_method.owner, p_method.name, p_index);
+	return range ? std::optional<wire::IntRange>(wire::IntRange(uint32_t(*range))) : std::nullopt;
 }
-static_assert(uint32_t(ops::IntRange::INT8) == uint32_t(wire::IntRange::Int8) && uint32_t(ops::IntRange::CHAR32) == uint32_t(wire::IntRange::Char32));
+static_assert(uint32_t(ops::IntRange::INT8) == uint32_t(wire::IntRange::Int8) && uint32_t(ops::IntRange::UINT4) == uint32_t(wire::IntRange::Uint4));
 
 wire::NameKind kind_of(builtin::MemberName::Kind p_kind) {
 	switch (p_kind) {
@@ -353,7 +354,7 @@ public:
 			const bool nullable = takes_null && !builtin::param_non_null(p_method.owner, p_method.name, uint32_t(i));
 			View type = reported(param.type, false, nullable);
 			std::optional<wire::ConstVal> given = i >= first_default ? std::optional<wire::ConstVal>(value_in(param.default_value, type)) : std::nullopt;
-			made.params.push_back({ id(param.name), std::move(type), std::move(given), range_of(ops::param_int_range(p_method.owner, p_method.name, uint32_t(i))) });
+			made.params.push_back({ id(param.name), std::move(type), std::move(given), range_of(p_method, uint32_t(i)) });
 		}
 		if (p_method.is_vararg) {
 			made.rest = View{ View::Variant{} };
@@ -460,6 +461,18 @@ private:
 		}
 		return View{ View::Dict{ wire::Box<View>(element(p_types.substr(0, middle))), wire::Box<View>(element(p_types.substr(middle + 1))) } };
 	}
+	std::optional<wire::HostAccessor> accessor(const snapshot::EngineMethod *p_method) const {
+		if (!p_method || p_method->is_static || p_method->is_vararg || p_method->is_virtual) {
+			return std::nullopt;
+		}
+		wire::HostAccessor result;
+		result.name = id(p_method->name);
+		for (uint32_t i = 0; i < p_method->params.size(); i++) {
+			result.ranges.push_back(range_of(*p_method, i));
+		}
+		return result;
+	}
+
 	const snapshot::EngineMethod *find_method(const snapshot::EngineClass &p_class, std::string_view p_name) const {
 		for (const snapshot::EngineClass *cls = p_name.empty() ? nullptr : &p_class; cls; cls = engine_.find_class(cls->parent)) {
 			for (const snapshot::EngineMethod &method : cls->methods) {
@@ -542,12 +555,8 @@ HostFacts::Data::Class HostFacts::Data::Reading::cls(const snapshot::EngineClass
 		} else if (property.writable) {
 			prop.write = prop.read;
 		}
-		if (!property.getter.empty()) {
-			prop.get = id(property.getter);
-		}
-		if (!property.setter.empty()) {
-			prop.set = id(property.setter);
-		}
+		prop.get = accessor(getter);
+		prop.set = accessor(setter);
 		if (property.index >= 0) {
 			prop.index = property.index;
 		}

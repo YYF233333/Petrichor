@@ -386,6 +386,10 @@ def pressure():
         # Ring's component writes through its owner. Clearing it changes the loose
         # result immediately and the next promised read must fail (§6.6.2).
         "relatives": Program(folder("relatives"), [], ["0.5", "true"], (("ParentType", "part.pet", 10),), engine=True),
+        # Ring writes through Control's hidden setter. OptionButton's takes a
+        # 32-bit index, so it must never receive the truncated 1 (§6.2).
+        "anchor": Program(folder("anchor"), ["anchor.pet", "select.pet"], ["(-1280.0, -720.0)", "(-1278.0, -720.0)"],
+            (("NarrowInt", "select.pet", 6),), engine=True),
         "loot": loot(),
         "stash": stash(),
         "rewards": Program({"rewards.pet": (HERE / "rewards.pet").read_text(encoding="utf-8")},

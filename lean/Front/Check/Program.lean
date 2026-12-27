@@ -72,20 +72,27 @@ private def objectType (t : Ty) : Bool :=
   Check.Builtin.Host.isObject (match t with | .option u => u | u => u)
 
 /-- The same rules are applied to the loaded method by the game (§8.2.2). -/
-private def methodCall (v : DeclView) (c m : NameId) (ps : List Ty) (t : Ty) (tried : Bool) :
-    Except String MethodCall := do
+private def methodCall (v : DeclView) (row : Lean.Name) (ps : List Ty) (t : Ty) :
+    Except String (Option MethodCall) := do
+  let .num (.num way cls) key := row | return none
+  unless [`engine.call, `engine.try, `engine.get, `engine.set].contains way do return none
+  let (c, x) := (cls.toUInt32, key.toUInt32)
+  let (m, ranges) ← match way, v.fact (.hostMember (.cls (.engine c)) x) with
+    | `engine.get, some (_, .prop _ _ (some a) _ _) | `engine.set, some (_, .prop _ _ _ (some a) _) =>
+      pure (a.name, none :: a.ranges)
+    | `engine.call, some (_, .method f) | `engine.try, some (_, .method f) =>
+      let receiver := if f.static then [] else [none]
+      pure (x, receiver ++ f.params.map (·.range) ++ f.rest.toList.map fun _ => none)
+    | _, _ => throw s!"{v.text c} has no binding for {v.text x} that the compiler can call"
   let member := s!"{v.text c}.{v.text m}"
-  let some (_, .method f) := v.fact (.hostMember (.cls (.engine c)) m)
-    | throw s!"{v.text c} has no method {v.text m} that the compiler can call"
-  let receiver := if f.static then [] else [none]
-  let ranges := receiver ++ f.params.map (·.range) ++ f.rest.toList.map fun _ => none
+  let tried := way == `engine.try
   unless ps.length == ranges.length do throw s!"{member} is called with other operands than it has"
   let checks := (ps.zip ranges).zipIdx.filterMap fun ((p, range), i) =>
     if Ops.Engine.needsAlive (objectType p) (p matches .option _) then some (i, ArgumentCheck.alive)
     else range.map fun r => (i, .fits r.bounds)
   let failure := if tried then some "failed"
     else if Ops.Engine.nullFault tried (objectType t) (t matches .option _) then some "null" else none
-  return { name := (if tried then "engine.try." else "engine.call.") ++ member, checks, failure }
+  return some { name := (if tried then "engine.try." else "engine.call.") ++ member, checks, failure }
 
 private def externals (v : DeclView) : Externals where
   text := v.text

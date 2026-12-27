@@ -564,7 +564,7 @@ def constVal : Codec ConstVal where
 /-! ## Answers of C++ -/
 
 def int32Range : Codec IntRange :=
-  enum [.int8, .int16, .int32, .uint8, .uint16, .uint32, .char32] (by intro b; cases b <;> decide) (by decide)
+  enum [.int8, .int16, .int32, .uint8, .uint16, .uint32, .char32, .uint2, .uint4] (by intro b; cases b <;> decide) (by decide)
 
 def hostParam : Codec HostParam :=
   (word.pair (view.pair ((option constVal).pair (option int32Range)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
@@ -584,10 +584,13 @@ def hostFunc : Codec HostFunc :=
     (fun x => (x.params, x.rest, x.result, x.static, x.virtual, x.changes, x.hash, x.filter, x.error, x.names))
     (fun _ => rfl)
 
+def hostAccessor : Codec HostAccessor :=
+  (word.pair (list (option int32Range))).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.name, x.ranges)) (fun _ => rfl)
+
 def member : Codec HostMember :=
   sum
     [⟨hostFunc, .method⟩,
-     ⟨view.pair ((option view).pair ((option word).pair ((option word).pair (option int32)))),
+     ⟨view.pair ((option view).pair ((option hostAccessor).pair ((option hostAccessor).pair (option int32)))),
       fun (a, b, c, d, e) => .prop a b c d e⟩,
      ⟨view, .signal⟩, ⟨view.pair (option constVal), fun (a, b) => .const a b⟩, ⟨bool, .enum_⟩, ⟨classRef, .cls⟩,
      ⟨unit, fun _ => .unknown⟩]

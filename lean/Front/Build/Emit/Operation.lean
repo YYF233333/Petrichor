@@ -214,10 +214,7 @@ def fits (i : Nat) (bounds : Int64 × Int64) : M CoreK.Pre := do
 def fault : M CoreK.TyId := type (.named "Fault" #[])
 
 /-- Materialize the checked preconditions in order and lend every held argument. -/
-def callsMethod (c m : NameId) (ps : List Ty) (t : Ty) (tried : Bool := false) : M UInt32 := do
-  let call ← match (← read).externals.methodCall c m ps t tried with
-    | .ok call => pure call
-    | .error reason => stop reason
+def callsMethod (call : MethodCall) (ps : List Ty) (t : Ty) : M UInt32 := do
   let params ← ps.mapM coreType
   let pres ← call.checks.mapM fun (i, check) => match check with
     | .alive => alive i
@@ -273,12 +270,11 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
     if crossing.any needsWrapper then
       stop "a Callable taking or returning a typed function or signal is not supported yet"
   let operands := (List.range ps.length).map Operand.arg
-  match name with
-  | .num (.num way c) m =>
-    if way == `engine.call then return { op := .ask (← callsMethod (.ofNat c) (.ofNat m) ps t), operands }
-    if way == `engine.try then return { op := .ask (← callsMethod (.ofNat c) (.ofNat m) ps t (tried := true)), operands }
-  | .num `engine.new c => return { op := .ask (← newEngine (.ofNat c)), operands }
-  | _ => pure ()
+  match (← read).externals.methodCall name ps t with
+  | .ok (some call) => return { op := .ask (← callsMethod call ps t), operands }
+  | .error reason => stop reason
+  | .ok none => pure ()
+  if let .num `engine.new c := name then return { op := .ask (← newEngine (.ofNat c)), operands }
   let given ← ps.mapM coreType
   let result ← coreResult t
   match name, given, result with
