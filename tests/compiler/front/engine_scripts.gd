@@ -3,8 +3,7 @@
 #
 #     godot --headless --path <project> --script <this file> -- <out.txt>
 #
-# It takes the same lists as src/adapter/editor/foreign_members.cpp. The project has to be
-# imported first. engine_scripts.py compares the two.
+# The project has to be imported first. engine_scripts.py compares the two.
 extends SceneTree
 
 

@@ -32,44 +32,17 @@
 
 #include "admit/front.h"
 #include "compiler/front/answer.h"
+#include "compiler/front/ended.h"
 #include "compiler/front/input.h"
 #include "compiler/front/store.h"
 
-#include <atomic>
 #include <cstdint>
 #include <optional>
-#include <string>
-#include <variant>
 #include <vector>
 
 namespace petrichor::compiler::front {
 
-struct Done {};
-// Nothing is wrong, but these have to be fetched first, by a thread of the engine. There
-// can be more after them.
-struct Needs {
-	std::vector<snapshot::InputRequest> inputs;
-};
-// The flag said Drop, or GiveWay. What was worked out until then is kept.
-struct Dropped {};
-struct GaveWay {};
-// A mistake of the compiler: a status other than DONE, or a result that cannot be read.
-struct Failed {
-	std::string why;
-};
-using Ended = std::variant<Done, Needs, Dropped, GaveWay, Failed>;
-
-// Whether work is to end before it is done. The solver looks at it in every question of
-// a call: once it is set, every answer is empty and the result of the call is not kept.
-enum class Stop : uint8_t {
-	No,
-	GiveWay, // Somebody waits for other work (worker.h).
-	Drop, // Nobody needs this work any more.
-};
-using StopFlag = std::atomic<Stop>;
-
-// One state of the project, and the results so far. Not for several threads at once: the
-// worker (worker.h) has the only one.
+// One state of the project, and the results so far. Not for several threads at once.
 class Solver {
 public:
 	Solver(PetrichorFront p_front, Store &r_store) :
@@ -78,9 +51,9 @@ public:
 	// Both have to live until the next state is set.
 	void set_state(const Facts &p_facts, const Inputs &p_inputs);
 
-	// Each returns when all of it is in the store, or tells why it is not. It goes through
-	// the whole list also where one of it needs an input, so that `Needs` has as many as
-	// can be told at once.
+	// Each returns when all of it is in the store, or tells why it is not. What was worked
+	// out before a stop is kept. It goes through the whole list also where one of it needs an
+	// input, so that `Needs` has as many as can be told at once.
 	Ended items(const std::vector<wire::Item> &p_items, const StopFlag &p_stop);
 	// Work out the headers first, then each body as an item with its own dependencies.
 	Ended files(const std::vector<uint32_t> &p_files, const StopFlag &p_stop);

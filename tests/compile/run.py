@@ -19,6 +19,7 @@ import shutil
 import struct
 import subprocess
 import sys
+from textwrap import indent
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/exec"))
@@ -363,11 +364,26 @@ def refused():
         check(all(e.startswith(f"res://{path}:{place or ''}") for e in errors), f"{path}: the errors stand at {place}: {errors}")
     check(found["fine.pet"][0] == "done", f"fine.pet beside them compiles: {found['fine.pet']}")
 
-    # A file that breaks off (§1.4) can have a class_name that nobody can read. So a name that nothing has could be that one:
-    # its file has no error of its own, and says which one it rests on.
-    found = compiled("broken", {"syntax.pet": "extends Node\n\nfunc _ready() -> void:\n\tprint(1\n", "name.pet": UNDECLARED, "fine.pet": FINE})
+    def undeclared(errors):
+        return [e.startswith("res://name.pet:4:8: ") and '"other"' in e for e in errors] == [True]
+
+    # A file that breaks off (§1.4) without a class_name takes no name from the others.
+    broken = "extends Node\n\nfunc _ready() -> void:\n\tprint(1\n"
+    found = compiled("broken", {"syntax.pet": broken, "name.pet": UNDECLARED, "fine.pet": FINE})
     check([status for status, _ in found.values()] == ["invalid", "invalid", "done"], f"beside a file that breaks off: {found}")
+    check(undeclared(found["name.pet"][1]), f"name.pet has its own error: {found['name.pet']}")
+
+    # With a class_name that nobody can read, a name that nothing has could be that one: its file has no error of its own, and
+    # says which one it rests on.
+    found = compiled("unnamed", {"syntax.pet": "class_name\n" + broken, "name.pet": UNDECLARED, "fine.pet": FINE})
+    check([status for status, _ in found.values()] == ["invalid", "invalid", "done"], f"beside a class_name without a name: {found}")
     check(["res://syntax.pet" in e for e in found["name.pet"][1]] == [True], f"name.pet rests on syntax.pet: {found['name.pet']}")
+
+    # One that can be read is the name of that class, and of no other: only what uses it rests on its file.
+    found = compiled("named", {"syntax.pet": "class_name Broken\n" + broken, "name.pet": UNDECLARED, "use.pet": "extends Node\n\nvar held: Broken?\n", "fine.pet": FINE})
+    check([status for status, _ in found.values()] == ["invalid", "invalid", "invalid", "done"], f"beside a class that breaks off: {found}")
+    check(undeclared(found["name.pet"][1]), f"name.pet has its own error: {found['name.pet']}")
+    check(["res://syntax.pet" in e for e in found["use.pet"][1]] == [True], f"use.pet rests on syntax.pet: {found['use.pet']}")
 
     # An enum without cases (§2.1.4) breaks nothing off, so an error elsewhere stays one.
     found = compiled("empty", {"empty.pet": "extends Node\n\nenum Nothing {}\n", "name.pet": UNDECLARED})
@@ -440,8 +456,69 @@ var armor := 6
 """
 
 
+def loop_heads():
+    """§3.7.2: recheck at the settled head and keep independent errors when a head is unresolved."""
+    loops = "".join("\t" * i + "while on:\n" for i in range(1, 10))
+    body = "\t" * 10
+    enter = "extends Node\nfunc f(on: bool, x: int?) -> void:\n\tif x == None:\n\t\treturn\n"
+    clear = enter + loops + body + "x = None\n"
+    typo = enter + """	while on:
+		if x == None:
+			pass
+		if missing is int:
+			pass
+		x = None
+"""
+    cycle = """extends Node
+class Base:
+	pass
+class Derived extends Base:
+	pass
+func g(on: bool, x: int?) -> void:
+	var f: Callable = func() -> Base: return Base.new()
+""" + loops + indent("""f = func():
+	if f.call() is Base:
+		return Derived.new()
+	return Base.new()
+var wrong: String = on
+x = missing
+""", body)
+    # Every loop loses a different narrowing. The signature of g depends on the innermost write.
+    inner = 'f = func() -> String: return ""\n'
+    for i in range(12):
+        inner = (f"var v{i} := x\nif v{i} == None:\n\treturn\nwhile on:\n" + indent(inner + f"v{i} = None\n", "\t"))
+    pressure = """extends Node
+func test(on: bool, x: int?) -> void:
+	var f: Callable = func() -> int: return 1
+	var g: Callable = func() -> int: return 1
+	while on:
+		if g.call() is String:
+			pass
+		g = func(): return f.call()
+""" + indent(inner, "\t\t")
+    found = compiled("heads", {"clear.pet": clear, "use.pet": clear + "\tvar v: int = x\n", "cycle.pet": cycle,
+                               "typo.pet": typo, "pressure.pet": pressure})
+    status, errors = found["pressure.pet"]
+    check(status in ("done", "unsupported") and all(map(is_marked, errors)), f"a pending signature gives no source error: {errors}")
+    check(found["clear.pet"] == ("done", []), f"the inner assignment removes the narrowing: {found['clear.pet']}")
+    for path, wanted in {
+        "use.pet": [('15:15', 'Expected "int", found "int?"')],
+        "typo.pet": [('8:6', '"missing" is not declared')],
+        "cycle.pet": [('16:10', 'The type of "f" is not the same in every round'),
+                      ('21:31', 'Expected "String", found "bool"'), ('22:15', '"missing" is not declared')],
+    }.items():
+        status, errors = found[path]
+        check(status == "invalid" and len(errors) == len(wanted) and
+              all(any(e.startswith(f"res://{path}:{place}: {why}") for e in errors) for place, why in wanted),
+              f"{path} reports only {wanted}: {status} {errors}")
+
+
 def annotated():
-    """The annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
+    """Exports (§6.5.1) and annotations about warnings (§2.5). A warning is no error (§7.1.2)."""
+    grid = "extends Node\n@export var grid: Array[Array[Array[Array[Array[Array[int]]]]]] = []\n"
+    result = compiled("grid", {"grid.pet": grid})["grid.pet"]
+    check(result == ("done", []), f"the inspector can store the array: {result}")
+
     found = compiled("notes", {"misused.pet": MISUSED, "warned.pet": WARNED, "useless.pet": "extends Node\n\n@warning_ignore(\"onready_export\")\nvar hp := 5\n",
                                "named.pet": NAMED, "named_within.pet": NAMED_WITHIN, "no_names.pet": NO_NAMES, "head.pet": HEAD})
 
@@ -504,7 +581,7 @@ def unknown():
 
 # Each compiles projects of its own, into folders of its own.
 with concurrent.futures.ThreadPoolExecutor(JOBS) as threads:
-    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown)]:
+    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown, loop_heads)]:
         part.result()
 if "--keep" not in sys.argv and not failures:
     shutil.rmtree(OUT, ignore_errors=True)

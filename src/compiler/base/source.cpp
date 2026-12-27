@@ -4,25 +4,21 @@
 
 namespace petrichor::compiler::base {
 
-std::shared_ptr<const SourceText> SourceText::make(std::string p_text) {
-	if (p_text.size() > MAX_SOURCE_BYTES) {
+std::shared_ptr<const SourceText> SourceText::make(std::string p_bytes) {
+	if (p_bytes.size() > MAX_SOURCE_BYTES) {
 		return nullptr;
 	}
-	if (p_text.compare(0, 3, "\xEF\xBB\xBF") == 0) {
-		p_text.erase(0, 3);
-	}
-	const Fingerprint fingerprint = fingerprint_of(p_text);
-	return std::shared_ptr<const SourceText>(new SourceText(std::move(p_text), fingerprint));
+	return std::shared_ptr<const SourceText>(new SourceText(std::move(p_bytes)));
 }
 
-SourceText::SourceText(std::string p_text, Fingerprint p_fingerprint) :
-		text_(std::move(p_text)), fingerprint_(p_fingerprint) {}
+SourceText::SourceText(std::string p_bytes) :
+		bytes_(std::move(p_bytes)), begin_(bytes_.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0), fingerprint_(fingerprint_of(text())) {}
 
 size_t SourceText::heap_bytes() const {
 	// The buffer of a short string is inside the string.
-	const uintptr_t self = reinterpret_cast<uintptr_t>(&text_);
-	const uintptr_t data = reinterpret_cast<uintptr_t>(text_.data());
-	return data - self < sizeof(text_) ? 0 : text_.capacity() + 1;
+	const uintptr_t self = reinterpret_cast<uintptr_t>(&bytes_);
+	const uintptr_t data = reinterpret_cast<uintptr_t>(bytes_.data());
+	return data - self < sizeof(bytes_) ? 0 : bytes_.capacity() + 1;
 }
 
 LineTable::LineTable(std::string_view p_text) {

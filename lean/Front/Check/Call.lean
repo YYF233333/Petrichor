@@ -474,7 +474,7 @@ def choice (c : Cx) (n : UInt32) (spot : CoreK.Spot) (es : List Builtin.Entry) (
   let args := ss.drop of.toList.length
   let es := exactly (← ofKind c es args) args
   let ks ← candidates c n of args es
-  let k ← Choice.choose c.where_ n (ofPacked ss (ks.map (·.bare ss))) ss (es.length ≤ 1 || ss matches [.array ..])
+  let k ← Choice.choose c.where_ n (ofPacked ss ks) ss (es.length ≤ 1 || ss matches [.array ..])
   let items ← asks c n spot k.types args.head? k.asks
   Operator.whole c n ss { k with items }
 

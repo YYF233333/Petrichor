@@ -126,8 +126,9 @@ bool is_table(const Node &a) {
 	return a.type ? a.type->kind == ValueKind::DICTIONARY : a.held == Variant::DICTIONARY;
 }
 
-// The items of an array and the entries of a dictionary. Nothing that a walk
-// does runs code of a program, so they stay where they are.
+// The items of an array and the entries of a dictionary. The items stay where they
+// are, so text_of, which can run a script that writes to the array, walks a copy
+// (spec §4.1.2 第 3 点).
 class Items {
 	const Node &array;
 
@@ -594,7 +595,10 @@ String text_of(const Node &a, bool p_inside, Path &r_path) {
 		r_path.push_back(a.slot());
 		String all;
 		if (is_array(a)) {
-			const Items items(a);
+			const Array now = static_cast<const Array *>(a.at)->duplicate(false);
+			Node copy = a;
+			copy.at = &now;
+			const Items items(copy);
 			for (int64_t i = 0; i < items.size; i++) {
 				all += (i ? ", " : "") + text_of(items[i], true, r_path);
 			}

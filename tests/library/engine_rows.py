@@ -50,6 +50,8 @@ def expression(params, how):
 
 
 def left_out(name, params, result, body, line):
+    if result in ("Array", "Dictionary") and name.startswith(f"{result}.new.") and len(params) > 1:
+        return "needs agreeing type tags, class names and scripts (project_build/constructors.pet)"
     if {"Callable", "Signal", "Object"} & {*params, result.removesuffix("?")}:
         return "a Callable, a Signal or an object, which the test does not compare"
     if name.removeprefix("util.") in STATEFUL or name in ("Array.shuffle", "Array.pick_random"):

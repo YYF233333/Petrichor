@@ -8,6 +8,7 @@
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/global_constants.hpp>
 #include <godot_cpp/classes/worker_thread_pool.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
@@ -32,8 +33,6 @@ std::string text(const Dictionary &p_info, const char *p_key) {
 	return utf8_of(p_info.get(p_key, String()));
 }
 
-} // namespace
-
 // As core/extension/extension_api_dump.cpp reads them (get_property_info_type_name(); 6b1d992).
 snapshot::EngineType type_of(const Dictionary &p_info) {
 	snapshot::EngineType type;
@@ -54,8 +53,6 @@ snapshot::EngineType type_of(const Dictionary &p_info) {
 	}
 	return type;
 }
-
-namespace {
 
 std::vector<snapshot::EngineParam> params_of(const Dictionary &p_info) {
 	std::vector<snapshot::EngineParam> params;

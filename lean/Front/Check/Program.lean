@@ -62,10 +62,14 @@ def Project.checked (p : Project) (selected : FileBodies) (early : List Problem)
   let among (ps : List Problem) (q : Problem) : Bool := q.unsupported && q.at_.isSome && ps.any (·.at_ == q.at_)
   let problems := failed.filter (!among f.problems ·) ++ early ++ f.problems
   let problems := problems.filter (!among (problems.filter (!·.unsupported)) ·)
+  let uses := if problems.isEmpty then f.uses p.view bodies else []
+  -- A class without a tree can be named without an error, and it has no program that this one could go by.
+  let broken := uses.find? fun d => (p.view.decl? d).any (·.skipped)
+  let problems := problems ++ broken.toList.map fun d => p.rests f.id (.syntax d.file)
   let checked := if !problems.isEmpty then .error problems else do
     let defaults ← p.defaults f
     return { cls := f.cls, inner := f.inner, classes := p.classes, bodies := bodies.map (·.toBody) ++ defaults
-             uses := f.uses p.view bodies, loc := locOf p.view, line := fun at_ => (p.position at_).map (·.line) }
+             uses, loc := locOf p.view, line := fun at_ => (p.position at_).map (·.line) }
   (checked, heard p.view p.position p.span f.ignored (f.said ++ said) problems)
 
 private def objectType (t : Ty) : Bool :=
@@ -121,6 +125,6 @@ def check (host : DeclView) (s : Snapshot) : Analysis :=
     | .ok x => p.checked x (early x.file ++ cycles x.file.id)
     -- Of a file without a tree nothing else is known.
     | .error problems => (.error problems, []))
-  { externals := externals p.view, debug := s.debug, position := p.position, files, scenes := p.scenes }
+  { externals := externals p.view, debug := s.debug, position := p.position, excerpt := p.excerpt, files, scenes := p.scenes }
 
 end Front.Check.Program

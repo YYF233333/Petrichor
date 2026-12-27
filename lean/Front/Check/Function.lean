@@ -125,7 +125,7 @@ def Cx.ofLambda (c : Cx) (b : Syntax.Block) (async : Bool := false) : Cx :=
   let fn := Walk.root b
   { c with
     inAssert := false
-    inside := { fn, lambda := true, async, gives := some (signed fn), block := fn, depth := c.inside.depth } }
+    inside := { fn, lambda := true, async, gives := some (signed fn), block := fn } }
 
 /-- A lambda, whose body `b` is checked by `body` in a context that comes from `c.ofLambda b`. -/
 def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.Ident) (ps : Syntax.Params) (ret : Option Syntax.TypeExpr)

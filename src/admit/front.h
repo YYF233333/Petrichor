@@ -89,6 +89,9 @@ typedef enum PetrichorFrontJob {
 	// autoloads and scripts in other languages have. The last it needs only without the rest
 	// of the project.
 	PETRICHOR_FRONT_BUILD = 6,
+	// Same input as BUILD. Front.ProgramWire.analysis returns structured diagnostics
+	// before emission and linking.
+	PETRICHOR_FRONT_CHECK = 7,
 } PetrichorFrontJob;
 
 // The stack in bytes that the thread of a call has to have. Lean goes over a

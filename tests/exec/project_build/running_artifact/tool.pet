@@ -1,0 +1,19 @@
+class_name Dropper
+extends Node
+
+@reflect func go(other: Node) -> void:
+	other.set_script(null)
+	if ResourceLoader.has_cached("res://room.tscn"):
+		print(preload("room.tscn").resource_path)
+
+@reflect func method() -> Callable:
+	return go
+
+@reflect func closure() -> Callable:
+	return func(other: Node) -> void: go(other)
+
+@reflect func late() -> Callable:
+	return func() -> void:
+		var x := Dropper.new()
+		x.go(x)
+		x.free()

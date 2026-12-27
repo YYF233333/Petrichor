@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string_view>
+#include <tuple>
 
 namespace petrichor::compiler::front {
 
@@ -182,8 +183,8 @@ private:
 		}
 	}
 
-	// Only values from the text reader arrive here. It bounds nesting at the source
-	// (scene_text.cpp, DEEPEST). The live editor reader also handles cyclic arrays.
+	// Both readers bound the nesting at the source, that of text (scene_text.cpp, DEEPEST) and
+	// that of what the engine has loaded, where an array can have itself inside.
 	void value(uint32_t p_value) {
 		using scene::ValueKind;
 		const scene::Value &value = model_.values[p_value];
@@ -379,6 +380,52 @@ bool read_scene(wire::Reader &r_from, SceneReport &r_scene) {
 	return read_text(r_from, r_scene.path) && read_list(r_from, r_scene.errors, read_fault) && read_list(r_from, r_scene.notices, read_notice) && read_list(r_from, r_scene.gaps, read_gap);
 }
 
+bool read_report(wire::Reader &r_from, ScriptReport &r_report) {
+	bool placed;
+	if (!wire::read(r_from, r_report.severity) || !read_text(r_from, r_report.code) || !wire::read(r_from, placed)) {
+		return false;
+	}
+	if (placed) {
+		base::SourcePosition &at = r_report.at.emplace();
+		if (!r_from.word(at.line) || !r_from.word(at.column)) {
+			return false;
+		}
+	}
+	return read_text(r_from, r_report.excerpt) && read_text(r_from, r_report.text);
+}
+
+bool read_checked(wire::Reader &r_from, CheckedScript &r_script) {
+	return read_text(r_from, r_script.path) && read_list(r_from, r_script.reports, read_report);
+}
+
+// What the answers of both calls have in common: a part for each source, and the scenes.
+template <typename Script>
+std::string read_answer(const wire::Bytes &p_answer, const std::vector<Source> &p_sources, bool (*p_read)(wire::Reader &, Script &), std::vector<Script> &r_scripts, std::optional<std::vector<SceneReport>> &r_scenes) {
+	wire::Reader from(p_answer);
+	uint32_t revision;
+	if (!from.word(revision) || revision != tag::REVISION) {
+		return "the answer has a different protocol revision";
+	}
+	uint32_t count;
+	if (!from.count(count) || count != p_sources.size()) {
+		return "the answer is not about each script";
+	}
+	r_scripts.resize(count);
+	for (uint32_t i = 0; i < count; i++) {
+		if (!p_read(from, r_scripts[i])) {
+			return "unreadable answer at byte " + std::to_string(from.at);
+		}
+		if (r_scripts[i].path != p_sources[i].path) {
+			return "the answer is about " + r_scripts[i].path + " in the place of " + p_sources[i].path;
+		}
+	}
+	bool checked;
+	if (!wire::read(from, checked) || (checked && !read_list(from, r_scenes.emplace(), read_scene))) {
+		return "unreadable answer about scenes at byte " + std::to_string(from.at);
+	}
+	return from.done() ? "" : "extra bytes after the answer";
+}
+
 // The type of the answer is that of the question.
 template <typename Question>
 bool put(wire::Bytes &r_bytes, const typename Question::Answer &p_answer) {
@@ -410,13 +457,13 @@ struct Call {
 		wire::Reader from(p_question, p_size);
 		wire::Question question;
 		if (!wire::read(from, question) || !from.done()) {
-			call.error = "Unreadable question of a build at byte " + std::to_string(from.at);
+			call.error = "Unreadable question about a project at byte " + std::to_string(from.at);
 			return;
 		}
 		call.answer.clear();
 		if (!call.facts.answer(question, call.answer)) {
 			const wire::Fact *fact = std::get_if<wire::Fact>(&question);
-			call.error = "A build asks for " + (fact ? "the fact " + std::to_string(fact->v.index()) : std::string("an item")) + ", which it has to work out itself";
+			call.error = "The call about a project asks for " + (fact ? "the fact " + std::to_string(fact->v.index()) : std::string("an item")) + ", which it has to work out itself";
 			return;
 		}
 		*r_answer = { call.answer.data(), call.answer.size() };
@@ -448,36 +495,31 @@ wire::Bytes build_input(bool p_debug, const std::vector<Source> &p_sources, cons
 }
 
 std::string read_build(const wire::Bytes &p_answer, const std::vector<Source> &p_sources, BuildAnswer &r_answer) {
-	wire::Reader from(p_answer);
-	uint32_t revision;
-	if (!from.word(revision) || revision != tag::REVISION) {
-		return "the build answer has a different protocol revision";
-	}
-	uint32_t count;
-	if (!from.count(count) || count != p_sources.size()) {
-		return "the build does not answer for each script";
-	}
 	BuildAnswer answer;
-	answer.scripts.resize(count);
-	for (uint32_t i = 0; i < count; i++) {
-		Compiled &script = answer.scripts[i];
-		if (!read_script(from, script)) {
-			return "unreadable build answer at byte " + std::to_string(from.at);
-		}
-		if (script.path != p_sources[i].path) {
-			return "the build answers for " + script.path + " in the place of " + p_sources[i].path;
-		}
+	if (std::string why = read_answer(p_answer, p_sources, read_script, answer.scripts, answer.scenes); !why.empty()) {
+		return why;
+	}
+	for (const Compiled &script : answer.scripts) {
 		const bool done = script.status == Compiled::Status::Done;
 		if (done ? script.artifact.empty() || !script.errors.empty() : !script.artifact.empty() || !script.lines.empty() || script.errors.empty()) {
 			return "the build gives " + script.path + (done ? " no program, or errors beside it" : " no reason, or a program beside its errors");
 		}
 	}
-	bool checked;
-	if (!wire::read(from, checked) || (checked && !read_list(from, answer.scenes.emplace(), read_scene))) {
-		return "unreadable answer of a build about scenes at byte " + std::to_string(from.at);
+	r_answer = std::move(answer);
+	return "";
+}
+
+std::string read_check(const wire::Bytes &p_answer, const std::vector<Source> &p_sources, CheckAnswer &r_answer) {
+	CheckAnswer answer;
+	if (std::string why = read_answer(p_answer, p_sources, read_checked, answer.scripts, answer.scenes); !why.empty()) {
+		return why;
 	}
-	if (!from.done()) {
-		return "extra bytes after the build answer";
+	const auto place = [](const ScriptReport &p_report) {
+		const base::SourcePosition at = p_report.at.value_or(base::SourcePosition());
+		return std::make_tuple(!p_report.at, at.line, at.column);
+	};
+	for (CheckedScript &script : answer.scripts) {
+		std::stable_sort(script.reports.begin(), script.reports.end(), [&](const ScriptReport &p_a, const ScriptReport &p_b) { return place(p_a) < place(p_b); });
 	}
 	r_answer = std::move(answer);
 	return "";
@@ -556,9 +598,9 @@ bool BuildFacts::answer(const wire::Question &p_question, wire::Bytes &r_bytes) 
 	return false;
 }
 
-Ended run_build(PetrichorFront p_front, const BuildFacts &p_facts, const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer) {
+Ended run_project(PetrichorFront p_front, PetrichorFrontJob p_job, const BuildFacts &p_facts, const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer) {
 	Call call{ p_facts, p_stop, r_answer, {}, {} };
-	const PetrichorFrontStatus status = p_front(PETRICHOR_FRONT_BUILD, p_input.data(), p_input.size(), Call::ask, &call, Call::receive, &call);
+	const PetrichorFrontStatus status = p_front(p_job, p_input.data(), p_input.size(), Call::ask, &call, Call::receive, &call);
 	switch (p_stop.load()) {
 		case Stop::GiveWay:
 			return GaveWay{};
@@ -571,7 +613,7 @@ Ended run_build(PetrichorFront p_front, const BuildFacts &p_facts, const wire::B
 		return Failed{ std::move(call.error) };
 	}
 	if (status != PETRICHOR_FRONT_DONE) {
-		return Failed{ "The build returned status " + std::to_string(status) };
+		return Failed{ "Front end job " + std::to_string(p_job) + " returned status " + std::to_string(status) };
 	}
 	return Done{};
 }

@@ -93,6 +93,10 @@ base::FileId Snapshot::uid_path(std::string_view p_uid) const {
 	return found == uids_->paths.end() ? base::FileId() : found->second;
 }
 
+const std::map<std::string, base::FileId, std::less<>> &Snapshot::uids() const {
+	return uids_->paths;
+}
+
 std::shared_ptr<const scene::SceneModel> Snapshot::scene_model(const scene::SceneKey &p_key) const {
 	const auto found = scene_models_->by_key.find(p_key);
 	return found == scene_models_->by_key.end() ? nullptr : found->second;

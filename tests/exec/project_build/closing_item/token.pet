@@ -1,0 +1,7 @@
+extends Farewell
+
+func own() -> String:
+	return Depot.key()
+
+func other() -> Resource:
+	return Depot.item()

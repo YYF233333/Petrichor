@@ -153,7 +153,7 @@ def called (n : NameId) («given» : Nat) (around : Around := {}) : List Entry :
 
 /-! ## Operators -/
 
-/-- `<` and its kin on two of one type that has parts, or of a type parameter. -/
+/-- Order two values of the same type by its `Ord` capability. -/
 def ordered (op : BinaryOp) : Entry where
   vars := 1
   params := fun | [t] => [t, t] | _ => []
@@ -178,6 +178,7 @@ def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
         of2 (Library.array_concat .variant) (newArray .variant []) (of1 asArray (.arg 0))
       [.plain _ _ (of1 bareArray (of2 (Library.array_concat .variant) left (of1 asArray (.arg 1))))]
     | .equal => [.plain _ _ (sameType (.builtin .bareArray))]
+    | .less | .lessEqual | .greater | .greaterEqual => [ordered op]
     | _ => []
   | .builtin .bareDict, .builtin .bareDict =>
     if op matches .equal then [.plain _ _ (sameType (.builtin .bareDict))]
@@ -190,7 +191,7 @@ def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
       | some e => [e]
       | none =>
         if op matches .in_ && r == .bareDict then [Table.in__Variant_Dictionary]
-        else if op matches .less | .lessEqual | .greater | .greaterEqual && l == r && l.elem?.isSome then [ordered op]
+        else if op matches .less | .lessEqual | .greater | .greaterEqual && l == r && (l == .bool || l.elem?.isSome) then [ordered op]
         else (texts op l r).toList
   | l, r =>
     match op, r with
@@ -334,10 +335,7 @@ def packedFrom (b : Builtin) : List Entry :=
 /-- `T(v)` of a Variant: what it holds decides how it is converted (§3.1.2). No handle of the engine is
 made this way. -/
 def fromVariant (b : Builtin) : List Entry :=
-  let there : Bool := match b with
-    | .bareCallable | .bareSignal | .rid => false
-    | _ => true
-  if there then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct (.builtin b)) (.arg 0)) with exact := true }] else []
+  if b.fromVariant then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct (.builtin b)) (.arg 0)) with exact := true }] else []
 
 /-- `Array(xs)` and `Dictionary(d)`: what the engine knows such a one as (§6.4.1). -/
 def bareOf : Builtin → List Entry

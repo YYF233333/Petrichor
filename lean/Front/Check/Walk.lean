@@ -206,7 +206,7 @@ end
 
 /-- The code of a loop at `n`. -/
 def _root_.Check.Cx.inLoop (c : Cx) (n : UInt32) : Cx :=
-  { c with inside := { c.inside with loop := some n, depth := c.inside.depth + 1 } }
+  { c with inside := { c.inside with loop := some n } }
 
 mutual
 
@@ -493,7 +493,7 @@ def stmt (c : Cx) : Stmt → Step
   | .while_ l e b =>
     let yes : Way := ⟨e.id, .yes⟩
     let out : Way := ⟨l.id, .out⟩
-    c.loops l.id ⟨l.id, .again⟩ c.inside.depth (assignedBlock b)
+    c.loops l.id ⟨l.id, .again⟩ (assignedBlock b)
       (c.region yes (expr c e (some (yes, out)) ≫ .outcome e.id yes out) ≫ block (c.inLoop l.id) b ≫ .leave ⟨l.id, .again⟩)
   | .for_ l x t e b =>
     let x := x.map fun x => (x.name, root b)

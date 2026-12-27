@@ -98,6 +98,13 @@ func typing() -> void:
 	await check_shown(code, "", "types of the project and of the engine")
 	code.text = text + "\nfunc coord() -> int:\n\treturn Legacy.position\n"
 	await check_shown(code, 'Expected "int", found "Vector2"', "the native property of a GDScript autoload")
+	var ranged := text + "\nconst LIMIT := 10\n@export_range(0, LIMIT) var shots := 1\n"
+	code.text = ranged
+	await check_shown(code, "", "a constant number as the end of a range")
+	code.text = ranged.replace("LIMIT := 10", 'LIMIT := "high"')
+	await check_shown(code, "@export_range", "a constant text there")
+	code.text = ranged
+	await check_shown(code, "", "the number again")
 	code.text = text
 	await check_shown(code, "", "the error is gone with the text")
 
@@ -183,7 +190,11 @@ func late() -> void:
 	EditorInterface.get_script_editor().get_current_editor().emit_signal("_validation_updated")
 	await frames(10)
 	check(message(code).contains("Enmy"), "the error is shown by itself, though the list of members asked first: %s" % message(code))
+	PetExecTest.hold_checks(true)
 	code.text = text
+	code.get_parent().emit_signal("validate_script")
+	check(not message(code), "it goes with its text, before the check of the next one has ended: %s" % message(code))
+	PetExecTest.hold_checks(false)
 	await check_shown(code, "", "the text before")
 
 

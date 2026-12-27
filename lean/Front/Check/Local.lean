@@ -90,11 +90,9 @@ end Flow
 /-! ## In the state -/
 
 def St.declare (s : St) (l : Local) (now : Now) : St :=
-  match s with
-  | { slots, locals, names, flow, exits, reports } =>
-    let x := locals.size
-    { slots, exits, reports, locals := locals.push l, flow := flow.give x now
-      names := names.insert l.decl.name (x :: names.getD l.decl.name []) }
+  let x := s.locals.size
+  { s with locals := s.locals.push l, flow := s.flow.give x now
+           names := s.names.insert l.decl.name (x :: s.names.getD l.decl.name []) }
 
 /-- Changes the flow, which nobody else has meanwhile. -/
 @[inline] def St.mapFlow (s : St) (f : Flow → Flow) : St :=

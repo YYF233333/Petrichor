@@ -387,6 +387,7 @@ class Solver::Run final : public Items {
 				*output_ = std::move(p_result.answer);
 				break;
 			case PETRICHOR_FRONT_BUILD:
+			case PETRICHOR_FRONT_CHECK:
 				break; // Not made here (build.h).
 		}
 		pop();

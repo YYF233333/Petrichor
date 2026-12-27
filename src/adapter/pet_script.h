@@ -36,7 +36,7 @@
 namespace petrichor {
 
 struct PetInstance;
-struct PreloadedValue;
+struct PreloadBatch;
 
 // A new independent host entry can abandon objects between object.new and
 // object.deliver. Its cleanup must leave any outer construction alone.
@@ -78,7 +78,7 @@ class PetScript : public godot::ScriptExtension {
 	// The members that the engine finds by their names without an entry: those of a test's
 	// fixture, which of_artifact fills in as it makes the script. No other script has any.
 	godot::HashMap<godot::StringName, const exec::Member *> fixture_members;
-	std::vector<std::shared_ptr<const PreloadedValue>> preloads;
+	std::vector<std::shared_ptr<const PreloadBatch>> preloads;
 	// The engine's classes that fits() has found to fit.
 	mutable godot::HashSet<godot::StringName> fitting;
 
