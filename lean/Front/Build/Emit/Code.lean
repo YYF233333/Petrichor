@@ -113,9 +113,10 @@ def exp (env : Locals) : Exp → M Val
         return { steps, code := ← boundOn owner on (.op (.ask row) [] (← here)) }
       let row ← makeFunction "method" (← contractOf (.slot (.call f))).2 f.sig.ty
       return { steps, code := .op (.ask row) [on] (← here) }
-  | .signal at_ on owner name t => do
+  | .signal at_ on owner name t ownerArgs => do
     let found ← object env on
     standing at_ do
+      unless ownerArgs.isEmpty do stop "a signal of a class with these type arguments is not supported yet"
       let (on, steps) ← received env.toScope owner found
       let row ← signalOf owner name t
       return { steps, code := ← boundOn owner on (.op (.ask row) [on] (← here)) }

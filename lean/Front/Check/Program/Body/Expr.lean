@@ -255,7 +255,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       let on := !defn.static || (b.from_ matches .value _) || ((b.from_ matches .bare) && c.site.self)
       if defn.static then
         -- Only the current class is known to be initialized already (§5.2.1).
-        if c.view.ty != .cls (.script owner) [] then noCode "a static function value of another class" at_
+        if c.view.ty != .cls (.script owner) fn.typeArgs then noCode "a static function value of another class" at_
         if on && c.classes.any (fun cs => cs.all.toList.any fun (_, cls) =>
             cls.fills.any fun f => f.asked == d && f.runs != d) then
           noCode "a static function value overridden in a subclass" at_
@@ -288,9 +288,9 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
         let some name := names[i]? | lost c n
         let row : _root_.Check.Row [base.type] type := ⟨.str `field (← .fact (.text name))⟩
         pure (.op at_ { wants := [base.type], form := Builtin.of1 row (.arg 0) } [base])
-      | .decl d _ => do
+      | .decl d args => do
         let some { kind := .signal, parent := some owner, name := some x, .. } ← decl? d | lost c n
-        pure (.signal at_ (← receiver c b a) owner (← .fact (.text x)) type)
+        pure (.signal at_ (← receiver c b a) owner (← .fact (.text x)) type (args.map TyN.ty))
       | .autoload x _ => pure (.read at_ (.autoload x) type)
       | .singleton (.engine k) => pure (.read at_ (.singleton k) type)
       | .host (.cls (.engine k)) s (.signal _) => do
