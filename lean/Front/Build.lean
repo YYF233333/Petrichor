@@ -17,7 +17,7 @@ namespace Front.Build
 open Out Front.Check.Program
 
 /-- What makes the program of a file. -/
-def maker (p : Analysis) (library : CoreK.Program) (tasks : Bool) (c : Check.Program.Checked) : Link.Maker where
+def maker (p : Analysis) (library : Emit.Library) (tasks : Bool) (c : Check.Program.Checked) : Link.Maker where
   path := c.cls.path
   root := (Sym.of c.cls.name .self).text
   run sigma := do
@@ -42,7 +42,7 @@ def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except 
     (Link.link p.debug (expanded.scripts.map (maker p library tasks))).map fun made => made.mapError fun
       | .stop s => .stop { s with at_ := s.at_.map expanded.place }
       | why => why
-  | .error why => ready.map fun _ => .error (.stop { at_ := none, text := s!"src/ops/library.e: {why}" })
+  | .error why => ready.map fun _ => .error (.stop { at_ := none, text := s!"reading the library rows: {why}" })
 
 /-! ## What the user reads -/
 

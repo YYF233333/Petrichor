@@ -191,7 +191,17 @@ lean_words = env.Command(
 
 # Signatures for compile-time evaluation of library operations.
 sys.path.insert(0, Dir("src/library").abspath)
+import builtin_rows
 import gen_library
+
+engine_rows = env.Command(
+    [build_dir + "/gen/library/builtins.gen.inc", "build/gen/lean/builtins.e"],
+    [File(api_file), File("src/library/builtin_rows.py"), File("src/fresh.py")],
+    Action(lambda target, source, env: builtin_rows.generate(str(source[0]), str(target[0]), str(target[1])), "Generating $TARGETS"),
+)
+# A standalone Lean build can replace the shared builtins.e with the default API's rows.
+AlwaysBuild(engine_rows)
+Precious(engine_rows)
 
 lean_rows = env.Command(
     "build/gen/lean/Library.lean",
@@ -441,11 +451,10 @@ if {"library", "lean_library"} & set(COMMAND_LINE_TARGETS):
         lean_library.build_library(target, str(admit_runtime[0]), toolchain, shutil.which("lake"), lean_prefix(), modules, GetOption("num_jobs"))
 
     admit_runtime = env.Command("build/admit/" + platform + "/libleanrt.a", [File("src/admit/lean_library.py"), File("src/admit/runtime_start.cpp"), File("lean/lean-toolchain")], admit_action(build_admit_runtime, "Building Lean's runtime from source"))
-    # Front.Build.Emit.Rows takes in two files by include_str. Of these library.e has its hash in
-    # the generated Library.lean (src/fresh.py), and rows.txt stands here itself.
+    # Of the files read by Front.Build.Emit.Rows, library.e has its hash in Library.lean.
     admit_library = env.Command(
         "tests/exec/project/bin/" + admit_name,
-        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["src/admit/lean_library.py", "lean/lakefile.toml", "lean/lean-toolchain", "src/library/rows.txt", lean_gen[0], lean_kinds[0], *lean_words[1:], lean_rows[0]]] + [File(f) for f in admit_lean_files(["lean"])],
+        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["src/admit/lean_library.py", "lean/lakefile.toml", "lean/lean-toolchain", "src/library/rows.txt", lean_gen[0], lean_kinds[0], *lean_words[1:], lean_rows[0], engine_rows[1]]] + [File(f) for f in admit_lean_files(["lean"])],
         admit_action(build_admit_library, "Linking $TARGET"),
     )
     env.SideEffect(lake_runs, admit_runtime + admit_library)
@@ -473,21 +482,14 @@ if "library" in COMMAND_LINE_TARGETS:
     if env["target"] == "editor":
         library_env.Prepend(LIBS=[compiler_library])
     library_env.Textfile(build_dir + "/gen/admit/library.gen.h", [f'#define PETRICHOR_ADMIT_LIBRARY "{admit_name}"'])
-    # The rows of src/ops/library.e, and those of the engine's own types.
-    import builtin_rows
+    # The rows of src/ops/library.e.
     import gen_rows
 
     library_gen_dir = build_dir + "/gen/library/"
-    engine_api = File("thirdparty/godot-cpp/gdextension/extension_api-" + env["api_version"].replace(".", "-") + ".json")
     library_env.Command(
         [library_gen_dir + f for f in ("rows.gen.h", "rows.gen.cpp", "faults.gen.h")],
         [File(ops_gen.LIBRARY), File(ops_gen.METHODS), File("src/library/rows.txt"), File("src/library/gen_rows.py"), File("src/library/gen_library.py")],
         Action(lambda target, source, env: gen_rows.generate(gen_rows.pathlib.Path(str(target[0])).parent), "Generating $TARGETS"),
-    )
-    library_env.Command(
-        library_gen_dir + "builtins.gen.inc",
-        [engine_api, File("src/library/builtin_rows.py")],
-        Action(lambda target, source, env: builtin_rows.generate(str(source[0]), str(target[0])), "Generating $TARGET"),
     )
     # The engine's virtual methods, which its release builds do not list (src/adapter/engine.h).
     library_env.Command(

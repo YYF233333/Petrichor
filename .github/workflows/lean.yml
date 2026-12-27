@@ -29,6 +29,8 @@ on:
       - "src/compiler/language_gen.py"
       - "src/fresh.py"
       - "src/library/builtin_rows.py"
+      - "thirdparty/godot-cpp"
+      - "SConstruct"
       - "src/library/gen_library.py"
       - "src/library/rows.txt"
       - "src/ops/library.e"
@@ -71,6 +73,8 @@ jobs:
         working-directory: lean
     steps:
       - uses: actions/checkout@v4
+      - working-directory: .
+        run: git submodule update --init --depth 1 thirdparty/godot-cpp
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

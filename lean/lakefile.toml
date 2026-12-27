@@ -283,10 +283,15 @@ name = "library_rows"
 path = "../src/library/rows.txt"
 text = true
 
+[[input_file]]
+name = "builtin_rows"
+path = "../build/gen/lean/builtins.e"
+text = true
+
 [[lean_lib]]
 name = "FrontRows"
 roots = ["Front.Build.Emit.Rows"]
-needs = ["library_e", "library_rows"]
+needs = ["library_e", "library_rows", "builtin_rows"]
 moreLeanArgs = ["-DwarningAsError=true"]
 
 # Its module that lists the files of the checker, to miss none.

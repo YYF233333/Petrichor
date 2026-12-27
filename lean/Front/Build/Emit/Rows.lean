@@ -13,9 +13,9 @@ public section
 /-
 The types and the rows of Σ that the program of a file is written with.
 
-What the library has stands in `src/ops/library.e` alone, from which the run time makes its own
-rows too (`src/library/gen_rows.py`). A row of a program is a line of that file with the types
-of the program for its letters, and brings with it the rows that its preconditions name.
+The run time and the compiler share the rows in `src/ops/library.e` and those generated
+by `src/library/builtin_rows.py` for the chosen API. A program takes only the rows it uses,
+with its types for their letters, and the rows their preconditions name.
 
 Each script uses the checked declarations of the whole project. A class has the
 same signature in its file and in every file that refers to it.
@@ -28,12 +28,18 @@ namespace Front.Build.Emit
 open Front.Check.Program
 open Types
 
+structure Library extends CoreK.Program where
+  requestsByName : Std.HashMap String CoreK.Request
+  primsByName : Std.HashMap String CoreK.PrimDecl
+
 section
 -- Read once, by the first program that is written and not when the module is loaded.
 set_option compiler.extract_closed false
 
-def library : Thunk (Except String CoreK.Program) :=
-  .mk fun _ => CoreK.parse (include_str "../../../../src/ops/library.e")
+def library : Thunk (Except String Library) := .mk fun _ => do
+  let p ← CoreK.parse ((include_str "../../../../src/ops/library.e") ++ "\n" ++ (include_str "../../../../build/gen/lean/builtins.e"))
+  return { p with requestsByName := p.requests.foldl (fun m r => m.insert r.name r) {}
+                  primsByName := p.prims.foldl (fun m q => m.insert q.name q) {} }
 
 /-- The rows of the library that the run time does not have yet. -/
 def later : Thunk (List String) := .mk fun _ =>
@@ -47,7 +53,7 @@ end
 
 structure Cx where
   checked : Check.Program.Checked
-  library : CoreK.Program
+  library : Library
   externals : Externals
   tasks     : Bool := false
   /-- Contexts accepted by the entry currently being emitted. -/
@@ -198,15 +204,15 @@ end
 /-- More than any type of the library is deep. -/
 def libraryFuel : M Nat := return (← read).library.types.size + (← read).library.typeDecls.size + 1
 
-def copyType (ν : Names) (t : CoreK.TyId) : M CoreK.TyId := do copyTypeWith (← read).library ν (← libraryFuel) t
+def copyType (ν : Names) (t : CoreK.TyId) : M CoreK.TyId := do copyTypeWith (← read).library.toProgram ν (← libraryFuel) t
 
 /-- Declares the type `n`, which the library has. -/
-def declare (n : String) : M Unit := do declareWith (← read).library (← libraryFuel) n
+def declare (n : String) : M Unit := do declareWith (← read).library.toProgram (← libraryFuel) n
 
 /-- The request that raises the program error `kind`. `told`: it takes a text of the program for it, behind the place. -/
 def raises (kind : String) (told : Bool := false) : M UInt32 := do
   let row := if told then "rt.fail_with" else "rt.fail"
-  let some r := (← read).library.requests.find? (·.name == s!"{row}.K") | stop s!"the library has no {row}.K"
+  let some r := (← read).library.requestsByName[s!"{row}.K"]? | stop s!"the library has no {row}.K"
   let params ← r.params.mapM (copyType {})
   let replies ← r.replies.mapM fun y => return { y with payload := ← y.payload.mapM (copyType {}) }
   addRequest { r with name := s!"{row}.{kind}", params, fails := r.fails.map fun _ => kind, replies }
@@ -222,6 +228,7 @@ def readFamily (ν : Names) (name : String) : M Unit := do
   discard <| addStorage { s with name := ← ν.family name, targs, locators, content }
 
 def copyPre (ν : Names) (p : CoreK.Pre) : M CoreK.Pre := do
+  if !p.check.isEmpty && (CoreK.Fn.byName p.check).isNone then stop s!"the precondition {p.check} is not supported yet"
   let args ← p.args.mapM fun
     | .read s ts ls => do
       readFamily ν s
@@ -230,12 +237,13 @@ def copyPre (ν : Names) (p : CoreK.Pre) : M CoreK.Pre := do
   discard <| raises p.fault
   return { p with args }
 
-def prim (ν : Names) (q : CoreK.PrimDecl) : M UInt32 := do
+def copyPrim (ν : Names) (q : CoreK.PrimDecl) : M (UInt32 × CoreK.PrimDecl) := do
   let targs ← q.targs.mapM (copyType ν)
   let params ← q.params.mapM (copyType ν)
   let result ← copyType ν q.result
   let pres ← q.pres.mapM (copyPre ν)
-  addPrim { q with targs, params, result, pres }
+  let row := { q with targs, params, result, pres }
+  return (← addPrim row, row)
 
 def storage (ν : Names) (name : String) : M UInt32 := do
   let some s := (← read).library.storages.find? (·.name == name) | stop s!"the library has no {name}"
@@ -280,7 +288,7 @@ def copyRequest (ν : Names) (r : CoreK.Request) (key : String) : M (UInt32 × C
   return (← addRequest r, r)
 
 def request (ν : Names) (name : String) (key : String := name) : M (UInt32 × CoreK.Request) := do
-  let some r := (← read).library.requests.find? (·.name == name) | stop s!"the library has no {name}"
+  let some r := (← read).library.requestsByName[name]? | stop s!"the library has no {name}"
   copyRequest ν r key
 
 /-- What each call of an entry that counts a layer needs first (§4.1.3 point 2). -/
