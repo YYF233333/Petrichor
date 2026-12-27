@@ -222,10 +222,10 @@ abbrev Need := DeclId × List Ty
 
 mutual
 
-/-- The classes with type arguments that a type names. -/
+/-- The classes and interfaces with type arguments that a type names. -/
 private def classesIn : Ty → List Need
-  | .cls (.script d) ts => (if ts.isEmpty then [] else [(d, ts)]) ++ classesInAll ts
-  | .cls (.engine _) ts | .iface _ ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => classesInAll ts
+  | .cls (.script d) ts | .iface d ts => (if ts.isEmpty then [] else [(d, ts)]) ++ classesInAll ts
+  | .cls (.engine _) ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => classesInAll ts
   | .param _ | .void | .variant | .builtin _ => []
   | .packedScene t | .option t | .task t | .settled t | .array t => classesIn t
   | .result a b | .dict a b => classesIn a ++ classesIn b
@@ -334,14 +334,14 @@ private def outerArgs (c : Class) : List Ty := ((c.outer.bind cs.find?).elim [] 
 
 /-- What the class says of itself, and what its functions take and give. -/
 private def needsOfClass (c : Class) : List Need :=
-  let generic (d : Option DeclId) (args : List Ty) : List Need := if args.isEmpty then [] else d.toList.map (·, args)
-  let base := generic c.outer (outerArgs cs c) ++ generic c.base c.parentArgs
+  let around := c.outer.toList.map (·, outerArgs cs c) ++ c.base.toList.map (·, c.parentArgs) ++ c.implements
   let funcs := (c.funcs ++ c.values.flatMap (·.2.funcs)).filter fun f => !isGeneric c f
   let parts := c.values.flatMap fun (_, v) => match v.layout with
     | .record fs => fs.map (·.type)
     | .sum cases => cases.flatMap fun (_, fs) => fs.map (·.type)
-  base ++ classesInAll (c.parentArgs ++ (c.members ++ c.statics).map (·.type) ++ c.asks.map (·.type) ++ c.signals.map (·.type) ++
-    parts ++ funcs.flatMap fun f => f.ret :: f.params) ++
+  around.flatMap (fun (d, args) => needsOfOwner d args) ++
+    classesInAll ((c.members ++ c.statics).map (·.type) ++ c.asks.map (·.type) ++ c.signals.map (·.type) ++
+      parts ++ funcs.flatMap fun f => f.ret :: f.params) ++
     (c.members ++ c.statics).flatMap fun m => match m.first with | .constant e => needsOf cs e | _ => []
 
 end
@@ -444,15 +444,17 @@ def endless (flows : List Flow) : List TypeParamId :=
     let on := from_ f.to_
     if on.contains f.from_ then on.filter fun p => (from_ p).contains f.from_ else []).eraseDups
 
-/-- All that comes with the needs. What is left where the fuel ends is not listed. -/
-private def close (brings : Need → List Need) :
-    (fuel : Nat) → List Need → Std.HashMap DeclId (List (List Ty)) → Std.HashMap DeclId (List (List Ty))
+/-- The type arguments that each generic class and function has somewhere. -/
+private abbrev Found := Std.HashMap DeclId (List (List Ty))
+
+/-- All that comes with the needs, by what is there before each. What is left where the fuel ends is not listed. -/
+private def close (brings : Found → Need → List Need) : (fuel : Nat) → List Need → Found → Found
   | 0, _, found => found
   | _, [], found => found
   | n + 1, need :: rest, found =>
     let there := found.getD need.1 []
     if there.contains need.2 then close brings n rest found
-    else close brings n (brings need ++ rest) (found.insert need.1 (need.2 :: there))
+    else close brings n (brings found need ++ rest) (found.insert need.1 (need.2 :: there))
 
 section
 variable (cs : Classes)
@@ -476,28 +478,36 @@ private def unitOf (d : DeclId) : Option DeclId :=
     if own then some d else if n > 0 then some o else none
   | none => none
 
-/-- An instance of the method `asked` brings `need`, which answers for it below, in the type parameters of `asked`. -/
+/-- What the objects of `cls` have in the slot of a method with type parameters of its own. -/
 private structure Answer where
-  asked : DeclId
-  /-- The type arguments of its class with which that is so, if not with all. -/
-  outer : Option (List Ty)
-  need  : Need
+  cls  : Class
+  fill : Fill
+  /-- These type parameters. -/
+  own  : List TypeParamId
 
-private def answersOf (c : Class) : List Answer := c.fills.filterMap fun f => do
-  let ps : List Ty := (paramsOf cs f.asked).map .param
-  let n := f.askedArgs.length
-  if ps.length == n then none
-  let own := ps.drop n
-  if c.typeParams.isEmpty then return { asked := f.asked, outer := some f.askedArgs, need := (f.runs, f.runsArgs ++ own) }
-  -- For a class whose type arguments do not follow from those of `asked`, the program of its script says so.
-  let itself : List Ty := c.typeParams.map .param
-  if f.askedArgs != itself then none
-  let σ : Subst Unit := c.typeParams.zip ps
-  return { asked := f.asked, outer := none, need := (f.runs, f.runsArgs.map (Ty.subst σ) ++ own) }
+private def answersOf (c : Class) : List Answer := c.fills.filterMap fun f =>
+  let own := (paramsOf cs f.asked).drop f.askedArgs.length
+  if own.isEmpty then none else some { cls := c, fill := f, own }
+
+/-- What runs for the method at the type arguments `asked` in the objects of the class at `args`. None if the slot in these
+has other type arguments of its class. -/
+private def runsFor (a : Answer) (args asked : List Ty) : Option Need :=
+  let σ : Subst Unit := a.cls.typeParams.zip args
+  let outer := tys σ a.fill.askedArgs
+  if outer.isPrefixOf asked then some (a.fill.runs, tys σ a.fill.runsArgs ++ asked.drop outer.length) else none
+
+/-- What the instance `need` of a class or a method brings into slots, together with those of the other kind in `found`. So
+each pair of the two comes with the later one. -/
+private def brought (answers : List Answer) (found : Found) (need : Need) : List Need :=
+  answers.flatMap fun a =>
+    if a.cls.decl == need.1 then (found.getD a.fill.asked []).filterMap fun asked => runsFor a need.2 asked
+    else if a.fill.asked == need.1 then
+      (if a.cls.typeParams.isEmpty then [[]] else found.getD a.cls.decl []).filterMap fun args => runsFor a args need.2
+    else []
 
 /-- The type arguments with which the scripts use each generic class and function. What is not listed has no code, and the use
 that needs it says so. -/
-private def listed (scripts : List Class) (bodies : List Body) : Std.HashMap DeclId (List (List Ty)) :=
+private def listed (scripts : List Class) (bodies : List Body) : Found :=
   let all := cs.all.values
   let start := (scripts.filter (·.typeParams.isEmpty)).flatMap (needsOfClass cs) ++
     (bodies.filter fun b => (unitOf cs b.id.owner).isNone).flatMap (needsOfBody cs)
@@ -508,15 +518,15 @@ private def listed (scripts : List Class) (bodies : List Body) : Std.HashMap Dec
     bodies.filterMap fun b => (unitOf cs b.id.owner).map (·, needsOfBody cs b)
   let inside : Std.HashMap DeclId (List Need) := units.foldl (init := {}) fun m (d, needs) => m.insert d (needs ++ m.getD d [])
   let answers := all.flatMap (answersOf cs)
-  let uses := units.flatMap (·.2) ++ answers.map (·.need)
+  let uses := units.flatMap (·.2) ++ answers.map fun a => (a.fill.runs, a.fill.runsArgs ++ (a.own.map .param : List Ty))
   let left := endless <| uses.flatMap fun (d, ts) => ((paramsOf cs d).zip ts).flatMap fun (q, t) =>
     (paramsIn t).map fun p => { from_ := p, to_ := q, grows := t != TyN.param p }
   -- Also a class in one of these, which has their type parameters too.
   let ends (n : Need) : Bool := !(paramsOf cs n.1).any left.contains
-  let brings (need : Need) : List Need :=
+  let brings (found : Found) (need : Need) : List Need :=
     let σ : Subst Unit := (paramsOf cs need.1).zip need.2
-    let below := (answers.filter fun a => a.asked == need.1 && a.outer.all (·.isPrefixOf need.2)).map (·.need)
-    ((inside.getD need.1 [] ++ below).filter ends).map fun (d, ts) => (d, ts.map (Ty.subst σ))
+    let own : List Need := (inside.getD need.1 []).map fun (n : Need) => (n.1, tys σ n.2)
+    (own ++ brought answers found need).filter ends
   -- By the depth that `Emit` has for types too, for each use in the source.
   close brings (Emit.deep * (start.length + uses.length + 1)) (start.filter ends) {}
 
@@ -548,6 +558,7 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Clas
   let parent ← match c.parent with
     | some (.script b) => pure (some (ClassRef.script (← there b c.parentArgs)))
     | p => pure p
+  let implements : List (DeclId × List Ty) ← c.implements.mapM fun (d, ts) => return (← there d ts, [])
   let initializer ← match c.initializer with
     | some d => pure (some (← there d c.initArgs))
     | none => pure none
@@ -558,7 +569,7 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Clas
   let statics ← c.statics.mapM field
   let funcs ← c.funcs.mapM func
   let fills ← c.fills.mapM fill
-  return { c with decl, name, outer, parent, initializer, startup, members, statics, funcs, fills, typeParams := [], parentArgs := [], initArgs := [] }
+  return { c with decl, name, outer, parent, implements, initializer, startup, members, statics, funcs, fills, typeParams := [], parentArgs := [], initArgs := [] }
 
 /-- What stays of a generic class that is the class of its file. The program of a file has to have a class of that name. -/
 private def shell (c : Class) : Class :=

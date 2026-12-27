@@ -67,15 +67,15 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
     let generic := (!e.typeParams.isEmpty, "type parameters")
     let inGeneric := e.parent.any fun k => !(v.scopeIds k).isEmpty
     let inside := (inGeneric, "a type in a class with type parameters")
-    let given (as : List IfaceApp) := (as.any (!·.args.isEmpty), "an interface with type arguments")
+    let served := (cs.find? m.id).any fun c => (c.asks.map (c, ·) ++ cs.demands c).any fun (k, _) =>
+      !k.typeParams.isEmpty || (cs.line c).any (!·.typeParams.isEmpty)
+    let properties := (served, "properties of an interface together with type parameters")
     if !(around matches none | some .cls | some .iface | some .struct_) then [] else
     match e.kind with
     | .cls =>
-      let up := (v.item (.cls m.id)).says
-      let served := (cs.find? m.id).any fun c => !(cs.demands c).isEmpty && (cs.line c).any (!·.typeParams.isEmpty)
-      only [given up.implements, (served, "an interface with properties on a class with type parameters"),
-        ((cs.find? m.id).any (hostServes v cs), "an interface with a function that the engine's class has")] ++ notes ["abstract"]
-    | .iface => only [generic, inside, given (v.item (.iface m.id)).says.parents]
+      only [properties, ((cs.find? m.id).any (hostServes v cs), "an interface with a function that the engine's class has")] ++
+        notes ["abstract"]
+    | .iface => only [properties]
     | .var =>
       if around == some .iface then notes ["readonly"] else
       -- How the inspector shows it is not worked out for each type and each of these annotations (`Exports.shown`).

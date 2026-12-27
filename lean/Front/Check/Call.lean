@@ -59,7 +59,7 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
   let (s, fn) ← Read.scriptFunction d e args
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
-  if count != own && o.kind != .cls then missing c n "calls"
+  if count != own && !(o.kind matches .cls | .iface) then missing c n "calls"
   let target : Target ← match o.kind with
     | .struct_ => pure (.structMethod fn e.static)
     | .iface => pure (.method p fn)
@@ -492,21 +492,20 @@ def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : C
       choice c n k.spot es of ss
   return ⟨ss, t, use⟩
 
-/-- `t` as the class `d` above it, with the type arguments that it has there. -/
-def asAbove (d : DeclId) : View → Judge St View
-  | .option t => return .option (← asAbove d t)
-  | .cls (.script e) args => do
-    let up : Option (List View) ← ascend (fun (args : List View) k _ => return if k == d then .done (some args) else .on args)
-      baseArgs (fun _ _ => pure none) (← walkBound) args (.script e) []
-    return .cls (.script (if up.isSome then d else e)) (up.getD args)
-  | t => return t
-
-/-- `t` in the form in which it can tell the type arguments in `p`: a `Queue[int]` goes to a `Shelf[T]` as the shelf that it is. -/
-def toward (c : Cx) (n : UInt32) (p : Ty) (t : View) : Judge St View := do
-  match p.peel.2 with
-  | .cls (.script d) (_ :: _) => asAbove d t
-  | .iface _ (_ :: _) => if t.peel.2 matches .cls .. then missing c n "calls" else return t
-  | _ => return t
+/-- `t` in the form in which it can tell the type arguments in `p`: a `Queue[int]` goes to a `Shelf[T]` as the shelf that it is.
+It is what stands above `t`, if that is there with just one list of type arguments. -/
+def toward (c : Cx) (p : Ty) : View → Judge St View
+  | .option t => return .option (← toward c p t)
+  | t => do
+    let like (u : Ty) : Bool := match p.peel.2, u with
+      | .cls (.script d) _, .cls (.script e) _ | .iface d _, .iface e _ => d == e
+      | _, _ => false
+    if !(p.peel.2 matches .cls (.script _) (_ :: _) | .iface _ (_ :: _)) || like t.ty then return t
+    let above : Option (List Ty) ← Judge.rests (fun v => Front.lows v.own c.Δ true t.ty) fun v =>
+      Front.allUp v.hier c.Δ (Front.steps v.hier c.Δ t.ty) t.ty
+    match ((above.getD []).filter like).eraseDups with
+    | [u] => return u.unnamed
+    | _ => return t
 
 /-- The call `n` of what `f` is, whose type arguments the arguments and the place of the call tell (§3.5.4).
 From there on it is the call with these written out. -/
@@ -516,10 +515,10 @@ def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k :
   let tells ← (args.zip ss).zipIdx.mapM fun ((g, s), i) => do
     let some p := k.param i (g.name.map (·.1)) | return []
     match s with
-    | .val m t o => return Infer.tells n p.ty (.val m (← toward c n p.ty t) o)
+    | .val m t o => return Infer.tells n p.ty (.val m (← toward c p.ty t) o)
     | s => return Infer.tells n p.ty s
   let place ← match ← look (.goal n) with
-    | some t => if Infer.settled t.ty then pure (Infer.outward n (← toward c n t.ty k.result).ty t.ty) else pure []
+    | some t => if Infer.settled t.ty then pure (Infer.outward n (← toward c t.ty k.result).ty t.ty) else pure []
     | none => pure []
   let ts ← Infer.solve c.where_ n e.typeParams ss (tells.flatten ++ place) 0 e.typeParams.length
   meet c.site.piece c.Δ (.decl f.decl (f.outer.map TyN.ty)) (ts.map (n, ·))

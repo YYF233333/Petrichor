@@ -237,7 +237,7 @@ def cls (file : UInt32) (name : String) (base : Option UInt32) (funcs : List Fun
     (isIface := false) : Class :=
   { decl := ⟨file, 0⟩, name := { file := .cls name }, path := "", outer := none, isAbstract := false
     parent := if isIface then none else some (base.elim (.engine Word.Object) fun n => .script ⟨n, 0⟩)
-    display := name, counts := !isIface, initializer := none, startup := none, implements := implements.map (⟨·, 0⟩), members := [], funcs, fills := []
+    display := name, counts := !isIface, initializer := none, startup := none, implements := implements.map (fun n => (⟨n, 0⟩, [])), members := [], funcs, fills := []
     statics := [], properties := [], surface := "" }
 
 def family : List Class :=
