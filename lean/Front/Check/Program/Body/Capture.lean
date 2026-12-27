@@ -53,7 +53,9 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
     let args := (scope.locals.toList.drop scope.first).takeWhile (·.decl.kind == .param)
     let types ← args.mapM fun x => Judge.look fun _ : St => x.type
     let type := View.mkFunc false types [] none (← signed (Walk.root scope.body))
-    return (n, { cls, name := .lambda name i, captures, params := List.range' scope.first args.length, type })
+    let decl := c.site.decl
+    let typeArgs : List Ty := (← paramsAt decl).map .param
+    return (n, { cls, decl, typeArgs, name := .lambda name i, captures, params := List.range' scope.first args.length, type })
 
 def bindEntries (c : Cx) (cls : DeclId) (name : CodeName) (binds : List (UInt32 × BoundCall)) :
     Judge St (List (UInt32 × Closure)) := do
@@ -66,7 +68,9 @@ def bindEntries (c : Cx) (cls : DeclId) (name : CodeName) (binds : List (UInt32 
     let kept := plan.fn :: plan.kept
     let captures := kept.zipIdx.map fun (t, x) => Capture.mk (some x) t
     let params := List.range' kept.length ps.length
-    let head : ClosureHead := { cls, name := .bind name i, captures, params, type := plan.type }
+    let decl := c.site.decl
+    let typeArgs : List Ty := (← paramsAt decl).map .param
+    let head : ClosureHead := { cls, decl, typeArgs, name := .bind name i, captures, params, type := plan.type }
     let vars := (kept ++ ps).zipIdx.map fun (t, x) => Var.mk s!"a{x}" t
     let given := (params.zip ps).map fun (x, t) => Exp.var x t
     let tail := how.zipIdx.map fun (h, x) => Exp.op at_ { form := h.form } [.var (x + 1) h.source]

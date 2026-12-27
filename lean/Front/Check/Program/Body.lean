@@ -385,7 +385,6 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
     slot.nested.map (UInt32.ofNat n, ·)
   let lambdas := nested.filterMap fun | (n, .lambda scope) => some (n, scope) | _ => none
   let (heads, bound) ← if nested.isEmpty then pure ([], []) else do
-    if !c.Δ.isEmpty then noCode "a lambda or `bind` in code with type parameters" at_
     let .cls (.script cls) _ := c.view | noCode "a lambda outside a class" at_
     let some x := e.name | noCode "a lambda outside a named declaration" at_
     let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a lambda in an annotation" at_

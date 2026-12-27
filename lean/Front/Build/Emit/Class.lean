@@ -23,11 +23,21 @@ open Front.Check.Program
 open Types
 
 /-- `σ` is what an instance has for the type parameters (`Func.given`). -/
+def bodyAt (σ : Subst Unit) (b : Body) : M Body := do
+  if σ.isEmpty then return b
+  let some b := Generic.body (← read).checked.classes σ b | stop "the code of a generic function does not follow its type arguments"
+  return b
+
 def bodyOf (d : DeclId) (role : CoreK.Role) (σ : Subst Unit := []) : M (Option Body) := do
   let some b := (← read).checked.bodies.find? fun b => b.id.owner == d && b.id.role == role | return none
-  if σ.isEmpty then return some b
-  let some b := Generic.body (← read).checked.classes σ b | stop "the code of a generic function does not follow its type arguments"
-  return some b
+  return some (← bodyAt σ b)
+
+/-- The closures in `b`, for each instance of a function with type parameters. -/
+def closuresOf (b : Body) : M (List Closure) := do
+  let cs := (← read).checked.classes
+  let some (_, .func f) := cs.items.get? b.id.owner | return b.closures
+  if b.closures.isEmpty then return []
+  return (← (cs.forms f).mapM fun g => bodyAt g.given b).flatMap (·.closures)
 
 /-! ## Functions -/
 
@@ -343,7 +353,7 @@ def file : M (Array CoreE.EEntry) := do
   let cx ← read
   callKey
   let entries ← (cx.checked.cls :: cx.checked.inner).mapM ofClass
-  let nested ← (cx.checked.bodies.flatMap (·.closures)).mapM closure
+  let nested ← (← cx.checked.bodies.mapM closuresOf).flatten.mapM closure
   return (entries.flatten ++ nested).toArray
 
 end Front.Build.Emit

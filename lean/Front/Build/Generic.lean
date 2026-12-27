@@ -146,6 +146,15 @@ private def slot : Slot → Slot
   | .member f => .member (field cs σ f)
   | x => x
 
+/-- The same for the closure in its function and for the entry that it becomes. -/
+private def head (h : ClosureHead) : ClosureHead :=
+  let args := tys σ h.typeArgs
+  let (decl, typeArgs) := part cs h.decl args
+  { h with
+    cls := (part cs h.cls args).1, decl, typeArgs
+    captures := h.captures.map fun c => { c with type := Ty.subst σ c.type }
+    type := View.subst (σ.map fun (p, t) => (p, Ty.unnamed t)) h.type }
+
 mutual
 
 def exp : Exp → Option Exp
@@ -158,8 +167,7 @@ def exp : Exp → Option Exp
   | .signal at_ on owner x t args =>
     let (owner, args) := part cs owner (tys σ args)
     return .signal at_ (← recv on) owner x (Ty.subst σ t) args
-  -- The check admits none in generic code yet.
-  | .closure at_ h es => if σ.isEmpty then return .closure at_ h (← exps es) else none
+  | .closure at_ h es => return .closure at_ (head cs σ h) (← exps es)
   | .op at_ o es => return .op at_ (← op σ o) (← exps es)
   | .call at_ to es => return .call at_ (← target to) (← exps es)
   | .new at_ c es xs t =>
@@ -241,15 +249,16 @@ def arms : List (MatchArm Stm) → Option (List (MatchArm Stm))
 
 end
 
+private def vars (xs : List Var) : List Var := xs.map fun x => { x with type := Ty.subst σ x.type }
+
 def body (b : Body) : Option Body := do
-  if !σ.isEmpty && !b.closures.isEmpty then none
   let code ← match b.code with
     | .value e => pure (Code.value (← exp cs σ e))
     | .block t ss => pure (Code.block (Ty.subst σ t) (← stms cs σ ss))
   let closures ← b.closures.mapM fun k => do
     let body ← stms cs σ k.body
-    return { k with body }
-  return { b with vars := b.vars.map fun x => { x with type := Ty.subst σ x.type }, code, closures }
+    return ({ head := head cs σ k.head, vars := vars σ k.vars, body } : Closure)
+  return { b with vars := vars σ b.vars, code, closures }
 
 def adapt (a : Adapt) : Option Adapt := do
   let params ← a.params.mapM turned

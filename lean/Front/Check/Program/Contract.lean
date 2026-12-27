@@ -43,6 +43,9 @@ structure Capture where
 
 structure ClosureHead where
   cls      : DeclId
+  /-- The function or variable in whose code it stands, with the type arguments of a `FuncUse`. -/
+  decl     : DeclId
+  typeArgs : List Ty
   name     : Of
   captures : List Capture
   params   : List VarId

@@ -209,6 +209,12 @@ def Of.tail : Of → List String
   | .ready => ["class", "ready"]
   | .start => ["class", "static"]
 
+/-- The code in which a lambda or a `bind` stands, and what its own name adds to that. -/
+def Of.nested? : Of → Option (CodeName × List String)
+  | .lambda c i => some (c, ["in", index i])
+  | .bind c i => some (c, ["as", index i])
+  | _ => none
+
 def libraryNames : List String := ["ConversionError", "CancelReason"]
 
 /-- Names that Core-E's types and the language's have (`lean/CoreK/Syntax.lean`,

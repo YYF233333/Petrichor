@@ -64,12 +64,14 @@ def argsOf (s : FuncSig) : M (Option CoreK.TyId) := do
   if (← get).sigma.owns t then letsGo t
   return some t
 
-/-- What the names of the entry and the slot of `fn` have behind those of its declaration (`Func.mark`). -/
-def markOf (fn : FuncUse) : M String := do
-  if fn.typeArgs.isEmpty then return ""
-  let there := (← read).checked.classes.instances.getD fn.decl []
-  let some i := there.find? (·.args == fn.typeArgs) | stop s!"\"{← nameOf fn.decl}\" with these type arguments is not supported yet"
+/-- What the names of `d` at type arguments of its own have behind those of the declaration (`Func.mark`). -/
+def markAt (d : DeclId) (args : List Ty) : M String := do
+  if args.isEmpty then return ""
+  let there := (← read).checked.classes.instances.getD d []
+  let some i := there.find? (·.args == args) | stop s!"\"{← nameOf d}\" with these type arguments is not supported yet"
   return i.mark
+
+def markOf (fn : FuncUse) : M String := markAt fn.decl fn.typeArgs
 
 def Via.mark : Via → M String
   | .call f => markOf f
@@ -110,7 +112,9 @@ def Callee.contract : Callee → M CoreK.Contract
     let kept ← h.captures.mapM fun cap => do
       let t ← coreType cap.type
       if (← get).sigma.owns t then type (.borrow t) else pure t
-    entryOf h.cls h.name false (.call (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
+    let some (code, role) := h.name.nested? | stop "a closure has the name of something else"
+    let k ← entryOf h.cls h.name false (.call (h.name matches .lambda ..)) (kept ++ (← ps.mapM coreType)) (← coreResult r)
+    return { k with name := (← symbolOf h.cls (.code code)) ++ (← markAt h.decl h.typeArgs) ++ "." ++ ".".intercalate role }
   | c@(.func f) => do
     let (params, outputs) ← passes (.call f)
     let k ← entryOf (← ownerOf f.decl) (.code (.func (← nameOf f.decl))) (← c.onObject) (.call true) params outputs
