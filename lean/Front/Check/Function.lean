@@ -134,7 +134,6 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
   let params := match ps with | .present _ ps => ps | .missing _ => []
   let odd := params.any fun | .mk _ rest _ _ _ elided default => rest || elided || default.isSome
   if async then c.unwritten "tasks" n
-  else if !c.Δ.isEmpty then c.unwritten "calls" n
   else if odd || (c.site.self && !(c.view matches .cls ..))
     || name.any (fun x => (Syntax.Mention.params ps (Syntax.Mention.block b [])).contains x.name) then c.unwritten "functions" n
   else if (ps matches .missing _) || (b matches .missing _) then c.hole n
