@@ -390,7 +390,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
         implement c.decl key (.func runs)
         return []
       implement c.decl key (.impl c.decl (.call asked))
-      let adapt := f.adapt.map (Generic.adapt g.given)
+      let adapt := f.adapt.map (Generic.adapt cs g.given)
       adapter c.decl asked runs adapt
   let properties := (← c.serves.mapM (serving c)).flatten
   let whenReady ← if hasReady c then pure [← fields c true, ← readied c] else pure []

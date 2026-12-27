@@ -40,7 +40,8 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.array u], `array.reverse => giving t (reorder u false)
   | [.array u], `array.shuffle => giving t (reorder u true)
   | [.array u, .builtin .int], `array.resize => do
-    let initial ← if hasDefault u then some <$> fresh u else pure none
+    -- Growing asks an open type for its default once it is known (§4.5.1).
+    let initial ← if hasDefault u || (u matches .param _) then some <$> fresh u else pure none
     giving t (resize u initial)
   | [.array u, _], `array.fill => exactBody t (fill u)
   | [.array u, _], `array.concat => exactBody t (concatenate (s := u) (u := u) (.arg 0) false)

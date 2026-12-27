@@ -1491,7 +1491,7 @@ def rule (name : Lean.Name) (ps : List Ty) (result : Ty) : Rule :=
   | `variant.of | `container.bare => .build .native
   | `value.native_option =>
     if ps == [.variant] then .build .someNative else .build .nativeOption
-  | `native.option => .build .open_
+  | `native.option | `open.default => .build .open_
   | `variant.isNil => .build .isNil
   | `variant.kind => .build .kind
   | `variant.as => match result with

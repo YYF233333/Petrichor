@@ -20,40 +20,6 @@ structure BodyResult extends Body where
   /-- The warnings and hints of its check. -/
   said : List Out.Diag := []
 
-namespace Selected
-open _root_.Check
-
-def assemble {Γ : List Ty} (type : Ty) (tag : String) (fields : List ((t : Ty) × Form Γ t)) : Form Γ type :=
-  let args := fields.foldr (init := (⟨[], .nil⟩ : (ts : List Ty) × Forms Γ ts))
-    fun ⟨t, f⟩ ⟨ts, fs⟩ => ⟨t :: ts, .cons f fs⟩
-  .row ⟨.str `make tag⟩ args.2
-
-/-- Evaluate the supplied arguments in source order and the omitted ones in
-declaration order. Only the uses of these values in `make` are reordered (§5.1.2). -/
-def construct (at_ : Out.Place) (type : Ty) (tag : String) (fields : List (DeclId × Ty))
-    («given» : List (DeclId × Exp)) : Option Exp := do
-  let ownerArgs := match type with | .struct_ _ args | .enum_ _ args => args | _ => []
-  let defaults := fields.filterMap fun (d, t) =>
-    if given.any (·.1 == d) then none else some (d, Exp.call at_ (.initial d t ownerArgs) [])
-  let ordered := given ++ defaults
-  let args := ordered.map (·.2)
-  let Γ := args.map Exp.type
-  let fs ← fields.mapM fun (d, t) => do
-    let i ← ordered.findIdx? (·.1 == d)
-    if h : Γ[i]? = some t then return (⟨t, .arg i h⟩ : (t : Ty) × Form Γ t)
-    else none
-  return .op at_ { wants := Γ, form := assemble type tag fs, handsOver := true } args
-
-end Selected
-
-/-- The value that a variable of the type `t` has without one that is written, a local as well as one of a class
-(§2.2.3). None where the compiler has no code for it yet. The code stands at `at_`. -/
-def defaultOf (classes : Option Classes) (at_ : Out.Place) (t : Ty) : Option Exp := do
-  if let .struct_ d args := t then
-    let (_, { layout := .record fs, typeParams, .. }) ← classes.bind (·.values.get? d) | none
-    return ← Selected.construct at_ t "" (fs.map fun f => (f.decl, Ty.subst (typeParams.zip args) f.type)) []
-  return .op at_ { wants := [], gives := t, form := ← Check.Builtin.fresh t } []
-
 /-- A container constant must have a representation for every element,
 including the element type of an empty literal. Packed arrays cannot use
 the read-only storage of an Array (§4.4.4 point 2). -/
