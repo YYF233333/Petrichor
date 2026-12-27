@@ -424,10 +424,11 @@ def pressure():
         }, ["first.pet", "vault.pet", "last.pet"], ["true", "true"], engine=True),
         # A closure returned from a standalone .petk keeps its preloaded scene cached
         # after the script reference drops, and releases it once the closure goes (§6.6.3).
+        # So does one that only starts a task whose body preloads the scene.
         "closure_artifact": Program({
             **folder("closure_artifact"),
             "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
-        }, ["watch.gd"], ["before true", "valid true cached true", "after false"], engine=True),
+        }, ["watch.gd"], ["before true", "valid true cached true", "after false"] * 2, engine=True),
         # Repacking changes the actual root for both aliases. Only the typed alias still promises
         # Node3D, and it must refuse to deliver the Node2D (§6.6.3).
         "spawn": Program({

@@ -166,6 +166,8 @@ public:
 	bool bind_request(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error) override;
 	bool needs_function_binding(const exec::Image &p_image) const override;
 	void bind_function(const exec::Image &p_image, exec::FunctionSite &r_site) override;
+	// The body of the task that the request starts, or nowhere.
+	static exec::EntryRef task_body(const exec::RequestFn &p_ask);
 	bool make_text(exec::k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, exec::Slot &r_value) override;
 	bool bind_prim(const exec::Image &p_image, uint32_t p_prim, const Types &p_types, exec::PrimFn &r_fn, std::string &r_error) override;
 	exec::TypeRecords &records() override;

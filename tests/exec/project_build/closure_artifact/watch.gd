@@ -5,9 +5,9 @@ var cb: Callable
 func cached() -> bool:
 	return ResourceLoader.has_cached("res://room.tscn")
 
-func take() -> void:
+func take(method: String) -> void:
 	var x = load("res://.godot/petrichor/tool.petk").new()
-	cb = x.maker()
+	cb = x.call(method)
 	print("before ", cached())
 	x.free()
 
@@ -18,7 +18,8 @@ func drop() -> void:
 	cb = Callable()
 
 func _ready() -> void:
-	take()
-	check_held()
-	drop()
-	print("after ", cached())
+	for method in ["maker", "starter"]:
+		take(method)
+		check_held()
+		drop()
+		print("after ", cached())

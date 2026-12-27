@@ -1135,6 +1135,10 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	return task->retain();
 }
 
+exec::EntryRef Runtime::task_body(const exec::RequestFn &p_ask) {
+	return p_ask.call == &Runtime::task_start ? static_cast<const StartSite *>(p_ask.context)->entry : exec::EntryRef();
+}
+
 uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
 	const StartSite &site = *static_cast<const StartSite *>(p_context);
 	const char *error = "CallDepth";
