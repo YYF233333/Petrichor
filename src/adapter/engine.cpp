@@ -273,7 +273,7 @@ bool GodotFacts::derives(std::string_view p_class, std::string_view p_base) cons
 }
 
 bool GodotFacts::binds(const std::string &p_name) const {
-	return p_name == "signal.wait_raw" || p_name == "task.delay" || p_name == "task.all" || p_name == "task.any" || starts_with(p_name, "signal.engine.") || starts_with(p_name, "signal.of.") || library::has_row(p_name) || is_engine_row(p_name) || is_static_row(p_name) || starts_with(p_name, "rt.fail_with.");
+	return p_name == "signal.wait_raw" || p_name == "task.delay" || p_name == "task.of" || p_name == "task.all" || p_name == "task.any" || starts_with(p_name, "signal.engine.") || starts_with(p_name, "signal.of.") || library::has_row(p_name) || is_engine_row(p_name) || is_static_row(p_name) || starts_with(p_name, "rt.fail_with.");
 }
 
 namespace {

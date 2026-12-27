@@ -113,15 +113,16 @@ def ofTask (r : Ty) (n : NameId) (around : Around) : List Entry :=
 array or a literal containing tasks with different result types. -/
 def ofTasks (n : NameId) (around : Around) : List Entry :=
   let both (r : Ty) (row : Row [.array anyTask] (.task r)) : List Entry :=
-    [{ vars := 1, params := fun | [t] => [.array (.task t)] | _ => [], least := 1, result := fun _ => .task r
-       form := fun
-        | [t], 1 => some (of1 row (of1 (Library.array_as_tasks t) (.arg 0)))
-        | _, _ => none },
-     .plain [.array anyTask] _ (of1 row (.arg 0))]
+    let t := match around.argument with
+      | some (.array (.task t)) => .task t
+      | _ => anyTask
+    [.plain [.array t] (.task r) (of1 ⟨row.name⟩ (.arg 0))]
   match n, around.argument with
   | Front.Word.delay, _ => [.plain [float] _ (of1 Library.task_delay (.arg 0))]
   | Front.Word.all, _ => both .void Library.task_all
   | Front.Word.any, _ => both int Library.task_any
+  | Front.Word.of, some (.builtin .bareSignal) =>
+    [.plain [.builtin .bareSignal] (.task .variant) (of1 ⟨`task.of⟩ (.arg 0))]
   | Front.Word.of, some (.signal _ ps) =>
     let given := if ps.length ≤ 1 then payload ps else .record around.names ps
     [.plain [.signal () ps] (.task given)

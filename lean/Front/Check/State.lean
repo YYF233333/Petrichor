@@ -103,6 +103,7 @@ inductive Target where
   /-- An operation of the language or of the engine's value types: one of these. The first
   has the parameters that the call shows its arguments. -/
   | oneOf (es : List Builtin.Entry) (on : Receiver)
+  | observe (name : NameId)
   /-- `Some(x)`, `Ok(x)`, `Err(x)`: it waits for its type as a literal does (§3.2.1). -/
   | wrap (w : Wrap)
   /-- `f.bind(...)`, where `f` stands before the dot (§3.3 point 4). -/

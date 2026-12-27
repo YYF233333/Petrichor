@@ -482,6 +482,7 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
       | .ok => ⟨.ok n s, .ok p⟩
       | .err => ⟨.err n s, .err p⟩
     | _ => lost c n
+  | .observe _ => operated c n b a .unused args
   | .oneOf es receiver => do
     let [e] := es | operated c n b a receiver args
     let some t := c.extraOperand e.extra | operated c n b a receiver args

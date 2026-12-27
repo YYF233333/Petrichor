@@ -670,6 +670,7 @@ uint64_t Runtime::open_wait(TaskRecord *p_task, const library::TypedSignal &p_si
 		wait.binding = p_signal.binding;
 		wait.ticket = ticket;
 		wait.raw = p_raw;
+		wait.payload = p_payload;
 		wait.signal = p_signal.name;
 		wait.callable = callable;
 	}
@@ -737,7 +738,7 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count, const
 	Slot fault = 0;
 	if (p_payload) {
 		value.resize(payload.width);
-		if (&p_payload->type != &payload || (payload.width && !library::copy_value(payload, p_payload->at, value.data()))) {
+		if (&p_payload->type != claimed.mapped().payload || (payload.width && !library::copy_value(payload, p_payload->at, value.data()))) {
 			fault = make_fault("HoldRefused");
 		}
 	} else if (claimed.mapped().raw) {

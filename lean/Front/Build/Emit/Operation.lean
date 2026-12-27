@@ -97,11 +97,28 @@ def heldAmong (ps : List CoreK.TyId) : M (List Nat) := do
   let sigma := (← get).sigma
   return (ps.zipIdx.filter (sigma.owns ·.1)).map (·.2)
 
+private def observation (r : CoreK.Request) (args results : List CoreK.TyId) : M Operation := do
+  let ([a], [t]) := (args, results) | stop "a task observation needs one input and one result"
+  let types := (← get).sigma.types
+  let some (.named "Task" #[res]) := types[t.toNat]? | stop "an observation must give a task"
+  let targs ← match types[a.toNat]? with
+    | some (.named "Signal" ps) => pure (if ps.size == 1 && ps[0]? != some res then ps.push res else ps)
+    | some (.named "Array" #[item]) => do
+      let some (.named "Task" ps) := types[item.toNat]? | stop "a task group expects tasks"
+      pure ps
+    | _ => stop "an observation needs a signal or an array of tasks"
+  let params := #[← CoreK.internContext type, a]
+  let replies ← r.replies.mapM fun y => do
+    let payload ← if y.kind == .normal then pure #[t] else y.payload.mapM (copyType {})
+    return { y with payload }
+  return { op := .ask (← addRequest { r with targs, params, replies }), operands := [.ctx, .arg 0] }
+
 /-- The operation of the library with this name, on operands of the types `given`, which gives `result`. A request
 for a particular engine member has its concrete `key` in the program. -/
 def ofLibrary (name : String) («given» result : List CoreK.TyId) (key : String := name) : M (Option Operation) := do
   let library := (← read).library
   if let some r := library.requests.find? (·.name == name) then
+    if ["task.of", "task.all", "task.any"].contains name then return some (← observation r given result)
     let r := if name == "signal.emit" && given.length == 1 then { r with params := r.params.pop } else r
     let gives := (r.replies.toList.filter (·.kind == .normal)).flatMap (·.payload.toList)
     -- The letters first: a description needs them.
