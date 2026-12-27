@@ -16,7 +16,7 @@ namespace Front.Build
 open Out Front.Check.Program
 
 /-- What makes the program of a file. -/
-def maker (p : Analysis) (library : CoreK.Program) (c : Check.Program.Checked) : Link.Maker where
+def maker (p : Analysis) (library : CoreK.Program) (tasks : Bool) (c : Check.Program.Checked) : Link.Maker where
   path := c.cls.path
   root := (Sym.of c.cls.name .self).text
   run sigma := do
@@ -25,7 +25,7 @@ def maker (p : Analysis) (library : CoreK.Program) (c : Check.Program.Checked) :
       -- By these rows it is known to be out of date once one of the classes has changed.
       for d in c.uses do discard <| Emit.scriptClass Emit.deep d
       return entries
-    let (entries, s) ← (file.run { checked := c, library, externals := p.externals }).run { sigma }
+    let (entries, s) ← (file.run { checked := c, library, tasks, externals := p.externals }).run { sigma }
     return { sigma := s.sigma, entries, owners := s.owners, lines := s.lines }
   fits whole := (c.cls :: c.inner).forM fun k => Verify.Classes.answers c.classes k whole
 
@@ -33,12 +33,13 @@ def maker (p : Analysis) (library : CoreK.Program) (c : Check.Program.Checked) :
 def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except Link.Why Emitted) :=
   match Emit.library.get with
   | .ok library =>
+    let tasks := ready.any fun c => (c.cls :: c.inner).any fun k => k.funcs.any (·.async)
     -- All files have the same declarations, and any of them can use a generic function of another.
     let listed : Except String Classes := match ready with
       | [] => .ok {}
       | c :: _ => Generic.complete c.classes p.externals (ready.flatMap (·.bodies))
     match listed with
-    | .ok classes => Link.link p.debug (ready.map fun c => maker p library { c with classes })
+    | .ok classes => Link.link p.debug (ready.map fun c => maker p library tasks { c with classes })
     | .error why => ready.map fun _ => .error (.stop { at_ := none, text := why })
   | .error why => ready.map fun _ => .error (.stop { at_ := none, text := s!"src/ops/library.e: {why}" })
 

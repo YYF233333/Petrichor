@@ -25,7 +25,8 @@ struct ScriptConnection {
 	uint64_t source;
 	StringName name;
 	const TypeRecord &signature;
-	Slot function;
+	Slot function = 0;
+	uint64_t ticket = 0;
 	uint32_t flags;
 	size_t count;
 
@@ -33,7 +34,13 @@ struct ScriptConnection {
 			source(p_source), name(p_name), signature(p_target.type), flags(p_flags), count(bool(p_flags & Object::CONNECT_REFERENCE_COUNTED)) {
 		p_target.into(&function);
 	}
-	~ScriptConnection() { exec::drop_function(signature, &function); }
+	ScriptConnection(uint64_t p_source, const StringName &p_name, uint64_t p_ticket, const TypeRecord &p_payload) :
+			source(p_source), name(p_name), signature(p_payload), ticket(p_ticket), flags(0), count(0) {}
+	~ScriptConnection() {
+		if (!ticket) {
+			exec::drop_function(signature, &function);
+		}
+	}
 	bool remove() {
 		if (count > 1) {
 			--count;
@@ -42,6 +49,19 @@ struct ScriptConnection {
 		return true;
 	}
 };
+
+void connect_wait(PetInstance &p_source, const StringName &p_name, uint64_t p_ticket, const TypeRecord &p_payload) {
+	const std::lock_guard<std::mutex> lock(p_source.signal_mutex);
+	p_source.connections.push_back(std::make_shared<ScriptConnection>(p_source.binding, p_name, p_ticket, p_payload));
+}
+
+void disconnect_wait(uint64_t p_binding, uint64_t p_ticket) {
+	if (const auto source = PetInstance::bound(p_binding)) {
+		const std::lock_guard<std::mutex> lock(source->signal_mutex);
+		auto &list = source->connections;
+		list.erase(std::remove_if(list.begin(), list.end(), [&](const auto &c) { return c->ticket == p_ticket; }), list.end());
+	}
+}
 
 void disconnect_incoming(const std::vector<std::weak_ptr<ScriptConnection>> &p_incoming) {
 	for (const auto &weak : p_incoming) {
@@ -232,7 +252,7 @@ uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owne
 	std::unique_lock<std::mutex> lock(p_source.signal_mutex);
 	auto &list = p_source.connections;
 	auto found = std::find_if(list.begin(), list.end(), [&](const auto &c) {
-		return c->name == p_name && exec::same_function(c->function, *p_target.lend().at);
+		return !c->ticket && c->name == p_name && exec::same_function(c->function, *p_target.lend().at);
 	});
 	if constexpr (Op == Operation::CONNECT) {
 		if (found == list.end()) {
@@ -353,7 +373,9 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 		}
 		instance.reset();
 		for (const auto &c : snapshot) {
-			if (c->flags & Object::CONNECT_DEFERRED) {
+			if (c->ticket) {
+				Runtime::get().wake(c->ticket, nullptr, 0, &payload);
+			} else if (c->flags & Object::CONNECT_DEFERRED) {
 				Delivery::defer(*c, payload);
 			} else {
 				Runtime::get().deliver(c->function, c->signature, payload);

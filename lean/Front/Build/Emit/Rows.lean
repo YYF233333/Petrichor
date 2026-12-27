@@ -49,6 +49,7 @@ structure Cx where
   checked : Check.Program.Checked
   library : CoreK.Program
   externals : Externals
+  tasks     : Bool := false
   /-- Where the step stands that is written. -/
   at_     : Option Out.Place := none
 

@@ -152,7 +152,7 @@ public:
 	void drain(bool p_leaving = false);
 	void release(TaskRecord *p_task);
 
-	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count);
+	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count, const library::Lent *p_payload = nullptr);
 	bool ticket_live(uint64_t p_ticket);
 
 	// False where an object is gone or a reference's binding has ended, which
@@ -177,8 +177,7 @@ public:
 private:
 	struct WaitSite {
 		godot::StringName signal;
-		uint32_t waiting;
-		uint32_t failed;
+		const exec::TypeRecord *payload;
 	};
 	struct StartSite {
 		exec::EntryRef entry;
@@ -195,6 +194,7 @@ private:
 		std::shared_ptr<TaskRecord> task;
 		uint64_t source;
 		uint64_t binding;
+		uint64_t ticket;
 		godot::StringName signal;
 		godot::Callable callable;
 		void disconnect() const;
@@ -209,7 +209,7 @@ private:
 	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args);
 	void settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_outcome);
 	void finish(Ctx p_owner, const exec::Image &p_image, exec::Outcome &r_outcome);
-	uint64_t open_wait(TaskRecord *p_task, uint64_t p_source, const godot::StringName &p_signal, uint64_t p_binding = 0);
+	uint64_t open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload);
 	// Under mutex. No call to a script, no destruction of values.
 	void seal();
 	std::shared_ptr<TaskRecord> first();
