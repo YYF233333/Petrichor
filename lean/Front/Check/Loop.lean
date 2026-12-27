@@ -110,18 +110,23 @@ theorem same_iff {f g : Flow} : f.same g = true ↔ ∀ k, sameKnown (f.at_ k) (
   exact ⟨fun h => of_keys (P := fun a b => sameKnown a b = true)
     (fun _ => rfl) (fun _ _ _ h => h) (List.all_eq_true.mp h), fun h => List.all_eq_true.mpr fun k _ => h k⟩
 
-/-- §3.7.2.2: an undetermined coordinate keeps its hypothesis for the next round. -/
-def update {α : Type} (h n : Known α) : Known α :=
-  match n with
-  | .ok _ => n
-  | .error _ => h
+theorem same_ok {h back : Flow} {k : FlowKey} {x : k.Val} (same : h.same back = true)
+    (known : h.at_ k = .ok x) : back.at_ k = .ok x := by
+  have e := same_iff.mp same k
+  rw [known] at e
+  cases b : back.at_ k <;> simp_all [sameKnown]
 
-def advance (h n : Flow) : Flow where
-  live := update h.live n.live
+def combine (h n : Flow) (join : {α : Type} → [DecidableEq α] → Known α → Known α → Known α) : Flow where
+  live := join h.live n.live
   now := Array.ofFn (n := width h n) fun x =>
-    { empty := update (h.local_ x).empty (n.local_ x).empty, held := update (h.local_ x).held (n.local_ x).held }
-  shown := (paths h n).eraseDups.map fun p => { path := p, what := update (h.at_ (.shown p)) (n.at_ (.shown p)) }
-  rest := update h.rest n.rest
+    { empty := join (h.local_ x).empty (n.local_ x).empty, held := join (h.local_ x).held (n.local_ x).held }
+  shown := (paths h n).eraseDups.map fun p => { path := p, what := join (h.at_ (.shown p)) (n.at_ (.shown p)) }
+  rest := join h.rest n.rest
+
+/-- §3.7.2.2: an undetermined coordinate keeps its hypothesis only for the next trial. -/
+def advance (h back : Flow) : Flow := h.combine back fun a b => match b with
+  | .ok _ => b
+  | .error _ => a
 
 end Flow
 
@@ -146,15 +151,20 @@ def uncertain (xs : List Assigned) (s : St) (why : Reason) : Flow :=
     now := s.flow.now.mapIdx fun i x => if writes.contains i then { x with held := .error why } else x
     shown := s.flow.shown.map fun x => if writes.contains x.path.local_ then { x with what := .error why } else x }
 
-def oscillation (seen : List Flow) (h n : Flow) : List FlowKey :=
-  if seen.any (·.same n) then h.clash n else []
+def oscillation (seen : List Flow) (h back : Flow) : List FlowKey :=
+  if seen.any (·.same back) then h.clash back else []
 
-theorem oscillation_iff {seen : List Flow} {h n : Flow} :
-    oscillation seen h n ≠ [] ↔
-      (∃ g ∈ seen, ∀ k, Flow.sameKnown (g.at_ k) (n.at_ k) = true) ∧
-      (∃ k x y, h.at_ k = .ok x ∧ n.at_ k = .ok y ∧ x ≠ y) := by
+theorem oscillation_iff {seen : List Flow} {h back : Flow} :
+    oscillation seen h back ≠ [] ↔
+      (∃ g ∈ seen, ∀ k, Flow.sameKnown (g.at_ k) (back.at_ k) = true) ∧
+      (∃ k x y, h.at_ k = .ok x ∧ back.at_ k = .ok y ∧ x ≠ y) := by
   simp only [oscillation, ← Flow.same_iff, ← List.any_eq_true, ← Flow.clash_iff]
   split <;> simp_all
+
+/-- Only facts shared by every head in the cycle can support another diagnostic. -/
+def common (why : Reason) (seen : List Flow) (h back : Flow) : Flow :=
+  (h :: seen.takeWhile (!·.same back)).foldl (init := back) fun f g =>
+    f.combine g fun a b => if Flow.sameKnown a b then a else .error why
 
 section
 variable (again : Way) (meet : DeclView → St → List Flow → Flow)
@@ -167,13 +177,11 @@ def recheck (v : DeclView) (s : St) (left : Nat) (head : Flow) (why : Reason) : 
   | k + 1 => m.run v { s with flow := head, loopFuel := some (.ok k) }
   | 0 => { m.run v { s with flow := head, loopFuel := some (.error why) } with loopFuel := some (.ok 0) }
 
-/-- The next hypothesis stayed put because part of the answer was missing. Check with those
-coordinates unknown and retain the errors that blocked them. -/
-def pending (v : DeclView) (s p : St) (left : Nat) (h back : Flow) : St :=
+/-- A later check with unknown inputs need not rediscover the error that made them unknown. -/
+def withCauses (h back : Flow) (p q : St) : St :=
   let reasons := (h.keys back).filterMap fun k => match h.at_ k, back.at_ k with
     | .ok _, .error r => some r
     | _, _ => none
-  let q := recheck m v s left back (reasons.headD (.internal at_))
   let blocked := p.reports.filter fun d => d.isError && (match d.at_ with
     | .code x => reasons.contains (.here x) || reasons.contains (.internal x)
     | _ => false) && !q.reports.any (·.key == d.key)
@@ -183,23 +191,23 @@ def go (v : DeclView) (s : St) (fuel : Nat) (seen : List Flow) (h : Flow) : St :
   let p := m.run v { s with flow := h, loopFuel := some (.ok fuel) }
   let back := meet v p (s.flow :: p.to again)
   if h.same back then p else
-  let n := h.advance back
   let left := min fuel ((p.loopFuel.bind Except.toOption).getD 0)
-  if h.same n then pending at_ m v s p left h back else
-  match oscillation seen h n with
+  match oscillation seen h back with
   | ks@(_ :: _) =>
     let (i, also) := told s ks
     let r := Reason.here at_
-    (recheck m v s left (uncertain xs s r) r).say [⟨i, .code at_, also⟩]
+    (recheck m v s left (common r seen h back) r).say [⟨i, .code at_, also⟩]
   | [] => match _e : left with
-    | k + 1 => go v s k (h :: seen) n
     | 0 =>
       let r := Reason.internal at_
-      (recheck m v s 0 (uncertain xs s r) r).say [⟨.internal "loop analysis reached its work limit", .code at_, []⟩]
+      let q := recheck m v s 0 (uncertain xs s r) r
+      (withCauses h back p q).say [⟨.internal "loop analysis reached its work limit", .code at_, []⟩]
+    | k + 1 =>
+      let n := h.advance back
+      if h.same n then withCauses h back p (go v s k [] back)
+      else go v s k (h :: seen) n
 termination_by fuel
-decreasing_by
-  have : left ≤ fuel := Nat.min_le_left ..
-  omega
+decreasing_by all_goals have : left ≤ fuel := Nat.min_le_left ..; omega
 
 end
 
