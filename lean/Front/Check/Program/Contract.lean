@@ -730,7 +730,7 @@ structure Problem where
   unsupported : Bool
   at_  : Option Position
   text : String
-  /-- What it is about, where that is known and in the file itself. -/
+  /-- Where the problem may have hidden warnings. None if the whole file is in doubt. -/
   span : Option Span := none
 
 /-- A warning or a hint, as the user reads it. It takes no program away (§7.1.2), so it is no `Problem`. -/

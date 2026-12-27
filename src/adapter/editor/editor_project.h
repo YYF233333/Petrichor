@@ -82,9 +82,9 @@ private:
 	// long as nothing changes.
 	std::shared_ptr<const Snapshot> editor_view();
 	void read_open_scenes();
-	// Gives the front end what a check needs of the engine: the models of scenes and
-	// resources that are no texts. The engine loads them on its own threads. True once all
-	// are there, so that the check can be made again. With `p_wait` it always is.
+	// The engine loads binary scenes on its own threads. Foreign members stay
+	// unknown until the editor can identify the compiled version. True once
+	// the check can be made again, always with `p_wait`.
 	bool supply(const compiler::front::Needs &p_needs, bool p_wait);
 	// The named functions with their lines, those of an inner class behind its name, as
 	// GDScript lists them (modules/gdscript/gdscript_editor.cpp:134-144; ed1daf0).

@@ -281,7 +281,7 @@ def origin (known : Known) : Nat → Reason → Reason
 
 /-- The file of an `origin`, and whether nothing is wrong there but that the compiler does not support it yet. -/
 def Scripts.blame (s : Scripts) (known : Known) : Reason → UInt32 × Bool
-  | .item i => (i.owner.file, (known.find? i).any (·.diags.all fun d => !d.isError || d.issue matches .internal _))
+  | .item i => (i.owner.file, (known.find? i).any (·.diags.all fun d => !d.isError || isGap d))
   | .syntax file => (file, (s.files.get? file).any fun f => f.text matches .odd)
   | .here p => (p.piece.file, false)
   | .internal p => (p.piece.file, true)

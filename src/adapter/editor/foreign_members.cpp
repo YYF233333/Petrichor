@@ -93,10 +93,15 @@ snapshot::ForeignType type_of_value(const Variant &p_value) {
 
 } // namespace
 
-std::shared_ptr<const snapshot::ForeignMembers> read_foreign_members(const Ref<Script> &p_script, const snapshot::Snapshot &p_snapshot, const snapshot::ForeignMembersRequest &p_request, compiler::base::ProjectTables &r_tables) {
+std::shared_ptr<snapshot::ForeignMembers> unread_members(const snapshot::ForeignMembersRequest &p_request) {
 	const auto members = std::make_shared<snapshot::ForeignMembers>();
 	members->script = p_request.script;
 	members->source = p_request.source;
+	return members;
+}
+
+std::shared_ptr<const snapshot::ForeignMembers> read_foreign_members(const Ref<Script> &p_script, const snapshot::Snapshot &p_snapshot, const snapshot::ForeignMembersRequest &p_request, compiler::base::ProjectTables &r_tables) {
+	const auto members = unread_members(p_request);
 	const snapshot::FileEntry *file = p_snapshot.file(p_request.script);
 	const bool gdscript = file && file->kind == snapshot::FileKind::GDScript;
 	// Empty until the script has compiled for the first time. After a mistake in a later

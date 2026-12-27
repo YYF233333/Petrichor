@@ -96,6 +96,8 @@ func typing() -> void:
 	await check_shown(code, "Enmy", "a type that is not there")
 	code.text = text + "\nvar other: Enemy?\nvar node: Node3D?\nvar sound := Audio\n"
 	await check_shown(code, "", "types of the project and of the engine")
+	code.text = text + "\nfunc coord() -> int:\n\treturn Legacy.position\n"
+	await check_shown(code, 'Expected "int", found "Vector2"', "the native property of a GDScript autoload")
 	code.text = text
 	await check_shown(code, "", "the error is gone with the text")
 
