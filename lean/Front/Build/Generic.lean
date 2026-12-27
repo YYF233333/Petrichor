@@ -85,15 +85,20 @@ private def funcAt (σ : Subst Unit) (args : List Ty) (f : Func) : Option Func :
   return { f with
     decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length, hostResult := f.hostResult.map (op σ) }
 
-/-- The struct `v`, which is the declaration `own` there. -/
+/-- The struct or payload enum `v`, which is the declaration `own` there. -/
 private def valueAt (v : DataType) (own : DeclId) (args : List Ty) (name : TypeName) : Option DataType := do
-  let .record fs := v.layout | none
   let σ : Subst Unit := v.typeParams.zip args
-  let fields ← fs.mapM fun (f : ValueField) => do
+  let field (f : ValueField) : Option ValueField := do
     let decl ← cs.at_? f.decl args
     return { f with decl, type := Ty.subst σ f.type }
-  let funcs ← v.funcs.mapM (funcAt cs σ args)
-  return { type := .struct_ own [], name, layout := .record fields, funcs }
+  match v.layout with
+  | .record fs =>
+    let fields ← fs.mapM field
+    let funcs ← v.funcs.mapM (funcAt cs σ args)
+    return { type := .struct_ own [], name, layout := .record fields, funcs }
+  | .sum cases =>
+    let cases ← cases.mapM fun (tag, fs) => do return (tag, ← fs.mapM field)
+    return { type := .enum_ (.script own) [], name, layout := .sum cases }
 
 private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Class := do
   let σ : Subst Unit := c.typeParams.zip args

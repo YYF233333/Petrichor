@@ -406,7 +406,7 @@ def isItem (external : Externals) : Ty → Bool
 /-- Structs and sums keep their slots in a private handle. Containers of them
 still hold the inner container itself. -/
 def canStore (external : Externals) : Ty → Bool
-  | .struct_ .. | .enum_ _ [] | .result .. | .signal .. | .task _ | .settled _ | .record .. => true
+  | .struct_ .. | .enum_ .. | .result .. | .signal .. | .task _ | .settled _ | .record .. => true
   | .option t => !(t matches .iface ..)
   | .array t => canStore external t
   | .dict k t => canStore external k && canStore external t
@@ -442,6 +442,9 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .struct_ d (a :: as) => do
       let some s := (← read).checked.classes.at_? d (a :: as) | stop "a struct with these type arguments is not supported yet"
       typeWith fuel (.struct_ s [])
+    | .enum_ (.script d) (a :: as) => do
+      let some e := (← read).checked.classes.at_? d (a :: as) | stop "an enum with these type arguments is not supported yet"
+      typeWith fuel (.enum_ (.script e) [])
     -- It is its number (`Check.Form.number`).
     | .enum_ (.engine ..) _ => leaf "int"
     | .enum_ (.script d) [] | .struct_ d [] => match (← read).externals.libraryType d with

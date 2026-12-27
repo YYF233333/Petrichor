@@ -26,8 +26,9 @@ abbrev Found := Std.HashMap DeclId (List (List Ty))
 mutual
 
 private def classesIn : Ty → List Need
-  | .cls (.script d) ts | .iface d ts | .struct_ d ts => (if ts.isEmpty then [] else [(d, ts)]) ++ classesInAll ts
-  | .cls (.engine _) ts | .enum_ _ ts | .signal _ ts | .record _ ts => classesInAll ts
+  | .cls (.script d) ts | .iface d ts | .struct_ d ts | .enum_ (.script d) ts =>
+    (if ts.isEmpty then [] else [(d, ts)]) ++ classesInAll ts
+  | .cls (.engine _) ts | .enum_ (.engine ..) ts | .signal _ ts | .record _ ts => classesInAll ts
   | .param _ | .void | .variant | .builtin _ => []
   | .packedScene t | .option t | .task t | .settled t | .array t => classesIn t
   | .result a b | .dict a b => classesIn a ++ classesIn b

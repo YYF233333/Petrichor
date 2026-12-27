@@ -74,7 +74,6 @@ def ofFunction (d : DeclId) (e : Front.Decl) (args : List View) (super : Bool) (
 
 /-- What is made of fields with names, those of the struct or the case `d`. -/
 def ofFields (d : DeclId) (args : List View) (tag : Option NameId) (result : View) : Judge St Callee := do
-  if tag.isSome && !args.isEmpty then missing c n "calls"
   let mut fields := []
   let mut names := []
   let mut params := []
@@ -216,7 +215,15 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     | .func => ofFunction c n d e args super on
     | .case => match e.parent, e.name with
       | some p, some x =>
-        if (← .fact (.members d)).isEmpty then value else ofFields c n d args (some x) (.enum_ (.script p) args)
+        if (← .fact (.members d)).isEmpty then value
+        else if !(← Read.omits on) then ofFields d args (some x) (.enum_ (.script p) args)
+        else
+          let some o ← decl? p | .stop (.syntax n)
+          let own := o.typeParams.length
+          let outer := args.take (args.length - own)
+          let all := outer ++ (List.range own).map fun i => (Infer.opened n i).unnamed
+          return { ← ofFields d all (some x) (.enum_ (.script p) all) with
+            waits := true, infers := some { decl := p, outer, super := false } }
       | _, _ => .stop (.syntax n)
     | _ => value
   | .type (.decl d args) =>
@@ -225,11 +232,11 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     | .struct_ =>
       let outer := args.map Ty.unnamed
       let all := outer ++ (List.range e.typeParams.length).map fun i => (Infer.opened n i).unnamed
-      let k ← ofFields c n d all none (.struct_ d all)
+      let k ← ofFields d all none (.struct_ d all)
       return if e.typeParams.isEmpty then k else { k with waits := true, infers := some { decl := d, outer, super := false } }
     | .enum_ => ofEntries c n argOr (Builtin.explicit (.enum_ (.script d) args)) none given
     | _ => .refuse (.notCallable (.cls (.script d) args)) (c.at_ n)
-  | .type (.type (.struct_ d args)) => ofFields c n d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
+  | .type (.type (.struct_ d args)) => ofFields d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
   | .type (.type t) => match t with
     | .builtin b =>
       return { ← ofEntries c n argOr (Builtin.explicit t ++ Builtin.Host.create b (← .fact (.builtin b))) none given false true with
@@ -514,10 +521,13 @@ def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k :
   let ts ← Infer.decided c.where_ n f.decl e.typeParams (f.outer.map TyN.ty) ss (told ++ place)
   let all := f.outer ++ ts.map Ty.unnamed
   -- The number of the arguments has been checked, but not to which members those with names go.
-  match e.kind with
-  | .func => ofFunction c n f.decl e all f.super on
-  | .struct_ => counted c n (← ofFields c n f.decl all none (.struct_ f.decl all)) args true
-  | _ => counted c n (← ofNew n f.decl all (← nearestInit (← walkBound) (.script f.decl) all)) args true
+  match e.kind, k.target with
+  | .func, _ => ofFunction c n f.decl e all f.super on
+  | .struct_, _ => counted c n (← ofFields f.decl all none (.struct_ f.decl all)) args true
+  | .enum_, .build fields _ =>
+    let params ← fields.mapM fun fd => Read.typeAt fd .value all
+    return { k with params, result := .enum_ (.script f.decl) all, waits := false, infers := none }
+  | _, _ => counted c n (← ofNew n f.decl all (← nearestInit (← walkBound) (.script f.decl) all)) args true
 
 def observation (c : Cx) (n : UInt32) (x : NameId) (args : List Given) : Judge St Chosen := do
   let [a] := args | .stop (.syntax n)

@@ -94,14 +94,25 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UI
     let some x := e.name | return none
     return some { type := ← typeAt d .value args, source := .field p x }
   | .case =>
-    if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
     -- One with fields is built by a call.
     if !(← .fact (.members d)).isEmpty then return none
     if e.name.isNone then return none
-    let type : View := .enum_ (.script p) args
-    if o.payload then return some { type, source := .case }
-    let .value (.int k) ← .item (.const d) | .stop (.item (.const d))
-    return some { type, source := .constant (.enum_ (.script p) k) }
+    if !o.payload then
+      if !args.isEmpty then Check.unwritten "calls" (c.at_ n)
+      let .value (.int k) ← .item (.const d) | .stop (.item (.const d))
+      return some { type := .enum_ (.script p) args, source := .constant (.enum_ (.script p) k) }
+    let args ← if ← omits on then do
+      let own := o.typeParams.length
+      let outer := args.take (args.length - own)
+      let opened := outer ++ (List.range own).map fun i => (Infer.opened n i).unnamed
+      let goal ← look (.goal n)
+      let place := match goal with
+        | some t => if Infer.settled t.ty then Infer.outward n (.enum_ (.script p) (opened.map TyN.ty)) t.ty else []
+        | none => []
+      let ts ← Infer.decided c.where_ n p o.typeParams (outer.map TyN.ty) [] place
+      pure (outer ++ ts.map Ty.unnamed)
+    else pure args
+    return some { type := .enum_ (.script p) args, source := .case }
   | .signal =>
     if o.kind != .cls && !args.isEmpty then Check.unwritten "calls" (c.at_ n)
     let ts ← params d e.params 0

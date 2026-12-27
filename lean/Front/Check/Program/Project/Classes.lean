@@ -147,8 +147,8 @@ def signatureOf (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Rea
     typeParams := v.scopeIds d }
 
 def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × DataType)) := do
-  let some { kind, payload, typeParams := own, .. } := v.decl? d | none
-  guard (kind == .struct_ || kind == .enum_ && payload && own.isEmpty)
+  let some { kind, payload, .. } := v.decl? d | none
+  guard (kind == .struct_ || kind == .enum_ && payload)
   let name ← v.typeName? d
   let typeParams := v.scopeIds d
   let args : List Ty := typeParams.map .param
