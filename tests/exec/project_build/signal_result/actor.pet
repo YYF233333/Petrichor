@@ -17,3 +17,9 @@ func _ready() -> void:
 
 @reflect func boxed() -> Variant:
 	return increment
+
+func box_native[T: Native](value: T) -> Variant:
+	return value
+
+@reflect func through_native() -> Variant:
+	return box_native(increment)
