@@ -440,7 +440,22 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			call(instance.get(), entry, args, 1, result, error);
 		}
 	};
-	info.to_string_func = [](GDExtensionScriptInstanceDataPtr, GDExtensionBool *r_is_valid, GDExtensionStringPtr) { *r_is_valid = false; };
+	// A method that ends with an error answers too, with the empty String that the engine hands in
+	// (spec §6.3.2; core/object/script_language_extension.h:971-979, 6b1d992).
+	info.to_string_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionBool *r_is_valid, GDExtensionStringPtr r_text) {
+		PetInstance *instance = self(p_instance);
+		const Method *method = instance->script->method(StringName("_to_string"));
+		*r_is_valid = method != nullptr;
+		if (!method) {
+			return;
+		}
+		Variant result;
+		GDExtensionCallError error;
+		call(instance, method->entry, nullptr, 0, result, error);
+		if (result.get_type() == Variant::STRING) {
+			*reinterpret_cast<String *>(r_text) = result.operator String();
+		}
+	};
 	// Without it the engine answers false, and a RefCounted owner is never
 	// freed (docs/engine-facts.md, script_instance_create3).
 	info.refcount_decremented_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionBool { return true; };
@@ -881,29 +896,38 @@ PetScript::~PetScript() {
 	}
 }
 
+// The objects with a script now, by their ids, and the class of each, which keeps its program.
+static std::vector<std::pair<uint64_t, std::shared_ptr<const exec::Class>>> live_objects() {
+	std::vector<std::pair<uint64_t, std::shared_ptr<const exec::Class>>> live;
+	std::lock_guard<std::mutex> lock(binding_mutex);
+	for (const auto &binding : bindings) {
+		if (const auto instance = binding.second.lock()) {
+			live.emplace_back(instance->id, std::shared_ptr<const exec::Class>(instance->script->image, instance->script->cls));
+		}
+	}
+	return live;
+}
+
 void PetScript::finish() {
+	// Releasing one script can run a resource's PREDELETE. Its calls can still use preloads after
+	// their declaring script has gone. Each round lets go of what no object that is left can read.
+	std::unordered_set<std::shared_ptr<const PreloadedValue>> held;
 	for (;;) {
 		std::vector<Ref<PetScript>> going;
 		{
 			std::lock_guard<std::mutex> lock(scripts_mutex);
-			if (kept.empty()) {
-				return;
-			}
 			going.swap(kept);
 		}
-		// Releasing one script can run a resource's PREDELETE. Its calls can still
-		// use preloads after their declaring script has gone.
-		std::vector<std::shared_ptr<const exec::Image>> active;
-		{
-			std::lock_guard<std::mutex> lock(binding_mutex);
-			for (const auto &binding : bindings) {
-				if (auto instance = binding.second.lock()) {
-					active.push_back(instance->script->image);
-				}
-			}
+		if (going.empty() && held.empty()) {
+			return;
 		}
-		const auto held = retain_preloads(active);
+		auto needed = retain_preloads(live_objects());
+		if (going.empty() && needed == held) {
+			needed.clear(); // They are needed in a circle, or by an object that somebody else keeps.
+		}
+		held.swap(needed);
 		going.clear();
+		needed.clear();
 		PetInstance::drain_members();
 	}
 }

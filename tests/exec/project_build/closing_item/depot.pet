@@ -1,0 +1,8 @@
+class_name Depot
+extends Node
+
+pub static func key() -> String:
+	return preload("room.tscn").resource_path
+
+pub static func item() -> Resource:
+	return preload("plain.tres")

@@ -1,0 +1,9 @@
+class_name Farewell
+extends Resource
+
+func own() -> String:
+	return ""
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and ResourceLoader.has_cached("res://room.tscn"):
+		print(own())

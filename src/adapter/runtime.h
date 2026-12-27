@@ -170,6 +170,8 @@ public:
 	void bind_function(const exec::Image &p_image, exec::FunctionSite &r_site) override;
 	// The body of the task that the request starts, or nowhere.
 	static exec::EntryRef task_body(const exec::RequestFn &p_ask);
+	// The class that the request makes an object of, or null.
+	static const exec::Class *made_class(const exec::RequestFn &p_ask);
 	bool make_text(exec::k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, exec::Slot &r_value) override;
 	bool bind_prim(const exec::Image &p_image, uint32_t p_prim, const Types &p_types, exec::PrimFn &r_fn, std::string &r_error) override;
 	exec::TypeRecords &records() override;
