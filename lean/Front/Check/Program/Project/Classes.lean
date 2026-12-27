@@ -263,12 +263,14 @@ def fillOf (v : DeclView) (cs : Classes) (c k : Class) (askedArgs : List Ty) (g 
   let (runsArgs, f) ← (cs.lineAt c).findSome? fun (h, args) => (h.funcs.find? (·.name == g.name)).map (args, ·)
   if !f.body then none
   -- Both in the type parameters of `c`. Those of an override are those of `g`, by their places (§2.6.3 point 1).
-  let asks := g.toFuncSig.subst (k.typeParams.zip askedArgs)
+  let σ : Subst Unit := k.typeParams.zip askedArgs
+  let asks := g.toFuncSig.subst σ
   let ofAsked : List Ty := (g.typeParams.drop k.typeParams.length).map .param
   let own := f.toFuncSig.subst (f.typeParams.zip (runsArgs ++ ofAsked))
   if own = asks then return .ok { asked := g.decl, askedArgs, runs := f.decl, runsArgs, adapt := none }
   let at_ := declPlace v c.decl
-  let Δ := v.env c.decl ++ (v.env g.decl).drop k.typeParams.length
+  let Δ := v.env c.decl ++ ((v.env g.decl).drop k.typeParams.length).map fun p =>
+    { p with bound := { p.bound with uppers := p.bound.uppers.map (Upper.subst σ) } }
   return do
     let params ← asks.params.zipIdx.mapM fun (s, i) => match own.params[i]? <|> own.rest with
       | some t => turned v at_ s t Δ

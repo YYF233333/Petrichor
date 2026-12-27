@@ -111,6 +111,8 @@ def meet (p : Piece) (Δ : Env) (x : Named) (args : List (UInt32 × Ty)) : J σ 
     let σ' : Subst Unit := (← paramsAt d).zip (outer ++ args.map (·.2))
     .each <| (args.zip bounds).flatMap fun ((n, t), b) =>
       let at_ : Place := ⟨p, .node n⟩
+      -- Nobody can write this one, but the types of a call can lead to it: a `func() -> void` for a `func() -> T` (§2.6.1).
+      if t == .void then [.refuse .voidPlace at_] else
       b.uppers.map (fun u => upper_2_7_2_1 Δ at_ t (u.ty.subst σ')) ++ b.caps.map (cap_2_7_2_1 Δ at_ t)
   | .packedScene => .each <| args.map fun (n, t) => upper_2_7_2_1 Δ ⟨p, .node n⟩ t (.cls (.engine Front.Word.Node) [])
   | _ => return

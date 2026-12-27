@@ -489,35 +489,31 @@ def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : C
       choice c n k.spot es of ss
   return ⟨ss, t, use⟩
 
-/-- `t` in the form in which it can tell the type arguments in `p`: a `Queue[int]` goes to a `Shelf[T]` as the shelf that it is.
-It is what stands above `t`, if that is there with just one list of type arguments. -/
-def toward (c : Cx) (p : Ty) : View → Judge St View
-  | .option t => return .option (← toward c p t)
-  | t => do
-    let like (u : Ty) : Bool := match p.peel.2, u with
-      | .cls (.script d) _, .cls (.script e) _ | .iface d _, .iface e _ => d == e
-      | _, _ => false
-    if !(p.peel.2 matches .cls (.script _) (_ :: _) | .iface _ (_ :: _)) || like t.ty then return t
-    let above : Option (List Ty) ← Judge.rests (fun v => Front.lows v.own c.Δ true t.ty) fun v =>
-      Front.allUp v.hier c.Δ (Front.steps v.hier c.Δ t.ty) t.ty
-    match ((above.getD []).filter like).eraseDups with
-    | [u] => return u.unnamed
-    | _ => return t
+/-- What a place of the call `n` tells. A `Queue[int]` goes to a `Shelf[T]` as the shelf that it is, if it is that with just one
+list of type arguments. -/
+def climbed (c : Cx) (n : UInt32) : Infer.Tell → Judge St (List Infer.Tell)
+  | .below s t => do
+    let above : Option (List Ty) ← Judge.rests (fun v => Front.lows v.own c.Δ true s) fun v =>
+      Front.allUp v.hier c.Δ (Front.steps v.hier c.Δ s) s
+    match ((above.getD []).filter (Infer.sameDecl · t)).eraseDups with
+    -- The open types stand in one of the two.
+    | [u] => return Infer.same n t u ++ Infer.same n u t
+    | _ => return []
+  | x => return [x]
 
 /-- The call `n` of what `f` is, whose type arguments the arguments and the place of the call tell (§3.5.4).
 From there on it is the call with these written out. -/
 def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : Callee) (f : Inferred) : Judge St Callee := do
   let some e ← decl? f.decl | .stop (.syntax n)
   let ss ← args.mapM fun g => Step.shape g.node
-  let tells ← (args.zip ss).zipIdx.mapM fun ((g, s), i) => do
-    let some p := k.param i (g.name.map (·.1)) | return []
-    match s with
-    | .val m t o => return Infer.tells n p.ty (.val m (← toward c p.ty t) o)
-    | s => return Infer.tells n p.ty s
-  let place ← match ← look (.goal n) with
-    | some t => if Infer.settled t.ty then pure (Infer.outward n (← toward c t.ty k.result).ty t.ty) else pure []
-    | none => pure []
-  let ts ← Infer.solve c.where_ n e.typeParams ss (tells.flatten ++ place) 0 e.typeParams.length
+  let told := (args.zip ss).zipIdx.flatMap fun ((g, s), i) =>
+    (k.param i (g.name.map (·.1))).elim [] fun p => Infer.tells n p.ty s
+  let goal ← look (.goal n)
+  let place := match goal with
+    | some t => if Infer.settled t.ty then Infer.outward n k.result.ty t.ty else []
+    | none => []
+  let tells ← (told ++ place).mapM (climbed c n)
+  let ts ← Infer.solve c.where_ n e.typeParams ss tells.flatten 0 e.typeParams.length
   meet c.site.piece c.Δ (.decl f.decl (f.outer.map TyN.ty)) (ts.map (n, ·))
   let all := f.outer ++ ts.map Ty.unnamed
   -- The number of the arguments has been checked, but not to which members those with names go.

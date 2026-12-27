@@ -51,6 +51,17 @@ inductive Tell where
   | from_ (i : Nat) (s : Shape)
   /-- What comes out goes there. -/
   | to_ (i : Nat) (t : Ty)
+  /-- An `s` goes to a `t`, another class or interface. What stands above `s` can tell more. -/
+  | below (s t : Ty)
+
+def sameDecl : Ty → Ty → Bool
+  | .cls c _, .cls d _ => c == d
+  | .iface c _, .iface d _ => c == d
+  | _, _ => false
+
+def upTo (s t : Ty) : List Tell :=
+  if (t matches .cls (.script _) (_ :: _) | .iface _ (_ :: _)) && (s matches .cls .. | .iface .. | .param _) && !sameDecl s t
+  then [.below s t] else []
 
 section
 variable (n : UInt32)
@@ -89,7 +100,7 @@ def outward (p t : Ty) : List Tell :=
     | p, .option t => outward p t
     | .result a b, .result c d => outward a c ++ outward b d
     | .func _ ps _ _ r, .func _ qs _ _ t => sameAll n ps qs ++ outward r t
-    | p, t => same n p t
+    | p, t => same n p t ++ upTo p t
 
 /-- A value of the type `t` at the node `m` goes to a `p`. A layer of `Option` that only `p` has
 comes with the conversion. What a function takes is only bounded by it, from the other side. -/
@@ -104,7 +115,7 @@ def inward (m : UInt32) (p t : Ty) : List Tell :=
     | .array p, .builtin .bareArray => same n p .variant
     | .dict a b, .builtin .bareDict => same n a .variant ++ same n b .variant
     | .func _ ps _ _ r, .func _ qs _ _ t => bounds ps qs ++ inward m r t
-    | p, t => same n p t
+    | p, t => same n p t ++ upTo t p
 where
   bounds : List Ty → List Ty → List Tell
     | p :: ps, t :: ts => (match openedAs n p with | some i => [.to_ i t] | none => same n p t) ++ bounds ps ts
