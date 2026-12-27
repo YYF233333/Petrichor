@@ -1,8 +1,8 @@
 #pragma once
 
 // The thread on which the editor checks scripts, scenes and resources.
-// It has the stack that Lean's calls need
-// (PETRICHOR_FRONT_STACK), and the store. One thread does one job after another.
+// It has the stack that Lean's calls need (PETRICHOR_FRONT_STACK), and does one job after
+// another.
 //
 // **It waits for nobody.** It asks the engine for nothing, reads no file, and takes no
 // lock that a thread holds while it is in the engine. So whoever waits for a job gets it
@@ -10,23 +10,21 @@
 //
 // **A job that lacks an input of the engine ends**, with the list of what it needs
 // (`Needs`). Only a thread of the engine can fetch them, and it does so between two
-// jobs, when it holds no lock of the front end. To fetch the members of a GDScript class
-// the engine may load scripts of this language, which posts a new job: that one can run,
-// because the first has ended.
+// jobs, when it holds no lock of the front end. To load a scene the engine may load scripts
+// of this language, which can post a new job: that one can run, because the first has ended.
 //
 // The main thread fetches the requested inputs, puts them into the InputStore and
 // posts the job again.
 //
-// **A long job in the background does not make the main thread wait.** When a job is
-// posted that somebody waits for, a background job that runs gives way at its next
-// question. Its results until then stay in the store. The worker does the other job, and
-// then runs the background job again from its start, which finds them there. The longest
-// wait is one call that asks nothing.
+// **A job that somebody waits for goes first.** When one is posted, a background job that
+// runs is told to give way. The worker does the other job, and then runs the background job
+// again from its start. A call of Lean's cannot be broken off, so the wait is as long as the
+// call takes to end once its questions get empty answers (admit/front.h).
 //
 // **At the end** `stop()` sets the flag of every job and joins the thread. Only then can
 // the Lean library be unloaded. A thread is never killed.
 
-#include "compiler/front/solver.h"
+#include "compiler/front/ended.h"
 
 #include <chrono>
 #include <cstdint>
@@ -35,17 +33,9 @@
 
 namespace petrichor::compiler::front {
 
-// What a job gets to work with, on the worker's thread.
-struct Bench {
-	Solver &solver;
-	Store &store;
-	// To be looked at in every loop that can last. A job that finds it set ends as Dropped
-	// or GaveWay, as it says.
-	const StopFlag &stop;
-};
-// It can be run more than once, from its start: after it gave way. So it keeps nothing of
-// one run but what is in the store.
-using Job = std::function<Ended(Bench &)>;
+// It looks at the flag in every loop that can last, and where it finds it set, it ends as
+// Dropped or GaveWay, as that says. After it gave way it is run again, from its start.
+using Job = std::function<Ended(const StopFlag &)>;
 
 // A job that has been posted. Whoever lets go of it does not stop it: that is `drop`.
 class Ticket {
@@ -71,7 +61,7 @@ class Worker {
 public:
 	// The thread starts with the first job. If it cannot get its stack, every job ends as
 	// Failed and says so.
-	explicit Worker(PetrichorFront p_front);
+	Worker();
 	~Worker(); // stop()
 	Worker(const Worker &) = delete;
 	Worker &operator=(const Worker &) = delete;

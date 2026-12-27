@@ -21,7 +21,7 @@ namespace petrichor::compiler::project {
 class Project {
 public:
 	explicit Project(PetrichorFront p_front) :
-			front_(p_front), worker_(p_front) {}
+			front_(p_front) {}
 
 	// Any thread may use both.
 	base::ProjectTables &tables() { return tables_; }

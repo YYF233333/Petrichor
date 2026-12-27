@@ -258,12 +258,13 @@ std::shared_ptr<const compiler::scene::SceneModel> unread(const snapshot::SceneM
 	return model;
 }
 
-// The code editor that shows the script, if it is the one in front.
+// The code editor in which somebody sees the script now. Behind the scene editor nobody does.
 CodeEdit *shown(const String &p_path) {
 	ScriptEditor *editor = EditorInterface::get_singleton()->get_script_editor();
 	const Ref<Script> script = editor ? editor->get_current_script() : Ref<Script>();
 	ScriptEditorBase *current = script.is_valid() && script->get_path() == p_path ? editor->get_current_editor() : nullptr;
-	return current ? Object::cast_to<CodeEdit>(current->get_base_editor()) : nullptr;
+	CodeEdit *code = current ? Object::cast_to<CodeEdit>(current->get_base_editor()) : nullptr;
+	return code && code->is_visible_in_tree() ? code : nullptr;
 }
 
 // Empty for a check that has its reports.
@@ -493,13 +494,23 @@ bool EditorProject::supply(const front::Needs &p_needs, bool p_wait) {
 		}
 		const std::string path(project_.tables().paths.text(scene->path));
 		const String file = godot_string(path);
+		const auto reads = [&] { return !p_wait && loader.load_threaded_get_status(file) == ResourceLoader::THREAD_LOAD_IN_PROGRESS; };
+		if (const auto before = loading_.find(path); before != loading_.end() && before->second != scene->content) {
+			// It was asked for when the file was another, so what comes can be of that.
+			if (reads()) {
+				all = false;
+				continue;
+			}
+			loaded_resource(file);
+			loading_.erase(before);
+		}
 		// Not from the engine's cache, which can have what the file was before.
 		if (!loading_.count(path) && loader.load_threaded_request(file, "", false, ResourceLoader::CACHE_MODE_IGNORE) == OK) {
-			loading_.insert(path);
+			loading_.emplace(path, scene->content);
 		}
 		Ref<Resource> loaded;
 		if (loading_.count(path)) {
-			if (!p_wait && loader.load_threaded_get_status(file) == ResourceLoader::THREAD_LOAD_IN_PROGRESS) {
+			if (reads()) {
 				all = false;
 				continue;
 			}
@@ -551,8 +562,9 @@ Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 		open.text = text;
 		view_.reset();
 	}
-	const front::Ended *ended = check(std::chrono::milliseconds(PATIENCE));
-	open.snapshot = checked_;
+	// Whoever sees the script gets the reports at a frame after this one (`ask_again`).
+	const front::Ended *ended = check(std::chrono::milliseconds(shown(p_path) ? 0 : PATIENCE));
+	open.revision = checked_->revision();
 	open.late = !ended;
 	if (!text) {
 		return validation(p_path, { error_of("The script is too long.") }, PackedStringArray());
@@ -733,8 +745,8 @@ std::string EditorProject::check_all() {
 void EditorProject::hold_checks(bool p_hold) {
 	if (p_hold && !held_) {
 		held_ = std::make_shared<std::atomic<bool>>(true);
-		project_.run([held = held_](front::Bench &r_bench) -> front::Ended {
-			while (*held && r_bench.stop == front::Stop::No) {
+		project_.run([held = held_](const front::StopFlag &p_stop) -> front::Ended {
+			while (*held && p_stop == front::Stop::No) {
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			}
 			return front::Done{};
@@ -742,7 +754,7 @@ void EditorProject::hold_checks(bool p_hold) {
 	} else if (!p_hold && held_) {
 		*held_ = false;
 		held_.reset();
-		project_.run([](front::Bench &) -> front::Ended { return front::Done{}; }).wait();
+		project_.run([](const front::StopFlag &) -> front::Ended { return front::Done{}; }).wait();
 	}
 }
 
@@ -787,13 +799,13 @@ void EditorProject::ask_again() {
 	if (found == open_.end()) {
 		return;
 	}
-	// Nobody sees it behind the scene editor, where every action would have it checked.
+	// Where nobody sees it, every action in the scene editor would have it checked.
 	CodeEdit *code = shown(script->get_path());
-	if (!code || !code->is_visible_in_tree()) {
+	if (!code) {
 		return;
 	}
 	const Open &open = found->second;
-	const bool outdated = files_changed_ || scenes_changed_ || !view_ || open.snapshot != view_;
+	const bool outdated = files_changed_ || scenes_changed_ || !view_ || open.revision != view_->revision();
 	const front::Ended *ended = open.late ? check_.ticket.poll() : nullptr;
 	const front::Needs *needs = ended ? std::get_if<front::Needs>(ended) : nullptr;
 	if (!outdated && needs && !supply(*needs, false)) {

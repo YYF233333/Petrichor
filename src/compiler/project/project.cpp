@@ -7,7 +7,7 @@ using front::Ended;
 template <typename Found>
 Project::Asked<Found> Project::ask(Request p_request, Read<Found> p_read, front::Worker::Urgency p_urgency) {
 	const auto found = std::make_shared<Found>();
-	front::Job job = [this, request = std::move(p_request), p_read, found](front::Bench &r_bench) -> Ended {
+	front::Job job = [this, request = std::move(p_request), p_read, found](const front::StopFlag &p_stop) -> Ended {
 		const snapshot::Snapshot &snapshot = *request.snapshot;
 		Input input = reader_.read(snapshot, request.skipped.value_or(std::vector<std::string>()), request.models);
 		if (!input.needs.empty()) {
@@ -17,7 +17,7 @@ Project::Asked<Found> Project::ask(Request p_request, Read<Found> p_read, front:
 		host_ = std::make_shared<const engine::HostFacts>(tables_, request.snapshot, inputs_, engine::ForeignScripts::Named(), host_.get(), 1);
 		const front::wire::Bytes bytes = front::build_input(request.debug, input.sources, request.skipped ? &input.world : nullptr, snapshot.engine());
 		front::wire::Bytes answer;
-		Ended ended = front::run_project(front_, request.job, front::BuildFacts(tables_, snapshot, host_), bytes, r_bench.stop, answer);
+		Ended ended = front::run_project(front_, request.job, front::BuildFacts(tables_, snapshot, host_), bytes, p_stop, answer);
 		if (!std::holds_alternative<front::Done>(ended)) {
 			return ended;
 		}

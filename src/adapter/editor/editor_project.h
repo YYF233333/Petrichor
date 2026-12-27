@@ -14,7 +14,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -32,8 +31,9 @@ bool is_headless();
 // longer than PATIENCE.
 class EditorProject {
 public:
-	// How long the script editor waits for the reports of a script, in milliseconds. After
-	// that it gets those that need no other file, and asks again when the others are there.
+	// How long a validation waits for the reports of a script that nobody sees, in
+	// milliseconds, and it does not wait for those of one in front. Without them it gives what
+	// the text tells by itself, and the script editor asks again when they are there.
 	static constexpr int PATIENCE = 100;
 
 	// Null without the Lean library, of which the first call tells.
@@ -115,8 +115,8 @@ private:
 	// A script that is open.
 	struct Open {
 		Text text;
-		// What was there when the script editor last had it validated.
-		std::shared_ptr<const Snapshot> snapshot;
+		// Of the view that was there when the script editor last had it validated.
+		uint64_t revision = 0;
 		// The script editor shows this text without the answer of the check. Only a validation
 		// that has the answer, for a caller that shows it, takes this back (see `ask_again`).
 		bool late = false;
@@ -132,7 +132,8 @@ private:
 	bool scenes_changed_ = true;
 	// Those that differ from their files, by their paths.
 	std::map<std::string, std::shared_ptr<const compiler::scene::SceneModel>> scenes_;
-	std::set<std::string> loading_;
+	// What the engine's threads read, and the version of each file that was asked for.
+	std::map<std::string, compiler::base::Fingerprint> loading_;
 	std::map<std::string, Known> files_;
 	std::vector<std::string> skipped_; // What walk_project() has passed over beside them.
 	std::map<std::string, Open> open_;

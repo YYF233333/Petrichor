@@ -7,9 +7,10 @@
 // Lean reads the scripts itself, and numbers their files by their places in the input. So it
 // gets no answer that rests on a script as C++ reads it, or that has the number of a file.
 
+#include "admit/front.h"
 #include "compiler/base/source.h"
 #include "compiler/engine/host_facts.h"
-#include "compiler/front/solver.h"
+#include "compiler/front/ended.h"
 #include "compiler/front/wire.gen.h"
 #include "compiler/scene/scene_model.h"
 #include "compiler/snapshot/engine_api.h"
