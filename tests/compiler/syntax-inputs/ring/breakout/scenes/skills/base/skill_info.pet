@@ -1,11 +1,11 @@
 extends Resource
 class_name Skill_Info
 
-@export var skill_id: int
-@export var skill_name: String
+@export pub var skill_id: int
+@export pub var skill_name: String
 @export_multiline var skill_description: String
 
-@export var max_charge: int
-@export var exhaust: int
+@export pub var max_charge: int
+@export pub var exhaust: int
 
-@export var price: int
+@export pub var price: int

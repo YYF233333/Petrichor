@@ -32,10 +32,10 @@ func hide_view() -> void:
 	hide()
 
 
-pub func _on_gui_input(event: InputEvent) -> void:
+@reflect pub func _on_gui_input(event: InputEvent) -> void:
 	if event.is_action_pressed("left_mouse") and visible:
 		hide_view()
 
 
-pub func _on_back_button_pressed() -> void:
+@reflect pub func _on_back_button_pressed() -> void:
 	hide_view()

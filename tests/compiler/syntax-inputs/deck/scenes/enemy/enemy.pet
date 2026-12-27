@@ -4,14 +4,14 @@ extends Area2D
 const ARROW_OFFSET := 5
 const WHITE_SPRITE_MATERIAL := preload("res://art/white_sprite_material.tres")
 
-@export var stats: EnemyStats : set = set_enemy_stats
+@export pub var stats: EnemyStats : set = set_enemy_stats
 
 @onready var sprite_2d: Sprite2D = $Sprite2D
 @onready var arrow: Sprite2D = $Arrow
 @onready var stats_ui: StatsUI = $StatsUI
 @onready var intent_ui: IntentUI = $IntentUI
 @onready pub var status_handler: StatusHandler = $StatusHandler
-@onready pub var modifier_handler: ModifierHandler = $ModifierHandler
+@onready @reflect pub var modifier_handler: ModifierHandler = $ModifierHandler
 
 var enemy_action_picker: EnemyActionPicker?
 pub var current_action: EnemyAction? : set = set_current_action
@@ -112,9 +112,9 @@ pub func take_damage(damage: int, which_modifier: Modifier.Type) -> void:
 	)
 
 
-pub func _on_area_entered(_area: Area2D) -> void:
+@reflect pub func _on_area_entered(_area: Area2D) -> void:
 	arrow.show()
 
 
-pub func _on_area_exited(_area: Area2D) -> void:
+@reflect pub func _on_area_exited(_area: Area2D) -> void:
 	arrow.hide()

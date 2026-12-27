@@ -12,15 +12,15 @@ pub const RARITY_COLORS := {
 }
 
 @export_group("Card Attributes")
-@export var id: String
-@export var type: Type
-@export var rarity: Rarity
+@export pub var id: String
+@export pub var type: Type
+@export pub var rarity: Rarity
 @export var target: Target
-@export var cost: int
-@export var exhausts: bool = false
+@export pub var cost: int
+@export pub var exhausts: bool = false
 
 @export_group("Card Visuals")
-@export var icon: Texture2D
+@export pub var icon: Texture2D
 @export_multiline var tooltip_text: String
 @export var sound: AudioStream
 

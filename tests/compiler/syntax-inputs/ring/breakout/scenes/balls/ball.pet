@@ -9,7 +9,7 @@ class_name Ball
 @onready pub var collision_shape: CollisionShape2D = $CollisionShape2D as CollisionShape2D
 
 #stat
-@export var init_speed : float = ValueManager.ball_init_speed
+@export pub var init_speed : float = ValueManager.ball_init_speed
 var speed_scale : float = 1.0
 
 pub var current_speed : float = 1.0:

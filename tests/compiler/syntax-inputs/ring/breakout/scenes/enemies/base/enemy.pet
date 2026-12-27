@@ -54,7 +54,7 @@ var type: int
 #direction表示该enemy的固定移动直线方向
 #例如，在无agent(一般写在update_stat)的情况下，默认值Vector2(1.0, 0.0)表示只能沿水平运动
 #若为零向量，表示由velocity操纵移动
-pub var current_speed: float:
+@reflect pub var current_speed: float:
 	set(value):
 		current_speed = max(value, 0.0)
 var current_direction: Vector2:

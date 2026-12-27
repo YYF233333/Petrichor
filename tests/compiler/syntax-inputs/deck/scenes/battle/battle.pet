@@ -1,10 +1,10 @@
 class_name Battle
 extends Node2D
 
-@late @export var battle_stats: BattleStats
-@export var char_stats: CharacterStats
+@late @export pub var battle_stats: BattleStats
+@export pub var char_stats: CharacterStats
 @export var music: AudioStream
-@late @export var relics: RelicHandler
+@late @export pub var relics: RelicHandler
 
 @onready var battle_ui: BattleUI = $BattleUI
 @onready var player_handler: PlayerHandler = $PlayerHandler

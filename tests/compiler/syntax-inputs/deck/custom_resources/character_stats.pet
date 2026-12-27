@@ -2,16 +2,16 @@ class_name CharacterStats
 extends Stats
 
 @export_group("Visuals")
-@export var character_name: String
-@export_multiline var description: String
-@export var portrait: Texture2D
+@export pub var character_name: String
+@export_multiline pub var description: String
+@export pub var portrait: Texture2D
 
 @export_group("Gameplay Data")
 @export var starting_deck: CardPile
-@export var draftable_cards: CardPile?
-@export var cards_per_turn: int
-@export var max_mana: int
-@export var starting_relic: Relic?
+@export pub var draftable_cards: CardPile?
+@export pub var cards_per_turn: int
+@export pub var max_mana: int
+@export pub var starting_relic: Relic?
 
 pub var mana: int : set = set_mana
 @late pub var deck: CardPile

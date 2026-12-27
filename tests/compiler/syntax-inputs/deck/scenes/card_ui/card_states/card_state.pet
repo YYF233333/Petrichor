@@ -5,7 +5,7 @@ pub enum State {BASE, CLICKED, DRAGGING, AIMING, RELEASED}
 
 pub signal transition_requested(from: CardState, to: State)
 
-@export var state: State
+@export pub var state: State
 
 @late pub var card_ui: CardUI
 

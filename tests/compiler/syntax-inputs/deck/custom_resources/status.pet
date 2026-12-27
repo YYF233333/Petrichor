@@ -8,15 +8,15 @@ pub enum Type {START_OF_TURN, END_OF_TURN, EVENT_BASED}
 pub enum StackType {NONE, INTENSITY, DURATION}
 
 @export_group("Status Data")
-@export var id: String
-@export var type: Type
-@export var stack_type: StackType
-@export var can_expire: bool
-@export var duration: int : set = set_duration
-@export var stacks: int : set = set_stacks
+@export pub var id: String
+@export pub var type: Type
+@export pub var stack_type: StackType
+@export pub var can_expire: bool
+@export pub var duration: int : set = set_duration
+@export pub var stacks: int : set = set_stacks
 
 @export_group("Status Visuals")
-@export var icon: Texture2D
+@export pub var icon: Texture2D
 @export_multiline var tooltip: String
 
 

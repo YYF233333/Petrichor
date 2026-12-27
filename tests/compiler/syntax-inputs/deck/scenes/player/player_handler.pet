@@ -12,9 +12,9 @@ extends Node
 const HAND_DRAW_INTERVAL := 0.25
 const HAND_DISCARD_INTERVAL := 0.25
 
-@late @export var relics: RelicHandler
+@late @export pub var relics: RelicHandler
 @export var player: Player
-@export var hand: Hand
+@export pub var hand: Hand
 
 @late var character: CharacterStats
 

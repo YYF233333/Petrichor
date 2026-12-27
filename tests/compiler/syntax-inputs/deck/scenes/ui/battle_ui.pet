@@ -1,7 +1,7 @@
 class_name BattleUI
 extends CanvasLayer
 
-@late @export var char_stats: CharacterStats : set = _set_char_stats
+@late @export pub var char_stats: CharacterStats : set = _set_char_stats
 
 @onready var hand: Hand = $Hand
 @onready var mana_ui: ManaUI = $ManaUI

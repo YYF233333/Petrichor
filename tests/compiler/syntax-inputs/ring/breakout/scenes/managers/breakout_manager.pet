@@ -119,7 +119,7 @@ pub func send_message() -> Dictionary:
 	return ret_message
 
 
-pub func reset():
+@reflect pub func reset():
 	if not init_message.is_empty():
 		print_debug(init_message)
 		var player_consumables := Dictionary(init_message["player_consumables"])

@@ -3,7 +3,7 @@ extends VBoxContainer
 
 const CARD_MENU_UI = preload("res://scenes/ui/card_menu_ui.tscn")
 
-@export var card: Card : set = set_card
+@export pub var card: Card : set = set_card
 
 @onready var card_container: CenterContainer = %CardContainer
 @onready var price: HBoxContainer = %Price
@@ -43,7 +43,7 @@ async func set_card(new_card: Card) -> void:
 	current_card_ui = new_card_menu_ui
 
 
-pub func _on_buy_button_pressed() -> void:
+@reflect pub func _on_buy_button_pressed() -> void:
 	Events.shop_card_bought.emit(card, gold_cost)
 	card_container.queue_free()
 	price.queue_free()

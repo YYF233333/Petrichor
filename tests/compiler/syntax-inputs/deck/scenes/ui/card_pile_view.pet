@@ -3,7 +3,7 @@ extends Control
 
 const CARD_MENU_UI_SCENE := preload("res://scenes/ui/card_menu_ui.tscn")
 
-@export var card_pile: CardPile?
+@export pub var card_pile: CardPile?
 
 @onready var title: Label = %Title
 @onready var cards: GridContainer = %Cards

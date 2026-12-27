@@ -1,7 +1,7 @@
 class_name GoldUI
 extends HBoxContainer
 
-@late @export var run_stats: RunStats : set = set_run_stats
+@late @export pub var run_stats: RunStats : set = set_run_stats
 
 @onready var label: Label = $Label
 

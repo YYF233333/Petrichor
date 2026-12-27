@@ -43,7 +43,7 @@ pub func show_selected() -> void:
 	line_2d.modulate = Color.WHITE
 
 
-pub func _on_input_event(_viewport: Node, event: InputEvent, _shape_idx: int) -> void:
+@reflect pub func _on_input_event(_viewport: Node, event: InputEvent, _shape_idx: int) -> void:
 	if not available or not event.is_action_pressed("left_mouse"):
 		return
 
@@ -54,5 +54,5 @@ pub func _on_input_event(_viewport: Node, event: InputEvent, _shape_idx: int) ->
 
 # Called by the AnimationPLayer when the
 # "select" animation finishes.
-pub func _on_map_room_selected() -> void:
+@reflect pub func _on_map_room_selected() -> void:
 	selected.emit(room)

@@ -4,7 +4,7 @@ extends HBoxContainer
 const CARD_UI_SCENE := preload("res://scenes/card_ui/card_ui.tscn")
 
 @export var player: Player
-@late @export var char_stats: CharacterStats
+@late @export pub var char_stats: CharacterStats
 
 
 pub func add_card(card: Card) -> void:

@@ -1,7 +1,7 @@
 class_name CardVisuals
 extends Control
 
-@export var card: Card : set = set_card
+@export pub var card: Card : set = set_card
 
 @onready pub var panel: Panel = $Panel
 @onready pub var cost: Label = $Cost

@@ -3,17 +3,17 @@ extends Resource
 
 const SAVE_PATH := "user://savegame.tres"
 
-@export var rng_seed: int
-@export var rng_state: int
-@late @export var run_stats: RunStats
-@late @export var char_stats: CharacterStats
-@late @export var current_deck: CardPile
-@export var current_health: int
-@export var relics: Array[Relic]
-@export var map_data: Array[Array[Room]]
-@export var last_room: Room?
-@export var floors_climbed: int
-@export var was_on_map: bool
+@export pub var rng_seed: int
+@export pub var rng_state: int
+@late @export pub var run_stats: RunStats
+@late @export pub var char_stats: CharacterStats
+@late @export pub var current_deck: CardPile
+@export pub var current_health: int
+@export pub var relics: Array[Relic]
+@export pub var map_data: Array[Array[Room]]
+@export pub var last_room: Room?
+@export pub var floors_climbed: int
+@export pub var was_on_map: bool
 
 
 pub func save_data() -> void:

@@ -5,7 +5,7 @@ pub signal card_reward_selected(card: Card?)
 
 const CARD_MENU_UI = preload("res://scenes/ui/card_menu_ui.tscn")
 
-@export var rewards: Array[Card] : set = set_rewards
+@export pub var rewards: Array[Card] : set = set_rewards
 
 @onready var cards: HBoxContainer = %Cards
 @onready var skip_card_reward: Button = %SkipCardReward

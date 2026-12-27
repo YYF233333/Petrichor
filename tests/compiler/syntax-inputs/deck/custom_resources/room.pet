@@ -3,16 +3,16 @@ extends Resource
 
 pub enum Type {NOT_ASSIGNED, MONSTER, TREASURE, CAMPFIRE, SHOP, BOSS, EVENT}
 
-@export var type: Type
-@export var row: int
-@export var column: int
-@export var position: Vector2
-@export var next_rooms: Array[Room]
-@export var selected := false
+@export pub var type: Type
+@export pub var row: int
+@export pub var column: int
+@export pub var position: Vector2
+@export pub var next_rooms: Array[Room]
+@export pub var selected := false
 # This is only used by the MONSTER and BOSS types
-@export var battle_stats: BattleStats?
+@export pub var battle_stats: BattleStats?
 # This is only used by the EVENT room type
-@export var event_scene: PackedScene[EventRoom]?
+@export pub var event_scene: PackedScene[EventRoom]?
 
 
 func _to_string() -> String:

@@ -29,7 +29,7 @@ func _process(delta):
 
 # Take damage from player
 
-pub func damage(amount: float):
+@reflect pub func damage(amount: float):
 	Audio.play("sounds/enemy_hurt.ogg")
 
 	health = int(health - amount)
@@ -47,7 +47,7 @@ func destroy():
 
 # Shoot when timer hits 0
 
-pub func _on_timer_timeout():
+@reflect pub func _on_timer_timeout():
 	raycast.force_raycast_update()
 
 	if raycast.is_colliding():

@@ -2,7 +2,7 @@ extends PanelContainer
 
 class_name ConsumableInfoScreen
 
-@export var consumable: Consumable?
+@export pub var consumable: Consumable?
 
 @onready var sprite: TextureRect = $MarginContainer/VBoxContainer/HBoxContainer/Sprite
 @onready var rest_times_label: Label = $MarginContainer/VBoxContainer/HBoxContainer/Sprite/RestTimesLabel

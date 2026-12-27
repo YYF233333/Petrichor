@@ -1,7 +1,7 @@
 class_name StatusUI
 extends Control
 
-@export var status: Status? : set = set_status
+@export pub var status: Status? : set = set_status
 
 @onready var icon: TextureRect = $Icon
 @onready var duration: Label = $Duration

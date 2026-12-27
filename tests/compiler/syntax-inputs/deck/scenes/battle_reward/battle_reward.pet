@@ -8,9 +8,9 @@ const GOLD_TEXT := "%s gold"
 const CARD_ICON := preload("res://art/rarity.png")
 const CARD_TEXT := "Add New Card"
 
-@export var run_stats: RunStats?
-@export var character_stats: CharacterStats?
-@export var relic_handler: RelicHandler?
+@export pub var run_stats: RunStats?
+@export pub var character_stats: CharacterStats?
+@export pub var relic_handler: RelicHandler?
 
 @onready var rewards: VBoxContainer = %Rewards
 
@@ -124,5 +124,5 @@ func _on_relic_reward_taken(relic: Relic) -> void:
 	relic_handler.unwrap().add_relic(relic)
 
 
-pub func _on_back_button_pressed() -> void:
+@reflect pub func _on_back_button_pressed() -> void:
 	Events.battle_reward_exited.emit()

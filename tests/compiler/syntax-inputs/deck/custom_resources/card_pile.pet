@@ -3,7 +3,7 @@ extends Resource
 
 pub signal card_pile_size_changed(cards_amount: int)
 
-@export var cards: Array[Card] = []
+@export pub var cards: Array[Card] = []
 
 
 pub func empty() -> bool:

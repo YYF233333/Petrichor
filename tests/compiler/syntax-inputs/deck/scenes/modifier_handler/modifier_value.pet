@@ -3,10 +3,10 @@ extends Node
 
 pub enum Type {PERCENT_BASED, FLAT}
 
-@export var type: Type
-@export var percent_value: float
-@export var flat_value: int
-@export var source: String
+@export pub var type: Type
+@export pub var percent_value: float
+@export pub var flat_value: int
+@export pub var source: String
 
 
 pub static func create_new_modifier(modifier_source: String, what_type: Type) -> ModifierValue:

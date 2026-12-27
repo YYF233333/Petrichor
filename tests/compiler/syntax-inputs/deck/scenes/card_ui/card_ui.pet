@@ -7,9 +7,9 @@ pub const BASE_STYLEBOX: StyleBoxFlat = preload("res://scenes/card_ui/card_base_
 pub const DRAG_STYLEBOX: StyleBoxFlat = preload("res://scenes/card_ui/card_drag_stylebox.tres")
 pub const HOVER_STYLEBOX: StyleBoxFlat = preload("res://scenes/card_ui/card_hover_stylebox.tres")
 
-@late @export var player_modifiers: ModifierHandler
-@export var card: Card? : set = _set_card
-@late @export var char_stats: CharacterStats : set = _set_char_stats
+@late @export pub var player_modifiers: ModifierHandler
+@export pub var card: Card? : set = _set_card
+@late @export pub var char_stats: CharacterStats : set = _set_char_stats
 
 @onready pub var card_visuals: CardVisuals = $CardVisuals
 @onready pub var drop_point_detector: Area2D = $DropPointDetector
@@ -20,7 +20,7 @@ pub var original_index := 0
 @late pub var parent: Control
 pub var tween: Tween?
 pub var playable := true : set = _set_playable
-pub var disabled := true
+@reflect pub var disabled := true
 
 
 func _ready() -> void:
@@ -66,15 +66,15 @@ pub func request_tooltip() -> void:
 	Events.card_tooltip_requested.emit(card.unwrap().icon, updated_tooltip)
 
 
-pub func _on_gui_input(event: InputEvent) -> void:
+@reflect pub func _on_gui_input(event: InputEvent) -> void:
 	card_state_machine.on_gui_input(event)
 
 
-pub func _on_mouse_entered() -> void:
+@reflect pub func _on_mouse_entered() -> void:
 	card_state_machine.on_mouse_entered()
 
 
-pub func _on_mouse_exited() -> void:
+@reflect pub func _on_mouse_exited() -> void:
 	card_state_machine.on_mouse_exited()
 
 
@@ -102,12 +102,12 @@ func _set_char_stats(value: CharacterStats) -> void:
 	_on_char_stats_changed()
 
 
-pub func _on_drop_point_detector_area_entered(area: Area2D) -> void:
+@reflect pub func _on_drop_point_detector_area_entered(area: Area2D) -> void:
 	if not targets.has(area):
 		targets.append(area)
 
 
-pub func _on_drop_point_detector_area_exited(area: Area2D) -> void:
+@reflect pub func _on_drop_point_detector_area_exited(area: Area2D) -> void:
 	targets.erase(area)
 
 

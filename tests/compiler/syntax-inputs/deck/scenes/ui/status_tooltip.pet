@@ -1,7 +1,7 @@
 class_name StatusTooltip
 extends HBoxContainer
 
-@late @export var status: Status : set = set_status
+@late @export pub var status: Status : set = set_status
 
 @onready var icon: TextureRect = $Icon
 @onready var label: Label = $Label

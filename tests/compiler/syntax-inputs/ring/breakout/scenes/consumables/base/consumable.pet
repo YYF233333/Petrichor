@@ -1,7 +1,7 @@
 extends TextureButton
 class_name Consumable
 
-@export var consumable_info: Consumable_Info
+@export pub var consumable_info: Consumable_Info
 
 @onready var rest_times_label = $RestTimesLabel as Label
 

@@ -2,7 +2,7 @@ class_name CardPileOpener
 extends TextureButton
 
 @export var counter: Label
-@late @export var card_pile: CardPile : set = set_card_pile
+@late @export pub var card_pile: CardPile : set = set_card_pile
 
 
 func set_card_pile(new_value: CardPile) -> void:

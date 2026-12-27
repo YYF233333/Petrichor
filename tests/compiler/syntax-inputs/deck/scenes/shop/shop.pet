@@ -5,9 +5,9 @@ const SHOP_CARD = preload("res://scenes/shop/shop_card.tscn")
 const SHOP_RELIC = preload("res://scenes/shop/shop_relic.tscn")
 
 @export var shop_relics: Array[Relic]
-@late @export var char_stats: CharacterStats
-@late @export var run_stats: RunStats
-@late @export var relic_handler: RelicHandler
+@late @export pub var char_stats: CharacterStats
+@late @export pub var run_stats: RunStats
+@late @export pub var relic_handler: RelicHandler
 
 @onready var cards: HBoxContainer = %Cards
 @onready var relics: HBoxContainer = %Relics
@@ -103,7 +103,7 @@ func _get_updated_shop_cost(original_cost: int) -> int:
 	return modifier_handler.get_modified_value(original_cost, Modifier.Type.SHOP_COST)
 
 
-pub func _on_back_button_pressed() -> void:
+@reflect pub func _on_back_button_pressed() -> void:
 	Events.shop_exited.emit()
 
 

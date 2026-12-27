@@ -6,7 +6,7 @@ pub signal statuses_applied(type: Status.Type)
 const STATUS_APPLY_INTERVAL := 0.25
 const STATUS_UI = preload("res://scenes/status_handler/status_ui.tscn")
 
-@export var status_owner: Node2D
+@export pub var status_owner: Node2D
 
 
 pub func apply_statuses_by_type(type: Status.Type) -> void:
@@ -84,6 +84,6 @@ func _on_status_applied(status: Status) -> void:
 		status.duration -= 1
 
 
-pub func _on_gui_input(event: InputEvent) -> void:
+@reflect pub func _on_gui_input(event: InputEvent) -> void:
 	if event.is_action_pressed("left_mouse"):
 		Events.status_tooltip_requested.emit(_get_all_statuses())

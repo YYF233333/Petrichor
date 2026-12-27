@@ -2,8 +2,8 @@ class_name Treasure
 extends Control
 
 @export var treasure_relic_pool: Array[Relic]
-@late @export var relic_handler: RelicHandler
-@late @export var char_stats: CharacterStats
+@late @export pub var relic_handler: RelicHandler
+@late @export pub var char_stats: CharacterStats
 
 @onready var animation_player: AnimationPlayer = %AnimationPlayer
 var found_relic: Relic?
@@ -21,11 +21,11 @@ pub func generate_relic() -> void:
 
 # Called from the AnimationPlayer, at the
 # end of the 'open' animation.
-pub func _on_treasure_opened() -> void:
+@reflect pub func _on_treasure_opened() -> void:
 	Events.treasure_room_exited.emit(found_relic)
 
 
-pub func _on_treasure_chest_gui_input(event: InputEvent) -> void:
+@reflect pub func _on_treasure_chest_gui_input(event: InputEvent) -> void:
 	if animation_player.current_animation == "open":
 		return
 
