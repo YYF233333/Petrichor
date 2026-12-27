@@ -9,8 +9,17 @@ step. A pop case (`PopGoal`) starts from a `Match` whose static continuation
 does not begin with a jump to a merge block. The lemmas here relate holdings,
 values and the code at a block's start for every case that needs them.
 -/
-import CoreE.Proof.StepStmt
-import CoreE.Proof.Fair
+module
+
+public import CoreE.Proof.StepStmt
+public import CoreE.Proof.Fair
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK
@@ -19,15 +28,15 @@ open CoreK
 abbrev kprog (cx : LCx) (es : Array Entry) : Program := { cx.sig with entries := es }
 
 /-- What is observed of a traced Core-K state. -/
-def obsY (y : CoreK.State × List Event) : Status × List Event := (y.1.status, y.2)
+@[expose] def obsY (y : CoreK.State × List Event) : Status × List Event := (y.1.status, y.2)
 
 /-- What is observed of a traced Core-E state. -/
-def obsX (x : State × List Event) : Status × List Event := (x.1.status, x.2)
+@[expose] def obsX (x : State × List Event) : Status × List Event := (x.1.status, x.2)
 
 /-- Core-K follows a step to `x` with `k + 1` steps, each of whose first `k` shows
 what was shown before the step or after it and, while running, keeps one
 frame. -/
-def Follows (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
+@[expose] def Follows (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
     (h : THost) (x : State × List Event) (y : CoreK.State × List Event) : Prop :=
   ∃ k, SimRel cx ke T W eid x (iter (tK (kprog cx es) h) (k + 1) y) ∧
     ∀ i ≤ k, (obsY (iter (tK (kprog cx es) h) i y) = obsY y ∨ obsY (iter (tK (kprog cx es) h) i y) = obsX x) ∧
@@ -35,7 +44,7 @@ def Follows (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg
 
 /-- What `SimStep` asks of one related pair: Core-E steps alone and the measure
 falls, or Core-K follows. -/
-def SimOne (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
+@[expose] def SimOne (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
     (h : THost) (x : State × List Event) (y : CoreK.State × List Event) : Prop :=
   (SimRel cx ke T W eid (tE cx.p cx.e h x) y ∧ μE (tE cx.p cx.e h x) < μE x) ∨
   Follows cx ke T W eid es h (tE cx.p cx.e h x) y
@@ -81,7 +90,7 @@ theorem SimOne.prepend (len : y.1.status = .run → y.1.stack.length = 1) (step 
 end
 
 /-- A traced run of one frame. -/
-def single (fr : CoreK.Frame) (store : Store) (tr : List Event) : CoreK.State × List Event :=
+@[expose] def single (fr : CoreK.Frame) (store : Store) (tr : List Event) : CoreK.State × List Event :=
   (⟨[fr], store, .run⟩, tr)
 
 /-- What the host answers to a request in a fair run: one of the replies that Σ
@@ -110,7 +119,7 @@ theorem Fair.reply {cx : LCx} {es : Array Entry} {h : THost} {fr : CoreK.Frame} 
 
 /-- Related now, or after one Core-K step that shows what Core-E already
 shows (the stop self-check's context test after an answer). -/
-def SimRelSoon (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
+@[expose] def SimRelSoon (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
     (eid : Nat) (es : Array Entry) (h : THost) (x : State × List Event) (y : CoreK.State × List Event) : Prop :=
   SimRel cx ke T W eid x y ∨
     (obsY y = obsX x ∧ y.1.stack.length = 1 ∧ SimRel cx ke T W eid x (tK (kprog cx es) h y))
@@ -119,12 +128,12 @@ def SimRelSoon (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
 (tag `tn`, found as `hn`) takes the position and level of `x`'s (tag `to`,
 found as `ho`), and `ho` goes last, to be released. (`retTo` on a `.replace`
 frame.) -/
-def replaceHeldE (held : List HoldE) (tn to : Nat) (hn ho : HoldE) : List HoldE :=
+@[expose] def replaceHeldE (held : List HoldE) (tn to : Nat) (hn ho : HoldE) : List HoldE :=
   ((held.filter (·.tag != tn)).map fun h => if h.tag == to then { hn with level := ho.level } else h) ++ [ho]
 
 /-- The renaming after a holding with tag `t` is re-recorded under the fresh
 tag `t'` and the static side moves it to variable `z`. -/
-def renameAt (σ : Nat → VarId) (t' : Nat) (z : VarId) : Nat → VarId := fun u => if u = t' then z else σ u
+@[expose] def renameAt (σ : Nat → VarId) (t' : Nat) (z : VarId) : Nat → VarId := fun u => if u = t' then z else σ u
 
 /-- What a single-frame case assumes: `ke`, entry `eid` of `es`, is the
 lowering of `cx.e` with witness `W` and types `T`; `cx.c` is the entry's
@@ -138,7 +147,7 @@ structure Setting (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opti
 
 /-- A single-frame case: every related pair whose running Core-E state `P`
 picks, in a run that theorem 1 covers, allows one step of the simulation. -/
-def CaseGoal (P : LCx → State → Prop) : Prop :=
+@[expose] def CaseGoal (P : LCx → State → Prop) : Prop :=
   ∀ (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
     (h : THost) (x : State × List Event) (y : CoreK.State × List Event),
     Setting cx ke T W eid es → Fair (kprog cx es) h y → SimRel cx ke T W eid x y → x.1.status = .run → P cx x.1 →
@@ -146,7 +155,7 @@ def CaseGoal (P : LCx → State → Prop) : Prop :=
 
 /-- A pop case: from a `Match` whose static continuation does not start with
 a merge jump, which `step_single` first runs (`step_merge`). -/
-def PopGoal (P : LCx → State → Prop) : Prop :=
+@[expose] def PopGoal (P : LCx → State → Prop) : Prop :=
   ∀ (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
     (h : THost) (σ : Nat → VarId) (sE : State) (tr : List Event) (c : Cfg) (fr : CoreK.Frame) (vs : List EVar)
     (y : CoreK.State × List Event),
@@ -155,7 +164,7 @@ def PopGoal (P : LCx → State → Prop) : Prop :=
     P cx sE → SimOne cx ke T W eid es h (sE, tr) y
 
 /-- What one related pair of runs must allow, as `SimStep` asks. -/
-def SimOneP (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x : Run × List Event)
+@[expose] def SimOneP (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x : Run × List Event)
     (y : CoreK.State × List Event) : Prop :=
   (SimRelP p wit (tP p h x) y ∧ μP (tP p h x) < μP x) ∨
   ∃ k, SimRelP p wit (tP p h x) (iter (tK { p.sigma with entries := es } h) (k + 1) y) ∧
@@ -313,7 +322,7 @@ theorem impl_exec {ss : List Stmt} {ed : Edge} {o : Op}
   | op hc' hop => rw [hc] at hc'; cases hc'; exact hop
   | _ => simp_all
 
-def checkArms (good bad : BlockId) : Array Arm :=
+@[expose] def checkArms (good bad : BlockId) : Array Arm :=
   #[{ tag := "false", binds := #[], target := { block := bad, args := #[] } },
     { tag := "true", binds := #[], target := { block := good, args := #[] } }]
 
@@ -957,7 +966,7 @@ theorem arm_lands_one (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid �
 
 /-- The code at this position implements the configuration, including any
 leading steps of the lowering that emit no instructions. -/
-def Direct (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
+@[expose] def Direct (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
     (c : Cfg) (fr : CoreK.Frame) : Prop :=
   ∃ b, ke.blocks[fr.block]? = some b ∧ Impl cx ke T W c (b.stmts.toList.drop fr.pc) b.edge
 
@@ -986,7 +995,7 @@ theorem ret_code {store : Store} (code : CodeAt cx ke T W store c fr) (hc : c.ct
   | _ => simp only [hc, reduceCtorEq] at *
 
 /-- `c` without its top frame `sf`. -/
-def popCfg (c : Cfg) (sf : SFrame) (sk : List SFrame) : Cfg :=
+@[expose] def popCfg (c : Cfg) (sf : SFrame) (sk : List SFrame) : Cfg :=
   { c with ctl := .ret [], sk, lvl := match sf with | .scope => c.lvl - 1 | _ => c.lvl }
 
 /-- The top frames go together, and below them the frame agrees on the variables

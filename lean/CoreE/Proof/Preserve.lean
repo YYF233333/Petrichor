@@ -10,8 +10,15 @@ and values whose tags are below the next fresh tag. So any change that keeps
 every agreement on such atoms and values, and those names' values, keeps the
 continuation relation.
 -/
-import CoreE.Proof.Match
-import CoreK.Proof.Basic
+module
+
+public import CoreE.Proof.Match
+public import CoreK.Proof.Basic
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

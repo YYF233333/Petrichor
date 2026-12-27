@@ -3,7 +3,13 @@ Theorem 2, step 5: the check chain `wrapChecks` emits before an op
 (`GenWrapGoal`), and the ops that go on in the same block: a primitive,
 `Full`, `Empty`, `view`, `swapIn`, `swapOut`.
 -/
-import CoreE.Proof.Emit
+module
+
+public import CoreE.Proof.Emit
+import all CoreK.Check
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
@@ -12,7 +18,7 @@ open CoreK
 describes it, given the blocks that raise each check's error and the code
 of the op itself. It adds only blocks it records no configuration for, and
 leaves the merge records alone. -/
-def GenWrapGoal : Prop :=
+@[expose] def GenWrapGoal : Prop :=
   ∀ (cx : LCx) (c : Cfg) (o : Op) (l : Loc) (as : List Atom) (cs : List (Fact × String))
     (bads : List (Fact × BlockId)) (known : List Fact) (run : List Stmt × Edge) (s : GS) (ss : List Stmt)
     (ed : Edge) (s' : GS),
@@ -132,7 +138,7 @@ private theorem gen_stage (hf : GenFreshGoal) {d : Cfg} {ss : List Stmt} {ed : E
   refine ⟨ht, hr.toGrows, above hb, fun sf k p => h sf k ?_⟩
   rwa [Pend, hsk]
 
-def raiseCfg (c : Cfg) (l : Loc) (r : UInt32) : Cfg :=
+@[expose] def raiseCfg (c : Cfg) (l : Loc) (r : UInt32) : Cfg :=
   { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
 
 abbrev Raiser (cx : LCx) := { x : Fact × UInt32 // cx.quiet x.2 = true }

@@ -7,7 +7,14 @@ whose type carries a holding has one (`partsHeld`), and theorem 1 gives the
 operands their types. So what the operands have to release is what those
 holdings have, and the rest of the frame's ledger is untouched (`joined`).
 -/
-import CoreE.Proof.Case
+module
+
+public import CoreE.Proof.Case
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
@@ -16,7 +23,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {σ : Nat → VarId} {st : State} {c : Cfg} {fr : CoreK.Frame} {vs : List EVar} {evs : List EV} {as : List Atom}
 
 /-- The tags of the holdings that `evs` bring along, in their order. -/
-def gone (st : State) (evs : List EV) : List Nat := evs.filterMap (heldTag st.held)
+@[expose] def gone (st : State) (evs : List EV) : List Nat := evs.filterMap (heldTag st.held)
 
 theorem heldTag_some {ev : EV} {t : Nat} (h : heldTag st.held ev = some t) :
     ev.tag = some t ∧ ∃ a ∈ st.held, a.tag = t := by

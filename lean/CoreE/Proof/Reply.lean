@@ -4,7 +4,17 @@ a callee's results. The arm binds the payload to fresh variables, Core-E
 records a holding for each value the contract gives, under new tags, and the
 frame takes the tokens; the relation is renewed under the extended renaming.
 -/
-import CoreE.Proof.Exits
+module
+
+public import CoreE.Proof.Exits
+import all CoreK.Syntax
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK
@@ -292,13 +302,13 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 /-- The caller at the top of the stack after delivery. The older frames
 matter only if execution continues. -/
-def Together (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+@[expose] def Together (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
     (tail : List CoreK.Frame) (tr : List Event) (st : State) (s : CoreK.State) : Prop :=
   SimRel cx ke T W eid (st, tr) ({ s with stack := s.stack.take 1 }, tr) ∧
     (st.status = .run → s.stack.drop 1 = tail)
 
 /-- A caller in sync(i) may need one silent context test after delivery. -/
-def After (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+@[expose] def After (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
     (es : Array Entry) (h : THost) (tail : List CoreK.Frame) (tr : List Event) (st : State) (s : CoreK.State) : Prop :=
   Together cx ke T W eid tail tr st s ∨
     (s.status = .run ∧ ∃ s', tK (kprog cx es) h (s, tr) = (s', tr) ∧ Together cx ke T W eid tail tr st s')

@@ -3,9 +3,20 @@ Theorem 2, step 3: steps where Core-E runs an operation and Core-K runs the
 statement `gen` emitted for it (the template of the C steps: Core-K takes one
 step that emits nothing, and the relation is rebuilt with `KontRel.keep`).
 -/
-import CoreE.Proof.StepPush
-import CoreE.Proof.Preserve
-import CoreK.Proof.Stmt
+module
+
+public import CoreE.Proof.StepPush
+public import CoreE.Proof.Preserve
+public import CoreK.Proof.Stmt
+import all CoreK.Syntax
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

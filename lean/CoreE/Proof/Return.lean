@@ -1,9 +1,20 @@
 /-
 Theorem 2, step 4: a callee's last step, which returns to its caller.
 -/
-import CoreE.Proof.Reply
-import CoreE.Proof.Gen
-import CoreK.Proof.Soundness
+module
+
+public import CoreE.Proof.Reply
+public import CoreE.Proof.Gen
+public import CoreK.Proof.Soundness
+import all CoreK.Syntax
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Syntax
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

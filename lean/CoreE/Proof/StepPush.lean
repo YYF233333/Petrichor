@@ -3,7 +3,13 @@ Theorem 2, step 3: Core-E starts evaluating the first operand of an
 expression and pushes a frame for the rest; the static configuration takes
 the same step of `gen` and Core-K does not move.
 -/
-import CoreE.Proof.StepAtom
+module
+
+public import CoreE.Proof.StepAtom
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
@@ -79,7 +85,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 /-- What each case below shows: Core-E's step keeps the relation, and the
 measure falls. -/
-private abbrev Pushes (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (h : THost)
+abbrev Pushes (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (h : THost)
     (st : State) (tr : List Event) (y : CoreK.State × List Event) (e : Expr) : Prop :=
   SimRel cx ke T W eid (st, tr) y → st.status = .run → st.ctl = .eval e →
     SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr)

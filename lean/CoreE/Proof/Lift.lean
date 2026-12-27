@@ -2,7 +2,14 @@
 Theorem 2, step 4: Core-K steps of one frame that neither leave it nor finish
 are the same steps with more frames below it.
 -/
-import CoreE.Proof.Case
+module
+
+public import CoreE.Proof.Case
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

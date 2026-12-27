@@ -4,7 +4,14 @@ a `case` to what follows it, Core-K first jumps to the case's merge block,
 alone, with no event; a value returning to a `join` frame jumps to the
 `join`'s merge block.
 -/
-import CoreE.Proof.Case
+module
+
+public import CoreE.Proof.Case
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

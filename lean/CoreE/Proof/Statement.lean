@@ -25,9 +25,13 @@ the program that leaves no slot open (`Program.isOf`), so both of the last two a
 that of each such reference. The loader sees to it: it gives a binding to objects of
 such a class alone. Then a `dispatch` always finds its entry.
 -/
-import CoreE.Trace
-import CoreE.Lower
-import CoreK.Statement
+module
+
+public import CoreE.Trace
+public import CoreE.Lower
+public import CoreK.Statement
+
+public section
 
 namespace CoreE
 open CoreK
@@ -39,7 +43,7 @@ stops with a reason (`answerOk`). The host may also stay silent, for ever too.
 
 This speaks of the states of this run, not of any trace: what a trace shows of a
 wait is its ticket, and only the program says which type that ticket has. -/
-def HostFits (k : Program) (h : THost) (eid : Nat) (vs : List Value) (store : Store) : Prop :=
+@[expose] def HostFits (k : Program) (h : THost) (eid : Nat) (vs : List Value) (store : Store) : Prop :=
   ∀ n, let r := runK k h n (start k eid vs store)
     answerOk k r.1 (h (r.2 ++ (eventK k r.1).toList))
 
@@ -52,13 +56,13 @@ structure Assumed (p : EProgram) (eid : Nat) (vs : List Value) (store : Store) (
 
 /-- Exit (or still running, or stuck) and events after `n` steps of Core-E,
 entry `eid` called from outside. -/
-def obsE (p : EProgram) (eid : Nat) (h : THost) (vs : List Value) (store : Store) (n : Nat) :
+@[expose] def obsE (p : EProgram) (eid : Nat) (h : THost) (vs : List Value) (store : Store) (n : Nat) :
     Status × List Event :=
   let r := runP p h n (startP p eid vs store)
   (r.1.top.status, r.2)
 
 /-- The same after `n` steps of Core-K. -/
-def obsK (k : Program) (eid : Nat) (h : THost) (vs : List Value) (store : Store) (n : Nat) :
+@[expose] def obsK (k : Program) (eid : Nat) (h : THost) (vs : List Value) (store : Store) (n : Nat) :
     Status × List Event :=
   let r := runK k h n (start k eid vs store)
   (r.1.status, r.2)
@@ -68,13 +72,13 @@ against the same host, pass through the same observations: every prefix of one
 run's events, with its exit or stuck state, is one of the other's. Events are
 the requests with their arguments (releases included, so their order counts),
 waits, and slot reads and writes with the values read and written. -/
-def LoweringPreserves : Prop :=
+@[expose] def LoweringPreserves : Prop :=
   ∀ (p : EProgram) (eid : Nat) (vs : List Value) (store : Store) (h : THost), Assumed p eid vs store h →
     (∀ n, ∃ m, obsK (lowerE p) eid h vs store m = obsE p eid h vs store n) ∧
     (∀ m, ∃ n, obsK (lowerE p) eid h vs store m = obsE p eid h vs store n)
 
 /-- What both theorems give together: neither run ever gets stuck. -/
-def NeverStuck : Prop :=
+@[expose] def NeverStuck : Prop :=
   ∀ (p : EProgram) (eid : Nat) (vs : List Value) (store : Store) (h : THost), Assumed p eid vs store h →
     ∀ n why, (obsE p eid h vs store n).1 ≠ .stuck why ∧ (obsK (lowerE p) eid h vs store n).1 ≠ .stuck why
 

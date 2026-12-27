@@ -28,7 +28,11 @@ What holds of every operation, new ones included:
   (`value.copy`), so each place that keeps a value it also leaves behind
   says so.
 -/
-import CoreK.Syntax
+module
+
+public import CoreK.Syntax
+
+public section
 
 namespace CoreE
 open CoreK

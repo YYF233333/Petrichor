@@ -4,7 +4,13 @@ numbering new variables (`fresh`), reserving a block (`reserve`, `openBlock`)
 and filling it (`setBlock`, `fill`). A proof about `gen` takes these facts from
 here instead of unfolding the step.
 -/
-import CoreE.Proof.GenFresh
+module
+
+public import CoreE.Proof.GenFresh
+import all CoreK.Syntax
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

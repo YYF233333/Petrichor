@@ -6,14 +6,23 @@ each configuration falling under one of the cases. The final state of the
 (`lowerEntry_lowered`), and `lowerChecked` gives one for every entry
 (`witness`).
 -/
-import CoreE.Proof.GenSilent
-import CoreE.Proof.GenLeave
-import CoreE.Proof.GenClean
-import CoreE.Proof.GenMerge
-import CoreE.Proof.GenCasePop
-import CoreE.Proof.GenJoin
-import CoreE.Proof.GenOpArms
-import CoreE.Proof.GenWait
+module
+
+public import CoreE.Proof.GenSilent
+public import CoreE.Proof.GenLeave
+public import CoreE.Proof.GenClean
+public import CoreE.Proof.GenMerge
+public import CoreE.Proof.GenCasePop
+public import CoreE.Proof.GenJoin
+public import CoreE.Proof.GenOpArms
+public import CoreE.Proof.GenWait
+import all CoreK.Syntax
+import all CoreK.Check
+import all CoreE.Syntax
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

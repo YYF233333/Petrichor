@@ -6,14 +6,26 @@ invariant, so its values have the types of the variables they are bound to, and
 from here on the host keeps to Σ. The steps of the simulation take it as an
 assumption, and every later state of the run is fair again.
 -/
-import CoreE.Proof.Simulation
-import CoreK.Proof.Soundness
+module
+
+public import CoreE.Proof.Simulation
+public import CoreK.Proof.Soundness
+import all CoreK.Syntax
+import all CoreK.Value
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Trace
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
 
 /-- The answer that the host gives in state `y`. -/
-def answerAt (k : Program) (h : THost) (y : CoreK.State × List Event) : Input :=
+@[expose] def answerAt (k : Program) (h : THost) (y : CoreK.State × List Event) : Input :=
   h (y.2 ++ (eventK k y.1).toList)
 
 structure Fair (k : Program) (h : THost) (y : CoreK.State × List Event) : Prop where

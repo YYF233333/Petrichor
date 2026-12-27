@@ -7,7 +7,15 @@ parameters that take those parts (`ownArgs ps tys`) at the same place, so the
 renaming that sends the new tags to them in order relates both sides again
 (`split_agrees`).
 -/
-import CoreE.Proof.Join
+module
+
+public import CoreE.Proof.Join
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

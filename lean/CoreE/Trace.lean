@@ -2,7 +2,11 @@
 Core-K runs with the same events and the same kind of host as Core-E runs,
 so that a Core-E program and its lowering can be compared step for step.
 -/
-import CoreE.Semantics
+module
+
+public import CoreE.Semantics
+
+public section
 
 namespace CoreE
 open CoreK

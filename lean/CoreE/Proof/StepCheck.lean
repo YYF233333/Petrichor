@@ -2,7 +2,19 @@
 Theorem 2, step 3: a primitive with a precondition. Core-K checks the
 precondition first and raises its failure where Core-E does.
 -/
-import CoreE.Proof.Case
+module
+
+public import CoreE.Proof.Case
+import all CoreK.Syntax
+import all CoreK.Value
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

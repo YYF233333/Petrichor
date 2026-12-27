@@ -1,8 +1,18 @@
 /-
 Theorem 2, step 3: a wait (`park`), and what follows the wake.
 -/
-import CoreE.Proof.Lends
-import CoreE.Proof.Reply
+module
+
+public import CoreE.Proof.Lends
+public import CoreE.Proof.Reply
+import all CoreK.Value
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

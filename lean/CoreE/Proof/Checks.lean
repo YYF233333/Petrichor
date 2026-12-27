@@ -4,7 +4,17 @@ step. Core-K has a statement for each, and the next one stands in the block that
 case on its result goes to. `run_checks` follows them above any number of
 suspended frames, and `follow_checks` is what a case of one frame uses.
 -/
-import CoreE.Proof.Lends
+module
+
+public import CoreE.Proof.Lends
+import all CoreK.Syntax
+import all CoreK.Value
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK
@@ -15,10 +25,10 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {evs : List EV} {as : List Atom} {o : Op} {l : Loc} {blk : Block} {tail : List CoreK.Frame}
 
 /-- The checks that `pres` leave to the run: one about literals alone holds. -/
-def checksFor (as : List Atom) (pres : List Pre) : List (Fact × String) :=
+@[expose] def checksFor (as : List Atom) (pres : List Pre) : List (Fact × String) :=
   (pres.map fun pr => (pr.inst as.toArray, pr.fault)).filter (!·.1.ground)
 
-def firstFailure (cx : LCx) (st : State) (evs : List EV) (pres : List Pre) : Option Pre :=
+@[expose] def firstFailure (cx : LCx) (st : State) (evs : List EV) (pres : List Pre) : Option Pre :=
   pres.find? fun pr => !pr.holds cx.sig st.store (evs.map EV.v)
 
 /-! ## The request of an error -/

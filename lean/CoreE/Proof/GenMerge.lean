@@ -3,7 +3,12 @@ Theorem 2, step 5: a `case` expression, which reserves its merge block and
 makes it from the record its paths fix, and a value falling through to a
 merge.
 -/
-import CoreE.Proof.Emit
+module
+
+public import CoreE.Proof.Emit
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

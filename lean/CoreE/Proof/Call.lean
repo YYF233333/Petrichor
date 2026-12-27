@@ -4,8 +4,18 @@ pushes the callee's run; Core-K pushes its frame after the call's checks. Both g
 by one contract (`EProgram.callOf`), and enter the entry that the call names or
 that the receiver's class selects (`EProgram.entered`).
 -/
-import CoreE.Proof.Checks
-import CoreE.Proof.Start
+module
+
+public import CoreE.Proof.Checks
+public import CoreE.Proof.Start
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Syntax
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

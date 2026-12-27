@@ -4,8 +4,17 @@ definition, and one done before an exit, which ends the run. The jump renames
 the holdings: each parameter takes its argument's holding under a new tag
 (`takeOver`), so an old copy of an argument keeps a tag nothing holds.
 -/
-import CoreE.Proof.Case
-import CoreK.Proof.Soundness
+module
+
+public import CoreE.Proof.Case
+public import CoreK.Proof.Soundness
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

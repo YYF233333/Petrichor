@@ -3,7 +3,16 @@ Theorem 2, step 3: a value returns to a `case` frame. Core-K takes the arm of
 the value's tag. A holding that the scrutinee had goes over to the parts of the
 payload (`split_agrees`), and a value that is only lent lends them.
 -/
-import CoreE.Proof.Split
+module
+
+public import CoreE.Proof.Split
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

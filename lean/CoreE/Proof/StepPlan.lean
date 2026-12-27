@@ -1,8 +1,19 @@
 /-
 Theorem 2, step 3: the stop self-check of a task (`plan`).
 -/
-import CoreE.Proof.Lends
-import CoreE.Proof.Exits
+module
+
+public import CoreE.Proof.Lends
+public import CoreE.Proof.Exits
+import all CoreK.Syntax
+import all CoreK.Value
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

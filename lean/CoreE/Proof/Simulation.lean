@@ -10,13 +10,18 @@ observations is Core-E's before or after its step, then every observation of
 one run is one of the other. (Core-K may read a slot, the step's event, and
 then branch on what it read.)
 -/
-import CoreE.Proof.Statement
+module
+
+public import CoreE.Proof.Statement
+import all CoreE.Semantics
+
+public section
 
 namespace CoreE
 open CoreK
 
 /-- `f` applied `n` times. -/
-def iter {α : Type} (f : α → α) : Nat → α → α
+@[expose] def iter {α : Type} (f : α → α) : Nat → α → α
   | 0, x => x
   | n + 1, x => iter f n (f x)
 
@@ -29,7 +34,7 @@ variable {σ : Type} (step : σ → Input → σ) (ev : σ → Option Event) (wa
   (running : σ → Bool) (host : THost)
 
 /-- One step of `traced`. -/
-def tstep (x : σ × List Event) : σ × List Event := traced step ev waits running host 1 x
+@[expose] def tstep (x : σ × List Event) : σ × List Event := traced step ev waits running host 1 x
 
 theorem traced_halted {x : σ × List Event} (h : running x.1 = false) :
     ∀ n, traced step ev waits running host n x = x
@@ -54,7 +59,7 @@ section
 variable {α β O : Type} (tA : α → α) (tB : β → β) (oA : α → O) (oB : β → O) (R : α → β → Prop) (μ : α → Nat)
 
 /-- What one related pair of configurations must allow. -/
-def SimStep : Prop :=
+@[expose] def SimStep : Prop :=
   ∀ x y, R x y → (R (tA x) y ∧ μ (tA x) < μ x) ∨
     ∃ k, R (tA x) (iter tB (k + 1) y) ∧ ∀ i ≤ k, oB (iter tB i y) = oB y ∨ oB (iter tB i y) = oA (tA x)
 

@@ -20,7 +20,12 @@ it disturbs nothing the run still needs. A release's are not among what the
 code after each `join` in scope reads either (`Cfg.kept`), which `Cfg.live`
 no longer lists while a jump's cleanup runs.
 -/
-import CoreE.Lower
+module
+
+public import CoreE.Lower
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
@@ -47,22 +52,22 @@ theorem refineS_nil (held : List (Nat × VarId)) (x : VarId) : refineS held x []
     by_cases h : y == x <;> simp [h, bne]
 
 /-- `a` reads as `a'` under `gam`, as `resolve` reads it. -/
-def Res (gam : Array (Option Atom)) : Atom → Atom → Prop
+@[expose] def Res (gam : Array (Option Atom)) : Atom → Atom → Prop
   | .var x, a' => gam[x.toNat]? = some (some a')
   | .lit l, a' => l.value.isSome = true ∧ a' = .lit l
 
 /-- A merge block's configuration agrees with the one whose continuation it
 takes over, except in control and holdings, and in the names of variables the
 arriving paths no longer hold, which retire. -/
-def SameBase (co base : Cfg) : Prop :=
+@[expose] def SameBase (co base : Cfg) : Prop :=
   (∃ ks, co.gam = forget base.gam ks) ∧ co.joins = base.joins ∧ co.lvl = base.lvl ∧ co.sk = base.sk
 
 /-- Each variable among `as` has the type at its position in `ts`. -/
-def VarsTyped (T : VarId → TyId) (as : List Atom) (ts : List TyId) : Prop :=
+@[expose] def VarsTyped (T : VarId → TyId) (as : List Atom) (ts : List TyId) : Prop :=
   as.length = ts.length ∧ ∀ at_ ∈ as.zip ts, ∀ x, at_.1 = .var x → T x = at_.2
 
 /-- `block` exists and takes `ps`, typed by `T`. -/
-def Params (ke : Entry) (T : VarId → TyId) (block : Nat) (ps : List VarId) : Prop :=
+@[expose] def Params (ke : Entry) (T : VarId → TyId) (block : Nat) (ps : List VarId) : Prop :=
   ∃ blk, ke.blocks[block]? = some blk ∧ blk.params.toList = ps.map fun y => (y, T y)
 
 /-- The checks of `checkJump` that the run relies on. -/
@@ -73,26 +78,26 @@ structure JumpOk (T : VarId → TyId) (c : Cfg) (h : Label) (as : List Atom) (j 
   arrive : (leaveToS c.held j.lvl (heldArgs j as)).1.filter (·.1 ≤ j.lvl) = arrival j as
 
 /-- The checks of `returnRest`: `rest` is what the `ok` exit leaves. -/
-def ReturnOk (cx : LCx) (c : Cfg) (as : List Atom) (rest : List (Nat × VarId)) : Prop :=
+@[expose] def ReturnOk (cx : LCx) (c : Cfg) (as : List Atom) (rest : List (Nat × VarId)) : Prop :=
   (exitOf cx .ok).isSome ∧ takeS c.held as (cx.sig.ownPos cx.c.outputs).toList = some rest ∧
     as.length = cx.c.outputs.size
 
 /-- The holdings after `replace(x, _)` returns `r`: `r`'s takes `xk`'s position
 and level, and `xk`'s goes last, to be released. -/
-def replaceHeld (c : Cfg) (r xk : VarId) : List (Nat × VarId) :=
+@[expose] def replaceHeld (c : Cfg) (r xk : VarId) : List (Nat × VarId) :=
   let lvl := ((c.held.find? (·.2 == xk)).map (·.1)).getD c.lvl
   (c.held.filter (·.2 != r)).map (fun (l, v) => if v == xk then (lvl, r) else (l, v)) ++ [(lvl, xk)]
 
 /-- The mode `gen` gives a `join` parameter; `atK` maps each `held at y` to
 `y`'s Core-K variable. -/
-def modeOf (atK : List (EVar × VarId)) : Hold → KHold
+@[expose] def modeOf (atK : List (EVar × VarId)) : Hold → KHold
   | .none => .none
   | .append => .append
   | .at y => .at ((atK.lookup y).getD 0)
 
 /-- Holdings a definition's block is entered with: the `join`'s, each
 `held at` position taken by its parameter, then the `held` parameters. -/
-def defHeld (c : Cfg) (ms : List (KHold × VarId)) : List (Nat × VarId) :=
+@[expose] def defHeld (c : Cfg) (ms : List (KHold × VarId)) : List (Nat × VarId) :=
   (c.held.map fun (l, v) => match ms.find? (fun (m, _) => m == .at v) with
     | some (_, y) => (l, y)
     | none => (l, v)) ++
@@ -106,11 +111,11 @@ structure Plan where
 
 /-- The configuration a `join`'s merge block continues from, before its
 holdings and results are fixed. -/
-def joinBase (c : Cfg) (atK : List (EVar × VarId)) : Cfg :=
+@[expose] def joinBase (c : Cfg) (atK : List (EVar × VarId)) : Cfg :=
   { c with ctl := .ret [], gam := forget c.gam (atK.map (·.2)) }
 
 /-- The configuration of a `join` definition's block. -/
-def defCfg (c : Cfg) (atK : List (EVar × VarId)) (ps : List JParam) (body : Expr) (pl : Plan)
+@[expose] def defCfg (c : Cfg) (atK : List (EVar × VarId)) (ps : List JParam) (body : Expr) (pl : Plan)
     (plans : List Plan) (b : BlockId) (live : List VarId) : Cfg :=
   { c with ctl := .eval body, gam := bindG (forget c.gam (atK.map (·.2))) (ps.map (·.1)) (pl.ys.map .var),
            held := defHeld c (pl.info.modes.zip pl.ys), joins := c.joins ++ plans.map (·.info),
@@ -152,17 +157,17 @@ structure JoinOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   after : ∀ d ∈ plans, d.info.after = live
 
 /-- Leaving a `scope` with results `as` to the continuation `k`. -/
-def scopeCfg (c : Cfg) (as : List Atom) (k : List SFrame) : Cfg :=
+@[expose] def scopeCfg (c : Cfg) (as : List Atom) (k : List SFrame) : Cfg :=
   { c with ctl := .clean (leaveToS c.held (c.lvl - 1) (atomVars as)).2 (.ret as),
            held := (leaveToS c.held (c.lvl - 1) (atomVars as)).1, lvl := c.lvl - 1, sk := k }
 
 /-- After `replace(x, _)` returns `r` to the continuation `k`. -/
-def replaceCfg (c : Cfg) (r xk : VarId) (k : List SFrame) : Cfg :=
+@[expose] def replaceCfg (c : Cfg) (r xk : VarId) (k : List SFrame) : Cfg :=
   { c with ctl := .clean [xk] (.ret [.var r]), held := replaceHeld c r xk, gam := forget c.gam [xk], sk := k }
 
 /-- The configuration that goes on to `next` after the stop self-check, where
 the run may be run(t) (§8.2.3 point 5), or `go` where it never is. -/
-def checkedCfg (cx : LCx) (c : Cfg) (next : SPlanNext) (go : Cfg) : Cfg :=
+@[expose] def checkedCfg (cx : LCx) (c : Cfg) (next : SPlanNext) (go : Cfg) : Cfg :=
   match planVar cx c with
   | some (cv, s) => { c with ctl := .plan cv s next }
   | none => go
@@ -254,7 +259,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
 /-- A Core-K arm that takes payload names `zs`, each its own, and passes them
 to the block `ob`, which takes them as its parameters `ps` and implements
 `cb`. -/
-def ArmTo (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (live : List VarId) (arm : Arm)
+@[expose] def ArmTo (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (live : List VarId) (arm : Arm)
     (tag : String) (tys : List TyId) (cb : List VarId → Cfg) : Prop :=
   ∃ zs ps, arm.tag = tag ∧ arm.binds.toList = zs ∧ arm.target.args.toList = zs.map .var ∧
     zs.length = tys.length ∧ ps.length = tys.length ∧ (∀ yt ∈ ps.zip tys, T yt.1 = yt.2) ∧
@@ -264,7 +269,7 @@ def ArmTo (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (live : Lis
 /-- Where a load from `c` goes that finds its slot empty: to a block that asks for
 the error Σ③ names for the family, at the op's site, or, where it names none,
 to the block of a full one, with a zero. -/
-def EmptyTo (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (l : Loc) (sto : Storage)
+@[expose] def EmptyTo (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (l : Loc) (sto : Storage)
     (arm : Arm) (t : Target) : Prop :=
   match sto.empty with
   | some k => ∃ r, cx.p.failOf k = some r ∧ t.args = #[] ∧ Params ke T t.block.toNat [] ∧
@@ -274,7 +279,7 @@ def EmptyTo (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg
 /-- The configuration of the block a reply `y` leads to, given its payload
 parameters `ps`: a normal reply returns the payload with its `give` positions
 held, after the stop self-check; an error or a stop exits with it. -/
-def replyCfg (cx : LCx) (c : Cfg) (held1 : List (Nat × VarId)) (y : Reply) (ps : List VarId) : Cfg :=
+@[expose] def replyCfg (cx : LCx) (c : Cfg) (held1 : List (Nat × VarId)) (y : Reply) (ps : List VarId) : Cfg :=
   match y.kind with
   | .normal =>
     let go : Cfg := { c with ctl := .ret (ps.map .var),
@@ -285,11 +290,11 @@ def replyCfg (cx : LCx) (c : Cfg) (held1 : List (Nat × VarId)) (y : Reply) (ps 
 
 /-- The exits of contract `ce` that a `call` by it has arms for: all but a stop
 exit where the caller runs only in sync(i), which never stops. -/
-def callExits (cx : LCx) (ce : Contract) : List ExitSpec :=
+@[expose] def callExits (cx : LCx) (ce : Contract) : List ExitSpec :=
   ce.exits.toList.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
 
 /-- An exit of a called entry as the reply it is to the caller's `op`. -/
-def exitReply (cx : LCx) (ce : Contract) (x : ExitSpec) : Reply :=
+@[expose] def exitReply (cx : LCx) (ce : Contract) (x : ExitSpec) : Reply :=
   match x.kind with
   | .ok => { tag := "ok", payload := ce.outputs }
   | .fault => { tag := "fault", payload := #[faultTy cx], kind := .fault }
@@ -297,23 +302,23 @@ def exitReply (cx : LCx) (ce : Contract) (x : ExitSpec) : Reply :=
 
 /-- Held values that no name reaches after a merge carrying `live`, when the
 results are `as`. -/
-def hiddenOf (held : List (Nat × VarId)) (live as : List Atom) : List VarId :=
+@[expose] def hiddenOf (held : List (Nat × VarId)) (live as : List Atom) : List VarId :=
   (held.map (·.2)).filter fun x => !live.contains (.var x) && !as.contains (.var x)
 
 /-- The arguments of a jump to a merge block: the results, then the hidden
 held values. -/
-def outArgs (held : List (Nat × VarId)) (live as : List Atom) : List Atom :=
+@[expose] def outArgs (held : List (Nat × VarId)) (live as : List Atom) : List Atom :=
   as ++ (hiddenOf held live as).map Atom.var
 
 /-- Holdings after a jump with `args` to parameters `ps`: each moves from an
 argument to its parameter. -/
-def outHeld (held : List (Nat × VarId)) (args : List Atom) (ps : List VarId) : List (Nat × VarId) :=
+@[expose] def outHeld (held : List (Nat × VarId)) (args : List Atom) (ps : List VarId) : List (Nat × VarId) :=
   held.map fun (l, x) => (l, ((args.zip ps).lookup (.var x)).getD x)
 
 /-- The `deep` arm of a park at `c`, an `await` at site `l`: present exactly
 where the call key has a precondition, and then a block that raises its error
 at `l`. -/
-def DeepImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (l : Loc) :
+@[expose] def DeepImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (l : Loc) :
     Option Target → Prop
   | none => cx.sig.callPres = []
   | some t => ∃ pr r, cx.sig.callPres = [pr] ∧ cx.p.failOf pr.fault = some r ∧ cx.quiet r = true ∧
@@ -322,7 +327,7 @@ def DeepImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cf
 
 /-- `co` is what the stop self-check at `c` goes on with where no stop is
 planned. -/
-def PlanGo (cx : LCx) (c : Cfg) : SPlanNext → Cfg → Prop
+@[expose] def PlanGo (cx : LCx) (c : Cfg) : SPlanNext → Cfg → Prop
   | .ret as, co => co = { c with ctl := .ret as }
   | .park t l, co => co = { c with ctl := .park t l }
   | .done as, co => ∃ rest, ReturnOk cx c as rest ∧ co = exitBy cx c .ok as rest
@@ -330,12 +335,12 @@ def PlanGo (cx : LCx) (c : Cfg) : SPlanNext → Cfg → Prop
 /-- What a release's new variables leave as they are: what `c` can read, and
 what the code after each `join` in scope reads, which `c.live` no longer
 lists while a jump's cleanup runs (`jumpCfg` drops the frames). -/
-def Cfg.kept (c : Cfg) : List VarId := c.live ++ c.joins.flatMap (·.after)
+@[expose] def Cfg.kept (c : Cfg) : List VarId := c.live ++ c.joins.flatMap (·.after)
 
 /-- Releasing `a`, of type `ty`, by request `rq` (`rel`, reply `y`), then
 block `n`: the request takes its parameter's type, which a `view` gives `a`
 first where `ty` differs. -/
-def RelCode (T : VarId → TyId) (live : List VarId) (rel : UInt32) (rq : Request) (y : Reply) (n : BlockId)
+@[expose] def RelCode (T : VarId → TyId) (live : List VarId) (rel : UInt32) (rq : Request) (y : Reply) (n : BlockId)
     (a : VarId) (ty : TyId) (ss : List Stmt) (ed : Edge) : Prop :=
   let pt := (rq.params[0]?).getD noRef
   let ask (b : VarId) : Edge :=
@@ -554,7 +559,7 @@ end
 
 /-- Every variable `blk` binds, as a parameter, a statement's result or an
 arm's payload, is below `n`. -/
-def Block.BindsIn (n : Nat) (blk : Block) : Prop :=
+@[expose] def Block.BindsIn (n : Nat) (blk : Block) : Prop :=
   (∀ yt ∈ blk.params.toList, yt.1.toNat < n) ∧ (∀ s ∈ blk.stmts.toList, s.dst.toNat < n) ∧
   ∀ zs ∈ blk.edge.armBinds.toList, ∀ z ∈ zs.toList, z.toNat < n
 

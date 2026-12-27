@@ -18,8 +18,12 @@ scope. Those agreements are kept for the current renaming `σ` and holdings,
 step by step, because Core-E only binds names outside every pending scope and
 Core-K only binds variables that are fresh for every pending target.
 -/
-import CoreE.Proof.Output
-import CoreE.Proof.Cleanup
+module
+
+public import CoreE.Proof.Output
+public import CoreE.Proof.Cleanup
+
+public section
 
 namespace CoreE
 open CoreK
@@ -36,15 +40,15 @@ structure Ctx where
 
 /-- A Core-E value and the atom the lowering keeps for it: the same value and
 the same holding. -/
-def VAgree (x : Ctx) (ev : EV) (a : Atom) : Prop :=
+@[expose] def VAgree (x : Ctx) (ev : EV) (a : Atom) : Prop :=
   evalAtom x.envK a = some ev.v ∧ ValRel x.σ x.hE x.hS ev a
 
 /-- The variables of scope `vs` that `gam` maps agree. -/
-def Agree (x : Ctx) (gam : Array (Option Atom)) (vs : List EVar) : Prop :=
+@[expose] def Agree (x : Ctx) (gam : Array (Option Atom)) (vs : List EVar) : Prop :=
   ∀ v ∈ vs, ∀ a, gam[v.toNat]? = some (some a) → ∃ ev, (x.envE[v.toNat]?).join = some ev ∧ VAgree x ev a
 
 /-- A Core-E continuation frame and the static frame `gen` keeps for it. -/
-def FrameRel (x : Ctx) : Frame → SFrame → Prop
+@[expose] def FrameRel (x : Ctx) : Frame → SFrame → Prop
   | .values d r, .values d' r' => r = r' ∧ LRel (VAgree x) d d'
   | .let_ xs b, .let_ xs' b' => xs = xs' ∧ b = b'
   | .seq b, .seq b' => b = b'
@@ -60,7 +64,7 @@ def FrameRel (x : Ctx) : Frame → SFrame → Prop
 
 /-- The expressions a frame still evaluates are well scoped in `vs`, with the
 labels `ls` in scope. -/
-def FrameOk (e : EEntry) (vs : List EVar) (ls : List Label) : Frame → Prop
+@[expose] def FrameOk (e : EEntry) (vs : List EVar) (ls : List Label) : Frame → Prop
   | .values _ r | .op _ _ r | .ret _ r => scopeOks e vs ls r = .ok ()
   | .jump h _ r => h ∈ ls ∧ scopeOks e vs ls r = .ok ()
   | .let_ xs b => ∃ vs', bindNames e vs xs = .ok vs' ∧ scopeOk e vs' ls b = .ok ()
@@ -95,7 +99,7 @@ inductive KontRel (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opti
 /-- What follows a cleanup, on both sides. An exit's values are the atoms'
 values; it gives what the `ok` exit's `give` positions carry and hands what
 the `hand` variables hold. -/
-def NextRel (cx : LCx) (x : Ctx) : Next → SNext → Prop
+@[expose] def NextRel (cx : LCx) (x : Ctx) : Next → SNext → Prop
   | .ret vs, .ret as => LRel (VAgree x) vs as
   | .jump h vs, .jump h' as => h = h' ∧ LRel (VAgree x) vs as
   | .exit k vals given handed, .exit k' as hand =>
@@ -105,14 +109,14 @@ def NextRel (cx : LCx) (x : Ctx) : Next → SNext → Prop
   | _, _ => False
 
 /-- What follows the stop self-check, on both sides. -/
-def PlanRel (x : Ctx) : PlanNext → SPlanNext → Prop
+@[expose] def PlanRel (x : Ctx) : PlanNext → SPlanNext → Prop
   | .ret vs, .ret as | .done vs, .done as => LRel (VAgree x) vs as
   | .park t, .park a _ => VAgree x t a
   | _, _ => False
 
 /-- The control of a Core-E state and of a static configuration. The stop
 self-check of task `t` reads the context `cv` holds. -/
-def CtlRel (cx : LCx) (x : Ctx) : Ctl → SCtl → Prop
+@[expose] def CtlRel (cx : LCx) (x : Ctx) : Ctl → SCtl → Prop
   | .eval e, .eval e' => e = e'
   | .ret vs, .ret as => LRel (VAgree x) vs as
   | .exec o vs, .exec o' _ as => o = o' ∧ LRel (VAgree x) vs as
@@ -128,7 +132,7 @@ them, the target is one of that frame's definitions, the merge after it is
 that `join`'s (JoinOk, as `gen` entered it), and the `join` definitions in
 scope there are a prefix of `c.joins`.
 While an exit's cleanup runs, nothing follows. -/
-def KontOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (x : Ctx) (kE : List Frame)
+@[expose] def KontOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (x : Ctx) (kE : List Frame)
     (c : Cfg) (vs : List EVar) : Prop :=
   match c.ctl with
   | .clean _ (.jump h _) => ∃ defs k b live joins rest vf, kE = .join defs :: k ∧ h ∈ defs.map Prod.fst ∧
@@ -141,7 +145,7 @@ def KontOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
 
 /-- A held `v` of kind `k` is released by its request on `w`: an `Empty+C` on the
 object in it, any other value on itself. -/
-def ReleasedOn (k : Kind) (v w : Value) : Prop :=
+@[expose] def ReleasedOn (k : Kind) (v w : Value) : Prop :=
   match k with
   | .opt _ => caseTag v = some ("Full", [w]) ∧ v.tokens = w.tokens
   | _ => v = w
@@ -152,7 +156,7 @@ after its precondition checks, which hold of its operands on `store`; or a
 release's `ask` after the `case` of an `Empty+C` and the `view` the request
 may need, on the released value. Core-E stays while no reply comes, so Core-K
 must be able to stand here. -/
-def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (store : Store) (c : Cfg)
+@[expose] def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (store : Store) (c : Cfg)
     (fr : CoreK.Frame) : Prop :=
   ∃ blk, ke.blocks[fr.block]? = some blk ∧ fr.pc = blk.stmts.size ∧
     ((∃ (r : UInt32) (l : Loc) (as : List Atom) (rq : Request) (vals : List Value),
@@ -171,18 +175,18 @@ def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
 
 /-- Where the Core-K frame stands: at the code `gen` emits from `c`, or waiting
 at the request Core-E is about to make (`WaitAt`). -/
-def CodeAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (store : Store) (c : Cfg)
+@[expose] def CodeAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (store : Store) (c : Cfg)
     (fr : CoreK.Frame) : Prop :=
   (∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge) ∨
   WaitAt cx ke T W store c fr
 
 /-- The values a continuation frame holds. -/
-def Frame.evs : Frame → List EV
+@[expose] def Frame.evs : Frame → List EV
   | .values d _ | .op _ d _ | .jump _ d _ | .ret d _ => d
   | _ => []
 
 /-- The values the control holds. -/
-def Ctl.evs : Ctl → List EV
+@[expose] def Ctl.evs : Ctl → List EV
   | .ret vs | .exec _ vs => vs
   | .park t => [t]
   | .clean _ (.ret vs) | .clean _ (.jump _ vs) => vs
@@ -191,10 +195,10 @@ def Ctl.evs : Ctl → List EV
   | _ => []
 
 /-- Every holding tag that `ev` carries is below `n`. -/
-def EV.Below (n : Nat) (ev : EV) : Prop := ∀ t, ev.tag = some t → t < n
+@[expose] def EV.Below (n : Nat) (ev : EV) : Prop := ∀ t, ev.tag = some t → t < n
 
 /-- The renaming and both sides at one moment. -/
-def Match.ctx (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) : Ctx :=
+@[expose] def Match.ctx (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) : Ctx :=
   ⟨σ, sE.held, c.held, sE.env, fr.env⟩
 
 /-- What a Core-E state of entry `cx.e` with scope `vs`, a static
@@ -264,7 +268,7 @@ structure MatchExit (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Op
 /-- The relation of theorem 2 between traced runs of entry `eid` alone: the
 same trace, status and store, and while running, one Core-K frame that
 matches the Core-E state. -/
-def SimRel (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+@[expose] def SimRel (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
     (x : State × List Event) (y : CoreK.State × List Event) : Prop :=
   x.2 = y.2 ∧ x.1.status = y.1.status ∧ x.1.store = y.1.store ∧
   (x.1.status = .run → ∃ c fr, y.1.stack = [fr] ∧
@@ -281,7 +285,7 @@ structure Wit where
   W : Nat → Option Cfg
 
 /-- `wit` witnesses the lowering `es` of every entry of `p`. -/
-def WitOk (p : EProgram) (es : Array Entry) (wit : Nat → Wit) : Prop :=
+@[expose] def WitOk (p : EProgram) (es : Array Entry) (wit : Nat → Wit) : Prop :=
   ∀ i (h : i < p.entries.size), (wit i).cx.p = p ∧ (wit i).cx.e = p.entries[i] ∧
     p.sigma.contractOf p.entries[i].name = some (wit i).cx.c ∧ es[i]? = some (wit i).ke ∧
     Lowered (wit i).cx (wit i).ke (wit i).T (wit i).W
@@ -289,7 +293,7 @@ def WitOk (p : EProgram) (es : Array Entry) (wit : Nat → Wit) : Prop :=
 /-- The configuration in which `c`, at `call` of an entry with contract `ce`
 on `as`, awaits the callee's exit, `held1` being what it still holds: the
 moved names retire (`replyCfg` continues from it). -/
-def callCfg (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (held1 : List (Nat × VarId)) : Cfg :=
+@[expose] def callCfg (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (held1 : List (Nat × VarId)) : Cfg :=
   { c.passed with ctl := .ret [], held := held1,
                   gam := forget c.passed.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
 
@@ -319,7 +323,7 @@ structure CallerMatch (w : Wit) (eid callee : Nat) (sE : State) (fr : CoreK.Fram
 lowering: the top frames are related as `SimRel` relates an entry run alone,
 and while the top runs, each suspended Core-E caller, a call of the entry
 above it, matches the Core-K frame at the same depth. -/
-def SimRelP (p : EProgram) (wit : Nat → Wit) (x : Run × List Event) (y : CoreK.State × List Event) : Prop :=
+@[expose] def SimRelP (p : EProgram) (wit : Nat → Wit) (x : Run × List Event) (y : CoreK.State × List Event) : Prop :=
   x.1.entry < p.entries.size ∧
   SimRel (wit x.1.entry).cx (wit x.1.entry).ke (wit x.1.entry).T (wit x.1.entry).W x.1.entry
     (x.1.top, x.2) ({ y.1 with stack := y.1.stack.take 1 }, y.2) ∧

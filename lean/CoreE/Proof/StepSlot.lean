@@ -2,8 +2,20 @@
 Theorem 2, step 3: slot ops (`load`, `swapIn`, `swapOut`) and value ops
 (`Full`, `Empty`, `view`).
 -/
-import CoreE.Proof.Checks
-import CoreE.Proof.Join
+module
+
+public import CoreE.Proof.Checks
+public import CoreE.Proof.Join
+import all CoreK.Syntax
+import all CoreK.Value
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK
@@ -695,7 +707,7 @@ private theorem heldTag_of {ev : EV} {a : Atom} (ha : VAgree (Match.ctx σ st c 
     exact ⟨t, Option.filter_eq_some_iff.mpr ⟨tag, by simpa [Match.ctx] using hh⟩⟩
 
 /-- The ops that `step_slot_op` steps over. -/
-def slotOrValue : Op → Prop
+@[expose] def slotOrValue : Op → Prop
   | .row _ | .rep _ | .load _ | .swapIn _ | .swapOut _ | .full _ | .empty _ | .view _ | .make .. | .field .. | .borrow => True
   | _ => False
 

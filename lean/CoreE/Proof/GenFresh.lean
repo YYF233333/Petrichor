@@ -3,11 +3,20 @@ Theorem 2, step 5: a `gen` call only adds to its state (`GenFreshGoal`), and
 the form of the induction on `gen` (`GenStep`) with the configurations each
 of its cases covers.
 -/
-import CoreE.Proof.Gen
-import CoreE.Proof.StepStmt
+module
+
+public import CoreE.Proof.Gen
+public import CoreE.Proof.StepStmt
+import all CoreK.Syntax
+import all CoreK.Check
+import all CoreE.Syntax
+import all CoreE.Semantics
+import all CoreE.Lower
 
 namespace CoreE
 open CoreK
+
+public section
 
 /-- Both paths emit the same statement and check chain: an empty chain
 leaves the continuation's code and state unchanged. -/
@@ -28,7 +37,7 @@ the merge record only of a block a frame of `c` leads to; every
 configuration it records has `c`'s context variable; and the code it
 returns and every block it adds bind only new variables and go only to new
 blocks or to those `c` refers to. -/
-def GenFreshGoal : Prop :=
+@[expose] def GenFreshGoal : Prop :=
   ∀ (cx : LCx) (c : Cfg) (s : GS) (ss : List Stmt) (ed : Edge) (s' : GS),
     s.Sized → gen cx c s = .ok ((ss, ed), s') →
     Reaches s s' ∧ s'.Sized ∧
@@ -41,7 +50,7 @@ def GenFreshGoal : Prop :=
 /-- A step of the induction on `gen` (B3): `GenOk` of the configurations `P`
 picks, given `GenOk` of every configuration `gen` recurses to from them
 (`GenLt`). -/
-def GenStep (P : Cfg → Prop) : Prop :=
+@[expose] def GenStep (P : Cfg → Prop) : Prop :=
   ∀ (cx : LCx) (c : Cfg), checkSigma cx.sig = .ok () → P c →
     (∀ c', GenLt cx c' c → GenOk cx c') → GenOk cx c
 
@@ -49,7 +58,7 @@ def GenStep (P : Cfg → Prop) : Prop :=
 configuration (`SStep`): every push, and the pops of a `values`, `let`,
 `seq`, `scope`, `op`, `await` or `replace` frame, and of a `jump` or
 `return` frame with operands still to evaluate. -/
-def SilentCfg (c : Cfg) : Prop :=
+@[expose] def SilentCfg (c : Cfg) : Prop :=
   match c.ctl, c.sk with
   | .eval (.atom _), _ | .eval (.values _), _ | .eval (.let_ ..), _ | .eval (.seq ..), _
   | .eval (.scope ..), _ | .eval (.op ..), _ | .eval (.await ..), _ | .eval (.replace ..), _
@@ -62,54 +71,54 @@ def SilentCfg (c : Cfg) : Prop :=
 /-- The branches that leave for a cleanup or the stop self-check: a
 `jump` or `return` whose operands are evaluated, the body's value, and a
 `fail` frame. -/
-def LeaveCfg (c : Cfg) : Prop :=
+@[expose] def LeaveCfg (c : Cfg) : Prop :=
   match c.ctl, c.sk with
   | .eval (.jump _ []), _ | .eval (.ret []), _ | .ret _, [] | .ret _, .jump _ _ [] :: _
   | .ret _, .ret _ [] :: _ | .ret _, .fail :: _ => True
   | _, _ => False
 
 /-- A cleanup: a release, or what follows the last one. -/
-def CleanCfg (c : Cfg) : Prop :=
+@[expose] def CleanCfg (c : Cfg) : Prop :=
   match c.ctl with
   | .clean .. => True
   | _ => False
 
 /-- A `case` expression, which reserves its merge block and makes it
 from the record its paths fix, and a value falling through to a merge. -/
-def MergeCfg (c : Cfg) : Prop :=
+@[expose] def MergeCfg (c : Cfg) : Prop :=
   match c.ctl, c.sk with
   | .eval (.case ..), _ | .ret _, .out .. :: _ => True
   | _, _ => False
 
 /-- A value returning to a `case` frame: one block per arm. -/
-def CasePopCfg (c : Cfg) : Prop :=
+@[expose] def CasePopCfg (c : Cfg) : Prop :=
   match c.ctl, c.sk with
   | .ret _, .case _ :: _ => True
   | _, _ => False
 
 /-- A `join` expression: a block per definition, then the body, then
 the merge block. -/
-def JoinCfg (c : Cfg) : Prop :=
+@[expose] def JoinCfg (c : Cfg) : Prop :=
   match c.ctl with
   | .eval (.join ..) => True
   | _ => False
 
 /-- An op that goes on in the same block: a primitive, listed or not, `Full`,
 `Empty`, `view`, `swapIn`, `swapOut`. -/
-def Op1Cfg (c : Cfg) : Prop :=
+@[expose] def Op1Cfg (c : Cfg) : Prop :=
   match c.ctl with
   | .exec (.prim _) .. | .exec (.row _) .. | .exec (.rep _) .. | .exec (.full _) .. | .exec (.empty _) .. | .exec (.view _) ..
   | .exec (.make ..) .. | .exec (.field ..) .. | .exec .borrow .. | .exec (.swapIn _) .. | .exec (.swapOut _) .. => True
   | _ => False
 
 /-- An op that ends its block with arms: a slot read, a request, a call. -/
-def Op2Cfg (c : Cfg) : Prop :=
+@[expose] def Op2Cfg (c : Cfg) : Prop :=
   match c.ctl with
   | .exec (.load _) .. | .exec (.ask _) .. | .exec (.direct _) .. | .exec (.via _) .. => True
   | _ => False
 
 /-- A wait, and the stop self-check. -/
-def WaitCfg (c : Cfg) : Prop :=
+@[expose] def WaitCfg (c : Cfg) : Prop :=
   match c.ctl with
   | .park .. | .plan .. => True
   | _ => False
@@ -231,6 +240,8 @@ variable {cx : LCx} {c : Cfg} {s t sf : GS} {x : VarId}
 
 theorem grows_refl (s : GS) : Grows s s :=
   ⟨List.prefix_rfl, List.prefix_rfl, Nat.le_refl _, fun _ _ h => h⟩
+
+end
 
 end
 
@@ -1357,7 +1368,7 @@ private theorem rootScope (r : Range) : r.scope r.root :=
 
 end Range
 
-theorem gen_fresh : GenFreshGoal := by
+public theorem gen_fresh : GenFreshGoal := by
   intro cx c s ss ed t hs hg
   let r : Range := ⟨c, s, t, hs⟩
   obtain ⟨ht, hcode⟩ := ((r.genAll cx c) hg ⟨Nat.le_refl _, Nat.le_refl _⟩).2 r.rootScope r.initial
@@ -1365,11 +1376,11 @@ theorem gen_fresh : GenFreshGoal := by
 
 /-- The blocks from `lo` on that `s` records a configuration for implement it
 in the final state `sf`. -/
-def Recorded (cx : LCx) (lo : Nat) (s sf : GS) : Prop :=
+@[expose] public def Recorded (cx : LCx) (lo : Nat) (s sf : GS) : Prop :=
   ∀ b co, lo ≤ b → s.cfgs[b]? = some (some co) →
     ∃ blk, s.blocks[b]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge
 
-theorem recorded_at {cx : LCx} {s t sf : GS} {lo b : Nat} {co : Cfg} (h : Recorded cx lo s sf)
+public theorem recorded_at {cx : LCx} {s t sf : GS} {lo b : Nat} {co : Cfg} (h : Recorded cx lo s sf)
     (same : Same lo s.blocks.size s t) (hl : lo ≤ b) (hh : b < s.blocks.size)
     (hc : t.cfgs[b]? = some (some co)) :
     ∃ blk, t.blocks[b]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge := by
@@ -1378,10 +1389,10 @@ theorem recorded_at {cx : LCx} {s t sf : GS} {lo b : Nat} {co : Cfg} (h : Record
   exact h b co hl (hc'.symm.trans hc)
 
 /-- A block's statements and edge. -/
-abbrev Code := List Stmt × Edge
+public abbrev Code := List Stmt × Edge
 
 /-- `code` implements `c` in the final state `sf`. -/
-def Implements (cx : LCx) (c : Cfg) (code : Code) (sf : GS) : Prop :=
+@[expose] public def Implements (cx : LCx) (c : Cfg) (code : Code) (sf : GS) : Prop :=
   Impl cx (sf.entry cx) sf.T sf.W c code.1 code.2
 
 end CoreE

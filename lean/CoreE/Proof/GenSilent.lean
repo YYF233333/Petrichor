@@ -2,7 +2,12 @@
 Theorem 2, step 5: the branches of `gen` that emit nothing and go on from
 one configuration (`SStep`).
 -/
-import CoreE.Proof.GenFresh
+module
+
+public import CoreE.Proof.GenFresh
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

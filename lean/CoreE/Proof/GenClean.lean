@@ -1,7 +1,12 @@
 /-
 Theorem 2, step 5: a cleanup: a release, or what follows the last one.
 -/
-import CoreE.Proof.Emit
+module
+
+public import CoreE.Proof.Emit
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

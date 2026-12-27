@@ -2,8 +2,16 @@
 Theorem 2, step 5: the ops that end their block with arms: a slot read, a
 request, a call.
 -/
-import CoreE.Proof.Emit
-import CoreE.Proof.GenOp
+module
+
+public import CoreE.Proof.Emit
+public import CoreE.Proof.GenOp
+import all CoreK.Syntax
+import all CoreK.Check
+import all CoreE.Syntax
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

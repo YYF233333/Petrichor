@@ -1,7 +1,13 @@
 /-
 Theorem 2, step 5: a wait, and the stop self-check.
 -/
-import CoreE.Proof.Emit
+module
+
+public import CoreE.Proof.Emit
+import all CoreK.Syntax
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

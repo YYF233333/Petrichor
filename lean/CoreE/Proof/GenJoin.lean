@@ -4,7 +4,10 @@ body, then the merge block. The join reserves its merge block first, then
 one block per definition; the recursive calls can add blocks and fix the
 merge record, and only the enclosing join fills the reserved blocks.
 -/
-import CoreE.Proof.Emit
+module
+
+public import CoreE.Proof.Emit
+import all CoreE.Lower
 
 namespace CoreE
 open CoreK
@@ -949,7 +952,7 @@ private theorem gen_join_ok {x : Expr} (hf : GenFreshGoal) (hc : c.ctl = .eval (
   obtain ⟨impl, valid⟩ := join_post hc w₀ r.id es ak all un rfl p tl a m hk pend
   exact ⟨impl, fun _ _ hi he => valid_return hk hi he m.ok valid⟩
 
-theorem genOk_join : GenStep JoinCfg := by
+public theorem genOk_join : GenStep JoinCfg := by
   intro cx c _ h ih
   unfold JoinCfg at h
   split at h

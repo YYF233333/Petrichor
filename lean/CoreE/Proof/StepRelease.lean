@@ -4,8 +4,18 @@ avoid `Cfg.kept`, which adds what each `join` in scope records as read after
 it (`JInfo.after`). An exit's cleanup keeps `Match.todo`'s account of the
 frame through the release.
 -/
-import CoreE.Proof.Lends
-import CoreE.Proof.Case
+module
+
+public import CoreE.Proof.Lends
+public import CoreE.Proof.Case
+import all CoreK.Syntax
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

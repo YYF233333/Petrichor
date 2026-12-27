@@ -7,8 +7,12 @@ only lent, and the types that the parts of a declared type have at its arguments
 `complete` adds what is missing at the end of the table, so no id changes. Who
 makes a program, from text or in the front end, calls it before `checkE`.
 -/
-import CoreE.Syntax
-import CoreK.Check
+module
+
+public import CoreE.Syntax
+public import CoreK.Check
+
+public section
 
 namespace CoreE
 open CoreK

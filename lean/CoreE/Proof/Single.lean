@@ -3,17 +3,26 @@ Theorem 2, step 3: every running Core-E state that is not at a call steps as
 the simulation asks (`step_single`), from the cases. A pop first runs the jump
 to a merge block that the static continuation may start with.
 -/
-import CoreE.Proof.StepSilent
-import CoreE.Proof.StepHoldPop
-import CoreE.Proof.StepCasePop
-import CoreE.Proof.StepMerge
-import CoreE.Proof.StepCheck
-import CoreE.Proof.StepPlan
-import CoreE.Proof.StepPark
-import CoreE.Proof.StepRelease
-import CoreE.Proof.StepCleanDone
-import CoreE.Proof.StepAsk
-import CoreE.Proof.StepSlot
+module
+
+public import CoreE.Proof.StepSilent
+public import CoreE.Proof.StepHoldPop
+public import CoreE.Proof.StepCasePop
+public import CoreE.Proof.StepMerge
+public import CoreE.Proof.StepCheck
+public import CoreE.Proof.StepPlan
+public import CoreE.Proof.StepPark
+public import CoreE.Proof.StepRelease
+public import CoreE.Proof.StepCleanDone
+public import CoreE.Proof.StepAsk
+public import CoreE.Proof.StepSlot
+import all CoreK.Semantics
+import all CoreE.Syntax
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

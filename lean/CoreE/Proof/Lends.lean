@@ -4,7 +4,13 @@ value on, or names a slot by it, that nobody holds. Core-K does not in a run tha
 theorem 1 covers (`Fair.guard`), and Core-E asks the same of the same values with
 the same holders (`lends_of`).
 -/
-import CoreE.Proof.Case
+module
+
+public import CoreE.Proof.Case
+import all CoreK.Semantics
+import all CoreE.Semantics
+
+public section
 
 namespace CoreE
 open CoreK

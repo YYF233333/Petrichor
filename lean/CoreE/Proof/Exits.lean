@@ -3,7 +3,14 @@ Theorem 2, step 3: how a body ends or goes on once its value is there, for
 every step that gets there: the exit with its cleanup, the return, and what
 follows the stop self-check.
 -/
-import CoreE.Proof.Case
+module
+
+public import CoreE.Proof.Case
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
@@ -74,7 +81,7 @@ theorem done_rel (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st 
 
 variable {n : PlanNext} {next : SPlanNext} {co : Cfg}
 
-def afterSize : PlanNext → Nat
+@[expose] def afterSize : PlanNext → Nat
   | .ret _ => 1
   | .park _ => 2
   | .done _ => 0

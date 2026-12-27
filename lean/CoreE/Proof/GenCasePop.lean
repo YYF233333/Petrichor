@@ -1,7 +1,10 @@
 /-
 Theorem 2, step 5: a value returning to a `case` frame: one block per arm.
 -/
-import CoreE.Proof.Emit
+module
+
+public import CoreE.Proof.Emit
+import all CoreE.Lower
 
 namespace CoreE
 open CoreK
@@ -272,7 +275,7 @@ private theorem case_gen {as : List Atom} {ss : List Stmt} {ed : Edge}
   · rintro ⟨tag, xs, body⟩ hm
     rfl
 
-theorem genOk_case_pop : GenStep CasePopCfg := by
+public theorem genOk_case_pop : GenStep CasePopCfg := by
   intro cx c _ cfg ih s ss ed t hs hw _ h
   unfold CasePopCfg at cfg
   split at cfg <;> try contradiction

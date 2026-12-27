@@ -5,15 +5,22 @@ Also the measure on Core-E states that every step Core-K does not mirror
 lowers: the size `gen`'s termination uses, read off the Core-E control and
 continuation.
 -/
-import CoreE.Proof.Match
-import CoreE.Proof.Simulation
+module
+
+public import CoreE.Proof.Match
+public import CoreE.Proof.Simulation
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
 
 /-- Size of a Core-E continuation frame, as `SFrame.sz` for the static one; a
 `join` frame, which has no static counterpart, counts 1. -/
-def Frame.sz : Frame → Nat
+@[expose] def Frame.sz : Frame → Nat
   | .values _ rest => Expr.szs rest + 1
   | .let_ _ b => b.sz + 1
   | .seq b => b.sz + 1
@@ -27,18 +34,18 @@ def Frame.sz : Frame → Nat
   | .ret _ rest => Expr.szs rest + 2
   | .fail => 2
 
-def kontSz : List Frame → Nat
+@[expose] def kontSz : List Frame → Nat
   | [] => 0
   | f :: k => f.sz + kontSz k
 
-def Next.w : Next → Nat
+@[expose] def Next.w : Next → Nat
   | .ret _ => 2
   | _ => 0
 
 /-- Size of a Core-E control. The stop self-check counts 0: Core-E enters it
 from a return or an `await` frame while Core-K stays, and Core-K always moves
 from it. -/
-def Ctl.sz : Ctl → Nat
+@[expose] def Ctl.sz : Ctl → Nat
   | .eval e => e.sz
   | .ret _ => 1
   | .exec .. => 2
@@ -48,10 +55,10 @@ def Ctl.sz : Ctl → Nat
 
 /-- The measure of the simulation: what is left of the Core-E control and
 continuation. -/
-def μE (x : State × List Event) : Nat := x.1.ctl.sz + kontSz x.1.kont
+@[expose] def μE (x : State × List Event) : Nat := x.1.ctl.sz + kontSz x.1.kont
 
 /-- The measure over runs: the top frame's. -/
-def μP (x : Run × List Event) : Nat := μE (x.1.top, x.2)
+@[expose] def μP (x : Run × List Event) : Nat := μE (x.1.top, x.2)
 
 /-- One traced Core-E step from a running state that neither emits an event
 nor waits. -/

@@ -3,13 +3,23 @@ Theorem 2, step 3: the pops that move holdings or end the body (`scope`,
 `replace`, `fail`, `await`, and `jump` and `return` frames with every operand
 evaluated), a value with no frame left, and `return()` and `jump h()`.
 -/
-import CoreE.Proof.Exits
+module
+
+public import CoreE.Proof.Exits
+import all CoreK.Syntax
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK
 
 /-- The frames whose pop moves holdings or ends the expression. -/
-def holdingFrame : Frame → Prop
+@[expose] def holdingFrame : Frame → Prop
   | .scope | .replace _ | .fail | .await => True
   | .jump _ _ [] | .ret _ [] => True
   | _ => False

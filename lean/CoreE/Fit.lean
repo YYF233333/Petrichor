@@ -1,6 +1,10 @@
-import CoreE.Syntax
-import CoreK.Check
-import Std.Data.HashMap
+module
+
+public import CoreE.Syntax
+public import CoreK.Check
+public import Std.Data.HashMap
+
+public section
 
 /-
 Check bindings, types and ownership on the programs of `tests/core-e`.

@@ -50,8 +50,12 @@ Rules beyond the grammar, as this subset reads them:
   the results, an error or a stop exits. `dispatch k` is a `call dispatch` of
   slot `k`, to which the same goes by the slot's contract.
 -/
-import CoreE.Semantics
-import Std.Data.ExtHashSet.Lemmas
+module
+
+public import CoreE.Semantics
+public import Std.Data.ExtHashSet.Lemmas
+
+public section
 
 namespace CoreE
 open CoreK
@@ -974,7 +978,7 @@ def EProgram.noCall (p : EProgram) : Op → String
 
 theorem rank_call {p : EProgram} {o : Op} {ce : Contract} (h : p.callOf o = some ce) (quiet : UInt32 → Bool)
     (l : Loc) (as : List Atom) : (SCtl.exec o l as).rank quiet = 1 := by
-  cases o <;> first | rfl | simp [EProgram.callOf] at h
+  cases o <;> first | rfl | simp [EProgram.callOf_ask] at h
 
 /-- Where a call's arm for exit `k` of a callee with contract `ce`, called
 on `as`, continues from `c`: a callee stops only in run(t), so the stop arm

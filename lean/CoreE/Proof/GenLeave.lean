@@ -3,7 +3,12 @@ Theorem 2, step 5: the branches that leave for a cleanup or the stop
 self-check: a `jump` or `return` whose operands are evaluated, the body's
 value, and a `fail` frame.
 -/
-import CoreE.Proof.GenFresh
+module
+
+public import CoreE.Proof.GenFresh
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

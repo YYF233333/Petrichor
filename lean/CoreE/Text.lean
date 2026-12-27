@@ -14,10 +14,14 @@ are as `Op` tells. A row made for some types is named with them:
 be entered before its text, as its contract names it. `print` emits one
 canonical layout; `parse` accepts any whitespace.
 -/
-import CoreE.Types
-import CoreK.Text
-import CoreK.Check
-import CoreE.Syntax
+module
+
+public import CoreE.Types
+public import CoreK.Text
+public import CoreK.Check
+public import CoreE.Syntax
+
+public section
 
 namespace CoreE
 open CoreK Std

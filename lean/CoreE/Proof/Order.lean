@@ -8,7 +8,12 @@ established first. Holdings the exit keeps (a scope's results, which move to
 the enclosing scope, and the values the `ok` exit gives) are not in it, and
 may have been established after some that are released.
 -/
-import CoreE.Lower
+module
+
+public import CoreE.Lower
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK

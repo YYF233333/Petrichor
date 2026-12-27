@@ -63,8 +63,12 @@ The host answers through `CoreK.Input`, as in the Core-K semantics: a reply to
 a request, a resume value or a stop for `await`, or no answer yet, which
 leaves the state as it is.
 -/
-import CoreK.Semantics
-import CoreE.Syntax
+module
+
+public import CoreK.Semantics
+public import CoreE.Syntax
+
+public section
 
 namespace CoreE
 open CoreK Std
@@ -203,6 +207,8 @@ def EProgram.callOf (p : EProgram) : Op → Option Contract
   | .direct f => (p.entries[f.toNat]?).bind fun e => p.sigma.contractOf e.name
   | .via k => (p.sigma.contracts[k.toNat]?).filter (·.slot)
   | _ => none
+
+theorem EProgram.callOf_ask (p : EProgram) (r : UInt32) : p.callOf (.ask r) = none := by rfl
 
 /-- The entry that the call `o` on `vs` enters. -/
 def EProgram.entered (p : EProgram) (vs : List Value) : Op → Option Nat

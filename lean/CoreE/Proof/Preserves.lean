@@ -3,11 +3,18 @@ Theorem 2: a Core-E program `checkE` accepts and its lowering show the same
 observations (`LoweringPreserves`), from the single-frame step lifted over
 the callers, the call, the return, the start, and the witness of every entry.
 -/
-import CoreE.Proof.Single
-import CoreE.Proof.Lift
-import CoreE.Proof.Call
-import CoreE.Proof.Return
-import CoreE.Proof.Witness
+module
+
+public import CoreE.Proof.Single
+public import CoreE.Proof.Lift
+public import CoreE.Proof.Call
+public import CoreE.Proof.Return
+public import CoreE.Proof.Witness
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

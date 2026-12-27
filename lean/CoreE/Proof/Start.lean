@@ -1,8 +1,18 @@
 /-
 Theorem 2, step 4: a run and its lowering's, started together, are related.
 -/
-import CoreE.Proof.Lends
-import CoreE.Proof.Case
+module
+
+public import CoreE.Proof.Lends
+public import CoreE.Proof.Case
+import all CoreK.Prims
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreK.Statement
+
+public section
 
 namespace CoreE
 open CoreK
@@ -278,7 +288,7 @@ private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Na
 context the entry runs in. The lowering omits the stop self-check from an entry
 that runs only in sync(i) (§8.2.3 point 5); a `call` passes the caller's context
 on, to an entry that accepts every context the caller runs in. -/
-def CtxFits (p : EProgram) (eid : Nat) (vs : List Value) : Prop :=
+@[expose] def CtxFits (p : EProgram) (eid : Nat) (vs : List Value) : Prop :=
   ∀ c, p.sigma.contractOf (p.entry eid).name = some c →
     ∀ pv ∈ (p.entry eid).params.zip vs, p.sigma.kindOf pv.1.2 = .ctx → ∃ k n, pv.2 = .ctx k n ∧ k ∈ c.ctxs
 

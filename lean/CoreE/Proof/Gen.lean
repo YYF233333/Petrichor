@@ -15,7 +15,13 @@ the count so far (`fresh`), so a new one is none that a well-formed
 configuration can still read; it sets only blocks it reserved itself; and a
 merge's record, once a path fixed it, stays.
 -/
-import CoreE.Proof.Output
+module
+
+public import CoreE.Proof.Output
+import all CoreK.Syntax
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
@@ -23,15 +29,15 @@ open CoreK
 /-! ## The witness of a final state -/
 
 /-- The Core-K entry `lowerEntry` builds from the final state `s`. -/
-def GS.entry (cx : LCx) (s : GS) : Entry :=
+@[expose] def GS.entry (cx : LCx) (s : GS) : Entry :=
   { name := cx.e.name, typeParams := #[], inputs := cx.c.inputs, outputs := cx.c.outputs, blocks := s.blocks,
     vars := s.names }
 
 /-- The type of each variable, as `varTyG` reads it. -/
-def GS.T (s : GS) (x : VarId) : TyId := (s.tys[x.toNat]?).getD noRef
+@[expose] def GS.T (s : GS) (x : VarId) : TyId := (s.tys[x.toNat]?).getD noRef
 
 /-- The configuration recorded for each block. -/
-def GS.W (s : GS) (b : Nat) : Option Cfg := (s.cfgs[b]?).join
+@[expose] def GS.W (s : GS) (b : Nat) : Option Cfg := (s.cfgs[b]?).join
 
 /-! ## How the state grows -/
 
@@ -72,7 +78,7 @@ structure Reaches (s s' : GS) : Prop extends Grows s s' where
 
 /-- Blocks `lo` to `hi` of `s'`, their configurations and merge records, are
 those of `s`. -/
-def Same (lo hi : Nat) (s s' : GS) : Prop :=
+@[expose] def Same (lo hi : Nat) (s s' : GS) : Prop :=
   ∀ b, lo ≤ b → b < hi → s'.blocks[b]? = s.blocks[b]? ∧ s'.cfgs[b]? = s.cfgs[b]? ∧ s'.outs[b]? = s.outs[b]?
 
 /-- The final state `sf` keeps what a `gen` call from `s` to `s'` made: it
@@ -85,7 +91,7 @@ structure Keep (s s' sf : GS) : Prop extends Grows s' sf where
 /-- The merge blocks a configuration's frames lead to and the blocks of its
 joins: the blocks not reserved by a `gen` call from it that its code may
 jump to. -/
-def Cfg.refs (c : Cfg) : List BlockId :=
+@[expose] def Cfg.refs (c : Cfg) : List BlockId :=
   c.joins.map (·.block) ++ c.sk.filterMap fun
     | .out b _ => some b
     | _ => none
@@ -109,7 +115,7 @@ jump's cleanup goes to a join that takes its arguments and leaves exactly the
 holdings the join was entered with; an exit's cleanup ends by an exit the
 contract declares, with as many values as it gives; the stop self-check reads
 the run's context. -/
-def CtlOk (cx : LCx) (c : Cfg) (s : GS) : Prop :=
+@[expose] def CtlOk (cx : LCx) (c : Cfg) (s : GS) : Prop :=
   match c.ctl with
   | .clean todo (.jump h as) => ∃ j, c.joins.find? (·.label == h) = some j ∧ VarsTyped s.T as j.params ∧
       (∀ ma ∈ j.modes.zip as, heldVar (c.held.filter (fun p => !todo.contains p.2)) ma.2 = (ma.1 != .none)) ∧
@@ -126,14 +132,14 @@ state `sf` once a path has fixed its record: it takes the results and the
 hidden held values as parameters, of the recorded types and new to the
 frame's variables, and goes on from configuration `co`, which returns the
 results with each holding where the record puts it. -/
-def MergeOk (cx : LCx) (sf : GS) (b : BlockId) (live0 : List Atom) : Prop :=
+@[expose] def MergeOk (cx : LCx) (sf : GS) (b : BlockId) (live0 : List Atom) : Prop :=
   ∀ r, sf.outs[b.toNat]? = some (some r) → ∃ co ps, sf.W b.toNat = some co ∧
     Params (sf.entry cx) sf.T b.toNat ps ∧ ps.map sf.T = r.tys ++ r.hide ∧ ps.Nodup ∧
     (∀ y ∈ ps, y ∉ atomVars live0) ∧ co.ctl = .ret ((ps.take r.tys.length).map .var) ∧
     co.held = mergeHeld r (r.uses ++ ps)
 
 /-- `sf` has the merge blocks `c`'s frames lead to as their owners make them. -/
-def Pend (cx : LCx) (c : Cfg) (sf : GS) : Prop :=
+@[expose] def Pend (cx : LCx) (c : Cfg) (sf : GS) : Prop :=
   ∀ b live0, SFrame.out b live0 ∈ c.sk → MergeOk cx sf b live0
 
 /-- B3: what a `gen` call from `c` gives. Started in a state `s` in order
@@ -141,7 +147,7 @@ where `c` is well formed, it leaves a state in order; and in every final
 state that keeps what it made and has `c`'s merge block as its owner makes
 it, the code it returns implements `c`, and each block it recorded
 implements its configuration. -/
-def GenOk (cx : LCx) (c : Cfg) : Prop :=
+@[expose] def GenOk (cx : LCx) (c : Cfg) : Prop :=
   ∀ (s : GS) (ss : List Stmt) (ed : Edge) (s' : GS),
     s.Ok → WF c s → CtlOk cx c s → gen cx c s = .ok ((ss, ed), s') →
     s'.Ok ∧ ∀ sf, Keep s s' sf → Pend cx c sf →
@@ -150,20 +156,20 @@ def GenOk (cx : LCx) (c : Cfg) : Prop :=
         ∃ blk, s'.blocks[b]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge
 
 /-- The order in which `gen` recurses (its `termination_by`). -/
-def GenLt (cx : LCx) (c' c : Cfg) : Prop :=
+@[expose] def GenLt (cx : LCx) (c' c : Cfg) : Prop :=
   Prod.Lex (· < ·) (Prod.Lex (· < ·) (Prod.Lex (· < ·) (· < ·)))
     (c'.msr, c'.ctl.todo, c'.ctl.rank cx.quiet, c'.ctl.flag) (c.msr, c.ctl.todo, c.ctl.rank cx.quiet, c.ctl.flag)
 
 /-! ## Bookkeeping of a `gen` call (B2) -/
 
 /-- The variables code binds: its statements' results and its arms' payloads. -/
-def codeBinds (ss : List Stmt) (ed : Edge) : List VarId :=
+@[expose] def codeBinds (ss : List Stmt) (ed : Edge) : List VarId :=
   ss.map Stmt.dst ++ ed.armBinds.toList.flatMap (·.toList)
 
 /-- Code made by a `gen` call from `c` in state `s`, ending in state `s'`:
 the variables `vs` it binds are new since `s`, and its edge goes only to
 blocks reserved since `s` or to those `c` refers to. -/
-def CodeIn (c : Cfg) (s s' : GS) (vs : List VarId) (ed : Edge) : Prop :=
+@[expose] def CodeIn (c : Cfg) (s s' : GS) (vs : List VarId) (ed : Edge) : Prop :=
   (∀ v ∈ vs, s.names.size ≤ v.toNat ∧ v.toNat < s'.names.size) ∧
   ∀ t ∈ ed.targets.toList, (s.blocks.size ≤ t.block.toNat ∧ t.block.toNat < s'.blocks.size) ∨ t.block ∈ c.refs
 

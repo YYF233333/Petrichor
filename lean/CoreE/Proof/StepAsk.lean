@@ -2,8 +2,17 @@
 Theorem 2, step 3: a request. Core-K checks the request's precondition,
 asks the host and takes the arm of its reply.
 -/
-import CoreE.Proof.Checks
-import CoreE.Proof.Reply
+module
+
+public import CoreE.Proof.Checks
+public import CoreE.Proof.Reply
+import all CoreK.Check
+import all CoreK.Semantics
+import all CoreE.Semantics
+import all CoreE.Lower
+import all CoreE.Trace
+
+public section
 
 namespace CoreE
 open CoreK

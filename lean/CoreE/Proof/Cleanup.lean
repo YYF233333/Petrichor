@@ -8,8 +8,14 @@ When the two holding lists agree position by position (same levels, and a
 renaming `σ` from tags to variables), and the values to keep agree, both pick
 the same holdings in the same order, and leave agreeing lists behind.
 -/
-import CoreE.Lower
-import CoreE.Proof.Order
+module
+
+public import CoreE.Lower
+public import CoreE.Proof.Order
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
@@ -20,7 +26,7 @@ inductive LRel {α β : Type} (R : α → β → Prop) : List α → List β →
   | cons {a : α} {b : β} {as : List α} {bs : List β} : R a b → LRel R as bs → LRel R (a :: as) (b :: bs)
 
 /-- A Core-E holding and a static one stand for the same holding. -/
-def HoldRel (σ : Nat → VarId) (h : HoldE) (s : Nat × VarId) : Prop := h.level = s.1 ∧ σ h.tag = s.2
+@[expose] def HoldRel (σ : Nat → VarId) (h : HoldE) (s : Nat × VarId) : Prop := h.level = s.1 ∧ σ h.tag = s.2
 
 theorem LRel.map {α β γ δ : Type} {R : α → β → Prop} {R' : γ → δ → Prop} {f : α → γ} {g : β → δ}
     (hf : ∀ a b, R a b → R' (f a) (g b)) : ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → LRel R' (l1.map f) (l2.map g)
@@ -91,7 +97,7 @@ structure ValRel (σ : Nat → VarId) (hE : List HoldE) (hS : List (Nat × VarId
   image : ∀ l, a = .lit l → v.image = true ∨ v.v.tokens = []
 
 /-- `σ` tells the holdings of `hE` apart. -/
-def Distinct (σ : Nat → VarId) (hE : List HoldE) : Prop :=
+@[expose] def Distinct (σ : Nat → VarId) (hE : List HoldE) : Prop :=
   ∀ h ∈ hE, ∀ h' ∈ hE, σ h.tag = σ h'.tag → h.tag = h'.tag
 
 theorem LRel.any_tag {σ : Nat → VarId} {t : Nat} : ∀ {hE : List HoldE} {hS : List (Nat × VarId)},

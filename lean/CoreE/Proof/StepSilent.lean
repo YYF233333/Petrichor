@@ -4,13 +4,19 @@ event: the pushes `StepPush.lean` leaves (`case`, `join`, `replace`, `scope`,
 `values []`, `op o []`), the pops of frames that move no holding, and a
 cleanup with nothing left before a return.
 -/
-import CoreE.Proof.Case
+module
+
+public import CoreE.Proof.Case
+import all CoreE.Semantics
+import all CoreE.Lower
+
+public section
 
 namespace CoreE
 open CoreK
 
 /-- The frames a value returns to with Core-K silent and no holding moving. -/
-def silentFrame : Frame → Prop
+@[expose] def silentFrame : Frame → Prop
   | .values .. | .op .. | .seq _ | .let_ .. => True
   | .jump _ _ (_ :: _) | .ret _ (_ :: _) => True
   | _ => False
