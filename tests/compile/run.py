@@ -353,6 +353,8 @@ def refused():
         "dupe.pet": ("extends Node\n\nfunc f(x: int, x: int) -> int:\n\treturn x\n", "3:16"),
         # The end of a function that gives a value can be reached (§3.7.2).
         "end.pet": ("extends Node\n\nfunc f(x: int) -> int:\n\tif x > 0:\n\t\treturn 1\n", None),
+        # `void` is no type argument, also where only the place of the call tells it (§2.6.1, §3.5.4).
+        "void.pet": ("extends Node\n\nfunc find[T]() -> (func() -> T)?:\n\treturn None\n\nfunc f() -> (func() -> void)?:\n\treturn find()\n", "7:13"),
     }
     found = compiled("refused", {**{path: source for path, (source, _) in cases.items()}, "fine.pet": FINE})
     for path, (_, place) in cases.items():
