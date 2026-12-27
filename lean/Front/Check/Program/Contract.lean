@@ -287,6 +287,9 @@ structure Body where
 
 /-! ## What a class is made of -/
 
+/-- More than any class or type of a project that gets a program has above it or in it. -/
+def deep : Nat := 1024
+
 /-- What the source gives a variable for the read or the write of it, in place of its storage (§2.2 point 4). -/
 inductive Through where
   /-- Code that is written out with the variable. -/

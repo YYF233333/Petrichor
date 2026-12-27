@@ -2,7 +2,7 @@ module
 
 public import Front.Build.Emit.Property
 public import Front.Build.Emit.Closure
-public import Front.Build.Generic
+public import Front.Build.Generic.Subst
 
 public section
 
@@ -25,8 +25,7 @@ open Types
 /-- `σ` is what an instance has for the type parameters (`Func.given`). -/
 def bodyAt (σ : Subst Unit) (b : Body) : M Body := do
   if σ.isEmpty then return b
-  let some b := Generic.body (← read).checked.classes σ b | stop "the code of a generic function does not follow its type arguments"
-  return b
+  return Generic.body (← read).checked.classes σ b
 
 def bodyOf (d : DeclId) (role : CoreK.Role) (σ : Subst Unit := []) : M (Option Body) := do
   let some b := (← read).checked.bodies.find? fun b => b.id.owner == d && b.id.role == role | return none
