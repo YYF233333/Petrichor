@@ -35,12 +35,10 @@ def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except 
   | .ok library =>
     let tasks := ready.any fun c => (c.cls :: c.inner).any fun k => k.funcs.any (·.async)
     -- All files have the same declarations, and any of them can use a generic function of another.
-    let listed : Except String Classes := match ready with
-      | [] => .ok {}
+    let classes : Classes := match ready with
+      | [] => {}
       | c :: _ => Generic.complete c.classes p.externals (ready.flatMap (·.bodies))
-    match listed with
-    | .ok classes => Link.link p.debug (ready.map fun c => maker p library tasks { c with classes })
-    | .error why => ready.map fun _ => .error (.stop { at_ := none, text := why })
+    Link.link p.debug (ready.map fun c => maker p library tasks { c with classes })
   | .error why => ready.map fun _ => .error (.stop { at_ := none, text := s!"src/ops/library.e: {why}" })
 
 /-! ## What the user reads -/

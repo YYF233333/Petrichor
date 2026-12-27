@@ -1,5 +1,6 @@
 module
 
+public import Front.Build.Emit.Rows
 public import Front.Check.Program.Contract
 
 public section
@@ -349,6 +350,60 @@ end
 
 /-! ## The instances of a project -/
 
+mutual
+
+/-- The type parameters that stand in a type. -/
+private def paramsIn : Ty → List TypeParamId
+  | .param p => [p]
+  | .void | .variant | .builtin _ => []
+  | .cls _ ts | .iface _ ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => paramsInAll ts
+  | .packedScene t | .option t | .task t | .settled t | .array t => paramsIn t
+  | .result a b | .dict a b => paramsIn a ++ paramsIn b
+  | .func _ ps qs none r => paramsInAll ps ++ paramsInAll qs ++ paramsIn r
+  | .func _ ps qs (some t) r => paramsInAll ps ++ paramsInAll qs ++ paramsIn t ++ paramsIn r
+
+private def paramsInAll : List Ty → List TypeParamId
+  | [] => []
+  | t :: ts => paramsIn t ++ paramsInAll ts
+
+end
+
+/-- What a call gives for the type parameter `to_` has `from_` in it. `grows`: it is more than just that. -/
+structure Flow where
+  from_ : TypeParamId
+  to_   : TypeParamId
+  grows : Bool
+
+/-- `seen`, and what the flows lead to from `todo`, which is in it. Each type parameter comes into `todo` once. -/
+private def reach (flows : List Flow) : Nat → List TypeParamId → List TypeParamId → List TypeParamId
+  | 0, _, seen => seen
+  | _, [], seen => seen
+  | n + 1, p :: todo, seen =>
+    let next := ((flows.filter (·.from_ == p)).map (·.to_)).eraseDups.filter fun q => !seen.contains q
+    reach flows n (next ++ todo) (next ++ seen)
+
+/-- The functions of which one instance brings others without end. By way of some calls a type argument then comes back to
+where it was, inside of a larger one. Where no such way is, types get larger only from one function to others that never lead
+back, and so the instances have an end. -/
+def endless (flows : List Flow) : List DeclId :=
+  let from_ (p : TypeParamId) := reach flows (flows.length + 1) [p] [p]
+  ((flows.filter (·.grows)).flatMap fun f =>
+    let on := from_ f.to_
+    if on.contains f.from_ then (on.filter fun p => (from_ p).contains f.from_).map (·.owner) else []).eraseDups
+
+/-- A generic function and its type arguments. -/
+abbrev Need := DeclId × List Ty
+
+/-- All that comes with the needs. What is left where the fuel ends is not listed. -/
+private def close (brings : Need → List Need) :
+    (fuel : Nat) → List Need → Std.HashMap DeclId (List (List Ty)) → Std.HashMap DeclId (List (List Ty))
+  | 0, _, found => found
+  | _, [], found => found
+  | n + 1, need :: rest, found =>
+    let there := found.getD need.1 []
+    if there.contains need.2 then close brings n rest found
+    else close brings n (brings need ++ rest) (found.insert need.1 (need.2 :: there))
+
 section
 variable (cs : Classes)
 
@@ -357,47 +412,35 @@ def paramsOf (d : DeclId) : List TypeParamId :=
   | some (_, .func f) => f.typeParams
   | _ => []
 
-abbrev Need := DeclId × List Ty
-
-/-- More instances of one function come only from one that calls itself with ever larger type arguments. -/
-private def most : Nat := 1024
-
-/-- With an instance come those that its own code uses (`inside`), and of a method those that answer for it below (`runs`).
-An error is the function whose instances have no end. -/
-private def close (inside : DeclId → List Need) (runs : DeclId → List DeclId) :
-    (fuel : Nat) → List Need → Std.HashMap DeclId (List (List Ty)) → Except DeclId (Std.HashMap DeclId (List (List Ty)))
-  | _, [], found => .ok found
-  | 0, (d, _) :: _, _ => .error d
-  | fuel + 1, (d, args) :: rest, found =>
-    let there := found.getD d []
-    if there.contains args then close inside runs fuel rest found
-    else if there.length ≥ most then .error d
-    else
-      let σ : Subst Unit := (paramsOf cs d).zip args
-      let more := (runs d).map (·, args) ++ (inside d).map fun (e, ts) => (e, ts.map (Ty.subst σ))
-      close inside runs fuel (more ++ rest) (found.insert d (args :: there))
-
-/-- `cs` with the instances that the code of all files needs. -/
-def complete (x : Externals) (bodies : List Body) : Except String Classes := do
+/-- `cs` with the instances that the code of all files needs. With an instance of a method come those of the functions that
+answer for it. One that is not listed has no code, and the call that needs it says so (`Emit.markOf`). -/
+def complete (x : Externals) (bodies : List Body) : Classes :=
   let generic (d : DeclId) : Bool := !(paramsOf cs d).isEmpty
   let needs (b : Body) : List Need := ((usesOfBody b).filter fun f => generic f.decl).map fun f => (f.decl, f.typeArgs)
   let (open_, closed) := bodies.partition fun b => generic b.id.owner
   let start := closed.flatMap needs
-  if start.isEmpty then return cs
+  if start.isEmpty then cs else
   let inside : Std.HashMap DeclId (List Need) := open_.foldl (init := {}) fun m b =>
     m.insert b.id.owner (needs b ++ m.getD b.id.owner [])
-  let runs : Std.HashMap DeclId (List DeclId) := cs.all.fold (init := {}) fun m _ c => c.fills.foldl (init := m) fun m f =>
-    if generic f.asked && f.runs != f.asked then m.insert f.asked (f.runs :: m.getD f.asked []) else m
-  match close cs (inside.getD · []) (runs.getD · []) 16777216 start {} with
-  | .error d =>
-    let name := ((cs.items.get? d).map (·.2.name)).getD ""
-    throw s!"\"{name}\" needs itself with ever larger type arguments, which is not supported yet"
-  | .ok found =>
-    -- The order of the calls is no part of an artifact. What has no name here, the call says.
-    let instances := found.fold (init := {}) fun (m : Std.HashMap DeclId (List Instance)) d all =>
-      let named := all.filterMap fun args => (markOf x cs args).map fun mark => { args, mark : Instance }
-      m.insert d (named.mergeSort fun a b => decide (a.mark ≤ b.mark))
-    return { cs with instances }
+  let answers : List Fill := cs.all.fold (init := []) fun fs _ c => c.fills.filter (fun f => generic f.asked) ++ fs
+  let called : List Flow := (open_.flatMap needs).flatMap fun (d, ts) =>
+    ((paramsOf cs d).zip ts).flatMap fun (q, t) => (paramsIn t).map fun p => { from_ := p, to_ := q, grows := t != TyN.param p }
+  let answering : List Flow := answers.flatMap fun f =>
+    ((paramsOf cs f.asked).zip (paramsOf cs f.runs)).map fun (p, q) => { from_ := p, to_ := q, grows := false }
+  let left := endless (called ++ answering)
+  let brings (need : Need) : List Need :=
+    let σ : Subst Unit := (paramsOf cs need.1).zip need.2
+    let own := (inside.getD need.1 []).map fun (d, ts) => (d, ts.map (Ty.subst σ))
+    let below := (answers.filter (·.asked == need.1)).map fun f => (f.runs, need.2)
+    (own ++ below).filter fun n => !left.contains n.1
+  -- By the depth that `Emit` has for types too, for each use in the source.
+  let fuel := Emit.deep * (start.length + called.length + 1)
+  let found := close brings fuel (start.filter fun n => !left.contains n.1) {}
+  -- The order of the calls is no part of an artifact.
+  let instances := found.fold (init := {}) fun (m : Std.HashMap DeclId (List Instance)) d all =>
+    let named := all.filterMap fun args => (markOf x cs args).map fun mark => { args, mark : Instance }
+    m.insert d (named.mergeSort fun a b => decide (a.mark ≤ b.mark))
+  { cs with instances }
 
 end
 

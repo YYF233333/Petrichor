@@ -264,9 +264,9 @@ def fillOf (v : DeclView) (cs : Classes) (c : Class) (g : Func) : Option (Except
   let at_ := declPlace v c.decl
   return do
     let params ← g.params.zipIdx.mapM fun (s, i) => match own.params[i]? <|> own.rest with
-      | some t => turned v at_ s t
+      | some t => turned v at_ s t (v.env g.decl)
       | none => .error (.internal at_)
-    return { asked := g.decl, runs := f.decl, adapt := some { params, result := ← turned v at_ own.ret g.ret } }
+    return { asked := g.decl, runs := f.decl, adapt := some { params, result := ← turned v at_ own.ret g.ret (v.env g.decl) } }
 
 /-- Whether an interface of `c` asks for a method that its engine class has and no script. Nothing here can say what is in that
 slot. -/

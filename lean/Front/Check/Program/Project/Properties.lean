@@ -16,9 +16,9 @@ namespace Front.Check.Program
 open Types Out
 
 /-- The operation that makes a `t` of an `s`. The rules on overriding ask for one that is an assignment. -/
-def turned (v : DeclView) (at_ : Place) (s t : Ty) : Except Reason (Option Op) :=
+def turned (v : DeclView) (at_ : Place) (s t : Ty) (Δ : Env := []) : Except Reason (Option Op) :=
   if s = t then .ok none else
-  match ((Check.convert { at_, is := s, wants := t } s t).run v {}).1 with
+  match ((Check.convert { at_, Δ, is := s, wants := t } s t).run v {}).1 with
   | .ok (some h) => .ok (some { form := h.unary })
   | _ => .error (.internal at_)
 

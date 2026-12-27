@@ -187,7 +187,8 @@ def Exp.holds : Exp → Bool
 
 def Recv.holds : Recv → Bool
   | .self => true
-  | .on e => Builtin.Host.isObject e.type && Exp.holds e
+  -- A type parameter has members only by a class or an interface that it is below.
+  | .on e => (Builtin.Host.isObject e.type || e.type matches .param _) && Exp.holds e
 
 def Target.holds (ts : List Ty) : Target → Bool
   | .dispatch on _ f | .chosen on _ f => takes f ts && Recv.holds on
