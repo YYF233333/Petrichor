@@ -22,6 +22,9 @@ bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Ho
 struct PreloadedValue;
 bool prepare_entries(const exec::Image &p_image, std::string &r_error);
 std::vector<std::shared_ptr<const PreloadedValue>> retain_preloads(const std::vector<std::shared_ptr<const exec::Image>> &p_active);
-bool prepare_preloads(const exec::Image &p_image, std::vector<std::shared_ptr<const PreloadedValue>> &r_held, std::string &r_error);
+// What code of the program that the host enters or wakes has to hold until it is back.
+struct PreloadBatch;
+std::vector<std::shared_ptr<const PreloadBatch>> retain_running(const exec::Image &p_image);
+bool prepare_preloads(const exec::Image &p_image, std::vector<std::shared_ptr<const PreloadBatch>> &r_held, std::string &r_error);
 
 } // namespace petrichor

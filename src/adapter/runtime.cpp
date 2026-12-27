@@ -807,6 +807,7 @@ void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fa
 	exec::Thread &thread = exec::this_thread();
 	exec::Outcome out;
 	bool received = false;
+	std::vector<std::shared_ptr<const PreloadBatch>> preloads; // None for a task that only stops.
 	{
 		const Entered in(Ctx::running(*p_task));
 		const uint64_t plan = p_task->plan;
@@ -817,6 +818,7 @@ void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fa
 				out.values = { p_fault };
 			}
 		} else {
+			preloads = retain_running(p_task->task->image());
 			out = p_task->task->resume(thread, p_value.data(), &received);
 		}
 	}
@@ -1385,6 +1387,7 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	}
 	exec::Thread &thread = exec::this_thread();
 	const Lending lending(thread, self ? self->object_id : 0);
+	const auto preloads = retain_running(image); // Letting go of them can run code, still within the lending.
 	drain();
 	if (self && !PetInstance::live(self->binding)) {
 		says = true;
@@ -1441,6 +1444,8 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std:
 	const exec::EntryInfo &info = entry.info();
 	exec::Thread &thread = exec::this_thread();
 	const Lending lending(thread, host && receiver ? receiver->object_id : 0);
+	// A closure without a receiver can still call a method that takes the last script away.
+	const auto preloads = retain_running(*entry.image);
 	drain();
 	Ctx ctx = Ctx::sync(next_scope++);
 	if (p_async) {

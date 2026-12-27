@@ -604,6 +604,13 @@ func _ready():
              "result 2", "after", "drop kept",
              "result 2", "drop made", "after", "drop kept",
              "removed used", "drop used", "next fresh", "drop fresh"], engine=True),
+        # A standalone .petk loses its only script while its code runs. The code still reads its
+        # preloaded scene, entered by name, by a method value and by a closure. The last closure
+        # outlives the script and loads it anew for an object of its own (§6.6.3).
+        "running_artifact": Program({
+            **folder("running_artifact"),
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, ["watch.gd"], ["res://room.tscn"] * 4, engine=True),
     }
 
 

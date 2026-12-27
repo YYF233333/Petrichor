@@ -51,10 +51,16 @@ struct PreloadedValue {
 	exec::Slot reference[2];
 };
 
+// What the scripts of a program preload by one row, which they share with its code while that runs.
+// So the code also gets what a script loads meanwhile, and keeps it when the script goes.
+struct PreloadBatch {
+	std::vector<std::shared_ptr<const PreloadedValue>> values; // In the order of the row.
+};
+
 namespace {
 
 // A scene can refer by type back to this file, and so keep its image.
-// Only scripts and closures that need a preloaded resource own it.
+// Only scripts, running code and closures that need a preloaded resource own it.
 struct Preload {
 	struct Entry {
 		std::weak_ptr<const PreloadedValue> published;
@@ -65,39 +71,50 @@ struct Preload {
 	std::map<String, Entry> entries;
 	std::vector<std::pair<String, Entry *>> ordered;
 	std::unordered_map<uint32_t, std::vector<Entry *>> by_entry;
+	std::weak_ptr<PreloadBatch> batch; // The one that somebody holds now.
 
 	std::shared_ptr<const PreloadedValue> current(const Entry &p_entry) {
 		std::lock_guard<std::mutex> lock(mutex);
 		return p_entry.published.lock();
 	}
 
-	bool prepare(std::vector<std::shared_ptr<const PreloadedValue>> &r_held, std::string &r_error) {
-		for (const auto &[path, entry] : ordered) {
-			if (auto earlier = current(*entry)) {
-				r_held.push_back(std::move(earlier));
-				continue;
-			}
-			auto loaded = std::make_shared<PreloadedValue>();
-			if (!load_now(path, loaded->held)) {
-				r_error = "LoadCycle: " + utf8_of(path);
-				return false;
-			}
-			const Ref<PetScript> script = loaded->held;
-			if ((script.is_valid() && !script->image) || !library::lend_item(*type, loaded->held, loaded->reference)) {
-				r_error = "could not preload " + utf8_of(path) + " as " + type->text;
-				return false;
-			}
-			std::shared_ptr<const PreloadedValue> kept;
-			{
-				std::lock_guard<std::mutex> lock(mutex);
-				if (auto earlier = entry->published.lock()) {
-					kept = std::move(earlier);
-				} else {
-					entry->published = loaded;
-					kept = std::move(loaded);
+	std::shared_ptr<PreloadBatch> share() {
+		std::lock_guard<std::mutex> lock(mutex);
+		std::shared_ptr<PreloadBatch> shared = batch.lock();
+		if (!shared) {
+			shared = std::make_shared<PreloadBatch>();
+			shared->values.resize(ordered.size());
+			batch = shared;
+		}
+		return shared;
+	}
+
+	bool prepare(PreloadBatch &r_batch, std::string &r_error) {
+		for (size_t i = 0; i < ordered.size(); i++) {
+			const auto &[path, entry] = ordered[i];
+			std::shared_ptr<const PreloadedValue> value = current(*entry);
+			if (!value) {
+				const auto loaded = std::make_shared<PreloadedValue>();
+				if (!load_now(path, loaded->held)) {
+					r_error = "LoadCycle: " + utf8_of(path);
+					return false;
 				}
+				const Ref<PetScript> script = loaded->held;
+				if ((script.is_valid() && !script->image) || !library::lend_item(*type, loaded->held, loaded->reference)) {
+					r_error = "could not preload " + utf8_of(path) + " as " + type->text;
+					return false;
+				}
+				value = loaded;
 			}
-			r_held.push_back(std::move(kept));
+			// One that was published meanwhile stands, and `value` then goes after the lock. What the
+			// batch has already is that one, so nothing goes under the lock.
+			std::lock_guard<std::mutex> lock(mutex);
+			std::shared_ptr<const PreloadedValue> published = entry->published.lock();
+			if (!published) {
+				published = value;
+				entry->published = published;
+			}
+			r_batch.values[i] = std::move(published);
 		}
 		return true;
 	}
@@ -328,12 +345,33 @@ std::vector<std::shared_ptr<const PreloadedValue>> retain_preloads(const std::ve
 	return held;
 }
 
+// The project's scripts stay until the game ends. An artifact by itself can lose its last script
+// while its code runs, and that code still needs what it preloads (§6.6.3).
+std::vector<std::shared_ptr<const PreloadBatch>> retain_running(const exec::Image &p_image) {
+	std::vector<std::shared_ptr<const PreloadBatch>> held;
+	const exec::Group &group = *p_image.group;
+	if (group.binds_functions && group.domain.get() != &Runtime::get().project()) {
+		for (const auto &ask : p_image.asks) {
+			if (ask.call == &preloaded) {
+				held.push_back(static_cast<Preload *>(ask.context)->share());
+			}
+		}
+	}
+	return held;
+}
+
 // A call to another file does not load that file with this script (§6.6.3).
-bool prepare_preloads(const exec::Image &p_image, std::vector<std::shared_ptr<const PreloadedValue>> &r_held, std::string &r_error) {
+bool prepare_preloads(const exec::Image &p_image, std::vector<std::shared_ptr<const PreloadBatch>> &r_held, std::string &r_error) {
 	for (const auto &ask : p_image.asks) {
-		if (ask.call == &preloaded && !static_cast<Preload *>(ask.context)->prepare(r_held, r_error)) {
+		if (ask.call != &preloaded) {
+			continue;
+		}
+		Preload &row = *static_cast<Preload *>(ask.context);
+		const auto batch = row.share();
+		if (!row.prepare(*batch, r_error)) {
 			return false;
 		}
+		r_held.push_back(batch);
 	}
 	return true;
 }
