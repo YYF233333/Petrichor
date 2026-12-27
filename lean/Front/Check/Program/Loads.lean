@@ -9,24 +9,48 @@ open Types Out
 
 abbrev Requests := List (Place × String)
 
-/-- Use the resolved path of the selected call (§6.6.3). An alias for a type has no such call. -/
-def path (op : Op) : Option String :=
-  match op.form with
-  | .row r (.cons (.text text _) .nil) => if r.name == `resource.preloaded then some text else none
+private def text? {Γ ts : List Ty} : Check.Forms Γ ts → Option String
+  | .cons (.text text _) .nil => some text
   | _ => none
+
+mutual
+
+/-- Use the resolved paths of the selected operations (§6.6.3). An alias for a type has none. -/
+def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List String
+  | .arg .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => []
+  | .row r es => (if r.name == `resource.preloaded then (text? es).toList else []) ++ forms es
+  | .call f es => form f ++ forms es
+  | .case e _ arms => form e ++ formArms arms
+  | .seq a b | .keep a b => form a ++ form b
+  | .scope a => form a
+  | .loop start more next result => forms start ++ form more ++ forms next ++ form result
+  | .on es f => forms es ++ form f
+  | .number e | .openEnum e => form e
+
+def forms {Γ ts : List Ty} : Check.Forms Γ ts → List String
+  | .nil => []
+  | .cons e es => form e ++ forms es
+
+def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.FormArms Γ tags t → List String
+  | .nil => []
+  | .cons e more => form e ++ formArms more
+  | .raise _ more => formArms more
+  | .raiseWith _ text more => form text ++ formArms more
+
+end
 
 mutual
 
 def exp : Exp → Requests
   | .const .. | .var .. | .self .. | .function _ none .. => []
-  | .op at_ op es => ((path op).map (at_, ·)).toList ++ exprs es
+  | .op at_ op es => (form op.form).eraseDups.map (at_, ·) ++ exprs es
   | .read _ x _ => cell x
   | .function _ (some on) .. | .signal _ on .. => recv on
   | .closure _ _ es => exprs es
   | .call _ to es => target to ++ exprs es
   | .new _ _ es xs _ => exprs es ++ given xs
   | .pick c a b _ => exp c ++ exp a ++ exp b
-  | .shown _ e => exp e
+  | .shown _ e | .started _ _ _ e | .shared _ _ e => exp e
   | .after a b => exp a ++ exp b
 
 def recv : Recv → Requests

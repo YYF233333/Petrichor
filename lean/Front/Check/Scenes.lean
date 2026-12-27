@@ -85,9 +85,6 @@ def load (wanted : Option Ty) : Entry :=
   let t := wanted.getD resourceTy
   .plain [string] (.option t) (of1 (Library.resource_load t) (.arg 0))
 
-/-- `preload(path)`, whose path is the one in the project that was found for it. -/
-def preloaded {Γ : List Ty} (t : Ty) (path : String) : Form Γ t := of1 (Library.resource_preloaded t) (.text path)
-
 namespace Host
 
 /-! ## Properties by name

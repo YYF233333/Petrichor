@@ -411,6 +411,12 @@ def pressure():
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
+        # Reading a scene from another class's constant sets that class up first. By its own type, as
+        # a Resource, from a local constant and in a table it is one resource, and each read of the
+        # table gives the same one (§3.6.3, §6.6.3). main.tscn has the visitor in it, which names that
+        # scene only where a constant rules it out.
+        "constants": Program({**folder("constants"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
+            ["visitor.pet"], ["visitor", "gallery", "Room", "true true", "true true", "true false"], engine=True),
         # The resource held by the script calls Depot again in PREDELETE, and its
         # retired member still sees Depot's preloaded scene before shutdown drops it (§6.6.3).
         "closing": Program({**folder("closing"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
@@ -424,10 +430,11 @@ def pressure():
         }, ["first.pet", "vault.pet", "last.pet"], ["true", "true"], engine=True),
         # A closure returned from a standalone .petk keeps its preloaded scene cached
         # after the script reference drops, and releases it once the closure goes (§6.6.3).
+        # So does one that only starts a task whose body preloads the scene.
         "closure_artifact": Program({
             **folder("closure_artifact"),
             "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
-        }, ["watch.gd"], ["before true", "valid true cached true", "after false"], engine=True),
+        }, ["watch.gd"], ["before true", "valid true cached true", "after false"] * 2, engine=True),
         # Repacking changes the actual root for both aliases. Only the typed alias still promises
         # Node3D, and it must refuse to deliver the Node2D (§6.6.3).
         "spawn": Program({

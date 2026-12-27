@@ -8,10 +8,6 @@ public section
 What an expression is worth as a constant (docs/spec 03 §3.6.3), and who asks. Working it out is
 `Front.Check.Constant`, which puts it at the node.
 
-`ConstVal.later` is a value that only loading the script gives: what a function of the engine
-computes, and what a resource holds (§3.6.3 point 2). A rule that has to know the value now
-asks `Worth.now?`.
-
 Two failures are kept apart. `1 / 0` is a constant expression and certain to fail, an error in
 a `const` and none in a function (§3.6.3 point 2). `f()` is no constant.
 -/

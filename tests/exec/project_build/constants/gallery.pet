@@ -1,0 +1,9 @@
+class_name Gallery
+extends Node
+
+pub const ROOM = preload("room.tscn")
+pub const WIDE: Resource = preload("room.tscn")
+pub const ROOMS: Dictionary[String, Array] = {"first": [ROOM, 2]}
+
+static func _static_init() -> void:
+	print("gallery")

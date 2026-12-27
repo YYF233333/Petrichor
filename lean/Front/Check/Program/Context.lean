@@ -27,6 +27,7 @@ def constantData (H : Hier) : Ty → Bool
   | .variant | .builtin .bareArray | .builtin .bareDict => true
   | .array t => constantData H t
   | .dict k v => scalar k && constantData H v
+  | .cls .. | .packedScene _ => true
   | t => scalar t
 where
   scalar : Ty → Bool

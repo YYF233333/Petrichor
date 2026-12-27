@@ -1,5 +1,14 @@
+class_name Producer
 extends Node
 
 @reflect func maker() -> Callable:
 	return func() -> String:
 		return preload("room.tscn").resource_path
+
+@reflect func starter() -> Callable:
+	return func(enabled: bool) -> void:
+		var pending := Producer.do_work(enabled)
+
+static async func do_work(enabled: bool) -> void:
+	if enabled:
+		print(preload("room.tscn").resource_path)

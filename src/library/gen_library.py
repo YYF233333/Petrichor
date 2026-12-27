@@ -30,6 +30,7 @@ SPECIAL = {
     "signal.same_raw", "task.of", "signal.wait", "signal.wait_raw",
     "signal.get_name", "signal.get_object", "signal.get_object_id", "signal.is_null",
     "signal.connect_async", "task.start.script.C.func.f", "task.wait", "rt.ensure_class",
+    "constant.known.static.script.C.s", "constant.publish.static.script.C.s",
     "object.new", "object.deliver", "engine.call.Class.method", "engine.new.Node",
     "engine.try.Class.method", "engine.singleton.Name", "autoload.Name", "variant.accept",
     "script.C.self.m", "task.finish_task", "task.finish_sync",

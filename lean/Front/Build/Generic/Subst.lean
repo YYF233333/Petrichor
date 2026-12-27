@@ -142,6 +142,10 @@ def exp : Exp → Exp
   | .pick c a b t => .pick (exp c) (exp a) (exp b) (Ty.subst σ t)
   | .shown t e => .shown (Ty.subst σ t) (exp e)
   | .after a b => .after (exp a) (exp b)
+  | .started at_ owner args e =>
+    let there := part cs owner (tys σ args)
+    .started at_ there.1 there.2 (exp e)
+  | .shared at_ f e => .shared at_ (field cs σ f) (exp e)
 
 def recv : Recv → Recv
   | .self => .self

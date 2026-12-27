@@ -582,6 +582,13 @@ def storageOf (d : DeclId) : M UInt32 := do
 
 /-! ## Requests about a class -/
 
+def constantRequest (row : String) (d : DeclId) : M UInt32 := do
+  let c ← ownerOf d
+  let m ← fieldFor d
+  let ν ← namesOf c
+  return (← request { ν with types := ("T", ← coreType m.type) :: ν.types } s!"constant.{row}.static.script.C.s"
+    s!"constant.{row}.{← symbolOf c (.static m.name)}").1
+
 /-- Sets the class up before the first use of it (§5.2). It takes the context and the description of the class. -/
 def ensureClass (c : DeclId) : M UInt32 := do return (← request (← namesOf c) "rt.ensure_class").1
 

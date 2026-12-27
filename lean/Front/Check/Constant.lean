@@ -452,9 +452,7 @@ def links (b : UInt32) (a : Option Ans) : List Link → Judge St Ans
           | .err => .ok ⟨.err l.id s, .err a⟩
         | [.error w] => .error w
         | _ => .error (.not l.id)
-      | .oneOf _ receiver => do
-        if (← isPreload b) then pure (.error (.is .later)) else
-        match receiver, a with
+      | .oneOf _ receiver => match receiver, a with
         -- A static function of the engine, behind a value.
         | .unused, some (.error w) => pure (.error w)
         | .unused, _ => operation c l.id 0 (.node l.id) args
@@ -471,11 +469,6 @@ def links (b : UInt32) (a : Option Ans) : List Link → Judge St Ans
   | .typeArgs l _ :: ls => links l.id none ls
   | .try_ l :: _ => return .error (.not l.id)
 where
-  /-- `preload`: a constant, whose value only loading gives. -/
-  isPreload (n : UInt32) : Judge St Bool := do
-    match ← look (.thing n) with
-    | .language x => return x = Front.Word.preload
-    | _ => return false
   /-- A struct, or a case with fields. A field that is left out has its default, which has to be
   a constant as well (§3.6.3 point 1). -/
   built (n : UInt32) (k : Callee) (fields : List DeclId) (args : List (Option NameId × Ans)) : Judge St Ans := do

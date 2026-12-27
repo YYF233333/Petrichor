@@ -90,7 +90,7 @@ def chain (c : Cx) (n : UInt32) (last : UInt32 × Step) : List ((UInt32 × Step)
     let yes : Way := ⟨k, .yes⟩
     let no : Way := ⟨k, .no⟩
     -- Beside its type is known what both arms say, and `n` has what the rest of the chain says so far.
-    (c.either n v n yes no (test yes no) (arm n v a) (chain c n last rest)).seq
+    (c.either n v n yes no ((test yes no).seq (.outcome k yes no)) (arm n v a) (chain c n last rest)).seq
       (.trace n (do return Meet.Trace.meet (← look (.trace v)) (← look (.trace n))))
 
 end Check.Literal

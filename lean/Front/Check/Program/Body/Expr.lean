@@ -74,12 +74,6 @@ def connected (and_ : Bool) : List Exp → Exp
   | e :: es => if and_ then .pick e (connected and_ es) (bool false) (.builtin .bool)
     else .pick e (bool true) (connected and_ es) (.builtin .bool)
 
-/-- `e` behind the value `a`, which is evaluated though nobody wants it (§4.1.1 point 1). -/
-def behind (a : Option Exp) (e : Exp) : Exp :=
-  match a with
-  | none | some (.const ..) | some (.var ..) | some (.self ..) => e
-  | some a => .after a e
-
 /-- `e` as a `t` that is above its type. -/
 def seenAs (at_ : Out.Place) (t : Ty) (e : Exp) : Exp :=
   let x : Form [e.type] e.type := .arg 0
@@ -183,6 +177,15 @@ def known (n : UInt32) : Judge St (Option Bool) := do
   let (yes, no) ← look (.outcome n)
   return if yes == no then none else some yes
 
+/-- The operands of `and` or `or`, each with its node, up to one that decides. -/
+def evaluated (and_ : Bool) : List (UInt32 × Worked) → Judge St (List Exp)
+  | [] => return []
+  | [(_, x)] => do return [← condition c x]
+  | (n, x) :: xs => do
+    let e ← condition c x
+    if (← known n) == some !and_ then return [e]
+    return e :: (← evaluated and_ xs)
+
 /-! ## What belongs to a class -/
 
 /-- The object that `b` is asked of, where `a` is the value before its dot. -/
@@ -241,6 +244,19 @@ def constantRead (at_ : Out.Place) (v : ConstVal) (e : Exp) : Exp :=
     .op at_ { wants := [e.type], form := Builtin.of1 row (.arg 0) } [e]
   | _ => e
 
+/-- Reading a resource sets up the class that declares the constant, and reading a script does not (§3.6.3 point 3). -/
+def constantStarts (at_ : Out.Place) (t : Thing) (v : ConstVal) (e : Exp) : Judge St Exp := do
+  let (some path, .decl d args) := (resource? v, t) | return e
+  if (← .fact (.resource none path)) matches .script _ then return e
+  let some owner := (← decl? d).bind (·.parent) | return e
+  unless (← decl? owner).any (·.kind == .cls) do return e
+  return .started at_ owner (args.map TyN.ty) e
+where
+  resource? : ConstVal → Option String
+    | .preload _ path => some path
+    | .some v | .ok v | .err v => resource? v
+    | _ => none
+
 /-- The value of the name or member `b`; none if it stands for a type or a function. `a` is the value before its dot. -/
 def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let n := b.node
@@ -272,15 +288,19 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
         if let .is known ← look (.constant x) then pure (constantRead at_ known v) else pure v
       else pure v
     | .constant v => do
-      if let some x := inlineConstant? at_ type v then pure (behind a x)
+      if let some x := inlineConstant? at_ type v then pure (behind a (← constantStarts at_ t v x))
       else
         let (d, ownerArgs) ← match t with
           | .decl d args => pure (d, args.map TyN.ty)
           | .type (.decl d _) | .type (.type (.enum_ (.script d) _)) => pure (d, [])
           | _ => noCode "a constant of this type" at_
         let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_
-        let .constant _ := m.first | lost c n
-        pure (behind a (constantRead at_ v (.read at_ (.static { owner, decl := d, ownerArgs }) type)))
+        let field : ScriptField := { owner, decl := d, ownerArgs }
+        if m.first matches .constant _ then pure (behind a (constantRead at_ v (.read at_ (.static field) type)))
+        else
+          let H ← (Judge.walk (fun v => .ok v.hier) : Judge St Hier)
+          let some make := frozenContainer? H at_ type v | lost c n
+          pure (behind a (.shared at_ field make))
     | .free g _ => pure (behind a (.op at_ { form := g } []))
     | .component g _ => match a with
       | some a => pure (.op at_ { form := g } [a])
@@ -546,7 +566,8 @@ def expr : Expr → Judge St Worked
     let others := operands rest
     let along := chain l.id 0 x rest
     let joined (and_ : Bool) : Judge St Worked := do
-      value l.id (.builtin .bool) (connected and_ (← (x :: (← others)).mapM (condition c)))
+      let nodes := first.id :: rest.map (·.2.id)
+      value l.id (.builtin .bool) (connected and_ (← evaluated c and_ (nodes.zip (x :: (← others)))))
     match rest with
     | (.and, _) :: _ => joined true
     | (.or, _) :: _ => joined false
@@ -672,10 +693,11 @@ def chain (n : UInt32) (i : Nat) (x : Worked) : List (SyntaxKinds.BinaryOp × Ex
 def arms (n : UInt32) (last : Worked) : List (Expr × Expr) → Judge St Worked
   | [] => return last
   | (v, k) :: bs => do
+    let known ← known k.id
     let k ← condition c (← expr k)
     let v ← expr v
     let rest ← arms n last bs
-    return ⟨.cond n v.1 rest.1, .cond k v.2 rest.2⟩
+    return ⟨.cond n v.1 rest.1, .cond k known v.2 rest.2⟩
 
 /-- The links behind `b`, which has the value `a`, if it has one. -/
 def links (b : Before) (a : Option Worked) : List Link → Judge St Worked

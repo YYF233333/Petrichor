@@ -194,6 +194,14 @@ def exp (env : Locals) : Exp → M Val
   | .after first last => do
     let steps ← (← exp env first).aside first.type
     return (← exp env last).behind steps
+  | .started at_ owner ownerArgs e => do
+    let start ← standing at_ do
+      unless ownerArgs.isEmpty do stop "a constant of a class with these type arguments is not supported yet"
+      ready env.toScope owner
+    return (← exp env e).behind { codes := [([], start)] }
+  | .shared at_ f e => do
+    let make ← owned e.type (← exp env e)
+    standing at_ (fetchShared env.toScope f e.type (enclosed make))
 
 def exps (env : Locals) : List Exp → M (List Val)
   | [] => return []

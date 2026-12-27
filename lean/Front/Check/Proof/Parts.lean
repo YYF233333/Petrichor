@@ -27,7 +27,7 @@ def Parts.ready : {s : Check.Shape} → Parts s → Prop
   | _, .some p | _, .ok p | _, .err p => p.ready
   | _, .array ps => ps.ready
   | .dict _ ks vs, .dict ps qs => ks.length = vs.length ∧ ps.ready ∧ qs.ready
-  | _, .cond c x y => Fits c (.builtin .bool) ∧ x.ready ∧ y.ready
+  | _, .cond c _ x y => Fits c (.builtin .bool) ∧ x.ready ∧ y.ready
 
 def PartsAll.ready : {ss : List Check.Shape} → PartsAll ss → Prop
   | _, .nil => True
@@ -87,6 +87,21 @@ private theorem pick_fits {t : Ty} {c a b : Exp} (hc : Fits c (.builtin .bool))
     (ha : Fits a t) (hb : Fits b t) : Fits (.pick c a b t) t := by
   simp [Fits, Exp.type, Exp.holds, hc.1, hc.2, ha.1, ha.2, hb.1, hb.2]
 
+private theorem after_fits {t : Ty} {a e : Exp} (ha : Exp.holds a = true) (he : Fits e t) :
+    Fits (.after a e) t := by
+  simp [Fits, Exp.type, Exp.holds, ha, he.1, he.2]
+
+private theorem behind_fits {t : Ty} {a e : Exp} (ha : Exp.holds a = true) (he : Fits e t) :
+    Fits (behind (some a) e) t := by
+  cases a <;> first | exact he | exact after_fits ha he
+
+private theorem picked_fits {t : Ty} {c a b : Exp} (known : Option Bool) (hc : Fits c (.builtin .bool))
+    (ha : Fits a t) (hb : Fits b t) : Fits (picked c known a b t) t :=
+  match known with
+  | none => pick_fits hc ha hb
+  | some true => behind_fits hc.2 ha
+  | some false => behind_fits hc.2 hb
+
 mutual
 
 theorem built_fits : {s : Check.Shape} → {t : Ty} → (b : Check.Build s t) → (p : Parts s) →
@@ -116,9 +131,9 @@ theorem built_fits : {s : Check.Shape} → {t : Ty} → (b : Check.Build s t) �
   | s, t, .then_ b way, p, h => by
     have ih := built_fits b p h
     cases s <;> first | exact converted_fits at_ _ way ih | cases t <;> exact converted_fits at_ _ way ih
-  | _, _, .cond a b, .cond c x y, h => by
+  | _, _, .cond a b, .cond c known x y, h => by
     obtain ⟨hc, hx, hy⟩ := (show Fits c (.builtin .bool) ∧ x.ready ∧ y.ready from h)
-    exact pick_fits hc (built_fits a x hx) (built_fits b y hy)
+    exact picked_fits known hc (built_fits a x hx) (built_fits b y hy)
 
 theorem builtAll_fit : {ss : List Check.Shape} → {t : Ty} → (bs : Check.BuildAll ss t) →
     (ps : PartsAll ss) → ps.ready → ArgsFit (builtAll at_ bs ps) (List.replicate ss.length t)

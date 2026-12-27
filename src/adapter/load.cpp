@@ -162,6 +162,7 @@ void collect_entry_preloads(exec::EntryRef p_root, std::vector<PreloadTarget> &r
 					}
 				}
 			} else {
+				pending.push_back(Runtime::task_body(ask));
 				static_initializers(ask, r_statics);
 			}
 		}

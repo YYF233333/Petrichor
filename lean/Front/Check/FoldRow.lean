@@ -40,7 +40,8 @@ def arg (vs : Values) (i : Nat) := vs[i]?.getD .later
    Rows that only rearrange parts or inspect a tag don't need this traversal. -/
 mutual
 def ready : V → Bool
-  | .later => false
+  -- Two paths can lead to one resource, so nothing that looks at it is known before it is loaded.
+  | .later | .preload .. => false
   | .some x | .ok x | .err x => ready x
   | .fields _ xs | .array _ xs | .parts _ xs => allReady xs
   | .dict _ xs => pairsReady xs
@@ -216,7 +217,7 @@ def payload : V → V
 
 /-- Only the outer constructor and the data that cannot change. -/
 def head : V → Except Stop V
-  | .later => .error .later
+  | .later | .preload .. => .error .later
   | .some _ => .ok (.some .none)
   | .ok _ => .ok (.ok .none)
   | .err _ => .ok (.err .none)
@@ -379,7 +380,7 @@ def bounded (name : Lean.Name) (v : V) : Answer :=
 inductive Construct where
   | identity | some | none | ok | err | fields (id : DeclId) | native | isNil | kind
   | asNumber (b : Builtin)
-  | array | dict | parts (b : Builtin) | copy | writable | freeze | admitted
+  | array | dict | parts (b : Builtin) | copy | writable | freeze | admitted | preload (t : Ty)
   /-- What it makes depends on the type put in for a type parameter. -/
   | open_
 
@@ -403,6 +404,9 @@ def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answe
   | .array => bounded name (.array none vs)
   | .dict => give (.dict none [])
   | .parts t => bounded name (.parts t vs)
+  | .preload t => match v with
+    | .string path => give (.preload t path)
+    | _ => .error .later
   | .open_ => .error .later
 
 /-! ## Sequences
@@ -1488,6 +1492,7 @@ def rule (name : Lean.Name) (ps : List Ty) (result : Ty) : Rule :=
   | `value.freeze | `value.deep_copy | `value.deep_copy_resources => .build .copy
   | `variant.of | `container.bare => .build .native
   | `native.option | `open.default => .build .open_
+  | `resource.preloaded => .build (.preload result)
   | `variant.isNil => .build .isNil
   | `variant.kind => .build .kind
   | `variant.as => match result with

@@ -518,7 +518,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		return bind_preload(p_image, p_request, p_types, r_fn, r_error);
 	}
 	if (is_static_row(name)) {
-		return bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);
+		return starts_with(name, "constant.") ? bind_constant(p_image, p_request, r_fn, r_error) : bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);
 	}
 	if (!p_types.empty()) {
 		// object.new[C](Type[C]): an object with the binding of the script's class
@@ -1133,6 +1133,10 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	settle(task, std::move(out));
 	drain();
 	return task->retain();
+}
+
+exec::EntryRef Runtime::task_body(const exec::RequestFn &p_ask) {
+	return p_ask.call == &Runtime::task_start ? static_cast<const StartSite *>(p_ask.context)->entry : exec::EntryRef();
 }
 
 uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
