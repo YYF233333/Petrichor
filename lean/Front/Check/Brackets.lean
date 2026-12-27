@@ -27,7 +27,8 @@ def applied (c : Cx) (n : UInt32) (b : UInt32) (args : List Written) : Judge St 
     return .type (.type t)
   | t@(.decl d outer) =>
     let some e ← decl? d | .stop (.syntax n)
-    if e.kind != .func then return .value
+    -- One that has its type arguments already is a value, as in `same[int][0]`.
+    if e.kind != .func || !e.typeParams.isEmpty && outer.length == (← paramsAt d).length then return .value
     let x : Named := .decl d (outer.map TyN.ty)
     if e.typeParams.length != args.length then
       .refuse (.typeArgs x e.typeParams.length args.length) (c.at_ n)
@@ -42,19 +43,26 @@ where
     | .language x => (Builtin.constant x).isSome
     | _ => true
 
+/-- A function with the type arguments at `n` is a value (§2.7.2 point 4), unless the first of the links `next` calls it. `on` is
+the node before its dot. -/
+def function (c : Cx) (n : UInt32) (on : Option UInt32) (next : List Link) : Step :=
+  .on (fun s => (s.slot n).thing) fun
+    | .ok (.decl ..) => Read.step c n on next
+    | _ => .stay
+
 /-- The brackets at `n`. `subscript` works them out as a subscript, in a context where a name in them
 says nothing if they are type arguments. -/
-def step (c : Cx) (n : UInt32) (b : UInt32) (args : List Written) (subscript : Cx → Step) : Step :=
-  (Step.means n (applied c n b args)).seq <| subscript { c with unlessType := some do
+def step (c : Cx) (n : UInt32) (b : UInt32) (on : Option UInt32) (args : List Written) (next : List Link) (subscript : Cx → Step) :
+    Step :=
+  (Step.means n (applied c n b args)).seq <| (subscript { c with unlessType := some do
     if let some j := c.unlessType then j
-    if !((← look (.thing n)) matches .value) then .stop (.syntax n) }
+    if !((← look (.thing n)) matches .value) then .stop (.syntax n) }).seq <| function c n on next
 
 /-- The link at `n` is the last one, so it needs a value, or also a type with `orType`. -/
 def last (c : Cx) (n : UInt32) (orType : Bool) : Step := .report do
   match ← look (.thing n) with
-  | .value => return
+  | .value | .decl .. => return
   | .type _ => if !orType then .refuse .noValue (c.at_ n)
-  -- A generic function at these arguments, as a value.
   | _ => Check.unwritten "functions" (c.at_ n)
 
 /-- `x[a, b]` has no meaning as a subscript. -/

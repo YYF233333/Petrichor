@@ -3,6 +3,7 @@ module
 public import Front.Check.Backing
 public import Front.Check.Lookup
 public import Front.Check.Engine
+public import Front.Check.Infer
 
 public section
 
@@ -158,10 +159,20 @@ def scriptFunction (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (
   let s : Front.SigView := { async := e.async, req := ps.take least, opt := ps.drop least, rest, ret := ← typeAt d .result args }
   return (s, ⟨d, args.map TyN.ty, s.sig⟩)
 
+/-- `args` for the scopes around the generic function `d` and those that its place tells, where a function is wanted. What is done
+with the value tells nothing (§2.7.2 point 4). -/
+def placed (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (List View) := do
+  let (s, _) ← scriptFunction d e (args ++ (List.range e.typeParams.length).map fun i => (Infer.opened n i).unnamed)
+  let (told, waits) := match (← look (.goal n)).map (·.ty.peel.2) with
+    | some f@(.func _ req opt tail r) => (Infer.ofFunction n s.sig (req ++ opt) tail r, !Infer.settled f)
+    | _ => ([], false)
+  return args ++ (← Infer.decided c.where_ n d e.typeParams (args.map TyN.ty) [] told waits).map Ty.unnamed
+
 def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St Found := do
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
-  if !e.typeParams.isEmpty || !(o.kind matches .cls | .iface) && !args.isEmpty then Check.unwritten "calls" (c.at_ n)
+  let args ← if args.length == (← paramsAt d).length then pure args else placed c n d e args
+  if !(o.kind matches .cls | .iface) && !args.isEmpty then Check.unwritten "calls" (c.at_ n)
   let (s, fn) ← scriptFunction d e args
   if e.static then
     -- A later call through the value cannot initialize the declaring class (§5.2.1).
@@ -241,7 +252,8 @@ def asValue (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (next : List 
     | .decl d args => match ← decl? d with
       | some e =>
         -- Brackets behind a generic function have its type arguments, and are no subscript of a value.
-        if e.kind != .func || (next matches .subscript .. :: _) && !e.typeParams.isEmpty then return none
+        if e.kind != .func || (next matches .subscript .. :: _) && !e.typeParams.isEmpty && args.length != (← paramsAt d).length then
+          return none
         if ← omits on then Check.unwritten "calls" (c.at_ n)
         some <$> function c n d e args
       | none => return none

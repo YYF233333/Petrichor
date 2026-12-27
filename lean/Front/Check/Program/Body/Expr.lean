@@ -151,10 +151,11 @@ def value (n : UInt32) (t : View) (e : Exp) : Judge St Worked := do
   let o : Types.Origin ← if asksOrigin t then (·.origin) <$> look (.trace n) else pure {}
   return ⟨.val n t o, .val e⟩
 
-/-- Arguments of a call stand behind a name, perhaps after type arguments. -/
-def callsNext : List Link → Judge St Bool
-  | .subscript l _ :: ls => if !isCalled ls then pure false else return !((← look (.thing l.id)) matches .value)
-  | .typeArgs .. :: ls | ls => pure (isCalled ls)
+/-- What stands before these links has no value of its own there: they call it, or have its type arguments. -/
+def goesOn : List Link → Judge St Bool
+  | .subscript l _ :: _ => return !((← look (.thing l.id)) matches .value)
+  | .typeArgs .. :: _ => pure true
+  | ls => pure (isCalled ls)
 
 /-- `x`, which the node `n` gives, as its place takes it. -/
 def taken (n : UInt32) (x : Worked) : Judge St Exp := do
@@ -255,7 +256,10 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       let on := !defn.static || (b.from_ matches .value _) || ((b.from_ matches .bare) && c.site.self)
       if defn.static then
         -- Only the current class is known to be initialized already (§5.2.1).
-        if c.view.ty != .cls (.script owner) fn.typeArgs then noCode "a static function value of another class" at_
+        let here := match c.view.ty with
+          | .cls (.script k) args => k == owner && args.isPrefixOf fn.typeArgs
+          | _ => false
+        if !here then noCode "a static function value of another class" at_
         if on && c.classes.any (fun cs => cs.all.toList.any fun (_, cls) =>
             cls.fills.any fun f => f.asked == d && f.runs != d) then
           noCode "a static function value overridden in a subclass" at_
@@ -316,6 +320,15 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       let some x := (← decl? d).bind (·.name) | lost c n
       pure (.op at_ { wants := [], form := assemble type (← .fact (.text x)) [] } [])
   some <$> viewed c n e
+
+/-- What the links `ls` stand on, at `b` behind the value `a`: the value of `b`, or still `a` where they go on with the name. -/
+def reached (b : Before) (a : Option Worked) (ls : List Link) : Judge St (Option Worked) := do
+  if ← goesOn ls then return a
+  match a with
+  | none => named c b none
+  | some x => match x.exp? with
+    | some e => named c b (some e)
+    | none => lost c b.node
 
 /-- An operation that has been chosen, and its operands as it takes them. -/
 def used (hasDefault : Ty → Bool) : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Option (Op × List Exp)
@@ -546,8 +559,7 @@ def expr : Expr → Judge St Worked
       | none => along
   | .postfix l base ls => do
     let ordinary (b : UInt32) (ls : List Link) (go : Option Worked → Judge St Worked) : Judge St Worked := do
-      let isCallee ← callsNext ls
-      go (← if isCallee then pure none else named c { node := b } none)
+      go (← reached c { node := b } none ls)
     let x ← match base, ls with
       -- The check looks at what stands in the brackets, and leaves nothing at the name.
       | .name b Front.Word.is_instance_of, _ => noCode "`is_instance_of`" (c.at_ b.id)
@@ -560,7 +572,7 @@ def expr : Expr → Judge St Worked
       -- A member of `self` is one without anything before it.
       | .self _, .member m (some _) :: ls => ordinary m.id ls fun a => links { node := m.id } a ls
       | .super _, .member m (some _) :: ls =>
-        if ← callsNext ls then links { node := m.id, from_ := .super } none ls else noCode "`super`" (c.at_ m.id)
+        if ← goesOn ls then links { node := m.id, from_ := .super } none ls else noCode "`super`" (c.at_ m.id)
       -- `super(...)`, of the function around.
       | .super b, ls => if isCalled ls then links { node := b.id, from_ := .super } none ls else noCode "`super`" (c.at_ b.id)
       | base, ls => do
@@ -671,14 +683,7 @@ def links (b : Before) (a : Option Worked) : List Link → Judge St Worked
     return x
   | .member l _ :: ls => do
     let next : Before := { node := l.id, from_ := if a.isSome then .value b.node else .type b.node }
-    if ← callsNext ls then links next a ls
-    else
-      let base ← match a with
-        | none => pure none
-        | some x => match x.exp? with
-          | some e => pure (some e)
-          | none => lost c l.id
-      links next (← named c next base) ls
+    links next (← reached c next a ls) ls
   | .call l as :: ls => do
     let k ← look (.callee l.id)
     -- Where the arguments decide which signature it is, they keep their form until that is chosen.
@@ -690,13 +695,17 @@ def links (b : Before) (a : Option Worked) : List Link → Judge St Worked
     | .value => do
       let some x := a | lost c l.id
       links { node := l.id } (some (← operation c l.id 0 (c.at_ l.id) [x, ← expr e])) ls
-    -- The callee has the type arguments, and the call the same receiver as without them.
-    | .decl .. => links { b with node := l.id } a ls
+    -- The function has the type arguments, and the same receiver as without them.
+    | .decl .. => do
+      let next := { b with node := l.id }
+      links next (← reached c next a ls) ls
     | .type _ => links { node := l.id, from_ := .type l.id } none ls
     | _ => noCode "type arguments" (c.at_ l.id)
   | .typeArgs l _ :: ls => do
     match ← look (.thing l.id) with
-    | .decl .. => links { b with node := l.id } a ls
+    | .decl .. => do
+      let next := { b with node := l.id }
+      links next (← reached c next a ls) ls
     | .type _ => links { node := l.id, from_ := .type l.id } none ls
     | _ => noCode "type arguments" (c.at_ l.id)
   | .try_ l :: _ => noCode "`?` behind a value" (c.at_ l.id)

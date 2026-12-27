@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Goal
+public import Front.Check.Legal
 
 public section
 
@@ -199,6 +200,42 @@ def solve (w : Where) (n : UInt32) (names : List NameId) (ss : List Shape) (ts :
       | [], some s => .refuse .untyped (w.at_ s.at_)
       | [], none => .refuse (.overload (Shape.allTypes ss) false) (w.at_ n)
       | _, _ => .refuse (.needsTypeArgs names) (w.at_ n)
+
+/-- What a place of the use at `n` tells. A `Queue[int]` goes to a `Shelf[T]` as the shelf that it is, if it is that with just one
+list of type arguments. -/
+def climbed (w : Where) (n : UInt32) : Tell → Judge St (List Tell)
+  | .below s t => do
+    let above : Option (List Ty) ← Judge.rests (fun v => Front.lows v.own w.Δ true s) fun v =>
+      Front.allUp v.hier w.Δ (Front.steps v.hier w.Δ s) s
+    match ((above.getD []).filter (sameDecl · t)).eraseDups with
+    -- The open types stand in one of the two.
+    | [u] => return same n t u ++ same n u t
+    | _ => return []
+  | x => return [x]
+
+/-- The type arguments `names` that the use at `n` of the declaration `d` leaves out, where `outer` are those of what stands
+around it. They have to keep their constraints. `waits`: a type in the place is open itself, and could tell more once it is known. -/
+def decided (w : Where) (n : UInt32) (d : DeclId) (names : List NameId) (outer : List Ty) (ss : List Shape) (ts : List Tell)
+    (waits : Bool := false) : Judge St (List Ty) := do
+  let ts := (← ts.mapM (climbed w n)).flatten
+  if waits then
+    for i in List.range names.length do
+      if (← solved w n ts i).isNone then Check.unwritten "functions" (w.at_ n)
+  let found ← solve w n names ss ts 0 names.length
+  meet w.piece w.Δ (.decl d outer) (found.map (n, ·))
+  return found
+
+/-- A function with the signature `s` goes to where one is wanted that takes `gs`, then any number of `tail`, and gives `r`
+(§2.6.3 point 1). A type that is open in the place itself tells nothing, as the result that `connect` drops. -/
+def ofFunction (n : UInt32) (s : FuncSig) (gs : List Ty) (tail : Option Ty) (r : Ty) : List Tell :=
+  let told (p g : Ty) : List Tell := if settled g then inward n n p g else []
+  let fixed := gs.zipIdx.flatMap fun (g, i) => match s.params[i]? <|> s.rest with
+    | some p => told p g
+    | none => []
+  let more := match tail with
+    | some g => (s.params.drop gs.length ++ s.rest.toList).flatMap (told · g)
+    | none => []
+  fixed ++ more ++ if settled r then outward n s.ret r else []
 
 /-- The same without a question or a report, for one of several signatures: each open type is
 that of the first value for it. -/
