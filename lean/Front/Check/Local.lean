@@ -117,8 +117,8 @@ local (§3.5.5 point 1), and of a value that has an error nothing is known. -/
 def heldOf (s : St) (n : UInt32) : Known Trace :=
   match (s.slot n).got with
   | .no r => .error r
-  | .made ⟨.val _ f@(.func ..) _, .builtin .bareCallable, _⟩ =>
-    (s.slot n).trace.map ({ · with const := false, sig := some f })
+  | .made ⟨.val _ f _, .builtin .bareCallable, _⟩ =>
+    (s.slot n).trace.map fun t => { t with const := false, sig := (some f).filter (· matches .func ..) <|> t.sig }
   | _ => (s.slot n).trace.map ({ · with const := false })
 
 /-- A local that gets its value from the node `n`. That of a constant can be known. -/

@@ -176,7 +176,7 @@ def staticInit_2_2_2 (d : DeclId) (e : Decl) : J σ Unit := do
           let is := { (← sigOf d).sig with async := false }.ty
           if is != wants then .refuse (.signature is wants) at_ ]
 where
-  wants : Ty := .func false [] [] none .void
+  wants : Ty := Ty.mkFunc false [] [] none .void
 
 /-! ## The number of a case -/
 

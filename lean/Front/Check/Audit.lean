@@ -1,6 +1,11 @@
-import Front.Check.Conv
-import Front.Check.Names
-import Front.Check.Const
+import Front.Work
+import Front.Check.Program
+import Front.Check.ToyScene
+import Front.Check.LookupSample
+import Front.Check.Proof.Accessor
+import Front.Check.Proof.Names
+import Front.Check.Proof.Notes
+import Front.Check.Proof.Parts
 import Lean.Elab.Command
 import Lean.Meta.Match.MatcherInfo
 
@@ -18,9 +23,13 @@ namespace Check.Audit
 open Lean
 
 /-- Made by Lean from a definition that is looked at itself. What is `private` is not: its
-name looks like one of these until it is read as it was written. -/
+name looks like one of these until it is read as it was written. Nor is `_unsafe_rec`: of a
+recursive definition it alone has the body as it was written. -/
 def generated (env : Environment) (n : Name) : Bool :=
-  ((privateToUserName? n).getD n).isInternalDetail || Meta.isMatcherCore env n
+  match (privateToUserName? n).getD n with
+  | .str _ "_unsafe_rec" => false
+  | .str m "splitter" => m.isInternalDetail
+  | user => user.isInternalDetail || Meta.isMatcherCore env n
 
 /-- Whether the definition `n` builds a function type itself. -/
 def builds (env : Environment) (n : Name) : Bool :=
@@ -35,8 +44,11 @@ def among (env : Environment) (root : Name) (bad : Name → Bool) : Array Name :
     | some i => if (env.header.moduleNames[i.toNat]?.any root.isPrefixOf) && bad n then found.push n else found
     | none => found
 
--- It finds one that builds, and lets one pass that only matches.
+-- It finds those that build, and lets one pass that only matches.
 private def wrong (t : Types.View) : Types.View := .func false [] [t] none t
+private def wrongs (t : Types.View) : List Types.View → Types.View
+  | [] => .func false [] [t] none t
+  | _ :: ts => wrongs t ts
 private def right : Types.View → Bool
   | .func a .. => a
   | _ => false
@@ -44,10 +56,16 @@ private def right : Types.View → Bool
 run_cmd do
   let env ← getEnv
   -- `View.mkFunc` is in a file with `module`, which hides its body from every other such file.
-  unless builds env ``wrong && builds env ``Types.View.mkFunc && !builds env ``right do
+  unless builds env ``wrong && builds env (Compiler.mkUnsafeRecName ``wrongs) && builds env ``Types.View.mkFunc && !builds env ``right do
     throwError "The audit does not see what it looks for. This file must have no `module`."
+  let mut lost := #[]
+  for path in ← System.FilePath.walkDir ("Front" / "Check") do
+    if path.extension == some "lean" then
+      let m := (path.withExtension "").components.foldl .str .anonymous
+      unless m == env.mainModule || env.header.moduleNames.contains m do lost := lost.push m
+  unless lost.isEmpty do throwError "The audit sees nothing of {lost.toList}. Import them in Front/Check/Audit.lean."
   let found := among env `Front.Check (builds env)
   unless found.isEmpty do
-    throwError "These build the view of a function by its constructor. Use View.mkFunc: {found.toList}"
+    throwError "These build the view of a function by its constructor: {found.toList}. Use View.mkFunc. Lean also writes the constructor for `f@(.func ..)`, and where the type of another variable depends on what is matched: match on a plain `f` there."
 
 end Check.Audit

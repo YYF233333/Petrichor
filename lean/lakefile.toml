@@ -291,6 +291,19 @@ roots = ["Front.Build.Emit.Rows"]
 needs = ["library_e", "library_rows"]
 moreLeanArgs = ["-DwarningAsError=true"]
 
+# Its module that lists the files of the checker, to miss none.
+[[input_dir]]
+name = "check_modules"
+path = "Front/Check"
+text = true
+filter.extension = ["lean"]
+
+[[lean_lib]]
+name = "FrontAudit"
+roots = ["Front.Check.Audit"]
+needs = ["check_modules"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
 # Chapter 1 of docs/spec as a function from the bytes of a file to the tree of
 # Front.Syntax. The whole-project checker reads the scripts with it.
 [[lean_lib]]

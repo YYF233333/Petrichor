@@ -38,7 +38,6 @@ import Front.Proof.Reads
 import Front.Proof.Meet
 import Front.Proof.Text
 import Front.TreeDecode
-import Front.Check.Audit
 import Front.Check.Const
 import Front.Check.Conv
 import Front.Check.Form
@@ -84,5 +83,6 @@ import Front.Check.Decl.Tables
 import Front.Check.Decl.Items
 import Front.Work
 import Front.Check.Program
+import Front.Check.Audit
 import Front.Build
 import Front.Build.LinkSample

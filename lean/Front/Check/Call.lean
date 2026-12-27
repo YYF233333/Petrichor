@@ -419,12 +419,14 @@ def ofPacked (ss : List Shape) (ks : List Choice.Candidate) : List Choice.Candid
 one, and any other to that for its result, which can be none (§3.4.1). -/
 def ofKind (c : Cx) (es : List Builtin.Entry) (ss : List Shape) : Judge St (List Builtin.Entry) := do
   if !es.any (·.bound) then return es
-  match ss with
-  | .val m f@(.func true ..) _ :: _ =>
-    if !(← look (.trace m)).bound then .refuse (.mismatch f.ty (((es.filter (!·.bound)).flatMap (·.params [.void])).headD .void)) (c.at_ m)
+  let plain := es.filter (!·.bound)
+  let .val m f _ :: _ := ss | return plain.map (·.at_ [.void])
+  match f with
+  | .func true .. =>
+    if !(← look (.trace m)).bound then .refuse (.mismatch f.ty ((plain.flatMap (·.params [.void])).headD .void)) (c.at_ m)
     return es.filter (·.bound)
-  | .val _ (.func false _ _ _ r) _ :: _ => return (es.filter (!·.bound)).map (·.at_ [r.ty])
-  | _ => return (es.filter (!·.bound)).map (·.at_ [.void])
+  | .func false _ _ _ r => return plain.map (·.at_ [r.ty])
+  | _ => return plain.map (·.at_ [.void])
 
 /-- A signature that is only for arguments of just its types goes first, and is none for others.
 `null` has no type, and `int(null)` is one of a `Variant`. -/

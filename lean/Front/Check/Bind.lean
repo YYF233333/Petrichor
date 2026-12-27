@@ -32,7 +32,8 @@ def lands : List Shape → List Ty → List Ty → Judge St (Option (List Choice
 
 /-- `f.bind(...)`, where `ss` are `f` and the bound values, for a place that wants the function type `goal`. -/
 def left (goal : Option View) (ss : List Shape) : Judge St BoundCall := do
-  let .val _ f@(.func async req opt rest r) _ :: bs := ss | .stop (.syntax n)
+  let .val _ f _ :: bs := ss | .stop (.syntax n)
+  let .func async req opt rest r := f | .stop (.syntax n)
   if async then Check.unwritten "tasks" (c.at_ n)
   Check.valuedAll c.where_ bs
   let fixed := req ++ opt
