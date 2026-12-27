@@ -49,6 +49,7 @@ Writing entries:
 
 ### Changed
 
+- Platforms now use Lean 4.37.1 for source builds, as specified in [`lean/lean-toolchain`](lean/lean-toolchain) ([6b25f850](https://github.com/YYF233333/Petrichor/commit/6b25f850)).
 - CLI: When the Godot editor that `pet` runs, or whose service it asks, loaded Petrichor only after it started, `pet` now says to run it again, or to restart that editor and run it again, where it said to wait until no other Godot process had the project open, which those runs do not need ([9556c03f](https://github.com/YYF233333/Petrichor/commit/9556c03f)).
 
 ### Fixed

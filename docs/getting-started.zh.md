@@ -378,37 +378,33 @@ scripts/input/action_router.gd: left out: GDScript left out accesses it at class
 
 构建需要 Python 3、SCons 和 clang（C++17）：Linux 和 macOS 上用 `clang++`，Windows 上用 `clang-cl`。`clang-cl` 借用 MSVC 的链接器和运行库，所以 Windows 上也要装 Visual Studio 的 C++ 工具。构建时用启动 `scons` 时 PATH 上最先找到的 `clang-cl`，找不到再用 Visual Studio 的 Clang 组件带的那一个。CI 用的是 LLVM 发布的 clang 22.1.6。
 
-构建还需要 Lean。一部分标量运算用 Lean 写在 `lean/Ops` 里，构建时由 Lean 的构建工具 Lake 编成 C，再编进库中。所需版本由 `lean/lean-toolchain` 指定，目前是 Lean 4.34.1。PATH 上要有这个版本的 `lake`，有两种办法：
+构建还需要 Lean。请按 [`lean/lean-toolchain`](../lean/lean-toolchain) 指定的版本准备 Lean 和 Lake。Windows 还需要把 MinGW-w64 的 `gcc` 放到 PATH 上，供构建 Lean 运行库时使用。
 
-- 装 [elan](https://github.com/leanprover/elan)，它会按 `lean/lean-toolchain` 自动取这个版本；
-- 把这个版本发布包里的 `bin` 目录放到 PATH 上，CI 就是这样做的。
+可以用以下任一方式让构建找到 `lake`。
+
+- 装 [elan](https://github.com/leanprover/elan)，它会自动下载项目所需的版本。
+- 把指定版本发布包里的 `bin` 目录放到 PATH 最前面。
 
 PATH 上没有 `lake` 时，构建报错并停止，错误以 `Building needs Lean:` 开头。
 
-克隆仓库并取得子模块后构建：
+检出要构建的版本后，在仓库根目录取得子模块并构建。
 
 ```sh
-git clone https://github.com/YYF233333/Petrichor.git
-cd Petrichor
 git submodule update --init
-scons
+scons library
 ```
 
-首次构建会顺带编译 godot-cpp，需要几分钟。产物是编辑器扩展库和 `pet` 工具，在 `tests/engine/project/bin/` 下。再次构建前，先关掉已加载这个库的 Godot 编辑器：Godot 不能重新加载扩展，Windows 上也无法覆盖正在使用的库。
+首次构建会顺带编译 godot-cpp 和 Lean 运行库。编辑器扩展库和配套的 Lean 库都在 `tests/exec/project/bin/` 下。再次构建前，先关掉已加载这个库的 Godot 编辑器。
 
-构建选项用 `scons -h` 查看。其中 `target=template_debug` 和 `target=template_release` 构建导出游戏用的库，`api_version=4.5`（到 `4.7`）为旧版 Godot 构建，产物在 `build/godot-<版本>/bin/`。
+构建选项用 `scons -h` 查看。构建导出游戏用的库时，在 `scons library` 后加 `target=template_debug` 或 `target=template_release`。
 
-运行编译器测试和默认的引擎测试。默认分组包含导出测试，需要先构建两种导出库。
+在 Godot 中编译并运行多脚本工程时，用下面的命令，把最后的路径换成 Godot 4.8 编辑器的实际路径。
 
 ```sh
-scons compiler_tests
-tests/compiler/bin/compiler_tests
-scons target=template_debug
-scons target=template_release
-python tests/engine/run.py <Godot 4.8 编辑器的路径> [分组...]
+python tests/exec/project_build.py godot --exe "<Godot 4.8 编辑器的路径>"
 ```
 
-编译器测试不需要 Godot。引擎测试用你给的编辑器无界面运行测试项目，分组和可用的其他版本写在 `tests/engine/run.py` 开头。
+运行包含编译器和引擎测试的完整检查，请用 `python tools/check_all.py --godot "<Godot 4.8 编辑器的路径>"`。
 
 第一次提交前，打开每次提交时运行的检查：
 
