@@ -228,3 +228,20 @@ func by_kind(d: Dir) -> void:
 		Dir.UP, ONE: pass
 	match d:
 		Dir.UP, 1.0: pass
+
+
+struct Box[T]:
+	var item: T
+
+const Switch = Box[bool]
+
+
+#> 3.8.1b 3.8.3e: a field takes the argument of its box, including the cases of an enum
+func boxes(b: Box[Event]?) -> void:
+	match b:  #! not_exhaustive at `b`
+		Some(Box(item = Event.Key(..))): pass
+		None: pass
+	match b:
+		Some(Box[bool](..)): pass  #! bad_pattern at `Box[bool](..)`
+		Some(Switch(..)): pass  #! bad_pattern at `Switch(..)`
+		_: pass

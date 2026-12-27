@@ -1,0 +1,31 @@
+extends Node
+
+signal delivered
+
+struct Pair[X, Y]:
+	var first: X
+	var second: Y
+
+async func score() -> Pair[int, String]:
+	await delivered
+	return Pair(first = 8, second = "gold")
+
+async func show() -> void:
+	var job := score()
+	match await job.settled():
+		Finished(var pair): print(pair.first, " ", pair.second)
+		Cancelled(_): print("lost")
+
+func label(prize: Result[Pair[bool, String], Pair[bool?, String]]) -> String:
+	match prize:
+		Ok(Pair(var second, first = true)): return second
+		Ok(Pair[bool, String](first = false, ..)): return "silver"
+		Err(Pair(first = Some(_), ..)): return "miss"
+		Err(Pair(first = None, var second)): return second
+
+func _ready() -> void:
+	show().detach()
+	delivered.emit()
+	print(label(Ok(Pair(first = true, second = "gold"))))
+	print(label(Ok(Pair(first = false, second = "gold"))))
+	print(label(Err(Pair[bool?, String](first = None, second = "pending"))))

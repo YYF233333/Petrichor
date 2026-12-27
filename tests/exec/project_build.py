@@ -486,6 +486,9 @@ def pressure():
         # print_debug evaluates the arguments once, from left to right, and names the call
         # (6b1d992, modules/gdscript/gdscript_utility_functions.cpp:350-363).
         "debug_print": Program(folder("debug_print"), ["damage.pet"], ["hp 10 -> 7", "At: res://damage.pet:10:take_damage()"]),
+        # A suspended task returns a pair. Each side of the result matches a different first field (§3.8, §5.3).
+        "pair_match": Program({"pair_match.pet": (HERE / "pair_match.pet").read_text(encoding="utf-8")},
+            ["pair_match.pet"], ["8 gold", "gold", "silver", "pending"], engine=True),
         # The score stops before the scoreboard is freed. Its cancellation decides the race (§5.3.4).
         "task_race": Program({"race.pet": (HERE / "task_race.pet").read_text(encoding="utf-8")}, ["race.pet"], ["reason 0", "end"], engine=True),
         # Awaiting an error adds no report. Only the detached failure lets its parent publish 5 (§5.3.2, §5.3.4).
