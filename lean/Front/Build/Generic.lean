@@ -79,10 +79,9 @@ By the numbers in `Classes.atArgs`. None if something that they rest on is not l
 section
 variable (cs : Classes)
 
-/-- `f` where its class or struct has the type arguments `args`. -/
-private def funcAt (σ : Subst Unit) (args : List Ty) (f : Func) : Option Func := do
-  let decl ← if args.isEmpty then some f.decl else cs.at_? f.decl args
-  return { f with decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length }
+/-- `f`, which is the declaration `decl` where its class or struct has the type arguments `args`. -/
+private def funcAt (σ : Subst Unit) (args : List Ty) (f : Func) (decl : DeclId) : Func :=
+  { f with decl, toFuncSig := f.toFuncSig.subst σ, typeParams := f.typeParams.drop args.length }
 
 /-- The struct or payload enum `v`, which is the declaration `own` there. -/
 private def valueAt (v : DataType) (own : DeclId) (args : List Ty) (name : TypeName) : Option DataType := do
@@ -93,23 +92,28 @@ private def valueAt (v : DataType) (own : DeclId) (args : List Ty) (name : TypeN
   match v.layout with
   | .record fs =>
     let fields ← fs.mapM field
-    let funcs ← v.funcs.mapM (funcAt cs σ args)
+    let funcs ← v.funcs.mapM fun f => (cs.at_? f.decl args).map (funcAt σ args f)
     return { type := .struct_ own [], name, layout := .record fields, funcs }
   | .sum cases =>
     let cases ← cases.mapM fun (tag, fs) => do return (tag, ← fs.mapM field)
     return { type := .enum_ (.script own) [], name, layout := .sum cases }
 
-private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Class := do
+/-- Or what it rests on that is not listed. -/
+private def classAt (c : Class) (args : List Ty) (name : TypeName) : Except Need Class := do
   let σ : Subst Unit := c.typeParams.zip args
-  let there (d : DeclId) (ts : List Ty) : Option DeclId := if ts.isEmpty then some d else cs.at_? d (ts.map (Ty.subst σ))
-  let here (d : DeclId) : Option DeclId := if args.isEmpty then some d else cs.at_? d args
-  let field (m : Check.Program.Member) : Option Check.Program.Member := do
+  let at_ (d : DeclId) (ts : List Ty) : Except Need DeclId :=
+    if ts.isEmpty then .ok d else match cs.at_? d ts with
+      | some e => .ok e
+      | none => .error (d, ts)
+  let there (d : DeclId) (ts : List Ty) : Except Need DeclId := at_ d (ts.map (Ty.subst σ))
+  let here (d : DeclId) : Except Need DeclId := at_ d args
+  let field (m : Check.Program.Member) : Except Need Check.Program.Member := do
     let first := match m.first with
       | .constant e => Initial.constant (exp cs σ e)
       | x => x
     let decl ← here m.decl
     return { m with decl, type := Ty.subst σ m.type, first }
-  let fill (f : Fill) : Option Fill := do
+  let fill (f : Fill) : Except Need Fill := do
     let asked ← there f.asked f.askedArgs
     let runs ← there f.runs f.runsArgs
     return { asked, runs, adapt := f.adapt.map (adapt cs σ) }
@@ -130,10 +134,10 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Clas
   let members ← c.members.mapM field
   let statics ← c.statics.mapM field
   let needs ← c.needs.mapM fun d => do
-    let (owner, _) ← cs.items.get? d
-    let (_, ts) ← (cs.lineAt c).find? (·.1.decl == owner)
+    let some (owner, _) := cs.items.get? d | throw (d, [])
+    let some (_, ts) := (cs.lineAt c).find? (·.1.decl == owner) | throw (d, [])
     there d ts
-  let funcs ← c.funcs.mapM (funcAt cs σ args)
+  let funcs ← c.funcs.mapM fun f => return funcAt σ args f (← here f.decl)
   let fills ← c.fills.mapM fill
   return { c with decl, name, outer, parent, implements, initializer, startup, members, statics, needs, funcs, fills
                   typeParams := [], parentArgs := [], initArgs := [] }
@@ -152,13 +156,16 @@ end
 /-- The scripts with an own class for each class with type arguments, in place of the generic one. -/
 structure Expanded where
   scripts : List Checked
-  /-- The declaration in the source for each one of such a class. -/
-  source  : Std.HashMap DeclId DeclId
+  /-- The declaration in the source for each one of such a class, and the type arguments of the class. -/
+  source  : Std.HashMap DeclId Need
+  /-- Why nothing stands for a declaration at type arguments (`Listed.why`). -/
+  lacks   : DeclId → List Ty → Option String := fun _ _ => none
 
 def Expanded.place (e : Expanded) (p : Out.Place) : Out.Place :=
+  let written (d : DeclId) : DeclId := ((e.source.get? d).map (·.1)).getD d
   { p with piece := match p.piece with
-    | .decl d => .decl (e.source.getD d d)
-    | .body b => .body { b with owner := e.source.getD b.owner b.owner } }
+    | .decl d => .decl (written d)
+    | .body b => .body { b with owner := written b.owner } }
 
 /-- A class or struct at type arguments, and the declarations in it. -/
 private structure Placed where
@@ -173,10 +180,11 @@ def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
   | [] => { scripts := [], source := {} }
   | first :: _ =>
     let cs := first.classes
-    let found : List Need := (listed cs deep (ready.flatMap fun c => c.cls :: c.inner) (ready.flatMap (·.bodies))).toList.flatMap
-      fun (d, all) => all.map (d, ·)
+    let all := listed cs deep (ready.flatMap fun c => c.cls :: c.inner) (ready.flatMap (·.bodies))
+    let found : List Need := all.found.toList.flatMap fun (d, args) => args.map (d, ·)
     let plain (c : Class) : Bool := c.typeParams.isEmpty && c.values.all (·.2.typeParams.isEmpty)
-    if found.isEmpty && cs.all.values.all plain then { scripts := ready, source := {} } else
+    if found.isEmpty && cs.all.values.all plain then
+      { scripts := ready, source := {}, lacks := fun d args => all.why cs (within cs d args) } else
     let placed : List Placed := found.filterMap fun (d, args) => do
       let is ← segment x cs args
       match cs.find? d, cs.values.get? d with
@@ -195,7 +203,7 @@ def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
       fun (part, i) => (part, { part.1 with path := 0xFFFFFFFF - UInt32.ofNat i })
     let atArgs : Std.HashMap DeclId (List (List Ty × DeclId)) := parts.foldl (init := {}) fun m ((d, args), own) =>
       m.insert d ((args, own) :: m.getD d [])
-    let source : Std.HashMap DeclId DeclId := parts.foldl (init := {}) fun m ((d, _), own) => m.insert own d
+    let source : Std.HashMap DeclId Need := parts.foldl (init := {}) fun m (part, own) => m.insert own part
     let cs := { cs with atArgs }
     let functions : List (DeclId × Instance) := found.filterMap fun (d, args) => do
       let some (_, .func _) := cs.items.get? d | none
@@ -213,14 +221,28 @@ def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
     let withStructs (c : Class) (args : List Ty) : Class :=
       let own := structs.filterMap fun (home, as, v) => if home == c.decl && args.isPrefixOf as then some v else none
       { c with values := c.values.filter (·.2.typeParams.isEmpty) ++ own }
-    let closed (c : Class) : Class :=
-      if !c.typeParams.isEmpty then shell cs c else
+    let closed (c : Class) : Class × Option Need :=
+      if !c.typeParams.isEmpty then (shell cs c, none) else
       let c := withStructs c []
       -- With a base or an interface that is not listed it keeps their type arguments, which `Emit.scriptClass` refuses.
-      (classAt cs c [] c.name).getD c
-    let made : List Class := placed.filterMap fun p => do classAt cs (withStructs (← cs.find? p.decl) p.args) p.args p.name
-    let kept := cs.all.values.filter fun c => c.typeParams.isEmpty || c.outer.isNone
-    let classes : Classes := { Classes.of (kept.map closed ++ made) with defaults := cs.defaults, instances, atArgs }
+      match classAt cs c [] c.name with
+      | .ok k => (k, none)
+      | .error lack => (c, some lack)
+    let kept := (cs.all.values.filter fun c => c.typeParams.isEmpty || c.outer.isNone).map closed
+    let tried : List (Need × Except Need Class) := placed.filterMap fun p => do
+      return ((p.decl, p.args), classAt cs (withStructs (← cs.find? p.decl) p.args) p.args p.name)
+    let made : List Class := tried.filterMap (·.2.toOption)
+    -- The classes that could not be made, and what each of them lacks.
+    let unmade : List (Need × Need) :=
+      kept.filterMap (fun (c, lack) => lack.map fun n => (((c.decl, []) : Need), n)) ++
+      tried.filterMap fun
+        | (n, .error lack) => some (n, lack)
+        | _ => none
+    let lacks (d : DeclId) (args : List Ty) : Option String :=
+      let (d, args) := ((source.get? d).map fun (from_, outer) => (from_, outer ++ args)).getD (d, args)
+      let needs := within cs d args
+      all.why cs (needs ++ (unmade.filter (needs.contains ·.1)).flatMap fun (_, d, args) => within cs d args)
+    let classes : Classes := { Classes.of (kept.map (·.1) ++ made) with defaults := cs.defaults, instances, atArgs }
     let scripts := ready.map fun c =>
       let own := made.filter (·.decl.file == c.cls.decl.file)
       let bodies := (c.bodies.filter fun b => outerCount cs b.id.owner == 0).map (body classes [])
@@ -232,9 +254,9 @@ def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
         return { b with id := { b.id with owner } }
       let e : Expanded := { scripts := [], source }
       { c with
-        cls := closed c.cls, inner := (c.inner.filter (·.typeParams.isEmpty)).map closed ++ own, classes
+        cls := (closed c.cls).1, inner := (c.inner.filter (·.typeParams.isEmpty)).map (fun k => (closed k).1) ++ own, classes
         bodies := bodies ++ more, uses := c.uses.filter fun d => (classes.find? d).isSome
         loc := fun p => c.loc (e.place p), line := fun p => c.line (e.place p) }
-    { scripts, source }
+    { scripts, source, lacks }
 
 end Front.Build.Generic

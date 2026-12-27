@@ -17,7 +17,8 @@ namespace Front.Build
 open Out Front.Check.Program
 
 /-- What makes the program of a file. -/
-def maker (p : Analysis) (library : Emit.Library) (tasks : Bool) (c : Check.Program.Checked) : Link.Maker where
+def maker (p : Analysis) (library : Emit.Library) (expanded : Generic.Expanded) (tasks : Bool) (c : Check.Program.Checked) :
+    Link.Maker where
   path := c.cls.path
   root := (Sym.of c.cls.name .self).text
   run sigma := do
@@ -26,7 +27,7 @@ def maker (p : Analysis) (library : Emit.Library) (tasks : Bool) (c : Check.Prog
       -- By these rows it is known to be out of date once one of the classes has changed.
       for d in c.uses do discard <| Emit.scriptClass Emit.deep d
       return entries
-    let (entries, s) ← (file.run { checked := c, library, tasks, externals := p.externals }).run { sigma }
+    let (entries, s) ← (file.run { checked := c, library, lacks := expanded.lacks, tasks, externals := p.externals }).run { sigma }
     return { sigma := s.sigma, entries, owners := s.owners, lines := s.lines }
   fits whole := (c.cls :: c.inner).forM fun k => Verify.Classes.answers c.classes k whole
 
@@ -39,7 +40,7 @@ def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except 
     let tasks := expanded.scripts.any fun c =>
       (c.cls :: c.inner).any (fun k => k.funcs.any (·.async) || k.values.any fun (_, v) => v.funcs.any (·.async)) ||
       c.bodies.any (fun b => b.closures.any fun f => f.head.type matches .func true ..)
-    (Link.link p.debug (expanded.scripts.map (maker p library tasks))).map fun made => made.mapError fun
+    (Link.link p.debug (expanded.scripts.map (maker p library expanded tasks))).map fun made => made.mapError fun
       | .stop s => .stop { s with at_ := s.at_.map expanded.place }
       | why => why
   | .error why => ready.map fun _ => .error (.stop { at_ := none, text := s!"reading the library rows: {why}" })

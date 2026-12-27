@@ -248,17 +248,23 @@ private def endless (flows : List Flow) : List TypeParamId :=
     let on := from_ f.to_
     if on.contains f.from_ then on.filter fun p => (from_ p).contains f.from_ else []).eraseDups
 
-/-- All that comes with the needs, by what is there before each. What is left where the fuel ends is not listed. -/
-private def close (brings : Found → Need → List Need) : (fuel : Nat) → List Need → Found → Found
-  | 0, _, found => found
-  | _, [], found => found
+/-- All that comes with the needs, by what is there before each, and the needs that are left where the fuel ends. -/
+private def close (brings : Found → Need → List Need) : (fuel : Nat) → List Need → Found → Found × List Need
+  | 0, rest, found => (found, rest)
+  | _, [], found => (found, [])
   | n + 1, need :: rest, found =>
     let there := found.getD need.1 []
     if there.contains need.2 then close brings n rest found
     else close brings n (brings found need ++ rest) (found.insert need.1 (need.2 :: there))
 
+structure Listed where
+  found   : Found
+  /-- What `close` has left. Some of it can be in `found`. -/
+  rest    : List Need
+  endless : List TypeParamId
+
 /-- `deep`: more than any type has in it. -/
-def listed (deep : Nat) (scripts : List Class) (bodies : List Body) : Found :=
+def listed (deep : Nat) (scripts : List Class) (bodies : List Body) : Listed :=
   let all := cs.all.values
   let start := (scripts.filter (·.typeParams.isEmpty)).flatMap (needsOfClass cs) ++
     (bodies.filter fun b => (unitOf cs b.id.owner).isNone).flatMap (needsOfBody cs)
@@ -280,7 +286,24 @@ def listed (deep : Nat) (scripts : List Class) (bodies : List Body) : Found :=
     let own : List Need := (inside.getD need.1 []).map fun (n : Need) => (n.1, n.2.map (Ty.subst σ))
     (own ++ brought answers found need).filter ends
   -- For each use in the source as many steps as a type can be deep.
-  close brings (deep * (start.length + uses.length + 1)) (start.filter ends) {}
+  let (found, rest) := close brings (deep * (start.length + uses.length + 1)) (start.filter ends) {}
+  { found, rest, endless := left }
+
+/-- What `d` stands in, and itself, each at those of `args` that it has parameters for. -/
+def within (d : DeclId) (args : List Ty) : List Need :=
+  let owner := (cs.items.get? d).map (·.1)
+  let home := (cs.values.get? (owner.getD d)).map (·.1)
+  (home.toList ++ owner.toList ++ [d]).map fun k => (k, args.take (paramsOf cs k).length)
+
+/-- Why one of `needs` is not listed, if that is known. Unless `endless` keeps it out, each need of a listed instance is in
+`found` or in `rest`. -/
+def Listed.why (l : Listed) (needs : List Need) : Option String := do
+  let grows (n : Need) : Bool := (paramsOf cs n.1).any l.endless.contains
+  let left (n : Need) : Bool := l.rest.contains n && !(l.found.getD n.1 []).contains n.2
+  let ((d, _), why) ← (needs.find? grows).map (·, "it would need instances with larger and larger type arguments") <|>
+    (needs.find? left).map (·, "the project reached the limit on the work of expanding generic code")
+  let name ← (cs.find? d).map (·.display) <|> (cs.values.get? d).bind (·.2.name.inner.getLast?) <|> (cs.items.get? d).map (·.2.name)
+  return s!"\"{name}\" with these type arguments is not supported yet: {why}"
 
 end
 
