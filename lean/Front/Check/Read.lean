@@ -61,7 +61,7 @@ def takes (d : DeclId) (args : List View) : List Front.ParamDecl → Nat → Jud
     let (ts, least, rest) ← takes d args ps (i + 1)
     return (t :: ts, if p.optional then 0 else least + 1, rest)
 
-/-- The node `on` before a dot is a generic class without its type arguments. Nothing finds them yet (§3.5.4). -/
+/-- The node `on` before a dot is a generic class without its type arguments. Only for `new` something finds them yet (§3.5.4). -/
 def omits (on : Option UInt32) : Judge St Bool := do
   let some m := on | return false
   match ← look (.thing m) with
@@ -69,7 +69,7 @@ def omits (on : Option UInt32) : Judge St Bool := do
   | _ => return false
 
 /-- The value of a script member. -/
-def ofDecl(c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UInt32) (reads : Bool) : Judge St (Option Found) := do
+def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UInt32) (reads : Bool) : Judge St (Option Found) := do
   let some e ← decl? d | return none
   let some p := e.parent | return none
   let some o ← decl? p | return none
@@ -310,7 +310,12 @@ def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
     if thing then
       match ← look (.thing base) with
       | .type t =>
-        if !(← tableMember t x) then return ← static c.site n t x
+        if !(← tableMember t x) then
+          let m ← static c.site n t x
+          -- `Cache.Entry` leaves out those of `Cache`.
+          if m matches .type (.decl _ (_ :: _)) then
+            if ← omits base then Check.unwritten "names" (c.at_ n)
+          return m
       | .global _ (.enum_ _) => Check.unwritten "names" (c.at_ n)
       | _ => pure ()
     let on ← look (.type base)

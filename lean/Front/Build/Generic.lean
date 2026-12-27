@@ -372,11 +372,13 @@ private def needsOfBody (b : Body) : List Need :=
 /-- `f` has type parameters of its own beside those of its class. -/
 private def isGeneric (c : Class) (f : Func) : Bool := f.typeParams.length > c.typeParams.length
 
+/-- The type arguments of the class around `c`, in the type parameters of `c`. -/
+private def outerArgs (c : Class) : List Ty := ((c.outer.bind cs.find?).elim [] (·.typeParams)).map .param
+
 /-- What the class says of itself, and what its functions take and give. -/
 private def needsOfClass (c : Class) : List Need :=
-  let base := match c.base with
-    | some b => if c.parentArgs.isEmpty then [] else [(b, c.parentArgs)]
-    | none => []
+  let generic (d : Option DeclId) (args : List Ty) : List Need := if args.isEmpty then [] else d.toList.map (·, args)
+  let base := generic c.outer (outerArgs cs c) ++ generic c.base c.parentArgs
   let funcs := (c.funcs ++ c.values.flatMap (·.2.funcs)).filter fun f => !isGeneric c f
   let parts := c.values.flatMap fun (_, v) => match v.layout with
     | .record fs => fs.map (·.type)
@@ -476,14 +478,14 @@ private def reach (flows : List Flow) : Nat → List TypeParamId → List TypePa
     let next := ((flows.filter (·.from_ == p)).map (·.to_)).eraseDups.filter fun q => !seen.contains q
     reach flows n (next ++ todo) (next ++ seen)
 
-/-- The declarations of which one instance brings others without end. By way of some uses a type argument then comes back to
-where it was, inside of a larger one. Where no such way is, types get larger only from one declaration to others that never
+/-- The type parameters for which one instance brings others without end. By way of some uses a type argument then comes back
+to where it was, inside of a larger one. Where no such way is, types get larger only from one declaration to others that never
 lead back, and so the instances have an end. -/
-def endless (flows : List Flow) : List DeclId :=
+def endless (flows : List Flow) : List TypeParamId :=
   let from_ (p : TypeParamId) := reach flows (flows.length + 1) [p] [p]
   ((flows.filter (·.grows)).flatMap fun f =>
     let on := from_ f.to_
-    if on.contains f.from_ then (on.filter fun p => (from_ p).contains f.from_).map (·.owner) else []).eraseDups
+    if on.contains f.from_ then on.filter fun p => (from_ p).contains f.from_ else []).eraseDups
 
 /-- All that comes with the needs. What is left where the fuel ends is not listed. -/
 private def close (brings : Need → List Need) :
@@ -552,12 +554,14 @@ private def listed (scripts : List Class) (bodies : List Body) : Std.HashMap Dec
   let uses := units.flatMap (·.2) ++ answers.map (·.need)
   let left := endless <| uses.flatMap fun (d, ts) => ((paramsOf cs d).zip ts).flatMap fun (q, t) =>
     (paramsIn t).map fun p => { from_ := p, to_ := q, grows := t != TyN.param p }
+  -- Also a class in one of these, which has their type parameters too.
+  let ends (n : Need) : Bool := !(paramsOf cs n.1).any left.contains
   let brings (need : Need) : List Need :=
     let σ : Subst Unit := (paramsOf cs need.1).zip need.2
     let below := (answers.filter fun a => a.asked == need.1 && a.outer.all (·.isPrefixOf need.2)).map (·.need)
-    ((inside.getD need.1 [] ++ below).filter fun n => !left.contains n.1).map fun (d, ts) => (d, ts.map (Ty.subst σ))
+    ((inside.getD need.1 [] ++ below).filter ends).map fun (d, ts) => (d, ts.map (Ty.subst σ))
   -- By the depth that `Emit` has for types too, for each use in the source.
-  close brings (Emit.deep * (start.length + uses.length + 1)) (start.filter fun n => !left.contains n.1) {}
+  close brings (Emit.deep * (start.length + uses.length + 1)) (start.filter ends) {}
 
 /-- `c` with these type arguments and this name, by the declarations in `Classes.atArgs`. None if something of it is not
 listed. -/
@@ -585,6 +589,9 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Clas
     let runs ← there f.runs f.runsArgs
     return { asked, runs, adapt }
   let decl ← here c.decl
+  let outer ← match c.outer with
+    | some o => pure (some (← there o (outerArgs cs c)))
+    | none => pure none
   let parent ← match c.parent with
     | some (.script b) => pure (some (ClassRef.script (← there b c.parentArgs)))
     | p => pure p
@@ -598,7 +605,7 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Option Clas
   let statics ← c.statics.mapM field
   let funcs ← c.funcs.mapM func
   let fills ← c.fills.mapM fill
-  return { c with decl, name, parent, initializer, startup, members, statics, funcs, fills, typeParams := [], parentArgs := [], initArgs := [] }
+  return { c with decl, name, outer, parent, initializer, startup, members, statics, funcs, fills, typeParams := [], parentArgs := [], initArgs := [] }
 
 /-- What stays of a generic class that is the class of its file. The program of a file has to have a class of that name. -/
 private def shell (c : Class) : Class :=

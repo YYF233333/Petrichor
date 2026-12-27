@@ -343,6 +343,13 @@ def loot():
     return Program(folder("loot"), ["hero.pet"], ["9", "empty", "5", "true", "1", "2"])
 
 
+def stash():
+    """The arguments tell the type of the first stash, and the variable that of the second. The third
+    has it from an alias, and counts with the second alone. Another script tells the slots of the two
+    types apart (§2.7.3 point 3, §3.5.4)."""
+    return Program(folder("stash"), ["camp.pet"], ["4", "15", "7", "2", "1", "coins", "other"])
+
+
 def pressure():
     """The programs `dispatch` and `child` are those of the cases, and only get a `_ready` that
     starts them."""
@@ -373,6 +380,7 @@ def pressure():
             fight, ["7", "4"], (("IntDivByZero", "fighter.pet", parts),) * 2),
         "attack": attack(),
         "loot": loot(),
+        "stash": stash(),
         # A failed read and an empty file return the same native values. Both
         # the String and packed array must use this call's error code (§6.2).
         "reads": Program({**folder("reads"), "empty.txt": "", "message.txt": "yes"}, ["reads.pet"], [

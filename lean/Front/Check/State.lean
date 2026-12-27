@@ -128,7 +128,7 @@ structure Setting where
   member : Front.Check.Program.Slot
   type   : View
 
-/-- A generic function of a script, called without its type arguments (§2.7.2 point 3). -/
+/-- A generic function of a script, or a class that `new` creates, without its type arguments (§2.7.2 point 3). -/
 structure Inferred where
   decl  : DeclId
   /-- The type arguments of the class around it, which are known. -/
@@ -157,7 +157,7 @@ structure Callee where
   /-- The arguments decide which signature it is, or which types it has. So they keep the form
   that they have until all are known. -/
   waits  : Bool := false
-  /-- The arguments decide the type arguments of this function, which are open in the types until then. -/
+  /-- The arguments decide the type arguments of this declaration, which are open in the types until then. -/
   infers : Option Inferred := none
   /-- Each argument has the type that it has by itself, also a literal: `len([1, 2])`. -/
   alone  : Bool := false
