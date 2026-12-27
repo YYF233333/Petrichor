@@ -1,0 +1,9 @@
+extends Node
+
+func _ready() -> void:
+	const OWN = preload("room.tscn")
+	print("visitor")
+	var room := Gallery.ROOM.instantiate()
+	print(room.name)
+	room.free()
+	print(OWN == Gallery.ROOM, " ", OWN == Gallery.WIDE)

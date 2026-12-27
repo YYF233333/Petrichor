@@ -1,0 +1,8 @@
+class_name Gallery
+extends Node
+
+pub const ROOM = preload("room.tscn")
+pub const WIDE: Resource = preload("room.tscn")
+
+static func _static_init() -> void:
+	print("gallery")

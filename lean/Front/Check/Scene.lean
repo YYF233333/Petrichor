@@ -168,7 +168,7 @@ def single (k : InFile) (turns : Bool) (t : Ty) (v : ConstVal) : J σ (Option Ty
   | _, .array of _ => return some (match of with | some e => .array e.ty | none => .builtin .bareArray)
   | _, .dict of _ => return some (match of with | some (a, b) => .dict a.ty b.ty | none => .builtin .bareDict)
   -- No file stores these.
-  | _, .later | _, .some _ | _, .enum_ .. | _, .ok _ | _, .err _ | _, .fields .. | _, .parts .. => return none
+  | _, .later | _, .some _ | _, .enum_ .. | _, .ok _ | _, .err _ | _, .fields .. | _, .parts .. | _, .preload .. => return none
 
 /-- Why the first part of `v` that does not fit a place of type `t` does not. The elements of a container
 go in as they are (§6.1.2 point 1). -/

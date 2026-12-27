@@ -240,6 +240,20 @@ def constantRead (at_ : Out.Place) (v : ConstVal) (e : Exp) : Exp :=
     .op at_ { wants := [e.type], form := Builtin.of1 row (.arg 0) } [e]
   | _ => e
 
+/-- `e`, a read of the constant `t`, whose value `v` has no container. If that is a resource, the read sets up the class
+that declares the constant, but not for a script (§3.6.3 point 3). -/
+def constantStarts (at_ : Out.Place) (t : Thing) (v : ConstVal) (e : Exp) : Judge St Exp := do
+  let (some path, .decl d args) := (resource? v, t) | return e
+  if (← .fact (.resource none path)) matches .script _ then return e
+  let some owner := (← decl? d).bind (·.parent) | return e
+  unless (← decl? owner).any (·.kind == .cls) do return e
+  return .started at_ owner (args.map TyN.ty) e
+where
+  resource? : ConstVal → Option String
+    | .preload _ path => some path
+    | .some v | .ok v | .err v => resource? v
+    | _ => none
+
 /-- The value of the name or member `b`; none if it stands for a type or a function. `a` is the value before its dot. -/
 def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let n := b.node
@@ -271,7 +285,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
         if let .is known ← look (.constant x) then pure (constantRead at_ known v) else pure v
       else pure v
     | .constant v => do
-      if let some x := inlineConstant? at_ type v then pure (behind a x)
+      if let some x := inlineConstant? at_ type v then pure (behind a (← constantStarts at_ t v x))
       else
         let (d, ownerArgs) ← match t with
           | .decl d args => pure (d, args.map TyN.ty)

@@ -120,6 +120,7 @@ private def needsOf : Exp → List Need
   | .pick c a b t => classesIn t ++ needsOf c ++ needsOf a ++ needsOf b
   | .shown t e => classesIn t ++ needsOf e
   | .after a b => needsOf a ++ needsOf b
+  | .started _ owner args e => needsOfOwner owner args ++ needsOf e
 
 private def needsOfRecv : Recv → List Need
   | .self => []

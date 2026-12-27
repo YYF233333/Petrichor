@@ -405,6 +405,10 @@ def pressure():
         # Loading the script must hold its room before anyone calls the method, even if another
         # scene takes over the same path before the call (§6.6.3).
         "preload": Program(folder("preload"), ["watch.gd"], ["false", "true", "Room", "Room"], engine=True),
+        # Reading a scene from another class's constant sets that class up first. By its own type, as
+        # a Resource and from a local constant, it is one resource (§3.6.3, §6.6.3).
+        "constants": Program({**folder("constants"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},
+            ["visitor.pet"], ["visitor", "gallery", "Room", "true true"], engine=True),
         # The resource held by the script calls Depot again in PREDELETE, and its
         # retired member still sees Depot's preloaded scene before shutdown drops it (§6.6.3).
         "closing": Program({**folder("closing"), "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8")},

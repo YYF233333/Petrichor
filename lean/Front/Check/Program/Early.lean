@@ -183,6 +183,7 @@ def exp : Exp → M Unit
   | .pick c a b _ => do exp c; either (exp a) (exp b)
   | .shown _ e => exp e
   | .after a b => do exp a; exp b
+  | .started _ owner _ e => do touch owner; exp e
 
 def recv : Recv → M Unit
   | .self => pure ()

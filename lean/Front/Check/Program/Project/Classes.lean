@@ -4,6 +4,7 @@ public import Front.Check.Program.Project.Solve
 public import Front.Check.Program.Project.Exports
 public import Front.Check.Program.Project.Properties
 public import Front.Check.Scene
+public import Front.Check.FoldRow
 
 public section
 
@@ -46,6 +47,7 @@ def constText : ConstVal → String
   | .array of xs => s!"{(of.map (v.shown none)).getD ""}[{commas (constTexts xs)}]"
   | .dict of kvs => s!"{(of.map fun (k, t) => v.shown none k ++ ": " ++ v.shown none t).getD ""}\{{commas (pairTexts kvs)}}"
   | .parts t xs => s!"{builtinText t}({commas (constTexts xs)})"
+  | .preload t path => s!"preload({path.quote}): {v.shownTy none t}"
 
 def constTexts : List ConstVal → List String
   | [] => []
@@ -177,11 +179,13 @@ def storedTable? (v : DeclView) (e : Numbered) : Option Member := do
   return { decl := e.decl, name, type, first := .constant init, required := false, reflect := false }
 
 /-- An unsupported constant may still fold into a scalar. Its runtime read,
-if any, reports the missing representation at the use. -/
+if any, reports the missing representation at the use. A container of
+resources has none here: this script would load them for whoever reads it (§6.6.3 point 2). -/
 def storedConstant? (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Option Member := do
   guard (e.kind == .const)
   let some t := v.item (.type d .value) | none
   let .value value := v.item (.const d) | none
+  guard (Check.Folding.ready value)
   let init ← frozenContainer? v.hier (declPlace v d) t.ty value
   return { decl := d, name := v.text n, type := t.ty, first := .constant init, required := false, reflect := false }
 

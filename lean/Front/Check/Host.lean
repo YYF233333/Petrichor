@@ -14,6 +14,14 @@ The rows of classes go by the line engine.call.Class.method of src/ops/library.e
 What the language says itself is not here (`Front.Check.Lookup`).
 -/
 
+namespace Check.Builtin
+open Types
+
+/-- `preload(path)`, whose path is the one in the project that was found for it. -/
+def preloaded {Γ : List Ty} (t : Ty) (path : String) : Form Γ t := of1 (Library.resource_preloaded t) (.text path)
+
+end Check.Builtin
+
 namespace Check.Builtin.Host
 open Types SyntaxKinds
 open Front (HostFunc HostBuiltin HostParam ConstVal)
@@ -114,6 +122,7 @@ def make {Γ : List Ty} (want : Ty) : ConstVal → Option (Made Γ)
     -- The API can fill a packed array only from an array.
     | vs => if isPacked (.builtin t) then do return constructed t [⟨_, bare (← arrayOf .variant (← makeAll .variant vs))⟩]
       else (makeAll .void vs).map (constructed t)
+  | .preload t path => some (if want != t && isObject want then ⟨want, asType want (preloaded t path)⟩ else ⟨t, preloaded t path⟩)
   | _ => none
 where
   bare {Γ : List Ty} (x : Form Γ (.array .variant)) : Form Γ (.builtin .bareArray) :=

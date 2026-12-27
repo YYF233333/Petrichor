@@ -32,7 +32,7 @@ inductive ConstVal where
   /-- A struct, or a case of an enum with fields: the fields in the order of
   their declarations. A constant pattern covers what its parts do (§3.8). -/
   | fields (d : DeclId) (vs : List ConstVal)
-  /-- A preloaded file. -/
+  /-- Another file that a scene or resource file names. -/
   | resource (file : UInt32)
   /-- An object of the same scene or resource file (`Saved.objects`), also where
   the file writes the path to a node. -/
@@ -46,6 +46,9 @@ inductive ConstVal where
   the width in which the value holds it (§4.4.1, `HostBuiltin.single`). An empty
   `Callable`, `Signal` or `RID` has none. -/
   | parts (t : Builtin) (vs : List ConstVal)
+  /-- What `preload` of the file at this path in the project gives, which has to be a `type` once it
+  is loaded, whatever the constant sees it as. Nothing else is known of it before (§3.6.3 point 2). -/
+  | preload (type : Ty) (path : String)
   deriving Inhabited
 
 mutual
@@ -64,6 +67,7 @@ def ConstVal.beq : ConstVal → ConstVal → Bool
   | .array t vs, .array u ws => decide (t = u) && ConstVal.beqList vs ws
   | .dict t vs, .dict u ws => decide (t = u) && ConstVal.beqPairs vs ws
   | .parts t vs, .parts u ws => t == u && ConstVal.beqList vs ws
+  | .preload t a, .preload u b => decide (t = u) && a == b
   | _, _ => false
 
 def ConstVal.beqList : List ConstVal → List ConstVal → Bool

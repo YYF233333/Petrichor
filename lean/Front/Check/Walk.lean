@@ -450,7 +450,7 @@ def path (c : Cx) : Expr → (value : Step) → Step
     ofScript c path k.id
       ((if ls.isEmpty then .stay else Read.step c k.id none ls) ≫ c.see k.id ≫ pathLinks c ⟨k.id, true, none, false⟩ ls
         ≫ .same l.id ((ls.getLast?.map Link.id).getD k.id))
-      value
+      (value ≫ .means l.id (pure .value))
   | .postfix l (.name b x) ls, _ =>
     Read.name c b.id x ≫ Read.step c b.id none ls ≫ c.see b.id ≫ pathLinks c ⟨b.id, true, none, false⟩ ls
       ≫ .same l.id ((ls.getLast?.map Link.id).getD b.id)

@@ -116,6 +116,9 @@ inductive Exp where
   | shown (type : Ty) (e : Exp)
   /-- `first`, whose value nobody wants, and then `last`: `x.LIMIT`. -/
   | after (first last : Exp)
+  /-- `e`, once the class `owner` has been set up: a constant that `owner` declares and that gives a resource (§3.6.3
+  point 3). `ownerArgs` as in a `ScriptField`. -/
+  | started (at_ : Out.Place) (owner : DeclId) (ownerArgs : List Ty) (e : Exp)
 
 /-- `x = e` among the arguments of `new`, at the name of `x`. -/
 inductive Given where
@@ -134,7 +137,7 @@ def Exp.type : Exp → Ty
   | .closure _ h _ => h.type.ty
   | .signal _ _ _ _ t _ => t
   | .op _ o _ => o.gives
-  | .after _ e => e.type
+  | .after _ e | .started _ _ _ e => e.type
 
 inductive TrialStep where
   | test (e : Exp)
