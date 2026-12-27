@@ -166,6 +166,9 @@ def Ability.lacking (t : String) : Ability → String
 
 /-- What the arguments of an annotation are, and an example. None if it takes none. -/
 def argumentsOf : String → Option (String × String)
+  | "owner" => some ("a class", "@owner(Node2D)")
+  | "parent" => some ("a class", "@parent(Node2D)")
+  | "icon" => some ("the path of an image", "@icon(\"res://icon.svg\")")
   | "export_range" => some ("a smallest and a largest number", "@export_range(0, 10)")
   | "export_enum" => some ("the names of the values", "@export_enum(\"Small\", \"Large\")")
   | "export_flags" => some ("the names of the flags", "@export_flags(\"Fire\", \"Water\")")

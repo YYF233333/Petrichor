@@ -190,7 +190,7 @@ private def tried (k x : NameId) (f : Front.HostFunc) : Judge St (Option Builtin
   let t := match f.result.ty with | .option t => t | t => t
   if Ops.Engine.canTry f.error.isSome f.static f.rest.isSome (t != .void) then
     return Builtin.Host.entry [] f.params none (.result t (.enum_ (.engine o n) [])) (fun _ => some [])
-      (.num (.num `engine.try k.toNat) m.toNat)
+      (Builtin.Host.call k m `engine.try)
   return none
 
 /-- What the thing `t` is called for with these arguments, the last `named` of which have names. `on` is

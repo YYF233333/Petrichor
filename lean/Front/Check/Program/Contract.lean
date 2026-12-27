@@ -737,7 +737,7 @@ structure Problem where
   unsupported : Bool
   at_  : Option Position
   text : String
-  /-- What it is about, where that is known and in the file itself. -/
+  /-- Where the problem may have hidden warnings. None if the whole file is in doubt. -/
   span : Option Span := none
 
 /-- A warning or a hint, as the user reads it. It takes no program away (§7.1.2), so it is no `Problem`. -/
@@ -808,7 +808,7 @@ the request and its preconditions on demand from the host snapshot. -/
 structure Externals where
   text : NameId → String
   engineBase : NameId → Option (Option NameId)
-  methodCall : NameId → NameId → List Ty → Ty → Bool → Except String MethodCall
+  methodCall : Lean.Name → List Ty → Ty → Except String (Option MethodCall)
   libraryType : DeclId → Option String
   /-- Includes the enums of the prelude, which have no script class. -/
   plainEnum : EnumRef → Bool

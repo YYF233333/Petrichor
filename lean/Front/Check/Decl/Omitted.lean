@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Decl.Interface
+public import Front.Check.Decl.Annotation
 
 public section
 
@@ -130,6 +131,9 @@ def given_3_2_2 (d : DeclId) (e : Decl) (p : Part) : J σ (Option View) := do
 result is `void` if nothing gives it, and everything else needs a type. `at_` is where a parameter
 stands. -/
 def omitted_3_2_2 (d : DeclId) (e : Decl) (p : Part) (at_ : Option Syntax.Loc) : J σ View := do
+  if p matches .parent | .owner then
+    let n ← .fact (.name (if p == .parent then "parent" else "owner"))
+    if let some i := e.annotations.idxOf? n then misused d n i .args
   match ← given_3_2_2 d e p, p with
   | some t, _ => return t
   | none, .result => return .void

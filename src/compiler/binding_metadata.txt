@@ -29,6 +29,19 @@
 #                     FileAccess reads at 6b1d992: core/io/file_access.h:146,280-281
 #                     and core/io/file_access.cpp:242-243,901-931,1023-1024.
 
+#   setter-param      Value range of a hidden setter on the declaring class.
+#                     Godot 6b1d992 omits it (core/extension/extension_api_dump.cpp:1096).
+# For enums without a fixed underlying type the static_cast in ptrcall
+# (6b1d992 core/variant/method_ptrcall.h:52-54,244) requires the range of
+# the smallest bit field holding all enumerators, including unnamed values
+# (C++ [dcl.enum], [expr.static.cast]). See scene/gui/control.h:150-155
+# and modules/visual_shader/visual_shader.h:256-267 at 6b1d992.
+setter-param Control._set_anchors_layout_preset int32 scene/gui/control.cpp:1101
+setter-param Control._set_layout_mode uint2 scene/gui/control.cpp:1038
+setter-param OptionButton._select_int int32 scene/gui/option_button.cpp:472
+setter-param VisualShaderNodeParameterRef._set_parameter_type int32 modules/visual_shader/visual_shader.cpp:3308
+setter-param VisualShaderNodeReroute._set_port_type uint4 modules/visual_shader/vs_nodes/visual_shader_nodes.cpp:8506
+
 # The audit of null (spec §10.2), by use in real code
 # (petrichor-corpus: surveys/corpus-counts/results/engine_objects.txt).
 returns-non-null Node.get_tree scene/main/node.h:558-561

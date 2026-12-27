@@ -1,0 +1,9 @@
+extends Node
+
+func _ready() -> void:
+	var anchor := Control.new()
+	add_child(anchor)
+	anchor.global_position = Vector2(-1280, -720)
+	print(anchor.global_position)
+	anchor.position.x += 2
+	print(anchor.position)

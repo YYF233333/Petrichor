@@ -1,0 +1,10 @@
+@owner(CanvasItem)
+@parent(Node2D)
+extends Node
+
+func _ready() -> void:
+	owner.modulate = Color(1.0, 0.5, 0.5)
+	print(get_parent().modulate.g)
+	set_owner(null)
+	print(get_owner() == null)
+	print(owner.modulate)

@@ -28,7 +28,7 @@ def named (c : Cx) (n : UInt32) (t : View) (x : NameId) : Judge St Setting := do
     return ⟨slot, ← Read.typeAt d .value args⟩
   | .host (.cls _) _ (.prop _ none ..) => .refuse (.notWritable .readonly) at_
   | .host (.cls (.engine k)) name (.prop t (some u) get set i) =>
-    return ⟨.prop (← Engine.propertyInfo k name t (some u) get set i), u⟩
+    return ⟨.prop (Engine.propertyInfo k name t (some u) get set i), u⟩
   -- Of a script in another language (§7.3.1).
   | .host (.cls _) _ (.prop ..) => Check.unwritten "engine" (c.at_ n)
   | _ => .refuse (.notWritable .const) at_

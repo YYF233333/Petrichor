@@ -2,6 +2,7 @@ module
 
 public import Front.Check.Program.Contract
 public import Front.Check.Conv
+public import Front.Check.Engine
 public import Front.DeclNames
 
 public section
@@ -30,7 +31,7 @@ def askedOf (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Reason 
 /-- The property `n` that the engine has on the objects of the class `c`. -/
 def engineProperty? (v : DeclView) (c : DeclId) (n : NameId) : Option HostProp :=
   match v.fact (.hostMember (.cls (.engine (nativeBase v.hier (.script c)))) n) with
-  | some (some (.engine owner), .prop t w get set i) => some (.of v.text owner n t w get set i)
+  | some (some (.engine owner), .prop t w get set i) => some (Check.Engine.propertyInfo owner n t w get set i)
   | _ => none
 
 /-- What the objects of `c` have for `a`. None if there is nothing: then `c` is `@abstract`. -/

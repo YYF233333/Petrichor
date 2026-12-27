@@ -52,7 +52,7 @@ def needsDivisor (op : String) : Bool := op == "div" || op == "mod"
 
 def isObject (t : Ty) : Bool := t matches .cls .. | .iface .. | .packedScene _
 
-def call (c m : NameId) : Lean.Name := .num (.num `engine.call c.toNat) m.toNat
+def call (c m : NameId) (way : Lean.Name := `engine.call) : Lean.Name := .num (.num way c.toNat) m.toNat
 
 end Host
 end Builtin

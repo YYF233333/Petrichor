@@ -1,0 +1,6 @@
+extends Node
+
+func _ready() -> void:
+	var button := OptionButton.new()
+	add_child(button)
+	button.selected = 4294967297

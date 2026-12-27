@@ -9,6 +9,7 @@ config/features=PackedStringArray("4.8")
 [autoload]
 
 Audio="*res://audio.pet"
+Legacy="*res://kept/old.gd"
 
 [editor_plugins]
 

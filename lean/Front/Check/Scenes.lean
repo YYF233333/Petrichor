@@ -87,12 +87,6 @@ def load (wanted : Option Ty) : Entry :=
 
 namespace Host
 
-/-! ## Properties by name
-
-An extension cannot reach the accessors that begin with `_`, as the one that sets the `position`
-of a `Control`: the engine leaves them out of its API. Such a property is read and written by its
-name, which goes to the same accessor. -/
-
 /-- The same of a bare `PackedScene`, whose method `f` is. -/
 def instantiatedAny (f : HostFunc) : Option Entry :=
   (asDeclared Front.Word.PackedScene Front.Word.instantiate f).map (·.andThen f.result.ty nodeTy fun _ x => arrived f.result.ty nodeTy x)

@@ -3,6 +3,7 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/admit.h"
 #include "adapter/editor/engine_classes.h"
+#include "adapter/editor/foreign_members.h"
 #include "adapter/editor/scene_reader.h"
 #include "adapter/editor/script_header.h"
 #include "adapter/load.h"
@@ -345,10 +346,11 @@ CodeEdit *shown(const String &p_path) {
 	return current ? Object::cast_to<CodeEdit>(current->get_base_editor()) : nullptr;
 }
 
-// Whether it ended for the lack of models that the engine can give (`EditorProject::supply`).
-bool asks_for_scenes(const front::Ended &p_ended) {
+bool can_supply(const front::Ended &p_ended) {
 	const front::Needs *needs = std::get_if<front::Needs>(&p_ended);
-	return needs && std::all_of(needs->inputs.begin(), needs->inputs.end(), [](const snapshot::InputRequest &p_request) { return std::holds_alternative<snapshot::SceneModelRequest>(p_request); });
+	return needs && std::all_of(needs->inputs.begin(), needs->inputs.end(), [](const snapshot::InputRequest &p_request) {
+		return std::holds_alternative<snapshot::SceneModelRequest>(p_request) || std::holds_alternative<snapshot::ForeignMembersRequest>(p_request);
+	});
 }
 
 // Empty for a check that has its reports.
@@ -520,6 +522,10 @@ bool EditorProject::supply(const front::Needs &p_needs, bool p_wait) {
 	ResourceLoader &loader = *ResourceLoader::get_singleton();
 	bool all = true;
 	for (const snapshot::InputRequest &request : p_needs.inputs) {
+		if (const auto *foreign = std::get_if<snapshot::ForeignMembersRequest>(&request)) {
+			project_.inputs().put_foreign_members(unread_members(*foreign));
+			continue;
+		}
 		const snapshot::SceneModelRequest *scene = std::get_if<snapshot::SceneModelRequest>(&request);
 		if (!scene || project_.inputs().scene_model(scene->path, scene->embedded, scene->content)) {
 			continue;
@@ -570,7 +576,7 @@ Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 		return open.check.ticket.wait_for(std::max(std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()), std::chrono::milliseconds(0)));
 	};
 	const front::Ended *ended = wait();
-	while (ended && asks_for_scenes(*ended)) {
+	while (ended && can_supply(*ended)) {
 		if (!supply(std::get<front::Needs>(*ended), false)) {
 			ended = nullptr;
 			break;
@@ -785,7 +791,7 @@ BuiltProject EditorProject::build_all(bool p_debug) {
 std::string EditorProject::check_all() {
 	const auto view = editor_view();
 	project::Project::Check check = project_.check(view, std::nullopt, front::Worker::Urgency::Awaited);
-	for (uint64_t inputs = 0; asks_for_scenes(check.ticket.wait());) {
+	for (uint64_t inputs = 0; can_supply(check.ticket.wait());) {
 		supply(std::get<front::Needs>(check.ticket.wait()), true);
 		if (project_.inputs().count() == inputs) {
 			break; // It has all that it asks for, and would ask again.
@@ -900,7 +906,7 @@ void EditorProject::ask_again() {
 	const Open &open = found->second;
 	const bool outdated = files_changed_ || scenes_changed_ || !view_ || open.snapshot != view_;
 	const front::Ended *ended = open.late ? open.check.ticket.poll() : nullptr;
-	if (!outdated && ended && asks_for_scenes(*ended) && !supply(std::get<front::Needs>(*ended), false)) {
+	if (!outdated && ended && can_supply(*ended) && !supply(std::get<front::Needs>(*ended), false)) {
 		return;
 	}
 	if (outdated || ended) {

@@ -9,7 +9,7 @@ public section
 namespace Ops
 
 inductive IntRange where
-  | int8 | int16 | int32 | uint8 | uint16 | uint32 | char32
+  | int8 | int16 | int32 | uint8 | uint16 | uint32 | char32 | uint2 | uint4
   deriving DecidableEq, Repr, Inhabited
 
 end Ops

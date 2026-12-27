@@ -74,7 +74,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
     match e.kind with
     | .cls =>
       only [properties, ((cs.find? m.id).any (hostServes v cs), "an interface with a function that the engine's class has")] ++
-        notes ["abstract"]
+        notes ["abstract", "parent", "owner"]
     | .iface => only [properties]
     | .var =>
       if around == some .iface then notes ["readonly"] else
