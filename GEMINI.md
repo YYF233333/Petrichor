@@ -1,1 +1,1 @@
-Use [AGENTS.md](AGENTS.md) if the host has not already supplied it.
+按[项目指南](AGENTS.md)查阅当前任务的说明。

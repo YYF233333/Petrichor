@@ -1,23 +1,27 @@
-# Documentation
+# 文档与工作指引
 
-- Follow [文档文风](doc-style.md). Start from the decision the reader needs to make. Supply its missing premises where first needed, including facts that could change it. Describe the trigger, mechanism and observable result. Keep original evidence accessible to authorized readers.
-- Work on the assigned branch. The development line holds the Chinese sources. Release snapshots on `main` include generated English editions. Put task-specific rules at their entry points. Leave private history, assumptions about the reader and machine settings out of shared startup files.
-- Write `AGENTS.md`, skills, agent definitions and persistent notes for a fresh session, as positive rules with explicit scope.
-- A change of what the spec means follows [Statements of the spec](statements.md#when-the-spec-changes): it brings a case that tells the old from the new, and says for each changed rule what was worked out anew.
-- List each open question in your report as a pending choice (`docs/principles.md` E4.2) for the lead to collect, rather than adding it to `docs/spec/`.
-- A rewrite of the spec that is meant to keep its rules has no size target. Its acceptance lists each normative statement it removes or moves and where that statement now stands.
-- When moving to a newer engine commit, run `tools/update_engine_facts.py` and re-read the facts it lists.
+先弄清读者要做什么决定。写清触发条件、实际发生的事和可观察的结果。会改变决定的前提，在第一次用到时交代，附上读者可查的原件。文字按[文风指南](doc-style.md)检查。
 
-## What belongs in each document
+## 工作指引
 
-- `docs/getting-started.zh.md` covers setup, the editor, the CLI and the user workflow.
-- `docs/tour.zh.md` teaches the language feature by feature to GDScript users. Compile every script with `pet check`.
-- `docs/for-gdscript-users.zh.md` explains why the language is separate, how GDScript code changes and how to migrate or go back.
-- `docs/status.zh.md` describes what the current release is fit for and lists the releases so far and the planned ones.
-- `docs/how-it-is-built.zh.md` explains who does what, what correctness rests on, who answers for defects and what is not yet verified.
-- `docs/philosophy.md` describes the beliefs and qualities that guide language design.
-- `docs/principles.md` holds the numbered language constraints and conventions, then the engineering rules. Keep numbers stable when editing. Lean checks references to them.
-- `docs/spec/` explains the Lean specification. Start at its `README.md`.
-- `docs/engine-facts.md` holds engine citations.
-- `docs/architecture.md` holds implementation decisions, the constraints they keep, the source tree (§2.5) and the roadmap (§5), without progress notes.
-- `BACKLOG.md` holds unfinished work.
+按[逆模因隔离原则](coordination.md#管理原则)安排材料。公共入口指向任务，各角色的说明随任务交付。只在某种输入下需要的经验，让能识别该输入的工具在当场给出[差异和出处](grey.md)。
+
+用两个职责不同的实际任务检查接手人看到的内容。各自凭收到的材料就能说清下一步、职责边界和交付条件。
+
+## 面向用户
+
+开发分支维护中文原稿。[用户文档与发行说明](user-text.md)写清用户会看到的变化。[发行翻译](spec-translation.md)用于生成 `main` 上的英文版本。
+
+- `docs/getting-started.zh.md` 介绍安装、编辑器、命令行和日常操作。
+- `docs/tour.zh.md` 用脚本示例介绍语言。逐一用 `pet check` 编译示例。
+- `docs/for-gdscript-users.zh.md` 说明语言差异、迁入与回退。
+- `docs/status.zh.md` 说明当前适用范围、已有版本和后续计划。
+
+## 规则与实现
+
+变更语言含义时，先按[规范变更流程](statements.md#when-the-spec-changes)单独提交规则和能区分新旧行为的用例。只改写表述时，逐条交代移走或删去的规范性陈述现在由哪里承接。待定选择按 E4.2 在报告中列给主控。
+
+- `docs/philosophy.md` 说明信念和语言愿景。`docs/principles.md` 记录约束和工程规则。保留已有编号，Lean 会检查引用。
+- `docs/spec/` 解释 Lean 规范，从目录中的 `README.md` 进入。
+- `docs/engine-facts.md` 记录引擎依据。更换引擎提交时运行 `tools/update_engine_facts.py`，逐处重读它列出的源码。
+- `docs/how-it-is-built.zh.md` 说明职责、依据和验证边界。`docs/architecture.md` 说明实现决策、约束、源码结构（§2.5）和路线图（§5）。未完工作记在 `BACKLOG.md`。

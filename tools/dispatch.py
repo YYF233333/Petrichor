@@ -149,32 +149,37 @@ def card(name):
 
 
 def briefs(plan, jobs, time):
-    gaps = [card("gaps"), time]
+    goals = [f"- {job['goal']}" for job in jobs.values()]
+    base = next(iter(jobs.values()))["base"]
+    yield "gaps.md", "\n\n".join([card("gaps"), f"基线 {base}", "\n".join(goals), time])
+
     for name, job in jobs.items():
-        facts = [f"## {name} · {job['goal']}", f"基线 {job['base']}", "原件 " + "、".join(job["inputs"]), "交付观察 " + job["done"]]
-        gaps.extend(facts)
         yield f"{name}/job.json", json.dumps(job, indent=2, ensure_ascii=False)
         for role in ("writer", "reviewer"):
             actor = job[role]
-            lead = "集成主责" if job["integration"] else "主写"
-            parts = [f"# {actor} · {lead if role == 'writer' else '复核'}", *facts, time,
-                     f"工作树 {job['worktree']}  分支 {job['branch']}  独占槽 {job['slot']}",
-                     lead + " " + job["writer"] + "，复核 " + job["reviewer"] + "。仅 Codex 执行构建、实跑和本地提交。禁止推送、合入目标分支或另行派工。",
-                     "本组可改 " + ("、".join(job["write"]) or "无。由执行者仅在本组分支合入主控点名的提交，冲突交原组。")]
-            if job["new"]:
-                parts.append("基线中没有，请确认新建路径 " + "、".join(job["new"]))
-            if job["checks"]:
-                parts.append("约定 check_all 步骤 " + "、".join(job["checks"]))
+            parts = [f"# {actor} · {name}", job["goal"], f"基线 {base}",
+                     f"工作树 {job['worktree']}，分支 {job['branch']}", "原件见 " + "、".join(job["inputs"]),
+                     "**验收要求**  " + job["done"], time]
             if job["integration"]:
                 parts.append(card("integration"))
+            else:
+                scope = "可修改的路径" if role == "writer" else "复核范围"
+                parts.append(f"**{scope}**  " + "、".join(job["write"]))
+                if role == "writer" and job["new"]:
+                    parts.append("请确认新建路径 " + "、".join(job["new"]))
             if role == "reviewer" or job["write"]:
                 parts.append(card(role))
             if role == "writer" and "design" in plan["tasks"][name]:
-                parts.append("已定实现边界 " + field(plan["tasks"][name], "design"))
+                parts.append("**实现约定**  " + field(plan["tasks"][name], "design"))
             if actor == "Codex":
-                parts.append(card("operator"))
+                parts.extend([card("operator"), "本组独占构建槽 " + job["slot"] + "。交付到本组本地分支。"])
+                if job["integration"]:
+                    parts.append("在本组分支合入主控指定的提交，冲突交回原组。")
+                if job["checks"]:
+                    parts.append("在同一次 check_all 运行中核对 " + "、".join(job["checks"]) + "。")
+            else:
+                parts.append("构建、实跑和本地提交由搭档负责。")
             yield f"{name}/{role}.md", "\n\n".join(parts)
-    yield "gaps.md", "\n\n".join(gaps)
 
 
 def snapshot(root, ref):
@@ -251,10 +256,10 @@ def main():
             for path, text in output.items():
                 (folder / path).parent.mkdir(exist_ok=True)
                 (folder / path).write_text(text + "\n", encoding="utf-8", newline="\n")
-        print(f"seed {seed}", "preview" if args.check else folder, time)
+        print(f"抽签种子 {seed}", "预演" if args.check else folder, time)
         for name, job in jobs.items():
-            action = "integrates" if job["integration"] else "writes"
-            print(f"{name}: {job['writer']} {action}, {job['reviewer']} reviews, slot {job['slot']}", *job["new"])
+            action = "负责集成" if job["integration"] else "主写"
+            print(f"{name}　{job['writer']} {action}，{job['reviewer']} 复核，构建槽 {job['slot']}", *job["new"])
     except (KeyError, TypeError, ValueError, OSError) as error:
         hint = "\ngrey/GREY-0007/README.md" if args.action == "close" else ""
         sys.exit(f"{args.action}: {error}{hint}")

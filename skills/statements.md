@@ -4,18 +4,6 @@ A Lean statement defines a rule of the language, such as a relation on types, wh
 
 What the rules themselves rest on, such as principles, choices and answers of Godot, stands clause by clause in [lean/Basis](../lean/Basis/README.md).
 
-## Four readings
-
-A misreading that one reading makes can show where another reads differently. That needs an input that both were tried on, so four readings lower the risk and do not exclude it: two that share a wrong relation, and two that never met the input, let it through. Each reading has an author of its own.
-
-| Reading | Reads | Does not read |
-|---|---|---|
-| the checker, `lean/Front/Check` | everything | |
-| the statement | `docs/spec`, `docs/engine-facts.md`, the relations in `lean/Types`, Core-E's syntax and semantics | the checker, its commit messages, reports on its defects |
-| the cases, `tests/cases` | `docs/spec` | what the checker or the statement gives |
-| the review, by a model of another maker | the statement and `docs/spec` | the authors' reasons |
-
-- Give the author of a statement a checkout without `lean/Front/Check` (`git sparse-checkout`). Tell them that defects of the checker are known and will be used to test the statement, and not which ones.
 - A statement that runs gives the results of the cases first. Only then may it judge the checker.
 - Where the spec says that Godot does the same, a GDScript twin that runs in Godot is one more reading.
 - Where two readings differ, take it that the spec allows both until its text shows otherwise. Settle it in the spec. Do not adjust one side until both agree.

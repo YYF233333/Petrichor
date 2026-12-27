@@ -75,20 +75,33 @@ class Dispatch(unittest.TestCase):
             self.assertFalse(self.out.exists())
 
     def test_routing_and_isolation(self):
+        self.one["checks"] = ["project-load"]
+        self.two["checks"] = ["cold"]
         self.prepare("--check")
         self.assertFalse(self.out.exists())
         self.prepare()
-        for role in ("writer", "reviewer"):
-            text = (self.out / "one" / f"{role}.md").read_text(encoding="utf-8")
-            self.assertIn("one observation", text)
-            self.assertEqual("writer private" in text, role == "writer")
-            self.assertNotIn("two goal", text)
-            self.assertEqual(dispatch.card("operator") in text, "Codex" in text.splitlines()[0])
         gaps = (self.out / "gaps.md").read_text(encoding="utf-8")
-        self.assertIn("two goal", gaps)
+        self.assertIn(self.base, gaps)
         self.assertNotIn("writer private", gaps)
-        self.assertNotIn("linux-1", gaps)
-        self.assertEqual({dispatch.read(self.out / name / "job.json")["writer"] for name in ("one", "two")}, {"Codex", "Claude Code"})
+        self.assertNotIn(self.one["inputs"][0], gaps)
+        writers = set()
+        for name, task in self.data["tasks"].items():
+            lane = self.out / name
+            job = dispatch.read(lane / "job.json")
+            writers.add(job["writer"])
+            self.assertIn(task["goal"], gaps)
+            for value in (task["done"], task["worktree"], task["slot"], task["checks"][0]):
+                self.assertNotIn(value, gaps)
+            for role in ("writer", "reviewer"):
+                text = (lane / f"{role}.md").read_text(encoding="utf-8")
+                self.assertIn(task["done"], text)
+                self.assertIn(task["inputs"][0], text)
+                self.assertIn(dispatch.card(role), text)
+                self.assertEqual("writer private" in text, name == "one" and role == "writer")
+                self.assertNotIn("two goal" if name == "one" else "one goal", text)
+                for value in (dispatch.card("operator"), task["slot"], task["checks"][0]):
+                    self.assertEqual(value in text, job[role] == "Codex")
+        self.assertEqual(writers, {"Codex", "Claude Code"})
 
     def test_parallel_conflicts_and_unavailable_input(self):
         for key, value, problem in [
