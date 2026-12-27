@@ -1,10 +1,12 @@
 #include "compiler/front/worker.h"
 
+#include "admit/front.h"
 #include "compiler/base/stack.h"
 
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace petrichor::compiler::front {
@@ -62,8 +64,6 @@ struct Worker::State {
 		Stopped,
 	};
 
-	Store store;
-	Solver solver;
 	base::StackThread thread;
 	std::once_flag shutdown;
 	std::mutex mutex;
@@ -73,9 +73,6 @@ struct Worker::State {
 	std::deque<Entry> background;
 	Ticket::State *running = nullptr;
 	bool can_yield = false;
-
-	explicit State(PetrichorFront p_front) :
-			solver(p_front, store) {}
 
 	void run() {
 		for (;;) {
@@ -99,8 +96,7 @@ struct Worker::State {
 				running->active = true;
 			}
 
-			Bench bench{ solver, store, entry.ticket->stop };
-			Ended result = entry.job(bench);
+			Ended result = entry.job(entry.ticket->stop);
 
 			std::lock_guard<std::mutex> lock(mutex);
 			Ticket::State &ticket = *entry.ticket;
@@ -120,8 +116,8 @@ struct Worker::State {
 	}
 };
 
-Worker::Worker(PetrichorFront p_front) :
-		state_(std::make_unique<State>(p_front)) {}
+Worker::Worker() :
+		state_(std::make_unique<State>()) {}
 
 Worker::~Worker() {
 	stop();

@@ -46,9 +46,7 @@ def programs (p : Analysis) (ready : List Check.Program.Checked) : List (Except 
 
 /-! ## What the user reads -/
 
-/-- A file can have both kinds, so each problem says which it is. -/
-def Problem.shown (path : String) (p : Problem) : String :=
-  placed path p.at_ s!"{if p.unsupported then "[unsupported] " else ""}{p.text}"
+def Problem.shown (path : String) (p : Problem) : String := placed path p.at_ p.said
 
 /-- A file with an error in its source is `invalid`, whatever else in it is not supported. -/
 def built (path : String) (file : Except (List Problem) Emitted × List Notice) : Built :=

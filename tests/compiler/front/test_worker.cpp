@@ -32,14 +32,14 @@ public:
 	}
 };
 
-Done finish(Bench &) {
+Done finish(const StopFlag &) {
 	return {};
 }
 
 // A failed thread start must be visible before waiting for a job to signal.
 bool started(Worker &r_worker) {
 	bool stack = false;
-	const Ticket ticket = r_worker.post([&](Bench &) {
+	const Ticket ticket = r_worker.post([&](const StopFlag &) {
 		stack = petrichor::admit::has_front_stack();
 		return Done{};
 	},
@@ -57,7 +57,9 @@ bool started(Worker &r_worker) {
 } // namespace
 
 TEST_CASE("worker: an awaited stream preempts a thousand items and keeps completed answers") {
-	Worker worker(test_front);
+	Store store;
+	Solver solver(test_front, store);
+	Worker worker;
 	if (!started(worker)) {
 		return;
 	}
@@ -79,12 +81,12 @@ TEST_CASE("worker: an awaited stream preempts a thousand items and keeps complet
 	};
 	uint64_t further = 0;
 	unsigned runs = 0;
-	Ticket background = worker.post([&](Bench &bench) {
+	Ticket background = worker.post([&](const StopFlag &stop) {
 		runs++;
-		bench.solver.set_state(project, project);
-		Ended end = bench.solver.items(order, bench.stop);
+		solver.set_state(project, project);
+		Ended end = solver.items(order, stop);
 		if (std::holds_alternative<GaveWay>(end)) {
-			further = bench.solver.counts().questions - (500 * 4 + 1);
+			further = solver.counts().questions - (500 * 4 + 1);
 		}
 		return end;
 	},
@@ -95,9 +97,9 @@ TEST_CASE("worker: an awaited stream preempts a thousand items and keeps complet
 	Signal leave[32];
 	bool kept = false;
 	for (int i = 0; i < 32; i++) {
-		Ticket next = worker.post([&, i](Bench &bench) {
+		Ticket next = worker.post([&, i](const StopFlag &) {
 			if (i == 0) {
-				kept = bench.store.find(node(499)) && !bench.store.find(node(500));
+				kept = store.find(node(499)) && !store.find(node(500));
 			}
 			entered[i].send();
 			leave[i].wait();
@@ -132,15 +134,15 @@ TEST_CASE("worker: jobs may post and tickets support several waiters past destru
 	Signal entered;
 	Signal release;
 	{
-		Worker worker(test_front);
+		Worker worker;
 		if (!started(worker)) {
 			return;
 		}
 		std::vector<int> order;
-		Ticket parent = worker.post([&](Bench &) {
+		Ticket parent = worker.post([&](const StopFlag &) {
 			entered.send();
 			release.wait();
-			child = worker.post([&](Bench &) {
+			child = worker.post([&](const StopFlag &) {
 				order.push_back(2);
 				return Done{};
 			},
@@ -149,7 +151,7 @@ TEST_CASE("worker: jobs may post and tickets support several waiters past destru
 		},
 				Urgency::Awaited);
 		entered.wait();
-		worker.post([&](Bench &) {
+		worker.post([&](const StopFlag &) {
 			order.push_back(1);
 			return Done{};
 		},
@@ -174,12 +176,12 @@ TEST_CASE("worker: jobs may post and tickets support several waiters past destru
 }
 
 TEST_CASE("worker: whoever waits for a time has the job later all the same") {
-	Worker worker(test_front);
+	Worker worker;
 	if (!started(worker)) {
 		return;
 	}
 	Signal leave;
-	const Ticket ticket = worker.post([&](Bench &) {
+	const Ticket ticket = worker.post([&](const StopFlag &) {
 		leave.wait();
 		return Done{};
 	},
@@ -191,16 +193,16 @@ TEST_CASE("worker: whoever waits for a time has the job later all the same") {
 }
 
 TEST_CASE("worker: drop cannot be overwritten by giving way") {
-	Worker worker(test_front);
+	Worker worker;
 	if (!started(worker)) {
 		return;
 	}
 	Signal entered;
 	Signal leave;
-	Ticket active = worker.post([&](Bench &bench) -> Ended {
+	Ticket active = worker.post([&](const StopFlag &stop) -> Ended {
 		entered.send();
 		leave.wait();
-		if (bench.stop == Stop::Drop) {
+		if (stop == Stop::Drop) {
 			return Dropped{};
 		}
 		return Done{};
@@ -219,7 +221,7 @@ TEST_CASE("worker: drop cannot be overwritten by giving way") {
 
 TEST_CASE("worker: stop before posting, while idle and after stopping") {
 	for (bool start : { false, true }) {
-		Worker worker(test_front);
+		Worker worker;
 		if (start && !started(worker)) {
 			continue;
 		}
@@ -233,7 +235,9 @@ TEST_CASE("worker: stop before posting, while idle and after stopping") {
 
 TEST_CASE("worker: stop and destruction with running, queued and yielded work") {
 	for (bool destroy : { false, true }) {
-		auto worker = std::make_unique<Worker>(test_front);
+		Store store;
+		Solver solver(test_front, store);
+		auto worker = std::make_unique<Worker>();
 		if (!started(*worker)) {
 			return;
 		}
@@ -241,10 +245,10 @@ TEST_CASE("worker: stop and destruction with running, queued and yielded work") 
 		Signal yield;
 		Signal asking;
 		Signal leave;
-		Ticket background = worker->post([&](Bench &bench) -> Ended {
+		Ticket background = worker->post([&](const StopFlag &stop) -> Ended {
 			began.send();
 			yield.wait();
-			if (bench.stop == Stop::GiveWay) {
+			if (stop == Stop::GiveWay) {
 				return GaveWay{};
 			}
 			return Done{};
@@ -261,10 +265,10 @@ TEST_CASE("worker: stop and destruction with running, queued and yielded work") 
 			leave.wait();
 		};
 		bool kept = false;
-		Ticket running = worker->post([&](Bench &bench) {
-			bench.solver.set_state(project, project);
-			Ended end = bench.solver.items({ node(0), node(1) }, bench.stop);
-			kept = bench.store.find(node(0)) && !bench.store.find(node(1));
+		Ticket running = worker->post([&](const StopFlag &stop) {
+			solver.set_state(project, project);
+			Ended end = solver.items({ node(0), node(1) }, stop);
+			kept = store.find(node(0)) && !store.find(node(1));
 			return end;
 		},
 				Urgency::Awaited);

@@ -4,14 +4,16 @@
 #include "adapter/build.h"
 #include "adapter/editor/project_files.h"
 #include "compiler/project/project.h"
+#include "compiler/syntax/parser.h"
 
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <map>
 #include <memory>
-#include <set>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,8 +31,9 @@ bool is_headless();
 // longer than PATIENCE.
 class EditorProject {
 public:
-	// How long the script editor waits for the reports of a script, in milliseconds. After
-	// that it gets those that need no other file, and asks again when the others are there.
+	// How long a validation waits for the reports of a script that nobody sees, in
+	// milliseconds, and it does not wait for those of one in front. Without them it gives what
+	// the text tells by itself, and the script editor asks again when they are there.
 	static constexpr int PATIENCE = 100;
 
 	// Null without the Lean library, of which the first call tells.
@@ -46,9 +49,9 @@ public:
 	// From the text alone, with the parser's errors. It must not count as an answer: reports
 	// that come late would go to a caller that throws them away, and nothing would ask again.
 	godot::Dictionary validate_text(const godot::String &p_path, const godot::String &p_text);
-	// Every report of the project, first of the scripts, then of the settings, scenes and
-	// resources: a line for each, with its path, line and code, what stands at its place, and
-	// the message. It waits for all.
+	// Every report of the project, first of the scripts, then of the scenes and resources, and
+	// last of the settings. A line for each of a script has its path, line and code, what stands
+	// at its place, and the message. The others are as a build has them. It waits for all.
 	std::string check_all();
 	// Compiles every script as it is on the disk now, and checks the scenes against them. Each
 	// script has an artifact or errors, also where the build as a whole fails, so that nobody
@@ -82,13 +85,15 @@ private:
 	// long as nothing changes.
 	std::shared_ptr<const Snapshot> editor_view();
 	void read_open_scenes();
-	// The engine loads binary scenes on its own threads. Foreign members stay
-	// unknown until the editor can identify the compiled version. True once
-	// the check can be made again, always with `p_wait`.
+	// The engine loads binary scenes on its own threads. True once the check can be made
+	// again, always with `p_wait`.
 	bool supply(const compiler::front::Needs &p_needs, bool p_wait);
+	// How the check of what stands in the editor now has ended, which is in `check_`. Null if it
+	// takes longer than `p_patience`. Without that it waits for the end.
+	const compiler::front::Ended *check(std::optional<std::chrono::milliseconds> p_patience);
 	// The named functions with their lines, those of an inner class behind its name, as
 	// GDScript lists them (modules/gdscript/gdscript_editor.cpp:134-144; ed1daf0).
-	godot::PackedStringArray functions_of(const compiler::syntax::ParsedFile &p_file, const compiler::outline::Outline &p_outline);
+	godot::PackedStringArray functions_of(const compiler::syntax::ParsedFile &p_file);
 	// Has the script in front validated when its check has ended late, and when a file, the
 	// settings or the text of another script is not what the check was about. The engine
 	// validates only after an edit and the first time that a script is in front
@@ -99,7 +104,7 @@ private:
 	void ask_again();
 	void forget_text(const std::string &p_path);
 	// A text stays as long as the time and the size of its file do, but `p_anew` has it read
-	// again, except those of the scripts that a build reads itself.
+	// again.
 	void read_disk(bool p_anew = false);
 
 	struct Known {
@@ -107,26 +112,28 @@ private:
 		Text text; // Of a script of any language, and of a scene or resource that is a text.
 		std::vector<std::string> uids; // Those in the text.
 	};
-	// The last check of a script that is open.
+	// A script that is open.
 	struct Open {
 		Text text;
-		std::shared_ptr<const Snapshot> snapshot;
-		compiler::project::Project::Check check;
-		uint64_t inputs = 0; // What the engine had answered when it was asked for.
-		// The script editor shows this text without the answer of `check`. Only a validation
+		// Of the view that was there when the script editor last had it validated.
+		uint64_t revision = 0;
+		// The script editor shows this text without the answer of the check. Only a validation
 		// that has the answer, for a caller that shows it, takes this back (see `ask_again`).
 		bool late = false;
-		// The last reports there were.
-		std::shared_ptr<const compiler::project::Checks> last;
 	};
 
 	compiler::project::Project project_;
+	// The last check, which is of all scripts, and the view that it is about.
+	compiler::project::Project::Analysis check_;
+	std::shared_ptr<const Snapshot> checked_;
+	uint64_t inputs_ = 0; // What the engine had answered when it was asked for.
 	std::shared_ptr<std::atomic<bool>> held_;
 	bool files_changed_ = true;
 	bool scenes_changed_ = true;
 	// Those that differ from their files, by their paths.
 	std::map<std::string, std::shared_ptr<const compiler::scene::SceneModel>> scenes_;
-	std::set<std::string> loading_;
+	// What the engine's threads read, and the version of each file that was asked for.
+	std::map<std::string, compiler::base::Fingerprint> loading_;
 	std::map<std::string, Known> files_;
 	std::vector<std::string> skipped_; // What walk_project() has passed over beside them.
 	std::map<std::string, Open> open_;

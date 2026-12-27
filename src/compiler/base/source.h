@@ -51,22 +51,25 @@ struct FileSpan {
 
 // One version of a file's text, immutable once made and shared by every
 // snapshot, token array and tree made from it. Its fingerprint is of the
-// bytes alone, so equal texts have equal fingerprints whatever their path.
+// text alone, so equal texts have equal fingerprints whatever their path.
 class SourceText {
 public:
-	// Null when `p_text` is longer than MAX_SOURCE_BYTES. Without the byte-order
-	// mark a file may begin with (spec 01 §1.1), as the engine reads it.
-	static std::shared_ptr<const SourceText> make(std::string p_text);
+	// Null when `p_bytes` is longer than MAX_SOURCE_BYTES.
+	static std::shared_ptr<const SourceText> make(std::string p_bytes);
 
-	std::string_view text() const { return text_; }
-	uint32_t size() const { return uint32_t(text_.size()); }
+	// With the byte-order mark that the file may begin with (spec 01 §1.1).
+	const std::string &bytes() const { return bytes_; }
+	// Without that mark, as the engine reads it.
+	std::string_view text() const { return std::string_view(bytes_).substr(begin_); }
+	uint32_t size() const { return uint32_t(text().size()); }
 	const Fingerprint &fingerprint() const { return fingerprint_; }
 	size_t heap_bytes() const;
 
 private:
-	SourceText(std::string p_text, Fingerprint p_fingerprint);
+	explicit SourceText(std::string p_bytes);
 
-	std::string text_;
+	std::string bytes_;
+	uint32_t begin_; // Of the text in there.
 	Fingerprint fingerprint_;
 };
 

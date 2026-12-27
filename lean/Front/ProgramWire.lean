@@ -2,13 +2,14 @@ module
 
 public import Front.Build.Output
 public import Front.Check.Program.Input
+public import Front.OutWire
 public import Front.Scene.Wire
 
 public section
 
 /-
-The bytes of `PETRICHOR_FRONT_BUILD` (src/admit/front.h), in 32-bit words, little-endian. Bytes
-and texts stand behind the count of their bytes, a list behind the count of its items.
+The bytes of `PETRICHOR_FRONT_BUILD` and `PETRICHOR_FRONT_CHECK` (src/admit/front.h), in 32-bit words,
+little-endian. Bytes and texts stand behind the count of their bytes, a list behind the count of its items.
 -/
 
 namespace Front.ProgramWire
@@ -55,12 +56,46 @@ def putGap (g : Gap) (out : ByteArray) : ByteArray := putText g.text (Codec.bool
 def putScene (s : SceneBuilt) (out : ByteArray) : ByteArray :=
   putList putGap s.gaps (putList putTold s.notices (putList putFault s.errors (putText s.path out)))
 
-/-- `scenes` is none where they were not checked, which is not that nothing is wrong: one that was is in the list without
-errors too. -/
-def answer (bs : List Built) (scenes : Option (List SceneBuilt) := none) : ByteArray :=
-  let out := putList putBuilt bs (version.put () .empty)
+/-- None where they were not checked, which is not that nothing is wrong: one that was is in the list without errors too. -/
+def putScenes (scenes : Option (List SceneBuilt)) (out : ByteArray) : ByteArray :=
   match scenes with
   | none => Codec.putWord 0 out
   | some ss => putList putScene ss (Codec.putWord 1 out)
+
+def answer (bs : List Built) (scenes : Option (List SceneBuilt) := none) : ByteArray :=
+  putScenes scenes (putList putBuilt bs (version.put () .empty))
+
+/-! ## The answer of a check -/
+
+def putPosition (at_ : Option Position) (out : ByteArray) : ByteArray :=
+  match at_ with
+  | none => Codec.putWord 0 out
+  | some p => Codec.putWord p.column (Codec.putWord p.line (Codec.putWord 1 out))
+
+/-- Of a script. `excerpt` is the source at the place, or empty. -/
+structure Report where
+  severity : Out.Severity
+  code     : String
+  at_      : Option Position
+  excerpt  : String
+  text     : String
+  deriving BEq
+
+def putReport (r : Report) (out : ByteArray) : ByteArray :=
+  putText r.text (putText r.excerpt (putPosition r.at_ (putText r.code (Wire.severity.put r.severity out))))
+
+/-- What a build says of the source of each script. The first one is the file 1. -/
+def analysis (a : Analysis) : ByteArray :=
+  let reports (file : UInt32) (checked : Except (List Problem) Checked) (notices : List Notice) : List Report :=
+    let excerpt (at_ : Option Span) : String := (at_.bind (a.excerpt file)).getD ""
+    let errors : List Report := match checked with
+      | .ok _ => []
+      | .error problems => problems.map fun p => .mk .error p.code p.at_ (excerpt p.span) p.said
+    let told : List Report := notices.map fun n => .mk (if n.hint then .hint else .warning) n.code n.at_ (excerpt n.span) n.text
+    errors.eraseDups ++ told
+  let putFile (file : (String × Except (List Problem) Checked × List Notice) × Nat) (out : ByteArray) : ByteArray :=
+    let ((path, checked, notices), i) := file
+    putList putReport (reports (i + 1).toUInt32 checked notices) (putText path out)
+  putScenes a.scenes (putList putFile a.files.zipIdx (version.put () .empty))
 
 end Front.ProgramWire

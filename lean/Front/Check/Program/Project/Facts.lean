@@ -26,8 +26,9 @@ open Types Syntax SyntaxKinds
 /-- What could be read of a source. -/
 inductive Text where
   | read (words : Array Grammar.Word) (nodes : Array Raw)
-  /-- It is no source of the language. Nobody knows what it was meant to declare, its `class_name` included. -/
-  | refused (why : Grammar.Refusal)
+  /-- It is no source of the language. Nobody knows what it was meant to declare, but for the name of its class, or that it has
+  none, if `headed` (`classIn`). -/
+  | refused (why : Grammar.Refusal) (headed : Bool)
   /-- A mistake of the compiler: the source is one of the language, and its tree is none that the checks take. So its
   `class_name` is known, and only what stands in its class is not. -/
   | odd
@@ -56,12 +57,47 @@ def unread (id : UInt32) (decl : Decl := { kind := .cls, parent := none, name :=
   bodies := []
   related := []
 
+/-- The first bracket in front of `place` that nothing in the file closes. None where a closing bracket has another shape than the
+last one open: then nobody knows which of them is wrong. -/
+def unclosed (words : List Grammar.Word) (place : Nat) : Option Grammar.Word := do
+  let pairs : List (Grammar.Token × Grammar.Token) := [(.sign ")", .sign "("), (.sign "]", .sign "["), (.sign "}", .sign "{")]
+  let left ← words.foldlM (init := ([] : List Grammar.Word)) fun left word =>
+    match pairs.lookup word.token, left with
+    | some first, last :: rest => if last.token == first then some rest else none
+    | some _, [] => none
+    | none, _ => some (if pairs.any (·.2 == word.token) then word :: left else left)
+  left.getLast?.filter (·.place < place)
+
+/-- What is known of the class of a source that is none, whose words are `found`. None if it can have a `class_name` that nobody can
+read. The grammar itself reads the one that is there, in the file as far as the end of that line. -/
+def classIn (number : String → NameId) (id : UInt32) (bytes : ByteArray) (found : Grammar.Words) : Option Decl := do
+  let decl : Decl ← match found.words.dropWhile (·.token != .word "class_name") with
+    | [] => some { kind := .cls, parent := none, name := none }
+    | clause :: behind => do
+      guard (behind.all (·.token != .word "class_name"))
+      let stop := ((behind.takeWhile (·.start.isNone)).getLast?.getD clause).stop
+      let head ← (Grammar.readNamed number (bytes.extract 0 stop)).toOption
+      some (declOf (fun _ => []) { id := ⟨id, 0⟩, owner := none, node := head.root.raw.alone })
+  -- Where the words end at a mistake, another one can stand behind it.
+  guard (decl.name.isSome || found.refusal.isNone)
+  return decl
+
 def scriptOf (number : String → NameId) (id : UInt32) (source : Source) : Script :=
-  let lines := (source.bytes.data.foldl (init := (#[0], 1)) fun (lines, next) b =>
+  -- No column is that of the byte-order mark (§1.1.1).
+  let first := if source.bytes.data.extract 0 3 == #[0xEF, 0xBB, 0xBF] then 3 else 0
+  let lines := (source.bytes.data.foldl (init := (#[first], 1)) fun (lines, next) b =>
     (if b == 10 then lines.push next else lines, next + 1)).1
   let of (text : Text) (made : List Made) : Script := { id, path := source.path, bytes := source.bytes, lines, text, made }
   match Grammar.readNamed number source.bytes with
-  | .error why => of (.refused why) [unread id]
+  | .error why =>
+    let found := Grammar.wordsOf source.bytes
+    -- The grammar refuses the first word that cannot stand there, which can be lines behind the bracket.
+    let why : Grammar.Refusal := match found.refusal, unclosed found.words why.place with
+      | none, some { token := .sign sign, place, .. } => { place, clause := "1.4", what := s!"`{sign}` is never closed" }
+      | _, _ => why
+    match classIn number id source.bytes found with
+    | some decl => of (.refused why true) [unread id decl]
+    | none => of (.refused why false) [unread id]
   | .ok found =>
     let root := found.root.raw.alone
     let nodes := root.nodes.toArray
@@ -146,7 +182,7 @@ def scriptsOf (host : DeclView) (snapshot : Snapshot) : Scripts :=
       | none => named
     globals := globals.foldr (init := {}) fun (n, d) globals => under globals n d
     counts := { classes := count (· == .cls), datas := count fun k => k == .struct_ || k == .enum_ }
-    headless := (byPath.find? (·.text matches .refused _)).map (·.id)
+    headless := (byPath.find? (·.text matches .refused _ false)).map (·.id)
     scenes := snapshot.world.map <| .of host Check.Engine.absolute <| (all.drop 1).map fun s => { path := s.path, texts := s.strings } }
 
 namespace Scripts
@@ -222,6 +258,13 @@ def positionOf (script : Script) (place : Nat) : Position :=
   let line := lastUpTo script.lines place (script.lines.size.log2 + 1) 0 script.lines.size
   let before := (script.bytes.extract ((script.lines[line]?).getD 0) place).data
   { line := line.toUInt32 + 1, column := (before.countP (· &&& 0xC0 != 0x80)).toUInt32 + 1 }
+
+def excerpt (file : UInt32) (at_ : Span) : Option String := do
+  let script ← s.files.get? file
+  let .read words _ := script.text | none
+  let first ← words[at_.first.toNat]?
+  let last ← words[at_.stop.toNat - 1]?
+  String.fromUTF8? (script.bytes.extract first.place last.stop)
 
 /-- `base` is the number of the node from which the ids of the piece count. -/
 def positionIn (script : Script) (spot : CoreK.Spot) (base : UInt32) : Option Position :=

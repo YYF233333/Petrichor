@@ -735,10 +735,15 @@ structure Span where
 structure Problem where
   /-- The compiler does not support it yet, so it says nothing against the source. -/
   unsupported : Bool
+  /-- `Issue.code`, where the problem comes from one. -/
+  code : String := ""
   at_  : Option Position
   text : String
   /-- Where the problem may have hidden warnings. None if the whole file is in doubt. -/
   span : Option Span := none
+
+/-- As the user reads it, without its place. A file can have both kinds, so each problem says which it is. -/
+def Problem.said (p : Problem) : String := if p.unsupported then s!"[unsupported] {p.text}" else p.text
 
 /-- A warning or a hint, as the user reads it. It takes no program away (§7.1.2), so it is no `Problem`. -/
 structure Notice where
@@ -747,6 +752,7 @@ structure Notice where
   code : String
   at_  : Option Position
   text : String
+  span : Option Span
 
 /-- What the program of a file is written from. `bodies` has each body of `cls` and `inner` once. -/
 structure Checked where
@@ -818,6 +824,8 @@ structure Analysis where
   externals : Externals
   debug : Bool
   position : Out.Place → Option Position
+  /-- The source of these words of a file, whose number is that of the snapshot. -/
+  excerpt : (file : UInt32) → Span → Option String
   files : List (String × Except (List Problem) Checked × List Notice)
   scenes : Option (List SceneBuilt)
 

@@ -58,6 +58,7 @@ def call (job : UInt8) (input : ByteArray) : Option (ByteArray × ByteArray) :=
   | 6 => (ProgramWire.snapshot.decode input).map fun s =>
     let p := Check.Program.check v s
     (ProgramWire.answer (Build.assemble p) p.scenes, .empty)
+  | 7 => (ProgramWire.snapshot.decode input).map fun s => (ProgramWire.analysis (Check.Program.check v s), .empty)
   | _ => none
 
 end DeclView
