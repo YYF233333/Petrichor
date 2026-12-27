@@ -1087,7 +1087,13 @@ void Runtime::finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outco
 	collect(p_owner.id(), p_entry.info().outputs, r_outcome);
 }
 
-TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, const Slot *p_args) {
+bool Runtime::foreign_root(uint64_t p_root) const {
+	return std::any_of(tasks.begin(), tasks.end(), [&](const auto &t) {
+		return t->root == p_root && t->thread != std::this_thread::get_id();
+	});
+}
+
+TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, const Slot *p_args, const char *&r_error) {
 	const exec::TypeRecord &layout = *p_site.entry.info().params.front();
 	const TaskRef task(new TaskRecord(Ctx::read(layout, p_args)));
 	task->outputs = p_site.entry.info().outputs;
@@ -1100,7 +1106,15 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		if (p_site.method && !PetInstance::live(task->receiver)) {
+			r_error = "BindingTerminated";
 			return nullptr;
+		}
+		if (const uint64_t root = current_ctx().delivery_root) {
+			if (foreign_root(root)) {
+				r_error = "ForeignThread";
+				return nullptr;
+			}
+			task->root = root;
 		}
 		if (p_site.conversion) {
 			task->conversion = p_site.conversion;
@@ -1120,8 +1134,8 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 
 uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
 	const StartSite &site = *static_cast<const StartSite *>(p_context);
-	const bool deep = p_thread.depth >= MAX_DEPTH;
-	TaskRecord *task = deep ? nullptr : get().start(site, p_thread, p_args);
+	const char *error = "CallDepth";
+	TaskRecord *task = p_thread.depth >= MAX_DEPTH ? nullptr : get().start(site, p_thread, p_args, error);
 	if (!task) {
 		if (site.conversion) {
 			library::Owned::release(*site.conversion, const_cast<Slot *>(p_args + site.width));
@@ -1134,7 +1148,7 @@ uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot
 				(*it)->drop(**it, const_cast<Slot *>(p_args + offset));
 			}
 		}
-		r_payload[0] = make_fault(deep ? "CallDepth" : "BindingTerminated");
+		r_payload[0] = make_fault(error);
 		return 1;
 	}
 	r_payload[0] = Slot(uintptr_t(task));
@@ -1159,9 +1173,7 @@ uint32_t Runtime::task_detach(exec::Thread &, void *p_context, const Slot *p_arg
 		fault = "TaskNotOwner";
 	} else if (!PetInstance::live(root)) {
 		fault = "BindingTerminated";
-	} else if (std::any_of(runtime.tasks.begin(), runtime.tasks.end(), [&](const auto &t) {
-				   return t->root == root && t->stage != TaskRecord::DONE && t->thread != task->thread;
-			   })) {
+	} else if (runtime.foreign_root(root)) {
 		fault = "ForeignThread";
 	}
 	if (fault) {
@@ -1392,11 +1404,11 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	return result;
 }
 
-void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input) {
+void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input, bool p_async) {
 	const Callback *host = std::get_if<Callback>(&p_input);
 	const exec::BindingRef *receiver = exec::receiver_of(p_function);
 	const auto live = [receiver] { return !receiver || PetInstance::live(receiver->binding); };
-	if (!live()) {
+	if (!live() || (p_async && !receiver)) {
 		if (host && host->result) {
 			host->error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
 		}
@@ -1408,7 +1420,10 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std:
 	exec::Thread &thread = exec::this_thread();
 	const Lending lending(thread, host && receiver ? receiver->object_id : 0);
 	drain();
-	const Ctx ctx = Ctx::sync(next_scope++);
+	Ctx ctx = Ctx::sync(next_scope++);
+	if (p_async) {
+		ctx.delivery_root = receiver->binding;
+	}
 	const size_t count = p_signature.args.size() - 1;
 	const Taken inputs{ count, count, &info, 0, nullptr, &p_signature };
 	std::vector<Slot> slots;

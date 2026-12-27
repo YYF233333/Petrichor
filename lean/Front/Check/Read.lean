@@ -151,7 +151,6 @@ def scriptFunction (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (
   return (s, ⟨d, args.map TyN.ty, s.sig⟩)
 
 def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St Found := do
-  if e.async then Check.unwritten "tasks" (c.at_ n)
   if !args.isEmpty || !e.typeParams.isEmpty then Check.unwritten "calls" (c.at_ n)
   let (s, fn) ← scriptFunction d e args
   let some p := e.parent | .stop (.syntax n)
@@ -160,7 +159,7 @@ def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List Vi
     -- A later call through the value cannot initialize the declaring class (§5.2.1).
     if !(o.kind matches .struct_) then if !(← around c.site.decl).contains p then Check.unwritten "classes" (c.at_ n)
   else if o.kind == .struct_ then Check.unwritten "functions" (c.at_ n)
-  return { type := s.view, source := .function fn }
+  return { type := s.view, source := .function fn, trace := { bound := e.async && !e.static } }
 
 /-! ## The name of an enum
 
