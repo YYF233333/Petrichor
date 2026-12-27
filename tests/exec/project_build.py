@@ -455,6 +455,10 @@ def pressure():
         # The same method returned by signature or as a Variant can (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],
             ["true", "1", "true", "3", "false", "true true", "4"], engine=True),
+        # The dropped result needs no native form, and a freed target is skipped (§3.3, §6.3.4).
+        "deferred": Program(
+            {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("deferred")},
+            ["chest.pet"], ["ready", "open", "drop sword", "closed"], engine=True),
         # Reading the coordinates and metadata of the route needs the folded values
         # of both the typed and Variant elements (§3.6.3).
         "route": Program(folder("route"), ["route.pet"], ["(5.0, 7.0)", "0.5", "3", "1.5", "(3.0, 6.0)"], engine=True),

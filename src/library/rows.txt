@@ -71,6 +71,7 @@ signal.get_object src/adapter
 signal.get_object_id src/adapter
 signal.is_null src/adapter
 func.to_callable src/adapter
+func.to_delivery src/adapter
 object.new src/adapter
 resource.preloaded src/adapter
 # The loader makes these of the entry that the row names (src/exec/function.h).
