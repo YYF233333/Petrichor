@@ -484,8 +484,9 @@ def pressure():
             ["first false", "ice 2", "popup ice 2", "false", "defeated", "false"],
             (("ConnectFailed", "battle.pet", 33),), engine=True),
         # Reads of hide in two files are one function, which does not hold the node (§4.2.3, §5.3.5).
-        "engine_methods": Program(folder("engine_methods"), ["panel.pet"], ["true true false", "false 5", "false"],
-            (("ObjectFreed", "panel.pet", 17),), engine=True),
+        # The header is internal, and get_index leaves it out by default (§3.3, §6.2).
+        "engine_methods": Program(folder("engine_methods"), ["panel.pet", "rows.pet"],
+            ["true true false", "false 5", "false", "0 1"], (("ObjectFreed", "panel.pet", 17),), engine=True),
         # The bound 10 is the damage or the scale. Each call makes the default that it leaves out (§3.3).
         "left_out": Program({"left_out.pet": (HERE / "left_out.pet").read_text(encoding="utf-8")}, ["left_out.pet"],
             ["a 10 0.5", "b 2 10.0", "c 2 0.5", "c 10 0.5", "true false", "2", "d 3 0.5", "e 4 0.5"], engine=True),

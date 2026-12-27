@@ -62,7 +62,7 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
 
 inductive Forward where
   | bind (plan : BoundCall)
-  | method (type : View) (cls name : NameId) (call : Op)
+  | method (type : View) (cls name : NameId) (calls : List Op)
 
 def forwardEntries (c : Cx) (cls : DeclId) (name : CodeName) (forwards : List (UInt32 × Forward)) :
     Judge St (List (UInt32 × Closure)) := do
@@ -78,9 +78,10 @@ def forwardEntries (c : Cx) (cls : DeclId) (name : CodeName) (forwards : List (U
       let bodies : List (List Stm) := runs.map fun run => if run.type == .void then [.run run] else [.return_ (some run)]
       (n, { head, vars, bodies })
     match forward with
-    | .method type k m call =>
-      let run := Exp.op at_ call (call.wants.zipIdx.map fun (t, x) => .var x t)
-      return entry (call.wants.take 1) (call.wants.drop 1) type (some (k, m)) [run]
+    | .method type k m calls =>
+      let some full := calls.getLast? | .stop (.syntax n)
+      let runs := calls.map fun call => Exp.op at_ call (call.wants.zipIdx.map fun (t, x) => .var x t)
+      return entry (full.wants.take 1) (full.wants.drop 1) type (some (k, m)) runs
     | .bind plan =>
       let missing := Judge.refuse (.internal "binding a function with variadic parameters") at_
       let .func async req opt none ret := plan.fn | missing

@@ -198,10 +198,14 @@ private def rowName {Γ : List Ty} {t : Ty} : Form Γ t → Option Lean.Name
   | _ => none
 
 def ofEngine {t : View} (k x : NameId) (f : Front.HostFunc) : Option (Source t) := do
-  guard (f.rest.isNone && f.params.all (·.default.isNone))
-  let call ← (← Builtin.Host.ofClass k x f).form [] f.params.length
-  guard (rowName call == some (Builtin.Host.call k x))
-  return .method k x call
+  guard f.rest.isNone
+  let e ← Builtin.Host.ofClass k x f
+  let least := (f.params.filter (·.default.isNone)).length
+  let calls ← (List.range' least (f.params.length + 1 - least)).mapM fun n => do
+    let call ← e.form [] n
+    guard (rowName call == some (Builtin.Host.call k x))
+    return ({ wants := _, gives := _, form := call } : Choice.Candidate)
+  return .method k x calls
 
 /-! ## The name of an enum
 

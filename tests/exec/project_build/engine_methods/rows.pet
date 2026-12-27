@@ -1,0 +1,12 @@
+extends Node
+
+func show_place(row: Node) -> void:
+	var place := row.get_index
+	print(place.call(), " ", place.call(true))
+
+func _ready() -> void:
+	var header := Node.new()
+	var row := Node.new()
+	add_child.call_deferred(row)
+	add_child.call_deferred(header, false, Node.INTERNAL_MODE_FRONT)
+	show_place.call_deferred(row)

@@ -215,8 +215,9 @@ inductive Source : View → Type where
   /-- The name stands for a function or a type, and that is taken for a value (`Read.asValue`). -/
   | itself {t : View} : Source t
   | function {t : View} (fn : Front.FuncUse) : Source t
-  /-- What the engine's class `cls` declares as `name`, called with the receiver first. -/
-  | method {t : View} (cls name : NameId) {ws : List Ty} {r : Ty} (call : Form ws r) : Source t
+  /-- What the engine's class `cls` declares as `name`, called with the receiver first. There is a call for each number of
+  arguments, the least first. -/
+  | method {t : View} (cls name : NameId) (calls : List Choice.Candidate) : Source t
 
 /-- What the read of a name finds, before tests have shown more of it. -/
 structure Found where
