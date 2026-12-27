@@ -1,0 +1,27 @@
+extends Node
+
+struct Price:
+	var base: int
+
+	static func taxed(n: int) -> int:
+		return n + 2
+
+	func total(combine: func(int, int) -> int, extra: int) -> int:
+		var less_base := combine.bind(base)
+		var with_extra := func(n: int) -> int: return n + extra
+		return with_extra.call(less_base.call(taxed(1)))
+
+var made: int = 0
+
+func make_price() -> Price:
+	made += 1
+	return Price(base = 10)
+
+func subtract(a: int, b: int) -> int:
+	return a - b
+
+func _ready() -> void:
+	print(make_price().total(subtract, 100))
+	var tax := make_price().taxed
+	print(made, " ", tax == Price.taxed)
+	print(tax.call(5), " ", made)

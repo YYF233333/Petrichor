@@ -767,32 +767,7 @@ class Linker {
 		if (!fits) {
 			return fail(*p_class.image, LoadError::MALFORMED, info.name + " is no entry for the host: (Ctx, " + p_class.name + " or an Unowned of it, ...) with the context sync");
 		}
-		return takes_arguments(of, inputs) || fail(*p_class.image, LoadError::MALFORMED, info.name + " takes the arguments of the host neither one by one nor together, with a case A<j> for each number j of them");
-	}
-
-	// Whether the arguments stand behind the object one by one, or where a call can leave some out,
-	// in one parameter together: the Args[G] of spec §8.2.1 第 3 点, whose case `Aj` has the first j of
-	// them. No type that the source writes is a sum without a name: T? names Option[T].
-	static bool takes_arguments(const Image &p_image, const std::vector<TyId> &p_inputs) {
-		const TyNode::Sum *all = nullptr;
-		for (size_t i = 2; i < p_inputs.size(); i++) {
-			if (const TyNode::Sum *sum = p_image.program().types[p_inputs[i]].if_is<TyNode::Sum>(); sum && sum->role == SumRole::VALUE) {
-				all = sum;
-			}
-		}
-		if (!all) {
-			return true;
-		}
-		if (p_inputs.size() != 3 || all->arms.size() < 2 || all->arms.back().second.size() + 1 < all->arms.size()) {
-			return false;
-		}
-		const auto &longest = all->arms.back().second;
-		size_t count = longest.size() + 1 - all->arms.size();
-		return std::all_of(all->arms.begin(), all->arms.end(), [&](const auto &p_arm) {
-			const auto &[tag, given] = p_arm;
-			const size_t n = count++;
-			return given.size() == n && p_image.str(tag) == "A" + std::to_string(n) && std::equal(given.begin(), given.end(), longest.begin(), [](const auto &a, const auto &b) { return a.second == b.second; });
-		});
+		return takes_arguments(of, inputs, 2) || fail(*p_class.image, LoadError::MALFORMED, info.name + " takes the arguments of the host neither one by one nor together, with a case A<j> for each number j of them");
 	}
 
 	// Whether a call by the slot's contract is one by the entry's, but for the class of the receiver

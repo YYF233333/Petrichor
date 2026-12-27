@@ -92,12 +92,12 @@ func.new.script.C.func.f src/exec
 func.bind.script.C.func.f src/exec
 func.static.script.C.func.f src/exec
 func.method.script.C.self.m src/exec
+func.method.engine.Class.m.script.C.func.f src/exec
 
 LATER:
 value.decode
 array.of
 array.rest
-func.method.engine.Class.m
 func.from_callable
 signal.from_raw
 variant.accept

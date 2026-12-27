@@ -399,14 +399,23 @@ def locals : Judge St (Array Var) := do
 def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.role.Tree) :
     Judge St (Code × Array Var × List Closure) := do
   let nested ← Judge.look fun s : St => .ok <| s.slots.toList.zipIdx.filterMap fun (slot, n) =>
-    slot.nested.map (UInt32.ofNat n, ·)
-  let lambdas := nested.filterMap fun | (n, .lambda scope) => some (n, scope) | _ => none
+    let entry : Option (LambdaScope ⊕ Forward) := match slot.nested, slot.found with
+      | some (.lambda scope), _ => some (.inl scope)
+      | some (.bind plan), _ => some (.inr (.bind plan))
+      | none, .ok (some { type, source := .method k m calls, .. }) =>
+        some (.inr (.method type k m (calls.map fun call =>
+          { wants := call.wants, gives := call.gives, form := call.form, method := true })))
+      | none, _ => none
+    entry.map (UInt32.ofNat n, ·)
+  let lambdas := nested.filterMap fun | (n, .inl scope) => some (n, scope) | _ => none
+  let forwards := nested.filterMap fun | (n, .inr forward) => some (n, forward) | _ => none
   let (heads, bound) ← if nested.isEmpty then pure ([], []) else do
-    let .cls (.script cls) _ := c.view | noCode "a lambda outside a class" at_
-    let some x := e.name | noCode "a lambda outside a named declaration" at_
-    let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a lambda in an annotation" at_
-    let binds := nested.filterMap fun | (n, .bind plan) => some (n, plan) | _ => none
-    pure (← lambdaHeads c.toCx cls name lambdas, ← bindEntries c.toCx cls name binds)
+    let cls ← match c.view with
+      | .cls (.script d) _ | .struct_ d _ => pure d
+      | _ => noCode "a callback outside a class or struct" at_
+    let some x := e.name | noCode "a callback outside a named declaration" at_
+    let some name := nameIn (← Judge.fact (.text x)) b.role | noCode "a callback in an annotation" at_
+    pure (← lambdaHeads c.toCx cls name lambdas, ← forwardEntries c.toCx cls name forwards)
   let c := { c with closures := heads ++ bound.map fun (n, f) => (n, f.head) }
   let (main, vars) ← (code c b.owner e at_ b.role t).run (← locals)
   let closures ← (heads.zip lambdas).mapM fun ((n, h), (_, scope)) => do
@@ -415,7 +424,7 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
     let ((ss, _), vs) ← (⟨fun v s => make.run v { s with locals := scope.locals }⟩ : Judge St _)
     let .func _ _ _ _ result := h.type | lost c n
     unless Code.holds (.block result.ty ss) do lost c n
-    return ({ head := h, vars := vs.toList, body := ss } : Closure)
+    return ({ head := h, vars := vs.toList, bodies := [ss] } : Closure)
   return (main, vars, closures ++ bound.map (·.2))
 
 /-- The check has found no error in the body, and yet there is no code, for the reason `r`. What `ds` says then is

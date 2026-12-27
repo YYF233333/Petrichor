@@ -37,9 +37,10 @@
 //   CALLD    slot ok fault stop site n (src width)*n
 //            as CALL, into what the class of the receiver, the second value,
 //            has in the slot (Image::slots)
-//   CALLV    fn ok fault stop site n (src width)*n
+//   CALLV    fn ok fault stop site n (src width)*n type
 //            as CALL, by the function in the slot fn: the Ctx comes first, and
-//            what the function has bound goes behind it
+//            what the function has bound goes behind it; type: the signature
+//            that the arguments go by
 //   ASK      request payload n (slot width)*n m arm_offset*m fault site
 //            one arm per reply of Σ⑤; payload: the slots of the largest reply
 //            arm: pc k (dst width)*k

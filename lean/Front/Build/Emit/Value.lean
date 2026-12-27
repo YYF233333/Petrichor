@@ -238,11 +238,19 @@ def perform (ctx : EVar) (o : Operation) (ps : List Ty) (t : Ty) (vs : List Val)
   | .lent => return { steps, code := ← owned t { code, lent := true } }
   | .old => return { steps, code := .seq code (.values []) }
 
+/-- The arguments behind the function `vs[0]` as its `Args[G]`, if it has one. No type of the source stands for that. -/
+def together (tfn : Ty) (ps : List Ty) (vs : List Val) : M (List Ty × List Val) := do
+  let .func async req opt rest ret := tfn | return (ps, vs)
+  let some all ← argsOf ⟨async, req, opt, rest, ret⟩ | return (ps, vs)
+  let (es, steps) ← operands ((ps.zip (vs.drop 1)).map fun (p, v) => (p, true, v))
+  return ([.void], vs.take 1 ++ [{ steps, code := .op (.make all s!"A{ps.length}") es .none }])
+
 /-- Calls a function value `vs[0]` of type `tfn` on arguments `vs.tail` of types `ps`.
 Pure-sync entries emit `func.call`, task bodies (`[.run]`) emit `func.call.run`, and
 mixed `[.sync, .run]` entries bind operands once and branch on `ctx`. -/
 def callValue (ctx : EVar) (tfn : Ty) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
   let f ← coreType tfn
+  let (ps, vs) ← together tfn ps vs
   let ctxs := (← read).ctxs
   if ctxs == [.sync] then
     return ← perform ctx (← invoke f false) (tfn :: ps) t vs

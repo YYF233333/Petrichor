@@ -50,6 +50,8 @@ structure ClosureHead where
   captures : List Capture
   params   : List VarId
   type     : View
+  /-- The class and the name of an engine's method, whose receiver, the one capture, is not held (§4.2.3 point 1). -/
+  host     : Option (NameId × NameId) := none
 
 mutual
 
@@ -282,7 +284,8 @@ inductive Code where
 structure Closure where
   head : ClosureHead
   vars : List Var
-  body : List Stm
+  /-- One for each number of arguments that a call can give, the least first. -/
+  bodies : List (List Stm)
 
 structure Body where
   id   : BodyId

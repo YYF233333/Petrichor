@@ -496,6 +496,15 @@ def pressure():
         "health": Program(folder("health"), ["battle.pet"],
             ["first false", "ice 2", "popup ice 2", "false", "defeated", "false"],
             (("ConnectFailed", "battle.pet", 33),), engine=True),
+        # Reads of hide in two files are one function, which does not hold the node (§4.2.3, §5.3.5).
+        # The header is internal, and get_index leaves it out by default (§3.3, §6.2).
+        # The count does not keep its RefCounted alive either. Both calls come too late (§4.2.3).
+        "engine_methods": Program(folder("engine_methods"), ["panel.pet", "rows.pet", "owners.pet"],
+            ["true true false", "false 5", "false", "true true", "false", "0 1", "true"],
+            (("ObjectFreed", "panel.pet", 17), ("ObjectFreed", "owners.pet", 20), ("ObjectFreed", "owners.pet", 14)), engine=True),
+        # The bound 10 is the damage or the scale. Each call makes the default that it leaves out (§3.3).
+        "left_out": Program({"left_out.pet": (HERE / "left_out.pet").read_text(encoding="utf-8")}, ["left_out.pet"],
+            ["a 10 0.5", "b 2 10.0", "c 2 0.5", "c 10 0.5", "true false", "2", "d 3 0.5", "e 4 0.5"], engine=True),
         # The scene also connects revived, which no script reads. Only @reflect
         # exposes a name and the parameters to the host (§6.3.1, §6.3.2).
         "hud": Program(folder("hud"), [], ["hud 6 shield", "self 6 shield", "true false", "value true source true",
@@ -540,8 +549,9 @@ func _ready():
         # released node both give None on lookup (§4.2.2, §6.2).
         "lookup": Program(folder("lookup"), ["lookup.pet"], ["true"] * 4, engine=True),
         # Both files see the same method, a fresh lambda and 2 + 4 + 8 in its body (§3.3, §4.2.3).
-        "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet"],
-            ["true", "6", "false", "15", "16", "7 3 2", "2 3 7"]),
+        # The value before the static method of a struct runs once, as the method is taken (§4.1.1).
+        "functions": Program(folder("functions"), ["callbacks.pet", "turns.pet", "prices.pet"],
+            ["true", "6", "false", "15", "16", "7 3 2", "2 3 7", "93", "2 true", "7 2"]),
         # Adding an async declaration elsewhere keeps existing sync function-value behavior (§8.2.3).
         "functions_async": Program(
             {**folder("functions"), "idle_async.pet": (HERE / "mixed_functions/idle_async.pet").read_text(encoding="utf-8")},

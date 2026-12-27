@@ -90,7 +90,7 @@ namespace {
 
 bool live(Slot p_function) {
 	const auto *receiver = exec::receiver_of(p_function);
-	return !receiver || PetInstance::live(receiver->binding);
+	return !receiver || PetInstance::live(*receiver);
 }
 
 class Delivery final : public CallableCustom {
@@ -110,7 +110,8 @@ class Delivery final : public CallableCustom {
 		if (a.site->kind == exec::FunctionSite::CLOSURE && b.site->kind == exec::FunctionSite::CLOSURE) {
 			return value(p_a) < value(p_b);
 		}
-		return std::tie(a.site->kind, a.target.image, a.target.entry, a.bound) < std::tie(b.site->kind, b.target.image, b.target.entry, b.bound);
+		const auto x = exec::entered(a), y = exec::entered(b);
+		return std::tie(a.site->kind, x, a.bound) < std::tie(b.site->kind, y, b.bound);
 	}
 
 public:
@@ -151,7 +152,7 @@ public:
 	bool is_valid() const override { return live(function); }
 	int get_argument_count(bool &r_is_valid) const override {
 		r_is_valid = is_valid();
-		return payload ? 0 : int(signature.args.size() - 1);
+		return payload ? 0 : int(Runtime::taken(signature).most);
 	}
 	void call(const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) const override {
 		// Reentry may remove the last copy of this callable.
@@ -314,13 +315,13 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 		}
 		flags = uint32_t(given[1]);
 		if (const auto *receiver = exec::receiver_of(function)) {
-			if (is_internal && receiver->binding != instance->binding) {
+			if (is_internal && receiver->binding && receiver->binding != instance->binding) {
 				listener = PetInstance::bound(receiver->binding);
 				if (!listener) {
 					return failed(r_payload, "BindingTerminated");
 				}
-			} else if (!PetInstance::live(receiver->binding)) {
-				return failed(r_payload, "BindingTerminated");
+			} else if (!PetInstance::live(*receiver)) {
+				return failed(r_payload, receiver->binding ? "BindingTerminated" : "ObjectFreed");
 			}
 		}
 		if (flags & Object::CONNECT_APPEND_SOURCE_OBJECT) {
@@ -420,13 +421,18 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 	if ((returns || name == "func.to_delivery") && p_types.size() == 1 && p_types[0]->kind == exec::ValueKind::FUNC) {
 		const TypeRecord &signature = *p_types[0];
 		const std::string &f = signature.text;
-		for (size_t i = 0; i < signature.args.size(); ++i) {
-			const auto *t = signature.args[i];
-			const bool crosses = i + 1 < signature.args.size() || (returns && t && t->text != "()");
-			if (!t || (crosses && !find_crossing(*t))) {
-				r_error = "calling " + f + " from the host is not supported yet";
-				return false;
+		bool crosses = std::all_of(signature.args.begin(), signature.args.end(), [](const TypeRecord *p_type) { return p_type != nullptr; });
+		if (crosses) {
+			const Taken inputs = Runtime::taken(signature);
+			for (size_t i = 0; crosses && i < inputs.most; i++) {
+				crosses = find_crossing(inputs.type(i)) != nullptr;
 			}
+			const TypeRecord &result = *signature.args.back();
+			crosses = crosses && (!returns || result.text == "()" || find_crossing(result));
+		}
+		if (!crosses) {
+			r_error = "calling " + f + " from the host is not supported yet";
+			return false;
 		}
 		if (line == "request " + name + "[" + f + "](" + f + ") take [0] { done(Callable) }") {
 			r_fn = { returns ? &to_callable<true> : &to_callable<false>, const_cast<TypeRecord *>(&signature) };

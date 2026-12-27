@@ -309,7 +309,8 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, const
 	if (name == "rt.callable") {
 		const auto callable = [](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
 			const exec::BindingRef *receiver = exec::receiver_of(p_key[0]);
-			r_out[0] = !receiver || PetInstance::live(receiver->binding);
+			// The entry of an engine's method raises ObjectFreed itself.
+			r_out[0] = !receiver || !receiver->binding || PetInstance::live(*receiver);
 			return true;
 		};
 		r_fns = { callable, callable, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) { return false; }, nullptr };
@@ -1229,10 +1230,26 @@ uint32_t Runtime::task_release(exec::Thread &, void *, const Slot *p_args, Slot 
 // The host's entries -----------------------------------------------------------------
 
 const exec::TypeRecord &Taken::type(size_t p_index) const {
-	if (signature) {
-		return *signature->args[p_index];
+	if (together) {
+		return *together->cases.back().parts[p_index].type;
 	}
-	return together ? *together->cases.back().parts[p_index].type : *entry->params[before + p_index];
+	return signature ? *signature->args[p_index] : *entry->params[before + p_index];
+}
+
+void Taken::join(const exec::TypeRecord *p_all) {
+	together = p_all;
+	if (p_all) {
+		least = p_all->cases.front().parts.size();
+		most = p_all->cases.back().parts.size();
+	}
+}
+
+Taken Runtime::taken(const exec::TypeRecord &p_signature) {
+	Taken all;
+	all.signature = &p_signature;
+	all.least = all.most = p_signature.args.size() - 1;
+	all.join(exec::together(p_signature));
+	return all;
 }
 
 Taken Runtime::taken(exec::EntryRef p_entry, bool p_on_object) {
@@ -1241,12 +1258,10 @@ Taken Runtime::taken(exec::EntryRef p_entry, bool p_on_object) {
 	all.entry = &info;
 	all.before = p_on_object ? 2 : 1;
 	all.least = all.most = info.params.size() - all.before;
-	// The loader has seen that such a sum is Args[G] (exec/domain.cpp, takes_arguments).
+	// The loader has seen that such a sum is Args[G] (exec::takes_arguments).
 	const auto *args = all.most == 1 ? p_entry.image->program().types[info.contract->inputs[all.before]].if_is<k::TyNode::Sum>() : nullptr;
 	if (args && args->role == k::SumRole::VALUE) {
-		all.together = info.params[all.before];
-		all.least = all.together->cases.front().parts.size();
-		all.most = all.together->cases.back().parts.size();
+		all.join(info.params[all.before]);
 	}
 	return all;
 }
@@ -1414,7 +1429,7 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input, bool p_async) {
 	const Callback *host = std::get_if<Callback>(&p_input);
 	const exec::BindingRef *receiver = exec::receiver_of(p_function);
-	const auto live = [receiver] { return !receiver || PetInstance::live(receiver->binding); };
+	const auto live = [receiver] { return !receiver || PetInstance::live(*receiver); };
 	if (!live() || (p_async && !receiver)) {
 		if (host && host->result) {
 			host->error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
@@ -1431,8 +1446,8 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std:
 	if (p_async) {
 		ctx.delivery_root = receiver->binding;
 	}
-	const size_t count = p_signature.args.size() - 1;
-	const Taken inputs{ count, count, &info, 0, nullptr, &p_signature };
+	Taken inputs = taken(p_signature);
+	inputs.entry = &info;
 	std::vector<Slot> slots;
 	if (host) {
 		bool dying = false;
@@ -1461,8 +1476,8 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std:
 			host->error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
 		}
 		size_t at = slots.size();
-		for (size_t i = count; i-- > 0;) {
-			const auto &type = inputs.type(i);
+		for (size_t i = p_signature.args.size() - 1; i-- > 0;) {
+			const auto &type = *p_signature.args[i];
 			at -= type.width;
 			library::Owned::release(type, slots.data() + at);
 		}
@@ -1472,7 +1487,7 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std:
 	exec::Outcome out;
 	{
 		const Entered in(ctx);
-		out = exec::run_function(thread, p_function, slots.data());
+		out = exec::run_function(thread, p_function, slots.data(), &p_signature);
 	}
 	if (out.status == exec::Outcome::STUCK) {
 		report_stuck(info.name);

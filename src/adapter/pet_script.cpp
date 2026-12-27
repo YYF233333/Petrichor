@@ -492,6 +492,10 @@ bool PetInstance::live(uint64_t p_binding) {
 	return bindings.count(p_binding);
 }
 
+bool PetInstance::live(const exec::BindingRef &p_receiver) {
+	return p_receiver.binding ? live(p_receiver.binding) : ObjectDB::get_instance(p_receiver.object_id) != nullptr;
+}
+
 bool PetInstance::bind(const std::shared_ptr<PetInstance> &p_instance) {
 	std::lock_guard<std::mutex> lock(binding_mutex);
 	if (!next_binding) {

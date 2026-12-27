@@ -6,11 +6,14 @@ public section
 
 namespace Front.Build.Emit
 open Front.Check.Program
+open Types
 
 def closure (f : Closure) : M (List CoreE.EEntry) := do
   let h := f.head
-  let inputs := h.captures.map (·.x) ++ h.params.map some
-  let names := inputs.map fun x => (x.bind (f.vars[·]?)).elim "self" (·.name)
+  let .func async req opt rest ret := h.type.ty | stop "a closure is of a function type"
+  let together ← argsOf ⟨async, req, opt, rest, ret⟩
+  let inputs := h.captures.map (·.x) ++ if together.isSome then [] else h.params.map some
+  let names := inputs.map (fun x => (x.bind (f.vars[·]?)).elim "self" (·.name)) ++ together.toList.map fun _ => "args"
   let run (params : Locals) : M CoreE.Expr := do
     let mut env := { params with vars := [] }
     let mut before : Steps := {}
@@ -25,12 +28,31 @@ def closure (f : Closure) : M (List CoreE.EEntry) := do
           before := { codes := [([on], .op (.view (← receiverOf h.cls)) [.atom a] .none)] }
           env := { env with self := some on }
         else env := { env with self := some x }
-    let code : M CoreE.Expr := do return before (← (← stms f.vars f.body env).ending fun _ => return .values [])
+    if h.host.isSome then
+      let [{ x := some x, type }] := h.captures | stop "a method of the engine has one receiver"
+      if let some hold ← holdOf (← coreType type) then
+        let on ← fresh "on"
+        before := { codes := [([on], .op (.ask hold) [.atom (← env.atom x)] .none)] }
+        env := env.set x (.var on)
+    let there := env
+    let one (at_ : Locals) (body : List Stm) : M CoreE.Expr := do
+      (← stms f.vars body at_).ending fun _ => return .values []
+    let each : M CoreE.Expr := match together, f.bodies with
+      | none, [body] => one there body
+      | none, _ => stop "a closure has another number of bodies"
+      | some all, bodies => do
+        let args := CoreE.Expr.atom (← params.atom inputs.length)
+        let on := if (← get).sigma.owns all then CoreE.Expr.op .borrow [args] .none else args
+        let arms ← bodies.zipIdx.mapM fun (body, i) => do
+          let given := h.params.take (req.length + i)
+          let xs ← given.mapM (freshLocal f.vars)
+          return (s!"A{given.length}", xs, enclosed (← one (there.sets given xs) body))
+        return .case on arms
+    let code : M CoreE.Expr := do return before (← each)
     if h.name matches .bind .. then withReader placeless code else code
 
   let caller := Callee.closure h
-  let .func true _ _ _ ret := h.type.ty | return [← entry h.cls caller names run]
-  if h.name matches .bind .. then return [← entry h.cls caller names run]
+  if !async || h.name matches .bind .. then return [← entry h.cls caller names run]
   let body := Callee.closureTask h
   let task ← entry h.cls body names run
   let start ← entry h.cls caller names fun params => do

@@ -60,15 +60,6 @@ def declared (d : DeclId) : M FuncUse := do
   let .func f ← itemFor d | stop "a call does not name a checked function"
   return f.declared
 
-/-- `Aj` holds the first `j` arguments. Only a function with defaults needs the sum (§8.2.1). -/
-def argsOf (s : FuncSig) : M (Option CoreK.TyId) := do
-  if s.opt.isEmpty then return none
-  let ts ← s.params.mapM coreType
-  let arms := ((List.range (ts.length + 1)).drop s.req.length).map fun j => (s!"A{j}", ((ts.take j).map ("", ·)).toArray)
-  let t ← type (.sum arms.toArray .value)
-  if (← get).sigma.owns t then letsGo t
-  return some t
-
 /-- What the names of `d` at type arguments of its own have behind those of the declaration (`Func.mark`). -/
 def markAt (d : DeclId) (args : List Ty) : M String := do
   if args.isEmpty then return ""
@@ -82,13 +73,8 @@ def Via.mark : Via → M String
   | .call f => markOf f
   | .get _ | .set _ => return ""
 
-def inputsOf (fn : FuncUse) : M (List CoreK.TyId) := do
-  match ← argsOf fn.sig with
-  | some t => return [t]
-  | none => fn.sig.params.mapM coreType
-
 def passes : Via → M (List CoreK.TyId × List CoreK.TyId)
-  | .call f => do return (← inputsOf f, ← coreResult f.sig.gives)
+  | .call f => do return (← inputsOf f.sig, ← coreResult f.sig.gives)
   | .get d => do return ([], [← coreType (← fieldType d)])
   | .set d => do return ([← coreType (← fieldType d)], [])
 
@@ -115,18 +101,20 @@ def entryOf (c : DeclId) (what : Of) (self : Bool) (role : EntryRole) (params ou
 /-- Both ways of building an object pass the same arguments to its constructor. -/
 private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
   let some d := (← classFor c).initializer | return []
-  inputsOf (← declared d)
+  inputsOf (← declared d).sig
 
 def Callee.contract : Callee → M CoreK.Contract
   | c@(.closure h) | c@(.closureTask h) => do
-    let .func async ps [] none ret := h.type.ty | stop "the closure needs a fixed signature"
+    let .func async req opt none ret := h.type.ty | stop "the closure needs a fixed signature"
+    unless opt.isEmpty || h.name matches .bind .. do stop "a lambda with optional parameters is not supported yet"
     let task := c matches .closureTask _
     let kept ← h.captures.mapM fun cap => do
       let t ← coreType cap.type
-      if !task && (← get).sigma.owns t then type (.borrow t) else pure t
+      if h.host.isSome then unheld t
+      else if !task && (← get).sigma.owns t then type (.borrow t) else pure t
     let layer := task || (!async && h.name matches .lambda ..)
     let outputs ← coreResult (callResult (async && !task) ret)
-    let k ← entryOf h.cls h.name false (.call layer) (kept ++ (← ps.mapM coreType)) outputs
+    let k ← entryOf h.cls h.name false (.call layer) (kept ++ (← inputsOf ⟨async, req, opt, none, ret⟩)) outputs
     let some (code, role) := h.name.nested? | stop "a closure has the name of something else"
     let k := { k with name := (← symbolOf h.cls (.code code)) ++ (← markAt h.decl h.typeArgs) ++ "." ++ ".".intercalate role }
     unless task do return k
