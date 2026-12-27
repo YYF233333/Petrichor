@@ -48,6 +48,7 @@ struct TaskRecord;
 struct Ctx {
 	k::ExecCtx kind = k::ExecCtx::SYNC;
 	exec::Slot payload = 0;
+	uint64_t delivery_root = 0;
 
 	static Ctx sync(exec::Slot p_serial) { return { k::ExecCtx::SYNC, p_serial }; }
 	static Ctx running(TaskRecord &p_task) { return { k::ExecCtx::RUN, exec::Slot(uintptr_t(&p_task)) }; }
@@ -185,7 +186,7 @@ public:
 		godot::Variant *result; // Null for a delivery, which grants no result even when called directly (§6.3.3).
 		GDExtensionCallError &error;
 	};
-	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input);
+	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input, bool p_async);
 	// Runs C.class.static, which sets the static variables of a class, in a
 	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault, which the run
 	// that needs the class goes on with. `r_why` then says what error that was, for those
@@ -263,7 +264,7 @@ private:
 	};
 	std::map<uint64_t, std::map<uint64_t, Failure>> debts;
 
-	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args);
+	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args, const char *&r_error);
 	void answer(const TaskRef &p_task, std::vector<exec::Slot> p_value, exec::Slot p_fault);
 	void settle(const TaskRef &p_task, exec::Outcome p_outcome);
 	void collect(uint64_t p_owner, const Types &p_outputs, exec::Outcome &r_outcome);
@@ -277,6 +278,7 @@ private:
 	// Under mutex. No call to a script, no destruction of values.
 	void seal();
 	TaskRef first();
+	bool foreign_root(uint64_t p_root) const;
 	void report(exec::Outcome &r_outcome, const std::string &p_entry);
 	void say(exec::Slot p_fault, const exec::Place *p_place, const std::string &p_entry, const std::string &p_what);
 

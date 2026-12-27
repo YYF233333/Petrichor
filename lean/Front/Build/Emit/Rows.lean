@@ -484,11 +484,12 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .record names parts => do
       let fields := names.map (← read).externals.text
       made parts fun ts => .record (fields.toArray.zip ts)
-    | .func false ps [] none r => do
+    | .func async ps [] none ret => do
+      let r := callResult async ret
       let (res, values) ← if r == .void then pure (← type (.tuple #[]), []) else typeWith fuel r
       let (t, args) ← made ps (fun args => .func args 0 none res)
       return (t, args ++ values)
-    | .func .. => stop "function values with optional, variadic or async signatures are not supported yet"
+    | .func .. => stop "function values with optional or variadic signatures are not supported yet"
     | .result a e => do
       declare "Result"
       made [a, e] (.named "Result")
