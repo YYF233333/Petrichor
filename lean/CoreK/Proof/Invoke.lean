@@ -1,8 +1,10 @@
 /-
-Soundness of `CoreK.Invoke.runClosed`: any block reached inside an entry while
-running in `run(t)` stays within the certified `reach` set, because every `Ctx`
-value in a `run(t)` frame is `run(t)` (`Env.InCtx .run`) and never takes the
-`sync` arm of a `case` on `Ctx`.
+These local lemmas cover single-step closure of `CoreK.Invoke.runClosed` on
+nonempty block tables and membership of step targets in `runSuccs` under the
+stated `Env.InCtx .run` and typing premises. They do not prove that
+`CoreK.step` keeps `run(t)` frames inside the set. They also do not prove that
+what `CoreK.Invoke.expand` checks before rewriting holds of the returned
+program.
 -/
 module
 
