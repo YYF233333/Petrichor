@@ -618,6 +618,10 @@ func _ready():
             **folder("closing_item"),
             "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
         }, ["watch.pet"], ["res://room.tscn"] * 2, engine=True),
+        # The tag says itself what its text is, and writes to the item behind it meanwhile. The array
+        # is shown as it was when that began (§4.1.2, §6.4.2).
+        "tag_text": Program({"tag_text.pet": (HERE / "tag_text.pet").read_text(encoding="utf-8")},
+            ["tag_text.pet"], ['[tag, "before"]', "tag after"], engine=True),
     }
 
 
