@@ -52,8 +52,12 @@ variables all need a value here (`Check.filled_6_6_1`), and which these are is n
 def ruled (file : Option UInt32) (path : String) (place : Stand → String → String) (classes : List DeclId) : SceneBuilt :=
   let v := s.view known
   let (done, diags) := (Check.savedRules file).run v ()
-  let (lacking, said) := diags.partition (·.issue matches .internal _)
+  let (lacking, said) := diags.partition isGap
   let text (d : Diag) : String := place d.at_ (s.textOf v path d)
+  let unseen (d : Diag) : String := match d.issue with
+    | .unknownMember _ (.script c) =>
+      s!"What this names in {quoted (s.fact (.path c.file))} was not checked, as the compiler does not read the members of scripts of other languages yet."
+    | _ => (s.problem v d).text
   let because := match done, lacking with
     -- What the compiler lacks is said below.
     | .error (.internal _), _ :: _ | .ok _, _ => []
@@ -63,7 +67,7 @@ def ruled (file : Option UInt32) (path : String) (place : Stand → String → S
     errors := (said.filter (·.isError)).map fun d => { code := d.issue.code, text := text d }
     notices := (said.filter (!·.isError)).map fun d => { hint := d.issue.severity == .hint, code := d.issue.code, text := text d }
     gaps := (because ++ open_).eraseDups.map (s.gapOf known) ++
-      lacking.map fun d => { unsupported := true, text := (s.problem v d).text } }
+      (lacking.map unseen).eraseDups.map fun text => { unsupported := true, text } }
 
 def sceneBuilt (w : Scene.Scenes) (file : UInt32) : SceneBuilt :=
   let path := w.pathOf file

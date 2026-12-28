@@ -582,6 +582,10 @@ def takes_7_1_2 (k : InFile) (at_ : Stand) (n : NameId) (m : Origin) (also : Lis
         .refutedAt (fun v => if Front.mayMeet [] s.ty t.ty v then none else some (wrong (some s.ty), also))
           at_
 
+/-- Nobody knows whether the script of the object has the member `n`. -/
+def unread (at_ : Stand) (o : SavedObject) (n : NameId) : J σ Unit :=
+  o.cls.script.forM fun c => .report ⟨.unknownMember n c, at_, []⟩
+
 /-- §7.1.2: the object has a method `n` that a call by name reaches, and that takes `args`, if it is known what
 arrives. -/
 def method_7_1_2 (k : InFile) (at_ : Stand) (o : SavedObject) (n : NameId) (args : Option (List Passed)) : J σ Unit := do
@@ -595,7 +599,7 @@ def method_7_1_2 (k : InFile) (at_ : Stand) (o : SavedObject) (n : NameId) (args
       | some opened => takes opened there
       | none => .report ⟨.notByName n, at_, there⟩
   | some (.host (.method f)) => takes (.host f) []
-  | some (.host .unknown) => return
+  | some (.host .unknown) => unread at_ o n
   | _ => noMember at_ o n
 
 /-- What a signal gives. -/
@@ -621,7 +625,9 @@ def signalAt (at_ : Stand) (o : SavedObject) (n : NameId) : J σ Gives := do
         | none => .stop (.item (.type m (.param i)))
         | some t => return t.subst scope)
   | some (.host (.signal t)) => return match t with | .signal _ ts => .these ts | _ => .unknown
-  | some (.host .unknown) => return .unknown
+  | some (.host .unknown) =>
+    unread at_ o n
+    return .unknown
   | _ => lacking
 where
   lacking : J σ Gives := do
