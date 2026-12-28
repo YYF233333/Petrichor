@@ -68,7 +68,6 @@ language/coroutine_check.pet:165: lacks at `tasks`: "Task[int]" cannot be conver
 language/coroutine_check.pet:165: no_operator at `==`: "==" does not take "Variant" and "Task[int]".
 language/coroutine_check.pet:221: mismatch at `r`: Expected "Variant", found "(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray)".
 language/coroutine_check.pet:222: overload at `(own)`: No form of this takes "(level: int, text: String)".
-language/default_values.pet:61: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/endless_default.pet:8: mismatch at `Link()`: Expected "Variant", found "Link".
 language/export_check.pet:12: [unsupported] The compiler does not support @export yet.
 language/export_check.pet:13: [unsupported] The compiler does not support @export yet.

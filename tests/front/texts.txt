@@ -1141,13 +1141,13 @@ No one function type is left after this bind: too many arguments are bound, or t
 
 ## await_place
 
+    var g := func(x: int = await go): return x
+                           ^^^^^^^^
+"await" can only stand in an async function. Write "async" before "func".
+
     var second := await go
                   ^^^^^^^^
 "await" can only stand in an async function.
-
-    await go
-    ^^^^^^^^
-"await" can only stand in an async function. Write "async" before "func".
 
 ## not_awaitable
 
@@ -1205,6 +1205,10 @@ A constant cannot be changed.
     ^^^^
 This property cannot be written.
 
+    var g := func(x: int = n): n = x
+                               ^
+A lambda has a copy of the variables around it, so it cannot change them.
+
     p?.x = 5
     ^^^^
 This is a copy that nothing keeps, so a change to it would be lost.
@@ -1216,10 +1220,6 @@ A function of a struct cannot change its fields. Return a changed copy instead.
     "abc"[0] = "d"
     ^^^^^^^^
 The characters of a string cannot be changed. Build a new one.
-
-    n = 1
-    ^
-A lambda has a copy of the variables around it, so it cannot change them.
 
 ## returns_value
 
@@ -1258,6 +1258,12 @@ The function returns "int", but its end can be reached without a "return".
     print(v[0])
           ^
 "Variant" has no elements for "[...]".
+
+## loop_types
+
+    while on:
+    ^^^^^^^^^
+The type of "f" is not the same in every round of this loop. Write its type.
 
 ## not_const
 
@@ -1626,10 +1632,6 @@ Syntax error: nothing calls a lambda that stands alone (§1.4.2).
 Syntax error: an enum with fields cannot have numbers (§2.1.4).
 
 ## init_call
-
-No program gets this yet.
-
-## loop_types
 
 No program gets this yet.
 
