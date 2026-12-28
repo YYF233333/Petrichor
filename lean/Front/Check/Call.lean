@@ -419,14 +419,14 @@ def candidates (c : Cx) (n : UInt32) (on : Option Ty) (ss : List Shape) : List B
       else
         let opened := known ++ (List.range count).map fun i => Infer.opened n (known.length + i)
         -- A literal that is compared with a known type is made for it: `xs.find([1])` (§3.5.1).
-        let ss := (ss.zip (Builtin.spread e.rest (e.params opened) ss.length)).map fun (s, p) =>
-          if !(Operator.isLiteral s || s matches .none _) then s else
+        let ss ← (ss.zip (Builtin.spread e.rest (e.params opened) ss.length)).mapM fun (s, p) => do
+          if !Operator.waits s then return s
           let like : Builtin.Ask → Option Ty
             | .equals a b => if p = Infer.opened n a then known[b]? else if p = Infer.opened n b then known[a]? else none
             | _ => none
           match e.asks.findSome? like with
-          | some t => .val s.at_ (Operator.levelled s t).unnamed {}
-          | none => s
+          | some t => return .val s.at_ (← Operator.levelled c s t).unnamed {}
+          | none => return s
         -- What is compared with a known type is one of it, if nothing else tells: `xs.find(Some([]))`.
         let like := e.asks.filterMap fun
           | .equals a b => if known.length ≤ a && b < known.length then some (Infer.Tell.to_ a (known.getD b .void))

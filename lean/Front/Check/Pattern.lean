@@ -47,9 +47,12 @@ def bad {α : Type} (c : Cx) (n : UInt32) : Judge St α := do
 `(Some(1.0))` can be compared with an `int?` without a float-to-int
 assignment. Only a form in need of a target asks the position for one. -/
 def needsType : Shape → Bool
-  | .none _ | .ok .. | .err .. => true
+  | .val .. => false
   | .some _ s => needsType s
-  | s => Operator.isLiteral s
+  | .cond _ a b => isLiteral a && isLiteral b
+  | _ => true
+where
+  isLiteral (s : Shape) : Bool := !(s matches .none _) && needsType s
 
 /-- A name or an access chain can be read at run time. All other value
 patterns must be constants, even if the type has no coverage requirement. -/

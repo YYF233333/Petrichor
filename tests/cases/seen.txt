@@ -95,6 +95,20 @@ author | ch2/visibility/stranger.pet | 2.1.1.5c 2.3.4 2.3.5a2 2.4.1c: the path o
 author | ch2/visibility/stranger.pet | 2.4.1c 2.3.4: nor their names, wherever a type can be written
 author | ch2/visibility/stranger.pet | 2.4.1c: an alias has a right of its own, and once it is written the name behind it is not asked for again
 author | ch2/visibility/stranger.pet | 2.4.2: the struct and the enum of the language are for all, with every part
+review | ch3/beside-some-refused.pet | 3.5.1: what does not fit
+review | ch3/beside-some-refused.pet | 3.2.4h 3.5.1e1: an item says nothing of another one
+review | ch3/beside-some.pet | 3.2.1: beside `Some`
+review | ch3/beside-some.pet | 3.2.1: empty in `Some`
+review | ch3/beside-some.pet | 3.2.4: item by item
+review | ch3/beside-some.pet | 3.2.1f 3.2.1g1 3.2.1g2: `None` in one arm leaves the whole condition for the type on the other side
+review | ch3/beside-some.pet | 3.2.4h 4.1.1.1: what stands in the value is worked out once and before the items, for however many types it is built
+review | ch3/beside-some.pet | 3.2.4h 4.3.1.1: an object in it stays to the end of the statement
+review | ch3/beside-some.pet | 3.2.1f 3.2.1g2 3.2.3.1 3.5.1e2: `None` in one arm makes the condition one that can be missing, also beside a type that cannot
+review | ch3/beside-some.pet | 3.2.4h 4.3.1.1 4.3.1.4: beside items with another number of layers, what stands in it goes as in any container
+review | ch3/beside-some.pet | 3.2.4h 4.1.1.1 4.4.4.2: a key in it is frozen before the items are worked out
+review | ch3/beside-some.pet | 3.2.1f 3.2.1g2 3.2.1g3: a condition without a type of its own takes all layers of the type on the other side
+review | ch3/beside-some-several.pet | 3.2.4h 3.2.4g 3.5.1e1: what one item is does not change how another one is compared
+review | ch3/beside-some-several.pet | 3.2.4h 3.2.1f 4.1.1.1: so are only the values of the arm that is taken, in arrays, dictionaries and results
 review | ch3/calls.pet | 3.2.2c: what a default gives to a parameter is asked of the caller as well
 review | ch3/calls.pet | 3.5.2.2a 3.5.2.2b: the items of an array of `Variant` are not converted, only those of a bare one are
 review | ch3/calls.pet | 3.5.3: a step of zero is found before the program runs, wherever `range` stands

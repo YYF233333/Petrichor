@@ -11,7 +11,7 @@ public section
 Operators and subscripts (§3.5.1, §3.2.1, §3.2.4).
 
 Both operands are worked out before the operator is chosen, and a literal among them waits for
-the type of the other one where the rule says so: `xs == []`, `fs + [1]`. The items of an
+the type of the other one where the rule says so: `xs == []`, `fs + [1]`, `[1] == Some([1.0])`. The items of an
 array literal behind `in` and `%` are operands themselves. The language's own operators come
 from the table (`Builtin.binary`), those of the engine's values from the view.
 
@@ -353,20 +353,51 @@ def among (s : Search) (x : Operand) (ts : List Operand) (nodes : List UInt32) (
 
 /-! ## The types of the operands -/
 
-/-- A literal that is built for the type on the other side, or a choice of such ones. `Ok(0)` alone does not say what its error is. -/
-def isLiteral : Shape → Bool
-  | .array .. | .dict .. | .ok .. | .err .. => true
-  | .some _ s => isLiteral s || (s matches .none _)
-  | .cond _ a b => isLiteral a && isLiteral b
-  | _ => false
+/-- One of the values that an expression can come out as: `Some(a if c else b)` is `Some(a) if c else Some(b)` (§3.2.1). -/
+structure Arm where
+  value : Shape
+  /-- How often `Some` stands around it. -/
+  somes : Nat := 0
+  /-- It is `None`, and an arm just as that. -/
+  bare  : Bool := false
 
-/-- `t` as a target for `s`: a comparison puts the layers around the shallower side that the other one has more (§3.5.1). -/
-def levelled (s : Shape) (t : Ty) : Ty := layers (somes s - (peel t).1) t
-where
-  somes : Shape → Nat
-    | .some _ s => somes s + 1
-    | .cond _ a b => max (somes a) (somes b)
-    | _ => 0
+def Arm.isNone (a : Arm) : Bool := a.value matches .none _
+
+def armsOf : Shape → List Arm
+  | .some _ s => (armsOf s).map fun a => { a with somes := a.somes + 1 }
+  | .cond _ a b => (armsOf a ++ armsOf b).map fun a => if a.somes = 0 then { a with bare := a.isNone } else a
+  | s => [{ value := s }]
+
+/-- It is built for the type of its place: a literal, a choice of such ones, or `None`. `Ok(0)` alone does not say what its
+error is. -/
+def waits (s : Shape) : Bool := (armsOf s).all fun a => !(a.value matches .val ..)
+
+/-- A new array or dictionary, or a choice of such ones. -/
+def isContainer (s : Shape) : Bool := (armsOf s).all fun a => a.somes = 0 && (a.value matches .array .. | .dict ..)
+
+/-- How far what stands there has a type by itself, which a literal beside it is built for (§3.2.1, §3.5.1): not at all, as a
+new container, as another literal, as a choice with `None` in it, or as a value. -/
+def weight (s : Shape) : Judge St Nat := do
+  if !waits s then return 4
+  if (← commonOf c.Δ [s]).isNone then return 0
+  return if isContainer s then 1 else if (armsOf s).any (·.isNone) then 3 else 2
+
+/-- `s` says what its neighbour `t` is built for. Two new containers say nothing of each other (§3.5.1). -/
+def leads (s t : Shape) : Judge St Bool := do
+  if !waits t || (t matches .none _) || (s matches .none _) || isContainer s && isContainer t then return false
+  return (← weight c t) < (← weight c s)
+
+/-- `t` as a target for `s`: a comparison puts the layers around the shallower side that the other one has more (§3.5.1).
+
+Beside a value `None` has a layer itself (§3.2.3 point 1). A choice of a bare `None` and what has a type has just the layers
+that it needs, as that `None` is not the outermost one of a deeper `t`. In any other, `None` can be the `NIL` of a `Variant`. -/
+def levelled (s : Shape) (t : Ty) : Judge St Ty := do
+  let arms := armsOf s
+  let (n, inner) := peel t
+  let nullable := arms.any (·.bare) && (← commonOf c.Δ [s]).isSome
+  let own (a : Arm) : Nat := if a.isNone && (nullable || inner ≠ .variant && !arms.all (·.isNone)) then 1 else 0
+  let most := (arms.map fun a => a.somes + own a).foldl max 0
+  return layers (if nullable then most else max most n) inner
 
 def isComparison (op : BinaryOp) : Bool :=
   op matches .equal | .notEqual | .less | .lessEqual | .greater | .greaterEqual
@@ -391,20 +422,19 @@ def own (s : Shape) : Judge St Ty :=
   | .val _ t _ => pure t.ty
   | s => together c.where_ s.at_ [s]
 
-/-- The types of both operands. A literal gets that of the other one, or its own. -/
+/-- The types of both operands. A literal gets that of the other one if that `leads`, or its own. -/
 def types (op : BinaryOp) (l r : Shape) : Judge St (Ty × Ty) := do
-  match isLiteral l, isLiteral r with
-  | false, true => do
+  if ← leads c l r then
     let t ← own c l
     return (t, ← other r true t)
-  | true, false => do
+  if ← leads c r l then
     let t ← own c r
     return (← other l false t, t)
-  | _, _ => .both (own c l) (own c r)
+  .both (own c l) (own c r)
 where
   other (s : Shape) (right : Bool) (t : Ty) : Judge St Ty :=
     match targetOf op right t with
-    | some t => pure (levelled s t)
+    | some t => levelled c s t
     | none => own c s
 
 end
@@ -432,31 +462,37 @@ def eachOwn (c : Cx) : List Shape → Judge St (List Ty)
     let (t, ts) ← .both one (eachOwn c ss)
     return t :: ts
 
-/-- `x` looked for among the items `es` of an array that is written there, each of which is an operand of
-`==` by itself (§3.2.4). A literal among them is for the type of `x`, and `x` as a literal for that of the
-items, if they have one. -/
+/-- `x` as one of the types `ts` that the items want it as, where they are one but for the layers of `Option` that `==` puts
+around it by itself (§3.5.1). With `None` in it, the layers say which one that is. -/
+def oneOf (x : Shape) (ts : List Operand) : Option Operand :=
+  match ts with
+  | [t] => some t
+  | _ =>
+    if (armsOf x).any (·.isNone) || ((ts.map fun t => (peel t.type).2).eraseDups).length != 1 then none
+    else ts.find? fun t => ts.all fun u => (peel t.type).1 ≤ (peel u.type).1
+
+/-- `x` looked for among the items `es` of an array that is written there. Each item is an operand of `==` beside `x`, whatever
+the others are (§3.2.4). -/
 def search (c : Cx) (at_ : Place) (s : Search) (x : Shape) (es : List Shape) (begins : Bool) : Judge St Candidate := do
-  let simple (s : Shape) : Bool := !isLiteral s && !(s matches .none _)
-  let operand (like : Option Ty) (s : Shape) : Judge St Operand := do
-    match s, like with
-    | .none _, _ => return .none_
-    | s, some t => if isLiteral s then return .of (levelled s t)
-    | _, _ => pure ()
+  let alone (s : Shape) : Judge St Operand := do
+    if s matches .none _ then return .none_
     match ← eachOwn c [s] with
     | [t] => return .of t
     | _ => .stop (.syntax s.at_)
-  let like : Option Ty ← if simple x then do
-      match ← operand none x with
-      | .of t => pure (some t)
-      | .none_ => pure none
-    else pure none
-  let ts ← eachOwn c (es.filter simple)
-  let one := match ts.eraseDups with | [t] => some t | _ => none
-  let x ← match like with | some t => pure (.of t) | none => operand one x
-  let items ← go (operand (like.or one)) es
-  among c at_ s x items (es.map (·.at_)) begins
+  let sides ← es.mapM fun e => return (e, ← leads c e x, ← leads c x e)
+  -- Only what is not built for the other one is asked for a type.
+  let (own, items) ← .both
+    (if !es.isEmpty && sides.all (·.2.1) then pure .none_ else alone x)
+    (go (fun (e, _, led) => if led then pure .none_ else alone e) sides)
+  let pairs ← (sides.zip items).mapM fun ((e, says, led), item) => do
+    if says then return (.of (← levelled c x item.type), item)
+    if led then return (own, .of (← levelled c e own.type))
+    return (own, item)
+  -- As several types it would have to be built for each of them where it stands (§4.1.1 point 1, §4.3.1).
+  let some x := if pairs.isEmpty then some own else oneOf x (pairs.map (·.1)).eraseDups | Check.unwritten "calls" at_
+  among c at_ s x (pairs.map (·.2)) (es.map (·.at_)) begins
 where
-  go (f : Shape → Judge St Operand) : List Shape → Judge St (List Operand)
+  go {α : Type} (f : α → Judge St Operand) : List α → Judge St (List Operand)
     | [] => pure []
     | s :: ss => do
       let (x, xs) ← .both (f s) (go f ss)

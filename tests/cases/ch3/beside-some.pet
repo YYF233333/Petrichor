@@ -1,0 +1,209 @@
+#> 3.2.1: beside `Some`
+#> call f()
+#>   false true
+#>   false true
+#>   true true
+#>   true
+@reflect func f() -> void:
+	print([] == Some([1]), " ", [1] == Some([1.0]))
+	print(Some([1]) == [], " ", Some([1.0]) == [1])
+	print([] != Some([1]), " ", [] < Some([1]))
+	print({1: 2} == Some({1: 2.0}))
+
+
+#> 3.2.1: empty in `Some`
+#> call g()
+#>   false false
+#>   false false
+@reflect func g() -> void:
+	print(Some([]) == Some([1]), " ", Some([1]) == Some([]))
+	print(Some([]) == [1], " ", [1] == Some([]))
+
+
+#> 3.2.4: item by item
+#> call h()
+#>   false true
+#>   true true
+@reflect func h() -> void:
+	print([] in [Some([1])], " ", [1] in [Some([1.0])])
+	print(Some([1.0]) in [[1]], " ", [[1]].has(Some([1.0])))
+
+
+#> 3.2.1b 3.2.1g2 3.2.1h1: the target reaches through more than one layer, and into the entries
+#> call nested()
+#>   true false
+#>   false false
+#>   true false
+@reflect func nested() -> void:
+	print([1] == Some(Some([1.0])), " ", Some([[]]) == Some([[1]]))
+	print(Some({}) == {1: 2}, " ", Some({1: 2}) == {})
+	print(Some({1: [2.0]}) == {1: [2]}, " ", {1: []} == Some({1: [2]}))
+
+
+#> 3.2.1g2 3.2.3.2 3.5.1e1: one arm inside `Some` gives both arrays their element type
+#> call choice(true)
+#>   false
+#> call choice(false)
+#>   true
+@reflect func choice(full: bool) -> void:
+	print([] == Some([1] if full else []))
+
+
+#> 3.5.1e1 3.5.1e3 3.1.1.2a: the integer in a literal is rounded before the arrays are compared
+#> call ordered()
+#>   true false
+#>   true true false true
+@reflect func ordered() -> void:
+	var big := 9007199254740993
+	print([big] == Some([9007199254740992.0]), " ", Some([9007199254740992.0]) < [big])
+	print(Some([1]) > [], " ", [1] <= Some([1.0]), " ", Some([1.0]) >= [2], " ", Some([]) < Some([1]))
+
+
+#> 3.2.4a 3.2.4h 3.5.1e1: either the item or the value looked for can need a target
+#> call looked_for()
+#>   true false false
+#>   true true
+#>   1 2 2
+@reflect func looked_for() -> void:
+	print([] not in [Some([1])], " ", [Some([])].has([1]), " ", Some([]) in [Some([1])])
+	print([Some({1: 2.0})].has({1: 2}), " ", Some({1: 2.0}) in [{1: 2}])
+	print([Some([2.0]), Some([1.0])].find([1]), " ", [[], [1], [1]].rfind(Some([1.0])), " ", [[], [1], [1]].count(Some([1.0])))
+
+
+#> 3.2.1f 3.2.1g1 3.2.1g2: `None` in one arm leaves the whole condition for the type on the other side
+#> call either_arm(true)
+#>   false false
+#>   false false true
+#> call either_arm(false)
+#>   false false
+#>   false false false
+@reflect func either_arm(c: bool) -> void:
+	print(Some([] if c else None) == Some(Some([1])), " ", (Some([]) if c else Some(None)) == Some(Some([1])))
+	print(Some([] if c else None) in [Some(Some([1]))], " ", ([] if c else None) == Some([1]), " ", ([1.0] if c else None) == Some([1]))
+
+
+#> 3.2.4h 4.1.1.1: what stands in the value is worked out once and before the items, for however many types it is built
+#> call worked_out_once()
+#>   false false
+#>   -1 1
+#>   read
+#>   true
+#>   first second item last
+#>   true
+@reflect func worked_out_once() -> void:
+	var xs := [1]
+	var ys := [1]
+	print([xs[0]] in [changed(xs), Some([2])], " ", [ys[0]] in [cleared(ys), Some([2])])
+	xs = [1]
+	ys = [1]
+	print([[0], Some([2])].find([xs[0]], changed(xs)[0]), " ", [[0], Some([1])].find([ys.size()], cleared(ys)[0]))
+	print([read()] in [[1], Some([1])])
+	print([said("first", 1), said("second", 2)] in [[said("item", 1), 3], Some([said("last", 1), 2])])
+
+func changed(xs: Array[int]) -> Array[int]:
+	xs[0] = 2
+	return [0]
+
+func cleared(xs: Array[int]) -> Array[int]:
+	xs.clear()
+	return [0]
+
+func read() -> int:
+	print("read")
+	return 1
+
+var words: PackedStringArray = []
+
+func said(word: String, x: int) -> int:
+	words.append(word)
+	if words.size() == 4: print(" ".join(words))
+	return x
+
+
+#> 3.2.4h 4.3.1.1: an object in it stays to the end of the statement
+#> call holds()
+#>   false
+#>   drop b
+#>   drop a
+#>   end
+@reflect func holds() -> void:
+	var none: Array[Item]? = None
+	print([Item.new("a")] in [[Item.new("b")], none])
+	print("end")
+
+
+#> 3.2.4h 4.3.1.1 4.3.1.4: beside items with another number of layers, what stands in it goes as in any container
+#> call let_go()
+#>   false
+#>   drop a
+#>   drop b
+#>   drop c
+#>   other
+#>   false
+#>   drop d
+@reflect func let_go() -> void:
+	var xs: Array[Item] = []
+	var none: Array[Item]? = None
+	print([Item.new("a"), Item.new("b")] in [xs, none])
+	var nothing: Dictionary[int, Item]? = None
+	var i := 0
+	print({i: Item.new("c"), 0: Item.new("d")} in [other(), nothing])
+
+func other() -> Dictionary[int, Item]:
+	print("other")
+	return {}
+
+
+#> 3.2.4h 4.1.1.1 4.4.4.2: a key in it is frozen before the items are worked out
+#> call frozen_key()
+#>   true
+#>   true
+@reflect func frozen_key() -> void:
+	var k := [1]
+	var d: Dictionary = {[1]: 1}
+	print([{k: 1}] in [with_two(k), Some([d])])
+	k = [1]
+	var e: Dictionary = {}
+	var xs: Array[Dictionary] = [d, e]
+	var none: Array[Dictionary]? = None
+	print([{k: 1}, emptied(k)] in [xs, none])
+
+func with_two(k: Array[int]) -> Array[Dictionary]:
+	k[0] = 2
+	return []
+
+func emptied(k: Array[int]) -> Dictionary:
+	k[0] = 2
+	return {}
+
+
+#> 3.2.1f 3.2.1g2 3.2.3.1 3.5.1e2: `None` in one arm makes the condition one that can be missing, also beside a type that cannot
+#> call missing_arm(true)
+#>   true true true
+#>   false -1
+#> call missing_arm(false)
+#>   false false false
+#>   true 0
+@reflect func missing_arm(c: bool) -> void:
+	var xs := [1]
+	var rows := [[1]]
+	print(xs == ([1] if c else None), " ", Some([1] if c else None) == xs, " ", rows.has([1] if c else None))
+	# What is missing is the array in either, behind as many layers as the deeper side has.
+	var none: Array[float]? = None
+	# Without a type itself the condition is made for the items, where `None` is the `NIL` of a `Variant`.
+	var anything: Array[Variant] = [null]
+	print(Some(Some(none)) == ([1] if c else None), " ", anything.find([] if c else None))
+
+
+#> 3.2.1f 3.2.1g2 3.2.1g3: a condition without a type of its own takes all layers of the type on the other side
+#> call open_arm(true)
+#>   false false
+#>   false false
+#> call open_arm(false)
+#>   true true
+#>   true true
+@reflect func open_arm(c: bool) -> void:
+	var none: Array[Result[int, int]]?? = None
+	print(([] if c else None) == none, " ", ([Ok(1)] if c else None) == none)
+	var inner: Array[Result[int, int]]??? = Some(None)
+	print(Some([Ok(1)] if c else None) == inner, " ", (Some([Ok(1)]) if c else Some(None)) == inner)

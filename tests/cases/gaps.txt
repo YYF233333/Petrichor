@@ -13,6 +13,7 @@
     8 The compiler does not support this yet (a user-defined iterator).
     7 The compiler does not support this yet (constants: not written yet).
     4 The compiler does not support this yet (`is_instance_of`).
+    4 The compiler does not support this yet (calls: not written yet).
     3 The compiler does not support "_get" yet.
     3 The compiler does not support @tool yet.
     3 The compiler does not support signals of an interface yet.
@@ -22,7 +23,6 @@
     2 The compiler does not support @export_range yet.
     2 The compiler does not support @export_tool_button yet.
     2 The compiler does not support this yet (an argument with a name).
-    2 The compiler does not support this yet (calls: not written yet).
     1 The compiler does not support this yet (a constant of this type).
     1 The compiler does not support this yet (a read-only constant container of this type).
     1 The compiler does not support this yet (a static function value overridden in a subclass).
@@ -38,13 +38,13 @@
    23 The compiler does not support parameters that take any number of values yet.
    15 The compiler does not support @rpc yet.
    14 The compiler does not support this yet (engine: not written yet).
+   13 The compiler does not support this yet (calls: not written yet).
    10 The compiler does not support "_get" yet.
    10 The compiler does not support this yet (constants: not written yet).
     8 The compiler does not support @export yet.
     8 The compiler does not support this yet (`is_instance_of`).
     6 marks behind one of these or a syntax error
     5 The compiler does not support "_set" yet.
-    5 The compiler does not support this yet (calls: not written yet).
     4 The compiler does not support this yet (a static function value overridden in a subclass).
     4 The compiler does not support this yet (what `is` shows here of the class of a variable).
     1 The compiler does not support this yet (assignment to a dictionary key written as a member).
@@ -60,7 +60,7 @@
    65 a dictionary with keys or values of this type is not supported yet
    38 The compiler does not support this yet (classes: not written yet).
    33 passing a value of this type to the host or taking one from it is not supported yet
-   25 The compiler does not support this yet (calls: not written yet).
+   27 The compiler does not support this yet (calls: not written yet).
    25 the operation array.any is not supported yet
    24 The compiler does not support this yet (a type or a function as a value).
    21 an array of values of this type is not supported yet
