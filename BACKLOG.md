@@ -139,6 +139,20 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   print(holder.call("get_meta", "x"))      # <Freed Object>
   ```
 - A write by name that is refused, as `set("saved", freed)` or `set("speed", "3")`, reports `WriteRefused` at the declaration of the member and not at the `set(...)` (spec §6.3.2 point 1). `ch6/by-name.pet`, `ch6/leaves.pet` and `ch6/received.pet` have the cases, which wait for the compiler.
+- Where a function that another one has called fails, what it holds goes before the error is reported (spec §4.1.3 point 1 has the report first). In the function that the host has called the order is right. An initial value of a member and a default of a parameter are alike. `failed` in `ch4/release.pet` expects the report first, but waits for the compiler, as the file has a user-defined iterator.
+  ```gdscript
+  func inner(z: int) -> int:
+  	var c := Item.new("inner")
+  	return 20 / z
+
+  @reflect func called(z: int) -> void:
+  	print(inner(z))  # called(0): "drop inner", then IntDivByZero
+  ```
+- A struct or a case with a payload goes after what its last field has made on the way, and by spec §4.3.1 point 1 it goes before, as it is made later. An array that is written out has the right order.
+  ```gdscript
+  # `size()` takes an Item and gives an int, and `by_struct()` takes the struct Duo.
+  by_struct(Duo(a = Item.new("f"), n = size(Item.new("t"))))  # drop t, drop f
+  ```
 - A packed array read out of a frozen key of a plain dictionary is the one in the key, not a copy (spec §4.4.4 point 2):
   ```gdscript
   var p: PackedInt32Array = [1]

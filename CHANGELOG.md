@@ -23,6 +23,8 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime keeps a temporary array of arrays, or another container with containers in it, to the end of the statement as it does every other value, so an object that was put into one through a bare `Array` or `Dictionary` is released there and no longer while the statement runs ([0487dfd6](https://github.com/YYF233333/Petrichor/commit/0487dfd6)).
+- Runtime releases what the source of a `for` loop has made once all of the source is worked out, so in `for n in [size(Item.new("a")), say()]` the `Item` stays until `say()` has run ([5e2e6723](https://github.com/YYF233333/Petrichor/commit/5e2e6723)).
 - Runtime reports `CallFailed` when `call()` hands over an argument that does not fit, where it reported `CallArgs` ([fbd659d1](https://github.com/YYF233333/Petrichor/commit/fbd659d1)).
 - Runtime refuses a freed object that is passed by itself to a `Variant` parameter or written to a `Variant` property by name, as it does for every other type ([fbd659d1](https://github.com/YYF233333/Petrichor/commit/fbd659d1)).
 - Runtime shows a container within itself as `...`, so an array of 1 and itself prints `[1, ...]`, where it printed `[1, [...]]` ([12be3a31](https://github.com/YYF233333/Petrichor/commit/12be3a31)).
