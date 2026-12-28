@@ -51,10 +51,6 @@ func init_level():
 
 func start_goal_1():
 	current_goal_id = 1
-	#BreakoutManager.pause_game()
-	#await Utility.dialogue("press [UpArrow] or [W] to shoot a ball")
-	#BreakoutManager.continue_game()
-	#Utility.dialogue("shot")
 	BreakoutManager.goal_text_changed.emit("press [UpArrow] or [W] to shoot a ball")
 
 func end_goal_1():
