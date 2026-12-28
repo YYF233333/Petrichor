@@ -41,7 +41,7 @@ structure Project where
   aliases : List (DeclId × Written)
   written : List ((DeclId × Part) × Written)
   infer   : List ((DeclId × Part) × (DeclView → Option View))
-  constants : Known := []
+  constants : List (DeclId × Int64) := []
   /-- The items that wait for each other, in the order of the waiting. -/
   cycles  : List (List Item) := []
   /-- A file whose `class_name` could not be read. -/
@@ -250,7 +250,8 @@ def Project.transcript (p : Project) (st : State) : Transcript :=
         files := p.paths.zipIdx.map fun (s, i) => (i.toUInt32, s)
         decls := p.paths.zipIdx.filterMap fun (_, i) =>
           if (p.facts (.decl ⟨i.toUInt32, 0⟩)).isSome then some (i.toUInt32, p.within ⟨i.toUInt32, 0⟩) else none }
-    items := st.known.reverse.map fun ⟨i, a⟩ => ⟨.inr i, a⟩
+    items := st.known.reverse.map (fun ⟨i, a⟩ => ⟨.inr i, a⟩) ++
+      p.constants.map (fun (d, n) => ⟨.inr (.const d), .value (.int n)⟩)
     calls := st.calls.reverse
     cycles := st.cycles.reverse
     facts := facts.map fun f => ⟨.inl f, p.facts f⟩ }
@@ -277,7 +278,7 @@ def numbered (p : Project) : IO Unit := do
 unsafe def run (folder : Option System.FilePath) (p : Project) (expected : Option DeclView) (errors : List Item) :
     IO Unit := do
   numbered p
-  let mut st : State := { known := p.constants }
+  let mut st : State := {}
   for i in p.items do
     st ← solve p i [] st
   unless st.cycles.reverse == p.cycles do
@@ -313,7 +314,7 @@ unsafe def run (folder : Option System.FilePath) (p : Project) (expected : Optio
     | .error why => throw <| .userError s!"{p.name}: its transcript is not read back: {why}"
   unless t.wrong.isEmpty do throw <| .userError s!"{p.name}: {repr t.wrong}"
   if let some folder := folder then IO.FS.writeBinFile (folder / s!"{p.name}.transcript") bytes
-  IO.println s!"{p.name}: {st.known.length} items, {st.cycles.length} cycles, {n} questions in order"
+  IO.println s!"{p.name}: {t.items.length} items, {st.cycles.length} cycles, {n} questions in order"
 
 def n (s : String) : Written := .name 0 (nameOf s)
 def ap (s : String) (args : List String) : Written := .apply 0 (n s) (args.map n)
@@ -518,7 +519,8 @@ def project : Project where
   written := [((message, .value), n "String"), ((rest 1, .value), n "int"), ((rest 13, .value), n "int"), ((rest 5, .value), n "g"),
       ((rest 9, .value), n "g")] ++
     types.zipIdx.map fun ((w, _), i) => ((decl (vars + i), .value), w)
-  constants := [⟨.const (rest 1), .value (.int 1)⟩, ⟨.const (rest 13), .value (.int 1)⟩]
+  -- The real checker reads both the type and value of E to infer the types of g, h and Item.
+  constants := [(rest 1, 1), (rest 13, 1)]
   infer := [(rest 2, rest 1), (rest 7, rest 1), (rest 15, rest 13)].map fun (d, e) =>
     ((d, .value), fun v => match v.item (.alias d none) with
       | .value => v.item (.type e .value)

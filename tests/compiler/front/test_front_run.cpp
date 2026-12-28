@@ -145,16 +145,18 @@ TEST_CASE("Lean on the parsed samples gives the answers worked out by hand") {
 		CHECK_FALSE(expected->items.empty());
 		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
 			CAPTURE(name);
-			const auto check = [&](PetrichorFrontJob job, const wire::Bytes &input, const OtherItems &others, const wire::Bytes &answer) {
+			const auto check = [&](PetrichorFrontJob job, const wire::Bytes &input, const OtherItems &others, const wire::Item &item, const wire::Bytes &answer) {
 				const Called called = call_here(job, input, &project.facts(), &others);
-				CHECK(called.status == PETRICHOR_FRONT_DONE);
-				CHECK(called.results == 1);
+				if (called.status != PETRICHOR_FRONT_DONE || called.results != 1) {
+					FAIL_CHECK("status " << called.status << ", results " << called.results);
+					return false;
+				}
 				if (called.unanswered) {
 					const auto *missing = std::get_if<wire::Item>(&*called.unanswered);
 					FAIL_CHECK((missing ? shown(*missing, wire::encode(*missing)) : "unanswered fact"));
 					return false;
 				}
-				CHECK(called.answer == answer);
+				CHECK_MESSAGE(called.answer == answer, shown(item, called.answer) << " expected " << shown(item, answer));
 				return true;
 			};
 			std::set<wire::Bytes> on_cycle;
@@ -177,7 +179,7 @@ TEST_CASE("Lean on the parsed samples gives the answers worked out by hand") {
 					wire::write_sized(substitutes, *answer);
 					on_cycle.insert(wire::encode(item));
 				}
-				if (check(PETRICHOR_FRONT_CYCLE, inputs.cycle(cycle), others, substitutes)) {
+				if (!cycle.empty() && check(PETRICHOR_FRONT_CYCLE, inputs.cycle(cycle), others, cycle.front(), substitutes)) {
 					for (const wire::Item &item : cycle) {
 						counts[kind_of(item)]++;
 					}
@@ -194,7 +196,7 @@ TEST_CASE("Lean on the parsed samples gives the answers worked out by hand") {
 				const auto input = inputs.item(item);
 				if (!input) {
 					FAIL_CHECK("no parsed input");
-				} else if (check(PETRICHOR_FRONT_ITEM, *input, OtherItems(answers, { item }), answered.answer)) {
+				} else if (check(PETRICHOR_FRONT_ITEM, *input, OtherItems(answers, { item }), item, answered.answer)) {
 					counts[kind_of(item)]++;
 				}
 			}
