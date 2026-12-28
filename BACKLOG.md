@@ -136,9 +136,19 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   	var a: Box[Box[int?]] = Box.Full(value = Box.Full(value = None))  # untyped at `None`
   	var b: Box[int?] = same(Box.Full(value = None))                   # untyped at `None`
   	var c: Array[Box[int?]] = [Box.Full(value = None)]                # accepted
-  	print(a, b, c)
+  	var o: int? = 1
+  	var d: Array[int]? = same(o.map(func(x): return []))              # untyped at the lambda
+  	print(a, b, c, d)
   ```
   A struct is like the enum. `argument` in `lean/Front/Check/Call.lean` gives an argument its goal.
+- A literal that is looked for among items which want it in several types is `[unsupported]` (spec §3.2.4):
+  ```gdscript
+  func f(floats: Array[float], bare: Array) -> void:
+  	print([1] in [floats, [1]])
+  	print([1, 2.5] in [bare, floats])
+  ```
+  `search` in `lean/Front/Check/Operator.lean` builds it once. What stands in it has to be worked out once, but each of its types has to be built where it stands, with its keys frozen and the items that it drops released there (§4.1.1 point 1, §4.3.1, §4.4.4 point 2). Saving the parts and building them all behind the last item changed what programs print. `tests/cases/ch3/beside-some-several.pet` waits for it. Corpus v3 has three lines with a literal in front of `in [`, all with one type.
+- A lambda is `[unsupported]` if the type of its parameter hangs on what it gives itself and on literals (spec §3.5.4 point 3), as in `var ys: Array[int] = xs.reduce(func(acc, x): return acc + [x], [])`, and in `transform([[1]], func(x): return [])` for `func transform[T](xs: Array[T], g: func(T) -> T) -> T`. `circular` in `lean/Front/Check/Infer.lean` finds these.
 
 ## Runtime
 

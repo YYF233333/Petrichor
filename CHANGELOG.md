@@ -23,6 +23,11 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language builds a literal for the type on the other side of a comparison also where `Some` or a condition with `None` stands around one of them, as in `[] == Some([1])`, `[1] == Some([1.0])` and `[1] in [Some([1.0])]`, where it reported an error ([d7b7b36a](https://github.com/YYF233333/Petrichor/commit/d7b7b36a)).
+- Language compares what is looked for with each item of an array that is written there by itself, so `[] in [xs, [1]]` is an error, where `[]` was built for `xs`, and `[1] in [floats, [1]]`, which needs the `[1]` in two types, is not supported yet ([d7b7b36a](https://github.com/YYF233333/Petrichor/commit/d7b7b36a)).
+- Language builds each arm of a condition for a `Variant` or a bare container beside it also where another arm is `None`, so for `v` with `[1]` in it `v == (([1] if c else [2.0]) if c else None)` can be `true`, where `[1]` had become `[1.0]` ([d7b7b36a](https://github.com/YYF233333/Petrichor/commit/d7b7b36a)).
+- Language fills in what the arguments of a call leave open from where its result goes, as in `var b: Array[int]? = a.map(func(x): return [])` and `var r: Result[int, String] = same(Ok(1))`, where it reported an error ([09a40a26](https://github.com/YYF233333/Petrichor/commit/09a40a26)).
+- Language takes what every argument of a call tells of the types of a lambda, in whatever order they stand, as in `apply(1, func(x): return [x])`, where it reported an error ([09a40a26](https://github.com/YYF233333/Petrichor/commit/09a40a26)).
 - Language refuses a case of an enum that would have to hold itself without end also where its type arguments are left out, as in `Box.Full(value = x)` for `Box[Loop].Full(value = x)` ([2d840f0b](https://github.com/YYF233333/Petrichor/commit/2d840f0b)).
 - Runtime makes a `Projection` from a `Basis` or a `Transform2D` in a `Variant`, and an `int` or a `float` from a `NodePath` in one, as it does where the type is known, where it reported `ConstructFailed` ([41c3fc30](https://github.com/YYF233333/Petrichor/commit/41c3fc30)).
 - Runtime reports `ElementType` when a packed array is made from an array in a `Variant` with an item that does not fit, so `PackedInt32Array(v)` with `[1, 1.5]` in `v` fails as with a known array, where it gave `[1, 1]` ([41c3fc30](https://github.com/YYF233333/Petrichor/commit/41c3fc30)).
