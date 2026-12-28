@@ -22,6 +22,9 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language preserves independent type errors inside loops that hit the analysis limit or oscillate, specializes generic properties, signals, enums and interface implementations, and rejects host crossings without runtime bindings before writing bytecode ([ed2160f1](https://github.com/YYF233333/Petrichor/commit/ed2160f1)).
+- Runtime breaks only cyclic member edges on preloaded resources at shutdown, propagates `_to_string()` errors through `str()`, checks binary scenes during headless builds and fails command-line exports when scenes have errors ([ed2160f1](https://github.com/YYF233333/Petrichor/commit/ed2160f1)).
+- Editor revalidates open scripts whose initial check timed out even after switching tabs ([ed2160f1](https://github.com/YYF233333/Petrichor/commit/ed2160f1)).
 - Language accepts a read of an `@late` variable that a struct field default could have set, and now reports a definite early read at compile time even after `S()` when `S` has no fields or only literal defaults ([518b0ba7](https://github.com/YYF233333/Petrichor/commit/518b0ba7), [de6eb515](https://github.com/YYF233333/Petrichor/commit/de6eb515)).
 - Editor checks unsaved scripts and scenes with the project checker, accepts valid `@export_range` arguments and discards diagnostics from earlier edits ([d4aee0e9](https://github.com/YYF233333/Petrichor/commit/d4aee0e9), [23759e42](https://github.com/YYF233333/Petrichor/commit/23759e42)).
 - Editor reports unknown names in other files even when a syntax error follows a readable `class_name` ([38a04315](https://github.com/YYF233333/Petrichor/commit/38a04315)).
