@@ -1,10 +1,10 @@
 """Runs cases in Godot as GDScript and compares what they print.
 
-    python tests/cases/godot.py GODOT WORK [NAME...]
+    python tests/cases/godot.py GODOT [WORK [NAME...]]
 
 GODOT is the console executable, WORK a directory for a project of its own,
-which is made if it is not there. NAME is the name of a file without `.pet`.
-Without names all of these run:
+which is made if it is not there. Without one it is in build/ and goes at the
+end. NAME is the name of a file without `.pet`. Without names all of these run:
 
 - `scripts/NAME.pet`, by the GDScript text in `scripts/gdscript/NAME.gd`.
 - `*/tables*.pet`, whose own text is GDScript once each `@reflect` is taken out.
@@ -12,17 +12,20 @@ Without names all of these run:
   behind the first line of the case.
 
 Every case has to print what it shows, up to its first program error. What
-Godot does at an error is another matter. Exits with 1 if something differs.
+Godot does at an error is another matter. Exits with 1 if something differs
+or nothing runs.
 """
 
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 import index
 
 HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 MARK = "--- step "
 
 
@@ -88,10 +91,11 @@ def printed(godot, work, text, cases):
 
 
 def main(godot, work, names):
-    failed = 0
+    failed = ran = 0
     for file, name, text, pet in programs():
         if names and file not in names:
             continue
+        ran += 1
         cases = shown(pet)
         got, problem = printed(godot, pathlib.Path(work), text, cases)
         wrong, steps = [], [s for case in cases for s in case]
@@ -110,9 +114,14 @@ def main(godot, work, names):
                 a, b = (x[i] if x and i < len(x) else None for x in (want, seen))
                 if a != b:
                     print(f"    shown   {a!r}\n    printed {b!r}")
-    return bool(failed)
+    print(f"{ran} programs, {failed} differ")
+    return int(failed > 0 or ran == 0)
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3:]))
+    if len(sys.argv) < 2:
+        sys.exit("python tests/cases/godot.py GODOT [WORK [NAME...]]")
+    godot, *rest = sys.argv[1:]
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as own:
+        sys.exit(main(godot, *(rest[:1] or [own]), rest[1:]))

@@ -79,12 +79,12 @@ def reports(errors):
 
 
 class Steps:
-    """A new project in build/<name>/game that the editor builds and the game plays, step by step."""
+    """A new project in build/exec-rebuild/game that the editor builds and the game plays, step by step."""
 
-    def __init__(self, godot, name):
+    def __init__(self, godot):
         # To end the program with the console on Windows leaves the one that it started running.
         self.godot = godot.replace("_console.exe", ".exe")
-        self.work = os.path.join(ROOT, "build", name)
+        self.work = os.path.join(ROOT, "build", "exec-rebuild")
         self.game = os.path.join(self.work, "game")
         self.number = 0
         self.step = ""
@@ -142,7 +142,7 @@ class Steps:
     def play(self, name, *looks):
         """What rebuild/watch.gd noted of the scene. `looked` is what the script `looks` found before it."""
         notes = os.path.join(self.work, f"{self.number}-{name}.json")
-        # This project and access.py share the default game log (Godot 6b1d992,
+        # Games with the same application name share the default log (Godot 6b1d992,
         # core/os/os.cpp:336-350, main/main.cpp:2313-2340).
         log = os.path.join(self.work, "game.log")
         code, said = self.start(name, 120, "--log-file", log, "--quit-after", "600", "--", f"res://{name}.tscn", notes.replace("\\", "/"), *looks)
@@ -227,7 +227,7 @@ def main(godot):
     count, divide = read(PET, "count.pet"), read(PET, "divide.pet")
     moved = replaced(divide, "\nfunc _process", "\n# Three lines\n# above the\n# division.\nfunc _process")
     broken = replaced(moved, "share = 12 / parts", 'share = "twelve"')
-    steps = Steps(godot, "exec-rebuild")
+    steps = Steps(godot)
     steps.write("count.pet", count)
     steps.write("divide.pet", divide)
     steps.write("count_marked.pet", marked(count, "hp"))

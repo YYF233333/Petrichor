@@ -28,11 +28,13 @@ fault blank, as the program `recovery/ch2/parts`. Each report listed there has t
 same bytes with the same severity and code, and any other error without a mark is one too much.
 The original files stay as they are, and their marks still supply the expectations.
 
-`python tests/cases/steps.py ARTIFACTS GODOT` runs compiled projects in a headless
-Godot. Each directory in ARTIFACTS has the name of a case project, with the
-script `PATH.pet` stored as `PATH.petk` and the source range of each step in
-`PATH.pet.places`. A program is tested as a whole. A missing artifact, a
-step that did not run, or a result that differs fails the comparison.
+`python tests/cases/steps.py GODOT` builds the programs with steps in the editor, as
+`--build-solutions` does for any project, and runs them in a headless Godot. It needs
+the libraries of `scons library`. A program without code, a result that differs, any
+other error, an object that is left and a bad end of Godot fail the run. Its tables
+`ENGINE` and `KEPT` list the few exceptions with their reasons. A case with
+`release build` waits until a runner can take that step. The run lists it and does not
+fail for it.
 
 Both commands take `--write FILE` to record results for each case and
 `--against FILE` to compare results for the same cases across revisions.
@@ -45,7 +47,7 @@ the differences and why.
 
 The programs whose names begin with `tables` have many values for the built-in
 functions. Their text without each `@reflect` is GDScript too, and
-`python tests/cases/godot.py GODOT WORK` runs them in Godot and compares. It does
+`python tests/cases/godot.py GODOT` runs them in Godot and compares. It does
 so too with the programs of `NAME.pet` for which `NAME.gd` beside it has the same in
 GDScript.
 
@@ -126,6 +128,10 @@ released (§4.1.3), so it stands in its place among the lines. A runner that
 cannot see that order may compare the lines and the errors as two sequences, and
 says so.
 
+Godot names the file and the line of an error and no column, so `steps.py` compares
+those. Where another operation in the line can fail with the same `KIND`, the
+statement goes on in the next line behind a `\`.
+
 ### Steps
 
 | Step | What the host does |
@@ -136,7 +142,8 @@ says so.
 | `frame` | lets one whole frame of the main loop pass, with its timers and deferred calls |
 
 Every case is a run of its own, with no class initialized. After its last step
-the host lets go of the object; what is seen then does not count.
+the host lets go of the object. What the program prints then does not count, but an
+error does, and so does a line that comes only as Godot ends.
 
 A line `#> needs Godot` directly below the first one marks a case whose result
 depends on what the engine does by itself, beyond making, holding and freeing

@@ -76,6 +76,19 @@ def split(line, found, first, last):
     return [(a + len(line[a:b]) - len(line[a:b].lstrip()), b) for a, b in parts if line[a:b].strip()]
 
 
+def unbroken(text):
+    """The text with each statement that goes on behind a `\\` in one line."""
+    made, joined = [], False
+    for line in text.splitlines():
+        if joined:
+            before, line = made.pop(), line.lstrip()
+            line = before + (" " if re.search(r"\w$", before) and re.match(r"\w", line) else "") + line
+        found = [] if line.lstrip().startswith("#") else tokens(line)
+        joined = bool(found) and found[-1].text == "\\"
+        made.append(line[:found[-1].start] if joined else line)
+    return "\n".join(made) + "\n"
+
+
 def closing(found, i):
     """The index of the bracket that closes the one at i, or None."""
     return next((j for j in range(i + 1, len(found)) if found[j].depth == found[i].depth and found[j].text in (")", "]", "}")), None)
@@ -100,14 +113,14 @@ class Program:
 
     def read(self):
         """Finds the functions, and for each line that is a statement of its own the function it is in."""
-        blocks, depth, joined = [], 0, False
+        blocks, depth = [], 0
         for n, (line, found) in enumerate(zip(self.lines, self.tokens)):
             if not found:
                 continue
-            whole = depth == 0 and not joined
+            whole = depth == 0
             total = sum(t.text in "([{" for t in found) - sum(t.text in ")]}" for t in found)
-            single = whole and total == 0 and found[-1].text != "\\"
-            joined, depth = found[-1].text == "\\", depth + total
+            single = whole and total == 0
+            depth += total
             if not whole:
                 continue
             indent = len(line) - len(line.lstrip())
@@ -304,7 +317,7 @@ def variant(program, changes):
 
 def variants(text, most=None):
     """[(program, changes)]: the nth has the nth change of each function."""
-    program, each = Program(text), collections.defaultdict(list)
+    program, each = Program(unbroken(text)), collections.defaultdict(list)
     for c in program.changes():
         each[c.function].append(c)
     count = max(map(len, each.values()), default=0)

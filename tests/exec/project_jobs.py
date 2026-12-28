@@ -10,6 +10,16 @@ import sys
 JOBS = int(os.environ.get("PETRICHOR_TEST_JOBS", "4"))
 
 
+def own_settings(folder):
+    """The environment for a Godot that keeps its settings and its cache in the folder."""
+    env = os.environ.copy()
+    if sys.platform == "linux":
+        # Settings and the help cache can both be written on a first run (Godot 6b1d992,
+        # editor/settings/editor_settings.cpp:1583-1590, editor/doc/editor_help.cpp:3144).
+        env.update(XDG_CONFIG_HOME=str(folder / "config"), XDG_CACHE_HOME=str(folder / "cache"))
+    return env
+
+
 def projects(script, godot, names, check):
     if JOBS == 1 or len(names) == 1:
         return {name: check(godot, name) for name in names}
@@ -17,15 +27,10 @@ def projects(script, godot, names, check):
     def start(name):
         folder = pathlib.Path(script).resolve().parents[2] / "build" / "project-jobs" / name
         folder.mkdir(parents=True, exist_ok=True)
-        env = os.environ.copy()
-        if sys.platform == "linux":
-            # Settings and the help cache can both be written on a first run (Godot 6b1d992,
-            # editor/settings/editor_settings.cpp:1583-1590, editor/doc/editor_help.cpp:3144).
-            env.update(XDG_CONFIG_HOME=str(folder / "config"), XDG_CACHE_HOME=str(folder / "cache"))
         log = folder / "output.log"
         with log.open("wb") as out:
             command = [sys.executable, "-uB", script, godot, "--job", name]
-            code = subprocess.run(command, env=env, stdout=out, stderr=subprocess.STDOUT).returncode
+            code = subprocess.run(command, env=own_settings(folder), stdout=out, stderr=subprocess.STDOUT).returncode
         return name, code == 0, log
 
     right = {}

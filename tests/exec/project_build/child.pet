@@ -1,0 +1,13 @@
+class_name Child extends Parent
+
+func hurt(n: int) -> int:
+	return super.hurt(n / 2)
+func twice(n: int) -> int:
+	hurt(n)
+	return hp
+
+
+class Shield extends Object:
+	var left := 3
+	func absorb(n: int) -> int: return n - left
+# parent.pet: class_name Parent extends Node, with var hp and func hurt(n: int) -> int

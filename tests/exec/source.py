@@ -1,10 +1,9 @@
 """Compile .pet scripts in the editor, and run and export games of them.
 
-    python tests/exec/source.py [godot] [--only rebuild|access|scripts|export]
+    python tests/exec/source.py [godot] [--only rebuild|scripts|export]
 
-Four parts, each with a new project of its own and a result of its own:
+Three parts, each with a new project of its own and a result of its own:
 rebuild   rebuild.py, the plainest scripts through several builds of one project
-access    access.py, a game with objects of classes in other files
 scripts   the five of tests/exec/pet in their scene, beside their GDScript twins
 export    source-free packs of standalone scripts and of an attack scene with scripts that call one another,
           which the editor's own program plays with the editor's library
@@ -25,7 +24,6 @@ import shutil
 import subprocess
 import sys
 
-import access
 import project_build
 import rebuild
 from project_jobs import projects
@@ -217,7 +215,7 @@ def export(godot, template=None):
 
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parts = {"rebuild": lambda godot: rebuild.main(godot) == 0, "access": lambda godot: access.main(godot) == 0, "scripts": scripts, "export": lambda godot: export(godot, template)}
+    parts = {"rebuild": lambda godot: rebuild.main(godot) == 0, "scripts": scripts, "export": lambda godot: export(godot, template)}
     options.add_argument("godot", nargs="?", default=GODOT)
     which = options.add_mutually_exclusive_group()
     which.add_argument("--only", choices=parts)

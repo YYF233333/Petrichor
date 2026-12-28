@@ -1336,7 +1336,7 @@ reply 0
 expect load cell[Item][ref9]=Full(Some(ref1)); value.copy[Item](ref1); load cell[int][ref1]=Full(4); release(ref1) => ok(5) gives []
 
 # tests/core-e/dispatch.e, `d.hit() + d.hit(3)` on an Enemy known as its interface
-# (tests/core-e/pending/dispatch.pet): 10 less the method's own default, 1, is 9, less 3
+# (tests/exec/project_build/dispatch.pet): 10 less the method's own default, 1, is 9, less 3
 # is 6, and 9 + 6 is 15 (spec §3.3 point 1).
 case exec/k/lowered/dispatch.k script.A.func.strike sync(0) obj1@1:script.A.Enemy
 store rt.binding_live.script.Shared.Damageable[obj1@1:script.A.Enemy]=true
@@ -1423,7 +1423,7 @@ reply 0
 expect test.note(4); rt.fail.BindingTerminated(site); value.drop[script.Hit](ref1@1:script.Kept) => fault(fault3) gives []
 
 # tests/core-e/property.e: `x.points.append(next())` on a property known from an interface
-# (spec §4.3.2 point 3; tests/core-e/pending/shared-copy.pet, and results.txt beside it).
+# (spec §4.3.2 point 3).
 # Plain's is a variable, so its object is read before next() and the setter does not run.
 case exec/k/lowered/property.k script.A.func.add sync(0) obj1@1:script.Plain
 store member.script.Plain.points[obj1@1:script.Plain]=ref7

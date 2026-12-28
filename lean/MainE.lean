@@ -566,7 +566,7 @@ def runCases : List RunCase := [
     expect := "make(3); make(3) => ok(5) gives []" },
   { file := "wrongtype.e", entry := "tick", args := [.int 3], script := [reply 0 [.int 7], .resume (item 4) {}]
     expect := "wait(3); await 7 => ok(ref4) gives []" },
-  -- §3.3 point 1: the default is that of the method entered, 1, and then 3 (pending/results.txt). An
+  -- §3.3 point 1: the default is that of the method entered, 1, and then 3. An
   -- entry of the class stands between the slot and the method, which takes one more argument.
   { file := "dispatch.e", entry := "script.A.func.strike", args := [.ctx .sync 0, seen "script.A.Enemy"]
     store := enemyStore 10, script := [rel]
@@ -654,7 +654,7 @@ where
 
 /-! `shared-copy.e` changes a property that it knows from an interface. Behind it stand a class
 whose `points` is a variable, and one whose `points` belongs to the engine, which gives a copy
-and takes one back. The two cases of `pending/results.txt` for it run on these. -/
+and takes one back. Its two cases run on these. -/
 
 def sharedRows : String := "
   type script.B.Plain = class extends Object bound implements [script.Shared.Path]

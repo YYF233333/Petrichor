@@ -174,6 +174,45 @@ class CheckAll(unittest.TestCase):
         unplugged_green = {"cases": (0, "all  1  0  0  0\n1 programs, 0 without marks; 0 errors too much\n", "found | ch2/keep\n")}
         self.assertEqual(self.compare(old, unplugged_green, "--fail-on-regression")[0], 3)
 
+    def steps(self, code, *states, right=None, tail="what this run cannot notice:\n  - more\n"):
+        """A run of tests/cases/steps.py that came to these states, and says that it did."""
+        kinds = [state.partition(" | ")[0].partition(": ")[0] for state in states]
+        ended, unwritten = kinds.count("too much"), kinds.count("a step that is not written yet")
+        right, wrong = kinds.count("whole") if right is None else right, kinds.count("whole, wrong")
+        cases = len(states) - ended
+        log = (f"wrong: something\n\n{cases} cases with steps in 9 programs\n  {right + wrong} run, {right} give what they should, {wrong} do not\n"
+               f"  {cases - kinds.count('whole') - wrong} are not run, {unwritten} of them for a step that is not written yet\n"
+               f"  {ended} processes of several cases end as they should not\n\nwhat was seen as it should be: 7 lines\n{tail}")
+        return {"steps": (code, log, "".join(state + "\n" for state in states))}
+
+    def test_cases_with_steps(self):
+        good, wrong, waits = "whole | ch4/a.pet | one", "whole, wrong | ch4/a.pet | two", "not loaded: a reason | ch4/b.pet | three"
+        unwritten, ended = "a step that is not written yet: release build | ch4/order.pet | four", "too much | group 1, process 1 of 2 cases: Godot ends with -11"
+        old = self.steps(1, good, wrong, waits, unwritten)
+        for name, new, wanted, shown in (
+            ("the same", old, 0, "steps: 0 added, 0 removed"),
+            ("repaired", self.steps(0, good, wrong.replace(", wrong", ""), "whole | ch4/b.pet | three", unwritten), 0, ""),
+            ("another reason", self.steps(1, good, wrong, waits.replace("a reason", "another"), unwritten), 3, "+ not loaded: another | ch4/b.pet | three"),
+            ("a process", self.steps(1, good, wrong, waits, unwritten, ended), 3, "+ " + ended),
+            ("a dropped failure", self.steps(1, good, waits, unwritten), 3, "+ dropped | ch4/a.pet | two"),
+            ("all but one dropped", self.steps(0, good), 3, "+ dropped | ch4/order.pet | four"),
+        ):
+            with self.subTest(name):
+                code, log = self.compare(old, new, "--fail-on-regression")
+                self.assertEqual(code, wanted)
+                diff = max(self.runs.glob("*/changes.txt"), key=lambda path: path.stat().st_mtime_ns).read_text(encoding="utf-8")
+                self.assertIn(shown, diff)
+        self.assertEqual(self.compare(self.steps(1, good, wrong, ended), self.steps(1, good, wrong), "--fail-on-regression")[0], 0)
+
+    def test_steps_without_whole_evidence(self):
+        states = "whole | ch4/a.pet | one", "whole, wrong | ch4/a.pet | two"
+        old = self.steps(1, *states)
+        (code, log, listed) = old["steps"]
+        for name, new in (("no totals", (code, "Traceback\n", listed)), ("ends behind the totals", self.steps(1, *states, tail="Traceback\n")["steps"]),
+                          ("other counts", self.steps(1, *states, right=2)["steps"]), ("no states", (code, log))):
+            with self.subTest(name):
+                self.assertEqual(self.compare(old, {"steps": new}, "--fail-on-regression")[0], 2)
+
     def test_cannot_compare(self):
         summary = "all  0  0  2  0\n2 programs, 0 without marks; 0 errors too much\n"
         cases = {"cases": (1, summary, "missed | first\nmissed | second\n")}

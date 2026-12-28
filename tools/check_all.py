@@ -86,13 +86,15 @@ STAGES = [
     [["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
     [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
-      ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
+      ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]],
+      ["functions", [*PY, "tests/cases/functions.py", "GODOT"]], ["gdscript", [*PY, "tests/cases/godot.py", "GODOT"]]],
      *independent(["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]],
                   ["project-load", [*PY, "tests/editor/run.py", "GODOT", "--build"]]),
      ["library", [*PY, "tests/library/run.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]],
      *independent(["compile", [*PY, "tests/compile/run.py"]], ["project-lean", [*PY, "tests/exec/project_build.py", "lean"]],
       ["project-godot", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT"]],
-      ["project-linked", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT", "--pressure"]])],
+      ["project-linked", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT", "--pressure"]],
+      ["steps", [*PY, "tests/cases/steps.py", "GODOT"]])],
 ]
 
 
@@ -106,7 +108,7 @@ def steps_of(stages):
 
 STEPS = [name for name, _ in steps_of(STAGES)]
 CASES = ("cases", "mutants", "pairs")
-DETAILS = (*CASES, "texts", "editor-real", "compiler-tests")
+DETAILS = (*CASES, "steps", "texts", "editor-real", "compiler-tests")
 
 
 def git(*args, stdin=None, **env):
@@ -154,6 +156,8 @@ def run(step, folder, godot, projects=None):
         command = [str(ROOT / "tests/compiler/bin" / ("compiler_tests" + EXE)), *command[1:]]
     elif name in CASES:
         command += ["--full", "--write", str(folder / f"{name}.states")]
+    elif name == "steps":
+        command += ["--write", str(folder / "steps.states")]
     started = time.monotonic()
     with open(folder / f"{name}.log", "wb") as log:
         try:
@@ -212,6 +216,10 @@ def chain(item, folder, godot, alone):
     return [run(step, folder, godot, inputs) for step in item]
 
 
+def marks(path):
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+
+
 def observations(folder, name, note):
     """Keep multiplicities. A second report at the same place can itself be the regression."""
     path = folder / f"{name}.log"
@@ -221,12 +229,29 @@ def observations(folder, name, note):
         if not totals or any(line.startswith("the program ended in ") for line in lines):
             raise ValueError(f"{path}: incomplete run, check for a program that ended early")
         states = folder / f"{name}.states"
-        lines = [line for line in states.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+        lines = marks(states)
         counts = collections.Counter(line.partition(" | ")[0] for line in lines)
         kinds = ("found", "elsewhere", "missed", "waiting", "too much")
         if counts != {kind: int(n) for kind, n in zip(kinds, totals.groups()) if n != "0"}:
             raise ValueError(f"{states}: counts disagree with {path}, rerun {name}")
         lines = [line for line in lines if not line.startswith("found | ")]
+    elif name == "steps":
+        # What the run cannot notice stands behind the totals.
+        totals = re.findall(r"^(\d+) cases with steps in \d+ programs\n  (\d+) run, (\d+) give what they should, (\d+) do not\n"
+                            r"  (\d+) are not run, (\d+) of them for a step that is not written yet\n"
+                            r"  (\d+) processes of several cases end as they should not\n(?=(?s:.*)^what this run cannot notice:$)", "\n".join(lines), re.M)
+        if len(totals) != 1:
+            raise ValueError(f"{path}: incomplete run, no totals of the cases")
+        every, ran, right, wrong, waiting, unwritten, ended = map(int, totals[0])
+        states = folder / "steps.states"
+        lines = marks(states)
+        kinds = collections.Counter(line.partition(" | ")[0].partition(": ")[0] for line in lines)
+        others = len(lines) - kinds["whole"] - kinds["whole, wrong"] - kinds["too much"]
+        if ((kinds["whole"], kinds["whole, wrong"], kinds["a step that is not written yet"], kinds["too much"], others, len(lines) - ended)
+                != (right, wrong, unwritten, ended, waiting, every) or ran != right + wrong):
+            raise ValueError(f"{states}: counts disagree with {path}, rerun steps")
+        # Like the exit code, this leaves out the steps that nobody has written.
+        lines = [line for line in lines if not line.startswith(("whole | ", "a step that is not written yet: "))]
     elif name == "texts":
         if not lines or not re.fullmatch(r"\d+ texts of \d+ codes", lines[-1]):
             raise ValueError(f"{path}: missing text totals")
@@ -273,10 +298,9 @@ def observations(folder, name, note):
 
 def checked_marks(folder, name):
     path = folder / f"{name}.states"
-    if name not in CASES or not path.is_file():
+    if name not in (*CASES, "steps") or not path.is_file():
         return collections.Counter()
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return collections.Counter(line.partition(" | ")[2] for line in lines if line and not line.startswith(("#", "too much | ")))
+    return collections.Counter(line.partition(" | ")[2] for line in marks(path) if not line.startswith("too much | "))
 
 
 Run = collections.namedtuple("Run", "folder tree steps")

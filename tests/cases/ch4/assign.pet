@@ -164,7 +164,8 @@ func keep(t: Task[void]) -> void:
 
 async func add_late(late: Array[Vector2i]) -> void:
 	var own := Item.new("own")
-	late[last(Item.new("argument"))][await go] += 3
+	late[last(Item.new("argument"))]\
+		[await go] += 3
 	print("added")
 
 func last(item: Item) -> int:
@@ -315,7 +316,8 @@ func new_points() -> int:
 #>   ! IndexOutOfRange at `few[-1]`
 @reflect func vector_gone() -> void:
 	var few: Array[Vector2i] = [Vector2i(1, 2)]
-	few[-1][clear_points(few)] += 3
+	few[-1]\
+		[clear_points(few)] += 3
 
 func clear_points(xs: Array[Vector2i]) -> int:
 	xs.clear()

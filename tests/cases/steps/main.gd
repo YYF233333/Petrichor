@@ -1,10 +1,9 @@
 extends SceneTree
 
-# The host of the cases (../steps.py). Takes the steps of each case in cases.gd and
-# writes what is seen into seen.txt, a line of JSON for each case, with one before it
-# that says which begins: a case can end the whole program.
-
-const Cases := preload("res://cases.gd")
+# The host of the cases (../steps.py). Takes the steps of each case that the script in the first
+# argument lists. Writes what is seen into the file in the second, a line of JSON for each case,
+# with one before it that says which begins: a case can end the whole program. Then the third goes
+# to stdout and to stderr. What comes behind it was still held when Godot began to end.
 
 # All that a step prints or reports, in its order.
 class Seen extends Logger:
@@ -13,41 +12,47 @@ class Seen extends Logger:
 	func _log_message(message: String, error: bool) -> void:
 		now.append(["to stderr" if error else "print", message])
 
-	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor: bool, _type: int, _traces: Array[ScriptBacktrace]) -> void:
-		now.append(["error", rationale if rationale else code])
+	func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _editor: bool, _type: int, _traces: Array[ScriptBacktrace]) -> void:
+		now.append(["error", rationale if rationale else code, file, line])
 
 	func take() -> Array:
 		var before := now
 		now = []
 		return before
 
+var arguments := OS.get_cmdline_user_args()
 var seen := Seen.new()
-var out := FileAccess.open("res://seen.txt", FileAccess.WRITE)
-var all: Array = Cases.all()
+var out := FileAccess.open(arguments[1], FileAccess.WRITE)
+var all: Array = load(arguments[0]).all()
 var case: Array = []
 var step := -1
 var object: Object
+var alone := false
 var steps := []
 var objects := 0
 var orphans := 0
 var pause := 2
+var released := false
 
 func _initialize() -> void:
 	OS.add_logger(seen)
 
-# One frame is from here to here. A case begins some frames after the one before it, so
-# that what that one left to a later frame does not count.
+# One frame is from here to here.
 func _process(_delta: float) -> bool:
 	if pause > 0:
 		pause -= 1
 		return false
+	if released:
+		count()
 	if case.is_empty():
 		if all.is_empty():
 			out.close()
+			print(arguments[2])
+			printerr(arguments[2])
+			OS.remove_logger(seen)
 			return true
 		case = all.pop_front()
 		say({"begin": case[0]})
-		seen.take()
 		if not begin():
 			case = []
 		return false
@@ -67,16 +72,18 @@ func say(line: Dictionary) -> void:
 	out.store_line(JSON.stringify(line))
 	out.flush()
 
+func monitor(what: Performance.Monitor) -> int:
+	return int(Performance.get_monitor(what))
+
 func begin() -> bool:
 	var path: String = case[1]
-	objects = int(Performance.get_monitor(Performance.OBJECT_COUNT))
-	orphans = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
-	seen.take()
-	# Each case has classes of its own, which nothing has initialized.
-	var script := ResourceLoader.load(path + "k", "", ResourceLoader.CACHE_MODE_IGNORE) as Script
-	var why := seen.take()
+	alone = path.ends_with("k")
+	objects = monitor(Performance.OBJECT_COUNT)
+	orphans = monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+	# Alone, each case has classes of its own, which nothing has initialized.
+	var script := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE if alone else ResourceLoader.CACHE_MODE_REUSE) as Script
 	if script == null or not script.can_instantiate():
-		say({"case": case[0], "not loaded": why})
+		say({"case": case[0], "not loaded": seen.take()})
 		return false
 	object = ClassDB.instantiate(script.get_instance_base_type())
 	object.set_script(script)
@@ -84,14 +91,20 @@ func begin() -> bool:
 	step = -1
 	return true
 
+# Members and queued nodes go some frames after the object does.
 func end() -> void:
 	if object is RefCounted:
 		object = null
 	elif is_instance_valid(object):
 		object.free()
 	object = null
-	seen.take()
-	var nodes := int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)) - orphans
-	say({"case": case[0], "steps": steps, "left": int(Performance.get_monitor(Performance.OBJECT_COUNT)) - objects - nodes, "nodes": nodes})
+	released = true
+	pause = 3
+
+# The scripts of a project stay loaded, so the number of objects says nothing there.
+func count() -> void:
+	var nodes := monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) - orphans
+	var left := monitor(Performance.OBJECT_COUNT) - objects - nodes if alone else 0
+	say({"case": case[0], "steps": steps, "released": seen.take(), "left": left, "nodes": nodes})
+	released = false
 	case = []
-	pause = 2

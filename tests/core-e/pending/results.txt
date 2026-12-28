@@ -74,18 +74,6 @@ does in watch: make the function, whose items is the array of three; put a new a
 gives ok(4)
 by   3.3 point 5: count was 1 and items the first array when the function was made
 
-case dispatch script.A.func.strike
-with d an Enemy, hp 10
-does hp = 9 (hit() takes Enemy's own default, 1); hp = 6
-gives ok(15)
-by   3.3 point 1: the default is that of the method entered; 9 + 6
-
-case dispatch script.A.func.strike
-with d an Enemy whose script is replaced between the two calls
-does hp = 9; raise BindingTerminated at `d.hit(3)`
-gives fault
-by   4.2.2 point 2
-
 case match script.A.func.worth
 with o = Give(item rare, price 4; count 3)
 does copy item; read rare = true; read price 4; drop item
@@ -115,18 +103,6 @@ case struct script.A.func.demo
 does make tags; in grow: q shares p's tags; q.at = (2.5, 2.0); push "big"
 gives ok(2.5); p.at is still (1.0, 2.0), and p.tags is ["big"]
 by   4.2.1: a struct is copied, an array in it is shared; 5.1.2 point 1: `at` before the defaults of tags and scale
-
-case shared-copy script.A.func.add
-with x of a class whose points is a plain variable
-does read the policy; get points; made = made + 1; push (5, 6) to that array
-gives ok(); the setter does not run
-by   4.3.2 point 3, shared
-
-case shared-copy script.A.func.add
-with x of a class whose points is a Line2D's
-does read the policy; made = made + 1; check the binding; get points; push (5, 6) to the copy; set points
-gives ok()
-by   4.3.2 point 3, copied: the getter waits for the arguments
 
 case for-held script.A.func.total
 with items = [price 2, price -1, price 5]

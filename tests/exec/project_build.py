@@ -32,7 +32,6 @@ from run import FLAGS, GODOT, ROOT, amiss, copy_project
 ROOT = pathlib.Path(ROOT)
 HERE = ROOT / "tests" / "exec" / "project_build"
 CASES = ROOT / "tests" / "cases"
-PENDING = ROOT / "tests" / "core-e" / "pending"
 FRAMES = 8
 
 
@@ -384,18 +383,13 @@ def stash():
 
 
 def pressure():
-    """The programs `dispatch` and `child` are those of the cases, and only get a `_ready` that
-    starts them."""
-    pending = {name: (PENDING / f"{name}.pet").read_text(encoding="utf-8") for name in ("dispatch", "child")}
-    shared, parent, crate = ((HERE / name).read_text(encoding="utf-8") for name in ("shared.pet", "parent.pet", "crate.pet"))
+    shared, parent, crate, dispatch, child = ((HERE / f"{name}.pet").read_text(encoding="utf-8") for name in ("shared", "parent", "crate", "dispatch", "child"))
     _, look, _ = savings()
     fighters = folder("fighter")
     stats = {p.name: p.read_text(encoding="utf-8") for p in (CASES / "ch6/project").glob("stats.*")}
     # The class that extends the other one is loaded first, and look.gd is ready after both.
     fight = ["armored.pet", "fighter.pet", "look.gd"]
     host = "extends Node\n\nfunc _ready() -> void:\n\tfor fighter in get_parent().get_children().slice(0, 2):\n"
-    tasks = (CASES / "ch5/tasks.pet").read_text(encoding="utf-8")
-    failure = tasks[:tasks.index("1 / zero")].count("\n") + 1
     parts = fighters["fighter.pet"][: fighters["fighter.pet"].index("total / parts")].count("\n") + 1
     return {
         "constructors": Program({"constructors.pet": (HERE / "constructors.pet").read_text(encoding="utf-8")},
@@ -502,16 +496,20 @@ def pressure():
             {"account.pet": (CASES / "lib" / "account.pet").read_text(encoding="utf-8"),
              "look.pet": "extends Node" + look + "\nclass Purse extends Savings:\n\tfunc count() -> int:\n\t\tgrow()\n\t\treturn balance\n\nfunc _ready() -> void:\n\tprint(Purse.new().count())\n"},
             ["look.pet"], ["4"]),
-        # results.txt, dispatch: hp 10 gives 9 by Enemy's own default and then 6, together 15. The
-        # same call enters Crate's method, in another file: 8 gives 6 by its default, 2, and then 3.
+        # Savings has the members of Account, a class of another file, and Keeper uses an object of
+        # each: twice the 4 of secret(), and a name that is set from outside (§2.4, §2.6.3).
+        "keeper": Program({"account.pet": (CASES / "lib" / "account.pet").read_text(encoding="utf-8"), **folder("keeper")},
+            ["keeper.pet"], ["8", "Ann"]),
+        # hp 10 gives 9 by Enemy's own default and then 6, together 15 (§3.3). The same call
+        # enters Crate's method, in another file: 8 gives 6 by its default, 2, and then 3.
         "dispatch": Program(
             {"shared.pet": shared, "crate.pet": crate,
-             "strike.pet": "extends Node\n\n" + pending["dispatch"] + "\nfunc _ready() -> void:\n\tvar foe := Enemy.new()\n\tprint(strike(foe))\n\tprint(foe.hp)\n\tfoe.free()\n\tvar crate := Crate.new()\n\tprint(strike(crate))\n\tprint(crate.planks)\n\tcrate.free()\n"},
+             "strike.pet": "extends Node\n\n" + dispatch + "\nfunc _ready() -> void:\n\tvar foe := Enemy.new()\n\tprint(strike(foe))\n\tprint(foe.hp)\n\tfoe.free()\n\tvar crate := Crate.new()\n\tprint(strike(crate))\n\tprint(crate.planks)\n\tcrate.free()\n"},
             ["strike.pet"], ["15", "6", "9", "3"]),
-        # results.txt, child: Child's hurt gives half of 5 to Parent's, and Shield keeps 2 of 5.
+        # Child's hurt gives half of 5 to Parent's, and Shield keeps 2 of 5.
         "child": Program(
             {"parent.pet": parent,
-             "child.pet": pending["child"] + "\nfunc _ready() -> void:\n\tprint(twice(5))\n\tvar shield := Shield.new()\n\tprint(shield.absorb(5))\n\tshield.free()\n"},
+             "child.pet": child + "\nfunc _ready() -> void:\n\tprint(twice(5))\n\tvar shield := Shield.new()\n\tprint(shield.absorb(5))\n\tshield.free()\n"},
             ["child.pet"], ["8", "2"]),
         # Two of WOOD come to the 2 that are there, and STONE is a new key (§4.5.1). The variable
         # `shown` has the same dictionary, so its 4 more are in `carried` (§4.2.1). `picked` begins
@@ -559,20 +557,6 @@ def pressure():
             ["offer_match.pet"], ["potion", "9", "none", "4", "potion", "empty"]),
         # The score stops before the scoreboard is freed. Its cancellation decides the race (§5.3.4).
         "task_race": Program({"race.pet": (HERE / "task_race.pet").read_text(encoding="utf-8")}, ["race.pet"], ["reason 0", "end"], engine=True),
-        # Awaiting an error adds no report. Only the detached failure lets its parent publish 5 (§5.3.2, §5.3.4).
-        "task_failure": Program(
-            {"tasks.pet": tasks, "item.pet": (CASES / "lib/item.pet").read_text(encoding="utf-8"),
-             "watch.gd": """extends Node
-func _ready():
-    var t = load("res://tasks.pet").new()
-    t.through_helper()
-    t.awaits_failed()
-    t.child_failed()
-    t.child_failed_detached()
-"""},
-            ["watch.gd"], ["a starts", "drop helper", "after", "drop a", "drop own",
-                           "failing", "before", "drop own", "failing", "goes on", "failing", "goes on", "5"],
-            (("IntDivByZero", "tasks.pet", failure),) * 3, engine=True),
         # The connection matches the method but can never return its result.
         # The same method returned by signature or as a Variant can (§6.3.3).
         "signal_result": Program(folder("signal_result"), ["actor.pet", "host.gd"],

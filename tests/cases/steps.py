@@ -1,19 +1,27 @@
 """Run whole, compiled programs of the spec cases in Godot.
 
-    python tests/cases/steps.py ARTIFACTS [GODOT] [--only TEXT] [--write FILE] [--against FILE]
+    python tests/cases/steps.py [GODOT] [--only TEXT] [--apart] [--write FILE] [--against FILE]
 
-ARTIFACTS is the directory of projects for this revision. Each project has its
-admitted files at PROJECT/PATH.petk and source spans at PROJECT/PATH.pet.places.
-A span gives the step, the first byte and the byte just past it.
+Godot's editor builds the programs, as `--build-solutions` does for any project, with the
+libraries that `scons library` makes. Those of one file go into a few projects together. One with
+a class_name has a project of its own, as others may have a class of that name, and so has each
+program of several files. --apart gives every program its own, which must not change a result.
 
-Each step has to give the prints and ProgramErrors in the order and at the
-places written in the case. Dropping the last reference must leave no object
-but nodes, which the program frees itself. The host in steps/main.gd also
-reports errors that Godot itself issues. An absent program is a missing run.
+The cases of a project share a process, in which each loads the .petk of its program by itself. A
+program that runs only with the other parts of its project, or that has several files, is a script
+of the project, with a process for each case.
+
+Each step has to give the prints and ProgramErrors in the order of the case. An error has to name
+the file and the line of the piece that the case has for it. Any other error is wrong unless ENGINE
+has it. Three frames after the last reference is gone, no object may be left, and what the program
+prints later than that is wrong unless KEPT has it. Godot has to end with 0 and without a report.
+
+PETRICHOR_TEST_JOBS sets how many Godots run at once (default 4).
 """
 
 import argparse
 import collections
+import concurrent.futures
 import json
 import os
 import pathlib
@@ -22,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import index
@@ -30,22 +39,44 @@ import states
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.append(str(ROOT / "tests" / "exec"))  # Behind this folder, as both have a run.py.
+from artifact import read_artifact
+from project_jobs import JOBS, own_settings
+
 GODOT = "C:/godot-official/4.8-stable/Godot_v4.8-stable_win64.exe"
 SECONDS = 30  # So long may a case last.
+BUILD_SECONDS = 600
 ENDS = 40  # So often may Godot end early before the run gives up.
-ERROR = re.compile(r"ProgramError: (\w+)(?: at (\S+))? \(.*?\)(?:: .*)?")
 SHOWN = 40
 OWNER = {"no program": "the compiler", "not loaded": "the run time"}
+OVER = "=== the cases are over"
+PART = "runs only with the other parts"  # src/exec/domain.cpp
+UNWRITTEN = "a step that is not written yet"
+# Errors that the engine reports where a case makes it do so: (case, text) -> why.
+ENGINE = {
+    ("ch6/engine.pet | what the engine promises and does not give is an error", 'Parameter "data.tree" is null.'):
+        "`get_tree` of a node outside the tree reports this and gives null",
+    **{("ch6/engine.pet | what cannot be loaded is `None`", text): "the file is not there, and each part of the engine's loader says so"
+       for text in ("Cannot open file 'res://none.tres'.", "Failed loading resource: res://none.tres.", "Error loading resource: 'res://none.tres'.")},
+}
+# What a case still holds when Godot ends, by the spec: case -> (the lines that are printed then, why).
+KEPT = {}
 
 # `program` is the project of run.cases() and `path` its file with the steps. `steps` are
 # (step, what is to be seen), the first for `new`.
-Case = collections.namedtuple("Case", "key program path source line steps")
+Case = collections.namedtuple("Case", "key rules program path source line steps")
+SLOTS = threading.Semaphore(JOBS)
+
+
+def unnumbered(name):
+    """A name of index.name_of without the numbers of its rules, which change with the spec."""
+    return re.sub(rf" \| (?:(?:{index.ADDRESS} ?)+|{index.GODOT}): ", " | ", name, count=1)
 
 
 def cases(projects):
     found = []
     for whole in index.cases():
-        path, line, _, _, lines, program = whole
+        path, line, rules, _, lines, program = whole
         steps = [("new", [])]
         for _, body in lines:
             if body.startswith("   "):
@@ -63,133 +94,250 @@ def cases(projects):
             name = (program.relative_to(HERE).as_posix()).removesuffix(".pet")
         own = path.name if isinstance(program, tuple) or program == path else path.relative_to(program).as_posix()
         if not projects[name].marks:
-            found.append(Case(index.name_of(whole), name, own, source, line, steps))
+            found.append(Case(unnumbered(index.name_of(whole)), rules, name, own, source, line, steps))
     return found
+
+
+# The projects.
+
+
+def several(project):
+    """Whether it has files of its own beside the one with the steps."""
+    return sum(not f.path.startswith("lib/") for f in project.files) > 1
+
+
+def place(project, path):
+    """Where a file of the program stands in the Godot project. Several files name each other from its root."""
+    return path if several(project) or path.startswith("lib/") else f"p/{project.name}/{path}"
+
+
+def grouped(projects, apart):
+    """name -> the programs that share a Godot project."""
+    own, rest = {}, []
+    for project in projects:
+        if apart or several(project) or re.search(rb"^class_name ", project.files[0].bytes, re.M):
+            own[project.name] = [project]
+        else:
+            rest.append(project)
+    return {**{f"group {n + 1}": some for n in range(JOBS) if (some := rest[n::JOBS])}, **own}
+
+
+def launch(godot, folder, name, *arguments, seconds, told=None):
+    """How Godot ends, and what it wrote to stdout and to stderr. It is stopped when nothing has
+    come to the file `told` for so many seconds."""
+    flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
+    out, err = folder / f"{name}.out", folder / f"{name}.err"
+    command = [godot, "--headless", "--path", folder, "--log-file", folder / f"{name}.log", *arguments]
+    with SLOTS, out.open("wb") as into, err.open("wb") as errors:
+        process = subprocess.Popen(command, stdout=into, stderr=errors, env=own_settings(folder.parent), creationflags=flags)
+        size, since = 0, time.monotonic()
+        while True:
+            try:
+                why = f"Godot ends with {process.wait(0.1)}"
+                break
+            except subprocess.TimeoutExpired:
+                if told and (now := told.stat().st_size) != size:
+                    size, since = now, time.monotonic()
+                if time.monotonic() - since > seconds:
+                    process.kill()
+                    process.wait()
+                    why = f"no end after {seconds} s"
+                    break
+    return (why, *(path.read_text(encoding="utf-8", errors="replace") for path in (out, err)))
+
+
+def build(programs, godot, folder):
+    """(program, path) -> why there is no code for the script, or None if there is."""
+    shutil.copytree(HERE / "steps", folder)
+    shutil.copytree(ROOT / "tests" / "exec" / "project" / "bin", folder / "bin", ignore=lambda _, names: [n for n in names if not n.endswith((".dll", ".so", ".dylib"))])
+    (folder / ".godot").mkdir()
+    (folder / ".godot" / "extension_list.cfg").write_text("res://petrichor.gdextension\n", encoding="utf-8", newline="\n")
+    scripts = {}
+    for project in programs:
+        for file in project.files:
+            path = folder / place(project, file.path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(file.bytes)
+            if file.path.endswith(".pet"):
+                scripts[project.name, file.path] = place(project, file.path)
+    why, *said = launch(godot, folder, "build", "--build-solutions", "--quit", seconds=BUILD_SECONDS)
+    made = {name: read_artifact(folder, path + "k") for name, path in scripts.items()}
+    done = all(m.state == "done" for m in made.values())
+    if any(m.state == "no file" for m in made.values()) or why != f"Godot ends with {int(not done)}":
+        print(f"\nthe build of {', '.join(p.name for p in programs)}: {why}", *said, sep="\n")
+        count = sum(m.state == "done" for m in made.values())
+        return dict.fromkeys(made, f"the build of its project: {why}, with {count} programs for {len(made)} scripts")
+    return {name: None if m.state == "done" else reason(m.errors[0]) for name, m in made.items()}
+
+
+# The runs.
+
+
+def play(some, godot, folder, name):
+    """Lets Godot take the steps of the cases one after another. Gives key -> what it wrote, and
+    what is wrong with the end of a process that several cases shared."""
+    seen, amiss, left = {}, [], list(some)
+    for n in range(ENDS):
+        if not left:
+            break
+        lines = ["static func all() -> Array:", "\treturn ["]
+        for case, path in left:
+            steps = []
+            for step, _ in case.steps[1:]:
+                called = re.fullmatch(r"call (\w+)\((.*)\)", step)
+                steps.append(f'["call", "{called[1]}", [{called[2]}]]' if called else f'["{step}"]')
+            lines.append(f"\t\t[{written(case.key)}, {written(path)}, [{', '.join(steps)}]],")
+        own = f"{name}-{n}"
+        (folder / f"{own}.gd").write_text("\n".join([*lines, "\t]"]) + "\n", encoding="utf-8", newline="\n")
+        told = folder / f"{own}.seen"
+        told.write_bytes(b"")
+        why, out, err = launch(godot, folder, own, "--script", "res://main.gd", "--", f"res://{own}.gd", f"res://{own}.seen", OVER, seconds=SECONDS, told=told)
+        begun = None
+        for line in told.read_text(encoding="utf-8").splitlines():
+            said = json.loads(line)
+            begun = said.get("begin", begun)
+            if "case" in said:
+                seen[said["case"]] = said
+        if begun is None:
+            seen.update({case.key: {"ended": f"{why} before a case begins: {err.strip()[-2000:]}"} for case, _ in left})
+        elif begun not in seen:
+            seen[begun] = {"ended": why}
+        elif found := unclean(why, out, err, [line for case, _ in left if case.key in seen for line in KEPT.get(case.key, ((),))[0]]):
+            if len(left) == 1:
+                seen[begun]["exit"] = found
+            else:
+                amiss.append(f"{name}, process {n + 1} of {len(left)} cases: {'; '.join(found)}")
+        left = [(case, path) for case, path in left if case.key not in seen]
+    seen.update({case.key: {"ended": f"Godot ended {ENDS} times before"} for case, _ in left})
+    return seen, amiss
 
 
 def written(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def play(some, godot, work):
-    """Lets Godot take the steps, and gives key -> what it wrote. A case that ends or stops the program is left out."""
-    seen, left = {}, list(some)
-    for _ in range(ENDS):
-        if not left:
-            break
-        lines = ["static func all() -> Array:", "\treturn ["]
-        for case in left:
-            steps = []
-            for step, _ in case.steps[1:]:
-                called = re.fullmatch(r"call (\w+)\((.*)\)", step)
-                steps.append(f'["call", "{called[1]}", [{called[2]}]]' if called else f'["{step}"]')
-            lines.append(f"\t\t[{written(case.key)}, {written(f'res://p/{case.program}/{case.path}')}, [{', '.join(steps)}]],")
-        (work / "cases.gd").write_text("\n".join([*lines, "\t]"]) + "\n", encoding="utf-8", newline="\n")
-        out = work / "seen.txt"
-        out.write_bytes(b"")
-        why = watch([godot, "--headless", "--path", work, "--script", "res://main.gd"], out, work)
-        begun = None
-        for line in out.read_text(encoding="utf-8").splitlines():
-            said = json.loads(line)
-            begun = said.get("begin", begun)
-            if "case" in said:
-                seen[said["case"]] = said
-        if begun is None:
-            sys.exit(f"Godot begins no case: {why}\n{(work / 'godot.txt').read_text(encoding='utf-8', errors='replace')[-2000:]}")
-        if begun not in seen:
-            seen[begun] = {"ended": why}
-        left = [case for case in left if case.key not in seen]
-    return seen
+def unclean(why, out, err, kept):
+    """What is wrong with how Godot ends after its last case. `kept` is what may be printed only then."""
+    found = [] if why == "Godot ends with 0" else [why]
+    (_, over, printed), (_, reached, reported) = (text.partition(OVER + "\n") for text in (out, err))
+    if not over or not reached:
+        return [*found, "Godot does not come to the end of the cases"]
+    late, kept = collections.Counter(filter(None, printed.splitlines())), collections.Counter(kept)
+    found += [f"printed only as Godot ends: {line}" for line in (late - kept).elements()]
+    found += [f"KEPT has a line that is not printed as Godot ends: {line}" for line in (kept - late).elements()]
+    if reported.strip():
+        found.append("reported as Godot ends: " + " ".join(reported.split()))
+    return found
 
 
-def watch(command, out, work):
-    """Runs Godot until it ends, or no case has ended for SECONDS."""
-    flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
-    with (work / "godot.txt").open("wb") as log:
-        process = subprocess.Popen(command, stdout=log, stderr=log, creationflags=flags)
-        size, since = 0, time.monotonic()
-        while process.poll() is None:
-            time.sleep(0.1)
-            if (now := out.stat().st_size) != size:
-                size, since = now, time.monotonic()
-            if time.monotonic() - since > SECONDS:
-                process.kill()
-                process.wait()
-                return f"no end after {SECONDS} s"
-    return f"Godot ends with {process.returncode}"
+def attempt(name, programs, some, godot, work):
+    """Builds the programs of a project and runs their cases. Gives why some do not run, what the
+    others show, and what is wrong with the processes that they shared."""
+    waits, ready, projects = {}, [], {p.name: p for p in programs}
+    with tempfile.TemporaryDirectory(dir=work) as own:
+        folder = pathlib.Path(own, "game")
+        made = build(programs, godot, folder)
+        for case in some:
+            step = next((s for s, _ in case.steps if not re.match(r"new|frame|call ", s)), None)
+            if step:
+                waits[case.key] = f"{UNWRITTEN}: {step}"
+            elif why := made[case.program, case.path]:
+                waits[case.key] = f"no program: {why}"
+            else:
+                ready.append(case)
+        at = lambda case: place(projects[case.program], case.path)
+        alone = [c for c in ready if not several(projects[c.program])]
+        seen, amiss = play([(c, f"res://.godot/petrichor/{at(c)}k") for c in alone], godot, folder, "alone")
+        parts = [c for c in ready if several(projects[c.program]) or any(PART in e[1] for e in seen[c.key].get("not loaded", []))]
+        with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+            for shown, _ in pool.map(lambda n, c: play([(c, f"res://{at(c)}")], godot, folder, f"part{n}"), range(len(parts)), parts):
+                seen.update(shown)
+    for case in ready:
+        if "not loaded" in seen[case.key]:
+            waits[case.key] = "not loaded: " + reason(next((e[1] for e in seen.pop(case.key)["not loaded"]), "the script produced no diagnostic"))
+    return waits, seen, [f"{name}, {what}" for what in amiss]
+
+
+def reason(said):
+    """A reason without the names and numbers of one program."""
+    said = re.sub(r"^res://\S+ does not load: |^res://[^:]*(?::\d+:\d+)?: ", "", said).replace("Σ: ", "")
+    said = re.sub(r"(script|class)\.[\w.]+", "C", said)
+    # A line of a row stands before what is wrong with it, or it is the row itself.
+    said = re.sub(r"^(storage|request|prim) .*?: (?=the run time|C |Array|Dictionary)", "", said)
+    return re.sub(r"\d+", "N", " ".join(said.split()))[:150]
+
+
+# What they show.
 
 
 class Source:
-    """The text of a program and where its steps stand in it."""
+    """The scripts of a program, and where Godot says that they are."""
 
-    def __init__(self, project, path, work):
-        self.bytes = next(f.bytes for f in project.files if f.path == path)
-        places = work / "p" / project.name / f"{path}.places"
-        self.places = {}
-        for line in places.read_text(encoding="utf-8").splitlines():
-            step, begin, end = line.rsplit(" ", 2)
-            self.places[step] = (int(begin), int(end))
+    def __init__(self, project, path):
+        scripts = sorted((f for f in project.files if f.path.endswith(".pet")), key=lambda f: f.path != path)
+        self.lines = {f"res://{place(project, f.path)}": f.bytes.splitlines() for f in scripts}
 
     def piece(self, text):
-        """The bytes from which to which the piece of a case stands."""
-        word, at = text.encode(), 0
+        """The file and the line of the piece of a case. The file with its steps comes first."""
         before = rb"(?<!\w)(?<!func )" if re.match(r"\w", text) else b""
         after = rb"(?!\w)" if re.search(r"\w$", text) else b""
-        for line in self.bytes.splitlines(keepends=True):
-            if not line.lstrip().startswith(b"#"):
-                if found := re.search(before + re.escape(word) + after, line):
-                    return at + found.start(), at + found.end()
-            at += len(line)
-        return 0, 0
+        for file, lines in self.lines.items():
+            for number, line in enumerate(lines, 1):
+                if not line.lstrip().startswith(b"#") and re.search(before + re.escape(text.encode()) + after, line):
+                    return file, number
+        return None
 
-    def excerpt(self, step):
-        begin, end = self.places.get(step, (0, 0))
-        text = self.bytes[begin:end].decode(errors="replace").split("\n")[0]
-        return f"`{text[:60]}`" if text else f"a place that the source lacks ({step})"
+    def excerpt(self, file, line):
+        lines = self.lines.get(file, [])
+        return f"`{lines[line - 1].decode(errors='replace').strip()[:60]}`" if 0 < line <= len(lines) else f"no line of the program ({file}:{line})"
 
 
 def lines_of(entries):
-    """What is seen as lines: ("print", text) or ("error", text)."""
+    """What is seen as (kind, text, file and line of an error), with a print for each line."""
     found, text = [], ""
-    for kind, said in [*entries, ["end", ""]]:
+    for kind, said, *at in [*entries, ["end", ""]]:
         if kind == "print":
             text += said
             continue
         if text:
-            found += [("print", line) for line in text.removesuffix("\n").split("\n")]
+            found += [("print", line, []) for line in text.removesuffix("\n").split("\n")]
             text = ""
         if kind != "end":
-            found.append((kind, said))
+            found.append((kind, said.strip(), at))
     return found
 
 
 def differs(wanted, got, source):
     """None if the line that is seen is the one that the case has, or else what it is."""
-    kind, said = got
+    kind, said, at = got
+    expected = index.FAILURE.fullmatch(wanted)
     if kind == "print":
-        return None if wanted == said and not index.FAILURE.fullmatch(wanted) else said
-    failed = ERROR.fullmatch(said.strip())
+        return None if wanted == said and not expected else said
+    failed = re.match(r"ProgramError: (\w+)", said)
     if kind != "error" or not failed:
-        return f"{kind}: {said.strip()}"
-    shown = f"! {failed[1]} at {source.excerpt(failed[2])}"
-    if not (expected := index.FAILURE.fullmatch(wanted)):
-        return shown
-    begin, end = source.piece(expected[2])
-    at = source.places.get(failed[2], (-1, -1))[0]
-    return None if expected[1] in (failed[1], "?") and begin <= at < end else shown
-
-
-def engine_only(kind, said):
-    return kind == "error" and not said.startswith("ProgramError")
+        return f"{kind}: {said}"
+    if expected and expected[1] in (failed[1], "?") and source.piece(expected[2]) == tuple(at):
+        return None
+    return f"! {failed[1]} at {source.excerpt(*at)}"
 
 
 def judge(case, said, source):
     """What is wrong with what is seen, as lines of text."""
     if "ended" in said:
         return [said["ended"]]
-    wrong = []
+    excused, wrong = {text: 0 for key, text in ENGINE if key == case.key}, []
+
+    def counted(entries):
+        for entry in entries:
+            if entry[0] == "error" and entry[1] in excused:
+                excused[entry[1]] += 1
+            else:
+                yield entry
+
+    if len(said["steps"]) != len(case.steps):
+        wrong.append(f"{len(said['steps'])} steps are taken, not {len(case.steps)}")
     for (step, wanted), entries in zip(case.steps, said["steps"]):
-        got = [(kind, text) for kind, text in lines_of(entries) if not engine_only(kind, text)]
+        got = lines_of(counted(entries))
         for n in range(max(len(wanted), len(got))):
             if n >= len(got):
                 wrong.append(f"{step}: nothing, not {wanted[n]}")
@@ -198,106 +346,75 @@ def judge(case, said, source):
             else:
                 continue
             break
-    if said["left"] > 0:
+    wrong += [f"after the last step: {differs('', got, source)}" for got in lines_of(counted(said["released"])) if got[0] != "print"]
+    if said["left"]:
         wrong.append(f"{said['left']} objects are left")
-    return wrong
-
-
-def reason(said):
-    """A reason without the names and numbers of one program: the first thing that was reported."""
-    if not said:
-        return "the script produced no diagnostic"
-    said = said[0][1].replace("subset/pending in : ", "")
-    said = re.sub(r"^res://\S+ does not load: ", "", said).replace("Σ: ", "")
-    said = re.sub(r"(script|class)\.[\w.]+", "C", said)
-    # A line of a row stands before what is wrong with it, or it is the row itself.
-    said = re.sub(r"^(storage|request|prim) .*?: (?=the run time|C |Array|Dictionary)", "", said)
-    return re.sub(r"\d+", "N", said)[:150]
-
-
-def attempt(some, given, seen, work):
-    """Runs the cases that can run and puts what they show into seen. Gives why the others do not: key -> reason."""
-    waits, ready = {}, []
-    for case in some:
-        step = next((s for s, _ in case.steps if not re.match(r"new|frame|call ", s)), None)
-        if step:
-            waits[case.key] = f"a step that is not written yet: {step}"
-        elif not (work / "p" / case.program / f"{case.path}k").is_file():
-            waits[case.key] = f"no program: {case.program}/{case.path}k"
-        elif not (work / "p" / case.program / f"{case.path}.places").is_file():
-            waits[case.key] = f"no source positions: {case.program}/{case.path}.places"
-        else:
-            ready.append(case)
-    shown = play(ready, os.path.abspath(given.godot), work)
-    for case in ready:
-        said = shown.get(case.key)
-        if said is None:
-            waits[case.key] = f"Godot ended {ENDS} times before"
-        elif "not loaded" in said:
-            waits[case.key] = "not loaded: " + reason(said["not loaded"])
-        else:
-            seen[case.key] = said
-    return waits
+    if said["nodes"]:
+        wrong.append(f"{said['nodes']} nodes are left outside the tree")
+    wrong += [f"ENGINE has an error that is not reported: {text}" for text, times in excused.items() if not times]
+    return wrong + said.get("exit", [])
 
 
 def check(given, work):
     run.index = index
     projects = {p.name: p for p in run.cases()}
     every = cases(projects)
+    if strangers := ({key for key, _ in ENGINE} | set(KEPT)) - {c.key for c in every}:
+        sys.exit(f"ENGINE or KEPT has no such case: {', '.join(sorted(strangers))}")
     some = [c for c in every if not given.only or given.only in c.program]
     if not some:
         sys.exit("no cases with steps matched")
-    shutil.copytree(HERE / "steps", work, dirs_exist_ok=True)
-    for project in {c.program for c in some}:
-        compiled = given.artifacts / project
-        if compiled.is_dir():
-            shutil.copytree(compiled, work / "p" / project)
-    shutil.copytree(ROOT / "tests" / "exec" / "project" / "bin", work / "bin", ignore=lambda _, names: [n for n in names if not n.endswith((".dll", ".so", ".dylib"))])
-    (work / ".godot").mkdir()
-    (work / ".godot" / "extension_list.cfg").write_text("res://petrichor.gdextension\n", encoding="utf-8", newline="\n")
-    seen = {}
-    waits = attempt(some, given, seen, work)
-    ran, wrong, engine = [c for c in some if c.key in seen], {}, collections.defaultdict(list)
+    groups = grouped([projects[name] for name in dict.fromkeys(c.program for c in some)], given.apart)
+    godot = os.path.abspath(given.godot).replace("_console.exe", ".exe")  # To stop the console's program leaves the one it started.
+    waits, seen, amiss = {}, {}, []
+
+    def one(name):
+        programs = groups[name]
+        return attempt(name, programs, [c for c in some if projects[c.program] in programs], godot, work)
+
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        for why, shown, found in pool.map(one, groups):
+            waits.update(why)
+            seen.update(shown)
+            amiss += found
+    ran, wrong = [c for c in some if c.key in seen], {}
     for case in ran:
         shown = seen[case.key]
-        if found := judge(case, shown, Source(projects[case.program], case.path, work)):
+        if found := judge(case, shown, Source(projects[case.program], case.path)):
             wrong[case.key] = found
-        for entries in shown.get("steps", []):
-            for kind, text in entries:
-                if engine_only(kind, text) and case.key not in engine[text]:
-                    engine[text].append(case.key)
         if given.only:
-            print(f"\n{case.source}:{case.line} {case.key.split(' | ')[1]}")
+            print(f"\n{case.source}:{case.line} {case.key.partition(' | ')[2]}")
             for (step, _), entries in zip(case.steps, shown.get("steps", [])):
-                print(f"  {step}", *(f"    {kind}: {text}" for kind, text in lines_of(entries)), sep="\n")
-
-    if engine := {text: keys for text, keys in engine.items() if keys}:
-        print("\nthe engine reports by itself, in cases that are not wrong for it:")
-        for text, keys in engine.items():
-            print(f"  {text}  ({len(keys)}, as in {keys[0]})")
+                print(f"  {step}", *(f"    {kind}: {text}" + (f"  ({at[0]}:{at[1]})" if at else "") for kind, text, at in lines_of(entries)), sep="\n")
 
     came_out = {c.key: ("whole, wrong" if c.key in wrong else "whole") if c.key in seen else waits[c.key] for c in some}
+    # As with an error without a mark, no case says whose it is.
+    came_out.update(dict.fromkeys(amiss, "too much"))
     for case in [c for c in ran if c.key in wrong][:SHOWN]:
         print(f"\nwrong: {case.source}:{case.line} {case.key}", *wrong[case.key], sep="\n")
-    print(f"\n{len(some)} cases with steps in {len({c.program for c in some})} programs")
-    print(f"  {len(ran)} run, {len(ran) - len(wrong)} give what they should, {len(wrong)} do not")
-    print(f"  {len(some) - len(ran)} are not run, by who has to go on and why:")
+    for what in amiss:
+        print(f"\nwrong as Godot ends: {what}")
+    unwritten = [why for why in waits.values() if why.startswith(UNWRITTEN)]
+    print("\nwhat does not run, by who has to go on and why:" if waits else "")
     table = collections.defaultdict(collections.Counter)
-    for case in some:
-        if case.key not in seen:
-            state, _, why = waits[case.key].partition(": ")
-            table[state][why or "-"] += 1
+    for why in waits.values():
+        state, _, why = why.partition(": ")
+        table[state][why or "-"] += 1
     for state, reasons in sorted(table.items(), key=lambda t: -t[1].total()):
         print(f"{reasons.total():5}  {state} ({OWNER.get(state, 'this runner')})")
         for why, n in reasons.most_common():
             print(f"      {n:5}  {why}")
+    print(f"\n{len(some)} cases with steps in {len({c.program for c in some})} programs")
+    print(f"  {len(ran)} run, {len(ran) - len(wrong)} give what they should, {len(wrong)} do not")
+    print(f"  {len(waits)} are not run, {len(unwritten)} of them for {UNWRITTEN}")
+    print(f"  {len(amiss)} processes of several cases end as they should not")
     if given.write:
         states.write(given.write, came_out)
     if given.against:
         states.against(given.against, came_out)
     if not given.only:
         reach([c for c in ran if c.key not in wrong], every)
-    return int(bool(wrong or waits))
+    return int(bool(wrong or amiss or len(waits) > len(unwritten)))
 
 
 def reach(right, every):
@@ -305,9 +422,9 @@ def reach(right, every):
     spec, reasons = index.clauses(index.rules()), index.table("none.txt")
     cites = lambda some: {a for rules in some for a in rules} & set(spec)
     all_cited = cites(case[2] for case in index.cases())
-    steps_cited, shown = (cites(c.key.split(" | ")[1].partition(":")[0].split() for c in some) for some in (every, right))
+    steps_cited, shown = (cites(c.rules for c in some) for some in (every, right))
     lines = sum(len(wanted) for c in right for _, wanted in c.steps)
-    known = states.read(HERE / "seen.txt")
+    known = {unnumbered(name) for name in states.read(HERE / "seen.txt")}
     print(f"\nwhat was seen as it should be: {lines} lines and errors in {len(right)} cases. They cite {len(shown)} clauses of the spec.")
     print(f"  Cases with steps cite {len(steps_cited)}, all cases {len(all_cited)}, of {len(spec)}. What each should show was worked out by hand from the spec.")
     print(f"  In {sum(c.key in known for c in right)} of them the author knew what the program gives (seen.txt), so they show that a repair holds and no second reading of the spec.")
@@ -318,18 +435,19 @@ def reach(right, every):
     print("what this run cannot notice:")
     print(f"  - another platform than {sys.platform}, a release build, and the steps in another order than the written one")
     print("  - a clause that is cited and not tried: that a case tests what it cites is the word of who wrote it")
+    print("  - an error of the right kind at another place of the right line, as Godot gives no column")
+    print("  - an object that goes too late and prints nothing then, and what a program with several parts leaves but for nodes and what Godot reports as it ends")
+    print("  - memory of the run time that is no object of Godot's")
 
 
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    options.add_argument("artifacts", type=pathlib.Path)
     options.add_argument("godot", nargs="?", default=GODOT)
     options.add_argument("--only")
+    options.add_argument("--apart", action="store_true")
     options.add_argument("--write", type=pathlib.Path)
     options.add_argument("--against", type=pathlib.Path)
     given = options.parse_args()
-    if not given.artifacts.is_dir():
-        options.error("give the directory of compiled case projects")
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         return check(given, pathlib.Path(folder))
 

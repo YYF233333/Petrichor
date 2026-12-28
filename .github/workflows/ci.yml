@@ -157,6 +157,9 @@ jobs:
       - run: python tests/library/run.py godot/${{ matrix.binary }}
       - run: python tests/exec/source.py godot/${{ matrix.binary }}
       - run: python tests/cases/functions.py godot/${{ matrix.binary }}
+      - name: Play games of several scripts
+        if: matrix.platform == 'linux'
+        run: python tests/exec/project_build.py godot --exe godot/${{ matrix.binary }} --pressure
       - name: Type into the script editor
         if: matrix.platform == 'linux'
         run: python tests/editor/run.py godot/${{ matrix.binary }}
