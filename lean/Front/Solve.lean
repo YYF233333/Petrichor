@@ -1,27 +1,10 @@
 /-
-How the items get worked out, and why the cycles that C++ reports are the
-program's own.
-
-A call of the front end asks one question after another, and what it asks next
-depends only on the answers so far. That makes it a `Run`. C++ keeps the
-answers it has in a store, works out one item at a time, and hands a call the
-answers of the store. When the store lacks one, the call is given up and waits
-for that item. Three things follow, for calls of any kind:
-
-- `Run.done_mono`: a call that got every answer gives the same result with
-  every larger store, so its result is final.
-- `Run.blocked_mono`: a call that waits for `q` waits for `q` in every larger
-  store without `q`. So the *first* missing item is a certain dependency, while
-  what the call asks after a placeholder is not. C++ keeps only the first, and
-  every waiting item waits for exactly one other.
-- `cycle_stuck`: items that wait for each other in a circle are never worked
-  out, in whatever order the rest is done. So C++ reports a circle as soon as
-  following the waits closes it.
-
-`steps_agree` adds that the answers do not depend on the order of work.
-
-The rest is up to the calls: what they do not need, they must not ask for, or
-a circle would be the front end's and not the program's.
+An abstract model of items that ask for one another. What a call asks next depends
+only on the answers so far, which makes it a `Run`. A `Store` of answers only grows,
+and no answer in it changes. So the first question without an answer is a certain
+dependency, while what a call asks after a placeholder need not be one. What a call
+does not need, it must not ask for, or a circle would be the front end's and not the
+program's.
 -/
 
 module

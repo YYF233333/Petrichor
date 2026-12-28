@@ -11,15 +11,15 @@ What each call of the front end gives back, and what holds of it.
 
 A call works out an item (`Answer`), checks the declarations of a file
 (`FileOut`) or checks a scene (`SavedOut`). Bodies are checked as items.
-C++ keeps the result while the answers to the call's questions stay the same.
-When it lacks an answer it discards the result and works out that item first
-(`Front.Solve`).
+The result follows from the input and the answers to the call's questions. One
+that follows from a placeholder for a missing answer does not count
+(src/admit/front.h, `Front.Solve`).
 
 An error is reported by the call that finds it, and by nobody who only builds on
 it. Whoever then has no result says why with a `Reason`, and following the
 reasons leads to an error that somebody has reported (`leads`). The check of
 `var x := e` may find the same error while inferring the type and while checking
-the body `e`. C++ shows one report of each `Diag.key`.
+the body `e`. Reports with the same `Diag.key` count as one.
 -/
 
 namespace Out
@@ -143,11 +143,11 @@ structure FileOk (v : DeclView) (broken : UInt32 → Bool) (file : UInt32) (rs :
 
 /-! ## Reasons lead to an error -/
 
-/-- The items worked out so far, the last one first: each reason that names an
-item names one worked out before, whose answer failed. That is how C++ works,
-since a call only gets answers that there are. The one exception is a class on a
-circle of `extends`, which a lookup finds before its `cls` is worked out
-(`Front.DeclView.inherited`). Such a `cls` has its own error, so it can stand first. -/
+/-- Items with their answers, the last one first: each reason that names an item
+names one further down the list, whose answer failed. A lookup can name the `cls`
+of a class on a circle of `extends` before that is worked out
+(`Front.DeclView.inherited`). Such a `cls` has its own error and needs no reason,
+so it can stand below all that name it. -/
 inductive Worked : List ((i : Item) × Answer i) → Prop where
   | nil : Worked []
   | cons {i : Item} {a : Answer i} {done : List ((i : Item) × Answer i)} :
@@ -200,8 +200,8 @@ theorem leads {done : List ((i : Item) × Answer i)} (h : Worked done) :
 
 /-! ## Circles
 
-C++ finds items that wait for each other (`Front.Solve`), and this reports them,
-with what `Front.DeclView.onCycle` answers for each. -/
+The reports of items that wait for each other (`Front.Solve`), given in the order
+of the waiting. What each of them answers is `Front.onCycle`. -/
 
 /-- Where the file `from_` waits for `to`: `bodies` are those of the file. -/
 def loadPlaces (v : DeclView) (bodies : List BodyId) (to : UInt32) : List Stand :=
