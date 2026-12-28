@@ -57,13 +57,13 @@ def clean(root):
 def timing(plan):
     if "deadline" not in plan:
         require("reserve_minutes" not in plan, "reserve_minutes needs deadline")
-        return "目标满足即交接。"
+        return None
     end = dt.datetime.fromisoformat(field(plan, "deadline"))
     reserve = plan.get("reserve_minutes", 20)
     require(end.tzinfo and isinstance(reserve, int) and reserve >= 0, "Use a deadline with time zone and nonnegative reserve_minutes")
     freeze = end - dt.timedelta(minutes=reserve)
     require(freeze > dt.datetime.now(end.tzinfo), f"Already in closeout at {freeze.isoformat()}")
-    return f"{freeze.isoformat()} 停止扩展，{end.isoformat()} 前停工，交出已完成、未完和未验证项。"
+    return f"{freeze.isoformat()} 停止扩展，{end.isoformat()} 停工"
 
 
 def checks(names):
@@ -116,7 +116,7 @@ def prepare(plan, previous=None):
         for key in ("worktree", str(root)), ("branch", branch), ("slot", slot):
             other = used.setdefault((key[0], key[1].casefold()), name)
             if other != name:
-                raise ValueError(f"{name} and {other} share {key[0]} {key[1]}. Separate them or run in order. See grey/GREY-0006/README.md")
+                raise ValueError(f"{name} and {other} share {key[0]} {key[1]}. See grey/GREY-0006/README.md")
         inputs = items(row, "inputs") if "inputs" in row else []
         for source in inputs:
             literal(source)
@@ -129,7 +129,7 @@ def prepare(plan, previous=None):
             require((root / source).resolve().is_relative_to(root), f"{name}: {source} points outside checkout")
             for prior, (owner, old_path) in paths.items():
                 if p.is_relative_to(prior) or prior.is_relative_to(p):
-                    raise ValueError(f"{name} ({source}) and {owner} ({old_path}) overlap. Assign one writer. See grey/GREY-0006/README.md")
+                    raise ValueError(f"{name} ({source}) and {owner} ({old_path}) overlap. See grey/GREY-0006/README.md")
             paths[p] = name, source
         job = dict(base=base, branch=branch, worktree=str(root), slot=slot, inputs=inputs, write=writes,
                    new=[p for p in writes if p not in files], integration=integration,
@@ -163,13 +163,13 @@ def close(job, reviewed, tested, result, against, includes):
             require(ref != base and git(root, "merge-base", head, ref) == ref, f"Candidate missing {ref}")
         extra = git(root, "rev-list", "--no-merges", head, "--not", base, *includes)
         require(not extra, f"Unassigned commits in integration: {extra}")
-        print("Review merge resolutions separately.")
+        print("Merge resolutions not checked.")
     else:
         require(not includes, "--include is for integration only")
         for path in paths:
             require(any(path == w or path.startswith(w + "/") for w in job["write"]), f"{path} outside assigned scope {job['write']}")
     if reviewed is not None:
-        require(snapshot(root, reviewed) == tree, f"Reviewed {reviewed}, delivering tree {tree}. Review the difference")
+        require(snapshot(root, reviewed) == tree, f"Reviewed {reviewed}, delivering tree {tree}")
     if result:
         run = read(result)
         required = checks(job["checks"] or run["steps"])
@@ -188,8 +188,8 @@ def close(job, reviewed, tested, result, against, includes):
     else:
         require(against is None, "--against requires --result")
         require(not job["checks"], f"Supply --result for {job['checks']}")
-        require(snapshot(root, tested) == tree, f"Tested {tested}, delivering tree {tree}. Repeat affected checks")
-    print(f"{head} tree {tree} matches supplied evidence. Verify observations and omissions before acceptance.")
+        require(snapshot(root, tested) == tree, f"Tested {tested}, delivering tree {tree}")
+    print(f"{head} tree {tree} matches supplied evidence.")
 
 
 def main():
@@ -221,7 +221,9 @@ def main():
                 lane = folder / name
                 lane.mkdir()
                 (lane / "job.json").write_text(json.dumps(job, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-        print("预演" if args.check else folder, time)
+        print("预演" if args.check else folder)
+        if time:
+            print(time)
         for name, job in jobs.items():
             scope = "集成" if job["integration"] else "写入 " + "、".join(job["write"])
             print(f"{name}　{scope}，构建槽 {job['slot']}", *job["new"])

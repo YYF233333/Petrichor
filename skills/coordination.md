@@ -2,59 +2,34 @@
 
 ## 管理原则
 
-**逆模因隔离**　提醒也是告知。读者原本不知道、也无须知道的事，发送者应连同相关的提醒、暗示和入口一起省去。
+所有子代理启动和恢复时一律开放完全权限和完整工具集，包括只读审查者。
 
-发出前逐项问自己：“去掉这条信息，接手人会在哪一步缺少什么判断依据？”能指出来，就在那一步提供。会改变决定的事实、授权边界和风险要在决定前交代完整。
+独立初读隔离已有结论和反例，包括暗示它们的提示与链接。
 
-按接手人实际看到的首条消息、自动加载的内容和随附材料验收。独立判断需要新的上下文，先给目标和原件，等对方交出自己的判断再交换意见。
-
-## 安排工作
-
-先核对交付目标、当前分支和原始输入。优先处理[路线图](../docs/architecture.md) §5 和[待办](../BACKLOG.md)中的交付缺口。每个小版本留一次结构收敛。交付指标停滞时，说明停在哪里和仍缺什么。
-
-- **所有子代理一律以完全权限启动或恢复，包括只读审查者。** 派单时在简报里写清允许改动的范围，保留完整工具集。只读约束保护受审源码，审查者仍可自行构建、运行有副作用的测试并写入隔离的测试产物。
-- 按任务成色自由选择单人执行、结对复核或多组并行，不固定模型角色与传话阵型。单人或只读调查给清目标、范围、原件和交付条件；只做测量时源码只读。
-- 并行开发按业务目标拆分写入边界；共用语义或接口由一组先决定并提交，依赖方从该版本开始。可按需单列集成验证或只读查缺。
-- [独立审查](review.md)交给未参与该项工作的人。核实已有发现时给出原判断、复现和证据。找遗漏时给业务需求、已定契约、版本和原始工程。换一种解释仍会给出的材料，才适合初读。
-- 独立撰写规范或用例时，先按[规范核对](#规范核对)准备材料。语言规则有变，先单独提交规范，再派发实现。复盘协作过程时按[会话督导](supervise.md)提供原始记录。
+[核实已有发现](review.md#核实已有发现) · [会话督导](supervise.md)
 
 ## 并行租约
 
-并发改动同一仓库时，为每条车道准备干净的分支、工作树与独占构建槽。在被忽略的 `build/` 下登记租约计划，如 `build/round.json`。`base` 用实际起点，输入与写入范围用仓库相对路径，`slot` 在先归一别名后保证互斥。
+[dispatch.py](../tools/dispatch.py) 按槽名检查同批占用，识别不了别名和计划外占用。
 
 ```json
-{
-  "base": "HEAD",
-  "tasks": {
-    "load": {
-      "worktree": "build/load",
-      "slot": "linux-load",
-      "inputs": ["tests/editor/run.py", "tests/editor/load.gd"],
-      "write": ["tests/editor"],
-      "checks": ["project-load"]
-    }
-  }
-}
+{"base":"HEAD","tasks":{"load":{"worktree":"build/load","slot":"linux-load","write":["tests/editor"],"checks":["project-load"]}}}
 ```
 
-- 有时限时在顶层写带时区的 `deadline`（如 `2030-01-01T18:00:00+09:00`）与可选 `reserve_minutes`（默认 20）。集成车道写 `"integration": true, "write": []`。
-- `python tools/dispatch.py prepare build/round.json --check` 预演互斥约束；去掉 `--check` 生成 `build/round.lanes/<组名>/job.json`。中途调整范围时重列同批所有车道，加 `--update build/round.lanes` 校验基线、工作树与槽位不变。
+集成任务用 `"integration": true, "write": []`。可选的 `deadline` 和 `reserve_minutes` 属于顶层。
 
-## 收口
-
-1. 读取实际差异与原始输出。用 `python tools/dispatch.py close build/round.lanes/load --result <运行目录>/result.json`（含已知红组基线对照时加 `--against <基线运行目录>`，有独立复核时加 `--reviewed <完整提交或树号>`，无自动步骤的手工验证改用 `--tested <完整提交或树号>`）核对产物树与证据树一致。集成车道对每个获准合入的提交加一次 `--include <完整提交号>`，另查合并冲突决议。
-2. 问清[实跑能排除什么](implementation.md#tests)。排除换样、过滤和提前退出，核对关联层是否消费了同一决定。查看失败、跳过、平台、未触发的 CI 与缺口记录。按[分诊](review.md#分诊)处理阻断项，合成版本单独验收后按[合入](merge.md)交付。
-3. 把影响选择的差异放在报告开头。按原则和事实可决定的事项列出编号、依据和重开条件。只有原则缺失或冲突、证据是否充足（E3.2）、多个极大一致集的取舍（E4.1）和未经授权的不可逆或外部动作需要先问维护者。留作编译错误的未定选择按 E4.2 列出。
+```sh
+python tools/dispatch.py prepare build/round.json
+python tools/dispatch.py close build/round.lanes/load --result "$run/result.json"
+```
 
 ## 规范核对
 
-同一条规则交给四位不同的作者独立解读。按下表准备各自的首轮材料，给形式化作者单独准备工作树，用 `git sparse-checkout` 选取所需目录。
+语言规则变更先单独提交规范。四方独立核对时，首轮材料按下表隔离。
 
-| 职责 | 交给作者的材料 |
+| 职责 | 材料 |
 |---|---|
 | 实现检查器 | 完整源码和规则 |
-| [用 Lean 陈述规则](statements.md) | `docs/spec/`、`docs/engine-facts.md`、`lean/Types/` 的关系、Core-E 的语法与语义 |
+| [Lean 形式化](statements.md) | 独立稀疏检出 `docs/spec/`、`docs/engine-facts.md`、`lean/Types/` 的关系、Core-E 的语法与语义 |
 | 编写预期用例 | `docs/spec/` |
-| 独立复核 | 形式化陈述和 `docs/spec/`，由另一家模型复核 |
-
-先收各自的结果，再把同一输入交给各方对照。已知反例留到这一步使用。即使结果一致，几方也可能共享同一个误读。
+| 独立复核 | 形式化陈述和 `docs/spec/` |
