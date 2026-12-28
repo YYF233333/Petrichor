@@ -19,6 +19,7 @@ Writing entries:
 - Runtime can report `SlotEmpty` if a resource in a preload cycle reads one of its cleared object or container fields during `NOTIFICATION_PREDELETE` at shutdown ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
 - Runtime keeps preloads alive while a closure can use them, including through a task it starts, so clear a callback stored on a resource if it can preload that same resource ([e01909f2](https://github.com/YYF233333/Petrichor/commit/e01909f2), [f81fd592](https://github.com/YYF233333/Petrichor/commit/f81fd592)).
 - Runtime requires rebuilding older 0.6 bytecode files (`.petk`) and export packs to include reflected signals and verify tasks and callbacks with optional parameters ([584391e6](https://github.com/YYF233333/Petrichor/commit/584391e6), [ebcb6ccd](https://github.com/YYF233333/Petrichor/commit/ebcb6ccd), [14e03c9a](https://github.com/YYF233333/Petrichor/commit/14e03c9a), [bb04d391](https://github.com/YYF233333/Petrichor/commit/bb04d391)).
+- Language finds a signal connection by its function whatever `bind` has added, as Godot does, so after `s.connect(f.bind(1))` the query `s.is_connected(f)` is `true`, `s.disconnect(f)` ends the connection and `s.connect(f.bind(2))` reports `ConnectFailed` ([49cda027](https://github.com/YYF233333/Petrichor/commit/49cda027)).
 
 ### Fixed to match the spec
 
@@ -116,7 +117,7 @@ Writing entries:
 - Editor no longer marks legal code as a syntax error before the check comes, such as `class Empty: pass`, an empty enum, `;;`, a base within another file, or `pass` between the branches of a `match` ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).
 - Editor marks at once what the check refuses: `a ** b ** c`, a lambda that nothing calls, `super()` outside of a method, characters that turn the direction of text, `\u0000` in a text, and hexadecimal numbers from 2^63 on ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).
 - Formatter takes a function whose `(` stands on the next line ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).
-- Language lets a `Basis` or a `Transform2D` go where a `Transform3D` is wanted, and a `Transform3D` where a `Projection` is ([f082726e](https://github.com/YYF233333/Petrichor/commit/f082726e)).
+- Language lets a `Basis` or a `Transform2D` go where a `Transform3D` is wanted, and a `Transform3D` where a `Projection` is, also in a call by name and from a `Variant` ([f082726e](https://github.com/YYF233333/Petrichor/commit/f082726e), [34bcdefc](https://github.com/YYF233333/Petrichor/commit/34bcdefc)).
 - Language takes the result of a lambda for `map` and its like from the place of the call, as in `var xs: Array[float] = ints.map(func(i): return i)` ([f082726e](https://github.com/YYF233333/Petrichor/commit/f082726e)).
 - Language compares a result with `Ok(...)` and `Err(...)`, as in `r == Ok(0)` ([437e0806](https://github.com/YYF233333/Petrichor/commit/437e0806)).
 - Language extends the inner class that `extends "res://shapes.pet".Circle` names, where it took the class of the file itself ([44248e7f](https://github.com/YYF233333/Petrichor/commit/44248e7f)).
