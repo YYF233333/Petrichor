@@ -1,6 +1,7 @@
 #include "compiler/base/stack.h"
 #include "compiler/front/input.h"
 #include "doctest.h"
+#include "front/known_items.h"
 #include "front/lean_library.h"
 #include "front/project_files.h"
 #include "front/reports.h"
@@ -8,7 +9,6 @@
 
 #include <cstdlib>
 #include <fstream>
-#include <map>
 #include <sstream>
 
 using namespace petrichor::tests;
@@ -17,23 +17,6 @@ namespace front = petrichor::compiler::front;
 namespace {
 
 const std::filesystem::path PROJECTS = "tests/front/projects";
-
-// What the items of a sample were worked out to.
-class KnownItems final : public petrichor::compiler::front::Items {
-public:
-	explicit KnownItems(const Transcript &p_transcript) {
-		for (const Answered &answered : p_transcript.items) {
-			answers_.emplace(wire::encode(std::get<wire::Item>(answered.question)), answered.answer);
-		}
-	}
-	const wire::Bytes *find(const wire::Item &p_item) const override {
-		const auto found = answers_.find(wire::encode(p_item));
-		return found == answers_.end() ? nullptr : &found->second;
-	}
-
-private:
-	std::map<wire::Bytes, wire::Bytes> answers_;
-};
 
 class StoredItems final : public front::Items {
 public:
