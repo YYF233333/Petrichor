@@ -56,8 +56,11 @@ import tempfile
 import states
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src" / "admit"))
+import lean_library
+
 PROGRAM = ROOT / "tests" / "compiler" / "bin" / ("case_reports.exe" if sys.platform == "win32" else "case_reports")
-LIBRARY = ROOT / "tests" / "exec" / "project" / "bin" / ("petrichor_admit.windows.x86_64.dll" if sys.platform == "win32" else "libpetrichor_admit.linux.x86_64.so")
+LIBRARY = ROOT / "tests" / "exec" / "project" / "bin" / lean_library.file_name({"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux"), lean_library.host_arch())
 STATES = ("found", "elsewhere", "missed", "waiting")
 SECONDS = 600
 ENDS = 10  # So often a process can end early before the run gives up.
