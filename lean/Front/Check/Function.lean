@@ -88,18 +88,15 @@ def Step.inLambda (n : UInt32) (body : Syntax.Block) (m : Step) (inferResult : B
     if inferResult then { t with reports := s.reports }
     else t.put n { t.slot n with nested := some (.lambda ⟨body, s.locals.size, inside.locals⟩) }
 
+/-- `m` looks at something before its turn. Only what it leaves at the nodes stays. -/
+def Step.glance (m : Step) : Step where
+  run v s := { (m.run v s).back s.locals s.names s.flow with exits := s.exits, reports := s.reports }
+
 /-! ## Its signature (§3.2.2) -/
 
-/-- What the place of the lambda `n` wants: the parameters, the tail and the result, if it is a
-function that is wanted there. -/
-def wanted (n : UInt32) : Judge St (Option (List View × Option View × View)) := do
-  return match (← look (.goal n)).map strip with
-    | some (.func _ req opt rest r) => some (req ++ opt, rest, r)
-    | _ => none
-where
-  strip : View → View
-    | .option t => strip t
-    | t => t
+/-- What the place of the lambda `n` wants, if it is a function that is wanted there. -/
+def wanted (n : UInt32) : Judge St (Option (List View × Option View × View)) :=
+  return (← look (.goal n)).bind Infer.function?
 
 /-- The type that was found for the parameter, or for the result, at the node `n`. -/
 def signed (n : UInt32) : Judge St View := do
@@ -107,14 +104,18 @@ def signed (n : UInt32) : Judge St View := do
   | some t => return t
   | none => .stop (.syntax n)
 
-/-- What the reached ones of these `return`s have in common. -/
+/-- What the lambda `n` gives, by the reached ones of these `return`s: what the call around it makes of them and of the other
+arguments, or what they have in common. -/
 def returned (c : Cx) (n : UInt32) (rs : List (UInt32 × Syntax.Expr)) : Judge St View := do
   let mut ss := []
   for (r, e) in rs do
     if (← look (.goal r)).isSome then
       ss := ss ++ [← Step.shape e.id]
   if ss.isEmpty then return .void
-  let t ← together c.where_ n ss
+  let asked : Option View ← match ← wanted n with
+    | some (_, _, r) => Infer.known c.where_ r
+    | none => pure none
+  let t ← asked.elim (together c.where_ n ss) (pure ·.ty)
   if !Shape.anyNamed ss then return t.unnamed
   match viewOf t ss with
   | some t => return t
@@ -144,11 +145,11 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
       | (.mk k _ x t _ _ _, i) => .want k.id <| some <$> match t with
         | some t => c.written t
         | none => do
-          match ← wanted n with
-          | none => .refuse (.needsType ((x.map (·.name)).getD 0)) ⟨c.site.piece, .name k.id⟩
-          | some (ts, rest, _) =>
-            let some t := ts[p.2]? <|> rest | .refuse (.needsType ((x.map (·.name)).getD 0)) ⟨c.site.piece, .name k.id⟩
-            if Infer.settled t.ty then return t else later "functions"
+          let unsaid := .refuse (.needsType ((x.map (·.name)).getD 0)) ⟨c.site.piece, .name k.id⟩
+          let some (ts, rest, _) ← wanted n | unsaid
+          let some t := ts[i]? <|> rest | unsaid
+          if ← Infer.circular t then later "functions"
+          else (← Infer.known c.where_ t).elim unsaid pure
     let returns := Syntax.returnsBlock b
     -- None if the `return`s decide.
     let said : Judge St (Option View) := match ret with

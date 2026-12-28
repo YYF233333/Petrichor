@@ -12,7 +12,8 @@ A call has open types for them, which stand in the types of its parameters and i
 type parameters of the call itself (`opened`). The shapes of the arguments, held to these
 types, tell what each open type is: exactly, where a type may not vary; as one of the values
 that go in; or as what the result has to go to. Exact ones decide, then the common type of
-what goes in, and only without both the place of the result.
+what goes in. The place of the result only fills in what these leave open: all of it beside `[]`,
+and the type of the error beside `Ok(1)`.
 -/
 
 namespace Check.Infer
@@ -28,21 +29,26 @@ def openedAs (n : UInt32) : Ty → Option Nat
 
 mutual
 
-/-- No open type of any call stands in it. -/
-def settled : Ty → Bool
-  | .param ⟨⟨f, _⟩, _⟩ => f != 0xFFFFFFFE
-  | .void | .variant | .builtin _ => true
-  | .cls _ ts | .iface _ ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => allSettled ts
-  | .packedScene t | .option t | .task t | .settled t | .array t => settled t
-  | .result a b | .dict a b => settled a && settled b
-  | .func _ ps qs none r => allSettled ps && allSettled qs && settled r
-  | .func _ ps qs (some t) r => allSettled ps && allSettled qs && settled t && settled r
+/-- The open types that stand in it, each as the node of its call and its number there. -/
+def opens : Ty → List (UInt32 × Nat)
+  | .param ⟨⟨f, n⟩, i⟩ => if f = 0xFFFFFFFE then [(n, i)] else []
+  | .void | .variant | .builtin _ => []
+  | .cls _ ts | .iface _ ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => allOpens ts
+  | .packedScene t | .option t | .task t | .settled t | .array t => opens t
+  | .result a b | .dict a b => opens a ++ opens b
+  | .func _ ps qs none r => allOpens ps ++ allOpens qs ++ opens r
+  | .func _ ps qs (some t) r => allOpens ps ++ allOpens qs ++ opens t ++ opens r
 
-def allSettled : List Ty → Bool
-  | [] => true
-  | t :: ts => settled t && allSettled ts
+def allOpens : List Ty → List (UInt32 × Nat)
+  | [] => []
+  | t :: ts => opens t ++ allOpens ts
 
 end
+
+/-- No open type of any call stands in it. -/
+def settled (t : Ty) : Bool := (opens t).isEmpty
+
+def allSettled (ts : List Ty) : Bool := (allOpens ts).isEmpty
 
 /-- What a place says of an open type. -/
 inductive Tell where
@@ -103,12 +109,24 @@ def outward (p t : Ty) : List Tell :=
     | .func _ ps _ _ r, .func _ qs _ _ t => sameAll n ps qs ++ outward r t
     | p, t => same n p t ++ upTo p t
 
+/-- What the place of the call `n` tells, where its result is a `p`. -/
+def place (p : Ty) : Judge St (List Tell) := do
+  match ← look (.goal n) with
+  | some t => return if settled t.ty then outward n p t.ty else []
+  | none => return []
+
 /-- What the open types have to be, whatever goes in, for a `p` to go to a `t`: in an `Array[U]` for an `Array[float]`, `U` is
 `float` (§3.5.4 point 1). -/
 def placed (p t : Ty) : Subst SigNames :=
   (outward n p t).filterMap fun
     | .same i t => if settled t then some (⟨⟨0xFFFFFFFE, n⟩, i⟩, t.unnamed) else none
     | _ => none
+
+/-- A function that takes a `t` stands where one is wanted that takes a `p`. -/
+def bound (p t : Ty) : List Tell :=
+  match openedAs n p with
+  | some i => [.to_ i t]
+  | none => same n p t
 
 /-- A value of the type `t` at the node `m` goes to a `p`. A layer of `Option` that only `p` has
 comes with the conversion. What a function takes is only bounded by it, from the other side. -/
@@ -126,7 +144,7 @@ def inward (m : UInt32) (p t : Ty) : List Tell :=
     | p, t => same n p t ++ upTo t p
 where
   bounds : List Ty → List Ty → List Tell
-    | p :: ps, t :: ts => (match openedAs n p with | some i => [.to_ i t] | none => same n p t) ++ bounds ps ts
+    | p :: ps, t :: ts => bound n p t ++ bounds ps ts
     | _, _ => []
 
 mutual
@@ -139,12 +157,15 @@ def tells (p : Ty) (s : Shape) : List Tell :=
     | .val m t _ => inward n m p t.ty
     | .none _ => []
     | .some _ s => match p with | .option p => tells p s | _ => []
-    | .ok _ s => match inside p with | .result a _ => tells a s | _ => []
-    | .err _ s => match inside p with | .result _ b => tells b s | _ => []
-    | .array _ es => match inside p with | .array p => tellsAll p es | _ => []
-    | .dict _ ks vs => match inside p with | .dict a b => tellsAll a ks ++ tellsAll b vs | _ => []
+    | .ok _ s => match inside p with | .result a _ => tells a s | p => whole p
+    | .err _ s => match inside p with | .result _ b => tells b s | p => whole p
+    | .array _ es => match inside p with | .array p => tellsAll p es | p => whole p
+    | .dict _ ks vs => match inside p with | .dict a b => tellsAll a ks ++ tellsAll b vs | p => whole p
     | .cond _ a b => tells p a ++ tells p b
 termination_by structural s
+where
+  /-- `[1]` goes to a `T?` as a `T`. -/
+  whole (p : Ty) : List Tell := ((openedAs n p).map (.from_ · s)).toList
 
 def tellsAll (p : Ty) (ss : List Shape) : List Tell :=
   match ss with
@@ -183,16 +204,52 @@ def anyOf : List Shape → Bool
 
 end
 
-/-- What the open type `i` is. `none`: nothing tells it. -/
-def solved (w : Where) (n : UInt32) (ts : List Tell) (i : Nat) : Judge St (Option Ty) := do
+/-- `s` can be a `t` by its outermost form. -/
+def isLike (t : Ty) : Shape → Bool
+  | .val _ u _ => match t, u with
+    | .array _, .array _ | .result .., .result .. | .dict .., .dict .. | .option _, _ => true
+    | _, _ => false
+  | .array .. => (t matches .array _ | .option _)
+  | .dict .. => (t matches .dict .. | .option _)
+  | .ok .. | .err .. => (t matches .result .. | .option _)
+  | .none _ | .some .. => (t matches .option _)
+  | .cond _ a b => isLike t a && isLike t b
+
+/-- The sources `ss` leave parts of their type open, and `t` is just what they tell with these filled in: a `Result[int, String]`
+for `Ok(1)`. -/
+def fills (Δ : Env) (t : Ty) (ss : List Shape) : Judge St Bool := do
+  if !anyOf ss then return true
+  if let some u ← commonOf Δ ss then return u = t
+  if !ss.all (isLike t) then return false
+  let (xs, ys) := partsOf t ss
+  match t with
+  | .option t | .array t => fills Δ t xs
+  | .result a b | .dict a b => return (← fills Δ a xs) && (← fills Δ b ys)
+  | _ => return false
+
+/-- The values that go in for the open type `i`. -/
+def into (ts : List Tell) (i : Nat) : List Shape :=
+  ts.filterMap fun | .from_ j s => if i = j then some s else none | _ => none
+
+/-- What the open type `i` is. `none`: too little tells it, or two that disagree. -/
+def found (w : Where) (ts : List Tell) (i : Nat) : Judge St (Option Ty) := do
   let exact := ts.findSome? fun | .same j t => if i = j then some t else none | _ => none
   if exact.isSome then return exact
-  let into := ts.filterMap fun | .from_ j s => if i = j then some s else none | _ => none
-  let out := ts.findSome? fun | .to_ j t => if i = j then some t else none | _ => none
-  -- `None` and `[]` alone say too little.
-  if out.isSome && (into.all fun s => !(valueIn s)) then return out
-  if into.isEmpty then return none
-  some <$> together w (match into with | [s] => s.at_ | _ => n) into
+  let ss := into ts i
+  valuedAll w ss
+  let outs := ts.filterMap fun | .to_ j t => if i = j then some t else none | _ => none
+  -- The narrowest of them, if there is one.
+  let least ← outs.findM? fun t => outs.allM (standsFor w.Δ t)
+  if let some t := least <|> outs.head? then if ← fills w.Δ t ss then return some t
+  commonOf w.Δ ss
+
+/-- The same, with an error where values go in and do not tell it. `none`: nothing does. -/
+def solved (w : Where) (n : UInt32) (ts : List Tell) (i : Nat) : Judge St (Option Ty) := do
+  if let some t ← found w ts i then return some t
+  match into ts i with
+  | [] => return none
+  | [s] => some <$> together w s.at_ [s]
+  | ss => some <$> together w n ss
 
 /-- The `count` open types from the `first` on, as `ts` tell them. `names`: those that a script
 gives them. An operation of the language has no names for them, so there the error stands at
@@ -219,6 +276,68 @@ def climbed (w : Where) (n : UInt32) : Tell → Judge St (List Tell)
     | [u] => return same n t u ++ same n u t
     | _ => return []
   | x => return [x]
+
+/-! ## Lambdas
+
+A lambda waits for what the other arguments tell of its parameters, and gives what all of them, and its own `return`s, tell of
+its result (§3.5.4 point 3). So the arguments are looked at before one of them is checked, in the order of `depth`. -/
+
+/-- The function that a place wants, inside its layers of `Option`: the parameters, the tail and the result. -/
+def function? : View → Option (List View × Option View × View)
+  | .option t => function? t
+  | .func _ req opt rest r => some (req ++ opt, rest, r)
+  | _ => none
+
+/-- How many lambdas among the arguments `ts`, each behind the next, what waits for the types `ps` stands behind, itself with
+them. It is `most` where a lambda waits for itself. -/
+def depth (ts : List Told) : (most : Nat) → (ps : List View) → Nat
+  | 0, _ => 0
+  | most + 1, ps =>
+    let os := ps.flatMap (opens ·.ty)
+    if os.isEmpty then 0
+    else 1 + ((ts.filter fun t => (opens t.place.ty).any os.contains).map (depth ts most ·.after)).foldl max 0
+
+/-- What the argument `t` of the call `n` tells, which has been looked at. -/
+def tellsOf (n : UInt32) (t : Told) : Judge St (List Tell) := do
+  match t.by_ with
+  | .value => return tells n t.place.ty (← Step.shape t.arg)
+  | .returns rs =>
+    let ss ← (← rs.filterM fun r => return (← look (.goal r.1)).isSome).mapM (Step.shape ·.2)
+    return ss.flatMap (tells n t.place.ty)
+  | .result fn => return (← look (.goal fn)).toList.flatMap fun r => tells n t.place.ty (.val t.arg r {})
+  | .param k => return (← look (.goal k)).toList.flatMap fun u => bound n t.place.ty u.ty
+
+/-- The type `p`, with what the arguments of the call tell of the open types in it, and then its place. `none`: that is too
+little. All that tells of them has been looked at. -/
+def known (w : Where) (p : View) : Judge St (Option View) := do
+  let os := (opens p.ty).eraseDups
+  let some (n, _) := os.head? | return some p
+  let k ← look (.callee n)
+  let said ← (k.told.filter fun t => (opens t.place.ty).any os.contains).mapM (tellsOf n)
+  let ts := (← (said.flatten ++ (← place n k.result.ty)).mapM (climbed w n)).flatten
+  let mut found_ : Subst SigNames := []
+  for (_, i) in os do
+    let some t ← found w ts i | return none
+    found_ := (⟨⟨0xFFFFFFFE, n⟩, i⟩, t.unnamed) :: found_
+  return some (p.subst found_)
+
+/-- What the call `n` goes to, with the open types put in of which its place, or one of the arguments `args`, says just what they
+are (§3.5.4 point 1). These have been looked at. One with an error tells nothing, and says so when it is checked. -/
+def settle (w : Where) (n : UInt32) (args : List UInt32) : Judge St Callee := do
+  let k ← look (.callee n)
+  let exactly (j : Judge St (List Tell)) : Judge St (Subst SigNames) := .orElse [] do
+    return (← (← j).mapM (climbed w n)).flatten.filterMap fun
+      | .same i t => if settled t then some (⟨⟨0xFFFFFFFE, n⟩, i⟩, t.unnamed) else none
+      | _ => none
+  let looked := k.told.filter fun t => (t.by_ matches .param _) || args.contains t.arg
+  let σ := (← exactly (place n k.result.ty)) ++ (← looked.mapM (exactly <| tellsOf n ·)).flatten
+  return if σ.isEmpty then k else k.put σ
+
+/-- A lambda that waits for a `p` waits for what it gives itself, as in `xs.reduce(func(acc, x): return acc + x, 0)`. -/
+def circular (p : View) : Judge St Bool := do
+  let some (n, _) := (opens p.ty).head? | return false
+  let ts := (← look (.callee n)).told
+  return depth ts (ts.length + 1) [p] > ts.length
 
 /-- The type arguments `names` that the use at `n` of the declaration `d` leaves out, where `outer` are those of what stands
 around it. They have to keep their constraints. `waits`: a type in the place is open itself, and could tell more once it is known. -/

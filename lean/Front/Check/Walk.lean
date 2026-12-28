@@ -87,13 +87,36 @@ def callback (c : Cx) (n : UInt32) (op : Connection) (ps : List Types.Ty) (f : U
       let ⟨t, b⟩ ← Builtin.callback c.where_ ps op append s
       return .made ⟨s, t, b⟩
 
+def paramsOf : Params → List Param
+  | .present _ ps => ps
+  | .missing _ => []
+
+def lambda? : Expr → Option Call.Lambda
+  | .lambda _ _ _ ps ret b =>
+    let returns := returnsBlock b
+    some { params := (paramsOf ps).map fun | .mk k _ _ t _ _ _ => (k.id, t.isSome)
+           by_ := if ret.isSome || returns.isEmpty then .result (root b) else .returns (returns.map fun (r, e) => (r, e.id)) }
+  | .paren _ e => lambda? e
+  | _ => none
+
+/-- Of a lambda, the types that its parameters have written. -/
+def written? (c : Cx) : Expr → Option Step
+  | .lambda _ _ _ ps _ _ => some <| .each <| (paramsOf ps).map fun
+    | .mk k _ _ (some t) _ _ _ => .want k.id (some <$> c.written t)
+    | _ => .stay
+  | .paren _ e => written? c e
+  | _ => none
+
+/-- An argument, before anything is known of it. -/
+def given : Arg → Call.Given
+  | .value e => { node := e.id, literal := literal? e, partly := isPartly e, lambda := lambda? e }
+  | .named l x e => { node := e.id, literal := literal? e, partly := isPartly e, lambda := lambda? e, name := some (x.name, l.id) }
+
 /-- The call at `l` of what `b` stands for, a method `x` if it stands behind a dot. `args` works its arguments
 out. `on` is the name or member before that dot. -/
 def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option Types.NameId := none) (on : Option Place.Seg := none) :
     Step :=
-  let given := as.map fun
-    | .value e => { node := e.id, literal := literal? e, partly := isPartly e : Call.Given }
-    | .named l x e => { node := e.id, literal := literal? e, partly := isPartly e, name := some (x.name, l.id) }
+  let given := as.map given
   if b.thing then
     Call.callee c l.id b.node b.on b.super l.damaged given ≫ args
       ≫ Call.finish c l.id b.on given
@@ -103,6 +126,30 @@ def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option
           if (← look (.thing b.node)) matches .language Front.Word.range then Each.steps c step
         | _ => .stay)
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ b.node))
+
+/-- Looks at the lambdas `args` of the call `n`, each once all that it waits for has been looked at, as the arguments `done`
+have. What one says for certain is put in before the next. -/
+def lookAt (c : Cx) (n : UInt32) : (most : Nat) → (done : List UInt32) → (args : List Call.Work) → Step
+  | 0, _, _ => .stay
+  | most + 1, done, args => .calls n (Infer.settle c.where_ n done) ≫ .on (fun s => (s.slot n).callee) fun
+    | .error _ => .stay
+    | .ok k => match Call.next k.told args with
+      | none => .stay
+      | some a => a.step ≫ lookAt c n most (a.node :: done) (args.filter (·.node != a.node))
+
+/-- The arguments `args` of the call `n`. If a lambda among them can hang on another one, all are looked at first. -/
+def arguments (c : Cx) (n : UInt32) (args : Cx → List Call.Work) : Step :=
+  .on (fun s => match (s.slot n).callee with | .ok k => k.told | .error _ => []) fun told =>
+    let once := args c
+    let nodes := once.map (·.node)
+    let hangs := once.length > 1 && told.any fun t => t.by_ matches .returns _ || !t.after.isEmpty
+    if !hangs then .each (once.map (·.step))
+    else if c.inside.seen then .calls n (Infer.settle c.where_ n nodes) ≫ .each (once.map (·.step))
+    else
+      let (lambdas, values) := (args { c with inside := { c.inside with gives := none } }).partition (·.written.isSome)
+      .glance (.each (lambdas.filterMap (·.written)) ≫ .each (values.map (·.step))
+          ≫ lookAt c n (lambdas.length + 1) (values.map (·.node)) lambdas)
+        ≫ .each ((args { c with inside := { c.inside with seen := true } }).map (·.step))
 
 /-- The result of the call `n`, on which the links `ls` stand. They have no wish for a type, so a new `Some(x)` gets its own
 there (§3.2.1). -/
@@ -290,12 +337,12 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
       -- Alone it is no value.
       | .super b => match ls with
         | .member l (some x) :: .call k as :: ls =>
-          Step.means l.id (above c.site b.id x.name) ≫ call c k ⟨l.id, true, none, true⟩ as (args c k.id 0 as)
+          Step.means l.id (above c.site b.id x.name) ≫ call c k ⟨l.id, true, none, true⟩ as (arguments c k.id fun c => args c k.id 0 as)
             ≫ links c ⟨k.id, false, none, false⟩ ls
         | .member l (some x) :: .subscript m e :: .call k as :: ls =>
           Step.means l.id (above c.site b.id x.name) ≫ Step.means m.id (Brackets.applied c m.id l.id [.ofArg Front.Word.preload e])
-            ≫ call c k ⟨m.id, true, none, true⟩ as (args c k.id 0 as) ≫ links c ⟨k.id, false, none, false⟩ ls
-        | .call l as :: ls => aboveOwn c b.id ≫ call c l ⟨b.id, true, none, true⟩ as (args c l.id 0 as)
+            ≫ call c k ⟨m.id, true, none, true⟩ as (arguments c k.id fun c => args c k.id 0 as) ≫ links c ⟨k.id, false, none, false⟩ ls
+        | .call l as :: ls => aboveOwn c b.id ≫ call c l ⟨b.id, true, none, true⟩ as (arguments c l.id fun c => args c l.id 0 as)
             ≫ links c ⟨l.id, false, none, false⟩ ls
         | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
       | base =>
@@ -404,7 +451,7 @@ def links (c : Cx) (b : Base) : List Link → (m : Option Types.NameId := none) 
     (match x with
       | some x => Read.member c l.id b.node b.thing x.name ≫ read c g ls ≫ c.see l.id (some b.node)
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls (x.map (·.name)) (if (Place.calls ls).isSome then some g else on)
-  | .call l as :: ls, m, on => call c l b as (args c l.id 0 as) m on ≫ standsOn c l.id ls ≫ links c ⟨l.id, false, none, false⟩ ls
+  | .call l as :: ls, m, on => call c l b as (arguments c l.id fun c => args c l.id 0 as) m on ≫ standsOn c l.id ls ≫ links c ⟨l.id, false, none, false⟩ ls
   | .subscript l e :: ls, _, _ =>
     (if b.thing then
         Brackets.step c l.id b.node b.on [.ofArg Front.Word.preload e] ls fun c => expr c e ≫ Operator.subscript c l.id b.node e.id
@@ -460,28 +507,30 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → (m : Option Typ
     (if b.thing then Brackets.step c l.id b.node b.on [.ofArg Front.Word.preload e] ls element else .means l.id (pure .value) ≫ element c)
       ≫ (if ls.isEmpty then .stay else c.see l.id (some b.node))
       ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
-  | .call l as :: ls, m => call c l b as (args c l.id 0 as) m ≫ standsOn c l.id ls ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
+  | .call l as :: ls, m => call c l b as (arguments c l.id fun c => args c l.id 0 as) m ≫ standsOn c l.id ls ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
   | .typeArgs l ts :: ls, _ =>
     (if b.thing then .means l.id (Brackets.applied c l.id b.node (Front.Written.ofTypes ts)) else .means l.id (pure .value))
       ≫ Brackets.severalOf c l.id b.node ≫ Brackets.function c l.id b.on ls ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ ls
   | .try_ l :: ls, _ => c.unwritten "tasks" l.id ≫ leftLinks c reads ⟨l.id, false, none, false⟩ ls
 
-def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
-  | [] => .stay
+/-- The arguments of the call `n` from the `i`-th on. -/
+def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → List Call.Work
+  | [] => []
   | .value e :: as =>
     let m := expr c e
     let rest := args c n (i + 1) as
-    let usual := Call.argument c n i { node := e.id, literal := literal? e, partly := isPartly e } m ≫ rest
-    if i != 0 then usual else Step.on (fun s => (s.slot n).callee) fun
+    let usual := Call.argument c n i (given (.value e)) m
+    let step := if i != 0 then usual else Step.on (fun s => (s.slot n).callee) fun
       | .ok { target := .connection op ps, .. } =>
         { run := fun v s =>
             let append := match as with
-              | [.value flags] => appendSource c flags rest v s
+              | [.value flags] => appendSource c flags (.each (rest.map (·.step))) v s
               | _ => some false
-            (callback c n op ps e.id append m ≫ rest).run v s }
+            (callback c n op ps e.id append m).run v s }
       | _ => usual
+    { node := e.id, step, written := written? c e } :: rest
   | .named l x e :: as =>
-    Call.argument c n i { node := e.id, literal := literal? e, partly := isPartly e, name := some (x.name, l.id) } (expr c e) ≫ args c n (i + 1) as
+    { node := e.id, step := Call.argument c n i (given (.named l x e)) (expr c e), written := written? c e } :: args c n (i + 1) as
 
 /-- A path that can name a type, with its value if it does not. Anything else has a `value`. -/
 def path (c : Cx) : Expr → (value : Step) → Step

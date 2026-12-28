@@ -105,10 +105,7 @@ def ofDecl (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (on : Option UI
       let own := o.typeParams.length
       let outer := args.take (args.length - own)
       let opened := outer ++ (List.range own).map fun i => (Infer.opened n i).unnamed
-      let goal ← look (.goal n)
-      let place := match goal with
-        | some t => if Infer.settled t.ty then Infer.outward n (.enum_ (.script p) (opened.map TyN.ty)) t.ty else []
-        | none => []
+      let place ← Infer.place n (.enum_ (.script p) (opened.map TyN.ty))
       let ts ← Infer.decided c.where_ n p o.typeParams (outer.map TyN.ty) [] place
       pure (outer ++ ts.map Ty.unnamed)
     else pure args

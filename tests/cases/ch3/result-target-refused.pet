@@ -1,0 +1,49 @@
+#> 3.5.4.3: nothing to fill in from, or nothing to fill in
+func f() -> void:
+	var a: int? = 1
+	print(a.map(func(x): return []))  #! untyped at `func(x): return []`
+	var b: Array[float]? = a.map(func(x): return [x])  #! mismatch at `a.map(func(x): return [x])`
+
+
+#> 3.5.4.3 3.2.3.1 3.2.3.2: neither the missing arm nor the empty dictionary has a target
+func same[T](x: T) -> T:
+	return x
+
+func make[T](g: func() -> T) -> T:
+	return g.call()
+
+func missing() -> void:
+	print(same(Err(2)))  #! untyped at `Err(2)`
+	print(make(func(): return {}))  #! untyped at `func(): return {}`
+
+
+#> 3.5.4.1 3.5.4.3 3.1.1.4: an array of integers does not become an array of floats at the call
+func fixed() -> void:
+	var xs: Array[float] = same([1])  #! mismatch at `same([1])`
+	var ys: Array[float] = make(func(): return [1])  #! mismatch at `make(func(): return [1])`
+
+
+#> 3.5.4.3 3.2.3.6: conflicting sources are not missing sources
+func conflict() -> void:
+	var xs: Array[Variant] = same([1, "a"])  #! no_common_type at `[1, "a"]`
+
+
+#> 3.5.4.3: what is wrong with one argument is said once, and nothing of the lambda that waits for it
+func first_of[T](g: func() -> T, x: T) -> T:
+	return x
+
+func apply[T, U](x: T, f: func(T) -> U) -> U:
+	return f.call(x)
+
+func waiting(o: int?) -> void:
+	print(first_of(func(): return [], []))  #! untyped at `func(): return []`
+	print(first_of(func(): return [], nowhere))  #! undeclared at `nowhere`
+	print(first_of(func(): return 1, first_of(func(): return [], [])))  #! untyped at `func(): return []`
+	print(o.map(func(x): return [x].map(func(_i): return [])))  #! untyped at `func(_i): return []`
+	print(apply(None, func(x): return 1))  #! needs_type at `x`
+	var a: Array[float] = first_of(func(): return [], [1])  #! mismatch at `first_of(func(): return [], [1])`
+
+
+#> 3.5.4.3: a target fills in what is missing, and does not settle what disagrees
+func disagreeing(xs: Array[int]?) -> void:
+	var a: Array[float] = first_of(func(): return Some(1), xs)  #! no_common_type at `first_of(func(): return Some(1), xs)`

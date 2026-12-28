@@ -154,6 +154,17 @@ author | ch3/items.pet | 3.2.4h: each item of an array that is written there is 
 author | ch3/items.pet | 3.2.4h: every item is worked out once, also behind the one that is found
 author | ch3/items.pet | 3.5.1e3 3.5.1e1: packed arrays are ordered by the first item that differs, then by their length
 review | ch3/places.pet | 3.5.5.1: brackets do not change whether something can be written
+review | ch3/result-target-refused.pet | 3.5.4.3: nothing to fill in from, or nothing to fill in
+review | ch3/result-target-refused.pet | 3.5.4.3: what is wrong with one argument is said once, and nothing of the lambda that waits for it
+review | ch3/result-target-refused.pet | 3.5.4.3: a target fills in what is missing, and does not settle what disagrees
+review | ch3/result-target.pet | 3.5.4.3: empty result
+review | ch3/result-target.pet | 3.5.4.3: an arm that is missing
+review | ch3/result-target.pet | 3.5.4.3: what has a type decides
+review | ch3/result-target.pet | 3.5.4.2 3.5.4.3: in whatever order the arguments stand, and whether they are all given
+review | ch3/result-target.pet | 3.5.4.1 3.5.4.2 3.5.4.3: a parameter of a lambda has the type that the other arguments tell
+review | ch3/result-target.pet | 3.5.4.2 4.1.1.1: each argument is worked out once
+review | ch3/result-target.pet | 3.5.4.1 3.5.4.3: a type that an argument has for certain is known before any lambda is asked
+review | ch3/result-target.pet | 2.6.3.1 3.5.4.1 3.5.4.3: the type that one lambda writes for its parameter is there for another one
 review | ch3/settling.pet | 3.7.2.2d: a loop may change what is known at its head, however many loops stand around it
 review | ch3/signal-signatures.pet | 3.2.2c 3.4.1b: untyped lambda parameter beyond signal arguments in is_connected and disconnect needs a type
 author | ch3/values.pet | 3.1.2a: a type makes itself only from what it can be made from

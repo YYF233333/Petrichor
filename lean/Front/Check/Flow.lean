@@ -131,7 +131,9 @@ def Cx.returns (c : Cx) (n e : UInt32) (m : Step) : Step :=
   let check := match c.inside.gives with
     | none => m ≫ .want n (do return if ← look .live then some .void else none)
     | some t =>
-      Step.want e (do match ← t with | .void => return none | t => return some t) ≫ m ≫
+      -- If a lambda has no type because `e` has none by itself, the reason is said here, where it was only looked at before.
+      let alone : Judge St Bool := .look fun s => .ok ((s.slot c.inside.fn).goal matches .error _ && (s.slot e).got matches .no _)
+      Step.want e (do if ← alone then return none else match ← t with | .void => return none | t => return some t) ≫ m ≫
         Step.on (fun s => (s.slot e).goal) fun
           | .ok none => c.settle e ≫ .report do
             unless (← look (.type e)) matches .void do .refuse .returnsValue (c.at_ n)

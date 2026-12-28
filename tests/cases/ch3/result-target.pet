@@ -1,0 +1,204 @@
+func same[T](x: T) -> T:
+	return x
+
+func make[T](g: func() -> T) -> T:
+	return g.call()
+
+
+#> 3.5.4.3: empty result
+#> call f()
+#>   Some([])
+#>   Some([])
+#>   Ok([])
+#>   []
+@reflect func f() -> void:
+	var a: int? = 1
+	var r: Result[int, int] = Ok(1)
+	var b: Array[int]? = a.map(func(x): return [])
+	print(b)
+	var c: Array[int]? = a.and_then(func(x): return Some([]))
+	print(c)
+	var d: Result[Array[int], int] = r.map(func(x): return [])
+	print(d)
+	var e: Array[int] = make(func(): return [])
+	print(e)
+
+
+#> 3.5.4.3: an arm that is missing
+#> call g()
+#>   Some(Ok(1))
+#>   Err(2)
+#>   Ok(1)
+@reflect func g() -> void:
+	var a: int? = 1
+	var r: Result[int, int] = Ok(1)
+	var b: Result[int, String]? = a.map(func(x): return Ok(x))
+	print(b)
+	var c: Result[Array[int], int] = r.and_then(func(x): return Err(2))
+	print(c)
+	var d: Result[int, String] = same(Ok(1))
+	print(d)
+
+
+#> 3.5.4.3: what has a type decides
+#> call typed()
+#>   true
+@reflect func typed() -> void:
+	var a: int? = 1
+	var b: Variant? = a.map(func(x): return [x])
+	print(b.unwrap() is Array[int])
+
+
+#> 3.5.4.1 3.5.4.3 3.5.2.1d: `and_then` takes one layer from the return, `map` adds one
+#> call layers()
+#>   Some(Some([])) Some([])
+#>   Some(None) None
+@reflect func layers() -> void:
+	var a: int? = 1
+	var nested: Array[int]?? = a.map(func(x): return Some([]))
+	var flat: Array[int]? = a.and_then(func(x): return [])
+	print(nested, " ", flat)
+	var inside: int?? = a.map(func(x): return None)
+	var outside: int? = a.and_then(func(x): return None)
+	print(inside, " ", outside)
+
+
+#> 3.5.4.1 3.5.4.3: with or without an explicit `Some`, the items determine the array type
+#> call known_items()
+#>   true true
+@reflect func known_items() -> void:
+	var a: int? = 1
+	var b: Variant? = a.and_then(func(x): return Some([x]))
+	var c: Variant? = a.and_then(func(x): return [x])
+	print(b.unwrap() is Array[int], " ", c.unwrap() is Array[int])
+
+
+#> 3.5.4.3 3.5.2.1g 3.5.2.1h 3.5.2.1e: the error type can be missing too, with or without a callback
+#> call errors()
+#>   Err([]) Err([])
+#>   Err({  }) Ok(2)
+@reflect func errors() -> void:
+	var a: int? = None
+	var direct: Result[int, Array[int]] = a.ok_or([])
+	var later: Result[int, Array[int]] = a.ok_or_else(func(): return [])
+	print(direct, " ", later)
+	var r: Result[int, int] = Err(2)
+	var changed: Result[int, Dictionary[String, int]] = r.map_err(func(e): return {})
+	var retried: Result[int, Array[int]] = r.or_else(func(e): return Ok(e))
+	print(changed, " ", retried)
+
+
+#> 3.5.4.3 3.2.1a 3.2.1g3: a declared return or a parameter supplies the target of a generic call
+#> call placed()
+#>   [] {  }
+#>   Err("bad") Ok([])
+@reflect func placed() -> void:
+	var xs: Array[int] = same([])
+	print(xs, " ", empty_table())
+	var bad: Result[int, String] = same(Err("bad"))
+	print(bad, " ", with_rows(make(func(): return Ok([]))))
+
+func empty_table() -> Dictionary[String, int]:
+	return same({})
+
+func with_rows(r: Result[Array[int], String]) -> Result[Array[int], String]:
+	return r
+
+
+#> 3.5.4.3 3.2.3.2: the argument and the callback together settle the type before the target is needed
+#> call together(true)
+#>   [] true
+#>   Ok(1)
+#> call together(false)
+#>   [1] true
+#>   Err("bad")
+@reflect func together(left: bool) -> void:
+	var xs: Variant = choose(left, [], func(): return [1])
+	print(xs, " ", xs is Array[int])
+	print(choose(left, Ok(1), func(): return Err("bad")))
+
+func choose[T](left: bool, x: T, other: func() -> T) -> T:
+	return x if left else other.call()
+
+
+#> 3.5.4.2 3.5.4.3: in whatever order the arguments stand, and whether they are all given
+#> call any_order()
+#>   [] [] []
+#>   Ok(1) 2.5 true
+@reflect func any_order() -> void:
+	var a: Array[int] = first_of(func(): return [], [])
+	var b: Array[int] = optional(func(): return [])
+	var c: Array[int] = optional(func(): return [], None)
+	print(a, " ", b, " ", c)
+	var v: Variant = first_of(func(): return [], [1])
+	print(first_of(func(): return Err("x"), Ok(1)), " ", first_of(func(): return 1, 2.5), " ", v is Array[int])
+
+func first_of[T](g: func() -> T, x: T) -> T:
+	g.call()
+	return x
+
+func optional[T](g: func() -> T, x: T? = None) -> T:
+	return g.call()
+
+
+#> 3.5.4.1 3.5.4.2 3.5.4.3: a parameter of a lambda has the type that the other arguments tell
+#> call told_by_others()
+#>   [] [] []
+#>   [2] 3.5
+@reflect func told_by_others() -> void:
+	var a: Array[int] = apply(1, func(x): return [])
+	var b: Array[int] = apply(1, func(x: int): return [])
+	var c: Array[int] = applied(func(x): return [], 1)
+	print(a, " ", b, " ", c)
+	print(chained(func(y): return [y], func(x): return x + 1, 1), " ", apply(1, func(x): return apply(2.5, func(y): return y + x)))
+
+func apply[T, U](x: T, f: func(T) -> U) -> U:
+	return f.call(x)
+
+func applied[T, U](f: func(T) -> U, x: T) -> U:
+	return f.call(x)
+
+func chained[A, B, C](g: func(B) -> C, f: func(A) -> B, x: A) -> C:
+	return g.call(f.call(x))
+
+
+#> 3.5.4.2 4.1.1.1: each argument is worked out once
+#> call once()
+#>   made
+#>   [1]
+@reflect func once() -> void:
+	print(first_of(func(): return [], made([1])))
+
+func made(xs: Array[int]) -> Array[int]:
+	print("made")
+	return xs
+
+
+#> 3.5.4.1 3.5.4.3: a type that an argument has for certain is known before any lambda is asked
+#> call certain()
+#>   [] [1]
+@reflect func certain() -> void:
+	var rows: Array[Array[int]] = [[1]]
+	var ys: Array[int] = transform(rows, func(x): return [])
+	print(ys, " ", transformed(func(x): return x, rows))
+
+func transform[T](xs: Array[T], g: func(T) -> T) -> T:
+	return g.call(xs[0])
+
+func transformed[T](g: func(T) -> T, xs: Array[T]) -> T:
+	return g.call(xs[0])
+
+
+#> 2.6.3.1 3.5.4.1 3.5.4.3: the type that one lambda writes for its parameter is there for another one
+#> call written()
+#>   [] []
+@reflect func written() -> void:
+	var a: Array[int] = both_take(func(x: int) -> int: return x, func(y): return [], [])
+	var b: Array[int] = both_taken([], func(y): return [], func(x: int) -> int: return x)
+	print(a, " ", b)
+
+func both_take[T, U](g: func(T) -> int, h: func(T) -> U, x: U) -> U:
+	return x
+
+func both_taken[T, U](x: U, h: func(T) -> U, g: func(T) -> int) -> U:
+	return x

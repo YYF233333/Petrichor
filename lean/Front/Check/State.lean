@@ -142,6 +142,28 @@ structure Inferred where
   super : Bool
   deriving Inhabited
 
+/-- Where an argument has what it tells of the types that are open at its place (§3.5.4). -/
+inductive Teller where
+  /-- In its own value. -/
+  | value
+  /-- In the `return`s of a lambda, each with the node of what it gives. -/
+  | returns (rs : List (UInt32 × UInt32))
+  /-- In the type that a lambda has for its result, at this node. -/
+  | result (fn : UInt32)
+  /-- In the type that a lambda writes for the parameter at this node. -/
+  | param (k : UInt32)
+  deriving Inhabited
+
+/-- An argument whose place is open. -/
+structure Told where
+  arg   : UInt32
+  by_   : Teller := .value
+  /-- What the place wants, of a lambda only that part of it. -/
+  place : View
+  /-- What the place says of the parameters that a lambda has without a type. It waits for these. -/
+  after : List View := []
+  deriving Inhabited
+
 /-- What a call at some place goes to, and what it takes and gives there. Its arguments
 want these types, so it is found before they are looked at. -/
 structure Callee where
@@ -165,6 +187,10 @@ structure Callee where
   waits  : Bool := false
   /-- The arguments decide the type arguments of this declaration, which are open in the types until then. -/
   infers : Option Inferred := none
+  /-- Of the arguments that are given, those whose places are open until then. -/
+  told   : List Told := []
+  /-- What was open and is put in already, as the arguments have told just what it is (`Infer.settle`). -/
+  exact  : Subst SigNames := []
   /-- Each argument has the type that it has by itself, also a literal: `len([1, 2])`. -/
   alone  : Bool := false
   /-- By the places of the arguments. -/
@@ -181,6 +207,14 @@ def Callee.param (c : Callee) (i : Nat) (name : Option NameId := none) : Option 
   match name with
   | none => c.params[i]?.or c.rest
   | some x => ((c.fields.findIdx? (·.1 == x)).bind (c.params[·]?)).or ((c.sets.lookup x).map (·.type))
+
+/-- The same with these types for some that were open. -/
+def Callee.put (c : Callee) (σ : Subst SigNames) : Callee :=
+  { c with
+    params := c.params.map (·.subst σ), rest := c.rest.map (·.subst σ), result := c.result.subst σ
+    sets := c.sets.map fun (x, s) => (x, { s with type := s.type.subst σ })
+    told := c.told.map fun t => { t with place := t.place.subst σ, after := t.after.map (·.subst σ) }
+    exact := c.exact ++ σ }
 
 /-- What is known of a value beside its type. -/
 structure Trace where

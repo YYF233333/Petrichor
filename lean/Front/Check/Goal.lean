@@ -32,6 +32,12 @@ open Front (DeclView)
 def _root_.Out.Judge.silent {α : Type} (j : Out.Judge St α) : Out.Judge St α where
   run v s := ((j.run v s).1, [])
 
+/-- What `j` finds, or `x` where it finds nothing. Somebody else reports why. -/
+def _root_.Out.Judge.orElse {α : Type} (x : α) (j : Out.Judge St α) : Out.Judge St α where
+  run v s := match j.run v s with
+    | (.ok a, _) => (.ok a, [])
+    | (.error _, _) => (.ok x, [])
+
 /-- Where the code is, for the places of errors. -/
 structure Where where
   piece : Piece
@@ -224,26 +230,31 @@ def Shape.arms : Shape → List Shape
   | .cond _ a b => a.arms ++ b.arms
   | s => [s]
 
+/-- What the sources `ss` of a `t` put into its parts: into the only one, or into the first and the second. -/
+def partsOf (t : Ty) (ss : List Shape) : List Shape × List Shape :=
+  let arms := ss.flatMap Shape.arms
+  match t with
+  | .option _ => (arms.flatMap fun | .none _ => [] | .some _ s => [s] | .val n (.option u) o => [.val n u o] | s => [s], [])
+  | .array _ => (arms.flatMap fun | .array _ es => es | .val n (.array u) o => [.val n u o] | _ => [], [])
+  | .result .. =>
+    (arms.flatMap fun | .ok _ s => [s] | .val n (.result u _) o => [.val n u o] | _ => [],
+     arms.flatMap fun | .err _ s => [s] | .val n (.result _ u) o => [.val n u o] | _ => [])
+  | .dict .. =>
+    (arms.flatMap fun | .dict _ ks _ => ks | .val n (.dict u _) o => [.val n u o] | _ => [],
+     arms.flatMap fun | .dict _ _ vs => vs | .val n (.dict _ u) o => [.val n u o] | _ => [])
+  | _ => ([], [])
+
 /-- `t`, with the names that `ss` give together. `none` if they have to be looked for in the
 bases of a class, as those of a `Box[Signal[int]]` that becomes a `Base[Signal[int]]`. -/
 def viewOf : Ty → List Shape → Option View
-  | .option t, ss => do return .option <| ← viewOf t <| (ss.flatMap Shape.arms).flatMap fun
-    | .none _ => []
-    | .some _ s => [s]
-    | .val n (.option u) o => [.val n u o]
-    | s => [s]
-  | .array t, ss => do return .array <| ← viewOf t <| (ss.flatMap Shape.arms).flatMap fun
-    | .array _ es => es
-    | .val n (.array u) o => [.val n u o]
-    | _ => []
+  | .option t, ss => return .option (← viewOf t (partsOf (.option t) ss).1)
+  | .array t, ss => return .array (← viewOf t (partsOf (.array t) ss).1)
   | .result a b, ss => do
-    let arms := ss.flatMap Shape.arms
-    return .result (← viewOf a <| arms.flatMap fun | .ok _ s => [s] | .val n (.result u _) o => [.val n u o] | _ => [])
-      (← viewOf b <| arms.flatMap fun | .err _ s => [s] | .val n (.result _ u) o => [.val n u o] | _ => [])
+    let (xs, ys) := partsOf (.result a b) ss
+    return .result (← viewOf a xs) (← viewOf b ys)
   | .dict a b, ss => do
-    let arms := ss.flatMap Shape.arms
-    return .dict (← viewOf a <| arms.flatMap fun | .dict _ ks _ => ks | .val n (.dict u _) o => [.val n u o] | _ => [])
-      (← viewOf b <| arms.flatMap fun | .dict _ _ vs => vs | .val n (.dict _ u) o => [.val n u o] | _ => [])
+    let (xs, ys) := partsOf (.dict a b) ss
+    return .dict (← viewOf a xs) (← viewOf b ys)
   | t, ss =>
     let views := (ss.flatMap Shape.arms).filterMap fun | .val _ u _ => some u | _ => none
     if views.any fun u => hasNames true u && u.ty ≠ t then none else some (noDecls.named views t)

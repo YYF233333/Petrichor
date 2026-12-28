@@ -28,12 +28,19 @@ namespace Check.Call
 open Types CoreK Out Syntax
 open Front (HostMember)
 
+/-- What the source says of a lambda. -/
+structure Lambda where
+  /-- Each parameter by its node, and whether it has a type. -/
+  params : List (UInt32 × Bool)
+  by_    : Teller
+
 /-- An argument as the source has it: the node of its value, what it is if it is a literal, and
 its name with the node that writes it. -/
 structure Given extends Engine.Arg where
   name : Option (NameId × UInt32) := none
   /-- What its place takes helps it, also where that is known only in part: a lambda, and `f.bind(x)`. -/
   partly : Bool := false
+  lambda : Option Lambda := none
   deriving Inhabited
 
 /-! ## What it goes to -/
@@ -383,11 +390,36 @@ end
 
 /-! ## The steps -/
 
+/-- What the arguments whose places are open in `k` can tell, of each lambda first what it gives. -/
+def toldBy (k : Callee) (args : List Given) : List Told :=
+  args.zipIdx.flatMap fun (g, i) =>
+    match (k.param i (g.name.map (·.1))).filter (!Infer.settled ·.ty) with
+    | none => []
+    | some t => match g.lambda, Infer.function? t with
+      | some l, some (ts, rest, r) =>
+        let (typed, bare) := (l.params.zipIdx.filterMap fun ((k, typed), i) => return (k, typed, ← ts[i]? <|> rest)).partition (·.2.1)
+        { arg := g.node, by_ := l.by_, place := r, after := bare.map (·.2.2) }
+          :: typed.map fun (k, _, p) => { arg := g.node, by_ := .param k, place := p }
+      | _, _ => [{ arg := g.node, place := t }]
+
 /-- What the call `n` of the thing at `base` goes to. -/
 def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool) (args : List Given) : Step :=
   Step.calls n do
     let t ← look (.thing base)
-    counted c n (← ofThing c n t base on super (args.map (·.toArg)) (args.filter (·.name.isSome)).length) args damaged
+    let k ← counted c n (← ofThing c n t base on super (args.map (·.toArg)) (args.filter (·.name.isSome)).length) args damaged
+    return { k with told := toldBy k args }
+
+/-- What works an argument out. -/
+structure Work where
+  node : UInt32
+  step : Step
+  /-- Of a lambda, the types that its parameters have written. -/
+  written : Option Step := none
+
+/-- The argument that waits for the fewest others. -/
+def next (told : List Told) (args : List Work) : Option Work :=
+  let depth (a : Work) : Nat := ((told.find? (·.arg == a.node)).map (Infer.depth told (told.length + 1) ·.after)).getD 0
+  (List.range (told.length + 2)).findSome? fun d => args.find? (depth · = d)
 
 /-- The argument `g`, which stands at the place `i` of the call `n`. `m` works it out. It
 becomes what its place wants, or waits where the signature is not chosen yet. -/
@@ -433,12 +465,8 @@ def candidates (c : Cx) (n : UInt32) (on : Option Ty) (ss : List Shape) : List B
             else if known.length ≤ b && a < known.length then some (Infer.Tell.to_ b (known.getD a .void)) else none
           | _ => none
         let tells := Infer.ofAll n (Builtin.spread e.rest (e.params opened) ss.length) ss ++ like
-        if es.isEmpty then do
-          let goal ← look (.goal n)
-          let tells := match goal with
-            | some t => if Infer.settled t.ty then tells ++ Infer.outward n (e.result opened) t.ty else tells
-            | none => tells
-          pure (some (known ++ (← Infer.solve c.where_ n [] ss tells known.length count)))
+        if es.isEmpty then
+          pure (some (known ++ (← Infer.solve c.where_ n [] ss (tells ++ (← Infer.place n (e.result opened))) known.length count)))
         else pure ((Infer.guess tells known.length count).map (known ++ ·))
     let more ← candidates c n on ss es
     return match types.bind fun ts => (e.form ts ss.length).map fun form =>
@@ -513,12 +541,10 @@ From there on it is the call with these written out. -/
 def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k : Callee) (f : Inferred) : Judge St Callee := do
   let some e ← decl? f.decl | .stop (.syntax n)
   let ss ← args.mapM fun g => Step.shape g.node
-  let told := (args.zip ss).zipIdx.flatMap fun ((g, s), i) =>
+  let exact := k.exact.filterMap fun (p, t) => (Infer.openedAs n (.param p)).map (Infer.Tell.same · t.ty)
+  let told := exact ++ (args.zip ss).zipIdx.flatMap fun ((g, s), i) =>
     (k.param i (g.name.map (·.1))).elim [] fun p => Infer.tells n p.ty s
-  let goal ← look (.goal n)
-  let place := match goal with
-    | some t => if Infer.settled t.ty then Infer.outward n k.result.ty t.ty else []
-    | none => []
+  let place ← Infer.place n k.result.ty
   let ts ← Infer.decided c.where_ n f.decl e.typeParams (f.outer.map TyN.ty) ss (told ++ place)
   let all := f.outer ++ ts.map Ty.unnamed
   -- The number of the arguments has been checked, but not to which members those with names go.
@@ -553,8 +579,10 @@ def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step
     | .error r => .record n (.stop r)
     | .ok k =>
       if let some f := k.infers then
+        let taken : List Step := args.zipIdx.map fun (g, i) => c.valueFor g.node (do return (← look (.callee n)).param i (g.name.map (·.1))) .stay
         (Step.calls n (inferred c n on args k f)).seq <|
-          (Step.each (args.zipIdx.map fun (g, i) => c.valueFor g.node (do return (← look (.callee n)).param i (g.name.map (·.1))) .stay)).seq <|
+          -- Where the call is only looked at, whoever checks it asks for the form that they have now (`Infer.known`).
+          (if c.inside.gives.isNone then Step.stay else Step.each taken).seq <|
           .typed n (do return (← look (.callee n)).result)
       else match k.target with
       | .wrap w => .record n do
