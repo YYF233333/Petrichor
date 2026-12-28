@@ -3,6 +3,7 @@ module
 public import Front.Out
 public import Front.Signature
 public import Front.Check.Chosen
+public import Front.Check.Mention
 public import Front.Check.Program.Slot
 
 public section
@@ -146,8 +147,8 @@ structure Inferred where
 inductive Teller where
   /-- In its own value. -/
   | value
-  /-- In the `return`s of a lambda, each with the node of what it gives. -/
-  | returns (rs : List (UInt32 × UInt32))
+  /-- In what a lambda gives. -/
+  | returns (rs : List Syntax.Exit)
   /-- In the type that a lambda has for its result, at this node. -/
   | result (fn : UInt32)
   /-- In the type that a lambda writes for the parameter at this node. -/
@@ -402,6 +403,10 @@ inductive PatternTest where
   | array (item : View)
   | dict (key value : View)
 
+inductive Tried where
+  | shape (s : Shape)
+  | plan {ps : List Ty} {ret : Ty} (exit : Form ps ret) (always : Bool)
+
 /-- What the state is asked for. -/
 inductive Key where
   /-- Of a node: the type of its value, `void` for none. -/
@@ -427,6 +432,7 @@ inductive Key where
   | absence (n : UInt32)
   | iteration (n : UInt32)
   | pattern (n : UInt32)
+  | tried (n : UInt32)
   /-- Of a name or a member that is a value: the type that it is read as, by what tests have shown of it. It stays
   when the place of the node wants another one (`type`). -/
   | read (n : UInt32)
@@ -472,6 +478,7 @@ abbrev Key.Val : Key → Type
   | .absence _ => Option Absence
   | .iteration _ => Iteration
   | .pattern _ => PatternTest
+  | .tried _ => Option Tried
   | .found _ => Option Read.Found
   | .probe _ => Option Probe
   | .constant _ => Worth
@@ -535,6 +542,7 @@ structure Slot where
   absence : Known (Option Absence) := .ok none
   iteration : Known Iteration := unset
   pattern : Known PatternTest := unset
+  tried   : Known (Option Tried) := .ok none
 
 instance : Inhabited Slot := ⟨{}⟩
 
@@ -628,6 +636,7 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .absence n => (s.slot n).absence
   | .iteration n => (s.slot n).iteration
   | .pattern n => (s.slot n).pattern
+  | .tried n => (s.slot n).tried
   | .found n => (s.slot n).found
   | .probe n => (s.slot n).probe
   | .read n => (s.slot n).read
@@ -853,6 +862,12 @@ where
     let o ← Judge.look (fun s : St => (s.slot n).origin)
     return .val n t o
 
+/-- What the reached ones of `es` give to the result of their lambda, which is inferred. -/
+def given (es : List Syntax.Exit) : Judge St (List Shape) :=
+  return (← es.mapM fun
+    | .return_ n e => do if (← look (.goal n)).isSome then some <$> shape e else return none
+    | .try_ n => do match ← look (.tried n) with | some (.shape s) => return some s | _ => return none).filterMap id
+
 /-- Check against a requested type. Without one the expression needs a type of its own. -/
 def resolve (n : UInt32) (k : Shape → Option View → Judge St Became) : Judge St Became := do
   let g ← look (.got n)
@@ -879,6 +894,9 @@ def dict (n : UInt32) (ks vs : List UInt32) : Step :=
 
 def absence (n : UInt32) (j : Judge St Absence) : Step :=
   put j fun x s => s.put n { s.slot n with absence := x.map some }
+
+def tried (n : UInt32) (j : Judge St (Option Tried)) : Step :=
+  put j fun x s => s.put n { s.slot n with tried := x }
 
 /-- The `i`-th operation of the node `n` is this. -/
 def chooses (n : UInt32) (i : Nat) (j : Judge St Chosen) : Step :=

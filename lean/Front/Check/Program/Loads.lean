@@ -53,6 +53,7 @@ def exp : Exp → Requests
   | .pick c a b _ => exp c ++ exp a ++ exp b
   | .shown _ e | .started _ _ _ e | .shared _ _ e => exp e
   | .after a b => exp a ++ exp b
+  | .try_ at_ e _ exit _ => exp e ++ (form exit.form).eraseDups.map (at_, ·)
 
 def recv : Recv → Requests
   | .self => []

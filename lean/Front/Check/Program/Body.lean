@@ -94,7 +94,8 @@ def decided (r : VarId) (c : At) : Expr → Making Ways
   | .paren _ e => decided r c e
   | .unary _ .not e => do
     let w ← decided r c e
-    return { code := w.code ++ [.set r (.pick (.var r (.builtin .bool)) (bool false) (bool true) (.builtin .bool))], yes := w.no, no := w.yes }
+    let code := if leavesIn w.code then w.code else w.code ++ [.set r (.pick (.var r (.builtin .bool)) (bool false) (bool true) (.builtin .bool))]
+    return { code, yes := w.no, no := w.yes }
   | .binary l first rest => do
     match rest with
     | (.and, _) :: _ => decidedAll r c true first.id (← decided r c first) rest
@@ -123,9 +124,11 @@ def decidedAll (r : VarId) (c : At) (and_ : Bool) (n : UInt32) (w : Ways) : List
     let known ← known n
     let x ← decided r { c with found := if and_ then w.yes else w.no } e
     let on : Exp := .var r (.builtin .bool)
-    let code := if known == some !and_ then w.code
+    let code := if leavesIn w.code || known == some !and_ then w.code
+      else if known == some and_ then w.code ++ x.code
       else w.code ++ [if and_ then .if_ on none x.code [] else .if_ on none [] x.code]
-    decidedAll r c and_ e.id (if and_ then { code, yes := x.yes, no := met w.no x.no } else { code, yes := met w.yes x.yes, no := x.no }) rest
+    decidedAll r c and_ e.id (if and_ then { code, yes := x.yes, no := if leavesIn x.code then w.no else met w.no x.no }
+      else { code, yes := if leavesIn x.code then w.yes else met w.yes x.yes, no := x.no }) rest
 
 end
 
@@ -194,7 +197,7 @@ end
 local only when all fallthrough paths establish it. -/
 def matching (c : At) (n : UInt32) (x : VarId) (subject : Exp)
     (bs : List (MatchArm Stm × List Found)) : Making (List Stm × List Found) := do
-  let falls (a : MatchArm Stm) := !a.off && !leavesIn a.body
+  let falls (a : MatchArm Stm) := !a.off && !a.guardLeaves && !leavesIn a.body
   let paths := (bs.filter (falls ·.1)).map (·.2) ++ (if bs.any (·.1.full) then [] else [c.found])
   let view (fs : List Found) (f : Found) := fs.find? fun g => g.x == f.x && g.type == f.type && g.holds
   let localNames := bs.flatMap fun (a, _) => a.trials.flatMap candidates
@@ -258,6 +261,7 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     let (binds, found) ← findings c e.id (← asksOf c e)
     let (w, cond) ← tried { c with found := found ++ c.found } e
     let (body, _) ← block { c with found := w.yes } b
+    if leavesIn w.code then return (binds ++ w.code, c.found)
     let body := if known == some false then [] else body
     let loop : Stm := if w.code.isEmpty then .while_ cond known body
       else .while_ (bool true) (some true) (binds ++ w.code ++ [.if_ cond known body (if known == some true then [] else [.break_])])
@@ -295,7 +299,7 @@ def matchArms (c : At) (v : Exp) : List MatchBranch → Making (List (MatchArm S
         pure ({ arm with setup := binds ++ w.code, guard := some (cond, ← known e.id), views := views.reverse.map (·.kept) }, w.yes)
     let (body, after) ← block { c with found := onYes } b
     let rest ← matchArms c v bs
-    return ({ arm with body := if arm.off then [] else body }, after) :: (if full then [] else rest)
+    return ({ arm with body := if arm.off || arm.guardLeaves then [] else body }, after) :: (if full then [] else rest)
 
 /-- Each condition is evaluated only where none before it has held. `last` runs if none does. -/
 def ifs (last : At → Making (List Stm × List Found)) (c : At) : List IfBranch → Making (List Stm × List Found)
@@ -305,6 +309,7 @@ def ifs (last : At → Making (List Stm × List Found)) (c : At) : List IfBranch
     let (w, cond) ← tried c e
     let (yes, onYes) ← block { c with found := w.yes } b
     let (no, onNo) ← ifs last { c with found := w.no } bs
+    if leavesIn w.code then return (w.code, c.found)
     let yes := if known == some false then [] else yes
     let no := if known == some true then [] else no
     let found := match known == some false || leavesIn yes, known == some true || leavesIn no with

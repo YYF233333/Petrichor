@@ -151,6 +151,7 @@ private def needsOf : Exp → List Need
   | .after a b => needsOf a ++ needsOf b
   | .started _ owner args e => needsOfOwner owner args ++ needsOf e
   | .shared _ f e => needsOfOwner f.owner f.ownerArgs ++ needsOf e
+  | .try_ _ e t exit _ => classesIn t ++ classesIn exit.gives ++ needsOfForm cs exit.form ++ needsOf e
 
 private def needsOfRecv : Recv → List Need
   | .self => []

@@ -276,3 +276,228 @@ func leaves(item: Item, o: int?) -> int?:
 	var first := Item.new("first")
 	var second := Item.new("second")
 	return o? + len(first.name) + len(second.name)
+
+
+#> 3.4.4c1 3.2.2e: what `?` leaves with is a source of a lambda's result
+#> call f()
+#>   [Some(2), None]
+#>   [Ok(2), Err("no")]
+@reflect func f() -> void:
+	var xs: Array[int?] = [1, None]
+	var a := xs.map(func(x: int?): return x? + 1)
+	var b: Array[int?] = a
+	print(b)
+	var rs: Array[Result[int, String]] = [Ok(1), Err("no")]
+	var c := rs.map(func(r: Result[int, String]): return Ok(r? + 1))
+	var d: Array[Result[int, String]] = c
+	print(d)
+
+
+#> 4.3.2.1 3.4.4a: what is written to is worked out behind the right side
+#> call f()
+#>   right
+#>   Some(5)
+#>   right
+#>   None
+class Box:
+	var n: int
+
+func right() -> int:
+	print("right")
+	return 5
+
+func put(b: Box?) -> int?:
+	b?.n = right()
+	return b?.n
+
+@reflect func f() -> void:
+	print(put(Box.new()))
+	print(put(None))
+
+
+#> 5.3.5.1 4.1.1.2b: flags that leave by `?` leave before anything is connected
+#> call f()
+#>   heard
+#>   Some(1)
+#>   None
+signal s()
+
+func heard() -> void:
+	print("heard")
+
+func joined(flags: int?) -> int?:
+	s.connect(heard, flags?)
+	return 1
+
+@reflect func f() -> void:
+	var a := joined(CONNECT_ONE_SHOT)
+	s.emit()
+	print(a)
+	var b := joined(None)
+	s.emit()
+	print(b)
+
+
+#> 3.7.1.5a 3.4.4c: nothing is wanted behind a way out that is always taken
+#> call f()
+#>   None
+const NONE: int? = None
+
+func g() -> int?:
+	NONE?
+
+@reflect func f() -> void:
+	print(g())
+
+
+#> 3.4.4c1 3.2.3.2 3.2.3.3a: `a??` can return `None` or an error whose type is inferred together with that of `b?`
+#> call show()
+#>   None
+#>   Some(Err(2.0))
+#>   Some(Err(2.5))
+#>   Some(Ok(true))
+@reflect func show() -> void:
+	var less := func(a: Result[int, int]?, b: Result[int, float]): return Ok(a?? < b?)
+	print(less.call(None, Err(2.5)))
+	print(less.call(Err(2), Err(2.5)))
+	print(less.call(Ok(1), Err(2.5)))
+	print(less.call(Ok(1), Ok(3)))
+
+
+#> 3.4.4c2 3.2.2e 4.1.1.1b1: the default gives the lambda its empty result only when the argument is omitted
+#> call show()
+#>   None
+#>   Some(5)
+const NONE: int? = None
+
+@reflect func show() -> void:
+	var next := func(n: int = NONE?): return n + 1
+	print(next.call())
+	print(next.call(4))
+
+
+#> 3.4.4 3.4.4b 3.7.1.5a: a lambda made in a member initializer can leave with just a known error
+#> call show()
+#>   Some(Err(Some(None)))
+const FAILED: Result[int, int?] = Err(None)
+var stop: func() -> Result[String, int??]? = func(): FAILED?
+
+@reflect func show() -> void:
+	print(stop.call())
+
+
+#> 3.4.4c 3.7.1.5a 4.1.1.2a: only a nonempty `n` skips the error and reaches the addition
+#> call show()
+#>   Err(3)
+#>   Ok(5)
+const FAILED: Result[bool, int] = Err(3)
+
+func next(n: int?) -> Result[int, int]:
+	if n == None and FAILED?:
+		return Ok(0)
+	return Ok(n + 1)
+
+@reflect func show() -> void:
+	print(next(None))
+	print(next(4))
+
+
+#> 3.4.4c 3.2.2f: a variable initialized with `None` still has a way through, as does a constant with a value
+const ONE: int? = 1
+
+func variable() -> int?:  #! no_return at `variable`
+	var x: int? = None
+	x?
+
+func present() -> int?:  #! no_return at `present`
+	ONE?
+
+
+#> 3.4.4c 3.4.4c2 3.2.2e: a known `Some` contributes no empty result, and the inferred result still has to allow one
+const ONE: int? = 1
+
+func make() -> void:
+	var read := func(): return ONE?  #! try_result at `?`
+
+
+#> 3.4.4: a local constant and an assertion message forbid `?` even in a function that can return `None`
+const ONE: int? = 1
+
+func check(ok: bool, message: String?) -> int?:
+	const N: int = ONE?  #! try_place at `?`
+	assert(ok, message?)  #! try_place at `?`
+	return 1
+
+
+#> 3.7.1.2a 3.4.4: after a test has taken off the only layer there is none for `?`
+func next(n: int?) -> int?:
+	if n != None:
+		return n?  #! not_tryable at `?`
+	return None
+
+
+#> 3.4.4b 3.1.1.3d: an error of type `X` gets a new layer even when `X` itself can be empty
+#> call show()
+#>   Some(Err(Some(None)))
+#>   Some(Ok(true))
+func positive[X](r: Result[int, X]) -> Result[bool, X?]?:
+	return Ok(r? > 0)
+
+@reflect func show() -> void:
+	print(positive[int?](Err(None)))
+	print(positive[int?](Ok(1)))
+
+
+#> 3.4.4b: an error has to fit for every type argument
+func passed[X](r: Result[int, X]) -> Result[int, String]:
+	return Ok(r?)  #! try_result at `?`
+
+
+#> 4.3.2.1 4.1.1.2b 3.4.4b: when both sides of `+=` can leave, the right side goes first
+#> call show()
+#>   Some(Err("right"))
+#>   None
+#>   [1]
+#>   Some(Ok(6))
+#>   [6]
+func add(xs: Array[int], i: int?, r: Result[int, String]) -> Result[int, String]?:
+	xs[i?] += r?
+	return Ok(xs[0])
+
+@reflect func show() -> void:
+	var xs := [1]
+	print(add(xs, None, Err("right")))
+	print(add(xs, None, Ok(5)))
+	print(xs)
+	print(add(xs, 0, Ok(5)))
+	print(xs)
+
+
+#> 3.4.4a 3.5.5.1: a vector taken out by `?` is a temporary with nowhere to write its component back
+func put(p: Vector2i?) -> int?:
+	p?.x = 5  #! not_writable at `p?.x`
+	return 1
+
+
+#> 3.4.4b 4.3.1.1b 4.3.1.2d: the error keeps its object while the temporary and the local go
+#> call show()
+#>   drop temp
+#>   drop local
+#>   error
+#>   drop error
+#>   after
+func leave() -> Result[int, Item]:
+	var local := Item.new("local")
+	var r: Result[int, Item] = Err(Item.new("error"))
+	return Ok(len(Item.new("temp").name) + r?)
+
+@reflect func show() -> void:
+	print(leave().err().unwrap().name)
+	print("after")
+
+
+#> 1.4.2f5b 3.1.2g: both question marks before the type's `try_from` belong to the decoded value
+func read(v: Variant) -> void:
+	var xs := [int??.try_from(v).unwrap()]
+	var two: Array[int??] = xs
+	var one: Array[int?] = xs  #! mismatch at `xs`

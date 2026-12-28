@@ -123,35 +123,110 @@ end
 
 end Mention
 
+def Expr.id : Expr → UInt32
+  | .name l _ | .super l | .self l | .literal l _ | .getNode l _ | .array l _ | .dict l _ | .paren l _ | .lambda l .. | .postfix l ..
+  | .binary l .. | .unary l .. | .await l _ | .cast l .. | .typeTest l .. | .ternary l .. | .type l _ | .hole l _ => l.id
+
 /-! ## What a function gives -/
+
+/-- A source of a lambda's inferred result: a `return e`, or a `?` (§3.2.2, §3.4.4). -/
+inductive Exit where
+  | return_ (node value : UInt32)
+  | try_ (node : UInt32)
 
 mutual
 
-/-- Each `return` with a value, by its node, and the value. Those of lambdas are not among them. -/
-def Stmt.returns : Stmt → List (UInt32 × Expr)
-  | .return_ l (some e) => [(l.id, e)]
-  | .if_ _ bs (some (.mk _ b)) => returnsIfs bs ++ returnsBlock b
-  | .if_ _ bs none => returnsIfs bs
-  | .while_ _ _ b | .for_ _ _ _ _ b => returnsBlock b
-  | .match_ _ _ (.present _ bs) => returnsMatches bs
-  | .match_ _ _ (.missing _) | .return_ _ none | .var .. | .const .. | .expr .. | .assign .. | .assert .. | .pass _ | .break_ _
+def Expr.exits : Expr → List Exit
+  | .array _ es => exitsExprs es
+  | .dict _ es => exitsEntries es
+  | .paren _ e | .unary _ _ e | .await _ e | .cast _ e _ | .typeTest _ _ e _ => e.exits
+  | .postfix _ e ls => e.exits ++ exitsLinks ls
+  | .binary _ e es => e.exits ++ exitsOperands es
+  | .ternary _ bs e => exitsArms bs ++ e.exits
+  | .lambda .. | .name .. | .super _ | .self _ | .literal .. | .getNode .. | .type .. | .hole .. => []
+
+def exitsExprs : List Expr → List Exit
+  | [] => []
+  | e :: es => e.exits ++ exitsExprs es
+
+def exitsEntries : List DictEntry → List Exit
+  | [] => []
+  | .entry _ a b :: es => a.exits ++ b.exits ++ exitsEntries es
+  | .named _ _ b :: es => b.exits ++ exitsEntries es
+  | .missing _ :: es => exitsEntries es
+
+def exitsLinks : List Link → List Exit
+  | [] => []
+  | .try_ l :: ls => .try_ l.id :: exitsLinks ls
+  | .call _ as :: ls => exitsArgs as ++ exitsLinks ls
+  | .subscript _ e :: ls => e.exits ++ exitsLinks ls
+  | .member .. :: ls | .typeArgs .. :: ls => exitsLinks ls
+
+def exitsArgs : List Arg → List Exit
+  | [] => []
+  | .value e :: as | .named _ _ e :: as => e.exits ++ exitsArgs as
+
+def exitsOperands : List (SyntaxKinds.BinaryOp × Expr) → List Exit
+  | [] => []
+  | (_, e) :: es => e.exits ++ exitsOperands es
+
+def exitsArms : List (Expr × Expr) → List Exit
+  | [] => []
+  | (v, c) :: bs => v.exits ++ c.exits ++ exitsArms bs
+
+def exitsPattern : Pattern → List Exit
+  | .value _ e => e.exits
+  | .array _ ps _ => exitsPatterns ps
+  | .dict _ es _ => exitsKeys es
+  | .constructor _ _ _ (some e) => e.exits
+  | .constructor _ _ (.present _ (ps, _)) none => exitsParts ps
+  | .wildcard _ | .bind .. | .constructor _ _ (.missing _) none | .hole .. => []
+
+def exitsPatterns : List Pattern → List Exit
+  | [] => []
+  | p :: ps => exitsPattern p ++ exitsPatterns ps
+
+def exitsKeys : List DictPatternEntry → List Exit
+  | [] => []
+  | .entry _ e (some p) :: es => e.exits ++ exitsPattern p ++ exitsKeys es
+  | .entry _ e none :: es => e.exits ++ exitsKeys es
+  | .missing _ :: es => exitsKeys es
+
+def exitsParts : List ConstructorPart → List Exit
+  | [] => []
+  | .pattern p :: ps | .field _ _ p :: ps => exitsPattern p ++ exitsParts ps
+
+/-- Each `return` with a value and each `?`, excluding nested lambdas. -/
+def Stmt.exits : Stmt → List Exit
+  | .return_ l (some e) => e.exits ++ [.return_ l.id e.id]
+  | .var _ _ _ _ (some e) | .expr _ e => e.exits
+  | .assign _ _ t e => t.exits ++ e.exits
+  | .if_ _ bs (some (.mk _ b)) => exitsIfs bs ++ exitsBlock b
+  | .if_ _ bs none => exitsIfs bs
+  | .while_ _ e b | .for_ _ _ _ e b => e.exits ++ exitsBlock b
+  | .match_ _ e (.present _ bs) => e.exits ++ exitsMatches bs
+  | .match_ _ e (.missing _) => e.exits
+  | .return_ _ none | .var _ _ _ _ none | .const .. | .assert .. | .pass _ | .break_ _
   | .continue_ _ | .breakpoint _ | .annotation _ | .skipped _ | .hole .. => []
 
-def returnsBlock : Part (List Stmt) → List (UInt32 × Expr)
-  | .present _ ss => returnsAll ss
+def exitsBlock : Part (List Stmt) → List Exit
+  | .present _ ss => exitsAll ss
   | .missing _ => []
 
-def returnsAll : List Stmt → List (UInt32 × Expr)
+def exitsAll : List Stmt → List Exit
   | [] => []
-  | s :: ss => s.returns ++ returnsAll ss
+  | s :: ss => s.exits ++ exitsAll ss
 
-def returnsIfs : List IfBranch → List (UInt32 × Expr)
+def exitsIfs : List IfBranch → List Exit
   | [] => []
-  | .mk _ _ b :: bs => returnsBlock b ++ returnsIfs bs
+  | .mk _ e b :: bs => e.exits ++ exitsBlock b ++ exitsIfs bs
 
-def returnsMatches : List MatchBranch → List (UInt32 × Expr)
+def exitsMatches : List MatchBranch → List Exit
   | [] => []
-  | .mk _ _ _ b :: bs => returnsBlock b ++ returnsMatches bs
+  | .mk _ ps g b :: bs =>
+    (match ps with | .present _ ps => exitsPatterns ps | .missing _ => []) ++
+    (match g with | some g => g.exits | none => []) ++
+    exitsBlock b ++ exitsMatches bs
 
 end
 

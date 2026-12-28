@@ -1155,6 +1155,24 @@ No one function type is left after this bind: too many arguments are bound, or t
           ^^^^^
 "bool" cannot be awaited.
 
+## try_place
+
+    var first: int? = given()?
+                             ^
+"?" can only stand in the body of a function.
+
+## not_tryable
+
+    xs[i?] = 1 if i != None else N?
+        ^
+"?" needs a value that may be null, or a "Result". This is "int".
+
+## try_result
+
+    xs[i?] = BAD?
+        ^
+"?" would return "int?" from here, but the function returns "Result[int, int]".
+
 ## dropped
 
     waits_well()
@@ -1187,13 +1205,13 @@ A constant cannot be changed.
     ^^^^
 This property cannot be written.
 
+    p?.x = 5
+    ^^^^
+This is a copy that nothing keeps, so a change to it would be lost.
+
     x = 1
     ^
 A function of a struct cannot change its fields. Return a changed copy instead.
-
-    made().x = 1
-    ^^^^^^^^
-This is a copy that nothing keeps, so a change to it would be lost.
 
     "abc"[0] = "d"
     ^^^^^^^^
@@ -1608,18 +1626,6 @@ Syntax error: nothing calls a lambda that stands alone (§1.4.2).
 Syntax error: an enum with fields cannot have numbers (§2.1.4).
 
 ## init_call
-
-No program gets this yet.
-
-## try_place
-
-No program gets this yet.
-
-## not_tryable
-
-No program gets this yet.
-
-## try_result
 
 No program gets this yet.
 

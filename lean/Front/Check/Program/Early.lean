@@ -192,6 +192,7 @@ def exp : Exp → M Unit
   | .shown _ e => exp e
   | .after a b => do exp a; exp b
   | .started _ owner _ e | .shared _ { owner, .. } e => do touch owner; exp e
+  | .try_ _ e _ _ _ => exp e
 
 def recv : Recv → M Unit
   | .self => pure ()

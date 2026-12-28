@@ -235,15 +235,15 @@ def Cx.either (c : Cx) (n x y : UInt32) (yes no : Way) (test a b : Step) : Step 
   .counted fun k =>
   Step.seq {
     run := fun v s =>
-      let before := s.flow
       let s := test.run v s
       let as := s.to yes
       let bs := (s.without yes).to no
       let s := (s.without yes).without no
       let g := Meet.flow c.Δ k v s as
       let h := Meet.flow c.Δ k v s bs
-      let s := a.run v (s.withFlow g)
-      (b.run v (s.withFlow h)).withFlow before }
+      let sa := a.run v (s.withFlow g)
+      let sb := b.run v (sa.withFlow h)
+      sb.withFlow (Meet.flow c.Δ k v sb [sa.flow, sb.flow]) }
     (.record n do return .waits (.cond n (← Step.shape x) (← Step.shape y)))
 
 end Check

@@ -182,6 +182,10 @@ def Exp.holds : Exp → Bool
   | .shown t e => layers (e.type.peel.1 - t.peel.1) t == e.type && Exp.holds e
   | .after a b => Exp.holds a && Exp.holds b
   | .started _ _ _ e | .shared _ _ e => Exp.holds e
+  | .try_ _ e t exit _ => Exp.holds e && match e.type with
+    | .option u => u == t && exit.wants == []
+    | .result u err => u == t && exit.wants == [err]
+    | _ => false
 
 def Recv.holds : Recv → Bool
   | .self => true

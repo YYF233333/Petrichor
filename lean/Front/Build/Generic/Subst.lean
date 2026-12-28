@@ -148,6 +148,7 @@ def exp : Exp → Exp
     let there := part cs owner (tys σ args)
     .started at_ there.1 there.2 (exp e)
   | .shared at_ f e => .shared at_ (field cs σ f) (exp e)
+  | .try_ at_ e t exit always => .try_ at_ (exp e) (Ty.subst σ t) (op cs σ exit) always
 
 def recv : Recv → Recv
   | .self => .self

@@ -76,6 +76,13 @@ def typeOf : Recv → Option Ty
   | .self => none
   | .on e => some e.type
 
+/-- Finishes a return value `code`, applying any host or adapter return conversions. -/
+def returnCode (env : Locals) (code : CoreE.Expr) : M CoreE.Expr := do
+  let code ← env.returns.foldlM (init := code) fun code o => do
+    let r ← fresh "r"
+    return enclosed (.let_ [r] (looked code) (← adapted env.ctx (some o) { code := .atom (.var r) }))
+  return .ret [code]
+
 mutual
 
 /-- The object that a step is about, before the step gets to it. It is held to the end of the statement. -/
@@ -208,6 +215,28 @@ def exp (env : Locals) : Exp → M Val
   | .shared at_ f e => do
     let make ← owned e.type (← exp env e)
     standing at_ (about f.decl f.ownerArgs (fetchShared env.toScope f e.type (enclosed make)))
+  | .try_ at_ e t exit always => do
+    discard <| coreType e.type
+    discard <| coreType t
+    let v ← exp env e
+    let (x, steps) ← v.name
+    let lent := v.lent && (← owns e.type)
+    let on := if lent then CoreE.Expr.op .borrow [.atom x] .none else .atom x
+    let y ← fresh "ok"
+    let good ← if always then standing at_ (failed "UnwrapFailed")
+      else enclosed <$> owned t { code := .atom (.var y), lent }
+    match e.type with
+    | .option _ =>
+      let leaveVal ← standing at_ (form env.ctx exit.form #[])
+      let leave ← returnCode env (enclosed (← owned exit.gives leaveVal))
+      return { steps, code := .case on [("None", [], leave), ("Some", [y], good)] }
+    | .result _ err =>
+      let u ← fresh "err"
+      let uVal : Val := { code := ← owned err { code := .atom (.var u), lent } }
+      let leaveVal ← standing at_ (form env.ctx exit.form #[uVal])
+      let leave ← returnCode env (enclosed (← owned exit.gives leaveVal))
+      return { steps, code := .case on [("Ok", [y], good), ("Err", [u], leave)] }
+    | _ => stop "a value without Option or Result cannot use `?`"
 
 def exps (env : Locals) : List Exp → M (List Val)
   | [] => return []
@@ -345,6 +374,7 @@ def bindLocal (types : List Var) (x : VarId) (code : CoreE.Expr) (env : Locals) 
 /-- `x` stands for the value of `e` from here on. What was made on the way to it is still there. -/
 def bindPart (types : List Var) (x : VarId) (e : Exp) (env : Locals) : M Part := do
   let v ← exp env e
+  if e.leaves then return .ends (v.steps v.code)
   return (← bindLocal types x (← owned e.type { v with steps := {} }) env).behind v.steps
 
 def bindAll (types : List Var) : List (VarId × Exp) → Locals → M Part
@@ -420,25 +450,37 @@ mutual
 def stm (types : List Var) : Stm → Locals → M Part
   | .run e, env => do
     let steps ← (← exp env e).aside e.type
-    return .goes (.seq (enclosed (steps (.values [])))) env
-  | .bind x e, env => do bindLocal types x (← kept env e) env
-  | .set x e, env => do setLocal types x e.type (← valued env e) env (around := enclosed)
+    let code := enclosed (steps (.values []))
+    if e.leaves then return .ends code
+    return .goes (.seq code) env
+  | .bind x e, env => do
+    let code ← kept env e
+    if e.leaves then return .ends code
+    bindLocal types x code env
+  | .set x e, env => do
+    let code ← valued env e
+    if e.leaves then return .ends (enclosed code)
+    setLocal types x e.type code env (around := enclosed)
   | .store at_ to e, env => do
     let v ← exp env e
     let steps ← standing at_ (write env to e.type v)
-    return .goes (.seq (enclosed (steps (.values [])))) env
+    let code := enclosed (steps (.values []))
+    if e.leaves || to.leaves then return .ends code
+    return .goes (.seq code) env
   | .scope head body, env => do
     let first ← (← bindAll types head env).block env (← assignedIn types (head.map (·.1)))
     (← first.before (stms types body)).block env (← changedBy types env body)
   | .block body, env => do (← parts types body env).block env (← changedBy types env body)
   | .if_ c known yes no, env => do
     let cond ← kept env c
+    if c.leaves then return .ends cond
     if let some b := known then
       let changed ← changedBy types env (if b then yes else no)
       let way ← if b then stms types yes env else stms types no env
       return ← (Part.goes (.seq cond) env).before (way.block · changed)
     forked env (← changedBy types env (yes ++ no)) cond (← stms types yes env) (← stms types no env)
   | s@(.match_ x e arms), env => do
+    if e.leaves then return .ends (← kept env e)
     let changed ← changedBy types env [s]
     let after ← label "after"
     let y ← fresh "subject"
@@ -448,6 +490,7 @@ def stm (types : List Var) : Stm → Locals → M Part
     if s.leaves then return .ends run
     meeting env changed after [] run
   | s@(.while_ c known body), env => do
+    if c.leaves then return .ends (← kept env c)
     if known = some false then return .goes (.seq (← kept env c)) env
     let changed ← changedBy types env body
     let (head, ys) ← renamed env changed
@@ -465,11 +508,7 @@ def stm (types : List Var) : Stm → Locals → M Part
   | .continue_, env => return .ends (← leave env Loop.again)
   | .return_ none, _ => return .ends (.ret [])
   | .return_ (some e), env => do
-    let code ← kept env e
-    let code ← env.returns.foldlM (init := code) fun code o => do
-      let r ← fresh "r"
-      return enclosed (.let_ [r] (looked code) (← adapted env.ctx (some o) { code := .atom (.var r) }))
-    return .ends (.ret [code])
+    return .ends (← returnCode env (← kept env e))
 
 /-- Jumping to the guard releases trial temporaries. Jumping to the body
 also releases the subject (§4.5.3). Each binding order needs its own
@@ -487,7 +526,7 @@ def matchArms (types : List Var) (env subject : Locals) (after : Label) (carry :
     for xs in (a.trials.map candidates).eraseDups do
       let enter ← label "body"
       let args := xs ++ a.views
-      if !a.off then
+      if !a.off && !a.guardLeaves then
         let (inside, ps) ← receiving types env args
         let code ← (← stms types a.body inside).ending fun out => do return .jump after (← out.exprs carry)
         bodies := (enter, ps, enclosed code) :: bodies
@@ -498,6 +537,7 @@ def matchArms (types : List Var) (env subject : Locals) (after : Label) (carry :
         let (inside, ps) ← receiving types subject xs
         let code ← (← stms types a.setup inside).ending fun out => do
           let cond ← kept out g
+          if g.leaves then return cond
           if a.off then return .seq cond miss
           let yes := CoreE.Expr.jump enter (← out.exprs args)
           return if known == some true then .seq cond yes else branch (looked cond) yes miss
@@ -517,15 +557,18 @@ def parts (types : List Var) : List Stm → Locals → M Part
   | [], env => return .goes id env
   | .run e :: ss, env => do
     let steps ← (← exp env e).aside e.type
+    if e.leaves then return .ends (steps (.values []))
     ((Part.goes id env).behind steps).before fun env => parts types ss env
   | .bind x e :: ss, env => do (← bindPart types x e env).before fun env => parts types ss env
   | .set x e :: ss, env => do
     let v ← exp env e
+    if e.leaves then return .ends (v.steps v.code)
     let now ← setLocal types x e.type (← owned e.type { v with steps := {} }) env
     (now.behind v.steps).before fun env => parts types ss env
   | .store at_ to e :: ss, env => do
     let v ← exp env e
     let steps ← standing at_ (write env to e.type v)
+    if e.leaves || to.leaves then return .ends (steps (.values []))
     ((Part.goes id env).behind steps).before fun env => parts types ss env
   | .if_ c _ yes no :: ss, env => do
     let v ← exp env c

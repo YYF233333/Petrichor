@@ -68,11 +68,11 @@ def isCalled : List Link → Bool
 def bool (b : Bool) : Exp := .const (.builtin .bool) (.bool b)
 
 /-- `and`, or `or`, of these conditions. The next one is only evaluated if those before it leave it open. -/
-def connected (and_ : Bool) : List Exp → Exp
+def connected (and_ : Bool) : List (Exp × Option Bool) → Exp
   | [] => bool and_
-  | [e] => e
-  | e :: es => if and_ then .pick e (connected and_ es) (bool false) (.builtin .bool)
-    else .pick e (bool true) (connected and_ es) (.builtin .bool)
+  | [(e, _)] => e
+  | (e, known) :: es => if and_ then picked e known (connected and_ es) (bool false) (.builtin .bool)
+    else picked e known (bool true) (connected and_ es) (.builtin .bool)
 
 /-- `e` as a `t` that is above its type. -/
 def seenAs (at_ : Out.Place) (t : Ty) (e : Exp) : Exp :=
@@ -150,6 +150,7 @@ def value (n : UInt32) (t : View) (e : Exp) : Judge St Worked := do
 def goesOn : List Link → Judge St Bool
   | .subscript l _ :: _ => return !((← look (.thing l.id)) matches .value)
   | .typeArgs .. :: _ => pure true
+  | .try_ l :: _ => return ((← look (.thing l.id)) matches .type _)
   | ls => pure (isCalled ls)
 
 /-- `x`, which the node `n` gives, as its place takes it. -/
@@ -178,13 +179,14 @@ def known (n : UInt32) : Judge St (Option Bool) := do
   return if yes == no then none else some yes
 
 /-- The operands of `and` or `or`, each with its node, up to one that decides. -/
-def evaluated (and_ : Bool) : List (UInt32 × Worked) → Judge St (List Exp)
+def evaluated (and_ : Bool) : List (UInt32 × Worked) → Judge St (List (Exp × Option Bool))
   | [] => return []
-  | [(_, x)] => do return [← condition c x]
+  | [(_, x)] => do return [(← condition c x, none)]
   | (n, x) :: xs => do
     let e ← condition c x
-    if (← known n) == some !and_ then return [e]
-    return e :: (← evaluated and_ xs)
+    let k ← known n
+    if k == some !and_ then return [(e, k)]
+    return (e, k) :: (← evaluated and_ xs)
 
 /-! ## What belongs to a class -/
 
@@ -753,7 +755,14 @@ def links (b : Before) (a : Option Worked) : List Link → Judge St Worked
       links next (← reached c next a ls) ls
     | .type _ => links { node := l.id, from_ := .type l.id } none ls
     | _ => noCode "type arguments" (c.at_ l.id)
-  | .try_ l :: _ => noCode "`?` behind a value" (c.at_ l.id)
+  | .try_ l :: ls => do
+    if (← look (.thing l.id)) matches .type _ then
+      return ← links { node := l.id, from_ := .type l.id } none ls
+    let some e := a.bind Worked.exp? | lost c l.id
+    let some (.plan exit always) ← look (.tried l.id) | lost c l.id
+    let t ← look (.read l.id)
+    let x ← value l.id t (.try_ (c.at_ l.id) e t.ty { form := exit } always)
+    links { node := l.id } (some (← if ls.isEmpty then pure x else settled c l.id x)) ls
 
 def arguments (waits : Bool) : List Arg → Judge St (List Passed)
   | [] => pure []

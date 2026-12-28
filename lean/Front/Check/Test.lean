@@ -298,7 +298,10 @@ def looseLinks : List Link → Judge St (Option UInt32)
   | .subscript l e :: ls => do
     if !((← look (.thing l.id)) matches .value) then return ← looseLinks ls
     match ← loose e with | none => looseLinks ls | r => return r
-  | .try_ l :: _ => return some l.id
+  | .try_ l :: ls => do
+    if (← look (.thing l.id)) matches .type _ then return ← looseLinks ls
+    let _ ← look (.type l.id)
+    return some l.id
 
 def looseArgs : List Arg → Judge St (Option UInt32)
   | [] => return none

@@ -33,7 +33,6 @@ language/container_check.pet:302: not_by_name at `"pinged"`: The engine finds "p
 language/container_check.pet:302: no_operator at `==`: "==" does not take "Signal" and "signal()".
 language/container_check.pet:332: mismatch at `root`: Expected "Variant", found "Twig".
 language/container_check.pet:359: [unsupported] The compiler does not support parameters that take any number of values yet.
-language/container_check.pet:408: internal: [unsupported] The compiler does not support this yet (tasks: not written yet).
 language/container_check.pet:526: internal: [unsupported] The compiler does not support this yet (a constant of this type).
 language/container_check.pet:741: internal: [unsupported] The compiler does not support this yet (a constant of this type).
 language/container_check.pet:790: no_common_type at `(emit_signal, &"relayed")`: "Error" and "StringName" have no type in common. Write the type that is meant.
@@ -149,8 +148,6 @@ language/lambda_check.pet:419: mismatch at `g`: Expected "func(int) -> int", fou
 language/lambda_check.pet:421: mismatch at `a[0].call(1)`: Expected "int", found "Variant".
 language/lambda_check.pet:421: mismatch at `d[1].call(3)`: Expected "int", found "Variant".
 language/language_check.pet:168: no_operator at `*`: "*" does not take "int?" and "int".
-language/language_check.pet:179: internal: [unsupported] The compiler does not support this yet (tasks: not written yet).
-language/language_check.pet:182: internal: [unsupported] The compiler does not support this yet (tasks: not written yet).
 language/language_check.pet:199: mismatch at `o.ok_or("none")`: Expected "Variant", found "Result[int, String]".
 language/language_check.pet:199: mismatch at `o.ok_or_else(func(): return "missing")`: Expected "Variant", found "Result[int, String]".
 language/language_check.pet:211: mismatch at `Command.try_from(v).ok()`: Expected "Variant", found "Command?".
@@ -183,7 +180,6 @@ language/rest_check.pet:87: [unsupported] The compiler does not support paramete
 language/rest_child.pet:7: [unsupported] The compiler does not support parameters that take any number of values yet.
 language/rest_child.pet:11: [unsupported] The compiler does not support parameters that take any number of values yet.
 language/static_check.pet:74: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
-language/static_check.pet:88: internal: [unsupported] The compiler does not support this yet (tasks: not written yet).
 language/static_unload.pet:1: [unsupported] The compiler does not support @static_unload yet.
 language/struct_check.pet:19: internal: [unsupported] The compiler does not support this yet (a lambda that uses the "self" of a struct).
 language/struct_check.pet:151: mismatch at `resumed`: Expected "Signal", found "signal()".

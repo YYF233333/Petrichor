@@ -123,6 +123,8 @@ inductive Exp where
   /-- The constant container in `field`, which its first reader makes. So the resources in it load with the scripts that
   read it (§6.6.3 point 2). -/
   | shared (at_ : Out.Place) (field : ScriptField) (make : Exp)
+  /-- `e?` (§3.4.4): unwraps `e`, or returns `exit` from the function. `always`: known constant `None`/`Err`. -/
+  | try_ (at_ : Out.Place) (e : Exp) (type : Ty) (exit : Op) (always : Bool)
 
 /-- `x = e` among the arguments of `new`, at the name of `x`. -/
 inductive Given where
@@ -134,7 +136,7 @@ def Target.result : Target → Ty
   | .dispatch _ _ f | .super _ f | .static _ f | .structMethod f _ | .chosen _ _ f => f.sig.gives
 
 def Exp.type : Exp → Ty
-  | .const t _ | .var _ t | .self _ t | .read _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
+  | .const t _ | .var _ t | .self _ t | .read _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ | .try_ _ _ t _ _ => t
   | .function _ _ _ f => f.sig.ty
   | .call _ target _ => target.result
   | .closure _ h _ => h.type.ty
@@ -211,64 +213,103 @@ end
 
 mutual
 
-/-- It can end the loop around it. -/
-def Stm.breaks : Stm → Bool
-  | .break_ => true
-  | .block ss | .scope _ ss => breaksIn ss
-  | .if_ _ _ yes no => breaksIn yes || breaksIn no
-  | .match_ _ _ arms => breaksInArms arms
-  | _ => false
+/-- Evaluating the expression always leaves the enclosing function (§3.4.4c). -/
+def Exp.leaves : Exp → Bool
+  | .const .. | .var .. | .self .. | .function _ none .. => false
+  | .read _ x _ => x.leaves
+  | .function _ (some on) .. | .signal _ on .. => on.leaves
+  | .closure _ _ es | .op _ _ es | .filled _ _ es => expsLeave es
+  | .call _ to es => to.leaves || expsLeave es
+  | .new _ _ es xs _ => expsLeave es || givensLeave xs
+  | .pick c a b _ => c.leaves || (a.leaves && b.leaves)
+  | .shown _ e | .started _ _ _ e | .shared _ _ e => e.leaves
+  | .after a b => a.leaves || b.leaves
+  | .try_ _ e _ _ always => always || e.leaves
 
-def breaksInArms : List (MatchArm Stm) → Bool
-  | [] => false
-  | a :: as => breaksIn a.body || breaksInArms as
+def Recv.leaves : Recv → Bool
+  | .self => false
+  | .on e => e.leaves
 
-def breaksIn : List Stm → Bool
+def Target.leaves : Target → Bool
+  | .dispatch on .. | .chosen on .. | .structMethod _ (some on) => on.leaves
+  | .super .. | .static .. | .structMethod _ none => false
+
+def Cell.leaves : Cell → Bool
+  | .of on _ => on.leaves
+  | .static .. | .autoload _ | .singleton _ => false
+
+def Given.leaves : Given → Bool
+  | .mk _ _ e => e.leaves
+
+def expsLeave : List Exp → Bool
   | [] => false
-  | s :: ss => s.breaks || breaksIn ss
+  | e :: es => e.leaves || expsLeave es
+
+def givensLeave : List Given → Bool
+  | [] => false
+  | x :: xs => x.leaves || givensLeave xs
 
 end
 
 mutual
 
+/-- It can end the loop around it. -/
+def Stm.breaks : Stm → Bool
+  | .break_ => true
+  | .block ss => breaksIn ss
+  | .scope head body => !head.any (·.2.leaves) && breaksIn body
+  | .if_ c known yes no => !c.leaves && ((known != some false && breaksIn yes) || (known != some true && breaksIn no))
+  | .match_ _ e arms => !e.leaves && breaksInArms arms
+  | _ => false
+
+def breaksInArms : List (MatchArm Stm) → Bool
+  | [] => false
+  | a :: as => (!(a.off || leavesIn a.setup || a.guard.any (·.1.leaves)) && breaksIn a.body) || (!a.full && breaksInArms as)
+
+def breaksIn : List Stm → Bool
+  | [] => false
+  | s :: ss => s.breaks || (!s.leaves && breaksIn ss)
+
 /-- Nothing gets behind it. -/
 def Stm.leaves : Stm → Bool
   | .break_ | .continue_ | .return_ _ => true
-  | .block ss | .scope _ ss => leavesIn ss
-  | .if_ _ known yes no => (known == some false || leavesIn yes) && (known == some true || leavesIn no)
-  | .while_ _ known body => known == some true && !breaksIn body
-  | .match_ _ _ arms => leavesInArms arms
-  | _ => false
+  | .run e | .bind _ e | .set _ e => e.leaves
+  | .store _ x e => e.leaves || x.leaves
+  | .block ss => leavesIn ss
+  | .scope head body => head.any (·.2.leaves) || leavesIn body
+  | .if_ c known yes no => c.leaves || ((known == some false || leavesIn yes) && (known == some true || leavesIn no))
+  | .while_ c known body => c.leaves || (known == some true && !breaksIn body)
+  | .match_ _ e arms => e.leaves || leavesInArms arms
 
 def leavesInArms : List (MatchArm Stm) → Bool
   | [] => false
-  | a :: as => (a.off || leavesIn a.body) && (a.full || leavesInArms as)
+  | a :: as => (a.off || leavesIn a.setup || a.guard.any (·.1.leaves) || leavesIn a.body) && (a.full || leavesInArms as)
 
 def leavesIn : List Stm → Bool
   | [] => false
   | s :: ss => s.leaves || leavesIn ss
 
-end
-
-mutual
-
 /-- It can lead to the next round of the loop around it. -/
 def continues : Stm → Bool
   | .continue_ => true
-  | .block ss | .scope _ ss => continuesIn ss
-  | .if_ _ _ yes no => continuesIn yes || continuesIn no
-  | .match_ _ _ arms => continuesInArms arms
+  | .block ss => continuesIn ss
+  | .scope head body => !head.any (·.2.leaves) && continuesIn body
+  | .if_ c known yes no => !c.leaves && ((known != some false && continuesIn yes) || (known != some true && continuesIn no))
+  | .match_ _ e arms => !e.leaves && continuesInArms arms
   | _ => false
 
 def continuesInArms : List (MatchArm Stm) → Bool
   | [] => false
-  | a :: as => continuesIn a.body || continuesInArms as
+  | a :: as => (!(a.off || leavesIn a.setup || a.guard.any (·.1.leaves)) && continuesIn a.body) || (!a.full && continuesInArms as)
 
 def continuesIn : List Stm → Bool
   | [] => false
-  | s :: ss => continues s || continuesIn ss
+  | s :: ss => continues s || (!s.leaves && continuesIn ss)
 
 end
+
+def MatchArm.guardLeaves (a : MatchArm Stm) : Bool :=
+  leavesIn a.setup || a.guard.any (·.1.leaves)
 
 /-- Behind it there is no other round of the loop around it. -/
 def endsLoop (ss : List Stm) : Bool := leavesIn ss && !continuesIn ss

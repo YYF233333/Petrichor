@@ -1,0 +1,333 @@
+#> each case is a program
+# §3.4.4 with §3.7.1 and §4.3.2: what `?` decides of the way behind it, and what an assignment does with that.
+
+
+#> 3.2.2e 3.4.4c1 4.3.2.1: an unreachable index cannot change the error from StringName to String
+#> call f()
+#>   Err(&"bad")
+const BAD: Result[int, StringName] = Err(&"bad")
+@reflect func f() -> void:
+	var put := func(i: Result[int, String], b: bool):
+		if b: return Ok(1)
+		var xs := [0]
+		xs[i?] = BAD?
+	print(put.call(Ok(0), false))
+
+
+#> 3.7.1.5a 4.3.2.1: the right side rules out an empty index before the left side reads it
+#> call f()
+#>   Some(1)
+#>   None
+const N: int? = None
+func g(xs: Array[int], i: int?) -> int?:
+	xs[i] = 1 if i != None else N?
+	return 1
+@reflect func f() -> void:
+	print(g([0], 0))
+	print(g([0], None))
+
+
+#> 3.7.1.5a 4.3.2.1: reaching the statement after the store requires a nonempty index
+#> call f()
+#>   Some(1)
+#>   None
+const N: int? = None
+func g(xs: Array[int], i: int?) -> int?:
+	xs[i if i != None else N?] = 1
+	return i + 1
+@reflect func f() -> void:
+	print(g([0], 0))
+	print(g([0], None))
+
+
+#> 3.7.1.2a 3.7.1.5a 4.3.2.1: where the right side has narrowed the index to int there is no layer to take off
+const N: int? = None
+func g(xs: Array[int], i: int?) -> int?:
+	xs[i?] = 1 if i != None else N?  #! not_tryable at `i?`
+	return 1
+
+
+#> 3.2.2e 3.4.4c2 4.3.2.1: an unreachable empty return contributes nothing but still needs a compatible result
+const BAD: Result[int, int] = Err(1)
+func f() -> void:
+	var put := func(xs: Array[int], i: int?, ok: bool):
+		if ok: return Ok(1)
+		xs[i?] = BAD?  #! try_result at `i?`
+
+
+#> 3.7.1.5a 3.7.3.3a: the break behind an unconditional exit is unreachable
+#> call show()
+#>   None
+const N: bool? = None
+func f() -> int?:
+	while true:
+		if N?: break
+@reflect func show() -> void:
+	print(f())
+
+
+#> 3.4.4c 3.7.1.5a: the guard leaves before the branch can fall through
+#> call show()
+#>   None
+const N: bool? = None
+func f() -> int?:
+	match 1:
+		_ when N?: pass
+		_: return 1
+@reflect func show() -> void:
+	print(f())
+
+
+#> 3.7.1.5a 4.1.1.2a: the first operand always reaches the second, which always leaves
+#> call show()
+#>   None
+const N: bool? = None
+func f(x: Variant) -> int?:
+	if true and N? and x is int: pass
+@reflect func show() -> void:
+	print(f(1))
+
+
+#> 3.2.1a 3.5.4.1 3.7.1.5a 4.3.2.1: the item type is inferred after the empty argument has left
+#> call f()
+#>   [2]
+#>   Some(2)
+#>   None
+const N: int? = None
+func row[T](x: T) -> Array[T]:
+	print([x])
+	return [x]
+func g(x: int?) -> int?:
+	row(x)[0] = 1 if x != None else N?
+	return x
+@reflect func f() -> void:
+	print(g(2))
+	print(g(None))
+
+
+#> 3.2.1f 3.5.4.1 3.7.1.5a 4.3.2.1: an optional value cannot be stored once the item type has become int
+const N: int? = None
+func row[T](x: T) -> Array[T]:
+	return [x]
+func g(x: int?, y: int?) -> int?:
+	row(x)[0] = y if x != None else N?  #! mismatch at `y`
+	return x
+
+
+#> 3.2.1a 3.7.1.5a 4.3.2.1: the temporary array also uses the narrowed type
+#> call f()
+#>   Some(2)
+#>   None
+const N: int? = None
+func g(x: int?) -> int?:
+	[x][0] = 1 if x != None else N?
+	return x
+@reflect func f() -> void:
+	print(g(2))
+	print(g(None))
+
+
+#> 3.2.2e 3.4.4c1 3.7.1.5a: a return behind an unconditional exit cannot widen the error
+#> call f()
+#>   Err(&"bad")
+const BAD: Result[int, StringName] = Err(&"bad")
+@reflect func f() -> void:
+	var g := func(b: bool):
+		if b: return Ok(1)
+		var n: int
+		n = BAD? if (func(): return 1).call() is int else 0
+		return Err("never")
+	print(g.call(false))
+
+
+#> 3.2.2e 3.4.4c1 4.3.2.1: no error from the index when the only reachable branch on the right leaves
+#> call f()
+#>   Err(&"bad")
+const BAD: Result[int, StringName] = Err(&"bad")
+@reflect func f() -> void:
+	var put := func(i: Result[int, String], b: bool):
+		if b: return Ok(1)
+		var xs := [0]
+		xs[i?] = BAD? if (func(): return 1).call() is int else 0
+	print(put.call(Ok(0), false))
+
+
+#> 3.7.1.5a 3.4.4c: a known `None` in the only arm that can be reached ends the function
+#> call f()
+#>   None
+const N: int? = None
+func g() -> int?:
+	var i: int
+	i = N? if (func(): return 1).call() is int else 2
+@reflect func f() -> void:
+	print(g())
+
+
+#> 3.7.1.5a 3.4.4c: also where a lambda says what it gives
+#> call f()
+#>   None
+const N: int? = None
+func g() -> int?:
+	var i: int
+	i = N? if (func() -> int: return 1).call() is int else 2
+@reflect func f() -> void:
+	print(g())
+
+
+#> 3.7.1.5a 3.4.4c: also where `map` takes the type from a lambda
+#> call f()
+#>   None
+const N: int? = None
+func g() -> int?:
+	var i: int
+	i = N? if [1].map(func(x: int): return x)[0] is int else 2
+@reflect func f() -> void:
+	print(g())
+
+
+#> 3.4.4c 3.7.1.5a: an is test known to be true always takes the second operand
+#> call f()
+#>   None
+const N: bool? = None
+func g() -> int?:
+	var b: bool
+	b = (func(): return 1).call() is int and N?
+@reflect func f() -> void:
+	print(g())
+
+
+#> 3.7.1.5a 3.4.4c: only an index that is there gets past the right side
+#> call f()
+#>   Some(1)
+#>   None
+const N: int? = None
+func g(xs: Array[int], i: int?) -> int?:
+	xs[i] = 1 if i != None else (N? if (func(): return 1).call() is int else 2)
+	return xs[0]
+@reflect func f() -> void:
+	print(g([0], 0))
+	print(g([0], None))
+
+
+#> 3.2.2e 3.4.4c2 4.3.2.1: the index is checked against the inferred nonoptional result
+const BAD: Result[int, int] = Err(1)
+func f() -> void:
+	var put := func(xs: Array[int], i: int?, ok: bool):
+		if ok: return Ok(1)
+		xs[i?] = BAD? if (func(): return 1).call() is int else 0  #! try_result at `i?`
+
+
+#> 3.4.4c1 3.5.4.2: a call takes in what `?` leaves with beside its other arguments
+#> call f()
+#>   Some(4) None
+@reflect func f() -> void:
+	print(later(3), " ", later(None))
+
+func pick[T](one: T, other: func() -> T) -> T:
+	return other.call()
+
+func later(x: int?) -> int?:
+	var y := pick(1, func(): return x? + 1)
+	return y
+
+
+#> 3.4.4c1 4.3.2.1: an assignment in a lambda on the right of one
+#> call f()
+#>   Some(3) None None
+@reflect func f() -> void:
+	print(g(1, 2), " ", g(None, 2), " ", g(1, None))
+
+func g(a: int?, b: int?) -> int?:
+	var n: int
+	n = (func(y: int?):
+		var m: int
+		m = y?
+		return m).call(b)? + a?
+	return n
+
+
+#> 3.4.4 4.1.1.2b: `?` in the head of a loop, of `match` and of `while`
+#> call f()
+#>   Some("0 1 one")
+#>   None
+#>   Some("ab")
+#>   None
+#>   Some(0)
+@reflect func f() -> void:
+	print(h(2))
+	print(h(None))
+	print(k(["a", "b"]))
+	print(k(None))
+	print(w(3))
+
+func h(n: int?) -> String?:
+	var s := ""
+	for i in range(n?):
+		s += str(i) + " "
+	match n? - 1:
+		1: s += "one"
+		_: s += "other"
+	return s
+
+func k(xs: Array[String]?) -> String?:
+	var s := ""
+	for x in xs?:
+		s += x
+	return s
+
+func w(n: int?) -> int?:
+	var m := n
+	while m? > 0:
+		m = m? - 1
+	return m
+
+
+#> 3.4.4b 3.5.4.3: an error whose good side is wanted from outside
+#> call f()
+#>   [Ok(2), Err("no")]
+#>   Ok(3)
+#>   Err("x")
+@reflect func f() -> void:
+	var rs: Array[Result[int, String]] = [Ok(1), Err("no")]
+	var a: Array[Result[int, String]] = rs.map(func(r): return Ok(r? + 1))
+	print(a)
+	var r: Result[int, String] = Ok(1)
+	var b: Result[int, String] = r.and_then(func(x): return Ok(x + 2))
+	print(b)
+	var c: Result[int, String] = r.and_then(func(x): return Ok(bad()? + x))
+	print(c)
+
+func bad() -> Result[int, String]:
+	return Err("x")
+
+
+#> 3.4.4c1 3.5.4.2 3.5.4.3: what `?` leaves with counts beside what the place of the call wants
+#> call f(3)
+#>   Some(Some(3))
+#>   Some(Some([]))
+#>   Some(Ok([]))
+#> call f(0)
+#>   Some(None)
+#>   Some(None)
+#>   Some(Err("zero"))
+@reflect func f(n: int) -> void:
+	var o: int? = n
+	var a: int?? = o.map(func(x): return Some(some(x)?))
+	print(a)
+	var b: Array[int]?? = o.map(func(x):
+		print_not(some(x)?)
+		return [])
+	print(b)
+	var c: Result[Array[int], String]? = o.map(func(x):
+		print_not(ok(x)?)
+		return Ok([]))
+	print(c)
+
+func print_not(n: int) -> void:
+	pass
+
+func some(x: int) -> int?:
+	return None if x == 0 else x
+
+func ok(x: int) -> Result[int, String]:
+	return Err("zero") if x == 0 else Ok(x)

@@ -50,6 +50,9 @@ structure Cx where
   it has a value, and no error is one of a value. -/
   unlessType : Option (Judge St Unit) := none
   inAssert : Bool := false
+  inConst : Bool := false
+  /-- Only the flow behind this is wanted (`Walk.assigns`). -/
+  flowOnly : Bool := false
 
 /-- The original tree supplies source positions. The grouped tree is paired with
 the state whose slots refer to its nodes. Both the summary and the selected code
@@ -108,10 +111,6 @@ end Cx
 end Check
 
 namespace Syntax
-
-def Expr.id : Expr → UInt32
-  | .name l _ | .super l | .self l | .literal l _ | .getNode l _ | .array l _ | .dict l _ | .paren l _ | .lambda l .. | .postfix l ..
-  | .binary l .. | .unary l .. | .await l _ | .cast l .. | .typeTest l .. | .ternary l .. | .type l _ | .hole l _ => l.id
 
 def Link.id : Link → UInt32
   | .member l _ | .call l _ | .subscript l _ | .typeArgs l _ | .try_ l => l.id

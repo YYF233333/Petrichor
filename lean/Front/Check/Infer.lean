@@ -301,9 +301,7 @@ def depth (ts : List Told) : (most : Nat) → (ps : List View) → Nat
 def tellsOf (n : UInt32) (t : Told) : Judge St (List Tell) := do
   match t.by_ with
   | .value => return tells n t.place.ty (← Step.shape t.arg)
-  | .returns rs =>
-    let ss ← (← rs.filterM fun r => return (← look (.goal r.1)).isSome).mapM (Step.shape ·.2)
-    return ss.flatMap (tells n t.place.ty)
+  | .returns rs => return (← Step.given rs).flatMap (tells n t.place.ty)
   | .result fn => return (← look (.goal fn)).toList.flatMap fun r => tells n t.place.ty (.val t.arg r {})
   | .param k => return (← look (.goal k)).toList.flatMap fun u => bound n t.place.ty u.ty
 

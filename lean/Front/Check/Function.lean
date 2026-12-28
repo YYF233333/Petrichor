@@ -104,13 +104,10 @@ def signed (n : UInt32) : Judge St View := do
   | some t => return t
   | none => .stop (.syntax n)
 
-/-- What the lambda `n` gives, by the reached ones of these `return`s: what the call around it makes of them and of the other
-arguments, or what they have in common. -/
-def returned (c : Cx) (n : UInt32) (rs : List (UInt32 × Syntax.Expr)) : Judge St View := do
-  let mut ss := []
-  for (r, e) in rs do
-    if (← look (.goal r)).isSome then
-      ss := ss ++ [← Step.shape e.id]
+/-- What the lambda `n` gives, by `rs`: what the call around it makes of them and of the other arguments, or what they have in
+common. -/
+def returned (c : Cx) (n : UInt32) (rs : List Syntax.Exit) : Judge St View := do
+  let ss ← Step.given rs
   if ss.isEmpty then return .void
   let asked : Option View ← match ← wanted n with
     | some (_, _, r) => Infer.known c.where_ r
@@ -126,6 +123,7 @@ def Cx.ofLambda (c : Cx) (b : Syntax.Block) (async : Bool := false) : Cx :=
   let fn := Walk.root b
   { c with
     inAssert := false
+    inConst := false
     inside := { fn, lambda := true, async, gives := some (signed fn), block := fn } }
 
 /-- A lambda, whose body `b` is checked by `body` in a context that comes from `c.ofLambda b`. -/
@@ -150,7 +148,7 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
           let some t := ts[i]? <|> rest | unsaid
           if ← Infer.circular t then later "functions"
           else (← Infer.known c.where_ t).elim unsaid pure
-    let returns := Syntax.returnsBlock b
+    let returns := Syntax.exitsBlock b
     -- None if the `return`s decide.
     let said : Judge St (Option View) := match ret with
       | some t => some <$> c.written t true

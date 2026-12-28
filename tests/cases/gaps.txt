@@ -2,15 +2,14 @@
 # For steps.py that is the number of cases that do not run for it. Both take --accept to write their part.
 
 ## cases
-  168 marks behind one of these or a syntax error
-   71 The compiler does not support this yet (tasks: not written yet).
+  148 marks behind one of these or a syntax error
    26 The compiler does not support parameters that take any number of values yet.
    20 The compiler does not support @export yet.
    18 The compiler does not support this yet (classes: not written yet).
-   16 The compiler does not support this yet (functions: not written yet).
+   17 The compiler does not support this yet (functions: not written yet).
+   10 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
     9 The compiler does not support @rpc yet.
-    9 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-    8 The compiler does not support this yet (a user-defined iterator).
+    9 The compiler does not support this yet (a user-defined iterator).
     7 The compiler does not support this yet (constants: not written yet).
     4 The compiler does not support this yet (`is_instance_of`).
     4 The compiler does not support this yet (calls: not written yet).
@@ -27,14 +26,14 @@
     1 The compiler does not support this yet (a read-only constant container of this type).
     1 The compiler does not support this yet (a static function value overridden in a subclass).
     1 The compiler does not support this yet (assignment to a dictionary key written as a member).
+    1 The compiler does not support this yet (names: not written yet).
     1 The compiler does not support this yet (what `is` shows here of the class of a variable).
 
 ## mutants 5
-  147 The compiler does not support this yet (tasks: not written yet).
    63 The compiler does not support this yet (classes: not written yet).
    50 The compiler does not support this yet (functions: not written yet).
-   28 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-   24 The compiler does not support this yet (a user-defined iterator).
+   32 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
+   25 The compiler does not support this yet (a user-defined iterator).
    23 The compiler does not support parameters that take any number of values yet.
    15 The compiler does not support @rpc yet.
    14 The compiler does not support this yet (engine: not written yet).
@@ -43,10 +42,11 @@
    10 The compiler does not support this yet (constants: not written yet).
     8 The compiler does not support @export yet.
     8 The compiler does not support this yet (`is_instance_of`).
-    6 marks behind one of these or a syntax error
     5 The compiler does not support "_set" yet.
+    5 The compiler does not support this yet (names: not written yet).
     4 The compiler does not support this yet (a static function value overridden in a subclass).
     4 The compiler does not support this yet (what `is` shows here of the class of a variable).
+    3 marks behind one of these or a syntax error
     1 The compiler does not support this yet (assignment to a dictionary key written as a member).
 
 ## pairs 40
@@ -54,18 +54,20 @@
   193 The compiler does not support this yet (a constant of this type).
 
 ## steps
-  114 The compiler does not support this yet (tasks: not written yet).
-   70 The compiler does not support this yet (functions: not written yet).
-   66 The compiler does not support this yet (a user-defined iterator).
+   79 The compiler does not support this yet (a user-defined iterator).
+   71 The compiler does not support this yet (functions: not written yet).
    65 a dictionary with keys or values of this type is not supported yet
    38 The compiler does not support this yet (classes: not written yet).
    33 passing a value of this type to the host or taking one from it is not supported yet
+   29 The compiler does not support this yet (assignment to a dictionary key written as a member).
    27 The compiler does not support this yet (calls: not written yet).
    25 the operation array.any is not supported yet
    24 The compiler does not support this yet (a type or a function as a value).
    21 an array of values of this type is not supported yet
+   21 the run time does not have value.decode yet
    20 The compiler does not support this yet (engine: not written yet).
    15 The compiler does not support @export yet.
+   13 The compiler does not support this yet (names: not written yet).
    13 the operation array.find_custom is not supported yet
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
    10 The compiler does not support this yet (what `is` shows here of the class of a variable).
@@ -73,7 +75,6 @@
     7 The compiler does not support this yet (a static function value overridden in a subclass).
     6 The compiler does not support this yet (`is_instance_of`).
     4 a value that contains itself by value is not supported yet
-    3 the run time does not have value.decode yet
     2 The compiler does not support @tool yet.
     1 The compiler does not support this yet (a constant of this type).
     1 The compiler does not support this yet (a read-only constant container of this type).
