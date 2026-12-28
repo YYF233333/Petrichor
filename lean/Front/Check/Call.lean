@@ -527,7 +527,7 @@ def inferred (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (k :
   | .struct_, _ => counted c n (← ofFields f.decl all none (.struct_ f.decl all)) args true
   | .enum_, .build fields _ =>
     let params ← fields.mapM fun fd => Read.typeAt fd .value all
-    return { k with params, result := .enum_ (.script f.decl) all, waits := false, infers := none }
+    counted c n { k with params, result := .enum_ (.script f.decl) all, waits := false, infers := none } args true
   | _, _ => counted c n (← ofNew n f.decl all (← nearestInit (← walkBound) (.script f.decl) all)) args true
 
 def observation (c : Cx) (n : UInt32) (x : NameId) (args : List Given) : Judge St Chosen := do

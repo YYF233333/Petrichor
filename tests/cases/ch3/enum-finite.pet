@@ -1,0 +1,146 @@
+# §3.6.2 and §3.5.4: enum case construction with omitted type arguments checks
+# finiteness of the selected case's fields once type arguments are determined,
+# whether from arguments or from the target.
+
+struct Loop:
+	var x: Loop
+
+struct Pair[T]:
+	var a: T
+
+enum Box[T] { Empty, Full(value: T) }
+
+enum Two[A, B] { Left(a: A), Right(b: B), Both(a: A, b: B?) }
+
+enum Never[T] { More(value: T, next: Never[T]) }
+
+enum Multi[A, B] { Make(first: A, second: B) }
+
+enum Ping[T] { ToPong(p: Pong[T]) }
+
+enum Pong[T] { ToPing(p: Ping[T]) }
+
+enum Even[T] { Zero(x: T), Succ(o: Odd[T]) }
+
+enum Odd[T] { Succ(e: Even[T]) }
+
+struct WrapStruct[T]:
+	var e: WrapEnum[T]
+
+enum WrapEnum[T] { Wrap(w: WrapStruct[T]) }
+
+enum BoxWrap[T] { Stop(v: T), More(next: BoxWrap[T?]) }
+
+enum OrdBox[T: Ord] { Empty, Full(value: T) }
+
+enum Weird[T] { Bad(x: Loop, y: T) }
+
+const AliasLoop = Loop
+const BoxAlias = Box
+const BoxOfLoop = Box[Loop]
+
+func pass_through[T](v: T) -> T:
+	return v
+
+
+#> 3.6.2: the case that is made
+func written(x: Loop) -> void:
+	print(Box[Loop].Full(value = x))  #! lacks at `Box[Loop].Full(value = x)`
+
+func structs(x: Loop) -> void:
+	print(Pair(a = x))  #! lacks at `Pair(a = x)`
+
+func returned(x: Loop) -> Box[Loop]:
+	return Box.Full(value = x)  #! lacks at `Box.Full(value = x)`
+
+func alone(x: Loop) -> void:
+	var b := Box.Full(value = x)  #! lacks at `Box.Full(value = x)`
+	print(b)
+
+func right(x: Loop) -> Two[int, Loop]:
+	return Two.Right(b = x)  #! lacks at `Two.Right(b = x)`
+
+func nested(x: Loop) -> void:
+	print(Box.Full(value = Box.Full(value = x)))  #! lacks at `Box.Full(value = x)`
+
+func in_lambda(x: Loop) -> void:
+	var o: int? = 1
+	print(o.map(func(n): return Box.Full(value = x)))  #! lacks at `Box.Full(value = x)`
+
+func never(n: Never[int]) -> void:
+	print(Never.More(value = 1, next = n))  #! lacks at `Never.More(value = 1, next = n)`
+
+func never_in_body[T](x: T, n: Never[T]) -> void:
+	print(Never.More(value = x, next = n))  #! lacks at `Never.More(value = x, next = n)`
+
+
+#> 3.6.2 3.5.4: finiteness when type arguments come through option, container, result, conditional, lambda or generic call
+func through_option(x: Loop) -> Box[Loop]?:
+	return Box.Full(value = x)  #! lacks at `Box.Full(value = x)`
+
+func in_wrappers(x: Loop, c: bool) -> void:
+	var o: Box[Loop]? = Some(Box.Full(value = x))  #! lacks at `Box.Full(value = x)`
+	var r: Result[Box[Loop], int] = Ok(Box.Full(value = x))  #! lacks at `Box.Full(value = x)`
+	var xs: Array[Box[Loop]] = [Box.Full(value = x)]  #! lacks at `Box.Full(value = x)`
+	var chosen: Box[Loop] = Box.Full(value = x) if c else Box.Empty  #! lacks at `Box.Full(value = x)`
+	var f: func() -> Box[Loop] = func(): return Box.Full(value = x)  #! lacks at `Box.Full(value = x)`
+	print(o, r, xs, chosen, f, pass_through(Box.Full(value = x)))  #! lacks at `Box.Full(value = x)`
+
+func partial_target(x: Loop) -> Two[Loop, int]:
+	return Two.Both(a = x, b = None)  #! lacks at `Two.Both(a = x, b = None)`
+
+
+#> 3.6.2: multiple fields, indirect infinite payloads, aliases and `Ord` bounds
+func multi_and_indirect(x: Loop, p: Pair[Loop], r: Result[Loop, Loop], a: AliasLoop) -> void:
+	print(Multi.Make(first = 1, second = x))  #! lacks at `Multi.Make(first = 1, second = x)`
+	print(Multi.Make(second = 1, first = x))  #! lacks at `Multi.Make(second = 1, first = x)`
+	print(Multi.Make(first = x, second = x))  #! lacks at `Multi.Make(first = x, second = x)`
+	print(Weird.Bad(x = x, y = 1))  #! lacks at `Weird.Bad(x = x, y = 1)`
+	print(Box.Full(value = p))  #! lacks at `Box.Full(value = p)`
+	print(Box.Full(value = r))  #! lacks at `Box.Full(value = r)`
+	print(Box.Full(value = a))  #! lacks at `Box.Full(value = a)`
+	print(BoxAlias.Full(value = x))  #! lacks at `BoxAlias.Full(value = x)`
+	print(BoxOfLoop.Full(value = x))  #! lacks at `BoxOfLoop.Full(value = x)`
+	print(OrdBox.Full(value = x))  #! lacks at `OrdBox.Full(value = x)`
+
+
+#> 3.6.2: mutually recursive and non-regular infinite cases with omitted type arguments
+func mutual_and_non_regular(pong: Pong[int], w: WrapStruct[int], e: Even[Loop], o: Odd[Loop], x: Loop) -> void:
+	print(Ping.ToPong(p = pong))  #! lacks at `Ping.ToPong(p = pong)`
+	print(WrapEnum.Wrap(w = w))  #! lacks at `WrapEnum.Wrap(w = w)`
+	print(Odd.Succ(e = e))  #! lacks at `Odd.Succ(e = e)`
+	print(Even.Succ(o = o))  #! lacks at `Even.Succ(o = o)`
+	print(Even.Zero(x = x))  #! lacks at `Even.Zero(x = x)`
+	var bw: BoxWrap[Loop] = BoxWrap.Stop(v = x)  #! lacks at `BoxWrap.Stop(v = x)`
+	print(bw)
+
+func mutual_in_body[T](p: Pong[T], x: Loop) -> Two[T, Loop]:
+	print(Ping.ToPong(p = p))  #! lacks at `Ping.ToPong(p = p)`
+	return Two.Right(b = x)  #! lacks at `Two.Right(b = x)`
+
+
+#> 3.6.2: what can be made
+func other_case(x: Loop) -> void:
+	var a: Two[int, Loop] = Two.Left(a = 1)
+	var b: Two[int, Loop] = Two.Both(a = 1, b = None)
+	var c: Box[Loop] = Box.Empty
+	print(a, b, c, Box.Full(value = c))
+
+func body[T](x: T) -> Box[T]:
+	return Box.Full(value = x)
+
+func calls_body(x: Loop) -> Box[Loop]:
+	return body(x)
+
+func leaves_and_finite_cases(xs: Array[Loop], fn: func() -> Loop, t: Task[Loop], r: Result[Loop, int], e: Even[int], o: Odd[int]) -> void:
+	var c: Box[Loop] = BoxAlias.Empty
+	var empty_loop: Loop? = None
+	var bw: BoxWrap[Loop] = BoxWrap.More(next = BoxWrap.Stop(v = empty_loop))
+	print(c, bw, Box.Full(value = xs), Box.Full(value = fn), Box.Full(value = t), Box.Full(value = r))
+	print(Odd.Succ(e = e), Even.Succ(o = o), Even.Zero(x = 1), BoxAlias.Full(value = 1))
+
+func body_finite[T: Ord](x: T, o: Odd[T]) -> void:
+	var a: Two[T, Loop] = Two.Left(a = x)
+	var ev: Even[T] = Even.Succ(o = o)
+	var ob := OrdBox.Full(value = x)
+	print(a, ev, ob)
