@@ -271,6 +271,14 @@ def observations(folder, name, note):
     return collections.Counter(lines)
 
 
+def checked_marks(folder, name):
+    path = folder / f"{name}.states"
+    if name not in CASES or not path.is_file():
+        return collections.Counter()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return collections.Counter(line.partition(" | ")[2] for line in lines if line and not line.startswith(("#", "too much | ")))
+
+
 Run = collections.namedtuple("Run", "folder tree steps")
 
 
@@ -308,7 +316,10 @@ def changes(before, after, scope):
             if old_code != code:
                 note(f"{name}: {before.steps.get(name, 'not run')} -> {after.steps.get(name, 'not run')}")
                 additions |= bool(code)
-            if old_code is None or code is None or (scope and not (old_code and code)):
+            if old_code is None or code is None:
+                continue
+            dropped = checked_marks(before.folder, name) - checked_marks(after.folder, name)
+            if scope and not (old_code and code) and not dropped:
                 continue
             if name not in DETAILS:
                 if scope:
@@ -316,12 +327,12 @@ def changes(before, after, scope):
                     incomplete = True
                 continue
             try:
-                old, new = observations(before.folder, name, note), observations(after.folder, name, note)
+                old, new = (observations(before.folder, name, note), observations(after.folder, name, note)) if (old_code and code) else (collections.Counter(), collections.Counter())
             except (ValueError, OSError) as error:
                 note(f"{name}: no comparison, {error}")
                 incomplete = True
                 continue
-            if scope and (not old or not new):
+            if scope and old_code and code and (not old or not new):
                 note(f"{name}: step failed without identifiable diagnostics, check both logs")
                 incomplete = True
             if (scope and name == "texts" and "+++ these texts" not in old.keys() & new.keys()
@@ -329,6 +340,8 @@ def changes(before, after, scope):
                 note("texts: missing text differences in a failed run, review tests/front/texts.txt")
                 incomplete = True
             added, gone = new - old, old - new
+            for mark, count in dropped.items():
+                added[f"dropped | {mark}"] += count
             additions |= bool(added)
             note(f"{name}: {sum(added.values())} added, {sum(gone.values())} removed")
             for sign, items in (("+", added), ("-", gone)):

@@ -19,6 +19,12 @@ repos:
         entry: python -B tools/check_context.py --staged
         always_run: true
         pass_filenames: false
+      - id: lean-modules
+        name: Lean module reachability and compiler-goal links
+        language: python
+        entry: python -B tools/check_lean_modules.py
+        files: ^(lean/.*|docs/compiler-goals\.md|tools/check_lean_modules\.py)$
+        pass_filenames: false
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

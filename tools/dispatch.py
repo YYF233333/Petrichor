@@ -1,19 +1,16 @@
-"""Prepare isolated pair briefs and check a local handoff. See skills/coordination.md."""
+"""Register isolated worktree leases and verify tree-bound handoff evidence. See skills/coordination.md."""
 
 import argparse
 import datetime as dt
 import json
-import random
 import re
-import secrets
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from check_all import GENERATORS, STEPS, recorded
+from check_all import GENERATORS, STEPS, changes as compare_runs, recorded
 
 ROOT = Path(__file__).resolve().parents[1]
-CARDS = ROOT / "skills/pair"
 
 
 def git(root, *args):
@@ -87,7 +84,7 @@ def checks(names):
     return [name for name in STEPS if name in required]
 
 
-def prepare(plan, seed, previous=None):
+def prepare(plan, previous=None):
     extra = set(plan) - {"base", "deadline", "reserve_minutes", "tasks"}
     require(not extra, f"Unknown plan fields {sorted(extra)}")
     base = git(ROOT, "rev-parse", "--verify", "--end-of-options", field(plan, "base") + "^{commit}")
@@ -97,12 +94,10 @@ def prepare(plan, seed, previous=None):
     require(isinstance(tasks, dict) and tasks, "Expected a nonempty tasks object")
     if previous:
         require({f.parent.name for f in previous.glob("*/job.json")} == set(tasks), "Keep the whole task list when updating scopes")
-    writers = ["Codex", "Claude Code"] * ((len(tasks) + 1) // 2)
-    random.Random(seed).shuffle(writers)
     used, paths, jobs = {}, {}, {}
     for name, row in tasks.items():
         require(re.fullmatch("[a-z][a-z0-9_-]*", name) and not PureWindowsPath(name).is_reserved(), f"Invalid task id {name!r}")
-        extra = set(row) - {"worktree", "slot", "goal", "inputs", "write", "done", "checks", "design", "integration"}
+        extra = set(row) - {"worktree", "slot", "goal", "inputs", "write", "done", "checks", "integration"}
         require(not extra, f"{name}: unknown fields {sorted(extra)}")
         root = (ROOT / field(row, "worktree")).resolve(strict=True)
         top = Path(git(root, "rev-parse", "--show-toplevel")).resolve()
@@ -114,6 +109,7 @@ def prepare(plan, seed, previous=None):
             require((base, str(root), branch, slot) == (old["base"], old["worktree"], old["branch"], old["slot"]),
                     f"{name}: keep the original base, checkout, branch and slot")
             require(git(root, "merge-base", base, "HEAD") == base, f"{name}: no longer based on {base}")
+            require(row.get("integration", False) == old["integration"], f"{name}: preserve original role")
         else:
             require(git(root, "rev-parse", "HEAD") == base, f"{name}: expected {base} in {root}")
             clean(root)
@@ -121,14 +117,13 @@ def prepare(plan, seed, previous=None):
             other = used.setdefault((key[0], key[1].casefold()), name)
             if other != name:
                 raise ValueError(f"{name} and {other} share {key[0]} {key[1]}. Separate them or run in order. See grey/GREY-0006/README.md")
-        inputs = items(row, "inputs")
-        require(inputs, f"{name}: name the original inputs")
+        inputs = items(row, "inputs") if "inputs" in row else []
         for source in inputs:
             literal(source)
             require(source in files and (root / source).exists(), f"{name}: {source} missing from {base} or checkout")
         integration = row.get("integration", False)
         writes = items(row, "write")
-        require(isinstance(integration, bool) and integration != bool(writes), f"{name}: give a writer a scope or use integration")
+        require(isinstance(integration, bool) and integration != bool(writes), f"{name}: give a write scope or use integration")
         for source in writes:
             p = literal(source)
             require((root / source).resolve().is_relative_to(root), f"{name}: {source} points outside checkout")
@@ -136,54 +131,14 @@ def prepare(plan, seed, previous=None):
                 if p.is_relative_to(prior) or prior.is_relative_to(p):
                     raise ValueError(f"{name} ({source}) and {owner} ({old_path}) overlap. Assign one writer. See grey/GREY-0006/README.md")
             paths[p] = name, source
-        if previous:
-            require(integration == old["integration"], f"{name}: preserve original role")
-            writer, seed = old["writer"], old["seed"]
-        else:
-            writer = writers.pop()
-        jobs[name] = dict(base=base, branch=branch, worktree=str(root), slot=slot, goal=field(row, "goal"),
-                          inputs=inputs, write=writes, new=[p for p in writes if p not in files], done=field(row, "done"),
-                          integration=integration, seed=seed, checks=checks(items(row, "checks")) if "checks" in row else [],
-                          writer=writer, reviewer="Codex" if writer == "Claude Code" else "Claude Code")
-    return jobs, time, seed
-
-
-def card(name):
-    return (CARDS / f"{name}.md").read_text(encoding="utf-8").strip()
-
-
-def briefs(plan, jobs, time):
-    goals = [f"- {job['goal']}" for job in jobs.values()]
-    base = next(iter(jobs.values()))["base"]
-    yield "gaps.md", "\n\n".join([card("gaps"), f"基线 {base}", "\n".join(goals), time])
-
-    for name, job in jobs.items():
-        yield f"{name}/job.json", json.dumps(job, indent=2, ensure_ascii=False)
-        for role in ("writer", "reviewer"):
-            actor = job[role]
-            parts = [f"# {actor} · {name}", job["goal"], f"基线 {base}",
-                     f"工作树 {job['worktree']}，分支 {job['branch']}", "原件见 " + "、".join(job["inputs"]),
-                     "**验收要求**  " + job["done"], time]
-            if job["integration"]:
-                parts.append(card("integration"))
-            else:
-                scope = "可修改的路径" if role == "writer" else "复核范围"
-                parts.append(f"**{scope}**  " + "、".join(job["write"]))
-                if role == "writer" and job["new"]:
-                    parts.append("请确认新建路径 " + "、".join(job["new"]))
-            if role == "reviewer" or job["write"]:
-                parts.append(card(role))
-            if role == "writer" and "design" in plan["tasks"][name]:
-                parts.append("**实现约定**  " + field(plan["tasks"][name], "design"))
-            if actor == "Codex":
-                parts.extend([card("operator"), "本组独占构建槽 " + job["slot"] + "。交付到本组本地分支。"])
-                if job["integration"]:
-                    parts.append("在本组分支合入主控指定的提交，冲突交回原组。")
-                if job["checks"]:
-                    parts.append("在同一次 check_all 运行中核对 " + "、".join(job["checks"]) + "。")
-            else:
-                parts.append("构建、实跑和本地提交由搭档负责。")
-            yield f"{name}/{role}.md", "\n\n".join(parts)
+        job = dict(base=base, branch=branch, worktree=str(root), slot=slot, inputs=inputs, write=writes,
+                   new=[p for p in writes if p not in files], integration=integration,
+                   checks=checks(items(row, "checks")) if "checks" in row else [])
+        for text_key in ("goal", "done"):
+            if text_key in row:
+                job[text_key] = field(row, text_key)
+        jobs[name] = job
+    return jobs, time
 
 
 def snapshot(root, ref):
@@ -191,7 +146,7 @@ def snapshot(root, ref):
     return git(root, "rev-parse", "--verify", ref + "^{tree}")
 
 
-def close(job, reviewed, tested, result, includes):
+def close(job, reviewed, tested, result, against, includes):
     root = Path(job["worktree"])
     require(git(root, "branch", "--show-current") == job["branch"], f"Expected branch {job['branch']} in {root}")
     clean(root)
@@ -213,18 +168,25 @@ def close(job, reviewed, tested, result, includes):
         require(not includes, "--include is for integration only")
         for path in paths:
             require(any(path == w or path.startswith(w + "/") for w in job["write"]), f"{path} outside assigned scope {job['write']}")
-    require(snapshot(root, reviewed) == tree, f"Reviewed {reviewed}, delivering tree {tree}. Review the difference")
+    if reviewed is not None:
+        require(snapshot(root, reviewed) == tree, f"Reviewed {reviewed}, delivering tree {tree}. Review the difference")
     if result:
         run = read(result)
         required = checks(job["checks"] or run["steps"])
         require(required, "Empty run")
         observed = recorded(result.parent, run, required)
         require(observed.tree == tree, f"Run {observed.tree}, delivering {tree}")
-        for name in required:
-            code = observed.steps[name]
-            require(code == 0, f"{name}: exit {code}")
+        if against is not None:
+            before = recorded(against, read(against / "result.json"), required)
+            status = compare_runs(before, observed, required)
+            require(status == 0, f"Regression or incomplete baseline comparison against {against} (exit {status})")
+        else:
+            for name in required:
+                code = observed.steps[name]
+                require(code == 0, f"{name}: exit {code}")
         print("Failed:", [name for name, code in run["steps"].items() if code], "Not run:", run["not run"])
     else:
+        require(against is None, "--against requires --result")
         require(not job["checks"], f"Supply --result for {job['checks']}")
         require(snapshot(root, tested) == tree, f"Tested {tested}, delivering tree {tree}. Repeat affected checks")
     print(f"{head} tree {tree} matches supplied evidence. Verify observations and omissions before acceptance.")
@@ -233,37 +195,36 @@ def close(job, reviewed, tested, result, includes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    start = sub.add_parser("prepare", help="check a plan and write role briefs beside it")
+    start = sub.add_parser("prepare", help="check a plan and record isolated lane leases")
     start.add_argument("plan", type=Path)
-    start.add_argument("--seed", type=int)
-    start.add_argument("--update", type=Path, help="previous .briefs directory for a scope change after work started")
+    start.add_argument("--update", type=Path, help="previous .lanes directory for a scope change after work started")
     start.add_argument("--check", action="store_true", help="preview only")
     finish = sub.add_parser("close", help="compare a handoff with the agreed scope and observations")
     finish.add_argument("lane", type=Path)
-    finish.add_argument("--reviewed", required=True, help="full commit or tree id")
+    finish.add_argument("--reviewed", help="optional full commit or tree id verified by an independent reviewer")
     finish.add_argument("--include", action="append", help="full approved checkpoint id, repeat for integration")
+    finish.add_argument("--against", type=Path, help="baseline check_all run folder for monotonic non-regression")
     evidence = finish.add_mutually_exclusive_group(required=True)
     evidence.add_argument("--tested", help="full commit or tree id for a manual run")
     evidence.add_argument("--result", type=Path, help="check_all result.json")
     args = parser.parse_args()
     try:
         if args.action == "close":
-            close(read(args.lane / "job.json"), args.reviewed, args.tested, args.result, args.include)
+            manifest = args.lane if args.lane.name == "job.json" else args.lane / "job.json"
+            close(read(manifest), args.reviewed, args.tested, args.result, args.against, args.include)
             return
-        plan = read(args.plan)
-        seed = args.seed if args.seed is not None else secrets.randbits(64)
-        jobs, time, seed = prepare(plan, seed, args.update)
-        output = dict(briefs(plan, jobs, time))
-        folder = args.plan.with_suffix(".briefs")
+        jobs, time = prepare(read(args.plan), args.update)
+        folder = args.plan.with_suffix(".lanes")
         if not args.check:
             folder.mkdir()
-            for path, text in output.items():
-                (folder / path).parent.mkdir(exist_ok=True)
-                (folder / path).write_text(text + "\n", encoding="utf-8", newline="\n")
-        print(f"抽签种子 {seed}", "预演" if args.check else folder, time)
+            for name, job in jobs.items():
+                lane = folder / name
+                lane.mkdir()
+                (lane / "job.json").write_text(json.dumps(job, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+        print("预演" if args.check else folder, time)
         for name, job in jobs.items():
-            action = "负责集成" if job["integration"] else "主写"
-            print(f"{name}　{job['writer']} {action}，{job['reviewer']} 复核，构建槽 {job['slot']}", *job["new"])
+            scope = "集成" if job["integration"] else "写入 " + "、".join(job["write"])
+            print(f"{name}　{scope}，构建槽 {job['slot']}", *job["new"])
     except (KeyError, TypeError, ValueError, OSError) as error:
         hint = "\ngrey/GREY-0007/README.md" if args.action == "close" else ""
         sys.exit(f"{args.action}: {error}{hint}")
