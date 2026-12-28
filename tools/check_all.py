@@ -49,14 +49,12 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests/compiler"))
 sys.path.insert(0, str(ROOT / "tests/exec"))
 from project_jobs import JOBS
 
 RUNS = ROOT / "build" / "check"
 EXE = ".exe" if os.name == "nt" else ""
-INPUTS = "tests/compiler/syntax-inputs"
-PROJECTS = ";".join(f"{INPUTS}/{name}" + (f"={original}" if original else "") for name, original in (
-    ("deck", "thirdparty/deck_builder_tutorial"), ("fps", "thirdparty/starter-kit-fps"), ("ring", "thirdparty/ring"), ("project", "")))
 LIBRARY = {"win32": "petrichor_admit*.dll", "darwin": "*petrichor_admit*.dylib"}.get(sys.platform, "libpetrichor_admit*.so")
 
 PY = [sys.executable]
@@ -90,7 +88,7 @@ STAGES = [
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
      *independent(["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]],
-                  ["project-load", [*PY, "tests/editor/run.py", "GODOT", "--build", "--without-dialogue"]]),
+                  ["project-load", [*PY, "tests/editor/run.py", "GODOT", "--build"]]),
      ["library", [*PY, "tests/library/run.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]],
      *independent(["compile", [*PY, "tests/compile/run.py"]], ["project-lean", [*PY, "tests/exec/project_build.py", "lean"]],
       ["project-godot", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT"]],
@@ -136,7 +134,7 @@ def tool(name):
     raise SystemExit(f"{name} is not on the path")
 
 
-def run(step, folder, godot):
+def run(step, folder, godot, projects=None):
     name, command = step
     cwd, env = ROOT, dict(os.environ)
     command = [godot if part == "GODOT" else part for part in command]
@@ -154,7 +152,7 @@ def run(step, folder, godot):
     elif command[0] == "compiler-tests":
         library = sorted((ROOT / "tests/exec/project/bin").glob(LIBRARY))
         env.update(PETRICHOR_SYNTAX_BYTES="build/syntax-bytes", PETRICHOR_LEAN_LIBRARY=str(library[0]) if library else "missing", PETRICHOR_FRONT_SAMPLES="build/front-samples",
-                   PETRICHOR_FRONT_FACTS="build/front-facts", PETRICHOR_FRONT_PROJECTS=PROJECTS)
+                   PETRICHOR_FRONT_FACTS="build/front-facts", PETRICHOR_FRONT_PROJECTS=projects)
         command = [str(ROOT / "tests/compiler/bin" / ("compiler_tests" + EXE)), *command[1:]]
     elif name in CASES:
         command += ["--full", "--write", str(folder / f"{name}.states")]
@@ -169,7 +167,7 @@ def run(step, folder, godot):
     return name, code
 
 
-def compiler_checks(steps, folder, godot, jobs):
+def compiler_checks(steps, folder, godot, jobs, inputs):
     # Each capture has one writer. Start its Lean reader as soon as that process exits.
     groups = {
         "front-check": "*test_facts.cpp",
@@ -193,7 +191,7 @@ def compiler_checks(steps, folder, godot, jobs):
 
     def part(name):
         producer = ["compiler-" + name, ["compiler-tests", *filters[name]]]
-        result = run(producer, folder, godot)
+        result = run(producer, folder, godot, inputs)
         readers = [run(step, folder, godot) for step in steps if step[0] == name]
         return result, readers
 
@@ -210,13 +208,21 @@ def compiler_checks(steps, folder, godot, jobs):
 
 
 def chain(item, folder, godot, alone):
+    inputs = None
     if item[0][0] == "compiler-tests":
+        from real_projects import compiler_projects
+        try:
+            inputs = compiler_projects()
+        except (OSError, ValueError) as problem:
+            (folder / "compiler-tests.log").write_text(f"{problem}\n", encoding="utf-8")
+            print(f"compiler-tests: {problem}", flush=True)
+            return [("compiler-tests", -1)]
         (ROOT / "build/syntax-bytes").unlink(missing_ok=True)
         shutil.rmtree(ROOT / "build/front-facts")
         jobs = min(os.cpu_count() or 1, 16) if alone and "PETRICHOR_TEST_JOBS" not in os.environ else JOBS
         if jobs > 1:
-            return compiler_checks(item[1:], folder, godot, jobs)
-    return [run(step, folder, godot) for step in item]
+            return compiler_checks(item[1:], folder, godot, jobs, inputs)
+    return [run(step, folder, godot, inputs) for step in item]
 
 
 def observations(folder, name, note):

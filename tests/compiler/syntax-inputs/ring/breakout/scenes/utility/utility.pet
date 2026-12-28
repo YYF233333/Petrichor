@@ -49,10 +49,3 @@ async func end_hint(node: CanvasItem, last_time: float):
 	var flicker_tween = flicker_transparent(node, -1) as Tween
 	await get_tree().create_timer(last_time).timeout
 	flicker_tween.kill()
-
-
-async func dialogue(str: String):
-	#TODO: 替换为RING Dialogue
-	var res = DialogueManager.create_resource_from_text(str)
-	await DialogueManager.get_next_dialogue_line(res as DialogueResource)
-	DialogueManager.show_dialogue_balloon(res as DialogueResource)

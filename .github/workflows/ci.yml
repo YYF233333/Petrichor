@@ -61,9 +61,9 @@ jobs:
         run: |
           scons compiler_tests case_reports lean_library
           (cd lean && lake exe front-test ../build/front-samples)
-          inputs=tests/compiler/syntax-inputs
+          inputs=$(python tests/compiler/real_projects.py)
           PETRICHOR_SYNTAX_BYTES=build/syntax-bytes PETRICHOR_FRONT_SAMPLES=build/front-samples \
-            PETRICHOR_FRONT_FACTS=build/front-facts PETRICHOR_FRONT_PROJECTS="$inputs/deck=thirdparty/deck_builder_tutorial;$inputs/fps=thirdparty/starter-kit-fps;$inputs/ring=thirdparty/ring;$inputs/project" \
+            PETRICHOR_FRONT_FACTS=build/front-facts PETRICHOR_FRONT_PROJECTS="$inputs" \
             PETRICHOR_LEAN_LIBRARY=tests/exec/project/bin/libpetrichor_admit.linux.x86_64.so \
             tests/compiler/bin/compiler_tests
           (cd lean && lake exe syntax-check ../build/syntax-bytes && lake exe front-check ../build/front-facts)
@@ -138,7 +138,7 @@ jobs:
           key: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-${{ steps.toolchain.outputs.sources }}-${{ hashFiles('tools/test-bindings.json') }}
           restore-keys: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-
       - run: *start_cache
-      - run: scons library build/gen/exec/fixtures.gen.inc
+      - run: scons library case_reports build/gen/exec/fixtures.gen.inc
       - run: *trim_cache
       - run: ls -l tests/exec/project/bin
       - uses: actions/cache@v4
@@ -162,7 +162,7 @@ jobs:
         run: python tests/editor/run.py godot/${{ matrix.binary }}
       - name: Build and load real projects
         if: matrix.platform == 'linux'
-        run: python tests/editor/run.py godot/${{ matrix.binary }} --build --without-dialogue
+        run: python tests/editor/run.py godot/${{ matrix.binary }} --build
       - name: Report on real projects from the editor
         if: matrix.platform == 'linux'
         run: python tests/editor/run.py godot/${{ matrix.binary }} --reports
