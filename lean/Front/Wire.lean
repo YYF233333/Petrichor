@@ -25,10 +25,11 @@ artifact (src/exec/format_gen.py) but for texts:
     structure      its fields in order
     inductive      the position of the constructor, then its fields
 
-C++ writes the answers to facts and reads questions. The answers to items it
-keeps as they are, and reads one where the tools need it. The codecs here list
-the constructors and fields in their order, so a change of a type stops them
-from compiling.
+C++ writes the answers to facts and reads questions. The answer to an item has the
+bytes that its call gave, unchanged, or for an item of a cycle those that the call
+for the cycle gave in its place (`substitutes`). An answer that is missing has the
+size 0 (src/admit/front.h). The codecs here list the constructors and fields in
+their order, so a change of a type stops them from compiling.
 -/
 
 namespace Front.Wire
