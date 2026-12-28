@@ -174,6 +174,9 @@ author | ch4/written-out.pet | 4.1.1.1d 4.3.1.2b: the value that a key has had g
 author | ch4/written-out.pet | 4.1.1.1d: without anything that goes, too
 author | ch4/written-out.pet | 4.3.1.1b: what an item has needed on its way stays to the end of the statement
 author | ch4/written-out.pet | 4.1.1.1: values without a hold, in every kind of container
+author | ch4/written-out.pet | 4.3.1.1b: what stays to the end of the statement goes in turn with the items before it and behind it
+author | ch4/written-out.pet | 4.3.1.1b 4.3.1.4: and where nothing fails it goes with the statement, the last one first, and the items with their array
+author | ch4/written-out.pet | 4.3.1.1b: the same within an entry of a dictionary, whose key stands before it
 review | ch5/static.pet | 5.2.1a2: a class that uses a static variable of the class around it sets that one up
 review | ch5/static.pet | 5.2.1a2: and does so before it writes to it
 review | ch5/static.pet | 5.2.2.2 5.2.2.1d1: a variable read before its turn is an error, and the class stays failed: each later use is an error of its own

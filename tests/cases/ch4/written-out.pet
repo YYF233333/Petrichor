@@ -163,3 +163,72 @@ func listed(zero: int) -> Array[Numbered]:
 	print(typed)
 	var pairs: Array[Pair] = [Pair(name = "a", n = 1), Pair(name = "b", n = n), Pair(name = "c", n = n + 1)]
 	print(pairs[2].name, " ", pairs[2].n)
+
+
+#> 4.3.1.1b: what stays to the end of the statement goes in turn with the items before it and behind it
+#> call fails_behind_a_loan()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop h
+#>   drop g
+#>   drop f
+#>   drop e
+#>   drop d
+#>   drop c
+#>   drop of b
+#>   drop b
+#>   drop a
+@reflect func fails_behind_a_loan() -> void:
+	var xs := [Item.new("a"), named(Item.new("b")), Item.new("c"), Item.new("d"),
+			Item.new("e"), Item.new("f"), Item.new("g"), Item.new("h"), broken()]
+	print(len(xs))
+
+func named(x: Item) -> Item:
+	return Item.new("of " + x.name)
+
+
+#> 4.3.1.1b 4.3.1.4: and where nothing fails it goes with the statement, the last one first, and the items with their array
+#> call keeps_past_loans()
+#>   drop k
+#>   drop b
+#>   made 10
+#>   drop a
+#>   drop of b
+#>   drop c
+#>   drop d
+#>   drop e
+#>   drop f
+#>   drop g
+#>   drop h
+#>   drop i
+#>   drop of k
+@reflect func keeps_past_loans() -> void:
+	var xs := [Item.new("a"), named(Item.new("b")), Item.new("c"), Item.new("d"), Item.new("e"),
+			Item.new("f"), Item.new("g"), Item.new("h"), Item.new("i"), named(Item.new("k"))]
+	print("made ", len(xs))
+
+
+#> 4.3.1.1b: the same within an entry of a dictionary, whose key stands before it
+#> call entry_fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop 8
+#>   drop h
+#>   drop 7
+#>   drop g
+#>   drop 6
+#>   drop f
+#>   drop 5
+#>   drop e
+#>   drop 4
+#>   drop d
+#>   drop 3
+#>   drop c
+#>   drop of 2
+#>   drop 2
+#>   drop b
+#>   drop 1
+#>   drop a
+@reflect func entry_fails() -> void:
+	var d: Dictionary[Item, Item] = {Item.new("a"): Item.new("1"), Item.new("b"): named(Item.new("2")), Item.new("c"): Item.new("3"),
+			Item.new("d"): Item.new("4"), Item.new("e"): Item.new("5"), Item.new("f"): Item.new("6"), Item.new("g"): Item.new("7"),
+			Item.new("h"): Item.new("8"), broken(): Item.new("9")}
+	print(len(d))

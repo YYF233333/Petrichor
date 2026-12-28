@@ -425,7 +425,8 @@ by side would take code by the cube of their number.
 
 - Where nobody can tell when a part goes or gets into the container, it does so at once.
 - Of the others, every `abreast` wait in one tuple, and so do these again. A tuple lets its fields go in the same order
-  (§4.3.1 point 4). -/
+  (§4.3.1 point 4). What stays to the end of the statement waits there in turn with them, and has a tuple of its own once
+  all the parts are there. -/
 
 /-- `e` before a conversion to a type that hides what is in it. -/
 def bared : Exp → Exp
@@ -490,12 +491,31 @@ def Steps.around (s : Steps) (e : CoreE.Expr) : CoreE.Expr := if s.codes.isEmpty
 
 def abreast : Nat := 8
 
-/-- Values that wait for their container. -/
+/-- Values that wait for their container, and what was made on the way to them and stays to the end of the statement. -/
 structure Waiting where
-  /-- What has got a name for this, with the types. -/
-  fields : List (CoreK.TyId × EVar)
-  /-- Puts them into the container, where the fields have these names. -/
-  put    : CoreK.Atom → List EVar → M Steps
+  /-- What has got a name for this, in the order in which it was made. -/
+  held  : List (CoreK.TyId × EVar)
+  /-- The types of the values, as `split` gives them. -/
+  items : List CoreK.TyId
+  /-- The types of what stays. -/
+  kept  : List Ty
+  /-- The names of the values and of what stays, behind these steps, where `held` has the names that it is given. -/
+  split : List EVar → M (List EVar × List EVar × Steps)
+  /-- Puts the values into the container, where they have these names. -/
+  put   : CoreK.Atom → List EVar → M Steps
+
+/-- The values `named`, which wait, and what stays of the steps to them. -/
+def Waiting.of (named : List (CoreK.TyId × EVar)) (steps : Steps) (put : CoreK.Atom → List EVar → M Steps) : M (Waiting × Steps) := do
+  let order := steps.codes.flatMap (·.1)
+  let made {α : Type} (name : α → EVar) (xs : List α) : List α :=
+    xs.filter (fun x => !order.contains (name x)) ++ order.filterMap fun y => xs.find? (name · == y)
+  let loans := made (·.1) steps.temps
+  let held := made (·.2) (named ++ (← loans.mapM fun (x, t) => return (← coreType t, x)))
+  let split now :=
+    let names := (held.map (·.2)).zip now
+    let find x := (names.lookup x).getD x
+    return (named.map (find ·.2), loans.map (find ·.1), {})
+  return ({ held, items := named.map (·.1), kept := loans.map (·.2), split, put }, { codes := steps.codes })
 
 section
 variable (ctx : EVar) {part : List Ty} {t : Ty} (f : Check.Filling part t)
@@ -505,61 +525,119 @@ def putPart (box : CoreK.Atom) (vs : List Val) : M Steps := do
   let steps ← (← form ctx f.put (Val.named box :: vs).toArray).aside f.last
   return { codes := [([], enclosed (steps (.values [])))] }
 
-/-- The values of one part, by names. -/
-def values (es : List (Exp × M Val)) : M (List (Ty × Val) × Steps) := do
-  let (vs, steps) ← handedOver (← es.mapM fun (e, v) => do apart e.type (← v))
-  return ((es.map (·.1.type)).zip vs, steps)
+/-- Puts the values of one part into `box` as soon as they are there. -/
+def putting (box : CoreK.Atom) (es : List (Exp × M Val)) : M (Waiting × Steps) := do
+  let act : M (Unit × Steps) := do
+    let (vs, steps) ← handedOver (← es.mapM fun (e, v) => do apart e.type (← v))
+    return ((), steps ++ (← putPart ctx f box vs))
+  let (_, steps) ← closing act fun _ steps =>
+    return ((), if steps.codes.isEmpty then {} else { codes := [([], steps.around (.values []))] })
+  Waiting.of [] steps fun _ _ => return {}
 
+/-- `v`, a `t`, by a name. If something stays that was made on the way to it, nothing else has this name, as that moves. -/
+def settled (t : Ty) (v : Val) : M Val := do
+  if v.steps.temps.isEmpty || v.code matches .atom (.lit _) then
+    let (a, steps) ← v.name
+    return { v with steps, code := .atom a }
+  let x ← fresh "t"
+  return { steps := v.steps ++ { codes := [([x], looked (← owned t { v with steps := {} }))] }, code := .atom (.var x) }
+
+/-- The values of one part, by names. -/
 def waiting (es : List (Exp × M Val)) : M (Waiting × Steps) := do
-  let (vs, steps) ← values es
-  let fields ← vs.filterMapM fun
+  let vs ← es.mapM fun (e, v) => do settled e.type (← apart e.type (← v))
+  let named ← ((es.map (·.1.type)).zip vs).filterMapM fun
     | (t, { code := .atom (.var x), lent := false, .. }) => return some (← coreType t, x)
     | _ => return none
-  let put box ys := putPart ctx f box ((vs.foldl (init := (#[], ys)) fun (all, ys) (_, v) =>
+  let vs' := vs.map fun v => { v with steps := {} }
+  Waiting.of named (.all (vs.map (·.steps))) fun box ys => putPart ctx f box ((vs'.foldl (init := (#[], ys)) fun (all, ys) v =>
     match v, ys with
     | { code := .atom (.var _), lent := false, .. }, y :: ys => (all.push { v with code := .atom (.var y) }, ys)
     | _, _ => (all.push v, ys)).1.toList)
-  return ({ fields, put }, steps)
 
-def putAll (ws : List Waiting) (box : CoreK.Atom) (names : List EVar) : M Steps := do
-  let mut steps := #[]
+/-- `act` for each of `ws`, on its part of `names`, of which it has so many as `count` says. -/
+def eachOf {α : Type} (ws : List Waiting) (count : Waiting → Nat) (names : List EVar) (act : Waiting → List EVar → M α) : M (List α) := do
+  let mut all := #[]
   let mut left := names
   for w in ws do
-    steps := steps.push (← w.put box (left.take w.fields.length))
-    left := left.drop w.fields.length
-  return .all steps.toList
+    all := all.push (← act w (left.take (count w)))
+    left := left.drop (count w)
+  return all.toList
 
-/-- What `ws` give, as one value: a tuple if it is several. -/
+/-- The names of the values in `ws` and of what stays, where all that they hold has the names `now`. -/
+def splitAll (ws : List Waiting) (now : List EVar) : M (List EVar × List EVar × Steps) := do
+  let all ← eachOf ws (·.held.length) now fun w => w.split
+  return (all.flatMap (·.1), all.flatMap (·.2.1), .all (all.map (·.2.2)))
+
+def putAll (ws : List Waiting) (box : CoreK.Atom) (names : List EVar) : M Steps :=
+  return .all (← eachOf ws (·.items.length) names fun w => w.put box)
+
+/-- `xs` as one value: a tuple, if they are several. -/
+def asOne (xs : List (CoreK.TyId × EVar)) : M (CoreK.TyId × CoreE.Expr) := do
+  if let [(t, x)] := xs then return (t, .atom (.var x))
+  let all ← type (.tuple (xs.map (·.1)).toArray)
+  if (← get).sigma.owns all then letsGo all
+  return (all, .op (.make all "") (xs.map fun (_, x) => .atom (.var x)) .none)
+
+/-- What `act` gives of the `n` values that `asOne` has made `x` of. -/
+def opened (x : EVar) (n : Nat) (act : List EVar → M (List EVar × Steps)) : M CoreE.Expr := do
+  let out (xs : List EVar) := CoreE.Expr.values (xs.map fun x => .atom (.var x))
+  let inner : M ((List EVar × List EVar) × Steps) := do
+    let ys ← if n = 1 then pure [x] else (List.range n).mapM fun _ => fresh "part"
+    let (xs, steps) ← act ys
+    return ((ys, xs), steps)
+  return (← closing inner fun (ys, xs) steps =>
+    return (if n = 1 then steps.around (out xs) else .case (.atom (.var x)) [("fields", ys, steps (out xs))], {})).1
+
+/-- `ws` as one. -/
 def bundled (ws : List (M (Waiting × Steps))) : M (Waiting × Steps) :=
   let act : M (List Waiting × Steps) := do
     let ws ← ws.mapM id
     return (ws.map (·.1), .all (ws.map (·.2)))
   closing act fun ws steps => do
-    let fields := ws.flatMap (·.fields)
-    let rest : Waiting := { fields, put := putAll ws }
-    match fields with
-    | [] => return (rest, if steps.codes.isEmpty then {} else { codes := [([], steps.around (.values []))] })
-    | [(t, y)] =>
-      if steps.codes.isEmpty then return (rest, {})
-      let x ← fresh "part"
-      return ({ rest with fields := [(t, x)] }, { codes := [([x], steps.around (.atom (.var y)))] })
-    | _ =>
-      let all ← type (.tuple (fields.map (·.1)).toArray)
-      if (← get).sigma.owns all then letsGo all
-      let x ← fresh "parts"
-      let make := CoreE.Expr.op (.make all "") (fields.map fun (_, y) => .atom (.var y)) .none
-      let put box (names : List EVar) := do
-        let act : M (List EVar × Steps) := do
-          let ys ← fields.mapM fun _ => fresh "part"
-          return (ys, ← putAll ws box ys)
-        let on := CoreE.Expr.atom (.var (names.headD x))
-        return (← closing act fun ys steps => return ((), { codes := [([], .case on [("fields", ys, steps (.values []))])] })).2
-      return ({ fields := [(all, x)], put }, { codes := [([x], steps.around make)] })
+    let held := ws.flatMap (·.held)
+    let items := ws.flatMap (·.items)
+    let kept := ws.flatMap (·.kept)
+    if held.isEmpty then
+      let steps := if steps.codes.all (·.1.isEmpty) then steps else { codes := [([], steps.around (.values []))] }
+      return ({ held, items, kept, split := fun _ => return ([], [], {}), put := putAll ws }, steps)
+    let (all, make) ← asOne held
+    let x ← fresh "parts"
+    let steps : Steps := { codes := [([x], steps.around make)] }
+    let first (xs : List EVar) := xs.headD x
+    let stays := match kept with | [t] => t | ts => .record [] ts
+    if items.isEmpty then
+      return ({ held := [(all, x)], items, kept := [stays], split := fun now => return ([], now, {}), put := putAll ws }, steps)
+    if kept.isEmpty then
+      let put box now := do
+        return { codes := [([], ← opened (first now) held.length fun ys => do
+          let (xs, _, steps) ← splitAll ws ys
+          return ([], steps ++ (← putAll ws box xs)))] }
+      return ({ held := [(all, x)], items := [all], kept, split := fun now => return (now, [], {}), put }, steps)
+    let one ← if let [t] := items then pure t else type (.tuple items.toArray)
+    let split now := do
+      let e ← opened (first now) held.length fun ys => do
+        let (xs, ks, steps) ← splitAll ws ys
+        let (_, xs) ← asOne (items.zip xs)
+        let (_, ks) ← asOne ((← kept.mapM coreType).zip ks)
+        let (a, b) := (← fresh "part", ← fresh "kept")
+        return ([a, b], steps ++ { codes := [([a], xs), ([b], ks)] })
+      let (a, b) := (← fresh "part", ← fresh "kept")
+      return ([a], [b], { codes := [([a, b], e)] })
+    let put box now := do
+      return { codes := [([], ← opened (first now) items.length fun xs => return ([], ← putAll ws box xs))] }
+    return ({ held := [(all, x)], items := [one], kept := [stays], split, put }, steps)
 
 /-- No more than `abreast` of them. -/
 def gathered : (fuel : Nat) → List (M (Waiting × Steps)) → List (M (Waiting × Steps))
   | 0, ws => ws
   | fuel + 1, ws => if ws.length ≤ abreast then ws else gathered fuel ((groups abreast ws).map bundled)
+
+/-- The steps of `ws`, and behind them the names of the values, with what stays to the end of the statement. -/
+def assembled (ws : List (M (Waiting × Steps))) : M (List Waiting × List EVar × Steps) := do
+  let made ← (gathered ws.length ws).mapM id
+  let ws := made.map (·.1)
+  let (xs, ks, steps) ← splitAll ws (ws.flatMap (·.held.map (·.2)))
+  return (ws, xs, .all (made.map (·.2)) ++ steps ++ { temps := ks.zip (ws.flatMap (·.kept)) })
 
 /-- The container with the values `es`. -/
 def container (es : List (Exp × M Val)) : M Val := do
@@ -571,17 +649,12 @@ def container (es : List (Exp × M Val)) : M Val := do
     return (← form ctx f.done #[{ code := .atom box }]).behind steps
   if ← parts.allM (plain <| ·.map (·.1)) then
     let (box, made) ← new
-    let steps ← parts.mapM fun p => do
-      let act : M (Unit × Steps) := do
-        let (vs, steps) ← values p
-        return ((), steps ++ (← putPart ctx f box (vs.map (·.2))))
-      return (← closing act fun _ steps => return ((), { codes := [([], steps.around (.values []))] })).2
-    done box (made ++ .all steps)
+    let (_, _, steps) ← assembled (parts.map (putting ctx f box))
+    done box (made ++ steps)
   else
-    let ws ← (gathered parts.length (parts.map (waiting ctx f))).mapM id
+    let (ws, xs, steps) ← assembled (parts.map (waiting ctx f))
     let (box, made) ← new
-    let puts ← ws.mapM fun (w, _) => w.put box (w.fields.map (·.2))
-    done box (.all (ws.map (·.2)) ++ made ++ .all puts)
+    done box (steps ++ made ++ (← putAll ws box xs))
 
 end
 
