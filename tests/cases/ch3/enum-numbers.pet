@@ -354,7 +354,7 @@ enum Kind { LOW = SOME.unwrap(), HIGH = FAILED_WITH.err().unwrap() }
 #> 3.6.3.2 2.1.4.1a: but not out of a function of the project
 enum Kind { LOW = four() }  #! not_const at `four()`
 
-func four() -> int:
+static func four() -> int:
 	return 4
 
 

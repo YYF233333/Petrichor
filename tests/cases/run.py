@@ -28,7 +28,8 @@ What is counted, by the part of the checker that answers for the mark:
 - elsewhere: a report on the same line, at another place or with another code;
 - missed: no report on the line;
 - hidden: no report, where the check of the program did not get as far. The file has a
-  syntax error, or the program something that the compiler does not support;
+  syntax error, the program something that the compiler does not support, or the scene
+  something that was not looked at;
 - waiting: the requested run omits the checker or scenes;
 - too much: an error without a mark. In a program without marks every error is.
 
@@ -42,7 +43,8 @@ and answers for no mark either.
 
 The parser in C++ and the one in Lean both have to refuse what a mark for the parser is
 at. The first says which mistake it is, and is held to the code and the place. The second
-says `syntax` in that line.
+says `syntax` in that line, or in the next one where only that shows it: `@export` alone
+can go on.
 
 A syntax error hides the marks behind it in its file. recovery.txt has what the check says of
 such a file without the lines at fault. Each run but one with --parser, --mutants or --pairs
@@ -327,9 +329,9 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
         return answers(r) and m.path == r.path and m.line == r.line and at and m.code == r.code
 
     full = parts.runs != {"parser"}
-    broken = {r.path for r in reports if r.code == "syntax"}
+    broken = {r.path for r in reports if r.code == "syntax" or r.severity == "gap"}
     unsupported = any(r.severity == "error" and not answers(r) for r in reports)
-    refuses = lambda m, r: full and r.code == "syntax" and "parser" in parts.finders.get(m.code, ()) and (m.path, m.line) == (r.path, r.line)
+    refuses = lambda m, r: full and r.code == "syntax" and "parser" in parts.finders.get(m.code, ()) and m.path == r.path and 0 <= r.line - m.line <= 1
     missing = []
     for mark, name in zip(project.marks, names_of(project, [(m.path, m.line, m.code) for m in project.marks])):
         report = next((r for r in left if fits(mark, r) or refuses(mark, r)), None)

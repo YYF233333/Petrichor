@@ -44,7 +44,7 @@ async func waits_on(xs: Array) -> void: return await waits(xs)
 #>   [3]
 #>   [1]
 @reflect func others() -> void:
-	run()
+	run().detach()
 
 async func run() -> void:
 	var a: Array = []

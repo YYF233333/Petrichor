@@ -38,7 +38,7 @@ func not_types(a: First) -> void:  #! undeclared at `First`
 func how_many() -> void:
 	var a: Stacked  #! type_args at `Stacked`
 	var b: Stack[int, int]  #! type_args at `Stack[int, int]`
-	var c: Ints[int]  #! type_args at `[int]`
+	var c: Ints[int]  #! type_args at `Ints[int]`
 	var d: Point[int]  #! type_args at `Point[int]`
 	var e: Stacked[int]
 

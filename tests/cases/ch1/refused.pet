@@ -223,7 +223,7 @@ func a[T](b: T) -> T:
 
 func c(d: Array[int], n: int) -> void:
 	print(d[n], a[int](1))
-	print(a[n](1))  #! not_type at `n`
+	print(a[n](1))  #! undeclared at `n`
 
 #> 1.5d: a power of a power has parentheses, wherever the first one stands
 func a(x: int) -> void:

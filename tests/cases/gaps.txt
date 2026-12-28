@@ -2,7 +2,7 @@
 # For steps.py that is the number of cases that do not run for it. Both take --accept to write their part.
 
 ## cases
-  166 marks behind one of these or a syntax error
+  167 marks behind one of these or a syntax error
    69 The compiler does not support this yet (tasks: not written yet).
    26 The compiler does not support parameters that take any number of values yet.
    20 The compiler does not support @export yet.
@@ -57,8 +57,9 @@
   113 The compiler does not support this yet (tasks: not written yet).
    70 The compiler does not support this yet (functions: not written yet).
    66 The compiler does not support this yet (a user-defined iterator).
-   50 a dictionary with keys or values of this type is not supported yet
+   63 a dictionary with keys or values of this type is not supported yet
    38 The compiler does not support this yet (classes: not written yet).
+   33 passing a value of this type to the host or taking one from it is not supported yet
    25 The compiler does not support this yet (calls: not written yet).
    25 the operation array.any is not supported yet
    24 The compiler does not support this yet (a type or a function as a value).
@@ -69,6 +70,7 @@
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
    10 The compiler does not support this yet (what `is` shows here of the class of a variable).
     9 The compiler does not support parameters that take any number of values yet.
+    7 The compiler does not support this yet (a static function value overridden in a subclass).
     6 The compiler does not support this yet (`is_instance_of`).
     4 a value that contains itself by value is not supported yet
     3 the run time does not have value.decode yet

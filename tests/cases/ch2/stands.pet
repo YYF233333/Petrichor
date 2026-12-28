@@ -74,7 +74,7 @@ class Loose extends Store:
 #> call waited()
 #>   5
 @reflect func waited() -> void:
-	waits()
+	waits().detach()
 
 async func waits() -> void:
 	var s: Store = Loose.new()

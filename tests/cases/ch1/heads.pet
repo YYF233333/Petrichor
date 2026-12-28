@@ -140,7 +140,7 @@ class Empty: pass
 class Counted: func count() -> int: return 1
 struct Pair: var second: int = 2
 interface Third: func third() -> int
-class Named implements Third: func third() -> int: return 3;
+class Named implements Third: pub func third() -> int: return 3;
 
 @reflect func shown() -> void:
 	var it: Third = Named.new()
