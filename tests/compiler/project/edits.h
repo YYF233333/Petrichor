@@ -46,7 +46,4 @@ private:
 	int copies_ = 0;
 };
 
-// A report with its places, on one line.
-std::string shown(const compiler::base::Diagnostic &p_report, const compiler::base::ProjectTables &p_tables);
-
 } // namespace petrichor::tests

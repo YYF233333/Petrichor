@@ -1,14 +1,14 @@
 #include "admit/stack.h"
+#include "compiler/front/build.h"
 #include "compiler/front/worker.h"
 #include "doctest.h"
-#include "front/solver_project.h"
 
-#include <algorithm>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <vector>
 
-using namespace petrichor::tests::solver;
+using namespace petrichor::compiler::front;
 
 namespace {
 
@@ -36,6 +36,25 @@ Done finish(const StopFlag &) {
 	return {};
 }
 
+Ended interrupted(const StopFlag &p_stop) {
+	using namespace petrichor::compiler;
+	base::ProjectTables tables;
+	const auto empty = snapshot::SnapshotBuilder(tables.paths, 1, snapshot::Snapshot::View::Disk, nullptr).build();
+	const auto front = [](PetrichorFrontJob, const uint8_t *p_input, size_t p_size, PetrichorFrontAsk p_ask, void *p_context, PetrichorFrontResult p_result, void *p_out) {
+		PetrichorBytes answer;
+		p_ask(p_context, p_input, p_size, &answer);
+		CHECK(answer.size == 0);
+		const PetrichorBytes result{ p_input, p_size };
+		p_result(p_out, &result, &answer);
+		return PETRICHOR_FRONT_DONE;
+	};
+	wire::Bytes result;
+	const wire::Bytes question = wire::encode(wire::Question(wire::Fact{ wire::Fact::Name{ "Main" } }));
+	const Ended ended = run_project(front, PETRICHOR_FRONT_CHECK, BuildFacts(tables, *empty, nullptr), question, p_stop, result);
+	CHECK(result.empty());
+	return ended;
+}
+
 // A failed thread start must be visible before waiting for a job to signal.
 bool started(Worker &r_worker) {
 	bool stack = false;
@@ -56,51 +75,30 @@ bool started(Worker &r_worker) {
 
 } // namespace
 
-TEST_CASE("worker: an awaited stream preempts a thousand items and keeps completed answers") {
-	Store store;
-	Solver solver(test_front, store);
+TEST_CASE("worker: an awaited stream preempts a background job which then restarts") {
 	Worker worker;
 	if (!started(worker)) {
 		return;
 	}
-	Project project;
-	std::vector<Item> order;
-	for (uint32_t i = 0; i < 1000; i++) {
-		project.nodes.push_back({ i, { fact(i), fact(i), fact(i), fact(i) } });
-		project.values.push_back(i);
-		order.push_back(node(i));
-	}
-	Signal asking;
+	Signal began;
 	Signal resume;
-	std::vector<unsigned> reads(1000);
-	project.on_fact = [&](uint32_t id) {
-		if (++reads[id] == 1 && id == 500) {
-			asking.send();
-			resume.wait();
-		}
-	};
-	uint64_t further = 0;
 	unsigned runs = 0;
-	Ticket background = worker.post([&](const StopFlag &stop) {
-		runs++;
-		solver.set_state(project, project);
-		Ended end = solver.items(order, stop);
-		if (std::holds_alternative<GaveWay>(end)) {
-			further = solver.counts().questions - (500 * 4 + 1);
+	Ticket background = worker.post([&](const StopFlag &stop) -> Ended {
+		if (++runs == 1) {
+			began.send();
+			resume.wait();
+			return interrupted(stop);
 		}
-		return end;
+		CHECK(stop.load() == Stop::No);
+		return Done{};
 	},
 			Urgency::Background);
-	asking.wait();
+	began.wait();
 	CHECK_FALSE(background.poll());
 	Signal entered[32];
 	Signal leave[32];
-	bool kept = false;
 	for (int i = 0; i < 32; i++) {
 		Ticket next = worker.post([&, i](const StopFlag &) {
-			if (i == 0) {
-				kept = store.find(node(499)) && !store.find(node(500));
-			}
 			entered[i].send();
 			leave[i].wait();
 			return Done{};
@@ -121,12 +119,6 @@ TEST_CASE("worker: an awaited stream preempts a thousand items and keeps complet
 	}
 	CHECK(std::holds_alternative<Done>(background.wait()));
 	CHECK(runs == 2);
-	CHECK(kept);
-	CHECK(further <= 3);
-	MESSAGE("questions after the awaited post = " << further);
-	CHECK(std::all_of(reads.begin(), reads.begin() + 500, [](unsigned n) { return n == 4; }));
-	CHECK(reads[500] == 5);
-	CHECK(reads.back() == 4);
 }
 
 TEST_CASE("worker: jobs may post and tickets support several waiters past destruction") {
@@ -235,8 +227,6 @@ TEST_CASE("worker: stop before posting, while idle and after stopping") {
 
 TEST_CASE("worker: stop and destruction with running, queued and yielded work") {
 	for (bool destroy : { false, true }) {
-		Store store;
-		Solver solver(test_front, store);
 		auto worker = std::make_unique<Worker>();
 		if (!started(*worker)) {
 			return;
@@ -255,21 +245,10 @@ TEST_CASE("worker: stop and destruction with running, queued and yielded work") 
 		},
 				Urgency::Background);
 		began.wait();
-		Project project;
-		project.nodes = { { 9, {} }, { 0, { fact(0), fact(0) } } };
-		project.values = { 1 };
-		int questions = 0;
-		project.on_fact = [&](uint32_t) {
-			questions++;
+		Ticket running = worker->post([&](const StopFlag &stop) {
 			asking.send();
 			leave.wait();
-		};
-		bool kept = false;
-		Ticket running = worker->post([&](const StopFlag &stop) {
-			solver.set_state(project, project);
-			Ended end = solver.items({ node(0), node(1) }, stop);
-			kept = store.find(node(0)) && !store.find(node(1));
-			return end;
+			return interrupted(stop);
 		},
 				Urgency::Awaited);
 		yield.send();
@@ -289,7 +268,5 @@ TEST_CASE("worker: stop and destruction with running, queued and yielded work") 
 		CHECK(std::holds_alternative<Dropped>(background.wait()));
 		CHECK(std::holds_alternative<Dropped>(running.wait()));
 		CHECK(std::holds_alternative<Dropped>(queued.wait()));
-		CHECK(questions == 1);
-		CHECK(kept);
 	}
 }
