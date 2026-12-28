@@ -99,9 +99,13 @@ public:
 	}
 
 	ClassOf class_of() const override {
-		return [](const BindingRef &p_reference) -> const Class * {
+		return [](const BindingRef &p_reference) -> std::shared_ptr<const Class> {
 			const auto found = current->objects.find(p_reference.binding);
-			return found == current->objects.end() ? nullptr : found->second.cls;
+			if (found == current->objects.end()) {
+				return nullptr;
+			}
+			const Class *cls = found->second.cls;
+			return { cls->image->hold(), cls };
 		};
 	}
 

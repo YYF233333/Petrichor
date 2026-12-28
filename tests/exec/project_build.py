@@ -633,6 +633,38 @@ func _ready():
             **folder("closing_item"),
             "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
         }, ["watch.pet"], ["res://room.tscn"] * 2, engine=True),
+        # Taking a static method of a struct loads the file that has its code, though nothing there
+        # is called by its name (§3.3, §6.6.3). A direct call does the same.
+        **{f"struct_method_{way}": Program({
+            **folder("struct_method"),
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, [f"{way}.pet"], ["res://room.tscn"], engine=True) for way in ("value", "direct")},
+        # A preloaded resource holds an object that preloads it, in another file's code or its own.
+        # As the game ends, the object's PREDELETE still reads it, and nothing is left over (§6.6.3).
+        **{f"closing_{way}": Program(folder("closing_circle"), [f"{way}.pet"], ["bye", "res://registry.tres"], engine=True)
+           for way in ("indirect", "direct")},
+        # The engine keeps another enemy longer than any script. Its PREDELETE then asks for a
+        # resource that has gone, which is an error and no crash (§6.1.1).
+        "closing_kept": Program(folder("closing_circle"), ["indirect.pet", "kept.gd"], ["bye", "res://registry.tres", "bye"],
+            (("ObjectFreed", "depot.pet", 5),), engine=True),
+        # Two resources can each ask Depot for the other, so neither can wait for it. The room has no
+        # code, and stays for both. One that asks for itself as it goes gets an error (§6.6.3, §6.1.1).
+        **{f"closing_{way}": Program({
+            **folder("closing_pair"),
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, [f"{way}.pet"], prints, faults, engine=True) for way, prints, faults in (
+            ("both", ["res://room.tscn"] * 2, ()), ("alone", ["bye"], (("ObjectFreed", "depot.pet", 5),)))},
+        # A task of a standalone .petk sleeps while only its node has the script. The body reads the
+        # preloaded scene as it wakes, and so does the object in its frame as that goes, also after
+        # the task is cancelled or the node freed. Then nobody holds the scene (§5.3.2, §6.6.3).
+        "waiting_artifact": Program({
+            **folder("waiting_artifact"),
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, ["watch.gd"], [
+            "asleep true", "woke res://room.tscn", "drop res://room.tscn", "resume false",
+            "asleep true", "drop res://room.tscn", "cancel false",
+            "asleep true", "free true", "drop res://room.tscn",
+        ], engine=True),
         # The tag says itself what its text is, and writes to the item behind it meanwhile. The array
         # is shown as it was when that began (§4.1.2, §6.4.2).
         "tag_text": Program({"tag_text.pet": (HERE / "tag_text.pet").read_text(encoding="utf-8")},

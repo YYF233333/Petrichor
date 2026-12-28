@@ -154,13 +154,19 @@ Thread &this_thread() {
 	return thread;
 }
 
-EntryRef dispatched(const Image &p_image, const std::string *p_slot, const BindingRef &p_receiver) {
-	const Class *cls = p_image.class_of ? p_image.class_of(p_receiver) : nullptr;
+EntryRef dispatched(const Image &p_image, const std::string *p_slot, const BindingRef &p_receiver, std::shared_ptr<const Group> &r_held) {
+	const std::shared_ptr<const Class> cls = p_image.class_of ? p_image.class_of(p_receiver) : nullptr;
 	if (!cls) {
 		return {};
 	}
 	const auto found = cls->dispatch.find(p_slot);
-	return found == cls->dispatch.end() ? EntryRef() : found->second;
+	if (found == cls->dispatch.end()) {
+		return {};
+	}
+	if (const Image &of = *found->second.image; of.group != p_image.group) {
+		r_held = of.held_by.lock();
+	}
+	return found->second;
 }
 
 Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uint32_t *&r_park) {
@@ -170,6 +176,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 	const uint32_t *code = f->image->code.data();
 	const uint32_t *pc = p_pc;
 	Outcome out;
+	std::shared_ptr<const Group> held; // Of what a call enters, until its frame has it.
 
 #ifdef PETRICHOR_EXEC_GOTO
 	static const void *const labels[] = {
@@ -356,7 +363,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			to = f->image->externs[pc[1]];
 		} else if (pc[0] == OP_CALLD) {
 			const Slot *receiver = fp + pc[9];
-			to = dispatched(*f->image, f->image->slots[pc[1]], { receiver[0], receiver[1] });
+			to = dispatched(*f->image, f->image->slots[pc[1]], { receiver[0], receiver[1] }, held);
 		} else {
 			const Function &fn = function_of(fp[pc[1]]);
 			to = fn.target;
@@ -364,6 +371,26 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			from = fn.bound.data();
 			as = &f->image->record(pc[7 + 2 * given]);
 			own = fn.site->optional;
+			if (to && to.image->group != f->image->group) {
+				held = to.image->held_by.lock();
+			}
+		}
+		if (!to && pc[0] == OP_CALLD && pc[3] && f->image->binding_ended) {
+			const Slot ended = located(t, f->image->binding_ended, *f->image, pc[5]);
+			for (size_t i = given; i-- > 0;) {
+				const k::TyId id = pc[7 + 2 * given + i];
+				if (id == NO_TYPE) {
+					continue;
+				}
+				const TypeRecord &type = f->image->record(id);
+				if (type.drop) {
+					type.drop(type, fp + pc[7 + 2 * i]);
+				}
+			}
+			const uint32_t *arm = pc + pc[3];
+			fp[arm[2]] = ended;
+			pc = code + arm[0];
+			NEXT();
 		}
 		if (!to) {
 			leave_all(t, f, p_base);
@@ -372,9 +399,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		}
 		const EntryInfo &callee = to.info();
 		Frame *g = enter(t, f, pc, *to.image, to.entry);
-		if (pc[0] != OP_CALLX && to.image->group != f->image->group) {
-			g->held = to.image->held_by.lock();
-		}
+		g->held = std::move(held);
 		Slot *gp = g->slots();
 		for (size_t i = 0; i < bound; i++) {
 			copy_in(gp + callee.param_slots[1 + i], from, callee.param_widths[1 + i]);

@@ -176,6 +176,7 @@ public:
 	bool bind_prim(const exec::Image &p_image, uint32_t p_prim, const Types &p_types, exec::PrimFn &r_fn, std::string &r_error) override;
 	exec::TypeRecords &records() override;
 	exec::ClassOf class_of() const override;
+	exec::Slot binding_ended() const override { return fault("BindingTerminated"); }
 
 	// What `call` accepts for an entry of a class for the host (exec::Class::host, attach and
 	// ready), whose form the loader has checked. Without `p_on_object` it is one that takes no

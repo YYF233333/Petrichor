@@ -230,6 +230,10 @@ struct PetInstance {
 	// The members that must have a value and have none.
 	std::vector<const exec::Member *> lacking() const;
 
+	// Both queue what the instance holds for drain_members, and are false where that is nothing.
+	bool retire(std::unique_ptr<exec::Slot[]> p_left);
+	bool empty();
+
 	// The association ends at unbind. A lookup already in progress keeps the
 	// instance storage through the access, without holding the host object.
 	static std::shared_ptr<PetInstance> of(uint64_t p_object);

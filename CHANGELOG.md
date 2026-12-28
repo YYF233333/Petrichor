@@ -15,6 +15,8 @@ Writing entries:
 
 ### Breaking changes
 
+- Runtime requires rebuilding older 0.6 `.petk` files and export packs for the new `preload()` error handling ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
+- Runtime can report `SlotEmpty` if a resource in a preload cycle reads one of its cleared object or container fields during `NOTIFICATION_PREDELETE` at shutdown ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
 - Runtime keeps preloads alive while a closure can use them, including through a task it starts, so clear a callback stored on a resource if it can preload that same resource ([e01909f2](https://github.com/YYF233333/Petrichor/commit/e01909f2), [f81fd592](https://github.com/YYF233333/Petrichor/commit/f81fd592)).
 - Runtime requires rebuilding older 0.6 bytecode files (`.petk`) and export packs to include reflected signals and verify tasks and callbacks with optional parameters ([584391e6](https://github.com/YYF233333/Petrichor/commit/584391e6), [ebcb6ccd](https://github.com/YYF233333/Petrichor/commit/ebcb6ccd), [14e03c9a](https://github.com/YYF233333/Petrichor/commit/14e03c9a), [bb04d391](https://github.com/YYF233333/Petrichor/commit/bb04d391)).
 
@@ -105,6 +107,9 @@ Writing entries:
 
 ### Fixed
 
+- Runtime loads the resources used by a struct's static method when another file takes the method as a function value ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
+- Runtime keeps preloaded resources available to cleanup code while breaking reference cycles at shutdown and reports `ObjectFreed` or `HoldRefused` if a late `preload()` cannot return its resource ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
+- Runtime releases owned arguments when a method call loses its script binding and reports `BindingTerminated` to the caller ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
 - Editor: An editor that loaded Petrichor only after it started keeps the plugins that use Petrichor classes in the project's enabled plugins, where the next save of the project settings, such as the one a plugin that adds its autoload as it starts makes, wrote them into `project.godot` as disabled, so that they stayed disabled after a restart; enabling or disabling a plugin in that session still does ([6f23dee2](https://github.com/YYF233333/Petrichor/commit/6f23dee2)).
 - Editor: On Godot 4.8, Alt+Enter in a script of this language opens its quick fixes without also switching the editor's window to or from fullscreen, which the engine's own Alt+Enter did, as it still does elsewhere ([3cb3af65](https://github.com/YYF233333/Petrichor/commit/3cb3af65)).
 

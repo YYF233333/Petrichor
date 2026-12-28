@@ -47,7 +47,7 @@ public:
 	}
 
 	ClassOf class_of() const override {
-		return [](const BindingRef &) { return current->image->find_class("script.A"); };
+		return [](const BindingRef &) { return std::shared_ptr<const Class>(current->image->hold(), current->image->find_class("script.A")); };
 	}
 };
 

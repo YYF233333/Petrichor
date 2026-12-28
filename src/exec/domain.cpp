@@ -318,6 +318,7 @@ class Linker {
 			image.group = p_group.get();
 			image.held_by = p_group;
 			image.class_of = domain.host.class_of();
+			image.binding_ended = domain.host.binding_ended();
 			p_group->images.push_back(std::move(node.image));
 			group.push_back(&node);
 			domain.units[path] = { p_group, &image, node.bytes };

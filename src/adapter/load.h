@@ -20,8 +20,12 @@ inline godot::Ref<godot::Resource> loaded_resource(const godot::String &p_path) 
 	return godot::ResourceLoader::get_singleton()->call("load_threaded_get", p_path);
 }
 
+struct PreloadedValue {
+	godot::Variant held;
+	exec::Slot reference[2];
+};
+
 bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
-struct PreloadedValue;
 bool prepare_entries(const exec::Image &p_image, std::string &r_error);
 // What the code of these objects, each with its id and class, can still read of what is loaded.
 std::unordered_set<std::shared_ptr<const PreloadedValue>> retain_preloads(const std::vector<std::pair<uint64_t, std::shared_ptr<const exec::Class>>> &p_live);

@@ -1,0 +1,11 @@
+extends Resource
+
+func plain() -> Resource:
+	return Depot.plain()
+
+func spare() -> Resource:
+	return Depot.spare()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		print(Depot.room().resource_path)

@@ -38,9 +38,9 @@ struct SaidClasses {
 };
 thread_local SaidClasses said;
 
-const Class *said_class(const BindingRef &p_reference) {
+std::shared_ptr<const Class> said_class(const BindingRef &p_reference) {
 	const std::string *name = said.find(p_reference.object_id, p_reference.binding);
-	return name ? said.image->find_class(*name) : nullptr;
+	return name ? std::shared_ptr<const Class>(said.image->hold(), said.image->find_class(*name)) : nullptr;
 }
 
 // The bits of a float, as CoreK.hexBits writes them.

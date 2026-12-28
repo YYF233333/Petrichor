@@ -200,9 +200,9 @@ bool Runtime::check_sigma(const exec::Image &p_image, std::string &r_error) {
 
 // A binding is of one class for as long as it holds: another script on the object is another one.
 exec::ClassOf Runtime::class_of() const {
-	return [](const exec::BindingRef &p_reference) -> const exec::Class * {
+	return [](const exec::BindingRef &p_reference) -> std::shared_ptr<const exec::Class> {
 		const auto instance = PetInstance::bound(p_reference.binding);
-		return instance ? instance->script->cls : nullptr;
+		return instance ? std::shared_ptr<const exec::Class>(instance->script->image, instance->script->cls) : nullptr;
 	};
 }
 
@@ -224,7 +224,14 @@ bool load_member(exec::Thread &, void *p_site, const Slot *p_key, Slot *r_out) {
 bool swap_member(exec::Thread &, void *p_site, const Slot *p_key, const Slot *p_new, Slot *r_out) {
 	const MemberSite &site = *static_cast<const MemberSite *>(p_site);
 	const auto instance = PetInstance::bound(p_key[1]);
-	return instance && instance->script->cls->extends(*site.cls) && site.member->layout.swap(instance->members.get() + site.member->offset, p_new, r_out);
+	if (instance && instance->script->cls->extends(*site.cls)) {
+		return site.member->layout.swap(instance->members.get() + site.member->offset, p_new, r_out);
+	}
+	// Another thread has ended the binding. The program lets go of what it wrote as of an old value.
+	if (p_new) {
+		std::copy_n(p_new, site.member->layout.content().width, r_out);
+	}
+	return p_new;
 }
 
 bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {

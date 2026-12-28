@@ -78,9 +78,9 @@ struct Class {
 	std::unordered_map<const std::string *, EntryRef> dispatch; // What it has in each.
 };
 
-// What a call through the slot enters for the receiver, or nowhere where admission rules the
-// call out: the binding has ended, or its class has no such slot.
-EntryRef dispatched(const Image &p_image, const std::string *p_slot, const BindingRef &p_receiver);
+// What a call through the slot enters for the receiver, or nowhere once its binding has ended.
+// `r_held` gets the group of that entry, unless the program is of the same one.
+EntryRef dispatched(const Image &p_image, const std::string *p_slot, const BindingRef &p_receiver, std::shared_ptr<const Group> &r_held);
 
 // Programs that call each other in a circle, or one alone. They live and go together, so what
 // one of them has of another needs no hold. What they need of other groups they hold, and

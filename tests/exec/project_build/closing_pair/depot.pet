@@ -1,0 +1,11 @@
+class_name Depot
+extends Node
+
+pub static func plain() -> Resource:
+	return preload("plain.tres")
+
+pub static func spare() -> Resource:
+	return preload("spare.tres")
+
+pub static func room() -> Resource:
+	return preload("room.tscn")
