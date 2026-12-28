@@ -105,12 +105,20 @@ def named : List Val → M (List CoreK.Atom × Steps)
     let (as, more) ← named vs
     return (a :: as, steps ++ more)
 
-/-- Letting a `t` go runs no code of the program, as it ends no object. So nobody can tell when it goes. -/
+/-- Letting a `t` go runs no code of the program, as it ends no object. So nobody can tell when it goes. An array of arrays
+can have objects in it whatever its type says: the engine marks only the outer one, and a bare view of that takes any array
+(§6.1.2 point 2). -/
 def quiet : Ty → M Bool
-  | .option t | .array t => quiet t
-  | .result t e | .dict t e => return (← quiet t) && (← quiet e)
+  | .option t => quiet t
+  | .result t e => return (← quiet t) && (← quiet e)
+  | .array t => item t
+  | .dict t e => return (← item t) && (← item e)
   | .builtin b => return !(b matches .bareArray | .bareDict | .bareCallable | .bareSignal)
   | t => return !(← owns t)
+where
+  item : Ty → M Bool
+    | .array _ | .dict _ _ => return false
+    | t => quiet t
 
 /-- `v`, a `t`, by a name. Where nobody else holds it, it stays to the end of the statement, and is only lent from here
 on. One that is `quiet` is not: that can be handed over, once. -/

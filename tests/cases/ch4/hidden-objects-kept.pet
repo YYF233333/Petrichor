@@ -1,0 +1,23 @@
+# §4.3.1.1, continued from hidden-objects.pet: such a container up to a `?`.
+
+func m(s: String) -> Array[Array[int]]:
+	var xs: Array[Array[int]] = []
+	var a: Array = xs
+	a.append([Item.new(s)])
+	return xs
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+
+#> 4.3.1.1b 4.1.1.2b: a receiver or an argument stays up to a `?` that leaves the function
+#> call left_early()
+#>   says
+#>   drop a
+#>   None
+@reflect func left_early() -> void:
+	print(add(None))
+
+func add(x: int?) -> int?:
+	return len(m("a")) + say("says", 1) + x?

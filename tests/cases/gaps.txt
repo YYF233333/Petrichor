@@ -3,7 +3,7 @@
 
 ## cases
   168 marks behind one of these or a syntax error
-   70 The compiler does not support this yet (tasks: not written yet).
+   71 The compiler does not support this yet (tasks: not written yet).
    26 The compiler does not support parameters that take any number of values yet.
    20 The compiler does not support @export yet.
    18 The compiler does not support this yet (classes: not written yet).
@@ -30,7 +30,7 @@
     1 The compiler does not support this yet (what `is` shows here of the class of a variable).
 
 ## mutants 5
-  143 The compiler does not support this yet (tasks: not written yet).
+  147 The compiler does not support this yet (tasks: not written yet).
    63 The compiler does not support this yet (classes: not written yet).
    50 The compiler does not support this yet (functions: not written yet).
    28 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
@@ -54,7 +54,7 @@
   193 The compiler does not support this yet (a constant of this type).
 
 ## steps
-  113 The compiler does not support this yet (tasks: not written yet).
+  114 The compiler does not support this yet (tasks: not written yet).
    70 The compiler does not support this yet (functions: not written yet).
    66 The compiler does not support this yet (a user-defined iterator).
    65 a dictionary with keys or values of this type is not supported yet

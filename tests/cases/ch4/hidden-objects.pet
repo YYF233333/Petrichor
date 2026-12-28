@@ -1,0 +1,381 @@
+# §4.1.1.1, §4.3.1.1 and §6.1.2.2: containers with an object in them that their type does not show.
+# The engine marks the outer array of an `Array[Array[int]]` as one of arrays and no more, so a bare view
+# of it takes any array. The hold on what is in there ends when that of any other value would.
+
+signal go(n: int)
+
+var w: WeakRef?
+var rows: Array[Array[int]] = []
+
+struct Rows:
+	var left: Array[Array[int]]
+	var right: Array[Array[int]]
+	var n: int
+
+class Counted:
+	var n: int
+
+	func _init(xs: Array[Array[int]]) -> void:
+		n = len(xs)
+
+func m(s: String) -> Array[Array[int]]:
+	var xs: Array[Array[int]] = []
+	var a: Array = xs
+	var i := Item.new(s)
+	w = weakref(i)
+	a.append([i])
+	return xs
+
+func count(xs: Array[Array[int]]) -> int:
+	return len(xs)
+
+func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+func inverse(zero: int) -> int:
+	return 1 / zero
+
+func in_place_of(xs: Array[Array[int]], s: String) -> Array[Array[int]]:
+	return m(s)
+
+
+#> 4.1.1.1d 4.3.1.2b: a dictionary that is written out has all its keys before a value that is written over goes
+#> call f()
+#>   drop a
+#>   2
+@reflect func f() -> void:
+	var d := {"x": m("a"), "x": [], (w.unwrap().get_ref() as Item).unwrap().name: []}
+	print(d.size())
+
+
+#> 4.3.1.1b: where a later item of an array fails, those before it go, the last one first
+#> call bad(0)
+#>   ! IntDivByZero at `1 / n`
+#>   drop b
+#>   drop a
+@reflect func bad(n: int) -> void:
+	print([m("a"), m("b"), m(str(1 / n))])
+
+
+#> 4.3.1.1b: an argument stays to the end of the statement
+#> call arg()
+#>   got 1
+#>   drop a
+@reflect func arg() -> void:
+	print("got ", count(m("a")))
+
+
+#> 4.1.1.1d 4.3.1.1b: where a later entry of a dictionary fails, those before it go, the last one first
+#> call entry_fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop b
+#>   drop a
+@reflect func entry_fails() -> void:
+	var d := {"x": m("a"), "y": m("b"), "z": m(str(inverse(0)))}
+	print("not reached ", len(d))
+
+
+#> 4.3.1.1b: the same in a bare array and a bare dictionary, between items of other types
+#> call bare_fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop b
+#>   drop a
+#> call bare_entry_fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop b
+#>   drop a
+@reflect func bare_fails() -> void:
+	var bare: Array = ["x", m("a"), 1, m("b"), inverse(0)]
+	print("not reached ", len(bare))
+
+@reflect func bare_entry_fails() -> void:
+	var bare: Dictionary = {"x": m("a"), 1: m("b"), "z": inverse(0)}
+	print("not reached ", bare.size())
+
+
+#> 4.3.1.1b: and for the fields of a struct
+#> call field_fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop b
+#>   drop a
+@reflect func field_fails() -> void:
+	var both := Rows(left = m("a"), right = m("b"), n = inverse(0))
+	print("not reached ", both.n)
+
+
+#> 4.3.1.1b 4.3.1.4: an array in it that is complete goes in its turn, and lets its items go from the front
+#> call nested_fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop c
+#>   drop a
+#>   drop b
+@reflect func nested_fails() -> void:
+	var xs := [[m("a"), m("b")], [m("c"), m(str(inverse(0)))]]
+	print("not reached ", len(xs))
+
+
+#> 4.3.1.1b 4.3.1.4: in a long array, too, with what one of the items has needed on its way
+#> call many(1)
+#>   drop b
+#>   made 10
+#>   drop a
+#>   drop c
+#>   drop d
+#>   drop e
+#>   drop f
+#>   drop g
+#>   drop h
+#>   drop i
+#>   drop j
+#>   drop 1
+#> call many(0)
+#>   ! IntDivByZero at `1 / zero`
+#>   drop j
+#>   drop i
+#>   drop h
+#>   drop g
+#>   drop f
+#>   drop e
+#>   drop d
+#>   drop c
+#>   drop b
+#>   drop a
+@reflect func many(zero: int) -> void:
+	var xs := [m("a"), in_place_of(m("b"), "c"), m("d"), m("e"), m("f"), m("g"), m("h"), m("i"), m("j"), m(str(inverse(zero)))]
+	print("made ", len(xs))
+
+
+#> 4.3.1.1b: what the items of an array of numbers have needed stays to the end of the statement, or to the error
+#> call on_the_way(1)
+#>   [1, 1, 1]
+#>   drop b
+#>   drop a
+#> call on_the_way(0)
+#>   ! IntDivByZero at `1 / zero`
+#>   drop b
+#>   drop a
+@reflect func on_the_way(zero: int) -> void:
+	print([count(m("a")), m("b").size(), inverse(zero)])
+
+
+#> 4.3.1.1b: receivers and arguments stay while the rest of the statement is worked out, and the last one goes first
+#> call operands(1)
+#>   says
+#>   4
+#>   drop b
+#>   drop a
+#> call operands(0)
+#>   says
+#>   ! IntDivByZero at `1 / zero`
+#>   drop b
+#>   drop a
+@reflect func operands(zero: int) -> void:
+	print(len(m("a")) + m("b").size() + say("says", 1) + inverse(zero))
+
+
+#> 4.3.1.1b 4.1.1.2a: what only one side of a condition has made stays as long
+#> call one_side(true)
+#>   says
+#>   got 2
+#>   drop a
+#> call one_side(false)
+#>   says
+#>   got 2
+#>   drop b
+@reflect func one_side(c: bool) -> void:
+	print("got ", (count(m("a")) if c else len(m("b"))) + say("says", 1))
+
+
+#> 4.3.1.1b: an argument of a function value and one of `new` stay, too
+#> call other_calls()
+#>   got 1
+#>   drop a
+#>   got 1
+#>   drop b
+@reflect func other_calls() -> void:
+	var by_value := count
+	print("got ", by_value.call(m("a")))
+	print("got ", Counted.new(m("b")).n)
+
+
+func one[T](x: T) -> int:
+	return 1
+
+func table(s: String) -> Dictionary[String, Array[int]]:
+	var d: Dictionary[String, Array[int]] = {}
+	var bare: Dictionary = d
+	bare["k"] = [Item.new(s)]
+	return d
+
+func tables(s: String) -> Array[Dictionary[String, int]]:
+	var xs: Array[Dictionary[String, int]] = []
+	var bare: Array = xs
+	bare.append({"k": Item.new(s)})
+	return xs
+
+func maybe(s: String) -> Array[Array[int]]?:
+	return m(s)
+
+func tried(s: String) -> Result[Array[Array[int]], String]:
+	return Ok(m(s))
+
+
+#> 4.3.1.1b 6.1.2.2c: the same in every type with a container in a container
+#> call shapes()
+#>   got 1
+#>   drop table
+#>   got 1
+#>   drop tables
+#>   got 1
+#>   drop option
+#>   got 1
+#>   drop result
+#>   got 1
+#>   drop literal
+@reflect func shapes() -> void:
+	print("got ", one(table("table")))
+	print("got ", one(tables("tables")))
+	print("got ", one(maybe("option")))
+	print("got ", one(tried("result")))
+	print("got ", one([m("literal")]))
+
+
+func made_by[T](make: func() -> Array[T]) -> void:
+	print("got ", len(make.call()) + say("says", 1))
+
+
+#> 4.3.1.1b: where only the type argument of a function says that there are arrays in the array
+#> call by_type_argument()
+#>   says
+#>   got 2
+#>   drop a
+@reflect func by_type_argument() -> void:
+	made_by(func() -> Array[Array[int]]: return m("a"))
+
+
+func grown(xs: Array[Array[int]], s: String) -> int:
+	var a: Array = xs
+	a.append([Item.new(s)])
+	return len(xs)
+
+
+#> 4.3.1.1b: an array that is written out without an object can get one while it is an argument
+#> call grown_later()
+#>   got 2
+#>   drop a
+#>   got 1
+#>   drop b
+@reflect func grown_later() -> void:
+	print("got ", grown([[1]], "a"))
+	print("got ", grown([], "b"))
+
+
+func replaced(xs: Array[Array[int]]) -> int:
+	xs = []
+	print("replaced")
+	return len(xs)
+
+
+#> 4.3.1.1b 4.3.1.2b: a parameter with a new value does not let the argument go
+#> call parameter_replaced()
+#>   replaced
+#>   got 0
+#>   drop a
+@reflect func parameter_replaced() -> void:
+	print("got ", replaced(m("a")))
+
+
+func first_of(xs: Array[Array[int]], n: int) -> int:
+	return len(xs) + n
+
+func clear_rows() -> int:
+	rows = []
+	return say("member cleared", 0)
+
+func emptied(xs: Array[Array[Array[int]]]) -> int:
+	xs.clear()
+	return say("array cleared", 0)
+
+
+#> 4.3.1.1b: what is read from a member or an array stays to the end of the statement, whatever stands there by then
+#> call read_first()
+#>   member cleared
+#>   got 1
+#>   drop a
+#>   array cleared
+#>   got 1
+#>   drop b
+@reflect func read_first() -> void:
+	rows = m("a")
+	print("got ", first_of(rows, clear_rows()))
+	var deep := [m("b")]
+	print("got ", first_of(deep[0], emptied(deep)))
+
+
+#> 4.3.1.2b 4.3.1.1b: the old value goes at the assignment, what the right side has made at the end of the statement
+#> call assigned()
+#>   drop old
+#>   drop temp
+#>   end
+#>   drop new
+@reflect func assigned() -> void:
+	var xs := m("old")
+	xs = in_place_of(m("temp"), "new")
+	print("end")
+
+
+#> 4.3.1.1c 4.3.1.1d: a condition, what is matched and the source of a loop let go when they are done, not before
+#> call heads()
+#>   asked
+#>   drop if
+#>   branch
+#>   asked again
+#>   drop while
+#>   drop match
+#>   any
+#>   says
+#>   drop for
+#>   1
+#>   2
+#>   end
+@reflect func heads() -> void:
+	if count(m("if")) == say("asked", 1):
+		print("branch")
+	while count(m("while")) == say("asked again", 2):
+		print("not this one")
+	match m("match"):
+		var xs when len(xs) == 2: print("nor this")
+		_: print("any")
+	for n in [count(m("for")), say("says", 2)]:
+		print(n)
+	print("end")
+
+
+func with_defaults(a: int = count(m("a")) + say("first", 0), b: int = say("second", 0)) -> void:
+	print("body")
+
+
+#> 4.3.1.1c: what a parameter's default has made goes when that is there, before the next one
+#> call defaults()
+#>   first
+#>   drop a
+#>   second
+#>   body
+@reflect func defaults() -> void:
+	with_defaults()
+
+
+#> 4.3.1.1b: an argument stays over a wait within the statement
+#> call waits()
+#> call wake()
+#>   got 1 5
+#>   drop a
+@reflect func waits() -> void:
+	over_a_wait().detach()
+
+@reflect func wake() -> void:
+	go.emit(5)
+
+async func over_a_wait() -> void:
+	print("got ", count(m("a")), " ", await go)

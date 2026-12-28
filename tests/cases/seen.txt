@@ -161,6 +161,28 @@ review | ch4/duplicate-shared.pet | 4.5.1d 4.4.4.1b: a plain dictionary keeps ke
 review | ch4/duplicate-shared.pet | 4.5.1d: what a resource holds in containers of its own is the same copy, and so is the resource that holds itself
 review | ch4/errors.pet | 4.1.2.1 4.4.4.2c 4.5.1a: where a place is not there and may not be written either, the error is that of the place
 review | ch4/errors.pet | 4.1.3.1a: a compound assignment fails as a whole in its operation, and at the place in that of the read
+review | ch4/hidden-objects-kept.pet | 4.3.1.1b 4.1.1.2b: a receiver or an argument stays up to a `?` that leaves the function
+review | ch4/hidden-objects.pet | 4.1.1.1d 4.3.1.2b: a dictionary that is written out has all its keys before a value that is written over goes
+review | ch4/hidden-objects.pet | 4.3.1.1b: where a later item of an array fails, those before it go, the last one first
+review | ch4/hidden-objects.pet | 4.3.1.1b: an argument stays to the end of the statement
+review | ch4/hidden-objects.pet | 4.1.1.1d 4.3.1.1b: where a later entry of a dictionary fails, those before it go, the last one first
+review | ch4/hidden-objects.pet | 4.3.1.1b: the same in a bare array and a bare dictionary, between items of other types
+review | ch4/hidden-objects.pet | 4.3.1.1b: and for the fields of a struct
+review | ch4/hidden-objects.pet | 4.3.1.1b 4.3.1.4: an array in it that is complete goes in its turn, and lets its items go from the front
+review | ch4/hidden-objects.pet | 4.3.1.1b 4.3.1.4: in a long array, too, with what one of the items has needed on its way
+review | ch4/hidden-objects.pet | 4.3.1.1b: what the items of an array of numbers have needed stays to the end of the statement, or to the error
+review | ch4/hidden-objects.pet | 4.3.1.1b: receivers and arguments stay while the rest of the statement is worked out, and the last one goes first
+review | ch4/hidden-objects.pet | 4.3.1.1b 4.1.1.2a: what only one side of a condition has made stays as long
+review | ch4/hidden-objects.pet | 4.3.1.1b: an argument of a function value and one of `new` stay, too
+review | ch4/hidden-objects.pet | 4.3.1.1b 6.1.2.2c: the same in every type with a container in a container
+review | ch4/hidden-objects.pet | 4.3.1.1b: where only the type argument of a function says that there are arrays in the array
+review | ch4/hidden-objects.pet | 4.3.1.1b: an array that is written out without an object can get one while it is an argument
+review | ch4/hidden-objects.pet | 4.3.1.1b 4.3.1.2b: a parameter with a new value does not let the argument go
+review | ch4/hidden-objects.pet | 4.3.1.1b: what is read from a member or an array stays to the end of the statement, whatever stands there by then
+review | ch4/hidden-objects.pet | 4.3.1.2b 4.3.1.1b: the old value goes at the assignment, what the right side has made at the end of the statement
+review | ch4/hidden-objects.pet | 4.3.1.1c 4.3.1.1d: a condition, what is matched and the source of a loop let go when they are done, not before
+review | ch4/hidden-objects.pet | 4.3.1.1c: what a parameter's default has made goes when that is there, before the next one
+review | ch4/hidden-objects.pet | 4.3.1.1b: an argument stays over a wait within the statement
 review | ch4/keys.pet | 3.5.5.1 2.1.4.1b 4.4.4.2c: nor can the dictionary of an enum
 review | ch4/keys.pet | 4.4.4.2c 4.1.3.1a: an item of a packed array inside of a read-only array cannot be written, as the array would have to take it back
 review | ch4/loops.pet | 3.2.4h 3.7.3.2: an item of a literal is looked at in its own round, after what the one before has done
