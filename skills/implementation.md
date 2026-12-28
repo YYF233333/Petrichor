@@ -2,7 +2,7 @@
 
 1. Read the clause that the task names in `docs/spec/`, and the cases that cite it in `tests/cases/`. Work out from them what each input gives.
 2. Make the change. [Builds and test runs](build.md) says what to observe first for each kind of change.
-3. Hand over a [commit](commits.md), the inputs that show the change with their output before and after, and what is still open.
+3. Hand over the change, the inputs that show the change with their output before and after, and what is still open.
 
 Where a clean fix reaches beyond the task, bring the lead the affected interface and an example that shows the difference.
 
