@@ -128,6 +128,12 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Runtime
 
+- `tests/cases/steps.py` has seven wrong cases on `rebuild-0.6-spec`, of five defects:
+  - `<` on packed arrays compares their lengths before their items (`ch3/items.pet`, §3.5.1).
+  - `duplicate_deep()` of an array copies a resource that stands in it twice into two (`ch4/duplicate-resources.pet`, §4.5.1).
+  - A lambda connected to a signal of its own object leaves two objects at exit (`ch4/errors.pet`, `ch5/holders.pet`, `ch5/signals.pet`, §5.3.5).
+  - `call()` with an object that is gone reports `CallArgs` where §6.3.2 has `CallFailed` (`ch6/freed.pet`).
+  - An array that holds itself prints as `[1, [...]]` and not as `[1, ...]` (`ch6/text.pet`, §6.4.2).
 - Check shutdown when a resource cycle goes only through a nested class or a struct in the same file. Compare release and the values visible during `NOTIFICATION_PREDELETE` with the direct and indirect cases in `tests/exec/project_build/closing_circle`. Also check a reload while a task is suspended (§6.6.3).
 - Bindings of this library on objects that outlive it. The engine frees GDExtensionManager, ResourceUID, IP, Time and the GDExtension objects only after it has closed this library (docs/engine-facts.md), so `free_bindings_left()` (`src/adapter/register_types.cpp`, `a664ae90`) frees this library's bindings on the singletons recorded by instance ID at the last level initialized, and on the GDExtension objects. Left (12-17):
   - a singleton registered after that record, as by `Engine.register_singleton`;
