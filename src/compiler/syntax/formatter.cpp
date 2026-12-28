@@ -88,7 +88,7 @@ class Formatter {
 	// stands: `match`, `when` and `implements`.
 	std::vector<bool> operand;
 	std::vector<bool> keyword; // Such a word.
-	std::vector<bool> brace; // The `{` of an enum on a line of its own.
+	std::vector<bool> opens; // The `{` of an enum or the `(` of a function that begins a line.
 	std::vector<bool> branch; // The token, or a `\` on the line before it, begins an `if`, `elif` or `else`.
 	std::vector<std::pair<size_t, int>> defs; // Lines of functions and types, with the blank lines around them.
 
@@ -194,9 +194,13 @@ class Formatter {
 
 	void read_keywords() {
 		keyword.assign(tokens.size(), false);
-		brace.assign(tokens.size(), false);
+		opens.assign(tokens.size(), false);
 		branch.assign(tokens.size(), false);
 		const SyntaxTree &tree = file.tree;
+		const auto open = [&](NodeIndex p_list) {
+			const TokenIndex token = tree.begin_token(p_list);
+			opens[token] = kind(tokens.previous_syntax(token)) == TokenKind::Newline;
+		};
 		for (NodeIndex node = 0; node < tree.size(); node++) {
 			switch (tree.kind(node)) {
 				case NodeKind::MatchStmt:
@@ -212,11 +216,12 @@ class Formatter {
 						keyword[tokens.previous_syntax(tree.begin_token(tree.slot(node, slot::MatchBranch::Guard)))] = true;
 					}
 					break;
-				case NodeKind::EnumDecl: {
-					const TokenIndex open = tree.begin_token(tree.slot(node, slot::Enum::Values));
-					brace[open] = kind(tokens.previous_syntax(open)) == TokenKind::Newline;
+				case NodeKind::EnumDecl:
+					open(tree.slot(node, slot::Enum::Values));
 					break;
-				}
+				case NodeKind::FuncDecl:
+					open(tree.slot(node, slot::Func::Params));
+					break;
 				default:
 					break;
 			}
@@ -341,7 +346,7 @@ class Formatter {
 		if (kind(t) == TokenKind::Func) {
 			// A method without a body has no colon outside its brackets.
 			int depth = 0;
-			for (TokenIndex u = step(t); kind(u) != TokenKind::Newline && kind(u) != TokenKind::EndOfFile; u = step(u)) {
+			for (TokenIndex u = step(t); (kind(u) != TokenKind::Newline || opens[step(u)]) && kind(u) != TokenKind::EndOfFile; u = step(u)) {
 				depth += bracket_delta(kind(u));
 				if (depth == 0 && kind(u) == TokenKind::Colon) {
 					spaced = true;
@@ -429,7 +434,7 @@ class Formatter {
 				line.kind = LineKind::Continuation;
 				const int indent = brackets.back() + (is_closing(kind(items[line.first])) ? 0 : 1);
 				line.indent = branch[items[line.first]] ? levels.back().indent : std::min(indent, closed_statement);
-			} else if (statement_start && brace[items[line.first]]) {
+			} else if (statement_start && opens[items[line.first]]) {
 				line.kind = LineKind::Continuation;
 				line.indent = statement_indent;
 			} else if (statement_start) {

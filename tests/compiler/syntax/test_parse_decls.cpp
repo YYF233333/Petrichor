@@ -113,7 +113,7 @@ TEST_CASE("a class annotation is reported once, and the header after it still re
 	CHECK(joined(errors_of("@icon(\"res://a#b.svg\") class_name X extends Node\n")) == "");
 	// GDScript takes a string literal, and only once (modules/gdscript/gdscript_parser.cpp:4422-4440, 4465-4473).
 	CHECK(joined(errors_of("@icon(\"\")\nextends Node\n")) == "1:7: @icon takes the path of an image, as in \"@icon(\"res://icon.svg\")\".\n");
-	CHECK(contains(joined(errors_of("const ICON := \"a.svg\"\n@icon(ICON)\nextends Node\n")), "@icon comes before the variables and functions of the class."));
+	CHECK(contains(joined(errors_of("const ICON := \"a.svg\"\n@icon(ICON)\nextends Node\n")), "@icon stands before \"class_name\", \"extends\" and the members of the class."));
 	CHECK(contains(joined(errors_of("@icon(\"a.svg\")\n@icon(\"b.svg\")\nextends Node\n")), "@icon is written twice."));
 	CHECK(joined(errors_of("@static_unload\nextends Node\n")) == "");
 	CHECK(joined(errors_of("extends Node\n@export pub var x := 1\n")) == "");
@@ -233,15 +233,6 @@ TEST_CASE("the file's header is items of the file: its annotations, class_name, 
 	CHECK(!abstract.has(f, slot::Func::Body));
 }
 
-// GDScript gives the @export to the variable after the group (6b1d992
-// modules/gdscript/gdscript_parser.cpp:1155-1180).
-TEST_CASE("annotations before an export group are reported, and are no member's") {
-	const Parsed parsed("extends Node\n@export\n@export_group(\"G\")\nvar x := 1\n");
-	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:2: @export stands before a declaration, not before @export_group.\n");
-	CHECK(parsed.kinds(parsed.tree().root()) == Kinds{ NodeKind::ExtendsClause, NodeKind::Annotation, NodeKind::Annotation, NodeKind::VarDecl });
-	CHECK(!parsed.has(parsed.item(NodeKind::VarDecl), slot::Var::Annotations));
-}
-
 TEST_CASE("an inner class takes its header on its line or at the top of its body") {
 	const Parsed parsed("extends Node\n@abstract pub class Shape extends Node2D implements Drawn:\n\tvar x := 1\nclass Square:\n\textends Shape\n\tfunc area() -> float:\n\t\treturn 1.0\n");
 	CHECK(parsed.file->diagnostics.empty());
@@ -273,13 +264,6 @@ TEST_CASE("a property keeps its accessors under it, in a block or on its line") 
 	CHECK(!parsed.has(w, slot::Var::Type));
 	const NodeIndex mixed = parsed.slot(w, slot::Var::Accessors);
 	CHECK(parsed.kinds(mixed) == Kinds{ NodeKind::GetterDecl, NodeKind::NamedAccessor });
-}
-
-// Spec 01 §1.4.1: at least one `enum_case`.
-TEST_CASE("an enum without values is reported and kept") {
-	const Parsed parsed("extends Node\nenum E {}\n");
-	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:9: An enum needs at least one value.\n");
-	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::EnumDecl), slot::Enum::Values)).empty());
 }
 
 // Spec 01 §1.4.1 writes them `get:` and `set(value):`; spec 02 §2.2 requires

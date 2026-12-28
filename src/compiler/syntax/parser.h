@@ -77,17 +77,13 @@ public:
 // as one (parenthesized, an argument, an element, an index, an initializer),
 // each type, each pattern, each inner class and each stray block is one level
 // deeper than what contains it, in all branches of an `if` alike; a ternary's
-// condition and else part, a binary operator's right operand (two for `not in`),
-// a prefix or `await` operand, a constructor pattern's callee one deeper; each link of a chain (`as`, ternary `if`, a
-// binary operator, `.`, `[`, `?`, `is`, a dotted pattern part) puts the whole
-// chain before it one deeper. Past MAX_NESTING the error
-// "Code nested more than 256 levels deep would overflow the compiler's stack;
-// split it up, as into variables or functions." is reported once for the
-// structure, at the token where the count first passes the limit; then:
-// - a link that extends a list already made (an operator of the chain's
-//   level, a postfix link, a ternary's else part) goes on: the
-//   chain is parsed whole and flat and keeps its children, as it adds no
-//   depth;
+// condition and else part, a binary operator's operands and a prefix or `await`
+// operand one deeper; each `as`, ternary `if`, `is`, `.`, `(`, `[` and `?` puts the
+// whole chain before it one deeper. Past MAX_NESTING the error is reported once
+// for the structure, at the token where the count first passes the limit; then:
+// - a link that extends a list already made (a postfix link, a ternary's else
+//   part) goes on: the chain is parsed whole and flat and keeps its children, as
+//   it adds no depth;
 // - a link that would wrap what is parsed in a new node (a new operator
 //   chain, `as`, `is`) wraps no more: the rest of its line goes into an Error
 //   node with no further error, since each such node would add depth;

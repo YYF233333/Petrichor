@@ -60,8 +60,13 @@ func go() -> void:
 	const auto path = outline::header(*parse_text(tables, "extends \"../base.pet\"\n")).base;
 	CHECK(path.kind == outline::Base::Kind::Path);
 	CHECK(path.text == "../base.pet");
-	const auto inner = outline::header(*parse_text(tables, "extends Outer.Inner\n")).base;
-	CHECK(inner.kind == outline::Base::Kind::Qualified);
+	for (const char *source : { "extends Outer.Inner\n", "extends \"../base.pet\".Inner\n" }) {
+		CHECK(outline::header(*parse_text(tables, source)).base.kind == outline::Base::Kind::Qualified);
+	}
+	const auto members = outline::header(*parse_text(tables, "@abstract\n\"doc\"\n@warning_ignore_start(\"x\")\nclass Shape: pass\n@reflect\n@export_group(\"g\")\nsignal hit\n"));
+	CHECK_FALSE(members.is_abstract);
+	REQUIRE(members.signals.size() == 1);
+	CHECK(members.signals[0].name == "hit");
 }
 
 TEST_CASE("broken function bodies leave the class name, signals and function list available") {

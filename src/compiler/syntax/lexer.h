@@ -55,9 +55,6 @@ struct LexResult {
 // reads the indentation.
 // - A backslash at the end of a line makes no Newline, and joins the next line
 //   of code, past blank and comment lines. Those have none either.
-// - Strings, numbers, escapes and their errors as the old lexer has them
-//   (lexer.cpp:530-749). Every byte >= 0x80 is an identifier byte, which also
-//   makes the completion caret U+FFFF part of a name.
 // - A byte-order mark is not the lexer's to remove: base::SourceText does.
 // Diagnostics name `p_file` and the text's fingerprint.
 LexResult lex(base::FileId p_file, const std::shared_ptr<const base::SourceText> &p_text);

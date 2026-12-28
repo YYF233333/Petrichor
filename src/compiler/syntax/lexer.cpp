@@ -17,16 +17,73 @@ namespace {
 
 constexpr uint64_t TWO_TO_63 = uint64_t(1) << 63;
 
-bool is_identifier_start(unsigned char c) {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80;
-}
-
-bool is_identifier_char(unsigned char c) {
-	return is_identifier_start(c) || (c >= '0' && c <= '9');
-}
+struct CharacterRange {
+	uint32_t first;
+	uint32_t last;
+};
+#include "compiler/syntax/letters.gen.inc"
 
 bool is_digit(unsigned char c) {
 	return c >= '0' && c <= '9';
+}
+
+// A byte that is no UTF-8 stands for itself.
+struct Character {
+	uint32_t code = 0;
+	uint32_t size = 0;
+	bool valid = true;
+};
+
+Character character(std::string_view p_text) {
+	if (p_text.empty()) {
+		return {};
+	}
+	const uint32_t first = static_cast<unsigned char>(p_text[0]);
+	if (first < 0x80) {
+		return { first, 1 };
+	}
+	const uint32_t size = uint32_t(base::utf8_character(p_text));
+	if (size == 0) {
+		return { first, 1, false };
+	}
+	uint32_t code = first & (0x7Fu >> size);
+	for (uint32_t i = 1; i < size; i++) {
+		code = code << 6 | (static_cast<unsigned char>(p_text[i]) & 0x3F);
+	}
+	return { code, size };
+}
+
+template <size_t N>
+bool among(uint32_t p_code, const CharacterRange (&p_ranges)[N]) {
+	const CharacterRange *const after = std::upper_bound(p_ranges, p_ranges + N, p_code, [](uint32_t p_at, const CharacterRange &p_range) { return p_at < p_range.first; });
+	return after != p_ranges && p_code <= (after - 1)->last;
+}
+
+// Spec 01 §1.3.1. Bytes that are no UTF-8 stay in the name around them, as they have an error of their own.
+bool begins_name(const Character &p_character) {
+	const uint32_t c = p_character.code;
+	if (c < 0x80) {
+		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+	}
+	return !p_character.valid || among(c, STARTS);
+}
+
+bool continues_name(const Character &p_character) {
+	const uint32_t c = p_character.code;
+	return c < 0x80 ? begins_name(p_character) || is_digit(uint8_t(c)) : !p_character.valid || among(c, CONTINUES);
+}
+
+// Spec 01 §1.3.2: the characters that turn the direction of a text, which only an escape writes.
+bool turns_direction(uint32_t p_code) {
+	return p_code == 0x200E || p_code == 0x200F || (p_code >= 0x202A && p_code <= 0x202E) || (p_code >= 0x2066 && p_code <= 0x2069);
+}
+
+std::string hexadecimal(uint32_t p_code) {
+	std::string text;
+	for (uint32_t digits = 0; digits < 4 || p_code > 0; digits++, p_code >>= 4) {
+		text.insert(text.begin(), "0123456789ABCDEF"[p_code & 0xF]);
+	}
+	return text;
 }
 
 void append_utf8(std::string &r_text, uint32_t p_code) {
@@ -108,9 +165,9 @@ public:
 			while (digit(peek()) || peek() == '_') {
 				if (peek() != '_') {
 					digits.push_back(char(peek()));
-				} else if (!misplaced && !(after_digit && digit(peek(1)))) {
+				} else if (!misplaced && !after_digit) {
 					misplaced = true;
-					error(at, at + 1, "In a number, \"_\" can only stand between two digits.", code::NUMBER);
+					error(at, at + 1, "In a number, one \"_\" can stand behind each digit.", code::NUMBER);
 				}
 				after_digit = peek() != '_';
 				advance();
@@ -147,18 +204,14 @@ public:
 		}
 		// What is behind such a point belongs to the wrong number. It is no member, which the
 		// type of the number would be said to lack.
-		if (refused && is_identifier_char(peek(1))) {
+		if (refused && continues_name(next_character(1))) {
 			advance();
-			while (is_identifier_char(peek())) {
-				advance();
-			}
+			take_name();
 		}
 		// A digit the base does not have, or a letter, ends the number in an
 		// error: 0b102, 0xFG, 12px.
-		const bool trailing = !refused && is_identifier_char(peek());
-		while (is_identifier_char(peek())) {
-			advance();
-		}
+		const bool trailing = !refused && continues_name(next_character());
+		take_name();
 		if (digits.empty()) {
 			error(start, at, "Expected digits after \"" + std::string(source.substr(start, 2)) + "\".", code::NUMBER);
 			digits = "0";
@@ -192,10 +245,17 @@ public:
 				at += triple ? 3 : 1;
 				return;
 			}
-			advance();
 			if (c != '\\') {
-				r_value.push_back(char(c));
-			} else if (p_raw) {
+				const Character next = next_character();
+				if (turns_direction(next.code)) {
+					error(at, at + next.size, "This character turns the direction of the text around it. Write \"\\u" + hexadecimal(next.code) + (p_raw ? "\" in a string without \"r\" instead." : "\" instead."), code::CHARACTER);
+				}
+				r_value.append(source.substr(at, next.size));
+				at += next.size;
+				continue;
+			}
+			advance();
+			if (p_raw) {
 				// The backslash stays, and keeps a quote or a backslash after it
 				// from ending the string.
 				r_value.push_back('\\');
@@ -235,6 +295,16 @@ protected:
 		at++;
 	}
 
+	Character next_character(uint32_t p_offset = 0) const {
+		return character(source.substr(std::min<size_t>(at + p_offset, source.size())));
+	}
+
+	void take_name() {
+		for (Character next = next_character(); continues_name(next); next = next_character()) {
+			at += next.size;
+		}
+	}
+
 	void error(uint32_t p_begin, uint32_t p_end, std::string p_message, const char *p_code) {
 		if (diagnostics) {
 			base::Diagnostic diagnostic;
@@ -253,7 +323,7 @@ private:
 			return; // Reported as an unterminated string.
 		}
 		const unsigned char c = peek();
-		advance();
+		at += next_character().size;
 		switch (c) {
 			case 'a':
 				r_value.push_back('\a');
@@ -314,7 +384,9 @@ private:
 						code = 0x10000 + ((code - 0xD800) << 10) + (trail - 0xDC00);
 					}
 				}
-				if ((code >= 0xD800 && code <= 0xDFFF) || code > 0x10FFFF) {
+				if (code == 0) {
+					error(p_begin, at, "A string of Godot cannot hold the character 0.", code::ESCAPE);
+				} else if ((code >= 0xD800 && code <= 0xDFFF) || code > 0x10FFFF) {
 					error(p_begin, at, "\"" + std::string(source.substr(p_begin, at - p_begin)) + "\" is not a character.", code::ESCAPE);
 				} else {
 					append_utf8(r_value, code);
@@ -574,7 +646,7 @@ class Lexer : Scanner {
 		}
 		push(TokenKind::Int, start);
 		const IntBits bits = int_bits(number);
-		if (bits.overflow || (number.base == 10 && bits.value > TWO_TO_63)) {
+		if (bits.overflow || bits.value > TWO_TO_63) {
 			error(start, at, "The largest \"int\" is 9223372036854775807.", code::NUMBER);
 		}
 	}
@@ -608,11 +680,13 @@ class Lexer : Scanner {
 			}
 		}
 		switch (kind) {
-			case TokenKind::Invalid:
-				advance();
+			case TokenKind::Invalid: {
+				const Character wrong = next_character();
+				at += wrong.size;
 				trivia(TokenKind::Invalid, start);
-				error(start, at, c == '\\' ? "\"\\\" has to be the last character of its line." : std::string("Unexpected character \"") + char(c) + "\".", code::CHARACTER);
+				error(start, at, c == '\\' ? "\"\\\" has to be the last character of its line." : "Unexpected character \"" + std::string(source.substr(start, wrong.size)) + "\"" + (c < 0x80 ? "." : " (U+" + hexadecimal(wrong.code) + ")."), code::CHARACTER);
 				return;
+			}
 			default:
 				break;
 		}
@@ -624,9 +698,8 @@ class Lexer : Scanner {
 	}
 
 	// A backslash at the end of a line continues it, past blank and comment
-	// lines, as in GDScript (modules/gdscript/gdscript_tokenizer.cpp:1409-1412; ed1daf0).
+	// lines (spec 01 §1.1 item 3).
 	void line_continuation() {
-		const uint32_t start = at;
 		trivia(TokenKind::LineContinuation, at);
 		advance();
 		while (peek() != '\n') {
@@ -647,9 +720,6 @@ class Lexer : Scanner {
 			if (peek() == '\n') {
 				advance();
 			}
-		}
-		if (at_end()) {
-			error(start, start + 1, "\"\\\" joins the next line to this one, and there is none.", code::EXPECTED);
 		}
 	}
 
@@ -699,11 +769,9 @@ public:
 				number();
 			} else if (c == 'r' && (peek(1) == '"' || peek(1) == '\'')) {
 				string(TokenKind::String, true);
-			} else if (is_identifier_start(c)) {
+			} else if (begins_name(next_character())) {
 				const uint32_t start = at;
-				while (is_identifier_char(peek())) {
-					advance();
-				}
+				take_name();
 				push(keyword_or_identifier(source.substr(start, at - start)), start);
 			} else if (c == '"' || c == '\'') {
 				string(TokenKind::String, false);
@@ -758,7 +826,7 @@ LexResult lex(base::FileId p_file, const std::shared_ptr<const base::SourceText>
 IntLiteral int_value(const TokenArray &p_tokens, TokenIndex p_token) {
 	const NumberText number = read_number(p_tokens, p_token);
 	const IntBits bits = int_bits(number);
-	return { int64_t(bits.value), number.base == 10 && bits.value == TWO_TO_63 };
+	return { int64_t(bits.value), bits.value == TWO_TO_63 };
 }
 
 double float_value(const TokenArray &p_tokens, TokenIndex p_token) {

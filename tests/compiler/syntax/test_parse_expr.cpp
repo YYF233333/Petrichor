@@ -266,7 +266,7 @@ TEST_CASE("a prefix operator starts any operand and takes what follows as in GDS
 		{ "-not b == c", "(-(not (b == c)))" },
 		{ "a * ~!b", "(a * (~(not b)))" },
 		{ "a ** -b ** c", "(a ** (-(b ** c)))" },
-		{ "a ** await b ** c", "((a ** (await b)) ** c)" },
+		{ "a ** await b * c", "((a ** (await b)) * c)" },
 		{ "await not b", "(await (not b))" },
 		{ "await b ** c", "((await b) ** c)" },
 		{ "await b.c() is T", "((await b.c()) is T)" },
@@ -417,7 +417,7 @@ TEST_CASE("a node path after $ or % may have whitespace between its parts") {
 TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 	const std::pair<const char *, const char *> calls[] = {
 		{ "a.b(x)", "PostfixChain(a .b CallLink(x))" },
-		{ "super(x).f().g[0]", "PostfixChain(super CallLink(x) .f () .g SubscriptLink(0))" },
+		{ "super.e(x).f().g[0]", "PostfixChain(super .e CallLink(x) .f () .g SubscriptLink(0))" },
 		{ "(int)(x)", "PostfixChain(Paren(int) CallLink(x))" },
 		{ "(a.b)(x)", "PostfixChain(Paren(PostfixChain(a .b)) CallLink(x))" },
 		{ "((f))(x)", "PostfixChain(Paren(Paren(f)) CallLink(x))" },
@@ -444,17 +444,18 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 }
 
 // B1's criterion (rewrite plan B1): a chain is a list whatever its length,
-// parsed and walked on a 512 KiB thread, and spec §2.7 still counts its links,
-// so a chain past the limit is one error.
-TEST_CASE("chains of 100,000 links are lists that parse and walk on a small stack, with one error each") {
+// parsed and walked on a 512 KiB thread. Spec 01 §1.1 item 5 counts the links
+// of all but the first, so such a chain past the limit is one error.
+TEST_CASE("chains of 100,000 links are lists that parse and walk on a small stack, with one error at most") {
 	const std::string head = "extends Node\n\nfunc f() -> void:\n\tvar c := true\n\tvar x = ";
 	struct Chain {
 		NodeKind kind;
 		std::string source;
 		uint32_t children;
+		std::vector<std::string> errors = { NESTED_TOO_DEEP };
 	};
 	const Chain chains[] = {
-		{ NodeKind::BinaryChain, head + "1" + repeat(" + 1", 99999) + "\n", 100000 },
+		{ NodeKind::BinaryChain, head + "1" + repeat(" + 1", 99999) + "\n", 100000, {} },
 		{ NodeKind::PostfixChain, head + "\"a\"" + repeat(".to_upper()", 50000) + "\n", 100001 },
 		{ NodeKind::TernaryChain, head + repeat("1 if c else ", 100000) + "1\n", 200001 },
 	};
@@ -476,7 +477,7 @@ TEST_CASE("chains of 100,000 links are lists that parse and walk on a small stac
 		REQUIRE(ran);
 		CHECK(children == chain.children);
 		CHECK(walked == file->tree.size());
-		CHECK(plain_messages(*file) == std::vector<std::string>{ NESTED_TOO_DEEP });
+		CHECK(plain_messages(*file) == chain.errors);
 	}
 }
 

@@ -51,16 +51,6 @@ enum class Frame : uint8_t {
 	Pattern,
 };
 
-// The private state of the parser that this half reads and writes: its levels,
-// and hold_report(), which keeps a report of nesting past the limit until a
-// structure ends.
-struct Inside {
-	const uint32_t &level;
-	uint32_t &deepest;
-	bool &line_failed;
-	void (Parser::*hold_report)(uint32_t);
-};
-
 // Of a binary operator, which `p_after` follows, or NONE.
 Precedence binary_precedence(TokenKind p_kind, TokenKind p_after) {
 	switch (p_kind) {
@@ -111,7 +101,6 @@ public:
 
 	Done nested(uint32_t p_levels, Frame p_frame, bool p_awaiting = false);
 	Done expression() { return nested(1, Frame::Expression); }
-	Done call_arguments();
 	Done type_path(bool p_options);
 
 private:
@@ -151,6 +140,7 @@ private:
 	Done close_ternary(Ternary &r_ternary);
 	Done operand(bool p_awaiting);
 	Done prefixed(bool p_awaiting);
+	Done call_arguments();
 	void check_range(TokenIndex p_token);
 	Done awaited(bool p_awaiting);
 	Done postfix(Done p_base, bool p_awaiting);
@@ -168,8 +158,8 @@ private:
 	uint8_t questions();
 	Done pattern_body();
 	Done container_pattern();
-	Done constructor_pattern(uint32_t p_names);
-	uint32_t called_names() const;
+	Done constructor_pattern();
+	bool at_constructor() const;
 	void rest_pattern(TokenKind p_closing);
 	// `is T` or `is not T` after the node before it.
 	Done type_test(Done p_operand);
@@ -263,18 +253,15 @@ Done Grammar::climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiti
 			while (count > 0 && chains[count - 1].precedence > precedence) {
 				current = close_chain();
 			}
-			const bool lengthens = count > 0 && chains[count - 1].precedence == precedence;
-			if (lengthens) {
+			// The operands of one level all stand equally deep (spec 01 §1.1 item 5).
+			if (count > 0 && chains[count - 1].precedence == precedence) {
 				chains[count - 1].operand.reset();
-			}
-			// `not in` was two nodes, `not (a in b)` (old parser.cpp:563-580).
-			const bool negated = p_.at_kind(TokenKind::Not);
-			bool fits = link();
-			if (negated) {
-				fits = link() && fits;
-			}
-			if (!lengthens) {
-				if (!fits) {
+				if (precedence == POWER) {
+					p_.report(p_.at(), "\"**\" after \"**\" needs parentheses, as in \"(a ** b) ** c\" or \"a ** (b ** c)\".");
+					p_.go_on();
+				}
+			} else {
+				if (!link()) {
 					refuse();
 					break;
 				}
@@ -283,11 +270,10 @@ Done Grammar::climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiti
 				count++;
 			}
 			Chain &chain = chains[count - 1];
-			p_.advance();
-			if (negated) {
+			if (p_.tokens().kind(p_.advance()) == TokenKind::Not) {
 				p_.advance();
 			}
-			chain.operand.emplace(*this, negated ? 2 : 1);
+			chain.operand.emplace(*this, 1);
 			current = chain.operand->too_deep() ? p_.skip_too_deep() : operand(p_awaiting);
 			continue;
 		}
@@ -443,11 +429,10 @@ Done Grammar::awaited(bool p_awaiting) {
 	return p_awaiting ? done : postfix(done, false);
 }
 
-// A call takes the place of the name or member it calls (old
-// parser.cpp:680-730): it follows only a Name or a MemberLink, brackets after
-// one, which may hold type arguments, or parentheses around one, so `(int)(x)`
-// is `int(x)` as in GDScript, while `f()()` and `a[0][1](x)` are not calls. A
-// call does not put the chain a level deeper.
+// A call follows only a Name or a MemberLink, brackets after one, which may hold
+// type arguments, or parentheses around one, so `(int)(x)` is `int(x)` as in
+// GDScript, while `f()()` and `a[0][1](x)` are not calls. Each link puts what is
+// before it a level deeper (spec 01 §1.1 item 5).
 Done Grammar::postfix(Done p_base, bool p_awaiting) {
 	bool callable = p_base.kind == NodeKind::Name || p_base.event == callable_;
 	// Brackets right after a name may hold its type arguments (spec 01 §1.4.2).
@@ -473,7 +458,7 @@ Done Grammar::postfix(Done p_base, bool p_awaiting) {
 		if (!call && kind != TokenKind::Period && kind != TokenKind::BracketOpen && (kind != TokenKind::Question || p_awaiting)) {
 			break;
 		}
-		const bool fits = call || link();
+		const bool fits = link();
 		if (!chained) {
 			if (!fits) {
 				refuse();
@@ -564,16 +549,14 @@ Done Grammar::call_arguments() {
 			expression();
 			close(named, NodeKind::NamedArg, bit(slot::Single::Value));
 			by_name = true;
+		} else if (by_name && !p_.at_kind(TokenKind::Comma)) {
+			// Nobody knows for which parameter it is.
+			p_.report(p_.at(), "An argument without a name comes before those with one.", code::PARAM_ORDER);
+			const Marker misplaced = open();
+			expression();
+			close(misplaced, NodeKind::Error);
 		} else {
-			if (by_name) {
-				// Nobody knows for which parameter it is.
-				p_.report(p_.at(), "An argument without a name comes before those with one.", code::PARAM_ORDER);
-				const Marker misplaced = open();
-				expression();
-				close(misplaced, NodeKind::Error);
-			} else {
-				expression();
-			}
+			expression();
 		}
 		if (!p_.comma(brackets)) {
 			break;
@@ -622,6 +605,9 @@ Done Grammar::primary() {
 			if (closed && p_.kind(call) != TokenKind::ParenOpen) {
 				p_.report(super, "\"super\" can only be called, as in \"super()\" or \"super.step()\".", code::SUPER_VALUE);
 				p_.go_on();
+			} else if (closed && !member && !in_.in_method) {
+				// Spec 02 §2.6.3 item 3.
+				p_.report(super, "\"super()\" calls the method above with the name of the one around it, and there is none here. Write the name, as in \"super.step()\".", code::MISPLACED);
 			}
 			return name;
 		}
@@ -656,6 +642,9 @@ Done Grammar::primary() {
 			const Done done = close(paren, NodeKind::Paren, bit(slot::Single::Value));
 			if (inner.event == callable_) {
 				callable_ = done.event;
+			}
+			if (inner.kind == NodeKind::Lambda || inner.event == in_.lambda) {
+				in_.lambda = done.event;
 			}
 			if (inner.kind == NodeKind::Name || inner.event == type_) {
 				type_ = done.event;
@@ -810,7 +799,11 @@ Done Grammar::type_body() {
 // §1.4.1), the `?`s after it only where `p_options`.
 Done Grammar::type_path(bool p_options) {
 	const Marker path = open();
-	type_segment();
+	if (p_.at_kind(TokenKind::String)) {
+		leaf(NodeKind::Literal);
+	} else {
+		type_segment();
+	}
 	while (p_.match(TokenKind::Period)) {
 		if (!is_name_like(p_.peek())) {
 			fail_missing(p_.found("a type name"));
@@ -936,8 +929,8 @@ Done Grammar::pattern_body() {
 	if (p_.at_kind(TokenKind::BracketOpen) || p_.at_kind(TokenKind::BraceOpen)) {
 		return container_pattern();
 	}
-	if (const uint32_t names = called_names()) {
-		return constructor_pattern(names);
+	if (at_constructor()) {
+		return constructor_pattern();
 	}
 	// A value pattern's expression is a level deeper than the pattern.
 	const TokenIndex from = p_.builder().position();
@@ -980,21 +973,9 @@ Done Grammar::container_pattern() {
 	return close(container, array ? NodeKind::ArrayPattern : NodeKind::DictPattern);
 }
 
-// `A.B(...)`, a constructor or a call, which the checker tells apart. The
-// callee is a level deeper, and each `.` in it a link.
-Done Grammar::constructor_pattern(uint32_t p_names) {
-	Marker pattern;
-	{
-		const Nest callee(*this, 1);
-		if (callee.too_deep()) {
-			return p_.skip_too_deep();
-		}
-		pattern = open();
-		for (uint32_t i = 1; i < p_names; i++) {
-			link();
-		}
-		type_path(false);
-	}
+Done Grammar::constructor_pattern() {
+	const Marker pattern = open();
+	type_path(false);
 	const uint8_t slots = bit(slot::Constructor::Type) | bit(slot::Constructor::Parts);
 	if (!p_.at_kind(TokenKind::ParenOpen)) {
 		// An error in the type arguments took the rest of the line.
@@ -1024,34 +1005,18 @@ Done Grammar::constructor_pattern(uint32_t p_names) {
 	return close(pattern, NodeKind::ConstructorPattern, slots);
 }
 
-// How many names `A.B[T].C(...)` has before its parenthesis, or 0 if it is not
-// one, or if the call is only the first operand of an expression.
-uint32_t Grammar::called_names() const {
-	const TokenArray &tokens = p_.tokens();
-	if (!p_.at_kind(TokenKind::Identifier)) {
-		return 0;
-	}
+// `A.B[T].C(...)`, and not only as the first operand of an expression.
+bool Grammar::at_constructor() const {
 	Ahead at = p_.ahead();
 	if (!p_.calls(at)) {
-		return 0;
+		return false;
 	}
 	p_.skip_type_path(at);
-	const TokenIndex end = at.at();
-	if (at.skip_brackets()) {
-		const TokenKind next = p_.kind(at);
-		if (next == TokenKind::Period || next == TokenKind::BracketOpen || next == TokenKind::Question || next == TokenKind::Is || next == TokenKind::As || next == TokenKind::If || (next != TokenKind::EndOfFile && binary_precedence(next, p_.kind(at.next())) != NONE)) {
-			return 0;
-		}
+	if (!at.skip_brackets()) {
+		return true;
 	}
-	uint32_t names = 1;
-	uint32_t open = 0;
-	for (TokenIndex token = p_.at(); token < end; token++) {
-		const TokenKind kind = tokens.kind(token);
-		open += is_opening(kind);
-		open -= is_closing(kind);
-		names += open == 0 && kind == TokenKind::Period;
-	}
-	return names;
+	const TokenKind next = p_.kind(at);
+	return next != TokenKind::Period && next != TokenKind::BracketOpen && next != TokenKind::Question && next != TokenKind::Is && next != TokenKind::As && next != TokenKind::If && (next == TokenKind::EndOfFile || binary_precedence(next, p_.kind(at.next())) == NONE);
 }
 
 // `..`, which only ends the parts that `p_closing` closes (spec 01 §1.6);
@@ -1114,28 +1079,15 @@ void Parser::run_expression() {
 }
 
 TreeBuilder::Done Parser::expression() {
-	return Grammar(*this, { level_, deepest_, line_failed_, &Parser::hold_report }).expression();
-}
-
-TreeBuilder::Done Parser::expression_or_target() {
-	return expression();
-}
-
-TreeBuilder::Done Parser::annotation_argument() {
-	if (!at_function_type(ahead(), true)) {
-		return expression();
-	}
-	const TreeBuilder::Marker operand = builder_.open();
-	type();
-	return builder_.close(operand, NodeKind::TypeOperand, bit(slot::Single::Value));
+	return Grammar(*this, inside()).expression();
 }
 
 TreeBuilder::Done Parser::type() {
-	return Grammar(*this, { level_, deepest_, line_failed_, &Parser::hold_report }).nested(1, Frame::Type);
+	return Grammar(*this, inside()).nested(1, Frame::Type);
 }
 
 TreeBuilder::Done Parser::type_path() {
-	return Grammar(*this, { level_, deepest_, line_failed_, &Parser::hold_report }).type_path(false);
+	return Grammar(*this, inside()).type_path(false);
 }
 
 /* Tokens further on */
@@ -1218,11 +1170,7 @@ bool Parser::at_function_type(Ahead p_at, bool p_enclosed) const {
 }
 
 TreeBuilder::Done Parser::pattern() {
-	return Grammar(*this, { level_, deepest_, line_failed_, &Parser::hold_report }).nested(1, Frame::Pattern);
-}
-
-TreeBuilder::Done Parser::call_arguments() {
-	return Grammar(*this, { level_, deepest_, line_failed_, &Parser::hold_report }).call_arguments();
+	return Grammar(*this, inside()).nested(1, Frame::Pattern);
 }
 
 } // namespace petrichor::compiler::syntax

@@ -222,6 +222,14 @@ lean_kinds = env.Command(
     Action(lambda target, source, env: gen_lean_kinds.generate(str(source[0]), str(source[1]), str(target[0])), "Generating $TARGET"),
 )
 
+import letters_gen
+
+env.Command(
+    build_dir + "/gen/compiler/syntax/letters.gen.inc",
+    [File("lean/Grammar/Letters.lean"), File("src/compiler/syntax/letters_gen.py")],
+    Action(lambda target, source, env: letters_gen.generate(str(source[0]), str(target[0])), "Generating $TARGET"),
+)
+
 # The operation table: src/ops/ops.txt, and the scalar primitives written in
 # Lean (lean/Ops), of which the build compiles the C that Lean emits. Lake
 # builds them and ops-gen, which writes their rows and their results on

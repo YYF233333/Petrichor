@@ -20,6 +20,17 @@ enum class Members : uint8_t { Class,
 	Struct,
 	Interface };
 
+// What parser_expr.cpp reads and writes of the parser.
+class Parser;
+struct Inside {
+	const uint32_t &level;
+	uint32_t &deepest;
+	bool &line_failed;
+	const bool &in_method;
+	uint32_t &lambda;
+	void (Parser::*hold_report)(uint32_t);
+};
+
 // Parses the tokens of one text, in which it tells the line breaks that end a
 // logical line from those that do not.
 class Parser {
@@ -102,17 +113,17 @@ public:
 	// construct at the cursor, up to its end, into a TooDeep node.
 	TreeBuilder::Done skip_too_deep();
 
-	TreeBuilder::Done class_items(bool p_file); // File or a class Block
-	TreeBuilder::Done member(); // one class item, annotations first
+	TreeBuilder::Done file_items(); // File
+	TreeBuilder::Done members(Members p_members); // a Block
+	TreeBuilder::Done member(bool p_texts); // one class item, annotations first
 	// The annotations before a member of a `p_members`: a List of Annotation, or
-	// None where each of them had an error. After an error that took the line, or
-	// before an annotation that stands alone (an export group, a warning region),
-	// the member is Dropped, and the annotations parsed are left to the node
-	// around, which the caller then closes as an Error or abandons.
+	// None where each of them had an error. Dropped where no member goes on after
+	// them, which leaves those parsed to the node around: the caller then closes it
+	// as an Error or abandons it.
 	enum class Annotated : uint8_t { None,
 		List,
 		Dropped };
-	Annotated annotations(Members p_members);
+	Annotated annotations(Members p_members, bool p_texts = false);
 	// The first `...` and the first default value in a list of parameters, by
 	// token, NO_TOKEN without one.
 	struct Optional {
@@ -123,9 +134,13 @@ public:
 	// owns both. Without `(` it fails as expect() does and gives a Missing node.
 	Optional params();
 	void check_optional(const Optional &p_optional, bool p_body);
-	// A Block after a colon: inline or indented. `p_if`: of an `if` or `elif`.
-	TreeBuilder::Done block(bool p_if = false);
-	TreeBuilder::Done function_body(); // the same, of which a statement must run
+	// An `else` may follow that of an `if` or `elif`, and that of a function of a
+	// class or struct has more in it than directives.
+	enum class Body : uint8_t { Plain,
+		If,
+		Function };
+	// A Block after a colon: inline or indented.
+	TreeBuilder::Done block(Body p_body = Body::Plain);
 	bool type_params(); // `[T: A & B]` at the cursor, a List; false without it
 	// Of a lambda, at the colon or where it lacks one.
 	TreeBuilder::Done lambda_body();
@@ -140,14 +155,9 @@ public:
 	// operands, lambda bodies. So one nesting level costs one frame of
 	// this function and its callees, which the stack budget tests measure.
 	TreeBuilder::Done expression();
-	// An assignment target or an expression statement's expression: the
-	// same, then statement() decides by the next token.
-	TreeBuilder::Done expression_or_target();
-	TreeBuilder::Done annotation_argument(); // an expression or a function type
 	TreeBuilder::Done type();
-	TreeBuilder::Done type_path(); // the cursor at its first name
+	TreeBuilder::Done type_path(); // the cursor at its first name, or at the path of a file before it
 	TreeBuilder::Done pattern();
-	TreeBuilder::Done call_arguments(); // a CallLink, cursor at `(`
 
 	TreeBuilder &builder() { return builder_; }
 	const TokenArray &tokens() const { return lexed_->tokens; }
@@ -213,16 +223,15 @@ private:
 	bool at_outer() const { return lines_.at_outer() && !(patterns_ && lines_.peek() == TokenKind::Comma); }
 	static bool begins_expression(TokenKind p_kind);
 	bool at_match_statement() const;
+	bool at_clause(const Ahead &p_at) const; // of the header of a class
+	bool at_clause() const { return !lines_.at_edge() && at_clause(ahead()); }
 	bool begins_statement_only() const;
 
 	// Recovery.
 	void error(base::Span p_span, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
 	bool in_brackets(TokenIndex p_open) const { return p_open != NO_TOKEN && lines_.brackets() == p_open; }
-	// Whether nothing is reported at the token, as an error before it was. The lexer reports a
-	// "\" that joins no line, after which the end of its line is missing nothing else.
-	bool told(TokenIndex p_token) const {
-		return line_failed_ || p_token < told_until_ || (p_token > 0 && is_layout(tokens().kind(p_token)) && tokens().kind(p_token - 1) == TokenKind::LineContinuation);
-	}
+	// Whether nothing is reported at the token, as an error before it was.
+	bool told(TokenIndex p_token) const { return line_failed_ || p_token < told_until_; }
 	const char *closing_of(TokenIndex p_open) const; // as messages name it
 	void skip_rest();
 	void take_rest();
@@ -235,14 +244,16 @@ private:
 
 	// Statements and blocks.
 	void end_of_statement();
-	bool open_block(const char *p_begins);
+	bool semicolons();
+	void end_of_line();
+	bool open_block();
 	bool begin_block(bool p_flat = false);
 	bool block_ends();
 	void close_block();
 	bool at_branch(TokenKind p_kind);
-	TreeBuilder::Done block_body();
+	TreeBuilder::Done block_body(Body p_body);
 	void missing_block();
-	void statements();
+	TokenIndex statements();
 	TreeBuilder::Done stray_block();
 	TreeBuilder::Done if_statement(const Start &p_node);
 	TreeBuilder::Done match_statement();
@@ -251,17 +262,29 @@ private:
 
 	// Declarations.
 	TreeBuilder::Done annotation(TokenIndex &r_name);
-	void lone_annotation(bool p_statement, bool p_inline = false);
+	void lone_annotation();
+	void lone_member_annotation(Members p_members);
+	void ignore_annotation(const char *p_wrong);
+	void annotations_in_line();
+	void nothing_follows(TokenIndex p_name, const char *p_wanted);
 	void end_of_items(const char *p_items);
 	void misplaced_clause();
 	bool begins_declaration() const;
 	void class_annotation(FileHeader &r_header);
-	bool abstract_is_members() const;
+	bool skip_annotation(Ahead &r_at) const;
+	void skip_line_breaks(Ahead &r_at) const;
+	bool abstract_is_members(Ahead p_at) const;
+	bool ignore_is_members() const;
 	bool annotation_heads_class() const;
 	bool head_clause(FileHeader *r_file, bool p_drop);
-	bool plain_member(Members p_members);
+	void comment_string();
+	bool other_item(Members p_members);
+	void item(Members p_members, bool p_texts = false);
+	bool ends_header() const;
+	void member_in_line(Members p_members);
+	void opens_on_next_line(TokenKind p_open);
 	void fields(bool p_signal);
-	void typed_twice();
+	void type_and_value(bool p_const, uint8_t &r_slots, uint8_t &r_attrs);
 	TreeBuilder::Done member_var(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	TreeBuilder::Done member_const(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	// `p_abstract`: the name of its @abstract, or NO_TOKEN.
@@ -277,6 +300,8 @@ private:
 	void drop_value();
 	TreeBuilder::Done interface_decl(const Start &p_decl, uint8_t p_slots, uint8_t p_attrs);
 	void interface_member();
+
+	Inside inside() { return { level_, deepest_, line_failed_, in_method_, lambda_, &Parser::hold_report }; }
 
 	base::FileId file_;
 	LexResult *lexed_;
@@ -301,17 +326,17 @@ private:
 	// structure around it ends, more nesting past the limit follows from the
 	// same error.
 	uint32_t reported_level_ = 0;
-	// The last @warning_ignore whose statement or declaration has not come yet.
+	// The last @warning_ignore whose statement or branch has not come yet.
 	TokenIndex pending_ = NO_TOKEN;
+	// In a method or an accessor with a body, where `super(...)` can stand.
+	bool in_method_ = false;
+	// The last parentheses around a lambda alone, by their event in the builder.
+	uint32_t lambda_ = TreeBuilder::Done().event;
 	// In the patterns or the guard of a branch.
 	bool patterns_ = false;
 	// How many `if`s have the cursor in a body on one line, each of which could
 	// take the `else` of the next line (spec 01 §1.2 item 3).
 	uint32_t open_ifs_ = 0;
-	// Statements so far that do something: not strings alone or regions of
-	// ignored warnings, the last of which is `note_`.
-	uint32_t statements_ = 0;
-	TokenIndex note_ = NO_TOKEN;
 	// The last statement ended in a semicolon, and another follows on its line.
 	bool semicolon_ = false;
 	ClassHeader *class_ = nullptr;
