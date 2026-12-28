@@ -1,4 +1,5 @@
 #include "compiler/base/stack.h"
+#include "compiler/front/build.h"
 #include "compiler/front/input.h"
 #include "doctest.h"
 #include "front/call_front.h"
@@ -103,6 +104,23 @@ std::optional<std::filesystem::path> facts_folder() {
 	return folder ? std::optional<std::filesystem::path>(folder) : std::nullopt;
 }
 
+// What the check and the build of a project ask of the engine too. No sample has a script of
+// another language, whose class and members Lean works out itself there.
+bool is_of_engine(const wire::Fact &p_fact) {
+	using Kind = wire::Fact::Kind;
+	switch (p_fact.kind()) {
+		case Kind::HostClass:
+		case Kind::HostNames:
+		case Kind::HostMember:
+		case Kind::HostEnum:
+		case Kind::Builtin:
+		case Kind::Operators:
+			return true;
+		default:
+			return false;
+	}
+}
+
 } // namespace
 
 TEST_CASE("the facts of the sample projects are those worked out by hand") {
@@ -111,6 +129,7 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		return;
 	}
 	int compared = 0;
+	int of_engine = 0;
 	for (const auto &entry : std::filesystem::directory_iterator(PROJECTS)) {
 		const std::string name = entry.path().filename().string();
 		CAPTURE(name);
@@ -122,13 +141,21 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		ProjectFiles project(entry.path(), &*expected);
 		CHECK(project.numbered());
 		const KnownItems items(*expected);
+		const front::BuildFacts build(project.tables(), project.state().snapshot(), project.facts().parts().host);
 		for (const Answered &answered : expected->facts) {
+			const wire::Fact &fact = std::get<wire::Fact>(answered.question);
 			wire::Bytes bytes;
-			CHECK_FALSE(project.facts().answer(std::get<wire::Fact>(answered.question), items, bytes));
+			CHECK_FALSE(project.facts().answer(fact, items, bytes));
 			const std::string question = words_of(wire::encode(answered.question));
 			CAPTURE(question);
 			CHECK(words_of(bytes) == words_of(answered.answer));
 			compared++;
+			if (is_of_engine(fact)) {
+				wire::Bytes built;
+				CHECK(build.answer(answered.question, built));
+				CHECK(words_of(built) == words_of(answered.answer));
+				of_engine++;
+			}
 		}
 		if (const auto folder = facts_folder()) {
 			write_file(*folder / (name + ".transcript"), project.transcript().encode());
@@ -136,6 +163,7 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		}
 	}
 	MESSAGE(compared << " facts compared");
+	MESSAGE(of_engine << " of them also as a build answers them");
 }
 
 TEST_CASE("a project that takes over the tables of another one has the same facts" * doctest::test_suite("table-reuse")) {
