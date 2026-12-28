@@ -139,10 +139,12 @@ class Dispatch(unittest.TestCase):
         result = self.a.parent / "result.json"
         run = {"tree": tree, "tree at the end": tree, "steps": {"editor": 0}, "not in git": [], "not run": ["other"]}
         args = ("close", self.out / "one", "--reviewed", head, "--result", result)
+        job = self.out / "one/job.json"
+        job.write_text(json.dumps({**dispatch.read(job), "checks": ["lake", "scons", "cold"]}), encoding="utf-8")
         run["steps"]["cold"] = 0
         result.write_text(json.dumps(run))
-        self.cli(*args, error="lake was not run")
-        for stage in ("lake", "scons", "cold"):
+        self.cli(*args, error="format was not run")
+        for stage in ("format", "kinds", "words", "rows", "lake", "scons", "cold"):
             (result.parent / (stage + ".log")).write_text("ok")
             run["steps"][stage] = 0
         del run["steps"]["cold"]
@@ -156,9 +158,10 @@ class Dispatch(unittest.TestCase):
         result.write_text(json.dumps(run))
         self.cli(*args, error="sources changed")
 
-    def test_readers_need_current_samples(self):
+    def test_readers_need_current_inputs(self):
         for reader in ("front-check", "syntax-check"):
             self.assertTrue({"front-test", "compiler-tests"} <= set(dispatch.checks([reader])))
+        self.assertEqual(dispatch.checks(["compile"]), ["format", "kinds", "words", "rows", "lake", "corek-trace", "scons", "compile"])
 
     def test_scope_update_preserves_both_roles_and_original_base(self):
         self.prepare()

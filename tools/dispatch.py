@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from check_all import STEPS, recorded
+from check_all import GENERATORS, STEPS, recorded
 
 ROOT = Path(__file__).resolve().parents[1]
 CARDS = ROOT / "skills/pair"
@@ -77,9 +77,13 @@ def checks(names):
         required.add("compiler-tests")
     if "compiler-tests" in required:
         required.add("front-test")
+    if "compile" in required:
+        required.add("corek-trace")
     for gate in ("lake", "scons"):
         if required.intersection(STEPS[STEPS.index(gate) + 1:]):
             required.add(gate)
+    if "lake" in required:
+        required.update(GENERATORS)
     return [name for name in STEPS if name in required]
 
 
@@ -212,7 +216,7 @@ def close(job, reviewed, tested, result, includes):
     require(snapshot(root, reviewed) == tree, f"Reviewed {reviewed}, delivering tree {tree}. Review the difference")
     if result:
         run = read(result)
-        required = job["checks"] or checks(run["steps"])
+        required = checks(job["checks"] or run["steps"])
         require(required, "Empty run")
         observed = recorded(result.parent, run, required)
         require(observed.tree == tree, f"Run {observed.tree}, delivering {tree}")

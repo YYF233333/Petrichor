@@ -66,11 +66,16 @@ def independent(*steps):
     return steps if JOBS > 1 else [steps]
 
 
-FORMAT = [*PY, "src/exec/format_gen.py"]
+GENERATORS = {
+    "format": [*PY, "src/exec/format_gen.py"],
+    "kinds": [*PY, "src/compiler/syntax/gen_lean_kinds.py"],
+    "words": [*PY, "src/compiler/language_gen.py"],
+    "rows": [*PY, "src/library/gen_library.py"],
+}
+
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
-    [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]],
-     ["grey", [*PY, "-B", "tools/check_context.py"]], ["tools", [*PY, "-B", "-m", "unittest", "discover", "-s", "tests/tools", "-v"]]],
+    [*GENERATORS.items(), ["grey", [*PY, "-B", "tools/check_context.py"]], ["tools", [*PY, "-B", "-m", "unittest", "discover", "-s", "tests/tools", "-v"]]],
     # corek-trace is no default target, and SCons builds it only where it has no cached fixtures.
     [["lake", ["lake", "build"]]],
     [["corek-trace", ["lake", "build", "corek-trace"]]],
@@ -357,7 +362,7 @@ def check(godot, only, previous=None, fail_on_regression=False):
             if fail_on_regression:
                 return 2
     before, head = tree(), git("rev-parse", "HEAD")
-    folder = RUNS / f"{time.strftime('%m%d-%H%M%S')}-{before[:10]}"
+    folder = RUNS / f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{before[:10]}"
     folder.mkdir(parents=True)
     for name in ("front-samples", "front-facts"):
         (ROOT / "build" / name).mkdir(parents=True, exist_ok=True)
@@ -370,13 +375,14 @@ def check(godot, only, previous=None, fail_on_regression=False):
         with concurrent.futures.ThreadPoolExecutor(len(stage)) as threads:
             for done in threads.map(lambda item: chain(item, folder, godot, len(chosen) == 1), chosen):
                 codes.update(done)
-        blocked = any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons", "generated"))
+        blocked = any(codes.get(name) for name in (*GENERATORS, "lake", "corek-trace", "scons", "generated"))
         if blocked:
             break
     after = tree()
     # A new file that nobody has added is on this disk and in no commit.
     strangers = git("ls-files", "--others", "--exclude-standard", "--", "src", "lean", "tests", "tools", "docs", "grey", "skills", ".github").split("\n")
-    result = {"tree": before, "tree at the end": after, "head": head, "not in git": [name for name in strangers if name], "steps": codes, "not run": [name for name in STEPS if name not in codes]}
+    result = {"tree": before, "tree at the end": after, "head": head, "finished_ns": time.time_ns(),
+              "not in git": [name for name in strangers if name], "steps": codes, "not run": [name for name in STEPS if name not in codes]}
     unfinished = folder / "result.part"
     unfinished.write_text(json.dumps(result, indent=1), encoding="utf-8")
     unfinished.replace(folder / "result.json")
@@ -409,15 +415,17 @@ def problems(result, wanted):
 def verify(commit):
     wanted = git("rev-parse", f"{commit}^{{tree}}")
     runs = []
-    for path in sorted(RUNS.glob("*/result.json")):
+    for path in RUNS.glob("*/result.json"):
         result = json.loads(path.read_text(encoding="utf-8"))
         if result["tree"] == wanted:
-            runs.append((path.parent.name, problems(result, wanted)))
+            finished = result["finished_ns"] if "finished_ns" in result else path.stat().st_mtime_ns
+            runs.append((finished, path.parent.name, problems(result, wanted)))
     if not runs:
         print(f"{commit}: no run of tools/check_all.py on its tree {wanted[:10]}")
         return 1
     # A run of some steps takes nothing back that a full one has shown, unless one of them failed.
-    name, wrong = ([run for run in runs if not run[1] or any(why.endswith(" failed") for why in run[1])] or runs)[-1]
+    decisive = [run for run in runs if not run[2] or any(why.endswith(" failed") for why in run[2])]
+    _, name, wrong = max(decisive or runs)
     print(f"{commit}: {name}: " + ("; ".join(wrong) or "all steps passed"))
     return 1 if wrong else 0
 
