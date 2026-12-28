@@ -1,13 +1,9 @@
 // Prints what the compiler reports for many small projects, for tests/cases/run.py.
 //
-//     case_reports PROJECTS [LIBRARY [--recovery]]
+//     case_reports PROJECTS [LIBRARY]
 //
 // LIBRARY is the Lean library (`scons lean_library`). With it each project gets the check that
 // the editor asks for (Project::analyze). Without it only the parser in C++ speaks.
-//
-// Of a file with a syntax error the check says only that. With --recovery the parser in C++ goes
-// on behind the error, and the solver checks what it recovers of the scripts. That is no part of
-// the check, and looks at no scene.
 //
 // PROJECTS is a file with one entry after the other:
 //
@@ -29,19 +25,16 @@
 //
 // One process for all of them, since the engine's classes have to be read only once.
 
-#include "compiler/base/stack.h"
 #include "compiler/project/project.h"
+#include "compiler/syntax/parser.h"
 #include "front/load_front.h"
 #include "front/project_files.h"
-#include "front/reports.h"
-#include "front/solver.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
-#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -61,6 +54,7 @@
 namespace base = petrichor::compiler::base;
 namespace front = petrichor::compiler::front;
 namespace project = petrichor::compiler::project;
+namespace syntax = petrichor::compiler::syntax;
 namespace tests = petrichor::tests;
 
 namespace {
@@ -183,50 +177,30 @@ std::string why_not_done(const front::Ended &p_ended) {
 	return std::holds_alternative<front::Done>(p_ended) ? "" : "it was stopped";
 }
 
-// The parser in C++, and with a library the solver on what the parser recovers.
-class Recovery {
+class Parser {
 public:
-	explicit Recovery(PetrichorFront p_front) :
-			front_(p_front) {}
-
-	// Gives why there is no whole answer, or nothing.
 	std::string check(const Project &p_project) {
-		// The tables of the project before have the engine's classes already.
-		project_ = std::make_unique<tests::ProjectFiles>(p_project.files, project_.get());
-		front::Store store;
-		const std::string why = front_ ? solve(store) : "";
-		const front::Places places(project_->tables(), project_->decls(), nullptr);
-		for (const auto &script : project_->decls().scripts()) {
-			const base::SourceText &source = script.tree->text();
-			const uint32_t mark = uint32_t(source.bytes().size()) - source.size();
-			for (const base::Diagnostic &report : front::reports_of(script.outline->file.index(), store, places, project_->decls())) {
-				const std::string_view path = project_->tables().paths.text(report.location.file);
+		for (const auto &[path, bytes] : p_project.files) {
+			const size_t dot = path.rfind('.');
+			if (dot == std::string::npos || path.substr(dot) != ".pet") {
+				continue;
+			}
+			const auto source = base::SourceText::make(bytes);
+			if (!source) {
+				return path + " is too large";
+			}
+			const auto file = syntax::parse(paths_.intern("res://" + path), source);
+			const uint32_t mark = uint32_t(bytes.size()) - source->size();
+			for (const base::Diagnostic &report : file->diagnostics) {
 				const base::Span &span = report.location.span;
-				print(p_project, path.empty() ? "prelude" : std::string(path.substr(SCHEME.size())), base::Span{ mark + span.begin, mark + span.end }, name_of(report.severity), report.severity == base::Severity::Error ? report.code : report.warning, report.message);
+				print(p_project, path, base::Span{ mark + span.begin, mark + span.end }, name_of(report.severity), report.code, report.message);
 			}
 		}
-		return why;
+		return "";
 	}
 
 private:
-	std::string solve(front::Store &r_store) const {
-		const front::StopFlag go{ front::Stop::No };
-		const front::ScriptInputs inputs(project_->decls());
-		std::vector<uint32_t> files;
-		for (const auto &script : project_->decls().scripts()) {
-			files.push_back(script.outline->file.index());
-		}
-		front::Solver solver(front_, r_store);
-		front::Ended ended;
-		const bool ran = base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-			solver.set_state(project_->facts(), inputs);
-			ended = solver.files(files, go);
-		});
-		return ran ? why_not_done(ended) : "its thread did not start";
-	}
-
-	PetrichorFront front_;
-	std::unique_ptr<tests::ProjectFiles> project_;
+	base::PathTable paths_;
 };
 
 // What the editor says of a project.
@@ -295,9 +269,8 @@ int main(int p_count, char **p_arguments) {
 	std::ifstream file(p_count > 1 ? p_arguments[1] : "", std::ios::binary);
 	const std::string bytes{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
 	std::vector<Project> projects;
-	const bool recovery = p_count == 4 && std::string_view(p_arguments[3]) == "--recovery";
-	if (p_count > (recovery ? 4 : 3) || bytes.empty() || !read(bytes, projects)) {
-		std::fprintf(stderr, "case_reports PROJECTS [LIBRARY [--recovery]]: the projects cannot be read\n");
+	if (p_count > 3 || bytes.empty() || !read(bytes, projects)) {
+		std::fprintf(stderr, "case_reports PROJECTS [LIBRARY]: the projects cannot be read\n");
 		return 2;
 	}
 	const PetrichorFront library = p_count > 2 ? tests::load_front(p_arguments[2]) : nullptr;
@@ -316,10 +289,10 @@ int main(int p_count, char **p_arguments) {
 		}
 		return 0;
 	};
-	if (library && !recovery) {
+	if (library) {
 		std::printf("runs\tlean\tscenes\n");
 		return check_all(Checker(library));
 	}
-	std::printf(library ? "runs\tparser\tlean\n" : "runs\tparser\n");
-	return check_all(Recovery(library));
+	std::printf("runs\tparser\n");
+	return check_all(Parser{});
 }

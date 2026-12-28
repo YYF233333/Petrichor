@@ -21,9 +21,11 @@ extra diagnostic counts as a failure. An error that begins with `[unsupported]` 
 extra one, and answers for no mark. What the check could not look at in a scene is listed as
 a gap. Only `--parser` limits the comparison to diagnostics that the parser in C++ can produce.
 
-The check says of a file with a syntax error only that, so it misses the other marks there.
-`--recovery` compares the marks with what the parser in C++ and the solver say, which go on
-behind the error, but look at no scene. It shows nothing about the check.
+When the project check reports a syntax error, it can miss other marks in the same file.
+Run `python tests/cases/run.py --parser --only ch2/parts` to see where parsing continued.
+[Recovery observations](recovery.txt) identify the marks that the old solver found on
+recovered trees and show how to check them with the syntax errors removed.
+The original cases still supply the expectations.
 
 `python tests/cases/steps.py ARTIFACTS GODOT` runs compiled projects in a headless
 Godot. Each directory in ARTIFACTS has the name of a case project, with the
