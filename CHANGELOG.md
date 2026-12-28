@@ -23,6 +23,9 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime reports `CallFailed` when `call()` hands over an argument that does not fit, where it reported `CallArgs` ([fbd659d1](https://github.com/YYF233333/Petrichor/commit/fbd659d1)).
+- Runtime refuses a freed object that is passed by itself to a `Variant` parameter or written to a `Variant` property by name, as it does for every other type ([fbd659d1](https://github.com/YYF233333/Petrichor/commit/fbd659d1)).
+- Runtime shows a container within itself as `...`, so an array of 1 and itself prints `[1, ...]`, where it printed `[1, [...]]` ([12be3a31](https://github.com/YYF233333/Petrichor/commit/12be3a31)).
 - Runtime orders packed arrays by their first item that differs, so `PackedInt32Array([1, 9]) < PackedInt32Array([2])` is `true`, where it compared the lengths first ([cd9d8278](https://github.com/YYF233333/Petrichor/commit/cd9d8278)).
 - Runtime makes one copy of a resource in one `duplicate_deep()`, however often the container holds it, in dictionary keys, struct fields and other resources, too ([64346ad4](https://github.com/YYF233333/Petrichor/commit/64346ad4)).
 - Runtime keeps a packed array that stands in a container twice one array in a deep copy ([64346ad4](https://github.com/YYF233333/Petrichor/commit/64346ad4)).
@@ -118,6 +121,7 @@ Writing entries:
 
 ### Fixed
 
+- Runtime no longer crashes when a `Variant` that held an object from before `free()` is passed by name to a parameter of a class ([fbd659d1](https://github.com/YYF233333/Petrichor/commit/fbd659d1)).
 - Editor no longer marks legal code as a syntax error before the check comes, such as `class Empty: pass`, an empty enum, `;;`, a base within another file, or `pass` between the branches of a `match` ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).
 - Editor marks at once what the check refuses: `a ** b ** c`, a lambda that nothing calls, `super()` outside of a method, characters that turn the direction of text, `\u0000` in a text, and hexadecimal numbers from 2^63 on ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).
 - Formatter takes a function whose `(` stands on the next line ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).

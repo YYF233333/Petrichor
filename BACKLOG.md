@@ -128,10 +128,17 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Runtime
 
-- `tests/cases/steps.py` has five wrong cases on `rebuild-0.6-spec`, of three defects:
-  - A lambda connected to a signal of its own object leaves two objects at exit (`ch4/errors.pet`, `ch5/holders.pet`, `ch5/signals.pet`, §5.3.5).
-  - `call()` with an object that is gone reports `CallArgs` where §6.3.2 has `CallFailed` (`ch6/freed.pet`).
-  - An array that holds itself prints as `[1, [...]]` and not as `[1, ...]` (`ch6/text.pet`, §6.4.2).
+- A freed object still comes in as the result of an engine call and as a property read by name, where spec §6.1.2 point 1 has a `ProgramError`. As an argument, a written property or a signal's argument it is refused (`receive_native()` in `src/adapter/crossing.cpp`). Whether the spec should keep the error for results is open, as `is_instance_valid(node.get_meta("target"))` could then never be written (`01bebc69` has the choice and what would reopen it).
+  ```gdscript
+  var n := Node.new()
+  var holder := Node.new()
+  holder.set_meta("x", n)
+  n.free()
+  print(holder.get_meta("x"))              # <Freed Object>
+  print(holder.get("metadata/x"))          # <Freed Object>
+  print(holder.call("get_meta", "x"))      # <Freed Object>
+  ```
+- A write by name that is refused, as `set("saved", freed)` or `set("speed", "3")`, reports `WriteRefused` at the declaration of the member and not at the `set(...)` (spec §6.3.2 point 1). `ch6/by-name.pet`, `ch6/leaves.pet` and `ch6/received.pet` have the cases, which wait for the compiler.
 - A packed array read out of a frozen key of a plain dictionary is the one in the key, not a copy (spec §4.4.4 point 2):
   ```gdscript
   var p: PackedInt32Array = [1]
