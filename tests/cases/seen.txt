@@ -258,6 +258,8 @@ author | ch3/more-room.pet | 3.5.1e1 3.2.1: a literal within `Some` is for the t
 author | ch3/more-room.pet | 3.1.2c 3.1.1.2d: a Variant becomes a transform as the value in it does
 review | ch3/more-room.pet | 3.1.2c 4.3.1.1: a container made from a Variant holds its items as long as anything else would
 author | ch3/more-room.pet | 6.1.2.1a 3.1.1.2d: a transform by name becomes one with more room
+author | ch3/variant-construct.pet | 3.1.2c 6.1.2.1a1: an array in a Variant becomes a packed one item by item, as a known array does
+review | ch3/variant-construct.pet | 3.1.2c 6.1.2.1a1: so the items of texts and vectors become those of the packed array, and what does not is refused
 author | ch5/counted/needs_count.pet | 5.1.2.2b3: the engine makes the script of a node without arguments, and on the class that the script extends or one below it
 author | ch5/signals.pet | 4.2.3.5 5.3.5.1: a connection forgets what `bind` has added, so the function alone finds it and ends it
 author | ch5/signals.pet | 4.2.3.5 5.3.5.1b: so it is connected once, whatever is bound

@@ -73,8 +73,8 @@ FaultKind found(const Type &p_class, const Node *p_node, FaultKind p_other, Opti
 	return FaultKind::NONE;
 }
 
-// The pairs that Variant::construct takes and T(x) does not, as T has no
-// constructor from such an x (src/ops/methods.txt, 3.1.2).
+// The pairs that Variant::construct takes and T(x) does not, as such an x does
+// not go to what a constructor of T takes (src/ops/methods.txt, 3.1.2).
 bool only_variant(Variant::Type p_to, Variant::Type p_from) {
 	switch (p_to) {
 		case Variant::COLOR:
@@ -83,7 +83,7 @@ bool only_variant(Variant::Type p_to, Variant::Type p_from) {
 			return p_from == Variant::TRANSFORM3D;
 		case Variant::TRANSFORM3D:
 		case Variant::PROJECTION:
-			return p_from == Variant::BASIS || p_from == Variant::QUATERNION || p_from == Variant::TRANSFORM2D;
+			return p_from == Variant::QUATERNION;
 		default:
 			return false;
 	}
@@ -148,13 +148,16 @@ FaultKind rows::variant_construct(const Type &T, const Variant &a1, Slot *r0) {
 		*r0 = pet_int_of_float(value);
 		return FaultKind::NONE;
 	}
-	if (Variant placed = a1; to == Variant::TRANSFORM3D && place(placed)) {
-		return take_item(T, placed, r0) ? FaultKind::NONE : FaultKind::ConstructFailed;
-	}
 	if (from == Variant::NIL || from == Variant::OBJECT || only_variant(to, from)) {
 		return FaultKind::ConstructFailed;
 	}
-	const Variant *args[] = { &a1 };
+	if (is_packed(to) && from == Variant::ARRAY) {
+		return packed_of(T, a1, r0) ? FaultKind::NONE : FaultKind::ElementType;
+	}
+	// The engine reads no number from a path (src/ops/methods.txt, 3.1.2).
+	const bool path_to_number = from == Variant::NODE_PATH && (to == Variant::INT || to == Variant::FLOAT);
+	const Variant given = path_to_number ? Variant(text_of_path(a1)) : a1;
+	const Variant *args[] = { &given };
 	Variant made;
 	GDExtensionCallError error;
 	gdextension_interface::variant_construct(GDExtensionVariantType(to), made._native_ptr(), reinterpret_cast<const GDExtensionConstVariantPtr *>(args), 1, &error);

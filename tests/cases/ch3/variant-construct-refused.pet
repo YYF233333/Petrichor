@@ -1,0 +1,34 @@
+# §3.1.1 item 2, §3.1.2 and §3.3 item 2 for the checker:
+# implicit conversions still take only one step, and static `T(x)` allows
+# exactly the constructors reached by at most one implicit step on the argument.
+
+
+#> 3.1.1.2d: one step
+func f(b: Basis) -> void:
+	var p: Projection = b  #! mismatch at `b`
+
+
+#> 3.1.1.2d 3.1.1.2c: no two-step implicit conversion for transforms or texts
+func one_step_more(flat: Transform2D, q: Quaternion, path: NodePath, name: StringName) -> void:
+	var p1: Projection = flat  #! mismatch at `flat`
+	var p2: Projection = q  #! mismatch at `q`
+	var t: Transform3D = q  #! mismatch at `q`
+	var n: int = path  #! mismatch at `path`
+	var r: float = path  #! mismatch at `path`
+	var sn: StringName = path  #! mismatch at `path`
+	var np: NodePath = name  #! mismatch at `name`
+
+
+#> 3.1.2a 3.3.2c: static `T(x)` matches the constructors reached in one step, and refuses the rest
+func static_casts(b: Basis, flat: Transform2D, t3d: Transform3D, q: Quaternion, path: NodePath, name: StringName, v3i: Vector3i) -> void:
+	print(Projection(b), Projection(flat), Projection(t3d))
+	print(int(path), float(path), int(name), float(name))
+	print(Color(path), Color(name), Plane(v3i), StringName(path), NodePath(name))
+	print(Projection(q))  #! overload at `(q)`
+	print(Transform3D(q))  #! overload at `(q)`
+	print(Transform2D(t3d))  #! overload at `(t3d)`
+	print(Transform2D(b))  #! overload at `(b)`
+	print(Basis(t3d))  #! overload at `(t3d)`
+	print(Quaternion(t3d))  #! overload at `(t3d)`
+	print(bool(path))  #! overload at `(path)`
+	print(bool(name))  #! overload at `(name)`

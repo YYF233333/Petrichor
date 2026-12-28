@@ -124,11 +124,13 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.1.2 | conv String to int or float, written int(s), float(s) -> int | ask String.to_int(#0), ask String.to_float(#0), by the rule | -
 # T is int, float, bool, String, StringName, NodePath or a math type of the engine. What v holds
 # is converted as by T(x) for an x of just that type: for int, float and bool by the lines above,
-# for the others by the constructor that has one parameter of that type, or a String for any
-# text. Variant::construct alone takes more: its can_convert_strict lets eight pairs through for
-# which there is none (Color of an int, Transform2D of a Transform3D, Transform3D and Projection
-# of a Basis, a Quaternion or a Transform2D; core/variant/variant_construct.cpp:264-289 and
-# variant.cpp:560-890, 6b1d992).
+# for the others by the constructor whose one parameter it goes to (3.1.1.2), as a Basis goes to
+# the Transform3D of Projection. Variant::construct differs in six pairs. Its can_convert_strict
+# lets four through that do not go to a parameter (Color of an int, Transform2D of a Transform3D,
+# Transform3D and Projection of a Quaternion; core/variant/variant_construct.cpp:264-289 and
+# variant.cpp:560-890, 6b1d992). It reads no int or float from a NodePath, which goes to the String
+# that they are read from (variant_construct.h:228). A packed array of an Array is the P(Array) of
+# 4.5.1, where Variant::construct makes something of every item.
 3.1.2 | T(v), v a Variant -> T | ask variant.construct(#0) | FloatToInt ConstructFailed ElementType
 3.1.2 | Variant(x) -> Variant | ask value.encode(#0) | EncodeFailed
 3.1.2 | Array(p), p a packed array -> Array | ask Array.new.P(#0), by the rule | -

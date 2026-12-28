@@ -159,16 +159,19 @@ void rows::packed_copy(const Type &P, Packed a0, Slot *r0) {
 }
 
 FaultKind rows::packed_from_array(const Type &P, const Type &, List a0, Slot *r0) {
+	return packed_of(P, a0.shared(), r0) ? FaultKind::NONE : FaultKind::ElementType;
+}
+
+bool packed_of(const Type &p_type, const Array &p_items, Slot *r_slot) {
 	Slot slot;
-	packed_new(P, &slot);
-	Owned made(P, &slot);
-	const Array &source = a0.shared();
-	const bool valid = visit(Packed(P, &slot), [&](auto &r_array) {
+	rows::packed_new(p_type, &slot);
+	Owned made(p_type, &slot);
+	const bool valid = visit(Packed(p_type, &slot), [&](auto &r_array) {
 		using E = ItemOf<std::decay_t<decltype(r_array)>>;
 		Tag tag;
 		tag.type = GetTypeInfo<E>::VARIANT_TYPE;
-		for (int64_t i = 0; i < source.size(); i++) {
-			const Variant &item = source[i];
+		for (int64_t i = 0; i < p_items.size(); i++) {
+			const Variant &item = p_items[i];
 			// Copying an object here could run user code (§4.1.2).
 			if (type_of(item) == Variant::OBJECT) {
 				return false;
@@ -180,11 +183,10 @@ FaultKind rows::packed_from_array(const Type &P, const Type &, List a0, Slot *r0
 		}
 		return true;
 	});
-	if (!valid) {
-		return FaultKind::ElementType;
+	if (valid) {
+		made.into(r_slot);
 	}
-	made.into(r0);
-	return FaultKind::NONE;
+	return valid;
 }
 
 // Out of a constant or the key of a dictionary the item comes as an array of

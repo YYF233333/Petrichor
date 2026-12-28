@@ -203,7 +203,7 @@ func as_number(b: bool) -> int:
 #> call number([])
 #>   ! ConstructFailed at `int(v)`
 #> call number(^"12")
-#>   ! ConstructFailed at `int(v)`
+#>   12
 @reflect func number(v: Variant) -> void:
 	print(int(v))
 

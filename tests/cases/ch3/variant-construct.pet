@@ -1,0 +1,241 @@
+# §3.1.2c, §3.1.2b, §3.1.1.2d and §6.1.2.1a at run time:
+# `T(v)` for a `Variant` matches static `T(x)`, while implicit conversions in
+# by-name calls still take only one step.
+
+
+#> 3.1.2c: a projection from what becomes a `Transform3D`
+#> call projections()
+#>   true
+#>   true
+@reflect func projections() -> void:
+	var turned := Basis.from_scale(Vector3(2, 3, 4))
+	var w: Variant = turned
+	print(Projection(w) == Projection(turned))
+	var flat := Transform2D(Vector2(1, 2), Vector2(3, 4), Vector2(5, 6))
+	w = flat
+	print(Projection(w) == Projection(flat))
+
+
+#> 3.1.2c: a projection from a general basis, a transform2d, a transform3d or another projection
+#> call projections_general()
+#>   true
+#>   true
+#>   true
+#>   true
+@reflect func projections_general() -> void:
+	var sheared := Basis(Vector3(1, 2, 3), Vector3(4, 5, 6), Vector3(7, 8, 10))
+	var u: Variant = sheared
+	print(Projection(u) == Projection(sheared))
+	var moved := Transform2D(0.5, Vector2(3, -4))
+	u = moved
+	print(Projection(u) == Projection(moved))
+	var t3d := Transform3D(sheared, Vector3(9, -2, 1))
+	u = t3d
+	print(Projection(u) == Projection(t3d))
+	var proj := Projection(t3d)
+	u = proj
+	print(Projection(u) == proj)
+
+
+#> 3.1.2c 3.1.2b: a number from a path
+#> call numbers(^"12")
+#>   12 12.0
+#>   12 12.0
+@reflect func numbers(v: Variant) -> void:
+	var p := ^"12"
+	print(int(p), " ", float(p))
+	print(int(v), " ", float(v))
+
+
+#> 3.1.2c 3.1.2b: numbers from paths and string names with signs, decimals, exponents and text
+#> needs Godot
+#> call numbers_more(^"-7")
+#>   -7 -7.0
+#> call numbers_more(^"2.5")
+#>   2 2.5
+#> call numbers_more(^"1e3")
+#>   13 1000.0
+#> call numbers_more(^"abc")
+#>   0 0.0
+#> call numbers_more(^"")
+#>   0 0.0
+#> call numbers_more(&"12")
+#>   12 12.0
+#> call numbers_more(&"2.5")
+#>   2 2.5
+@reflect func numbers_more(v: Variant) -> void:
+	print(int(v), " ", float(v))
+
+
+#> 3.1.2c 3.1.2b: a number from a multi-segment path matches the static conversion
+#> needs Godot
+#> call number_from_segments()
+#>   true true
+@reflect func number_from_segments() -> void:
+	var p := ^"12/34"
+	var w: Variant = p
+	print(int(w) == int(p), " ", float(w) == float(p))
+
+
+#> 3.1.2c: other constructors reached through a single widening step
+#> call other_widening()
+#>   true true true
+#>   true
+#>   true
+#>   true true
+@reflect func other_widening() -> void:
+	var sn := &"red"
+	var np := ^"red"
+	var v1: Variant = sn
+	var v2: Variant = np
+	print(Color(v1) == Color(sn), " ", Color(v2) == Color(np), " ", Color(v1) == Color.RED)
+	var n3 := Vector3i(1, 0, 0)
+	var v3: Variant = n3
+	print(Plane(v3) == Plane(n3))
+	var proj := Projection(Transform3D(Basis.from_scale(Vector3(2, 3, 4)), Vector3(5, 6, 7)))
+	var v4: Variant = proj
+	print(Transform3D(v4) == Transform3D(proj))
+	var np2 := ^"a/b"
+	var sn2 := &"a/b"
+	var v5: Variant = np2
+	var v6: Variant = sn2
+	print(StringName(v5) == StringName(np2), " ", NodePath(v6) == NodePath(sn2))
+
+
+#> 3.1.2c: no such constructor
+#> call from_quaternion(Quaternion.IDENTITY)
+#>   ! ConstructFailed at `Projection(v)`
+#> call from_quaternion(null)
+#>   ! ConstructFailed at `Projection(v)`
+@reflect func from_quaternion(v: Variant) -> void:
+	print(Projection(v))
+
+
+#> 3.1.2c: nor this one
+#> call placed(Quaternion.IDENTITY)
+#>   ! ConstructFailed at `Transform3D(v)`
+#> call placed(null)
+#>   ! ConstructFailed at `Transform3D(v)`
+@reflect func placed(v: Variant) -> void:
+	print(Transform3D(v))
+
+
+#> 3.1.2c: narrowing or unrelated transforms and booleans from text still fail
+#> call no_transform2d(Transform3D.IDENTITY)
+#>   ! ConstructFailed at `Transform2D(v_t2d)`
+#> call no_transform2d(Basis.IDENTITY)
+#>   ! ConstructFailed at `Transform2D(v_t2d)`
+#> call no_basis(Transform3D.IDENTITY)
+#>   ! ConstructFailed at `Basis(v_bas)`
+#> call no_quaternion(Transform3D.IDENTITY)
+#>   ! ConstructFailed at `Quaternion(v_quat)`
+#> call no_bool(^"1")
+#>   ! ConstructFailed at `bool(v_bool)`
+#> call no_bool(&"1")
+#>   ! ConstructFailed at `bool(v_bool)`
+#> call no_packed(PackedFloat64Array([1.0]))
+#>   ! ConstructFailed at `PackedInt32Array(v_pack)`
+@reflect func no_transform2d(v_t2d: Variant) -> void:
+	print(Transform2D(v_t2d))
+
+@reflect func no_basis(v_bas: Variant) -> void:
+	print(Basis(v_bas))
+
+@reflect func no_quaternion(v_quat: Variant) -> void:
+	print(Quaternion(v_quat))
+
+@reflect func no_bool(v_bool: Variant) -> void:
+	print(bool(v_bool))
+
+@reflect func no_packed(v_pack: Variant) -> void:
+	print(PackedInt32Array(v_pack))
+
+
+@reflect func takes(p: Projection) -> void:
+	print(p == Projection.IDENTITY)
+
+@reflect func takes_int(n: int) -> void:
+	print(n)
+
+@reflect func takes_float(f: float) -> void:
+	print(f)
+
+
+#> 6.1.2.1a 3.1.1.2d: one step by name
+#> call by_name("takes")
+#>   ! CallFailed at `call(name, Basis.IDENTITY)`
+#> call by_name_t2d("takes")
+#>   ! CallFailed at `call(name, Transform2D.IDENTITY)`
+#> call by_name_path("takes_int")
+#>   ! CallFailed at `call(name, ^"12")`
+#> call by_name_path("takes_float")
+#>   ! CallFailed at `call(name, ^"12")`
+#> call by_name_ok()
+#>   true
+@reflect func by_name(name: String) -> void:
+	call(name, Basis.IDENTITY)
+
+@reflect func by_name_t2d(name: String) -> void:
+	call(name, Transform2D.IDENTITY)
+
+@reflect func by_name_path(name: String) -> void:
+	call(name, ^"12")
+
+@reflect func by_name_ok() -> void:
+	call("takes", Transform3D.IDENTITY)
+
+
+#> 3.1.2c 6.1.2.1a1: an array in a Variant becomes a packed one item by item, as a known array does
+#> call held_items([1, 2.0])
+#>   [1, 2]
+#>   [1.0, 2.0]
+#> call held_items([1, 1.5])
+#>   ! ElementType at `PackedInt32Array(held)`
+#> call held_items(["a"])
+#>   ! ElementType at `PackedInt32Array(held)`
+#> call held_items([true])
+#>   ! ElementType at `PackedInt32Array(held)`
+@reflect func held_items(held: Variant) -> void:
+	print(PackedInt32Array(held))
+	print(PackedFloat32Array(held))
+
+
+#> 3.1.2c 6.1.2.1a1: so the items of texts and vectors become those of the packed array, and what does not is refused
+#> call packed_from_variant()
+#>   ["a", "b"]
+#>   [(1.0, 2.0)]
+#>   [1, 2]
+#> call packed_color_bad(["red"])
+#>   ! ElementType at `PackedColorArray(v_col)`
+#> call packed_int_bad([NAN])
+#>   ! ElementType at `PackedInt32Array(v_pi)`
+#> call packed_int_bad([1e30])
+#>   ! ElementType at `PackedInt32Array(v_pi)`
+#> call packed_int_bad([null])
+#>   ! ElementType at `PackedInt32Array(v_pi)`
+#> call packed_str_bad(["a", 1])
+#>   ! ElementType at `PackedStringArray(v_ps)`
+#> call packed_obj_bad()
+#>   ! ElementType at `PackedInt32Array(v_po)`
+#>   drop p
+@reflect func packed_from_variant() -> void:
+	var texts: Variant = [&"a", ^"b"]
+	print(PackedStringArray(texts))
+	var vecs: Variant = [Vector2i(1, 2)]
+	print(PackedVector2Array(vecs))
+	var fs: Array[float] = [1.0, 2.0]
+	var typed_f: Variant = fs
+	print(PackedInt32Array(typed_f))
+
+@reflect func packed_color_bad(v_col: Variant) -> void:
+	print(PackedColorArray(v_col))
+
+@reflect func packed_int_bad(v_pi: Variant) -> void:
+	print(PackedInt32Array(v_pi))
+
+@reflect func packed_str_bad(v_ps: Variant) -> void:
+	print(PackedStringArray(v_ps))
+
+@reflect func packed_obj_bad() -> void:
+	var v_po: Variant = [Item.new("p")]
+	print(PackedInt32Array(v_po))
