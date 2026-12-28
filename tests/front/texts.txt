@@ -315,9 +315,9 @@ A dictionary is written with ":" or "=" after every key, not both.
 
 ## undeclared
 
-    @export_nothing var r: int
-     ^^^^^^^^^^^^^^
-There is no annotation @export_nothing.
+    @unknown var width := 1
+     ^^^^^^^
+There is no annotation @unknown.
 
     var a: int: get = missing
                       ^^^^^^^
@@ -351,9 +351,9 @@ There is no type "Limit" here.
               ^^^^
 "name" is a property, not a type.
 
-    lock(a = 1, 2)
-    ^^^^
-"lock" is not declared here.
+    print(LOW)
+          ^^^
+"LOW" is not declared here.
 
 ## no_member
 
@@ -361,11 +361,55 @@ There is no type "Limit" here.
                    ^^^
 "Lock" has no "Key".
 
+    waits.call_deferred()
+          ^^^^^^^^^^^^^
+"async func() -> void" has no "call_deferred". Put it in a function that is not async, as in "(func(): load().detach()).call_deferred()".
+
+    print(n.kind)
+            ^^^^
+"Node" has no "kind". If it is one of your own classes, test for that first, as in "if x is Player:".
+
+## ambiguous_member
+
+    x.hit(1, a)
+      ^^^
+Several constraints have a different "hit", so it is not clear which is meant.
+
+## not_pub
+
+    print(a.balance)
+            ^^^^^^^
+"balance" is not pub, so only its own file and classes that extend "Account" can use it. Declared here (res://lib/account.pet:5:5).
+
+    return v.balance
+             ^^^^^^^
+"balance" is not pub, so only its own file and classes that extend "Vault" can use it. Declared here (res://vault.pet:17:5).
+
+    print(preload("unnamed.pet").SECRET)
+                                 ^^^^^^
+"SECRET" is not pub, so only its own file and classes that extend "res://unnamed.pet" can use it. Declared here (res://unnamed.pet:5:7).
+
+    Locked.new(1)
+           ^^^
+"new" is not pub, so only its own file and classes that extend "Locked" can use it. Declared here (res://locked.pet:6:6).
+
+## no_self
+
+    return size()
+           ^^^^
+There is no object here. Static functions, constants and the defaults of a struct's fields have no "self".
+
 ## super_value
 
     var f := super.key
              ^^^^^
 "super" can only be called, as in "super()" or "super.step()".
+
+## no_body
+
+    return super()
+                ^^
+"area" of the base class has no body, so it cannot be called.
 
 ## duplicate
 
@@ -387,7 +431,11 @@ Every object already has "script". Choose another name.
 
     class_name Player
                ^^^^^^
-"other.pet" already has the class_name "Player". Choose another class_name.
+"other.pet" already has the class_name "Player". Choose another class_name. The other one (res://other.pet:1:12).
+
+    class_name Player
+               ^^^^^^
+"main.pet" already has the class_name "Player". Choose another class_name. The other one (res://main.pet:1:12).
 
     class_name Node2D
                ^^^^^^
@@ -403,7 +451,15 @@ The language already has a type "ConversionError". Choose another class_name.
 
     class_name Music
                ^^^^^
-An autoload already has the name "Music". Choose another class_name.
+An autoload already has the name "Music". Choose another class_name. The other one (res://project.godot).
+
+    class_name Enemy
+               ^^^^^
+"twice_too.pet" already has the class_name "Enemy". Choose another class_name. The other one (res://twice_too.pet:1:12).
+
+    class_name Enemy
+               ^^^^^
+"twice.pet" already has the class_name "Enemy". Choose another class_name. The other one (res://twice.pet:1:12).
 
 ## reserved
 
@@ -437,6 +493,10 @@ There is no file "no_door.pet".
            ^^^^^^^^
 "Hit" takes no type arguments.
 
+    var a: Result
+           ^^^^^^
+"Result" needs 2 type arguments, as in "Result[int, int]".
+
 ## void_place
 
     var f: Array[void] = []
@@ -465,6 +525,10 @@ An interface extends only interfaces, and "int" is not one.
                                ^^^^^^^^
 An interface extends only interfaces, and "Resource" is a class.
 
+    extends "res://old.gd"
+            ^^^^^^^^^^^^^^
+A class cannot extend "res://old.gd", which is a script in another language.
+
 ## not_bound
 
     func l[T: Hit](x: T) -> void: pass
@@ -487,6 +551,18 @@ Nothing can be both "Node" and "Resource".
                  ^^^^
 "Node" does not implement "Lockable".
 
+    @parent(Node)
+            ^^^^
+"Node" does not extend "Node2D". This asks for it (res://tower.pet:1:2).
+
+    [node name="Lost" type="Node" parent="Guest"]
+                ^
+"LateGuest" does not implement "Holder.Named". This asks for it (res://guest.pet:1:2).
+
+    [node name="Part" type="Node2D" parent="."]
+                ^
+"Node2D" does not extend "Unit". This asks for it (res://part.pet:1:2).
+
 ## lacks
 
     @export var n: Kind = Kind.NONE
@@ -505,6 +581,28 @@ Two values of type "Node" cannot be compared with "<".
                        ^^^^
 "Loops.Loop" has no default value.
 
+    encodes[Task[int]](never())
+                ^^^^^
+"Task[int]" cannot be converted to "Variant".
+
+    return Never.MORE(next = x)
+                     ^^^^^^^^^^
+No value of type "Never" can ever be complete, because it always holds another one.
+
+    key[Full]()
+        ^^^^
+"Full" cannot be the key of a dictionary that the engine uses too.
+
+## two_meanings
+
+    const Item = E
+          ^^^^
+"Item" is another type in "extends" than elsewhere in this class, because the class inherits a type of that name. Rename one of them.
+
+    static func serialize() -> Dictionary: return dictify()
+                                                  ^^^^^^^
+"Child" extends this class and has a "dictify" of its own, so the name alone could mean either. Write "Base.dictify".
+
 ## cycle
 
     const FIRST = SECOND
@@ -518,6 +616,18 @@ Two values of type "Node" cannot be compared with "<".
     class Door extends Gate:
           ^^^^
 "Door" extends itself: "Door", "Gate", "Door".
+
+    var a := Whole.new().m
+        ^
+The type of "a" depends on itself: "a", "m", "a". Write one of the types.
+
+    class Endless[X] extends Endless[Array[X]]:
+          ^^^^^^^
+"Endless" extends itself.
+
+    const Round = Other
+          ^^^^^
+"Round" is defined by itself: "Round", "Other", "Round".
 
 ## needs_type
 
@@ -536,6 +646,34 @@ Write the type of "speed", as in "speed: int".
 This is pub, but the type "Lock" is not, so other scripts could not use it. Mark "Lock" as pub too.
 
 ## annotation
+
+    @icon("res://door.svg")
+     ^^^^
+@icon comes before the variables and functions of the class.
+
+    @onready static var width := 1
+     ^^^^^^^
+A static variable cannot have @onready.
+
+    @rpc var width := 1
+     ^^^
+@rpc is for functions.
+
+    @export func open() -> void: pass
+     ^^^^^^
+@export is for variables.
+
+    @readonly var width := 1
+     ^^^^^^^^
+@readonly is only for the properties of an interface.
+
+    @abstract func open() -> void: pass
+     ^^^^^^^^
+A function with @abstract has no body.
+
+    @abstract static func open() -> void
+     ^^^^^^^^
+A static function cannot have @abstract.
 
     @late var a: int = 1
      ^^^^
@@ -585,33 +723,37 @@ The engine cannot say what "T" is when it calls this function. Remove @reflect o
                           ^^^^^^^^^^^^^^^^
 "onready_export" is ignored here already.
 
-    @icon("res://door.svg")
-     ^^^^
-@icon comes before the variables and functions of the class.
-
     @onready static var width := 1
      ^^^^^^^
-A static variable cannot have @onready.
+@onready cannot stand here.
 
-    @rpc var width := 1
+    @export_enum("A,B") var with_comma := 0
+     ^^^^^^^^^^^
+@export_enum takes the names of the values, as in "@export_enum("Small", "Large")".
+
+    @export_flags("A:0") var no_flag := 0
+     ^^^^^^^^^^^^
+@export_flags takes the names of the flags, as in "@export_flags("Fire", "Water")".
+
+    @export_range(0) var without_end := 1
+     ^^^^^^^^^^^^
+@export_range takes a smallest and a largest number, as in "@export_range(0, 10)".
+
+    @export_custom(0) var without_hint := 1
+     ^^^^^^^^^^^^^
+@export_custom takes a hint and its string, as in "@export_custom(PROPERTY_HINT_RANGE, "0,10")".
+
+    @export_node_path("Resource") var no_way: NodePath
+     ^^^^^^^^^^^^^^^^
+@export_node_path takes classes that extend "Node", as in "@export_node_path("Button")".
+
+    @export_tool_button("Go") var with_argument: func(int) -> void
+     ^^^^^^^^^^^^^^^^^^
+@export_tool_button is for a function that takes no arguments, and "with_argument" has the type "func(int) -> void".
+
+    @rpc("any_peer", 2) func channel_too_early() -> void: pass
      ^^^
-@rpc is for functions.
-
-    @export func open() -> void: pass
-     ^^^^^^
-@export is for variables.
-
-    @readonly var width := 1
-     ^^^^^^^^
-@readonly is only for the properties of an interface.
-
-    @abstract func open() -> void: pass
-     ^^^^^^^^
-A function with @abstract has no body.
-
-    @abstract static func open() -> void
-     ^^^^^^^^
-A static function cannot have @abstract.
+@rpc takes at most one word of each kind, as in "@rpc("any_peer", "call_local", "reliable")".
 
 ## modifier
 
@@ -650,6 +792,10 @@ The function that reads a property cannot be async, because its value is needed 
     static var k: int: set = set_k
                              ^^^^^
 The function that sets a property cannot be async. Move the part that waits into an async function.
+
+    static func _init() -> void: pass
+                ^^^^^
+"_init" cannot be static.
 
 ## signature
 
@@ -735,15 +881,71 @@ To set "f", "set_f" must have just one parameter, the new value. It must be requ
                ^^^^^^^^^^
 "_exit_tree" overrides a function that is not async, so it cannot be async.
 
+    pub func take(x: String) -> void: pass
+             ^^^^
+"Takes" asks for a function "take" that takes "int", so "x" cannot ask for "String".
+
+    pub func hit(power: int, by: B?) -> A: return A.new()
+             ^^^
+"Hurts" asks for a function "hit" that takes 1 to 2 arguments. This one takes 2.
+
+    pub const hp := 1
+              ^^
+"Healthy" asks for a variable "hp", and this is a constant.
+
+    func hit(power: int, by: A? = ...) -> B
+         ^^^
+"HurtsOften" asks for a function "hit" that takes 1 to 3 arguments. This one takes 1 to 2.
+
+    func make() -> Node: return Node.new()
+         ^^^^
+"GivesControl" asks for a function "make" that returns "Control", so it cannot return "Node".
+
+    func _get(name: StringName) -> void: pass
+         ^^^^
+"_get" overrides a function that returns "Variant", so it cannot return nothing.
+
+    [connection signal="toggled" from="Button" to="." method="on_toggled" binds= [2]]
+                                                              ^
+This connection gives 2 arguments, but "on_toggled" takes 1. Declared here (res://louder.pet:5:6).
+
+    [connection signal="hurt" from="." to="." method="on_toggled"]
+                                                      ^
+This connection gives "int" where "on_toggled" takes "bool". Declared here (res://receiver.pet:12:15).
+
+    ...ection signal="toggled" from="Button" to="Timer" method="start"]
+                                                                ^
+This connection gives "bool" where "start" takes "float".
+
+    [connection signal="toggled" from="Button" to="." method="on_pressed"]
+                                                              ^
+This connection gives 1 argument, but "on_pressed" takes none. Declared here (res://receiver.pet:9:15).
+
+    [connection signal="toggled" from="Button" to="." method="on_pressed" unbinds=2]
+                                                              ^
+This connection drops 2 arguments, but the signal gives 1.
+
+    [connection signal="pressed" from="Button" to="." method="takes_number"]
+                                                              ^
+This connection gives no arguments, but "takes_number" takes 1. Declared here (res://control_panel.pet:15:15).
+
+    tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "values": [{"
+    ^
+This animation gives "String" where "step" takes "int". Declared here (res://carrier.pet:13:15).
+
 ## unimplemented
 
     class Iron implements Lockable:
           ^^^^
 "Lockable" asks for "lock_up", "strength", "age" and "locked". Write them here, or mark the class @abstract.
 
-    @abstract func open() -> void: pass
-    ^
-This class has the @abstract function "open", so it must be @abstract too.
+    class NoTitle extends GivesInt implements Long:
+          ^^^^^^^
+"Long" asks for "title". Write it here, or mark the class @abstract.
+
+    class Declares:
+          ^^^^^^^^
+This class has the @abstract function "area", so it must be @abstract too.
 
 ## parents_clash
 
@@ -757,17 +959,419 @@ This class has the @abstract function "open", so it must be @abstract too.
                                            ^^^^
 The number before this one is the largest "int". Give this value a number.
 
+## later_case
+
+    enum Kind { ONE = TWO, TWO = 2 }
+                      ^^^
+"TWO" comes later in this enum. A number can only use the values before it.
+
 ## mismatch
 
     func n(...xs: int) -> void: pass
                   ^^^
 "...xs" is the array of all further arguments, so write "...xs: Array[int]".
 
+    return x
+           ^
+Expected "Object", found "T".
+
+    enum Kind { HALF = 0.5 }
+                       ^^^
+Expected "int", found "float". Write "int(...)" to cut off the fraction.
+
+    var back: One = 0
+                    ^
+Expected "One", found "int". Write "One(...)" to convert it.
+
+    floats(whole)
+           ^^^^^
+Expected "Array[float]", found "Array[int]". Copy the items with assign() to convert them.
+
+    speed = "fast"
+    ^
+Expected "int", found "String". Declared here (res://unit.pet:9:17).
+
+    level = 1.5
+    ^
+Expected "int", found "float". Declared here (res://numbers.pet:6:13).
+
+    mode = 3
+    ^
+Expected "Keeper.Mode", found "int". Declared here (res://keeper.pet:16:17).
+
+    width = "wide"
+    ^
+Expected "int", found "String". Declared here (res://door.pet:7:17).
+
+    made = ExtResource("3")
+    ^
+Expected "PackedScene[Node2D]", found "PackedScene[Labelled]". Declared here (res://holder.pet:5:13).
+
+## no_value
+
+    print(Stack[int])
+               ^^^^^
+This gives no value.
+
+## untyped
+
+    var b = None
+            ^^^^
+Nothing here tells what type this has. Write it, as in "var xs: Array[int] = []".
+
+## no_common_type
+
+    var h := func(n: int):
+             ^^^^^^^^^^^^^
+"int" and "String" have no type in common. Write the type that is meant.
+
+## no_operator
+
+    return a + b
+             ^
+"+" does not take "T" and "T".
+
+## no_unary
+
+    return ~1.0
+           ^^^^
+"~" does not take "float".
+
+## not_testable
+
+    print(n is GivesInt)
+               ^^^^^^^^
+"GivesNode" can never be "GivesInt".
+
+## bad_target
+
+    print(b as int?)
+               ^^^^
+"is" and "as" cannot test for "int?". They take a class, an interface or another type without "?".
+
 ## not_callable
 
-    f()()
+    return Shape.DOT()
+                ^^^^
+"Shape" cannot be called.
+
+    f(1)
     ^
 This is a function value. Call it with ".call(...)".
+
+    print(Node(node))
+          ^^^^
+"Node" cannot be called. An object is made with "Node.new(...)".
+
+## arg_count
+
+    super._init()
+               ^^
+This takes 1 to 2 arguments, not 0.
+
+    Thing.new(1)
+             ^^^
+This takes no arguments, not 1.
+
+    hit.emit()
+            ^^
+This takes 1 argument, not 0.
+
+    print(min(1))
+             ^^^
+This takes at least 1 argument, not 1.
+
+## named_arg
+
+    return Shape.LINE(from = 1, to = 2, by = 3)
+                                        ^^
+This has no "by". It has "from" and "to".
+
+    one(a = 1)
+        ^
+The arguments of a function have no names. Write the value without "a =".
+
+## unnamed_field
+
+    return Shape.LINE(1)
+                      ^
+Write which field this is for: "from", as in "field = value".
+
+    Parted.ONE(1, 2)
+               ^
+Write which field this is for: "a" and "b", as in "field = value".
+
+## missing_fields
+
+    Mark(text = "a"),
+        ^^^^^^^^^^^^
+A value is missing for "id".
+
+    enemy.instantiate()
+                     ^^
+A value is missing for "target". Declared here (res://enemy.pet:5:9).
+
+    [node name="Half" type="Node2D" parent="." node_paths=PackedStringArray("target", "aim/left", "aim/s
+                ^
+"aim" has no value here. Set it in the inspector. Declared here (res://aims.pet:10:17).
+
+    [node name="Bare" type="Node2D" parent="."]
+                ^
+"target" and "aim" have no value here. Set them in the inspector. Declared here (res://aims.pet:9:17). Declared here (res://aims.pet:10:17).
+
+    [resource]
+    ^
+"icon" has no value here. Set it in the inspector. Declared here (res://data.pet:4:17).
+
+    [node name="Needy" type="Node2D" parent="."]
+                ^
+"target" has no value here. Set it in the inspector. Declared here (res://needy.pet:5:9).
+
+    [node name="Beside" type="Node2D" parent="."]
+                ^
+"target" has no value here. Set it in the inspector. Declared here (res://watcher.pet:6:17).
+
+## overload
+
+    print(Vector2("a", 1))
+                 ^^^^^^^^
+No form of this takes "String" and "int".
+
+    print(Vector2(1, 2, 3))
+                 ^^^^^^^^^
+No form of this takes "int", "int" and "int".
+
+    print(int(Vector2(1, 2)))
+             ^^^^^^^^^^^^^^^
+No form of this takes "Vector2".
+
+## needs_type_args
+
+    var f := Stack.new()
+                      ^^
+Nothing here tells what "T" is. Write the types, as in "Stack[int].new()" or "make[int]()".
+
+## abstract_new
+
+    Shape.new()
+             ^^
+"Shape" is @abstract, so no object of it can be created.
+
+## bind_lengths
+
+    var too_many := add.bind(1, 2, 3)
+                            ^^^^^^^^^
+No one function type is left after this bind: too many arguments are bound, or the rest could be several numbers of them. Write the function type that is meant, or use a lambda.
+
+## await_place
+
+    var second := await go
+                  ^^^^^^^^
+"await" can only stand in an async function.
+
+    await go
+    ^^^^^^^^
+"await" can only stand in an async function. Write "async" before "func".
+
+## not_awaitable
+
+    await not b
+          ^^^^^
+"bool" cannot be awaited.
+
+## dropped
+
+    waits_well()
+    ^^^^^^^^^^^^
+Nothing uses this task. Await it, store it, or let it run on its own with ".detach()".
+
+    by_error(Ok(1))
+    ^^^^^^^^^^^^^^^
+Nothing uses this result. Handle its error, or ignore it with ".ok()".
+
+## unassigned
+
+    return x
+           ^
+"x" may have no value yet.
+
+## empty_slot
+
+    var first: int = second
+                     ^^^^^^
+"second" has no value yet.
+
+## not_writable
+
+    Size["SMALL"] = Size.LARGE
+    ^^^^
+A constant cannot be changed.
+
+    y.hp = 1
+    ^^^^
+This property cannot be written.
+
+    x = 1
+    ^
+A function of a struct cannot change its fields. Return a changed copy instead.
+
+    made().x = 1
+    ^^^^^^^^
+This is a copy that nothing keeps, so a change to it would be lost.
+
+    "abc"[0] = "d"
+    ^^^^^^^^
+The characters of a string cannot be changed. Build a new one.
+
+    n = 1
+    ^
+A lambda has a copy of the variables around it, so it cannot change them.
+
+## returns_value
+
+    return B.new()
+    ^^^^^^^^^^^^^^
+The function returns "void", so "return" takes no value.
+
+## returns_nothing
+
+    return
+    ^^^^^^
+The function returns "int", so "return" needs a value.
+
+## no_return
+
+    func missing(n: int) -> int:
+         ^^^^^^^
+The function returns "int", but its end can be reached without a "return".
+
+## outside_loop
+
+    break
+    ^^^^^
+"break" and "continue" can only stand in a loop.
+
+## not_iterable
+
+    for x in 1.5: pass
+             ^^^
+"for" cannot go through "float".
+
+    for x in t: pass
+             ^
+"Thing" has no "_iter_init", so "for" cannot go through it.
+
+    print(v[0])
+          ^
+"Variant" has no elements for "[...]".
+
+## not_const
+
+    self.process_priority: pass
+    ^^^^
+This must be a constant.
+
+## const_fails
+
+    print(range(1, 3, 0))
+                      ^
+This always fails.
+
+## not_exhaustive
+
+    match s:
+          ^
+This "match" needs a branch for everything else, such as "_".
+
+## bad_pattern
+
+    "a": pass
+    ^^^
+This pattern can never match "int".
+
+## alternatives
+
+    Ok(var x), Err(var x): print(x)
+               ^^^^^^^^^^
+Every alternative of this branch must bind "x", with the same type.
+
+## no_node
+
+    $Extra.queue_free()
+    ^^^^^^
+A scene that uses this class has no node "Extra". This scene does not have it (res://board_b.tscn:5:13).
+
+    $Missing.queue_free()
+    ^^^^^^^^
+A scene that uses this class has no node "Missing". This scene does not have it (res://level.tscn:6:13).
+
+    $Nowhere.queue_free()
+    ^^^^^^^^
+A scene that uses this class has no node "Nowhere". This scene does not have it (res://main.tscn:6:13).
+
+## not_by_name
+
+    call("hidden")
+         ^^^^^^^^
+The engine finds "hidden" by its name only if it is marked @reflect.
+
+    inside = 5
+    ^
+A scene can only set a variable marked @export. Add @export to "inside" in "Keeper". Declared here (res://keeper.pet:21:5).
+
+    [connection signal="finished" from="Model" to="." method="kept"]
+                                                              ^
+A scene can only connect to a function marked @reflect. Add @reflect to "kept" in "Watcher". Declared here (res://watcher.pet:12:6).
+
+    tracks/2/keys = {
+    ^
+An animation can only use a member marked @reflect. Add @reflect to "unseen" in "Walker". Declared here (res://walker.pet:8:6).
+
+    [connection signal="quiet" from="." to="." method="on_pressed"]
+                        ^
+A scene can only connect a signal marked @reflect. Add @reflect to "quiet" in "Receiver". Declared here (res://receiver.pet:7:8).
+
+    [connection signal="opened" from="." to="." method="shut"]
+                                                        ^
+A scene can only connect to a function marked @reflect. Add @reflect to "shut" in "Door". Declared here (res://door.pet:14:6).
+
+    [node name="Hatch" instance=ExtResource("1")]
+                ^
+The engine finds "shut" by its name only if it is marked @reflect. Declared here (res://hatch.pet:9:6).
+
+    [connection signal="pressed" from="Button" to="." method="not_published"]
+                                                              ^
+A scene can only connect to a function marked @reflect. Add @reflect to "not_published" in "ControlPanel". Declared here (res://control_panel.pet:18:6).
+
+    properties/4/path = NodePath(".:inside")
+    ^
+An animation can only use a member marked @reflect. Add @reflect to "inside" in "Carrier". Declared here (res://carrier.pet:11:5).
+
+## mount
+
+    [node name="Shape" type="Node2D"]
+                ^
+The class of this script is @abstract, so no object can have it. Declared here (res://shape.pet:2:12).
+
+    [node name="Pool" type="Node" parent="."]
+                ^
+The class of this script needs type arguments, which cannot be given here. Declared here (res://pool.pet:1:12).
+
+    [node name="Needs" type="Node"]
+                ^
+"_init" of this script needs arguments, which cannot be given here. Declared here (res://needs_count.pet:7:10).
+
+    [node name="Score" type="Node" parent="."]
+                ^
+This script extends "Resource", but the object is a "Node". Declared here (res://score.pet:1:12).
+
+    [node name="Main" type="Node2D"]
+                ^
+The class of this script is marked @owner, but the root of a scene has no owner. Declared here (res://owned.pet:1:2).
+
+    [node name="Clashes" type="Button" parent="."]
+                ^
+The object already has "text", and so does the script. Rename the one in the script. Declared here (res://labelled.pet:5:13).
 
 ## onready_export
 
@@ -775,8 +1379,278 @@ This is a function value. Call it with ".call(...)".
              ^^^^^^^
 @onready overwrites the value from the inspector. Use only one of @export and @onready.
 
+## orphan_fields
+
+    [node name="Alone" type="Node2D"]
+                ^
+"target" has no value yet. Set it before you use this scene. Declared here (res://needy.pet:5:9).
+
+## animation_target
+
+    tracks/0/path = NodePath("Body:position")
+    ^
+An animation finds no node there in this scene.
+
+## node_nowhere
+
+    print(get_node_or_null("Nowhere"))
+                           ^^^^^^^^^
+No scene that uses this class has a node "Nowhere".
+
+## root_path
+
+    print(get_node("/root/Config").volume)
+                   ^^^^^^^^^^^^^^
+This finds whatever node is called "Config" when it runs. The autoload is "Config".
+
 ## unused_ignore
 
-    @warning_ignore_start("onready_export")
-                          ^^^^^^^^^^^^^^^^
+    @warning_ignore("onready_export")
+                    ^^^^^^^^^^^^^^^^
 Nothing here is reported as "onready_export", so there is nothing to ignore.
+
+## syntax
+
+    var width = 0xFF.y
+                ^
+Syntax error: a point touches the number (§1.3.2f1).
+
+    var title := "door
+                 ^
+Syntax error: a text that does not end (§1.3.3).
+
+    var title := "\uD800"
+                 ^
+Syntax error: no such escape, half a character, or 0 (§1.3.2g1).
+
+    print(1))
+            ^
+Syntax error: something follows in the same line (§1.1.4).
+
+    print([1)
+            ^
+Syntax error: `]` is missing (§1.4).
+
+    var width := 1 § 2
+                   ^
+Syntax error: a character that begins no word (§1.3.3).
+
+    return 1 + \
+              ^
+Syntax error: a name is missing (§1.3.1b).
+
+    return 1 \  # wide
+             ^
+Syntax error: something else than a line break follows the `\` (§1.1.3b).
+
+    pass
+    ^
+Syntax error: spaces and tabs before one line (§1.2.1).
+
+    pass
+    ^
+Syntax error: a depth that no line around has (§1.2.2b2).
+
+    if wide:
+            ^
+Syntax error: the block is empty (§1.2.3a).
+
+    else: print(2)
+    ^
+Syntax error: more than one `if` could take it (§1.2.3b).
+
+    print(a b)
+            ^
+Syntax error: `)` is missing (§1.4).
+
+    func open()
+               ^
+Syntax error: `:` is missing (§1.4).
+
+    f()()
+       ^
+Syntax error: only what has a name can be called (§1.4.2d).
+
+    "a string"; var width := 1
+              ^
+Syntax error: a line break has to follow (§1.4.1.2a).
+
+    var part := $
+                 ^
+Syntax error: the path has no name (§1.4.2c).
+
+    var a := { "b": 1, c = 2 }
+                         ^
+Syntax error: `:` is missing (§1.4.2b).
+
+    var a := { 1 = 2 }
+               ^
+Syntax error: the entries before this one are written with `=` (§1.4.2b).
+
+    @export var width := 1
+     ^
+Syntax error: not an annotation of a statement or a branch (§1.4.2).
+
+    func open(n: int = 1, m: int) -> void: pass
+                                ^
+Syntax error: a parameter that has to be given stands behind one that can be left out (§1.4.1.3c).
+
+    func open(...ns: Array[int], m: int) -> void: pass
+                                 ^
+Syntax error: `...` is not the last parameter (§1.4.1.3c).
+
+    func open(...ns: Array[int] = []) -> void: pass
+                                  ^
+Syntax error: `...` has no default (§1.4.1.3c).
+
+    [.., 1]: pass
+         ^
+Syntax error: `..` is not the last part (§1.6.2).
+
+    class_name Gate
+    ^
+Syntax error: this part of the head cannot stand here (§1.4.1.1a).
+
+    class_name Key
+    ^
+Syntax error: `func` is missing (§1.4).
+
+    @warning_ignore()
+                    ^
+Syntax error: the brackets are empty (§1.4).
+
+    get: return 2
+    ^
+Syntax error: a second `get` (§2.2.4).
+
+    async get: return 1
+    ^
+Syntax error: `get` or `set` is missing (§1.4.1).
+
+    func lock(hard: bool = true) -> void
+                           ^
+Syntax error: without a body it is `x: T = ...` (§1.4.1.3b).
+
+    func open(hard: bool = ...) -> void: pass
+                           ^
+Syntax error: a function with a body has a value here (§1.4.1.3b).
+
+    var None := 1
+        ^
+Syntax error: `None` cannot be declared (§1.3.1c1).
+
+    var f := super.key
+                      ^
+Syntax error: `super` calls a method (§1.4.2a).
+
+    var f := (func())
+                     ^
+Syntax error: the type of a function is no value (§1.4.2f3).
+
+    enum Kind { WOOD = 1, IRON(age: int) }
+                              ^
+Syntax error: a numbered enum cannot have fields (§2.1.4).
+
+    enum { IRON(age: int) }
+               ^
+Syntax error: an enum with fields must have a name (§2.1.4).
+
+    # f�r
+       ^
+Syntax error: not in UTF-8 (§1.1.1).
+
+    ...[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[
+                                                                ^
+Syntax error: more than 256 levels (§1.1.5a).
+
+    ...???????????????????????????????????????????????????????? = None
+                                                                ^
+Syntax error: more than 255 `?` (§1.1.5).
+
+    pass
+    ^
+Syntax error: spaces before one line and tabs before another (§1.2.1).
+
+    pass
+    ^
+Syntax error: deeper without a `:` before it (§1.2.2b1).
+
+    class A: var x := 1; var y := 2
+                         ^
+Syntax error: the class has one member in its line (§1.2.3c).
+
+    match n: 1: pass
+             ^
+Syntax error: a block begins in a line of its own (§1.2.3d).
+
+    const A := 1__0
+               ^
+Syntax error: a letter or a digit touches the number (§1.3.2f).
+
+    class_name A
+    ^
+Syntax error: it stands behind the annotation of a member (§1.4.1.1d).
+
+    @warning_ignore_start("onready_export")
+                                           ^
+Syntax error: nothing follows that the annotation is about (§1.4.1.1e).
+
+    @warning_ignore_start("onready_export")
+                                           ^
+Syntax error: the function has no body (§1.4.1.2f).
+
+    print(2 ** 3 ** 2)
+                 ^
+Syntax error: `**` behind `**` needs parentheses (§1.5d).
+
+    @warning_ignore var a := 1
+                    ^
+Syntax error: the brackets are missing (§1.4.1).
+
+    ... as int as int as int as int as int as int as int as int as float
+                                                                ^
+Syntax error: more than 256 levels (§1.1.5b).
+
+    if b: @warning_ignore("onready_export") pass
+           ^
+Syntax error: an annotation stands above the line with the body (§1.4.2).
+
+    const A := "a‮b"
+               ^
+Syntax error: a character that turns the direction of the text (§1.3.2e).
+
+    func(): pass
+    ^
+Syntax error: nothing calls a lambda that stands alone (§1.4.2).
+
+    enum Shape { LINE(length: int), DOT = 1 }
+                                        ^
+Syntax error: an enum with fields cannot have numbers (§2.1.4).
+
+## init_call
+
+No program gets this yet.
+
+## try_place
+
+No program gets this yet.
+
+## not_tryable
+
+No program gets this yet.
+
+## try_result
+
+No program gets this yet.
+
+## loop_types
+
+No program gets this yet.
+
+## shared_resource
+
+No program gets this yet.
+
+## text_conversion
+
+No program gets this yet.

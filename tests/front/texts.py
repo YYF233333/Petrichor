@@ -7,14 +7,16 @@ Each text is there once, with the line of code that gets it and the mark under i
 whoever changes a text sees it in the diff, as its reader will. Two texts that differ only
 in names, types and numbers are one.
 
-They come from the programs in tests/front/texts, through the check that the editor asks for
-(`case_reports`, which `scons case_reports` builds, with the library of `scons lean_library`).
-In a file, a line `#---` ends a program, and `=== PATH` begins a further file of it. Every
-text on this page comes from one of these programs.
+They come from the programs in tests/front/texts: from the parser alone, whose errors the
+editor shows first, and from the check that it asks for then (`case_reports`, which `scons
+case_reports` builds, without and with the library of `scons lean_library`). In a file, a line
+`#---` ends a program, and `=== PATH` begins a further file of it. What they do not show comes
+from the programs in tests/cases.
 
---accept writes the page anew. Each script diagnostic needs a real example.
-Internal compiler errors and what the compiler does not support fail the run separately
-and cannot supply examples.
+--accept writes the page anew. A code for which the compiler has no error yet stands on it
+without a text.
+Internal compiler errors fail the run and cannot supply examples. What the compiler does not
+support has no text here; tests/cases/gaps.txt counts that.
 """
 
 import argparse
@@ -25,6 +27,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "cases"))
+import index
 import run
 
 HEAD = """\
@@ -46,9 +49,9 @@ def programs():
     yield made("nesting", {"main.pet": b"var deep := " + b"[" * 300 + b"]" * 300 + b"\n"})
 
 
-def reported(command):
+def reported(command, projects):
     """(report, line, begin, end) of each report, in the order of the programs."""
-    projects, ended = list(programs()), []
+    ended = []
     reports, _ = run.reports_of(projects, command, ended)
     if ended:
         raise SystemExit("\n".join(f"the program ended in {project.name}: {why}" for project, why in ended))
@@ -96,25 +99,24 @@ def main():
     given = options.parse_args()
     table = (HERE / "diagnostics.txt").read_text(encoding="utf-8").split("## Rules")[0]
     codes = [line.split(" | ")[0] for line in table.splitlines() if line.count(" | ") == 5 and not line.startswith("#")]
-    found = list(reported([given.program.resolve(), given.library.resolve()]))
-    unsupported = [row for row in found if not run.answers(row[0])]
-    faults = [row for row in found if run.answers(row[0]) and row[0].code == "internal"]
-    for title, rows in (("not supported or not checked, so without a text on the page:", unsupported),
-                        (f"{len(faults)} internal errors in the programs for the diagnostic texts", faults)):
-        if rows:
-            print(title)
-        for report, line, begin, _ in rows:
-            print(f"  {line.strip()} at column {begin + 1}: {report.code or 'no code'}: {report.text}")
-    rows = [row for row in found if row not in unsupported + faults]
+    parser = [given.program.resolve()]
+    full = [*parser, given.library.resolve()]
+    found = [row for command in (parser, full) for row in reported(command, list(programs())) if run.answers(row[0])]
+    run.index = index
+    found += [row for row in reported(full, list(run.cases())) if run.answers(row[0])]
+    faults = [row for row in found if row[0].code == "internal"]
+    if faults:
+        print(f"{len(faults)} internal errors in the programs for the diagnostic texts")
+    for report, line, begin, _ in faults:
+        print(f"  {line.strip()} at column {begin + 1}: {report.code}: {report.text}")
+    rows = [row for row in found if row not in faults]
     order = {code: n for n, code in enumerate(codes)}
-    made = page(sorted(rows, key=lambda row: order.get(row[0].code, len(codes))))
+    shown = {row[0].code for row in rows}
+    lacking = [code for code in codes if code != "internal" and code not in shown]
+    made = page(sorted(rows, key=lambda row: order.get(row[0].code, len(codes)))) + "".join(f"\n## {code}\n\nNo program gets this yet.\n" for code in lacking)
     file = HERE / "texts.txt"
     if given.accept:
         file.write_text(made, encoding="utf-8", newline="\n")
-    shown = {row[0].code for row in rows}
-    lacking = [code for code in codes if code != "internal" and code not in shown]
-    if lacking:
-        print("no text for", ", ".join(lacking))
     written = file.read_text(encoding="utf-8") if file.exists() else ""
     if written != made:
         # Without the numbers of the lines, which tools/check_all.py would take for a difference.
@@ -122,7 +124,7 @@ def main():
         print(*(line for line in changes if not line.startswith("@@")), sep="\n")
         print("tests/front/texts.txt does not have these texts. Read them, and run it again with --accept.")
     print(f"{made.count(chr(10) + '    ') // 2} texts of {len(shown)} codes")
-    return 1 if unsupported or faults or lacking or written != made else 0
+    return 1 if faults or written != made else 0
 
 
 if __name__ == "__main__":
