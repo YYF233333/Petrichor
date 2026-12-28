@@ -172,7 +172,7 @@ const Bound *bind(const Image &p_image, const std::string &p_name, const std::st
 			}
 		}
 	}
-	if (p_name == "variant.of" || p_name == "variant.as") {
+	if (p_name == "variant.of" || p_name == "variant.as" || p_name == "variant.item") {
 		const TypeRecord &t = *p_types.front();
 		const TypeRecord &item = is_option(t) ? *t.args.front() : t;
 		if ((item.kind == exec::ValueKind::ARRAY || item.kind == exec::ValueKind::DICTIONARY) && !is_native(item)) {

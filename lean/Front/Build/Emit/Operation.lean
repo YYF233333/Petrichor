@@ -247,7 +247,7 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
       unless isItem external t do stop "duplicating resources in a non-native container is not supported yet"
   let passed : List Ty := match name, ps, t with
     | `variant.of, ps, _ => ps
-    | `variant.as, _, .option t => [t]
+    | `variant.as, _, .option t | `variant.item, _, .option t => [t]
     | `func.to_callable, [.func _ req opt rest result], _ =>
       (if result = .void then [] else [result]) ++ req ++ opt ++ rest.toList
     | `func.to_delivery, [.func _ req opt rest _], _ => req ++ opt ++ rest.toList

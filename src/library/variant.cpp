@@ -25,13 +25,30 @@ bool is_typed_scene(const Type &p_type) {
 	return p_type.kind == exec::ValueKind::OBJECT && !p_type.args.empty();
 }
 
-// A value of the type out of the Variant, held once more, or None: an object
-// that is gone is no value of a class that somebody asks for (spec §4.2.2
-// point 2), and neither is a scene with another root or none (§3.1.3 point 3).
-bool copy_out(const Type &p_type, const Variant &p_value, Slot *r_slots) {
+// Whether the type that the engine's container has for its items is as much as
+// the language's says: a whole number can be of any enum, an array of arrays
+// does not tell what is in the inner ones, nor one of scenes their roots (spec
+// §3.1.3 point 3).
+bool tag_proves(const Type &p_item) {
+	const Type *inner = maybe_object(p_item);
+	return p_item.kind != exec::ValueKind::ENUM && p_item.kind != exec::ValueKind::ARRAY && p_item.kind != exec::ValueKind::DICTIONARY && !is_typed_scene(inner ? *inner : p_item);
+}
+
+bool copy_out(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse p_use = ItemUse::PROBE) {
 	Slot slots[MAX_NATIVE_WIDTH];
-	if (is_gone(p_value) || !lend_item(p_type, p_value, slots) || (is_typed_scene(p_type) && !has_root(slots[0], *p_type.args[0]))) {
+	if ((p_use == ItemUse::PROBE && is_gone(p_value)) || !lend_item(p_type, p_value, slots, p_use)) {
 		return false;
+	}
+	if (p_use == ItemUse::PROBE && is_typed_scene(p_type) && !has_root(slots[0], *p_type.args[0])) {
+		return false;
+	}
+	if (p_type.kind == exec::ValueKind::ARRAY || p_type.kind == exec::ValueKind::DICTIONARY) {
+		if (p_use == ItemUse::PROBE && !std::all_of(p_type.args.begin(), p_type.args.end(), [](const Type *t) { return tag_proves(*t); })) {
+			return false;
+		}
+		if (!is_sound(p_type, slots, p_use)) {
+			return false;
+		}
 	}
 	return copy_value(p_type, slots, r_slots);
 }
@@ -109,23 +126,13 @@ FaultKind rows::container_bare(const Type &, Owned a0, Slot *r0) {
 	return FaultKind::NONE;
 }
 
-// `v as T` looks at the value alone and converts nothing (spec §6.1.2 point 1).
-// Whether the type that the engine's container has for its items is as much as
-// the language's says: a whole number can be of any enum, an array of arrays
-// does not tell what is in the inner ones, nor one of scenes their roots (spec
-// §3.1.3 point 3).
-bool tag_proves(const Type &p_item) {
-	const Type *inner = maybe_object(p_item);
-	return p_item.kind != exec::ValueKind::ENUM && p_item.kind != exec::ValueKind::ARRAY && p_item.kind != exec::ValueKind::DICTIONARY && !is_typed_scene(inner ? *inner : p_item);
+FaultKind rows::variant_as(const Type &T, const Variant &a1, OptionOut out) {
+	out.set(copy_out(T, a1, out.slots, ItemUse::PROBE));
+	return FaultKind::NONE;
 }
 
-FaultKind rows::variant_as(const Type &T, const Variant &a1, OptionOut out) {
-	bool is = true;
-	if (T.kind == exec::ValueKind::ARRAY || T.kind == exec::ValueKind::DICTIONARY) {
-		Slot slots[MAX_NATIVE_WIDTH];
-		is = std::all_of(T.args.begin(), T.args.end(), [](const Type *t) { return tag_proves(*t); }) && lend_item(T, a1, slots) && is_sound(T, slots, ItemUse::PROBE);
-	}
-	out.set(is && copy_out(T, a1, out.slots));
+FaultKind rows::variant_item(const Type &T, const Variant &a1, OptionOut out) {
+	out.set(copy_out(T, a1, out.slots, ItemUse::RECEIVE));
 	return FaultKind::NONE;
 }
 

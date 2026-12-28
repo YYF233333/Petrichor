@@ -38,6 +38,8 @@ def receive (fault : String) : (t : Ty) → Judge St (Form [.variant] t)
     let value := of1 (Library.variant_of int) (receiveInt fault)
     pure (Builtin.promised fault (of1 (Library.variant_as t) value))
   | t => do
+    if t matches .packedScene _ | .array _ | .dict .. then
+      return Builtin.promised fault (of1 (Library.variant_item t) (.arg 0))
     let mut result : Form [.variant] t := Builtin.promised fault (of1 (Library.variant_as t) (.arg 0))
     for (_, b) in Front.builtinNames do
       if let some h ← widen (.builtin b) t then result := fromKind h.unary result
