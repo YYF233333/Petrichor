@@ -551,30 +551,32 @@ def annotated():
 
 
 def field_defaults():
-    """Only a call that could have filled the slot prevents a certain early read (§5.1.1)."""
-    template = """class_name Gate
+    """A field default can call code that fills a later slot (§5.1.1)."""
+    def gate(name, fields, first):
+        return f"""class_name {name}
 
-struct Slot:
-	var id: int = Gate.prime()
-
+{fields}
 @late static var value: int
-static var first: Slot
+static var first{first}
 static var saved := value
 
 static func prime() -> int:
 	value = 7
 	return 1
 """
+
+    fixed = "struct Slot:\n\tvar id: int = 1\n"
     scripts = {
-        "gate.pet": template,
-        "empty.pet": template.replace("Gate", "EmptyGate").replace("var id: int = EmptyGate.prime()", "pass").replace("first: Slot", "first := Slot()"),
-        "fixed.pet": template.replace("Gate", "FixedGate").replace("FixedGate.prime()", "1").replace("first: Slot", "first := Slot()"),
+        "gate.pet": gate("Gate", "struct Slot:\n\tvar id: int = Gate.prime()\n", ": Slot"),
+        "empty.pet": gate("EmptyGate", "struct Slot:\n\tpass\n", " := Slot()"),
+        "fixed.pet": gate("FixedGate", fixed, " := Slot()"),
+        "nested.pet": gate("NestedGate", fixed + "struct Outer:\n\tvar slot: Slot = Slot()\n", ": Outer"),
     }
     found = compiled("field_defaults", scripts)
     check(found["gate.pet"] == ("done", []), f"the default can fill value before saved reads it: {found['gate.pet']}")
-    for path in ("empty.pet", "fixed.pet"):
+    for path in ("empty.pet", "fixed.pet", "nested.pet"):
         status, errors = found[path]
-        check(status == "invalid" and any('"value" has no value yet' in e for e in errors), f"{path}: reading value is too early: {found[path]}")
+        check(status == "invalid" and any('"value"' in e and not is_marked(e) for e in errors), f"{path}: reading value is too early: {found[path]}")
 
 
 def unknown():
