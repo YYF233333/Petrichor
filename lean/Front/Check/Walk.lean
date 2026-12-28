@@ -66,6 +66,27 @@ def isPartly : Expr → Bool
     | _ => false
   | _ => false
 
+/-- Only the constant value may inform the earlier argument. Check the actual arguments
+in source order (§4.1.1). Godot 6b1d992, core/object/object.h:360. -/
+def appendSource (c : Cx) (flags : Expr) (check : Step) (v : Front.DeclView) (s : St) : Option Bool := do
+  guard !s.readingFlags
+  let preview := check.run v { s with readingFlags := true }
+  let (.ok (.is (.int k)), _) := (Test.worthOf c flags).run v preview | none
+  return k &&& 16 != 0
+
+def callback (c : Cx) (n : UInt32) (op : Connection) (ps : List Types.Ty) (f : UInt32)
+    (append : Option Bool) (m : Step) : Step :=
+  let r := Infer.opened n 0
+  let goal := match append with
+    | some true => Types.Ty.mkFunc false (ps ++ [Builtin.object]) [] none r
+    | some false => Types.Ty.mkFunc false ps [] none r
+    | none => Types.Ty.mkFunc false ps [Builtin.object] none r
+  Step.want f (pure (some goal.unnamed)) (prefixOnly := op != .connect) ≫
+    m ≫ .record f do
+      let s ← Step.shape f
+      let ⟨t, b⟩ ← Builtin.callback c.where_ ps op append s
+      return .made ⟨s, t, b⟩
+
 /-- The call at `l` of what `b` stands for, a method `x` if it stands behind a dot. `args` works its arguments
 out. `on` is the name or member before that dot. -/
 def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option Types.NameId := none) (on : Option Place.Seg := none) :
@@ -236,7 +257,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
     | none => Literal.chain c l.id (last.id, expr c last) (branches c bs)
     | some to => either c to bs ≫ expr c last (some to)
   | .paren l e => match to with
-    | none => .want e.id (look (.goal l.id)) ≫ expr c e ≫ .same l.id e.id
+    | none => .inheritGoal e.id l.id ≫ expr c e ≫ .same l.id e.id
     | some to => expr c e (some to)
   | .name l x => value (Read.name c l.id x ≫ Read.step c l.id none [] ≫ c.see l.id)
   | .self l => value (Read.self c l.id)
@@ -250,7 +271,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
       (expr (c.orType t) t ≫ Call.among c k.id [e.id, t.id] Builtin.isInstance) to
   | .postfix l base ls => value <|
     -- What the place wants is for the last link, which can go by it.
-    (match ls.getLast? with | some last => .want last.id (look (.goal l.id)) | none => .stay) ≫ (match base with
+    (match ls.getLast? with | some last => .inheritGoal last.id l.id | none => .stay) ≫ (match base with
       | .name b x =>
         let behind (n : UInt32) (ls : List Link) (links : Base → Option Place.Seg → Step) : Step :=
           let g : Place.Seg := { node := n }
@@ -447,7 +468,18 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) : List Link → (m : Option Typ
 
 def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
   | [] => .stay
-  | .value e :: as => Call.argument c n i { node := e.id, literal := literal? e, partly := isPartly e } (expr c e) ≫ args c n (i + 1) as
+  | .value e :: as =>
+    let m := expr c e
+    let rest := args c n (i + 1) as
+    let usual := Call.argument c n i { node := e.id, literal := literal? e, partly := isPartly e } m ≫ rest
+    if i != 0 then usual else Step.on (fun s => (s.slot n).callee) fun
+      | .ok { target := .connection op ps, .. } =>
+        { run := fun v s =>
+            let append := match as with
+              | [.value flags] => appendSource c flags rest v s
+              | _ => some false
+            (callback c n op ps e.id append m ≫ rest).run v s }
+      | _ => usual
   | .named l x e :: as =>
     Call.argument c n i { node := e.id, literal := literal? e, partly := isPartly e, name := some (x.name, l.id) } (expr c e) ≫ args c n (i + 1) as
 

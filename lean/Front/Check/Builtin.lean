@@ -20,6 +20,7 @@ def hasMethod (t : Ty) (n : NameId) : Bool :=
   !(methods t n).isEmpty ||
   match t with
   | .array _ => n == Front.Word.duplicate || n == Front.Word.hash
+  | .signal .. => (connection? n).isSome
   | .func .. => n == Front.Word.callv || n == Front.Word.bind
   | _ => false
 

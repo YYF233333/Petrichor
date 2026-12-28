@@ -182,16 +182,7 @@ def copyTypeWith (library : CoreK.Program) (ν : Names) : (fuel : Nat) → CoreK
     | some (.tuple as) => type (.tuple (← as.mapM go))
     | some (.record fs) => type (.record (← fs.mapM fun (x, a) => return (x, ← go a)))
     | some (.sum arms st) => type (.sum (← arms.mapM fun (tag, fs) => return (tag, ← fs.mapM fun (x, a) => return (x, ← go a))) st)
-    | some (.func as o rest r) => do
-      let args ← as.mapM go
-      -- A signal payload P is one type. In func(P) its tuple stands for the parameter list.
-      let types := (← get).sigma.types
-      let args := match args with
-        | #[a] => match types[a.toNat]? with
-          | some (.tuple ps) => if ν.types.lookup "P" == some a then ps else args
-          | _ => args
-        | _ => args
-      type (.func args o (← rest.mapM go) (← go r))
+    | some (.func as o rest r) => type (.func (← as.mapM go) o (← rest.mapM go) (← go r))
     | some (.borrow a) => type (.borrow (← go a))
     | some (.exist x a) => type (.exist x (← go a))
 

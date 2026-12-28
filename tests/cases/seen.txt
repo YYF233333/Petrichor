@@ -141,6 +141,7 @@ author | ch3/items.pet | 3.2.4h: every item is worked out once, also behind the 
 author | ch3/items.pet | 3.5.1e3 3.5.1e1: packed arrays are ordered by the first item that differs, then by their length
 review | ch3/places.pet | 3.5.5.1: brackets do not change whether something can be written
 review | ch3/settling.pet | 3.7.2.2d: a loop may change what is known at its head, however many loops stand around it
+review | ch3/signal-signatures.pet | 3.2.2c 3.4.1b: untyped lambda parameter beyond signal arguments in is_connected and disconnect needs a type
 author | ch3/values.pet | 3.1.2a: a type makes itself only from what it can be made from
 review | ch4/assign-interface.pet | 4.3.2.3 4.2.2.2: a script that was lost before the statement fails before the argument or the index
 author | ch4/assign-interface.pet | 4.3.2.3a: an array of the script's own is changed where it is by all of them, and never set
@@ -203,6 +204,12 @@ author | ch4/written-out.pet | 4.1.1.1: values without a hold, in every kind of 
 author | ch4/written-out.pet | 4.3.1.1b: what stays to the end of the statement goes in turn with the items before it and behind it
 author | ch4/written-out.pet | 4.3.1.1b 4.3.1.4: and where nothing fails it goes with the statement, the last one first, and the items with their array
 author | ch4/written-out.pet | 4.3.1.1b: the same within an entry of a dictionary, whose key stands before it
+review | ch5/signal-source.pet | 3.4.1b 5.3.5: unreflected signal appends source when flags is known only at run time
+review | ch5/signal-source.pet | 3.4.1b 6.3.4b: reflected signal appends source for constant and runtime flags
+review | ch5/signal-source.pet | 3.4.1b 5.3.5.1 5.3.5.2b: CONNECT_APPEND_SOURCE_OBJECT combines with ONE_SHOT and REFERENCE_COUNTED
+review | ch5/signal-source.pet | 3.4.1b 5.3.5.2c: a sender freed on the way still goes to the functions that follow, as a freed object
+review | ch5/signal-source.pet | 3.4.1b 5.3.5.2c: and one that is counted stays until the emission is over
+review | ch5/signal-source.pet | 3.4.1b 5.3.5.2c: a deferred connection gets the sender as it is when its turn comes
 review | ch5/static.pet | 5.2.1a2: a class that uses a static variable of the class around it sets that one up
 review | ch5/static.pet | 5.2.1a2: and does so before it writes to it
 review | ch5/static.pet | 5.2.2.2 5.2.2.1d1: a variable read before its turn is an error, and the class stays failed: each later use is an error of its own

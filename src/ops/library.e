@@ -153,8 +153,8 @@ request callable.call(Callable, Array) borrow [0, 1] yields { done(Variant) fail
 request callable.callv(Callable, Array) borrow [0, 1] yields { done(Variant) }
 request signal.of.script.C.signal.s(script.C) borrow [0] { done(Signal[P]) }
 request signal.engine.Class.s(Object) borrow [0] { done(Signal[P]) }
-request signal.connect[P, R](Signal[P], func(P) -> R, int) take [1] borrow [0] yields { done() failed(Fault) fault }
-request signal.connect_async[P](Signal[P], func(P) -> Task[()], int) take [1] borrow [0] yields { done() failed(Fault) fault }
+request signal.connect[P, F](Signal[P], F, int) take [1] borrow [0] yields { done() failed(Fault) fault }
+request signal.connect_async[P, F](Signal[P], F, int) take [1] borrow [0] yields { done() failed(Fault) fault }
 request signal.disconnect[P, F](Signal[P], F) borrow [0, 1] yields { done() failed(Fault) fault }
 request signal.connected[P, F](Signal[P], F) borrow [0, 1] { done(bool) }
 request signal.emit[P](Signal[P], P) borrow [0, 1] yields { done() failed(Fault) fault }

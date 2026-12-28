@@ -80,7 +80,7 @@ def part (n e : UInt32) (for_ : View → Option View) (m : Step) : Step :=
   (Step.want e (goal n for_)).seq (m.seq (.mark e))
 
 /-- An arm of the conditional `n`, which is for what the whole is for. -/
-def arm (n e : UInt32) (m : Step) : Step := (Step.want e (look (.goal n))).seq (m.seq (.mark e))
+def arm (n e : UInt32) (m : Step) : Step := (Step.inheritGoal e n).seq (m.seq (.mark e))
 
 /-- `v0 if c0 else v1 if c1 else last`. The rest of the chain has no node of its own, so it is
 put together at `n`, and becomes a part of what is before it. -/

@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Host
+public import Front.Check.Goal
 
 public section
 
@@ -18,31 +19,8 @@ open Types CoreK Out
 
 /-! ## Signals -/
 
-/-- What can be connected to a signal with the parameters `ps`: a function that takes what is
-delivered. What it gives, an `r`, the runtime drops, and the function stays the same one
-(§3.4.1, §6.3.3). An async one is a method of an object, whose task it becomes. -/
-def handler (ps : List Ty) (r : Ty := .void) (async : Bool := false) : Ty := Ty.mkFunc async ps [] none r
-
-section
-variable (ps : List Ty)
-
-variable (r : Ty)
-
-def connectRow : Row [.signal () ps, handler ps r, int] .void :=
-  ⟨`signal.connect⟩
-
-def disconnectRow (f : Ty) : Row [.signal () ps, f] .void :=
-  ⟨`signal.disconnect⟩
-
-def connectedRow (f : Ty) : Row [.signal () ps, f] bool := ⟨`signal.connected⟩
-
-def connectAsyncRow : Row [.signal () ps, handler ps .void true, int] .void :=
-  ⟨`signal.connect_async⟩
-
 /-- Several values go into one of a type that no program can name. -/
-def together : Row ps (payload ps) := ⟨`make⟩
-
-end
+def together (ps : List Ty) : Row ps (payload ps) := ⟨`make⟩
 
 def emitted : (ps : List Ty) → Form (.signal () ps :: ps) .void
   | [] => .row (ps := [.signal () []]) ⟨`signal.emit⟩
@@ -51,47 +29,65 @@ def emitted : (ps : List Ty) → Form (.signal () ps :: ps) .void
   | ps => of2 ⟨`signal.emit⟩ (.arg 0)
       (.row (together ps) (Host.operands [.signal () ps] ps))
 
-/-- What a function of the type `f` is looked for as among the connections. They forget what `bind` has added (§4.2.3 point 5), so
-it can have more parameters behind those of the signal. -/
-def sought (ps : List Ty) : Ty → Ty
-  | .func async req _ _ r => .mkFunc async (ps ++ req.drop ps.length) [] none r
-  | f => handler ps f
-
-/-- `s.connect(f, flags = 0)` and its kin on a signal with the parameters `ps`, each for a function
-and for an async one.
-
-With the flag `CONNECT_APPEND_SOURCE_OBJECT` the sender comes after the values, which the row
-does not know. Calls look at the flags: where they are a constant with that bit, `f` has to
-take one more argument of the sender's type. Where they are no constant, only what the signal
-delivers is checked (§3.4.1). -/
 def ofSignal (ps : List Ty) (n : NameId) : List Entry :=
-  let S : Ty := .signal () ps
-  -- The one type variable is that of the function.
-  let gives : Ty → Ty | .func _ _ _ _ r => r | t => t
-  let alone (result : Ty) (row : (f : Ty) → Row [S, f] result) : List Entry :=
-    let one : Entry :=
-      { vars := 1, receiver := fun _ => [S], params := fun | [f] => [sought ps f] | _ => [.void], least := 1, result := fun _ => result
-        form := fun
-          | [f], 1 => some (of2 (row (sought ps f)) (.arg 0) (.arg 1))
-          | _, _ => none }
-    [one, { one with bound := true }]
-  match n with
-  | Front.Word.connect =>
-    [{ vars := 1, receiver := fun _ => [S], params := fun | [f] => [handler ps (gives f), int] | _ => [.void, int], least := 1
-       result := fun _ => .void
-       form := fun
-        | [f], 1 => some (of3 (connectRow ps (gives f)) (.arg 0) (.arg 1) (.int 0))
-        | [f], 2 => some (of3 (connectRow ps (gives f)) (.arg 0) (.arg 1) (.arg 2))
-        | _, _ => none },
-     { receiver := fun _ => [S], params := fun _ => [handler ps .void true, int], least := 1, result := fun _ => .void, bound := true
-       form := fun
-        | _, 1 => some (of3 (connectAsyncRow ps) (.arg 0) (.arg 1) (.int 0))
-        | _, 2 => some (of3 (connectAsyncRow ps) (.arg 0) (.arg 1) (.arg 2))
-        | _, _ => none }]
-  | Front.Word.disconnect => alone .void (disconnectRow ps)
-  | Front.Word.is_connected => alone bool (connectedRow ps)
-  | Front.Word.emit => [onSelf S ps .void (emitted ps)]
-  | _ => []
+  if n == Front.Word.emit then [onSelf (.signal () ps) ps .void (emitted ps)] else []
+
+def connection? : NameId → Option Connection
+  | Front.Word.connect => some .connect
+  | Front.Word.disconnect => some .disconnect
+  | Front.Word.is_connected => some .connected
+  | _ => none
+
+def connectionResult : Connection → Ty
+  | .connected => bool
+  | _ => .void
+
+/-- A lookup only needs the signal prefix. A connection uses the lengths the flags can select,
+restricted to those the callback admits. -/
+def delivery (ps : List Ty) (op : Connection) (append : Option Bool) (bound : Bool) : Ty → Ty
+  | .func async req opt rest ret =>
+    let r : Ty := if async then .void else ret
+    let async := async && bound
+    if op != .connect then .mkFunc async (ps ++ req.drop ps.length) [] none r else
+    match append with
+    | some true => .mkFunc async (ps ++ [object]) [] none r
+    | some false => .mkFunc async ps [] none r
+    | none =>
+      if req.length > ps.length then .mkFunc async (ps ++ [object]) [] none r
+      else .mkFunc async ps (if ((req ++ opt)[ps.length]? <|> rest) == some object then [object] else []) none r
+  | _ => .mkFunc false ps [] none .void
+
+/-- Each arm keeps its own delivery signature. When they differ, carry the chosen function
+in a sum until after the flags have been evaluated. -/
+def callback (w : Where) (ps : List Ty) (op : Connection) (append : Option Bool) :
+    (s : Shape) → Judge St ((t : View) × Build s t.ty)
+  | .cond _ a b => do
+    let (⟨x, left⟩, ⟨y, right⟩) ← .both (callback w ps op append a) (callback w ps op append b)
+    if h : x = y then return ⟨y, .cond (h ▸ left) right⟩
+    return ⟨.result x y, .cond (.then_ left (.row makeOk)) (.then_ right (.row makeErr))⟩
+  | s => do
+    let f := match s with | .val _ t _ => t.ty | _ => .void
+    let bound ← if f matches .func true .. then do pure (← look (.trace s.at_)).bound else pure false
+    let t := (delivery ps op append bound f).unnamed
+    return ⟨t, ← fit w s t.ty⟩
+
+def connectionCall (op : Connection) (ps : List Ty) :
+    (f : Ty) → Form [.signal () ps, f, int] (connectionResult op)
+  | .result a b =>
+    .case (.arg 1) .result
+      (.cons (.on (.cons (.arg 0) (.cons (.arg 3) (.cons (.arg 2) .nil))) (connectionCall op ps a))
+        (.cons (.on (.cons (.arg 0) (.cons (.arg 3) (.cons (.arg 2) .nil))) (connectionCall op ps b)) .nil))
+  | f => match op with
+    | .connected => of2 ⟨`signal.connected⟩ (.arg 0) (.arg 1)
+    | .disconnect => of2 ⟨`signal.disconnect⟩ (.arg 0) (.arg 1)
+    | .connect =>
+      let name := if f matches .func true .. then `signal.connect_async else `signal.connect
+      of3 ⟨name⟩ (.arg 0) (.arg 1) (.arg 2)
+
+def connectionForm (op : Connection) (ps : List Ty) (f : Ty) :
+    (flags : Bool) → Form ([.signal () ps, f] ++ if flags then [int] else []) (connectionResult op)
+  | true => connectionCall op ps f
+  | false => .on (.cons (.arg 0) (.cons (.arg 1) (.cons (.int 0) .nil))) (connectionCall op ps f)
 
 /-! ## Tasks -/
 

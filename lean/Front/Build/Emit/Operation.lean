@@ -58,9 +58,6 @@ def lettersIn (library program : CoreK.Program) : (fuel : Nat) → (want «given
       if ws.isEmpty && isLetter library n then [(n, t)] else match node with
         | some (.named m ts) => if m == n then all ws.toList ts.toList else []
         | _ => []
-    | some (.func ws _ rest r), some (.func ts _ more u) =>
-      -- The result still matches R when P in func(P) stands for no arguments.
-      lettersIn library program fuel r u ++ all ws.toList ts.toList ++ all rest.toList more.toList
     | some w, some t => all w.parts t.parts
     | _, _ => []
 

@@ -163,7 +163,7 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) («
     .refuse (.argCount ((es.map (·.least)).foldl min given) none given) (c.at_ n)
   | fits, _ =>
     -- What the arguments are for, as far as all agree.
-    let wants := (fits.filter fun e => !e.exact && !e.bound).map fun e => Builtin.spread e.rest (e.params (known e)) given
+    let wants := (fits.filter fun e => !e.exact).map fun e => Builtin.spread e.rest (e.params (known e)) given
     let params := (List.range given).map fun i => match wants.map (·[i]?) with
       | some t :: ts => if ts.all (· == some t) then t.unnamed else .void
       | _ => .void
@@ -294,6 +294,9 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
                 (fun a => Builtin.promised "CastFailed" (Builtin.of1 (Library.func_from_callable f.ty) a)) (some e)
             if es.isEmpty then missing c n "calls through a known signature"
             else return ← method es t x none
+        if let (.signal _ ps, some op) := (t.ty, Builtin.connection? x) then
+          return { target := .connection op ps, least := 1, result := (Builtin.connectionResult op).unnamed
+                   params := if op == .connect then [.void, .builtin .int] else [.void] }
         if t matches .func .. then if x == Front.Word.bind then
           return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
         if let .packedScene u := t then if x == Front.Word.instantiate then
@@ -452,19 +455,6 @@ def ofPacked (ss : List Shape) (ks : List Choice.Candidate) : List Choice.Candid
     | same => same
   | _ => ks
 
-/-- Where a function is wanted whose result nobody looks at, an async one goes to the signature for
-one, and any other to that for its type (§3.4.1). -/
-def ofKind (c : Cx) (es : List Builtin.Entry) (ss : List Shape) : Judge St (List Builtin.Entry) := do
-  if !es.any (·.bound) then return es
-  let plain := es.filter (!·.bound)
-  let .val m f _ :: _ := ss | return plain.map (·.at_ [.void])
-  match f with
-  | .func true .. =>
-    if !(← look (.trace m)).bound then .refuse (.mismatch f.ty ((plain.flatMap (·.params [.void])).headD .void)) (c.at_ m)
-    return (es.filter (·.bound)).map (·.at_ [f.ty])
-  | .func .. => return plain.map (·.at_ [f.ty])
-  | _ => return plain.map (·.at_ [.void])
-
 /-- A signature that is only for arguments of just its types goes first, and is none for others.
 `null` has no type, and `int(null)` is one of a `Variant`. -/
 def exactly (es : List Builtin.Entry) (ss : List Shape) : List Builtin.Entry :=
@@ -479,7 +469,7 @@ they tell. `of` is the type of the first operand, if that is what it is called o
 def choice (c : Cx) (n : UInt32) (spot : CoreK.Spot) (es : List Builtin.Entry) (of : Option Ty) (ss : List Shape) :
     Judge St ((t : View) × Operator.Use ss t) := do
   let args := ss.drop of.toList.length
-  let es := exactly (← ofKind c es args) args
+  let es := exactly es args
   let ks ← candidates c n of args es
   let k ← Choice.choose c.where_ n (ofPacked ss ks) ss (es.length ≤ 1 || ss matches [.array ..])
   let items ← asks c n spot k.types args.head? k.asks
@@ -574,6 +564,14 @@ def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step
           | .ok => .ok n e
           | .err => .err n e)
       | .bind => Bind.step c n (on.getD n :: args.map (·.node))
+      | .connection op ps =>
+        (Step.chooses n 0 do
+          let some m := on | .stop (.syntax n)
+          let ss ← (m :: args.map (·.node)).mapM Step.shape
+          let _ :: .val _ f _ :: _ := ss | .stop (.syntax n)
+          let form := Builtin.connectionForm op ps f.ty (args.length == 2)
+          let ⟨t, use⟩ ← Operator.whole c n ss { wants := _, gives := _, form }
+          return ⟨ss, t, use⟩).seq (.typed n (pure k.result))
       | .observe x =>
         (Step.chooses n 0 (observation c n x args)).seq <|
           .typed n (do return (← look (.chosen n 0)).type)

@@ -103,6 +103,7 @@ class Delivery final : public CallableCustom {
 	bool returns;
 	bool async;
 	const TypeRecord *payload = nullptr;
+	uint64_t source = 0;
 	std::vector<Slot> values;
 
 	// The engine finds a connection by comparing the callables, and knows nothing of our `bind`.
@@ -123,6 +124,9 @@ public:
 	Delivery(const TypeRecord &p_signature, Slot p_function, bool p_returns, bool p_async = false) :
 			signature(p_signature), function(p_function), returns(p_returns), async(p_async) {}
 	~Delivery() override {
+		if (source) {
+			library::release_object(source);
+		}
 		if (payload) {
 			library::Owned::release(*payload, values.data());
 		}
@@ -131,17 +135,23 @@ public:
 
 	library::Lent lend() const { return { signature, &function }; }
 
-	static void defer(const ScriptConnection &p_target, library::Lent p_payload) {
+	static void defer(const ScriptConnection &p_target, Runtime::Emission p_emission) {
+		const auto &[payload, source] = p_emission;
 		Slot held;
 		exec::hold_function(p_target.signature, &p_target.function, &held);
 		auto *queued = memnew(Delivery(p_target.signature, held, false, p_target.async));
 		const Callable call(queued);
-		queued->values.resize(p_payload.type.width);
-		if (!library::copy_value(p_payload.type, p_payload.at, queued->values.data())) {
+		queued->values.resize(payload.type.width);
+		if (!library::copy_value(payload.type, payload.at, queued->values.data())) {
 			Runtime::get().report("HoldRefused", "a deferred signal");
 			return;
 		}
-		queued->payload = &p_payload.type;
+		queued->payload = &payload.type;
+		if (source && !library::hold_object(source)) {
+			Runtime::get().report("HoldRefused", "a deferred signal");
+			return;
+		}
+		queued->source = source;
 		call.call_deferred();
 	}
 
@@ -169,7 +179,7 @@ public:
 		r_error = { GDEXTENSION_CALL_OK, 0, 0 };
 		Variant result;
 		if (payload) {
-			Runtime::get().deliver(active, keep.type, library::Lent(*payload, values.data()), async);
+			Runtime::get().deliver(active, keep.type, Runtime::Emission{ { *payload, values.data() }, source }, async);
 		} else {
 			Runtime::get().deliver(active, keep.type, Runtime::Callback{ p_args, p_count, returns ? &result : nullptr, r_error }, async);
 		}
@@ -295,9 +305,33 @@ uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owne
 	return 0;
 }
 
-template <Operation Op, bool Async = false>
+struct ConnectionSite {
+	const TypeRecord &signature;
+	size_t count;
+	bool async;
+};
+
+bool matches_delivery(const TypeRecord &p_signature, const std::vector<const TypeRecord *> &p_params, bool p_async) {
+	const auto &args = p_signature.args;
+	if (std::find(args.begin(), args.end(), nullptr) != args.end() || (p_async && args.back()->text != "Task[()]")) {
+		return false;
+	}
+	const size_t n = p_params.size();
+	const Taken inputs = Runtime::taken(p_signature);
+	if (inputs.least < n || inputs.most > n + 1) {
+		return false;
+	}
+	for (size_t i = 0; i < n; ++i) {
+		if (&inputs.type(i) != p_params[i]) {
+			return false;
+		}
+	}
+	return inputs.most == n || inputs.type(n).text == "Object";
+}
+
+template <Operation Op>
 uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
-	const auto &signature = *static_cast<const TypeRecord *>(p_context);
+	const auto &[signature, count, async] = *static_cast<const ConnectionSite *>(p_context);
 	const auto &signal = library::lent<library::TypedSignal>(p_args);
 	const Slot *given = p_args + exec::width::SIGNAL;
 	Slot function = *given;
@@ -332,16 +366,18 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 				return failed(r_payload, receiver->binding ? "BindingTerminated" : "ObjectFreed");
 			}
 		}
-		if (flags & Object::CONNECT_APPEND_SOURCE_OBJECT) {
+		const size_t delivered = count + bool(flags & Object::CONNECT_APPEND_SOURCE_OBJECT);
+		const Taken inputs = Runtime::taken(signature);
+		if (delivered < inputs.least || delivered > inputs.most) {
 			return failed(r_payload, "ConnectFailed");
 		}
 	}
 	if (is_internal) {
-		return internal<Op>(*instance, signal.name, hold, flags, listener, r_payload, Async);
+		return internal<Op>(*instance, signal.name, hold, flags, listener, r_payload, async);
 	}
 	Slot taken;
 	hold.into(&taken);
-	const Callable target(memnew(Delivery(signature, taken, false, Async)));
+	const Callable target(memnew(Delivery(signature, taken, false, async)));
 	const bool connected = source->is_connected(signal.name, target);
 	if constexpr (Op == Operation::CONNECTED) {
 		r_payload[0] = connected;
@@ -386,10 +422,13 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 		for (const auto &c : snapshot) {
 			if (c->ticket) {
 				Runtime::get().wake(c->ticket, nullptr, 0, &payload);
-			} else if (c->flags & Object::CONNECT_DEFERRED) {
-				Delivery::defer(*c, payload);
+				continue;
+			}
+			const Runtime::Emission message{ payload, c->flags & Object::CONNECT_APPEND_SOURCE_OBJECT ? signal.object : 0 };
+			if (c->flags & Object::CONNECT_DEFERRED) {
+				Delivery::defer(*c, message);
 			} else {
-				Runtime::get().deliver(c->function, c->signature, payload, c->async);
+				Runtime::get().deliver(c->function, c->signature, message, c->async);
 			}
 		}
 		return 0;
@@ -509,28 +548,30 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 			r_fn = { source_object, const_cast<TypeRecord *>(&p_image.record(r.replies[0].payload[0])) };
 			return true;
 		}
-	} else if (p_types.size() == (async ? 1 : 2) && r.params.size() >= 2) {
-		const std::string &p = p_types[0]->text;
-		const std::string result = async ? "Task[()]" : p_types[1]->text;
-		std::string args;
-		for (const auto *t : signal_parameters(*p_types[0])) {
-			args += (args.empty() ? "" : ", ") + t->text;
-		}
-		const std::string start = "request " + name + "[" + p + (async ? "" : ", " + result) + "](Signal[" + p + "], func(" + args + ") -> " + result;
-		auto *signature = const_cast<TypeRecord *>(&p_image.record(r.params[1]));
+	} else if (p_types.size() == 2 && p_types[1]->kind == exec::ValueKind::FUNC) {
+		const auto &signature = *p_types[1];
+		const std::string &p = p_types[0]->text, &f = signature.text;
+		const std::string start = "request " + name + "[" + p + ", " + f + "](Signal[" + p + "], " + f;
+		const auto bind = [&](auto fn, size_t count = 0) {
+			auto site = std::make_shared<ConnectionSite>(ConnectionSite{ signature, count, async });
+			p_image.keep(site);
+			r_fn = { fn, site.get() };
+			return true;
+		};
 		if ((async || name == "signal.connect") && line == start + ", int) take [1] borrow [0] yields { done() failed(Fault) fault }") {
-			r_fn = { async ? connection<Operation::CONNECT, true> : connection<Operation::CONNECT>, signature };
-			return true;
+			const auto params = signal_parameters(*p_types[0]);
+			if (!matches_delivery(signature, params, async)) {
+				r_error = "the callback does not match the signal and its optional source";
+				return false;
+			}
+			return bind(connection<Operation::CONNECT>, params.size());
 		}
-		const std::string any = "request " + name + "[" + p + ", " + result + "](Signal[" + p + "], " + result + ") borrow [0, 1] ";
-		const bool function = signature->kind == exec::ValueKind::FUNC;
-		if (name == "signal.disconnect" && function && line == any + "yields { done() failed(Fault) fault }") {
-			r_fn = { connection<Operation::DISCONNECT>, signature };
-			return true;
+		const std::string lookup = start + ") borrow [0, 1] ";
+		if (name == "signal.disconnect" && line == lookup + "yields { done() failed(Fault) fault }") {
+			return bind(connection<Operation::DISCONNECT>);
 		}
-		if (name == "signal.connected" && function && line == any + "{ done(bool) }") {
-			r_fn = { connection<Operation::CONNECTED>, signature };
-			return true;
+		if (name == "signal.connected" && line == lookup + "{ done(bool) }") {
+			return bind(connection<Operation::CONNECTED>);
 		}
 	}
 	r_error = "the run time has no " + line;

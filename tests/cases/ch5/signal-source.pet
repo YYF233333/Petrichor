@@ -1,0 +1,518 @@
+# §3.4.1, §3.2.1, §4.2.3, §5.3.5 and §6.3.4: CONNECT_APPEND_SOURCE_OBJECT and conditional callbacks at run time.
+
+signal s()
+signal num(n: int)
+signal pair(a: int, b: String)
+@reflect signal told()
+@reflect signal told_num(n: int)
+
+var expected_obj: Object? = None
+
+struct Note:
+	var label: String = "ok"
+
+class Sender:
+	signal ping(n: int)
+
+class LoudSender:
+	@reflect signal rang(n: int)
+
+class AsyncPeer:
+	var tag: String
+
+	func _init(t: String) -> void:
+		tag = t
+
+	async func heard(src: Object, expected: Object) -> void:
+		print(tag, " ", src == expected)
+
+func take_src(src: Object) -> void:
+	print(src == self)
+
+func opt_src(src: Object = RefCounted.new()) -> void:
+	print(src == self)
+
+func num_opt_src(n: int, src: Object = RefCounted.new()) -> void:
+	print(n, " ", src == self)
+
+func with_more(src: Object, more: String) -> void:
+	print(src == self, " ", more)
+
+func with_more_b(src: Object, more: String) -> void:
+	print(more, " ", src == self)
+
+func num_src_more(n: int, src: Object, more: String) -> void:
+	print(n, " ", src == self, " ", more)
+
+func on_sender_ping(n: int, src: Object, expected: Object) -> void:
+	print(n, " ", src == expected, " ", src == self)
+
+func on_pair(a: int, b: String, src: Object, c: int, d: float) -> void:
+	print(a, " ", b, " ", src == self, " ", c, " ", d)
+
+func opt_expected(src: Object = RefCounted.new()) -> void:
+	print(src == expected_obj)
+
+func on_bar_more(v: float, src: Object, tag: String) -> void:
+	print(v, " ", src == expected_obj, " ", tag)
+
+func on_bar_opt(v: float, src: Object = RefCounted.new()) -> void:
+	print(v, " ", src == expected_obj)
+
+func once_src(src: Object) -> void:
+	print(src == self, " ", s.is_connected(once_src))
+
+func with_item(src: Object, item: Item) -> void:
+	print(src == self, " ", item.name)
+
+func gives_note(src: Object, tag: String) -> Note:
+	print(src == self, " ", tag)
+	return Note()
+
+func g_int(n: int) -> void:
+	print("g ", n)
+
+func h_int(n: int) -> void:
+	print("h ", n)
+
+func plain_a() -> void:
+	print("a")
+
+func plain_b() -> void:
+	print("b")
+
+func pick_a() -> func() -> void:
+	print("pick_a")
+	return plain_a
+
+func pick_b() -> func() -> void:
+	print("pick_b")
+	return plain_b
+
+async func async_g() -> void:
+	print("g")
+
+async func async_h() -> void:
+	print("h")
+
+async func async_g_int(n: int) -> void:
+	print("ag ", n)
+
+async func async_h_int(n: int) -> void:
+	print("ah ", n)
+
+async func async_src_more(src: Object, tag: String) -> void:
+	print(src == self, " ", tag)
+	await Task.delay(0.0)
+	print("done ", tag)
+
+async func async_opt_src(src: Object = RefCounted.new()) -> void:
+	print(src == self)
+
+
+#> 3.4.1b 5.3.5: unreflected signal appends its source object when flags is constant
+#> call constant_source()
+#>   true
+#>   true
+#>   false
+#>   5 true false
+#>   true
+#>   false
+@reflect func constant_source() -> void:
+	s.connect(take_src, CONNECT_APPEND_SOURCE_OBJECT)
+	s.emit()
+	print(s.is_connected(take_src))
+	s.disconnect(take_src)
+	print(s.is_connected(take_src))
+	var sender := Sender.new()
+	sender.ping.connect(on_sender_ping.bind(sender), CONNECT_APPEND_SOURCE_OBJECT)
+	sender.ping.emit(5)
+	print(sender.ping.is_connected(on_sender_ping))
+	sender.ping.disconnect(on_sender_ping)
+	print(sender.ping.is_connected(on_sender_ping))
+
+
+#> 3.4.1b 3.3.4b 4.2.3.5: source stands after signal values and before bind
+#> call source_before_bind()
+#>   true x
+#>   true
+#>   false
+#>   true v
+#>   false
+#>   7 hi true 1 2.0
+#>   true
+#>   false
+@reflect func source_before_bind() -> void:
+	s.connect(with_more.bind("x"), CONNECT_APPEND_SOURCE_OBJECT)
+	s.emit()
+	print(s.is_connected(with_more))
+	s.disconnect(with_more)
+	print(s.is_connected(with_more))
+	var sig := s
+	sig.connect(with_more.bind("v"), CONNECT_APPEND_SOURCE_OBJECT | CONNECT_ONE_SHOT)
+	sig.emit()
+	print(sig.is_connected(with_more))
+	pair.connect(on_pair.bind(2).bind(1), CONNECT_APPEND_SOURCE_OBJECT)
+	pair.emit(7, "hi")
+	print(pair.is_connected(on_pair))
+	pair.disconnect(on_pair)
+	print(pair.is_connected(on_pair))
+
+
+#> 3.4.1b 5.3.5: unreflected signal appends source when flags is known only at run time
+#> call runtime_unreflected(16)
+#>   true
+#>   9 true
+#> call runtime_unreflected(0)
+#>   false
+#>   9 false
+@reflect func runtime_unreflected(flags: int) -> void:
+	s.connect(opt_src, flags)
+	s.emit()
+	s.disconnect(opt_src)
+	num.connect(num_opt_src, flags)
+	num.emit(9)
+	num.disconnect(num_opt_src)
+
+
+#> 3.4.1b 6.3.4b: reflected signal appends source for constant and runtime flags
+#> needs Godot
+#> call reflected_constant()
+#>   true r
+#>   true
+#>   false
+#>   4 true k
+#>   3 true false
+#> call reflected_runtime(16)
+#>   true
+#>   8 true
+#> call reflected_runtime(0)
+#>   false
+#>   8 false
+@reflect func reflected_constant() -> void:
+	told.connect(with_more.bind("r"), CONNECT_APPEND_SOURCE_OBJECT)
+	told.emit()
+	print(told.is_connected(with_more))
+	told.disconnect(with_more)
+	print(told.is_connected(with_more))
+	told_num.connect(num_src_more.bind("k"), CONNECT_APPEND_SOURCE_OBJECT)
+	told_num.emit(4)
+	told_num.disconnect(num_src_more)
+	var loud := LoudSender.new()
+	loud.rang.connect(on_sender_ping.bind(loud), CONNECT_APPEND_SOURCE_OBJECT)
+	loud.rang.emit(3)
+	loud.rang.disconnect(on_sender_ping)
+
+@reflect func reflected_runtime(flags: int) -> void:
+	told.connect(opt_src, flags)
+	told.emit()
+	told.disconnect(opt_src)
+	told_num.connect(num_opt_src, flags)
+	told_num.emit(8)
+	told_num.disconnect(num_opt_src)
+
+
+#> 3.4.1b 6.3.4b: engine signal appends source for constant and runtime flags, with and without bind
+#> needs Godot
+#> call engine_source(16)
+#>   true
+#>   true
+#>   5.0 true b
+#>   true
+#>   false
+#>   8.0 true
+#> call engine_source_plain(0)
+#>   false
+#>   8.0 false
+@reflect func engine_source(flags: int) -> void:
+	var r := Resource.new()
+	expected_obj = r
+	r.changed.connect(func(src: Object): print(src == r), CONNECT_APPEND_SOURCE_OBJECT | CONNECT_ONE_SHOT)
+	r.emit_changed()
+	r.changed.connect(opt_expected, flags)
+	r.emit_changed()
+	r.changed.disconnect(opt_expected)
+	var bar := ProgressBar.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(bar)
+	expected_obj = bar
+	bar.value_changed.connect(on_bar_more.bind("b"), CONNECT_APPEND_SOURCE_OBJECT)
+	bar.value = 5.0
+	print(bar.value_changed.is_connected(on_bar_more))
+	bar.value_changed.disconnect(on_bar_more)
+	print(bar.value_changed.is_connected(on_bar_more))
+	bar.value_changed.connect(on_bar_opt, flags)
+	bar.value = 8.0
+	bar.value_changed.disconnect(on_bar_opt)
+	expected_obj = None
+	bar.free()
+
+@reflect func engine_source_plain(flags: int) -> void:
+	var r := Resource.new()
+	expected_obj = r
+	r.changed.connect(opt_expected, flags)
+	r.emit_changed()
+	r.changed.disconnect(opt_expected)
+	var bar := ProgressBar.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(bar)
+	expected_obj = bar
+	bar.value_changed.connect(on_bar_opt, flags)
+	bar.value = 8.0
+	bar.value_changed.disconnect(on_bar_opt)
+	expected_obj = None
+	bar.free()
+
+
+#> 3.4.1b 5.3.5.1 5.3.5.2b: CONNECT_APPEND_SOURCE_OBJECT combines with ONE_SHOT and REFERENCE_COUNTED
+#> call append_one_shot()
+#>   true false
+#> call append_counted()
+#>   true
+#>   true
+#>   false
+#>   true
+#>   false
+@reflect func append_one_shot() -> void:
+	s.connect(once_src, CONNECT_APPEND_SOURCE_OBJECT | CONNECT_ONE_SHOT)
+	s.emit()
+	s.emit()
+
+@reflect func append_counted() -> void:
+	s.connect(take_src, CONNECT_APPEND_SOURCE_OBJECT | CONNECT_REFERENCE_COUNTED)
+	s.connect(take_src, CONNECT_APPEND_SOURCE_OBJECT | CONNECT_REFERENCE_COUNTED)
+	s.emit()
+	s.disconnect(take_src)
+	print(s.is_connected(take_src))
+	s.disconnect(take_src)
+	print(s.is_connected(take_src))
+	s.connect(opt_src, CONNECT_APPEND_SOURCE_OBJECT)
+	s.connect(opt_src, CONNECT_REFERENCE_COUNTED)
+	s.emit()
+	s.disconnect(opt_src)
+	print(s.is_connected(opt_src))
+
+
+#> 3.4.1b 5.3.5.2c 6.3.4b: CONNECT_APPEND_SOURCE_OBJECT combines with DEFERRED on unreflected and reflected signals
+#> needs Godot
+#> call append_deferred()
+#>   after
+#> frame
+#>   true u
+#>   true r
+@reflect func append_deferred() -> void:
+	s.connect(with_more.bind("u"), CONNECT_APPEND_SOURCE_OBJECT | CONNECT_DEFERRED)
+	told.connect(with_more.bind("r"), CONNECT_APPEND_SOURCE_OBJECT | CONNECT_DEFERRED)
+	s.emit()
+	told.emit()
+	print("after")
+
+
+#> 3.4.1b 4.3.1.4 5.3.5.2b: one-shot connection with CONNECT_APPEND_SOURCE_OBJECT releases its bound item
+#> call append_bound_item()
+#>   true b
+#>   drop b
+#>   done
+@reflect func append_bound_item() -> void:
+	s.connect(with_item.bind(Item.new("b")), CONNECT_APPEND_SOURCE_OBJECT | CONNECT_ONE_SHOT)
+	s.emit()
+	print("done")
+
+
+#> 3.4.1b 3.4.1d 5.3.5.1c 5.3.5.2c 6.3.4b: async method with CONNECT_APPEND_SOURCE_OBJECT, constant and runtime flags
+#> needs Godot
+#> call append_async_constant()
+#>   true u
+#>   true r
+#>   true true
+#>   false false
+#> frame
+#>   done u
+#>   done r
+#> call append_async_runtime(16)
+#>   true
+#>   true
+#> call append_async_runtime(0)
+#>   false
+#>   false
+@reflect func append_async_constant() -> void:
+	s.connect(async_src_more.bind("u"), CONNECT_APPEND_SOURCE_OBJECT)
+	told.connect(async_src_more.bind("r"), CONNECT_APPEND_SOURCE_OBJECT)
+	s.emit()
+	told.emit()
+	print(s.is_connected(async_src_more), " ", told.is_connected(async_src_more))
+	s.disconnect(async_src_more)
+	told.disconnect(async_src_more)
+	print(s.is_connected(async_src_more), " ", told.is_connected(async_src_more))
+
+@reflect func append_async_runtime(flags: int) -> void:
+	s.connect(async_opt_src, flags)
+	s.emit()
+	s.disconnect(async_opt_src)
+	told.connect(async_opt_src, flags)
+	told.emit()
+	told.disconnect(async_opt_src)
+
+
+#> 3.4.1b 6.3.3c: sync callback returning a non-native struct drops its result with CONNECT_APPEND_SOURCE_OBJECT
+#> needs Godot
+#> call append_drops_struct()
+#>   true u
+#>   true r
+@reflect func append_drops_struct() -> void:
+	s.connect(gives_note.bind("u"), CONNECT_APPEND_SOURCE_OBJECT | CONNECT_ONE_SHOT)
+	s.emit()
+	told.connect(gives_note.bind("r"), CONNECT_APPEND_SOURCE_OBJECT | CONNECT_ONE_SHOT)
+	told.emit()
+
+
+#> 3.4.1b 3.2.1f 4.2.3.5: conditional sync callback in connect, is_connected and disconnect
+#> call cond_sync(true)
+#>   g 1
+#>   true
+#>   false
+#>   false false
+#>   true a
+#>   true
+#>   false
+#> call cond_sync(false)
+#>   h 2
+#>   true
+#>   false
+#>   false false
+#>   b true
+#>   true
+#>   false
+@reflect func cond_sync(c: bool) -> void:
+	s.connect(g_int.bind(1) if c else h_int.bind(2))
+	s.emit()
+	print(s.is_connected(g_int if c else h_int))
+	print(s.is_connected(h_int if c else g_int))
+	s.disconnect(g_int if c else h_int)
+	print(s.is_connected(g_int), " ", s.is_connected(h_int))
+	s.connect(with_more.bind("a") if c else with_more_b.bind("b"), CONNECT_APPEND_SOURCE_OBJECT)
+	s.emit()
+	print(s.is_connected(with_more if c else with_more_b))
+	s.disconnect(with_more if c else with_more_b)
+	print(s.is_connected(with_more if c else with_more_b))
+
+
+#> 3.4.1d 3.2.1f 5.3.5.1c: conditional async callback in connect, is_connected and disconnect
+#> call cond_async(true)
+#>   g
+#>   true
+#>   false false
+#>   ag 1
+#>   true
+#>   false
+#>   p1 true
+#>   true
+#>   false false
+#> call cond_async(false)
+#>   h
+#>   true
+#>   false false
+#>   ah 2
+#>   true
+#>   false
+#>   p2 true
+#>   true
+#>   false false
+@reflect func cond_async(c: bool) -> void:
+	s.connect(async_g if c else async_h)
+	s.emit()
+	print(s.is_connected(async_g if c else async_h))
+	s.disconnect(async_g if c else async_h)
+	print(s.is_connected(async_g), " ", s.is_connected(async_h))
+	s.connect(async_g_int.bind(1) if c else async_h_int.bind(2))
+	s.emit()
+	print(s.is_connected(async_g_int if c else async_h_int))
+	s.disconnect(async_g_int if c else async_h_int)
+	print(s.is_connected(async_g_int if c else async_h_int))
+	var p1 := AsyncPeer.new("p1")
+	var p2 := AsyncPeer.new("p2")
+	s.connect(p1.heard.bind(self) if c else p2.heard.bind(self), CONNECT_APPEND_SOURCE_OBJECT)
+	s.emit()
+	print(s.is_connected(p1.heard if c else p2.heard))
+	s.disconnect(p1.heard if c else p2.heard)
+	print(s.is_connected(p1.heard), " ", s.is_connected(p2.heard))
+
+
+#> 3.4.1b 3.2.1f 4.1.1.1: conditional callback evaluates only the chosen arm
+#> call cond_once(true)
+#>   pick_a
+#>   a
+#>   pick_a
+#>   true
+#>   pick_a
+#>   false false
+#> call cond_once(false)
+#>   pick_b
+#>   b
+#>   pick_b
+#>   true
+#>   pick_b
+#>   false false
+@reflect func cond_once(c: bool) -> void:
+	s.connect(pick_a() if c else pick_b())
+	s.emit()
+	print(s.is_connected(pick_a() if c else pick_b()))
+	s.disconnect(pick_a() if c else pick_b())
+	print(s.is_connected(plain_a), " ", s.is_connected(plain_b))
+
+
+class Bell extends Node:
+	signal rang()
+
+var kept: Sender? = None
+
+func frees(src: Object) -> void:
+	print("frees")
+	(src as Bell).unwrap().free()
+
+func is_there(src: Object) -> void:
+	print("there ", is_instance_valid(src))
+
+func lets_go(n: int, src: Object) -> void:
+	kept = None
+	print("let go ", is_instance_valid(src))
+
+func num_is_there(n: int, src: Object) -> void:
+	is_there(src)
+
+
+#> 3.4.1b 5.3.5.2c: a sender freed on the way still goes to the functions that follow, as a freed object
+#> call sender_freed()
+#>   frees
+#>   there false
+#>   end
+@reflect func sender_freed() -> void:
+	var bell := Bell.new()
+	bell.rang.connect(frees, CONNECT_APPEND_SOURCE_OBJECT)
+	bell.rang.connect(is_there, CONNECT_APPEND_SOURCE_OBJECT)
+	bell.rang.emit()
+	print("end")
+
+
+#> 3.4.1b 5.3.5.2c: and one that is counted stays until the emission is over
+#> call sender_let_go()
+#>   let go true
+#>   there true
+#>   end
+@reflect func sender_let_go() -> void:
+	kept = Sender.new()
+	kept.unwrap().ping.connect(lets_go, CONNECT_APPEND_SOURCE_OBJECT)
+	kept.unwrap().ping.connect(num_is_there, CONNECT_APPEND_SOURCE_OBJECT)
+	kept.unwrap().ping.emit(1)
+	print("end")
+
+
+#> 3.4.1b 5.3.5.2c: a deferred connection gets the sender as it is when its turn comes
+#> call sender_freed_first()
+#>   end
+#> frame
+#>   there false
+@reflect func sender_freed_first() -> void:
+	var bell := Bell.new()
+	bell.rang.connect(is_there, CONNECT_APPEND_SOURCE_OBJECT | CONNECT_DEFERRED)
+	bell.rang.emit()
+	bell.free()
+	print("end")

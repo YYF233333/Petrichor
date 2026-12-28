@@ -202,7 +202,11 @@ public:
 		godot::Variant *result; // Null for a delivery, which grants no result even when called directly (§6.3.3).
 		GDExtensionCallError &error;
 	};
-	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input, bool p_async);
+	struct Emission {
+		library::Lent payload;
+		uint64_t source;
+	};
+	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, Emission> p_input, bool p_async);
 	// Runs C.class.static, which sets the static variables of a class, in a
 	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault, which the run
 	// that needs the class goes on with. `r_why` then says what error that was, for those

@@ -88,6 +88,10 @@ inductive Receiver where
   | changed
   deriving DecidableEq, Repr
 
+inductive Connection where
+  | connect | disconnect | connected
+  deriving DecidableEq
+
 /-- What a call goes to. -/
 inductive Target where
   /-- A static function selected by the named class, or by the receiver when `chosen`. -/
@@ -104,6 +108,7 @@ inductive Target where
   has the parameters that the call shows its arguments. -/
   | oneOf (es : List Builtin.Entry) (on : Receiver)
   | observe (name : NameId)
+  | connection (op : Connection) (ps : List Ty)
   /-- `Some(x)`, `Ok(x)`, `Err(x)`: it waits for its type as a literal does (§3.2.1). -/
   | wrap (w : Wrap)
   /-- `f.bind(...)`, where `f` stands before the dot (§3.3 point 4). -/
@@ -483,6 +488,8 @@ structure Slot where
   trace  : Known Trace := .ok {}
   path   : Known (Option Path) := .ok none
   goal   : Known (Option View) := .ok none
+  /-- A signal lookup supplies parameter types but no call length for `bind` (§3.4.1). -/
+  prefixOnly : Bool := false
   thing  : Known Thing := unset
   callee : Known Callee := unset
   read   : Known View := unset
@@ -555,6 +562,8 @@ structure St where
   reports : List Diag := []
   /-- How the loops inside of a loop are checked. -/
   rounds  : Option Rounds := none
+  /-- A nested connection cannot be part of a constant flag. Look ahead only once. -/
+  readingFlags : Bool := false
   deriving Inhabited
 
 namespace St
@@ -761,8 +770,13 @@ def record (n : UInt32) (j : Judge St Got) : Step :=
 def typed (n : UInt32) (j : Judge St View) : Step := record n (.val <$> j)
 
 /-- The place of the node `n` wants a value of this type, or has no wish. -/
-@[inline] def want (n : UInt32) (k : Judge St (Option View)) : Step :=
-  put k (fun x s => s.put n { s.slot n with goal := x })
+@[inline] def want (n : UInt32) (k : Judge St (Option View)) (prefixOnly := false) : Step :=
+  put k (fun x s => s.put n { s.slot n with goal := x, prefixOnly })
+
+def inheritGoal (n outer : UInt32) : Step where
+  run _ s :=
+    let from_ := s.slot outer
+    s.put n { s.slot n with goal := from_.goal, prefixOnly := from_.prefixOnly }
 
 /-- What `n` is worth as a constant (§3.6.3). -/
 @[inline] def worth (n : UInt32) (k : Judge St Worth) : Step :=
@@ -821,7 +835,7 @@ def nothing (n : UInt32) : Step := record n (pure (.waits (.none n)))
 
 /-- All that is known of the node `e` is known of `n` too: `(e)`. What its place wants stays. -/
 def same (n e : UInt32) : Step where
-  run _ s := s.put n { s.slot e with goal := (s.slot n).goal }
+  run _ s := s.put n { s.slot e with goal := (s.slot n).goal, prefixOnly := (s.slot n).prefixOnly }
 
 def array (n : UInt32) (es : List UInt32) : Step :=
   record n do return .waits (.array n (← es.mapM shape))

@@ -1473,7 +1473,7 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	return result;
 }
 
-void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, library::Lent> p_input, bool p_async) {
+void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, Emission> p_input, bool p_async) {
 	const Callback *host = std::get_if<Callback>(&p_input);
 	const exec::BindingRef *receiver = exec::receiver_of(p_function);
 	const auto live = [receiver] { return !receiver || PetInstance::live(*receiver); };
@@ -1509,12 +1509,26 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std:
 		}
 	} else {
 		const auto &layout = *info.params.front();
-		const auto &payload = std::get<library::Lent>(p_input);
-		slots.resize(layout.width + payload.type.width);
+		const auto &[payload, source] = std::get<Emission>(p_input);
+		const auto *sender = source ? &inputs.type(inputs.most - 1) : nullptr;
+		const size_t width = inputs.together ? inputs.together->width : payload.type.width + (sender ? sender->width : 0);
+		slots.resize(layout.width + width);
 		ctx.write(layout, slots.data());
-		if (!library::copy_value(payload.type, payload.at, slots.data() + layout.width)) {
+		Slot *args = slots.data() + layout.width;
+		if (!library::copy_value(payload.type, payload.at, args)) {
 			report("HoldRefused", info.name);
 			return;
+		}
+		if (sender) {
+			if (!library::hold_object(source)) {
+				library::Owned::release(payload.type, args);
+				report("HoldRefused", info.name);
+				return;
+			}
+			library::give(args + payload.type.width, library::ObjectRef{ source, 0 });
+		}
+		if (const auto *all = inputs.together) {
+			all->mark(source ? all->cases.back() : all->cases.front(), args);
 		}
 	}
 	const bool valid = live();

@@ -1,0 +1,304 @@
+# §3.4.1, §3.2.1 and §4.2.3 for the checker: CONNECT_APPEND_SOURCE_OBJECT, async lookups, and conditional callbacks.
+
+signal s()
+signal ping(n: int)
+signal obj_sig(o: Object)
+signal hit(what: Node2D)
+@reflect signal told(n: int)
+
+const APPEND := CONNECT_APPEND_SOURCE_OBJECT
+const COMBINED := 16 | CONNECT_ONE_SHOT
+const PLAIN := CONNECT_ONE_SHOT
+const CLEARED := CONNECT_APPEND_SOURCE_OBJECT ^ CONNECT_APPEND_SOURCE_OBJECT
+
+var stored_async: async func() -> void = async_void
+var stored_async_src: async func(Object) -> void = async_src
+
+func plain_zero() -> void:
+	pass
+
+func plain_zero_b() -> void:
+	pass
+
+func sync_int() -> int:
+	return 1
+
+func sync_int_b() -> int:
+	return 2
+
+func on_int(n: int) -> void:
+	pass
+
+func on_int_b(n: int) -> void:
+	pass
+
+func on_two(a: int, b: String) -> void:
+	pass
+
+func on_src(src: Object) -> void:
+	pass
+
+func on_src_opt(src: Object = RefCounted.new()) -> void:
+	pass
+
+func on_src_ret(src: Object) -> int:
+	return 1
+
+func on_src_more(src: Object, more: String) -> void:
+	pass
+
+func on_src_two(src: Object, a: String, b: float) -> void:
+	pass
+
+func on_int_src(n: int, src: Object) -> void:
+	pass
+
+func on_int_src_more(n: int, src: Object, more: String) -> void:
+	pass
+
+func on_maybe_src(src: Object? = None) -> void:
+	pass
+
+func on_variant_src(src: Variant = null) -> void:
+	pass
+
+func on_node_src(src: Node) -> void:
+	pass
+
+func wrong_order(more: String, src: Object) -> void:
+	pass
+
+func on_node(n: Node) -> void:
+	pass
+
+func on_node2d(n: Node2D) -> void:
+	pass
+
+func on_node_extra(n: Node, more: int) -> void:
+	pass
+
+func on_node2d_extra(n: Node2D, more: int) -> void:
+	pass
+
+func on_sprite_extra(n: Sprite2D, more: int) -> void:
+	pass
+
+func takes_opt(n: int = 0, more: String = "") -> void:
+	pass
+
+func wrong_opt(n: String = "") -> void:
+	pass
+
+async func async_void() -> void:
+	pass
+
+async func async_void_b() -> void:
+	pass
+
+async func async_int() -> int:
+	return 1
+
+async func async_more_void(n: int) -> void:
+	pass
+
+async func async_more_void_b(n: int) -> void:
+	pass
+
+async func async_more_int(n: int) -> int:
+	return n
+
+async func async_src(src: Object) -> void:
+	pass
+
+async func async_src_more(src: Object, more: String) -> void:
+	pass
+
+async func async_src_int(src: Object) -> int:
+	return 1
+
+static async func async_static_void() -> void:
+	pass
+
+static async func async_static_src(src: Object) -> void:
+	pass
+
+class Peer:
+	async func heard() -> void:
+		pass
+
+
+#> 3.4.1b 3.3.4b: constant CONNECT_APPEND_SOURCE_OBJECT appends the sender after signal values and before bind
+func append_constant(flags: int) -> void:
+	s.connect(on_src, CONNECT_APPEND_SOURCE_OBJECT)
+	s.connect(on_src, Object.CONNECT_APPEND_SOURCE_OBJECT)
+	s.connect(on_src_opt, CONNECT_APPEND_SOURCE_OBJECT)
+	s.connect(on_src_ret, APPEND)
+	s.connect(on_src_more.bind("x"), CONNECT_APPEND_SOURCE_OBJECT)
+	s.connect(on_src_two.bind("a", 1), COMBINED)
+	s.connect(on_src_two.bind(1).bind("a"), 16)
+	s.connect(on_src, CONNECT_APPEND_SOURCE_OBJECT if true else 0)
+	var sig := s
+	sig.connect(on_src_more.bind("v"), CONNECT_APPEND_SOURCE_OBJECT)
+	ping.connect(on_int_src, CONNECT_APPEND_SOURCE_OBJECT)
+	ping.connect(on_int_src_more.bind("x"), CONNECT_APPEND_SOURCE_OBJECT | CONNECT_ONE_SHOT)
+	hit.connect(func(n: Node, src: Object): print(n, src), CONNECT_APPEND_SOURCE_OBJECT)
+	ping.connect(func(n, src): print(n + 1, src.get_instance_id()), CONNECT_APPEND_SOURCE_OBJECT)
+	told.connect(on_int_src, CONNECT_APPEND_SOURCE_OBJECT)
+	var r := Resource.new()
+	r.changed.connect(on_src, CONNECT_APPEND_SOURCE_OBJECT)
+
+	s.connect(plain_zero, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `plain_zero`
+	s.connect(plain_zero, APPEND)  #! mismatch at `plain_zero`
+	s.connect(plain_zero, CONNECT_APPEND_SOURCE_OBJECT | CONNECT_ONE_SHOT)  #! mismatch at `plain_zero`
+	s.connect(plain_zero, 16)  #! mismatch at `plain_zero`
+	s.connect(plain_zero, CONNECT_APPEND_SOURCE_OBJECT if true else 0)  #! mismatch at `plain_zero`
+	s.connect(on_int, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `on_int`
+	obj_sig.connect(on_maybe_src)  #! mismatch at `on_maybe_src`
+	s.connect(on_maybe_src, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `on_maybe_src`
+	s.connect(on_variant_src, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `on_variant_src`
+	s.connect(on_node_src, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `on_node_src`
+	s.connect(on_src_more, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `on_src_more`
+	s.connect(wrong_order.bind(self), CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `wrong_order.bind(self)`
+	s.connect(wrong_order.bind("x"), CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `"x"`
+
+	s.connect(plain_zero, CONNECT_ONE_SHOT)
+	s.connect(plain_zero, CLEARED)
+	s.connect(on_src, CONNECT_ONE_SHOT)  #! mismatch at `on_src`
+	s.connect(on_src, PLAIN)  #! mismatch at `on_src`
+	s.connect(on_src, CLEARED)  #! mismatch at `on_src`
+	s.connect(on_src, 0)  #! mismatch at `on_src`
+
+	s.connect(plain_zero, flags)
+	s.connect(on_src_opt, flags)
+	s.connect(on_src, flags)
+	var dyn := CONNECT_APPEND_SOURCE_OBJECT
+	s.connect(on_src, dyn)
+	s.connect(on_int, flags)  #! mismatch at `on_int`
+	s.connect(on_src_more, flags)  #! mismatch at `on_src_more`
+	s.connect(plain_zero, "bad")  #! mismatch at `"bad"`
+	s.connect(plain_zero, true)  #! mismatch at `true`
+
+
+#> 3.4.1b 3.4.1d: constant CONNECT_APPEND_SOURCE_OBJECT with an async method
+func append_async() -> void:
+	s.connect(async_src, CONNECT_APPEND_SOURCE_OBJECT)
+	s.connect(async_src_more.bind("x"), CONNECT_APPEND_SOURCE_OBJECT)
+	s.connect(async_src_int, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `async_src_int`
+	s.connect(async_void, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `async_void`
+	s.connect(async_static_src, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `async_static_src`
+	s.connect(stored_async_src, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `stored_async_src`
+	s.connect(async func(src: Object) -> void: print(src), CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `async func(src: Object) -> void: print(src)`
+	s.connect(async_src, CONNECT_ONE_SHOT)  #! mismatch at `async_src`
+
+
+#> 3.4.1b 4.2.3.5: is_connected and disconnect allow extra parameters from bind or sender
+func lookup_extra() -> void:
+	print(s.is_connected(on_src))
+	s.disconnect(on_src)
+	print(s.is_connected(on_src_more))
+	s.disconnect(on_src_more)
+	print(ping.is_connected(on_int_src_more))
+	ping.disconnect(on_int_src_more)
+	print(ping.is_connected(takes_opt))
+	ping.disconnect(takes_opt)
+	print(ping.is_connected(on_src))  #! mismatch at `on_src`
+	ping.disconnect(on_src)  #! mismatch at `on_src`
+	print(ping.is_connected(wrong_opt))  #! mismatch at `wrong_opt`
+	ping.disconnect(wrong_opt)  #! mismatch at `wrong_opt`
+	print(ping.is_connected(plain_zero))  #! mismatch at `plain_zero`
+	ping.disconnect(plain_zero)  #! mismatch at `plain_zero`
+
+
+#> 3.2.2c 3.4.1b: untyped lambda parameter beyond signal arguments in is_connected and disconnect needs a type
+func lookup_untyped_is_connected() -> void:
+	print(s.is_connected(func(x): pass))  #! needs_type at `x`
+
+func lookup_untyped_disconnect() -> void:
+	s.disconnect(func(x): pass)  #! needs_type at `x`
+
+func lookup_untyped_extra() -> void:
+	print(ping.is_connected(func(n, extra): pass))  #! needs_type at `extra`
+
+
+#> 3.4.1d: async result and binding in is_connected and disconnect
+func lookup_async(param_async: async func() -> void) -> void:
+	print(s.is_connected(async_void))
+	s.disconnect(async_void)
+	print(s.is_connected(async_more_void))
+	s.disconnect(async_more_void)
+	print(s.is_connected(async_more_void.bind(1)))
+	s.disconnect(async_more_void.bind(1))
+	print(s.is_connected(sync_int))
+	s.disconnect(sync_int)
+
+	print(s.is_connected(async_int))  #! mismatch at `async_int`
+	s.disconnect(async_int)  #! mismatch at `async_int`
+	print(s.is_connected(async_more_int))  #! mismatch at `async_more_int`
+	s.disconnect(async_more_int)  #! mismatch at `async_more_int`
+	print(s.is_connected(async_more_int.bind(1)))  #! mismatch at `async_more_int.bind(1)`
+	s.disconnect(async_more_int.bind(1))  #! mismatch at `async_more_int.bind(1)`
+	var local_int := async_int
+	print(s.is_connected(local_int))  #! mismatch at `local_int`
+	s.disconnect(local_int)  #! mismatch at `local_int`
+	print(s.is_connected(async_static_void))  #! mismatch at `async_static_void`
+	s.disconnect(async_static_void)  #! mismatch at `async_static_void`
+	print(s.is_connected(stored_async))  #! mismatch at `stored_async`
+	s.disconnect(stored_async)  #! mismatch at `stored_async`
+	print(s.is_connected(param_async))  #! mismatch at `param_async`
+	s.disconnect(param_async)  #! mismatch at `param_async`
+	print(s.is_connected(async func() -> void: pass))  #! mismatch at `async func() -> void: pass`
+	s.disconnect(async func() -> void: pass)  #! mismatch at `async func() -> void: pass`
+
+
+#> 3.4.1b 3.2.1f 3.2.1h2: conditional sync callback in connect, is_connected and disconnect
+func conditional_sync(c: bool, d: bool) -> void:
+	s.connect(plain_zero if c else plain_zero_b)
+	s.connect(sync_int if c else sync_int_b)
+	s.connect(on_int.bind(1) if c else plain_zero)
+	s.connect(on_int.bind(1) if c else on_two.bind(2, "x"))
+	s.connect(on_src if c else on_src_more.bind("x"), CONNECT_APPEND_SOURCE_OBJECT)
+	s.connect(plain_zero if c else (plain_zero_b if d else on_int.bind(1)))
+	ping.connect((func(n): print(n)) if c else (func(n): print(n + 1)))
+	ping.connect((func(n, src): print(n, src)) if c else on_int_src, CONNECT_APPEND_SOURCE_OBJECT)
+	hit.connect(on_node if c else on_node2d)
+	print(s.is_connected(on_int if c else on_int_b))
+	s.disconnect(on_int if c else on_int_b)
+	print(s.is_connected(sync_int if c else sync_int_b))
+	s.disconnect(sync_int if c else sync_int_b)
+	print(hit.is_connected(on_node_extra if c else on_node2d_extra))
+	hit.disconnect(on_node_extra if c else on_node2d_extra)
+	print(hit.is_connected((func(n): print(n.position)) if c else (func(n): print(n.name))))
+	hit.disconnect((func(n): print(n.position)) if c else (func(n): print(n.name)))
+
+	s.connect(plain_zero if 1 else plain_zero_b)  #! mismatch at `1`
+	s.connect(plain_zero if c else on_int)  #! mismatch at `on_int`
+	s.connect(on_int if c else plain_zero)  #! mismatch at `on_int`
+	s.connect(on_src if c else plain_zero, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `plain_zero`
+	s.connect(plain_zero if c else on_src, CONNECT_APPEND_SOURCE_OBJECT)  #! mismatch at `plain_zero`
+	print(hit.is_connected(on_node_extra if c else on_sprite_extra))  #! mismatch at `on_sprite_extra`
+	hit.disconnect(on_sprite_extra if c else on_node_extra)  #! mismatch at `on_sprite_extra`
+	print(ping.is_connected(on_int if c else plain_zero))  #! mismatch at `plain_zero`
+	ping.disconnect(plain_zero if c else on_int)  #! mismatch at `plain_zero`
+
+
+#> 3.4.1d 3.2.1f: conditional async callback in connect, is_connected and disconnect
+func conditional_async(c: bool, d: bool, peer: Peer) -> void:
+	s.connect(async_void if c else async_void_b)
+	print(s.is_connected(async_void if c else async_void_b))
+	s.disconnect(async_void if c else async_void_b)
+	s.connect(async_more_void.bind(1) if c else async_void)
+	print(s.is_connected(async_more_void if c else async_more_void_b))
+	s.disconnect(async_more_void if c else async_more_void_b)
+	s.connect(async_src if c else async_src_more.bind("x"), CONNECT_APPEND_SOURCE_OBJECT)
+	s.connect(self.async_void if c else peer.heard)
+	print(s.is_connected(self.async_void if c else peer.heard))
+	s.disconnect(self.async_void if c else peer.heard)
+	s.connect(async_void if c else (async_void_b if d else peer.heard))
+
+	s.connect(async_void if c else async_int)  #! mismatch at `async_int`
+	print(s.is_connected(async_void if c else async_int))  #! mismatch at `async_int`
+	s.disconnect(async_int if c else async_void)  #! mismatch at `async_int`
+	s.connect(async_void if c else stored_async)  #! mismatch at `async_void if c else stored_async`
+	print(s.is_connected(async_void if c else stored_async))  #! mismatch at `async_void if c else stored_async`
+	s.disconnect(stored_async if c else async_void)  #! mismatch at `stored_async if c else async_void`
+	s.connect(async_void if c else async_static_void)  #! mismatch at `async_void if c else async_static_void`
