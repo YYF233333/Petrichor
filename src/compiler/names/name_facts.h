@@ -71,8 +71,8 @@ public:
 	// The class of a file that is a script of any language, by which every way to it
 	// names it.
 	std::optional<front::wire::ClassRef> class_of(uint32_t p_file) const;
-	// Every question to which the answer is not that there is nothing, for the
-	// transcripts (tests/compiler/front/transcript.h). A file by its whole path only.
+	// Every question to which the answer is not that there is nothing, for tests. A file
+	// by its whole path only.
 	void questions(std::vector<front::wire::Fact> &r_questions) const;
 
 	uint64_t since_global(front::wire::NameId p_name) const;

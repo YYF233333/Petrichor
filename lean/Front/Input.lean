@@ -6,20 +6,18 @@ public import Front.Written
 public section
 
 /-
-What each call gets besides the view: the trees of the source that it works
-from. C++ takes them from the parser's tree by the outline, which gave the
-declarations their numbers, so that a tree and the answers about its
-declaration speak of the same thing.
+What a call for one item or one file gets besides the view: the trees of the source
+that it works from. The project checker (`Front.Check.Program`) reads the scripts
+itself. For the other calls C++ takes the trees from the parser's by the outline.
 
 An item is worked out from the trees of its own part (`Item.Source`), so an
 edit elsewhere in the file leaves the call and its result as they were.
-The file check takes the headers in `FileInput`. Transcripts for `front-check`
-include the bodies in the same input.
+The file check takes the headers in `FileInput`. Each body is an item of its own.
 
 A call can get several trees of one piece (`Out.Piece`). The ids and tokens in
 all of them count from the same node: the declaration's own for its head, the
 root of the code for a body. So a place that a call reports means the same to
-every call, and to C++ (`PieceOk`).
+every call, and to C++.
 -/
 
 namespace Front
@@ -51,10 +49,6 @@ structure Head.Param where
 def Head.Param.of : Syntax.Param → Head.Param
   | .mk loc rest name type _ elided default => { loc, name, type, default := default.isSome, elided, rest }
 
-/-- The parameter as the view shows it. -/
-def Head.Param.decl (p : Head.Param) : ParamDecl :=
-  { name := p.name.map (·.name), typed := p.type.isSome, default := p.default, elided := p.elided, rest := p.rest }
-
 /-- What of a declaration is no body: what stands before one, or is all of it. -/
 structure Head where
   typeParams : List Syntax.TypeParam := []
@@ -83,12 +77,6 @@ def Head.typeOf (h : Head) : Part → Option TypeExpr
   | .param i => match h.params[i]? with
     | some p => p.type
     | none => h.fields[i]?.map (·.type)
-
-/-- The method that `set = name` or `get = name` names. -/
-def Head.accessor (h : Head) (setter : Bool) : Option NameId :=
-  h.accessors.findSome? fun
-    | .named _ set function => if set == setter then some function.name else none
-    | _ => none
 
 /-- The code of a body. Its form follows from what it is of. -/
 @[expose] def _root_.CoreK.Role.Tree : Role → Type
@@ -217,66 +205,5 @@ structure FileInput where
   heads : List (DeclId × Head)
   bodies : List ((b : BodyId) × b.role.Tree)
   directives : List Directive
-
-/-- The head has the form that the declaration has. -/
-def Head.fits (h : Head) (e : Decl) : Bool :=
-  h.typeParams.map (·.name.name) == e.typeParams &&
-  (h.extends_.isNone || e.kind == .cls) &&
-  (h.interfaces.isEmpty || e.kind == .cls || e.kind == .iface) &&
-  h.type.isSome == e.typed &&
-  h.params.map (·.decl) == (if e.kind == .func then e.params else []) &&
-  h.fields.map (fun f => some f.name.name) == (if e.kind == .signal then e.params.map (·.name) else []) &&
-  h.accessors.all (· matches .named ..) &&
-  [(true, e.setter), (false, e.getter)].all (fun (set, a) => h.accessor set == a.bind fun
-    | .named m => some m
-    | .inline => none) &&
-  h.init.isSome == (e.kind == .const && !e.typed && e.init)
-
-def FileInput.declIds (f : FileInput) : List DeclId := f.heads.map (·.1)
-def FileInput.bodyIds (f : FileInput) : List BodyId := f.bodies.map (·.1)
-def FileInput.directiveRaws (f : FileInput) (d : DeclId) : List Raw :=
-  (f.directives.filter (·.owner == d)).map (·.annotation.raw)
-
-/-- The trees `rs` of one piece are parts of one that the parser can make, whose
-root is where ids and tokens count from, and so are the parameters `ps` with
-their defaults. -/
-def PieceOk (rs : List Raw) (ps : List Head.Param := []) : Prop :=
-  ∃ root errors, Raw.Valid errors root ∧ (∀ r ∈ rs, r ∈ root.nodes) ∧
-    ∀ p ∈ ps, ∃ q : Syntax.Param, q.raw ∈ root.nodes ∧ .of q = p
-
-/-- C++ guarantees all of it, by the outline that numbers the declarations and
-answers `decl` (`src/compiler/outline`). The parser has reported what a tree
-lacks; the outline gives no declaration for a member it cannot read. -/
-structure InputOk (v : DeclView) (f : FileInput) : Prop where
-  /-- Each declaration of the file is there once, and nothing else. -/
-  distinct : f.declIds.Nodup
-  heads : ∀ d, d ∈ f.declIds ↔ d.file = f.file ∧ (v.decl? d).isSome = true
-  fits : ∀ d h, (d, h) ∈ f.heads → ∃ e, v.decl? d = some e ∧ h.fits e = true
-  /-- Each body is there once, and is one that its declaration has. -/
-  once : f.bodyIds.Nodup
-  bodies : ∀ b, b ∈ f.bodyIds ↔
-    b.owner.file = f.file ∧ ∃ e, v.decl? b.owner = some e ∧ b.role ∈ e.roles
-  pieces : (∀ d h, (d, h) ∈ f.heads → PieceOk (h.raws ++ f.directiveRaws d) h.params) ∧
-    ∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)
-  inits : ∀ d h e, (d, h) ∈ f.heads → h.init = some e → ⟨⟨d, .init⟩, e⟩ ∈ f.bodies
-  directives : ∀ d ∈ f.directives, d.owner ∈ f.declIds ∧
-    d.before ≤ (v.fact (.members d.owner)).length
-
-/-- `InputOk` as a program, but for what only C++ knows: whether a declaration of
-the file is missing, which tree the parts come from, and that the initializer in
-a head is the body. -/
-def FileInput.check (v : DeclView) (f : FileInput) : Bool :=
-  let ds := f.declIds
-  let bs := f.bodyIds
-  let wanted := ds.flatMap fun d => ((v.decl? d).elim [] Decl.roles).map (BodyId.mk d)
-  ds.Nodup && f.heads.all (fun (d, h) => d.file == f.file && (v.decl? d).any h.fits) &&
-  bs.Nodup && bs.all (wanted.contains ·) && wanted.all (bs.contains ·) &&
-  f.directives.all (fun d => ds.contains d.owner && d.before ≤ (v.fact (.members d.owner)).length)
-
-def InputCheckGoal : Prop :=
-  ∀ v f, f.check v = true → (∀ d, d.file = f.file → (v.decl? d).isSome = true → d ∈ f.declIds) →
-    (∀ d h, (d, h) ∈ f.heads → PieceOk (h.raws ++ f.directiveRaws d) h.params) →
-    (∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)) →
-    (∀ d h e, (d, h) ∈ f.heads → h.init = some e → ⟨⟨d, .init⟩, e⟩ ∈ f.bodies) → InputOk v f
 
 end Front

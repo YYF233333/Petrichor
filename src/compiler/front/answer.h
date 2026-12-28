@@ -1,11 +1,12 @@
 #pragma once
 
-// How C++ answers what the Lean front end asks about the project (admit/front.h).
-// lean/Front/Decls.lean says what each question means, and Front.FactsOk
-// (lean/Front/Ok.lean) what the answers have to meet together: the theorems of the
-// front end rest on it, and `front-check` holds real answers to it.
+// How C++ answers what the Lean front end asks (admit/front.h). lean/Front/Decls.lean says
+// what each question means, and Front.FactsOk (lean/Front/Ok.lean) what the answers have to
+// meet together.
 //
-// Who answers which fact:
+// In the check and the build of a project Lean works out the scripts, files and scenes
+// itself, and C++ answers for the numbers of names and for the engine (BuildFacts). In the
+// calls for one item or one file C++ answers every fact:
 //
 //     outline/decl_facts.h    decl members named counts headless
 //     names/name_facts.h      global resource autoloads

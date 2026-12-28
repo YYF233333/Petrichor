@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 namespace petrichor::compiler::engine {
 
@@ -45,7 +46,6 @@ ForeignScripts::ForeignScripts(base::ProjectTables &p_tables, const snapshot::Sn
 		if (!is_foreign_script(file.kind)) {
 			continue;
 		}
-		files_.push_back(id.index());
 		version.add_string(p_tables.paths.text(id));
 		version.add(file.fingerprint());
 		// The members of a C# class change with the assembly, which is not its text.

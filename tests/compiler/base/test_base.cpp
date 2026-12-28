@@ -4,6 +4,7 @@
 #include "compiler/base/interner.h"
 #include "compiler/base/source.h"
 #include "compiler/base/stack.h"
+#include "compiler/words.gen.h"
 #include "doctest.h"
 
 #include <algorithm>
@@ -160,6 +161,26 @@ TEST_CASE("names that 8 threads intern at once get one id each, whose text stays
 	CHECK(differing == 0);
 	CHECK(names.find("n0") == ids[0][0]);
 	CHECK(!names.find("absent").is_valid());
+}
+
+// `words`, `positional` and `names` of Front.FactsOk (lean/Front/Ok.lean).
+TEST_CASE("the words of the language have the first numbers, and a number leads back to its text") {
+	base::ProjectTables tables;
+	uint32_t number = 0;
+	for (const std::string_view word : petrichor::LANGUAGE_WORDS) {
+		CAPTURE(number);
+		CHECK(tables.names.find(word).index() == number);
+		CHECK(tables.names.text(tables.names.at(number)) == word);
+		number++;
+	}
+	CHECK(number > 0);
+	int wrong = 0;
+	for (uint32_t i = 0; i < 65536; i++) {
+		const std::string name = "_" + std::to_string(i);
+		const base::NameId id = tables.names.intern(name);
+		wrong += tables.names.text(tables.names.at(id.index())) != name || tables.names.intern(name) != id;
+	}
+	CHECK(wrong == 0);
 }
 
 TEST_CASE("entries of an append-only table keep their addresses as it grows, and are read without the lock") {

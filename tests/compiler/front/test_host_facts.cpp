@@ -1,8 +1,10 @@
 #include "compiler/engine/written_value.h"
+#include "compiler/front/build.h"
 #include "doctest.h"
 #include "front/gdscript_members.h"
 #include "front/project_files.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -93,6 +95,69 @@ std::string read(std::string_view p_text, B p_type) {
 	return read(p_text, wire::View{ wire::View::Builtin{ p_type } });
 }
 
+// The engine alone, as the check and the build of a project ask about it.
+class EngineFacts {
+	petrichor::compiler::base::ProjectTables tables_;
+	petrichor::compiler::snapshot::InputStore inputs_;
+	std::shared_ptr<const petrichor::compiler::snapshot::Snapshot> snapshot_ = snapshot_of(FileBytes(), tables_);
+	std::shared_ptr<const petrichor::compiler::engine::HostFacts> host_ = std::make_shared<const petrichor::compiler::engine::HostFacts>(tables_, snapshot_, inputs_, petrichor::compiler::engine::ForeignScripts::Named(), nullptr, 1);
+	petrichor::compiler::front::BuildFacts facts_{ tables_, *snapshot_, host_ };
+
+public:
+	std::vector<wire::Fact> questions;
+
+	EngineFacts() { host_->questions(questions); }
+
+	wire::NameId number(std::string_view p_name) { return tables_.names.intern(p_name).index(); }
+	std::string text(wire::NameId p_name) const { return std::string(tables_.names.text(tables_.names.at(p_name))); }
+	std::string text(const wire::ClassRef &p_class) const { return text(p_class.if_is<wire::ClassRef::Engine>()->name); }
+
+	template <typename Question>
+	typename Question::Answer ask(const Question &p_question) const {
+		wire::Bytes bytes;
+		typename Question::Answer answer{};
+		CHECK(facts_.answer(wire::Question(wire::Fact{ p_question }), bytes));
+		CHECK(wire::decode(bytes, answer));
+		return answer;
+	}
+
+	// As a type of its own, which a bitfield is not.
+	bool has_enum(std::optional<wire::NameId> p_owner, wire::NameId p_name) const {
+		const std::optional<wire::HostEnum> found = ask(wire::Fact::HostEnum{ p_owner, p_name });
+		return found && !found->bitfield;
+	}
+
+	// The engine has every class and enum in the type, and none of them takes type arguments.
+	bool has(const wire::View &p_type) const {
+		using View = wire::View;
+		if (const View::Cls *cls = p_type.if_is<View::Cls>()) {
+			return cls->args.empty() && ask(wire::Fact::HostClass{ cls->c }).has_value();
+		}
+		if (const View::Enum *type = p_type.if_is<View::Enum>()) {
+			const wire::EnumRef::Engine *name = type->e.if_is<wire::EnumRef::Engine>();
+			return name && type->args.empty() && has_enum(name->owner, name->name);
+		}
+		if (const View::Option *option = p_type.if_is<View::Option>()) {
+			return has(*option->t);
+		}
+		if (const View::Array *array = p_type.if_is<View::Array>()) {
+			return has(*array->elem);
+		}
+		if (const View::Dict *dict = p_type.if_is<View::Dict>()) {
+			return has(*dict->key) && has(*dict->val);
+		}
+		if (const View::Signal *signal = p_type.if_is<View::Signal>()) {
+			return std::all_of(signal->params.begin(), signal->params.end(), [&](const View &p_param) { return has(p_param); });
+		}
+		return p_type.kind() == View::Kind::Variant || p_type.kind() == View::Kind::Builtin;
+	}
+
+	bool has(const wire::HostFunc &p_function) const {
+		return std::all_of(p_function.params.begin(), p_function.params.end(), [&](const wire::HostParam &p_param) { return has(p_param.type); }) &&
+				(!p_function.rest || has(*p_function.rest)) && (p_function.result.kind() == wire::View::Kind::Void || has(p_function.result));
+	}
+};
+
 } // namespace
 
 TEST_CASE("values that the engine writes are read") {
@@ -132,19 +197,16 @@ TEST_CASE("values that the engine writes are read") {
 }
 
 TEST_CASE("every default in the engine's interface is a value") {
-	ProjectFiles project(FileBytes{}, nullptr);
+	EngineFacts engine;
 	int defaults = 0;
-	for (const Answered &answered : project.transcript().facts) {
-		const wire::Fact::HostMember *of = std::get<wire::Fact>(answered.question).if_is<wire::Fact::HostMember>();
-		wire::Fact::HostMember::Answer member;
-		if (!of || !wire::decode(answered.answer, member) || !member) {
-			continue;
-		}
-		if (const wire::HostMember::Method *method = member->second.if_is<wire::HostMember::Method>()) {
+	for (const wire::Fact &question : engine.questions) {
+		const wire::Fact::HostMember *of = question.if_is<wire::Fact::HostMember>();
+		const auto member = of ? engine.ask(*of) : std::nullopt;
+		if (const wire::HostMember::Method *method = member ? member->second.if_is<wire::HostMember::Method>() : nullptr) {
 			for (const wire::HostParam &param : method->f.params) {
 				if (param.default_) {
 					defaults++;
-					const std::string name(project.tables().names.text(project.tables().names.at(of->n)));
+					const std::string name = engine.text(of->n);
 					CAPTURE(name);
 					CHECK(shown(*param.default_).find("later") == std::string::npos);
 				}
@@ -153,6 +215,96 @@ TEST_CASE("every default in the engine's interface is a value") {
 	}
 	CHECK(defaults > 1800);
 	MESSAGE(defaults << " defaults");
+}
+
+// The conditions of Front.FactsOk (lean/Front/Ok.lean) on what the engine declares: `host…`,
+// `object`, `core` and `global`. No Lean code establishes them.
+TEST_CASE("the engine's classes, members and names are of the form that Lean takes for granted") {
+	using F = wire::Fact;
+	EngineFacts engine;
+	const auto cls = [&](const char *p_name) { return wire::ClassRef{ wire::ClassRef::Engine{ engine.number(p_name) } }; };
+	const auto base = [&](const char *p_name) {
+		const std::optional<wire::HostClass> found = engine.ask(F::HostClass{ cls(p_name) });
+		return found ? found->base : std::nullopt;
+	};
+	const wire::ClassRef object = cls("Object");
+	const std::optional<wire::HostClass> root = engine.ask(F::HostClass{ object });
+	REQUIRE(root);
+	CHECK(root->depth == 0);
+	CHECK(base("RefCounted") == object);
+	CHECK(base("Node") == object);
+	CHECK(base("Resource") == cls("RefCounted"));
+	CHECK(base("PackedScene") == cls("Resource"));
+
+	size_t classes = 0;
+	size_t members = 0;
+	size_t globals = 0;
+	for (const F &question : engine.questions) {
+		if (const F::HostClass *asked = question.if_is<F::HostClass>()) {
+			const std::string name = engine.text(asked->c);
+			CAPTURE(name);
+			const std::optional<wire::HostClass> found = engine.ask(*asked);
+			REQUIRE(found);
+			CHECK(found->base.has_value() == !(asked->c == object));
+			if (found->base) {
+				CHECK(found->base->kind() == wire::ClassRef::Kind::Engine);
+				const std::optional<wire::HostClass> above = engine.ask(F::HostClass{ *found->base });
+				CHECK((above && above->depth < found->depth));
+			}
+			classes++;
+		} else if (const F::HostMember *member = question.if_is<F::HostMember>()) {
+			const wire::HostRef::Cls *in = member->h.if_is<wire::HostRef::Cls>();
+			const std::string name = (in ? engine.text(in->c) : "builtin " + std::to_string(int(member->h.if_is<wire::HostRef::Builtin>()->b))) + "." + engine.text(member->n);
+			CAPTURE(name);
+			const auto found = engine.ask(*member);
+			REQUIRE(found);
+			CHECK(found->first == (in ? std::optional<wire::ClassRef>(in->c) : std::nullopt));
+			using M = wire::HostMember;
+			const M &declared = found->second;
+			if (const M::Method *method = declared.if_is<M::Method>()) {
+				CHECK(engine.has(method->f));
+			} else if (const M::Prop *prop = declared.if_is<M::Prop>()) {
+				CHECK(engine.has(prop->read));
+				CHECK((!prop->write || engine.has(*prop->write)));
+			} else if (const M::Signal *signal = declared.if_is<M::Signal>()) {
+				CHECK(engine.has(signal->type));
+			} else if (const M::Const *constant = declared.if_is<M::Const>()) {
+				CHECK(engine.has(constant->type));
+			} else {
+				const M::Enum *type = declared.if_is<M::Enum>();
+				REQUIRE(type);
+				// The owner of a value type's enum is its name, which the question about the member lacks.
+				const auto of_value = [&](const F &p_question) {
+					const F::HostEnum *owned = p_question.if_is<F::HostEnum>();
+					return owned && owned->owner && owned->n == member->n && petrichor::compiler::engine::value_type(engine.text(*owned->owner)) == member->h.if_is<wire::HostRef::Builtin>()->b && engine.has_enum(owned->owner, owned->n);
+				};
+				CHECK((type->bitfield || (in ? engine.has_enum(in->c.if_is<wire::ClassRef::Engine>()->name, member->n) : std::any_of(engine.questions.begin(), engine.questions.end(), of_value))));
+			}
+			members++;
+		} else if (const F::Global *global = question.if_is<F::Global>()) {
+			const std::string name = engine.text(global->n);
+			CAPTURE(name);
+			const std::vector<wire::Global> meanings = engine.ask(*global);
+			REQUIRE(meanings.size() == 1);
+			using G = wire::Global;
+			if (const G::Host *host = meanings[0].if_is<G::Host>()) {
+				CHECK(engine.ask(F::HostClass{ host->c }).has_value());
+			} else if (const G::Enum *type = meanings[0].if_is<G::Enum>()) {
+				CHECK((type->bitfield || engine.has_enum(std::nullopt, global->n)));
+			} else if (const G::Const *constant = meanings[0].if_is<G::Const>()) {
+				CHECK(engine.has(constant->type));
+			} else {
+				const G::Utility *utility = meanings[0].if_is<G::Utility>();
+				REQUIRE(utility);
+				CHECK(engine.has(utility->f));
+			}
+			globals++;
+		}
+	}
+	CHECK(classes > 800);
+	CHECK(members > 10000);
+	CHECK(globals > classes);
+	MESSAGE(classes << " classes, " << members << " members, " << globals << " names outside of them");
 }
 
 TEST_CASE("the methods of the engine that its API file does not tell in full") {

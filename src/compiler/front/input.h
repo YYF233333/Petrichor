@@ -1,10 +1,10 @@
 #pragma once
 
-// What each call of the Lean front end works from, as bytes (admit/front.h): the
-// trees of the item or the file, cut out along the outline.
+// What a call of the Lean front end for one item or one file works from, as bytes
+// (admit/front.h): the trees, cut out along the outline. A project goes over as the bytes of
+// its scripts instead (build.h).
 //
-// lean/Front/InputWire.lean says which words and trees each input has, and
-// Front.InputOk (lean/Front/Input.lean) what a file's has to meet. The same outline
+// lean/Front/InputWire.lean says which words and trees each input has. The same outline
 // numbers the declarations here and in outline/decl_facts.h, so a tree and the facts
 // about its declaration speak of the same thing.
 
@@ -31,12 +31,10 @@ public:
 
 	std::optional<wire::Bytes> item(const wire::Item &p_item) const;
 	wire::Bytes cycle(const std::vector<wire::Item> &p_items) const;
+	// Without the bodies, each of which is an item.
 	wire::Bytes file(uint32_t p_file) const;
-	// The complete file for checking the input against the project's facts (front-check).
-	wire::Bytes whole(uint32_t p_file) const;
 
 private:
-	wire::Bytes file(uint32_t p_file, bool p_bodies) const;
 	// What stands for the item in both of the first two. False if it is not there.
 	bool write(syntax::CallInput &r_input, const wire::Item &p_item) const;
 

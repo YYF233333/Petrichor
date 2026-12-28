@@ -47,12 +47,6 @@ public:
 	const compiler::front::ProjectFacts &facts() const { return state_->facts(); }
 	const compiler::outline::DeclFacts &decls() const { return state_->decls(); }
 
-	// Everything there is an answer about. Of items it has only those of the prelude, of
-	// which Front.FactsOk speaks. What paths lead to from the nodes of a class is in it only
-	// with `p_items`, which know the bases of the classes. `r_waits` gets the first thing that
-	// an answer lacks, without which the transcript is not whole.
-	Transcript transcript(const compiler::front::Items *p_items = nullptr, std::optional<compiler::front::Missing> *r_waits = nullptr) const;
-
 	// The members of a script in GDScript, read from its text (gdscript_members.h).
 	const compiler::snapshot::ForeignMembers &members(compiler::base::FileId p_script) const;
 

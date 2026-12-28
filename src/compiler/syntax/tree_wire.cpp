@@ -1,11 +1,17 @@
 #include "compiler/syntax/tree_wire.h"
 
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace petrichor::compiler::syntax {
 
+namespace {
+
+// The path that a GetNode node writes, such as `A/B` or `%C`. None where the source breaks
+// off in it.
 std::optional<std::string> path_of(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_node) {
 	std::string path;
 	bool complete = false; // Whether a name ends it.
@@ -23,8 +29,6 @@ std::optional<std::string> path_of(const SyntaxTree &p_tree, const TokenArray &p
 	}
 	return complete ? std::optional<std::string>(std::move(path)) : std::nullopt;
 }
-
-namespace {
 
 constexpr uint8_t LIST_END = 255;
 constexpr uint32_t NO_INDEX = 0xFFFFFFFFu;

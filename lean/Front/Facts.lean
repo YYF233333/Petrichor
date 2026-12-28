@@ -6,9 +6,9 @@ public import Types.Dec.Shape
 public section
 
 /-
-`FactsOk` as a program, for the answers that C++ gives about a real project. The
-theorems of the front end rest on that premise, and it is of code that Lean does
-not see.
+`FactsOk` as a program, for the sample projects. The theorems of the front end rest
+on that premise. Of the engine's facts it is about code that Lean does not see, and
+tests/compiler/front/test_host_facts.cpp holds the real ones to the same conditions.
 
 It goes over what the project has (`Seen`) and names each condition that does not
 hold, with what it does not hold of. Where it finds nothing the premise holds

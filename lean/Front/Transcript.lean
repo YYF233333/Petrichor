@@ -13,8 +13,6 @@ of Front.Wire.
 `front-test` writes the transcripts of the sample projects (tests/front/projects),
 whose answers are worked out by hand. The tests of C++ read the same projects from
 their files, play the calls back, and give the same answers to the same questions.
-The other way round, C++ writes what it answers about a project, and `front-check`
-holds that to what Lean expects of it (`Transcript.wrong`).
 
 The two sides number names, files and declarations differently, so a transcript
 says what its numbers stand for. Whoever reads it for a project of its own puts its
@@ -171,7 +169,7 @@ def seen : Seen where
   members := t.facts.filterMap fun | ⟨.inl (.hostMember h n), _⟩ => some (h, n) | _ => none
   resources := t.facts.filterMap fun | ⟨.inl (.resource w p), _⟩ => some (w, p) | _ => none
 
-/-- What C++ has done wrong: facts that break `FactsOk`, questions out of order, and
+/-- What is wrong with a sample: facts that break `FactsOk`, questions out of order, and
 answers in a call that are not those of the project. -/
 def wrong : List Wrong :=
   let v := t.project

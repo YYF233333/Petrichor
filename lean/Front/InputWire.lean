@@ -18,8 +18,7 @@ them.
 The first word after the size tells whether the file has syntax errors. A part
 stands only among the trees: the words say how many there are where that is not
 fixed, and a tree's bytes show where it ends. Ids and tokens count from the node
-of the declaration or the root of the body that the part belongs to
-(`Front.PieceOk`).
+of the declaration or the root of the body that the part belongs to.
 -/
 
 namespace Front.InputWire

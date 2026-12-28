@@ -56,8 +56,8 @@ std::string path_text(const outline::DeclFacts &p_decls, const base::ProjectTabl
 	return text.empty() ? "class" : text;
 }
 
-} // namespace
-
+// The declarations and bodies of a file by how an artifact names them, as `Pose.put#func`
+// (Front.DeclView.pieceText). Of two with one name, which is an error, the first.
 std::map<std::string, wire::Piece> pieces_of(uint32_t p_file, const outline::DeclFacts &p_decls, const base::ProjectTables &p_tables) {
 	std::map<std::string, wire::Piece> pieces;
 	const outline::Script *script = p_decls.script(p_file);
@@ -71,6 +71,8 @@ std::map<std::string, wire::Piece> pieces_of(uint32_t p_file, const outline::Dec
 	}
 	return pieces;
 }
+
+} // namespace
 
 std::vector<uint8_t> lines_of(uint32_t p_file, const outline::DeclFacts &p_decls, const base::ProjectTables &p_tables, const std::vector<uint8_t> &p_artifact) {
 	const outline::Script *script = p_decls.script(p_file);
