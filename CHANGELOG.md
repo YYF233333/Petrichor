@@ -23,6 +23,10 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime orders packed arrays by their first item that differs, so `PackedInt32Array([1, 9]) < PackedInt32Array([2])` is `true`, where it compared the lengths first ([cd9d8278](https://github.com/YYF233333/Petrichor/commit/cd9d8278)).
+- Runtime makes one copy of a resource in one `duplicate_deep()`, however often the container holds it, in dictionary keys, struct fields and other resources, too ([64346ad4](https://github.com/YYF233333/Petrichor/commit/64346ad4)).
+- Runtime keeps a packed array that stands in a container twice one array in a deep copy ([64346ad4](https://github.com/YYF233333/Petrichor/commit/64346ad4)).
+- Language takes `duplicate_deep()` of containers with structs and other values that Godot does not have, and `hash()` of a plain `Dictionary` ([64346ad4](https://github.com/YYF233333/Petrichor/commit/64346ad4)).
 - Runtime compares dictionaries with cyclic keys without overflowing the stack and keeps key equivalence distinct from value equality ([9e835323](https://github.com/YYF233333/Petrichor/commit/9e835323)).
 - Runtime checks the stored root when testing or casting a bare scene to `PackedScene[T]`, including inherited scenes, without instantiating it ([38d16f46](https://github.com/YYF233333/Petrichor/commit/38d16f46)).
 - Language accepts scenes from bare containers before their roots are known and checks the actual root when the scene is instantiated ([e30c944c](https://github.com/YYF233333/Petrichor/commit/e30c944c), [438dcdae](https://github.com/YYF233333/Petrichor/commit/438dcdae)).

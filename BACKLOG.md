@@ -128,12 +128,21 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Runtime
 
-- `tests/cases/steps.py` has seven wrong cases on `rebuild-0.6-spec`, of five defects:
-  - `<` on packed arrays compares their lengths before their items (`ch3/items.pet`, §3.5.1).
-  - `duplicate_deep()` of an array copies a resource that stands in it twice into two (`ch4/duplicate-resources.pet`, §4.5.1).
+- `tests/cases/steps.py` has five wrong cases on `rebuild-0.6-spec`, of three defects:
   - A lambda connected to a signal of its own object leaves two objects at exit (`ch4/errors.pet`, `ch5/holders.pet`, `ch5/signals.pet`, §5.3.5).
   - `call()` with an object that is gone reports `CallArgs` where §6.3.2 has `CallFailed` (`ch6/freed.pet`).
   - An array that holds itself prints as `[1, [...]]` and not as `[1, ...]` (`ch6/text.pet`, §6.4.2).
+- A packed array read out of a frozen key of a plain dictionary is the one in the key, not a copy (spec §4.4.4 point 2):
+  ```gdscript
+  var p: PackedInt32Array = [1]
+  var d: Dictionary = {[p, p]: 1}
+  var key := (d.keys()[0] as Array).unwrap()
+  var q := (key[0] as PackedInt32Array).unwrap()
+  q.append(2)
+  print(q, " ", key[0], " ", key[1])  # [1, 2] [1] [1] by the spec, [1, 2] [1, 2] [1, 2] now
+  ```
+- `hash()` of a constant differs from that of the same value at run time (spec §4.4.3 point 3). With `const ONE: Array[int] = [1]` and `const H := ONE.hash()`, `H == ONE.hash()` is `false`.
+- A static container whose items are of a class of this language leaves an object at exit, even when it is empty again or was only read: `static var host: Array[Other] = []` with `class Other extends RefCounted`, and a function that prints `len(host)`. `Array[Gradient]` leaves none. `static var one: Other?` that still holds an object at exit leaves two. The cause is not looked into.
 - Check shutdown when a resource cycle goes only through a nested class or a struct in the same file. Compare release and the values visible during `NOTIFICATION_PREDELETE` with the direct and indirect cases in `tests/exec/project_build/closing_circle`. Also check a reload while a task is suspended (§6.6.3).
 - Bindings of this library on objects that outlive it. The engine frees GDExtensionManager, ResourceUID, IP, Time and the GDExtension objects only after it has closed this library (docs/engine-facts.md), so `free_bindings_left()` (`src/adapter/register_types.cpp`, `a664ae90`) frees this library's bindings on the singletons recorded by instance ID at the last level initialized, and on the GDExtension objects. Left (12-17):
   - a singleton registered after that record, as by `Engine.register_singleton`;
