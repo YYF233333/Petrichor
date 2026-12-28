@@ -124,7 +124,7 @@ func _initialize() -> void:
 	is_("value.text", ["StringName"], [&"n"], ["n"])
 	var ring := []
 	ring.append(ring)
-	expect(ask("value.text", ["Variant"], [ring]), ["[[...]]"], "ring text")
+	expect(ask("value.text", ["Variant"], [ring]), ["[...]"], "ring text")
 	ring.clear()
 	is_("value.text", ["Dictionary[String, int]"], [Dictionary({}, TYPE_STRING, &"", null, TYPE_INT, &"", null)], [str({})])
 	is_("value.text", ["Array[Node?]"], [Array([null], TYPE_OBJECT, &"Node", null)], ["[None]"])

@@ -632,7 +632,10 @@ struct Writer {
 		}
 		if (is_array(a) || is_table(a)) {
 			// A container that is in itself ends there.
-			if (path.size() > MAX_TEXT_DEPTH || std::find(path.begin(), path.end(), a.slot()) != path.end()) {
+			if (std::find(path.begin(), path.end(), a.slot()) != path.end()) {
+				return close("...");
+			}
+			if (path.size() > MAX_TEXT_DEPTH) {
 				return close(is_array(a) ? "[...]" : "{ ... }");
 			}
 			path.push_back(a.slot());

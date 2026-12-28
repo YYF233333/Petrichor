@@ -78,3 +78,41 @@ enum Rank { LOW = 3 }
 	print(a)
 	var two := [2]
 	print([two, two])
+
+
+#> 6.4.2d 4.2.1d: a Variant holds the same array, and each branch shows its own circle
+#> call shared_circle()
+#>   [...]
+#>   [[...], [...]]
+@reflect func shared_circle() -> void:
+	var a: Array[Variant] = []
+	var v: Variant = a
+	a.append(v)
+	print(a)
+	print([v, v])
+	a.clear()
+
+
+#> 6.4.2d: an array and a dictionary point back to each other, starting at either one
+#> call back_and_forth()
+#>   [1, { "back": ... }, { "back": ... }]
+#>   { "back": [1, ..., ...] }
+@reflect func back_and_forth() -> void:
+	var a: Array = [1]
+	var d: Dictionary = {"back": a}
+	a.append(d)
+	a.append(d)
+	print(str(a))
+	print("%s" % [d])
+	a.clear()
+
+
+#> 6.4.2d: nesting 102 arrays without a cycle keeps all 102 opening brackets
+#> needs Godot
+#> call nested()
+#>   102
+@reflect func nested() -> void:
+	var a: Array = []
+	for i in 101:
+		a = [a]
+	print(str(a).count("["))
