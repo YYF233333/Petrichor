@@ -15,7 +15,7 @@ open Types
 /-- The entry `c`, whose code the class `cls` has. `names` are those of its parameters behind the context, and behind the
 receiver where it has one. -/
 def entry (cls : DeclId) (c : Callee) (names : List String) (code : Locals → M CoreE.Expr) : M CoreE.EEntry := do
-  modify ({ · with vars := #[], labels := #[] })
+  modify ({ · with vars := #[], free := 0, top := 0, labels := #[] })
   let (_, k) ← contractOf c
   let ctx ← fresh "ctx"
   let self ← if ← c.onObject then some <$> fresh "self" else pure none

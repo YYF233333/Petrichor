@@ -77,6 +77,9 @@ end
 def op (o : Op) : Op :=
   if σ.isEmpty then o else { form := form cs σ rfl o.form, method := o.method, handsOver := o.handsOver }
 
+def filling {part : List Ty} {t : Ty} (f : Check.Filling part t) : Check.Filling (part.map (Ty.subst σ)) (Ty.subst σ t) :=
+  { new := form cs σ rfl f.new, put := form cs σ rfl f.put, done := form cs σ rfl f.done }
+
 def adapt (a : Adapt) : Adapt :=
   { params := a.params.map (·.map (op cs σ)), result := a.result.map (op cs σ) }
 
@@ -132,6 +135,7 @@ def exp : Exp → Exp
     .signal at_ (recv on) there.1 x (Ty.subst σ t) there.2
   | .closure at_ h es => .closure at_ (head cs σ h) (exps es)
   | .op at_ o es => .op at_ (op cs σ o) (exps es)
+  | .filled at_ f es => .filled at_ (filling cs σ f) (exps es)
   | .call at_ to es => .call at_ (target to) (exps es)
   | .new at_ c es xs t =>
     let t := Ty.subst σ t

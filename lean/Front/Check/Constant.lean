@@ -85,21 +85,15 @@ def row (domain : Folding.Domain) {ps : List Ty} {r : Ty} (f : Row ps r) (vs : L
 def _root_.Check.How.fold {s t : Ty} (h : How s t) (domain : Folding.Domain) (v : ConstVal) : Except Stop ConstVal :=
   (h.unary.eval domain [{ value := v }]).map (·.1)
 
-/-- A new container, and what is put into it, one after the other. -/
-def filled (new : Except Stop (ConstVal × ConstVal)) (push : ConstVal → List ConstVal → Except Stop (ConstVal × ConstVal))
-    (items : List (List ConstVal)) : Except Stop ConstVal := do
-  items.foldlM (fun a xs => (·.2) <$> push a xs) (← new).1
-
 def arrayOf : {t e : Ty} → ArrayFor t e → List ConstVal → Except Stop ConstVal
   | _, t, .array, xs => (Folding.save (Library.array_push t).name .bareArray xs).map Prod.fst
   | _, _, .packed (b := b) (c := c) _, xs =>
     (Folding.save (Library.packed_push (.builtin b) (.builtin c)).name b (xs.map (Folding.cut b))).map Prod.fst
   | _, _, .bare, xs => (Folding.save (Library.array_push .variant).name .bareArray xs).map Prod.fst
 
-def dictOf (domain : Folding.Domain) : {t k v : Ty} → DictFor t k v → List (ConstVal × ConstVal) → Except Stop ConstVal
-  | _, k, v, .dict, xs => filled (row domain (Library.dict_new k v) []) (fun d x => row domain (Library.dict_set k v) (d :: x)) (xs.map fun (a, b) => [a, b])
-  | _, _, _, .bare, xs =>
-    filled (row domain (Library.value_default (.builtin .bareDict)) []) (fun d x => row domain Library.dict_raw_set (d :: x)) (xs.map fun (a, b) => [a, b])
+def dictOf : {t k v : Ty} → DictFor t k v → List (ConstVal × ConstVal) → Except Stop ConstVal
+  | _, k, v, .dict, xs => (Folding.written (Library.dict_set k v).name xs).map Prod.snd
+  | _, _, _, .bare, xs => (Folding.written Library.dict_raw_set.name xs).map Prod.snd
 
 mutual
 
@@ -112,7 +106,7 @@ def build (domain : Folding.Domain) : {s : Shape} → {t : Ty} → Build s t →
   | _, _, .ok b, .ok l => .ok <$> build domain b l
   | _, _, .err b, .err l => .err <$> build domain b l
   | _, _, .array f bs, .array ls => do arrayOf f (← buildAll domain bs ls)
-  | _, _, .dict f bs cs, .dict ls ms => do dictOf domain f ((← buildAll domain bs ls).zip (← buildAll domain cs ms))
+  | _, _, .dict f bs cs, .dict ls ms => do dictOf f ((← buildAll domain bs ls).zip (← buildAll domain cs ms))
   | _, _, .lifted b, .some l => build domain b l
   | _, _, .wrap b, l => .some <$> build domain b l
   | _, _, .then_ b h, l => do h.fold domain (← build domain b l)

@@ -100,7 +100,7 @@ structure Table where
 up, including conversions by a bare dictionary's hidden type (§4.4.4). -/
 def distinct {box k t : Ty} (p : Out.Place) (d : DictFor box k t) (size : Form [box] int)
     (dummy : Exp) (keys : List Exp) : Exp :=
-  let set := Exp.op p { form := dictForm keys.length d, handsOver := true } (keys.flatMap fun x => [x, dummy])
+  let set := Exp.filled p (dictFilling d) (keys.flatMap fun x => [x, dummy])
   op p size [set]
 
 def table (c : At) (n : UInt32) (v : Exp) : Making (Trial × Table) := do

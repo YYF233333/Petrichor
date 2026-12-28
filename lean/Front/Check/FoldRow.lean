@@ -1275,30 +1275,35 @@ def arrays (name : Lean.Name) (op : String) (vs : Values) : Answer := do
 
 
 
+/-- Entries in their order, which are found by the hash of the key. -/
+structure Index where
+  entries : Array (V × V) := #[]
+  at_     : Std.HashMap UInt64 (List Nat) := {}
+
+/-- An entry whose key is there keeps that key. -/
+def Index.put (raw overwrite : Bool) (t : Index) (k v : V) : Index :=
+  let h := keyHash k
+  let bucket := t.at_.getD h []
+  match bucket.find? fun i => (sameKey raw k (t.entries[i]?.getD (.none, .none)).1).toOption == some true with
+  | some i => if overwrite then { t with entries := t.entries.modify i fun (l, _) => (l, v) } else t
+  | none => { entries := t.entries.push (k, v), at_ := t.at_.insert h (t.entries.size :: bucket) }
+
+def Index.of (raw : Bool) (ps : Entries) : Index := ps.foldl (fun t (k, v) => t.put raw true k v) {}
+
+/-- The dictionary that is written out from `ps`. -/
+def written (name : Lean.Name) (ps : Entries) : Answer := do
+  if ps.length > 1 && !ps.all (ready ·.1) then throw .later
+  store name .none (Index.of (isRaw name) ps).entries.toList
+
 def mergeEntries (domain : Domain) (name : Lean.Name) (raw : Bool) (fromTy toTy : Ty) (initial incoming : Entries) (overwrite : Bool) :
     Except Stop Entries := do
   let (s, t) := fieldsOf fromTy
   let (k, v) := fieldsOf toTy
-  let mut indices : Std.HashMap UInt64 (List Nat) := {}
-  let mut data := initial.toArray
-  for (a, _) in initial, i in [:initial.length] do
-    let h := keyHash a
-    indices := indices.insert h (i :: indices.getD h [])
+  let mut all := Index.of raw initial
   for (a, b) in incoming do
-    let key ← receive domain name s k a
-    let val ← receive domain name t v b
-    let h := keyHash key
-    let bucket := indices.getD h []
-    match bucket.find? (fun i => (sameKey raw key (data[i]?.getD (.none, .none)).1).toOption == some true) with
-    | some i =>
-      if overwrite then
-        let old := (data[i]?.getD (.none, .none)).1
-        data := data.setIfInBounds i (old, val)
-    | none =>
-      if data.size ≥ limit then throw (.missing name)
-      indices := indices.insert h (data.size :: bucket)
-      data := data.push (key, val)
-  return data.toList
+    all := all.put raw overwrite (← receive domain name s k a) (← receive domain name t v b)
+    if all.entries.size > limit then throw (.missing name)
+  return all.entries.toList
 
 def dictBulk (domain : Domain) (name : Lean.Name) (ps : List Ty) (vs : Values) : Answer := do
   let t := ps.headD .void

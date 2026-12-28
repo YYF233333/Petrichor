@@ -59,35 +59,6 @@ def onAny (least n : Nat) (result : Ty) (form : (ts : List Ty) → Form ts resul
       some (same.symm ▸ form ts)
     else none
 
-/-! ## Any number of values for the engine
-
-A method such as `rpc` or `emit_signal` takes what comes after its parameters as one array
-of Variants. -/
-
-/-- The operands from the `first` on, each as a Variant, in a new array. -/
-def gathered (Γ : List Ty) (first : Nat) : Option (Form Γ (.builtin .bareArray)) :=
-  have at_ : (Γ ++ [(.array .variant : Ty)])[Γ.length]? = some (.array .variant) := by simp
-  let rec push : List Nat → Option (Form (Γ ++ [.array .variant]) (.builtin .bareArray))
-    | [] => some (of1 (Library.container_bare (.array .variant) (.builtin .bareArray)) (.arg Γ.length at_))
-    | i :: is => match h : (Γ ++ [(.array .variant : Ty)])[i]? with
-      | some t =>
-        let item : Form (Γ ++ [.array .variant]) .variant :=
-          if v : t = .variant then .arg i (v ▸ h) else (boxed t).form (.arg i h)
-        (push is).map (.seq (of2 (Library.array_push .variant) (.arg Γ.length at_) item))
-      | none => none
-  (push ((List.range Γ.length).drop first)).map (.keep (.row (Library.array_new .variant) .nil))
-
-/-- An operation on `self`, on operands of the types `ps`, and on any number of Variants, which
-`form` gets as an array. -/
-def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ (.builtin .bareArray) → Option (Form Γ result)) : Entry where
-  receiver := fun _ => self
-  params := fun _ => ps ++ [.variant]
-  rest := true
-  least := ps.length
-  result := fun _ => result
-  form := fun _ given =>
-    if given < ps.length then none else (gathered _ (self.length + ps.length)).bind (form _)
-
 /-! ## Entries of a dictionary
 
 `direct dict.at` and `direct dict.set` (methods.txt, 4.5.1) stand for entries of the library with type parameters, which no
@@ -135,6 +106,28 @@ def newBareDict {Γ : List Ty} (xs : List (Form (Γ ++ [.builtin .bareDict]) .va
   let Δ := Γ ++ [.builtin .bareDict]
   containerOf (emptyValue .bareDict) xs fun d x =>
     of3 (Γ := Δ) Library.dict_raw_set d x.1 x.2
+
+/-! ## Any number of values for the engine
+
+A method such as `rpc` or `emit_signal` takes what comes after its parameters as one array
+of Variants. -/
+
+/-- The operands from the `first` on, each as a Variant, in a new array. -/
+def gathered (Γ : List Ty) (first : Nat) : Form Γ (.builtin .bareArray) :=
+  let Δ : List Ty := Γ ++ [.array .variant]
+  newBareArray <| ((List.finRange Γ.length).drop first).map fun (i : Fin Γ.length) =>
+    have h : Δ[i.val]? = some Γ[i.val] := still (List.getElem?_eq_getElem i.isLt)
+    if v : Γ[i.val] = .variant then .arg (Γ := Δ) i.val (v ▸ h) else (boxed Γ[i.val]).form (.arg (Γ := Δ) i.val h)
+/-- An operation on `self`, on operands of the types `ps`, and on any number of Variants, which
+`form` gets as an array. -/
+def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ (.builtin .bareArray) → Option (Form Γ result)) : Entry where
+  receiver := fun _ => self
+  params := fun _ => ps ++ [.variant]
+  rest := true
+  least := ps.length
+  result := fun _ => result
+  form := fun _ given =>
+    if given < ps.length then none else form _ (gathered _ (self.length + ps.length))
 
 /-! ## Objects -/
 

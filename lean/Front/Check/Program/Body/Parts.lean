@@ -101,40 +101,23 @@ def Parts.condition : {s : Check.Shape} → Parts s → Option Exp
 
 /-! ## A container that is written out
 
-All its parts are evaluated in the order of the source, and then the container is made and takes them over (§4.1.1 point 1,
-§4.3.1 point 1). -/
+All its parts are evaluated in the order of the source, before the container takes them over (§4.1.1 point 1, §4.3.1
+point 1). -/
 
-/-- An array of `n` items. -/
-def arrayForm (n : Nat) : {t e : Ty} → ArrayFor t e → Form (List.replicate n e) t
-  | _, e, .array => Builtin.newArray e (items e _)
-  | _, _, .packed (b := b) (c := c) _ => Builtin.newPacked b c (items _ _)
-  | _, _, .bare => Builtin.newBareArray (items _ _)
-where
-  items (e box : Ty) : List (Form (List.replicate n e ++ [box]) e) :=
-    let Γ := List.replicate n e ++ [box]
-    (List.finRange n).map fun i => Form.arg (Γ := Γ) i.val (Builtin.still (by rw [List.getElem?_replicate, ite_eq_left i.isLt]))
+open Builtin in
+def arrayFilling : {t e : Ty} → ArrayFor t e → Filling [e] t
+  | _, e, .array => { new := .row (Library.array_new e) .nil, put := of2 (Library.array_push e) (.arg 0) (.arg 1), done := .arg 0 }
+  | .builtin b, .builtin c, .packed _ =>
+    { new := .row (Library.packed_new (.builtin b)) .nil, put := of2 (Library.packed_push (.builtin b) (.builtin c)) (.arg 0) (.arg 1)
+      done := .arg 0 }
+  | _, _, .bare =>
+    { new := .row (Library.array_new .variant) .nil, put := of2 (Library.array_push .variant) (.arg 0) (.arg 1)
+      done := of1 (Library.container_bare (.array .variant) (.builtin .bareArray)) (.arg 0) }
 
-/-- The types of `n` keys, each with its value behind it. -/
-def entryTypes (k v : Ty) : Nat → List Ty
-  | 0 => []
-  | n + 1 => k :: v :: entryTypes k v n
-
-theorem entryTypes_at (k v : Ty) : (n i : Nat) → i < n →
-    (entryTypes k v n)[2 * i]? = some k ∧ (entryTypes k v n)[2 * i + 1]? = some v
-  | 0, _, h => absurd h (Nat.not_lt_zero _)
-  | _ + 1, 0, _ => ⟨rfl, rfl⟩
-  | n + 1, i + 1, h => by simpa [entryTypes, Nat.mul_add_one] using entryTypes_at k v n i (Nat.lt_of_succ_lt_succ h)
-
-/-- A dictionary of `n` entries. -/
-def dictForm (n : Nat) : {t k v : Ty} → DictFor t k v → Form (entryTypes k v n) t
-  | _, k, v, .dict => Builtin.newDict k v (entries k v _)
-  | _, _, _, .bare => Builtin.newBareDict (entries _ _ _)
-where
-  entries (k v box : Ty) : List (Form (entryTypes k v n ++ [box]) k × Form (entryTypes k v n ++ [box]) v) :=
-    let Γ := entryTypes k v n ++ [box]
-    (List.finRange n).map fun i =>
-      let there := entryTypes_at k v n i.val i.isLt
-      (Form.arg (Γ := Γ) (2 * i.val) (Builtin.still there.1), Form.arg (Γ := Γ) (2 * i.val + 1) (Builtin.still there.2))
+open Builtin in
+def dictFilling : {t k v : Ty} → DictFor t k v → Filling [k, v] t
+  | _, k, v, .dict => { new := .row (Library.dict_new k v) .nil, put := dictPut (.arg 0) (.arg 1) (.arg 2), done := .arg 0 }
+  | _, _, _, .bare => { new := emptyValue .bareDict, put := of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2), done := .arg 0 }
 
 section
 variable (at_ : UInt32 → Out.Place)
@@ -157,12 +140,9 @@ def built : {s : Check.Shape} → {t : Ty} → Check.Build s t → Parts s → E
   | .some n _, .option t, .some b, .some p => on1 at_ n (.row (makeSome (t := t)) (.cons (.arg 0) .nil)) (built b p)
   | .ok n _, .result a e, .ok b, .ok p => on1 at_ n (.row (makeOk (a := a) (e := e)) (.cons (.arg 0) .nil)) (built b p)
   | .err n _, .result a e, .err b, .err p => on1 at_ n (.row (makeErr (a := a) (e := e)) (.cons (.arg 0) .nil)) (built b p)
-  | .array n _, _, .array f bs, .array ps =>
-    let es := builtAll bs ps
-    .op (at_ n) { form := arrayForm es.length f, handsOver := true } es
+  | .array n _, _, .array f bs, .array ps => .filled (at_ n) (arrayFilling f) (builtAll bs ps)
   | .dict n _ _, _, .dict f bs cs, .dict ps qs =>
-    let entries := (builtAll bs ps).zip (builtAll cs qs)
-    .op (at_ n) { form := dictForm entries.length f, handsOver := true } (entries.flatMap fun (k, v) => [k, v])
+    .filled (at_ n) (dictFilling f) (((builtAll bs ps).zip (builtAll cs qs)).flatMap fun (k, v) => [k, v])
   | _, _, .lifted b, .some p => built b p
   | s, .option t, .wrap b, p => on1 at_ s.at_ (.row (makeSome (t := t)) (.cons (.arg 0) .nil)) (built b p)
   | s, _, .then_ b h, p => converted at_ s.at_ h (built b p)
@@ -195,6 +175,7 @@ def Exp.holds : Exp → Bool
   | .function _ none .. => true
   | .function _ (some on) .. | .signal _ on .. => Recv.holds on
   | .op _ o es => es.map Exp.type == o.wants && holdsAll es
+  | .filled _ (part := part) f es => es.map Exp.type == f.wants (es.length / part.length) && holdsAll es
   | .call _ to es => Target.holds (es.map Exp.type) to && holdsAll es
   | .new _ _ es xs _ => holdsAll es && holdsGiven xs
   | .pick c a b t => c.type == .builtin .bool && a.type == t && b.type == t && Exp.holds c && Exp.holds a && Exp.holds b

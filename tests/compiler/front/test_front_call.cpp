@@ -165,3 +165,40 @@ TEST_CASE("the worker checks a list of 100,000 items on its Lean stack") {
 	CHECK(reports[0].code == "mismatch");
 	CHECK(reports[0].excerpt == "\"end\"");
 }
+
+TEST_CASE("the program of a container that is written out grows with its items") {
+	if (!lean_front()) {
+		return;
+	}
+	const std::string item = "class Item:\n\tvar n: int\n\tfunc _init(i: int) -> void:\n\t\tn = i\n";
+	const struct {
+		const char *head, *part, *tail;
+	} shapes[] = {
+		{ "func f() -> Array:\n\treturn [", "0", "]\n" },
+		{ "func f(x: int) -> Array[int]:\n\treturn [", "x + 1", "]\n" },
+		{ "func f(x: String) -> Array[String]:\n\treturn [", "x + \"a\" + x", "]\n" },
+		{ "func f() -> Array:\n\treturn [", "[1, \"a\"]", "]\n" },
+		{ "func f(x: int) -> Array[String]:\n\treturn [", "\"%d\" % [x]", "]\n" },
+		{ "func f(x: int) -> Dictionary:\n\treturn {", "x: x", "}\n" },
+		{ "func f(x: Item) -> Dictionary[Item, Item]:\n\treturn {", "x: Item.new(1)", "}\n" },
+		{ "func f() -> Array[Item]:\n\treturn [", "Item.new(1)", "]\n" },
+		{ "class Box[T]:\n\tvar items: Array[int] = [", "len([1])", "]\nfunc f() -> Box[int]:\n\treturn Box[int].new()\n" },
+	};
+	const auto size = [&](const auto &shape, int count) {
+		std::string script = item + shape.head;
+		for (int i = 0; i < count; i++) {
+			script += std::string(shape.part) + (i % 8 ? ", " : ",\n\t\t");
+		}
+		const auto built = build_project({ { "main.pet", script + shape.tail } });
+		REQUIRE(built->scripts.size() == 1);
+		REQUIRE(built->scripts[0].status == front::Compiled::Status::Done);
+		return double(built->scripts[0].artifact.size());
+	};
+	for (const auto &shape : shapes) {
+		CAPTURE(std::string(shape.head));
+		CAPTURE(std::string(shape.part));
+		const double base = size(shape, 0), some = size(shape, 512), more = size(shape, 2048);
+		// Tuples in tuples take a little more for each item where there are four times as many.
+		CHECK((more - base) / (some - base) < 5);
+	}
+}

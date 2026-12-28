@@ -143,6 +143,7 @@ private def needsOf : Exp → List Need
   | .signal _ on owner _ t args => needsOfOwner owner args ++ needsOfRecv on ++ classesIn t
   | .closure _ h es => classesIn h.type.ty ++ needsOfAll es
   | .op _ o es => classesIn o.gives ++ needsOfForm cs o.form ++ needsOfAll es
+  | .filled _ (type := t) f es => classesIn t ++ needsOfForm cs f.new ++ needsOfForm cs f.put ++ needsOfForm cs f.done ++ needsOfAll es
   | .call _ to es => needsOfTarget to ++ needsOfAll es
   | .new _ _ es xs t => classesIn t ++ needsOfAll es ++ needsOfGiven xs
   | .pick c a b t => classesIn t ++ needsOf c ++ needsOf a ++ needsOf b

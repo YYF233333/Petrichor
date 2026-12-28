@@ -185,6 +185,7 @@ def exp : Exp → M Unit
   | .function _ none .. => pure ()
   | .function _ (some on) .. | .signal _ on .. => recv on
   | .op _ o es => do exps es; if o.method || formRuns (← read).initial o.form then ran
+  | .filled _ f es => do exps es; if !es.isEmpty && formRuns (← read).initial f.put then ran
   | .call _ to es => do target to; exps es; ran
   | .new _ _ es xs _ => do exps es; givens xs; ran
   | .pick c a b _ => do exp c; either (exp a) (exp b)

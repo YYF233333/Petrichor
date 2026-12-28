@@ -44,6 +44,7 @@ mutual
 def exp : Exp → Requests
   | .const .. | .var .. | .self .. | .function _ none .. => []
   | .op at_ op es => (form op.form).eraseDups.map (at_, ·) ++ exprs es
+  | .filled _ _ es => exprs es
   | .read _ x _ => cell x
   | .function _ (some on) .. | .signal _ on .. => recv on
   | .closure _ _ es => exprs es

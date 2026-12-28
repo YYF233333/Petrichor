@@ -37,4 +37,11 @@ std::shared_ptr<const compiler::front::CheckAnswer> check_project(const FileByte
 	return analysis.found;
 }
 
+std::shared_ptr<const compiler::front::BuildAnswer> build_project(const FileBytes &p_files) {
+	compiler::project::Project project(lean_front());
+	auto build = project.build(snapshot_of(p_files, project.tables()), std::vector<std::string>(), true);
+	finish(build.ticket);
+	return build.found;
+}
+
 } // namespace petrichor::tests

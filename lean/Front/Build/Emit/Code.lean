@@ -134,7 +134,11 @@ def exp (env : Locals) : Exp → M Val
         let (xs, steps) ← handedOver vs
         return (← standing at_ (form env.ctx o.form xs.toArray)).behind steps
       let (xs, steps) ← toldAll o.wants vs
-      return (← standing at_ (form env.ctx o.form (xs.toArray.map fun x => { x with lent := true }))).behind steps
+      let v := (← standing at_ (form env.ctx o.form (xs.toArray.map fun x => { x with lent := true }))).behind steps
+      if v.steps.temps.isEmpty || o.method || !(← allQuietly args) || !(← quiet o.gives) then return v
+      -- Nobody can tell when what it has made of these goes.
+      return { v with steps := { v.steps with temps := vs.flatMap (·.steps.temps) } }
+  | .filled at_ how values => do standing at_ (container env.ctx how (each env values))
   | .call at_ (.dispatch on owner fn) args | .call at_ (.chosen on owner fn) args => do
     let on ← object env on
     let args ← exps env args
@@ -210,6 +214,11 @@ def exps (env : Locals) : List Exp → M (List Val)
   | e :: es => do
     let v ← exp env e
     return v :: (← exps env es)
+
+/-- What gives the value of each. -/
+def each (env : Locals) : List Exp → List (Exp × M Val)
+  | [] => []
+  | e :: es => (e, exp env e) :: each env es
 
 /-- The values that a new object gets beside its arguments. The object is made behind them. -/
 def settings (env : Locals) : List Given → M (List Val × Steps)

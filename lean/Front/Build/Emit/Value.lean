@@ -23,8 +23,8 @@ open CoreE (EVar Label)
 
 def fresh (name : String) : M EVar := do
   let s ← get
-  set { s with vars := s.vars.push name }
-  return .ofNat s.vars.size
+  set { s with vars := if s.free < s.vars.size then s.vars else s.vars.push name, free := s.free + 1, top := max s.top (s.free + 1) }
+  return .ofNat s.free
 
 def label (name : String) : M Label := do
   let s ← get
@@ -42,6 +42,8 @@ structure Steps where
   temps : Temps := []
 
 instance : Append Steps := ⟨fun a b => { codes := a.codes ++ b.codes, temps := a.temps ++ b.temps }⟩
+
+def Steps.all (ss : List Steps) : Steps := { codes := ss.flatMap (·.codes), temps := ss.flatMap (·.temps) }
 
 /-- `rest` behind `code`, whose values have the names `ys` there. -/
 def giving (ys : List EVar) (code rest : CoreE.Expr) : CoreE.Expr :=
@@ -103,26 +105,26 @@ def named : List Val → M (List CoreK.Atom × Steps)
     let (as, more) ← named vs
     return (a :: as, steps ++ more)
 
-/-- Letting a `t` go that has a holding can end an object, and so run code of the program. A text never does. -/
-def canEnd : Ty → Bool
-  | .builtin b => !(b matches .bool | .int | .float | .string | .stringName | .nodePath)
-  | .option t => canEnd t
-  | .result a e => canEnd a || canEnd e
-  | _ => true
+/-- Letting a `t` go runs no code of the program, as it ends no object. So nobody can tell when it goes. -/
+def quiet : Ty → M Bool
+  | .option t | .array t => quiet t
+  | .result t e | .dict t e => return (← quiet t) && (← quiet e)
+  | .builtin b => return !(b matches .bareArray | .bareDict | .bareCallable | .bareSignal)
+  | t => return !(← owns t)
 
 /-- `v`, a `t`, by a name. Where nobody else holds it, it stays to the end of the statement, and is only lent from here
-on. A text is not: that can be handed over, once. -/
+on. One that is `quiet` is not: that can be handed over, once. -/
 def told (t : Ty) (v : Val) : M Val := do
   let (a, steps) ← v.name
   let own := !v.lent && (← owns t)
-  match a, own && canEnd t with
+  match a, own && !(← quiet t) with
   | .var x, true => return { steps := steps ++ { temps := [(x, t)] }, code := .atom a, lent := true }
   | _, _ => return { steps, code := .atom a, lent := !own }
 
 /-- The same of each of `vs`, one after the other. What comes before them stands apart. -/
 def toldAll (ts : List Ty) (vs : List Val) : M (List Val × Steps) := do
   let vs ← (ts.zip vs).mapM fun (t, v) => told t v
-  return (vs.map fun v => { v with steps := {} }, vs.foldl (fun s v => s ++ v.steps) {})
+  return (vs.map fun v => { v with steps := {} }, .all (vs.map (·.steps)))
 
 /-- Each of `vs` by a name, one after the other, for an operation that takes them over (`Op.handsOver`): what nobody else holds
 goes with the name to where that is used, once. What comes before them stands apart. -/
@@ -130,11 +132,11 @@ def handedOver (vs : List Val) : M (List Val × Steps) := do
   let vs ← vs.mapM fun v => do
     let (a, steps) ← v.name
     return (({ code := .atom a, lent := v.lent } : Val), steps)
-  return (vs.map (·.1), vs.foldl (fun s v => s ++ v.2) {})
+  return (vs.map (·.1), .all (vs.map (·.2)))
 
 /-- What `v` does, a `t` that nobody wants. -/
 def Val.aside (v : Val) (t : Ty) : M Steps := do
-  if !v.lent && canEnd t && (← owns t) then return (← told t v).steps
+  if !v.lent && !(← quiet t) then return (← told t v).steps
   match v.code with
   | .atom _ => return v.steps
   | code => return v.steps ++ { codes := [([], code)] }
@@ -210,7 +212,7 @@ def operands : List (Ty × Bool × Val) → M (List CoreE.Expr × Steps)
   | [] => return ([], {})
   | (t, keeps, v) :: more => do
     let v ← if keeps then pure { v with code := ← owned t { v with steps := {} } }
-      else if !v.lent && canEnd t && (← owns t) then told t v
+      else if !v.lent && !(← quiet t) then told t v
       else pure v
     let (es, later) ← operands more
     if later.codes.isEmpty then return (v.code :: es, v.steps)
@@ -412,6 +414,174 @@ def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.F
     return (tag, xs, enclosed (v.steps (← failed kind (some v.code)))) :: (← formArms more env)
 
 end
+
+end
+
+/-! ## Containers that are written out
+
+All the parts are evaluated before the container takes any of them over, and where one fails, those before it go one after the
+other, the last one first (§4.1.1 point 1, §4.3.1 point 1). Each step has to say what it would let go, so parts that wait side
+by side would take code by the cube of their number.
+
+- Where nobody can tell when a part goes or gets into the container, it does so at once.
+- Of the others, every `abreast` wait in one tuple, and so do these again. A tuple lets its fields go in the same order
+  (§4.3.1 point 4). -/
+
+/-- `e` before a conversion to a type that hides what is in it. -/
+def bared : Exp → Exp
+  | .op _ { gives := .variant, handsOver := true, .. } [e] | .op _ { gives := .builtin _, handsOver := true, .. } [e] => bared e
+  | e => e
+
+mutual
+
+/-- `quiet` of the value of `e`, whose type can hide what is in it. -/
+def quietly : Exp → M Bool
+  | .filled _ _ es => allQuietly es
+  | .op _ { gives := .variant, handsOver := true, .. } [e] | .op _ { gives := .builtin _, handsOver := true, .. } [e] => quietly e
+  | e => quiet e.type
+
+def allQuietly : List Exp → M Bool
+  | [] => return true
+  | e :: es => return (← quietly e) && (← allQuietly es)
+
+end
+
+/-- The value of `e` is a number, a text or the like: a dictionary can always take it for a key, and it is the same then. -/
+def fixed (e : Exp) : M Bool := do
+  match (bared e).type with
+  | .builtin b => return !(b matches .bareArray | .bareDict | .bareCallable | .bareSignal) && b.elem?.isNone
+  | .enum_ e args => return !(← owns (.enum_ e args))
+  | _ => return false
+
+/-- Nobody can tell whether a container takes over the values `es` of a part before what comes behind them. A reference to an
+object that nobody counts can still lose the object. -/
+def plain (es : List Exp) : M Bool := do
+  if es.any fun e => Check.Builtin.Host.isObject (bared e).type.peel.2 then return false
+  return (← allQuietly es) && (← es.dropLast.allM fixed)
+
+/-- `xs` in turn, `n` in each group. -/
+def groups {α : Type} (n : Nat) (xs : List α) : List (List α) := go xs (n - 1) []
+where
+  go : List α → Nat → List α → List (List α)
+    | [], _, now => if now.isEmpty then [] else [now.reverse]
+    | x :: xs, 0, now => (x :: now).reverse :: go xs (n - 1) []
+    | x :: xs, room + 1, now => go xs room (x :: now)
+
+/-- `v`, a `t`, which lets go of what else it has made as soon as it is there, if nobody can tell. -/
+def apart (t : Ty) (v : Val) : M Val := do
+  if v.steps.codes.isEmpty && v.code matches .atom _ || !v.steps.temps.isEmpty then return v
+  return { code := enclosed (← owned t v) }
+
+/-- What `make` says, given the steps of `act` to put them into a scope. Then what comes next in the same container can have
+their names. If something of them has to stay to the end of the statement, they come before it instead. -/
+def closing {α β : Type} (act : M (α × Steps)) (make : α → Steps → M (β × Steps)) : M (β × Steps) := do
+  let { free, top, .. } ← getModify ({ · with top := 0 })
+  let (x, steps) ← act
+  modify fun s => { s with top := max s.top top }
+  if steps.temps.isEmpty then
+    modify ({ · with free })
+    make x steps
+  else
+    let (y, more) ← make x {}
+    return (y, steps ++ more)
+
+/-- `e` behind the steps, whose names nothing else has. -/
+def Steps.around (s : Steps) (e : CoreE.Expr) : CoreE.Expr := if s.codes.isEmpty then e else .scope "s" (s e)
+
+def abreast : Nat := 8
+
+/-- Values that wait for their container. -/
+structure Waiting where
+  /-- What has got a name for this, with the types. -/
+  fields : List (CoreK.TyId × EVar)
+  /-- Puts them into the container, where the fields have these names. -/
+  put    : CoreK.Atom → List EVar → M Steps
+
+section
+variable (ctx : EVar) {part : List Ty} {t : Ty} (f : Check.Filling part t)
+
+/-- Puts the values of one part into `box`. -/
+def putPart (box : CoreK.Atom) (vs : List Val) : M Steps := do
+  let steps ← (← form ctx f.put (Val.named box :: vs).toArray).aside f.last
+  return { codes := [([], enclosed (steps (.values [])))] }
+
+/-- The values of one part, by names. -/
+def values (es : List (Exp × M Val)) : M (List (Ty × Val) × Steps) := do
+  let (vs, steps) ← handedOver (← es.mapM fun (e, v) => do apart e.type (← v))
+  return ((es.map (·.1.type)).zip vs, steps)
+
+def waiting (es : List (Exp × M Val)) : M (Waiting × Steps) := do
+  let (vs, steps) ← values es
+  let fields ← vs.filterMapM fun
+    | (t, { code := .atom (.var x), lent := false, .. }) => return some (← coreType t, x)
+    | _ => return none
+  let put box ys := putPart ctx f box ((vs.foldl (init := (#[], ys)) fun (all, ys) (_, v) =>
+    match v, ys with
+    | { code := .atom (.var _), lent := false, .. }, y :: ys => (all.push { v with code := .atom (.var y) }, ys)
+    | _, _ => (all.push v, ys)).1.toList)
+  return ({ fields, put }, steps)
+
+def putAll (ws : List Waiting) (box : CoreK.Atom) (names : List EVar) : M Steps := do
+  let mut steps := #[]
+  let mut left := names
+  for w in ws do
+    steps := steps.push (← w.put box (left.take w.fields.length))
+    left := left.drop w.fields.length
+  return .all steps.toList
+
+/-- What `ws` give, as one value: a tuple if it is several. -/
+def bundled (ws : List (M (Waiting × Steps))) : M (Waiting × Steps) :=
+  let act : M (List Waiting × Steps) := do
+    let ws ← ws.mapM id
+    return (ws.map (·.1), .all (ws.map (·.2)))
+  closing act fun ws steps => do
+    let fields := ws.flatMap (·.fields)
+    let rest : Waiting := { fields, put := putAll ws }
+    match fields with
+    | [] => return (rest, if steps.codes.isEmpty then {} else { codes := [([], steps.around (.values []))] })
+    | [(t, y)] =>
+      if steps.codes.isEmpty then return (rest, {})
+      let x ← fresh "part"
+      return ({ rest with fields := [(t, x)] }, { codes := [([x], steps.around (.atom (.var y)))] })
+    | _ =>
+      let all ← type (.tuple (fields.map (·.1)).toArray)
+      if (← get).sigma.owns all then letsGo all
+      let x ← fresh "parts"
+      let make := CoreE.Expr.op (.make all "") (fields.map fun (_, y) => .atom (.var y)) .none
+      let put box (names : List EVar) := do
+        let act : M (List EVar × Steps) := do
+          let ys ← fields.mapM fun _ => fresh "part"
+          return (ys, ← putAll ws box ys)
+        let on := CoreE.Expr.atom (.var (names.headD x))
+        return (← closing act fun ys steps => return ((), { codes := [([], .case on [("fields", ys, steps (.values []))])] })).2
+      return ({ fields := [(all, x)], put }, { codes := [([x], steps.around make)] })
+
+/-- No more than `abreast` of them. -/
+def gathered : (fuel : Nat) → List (M (Waiting × Steps)) → List (M (Waiting × Steps))
+  | 0, ws => ws
+  | fuel + 1, ws => if ws.length ≤ abreast then ws else gathered fuel ((groups abreast ws).map bundled)
+
+/-- The container with the values `es`. -/
+def container (es : List (Exp × M Val)) : M Val := do
+  let parts := groups part.length es
+  let new := do return (← (← form ctx f.new #[]).name : CoreK.Atom × Steps)
+  let done (box : CoreK.Atom) (steps : Steps) := do
+    -- A name that is given from here on can stand around the container.
+    modify fun s => { s with free := max s.free s.top }
+    return (← form ctx f.done #[{ code := .atom box }]).behind steps
+  if ← parts.allM (plain <| ·.map (·.1)) then
+    let (box, made) ← new
+    let steps ← parts.mapM fun p => do
+      let act : M (Unit × Steps) := do
+        let (vs, steps) ← values p
+        return ((), steps ++ (← putPart ctx f box (vs.map (·.2))))
+      return (← closing act fun _ steps => return ((), { codes := [([], steps.around (.values []))] })).2
+    done box (made ++ .all steps)
+  else
+    let ws ← (gathered parts.length (parts.map (waiting ctx f))).mapM id
+    let (box, made) ← new
+    let puts ← ws.mapM fun (w, _) => w.put box (w.fields.map (·.2))
+    done box (.all (ws.map (·.2)) ++ made ++ .all puts)
 
 end
 

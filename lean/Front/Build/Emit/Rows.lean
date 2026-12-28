@@ -75,6 +75,10 @@ structure St where
   settled : Std.HashSet CoreK.TyId := {}
   /-- Of the entry that is written. -/
   vars   : Array String := #[]
+  /-- The number of the next name. -/
+  free   : Nat := 0
+  /-- Above all numbers that names have had since `closing` began. -/
+  top    : Nat := 0
   labels : Array String := #[]
   /-- The lines of the places that the program names, some of them more than once. -/
   lines  : List (CoreK.Loc × UInt32) := []

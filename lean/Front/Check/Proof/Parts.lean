@@ -44,7 +44,7 @@ private theorem argsLength {es : List Exp} {ts : List Ty} (h : ArgsFit es ts) :
 
 private theorem interleave (k v : Ty) : ∀ (n : Nat) {ks vs : List Exp},
     ArgsFit ks (List.replicate n k) → ArgsFit vs (List.replicate n v) →
-    ArgsFit ((ks.zip vs).flatMap fun (a, b) => [a, b]) (entryTypes k v n) := by
+    ArgsFit ((ks.zip vs).flatMap fun (a, b) => [a, b]) (List.replicate n [k, v]).flatten := by
   intro n
   induction n with
   | zero =>
@@ -60,18 +60,19 @@ private theorem interleave (k v : Ty) : ∀ (n : Nat) {ks vs : List Exp},
     exact headFits ⟨h.1.1, h.2.1⟩ (headFits ⟨g.1.1, g.2.1⟩
       (ih ⟨h.1.2, h.2.2⟩ ⟨g.1.2, g.2.2⟩))
 
-private theorem paired {k v : Ty} {ks vs : List Exp} {n : Nat}
-    (h : ArgsFit ks (List.replicate n k)) (g : ArgsFit vs (List.replicate n v)) :
-    ArgsFit ((ks.zip vs).flatMap fun (a, b) => [a, b]) (entryTypes k v (ks.zip vs).length) := by
-  rw [List.length_zip, argsLength h, argsLength g, List.length_replicate, List.length_replicate, Nat.min_self]
-  exact interleave k v n h g
-
 variable (at_ : UInt32 → Out.Place)
 
 private theorem op_fits {ts : List Ty} {t : Ty} {es : List Exp} (p : Place)
     (f : Form ts t) (take : Bool) (h : ArgsFit es ts) :
     Fits (.op p { form := f, handsOver := take } es) t := by
   exact ⟨rfl, Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr h.1, h.2⟩⟩
+
+private theorem filled_fits {part : List Ty} {t : Ty} {es : List Exp} (p : Place) (f : Filling part t)
+    (some : 0 < part.length) (n : Nat) (h : ArgsFit es (List.replicate n part).flatten) : Fits (.filled p f es) t := by
+  have len : es.length / part.length = n := by
+    rw [argsLength h]
+    simp [List.length_flatten, Nat.mul_div_cancel _ some]
+  exact ⟨rfl, Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr (by rw [len]; exact h.1), h.2⟩⟩
 
 private theorem converted_fits {s t : Ty} {e : Exp} (n : UInt32) (way : How s t)
     (h : Fits e s) : Fits (converted at_ n way e) t := by
@@ -112,16 +113,13 @@ theorem built_fits : {s : Check.Shape} → {t : Ty} → (b : Check.Build s t) �
   | _, _, .ok b, .ok p, h => one_fits at_ _ _ (built_fits b p h)
   | _, _, .err b, .err p, h => one_fits at_ _ _ (built_fits b p h)
   | _, _, .array f bs, .array ps, h => by
-    have hs := builtAll_fit bs ps h
-    have len := argsLength hs
-    rw [List.length_replicate] at len
-    exact op_fits _ (arrayForm _ f) true (by rw [len]; exact hs)
+    exact filled_fits _ (arrayFilling f) (by simp) _ (by simpa using builtAll_fit bs ps h)
   | .dict _ ks vs, _, .dict f bs cs, .dict ps qs, h => by
     obtain ⟨eq, hp, hq⟩ := (show ks.length = vs.length ∧ ps.ready ∧ qs.ready from h)
     have hk := builtAll_fit bs ps hp
     have hv := builtAll_fit cs qs hq
     rw [← eq] at hv
-    exact op_fits _ (dictForm _ f) true (paired hk hv)
+    exact filled_fits _ (dictFilling f) (by simp) _ (interleave _ _ _ hk hv)
   | _, t, .lifted b, .some p, h => by
     have ih := built_fits b p h
     cases t <;> exact ih

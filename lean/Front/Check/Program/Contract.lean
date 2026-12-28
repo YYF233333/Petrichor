@@ -32,7 +32,7 @@ structure Op where
   form : Check.Form wants gives
   /-- A method can run other script code even if its result is a primitive value. -/
   method : Bool := false
-  /-- What comes out takes the operands over, as the items of a new array: nothing else holds them to the end of the statement
+  /-- What comes out takes the operands over, as the fields of a new struct: nothing else holds them to the end of the statement
   (§4.3.1 point 1). The form uses each of them once. -/
   handsOver : Bool := false
 
@@ -102,6 +102,9 @@ inductive Exp where
   | closure (at_ : Out.Place) (head : ClosureHead) (values : List Exp)
   /-- `args` have the types `op.wants`. -/
   | op (at_ : Out.Place) (op : Op) (args : List Exp)
+  /-- A container that is written out, with the values of all its parts in turn. The container takes them over, so nothing else
+  holds them to the end of the statement (§4.3.1 point 1). -/
+  | filled (at_ : Out.Place) {part : List Ty} {type : Ty} (how : Check.Filling part type) (values : List Exp)
   /-- `args` are those that the source gives, as the types of the parameters that the call sees. One that is left out is not
   among them, and `None` that is written is: whoever is called has the defaults (§4.1.1 point 1). -/
   | call (at_ : Out.Place) (to : Target) (args : List Exp)
@@ -137,6 +140,7 @@ def Exp.type : Exp → Ty
   | .closure _ h _ => h.type.ty
   | .signal _ _ _ _ t _ => t
   | .op _ o _ => o.gives
+  | .filled _ (type := t) _ _ => t
   | .after _ e | .started _ _ _ e | .shared _ _ e => e.type
 
 inductive TrialStep where

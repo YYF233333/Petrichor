@@ -166,6 +166,14 @@ review | ch4/order.pet | 4.1.1.1b 4.4.4.2a: a dictionary that is written out is 
 review | ch4/release.pet | 4.3.1.1b 4.3.1.4: what is put into a struct is the struct's, and goes with it in the order of the declarations
 review | ch4/release.pet | 4.3.1.2b 4.3.1.1b: a member, a static variable, an item and an entry let the old value go at the assignment too
 review | ch4/release.pet | 4.3.1.3: an object that lets go of itself in its `_init` is held by `new`
+author | ch4/written-out.pet | 4.3.1.1b: where a later item of an array fails, those before it go, the last one first
+author | ch4/written-out.pet | 4.1.1.1d 4.3.1.1b: so do the keys and the values of a dictionary
+author | ch4/written-out.pet | 4.1.1.1 4.3.1.1b 4.3.1.4: many items stand in the order of the source, go from the front, and before that from the back
+author | ch4/written-out.pet | 4.1.1.1d: a dictionary has all its keys and values before it takes any, so a key is frozen as the others have left it
+author | ch4/written-out.pet | 4.1.1.1d 4.3.1.2b: the value that a key has had goes as the next one gets there, when all are made
+author | ch4/written-out.pet | 4.1.1.1d: without anything that goes, too
+author | ch4/written-out.pet | 4.3.1.1b: what an item has needed on its way stays to the end of the statement
+author | ch4/written-out.pet | 4.1.1.1: values without a hold, in every kind of container
 review | ch5/static.pet | 5.2.1a2: a class that uses a static variable of the class around it sets that one up
 review | ch5/static.pet | 5.2.1a2: and does so before it writes to it
 review | ch5/static.pet | 5.2.2.2 5.2.2.1d1: a variable read before its turn is an error, and the class stays failed: each later use is an error of its own

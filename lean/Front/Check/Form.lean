@@ -189,4 +189,18 @@ def Row.settled (default? : (t : Ty) → Option (Form [] (.option t))) {Γ ps : 
     | _, _, _, _ => none
   known.getD (.row r es)
 
+/-! ## Containers that are written out -/
+
+/-- How a container of the type `t` is written out from any number of parts, each of values of the types `part`. -/
+structure Filling (part : List Ty) (t : Ty) where
+  {box last : Ty}
+  new  : Form [] box
+  /-- Takes over the next part. -/
+  put  : Form (box :: part) last
+  /-- What it is once it has them all. -/
+  done : Form [box] t
+
+/-- The types of the values of `n` parts. -/
+abbrev Filling.wants {part : List Ty} {t : Ty} (_ : Filling part t) (n : Nat) : List Ty := (List.replicate n part).flatten
+
 end Check

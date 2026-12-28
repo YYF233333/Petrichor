@@ -1,0 +1,165 @@
+# §4.1.1.1 §4.3.1.1 §4.3.1.4: when the parts of a container that is written out are there, and in which order they go.
+
+class Numbered:
+	static var gone: Array[int] = []
+	var n: int
+
+	func _init(i: int) -> void:
+		n = i
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			gone.append(n)
+
+struct Pair:
+	var name: String
+	var n: int
+
+func broken(zero: int = 0) -> Item:
+	return Item.new(str(1 / zero))
+
+func text(s: String) -> String:
+	print("text ", s)
+	return s
+
+func size(x: Item) -> int:
+	return len(x.name)
+
+
+#> 4.3.1.1b: where a later item of an array fails, those before it go, the last one first
+#> call array_fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop j
+#>   drop i
+#>   drop h
+#>   drop g
+#>   drop f
+#>   drop e
+#>   drop d
+#>   drop c
+#>   drop b
+#>   drop a
+@reflect func array_fails() -> void:
+	var xs := [Item.new("a"), Item.new("b"), Item.new("c"), Item.new("d"), Item.new("e"), Item.new("f"), Item.new("g"), Item.new("h"),
+			Item.new("i"), Item.new("j"), broken()]
+	print("not reached ", len(xs))
+
+
+#> 4.1.1.1d 4.3.1.1b: so do the keys and the values of a dictionary
+#> call dictionary_fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop k5
+#>   drop v4
+#>   drop k4
+#>   drop v3
+#>   drop k3
+#>   drop v2
+#>   drop k2
+#>   drop v1
+#>   drop k1
+@reflect func dictionary_fails() -> void:
+	var d := {Item.new("k1"): Item.new("v1"), Item.new("k2"): Item.new("v2"), Item.new("k3"): Item.new("v3"), Item.new("k4"): Item.new("v4"),
+			Item.new("k5"): broken()}
+	print("not reached ", len(d))
+
+
+#> 4.1.1.1 4.3.1.1b 4.3.1.4: many items stand in the order of the source, go from the front, and before that from the back
+#> call many(false)
+#>   70 0 69
+#>   true
+#> call many(true)
+#>   ! IntDivByZero at `10 / zero`
+#> call backwards()
+#>   true
+@reflect func many(fails: bool) -> void:
+	Numbered.gone.clear()
+	var xs := listed(0 if fails else 1)
+	print(len(xs), " ", xs[0].n, " ", xs[69].n)
+	xs.clear()
+	print(Numbered.gone == range(0, 70))
+
+@reflect func backwards() -> void:
+	print(Numbered.gone == range(68, -1, -1))
+
+func listed(zero: int) -> Array[Numbered]:
+	return [
+		Numbered.new(0), Numbered.new(1), Numbered.new(2), Numbered.new(3), Numbered.new(4), Numbered.new(5), Numbered.new(6), Numbered.new(7),
+		Numbered.new(8), Numbered.new(9), Numbered.new(10), Numbered.new(11), Numbered.new(12), Numbered.new(13), Numbered.new(14), Numbered.new(15),
+		Numbered.new(16), Numbered.new(17), Numbered.new(18), Numbered.new(19), Numbered.new(20), Numbered.new(21), Numbered.new(22), Numbered.new(23),
+		Numbered.new(24), Numbered.new(25), Numbered.new(26), Numbered.new(27), Numbered.new(28), Numbered.new(29), Numbered.new(30), Numbered.new(31),
+		Numbered.new(32), Numbered.new(33), Numbered.new(34), Numbered.new(35), Numbered.new(36), Numbered.new(37), Numbered.new(38), Numbered.new(39),
+		Numbered.new(40), Numbered.new(41), Numbered.new(42), Numbered.new(43), Numbered.new(44), Numbered.new(45), Numbered.new(46), Numbered.new(47),
+		Numbered.new(48), Numbered.new(49), Numbered.new(50), Numbered.new(51), Numbered.new(52), Numbered.new(53), Numbered.new(54), Numbered.new(55),
+		Numbered.new(56), Numbered.new(57), Numbered.new(58), Numbered.new(59), Numbered.new(60), Numbered.new(61), Numbered.new(62), Numbered.new(63),
+		Numbered.new(64), Numbered.new(65), Numbered.new(66), Numbered.new(67), Numbered.new(68), Numbered.new(59 + 10 / zero),
+	]
+
+
+#> 4.1.1.1d: a dictionary has all its keys and values before it takes any, so a key is frozen as the others have left it
+#> call changed_key()
+#>   { [1]: 1, 2: 2 }
+@reflect func changed_key() -> void:
+	var k := [1, 2]
+	var d: Dictionary = {k: 1, k.pop_at(1): 2}
+	print(d)
+
+
+#> 4.1.1.1d 4.3.1.2b: the value that a key has had goes as the next one gets there, when all are made
+#> call twice()
+#>   text a
+#>   text b
+#>   text a
+#>   drop x
+#>   made
+#>   ["a", "b"] z
+#>   drop z
+#>   drop y
+@reflect func twice() -> void:
+	var d := {text("a"): Item.new("x"), text("b"): Item.new("y"), text("a"): Item.new("z")}
+	print("made")
+	print(d.keys(), " ", d["a"].name)
+	d.erase("a")
+
+
+#> 4.1.1.1d: without anything that goes, too
+#> call twice_plain()
+#>   text a
+#>   text b
+#>   text a
+#>   { "a": 3, "b": 2 }
+@reflect func twice_plain() -> void:
+	print({text("a"): 1, text("b"): 2, text("a"): 3})
+
+
+#> 4.3.1.1b: what an item has needed on its way stays to the end of the statement
+#> call on_the_way()
+#>   [1, 2, 3]
+#>   drop ccc
+#>   drop bb
+#>   drop a
+#>   end
+@reflect func on_the_way() -> void:
+	print([size(Item.new("a")), size(Item.new("bb")), size(Item.new("ccc"))])
+	print("end")
+
+
+#> 4.1.1.1: values without a hold, in every kind of container
+#> call plain(2)
+#>   [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+#>   [3, "a2", 2.5, [2, [4]], true]
+#>   [3, 4, 5]
+#>   { "x2": 4, "y2": [5] }
+#>   { 2: 2.5, 3: 3.5 }
+#>   c 3
+@reflect func plain(n: int) -> void:
+	print([n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, n + 8, n + 9, n + 10])
+	var bare: Array = [n + 1, "a" + str(n), n + 0.5, [n, [n * 2]], n == 2]
+	print(bare)
+	var packed: PackedInt32Array = [n + 1, n + 2, n + 3]
+	print(packed)
+	var table: Dictionary = {"x" + str(n): n * 2, "y" + str(n): [n + 3]}
+	print(table)
+	var typed: Dictionary[int, float] = {n: n + 0.5, n + 1: n + 1.5}
+	print(typed)
+	var pairs: Array[Pair] = [Pair(name = "a", n = 1), Pair(name = "b", n = n), Pair(name = "c", n = n + 1)]
+	print(pairs[2].name, " ", pairs[2].n)
