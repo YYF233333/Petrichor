@@ -248,3 +248,4 @@ author | ch6/unknown-class/watcher.pet | 6.6.1 7.1.2c1: a node whose class the e
 author | ch7/connects/louder.pet | 6.3.1 7.1.2c1: an override without `@reflect` is called by name as the method above is, whatever more it takes itself
 author | ch7/connects/receiver.pet | 7.1.2c1: `unbinds` takes away the last arguments, then comes the source if the connection adds it, and then what is bound
 author | ch7/synced/carrier.pet | 7.1.2c2 7.1.2c3: a leaf of a struct goes by its whole name and then part by part, and a method track passes its arguments
+review | ch6/freed.pet | 6.1.2.1d 6.3.2.1g: a freed object cannot be passed directly to a Variant parameter either

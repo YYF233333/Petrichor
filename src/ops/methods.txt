@@ -441,7 +441,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 6.2 | Class.try_m(...) -> Result[T, Error] | ask engine.try.Class.method(...), which reads the error code itself | -
 6.2 | obj.free() -> () | ask engine.free(#0) | ObjectFreed FreeRefused
 2.6.1 | WeakRef.get_ref() -> T? | ask object.weakref_get(#0) | -
-6.3.2 | obj.call(name, ...), callv(name, Array) -> Variant | ask object.call(#0, #1, the arguments as an array) | ObjectFreed CallArgs CallFailed
+6.3.2 | obj.call(name, ...), callv(name, Array) -> Variant | ask object.call(#0, #1, the arguments as an array) | ObjectFreed CallFailed
 6.3.2 | obj.get(name) -> Variant | ask object.get(#0, #1) | ObjectFreed
 6.3.2 | obj.set(name, Variant) -> () | ask object.set(#0, #1, #2) | ObjectFreed
 6.3.1 | node.rpc(name, ...), rpc_id(int, name, ...) -> Error | ask engine.call.Class.method(#0, ...) with the arguments as an array | ObjectFreed CallArgs

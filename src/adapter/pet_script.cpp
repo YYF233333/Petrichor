@@ -114,7 +114,12 @@ void refuse_write(const std::string &p_member, const exec::TypeRecord &p_type, c
 	// (core/variant/variant.cpp:1740-1747, core/object/object.cpp:1029-1046; 6b1d992), and an
 	// error calls no code of the program to show a value (spec §4.1.3 第 1 点).
 	const Variant::Type held = p_given.get_type();
-	const String shown = held < Variant::OBJECT ? String(" ") + p_given.stringify() : String();
+	String shown;
+	if (held < Variant::OBJECT) {
+		shown = " " + p_given.stringify();
+	} else if (library::is_gone(p_given)) {
+		shown = " that is freed";
+	}
 	const String what = vformat("member %s: %s takes no %s%s", godot_string(p_member), godot_string(p_type.text), Variant::get_type_name(held), shown);
 	Runtime::get().refuse("WriteRefused", p_place, utf8_of(what));
 }

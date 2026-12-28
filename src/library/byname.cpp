@@ -223,16 +223,10 @@ Or<Variant> call(const Variant &p_target, const StringName &p_method, const Arra
 	Variant target = p_target, result;
 	GDExtensionCallError error;
 	target.callp(p_method, args.data(), int(args.size()), result, error);
-	switch (error.error) {
-		case GDEXTENSION_CALL_OK:
-			return result;
-		case GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT:
-		case GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS:
-		case GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS:
-			return FaultKind::CallArgs;
-		default:
-			return FaultKind::CallFailed;
+	if (error.error != GDEXTENSION_CALL_OK) {
+		return FaultKind::CallFailed;
 	}
+	return result;
 }
 
 } // namespace
