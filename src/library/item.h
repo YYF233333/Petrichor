@@ -94,6 +94,9 @@ Tag tag_of(const Type &p_type);
 // Turns the value into one for a place that is typed so, as far as the language
 // converts without being asked (spec §6.1.2 point 1); false where it does not.
 bool receive(const Tag &p_tag, Variant &r_value);
+// A Basis or a Transform2D becomes the Transform3D that it is with more room (spec §3.1.1 point 2).
+// The engine has no constructor for that. False for any other value.
+bool place(Variant &r_value);
 // A copy of the value in which each container is read-only (spec §4.4.4).
 Variant frozen_copy(const Variant &p_value);
 // Whether the object's script is this one or derives from it.

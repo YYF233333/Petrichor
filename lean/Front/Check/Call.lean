@@ -422,7 +422,7 @@ def candidates (c : Cx) (n : UInt32) (on : Option Ty) (ss : List Shape) : List B
             | .equals a b => if p = Infer.opened n a then known[b]? else if p = Infer.opened n b then known[a]? else none
             | _ => none
           match e.asks.findSome? like with
-          | some t => .val s.at_ t.unnamed {}
+          | some t => .val s.at_ (Operator.levelled s t).unnamed {}
           | none => s
         -- What is compared with a known type is one of it, if nothing else tells: `xs.find(Some([]))`.
         let like := e.asks.filterMap fun
@@ -453,7 +453,7 @@ def ofPacked (ss : List Shape) (ks : List Choice.Candidate) : List Choice.Candid
   | _ => ks
 
 /-- Where a function is wanted whose result nobody looks at, an async one goes to the signature for
-one, and any other to that for its result, which can be none (§3.4.1). -/
+one, and any other to that for its type (§3.4.1). -/
 def ofKind (c : Cx) (es : List Builtin.Entry) (ss : List Shape) : Judge St (List Builtin.Entry) := do
   if !es.any (·.bound) then return es
   let plain := es.filter (!·.bound)

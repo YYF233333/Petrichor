@@ -1,0 +1,45 @@
+# §3.1.1 and §3.5.1: values that get more room, as another type or in more layers.
+
+
+#> 3.5.1e1 3.2.1: a literal within `Some` is for the type on the other side, which gets the layers that it lacks
+#> call within_some()
+#>   true false
+#>   true true
+#>   true true
+#>   true true true
+@reflect func within_some() -> void:
+	var xs: Array[int] = [1]
+	var maybe: Array[int]? = xs
+	print(xs == Some([1]), " ", Some([2]) == xs)
+	print(maybe == Some(Some([1])), " ", maybe == Some([1]))
+	var bare: Array = [1]
+	var table: Dictionary[int, int] = {1: 2}
+	print(bare == Some([1]), " ", table == Some({1: 2}))
+	var rows: Array[Array[int]] = [[1], [2]]
+	print(rows.has(Some([1])), " ", Some([2]) in rows, " ", Some([1]) in [xs])
+
+
+#> 3.1.2c 3.1.1.2d: a Variant becomes a transform as the value in it does
+#> call held_transforms()
+#>   true
+#>   true
+@reflect func held_transforms() -> void:
+	var flat := Transform2D(Vector2(1, 2), Vector2(3, 4), Vector2(5, 6))
+	var placed: Transform3D = flat
+	var v: Variant = flat
+	print(Transform3D(v) == placed)
+	var turned := Basis.from_scale(Vector3(2, 3, 4))
+	v = turned
+	print(Transform3D(v) == Transform3D(turned, Vector3()))
+
+
+#> 6.1.2.1a 3.1.1.2d: a transform by name becomes one with more room
+#> call transforms_by_name()
+#>   (2.0, 0.0, 0.0) (1.0, 2.0, 3.0, 1.0)
+#>   (1.0, 2.0, 0.0) (0.0, 0.0, 0.0, 1.0)
+@reflect func transforms_by_name() -> void:
+	call("takes_transforms", Basis.from_scale(Vector3(2, 3, 4)), Transform3D(Basis.IDENTITY, Vector3(1, 2, 3)))
+	call("takes_transforms", Transform2D(Vector2(1, 2), Vector2(3, 4), Vector2(5, 6)), Transform3D.IDENTITY)
+
+@reflect func takes_transforms(t: Transform3D, p: Projection) -> void:
+	print(t.basis.x, " ", p.w)

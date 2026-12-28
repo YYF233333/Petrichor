@@ -30,6 +30,20 @@ bool construct(Variant::Type p_type, Variant &r_value) {
 
 } // namespace
 
+bool place(Variant &r_value) {
+	if (type_of(r_value) == Variant::BASIS) {
+		r_value = Transform3D(Basis(r_value), Vector3());
+		return true;
+	}
+	if (type_of(r_value) == Variant::TRANSFORM2D) {
+		const Transform2D t = r_value;
+		const auto flat = [](const Vector2 &p_v) { return Vector3(p_v.x, p_v.y, 0); };
+		r_value = Transform3D(flat(t.columns[0]), flat(t.columns[1]), Vector3(0, 0, 1), flat(t.columns[2]));
+		return true;
+	}
+	return false;
+}
+
 // The conversion of a value into a typed place that nobody knows before it
 // runs (spec §6.1.2 point 1): the implicit ones of §3.1.1 point 2, and a whole
 // float for an int.
@@ -84,6 +98,10 @@ bool receive(const Tag &p_tag, Variant &r_value) {
 			return from({ Variant::VECTOR4I });
 		case Variant::RECT2:
 			return from({ Variant::RECT2I });
+		case Variant::TRANSFORM3D:
+			return place(r_value);
+		case Variant::PROJECTION:
+			return from({ Variant::TRANSFORM3D });
 		default:
 			return false;
 	}

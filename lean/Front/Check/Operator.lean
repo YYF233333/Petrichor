@@ -360,6 +360,14 @@ def isLiteral : Shape → Bool
   | .cond _ a b => isLiteral a && isLiteral b
   | _ => false
 
+/-- `t` as a target for `s`: a comparison puts the layers around the shallower side that the other one has more (§3.5.1). -/
+def levelled (s : Shape) (t : Ty) : Ty := layers (somes s - (peel t).1) t
+where
+  somes : Shape → Nat
+    | .some _ s => somes s + 1
+    | .cond _ a b => max (somes a) (somes b)
+    | _ => 0
+
 def isComparison (op : BinaryOp) : Bool :=
   op matches .equal | .notEqual | .less | .lessEqual | .greater | .greaterEqual
 
@@ -396,7 +404,7 @@ def types (op : BinaryOp) (l r : Shape) : Judge St (Ty × Ty) := do
 where
   other (s : Shape) (right : Bool) (t : Ty) : Judge St Ty :=
     match targetOf op right t with
-    | some t => pure t
+    | some t => pure (levelled s t)
     | none => own c s
 
 end
@@ -432,7 +440,7 @@ def search (c : Cx) (at_ : Place) (s : Search) (x : Shape) (es : List Shape) (be
   let operand (like : Option Ty) (s : Shape) : Judge St Operand := do
     match s, like with
     | .none _, _ => return .none_
-    | s, some t => if isLiteral s then return .of t
+    | s, some t => if isLiteral s then return .of (levelled s t)
     | _, _ => pure ()
     match ← eachOwn c [s] with
     | [t] => return .of t
