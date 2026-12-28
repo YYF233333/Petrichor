@@ -213,9 +213,25 @@ moreLeanArgs = ["-DwarningAsError=true"]
 # The node kinds, slots, attribute bits and operators of the parser's tree,
 # which src/compiler/syntax/gen_lean_kinds.py writes into the build tree from
 # cst.h and token.h.
+[[input_file]]
+name = "cst_h"
+path = "../src/compiler/syntax/cst.h"
+text = true
+
+[[input_file]]
+name = "token_h"
+path = "../src/compiler/syntax/token.h"
+text = true
+
+[[input_file]]
+name = "gen_lean_kinds_py"
+path = "../src/compiler/syntax/gen_lean_kinds.py"
+text = true
+
 [[lean_lib]]
 name = "SyntaxKinds"
 srcDir = "../build/gen/lean"
+needs = ["cst_h", "token_h", "gen_lean_kinds_py"]
 moreLeanArgs = ["-DwarningAsError=true"]
 
 # What the language itself has, which src/compiler/language_gen.py writes into the

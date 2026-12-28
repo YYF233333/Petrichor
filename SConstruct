@@ -218,7 +218,7 @@ import gen_lean_kinds
 
 lean_kinds = env.Command(
     "build/gen/lean/SyntaxKinds.lean",
-    [File("src/compiler/syntax/" + f) for f in ("cst.h", "token.h", "gen_lean_kinds.py")],
+    [File("src/compiler/syntax/" + f) for f in ("cst.h", "token.h", "gen_lean_kinds.py")] + [File("src/fresh.py")],
     Action(lambda target, source, env: gen_lean_kinds.generate(str(source[0]), str(source[1]), str(target[0])), "Generating $TARGET"),
 )
 
