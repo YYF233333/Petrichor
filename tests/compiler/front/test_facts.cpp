@@ -1,10 +1,10 @@
 #include "compiler/base/stack.h"
 #include "compiler/front/input.h"
-#include "compiler/front/reports.h"
-#include "compiler/front/solver.h"
 #include "doctest.h"
 #include "front/lean_library.h"
 #include "front/project_files.h"
+#include "front/reports.h"
+#include "front/solver.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -98,7 +98,7 @@ TEST_CASE("the facts of the sample projects are those worked out by hand") {
 		if (!expected) {
 			continue;
 		}
-		ProjectFiles project(entry.path(), {}, &*expected);
+		ProjectFiles project(entry.path(), &*expected);
 		CHECK(project.numbered());
 		const KnownItems items(*expected);
 		for (const Answered &answered : expected->facts) {
@@ -150,10 +150,17 @@ TEST_CASE("projects that the environment names are written down") {
 		MESSAGE("no PETRICHOR_FRONT_FACTS");
 		return;
 	}
-	for (const auto &[name, files] : real_projects()) {
-		ProjectOptions options;
-		options.assume_files = true;
-		ProjectFiles project(files, nullptr, options);
+	const std::vector<RealProject> projects = real_projects();
+	if (projects.empty()) {
+		MESSAGE("no PETRICHOR_FRONT_PROJECTS, which `python tests/compiler/real_projects.py` prints");
+	}
+	for (const RealProject &real : projects) {
+		const std::string &name = real.name;
+		CHECK_MESSAGE(!real.files.empty(), name << " is not prepared, see tests/compiler/real_projects.py");
+		if (real.files.empty()) {
+			continue;
+		}
+		ProjectFiles project(real.files, nullptr);
 		// Which class stands on a node rests on the bases, which Lean works out.
 		front::Store store;
 		const front::ScriptInputs inputs(project.decls());
@@ -177,6 +184,6 @@ TEST_CASE("projects that the environment names are written down") {
 			write_file(*folder / name / (std::to_string(file) + ".file"), inputs.whole(file));
 			declarations += decls.size();
 		}
-		MESSAGE(name << ": " << transcript.decls.size() << " scripts, " << declarations << " declarations, " << transcript.facts.size() << " facts, " << project.assumed() << " files taken to be there");
+		MESSAGE(name << ": " << transcript.decls.size() << " scripts with the prelude, " << declarations << " declarations, " << transcript.facts.size() << " facts");
 	}
 }

@@ -82,11 +82,44 @@ class CheckAll(unittest.TestCase):
         self.assertEqual(self.compare({"grey": (0, "")}, {"grey": (0, "")})[0], 1)
         self.assertEqual(self.compare({"grey": (0, "")}, {"grey": (0, "")}, "--fail-on-regression")[0], 0)
 
+    def test_verify_across_new_year(self):
+        tree = "a" * 40
+        full = dict.fromkeys(checks.STEPS, 0)
+
+        midnight = 1_798_761_600  # 2027-01-01 UTC
+
+        def record(stamp, offset, steps, *, copied=False):
+            folder = self.root / f"{stamp}-{tree[:10]}"
+            folder.mkdir()
+            result = {"tree": tree, "tree at the end": tree, "not in git": [], "steps": steps}
+            if copied:
+                result["finished_ns"] = (midnight + offset) * 1_000_000_000
+            path = folder / "result.json"
+            path.write_text(json.dumps(result), encoding="utf-8")
+            modified = midnight if copied else midnight + offset
+            os.utime(path, (modified, modified))
+
+        with patch.multiple(checks, RUNS=self.root, git=lambda *args: tree):
+            record("1231-235959", -1, full)
+            record("0101-000001", 1, {"compile": 1})
+            code, log = invoke("--verify")
+            self.assertEqual(code, 1)
+            self.assertIn("0101-000001", log)
+            self.assertIn("compile failed", log)
+            record("20270101-000002", 2, full, copied=True)
+            record("20270101-000003", 3, {"compile": 0}, copied=True)
+            code, log = invoke("--verify")
+            self.assertEqual(code, 0)
+            self.assertIn("0101-000002", log)
+            record("20270101-000004", 4, {"compile": 1}, copied=True)
+            self.assertEqual(invoke("--verify")[0], 1)
+
     def test_removing_an_old_failure_does_not_clear_the_others(self):
         old = {"texts": (1, "no text for x, y\n2 texts of 2 codes\n"), "cold": (0, "")}
         new = {"texts": (1, "no text for y\n3 texts of 3 codes\n")}
         self.assertEqual(self.compare(old, new, "--fail-on-regression")[0], 0)
         record = json.loads(next(self.runs.glob("*/result.json")).read_text(encoding="utf-8"))
+        self.assertIn("finished_ns", record)
         self.assertEqual(record["steps"], {"texts": 1})
         self.assertIn("cold", record["not run"])
 
@@ -97,6 +130,16 @@ class CheckAll(unittest.TestCase):
                 code, log = self.compare({name: (0, success)}, {name: (1, failure)}, "--fail-on-regression")
                 self.assertEqual(code, 3)
                 self.assertIn(name, log)
+
+    def test_repeated_text_failure_needs_the_actual_difference(self):
+        def page(diff):
+            return {"texts": (1, diff + "tests/front/texts.txt does not have these texts.\n1 texts of 1 codes\n")}
+
+        first = "--- tests/front/texts.txt\n+++ these texts\n-before\n+after\n"
+        old = page(first)
+        self.assertEqual(self.compare(old, old, "--fail-on-regression")[0], 0)
+        self.assertEqual(self.compare(old, page(first + "+extra\n"), "--fail-on-regression")[0], 3)
+        self.assertEqual(self.compare(page(""), page(""), "--fail-on-regression")[0], 2)
 
     def test_second_occurrence_of_the_same_assertion(self):
         error = "test.cpp:7: ERROR: CHECK failed\n  logged: name := project\n"

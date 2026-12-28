@@ -367,7 +367,7 @@ def used (hasDefault : Ty → Bool) : {ss : List Check.Shape} → {t : View} →
     return (← applied r.op, builds c.at_ r.how ((PartsAll.cons p ps).append more))
 where
   applied (k : Choice.Candidate) : Option Op := do
-    return { form := ← Builtin.Container.expand k.items hasDefault k.wants k.form }
+    return { form := ← Builtin.Container.expand k.items hasDefault (initialFor c.classes) k.wants k.form }
 
 /-- The `i`-th operation of the node `n`, which is on the operands `xs`, and the type of its result. -/
 def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × List Exp) := do
@@ -474,8 +474,8 @@ def constructed (n : UInt32) (k : Callee) (fields : List DeclId) (tag : Option N
     return (← names.lookup x, ← a.value.exp?) | lost c n
   let tag ← match tag with | some x => Judge.fact (.text x) | none => pure ""
   let layout := fields.zip (k.params.map (·.ty))
-  let some e := construct (c.at_ n) k.result.ty tag layout given | lost c n
-  value n k.result e
+  let some form := construct k.result.ty tag layout given | lost c n
+  value n k.result (.op (c.at_ n) { form, handsOver := true } (given.map Prod.snd))
 
 /-- `w`, the call at `n` of a method that changes its first operand in place. If a property gives a copy for that, the property
 gets it back (§4.3.2 point 3). -/

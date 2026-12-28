@@ -20,6 +20,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language accepts a read of an `@late` variable that a struct field default could have set, and now reports a definite early read at compile time even after `S()` when `S` has no fields or only literal defaults ([518b0ba7](https://github.com/YYF233333/Petrichor/commit/518b0ba7), [de6eb515](https://github.com/YYF233333/Petrichor/commit/de6eb515)).
 - Editor checks unsaved scripts and scenes with the project checker, accepts valid `@export_range` arguments and discards diagnostics from earlier edits ([d4aee0e9](https://github.com/YYF233333/Petrichor/commit/d4aee0e9), [23759e42](https://github.com/YYF233333/Petrichor/commit/23759e42)).
 - Editor reports unknown names in other files even when a syntax error follows a readable `class_name` ([38a04315](https://github.com/YYF233333/Petrichor/commit/38a04315)).
 - Language checks nested exported containers and required fields independently of how many unrelated enums a project declares ([4b355127](https://github.com/YYF233333/Petrichor/commit/4b355127)).
@@ -58,6 +59,8 @@ Writing entries:
 
 ### Added
 
+- Language evaluates a struct's field defaults in declaration order for each element added by `resize(n)` and each missing key in `get_or_add(key)`, including in generic functions ([fdcc196b](https://github.com/YYF233333/Petrichor/commit/fdcc196b)).
+- Language initializes `var item: T` from a generic struct's field defaults when that struct is passed as `T` under a `T: Default` constraint ([fdcc196b](https://github.com/YYF233333/Petrichor/commit/fdcc196b)).
 - Language supports static method values, `bind` and callbacks that do not capture `self` in structs ([9a03a062](https://github.com/YYF233333/Petrichor/commit/9a03a062)).
 - Language supports passing Godot methods as callbacks, including calls such as `parent.add_child.call_deferred(child)`, without keeping the receiver alive ([1f6f7223](https://github.com/YYF233333/Petrichor/commit/1f6f7223), [2b6ea92e](https://github.com/YYF233333/Petrichor/commit/2b6ea92e), [b36673fe](https://github.com/YYF233333/Petrichor/commit/b36673fe)).
 - Language supports callbacks with optional parameters and applies bound arguments after the arguments supplied by each call ([584391e6](https://github.com/YYF233333/Petrichor/commit/584391e6)).

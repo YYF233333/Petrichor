@@ -1,7 +1,7 @@
 #include "compiler/front/input.h"
-#include "compiler/front/reports.h"
 #include "doctest.h"
 #include "front/project_files.h"
+#include "front/reports.h"
 
 #include <algorithm>
 #include <optional>

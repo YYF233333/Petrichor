@@ -550,6 +550,37 @@ def annotated():
         check(said == wanted, f"{path} is told {wanted}: {said}")
 
 
+def field_defaults():
+    """A field default can call code that fills a later slot (§5.1.1)."""
+    def gate(name, fields, first):
+        return f"""class_name {name}
+
+{fields}
+@late static var value: int
+static var first{first}
+static var saved := value
+
+static func prime() -> int:
+	value = 7
+	return 1
+"""
+
+    fixed = "struct Slot:\n\tvar id: int = 1\n"
+    scripts = {
+        "gate.pet": gate("Gate", "struct Slot:\n\tvar id: int = Gate.prime()\n", ": Slot"),
+        "empty.pet": gate("EmptyGate", "struct Slot:\n\tpass\n", " := Slot()"),
+        "fixed.pet": gate("FixedGate", fixed, " := Slot()"),
+        "nested.pet": gate("NestedGate", fixed + "struct Outer:\n\tvar slot: Slot = Slot()\n", ": Outer"),
+    }
+    found = compiled("field_defaults", scripts)
+    check(found["gate.pet"] == ("done", []), f"the default can fill value before saved reads it: {found['gate.pet']}")
+    for path in ("empty.pet", "fixed.pet", "nested.pet"):
+        status, errors = found[path]
+        line = scripts[path].split("saved := value")[0].count("\n") + 1
+        early = any(e.startswith(f"res://{path}:{line}:") and '"value"' in e and not is_marked(e) for e in errors)
+        check(status == "invalid" and early, f"{path}: reading value is too early: {found[path]}")
+
+
 def unknown():
     """What nobody can tell is no answer: a script that rests on it gets no program, and no error that it does not have."""
     # Which of the two classes `Clash` is meant, nothing says (§2.1.1). A parameter hides them (§2.3).
@@ -581,7 +612,7 @@ def unknown():
 
 # Each compiles projects of its own, into folders of its own.
 with concurrent.futures.ThreadPoolExecutor(JOBS) as threads:
-    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown, loop_heads)]:
+    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown, loop_heads, field_defaults)]:
         part.result()
 if "--keep" not in sys.argv and not failures:
     shutil.rmtree(OUT, ignore_errors=True)

@@ -45,11 +45,15 @@ def rowRuns {ps : List Ty} {t : Ty} (r : Check.Row ps t) : Bool :=
   let op := Check.Folding.hostOp name
   !(r.isPure || op.startsWith "print" || op.startsWith "push_error" || op.startsWith "push_warning")
 
+section
+variable (initial : DeclId → Bool)
+
 mutual
 
 def formRuns {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
   | .arg .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => false
   | .row r es => rowRuns r || formsRun es
+  | .initial d _ => initial d
   | .call .. => true
   | .case e _ arms => formRuns e || armsRun arms
   | .seq a b | .keep a b => formRuns a || formRuns b
@@ -67,6 +71,8 @@ def armsRun {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.Fo
   | .cons e more => formRuns e || armsRun more
   | .raise _ more => armsRun more
   | .raiseWith _ text more => formRuns text || armsRun more
+
+end
 
 end
 
@@ -101,6 +107,7 @@ structure Cx where
   own  : List DeclId
   /-- To use a static variable of this class sets up no class that could fill one of them. -/
   calm : DeclId → Bool
+  initial : DeclId → Bool
 
 structure Now where
   state : State
@@ -177,7 +184,7 @@ def exp : Exp → M Unit
   | .closure _ _ es => exps es
   | .function _ none .. => pure ()
   | .function _ (some on) .. | .signal _ on .. => recv on
-  | .op _ o es => do exps es; if o.method || formRuns o.form then ran
+  | .op _ o es => do exps es; if o.method || formRuns (← read).initial o.form then ran
   | .call _ to es => do target to; exps es; ran
   | .new _ _ es xs _ => do exps es; givens xs; ran
   | .pick c a b _ => do exp c; either (exp a) (exp b)
@@ -191,7 +198,7 @@ def recv : Recv → M Unit
 
 def target : Target → M Unit
   | .dispatch on .. | .chosen on .. | .structMethod _ (some on) => recv on
-  | .super .. | .static .. | .initial .. | .structMethod _ none => pure ()
+  | .super .. | .static .. | .structMethod _ none => pure ()
 
 /-- What stands before the value that `x` holds. -/
 def cell : Cell → M Unit
@@ -293,10 +300,24 @@ def body (b : BodyId) : M Unit := match bodies b with
     | .value e => exp e
     | .block _ ss => discard (stms ss)
 
-def firsts (ms : List Member) : M Unit := ms.forM fun m => do
+def quietFields (p : Project) : Std.HashSet DeclId :=
+  let fields := p.classes.values.values.flatMap fun (_, v) => v.initials.map (·.decl)
+  let rec settle : Nat → List DeclId → Std.HashSet DeclId → Std.HashSet DeclId
+    | 0, _, known => known
+    | n + 1, pending, known =>
+      let ctx : Cx := { v := p.view, own := [], calm := fun _ => false, initial := fun d => !known.contains d }
+      let (rest, quiet) := pending.partition fun d =>
+        (((body bodies ⟨d, .init⟩).run ctx).run { state := {} }).2.state.ran
+      if quiet.isEmpty then known else settle n rest (known.insertMany quiet)
+  settle fields.length fields {}
+
+def firsts (cs : Classes) (ms : List Member) : M Unit := ms.forM fun m => do
   match m.first with
   | .written => body bodies ⟨m.decl, .init⟩; filled m.decl
-  | .default | .constant _ => filled m.decl
+  | .default =>
+    if (initialFor (some cs) m.type).all (formRuns (← read).initial) then ran
+    filled m.decl
+  | .constant _ => filled m.decl
   | .empty | .ready => pure ()
 
 /-- Check the initializer in its declaring class. A caller may supply an argument in place of a default. -/
@@ -308,29 +329,31 @@ def init (c : Class) : M Unit := do
   body bodies ⟨d, .func⟩
 
 /-- Use the same initialization order, accessors and field values that emission receives. -/
-def ofClass (p : Project) (c : Class) : List Diag :=
+def ofClass (p : Project) (initial : DeclId → Bool) (c : Class) : List Diag :=
   if c.isIface then [] else
   let line := p.classes.line c
   let run (own : List DeclId) (calm : DeclId → Bool) (s : State) (m : M Unit) : Now :=
-    ((m.run { v := p.view, own, calm }).run { state := s }).2
+    ((m.run { v := p.view, own, calm, initial }).run { state := s }).2
   let object := run (line.flatMap fun k => k.members.map (·.decl)) fun _ => true
-  let above := object {} ((line.drop 1).reverse.forM fun k => firsts bodies k.members)
+  let above := object {} ((line.drop 1).reverse.forM fun k => firsts bodies p.classes k.members)
   let own := object above.state do
-    firsts bodies c.members
+    firsts bodies p.classes c.members
     init bodies c
-  let statics := run (c.statics.map (·.decl)) (fun d => line.any (·.decl == d)) {} (firsts bodies c.statics)
+  let statics := run (c.statics.map (·.decl)) (fun d => line.any (·.decl == d)) {} (firsts bodies p.classes c.statics)
   own.found.reverse ++ statics.found.reverse
 
 end
 
 end Early
 
-/-- §5.1.1: the reads in a file that are certain to come too early. `all` has the selected bodies of every file, as a class
-begins with the first values of those above it. -/
-def Project.early (p : Project) (all : List BodyResult) : File → List Problem :=
-  let of : Std.HashMap DeclId (List Body) := all.foldl (init := {}) fun of b =>
+/-- A base in another file can fill a slot before an initializer reads it (§5.1.1). -/
+def Project.early (p : Project) (files : List (File × List BodyResult)) : Std.HashMap UInt32 (List Problem) :=
+  let of : Std.HashMap DeclId (List Body) := (files.flatMap Prod.snd).foldl (init := {}) fun of b =>
     of.insert b.id.owner (b.toBody :: of.getD b.id.owner [])
   let body (b : BodyId) := (of.getD b.owner []).find? (·.id == b)
-  fun f => (f.cls :: f.inner).flatMap fun c => (Early.ofClass body p c).map p.problem
+  let quiet := Early.quietFields body p
+  let check := Early.ofClass body p (fun d => !quiet.contains d)
+  files.foldl (init := {}) fun errors (f, _) =>
+    errors.insert f.id (((f.cls :: f.inner).flatMap check).map p.problem)
 
 end Front.Check.Program

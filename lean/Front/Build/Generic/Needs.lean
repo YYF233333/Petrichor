@@ -114,7 +114,11 @@ private def needsOf : Exp → List Need
   | .function _ (some on) _ f => needsOfUse cs f ++ needsOfRecv on
   | .signal _ on owner _ t args => needsOfOwner owner args ++ needsOfRecv on ++ classesIn t
   | .closure _ h es => classesIn h.type.ty ++ needsOfAll es
-  | .op _ o es => classesIn o.gives ++ needsOfAll es
+  | .op _ o es =>
+    let fields := match o.form with
+      | .row (ps := ps) ⟨.str `make _⟩ _ => classesInAll ps
+      | _ => []
+    classesIn o.gives ++ fields ++ needsOfAll es
   | .call _ to es => needsOfTarget to ++ needsOfAll es
   | .new _ _ es xs t => classesIn t ++ needsOfAll es ++ needsOfGiven xs
   | .pick c a b t => classesIn t ++ needsOf c ++ needsOf a ++ needsOf b
@@ -130,7 +134,6 @@ private def needsOfRecv : Recv → List Need
 private def needsOfTarget : Target → List Need
   | .dispatch on _ f | .chosen on _ f | .structMethod f (some on) => needsOfUse cs f ++ needsOfRecv on
   | .super _ f | .static _ f | .structMethod f none => needsOfUse cs f
-  | .initial _ t _ => classesIn t
 
 private def needsOfCell : Cell → List Need
   | .of on (.member f) => needsOfOwner f.owner f.ownerArgs ++ needsOfRecv on

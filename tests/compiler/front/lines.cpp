@@ -1,7 +1,7 @@
 #include "exec/lines.h"
 
 #include "compiler/front/input.h"
-#include "compiler/front/reports.h"
+#include "front/reports.h"
 
 #include <map>
 #include <optional>

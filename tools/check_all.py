@@ -49,14 +49,12 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests/compiler"))
 sys.path.insert(0, str(ROOT / "tests/exec"))
 from project_jobs import JOBS
 
 RUNS = ROOT / "build" / "check"
 EXE = ".exe" if os.name == "nt" else ""
-INPUTS = "tests/compiler/syntax-inputs"
-PROJECTS = ";".join(f"{INPUTS}/{name}" + (f"={original}" if original else "") for name, original in (
-    ("deck", "thirdparty/deck_builder_tutorial"), ("fps", "thirdparty/starter-kit-fps"), ("ring", "thirdparty/ring"), ("project", "")))
 LIBRARY = {"win32": "petrichor_admit*.dll", "darwin": "*petrichor_admit*.dylib"}.get(sys.platform, "libpetrichor_admit*.so")
 
 PY = [sys.executable]
@@ -66,11 +64,16 @@ def independent(*steps):
     return steps if JOBS > 1 else [steps]
 
 
-FORMAT = [*PY, "src/exec/format_gen.py"]
+GENERATORS = {
+    "format": [*PY, "src/exec/format_gen.py"],
+    "kinds": [*PY, "src/compiler/syntax/gen_lean_kinds.py"],
+    "words": [*PY, "src/compiler/language_gen.py"],
+    "rows": [*PY, "src/library/gen_library.py"],
+}
+
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
-    [["format", FORMAT], ["kinds", [*PY, "src/compiler/syntax/gen_lean_kinds.py"]], ["words", [*PY, "src/compiler/language_gen.py"]], ["rows", [*PY, "src/library/gen_library.py"]],
-     ["grey", [*PY, "-B", "tools/check_context.py"]], ["tools", [*PY, "-B", "-m", "unittest", "discover", "-s", "tests/tools", "-v"]]],
+    [*GENERATORS.items(), ["grey", [*PY, "-B", "tools/check_context.py"]], ["tools", [*PY, "-B", "-m", "unittest", "discover", "-s", "tests/tools", "-v"]]],
     # corek-trace is no default target, and SCons builds it only where it has no cached fixtures.
     [["lake", ["lake", "build"]]],
     [["corek-trace", ["lake", "build", "corek-trace"]]],
@@ -85,7 +88,7 @@ STAGES = [
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
      *independent(["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]],
-                  ["project-load", [*PY, "tests/editor/run.py", "GODOT", "--build", "--without-dialogue"]]),
+                  ["project-load", [*PY, "tests/editor/run.py", "GODOT", "--build"]]),
      ["library", [*PY, "tests/library/run.py", "GODOT"]], ["source", [*PY, "tests/exec/source.py", "GODOT"]],
      *independent(["compile", [*PY, "tests/compile/run.py"]], ["project-lean", [*PY, "tests/exec/project_build.py", "lean"]],
       ["project-godot", [*PY, "tests/exec/project_build.py", "godot", "--exe", "GODOT"]],
@@ -131,7 +134,7 @@ def tool(name):
     raise SystemExit(f"{name} is not on the path")
 
 
-def run(step, folder, godot):
+def run(step, folder, godot, projects=None):
     name, command = step
     cwd, env = ROOT, dict(os.environ)
     command = [godot if part == "GODOT" else part for part in command]
@@ -149,7 +152,7 @@ def run(step, folder, godot):
     elif command[0] == "compiler-tests":
         library = sorted((ROOT / "tests/exec/project/bin").glob(LIBRARY))
         env.update(PETRICHOR_SYNTAX_BYTES="build/syntax-bytes", PETRICHOR_LEAN_LIBRARY=str(library[0]) if library else "missing", PETRICHOR_FRONT_SAMPLES="build/front-samples",
-                   PETRICHOR_FRONT_FACTS="build/front-facts", PETRICHOR_FRONT_PROJECTS=PROJECTS)
+                   PETRICHOR_FRONT_FACTS="build/front-facts", PETRICHOR_FRONT_PROJECTS=projects)
         command = [str(ROOT / "tests/compiler/bin" / ("compiler_tests" + EXE)), *command[1:]]
     elif name in CASES:
         command += ["--full", "--write", str(folder / f"{name}.states")]
@@ -164,7 +167,7 @@ def run(step, folder, godot):
     return name, code
 
 
-def compiler_checks(steps, folder, godot, jobs):
+def compiler_checks(steps, folder, godot, jobs, inputs):
     # Each capture has one writer. Start its Lean reader as soon as that process exits.
     groups = {
         "front-check": "*test_facts.cpp",
@@ -188,7 +191,7 @@ def compiler_checks(steps, folder, godot, jobs):
 
     def part(name):
         producer = ["compiler-" + name, ["compiler-tests", *filters[name]]]
-        result = run(producer, folder, godot)
+        result = run(producer, folder, godot, inputs)
         readers = [run(step, folder, godot) for step in steps if step[0] == name]
         return result, readers
 
@@ -205,13 +208,21 @@ def compiler_checks(steps, folder, godot, jobs):
 
 
 def chain(item, folder, godot, alone):
+    inputs = None
     if item[0][0] == "compiler-tests":
+        from real_projects import compiler_projects
+        try:
+            inputs = compiler_projects()
+        except (OSError, ValueError) as problem:
+            (folder / "compiler-tests.log").write_text(f"{problem}\n", encoding="utf-8")
+            print(f"compiler-tests: {problem}", flush=True)
+            return [("compiler-tests", -1)]
         (ROOT / "build/syntax-bytes").unlink(missing_ok=True)
         shutil.rmtree(ROOT / "build/front-facts")
         jobs = min(os.cpu_count() or 1, 16) if alone and "PETRICHOR_TEST_JOBS" not in os.environ else JOBS
         if jobs > 1:
-            return compiler_checks(item[1:], folder, godot, jobs)
-    return [run(step, folder, godot) for step in item]
+            return compiler_checks(item[1:], folder, godot, jobs, inputs)
+    return [run(step, folder, godot, inputs) for step in item]
 
 
 def observations(folder, name, note):
@@ -326,8 +337,9 @@ def changes(before, after, scope):
             if scope and (not old or not new):
                 note(f"{name}: step failed without identifiable diagnostics, check both logs")
                 incomplete = True
-            if scope and name == "texts" and any(line.startswith("tests/front/texts.txt does not have") for line in old.keys() & new.keys()):
-                note("texts: both snapshots differ without the actual text differences, review tests/front/texts.txt")
+            if (scope and name == "texts" and "+++ these texts" not in old.keys() & new.keys()
+                    and any(line.startswith("tests/front/texts.txt does not have") for line in old.keys() & new.keys())):
+                note("texts: missing text differences in a failed run, review tests/front/texts.txt")
                 incomplete = True
             added, gone = new - old, old - new
             additions |= bool(added)
@@ -357,7 +369,7 @@ def check(godot, only, previous=None, fail_on_regression=False):
             if fail_on_regression:
                 return 2
     before, head = tree(), git("rev-parse", "HEAD")
-    folder = RUNS / f"{time.strftime('%m%d-%H%M%S')}-{before[:10]}"
+    folder = RUNS / f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{before[:10]}"
     folder.mkdir(parents=True)
     for name in ("front-samples", "front-facts"):
         (ROOT / "build" / name).mkdir(parents=True, exist_ok=True)
@@ -370,13 +382,14 @@ def check(godot, only, previous=None, fail_on_regression=False):
         with concurrent.futures.ThreadPoolExecutor(len(stage)) as threads:
             for done in threads.map(lambda item: chain(item, folder, godot, len(chosen) == 1), chosen):
                 codes.update(done)
-        blocked = any(codes.get(name) for name in ("format", "kinds", "words", "rows", "lake", "corek-trace", "scons", "generated"))
+        blocked = any(codes.get(name) for name in (*GENERATORS, "lake", "corek-trace", "scons", "generated"))
         if blocked:
             break
     after = tree()
     # A new file that nobody has added is on this disk and in no commit.
     strangers = git("ls-files", "--others", "--exclude-standard", "--", "src", "lean", "tests", "tools", "docs", "grey", "skills", ".github").split("\n")
-    result = {"tree": before, "tree at the end": after, "head": head, "not in git": [name for name in strangers if name], "steps": codes, "not run": [name for name in STEPS if name not in codes]}
+    result = {"tree": before, "tree at the end": after, "head": head, "finished_ns": time.time_ns(),
+              "not in git": [name for name in strangers if name], "steps": codes, "not run": [name for name in STEPS if name not in codes]}
     unfinished = folder / "result.part"
     unfinished.write_text(json.dumps(result, indent=1), encoding="utf-8")
     unfinished.replace(folder / "result.json")
@@ -409,15 +422,17 @@ def problems(result, wanted):
 def verify(commit):
     wanted = git("rev-parse", f"{commit}^{{tree}}")
     runs = []
-    for path in sorted(RUNS.glob("*/result.json")):
+    for path in RUNS.glob("*/result.json"):
         result = json.loads(path.read_text(encoding="utf-8"))
         if result["tree"] == wanted:
-            runs.append((path.parent.name, problems(result, wanted)))
+            finished = result["finished_ns"] if "finished_ns" in result else path.stat().st_mtime_ns
+            runs.append((finished, path.parent.name, problems(result, wanted)))
     if not runs:
         print(f"{commit}: no run of tools/check_all.py on its tree {wanted[:10]}")
         return 1
     # A run of some steps takes nothing back that a full one has shown, unless one of them failed.
-    name, wrong = ([run for run in runs if not run[1] or any(why.endswith(" failed") for why in run[1])] or runs)[-1]
+    decisive = [run for run in runs if not run[2] or any(why.endswith(" failed") for why in run[2])]
+    _, name, wrong = max(decisive or runs)
     print(f"{commit}: {name}: " + ("; ".join(wrong) or "all steps passed"))
     return 1 if wrong else 0
 

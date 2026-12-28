@@ -1,4 +1,4 @@
-105 files, 5031 calls, 209 made again
+104 scripts
 language/accessor_check.pet:20: misplaced at `async`: "set" cannot be async. Move the part that waits into an async function, and start it with ".detach()".
 language/container_check.pet:299: not_by_name at `"tally"`: The engine finds "tally" by its name only if it is marked @reflect.
 language/container_check.pet:300: not_by_name at `"bump"`: The engine finds "bump" by its name only if it is marked @reflect.

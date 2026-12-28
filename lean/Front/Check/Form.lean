@@ -43,6 +43,8 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
   | text {Γ : List Ty} (s : String) (k : TextKind := .string) : Form Γ k.ty
   /-- A primitive, a read or write of storage, a request or an entry, by its row. -/
   | row {Γ ps : List Ty} {t : Ty} (r : Row ps t) (es : Forms Γ ps) : Form Γ t
+  /-- A field default, in its own synchronous entry (§4.1.3). -/
+  | initial {Γ : List Ty} {t : Ty} (field : DeclId) (ownerArgs : List Ty) : Form Γ t
   /-- `value(f, ...)`. -/
   | call {Γ ps : List Ty} {t : Ty} (f : Form Γ (Ty.mkFunc false ps [] none t)) (es : Forms Γ ps) : Form Γ t
   /-- `case e { ... }`. What the arms take out of `e` is only lent to them. -/
@@ -162,10 +164,7 @@ def emptyValue {Γ : List Ty} : (b : Builtin) → Form Γ (.builtin b)
   | .bareDict => .row (Library.value_default (.builtin .bareDict)) .nil
   | b => .row (if b.elem?.isSome then Library.packed_new (.builtin b) else ⟨Host.named b "new"⟩) .nil
 
-/-- Materialize a default already authorized by the checker (§2.2.3).
-A class field, a local, a missing key and every new array item need the
-same construction. An open type raises an error where the type put in has none,
-as a growing array does (§4.5.1). None means that its representation is not available. -/
+/-- Defaults other than a struct's field initializers (§2.2.3). -/
 def fresh : (t : Ty) → Option (Form [] t)
   | .builtin b => some (emptyValue b)
   | .enum_ (.engine ..) [] => some (.openEnum (.int 0))
@@ -178,11 +177,6 @@ def fresh : (t : Ty) → Option (Form [] t)
   | _ => none
 
 end Builtin
-
-/-- It is what `Builtin.fresh` gives for an open type. -/
-def Form.isOpenDefault {Γ : List Ty} {t : Ty} : Form Γ t → Bool
-  | .case (.row r .nil) _ _ => r.name == `open.default
-  | _ => false
 
 /-- The row `r` on `es`, where types have been put in for type parameters. `default?`: the default of a known type, or that it
 has none. -/

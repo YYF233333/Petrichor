@@ -9,10 +9,10 @@
 // shown now.
 
 #include "compiler/base/diagnostic.h"
-#include "compiler/front/store.h"
 #include "compiler/front/wire.gen.h"
 #include "compiler/outline/decl_facts.h"
 #include "compiler/scene/scene_facts.h"
+#include "front/store.h"
 
 #include <cstdint>
 #include <map>
@@ -58,10 +58,6 @@ private:
 //   A start without a restore lasts to the end of the file.
 // - In the order of base::sort_for_output.
 std::vector<base::Diagnostic> reports_of(uint32_t p_file, const Store &p_store, const Places &p_places, const outline::DeclFacts &p_decls);
-// Those of a scene or resource file. What an animation in a file of its own names wrong for
-// a scene stands in that file, so two scenes can have the same report. Without a file those
-// of the autoloads, which have no location: each begins with the name of the autoload.
-std::vector<base::Diagnostic> reports_of_saved(std::optional<uint32_t> p_file, const Store &p_store, const Places &p_places);
 
 // The declarations and bodies of a file by how an artifact names them, as `Pose.put#func`
 // (Front.DeclView.pieceText). Of two with one name, which is an error, the first.

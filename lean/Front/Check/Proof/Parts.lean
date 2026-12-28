@@ -154,13 +154,13 @@ private theorem append_ready : {ss ts : List Check.Shape} → (ps : PartsAll ss)
   | _, _, .nil, _, _, h => h
   | _, _, .cons _ ps, qs, h, g => ⟨h.1, append_ready ps qs h.2 g⟩
 
-private theorem applied_fits (fallback : Ty → Bool) {ss : List Check.Shape} {t : View}
+private theorem applied_fits (c : At) (fallback : Ty → Bool) {ss : List Check.Shape} {t : View}
     (r : Operator.Ready ss t) (ps : PartsAll ss) (h : ps.ready) (o : Op)
-    (picked : used.applied fallback r.op = some o) :
-    o.gives = t.ty ∧ ArgsFit (builds at_ r.how ps) o.wants := by
+    (picked : used.applied c fallback r.op = some o) :
+    o.gives = t.ty ∧ ArgsFit (builds c.at_ r.how ps) o.wants := by
   simp only [used.applied, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at picked
   obtain ⟨_, _, rfl⟩ := picked
-  exact ⟨r.gives, builds_fit at_ _ _ h⟩
+  exact ⟨r.gives, builds_fit c.at_ _ _ h⟩
 
 theorem used_fits (c : At) (fallback : Ty → Bool) {ss : List Check.Shape} {t : View}
     (use : Operator.Use ss t) (ps : PartsAll ss) (h : ps.ready) (o : Op) (es : List Exp)
@@ -170,10 +170,10 @@ theorem used_fits (c : At) (fallback : Ty → Bool) {ss : List Check.Shape} {t :
   | .whole r, ps =>
     simp only [used, bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at picked
     obtain ⟨_, q, rfl, rfl⟩ := picked
-    exact applied_fits c.at_ fallback r ps h _ q
+    exact applied_fits c fallback r ps h _ q
   | .items r, .cons p (.cons (.array args) more) =>
     simp only [used, bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at picked
     obtain ⟨_, q, rfl, rfl⟩ := picked
-    exact applied_fits c.at_ fallback r _ (append_ready (.cons p args) more ⟨h.1, h.2.1⟩ h.2.2) _ q
+    exact applied_fits c fallback r _ (append_ready (.cons p args) more ⟨h.1, h.2.1⟩ h.2.2) _ q
 
 end Front.Check.Program.Selected
