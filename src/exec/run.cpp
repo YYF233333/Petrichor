@@ -356,6 +356,8 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		// its parameter.
 		EntryRef to;
 		size_t bound = 0;
+		size_t self_slot = 0;
+		Slot fn_slot = 0;
 		const Slot *from = nullptr;
 		size_t given = pc[6];
 		const TypeRecord *as = nullptr, *own = nullptr;
@@ -365,8 +367,10 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			const Slot *receiver = fp + pc[9];
 			to = dispatched(*f->image, f->image->slots[pc[1]], { receiver[0], receiver[1] }, held);
 		} else {
-			const Function &fn = function_of(fp[pc[1]]);
+			fn_slot = fp[pc[1]];
+			const Function &fn = function_of(fn_slot);
 			to = fn.target;
+			self_slot = size_t(fn.site->self);
 			bound = fn.site->bound.size();
 			from = fn.bound.data();
 			as = &f->image->record(pc[7 + 2 * given]);
@@ -401,9 +405,12 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		Frame *g = enter(t, f, pc, *to.image, to.entry);
 		g->held = std::move(held);
 		Slot *gp = g->slots();
+		if (self_slot) {
+			gp[callee.param_slots[1]] = fn_slot;
+		}
 		for (size_t i = 0; i < bound; i++) {
-			copy_in(gp + callee.param_slots[1 + i], from, callee.param_widths[1 + i]);
-			from += callee.param_widths[1 + i];
+			copy_in(gp + callee.param_slots[1 + self_slot + i], from, callee.param_widths[1 + self_slot + i]);
+			from += callee.param_widths[1 + self_slot + i];
 		}
 		if (own && own != as) {
 			std::vector<Slot> args;
@@ -411,11 +418,11 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 				const Slot *arg = fp + pc[7 + 2 * i];
 				args.insert(args.end(), arg, arg + pc[8 + 2 * i]);
 			}
-			regroup(*as, *own, args.data(), gp + callee.param_slots[1 + bound]);
+			regroup(*as, *own, args.data(), gp + callee.param_slots[1 + self_slot + bound]);
 			given = 1;
 		}
 		for (size_t i = 0; i < given; i++) {
-			copy(gp + callee.param_slots[i ? i + bound : 0], fp + pc[7 + 2 * i], pc[8 + 2 * i]);
+			copy(gp + callee.param_slots[i ? i + self_slot + bound : 0], fp + pc[7 + 2 * i], pc[8 + 2 * i]);
 		}
 		f = g;
 		fp = gp;

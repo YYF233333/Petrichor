@@ -110,7 +110,7 @@ def exp (env : Locals) : Exp → M Val
         | some (k, m) => do
           discard <| alive 0
           pure s!"method.engine.{← engineClass deep k}.{(← read).externals.text m}"
-        | none => pure (if h.name matches .bind .. then "bind" else "new")
+        | none => pure (if h.name matches .bind .. then "bind" else if h.self.isSome then "self" else "new")
       let row ← makeFunction kind (← contractOf (.closure h)).2 h.type.ty
       let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, h.host.isNone, v))
       return { steps, code := .op (.ask row) xs (← here) }

@@ -1,0 +1,365 @@
+#> each case is a program
+
+
+#> 3.2.2c 3.3.5b: the default gives the parameter its type
+#> call f()
+#>   1 7
+@reflect func f() -> void:
+	var n := 1
+	var g := func(x := n): return x
+	n = 2
+	print(g.call(), " ", g.call(7))
+
+
+#> 3.2.2c 2.6.2.3c: more parameters than the place asks for
+#> call f()
+#>   3 5
+#>   [10, 20]
+@reflect func f() -> void:
+	var g: func() -> int = func(x: int = 3): return x
+	var h: func(int) -> int = func(x, y = x + 1): return x + y
+	print(g.call(), " ", h.call(2))
+	print([1, 2].map(func(x, k = 10): return x * k))
+
+
+#> 3.2.2c 3.2.1h1: a type from the place comes before the default, which is made for it
+#> call f()
+#>   3.0 1.5
+#>   [2.0]
+@reflect func f() -> void:
+	var g: func(float = ...) -> float = func(x = 3): return x
+	var h: func(Array[float] = ...) -> Array[float] = func(xs = [2]): return xs
+	print(g.call(), " ", g.call(1.5))
+	print(h.call())
+
+
+#> 3.2.2c 3.1.1: a default becomes what is written beside it
+#> call f()
+#>   1.0 Some(1) 1 None
+@reflect func f() -> void:
+	var n := 1
+	var g := func(a: float = n, b: int? = n, c: Variant = n, d: int? = None):
+		print(a, " ", b, " ", c, " ", d)
+	g.call()
+
+
+#> 3.3.1a: each call works its default out anew, and making the lambda does not
+#> call f(0)
+#>   1 1
+#>   made
+#>   ! IntDivByZero at `1 / zero`
+@reflect func f(zero: int) -> void:
+	var g := func(xs: Array[int] = []) -> int:
+		xs.append(1)
+		return len(xs)
+	print(g.call(), " ", g.call())
+	var h := func(x: int = 1 / zero): return x
+	print("made")
+	print(h.call())
+
+
+#> 4.1.1.1b1 3.3.1a: only what is left out is worked out, from left to right behind the arguments
+#> call f()
+#>   made
+#>   a
+#>   b
+#>   c
+#>   1 2 20
+#>   a
+#>   given
+#>   c
+#>   1 5 50
+#>   1 2 3
+@reflect func f() -> void:
+	var g := func(a: int, b: int = say("b", a + 1), c: int = say("c", b * 10)): print(a, " ", b, " ", c)
+	print("made")
+	g.call(say("a", 1))
+	g.call(say("a", 1), say("given", 5))
+	g.call(1, 2, 3)
+
+func say(text: String, n: int) -> int:
+	print(text)
+	return n
+
+
+#> 3.3.5a 4.2.1a 4.2.1b: a default hands on what the lambda took like any value: a struct as a copy, an array as the same one
+#> call f()
+#>   2 2
+#>   1
+#>   3
+struct Point:
+	var x: int = 1
+
+@reflect func f() -> void:
+	var p := Point()
+	var xs := [1]
+	var g := func(q: Point = p) -> int:
+		q.x += 1
+		return q.x
+	var h := func(ys: Array[int] = xs): ys.append(9)
+	print(g.call(), " ", g.call())
+	print(p.x)
+	h.call()
+	h.call()
+	print(len(xs))
+
+
+#> 2.3.2 3.3.5a: a default sees the parameters before its own; any other name is one from around the lambda
+#> call f()
+#>   6 2
+#>   11 3
+@reflect func f() -> void:
+	var x := 5
+	var b := 10
+	var g := func(x: int = x): return x + 1
+	var h := func(a: int = b, b: int = 1): return a + b
+	x = 0
+	b = 0
+	print(g.call(), " ", g.call(1))
+	print(h.call(), " ", h.call(2))
+
+
+#> 3.3.5a: for a member a default takes the object and reads it at the call
+#> call f()
+#>   5 5
+#>   6 5
+var hp := 1
+
+@reflect func f() -> void:
+	var g := func(hp: int = hp, other := self.hp): return str(hp) + " " + str(other)
+	hp = 5
+	print(g.call())
+	print(g.call(6))
+
+
+#> 3.3.5a 3.3.5b: the lambda around another one takes what a default in there needs
+#> call f()
+#>   1 8
+#>   13
+@reflect func f() -> void:
+	var n := 1
+	var k := 3
+	var outer := func():
+		return func(x: int = n): return x
+	var whole := func(z := 7, step := func(y: int = k): return y + k): return step.call() + z
+	n = 2
+	k = 100
+	print(outer.call().call(), " ", outer.call().call(8))
+	print(whole.call())
+
+
+#> 3.3.5b 3.2.2c: what is known of a variable where the lambda is made gives the type
+#> call f(4)
+#>   5
+@reflect func f(n: int?) -> void:
+	if n == None:
+		return
+	var g := func(y = n): return y + 1
+	n = None
+	print(g.call())
+
+
+#> 4.3.1.1c 4.3.1.2d: what a default needs for itself goes before the next one, the parameters go from last to first
+#> call f()
+#>   drop t
+#>   second
+#>   body 1 2
+#>   drop b
+#>   drop a
+#>   end
+@reflect func f() -> void:
+	var g := func(n: int = len(Item.new("t").name), m: int = second(), a: Item = Item.new("a"), b: Item = Item.new("b")):
+		print("body ", n, " ", m)
+	g.call()
+	print("end")
+
+func second() -> int:
+	print("second")
+	return 2
+
+
+#> 3.3.5a 4.3.1.4: what a default names is taken before what the body names, and goes after it
+#> call f()
+#>   p q
+#>   end
+#>   drop p
+#>   drop q
+@reflect func f() -> void:
+	var g := made()
+	print(g.call())
+	print("end")
+
+func made() -> func() -> String:
+	var p := Item.new("p")
+	var q := Item.new("q")
+	return func(x: String = q.name): return p.name + " " + x
+
+
+#> 4.1.1.1b1 4.1.3.1: a default that fails ends the call, before the defaults behind it and the body
+#> call f(0)
+#>   first
+#>   ! IntDivByZero at `1 / zero`
+@reflect func f(zero: int) -> void:
+	var g := func(a: int = say("first"), n: int = 1 / zero, m: int = say("later")): print("body")
+	g.call()
+	print("behind")
+
+func say(text: String) -> int:
+	print(text)
+	return 1
+
+
+#> 3.4.1b: a signal gives fewer
+#> call f()
+#>   3 4
+signal hit(n: int)
+
+@reflect func f() -> void:
+	hit.connect(func(n: int, more: int = n + 1): print(n, " ", more))
+	hit.emit(3)
+
+
+#> 3.3.1b: `callv` leaves out what a call can leave out
+#> call f()
+#>   3 2 12
+@reflect func f() -> void:
+	var g := func(a: int, b: int = a * 2): return a + b
+	var xs := [4]
+	print(g.callv([1]), " ", g.callv([1, 1]), " ", g.callv(xs))
+
+
+#> 3.3.1c: so does a call of a `Callable` whose signature is known
+#> call f()
+#>   4
+@reflect func f() -> void:
+	var c: Callable = func(x: int = 3): return x
+	print(c.call() + 1)
+
+
+#> 3.3.1c: so does one of a `Callable` that tells nothing
+#> call f()
+#>   3 5
+@reflect func f() -> void:
+	run(func(x: int = 3): return x)
+
+func run(c: Callable) -> void:
+	print(c.call(), " ", c.call(5))
+
+
+#> 3.3.1d: so does a deferred call
+#> call f()
+#>   now
+#> frame
+#>   3
+@reflect func f() -> void:
+	(func(x: int = 3): print(x)).call_deferred()
+	print("now")
+
+
+#> 3.3.4a 3.3.4c: what `bind` gives moves to the front as arguments are left out, and the defaults follow
+#> call f()
+#>   111 106 12
+@reflect func f() -> void:
+	var g := func(a: int, b: int = a * 10, c: int = 100): return a + b + c
+	var h := g.bind(1)
+	print(h.call(), " ", h.call(5), " ", h.call(5, 6))
+
+
+#> 3.3.5a 2.3.3: where there is no object, and as a member
+#> call f()
+#>   15
+#>   8 27
+var cube := func(x: int = 2): return x * x * x
+
+static func made(k: int) -> func() -> int:
+	return func(x: int = k, y: int = three()): return x * y
+
+static func three() -> int:
+	return 3
+
+@reflect func f() -> void:
+	print(made(5).call())
+	print(cube.call(), " ", cube.call(3))
+
+
+#> 3.2.2c 2.7.3.2a: of a type that the function around it leaves open
+#> call f()
+#>   4 a
+func hold[T](v: T) -> func() -> T:
+	return func(x: T = v): return x
+
+@reflect func f() -> void:
+	print(hold(4).call(), " ", hold("a").call())
+
+
+#> 3.4.2a 5.3.1b: an async lambda can wait in a default
+#> call f()
+#>   started
+#> call go_on(4)
+#>   4 8
+signal go(n: int)
+
+@reflect func f() -> void:
+	var g := async func(x: int = await go, y: int = x * 2) -> void: print(x, " ", y)
+	g.call().detach()
+	print("started")
+
+@reflect func go_on(n: int) -> void:
+	go.emit(n)
+
+
+#> 5.3.1b: a default of an async lambda fails in the task, and the caller goes on
+#> call f(0)
+#>   ! IntDivByZero at `1 / zero`
+#>   after
+@reflect func f(zero: int) -> void:
+	var g := async func(x: int = 1 / zero) -> int: return x
+	var t := g.call()
+	t.detach()
+	print("after")
+
+
+#> 3.2.2c 3.5.4.3: where the place leaves the type open, what is given decides, and then the default
+#> call f()
+#>   1
+#>   2.0
+func none[T](g: func(T) -> int) -> int:
+	return 1
+
+func back[T](g: func(T) -> int, v: T) -> T:
+	return v
+
+@reflect func f() -> void:
+	print(none(func(x = 1): return x))
+	print(back(func(x = 1): return 0, 2.0))
+
+
+#> 3.2.2e 3.4.4c1: `?` in a default leaves the lambda, and is a source of its result
+#> call f()
+#>   Some(2) Some(6)
+#>   Some(1)
+#>   None Some(6)
+#>   None
+func tries(o: int?) -> void:
+	var g := func(x: int = o?): return x + 1
+	print(g.call(), " ", g.call(5))
+	var h := func(x = o?): return x
+	print(h.call())
+
+@reflect func f() -> void:
+	tries(1)
+	tries(None)
+
+
+#> 3.4.4c2 3.7.1.5a 4.3.1.2d: a default that always leaves says nothing of the calls that give the argument
+#> call f()
+#>   drop b
+#>   None
+#>   Some(7)
+#>   drop c
+const NONE: int? = None
+
+@reflect func f() -> void:
+	var next := func(a: Item = Item.new("b"), n: int = NONE?, m: int = 3): return n + m
+	print(next.call())
+	print(next.call(Item.new("c"), 4))

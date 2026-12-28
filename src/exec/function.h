@@ -27,6 +27,7 @@ struct FunctionSite {
 	const std::string *host = nullptr; // "Class.m" of the engine, one method for all entries. Its receiver has the binding 0.
 	const TypeRecord *optional = nullptr; // Its signature, if a call can leave arguments out.
 	bool binds = false; // A bind closure calls its first capture and has the same receiver (§5.3.5).
+	bool self = false; // A named closure receives itself before its captures (§2.3.2, §4.2.3).
 	void (*retain)(void *p_context, std::vector<std::shared_ptr<const void>> &r_held) = nullptr;
 	void *retain_context = nullptr;
 };

@@ -504,9 +504,11 @@ structure Local where
 /-- The declarations inside a checked lambda. Their numbers are local to its body:
 another lambda can put a different parameter at the same number. -/
 structure LambdaScope where
-  body   : Syntax.Block
-  first  : LocalId
-  locals : Array Local
+  body     : Syntax.Block
+  defaults : List (Option Syntax.Expr) := []
+  self     : Option LocalId := none
+  first    : LocalId
+  locals   : Array Local
 
 /-- Build the saved arguments once. Their conversions depend on how many
 arguments the eventual call supplies (§3.3 point 4). -/

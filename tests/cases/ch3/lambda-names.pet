@@ -1,0 +1,220 @@
+#> each case is a program
+
+
+#> 2.3.2 4.3.1.2b: its own name does not keep a lambda
+#> call f()
+#>   a
+#>   end
+#>   drop a
+#>   drop b
+@reflect func f() -> void:
+	var item := Item.new("a")
+	var g := func down(n: int) -> String: return item.name if n == 0 else down.call(n - 1)
+	item = Item.new("b")
+	print(g.call(2))
+	print("end")
+
+
+#> 2.3.2 3.3.5a: a name and a default together
+#> call f()
+#>   3 2 1 0
+@reflect func f() -> void:
+	var start := 3
+	var g := func down(n: int = start) -> String: return "0" if n == 0 else str(n) + " " + down.call(n - 1)
+	print(g.call())
+
+
+#> 2.3.2 5.3.1: an async lambda by itself
+#> call f()
+#>   0
+async func run() -> void:
+	var g := async func down(n: int) -> int: return 0 if n == 0 else await down.call(n - 1)
+	print(await g.call(3))
+
+@reflect func f() -> void:
+	run().detach()
+
+
+#> 2.3.2: a lambda that no variable has
+#> call f()
+#>   120
+#>   [0, 1, 1, 2, 3, 5]
+@reflect func f() -> void:
+	print((func fact(n: int) -> int: return 1 if n < 2 else n * fact.call(n - 1)).call(5))
+	print([0, 1, 2, 3, 4, 5].map(func fib(n: int) -> int: return n if n < 2 else fib.call(n - 1) + fib.call(n - 2)))
+
+
+#> 2.3.1 2.3.2: within, the name is the lambda, whatever a variable of that name has outside
+#> call f()
+#>   3 100
+#>   9
+@reflect func f() -> void:
+	var down := func down(n: int) -> int: return 0 if n == 0 else 1 + down.call(n - 1)
+	var first := down
+	down = func(n: int) -> int: return 100
+	print(first.call(3), " ", down.call(3))
+	var me := 7
+	var g := func me(n: int) -> int: return 0 if n == 0 else 1 + me.call(n - 1)
+	print(g.call(2) + me)
+
+
+#> 2.3.2 3.2.1h2 3.2.2c: the place gives types to the name too, which still takes all that the lambda takes
+#> call f()
+#>   3 2 1 0
+#>   120
+@reflect func f() -> void:
+	var g: func() -> String = func down(n: int = 3): return "0" if n == 0 else str(n) + " " + down.call(n - 1)
+	var h: func(int) -> int = func fact(n): return 1 if n < 2 else n * fact.call(n - 1)
+	print(g.call())
+	print(h.call(5))
+
+
+#> 3.2.2e: a result that does not hang on the call by the name needs no type written
+#> call f()
+#>   2
+#>   1
+#>   0
+@reflect func f() -> void:
+	var g := func down(n: int):
+		print(n)
+		if n > 0:
+			down.call(n - 1)
+	g.call(2)
+
+
+#> 2.3.2 3.3.5b: a lambda within takes the one around it by its name, and keeps it
+#> call f()
+#>   3
+#>   a
+#>   end
+#>   drop a
+@reflect func f() -> void:
+	var g := func count(n: int) -> int:
+		var next := func(): return count.call(n - 1)
+		return 0 if n == 0 else 1 + next.call()
+	print(g.call(3))
+	var t := made()
+	print(t.call())
+	print("end")
+
+func made() -> func() -> String:
+	var item := Item.new("a")
+	var g := func tell(n: int) -> func() -> String:
+		return func(): return item.name if n == 0 else tell.call(n - 1).call()
+	return g.call(2)
+
+
+#> 2.3.2 4.2.3.4: the name is the very function that runs, no new one
+#> call f()
+#>   true false
+@reflect func f() -> void:
+	var g := func me(other: Callable) -> bool: return other == me
+	print(g.call(g), " ", g.call(func(): pass))
+
+
+#> 3.4.1b 4.2.3.5 5.3.5.2c: a lambda can take itself off a signal, and has all it took until it ends
+#> call f()
+#>   a 1
+#>   drop a
+#>   after
+#>   end
+signal hit(n: int)
+
+@reflect func f() -> void:
+	watch()
+	hit.emit(1)
+	print("after")
+	hit.emit(2)
+	print("end")
+
+func watch() -> void:
+	var item := Item.new("a")
+	hit.connect(func once(n: int) -> void:
+		hit.disconnect(once)
+		print(item.name, " ", n))
+
+
+#> 2.3.2 4.3.1.1b: a lambda that is replaced while it runs can still call itself
+#> call f()
+#>   a 1
+#>   a 0
+#>   drop a
+#>   end
+var kept: func(int) -> void = func(n: int): pass
+
+@reflect func f() -> void:
+	fill()
+	kept.call(1)
+	print("end")
+
+func fill() -> void:
+	var item := Item.new("a")
+	kept = func again(n: int) -> void:
+		kept = func(m: int): pass
+		print(item.name, " ", n)
+		if n > 0:
+			again.call(n - 1)
+
+
+#> 4.1.3.2a 4.1.3.2b1 4.1.3.2b3: a call by the name is one of the 1024, with its defaults
+#> call f(1022)
+#>   1022
+#> call f(1023)
+#>   ! CallDepth at `down.call(n - by)`
+#> call f(1022)
+#>   1022
+@reflect func f(deep: int) -> void:
+	var g := func down(n: int, by: int = 1) -> int: return 0 if n == 0 else by + down.call(n - by)
+	print(g.call(deep))
+
+
+#> 2.3.2 4.3.1.2e 5.3.1b: an async lambda that nobody else has calls itself after it has waited
+#> call f()
+#>   away
+#> call go_on()
+#>   a 1
+#> call go_on()
+#>   a 0
+#>   drop a
+signal go()
+
+@reflect func f() -> void:
+	made().call(1).detach()
+	print("away")
+
+@reflect func go_on() -> void:
+	go.emit()
+
+func made() -> async func(int) -> void:
+	var item := Item.new("a")
+	return async func down(n: int) -> void:
+		await go
+		print(item.name, " ", n)
+		if n > 0:
+			await down.call(n - 1)
+
+
+#> 2.3.2 3.2.2c: a name and a type from the default, in a lambda whose own result is not written
+#> call f()
+#>   0
+#>   [3, 3]
+@reflect func f() -> void:
+	var outer := func():
+		var g := func down(n := 3) -> int: return 0 if n == 0 else down.call(n - 1)
+		return g.call()
+	print(outer.call())
+	print([1, 2].map(func(x):
+		var g := func up(n := x) -> int: return n if n > 2 else up.call(n + 1)
+		return g.call()))
+
+
+#> 2.3.2 3.3.5a: the name is known in the body, and in a default it is what it is outside
+#> call f()
+#>   5
+#>   2
+@reflect func f() -> void:
+	var me := 5
+	var g := func me(x: int = me) -> int: return 0 if x == 0 else 1 + me.call(x - 1)
+	print(g.call())
+	var h := func me(me: int) -> int: return me
+	print(h.call(2))

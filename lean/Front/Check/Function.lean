@@ -40,6 +40,9 @@ structure Input where
 def inputLocal (x : NameId) (node : UInt32) (t : Known View) : Local :=
   { decl := { name := x, kind := .param, node, block := node }, type := t, constant := .error (.syntax node), alias := .ok none }
 
+def selfLocal (x : NameId) (node block : UInt32) (t : Known View) : Local :=
+  { decl := { name := x, kind := .self, node, block }, type := t, constant := .error (.syntax node), alias := .ok none }
+
 /-- Parameters are assigned locals at the start of the body. -/
 def Step.inputs (xs : List Input) : Step where
   run v s := xs.foldl (init := s) fun s x =>
@@ -48,6 +51,11 @@ def Step.inputs (xs : List Input) : Step where
     | none => s.say ds
     | some n => (s.declare (inputLocal n x.node t)
         { empty := .ok false, held := .ok {} }).say ds
+
+def Step.selfInput (x : NameId) (node block : UInt32) (type : Judge St View) : Step where
+  run v s :=
+    let (t, ds) := type.run v s
+    (s.declare (selfLocal x node block t) { empty := .ok false, held := .ok {} }).say ds
 
 /-! ## The state inside -/
 
@@ -81,12 +89,15 @@ def St.back (s : St) (locals : Array Local) (names : Std.HashMap NameId (List Lo
 
 /-- The first pass infers a lambda's result without reporting errors twice.
 Both passes keep the information on the inner nodes. -/
-def Step.inLambda (n : UInt32) (body : Syntax.Block) (m : Step) (inferResult : Bool := false) : Step where
+def Step.inLambda (n : UInt32) (body : Syntax.Block) (defaults : List (Option Syntax.Expr))
+    (m : Step) (inferResult : Bool := false) : Step where
   run v s :=
     let inside := (m.run v s.inside).without ⟨Walk.root body, .out⟩
     let t := inside.back s.locals s.names s.flow
     if inferResult then { t with reports := s.reports }
-    else t.put n { t.slot n with nested := some (.lambda ⟨body, s.locals.size, inside.locals⟩) }
+    else
+      let self := ((inside.locals.toList.drop s.locals.size).findIdx? (·.decl.kind == .self)).map (s.locals.size + ·)
+      t.put n { t.slot n with nested := some (.lambda ⟨body, defaults, self, s.locals.size, inside.locals⟩) }
 
 /-- `m` looks at something before its turn. Only what it leaves at the nodes stays. -/
 def Step.glance (m : Step) : Step where
@@ -128,27 +139,48 @@ def Cx.ofLambda (c : Cx) (b : Syntax.Block) (async : Bool := false) : Cx :=
 
 /-- A lambda, whose body `b` is checked by `body` in a context that comes from `c.ofLambda b`. -/
 def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.Ident) (ps : Syntax.Params) (ret : Option Syntax.TypeExpr)
-    (b : Syntax.Block) (body : Cx → Step) : Step :=
+    (b : Syntax.Block) (defaultSteps : List (Option (Cx → Step))) (body : Cx → Step) : Step :=
   let n := l.id
   let later (part : String) : Judge St View := Check.unwritten part (c.at_ n)
   let params := match ps with | .present _ ps => ps | .missing _ => []
-  let odd := params.any fun | .mk _ rest _ _ _ elided default => rest || elided || default.isSome
-  if odd || name.any (fun x => (Syntax.Mention.params ps (Syntax.Mention.block b [])).contains x.name) then c.unwritten "functions" n
+  if params.any fun | .mk _ rest .. => rest then c.unwritten "functions" n
   else if (ps matches .missing _) || (b matches .missing _) then c.hole n
   else
     let fn := Walk.root b
     let inner := c.ofLambda b async
-    -- The types first, since a type that is written means what it does outside.
+    let defaults := params.map fun | .mk _ _ _ _ _ _ d => d
+    let least := (params.takeWhile fun | .mk _ _ _ _ _ _ d => d.isNone).length
+    let hang (j : Judge St View) : Judge St View :=
+      if name.isNone then j
+      else { run := fun v s => match j.run v s with
+          | (.error (.here p), ds) =>
+            if p == c.at_ n && !ds.any (·.isError) && !s.reports.any (fun d => d.isError && d.at_ == .code p) then
+              ((Judge.refuse .untyped (c.at_ n) : Judge St View).run v s)
+            else (.error (.here p), ds)
+          | r => r }
+    let fromPlace (s : St) (i : Nat) : Option View :=
+      ((s.slot n).goal.toOption.bind (·.bind Infer.function?)).bind fun (ts, rest, _) => ts[i]? <|> rest
     let sign (p : Syntax.Param × Nat) : Step := match p with
-      | (.mk k _ x t _ _ _, i) => .want k.id <| some <$> match t with
-        | some t => c.written t
-        | none => do
-          let unsaid := .refuse (.needsType ((x.map (·.name)).getD 0)) ⟨c.site.piece, .name k.id⟩
-          let some (ts, rest, _) ← wanted n | unsaid
-          let some t := ts[i]? <|> rest | unsaid
-          if ← Infer.circular t then later "functions"
-          else (← Infer.known c.where_ t).elim unsaid pure
-    let returns := Syntax.exitsBlock b
+      | (.mk k _ x t _ _ default, i) => match t with
+        | some t => .want k.id (some <$> c.written t)
+        | none =>
+          let unsaid : Judge St (Option View) :=
+            .refuse (.needsType ((x.map (·.name)).getD 0)) ⟨c.site.piece, .name k.id⟩
+          Step.on (fun s => fromPlace s i) fun
+            | none => if default.isSome then .stay else .want k.id unsaid
+            | some w =>
+              if default.isSome then
+                Step.put (do if ← Infer.circular w then some <$> later "functions" else Infer.known c.where_ w) fun r s =>
+                  match r with
+                  | .ok none => s
+                  | _ => s.put k.id { s.slot k.id with goal := r }
+              else
+                .want k.id do
+                  if ← Infer.circular w then some <$> later "functions"
+                  else match ← Infer.known c.where_ w with
+                    | some u => return some u
+                    | none => unsaid
+    let returns := defaults.flatMap (·.elim [] Syntax.Expr.exits) ++ Syntax.exitsBlock b
     -- None if the `return`s decide.
     let said : Judge St (Option View) := match ret with
       | some t => some <$> c.written t true
@@ -157,21 +189,47 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
         | some (_, _, r) => if Infer.settled r.ty then return some r
         | none => pure ()
         return if returns.isEmpty then some .void else none
-    -- Its `return`s could decide, which the syntax tells. Then they are looked at, once.
-    let looked := ret.isNone && !returns.isEmpty
-    let glanced : Cx := { inner with inside := { inner.inside with gives := none } }
-    let checked : Cx := { inner with inside := { inner.inside with seen := looked } }
     let type : Judge St View := do
       let ts ← params.mapM fun | .mk k .. => signed k.id
-      return .mkFunc async ts [] none (← signed fn)
-    let declared (p : Syntax.Param) : Step := match p with
-      | .mk k _ x _ _ _ _ =>
-        (match x with | some x => inner.fresh k.id x.name | none => .stay) ≫ .inputs [{ name := x.map (·.name), node := fn, type := signed k.id }]
+      return .mkFunc async (ts.take least) (ts.drop least) none (← signed fn)
+    let shadowed := name.any fun x => params.any fun | .mk _ _ y .. => y.any (·.name == x.name)
+    let own (t : Judge St View) : Step := match name, shadowed with
+      | some x, false => .selfInput x.name n n t
+      | _, _ => .stay
+    let paramStep (passCx : Cx) : (Syntax.Param × Option (Cx → Step)) × Nat → Step
+      | ((.mk k _ x t _ _ default, step), i) =>
+        let checkDefault : Step := match default, step with
+          | some e, some m =>
+            { run := fun v s =>
+                let given := t.isSome || match fromPlace s i with
+                  | none => false
+                  | some w => ((do if ← Infer.circular w then return true else return (← Infer.known c.where_ w).isSome).run v s).1 matches .ok true
+                let t := (if given then passCx.valueFor e.id (some <$> signed k.id) (m passCx)
+                  else passCx.valueFor e.id (pure none) (m passCx) ≫ .want k.id (some <$> look (.type e.id))).run v s
+                -- A call that gives the argument does not come through here.
+                { t with flow := s.flow } }
+          | _, _ => .stay
+        checkDefault
+          ≫ (match x with | some x => passCx.fresh k.id x.name | none => .stay)
+          ≫ .inputs [{ name := x.map (·.name), node := fn, type := signed k.id }]
+    let paramWork := (params.zip defaultSteps).zipIdx
+    let inferParam := params.any fun | .mk _ _ _ t _ _ d => t.isNone && d.isSome
+    let glanced : Cx := { inner with inside := { inner.inside with gives := none } }
     .each (params.zipIdx.map sign)
-      ≫ (if !looked || c.inside.seen then .stay else .inLambda n b (.each (params.map declared) ≫ body glanced) true)
-      ≫ .want fn (do match ← said with | some t => return some t | none => some <$> returned c n returns)
-      ≫ (if c.inside.gives.isNone then .stay else
-          .inLambda n b (.each (params.map declared) ≫ body checked ≫ inner.ends (c.at_ n)))
+      ≫ Step.on (fun s => !(ret.isSome || returns.isEmpty ||
+          ((s.slot n).goal.toOption.bind (·.bind Infer.function?)).any fun (_, _, r) => Infer.settled r.ty)) fun needsReturn =>
+        let glanceBody := needsReturn && !c.inside.seen
+        let glanceParams := !glanceBody && inferParam && c.inside.gives.isNone
+        let checkedParams : Cx := { inner with inside := { inner.inside with seen := c.inside.seen || glanceBody || glanceParams } }
+        let checkedBody : Cx := { inner with inside := { inner.inside with seen := c.inside.seen || glanceBody } }
+        (if glanceBody then
+            .inLambda n b defaults (.each (paramWork.map (paramStep glanced)) ≫ own (.stop (.here (c.at_ n))) ≫ body glanced) true
+          else if glanceParams then
+            .inLambda n b defaults (.each (paramWork.map (paramStep glanced))) true
+          else .stay)
+        ≫ .want fn (do match ← said with | some t => return some t | none => some <$> hang (returned c n returns))
+        ≫ (if c.inside.gives.isNone then .stay else
+            .inLambda n b defaults (.each (paramWork.map (paramStep checkedParams)) ≫ own type ≫ body checkedBody ≫ inner.ends (c.at_ n)))
       ≫ .maybe n (do return some (← type, {}))
 
 end Check

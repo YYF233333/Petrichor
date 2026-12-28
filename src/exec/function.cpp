@@ -149,6 +149,9 @@ Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args, cons
 	const EntryInfo &entry = f.target.info();
 	const uint32_t context = entry.param_widths.front();
 	std::vector<Slot> args(p_args, p_args + context);
+	if (f.site->self) {
+		args.push_back(p_function);
+	}
 	args.insert(args.end(), f.bound.begin(), f.bound.end());
 	const Slot *given = p_args + context;
 	if (const TypeRecord *own = f.site->optional; own && p_as && p_as != own) {
@@ -157,7 +160,8 @@ Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args, cons
 		regroup(*p_as, *own, given, args.data() + at);
 		return run_sync(p_thread, *image, f.target.entry, args.data());
 	}
-	for (size_t i = 1 + f.site->bound.size(); i < entry.param_widths.size(); i++) {
+	const size_t start = 1 + size_t(f.site->self) + f.site->bound.size();
+	for (size_t i = start; i < entry.param_widths.size(); i++) {
 		args.insert(args.end(), given, given + entry.param_widths[i]);
 		given += entry.param_widths[i];
 	}

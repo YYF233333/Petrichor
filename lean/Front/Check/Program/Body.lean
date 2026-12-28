@@ -426,11 +426,24 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
   let (main, vars) ← (code c b.owner e at_ b.role t).run (← locals)
   let closures ← (heads.zip lambdas).mapM fun ((n, h), (_, scope)) => do
     let inside := { c with toCx := c.ofLambda scope.body (h.type matches .func true ..) }
-    let make : Judge St ((List Stm × List Found) × Array Var) := do (block inside scope.body).run (← locals)
-    let ((ss, _), vs) ← (⟨fun v s => make.run v { s with locals := scope.locals }⟩ : Judge St _)
-    let .func _ _ _ _ result := h.type | lost c n
-    unless Code.holds (.block result.ty ss) do lost c n
-    return ({ head := h, vars := vs.toList, bodies := [ss] } : Closure)
+    let make : Judge St ((List (List Stm) × List Stm) × Array Var) := do
+      let go : Making (List (List Stm) × List Stm) := do
+        let mut defaults := []
+        for (x, d) in h.params.zip scope.defaults do
+          if let some e := d then
+            let (run, v, _) ← worked inside e
+            let init := if run.isEmpty then [.bind x v] else [.bind x (bool false), .block (run ++ [.set x v])]
+            defaults := defaults ++ [init]
+        let (ss, _) ← block inside scope.body
+        return (defaults, ss)
+      go.run (← locals)
+    let ((defaults, ss), vs) ← (⟨fun v s => make.run v { s with locals := scope.locals }⟩ : Judge St _)
+    let .func _ _ opt _ result := h.type | lost c n
+    unless defaults.length == opt.length do lost c n
+    let bodies := if opt.isEmpty then [ss]
+      else (List.range (opt.length + 1)).map fun j => (defaults.drop j).flatten ++ ss
+    unless bodies.all fun body => Code.holds (.block result.ty body) do lost c n
+    return ({ head := h, vars := vs.toList, bodies } : Closure)
   return (main, vars, closures ++ bound.map (·.2))
 
 /-- The check has found no error in the body, and yet there is no code, for the reason `r`. What `ds` says then is

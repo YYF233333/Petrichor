@@ -51,7 +51,15 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
     Judge St (List (UInt32 × ClosureHead)) := do
   lambdas.zipIdx.mapM fun ((n, scope), i) => do
     let mut captures := []
-    for node in (Stmt.rawPart scope.body).nodes do
+    let mut usesSelf := false
+    let defaultNodes := scope.defaults.flatMap fun
+      | some e => e.raw.nodes
+      | none => []
+    for node in defaultNodes ++ (Stmt.rawPart scope.body).nodes do
+      if let some selfId := scope.self then
+        if node.kind == .name then
+          if let some (.local x) ← Judge.look (fun s : St => .ok (s.slot node.loc.id).thing.toOption) then
+            if x == selfId then usesSelf := true
       if let some cap ← free c scope node then
         if cap.x.isNone && (c.view matches .struct_ ..) then
           Judge.refuse (.internal "a lambda that uses the \"self\" of a struct") (c.at_ node.loc.id)
@@ -60,7 +68,8 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
     let type ← look (.read n)
     let decl := c.site.decl
     let typeArgs : List Ty := (← paramsAt decl).map .param
-    return (n, { cls, decl, typeArgs, name := .lambda name i, captures, params := List.range' scope.first args.length, type })
+    let self := if usesSelf then scope.self else none
+    return (n, { cls, decl, typeArgs, name := .lambda name i, captures, params := List.range' scope.first args.length, type, self })
 
 inductive Forward where
   | bind (plan : BoundCall)

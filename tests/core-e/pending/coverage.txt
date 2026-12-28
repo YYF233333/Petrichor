@@ -120,7 +120,7 @@
 3.3.3 | x.unwrap, arr.append as a value | func.new of an adapter entry, the receiver captured | func.new.script.C.func.f | form | closure.e
 3.3.3 | C.m, C.new as a value | func.static of the entry | func.static.script.C.func.f | form | bind.e
 3.3.4 | f.bind(b) | func.new of an adapter entry with f and b captured | func.new.script.C.func.f, value | form | bind.e
-3.3.5 | lambda | func.new of its entry with copies captured | func.new.script.C.func.f, value.copy | form | closure.e
+3.3.5 | lambda | func.new or func.self of its entry with copies captured | func.new.script.C.func.f, func.self.script.C.func.f, value.copy | form | closure.e
 3.4.1 | connect, disconnect, is_connected, emit | ask | signal.connect, signal.disconnect, signal.connected, signal.emit | row | -
 3.4.1 | connect of an async method | ask; the function knows its receiver | signal.connect_async | row | -
 3.4.2 | calling an async function | ask; the started task is the result | task.start.script.C.func.f | runs | body-counter.e

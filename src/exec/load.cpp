@@ -1529,6 +1529,7 @@ public:
 		}
 		FunctionSite site{ &image, {}, nullptr, kind, {} };
 		site.binds = name.rfind("func.bind.", 0) == 0;
+		site.self = name.rfind("func.self.", 0) == 0;
 		if (const std::string native = "func.method.engine."; name.rfind(native, 0) == 0) {
 			site.host = &*slot_names.insert(name.substr(native.size(), name.size() - native.size() - enters.size() - 1)).first;
 		}
@@ -1552,6 +1553,16 @@ public:
 		const TypeRecord &signature = image.record(r.replies[0].payload[0]);
 		site.optional = together(signature) ? &signature : nullptr;
 		std::vector<uint32_t> widths{ image.width(contract->inputs[0]) };
+		if (site.self) {
+			if (contract->inputs.size() < 2) {
+				return fail(LoadError::MALFORMED, line + ": " + enters + " takes other values");
+			}
+			const TyNode *self_arg = node(contract->inputs[1]);
+			if (!self_arg || self_arg->kind() != TyNode::BORROW || self_arg->as<TyNode::Borrow>().a != r.replies[0].payload[0]) {
+				return fail(LoadError::MALFORMED, line + ": " + enters + " takes other values");
+			}
+			widths.push_back(image.width(contract->inputs[1]));
+		}
 		std::vector<const TypeRecord *> &bound = site.bound;
 		for (TyId t : r.params) {
 			widths.push_back(image.width(t));

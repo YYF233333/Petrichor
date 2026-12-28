@@ -1,0 +1,153 @@
+#> each case is a program
+
+
+#> 3.2.2c: what the place wants comes before the default
+func wanted() -> void:
+	var g: func(int) -> int = func(x = 1.5): return x  #! mismatch at `1.5`
+	print(g.call(1))
+
+
+#> 3.2.2c: an empty default says no type, as in a method
+func empty() -> void:
+	var g := func(x = []): return 1  #! untyped at `[]`
+	print(g.call())
+
+
+#> 3.2.2e: a result that hangs on itself
+func itself() -> void:
+	var g := func fact(n: int): return 1 if n < 2 else n * fact.call(n - 1)  #! untyped at `func fact(n: int): return 1 if n < 2 else n * fact.call(n - 1)`
+	print(g.call(3))
+
+
+#> 3.1.1 3.2.2c: a default has to fit the type that is written
+func unfit() -> void:
+	var g := func(x: int = "a"): return x  #! mismatch at `"a"`
+	var h := func(x: int, y: String = x): return y  #! mismatch at `String = x`
+	print(g.call(), h.call(1))
+
+
+#> 2.3.2: a default sees neither its own parameter nor one behind it
+func unseen() -> void:
+	var g := func(x: int = x): return x  #! undeclared at `int = x`
+	var h := func(a: int = b, b: int = 1): return a + b  #! undeclared at `int = b`
+	print(g.call(), h.call())
+
+
+#> 2.3.2: the name is known in the lambda alone
+func outside() -> void:
+	var g := func fact(n: int) -> int: return 1 if n < 2 else n * fact.call(n - 1)
+	print(g.call(3), fact.call(3))  #! undeclared at `fact`
+
+
+#> 2.3.2 3.3.1a: a call by the name is checked like any other
+func by_name() -> void:
+	var g := func down(n: int, by: int = 1) -> int:
+		down.call("a")  #! mismatch at `"a"`
+		down.call()  #! arg_count at `()`
+		down.call(1, 2, 3)  #! arg_count at `(1, 2, 3)`
+		var text: String = down.call(1)  #! mismatch at `down.call(1)`
+		return down.call(n, by)
+	print(g.call(1))
+
+
+#> 3.3.5b: what a default names has to have a value where the lambda is made
+class A:
+	pass
+
+func not_yet() -> void:
+	var a: A
+	var g := func(x: A = a): return x  #! unassigned at `A = a`
+	print(g.call())
+
+
+#> 3.3.5c: what a default has taken cannot be assigned, its parameter can
+func only_read() -> void:
+	var n := 1
+	var g := func(x: int = n): n = x  #! not_writable at `n = x`
+	var h := func(x: int = n): x = 2
+	g.call()
+	h.call()
+
+
+#> 3.4.2a: a default belongs to its lambda, which does not wait in an async function either
+signal go(n: int)
+
+async func waits() -> void:
+	var g := func(x: int = await go): return x  #! await_place at `await go`
+	print(g.call())
+
+
+#> 2.6.2.3c 3.4.1b: a parameter that the place leaves out needs a default
+signal hit(n: int)
+
+func left_out() -> void:
+	var g: func(int = ...) -> int = func(x: int): return x  #! mismatch at `func(x: int): return x`
+	var h: func(int = ...) -> int = func(x: int = 1): return x
+	hit.connect(func(n: int, more: int): print(more))  #! mismatch at `func(n: int, more: int): print(more)`
+	hit.connect(func(n: int, more: int = 1): print(more))
+	print(g.call(), h.call())
+
+
+#> 3.7.2.3 3.2.2c: in a loop a default has the type that holds in every round
+class A:
+	pass
+
+func takes(a: A) -> void:
+	pass
+
+func goes(start: A?, n: int) -> void:
+	var a := start
+	if a == None:
+		return
+	for i in n:
+		var g := func(x = a): return x
+		takes(g.call())  #! mismatch at `g.call()`
+		a = None
+
+func stays(start: A?, n: int) -> void:
+	var a := start
+	if a == None:
+		return
+	for i in n:
+		var g := func(x = a): return x
+		takes(g.call())
+
+
+#> 3.7.2.1b 2.6.2.1a: a `Callable` keeps its signature in a loop where only the default is another one
+func takes_int(n: int) -> void:
+	pass
+
+func other_default(n: int) -> void:
+	var f: Callable = func(x: int = 1) -> int: return x
+	for i in n:
+		takes_int(f.call())
+		f = func(x = i) -> int: return x
+	takes_int(f.call())
+
+func no_default(n: int) -> void:
+	var f: Callable = func(x: int = 1) -> int: return x
+	for i in n:
+		takes_int(f.call())  #! mismatch at `f.call()`
+		f = func(x: int) -> int: return x
+
+
+#> 2.3.2: a default does not know the name of its lambda
+func in_default() -> void:
+	var g := func me(x: int = me.call(1)) -> int: return x  #! undeclared at `me.call(1)`
+	print(g.call())
+
+
+#> 2.3.2 3.2.2c: within a lambda whose own result is not written, a call by the name is checked all the same
+func nested() -> void:
+	var outer := func():
+		var g := func down(n := 3) -> int:
+			down.call("a")  #! mismatch at `"a"`
+			return n
+		return g.call()
+	print(outer.call())
+
+
+#> 3.7.1.2a 3.3.5: what a default has tested is not known behind it, where a call may have given the argument
+func f(o: int?) -> void:
+	var g := func(x: int = 1 if o == None else o): return o + x  #! no_operator at `o + x`
+	print(g.call())

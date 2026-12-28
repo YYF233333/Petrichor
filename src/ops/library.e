@@ -142,6 +142,7 @@ request dict.raw.insert(Dictionary, Variant, Variant) take [1, 2] borrow [0] yie
 request dict.raw.has(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
 request dict.raw.erase(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
 request func.new.script.C.func.f(T) take [0] enters script.C.func.f { made(func(int) -> int) }
+request func.self.script.C.func.f(T) take [0] enters script.C.func.f { made(func(int) -> int) }
 request func.bind.script.C.func.f(func(int, int) -> int, int) take [0] enters script.C.func.f { made(func(int) -> int) }
 request func.static.script.C.func.f() enters script.C.func.f { made(func(int) -> int) }
 request func.method.script.C.self.m(script.C) borrow [0] enters script.C.self.m pre @rt.binding_live.script.C(#0) else BindingTerminated { made(func(int) -> int) }

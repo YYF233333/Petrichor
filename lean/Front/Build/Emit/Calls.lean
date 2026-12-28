@@ -107,15 +107,19 @@ private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
 def Callee.contract : Callee → M CoreK.Contract
   | c@(.closure h) | c@(.closureTask h) => do
     let .func async req opt none ret := h.type.ty | stop "the closure needs a fixed signature"
-    unless opt.isEmpty || h.name matches .bind .. do stop "a lambda with optional parameters is not supported yet"
     let task := c matches .closureTask _
+    let selfTy ← if h.self.isSome then do
+      let t ← coreType h.type.ty
+      let a ← if !task then type (.borrow t) else pure t
+      pure [a]
+    else pure []
     let kept ← h.captures.mapM fun cap => do
       let t ← coreType cap.type
       if h.host.isSome then unheld t
       else if !task && (← get).sigma.owns t then type (.borrow t) else pure t
     let layer := task || (!async && h.name matches .lambda ..)
     let outputs ← coreResult (callResult (async && !task) ret)
-    let k ← entryOf h.cls h.name false (.call layer) (kept ++ (← inputsOf ⟨async, req, opt, none, ret⟩)) outputs
+    let k ← entryOf h.cls h.name false (.call layer) (selfTy ++ kept ++ (← inputsOf ⟨async, req, opt, none, ret⟩)) outputs
     let some (code, role) := h.name.nested? | stop "a closure has the name of something else"
     let k := { k with name := (← symbolOf h.cls (.code code)) ++ (← markAt h.decl h.typeArgs) ++ "." ++ ".".intercalate role }
     unless task do return k

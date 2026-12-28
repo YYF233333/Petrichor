@@ -140,7 +140,7 @@ def inward (m : UInt32) (p t : Ty) : List Tell :=
     -- A bare container is one of Variants, and each item is tested when it runs (§3.5.2).
     | .array p, .builtin .bareArray => same n p .variant
     | .dict a b, .builtin .bareDict => same n a .variant ++ same n b .variant
-    | .func _ ps _ _ r, .func _ qs _ _ t => bounds ps qs ++ inward m r t
+    | .func _ ps po _ r, .func _ qs qo _ t => bounds (ps ++ po) (qs ++ qo) ++ inward m r t
     | p, t => same n p t ++ upTo t p
 where
   bounds : List Ty → List Ty → List Tell

@@ -413,6 +413,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.3 | func(...).bind(...) -> func(...) | ask func.bind.script.C.func.f of an entry that takes #0 and the arguments | -
 3.3 | obj.m as a value -> func(...) | ask func.method.script.C.self.m(#0), func.method.engine.Class.m.script.C.func.f(#0) for one of the engine, of an entry that takes #0 and asks engine.call.Class.method | BindingTerminated ObjectFreed
 3.3 | x.m as a value, x no object -> func(...) | ask func.new.script.C.func.f of an entry that takes #0 | -
+3.3 | named lambda that uses its name -> func(...) | ask func.self.script.C.func.f of an entry that takes itself and its captures | -
 3.3 | C.m, C.new as a value -> func(...) | ask func.static.script.C.func.f() | -
 3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; CallFailed for call
 3.3 | Callable.bind(...), and the other methods of Callable -> Callable | ask Callable.bindv(#0, ...) and alike, by the rule | -

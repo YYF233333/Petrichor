@@ -404,7 +404,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
   | .super l => value (.refused l.id (.refuse .superValue (c.at_ l.id)))
   | .type l _ => value (c.unwritten "names" l.id)
   | .getNode l p => value (Read.path c l.id p)
-  | .lambda l async name ps ret b => value (c.lambdaOf l async name ps ret b fun c => block c b)
+  | .lambda l async name ps ret b => value (c.lambdaOf l async name ps ret b (defaultSteps ps) fun c => block c b)
   -- A function of the language goes before what is declared (§2.3).
   | .postfix _ (.name _ Front.Word.is_instance_of) [.call k [.value e, .value t]] =>
     test fun to => c.testInstance e k.id t (expr c e)
@@ -493,6 +493,15 @@ where
 def items (c : Cx) (n : UInt32) : List Expr → Step
   | [] => .stay
   | e :: es => Literal.part n e.id Literal.item (expr c e) ≫ items c n es
+
+def defaultSteps : Params → List (Option (Cx → Step))
+  | .present _ ps => paramDefaults ps
+  | .missing _ => []
+
+def paramDefaults : List Param → List (Option (Cx → Step))
+  | [] => []
+  | .mk _ _ _ _ _ _ (some e) :: ps => some (fun c => expr c e) :: paramDefaults ps
+  | .mk _ _ _ _ _ _ none :: ps => none :: paramDefaults ps
 
 def entries (c : Cx) (n : UInt32) : List DictEntry → Step
   | [] => .stay
