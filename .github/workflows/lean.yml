@@ -10,7 +10,7 @@ name: Lean
 # the artifact format and the Lean library.
 on:
   push:
-    branches: [dev, main, rebuild-0.6]
+    branches: [dev, main, rebuild-0.6, rebuild-0.6-spec]
     paths: &lean
       - "lean/**"
       - "tests/core-k/**"

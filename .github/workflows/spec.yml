@@ -6,7 +6,7 @@ name: Spec
 # changes only Markdown, and Lean reads other files. It needs nothing but Python.
 on:
   push:
-    branches: [dev, main, rebuild-0.6]
+    branches: [dev, main, rebuild-0.6, rebuild-0.6-spec]
     paths: &spec
       - "docs/spec/**"
       - "tests/cases/**"
