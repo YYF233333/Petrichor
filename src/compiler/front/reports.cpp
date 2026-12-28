@@ -540,33 +540,4 @@ std::vector<Diagnostic> reports_of(uint32_t p_file, const Store &p_store, const 
 	return reports;
 }
 
-std::vector<Diagnostic> reports_of_saved(std::optional<uint32_t> p_file, const Store &p_store, const Places &p_places) {
-	const Result *result = p_store.saved(p_file);
-	wire::SavedSaid said;
-	if (!result || result->checked != p_store.state() || !wire::decode(result->said, said)) {
-		return {};
-	}
-	std::vector<Diagnostic> reports;
-	for (const wire::Shown &shown : said.reports) {
-		if (const auto *autoload = shown.at_.if_is<wire::Stand::Autoload>()) {
-			Diagnostic report = diagnostic_of(shown, {}, p_places);
-			report.message = autoload_text(*autoload, p_places) + " in project.godot: " + report.message;
-			reports.push_back(std::move(report));
-			continue;
-		}
-		std::optional<base::Location> location = p_places.range(shown.at_);
-		if (!location && p_file) {
-			// No mistake about a place, and no file without a text, hides an error.
-			location = base::Location{ p_places.tables().paths.at(*p_file), {}, {} };
-		}
-		if (location) {
-			reports.push_back(diagnostic_of(shown, *location, p_places));
-		}
-	}
-	if (p_file) {
-		base::sort_for_output(p_places.tables().paths, reports);
-	}
-	return reports;
-}
-
 } // namespace petrichor::compiler::front
