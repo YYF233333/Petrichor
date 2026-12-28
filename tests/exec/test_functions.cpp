@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include "exec/domain.h"
 #include "exec/function.h"
 #include "fixtures.h"
 
@@ -32,6 +33,7 @@ class FunctionHost : public Host {
 	static inline const FunctionHost *current = nullptr;
 
 public:
+	static constexpr Slot ENDED = 7;
 	FunctionRecords types;
 	std::vector<std::string> asked;
 	const Image *image = nullptr;
@@ -42,11 +44,16 @@ public:
 	TypeRecords &records() override { return types; }
 
 	ClassOf class_of() const override {
-		return [](const BindingRef &p_reference) -> const Class * {
+		return [](const BindingRef &p_reference) -> std::shared_ptr<const Class> {
 			const auto found = current->classes.find(p_reference.binding);
-			return found == current->classes.end() ? nullptr : current->image->find_class(found->second);
+			if (found == current->classes.end()) {
+				return nullptr;
+			}
+			return { current->image->hold(), current->image->find_class(found->second) };
 		};
 	}
+
+	Slot binding_ended() const override { return ENDED << 32 | NO_SITE; }
 
 	bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &, StorageFns &r_fns, std::string &) override {
 		const auto callable = [](Thread &, void *, const Slot *p_key, Slot *r_out) {
@@ -156,6 +163,34 @@ TEST_CASE("A method is one function for each receiver, which it names and does n
 		p.drop(f);
 	}
 	CHECK(released.empty());
+}
+
+// Another thread can end the binding between the check of a program and its call, which this one
+// leaves out (spec §5.3.6 第 2 点, §8.2.3).
+TEST_CASE("A call through a slot on an ended binding is an error, and lets go of what it takes") {
+	FunctionHost host;
+	LoadError error;
+	const std::shared_ptr<const Image> image = load_functions("exec/k/functions/ended.k", host, error);
+	REQUIRE_MESSAGE(bool(image), error.detail);
+	host.image = image.get();
+	const auto give = [&](Slot p_binding) {
+		released.clear();
+		const Slot args[] = { 0, 0, 90, p_binding, 70, 0, 80, 0, 5, 60, 0 };
+		const Outcome out = run_sync(this_thread(), *image, uint32_t(image->find_entry("give")), args);
+		REQUIRE(out.status == Outcome::DONE);
+		CHECK(this_thread().depth == 0);
+		return out;
+	};
+	CHECK(give(3).exit == k::ExitKind::OK);
+	CHECK(released.empty()); // The entry has taken them.
+
+	const Outcome ended = give(4);
+	REQUIRE(ended.exit == k::ExitKind::FAULT);
+	CHECK((ended.values[0] >> 32) == FunctionHost::ENDED);
+	REQUIRE(ended.at.place);
+	CHECK(ended.at.place->text == "give#func_1");
+	// The last one first, and not 80, which is only lent.
+	CHECK(released == std::vector<Slot>{ 60, 70 });
 }
 
 // The first two are no programs that may run: Lean refuses the row of slot-form.k (sigma/impl), and

@@ -35,7 +35,7 @@ struct FunctionSite {
 struct Function {
 	std::atomic<uint32_t> holds{ 1 }; // One for each value.
 	std::shared_ptr<const Image> image; // Keeps the site and all its dependencies.
-	std::shared_ptr<const Image> implementation; // An override can belong to a different group.
+	std::shared_ptr<const Group> implementation; // An override can belong to a different group.
 	const FunctionSite *site;
 	// What a call enters. It is nowhere for a method of a receiver whose binding
 	// had ended, and no call through that one gets so far (rt.callable).

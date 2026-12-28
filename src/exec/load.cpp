@@ -1364,6 +1364,9 @@ public:
 					}
 					emit({ OP_CALLD, slot_of(name), 0, 0, 0, site, given });
 					code.insert(code.end(), ops.begin(), ops.end());
+					for (TyId t : contract->inputs) {
+						code.push_back(node(t)->kind() == TyNode::BORROW ? NO_TYPE : t);
+					}
 				} else if (const int32_t own = image.find_entry(name); own >= 0) {
 					add_unique(image.entries[p_entry].calls, EntryRef{ &image, uint32_t(own) });
 					emit({ OP_CALL, uint32_t(own), 0, 0, 0, site, given });

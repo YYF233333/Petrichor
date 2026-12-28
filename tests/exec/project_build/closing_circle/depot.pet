@@ -1,0 +1,5 @@
+class_name Depot
+extends Node
+
+pub static func registry() -> Registry:
+	return preload("registry.tres")

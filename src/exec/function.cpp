@@ -11,10 +11,7 @@ Slot make_function(const FunctionSite &p_site, const Slot *p_bound) {
 	Function *f = new Function;
 	f->image = p_site.image->hold();
 	f->site = &p_site;
-	f->target = p_site.slot ? dispatched(*p_site.image, p_site.slot, { p_bound[0], p_bound[1] }) : p_site.target;
-	if (p_site.slot && f->target && f->target.image->group != f->image->group) {
-		f->implementation = f->target.image->hold();
-	}
+	f->target = p_site.slot ? dispatched(*p_site.image, p_site.slot, { p_bound[0], p_bound[1] }, f->implementation) : p_site.target;
 	size_t width = 0;
 	for (const TypeRecord *type : p_site.bound) {
 		width += type->width;

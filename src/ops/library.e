@@ -201,7 +201,7 @@ request node.get[script.C](Node, NodePath) borrow [0, 1] yields pre @rt.object_a
 request node.find[script.C](Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
 request node.parent[script.C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
 request node.owner[script.C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
-request resource.preloaded[script.C](String) borrow [0] { done(script.C) }
+request resource.preloaded[script.C](String) borrow [0] { done(script.C) failed(Fault) fault }
 request resource.load[script.C](String) borrow [0] yields { done(script.C?) failed(Fault) fault }
 request scene.instantiate[script.C](PackedScene[script.C], Array) borrow [0, 1] yields { made(script.C) failed(Fault) fault }
 request scene.pack[script.C](PackedScene[script.C], Node) borrow [0, 1] yields pre @rt.object_alive(#1) else ObjectFreed { done(int) }

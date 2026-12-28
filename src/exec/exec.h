@@ -94,9 +94,9 @@ struct PrimFn {
 	void *context;
 };
 
-// The class whose instance the binding of a reference is, or null once the
+// The class whose instance the binding of a reference is, held, or null once the
 // binding has ended.
-using ClassOf = const Class *(*)(const BindingRef &p_reference);
+using ClassOf = std::shared_ptr<const Class> (*)(const BindingRef &p_reference);
 
 // Binds what a program declares to what runs it, once for each row that it
 // uses. Each method reports why it cannot in `r_error`. `p_types` are the
@@ -126,6 +126,8 @@ public:
 	// By which a call through a slot finds what its receiver has in it. A host
 	// without one has no objects whose methods are overridden.
 	virtual ClassOf class_of() const;
+	// The Fault of a call whose receiver's binding ends after the check. 0: the run is STUCK.
+	virtual Slot binding_ended() const { return 0; }
 };
 
 // The low half of a Fault is the number that Thread::raise gave it. A request
@@ -257,6 +259,7 @@ public:
 	std::vector<EntryRef> externs; // What CALLX enters.
 	std::vector<const std::string *> slots; // The slots that CALLD looks into (Class::dispatch).
 	ClassOf class_of = nullptr;
+	Slot binding_ended = 0; // Host::binding_ended.
 	const Group *group = nullptr;
 	std::weak_ptr<const Group> held_by; // `group`, which owns the image.
 	// Lives as long as the image: what keeps its text literals, and what a host

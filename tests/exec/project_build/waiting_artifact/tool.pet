@@ -1,0 +1,22 @@
+class_name Sleeper
+extends Node
+
+class Note extends RefCounted:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("drop ", preload("room.tscn").resource_path)
+
+var job: Task[void]? = None
+
+@reflect func launch(watch: Node) -> void:
+	var t := work(watch)
+	t.detach()
+	job = t
+
+@reflect func stop() -> void:
+	job.unwrap().cancel()
+
+async func work(watch: Node) -> void:
+	var note := Note.new()
+	await watch.renamed
+	print("woke ", preload("room.tscn").resource_path)

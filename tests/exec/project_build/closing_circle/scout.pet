@@ -1,0 +1,11 @@
+class_name Scout
+extends RefCounted
+
+pub func enlist() -> void:
+	var registry := preload("registry.tres")
+	registry.keeper = self
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		print("bye")
+		print(preload("registry.tres").resource_path)

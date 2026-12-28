@@ -46,11 +46,6 @@ bool load_now(const String &p_path, Variant &r_value) {
 
 } // namespace
 
-struct PreloadedValue {
-	Variant held;
-	exec::Slot reference[2];
-};
-
 // What the scripts of a program preload by one row, which they share with its code while that runs.
 // So the code also gets what a script loads meanwhile, and keeps it when the script goes.
 struct PreloadBatch {
@@ -123,8 +118,11 @@ struct Preload {
 uint32_t preloaded(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
 	Preload &row = *static_cast<Preload *>(p_context);
 	const auto value = row.current(row.entries.at(library::lent<String>(p_args)));
-	library::copy_value(*row.type, value->reference, r_payload);
-	return 0;
+	if (value && library::copy_value(*row.type, value->reference, r_payload)) {
+		return 0;
+	}
+	r_payload[0] = Runtime::fault(value ? "HoldRefused" : "ObjectFreed");
+	return 1;
 }
 
 bool has_preload(const exec::Image &p_image) {
@@ -257,7 +255,7 @@ library::FaultKind library::rows::resource_load(const Type &, const String &p_pa
 
 bool bind_preload(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error) {
 	if (p_types.size() != 1 || !p_types[0]->holds || (p_types[0]->kind != exec::ValueKind::OBJECT && p_types[0]->kind != exec::ValueKind::BINDING) ||
-			p_image.request_text(p_request) != "request resource.preloaded[" + p_types[0]->text + "](String) borrow [0] { done(" + p_types[0]->text + ") }") {
+			p_image.request_text(p_request) != "request resource.preloaded[" + p_types[0]->text + "](String) borrow [0] { done(" + p_types[0]->text + ") failed(Fault) fault }") {
 		r_error = "resource.preloaded expects a resource class and a path";
 		return false;
 	}
@@ -336,7 +334,7 @@ std::vector<const exec::Image *> owners(std::vector<const exec::Image *> p_pendi
 	while (!p_pending.empty()) {
 		const exec::Image *image = p_pending.back();
 		p_pending.pop_back();
-		if (!seen.insert(image).second) {
+		if (!image || !seen.insert(image).second) {
 			continue;
 		}
 		if (has_preload(*image)) {
@@ -344,6 +342,12 @@ std::vector<const exec::Image *> owners(std::vector<const exec::Image *> p_pendi
 		}
 		for (const exec::EntryRef &entry : image->externs) {
 			p_pending.push_back(entry.image);
+		}
+		for (const auto &site : image->functions) {
+			p_pending.push_back(site->target.image);
+		}
+		for (const exec::RequestFn &ask : image->asks) {
+			p_pending.push_back(Runtime::task_body(ask).image);
 		}
 	}
 	return found;

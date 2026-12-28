@@ -1,0 +1,8 @@
+class_name Shop
+extends RefCounted
+
+pub struct Price:
+	var base: int = 0
+
+	static func icon() -> String:
+		return preload("room.tscn").resource_path

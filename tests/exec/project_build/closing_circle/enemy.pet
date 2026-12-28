@@ -1,0 +1,7 @@
+class_name Enemy
+extends RefCounted
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		print("bye")
+		print(Depot.registry().resource_path)

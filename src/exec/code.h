@@ -34,9 +34,9 @@
 //            (Image::sites), or NO_SITE
 //   CALLX    extern ok fault stop site n (src width)*n
 //            as CALL, into the program of another file (Image::externs)
-//   CALLD    slot ok fault stop site n (src width)*n
+//   CALLD    slot ok fault stop site n (src width)*n type*n
 //            as CALL, into what the class of the receiver, the second value,
-//            has in the slot (Image::slots)
+//            has in the slot (Image::slots); type: NO_TYPE of what it is lent
 //   CALLV    fn ok fault stop site n (src width)*n type
 //            as CALL, by the function in the slot fn: the Ctx comes first, and
 //            what the function has bound goes behind it; type: the signature

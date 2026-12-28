@@ -451,7 +451,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 6.6.2 | get_parent() and owner without @parent and @owner, get_owner() -> Node? | ask node.parent(#0), ask node.owner(#0) | ObjectFreed
 6.6.2 | get_parent(), $"..", get_node("..") with @parent(T), owner with @owner(T) -> T | the same at T, None raises ParentType | ObjectFreed ParentType
 6.6.2 | an autoload -> T | ask autoload.Name() | AutoloadMissing
-6.6.3 | preload(path) -> T | ask resource.preloaded(#0) | -
+6.6.3 | preload(path) -> T | ask resource.preloaded(#0) | ObjectFreed HoldRefused
 6.6.3 | load(path) -> Resource?, or R? where the path is a literal | ask resource.load(#0) | ResourceType LoadCycle
 6.6.3 | obj.duplicate(...), duplicate_deep(...) -> T | ask engine.call.Class.method(#0, ...), ask object.deliver | ObjectFreed RequiredMissing
 6.6.3 | PackedScene[T].pack(Node) -> Error | ask scene.pack(#0, #1) | ObjectFreed

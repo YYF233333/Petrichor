@@ -528,7 +528,7 @@ void PetInstance::unbind(uint64_t p_binding) {
 	by_object.erase(removed.mapped().lock()->id);
 }
 
-PetInstance::~PetInstance() {
+bool PetInstance::retire(std::unique_ptr<Slot[]> p_left) {
 	bool holds = !connections.empty() || !incoming.empty();
 	for (const exec::Class *c = script->cls; c && !holds; c = c->base) {
 		holds = std::any_of(c->members.begin(), c->members.end(), [&](const exec::Member &m) {
@@ -536,8 +536,27 @@ PetInstance::~PetInstance() {
 		});
 	}
 	if (holds) {
-		retired.push_back({ script->image, script->cls, std::move(members), std::move(connections), std::move(incoming) });
+		retired.push_back({ script->image, script->cls, std::exchange(members, std::move(p_left)), std::move(connections), std::move(incoming) });
 	}
+	return holds;
+}
+
+bool PetInstance::empty() {
+	auto left = std::make_unique<Slot[]>(script->cls->slots);
+	std::copy_n(members.get(), script->cls->slots, left.get());
+	for (const exec::Class *c = script->cls; c; c = c->base) {
+		for (const exec::Member &m : c->members) {
+			if (m.layout.content().drop) {
+				m.layout.store(left.get() + m.offset, nullptr);
+			}
+		}
+	}
+	const std::lock_guard<std::mutex> lock(signal_mutex);
+	return retire(std::move(left));
+}
+
+PetInstance::~PetInstance() {
+	retire(nullptr);
 }
 
 bool PetInstance::drain_members() {
@@ -912,6 +931,7 @@ void PetScript::finish() {
 	// Releasing one script can run a resource's PREDELETE. Its calls can still use preloads after
 	// their declaring script has gone. Each round lets go of what no object that is left can read.
 	std::unordered_set<std::shared_ptr<const PreloadedValue>> held;
+	std::unordered_set<uint64_t> emptied;
 	for (;;) {
 		std::vector<Ref<PetScript>> going;
 		{
@@ -923,12 +943,25 @@ void PetScript::finish() {
 		}
 		auto needed = retain_preloads(live_objects());
 		if (going.empty() && needed == held) {
-			needed.clear(); // They are needed in a circle, or by an object that somebody else keeps.
+			// A circle, or an object that somebody else keeps. What the preloaded objects hold goes
+			// while all of them are there, once each, as the code that runs can fill them again.
+			bool waits = false;
+			for (const auto &value : held) {
+				const auto instance = PetInstance::of(value->reference[0]);
+				waits |= instance && emptied.insert(instance->id).second && instance->empty();
+			}
+			if (!waits) {
+				needed.clear();
+				// Those with code of their own go before the others, which it can need.
+				for (auto at = held.begin(); at != held.end();) {
+					at = PetInstance::of((*at)->reference[0]) ? held.erase(at) : std::next(at);
+				}
+			}
 		}
 		held.swap(needed);
 		going.clear();
 		needed.clear();
-		PetInstance::drain_members();
+		Runtime::get().drain(true);
 	}
 }
 

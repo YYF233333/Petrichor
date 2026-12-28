@@ -1,0 +1,5 @@
+extends Node
+
+func _ready() -> void:
+	Depot.plain().set_script(load("res://token.pet"))
+	Depot.spare().set_script(load("res://token.pet"))
