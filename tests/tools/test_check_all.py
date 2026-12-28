@@ -131,6 +131,16 @@ class CheckAll(unittest.TestCase):
                 self.assertEqual(code, 3)
                 self.assertIn(name, log)
 
+    def test_repeated_text_failure_needs_the_actual_difference(self):
+        def page(diff):
+            return {"texts": (1, diff + "tests/front/texts.txt does not have these texts.\n1 texts of 1 codes\n")}
+
+        first = "--- tests/front/texts.txt\n+++ these texts\n-before\n+after\n"
+        old = page(first)
+        self.assertEqual(self.compare(old, old, "--fail-on-regression")[0], 0)
+        self.assertEqual(self.compare(old, page(first + "+extra\n"), "--fail-on-regression")[0], 3)
+        self.assertEqual(self.compare(page(""), page(""), "--fail-on-regression")[0], 2)
+
     def test_second_occurrence_of_the_same_assertion(self):
         error = "test.cpp:7: ERROR: CHECK failed\n  logged: name := project\n"
         end = "[doctest] Status: FAILURE!\n"
