@@ -55,6 +55,13 @@ TEST_CASE("formatting indents with tabs and spaces operators, blank lines and co
 							   "\tmove(0.1)\n");
 }
 
+TEST_CASE("formatting keeps what stands on one line, and the annotations over it") {
+	CHECK(formatted("class A:pass\nclass B extends \"b.pet\" . C[int]:   var a:=1 ;;\n@export\n@export_group(\"g\")\n\"doc\"\nvar b := 2 \\\n") ==
+			"class A: pass\n\n\nclass B extends \"b.pet\".C[int]: var a := 1;;\n\n\n@export\n@export_group(\"g\")\n\"doc\"\nvar b := 2 \\\n");
+	CHECK(formatted("func f():\n  match a:\n    pass\n    @warning_ignore(\"x\")\n    1:pass\n") ==
+			"func f():\n\tmatch a:\n\t\tpass\n\t\t@warning_ignore(\"x\")\n\t\t1: pass\n");
+}
+
 TEST_CASE("a continuation line is one level deeper than its bracket's line or its statement's first line") {
 	CHECK(formatted("func f() -> void:\n"
 					"\tvar a := [\n"
@@ -149,6 +156,8 @@ TEST_CASE("formatting spaces type parameters, function types, guards, patterns a
 TEST_CASE("formatting spaces enums as the other types, and keeps their brace on its line") {
 	CHECK(formatted("var a := 1\nenum E\n{\nA,\n}\nvar b := 1\nclass X:\n\tenum F { B }\n\tvar c := 1\n") ==
 			"var a := 1\n\n\nenum E\n{\n\tA,\n}\n\n\nvar b := 1\n\n\nclass X:\n\tenum F {B}\n\n\tvar c := 1\n");
+	CHECK(formatted("var a := 1\nfunc f # Why.\n(b :,\nc): pass\nvar d := 1\n") ==
+			"var a := 1\n\n\nfunc f  # Why.\n(b:,\n\tc): pass\n\n\nvar d := 1\n");
 }
 
 // Each `else` stays the same `if`'s (docs/spec/01 §1.2 item 3).

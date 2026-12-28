@@ -56,17 +56,23 @@ const std::vector<std::pair<const char *, Nesting (*)(int)>> &nestings() {
 		{ "brackets", [](int p_levels) { return past_at_last(expression_in_body("(", "1", ")", p_levels), "1"); } },
 		{ "arrays", [](int p_levels) { return past_at_last(expression_in_body("[", "1", "]", p_levels), "1"); } },
 		{ "dictionaries", [](int p_levels) { return past_at_last(expression_in_body("{0: ", "1", "}", p_levels), "0: 1"); } },
-		{ "calls", [](int p_levels) { return past_at_last(expression_in_body("absi(", "1", ")", p_levels), "1"); } },
+		{ "calls", [](int p_levels) { return past_at_last(expression_in_body("absi(", "1", ")", p_levels), "(1"); } },
 		{ "prefix operators", [](int p_levels) { return past_at_last(expression_in_body("not ", "c", "", p_levels), "c\n"); } },
-		{ "a chain of operators", [](int p_levels) { return past_at_last(expression_in_body("", "1", " + 1", p_levels), "+"); } },
-		{ "a chain of methods", [](int p_levels) { return past_at_last(expression_in_body("", "s", ".to_upper()", p_levels), "."); } },
+		{ "a chain of casts", [](int p_levels) { return past_at_last(expression_in_body("", "1", " as int", p_levels), "as"); } },
+		{ "a chain of members", [](int p_levels) { return past_at_last(expression_in_body("", "s", ".x", p_levels), "."); } },
 		{ "a chain of subscripts", [](int p_levels) { return past_at_last(expression_in_body("", "s", "[0]", p_levels), "["); } },
 		{ "a chain of conditionals", [](int p_levels) { return past_at_last(expression_in_body("1 if c else ", "1", "", p_levels), "if"); } },
-		{ "operators after calls", [](int p_levels) {
+		{ "a chain of methods", [](int p_levels) {
+			 // The name and the call are a link each.
+			 Nesting nesting = expression_in_body("", p_levels % 2 ? "s.x" : "s", "", p_levels);
+			 nesting.source.insert(nesting.source.find("\n\tprint"), repeat(".to_upper()", (p_levels - 2) / 2));
+			 return past_at_last(nesting, "()\n\tprint");
+		 } },
+		{ "casts after calls", [](int p_levels) {
 			 const int calls = 100;
 			 Nesting nesting = expression_in_body("absi(", "1", ")", calls + 2);
-			 nesting.source.insert(nesting.source.find("\n\tprint"), repeat(" + 1", p_levels - calls - 2));
-			 return past_at_last(nesting, "+");
+			 nesting.source.insert(nesting.source.find("\n\tprint"), repeat(" as int", p_levels - calls - 2));
+			 return past_at_last(nesting, "as");
 		 } },
 		{ "lambdas", [](int p_levels) {
 			 // Each lambda is an expression and its return a statement inside
@@ -149,7 +155,7 @@ TEST_CASE("the parser reports code nested far past the limit once, without a cra
 	// the limit.
 	const std::string sources[] = {
 		body + repeat("(", 20000) + "1" + repeat(")", 20000) + "\n",
-		body + "1" + repeat(" + 1", 20000) + "\n",
+		body + "1" + repeat(" as int", 20000) + "\n",
 		body + "\"a\"" + repeat(".to_upper()", 5000) + "\n",
 		// Not in the old test; a ternary chain past the limit goes on flat,
 		// and is reported once as the old parser reported it
@@ -165,6 +171,15 @@ TEST_CASE("the parser reports code nested far past the limit once, without a cra
 		CHECK(file->diagnostics[0].message == message());
 		CHECK(file->tree.size() > 0);
 	}
+}
+
+// Spec 01 §1.1 item 5.
+TEST_CASE("the operands of a chain of one level all stand equally deep") {
+	const std::string body = "func f(x: int) -> void:\n\tx = ";
+	const std::string deep = repeat("(", LIMIT - 3) + "1" + repeat(")", LIMIT - 3);
+	CHECK(errors_of(body + "1" + repeat(" + 1", 20000) + " - " + deep + "\n").empty());
+	CHECK(errors_of(body + deep + repeat(" not in x", 300) + "\n").empty());
+	CHECK(errors_of(body + "1 + (" + deep + ")\n").size() == 1);
 }
 
 // B1 criterion (rewrite plan): a chain of 10,000 elif parses and is walked on

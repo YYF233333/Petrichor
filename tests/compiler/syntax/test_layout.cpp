@@ -63,7 +63,7 @@ const std::vector<std::string> &declarations() {
 		"var x = {x = 1, y = 2}",
 		"var x = (a if not b else c as T) is not D",
 		"var x = g(a.b.c, [p[i], q[j]], a.func(), 1 .x)",
-		"@export(func(int) -> bool) var x",
+		"@parent(func(int) -> bool)",
 		"@export_range(0, 1, \"or_greater\") var x",
 		"@owner(A[B].C)\n@icon(\"a\")",
 		"var x:\n get(): return (a)\n set(v): g(v)",

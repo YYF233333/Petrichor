@@ -69,7 +69,7 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	N(MatchBranch, Slots) /* slot::MatchBranch */ \
 	N(ReturnStmt, Slots) /* slot::Single, optional */ \
 	N(AssertStmt, List) /* its argument expressions */ \
-	N(PassStmt, Slots) /* also `pass` in class, struct and interface bodies */ \
+	N(PassStmt, Slots) /* also `pass` in class, struct and interface bodies and among the branches of `match` */ \
 	N(BreakStmt, Slots) \
 	N(ContinueStmt, Slots) \
 	N(BreakpointStmt, Slots) \
@@ -115,7 +115,7 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	   be read as a value, such as `int?.try_from(v)`, is an expression. */ \
 	N(TypeOperand, Slots) \
 	/* Types. */ \
-	N(TypeName, List) /* `A[T, U].B.C`: TypeSegment nodes, one or more; then a Missing node after a last `.` without a name */ \
+	N(TypeName, List) /* `A[T, U].B.C`: TypeSegment nodes, one or more; then a Missing node after a last `.` without a name. After `extends` a Literal string path can stand before them, as in `"a.pet".B` */ \
 	N(TypeSegment, List) /* `A` or `A[T, U]`: its type arguments; its name, after a `.` maybe a keyword, is its first token */ \
 	N(FuncType, Slots) /* `[async] func(T, U = ...) -> R`; slot::FuncType; attr::ASYNC */ \
 	N(FuncTypeParam, Slots) /* slot::Single (the type); attr::REST for `...T`, attr::ELIDED for `= ...` */ \
@@ -165,7 +165,7 @@ enum : uint8_t { TypeParams }; // List of TypeParam, here and below
 }
 namespace Class {
 enum : uint8_t {
-	Annotations, // List of Annotation
+	Annotations, // List of Annotation. What may stand behind one and before the declaration (directives, export groups, texts, `pass`) is in it too
 	TypeParams,
 	Extends, // ExtendsClause
 	Implements, // ImplementsClause
@@ -275,7 +275,7 @@ enum : uint8_t {
 namespace Match {
 enum : uint8_t {
 	Subject,
-	Branches, // List of MatchBranch
+	Branches, // List of MatchBranch, Annotation (for the branch after it) and PassStmt
 };
 }
 namespace MatchBranch {

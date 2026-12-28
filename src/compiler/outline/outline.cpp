@@ -30,7 +30,7 @@ Base base_of(const ParsedFile &p_file, NodeIndex p_node) {
 	}
 	if (p_file.tree.kind(target) == NodeKind::TypeName) {
 		const auto names = dotted_name(p_file.tree, target);
-		if (names.size() == 1) {
+		if (names.size() == 1 && p_file.tree.child_count(target) == 1) {
 			return { Base::Kind::Name, std::string(p_file.tokens.text(names.front())) };
 		}
 		return { Base::Kind::Qualified, {} };
