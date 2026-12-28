@@ -71,7 +71,7 @@ snapshot::ProjectSettings settings_of(const std::string &p_text, const std::map<
 			} else if (section == "autoload") {
 				const bool singleton = value[0] == '*';
 				value = value.substr(singleton);
-				settings.autoloads.push_back({ r_tables.names.intern(key), file(value), singleton, extension_of(value) == ".tscn" });
+				settings.autoloads.push_back({ r_tables.names.intern(key), file(value), singleton });
 			}
 		}
 	}
@@ -172,7 +172,6 @@ void add_gdscripts(const FileBytes &p_files, base::ProjectTables &r_tables, snap
 		const std::string whole = path.rfind("res://", 0) == 0 ? path : p_within.substr(0, p_within.rfind('/') + 1) + path;
 		return headers.count(whole) ? whole : std::string();
 	};
-	std::vector<snapshot::GlobalClass> classes;
 	for (const auto &[path, header] : headers) {
 		snapshot::ScriptClassInfo info;
 		info.path = r_tables.paths.intern(path);
@@ -191,16 +190,9 @@ void add_gdscripts(const FileBytes &p_files, base::ProjectTables &r_tables, snap
 		}
 		if (!header.name.empty()) {
 			info.global_name = r_tables.names.intern(header.name);
-			snapshot::GlobalClass cls;
-			cls.name = info.global_name;
-			cls.path = info.path;
-			cls.language = "GDScript";
-			cls.base = header.base;
-			classes.push_back(std::move(cls));
 		}
 		r_builder.set_script_class(std::move(info));
 	}
-	r_builder.set_global_classes(std::move(classes));
 }
 
 } // namespace
@@ -216,7 +208,7 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 		if (p_kind == FileKind::BinaryScene || p_kind == FileKind::BinaryResource) {
 			// Without an engine nothing reads a binary file.
 			const auto model = std::make_shared<compiler::scene::SceneModel>();
-			model->key.path = file.path;
+			model->path = file.path;
 			model->content = file.fingerprint();
 			model->origin = compiler::scene::Origin::Engine;
 			model->diagnostics.push_back({ base::Severity::Error, { file.path, file.fingerprint(), {} }, "Not read.", "", "", {} });

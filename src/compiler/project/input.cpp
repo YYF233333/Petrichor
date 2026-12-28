@@ -42,23 +42,23 @@ Input InputReader::read(const snapshot::Snapshot &p_snapshot, std::vector<std::s
 	Input input;
 	World &world = input.world;
 	world.skipped = std::move(p_skipped);
-	const auto need = [&](const FileEntry &p_entry) { input.needs.push_back(snapshot::SceneModelRequest{ p_entry.path, "", p_entry.fingerprint() }); };
+	const auto need = [&](const FileEntry &p_entry) { input.needs.push_back(snapshot::SceneModelRequest{ p_entry.path, p_entry.fingerprint() }); };
 	std::set<uint32_t> resources; // The binary ones without a model.
 	decltype(read_) read;
 
 	const auto held = [&](const FileEntry &p_entry) -> Held {
 		// First that of a scene as it stands in the editor.
-		std::shared_ptr<const scene::SceneModel> model = p_snapshot.scene_model({ p_entry.path, "" });
+		std::shared_ptr<const scene::SceneModel> model = p_snapshot.scene_model(p_entry.path);
 		if (!model && p_entry.text) {
 			const auto before = read_.find(p_entry.path.index());
 			const bool same = before != read_.end() && before->second->content == p_entry.text->fingerprint();
-			model = same ? before->second : scene::read_text({ p_entry.path, "" }, *p_entry.text);
+			model = same ? before->second : scene::read_text(p_entry.path, *p_entry.text);
 			read.emplace(p_entry.path.index(), model);
 			return World::Layer{ std::move(model), p_entry.text };
 		}
 		const bool binary = p_entry.kind == FileKind::BinaryScene || p_entry.kind == FileKind::BinaryResource;
 		if (!model && binary) {
-			model = p_models ? p_models->scene_model({ p_entry.path, "", p_entry.fingerprint() }) : nullptr;
+			model = p_models ? p_models->scene_model({ p_entry.path, p_entry.fingerprint() }) : nullptr;
 			if (!model) {
 				if (p_models && p_entry.kind == FileKind::BinaryScene) {
 					need(p_entry); // Any of its nodes can have a script of the project.

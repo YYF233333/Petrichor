@@ -78,23 +78,6 @@ struct Autoload {
 	// `*` in the setting: an engine singleton, which only then is a global
 	// identifier (spec §11.1; old scene_index.cpp:866-877 counts only these).
 	bool singleton = false;
-	bool is_scene = false; // a .tscn/.scn rather than a script
-};
-
-// One row of the engine's global class table (ProjectSettings
-// get_global_class_list), for classes of every language. Analysis takes this
-// language's own classes from its outlines (S3), not from here: the engine's
-// table follows saved files and the last scan, the outlines follow the view
-// (old: an unsaved class_name was visible only in its own file,
-// script_classes.cpp:396-401).
-struct GlobalClass {
-	base::NameId name;
-	base::FileId path;
-	std::string language; // as the engine names it: "GDScript", "C#", ...
-	std::string base; // the base's global name or engine class, as the table has it
-	std::string icon;
-	bool is_abstract = false;
-	bool is_tool = false;
 };
 
 // A script of another language without a class_name still has a class
@@ -114,7 +97,6 @@ struct ScriptClassInfo {
 // reads it; a setting no rule reads is not copied.
 struct ProjectSettings {
 	base::FileId main_scene; // application/run/main_scene; spec §7.2, §7.3, §7.5 (use as a root)
-	std::vector<std::string> input_actions; // input/*; completion and checks of action names
 	std::vector<Autoload> autoloads; // in the order of the settings
 };
 
@@ -156,8 +138,6 @@ public:
 	const FileEntry *file(base::FileId p_path) const;
 
 	const ProjectSettings &settings() const { return *settings_; }
-	const std::vector<GlobalClass> &global_classes() const { return *global_classes_; }
-	const GlobalClass *global_class(base::NameId p_name) const;
 	const ScriptClassInfo *script_class(base::FileId p_path) const;
 	const ResourceInfo *resource(base::FileId p_path) const;
 	// "uid://..." to path; invalid when unknown.
@@ -170,7 +150,7 @@ public:
 	// and imported scenes it has already read. Null otherwise; the scene
 	// reader then uses the text or requests a binary model. A
 	// carried model's `content` equals its file entry's fingerprint.
-	std::shared_ptr<const scene::SceneModel> scene_model(const scene::SceneKey &p_key) const;
+	std::shared_ptr<const scene::SceneModel> scene_model(base::FileId p_path) const;
 
 	// A snapshot with these files replaced or added, sharing the rest: how a
 	// view over another is made (the editor's unsaved buffers, a language
@@ -191,9 +171,6 @@ private:
 	struct Files;
 	std::shared_ptr<const Files> files_;
 	std::shared_ptr<const ProjectSettings> settings_;
-	std::shared_ptr<const std::vector<GlobalClass>> global_classes_;
-	struct GlobalClassIndex;
-	std::shared_ptr<const GlobalClassIndex> global_class_index_;
 	struct ScriptClasses;
 	std::shared_ptr<const ScriptClasses> script_classes_;
 	struct Resources;
@@ -221,7 +198,6 @@ public:
 	void set_file(FileEntry p_entry);
 	void remove_file(base::FileId p_path);
 	void set_settings(ProjectSettings p_settings);
-	void set_global_classes(std::vector<GlobalClass> p_classes);
 	void set_script_class(ScriptClassInfo p_info);
 	void set_resource(base::FileId p_path, ResourceInfo p_info);
 	void set_uid(std::string p_uid, base::FileId p_path);

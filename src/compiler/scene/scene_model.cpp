@@ -16,7 +16,7 @@ size_t heap_of(const std::vector<T> &p_vector) {
 } // namespace
 
 size_t SceneModel::heap_bytes() const {
-	size_t bytes = heap_of(key.embedded) + heap_of(strings) + heap_of(values) + heap_of(children) + heap_of(properties);
+	size_t bytes = heap_of(strings) + heap_of(values) + heap_of(children) + heap_of(properties);
 	for (const std::string &text : strings) {
 		bytes += heap_of(text);
 	}

@@ -40,9 +40,9 @@ FileEntry hashed_file(base::FileId p_path, FileKind p_kind, std::string_view p_b
 	return entry;
 }
 
-std::shared_ptr<scene::SceneModel> scene_model(scene::SceneKey p_key, base::Fingerprint p_content, scene::Origin p_origin) {
+std::shared_ptr<scene::SceneModel> scene_model(base::FileId p_path, base::Fingerprint p_content, scene::Origin p_origin) {
 	auto model = std::make_shared<scene::SceneModel>();
-	model->key = std::move(p_key);
+	model->path = p_path;
 	model->content = p_content;
 	model->origin = p_origin;
 	model->strings = { "Level", "Node2D" };
@@ -116,14 +116,11 @@ TEST_CASE("A snapshot made with with_files() shares every part it does not repla
 	builder.set_file(hashed_file(icon, FileKind::Other, "icon bytes"));
 	snapshot::ProjectSettings settings;
 	settings.main_scene = level;
-	settings.input_actions = { "jump" };
 	builder.set_settings(settings);
-	builder.set_global_classes({ { enemy_name, enemy, "GDScript", "Node", "", false, false } });
 	builder.set_script_class({ enemy, enemy_name, base::FileId(), "Node" });
 	builder.set_resource(icon, { "Texture2D", "" });
 	builder.set_uid("uid://level", level);
-	const scene::SceneKey level_key{ level, "" };
-	const auto model = scene_model(level_key, level_entry.fingerprint(), scene::Origin::Engine);
+	const auto model = scene_model(level, level_entry.fingerprint(), scene::Origin::Engine);
 	builder.set_scene_model(model);
 	const std::shared_ptr<const Snapshot> disk = builder.build();
 
@@ -141,12 +138,10 @@ TEST_CASE("A snapshot made with with_files() shares every part it does not repla
 	CHECK(editor->file(level) == disk->file(level));
 	CHECK(editor->file(icon) == disk->file(icon));
 	CHECK(&editor->settings() == &disk->settings());
-	CHECK(&editor->global_classes() == &disk->global_classes());
-	CHECK(editor->global_class(enemy_name) == disk->global_class(enemy_name));
 	CHECK(editor->script_class(enemy) == disk->script_class(enemy));
 	CHECK(editor->resource(icon) == disk->resource(icon));
 	CHECK(editor->uid_path("uid://level") == level);
-	CHECK(editor->scene_model(level_key) == model);
+	CHECK(editor->scene_model(level) == model);
 	CHECK(editor->engine() == disk->engine());
 
 	// A file the view adds goes in its place; the views under it do not see it.
@@ -162,7 +157,6 @@ TEST_CASE("The model of an unsaved scene travels with the editor's view while th
 	base::ProjectTables tables;
 	const base::FileId level = tables.paths.intern("res://level.tscn");
 	const base::FileId player = tables.paths.intern("res://player.pet");
-	const scene::SceneKey key{ level, "" };
 
 	SnapshotBuilder disk_builder(tables.paths, 1, Snapshot::View::Disk, no_engine());
 	disk_builder.set_file(text_file(level, FileKind::TextScene, "[gd_scene format=3]\n\n[node name=\"Level\" type=\"Node2D\"]\n"));
@@ -174,64 +168,48 @@ TEST_CASE("The model of an unsaved scene travels with the editor's view while th
 	FileEntry unsaved = hashed_file(level, FileKind::TextScene, "packed from the editor's nodes");
 	unsaved.unsaved = true;
 	editor_builder.set_file(unsaved);
-	const auto model = scene_model(key, unsaved.fingerprint(), scene::Origin::Unsaved);
+	const auto model = scene_model(level, unsaved.fingerprint(), scene::Origin::Unsaved);
 	editor_builder.set_scene_model(model);
 	const std::shared_ptr<const Snapshot> editor = editor_builder.build();
 
-	CHECK(editor->scene_model(key) == model);
-	CHECK(editor->scene_model(key)->content == editor->file(level)->fingerprint());
-	CHECK(editor->scene_model(scene::SceneKey{ level, "Sub_1" }) == nullptr);
-	CHECK(disk->scene_model(key) == nullptr);
+	CHECK(editor->scene_model(level) == model);
+	CHECK(editor->scene_model(level)->content == editor->file(level)->fingerprint());
+	CHECK(editor->scene_model(player) == nullptr);
+	CHECK(disk->scene_model(level) == nullptr);
 
 	// A language server session over the editor's view carries it too.
 	const std::shared_ptr<const Snapshot> session = editor->with_files(tables.paths, 3, Snapshot::View::Editor, { text_file(player, FileKind::Script, "extends Node2D\n", true) });
-	CHECK(session->scene_model(key) == model);
+	CHECK(session->scene_model(level) == model);
 
 	// Once the view has another version of the scene, the model of the old one
 	// is no longer the scene's.
 	const std::shared_ptr<const Snapshot> saved = editor->with_files(tables.paths, 4, Snapshot::View::Editor, { text_file(level, FileKind::TextScene, "[gd_scene format=3]\n\n[node name=\"Level\" type=\"Node3D\"]\n") });
-	CHECK(saved->scene_model(key) == nullptr);
-	CHECK(editor->scene_model(key) == model);
+	CHECK(saved->scene_model(level) == nullptr);
+	CHECK(editor->scene_model(level) == model);
 }
 
-TEST_CASE("A snapshot finds UIDs, global classes, resources and script classes, and lists global classes by path text") {
+TEST_CASE("A snapshot finds UIDs, resources and script classes") {
 	base::ProjectTables tables;
-	const base::FileId player = tables.paths.intern("res://player.cs");
 	const base::FileId enemy = tables.paths.intern("res://enemy.gd");
 	const base::FileId helper = tables.paths.intern("res://helper.gd");
 	const base::FileId base_script = tables.paths.intern("res://base.gd");
 	const base::FileId icon = tables.paths.intern("res://icon.png");
 	const base::FileId stats = tables.paths.intern("res://stats.tres");
 	const base::FileId music = tables.paths.intern("res://music.tscn");
-	const base::NameId player_name = tables.names.intern("Player");
-	const base::NameId enemy_name = tables.names.intern("Enemy");
 
 	SnapshotBuilder builder(tables.paths, 1, Snapshot::View::Disk, no_engine());
-	builder.set_global_classes({
-			{ player_name, player, "C#", "CharacterBody2D", "", false, false },
-			{ enemy_name, enemy, "GDScript", "Node2D", "res://enemy.svg", true, true },
-	});
 	builder.set_script_class({ helper, base::NameId(), base_script, "Node2D" });
 	builder.set_resource(icon, { "Texture2D", "" });
 	builder.set_resource(stats, { "Resource", "Stats" });
 	builder.set_uid("uid://b6x4", icon);
 	snapshot::ProjectSettings settings;
 	settings.autoloads = {
-		{ tables.names.intern("Music"), music, true, true },
-		{ tables.names.intern("Config"), helper, false, false },
-		{ tables.names.intern("Events"), enemy, true, false },
+		{ tables.names.intern("Music"), music, true },
+		{ tables.names.intern("Config"), helper, false },
+		{ tables.names.intern("Events"), enemy, true },
 	};
 	builder.set_settings(settings);
 	const std::shared_ptr<const Snapshot> built = builder.build();
-
-	REQUIRE(built->global_classes().size() == 2);
-	CHECK(built->global_classes()[0].path == enemy);
-	CHECK(built->global_classes()[1].path == player);
-	REQUIRE(built->global_class(enemy_name) != nullptr);
-	CHECK(built->global_class(enemy_name)->language == "GDScript");
-	CHECK(built->global_class(enemy_name)->icon == "res://enemy.svg");
-	CHECK(built->global_class(player_name)->path == player);
-	CHECK(built->global_class(tables.names.intern("Missing")) == nullptr);
 
 	REQUIRE(built->script_class(helper) != nullptr);
 	CHECK(built->script_class(helper)->base_script == base_script);
@@ -268,26 +246,25 @@ TEST_CASE("A snapshot finds UIDs, global classes, resources and script classes, 
 	CHECK(built->script_class(helper)->native_base == "Node2D");
 }
 
-TEST_CASE("The first model of each scene, embedded scene and file version is kept") {
+TEST_CASE("The input store has the first model of the version that came last") {
 	base::ProjectTables tables;
 	const auto level = tables.paths.intern("res://level.scn");
 	const auto other = tables.paths.intern("res://other.scn");
 	const auto v1 = base::fingerprint_of("v1");
 	const auto v2 = base::fingerprint_of("v2");
-	const auto whole = scene_model({ level, "" }, v1, scene::Origin::Engine);
-	const auto embedded = scene_model({ level, "PackedScene_x" }, v1, scene::Origin::Engine);
-	const auto newer = scene_model({ level, "" }, v2, scene::Origin::Engine);
+	const auto whole = scene_model(level, v1, scene::Origin::Engine);
+	const auto newer = scene_model(level, v2, scene::Origin::Engine);
 	snapshot::InputStore store;
 	store.put_scene_model(whole);
-	store.put_scene_model(embedded);
-	store.put_scene_model(scene_model({ level, "" }, v1, scene::Origin::Engine));
-	CHECK(store.scene_model({ level, "", v2 }) == nullptr);
-	CHECK(store.scene_model({ other, "", v1 }) == nullptr);
+	store.put_scene_model(scene_model(level, v1, scene::Origin::Engine));
+	CHECK(store.count() == 1);
+	CHECK(store.scene_model({ level, v1 }) == whole);
+	CHECK(store.scene_model({ level, v2 }) == nullptr);
+	CHECK(store.scene_model({ other, v1 }) == nullptr);
 	store.put_scene_model(newer);
-	CHECK(store.scene_model({ level, "", v1 }) == whole);
-	CHECK(store.scene_model({ level, "", v2 }) == newer);
-	CHECK(store.scene_model({ level, "PackedScene_x", v1 }) == embedded);
-	CHECK(store.scene_model({ level, "Other", v1 }) == nullptr);
+	CHECK(store.count() == 2);
+	CHECK(store.scene_model({ level, v1 }) == nullptr);
+	CHECK(store.scene_model({ level, v2 }) == newer);
 }
 
 TEST_CASE("Threads that put and read the same answers in the input store all read the same one") {
@@ -308,8 +285,8 @@ TEST_CASE("Threads that put and read the same answers in the input store all rea
 			// Each thread starts elsewhere in the same files.
 			for (int i = 0; i < FILES; i++) {
 				const int file = (i + t * FILES / THREADS) % FILES;
-				store.put_scene_model(scene_model({ scenes[file], "" }, version, scene::Origin::Engine));
-				seen[t][file] = store.scene_model({ scenes[file], "", version });
+				store.put_scene_model(scene_model(scenes[file], version, scene::Origin::Engine));
+				seen[t][file] = store.scene_model({ scenes[file], version });
 			}
 		});
 	}
@@ -318,9 +295,9 @@ TEST_CASE("Threads that put and read the same answers in the input store all rea
 	}
 
 	for (int file = 0; file < FILES; file++) {
-		const auto answer = store.scene_model({ scenes[file], "", version });
+		const auto answer = store.scene_model({ scenes[file], version });
 		REQUIRE(answer != nullptr);
-		CHECK(answer->key.path == scenes[file]);
+		CHECK(answer->path == scenes[file]);
 		for (int t = 0; t < THREADS; t++) {
 			CHECK(seen[t][file] == answer);
 		}

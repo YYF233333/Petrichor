@@ -84,35 +84,14 @@ snapshot::ProjectSettings read_settings(base::ProjectTables &r_tables) {
 	}
 	for (const Variant &property : Array(from.get_property_list())) {
 		const String name = Dictionary(property).get("name", String());
-		if (name.begins_with("input/")) {
-			settings.input_actions.push_back(utf8_of(name.trim_prefix("input/")));
-		} else if (name.begins_with("autoload/")) {
+		if (name.begins_with("autoload/")) {
 			const String value = from.get_setting(name);
 			// The scene of an autoload gets the path of its UID (main/main.cpp:4566-4572, 6b1d992).
 			const std::string path = settled(value.trim_prefix("*"));
-			const FileKind kind = kind_of(path);
-			settings.autoloads.push_back({ r_tables.names.intern(utf8_of(name.trim_prefix("autoload/"))), r_tables.paths.intern(path), value.begins_with("*"), kind == FileKind::TextScene || kind == FileKind::BinaryScene });
+			settings.autoloads.push_back({ r_tables.names.intern(utf8_of(name.trim_prefix("autoload/"))), r_tables.paths.intern(path), value.begins_with("*") });
 		}
 	}
 	return settings;
-}
-
-std::vector<snapshot::GlobalClass> read_global_classes(base::ProjectTables &r_tables) {
-	std::vector<snapshot::GlobalClass> classes;
-	for (const Variant &each : Array(ProjectSettings::get_singleton()->get_global_class_list())) {
-		const Dictionary entry = each;
-		const auto text = [&](const char *p_key) { return utf8_of(entry.get(p_key, String())); };
-		snapshot::GlobalClass cls;
-		cls.name = r_tables.names.intern(text("class"));
-		cls.path = r_tables.paths.intern(text("path"));
-		cls.language = text("language");
-		cls.base = text("base");
-		cls.icon = text("icon");
-		cls.is_abstract = entry.get("is_abstract", false);
-		cls.is_tool = entry.get("is_tool", false);
-		classes.push_back(std::move(cls));
-	}
-	return classes;
 }
 
 // The uids that a text writes. The engine does not list all that it knows.
@@ -251,7 +230,7 @@ snapshot::ScriptClassInfo class_info(base::ProjectTables &r_tables, EditorFileSy
 // unknown.
 std::shared_ptr<const compiler::scene::SceneModel> unread(const snapshot::SceneModelRequest &p_request) {
 	const auto model = std::make_shared<compiler::scene::SceneModel>();
-	model->key = { p_request.path, p_request.embedded };
+	model->path = p_request.path;
 	model->content = p_request.content;
 	model->origin = compiler::scene::Origin::Engine;
 	model->diagnostics.push_back({ base::Severity::Error, { p_request.path, p_request.content, {} }, "Not read.", "", "", {} });
@@ -409,7 +388,6 @@ void EditorProject::read_disk(bool p_anew) {
 		}
 	}
 	builder.set_settings(read_settings(tables));
-	builder.set_global_classes(read_global_classes(tables));
 	disk_ = builder.build();
 	view_.reset();
 }
@@ -443,12 +421,12 @@ std::shared_ptr<const EditorProject::Snapshot> EditorProject::editor_view() {
 			}
 		}
 		for (const auto &[path, model] : scenes_) {
-			const snapshot::FileEntry *saved = disk_->file(model->key.path);
+			const snapshot::FileEntry *saved = disk_->file(model->path);
 			if (!saved) {
 				continue; // Its file has gone since.
 			}
 			snapshot::FileEntry entry;
-			entry.path = model->key.path;
+			entry.path = model->path;
 			entry.kind = saved->kind;
 			entry.content = model->content;
 			entry.unsaved = true;
@@ -516,7 +494,7 @@ bool EditorProject::supply(const front::Needs &p_needs, bool p_wait) {
 			loaded = loaded_resource(file);
 			loading_.erase(path);
 		}
-		project_.inputs().put_scene_model(loaded.is_valid() && scene.embedded.empty() ? read_scene(loaded, scene.path, scene.content) : unread(scene));
+		project_.inputs().put_scene_model(loaded.is_valid() ? read_scene(loaded, scene.path, scene.content) : unread(scene));
 	}
 	return all;
 }

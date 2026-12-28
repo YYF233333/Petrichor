@@ -322,9 +322,9 @@ private:
 
 class TextReader {
 public:
-	TextReader(SceneKey p_key, const base::SourceText &p_text) :
+	TextReader(base::FileId p_path, const base::SourceText &p_text) :
 			tokens_(p_text.text()), model_(std::make_shared<SceneModel>()) {
-		model_->key = std::move(p_key);
+		model_->path = p_path;
 		model_->content = p_text.fingerprint();
 		model_->origin = Origin::Text;
 	}
@@ -378,7 +378,7 @@ private:
 	bool fail(const std::string &p_wanted) {
 		if (!failed_) {
 			const uint32_t at = tokens_.at();
-			model_->diagnostics.push_back({ base::Severity::Error, { model_->key.path, model_->content, { at, at } }, "The engine cannot read the file from here on. It expects " + p_wanted + ".", "", "", {} });
+			model_->diagnostics.push_back({ base::Severity::Error, { model_->path, model_->content, { at, at } }, "The engine cannot read the file from here on. It expects " + p_wanted + ".", "", "", {} });
 			failed_ = true;
 		}
 		return false;
@@ -825,8 +825,8 @@ private:
 
 } // namespace
 
-std::shared_ptr<const SceneModel> read_text(SceneKey p_key, const base::SourceText &p_text) {
-	return TextReader(std::move(p_key), p_text).read();
+std::shared_ptr<const SceneModel> read_text(base::FileId p_path, const base::SourceText &p_text) {
+	return TextReader(p_path, p_text).read();
 }
 
 std::vector<std::string> paths_in(std::string_view p_text) {

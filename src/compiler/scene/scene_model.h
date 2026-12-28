@@ -14,15 +14,6 @@ namespace petrichor::compiler::scene {
 
 inline constexpr uint32_t NONE = 0xFFFFFFFFu;
 
-// A scene or resource file, or a scene embedded in one as a sub-resource
-// (old "file::id", scene_index.cpp:223-227).
-struct SceneKey {
-	base::FileId path;
-	std::string embedded; // the sub-resource id; empty for the file itself
-
-	bool operator==(const SceneKey &p_other) const { return path == p_other.path && embedded == p_other.embedded; }
-};
-
 // Who read it, which decides what its values are.
 enum class Origin : uint8_t {
 	// This language's reader of text: values are the literals as written
@@ -162,7 +153,7 @@ struct SubResource {
 	base::Span span;
 };
 
-// One file's (or one embedded scene's) facts.
+// One file's facts.
 //
 // Invariants:
 // - Made from one version of one file, which `content` names (the text's
@@ -175,7 +166,7 @@ struct SubResource {
 // - Nodes are in file order; the root first.
 class SceneModel {
 public:
-	SceneKey key;
+	base::FileId path;
 	base::Fingerprint content;
 	Origin origin = Origin::Text;
 	ModelKind kind = ModelKind::Scene;

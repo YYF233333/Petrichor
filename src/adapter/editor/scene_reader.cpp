@@ -39,7 +39,7 @@ class Reader {
 public:
 	Reader(compiler::base::FileId p_path, const std::optional<compiler::base::Fingerprint> &p_content, const String &p_file) :
 			file_(p_file), content_(p_content) {
-		model_->key.path = p_path;
+		model_->path = p_path;
 		model_->origin = p_content ? scene::Origin::Engine : scene::Origin::Unsaved;
 	}
 

@@ -11,12 +11,6 @@ namespace {
 
 using FileHash = base::InternedHash<base::FileTag>;
 
-struct SceneKeyHash {
-	size_t operator()(const scene::SceneKey &p_key) const {
-		return size_t(uint64_t(p_key.path.index()) * 0x9E3779B97F4A7C15ull) ^ std::hash<std::string>()(p_key.embedded);
-	}
-};
-
 size_t heap_of(const std::string &p_text) {
 	return p_text.capacity() > std::string().capacity() ? p_text.capacity() + 1 : 0;
 }
@@ -44,10 +38,6 @@ struct Snapshot::Files {
 	std::vector<std::shared_ptr<const FileEntry>> entries;
 };
 
-struct Snapshot::GlobalClassIndex {
-	std::unordered_map<base::NameId, uint32_t, base::InternedHash<base::NameTag>> by_name;
-};
-
 struct Snapshot::ScriptClasses {
 	std::unordered_map<base::FileId, ScriptClassInfo, FileHash> by_path;
 };
@@ -61,7 +51,7 @@ struct Snapshot::Uids {
 };
 
 struct Snapshot::SceneModels {
-	std::unordered_map<scene::SceneKey, std::shared_ptr<const scene::SceneModel>, SceneKeyHash> by_key;
+	std::unordered_map<base::FileId, std::shared_ptr<const scene::SceneModel>, FileHash> by_path;
 };
 
 const std::vector<base::FileId> &Snapshot::files() const {
@@ -71,11 +61,6 @@ const std::vector<base::FileId> &Snapshot::files() const {
 const FileEntry *Snapshot::file(base::FileId p_path) const {
 	const uint32_t index = p_path.index();
 	return index < files_->entries.size() ? files_->entries[index].get() : nullptr;
-}
-
-const GlobalClass *Snapshot::global_class(base::NameId p_name) const {
-	const auto found = global_class_index_->by_name.find(p_name);
-	return found == global_class_index_->by_name.end() ? nullptr : &(*global_classes_)[found->second];
 }
 
 const ScriptClassInfo *Snapshot::script_class(base::FileId p_path) const {
@@ -97,9 +82,9 @@ const std::map<std::string, base::FileId, std::less<>> &Snapshot::uids() const {
 	return uids_->paths;
 }
 
-std::shared_ptr<const scene::SceneModel> Snapshot::scene_model(const scene::SceneKey &p_key) const {
-	const auto found = scene_models_->by_key.find(p_key);
-	return found == scene_models_->by_key.end() ? nullptr : found->second;
+std::shared_ptr<const scene::SceneModel> Snapshot::scene_model(base::FileId p_path) const {
+	const auto found = scene_models_->by_path.find(p_path);
+	return found == scene_models_->by_path.end() ? nullptr : found->second;
 }
 
 std::shared_ptr<const Snapshot> Snapshot::with_files(const base::PathTable &p_paths, uint64_t p_revision, View p_view, std::vector<FileEntry> p_files) const {
@@ -119,15 +104,7 @@ size_t Snapshot::heap_bytes() const {
 			bytes += sizeof(FileEntry) + (entry->text ? sizeof(base::SourceText) + entry->text->heap_bytes() : 0);
 		}
 	}
-	bytes += sizeof(ProjectSettings) + settings_->input_actions.capacity() * sizeof(std::string) + settings_->autoloads.capacity() * sizeof(Autoload);
-	for (const std::string &action : settings_->input_actions) {
-		bytes += heap_of(action);
-	}
-	bytes += sizeof(*global_classes_) + global_classes_->capacity() * sizeof(GlobalClass);
-	for (const GlobalClass &global : *global_classes_) {
-		bytes += heap_of(global.language) + heap_of(global.base) + heap_of(global.icon);
-	}
-	bytes += sizeof(GlobalClassIndex) + hash_map_heap(global_class_index_->by_name);
+	bytes += sizeof(ProjectSettings) + settings_->autoloads.capacity() * sizeof(Autoload);
 	bytes += sizeof(ScriptClasses) + hash_map_heap(script_classes_->by_path);
 	for (const auto &info : script_classes_->by_path) {
 		bytes += heap_of(info.second.native_base);
@@ -141,9 +118,9 @@ size_t Snapshot::heap_bytes() const {
 	for (const auto &uid : uids_->paths) {
 		bytes += heap_of(uid.first);
 	}
-	bytes += sizeof(SceneModels) + hash_map_heap(scene_models_->by_key);
-	for (const auto &model : scene_models_->by_key) {
-		bytes += heap_of(model.first.embedded) + sizeof(scene::SceneModel) + model.second->heap_bytes();
+	bytes += sizeof(SceneModels) + hash_map_heap(scene_models_->by_path);
+	for (const auto &model : scene_models_->by_path) {
+		bytes += sizeof(scene::SceneModel) + model.second->heap_bytes();
 	}
 	return bytes + sizeof(EngineApiTable) + engine_->heap_bytes();
 }
@@ -164,8 +141,6 @@ SnapshotBuilder::SnapshotBuilder(const base::PathTable &p_paths, uint64_t p_revi
 	snapshot_->view_ = p_view;
 	snapshot_->files_ = std::make_shared<const Snapshot::Files>();
 	snapshot_->settings_ = std::make_shared<const ProjectSettings>();
-	snapshot_->global_classes_ = std::make_shared<const std::vector<GlobalClass>>();
-	snapshot_->global_class_index_ = std::make_shared<const Snapshot::GlobalClassIndex>();
 	snapshot_->script_classes_ = std::make_shared<const Snapshot::ScriptClasses>();
 	snapshot_->resources_ = std::make_shared<const Snapshot::Resources>();
 	snapshot_->uids_ = std::make_shared<const Snapshot::Uids>();
@@ -206,18 +181,6 @@ void SnapshotBuilder::set_settings(ProjectSettings p_settings) {
 	snapshot_->settings_ = std::make_shared<const ProjectSettings>(std::move(p_settings));
 }
 
-void SnapshotBuilder::set_global_classes(std::vector<GlobalClass> p_classes) {
-	std::stable_sort(p_classes.begin(), p_classes.end(), [this](const GlobalClass &p_a, const GlobalClass &p_b) {
-		return paths_->text(p_a.path) < paths_->text(p_b.path);
-	});
-	auto index = std::make_shared<Snapshot::GlobalClassIndex>();
-	for (uint32_t i = 0; i < p_classes.size(); i++) {
-		index->by_name.emplace(p_classes[i].name, i);
-	}
-	snapshot_->global_classes_ = std::make_shared<const std::vector<GlobalClass>>(std::move(p_classes));
-	snapshot_->global_class_index_ = std::move(index);
-}
-
 void SnapshotBuilder::set_script_class(ScriptClassInfo p_info) {
 	own(pending_->script_classes, snapshot_->script_classes_).by_path[p_info.path] = std::move(p_info);
 }
@@ -231,8 +194,8 @@ void SnapshotBuilder::set_uid(std::string p_uid, base::FileId p_path) {
 }
 
 void SnapshotBuilder::set_scene_model(std::shared_ptr<const scene::SceneModel> p_model) {
-	scene::SceneKey key = p_model->key;
-	own(pending_->scene_models, snapshot_->scene_models_).by_key[std::move(key)] = std::move(p_model);
+	const base::FileId path = p_model->path;
+	own(pending_->scene_models, snapshot_->scene_models_).by_path[path] = std::move(p_model);
 }
 
 // Publishes what was set; the builder is spent.
@@ -267,17 +230,17 @@ std::shared_ptr<const Snapshot> SnapshotBuilder::build() {
 	// file was replaced or removed is dropped, and the scene service reads or
 	// requests the file's model for the new version.
 	const auto current = [&snapshot](const scene::SceneModel &p_model) {
-		const FileEntry *entry = snapshot.file(p_model.key.path);
+		const FileEntry *entry = snapshot.file(p_model.path);
 		return entry && entry->fingerprint() == p_model.content;
 	};
-	const auto &carried = pending.scene_models ? pending.scene_models->by_key : snapshot.scene_models_->by_key;
+	const auto &carried = pending.scene_models ? pending.scene_models->by_path : snapshot.scene_models_->by_path;
 	if (!std::all_of(carried.begin(), carried.end(), [&current](const auto &p_model) { return current(*p_model.second); })) {
 		Snapshot::SceneModels &models = own(pending.scene_models, snapshot.scene_models_);
-		for (auto it = models.by_key.begin(); it != models.by_key.end();) {
+		for (auto it = models.by_path.begin(); it != models.by_path.end();) {
 			if (current(*it->second)) {
 				++it;
 			} else {
-				it = models.by_key.erase(it);
+				it = models.by_path.erase(it);
 			}
 		}
 	}

@@ -195,7 +195,7 @@ TEST_CASE("an analysis that waits for the engine's model of a scene goes on once
 		CHECK(request.path == file);
 		CHECK(request.content == entry.content);
 		const auto text = base::SourceText::make("[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://gate.pet\" id=\"1\"]\n[node name=\"Gate\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n[node name=\"" + node + "\" type=\"Node\" parent=\".\"]\n");
-		const auto model = std::make_shared<scene::SceneModel>(*scene::read_text({ file, "" }, *text));
+		const auto model = std::make_shared<scene::SceneModel>(*scene::read_text(file, *text));
 		model->origin = scene::Origin::Engine;
 		model->content = entry.content;
 		project.inputs().put_scene_model(model);

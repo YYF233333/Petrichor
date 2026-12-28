@@ -195,7 +195,7 @@ PackedStringArray compare_scenes() {
 		const PackedByteArray bytes = FileAccess::get_file_as_bytes(file);
 		const auto source = compiler::base::SourceText::make(std::string(reinterpret_cast<const char *>(bytes.ptr()), size_t(bytes.size())));
 		const compiler::base::FileId id = paths.intern(path);
-		const std::shared_ptr<const SceneModel> written = scene::read_text({ id, "" }, *source);
+		const std::shared_ptr<const SceneModel> written = scene::read_text(id, *source);
 		const std::shared_ptr<const SceneModel> read = read_scene(loaded, id, source->fingerprint());
 		const Lines ours(*written);
 		const Lines theirs(*read);
