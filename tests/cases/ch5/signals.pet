@@ -54,6 +54,30 @@ func connect_one(f: func(int) -> void) -> void:
 	hit.connect(f)
 
 
+#> 3.3.5a 5.3.5 5.3.5.1b 5.3.5.2c: a counted lambda sees its own object until the script comes off
+#> needs Godot
+#> call count_hits()
+#> call emit_hit(2)
+#>   total 2
+#>   emitted
+#> frame
+#> call emit_hit(3)
+#>   total 5
+#>   emitted
+#> call unbind()
+#>   drop total
+@reflect func count_hits() -> void:
+	var label := Item.new("total")
+	var add := func(power: int):
+		calls += power
+		print(label.name, " ", calls)
+	hit.connect(add, CONNECT_REFERENCE_COUNTED)
+	hit.connect(add, CONNECT_REFERENCE_COUNTED)
+
+@reflect func unbind() -> void:
+	set_script(null)
+
+
 #> 5.3.5.1a 5.3.5.1b 5.3.5.1c: counted connections are called once, and end when the count is used up
 #> call counted()
 #>   on_hit 1
@@ -175,11 +199,13 @@ class Listener extends Node:
 #>   drop task
 #>   emitted
 @reflect func listener_leaves_task() -> void:
-	hit.connect(func(p: int):
+	var listen := func(p: int):
 		print("start")
-		var t := holds_item())
+		var t := holds_item()
+	hit.connect(listen)
 	hit.emit(1)
 	print("emitted")
+	hit.disconnect(listen)
 
 async func holds_item() -> void:
 	var held := Item.new("task")

@@ -115,10 +115,24 @@ func reach(name: StringName) -> Variant:
 #>   emitted
 @reflect func one_fails() -> void:
 	hit.connect(func(p: int): print("first ", p))
-	hit.connect(func(p: int): print("not reached ", p + boom()))
+	var fails := func(p: int): print("not reached ", p + boom())
+	hit.connect(fails)
 	hit.connect(func(p: int): print("third ", p))
 	hit.emit(5)
 	print("emitted")
+	hit.disconnect(fails)
+
+
+#> 4.1.3.1d 5.3.5.2c: a lambda that fails still receives the next emission
+#> call retry_listener()
+#>   ! IntDivByZero at `numbers.size() / p`
+#>   3
+@reflect func retry_listener() -> void:
+	var divide := func(p: int): print(numbers.size() / p)
+	hit.connect(divide)
+	hit.emit(0)
+	hit.emit(1)
+	hit.disconnect(divide)
 
 
 #> 4.1.2.1 4.5.1e: a batch with one item that does not fit changes nothing

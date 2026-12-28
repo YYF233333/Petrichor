@@ -71,12 +71,14 @@ async func uses_later(x: Item) -> void:
 #>   second gone
 #>   drop b
 @reflect func emitted() -> void:
-	hit.connect(func(what: Item):
+	var keep_first := func(what: Item):
 		print("first keeps ", what.name)
-		first = what)
-	hit.connect(func(what: Item):
+		first = what
+	var keep_second := func(what: Item):
 		print("second keeps ", what.name)
-		second = what)
+		second = what
+	hit.connect(keep_first)
+	hit.connect(keep_second)
 	var a := Item.new("a")
 	hit.emit(a)
 	a = Item.new("b")
@@ -85,6 +87,32 @@ async func uses_later(x: Item) -> void:
 	print("first gone")
 	second = None
 	print("second gone")
+	hit.disconnect(keep_first)
+	hit.disconnect(keep_second)
+
+
+class Bell extends Item:
+	signal rang()
+
+	func listen_once() -> func() -> void:
+		rang.connect(func(): print(name), CONNECT_ONE_SHOT)
+		return ring
+
+	func ring() -> void:
+		rang.emit()
+
+
+#> 4.3.1.3 4.2.3.1 5.3.5.2b: only the lambda on the bell's own signal holds the bell until it rings
+#> call ring_later()
+#>   ready
+#>   bell
+#>   drop bell
+#>   done
+@reflect func ring_later() -> void:
+	var ring := Bell.new("bell").listen_once()
+	print("ready")
+	ring.call()
+	print("done")
 
 
 #> 5.3.4.2c 3.4.3b 4.3.1.4: a record of a signal holds it, for each one who waits
