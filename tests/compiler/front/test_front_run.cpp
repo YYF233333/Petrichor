@@ -1,10 +1,10 @@
 #include "compiler/base/stack.h"
 #include "compiler/front/input.h"
-#include "compiler/front/solver.h"
 #include "compiler/project/project.h"
 #include "doctest.h"
 #include "front/lean_library.h"
 #include "front/project_files.h"
+#include "front/solver.h"
 
 #include <algorithm>
 #include <cstdlib>

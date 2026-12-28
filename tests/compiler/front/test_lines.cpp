@@ -1,9 +1,9 @@
 #include "../../exec/fixtures.h"
-#include "compiler/front/reports.h"
 #include "doctest.h"
 #include "exec/lines.h"
 #include "exec/print.h"
 #include "front/project_files.h"
+#include "front/reports.h"
 
 #include <map>
 #include <string>

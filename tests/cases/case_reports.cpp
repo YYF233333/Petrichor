@@ -30,11 +30,11 @@
 // One process for all of them, since the engine's classes have to be read only once.
 
 #include "compiler/base/stack.h"
-#include "compiler/front/reports.h"
-#include "compiler/front/solver.h"
 #include "compiler/project/project.h"
 #include "front/load_front.h"
 #include "front/project_files.h"
+#include "front/reports.h"
+#include "front/solver.h"
 
 #include <cstdint>
 #include <cstdio>

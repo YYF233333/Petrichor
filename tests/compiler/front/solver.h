@@ -34,7 +34,7 @@
 #include "compiler/front/answer.h"
 #include "compiler/front/ended.h"
 #include "compiler/front/input.h"
-#include "compiler/front/store.h"
+#include "front/store.h"
 
 #include <cstdint>
 #include <optional>

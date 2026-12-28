@@ -9,10 +9,10 @@
 // shown now.
 
 #include "compiler/base/diagnostic.h"
-#include "compiler/front/store.h"
 #include "compiler/front/wire.gen.h"
 #include "compiler/outline/decl_facts.h"
 #include "compiler/scene/scene_facts.h"
+#include "front/store.h"
 
 #include <cstdint>
 #include <map>

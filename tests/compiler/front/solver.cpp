@@ -1,4 +1,4 @@
-#include "compiler/front/solver.h"
+#include "front/solver.h"
 
 #include <iterator>
 #include <set>

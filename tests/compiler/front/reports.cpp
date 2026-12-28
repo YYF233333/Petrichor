@@ -1,4 +1,4 @@
-#include "compiler/front/reports.h"
+#include "front/reports.h"
 
 #include "compiler/front/input.h"
 
