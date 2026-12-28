@@ -805,10 +805,10 @@ bool make_forms(const Artifact &p_source, uint32_t p_domain, TypeRecords &p_reco
 				return false;
 			}
 		}
-		TyId late = NO_TYPE;
+		std::optional<TyId> late;
 		each_child(node, [&](TyId &c) { late = c >= t ? c : late; });
-		if (late != NO_TYPE) {
-			r_error = "type " + std::to_string(t) + " refers to type " + std::to_string(late) + ", which does not come before it";
+		if (late) {
+			r_error = "type " + std::to_string(t) + " refers to type " + std::to_string(*late) + ", which does not come before it";
 			return false;
 		}
 		if (const auto *sum = node.if_is<TyNode::Sum>(); sum && sum->role == SumRole::CONTEXT) {
