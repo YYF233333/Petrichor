@@ -847,29 +847,13 @@ void HostFacts::questions(std::vector<wire::Fact> &r_questions) const {
 	for (const NameId name : sorted(engine.classes)) {
 		const wire::ClassRef cls{ wire::ClassRef::Engine{ name } };
 		r_questions.push_back({ F::HostClass{ cls } });
-		r_questions.push_back({ F::HostNames{ cls } });
 		for (const NameId member : sorted(engine.classes.at(name).members)) {
 			r_questions.push_back({ F::HostMember{ wire::HostRef{ wire::HostRef::Cls{ cls } }, member } });
 		}
 	}
-	for (const uint32_t file : data_->foreign->files()) {
-		r_questions.push_back({ F::HostClass{ wire::ClassRef{ wire::ClassRef::Script{ { file, 0 } } } } });
-	}
 	for (const uint32_t at : sorted(engine.values)) {
-		const wire::Builtin type = wire::Builtin(at);
-		r_questions.push_back({ F::Builtin{ type } });
 		for (const NameId member : sorted(engine.values.at(at).members)) {
-			r_questions.push_back({ F::HostMember{ wire::HostRef{ wire::HostRef::Builtin{ type } }, member } });
-		}
-		for (uint8_t op = 0; op < std::size(BINARY_OPERATORS); op++) {
-			if (!operators(false, op, type).empty()) {
-				r_questions.push_back({ F::Operators{ false, op, type } });
-			}
-		}
-		for (uint8_t op = 0; op < std::size(UNARY_OPERATORS); op++) {
-			if (!operators(true, op, type).empty()) {
-				r_questions.push_back({ F::Operators{ true, op, type } });
-			}
+			r_questions.push_back({ F::HostMember{ wire::HostRef{ wire::HostRef::Builtin{ wire::Builtin(at) } }, member } });
 		}
 	}
 }

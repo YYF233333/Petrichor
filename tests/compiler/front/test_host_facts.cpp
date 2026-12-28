@@ -104,7 +104,7 @@ class EngineFacts {
 	petrichor::compiler::front::BuildFacts facts_{ tables_, *snapshot_, host_ };
 
 public:
-	std::vector<wire::Fact> questions; // All to which there is an answer.
+	std::vector<wire::Fact> questions;
 
 	EngineFacts() { host_->questions(questions); }
 
@@ -127,15 +127,15 @@ public:
 		return found && !found->bitfield;
 	}
 
-	// The engine has every class and enum in the type.
+	// The engine has every class and enum in the type, and none of them takes type arguments.
 	bool has(const wire::View &p_type) const {
 		using View = wire::View;
 		if (const View::Cls *cls = p_type.if_is<View::Cls>()) {
-			return ask(wire::Fact::HostClass{ cls->c }).has_value();
+			return cls->args.empty() && ask(wire::Fact::HostClass{ cls->c }).has_value();
 		}
 		if (const View::Enum *type = p_type.if_is<View::Enum>()) {
 			const wire::EnumRef::Engine *name = type->e.if_is<wire::EnumRef::Engine>();
-			return name && has_enum(name->owner, name->name);
+			return name && type->args.empty() && has_enum(name->owner, name->name);
 		}
 		if (const View::Option *option = p_type.if_is<View::Option>()) {
 			return has(*option->t);
@@ -258,6 +258,7 @@ TEST_CASE("the engine's classes, members and names are of the form that Lean tak
 			CAPTURE(name);
 			const auto found = engine.ask(*member);
 			REQUIRE(found);
+			CHECK(found->first == (in ? std::optional<wire::ClassRef>(in->c) : std::nullopt));
 			using M = wire::HostMember;
 			const M &declared = found->second;
 			if (const M::Method *method = declared.if_is<M::Method>()) {

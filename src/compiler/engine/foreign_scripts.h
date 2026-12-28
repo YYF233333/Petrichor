@@ -12,7 +12,6 @@
 #include <functional>
 #include <optional>
 #include <unordered_map>
-#include <vector>
 
 namespace petrichor::compiler::engine {
 
@@ -46,11 +45,8 @@ public:
 	uint64_t since_members() const { return since_members_; }
 	const base::Fingerprint &version() const { return version_; }
 	const Named &named() const { return named_; }
-	// Their files, in the order of the paths.
-	const std::vector<uint32_t> &files() const { return files_; }
 
 private:
-	std::vector<uint32_t> files_;
 	std::unordered_map<uint32_t, Script> scripts_; // By the file.
 	std::unordered_map<uint32_t, uint64_t> gone_; // Since when.
 	base::Fingerprint version_;
