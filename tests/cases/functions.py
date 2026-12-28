@@ -165,6 +165,8 @@ def of_checker(asked, program, library):
             shown = re.fullmatch(r'Expected "Probe", found "(.*)"\.', r.text)
             if shown:
                 found[call] = shown[1]
+            elif not run.answers(r):
+                found.setdefault(call, "unsupported")  # So the call counts neither as refused nor as typed.
             else:
                 others[call] = f"{r.code}: {r.text}"
     return {call: None if call in others else found.get(call, "no error") for call in where.values()}, others
