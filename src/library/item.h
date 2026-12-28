@@ -107,6 +107,9 @@ Tag class_tag(const Type &p_class);
 // Whether the script of the class can be had, which the engine types a
 // container of its objects by.
 bool knows_class(const Type &p_class);
+// Whether the root that the scene has now is one of the class, by what the scene stores and
+// without an instance of it (spec §6.6.3.1).
+bool has_root(uint64_t p_scene, const Type &p_class);
 // Whether the script instance is there that a reference was formed with.
 bool binding_holds(uint64_t p_binding);
 // Whether each member that must have a value has one, in the script instance of the object and in

@@ -4,6 +4,11 @@
 #include "library/bind.h"
 #include "library/item.h"
 
+#include <godot_cpp/classes/class_db_singleton.hpp>
+#include <godot_cpp/classes/packed_scene.hpp>
+#include <godot_cpp/classes/scene_state.hpp>
+#include <godot_cpp/templates/hash_set.hpp>
+
 using namespace godot;
 
 namespace petrichor::library {
@@ -54,6 +59,38 @@ bool knows_class(const Type &p_class) {
 	const Type *inner = maybe_object(p_class);
 	const Type &cls = inner ? *inner : p_class;
 	return cls.kind != exec::ValueKind::BINDING || script_class(cls) != nullptr;
+}
+
+// A scene that inherits another has no type for its root, and sets its own properties after those of
+// the other (scene/resources/packed_scene.cpp:300-309, 1136-1147; 6b1d992).
+bool has_root(uint64_t p_scene, const Type &p_class) {
+	Ref<PackedScene> scene(Object::cast_to<PackedScene>(ObjectDB::get_instance(p_scene)));
+	std::optional<Variant> attached;
+	StringName native;
+	for (HashSet<uint64_t> seen; native.is_empty();) {
+		const Ref<SceneState> state = scene.is_valid() ? scene->get_state() : Ref<SceneState>();
+		if (state.is_null() || state->get_node_count() == 0 || seen.has(scene->get_instance_id())) {
+			return false;
+		}
+		seen.insert(scene->get_instance_id());
+		for (int32_t i = 0; !attached && i < state->get_node_property_count(0); i++) {
+			if (state->get_node_property_name(0, i) == StringName("script")) {
+				attached = state->get_node_property_value(0, i);
+			}
+		}
+		native = state->get_node_type(0);
+		scene = state->get_node_instance(0);
+	}
+	StringName base = godot_string(p_class.name);
+	if (p_class.kind == exec::ValueKind::BINDING) {
+		const PetScript *script = attached ? Object::cast_to<PetScript>(static_cast<Object *>(*attached)) : nullptr;
+		if (!script || !script->_can_instantiate() || !script->cls->derives(p_class)) {
+			return false;
+		}
+		base = script->base;
+	}
+	ClassDBSingleton &db = *ClassDBSingleton::get_singleton();
+	return db.is_parent_class(native, base) && db.can_instantiate(native);
 }
 
 Slot fault_slot(FaultKind p_kind) {

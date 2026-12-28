@@ -21,12 +21,16 @@ namespace petrichor::library {
 
 namespace {
 
+bool is_typed_scene(const Type &p_type) {
+	return p_type.kind == exec::ValueKind::OBJECT && !p_type.args.empty();
+}
+
 // A value of the type out of the Variant, held once more, or None: an object
 // that is gone is no value of a class that somebody asks for (spec §4.2.2
-// point 2).
+// point 2), and neither is a scene with another root or none (§3.1.3 point 3).
 bool copy_out(const Type &p_type, const Variant &p_value, Slot *r_slots) {
 	Slot slots[MAX_NATIVE_WIDTH];
-	if (is_gone(p_value) || !lend_item(p_type, p_value, slots)) {
+	if (is_gone(p_value) || !lend_item(p_type, p_value, slots) || (is_typed_scene(p_type) && !has_root(slots[0], *p_type.args[0]))) {
 		return false;
 	}
 	return copy_value(p_type, slots, r_slots);
@@ -107,10 +111,12 @@ FaultKind rows::container_bare(const Type &, Owned a0, Slot *r0) {
 
 // `v as T` looks at the value alone and converts nothing (spec §6.1.2 point 1).
 // Whether the type that the engine's container has for its items is as much as
-// the language's says: a whole number can be of any enum, and an array of
-// arrays does not tell what is in the inner ones (spec §3.1.3 point 3).
+// the language's says: a whole number can be of any enum, an array of arrays
+// does not tell what is in the inner ones, nor one of scenes their roots (spec
+// §3.1.3 point 3).
 bool tag_proves(const Type &p_item) {
-	return p_item.kind != exec::ValueKind::ENUM && p_item.kind != exec::ValueKind::ARRAY && p_item.kind != exec::ValueKind::DICTIONARY;
+	const Type *inner = maybe_object(p_item);
+	return p_item.kind != exec::ValueKind::ENUM && p_item.kind != exec::ValueKind::ARRAY && p_item.kind != exec::ValueKind::DICTIONARY && !is_typed_scene(inner ? *inner : p_item);
 }
 
 FaultKind rows::variant_as(const Type &T, const Variant &a1, OptionOut out) {
