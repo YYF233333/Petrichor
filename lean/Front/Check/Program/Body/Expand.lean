@@ -20,7 +20,7 @@ the selected type. A cross-type transfer needs its own conversions. -/
 def exactBody {ps qs : List Ty} {t : Ty} (want : Ty) (body : Form ps t) : Option (Form qs want) :=
   if h : ps = qs then giving want (h ▸ body) else none
 
-variable (items : List Choice.ItemConversion) (hasDefault : Ty → Bool)
+variable (items : List Choice.ItemConversion) (hasDefault : Ty → Bool) (initialFor : (t : Ty) → Option (Form [] t))
 
 def item? (s t : Ty) : Option (Form [s] t) :=
   items.findSome? fun x =>
@@ -41,7 +41,7 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.array u], `array.shuffle => giving t (reorder u true)
   | [.array u, .builtin .int], `array.resize => do
     -- Growing asks an open type for its default once it is known (§4.5.1).
-    let initial ← if hasDefault u || (u matches .param _) then some <$> fresh u else pure none
+    let initial ← if hasDefault u || (u matches .param _) then some <$> initialFor u else pure none
     giving t (resize u initial)
   | [.array u, _], `array.fill => exactBody t (fill u)
   | [.array u, _], `array.map => do
@@ -54,7 +54,7 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.array u, .array s], `array.append_array => do giving t (transfer (← item? items s u) false)
   | [.dict k v, _], `dict.has_all => exactBody t (hasAll k v)
   | [.dict k v, s], `dict.find_key => giving t (findKey k v s)
-  | [.dict k v, _], `dict.get_or_add => do exactBody t (getOrAdd k v (← fresh v))
+  | [.dict k v, _], `dict.get_or_add => do exactBody t (getOrAdd k v (← initialFor v))
   | [.dict k v, _, _], `dict.get_or_put => exactBody t (getOrPut k v)
   | [d, src, .builtin .bool], `dict.merge => do
     let ⟨k, v, dest⟩ ← destination? d
@@ -94,6 +94,7 @@ temporary. A bare dictionary can even have keys that a typed dictionary
 cannot share with the host (§6.1.2). Local bindings keep their indices. -/
 def expand {Γ : List Ty} {t : Ty} (Δ : List Ty) : Form Γ t → Option (Form Δ t)
   | .arg i _ => seen Δ i t
+  | .initial d args => some (.initial d args)
   | .closedEnum d n => some (.closedEnum d n)
   | .int n => some (.int n)
   | .float x => some (.float x)
@@ -103,7 +104,7 @@ def expand {Γ : List Ty} {t : Ty} (Δ : List Ty) : Form Γ t → Option (Form �
   | .row r es => do
     let xs ← expandAll Δ es
     let ⟨ps, ys⟩ := operands xs
-    return match body? items hasDefault t ps r.name with
+    return match body? items hasDefault initialFor t ps r.name with
       | some body => .on ys body
       | none => .row r xs
   | .call f es => return .call (← expand Δ f) (← expandAll Δ es)

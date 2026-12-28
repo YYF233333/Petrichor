@@ -17,7 +17,7 @@ mutual
 
 /-- Use the resolved paths of the selected operations (§6.6.3). An alias for a type has none. -/
 def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List String
-  | .arg .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => []
+  | .arg .. | .initial .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => []
   | .row r es => (if r.name == `resource.preloaded then (text? es).toList else []) ++ forms es
   | .call f es => form f ++ forms es
   | .case e _ arms => form e ++ formArms arms
@@ -63,7 +63,7 @@ def cell : Cell → Requests
 
 def target : Target → Requests
   | .dispatch on .. | .chosen on .. | .structMethod _ (some on) => recv on
-  | .static .. | .super .. | .structMethod _ none | .initial .. => []
+  | .static .. | .super .. | .structMethod _ none => []
 
 def exprs : List Exp → Requests
   | [] => []

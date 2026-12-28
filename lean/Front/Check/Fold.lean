@@ -21,7 +21,7 @@ point 1). -/
 def Form.isPure {Γ : List Ty} {t : Ty} : Form Γ t → Bool
   | .arg .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => true
   | .row r es => r.isPure && es.isPure
-  | .call .. => false
+  | .initial .. | .call .. => false
   | .case e _ arms => e.isPure && arms.isPure
   | .seq a b | .keep a b => a.isPure && b.isPure
   | .scope a => a.isPure
@@ -116,7 +116,7 @@ def Form.eval (domain : Folding.Domain) {Γ : List Ty} {t : Ty} : Form Γ t → 
     let name := r.name
     let x ← Row.fold domain name ps t vs
     if Row.changes name then stored name (es.place?) x env else .ok (x.1, env)
-  | .call .., _ => .error (.missing `call)
+  | .initial .., _ | .call .., _ => .error (.missing `call)
   | .case e _ arms, env => do
     let (v, env) ← e.eval domain env
     let (k, vs) ← armOf v

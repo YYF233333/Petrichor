@@ -209,7 +209,6 @@ def Target.holds (ts : List Ty) : Target → Bool
   | .dispatch on _ f | .chosen on _ f => takes f ts && Recv.holds on
   | .structMethod f (some (.on e)) => takes f ts && (e.type matches .struct_ ..) && Exp.holds e
   | .super _ f | .static _ f | .structMethod f _ => takes f ts
-  | .initial .. => ts.isEmpty
 
 def Cell.holds : Cell → Bool
   | .of on _ => Recv.holds on

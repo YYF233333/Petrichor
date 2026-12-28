@@ -71,9 +71,6 @@ inductive Target where
   | super (owner : DeclId) (fn : FuncUse)
   /-- The static function itself, once its class has been set up: `C.m()`, and `super.m()`. -/
   | static (owner : DeclId) (fn : FuncUse)
-  /-- The expression for an omitted field. It sees no receiver and counts one layer (§4.1.3). `ownerArgs` are the type
-  arguments of the struct. -/
-  | initial (d : DeclId) (type : Ty) (ownerArgs : List Ty)
   | structMethod (fn : FuncUse) (on : Option Recv)
   /-- The nearest static function from the class on that the object really is of, which is found by its binding, behind the
   arguments: `x.m()`, and `m()` in the code of an object. Then the class that declares it is set up. It gets no object
@@ -132,7 +129,6 @@ end
 
 def Target.result : Target → Ty
   | .dispatch _ _ f | .super _ f | .static _ f | .structMethod f _ | .chosen _ _ f => f.sig.gives
-  | .initial _ t _ => t
 
 def Exp.type : Exp → Ty
   | .const t _ | .var _ t | .self _ t | .read _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ => t
@@ -550,6 +546,11 @@ def ClassItem.static : ClassItem → Bool
   | .property _ => false
   | .part _ => true
 
+inductive DeclDefault where
+  | absent
+  | zero
+  | record (params : List TypeParamId) (fields : Fields)
+
 /-- The classes and interfaces of all scripts whose text could be read. -/
 structure Classes where
   all   : Std.HashMap DeclId Class := {}
@@ -559,7 +560,7 @@ structure Classes where
   items : Std.HashMap DeclId (DeclId × ClassItem) := {}
   /-- Whether a variable of each struct or enum has a value without one that is written (§2.2.3), as the check has found it. That
   is the same for all type arguments, and those of the prelude are here too. -/
-  defaults : Std.HashMap DeclId Bool := {}
+  defaults : Std.HashMap DeclId DeclDefault := {}
   /-- Of each generic function that the project uses. The check of a body needs none of them, so they are listed only before
   emission. -/
   instances : Std.HashMap DeclId (List Instance) := {}
@@ -658,19 +659,6 @@ def hostsOf (c : Class) : List (Func × Func × Option Adapt) :=
       let fill ← c.fills.find? fun fill => fill.asked == asked.decl && fill.runs == f.decl
       return (asked, f, fill.adapt)
 
-/-- Whether a variable of the type `t` has a value without one that is written (§2.2.3). None while `t` is open, and for a
-declaration of which that is not known. -/
-private def hasDefault? : (t : Ty) → Option Bool
-  | .param _ => none
-  | .struct_ d _ | .enum_ (.script d) _ => cs.defaults.get? d
-  -- No declaration has a say in it.
-  | t => some (Check.Builtin.fresh t).isSome
-
-/-- The default of a known type, or that it has none. None where the compiler has no code for it. -/
-def default? (t : Ty) : Option (Check.Form [] (.option t)) := do
-  if ← cs.hasDefault? t then return .row Check.makeSome (.cons (← Check.Builtin.fresh t) .nil)
-  else return .row Check.makeNone .nil
-
 end Classes
 
 namespace Selected
@@ -681,31 +669,40 @@ def assemble {Γ : List Ty} (type : Ty) (tag : String) (fields : List ((t : Ty) 
     fun ⟨t, f⟩ ⟨ts, fs⟩ => ⟨t :: ts, .cons f fs⟩
   .row ⟨.str `make tag⟩ args.2
 
-/-- Evaluate the supplied arguments in source order and the omitted ones in
-declaration order. Only the uses of these values in `make` are reordered (§5.1.2). -/
-def construct (at_ : Out.Place) (type : Ty) (tag : String) (fields : List (DeclId × Ty))
-    («given» : List (DeclId × Exp)) : Option Exp := do
-  let ownerArgs := match type with | .struct_ _ args | .enum_ _ args => args | _ => []
-  let defaults := fields.filterMap fun (d, t) =>
-    if given.any (·.1 == d) then none else some (d, Exp.call at_ (.initial d t ownerArgs) [])
-  let ordered := given ++ defaults
-  let args := ordered.map (·.2)
-  let Γ := args.map Exp.type
+/-- The explicit operands have already been evaluated in source order.
+Only omitted fields call an initializer, in declaration order (§5.1.2). -/
+def construct (type : Ty) (tag : String) (fields : List (DeclId × Ty)) («given» : List (DeclId × Exp)) :
+    Option (Form ((given.map Prod.snd).map Exp.type) type) := do
+  let Γ := (given.map Prod.snd).map Exp.type
+  let ownerArgs := match type with | .struct_ _ args => args | _ => []
   let fs ← fields.mapM fun (d, t) => do
-    let i ← ordered.findIdx? (·.1 == d)
-    if h : Γ[i]? = some t then return (⟨t, .arg i h⟩ : (t : Ty) × Form Γ t)
+    let some i := given.findIdx? (·.1 == d) | return (⟨t, .initial d ownerArgs⟩ : (t : Ty) × Form Γ t)
+    if h : Γ[i]? = some t then return ⟨t, .arg i h⟩
     else none
-  return .op at_ { wants := Γ, form := assemble type tag fs, handsOver := true } args
+  return assemble type tag fs
 
 end Selected
 
-/-- The value that a variable of the type `t` has without one that is written, a local as well as one of a class
-(§2.2.3). None where the compiler has no code for it yet. The code stands at `at_`. -/
-def defaultOf (classes : Option Classes) (at_ : Out.Place) (t : Ty) : Option Exp := do
+/-- Materialize a default already authorized by the checker (§2.2.3). -/
+def initialFor (classes : Option Classes) (t : Ty) : Option (Check.Form [] t) := do
   if let .struct_ d args := t then
-    let (_, { layout := .record fs, typeParams, .. }) ← classes.bind (·.values.get? d) | none
-    return ← Selected.construct at_ t "" (fs.map fun f => (f.decl, Ty.subst (typeParams.zip args) f.type)) []
-  return .op at_ { wants := [], gives := t, form := ← Check.Builtin.fresh t } []
+    let .record params fs ← classes.bind (·.defaults.get? d) | none
+    let fields := fs.map fun f => (f.decl, Ty.subst (params.zip args) f.type)
+    return ← Selected.construct t "" fields []
+  Check.Builtin.fresh t
+
+def defaultOf (classes : Option Classes) (at_ : Out.Place) (t : Ty) : Option Exp := do
+  return .op at_ { wants := [], gives := t, form := ← initialFor classes t } []
+
+/-- Resolve a type parameter. No answer leaves the type open or unsupported.
+An absent default fails only when a new array item is actually requested. -/
+def Classes.default? (cs : Classes) (t : Ty) : Option (Check.Form [] (.option t)) := do
+  let has ← match t with
+    | .param _ => none
+    | .struct_ d _ | .enum_ (.script d) _ => (cs.defaults.get? d).map fun v => !(v matches .absent)
+    | _ => some (Check.Builtin.fresh t).isSome
+  if has then return .row Check.makeSome (.cons (← initialFor (some cs) t) .nil)
+  return .row Check.makeNone .nil
 
 /-! ## Places -/
 

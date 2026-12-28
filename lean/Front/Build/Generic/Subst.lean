@@ -44,6 +44,7 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Check.Form (Γ.map (Ty.su
     have same : Ty.subst σ k.ty = k.ty := by cases k <;> apply subst_builtin
     rw [same]
     exact .text s k
+  | .initial d args => .initial d (tys σ args)
   | .row r es => Check.Row.settled cs.default? ⟨r.name⟩ (forms es)
   | .call f es => .call (by simpa only [subst_mkFunc, List.map_nil, Option.map_none] using form f) (forms es)
   | .case e h arms => .case (form e) (splits σ h) (formArms arms)
@@ -130,10 +131,7 @@ def exp : Exp → Exp
     let there := part cs owner (tys σ args)
     .signal at_ (recv on) there.1 x (Ty.subst σ t) there.2
   | .closure at_ h es => .closure at_ (head cs σ h) (exps es)
-  | .op at_ o es =>
-    -- By itself it can be that of a struct too, whose parts are calls.
-    let known := if o.form.isOpenDefault then defaultOf (some cs) at_ (Ty.subst σ o.gives) else none
-    known.getD (.op at_ (op cs σ o) (exps es))
+  | .op at_ o es => .op at_ (op cs σ o) (exps es)
   | .call at_ to es => .call at_ (target to) (exps es)
   | .new at_ c es xs t =>
     let t := Ty.subst σ t
@@ -155,9 +153,6 @@ def target : Target → Target
   | .dispatch on owner f => .dispatch (recv on) (ownerOf cs σ owner f) (use cs σ f)
   | .super owner f => .super (ownerOf cs σ owner f) (use cs σ f)
   | .static owner f => .static (ownerOf cs σ owner f) (use cs σ f)
-  | .initial d t args =>
-    let there := part cs d (tys σ args)
-    .initial there.1 (Ty.subst σ t) there.2
   | .structMethod f none => .structMethod (use cs σ f) none
   | .structMethod f (some on) => .structMethod (use cs σ f) (some (recv on))
   | .chosen on owner f => .chosen (recv on) (ownerOf cs σ owner f) (use cs σ f)
