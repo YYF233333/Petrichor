@@ -576,7 +576,9 @@ static func prime() -> int:
     check(found["gate.pet"] == ("done", []), f"the default can fill value before saved reads it: {found['gate.pet']}")
     for path in ("empty.pet", "fixed.pet", "nested.pet"):
         status, errors = found[path]
-        check(status == "invalid" and any('"value"' in e and not is_marked(e) for e in errors), f"{path}: reading value is too early: {found[path]}")
+        line = scripts[path].split("saved := value")[0].count("\n") + 1
+        early = any(e.startswith(f"res://{path}:{line}:") and '"value"' in e and not is_marked(e) for e in errors)
+        check(status == "invalid" and early, f"{path}: reading value is too early: {found[path]}")
 
 
 def unknown():

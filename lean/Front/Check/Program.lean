@@ -116,13 +116,12 @@ private def externals (v : DeclView) : Externals where
 /-- Check the scripts and their scenes against the same snapshot. -/
 def check (host : DeclView) (s : Snapshot) : Analysis :=
   let p := project host s
-  -- A base in another file can fill a slot before an initializer in this one reads it.
   let selected := p.files.map (·.map (p.bodies s.debug))
-  let checked := selected.filterMap (·.toOption)
-  let early := p.early (checked.flatMap (·.bodies))
-  let cycles := Loads.cycles p (checked.map fun f => (f.file, f.bodies))
+  let checked := selected.filterMap fun file => file.toOption.map fun f => (f.file, f.bodies)
+  let early := p.early checked
+  let cycles := Loads.cycles p checked
   let files : List (String × Except (List Problem) Checked × List Notice) := (s.scripts.zip selected).map fun (source, file) => (source.path, match file with
-    | .ok x => p.checked x (early x.file ++ cycles x.file.id)
+    | .ok x => p.checked x (early.getD x.file.id [] ++ cycles x.file.id)
     -- Of a file without a tree nothing else is known.
     | .error problems => (.error problems, []))
   { externals := externals p.view, debug := s.debug, position := p.position, excerpt := p.excerpt, files, scenes := p.scenes }

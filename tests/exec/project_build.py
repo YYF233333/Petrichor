@@ -353,7 +353,7 @@ def deliveries():
     """Explicit arguments precede omitted fields (§5.1.2). Each new slot and each missing
     key gets a new value, also for a type parameter and a generic struct (§2.2.3, §2.7.3, §4.5.1).
     Paid has no default, even though its only field has type int."""
-    files = folder("dispatch")
+    files = folder("deliveries")
     line = files["store.pet"][:files["store.pet"].index("rows.resize(size)")].count("\n") + 1
     return Program(files, ["store.pet"], ["2 1", "3 4 5 6 []", "2 2 [42]", "7 8", "9 10 []", "11 [7]", "12", "13", "14 [5]", "15 16", "0"],
                    (("NoDefault", "store.pet", line),))

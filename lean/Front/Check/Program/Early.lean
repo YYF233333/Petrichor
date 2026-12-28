@@ -346,13 +346,14 @@ end
 
 end Early
 
-/-- §5.1.1: the reads in a file that are certain to come too early. `all` has the selected bodies of every file, as a class
-begins with the first values of those above it. -/
-def Project.early (p : Project) (all : List BodyResult) : File → List Problem :=
-  let of : Std.HashMap DeclId (List Body) := all.foldl (init := {}) fun of b =>
+/-- A base in another file can fill a slot before an initializer reads it (§5.1.1). -/
+def Project.early (p : Project) (files : List (File × List BodyResult)) : Std.HashMap UInt32 (List Problem) :=
+  let of : Std.HashMap DeclId (List Body) := (files.flatMap Prod.snd).foldl (init := {}) fun of b =>
     of.insert b.id.owner (b.toBody :: of.getD b.id.owner [])
   let body (b : BodyId) := (of.getD b.owner []).find? (·.id == b)
   let quiet := Early.quietFields body p
-  fun f => (f.cls :: f.inner).flatMap fun c => (Early.ofClass body p (fun d => !quiet.contains d) c).map p.problem
+  let check := Early.ofClass body p (fun d => !quiet.contains d)
+  files.foldl (init := {}) fun errors (f, _) =>
+    errors.insert f.id (((f.cls :: f.inner).flatMap check).map p.problem)
 
 end Front.Check.Program
