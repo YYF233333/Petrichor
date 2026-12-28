@@ -349,6 +349,16 @@ def loot():
                    (("NoDefault", "chest.pet", line),))
 
 
+def deliveries():
+    """Explicit arguments precede omitted fields (§5.1.2). Each new slot and each missing
+    key gets a new value, also for a type parameter and a generic struct (§2.2.3, §2.7.3, §4.5.1).
+    Paid has no default, even though its only field has type int."""
+    files = folder("dispatch")
+    line = files["store.pet"][:files["store.pet"].index("rows.resize(size)")].count("\n") + 1
+    return Program(files, ["store.pet"], ["2 1", "3 4 5 6 []", "2 2 [42]", "7 8", "9 10 []", "11 [7]", "12", "13", "14 [5]", "15 16", "0"],
+                   (("NoDefault", "store.pet", line),))
+
+
 def stash():
     """The arguments tell the type of the first stash, and the variable that of the second. The third
     has it from an alias, and counts with the second alone. Another script tells the slots of the two
@@ -395,6 +405,7 @@ def pressure():
         "anchor": Program(folder("anchor"), ["anchor.pet", "select.pet"], ["(-1280.0, -720.0)", "(-1278.0, -720.0)"],
             (("NarrowInt", "select.pet", 6),), engine=True),
         "loot": loot(),
+        "deliveries": deliveries(),
         "stash": stash(),
         "rewards": Program({"rewards.pet": (HERE / "rewards.pet").read_text(encoding="utf-8")},
             ["rewards.pet"], ["cancelled", "opening", "Coin", "Pass"], engine=True),

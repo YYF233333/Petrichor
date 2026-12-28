@@ -1,0 +1,47 @@
+extends Node
+
+func fit[T](rows: Array[T], size: int) -> void:
+	rows.resize(size)
+
+func fetch[T: Default](rows: Dictionary[int, T]) -> T:
+	return rows.get_or_add(1)
+
+func blank[T: Default]() -> T:
+	var result: T
+	return result
+
+func stock[T](size: int) -> Array[Dispatch.Parcel[T]]:
+	var rows: Array[Dispatch.Parcel[T]] = []
+	rows.resize(size)
+	return rows
+
+func _ready() -> void:
+	var ticket := Dispatch.Ticket(stamp = Dispatch.issue())
+	print(ticket.id, " ", ticket.stamp)
+	var tickets: Array[Dispatch.Ticket] = [ticket]
+	tickets.resize(3)
+	tickets[1].marks.append(42)
+	print(tickets[1].id, " ", tickets[1].stamp, " ", tickets[2].id, " ", tickets[2].stamp, " ", tickets[2].marks)
+	tickets.resize(2)
+	tickets.resize(2)
+	print(tickets.size(), " ", tickets[0].id, " ", tickets[1].marks)
+	var issued: Dictionary[int, Dispatch.Ticket] = {}
+	print(issued.get_or_add(1).id, " ", issued.get_or_add(1).stamp)
+	var parcels: Array[Dispatch.Parcel[String]] = []
+	fit(parcels, 2)
+	parcels[0].goods.append("pen")
+	print(parcels[0].id, " ", parcels[1].id, " ", parcels[1].goods)
+	var pending: Dictionary[int, Dispatch.Parcel[int]] = {}
+	fetch(pending).goods.append(7)
+	print(fetch(pending).id, " ", pending[1].goods)
+	print(blank[Dispatch.Parcel[String]]().id)
+	var direct: Dispatch.Parcel[int]
+	print(direct.id)
+	var made := Dispatch.Parcel(goods = [5])
+	print(made.id, " ", made.goods)
+	var shelves := stock[String](2)
+	print(shelves[0].id, " ", shelves[1].id)
+	var paid := [Dispatch.Paid(price = 3)]
+	fit(paid, 0)
+	print(paid.size())
+	fit(paid, 1)

@@ -1,0 +1,19 @@
+class_name Dispatch
+
+static var serial := 0
+
+pub static func issue() -> int:
+	serial += 1
+	return serial
+
+pub struct Ticket:
+	var id: int = Dispatch.issue()
+	var stamp: int = Dispatch.issue()
+	var marks: Array[int] = []
+
+pub struct Parcel[T]:
+	var id: int = Dispatch.issue()
+	var goods: Array[T] = []
+
+pub struct Paid:
+	var price: int

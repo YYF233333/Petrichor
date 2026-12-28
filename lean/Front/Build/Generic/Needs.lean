@@ -130,7 +130,6 @@ private def needsOfRecv : Recv → List Need
 private def needsOfTarget : Target → List Need
   | .dispatch on _ f | .chosen on _ f | .structMethod f (some on) => needsOfUse cs f ++ needsOfRecv on
   | .super _ f | .static _ f | .structMethod f none => needsOfUse cs f
-  | .initial _ t _ => classesIn t
 
 private def needsOfCell : Cell → List Need
   | .of on (.member f) => needsOfOwner f.owner f.ownerArgs ++ needsOfRecv on

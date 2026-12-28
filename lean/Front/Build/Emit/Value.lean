@@ -1,5 +1,6 @@
 module
 
+public import Front.Build.Emit.Calls
 public import Front.Build.Emit.Operation
 
 public section
@@ -298,6 +299,12 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
   | .arg i _, env => match env[i]? with
     | some v => return v
     | none => stop "an operation has too few operands"
+  | .initial d args, _ => do
+    let field ← if args.isEmpty then pure d else do
+      let some f := (← read).checked.classes.at_? d args
+        | lacking d args "a struct with these type arguments is not supported yet"
+      pure f
+    return { code := .op (← called (.init field)) [.atom (.var ctx)] (← here) }
   | .closedEnum _ n, _ => do
     let ty ← coreType t
     let p := (← get).sigma

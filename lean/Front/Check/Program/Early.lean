@@ -50,7 +50,7 @@ mutual
 def formRuns {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
   | .arg .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => false
   | .row r es => rowRuns r || formsRun es
-  | .call .. => true
+  | .initial .. | .call .. => true
   | .case e _ arms => formRuns e || armsRun arms
   | .seq a b | .keep a b => formRuns a || formRuns b
   | .scope a => formRuns a
@@ -191,7 +191,7 @@ def recv : Recv → M Unit
 
 def target : Target → M Unit
   | .dispatch on .. | .chosen on .. | .structMethod _ (some on) => recv on
-  | .super .. | .static .. | .initial .. | .structMethod _ none => pure ()
+  | .super .. | .static .. | .structMethod _ none => pure ()
 
 /-- What stands before the value that `x` holds. -/
 def cell : Cell → M Unit

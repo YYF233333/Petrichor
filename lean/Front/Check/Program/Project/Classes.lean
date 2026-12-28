@@ -306,12 +306,16 @@ structure Described where
   unshown : List DeclId
 
 /-- For `Classes.defaults`. What is not certain is not in it. -/
-def Scripts.defaults (s : Scripts) (v : DeclView) : Std.HashMap DeclId Bool :=
+def Scripts.defaults (s : Scripts) (v : DeclView) (cs : Classes) : Std.HashMap DeclId DeclDefault :=
   (s.all.flatMap (·.made)).foldl (init := {}) fun all m =>
     let has (t : View) : Option Bool := ((Check.hasDefault [] t).run v {}).1.toOption
-    let found := match m.decl.kind with
-      | .struct_ => has (.struct_ m.id [])
-      | .enum_ => has (.enum_ (.script m.id) [])
+    let found : Option DeclDefault := do
+      match m.decl.kind with
+      | .struct_ =>
+        unless ← has (.struct_ m.id []) do return .absent
+        let (_, { layout := .record fs, typeParams, .. }) ← cs.values.get? m.id | none
+        return .record typeParams fs
+      | .enum_ => return if ← has (.enum_ (.script m.id) []) then .zero else .absent
       | _ => none
     (found.map (all.insert m.id ·)).getD all
 
@@ -327,7 +331,7 @@ def Scripts.described (s : Scripts) (known : Known) : Described :=
     let (fills, more) := fillsOf v alone c
     let (serves, others) := parted (servesOf v alone c)
     ({ c with fills, serves }, why ++ more ++ others)
-  { classes := { Classes.of (whole.map (·.1)) with defaults := s.defaults v }
+  { classes := { Classes.of (whole.map (·.1)) with defaults := s.defaults v alone }
     unshown := found.flatMap (·.2.1), lacks := whole.foldl (init := {}) fun lacks (c, why) => lacks.insert c.decl why }
 
 /-- Why the class lacks something, itself or in what stands above it. -/
