@@ -10,9 +10,8 @@ public section
 The bytes of what a call gives back (src/admit/front.h), by the rules of
 Front.Wire.
 
-C++ gets no `Issue`. The call that finds one makes its text, so the names and types
-in it are among what the call has asked for, and the report is made again when one
-of them changes.
+No `Issue` crosses. The call that finds one makes its text, so the names and types
+in it are among what the call has asked for.
 -/
 
 namespace Out
@@ -179,8 +178,8 @@ def texts : Codec (Option DeclId × List View) := (option declId).pair (list vie
 autoloads. -/
 def savedInput : Codec (Option UInt32) := option word
 
-/-- What stands in the place of the items of a cycle, in their order, each `sized`:
-C++ stores it without looking into it. -/
+/-- What stands in the place of the items of a cycle, in their order, each `sized`,
+so that it can be taken out without being read. -/
 def substitutes : (is : List Item) → ((i : Item) → i.Ans) → ByteArray → ByteArray
   | [], _, b => b
   | i :: is, of, b => substitutes is of ((sized (result i)).put (of i) b)

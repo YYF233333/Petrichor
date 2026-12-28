@@ -289,67 +289,6 @@ wire::Bytes ScriptInputs::cycle(const std::vector<wire::Item> &p_items) const {
 	return input.bytes();
 }
 
-std::vector<wire::Item> ScriptInputs::heads(uint32_t p_file) const {
-	using I = wire::Item;
-	using P = wire::Part;
-	std::vector<I> found;
-	for (const auto &[id, place] : decls_->declarations(p_file)) {
-		const wire::Decl decl = *decls_->decl(id);
-		switch (decl.kind) {
-			case wire::DeclKind::Cls:
-				found.push_back({ I::Base{ id } });
-				found.push_back({ I::Cls{ id } });
-				break;
-			case wire::DeclKind::Iface:
-				found.push_back({ I::Iface{ id } });
-				break;
-			case wire::DeclKind::Var:
-			case wire::DeclKind::Field:
-				found.push_back({ I::Type{ id, { P::Value{} } } });
-				break;
-			case wire::DeclKind::Const:
-				if (decl.typed) {
-					found.push_back({ I::Type{ id, { P::Value{} } } });
-				} else {
-					found.push_back({ I::Alias{ id, std::nullopt } });
-				}
-				break;
-			case wire::DeclKind::Case:
-				found.push_back({ I::Const{ id } });
-				break;
-			case wire::DeclKind::Func:
-				found.push_back({ I::Type{ id, { P::Result{} } } });
-				[[fallthrough]];
-			case wire::DeclKind::Signal:
-				for (uint32_t i = 0; i < decl.params.size(); i++) {
-					found.push_back({ I::Type{ id, { P::Param{ i } } } });
-				}
-				break;
-			default:
-				break;
-		}
-		if (!decl.type_params.empty()) {
-			found.push_back({ I::Params{ id } });
-		}
-	}
-	// After what they ask for, so that few of them are begun twice.
-	for (const auto &[id, place] : decls_->declarations(p_file)) {
-		found.push_back({ I::Legal{ id } });
-	}
-	return found;
-}
-
-std::vector<wire::Item> ScriptInputs::body_items(uint32_t p_file) const {
-	const outline::Script &script = *decls_->script(p_file);
-	std::vector<wire::Item> found;
-	for (const auto &[id, place] : decls_->declarations(p_file)) {
-		for (const Code &code : bodies_of(script, place)) {
-			found.push_back({ wire::Item::Body{ { id, code.role } } });
-		}
-	}
-	return found;
-}
-
 wire::Bytes ScriptInputs::file(uint32_t p_file) const {
 	return file(p_file, false);
 }

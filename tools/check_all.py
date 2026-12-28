@@ -176,18 +176,11 @@ def compiler_checks(steps, folder, godot, jobs, inputs):
         "recovery": "*test_tree.cpp",
         "project": "*test_project.cpp",
         "front": "*test_front_run.cpp",
-        "solver": "*test_solver.cpp",
     }
     filters = {name: ["--source-file=" + pattern] for name, pattern in groups.items()}
     filters["rest"] = ["--source-file-exclude=" + ",".join(groups.values())]
     filters["front-check"].append("--test-suite-exclude=table-reuse")
     filters["table-reuse"] = ["--test-suite=table-reuse"]
-    # Keep the whole edit history of each project on one solver.
-    filters["state"].append("--test-suite-exclude=edit-reports")
-    projects = ("project", "deck", "breakout")
-    for name in projects:
-        filters["edits-" + name] = ["--test-suite=edit-reports", "--subcase=*/" + name]
-    filters["edits-rest"] = ["--test-suite=edit-reports", "--subcase-exclude=" + ",".join("*/" + name for name in projects)]
 
     def part(name):
         producer = ["compiler-" + name, ["compiler-tests", *filters[name]]]

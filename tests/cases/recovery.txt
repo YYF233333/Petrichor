@@ -1,0 +1,126 @@
+# Diagnostics in a file with a syntax error
+#
+# Observed on Linux x86_64 at aab4516e2795ac48244b05bb7aa8657b0c724c8f
+# (tree fda5f8dc5facc5d82c4229bb2361308dd324a81b). The marks in the .pet
+# files give the expectations. No test reads these observations.
+#
+# Of the 497 programs in run.cases(), 93 got a syntax error from Project.
+# In three of those, the old solver on the recovered tree matched marks
+# that the old parser run missed or left to the checker. Below are all 76,
+# including those before the syntax error. The old solver checked no scenes.
+#
+# To check a file again, run python tests/cases/run.py --only ch2/parts
+# (or the other name), once as written and once with --parser. To isolate
+# the other marks, repeat the Project check on a copy with just the indicated
+# lines blanked. In the control used here, run.script removed the marks first.
+# We replaced every byte of each such line except LF with a space. All 76
+# reports had the same code, severity and byte range in this control.
+#
+# Each header gives the input in tests/cases, its Git blob and the only
+# Project report on the original. Lines and byte columns count from 1.
+# Ranges [begin,end) count bytes from 0 in the script after removing marks.
+# The last field is the original marked piece. The two onready_export
+# reports were warnings. All others were errors.
+
+## ch2/parts.pet  71efc7bf56d9726732d36b6d38fbef1b671e9d5a
+# Project reported syntax at byte 1229 on line 64. Control blanked 64 and 68.
+# Recovery missed empty_slot at weight (76:9). The control found it at
+# [1466,1472). Both missed the second unnamed_field on line 43, lacks
+# on line 57 and no_body on line 117.
+# Line:column  [begin,end)  code               marked piece
+  17:6         [301,302)    needs_type         a
+  19:15        [333,334)    no_self            b
+  20:15        [349,353)    no_self            self
+  21:15        [370,374)    no_self            made
+  32:6         [509,510)    duplicate          a
+  35:7         [547,548)    duplicate          b
+  41:14        [696,697)    unnamed_field      p
+  43:14        [755,756)    unnamed_field      1
+  44:21        [782,783)    named_arg          z
+  45:21        [810,811)    duplicate          x = 2
+  46:13        [830,837)    missing_fields     (y = 2)
+  62:20        [1203,1204)  duplicate          A }
+  66:23        [1263,1264)  duplicate          n: int)
+  88:8         [1669,1672)  no_self            own
+  89:8         [1681,1685)  no_self            self
+  90:2         [1692,1702)  no_self            own_method
+  94:28        [1793,1797)  not_below          Item
+  94:50        [1815,1820)  not_below          Node?
+  103:34       [2069,2074)  mismatch           shows
+  114:10       [2320,2322)  no_body            super.answer()
+  122:7        [2452,2457)  modifier           _init
+  134:4        [2716,2720)  ambiguous_member   turn
+  141:15       [2854,2857)  not_bound          Ord
+
+## ch2/override.pet  004dc9f74d85323774a2f46b089c52637515385c
+# Project reported syntax at byte 7125 on line 289. Control blanked 289.
+# Both missed no_body on line 320. The control also reported 16 uses
+# of unsupported parameter lists.
+# Line:column  [begin,end)  code               marked piece
+  60:7         [892,897)    override           count
+  63:7         [967,972)    override           count
+  72:7         [1208,1216)  override           optional
+  75:7         [1287,1291)  override           rest
+  86:7         [1620,1625)  override           takes
+  92:7         [1751,1756)  override           gives
+  142:7        [3260,3264)  override           text
+  143:7        [3300,3306)  override           packed
+  144:7        [3337,3341)  override           blow
+  145:7        [3374,3379)  override           blows
+  146:7        [3411,3416)  override           maybe
+  147:7        [3445,3448)  override           any
+  148:7        [3478,3482)  override           task
+  149:7        [3521,3525)  override           back
+  152:7        [3600,3606)  override           number
+  155:7        [3672,3678)  override           number
+  158:7        [3748,3755)  override           nothing
+  166:7        [3991,3995)  override           list
+  174:7        [4167,4172)  override           waits
+  177:13       [4238,4243)  override           gives
+  185:7        [4459,4463)  override           same
+  188:7        [4528,4532)  override           same
+  191:7        [4604,4608)  override           same
+  196:6        [4748,4753)  inherited          field
+  197:8        [4766,4771)  inherited          LIMIT
+  198:9        [4785,4790)  inherited          fired
+  200:6        [4836,4841)  inherited          gives
+  201:14       [4859,4864)  inherited          count
+  204:7        [4931,4936)  inherited          fixed
+  210:14       [5081,5086)  override           fixed
+  213:14       [5161,5166)  override           fixed
+  216:7        [5227,5242)  inherited          get_child_count
+  217:6        [5267,5271)  inherited          name
+  220:6        [5315,5320)  inherited          field
+  229:7        [5581,5589)  override           _process
+  230:7        [5622,5638)  override           _physics_process
+  231:13       [5667,5673)  override           _ready
+  248:10       [6025,6032)  mismatch           A.new()
+  263:15       [6483,6485)  needs_type         xs
+  268:6        [6636,6641)  inherited          _init
+  272:6        [6720,6725)  inherited          _init
+  273:6        [6740,6752)  inherited          _static_init
+  293:3        [7174,7179)  no_member          super
+  297:3        [7234,7239)  no_self            super.nothing
+  338:7        [8300,8304)  override           some
+
+## ch2/annotations.pet  54208c416ec05a041c526a48f48cf27cb7877319
+# Project reported syntax at byte 1683 on line 55. Control blanked 55.
+# Recovery also gave 12 internal errors. The control reported two
+# unsupported uses of @rpc. Neither found unused_ignore on line 62.
+# The old parser run included two further annotation errors from the
+# warning region check, on lines 73 and 75 at [2320,2336) and
+# [2419,2435). The control reported both. The C++ parser alone does not.
+# Line:column  [begin,end)  code               marked piece
+  16:2         [309,321)    annotation         export_range
+  23:2         [515,533)    annotation         export_tool_button
+  38:28        [1080,1085)  lacks              Plain
+  39:30        [1130,1146)  lacks              Result[int, int]
+  40:28        [1188,1193)  lacks              Plain
+  41:14        [1215,1220)  lacks              shown: Plain
+  61:2         [1831,1838)  onready_export     onready
+  72:2         [2257,2264)  onready_export     onready
+
+# Unmarked reports can follow from recovery itself. For example, in
+# ch1/refused.pet cases 28 and 79, recovery reported needs_type at
+# [85,86) and [108,109) respectively, in each case taken as a separate
+# program. Neither error has a mark.

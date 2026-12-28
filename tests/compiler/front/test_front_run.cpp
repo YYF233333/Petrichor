@@ -2,19 +2,18 @@
 #include "compiler/front/input.h"
 #include "compiler/project/project.h"
 #include "doctest.h"
+#include "front/call_front.h"
+#include "front/known_items.h"
 #include "front/lean_library.h"
 #include "front/project_files.h"
-#include "front/solver.h"
 
+#include <algorithm>
 #include <fstream>
 #include <map>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <string_view>
-
-// The front end in Lean: its items through the solver, and whole projects as the editor has
-// them checked. A failed REQUIRE goes on here (SConstruct), so each value is tested before use.
 
 using namespace petrichor::tests;
 namespace base = petrichor::compiler::base;
@@ -23,7 +22,18 @@ namespace project = petrichor::compiler::project;
 
 namespace {
 
-const front::StopFlag GO{ front::Stop::No };
+class OtherItems final : public front::Items {
+	const KnownItems &all_;
+	const std::vector<wire::Item> &except_;
+
+public:
+	OtherItems(const KnownItems &p_all, const std::vector<wire::Item> &p_except) :
+			all_(p_all), except_(p_except) {}
+
+	const wire::Bytes *find(const wire::Item &p_item) const override {
+		return std::find(except_.begin(), except_.end(), p_item) == except_.end() ? all_.find(p_item) : nullptr;
+	}
+};
 
 const char *kind_of(const wire::Item &p_item) {
 	static const char *const NAMES[] = { "alias", "base", "params", "cls", "iface", "type", "const", "legal", "body", "required", "loaded" };
@@ -115,7 +125,7 @@ std::optional<Checked> checked(const FileBytes &p_files) {
 
 } // namespace
 
-TEST_CASE("the solver over Lean gives the answers of the sample projects") {
+TEST_CASE("Lean on the parsed samples gives the answers worked out by hand") {
 	if (!lean_front() || !samples_folder()) {
 		return;
 	}
@@ -131,127 +141,72 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 		const ProjectFiles project(entry.path(), &*expected);
 		CHECK(project.numbered());
 		const front::ScriptInputs inputs(project.decls());
-		front::Store store;
-		front::Solver solver(lean_front(), store);
-		std::vector<wire::Item> items;
-		for (const Answered &answered : expected->items) {
-			items.push_back(std::get<wire::Item>(answered.question));
-		}
+		const KnownItems answers(*expected);
+		CHECK_FALSE(expected->items.empty());
 		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-			solver.set_state(project.facts(), inputs);
-			// One by one, so that a mistake tells of which.
-			for (const wire::Item &item : items) {
-				const std::string of = shown(item, wire::encode(item));
+			CAPTURE(name);
+			const auto check = [&](PetrichorFrontJob job, const wire::Bytes &input, const OtherItems &others, const wire::Item &item, const wire::Bytes &answer) {
+				const Called called = call_here(job, input, &project.facts(), &others);
+				if (called.status != PETRICHOR_FRONT_DONE || called.results != 1) {
+					FAIL_CHECK("status " << called.status << ", results " << called.results);
+					return false;
+				}
+				if (called.unanswered) {
+					const auto *missing = std::get_if<wire::Item>(&*called.unanswered);
+					FAIL_CHECK((missing ? shown(*missing, wire::encode(*missing)) : "unanswered fact"));
+					return false;
+				}
+				CHECK_MESSAGE(called.answer == answer, shown(item, called.answer) << " expected " << shown(item, answer));
+				return true;
+			};
+			std::set<wire::Bytes> on_cycle;
+			for (const auto &cycle : expected->cycles) {
+				const OtherItems others(answers, cycle);
+				wire::Bytes substitutes;
+				for (size_t i = 0; i < cycle.size(); i++) {
+					const wire::Item &item = cycle[i];
+					const std::string of = shown(item, wire::encode(item));
+					CAPTURE(of);
+					const wire::Bytes *answer = answers.find(item);
+					const auto input = inputs.item(item);
+					if (!answer || !input) {
+						FAIL_CHECK("missing cycle member");
+						return;
+					}
+					const Called called = call_here(PETRICHOR_FRONT_ITEM, *input, &project.facts(), &others);
+					CHECK(called.status == PETRICHOR_FRONT_DONE);
+					CHECK(called.unanswered == wire::Question(cycle[(i + 1) % cycle.size()]));
+					wire::write_sized(substitutes, *answer);
+					on_cycle.insert(wire::encode(item));
+				}
+				if (!cycle.empty() && check(PETRICHOR_FRONT_CYCLE, inputs.cycle(cycle), others, cycle.front(), substitutes)) {
+					for (const wire::Item &item : cycle) {
+						counts[kind_of(item)]++;
+					}
+				}
+			}
+			for (const Answered &answered : expected->items) {
+				const wire::Item &item = std::get<wire::Item>(answered.question);
+				const wire::Bytes key = wire::encode(item);
+				if (on_cycle.count(key)) {
+					continue;
+				}
+				const std::string of = shown(item, key);
 				CAPTURE(of);
-				check_done(solver.items({ item }, GO));
+				const auto input = inputs.item(item);
+				if (!input) {
+					FAIL_CHECK("no parsed input");
+				} else if (check(PETRICHOR_FRONT_ITEM, *input, OtherItems(answers, { item }), item, answered.answer)) {
+					counts[kind_of(item)]++;
+				}
 			}
 		}));
-		for (const Answered &answered : expected->items) {
-			const wire::Item &item = std::get<wire::Item>(answered.question);
-			const std::string of = shown(item, wire::encode(item));
-			CAPTURE(of);
-			const front::Result *result = store.item(wire::encode(item));
-			CHECK(result);
-			if (!result) {
-				continue;
-			}
-			CHECK(shown(item, result->answer) == shown(item, answered.answer));
-			counts[kind_of(item)]++;
-		}
 	}
 	std::ostringstream text;
 	for (const auto &[kind, count] : counts) {
 		text << kind << ' ' << count << " compared; ";
 	}
 	MESSAGE(text.str());
-}
-
-// Every search for a name goes up the bases, and so it must not go round a circle of them
-// as often as the project has classes: whoever types an `extends` makes such a circle.
-TEST_CASE("a circle of classes costs no more questions in a large project") {
-	if (!lean_front()) {
-		return;
-	}
-	std::string functions = "\n";
-	for (int i = 0; i < 20; i++) {
-		functions += "pub func f" + std::to_string(i) + "(x: int) -> Thing:\n\treturn Thing.new()\n\n";
-	}
-	const auto questions = [&](FileBytes p_files, int p_classes) {
-		std::string &others = p_files["others.pet"];
-		for (int i = 0; i < p_classes; i++) {
-			others += "class K" + std::to_string(i) + ":\n\tpass\n\n";
-		}
-		const ProjectFiles project(p_files, nullptr);
-		const front::ScriptInputs inputs(project.decls());
-		std::vector<uint32_t> files;
-		for (const auto &script : project.decls().scripts()) {
-			files.push_back(script.outline->file.index());
-		}
-		front::Store store;
-		front::Solver solver(lean_front(), store);
-		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-			solver.set_state(project.facts(), inputs);
-			check_done(solver.files(files, GO));
-		}));
-		return solver.counts().questions;
-	};
-	const auto growth = [&](const FileBytes &p_files) {
-		const uint64_t small = questions(p_files, 10);
-		const uint64_t large = questions(p_files, 1000);
-		CHECK(large > small);
-		return large - small;
-	};
-	const std::string thing = "class_name Thing extends RefCounted\n";
-	const uint64_t without = growth({ { "a.pet", "class_name A extends B\n" + functions }, { "b.pet", "class_name B extends Node\n" }, { "thing.pet", thing } });
-	const std::vector<FileBytes> circles = {
-		{ { "a.pet", "class_name A extends A\n" + functions }, { "thing.pet", thing } },
-		{ { "a.pet", "class_name A extends B\n" + functions }, { "b.pet", "class_name B extends A\n" }, { "thing.pet", thing } },
-		{ { "a.pet", "class_name A extends B\n" + functions }, { "b.pet", "class_name B extends C\n" }, { "c.pet", "class_name C extends A\n" }, { "thing.pet", thing } },
-		// Below a circle.
-		{ { "a.pet", "class_name A extends B\n" + functions }, { "b.pet", "class_name B extends C\n" }, { "c.pet", "class_name C extends B\n" }, { "thing.pet", thing } },
-	};
-	for (size_t i = 0; i < circles.size(); i++) {
-		CAPTURE(i);
-		CHECK(growth(circles[i]) <= without);
-	}
-}
-
-// A call that has to wait for an item begins again. When one call checked all bodies of a file,
-// it began again for each constant that a function needed, and 60 constants with their functions
-// took seven seconds.
-TEST_CASE("the questions of a file grow with its size and not with its square") {
-	if (!lean_front()) {
-		return;
-	}
-	const auto questions = [](int p_pairs) {
-		std::string text = "class_name Pairs\n";
-		for (int i = 0; i < p_pairs; i++) {
-			const std::string n = std::to_string(i);
-			text += "\nconst C" + n + " := " + n + " * 2\nfunc f" + n + "(x: int) -> int:\n\treturn x + C" + n + "\n";
-		}
-		const ProjectFiles project(FileBytes{ { "pairs.pet", text } }, nullptr);
-		const front::ScriptInputs inputs(project.decls());
-		std::vector<uint32_t> files;
-		for (const auto &script : project.decls().scripts()) {
-			files.push_back(script.outline->file.index());
-		}
-		front::Store store;
-		front::Solver solver(lean_front(), store);
-		CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-			solver.set_state(project.facts(), inputs);
-			check_done(solver.files(files, GO));
-		}));
-		return solver.counts().questions;
-	};
-	const uint64_t few = questions(40);
-	const uint64_t more = questions(80);
-	const uint64_t many = questions(160);
-	CAPTURE(few);
-	CAPTURE(more);
-	CAPTURE(many);
-	CHECK(more > few);
-	// Twice as many for twice the size. With the square it is four times, less what is linear.
-	CHECK(2 * (many - more) <= 5 * (more - few));
 }
 
 // tests/front/real has how many scripts each project has, and behind that its reports. Without an
@@ -297,4 +252,23 @@ TEST_CASE("a type in a header is checked where nothing names the declaration") {
 	if (all) {
 		CHECK(all->reports == "a.pet:3: not_below at `int`: \"int\" does not extend \"Node\".\n");
 	}
+}
+
+TEST_CASE("each class in an inheritance cycle points to its next base") {
+	if (!lean_front()) {
+		return;
+	}
+	const auto all = checked({ { "a.pet", "class_name A extends B\n" }, { "b.pet", "class_name B extends C\n" }, { "c.pet", "class_name C extends B\n" } });
+	if (!all) {
+		return;
+	}
+	const std::string &reports = all->reports;
+	CAPTURE(reports);
+	const auto points_to = [&](std::string_view report, std::string_view target) {
+		const size_t at = reports.find(report);
+		return at != std::string::npos && reports.find(target, at) < reports.find('\n', at);
+	};
+	CHECK(points_to("b.pet:1: cycle at `B`", "res://c.pet:1:12"));
+	CHECK(points_to("c.pet:1: cycle at `C`", "res://b.pet:1:12"));
+	CHECK(reports.find("a.pet:1: cycle") == std::string::npos);
 }

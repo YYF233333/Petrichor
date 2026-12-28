@@ -80,14 +80,13 @@ std::vector<uint8_t> lines_of(uint32_t p_file, const outline::DeclFacts &p_decls
 		return {};
 	}
 	const std::map<std::string, wire::Piece> texts = pieces_of(p_file, p_decls, p_tables);
-	const Places places(p_tables, p_decls, nullptr);
 	std::vector<exec::PieceLines> pieces = exec::places_of(artifact);
 	for (exec::PieceLines &piece : pieces) {
 		std::vector<exec::PlaceLine> found;
 		const auto text = texts.find(piece.piece);
 		for (const exec::PlaceLine &place : piece.places) {
 			const wire::Spot spot = place.operator_ == 0 ? wire::Spot{ wire::Spot::Node{ place.node } } : wire::Spot{ wire::Spot::Operator{ place.node, place.operator_ - 1 } };
-			const auto range = text == texts.end() ? std::nullopt : places.range(wire::Stand{ wire::Stand::Code{ { text->second, spot } } });
+			const auto range = text == texts.end() ? std::nullopt : location_of({ text->second, spot }, p_decls);
 			if (range) {
 				found.push_back({ place.node, place.operator_, script->tree->lines.line_of(range->span.begin) + 1 });
 			}
