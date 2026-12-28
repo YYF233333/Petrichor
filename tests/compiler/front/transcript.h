@@ -6,9 +6,6 @@
 // answers worked out by hand. A test reads the project itself from its files, asks
 // its own code the same questions and compares the bytes. For the numbers to agree it
 // first gives names, files and declarations theirs, by `number`.
-//
-// The other way round, a test writes what C++ answers about a project, and
-// `front-check <folder>` holds that to lean/Front/Facts.lean.
 
 #include "compiler/base/decl_id.h"
 #include "compiler/front/wire.gen.h"

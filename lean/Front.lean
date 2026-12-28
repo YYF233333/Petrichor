@@ -13,7 +13,6 @@ import Front.Sample
 import Front.Proof.Order
 import Front.Proof.Facts
 import Front.Proof.Hier
-import Front.Proof.Input
 import Front.Proof.Legal
 import Front.Proof.Naming
 import Front.Proof.Native
@@ -30,7 +29,6 @@ import Front.Reads
 import Front.Message
 import Front.OutWire
 import Front.Transcript
-import Front.Proof.Transcript
 import Front.SceneSample
 import Front.Proof.OutSample
 import Front.Proof.Judge

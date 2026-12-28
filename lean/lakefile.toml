@@ -1,6 +1,6 @@
 name = "corek"
 moreLeanArgs = ["-j1", "-M3000"]
-defaultTargets = ["CoreK", "CoreE", "CompilerGoals", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "build-test", "syntax-check", "fit-test", "decl-test", "Grammar", "grammar"]
+defaultTargets = ["CoreK", "CoreE", "CompilerGoals", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "build-test", "syntax-check", "fit-test", "decl-test", "Grammar", "grammar"]
 
 [leanOptions]
 autoImplicit = false
@@ -132,11 +132,6 @@ root = "DeclTest"
 [[lean_exe]]
 name = "front-test"
 root = "FrontTest"
-
-# Holds what C++ answers about projects to what the theorems expect of it.
-[[lean_exe]]
-name = "front-check"
-root = "FrontCheck"
 
 # Compiles scripts to artifacts without an engine.
 [[lean_exe]]

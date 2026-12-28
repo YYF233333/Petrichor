@@ -159,8 +159,7 @@ class Dispatch(unittest.TestCase):
         self.cli(*args, error="sources changed")
 
     def test_readers_need_current_inputs(self):
-        for reader in ("front-check", "syntax-check"):
-            self.assertTrue({"front-test", "compiler-tests"} <= set(dispatch.checks([reader])))
+        self.assertTrue({"front-test", "compiler-tests"} <= set(dispatch.checks(["syntax-check"])))
         self.assertEqual(dispatch.checks(["compile"]), ["format", "kinds", "words", "rows", "lake", "corek-trace", "scons", "compile"])
 
     def test_scope_update_preserves_both_roles_and_original_base(self):

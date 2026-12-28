@@ -254,6 +254,67 @@ TEST_CASE("a type in a header is checked where nothing names the declaration") {
 	}
 }
 
+// docs/spec 06 §6.6.2
+TEST_CASE("the paths of a class are looked up at the nodes whose scripts extend it") {
+	if (!lean_front()) {
+		return;
+	}
+	const std::string ready = "func _ready() -> void:\n\tprint($Name.text)\n";
+	const std::string direct = "class_name ParentActor extends Node2D\n\n" + ready;
+	const std::string nested = "class_name ParentActor\n\npub class Inner extends Node2D:\n\tfunc _ready() -> void:\n\t\tprint($Name.text)\n";
+	const auto scene = [](const std::string &p_node) {
+		return "[gd_scene format=3]\n\n[ext_resource type=\"Script\" path=\"res://child.pet\" id=\"1\"]\n\n[node name=\"Actor\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n\n[node name=\"" + p_node + "\" type=\"Label\" parent=\".\"]\n";
+	};
+	struct Way {
+		const char *child;
+		const std::string &parent;
+		const char *place;
+	};
+	const Way ways[] = {
+		{ "extends ParentActor\n", direct, "parent.pet:4: no_node at `$Name`" },
+		{ "extends \"parent.pet\"\n", direct, "parent.pet:4: no_node at `$Name`" },
+		{ "extends Base\n\nconst Base = ParentActor\n", direct, "parent.pet:4: no_node at `$Name`" },
+		{ "extends ParentActor.Inner\n", nested, "parent.pet:5: no_node at `$Name`" },
+	};
+	for (const Way &way : ways) {
+		const std::string child = way.child;
+		CAPTURE(child);
+		for (const std::string node : { "Name", "Renamed" }) {
+			CAPTURE(node);
+			const std::optional<Checked> all = checked({
+					{ "parent.pet", way.parent },
+					{ "child.pet", child },
+					{ "actor.tscn", scene(node) },
+			});
+			if (!all) {
+				continue;
+			}
+			const std::string &reports = all->reports;
+			CAPTURE(reports);
+			if (node == "Name") {
+				CHECK(reports.empty());
+			} else {
+				CHECK(reports.rfind(way.place, 0) == 0);
+				CHECK(reports.find('\n') == reports.size() - 1);
+			}
+		}
+	}
+	// No node of the scene runs a class that its script does not extend.
+	for (const std::string node : { "Name", "Renamed" }) {
+		CAPTURE(node);
+		const std::optional<Checked> all = checked({
+				{ "parent.pet", "class_name ParentActor extends Node2D\n\nfunc _ready() -> void:\n\tprint($Name)\n" },
+				{ "child.pet", "extends Node2D\n" },
+				{ "actor.tscn", scene(node) },
+		});
+		if (all) {
+			const std::string &reports = all->reports;
+			CAPTURE(reports);
+			CHECK(reports.find("no_node") == std::string::npos);
+		}
+	}
+}
+
 TEST_CASE("each class in an inheritance cycle points to its next base") {
 	if (!lean_front()) {
 		return;

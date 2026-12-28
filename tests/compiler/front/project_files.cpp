@@ -1,33 +1,21 @@
 #include "front/project_files.h"
 
-#include "compiler/syntax/tree_wire.h"
 #include "front/engine_table.h"
 #include "front/gdscript_members.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <map>
-#include <set>
 #include <sstream>
 
 namespace petrichor::tests {
 
 namespace base = compiler::base;
-namespace engine = compiler::engine;
-namespace front = compiler::front;
-namespace names = compiler::names;
-namespace outline = compiler::outline;
 namespace project = compiler::project;
 namespace snapshot = compiler::snapshot;
-namespace syntax = compiler::syntax;
 using snapshot::FileKind;
 
 namespace {
-
-class NoItems final : public front::Items {
-public:
-	const wire::Bytes *find(const wire::Item &) const override { return nullptr; }
-};
 
 // What the engine and its importers make of a file.
 const std::map<std::string, std::pair<FileKind, const char *>> KINDS = {
@@ -88,16 +76,6 @@ snapshot::ProjectSettings settings_of(const std::string &p_text, const std::map<
 		}
 	}
 	return settings;
-}
-
-std::set<std::string> strings_in(const syntax::ParsedFile &p_file) {
-	std::set<std::string> found;
-	for (syntax::TokenIndex token = 0; token < p_file.tokens.size(); token++) {
-		if (p_file.tokens.kind(token) == syntax::TokenKind::String) {
-			found.insert(syntax::string_value(p_file.tokens, token));
-		}
-	}
-	return found;
 }
 
 } // namespace
@@ -302,152 +280,6 @@ void ProjectFiles::read_members(const FileBytes &p_files) {
 
 const snapshot::ForeignMembers &ProjectFiles::members(base::FileId p_script) const {
 	return *inputs_.foreign_members(p_script, facts().parts().host->foreign_version());
-}
-
-// The path in a call such as `get_node("A")` that begins at the token.
-static std::optional<std::string> path_argument(const syntax::ParsedFile &p_file, syntax::TokenIndex p_token) {
-	const syntax::TokenArray &tokens = p_file.tokens;
-	const auto next = [&](syntax::TokenIndex p_from) {
-		while (p_from < tokens.size() && syntax::is_trivia(tokens.kind(p_from))) {
-			p_from++;
-		}
-		return p_from;
-	};
-	const syntax::TokenIndex name = next(p_token);
-	const syntax::TokenIndex open = next(name + 1);
-	const syntax::TokenIndex path = next(open + 1);
-	if (path >= tokens.size() || tokens.kind(path) != syntax::TokenKind::String || tokens.text(open) != "(") {
-		return std::nullopt;
-	}
-	const std::string_view text = tokens.text(name);
-	const bool finds = text == "get_node" || text == "get_node_or_null" || text == "has_node";
-	return finds ? std::optional<std::string>(syntax::string_value(tokens, path)) : std::nullopt;
-}
-
-// The paths in a script that can lead to a node, and whether it is certain that they are
-// paths: after `$` and as an argument that names a node, but not in other strings. Also one
-// after the other as in `$A.get_node("B")`.
-static std::map<std::string, bool> node_paths(const syntax::ParsedFile &p_file) {
-	std::map<std::string, bool> found;
-	const std::set<std::string> strings = strings_in(p_file);
-	for (const std::string &text : strings) {
-		found.emplace(text, false);
-	}
-	for (syntax::TokenIndex token = 0; token < p_file.tokens.size(); token++) {
-		if (!syntax::is_trivia(p_file.tokens.kind(token))) {
-			if (const std::optional<std::string> path = path_argument(p_file, token)) {
-				found[*path] = true;
-			}
-		}
-	}
-	for (syntax::NodeIndex node = 0; node < p_file.tree.size(); node++) {
-		if (p_file.tree.kind(node) != syntax::NodeKind::GetNode) {
-			continue;
-		}
-		if (const std::optional<std::string> path = syntax::path_of(p_file.tree, p_file.tokens, node)) {
-			found[*path] = true;
-			for (const std::string &text : strings) {
-				found.emplace(*path + "/" + text, false);
-			}
-			const syntax::TokenIndex after = p_file.tree.end_token(node);
-			if (after < p_file.tokens.size() && p_file.tokens.text(after) == ".") {
-				if (const std::optional<std::string> more = path_argument(p_file, after + 1)) {
-					found[*path + "/" + *more] = true;
-				}
-			}
-		}
-	}
-	return found;
-}
-
-Transcript ProjectFiles::transcript(const front::Items *p_items, std::optional<front::Missing> *r_waits) const {
-	using F = wire::Fact;
-	using I = wire::Item;
-	const NoItems none;
-	const front::Items &items = p_items ? *p_items : none;
-	const auto ask = [&](const F &p_question, wire::Bytes &r_answer) {
-		const std::optional<front::Missing> waits = facts().answer(p_question, items, r_answer);
-		if (waits && r_waits && !*r_waits) {
-			*r_waits = waits;
-		}
-	};
-	Transcript transcript;
-	std::vector<F> questions;
-	decls().questions(questions);
-	facts().parts().names->questions(questions);
-	facts().parts().host->questions(questions);
-	for (const uint32_t file : facts().parts().scenes->files()) {
-		questions.push_back({ F::Saved{ file } });
-	}
-	for (const outline::Script &script : decls().scripts()) {
-		for (const std::string &text : strings_in(*script.tree)) {
-			questions.push_back({ F::Resource{ script.outline->file.index(), text } });
-			questions.push_back({ F::Resource{ std::nullopt, text } });
-		}
-	}
-	std::map<std::string, bool> paths;
-	if (p_items) {
-		for (const outline::Script &script : decls().scripts()) {
-			for (const auto &[path, certain] : node_paths(*script.tree)) {
-				paths[path] = paths[path] || certain;
-			}
-		}
-		for (const outline::Script &script : decls().scripts()) {
-			// From a class that stands on no node, no string leads to one.
-			const wire::ClassRef cls{ wire::ClassRef::Script{ { script.outline->file.index(), 0 } } };
-			wire::Bytes bytes;
-			ask({ F::Nodes{ cls, "." } }, bytes);
-			wire::Nodes nodes;
-			const bool stands = wire::decode(bytes, nodes) && !nodes.hits.empty();
-			for (const auto &[path, certain] : paths) {
-				if (stands || certain) {
-					questions.push_back({ F::Nodes{ cls, path } });
-				}
-			}
-		}
-	}
-	const wire::Bytes missing = wire::encode(wire::Resource{ wire::Resource::Missing{} });
-	const wire::Bytes no_nodes = wire::encode(wire::Nodes{});
-	std::set<wire::Bytes> seen;
-	for (const F &question : questions) {
-		Answered answered{ question, {} };
-		ask(question, answered.answer);
-		bool nothing = question.kind() == F::Kind::Resource && answered.answer == missing;
-		if (const F::Nodes *of = question.if_is<F::Nodes>()) {
-			// Of a string that leads to no node, nothing says that it is a path.
-			wire::Nodes nodes;
-			nothing = answered.answer == no_nodes || (!paths.at(of->path) && wire::decode(answered.answer, nodes) && nodes.hits.empty());
-		}
-		if (!nothing && seen.insert(wire::encode(question)).second) {
-			transcript.facts.push_back(std::move(answered));
-		}
-	}
-
-	const wire::DeclId prelude{ decls().scripts()[0].outline->file.index(), 0 };
-	const auto find = [&](wire::DeclId p_in, const char *p_name) { return decls().named(p_in, tables_->names.intern(p_name).index()).at(0); };
-	const wire::DeclId message = find(find(prelude, "ConversionError"), "message");
-	transcript.items.push_back({ I{ I::Type{ message, wire::Part{ wire::Part::Value{} } } }, wire::encode(std::optional<wire::View>(wire::View{ wire::View::Builtin{ wire::Builtin::String } })) });
-	int64_t number = 0;
-	for (const wire::DeclId reason : decls().members(find(prelude, "CancelReason"))) {
-		transcript.items.push_back({ I{ I::Const{ reason } }, wire::encode(wire::ConstAns{ wire::ConstAns::Value{ wire::ConstVal{ wire::ConstVal::Int{ number++ } } } }) });
-	}
-
-	transcript.files.emplace_back(prelude.file, "");
-	for (const base::FileId file : state_->snapshot().files()) {
-		transcript.files.emplace_back(file.index(), tables_->paths.text(file));
-	}
-	for (const outline::Script &script : decls().scripts()) {
-		std::vector<wire::DeclId> ids;
-		for (const auto &[id, place] : decls().declarations(script.outline->file.index())) {
-			ids.push_back(id);
-		}
-		transcript.decls.emplace_back(script.outline->file.index(), std::move(ids));
-	}
-	// Last, as an answer can give a name its number.
-	for (uint32_t i = 0; i < tables_->names.size(); i++) {
-		transcript.names.emplace_back(i, tables_->names.text(tables_->names.at(i)));
-	}
-	return transcript;
 }
 
 } // namespace petrichor::tests

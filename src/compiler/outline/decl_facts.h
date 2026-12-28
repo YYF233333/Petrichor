@@ -66,8 +66,7 @@ public:
 	// The declarations of a file, each before those in it, in the order of the source, with
 	// their places in Outline::decls.
 	std::vector<std::pair<front::wire::DeclId, uint32_t>> declarations(uint32_t p_file) const;
-	// Every question to which the answer is not that there is nothing, for the
-	// transcripts (tests/compiler/front/transcript.h).
+	// Every question to which the answer is not that there is nothing, for tests.
 	void questions(std::vector<front::wire::Fact> &r_questions) const;
 
 private:

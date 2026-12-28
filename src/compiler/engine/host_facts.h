@@ -55,9 +55,8 @@ public:
 
 	// The engine's meaning of a name outside every class.
 	std::optional<front::wire::Global> global(front::wire::NameId p_name) const;
-	// Every question to which the answer is not that there is nothing, for the
-	// transcripts (tests/compiler/front/transcript.h). Of a member only that of the class
-	// that declares it, and none that is unknown.
+	// Every question to which the answer is not that there is nothing, for tests. Of a
+	// member only that of the class that declares it, and none that is unknown.
 	void questions(std::vector<front::wire::Fact> &r_questions) const;
 
 	// The engine's table changes only when an extension comes or goes.

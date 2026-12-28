@@ -7,9 +7,10 @@ public section
 /-
 What the answers meet, and who sees to it.
 
-`FactsOk` is C++'s part. Each condition holds of the outline, the name tables
-and the engine's tables by the way they are built, and the tests of that side
-check it on real data.
+`FactsOk` is about the facts. In the check and the build of a project, those of names and of
+the engine come from C++, whose tests hold them to it (tests/compiler/base/test_base.cpp and
+front/test_host_facts.cpp). Those of scripts, files and scenes Lean works out itself
+(`Front.Check.Program`). In the calls for one item or one file all of them come from C++.
 
 `ItemsOk` is Lean's own part. Every item that a call gives meets its condition,
 given the facts and the items it asked for (`solveBase_ok` and the others in
@@ -44,7 +45,7 @@ def inside (k p : DeclKind) : Bool :=
 
 end DeclKind
 
-/-! ## C++'s part -/
+/-! ## The facts -/
 
 /-- Every type in it. -/
 def HostFunc.tys (f : HostFunc) : List Ty :=
@@ -127,8 +128,8 @@ structure FactsOk (v : DeclView) : Prop where
     | .cls c, _, _ => (v.fact (.hostClass c)).isSome = true
     | _, _, _ => True
   resource : ∀ w p c, v.fact (.resource w p) = .script c → v.topClass c
-  /-- `struct ConversionError` and `enum CancelReason` (§2.6.1), which C++ reads
-  from a text of its own, the prelude, like any script. No other meaning can take
+  /-- `struct ConversionError` and `enum CancelReason` (§2.6.1), which are read
+  from a text of their own, the prelude, like any script. No other meaning can take
   their names (§2.1.1). -/
   prelude : (v.fact (.global Word.ConversionError)).head? = some (.decl Front.conversionError) ∧
     (v.fact (.global Word.CancelReason)).head? = some (.decl Front.cancelReason)

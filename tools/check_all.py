@@ -84,7 +84,7 @@ STAGES = [
      ["scons", ["scons", "library", "case_reports", "compiler_tests"]]],
     [["generated", [*PY, "tests/core-e/generated.py", "thirdparty/godot-cpp/gdextension/extension_api-4-8.json", "build"]]],
     [["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
-    [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]], ["front-check", ["lean:front-check", "../build/front-facts"]]],
+    [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]]],
      *independent(["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]],
@@ -141,8 +141,6 @@ def run(step, folder, godot, projects=None):
     if command[0] == "cd:lean":
         cwd, command = ROOT / "lean", command[1:]
     elif command[0].startswith("lean:"):
-        if name == "front-check":
-            env["LEAN_NUM_THREADS"] = str(JOBS)
         cwd, command = ROOT / "lean", [str(ROOT / "lean/.lake/build/bin" / (command[0][5:] + EXE)), *command[1:]]
     elif command[0] == "lake":
         cwd, command = ROOT / "lean", [*tool("lake"), *command[1:]]
@@ -152,7 +150,7 @@ def run(step, folder, godot, projects=None):
     elif command[0] == "compiler-tests":
         library = sorted((ROOT / "tests/exec/project/bin").glob(LIBRARY))
         env.update(PETRICHOR_SYNTAX_BYTES="build/syntax-bytes", PETRICHOR_LEAN_LIBRARY=str(library[0]) if library else "missing", PETRICHOR_FRONT_SAMPLES="build/front-samples",
-                   PETRICHOR_FRONT_FACTS="build/front-facts", PETRICHOR_FRONT_PROJECTS=projects)
+                   PETRICHOR_FRONT_PROJECTS=projects)
         command = [str(ROOT / "tests/compiler/bin" / ("compiler_tests" + EXE)), *command[1:]]
     elif name in CASES:
         command += ["--full", "--write", str(folder / f"{name}.states")]
@@ -168,9 +166,8 @@ def run(step, folder, godot, projects=None):
 
 
 def compiler_checks(steps, folder, godot, jobs, inputs):
-    # Each capture has one writer. Start its Lean reader as soon as that process exits.
+    # The file of trees has one writer. Start its Lean reader as soon as that process exits.
     groups = {
-        "front-check": "*test_facts.cpp",
         "syntax-check": "*test_tree_wire.cpp",
         "state": "*test_state.cpp",
         "recovery": "*test_tree.cpp",
@@ -179,8 +176,6 @@ def compiler_checks(steps, folder, godot, jobs, inputs):
     }
     filters = {name: ["--source-file=" + pattern] for name, pattern in groups.items()}
     filters["rest"] = ["--source-file-exclude=" + ",".join(groups.values())]
-    filters["front-check"].append("--test-suite-exclude=table-reuse")
-    filters["table-reuse"] = ["--test-suite=table-reuse"]
 
     def part(name):
         producer = ["compiler-" + name, ["compiler-tests", *filters[name]]]
@@ -211,7 +206,6 @@ def chain(item, folder, godot, alone):
             print(f"compiler-tests: {problem}", flush=True)
             return [("compiler-tests", -1)]
         (ROOT / "build/syntax-bytes").unlink(missing_ok=True)
-        shutil.rmtree(ROOT / "build/front-facts")
         jobs = min(os.cpu_count() or 1, 16) if alone and "PETRICHOR_TEST_JOBS" not in os.environ else JOBS
         if jobs > 1:
             return compiler_checks(item[1:], folder, godot, jobs, inputs)
@@ -364,8 +358,7 @@ def check(godot, only, previous=None, fail_on_regression=False):
     before, head = tree(), git("rev-parse", "HEAD")
     folder = RUNS / f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{before[:10]}"
     folder.mkdir(parents=True)
-    for name in ("front-samples", "front-facts"):
-        (ROOT / "build" / name).mkdir(parents=True, exist_ok=True)
+    (ROOT / "build/front-samples").mkdir(parents=True, exist_ok=True)
     print(f"{folder.relative_to(ROOT).as_posix()}: tree {before[:10]}, on {head[:10]}", flush=True)
     codes = {}
     blocked = False
