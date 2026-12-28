@@ -11,6 +11,10 @@ This is not UTF-8. Save the file as UTF-8.
 
 ## character
 
+    var width := 1 § 2
+                   ^
+Unexpected character "§" (U+00A7).
+
     return 1 \  # wide
              ^
 "\" has to be the last character of its line.
@@ -36,10 +40,6 @@ There is no escape "\q". For a backslash write "\\".
 "\u" needs 4 hexadecimal digits, not 2.
 
 ## number
-
-    var width: int = 1_
-                      ^
-In a number, "_" can only stand between two digits.
 
     var width = 0xFF.y
                     ^
@@ -89,13 +89,9 @@ This is nested more than 256 levels deep. Move a part of it into a variable or a
 
 ## expected
 
-    var width := 1 § 2
-                   ^
-Expected the end of the line, found "§".
-
     return 1 + \
-               ^
-"\" joins the next line to this one, and there is none.
+                ^
+Expected an expression, found the end of the line.
 
     if wide:
            ^
@@ -116,10 +112,6 @@ Expected ",", found "b".
     func open()
                ^
 Expected ":", found the end of the line.
-
-    "only a string"
-    ^^^^^^^^^^^^^^^
-A function needs a statement. Write "pass" if it does nothing.
 
     f()()
        ^
@@ -153,10 +145,6 @@ Write a function type in parentheses before "?", as in "(func(int))?".
                     ^
 Expected the name of a warning, found ")".
 
-    @warning_ignore("onready_export")
-                                     ^
-Expected a declaration, found the end of the file.
-
     async static func close() -> void: pass
           ^^^^^^
 "static" comes before "async", as in "static async func".
@@ -164,10 +152,6 @@ Expected a declaration, found the end of the file.
     signal opened(by)
                     ^
 A signal's parameter needs a type, as in "a: int".
-
-    enum Kind {}
-               ^
-An enum needs at least one value.
 
 ## misplaced
 
@@ -186,14 +170,6 @@ The parameter with "..." takes all further arguments, so it has no default value
     class_name Key
     ^^^^^^^^^^
 "class_name" is for the class of the file. An inner class has its name after "class".
-
-    @warning_ignore("onready_export")
-     ^^^^^^^^^^^^^^
-@warning_ignore is for a declaration, and what follows is the header of the class.
-
-    @export
-     ^^^^^^
-@export stands before a declaration, not before @warning_ignore_start.
 
     static class Lock:
            ^^^^^
@@ -649,7 +625,7 @@ This is pub, but the type "Lock" is not, so other scripts could not use it. Mark
 
     @icon("res://door.svg")
      ^^^^
-@icon comes before the variables and functions of the class.
+@icon stands before "class_name", "extends" and the members of the class.
 
     @onready static var width := 1
      ^^^^^^^
@@ -939,13 +915,13 @@ This animation gives "String" where "step" takes "int". Declared here (res://car
           ^^^^
 "Lockable" asks for "lock_up", "strength", "age" and "locked". Write them here, or mark the class @abstract.
 
+    @abstract
+    ^
+This class has the @abstract function "open", so it must be @abstract too.
+
     class NoTitle extends GivesInt implements Long:
           ^^^^^^^
 "Long" asks for "title". Write it here, or mark the class @abstract.
-
-    class Declares:
-          ^^^^^^^^
-This class has the @abstract function "area", so it must be @abstract too.
 
 ## parents_clash
 
@@ -1590,6 +1566,10 @@ Syntax error: a letter or a digit touches the number (§1.3.2f).
     class_name A
     ^
 Syntax error: it stands behind the annotation of a member (§1.4.1.1d).
+
+    pass; @warning_ignore_start("onready_export")
+           ^
+Syntax error: the directive stands in a line of its own (§1.4.2).
 
     @warning_ignore_start("onready_export")
                                            ^

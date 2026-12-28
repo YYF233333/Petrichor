@@ -187,14 +187,18 @@ def statements (deeper : Deeper) (inBlock : Bool) : Read (List Stmt) := do
       if !inBlock then
         take
         refuse "1.4.2" "an annotation stands above the line with the body"
+      if let .word name ← ahead 0 then
+        if regions.contains name && found.any (!· matches .annotation _) then
+          take
+          refuse "1.4.2" "the directive stands in a line of its own"
       let (name, note) ← annotation deeper
       if regions.contains name then
         if !(← atLine) then refuse "1.4.1.1e" "a line break follows the directive"
         return some (.annotation note :: found, false)
       nextLine
-      modify ({ · with owed := true })
+      modify ({ · with owed := [name] })
       return some (.annotation note :: found, true)
-    modify ({ · with owed := false })
+    modify ({ · with owed := [] })
     let (compound, one) ← statement deeper
     let more ← if compound then pure false else if ← semicolon then pure !(← atEnd) else pure false
     return some (one :: found, more)

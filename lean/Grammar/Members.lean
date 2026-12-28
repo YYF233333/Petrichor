@@ -194,7 +194,7 @@ def item {α : Type} (deeper : Deeper) (of : Lines α) : Read (List α × Bool) 
     let (_, item) ← annotation deeper
     if !(← atLine) then refuse "1.4.1.1e" "a line break has to follow"
     if !regions.contains name then note
-    if !notes.isEmpty then modify ({ · with owed := true })
+    modify fun left => { left with owed := left.owed ++ notes.map (·.1) }
     return (notes.map (of.annotation ·.2) ++ [of.annotation item], false)
   | .literal (.string _), _, some text =>
     if !notes.isEmpty then refuse "1.4.1.2a" "a text has no annotations"
@@ -207,8 +207,9 @@ def item {α : Type} (deeper : Deeper) (of : Lines α) : Read (List α × Bool) 
     return ([← placed do take; return of.pass], true)
   | _, _, _ =>
     let group := if notes.isEmpty then none else some ⟨place, notes.map (·.2)⟩
-    modify ({ · with owed := false })
-    return ([← of.declaration ⟨first, group, notes.map (·.1)⟩], true)
+    let names := (← get).owed ++ notes.map (·.1)
+    modify ({ · with owed := [] })
+    return ([← of.declaration ⟨first, group, names⟩], true)
 
 /-- [1.1.4] The items in a line, with `;` between them. The parts of a head can stand in one without
 ([1.4.1.1a]). `one`: there is a single one, in the line of its class ([1.2.3c]). -/
@@ -262,7 +263,7 @@ def interfaceMember (deeper : Deeper) (front : Front) : Read InterfaceMember := 
 annotations; in a file, `implements` is the last one. -/
 def headPart (file : Bool) (front : Front) (part : Had) : Read Unit := do
   let had := (← get).had
-  if front.notes.isSome then refuse "1.4.1.1d" "it stands behind the annotation of a member"
+  if !front.names.isEmpty then refuse "1.4.1.1d" "it stands behind the annotation of a member"
   if had.contains part || had.contains .member || (file && had.contains .implements) then
     refuse "1.4.1.1a" "this part of the head cannot stand here"
   modify fun left => { left with had := part :: left.had }

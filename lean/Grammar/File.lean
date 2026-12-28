@@ -50,7 +50,7 @@ def beforeHead (deeper : Deeper) (ignores : Bool) : Read (Option (String × Item
     let behind ← get
     if name == "abstract" && (← takesAbstract deeper) then
       -- The declaration reads its own annotations. A text can stand before it here only.
-      set (if behind.here.token matches .literal (.string _) then behind else left)
+      set (if behind.here.token matches .literal (.string _) then { behind with owed := [name] } else left)
       return if behind.here.token matches .literal (.string _) then some (name, .annotation note) else none
     set { behind with ofHead := left.index :: behind.ofHead }
     return some (name, .annotation note)

@@ -128,6 +128,15 @@ extends Node  #! misplaced at `extends Node`
 @export  #! misplaced at `export`
 class_name A
 
+#> 1.4.1.1d 1.4.1.1e: a directive between them changes nothing in that
+@export
+@warning_ignore_start("onready_export")
+class_name A  #! misplaced at `class_name A`
+
+#> 1.4.2: a directive has a line of its own
+func a() -> void:
+	pass; @warning_ignore_start("onready_export")  #! misplaced at `@warning_ignore_start("onready_export")`
+
 #> 1.4.1.1e: an annotation before a directive is about a declaration behind it
 class A:
 	@export

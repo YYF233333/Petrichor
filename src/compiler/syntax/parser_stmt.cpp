@@ -1166,7 +1166,7 @@ Parser::Annotated Parser::annotations(Members p_members, bool p_texts) {
 			any = true;
 			continue;
 		}
-		others = p_texts;
+		others = p_texts && name == "abstract"; // Any other annotation ends the head, and with it the texts.
 		TokenIndex name_token = NO_TOKEN;
 		if (annotation(name_token).kind == NodeKind::Error) {
 			if (!line_failed_) {

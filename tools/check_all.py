@@ -86,6 +86,7 @@ STAGES = [
     [["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
     [["compiler-tests", ["compiler-tests"]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["parsers", [*PY, "tests/cases/run.py", "--parser"]],
+      ["grammars", [*PY, "tests/grammar/native.py"]],
       ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]],
       ["functions", [*PY, "tests/cases/functions.py", "GODOT"]], ["gdscript", [*PY, "tests/cases/godot.py", "GODOT"]],

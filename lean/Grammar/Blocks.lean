@@ -45,7 +45,7 @@ def atEnd : Read Bool := do
 
 /-- [1.4.1.1e], [1.4.2] Where a block or a body ends, there is no annotation left without what it is about. -/
 def nothingOwed : Read Unit := do
-  if (← get).owed then refuse "1.4.1.1e" "nothing follows that the annotation is about"
+  if !(← get).owed.isEmpty then refuse "1.4.1.1e" "nothing follows that the annotation is about"
 
 /-- [1.2.2b2] The lines of a block that stands `width` far in, from the first one on.
 It ends with a line that stands less far in; where that is a depth of no block

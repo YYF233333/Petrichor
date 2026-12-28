@@ -55,8 +55,8 @@ structure Left where
   tabs : Option Bool := none
   /-- Nothing was read since a block ended ([1.2.4f]). -/
   afterBlock : Bool := false
-  /-- An annotation stands before here, and what it is about does not yet ([1.4.1.1e]). -/
-  owed : Bool := false
+  /-- The annotations that stand before here, while what they are about does not yet ([1.4.1.1e]). -/
+  owed : List String := []
   /-- What the class around has had so far. -/
   had : List Had := []
   /-- The accessors of the variable that is being read, `true` for a `set` ([2.2.4]). -/

@@ -233,3 +233,24 @@ class Shape:
 
 @reflect func shown() -> void:
 	print("made")
+
+#> 1.4.1.1c 2.5: before a method it is about the method, so the class of the file is none that it says to be abstract
+@abstract  #! unimplemented at `@abstract`
+"It opens."
+@warning_ignore_start("onready_export")
+func open() -> void
+
+#> 1.4.1.1e: behind the head, a directive between them leaves it to its method too
+#> call shown()
+#>   open
+@abstract class Door:
+	@abstract
+	@warning_ignore_start("onready_export")
+	func open() -> void
+	@warning_ignore_restore("onready_export")
+
+class Gate extends Door:
+	func open() -> void: print("open")
+
+@reflect func shown() -> void:
+	Gate.new().open()
