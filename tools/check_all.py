@@ -337,8 +337,9 @@ def changes(before, after, scope):
             if scope and (not old or not new):
                 note(f"{name}: step failed without identifiable diagnostics, check both logs")
                 incomplete = True
-            if scope and name == "texts" and any(line.startswith("tests/front/texts.txt does not have") for line in old.keys() & new.keys()):
-                note("texts: both snapshots differ without the actual text differences, review tests/front/texts.txt")
+            if (scope and name == "texts" and "+++ these texts" not in old.keys() & new.keys()
+                    and any(line.startswith("tests/front/texts.txt does not have") for line in old.keys() & new.keys())):
+                note("texts: missing text differences in a failed run, review tests/front/texts.txt")
                 incomplete = True
             added, gone = new - old, old - new
             additions |= bool(added)
