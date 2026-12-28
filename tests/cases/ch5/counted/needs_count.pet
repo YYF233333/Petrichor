@@ -1,0 +1,8 @@
+class_name NeedsCount
+extends Node
+
+#> 5.1.2.2b3: the engine makes the script of a node without arguments, and on the class that the script extends or one below it
+var count: int
+
+pub func _init(n: int) -> void:
+	count = n

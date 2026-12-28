@@ -1,0 +1,30 @@
+# §6.5.1 and §6.3.1: the leaves of an export, and the types that depend on the class around it.
+
+struct Params:
+	var strength: float = 1.0
+	var bias: float = 1.0
+
+struct Outer:
+	var params: Params = Params()
+
+
+#> 6.3.1a 6.5.1.1: a leaf has not the name of a property of the engine, which can have a `/` as well
+class Joint extends PinJoint3D:
+	@export var params: Params = Params()  #! inherited at `params`
+	@export var outer: Outer = Outer()
+	@export var settings: Params = Params()
+
+
+#> 6.5.1.4: a resource stands in no scene, so it has no path to a node
+class Stored extends Resource:
+	@export var node: Node2D? = None  #! lacks at `Node2D?`
+	@export var part: Resource? = None
+
+
+#> 6.5.1.3 2.7.1.2a: a type parameter is exported if its constraint says that it can be
+class Bounded[T: Node] extends Node:
+	@export var one: T
+	@export var all: Array[T] = []
+
+class Loose[T] extends Node:
+	@export var one: T  #! lacks at `T`

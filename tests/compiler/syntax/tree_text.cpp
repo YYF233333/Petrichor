@@ -1,20 +1,24 @@
 #include "syntax/tree_text.h"
 
-#include "compiler/syntax/cst.h"
-
-#include <algorithm>
-#include <cstring>
+#include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <vector>
 
 namespace petrichor::tests {
 
+using syntax::NodeIndex;
 using syntax::NodeKind;
+using syntax::TokenIndex;
 using syntax::TokenKind;
 
 namespace {
 
+// By syntax::BinaryOp and syntax::UnaryOp.
 const char *const BINARY[] = { "or", "and", "in", "not in", "==", "!=", "<", "<=", ">", ">=", "|", "^", "&", "<<", ">>", "+", "-", "*", "/", "%", "**" };
 const char *const UNARY[] = { "-", "+", "~", "not" };
+static_assert(std::size(BINARY) == size_t(syntax::BinaryOp::Power) + 1);
+static_assert(std::size(UNARY) == size_t(syntax::UnaryOp::Not) + 1);
 
 // The names of a kind's slots; empty where it has at most one.
 std::vector<const char *> slot_names(NodeKind p_kind) {
@@ -67,94 +71,129 @@ std::vector<const char *> slot_names(NodeKind p_kind) {
 	}
 }
 
-class Reader {
-public:
-	Reader(const std::vector<uint8_t> &p_bytes, const NamedParse &p_parse, size_t p_from, WireText &r_text) :
-			bytes_(p_bytes), parse_(p_parse), out_(r_text), at_(p_from) {}
+bool keeps_errors(NodeKind p_kind) {
+	return p_kind == NodeKind::Block || p_kind == NodeKind::File;
+}
 
-	void read() {
-		while (at_ < bytes_.size()) {
-			out_.text += (out_.text.empty() ? "" : " ") + node();
+std::string quoted(const std::string &p_text) {
+	return "\"" + p_text + "\"";
+}
+
+std::string joined(const std::vector<std::string> &p_parts, const char *p_between) {
+	std::string text;
+	for (const std::string &part : p_parts) {
+		text += (text.empty() ? "" : p_between) + part;
+	}
+	return text;
+}
+
+std::string attributes(NodeKind p_kind, uint8_t p_attrs) {
+	const char *const names[] = { p_kind == NodeKind::NamedAccessor ? "SETTER" : "PUB", "STATIC", "ASYNC", "INFERRED", "REST", "ELIDED", "NEGATED", "PARENS" };
+	std::string text;
+	for (int bit = 0; bit < 8; bit++) {
+		if (p_attrs >> bit & 1) {
+			text += (text.empty() ? "{" : " ") + std::string(names[bit]);
 		}
-		out_.whole = !overrun_;
+	}
+	return text.empty() ? text : text + "}";
+}
+
+class Writer {
+public:
+	explicit Writer(const syntax::ParsedFile &p_file) :
+			tree_(p_file.tree), tokens_(p_file.tokens) {}
+
+	// Recurses along the tree, which is at most MAX_TREE_DEPTH deep.
+	std::string node(NodeIndex p_node) const {
+		const NodeKind kind = tree_.kind(p_node);
+		const std::string own = said(p_node);
+		const std::string damaged = is_damaged(p_node) ? "!" : "";
+		const std::vector<std::string> parts = parts_of(p_node);
+		switch (kind) {
+			case NodeKind::Name:
+			case NodeKind::Literal:
+				return own + damaged;
+			case NodeKind::SelfExpr:
+				return "self";
+			case NodeKind::GetNode:
+				return "$" + own;
+			case NodeKind::MemberLink:
+				return "." + own + damaged;
+			case NodeKind::TypeSegment:
+				return own + damaged + (parts.empty() ? "" : "[" + joined(parts, ", ") + "]");
+			case NodeKind::TypeName:
+				return joined(parts, ".") + damaged + std::string(tree_.attrs(p_node), '?');
+			case NodeKind::ParenType:
+				return "(" + joined(parts, " ") + ")" + damaged + std::string(tree_.attrs(p_node), '?');
+			default:
+				return std::string(syntax::node_kind_name(kind)) + damaged + (own.empty() ? "" : ":" + own) + attributes(kind, tree_.attrs(p_node)) + (parts.empty() ? "" : "(" + joined(parts, " ") + ")");
+		}
 	}
 
 private:
-	uint8_t byte() {
-		overrun_ = overrun_ || at_ == bytes_.size();
-		return overrun_ ? uint8_t(255) : bytes_[at_++];
-	}
-	uint32_t word() {
-		uint32_t value = 0;
-		for (int i = 0; i < 4; i++) {
-			value |= uint32_t(byte()) << (8 * i);
+	bool is_damaged(NodeIndex p_node) const {
+		const NodeKind kind = tree_.kind(p_node);
+		if (kind == NodeKind::Error || keeps_errors(kind)) {
+			return false;
 		}
-		return value;
-	}
-	uint64_t double_word() {
-		const uint64_t low = word();
-		return low | uint64_t(word()) << 32;
-	}
-	std::string string() {
-		const uint32_t size = word();
-		std::string value;
-		while (value.size() < size && at_ < bytes_.size()) {
-			value += char(byte());
-		}
-		return "\"" + value + "\"";
-	}
-	std::string name(uint32_t p_id) const {
-		const auto found = parse_.texts.find(p_id);
-		return found == parse_.texts.end() ? "?" : found->second;
-	}
-
-	std::string literal() {
-		const TokenKind kind = TokenKind(byte());
-		switch (kind) {
-			case TokenKind::Int:
-				return byte() ? "2^63" : std::to_string(int64_t(double_word()));
-			case TokenKind::Float: {
-				const uint64_t bits = double_word();
-				double value;
-				std::memcpy(&value, &bits, sizeof(value));
-				return std::to_string(value);
+		for (const NodeIndex child : tree_.children(p_node)) {
+			if (tree_.kind(child) == NodeKind::Error) {
+				return true;
 			}
-			case TokenKind::String:
-				return string();
-			case TokenKind::StringName:
-				return "&" + string();
-			case TokenKind::NodePath:
-				return "^" + string();
-			case TokenKind::Identifier:
-				return "None";
-			default:
-				return syntax::token_spelling(kind) ? syntax::token_spelling(kind) : "?";
 		}
+		return false;
 	}
 
-	std::string declared_name(WireRow &r_row) {
-		const uint32_t id = word();
-		r_row.name_token = word();
-		return r_row.name_token == syntax::NO_TOKEN ? "-" : name(id);
+	std::vector<std::string> parts_of(NodeIndex p_node) const {
+		const NodeKind kind = tree_.kind(p_node);
+		std::vector<std::string> parts;
+		if (kind == NodeKind::Error) {
+			return parts;
+		}
+		if (syntax::layout_of(kind) == syntax::Layout::Slots) {
+			const std::vector<const char *> names = slot_names(kind);
+			for (uint8_t slot = 0; slot < 8; slot++) {
+				if (tree_.has(p_node, slot)) {
+					parts.push_back((slot < names.size() ? std::string(names[slot]) + "=" : "") + node(tree_.slot(p_node, slot)));
+				}
+			}
+			return parts;
+		}
+		NodeIndex last = syntax::NO_NODE;
+		for (const NodeIndex child : tree_.children(p_node)) {
+			const NodeKind part = tree_.kind(child);
+			if (part == NodeKind::Error && !keeps_errors(kind)) {
+				continue;
+			}
+			if (kind == NodeKind::TypeName && part == NodeKind::Missing) {
+				parts.push_back("!");
+			} else if (kind == NodeKind::BinaryChain && last != syntax::NO_NODE) {
+				parts.push_back(BINARY[size_t(syntax::binary_operator_after(tree_, tokens_, p_node, last))] + (" " + node(child)));
+			} else {
+				parts.push_back(node(child));
+			}
+			last = child;
+		}
+		return parts;
 	}
 
 	// What the node's own tokens say; empty for most kinds.
-	std::string data(WireRow &r_row) {
-		switch (r_row.kind) {
-			case NodeKind::NamedEntry:
-				return string();
-			case NodeKind::TypeSegment:
-				return name(word());
+	std::string said(NodeIndex p_node) const {
+		const TokenIndex first = tree_.begin_token(p_node);
+		switch (tree_.kind(p_node)) {
 			case NodeKind::Name:
-				return TokenKind(byte()) == TokenKind::Super ? "super" : name(word());
+			case NodeKind::TypeSegment:
+				return std::string(tokens_.text(first));
+			case NodeKind::NamedEntry:
+				return quoted(tokens_.kind(first) == TokenKind::String ? syntax::string_value(tokens_, first) : std::string(tokens_.text(first)));
 			case NodeKind::Literal:
-				return literal();
+				return literal(first);
 			case NodeKind::GetNode:
-				return byte() ? string() : "cut";
+				return node_path(p_node);
 			case NodeKind::Unary:
-				return UNARY[byte() % std::size(UNARY)];
+				return UNARY[size_t(syntax::unary_operator(tree_, tokens_, p_node))];
 			case NodeKind::AssignStmt:
-				return syntax::token_spelling(TokenKind(byte()));
+				return std::string(tokens_.text(syntax::assign_operator_token(tree_, tokens_, p_node)));
 			case NodeKind::ClassNameClause:
 			case NodeKind::Annotation:
 			case NodeKind::ClassDecl:
@@ -175,123 +214,62 @@ private:
 			case NodeKind::MemberLink:
 			case NodeKind::NamedArg:
 			case NodeKind::BindPattern:
-			case NodeKind::FieldPattern:
-				return declared_name(r_row);
+			case NodeKind::FieldPattern: {
+				const TokenIndex name = syntax::name_token(tree_, tokens_, p_node);
+				return name == syntax::NO_TOKEN ? "-" : std::string(tokens_.text(name));
+			}
 			default:
 				return std::string();
 		}
 	}
 
-	static std::string attributes(NodeKind p_kind, uint8_t p_attrs) {
-		const char *const names[] = { p_kind == NodeKind::NamedAccessor ? "SETTER" : "PUB", "STATIC", "ASYNC", "INFERRED", "REST", "ELIDED", "NEGATED", "PARENS" };
-		std::string text;
-		for (int bit = 0; bit < 8; bit++) {
-			if (p_attrs >> bit & 1) {
-				text += (text.empty() ? "{" : " ") + std::string(names[bit]);
+	std::string literal(TokenIndex p_token) const {
+		switch (tokens_.kind(p_token)) {
+			case TokenKind::Int: {
+				const syntax::IntLiteral value = syntax::int_value(tokens_, p_token);
+				return value.is_two_to_63 ? "2^63" : std::to_string(value.value);
 			}
-		}
-		return text.empty() ? text : text + "}";
-	}
-
-	std::string node() {
-		WireRow row;
-		row.kind = NodeKind(std::min(byte(), uint8_t(NodeKind::TooDeep)));
-		row.attrs = byte();
-		row.slots = byte();
-		row.damaged = byte();
-		row.id = word();
-		row.first = word();
-		row.stop = word();
-		const size_t index = out_.rows.size();
-		out_.rows.push_back(row);
-		const std::string said = data(row);
-		out_.rows[index] = row;
-
-		std::vector<std::string> parts;
-		if (syntax::layout_of(row.kind) == syntax::Layout::List) {
-			while (at_ < bytes_.size() && bytes_[at_] != 255) {
-				const std::string op = row.kind == NodeKind::BinaryChain && !parts.empty() ? std::string(BINARY[byte() % std::size(BINARY)]) + " " : "";
-				parts.push_back(op + node());
-			}
-			at_++;
-		} else {
-			const std::vector<const char *> slots = slot_names(row.kind);
-			for (uint32_t slot = 0; slot < 8; slot++) {
-				if (row.slots >> slot & 1) {
-					parts.push_back((slot < slots.size() ? std::string(slots[slot]) + "=" : "") + node());
-				}
-			}
-		}
-		return written(row, said, parts);
-	}
-
-	static std::string joined(const std::vector<std::string> &p_parts, const char *p_between) {
-		std::string text;
-		for (const std::string &part : p_parts) {
-			text += (text.empty() ? "" : p_between) + part;
-		}
-		return text;
-	}
-
-	static std::string written(const WireRow &p_row, const std::string &p_said, const std::vector<std::string> &p_parts) {
-		const std::string damaged = p_row.damaged ? "!" : "";
-		const std::string options(p_row.attrs, '?');
-		switch (p_row.kind) {
-			case NodeKind::Name:
-			case NodeKind::Literal:
-				return p_said + damaged;
-			case NodeKind::SelfExpr:
-				return "self";
-			case NodeKind::GetNode:
-				return "$" + p_said;
-			case NodeKind::MemberLink:
-				return "." + p_said + damaged;
-			case NodeKind::TypeSegment:
-				return p_said + damaged + (p_parts.empty() ? "" : "[" + joined(p_parts, ", ") + "]");
-			case NodeKind::TypeName: {
-				std::string path = joined(p_parts, ".");
-				const std::string cut = "Missing";
-				if (path.size() > cut.size() && path.compare(path.size() - cut.size(), cut.size(), cut) == 0) {
-					path.replace(path.size() - cut.size(), cut.size(), "!");
-				}
-				return path + damaged + options;
-			}
-			case NodeKind::ParenType:
-				return "(" + joined(p_parts, " ") + ")" + damaged + options;
+			case TokenKind::Float:
+				return std::to_string(syntax::float_value(tokens_, p_token));
+			case TokenKind::String:
+				return quoted(syntax::string_value(tokens_, p_token));
+			case TokenKind::StringName:
+				return "&" + quoted(syntax::string_value(tokens_, p_token));
+			case TokenKind::NodePath:
+				return "^" + quoted(syntax::string_value(tokens_, p_token));
 			default:
-				return std::string(syntax::node_kind_name(p_row.kind)) + damaged + (p_said.empty() ? "" : ":" + p_said) + attributes(p_row.kind, p_row.attrs) + (p_parts.empty() ? "" : "(" + joined(p_parts, " ") + ")");
+				return std::string(tokens_.text(p_token));
 		}
 	}
 
-	const std::vector<uint8_t> &bytes_;
-	const NamedParse &parse_;
-	WireText &out_;
-	size_t at_;
-	bool overrun_ = false;
+	// The path as the engine joins its names, strings, `/` and `%`; `cut` where
+	// the source breaks off in it.
+	std::string node_path(NodeIndex p_node) const {
+		std::string path;
+		bool complete = false; // Whether a name ends it.
+		for (TokenIndex token = tree_.begin_token(p_node); token < tree_.end_token(p_node); token++) {
+			const TokenKind kind = tokens_.kind(token);
+			if (syntax::is_trivia(kind)) {
+				continue;
+			}
+			complete = kind == TokenKind::String || syntax::is_name_like(kind);
+			if (kind == TokenKind::String) {
+				path += syntax::string_value(tokens_, token);
+			} else if (kind != TokenKind::Dollar) {
+				path += tokens_.text(token);
+			}
+		}
+		return complete ? quoted(path) : "cut";
+	}
+
+	const syntax::SyntaxTree &tree_;
+	const syntax::TokenArray &tokens_;
 };
 
 } // namespace
 
-NamedParse::NamedParse(const std::string &p_text) :
-		file(parse_text(tables, p_text)), names(file->tokens, tables.tables.names) {
-	for (syntax::TokenIndex token = 0; token < file->tokens.size(); token++) {
-		if (names.of(token).is_valid()) {
-			texts[names.of(token).index()] = file->tokens.text(token);
-		}
-	}
-}
-
-WireText read_wire(const std::vector<uint8_t> &p_bytes, const NamedParse &p_parse, size_t p_from) {
-	WireText text;
-	Reader(p_bytes, p_parse, p_from, text).read();
-	return text;
-}
-
-std::string tree_text(const NamedParse &p_parse, syntax::NodeIndex p_root) {
-	std::vector<uint8_t> bytes;
-	syntax::write_tree(*p_parse.file, p_parse.names, p_root, p_root, bytes);
-	const WireText read = read_wire(bytes, p_parse);
-	return read.whole ? read.text : "?";
+std::string tree_text(const syntax::ParsedFile &p_file, NodeIndex p_root) {
+	return Writer(p_file).node(p_root);
 }
 
 } // namespace petrichor::tests

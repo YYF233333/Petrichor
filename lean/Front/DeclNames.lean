@@ -92,7 +92,7 @@ end DeclView
 
 /-- The names of a project whose names are in order tell its types apart: a
 scope has a name once (§2.2), a `class_name` stands in one file (§2.1.1), a path
-belongs to one file, and only an enum can lack a name. C++ answers for `one` and
+belongs to one file, and only an enum can lack a name. The snapshot answers for `one` and
 `path`, and for `named` where the parser has reported no error. The other two
 are errors that Lean reports. Names are asked for only when a file has no
 error. -/

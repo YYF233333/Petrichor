@@ -1,5 +1,6 @@
 #include "base/support.h"
 #include "compiler/project/project.h"
+#include "compiler/scene/scene_text.h"
 #include "doctest.h"
 #include "front/lean_library.h"
 #include "project/edits.h"
@@ -17,6 +18,7 @@
 
 using namespace petrichor::tests;
 namespace front = petrichor::compiler::front;
+namespace wire = front::wire;
 namespace project = petrichor::compiler::project;
 namespace scene = petrichor::compiler::scene;
 namespace snapshot = petrichor::compiler::snapshot;
@@ -47,17 +49,8 @@ void add_scenes(const std::vector<front::SceneReport> &p_scenes, Results &r_resu
 	}
 }
 
-template <typename Asked>
-void finish(const Asked &p_asked) {
-	const front::Ended &ended = p_asked.ticket.wait();
-	if (const front::Failed *failed = std::get_if<front::Failed>(&ended)) {
-		FAIL_CHECK(failed->why);
-	}
-	REQUIRE(std::holds_alternative<front::Done>(ended));
-}
-
 Results done(const project::Project::Analysis &p_analysis) {
-	finish(p_analysis);
+	finish(p_analysis.ticket);
 	Results results;
 	for (const front::CheckedScript &script : p_analysis.found->scripts) {
 		std::string text;
@@ -138,8 +131,8 @@ TEST_CASE("an analysis says of the sources what a build does") {
 		const std::shared_ptr<const snapshot::Snapshot> now = snapshot_of(files_in(folder), both.tables());
 		const project::Project::Analysis analysis = both.analyze(now, {}, Urgency::Awaited);
 		const project::Project::Build build = both.build(now, std::vector<std::string>(), true);
-		finish(analysis);
-		finish(build);
+		finish(analysis.ticket);
+		finish(build.ticket);
 		REQUIRE(analysis.found->scripts.size() == build.found->scripts.size());
 		for (size_t i = 0; i < build.found->scripts.size(); i++) {
 			const front::Compiled &built = build.found->scripts[i];
@@ -198,10 +191,9 @@ TEST_CASE("an analysis that waits for the engine's model of a scene goes on once
 		const front::Needs *needs = std::get_if<front::Needs>(&waiting.ticket.wait());
 		REQUIRE(needs);
 		REQUIRE(needs->inputs.size() == 1);
-		const snapshot::SceneModelRequest *request = std::get_if<snapshot::SceneModelRequest>(&needs->inputs[0]);
-		REQUIRE(request);
-		CHECK(request->path == file);
-		CHECK(request->content == entry.content);
+		const auto &request = needs->inputs.front();
+		CHECK(request.path == file);
+		CHECK(request.content == entry.content);
 		const auto text = base::SourceText::make("[gd_scene format=3]\n[ext_resource type=\"Script\" path=\"res://gate.pet\" id=\"1\"]\n[node name=\"Gate\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n[node name=\"" + node + "\" type=\"Node\" parent=\".\"]\n");
 		const auto model = std::make_shared<scene::SceneModel>(*scene::read_text({ file, "" }, *text));
 		model->origin = scene::Origin::Engine;

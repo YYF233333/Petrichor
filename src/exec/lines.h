@@ -34,11 +34,6 @@ struct PieceLines {
 	std::vector<PlaceLine> places;
 };
 
-// The places of an artifact, each once and without lines yet, for whoever makes its
-// table.
-std::vector<PieceLines> places_of(const k::Artifact &p_artifact);
-std::vector<uint8_t> write_lines(uint64_t p_body_hash, const std::vector<PieceLines> &p_pieces);
-
 class Lines {
 public:
 	// False, and without any line, if the bytes are no table or one of another artifact.

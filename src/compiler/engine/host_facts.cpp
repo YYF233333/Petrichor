@@ -1,7 +1,6 @@
 #include "compiler/engine/host_facts.h"
 
 #include "compiler/builtin_api.h"
-#include "compiler/engine/foreign_scripts.h"
 #include "compiler/engine/written_value.h"
 #include "compiler/syntax/cst.h"
 #include "ops/bindings.h"
@@ -16,8 +15,6 @@
 namespace petrichor::compiler::engine {
 
 namespace wire = front::wire;
-using front::Answer;
-using front::Missing;
 using front::wire::NameId;
 using front::wire::View;
 
@@ -185,8 +182,6 @@ using Members = std::unordered_map<NameId, wire::HostMember>;
 
 } // namespace
 
-// What a state has of the engine. The tables follow from the engine alone, so states
-// share them until an extension comes or goes.
 struct HostFacts::Data {
 	struct Class {
 		wire::HostClass entry;
@@ -196,37 +191,24 @@ struct HostFacts::Data {
 		wire::HostBuiltin entry;
 		Members members;
 	};
-	struct Tables {
-		std::unordered_map<NameId, Class> classes;
-		std::unordered_map<uint32_t, Value> values; // By wire::Builtin.
-		std::unordered_map<uint64_t, wire::HostEnum> enums; // By enum_key().
-		std::unordered_map<NameId, wire::Global> globals;
-	};
-
-	base::ProjectTables *tables = nullptr;
-	std::shared_ptr<const snapshot::Snapshot> snapshot;
-	const snapshot::InputStore *inputs = nullptr;
-	std::shared_ptr<const Tables> engine;
-	uint64_t since_engine = 1;
-	std::unique_ptr<const ForeignScripts> foreign;
-
-	static std::shared_ptr<const Tables> tables_of(base::NameTable &p_names, const snapshot::EngineApiTable &p_engine);
+	std::unordered_map<NameId, Class> classes;
+	std::unordered_map<uint32_t, Value> values;
+	std::unordered_map<uint64_t, wire::HostEnum> enums;
+	std::unordered_map<NameId, wire::Global> globals;
 
 	const Class *find(const wire::ClassRef &p_class) const {
 		const wire::ClassRef::Engine *name = p_class.if_is<wire::ClassRef::Engine>();
-		const auto found = name ? engine->classes.find(name->name) : engine->classes.end();
-		return found == engine->classes.end() ? nullptr : &found->second;
+		const auto found = name ? classes.find(name->name) : classes.end();
+		return found == classes.end() ? nullptr : &found->second;
 	}
 	class Reading;
-	struct Chain;
 };
 
 // Turns what the engine says of itself into the language's types.
 class HostFacts::Data::Reading {
 public:
-	// `p_named` are the classes of scripts that a type can name, or null.
-	Reading(base::NameTable &p_names, const snapshot::EngineApiTable &p_engine, const ForeignScripts::Named *p_named = nullptr) :
-			names_(p_names), engine_(p_engine), named_(p_named) {}
+	Reading(base::NameTable &p_names, const snapshot::EngineApiTable &p_engine) :
+			names_(p_names), engine_(p_engine) {}
 
 	NameId id(std::string_view p_text) const { return names_.intern(p_text).index(); }
 	wire::ClassRef engine_class(std::string_view p_name) const { return wire::ClassRef{ wire::ClassRef::Engine{ id(p_name) } }; }
@@ -253,15 +235,10 @@ public:
 		if (const std::optional<wire::Builtin> type = value_type(p_type)) {
 			return value_of(*type);
 		}
-		wire::ClassRef cls = engine_class(p_type);
 		if (!engine_.find_class(p_type)) {
-			const auto script = named_ ? named_->find(id(p_type)) : ForeignScripts::Named::const_iterator();
-			if (!named_ || script == named_->end()) {
-				return View{ View::Variant{} };
-			}
-			cls = script->second;
+			return View{ View::Variant{} };
 		}
-		View object{ View::Cls{ std::move(cls), {} } };
+		View object{ View::Cls{ engine_class(p_type), {} } };
 		return p_nullable ? View{ View::Option{ wire::Box<View>(std::move(object)) } } : object;
 	}
 
@@ -396,42 +373,6 @@ public:
 		return View{ std::move(made) };
 	}
 
-	// Of a script of another language, whose objects can always be null (docs/spec 07 §7.3.1).
-	wire::HostFunc method(const snapshot::ForeignMethod &p_method) const {
-		wire::HostFunc made;
-		for (const snapshot::ForeignParam &param : p_method.params) {
-			made.params.push_back({ id(param.name), reported(param.type, false, true), param.has_default ? std::optional<wire::ConstVal>(wire::ConstVal{ wire::ConstVal::Later{} }) : std::nullopt, std::nullopt });
-		}
-		if (p_method.is_vararg) {
-			made.rest = View{ View::Variant{} };
-		}
-		made.result = reported(p_method.return_type, true, true);
-		made.static_ = p_method.is_static;
-		return made;
-	}
-
-	// The member that the script itself declares.
-	std::optional<wire::HostMember> member(const snapshot::ForeignMembers &p_members, std::string_view p_name) const {
-		const auto find = [&](const auto &p_list) {
-			const auto found = std::find_if(p_list.begin(), p_list.end(), [&](const auto &p_member) { return p_member.name == p_name; });
-			return found == p_list.end() ? nullptr : &*found;
-		};
-		if (const snapshot::ForeignMethod *found = find(p_members.methods)) {
-			return wire::HostMember{ wire::HostMember::Method{ method(*found) } };
-		}
-		if (const snapshot::ForeignProperty *found = find(p_members.properties)) {
-			const View type = reported(found->type, false, true);
-			return wire::HostMember{ wire::HostMember::Prop{ type, type, std::nullopt, std::nullopt, std::nullopt } };
-		}
-		if (find(p_members.signals)) {
-			return wire::HostMember{ wire::HostMember::Signal{ value_of(wire::Builtin::BareSignal) } };
-		}
-		if (const snapshot::ForeignConstant *found = find(p_members.constants)) {
-			return number_member(reported(found->type, false, false), found->number);
-		}
-		return std::nullopt;
-	}
-
 	Class cls(const snapshot::EngineClass &p_class, std::unordered_map<uint64_t, wire::HostEnum> &r_enums) const;
 	Value value(const char *p_name) const;
 
@@ -486,36 +427,6 @@ private:
 
 	base::NameTable &names_;
 	const snapshot::EngineApiTable &engine_;
-	const ForeignScripts::Named *named_;
-};
-
-// The scripts from a class up, as the loaded scripts name each other. It ends at a class of
-// the engine, or where the scripts lead back to one that it has seen.
-struct HostFacts::Data::Chain {
-	const Data &data;
-	std::vector<uint32_t> seen;
-
-	// The members of the script `p_at`, or what has to be fetched for them.
-	Answer<std::shared_ptr<const snapshot::ForeignMembers>> members(const wire::ClassRef &p_at) {
-		const base::FileId file = data.tables->paths.at(p_at.if_is<wire::ClassRef::Script>()->decl.file);
-		seen.push_back(file.index());
-		std::shared_ptr<const snapshot::ForeignMembers> found = data.inputs->foreign_members(file, data.foreign->version());
-		if (!found) {
-			return Missing{ snapshot::InputRequest{ snapshot::ForeignMembersRequest{ file, data.foreign->version() } } };
-		}
-		return found;
-	}
-
-	std::optional<wire::ClassRef> above(const wire::ClassRef &p_at, const snapshot::ForeignMembers &p_members) const {
-		wire::ClassRef next = data.foreign->find(p_at)->base;
-		if (p_members.base_script.is_valid()) {
-			next = wire::ClassRef{ wire::ClassRef::Script{ { p_members.base_script.index(), 0 } } };
-		} else if (!p_members.native_base.empty()) {
-			next = wire::ClassRef{ wire::ClassRef::Engine{ data.tables->names.intern(p_members.native_base).index() } };
-		}
-		const wire::ClassRef::Script *script = next.if_is<wire::ClassRef::Script>();
-		return script && std::count(seen.begin(), seen.end(), script->decl.file) ? std::nullopt : std::optional<wire::ClassRef>(next);
-	}
 };
 
 // Two members of one name are a mistake of an extension. The first counts.
@@ -637,15 +548,16 @@ HostFacts::Data::Value HostFacts::Data::Reading::value(const char *p_name) const
 	return made;
 }
 
-std::shared_ptr<const HostFacts::Data::Tables> HostFacts::Data::tables_of(base::NameTable &p_names, const snapshot::EngineApiTable &p_engine) {
-	const auto made = std::make_shared<Tables>();
-	const Reading reading(p_names, p_engine);
+HostFacts::HostFacts(base::NameTable &p_names, std::shared_ptr<const snapshot::EngineApiTable> p_engine) :
+		names_(p_names), engine_(std::move(p_engine)) {
+	auto made = std::make_unique<Data>();
+	const Data::Reading reading(names_, *engine_);
 	for (const ValueType &type : VALUE_TYPES) {
 		if (type.type) {
 			made->values.emplace(uint32_t(*type.type), reading.value(type.name));
 		}
 	}
-	for (const snapshot::EngineClass &cls : p_engine.classes()) {
+	for (const snapshot::EngineClass &cls : engine_->classes()) {
 		const NameId name = reading.id(cls.name);
 		made->classes.emplace(name, reading.cls(cls, made->enums));
 		made->globals.emplace(name, wire::Global{ wire::Global::Host{ wire::ClassRef{ wire::ClassRef::Engine{ name } } } });
@@ -674,129 +586,58 @@ std::shared_ptr<const HostFacts::Data::Tables> HostFacts::Data::tables_of(base::
 			made->globals.emplace(reading.id(name), wire::Global{ wire::Global::Const{ of && !of->is_bitfield ? reading.enum_type(of->name) : value_of(wire::Builtin::Int), number } });
 		}
 	}
-	return made;
-}
-
-HostFacts::HostFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapshot::Snapshot> p_snapshot, const snapshot::InputStore &p_inputs, ForeignScripts::Named p_named, const HostFacts *p_before, uint64_t p_revision) {
-	const auto data = std::make_shared<Data>();
-	data_ = data;
-	data->tables = &p_tables;
-	data->snapshot = std::move(p_snapshot);
-	data->inputs = &p_inputs;
-	const snapshot::EngineApiTable &engine = data->snapshot->engine();
-	const Data *before = p_before ? p_before->data_.get() : nullptr;
-	const bool same_engine = before && before->snapshot->engine().fingerprint() == engine.fingerprint();
-	data->engine = same_engine ? before->engine : Data::tables_of(p_tables.names, engine);
-	data->since_engine = same_engine ? before->since_engine : p_revision;
-	const auto depth = [&](NameId p_name) {
-		const auto found = data->engine->classes.find(p_name);
-		return found == data->engine->classes.end() ? std::nullopt : std::optional<uint32_t>(found->second.entry.depth);
-	};
-	data->foreign = std::make_unique<const ForeignScripts>(p_tables, *data->snapshot, depth, std::move(p_named), before ? before->foreign.get() : nullptr, p_revision);
+	data_ = std::move(made);
 }
 
 HostFacts::~HostFacts() = default;
 
 std::optional<wire::HostClass> HostFacts::host_class(const wire::ClassRef &p_class) const {
-	if (const ForeignScripts::Script *script = data_->foreign->find(p_class)) {
-		wire::HostClass made;
-		made.base = script->base;
-		made.depth = script->depth;
-		made.global = script->global;
-		return made;
-	}
 	const Data::Class *found = data_->find(p_class);
 	return found ? std::optional<wire::HostClass>(found->entry) : std::nullopt;
 }
 
-Answer<std::vector<NameId>> HostFacts::names(const wire::ClassRef &p_class) const {
+std::vector<NameId> HostFacts::names(const wire::ClassRef &p_class) const {
 	std::vector<NameId> names;
-	if (data_->foreign->find(p_class)) {
-		const auto members = Data::Chain{ *data_, {} }.members(p_class);
-		if (const Missing *missing = std::get_if<Missing>(&members)) {
-			return *missing;
-		}
-		const snapshot::ForeignMembers &found = *std::get<0>(members);
-		const auto add = [&](const auto &p_list) {
-			for (const auto &member : p_list) {
-				names.push_back(data_->tables->names.intern(member.name).index());
-			}
-		};
-		add(found.methods);
-		add(found.properties);
-		add(found.signals);
-		add(found.constants);
-	} else if (const Data::Class *found = data_->find(p_class)) {
+	if (const Data::Class *found = data_->find(p_class)) {
 		for (const auto &[name, member] : found->members) {
 			names.push_back(name);
 		}
 	}
-	const base::NameTable &table = data_->tables->names;
-	std::sort(names.begin(), names.end(), [&](NameId p_a, NameId p_b) { return table.text(table.at(p_a)) < table.text(table.at(p_b)); });
+	std::sort(names.begin(), names.end(), [&](NameId p_a, NameId p_b) { return names_.text(names_.at(p_a)) < names_.text(names_.at(p_b)); });
 	return names;
 }
 
-Answer<std::optional<HostFacts::Member>> HostFacts::member(const wire::HostRef &p_host, NameId p_name) const {
+std::optional<HostFacts::Member> HostFacts::member(const wire::HostRef &p_host, NameId p_name) const {
 	if (const wire::HostRef::Builtin *type = p_host.if_is<wire::HostRef::Builtin>()) {
-		const auto value = data_->engine->values.find(uint32_t(type->b));
-		if (value != data_->engine->values.end()) {
+		const auto value = data_->values.find(uint32_t(type->b));
+		if (value != data_->values.end()) {
 			if (const auto found = value->second.members.find(p_name); found != value->second.members.end()) {
-				return std::optional<Member>(Member{ std::nullopt, found->second });
+				return Member{ std::nullopt, found->second };
 			}
 		}
-		return std::optional<Member>();
+		return std::nullopt;
 	}
 	std::optional<wire::ClassRef> at = p_host.if_is<wire::HostRef::Cls>()->c;
-	std::optional<wire::ClassRef> unknown; // The first that may have it.
-	const std::string_view name = data_->tables->names.text(data_->tables->names.at(p_name));
-	const Data::Reading reading(data_->tables->names, data_->snapshot->engine(), &data_->foreign->named());
-	Data::Chain chain{ *data_, {} };
-	// `new` is a static method of a script, and takes what the nearest `_init` does. That
-	// there is none in the lists does not say that `new` takes nothing (docs/spec 07 §7.3.1).
-	const std::optional<wire::ClassRef> made = name == "new" && data_->foreign->find(*at) ? at : std::nullopt;
 	while (at) {
-		if (data_->foreign->find(*at)) {
-			const auto answer = chain.members(*at);
-			if (const Missing *missing = std::get_if<Missing>(&answer)) {
-				return *missing;
-			}
-			const snapshot::ForeignMembers &members = *std::get<0>(answer);
-			if (made && at == made && members.is_abstract) {
-				return std::optional<Member>();
-			}
-			if (std::optional<wire::HostMember> found = reading.member(members, made ? std::string_view("_init") : name)) {
-				if (wire::HostMember::Method *method = made ? std::get_if<wire::HostMember::Method>(&found->v) : nullptr) {
-					method->f.static_ = true;
-					method->f.result = View{ View::Cls{ *made, {} } };
-				}
-				return std::optional<Member>(Member{ made ? made : at, std::move(*found) });
-			}
-			unknown = unknown || members.complete ? unknown : at;
-			at = chain.above(*at, members);
-			continue;
-		}
 		const Data::Class *cls = data_->find(*at);
-		if (made || !cls) {
-			// A script that the project does not know, above one that it does.
-			unknown = chain.seen.empty() ? unknown : unknown.value_or(*at);
+		if (!cls) {
 			break;
 		}
 		if (const auto found = cls->members.find(p_name); found != cls->members.end()) {
-			return std::optional<Member>(Member{ at, found->second });
+			return Member{ at, found->second };
 		}
 		at = cls->entry.base;
 	}
-	unknown = made ? made : unknown;
-	return unknown ? std::optional<Member>(Member{ unknown, wire::HostMember{ wire::HostMember::Unknown{} } }) : std::nullopt;
+	return std::nullopt;
 }
 
 std::optional<wire::HostEnum> HostFacts::host_enum(std::optional<NameId> p_owner, NameId p_name) const {
-	const auto found = data_->engine->enums.find(enum_key(p_owner.value_or(NO_OWNER), p_name));
-	return found == data_->engine->enums.end() ? std::nullopt : std::optional<wire::HostEnum>(found->second);
+	const auto found = data_->enums.find(enum_key(p_owner.value_or(NO_OWNER), p_name));
+	return found == data_->enums.end() ? std::nullopt : std::optional<wire::HostEnum>(found->second);
 }
 
 wire::HostBuiltin HostFacts::builtin(wire::Builtin p_type) const {
-	return data_->engine->values.at(uint32_t(p_type)).entry;
+	return data_->values.at(uint32_t(p_type)).entry;
 }
 
 std::vector<std::pair<std::optional<View>, View>> HostFacts::operators(bool p_unary, uint8_t p_operator, wire::Builtin p_left) const {
@@ -811,7 +652,7 @@ std::vector<std::pair<std::optional<View>, View>> HostFacts::operators(bool p_un
 	if (!name || !cls) {
 		return found;
 	}
-	const Data::Reading reading(data_->tables->names, data_->snapshot->engine());
+	const Data::Reading reading(names_, *engine_);
 	for (uint32_t i = 0; i < cls->operator_count; i++) {
 		const builtin::Operator &op = cls->operators[i];
 		if (std::string_view(op.name) == name) {
@@ -822,13 +663,13 @@ std::vector<std::pair<std::optional<View>, View>> HostFacts::operators(bool p_un
 }
 
 std::optional<wire::Global> HostFacts::global(NameId p_name) const {
-	const auto found = data_->engine->globals.find(p_name);
-	return found == data_->engine->globals.end() ? std::nullopt : std::optional<wire::Global>(found->second);
+	const auto found = data_->globals.find(p_name);
+	return found == data_->globals.end() ? std::nullopt : std::optional<wire::Global>(found->second);
 }
 
-void HostFacts::questions(std::vector<wire::Fact> &r_questions) const {
-	using F = wire::Fact;
-	const Data::Tables &engine = *data_->engine;
+void HostFacts::questions(std::vector<wire::Question> &r_questions) const {
+	using F = wire::Question;
+	const Data &engine = *data_;
 	const auto sorted = [](const auto &p_map) {
 		std::vector<std::decay_t<decltype(p_map.begin()->first)>> keys;
 		for (const auto &[at, value] : p_map) {
@@ -852,12 +693,6 @@ void HostFacts::questions(std::vector<wire::Fact> &r_questions) const {
 			r_questions.push_back({ F::HostMember{ wire::HostRef{ wire::HostRef::Cls{ cls } }, member } });
 		}
 	}
-	for (const base::FileId file : data_->snapshot->files()) {
-		const wire::ClassRef cls{ wire::ClassRef::Script{ { file.index(), 0 } } };
-		if (data_->foreign->find(cls)) {
-			r_questions.push_back({ F::HostClass{ cls } });
-		}
-	}
 	for (const uint32_t at : sorted(engine.values)) {
 		const wire::Builtin type = wire::Builtin(at);
 		r_questions.push_back({ F::Builtin{ type } });
@@ -874,22 +709,6 @@ void HostFacts::questions(std::vector<wire::Fact> &r_questions) const {
 		add_operators(false, std::size(BINARY_OPERATORS));
 		add_operators(true, std::size(UNARY_OPERATORS));
 	}
-}
-
-uint64_t HostFacts::since_engine() const {
-	return data_->since_engine;
-}
-
-uint64_t HostFacts::since(const wire::ClassRef &p_class) const {
-	return std::max(data_->since_engine, data_->foreign->since(p_class));
-}
-
-uint64_t HostFacts::since_members(const wire::ClassRef &p_class) const {
-	return data_->foreign->find(p_class) ? std::max(since(p_class), data_->foreign->since_members()) : since(p_class);
-}
-
-const base::Fingerprint &HostFacts::foreign_version() const {
-	return data_->foreign->version();
 }
 
 } // namespace petrichor::compiler::engine

@@ -40,15 +40,6 @@ struct Span {
 	bool operator!=(const Span &p_other) const { return !(*this == p_other); }
 };
 
-// A range in a named file. Offsets refer to one version of the file's text;
-// whoever keeps a FileSpan past that version also keeps the fingerprint of the
-// text it refers to (diagnostic.h), and re-derives it from a later version
-// only through stable identities (DeclId, BodyId), never by shifting offsets.
-struct FileSpan {
-	FileId file;
-	Span span;
-};
-
 // One version of a file's text, immutable once made and shared by every
 // snapshot, token array and tree made from it. Its fingerprint is of the
 // text alone, so equal texts have equal fingerprints whatever their path.

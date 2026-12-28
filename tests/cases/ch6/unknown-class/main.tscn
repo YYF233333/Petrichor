@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://watcher.pet" id="1"]
+
+[node name="Watcher" type="Node2D" node_paths=PackedStringArray("target")]
+script = ExtResource("1")
+target = NodePath("Model")
+
+[node name="Model" type="ModelOfNoExtension" parent="."]
+
+[node name="Beside" type="Node2D" parent="."]  ;! missing_fields at `name="Beside"`
+script = ExtResource("1")
+
+[connection signal="finished" from="Model" to="." method="on_finished"]
+[connection signal="finished" from="Model" to="." method="kept"]  ;! not_by_name at `method="kept"`
+[connection signal="finished" from="Model" to="." method="nowhere"]  ;! no_member at `method="nowhere"`
+[connection signal="moved" from="." to="Model" method="play"]
+[connection signal="gone" from="." to="Model" method="play"]  ;! no_member at `signal="gone"`

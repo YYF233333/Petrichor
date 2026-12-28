@@ -5,7 +5,6 @@
 // pointer. It holds syntax only: no names are resolved, no types, nothing a
 // later stage computes (target architecture §3, S1).
 
-#include "compiler/base/decl_id.h"
 #include "compiler/base/source.h"
 #include "compiler/syntax/token.h"
 
@@ -564,27 +563,5 @@ std::vector<NodeIndex> path_to(const SyntaxTree &p_tree, const TokenArray &p_tok
 // The parent of every node, for tools that walk upward from many nodes:
 // 4 bytes per node, made only when asked.
 std::vector<NodeIndex> parents_of(const SyntaxTree &p_tree);
-
-// A node inside a body, named relative to the body (target architecture
-// §8.1 step 4; derivation §3.3: "所属声明 + 局部序号"). The body's root is
-// the node the outline records for it (outline.h BodyRef); `local` is the
-// node's index minus the root's, which an edit outside the body leaves
-// unchanged because the body's nodes are a contiguous range. Results that
-// outlive one parse (checked bodies, diagnostics of bodies, the source map of
-// later products under either shape of the body pipeline) refer to syntax by
-// this, and turn it back into a NodeIndex against the tree at hand.
-struct BodyNode {
-	base::BodyId body;
-	uint32_t local = 0;
-
-	bool operator==(const BodyNode &p_other) const { return body == p_other.body && local == p_other.local; }
-};
-
-inline uint32_t local_index(NodeIndex p_body_root, NodeIndex p_node) {
-	return p_node - p_body_root;
-}
-inline NodeIndex node_at_local(NodeIndex p_body_root, uint32_t p_local) {
-	return p_body_root + p_local;
-}
 
 } // namespace petrichor::compiler::syntax

@@ -1,6 +1,5 @@
 #include "compiler/scene/scene_model.h"
 #include "compiler/snapshot/engine_api.h"
-#include "compiler/snapshot/foreign.h"
 #include "compiler/snapshot/input.h"
 #include "compiler/snapshot/snapshot.h"
 #include "doctest.h"
@@ -8,7 +7,6 @@
 #include <algorithm>
 #include <functional>
 #include <ostream>
-#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -149,7 +147,7 @@ TEST_CASE("A snapshot made with with_files() shares every part it does not repla
 	CHECK(editor->resource(icon) == disk->resource(icon));
 	CHECK(editor->uid_path("uid://level") == level);
 	CHECK(editor->scene_model(level_key) == model);
-	CHECK(&editor->engine() == &disk->engine());
+	CHECK(editor->engine() == disk->engine());
 
 	// A file the view adds goes in its place; the views under it do not see it.
 	const base::FileId untitled = tables.paths.intern("res://a_new.pet");
@@ -270,80 +268,48 @@ TEST_CASE("A snapshot finds UIDs, global classes, resources and script classes, 
 	CHECK(built->script_class(helper)->native_base == "Node2D");
 }
 
-TEST_CASE("The input store keeps each answer by its file and fingerprint, keeps the first answer for a key, and drops answers no live fingerprint names") {
+TEST_CASE("The first model of each scene, embedded scene and file version is kept") {
 	base::ProjectTables tables;
-	const base::FileId enemy = tables.paths.intern("res://enemy.gd");
-	const base::FileId icon = tables.paths.intern("res://icon.dat");
-	const base::FileId level = tables.paths.intern("res://level.scn");
-	const base::Fingerprint v1 = base::fingerprint_of("v1");
-	const base::Fingerprint v2 = base::fingerprint_of("v2");
-	snapshot::InputStore store;
-
-	auto members = std::make_shared<snapshot::ForeignMembers>();
-	members->script = enemy;
-	members->source = v1;
-	snapshot::ForeignProperty health;
-	health.name = "health";
-	health.type.variant = 2; // INT
-	members->properties.push_back(health);
-	store.put_foreign_members(members);
-	CHECK(store.foreign_members(enemy, v1) == members);
-	CHECK(store.foreign_members(enemy, v2) == nullptr);
-	CHECK(store.foreign_members(icon, v1) == nullptr);
-
-	auto again = std::make_shared<snapshot::ForeignMembers>(*members);
-	again->complete = true;
-	store.put_foreign_members(again);
-	CHECK(store.foreign_members(enemy, v1) == members);
-
-	const auto info = std::make_shared<const snapshot::ResourceInfo>(snapshot::ResourceInfo{ "Curve", "" });
-	store.put_resource(icon, v1, info);
-	CHECK(store.resource(icon, v1) == info);
-	CHECK(store.resource(icon, v2) == nullptr);
-	CHECK(store.resource(enemy, v1) == nullptr);
-
+	const auto level = tables.paths.intern("res://level.scn");
+	const auto other = tables.paths.intern("res://other.scn");
+	const auto v1 = base::fingerprint_of("v1");
+	const auto v2 = base::fingerprint_of("v2");
 	const auto whole = scene_model({ level, "" }, v1, scene::Origin::Engine);
 	const auto embedded = scene_model({ level, "PackedScene_x" }, v1, scene::Origin::Engine);
+	const auto newer = scene_model({ level, "" }, v2, scene::Origin::Engine);
+	snapshot::InputStore store;
 	store.put_scene_model(whole);
 	store.put_scene_model(embedded);
-	CHECK(store.scene_model(level, "", v1) == whole);
-	CHECK(store.scene_model(level, "PackedScene_x", v1) == embedded);
-	CHECK(store.scene_model(level, "", v2) == nullptr);
-	CHECK(store.scene_model(level, "Other", v1) == nullptr);
-
-	const auto newer = std::make_shared<const snapshot::ResourceInfo>(snapshot::ResourceInfo{ "Gradient", "" });
-	store.put_resource(icon, v2, newer);
-	store.retain_only({ v2 });
-	CHECK(store.resource(icon, v2) == newer);
-	CHECK(store.resource(icon, v1) == nullptr);
-	CHECK(store.foreign_members(enemy, v1) == nullptr);
-	CHECK(store.scene_model(level, "", v1) == nullptr);
-	CHECK(store.scene_model(level, "PackedScene_x", v1) == nullptr);
+	store.put_scene_model(scene_model({ level, "" }, v1, scene::Origin::Engine));
+	CHECK(store.scene_model({ level, "", v2 }) == nullptr);
+	CHECK(store.scene_model({ other, "", v1 }) == nullptr);
+	store.put_scene_model(newer);
+	CHECK(store.scene_model({ level, "", v1 }) == whole);
+	CHECK(store.scene_model({ level, "", v2 }) == newer);
+	CHECK(store.scene_model({ level, "PackedScene_x", v1 }) == embedded);
+	CHECK(store.scene_model({ level, "Other", v1 }) == nullptr);
 }
 
 TEST_CASE("Threads that put and read the same answers in the input store all read the same one") {
 	constexpr int THREADS = 8;
 	constexpr int FILES = 64;
 	base::ProjectTables tables;
-	std::vector<base::FileId> scripts;
+	std::vector<base::FileId> scenes;
 	for (int i = 0; i < FILES; i++) {
-		scripts.push_back(tables.paths.intern("res://s" + std::to_string(i) + ".gd"));
+		scenes.push_back(tables.paths.intern("res://s" + std::to_string(i) + ".scn"));
 	}
 	const base::Fingerprint version = base::fingerprint_of("v1");
 	snapshot::InputStore store;
 
-	std::vector<std::vector<std::shared_ptr<const snapshot::ForeignMembers>>> seen(THREADS, std::vector<std::shared_ptr<const snapshot::ForeignMembers>>(FILES));
+	std::vector<std::vector<std::shared_ptr<const scene::SceneModel>>> seen(THREADS, std::vector<std::shared_ptr<const scene::SceneModel>>(FILES));
 	std::vector<std::thread> threads;
 	for (int t = 0; t < THREADS; t++) {
 		threads.emplace_back([&, t] {
 			// Each thread starts elsewhere in the same files.
 			for (int i = 0; i < FILES; i++) {
 				const int file = (i + t * FILES / THREADS) % FILES;
-				auto members = std::make_shared<snapshot::ForeignMembers>();
-				members->script = scripts[file];
-				members->source = version;
-				store.put_foreign_members(members);
-				seen[t][file] = store.foreign_members(scripts[file], version);
+				store.put_scene_model(scene_model({ scenes[file], "" }, version, scene::Origin::Engine));
+				seen[t][file] = store.scene_model({ scenes[file], "", version });
 			}
 		});
 	}
@@ -352,87 +318,12 @@ TEST_CASE("Threads that put and read the same answers in the input store all rea
 	}
 
 	for (int file = 0; file < FILES; file++) {
-		const auto answer = store.foreign_members(scripts[file], version);
+		const auto answer = store.scene_model({ scenes[file], "", version });
 		REQUIRE(answer != nullptr);
-		CHECK(answer->script == scripts[file]);
+		CHECK(answer->key.path == scenes[file]);
 		for (int t = 0; t < THREADS; t++) {
 			CHECK(seen[t][file] == answer);
 		}
-	}
-}
-
-TEST_CASE("Normalized requests are sorted by path text, then kind, without duplicates, whatever order they were made in") {
-	base::ProjectTables tables;
-	// Interned in an order unlike the text's.
-	const base::FileId z = tables.paths.intern("res://z.gd");
-	const base::FileId level = tables.paths.intern("res://level.tscn");
-	const base::FileId a = tables.paths.intern("res://a.gd");
-	const base::Fingerprint v1 = base::fingerprint_of("v1");
-	const base::Fingerprint v2 = base::fingerprint_of("v2");
-
-	const std::vector<snapshot::InputRequest> made = {
-		snapshot::SceneModelRequest{ level, "", v1 },
-		snapshot::ForeignMembersRequest{ z, v1 },
-		snapshot::ResourceTypeRequest{ level, v1 },
-		snapshot::ForeignMembersRequest{ a, v1 },
-		snapshot::SceneModelRequest{ level, "", v1 },
-		snapshot::ForeignMembersRequest{ z, v1 },
-		snapshot::SceneModelRequest{ level, "Sub_1", v1 },
-		snapshot::ForeignMembersRequest{ a, v2 },
-	};
-	// Path and kind, and everything else.
-	const auto describe = [&tables](const snapshot::InputRequest &p_request, bool p_whole) {
-		std::string text;
-		if (const auto *foreign = std::get_if<snapshot::ForeignMembersRequest>(&p_request)) {
-			text = "members " + std::string(tables.paths.text(foreign->script));
-			if (p_whole) {
-				text += " " + std::to_string(foreign->source.low);
-			}
-		} else if (const auto *resource = std::get_if<snapshot::ResourceTypeRequest>(&p_request)) {
-			text = "type " + std::string(tables.paths.text(resource->path));
-			if (p_whole) {
-				text += " " + std::to_string(resource->content.low);
-			}
-		} else if (const auto *scene = std::get_if<snapshot::SceneModelRequest>(&p_request)) {
-			text = "scene " + std::string(tables.paths.text(scene->path));
-			if (p_whole) {
-				text += "::" + scene->embedded + " " + std::to_string(scene->content.low);
-			}
-		}
-		return text;
-	};
-	const auto describe_all = [&describe](const std::vector<snapshot::InputRequest> &p_requests, bool p_whole) {
-		std::vector<std::string> texts;
-		for (const snapshot::InputRequest &request : p_requests) {
-			texts.push_back(describe(request, p_whole));
-		}
-		return texts;
-	};
-
-	std::vector<snapshot::InputRequest> first = made;
-	snapshot::normalize(tables.paths, first);
-	const std::vector<std::string> expected = {
-		"members res://a.gd",
-		"members res://a.gd",
-		"type res://level.tscn",
-		"scene res://level.tscn",
-		"scene res://level.tscn",
-		"members res://z.gd",
-	};
-	CHECK(describe_all(first, false) == expected);
-	std::vector<std::string> whole = describe_all(first, true);
-	std::vector<std::string> distinct = describe_all(made, true);
-	std::sort(whole.begin(), whole.end());
-	std::sort(distinct.begin(), distinct.end());
-	distinct.erase(std::unique(distinct.begin(), distinct.end()), distinct.end());
-	CHECK(whole == distinct);
-
-	std::mt19937 random(12);
-	for (int round = 0; round < 20; round++) {
-		std::vector<snapshot::InputRequest> shuffled = made;
-		std::shuffle(shuffled.begin(), shuffled.end(), random);
-		snapshot::normalize(tables.paths, shuffled);
-		CHECK(describe_all(shuffled, true) == describe_all(first, true));
 	}
 }
 

@@ -1,0 +1,14 @@
+class_name Carrier
+extends Node2D
+# What the synchronizer and the animation in carrier.tscn name.
+
+pub struct Hit:
+	var damage: int = 1
+	var place: Vector2 = Vector2()
+
+#> 7.1.2c2 7.1.2c3: a leaf of a struct goes by its whole name and then part by part, and a method track passes its arguments
+@export pub var hit: Hit = Hit()
+var inside: int = 0
+
+@reflect func step(by: int) -> void:
+	print(by)

@@ -1,6 +1,5 @@
 import Front.Decls
 import Front.Resolve
-import Front.Solve
 import Front.Codec
 import Front.Wire
 import Front.Ask
@@ -20,16 +19,10 @@ import Front.Proof.Resolve
 import Front.Proof.Sample
 import Front.Proof.SampleNames
 import Front.Proof.Told
-import Front.TreeWire
-import Front.InputWire
-import Front.InputDecode
 import Front.Out
 import Front.OutSample
 import Front.Reads
 import Front.Message
-import Front.OutWire
-import Front.Transcript
-import Front.SceneSample
 import Front.Proof.OutSample
 import Front.Proof.Judge
 import Front.Proof.Reads

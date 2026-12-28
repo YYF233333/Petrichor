@@ -600,7 +600,8 @@ void check_syntax_mutants(const SourceFile &p_source) {
 		INFO("mutant ", i, " of --fuzz=", fuzz.seed, ":", fuzz.count, " of ", p_source.path, ":\n", mutant);
 		Tables tables;
 		const std::shared_ptr<const syntax::ParsedFile> parsed = parse_text(tables, mutant, p_source.path);
-		compiler::outline::build_outline(*parsed, tables.tables);
+		compiler::outline::header(*parsed);
+		compiler::outline::functions(*parsed, true);
 		syntax::Walker walker(parsed->tree, parsed->tree.root());
 		syntax::Walker::Step step;
 		while (walker.next(step)) {

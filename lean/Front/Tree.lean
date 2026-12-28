@@ -2,11 +2,11 @@
 The conditions of a syntax tree: what the parser keeps to beyond what the types of
 `Front.Syntax` already say, and `Tree`, a syntax tree that meets them.
 
-Bytes and conditions both go over nodes of any kind alike, so each form of the
+The conditions go over nodes of any kind alike, so each form of the
 tree has a `raw`: its kind, place, attributes, what its own tokens say, and
 parts. `raw` is where a kind of cst.h and the forms that stand for it meet, and
-the only thing here that goes through the forms one by one. `Front.TreeWire`
-writes a `Raw` as bytes.
+the only thing here that goes through the forms one by one. `Front.TreeDecode`
+goes the way back.
 -/
 module
 
@@ -664,13 +664,9 @@ def inTokens (lower upper : UInt32) : List Raw → Bool
   | [] => lower ≤ upper
   | part :: rest => lower ≤ part.loc.first && part.loc.first ≤ part.loc.stop && inTokens part.loc.stop upper rest
 
-/-- No token is before the end of a node that would have this one, so it says
-that a name is not there. -/
-def noIndex : UInt32 := 0xFFFFFFFF
-
 def Ident.isIn (loc : Loc) (name : Ident) : Bool := loc.first ≤ name.token && name.token < loc.stop
 
-/-- Its length in UTF-8 fits the bytes (`text` in Front.TreeWire). -/
+/-- Its length in UTF-8 fits a word of 32 bits. -/
 def sized (s : String) : Bool := s.utf8ByteSize < 2 ^ 32
 
 def Data.fits (loc : Loc) : Data → Bool

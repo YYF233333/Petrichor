@@ -1,0 +1,7 @@
+extends Node
+
+#> 6.6.1 6.6.2.2b: of a node from a scene that is not there the path is in order, and only the scene is the mistake
+func nodes() -> void:
+	$Gone.queue_free()
+	$Gone/Deeper.queue_free()
+	$Nowhere.queue_free()  #! no_node at `$Nowhere`

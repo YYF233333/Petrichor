@@ -8,7 +8,7 @@
 #include "compiler/front/ended.h"
 #include "compiler/front/wire.gen.h"
 #include "compiler/scene/scene_model.h"
-#include "compiler/snapshot/engine_api.h"
+#include "compiler/snapshot/snapshot.h"
 
 #include <cstdint>
 #include <memory>
@@ -142,17 +142,17 @@ std::string read_check(const wire::Bytes &p_answer, const std::vector<Source> &p
 // The worker answers from the snapshot without calling into the engine.
 class BuildFacts {
 public:
-	// The tables have to outlive it.
-	BuildFacts(base::ProjectTables &p_tables, const snapshot::Snapshot &p_snapshot, std::shared_ptr<const engine::HostFacts> p_host);
+	// The name table and engine facts have to outlive it.
+	BuildFacts(base::NameTable &p_names, const snapshot::Snapshot &p_snapshot, const engine::HostFacts &p_host);
 
-	// Appends the answer. False for a question that Lean answers itself in a build.
+	// Appends the answer. A question about a script class belongs to the project in Lean.
 	bool answer(const wire::Question &p_question, wire::Bytes &r_bytes) const;
 
 private:
 	std::vector<wire::Global> global(wire::NameId p_name) const;
 
-	base::ProjectTables &tables_;
-	std::shared_ptr<const engine::HostFacts> host_;
+	base::NameTable &names_;
+	const engine::HostFacts &host_;
 	std::unordered_map<wire::NameId, std::vector<wire::Global>> outside_;
 };
 

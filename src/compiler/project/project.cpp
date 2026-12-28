@@ -13,11 +13,12 @@ Project::Asked<Found> Project::ask(Request p_request, Read<Found> p_read, front:
 		if (!input.needs.empty()) {
 			return front::Needs{ std::move(input.needs) };
 		}
-		// Nothing here asks since when an answer is the same, which the last argument is for.
-		host_ = std::make_shared<const engine::HostFacts>(tables_, request.snapshot, inputs_, engine::ForeignScripts::Named(), host_.get(), 1);
-		const front::wire::Bytes bytes = front::build_input(request.debug, input.sources, request.skipped ? &input.world : nullptr, snapshot.engine());
+		if (!host_ || host_->fingerprint() != snapshot.engine()->fingerprint()) {
+			host_.emplace(tables_.names, snapshot.engine());
+		}
+		const front::wire::Bytes bytes = front::build_input(request.debug, input.sources, request.skipped ? &input.world : nullptr, *snapshot.engine());
 		front::wire::Bytes answer;
-		Ended ended = front::run_project(front_, request.job, front::BuildFacts(tables_, snapshot, host_), bytes, p_stop, answer);
+		Ended ended = front::run_project(front_, request.job, front::BuildFacts(tables_.names, snapshot, *host_), bytes, p_stop, answer);
 		if (!std::holds_alternative<front::Done>(ended)) {
 			return ended;
 		}

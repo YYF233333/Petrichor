@@ -4,7 +4,6 @@
 // of tests/compiler/conventions.cpp to the new tokens and tree.
 
 #include "base/support.h"
-#include "compiler/base/decl_id.h"
 
 #include <string>
 

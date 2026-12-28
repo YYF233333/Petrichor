@@ -197,8 +197,10 @@ TEST_CASE("a missing comma is reported where it goes") {
 TEST_CASE("after an error in brackets the parser goes on after their next comma, or after the bracket that closes them") {
 	const auto check = [](const std::string &p_text, const Errors &p_errors, const std::string &p_tree) {
 		INFO(p_text);
-		CHECK(errors_of(p_text) == p_errors);
-		CHECK(tree_text(NamedParse(p_text), 0) == "File(" + p_tree + ")");
+		Tables tables;
+		const auto file = parse_text(tables, p_text);
+		CHECK(diagnostic_lines(*file) == p_errors);
+		CHECK(tree_text(*file, 0) == "File(" + p_tree + ")");
 	};
 	check("func f():\n\tg(a b, pass, c)\n\th()\n", { "2:6: Expected \",\", found \"b\"." }, "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink!(a b Missing c))) ExprStmt(PostfixChain(h CallLink))))");
 	check("var x = [\n\t1 pass,\n\t2,\n\t3 pass,\n\t4,\n]\n", { "2:4: Expected \"]\", found \"pass\".", "4:4: Expected \"]\", found \"pass\"." }, "VarDecl:x(Initializer=ArrayLiteral!(1 2 3 4))");

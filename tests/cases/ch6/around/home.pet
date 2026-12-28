@@ -1,0 +1,6 @@
+class_name Home
+extends Node2D
+implements Holder.Named
+
+pub func title() -> String:
+	return "home"

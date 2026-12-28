@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://template.tscn" id="1"]
+[ext_resource type="Script" path="res://steady.pet" id="2"]
+
+[node name="Full" node_paths=PackedStringArray("target", "aim/left", "aim/right") instance=ExtResource("1")]
+target = NodePath("Half")
+aim/left = NodePath("Half")
+aim/right = NodePath("Bare")
+
+[node name="Half" type="Node2D" parent="." node_paths=PackedStringArray("target", "aim/left", "aim/spare")]  ;! missing_fields at `name="Half"`
+script = ExtResource("2")
+target = NodePath("..")
+aim/left = NodePath("..")
+aim/spare = NodePath("..")
+
+[node name="Bare" type="Node2D" parent="."]  ;! missing_fields at `name="Bare"`
+script = ExtResource("2")

@@ -15,12 +15,6 @@ enum class Severity : uint8_t {
 	Hint,
 };
 
-// Where a diagnostic points: a range of one version of a file's text, named by
-// the fingerprint of that text. A diagnostic kept past that version is shown
-// only while the file's text still has this fingerprint; results that outlive
-// edits (function bodies, target architecture §8.1) keep their diagnostics
-// relative to a BodyId and turn them into Locations when they are shown, which
-// the stages that own such results define, not this header.
 struct Location {
 	FileId file;
 	Fingerprint text;
@@ -48,10 +42,5 @@ struct Diagnostic {
 	std::string code;
 	std::vector<Related> related;
 };
-
-// Diagnostics in the order they are shown: by file path, then by offset, then
-// by message (target architecture §8.6 step 6; §9 row 10). Never by the order
-// in which threads produced them.
-void sort_for_output(const PathTable &p_paths, std::vector<Diagnostic> &r_diagnostics);
 
 } // namespace petrichor::compiler::base

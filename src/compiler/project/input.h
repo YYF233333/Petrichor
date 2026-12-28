@@ -15,7 +15,7 @@ namespace petrichor::compiler::project {
 struct Input {
 	std::vector<front::Source> sources;
 	front::World world;
-	std::vector<snapshot::InputRequest> needs;
+	std::vector<snapshot::SceneModelRequest> needs;
 };
 
 class InputReader {

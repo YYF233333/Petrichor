@@ -4,9 +4,11 @@
 #include "compiler/syntax/tree_builder.h"
 #include "doctest.h"
 #include "syntax/conventions.h"
+#include "syntax/tree_text.h"
 
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -56,7 +58,40 @@ constexpr uint8_t bit(uint8_t p_slot) {
 	return uint8_t(1u << p_slot);
 }
 
+// The block of a function that has only this statement, as text.
+std::string statement(const std::string &p_text) {
+	Tables tables;
+	const auto parsed = parse_text(tables, "func f():\n\t" + p_text + "\n");
+	const syntax::SyntaxTree &tree = parsed->tree;
+	NodeIndex block = 0;
+	while (block + 1 < tree.size() && tree.kind(block) != NodeKind::Block) {
+		block++;
+	}
+	return tree_text(*parsed, block);
+}
+
 } // namespace
+
+TEST_CASE("the text of a tree says its names, literals, operators and what the parser skipped") {
+	CHECK(statement("a = -b * 2 + c.if") == "Block(AssignStmt:=(Target=a Value=BinaryChain(BinaryChain(Unary:-(b) * 2) + PostfixChain(c .if))))");
+	CHECK(statement("x >>= a not in b in c") == "Block(AssignStmt:>>=(Target=x Value=BinaryChain(a not in b in c)))");
+	CHECK(statement("return -9223372036854775808") == "Block(ReturnStmt(Unary:-(2^63)))");
+	CHECK(statement("return 0xFFFFFFFFFFFFFFFF") == "Block(ReturnStmt(-1))");
+	CHECK(statement("f(.5, \"a\\u00e9\\n\", &\"s\", ^\"p\", true, null, None)") == "Block(ExprStmt(PostfixChain(f CallLink(0.500000 \"a\xC3\xA9\n\" &\"s\" ^\"p\" true null None))))");
+	CHECK(statement("super.g($A/\"../b c\"/%D, %E, k = $/root)") == "Block(ExprStmt(PostfixChain(super .g CallLink($\"A/../b c/%D\" $\"%E\" NamedArg:k($\"/root\")))))");
+	CHECK(statement("x = {a = 1, \"b\\t\" = 2, r\"c\\t\" = 3}") == "Block(AssignStmt:=(Target=x Value=DictLiteral(NamedEntry:\"a\"(1) NamedEntry:\"b\t\"(2) NamedEntry:\"c\\t\"(3))))");
+	CHECK(statement("var x: A.B[C]? = y as (func(D = ...) -> E)?\?") == "Block(VarDecl:x(Type=A.B[C]? Initializer=Cast(Operand=y Type=(FuncType(Params=List(FuncTypeParam{ELIDED}(D)) Return=E))?\?)))");
+	CHECK(statement("a if b else c if d else e") == "Block(ExprStmt(TernaryChain(a b c d e)))");
+	CHECK(statement("a; return") == "Block(ExprStmt(a) ReturnStmt)");
+	// A part that is not there, tokens skipped in an expression and in a
+	// block, names and a path that break off.
+	CHECK(statement("a +") == "Block(ExprStmt(BinaryChain(a + Missing)))");
+	CHECK(statement("f(a pass)") == "Block(ExprStmt(PostfixChain(f CallLink!(a))))");
+	CHECK(statement("a.") == "Block(ExprStmt(PostfixChain(a .-)))");
+	CHECK(statement("var x: A.") == "Block(VarDecl:x(Type=A.!))");
+	CHECK(statement("a = $") == "Block(AssignStmt:=(Target=a Value=$cut))");
+	CHECK(statement("a\n\t\tb") == "Block(ExprStmt(a) Error)");
+}
 
 TEST_CASE("a chain made a parent after its first part is laid out in preorder before it") {
 	const auto file = by_hand("a + b as T\n", { { TokenKind::Identifier, 0 }, { TokenKind::Plus, 2 }, { TokenKind::Identifier, 4 }, { TokenKind::As, 6 }, { TokenKind::Identifier, 9 }, { TokenKind::Newline, 10 }, { TokenKind::EndOfFile, 11 } });
@@ -343,8 +378,6 @@ TEST_CASE("a list of 100,000 elements and nesting 100,000 deep are built, walked
 	CHECK(listed.path == std::vector<NodeIndex>{ 0, 1, 2, 3 + 50000 });
 	CHECK(listed.parent == 2);
 	CHECK(listed.sexpr_size == std::string("File(ExprStmt(ArrayLiteral()))").size() + 2 * COUNT - 1);
-	CHECK(syntax::local_index(2, 3 + 50000) == 50001);
-	CHECK(syntax::node_at_local(2, 50001) == 3 + 50000);
 
 	// ((...(a)...))
 	const std::string nested = std::string(COUNT, '(') + "a" + std::string(COUNT, ')') + "\n";
@@ -479,6 +512,33 @@ TEST_CASE("the scripts of the syntax inputs and the benchmark keep the conventio
 	}
 	set_fuzz(given);
 	CHECK(count > 20);
+}
+
+// Each source is cut at `--fuzz`'s count of its tokens, spread evenly (8 without
+// the flag).
+TEST_CASE("the syntax inputs and the benchmark have every kind of node, and cut short at a token keep the conventions of the syntax tree") {
+	std::vector<SourceFile> sources = real_code_sources();
+	// What none of them holds.
+	sources.push_back({ "res://kinds.pet", "@tool\n@owner(A.B)\nextends \"res://a.pet\"\n\"note\"\nconst X := 1\nfunc f[T: Node](d):\n\tmatch d:\n\t\t{\"k\": var v, ..}, [_, ..], A.B(1, c = _):\n\t\t\tbreakpoint\n\t\t\tassert(d[T, T], {k = \"m\"})\n\tawait d\n\tfor i: int in d is not A: continue\n" });
+	sources.push_back({ "res://deep.pet", "func f():\n\ty = \n\tx = " + std::string(300, '(') + "1" + std::string(300, ')') + "\n\t\ty = \n" });
+	const uint32_t cuts = fuzz_settings().count ? uint32_t(fuzz_settings().count) : 8;
+	std::set<NodeKind> kinds;
+	for (const SourceFile &source : sources) {
+		Tables tables;
+		const std::shared_ptr<const syntax::ParsedFile> file = parse_text(tables, source.text, source.path);
+		for (NodeIndex node = 0; node < file->tree.size(); node++) {
+			kinds.insert(file->tree.kind(node));
+		}
+		const syntax::TokenArray &tokens = file->tokens;
+		const uint32_t step = std::max(1u, tokens.size() / cuts);
+		for (TokenIndex token = step / 2; token < tokens.size(); token += step) {
+			INFO("cut at byte ", tokens.offset(token));
+			check_syntax_conventions({ source.path, source.text.substr(0, tokens.offset(token)) });
+		}
+	}
+	for (uint8_t kind = 0; kind <= uint8_t(NodeKind::TooDeep); kind++) {
+		CHECK_MESSAGE(kinds.count(NodeKind(kind)), "no source has a ", std::string(syntax::node_kind_name(NodeKind(kind))));
+	}
 }
 
 // Port of the tree half of test_conventions.cpp:34-47, whose token half is

@@ -1,0 +1,24 @@
+# §2.1.1, §2.3 and §3.2.2: what leads back to itself, by one declaration or over another.
+
+
+#> 2.1.1.3: two classes that extend each other are one circle, and a class below them is not on it
+class First extends Second:  #! cycle at `First`
+	pass
+
+class Second extends First:  #! cycle at `Second`
+	pass
+
+class Beside extends First:
+	pass
+
+
+#> 2.3.7j: an alias of itself is one too
+const Own = Own  #! cycle at `const Own`
+
+
+#> 3.2.2g: a field of a struct and a variable of a class wait for each other as two variables do
+struct Part:
+	var a := Whole.new().m  #! cycle at `a`
+
+class Whole:
+	var m := Part().a  #! cycle at `m`

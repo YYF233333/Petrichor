@@ -1,19 +1,6 @@
 #pragma once
 
-// The facts of one scene or resource file, as data: what the scene service
-// gives analysis (scene_facts.h). One model is one file's layer as stored,
-// not merged: inherited and instanced scenes, editable children, base values
-// and animation tracks are combined once, in S5 (B2, target architecture §4
-// S5: "层合并只做一处"), from the models of every file involved.
-//
-// Two kinds of reader can fill a model, and the boundary admits both without
-// choosing (owner, 12-18): this language's own reader of `.tscn`/`.tres`
-// text, and the engine reading a file outside analysis (binary scenes,
-// imported scenes, the editor's unsaved scenes, or every scene if B2 so
-// decides). So every reference to another file is kept as written (an id, a
-// path, a uid), never resolved to what that file holds: resolving needs the
-// other file's model, which either reader gets the same way (a request,
-// snapshot/input.h).
+// One stored layer. Front.Scene.Open combines inherited scenes and instances.
 
 #include "compiler/base/diagnostic.h"
 #include "compiler/base/fingerprint.h"
@@ -121,7 +108,7 @@ struct Node {
 	uint32_t name = NONE; // into strings
 	// The parent's path from this file's root as written ("." for the root's
 	// children), empty for the root. A path, not an index: the parent may be a
-	// node of an instanced or inherited scene that only S5's merge knows.
+	// node of an instanced or inherited scene that only the composed scene knows.
 	uint32_t parent_path = NONE;
 	// Godot 4.6's ids: the node's own and its parent's path of ids, by which
 	// the engine finds a changed node of a base scene when its name changed

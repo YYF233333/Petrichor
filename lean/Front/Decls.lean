@@ -9,9 +9,9 @@ public import Types
 
 public section
 
-/- A Fact comes from the project snapshot. An Item comes from a previous
-front-end call. If an Item is missing, the caller receives the first such
-dependency in place of the provisional answer (Front.Solve). -/
+/- A Fact comes from the project snapshot, and those among them that only the engine or
+the editor can tell are the questions to the host (`Question`). An Item is worked out
+from facts and other items (`Front.Check.Program.Scripts.solve`). -/
 
 namespace Front
 open Types
@@ -414,7 +414,7 @@ structure Autoload where
   global   : Bool
   deriving DecidableEq, Repr, Inhabited
 
-/-! ## Questions to C++ -/
+/-! ## What the checks ask of the project -/
 
 /-- Each is the least power of two above the number that is meant, so that a new
 declaration seldom changes the answer and what was checked with it stays
@@ -468,10 +468,6 @@ inductive Fact where
   /-- What a path leads to from the nodes that run the class `c` or one derived
   from it. -/
   | nodes (c : ClassRef) (path : String)
-  /-- Where a resource that a node running the class `c` has stored in `leaf` is
-  used more than once (§7.1.2): each scene that as it opens has the resource in two
-  places, and, if two files store it themselves, those. By their paths. -/
-  | sharers (c : DeclId) (leaf : String)
   | saved (file : UInt32)
   | autoloads
   /-- The first file whose `class_name` the parser could not read. Which name
@@ -494,7 +490,6 @@ inductive Fact where
   | .operators .. => List (Option View × View)
   | .resource .. => Resource
   | .nodes .. => Nodes
-  | .sharers .. => List UInt32
   | .saved _ => Option Saved
   | .autoloads => List Autoload
   | .headless => Option UInt32
@@ -505,12 +500,47 @@ instance : (f : Fact) → Inhabited f.Ans
   | .name _ => ⟨0⟩
   | .counts => ⟨default⟩
   | .decl _ | .hostClass _ | .hostMember .. | .hostEnum .. | .saved _ | .headless => ⟨none⟩
-  | .members _ | .named .. | .global _ | .hostNames _ | .operators .. | .sharers .. | .autoloads => ⟨[]⟩
+  | .members _ | .named .. | .global _ | .hostNames _ | .operators .. | .autoloads => ⟨[]⟩
   | .builtin _ => ⟨default⟩
   | .resource .. => ⟨.missing⟩
   | .nodes .. => ⟨default⟩
 
-/-! ## Items: what earlier calls worked out -/
+/-! ## What only the host can tell
+
+The scripts, the scenes and the settings are in the snapshot of a call, so of the facts these alone cross
+to C++ (`Front.askHost`). -/
+
+/-- A question to the host. Each asks for the fact of the same name. -/
+inductive Question where
+  | text (n : NameId)
+  | name (s : String)
+  | global (n : NameId)
+  | hostClass (c : ClassRef)
+  | hostNames (c : ClassRef)
+  | hostMember (h : HostRef) (n : NameId)
+  | hostEnum (owner : Option NameId) (n : NameId)
+  | builtin (b : Builtin)
+  | operators (unary : Bool) (op : UInt8) (left : Builtin)
+
+@[expose, reducible] def Question.fact : Question → Fact
+  | .text n => .text n
+  | .name s => .name s
+  | .global n => .global n
+  | .hostClass c => .hostClass c
+  | .hostNames c => .hostNames c
+  | .hostMember h n => .hostMember h n
+  | .hostEnum owner n => .hostEnum owner n
+  | .builtin b => .builtin b
+  | .operators unary op left => .operators unary op left
+
+@[expose, reducible] def Question.Ans (q : Question) : Type := q.fact.Ans
+
+instance (q : Question) : Inhabited q.Ans := inferInstanceAs (Inhabited q.fact.Ans)
+
+/-- What the host answers. Whoever has no more than this can ask it nothing else. -/
+abbrev HostFacts := (q : Question) → q.Ans
+
+/-! ## Items of the project solver -/
 
 /-- What a type path stands for before type arguments are put in. -/
 inductive Named where
@@ -818,17 +848,9 @@ def asksAlike : Item → Item → Bool
 def mayAsk (i j : Item) : Bool :=
   v.stratum j < v.stratum i || (v.stratum j == v.stratum i && asksAlike v i j)
 
-/-- Whether it may ask for `f`. To know which nodes run a class or one derived
-from it, C++ reads the `base` of the classes in the scenes, and waits for one
-that is not worked out as for any item. -/
-def mayAskFact (i : Item) : Fact → Bool
-  | .nodes .. | .sharers .. => 1 < v.stratum i
-  | _ => true
-
 /-! ### Type parameters -/
 
-/-- `d` and the declarations around it, `d` first. C++ numbers a path after the
-path it extends, so the walk ends. -/
+/-- `d` and the declarations around it, `d` first. A declaration follows its owner in the file. -/
 def around (d : DeclId) : List DeclId :=
   match v.decl? d with
   | some { parent := some p, .. } => if _h : p.path < d.path then d :: around p else [d]

@@ -2,7 +2,6 @@
 
 // What the compiler's tests share.
 
-#include "compiler/base/decl_id.h"
 #include "compiler/base/source.h"
 #include "compiler/syntax/parser.h"
 

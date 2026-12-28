@@ -1,0 +1,6 @@
+class_name Steady
+extends Aims
+
+#> 5.1.2.2d2 6.6.1: a scene gives what the class above needs too, of a struct each leaf without a value of its own, and one that others inherit may leave it to them
+func steady() -> Node2D:
+	return aim.left

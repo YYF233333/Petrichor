@@ -1,8 +1,7 @@
 module
 
 public import Front.Codec
-public import Front.Decls
-public import Front.Place
+public import Front.Issue
 import all Front.Codec
 
 public section
@@ -25,11 +24,9 @@ artifact (src/exec/format_gen.py) but for texts:
     structure      its fields in order
     inductive      the position of the constructor, then its fields
 
-C++ writes the answers to facts and reads questions. The answer to an item has the
-bytes that its call gave, unchanged, or for an item of a cycle those that the call
-for the cycle gave in its place (`substitutes`). An answer that is missing has the
-size 0 (src/admit/front.h). The codecs here list the constructors and fields in
-their order, so a change of a type stops them from compiling.
+C++ reads the questions and writes the answers. No answer has the size 0, which is what a host
+that no longer needs the call gives (src/admit/front.h). The codecs here list the constructors and
+fields in their order, so a change of a type stops them from compiling.
 -/
 
 namespace Front.Wire
@@ -631,27 +628,6 @@ def hostRef : Codec HostRef :=
   sum [⟨classRef, .cls⟩, ⟨builtin, .builtin⟩] (fun | .cls c => ⟨0, c⟩ | .builtin b => ⟨1, b⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
-def declKind : Codec DeclKind :=
-  enum [.cls, .struct_, .iface, .enum_, .case, .var, .const, .func, .signal, .field] (by intro b; cases b <;> decide)
-    (by decide)
-
-def paramDecl : Codec ParamDecl :=
-  ((option word).pair (bool.pair (bool.pair (bool.pair bool)))).iso (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩)
-    (fun x => (x.name, x.typed, x.default, x.elided, x.rest)) (fun _ => rfl)
-
-def accessor : Codec Accessor :=
-  sum [⟨unit, fun _ => .inline⟩, ⟨word, .named⟩] (fun | .inline => ⟨0, ()⟩ | .named n => ⟨1, n⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
-def decl : Codec Decl :=
-  (declKind.pair ((option declId).pair ((option word).pair (bool.pair (bool.pair (bool.pair (bool.pair (bool.pair
-    (bool.pair (bool.pair (bool.pair ((list word).pair ((list paramDecl).pair ((option accessor).pair
-    ((option accessor).pair (list word)))))))))))))))).iso
-    (fun (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p) => ⟨a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p⟩)
-    (fun x => (x.kind, x.parent, x.name, x.pub, x.static, x.async, x.typed, x.init, x.body, x.payload, x.skipped, x.typeParams,
-      x.params, x.getter, x.setter, x.annotations))
-    (fun _ => rfl)
-
 def unsupplied : Codec Unsupplied := enum [.autoload, .script] (by intro b; cases b <;> decide) (by decide)
 
 def global : Codec Global :=
@@ -668,64 +644,9 @@ def global : Codec Global :=
       | .unsupplied u => ⟨6, u⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
-def resource : Codec Resource :=
-  sum [⟨unit, fun _ => .missing⟩, ⟨classRef, .script⟩, ⟨option classRef, .scene⟩, ⟨word.pair (option classRef), fun (n, c) => .other n c⟩, ⟨unit, fun _ => .unknown⟩]
-    (fun
-      | .missing => ⟨0, ()⟩
-      | .script c => ⟨1, c⟩
-      | .scene c => ⟨2, c⟩
-      | .other n c => ⟨3, (n, c)⟩
-      | .unknown => ⟨4, ()⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
-def nodeClass : Codec NodeClass :=
-  (word.pair (option classRef)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.native, x.script)) (fun _ => rfl)
-
-def nodes : Codec Nodes :=
-  ((list nodeClass).pair ((list word).pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩)
-    (fun x => (x.hits, x.missing, x.unknown)) (fun _ => rfl)
-
-def counts : Codec Counts :=
-  (nat.pair nat).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.classes, x.datas)) (fun _ => rfl)
-
-def savedValue : Codec SavedValue :=
-  (string.pair (constVal.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.name, x.value, x.own)) (fun _ => rfl)
-
-def unsure : Codec Unsure :=
-  (bool.pair (bool.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.native, x.script, x.given)) (fun _ => rfl)
-
-def savedObject : Codec SavedObject :=
-  ((option string).pair (nodeClass.pair ((option nat).pair ((option nat).pair (bool.pair (bool.pair
-    ((option nodeClass).pair ((list savedValue).pair unsure)))))))).iso
-    (fun (a, b, c, d, e, f, g, h, i) => ⟨a, b, c, d, e, f, g, h, i⟩)
-    (fun x => (x.path, x.cls, x.parent, x.owner, x.own, x.placed, x.was, x.given, x.unsure)) (fun _ => rfl)
-
-def savedConnection : Codec SavedConnection :=
-  (nat.pair (string.pair ((option nat).pair (string.pair (word.pair (nat.pair ((list constVal).pair bool))))))).iso
-    (fun (a, b, c, d, e, f, g, h) => ⟨a, b, c, d, e, f, g, h⟩)
-    (fun x => (x.source, x.signal, x.target, x.method, x.flags, x.unbinds, x.binds, x.own)) (fun _ => rfl)
-
-def savedUse : Codec SavedUse :=
-  ((option nat).pair (nameKind.pair (string.pair ((list constVal).pair bool)))).iso (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩)
-    (fun x => (x.target, x.kind, x.name, x.args, x.own)) (fun _ => rfl)
-
-def savedRole : Codec SavedRole := enum [.entry, .used, .alone] (by intro b; cases b <;> decide) (by decide)
-
-def saved : Codec Saved :=
-  ((list savedObject).pair ((list savedConnection).pair ((list savedUse).pair (bool.pair savedRole)))).iso
-    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩)
-    (fun x => (x.objects, x.connections, x.uses, x.partial_, x.role)) (fun _ => rfl)
-
-def autoload : Codec Autoload :=
-  (string.pair (resource.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.name, x.resource, x.global))
-    (fun _ => rfl)
-
-def answer : (f : Fact) → Codec f.Ans
-  | .text _ | .path _ => string
+def answer : (q : Question) → Codec q.Ans
+  | .text _ => string
   | .name _ => word
-  | .counts => counts
-  | .decl _ => option decl
-  | .members _ | .named .. => list declId
   | .global _ => list global
   | .hostClass _ => option hostClass
   | .hostNames _ => list word
@@ -733,170 +654,28 @@ def answer : (f : Fact) → Codec f.Ans
   | .hostEnum .. => option hostEnum
   | .builtin _ => hostBuiltin
   | .operators .. => list ((option view).pair view)
-  | .resource .. => resource
-  | .nodes .. => nodes
-  | .sharers .. => list word
-  | .saved _ => option saved
-  | .autoloads => list autoload
-  | .headless => option word
-
-/-! ## Answers of earlier calls -/
-
-def cap : Codec Cap :=
-  enum [.default, .ord, .native, .toVariant, .nativeKey] (by intro b; cases b <;> decide) (by decide)
-
-def named : Codec Named :=
-  sum
-    [⟨ty, .type⟩, ⟨declId.pair (list ty), fun (a, b) => .decl a b⟩, ⟨unit, fun _ => .array⟩, ⟨unit, fun _ => .dict⟩,
-     ⟨unit, fun _ => .packedScene⟩, ⟨unit, fun _ => .result⟩, ⟨unit, fun _ => .task⟩, ⟨unit, fun _ => .settled⟩,
-     ⟨unit, fun _ => .void⟩, ⟨cap, .cap⟩]
-    (fun
-      | .type t => ⟨0, t⟩
-      | .decl d ts => ⟨1, (d, ts)⟩
-      | .array => ⟨2, ()⟩
-      | .dict => ⟨3, ()⟩
-      | .packedScene => ⟨4, ()⟩
-      | .result => ⟨5, ()⟩
-      | .task => ⟨6, ()⟩
-      | .settled => ⟨7, ()⟩
-      | .void => ⟨8, ()⟩
-      | .cap c => ⟨9, c⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
-def aliasAns : Codec AliasAns :=
-  sum [⟨unit, fun _ => .failed⟩, ⟨unit, fun _ => .value⟩, ⟨named, .named⟩]
-    (fun | .failed => ⟨0, ()⟩ | .value => ⟨1, ()⟩ | .named n => ⟨2, n⟩) (by intro a; cases a <;> rfl) (by decide)
-
-def header {α : Type} (c : Codec α) : Codec (Header α) :=
-  (c.pair bool).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.says, x.fault)) (fun _ => rfl)
-
-def classApp : Codec ClassApp :=
-  (classRef.pair (list ty)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.cls, x.args)) (fun _ => rfl)
-
-def ifaceApp : Codec IfaceApp :=
-  (declId.pair (list ty)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.iface, x.args)) (fun _ => rfl)
-
-def classLinks : Codec ClassLinks :=
-  (classApp.pair ((list ifaceApp).pair nat)).iso (fun (a, b, c) => ⟨a, b, c⟩)
-    (fun x => (x.base, x.implements, x.depth)) (fun _ => rfl)
-
-def ifaceLinks : Codec IfaceLinks :=
-  ((list ifaceApp).pair nat).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.parents, x.depth)) (fun _ => rfl)
-
-def upper : Codec Upper :=
-  sum [⟨classApp, .cls⟩, ⟨ifaceApp, .iface⟩] (fun | .cls a => ⟨0, a⟩ | .iface a => ⟨1, a⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
-def bound : Codec Bound :=
-  ((list upper).pair (list cap)).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.uppers, x.caps)) (fun _ => rfl)
-
-def constAns : Codec ConstAns :=
-  sum [⟨unit, fun _ => .failed⟩, ⟨constVal, .value⟩, ⟨unit, fun _ => .loose⟩]
-    (fun | .failed => ⟨0, ()⟩ | .value v => ⟨1, v⟩ | .loose => ⟨2, ()⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
-def creation : Codec Creation :=
-  (word.pair (declId.pair ((list declId).pair bool))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
-    (fun x => (x.node, x.cls, x.given, x.scene)) (fun _ => rfl)
-
-def summary : Codec Summary :=
-  ((list declId).pair (bool.pair ((list declId).pair ((list (word.pair word)).pair (list creation))))).iso
-    (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩) (fun x => (x.assigns, x.superInit, x.reads, x.loads, x.creations))
-    (fun _ => rfl)
-
-def result : (i : Item) → Codec i.Ans
-  | .alias .. => aliasAns
-  | .base _ => option classApp
-  | .params _ => header (list bound)
-  | .cls _ => header classLinks
-  | .iface _ => header ifaceLinks
-  | .type .. => option view
-  | .const _ => constAns
-  | .legal _ => bool
-  | .body _ => summary
-  | .required _ => list declId
-  | .loaded _ => unit
 
 /-! ## Questions -/
 
-def part : Codec Part :=
-  sum [⟨unit, fun _ => .value⟩, ⟨nat, .param⟩, ⟨unit, fun _ => .result⟩, ⟨unit, fun _ => .parent⟩, ⟨unit, fun _ => .owner⟩]
-    (fun | .value => ⟨0, ()⟩ | .param i => ⟨1, i⟩ | .result => ⟨2, ()⟩ | .parent => ⟨3, ()⟩ | .owner => ⟨4, ()⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
-def role : Codec Role :=
+def question : Codec Question :=
   sum
-    [⟨unit, fun _ => .func⟩, ⟨unit, fun _ => .init⟩, ⟨nat, .default⟩, ⟨unit, fun _ => .getter⟩, ⟨unit, fun _ => .setter⟩,
-     ⟨nat, .annotation⟩]
-    (fun
-      | .func => ⟨0, ()⟩
-      | .init => ⟨1, ()⟩
-      | .default i => ⟨2, i⟩
-      | .getter => ⟨3, ()⟩
-      | .setter => ⟨4, ()⟩
-      | .annotation i => ⟨5, i⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
-def bodyId : Codec BodyId := (declId.pair role).iso (fun (a, b) => ⟨a, b⟩) (fun x => (x.owner, x.role)) (fun _ => rfl)
-
-/-- In inputs and in what a call says. -/
-def piece : Codec Out.Piece :=
-  sum [⟨declId, .decl⟩, ⟨bodyId, .body⟩] (fun | .decl d => ⟨0, d⟩ | .body b => ⟨1, b⟩)
-    (by intro a; cases a <;> rfl) (by decide)
-
-def fact : Codec Fact :=
-  sum
-    [⟨word, .text⟩, ⟨string, .name⟩, ⟨word, .path⟩, ⟨unit, fun _ => .counts⟩, ⟨declId, .decl⟩, ⟨declId, .members⟩,
-     ⟨declId.pair word, fun (a, b) => .named a b⟩, ⟨word, .global⟩, ⟨classRef, .hostClass⟩, ⟨classRef, .hostNames⟩,
+    [⟨word, .text⟩, ⟨string, .name⟩, ⟨word, .global⟩, ⟨classRef, .hostClass⟩, ⟨classRef, .hostNames⟩,
      ⟨hostRef.pair word, fun (a, b) => .hostMember a b⟩, ⟨(option word).pair word, fun (a, b) => .hostEnum a b⟩,
-     ⟨builtin, .builtin⟩, ⟨bool.pair (byte.pair builtin), fun (a, b, c) => .operators a b c⟩,
-     ⟨(option word).pair string, fun (a, b) => .resource a b⟩, ⟨classRef.pair string, fun (a, b) => .nodes a b⟩,
-     ⟨declId.pair string, fun (a, b) => .sharers a b⟩, ⟨word, .saved⟩, ⟨unit, fun _ => .autoloads⟩,
-     ⟨unit, fun _ => .headless⟩]
+     ⟨builtin, .builtin⟩, ⟨bool.pair (byte.pair builtin), fun (a, b, c) => .operators a b c⟩]
     (fun
       | .text n => ⟨0, n⟩
       | .name s => ⟨1, s⟩
-      | .path f => ⟨2, f⟩
-      | .counts => ⟨3, ()⟩
-      | .decl d => ⟨4, d⟩
-      | .members d => ⟨5, d⟩
-      | .named d n => ⟨6, (d, n)⟩
-      | .global n => ⟨7, n⟩
-      | .hostClass c => ⟨8, c⟩
-      | .hostNames c => ⟨9, c⟩
-      | .hostMember h n => ⟨10, (h, n)⟩
-      | .hostEnum o n => ⟨11, (o, n)⟩
-      | .builtin b => ⟨12, b⟩
-      | .operators u o b => ⟨13, (u, o, b)⟩
-      | .resource f s => ⟨14, (f, s)⟩
-      | .nodes c s => ⟨15, (c, s)⟩
-      | .sharers d s => ⟨16, (d, s)⟩
-      | .saved f => ⟨17, f⟩
-      | .autoloads => ⟨18, ()⟩
-      | .headless => ⟨19, ()⟩)
+      | .global n => ⟨2, n⟩
+      | .hostClass c => ⟨3, c⟩
+      | .hostNames c => ⟨4, c⟩
+      | .hostMember h n => ⟨5, (h, n)⟩
+      | .hostEnum o n => ⟨6, (o, n)⟩
+      | .builtin b => ⟨7, b⟩
+      | .operators u o b => ⟨8, (u, o, b)⟩)
     (by intro a; cases a <;> rfl) (by decide)
 
-def item : Codec Item :=
-  sum
-    [⟨declId.pair (option declId), fun (a, b) => .alias a b⟩, ⟨declId, .base⟩, ⟨declId, .params⟩, ⟨declId, .cls⟩,
-     ⟨declId, .iface⟩, ⟨declId.pair part, fun (a, b) => .type a b⟩, ⟨declId, .const⟩, ⟨declId, .legal⟩, ⟨bodyId, .body⟩,
-     ⟨declId, .required⟩, ⟨word, .loaded⟩]
-    (fun
-      | .alias k u => ⟨0, (k, u)⟩
-      | .base d => ⟨1, d⟩
-      | .params d => ⟨2, d⟩
-      | .cls d => ⟨3, d⟩
-      | .iface d => ⟨4, d⟩
-      | .type d p => ⟨5, (d, p)⟩
-      | .const d => ⟨6, d⟩
-      | .legal d => ⟨7, d⟩
-      | .body b => ⟨8, b⟩
-      | .required d => ⟨9, d⟩
-      | .loaded f => ⟨10, f⟩)
-    (by intro a; cases a <;> rfl) (by decide)
+/-! ## Reports (`Front.ProgramWire`) -/
 
-/-- What Lean asks: 0 and a fact, or 1 and an item. -/
-def question : Codec (Fact ⊕ Item) :=
-  sum [⟨fact, .inl⟩, ⟨item, .inr⟩] (fun | .inl f => ⟨0, f⟩ | .inr i => ⟨1, i⟩) (by intro a; cases a <;> rfl) (by decide)
+def severity : Codec Out.Severity := enum [.error, .warning, .hint] (by intro b; cases b <;> decide) (by decide)
 
 end Front.Wire

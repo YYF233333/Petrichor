@@ -78,13 +78,13 @@ STAGES = [
     [["lake", ["lake", "build"]]],
     [["corek-trace", ["lake", "build", "corek-trace"]]],
     [["front-test", ["lean:front-test", "../build/front-samples"]], ["corek-test", ["lean:corek-test"]], ["coree-test", ["lean:coree-test"]],
-     ["fit-test", ["lean:fit-test"]], ["decl-test", ["lean:decl-test"]], ["modules", ["cd:lean", *PY, "../tools/check_lean_modules.py"]],
+     ["fit-test", ["lean:fit-test"]], ["modules", ["cd:lean", *PY, "../tools/check_lean_modules.py"]],
      *([name, [*PY, f"tests/front/{name}.py"]] for name in ("coverage", "diagnostics", "parts")),
      *([f"coree-{name}", [*PY, f"tests/core-e/{name}.py"]] for name in ("coverage", "alive")),
      ["scons", ["scons", "library", "case_reports", "compiler_tests"]]],
     [["generated", [*PY, "tests/core-e/generated.py", "thirdparty/godot-cpp/gdextension/extension_api-4-8.json", "build"]]],
     [["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
-    [[["compiler-tests", ["compiler-tests"]], ["syntax-check", ["lean:syntax-check", "../build/syntax-bytes"]]],
+    [["compiler-tests", ["compiler-tests"]],
      [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]],
       ["functions", [*PY, "tests/cases/functions.py", "GODOT"]], ["gdscript", [*PY, "tests/cases/godot.py", "GODOT"]]],
@@ -151,7 +151,7 @@ def run(step, folder, godot, projects=None):
         command = [*tool("scons"), *command[1:]]
     elif command[0] == "compiler-tests":
         library = sorted((ROOT / "tests/exec/project/bin").glob(LIBRARY))
-        env.update(PETRICHOR_SYNTAX_BYTES="build/syntax-bytes", PETRICHOR_LEAN_LIBRARY=str(library[0]) if library else "missing", PETRICHOR_FRONT_SAMPLES="build/front-samples",
+        env.update(PETRICHOR_LEAN_LIBRARY=str(library[0]) if library else "missing", PETRICHOR_FRONT_SAMPLES="build/front-samples",
                    PETRICHOR_FRONT_PROJECTS=projects)
         command = [str(ROOT / "tests/compiler/bin" / ("compiler_tests" + EXE)), *command[1:]]
     elif name in CASES:
@@ -169,11 +169,8 @@ def run(step, folder, godot, projects=None):
     return name, code
 
 
-def compiler_checks(steps, folder, godot, jobs, inputs):
-    # The file of trees has one writer. Start its Lean reader as soon as that process exits.
+def compiler_checks(folder, godot, jobs, inputs):
     groups = {
-        "syntax-check": "*test_tree_wire.cpp",
-        "state": "*test_state.cpp",
         "recovery": "*test_tree.cpp",
         "project": "*test_project.cpp",
         "front": "*test_front_run.cpp",
@@ -182,21 +179,17 @@ def compiler_checks(steps, folder, godot, jobs, inputs):
     filters["rest"] = ["--source-file-exclude=" + ",".join(groups.values())]
 
     def part(name):
-        producer = ["compiler-" + name, ["compiler-tests", *filters[name]]]
-        result = run(producer, folder, godot, inputs)
-        readers = [run(step, folder, godot) for step in steps if step[0] == name]
-        return result, readers
+        return run(["compiler-" + name, ["compiler-tests", *filters[name]]], folder, godot, inputs)
 
-    codes = {"compiler-tests": 0}
+    status = 0
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         with (folder / "compiler-tests.log").open("wb") as log:
-            for (name, code), readers in pool.map(part, filters):
+            for name, code in pool.map(part, filters):
                 log.write(f"== {name} (exit {code})\n".encode())
                 log.write((folder / f"{name}.log").read_bytes())
-                if code and codes["compiler-tests"] in (0, 1):
-                    codes["compiler-tests"] = code
-                codes.update(readers)
-    return codes.items()
+                if code and status in (0, 1):
+                    status = code
+    return [("compiler-tests", status)]
 
 
 def chain(item, folder, godot, alone):
@@ -209,10 +202,9 @@ def chain(item, folder, godot, alone):
             (folder / "compiler-tests.log").write_text(f"{problem}\n", encoding="utf-8")
             print(f"compiler-tests: {problem}", flush=True)
             return [("compiler-tests", -1)]
-        (ROOT / "build/syntax-bytes").unlink(missing_ok=True)
         jobs = min(os.cpu_count() or 1, 16) if alone and "PETRICHOR_TEST_JOBS" not in os.environ else JOBS
         if jobs > 1:
-            return compiler_checks(item[1:], folder, godot, jobs, inputs)
+            return compiler_checks(folder, godot, jobs, inputs)
     return [run(step, folder, godot, inputs) for step in item]
 
 

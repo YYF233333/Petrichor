@@ -1,5 +1,5 @@
 """Writes a project of random scenes that inherit each other, have instances of each other,
-and change, move and add nodes inside of them, for engine_scenes.gd: real projects have few
+and change, move and add nodes inside of them, for tests/editor/run.py: real projects have few
 such scenes.
 
     python tests/compiler/front/random_scenes.py <new folder> <seed> <scenes>
@@ -59,6 +59,9 @@ def scene(rng, number, before):
 
     def section(header, type_=None):
         lines = values(rng)
+        if number == 0 and not body:
+            lines.append(r'"metadata/quoted_key" = "a\"b\\c\né\u0065\U000041😀"')
+            lines.append('metadata/values = [-2.5, 1e3, true, null, inf, #ff0000, Dictionary[String, Array]({"k": []})]')
         fitting = [name for name, base in SCRIPTS.items() if type_ and base in BASES[type_]]
         if fitting and rng.random() < 0.3:
             lines.insert(0, f"script = {external('Script', rng.choice(fitting) + '.gd')}")

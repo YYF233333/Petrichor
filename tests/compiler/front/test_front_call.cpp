@@ -1,132 +1,111 @@
-#include "admit/front.h"
-#include "admit/stack.h"
 #include "compiler/base/stack.h"
-#include "compiler/front/input.h"
 #include "doctest.h"
-#include "front/call_front.h"
+#include "front/engine_table.h"
 #include "front/lean_library.h"
-#include "front/project_files.h"
 
-#include <cstdlib>
-#include <fstream>
-#include <thread>
+#include <string>
 
 using namespace petrichor::tests;
 namespace base = petrichor::compiler::base;
 namespace front = petrichor::compiler::front;
+namespace wire = front::wire;
 
 namespace {
 
-Called call(PetrichorFrontJob p_job, const wire::Bytes &p_input, const front::Facts *p_facts) {
-	Called called;
-	CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] { called = call_here(p_job, p_input, p_facts); }));
-	return called;
-}
+struct Call {
+	PetrichorFrontJob job;
+	wire::Bytes input;
+	int status = -1;
+	unsigned questions = 0;
+	unsigned results = 0;
 
-// PETRICHOR_FRONT_TEXTS, for messages.
-wire::Bytes texts_input(const std::vector<wire::View> &p_types) {
-	wire::Bytes input = wire::encode(std::optional<wire::DeclId>());
-	write(input, p_types);
-	return input;
-}
-
-const std::vector<wire::View> TWO_TYPES = {
-	wire::View{ wire::View::Array{ wire::Box<wire::View>(wire::View{ wire::View::Builtin{ wire::Builtin::Int } }) } },
-	wire::View{ wire::View::Void{} },
+	static void run(void *p_context) {
+		auto &call = *static_cast<Call *>(p_context);
+		const auto ask = [](void *p, const uint8_t *, size_t, PetrichorBytes *answer) {
+			static_cast<Call *>(p)->questions++;
+			*answer = {};
+		};
+		const auto receive = [](void *p, const PetrichorBytes *) {
+			static_cast<Call *>(p)->results++;
+		};
+		call.status = lean_front()(call.job, call.input.data(), call.input.size(), ask, &call, receive, &call);
+	}
 };
-const std::vector<std::optional<std::string>> TWO_TEXTS = { "Array[int]", "void" };
 
-// A project of one script, in a folder of its own below build/.
-std::filesystem::path project_of(const std::string &p_name, const std::string &p_script) {
-	const std::filesystem::path folder = std::filesystem::path("build/tests") / p_name;
-	std::filesystem::create_directories(folder);
-	std::ofstream(folder / "main.pet", std::ios::binary) << p_script;
-	return folder;
+PetrichorFrontStatus counted(PetrichorFrontJob p_job, const uint8_t *p_input, size_t p_size, PetrichorFrontAsk p_ask, void *p_context, PetrichorFrontResult p_result, void *p_out) {
+	struct Result {
+		PetrichorFrontResult send;
+		void *out;
+		int count = 0;
+	} result{ p_result, p_out };
+	const auto receive = [](void *p, const PetrichorBytes *answer) {
+		auto &r = *static_cast<Result *>(p);
+		r.count++;
+		r.send(r.out, answer);
+	};
+	const auto status = lean_front()(p_job, p_input, p_size, p_ask, p_context, receive, &result);
+	CHECK(result.count == 1);
+	return status;
 }
 
 } // namespace
 
-TEST_CASE("a call of the Lean front end works from its input and gives its result once") {
+TEST_CASE("a truncated project or a small stack is refused without a callback") {
 	if (!lean_front()) {
 		return;
 	}
-	const Called called = call(PETRICHOR_FRONT_TEXTS, texts_input(TWO_TYPES), nullptr);
-	CHECK(called.status == PETRICHOR_FRONT_DONE);
-	CHECK(called.results == 1);
-	CHECK(called.said.empty());
-	std::vector<std::optional<std::string>> texts;
-	CHECK(wire::decode(called.answer, texts));
-	CHECK(texts == TWO_TEXTS);
-}
-
-TEST_CASE("an input that the job does not take is refused without a result") {
-	if (!lean_front()) {
-		return;
-	}
-	wire::Bytes shorter = texts_input(TWO_TYPES);
-	shorter.resize(shorter.size() - 4);
-	for (const auto &refused : { std::make_pair(PETRICHOR_FRONT_TEXTS, shorter), std::make_pair(PETRICHOR_FRONT_FILE, shorter), std::make_pair(PETRICHOR_FRONT_ITEM, wire::Bytes()) }) {
-		CAPTURE(int(refused.first));
-		const Called called = call(refused.first, refused.second, nullptr);
-		CHECK(called.status == PETRICHOR_FRONT_BAD_INPUT);
-		CHECK(called.results == 0);
+	const auto input = front::build_input(true, { { "res://main.pet", "extends Node\n" } }, nullptr, *engine_table());
+	for (const auto job : { PETRICHOR_FRONT_CHECK, PETRICHOR_FRONT_BUILD }) {
+		CAPTURE(int(job));
+		Call small{ job, input };
+		REQUIRE(base::run_on_stack(16 * 1024 * 1024, Call::run, &small));
+		CHECK(small.status == PETRICHOR_FRONT_SMALL_STACK);
+		CHECK(small.results == 0);
+		CHECK(small.questions == 0);
+		Call short_input{ job, input };
+		short_input.input.pop_back();
+		REQUIRE(base::run_on_stack(PETRICHOR_FRONT_STACK, Call::run, &short_input));
+		CHECK(short_input.status == PETRICHOR_FRONT_BAD_INPUT);
+		CHECK(short_input.results == 0);
+		CHECK(short_input.questions == 0);
 	}
 }
 
-TEST_CASE("a thread with an ordinary stack is refused before Lean runs") {
+TEST_CASE("concurrent front ends each return just their own result once") {
 	if (!lean_front()) {
 		return;
 	}
-	Called called;
-	CHECK(base::run_on_stack(16 * 1024 * 1024, [&] { called = call_here(PETRICHOR_FRONT_TEXTS, texts_input(TWO_TYPES), nullptr); }));
-	CHECK(called.status == PETRICHOR_FRONT_SMALL_STACK);
-	CHECK(called.results == 0);
-	CHECK(called.questions == 0);
-}
-
-TEST_CASE("calls on several threads do not disturb each other") {
-	if (!lean_front()) {
-		return;
+	using petrichor::compiler::project::Project;
+	Project projects[] = { Project(counted), Project(counted), Project(counted), Project(counted) };
+	std::vector<Project::Analysis> calls;
+	for (Project &project : projects) {
+		const auto name = "Missing" + std::to_string(calls.size());
+		calls.push_back(project.analyze(snapshot_of({ { name + ".pet", "extends " + name + "\n" } }, project.tables()), {}, front::Worker::Urgency::Awaited));
 	}
-	std::vector<Called> last(4);
-	std::vector<std::thread> threads;
-	for (Called &result : last) {
-		threads.emplace_back([&result] {
-			base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-				for (int i = 0; i < 200; i++) {
-					result = call_here(PETRICHOR_FRONT_TEXTS, texts_input(TWO_TYPES), nullptr);
-				}
-			});
-		});
-	}
-	for (std::thread &thread : threads) {
-		thread.join();
-	}
-	for (const Called &result : last) {
-		std::vector<std::optional<std::string>> texts;
-		CHECK(wire::decode(result.answer, texts));
-		CHECK(texts == TWO_TEXTS);
+	for (size_t i = 0; i < calls.size(); i++) {
+		finish(calls[i].ticket);
+		const auto &scripts = calls[i].found->scripts;
+		REQUIRE(scripts.size() == 1);
+		REQUIRE(scripts[0].reports.size() == 1);
+		CHECK(scripts[0].reports[0].excerpt == "Missing" + std::to_string(i));
 	}
 }
 
-// Lean goes over a list by recursion (admit/front.h).
-TEST_CASE("a list of 100,000 items in a script does not use up the stack") {
+TEST_CASE("the worker checks a list of 100,000 items on its Lean stack") {
 	if (!lean_front()) {
 		return;
 	}
-	std::string script = "const NUMBERS = [";
-	for (int i = 0; i < 100000; i++) {
+	std::string script = "func numbers() -> Array[int]:\n\treturn [";
+	for (int i = 0; i < 99999; i++) {
 		script += "0, ";
 	}
-	const ProjectFiles project(project_of("long-list", script + "]\n"));
-	const uint32_t file = project.decls().scripts().back().outline->file.index();
-	const wire::Bytes input = front::ScriptInputs(project.decls()).file(file);
-	const Called called = call(PETRICHOR_FRONT_FILE, input, &project.facts());
-	CHECK(called.status == PETRICHOR_FRONT_DONE);
-	CHECK(called.questions > 0);
-	wire::FileSaid said;
-	CHECK(wire::decode(called.said, said));
-
-	// With no answer to any question the call ends too.
-	CHECK(call(PETRICHOR_FRONT_FILE, input, nullptr).status == PETRICHOR_FRONT_DONE);
+	const auto whole = check_project({ { "main.pet", script + "1]\n" } });
+	REQUIRE(whole->scripts.size() == 1);
+	CHECK(whole->scripts[0].reports.empty());
+	const auto found = check_project({ { "main.pet", script + "\"end\"]\n" } });
+	REQUIRE(found->scripts.size() == 1);
+	const auto &reports = found->scripts[0].reports;
+	REQUIRE(reports.size() == 1);
+	CHECK(reports[0].code == "mismatch");
+	CHECK(reports[0].excerpt == "\"end\"");
 }

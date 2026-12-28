@@ -1,0 +1,6 @@
+class_name Louder
+extends Receiver
+
+#> 6.3.1 7.1.2c1: an override without `@reflect` is called by name as the method above is, whatever more it takes itself
+func on_toggled(on: bool, by: int = 1) -> void:
+	print(on, by)

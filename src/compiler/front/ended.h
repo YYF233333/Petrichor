@@ -12,7 +12,7 @@ namespace petrichor::compiler::front {
 
 struct Done {};
 struct Needs {
-	std::vector<snapshot::InputRequest> inputs;
+	std::vector<snapshot::SceneModelRequest> inputs;
 };
 struct Dropped {};
 struct GaveWay {};

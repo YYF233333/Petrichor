@@ -8,8 +8,8 @@
 # numbers from the spec, names those without a line here, and names each question
 # that no rule asks, so what is missing on either side shows.
 #
-# QUESTIONS names constructors of `Fact`, which C++ answers from its own data,
-# and of `Item`, which an earlier call in Lean worked out and C++ stored.
+# QUESTIONS names constructors of `Fact`, which the snapshot of the project and the
+# host answer, and of `Item`, which the checker works out from these.
 #   lookup   finding a name in scope or in a type: named, alias, base, global,
 #            hostMember, hostEnum
 #   hier     the type relations: decl, members, cls, iface, params, type, const,
@@ -225,7 +225,7 @@
 7.1.1.1 | @tool on the file of a class | decl
 7.1.1.2 | outside | outside
 7.1.1.3 | outside | outside
-7.1.2 | the properties, connections and tracks that scenes store; the arguments that name a member; a resource that is used elsewhere too | saved, hostMember, hier, sharers
+7.1.2 | the properties, connections and tracks that scenes store; the arguments that name a member; a resource that is used elsewhere too | saved, hostMember, hier
 7.1.3.1 | outside | outside
 7.1.3.2 | outside | outside
 7.2.1 | outside | outside

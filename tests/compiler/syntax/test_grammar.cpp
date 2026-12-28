@@ -26,14 +26,15 @@ bool refused(const Case &p_case) {
 // The file's tree, or its errors, each `line:column: code: message` and a line
 // break.
 std::string read(const std::string &p_text) {
-	const NamedParse parse(p_text);
+	Tables tables;
+	const auto file = parse_text(tables, p_text);
 	std::string errors;
-	const std::vector<std::string> lines = diagnostic_lines(*parse.file);
+	const std::vector<std::string> lines = diagnostic_lines(*file);
 	for (size_t i = 0; i < lines.size(); i++) {
 		const size_t message = lines[i].find(' ');
-		errors += lines[i].substr(0, message) + " " + parse.file->diagnostics[i].code + ":" + lines[i].substr(message) + "\n";
+		errors += lines[i].substr(0, message) + " " + file->diagnostics[i].code + ":" + lines[i].substr(message) + "\n";
 	}
-	return errors.empty() ? tree_text(parse, 0) : errors;
+	return errors.empty() ? tree_text(*file, 0) : errors;
 }
 
 // Each source between `p_before` and `p_after` makes the file whose tree is
@@ -119,9 +120,10 @@ TEST_CASE("an elif or else after a body on one line that ends in an if") {
 // the migration writes what 01 allows.
 TEST_CASE("what is refused of GDScript is kept") {
 	const auto kept = [](const std::string &p_text, const std::string &p_tree) {
-		const NamedParse parse(p_text);
-		CHECK_MESSAGE(parse.file->has_errors(), p_text);
-		const std::string found = tree_text(parse, 0);
+		Tables tables;
+		const auto file = parse_text(tables, p_text);
+		CHECK_MESSAGE(file->has_errors(), p_text);
+		const std::string found = tree_text(*file, 0);
 		CHECK_MESSAGE(found == "File(" + p_tree + ")", p_text, "\ngives\n", found);
 	};
 	kept("signal died(who, how: int = 1)\n", "SignalDecl:died(Params=List(Field:who(Missing) Field!:how(int)))");

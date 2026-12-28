@@ -6,7 +6,6 @@
 // calls the engine: the directory is built without godot-cpp's include paths
 // (SConstruct core_env), so an engine include would not compile.
 
-#include "compiler/base/decl_id.h"
 #include "compiler/base/fingerprint.h"
 #include "compiler/base/source.h"
 #include "compiler/scene/scene_model.h"
@@ -160,18 +159,16 @@ public:
 	const std::vector<GlobalClass> &global_classes() const { return *global_classes_; }
 	const GlobalClass *global_class(base::NameId p_name) const;
 	const ScriptClassInfo *script_class(base::FileId p_path) const;
-	// Null when the editor's file system has not typed the file: analysis asks
-	// for it (input.h ResourceTypeRequest).
 	const ResourceInfo *resource(base::FileId p_path) const;
 	// "uid://..." to path; invalid when unknown.
 	base::FileId uid_path(std::string_view p_uid) const;
 	const std::map<std::string, base::FileId, std::less<>> &uids() const;
-	const EngineApiTable &engine() const { return *engine_; }
+	const std::shared_ptr<const EngineApiTable> &engine() const { return engine_; }
 	// Scene models the snapshot carries: the editor's unsaved scenes, which the
 	// adapter packs into the editor's view when it publishes (target
 	// architecture §7, "未保存的场景由适配层在主线程上把内存里的节点树打包进人的视图"),
 	// and imported scenes it has already read. Null otherwise; the scene
-	// facts then read the text or request the model (scene/scene_facts.h). A
+	// reader then uses the text or requests a binary model. A
 	// carried model's `content` equals its file entry's fingerprint.
 	std::shared_ptr<const scene::SceneModel> scene_model(const scene::SceneKey &p_key) const;
 

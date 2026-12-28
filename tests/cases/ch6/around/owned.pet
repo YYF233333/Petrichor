@@ -1,0 +1,7 @@
+@owner(Node2D)
+class_name Owned
+extends Node2D
+
+#> 6.6.2.3c 6.6.2.3d: the root of the main scene has no owner, and that of a scene within another one has
+func place() -> Vector2:
+	return owner.position

@@ -14,7 +14,7 @@ Use [setup](../docs/getting-started.zh.md) and `scons -h` for build options. Clo
 
 ## Candidate
 
-Run `python tools/check_all.py --godot EXE` on the combined tree. Keep the folder with `result.json`, step logs and case states. A partial run (`--only compiler-tests,syntax-check` for example) can reuse old binaries and generated samples. Include the necessary build steps for handoff. A partial run returns 1 even with no failures. A failed prerequisite returns 2.
+Run `python tools/check_all.py --godot EXE` on the combined tree. Keep the folder with `result.json`, step logs and case states. A partial run (`--only front-test,compiler-tests` for example) can reuse old binaries and generated samples. Include the necessary build steps for handoff. A partial run returns 1 even with no failures. A failed prerequisite returns 2.
 
 With an existing red baseline, add `--against PREVIOUS_RUN --fail-on-regression`. In this mode 0 means no additions in comparable results, 3 means new failures or observations, 2 means comparison unavailable. Compare the common steps explicitly if the old run lacks a new step. Read `changes.txt` against the inputs, and check new steps separately. `--verify COMMIT` still requires a complete passing run.
 

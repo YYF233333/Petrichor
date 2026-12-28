@@ -1,5 +1,5 @@
 /-
-The parser's tree (src/compiler/syntax/cst.h) as the front end reads it.
+The syntax read by the project checker. SyntaxKinds shares the node kinds and slots of the editor parser.
 
 Each kind of node is a form of the sort of place it stands in (an expression, a
 statement, a class member, ...), and a form has exactly the parts its kind can

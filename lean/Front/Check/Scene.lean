@@ -191,7 +191,6 @@ def misfit (k : InFile) (turns : Bool) : Ty → ConstVal → J σ (Option Issue)
     return none
   | t, v => do
     match v with
-    -- C++ gives the object, if the path leads to a node.
     | .nodePath path => if isObject t then return if k.whole then some (.noNode path) else none
     | _ => pure ()
     return (← single k turns t v).map (.mismatch · t)
@@ -753,51 +752,6 @@ def autoload_6_6_2_4 (a : Front.Autoload) : J σ Unit := do
 
 end
 
-/-! ## Names
-
-What a tool that renames a declaration has to change in the file (`Out.SavedName`). -/
-
-/-- The declarations `ds`, each at its part of `key`, which begins at byte `from_` of the text. -/
-def partsOf (key : String) (ds : List DeclId) : List (Option (UInt32 × UInt32) × Symbol) :=
-  match key.splitOn "/", ds with
-  | [_], [d] => [(none, .decl d)]
-  | ss, ds => go 0 ss ds
-where
-  go (from_ : Nat) : List String → List DeclId → List (Option (UInt32 × UInt32) × Symbol)
-    | s :: ss, d :: ds =>
-      let to := from_ + s.utf8ByteSize
-      (some (.ofNat from_, .ofNat to), .decl d) :: go (to + 1) ss ds
-    | _, _ => []
-
-section
-variable {σ : Type}
-
-def propertyNames (c : NodeClass) (key : String) : J σ (List (Option (UInt32 × UInt32) × Symbol)) := do
-  match ← slotAt c key with
-  | .value ds _ => return partsOf key ds
-  | .hidden _ d => return partsOf key [d]
-  | _ => return []
-
-def memberNames (c : NodeClass) (name : String) : J σ (List (Option (UInt32 × UInt32) × Symbol)) := do
-  match ← memberAt c (← .fact (.name name)) with
-  | some (.script m _ _) => return [(none, .decl m)]
-  | _ => return []
-
-/-- Each place of the file that writes a name, with what the name means there. -/
-def namesIn (s : Saved) : List (SavedSpot × J σ (List (Option (UInt32 × UInt32) × Symbol))) :=
-  let of (i : Option Nat) (f : NodeClass → J σ (List (Option (UInt32 × UInt32) × Symbol))) :=
-    match i.bind (s.objects[·]?) with | some o => f o.cls | none => pure []
-  s.objects.zipIdx.flatMap (fun (o, i) =>
-    (o.given.filter (·.own)).map fun x => (.given (.ofNat i) x.name, propertyNames o.cls x.name)) ++
-  (s.connections.zipIdx.filter (·.1.own)).flatMap (fun (c, i) =>
-    [(.signal (.ofNat i), of (some c.source) (memberNames · c.signal)),
-      (.method (.ofNat i), of c.target (memberNames · c.method))]) ++
-  (s.uses.zipIdx.filter (·.1.own)).map fun (u, i) =>
-    (.use (.ofNat i), of u.target fun c =>
-      if u.kind == .property then propertyNames c ((u.name.splitOn ":").headD "") else memberNames c u.name)
-
-end
-
 /-! ## The call -/
 
 /-- The check of a scene or resource file, or of the autoloads. -/
@@ -805,14 +759,5 @@ def savedRules (n : Option UInt32) : Judge Unit Unit := .once do
   match n with
   | none => .each ((← .fact .autoloads).map autoload_6_6_2_4)
   | some n => if let some s ← .fact (.saved n) then file n s
-
-def savedOut (v : DeclView) (n : Option UInt32) : SavedOut where
-  diags := ((savedRules n).run v ()).2
-  uses := match n.bind fun n => v.fact (.saved n) with
-    | none => []
-    | some s => (namesIn s).flatMap fun (spot, names) =>
-      match ((names : J Unit _).run v ()).1 with
-      | .ok ns => ns.map fun (cut, symbol) => { spot, cut, symbol }
-      | .error _ => []
 
 end Check

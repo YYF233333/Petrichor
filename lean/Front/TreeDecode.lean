@@ -1,16 +1,12 @@
 /-
-From bytes back to a syntax tree, in three passes that each do one thing:
+From nodes of any kind (`Raw`), which the grammar makes, to the forms of `Front.Syntax`:
 
-- `Raw.read` reads nodes of any kind alike and knows nothing of the forms;
 - `Raw.check` decides the conditions of `Raw.Kept`, going over the nodes once;
 - `Expr.ofRaw?` and its like find the form that each node stands for.
-
-`lake exe syntax-check` runs the three passes on trees from real sources.
 -/
 module
 
-public import Front.Read
-public import Front.TreeWire
+public import Front.Tree
 
 public section
 
@@ -18,138 +14,7 @@ namespace Syntax
 open SyntaxKinds
 open Types (NameId)
 
-/-! ## Reading nodes -/
-
-namespace Read
-
-def doubleWord : Read UInt64 := do
-  let low ← word
-  let high ← word
-  return low.toUInt64 ||| (high.toUInt64 <<< 32)
-
-def flag : Read Bool := do
-  let value ← byte
-  check (value ≤ 1)
-  return value == 1
-
-def string : Read String := do
-  let size ← word
-  fun b i =>
-    let stop := i + size.toNat
-    if stop ≤ b.size then
-      match String.fromUTF8? (b.extract i stop) with
-      | some value => .ok value stop
-      | none => .refused i
-    else .refused i
-
-def value : Read Literal := do
-  match ValueToken.ofCode? (← byte) with
-  | some .int => if ← flag then return .twoTo63 else return .int (← doubleWord).toInt64
-  | some .float => return .float (← doubleWord)
-  | some .string => return .string (← string)
-  | some .stringName => return .stringName (← string)
-  | some .nodePath => return .nodePath (← string)
-  | some .true => return .bool true
-  | some .false => return .bool false
-  | some .null => return .null
-  | some .identifier => return .none
-  | _ => refuse
-
-def data : Says → Read Data
-  | .nothing => return .nothing
-  | .name => do
-    let name ← word
-    let token ← word
-    if token != noIndex then return .name (some ⟨name, token⟩) else
-    check (name == noIndex)
-    return .name none
-  | .segment => return .segment (← word)
-  | .root => do
-    match ValueToken.ofCode? (← byte) with
-    | some .identifier => return .root (some (← word))
-    | some .super => return .root none
-    | _ => refuse
-  | .value => return .value (← value)
-  | .path => do if ← flag then return .path (some (← string)) else return .path none
-  | .key => return .key (← string)
-  | .unary => return .unary (← ofOption (UnaryOp.ofCode? (← byte)))
-  | .assign => return .assign (← ofOption (AssignOp.ofCode? (← byte)))
-
-/-- Whether a list ends here, past its end if so. -/
-@[inline] def atEnd : Read Bool := fun b i =>
-  if h : i < b.size then if b[i] == listEnd then .ok true (i + 1) else .ok false i else .refused i
-
-structure Head where
-  kind : NodeKind
-  attrs : UInt8
-  mask : UInt8
-  loc : Loc
-
-@[inline] def head : Read Head := fun b i =>
-  if h : i + 16 ≤ b.size then
-    match NodeKind.ofCode? b[i] with
-    | none => .refused i
-    | some kind =>
-      let damaged := b[i + 3]
-      if 1 < damaged then .refused (i + 3) else
-      .ok { kind, attrs := b[i + 1], mask := b[i + 2], loc := {
-          id := join b[i + 4] b[i + 5] b[i + 6] b[i + 7]
-          first := join b[i + 8] b[i + 9] b[i + 10] b[i + 11]
-          stop := join b[i + 12] b[i + 13] b[i + 14] b[i + 15]
-          damaged := damaged == 1 } } (i + 16)
-  else .refused i
-
-end Read
-
-open Read in
-mutual
-
-/-- The bytes are read with as many steps of recursion as they could need. -/
-def Raw.read : Nat → Read Raw
-  | 0 => refuse
-  | n + 1 => do
-    let ⟨kind, attrs, mask, loc⟩ ← head
-    match form : kind.form with
-    | .slots =>
-      check (mask < 32)
-      let data ← Read.data kind.says
-      let a ← Raw.readSlot n (mask &&& 1 != 0)
-      let b ← Raw.readSlot n (mask &&& 2 != 0)
-      let c ← Raw.readSlot n (mask &&& 4 != 0)
-      let d ← Raw.readSlot n (mask &&& 8 != 0)
-      let e ← Raw.readSlot n (mask &&& 16 != 0)
-      return .slots kind form loc attrs data a b c d e
-    | .list =>
-      check (mask == 0)
-      let data ← Read.data kind.says
-      return .list kind form loc attrs data (← Raw.readItems n)
-    | .chain =>
-      check (attrs == 0 && mask == 0)
-      let first ← Raw.read n
-      return .chain loc first (← Raw.readOperands n)
-
-def Raw.readSlot : Nat → Bool → Read (Option Raw)
-  | 0, _ => refuse
-  | n + 1, present => do if present then return some (← Raw.read n) else return none
-
-def Raw.readItems : Nat → Read (List Raw)
-  | 0 => refuse
-  | n + 1 => do
-    if ← atEnd then return [] else
-    let item ← Raw.read n
-    return item :: (← Raw.readItems n)
-
-def Raw.readOperands : Nat → Read (List (BinaryOp × Raw))
-  | 0 => refuse
-  | n + 1 => do
-    if ← atEnd then return [] else
-    let op ← ofOption (BinaryOp.ofCode? (← byte))
-    let operand ← Raw.read n
-    return (op, operand) :: (← Raw.readOperands n)
-
-end
-
-/-! ## Checking them -/
+/-! ## Checking nodes -/
 
 mutual
 

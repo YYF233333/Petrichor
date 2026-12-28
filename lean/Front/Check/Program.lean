@@ -114,7 +114,7 @@ private def externals (v : DeclView) : Externals where
     return n
 
 /-- Check the scripts and their scenes against the same snapshot. -/
-def check (host : DeclView) (s : Snapshot) : Analysis :=
+def check (host : HostFacts) (s : Snapshot) : Analysis :=
   let p := project host s
   let selected := p.files.map (·.map (p.bodies s.debug))
   let checked := selected.filterMap fun file => file.toOption.map fun f => (f.file, f.bodies)

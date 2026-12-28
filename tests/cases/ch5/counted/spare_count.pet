@@ -1,0 +1,6 @@
+class_name SpareCount
+extends NeedsCount
+# Its own `_init` can do without an argument.
+
+pub func _init(n: int = 1, ...more: Array[int]) -> void:
+	super(n + more.size())

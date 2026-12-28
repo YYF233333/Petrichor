@@ -1,0 +1,64 @@
+# §2.6.3 and §3.2.2: what a class takes over from a generic one stands at the type arguments of its head.
+
+interface Takes[T]:
+	func take(x: T) -> void
+
+class Box[T]:
+	var held: T
+	func put(x: T) -> void: held = x
+	func read() -> T: return held
+
+
+#> 2.6.3.1c 2.1.3.3: an override and a method for an interface are measured at the type arguments
+class IntBox extends Box[int]:
+	func put(x: int) -> void: pass
+
+class TextBox extends Box[int]:
+	func put(x: String) -> void: pass  #! override at `put`
+
+class TakesInt implements Takes[int]:
+	pub func take(x: int) -> void: pass
+
+class TakesText implements Takes[int]:
+	pub func take(x: String) -> void: pass  #! override at `take`
+
+
+#> 3.2.2c: a type that is left out is the one at the type arguments, for the class below too
+class LeftOut extends Box[int]:
+	func put(x):
+		var n: int = x
+		print(n)
+
+class BelowLeftOut extends LeftOut:
+	func put(x: String) -> void: pass  #! override at `put`
+
+
+#> 2.2.4b: an accessor can be a method from above, and gives what that gives here
+class Reads extends Box[int]:
+	var whole: int:
+		get = read
+	var text: String:
+		get = read  #! signature at `read`
+
+
+interface Long:
+	func title(long: bool) -> String
+
+interface Counted:
+	func title(long: int) -> String
+
+
+#> 3.2.2b 3.2.2c: where two interfaces ask for different types, the class writes one that serves both
+class Torn implements Long, Counted:
+	pub func title(long) -> String: return ""  #! needs_type at `long`
+
+class Written implements Long, Counted:
+	pub func title(long: Variant) -> String: return ""
+
+
+#> 2.6.3.4a 2.1.3.3: a public method from above that gives something else does not serve
+class GivesInt:
+	pub func title(long: bool) -> int: return 1
+
+class NoTitle extends GivesInt implements Long:  #! unimplemented at `NoTitle`
+	pass

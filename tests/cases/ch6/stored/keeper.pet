@@ -1,0 +1,21 @@
+class_name Keeper
+extends Node2D
+# What keeper.tscn stores for it is checked against this.
+
+pub enum Mode { ON, OFF, LAST = 7 }
+
+pub struct Aim:
+	var count: int = 0
+	var target: Node2D? = None
+
+pub struct Hit:
+	var aim: Aim = Aim()
+	var damage: int = 1
+
+#> 6.1.2.1a 6.1.2.2e 6.5.1.1: a stored number is a case of its enum, an array has the type of its variable, a node the class, and a leaf its whole name
+@export pub var mode: Mode = Mode.ON
+@export pub var hit: Hit = Hit()
+@export pub var counts: Array[int] = []
+@export pub var target: Node2D? = None
+@export pub var title: String = ""
+var inside: int = 0

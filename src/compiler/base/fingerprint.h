@@ -1,9 +1,5 @@
 #pragma once
 
-// Content fingerprints, by which results are stored and reused (target
-// architecture §7 invariant 3: a result is kept by the fingerprints of the
-// inputs it read, and several versions of one DeclId may coexist).
-
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -12,9 +8,7 @@ namespace petrichor::compiler::base {
 
 // 128 bits of a stable hash. Equal inputs give equal fingerprints on every
 // platform, in every run and every thread: no seed, no pointer, no interned
-// id, no hash-map order goes into one. Offsets go in only where the product
-// fingerprinted is about positions; the outline's fingerprints take none
-// (outline.h).
+// id, no hash-map order goes into one.
 struct Fingerprint {
 	uint64_t low = 0;
 	uint64_t high = 0;

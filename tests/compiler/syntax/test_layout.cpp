@@ -23,12 +23,13 @@ struct Read {
 };
 
 Read read(const std::string &p_text) {
-	const NamedParse parse(p_text);
+	Tables tables;
+	const auto file = parse_text(tables, p_text);
 	std::string errors;
-	for (const std::string &line : diagnostic_lines(*parse.file)) {
+	for (const std::string &line : diagnostic_lines(*file)) {
 		errors += line + "\n";
 	}
-	return { tree_text(parse, 0), errors };
+	return { tree_text(*file, 0), errors };
 }
 
 // `p_text` reads without an error as the tree that `p_plain` makes.
@@ -87,9 +88,10 @@ struct Place {
 };
 
 std::vector<Place> places(const std::string &p_text) {
-	const NamedParse parse(p_text);
-	const syntax::TokenArray &tokens = parse.file->tokens;
-	const syntax::SyntaxTree &tree = parse.file->tree;
+	Tables tables;
+	const auto file = parse_text(tables, p_text);
+	const syntax::TokenArray &tokens = file->tokens;
+	const syntax::SyntaxTree &tree = file->tree;
 	// Brackets and bodies from their second token on, the outer ones first.
 	struct Range {
 		uint32_t begin, end;

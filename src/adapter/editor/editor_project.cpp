@@ -487,15 +487,14 @@ void EditorProject::read_open_scenes() {
 bool EditorProject::supply(const front::Needs &p_needs, bool p_wait) {
 	ResourceLoader &loader = *ResourceLoader::get_singleton();
 	bool all = true;
-	for (const snapshot::InputRequest &request : p_needs.inputs) {
-		const snapshot::SceneModelRequest *scene = std::get_if<snapshot::SceneModelRequest>(&request);
-		if (!scene || project_.inputs().scene_model(scene->path, scene->embedded, scene->content)) {
+	for (const snapshot::SceneModelRequest &scene : p_needs.inputs) {
+		if (project_.inputs().scene_model(scene)) {
 			continue;
 		}
-		const std::string path(project_.tables().paths.text(scene->path));
+		const std::string path(project_.tables().paths.text(scene.path));
 		const String file = godot_string(path);
 		const auto reads = [&] { return !p_wait && loader.load_threaded_get_status(file) == ResourceLoader::THREAD_LOAD_IN_PROGRESS; };
-		if (const auto before = loading_.find(path); before != loading_.end() && before->second != scene->content) {
+		if (const auto before = loading_.find(path); before != loading_.end() && before->second != scene.content) {
 			// It was asked for when the file was another, so what comes can be of that.
 			if (reads()) {
 				all = false;
@@ -506,7 +505,7 @@ bool EditorProject::supply(const front::Needs &p_needs, bool p_wait) {
 		}
 		// Not from the engine's cache, which can have what the file was before.
 		if (!loading_.count(path) && loader.load_threaded_request(file, "", false, ResourceLoader::CACHE_MODE_IGNORE) == OK) {
-			loading_.emplace(path, scene->content);
+			loading_.emplace(path, scene.content);
 		}
 		Ref<Resource> loaded;
 		if (loading_.count(path)) {
@@ -517,7 +516,7 @@ bool EditorProject::supply(const front::Needs &p_needs, bool p_wait) {
 			loaded = loaded_resource(file);
 			loading_.erase(path);
 		}
-		project_.inputs().put_scene_model(loaded.is_valid() && scene->embedded.empty() ? read_scene(loaded, scene->path, scene->content) : unread(*scene));
+		project_.inputs().put_scene_model(loaded.is_valid() && scene.embedded.empty() ? read_scene(loaded, scene.path, scene.content) : unread(scene));
 	}
 	return all;
 }
@@ -595,20 +594,9 @@ Dictionary EditorProject::validate_text(const String &p_path, const String &p_te
 }
 
 PackedStringArray EditorProject::functions_of(const syntax::ParsedFile &p_file) {
-	const auto found = outline::build_outline(p_file, project_.tables());
 	PackedStringArray functions;
-	std::vector<std::string> prefixes(found->decls.size());
-	for (uint32_t i = 1; i < found->decls.size(); i++) {
-		const outline::Decl &decl = found->decls[i];
-		if (!decl.name.is_valid()) {
-			continue;
-		}
-		const std::string name = prefixes[decl.parent] + std::string(project_.tables().names.text(decl.name));
-		prefixes[i] = name + ".";
-		if (decl.kind == base::DeclKind::Func) {
-			const uint32_t line = p_file.lines.position(p_file.text().text(), p_file.tokens.offset(decl.name_token)).line;
-			functions.push_back(godot_string(name + ":" + std::to_string(line)));
-		}
+	for (const auto &function : outline::functions(p_file, true)) {
+		functions.push_back(godot_string(function.name + ":" + std::to_string(function.line)));
 	}
 	return functions;
 }

@@ -462,14 +462,13 @@ struct Call {
 		}
 		call.answer.clear();
 		if (!call.facts.answer(question, call.answer)) {
-			const wire::Fact *fact = std::get_if<wire::Fact>(&question);
-			call.error = "The call about a project asks for " + (fact ? "the fact " + std::to_string(fact->v.index()) : std::string("an item")) + ", which it has to work out itself";
+			call.error = "Expected an engine class in host question " + std::to_string(question.v.index());
 			return;
 		}
 		*r_answer = { call.answer.data(), call.answer.size() };
 	}
 
-	static void receive(void *p_context, const PetrichorBytes *p_answer, const PetrichorBytes *) noexcept {
+	static void receive(void *p_context, const PetrichorBytes *p_answer) noexcept {
 		Call &call = *static_cast<Call *>(p_context);
 		if (!call.over() && p_answer->size) {
 			call.result.assign(p_answer->data, p_answer->data + p_answer->size);
@@ -525,11 +524,11 @@ std::string read_check(const wire::Bytes &p_answer, const std::vector<Source> &p
 	return "";
 }
 
-BuildFacts::BuildFacts(base::ProjectTables &p_tables, const snapshot::Snapshot &p_snapshot, std::shared_ptr<const engine::HostFacts> p_host) :
-		tables_(p_tables), host_(std::move(p_host)) {
+BuildFacts::BuildFacts(base::NameTable &p_names, const snapshot::Snapshot &p_snapshot, const engine::HostFacts &p_host) :
+		names_(p_names), host_(p_host) {
 	for (const names::OutsideName &name : names::outside_names(p_snapshot)) {
 		const wire::Unsupplied what = name.autoload ? wire::Unsupplied::Autoload : wire::Unsupplied::Script;
-		outside_[name.name].push_back(wire::Global{ wire::Global::Unsupplied{ what } });
+		outside_[name.name.index()].push_back(wire::Global{ wire::Global::Unsupplied{ what } });
 	}
 }
 
@@ -537,63 +536,46 @@ BuildFacts::BuildFacts(base::ProjectTables &p_tables, const snapshot::Snapshot &
 std::vector<wire::Global> BuildFacts::global(wire::NameId p_name) const {
 	const auto found = outside_.find(p_name);
 	std::vector<wire::Global> meanings = found == outside_.end() ? std::vector<wire::Global>() : found->second;
-	if (const std::optional<wire::Global> engine = host_->global(p_name)) {
+	if (const std::optional<wire::Global> engine = host_.global(p_name)) {
 		meanings.push_back(*engine);
 	}
 	return meanings;
 }
 
 bool BuildFacts::answer(const wire::Question &p_question, wire::Bytes &r_bytes) const {
-	const wire::Fact *fact = std::get_if<wire::Fact>(&p_question);
-	if (!fact) {
-		return false;
-	}
-	using F = wire::Fact;
-	switch (fact->kind()) {
+	using F = wire::Question;
+	switch (p_question.kind()) {
 		case F::Kind::Text: {
-			const base::NameId name = tables_.names.at(fact->if_is<F::Text>()->n);
-			return put<F::Text>(r_bytes, name.is_valid() ? std::string(tables_.names.text(name)) : std::string());
+			const base::NameId name = names_.at(p_question.if_is<F::Text>()->n);
+			return put<F::Text>(r_bytes, name.is_valid() ? std::string(names_.text(name)) : std::string());
 		}
 		case F::Kind::Name:
-			return put<F::Name>(r_bytes, tables_.names.intern(fact->if_is<F::Name>()->s).index());
+			return put<F::Name>(r_bytes, names_.intern(p_question.if_is<F::Name>()->s).index());
 		case F::Kind::Global:
-			return put<F::Global>(r_bytes, global(fact->if_is<F::Global>()->n));
+			return put<F::Global>(r_bytes, global(p_question.if_is<F::Global>()->n));
 		case F::Kind::HostClass: {
-			const wire::ClassRef &cls = fact->if_is<F::HostClass>()->c;
-			return of_engine(cls) && put<F::HostClass>(r_bytes, host_->host_class(cls));
+			const wire::ClassRef &cls = p_question.if_is<F::HostClass>()->c;
+			return of_engine(cls) && put<F::HostClass>(r_bytes, host_.host_class(cls));
 		}
-		// Only the members of a script can be missing, so the answers below are there.
 		case F::Kind::HostNames: {
-			const wire::ClassRef &cls = fact->if_is<F::HostNames>()->c;
-			return of_engine(cls) && put<F::HostNames>(r_bytes, std::get<0>(host_->names(cls)));
+			const wire::ClassRef &cls = p_question.if_is<F::HostNames>()->c;
+			return of_engine(cls) && put<F::HostNames>(r_bytes, host_.names(cls));
 		}
 		case F::Kind::HostMember: {
-			const F::HostMember &member = *fact->if_is<F::HostMember>();
+			const F::HostMember &member = *p_question.if_is<F::HostMember>();
 			const wire::HostRef::Cls *cls = member.h.if_is<wire::HostRef::Cls>();
-			return (!cls || of_engine(cls->c)) && put<F::HostMember>(r_bytes, std::get<0>(host_->member(member.h, member.n)));
+			return (!cls || of_engine(cls->c)) && put<F::HostMember>(r_bytes, host_.member(member.h, member.n));
 		}
 		case F::Kind::HostEnum: {
-			const F::HostEnum &host_enum = *fact->if_is<F::HostEnum>();
-			return put<F::HostEnum>(r_bytes, host_->host_enum(host_enum.owner, host_enum.n));
+			const F::HostEnum &host_enum = *p_question.if_is<F::HostEnum>();
+			return put<F::HostEnum>(r_bytes, host_.host_enum(host_enum.owner, host_enum.n));
 		}
 		case F::Kind::Builtin:
-			return put<F::Builtin>(r_bytes, host_->builtin(fact->if_is<F::Builtin>()->b));
+			return put<F::Builtin>(r_bytes, host_.builtin(p_question.if_is<F::Builtin>()->b));
 		case F::Kind::Operators: {
-			const F::Operators &op = *fact->if_is<F::Operators>();
-			return put<F::Operators>(r_bytes, host_->operators(op.unary, op.op, op.left));
+			const F::Operators &op = *p_question.if_is<F::Operators>();
+			return put<F::Operators>(r_bytes, host_.operators(op.unary, op.op, op.left));
 		}
-		case F::Kind::Path:
-		case F::Kind::Counts:
-		case F::Kind::Decl:
-		case F::Kind::Members:
-		case F::Kind::Named:
-		case F::Kind::Resource:
-		case F::Kind::Nodes:
-		case F::Kind::Sharers:
-		case F::Kind::Saved:
-		case F::Kind::Autoloads:
-		case F::Kind::Headless:
-			return false;
 	}
 	return false;
 }

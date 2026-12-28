@@ -6,8 +6,7 @@ public import Front.Written
 public section
 
 /-
-Types as text, which has this one place: C++ gets types by their structure and
-asks for the text when a tool shows one.
+Types as text, which has this one place.
 
 `shown` is for reading. It names a declaration in full, as the running program does
 (§4.1.3): by the `class_name`, or the path of the file that has none, and then by the

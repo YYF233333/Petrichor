@@ -1,7 +1,7 @@
 #include "compiler/project/input.h"
 
 #include "compiler/names/name_facts.h"
-#include "compiler/scene/scene_facts.h"
+#include "compiler/scene/scene_text.h"
 
 #include <optional>
 #include <set>
@@ -58,7 +58,7 @@ Input InputReader::read(const snapshot::Snapshot &p_snapshot, std::vector<std::s
 		}
 		const bool binary = p_entry.kind == FileKind::BinaryScene || p_entry.kind == FileKind::BinaryResource;
 		if (!model && binary) {
-			model = p_models ? p_models->scene_model(p_entry.path, "", p_entry.fingerprint()) : nullptr;
+			model = p_models ? p_models->scene_model({ p_entry.path, "", p_entry.fingerprint() }) : nullptr;
 			if (!model) {
 				if (p_models && p_entry.kind == FileKind::BinaryScene) {
 					need(p_entry); // Any of its nodes can have a script of the project.

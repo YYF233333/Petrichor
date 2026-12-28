@@ -62,7 +62,7 @@ private:
 	// A missing timeout means wait for completion.
 	const compiler::front::Ended *check(std::optional<std::chrono::milliseconds> p_patience);
 	// Nested names and line numbers follow 6b1d992 modules/gdscript/gdscript_editor.cpp:164-167,240.
-	godot::PackedStringArray functions_of(const compiler::syntax::ParsedFile &p_file);
+	static godot::PackedStringArray functions_of(const compiler::syntax::ParsedFile &p_file);
 	// Request late diagnostics explicitly. Enabling a tab validates only once
 	// (6b1d992 editor/script/script_editor_base.cpp:684-695).
 	void ask_again();

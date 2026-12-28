@@ -2,6 +2,7 @@
 #include "compiler/front/build.h"
 #include "compiler/front/worker.h"
 #include "doctest.h"
+#include "front/engine_table.h"
 
 #include <condition_variable>
 #include <cstring>
@@ -46,7 +47,7 @@ struct PausedCall {
 	static PetrichorFrontStatus ask_twice(PetrichorFrontJob, const uint8_t *p_input, size_t, PetrichorFrontAsk p_ask, void *p_context, PetrichorFrontResult p_result, void *p_out) {
 		PausedCall *call;
 		std::memcpy(&call, p_input, sizeof(call));
-		const wire::Bytes question = wire::encode(wire::Question(wire::Fact{ wire::Fact::Name{ "Main" } }));
+		const wire::Bytes question = wire::encode(wire::Question{ wire::Question::Name{ "Main" } });
 		PetrichorBytes answer;
 		p_ask(p_context, question.data(), question.size(), &answer);
 		CHECK(answer.size > 0);
@@ -55,8 +56,7 @@ struct PausedCall {
 		p_ask(p_context, question.data(), question.size(), &answer);
 		call->answered = answer.size > 0;
 		const PetrichorBytes result{ question.data(), question.size() };
-		const PetrichorBytes empty{};
-		p_result(p_out, &result, &empty);
+		p_result(p_out, &result);
 		return PETRICHOR_FRONT_DONE;
 	}
 
@@ -65,12 +65,13 @@ struct PausedCall {
 		runs++;
 		CHECK(p_stop.load() == Stop::No);
 		base::ProjectTables tables;
-		const auto empty = snapshot::SnapshotBuilder(tables.paths, 1, snapshot::Snapshot::View::Disk, nullptr).build();
+		const auto empty = snapshot::SnapshotBuilder(tables.paths, 1, snapshot::Snapshot::View::Disk, petrichor::tests::engine_table()).build();
+		const engine::HostFacts host(tables.names, empty->engine());
 		PausedCall *call = this;
 		wire::Bytes input(sizeof(call));
 		std::memcpy(input.data(), &call, sizeof(call));
 		wire::Bytes result;
-		const Ended ended = run_project(ask_twice, PETRICHOR_FRONT_CHECK, BuildFacts(tables, *empty, nullptr), input, p_stop, result);
+		const Ended ended = run_project(ask_twice, PETRICHOR_FRONT_CHECK, BuildFacts(tables.names, *empty, host), input, p_stop, result);
 		CHECK(answered == (p_stop == Stop::No));
 		CHECK(result.empty() == (p_stop != Stop::No));
 		return ended;

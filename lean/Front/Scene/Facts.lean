@@ -164,7 +164,7 @@ namespace Scenes
 
 /-- `host` answers for the engine, and `absolute` is the rule for paths (`Check.Engine.absolute`). The scripts have
 the numbers from 1 on. -/
-def of (host : DeclView) (absolute : (within path : String) → String) (scripts : List Script) (w : World) : Scenes :=
+def of (host : HostFacts) (absolute : (within path : String) → String) (scripts : List Script) (w : World) : Scenes :=
   let paths := Files.of absolute (scripts.map (·.path)) w
   let files := w.files.zipIdx.map fun (f, i) => ((scripts.length + 1 + i).toUInt32, f)
   let sources := files.filterMap fun (n, f) => match f.held with
@@ -328,14 +328,14 @@ def nodes (c : ClassRef) (path : String) : Nodes := Id.run do
 
 def hostClass (d : DeclId) (f : Foreign) : HostClass :=
   let (classes, native) := s.chain d
-  let depth (c : NameId) : Nat := ((s.host.fact (.hostClass (.engine c))).map (·.depth)).getD 0
+  let depth (c : NameId) : Nat := ((s.engineClass c).map (·.depth)).getD 0
   { base := some ((s.baseOf f).getD (.engine Word.Object))
     depth := (native.map depth).getD 0 + classes.length
     create := none, global := f.name.map s.name }
 
 /-- Nobody has read which members the script has. -/
 def hostMember (d : DeclId) (n : NameId) : Option (Option ClassRef × HostMember) :=
-  let ofEngine := (s.chain d).2.bind fun native => s.host.fact (.hostMember (.cls (.engine native)) n)
+  let ofEngine : Option (Option ClassRef × HostMember) := (s.chain d).2.bind fun native => s.host (.hostMember (.cls (.engine native)) n)
   (if n == s.name "new" then none else ofEngine) <|> some (some (.script d), .unknown)
 
 /-- The facts that the world tells. None for one that the scripts of this language or the engine have to answer. -/

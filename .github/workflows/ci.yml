@@ -62,11 +62,10 @@ jobs:
           scons compiler_tests case_reports lean_library
           (cd lean && lake exe front-test ../build/front-samples)
           inputs=$(python tests/compiler/real_projects.py)
-          PETRICHOR_SYNTAX_BYTES=build/syntax-bytes PETRICHOR_FRONT_SAMPLES=build/front-samples \
+          PETRICHOR_FRONT_SAMPLES=build/front-samples \
             PETRICHOR_FRONT_PROJECTS="$inputs" \
             PETRICHOR_LEAN_LIBRARY=tests/exec/project/bin/libpetrichor_admit.linux.x86_64.so \
             tests/compiler/bin/compiler_tests
-          (cd lean && lake exe syntax-check ../build/syntax-bytes)
           python tests/front/texts.py
           python tests/cases/index.py
           python tests/cases/run.py && python tests/cases/run.py --mutants 5 && python tests/cases/run.py --pairs 40

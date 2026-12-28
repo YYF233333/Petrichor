@@ -5,7 +5,7 @@
 #include "adapter/editor/scene_reader.h"
 #include "adapter/load.h"
 #include "adapter/text.h"
-#include "compiler/scene/scene_facts.h"
+#include "compiler/scene/scene_text.h"
 
 #include <godot_cpp/classes/file_access.hpp>
 
@@ -176,7 +176,7 @@ private:
 
 PackedStringArray compare_scenes() {
 	PackedStringArray different;
-	compiler::base::ProjectTables tables;
+	compiler::base::PathTable paths;
 	const auto add = [&](const String &p_file, const std::string &p_what) { different.push_back(p_file + String(": ") + godot_string(p_what).replace("\n", "\\n").replace("\r", "\\r")); };
 	int64_t scenes = 0;
 	int64_t resources = 0;
@@ -194,7 +194,7 @@ PackedStringArray compare_scenes() {
 		}
 		const PackedByteArray bytes = FileAccess::get_file_as_bytes(file);
 		const auto source = compiler::base::SourceText::make(std::string(reinterpret_cast<const char *>(bytes.ptr()), size_t(bytes.size())));
-		const compiler::base::FileId id = tables.paths.intern(path);
+		const compiler::base::FileId id = paths.intern(path);
 		const std::shared_ptr<const SceneModel> written = scene::read_text({ id, "" }, *source);
 		const std::shared_ptr<const SceneModel> read = read_scene(loaded, id, source->fingerprint());
 		const Lines ours(*written);

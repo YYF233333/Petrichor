@@ -7,13 +7,13 @@ public import Front.Judge
 public section
 
 /-
-What each call of the front end gives back, and what holds of it.
+What each piece of work of the front end gives, and what holds of it.
 
-A call works out an item (`Answer`), checks the declarations of a file
-(`FileOut`) or checks a scene (`SavedOut`). Bodies are checked as items.
+It works out an item (`Answer`) or checks the declarations of a file (`FileOut`).
+Bodies are checked as items.
 The result follows from the input and the answers to the call's questions. One
 that follows from a placeholder for a missing answer does not count
-(src/admit/front.h, `Front.Solve`).
+(`Front.Check.Program.Scripts.settle`).
 
 An error is reported by the call that finds it, and by nobody who only builds on
 it. Whoever then has no result says why with a `Reason`, and following the
@@ -67,21 +67,14 @@ structure FileOut where
   why     : List Reason := []
   deriving Inhabited
 
-/-- The check of a scene or resource file (§6.6.1, §7.1.2), or of the autoloads:
-what it stores and names, against the scripts. -/
-structure SavedOut where
-  diags : List Diag := []
-  uses  : List SavedName := []
-  deriving Inhabited
-
 def FileOut.allDiags (o : FileOut) : List Diag :=
   o.decls.flatMap (·.2.diags) ++ o.diags
 
 /-! ## Conditions
 
-These are the conditions on the checker. They assume the following about C++:
+These are the conditions on the checker. They assume the following about the project:
 
-- it answers as `Front.FactsOk` says and hands items back unchanged;
+- its facts are as `Front.FactsOk` says, and items are handed back unchanged;
 - the trees are parts of one that the parser can make (`Syntax.Raw.Valid`), and
   the ids in those of one piece count from one node (`Front.Place`);
 - `broken` are the files in which the parser has reported an error. A tree that
@@ -200,7 +193,7 @@ theorem leads {done : List ((i : Item) × Answer i)} (h : Worked done) :
 
 /-! ## Circles
 
-The reports of items that wait for each other (`Front.Solve`), given in the order
+The reports of items that wait for each other, given in the order
 of the waiting. What each of them answers is `Front.onCycle`. -/
 
 /-- Where the file `from_` waits for `to`: `bodies` are those of the file. -/

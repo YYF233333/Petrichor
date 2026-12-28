@@ -1,0 +1,10 @@
+class_name Aims
+extends Node2D
+
+pub struct Aim:
+	var left: Node2D
+	var right: Node2D
+	var spare: Node2D? = None
+
+@export pub var target: Node2D
+@export pub var aim: Aim

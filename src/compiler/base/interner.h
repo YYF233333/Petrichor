@@ -20,7 +20,6 @@ namespace petrichor::compiler::base {
 
 template <typename Tag>
 class StringInterner;
-class DeclPathTable; // decl_id.h
 
 // An id of a table of the kind `Tag`. Only its table makes one, so an id of
 // one kind cannot stand for another, and no id is made from an integer read
@@ -45,7 +44,6 @@ private:
 	// The tables that make ids.
 	template <typename>
 	friend class StringInterner;
-	friend class DeclPathTable;
 	static constexpr uint32_t INVALID = 0xFFFFFFFFu;
 
 	explicit Interned(uint32_t p_index) :
@@ -228,5 +226,12 @@ using NameTable = StringInterner<struct NameTag>;
 // Project paths ("res://..."); FileId is source.h's name for an id of this
 // table.
 using PathTable = StringInterner<struct FileTag>;
+
+struct ProjectTables {
+	ProjectTables();
+
+	NameTable names;
+	PathTable paths;
+};
 
 } // namespace petrichor::compiler::base

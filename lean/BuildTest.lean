@@ -67,7 +67,7 @@ def EngineClass.method? (c : EngineClass) (ns : Names) (m : String) : Option Hos
   | some params => some (.method { params := params.map fun (x, t) => { name := ns.number x, type := .builtin t }, result := .void, virtual := true })
   | none => if c.methods.contains m then some (.method { params := [], result := .void }) else none
 
-def answer (ns : Names) : (f : Fact) → f.Ans
+def host (ns : Names) : (q : Question) → q.Ans
   | .text n => ns.text n
   | .name s => ns.number s
   | .global n => ((classes.find? (·.name == ns.text n)).map fun _ => Global.host (.engine n)).toList
@@ -77,8 +77,6 @@ def answer (ns : Names) : (f : Fact) → f.Ans
   | .hostMember (.cls c) n => (classOf ns c).bind fun e =>
       (chain e).findSome? fun up => (up.method? ns (ns.text n)).map (some (.engine (ns.number up.name)), ·)
   | _ => default
-
-def host (ns : Names) : DeclView := { fact := answer ns, item := fun _ => default }
 
 def main (args : List String) : IO UInt32 := do
   let out :: root :: files := args | IO.eprintln "build-test OUT ROOT FILE..."; return 1

@@ -7,14 +7,14 @@ public section
 /-
 What the answers meet, and who sees to it.
 
-`FactsOk` is about the facts. In the check and the build of a project, those of names and of
-the engine come from C++, whose tests hold them to it (tests/compiler/base/test_base.cpp and
+`FactsOk` is about the facts. Those of names and of the engine come from C++, whose tests
+hold them to it (tests/compiler/base/test_base.cpp and
 front/test_host_facts.cpp). Those of scripts, files and scenes Lean works out itself
-(`Front.Check.Program`). In the calls for one item or one file all of them come from C++.
+(`Front.Check.Program`).
 
 `ItemsOk` is Lean's own part. Every item that a call gives meets its condition,
 given the facts and the items it asked for (`solveBase_ok` and the others in
-`Front.Proof.Resolve`), and C++ hands items back unchanged. So a view in which every item has
+`Front.Proof.Resolve`), and the project checker hands items back unchanged. So a view in which every item has
 been worked out meets them all, whatever errors the project has.
 
 Together they give the premise of the type relations, `Shaped v.hier`. What the

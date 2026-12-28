@@ -1,19 +1,17 @@
 #pragma once
 
-// A project of files, with everything that the front end asks about it, as the editor
-// has it from the engine.
+#include "compiler/snapshot/snapshot.h"
 
-#include "compiler/project/state.h"
-#include "front/transcript.h"
-
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
 namespace petrichor::tests {
+
+std::vector<uint8_t> file_bytes(const std::filesystem::path &p_path);
 
 // The bytes of each file, by its path from the root of the project ("ui/main.tscn").
 // Only those of .pet and .gd scripts, text scenes, text resources, uids and project.godot
@@ -30,34 +28,5 @@ struct RealProject {
 std::vector<RealProject> real_projects();
 
 std::shared_ptr<const compiler::snapshot::Snapshot> snapshot_of(const FileBytes &p_files, compiler::base::ProjectTables &r_tables);
-
-class ProjectFiles {
-public:
-	// `p_numbers` gives names, files and paths their numbers first, or null.
-	explicit ProjectFiles(const std::filesystem::path &p_folder, const Transcript *p_numbers = nullptr);
-	// `p_before` is another project, or null. The new one goes on with its tables of
-	// numbers and takes over what it knows about the engine, whose classes take longer to
-	// read than a small project. It need not outlive the call.
-	ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before);
-
-	// False if `p_numbers` could not be followed.
-	bool numbered() const { return numbered_; }
-	compiler::base::ProjectTables &tables() { return *tables_; }
-	const compiler::project::State &state() const { return *state_; }
-	const compiler::front::ProjectFacts &facts() const { return state_->facts(); }
-	const compiler::outline::DeclFacts &decls() const { return state_->decls(); }
-
-	// The members of a script in GDScript, read from its text (gdscript_members.h).
-	const compiler::snapshot::ForeignMembers &members(compiler::base::FileId p_script) const;
-
-private:
-	// Puts the members of all scripts of other languages where the facts ask for them.
-	void read_members(const FileBytes &p_files);
-
-	std::shared_ptr<compiler::base::ProjectTables> tables_;
-	compiler::snapshot::InputStore inputs_;
-	bool numbered_ = true;
-	std::unique_ptr<compiler::project::State> state_;
-};
 
 } // namespace petrichor::tests

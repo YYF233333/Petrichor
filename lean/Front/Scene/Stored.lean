@@ -19,7 +19,7 @@ open Types
 
 /-- The files as they were read, and the scenes as they open. `host` answers for the engine. -/
 structure Project where
-  host    : DeclView
+  host    : HostFacts
   paths   : Files
   sources : Std.HashMap UInt32 Source
   opened  : Std.HashMap UInt32 Open
@@ -47,18 +47,18 @@ def Stored.place (x : Stored) : Out.SavedSpot → Option Written
 namespace Project
 variable (p : Project)
 
-def name (s : String) : NameId := p.host.fact (.name s)
-def isClass (s : String) : Bool := (p.host.fact (.hostClass (.engine (p.name s)))).isSome
+def name (s : String) : NameId := p.host (.name s)
+def engineClass (c : NameId) : Option HostClass := p.host (.hostClass (.engine c))
+def isClass (s : String) : Bool := (p.engineClass (p.name s)).isSome
 
 /-- The class `c` of the engine is `up` or below it. -/
 def isBelow (c up : String) : Bool :=
-  let entry (c : NameId) := p.host.fact (.hostClass (.engine c))
   let rec go : Nat → NameId → Bool
     | 0, _ => false
-    | n + 1, c => c == p.name up || match entry c with
+    | n + 1, c => c == p.name up || match p.engineClass c with
       | some { base := some (.engine b), .. } => go n b
       | _ => false
-  go (((entry (p.name c)).map (·.depth)).getD 0 + 1) (p.name c)
+  go (((p.engineClass (p.name c)).map (·.depth)).getD 0 + 1) (p.name c)
 
 /-- The class of the script that a value is, or why there is none. -/
 def scriptAt (s : Source) (v : Value) : Except Why DeclId := Around.scriptAt ⟨p.paths, p.isClass, s, {}⟩ v

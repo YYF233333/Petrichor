@@ -1,0 +1,58 @@
+# §2.3 and §2.6.1: names that the engine has as well, alone, with type arguments and by an alias.
+
+const Scene = PackedScene
+const NodeScene = PackedScene[Node]
+const List = Array
+const Table = Dictionary
+const Ages = Dictionary[String, int]
+const Outcome = Result
+const Loaded = Result[int, String]
+const Job = Task
+const Wait = Task[void]
+const Settle = Settled
+const Any = Variant
+
+
+#> 2.3.7e 2.7.2.6a 2.7.2.6b: a bare container is a type of its own, and its alias takes type arguments as its name does
+func right(a: PackedScene, b: Scene, c: Scene[Node], d: NodeScene, e: List, f: List[int], g: Table[String, int], h: Ages) -> void:
+	var bare_scene: PackedScene = b
+	var scene: PackedScene[Node] = c
+	var scene_too: PackedScene[Node] = d
+	var bare_list: Array = e
+	var list: Array[int] = f
+	var table: Dictionary[String, int] = g
+	var table_too: Dictionary[String, int] = h
+
+func right_too(a: Outcome[int, String], b: Loaded, c: Job[void], d: Wait, e: Settle[void], f: Any) -> void:
+	var result: Result[int, String] = a
+	var result_too: Result[int, String] = b
+	var task: Task[void] = c
+	var task_too: Task[void] = d
+	var settled: Settled[void] = e
+	var any: Variant = f
+
+
+#> 2.7.2.1a 2.7.2.2: a type of the language with type arguments has no bare form, by an alias neither, and the others take as many as they have
+class Wrong:
+	var a: Result  #! type_args at `Result`
+	var b: Outcome  #! type_args at `Outcome`
+	var c: Task  #! type_args at `Task`
+	var d: Callable[int]  #! type_args at `Callable[int]`
+	var e: Any[int]  #! type_args at `Any[int]`
+	var f: Node[int]  #! type_args at `Node[int]`
+	var g: PackedScene[Node, Node]  #! type_args at `PackedScene[Node, Node]`
+	var h: Array[int, int]  #! type_args at `Array[int, int]`
+
+
+#> 2.3.6f 2.3.7i: an inherited value under the name of a type parameter hides it within the class, so an alias there would mean two things
+class Holds[T]:
+	const E: int = 1
+
+class Plain[E]:
+	var x: E? = None
+
+class Same[E] extends Plain[Item]:
+	const Item = E
+
+class Twin[E] extends Holds[Item]:
+	const Item = E  #! two_meanings at `Item`

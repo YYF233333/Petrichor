@@ -1,0 +1,25 @@
+class_name Receiver
+extends Control
+# What the connections in receiver.tscn call.
+
+#> 7.1.2c1: `unbinds` takes away the last arguments, then comes the source if the connection adds it, and then what is bound
+@reflect signal hurt(amount: int)
+signal quiet
+
+@reflect func on_pressed() -> void:
+	print("pressed")
+
+@reflect func on_toggled(on: bool) -> void:
+	print(on)
+
+@reflect func on_more(on: bool, by: int = 1) -> void:
+	print(on, by)
+
+@reflect func on_number(x: float) -> void:
+	print(x)
+
+@reflect func on_button(b: Button) -> void:
+	print(b.text)
+
+@reflect func on_timer(t: Timer) -> void:
+	print(t.wait_time)

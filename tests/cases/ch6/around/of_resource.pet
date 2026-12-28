@@ -1,0 +1,4 @@
+#> 2.5d 6.6.2.3a: and for nothing that no node can be
+@parent(Resource)  #! not_testable at `Resource`
+class_name OfResource
+extends Node

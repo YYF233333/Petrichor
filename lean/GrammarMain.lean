@@ -10,16 +10,10 @@ Reads files by chapter 1 of the spec (`Grammar.read`).
     grammar lines                the same as `trees` for each line of the standard input, which is a
                                  source with the character 1 in place of its line breaks
     grammar words                the words of each of these lines, with a tab behind each
-    grammar wire FOLDER [LIST]   for each file its tree in the bytes of Front.TreeWire
 
 LIST names a file with a path in each line, `-` or nothing the standard input. Each line of the
 output begins with the path and a tab. A file that is refused has `!`, the byte, line and column,
 the clause of the spec, and why.
-
-`wire` writes `N.tree` for the Nth path, from 0 on: the bytes of the tree. Beside it `N.words` has a
-line for each word that a node counts by, with its first byte and the one behind it, and `N.names`
-a line for each name. A word here is no blank, comment or line break, so the numbers are not those
-of a parser that counts these.
 -/
 
 open Syntax SyntaxKinds Grammar
@@ -154,20 +148,6 @@ def main (args : List String) : IO UInt32 := do
     | .error no => no
     | .ok (source, root) => Show.tree ⟨source.names, none⟩ root
   | ["words"] => eachLine wordsText
-  | "wire" :: folder :: list =>
-    IO.FS.createDirAll folder
-    let mut n := 0
-    for path in ← paths list.head? do
-      match readFile (← IO.FS.readBinFile path) with
-      | .error no => IO.println s!"{path}\t{no}"
-      | .ok (source, root) =>
-        let out := System.FilePath.mk folder
-        IO.FS.writeBinFile (out / s!"{n}.tree") ⟨root.bytes.toArray⟩
-        IO.FS.writeFile (out / s!"{n}.words") (String.join (source.words.toList.map fun word => s!"{word.place} {word.stop}\n"))
-        IO.FS.writeFile (out / s!"{n}.names") (String.join (source.names.toList.map (· ++ "\n")))
-        IO.println s!"{path}\t{n}.tree"
-      n := n + 1
-    return 0
   | _ =>
-    IO.eprintln "grammar show FILE | trees [LIST] | places [LIST] | lines | words | wire FOLDER [LIST]"
+    IO.eprintln "grammar show FILE | trees [LIST] | places [LIST] | lines | words"
     return 2

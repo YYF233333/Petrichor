@@ -58,7 +58,7 @@ private:
 	base::ProjectTables tables_;
 	snapshot::InputStore inputs_;
 	// Worker thread only.
-	std::shared_ptr<const engine::HostFacts> host_;
+	std::optional<engine::HostFacts> host_;
 	InputReader reader_{ tables_ };
 	// Last, so that the thread has ended when the others go.
 	front::Worker worker_;

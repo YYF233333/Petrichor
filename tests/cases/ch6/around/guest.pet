@@ -1,0 +1,7 @@
+@parent(Holder.Named)
+class_name Guest
+extends Node
+
+#> 2.5d 6.6.2.3a 6.6.2.3d: the parent can be asked for by an interface, also of a class that takes the demand from the one above
+func home() -> String:
+	return get_parent().title()

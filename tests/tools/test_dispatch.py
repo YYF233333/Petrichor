@@ -166,7 +166,7 @@ class Dispatch(unittest.TestCase):
         self.cli(*args, error="sources changed")
 
     def test_readers_need_current_inputs(self):
-        self.assertTrue({"front-test", "compiler-tests"} <= set(dispatch.checks(["syntax-check"])))
+        self.assertIn("front-test", dispatch.checks(["compiler-tests"]))
         self.assertEqual(dispatch.checks(["compile"]), ["format", "kinds", "words", "rows", "lake", "corek-trace", "scons", "compile"])
 
     def test_scope_update_preserves_original_base_and_slot(self):

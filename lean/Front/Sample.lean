@@ -5,8 +5,8 @@ public import Front.Facts
 public section
 
 /-
-Small projects, as C++ would answer about them. Their sources are in
-tests/front/projects, and what is said here of the engine is true of Godot 4.8.
+A small project, with the answers of the host about it. Its source is
+tests/front/projects/legal, and what is said here of the engine is true of Godot 4.8.
 
 `legal` has what `FactsOk` and `ItemsOk` speak of: the prelude, a class that
 another extends, an interface, a struct, a generic class with a class inside it,
@@ -38,15 +38,8 @@ declared in it (§2.3), and a class with an error. Its struct `S` and its class
         class Inner extends Node:
             pass
 
-`cyclic` replaces two lines, and no order of work finds the types (§3.2.2):
-
-    struct S:
-        var a := D.new().m
-    class D extends Base ...:
-        var m := S().a
-
 `Front/Proof/Sample.lean` proves that `legal` meets both premises, and the
-program `front-test` works both projects out as C++ does.
+program `front-test` holds the calls of `Front.Resolve` to its headers.
 -/
 
 namespace Front.Sample
@@ -68,13 +61,7 @@ def own : List String :=
     "SIDE_TOP", "SIDE_RIGHT", "SIDE_BOTTOM", "add_spacer", "alignment", "get_alignment", "is_reverse_sort",
     "is_vertical", "reverse_sort", "set_alignment", "set_reverse_sort", "set_vertical", "vertical", "get_text",
     "set_text", "pressed", "add_child", "node", "force_readable_name", "internal", "InternalMode",
-    "INTERNAL_MODE_DISABLED", "INTERNAL_MODE_FRONT", "INTERNAL_MODE_BACK", "from", "x", "y", "gone"] ++
-  -- Of the project `names`.
-  ["Scene", "NodeScene", "List", "Table", "Ages", "Outcome", "Loaded", "Job", "Wait", "Settle", "Ended", "Call", "Sig",
-    "Any", "E", "g", "h", "Plain", "Under", "Typed", "Stock", "Holds", "Twin",
-    "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15",
-    "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30",
-    "v31", "v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42"]
+    "INTERNAL_MODE_DISABLED", "INTERNAL_MODE_FRONT", "INTERNAL_MODE_BACK", "from", "x", "y", "gone"]
 
 def names : List String := words.toList ++ own
 
@@ -123,11 +110,7 @@ def nameOf (s : String) : NameId :=
 def textOf (n : NameId) : String :=
   if positions ≤ n.toNat then "_" ++ toString (n.toNat - positions) else names.getD n.toNat ""
 
-/-! ## Declarations
-
-A path has one number in all files, as in C++ (base::DeclPathTable): the same way
-through the same names is the same path. The numbers go up without a gap, so that a
-test of C++ gives its paths the same ones. -/
+/-! ## Declarations -/
 
 def preludeFile : DeclId := ⟨0, 0⟩
 def message : DeclId := ⟨0, 2⟩
@@ -151,7 +134,6 @@ def ints : DeclId := ⟨2, 22⟩
 def child : DeclId := ⟨2, 23⟩
 def x : DeclId := ⟨2, 24⟩
 def inner : DeclId := ⟨2, 25⟩
-def dM : DeclId := ⟨2, 26⟩
 
 def decl (kind : DeclKind) (parent : DeclId) (name : String) : Decl :=
   { kind, parent := some parent, name := some (nameOf name) }
@@ -205,7 +187,7 @@ def hosts : List (ClassRef × HostClass) :=
    host "StyleBox" "Resource" 3, host "StyleBoxFlat" "StyleBox" 4, host "AnimationLibrary" "Resource" 3,
    host "Animation" "Resource" 3]
 
-/-! ## The answers of C++ -/
+/-! ## Project facts -/
 
 def under (ds : List (DeclId × Decl)) (d : DeclId) : List DeclId :=
   (ds.filter fun m => m.2.parent == some d).map (·.1)
@@ -241,7 +223,7 @@ def facts (ds : List (DeclId × Decl)) : (f : Fact) → f.Ans
   | .operators .. => []
   | .resource .. => .missing
   | .nodes .. => ⟨[], [], true⟩
-  | .sharers .. | .autoloads => []
+  | .autoloads => []
   | .saved _ | .headless => none
 
 /-- What there is in a project of the declarations `ds`. -/

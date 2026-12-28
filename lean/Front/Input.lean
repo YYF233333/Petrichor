@@ -8,7 +8,7 @@ public section
 /-
 What a call for one item or one file gets besides the view: the trees of the source
 that it works from. The project checker (`Front.Check.Program`) reads the scripts
-itself. For the other calls C++ takes the trees from the parser's by the outline.
+and takes the trees from them.
 
 An item is worked out from the trees of its own part (`Item.Source`), so an
 edit elsewhere in the file leaves the call and its result as they were.
@@ -17,7 +17,7 @@ The file check takes the headers in `FileInput`. Each body is an item of its own
 A call can get several trees of one piece (`Out.Piece`). The ids and tokens in
 all of them count from the same node: the declaration's own for its head, the
 root of the code for a body. So a place that a call reports means the same to
-every call, and to C++.
+every call.
 -/
 
 namespace Front
@@ -121,18 +121,6 @@ def Item.piece : (i : Item) → i.Source → Out.Piece
   | .base d, _ | .params d, _ | .cls d, _ | .iface d, _ | .type d _, _ | .required d, _ => .decl d
   | .body b, _ => .body b
   | .loaded file, _ => .decl ⟨file, 0⟩
-
-/-- The trees of a piece, as its own call gets them. -/
-@[expose] def _root_.Out.Piece.Source : Out.Piece → Type
-  | .decl _ => Head
-  | .body b => b.role.Tree
-
-/-- What the editor asks about: a node of a piece, by its id there, which can be
-that of a parameter of a head. -/
-structure ProbeInput where
-  piece  : Out.Piece
-  source : piece.Source
-  node   : UInt32
 
 namespace DeclView
 variable (v : DeclView)

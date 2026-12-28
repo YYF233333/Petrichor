@@ -1,5 +1,4 @@
 #include "doctest.h"
-#include "exec/lines.h"
 #include "exec/print.h"
 #include "fixtures.h"
 
@@ -7,8 +6,6 @@
 #include <set>
 #include <string>
 #include <vector>
-
-// The table of lines beside an artifact (src/exec/lines.h).
 
 namespace {
 
@@ -56,88 +53,6 @@ TEST_CASE("The places of an artifact are all that the text of its program names"
 		places += found.size();
 	}
 	CHECK(places > 0);
-}
-
-// Lines 1, 2, 3 ... for the places in their order.
-std::vector<PieceLines> numbered(const k::Artifact &p_artifact) {
-	std::vector<PieceLines> pieces = places_of(p_artifact);
-	uint32_t line = 0;
-	for (PieceLines &piece : pieces) {
-		for (PlaceLine &place : piece.places) {
-			place.line = ++line;
-		}
-	}
-	return pieces;
-}
-
-TEST_CASE("A table of lines gives each place the line that was written for it") {
-	size_t count;
-	const tests::Fixture *all = tests::fixtures(count);
-	for (size_t i = 0; i < count; i++) {
-		INFO(all[i].path);
-		const k::Artifact artifact = decoded(all[i]);
-		const std::vector<PieceLines> pieces = numbered(artifact);
-		const std::vector<uint8_t> table = write_lines(artifact.header.body_hash, pieces);
-		Lines lines;
-		REQUIRE(lines.read(table.data(), table.size(), artifact.header.body_hash));
-		size_t places = 0;
-		for (const PieceLines &piece : pieces) {
-			places += piece.places.size();
-		}
-		std::set<uint32_t> found;
-		for (const k::Loc *loc : k::locs_of(artifact.program)) {
-			const uint32_t line = lines.line(artifact, *loc);
-			CHECK((line != 0) == (loc->kind() == k::Loc::CODE));
-			if (line != 0) {
-				found.insert(line);
-			}
-		}
-		// A name and its node are one place, and no two others are.
-		CHECK(found.size() == places);
-	}
-}
-
-TEST_CASE("Bytes that are no table of lines, or one of another artifact, give no line") {
-	const tests::Fixture *program = tests::find_fixture("exec/k/places.k");
-	REQUIRE(program);
-	const k::Artifact artifact = decoded(*program);
-	const uint64_t hash = artifact.header.body_hash;
-	const std::vector<uint8_t> table = write_lines(hash, numbered(artifact));
-	const auto gives_none = [&](const std::vector<uint8_t> &p_bytes, uint64_t p_hash) {
-		Lines lines;
-		REQUIRE(lines.read(table.data(), table.size(), hash));
-		if (lines.read(p_bytes.data(), p_bytes.size(), p_hash)) {
-			return false;
-		}
-		for (const k::Loc *loc : k::locs_of(artifact.program)) {
-			if (lines.line(artifact, *loc) != 0) {
-				return false;
-			}
-		}
-		return true;
-	};
-	CHECK(gives_none(table, hash + 1));
-	for (size_t size = 0; size < table.size(); size++) {
-		INFO(size);
-		CHECK(gives_none({ table.begin(), table.begin() + size }, hash));
-	}
-	std::vector<uint8_t> longer = table;
-	longer.resize(longer.size() + 4);
-	CHECK(gives_none(longer, hash));
-
-	// Any word may be wrong: a count far above the bytes that follow must not be believed.
-	for (size_t at = 0; at + 4 <= table.size(); at += 4) {
-		std::vector<uint8_t> wrong = table;
-		for (size_t i = 0; i < 4; i++) {
-			wrong[at + i] = 0xFF;
-		}
-		Lines lines;
-		if (lines.read(wrong.data(), wrong.size(), hash)) {
-			for (const k::Loc *loc : k::locs_of(artifact.program)) {
-				lines.line(artifact, *loc);
-			}
-		}
-	}
 }
 
 } // namespace

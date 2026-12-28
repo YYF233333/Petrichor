@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://keeper.pet" id="1"]
+
+[node name="Fits" type="Node2D" node_paths=PackedStringArray("target", "hit/aim/target")]
+script = ExtResource("1")
+mode = 7
+hit/aim/count = 3
+hit/aim/target = NodePath("Other")
+counts = Array[int]([1, 2])
+target = NodePath("Other")
+title = &"fits"
+
+[node name="Other" type="Node2D" parent="." node_paths=PackedStringArray("target")]
+script = ExtResource("1")
+mode = 3  ;! mismatch at `mode = 3`
+hit/aim/size = 4  ;! no_member at `hit/aim/size`
+hit/damage/x = 4  ;! no_member at `hit/damage/x`
+counts = [1, 2]  ;! mismatch at `counts = [1, 2]`
+target = NodePath("../Plain")  ;! mismatch at `target = NodePath("../Plain")`
+inside = 5  ;! not_by_name at `inside = 5`
+
+[node name="Plain" type="Node" parent="."]

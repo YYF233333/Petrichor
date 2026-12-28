@@ -10,13 +10,13 @@ Where something stands, in whatever a call gives back, and why something has no
 result.
 
 A place is a piece of the source and a node in it. A piece is a declaration
-without its bodies, or a body. All trees that C++ hands to a call are of one
+without its bodies, or a body. All trees that a call gets are of one
 piece or, for a file, of several, and `Syntax.Loc.id` counts in all trees of a
 piece from the same node: the declaration's own, or the root of the body. So a
 place holds as long as the piece stays as it is, whatever is written around it.
 A name or an operator, which is a token and no node, is named through its node.
-Bytes, lines and trivia never come up here: C++ turns a place into them with the
-text that the trees are of.
+Bytes, lines and trivia never come up here: `Front.Check.Program.Scripts.position` turns
+a place into them.
 
 The class of a file is a declaration like any other, `⟨file, 0⟩`, whose node is
 the file's root. So an error in a file without any function has its place.
@@ -106,8 +106,8 @@ knows without. -/
 def Place.on (v : DeclView) (p : Piece) (rs : List Raw) (s : Place) : Bool :=
   s.known v || (decide (s.piece = p) && s.spot.on rs)
 
-/-- Of a place in a scene file or in project.godot, only C++ can tell that it is
-there. -/
+/-- That a place in a scene file or in project.godot is there, only that file can
+tell. -/
 def Stand.on (v : DeclView) (p : Piece) (rs : List Raw) : Stand → Bool
   | .code s => s.on v p rs
   | .saved .. | .autoload _ => true

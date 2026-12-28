@@ -1,0 +1,46 @@
+@tool
+extends Node
+# §2.5: which arguments and which types the annotations take. Those of `@export_*` are as in Godot 4.8.
+
+
+#> 2.5j: an entry of a list has a name and no comma, and the value of a flag is not 0
+@export_enum("A", "B:3") var chosen := 0
+@export_enum("A,B") var with_comma := 0  #! annotation at `export_enum`
+@export_enum("") var without_name := 0  #! annotation at `export_enum`
+@export_flags("A", "B:4") var flags := 0
+@export_flags("A:0") var no_flag := 0  #! annotation at `export_flags`
+
+
+#> 2.5j: what is needed is there, and a number where a number goes
+@export_range(0, 1, 2, "or_greater", "suffix:m") var ranged := 1
+@export_range(0) var without_end := 1  #! annotation at `export_range`
+@export_range("0", 1) var from_text := 1  #! annotation at `export_range`
+@export_custom(0) var without_hint := 1  #! annotation at `export_custom`
+
+
+#> 2.5j: `@export_node_path` names classes of nodes
+@export_node_path("Button", "Timer") var way: NodePath
+@export_node_path("Resource") var no_way: NodePath  #! annotation at `export_node_path`
+
+
+#> 2.5j: the type is one that the editor of the hint shows, in an array that of its elements
+@export_range(0, 1) var numbers: Array[int] = []
+@export_range(0, 1) var packed: PackedFloat32Array
+@export_range(0, 1) var texts: Array[String] = []  #! annotation at `export_range`
+@export_file var file_way: NodePath  #! annotation at `export_file`
+
+
+#> 2.5j: a button calls what needs no argument and ends at once
+@export_tool_button("Go") var bare: Callable
+@export_tool_button("Go", "Icon") var optional: func(int = ...) -> int
+@export_tool_button("Go") var with_argument: func(int) -> void  #! annotation at `export_tool_button`
+@export_tool_button("Go") var waits: async func() -> void  #! annotation at `export_tool_button`
+
+
+#> 2.5: a variable has one annotation of a purpose
+@export @export_range(0, 1) var shown_twice := 1  #! annotation at `export_range`
+
+
+#> 2.5k: a number is the channel, which is the fourth argument
+@rpc("unreliable", "any_peer") func two_words() -> void: pass
+@rpc("any_peer", 2) func channel_too_early() -> void: pass  #! annotation at `rpc`

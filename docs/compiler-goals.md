@@ -120,4 +120,4 @@ B 由语言约定给出，不能用编译器读过的全部内容、项目总哈
 - [源码核验](../lean/Meaning/Verify.lean#L1)能核对部分给定答案。[源码的外部观察](../lean/Meaning/Course.lean#L301)已经考虑外界交互与有限前缀。仍须补全语言和工程输入，连接正式编译器。
 - [Core-E 到 Core-K](../lean/CoreE/Proof/Statement.lean#L42) 的定理假设降级后通过准入。这里 `soundness` 必须交出准入结论，不能把这个假设挪到工程使用者身上。
 - [Core-K 的 soundness](../lean/CoreK/Proof/Soundness.lean#L765) 给出特定前提下不会到达 `.stuck` 的结论。[已注明的限制](../lean/CoreK/Statement.lean#L1) 仍影响第四条。
-- 现役的整工程检查入口 [`Front.Check.Program`](../lean/Front/Check/Program.lean#L117) 另有自己的求解过程，尚未建立局部性证明（独立抽象模型 [`Front.Solve.steps_agree`](../lean/Front/Solve.lean#L99) 只针对答案只增不改的按需查询，未接入生产入口）。第五条要比较两个不同的工程，且须由规范界定哪些事实有关。
+- 现役的整工程检查入口 [`Front.Check.Program`](../lean/Front/Check/Program.lean#L117)由[求解器](../lean/Front/Check/Program/Project/Solve.lean#L106)逐项求出答案，尚未建立局部性证明，也没有证明答案与求解次序无关。第五条要比较两个不同的工程，且须由规范界定哪些事实有关。

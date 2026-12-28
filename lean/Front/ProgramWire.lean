@@ -2,7 +2,6 @@ module
 
 public import Front.Build.Output
 public import Front.Check.Program.Input
-public import Front.OutWire
 public import Front.Scene.Wire
 
 public section
@@ -16,7 +15,7 @@ namespace Front.ProgramWire
 open Front.Check.Program Front.Build
 
 /-- Shared with the C++ driver by wire_gen.py. Change when either message layout changes. -/
-def revision : UInt32 := 0x50455401
+def revision : UInt32 := 0x50455402
 
 def source : Codec Source :=
   (Scene.Wire.text.pair Scene.Wire.bytes).iso (fun (p, b) => ⟨p, b⟩) (fun x => (x.path, x.bytes)) (fun _ => rfl)

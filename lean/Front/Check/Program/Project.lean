@@ -133,7 +133,7 @@ structure Whole extends Project where
   scenes : Option (List SceneBuilt)
 
 /-- `host` answers for the engine, and has the numbers of the names. -/
-def project (host : DeclView) (snapshot : Snapshot) : Whole :=
+def project (host : HostFacts) (snapshot : Snapshot) : Whole :=
   let (s, known, inspected) := (scriptsOf host snapshot).solve
   let described := s.described known
   let view := s.view known

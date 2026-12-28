@@ -1,10 +1,11 @@
 #include "compiler/front/build.h"
 #include "doctest.h"
-#include "front/transcript.h"
+#include "front/project_files.h"
 
-#include <variant>
+#include <cstdlib>
 
 using namespace petrichor::tests;
+namespace wire = petrichor::compiler::front::wire;
 
 namespace {
 
@@ -12,15 +13,6 @@ template <typename T>
 bool returns(const T &p_value) {
 	T back;
 	return wire::decode(wire::encode(p_value), back) && back == p_value;
-}
-
-// The answer, read as what it has to be and written again.
-wire::Bytes rewritten(const Answered &p_answered) {
-	const auto rewrite = [&](const auto &question) {
-		typename std::decay_t<decltype(question)>::Answer answer;
-		return wire::decode(p_answered.answer, answer) ? wire::encode(answer) : wire::Bytes{ 1 };
-	};
-	return std::visit([&](const auto &question) { return std::visit(rewrite, question.v); }, p_answered.question);
 }
 
 } // namespace
@@ -68,43 +60,14 @@ TEST_CASE("bytes that end early or are none of the type are refused where they s
 		wire::Reader from(bytes.data(), size);
 		CHECK_FALSE(wire::read(from, out));
 	}
-	wire::DeclKind kind;
+	wire::Severity kind;
 	CHECK_FALSE(wire::decode(wire::encode(uint32_t(10)), kind));
 	bool flag;
 	CHECK_FALSE(wire::decode(wire::encode(uint32_t(2)), flag));
 }
 
-TEST_CASE("the samples' transcripts are written again as Lean wrote them") {
-	const std::optional<std::filesystem::path> folder = samples_folder();
-	if (!folder) {
-		MESSAGE("no PETRICHOR_FRONT_SAMPLES, the folder that front-test writes");
-		return;
-	}
-	int seen = 0;
-	for (const auto &entry : std::filesystem::directory_iterator(*folder)) {
-		if (entry.path().extension() != ".transcript") {
-			continue;
-		}
-		const std::string project = entry.path().stem().string();
-		CAPTURE(project);
-		const std::optional<Transcript> transcript = sample(project);
-		REQUIRE(transcript);
-		seen++;
-		CHECK(transcript->encode() == file_bytes(entry.path()));
-		for (const std::vector<Answered> *answers : { &transcript->facts, &transcript->items }) {
-			for (const Answered &answered : *answers) {
-				CAPTURE(answered.question.index());
-				CHECK(rewritten(answered) == answered.answer);
-			}
-		}
-		petrichor::compiler::base::ProjectTables tables;
-		CHECK(number(*transcript, tables));
-	}
-	CHECK(seen > 0);
-}
-
 TEST_CASE("whole project input and answer agree with Lean") {
-	const auto folder = samples_folder();
+	const char *folder = std::getenv("PETRICHOR_FRONT_SAMPLES");
 	if (!folder) {
 		MESSAGE("no PETRICHOR_FRONT_SAMPLES, the folder that front-test writes");
 		return;
@@ -138,10 +101,10 @@ TEST_CASE("whole project input and answer agree with Lean") {
 	world.main = "res://c.scn";
 	world.autoloads = { { "Game", sources[0].path, true } };
 	const snapshot::EngineApiTable engine(std::vector<snapshot::EngineClass>{});
-	CHECK(front::build_input(true, sources, &world, engine) == file_bytes(*folder / "build.input"));
+	CHECK(front::build_input(true, sources, &world, engine) == file_bytes(std::filesystem::path(folder) / "build.input"));
 
 	front::BuildAnswer answer;
-	REQUIRE(front::read_build(file_bytes(*folder / "build.answer"), sources, answer).empty());
+	REQUIRE(front::read_build(file_bytes(std::filesystem::path(folder) / "build.answer"), sources, answer).empty());
 	REQUIRE(answer.scripts.size() == 1);
 	const auto &script = answer.scripts[0];
 	CHECK(script.status == front::Compiled::Status::Unsupported);

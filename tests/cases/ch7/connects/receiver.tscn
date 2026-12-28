@@ -1,0 +1,24 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://receiver.pet" id="1"]
+
+[node name="Receiver" type="Control"]
+script = ExtResource("1")
+
+[node name="Button" type="Button" parent="."]
+
+[node name="Timer" type="Timer" parent="."]
+
+[connection signal="hurt" from="." to="." method="on_number"]
+[connection signal="hurt" from="." to="." method="on_toggled"]  ;! override at `method="on_toggled"`
+[connection signal="quiet" from="." to="." method="on_pressed"]  ;! not_by_name at `signal="quiet"`
+[connection signal="pressed" from="Button" to="." method="on_button" flags=18]
+[connection signal="pressed" from="Button" to="." method="on_timer" flags=18]  ;! override at `method="on_timer"`
+[connection signal="pressed" from="Button" to="Timer" method="start"]
+[connection signal="toggled" from="Button" to="Timer" method="start"]  ;! override at `method="start"`
+[connection signal="toggled" from="Button" to="." method="on_pressed"]  ;! override at `method="on_pressed"`
+[connection signal="toggled" from="Button" to="." method="on_pressed" unbinds=1]
+[connection signal="toggled" from="Button" to="." method="on_pressed" unbinds=2]  ;! override at `method="on_pressed"`
+[connection signal="toggled" from="Button" to="." method="on_button" flags=18 unbinds=1]
+[connection signal="toggled" from="Button" to="." method="on_more" binds= [2]]
+[connection signal="toggled" from="Button" to="." method="on_more" binds= ["two"]]  ;! override at `method="on_more"`

@@ -54,7 +54,7 @@ def typing (m : Made) (p : Part) : Option Typing :=
     | _, _ => .omitted loc
   match p with
   | .parent | .owner => do
-    let n := s.host.fact (.name (if p == .parent then "parent" else "owner"))
+    let n : NameId := s.host (.name (if p == .parent then "parent" else "owner"))
     guard (m.decl.annotations.contains n)
     return ((m.related.lookup n).map .written).getD (.omitted none)
   | p => match m.head.typeOf p, p with
@@ -209,7 +209,7 @@ def values (v : DeclView) (made : List Made) : List Item :=
 def baseOf (known : Known) (d : DeclId) : Option ClassRef := ((s.view known).item (.base d)).map (·.cls)
 
 /-- With which nodes run each class. `known` has the `base` of them all, so these answers are final, and they are there before
-the first item that may ask for them (`DeclView.mayAskFact`). -/
+the first item that may ask for `Fact.nodes`: no `alias` and no `base` does. -/
 def mount (known : Known) : Scripts := { s with scenes := s.scenes.map (·.withBases (s.baseOf known)) }
 
 /-- Every item, without the errors of circles, and the scripts with which they were worked out. Of the bodies there are only

@@ -41,7 +41,7 @@ UV_WINDOWS = ["win/" + f for f in "async core detect-wakeup dl error fs fs-event
 UV_UNIX = ["unix/" + f for f in "async core dl fs getaddrinfo getnameinfo loop-watcher loop pipe poll process random-devurandom signal stream tcp thread tty udp".split()]
 UV_LINUX = ["unix/" + f for f in "proctitle linux procfs-exepath random-getrandom random-sysctl-linux".split()]
 UV_MACOS = ["unix/" + f for f in "proctitle bsd-ifaddrs kqueue random-getentropy darwin-proctitle darwin fsevents".split()]
-SYMBOLS = ["petrichor_admit", "petrichor_front"]
+SYMBOLS = ["petrichor_admit", "petrichor_front_v2"]
 SOURCES = ["src/admit/" + f for f in ("admit.cpp", "front.cpp", "lean_start.cpp")]
 HEADERS = ["src/admit/" + f for f in ("admit.h", "front.h", "lean_start.h", "stack.h")]
 

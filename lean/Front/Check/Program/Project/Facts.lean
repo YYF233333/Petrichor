@@ -108,7 +108,7 @@ def scriptOf (number : String → NameId) (id : UInt32) (source : Source) : Scri
     | some _, some made => { of (.read found.words nodes) made with notes := found.notes, about }
     | _, _ => of .odd [unread id (declOf notes { id := ⟨id, 0⟩, owner := none, node := root })]
 
-/-- The declarations of the language itself (§2.6.1), as src/compiler/outline/decl_facts.cpp has them. -/
+/-- The declarations of the language itself (§2.6.1). -/
 def prelude_ : String :=
   "pub struct ConversionError:\n\tvar message: String\n\npub enum CancelReason { REQUESTED, OWNER_FREED, AWAITED_FREED }\n"
 
@@ -118,7 +118,7 @@ def settings : String := "res://project.godot"
 /-! ## All of them -/
 
 structure Scripts where
-  host    : DeclView
+  host    : HostFacts
   /-- The prelude first, then those of the snapshot in their order. -/
   all     : List Script
   /-- By their numbers. -/
@@ -159,8 +159,8 @@ def Script.strings (s : Script) : List String :=
     | _ => none
   | _ => ((String.fromUTF8? s.bytes).getD "").splitOn "\"" |>.flatMap (·.splitOn "'")
 
-def scriptsOf (host : DeclView) (snapshot : Snapshot) : Scripts :=
-  let number (s : String) : NameId := host.fact (.name s)
+def scriptsOf (host : HostFacts) (snapshot : Snapshot) : Scripts :=
+  let number (s : String) : NameId := host (.name s)
   let all := (({ path := "", bytes := prelude_.toUTF8 } : Source) :: snapshot.scripts).zipIdx.map fun (source, i) =>
     scriptOf number i.toUInt32 source
   -- The path of the prelude is the least.
@@ -195,9 +195,10 @@ def at_ (within : Option UInt32) (path : String) : Option UInt32 :=
 /-- What a name means outside every class beside the scripts' own. The host has read of the settings and of other languages only
 that a name is taken. -/
 def outside (n : NameId) : List Global :=
+  let told : List Global := s.host (.global n)
   match s.scenes with
-  | none => s.host.fact (.global n)
-  | some w => w.globals n ++ (s.host.fact (.global n)).filter fun | .unsupplied _ => false | _ => true
+  | none => told
+  | some w => w.globals n ++ told.filter fun | .unsupplied _ => false | _ => true
 
 /-- What the scripts and the engine tell, and of all else that nobody has supplied it. -/
 def ofScripts : (f : Fact) → f.Ans
@@ -215,11 +216,18 @@ def ofScripts : (f : Fact) → f.Ans
     | none => .unsupplied
   | .nodes .. => .unsupplied
   | .autoloads => [{ name := "", resource := .unsupplied, global := true }]
-  -- Only the check of a scene asks for these.
-  | .sharers .. => []
+  -- Only the check of a scene asks for it.
   | .saved _ => none
   | .headless => s.headless
-  | f => s.host.fact f
+  | .text n => s.host (.text n)
+  | .name t => s.host (.name t)
+  | .hostClass (.engine c) => s.host (.hostClass (.engine c))
+  | .hostNames (.engine c) => s.host (.hostNames (.engine c))
+  | .hostMember (.cls (.engine c)) n => s.host (.hostMember (.cls (.engine c)) n)
+  | .hostMember (.builtin b) n => s.host (.hostMember (.builtin b) n)
+  | .hostEnum owner n => s.host (.hostEnum owner n)
+  | .builtin b => s.host (.builtin b)
+  | .operators unary op left => s.host (.operators unary op left)
 
 def fact (f : Fact) : f.Ans := (s.scenes.bind (·.fact f)).getD (s.ofScripts f)
 

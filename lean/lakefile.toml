@@ -1,6 +1,6 @@
 name = "corek"
 moreLeanArgs = ["-j1", "-M3000"]
-defaultTargets = ["CoreK", "CoreE", "CompilerGoals", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "build-test", "syntax-check", "fit-test", "decl-test", "Grammar", "grammar"]
+defaultTargets = ["CoreK", "CoreE", "CompilerGoals", "Types", "Meaning", "Migrate", "SpecAudit", "Basis", "BasisClaims", "BasisProofs", "BasisAnswers", "BasisRefuses", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "build-test", "fit-test", "Grammar", "grammar"]
 
 [leanOptions]
 autoImplicit = false
@@ -123,12 +123,8 @@ root = "MainE"
 name = "fit-test"
 root = "FitTest"
 
-# The checks on declarations, on the examples of tests/front/decl.
-[[lean_exe]]
-name = "decl-test"
-root = "DeclTest"
-
-# Works sample projects out as C++ does and checks the order of its questions.
+# Checks the hand-worked project of Front.Sample. Given a folder, it also writes an input and an
+# answer of a build there, which the tests of C++ hold against their own.
 [[lean_exe]]
 name = "front-test"
 root = "FrontTest"
@@ -266,8 +262,8 @@ srcDir = "../build/gen/lean"
 needs = ["library_e", "gen_library_py"]
 moreLeanArgs = ["-DwarningAsError=true"]
 
-# The front end. Front.Syntax is the parser's tree, Front.TreeWire the bytes in
-# which it crosses from C++, Front.Decls what is asked about declarations.
+# The front end. Front.Syntax is the tree that the grammar gives, Front.Decls what is asked
+# about declarations, Front.Wire what crosses to and from C++.
 [[lean_lib]]
 name = "Front"
 moreLeanArgs = ["-DwarningAsError=true"]
@@ -313,11 +309,6 @@ moreLeanArgs = ["-DwarningAsError=true"]
 [[lean_exe]]
 name = "grammar"
 root = "GrammarMain"
-
-# The trees and the inputs of calls that C++ writes, held to lean/Front.
-[[lean_exe]]
-name = "syntax-check"
-root = "SyntaxCheck"
 
 [[lean_exe]]
 name = "admit"

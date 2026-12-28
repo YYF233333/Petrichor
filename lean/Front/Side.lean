@@ -14,7 +14,7 @@ A table holds what a tool asks about many places at once. A single-node query wo
 `Probe` below. It has no editor entry point yet. In the lists below,
 `uses`, `same` and `locals` are the tables of `Front.Out`, "decl" is what the view
 has of a declaration (`Decl`, `HostFunc`, `Item.type`, `Item.const`), and "tree" is
-C++'s own, with the comments.
+the one that the editor parses, with the comments.
 
 Many places at once, all from tables:
 
@@ -22,8 +22,8 @@ Many places at once, all from tables:
     semantic colours   the `symbol` of each use, and decl: a constant, static, a parameter
     inlay types        `locals`; of members, parameters and results without a written
                        type, decl
-    references         the uses of the symbol in all files, `SavedName` in scenes and
-                       resources; with `same`, of all members that keep one name with it
+    references         the uses of the symbol in all files; with `same`, of all members that
+                       keep one name with it. The names in scenes and resources have no table yet
     rename             the same places, with `cut` in strings and in `hit/damage`. The new
                        text is checked as any other before it is written: every place has
                        to have the symbol it had
@@ -81,15 +81,6 @@ structure Use where
   type   : Option View := none
   deriving DecidableEq, Inhabited
 
-/-- Where a name stands in a scene or resource file: what is stored for it is
-found by its name, so it is renamed with what it names. -/
-structure SavedName where
-  spot   : SavedSpot
-  /-- `damage` in `hit/damage`. -/
-  cut    : Option (UInt32 × UInt32) := none
-  symbol : Symbol
-  deriving DecidableEq, Repr, Inhabited
-
 /-- What the code declares, and its type: a local that is assigned another type
 through narrowing keeps this one. A lambda's is its signature. It is not listed
 if its type has an error. -/
@@ -110,7 +101,7 @@ structure Probe where
 
 /-! ## Order of the tables
 
-A table is sorted, so that C++ finds a node's row by halving, and has one row for
+A table is sorted, so that a node's row can be found by halving, and has one row for
 each name. -/
 
 def Mark.key (m : Mark) : Nat × Nat :=

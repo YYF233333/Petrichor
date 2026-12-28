@@ -1,6 +1,5 @@
 /-
-Reading from a place in bytes. `Front.Codec` reads words so, and
-`Front.TreeDecode` nodes.
+Reading from a place in bytes. `Front.Codec` reads words so.
 -/
 
 module
@@ -27,18 +26,10 @@ namespace Read
   | .ok value next => f value b next
   | .refused place => .refused place
 
-instance : Monad Read where
-  pure := Read.pure
-  bind := Read.bind
-
-@[inline] def check (holds : Bool) : Read Unit := fun _ i => if holds then .ok () i else .refused i
-
 @[inline] def ofOption {α : Type} (value? : Option α) : Read α := fun _ i =>
   match value? with
   | some value => .ok value i
   | none => .refused i
-
-@[inline] def byte : Read UInt8 := fun b i => if h : i < b.size then .ok b[i] (i + 1) else .refused i
 
 @[inline] def join (a b c d : UInt8) : UInt32 :=
   a.toUInt32 ||| (b.toUInt32 <<< 8) ||| (c.toUInt32 <<< 16) ||| (d.toUInt32 <<< 24)

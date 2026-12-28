@@ -1,0 +1,13 @@
+class_name Watcher
+extends Node2D
+
+@reflect signal moved(by: int)
+
+@export pub var target: Node2D
+
+#> 6.6.1 7.1.2c1: a node whose class the engine does not have says nothing of its members, and the nodes beside it are checked as ever
+@reflect func on_finished(x: bool) -> void:
+	print(x)
+
+func kept() -> void:
+	pass

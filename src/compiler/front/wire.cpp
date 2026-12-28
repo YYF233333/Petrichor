@@ -18,11 +18,6 @@ void write_word(Bytes &r_bytes, uint32_t p_value) {
 	}
 }
 
-void write_sized(Bytes &r_bytes, const Bytes &p_part) {
-	write_word(r_bytes, uint32_t(p_part.size()));
-	r_bytes.insert(r_bytes.end(), p_part.begin(), p_part.end());
-}
-
 bool Reader::word(uint32_t &r_value) {
 	if (size - at < 4) {
 		return false;

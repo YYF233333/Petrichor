@@ -3,9 +3,7 @@
 #include "exec/print.h"
 
 #include <algorithm>
-#include <map>
 #include <optional>
-#include <set>
 #include <tuple>
 #include <utility>
 
@@ -47,12 +45,6 @@ std::optional<Place> place_of(const k::Artifact &p_artifact, const k::Loc &p_loc
 
 bool before(const PlaceLine &p_a, const PlaceLine &p_b) {
 	return std::tie(p_a.node, p_a.operator_) < std::tie(p_b.node, p_b.operator_);
-}
-
-void put_word(std::vector<uint8_t> &r_bytes, uint32_t p_word) {
-	for (int shift = 0; shift < 32; shift += 8) {
-		r_bytes.push_back(uint8_t(p_word >> shift));
-	}
 }
 
 struct Reader {
@@ -110,43 +102,6 @@ bool read_pieces(Reader p_from, uint64_t p_body_hash, std::vector<PieceLines> &r
 }
 
 } // namespace
-
-std::vector<PieceLines> places_of(const k::Artifact &p_artifact) {
-	std::map<std::string, std::set<std::pair<uint32_t, uint32_t>>> found;
-	for (const k::Loc *loc : k::locs_of(p_artifact.program)) {
-		if (const std::optional<Place> place = place_of(p_artifact, *loc)) {
-			found[place->piece].emplace(place->node, place->operator_);
-		}
-	}
-	std::vector<PieceLines> pieces;
-	for (const auto &[text, places] : found) {
-		PieceLines piece{ text, {} };
-		for (const auto &[node, op] : places) {
-			piece.places.push_back({ node, op, 0 });
-		}
-		pieces.push_back(std::move(piece));
-	}
-	return pieces;
-}
-
-std::vector<uint8_t> write_lines(uint64_t p_body_hash, const std::vector<PieceLines> &p_pieces) {
-	std::vector<uint8_t> bytes;
-	put_word(bytes, uint32_t(p_body_hash));
-	put_word(bytes, uint32_t(p_body_hash >> 32));
-	put_word(bytes, uint32_t(p_pieces.size()));
-	for (const PieceLines &piece : p_pieces) {
-		put_word(bytes, uint32_t(piece.piece.size()));
-		bytes.insert(bytes.end(), piece.piece.begin(), piece.piece.end());
-		bytes.resize((bytes.size() + 3) / 4 * 4);
-		put_word(bytes, uint32_t(piece.places.size()));
-		for (const PlaceLine &place : piece.places) {
-			put_word(bytes, place.node);
-			put_word(bytes, place.operator_);
-			put_word(bytes, place.line);
-		}
-	}
-	return bytes;
-}
 
 bool Lines::read(const uint8_t *p_data, size_t p_size, uint64_t p_body_hash) {
 	pieces_.clear();

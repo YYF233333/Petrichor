@@ -72,7 +72,6 @@ struct Reader {
 };
 
 void write_word(Bytes &r_bytes, uint32_t p_value);
-void write_sized(Bytes &r_bytes, const Bytes &p_part);
 
 // `write` appends, and `read` takes back what it has written.
 
@@ -98,7 +97,7 @@ bool read(Reader &r_from, int64_t &r_value);
 void write(Bytes &r_bytes, uint64_t p_value);
 bool read(Reader &r_from, uint64_t &r_value);
 // UTF-8 on this side and a word for each code point on the other. A byte that is
-// part of no character becomes U+FFFD, as syntax::write_tree has it.
+// part of no character becomes U+FFFD.
 void write(Bytes &r_bytes, const std::string &p_value);
 bool read(Reader &r_from, std::string &r_value);
 

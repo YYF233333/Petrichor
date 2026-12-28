@@ -1,12 +1,5 @@
 #pragma once
 
-// The C interface of the front end in the Lean library (admit.h tells how the
-// library is built and loaded). lean/Front says what each call works out, and
-// what the bytes are: Wire.lean those of questions, answers and items, OutWire.lean
-// those of what a call says beside its answer, and InputWire.lean those of what a
-// call gets, which has syntax trees after such words. compiler/front/wire.gen.h is
-// the C++ side of the first two.
-
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,63 +12,18 @@ typedef struct PetrichorBytes {
 	size_t size;
 } PetrichorBytes;
 
-// Answers one question of a call, on the thread of the call.
-//
-// The question holds only during this call. The answer belongs to the host and
-// has to hold until the host is asked again or the call ends: the library
-// copies it at once.
-//
-// Within one call the same question gets the same answer, so an answer that
-// depends on something that changes is fixed when the call starts. A question
-// about an item (first word 1) that is not worked out yet gets the size 0, and
-// so does a fact that the host cannot answer without one (Front.mayAskFact) or
-// without an input that only the engine has. All that the call asks from then
-// on may follow from that placeholder: the host notes the first such item or
-// input, ignores later ones, drops the call's result, and gets what was missing
-// before it makes the call again.
-//
-// The questions up to the end of the call, or to the first of those, and the
-// answers' bytes are what the call has read. Its result can be used again as long
-// as its input is the same and each of these questions would get the same bytes.
-// The text and the number of a name never change in a process, so they need no
-// record. The bytes hold numbers that a process gives to names, files and
-// declarations, so they compare only within one.
-//
-// The host may do work of its own in here, such as reading a file or the
-// outline of one, but none that needs a thread that waits for the call, as the
-// engine's main thread may. It must not call the library, throw, or leave by
-// longjmp.
+// Front.Wire encodes one host question and its answer. The host must give the
+// same answer throughout a call. The answer lives until the next question or
+// the end of the call. Neither callback may re-enter Lean, throw or longjmp.
+// An empty question signals a malformed answer. Reject it like any unknown
+// question. On failure or cancellation return empty answers and drop the result.
 typedef void (*PetrichorFrontAsk)(void *p_context, const uint8_t *p_question, size_t p_size, PetrichorBytes *r_answer);
 
-// What a call worked out, which holds only during this call: its answer, and what
-// it says beside that, both as the job says. Either can be empty.
-typedef void (*PetrichorFrontResult)(void *p_context, const PetrichorBytes *p_answer, const PetrichorBytes *p_said);
+// The answer is borrowed for the duration of the callback.
+typedef void (*PetrichorFrontResult)(void *p_context, const PetrichorBytes *p_answer);
 
 typedef enum PetrichorFrontJob {
-	// Input: an item and the trees that it is worked out from
-	// (Front.InputWire.item). Answer: what the host stores for the item and
-	// gives back when asked for it (Front.Wire.result). Beside it: its reports, and
-	// on whose errors it rests (Front.Wire.itemSaid).
-	PETRICHOR_FRONT_ITEM = 0,
-	// Input: the items of a cycle, each waiting for the next and the last for
-	// the first, with their trees (Front.InputWire.cycle). Answer: what the host
-	// stores for each, the count of its bytes before it (Front.Wire.substitutes).
-	// Beside it: the reports of the cycle (Front.Wire.itemSaid). Asks for no item of
-	// the cycle. Of a cycle of `loaded` it asks for the `body` items of those files.
-	PETRICHOR_FRONT_CYCLE = 1,
-	// Input: the heads of one file's declarations (Front.InputWire.file, without bodies,
-	// each of which is an item). No answer. Beside it: the reports and tables of each
-	// declaration (Front.Wire.fileSaid).
-	PETRICHOR_FRONT_FILE = 2,
-	// Input: a scene or resource file, or none for the autoloads
-	// (Front.Wire.savedInput). No answer. Beside it: its reports, and what its names
-	// stand for (Front.Wire.savedSaid).
-	PETRICHOR_FRONT_SAVED = 3,
-	// 4 is reserved. No editor node query is implemented.
-	// Input: types, and the declaration in which they are to be written or none for
-	// messages (Front.Wire.texts). Answer: a text for each, or none where the type
-	// has no name there (a list of optional strings). Nothing beside it.
-	PETRICHOR_FRONT_TEXTS = 5,
+	// 0 through 5 are reserved.
 	// Input: whether it is a debug build, every script of the project with its path and the
 	// bytes of its text, and the rest of the project or none where nobody has read it
 	// (Front.ProgramWire.snapshot): its other files, with what each scene and resource file says
@@ -83,11 +31,7 @@ typedef enum PetrichorFrontJob {
 	// Answer: for each script, in the same order, its artifact and lines, or why it has none.
 	// Then what the scenes, the resource files and the settings have wrong and what was not
 	// checked in them, or none where they were not checked at all (Front.ProgramWire.answer).
-	// No script lacks its artifact for that. Nothing beside it.
-	// Lean reads the scripts itself, and the prelude, and puts the scenes together. It asks for
-	// no item, and of the facts for the texts of names, what the engine has, and which names
-	// autoloads and scripts in other languages have. The last it needs only without the rest
-	// of the project.
+	// No script lacks its artifact for that.
 	PETRICHOR_FRONT_BUILD = 6,
 	// Same input as BUILD. Front.ProgramWire.analysis returns structured diagnostics
 	// before emission and linking.
@@ -117,13 +61,9 @@ typedef enum PetrichorFrontStatus {
 // several threads may run at once, each with its own `p_ask_context`. `p_result` is
 // called once, on this thread, before the function returns DONE, and never if it
 // returns anything else.
-//
-// A call cannot be broken off. A host that no longer needs it answers every
-// further question with the size 0 and drops the result. The call then ends after few
-// more questions: at most 39 for any item of the samples.
 typedef PetrichorFrontStatus (*PetrichorFront)(PetrichorFrontJob p_job, const uint8_t *p_input, size_t p_size, PetrichorFrontAsk p_ask, void *p_ask_context, PetrichorFrontResult p_result, void *p_result_context);
 
-#define PETRICHOR_FRONT_SYMBOL "petrichor_front"
+#define PETRICHOR_FRONT_SYMBOL "petrichor_front_v2"
 
 #ifdef __cplusplus
 }

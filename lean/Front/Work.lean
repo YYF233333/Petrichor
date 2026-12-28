@@ -7,8 +7,8 @@ public import Front.Check.Required
 public section
 
 /-
-What one call of the front end works out: an item, or the declarations of a file. The calls of
-src/admit/front.h (`Front.Entry`) and the project checker (`Front.Check.Program`) both go through here.
+What the project checker (`Front.Check.Program`) works out one after another: an item, or the
+declarations of a file.
 
 Missing checks are reported separately from errors in source programs.
 -/
@@ -19,7 +19,7 @@ open Types Out
 namespace DeclView
 variable (v : DeclView)
 
-/-- `d` and what stands in it. C++ numbers a path after the one it extends. -/
+/-- `d` and what stands in it. The project numbers owners before their members. -/
 def within (d : DeclId) : List DeclId :=
   d :: (v.fact (.members d)).flatMap fun m => if _h : d.path < m.path then within m else []
 termination_by 2 ^ 32 - d.path.toNat
@@ -46,11 +46,9 @@ def part : Item → String
 an `_init` does for the fields, and which slots an accessor reads. The parts that ask for the rest say so. -/
 def bodyItem : (i : Item) → i.Source → Option (Answer i)
   | .body b, t => some (Check.bodyAnswer v b t)
-  -- Why the summary of a body is not certain, the view does not tell. `Front.Check.Program` has the whole answer.
-  | .required c, _ => some (Check.requiredItem v (fun b => some { ans := v.item (.body b) }) c)
   | _, _ => none
 
-/-- `PETRICHOR_FRONT_ITEM` -/
+/-- The answer to an item, from the trees that it is worked out from. -/
 def workItem (i : Item) (src : i.Source) : Answer i :=
   match v.header? i src with
   | some (ans, r) =>
@@ -59,7 +57,7 @@ def workItem (i : Item) (src : i.Source) : Answer i :=
     let (diag, why) := v.unwritten (part i) i.owner
     { ans := (inferInstance : Inhabited i.Ans).default, diags := [diag], because := [why] }
 
-/-- `PETRICHOR_FRONT_FILE`. The file asks for `legal` of each declaration in it: whether a type
+/-- The declarations of a file. It asks for `legal` of each declaration in it: whether a type
 in a header meets its constraints has to be known also where nothing names the declaration. Its
 bodies are items (`bodyItem`), so the input has none. -/
 def workFile (f : FileInput) : FileOut :=

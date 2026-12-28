@@ -1,0 +1,16 @@
+# §2.4 item 3: how far a class that is not `pub` reaches, and what stands in it.
+
+class Private:
+	pass
+
+
+#> 2.4.3: who can name a class can name what stands beside it, but not what only that class and those below have
+class Around:
+	class OfAround:
+		pass
+	pub var beside: Private? = None
+	pub var own: OfAround? = None  #! leaks at `OfAround`
+
+pub class Below extends Around:
+	pub var above: OfAround? = None  #! leaks at `OfAround`
+	pub func over(x: int) -> void: pass

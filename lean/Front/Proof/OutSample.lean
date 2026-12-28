@@ -139,7 +139,6 @@ theorem broken_cls_ok : AnswerOk view none_ (.decl broken) [brokenClass.raw] bro
   failed := fun _ => .inr (by decide +kernel)
   holds := by decide +kernel
 
-/-- C++ hands back what these two answered. -/
 theorem broken_answers : view.item (.base broken) = brokenBase.ans ∧ view.item (.cls broken) = brokenCls.ans := by
   decide +kernel
 

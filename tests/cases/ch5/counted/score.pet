@@ -1,0 +1,4 @@
+class_name Score
+extends Resource
+
+@export pub var points := 0

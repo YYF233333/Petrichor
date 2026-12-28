@@ -15,7 +15,7 @@ class that an argument names.
 Here are the facts, each a judge that gives a type. The operations that take these types are in
 `Front.Check.Scenes`, and `Read` and `Call` bring the two together.
 
-**What C++ says of a path is in three parts** (`Front.Nodes`): what it leads to, the scenes in
+**What the scenes say of a path is in three parts** (`Front.Nodes`): what it leads to, the scenes in
 which it leads nowhere, and whether something could not be read or lies in a scene that the
 project does not open by itself. Only the second makes an error. The last one takes nothing away
 from the first two, and is never a node that is missing.

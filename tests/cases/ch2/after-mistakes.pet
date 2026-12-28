@@ -1,0 +1,20 @@
+# §2.3.3: a name that nobody knows is one error, and what rests on it is none.
+
+
+#> 2.3.3c: what a class does not have may be in the class above that nobody knows
+class Broken extends Nowhere:  #! undeclared at `Nowhere`
+	pass
+
+class OnBroken extends Broken:
+	var held: Missing? = None
+	func anything(x: int) -> void: pass
+
+
+#> 2.3.3c 2.6.3.1c: a method is not compared where one of the types is not known
+class Asks:
+	func of_broken(x: Broken) -> void: pass
+	func of_missing(x: Missing) -> void: pass  #! undeclared at `Missing`
+
+class Gives extends Asks:
+	func of_broken(x: Node) -> void: pass
+	func of_missing(x: int) -> void: pass

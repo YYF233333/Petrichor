@@ -70,8 +70,6 @@ def checks(names):
     unknown = set(names) - set(STEPS)
     require(not unknown, f"Unknown check_all steps: {sorted(unknown)}")
     required = set(names)
-    if "syntax-check" in required:
-        required.add("compiler-tests")
     if "compiler-tests" in required:
         required.add("front-test")
     if "compile" in required:

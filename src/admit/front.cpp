@@ -45,7 +45,7 @@ extern "C" lean_object *petrichor_front_ask(size_t p_host, b_lean_obj_arg p_ques
 	return bytes_of(answer.data, answer.size);
 }
 
-extern "C" PETRICHOR_EXPORT PetrichorFrontStatus petrichor_front(PetrichorFrontJob p_job, const uint8_t *p_input, size_t p_size, PetrichorFrontAsk p_ask, void *p_ask_context, PetrichorFrontResult p_result, void *p_result_context) noexcept {
+extern "C" PETRICHOR_EXPORT PetrichorFrontStatus petrichor_front_v2(PetrichorFrontJob p_job, const uint8_t *p_input, size_t p_size, PetrichorFrontAsk p_ask, void *p_ask_context, PetrichorFrontResult p_result, void *p_result_context) noexcept {
 	if (!petrichor::admit::has_front_stack()) {
 		return PETRICHOR_FRONT_SMALL_STACK;
 	}
@@ -55,13 +55,10 @@ extern "C" PETRICHOR_EXPORT PetrichorFrontStatus petrichor_front(PetrichorFrontJ
 	lean_initialize_thread();
 	const Host host = { p_ask, p_ask_context };
 	lean_object *result = petrichor_front_lean(uint8_t(p_job), bytes_of(p_input, p_size), reinterpret_cast<size_t>(&host));
-	// Option.none is a scalar, and Option.some a pair of byte arrays.
 	const bool done = !lean_is_scalar(result);
 	if (done) {
-		lean_object *both = lean_ctor_get(result, 0);
-		const PetrichorBytes answer = view_of(lean_ctor_get(both, 0));
-		const PetrichorBytes said = view_of(lean_ctor_get(both, 1));
-		p_result(p_result_context, &answer, &said);
+		const PetrichorBytes answer = view_of(lean_ctor_get(result, 0));
+		p_result(p_result_context, &answer);
 	}
 	lean_dec(result);
 	lean_finalize_thread();

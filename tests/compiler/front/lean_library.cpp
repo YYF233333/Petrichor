@@ -21,4 +21,20 @@ PetrichorFront lean_front() {
 	return loaded;
 }
 
+void finish(const compiler::front::Ticket &p_ticket) {
+	const auto &ended = p_ticket.wait();
+	if (const auto *failed = std::get_if<compiler::front::Failed>(&ended)) {
+		FAIL(failed->why);
+	}
+	REQUIRE(std::holds_alternative<compiler::front::Done>(ended));
+}
+
+std::shared_ptr<const compiler::front::CheckAnswer> check_project(const FileBytes &p_files) {
+	compiler::project::Project project(lean_front());
+	auto analysis = project.analyze(snapshot_of(p_files, project.tables()), {}, compiler::front::Worker::Urgency::Awaited);
+	finish(analysis.ticket);
+	REQUIRE(analysis.found->scenes);
+	return analysis.found;
+}
+
 } // namespace petrichor::tests

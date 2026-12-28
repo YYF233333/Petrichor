@@ -1,17 +1,17 @@
 #include "front/project_files.h"
 
 #include "front/engine_table.h"
-#include "front/gdscript_members.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <sstream>
 
 namespace petrichor::tests {
 
 namespace base = compiler::base;
-namespace project = compiler::project;
 namespace snapshot = compiler::snapshot;
 using snapshot::FileKind;
 
@@ -80,6 +80,11 @@ snapshot::ProjectSettings settings_of(const std::string &p_text, const std::map<
 
 } // namespace
 
+std::vector<uint8_t> file_bytes(const std::filesystem::path &p_path) {
+	std::ifstream file(p_path, std::ios::binary);
+	return { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+}
+
 FileBytes files_in(const std::filesystem::path &p_folder) {
 	FileBytes files;
 	for (const auto &entry : std::filesystem::recursive_directory_iterator(p_folder)) {
@@ -88,7 +93,7 @@ FileBytes files_in(const std::filesystem::path &p_folder) {
 		}
 		const std::string path = entry.path().lexically_relative(p_folder).generic_string();
 		const auto kind = KINDS.find(extension_of(path));
-		wire::Bytes bytes;
+		std::vector<uint8_t> bytes;
 		if (path == "project.godot" || extension_of(path) == ".uid" || (kind != KINDS.end() && (kind->second.first == FileKind::Script || kind->second.first == FileKind::GDScript || kind->second.first == FileKind::TextScene || kind->second.first == FileKind::TextResource))) {
 			bytes = file_bytes(entry.path());
 		}
@@ -243,43 +248,6 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 		}
 	}
 	return builder.build();
-}
-
-ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, const Transcript *p_numbers) :
-		tables_(std::make_shared<base::ProjectTables>()) {
-	numbered_ = !p_numbers || number(*p_numbers, *tables_);
-	const FileBytes files = files_in(p_folder);
-	state_ = std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(files, *tables_), nullptr);
-	read_members(files);
-}
-
-ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before) :
-		tables_(p_before ? p_before->tables_ : std::make_shared<base::ProjectTables>()),
-		state_(std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(p_files, *tables_), p_before ? p_before->state_.get() : nullptr)) {
-	read_members(p_files);
-}
-
-void ProjectFiles::read_members(const FileBytes &p_files) {
-	const auto kind_of = [&](const std::string &p_name) {
-		const auto found = facts().parts().names->global(tables_->names.intern(p_name).index());
-		const std::vector<wire::Global> &meanings = std::get<0>(found);
-		const wire::Global::Host *host = meanings.empty() ? nullptr : meanings[0].if_is<wire::Global::Host>();
-		return host && host->c.if_is<wire::ClassRef::Engine>() ? NameKind::Engine : (host || (!meanings.empty() && meanings[0].if_is<wire::Global::Decl>()) ? NameKind::Script : NameKind::None);
-	};
-	for (const base::FileId file : state().snapshot().files()) {
-		if (compiler::engine::is_foreign_script(state().snapshot().file(file)->kind)) {
-			const std::string path(tables_->paths.text(file).substr(6));
-			const auto text = p_files.find(path);
-			auto members = std::make_shared<snapshot::ForeignMembers>(extension_of(path) == ".gd" && text != p_files.end() ? read_gdscript(text->second, kind_of) : snapshot::ForeignMembers());
-			members->script = file;
-			members->source = facts().parts().host->foreign_version();
-			inputs_.put_foreign_members(std::move(members));
-		}
-	}
-}
-
-const snapshot::ForeignMembers &ProjectFiles::members(base::FileId p_script) const {
-	return *inputs_.foreign_members(p_script, facts().parts().host->foreign_version());
 }
 
 } // namespace petrichor::tests

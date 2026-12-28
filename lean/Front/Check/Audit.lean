@@ -1,6 +1,5 @@
 import Front.Work
 import Front.Check.Program
-import Front.Check.ToyScene
 import Front.Check.LookupSample
 import Front.Check.Proof.Accessor
 import Front.Check.Proof.Defaults

@@ -11,15 +11,11 @@
 // nowhere else.
 //
 // The sources: the classes in ClassDB (snapshot::EngineApiTable), the value types,
-// functions, enums and constants of the extension API (builtin_api.h), and for a script
-// of another language the snapshot, and what its reflection shows (snapshot::ForeignMembers).
+// functions, enums and constants of the extension API (builtin_api.h).
 
-#include "compiler/base/decl_id.h"
-#include "compiler/engine/foreign_scripts.h"
-#include "compiler/front/answer.h"
+#include "compiler/base/interner.h"
+#include "compiler/front/wire.gen.h"
 #include "compiler/snapshot/engine_api.h"
-#include "compiler/snapshot/input.h"
-#include "compiler/snapshot/snapshot.h"
 
 #include <cstdint>
 #include <memory>
@@ -32,46 +28,31 @@ namespace petrichor::compiler::engine {
 // The value type that the engine calls so, such as `int` or `PackedInt32Array`.
 std::optional<front::wire::Builtin> value_type(std::string_view p_name);
 
-// The scripts of other languages, which come from the snapshot by their path. Only
-// their members have to be fetched, by an engine thread.
 class HostFacts {
 public:
-	// `p_before` is the state before this one, or null.
-	HostFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapshot::Snapshot> p_snapshot, const snapshot::InputStore &p_inputs, ForeignScripts::Named p_named, const HostFacts *p_before, uint64_t p_revision);
+	HostFacts(base::NameTable &p_names, std::shared_ptr<const snapshot::EngineApiTable> p_engine);
 	~HostFacts();
 
-	// None for a script of this language and for what is not there.
+	const base::Fingerprint &fingerprint() const { return engine_->fingerprint(); }
+
 	std::optional<front::wire::HostClass> host_class(const front::wire::ClassRef &p_class) const;
 	// Each name once, in the order of the texts.
-	front::Answer<std::vector<front::wire::NameId>> names(const front::wire::ClassRef &p_class) const;
-	// The nearest, and the class that declares it. It has everything that the engine
-	// finds by its name, also what a source cannot use. `HostMember::Unknown` if a script of
-	// another language may have it.
+	std::vector<front::wire::NameId> names(const front::wire::ClassRef &p_class) const;
 	using Member = std::pair<std::optional<front::wire::ClassRef>, front::wire::HostMember>;
-	front::Answer<std::optional<Member>> member(const front::wire::HostRef &p_host, front::wire::NameId p_name) const;
+	std::optional<Member> member(const front::wire::HostRef &p_host, front::wire::NameId p_name) const;
 	std::optional<front::wire::HostEnum> host_enum(std::optional<front::wire::NameId> p_owner, front::wire::NameId p_name) const;
 	front::wire::HostBuiltin builtin(front::wire::Builtin p_type) const;
 	std::vector<std::pair<std::optional<front::wire::View>, front::wire::View>> operators(bool p_unary, uint8_t p_operator, front::wire::Builtin p_left) const;
 
 	// The engine's meaning of a name outside every class.
 	std::optional<front::wire::Global> global(front::wire::NameId p_name) const;
-	// The questions about every global name, enum, class, name list, member, builtin and
-	// operator of the engine and foreign scripts, for tests. Of a member only that of the
-	// class that declares it.
-	void questions(std::vector<front::wire::Fact> &r_questions) const;
-
-	// The engine's table changes only when an extension comes or goes.
-	uint64_t since_engine() const;
-	// Of the class itself, and of its members, which for a script of another language can
-	// change with any other such script.
-	uint64_t since(const front::wire::ClassRef &p_class) const;
-	uint64_t since_members(const front::wire::ClassRef &p_class) const;
-	// That of the members in a ForeignMembersRequest.
-	const base::Fingerprint &foreign_version() const;
+	void questions(std::vector<front::wire::Question> &r_questions) const;
 
 private:
 	struct Data;
-	std::shared_ptr<const Data> data_;
+	base::NameTable &names_;
+	std::shared_ptr<const snapshot::EngineApiTable> engine_;
+	std::unique_ptr<const Data> data_;
 };
 
 } // namespace petrichor::compiler::engine

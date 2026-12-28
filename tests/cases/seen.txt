@@ -183,3 +183,44 @@ run | ch3/option-layers.pet | 3.2.1 3.2.3.1: nor what `[]` has in it
 run | ch3/option-layers.pet | 3.2.1a 3.2.1i 3.1.1: and what is put into a variable, also later
 run | ch3/option-layers.pet | 3.2.1a 3.2.1i 3.1.1: what is given to a parameter has to fit it as well
 author | ch3/scene-views/main.pet | 6.1.2.1 3.1.3.3g: a bare array can supply an empty scene before it has a root
+author | ch2/after-mistakes.pet | 2.3.3c: what a class does not have may be in the class above that nobody knows
+author | ch2/after-mistakes.pet | 2.3.3c 2.6.3.1c: a method is not compared where one of the types is not known
+author | ch2/annotation-arguments.pet | 2.5j: an entry of a list has a name and no comma, and the value of a flag is not 0
+author | ch2/annotation-arguments.pet | 2.5j: what is needed is there, and a number where a number goes
+author | ch2/annotation-arguments.pet | 2.5j: `@export_node_path` names classes of nodes
+author | ch2/annotation-arguments.pet | 2.5j: the type is one that the editor of the hint shows, in an array that of its elements
+author | ch2/annotation-arguments.pet | 2.5j: a button calls what needs no argument and ends at once
+author | ch2/annotation-arguments.pet | 2.5: a variable has one annotation of a purpose
+author | ch2/annotation-arguments.pet | 2.5k: a number is the channel, which is the fourth argument
+author | ch2/cycles.pet | 2.1.1.3: two classes that extend each other are one circle, and a class below them is not on it
+author | ch2/cycles.pet | 2.3.7j: an alias of itself is one too
+author | ch2/cycles.pet | 3.2.2g: a field of a struct and a variable of a class wait for each other as two variables do
+author | ch2/declared-types.pet | 2.7.2.1b: a type keeps its constraints wherever a declaration has it, however deep it stands
+author | ch2/declared-types.pet | 2.7.2.1b 2.7.3.1b: a type parameter keeps a constraint only by one of its own
+author | ch2/declared-types.pet | 2.3.7e 2.7.2.1b: the mistake in an alias is one, and not another one where the alias is used
+author | ch2/declared-types.pet | 2.7.3.1b 3.1.3.1c: two interfaces that no class can have together bound nothing
+author | ch2/declared-types.pet | 2.3.6f: a type parameter clashes with an inherited alias and with an enum of the engine, and not with a value
+author | ch2/declared-types.pet | 2.3.2: parameters are names of one block, also where there is no body
+author | ch2/engine-names.pet | 2.3.7e 2.7.2.6a 2.7.2.6b: a bare container is a type of its own, and its alias takes type arguments as its name does
+author | ch2/engine-names.pet | 2.7.2.1a 2.7.2.2: a type of the language with type arguments has no bare form, by an alias neither, and the others take as many as they have
+author | ch2/engine-names.pet | 2.3.6f 2.3.7i: an inherited value under the name of a type parameter hides it within the class, so an alias there would mean two things
+author | ch2/generic-bases.pet | 2.6.3.1c 2.1.3.3: an override and a method for an interface are measured at the type arguments
+author | ch2/generic-bases.pet | 3.2.2c: a type that is left out is the one at the type arguments, for the class below too
+author | ch2/generic-bases.pet | 2.2.4b: an accessor can be a method from above, and gives what that gives here
+author | ch2/generic-bases.pet | 3.2.2b 3.2.2c: where two interfaces ask for different types, the class writes one that serves both
+author | ch2/generic-bases.pet | 2.6.3.4a 2.1.3.3: a public method from above that gives something else does not serve
+author | ch2/leaks-below.pet | 2.4.3: who can name a class can name what stands beside it, but not what only that class and those below have
+author | ch5/counted/needs_count.pet | 5.1.2.2b3: the engine makes the script of a node without arguments, and on the class that the script extends or one below it
+author | ch6/around/guest.pet | 2.5d 6.6.2.3a 6.6.2.3d: the parent can be asked for by an interface, also of a class that takes the demand from the one above
+author | ch6/around/of_resource.pet | 2.5d 6.6.2.3a: and for nothing that no node can be
+author | ch6/around/owned.pet | 6.6.2.3c 6.6.2.3d: the root of the main scene has no owner, and that of a scene within another one has
+author | ch6/exports.pet | 6.3.1a 6.5.1.1: a leaf has not the name of a property of the engine, which can have a `/` as well
+author | ch6/exports.pet | 6.5.1.4: a resource stands in no scene, so it has no path to a node
+author | ch6/exports.pet | 6.5.1.3 2.7.1.2a: a type parameter is exported if its constraint says that it can be
+author | ch6/filled/steady.pet | 5.1.2.2d2 6.6.1: a scene gives what the class above needs too, of a struct each leaf without a value of its own, and one that others inherit may leave it to them
+author | ch6/missing-scene/main.pet | 6.6.1 6.6.2.2b: of a node from a scene that is not there the path is in order, and only the scene is the mistake
+author | ch6/stored/keeper.pet | 6.1.2.1a 6.1.2.2e 6.5.1.1: a stored number is a case of its enum, an array has the type of its variable, a node the class, and a leaf its whole name
+author | ch6/unknown-class/watcher.pet | 6.6.1 7.1.2c1: a node whose class the engine does not have says nothing of its members, and the nodes beside it are checked as ever
+author | ch7/connects/louder.pet | 6.3.1 7.1.2c1: an override without `@reflect` is called by name as the method above is, whatever more it takes itself
+author | ch7/connects/receiver.pet | 7.1.2c1: `unbinds` takes away the last arguments, then comes the source if the connection adds it, and then what is bound
+author | ch7/synced/carrier.pet | 7.1.2c2 7.1.2c3: a leaf of a struct goes by its whole name and then part by part, and a method track passes its arguments
