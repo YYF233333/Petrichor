@@ -113,6 +113,9 @@ Writing entries:
 
 ### Fixed
 
+- Editor no longer marks legal code as a syntax error before the check comes, such as `class Empty: pass`, an empty enum, `;;`, a base within another file, or `pass` between the branches of a `match` ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).
+- Editor marks at once what the check refuses: `a ** b ** c`, a lambda that nothing calls, `super()` outside of a method, characters that turn the direction of text, `\u0000` in a text, and hexadecimal numbers from 2^63 on ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).
+- Formatter takes a function whose `(` stands on the next line ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).
 - Language lets a `Basis` or a `Transform2D` go where a `Transform3D` is wanted, and a `Transform3D` where a `Projection` is ([f082726e](https://github.com/YYF233333/Petrichor/commit/f082726e)).
 - Language takes the result of a lambda for `map` and its like from the place of the call, as in `var xs: Array[float] = ints.map(func(i): return i)` ([f082726e](https://github.com/YYF233333/Petrichor/commit/f082726e)).
 - Language compares a result with `Ok(...)` and `Err(...)`, as in `r == Ok(0)` ([437e0806](https://github.com/YYF233333/Petrichor/commit/437e0806)).
