@@ -41,6 +41,7 @@ structure Project where
   aliases : List (DeclId × Written)
   written : List ((DeclId × Part) × Written)
   infer   : List ((DeclId × Part) × (DeclView → Option View))
+  constants : Known := []
   /-- The items that wait for each other, in the order of the waiting. -/
   cycles  : List (List Item) := []
   /-- A file whose `class_name` could not be read. -/
@@ -276,7 +277,7 @@ def numbered (p : Project) : IO Unit := do
 unsafe def run (folder : Option System.FilePath) (p : Project) (expected : Option DeclView) (errors : List Item) :
     IO Unit := do
   numbered p
-  let mut st : State := {}
+  let mut st : State := { known := p.constants }
   for i in p.items do
     st ← solve p i [] st
   unless st.cycles.reverse == p.cycles do
@@ -517,7 +518,7 @@ def project : Project where
   written := [((message, .value), n "String"), ((rest 1, .value), n "int"), ((rest 13, .value), n "int"), ((rest 5, .value), n "g"),
       ((rest 9, .value), n "g")] ++
     types.zipIdx.map fun ((w, _), i) => ((decl (vars + i), .value), w)
-  -- `g` and `h` are the constant 1, and not the type parameter.
+  constants := [⟨.const (rest 1), .value (.int 1)⟩, ⟨.const (rest 13), .value (.int 1)⟩]
   infer := [(rest 2, rest 1), (rest 7, rest 1), (rest 15, rest 13)].map fun (d, e) =>
     ((d, .value), fun v => match v.item (.alias d none) with
       | .value => v.item (.type e .value)

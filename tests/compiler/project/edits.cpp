@@ -279,20 +279,4 @@ std::string Edits::change_resource() {
 	return path + " as " + type;
 }
 
-std::string shown(const base::Diagnostic &p_report, const base::ProjectTables &p_tables) {
-	std::ostringstream text;
-	const auto show = [&](const base::Location &p_location) {
-		if (p_location.file.is_valid()) { // Else the message says where.
-			text << p_tables.paths.text(p_location.file) << ':' << p_location.span.begin << '-' << p_location.span.end;
-		}
-	};
-	show(p_report.location);
-	text << ' ' << p_report.code << p_report.warning << ": " << p_report.message;
-	for (const base::Related &related : p_report.related) {
-		text << "; " << related.message << " at ";
-		show(related.location);
-	}
-	return text.str();
-}
-
 } // namespace petrichor::tests

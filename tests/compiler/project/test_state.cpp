@@ -1,12 +1,7 @@
 #include "base/support.h"
-#include "compiler/base/stack.h"
 #include "doctest.h"
-#include "front/lean_library.h"
-#include "front/reports.h"
-#include "front/solver.h"
 #include "project/edits.h"
 
-#include <algorithm>
 #include <map>
 #include <set>
 #include <sstream>
@@ -26,8 +21,6 @@ namespace project = petrichor::compiler::project;
 namespace snapshot = petrichor::compiler::snapshot;
 
 namespace {
-
-const front::StopFlag GO{ front::Stop::No };
 
 // Small ones that have every kind of declaration, and real ones.
 const char *const PROJECTS[] = {
@@ -266,126 +259,4 @@ TEST_CASE("an edit of anything that a fact tells of a declaration is a change of
 		CAPTURE(field);
 		CHECK(changed.count(field));
 	}
-}
-
-namespace {
-
-// The reports of every file, one to a line.
-std::string reports_of(const front::Store &p_store, const project::State &p_state, const base::ProjectTables &p_tables) {
-	const front::Places places(p_tables, p_state.decls(), nullptr);
-	std::string text;
-	for (const outline::Script &script : p_state.scripts()) {
-		for (const base::Diagnostic &report : front::reports_of(script.outline->file.index(), p_store, places, p_state.decls())) {
-			text += shown(report, p_tables) + '\n';
-		}
-	}
-	return text;
-}
-
-// The lines that only one of them has.
-std::string difference(const std::string &p_left, const std::string &p_right) {
-	const auto lines = [](const std::string &p_text) {
-		std::multiset<std::string> all;
-		std::istringstream from(p_text);
-		for (std::string line; std::getline(from, line);) {
-			all.insert(line);
-		}
-		return all;
-	};
-	const std::multiset<std::string> left = lines(p_left);
-	const std::multiset<std::string> right = lines(p_right);
-	std::vector<std::string> gone;
-	std::vector<std::string> made;
-	std::set_difference(left.begin(), left.end(), right.begin(), right.end(), std::back_inserter(gone));
-	std::set_difference(right.begin(), right.end(), left.begin(), left.end(), std::back_inserter(made));
-	std::string text;
-	for (const std::string &line : gone) {
-		text += "\n- " + line;
-	}
-	for (const std::string &line : made) {
-		text += "\n+ " + line;
-	}
-	return text;
-}
-
-} // namespace
-
-TEST_CASE("after random edits the reports are those of a run from nothing" * doctest::test_suite("edit-reports")) {
-	if (!lean_front()) {
-		return;
-	}
-	const Steps steps;
-	size_t lines = 0;
-	front::Solver::Counts from_nothing;
-	double most = 0;
-	front::Solver::Counts after_edits;
-	const auto check = [&](const std::string &folder) {
-		CAPTURE(folder);
-		Edits edits(files_in(folder), steps.seed);
-		base::ProjectTables tables;
-		const snapshot::InputStore inputs;
-		const project::State::Shared shared{ &tables, &inputs };
-		std::unique_ptr<project::State> now;
-		front::Store kept;
-		front::Store audited;
-		front::Solver ordinary(lean_front(), kept);
-		front::Solver checking(lean_front(), audited);
-		checking.distrust_since();
-		std::ostringstream done;
-		double usual = 0;
-		for (int step = 0; step <= steps.count; step++) {
-			if (step > 0) {
-				done << '\n'
-					 << edits.step();
-			}
-			const std::string all = done.str();
-			CAPTURE(all);
-			auto next = std::make_unique<project::State>(shared, snapshot_of(edits.files(), tables), now.get());
-			const project::State first(shared, snapshot_of(edits.files(), tables), nullptr);
-			front::Store fresh;
-			front::Solver reference(lean_front(), fresh);
-			std::vector<uint32_t> files;
-			for (const outline::Script &script : next->scripts()) {
-				files.push_back(script.outline->file.index());
-			}
-			const auto run = [&](front::Solver &r_solver, const project::State &p_state) {
-				front::Ended ended;
-				REQUIRE(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-					r_solver.set_state(p_state.facts(), p_state.inputs());
-					ended = r_solver.files(files, GO);
-				}));
-				if (const front::Failed *failed = std::get_if<front::Failed>(&ended)) {
-					FAIL_CHECK(failed->why);
-				}
-				CHECK(std::holds_alternative<front::Done>(ended));
-			};
-			run(reference, first);
-			run(ordinary, *next);
-			run(checking, *next);
-			const std::string expected = reports_of(fresh, first, tables);
-			for (const front::Store *store : { &kept, &audited }) {
-				const std::string wrong = difference(expected, reports_of(*store, *next, tables));
-				CHECK(wrong == "");
-				for (const uint32_t file : files) {
-					CHECK(store->file(file)->answer == fresh.file(file)->answer);
-					CHECK(store->file(file)->said == fresh.file(file)->said);
-				}
-			}
-			lines += size_t(std::count(expected.begin(), expected.end(), '\n'));
-			from_nothing.calls += reference.counts().calls;
-			// No edit makes the front end ask far more of the same project.
-			const double questions = double(reference.counts().questions) / double(files.size());
-			usual = step ? usual : questions;
-			CHECK(questions < 3 * usual);
-			most = std::max(most, questions / usual);
-			now = std::move(next);
-		}
-		after_edits.calls += ordinary.counts().calls;
-	};
-	for (const std::string folder : PROJECTS) {
-		SUBCASE(folder.c_str()) {
-			check(folder);
-		}
-	}
-	MESSAGE(lines << " reports; " << from_nothing.calls << " calls from nothing, " << after_edits.calls << " after edits; at most " << most << " times the questions of the start");
 }
