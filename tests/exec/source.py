@@ -85,6 +85,9 @@ def export(godot, template=None):
         shutil.copytree(os.path.join(game, "bin"), away)
         program = os.path.join(away, "game.exe" if sys.platform == "win32" else "game")
         shutil.copy(godot.replace("_console.exe", ".exe"), program)
+        if sys.platform == "darwin":
+            # The signature holds only within Godot.app, and the system kills a program without one.
+            subprocess.run(["codesign", "--force", "--sign", "-", program], check=True)
     pck = os.path.join(away, "game.pck")
     for name in ("count.pet", "divide.pet"):
         shutil.copy(os.path.join(PET, name), game)
