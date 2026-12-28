@@ -218,11 +218,8 @@ private:
 	// Recovery.
 	void error(base::Span p_span, std::string p_message, const char *p_code = code::EXPECTED, TokenIndex p_related = NO_TOKEN);
 	bool in_brackets(TokenIndex p_open) const { return p_open != NO_TOKEN && lines_.brackets() == p_open; }
-	// Whether nothing is reported at the token, as an error before it was. The lexer reports a
-	// "\" that joins no line, after which the end of its line is missing nothing else.
-	bool told(TokenIndex p_token) const {
-		return line_failed_ || p_token < told_until_ || (p_token > 0 && is_layout(tokens().kind(p_token)) && tokens().kind(p_token - 1) == TokenKind::LineContinuation);
-	}
+	// Whether nothing is reported at the token, as an error before it was.
+	bool told(TokenIndex p_token) const { return line_failed_ || p_token < told_until_; }
 	const char *closing_of(TokenIndex p_open) const; // as messages name it
 	void skip_rest();
 	void take_rest();

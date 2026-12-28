@@ -122,7 +122,7 @@ bool spells(TokenKind p_kind, const std::string &p_text) {
 		case TokenKind::LineContinuation:
 			return p_text == "\\";
 		case TokenKind::Invalid:
-			return p_text.size() == 1;
+			return p_text.size() == std::max<size_t>(base::utf8_character(p_text), 1);
 		default:
 			return p_text == syntax::token_spelling(p_kind);
 	}
@@ -424,17 +424,30 @@ TEST_CASE("a closing bracket pairs with the last one open of its shape, or else 
 	}
 }
 
-// The script editor puts U+FFFF at the caret of a completion request
-// (scene/gui/code_edit.cpp:2764-2772; 6b1d992), inside the name being typed.
-TEST_CASE("the completion caret U+FFFF is part of the name it is in") {
-	const std::string caret = "\xEF\xBF\xBF";
-	const syntax::LexResult lexed = lex_text("x = self.na" + caret + "me + " + caret + "\n");
-	const syntax::TokenArray &tokens = lexed.tokens;
-	const std::vector<TokenIndex> at = syntax_tokens(tokens);
+// Spec 01 §1.3.1, §1.3.2.
+TEST_CASE("names have letters of any script, and other characters are errors") {
+	const auto errors = [](const std::string &p_source) {
+		std::vector<std::string> result;
+		for (const base::Diagnostic &error : lex_text(p_source).diagnostics) {
+			result.push_back(std::to_string(error.location.span.begin) + "-" + std::to_string(error.location.span.end) + " " + error.code + ": " + error.message);
+		}
+		return result;
+	};
+	using Errors = std::vector<std::string>;
+	const syntax::LexResult lexed = lex_text("größe 名前 a٣");
 	CHECK(lexed.diagnostics.empty());
-	REQUIRE(at.size() == 9);
-	CHECK(tokens.kind(at[4]) == TokenKind::Identifier);
-	CHECK(tokens.text(at[4]) == "na" + caret + "me");
-	CHECK(tokens.kind(at[6]) == TokenKind::Identifier);
-	CHECK(tokens.text(at[6]) == caret);
+	CHECK(syntax_tokens(lexed.tokens).size() == 5);
+	CHECK(errors("a→b") == Errors{ "1-4 character: Unexpected character \"→\" (U+2192)." });
+	CHECK(errors("a\xC2\xA0= 1") == Errors{ "1-3 character: Unexpected character \"\xC2\xA0\" (U+00A0)." });
+	// A digit of another script goes on with a name and begins none.
+	CHECK(errors("٣a") == Errors{ "0-2 character: Unexpected character \"٣\" (U+0663)." });
+	CHECK(errors("1é") == Errors{ "0-3 number: \"1é\" is not a number." });
+	CHECK(errors("\"a\u202Eb\"") == Errors{ "2-5 character: This character turns the direction of the text around it. Write \"\\u202E\" instead." });
+	CHECK(errors("r'\xE2\x81\xA6'") == Errors{ "2-5 character: This character turns the direction of the text around it. Write \"\\u2066\" in a string without \"r\" instead." });
+	CHECK(errors("\"\\U000000\"") == Errors{ "1-9 escape: A string of Godot cannot hold the character 0." });
+	CHECK(errors("\"\\é\"") == Errors{ "1-4 escape: There is no escape \"\\é\". For a backslash write \"\\\\\"." });
+	for (const char *source : { "a→b", "٣a", "\xC2\xA0", "a\xFFz" }) {
+		INFO(source);
+		check_tokens(source);
+	}
 }

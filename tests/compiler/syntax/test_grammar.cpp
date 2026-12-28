@@ -65,8 +65,9 @@ TEST_CASE("lines continue over blank and comment lines, which have no indentatio
 			{ "func f():\n\treturn 1 + \\\n\n  # note\n    2\n", "FuncDecl:f(Params=List Body=Block(ReturnStmt(BinaryChain(1 + 2))))" },
 			// Inside brackets it does nothing.
 			{ "var a := f(1 + \\\n\t2, \\\n\n  # note\n3 \\\n)\n", "VarDecl:a{INFERRED}(Initializer=PostfixChain(f CallLink(BinaryChain(1 + 2) 3)))" },
-			{ "var a := 1 \\\n\n# note\n", "1:12: expected: \"\\\" joins the next line to this one, and there is none.\n" },
-			{ "var a := 1 + \\\n", "1:14: expected: \"\\\" joins the next line to this one, and there is none.\n" },
+			// Nor where no line follows.
+			{ "var a := 1 \\\n\n# note\n", "VarDecl:a{INFERRED}(Initializer=1)" },
+			{ "var a := 1 + \\\n", "2:1: expected: Expected an expression, found the end of the line.\n" },
 			{ "func f():\n\tpass\nfunc g():\n  pass\n", "4:1: indent: This file is indented with tabs, and this line has spaces.\n" },
 			// Of every line that is a block's, the branches of its statements too.
 			{ "func f():\n\tif a:\n\t\tpass\n else:\n\t\tpass\n", "4:1: indent: This file is indented with tabs, and this line has spaces.\n" },
@@ -234,16 +235,15 @@ TEST_CASE("the words of the grammar that are names elsewhere") {
 	});
 }
 
-TEST_CASE("an underscore in a number stands between two of its digits") {
+// 01 §1.3.2.
+TEST_CASE("an underscore in a number stands behind one of its digits") {
+	const std::string behind = " number: In a number, one \"_\" can stand behind each digit.\n";
 	check_values({
-			{ "1_000 + 0x_F", "2:11: number: In a number, \"_\" can only stand between two digits.\n" },
-			{ "1__0", "2:2: number: In a number, \"_\" can only stand between two digits.\n" },
-			{ "1_", "2:2: number: In a number, \"_\" can only stand between two digits.\n" },
-			{ "0b1_", "2:4: number: In a number, \"_\" can only stand between two digits.\n" },
-			{ "1_.5", "2:2: number: In a number, \"_\" can only stand between two digits.\n" },
-			{ "1._5", "2:3: number: In a number, \"_\" can only stand between two digits.\n" },
-			{ "1_e5", "2:2: number: In a number, \"_\" can only stand between two digits.\n" },
-			{ "[1_0, 0xF_f, 0b1_0, 1_0.2_5e1_0]", "ArrayLiteral(10 255 2 102500000000.000000)" },
+			{ "0x_F", "2:3:" + behind },
+			{ "1__0", "2:3:" + behind },
+			{ "1._5", "2:3:" + behind },
+			{ "1e_5", "2:1: number: \"1e_5\" is not a number.\n" },
+			{ "[1_000, 1_, 0xF_f_, 0b1_0, 1_.5_e1_, 1_e5]", "ArrayLiteral(1000 1 255 2 15.000000 100000.000000)" },
 	});
 }
 
@@ -620,7 +620,7 @@ TEST_CASE("get and set as types, and what ends the line of an accessor or a comm
 TEST_CASE("the bytes a file may have, numbers before a dot, and surrogates") {
 	check_members({
 			{ "\xEF\xBB\xBFvar x=1\n", "VarDecl:x(Initializer=1)" },
-			{ "var x=1 \xEF\xBB\xBF\n", "1:9: expected: Expected the end of the line, found \"﻿\".\n" },
+			{ "var x=1 \xEF\xBB\xBF\n", "1:9: character: Unexpected character \"﻿\" (U+FEFF).\n" },
 			{ "var\rx=1\n", "1:4: character: This line ends with a carriage return alone. Save the file with LF or CR LF at the ends of lines.\n" },
 			{ "var x=\\\n\r#c\n1\n", "2:1: character: This line ends with a carriage return alone. Save the file with LF or CR LF at the ends of lines.\n" },
 			{ "var x=1 # a\rb\r\n", "VarDecl:x(Initializer=1)" },
@@ -633,6 +633,9 @@ TEST_CASE("the bytes a file may have, numbers before a dot, and surrogates") {
 			{ "0xFF.y", "2:5: number: Cannot use a decimal point in a hexadecimal number.\n" },
 			{ "9223372036854775807 - -9223372036854775808", "BinaryChain(9223372036854775807 - Unary:-(2^63))" },
 			{ "9223372036854775808", "2:1: number: The largest \"int\" is 9223372036854775807.\n" },
+			{ "-0x8000000000000000", "Unary:-(2^63)" },
+			{ "0x8000000000000000", "2:1: number: The largest \"int\" is 9223372036854775807.\n" },
+			{ "0xFFFFFFFFFFFFFFFF", "2:1: number: The largest \"int\" is 9223372036854775807.\n" },
 			{ "1 - 9223372036854775808", "2:5: number: The largest \"int\" is 9223372036854775807.\n" },
 			{ "-(9223372036854775808)", "2:3: number: The largest \"int\" is 9223372036854775807.\n" },
 			{ "-9223372036854775808 ** 2", "2:2: number: The largest \"int\" is 9223372036854775807.\n" },
