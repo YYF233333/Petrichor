@@ -149,6 +149,14 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   ```
   `search` in `lean/Front/Check/Operator.lean` builds it once. What stands in it has to be worked out once, but each of its types has to be built where it stands, with its keys frozen and the items that it drops released there (§4.1.1 point 1, §4.3.1, §4.4.4 point 2). Saving the parts and building them all behind the last item changed what programs print. `tests/cases/ch3/beside-some-several.pet` waits for it. Corpus v3 has three lines with a literal in front of `in [`, all with one type.
 - A lambda is `[unsupported]` if the type of its parameter hangs on what it gives itself and on literals (spec §3.5.4 point 3), as in `var ys: Array[int] = xs.reduce(func(acc, x): return acc + [x], [])`, and in `transform([[1]], func(x): return [])` for `func transform[T](xs: Array[T], g: func(T) -> T) -> T`. `circular` in `lean/Front/Check/Infer.lean` finds these.
+- Of two lambdas that wait for one type parameter, the default of one does not tell the other (spec §3.5.4). `y: int = 2` helps. The spec does not say in which order the two are settled:
+  ```gdscript
+  func both[T](f: func(T) -> int, g: func(T) -> int) -> void:
+  	pass
+
+  func f() -> void:
+  	both(func(x): return x + 1, func(y = 2): return y)  # needs_type at `x`
+  ```
 - An optional script class is `[unsupported]` where an optional engine class above it is wanted (spec §2.6.2 point 3). Without the `?`, or between two script classes, it compiles. Core-E refuses the `view` (`upcast.e` among the pending cases in `lean/MainE.lean`).
   ```gdscript
   class Item extends RefCounted:
