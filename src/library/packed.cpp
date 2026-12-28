@@ -25,31 +25,35 @@ namespace {
 
 // Calls `p_do` with the array as godot-cpp has its type.
 template <class F>
+auto visit(Variant::Type p_type, void *p_at, F p_do) {
+	switch (p_type) {
+		case Variant::PACKED_BYTE_ARRAY:
+			return p_do(*static_cast<PackedByteArray *>(p_at));
+		case Variant::PACKED_INT32_ARRAY:
+			return p_do(*static_cast<PackedInt32Array *>(p_at));
+		case Variant::PACKED_INT64_ARRAY:
+			return p_do(*static_cast<PackedInt64Array *>(p_at));
+		case Variant::PACKED_FLOAT32_ARRAY:
+			return p_do(*static_cast<PackedFloat32Array *>(p_at));
+		case Variant::PACKED_FLOAT64_ARRAY:
+			return p_do(*static_cast<PackedFloat64Array *>(p_at));
+		case Variant::PACKED_STRING_ARRAY:
+			return p_do(*static_cast<PackedStringArray *>(p_at));
+		case Variant::PACKED_VECTOR2_ARRAY:
+			return p_do(*static_cast<PackedVector2Array *>(p_at));
+		case Variant::PACKED_VECTOR3_ARRAY:
+			return p_do(*static_cast<PackedVector3Array *>(p_at));
+		case Variant::PACKED_COLOR_ARRAY:
+			return p_do(*static_cast<PackedColorArray *>(p_at));
+		default:
+			return p_do(*static_cast<PackedVector4Array *>(p_at));
+	}
+}
+
+template <class F>
 auto visit(Packed p_array, F p_do) {
 	const Variant::Type type = Variant::Type(p_array.type.engine);
-	void *at = const_cast<void *>(packed_at(type, p_array.at));
-	switch (type) {
-		case Variant::PACKED_BYTE_ARRAY:
-			return p_do(*static_cast<PackedByteArray *>(at));
-		case Variant::PACKED_INT32_ARRAY:
-			return p_do(*static_cast<PackedInt32Array *>(at));
-		case Variant::PACKED_INT64_ARRAY:
-			return p_do(*static_cast<PackedInt64Array *>(at));
-		case Variant::PACKED_FLOAT32_ARRAY:
-			return p_do(*static_cast<PackedFloat32Array *>(at));
-		case Variant::PACKED_FLOAT64_ARRAY:
-			return p_do(*static_cast<PackedFloat64Array *>(at));
-		case Variant::PACKED_STRING_ARRAY:
-			return p_do(*static_cast<PackedStringArray *>(at));
-		case Variant::PACKED_VECTOR2_ARRAY:
-			return p_do(*static_cast<PackedVector2Array *>(at));
-		case Variant::PACKED_VECTOR3_ARRAY:
-			return p_do(*static_cast<PackedVector3Array *>(at));
-		case Variant::PACKED_COLOR_ARRAY:
-			return p_do(*static_cast<PackedColorArray *>(at));
-		default:
-			return p_do(*static_cast<PackedVector4Array *>(at));
-	}
+	return visit(type, const_cast<void *>(packed_at(type, p_array.at)), p_do);
 }
 
 // An item in its slots, lent.
@@ -81,6 +85,20 @@ template <class A>
 using ItemOf = std::decay_t<decltype(std::declval<const A &>()[0])>;
 
 } // namespace
+
+bool packed_less(Variant::Type p_type, const void *p_left, const void *p_right) {
+	return visit(p_type, const_cast<void *>(p_left), [&](const auto &a) {
+		const auto &b = *static_cast<const std::decay_t<decltype(a)> *>(p_right);
+		const int64_t n = a.size(), m = b.size();
+		const auto *x = a.ptr(), *y = b.ptr();
+		for (int64_t i = 0; i < n && i < m; i++) {
+			if (x[i] != y[i]) {
+				return x[i] < y[i];
+			}
+		}
+		return n < m;
+	});
+}
 
 int64_t rows::packed_size(const Type &, Packed a0) {
 	return visit(a0, [](const auto &p_array) { return int64_t(p_array.size()); });

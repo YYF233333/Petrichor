@@ -60,6 +60,8 @@ const void *inside(const godot::Variant &p_value);
 // ptrcall takes it, and a Variant that shares it.
 const void *packed_at(godot::Variant::Type p_type, const Slot *p_slot);
 godot::Variant packed_view(godot::Variant::Type p_type, const Slot *p_slot);
+// Two packed arrays as ptrcall takes them, in the language's order (§4.4.2).
+bool packed_less(godot::Variant::Type p_type, const void *p_left, const void *p_right);
 // A Variant's hold on a packed array goes to the slot.
 void into_slot(godot::Variant &&p_array, Slot *r_slot);
 // A new shared array with the items of one that ptrcall gives.

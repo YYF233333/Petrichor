@@ -1,0 +1,238 @@
+# §4.4.2 and §3.5.1: packed arrays have the order of other sequences. The first item for which `==` is false decides, and
+# only without one the length.
+
+const LONG: PackedInt32Array = [1, 9]
+const SHORT: PackedInt32Array = [2]
+const LONG_FIRST := LONG < SHORT
+const AFTER_NAN := PackedFloat64Array([NAN, 1.0]) < PackedFloat64Array([NAN, 2.0])
+
+struct Row:
+	var cells: PackedInt32Array
+	var n: int
+
+enum Line { NONE, OF(cells: PackedInt32Array) }
+
+func before[T: Ord](a: T, b: T) -> bool:
+	return a < b
+
+func said(text: String, xs: PackedInt32Array) -> PackedInt32Array:
+	print(text)
+	return xs
+
+
+#> 4.4.2h 3.5.1e3: the first item that differs decides, however long the two are
+#> call item_first()
+#>   true false
+#>   true false
+#>   true false
+#>   true false
+@reflect func item_first() -> void:
+	var long: PackedInt32Array = [1, 9, 9]
+	var short: PackedInt32Array = [2]
+	print(long < short, " ", short < long)
+	print(long <= short, " ", short <= long)
+	print(short > long, " ", long > short)
+	print(short >= long, " ", long >= short)
+
+
+#> 4.4.2h 3.5.1e3: where the one is the beginning of the other, the shorter one comes first
+#> call then_length()
+#>   true false true false
+#>   true false true false
+#>   false true true false
+@reflect func then_length() -> void:
+	var none: PackedInt32Array = []
+	var one: PackedInt32Array = [1]
+	var more: PackedInt32Array = [1, 0]
+	print(one < more, " ", more < one, " ", more > one, " ", one >= more)
+	print(none < one, " ", one < none, " ", none <= one, " ", none >= one)
+	print(none < none, " ", none <= none, " ", more >= more, " ", more > more)
+
+
+# 200 is negative as a signed byte, 256 begins with a zero byte, and as floats the two large numbers are one.
+#> 4.4.2h 4.4.2a: whole numbers are compared as numbers, in each width
+#> call whole_numbers()
+#>   true false
+#>   true false
+#>   true false
+#>   true false
+@reflect func whole_numbers() -> void:
+	var low: PackedByteArray = [100, 1]
+	var high: PackedByteArray = [200]
+	print(low < high, " ", high < low)
+	var minus: PackedInt32Array = [-1, 5]
+	var zero: PackedInt32Array = [0]
+	print(minus < zero, " ", zero < minus)
+	var one: PackedInt32Array = [1, 0]
+	var second_byte: PackedInt32Array = [256]
+	print(one < second_byte, " ", second_byte < one)
+	var even: PackedInt64Array = [9007199254740992, 9]
+	var odd: PackedInt64Array = [9007199254740993, 0]
+	print(even < odd, " ", odd < even)
+
+
+# 16777217 is no number of 32 bits: it is stored as 16777216.
+#> 4.4.2h 4.4.1d: an item with 32 bits is compared as it is stored
+#> call narrow_floats()
+#>   true false
+#>   false true
+@reflect func narrow_floats() -> void:
+	var even: PackedFloat64Array = [16777216.0, 9.0]
+	var odd: PackedFloat64Array = [16777217.0]
+	print(even < odd, " ", odd < even)
+	var narrow_even: PackedFloat32Array = [16777216.0, 9.0]
+	var narrow_odd: PackedFloat32Array = [16777217.0]
+	print(narrow_even < narrow_odd, " ", narrow_odd < narrow_even)
+
+
+#> 4.4.2c 4.4.2h: the two zeros are equal, so what follows them decides
+#> call zeros()
+#>   false true
+#>   false false true true
+@reflect func zeros() -> void:
+	var minus: PackedFloat64Array = [-0.0, 2.0]
+	var plus: PackedFloat64Array = [0.0, 1.0]
+	print(minus < plus, " ", plus < minus)
+	var minus_alone: PackedFloat32Array = [-0.0]
+	var plus_alone: PackedFloat32Array = [0.0]
+	print(minus_alone < plus_alone, " ", plus_alone < minus_alone, " ", minus_alone <= plus_alone, " ", minus_alone >= plus_alone)
+
+
+#> 4.4.2d 4.4.2h: a NaN equals nothing, so it decides, and what follows it is not looked at
+#> call nan_decides()
+#>   false false false false
+#>   false false false false
+#>   false false
+#>   false false
+@reflect func nan_decides() -> void:
+	var a: PackedFloat64Array = [NAN, 1.0]
+	var b: PackedFloat64Array = [NAN, 2.0]
+	print(a < b, " ", b < a, " ", a <= b, " ", a >= b)
+	var narrow_a: PackedFloat32Array = [NAN, 1.0]
+	var narrow_b: PackedFloat32Array = [NAN, 2.0]
+	print(narrow_a < narrow_b, " ", narrow_b < narrow_a, " ", narrow_a <= narrow_b, " ", narrow_a >= narrow_b)
+	print(a <= a, " ", a >= a)
+	var alone: PackedFloat64Array = [NAN]
+	print(alone < a, " ", a < alone)
+
+
+#> 4.4.2d 4.4.2h: a NaN behind the place that decides changes nothing
+#> call nan_behind()
+#>   true false
+#>   true false
+@reflect func nan_behind() -> void:
+	var one_nan: PackedFloat64Array = [1.0, NAN]
+	var two: PackedFloat64Array = [2.0]
+	print(one_nan < two, " ", two <= one_nan)
+	var one: PackedFloat64Array = [1.0]
+	print(one < one_nan, " ", one_nan <= one)
+
+
+#> 4.4.2e 4.4.2h: texts are compared by their code points, not by their lengths
+#> call texts()
+#>   true false
+#>   true true
+#>   true
+@reflect func texts() -> void:
+	var long: PackedStringArray = ["ab", "z"]
+	var short: PackedStringArray = ["b"]
+	print(long < short, " ", short < long)
+	print(PackedStringArray(["a", "z"]) < PackedStringArray(["ab"]), " ", PackedStringArray(["B"]) < PackedStringArray(["a"]))
+	print(PackedStringArray(["\uFFFD"]) < PackedStringArray(["\U01F600"]))
+
+
+#> 4.4.2h 3.5.1e3: vectors are compared part by part, before the next item
+#> call vectors()
+#>   true false
+#>   true false
+#>   true false
+@reflect func vectors() -> void:
+	var flat: PackedVector2Array = [Vector2(1, 2), Vector2(9, 9)]
+	var flat_after: PackedVector2Array = [Vector2(1, 3)]
+	print(flat < flat_after, " ", flat_after < flat)
+	var deep: PackedVector3Array = [Vector3(1, 2, 3), Vector3(9, 9, 9)]
+	var deep_after: PackedVector3Array = [Vector3(1, 2, 4)]
+	print(deep < deep_after, " ", deep_after < deep)
+	var four: PackedVector4Array = [Vector4(1, 2, 3, 4), Vector4(9, 9, 9, 9)]
+	var four_after: PackedVector4Array = [Vector4(1, 2, 3, 5)]
+	print(four < four_after, " ", four_after < four)
+
+
+#> 4.4.2d 4.4.2h: a vector with a NaN equals nothing either
+#> call vectors_with_nan()
+#>   false false
+#>   false false
+@reflect func vectors_with_nan() -> void:
+	var a: PackedVector2Array = [Vector2(1, NAN), Vector2(0, 0)]
+	var b: PackedVector2Array = [Vector2(1, NAN), Vector2(1, 0)]
+	print(a < b, " ", b < a)
+	print(a <= a, " ", a >= b)
+
+
+#> 3.5.1e1 4.4.2h: a literal on either side is made a packed array, and then the first item decides
+#> call literals()
+#>   true false
+#>   false true
+@reflect func literals() -> void:
+	var floats: PackedFloat64Array = [1.5, 9.0]
+	print(floats < [2], " ", floats >= [2])
+	print([2] < floats, " ", [1.5] <= floats)
+
+
+#> 4.4.2 4.1.1.1: each side is worked out once, from the left, also for `>` and `<=`
+#> call from_the_left()
+#>   a
+#>   b
+#>   false
+#>   c
+#>   d
+#>   true
+@reflect func from_the_left() -> void:
+	print(said("a", [1, 9]) > said("b", [2]))
+	print(said("c", [1, 9]) <= said("d", [2]))
+
+
+#> 3.5.2.2a 4.5.1e: what puts packed arrays in order goes by the same `<`
+#> call in_order()
+#>   [[1, 2, 9], [1, 3], [2]]
+#>   [1, 2, 9] [2]
+#>   2 0
+@reflect func in_order() -> void:
+	var rows: Array[PackedInt32Array] = [PackedInt32Array([2]), PackedInt32Array([1, 3]), PackedInt32Array([1, 2, 9])]
+	rows.sort()
+	print(rows)
+	print(rows.min(), " ", rows.max())
+	print(rows.bsearch(PackedInt32Array([2])), " ", rows.bsearch(PackedInt32Array([1, 2])))
+
+
+#> 4.4.2h 4.4.2f 3.5.1e3: the same within a struct, an enum, an array and an Option, and for a type parameter
+#> call within()
+#>   true false
+#>   false true
+#>   true false
+#>   true false
+#>   true true false
+#>   true false
+@reflect func within() -> void:
+	var long: PackedInt32Array = [1, 9]
+	var short: PackedInt32Array = [2]
+	print(Row(cells = long, n = 1) < Row(cells = short, n = 0), " ", Row(cells = short, n = 0) < Row(cells = long, n = 1))
+	print(Row(cells = long, n = 1) < Row(cells = long, n = 0), " ", Row(cells = long, n = 0) < Row(cells = long, n = 1))
+	print(Line.OF(cells = long) < Line.OF(cells = short), " ", Line.OF(cells = short) < Line.OF(cells = long))
+	var longs: Array[PackedInt32Array] = [long, long]
+	var shorts: Array[PackedInt32Array] = [short]
+	print(longs < shorts, " ", shorts < longs)
+	var none: PackedInt32Array? = None
+	var some_long: PackedInt32Array? = long
+	var some_short: PackedInt32Array? = short
+	print(none < some_long, " ", some_long < some_short, " ", some_short < some_long)
+	print(before(long, short), " ", before(short, long))
+
+
+#> 3.6.3.1 4.4.2h 4.4.2d: a constant is worked out by the same rule
+#> call constants()
+#>   true true
+#>   false
+@reflect func constants() -> void:
+	print(LONG_FIRST, " ", LONG < SHORT)
+	print(AFTER_NAN)

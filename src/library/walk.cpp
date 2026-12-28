@@ -519,6 +519,9 @@ bool less_engine(const Node &a, const Node &b) {
 		case Variant::FLOAT:
 			return float_of(a.slot()) < float_of(b.slot());
 		default:
+			if (is_packed(a.held)) {
+				return packed_less(a.held, a.at, b.at);
+			}
 			return native(a.held).less && by_engine(native(a.held).less, a, b);
 	}
 }
