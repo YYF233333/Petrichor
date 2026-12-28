@@ -230,4 +230,11 @@ def exitsMatches : List MatchBranch → List Exit
 
 end
 
+/-- What a lambda without a written result takes its result from: its defaults, then its body (§3.2.2). -/
+def lambdaExits (ps : Params) (b : Block) : List Exit :=
+  let defaults := match ps with
+    | .present _ ps => ps.flatMap fun | .mk _ _ _ _ _ _ d => d.elim [] Expr.exits
+    | .missing _ => []
+  defaults ++ exitsBlock b
+
 end Syntax

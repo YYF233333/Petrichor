@@ -180,7 +180,7 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
                   else match ← Infer.known c.where_ w with
                     | some u => return some u
                     | none => unsaid
-    let returns := defaults.flatMap (·.elim [] Syntax.Expr.exits) ++ Syntax.exitsBlock b
+    let returns := Syntax.lambdaExits ps b
     -- None if the `return`s decide.
     let said : Judge St (Option View) := match ret with
       | some t => some <$> c.written t true

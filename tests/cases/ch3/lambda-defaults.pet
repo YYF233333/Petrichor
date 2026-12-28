@@ -363,3 +363,22 @@ const NONE: int? = None
 	var next := func(a: Item = Item.new("b"), n: int = NONE?, m: int = 3): return n + m
 	print(next.call())
 	print(next.call(Item.new("c"), 4))
+
+
+#> 3.2.2e 3.5.4.2: what a default leaves with is a source also where a call works out its types from the lambda
+#> call f()
+#>   [Some(1), None]
+#>   Some(1) None
+func made[T](g: func() -> T) -> T:
+	return g.call()
+
+func tries(o: int?) -> int?:
+	var x := made(func(x: int = o?): return x)
+	return x
+
+@reflect func f() -> void:
+	var xs: Array[int?] = [1, None]
+	var ys := xs.map(func(x: int?, y: int = x?): return y)
+	var zs: Array[int?] = ys
+	print(zs)
+	print(tries(1), " ", tries(None))
