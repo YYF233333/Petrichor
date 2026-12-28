@@ -113,6 +113,9 @@ Writing entries:
 
 ### Fixed
 
+- Language builds arrays and dictionaries that are written out with thousands of items without running out of memory ([66b2903e](https://github.com/YYF233333/Petrichor/commit/66b2903e)).
+- Language no longer lets a value of one class of another language pass as another when the two extend each other ([3b49d612](https://github.com/YYF233333/Petrichor/commit/3b49d612)).
+- CLI and Editor list the scripts of other languages whose members a scene names, as these are not checked yet ([5b90f344](https://github.com/YYF233333/Petrichor/commit/5b90f344)).
 - Runtime loads the resources used by a struct's static method when another file takes the method as a function value ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
 - Runtime keeps preloaded resources available to cleanup code while breaking reference cycles at shutdown and reports `ObjectFreed` or `HoldRefused` if a late `preload()` cannot return its resource ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
 - Runtime releases owned arguments when a method call loses its script binding and reports `BindingTerminated` to the caller ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
