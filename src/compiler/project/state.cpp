@@ -69,7 +69,6 @@ front::ProjectFacts::Parts State::parts(const Shared &p_shared, const std::share
 
 State::State(const Shared &p_shared, std::shared_ptr<const snapshot::Snapshot> p_snapshot, const State *p_before) :
 		snapshot_(std::move(p_snapshot)),
-		facts_(parts(p_shared, snapshot_, p_before, p_before ? p_before->revision() + 1 : 1), p_before ? p_before->revision() + 1 : 1),
-		inputs_(*facts_.parts().decls) {}
+		facts_(parts(p_shared, snapshot_, p_before, p_before ? p_before->revision() + 1 : 1), p_before ? p_before->revision() + 1 : 1) {}
 
 } // namespace petrichor::compiler::project

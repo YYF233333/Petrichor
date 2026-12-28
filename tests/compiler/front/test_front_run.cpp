@@ -253,3 +253,22 @@ TEST_CASE("a type in a header is checked where nothing names the declaration") {
 		CHECK(all->reports == "a.pet:3: not_below at `int`: \"int\" does not extend \"Node\".\n");
 	}
 }
+
+TEST_CASE("each class in an inheritance cycle points to its next base") {
+	if (!lean_front()) {
+		return;
+	}
+	const auto all = checked({ { "a.pet", "class_name A extends B\n" }, { "b.pet", "class_name B extends C\n" }, { "c.pet", "class_name C extends B\n" } });
+	if (!all) {
+		return;
+	}
+	const std::string &reports = all->reports;
+	CAPTURE(reports);
+	const auto points_to = [&](std::string_view report, std::string_view target) {
+		const size_t at = reports.find(report);
+		return at != std::string::npos && reports.find(target, at) < reports.find('\n', at);
+	};
+	CHECK(points_to("b.pet:1: cycle at `B`", "res://c.pet:1:12"));
+	CHECK(points_to("c.pet:1: cycle at `C`", "res://b.pet:1:12"));
+	CHECK(reports.find("a.pet:1: cycle") == std::string::npos);
+}
