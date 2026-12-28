@@ -30,6 +30,8 @@ def fromKind {s t : Ty} (how : Form [s] t) (other : Form [.variant] t) : Form [.
 private def receiveInt (fault : String) : Form [.variant] int :=
   fromKind (receivedInt fault) (Builtin.promised fault (of1 (Library.variant_as int) (.arg 0)))
 
+def receivesItem (t : Ty) : Bool := t matches .packedScene _ | .array _ | .dict ..
+
 def receive (fault : String) : (t : Ty) → Judge St (Form [.variant] t)
   | .builtin .int => pure (receiveInt fault)
   | .enum_ (.engine ..) [] => pure (.openEnum (receiveInt fault))
@@ -38,7 +40,7 @@ def receive (fault : String) : (t : Ty) → Judge St (Form [.variant] t)
     let value := of1 (Library.variant_of int) (receiveInt fault)
     pure (Builtin.promised fault (of1 (Library.variant_as t) value))
   | t => do
-    if t matches .packedScene _ | .array _ | .dict .. then
+    if receivesItem t then
       return Builtin.promised fault (of1 (Library.variant_item t) (.arg 0))
     let mut result : Form [.variant] t := Builtin.promised fault (of1 (Library.variant_as t) (.arg 0))
     for (_, b) in Front.builtinNames do

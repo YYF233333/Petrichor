@@ -36,7 +36,7 @@ bool tag_proves(const Type &p_item) {
 
 bool copy_out(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse p_use = ItemUse::PROBE) {
 	Slot slots[MAX_NATIVE_WIDTH];
-	if ((p_use == ItemUse::PROBE && is_gone(p_value)) || !lend_item(p_type, p_value, slots, p_use)) {
+	if (is_gone(p_value) || !lend_item(p_type, p_value, slots, p_use)) {
 		return false;
 	}
 	if (p_use == ItemUse::PROBE && is_typed_scene(p_type) && !has_root(slots[0], *p_type.args[0])) {
