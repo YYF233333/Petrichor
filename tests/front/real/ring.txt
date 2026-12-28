@@ -1,5 +1,2 @@
 53 scripts
-UI/office_button.tscn:168: no_member at `_on_texture_button_focus_entered`: "res://UI/office_button.gd" has no "_on_texture_button_focus_entered".
-UI/office_button.tscn:169: no_member at `_on_texture_button_focus_exited`: "res://UI/office_button.gd" has no "_on_texture_button_focus_exited".
-UI/office_button.tscn:173: no_member at `_on_animation_player_animation_changed`: "res://UI/office_button.gd" has no "_on_animation_player_animation_changed".
-UI/office_button.tscn:174: no_member at `_on_animation_player_current_animation_changed`: "res://UI/office_button.gd" has no "_on_animation_player_current_animation_changed".
+breakout/scenes/enemies/base/enemy.tscn:82:13: "health_component" has no value yet. Set it before you use this scene. Declared here (res://breakout/scenes/components/interval_hurt_component.pet:5:13). (orphan_fields)
