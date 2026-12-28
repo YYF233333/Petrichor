@@ -304,7 +304,11 @@ def asValue (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (next : List 
 /-- What `t` is where a value is wanted and it is none. -/
 def noValue (c : Cx) (n : UInt32) (t : Thing) : Judge St Empty := do
   match t with
-  | .decl .. => .refuse .noValue (c.at_ n)
+  | .decl d _ =>
+    if (← decl? d).any (·.kind == .case) then
+      let fields ← (← .fact (.members d)).filterMapM fun f => return (← decl? f).bind (·.name)
+      .refuse (.missingFields fields) (c.at_ n)
+    .refuse .noValue (c.at_ n)
   | .type (.decl d []) => match ← decl? d with
     -- A class in a file is a script too (§2.3 point 5).
     | some { kind := .cls, .. } => Check.unwritten "classes" (c.at_ n)

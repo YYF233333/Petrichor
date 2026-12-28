@@ -146,7 +146,7 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) («
   let known (e : Builtin.Entry) : List Ty :=
     let ts := (on.bind e.known).getD []
     ts ++ (List.range (e.vars - ts.length)).map fun i => Infer.opened n (ts.length + i)
-  if fits.any (·.extra == some .self) && c.lexicalObject.isNone then .refuse .noSelf (c.at_ n)
+  if fits.any (·.extra == some .self) && c.lexicalObject.isNone then .refuse .noSelf ⟨c.site.piece, spot⟩
   match fits, es with
   | [], [] => missing c n "engine"
   | [e], _ =>
@@ -210,9 +210,9 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
   let argOr : CoreK.Spot := (args.head?.map (.node ·.node)).getD (.node n)
   let explicit (t : Ty) : Judge St Callee := do
     if let .enum_ (.script d) _ := t then
-      if !(← widen.plain (.script d)) then .refuse (.notCallable t) (c.at_ n)
+      if !(← widen.plain (.script d)) then .refuse (.notCallable t) (c.at_ base)
     match Builtin.explicit t with
-    | [] => .refuse (.notCallable t) (c.at_ n)
+    | [] => .refuse (.notCallable t) (c.at_ base)
     | es => ofEntries c n argOr es none given
   match t with
   | .decl d args =>
@@ -241,7 +241,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
       let k ← ofFields d all none (.struct_ d all)
       return if e.typeParams.isEmpty then k else { k with waits := true, infers := some { decl := d, outer, super := false } }
     | .enum_ => explicit (.enum_ (.script d) args)
-    | _ => .refuse (.notCallable (.cls (.script d) args)) (c.at_ n)
+    | _ => .refuse (.notCallable (.cls (.script d) args)) (c.at_ base)
   | .type (.type (.struct_ d args)) => ofFields d (args.map Ty.unnamed) none (.struct_ d (args.map Ty.unnamed))
   | .type (.type t) => match t with
     | .builtin b =>
@@ -349,6 +349,7 @@ def counted (k : Callee) (args : List Given) (damaged : Bool) : Judge St Callee 
     named k (if damaged then args.filter (·.name.isSome) else args) []
     let left := k.fields.filter fun (x, optional) => !optional && !args.any (·.name.any (·.1 == x))
     if !left.isEmpty && !damaged then .refuse (.missingFields (left.map (·.1))) (c.at_ n)
+    for t in k.params do c.where_.holds n t.ty
     return k
   | target =>
     let names := args.filterMap (·.name)
@@ -389,8 +390,14 @@ def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool
 becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
   let goal : Judge St (Option View) := do
+    let k ← look (.callee n)
+    let some t := k.param i (g.name.map (·.1)) | return none
+    if t = .void then return none
+    if Infer.settled t.ty then return some t
     -- As with the `int` of `func(int) -> U`.
-    return ((← look (.callee n)).param i (g.name.map (·.1))).filter fun t => t ≠ .void && (g.partly || Infer.settled t.ty)
+    if !g.partly then return none
+    let some goal ← look (.goal n) | return some t
+    return some (t.subst (Infer.placed n k.result.ty goal.ty))
   (Step.want g.node goal).seq <| m.seq <|
     (Step.report do ByName.argument c n i g.toArg (← look (.callee n)).meant).seq <|
     .record g.node do

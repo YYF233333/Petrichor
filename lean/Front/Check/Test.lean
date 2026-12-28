@@ -101,12 +101,13 @@ def probe (c : Cx) (at_ : UInt32) (u t : Ty) : Judge St (Option Probe) := do
     return some .possible
 
 /-- What a type after `is` and `as` cannot be (§3.1.3). -/
-def target (c : Cx) (at_ : UInt32) (t : Ty) : Judge St Unit :=
-  let bad : Judge St Unit := .refuse (.badTarget t) (c.at_ at_)
-  match t with
-  | .void | .option _ => bad
-  | .param _ => if Meet.object c.Δ t then pure () else bad
-  | _ => pure ()
+def target (c : Cx) (at_ : UInt32) (t : Ty) : Judge St Bool := do
+  let fits := match t with
+    | .void | .option _ => false
+    | .param _ => Meet.object c.Δ t
+    | _ => true
+  if !fits then .report ⟨.badTarget t, .code (c.at_ at_), []⟩
+  return fits
 
 /-! ## The steps -/
 
@@ -169,7 +170,9 @@ def asks (e : Syntax.Expr) (yes no : Way) (j : Judge St Asked) : Step where
     let e := e.id
     let p := (s.slot e).path
     let (x, ds) := j.run v s
-    (s.forks yes no (x.map (·.canYes)) (x.map (·.canNo)) (·.learnOf q p (x.bind Asked.what)) id).say ds
+    -- With an error in it, the test can go either way, and behind both nothing is in doubt.
+    let can (f : Asked → Bool) : Known Bool := .ok (match x with | .ok a => f a | .error _ => true)
+    (s.forks yes no (can (·.canYes)) (can (·.canNo)) (·.learnOf q p (x.bind Asked.what)) id).say ds
 
 /-- The condition has a single path to `w`. -/
 def _root_.Check.Step.resume (w : Way) : Step where
@@ -198,8 +201,7 @@ def news (e : UInt32) (layers : Nat) (t : View) : Judge St (Option Shown) := do
 /-- How the value of `e` is tested for being a `t`, which is written at `at_`. -/
 def tested (c : Cx) (e at_ : UInt32) (t : View) : Judge St (Option Probe) := do
   let (_, u) := (← look (.type e)).under
-  target c at_ t.ty
-  probe c at_ u.ty t.ty
+  if ← target c at_ t.ty then probe c at_ u.ty t.ty else return none
 
 /-- The type `t` that is written at `at_` behind `is` or `as`, and how the value of `e` is tested for it. Both stay at its
 node: whoever goes through the tree again cannot ask what a name in it means here. -/

@@ -129,7 +129,7 @@ def leaks_2_4_3 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
   if !isShown then return
   let mine ← privates d
   let named ← isAlias d e
-  let trees := (if e.kind == .func then writtenBounds d e s else []) ++
+  let trees := writtenBounds d e s ++
     (if ifaceIs then writtenIfaces d e s else []) ++
     writtenParts d e s Front.Word.preload named
   .each <|

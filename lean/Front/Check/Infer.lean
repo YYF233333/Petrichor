@@ -103,6 +103,13 @@ def outward (p t : Ty) : List Tell :=
     | .func _ ps _ _ r, .func _ qs _ _ t => sameAll n ps qs ++ outward r t
     | p, t => same n p t ++ upTo p t
 
+/-- What the open types have to be, whatever goes in, for a `p` to go to a `t`: in an `Array[U]` for an `Array[float]`, `U` is
+`float` (§3.5.4 point 1). -/
+def placed (p t : Ty) : Subst SigNames :=
+  (outward n p t).filterMap fun
+    | .same i t => if settled t then some (⟨⟨0xFFFFFFFE, n⟩, i⟩, t.unnamed) else none
+    | _ => none
+
 /-- A value of the type `t` at the node `m` goes to a `p`. A layer of `Option` that only `p` has
 comes with the conversion. What a function takes is only bounded by it, from the other side. -/
 def inward (m : UInt32) (p t : Ty) : List Tell :=

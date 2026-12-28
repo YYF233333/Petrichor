@@ -30,6 +30,8 @@ inductive How : Ty → Ty → Type where
   | up {s t : Ty} (h : Above s t) : How s t
   /-- By a row of the library. -/
   | row {s t : Ty} (r : Row [s] t) : How s t
+  /-- By several rows. -/
+  | rows {s t : Ty} (f : Form [s] t) : How s t
   | seq {s u t : Ty} (h : How s u) (k : How u t) : How s t
   /-- A new layer of `Option` goes around. -/
   | wrap {s t : Ty} (h : How s t) : How s (.option t)

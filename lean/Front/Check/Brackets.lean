@@ -30,6 +30,9 @@ def applied (c : Cx) (n : UInt32) (b : UInt32) (args : List Written) : Judge St 
   | .value => return .value
   | .type x =>
     if (← Read.casesOf x).isSome then return .value
+    -- `Shape["LINE"]`: there is no dictionary of an enum with fields (§2.1.4.2).
+    if let (.decl d _, [.value _]) := (x, args) then
+      if (← decl? d).any (·.kind == .enum_) then nomatch ← Read.noValue c b (.type x)
     onType c n x args
   | t@(.decl d outer) =>
     let some e ← decl? d | .stop (.syntax n)

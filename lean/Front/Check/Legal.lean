@@ -90,8 +90,10 @@ def upper_2_7_2_1 (Δ : Env) (at_ : Place) (t u : Ty) : J σ Unit := do
 /-- Against a capability. A generic body can make the default value of an `X: Default`, so there
 a value has to be one that can be built (§3.6.2). -/
 def cap_2_7_2_1 (Δ : Env) (at_ : Place) (t : Ty) (c : Cap) : J σ Unit := do
-  .demand (Front.mayHave Δ c.facet t) (.lacks t c.ability) at_
-  if c == .default then .demand (Front.mayBuild Δ (builds Δ) t) (.lacks t .finite) at_
+  .refuted (fun v =>
+    if !Front.mayHave Δ c.facet t v then some (.lacks t c.ability, [])
+    else if c == .default && !Front.mayBuild Δ (builds Δ) t v then some (.lacks t .finite, [])
+    else none) at_
 
 /-- Where a type is written: in which tree, and how its names are looked up. `why` is as for
 `looked`. -/

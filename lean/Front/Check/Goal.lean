@@ -39,6 +39,10 @@ structure Where where
 
 def Where.at_ (w : Where) (n : UInt32) : Place := ⟨w.piece, .node n⟩
 
+/-- A new value has a `t` in it, so there has to be one. Whoever has a value of a type parameter has been given it (§3.6.2). -/
+def Where.holds (w : Where) (n : UInt32) (t : Ty) : Judge St Unit :=
+  .demand (Front.mayBuild w.Δ (fun _ => true) t) (.lacks t .finite) (w.at_ n)
+
 /-- The source has a form that the type layer decides on. -/
 def shapedSrc (H : Hier) (Δ : Env) : Src → Bool
   | .val _ t => t == .void || shapedTy H Δ t
@@ -127,11 +131,11 @@ def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
   | .cond _ a b, t => do
     let (a, b) ← .both (fit w a t) (fit w b t)
     return .cond a b
-  | .some _ s, .option t => return .some (← fit w s t)
+  | .some n s, .option t => do w.holds n t; return .some (← fit w s t)
   -- It gets its type alone, and that converts.
   | .some n s, t => return .lifted (← lone w n 1 s t)
-  | .ok _ s, .result a _ => return .ok (← fit w s a)
-  | .err _ s, .result _ e => return .err (← fit w s e)
+  | .ok n s, .result a _ => do w.holds n a; return .ok (← fit w s a)
+  | .err n s, .result _ e => do w.holds n e; return .err (← fit w s e)
   | .ok n s, .option t => return .wrap (← fit w (.ok n s) t)
   | .err n s, .option t => return .wrap (← fit w (.err n s) t)
   | .ok n s, t => .refuse (.mismatch (.result (s.types.headD .void) .void) t) (w.at_ n)

@@ -88,7 +88,9 @@ def ofSignal (ps : List Ty) (n : NameId) : List Entry :=
         | _, 2 => some (of3 (connectAsyncRow ps) (.arg 0) (.arg 1) (.arg 2))
         | _, _ => none }]
   | Front.Word.disconnect => alone .void (disconnectRow ps) (disconnectAsyncRow ps)
-  | Front.Word.is_connected => alone bool (connectedRow ps) (connectedAsyncRow ps)
+  -- Only `connect` asks what a function takes. One that takes something else is connected to none (§3.4.1).
+  | Front.Word.is_connected => alone bool (connectedRow ps) (connectedAsyncRow ps) ++
+    [onSelf S [.builtin .bareCallable] bool (of2 (⟨`Signal.is_connected⟩ : Row [.builtin .bareSignal, .builtin .bareCallable] bool) (of1 (toRaw ps) (.arg 0)) (.arg 1))]
   | Front.Word.emit => [onSelf S ps .void (emitted ps)]
   | _ => []
 

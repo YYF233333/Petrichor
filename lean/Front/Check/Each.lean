@@ -87,7 +87,7 @@ def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St ItemStep := do
   if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return .receive (← receive "CastFailed" T.ty)
   if T matches .option _ then Check.unwritten "flow" (c.at_ at_)
   let (_, u) := S.under
-  let some p ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Probe))).told (wrong S.ty T.ty)
+  let some p ← ((do if ← Test.target c at_ T.ty then Test.probe c at_ u.ty T.ty else return none : Judge St (Option Probe))).told (wrong S.ty T.ty)
     | .stop (.here (c.at_ at_))
   if S.ty = .variant && receivesItem T.ty then return .receive (← receive "CastFailed" T.ty)
   let ours := match u with
@@ -170,6 +170,18 @@ def number (c : Cx) (e : Expr) : Judge St (Option Int) := do
   | .is (.int n) => return some n.toInt
   | .is .later => Check.unwritten "constants" (c.at_ e.id)
   | _ => return none
+
+open Syntax in
+/-- §3.5.3: a step that is known to be 0. -/
+def steps (c : Cx) (e : Expr) : Judge St Unit := do
+  let zero ← match numberOf e with
+    | some n => pure (n == 0)
+    | none =>
+      if (← Test.loose e).isSome then pure false
+      else match ← Test.worthOf c e with
+        | .is (.int n) => pure (n == 0)
+        | _ => pure false
+  if zero then .refuse .constFails (c.at_ e.id)
 
 open Syntax in
 /-- Whether a range with these ends and this step has a number in it. A step of 0 is an error where

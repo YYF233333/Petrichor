@@ -22,6 +22,7 @@ def How.form : {Γ : List Ty} → {s t : Ty} → How s t → Form Γ s → Form 
   | _, _, _, .same, x => x
   | _, _, _, .up _, x => .row Builtin.sameAs (.cons x .nil)
   | _, _, _, .row r, x => .row r (.cons x .nil)
+  | _, _, _, .rows f, x => .on (.cons x .nil) f
   | _, _, _, .seq h k, x => k.form (h.form x)
   | _, _, _, .wrap h, x => .row makeSome (.cons (h.form x) .nil)
   | Γ, _, _, .under h, x => x.under (h.form (.arg Γ.length (by simp)))
@@ -41,13 +42,32 @@ def How.unary {s t : Ty} (how : How s t) : Form [s] t := how.form (.arg 0)
 def widen.plain (e : EnumRef) : Judge St Bool :=
   .walk (fun v => .ok (v.hier.isPlainEnum e))
 
-/-- Numbers, vectors, enums and texts (§3.1.1 point 2). -/
+/-- In the plane of its first two axes. -/
+def standing : Form [.builtin .transform2D] (.builtin .transform3D) :=
+  let axis (name : String) : Form [.builtin .transform2D] (.builtin .vector2) := .row ⟨.str `Transform2D name⟩ (.cons (.arg 0) .nil)
+  let part (v : Form [.builtin .transform2D] (.builtin .vector2)) (name : String) : Form [.builtin .transform2D] (.builtin .float) :=
+    .row ⟨.str `Vector2 name⟩ (.cons v .nil)
+  let point (x y z : Form [.builtin .transform2D] (.builtin .float)) : Form [.builtin .transform2D] (.builtin .vector3) :=
+    .row ⟨`Vector3.new.float.float.float⟩ (.cons x (.cons y (.cons z .nil)))
+  let flat (name : String) := point (part (axis name) "x") (part (axis name) "y") (.float 0)
+  .row ⟨`Transform3D.new.Vector3.Vector3.Vector3.Vector3⟩
+    (.cons (flat "x") (.cons (flat "y") (.cons (point (.float 0) (.float 0) (.float (1.0 : Float).toBits)) (.cons (flat "origin") .nil))))
+
+/-- Around the zero point. -/
+def aboutOrigin : Form [.builtin .basis] (.builtin .transform3D) :=
+  let zero : Form [.builtin .basis] (.builtin .vector3) := .row (ps := []) ⟨`Vector3.new⟩ .nil
+  .row (ps := [.builtin .basis, .builtin .vector3]) ⟨`Transform3D.new.Basis.Vector3⟩ (.cons (.arg 0) (.cons zero .nil))
+
+/-- Numbers, vectors, transforms, enums and texts (§3.1.1 point 2). -/
 def widen : (s t : Ty) → Judge St (Option (How s t))
   | .builtin .int, .builtin .float => return some (.row Library.floatOfInt)
   | .builtin .vector2i, .builtin .vector2 => return some (.row ⟨`Vector2.new.Vector2i⟩)
   | .builtin .vector3i, .builtin .vector3 => return some (.row ⟨`Vector3.new.Vector3i⟩)
   | .builtin .vector4i, .builtin .vector4 => return some (.row ⟨`Vector4.new.Vector4i⟩)
   | .builtin .rect2i, .builtin .rect2 => return some (.row ⟨`Rect2.new.Rect2i⟩)
+  | .builtin .basis, .builtin .transform3D => return some (.rows aboutOrigin)
+  | .builtin .transform2D, .builtin .transform3D => return some (.rows standing)
+  | .builtin .transform3D, .builtin .projection => return some (.row ⟨`Projection.new.Transform3D⟩)
   | .builtin .string, .builtin .stringName => return some (.row Library.text_name)
   | .builtin .string, .builtin .nodePath => return some (.row Library.text_path)
   | .builtin .stringName, .builtin .string => return some (.row Library.text_of_name)

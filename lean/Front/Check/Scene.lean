@@ -42,6 +42,7 @@ def wholeNumber (bits : UInt64) : Option Int64 :=
 def widens (a b : Builtin) : Bool :=
   match a, b with
   | .int, .float | .vector2i, .vector2 | .vector3i, .vector3 | .vector4i, .vector4 | .rect2i, .rect2
+  | .basis, .transform3D | .transform2D, .transform3D | .transform3D, .projection
   | .string, .stringName | .stringName, .string | .string, .nodePath | .nodePath, .string => true
   | _, _ => false
 

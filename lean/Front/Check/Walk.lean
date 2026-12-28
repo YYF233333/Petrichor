@@ -77,6 +77,10 @@ def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option
     Call.callee c l.id b.node b.on b.super l.damaged given ≫ args
       ≫ Call.finish c l.id b.on given
       ≫ (match on, x with | some g, some _ => Place.back c l.id g | _, _ => .stay)
+      ≫ (match as with
+        | [_, _, .value step] => .report do
+          if (← look (.thing b.node)) matches .language Front.Word.range then Each.steps c step
+        | _ => .stay)
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ b.node))
 
 /-- The result of the call `n`, on which the links `ls` stand. They have no wish for a type, so a new `Some(x)` gets its own
