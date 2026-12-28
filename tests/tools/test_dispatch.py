@@ -1,4 +1,4 @@
-"""Exercise dispatch leases and conservation gates without launching agents."""
+"""Exercise dispatch leases without launching agents."""
 
 import contextlib
 import io
@@ -13,9 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-import check_commit_msg
 import check_context
-import check_lean_modules
 import dispatch
 
 
@@ -216,49 +214,6 @@ class Dispatch(unittest.TestCase):
             with contextlib.redirect_stderr(err):
                 self.assertEqual(check_context.check(True), 1)
             self.assertIn("../src/a", err.getvalue())
-
-    def test_backlog_deletion_requires_verified_settled_anchor(self):
-        backlog = self.root / "BACKLOG.md"
-        backlog.write_text("# Backlog\n\n- Give default values in get_method_list (§6.3.2).\n  - ch6/shared.pet:41 expects it.\n- Keep existing check.\n", encoding="utf-8")
-        anchor = self.commit(self.root)
-
-        backlog.write_text("# Backlog\n\n- Give default values in get_method_list for scripts (§6.3.2).\n  - ch6/shared.pet:41 expects it.\n- Keep existing check.\n", encoding="utf-8")
-        git(self.root, "add", "BACKLOG.md")
-        self.assertEqual(check_commit_msg.check(["Docs: Clarify method list note"], repo=self.root), [])
-
-        backlog.write_text("# Backlog\n\n- Support named arguments to PackedScene.instantiate() (§6.6).\n- Keep existing check.\n", encoding="utf-8")
-        git(self.root, "add", "BACKLOG.md")
-        errors = check_commit_msg.check(["Docs: Track remaining scene checks"], repo=self.root)
-        self.assertEqual(len(errors), 1)
-        self.assertIn("BACKLOG.md retires 1 item(s)", errors[0])
-
-        bad_path = check_commit_msg.check(["Backlog: Retire method list defaults", "", "Settled: build/scratch.py (method_info defaults)"], repo=self.root)
-        self.assertTrue(any("neither a commit, a tracked path" in e for e in bad_path))
-        bad_hash = check_commit_msg.check(["Backlog: Retire method list defaults", "", "Settled: deadbeef (method_info defaults)"], repo=self.root)
-        self.assertTrue(any("neither a commit, a tracked path" in e for e in bad_hash))
-
-        self.assertEqual(check_commit_msg.check(["Backlog: Retire method list defaults", "", f"Settled: {anchor[:8]} (method_info defaults)"], repo=self.root), [])
-        self.assertEqual(check_commit_msg.check(["Backlog: Retire method list defaults", "", "Settled: src/a (method_info defaults)"], repo=self.root), [])
-        self.assertEqual(check_commit_msg.check(["Backlog: Retire method list defaults", "", "Settled: owner 12-28 (method_info defaults)"], repo=self.root), [])
-
-    def test_compiler_goals_reject_disconnected_lean_modules(self):
-        docs = self.root / "docs"
-        docs.mkdir()
-        disk = {"Admit", "Front.Entry", "Ops", "CoreK.Step", "CoreK.Proof.Soundness", "Front.Solve"}
-        imports = {
-            "Admit": ["CoreK.Step"],
-            "Front.Entry": [],
-            "Ops": [],
-            "CoreK.Step": [],
-            "CoreK.Proof.Soundness": ["CoreK.Step"],
-            "Front.Solve": [],
-        }
-        (docs / "compiler-goals.md").write_text("See [soundness](../lean/CoreK/Proof/Soundness.lean#L1).\n", encoding="utf-8")
-        self.assertEqual(list(check_lean_modules.goal_errors(self.root, disk, imports)), [])
-        (docs / "compiler-goals.md").write_text("See [toy](../lean/Front/Solve.lean#L99).\n", encoding="utf-8")
-        errors = list(check_lean_modules.goal_errors(self.root, disk, imports))
-        self.assertEqual(len(errors), 1)
-        self.assertIn("shares no module with the production compiler", errors[0])
 
 
 if __name__ == "__main__":

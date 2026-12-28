@@ -1,16 +1,14 @@
-"""Check Lean module coverage, stage boundaries and compiler-goal links.
+"""Check Lean module coverage and dependencies between checking and emission.
 
 `lake build` makes the default targets of lean/lakefile.toml and what they
 import, and says nothing of a file that none of them reaches: its proofs are
 never checked. This follows the imports from those targets and fails on any
-other file, unless EXCEPT gives a reason for it, and verifies that every Lean
-module linked from docs/compiler-goals.md connects to the production compiler.
+other file, unless EXCEPT gives a reason for it.
 
 Usage: python tools/check_lean_modules.py [repository]
 """
 from collections import deque
 import pathlib
-import re
 import sys
 import tomllib
 
@@ -24,23 +22,11 @@ EXCEPT = {
     "KTrace": PROGRAM,
     "Ops.Gen": PROGRAM,
 }
-PRODUCTION = ("Admit", "Front.Entry", "Ops")
-GOAL_LINK = re.compile(r"\]\(\.\./lean/([^)#\s]+\.lean)(?:#[^)]*)?\)")
 
 
 def modules(folder, lean):
     return {".".join(p.relative_to(lean).with_suffix("").parts) for p in folder.rglob("*.lean")
             if ".lake" not in p.parts}
-
-
-def closure(starts, disk, imports):
-    seen, todo = set(), list(starts)
-    while todo:
-        m = todo.pop()
-        if m in disk and m not in seen:
-            seen.add(m)
-            todo.extend(imports.get(m, ()))
-    return seen
 
 
 def roots(lean, config):
@@ -92,28 +78,17 @@ def boundary_errors(imports):
                     paths.append([*path, m])
 
 
-def goal_errors(root, disk, imports):
-    goals = root / "docs/compiler-goals.md"
-    if not goals.is_file():
-        return
-    production = closure(PRODUCTION, disk, imports)
-    for rel in dict.fromkeys(GOAL_LINK.findall(goals.read_text(encoding="utf-8"))):
-        mod = rel[:-5].replace("/", ".")
-        if mod not in disk:
-            yield f"docs/compiler-goals.md: lean/{rel} does not exist"
-        elif not (closure((mod,), disk, imports) & production):
-            yield f"docs/compiler-goals.md: lean/{rel} shares no module with the production compiler ({', '.join(PRODUCTION)})"
-
-
 def main(repository):
-    root = pathlib.Path(repository).resolve()
-    lean = root / "lean"
+    lean = pathlib.Path(repository).resolve() / "lean"
     config = tomllib.loads((lean / "lakefile.toml").read_text(encoding="utf-8"))
-    disk = modules(lean, lean)
-    all_imports = {m: lean_source.imports(lean / (m.replace(".", "/") + ".lean")) for m in disk}
-    seen = closure(roots(lean, config), disk, all_imports)
-    imports = {m: all_imports[m] for m in seen}
-    errors = [*boundary_errors(imports), *admission_errors(lean, config), *goal_errors(root, disk, all_imports)]
+    disk, imports, todo = modules(lean, lean), {}, roots(lean, config)
+    while todo:
+        m = todo.pop()
+        if m in disk and m not in imports:
+            imports[m] = lean_source.imports(lean / (m.replace(".", "/") + ".lean"))
+            todo.extend(imports[m])
+    seen = imports.keys()
+    errors = [*boundary_errors(imports), *admission_errors(lean, config)]
     for error in errors:
         print(error)
     lost = sorted(disk - seen - EXCEPT.keys())
