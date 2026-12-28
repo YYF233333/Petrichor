@@ -558,8 +558,7 @@ structure Classes where
   values : Std.HashMap DeclId (DeclId × DataType) := {}
   /-- Exact references to checked declarations, indexed together with their owners. -/
   items : Std.HashMap DeclId (DeclId × ClassItem) := {}
-  /-- Whether a variable of each struct or enum has a value without one that is written (§2.2.3), as the check has found it. That
-  is the same for all type arguments, and those of the prelude are here too. -/
+  /-- The original field types and declarations survive specialization (§2.2.3). -/
   defaults : Std.HashMap DeclId DeclDefault := {}
   /-- Of each generic function that the project uses. The check of a body needs none of them, so they are listed only before
   emission. -/

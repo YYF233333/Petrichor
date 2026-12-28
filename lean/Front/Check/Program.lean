@@ -36,22 +36,25 @@ def Project.inspect (p : Project) (b : BodyId) (t : b.role.Tree) : Check.Inspect
   | some run => run
   | none => Check.inspectBody p.view b t
 
-def Project.bodies (p : Project) (debug : Bool) (f : File) : FileBodies :=
-  let bodies := (f.bodies.map fun b => body p.view b.1 (p.inspect b.1 b.2) (some p.classes) debug) ++ f.named p.view debug
-  bodies.foldr (init := { file := f }) fun b out =>
-    match b with
-    | .ok b => { out with bodies := b :: out.bodies, said := b.said ++ out.said }
-    | .error r => { out with failed := p.refused f r ++ out.failed, said := r.diags.filter (!·.isError) ++ out.said }
-
 /-- Missing code for a default prevents emission of its file. The field is still
 declared, so other scripts can check uses of that field and report their own errors. -/
-def Project.defaults (p : Project) (f : File) : Except (List Problem) (List Body) :=
+def Project.defaults (p : Project) (f : File) : Except (List Problem) (List BodyResult) :=
   let fields := (f.cls :: f.inner).flatMap fun c => c.members ++ c.statics
   (fields.filter (·.first matches .default)).mapM fun m => do
     let at_ : Place := ⟨.decl m.decl, .name 0⟩
     let some e := defaultOf (some p.classes) at_ m.type
       | .error [{ unsupported := true, at_ := p.position at_, text := "the default value of this type is not supported yet" }]
-    return { id := ⟨m.decl, .init⟩, vars := [], code := .value e }
+    return { id := ⟨m.decl, .init⟩, vars := [], code := .value e, uses := [], said := [] }
+
+def Project.bodies (p : Project) (debug : Bool) (f : File) : FileBodies :=
+  let bodies := (f.bodies.map fun b => body p.view b.1 (p.inspect b.1 b.2) (some p.classes) debug) ++ f.named p.view debug
+  let initial : FileBodies := match p.defaults f with
+    | .ok defaults => { file := f, bodies := defaults }
+    | .error errors => { file := f, failed := errors }
+  bodies.foldr (init := initial) fun b out =>
+    match b with
+    | .ok b => { out with bodies := b :: out.bodies, said := b.said ++ out.said }
+    | .error r => { out with failed := p.refused f r ++ out.failed, said := r.diags.filter (!·.isError) ++ out.said }
 
 /-- A file is ready for a program if it has no problem. What is said of it beside that decides nothing here (§7.1.2). -/
 def Project.checked (p : Project) (selected : FileBodies) (early : List Problem) :
@@ -67,8 +70,7 @@ def Project.checked (p : Project) (selected : FileBodies) (early : List Problem)
   let broken := uses.find? fun d => (p.view.decl? d).any (·.skipped)
   let problems := problems ++ broken.toList.map fun d => p.rests f.id (.syntax d.file)
   let checked := if !problems.isEmpty then .error problems else do
-    let defaults ← p.defaults f
-    return { cls := f.cls, inner := f.inner, classes := p.classes, bodies := bodies.map (·.toBody) ++ defaults
+    return { cls := f.cls, inner := f.inner, classes := p.classes, bodies := bodies.map (·.toBody)
              uses, loc := locOf p.view, line := fun at_ => (p.position at_).map (·.line) }
   (checked, heard p.view p.position p.span f.ignored (f.said ++ said) problems)
 

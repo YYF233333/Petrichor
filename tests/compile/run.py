@@ -550,6 +550,33 @@ def annotated():
         check(said == wanted, f"{path} is told {wanted}: {said}")
 
 
+def field_defaults():
+    """Only a call that could have filled the slot prevents a certain early read (§5.1.1)."""
+    template = """class_name Gate
+
+struct Slot:
+	var id: int = Gate.prime()
+
+@late static var value: int
+static var first: Slot
+static var saved := value
+
+static func prime() -> int:
+	value = 7
+	return 1
+"""
+    scripts = {
+        "gate.pet": template,
+        "empty.pet": template.replace("Gate", "EmptyGate").replace("var id: int = EmptyGate.prime()", "pass").replace("first: Slot", "first := Slot()"),
+        "fixed.pet": template.replace("Gate", "FixedGate").replace("FixedGate.prime()", "1").replace("first: Slot", "first := Slot()"),
+    }
+    found = compiled("field_defaults", scripts)
+    check(found["gate.pet"] == ("done", []), f"the default can fill value before saved reads it: {found['gate.pet']}")
+    for path in ("empty.pet", "fixed.pet"):
+        status, errors = found[path]
+        check(status == "invalid" and any('"value" has no value yet' in e for e in errors), f"{path}: reading value is too early: {found[path]}")
+
+
 def unknown():
     """What nobody can tell is no answer: a script that rests on it gets no program, and no error that it does not have."""
     # Which of the two classes `Clash` is meant, nothing says (§2.1.1). A parameter hides them (§2.3).
@@ -581,7 +608,7 @@ def unknown():
 
 # Each compiles projects of its own, into folders of its own.
 with concurrent.futures.ThreadPoolExecutor(JOBS) as threads:
-    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown, loop_heads)]:
+    for part in [threads.submit(part) for part in (runs, shop, refused, annotated, unknown, loop_heads, field_defaults)]:
         part.result()
 if "--keep" not in sys.argv and not failures:
     shutil.rmtree(OUT, ignore_errors=True)

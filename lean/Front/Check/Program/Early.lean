@@ -45,12 +45,16 @@ def rowRuns {ps : List Ty} {t : Ty} (r : Check.Row ps t) : Bool :=
   let op := Check.Folding.hostOp name
   !(r.isPure || op.startsWith "print" || op.startsWith "push_error" || op.startsWith "push_warning")
 
+section
+variable (initial : DeclId → Bool)
+
 mutual
 
 def formRuns {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
   | .arg .. | .closedEnum .. | .int _ | .bool _ | .float _ | .text .. | .unit => false
   | .row r es => rowRuns r || formsRun es
-  | .initial .. | .call .. => true
+  | .initial d _ => initial d
+  | .call .. => true
   | .case e _ arms => formRuns e || armsRun arms
   | .seq a b | .keep a b => formRuns a || formRuns b
   | .scope a => formRuns a
@@ -67,6 +71,8 @@ def armsRun {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.Fo
   | .cons e more => formRuns e || armsRun more
   | .raise _ more => armsRun more
   | .raiseWith _ text more => formRuns text || armsRun more
+
+end
 
 end
 
@@ -101,6 +107,7 @@ structure Cx where
   own  : List DeclId
   /-- To use a static variable of this class sets up no class that could fill one of them. -/
   calm : DeclId → Bool
+  initial : DeclId → Bool
 
 structure Now where
   state : State
@@ -177,7 +184,7 @@ def exp : Exp → M Unit
   | .closure _ _ es => exps es
   | .function _ none .. => pure ()
   | .function _ (some on) .. | .signal _ on .. => recv on
-  | .op _ o es => do exps es; if o.method || formRuns o.form then ran
+  | .op _ o es => do exps es; if o.method || formRuns (← read).initial o.form then ran
   | .call _ to es => do target to; exps es; ran
   | .new _ _ es xs _ => do exps es; givens xs; ran
   | .pick c a b _ => do exp c; either (exp a) (exp b)
@@ -295,8 +302,8 @@ def body (b : BodyId) : M Unit := match bodies b with
 
 def firsts (ms : List Member) : M Unit := ms.forM fun m => do
   match m.first with
-  | .written => body bodies ⟨m.decl, .init⟩; filled m.decl
-  | .default | .constant _ => filled m.decl
+  | .written | .default => body bodies ⟨m.decl, .init⟩; filled m.decl
+  | .constant _ => filled m.decl
   | .empty | .ready => pure ()
 
 /-- Check the initializer in its declaring class. A caller may supply an argument in place of a default. -/
@@ -311,8 +318,11 @@ def init (c : Class) : M Unit := do
 def ofClass (p : Project) (c : Class) : List Diag :=
   if c.isIface then [] else
   let line := p.classes.line c
+  let initial (d : DeclId) : Bool :=
+    let ctx : Cx := { v := p.view, own := [], calm := fun _ => false, initial := fun _ => true }
+    (((body bodies ⟨d, .init⟩).run ctx).run { state := {} }).2.state.ran
   let run (own : List DeclId) (calm : DeclId → Bool) (s : State) (m : M Unit) : Now :=
-    ((m.run { v := p.view, own, calm }).run { state := s }).2
+    ((m.run { v := p.view, own, calm, initial }).run { state := s }).2
   let object := run (line.flatMap fun k => k.members.map (·.decl)) fun _ => true
   let above := object {} ((line.drop 1).reverse.forM fun k => firsts bodies k.members)
   let own := object above.state do
