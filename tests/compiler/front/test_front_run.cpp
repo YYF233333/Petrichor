@@ -6,8 +6,6 @@
 #include "front/project_files.h"
 #include "front/solver.h"
 
-#include <algorithm>
-#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <optional>
@@ -52,8 +50,12 @@ void check_done(const front::Ended &p_ended) {
 // What the check of a project says. The scenes include the resource files and the settings.
 struct Checked {
 	size_t scripts = 0;
+	size_t of_scripts = 0; // Reports, also those of what the compiler does not support.
+	size_t unsupported = 0; // Those alone.
 	size_t scenes = 0;
+	size_t of_scenes = 0; // Reports.
 	size_t open = 0; // Scenes of which something was not checked.
+	size_t unchecked = 0; // In them.
 	std::string reports; // In the lines of EditorProject::check_all.
 	std::string gaps; // What was not checked, which is no report.
 };
@@ -82,6 +84,8 @@ std::optional<Checked> checked(const FileBytes &p_files) {
 			all.reports += report.code.empty() ? "" : ": " + report.code;
 			all.reports += report.excerpt.empty() ? "" : " at `" + report.excerpt + "`";
 			all.reports += ": " + report.text + "\n";
+			all.of_scripts++;
+			all.unsupported += report.text.rfind("[unsupported] ", 0) == 0;
 		}
 	}
 	std::set<std::string> lines; // Two scenes can use one animation.
@@ -89,6 +93,7 @@ std::optional<Checked> checked(const FileBytes &p_files) {
 		const std::string line = p_text.substr(SCHEME) + " (" + p_code + ")\n";
 		if (lines.insert(line).second) {
 			all.reports += line;
+			all.of_scenes++;
 		}
 	};
 	for (const front::SceneReport &scene : *analysis.found->scenes) {
@@ -103,6 +108,7 @@ std::optional<Checked> checked(const FileBytes &p_files) {
 		}
 		all.scenes++;
 		all.open += !scene.gaps.empty();
+		all.unchecked += scene.gaps.size();
 	}
 	return all;
 }
@@ -122,7 +128,7 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 		if (!expected) {
 			continue;
 		}
-		const ProjectFiles project(entry.path(), {}, &*expected);
+		const ProjectFiles project(entry.path(), &*expected);
 		CHECK(project.numbered());
 		const front::ScriptInputs inputs(project.decls());
 		front::Store store;
@@ -223,7 +229,7 @@ TEST_CASE("the questions of a file grow with its size and not with its square") 
 			const std::string n = std::to_string(i);
 			text += "\nconst C" + n + " := " + n + " * 2\nfunc f" + n + "(x: int) -> int:\n\treturn x + C" + n + "\n";
 		}
-		const ProjectFiles project({ { "pairs.pet", text } }, nullptr);
+		const ProjectFiles project(FileBytes{ { "pairs.pet", text } }, nullptr);
 		const front::ScriptInputs inputs(project.decls());
 		std::vector<uint32_t> files;
 		for (const auto &script : project.decls().scripts()) {
@@ -256,27 +262,30 @@ TEST_CASE("the check of real projects gives the reports that are written down") 
 		return;
 	}
 	const std::vector<RealProject> projects = real_projects();
-	const char *named = std::getenv("PETRICHOR_FRONT_PROJECTS");
-	const std::string_view asked = named ? named : "";
-	// One whose original nobody has fetched is left out there.
-	CHECK(projects.size() == (asked.empty() ? 0 : 1 + size_t(std::count(asked.begin(), asked.end(), ';'))));
+	if (projects.empty()) {
+		MESSAGE("no PETRICHOR_FRONT_PROJECTS, which `python tests/compiler/real_projects.py` prints");
+	}
 	for (const RealProject &real : projects) {
 		CAPTURE(real.name);
+		CHECK_MESSAGE(!real.files.empty(), real.name << " is not prepared, see tests/compiler/real_projects.py");
+		if (real.files.empty()) {
+			continue;
+		}
 		const std::optional<Checked> all = checked(real.files);
 		if (!all) {
 			continue;
 		}
 		const std::string text = std::to_string(all->scripts) + " scripts\n" + all->reports;
 		const std::string name = real.name + ".txt";
-		MESSAGE(name << ": " << all->scripts << " scripts; " << all->open << " of " << all->scenes << " scenes, resources and settings NOT checked in full" << all->gaps);
+		MESSAGE(name << ": " << all->of_scripts << " reports in " << all->scripts << " scripts, " << all->unsupported << " of them of what is not supported; "
+					 << all->of_scenes << " reports in " << all->scenes << " scenes, resources and settings; "
+					 << all->unchecked << " parts in " << all->open << " of these NOT checked" << all->gaps);
 		const std::filesystem::path expected = "tests/front/real/" + name;
 		const std::filesystem::path found = "build/tests/real/" + name;
 		std::filesystem::create_directories(found.parent_path());
 		std::ofstream(found, std::ios::binary) << text;
-		if (std::filesystem::exists(expected)) {
-			const wire::Bytes bytes = file_bytes(expected);
-			CHECK_MESSAGE(std::string(bytes.begin(), bytes.end()) == text, "compare " << expected.string() << " with " << found.string());
-		}
+		const wire::Bytes bytes = file_bytes(expected);
+		CHECK_MESSAGE(std::string(bytes.begin(), bytes.end()) == text, "compare " << expected.string() << " with " << found.string());
 	}
 }
 

@@ -5,7 +5,6 @@
 #include "front/gdscript_members.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <set>
@@ -125,33 +124,10 @@ std::vector<RealProject> real_projects() {
 	std::vector<RealProject> projects;
 	std::istringstream list(named ? named : "");
 	for (std::string entry; std::getline(list, entry, ';');) {
-		const size_t equals = entry.find('=');
-		const std::filesystem::path scripts = entry.substr(0, equals);
-		RealProject project{ scripts.filename().string(), files_in(scripts) };
-		if (equals != std::string::npos) {
-			const std::filesystem::path original = entry.substr(equals + 1);
-			if (!std::filesystem::exists(original / "project.godot")) {
-				std::fprintf(stderr, "without %s: nobody has fetched %s (git submodule update --init)\n", project.name.c_str(), original.string().c_str());
-				continue;
-			}
-			std::set<std::string> converted;
-			for (const auto &file : project.files) {
-				if (extension_of(file.first) == ".pet") {
-					converted.insert(file.first.substr(0, file.first.size() - 4));
-				}
-			}
-			for (auto &[path, bytes] : files_in(original)) {
-				if (extension_of(path) == ".gd" && converted.count(path.substr(0, path.size() - 3))) {
-					continue;
-				}
-				for (const std::string &script : converted) {
-					const std::string old = "res://" + script + ".gd\"";
-					for (size_t at = bytes.find(old); at != std::string::npos; at = bytes.find(old, at)) {
-						bytes.replace(at + old.size() - 4, 3, ".pet");
-					}
-				}
-				project.files[path] = std::move(bytes);
-			}
+		const std::filesystem::path folder = entry;
+		RealProject project{ folder.filename().string(), std::filesystem::is_directory(folder) ? files_in(folder) : FileBytes() };
+		if (std::none_of(project.files.begin(), project.files.end(), [](const auto &p_file) { return extension_of(p_file.first) == ".pet"; })) {
+			project.files.clear();
 		}
 		projects.push_back(std::move(project));
 	}
@@ -246,7 +222,7 @@ void add_gdscripts(const FileBytes &p_files, base::ProjectTables &r_tables, snap
 
 } // namespace
 
-std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, base::ProjectTables &r_tables, ProjectOptions p_options, size_t *r_assumed) {
+std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, base::ProjectTables &r_tables) {
 	snapshot::SnapshotBuilder builder(r_tables.paths, 1, snapshot::Snapshot::View::Disk, engine_table());
 	const auto add_file = [&](const std::string &p_path, FileKind p_kind, const std::string &p_type, std::shared_ptr<const base::SourceText> p_text) {
 		snapshot::FileEntry file;
@@ -254,8 +230,8 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 		file.kind = p_kind;
 		file.text = std::move(p_text);
 		builder.set_resource(file.path, { p_type, "" });
-		if (!file.text && (p_kind == FileKind::TextScene || p_kind == FileKind::BinaryScene || p_kind == FileKind::TextResource || p_kind == FileKind::BinaryResource)) {
-			// Without an engine nothing reads a binary file, or one that is only taken to be there.
+		if (p_kind == FileKind::BinaryScene || p_kind == FileKind::BinaryResource) {
+			// Without an engine nothing reads a binary file.
 			const auto model = std::make_shared<compiler::scene::SceneModel>();
 			model->key.path = file.path;
 			model->content = file.fingerprint();
@@ -270,7 +246,6 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 		builder.set_uid(uid, r_tables.paths.intern(path));
 	}
 	add_gdscripts(p_files, r_tables, builder);
-	std::set<std::string> named;
 	for (const auto &[name, bytes] : p_files) {
 		const std::string path = "res://" + name;
 		if (name == "project.godot") {
@@ -282,39 +257,27 @@ std::shared_ptr<const snapshot::Snapshot> snapshot_of(const FileBytes &p_files, 
 		}
 		const auto [file_kind, type] = kind->second;
 		if (file_kind == FileKind::Script || file_kind == FileKind::GDScript) {
-			const std::shared_ptr<const base::SourceText> text = base::SourceText::make(bytes);
-			add_file(path, file_kind, type, text);
-			if (p_options.assume_files && file_kind == FileKind::Script) {
-				named.merge(strings_in(*syntax::parse(r_tables.paths.intern(path), text)));
-			}
+			add_file(path, file_kind, type, base::SourceText::make(bytes));
 		} else if (file_kind == FileKind::TextScene || file_kind == FileKind::TextResource) {
 			add_file(path, file_kind, file_kind == FileKind::TextResource ? type_in(bytes) : type, base::SourceText::make(bytes));
 		} else {
 			add_file(path, file_kind, type, nullptr);
 		}
 	}
-	for (const std::string &path : named) {
-		const auto kind = KINDS.find(extension_of(path));
-		const bool script = kind != KINDS.end() && (kind->second.first == FileKind::Script || kind->second.first == FileKind::GDScript || kind->second.first == FileKind::CSharp);
-		if (path.rfind("res://", 0) == 0 && kind != KINDS.end() && !script && !p_files.count(path.substr(6))) {
-			add_file(path, kind->second.first, kind->second.second, nullptr);
-			*r_assumed += r_assumed ? 1 : 0;
-		}
-	}
 	return builder.build();
 }
 
-ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, ProjectOptions p_options, const Transcript *p_numbers) :
+ProjectFiles::ProjectFiles(const std::filesystem::path &p_folder, const Transcript *p_numbers) :
 		tables_(std::make_shared<base::ProjectTables>()) {
 	numbered_ = !p_numbers || number(*p_numbers, *tables_);
 	const FileBytes files = files_in(p_folder);
-	state_ = std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(files, *tables_, p_options, &assumed_), nullptr);
+	state_ = std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(files, *tables_), nullptr);
 	read_members(files);
 }
 
-ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before, ProjectOptions p_options) :
+ProjectFiles::ProjectFiles(const FileBytes &p_files, const ProjectFiles *p_before) :
 		tables_(p_before ? p_before->tables_ : std::make_shared<base::ProjectTables>()),
-		state_(std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(p_files, *tables_, p_options, &assumed_), p_before ? p_before->state_.get() : nullptr)) {
+		state_(std::make_unique<project::State>(project::State::Shared{ tables_.get(), &inputs_ }, snapshot_of(p_files, *tables_), p_before ? p_before->state_.get() : nullptr)) {
 	read_members(p_files);
 }
 
