@@ -34,7 +34,7 @@ def serving (c : Class) (s : Serve) : M (List CoreE.EEntry) := orAt ⟨.decl c.d
     stop "an interface with an array or a dictionary that a property of the engine gives is not supported yet"
   let turned (ctx : CoreE.EVar) (o : Option Op) (v : Val) : M Val := match o with
     | none => return v
-    | some o => form ctx o.form [v]
+    | some o => form ctx o.form #[v]
   let slot (via : Via) (names : List String) (code : Locals → M CoreE.Expr) : M CoreE.EEntry := do
     -- The row rests on the slot, whether any code here gets to it or not.
     implement c.decl (← contractOf (.slot via)).2.name (.impl c.decl via)

@@ -295,7 +295,7 @@ variable (ctx : EVar)
 mutual
 
 /-- What the form gives, where `env` stands for the types `Γ`. A form that uses an operand once can be given it for good. -/
-def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
+def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Array Val → M Val
   | .arg i _, env => match env[i]? with
     | some v => return v
     | none => stop "an operation has too few operands"
@@ -364,7 +364,7 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
     let params : List CoreE.JParam ← ts.mapM fun u => do
       if ← owns u then stop "a holding carried by a library loop is not supported yet"
       return (← fresh "state", ← coreType u, .none)
-    let inside := env ++ params.map fun p => Val.named (.var p.1)
+    let inside := env ++ params.toArray.map fun p => Val.named (.var p.1)
     let jump (vs : List Val) : M CoreE.Expr := do
       let args ← (ts.zip vs).mapM fun (u, v) => return enclosed (← owned u v)
       return .jump again args
@@ -376,7 +376,7 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
   | .keep (s := s) a b, env => do
     let v ← form a env
     let (x, steps) ← v.name
-    let result ← form b (env ++ [.named x])
+    let result ← form b (env.push (.named x))
     -- A new container is lent to each insertion. When it is the result of
     -- the whole form, its owner passes to the caller as well.
     if let .atom y := result.code then
@@ -385,30 +385,30 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Val → M Val
     return result.behind saved.steps
   | .on (Δ := Δ) es f, env => do
     let (xs, steps) ← toldAll Δ (← forms es env)
-    return (← form f (xs.map fun x => { x with lent := true })).behind steps
+    return (← form f (xs.toArray.map fun x => { x with lent := true })).behind steps
   | .number e, env | .openEnum e, env => form e env
   | .unit, _ => return { code := .values [] }
 
-def forms {Γ ts : List Ty} : Check.Forms Γ ts → List Val → M (List Val)
+def forms {Γ ts : List Ty} : Check.Forms Γ ts → Array Val → M (List Val)
   | .nil, _ => return []
   | .cons e es, env => do
     let v ← form e env
     return v :: (← forms es env)
 
 /-- The arms of a `case`, which have what they take out behind `env`. Each gives a value of its own. -/
-def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.FormArms Γ tags t → List Val →
+def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.FormArms Γ tags t → Array Val →
     M (List (String × List EVar × CoreE.Expr))
   | .nil, _ => return []
   | .cons (tag := tag) (ps := ps) e more, env => do
     let xs ← ps.mapM fun _ => fresh "x"
-    let e ← owned t (← form e (env ++ xs.map fun x => .named (.var x)))
+    let e ← owned t (← form e (env ++ xs.toArray.map fun x => .named (.var x)))
     return (tag, xs, enclosed e) :: (← formArms more env)
   | .raise (tag := tag) (ps := ps) kind more, env => do
     let xs ← ps.mapM fun _ => fresh "x"
     return (tag, xs, ← failed kind) :: (← formArms more env)
   | .raiseWith (tag := tag) (ps := ps) kind text more, env => do
     let xs ← ps.mapM fun _ => fresh "x"
-    let v ← form text (env ++ xs.map fun x => .named (.var x))
+    let v ← form text (env ++ xs.toArray.map fun x => .named (.var x))
     return (tag, xs, enclosed (v.steps (← failed kind (some v.code)))) :: (← formArms more env)
 
 end
@@ -419,6 +419,6 @@ end
 def adapted (ctx : CoreE.EVar) (o : Option Op) (v : Val) : M CoreE.Expr := do
   match o with
   | none => return v.code
-  | some o => owned o.gives (← form ctx o.form [v])
+  | some o => owned o.gives (← form ctx o.form #[v])
 
 end Front.Build.Emit

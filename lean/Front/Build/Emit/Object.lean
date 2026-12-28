@@ -78,7 +78,7 @@ def noAccessor {α : Type} (p : HostProp) : M α := do
 /-- The value of the property `p` of the object `on`, an `is` (`native`). -/
 def propertyOf (at_ : Scope) (on : Val) (p : HostProp) (is : Option Ty := none) : M Val := do
   let some get := p.getter (Γ := [.cls (.engine p.owner) []]) (.arg 0) | noAccessor p
-  native at_ p.owner on is fun on => form at_.ctx get [on]
+  native at_ p.owner on is fun on => form at_.ctx get #[on]
 
 /-- `code`, if the binding of `on`, an object of `owner`, still holds (§4.2.2 point 2). -/
 def boundOn (owner : DeclId) (on code : CoreE.Expr) : M CoreE.Expr :=
@@ -117,7 +117,7 @@ def store (at_ : Scope) (on : Val) (x : Slot) (t : Ty) (v : Val) (is : Option Ty
     return .scope "s" (view (← enter at_ (.slot (.set d)) [on, ← owned t v]))
   | .prop p =>
     let some put := p.setter (Γ := [.cls (.engine p.owner) [], t]) (.arg 0) (.arg 1) | noAccessor p
-    let set ← native at_ p.owner on is fun on => form at_.ctx put [on, v]
+    let set ← native at_ p.owner on is fun on => form at_.ctx put #[on, v]
     return .scope "s" (set.steps set.code)
 
 def given (fn : FuncUse) (args : List Val) : M (List CoreE.Expr × Steps) := do

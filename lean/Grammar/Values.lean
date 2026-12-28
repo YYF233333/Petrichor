@@ -91,7 +91,8 @@ def dictEntry (deeper : Deeper) (before : List DictEntry) : Read DictEntry := pl
   let key := match ← next with
     | .literal (.string text) => some text
     | token => token.identifier?
-  match key, (← ahead 0) == .sign "=" && !before.any (· matches .entry ..) || before.any (· matches .named ..) with
+  let named := before.head?.elim ((← ahead 0) == .sign "=") (· matches .named ..)
+  match key, named with
   | some key, true =>
     take
     if !(← takes (.sign "=")) then refuse "1.4.2b" "the entries before this one are written with `=`"

@@ -111,8 +111,9 @@ theorem still {Γ Δ : List Ty} {i : Nat} {t : Ty} (h : Γ[i]? = some t) : (Γ +
 /-- The container that `new` makes, which stands behind the operands while `put` puts each of `xs` into it. -/
 def containerOf {Γ : List Ty} {box s : Ty} {α : Type} (new : Form Γ box) (xs : List α)
     (put : Form (Γ ++ [box]) box → α → Form (Γ ++ [box]) s) : Form Γ box :=
-  have it : (Γ ++ [box])[Γ.length]? = some box := by simp
-  if xs.isEmpty then new else .keep new (xs.foldr (fun x f => .seq (put (.arg _ it) x) f) (.arg _ it))
+  let Δ := Γ ++ [box]
+  let target : Form Δ box := .arg Γ.length (by simp [Δ])
+  if xs.isEmpty then new else .keep new (xs.foldr (fun x f => Form.seq (Γ := Δ) (put target x) f) target)
 
 def newArray {Γ : List Ty} (t : Ty) (xs : List (Form (Γ ++ [.array t]) t)) : Form Γ (.array t) :=
   containerOf (.row (Library.array_new t) .nil) xs (of2 (Library.array_push t))
@@ -124,14 +125,16 @@ def newBareArray {Γ : List Ty} (xs : List (Form (Γ ++ [.array .variant]) .vari
   of1 (Library.container_bare (.array .variant) (.builtin .bareArray)) (newArray .variant xs)
 
 def newDict {Γ : List Ty} (k v : Ty) (xs : List (Form (Γ ++ [.dict k v]) k × Form (Γ ++ [.dict k v]) v)) : Form Γ (.dict k v) :=
-  containerOf (.row (Library.dict_new k v) .nil) xs fun d x => dictPut d x.1 x.2
+  let Δ := Γ ++ [.dict k v]
+  containerOf (.row (Library.dict_new k v) .nil) xs fun d x => dictPut (Γ := Δ) d x.1 x.2
 
 /-- A bare dictionary uses the host's key relation from its first entry.
 It is not a Dictionary[Variant, Variant] (§4.4.4). -/
 def newBareDict {Γ : List Ty} (xs : List (Form (Γ ++ [.builtin .bareDict]) .variant × Form (Γ ++ [.builtin .bareDict]) .variant)) :
     Form Γ (.builtin .bareDict) :=
+  let Δ := Γ ++ [.builtin .bareDict]
   containerOf (emptyValue .bareDict) xs fun d x =>
-    of3 Library.dict_raw_set d x.1 x.2
+    of3 (Γ := Δ) Library.dict_raw_set d x.1 x.2
 
 /-! ## Objects -/
 

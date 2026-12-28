@@ -90,11 +90,11 @@ def filled (new : Except Stop (ConstVal × ConstVal)) (push : ConstVal → List 
     (items : List (List ConstVal)) : Except Stop ConstVal := do
   items.foldlM (fun a xs => (·.2) <$> push a xs) (← new).1
 
-def arrayOf (domain : Folding.Domain) : {t e : Ty} → ArrayFor t e → List ConstVal → Except Stop ConstVal
-  | _, t, .array, xs => filled (row domain (Library.array_new t) []) (fun a x => row domain (Library.array_push t) (a :: x)) (xs.map ([·]))
+def arrayOf : {t e : Ty} → ArrayFor t e → List ConstVal → Except Stop ConstVal
+  | _, t, .array, xs => (Folding.save (Library.array_push t).name .bareArray xs).map Prod.fst
   | _, _, .packed (b := b) (c := c) _, xs =>
-    filled (row domain (Library.packed_new (.builtin b)) []) (fun a x => row domain (Library.packed_push (.builtin b) (.builtin c)) (a :: x)) (xs.map ([·]))
-  | _, _, .bare, xs => filled (row domain (Library.array_new .variant) []) (fun a x => row domain (Library.array_push .variant) (a :: x)) (xs.map ([·]))
+    (Folding.save (Library.packed_push (.builtin b) (.builtin c)).name b (xs.map (Folding.cut b))).map Prod.fst
+  | _, _, .bare, xs => (Folding.save (Library.array_push .variant).name .bareArray xs).map Prod.fst
 
 def dictOf (domain : Folding.Domain) : {t k v : Ty} → DictFor t k v → List (ConstVal × ConstVal) → Except Stop ConstVal
   | _, k, v, .dict, xs => filled (row domain (Library.dict_new k v) []) (fun d x => row domain (Library.dict_set k v) (d :: x)) (xs.map fun (a, b) => [a, b])
@@ -111,7 +111,7 @@ def build (domain : Folding.Domain) : {s : Shape} → {t : Ty} → Build s t →
   | _, _, .some b, .some l => .some <$> build domain b l
   | _, _, .ok b, .ok l => .ok <$> build domain b l
   | _, _, .err b, .err l => .err <$> build domain b l
-  | _, _, .array f bs, .array ls => do arrayOf domain f (← buildAll domain bs ls)
+  | _, _, .array f bs, .array ls => do arrayOf f (← buildAll domain bs ls)
   | _, _, .dict f bs cs, .dict ls ms => do dictOf domain f ((← buildAll domain bs ls).zip (← buildAll domain cs ms))
   | _, _, .lifted b, .some l => build domain b l
   | _, _, .wrap b, l => .some <$> build domain b l

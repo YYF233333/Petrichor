@@ -111,7 +111,8 @@ def arrayForm (n : Nat) : {t e : Ty} → ArrayFor t e → Form (List.replicate n
   | _, _, .bare => Builtin.newBareArray (items _ _)
 where
   items (e box : Ty) : List (Form (List.replicate n e ++ [box]) e) :=
-    (List.finRange n).map fun i => .arg i.val (Builtin.still (by rw [List.getElem?_replicate, ite_eq_left i.isLt]))
+    let Γ := List.replicate n e ++ [box]
+    (List.finRange n).map fun i => Form.arg (Γ := Γ) i.val (Builtin.still (by rw [List.getElem?_replicate, ite_eq_left i.isLt]))
 
 /-- The types of `n` keys, each with its value behind it. -/
 def entryTypes (k v : Ty) : Nat → List Ty
@@ -130,9 +131,10 @@ def dictForm (n : Nat) : {t k v : Ty} → DictFor t k v → Form (entryTypes k v
   | _, _, _, .bare => Builtin.newBareDict (entries _ _ _)
 where
   entries (k v box : Ty) : List (Form (entryTypes k v n ++ [box]) k × Form (entryTypes k v n ++ [box]) v) :=
+    let Γ := entryTypes k v n ++ [box]
     (List.finRange n).map fun i =>
       let there := entryTypes_at k v n i.val i.isLt
-      (.arg (2 * i.val) (Builtin.still there.1), .arg (2 * i.val + 1) (Builtin.still there.2))
+      (Form.arg (Γ := Γ) (2 * i.val) (Builtin.still there.1), Form.arg (Γ := Γ) (2 * i.val + 1) (Builtin.still there.2))
 
 section
 variable (at_ : UInt32 → Out.Place)

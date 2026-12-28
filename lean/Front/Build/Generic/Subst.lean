@@ -35,8 +35,8 @@ private theorem splits {s : Ty} {tags : List (String × List Ty)} (h : Check.Spl
 
 mutual
 
-def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Check.Form (Γ.map (Ty.subst σ)) (Ty.subst σ t)
-  | .arg i h => .arg i (by simp only [List.getElem?_map, h, Option.map_some])
+def form {Γ : List Ty} {t : Ty} {Δ : List Ty} (env : Δ = Γ.map (Ty.subst σ)) : Check.Form Γ t → Check.Form Δ (Ty.subst σ t)
+  | .arg i h => .arg i (by simp only [env, List.getElem?_map, h, Option.map_some])
   | .int n => by rw [subst_builtin]; exact .int n
   | .bool b => by rw [subst_builtin]; exact .bool b
   | .float x => by rw [subst_builtin]; exact .float x
@@ -45,37 +45,37 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Check.Form (Γ.map (Ty.su
     rw [same]
     exact .text s k
   | .initial d args => .initial d (tys σ args)
-  | .row r es => Check.Row.settled cs.default? ⟨r.name⟩ (forms es)
-  | .call f es => .call (by simpa only [subst_mkFunc, List.map_nil, Option.map_none] using form f) (forms es)
-  | .case e h arms => .case (form e) (splits σ h) (formArms arms)
-  | .seq a b => .seq (form a) (form b)
-  | .scope a => .scope (form a)
+  | .row r es => Check.Row.settled cs.default? ⟨r.name⟩ (forms env es)
+  | .call f es => .call (by simpa only [subst_mkFunc, List.map_nil, Option.map_none] using form env f) (forms env es)
+  | .case e h arms => .case (form env e) (splits σ h) (formArms env arms)
+  | .seq a b => .seq (form env a) (form env b)
+  | .scope a => .scope (form env a)
   | .loop start more next result =>
-    .loop (forms start) (by simpa only [List.map_append, subst_builtin] using form more)
-      (by simpa only [List.map_append] using forms next) (by simpa only [List.map_append] using form result)
-  | .keep a b => .keep (form a) (by simpa only [List.map_append, List.map_cons, List.map_nil] using form b)
-  | .on es f => .on (forms es) (form f)
+    .loop (forms env start) (by simpa only [List.map_append, subst_builtin, env] using form rfl more)
+      (by simpa only [List.map_append, env] using forms rfl next) (by simpa only [List.map_append, env] using form rfl result)
+  | .keep a b => .keep (form env a) (by simpa only [List.map_append, List.map_cons, List.map_nil, env] using form rfl b)
+  | .on es f => .on (forms env es) (form rfl f)
   | .closedEnum d n => by rw [subst_enum, List.map_nil]; exact .closedEnum d n
-  | .number e => by rw [subst_builtin]; exact .number (by simpa only [subst_enum, List.map_nil] using form e)
-  | .openEnum e => by rw [subst_enum, List.map_nil]; exact .openEnum (by simpa only [subst_builtin] using form e)
+  | .number e => by rw [subst_builtin]; exact .number (by simpa only [subst_enum, List.map_nil] using form env e)
+  | .openEnum e => by rw [subst_enum, List.map_nil]; exact .openEnum (by simpa only [subst_builtin] using form env e)
   | .unit => by rw [subst_void]; exact .unit
 
-def forms {Γ ts : List Ty} : Check.Forms Γ ts → Check.Forms (Γ.map (Ty.subst σ)) (ts.map (Ty.subst σ))
+def forms {Γ ts : List Ty} {Δ : List Ty} (env : Δ = Γ.map (Ty.subst σ)) : Check.Forms Γ ts → Check.Forms Δ (ts.map (Ty.subst σ))
   | .nil => .nil
-  | .cons e es => .cons (form e) (forms es)
+  | .cons e es => .cons (form env e) (forms env es)
 
-def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.FormArms Γ tags t →
-    Check.FormArms (Γ.map (Ty.subst σ)) (tags.map fun x => (x.1, x.2.map (Ty.subst σ))) (Ty.subst σ t)
+def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} {Δ : List Ty} (env : Δ = Γ.map (Ty.subst σ)) :
+    Check.FormArms Γ tags t → Check.FormArms Δ (tags.map fun x => (x.1, x.2.map (Ty.subst σ))) (Ty.subst σ t)
   | .nil => .nil
-  | .cons e more => .cons (by simpa only [List.map_append] using form e) (formArms more)
-  | .raise kind more => .raise kind (formArms more)
+  | .cons e more => .cons (by simpa only [List.map_append, env] using form rfl e) (formArms env more)
+  | .raise kind more => .raise kind (formArms env more)
   | .raiseWith kind text more =>
-    .raiseWith kind (by simpa only [List.map_append, subst_builtin] using form text) (formArms more)
+    .raiseWith kind (by simpa only [List.map_append, subst_builtin, env] using form rfl text) (formArms env more)
 
 end
 
 def op (o : Op) : Op :=
-  if σ.isEmpty then o else { form := form cs σ o.form, method := o.method, handsOver := o.handsOver }
+  if σ.isEmpty then o else { form := form cs σ rfl o.form, method := o.method, handsOver := o.handsOver }
 
 def adapt (a : Adapt) : Adapt :=
   { params := a.params.map (·.map (op cs σ)), result := a.result.map (op cs σ) }
