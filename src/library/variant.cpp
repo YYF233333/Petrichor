@@ -148,14 +148,14 @@ FaultKind rows::variant_construct(const Type &T, const Variant &a1, Slot *r0) {
 		*r0 = pet_int_of_float(value);
 		return FaultKind::NONE;
 	}
-	Variant made = a1;
-	if (to == Variant::TRANSFORM3D && place(made)) {
-		return take_item(T, made, r0) ? FaultKind::NONE : FaultKind::ConstructFailed;
+	if (Variant placed = a1; to == Variant::TRANSFORM3D && place(placed)) {
+		return take_item(T, placed, r0) ? FaultKind::NONE : FaultKind::ConstructFailed;
 	}
 	if (from == Variant::NIL || from == Variant::OBJECT || only_variant(to, from)) {
 		return FaultKind::ConstructFailed;
 	}
 	const Variant *args[] = { &a1 };
+	Variant made;
 	GDExtensionCallError error;
 	gdextension_interface::variant_construct(GDExtensionVariantType(to), made._native_ptr(), reinterpret_cast<const GDExtensionConstVariantPtr *>(args), 1, &error);
 	return error.error == GDEXTENSION_CALL_OK && take_item(T, made, r0) ? FaultKind::NONE : FaultKind::ConstructFailed;

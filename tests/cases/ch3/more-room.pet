@@ -33,6 +33,20 @@
 	print(Transform3D(v) == Transform3D(turned, Vector3()))
 
 
+#> 3.1.2c 4.3.1.1: a container made from a Variant holds its items as long as anything else would
+#> call held_containers()
+#>   1
+#>   drop a
+#>   1
+#>   drop b
+@reflect func held_containers() -> void:
+	var v: Variant = [Item.new("a")]
+	print(Array(v).size())
+	v = {1: Item.new("b")}
+	print(Dictionary(v).size())
+	v = null
+
+
 #> 6.1.2.1a 3.1.1.2d: a transform by name becomes one with more room
 #> call transforms_by_name()
 #>   (2.0, 0.0, 0.0) (1.0, 2.0, 3.0, 1.0)
