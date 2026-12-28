@@ -17,7 +17,7 @@ const goal_description = [
 					"4: all cleared",
 				]
 const GOAL_2 = preload("res://breakout/scenes/levels/goal_test_level/goal_2.tscn")
-@onready var goal_2 = GOAL_2.instantiate(PackedScene.GEN_EDIT_STATE_MAIN_INHERITED) as Goal
+@onready var goal_2 = GOAL_2.instantiate() as Goal
 
 @onready var level: Node2D = $"../Level"
 @onready var bricks: Node2D = $"../Level/Bricks"

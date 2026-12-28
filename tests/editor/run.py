@@ -97,13 +97,6 @@ PLAY_KNOWN = {
     ),
     "ring": (),
 }
-# Upstream Ring passes GEN_EDIT_STATE_MAIN_INHERITED at goal_test_level_manager.pet:20, which stock export templates without TOOLS_ENABLED reject.
-EXPORT_PLAY_KNOWN = {
-    "ring": (
-        r"^ERROR: Edit state is only for editors, does not work without tools compiled\. at: _instantiate \(scene/resources/packed_scene\.cpp:",
-        r"ProgramError: NullFromEngine at:? goal_2\b.*goal_(?:5f)?test_(?:5f)?level_(?:5f)?manager",
-    ),
-}
 
 
 def copy_to(name, folder):
@@ -295,7 +288,7 @@ def plays(godot, names, template=None):
             stage(root, name)
             program = exported(godot, root, name, template) if template else godot
             command, options = ([program, "--headless"], {"cwd": program.parent}) if template and program else ([godot, "--headless", "--path", root], {})
-            known = PLAY_KNOWN.get(name, ()) + (EXPORT_PLAY_KNOWN.get(name, ()) if template else ())
+            known = PLAY_KNOWN.get(name, ())
             right &= bool(program) and all([play(command, root, name, driver, known=known, **options) for driver in DRIVERS[name]])
         failed |= not right
     return int(failed)
