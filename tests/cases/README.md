@@ -47,6 +47,10 @@ the differences and why.
 
 The programs whose names begin with `tables` have many values for the built-in
 functions. Their text without each `@reflect` is GDScript too, and
+`python tests/cases/scenes.py GODOT` compares the types of `$path` and `%Name` with the
+nodes that Godot finds there, in random scenes that inherit each other and have instances
+of each other.
+
 `python tests/cases/godot.py GODOT` runs them in Godot and compares. It does
 so too with the programs of `NAME.pet` for which `NAME.gd` beside it has the same in
 GDScript.

@@ -113,6 +113,12 @@ Writing entries:
 
 ### Fixed
 
+- Language lets a `Basis` or a `Transform2D` go where a `Transform3D` is wanted, and a `Transform3D` where a `Projection` is ([f082726e](https://github.com/YYF233333/Petrichor/commit/f082726e)).
+- Language takes the result of a lambda for `map` and its like from the place of the call, as in `var xs: Array[float] = ints.map(func(i): return i)` ([f082726e](https://github.com/YYF233333/Petrichor/commit/f082726e)).
+- Language compares a result with `Ok(...)` and `Err(...)`, as in `r == Ok(0)` ([437e0806](https://github.com/YYF233333/Petrichor/commit/437e0806)).
+- Language extends the inner class that `extends "res://shapes.pet".Circle` names, where it took the class of the file itself ([44248e7f](https://github.com/YYF233333/Petrichor/commit/44248e7f)).
+- Language refuses a second `get` or `set` of a property, a dropped `Result`, a step of 0 in `range`, a new value that would have to hold itself without end, and a class that is `pub` with a bound that is not ([f082726e](https://github.com/YYF233333/Petrichor/commit/f082726e)).
+- Runtime refuses a damaged artifact that names the last possible type, which it read out of bounds ([a2d11efd](https://github.com/YYF233333/Petrichor/commit/a2d11efd)).
 - Language builds arrays and dictionaries that are written out with thousands of items without running out of memory ([66b2903e](https://github.com/YYF233333/Petrichor/commit/66b2903e)).
 - Language no longer lets a value of one class of another language pass as another when the two extend each other ([3b49d612](https://github.com/YYF233333/Petrichor/commit/3b49d612)).
 - CLI and Editor list the scripts of other languages whose members a scene names, as these are not checked yet ([5b90f344](https://github.com/YYF233333/Petrichor/commit/5b90f344)).
