@@ -130,6 +130,7 @@ def writtenBase : Option Extends → Option Written
   | some e => some (match e.base with
     | .path p => .ofPath p
     | .script loc path => .preload loc.id path
+    | .within _ file path members => .ofMembers (.preload file.id path) members
     | .missing loc => .hole loc.id)
 
 def writtenBounds (ps : List Syntax.TypeParam) : List (List Written) :=

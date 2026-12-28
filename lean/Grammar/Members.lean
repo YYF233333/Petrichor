@@ -12,11 +12,17 @@ open Syntax
 
 /-! ## Accessors -/
 
+/-- [2.2.4] The word that begins an accessor. There is one for each direction. -/
+def direction (set : Bool) : Read Unit := do
+  if (← get).accessors.contains set then refuse "2.2.4" s!"a second `{if set then "set" else "get"}`"
+  modify fun left => { left with accessors := set :: left.accessors }
+  take
+
 /-- [1.4.1] `named_acc` -/
 def namedAccessor : Read Accessor := placed do
   let set ← isNext (.word "set")
   if !set && !(← isNext (.word "get")) then refuse "1.4.1" "`get` or `set` is missing"
-  take
+  direction set
   need "="
   return (.named · set (← identifier))
 
@@ -34,13 +40,13 @@ def accessorLine (deeper : Deeper) : Read (List Accessor) := do
     return first :: more
   | .word "get", _ =>
     return [← placed do
-      take
+      direction false
       if ← isNext (.sign "(") then brackets "(" ")" (pure ())
       need ":"
       return (.getter · (← suite deeper))]
   | .word "set", _ =>
     return [← placed do
-      take
+      direction true
       let params ← placed do
         let value ← brackets "(" ")" <| placed do return (.mk · false (some (← declared)) none false false none)
         return (.present · [value])
@@ -51,6 +57,7 @@ def accessorLine (deeper : Deeper) : Read (List Accessor) := do
 /-- [1.4.1] `[ ":" accessors ]`. Behind the block of a lambda they can begin in the next line ([1.2.4f]). -/
 def accessors (deeper : Deeper) : Read (Option (Part (List Accessor))) := do
   if (← get).afterBlock && (← atLine) && (← get).here.token == .sign ":" then nextLine
+  modify ({ · with accessors := [] })
   optional (takes (.sign ":")) <| placed do
     return (.present · (← if ← atLine then block (accessorLine deeper) else separated namedAccessor))
 
@@ -138,10 +145,13 @@ def base (deeper : Deeper) : Read Extends := placed do
   need "extends"
   match ← next with
   | .literal (.string path) =>
-    let base ← placed do take; return (Base.script · path)
-    -- The tree has no place for the classes within that file: only the place of `extends` covers them.
-    let _ ← many do
-      if ← takes (.sign ".") then return some (← typeSegment deeper Token.memberName?) else return none
+    let file : Read Loc := placed do take; return id
+    if (← ahead 0) != .sign "." then return ({ loc := ·, base := .script (← file) path })
+    let base ← placed do
+      let file ← file
+      let members ← many do
+        if ← takes (.sign ".") then return some (← typeSegment deeper Token.memberName?) else return none
+      return (Base.within · file path members)
     return ({ loc := ·, base })
   | _ => return ({ loc := ·, base := .path (← typePath deeper) })
 

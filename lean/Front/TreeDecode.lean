@@ -490,6 +490,11 @@ def Base.ofRaw? : Raw → Option Base
   | .slots .literal _ loc attrs (.value (.string file)) none none none none none => do
     exactly attrs []
     return .script loc file
+  | .list .typeName _ loc attrs .nothing (.slots .literal _ place more (.value (.string file)) none none none none none :: members) => do
+    exactly attrs []
+    exactly more []
+    let (members, none) ← TypeSegment.ofMembers? members | none
+    return .within loc place file members
   | r => match missing? r with
     | some loc => some (.missing loc)
     | none => return .path (← TypePath.ofRaw? r)

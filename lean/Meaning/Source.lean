@@ -342,7 +342,7 @@ def paramNode : Syntax.Param → Node
 /-- §2.1.1.3 -/
 def extendsNode : Syntax.Extends → Node
   | ⟨loc, .path path⟩ => made loc .extends_ [typeNode text (.path path 0)]
-  | ⟨loc, .script ..⟩ => outside loc "a base by its path"
+  | ⟨loc, .script ..⟩ | ⟨loc, .within ..⟩ => outside loc "a base by its path"
   | ⟨_, .missing loc⟩ => broken loc
 
 /-- §2.1.2.1 -/

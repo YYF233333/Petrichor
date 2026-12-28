@@ -468,6 +468,7 @@ def EnumValue.raw (value : EnumValue) : Raw :=
 def Base.raw : Base → Raw
   | .path of => of.raw 0
   | .script loc file => leaf .literal loc (data := .value (.string file))
+  | .within loc place file members => listed .typeName loc (leaf .literal place (data := .value (.string file)) :: TypeSegment.raws members)
   | .missing loc => Hole.missing.raw loc
 
 def Extends.raw (clause : Extends) : Raw :=

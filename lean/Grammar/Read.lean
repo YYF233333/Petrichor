@@ -59,6 +59,8 @@ structure Left where
   owed : Bool := false
   /-- What the class around has had so far. -/
   had : List Had := []
+  /-- The accessors of the variable that is being read, `true` for a `set` ([2.2.4]). -/
+  accessors : List Bool := []
   /-- How many levels there are below what is being read, as far as it is read ([1.1.5]). -/
   height : Nat := 0
   /-- The first word of each node so far, the last one first, and how many there are. The file is the first. -/

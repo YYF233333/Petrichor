@@ -340,6 +340,8 @@ inductive Base where
   | path (path : TypePath)
   /-- `extends "res://a.pet"`. -/
   | script (loc : Loc) (path : String)
+  /-- `extends "res://a.pet".Inner`. -/
+  | within (loc file : Loc) (path : String) (members : List TypeSegment)
   | missing (loc : Loc)
 
 structure Extends where
