@@ -1,6 +1,6 @@
 """Compares what the compiler reports for the cases with their marks.
 
-    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser | --recovery] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--write FILE] [--against FILE]
+    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--write FILE] [--against FILE]
 
 - CASES is the folder with the cases (its README.md says what a mark is), this one
   without it. It can be that of another worktree.
@@ -11,9 +11,6 @@
   that is the one that `scons lean_library` builds in this tree. It can be that of
   another worktree.
 - --parser does without the library: only the parser in C++ speaks, and all other marks wait.
-- --recovery takes the parser in C++ and the solver in the place of the editor's check, which
-  says of a file with a syntax error only that. These two go on behind the error. They look
-  at no scene, so the marks there wait. No other run does this, and it says nothing of the check.
 - --mutants takes the programs that mutants.py makes, at most MOST from each one (20).
 - --pairs takes the programs that pairs.py makes from the seeds 1 to SEEDS. In them the
   compiler may report that a constant always fails, and nothing else.
@@ -32,8 +29,8 @@ What is counted, by the part of the checker that answers for the mark:
 - waiting: the requested run omits the checker or scenes;
 - too much: an error without a mark. In a program without marks every error is.
 
-Every unmatched mark and every extra error fails a full check. With --parser and
---recovery, marks that wait are counted separately. A missing implementation is
+Every unmatched mark and every extra error fails a full check. With --parser,
+marks that wait are counted separately. A missing implementation is
 a gap in the checker and cannot establish that a program is illegal: an error that
 begins with `[unsupported]` answers for no mark, and is one too much. What the check
 could not look at in a scene is listed as a gap, and answers for no mark either.
@@ -326,9 +323,7 @@ def main():
     options.add_argument("--front", type=pathlib.Path, default=ROOT / "tests" / "front")
     options.add_argument("--program", type=pathlib.Path, default=PROGRAM)
     options.add_argument("--library", type=pathlib.Path, default=LIBRARY)
-    way = options.add_mutually_exclusive_group()
-    way.add_argument("--parser", action="store_true")
-    way.add_argument("--recovery", action="store_true")
+    options.add_argument("--parser", action="store_true")
     options.add_argument("--mutants", nargs="?", type=int, const=20)
     options.add_argument("--pairs", type=int)
     options.add_argument("--only")
@@ -350,7 +345,10 @@ def main():
         print("no such program")
         return 1
     count, wrong, ended = collections.Counter(), collections.defaultdict(list), []
-    reports, runs = reports_of(projects, [given.program.resolve(), *([] if given.parser else [given.library.resolve()]), *(["--recovery"] if given.recovery else [])], ended)
+    command = [given.program.resolve()]
+    if not given.parser:
+        command.append(given.library.resolve())
+    reports, runs = reports_of(projects, command, ended)
     if given.pairs:
         reports = {p.name: [r for r in reports[p.name] if not refused(p, r)] for p in projects if p.name in reports}
     parts, came_out = Parts(given.front, runs), {}
@@ -384,7 +382,7 @@ def main():
         states.write(given.write, came_out)
     if given.against:
         states.against(given.against, came_out)
-    failed = ended or much or total["elsewhere"] or total["missed"] or (total["waiting"] and not (given.parser or given.recovery))
+    failed = ended or much or total["elsewhere"] or total["missed"] or (total["waiting"] and not given.parser)
     return int(bool(failed) or len(reports) != len(projects))
 
 

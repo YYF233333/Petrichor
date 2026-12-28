@@ -1,7 +1,7 @@
 """Makes the page of every text that a user reads of an error, a warning or a hint, and
 compares it with tests/front/texts.txt.
 
-    python tests/front/texts.py [--accept | --recovery] [--program EXE] [--library LIB]
+    python tests/front/texts.py [--accept] [--program EXE] [--library LIB]
 
 Each text is there once, with the line of code that gets it and the mark under it. So
 whoever changes a text sees it in the diff, as its reader will. Two texts that differ only
@@ -15,9 +15,6 @@ text on this page comes from one of these programs.
 --accept writes the page anew. Each script diagnostic needs a real example.
 Internal compiler errors and what the compiler does not support fail the run separately
 and cannot supply examples.
-
---recovery compares the page with what the parser in C++ and the solver say, which go on
-behind a syntax error (tests/cases/run.py). It cannot write the page.
 """
 
 import argparse
@@ -93,15 +90,13 @@ def page(rows):
 
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    way = options.add_mutually_exclusive_group()
-    way.add_argument("--accept", action="store_true")
-    way.add_argument("--recovery", action="store_true")
+    options.add_argument("--accept", action="store_true")
     options.add_argument("--program", type=pathlib.Path, default=run.PROGRAM)
     options.add_argument("--library", type=pathlib.Path, default=run.LIBRARY)
     given = options.parse_args()
     table = (HERE / "diagnostics.txt").read_text(encoding="utf-8").split("## Rules")[0]
     codes = [line.split(" | ")[0] for line in table.splitlines() if line.count(" | ") == 5 and not line.startswith("#")]
-    found = list(reported([given.program.resolve(), given.library.resolve(), *(["--recovery"] if given.recovery else [])]))
+    found = list(reported([given.program.resolve(), given.library.resolve()]))
     unsupported = [row for row in found if not run.answers(row[0])]
     faults = [row for row in found if run.answers(row[0]) and row[0].code == "internal"]
     for title, rows in (("not supported or not checked, so without a text on the page:", unsupported),
@@ -125,7 +120,7 @@ def main():
         # Without the numbers of the lines, which tools/check_all.py would take for a difference.
         changes = difflib.unified_diff(written.splitlines(), made.splitlines(), "tests/front/texts.txt", "these texts", lineterm="", n=0)
         print(*(line for line in changes if not line.startswith("@@")), sep="\n")
-        print("tests/front/texts.txt does not have these texts." + ("" if given.recovery else " Read them, and run it again with --accept."))
+        print("tests/front/texts.txt does not have these texts. Read them, and run it again with --accept.")
     print(f"{made.count(chr(10) + '    ') // 2} texts of {len(shown)} codes")
     return 1 if unsupported or faults or lacking or written != made else 0
 
