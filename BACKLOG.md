@@ -125,6 +125,20 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   	var x := Alias.Hit.try_from(1)
   ```
   The checker reports nothing, and lowering then reports "Internal compiler error: the checker gave this expression no type." `Alias` is first checked inside the tentative check of the field's default (`Checker::named_type()`), which drops its error, and it is not checked again. With `try_from({})` only the empty dictionary's error shows. The code is illegal either way, but 0.5 spec §8.4 has a diagnostic give its reason, here "There is no script of this language at res://missing.pet.", which is what reading `Alias` in a function body gives. The rewrite of 0.6 fixes it, and the reproduction is an acceptance case of the new pipeline (dev `3deace9b`, 12-18).
+- The type that a generic call or construction is wanted for does not reach an argument that leaves its type arguments out as well (spec §3.5.4). `None` and `[]` have no type there:
+  ```gdscript
+  enum Box[T] { Empty, Full(value: T) }
+
+  func same[T](x: T) -> T:
+  	return x
+
+  func f() -> void:
+  	var a: Box[Box[int?]] = Box.Full(value = Box.Full(value = None))  # untyped at `None`
+  	var b: Box[int?] = same(Box.Full(value = None))                   # untyped at `None`
+  	var c: Array[Box[int?]] = [Box.Full(value = None)]                # accepted
+  	print(a, b, c)
+  ```
+  A struct is like the enum. `argument` in `lean/Front/Check/Call.lean` gives an argument its goal.
 
 ## Runtime
 

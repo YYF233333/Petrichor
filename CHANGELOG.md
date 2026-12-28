@@ -23,6 +23,9 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language refuses a case of an enum that would have to hold itself without end also where its type arguments are left out, as in `Box.Full(value = x)` for `Box[Loop].Full(value = x)` ([2d840f0b](https://github.com/YYF233333/Petrichor/commit/2d840f0b)).
+- Runtime makes a `Projection` from a `Basis` or a `Transform2D` in a `Variant`, and an `int` or a `float` from a `NodePath` in one, as it does where the type is known, where it reported `ConstructFailed` ([41c3fc30](https://github.com/YYF233333/Petrichor/commit/41c3fc30)).
+- Runtime reports `ElementType` when a packed array is made from an array in a `Variant` with an item that does not fit, so `PackedInt32Array(v)` with `[1, 1.5]` in `v` fails as with a known array, where it gave `[1, 1]` ([41c3fc30](https://github.com/YYF233333/Petrichor/commit/41c3fc30)).
 - Language takes `CONNECT_APPEND_SOURCE_OBJECT` in `connect`, which hands the sender as an `Object` to the callback, behind the values of the signal and before what `bind` gives, where it reported `ConnectFailed` ([6450219a](https://github.com/YYF233333/Petrichor/commit/6450219a)).
 - Language takes a conditional as the function of `connect`, `is_connected` and `disconnect`, as in `s.connect(f if c else g)`, with async methods and functions of different signatures as its arms, too ([6450219a](https://github.com/YYF233333/Petrichor/commit/6450219a)).
 - Language refuses an async method with a result in `is_connected` and `disconnect`, as in `connect`, since it can never be connected ([6450219a](https://github.com/YYF233333/Petrichor/commit/6450219a)).
