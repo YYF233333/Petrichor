@@ -55,8 +55,9 @@ public:
 
 	// The engine's meaning of a name outside every class.
 	std::optional<front::wire::Global> global(front::wire::NameId p_name) const;
-	// The questions about every global name, enum, class and member of the engine, for tests.
-	// Of a member only that of the class that declares it.
+	// The questions about every global name, enum, class, name list, member, builtin and
+	// operator of the engine and foreign scripts, for tests. Of a member only that of the
+	// class that declares it.
 	void questions(std::vector<front::wire::Fact> &r_questions) const;
 
 	// The engine's table changes only when an extension comes or goes.

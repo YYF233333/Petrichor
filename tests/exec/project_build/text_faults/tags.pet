@@ -1,0 +1,42 @@
+extends Node
+
+class Broken extends RefCounted:
+	var zero := 0
+
+	func _to_string() -> String:
+		return str(1 / zero)
+
+class Last extends Object:
+	func _to_string() -> String:
+		return "last"
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print(str(self))
+
+class DyingCounted extends RefCounted:
+	func _to_string() -> String:
+		return "counted"
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print(_to_string())
+			print(str(self))
+
+@reflect func alone() -> void:
+	var s := str(Broken.new())
+	print("after ", s)
+
+@reflect func inside() -> void:
+	print([Broken.new()])
+	print("after")
+
+@reflect func broken() -> RefCounted:
+	return Broken.new()
+
+@reflect func ends() -> void:
+	var kept := Last.new()
+	print("before ", kept)
+	kept.free()
+	var counted := DyingCounted.new()
+	print("counted ", counted)

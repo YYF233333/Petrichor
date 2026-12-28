@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint ff1140aa302d. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint cd7cb4083711. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -831,6 +831,7 @@
 6.2.2b 39bc3b4147ef 按字面类名过滤  ：已知过滤类为  T  时按该类验收结果。例如  find_children(" ", "MeshIn
 6.2.2c c565511441f3 向宿主传参与原生属性分离  ：已知允许传空的接口（如  set_owner(None) ）接受  T? ，未确认允许传空
 6.2.2d 84c2462d6515 窄位宽、浮点精度与返回核验  ：向宿主  int8 / 16 / 32 、 uint8 / 16 / 32  及  ch
+6.2.2e af771910e4c7 按枚举位宽收窄的属性  ：有些原生属性对脚本是  int ，写入它的 C++ 方法收的却是没有固定底层类型的枚举，扩展 | document narrow enum-backed property bit-width check
 6.2.3 d8862478873f try_  错误码包装与立即删除保护  ：
 6.2.3a 70a3ab76f5ea 对返回空对象并通过独立线程局部/全局错误码报告原因的原生接口，在保留原  T?  可空接口的同时提供  try_  形式
 6.2.3b 2274fef332f7 立即删除保护  适用于直接调用  .free() 、按名调用（ call("free")  /  callv ）以及经已

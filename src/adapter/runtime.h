@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <variant>
@@ -41,6 +42,7 @@ const k::TypeDecl::Enum *enum_declaration(const exec::Image &p_image, const exec
 
 struct Crossing;
 struct PetInstance;
+struct PreloadedValue;
 
 struct TaskRecord;
 
@@ -66,7 +68,8 @@ struct TaskRecord {
 		ALL,
 		ANY } kind = BODY;
 	std::unique_ptr<exec::Task> task;
-	const std::thread::id thread = std::this_thread::get_id();
+	std::vector<std::shared_ptr<const PreloadedValue>> preloads;
+	std::thread::id thread = std::this_thread::get_id(); // Another one only once Runtime::clear takes it over.
 	std::string entry;
 	const uint64_t id;
 	const Ctx owner;
@@ -183,12 +186,16 @@ public:
 	// owner: C.class.new (PetScript::maker).
 	static Taken taken(exec::EntryRef p_entry, bool p_on_object = true);
 	static Taken taken(const exec::TypeRecord &p_signature);
+	struct Failure {
+		exec::Slot fault;
+		exec::Raised at;
+	};
 	// The host enters an entry that takes the context sync: an independent
 	// sync(i) (spec §5.3.1). Its parameters are the Ctx, `p_self` unless that is null, and the
 	// arguments. Where their number or one of them is wrong, `r_error` says so, nothing
 	// runs, and whatever they held is let go. A ProgramError is reported here and gives
-	// null with CALL_OK (spec §4.1.3); `r_failed` tells it from a null that the entry gave.
-	godot::Variant call(exec::EntryRef p_entry, const PetInstance *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error, bool *r_failed = nullptr);
+	// null with CALL_OK (spec §4.1.3); `r_failure` tells it from a null that the entry gave.
+	godot::Variant call(exec::EntryRef p_entry, const PetInstance *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error, std::optional<Failure> &r_failure);
 	struct Callback {
 		const godot::Variant **args;
 		int count;
@@ -226,7 +233,7 @@ public:
 	void report_stuck(const std::string &p_entry);
 
 	// Before the library closes: the engine's values it keeps go while the
-	// engine is still there.
+	// engine is still there, and so do the tasks that threads outside of the engine have left.
 	void clear();
 
 private:
@@ -269,10 +276,6 @@ private:
 	uint64_t next_ticket = 1;
 	std::map<uint64_t, Wait> waits;
 	std::vector<TaskRef> tasks; // In adoption order.
-	struct Failure {
-		exec::Slot fault;
-		exec::Raised at;
-	};
 	std::map<uint64_t, std::map<uint64_t, Failure>> debts;
 
 	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args, const char *&r_error);
@@ -284,6 +287,7 @@ private:
 	uint64_t observe(const TaskRef &p_task, const std::vector<TaskRef> &p_targets);
 	void receive(Wait &p_wait);
 	void stop(const TaskRef &p_task, uint64_t p_reason);
+	void convert(TaskRecord &r_task);
 	bool bind_task(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
 	static uint32_t builtin(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	// Under mutex. No call to a script, no destruction of values.

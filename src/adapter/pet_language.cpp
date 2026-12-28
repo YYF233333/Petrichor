@@ -23,11 +23,13 @@ PetLanguage *PetLanguage::singleton = nullptr;
 
 // The scene tree is gone, and the engine is still there (main/main.cpp:5312-5349; 6b1d992).
 void PetLanguage::_finish() {
-	Runtime::get().drain(true);
+	Runtime &runtime = Runtime::get();
+	runtime.drain(true);
 	do {
-		clear_statics(Runtime::get().project()); // While their scripts are there, whose code can run with it.
+		clear_statics(runtime.project()); // While their scripts are there, whose code can run with it.
 	} while (PetInstance::drain_members());
 	PetScript::finish();
+	runtime.drain(true); // A game of artifacts alone has no script of the project to finish.
 }
 
 PackedStringArray PetLanguage::_get_reserved_words() const {

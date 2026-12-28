@@ -1,0 +1,4 @@
+class_name Atlas
+extends Resource
+
+pub var label: String = "atlas"

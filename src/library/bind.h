@@ -59,7 +59,4 @@ bool bind_storage(const exec::Image &p_image, uint32_t p_storage, const exec::Ho
 bool bind_request(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
 bool bind_prim(const exec::Image &p_image, uint32_t p_prim, const exec::Host::Types &p_types, exec::PrimFn &r_fn, std::string &r_error);
 
-// The Fault of a kind, as the run time keeps it (Runtime::fault).
-Slot fault_slot(FaultKind p_kind);
-
 } // namespace petrichor::library

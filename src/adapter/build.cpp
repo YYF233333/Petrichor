@@ -95,21 +95,17 @@ bool write_artifacts() {
 			ok = false;
 		}
 	}
-	bool sound = true;
 	int64_t partly = 0;
 	for (const CheckedFile &file : built.files) {
 		show(file.reports);
-		sound = sound && file.reports.errors.empty();
+		ok = ok && (is_headless() ? file.reports.errors.empty() : file.can_try);
 		partly += !file.gaps.empty();
 		list_gaps(file);
-	}
-	if (!is_headless()) {
-		return ok;
 	}
 	if (partly > 0) {
 		UtilityFunctions::print(vformat("Scenes and resource files that Petrichor did not check in full: %d. Run with --verbose to see what and why.", partly));
 	}
-	return ok && sound;
+	return ok;
 }
 
 #endif

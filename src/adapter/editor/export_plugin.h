@@ -39,7 +39,7 @@ public:
 	void _export_file(const godot::String &p_path, const godot::String &p_type, const godot::PackedStringArray &p_features) override;
 	void _export_end() override { forget(); }
 
-	// Whether an export since the start lacked the program of a script.
+	// Whether an export since the start lacked the program of a script, or had an error in another file.
 	bool has_failed() const { return failed; }
 };
 

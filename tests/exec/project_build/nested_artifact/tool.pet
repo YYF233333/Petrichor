@@ -1,0 +1,22 @@
+class_name Producer
+extends Node
+
+class Shelf extends RefCounted:
+	func pick() -> String:
+		return ""
+
+class Full extends Shelf:
+	func pick() -> String:
+		return preload("room.tscn").resource_path
+
+static func ask(shelf: Shelf) -> String:
+	return shelf.pick()
+
+@reflect func nested() -> Callable:
+	return func() -> Callable:
+		return func() -> String:
+			return preload("room.tscn").resource_path
+
+@reflect func dispatched() -> Callable:
+	return func() -> String:
+		return Producer.ask(Full.new())

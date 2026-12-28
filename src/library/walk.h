@@ -2,6 +2,7 @@
 
 #include "library/item.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -41,7 +42,10 @@ enum class Order {
 };
 Order less(const Node &a, const Node &b);
 
-// What `str` shows; `p_inside` another value, where a text has quotes.
-String text_of(const Node &a, bool p_inside = false);
+// What `str` shows, or the first error of a `_to_string` in it.
+Or<String> text_of(const Node &a);
+
+// Visits the objects, functions and plain values in it, also those that closures have captured.
+void each_part(const Node &a, const std::function<void(const Node &)> &p_visit);
 
 } // namespace petrichor::library

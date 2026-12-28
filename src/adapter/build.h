@@ -36,12 +36,15 @@ struct Built {
 	Reports reports; // A script with an artifact can have warnings and hints, and one without.
 };
 
+constexpr char SETTINGS[] = "res://project.godot";
+
 // A scene or a resource file, or the project's settings as res://project.godot. An error in
 // one takes no artifact away.
 struct CheckedFile {
 	godot::String path;
 	Reports reports;
 	std::vector<std::string> gaps; // What was not checked in it, and why. None of it is an error.
+	bool can_try = true; // Each error is a value that is still to be filled in (spec §7.1.2).
 };
 
 struct BuiltProject {
@@ -59,8 +62,7 @@ godot::PackedByteArray packed(const std::vector<uint8_t> &p_bytes);
 
 // Writes what a game loads for every script to artifact_path(), and reports what is wrong in
 // scripts and scenes. Warnings and hints are shown too, and are no failure (spec §7.1.2). False
-// if a script has no artifact, and without a window also for an error in a scene: that is the
-// check whose exit code counts, while an editor lets the user try such a scene.
+// for any error, but for one that an editor with a window lets the user try (CheckedFile::can_try).
 bool write_artifacts();
 
 #endif

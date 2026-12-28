@@ -453,6 +453,16 @@ leaves empty. `Item.required` comes after every body (`DeclView.stratum`), so no
 private def filled_5_1_2_2 {σ : Type} (at_ : Out.Place) (c : DeclId) («given» : List DeclId) : Judge σ Unit :=
   .refuted (owed c given) at_
 
+/-- §6.6.3.1: what the root's class leaves empty and no scene can store has to be given where the scene is instantiated.
+A variable that the host finds by its name can come from the file, so of that one nothing is certain here. -/
+private def filled_6_6_3_1 {σ : Type} (at_ : Out.Place) (c : DeclId) («given» : List DeclId) : Judge σ Unit :=
+  .refuted (fun v => owed c («given» ++ (v.item (.required c)).filter (isOpen v)) v) at_
+where
+  isOpen (v : DeclView) (d : DeclId) : Bool :=
+    (v.decl? d).any fun e => e.annotations.any fun a =>
+      let note : String := v.fact (.text a)
+      note == "reflect" || note.startsWith "export"
+
 /-- `C.new(args)` at `n`, which goes to `k`. -/
 def created (n : UInt32) (k : Callee) (d : DeclId) (args : List Passed) : Judge St Worked := do
   let mut es := []
@@ -513,6 +523,8 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   let at_ := c.at_ n
   if let .create x := k.target then return ← created c n k x args
   if let .build fields tag := k.target then return ← constructed c n k fields tag args
+  if let (true, .cls (.script d) _) := (k.setsMembers, k.result.ty) then
+    filled_6_6_3_1 at_ d (k.sets.filterMap fun (_, s) => match s.member with | .member field => some field.decl | _ => none)
   if args.any (·.name.isSome) then noCode "an argument with a name" at_
   let args := args.map (·.value)
   let calls (to : Target) : Judge St Worked := do

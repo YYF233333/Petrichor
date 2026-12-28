@@ -107,6 +107,34 @@ private def needsOfUse (f : FuncUse) : List Need :=
 
 mutual
 
+private def needsOfForm {Γ : List Ty} {t : Ty} : Check.Form Γ t → List Need
+  | .arg .. | .int _ | .bool _ | .float _ | .text .. | .closedEnum .. | .unit => []
+  | .initial d args => needsOfOwner (((cs.items.get? d).map (·.1)).getD d) args
+  | .row (ps := ps) r es => (if r.name matches .str `make _ then classesInAll ps else []) ++ needsOfForms es
+  | .call f es => needsOfForm f ++ needsOfForms es
+  | .case e _ arms => needsOfForm e ++ needsOfFormArms arms
+  | .seq a b => needsOfForm a ++ needsOfForm b
+  | .scope a => needsOfForm a
+  | .loop start more next result => needsOfForms start ++ needsOfForm more ++ needsOfForms next ++ needsOfForm result
+  | .keep a b => needsOfForm a ++ needsOfForm b
+  | .on es f => needsOfForms es ++ needsOfForm f
+  | .number e => needsOfForm e
+  | .openEnum e => needsOfForm e
+
+private def needsOfForms {Γ ts : List Ty} : Check.Forms Γ ts → List Need
+  | .nil => []
+  | .cons e es => needsOfForm e ++ needsOfForms es
+
+private def needsOfFormArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : Check.FormArms Γ tags t → List Need
+  | .nil => []
+  | .cons e more => needsOfForm e ++ needsOfFormArms more
+  | .raise _ more => needsOfFormArms more
+  | .raiseWith _ text more => needsOfForm text ++ needsOfFormArms more
+
+end
+
+mutual
+
 private def needsOf : Exp → List Need
   | .const t _ | .var _ t | .self _ t => classesIn t
   | .read _ x t => needsOfCell x ++ classesIn t
@@ -114,11 +142,7 @@ private def needsOf : Exp → List Need
   | .function _ (some on) _ f => needsOfUse cs f ++ needsOfRecv on
   | .signal _ on owner _ t args => needsOfOwner owner args ++ needsOfRecv on ++ classesIn t
   | .closure _ h es => classesIn h.type.ty ++ needsOfAll es
-  | .op _ o es =>
-    let fields := match o.form with
-      | .row (ps := ps) ⟨.str `make _⟩ _ => classesInAll ps
-      | _ => []
-    classesIn o.gives ++ fields ++ needsOfAll es
+  | .op _ o es => classesIn o.gives ++ needsOfForm cs o.form ++ needsOfAll es
   | .call _ to es => needsOfTarget to ++ needsOfAll es
   | .new _ _ es xs t => classesIn t ++ needsOfAll es ++ needsOfGiven xs
   | .pick c a b t => classesIn t ++ needsOf c ++ needsOf a ++ needsOf b
@@ -251,14 +275,18 @@ private def endless (flows : List Flow) : List TypeParamId :=
     let on := from_ f.to_
     if on.contains f.from_ then on.filter fun p => (from_ p).contains f.from_ else []).eraseDups
 
-/-- All that comes with the needs, by what is there before each, and the needs that are left where the fuel ends. -/
-private def close (brings : Found → Need → List Need) : (fuel : Nat) → List Need → Found → Found × List Need
-  | 0, rest, found => (found, rest)
-  | _, [], found => (found, [])
-  | n + 1, need :: rest, found =>
+/-- All that comes with the needs, by what is there before each, and the needs that are left where the fuel ends. Only an
+instance that is new takes some. -/
+private def close (brings : Found → Need → List Need) (fuel : Nat) (needs : List Need) (found : Found) : Found × List Need :=
+  match needs with
+  | [] => (found, [])
+  | need :: rest =>
     let there := found.getD need.1 []
-    if there.contains need.2 then close brings n rest found
-    else close brings n (brings found need ++ rest) (found.insert need.1 (need.2 :: there))
+    if there.contains need.2 then close brings fuel rest found else
+    match fuel with
+    | 0 => (found, need :: rest)
+    | n + 1 => close brings n (brings found need ++ rest) (found.insert need.1 (need.2 :: there))
+termination_by (fuel, needs.length)
 
 structure Listed where
   found   : Found

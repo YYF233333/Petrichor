@@ -222,8 +222,8 @@ class Function:
         if kind == "request":
             if self.faults and value:
                 body = f"""	auto &&answer = {call};
-	if (answer.fault != FaultKind::NONE) {{
-		*r = fault_slot(answer.fault);
+	if (answer.fault) {{
+		*r = answer.fault;
 		return {self.fault};
 	}}
 	{self.give('std::move(answer.value)')}

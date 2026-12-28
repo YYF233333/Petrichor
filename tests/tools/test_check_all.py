@@ -150,6 +150,16 @@ class CheckAll(unittest.TestCase):
         diff = next(self.runs.glob("*/changes.txt")).read_text(encoding="utf-8")
         self.assertIn("+ test.cpp:7:", diff)
 
+    def test_second_report_at_one_place_in_the_editor(self):
+        end = "random: exit 0\nrandom: 40 scenes and 0 resources compared, without 0 inner ones that are data\n"
+        for line in ("ring: only in the editor: a.pet:3: mismatch at `x`: Expected \"int\", found \"String\".\n",
+                     "ring: amiss: ERROR: 2 resources still in use at exit (run with --verbose for details).\n"):
+            with self.subTest(line):
+                once, twice = ({"editor-real": (1, line * times + end)} for times in (1, 2))
+                self.assertEqual(self.compare(once, once, "--fail-on-regression")[0], 0)
+                self.assertEqual(self.compare(once, twice, "--fail-on-regression")[0], 3)
+                self.assertEqual(self.compare(twice, once, "--fail-on-regression")[0], 0)
+
     def test_cannot_compare(self):
         summary = "all  0  0  2  0\n2 programs, 0 without marks; 0 errors too much\n"
         cases = {"cases": (1, summary, "missed | first\nmissed | second\n")}

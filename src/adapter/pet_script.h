@@ -15,6 +15,7 @@
 #include <godot_cpp/templates/hash_set.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -36,7 +37,7 @@
 namespace petrichor {
 
 struct PetInstance;
-struct PreloadBatch;
+struct PreloadedValue;
 
 // A new independent host entry can abandon objects between object.new and
 // object.deliver. Its cleanup must leave any outer construction alone.
@@ -78,7 +79,7 @@ class PetScript : public godot::ScriptExtension {
 	// The members that the engine finds by their names without an entry: those of a test's
 	// fixture, which of_artifact fills in as it makes the script. No other script has any.
 	godot::HashMap<godot::StringName, const exec::Member *> fixture_members;
-	std::vector<std::shared_ptr<const PreloadBatch>> preloads;
+	std::vector<std::shared_ptr<const PreloadedValue>> preloads;
 	// The engine's classes that fits() has found to fit.
 	mutable godot::HashSet<godot::StringName> fitting;
 
@@ -230,9 +231,9 @@ struct PetInstance {
 	// The members that must have a value and have none.
 	std::vector<const exec::Member *> lacking() const;
 
-	// Both queue what the instance holds for drain_members, and are false where that is nothing.
-	bool retire(std::unique_ptr<exec::Slot[]> p_left);
-	bool empty();
+	void each_held(const std::function<void(const exec::TypeRecord &p_type, const exec::Slot *p_at)> &p_visit);
+	// Queues what `p_goes` picks of that for drain_members. False where it picks nothing.
+	bool let_go(const std::function<bool(const exec::TypeRecord &p_type, const exec::Slot *p_at)> &p_goes);
 
 	// The association ends at unbind. A lookup already in progress keeps the
 	// instance storage through the access, without holding the host object.

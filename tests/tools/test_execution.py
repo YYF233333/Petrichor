@@ -84,6 +84,41 @@ class Execution(unittest.TestCase):
         self.assertTrue(load(PRINTED))
         self.assertEqual(play(wanted + PRINTED + "0 failed\n-1\n"), 0)
 
+    def test_known_errors_of_a_project(self):
+        font = "ERROR: Failed loading resource: res://art/pixel_rpg.ttf.\n   at: _load (core/io/resource_loader.cpp:317)\n"
+        plugin = "SCRIPT ERROR: Parse Error: Not all code paths return a value.\n          at: GDScript::reload (res://breakout/addons/shaderV/uv/pixelate.gd:27)\n"
+        ours = plugin.replace("addons/shaderV/uv", "scenes")
+        for name, said, known in (("deck", font, True), ("fps", font, False), ("deck", font.replace("pixel_rpg.ttf", "card.pet"), False),
+                                  ("ring", plugin, True), ("deck", plugin, False), ("ring", ours, False)):
+            with self.subTest(name, said=said):
+                self.assertEqual(EDITOR.faults(said, EDITOR.KNOWN.get(name, ())) == [], known)
+        for name, known in EDITOR.KNOWN.items():
+            for fault in FAULTS:
+                with self.subTest(name, fault=fault):
+                    self.assertEqual(len(EDITOR.faults(fault, known)), 1)
+        self.assertEqual(len(EDITOR.faults(font * 2)), 2)
+
+    def test_repeated_reports(self):
+        self.assertEqual(EDITOR.differences(["same", "extra", "twice", "twice"], ["same", "same", "twice", "gone", "gone"]), (["gone"], ["extra", "twice"]))
+
+    def test_play(self):
+        """The milestones, the exit code and what the engine says each count."""
+        right = "".join(f"PLAY {milestone}\n" for milestone in EDITOR.DRIVERS["fps"]["fps"])
+
+        def played(said, code=0):
+            def engine(command, stdout, **_):
+                stdout.write(said.encode())
+                return subprocess.CompletedProcess(command, code)
+
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(subprocess, "run", engine):
+                return EDITOR.play(["godot"], pathlib.Path(folder, "play-fps"), "fps", "fps")
+
+        self.assertTrue(played(right))
+        self.assertFalse(played(right, -11))
+        for said in ("", right.partition("\n")[2], right + "FAIL not done after 1200 frames\n", *(right + fault for fault in FAULTS)):
+            with self.subTest(said):
+                self.assertFalse(played(said))
+
     def test_wanted_refusal(self):
         self.assertEqual(GAMES.amiss(REFUSED, REFUSAL), [])
         for said in ("", REFUSED * 2, REFUSED.replace("4:2", "5:2"), REFUSED.replace("later", "count"), *(REFUSED + fault for fault in FAULTS[1:])):

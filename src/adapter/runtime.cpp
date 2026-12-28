@@ -187,7 +187,25 @@ exec::Domain &Runtime::project() {
 }
 
 void Runtime::clear() {
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		for (const auto &t : tasks) {
+			if (t->stage != TaskRecord::RUNNING && t->stage != TaskRecord::DRAINING) {
+				t->thread = std::this_thread::get_id();
+			}
+		}
+	}
 	drain(true);
+	{
+		// What still ran on a thread that is gone. Letting go of it can come back for the lock.
+		decltype(waits) asleep;
+		decltype(tasks) left;
+		decltype(debts) owed;
+		std::lock_guard<std::mutex> lock(mutex);
+		asleep.swap(waits);
+		left.swap(tasks);
+		owed.swap(debts);
+	}
 	clear_engine();
 	enum_tables.clear();
 }
@@ -814,7 +832,6 @@ void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fa
 	exec::Thread &thread = exec::this_thread();
 	exec::Outcome out;
 	bool received = false;
-	std::vector<std::shared_ptr<const PreloadBatch>> preloads; // None for a task that only stops.
 	{
 		const Entered in(Ctx::running(*p_task));
 		const uint64_t plan = p_task->plan;
@@ -825,7 +842,6 @@ void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fa
 				out.values = { p_fault };
 			}
 		} else {
-			preloads = retain_running(p_task->task->image());
 			out = p_task->task->resume(thread, p_value.data(), &received);
 		}
 	}
@@ -947,6 +963,24 @@ void Runtime::stop(const TaskRef &p_task, uint64_t p_reason) {
 	settle(p_task, std::move(out));
 }
 
+void Runtime::convert(TaskRecord &r_task) {
+	const library::Owned hold(*std::exchange(r_task.conversion, nullptr), &r_task.converter);
+	if (r_task.outcome.status != exec::Outcome::DONE || r_task.outcome.exit != k::ExitKind::OK) {
+		return;
+	}
+	const auto &entry = exec::function_of(r_task.converter).target.info();
+	const Ctx ctx = Ctx::running(r_task);
+	std::vector<Slot> args(entry.params.front()->width);
+	ctx.write(*entry.params.front(), args.data());
+	args.insert(args.end(), r_task.outcome.values.begin(), r_task.outcome.values.end());
+	r_task.outputs = entry.outputs;
+	const Entered in(ctx);
+	r_task.outcome = exec::run_function(exec::this_thread(), r_task.converter, args.data());
+	if (r_task.outcome.exit == k::ExitKind::FAULT) {
+		report(r_task.outcome, r_task.entry);
+	}
+}
+
 void Runtime::drain(bool p_leaving) {
 	std::deque<uint64_t> wave, wake;
 	for (;;) {
@@ -1015,26 +1049,17 @@ void Runtime::drain(bool p_leaving) {
 		}
 		collect(task->id, task->outputs, task->outcome);
 		if (task->conversion) {
-			const library::Owned hold(*task->conversion, &task->converter);
-			if (task->outcome.status == exec::Outcome::DONE && task->outcome.exit == k::ExitKind::OK) {
-				const auto &entry = exec::function_of(task->converter).target.info();
-				const Ctx ctx = Ctx::running(*task);
-				std::vector<Slot> args(entry.params.front()->width);
-				ctx.write(*entry.params.front(), args.data());
-				args.insert(args.end(), task->outcome.values.begin(), task->outcome.values.end());
-				task->outputs = entry.outputs;
-				const Entered in(ctx);
-				task->outcome = exec::run_function(exec::this_thread(), task->converter, args.data());
-				if (task->outcome.exit == k::ExitKind::FAULT) {
-					report(task->outcome, task->entry);
-				}
-			}
-			task->conversion = nullptr;
+			convert(*task);
+			// The tasks that it has started end before their owner does, as those of the body.
+			std::lock_guard<std::mutex> lock(mutex);
+			task->stage = TaskRecord::FINISHING;
+			continue;
 		}
 		if (task->task && PetExecTest::logging_tasks()) {
 			PetExecTest::record_task(task->entry + " " + outcome_text(task->outputs, task->outcome));
 		}
 		task->task.reset();
+		task->preloads.clear();
 		std::lock_guard<std::mutex> lock(mutex);
 		task->stage = TaskRecord::DONE;
 		for (auto &[_, waiting] : waits) {
@@ -1116,6 +1141,7 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	const Ctx ctx = Ctx::running(*task);
 	ctx.write(layout, args.data());
 	task->task = exec::Task::make(p_site.entry.image->hold(), p_site.entry.entry, args.data());
+	task->preloads = retain_running(*p_site.entry.image);
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		if (p_site.method && !PetInstance::live(task->receiver)) {
@@ -1202,8 +1228,11 @@ uint32_t Runtime::task_detach(exec::Thread &, void *p_context, const Slot *p_arg
 		return 1;
 	}
 	task->root = root;
-	if (task->stage == TaskRecord::DONE && task->outcome.exit == k::ExitKind::FAULT) {
-		runtime.debts.at(task->owner_id).erase(task->id);
+	if (const auto owed = runtime.debts.find(task->owner_id); owed != runtime.debts.end()) {
+		owed->second.erase(task->id);
+		if (owed->second.empty()) {
+			runtime.debts.erase(owed);
+		}
 	}
 	return 0;
 }
@@ -1376,10 +1405,12 @@ Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::st
 	return p_thread.raise(out.values[0], std::move(out.at));
 }
 
-Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error, bool *r_failed) {
-	bool failed = false;
-	bool &says = r_failed ? *r_failed : failed;
-	says = false;
+Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error, std::optional<Failure> &r_failure) {
+	const auto fails = [&](const char *p_kind) {
+		report(p_kind, p_entry.info().name);
+		r_failure = Failure{ fault(p_kind), {} };
+		r_failure->at.reported = true;
+	};
 	// The engine reads all three, whatever the first says
 	// (core/object/script_language_extension.h:949-958; 6b1d992).
 	r_error = { GDEXTENSION_CALL_OK, 0, 0 };
@@ -1401,8 +1432,7 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	const auto preloads = retain_running(image); // Letting go of them can run code, still within the lending.
 	drain();
 	if (self && !PetInstance::live(self->binding)) {
-		says = true;
-		report("BindingTerminated", info.name);
+		fails("BindingTerminated");
 		return Variant();
 	}
 	const Ctx ctx = Ctx::sync(next_scope++);
@@ -1421,18 +1451,21 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 		out = exec::run_sync(thread, image, p_entry.entry, slots.data());
 	}
 	finish(ctx, p_entry, out);
-	says = out.status != exec::Outcome::DONE || out.exit != k::ExitKind::OK;
 	if (out.status == exec::Outcome::STUCK) {
 		report_stuck(info.name);
 	}
-	if (says || info.outputs.empty()) {
+	if (out.exit == k::ExitKind::FAULT) {
+		r_failure = Failure{ out.values[0], std::move(out.at) };
+	} else if (out.status != exec::Outcome::DONE || out.exit != k::ExitKind::OK) {
+		r_failure = Failure{ fault("CallFailed"), {} };
+	}
+	if (r_failure || info.outputs.empty()) {
 		return Variant();
 	}
 	const exec::TypeRecord &given = *info.outputs[0];
 	Variant result;
 	if (!to_variant(given, out.values.data(), result)) {
-		says = true;
-		report(gone(given), info.name);
+		fails(gone(given));
 	}
 	if (given.drop) {
 		given.drop(given, out.values.data());

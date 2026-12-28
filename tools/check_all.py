@@ -246,7 +246,7 @@ def observations(folder, name, note):
             raise ValueError(f"{path}: missing project results for {', '.join(sorted(missing))}")
         if "random" not in recorded:
             note(f"{path}: no exit recorded for random, comparing its scene differences only")
-        reports = [line for line in lines if ": only in the " in line or ": node: " in line]
+        reports = [line for line in lines if ": only in the " in line or ": node: " in line or ": amiss: " in line]
         lines = reports + [line for line in exits if not line.endswith(": exit 0")]
     elif name == "compiler-tests":
         parts = sum(line.startswith("== compiler-") for line in lines) or 1

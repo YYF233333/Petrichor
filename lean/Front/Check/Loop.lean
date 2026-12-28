@@ -14,7 +14,7 @@ next one assumes it, and nothing of the round stays. So a loop that takes nothin
 known before it is checked once.
 
 A repeated head witnesses oscillation. Running out of trials says only that the checker
-has no answer. In either case, check for independent errors with the head facts unknown.
+has no answer. In either case an error counts if all the rounds report it that differ in the open facts.
 -/
 
 namespace Check
@@ -116,17 +116,41 @@ theorem same_ok {h back : Flow} {k : FlowKey} {x : k.Val} (same : h.same back = 
   rw [known] at e
   cases b : back.at_ k <;> simp_all [sameKnown]
 
-def combine (h n : Flow) (join : {α : Type} → [DecidableEq α] → Known α → Known α → Known α) : Flow where
-  live := join h.live n.live
+def combine (h n : Flow) (join : (k : FlowKey) → Known k.Val → Known k.Val → Known k.Val) : Flow where
+  live := join .live h.live n.live
   now := Array.ofFn (n := width h n) fun x =>
-    { empty := join (h.local_ x).empty (n.local_ x).empty, held := join (h.local_ x).held (n.local_ x).held }
-  shown := (paths h n).eraseDups.map fun p => { path := p, what := join (h.at_ (.shown p)) (n.at_ (.shown p)) }
-  rest := join h.rest n.rest
+    { empty := join (.empty x) (h.local_ x).empty (n.local_ x).empty, held := join (.held x) (h.local_ x).held (n.local_ x).held }
+  shown := (paths h n).eraseDups.map fun p => { path := p, what := join (.shown p) (h.at_ (.shown p)) (n.at_ (.shown p)) }
+  rest := join .rest h.rest n.rest
+
+def isKnown {α : Type} : Known α → Bool
+  | .ok _ => true
+  | .error _ => false
 
 /-- §3.7.2.2: an undetermined coordinate keeps its hypothesis only for the next trial. -/
-def advance (h back : Flow) : Flow := h.combine back fun a b => match b with
-  | .ok _ => b
-  | .error _ => a
+def advance (h back : Flow) : Flow := h.combine back fun _ a b => if isKnown b then b else a
+
+def undecided (h back : Flow) : List FlowKey := (keys h back).filter fun k => isKnown (h.at_ k) && !isKnown (back.at_ k)
+
+def _root_.Check.FlowKey.bare : (k : FlowKey) → k.Val
+  | .live => true
+  | .empty _ => true
+  | .shown _ => none
+  | .rest => none
+  | .held _ => ({} : Trace)
+
+def loosened (h back : Flow) : Flow :=
+  h.combine back fun k a b => if isKnown a && !isKnown b then .ok k.bare else a
+
+def hidden (h back : Flow) (j : FlowKey) (why : Reason) : Flow :=
+  h.combine back fun k a _ => if k = j then .error why else a
+
+/-- Only a signature can come back once it is lost. All else a loop only takes away. -/
+def signed (f : Flow) : FlowKey → Bool
+  | .held x => match (f.local_ x).held with
+    | .ok t => t.sig.isSome
+    | .error _ => false
+  | _ => false
 
 end Flow
 
@@ -145,11 +169,19 @@ structure Assigned where
 
 /-- Only writes can invalidate a prior projection or the evidence held with a value. A new
 local, or one the loop never writes, still has its own type. -/
-def uncertain (xs : List Assigned) (s : St) (why : Reason) : Flow :=
+def guessed (xs : List Assigned) (s : St) (g : Guess) : Flow :=
   let writes := xs.filterMap fun x => (s.names.getD x.name []).head?
+  let fact {α : Type} (declared : α) (x : Known α) : Known α := match g with
+    | .entry => x
+    | .bare => .ok declared
+    | .unknown why => .error why
   { s.flow with
-    now := s.flow.now.mapIdx fun i x => if writes.contains i then { x with held := .error why } else x
-    shown := s.flow.shown.map fun x => if writes.contains x.path.local_ then { x with what := .error why } else x }
+    now := s.flow.now.mapIdx fun i x => if writes.contains i then { x with held := fact ({} : Trace) x.held } else x
+    shown := s.flow.shown.map fun x => if writes.contains x.path.local_ then { x with what := fact none x.what } else x }
+
+structure Trial where
+  head    : Flow
+  reports : List Diag
 
 def oscillation (seen : List Flow) (h back : Flow) : List FlowKey :=
   if seen.any (·.same back) then h.clash back else []
@@ -161,21 +193,52 @@ theorem oscillation_iff {seen : List Flow} {h back : Flow} :
   simp only [oscillation, ← Flow.same_iff, ← List.any_eq_true, ← Flow.clash_iff]
   split <;> simp_all
 
-/-- Only facts shared by every head in the cycle can support another diagnostic. -/
-def common (why : Reason) (seen : List Flow) (h back : Flow) : Flow :=
-  (h :: seen.takeWhile (!·.same back)).foldl (init := back) fun f g =>
-    f.combine g fun a b => if Flow.sameKnown a b then a else .error why
+/-- The trials since the head was `h` before, the last one first. -/
+def cycle (h : Flow) : List Trial → List Trial
+  | [] => []
+  | t :: ts => if t.head.same h then [t] else t :: cycle h ts
+
+/-- Behind the loop only facts shared by every head in the cycle are known. -/
+def common (why : Reason) (heads : List Flow) (h : Flow) : Flow :=
+  heads.foldl (init := h) fun f g => f.combine g fun _ a b => if Flow.sameKnown a b then a else .error why
+
+/-- The errors that all of these rounds report and `q` does not. -/
+def shared (rounds : List (List Diag)) (q : St) : List Diag :=
+  match rounds with
+  | [] => []
+  | ds :: more => ds.filter fun d =>
+    d.isError && more.all (·.any (·.key == d.key)) && !q.reports.any (·.key == d.key)
+
+def reach (rests : List (FlowKey × List FlowKey)) : Nat → List FlowKey → List FlowKey
+  | 0, ks => ks
+  | n + 1, ks => reach rests n (ks ++ ks.flatMap fun k => (rests.lookup k).getD []).eraseDups
 
 section
 variable (again : Way) (meet : DeclView → St → List Flow → Flow)
   (at_ : Place) (xs : List Assigned) (told : St → List FlowKey → Issue × List Stand) (m : Step)
 
-/-- Check independent errors without assuming a disputed fact. At the limit nested loops
-also get a single pass. -/
+/-- What is known behind a loop whose head is in part unknown. At the limit nested loops also get a single pass. -/
 def recheck (v : DeclView) (s : St) (left : Nat) (head : Flow) (why : Reason) : St :=
   match left with
-  | k + 1 => m.run v { s with flow := head, loopFuel := some (.ok k) }
-  | 0 => { m.run v { s with flow := head, loopFuel := some (.error why) } with loopFuel := some (.ok 0) }
+  | k + 1 => m.run v { s with flow := head, rounds := some (.retries k) }
+  | 0 => { m.run v { s with flow := head, rounds := some (.once (.unknown why)) } with rounds := some (.retries 0) }
+
+/-- §3.7.2.2: the head that follows `h`, and the retries that are left. A fact that has moved takes those back to the way in
+that rest on it and on which it does not rest. That one rests on another shows where hiding the other hides it too. -/
+def nextHead (v : DeclView) (s : St) (fuel : Nat) (h back : Flow) : Flow × Nat :=
+  let n := h.advance back
+  let moved := h.clash back
+  let away := s.flow.clash n
+  if fuel == 0 || !(away.any fun k => s.flow.signed k && moved.any (· != k)) then (n, fuel) else
+  let ks := (moved ++ away).eraseDups
+  let (rests, left) := ks.foldl (init := (([] : List (FlowKey × List FlowKey)), fuel)) fun (rests, left) k =>
+    let q := m.run v { s with flow := h.hidden back k (.internal at_), rounds := some (.retries left) }
+    let without := meet v q (s.flow :: q.to again)
+    let on := ks.filter fun j => Flow.isKnown (back.at_ j) && !Flow.isKnown (without.at_ j)
+    ((k, on) :: rests, min (left - 1) q.left)
+  let restsOn (k u : FlowKey) : Bool := (reach rests rests.length [u]).contains k
+  let stale (k : FlowKey) : Bool := moved.any fun u => restsOn k u && !restsOn u k
+  (n.combine s.flow fun k now entry => if stale k then entry else now, left)
 
 /-- A later check with unknown inputs need not rediscover the error that made them unknown. -/
 def withCauses (h back : Flow) (p q : St) : St :=
@@ -187,29 +250,39 @@ def withCauses (h back : Flow) (p q : St) : St :=
     | _ => false) && !q.reports.any (·.key == d.key)
   q.say blocked
 
-def go (v : DeclView) (s : St) (fuel : Nat) (seen : List Flow) (h : Flow) : St :=
-  let p := m.run v { s with flow := h, loopFuel := some (.ok fuel) }
+/-- An error counts if it is there both with all that the way in knows and with the declared types alone. -/
+def exhausted (v : DeclView) (s : St) : St :=
+  let r := Reason.internal at_
+  let pass (g : Guess) : St := m.run v { s with flow := guessed xs s g, rounds := some (.once g) }
+  let q := { pass (.unknown r) with rounds := some (.retries 0) }
+  (q.say (shared [(pass .entry).reports, (pass .bare).reports] q)).say
+    [⟨.internal "loop analysis reached its work limit", .code at_, []⟩]
+
+def go (v : DeclView) (s : St) (fuel : Nat) (seen : List Trial) (h : Flow) : St :=
+  let p := m.run v { s with flow := h, rounds := some (.retries fuel) }
   let back := meet v p (s.flow :: p.to again)
   if h.same back then p else
-  let left := min fuel ((p.loopFuel.bind Except.toOption).getD 0)
-  match oscillation seen h back with
+  let next := nextHead again meet at_ m v s (min fuel p.left) h back
+  let n := next.1
+  let left := next.2
+  let tried : List Trial := ⟨h, p.reports⟩ :: seen
+  match if (h.undecided back).isEmpty then oscillation (seen.map (·.head)) h n else [] with
   | ks@(_ :: _) =>
     let (i, also) := told s ks
     let r := Reason.here at_
-    (recheck m v s left (common r seen h back) r).say [⟨i, .code at_, also⟩]
-  | [] => match _e : left with
-    | 0 =>
-      let r := Reason.internal at_
-      let q := recheck m v s 0 (uncertain xs s r) r
-      (withCauses h back p q).say [⟨.internal "loop analysis reached its work limit", .code at_, []⟩]
-    | k + 1 =>
-      let n := h.advance back
-      -- A repeat only after filling unknowns calls for propagating those unknowns.
-      let tried := h :: seen
-      if tried.any (·.same n) then withCauses h back p (go v s k [] back)
-      else go v s k tried n
+    let rounds := cycle n tried
+    let q := recheck m v s left (common r (rounds.map (·.head)) n) r
+    (q.say (shared (rounds.map (·.reports)) q)).say [⟨i, .code at_, also⟩]
+  | [] =>
+    if _e : fuel = 0 ∨ left = 0 then exhausted at_ xs m v s
+    -- A repeat only after filling unknowns calls for propagating those unknowns.
+    else if tried.any (·.head.same n) then
+      let b := m.run v { s with flow := h.loosened back, rounds := some (.retries (left - 1)) }
+      let q := go v s (min (fuel - 1) b.left) [] back
+      withCauses h back p (q.say (shared [p.reports, b.reports] q))
+    else go v s (min (fuel - 1) (left - 1)) tried n
 termination_by fuel
-decreasing_by all_goals have : left ≤ fuel := Nat.min_le_left ..; omega
+decreasing_by all_goals exact Nat.lt_of_le_of_lt (Nat.min_le_left _ _) (by omega)
 
 end
 
@@ -225,10 +298,10 @@ def Cx.loops (c : Cx) (n : UInt32) (again : Way) (xs : List Loop.Assigned) (m : 
       (.loopTypes names, (xs.filter fun x => names.contains x.name).map fun x => .code (c.at_ x.node))
     { run := fun v s =>
         let run := Loop.go again meet (c.at_ n) xs told m v s
-        let r := match s.loopFuel with
-          | none => { run Loop.budget [] s.flow with loopFuel := none }
-          | some (.ok fuel) => run fuel [] s.flow
-          | some (.error why) => m.run v (s.withFlow (Loop.uncertain xs s why))
+        let r := match s.rounds with
+          | none => { run Loop.budget [] s.flow with rounds := none }
+          | some (.retries fuel) => run fuel [] s.flow
+          | some (.once guess) => m.run v (s.withFlow (Loop.guessed xs s guess))
         r.without again }
 
 end Check

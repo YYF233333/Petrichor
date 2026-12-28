@@ -80,7 +80,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       if around == some .iface then notes ["readonly"] else
       -- How the inspector shows it is not worked out for each type and each of these annotations (`Exports.shown`).
       let exports := if described.unshown.contains m.id then [] else (Check.exports.map (·.1)).filter isExport
-      notes (["onready", "late"] ++ if inGeneric then [] else "reflect" :: exports)
+      notes ("onready" :: "late" :: "reflect" :: exports)
     | .func =>
       let name := (e.name.map v.text).getD ""
       -- The engine calls these on every object, but the run time only `_notification` so far. The others would never run.
@@ -88,7 +88,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       only [(hook, s!"\"{name}\""),
         (e.params.any (·.rest), "parameters that take any number of values")] ++ notes ["reflect", "abstract"]
     | .signal => if around == some .iface then says "signals of an interface"
-      else notes (if inGeneric then [] else ["reflect"])
+      else notes ["reflect"]
     | .struct_ => notes []
     | .enum_ => (if e.payload then [] else only [generic, inside]) ++ notes []
     | .const => notes []

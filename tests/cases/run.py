@@ -35,6 +35,13 @@ a gap in the checker and cannot establish that a program is illegal: an error th
 begins with `[unsupported]` answers for no mark, and is one too much. What the check
 could not look at in a scene is listed as a gap, and answers for no mark either.
 
+A syntax error hides the marks behind it in its file. recovery.txt has what the check says of
+such a file without the lines at fault. Each run but one with --parser, --mutants or --pairs
+holds that to a check of a copy with these lines blank, under the name recovery/PROGRAM: a
+report that is recorded there has to come with its bytes, severity and code. Any other error
+without a mark is one too much. A mark that recovery.txt does not have counts in the program
+as written alone, and what the compiler does not support is listed as a gap.
+
 Which part a mark is of follows from the rules in the case's title and the code, by the
 tables `diagnostics.txt` and `parts.txt` in DIR (tests/front). They leave several parts
 where a rule shows only by an error of another one, as an inferred type does by a value
@@ -63,8 +70,8 @@ SECONDS = 600
 ENDS = 10  # So often a process can end early before the run gives up.
 
 File = collections.namedtuple("File", "path bytes line source")  # `line` is that of its first line in `source`.
-Project = collections.namedtuple("Project", "name files marks")
-Mark = collections.namedtuple("Mark", "path line begin end code rules piece")  # The columns are in bytes.
+Project = collections.namedtuple("Project", "name files marks other", defaults=((),))  # A report may answer an `other` mark, and none has to.
+Mark = collections.namedtuple("Mark", "path line begin end code rules piece recorded", defaults=(None,))  # The columns are in bytes. `recorded` is the severity and span in recovery.txt.
 Report = collections.namedtuple("Report", "path line column severity code text span")  # `span` is in the bytes of the file, or None.
 
 
@@ -137,6 +144,28 @@ def cases():
             files.append(file)
             marks += some
         yield Project(name, files, marks)
+
+
+def recovered(programs):
+    """A copy of each program in recovery.txt without its syntax errors, and the reports recorded for it."""
+    named, projects = {p.name: p for p in programs}, []
+    for section in re.split(r"^## ", (index.HERE / "recovery.txt").read_text(encoding="utf-8"), flags=re.M)[1:]:
+        head, *rows = section.splitlines()
+        name, blank = re.fullmatch(r"(\S+)\.pet, lines? ([\d, ]+) blank", head).groups()
+        blank = {int(n) for n in blank.split(", ")}
+        file, *lib = named[name].files
+        text = b"\n".join(b" " * len(line) if n in blank else line for n, line in enumerate(file.bytes.split(b"\n"), 1))
+        marks, other = [], [m for m in named[name].marks if m.line not in blank]
+        for row in rows:
+            if row and not row.startswith("#"):
+                line, column, begin, end, severity, code, piece = re.fullmatch(r" +(\d+):(\d+) +\[(\d+),(\d+)\) +(?:(warning|hint) )?(\w+) +(.+)", row).groups()
+                at = int(column) - 1
+                mark = Mark(file.path, int(line), at, at + len(piece.encode()), code, (), piece)
+                if own := next((m for m in other if m._replace(rules=()) == mark), None):
+                    other.remove(own)
+                marks.append((own or mark)._replace(recorded=(severity or "error", (int(begin), int(end)))))
+        projects.append(Project(f"recovery/{name}", [file._replace(bytes=text, source=f"recovery/{name}.pet"), *lib], marks, other))
+    return projects
 
 
 def mutated(most):
@@ -284,7 +313,10 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
         if kind != "waiting" or r_states.get(name, "found") == "found":
             r_states[name] = kind
 
-    fits = lambda m, r: answers(r) and m.path == r.path and m.line == r.line and m.begin <= r.column < m.end and m.code == r.code
+    def fits(m, r):
+        at = m.recorded == (r.severity, r.span) if m.recorded else m.begin <= r.column < m.end
+        return answers(r) and m.path == r.path and m.line == r.line and at and m.code == r.code
+
     missing = []
     for mark, name in zip(project.marks, names_of(project, [(m.path, m.line, m.code) for m in project.marks])):
         report = next((r for r in left if fits(mark, r)), None)
@@ -294,6 +326,9 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
             r_states.setdefault(name, "found")
         else:
             missing.append((mark, name))
+    for mark in project.other:
+        if report := next((r for r in left if fits(mark, r)), None):
+            left.remove(report)
     for mark, name in missing:
         near = [r for r in left if answers(r) and (r.path, r.line) == (mark.path, mark.line) and r.severity == "error"]
         near = [r for r in near if r.code == mark.code] or [r for r in near if mark.begin <= r.column < mark.end] or near
@@ -305,12 +340,13 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
         if near:
             left.remove(near[0])
         add(state, where(mark.path, mark.line), f"{mark.code} at `{mark.piece}`", near[:1], name)
-    errors = [r for r in left if r.severity == "error"]
+    recovery = any(m.recorded for m in project.marks)
+    errors = [r for r in left if r.severity == "error" and (answers(r) or not recovery)]
     for r, name in zip(errors, names_of(project, [(r.path, r.line, f"{r.code or 'no code'} without a mark") for r in errors])):
         add("too much", where(r.path, r.line), "", [r], name)
     for r in left:
-        if r.severity != "error":
-            r_wrong["gap" if r.severity == "gap" else "without a mark"].append((where(r.path, r.line), "", [r], ""))
+        if r not in errors:
+            r_wrong["without a mark" if answers(r) else "gap"].append((where(r.path, r.line), "", [r], ""))
 
 
 def name_of(parts):
@@ -339,7 +375,13 @@ def main():
     sys.path.insert(0, str(given.cases.resolve()))
     import index
 
-    made = paired(given.pairs) if given.pairs else cases() if given.mutants is None else mutated(given.mutants)
+    if given.pairs:
+        made = paired(given.pairs)
+    elif given.mutants is not None:
+        made = mutated(given.mutants)
+    else:
+        made = list(cases())
+        made += [] if given.parser else recovered(made)
     projects = [p for p in made if not given.only or given.only in p.name]
     if not projects:
         print("no such program")
@@ -367,6 +409,9 @@ def main():
         states.show(f"{kind}: {what}", lines, full=given.full)
     for project, why in ended:
         print(f"\nthe program ended in {project.name}: {why}")
+    if recorded := sum(len(p.marks) for p in projects if p.name.startswith("recovery/")):
+        states_of = collections.Counter(state for name, state in came_out.items() if name.startswith("recovery/"))
+        print(f"\nrecovery.txt: {states_of['found']} of {recorded} recorded reports are the same, {states_of['too much']} errors too much")
 
     print(f"\n{'':14}" + "".join(f"{s:>10}" for s in STATES))
     for part in sorted({p for p, _ in count}, key=lambda p: (p != "parser", p)):

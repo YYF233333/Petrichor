@@ -272,6 +272,7 @@ def outside : List (String × String × String) := [
     ("6.2.1c", "async functions and functions that the engine calls", "793ec7b8113f79c1"),
   ("6.2.2a", "objects from the engine; no property of the slice gives one", "a0569365d59fe1ce"),
   ("6.2.2b", "functions of the engine", "4a864377b8f38a22"), ("6.2.2c", "functions of the engine", "53872e42f4af8150"),
+  ("6.2.2e", "narrow enum-backed properties of the engine", "a93ff6e509e36a85"),
   ("6.2.3", "`free` and `try_`", "8cbc581b763220d"), ("6.3.1.2", "`@export`", "969e532ee681c5e6"),
   ("6.3.1.3", "`@rpc`", "80faf067cc90cd7a"), ("6.3.1.4", "functions that the engine calls", "9c47ba26e827c1f5"),
   ("6.3.1b", "scripts put on an object", "6f5185dc97426ce3"), ("6.3.1c", "the editor", "1c51bfaa5e8cb28f"),

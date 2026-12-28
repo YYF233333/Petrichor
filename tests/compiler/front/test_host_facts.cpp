@@ -1,8 +1,13 @@
+#include "../../exec/fixtures.h"
 #include "compiler/engine/written_value.h"
 #include "compiler/front/build.h"
+#include "compiler/front/input.h"
 #include "doctest.h"
+#include "exec/lines.h"
+#include "exec/print.h"
 #include "front/gdscript_members.h"
 #include "front/project_files.h"
+#include "front/reports.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -10,9 +15,12 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 using namespace petrichor::tests;
+namespace front = petrichor::compiler::front;
+namespace syntax = petrichor::compiler::syntax;
 using petrichor::compiler::engine::written_value;
 using petrichor::compiler::engine::WrittenTypes;
 using B = wire::Builtin;
@@ -112,13 +120,47 @@ public:
 	std::string text(wire::NameId p_name) const { return std::string(tables_.names.text(tables_.names.at(p_name))); }
 	std::string text(const wire::ClassRef &p_class) const { return text(p_class.if_is<wire::ClassRef::Engine>()->name); }
 
+	// Both the question and the answer cross as bytes and keep what they say.
 	template <typename Question>
 	typename Question::Answer ask(const Question &p_question) const {
+		const wire::Question question(wire::Fact{ p_question });
+		wire::Question arrived;
+		CHECK(wire::decode(wire::encode(question), arrived));
+		CHECK((arrived == question));
 		wire::Bytes bytes;
 		typename Question::Answer answer{};
-		CHECK(facts_.answer(wire::Question(wire::Fact{ p_question }), bytes));
+		CHECK(facts_.answer(arrived, bytes));
 		CHECK(wire::decode(bytes, answer));
+		CHECK((wire::encode(answer) == bytes));
 		return answer;
+	}
+
+	// Calls `p_visit` with a name and each function in the answers.
+	template <typename Visit>
+	void each_function(const Visit &p_visit) const {
+		using F = wire::Fact;
+		for (const F &question : questions) {
+			if (const F::HostClass *cls = question.if_is<F::HostClass>()) {
+				if (const auto found = ask(*cls); found && found->create) {
+					p_visit(text(cls->c) + ".new", *found->create);
+				}
+			} else if (const F::HostMember *member = question.if_is<F::HostMember>()) {
+				const auto found = ask(*member);
+				if (const auto *method = found ? found->second.if_is<wire::HostMember::Method>() : nullptr) {
+					p_visit(text(member->n), method->f);
+				}
+			} else if (const F::Builtin *type = question.if_is<F::Builtin>()) {
+				for (const wire::HostFunc &create : ask(*type).create) {
+					p_visit("builtin " + std::to_string(int(type->b)), create);
+				}
+			} else if (const F::Global *global = question.if_is<F::Global>()) {
+				for (const wire::Global &meaning : ask(*global)) {
+					if (const auto *utility = meaning.if_is<wire::Global::Utility>()) {
+						p_visit(text(global->n), utility->f);
+					}
+				}
+			}
+		}
 	}
 
 	// As a type of its own, which a bitfield is not.
@@ -198,23 +240,20 @@ TEST_CASE("values that the engine writes are read") {
 
 TEST_CASE("every default in the engine's interface is a value") {
 	EngineFacts engine;
+	int functions = 0;
 	int defaults = 0;
-	for (const wire::Fact &question : engine.questions) {
-		const wire::Fact::HostMember *of = question.if_is<wire::Fact::HostMember>();
-		const auto member = of ? engine.ask(*of) : std::nullopt;
-		if (const wire::HostMember::Method *method = member ? member->second.if_is<wire::HostMember::Method>() : nullptr) {
-			for (const wire::HostParam &param : method->f.params) {
-				if (param.default_) {
-					defaults++;
-					const std::string name = engine.text(of->n);
-					CAPTURE(name);
-					CHECK(shown(*param.default_).find("later") == std::string::npos);
-				}
+	engine.each_function([&](const std::string &p_name, const wire::HostFunc &p_function) {
+		CAPTURE(p_name);
+		functions++;
+		for (const wire::HostParam &param : p_function.params) {
+			if (param.default_) {
+				defaults++;
+				CHECK(shown(*param.default_).find("later") == std::string::npos);
 			}
 		}
-	}
+	});
 	CHECK(defaults > 1800);
-	MESSAGE(defaults << " defaults");
+	MESSAGE(defaults << " defaults in " << functions << " functions");
 }
 
 // The conditions of Front.FactsOk (lean/Front/Ok.lean) on what the engine declares: `host…`,
@@ -236,9 +275,21 @@ TEST_CASE("the engine's classes, members and names are of the form that Lean tak
 	CHECK(base("Resource") == cls("RefCounted"));
 	CHECK(base("PackedScene") == cls("Resource"));
 
+	std::map<wire::NameId, std::vector<wire::NameId>> declared_in;
+	for (const F &question : engine.questions) {
+		const F::HostMember *member = question.if_is<F::HostMember>();
+		if (const wire::HostRef::Cls *in = member ? member->h.if_is<wire::HostRef::Cls>() : nullptr) {
+			declared_in[in->c.if_is<wire::ClassRef::Engine>()->name].push_back(member->n);
+		}
+	}
+
 	size_t classes = 0;
 	size_t members = 0;
 	size_t globals = 0;
+	size_t lists = 0;
+	size_t enums = 0;
+	size_t builtins = 0;
+	size_t operators = 0;
 	for (const F &question : engine.questions) {
 		if (const F::HostClass *asked = question.if_is<F::HostClass>()) {
 			const std::string name = engine.text(asked->c);
@@ -251,7 +302,54 @@ TEST_CASE("the engine's classes, members and names are of the form that Lean tak
 				const std::optional<wire::HostClass> above = engine.ask(F::HostClass{ *found->base });
 				CHECK((above && above->depth < found->depth));
 			}
+			CHECK((!found->create || engine.has(*found->create)));
 			classes++;
+		} else if (const F::HostNames *listed = question.if_is<F::HostNames>()) {
+			const std::string name = engine.text(listed->c);
+			CAPTURE(name);
+			std::vector<wire::NameId> names = engine.ask(*listed);
+			CHECK(std::adjacent_find(names.begin(), names.end(), [&](wire::NameId p_a, wire::NameId p_b) { return engine.text(p_a) >= engine.text(p_b); }) == names.end());
+			std::vector<wire::NameId> &declared = declared_in[listed->c.if_is<wire::ClassRef::Engine>()->name];
+			std::sort(names.begin(), names.end());
+			std::sort(declared.begin(), declared.end());
+			CHECK((names == declared));
+			lists++;
+		} else if (const F::HostEnum *numbered = question.if_is<F::HostEnum>()) {
+			const std::string name = engine.text(numbered->n);
+			CAPTURE(name);
+			const std::optional<wire::HostEnum> found = engine.ask(*numbered);
+			REQUIRE(found);
+			CHECK_FALSE(found->cases.empty());
+			CHECK(found->has_zero);
+			enums++;
+		} else if (const F::Builtin *value = question.if_is<F::Builtin>()) {
+			const int type = int(value->b);
+			CAPTURE(type);
+			const wire::HostBuiltin found = engine.ask(*value);
+			CHECK_FALSE(found.create.empty());
+			for (const wire::HostFunc &create : found.create) {
+				CHECK(engine.has(create));
+				CHECK((create.result == wire::View{ wire::View::Builtin{ value->b } }));
+			}
+			CHECK((!found.index || engine.has(*found.index)));
+			builtins++;
+		} else if (const F::Operators *row_of = question.if_is<F::Operators>()) {
+			const bool unary = row_of->unary;
+			const int op = row_of->op;
+			const int left = int(row_of->left);
+			CAPTURE(unary);
+			CAPTURE(op);
+			CAPTURE(left);
+			const auto rows = engine.ask(*row_of);
+			// The check takes the first row that fits (lean/Front/Check/Operator.lean, ofHost and unaryOf).
+			CHECK((unary ? rows.size() == 1 : !rows.empty()));
+			for (auto row = rows.begin(); row != rows.end(); ++row) {
+				CHECK(row->first.has_value() == !unary);
+				CHECK((!row->first || engine.has(*row->first)));
+				CHECK(engine.has(row->second));
+				CHECK(std::none_of(rows.begin(), row, [&](const auto &p_other) { return p_other.first == row->first; }));
+			}
+			operators++;
 		} else if (const F::HostMember *member = question.if_is<F::HostMember>()) {
 			const wire::HostRef::Cls *in = member->h.if_is<wire::HostRef::Cls>();
 			const std::string name = (in ? engine.text(in->c) : "builtin " + std::to_string(int(member->h.if_is<wire::HostRef::Builtin>()->b))) + "." + engine.text(member->n);
@@ -299,12 +397,50 @@ TEST_CASE("the engine's classes, members and names are of the form that Lean tak
 				CHECK(engine.has(utility->f));
 			}
 			globals++;
+		} else {
+			FAIL_CHECK("no condition for the question " << question.v.index());
 		}
 	}
 	CHECK(classes > 800);
+	CHECK(lists == classes);
 	CHECK(members > 10000);
 	CHECK(globals > classes);
-	MESSAGE(classes << " classes, " << members << " members, " << globals << " names outside of them");
+	CHECK(enums > 0);
+	CHECK(builtins == size_t(B::PackedColorArray) + 1);
+	CHECK(operators > builtins);
+	MESSAGE(classes << " classes, " << members << " members, " << globals << " names outside of them, " << enums << " enums, " << builtins << " value types, " << operators << " operators");
+}
+
+TEST_CASE("the value types of the engine are made, indexed and combined as its API file says") {
+	EngineFacts engine;
+	const auto view = [](B p_type) { return wire::View{ wire::View::Builtin{ p_type } }; };
+	const auto builtin = [&](B p_type) { return engine.ask(wire::Fact::Builtin{ p_type }); };
+	const auto result = [&](bool p_unary, uint8_t p_operator, B p_left, std::optional<wire::View> p_right) {
+		for (const auto &[right, gives] : engine.ask(wire::Fact::Operators{ p_unary, p_operator, p_left })) {
+			if (right == p_right) {
+				return std::optional<wire::View>(gives);
+			}
+		}
+		return std::optional<wire::View>();
+	};
+	const std::vector<wire::HostFunc> made = builtin(B::Vector2).create;
+	CHECK(std::any_of(made.begin(), made.end(), [&](const wire::HostFunc &p_create) {
+		return p_create.params.size() == 2 && engine.text(p_create.params[0].name) == "x" && p_create.params[0].type == view(B::Float) && engine.text(p_create.params[1].name) == "y";
+	}));
+	CHECK((builtin(B::Vector2).index == view(B::Float)));
+	CHECK((builtin(B::PackedByteArray).index == view(B::Int)));
+	CHECK_FALSE(builtin(B::Int).index);
+	CHECK(builtin(B::Color).single);
+	CHECK_FALSE(builtin(B::Float).single);
+
+	const auto add = uint8_t(syntax::BinaryOp::Add);
+	CHECK((result(false, add, B::Int, view(B::Int)) == view(B::Int)));
+	CHECK((result(false, add, B::Int, view(B::Float)) == view(B::Float)));
+	CHECK_FALSE(result(false, add, B::Int, view(B::String)));
+	CHECK((result(false, uint8_t(syntax::BinaryOp::Power), B::Int, view(B::Int)) == view(B::Int)));
+	CHECK((result(true, uint8_t(syntax::UnaryOp::Negate), B::Vector2, std::nullopt) == view(B::Vector2)));
+	CHECK((result(true, uint8_t(syntax::UnaryOp::Not), B::Int, std::nullopt) == view(B::Bool)));
+	CHECK(engine.ask(wire::Fact::Operators{ true, uint8_t(syntax::UnaryOp::BitNot), B::Float }).empty());
 }
 
 TEST_CASE("the methods of the engine that its API file does not tell in full") {
@@ -386,6 +522,18 @@ TEST_CASE("a script of another language stands below the class that the snapshot
 	}
 	CHECK_FALSE(project.facts().parts().host->host_class(script("own.pet")));
 	CHECK_FALSE(project.facts().parts().host->host_class(script("nowhere.gd")));
+
+	std::vector<wire::Fact> questions;
+	project.facts().parts().host->questions(questions);
+	const front::BuildFacts build(project.tables(), project.state().snapshot(), project.facts().parts().host);
+	for (const auto &file : files) {
+		const std::string &path = file.first;
+		CAPTURE(path);
+		const wire::Fact question{ wire::Fact::HostClass{ script(path.c_str()) } };
+		CHECK(std::count(questions.begin(), questions.end(), question) == (path != "own.pet"));
+		wire::Bytes bytes;
+		CHECK_FALSE(build.answer(wire::Question(question), bytes)); // Lean knows the scripts itself.
+	}
 
 	// Another base is a change for each class below it, and for no other.
 	files["actor.gd"] = "class_name Actor extends Node3D\n";
@@ -561,6 +709,119 @@ TEST_CASE("the facts ask for the members of a script before they tell of one") {
 	const auto value = [](B p_type) { return wire::View{ wire::View::Builtin{ p_type } }; };
 	CHECK(type("friends") == wire::View{ wire::View::Array{ wire::Box<wire::View>(wire::View{ wire::View::Cls{ cls, {} } }) } });
 	CHECK(type("levels") == wire::View{ wire::View::Dict{ wire::Box<wire::View>(value(B::String)), wire::Box<wire::View>(value(B::Int)) } });
+}
+
+namespace {
+
+// It has the declarations that tests/exec/k/places.k names, and a setter.
+constexpr const char *PIECES = R"(class_name Places
+extends Node
+
+enum { LOW = 1, HIGH = 1 + 2 }
+
+var hp: int:
+	get:
+		return 1 + 2 - 3
+	set(value):
+		print(value)
+
+class Pose:
+	@export_range(0, 9) var tags: int = 5
+
+	func put(a: int, b: int = a * 2) -> int:
+		return self.put(a, b)
+)";
+
+// The two words before the item: the size of the words, and whether the file has syntax errors.
+constexpr size_t LEAD = 8;
+
+uint32_t word_at(const wire::Bytes &p_bytes, size_t p_index) {
+	wire::Reader from(p_bytes);
+	from.at = p_index * 4;
+	uint32_t word = 0;
+	CHECK(from.word(word));
+	return word;
+}
+
+} // namespace
+
+// lean/Front/InputWire.lean says what the bytes are.
+TEST_CASE("each body of a script is an input of its own, and has the name by which an artifact finds it") {
+	const std::string source = PIECES;
+	for (const bool broken : { false, true }) {
+		CAPTURE(broken);
+		ProjectFiles project(FileBytes{ { "places.pet", broken ? source + "\nfunc open(\n" : source } }, nullptr);
+		const uint32_t file = project.decls().scripts().back().outline->file.index();
+		const front::ScriptInputs inputs(project.decls());
+		const auto find = [&](wire::DeclId p_in, const char *p_name) { return project.decls().named(p_in, project.tables().names.intern(p_name).index()).at(0); };
+		const wire::DeclId cls{ file, 0 };
+		const wire::DeclId pose = find(cls, "Pose");
+		const wire::DeclId put = find(pose, "put");
+		using R = wire::Role;
+		const auto body = [](wire::DeclId p_owner, const R &p_role) { return wire::Item{ wire::Item::Body{ { p_owner, p_role } } }; };
+		const std::map<std::string, wire::Item> bodies = {
+			{ "enum._0.LOW#init", body(find(cls, "LOW"), R{ R::Init{} }) },
+			{ "hp#getter", body(find(cls, "hp"), R{ R::Getter{} }) },
+			{ "hp#setter", body(find(cls, "hp"), R{ R::Setter{} }) },
+			{ "Pose.tags#annotation0", body(find(pose, "tags"), R{ R::Annotation{ 0 } }) },
+			{ "Pose.tags#init", body(find(pose, "tags"), R{ R::Init{} }) },
+			{ "Pose.put#default1", body(put, R{ R::Default{ 1 } }) },
+			{ "Pose.put#func", body(put, R{ R::Func{} }) },
+		};
+		std::vector<wire::Item> items = { wire::Item{ wire::Item::Base{ cls } }, wire::Item{ wire::Item::Cls{ pose } }, wire::Item{ wire::Item::Legal{ put } } };
+		for (const auto &entry : bodies) {
+			items.push_back(entry.second);
+		}
+		for (const wire::Item &item : items) {
+			const int kind = int(item.kind());
+			CAPTURE(kind);
+			const std::optional<wire::Bytes> alone = inputs.item(item);
+			REQUIRE(alone);
+			CHECK(word_at(*alone, 1) == uint32_t(broken));
+			const wire::Bytes named = wire::encode(item);
+			REQUIRE(alone->size() >= LEAD + named.size());
+			CHECK(std::equal(named.begin(), named.end(), alone->begin() + LEAD));
+			CHECK((item.if_is<wire::Item::Body>() == nullptr || alone->size() > LEAD + named.size()));
+			// A cycle has the number of its items before them.
+			const wire::Bytes cycle = inputs.cycle({ item });
+			CHECK(word_at(cycle, 2) == 1);
+			CHECK((wire::Bytes(cycle.begin() + LEAD + 4, cycle.end()) == wire::Bytes(alone->begin() + LEAD, alone->end())));
+		}
+		CHECK_FALSE(inputs.item(body(put, R{ R::Getter{} })));
+		CHECK_FALSE(inputs.item(body(put, R{ R::Default{ 0 } })));
+		CHECK_FALSE(inputs.item(body({ file + 1, 0 }, R{ R::Func{} })));
+
+		const wire::Bytes whole = inputs.file(file);
+		CHECK(word_at(whole, 1) == uint32_t(broken));
+		CHECK(word_at(whole, 2) == file);
+		CHECK(word_at(whole, 3) == project.decls().declarations(file).size());
+		CHECK((wire::DeclId{ word_at(whole, 4), word_at(whole, 5) } == cls));
+
+		// The table of lines finds a body by the name of its piece.
+		const Fixture *program = find_fixture("exec/k/places.k");
+		REQUIRE(program);
+		const std::vector<uint8_t> bytes(program->artifact, program->artifact + program->size);
+		petrichor::exec::k::Artifact artifact;
+		std::string error;
+		REQUIRE_MESSAGE(petrichor::exec::k::decode(bytes.data(), bytes.size(), artifact, error), error);
+		const std::vector<uint8_t> table = front::lines_of(file, project.decls(), project.tables(), bytes);
+		petrichor::exec::Lines lines;
+		REQUIRE(lines.read(table.data(), table.size(), artifact.header.body_hash));
+		std::map<std::string, bool> placed;
+		for (const petrichor::exec::k::Loc *loc : petrichor::exec::k::locs_of(artifact.program)) {
+			std::string piece = petrichor::exec::print_loc(artifact, *loc);
+			piece.resize(std::min(piece.size(), piece.find('_', piece.rfind('#'))));
+			placed[piece] = placed[piece] || lines.line(artifact, *loc) != 0;
+		}
+		for (const auto &entry : bodies) {
+			const std::string &piece = entry.first;
+			CAPTURE(piece);
+			CHECK(placed.count(piece) == (piece != "hp#setter"));
+			CHECK((piece == "hp#setter" || placed[piece]));
+		}
+		CHECK(placed["Pose#decl"]);
+		CHECK_FALSE(placed["Pose.gone#func"]);
+	}
 }
 
 // PETRICHOR_FRONT_SCRIPTS names folders with a project, with `;` between them. What the tests

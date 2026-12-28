@@ -6,7 +6,7 @@
 #include "adapter/runtime.h"
 #include "exec/function.h"
 #include "library/hold.h"
-#include "library/value.h"
+#include "library/item.h"
 
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/variant/callable_custom.hpp>
@@ -75,6 +75,10 @@ void disconnect_incoming(const std::vector<std::weak_ptr<ScriptConnection>> &p_i
 	}
 }
 
+std::optional<library::Lent> connected_function(const ScriptConnection &p_connection) {
+	return p_connection.ticket ? std::nullopt : std::optional(library::Lent(p_connection.signature, &p_connection.function));
+}
+
 std::vector<const TypeRecord *> signal_parameters(const TypeRecord &p_type) {
 	if (p_type.kind != exec::ValueKind::TUPLE || !p_type.name.empty()) {
 		return { &p_type };
@@ -123,6 +127,8 @@ public:
 		}
 		exec::drop_function(signature, &function);
 	}
+
+	library::Lent lend() const { return { signature, &function }; }
 
 	static void defer(const ScriptConnection &p_target, library::Lent p_payload) {
 		Slot held;
@@ -411,6 +417,11 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 }
 
 } // namespace
+
+std::optional<library::Lent> library::function_in(const Callable &p_callable) {
+	const auto *own = dynamic_cast<const Delivery *>(p_callable.get_custom());
+	return own ? std::optional<Lent>(own->lend()) : std::nullopt;
+}
 
 bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error) {
 	const auto &r = p_image.program().requests[p_request];

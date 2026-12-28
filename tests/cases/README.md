@@ -23,9 +23,10 @@ a gap. Only `--parser` limits the comparison to diagnostics that the parser in C
 
 When the project check reports a syntax error, it can miss other marks in the same file.
 Run `python tests/cases/run.py --parser --only ch2/parts` to see where parsing continued.
-[Recovery observations](recovery.txt) identify the marks that the old solver found on
-recovered trees and show how to check them with the syntax errors removed.
-The original cases still supply the expectations.
+For the files in [recovery.txt](recovery.txt), each full run also checks a copy with the lines at
+fault blank, as the program `recovery/ch2/parts`. Each report listed there has to come at the
+same bytes with the same severity and code, and any other error without a mark is one too much.
+The original files stay as they are, and their marks still supply the expectations.
 
 `python tests/cases/steps.py ARTIFACTS GODOT` runs compiled projects in a headless
 Godot. Each directory in ARTIFACTS has the name of a case project, with the

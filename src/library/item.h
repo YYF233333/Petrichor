@@ -115,5 +115,9 @@ bool is_complete(uint64_t p_object);
 // The program no longer makes the object that object.new has given it: an error that ends the
 // run leaves it alone from here on.
 void end_making(uint64_t p_object);
+// What a `_to_string` of the language gives for the object, also as that goes, or none.
+std::optional<Or<String>> script_text(uint64_t p_object);
+// The function of the language that the Callable calls, or none.
+std::optional<Lent> function_in(const Callable &p_callable);
 
 } // namespace petrichor::library

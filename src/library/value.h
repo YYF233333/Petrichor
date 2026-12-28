@@ -227,16 +227,25 @@ inline void give(Slot *r_at, const Container &p_value) {
 	*r_at = p_value.handle;
 }
 
-// What a request answers that can fail: the value, or the kind of the error.
+// The Fault of a kind, as the run time keeps it (Runtime::fault).
+Slot fault_slot(FaultKind p_kind);
+
+// What a request answers that can fail: the value, or the Fault.
 template <class T>
 struct Or {
-	FaultKind fault = FaultKind::NONE;
+	Slot fault = 0;
 	T value{};
 
 	Or(T p_value) :
 			value(std::move(p_value)) {}
 	Or(FaultKind p_fault) :
-			fault(p_fault) {}
+			fault(fault_slot(p_fault)) {}
+	// Of an error that the run has raised already (exec::Thread::raise), which keeps its place.
+	static Or raised(Slot p_fault) {
+		Or answer{ T{} };
+		answer.fault = p_fault;
+		return answer;
+	}
 };
 
 } // namespace petrichor::library

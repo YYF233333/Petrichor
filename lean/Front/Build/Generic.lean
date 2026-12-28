@@ -98,9 +98,10 @@ private def valueAt (v : DataType) (own : DeclId) (args : List Ty) (name : TypeN
     let cases ← cases.mapM fun (tag, fs) => do return (tag, ← fs.mapM field)
     return { type := .enum_ (.script own) [], name, layout := .sum cases }
 
-/-- Or what it rests on that is not listed. -/
-private def classAt (c : Class) (args : List Ty) (name : TypeName) : Except Need Class := do
+/-- Or what it rests on that is not listed. `names` has those of the classes at type arguments. -/
+private def classAt (names : Std.HashMap DeclId TypeName) (c : Class) (args : List Ty) (name : TypeName) : Except Need Class := do
   let σ : Subst Unit := c.typeParams.zip args
+  let text (k : TypeName) : String := (Sym.of k .self).text
   let at_ (d : DeclId) (ts : List Ty) : Except Need DeclId :=
     if ts.isEmpty then .ok d else match cs.at_? d ts with
       | some e => .ok e
@@ -117,6 +118,17 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Except Need
     let asked ← there f.asked f.askedArgs
     let runs ← there f.runs f.runsArgs
     return { asked, runs, adapt := f.adapt.map (adapt cs σ) }
+  let serve (s : Serve) : Except Need Serve := do
+    let some (_, ts) := (cs.ifacesAt c).find? fun (i, _) => i.asks.any (·.decl == s.asked) | throw (s.asked, [])
+    let s := { s with asked := ← there s.asked ts, read := s.read.map (op cs σ), write := s.write.map (op cs σ) }
+    let .member f := s.by_ | return s
+    let some (_, ts) := (cs.lineAt c).find? (·.1.decl == f.owner) | throw (f.owner, [])
+    let owner ← there f.owner ts
+    let decl ← there f.decl ts
+    let row := match names.get? owner, cs.items.get? f.decl with
+      | some k, some (_, m) => (Sym.of k (.member m.name)).text
+      | _, _ => s.rows.1
+    return { s with by_ := .member { f with owner, decl, ownerArgs := [] }, rows := (row, row) }
   let decl ← here c.decl
   let outer ← match c.outer with
     | some o => pure (some (← there o (outerArgs cs c)))
@@ -139,8 +151,15 @@ private def classAt (c : Class) (args : List Ty) (name : TypeName) : Except Need
     there d ts
   let funcs ← c.funcs.mapM fun f => return funcAt σ args f (← here f.decl)
   let fills ← c.fills.mapM fill
+  let properties := c.properties.map ({ · with owner := text name })
+  let signals ← c.signals.mapM fun s => return { s with decl := ← here s.decl, type := Ty.subst σ s.type }
+  let enums ← c.enums.mapM fun e => do
+    let own := ((e.name.dropPrefix? (text c.name)).map fun rest => text name ++ rest.toString).getD e.name
+    return { e with decl := ← here e.decl, name := own }
+  let asks ← c.asks.mapM fun a => return { a with decl := ← here a.decl, type := Ty.subst σ a.type }
+  let serves ← c.serves.mapM serve
   return { c with decl, name, outer, parent, implements, initializer, startup, members, statics, needs, funcs, fills
-                  typeParams := [], parentArgs := [], initArgs := [] }
+                  properties, signals, enums, asks, serves, typeParams := [], parentArgs := [], initArgs := [] }
 
 /-- What stays of a generic class that is the class of its file. The program of a file has to have a class of that name. -/
 private def shell (c : Class) : Class :=
@@ -189,7 +208,9 @@ def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
       let is ← segment x cs args
       match cs.find? d, cs.values.get? d with
       | some c, _ =>
-        let parts := (c.members ++ c.statics).map (·.decl) ++ c.funcs.map (·.decl)
+        -- The table of an enum is a static variable with the declaration of the enum.
+        let parts := ((c.members ++ c.statics).map (·.decl) ++ c.funcs.map (·.decl) ++ c.signals.map (·.decl) ++
+          c.enums.map (·.decl) ++ c.asks.map (·.decl)).eraseDups
         return { decl := d, args, name := { c.name with inner := c.name.inner ++ ["is", is] }, parts }
       | none, some (_, v) =>
         -- The last part of the name is what the run time shows of a struct.
@@ -205,6 +226,8 @@ def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
       m.insert d ((args, own) :: m.getD d [])
     let source : Std.HashMap DeclId Need := parts.foldl (init := {}) fun m (part, own) => m.insert own part
     let cs := { cs with atArgs }
+    let names : Std.HashMap DeclId TypeName := placed.foldl (init := {}) fun m p =>
+      ((cs.at_? p.decl p.args).map (m.insert · p.name)).getD m
     let functions : List (DeclId × Instance) := found.filterMap fun (d, args) => do
       let some (_, .func _) := cs.items.get? d | none
       let n := outerCount cs d
@@ -225,12 +248,12 @@ def expanded (x : Externals) (deep : Nat) (ready : List Checked) : Expanded :=
       if !c.typeParams.isEmpty then (shell cs c, none) else
       let c := withStructs c []
       -- With a base or an interface that is not listed it keeps their type arguments, which `Emit.scriptClass` refuses.
-      match classAt cs c [] c.name with
+      match classAt cs names c [] c.name with
       | .ok k => (k, none)
       | .error lack => (c, some lack)
     let kept := (cs.all.values.filter fun c => c.typeParams.isEmpty || c.outer.isNone).map closed
     let tried : List (Need × Except Need Class) := placed.filterMap fun p => do
-      return ((p.decl, p.args), classAt cs (withStructs (← cs.find? p.decl) p.args) p.args p.name)
+      return ((p.decl, p.args), classAt cs names (withStructs (← cs.find? p.decl) p.args) p.args p.name)
     let made : List Class := tried.filterMap (·.2.toOption)
     -- The classes that could not be made, and what each of them lacks.
     let unmade : List (Need × Need) :=

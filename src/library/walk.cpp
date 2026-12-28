@@ -563,9 +563,6 @@ Order less(const Node &a, const Node &b) {
 
 namespace {
 
-// The containers whose text is being made, the outermost first.
-using Path = std::vector<Slot>;
-
 // The name that the source gives the type: the last one of Core-E's, `Hit` of
 // `script.Player.Hit`. Empty of the first enum without a name, which is
 // `script.Player.enum._0` (lean/Front/Naming.lean).
@@ -582,94 +579,185 @@ String shown_name(const Type &p_type) {
 // The engine stops at the same depth (core/variant/variant.cpp:1689,1734; 6b1d992).
 constexpr size_t MAX_TEXT_DEPTH = 100;
 
-String text_of(const Node &a, bool p_inside, Path &r_path) {
-	if (a.levels) {
-		Node inner = a;
-		return unwrap(inner) ? "Some(" + text_of(inner, true, r_path) + ")" : String("None");
-	}
-	if (is_array(a) || is_table(a)) {
-		// A container that is in itself ends there.
-		if (r_path.size() > MAX_TEXT_DEPTH || std::find(r_path.begin(), r_path.end(), a.slot()) != r_path.end()) {
-			return is_array(a) ? "[...]" : "{ ... }";
-		}
-		r_path.push_back(a.slot());
-		String all;
-		if (is_array(a)) {
-			const Array now = static_cast<const Array *>(a.at)->duplicate(false);
-			Node copy = a;
-			copy.at = &now;
-			const Items items(copy);
-			for (int64_t i = 0; i < items.size; i++) {
-				all += (i ? ", " : "") + text_of(items[i], true, r_path);
+struct Writer {
+	String text;
+	Slot fault = 0;
+	std::vector<Slot> path; // The containers whose text is being made, the outermost first.
+
+	// False once a `_to_string` has failed. Nothing more of the value is shown then.
+	bool add(const Node &a, bool p_inside) {
+		if (a.levels) {
+			Node inner = a;
+			if (!unwrap(inner)) {
+				text += "None";
+				return true;
 			}
-			all = "[" + all + "]";
-		} else {
-			const Entries entries(a);
-			for (int64_t i = 0; i < entries.size; i++) {
-				all += (i ? ", " : "") + text_of(entries.key(i), true, r_path) + ": " + text_of(entries.value(i), true, r_path);
-			}
-			all = "{ " + all + " }";
+			text += "Some(";
+			return add(inner, true) && close(")");
 		}
-		r_path.pop_back();
-		return all;
+		if (is_array(a) || is_table(a)) {
+			// A container that is in itself ends there.
+			if (path.size() > MAX_TEXT_DEPTH || std::find(path.begin(), path.end(), a.slot()) != path.end()) {
+				return close(is_array(a) ? "[...]" : "{ ... }");
+			}
+			path.push_back(a.slot());
+			const bool whole = is_array(a) ? items(a) : entries(a);
+			path.pop_back();
+			return whole;
+		}
+		if (!a.type) {
+			return a.held == Variant::OBJECT ? object(a.slot()) : engine(a, p_inside);
+		}
+		return a.type->cases.empty() ? close(shown_name(*a.type)) : parts(a);
 	}
-	if (!a.type) {
+
+private:
+	bool close(const String &p_end) {
+		text += p_end;
+		return true;
+	}
+
+	bool items(const Node &a) {
+		const Array now = static_cast<const Array *>(a.at)->duplicate(false);
+		Node copy = a;
+		copy.at = &now;
+		const Items items(copy);
+		text += "[";
+		for (int64_t i = 0; i < items.size; i++) {
+			text += i ? ", " : "";
+			if (!add(items[i], true)) {
+				return false;
+			}
+		}
+		return close("]");
+	}
+
+	bool entries(const Node &a) {
+		const Entries entries(a);
+		text += "{ ";
+		for (int64_t i = 0; i < entries.size; i++) {
+			text += i ? ", " : "";
+			if (!add(entries.key(i), true) || !close(": ") || !add(entries.value(i), true)) {
+				return false;
+			}
+		}
+		return close(" }");
+	}
+
+	// Never in a Variant: an object that is being destroyed refuses its hold (spec §4.2.2 point 2).
+	bool object(uint64_t p_id) {
+		Object *held = p_id ? ObjectDB::get_instance(p_id) : nullptr;
+		if (!held) {
+			return close(p_id ? "<Freed Object>" : "<Object#null>");
+		}
+		const std::optional<Or<String>> own = script_text(p_id);
+		fault = own ? own->fault : 0;
+		return !fault && close(own ? own->value : held->to_string());
+	}
+
+	bool engine(const Node &a, bool p_inside) {
 		if (a.held == Variant::NIL) {
-			return "<null>";
-		}
-		if (a.held == Variant::OBJECT && a.slot() && !ObjectDB::get_instance(a.slot())) {
-			return "<Freed Object>";
+			return close("<null>");
 		}
 		Variant value;
-		if (a.held == Variant::OBJECT) {
-			value = ObjectDB::get_instance(a.slot());
-		} else if (a.held == Variant::BOOL) {
+		if (a.held == Variant::BOOL) {
 			value = truth(a);
 		} else {
 			native(a.held).to_variant(value._native_ptr(), const_cast<void *>(a.at));
 		}
 		if (p_inside && (is_text(a.held) || a.held == Variant::NODE_PATH)) {
 			// As the engine shows a text in an array (core/variant/variant.cpp:1590-1609; 6b1d992).
-			const String quoted = "\"" + value.stringify().c_escape() + "\"";
-			return a.held == Variant::STRING ? quoted : (a.held == Variant::STRING_NAME ? "&" : "^") + quoted;
+			text += a.held == Variant::STRING ? "\"" : (a.held == Variant::STRING_NAME ? "&\"" : "^\"");
+			return close(value.stringify().c_escape() + "\"");
 		}
-		return value.stringify();
+		return close(value.stringify());
 	}
-	const Type &type = *a.type;
-	switch (type.kind) {
-		case ValueKind::TUPLE:
-		case ValueKind::SUM: {
-			const auto &now = type.case_of(a.slots());
-			String all;
-			for (const auto &part : now.parts) {
-				if (!all.is_empty()) {
-					all += ", ";
-				}
-				if (!part.name.empty()) {
-					all += utf8(part.name) + String(" = ");
-				}
-				all += text_of(node_of(*part.type, a.slots() + part.offset), true, r_path);
+
+	bool parts(const Node &a) {
+		const Type &type = *a.type;
+		const auto &now = type.case_of(a.slots());
+		// A record without a name has none to show, and the cases of the
+		// language's own enums stand alone: Some(1), Ok(1).
+		const bool own = library::is_option(type) || type.name == "Result" || type.name == "Settled";
+		const String name = own ? String() : shown_name(type);
+		text += name;
+		if (type.kind == ValueKind::SUM) {
+			text += (name.is_empty() ? "" : ".") + utf8(now.tag);
+			if (now.parts.empty()) {
+				return true;
 			}
-			const String tag = utf8(now.tag);
-			// A record without a name has none to show, and the cases of the
-			// language's own enums stand alone: Some(1), Ok(1).
-			const bool own = library::is_option(type) || type.name == "Result" || type.name == "Settled";
-			String head = own ? tag : shown_name(type);
-			if (type.kind == ValueKind::SUM && !own) {
-				head += (head.is_empty() ? "" : ".") + tag;
-			}
-			return now.parts.empty() && type.kind != ValueKind::TUPLE ? head : head + String("(") + all + String(")");
 		}
-		default:
-			return shown_name(type);
+		text += "(";
+		const int64_t start = text.length();
+		for (const auto &part : now.parts) {
+			text += text.length() > start ? ", " : "";
+			text += part.name.empty() ? String() : utf8(part.name) + String(" = ");
+			if (!add(node_of(*part.type, a.slots() + part.offset), true)) {
+				return false;
+			}
+		}
+		return close(")");
+	}
+};
+
+struct Part {
+	Node node;
+	std::shared_ptr<const library::Entries> of;
+};
+
+void each_part(std::vector<Part> p_open, const std::function<void(const Node &)> &p_visit) {
+	std::set<Slot> seen;
+	while (!p_open.empty()) {
+		auto [now, of] = p_open.back();
+		p_open.pop_back();
+		bool some = true;
+		while (some && depth(now)) {
+			some = unwrap(now);
+		}
+		const bool function = now.type && now.type->kind == ValueKind::FUNC;
+		if (!some || ((function || is_array(now) || is_table(now)) && !seen.insert(now.slot()).second)) {
+			continue;
+		}
+		if (is_array(now)) {
+			const Items items(now);
+			for (int64_t i = 0; i < items.size; i++) {
+				p_open.push_back({ items[i], of });
+			}
+		} else if (is_table(now)) {
+			const Entries entries(now);
+			for (int64_t i = 0; i < entries.size; i++) {
+				p_open.push_back({ entries.key(i), entries.entries });
+				p_open.push_back({ entries.value(i), entries.entries });
+			}
+		} else if (now.type && !now.type->cases.empty()) {
+			for (const auto &part : now.type->case_of(now.slots()).parts) {
+				p_open.push_back({ node_of(*part.type, now.slots() + part.offset), of });
+			}
+		} else if (const std::optional<Lent> own = !now.type && now.held == Variant::CALLABLE ? function_in(lent<Callable>(now.slots())) : std::nullopt) {
+			p_open.push_back({ node_of(own->type, own->at), of });
+		} else {
+			p_visit(now);
+			if (function && exec::function_of(now.slot()).site->kind == exec::FunctionSite::CLOSURE) {
+				const exec::Function &closure = exec::function_of(now.slot());
+				const Slot *at = closure.bound.data();
+				for (const Type *type : closure.site->bound) {
+					p_open.push_back({ node_of(*type, at), nullptr });
+					at += type->width;
+				}
+			}
+		}
 	}
 }
 
 } // namespace
 
-String text_of(const Node &a, bool p_inside) {
-	Path path;
-	return text_of(a, p_inside, path);
+Or<String> text_of(const Node &a) {
+	Writer all;
+	return all.add(a, false) ? Or<String>(all.text) : Or<String>::raised(all.fault);
+}
+
+void each_part(const Node &a, const std::function<void(const Node &)> &p_visit) {
+	each_part(std::vector<Part>{ { a, nullptr } }, p_visit);
 }
 
 } // namespace petrichor::library

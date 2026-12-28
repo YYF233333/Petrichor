@@ -35,7 +35,8 @@ Project::Analysis Project::analyze(std::shared_ptr<const snapshot::Snapshot> p_s
 }
 
 Project::Build Project::build(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<std::string>> p_skipped, bool p_debug) {
-	return ask<front::BuildAnswer>({ PETRICHOR_FRONT_BUILD, std::move(p_snapshot), std::move(p_skipped), p_debug, nullptr }, front::read_build, front::Worker::Urgency::Awaited);
+	const snapshot::InputStore *models = p_skipped ? &inputs_ : nullptr;
+	return ask<front::BuildAnswer>({ PETRICHOR_FRONT_BUILD, std::move(p_snapshot), std::move(p_skipped), p_debug, models }, front::read_build, front::Worker::Urgency::Awaited);
 }
 
 } // namespace petrichor::compiler::project

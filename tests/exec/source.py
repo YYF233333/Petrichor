@@ -59,7 +59,8 @@ def scripts(godot):
 
 def export(godot, template=None):
     """An export of count.pet, divide.pet and messages.pet: a game that has their programs and no
-    source, and that runs. A script without a program makes the export end with 1. The game
+    source, and that runs. A script without a program makes the export end with 1, and so does an
+    error in the settings. The game
     says why that script does not run, and runs the others of the scene.
 
     The pack alone, since an export of a whole game needs the engine's templates. So the
@@ -99,7 +100,8 @@ def export(godot, template=None):
     preset = "binary_format/embed_pck=false\n"
     if template:
         preset += f'binary_format/architecture="x86_64"\ncustom_template/{tier}="{source}"\n'
-    write("project.godot", 'config_version=5\n\n[application]\n\nconfig/name="Exported"\nrun/main_scene="res://main.tscn"\n')
+    settings = 'config_version=5\n\n[application]\n\nconfig/name="Exported"\nrun/main_scene="res://main.tscn"\n'
+    write("project.godot", settings)
     write("export_presets.cfg", f'[preset.0]\n\nname="Game"\nplatform="{platform}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\n\n[preset.0.options]\n\n{preset}')
     write("main.tscn", scene("count", "divide", "messages"))
 
@@ -204,7 +206,13 @@ def export(godot, template=None):
     check(code == 1 and why.startswith(f"res://later.pet:{rebuild.place_of(later, 'await')}: "), f"an export without a program for later.pet ends with {code}", text)
     text = play("later", f"res://later.pet does not run: {why}")
     check("\n9\n8\n7\n" in text.replace("\r", "") and "ProgramError" not in text, "count.pet does not run beside a script without a program", text)
-    return result("packs played by the editor's program (no export template) run their scripts without the source, and a script without a program makes the export fail")
+    # Each script has its program now, and the main scene is not there (spec §7.1.2).
+    os.remove(os.path.join(game, "later.pet"))
+    write("main.tscn", scene("count"))
+    write("project.godot", settings.replace("main.tscn", "gone.tscn"))
+    code, text, made = pack("gone")
+    check(code == 1 and 'There is no file "res://gone.tscn"' in text and "as it has no program" not in text, f"an export without its main scene ends with {code}", text)
+    return result("packs played by the editor's program (no export template) run their scripts without the source, and a script without a program or an error in the settings makes the export fail")
 
 
 def main():

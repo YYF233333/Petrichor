@@ -1,0 +1,8 @@
+class_name Depot
+extends Node
+
+pub static func config() -> Config:
+	return preload("config.tres")
+
+pub static func atlas() -> Atlas:
+	return preload("atlas.tres")

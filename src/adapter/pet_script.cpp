@@ -84,15 +84,15 @@ void Constructions::finish(bool p_failed) const {
 
 namespace {
 
+using Failure = std::optional<Runtime::Failure>;
+
 // Without an instance the entry is one that takes none.
-void call(PetInstance *p_instance, exec::EntryRef p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error, bool *r_failed = nullptr) {
+Failure call(PetInstance *p_instance, exec::EntryRef p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) {
 	const Constructions objects;
-	bool failed = false;
-	r_return = Runtime::get().call(p_entry, p_instance, p_args, p_count, r_error, &failed);
-	objects.finish(failed);
-	if (r_failed) {
-		*r_failed = failed;
-	}
+	Failure failure;
+	r_return = Runtime::get().call(p_entry, p_instance, p_args, p_count, r_error, failure);
+	objects.finish(failure.has_value());
+	return failure;
 }
 
 // The place of the declaration that an entry for the host stands for, which the front end
@@ -200,9 +200,7 @@ bool get_ready(PetInstance *p_instance) {
 	p_instance->readied = true;
 	Variant nothing;
 	GDExtensionCallError error;
-	bool failed = false;
-	call(p_instance, entry, nullptr, 0, nothing, error, &failed);
-	return !failed;
+	return !call(p_instance, entry, nullptr, 0, nothing, error);
 }
 
 // A method that was read by its name (spec §6.3.2 第 1 点): it enters what the name was
@@ -528,7 +526,54 @@ void PetInstance::unbind(uint64_t p_binding) {
 	by_object.erase(removed.mapped().lock()->id);
 }
 
-bool PetInstance::retire(std::unique_ptr<Slot[]> p_left) {
+void PetInstance::each_held(const std::function<void(const exec::TypeRecord &, const Slot *)> &p_visit) {
+	for (const exec::Class *c = script->cls; c; c = c->base) {
+		for (const exec::Member &m : c->members) {
+			const Slot *cell = members.get() + m.offset;
+			if (m.layout.content().drop && m.layout.present(cell)) {
+				p_visit(m.layout.content(), cell);
+			}
+		}
+	}
+	const std::lock_guard<std::mutex> lock(signal_mutex);
+	for (const auto &connection : connections) {
+		if (const auto function = connected_function(*connection)) {
+			p_visit(function->type, function->at);
+		}
+	}
+}
+
+bool PetInstance::let_go(const std::function<bool(const exec::TypeRecord &, const Slot *)> &p_goes) {
+	auto going = std::make_unique<Slot[]>(script->cls->slots);
+	script->cls->init_members(going.get());
+	bool any = false;
+	for (const exec::Class *c = script->cls; c; c = c->base) {
+		for (const exec::Member &m : c->members) {
+			Slot *cell = members.get() + m.offset;
+			if (m.layout.content().drop && m.layout.present(cell) && p_goes(m.layout.content(), cell)) {
+				m.layout.store(going.get() + m.offset, cell);
+				m.layout.store(cell, nullptr);
+				any = true;
+			}
+		}
+	}
+	std::vector<std::shared_ptr<ScriptConnection>> cut;
+	{
+		const std::lock_guard<std::mutex> lock(signal_mutex);
+		const auto first = std::stable_partition(connections.begin(), connections.end(), [&](const auto &p_connection) {
+			const auto function = connected_function(*p_connection);
+			return !function || !p_goes(function->type, function->at);
+		});
+		cut.assign(first, connections.end());
+		connections.erase(first, connections.end());
+	}
+	if (any || !cut.empty()) {
+		retired.push_back({ script->image, script->cls, std::move(going), std::move(cut), {} });
+	}
+	return any || !cut.empty();
+}
+
+PetInstance::~PetInstance() {
 	bool holds = !connections.empty() || !incoming.empty();
 	for (const exec::Class *c = script->cls; c && !holds; c = c->base) {
 		holds = std::any_of(c->members.begin(), c->members.end(), [&](const exec::Member &m) {
@@ -536,27 +581,8 @@ bool PetInstance::retire(std::unique_ptr<Slot[]> p_left) {
 		});
 	}
 	if (holds) {
-		retired.push_back({ script->image, script->cls, std::exchange(members, std::move(p_left)), std::move(connections), std::move(incoming) });
+		retired.push_back({ script->image, script->cls, std::move(members), std::move(connections), std::move(incoming) });
 	}
-	return holds;
-}
-
-bool PetInstance::empty() {
-	auto left = std::make_unique<Slot[]>(script->cls->slots);
-	std::copy_n(members.get(), script->cls->slots, left.get());
-	for (const exec::Class *c = script->cls; c; c = c->base) {
-		for (const exec::Member &m : c->members) {
-			if (m.layout.content().drop) {
-				m.layout.store(left.get() + m.offset, nullptr);
-			}
-		}
-	}
-	const std::lock_guard<std::mutex> lock(signal_mutex);
-	return retire(std::move(left));
-}
-
-PetInstance::~PetInstance() {
-	retire(nullptr);
 }
 
 bool PetInstance::drain_members() {
@@ -608,6 +634,20 @@ int64_t library::rows::scene_pack(const Type &, Lent p_scene, ObjectRef p_root) 
 
 bool library::is_complete(uint64_t p_object) {
 	return !incomplete(p_object);
+}
+
+std::optional<library::Or<String>> library::script_text(uint64_t p_object) {
+	const auto instance = PetInstance::of(p_object);
+	const Method *method = instance ? instance->script->method(StringName("_to_string")) : nullptr;
+	if (!method) {
+		return std::nullopt;
+	}
+	Variant text;
+	GDExtensionCallError error;
+	if (Failure failure = ::petrichor::call(instance.get(), method->entry, nullptr, 0, text, error)) {
+		return Or<String>::raised(exec::this_thread().raise(failure->fault, std::move(failure->at)));
+	}
+	return Or<String>(text.operator String());
 }
 
 void library::end_making(uint64_t p_object) {
@@ -927,11 +967,47 @@ static std::vector<std::pair<uint64_t, std::shared_ptr<const exec::Class>>> live
 	return live;
 }
 
+namespace {
+
+// Lets go of what leads a preloaded object back to itself, once for each of them, as the code that
+// runs then can make another circle. The rest of what they hold is still theirs as they go.
+bool open_circles(const Preloads &p_held, std::unordered_set<uint64_t> &r_opened) {
+	PreloadLinks links;
+	bool any = false;
+	for (const auto &value : p_held) {
+		const uint64_t object = value->object();
+		const auto instance = r_opened.count(object) ? nullptr : PetInstance::of(object);
+		if (instance && instance->let_go([&](const exec::TypeRecord &p_type, const Slot *p_at) { return links.leads(p_type, p_at, object); })) {
+			r_opened.insert(object);
+			any = true;
+		}
+	}
+	return any;
+}
+
+// The objects that no other one of them leads to, unless it is led back to.
+std::vector<uint64_t> foremost(const Preloads &p_held) {
+	PreloadLinks links;
+	std::map<uint64_t, std::unordered_set<uint64_t>> behind;
+	for (const auto &value : p_held) {
+		behind.try_emplace(value->object(), links.from(value->object()));
+	}
+	std::vector<uint64_t> found;
+	for (const auto &one : behind) {
+		if (std::none_of(behind.begin(), behind.end(), [&](const auto &p_other) { return p_other.second.count(one.first) && !one.second.count(p_other.first); })) {
+			found.push_back(one.first);
+		}
+	}
+	return found;
+}
+
+} // namespace
+
 void PetScript::finish() {
 	// Releasing one script can run a resource's PREDELETE. Its calls can still use preloads after
 	// their declaring script has gone. Each round lets go of what no object that is left can read.
-	std::unordered_set<std::shared_ptr<const PreloadedValue>> held;
-	std::unordered_set<uint64_t> emptied;
+	Preloads held;
+	std::unordered_set<uint64_t> opened, released;
 	for (;;) {
 		std::vector<Ref<PetScript>> going;
 		{
@@ -941,26 +1017,27 @@ void PetScript::finish() {
 		if (going.empty() && held.empty()) {
 			return;
 		}
-		auto needed = retain_preloads(live_objects());
-		if (going.empty() && needed == held) {
-			// A circle, or an object that somebody else keeps. What the preloaded objects hold goes
-			// while all of them are there, once each, as the code that runs can fill them again.
-			bool waits = false;
-			for (const auto &value : held) {
-				const auto instance = PetInstance::of(value->reference[0]);
-				waits |= instance && emptied.insert(instance->id).second && instance->empty();
-			}
-			if (!waits) {
-				needed.clear();
-				// Those with code of their own go before the others, which it can need.
-				for (auto at = held.begin(); at != held.end();) {
-					at = PetInstance::of((*at)->reference[0]) ? held.erase(at) : std::next(at);
-				}
+		Preloads needed = retain_preloads(live_objects());
+		const auto drop_released = [&] {
+			needed.erase(std::remove_if(needed.begin(), needed.end(), [&](const auto &p_value) { return released.count(p_value->object()); }), needed.end());
+		};
+		drop_released();
+		if (going.empty() && needed == held && !open_circles(held, opened)) {
+			const std::vector<uint64_t> first = foremost(held);
+			released.insert(first.begin(), first.end());
+			drop_released();
+		}
+		for (auto &value : held) {
+			if (std::find(needed.begin(), needed.end(), value) == needed.end()) {
+				value.reset();
 			}
 		}
-		held.swap(needed);
+		held = std::move(needed);
+		// An object can keep its script, which would keep them from going.
+		for (const Ref<PetScript> &script : going) {
+			script->preloads.clear();
+		}
 		going.clear();
-		needed.clear();
 		Runtime::get().drain(true);
 	}
 }

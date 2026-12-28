@@ -169,12 +169,15 @@ where
 
 /-! ## Loops -/
 
+def rootName? : Expr → Option Types.NameId
+  | .paren _ e | .postfix _ e _ => rootName? e
+  | .name _ x => some x
+  | _ => none
+
 /-- What `target` assigns to, if that can stand in a local. -/
 def assigned : Expr → List Loop.Assigned
   | .paren _ e => assigned e
-  | .name l x => [{ name := x, node := l.id }]
-  | .postfix l (.name _ x) _ => [{ name := x, node := l.id }]
-  | _ => []
+  | e => (rootName? e).toList.map fun x => { name := x, node := e.id }
 
 mutual
 

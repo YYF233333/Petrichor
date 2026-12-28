@@ -215,22 +215,50 @@ def invoke (f : CoreK.TyId) (stops : Bool := false) : M Operation := do
 
 /-! ## Any operation -/
 
-def needsWrapper (t : Ty) : Bool := t.peel.2 matches .func .. | .signal ..
+/-- The run time hands a value of the type to the host and takes one from it (`find_crossing` in src/adapter/crossing.cpp). -/
+def crosses (external : Externals) : Ty → Bool
+  | .builtin _ | .variant | .cls .. | .iface .. | .packedScene _ | .enum_ (.engine ..) _ => true
+  | .enum_ e [] => external.plainEnum e
+  | .option t => !(t matches .option _ | .variant) && crosses external t
+  | .array t => isItem external t
+  | .dict k t => isItem external k && isItem external t
+  | _ => false
+
+/-- `MAX_ARGS` in src/adapter/engine.cpp, which counts the receiver. -/
+def engineOperands : Nat := 32
+
+def holdsFunction : Ty → Bool
+  | .func .. => true
+  | .option t | .task t | .settled t => holdsFunction t
+  | .result a e => holdsFunction a || holdsFunction e
+  | _ => false
+
+/-- What `CoreE.Lower` asks of a `view`. -/
+def canView (p : CoreK.Program) (a t : CoreK.TyId) : Bool :=
+  match p.kindOf t with
+  | .cls _ => p.sub a t && (p.owns t || !p.owns a)
+  | _ => p.same a t
 
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/
 def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
+  let external := (← read).externals
   if name == `value.deep_copy_resources then
     if let t :: _ := ps then
-      unless isItem (← read).externals t do stop "duplicating resources in a non-native container is not supported yet"
-  if name == `variant.as && needsWrapper t then
-    stop "recovering a typed function or signal from a Variant is not supported yet"
-  if let [.func _ args _ _ result] := ps then
-    let crossing := if name == `func.to_callable then result :: args else if name == `func.to_delivery then args else []
-    if crossing.any needsWrapper then
-      stop "a Callable taking or returning a typed function or signal is not supported yet"
+      unless isItem external t do stop "duplicating resources in a non-native container is not supported yet"
+  let passed : List Ty := match name, ps, t with
+    | `variant.of, ps, _ => ps
+    | `variant.as, _, .option t => [t]
+    | `func.to_callable, [.func _ req opt rest result], _ =>
+      (if result = .void then [] else [result]) ++ req ++ opt ++ rest.toList
+    | `func.to_delivery, [.func _ req opt rest _], _ => req ++ opt ++ rest.toList
+    | _, _, _ => []
+  unless passed.all (crosses external) do stop "passing a value of this type to the host or taking one from it is not supported yet"
   let operands := (List.range ps.length).map Operand.arg
-  match (← read).externals.methodCall name ps t with
-  | .ok (some call) => return { op := .ask (← callsMethod call ps t), operands }
+  match external.methodCall name ps t with
+  | .ok (some call) =>
+    unless ps.length ≤ engineOperands do stop s!"calling {call.name} with more than {engineOperands} operands is not supported yet"
+    unless ps.all (crosses external) do stop s!"passing a value of this type to {call.name} is not supported yet"
+    return { op := .ask (← callsMethod call ps t), operands }
   | .error reason => stop reason
   | .ok none => pure ()
   if let .num `engine.new c := name then return { op := .ask (← newEngine (.ofNat c)), operands }
@@ -251,7 +279,11 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   let toKeep ← heldAmong given
   match name, result with
   -- The holding goes over to the value as it is seen from here on.
-  | "view", [to] => return { op := .view to, operands, takes := toKeep }
+  | "view", [to] =>
+    let sigma := (← get).sigma
+    unless !ps.any holdsFunction || given.all (canView sigma · to) do
+      stop "a function value as one with other parameters or another result is not supported yet"
+    return { op := .view to, operands, takes := toKeep }
   | "make", [to] => return { op := .make to "", operands, takes := toKeep }
   | "Some", [to] | "None", [to] | "Ok", [to] | "Err", [to] => return { op := .make to name, operands, takes := toKeep }
   | _, _ => pure ()

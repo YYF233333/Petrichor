@@ -1,0 +1,9 @@
+class_name Config
+extends Resource
+
+pub var title: String = "ok"
+var tags: Array = ["a"]
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		print(title, " ", tags, " ", preload("atlas.tres").label)

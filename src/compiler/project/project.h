@@ -33,7 +33,7 @@ public:
 	// May request binary scene models through Needs.
 	Analysis analyze(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::vector<std::string> p_skipped, front::Worker::Urgency p_urgency);
 
-	// Without p_skipped the file scan is incomplete. Binary contents remain unknown.
+	// As analyze does. Without p_skipped the file scan is incomplete. Binary contents remain unknown.
 	Build build(std::shared_ptr<const snapshot::Snapshot> p_snapshot, std::optional<std::vector<std::string>> p_skipped, bool p_debug);
 
 	front::Ticket run(front::Job p_job) { return worker_.post(std::move(p_job), front::Worker::Urgency::Awaited); }

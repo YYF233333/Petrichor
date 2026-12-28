@@ -1,0 +1,5 @@
+class_name Keeper
+extends RefCounted
+
+func title() -> String:
+	return Depot.config().title

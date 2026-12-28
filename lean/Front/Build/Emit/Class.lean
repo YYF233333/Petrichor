@@ -296,7 +296,9 @@ def checkDepth : M CoreE.Expr := do
 run in the final entry directly so top-frame holdings stay until `Runtime::finish`; abstract ones forward to the slot. -/
 def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M CoreE.EEntry :=
   standing ⟨.decl runs.decl, .name 0⟩ do
-    if asked.params.any needsWrapper then stop "a typed function or signal parameter from the host is not supported yet"
+    let result := asked.hostResult.elim asked.gives (·.gives)
+    unless (asked.params ++ if result = .void then [] else [result]).all (crosses (← read).externals) do
+      stop "a function that takes a value of this type from the host or gives it one is not supported yet"
     let params := List.range (← inputsOf asked.declared.sig).length
     if !runs.body || runs.async then
       return ← hosted cls (.call asked.declared) (params.map fun i => s!"a{i}") false fun env => do
@@ -329,7 +331,7 @@ def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M
 
 /-- The host reads and writes the variable, by its accessors where it has them. -/
 def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
-  if needsWrapper m.type then stop "a reflected property of typed function or signal type is not supported yet"
+  unless crosses (← read).externals m.type do stop "a reflected property of this type is not supported yet"
   let get ← hosted cls (.get m.decl) [] false fun env => do
     return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (m.slot cls) m.type))
   let set ← hosted cls (.set m.decl) ["to"] false fun env => do
@@ -357,8 +359,8 @@ def described (c : Class) : M Unit := do
   for s in c.signals do
     standing ⟨.decl s.decl, .name 0⟩ do
       if let .signal _ ps := s.type then
-        if ps.any needsWrapper then
-          stop "passing a typed function or signal in a reflected signal is not supported yet"
+        unless ps.all (crosses (← read).externals) do
+          stop "passing a value of this type in a reflected signal is not supported yet"
       let row : CoreK.HostSignal := {
         owner := ← symbolOf c.decl .self, name := s.name, names := s.names.toArray, type := ← coreType s.type, loc := ← here }
       modify fun st => { st with sigma := { st.sigma with signals := st.sigma.signals.push row } }

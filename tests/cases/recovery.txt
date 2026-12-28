@@ -1,32 +1,26 @@
 # Diagnostics in a file with a syntax error
 #
-# Observed on Linux x86_64 at aab4516e2795ac48244b05bb7aa8657b0c724c8f
-# (tree fda5f8dc5facc5d82c4229bb2361308dd324a81b). The marks in the .pet
-# files give the expectations. No test reads these observations.
+# The project check stops at a syntax error, so the other marks of such a file
+# do not show in the program as written. tests/cases/run.py checks a copy with
+# the lines in each heading below blank, and holds its reports to this list. Every
+# byte of such a line but LF is a space there, so all other bytes keep their
+# places. To run one file alone, use --only recovery/ch2/parts.
 #
-# Of the 497 programs in run.cases(), 93 got a syntax error from Project.
-# In three of those, the old solver on the recovered tree matched marks
-# that the old parser run missed or left to the checker. Below are all 76,
-# including those before the syntax error. The old solver checked no scenes.
+# Lines and byte columns count from 1 and give the mark in the .pet file. Ranges
+# [begin,end) count bytes from 0 in the script without its marks and give the
+# report. A severity stands before the code of what is no error. The last field
+# is the marked piece. An edit of a .pet file below needs new places here. Take
+# them from a run after comparing each report with its mark.
 #
-# To check a file again, run python tests/cases/run.py --only ch2/parts
-# (or the other name), once as written and once with --parser. To isolate
-# the other marks, repeat the Project check on a copy with just the indicated
-# lines blanked. In the control used here, run.script removed the marks first.
-# We replaced every byte of each such line except LF with a space. All 76
-# reports had the same code, severity and byte range in this control.
-#
-# Each header gives the input in tests/cases, its Git blob and the only
-# Project report on the original. Lines and byte columns count from 1.
-# Ranges [begin,end) count bytes from 0 in the script after removing marks.
-# The last field is the original marked piece. The two onready_export
-# reports were warnings. All others were errors.
+# First observed on Linux x86_64 at aab4516e2795ac48244b05bb7aa8657b0c724c8f.
+# The former solver on the recovered tree and the project check of the copy had
+# the same 76 reports. The marks in the .pet files give the expectations.
 
-## ch2/parts.pet  71efc7bf56d9726732d36b6d38fbef1b671e9d5a
-# Project reported syntax at byte 1229 on line 64. Control blanked 64 and 68.
-# Recovery missed empty_slot at weight (76:9). The control found it at
-# [1466,1472). Both missed the second unnamed_field on line 43, lacks
-# on line 57 and no_body on line 117.
+## ch2/parts.pet, lines 64, 68 blank
+# As written, the only report is syntax at byte 1229 on line 64. The former
+# solver missed empty_slot at weight (76:9). The copy had it at [1466,1472).
+# Both missed the second unnamed_field on line 43, lacks on line 57 and no_body
+# on line 117.
 # Line:column  [begin,end)  code               marked piece
   17:6         [301,302)    needs_type         a
   19:15        [333,334)    no_self            b
@@ -52,10 +46,9 @@
   134:4        [2716,2720)  ambiguous_member   turn
   141:15       [2854,2857)  not_bound          Ord
 
-## ch2/override.pet  004dc9f74d85323774a2f46b089c52637515385c
-# Project reported syntax at byte 7125 on line 289. Control blanked 289.
-# Both missed no_body on line 320. The control also reported 16 uses
-# of unsupported parameter lists.
+## ch2/override.pet, line 289 blank
+# As written, the only report is syntax at byte 7125 on line 289. Both missed
+# no_body on line 320. The copy also had 16 uses of unsupported parameter lists.
 # Line:column  [begin,end)  code               marked piece
   60:7         [892,897)    override           count
   63:7         [967,972)    override           count
@@ -103,13 +96,11 @@
   297:3        [7234,7239)  no_self            super.nothing
   338:7        [8300,8304)  override           some
 
-## ch2/annotations.pet  54208c416ec05a041c526a48f48cf27cb7877319
-# Project reported syntax at byte 1683 on line 55. Control blanked 55.
-# Recovery also gave 12 internal errors. The control reported two
-# unsupported uses of @rpc. Neither found unused_ignore on line 62.
-# The old parser run included two further annotation errors from the
-# warning region check, on lines 73 and 75 at [2320,2336) and
-# [2419,2435). The control reported both. The C++ parser alone does not.
+## ch2/annotations.pet, line 55 blank
+# As written, the only report is syntax at byte 1683 on line 55. The former
+# solver also gave 12 internal errors. The copy had two unsupported uses of
+# @rpc. Neither found unused_ignore on line 62. The copy also had the annotation
+# errors on lines 73 and 75, at [2320,2336) and [2419,2435).
 # Line:column  [begin,end)  code               marked piece
   16:2         [309,321)    annotation         export_range
   23:2         [515,533)    annotation         export_tool_button
@@ -117,10 +108,5 @@
   39:30        [1130,1146)  lacks              Result[int, int]
   40:28        [1188,1193)  lacks              Plain
   41:14        [1215,1220)  lacks              shown: Plain
-  61:2         [1831,1838)  onready_export     onready
-  72:2         [2257,2264)  onready_export     onready
-
-# Unmarked reports can follow from recovery itself. For example, in
-# ch1/refused.pet cases 28 and 79, recovery reported needs_type at
-# [85,86) and [108,109) respectively, in each case taken as a separate
-# program. Neither error has a mark.
+  61:2         [1831,1838)  warning onready_export  onready
+  72:2         [2257,2264)  warning onready_export  onready

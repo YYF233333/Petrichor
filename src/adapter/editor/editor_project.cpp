@@ -562,7 +562,7 @@ Dictionary EditorProject::validate(const String &p_path, const String &p_text) {
 		open.text = text;
 		view_.reset();
 	}
-	// Whoever sees the script gets the reports at a frame after this one (`ask_again`).
+	// Reports that are not there yet come at a frame after this one (`ask_again`).
 	const front::Ended *ended = check(std::chrono::milliseconds(shown(p_path) ? 0 : PATIENCE));
 	open.revision = checked_->revision();
 	open.late = !ended;
@@ -676,9 +676,19 @@ BuiltProject EditorProject::build_all(bool p_debug) {
 	if (scanned) {
 		skipped = project->skipped_;
 	} else {
-		built.files.push_back({ "res://project.godot", {}, { early } });
+		built.files.push_back({ SETTINGS, {}, { early } });
 	}
-	const project::Project::Build build = project->project_.build(project->disk_, std::move(skipped), p_debug);
+	project::Project::Build build;
+	uint64_t answers;
+	const front::Needs *needs;
+	do {
+		answers = project->project_.inputs().count();
+		build = project->project_.build(project->disk_, skipped, p_debug);
+		needs = std::get_if<front::Needs>(&build.ticket.wait());
+		if (needs) {
+			project->supply(*needs, true);
+		}
+	} while (needs && project->project_.inputs().count() != answers);
 	if (const std::string defect = why_not_done(build.ticket.wait()); !defect.empty()) {
 		for (const std::string &path : scripts) {
 			fails(path, "This is a defect of the compiler, not of your code: it could not compile the project: " + defect);
@@ -695,14 +705,16 @@ BuiltProject EditorProject::build_all(bool p_debug) {
 	if (build.found->scenes) {
 		for (const front::SceneReport &scene : *build.found->scenes) {
 			std::vector<std::string> errors;
+			bool can_try = true;
 			for (const front::SceneReport::Fault &fault : scene.errors) {
 				errors.push_back(fault.text);
+				can_try = can_try && fault.code == "missing_fields" && scene.path != SETTINGS;
 			}
 			std::vector<std::string> gaps;
 			for (const front::SceneReport::Gap &gap : scene.gaps) {
 				gaps.push_back(gap.text + (gap.unsupported ? " (unsupported)" : ""));
 			}
-			built.files.push_back({ godot_string(scene.path), reports_of(std::move(errors), scene.notices), std::move(gaps) });
+			built.files.push_back({ godot_string(scene.path), reports_of(std::move(errors), scene.notices), std::move(gaps), can_try });
 		}
 	}
 	return built;
@@ -794,28 +806,38 @@ void EditorProject::frame() {
 }
 
 void EditorProject::ask_again() {
-	const Ref<Script> script = open_.empty() ? Ref<Script>() : EditorInterface::get_singleton()->get_script_editor()->get_current_script();
+	if (open_.empty()) {
+		return;
+	}
+	ScriptEditor &editor = *EditorInterface::get_singleton()->get_script_editor();
+	// The script editor checks a text at this signal of the node around its code
+	// (editor/gui/code_editor.cpp:1735-1737, editor/script/script_editor_base.cpp:731; 6b1d992).
+	const auto ask = [](CodeEdit *p_code) { p_code->get_parent()->emit_signal("validate_script"); };
+	const Ref<Script> script = editor.get_current_script();
 	const auto found = script.is_valid() ? open_.find(utf8_of(script->get_path())) : open_.end();
-	if (found == open_.end()) {
-		return;
-	}
 	// Where nobody sees it, every action in the scene editor would have it checked.
-	CodeEdit *code = shown(script->get_path());
-	if (!code) {
+	CodeEdit *code = found == open_.end() ? nullptr : shown(script->get_path());
+	if (code && (files_changed_ || scenes_changed_ || !view_ || found->second.revision != view_->revision())) {
+		ask(code);
+	}
+	const auto is_late = [](const auto &p_open) { return p_open.second.late; };
+	if (std::none_of(open_.begin(), open_.end(), is_late) || !check(std::chrono::milliseconds(0))) {
 		return;
 	}
-	const Open &open = found->second;
-	const bool outdated = files_changed_ || scenes_changed_ || !view_ || open.revision != view_->revision();
-	const front::Ended *ended = open.late ? check_.ticket.poll() : nullptr;
-	const front::Needs *needs = ended ? std::get_if<front::Needs>(ended) : nullptr;
-	if (!outdated && needs && !supply(*needs, false)) {
-		return;
+	// Those that nobody sees too. The engine does not say whose text an editor has.
+	std::vector<CodeEdit *> late;
+	for (const Variant &each : Array(editor.get_open_script_editors())) {
+		const ScriptEditorBase *tab = Object::cast_to<ScriptEditorBase>(each);
+		CodeEdit *behind = tab ? Object::cast_to<CodeEdit>(tab->get_base_editor()) : nullptr;
+		const Text text = behind ? base::SourceText::make(utf8_of(behind->get_text())) : nullptr;
+		if (text && std::any_of(open_.begin(), open_.end(), [&](const auto &p_open) { return is_late(p_open) && p_open.second.text && p_open.second.text->fingerprint() == text->fingerprint(); })) {
+			late.push_back(behind);
+		}
 	}
-	if (outdated || ended) {
-		// The script editor checks a text at this signal of the node around its code
-		// (editor/gui/code_editor.cpp:1735-1737, editor/script/script_editor_base.cpp:731; 6b1d992).
-		code->get_parent()->emit_signal("validate_script");
+	for (auto &[path, open] : open_) {
+		open.late = false; // Also of a script that no tab has any more.
 	}
+	std::for_each(late.begin(), late.end(), ask);
 }
 
 } // namespace petrichor

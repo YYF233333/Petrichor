@@ -102,7 +102,7 @@ void PetEditorPlugin::_exit_tree() {
 	code_menu.unref();
 	remove_export_plugin(exporter);
 	// An export from the command line ends with 0 whatever its messages say
-	// (editor/editor_node.cpp:1478-1496; 6b1d992). A game that lacks a script does not pass
+	// (editor/editor_node.cpp:1478-1496; 6b1d992). A game with an error does not pass
 	// for a good one there, although the spec promises no exit code (§7.1.2).
 	if (exporter->has_failed()) {
 		for (const String &arg : OS::get_singleton()->get_cmdline_args()) {

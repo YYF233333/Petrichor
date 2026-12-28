@@ -313,6 +313,23 @@ def outside_godot(tool):
               "outside: wrong.pet gives no object, and does not ask the engine for one of no class", said)
 
 
+# What no text tells: a scene that the engine has saved as a binary file (§7.1.2).
+
+
+def binary_godot(tool):
+    """A build reads the scene as the editor does, and refuses the node that it does not have."""
+    made = tool.build({
+        **scene(["save.gd"]),
+        "gate.pet": "extends Node2D\n\nfunc open() -> void:\n\t$Door.queue_free()\n",
+        "save.gd": "extends Node\n\nfunc _ready():\n\tvar gate = load(\"res://gate.pet\").new()\n\tvar packed := PackedScene.new()\n"
+                   "\tprint(packed.pack(gate), ResourceSaver.save(packed, \"res://gate.scn\"))\n\tgate.free()\n",
+    })
+    printed, said, ended = tool.play()
+    check(ended and printed == ["00"], "binary: the game saves gate.scn", *told(made), said)
+    code, printed, reported = tool.run("--build-solutions", "--quit")
+    check(code != 0 and re.search(r"res://gate\.pet:4:\d+: [^\n]*Door", printed + reported), f"binary: the build ends with {code} for the node that gate.scn lacks", printed + reported)
+
+
 # Programs that need the code of another script.
 
 
@@ -669,6 +686,19 @@ func _ready():
         # is shown as it was when that began (§4.1.2, §6.4.2).
         "tag_text": Program({"tag_text.pet": (HERE / "tag_text.pet").read_text(encoding="utf-8")},
             ["tag_text.pet"], ['[tag, "before"]', "tag after"], engine=True),
+        # An error in `_to_string` ends whoever asked for the text, also of an array, and is told once.
+        # The engine gets an empty text. An object still shows itself in its PREDELETE (§4.1.3, §4.2.2).
+        "text_faults": Program(folder("text_faults"), ["watch.gd"], ["[]", "before last", "last", "counted counted", "counted"],
+            (("IntDivByZero", "tags.pet", 7),) * 3 + (("HoldRefused", "tags.pet", 24),), engine=True),
+        # The engine keeps an object whose code can ask for the config. No circle leads through the
+        # config, which goes with all its members, and before the atlas that it reads (§6.6.3).
+        "closing_outside": Program(folder("closing_outside"), ["watch.pet", "kept.gd"], ["ok", 'ok ["a"] atlas'], engine=True),
+        # The node of a standalone .petk is gone. A closure that another one made still reads the scene,
+        # and so does the object that one makes, through the slot of a class above it (§6.6.3).
+        "nested_artifact": Program({
+            **folder("nested_artifact"),
+            "room.tscn": (HERE / "preload/room.tscn").read_text(encoding="utf-8"),
+        }, ["watch.gd"], ["true res://room.tscn"] * 2 + ["false"], engine=True),
     }
 
 
@@ -732,6 +762,7 @@ def main():
     else:
         names_godot(tool)
         outside_godot(tool)
+        binary_godot(tool)
     print(f"{failures} failed")
     return int(failures > 0)
 

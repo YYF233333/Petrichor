@@ -534,6 +534,16 @@ namespace Flow
 
 end Flow
 
+/-- What a single round takes for a fact that its loop can change. -/
+inductive Guess where
+  | entry
+  | bare
+  | unknown (why : Reason)
+
+inductive Rounds where
+  | retries (left : Nat)
+  | once (guess : Guess)
+
 structure St where
   slots   : Array Slot := #[]
   locals  : Array Local := #[]
@@ -543,11 +553,16 @@ structure St where
   /-- The ways that have not met yet, the last one first. -/
   exits   : List (Way × Flow) := []
   reports : List Diag := []
-  /-- Retries left in the outermost loop, or the reason for a single diagnostic pass. -/
-  loopFuel : Option (Known Nat) := none
+  /-- How the loops inside of a loop are checked. -/
+  rounds  : Option Rounds := none
   deriving Inhabited
 
 namespace St
+
+def left (s : St) : Nat :=
+  match s.rounds with
+  | some (.retries n) => n
+  | _ => 0
 
 @[inline] def slot (s : St) (n : UInt32) : Slot := s.slots.getD n.toNat default
 @[expose, inline] def «local» (s : St) (x : LocalId) : Local := s.locals.getD x ⟨default, unset, unset, unset, unset⟩

@@ -23,6 +23,7 @@ void PetExportPlugin::tell_of(const std::string &p_path) {
 		return;
 	}
 	const CheckedFile &file = found->second;
+	failed = failed || !file.reports.errors.empty();
 	tell(EditorExportPlatform::EXPORT_MESSAGE_ERROR, file.reports.errors);
 	tell(EditorExportPlatform::EXPORT_MESSAGE_WARNING, file.reports.warnings);
 	tell(EditorExportPlatform::EXPORT_MESSAGE_INFO, file.reports.hints);
@@ -48,7 +49,7 @@ void PetExportPlugin::_export_begin(const PackedStringArray &, bool p_is_debug, 
 		checked.emplace(path, std::move(file));
 	}
 	// Every game has the settings, and they come as no file of their own.
-	tell_of("res://project.godot");
+	tell_of(SETTINGS);
 }
 
 // A script without a program is an error of the export, and the rest of the game goes out
