@@ -360,9 +360,17 @@ static std::map<std::string, bool> node_paths(const syntax::ParsedFile &p_file) 
 	return found;
 }
 
-Transcript ProjectFiles::transcript(const front::Items *p_items) const {
+Transcript ProjectFiles::transcript(const front::Items *p_items, std::optional<front::Missing> *r_waits) const {
 	using F = wire::Fact;
 	using I = wire::Item;
+	const NoItems none;
+	const front::Items &items = p_items ? *p_items : none;
+	const auto ask = [&](const F &p_question, wire::Bytes &r_answer) {
+		const std::optional<front::Missing> waits = facts().answer(p_question, items, r_answer);
+		if (waits && r_waits && !*r_waits) {
+			*r_waits = waits;
+		}
+	};
 	Transcript transcript;
 	std::vector<F> questions;
 	decls().questions(questions);
@@ -388,8 +396,9 @@ Transcript ProjectFiles::transcript(const front::Items *p_items) const {
 			// From a class that stands on no node, no string leads to one.
 			const wire::ClassRef cls{ wire::ClassRef::Script{ { script.outline->file.index(), 0 } } };
 			wire::Bytes bytes;
+			ask({ F::Nodes{ cls, "." } }, bytes);
 			wire::Nodes nodes;
-			const bool stands = !facts().answer({ F::Nodes{ cls, "." } }, *p_items, bytes) && wire::decode(bytes, nodes) && !nodes.hits.empty();
+			const bool stands = wire::decode(bytes, nodes) && !nodes.hits.empty();
 			for (const auto &[path, certain] : paths) {
 				if (stands || certain) {
 					questions.push_back({ F::Nodes{ cls, path } });
@@ -399,13 +408,10 @@ Transcript ProjectFiles::transcript(const front::Items *p_items) const {
 	}
 	const wire::Bytes missing = wire::encode(wire::Resource{ wire::Resource::Missing{} });
 	const wire::Bytes no_nodes = wire::encode(wire::Nodes{});
-	const NoItems none;
-	const front::Items &items = p_items ? *p_items : none;
 	std::set<wire::Bytes> seen;
 	for (const F &question : questions) {
 		Answered answered{ question, {} };
-		// Without scripts of other languages nothing has to be fetched.
-		facts().answer(question, items, answered.answer);
+		ask(question, answered.answer);
 		bool nothing = question.kind() == F::Kind::Resource && answered.answer == missing;
 		if (const F::Nodes *of = question.if_is<F::Nodes>()) {
 			// Of a string that leads to no node, nothing says that it is a path.
