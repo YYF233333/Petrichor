@@ -227,9 +227,6 @@ struct Comparison {
 
 	bool matches() const {
 		const size_t n = edges.size();
-		if (!n) {
-			return false;
-		}
 		std::vector<size_t> left(n, n), right(n, n);
 		for (size_t i = 0; i < n; i++) {
 			std::vector<size_t> via(n, n), open{ i };
@@ -338,7 +335,7 @@ struct Equality {
 			Comparison &pair = at->second;
 			pair.parents.push_back(r_needed);
 			if (!fresh) {
-				return true;
+				return pair.possible;
 			}
 			r_needed = &pair;
 			// Beside a bare one a typed container shows what the engine has in it.
@@ -379,28 +376,46 @@ struct Equality {
 		return true;
 	}
 
+	void reject(Comparison *p) {
+		p->possible = false;
+		lost.push_back(p);
+	}
+
 	bool run(const Node &a, const Node &b) {
 		Comparison root;
+		std::set<Comparison *> changed;
 		work.push_back({ a, b, By::VALUE, &root });
-		while (!work.empty()) {
-			Work next = std::move(work.back());
-			work.pop_back();
-			if (next.needs->possible && !compare(next.a, next.b, next.by, next.needs)) {
-				next.needs->possible = false;
-				lost.push_back(next.needs);
-			}
-		}
-		while (!lost.empty() && root.possible) {
-			const Comparison *child = lost.back();
-			lost.pop_back();
-			for (Comparison *parent : child->parents) {
-				if (parent->possible && !parent->matches()) {
-					parent->possible = false;
-					lost.push_back(parent);
+		while (root.possible) {
+			if (!lost.empty()) {
+				const Comparison *child = lost.back();
+				lost.pop_back();
+				for (Comparison *parent : child->parents) {
+					if (!parent->possible) {
+						continue;
+					}
+					if (parent->edges.empty()) {
+						reject(parent);
+					} else {
+						changed.insert(parent);
+					}
 				}
+			} else if (!work.empty()) {
+				Work next = std::move(work.back());
+				work.pop_back();
+				if (next.needs->possible && !compare(next.a, next.b, next.by, next.needs)) {
+					reject(next.needs);
+				}
+			} else if (!changed.empty()) {
+				Comparison *match = *changed.begin();
+				changed.erase(changed.begin());
+				if (!match->matches()) {
+					reject(match);
+				}
+			} else {
+				return true;
 			}
 		}
-		return root.possible;
+		return false;
 	}
 };
 
