@@ -3,6 +3,7 @@
 #include "compiler/base/stack.h"
 #include "compiler/front/input.h"
 #include "doctest.h"
+#include "front/call_front.h"
 #include "front/lean_library.h"
 #include "front/project_files.h"
 
@@ -15,51 +16,6 @@ namespace base = petrichor::compiler::base;
 namespace front = petrichor::compiler::front;
 
 namespace {
-
-class NoItems final : public front::Items {
-public:
-	const wire::Bytes *find(const wire::Item &) const override { return nullptr; }
-};
-
-struct Called {
-	int status = -1;
-	wire::Bytes answer;
-	wire::Bytes said;
-	int results = 0;
-	int questions = 0;
-};
-
-// Makes one call on this thread. Without facts every answer is empty.
-Called call_here(PetrichorFrontJob p_job, const wire::Bytes &p_input, const front::Facts *p_facts) {
-	struct Host {
-		const front::Facts *facts;
-		wire::Bytes answer;
-		int questions = 0;
-	} host{ p_facts, {}, 0 };
-	Called called;
-	called.status = lean_front()(
-			p_job, p_input.data(), p_input.size(), [](void *p_context, const uint8_t *p_question, size_t p_size, PetrichorBytes *r_answer) {
-				Host &asked = *static_cast<Host *>(p_context);
-				asked.questions++;
-				asked.answer.clear();
-				wire::Question question;
-				if (asked.facts && wire::decode(wire::Bytes(p_question, p_question + p_size), question)) {
-					if (const wire::Fact *fact = std::get_if<wire::Fact>(&question)) {
-						asked.facts->answer(*fact, NoItems(), asked.answer);
-					}
-				}
-				*r_answer = { asked.answer.data(), asked.answer.size() }; },
-			&host,
-			[](void *p_context, const PetrichorBytes *p_answer, const PetrichorBytes *p_said) {
-				Called &result = *static_cast<Called *>(p_context);
-				result.results++;
-				result.answer.assign(p_answer->data, p_answer->data + p_answer->size);
-				result.said.assign(p_said->data, p_said->data + p_said->size);
-			},
-			&called);
-	called.questions = host.questions;
-	return called;
-}
 
 Called call(PetrichorFrontJob p_job, const wire::Bytes &p_input, const front::Facts *p_facts) {
 	Called called;
