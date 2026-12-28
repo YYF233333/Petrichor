@@ -15,9 +15,15 @@ A first line with `Godot 4.8` in the place of the rules says that nobody worked
 out the results from the specification: they are what Godot 4.8 prints for the
 same program in GDScript.
 
-`python tests/cases/run.py` compares diagnostics from `case_reports` with the marks in
-each project. Every missing or extra diagnostic counts as a failure. Only `--parser` limits
-the comparison to diagnostics that the parser can produce.
+`python tests/cases/run.py` compares the marks in each project with what the editor would
+say of it: `case_reports` asks for the same check (`Project::analyze`). Every missing or
+extra diagnostic counts as a failure. An error that begins with `[unsupported]` is always an
+extra one, and answers for no mark. What the check could not look at in a scene is listed as
+a gap. Only `--parser` limits the comparison to diagnostics that the parser in C++ can produce.
+
+The check says of a file with a syntax error only that, so it misses the other marks there.
+`--recovery` compares the marks with what the parser in C++ and the solver say, which go on
+behind the error, but look at no scene. It shows nothing about the check.
 
 `python tests/cases/steps.py ARTIFACTS GODOT` runs compiled projects in a headless
 Godot. Each directory in ARTIFACTS has the name of a case project, with the

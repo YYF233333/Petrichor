@@ -1,32 +1,35 @@
 """Makes the page of every text that a user reads of an error, a warning or a hint, and
 compares it with tests/front/texts.txt.
 
-    python tests/front/texts.py [--accept] [--program EXE] [--library LIB]
+    python tests/front/texts.py [--accept | --recovery] [--program EXE] [--library LIB]
 
 Each text is there once, with the line of code that gets it and the mark under it. So
 whoever changes a text sees it in the diff, as its reader will. Two texts that differ only
 in names, types and numbers are one.
 
-They come from the programs in tests/front/texts, through the parser, the front end in
-Lean and `reports_of` (`case_reports`, which `scons case_reports` builds, with the library
-of `scons lean_library`). In a file, a line `#---` ends a program, and `=== PATH` begins a
-further file of it. Every text on this page comes from one of these programs.
+They come from the programs in tests/front/texts, through the check that the editor asks for
+(`case_reports`, which `scons case_reports` builds, with the library of `scons lean_library`).
+In a file, a line `#---` ends a program, and `=== PATH` begins a further file of it. Every
+text on this page comes from one of these programs.
 
 --accept writes the page anew. Each script diagnostic needs a real example.
-Internal compiler errors fail the run separately and cannot supply examples.
+Internal compiler errors and what the compiler does not support fail the run separately
+and cannot supply examples.
+
+--recovery compares the page with what the parser in C++ and the solver say, which go on
+behind a syntax error (tests/cases/run.py). It cannot write the page.
 """
 
 import argparse
+import difflib
 import pathlib
 import re
-import subprocess
 import sys
-import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-EXE = ".exe" if sys.platform == "win32" else ""
-LIBRARY = {"win32": "petrichor_admit.windows.x86_64.dll"}.get(sys.platform, "libpetrichor_admit.linux.x86_64.so")
+sys.path.insert(0, str(HERE.parent / "cases"))
+import run
+
 HEAD = """\
 # What a user reads of each error, warning and hint: the line of code, the mark under it, and
 # the text. Each text is here once. Made by `python tests/front/texts.py --accept`.
@@ -36,41 +39,33 @@ HEAD = """\
 
 
 def programs():
-    """[name, {path: bytes}] of each program."""
+    made = lambda name, files: run.Project(name, [run.File(path, data, 1, path) for path, data in files.items()], [])
     for file in sorted((HERE / "texts").glob("*.pet")):
         for n, text in enumerate(re.split(r"^#---\n", file.read_text(encoding="utf-8"), flags=re.M), 1):
             first, *others = re.split(r"^=== (.+)\n", text, flags=re.M)
             files = {"main.pet": first, **dict(zip(others[::2], others[1::2]))}
-            yield f"{file.stem}#{n}", {path: text.encode() for path, text in files.items()}
-    yield "encoding", {"main.pet": "# für\n".encode("latin-1")}
-    yield "nesting", {"main.pet": b"var deep := " + b"[" * 300 + b"]" * 300 + b"\n"}
+            yield made(f"{file.stem}#{n}", {path: text.encode() for path, text in files.items()})
+    yield made("encoding", {"main.pet": "# für\n".encode("latin-1")})
+    yield made("nesting", {"main.pet": b"var deep := " + b"[" * 300 + b"]" * 300 + b"\n"})
 
 
-def reported(program, library):
-    """(code, line, begin, end, text) of each report, in the order of the programs."""
-    all_ = dict(programs())
-    with tempfile.TemporaryDirectory() as folder:
-        into = pathlib.Path(folder, "projects")
-        with into.open("wb") as f:
-            for name, files in all_.items():
-                f.write(f"project {name}\n".encode())
-                for path, text in files.items():
-                    f.write(f"file {len(text)} {path}\n".encode() + text + b"\n")
-        out = subprocess.run([program.resolve(), into, library.resolve()], capture_output=True, cwd=ROOT)
-    if out.returncode:
-        raise SystemExit(f"{program}: exit code {out.returncode} {out.stderr.decode(errors='replace')}")
-    for row in out.stdout.decode().split("\n"):
-        kind, *cells = row.split("\t")
-        if kind != "report" or cells[1] not in all_[cells[0]]:
-            continue
-        name, path, begin, end, _, code, text = cells
-        data, begin, end = all_[name][path], int(begin), int(end)
-        if not data[data.rfind(b"\n", 0, begin) + 1:].split(b"\n", 1)[0].strip():
-            begin = end = len(data[:begin].rstrip())
-        start = data.rfind(b"\n", 0, begin) + 1
-        line = data[start:].split(b"\n", 1)[0]
-        column = lambda at: len(line[: at - start].decode(errors="replace"))
-        yield code, line.decode(errors="replace"), column(begin), column(end), text
+def reported(command):
+    """(report, line, begin, end) of each report, in the order of the programs."""
+    projects, ended = list(programs()), []
+    reports, _ = run.reports_of(projects, command, ended)
+    if ended:
+        raise SystemExit("\n".join(f"the program ended in {project.name}: {why}" for project, why in ended))
+    for project in projects:
+        files = {f.path: f.bytes for f in project.files}
+        for report in reports[project.name]:
+            # What has no place shows no line.
+            data, (begin, end) = (files[report.path], report.span) if report.span else (b"", (0, 0))
+            if not data[data.rfind(b"\n", 0, begin) + 1:].split(b"\n", 1)[0].strip():
+                begin = end = len(data[:begin].rstrip())
+            start = data.rfind(b"\n", 0, begin) + 1
+            line = data[start:].split(b"\n", 1)[0]
+            column = lambda at: len(line[: at - start].decode(errors="replace"))
+            yield report, line.decode(errors="replace"), column(begin), column(end)
 
 
 def shape(text):
@@ -79,7 +74,8 @@ def shape(text):
 
 def page(rows):
     seen, lines, code_before = set(), [HEAD], None
-    for code, line, begin, end, text in rows:
+    for report, line, begin, end in rows:
+        code, text = report.code, report.text
         if (code, shape(text)) in seen:
             continue
         seen.add((code, shape(text)))
@@ -97,33 +93,41 @@ def page(rows):
 
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    options.add_argument("--accept", action="store_true")
-    options.add_argument("--program", type=pathlib.Path, default=ROOT / "tests" / "compiler" / "bin" / f"case_reports{EXE}")
-    options.add_argument("--library", type=pathlib.Path, default=ROOT / "tests" / "exec" / "project" / "bin" / LIBRARY)
+    way = options.add_mutually_exclusive_group()
+    way.add_argument("--accept", action="store_true")
+    way.add_argument("--recovery", action="store_true")
+    options.add_argument("--program", type=pathlib.Path, default=run.PROGRAM)
+    options.add_argument("--library", type=pathlib.Path, default=run.LIBRARY)
     given = options.parse_args()
     table = (HERE / "diagnostics.txt").read_text(encoding="utf-8").split("## Rules")[0]
     codes = [line.split(" | ")[0] for line in table.splitlines() if line.count(" | ") == 5 and not line.startswith("#")]
-    reports = list(reported(given.program, given.library))
-    faults = [r for r in reports if r[0] == "internal"]
-    if faults:
-        print(f"{len(faults)} internal errors in the programs for the diagnostic texts")
-        for _, line, begin, _, text in faults:
-            print(f"  {line.strip()} at column {begin + 1}: {text}")
-    rows = [r for r in reports if r[0] != "internal"]
+    found = list(reported([given.program.resolve(), given.library.resolve(), *(["--recovery"] if given.recovery else [])]))
+    unsupported = [row for row in found if not run.answers(row[0])]
+    faults = [row for row in found if run.answers(row[0]) and row[0].code == "internal"]
+    for title, rows in (("not supported or not checked, so without a text on the page:", unsupported),
+                        (f"{len(faults)} internal errors in the programs for the diagnostic texts", faults)):
+        if rows:
+            print(title)
+        for report, line, begin, _ in rows:
+            print(f"  {line.strip()} at column {begin + 1}: {report.code or 'no code'}: {report.text}")
+    rows = [row for row in found if row not in unsupported + faults]
     order = {code: n for n, code in enumerate(codes)}
-    made = page(sorted(rows, key=lambda row: order.get(row[0], len(codes))))
+    made = page(sorted(rows, key=lambda row: order.get(row[0].code, len(codes))))
     file = HERE / "texts.txt"
     if given.accept:
         file.write_text(made, encoding="utf-8", newline="\n")
-    shown = {row[0] for row in rows}
+    shown = {row[0].code for row in rows}
     lacking = [code for code in codes if code != "internal" and code not in shown]
     if lacking:
         print("no text for", ", ".join(lacking))
-    same = file.exists() and file.read_text(encoding="utf-8") == made
-    if not same:
-        print("tests/front/texts.txt does not have these texts. Read them, and run it again with --accept.")
+    written = file.read_text(encoding="utf-8") if file.exists() else ""
+    if written != made:
+        # Without the numbers of the lines, which tools/check_all.py would take for a difference.
+        changes = difflib.unified_diff(written.splitlines(), made.splitlines(), "tests/front/texts.txt", "these texts", lineterm="", n=0)
+        print(*(line for line in changes if not line.startswith("@@")), sep="\n")
+        print("tests/front/texts.txt does not have these texts." + ("" if given.recovery else " Read them, and run it again with --accept."))
     print(f"{made.count(chr(10) + '    ') // 2} texts of {len(shown)} codes")
-    return 1 if faults or lacking or not same else 0
+    return 1 if unsupported or faults or lacking or written != made else 0
 
 
 if __name__ == "__main__":
