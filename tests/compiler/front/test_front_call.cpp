@@ -71,6 +71,62 @@ TEST_CASE("a truncated project or a small stack is refused without a callback") 
 	}
 }
 
+TEST_CASE("the numbers of the jobs that are gone are refused without a callback") {
+	if (!lean_front()) {
+		return;
+	}
+	const auto input = front::build_input(true, { { "res://main.pet", "extends Node\n" } }, nullptr, *engine_table());
+	for (int job = 0; job < PETRICHOR_FRONT_BUILD; job++) {
+		CAPTURE(job);
+		Call gone{ PetrichorFrontJob(job), input };
+		REQUIRE(base::run_on_stack(PETRICHOR_FRONT_STACK, Call::run, &gone));
+		CHECK(gone.status == PETRICHOR_FRONT_BAD_INPUT);
+		CHECK(gone.results == 0);
+		CHECK(gone.questions == 0);
+	}
+}
+
+namespace {
+
+// A front end whose host answers its first question with bytes that are none.
+struct Garbled {
+	PetrichorFrontAsk ask;
+	void *context;
+	unsigned answers = 0;
+	inline static unsigned empty = 0; // Questions, by which Lean says so.
+
+	static PetrichorFrontStatus front(PetrichorFrontJob p_job, const uint8_t *p_input, size_t p_size, PetrichorFrontAsk p_ask, void *p_context, PetrichorFrontResult p_result, void *p_out) {
+		Garbled host{ p_ask, p_context };
+		const auto garble = [](void *p, const uint8_t *question, size_t size, PetrichorBytes *answer) {
+			static const uint8_t none[] = { 0xEE, 0xEE, 0xEE };
+			auto &self = *static_cast<Garbled *>(p);
+			empty += size == 0;
+			self.ask(self.context, question, size, answer);
+			if (size > 0 && self.answers++ == 0) {
+				*answer = { none, sizeof(none) };
+			}
+		};
+		return lean_front()(p_job, p_input, p_size, garble, &host, p_result, p_out);
+	}
+};
+
+} // namespace
+
+TEST_CASE("a result that rests on an unreadable answer of the host is dropped") {
+	if (!lean_front()) {
+		return;
+	}
+	Garbled::empty = 0;
+	petrichor::compiler::project::Project project(Garbled::front);
+	const auto files = snapshot_of({ { "main.pet", "extends Node\nfunc f() -> Node:\n\treturn get_parent()\n" } }, project.tables());
+	const auto checked = project.analyze(files, {}, front::Worker::Urgency::Awaited);
+	CHECK(std::holds_alternative<front::Failed>(checked.ticket.wait()));
+	CHECK(Garbled::empty == 1);
+	const auto built = project.build(files, std::vector<std::string>(), true);
+	CHECK(std::holds_alternative<front::Failed>(built.ticket.wait()));
+	CHECK(Garbled::empty == 2);
+}
+
 TEST_CASE("concurrent front ends each return just their own result once") {
 	if (!lean_front()) {
 		return;

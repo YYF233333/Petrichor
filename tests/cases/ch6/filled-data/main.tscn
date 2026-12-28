@@ -1,0 +1,10 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://main.pet" id="1"]
+[ext_resource type="Resource" path="res://lacks.tres" id="2"]
+[ext_resource type="Resource" path="res://full.tres" id="3"]
+
+[node name="Main" type="Node"]
+script = ExtResource("1")
+lacks = ExtResource("2")
+full = ExtResource("3")

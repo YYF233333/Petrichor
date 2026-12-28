@@ -1,0 +1,5 @@
+class_name Stats
+extends Resource
+
+@export pub var icon: Texture2D
+@export pub var hp := 3

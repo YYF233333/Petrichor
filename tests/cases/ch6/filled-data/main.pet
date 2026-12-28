@@ -1,0 +1,8 @@
+extends Node
+
+@export var lacks: Stats
+@export var full: Stats
+
+#> 6.6.1: a resource file that a scene uses gives what its class needs, and one that lacks it is an error in that file
+func both() -> Array[Stats]:
+	return [lacks, full]
