@@ -414,7 +414,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.3 | C.m, C.new as a value -> func(...) | ask func.static.script.C.func.f() | -
 3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; CallFailed for call
 3.3 | Callable.bind(...), and the other methods of Callable -> Callable | ask Callable.bindv(#0, ...) and alike, by the rule | -
-3.4.1 | Signal[P].connect(func(...), int = 0) -> () | ask signal.connect(#0, #1, #2), signal.connect_async for an async method. What #1 gives is dropped, and it stays the same function | ConnectFailed BindingTerminated
+3.4.1 | Signal[P].connect(func(...), int = 0) -> () | ask signal.connect(#0, #1, #2), signal.connect_async for an async method. What #1 gives is dropped, and it stays the same function | ConnectFailed BindingTerminated ForeignThread
 3.4.1 | Signal[P].disconnect(func(...)) -> () | ask signal.disconnect(#0, #1), whose function can have more parameters behind those of the signal | ConnectFailed BindingTerminated
 3.4.1 | Signal[P].is_connected(func(...)) -> bool | ask signal.connected(#0, #1), whose function can have more parameters behind those of the signal | -
 3.4.1 | Signal[P].emit(...) -> () | ask signal.emit(#0, make P(...)) | BindingTerminated

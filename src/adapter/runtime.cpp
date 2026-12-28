@@ -1131,6 +1131,11 @@ bool Runtime::foreign_root(uint64_t p_root) const {
 	});
 }
 
+bool Runtime::can_adopt_here(uint64_t p_root) {
+	const std::lock_guard<std::mutex> lock(mutex);
+	return !foreign_root(p_root);
+}
+
 TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, const Slot *p_args, const char *&r_error) {
 	const exec::TypeRecord &layout = *p_site.entry.info().params.front();
 	const TaskRef task(new TaskRecord(Ctx::read(layout, p_args)));

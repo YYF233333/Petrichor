@@ -1,6 +1,7 @@
 # §5.3.6: tasks stay on the thread that made them.
 
 signal go(value: int)
+signal plain()
 
 var kept: Task[void]? = None
 
@@ -33,3 +34,38 @@ func stop_kept() -> void:
 
 @reflect func emit_go() -> void:
 	go.emit(1)
+
+
+#> 5.3.5.1: another thread cannot connect an async method whose object has a task here, nor count it once more
+#> needs Godot
+#> call start()
+#> call connect_from_thread(0)
+#>   ! ForeignThread at `plain.connect(hears, flags)`
+#>   connected false
+#> call connect_here()
+#> call connect_from_thread(8)
+#>   ! ForeignThread at `plain.connect(hears, flags)`
+#>   connected true
+#> call disconnect_here()
+#>   connected false
+#> call emit_go()
+#>   got 1
+@reflect func connect_from_thread(flags: int) -> void:
+	var thread := Thread.new()
+	thread.start(func(): connect_with(flags))
+	thread.wait_to_finish()
+	print("connected ", plain.is_connected(hears))
+
+func connect_with(flags: int) -> void:
+	plain.connect(hears, flags)
+	print("not reached")
+
+@reflect func connect_here() -> void:
+	plain.connect(hears, CONNECT_REFERENCE_COUNTED)
+
+@reflect func disconnect_here() -> void:
+	plain.disconnect(hears)
+	print("connected ", plain.is_connected(hears))
+
+async func hears() -> void:
+	print("heard")

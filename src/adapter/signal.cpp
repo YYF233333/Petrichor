@@ -365,6 +365,9 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 			} else if (!PetInstance::live(*receiver)) {
 				return failed(r_payload, receiver->binding ? "BindingTerminated" : "ObjectFreed");
 			}
+			if (async && !Runtime::get().can_adopt_here(receiver->binding)) {
+				return failed(r_payload, "ForeignThread");
+			}
 		}
 		const size_t delivered = count + bool(flags & Object::CONNECT_APPEND_SOURCE_OBJECT);
 		const Taken inputs = Runtime::taken(signature);

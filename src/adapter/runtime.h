@@ -206,6 +206,7 @@ public:
 		library::Lent payload;
 		uint64_t source;
 	};
+	bool can_adopt_here(uint64_t p_root);
 	void deliver(exec::Slot p_function, const exec::TypeRecord &p_signature, std::variant<Callback, Emission> p_input, bool p_async);
 	// Runs C.class.static, which sets the static variables of a class, in a
 	// sync(I) of its own (spec §5.2.2 第 1 点). 0, or its Fault, which the run
