@@ -2,7 +2,7 @@ module
 
 public import Front.Check.Flow
 public import Front.Check.Infer
-public import Front.Check.Mention
+public import Front.Check.Exits
 
 public section
 

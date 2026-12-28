@@ -3,7 +3,7 @@ module
 public import Front.Out
 public import Front.Signature
 public import Front.Check.Chosen
-public import Front.Check.Mention
+public import Front.Check.Exits
 public import Front.Check.Program.Slot
 
 public section
