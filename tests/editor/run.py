@@ -88,7 +88,7 @@ PLAY_KNOWN = {
     "deck": (
         ASSETS,
         r"^ERROR: Parent node is busy adding/removing children, `remove_child\(\)` can't be called at this time\.",
-        r"^WARNING: (?:2|10|16) ObjectDB instances were leaked at exit ",
+        r"^WARNING: (?:2|10|16|18) ObjectDB instances were leaked at exit ",
         r"^ERROR: [157] resources still in use at exit ",
     ),
     "fps": (

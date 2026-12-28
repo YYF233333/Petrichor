@@ -17,6 +17,7 @@ func play():
 
 
 func start():
+	seed(1)
 	var wrong := click("VBoxContainer/NewRun")
 	if wrong:
 		return wrong
