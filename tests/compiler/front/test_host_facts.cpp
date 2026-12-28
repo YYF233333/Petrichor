@@ -575,19 +575,34 @@ TEST_CASE("a foreign script inherits engine members, while its own members remai
 	}
 }
 
-TEST_CASE("foreign base cycles terminate without inventing a member") {
+TEST_CASE("foreign scripts that extend each other are only objects, and one below them keeps its base") {
 	if (!lean_front()) {
 		return;
 	}
 	const auto answer = check_project({
 			{ "one.gd", "class_name One extends \"two.gd\"\n" },
-			{ "two.gd", "extends \"one.gd\"\n" },
+			{ "two.gd", "class_name Two extends \"one.gd\"\n" },
+			{ "below.gd", "class_name Below extends One\n" },
 			{ "plain.gd", "class_name Plain\n" },
-			{ "main.pet", "func f(a: One) -> Variant:\n\treturn a.unknown\nfunc use(p: Plain) -> RefCounted:\n\treturn p\n" },
+			{ "main.pet", R"(func unknown(a: One) -> Variant:
+	return a.unknown
+func plain(b: Plain) -> RefCounted:
+	return b
+func up(c: One) -> Two:
+	return c
+func down(d: Two) -> One:
+	return d
+func above(e: Below) -> One:
+	return e
+func object(f: One) -> Object:
+	return f
+)" },
 	});
 	REQUIRE(answer->scripts.size() == 1);
-	const auto &reports = answer->scripts.front().reports;
-	REQUIRE(reports.size() == 1);
-	CHECK(reports.front().excerpt == "unknown");
-	CHECK(reports.front().text.rfind("[unsupported] ", 0) == 0);
+	std::vector<std::string> found;
+	for (const auto &report : answer->scripts.front().reports) {
+		found.push_back(report.code + " " + report.excerpt);
+	}
+	CHECK(found == std::vector<std::string>{ "no_member unknown", "mismatch c", "mismatch d" });
+	CHECK(answer->scripts.front().reports.front().text.rfind("[unsupported] ", 0) == 0);
 }

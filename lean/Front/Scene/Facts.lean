@@ -223,13 +223,13 @@ def role (n : UInt32) : SavedRole :=
 /-! ### Which classes run where -/
 
 /-- The classes whose code an object with the script `d` runs, itself first, and the class of the engine under
-them if that is known. A circle ends it. -/
+them if that is known. The first of them that is on a circle has no known base. -/
 def chain (d : DeclId) : List DeclId × Option NameId := go (2 ^ 32) [] d
 where
   go : Nat → List DeclId → DeclId → List DeclId × Option NameId
     | 0, seen, _ => (seen.reverse, none)
     | k + 1, seen, d =>
-      if seen.contains d then (seen.reverse, none) else
+      if seen.contains d then ((seen.dropWhile (· != d)).reverse, none) else
       match (match s.foreign? d with | some f => s.baseOf f | none => s.base d) with
       | some (.script b) => go k (d :: seen) b
       | some (.engine c) => ((d :: seen).reverse, some c)
@@ -329,7 +329,7 @@ def nodes (c : ClassRef) (path : String) : Nodes := Id.run do
 def hostClass (d : DeclId) (f : Foreign) : HostClass :=
   let (classes, native) := s.chain d
   let depth (c : NameId) : Nat := ((s.engineClass c).map (·.depth)).getD 0
-  { base := some ((s.baseOf f).getD (.engine Word.Object))
+  { base := some ((classes[1]?.map ClassRef.script).getD (.engine (native.getD Word.Object)))
     depth := (native.map depth).getD 0 + classes.length
     create := none, global := f.name.map s.name }
 
