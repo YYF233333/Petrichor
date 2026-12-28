@@ -207,6 +207,7 @@ request scene.instantiate[script.C](PackedScene[script.C], Array) borrow [0, 1] 
 request scene.pack[script.C](PackedScene[script.C], Node) borrow [0, 1] yields pre @rt.object_alive(#1) else ObjectFreed { done(int) }
 request variant.of[T](T) take [0] { done(Variant) failed(Fault) fault }
 request variant.as[T](Type[T], Variant) borrow [1] yields { done(T?) failed(Fault) fault }
+request variant.item[T](Type[T], Variant) borrow [1] yields { done(T?) failed(Fault) fault }
 request variant.accept[T](Type[T], Variant) borrow [1] yields { done(T) refused(CallError) }
 request variant.construct[T](Type[T], Variant) borrow [1] { done(T) failed(Fault) fault }
 request variant.has_script(Variant, Script) borrow [0, 1] { done(bool) }

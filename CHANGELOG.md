@@ -22,6 +22,9 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime compares dictionaries with cyclic keys without overflowing the stack and keeps key equivalence distinct from value equality ([9e835323](https://github.com/YYF233333/Petrichor/commit/9e835323)).
+- Runtime checks the stored root when testing or casting a bare scene to `PackedScene[T]`, including inherited scenes, without instantiating it ([38d16f46](https://github.com/YYF233333/Petrichor/commit/38d16f46)).
+- Language accepts scenes from bare containers before their roots are known and checks the actual root when the scene is instantiated ([e30c944c](https://github.com/YYF233333/Petrichor/commit/e30c944c), [438dcdae](https://github.com/YYF233333/Petrichor/commit/438dcdae)).
 - Language preserves independent type errors inside loops that hit the analysis limit or oscillate, specializes generic properties, signals, enums and interface implementations, and rejects host crossings without runtime bindings before writing bytecode ([ed2160f1](https://github.com/YYF233333/Petrichor/commit/ed2160f1)).
 - Runtime breaks only cyclic member edges on preloaded resources at shutdown, propagates `_to_string()` errors through `str()`, checks binary scenes during headless builds and fails command-line exports when scenes have errors ([ed2160f1](https://github.com/YYF233333/Petrichor/commit/ed2160f1)).
 - Editor revalidates open scripts whose initial check timed out even after switching tabs ([ed2160f1](https://github.com/YYF233333/Petrichor/commit/ed2160f1)).

@@ -237,7 +237,7 @@
 5.3.6.1 | thread of a task | a check of each request | - | outside | -
 5.3.6.2 | cleanup from another thread | the run time | - | outside | -
 6.1.1 | native forms | rows of the engine's calls; conversions to Variant | variant.of, func.to_callable | row | -
-6.1.2.1 | checking what comes in | the host bridge entry asks for each argument | variant.accept | row | -
+6.1.2.1 | checking what comes in | a bare container gives an item; the host bridge entry asks for each argument | variant.item, variant.accept | row | -
 6.1.2.2 | shared containers | an item that is no T reads as an Empty slot | array.at | row | -
 6.1.2.3 | keyDomain | - | - | static | -
 6.2.1 | engine methods, singletons, constants | ask, or a literal | engine.call.Class.method, engine.singleton.Name | runs | body-counter.e

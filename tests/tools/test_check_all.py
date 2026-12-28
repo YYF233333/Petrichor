@@ -188,12 +188,14 @@ class CheckAll(unittest.TestCase):
     def test_cases_with_steps(self):
         good, wrong, waits = "whole | ch4/a.pet | one", "whole, wrong | ch4/a.pet | two", "not loaded: a reason | ch4/b.pet | three"
         unwritten, ended = "a step that is not written yet: release build | ch4/order.pet | four", "too much | group 1, process 1 of 2 cases: Godot ends with -11"
+        skipped = "a step that is not written yet: release build | ch4/a.pet | one"
         old = self.steps(1, good, wrong, waits, unwritten)
         for name, new, wanted, shown in (
             ("the same", old, 0, "steps: 0 added, 0 removed"),
             ("repaired", self.steps(0, good, wrong.replace(", wrong", ""), "whole | ch4/b.pet | three", unwritten), 0, ""),
             ("another reason", self.steps(1, good, wrong, waits.replace("a reason", "another"), unwritten), 3, "+ not loaded: another | ch4/b.pet | three"),
             ("a process", self.steps(1, good, wrong, waits, unwritten, ended), 3, "+ " + ended),
+            ("became unwritten", self.steps(1, skipped, wrong, waits, unwritten), 3, "ch4/a.pet | one"),
             ("a dropped failure", self.steps(1, good, waits, unwritten), 3, "+ dropped | ch4/a.pet | two"),
             ("all but one dropped", self.steps(0, good), 3, "+ dropped | ch4/order.pet | four"),
         ):
@@ -203,6 +205,8 @@ class CheckAll(unittest.TestCase):
                 diff = max(self.runs.glob("*/changes.txt"), key=lambda path: path.stat().st_mtime_ns).read_text(encoding="utf-8")
                 self.assertIn(shown, diff)
         self.assertEqual(self.compare(self.steps(1, good, wrong, ended), self.steps(1, good, wrong), "--fail-on-regression")[0], 0)
+
+        self.assertEqual(self.compare(self.steps(0, good), self.steps(0, skipped), "--fail-on-regression")[0], 3)
 
     def test_steps_without_whole_evidence(self):
         states = "whole | ch4/a.pet | one", "whole, wrong | ch4/a.pet | two"

@@ -250,6 +250,9 @@ class Totals(unittest.TestCase):
         def wrong(name, waits, seen, amiss):
             seen[next(iter(seen))] = {"right": False}
 
+        def interrupted(name, waits, seen, amiss):
+            seen[next(iter(seen))] = {"right": False, "ended": "Godot ends with -11"}
+
         def stopped(name, waits, seen, amiss):
             key, _ = seen.popitem()
             waits[key] = "not loaded: a reason"
@@ -257,7 +260,7 @@ class Totals(unittest.TestCase):
         def ended(name, waits, seen, amiss):
             amiss.append(f"{name}, process 1: Godot ends with -11")
 
-        for change, state in ((wrong, "whole, wrong | "), (stopped, "not loaded: a reason | "), (ended, "too much | ")):
+        for change, state in ((wrong, "whole, wrong | "), (interrupted, "whole, wrong: Godot ends with -11 | "), (stopped, "not loaded: a reason | "), (ended, "too much | ")):
             with self.subTest(change.__name__):
                 code, reported = self.check(change)
                 self.assertEqual(code, 1)

@@ -296,11 +296,12 @@ def observations(folder, name, note):
     return collections.Counter(lines)
 
 
-def checked_marks(folder, name):
+def checked_marks(folder, name, *, executable=False):
     path = folder / f"{name}.states"
     if name not in (*CASES, "steps") or not path.is_file():
         return collections.Counter()
-    return collections.Counter(line.partition(" | ")[2] for line in marks(path) if not line.startswith("too much | "))
+    skip = ("too much | ", "a step that is not written yet: ") if executable else ("too much | ",)
+    return collections.Counter(line.partition(" | ")[2] for line in marks(path) if not line.startswith(skip))
 
 
 Run = collections.namedtuple("Run", "folder tree steps")
@@ -343,6 +344,8 @@ def changes(before, after, scope):
             if old_code is None or code is None:
                 continue
             dropped = checked_marks(before.folder, name) - checked_marks(after.folder, name)
+            if name == "steps":
+                dropped |= checked_marks(before.folder, name, executable=True) - checked_marks(after.folder, name, executable=True)
             if scope and not (old_code and code) and not dropped:
                 continue
             if name not in DETAILS:

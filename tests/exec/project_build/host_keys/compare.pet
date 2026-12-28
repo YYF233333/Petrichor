@@ -1,0 +1,2 @@
+@reflect func agrees(a: Dictionary, b: Dictionary) -> bool:
+	return a == b

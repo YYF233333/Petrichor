@@ -33,7 +33,7 @@ import sys
 
 import index
 
-TOKEN = re.compile(r'''(?P<comment>\#.*)|(?P<text>[r&^]?(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))|(?P<number>\d[\w.]*)'''
+TOKEN = re.compile(r'''(?P<comment>\#.*)|(?P<text>(?s:[r&^]?(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')))|(?P<join>\\\n[ \t]*)|(?P<number>\d[\w.]*)'''
                    r'''|(?P<name>[A-Za-z_]\w*)|(?P<sign>->|:=|\*\*|<<|>>|[=!<>+\-*/%&|^]=|&&|\|\||\S)|(?P<space>\s+)''')
 WORDS = set("""if elif else for while match when return break continue pass var const func async await and or not in is as self
 super true false null None Some Ok Err static class struct enum signal extends implements interface pub assert abstract get set
@@ -77,16 +77,15 @@ def split(line, found, first, last):
 
 
 def unbroken(text):
-    """The text with each statement that goes on behind a `\\` in one line."""
-    made, joined = [], False
-    for line in text.splitlines():
-        if joined:
-            before, line = made.pop(), line.lstrip()
-            line = before + (" " if re.search(r"\w$", before) and re.match(r"\w", line) else "") + line
-        found = [] if line.lstrip().startswith("#") else tokens(line)
-        joined = bool(found) and found[-1].text == "\\"
-        made.append(line[:found[-1].start] if joined else line)
-    return "\n".join(made) + "\n"
+    """A backslash before a newline joins code, but keeps the newline in a string (§1.3.2)."""
+    def one(m):
+        if m.lastgroup == "join":
+            before, after = text[m.start() - 1:m.start()], text[m.end():m.end() + 1]
+            return " " if re.fullmatch(r"\w\w", before + after) else ""
+        if m.lastgroup == "text" and not m[0].startswith("r"):
+            return m[0].replace("\\\n", r"\n")
+        return m[0]
+    return TOKEN.sub(one, text)
 
 
 def closing(found, i):

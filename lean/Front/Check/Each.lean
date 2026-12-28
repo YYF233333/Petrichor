@@ -89,6 +89,7 @@ def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St ItemStep := do
   let (_, u) := S.under
   let some p ← ((do Test.target c at_ T.ty; Test.probe c at_ u.ty T.ty : Judge St (Option Probe))).told (wrong S.ty T.ty)
     | .stop (.here (c.at_ at_))
+  if S.ty = .variant && receivesItem T.ty then return .receive (← receive "CastFailed" T.ty)
   let ours := match u with
     | .cls (.script _) _ | .iface .. => true
     | _ => false

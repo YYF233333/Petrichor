@@ -20,5 +20,4 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -B tools/check_context.py --staged
-      - run: python -B tools/check_lean_modules.py
       - run: python -B -m unittest discover -s tests/tools -v

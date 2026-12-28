@@ -17,3 +17,15 @@ const BOX := preload("box.tscn")
 	box.free()
 	var empty := PackedScene.new()
 	print(empty is PackedScene[Node])
+
+
+#> 6.1.2.1 3.1.3.3g: a bare array can supply an empty scene before it has a root
+#> needs Godot
+#> call receive()
+#>   1 true
+@reflect func receive() -> void:
+	var empty := PackedScene.new()
+	var bare: Array = [empty]
+	var scenes: Array[PackedScene[Node]] = []
+	scenes.append_array(bare)
+	print(scenes.size(), " ", (empty as PackedScene[Node]) == None)

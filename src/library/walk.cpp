@@ -8,10 +8,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -163,22 +165,10 @@ public:
 	}
 };
 
-// Pairs of containers that are taken to be equal, by their identity: those on
-// the way to the values at hand, and those whose items have been compared. Two
-// containers are equal unless something in them is not (spec §4.4.3 point 1).
-using Pairs = std::set<std::pair<Slot, Slot>>;
-
 enum class By {
 	VALUE, // ==
 	KEY, // One key of a dictionary.
 };
-
-struct Work {
-	Node a, b;
-	std::shared_ptr<const library::Entries> of_a = nullptr, of_b = nullptr; // Where they stand, if in a dictionary.
-};
-
-bool equal(const Node &a, const Node &b, By p_by, Pairs &r_pairs);
 
 bool equal_floats(double a, double b, By p_by) {
 	return a == b || (p_by == By::KEY && std::isnan(a) && std::isnan(b));
@@ -228,110 +218,126 @@ bool equal_engine(const Node &a, const Node &b, By p_by) {
 	return false;
 }
 
-// Gives each of the entries `p_left` one of those with the same key whose
-// value is equal, and each to one only. Few tables have two entries with one
-// key: the engine tells some apart that the language does not.
-bool match(const Entries &x, const Entries &y, const std::vector<std::vector<int64_t>> &p_same, By p_by, const Pairs &p_pairs) {
-	std::map<int64_t, int64_t> taken; // An entry of y, and whose it is.
-	std::map<std::pair<int64_t, int64_t>, bool> known;
-	const auto fits = [&](int64_t i, int64_t j) {
-		const auto found = known.find({ i, j });
-		if (found != known.end()) {
-			return found->second;
-		}
-		Pairs pairs = p_pairs;
-		return known[{ i, j }] = equal(x.value(i), y.value(j), p_by, pairs);
-	};
-	std::set<int64_t> tried;
-	const std::function<bool(int64_t)> place = [&](int64_t i) {
-		for (const int64_t j : p_same[size_t(i)]) {
-			if (tried.count(j) || !fits(i, j)) {
-				continue;
+// A pair is possible until a child disagrees. In a dictionary several
+// entries can have the same key, so losing an edge need not lose a match.
+struct Comparison {
+	bool possible = true;
+	std::vector<Comparison *> parents;
+	std::vector<std::vector<Comparison *>> edges;
+
+	bool matches() const {
+		const size_t n = edges.size();
+		std::vector<size_t> left(n, n), right(n, n);
+		for (size_t i = 0; i < n; i++) {
+			std::vector<size_t> via(n, n), open{ i };
+			size_t free = n;
+			while (!open.empty() && free == n) {
+				const size_t a = open.back();
+				open.pop_back();
+				for (size_t b = 0; b < n; b++) {
+					if (via[b] != n || !edges[a][b]->possible) {
+						continue;
+					}
+					via[b] = a;
+					if (right[b] == n) {
+						free = b;
+						break;
+					}
+					open.push_back(right[b]);
+				}
 			}
-			tried.insert(j);
-			const auto other = taken.find(j);
-			if (other == taken.end() || place(other->second)) {
-				taken[j] = i;
-				return true;
+			if (free == n) {
+				return false;
+			}
+			while (free != n) {
+				const size_t a = via[free];
+				right[free] = a;
+				std::swap(left[a], free);
 			}
 		}
-		return false;
-	};
-	for (int64_t i = 0; i < x.size; i++) {
-		tried.clear();
-		if (!place(i)) {
+		return true;
+	}
+};
+
+struct Work {
+	Node a, b;
+	By by;
+	Comparison *needs;
+	std::shared_ptr<const library::Entries> of_a = nullptr, of_b = nullptr;
+};
+
+struct Equality {
+	std::map<std::tuple<Slot, Slot, By>, Comparison> pairs;
+	std::deque<Comparison> choices;
+	std::vector<Work> work;
+	std::vector<Comparison *> lost;
+
+	bool tables(const Node &a, const Node &b, By p_by, Comparison &p_pair) {
+		const Entries x(a), y(b);
+		if (x.size != y.size) {
 			return false;
 		}
-	}
-	return true;
-}
-
-// The entries of two dictionaries in pairs with the same key. What is left to
-// compare goes to `r_work`.
-bool equal_tables(const Node &a, const Node &b, By p_by, const Pairs &p_pairs, std::vector<Work> &r_work) {
-	const Entries x(a), y(b);
-	if (x.size != y.size) {
-		return false;
-	}
-	std::unordered_multimap<uint32_t, int64_t> by_hash;
-	for (int64_t j = 0; j < y.size; j++) {
-		by_hash.emplace(library::hash_of(y.key(j)), j);
-	}
-	std::vector<std::vector<int64_t>> same{ size_t(x.size) };
-	std::set<int64_t> found;
-	bool single = true;
-	for (int64_t i = 0; i < x.size; i++) {
-		const Node key = x.key(i);
-		const auto range = by_hash.equal_range(library::hash_of(key));
-		for (auto at = range.first; at != range.second; ++at) {
-			if (same_key(key, y.key(at->second))) {
-				same[size_t(i)].push_back(at->second);
-				single = found.insert(at->second).second && single;
+		using Indices = std::vector<int64_t>;
+		std::unordered_map<uint32_t, std::pair<Indices, Indices>> buckets;
+		for (int64_t i = 0; i < x.size; i++) {
+			buckets[hash_of(x.key(i))].first.push_back(i);
+			buckets[hash_of(y.key(i))].second.push_back(i);
+		}
+		for (const auto &bucket : buckets) {
+			const auto &[left, right] = bucket.second;
+			if (left.size() != right.size()) {
+				return false;
+			}
+			Comparison *match = nullptr;
+			if (left.size() > 1) {
+				match = &choices.emplace_back();
+				match->parents.push_back(&p_pair);
+			}
+			for (int64_t i : left) {
+				if (match) {
+					match->edges.emplace_back();
+				}
+				for (int64_t j : right) {
+					Comparison *edge = &p_pair;
+					if (match) {
+						edge = &choices.emplace_back();
+						edge->parents.push_back(match);
+						match->edges.back().push_back(edge);
+					}
+					work.push_back({ x.value(i), y.value(j), p_by, edge, x.entries, y.entries });
+					work.push_back({ x.key(i), y.key(j), By::KEY, edge, x.entries, y.entries });
+				}
 			}
 		}
-		if (same[size_t(i)].empty()) {
-			return false;
-		}
-		single = single && same[size_t(i)].size() == 1;
+		return true;
 	}
-	if (!single) {
-		return match(x, y, same, p_by, p_pairs);
-	}
-	for (int64_t i = 0; i < x.size; i++) {
-		r_work.push_back({ x.value(i), y.value(same[size_t(i)][0]), x.entries, y.entries });
-	}
-	return true;
-}
 
-// Compares pair after pair, so that a deep value takes no deep stack.
-bool equal(const Node &p_a, const Node &p_b, By p_by, Pairs &r_pairs) {
-	std::vector<Work> work{ { p_a, p_b } };
-	while (!work.empty()) {
-		auto [a, b, of_a, of_b] = work.back();
-		work.pop_back();
-		// The one with fewer levels is in as many Some as the other (spec
-		// §4.4.2). A Variant has none, so that its null is not a None beside it
-		// (§3.5.1 point 5).
-		bool done = false;
-		while (!done && depth(a) + depth(b) > 0) {
+	bool compare(Node a, Node b, By p_by, Comparison *&r_needed) {
+		while (depth(a) + depth(b) > 0) {
 			const int x = depth(a), y = depth(b);
 			if (x == y) {
 				const bool some = unwrap(a);
 				if (some != unwrap(b)) {
 					return false;
 				}
-				done = !some;
+				if (!some) {
+					return true;
+				}
 			} else if (!unwrap(x > y ? a : b)) {
 				return false;
 			}
 		}
-		if (done) {
-			continue;
-		}
 		if ((is_array(a) && is_array(b)) || (is_table(a) && is_table(b))) {
-			if ((a.slot() == b.slot() && p_by == By::KEY) || !r_pairs.insert({ a.slot(), b.slot() }).second) {
-				continue;
+			if (a.slot() == b.slot() && p_by == By::KEY) {
+				return true;
 			}
+			auto [at, fresh] = pairs.try_emplace(std::make_tuple(a.slot(), b.slot(), p_by));
+			Comparison &pair = at->second;
+			pair.parents.push_back(r_needed);
+			if (!fresh) {
+				return pair.possible;
+			}
+			r_needed = &pair;
 			// Beside a bare one a typed container shows what the engine has in it.
 			if (!a.type != !b.type) {
 				Node &typed = a.type ? a : b;
@@ -339,35 +345,25 @@ bool equal(const Node &p_a, const Node &p_b, By p_by, Pairs &r_pairs) {
 				typed.type = nullptr;
 			}
 			if (is_table(a)) {
-				if (!equal_tables(a, b, p_by, r_pairs, work)) {
-					return false;
-				}
-				continue;
+				return tables(a, b, p_by, pair);
 			}
 			const Items x(a), y(b);
 			if (x.size != y.size) {
 				return false;
 			}
 			for (int64_t i = x.size; i-- > 0;) {
-				work.push_back({ x[i], y[i] });
+				work.push_back({ x[i], y[i], p_by, &pair });
 			}
-			continue;
+			return true;
 		}
 		if (!a.type && !b.type) {
-			if (!equal_engine(a, b, p_by)) {
-				return false;
-			}
-			continue;
+			return equal_engine(a, b, p_by);
 		}
 		if (!a.type || !b.type) {
 			return false;
 		}
 		if (a.type->cases.empty() || b.type->cases.empty()) {
-			// A handle: a task, a function, a signal.
-			if (a.type->kind != b.type->kind || !same_handle(*a.type, a.slots(), b.slots())) {
-				return false;
-			}
-			continue;
+			return a.type->kind == b.type->kind && same_handle(*a.type, a.slots(), b.slots());
 		}
 		const auto &x = a.type->case_of(a.slots());
 		const auto &y = b.type->case_of(b.slots());
@@ -375,22 +371,58 @@ bool equal(const Node &p_a, const Node &p_b, By p_by, Pairs &r_pairs) {
 			return false;
 		}
 		for (size_t i = x.parts.size(); i-- > 0;) {
-			work.push_back({ node_of(*x.parts[i].type, a.slots() + x.parts[i].offset), node_of(*y.parts[i].type, b.slots() + y.parts[i].offset) });
+			work.push_back({ node_of(*x.parts[i].type, a.slots() + x.parts[i].offset), node_of(*y.parts[i].type, b.slots() + y.parts[i].offset), p_by, r_needed });
 		}
+		return true;
 	}
-	return true;
-}
+
+	void reject(Comparison *p) {
+		p->possible = false;
+		lost.push_back(p);
+	}
+
+	bool run(const Node &a, const Node &b) {
+		Comparison root;
+		std::set<Comparison *> changed;
+		work.push_back({ a, b, By::VALUE, &root });
+		while (root.possible) {
+			if (!lost.empty()) {
+				const Comparison *child = lost.back();
+				lost.pop_back();
+				for (Comparison *parent : child->parents) {
+					if (!parent->possible) {
+						continue;
+					}
+					if (parent->edges.empty()) {
+						reject(parent);
+					} else {
+						changed.insert(parent);
+					}
+				}
+			} else if (!work.empty()) {
+				Work next = std::move(work.back());
+				work.pop_back();
+				if (next.needs->possible && !compare(next.a, next.b, next.by, next.needs)) {
+					reject(next.needs);
+				}
+			} else if (!changed.empty()) {
+				Comparison *match = *changed.begin();
+				changed.erase(changed.begin());
+				if (!match->matches()) {
+					reject(match);
+				}
+			} else {
+				return true;
+			}
+		}
+		return false;
+	}
+};
 
 } // namespace
 
 bool equal(const Node &a, const Node &b) {
-	Pairs pairs;
-	return equal(a, b, By::VALUE, pairs);
-}
-
-bool same_key(const Node &a, const Node &b) {
-	Pairs pairs;
-	return equal(a, b, By::KEY, pairs);
+	return Equality().run(a, b);
 }
 
 namespace {
@@ -494,7 +526,7 @@ bool less_engine(const Node &a, const Node &b) {
 // Of two that are not equal. The first of their parts that are not equal
 // decide, so the walk goes on into one pair alone.
 Order less_unequal(Node a, Node b) {
-	Pairs open;
+	std::set<std::pair<Slot, Slot>> open;
 	const auto order = [](bool p_less) { return p_less ? Order::LESS : Order::NOT_LESS; };
 	for (;;) {
 		while (depth(a)) {
