@@ -4,6 +4,7 @@
 #include "doctest.h"
 
 #include <condition_variable>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -36,24 +37,45 @@ Done finish(const StopFlag &) {
 	return {};
 }
 
-Ended interrupted(const StopFlag &p_stop) {
-	using namespace petrichor::compiler;
-	base::ProjectTables tables;
-	const auto empty = snapshot::SnapshotBuilder(tables.paths, 1, snapshot::Snapshot::View::Disk, nullptr).build();
-	const auto front = [](PetrichorFrontJob, const uint8_t *p_input, size_t p_size, PetrichorFrontAsk p_ask, void *p_context, PetrichorFrontResult p_result, void *p_out) {
+struct PausedCall {
+	Signal began;
+	Signal resume;
+	unsigned runs = 0;
+	bool answered = false;
+
+	static PetrichorFrontStatus ask_twice(PetrichorFrontJob, const uint8_t *p_input, size_t, PetrichorFrontAsk p_ask, void *p_context, PetrichorFrontResult p_result, void *p_out) {
+		PausedCall *call;
+		std::memcpy(&call, p_input, sizeof(call));
+		const wire::Bytes question = wire::encode(wire::Question(wire::Fact{ wire::Fact::Name{ "Main" } }));
 		PetrichorBytes answer;
-		p_ask(p_context, p_input, p_size, &answer);
-		CHECK(answer.size == 0);
-		const PetrichorBytes result{ p_input, p_size };
-		p_result(p_out, &result, &answer);
+		p_ask(p_context, question.data(), question.size(), &answer);
+		CHECK(answer.size > 0);
+		call->began.send();
+		call->resume.wait();
+		p_ask(p_context, question.data(), question.size(), &answer);
+		call->answered = answer.size > 0;
+		const PetrichorBytes result{ question.data(), question.size() };
+		const PetrichorBytes empty{};
+		p_result(p_out, &result, &empty);
 		return PETRICHOR_FRONT_DONE;
-	};
-	wire::Bytes result;
-	const wire::Bytes question = wire::encode(wire::Question(wire::Fact{ wire::Fact::Name{ "Main" } }));
-	const Ended ended = run_project(front, PETRICHOR_FRONT_CHECK, BuildFacts(tables, *empty, nullptr), question, p_stop, result);
-	CHECK(result.empty());
-	return ended;
-}
+	}
+
+	Ended run(const StopFlag &p_stop) {
+		using namespace petrichor::compiler;
+		runs++;
+		CHECK(p_stop.load() == Stop::No);
+		base::ProjectTables tables;
+		const auto empty = snapshot::SnapshotBuilder(tables.paths, 1, snapshot::Snapshot::View::Disk, nullptr).build();
+		PausedCall *call = this;
+		wire::Bytes input(sizeof(call));
+		std::memcpy(input.data(), &call, sizeof(call));
+		wire::Bytes result;
+		const Ended ended = run_project(ask_twice, PETRICHOR_FRONT_CHECK, BuildFacts(tables, *empty, nullptr), input, p_stop, result);
+		CHECK(answered == (p_stop == Stop::No));
+		CHECK(result.empty() == (p_stop != Stop::No));
+		return ended;
+	}
+};
 
 // A failed thread start must be visible before waiting for a job to signal.
 bool started(Worker &r_worker) {
@@ -80,20 +102,9 @@ TEST_CASE("worker: an awaited stream preempts a background job which then restar
 	if (!started(worker)) {
 		return;
 	}
-	Signal began;
-	Signal resume;
-	unsigned runs = 0;
-	Ticket background = worker.post([&](const StopFlag &stop) -> Ended {
-		if (++runs == 1) {
-			began.send();
-			resume.wait();
-			return interrupted(stop);
-		}
-		CHECK(stop.load() == Stop::No);
-		return Done{};
-	},
-			Urgency::Background);
-	began.wait();
+	PausedCall call;
+	Ticket background = worker.post([&](const StopFlag &stop) { return call.run(stop); }, Urgency::Background);
+	call.began.wait();
 	CHECK_FALSE(background.poll());
 	Signal entered[32];
 	Signal leave[32];
@@ -105,20 +116,20 @@ TEST_CASE("worker: an awaited stream preempts a background job which then restar
 		},
 				Urgency::Awaited);
 		if (i == 0) {
-			resume.send();
+			call.resume.send();
 		} else {
 			leave[i - 1].send();
 		}
 		entered[i].wait();
 		CHECK_FALSE(background.poll());
-		CHECK(runs == 1);
+		CHECK(call.runs == 1);
 		if (i == 31) {
 			leave[i].send();
 			CHECK(std::holds_alternative<Done>(next.wait()));
 		}
 	}
 	CHECK(std::holds_alternative<Done>(background.wait()));
-	CHECK(runs == 2);
+	CHECK(call.runs == 2);
 }
 
 TEST_CASE("worker: jobs may post and tickets support several waiters past destruction") {
@@ -233,8 +244,7 @@ TEST_CASE("worker: stop and destruction with running, queued and yielded work") 
 		}
 		Signal began;
 		Signal yield;
-		Signal asking;
-		Signal leave;
+		PausedCall call;
 		Ticket background = worker->post([&](const StopFlag &stop) -> Ended {
 			began.send();
 			yield.wait();
@@ -245,19 +255,14 @@ TEST_CASE("worker: stop and destruction with running, queued and yielded work") 
 		},
 				Urgency::Background);
 		began.wait();
-		Ticket running = worker->post([&](const StopFlag &stop) {
-			asking.send();
-			leave.wait();
-			return interrupted(stop);
-		},
-				Urgency::Awaited);
+		Ticket running = worker->post([&](const StopFlag &stop) { return call.run(stop); }, Urgency::Awaited);
 		yield.send();
-		asking.wait();
+		call.began.wait();
 		CHECK_FALSE(background.poll());
 		Ticket queued = worker->post(finish, Urgency::Awaited);
 		std::thread release([&] {
 			queued.wait();
-			leave.send();
+			call.resume.send();
 		});
 		if (destroy) {
 			worker.reset();
