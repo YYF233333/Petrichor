@@ -1,6 +1,6 @@
 """Compares what the compiler reports for the cases with their marks.
 
-    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--write FILE] [--against FILE]
+    python tests/cases/run.py [CASES] [--front DIR] [--program EXE] [--library LIB] [--parser] [--mutants [MOST]] [--pairs SEEDS] [--only TEXT] [--warnings] [--write FILE] [--against FILE] [--accept]
 
 - CASES is the folder with the cases (its README.md says what a mark is), this one
   without it. It can be that of another worktree.
@@ -20,20 +20,29 @@
 - --warnings lists the warnings and hints without a mark, which are no failure.
 - --write lists the marks with how each has come out, and --against compares them with
   such a list of another revision, one by one (states.py).
+- --accept writes what the compiler does not support to gaps.txt.
 
 What is counted, by the part of the checker that answers for the mark:
 
 - found: a report of the code, whose position lies in the piece;
 - elsewhere: a report on the same line, at another place or with another code;
 - missed: no report on the line;
+- hidden: no report, where the check of the program did not get as far. The file has a
+  syntax error, or the program something that the compiler does not support;
 - waiting: the requested run omits the checker or scenes;
 - too much: an error without a mark. In a program without marks every error is.
 
-Every unmatched mark and every extra error fails a full check. With --parser,
-marks that wait are counted separately. A missing implementation is
-a gap in the checker and cannot establish that a program is illegal: an error that
-begins with `[unsupported]` answers for no mark, and is one too much. What the check
-could not look at in a scene is listed as a gap, and answers for no mark either.
+A mark elsewhere or missed and an error too much fail a full check. With --parser,
+marks that wait are counted separately. A missing implementation is a gap in the
+checker and cannot establish that a program is illegal: an error that begins with
+`[unsupported]` answers for no mark. gaps.txt has how often each of them comes in a full
+run, and how many marks are hidden. Any other number fails too, so nothing new can hide
+there and what is done has to go. What the check could not look at in a scene is listed,
+and answers for no mark either.
+
+The parser in C++ and the one in Lean both have to refuse what a mark for the parser is
+at. The first says which mistake it is, and is held to the code and the place. The second
+says `syntax` in that line.
 
 A syntax error hides the marks behind it in its file. recovery.txt has what the check says of
 such a file without the lines at fault. Each run but one with --parser, --mutants or --pairs
@@ -65,7 +74,7 @@ import lean_library
 
 PROGRAM = ROOT / "tests" / "compiler" / "bin" / ("case_reports.exe" if sys.platform == "win32" else "case_reports")
 LIBRARY = ROOT / "tests" / "exec" / "project" / "bin" / lean_library.file_name({"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux"), lean_library.host_arch())
-STATES = ("found", "elsewhere", "missed", "waiting")
+STATES = ("found", "elsewhere", "missed", "hidden", "waiting")
 SECONDS = 600
 ENDS = 10  # So often a process can end early before the run gives up.
 
@@ -317,9 +326,13 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
         at = m.recorded == (r.severity, r.span) if m.recorded else m.begin <= r.column < m.end
         return answers(r) and m.path == r.path and m.line == r.line and at and m.code == r.code
 
+    full = parts.runs != {"parser"}
+    broken = {r.path for r in reports if r.code == "syntax"}
+    unsupported = any(r.severity == "error" and not answers(r) for r in reports)
+    refuses = lambda m, r: full and r.code == "syntax" and "parser" in parts.finders.get(m.code, ()) and (m.path, m.line) == (r.path, r.line)
     missing = []
     for mark, name in zip(project.marks, names_of(project, [(m.path, m.line, m.code) for m in project.marks])):
-        report = next((r for r in left if fits(mark, r)), None)
+        report = next((r for r in left if fits(mark, r) or refuses(mark, r)), None)
         if report:
             left.remove(report)
             r_count[name_of(parts.of(mark)), "found"] += 1
@@ -334,19 +347,19 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
         near = [r for r in near if r.code == mark.code] or [r for r in near if mark.begin <= r.column < mark.end] or near
         answer = parts.of(mark)
         scene = mark.path.endswith((".tscn", ".tres", ".godot"))
-        waits = "scenes" not in parts.runs if scene else parts.runs == {"parser"} and "parser" not in answer
-        state = "elsewhere" if near else "waiting" if waits else "missed"
+        waits = "scenes" not in parts.runs if scene else not full and answer != {"parser"}
+        hidden = full and (mark.path in broken or unsupported)
+        state = "elsewhere" if near else "waiting" if waits else "hidden" if hidden else "missed"
         r_count[name_of(answer), state] += 1
         if near:
             left.remove(near[0])
         add(state, where(mark.path, mark.line), f"{mark.code} at `{mark.piece}`", near[:1], name)
-    recovery = any(m.recorded for m in project.marks)
-    errors = [r for r in left if r.severity == "error" and (answers(r) or not recovery)]
+    errors = [r for r in left if r.severity == "error"]
     for r, name in zip(errors, names_of(project, [(r.path, r.line, f"{r.code or 'no code'} without a mark") for r in errors])):
-        add("too much", where(r.path, r.line), "", [r], name)
+        add("too much" if answers(r) else "gap", where(r.path, r.line), "", [r], name)
     for r in left:
         if r not in errors:
-            r_wrong["without a mark" if answers(r) else "gap"].append((where(r.path, r.line), "", [r], ""))
+            r_wrong["without a mark" if answers(r) else "not looked at"].append((where(r.path, r.line), "", [r], ""))
 
 
 def name_of(parts):
@@ -367,6 +380,7 @@ def main():
     options.add_argument("--full", action="store_true")
     options.add_argument("--write", type=pathlib.Path)
     options.add_argument("--against", type=pathlib.Path)
+    options.add_argument("--accept", action="store_true")
     given = options.parse_args()
     if not given.parser and not given.library.is_file():
         print(f"{given.library} is not there: build it with `scons lean_library`, or give --parser to try the parser alone")
@@ -400,9 +414,9 @@ def main():
             for r in reports[project.name] if given.only else []:
                 print(f"{project.name} {r.path}:{r.line}:{r.column + 1} {r.severity} {r.code}: {r.text}")
 
-    for kind, what in (("waiting", "not checked"), ("elsewhere", "a report at another place or of another code"),
-                       ("missed", "no report"), ("too much", "an error without a mark"), ("gap", "what the check could not look at"),
-                       ("without a mark", "warnings and hints")):
+    for kind, what in (("elsewhere", "a report at another place or of another code"), ("missed", "no report"),
+                       ("too much", "an error without a mark"), ("hidden", "not looked at"), ("gap", "not supported"),
+                       ("not looked at", "in a scene"), ("without a mark", "warnings and hints")):
         if kind == "without a mark" and not given.warnings:
             continue
         lines = [f"{at}" + (f" {mark}" if mark else "") + "".join(f"{', but' if mark else ''} {r.code or 'no code'} at column {r.column + 1}: {r.text}" for r in near) for at, mark, near, _ in wrong[kind]]
@@ -422,12 +436,16 @@ def main():
     if len(reports) + len(ended) < len(projects):
         print(f"{len(projects) - len(reports) - len(ended)} programs were not run, as the program ended {len(ended)} times")
     much = len(wrong["too much"])
-    print(f"{len(projects)} programs, {unmarked} without marks; {much} errors too much")
+    lacking = collections.Counter(near[0].text for _, _, near, _ in wrong["gap"])
+    print(f"{len(projects)} programs, {unmarked} without marks; {much} errors too much, {lacking.total()} gaps")
     if given.write:
         states.write(given.write, came_out)
     if given.against:
         states.against(given.against, came_out)
     failed = ended or much or total["elsewhere"] or total["missed"] or (total["waiting"] and not given.parser)
+    if not given.only and not given.parser:
+        kind = f"pairs {given.pairs}" if given.pairs else f"mutants {given.mutants}" if given.mutants is not None else "cases"
+        failed |= not states.gaps(kind, lacking + collections.Counter({states.HIDDEN: total["hidden"]}), given.accept)
     return int(bool(failed) or len(reports) != len(projects))
 
 

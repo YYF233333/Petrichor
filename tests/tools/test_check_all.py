@@ -161,17 +161,17 @@ class CheckAll(unittest.TestCase):
                 self.assertEqual(self.compare(twice, once, "--fail-on-regression")[0], 0)
 
     def test_dropped_case_marks_count_as_regression(self):
-        old_log = "all  1  0  1  0\n2 programs, 0 without marks; 0 errors too much\n"
+        old_log = "all  1  0  1  0  0\n2 programs, 0 without marks; 0 errors too much, 0 gaps\n"
         old = {"cases": (1, old_log, "found | ch2/keep\nmissed | ch2/fix\n")}
-        fixed = {"cases": (0, "all  2  0  0  0\n2 programs, 0 without marks; 0 errors too much\n", "found | ch2/keep\nfound | ch2/fix\n")}
+        fixed = {"cases": (0, "all  2  0  0  0  0\n2 programs, 0 without marks; 0 errors too much, 0 gaps\n", "found | ch2/keep\nfound | ch2/fix\n")}
         self.assertEqual(self.compare(old, fixed, "--fail-on-regression")[0], 0)
 
-        unplugged_red = {"cases": (1, "all  0  0  1  0\n1 programs, 0 without marks; 0 errors too much\n", "missed | ch2/fix\n")}
+        unplugged_red = {"cases": (1, "all  0  0  1  0  0\n1 programs, 0 without marks; 0 errors too much, 0 gaps\n", "missed | ch2/fix\n")}
         self.assertEqual(self.compare(old, unplugged_red, "--fail-on-regression")[0], 3)
         diff = next(self.runs.glob("*/changes.txt")).read_text(encoding="utf-8")
         self.assertIn("+ dropped | ch2/keep", diff)
 
-        unplugged_green = {"cases": (0, "all  1  0  0  0\n1 programs, 0 without marks; 0 errors too much\n", "found | ch2/keep\n")}
+        unplugged_green = {"cases": (0, "all  1  0  0  0  0\n1 programs, 0 without marks; 0 errors too much, 0 gaps\n", "found | ch2/keep\n")}
         self.assertEqual(self.compare(old, unplugged_green, "--fail-on-regression")[0], 3)
 
     def steps(self, code, *states, right=None, tail="what this run cannot notice:\n  - more\n"):
@@ -218,7 +218,7 @@ class CheckAll(unittest.TestCase):
                 self.assertEqual(self.compare(old, {"steps": new}, "--fail-on-regression")[0], 2)
 
     def test_cannot_compare(self):
-        summary = "all  0  0  2  0\n2 programs, 0 without marks; 0 errors too much\n"
+        summary = "all  0  0  2  0  0\n2 programs, 0 without marks; 0 errors too much, 0 gaps\n"
         cases = {"cases": (1, summary, "missed | first\nmissed | second\n")}
         for old, new, metadata, reason in (
             ({}, {"cold": (0, "")}, {}, "cold"),

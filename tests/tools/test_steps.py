@@ -227,9 +227,11 @@ class Totals(unittest.TestCase):
             change(name, waits, seen, amiss)
             return waits, seen, amiss
 
-        given = argparse.Namespace(godot="godot", only=None, apart=False, write=self.folder / "steps.states", against=None)
+        given = argparse.Namespace(godot="godot", only=None, apart=False, write=self.folder / "steps.states", against=None, accept=False)
         log = io.StringIO()
-        with (mock.patch.multiple(STEPS, attempt=attempt, judge=lambda case, said, source: [] if said["right"] else ["wrong"]),
+        gaps = self.folder / "gaps.txt"
+        gaps.write_text("# The numbers.\n\n## steps\n", encoding="utf-8")
+        with (mock.patch.object(STEPS.states, "GAPS", gaps), mock.patch.multiple(STEPS, attempt=attempt, judge=lambda case, said, source: [] if said["right"] else ["wrong"]),
               contextlib.redirect_stdout(log)):
             code = STEPS.check(given, self.folder)
         (self.folder / "steps.log").write_text(log.getvalue(), encoding="utf-8")
@@ -245,6 +247,18 @@ class Totals(unittest.TestCase):
         self.assertNotRegex(states, re.compile(rf"\| (?:{STEPS.index.ADDRESS}|{STEPS.index.GODOT})[ :]"))
         written = STEPS.cases({p.name: p for p in STEPS.run.cases()})
         self.assertEqual(check_all.checked_marks(self.folder, "steps"), dict.fromkeys((c.key for c in written), 1))
+
+    def test_gaps_have_to_be_recorded(self):
+        def lacks(name, waits, seen, amiss):
+            for key in list(seen)[:2]:
+                del seen[key]
+                waits[key] = "no program: [unsupported] The compiler does not support this yet."
+
+        self.assertEqual(self.check(lacks)[0], 1)
+        gaps = STEPS.states.gaps
+        with mock.patch.object(STEPS.states, "gaps", lambda run, now, accept: gaps(run, now, True)):
+            self.assertEqual(self.check(lacks)[0], 0)
+        self.assertRegex((self.folder / "gaps.txt").read_text(encoding="utf-8"), r"(?m)^ +\d+ The compiler does not support this yet\.$")
 
     def test_each_failure_counts(self):
         def wrong(name, waits, seen, amiss):

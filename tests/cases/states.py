@@ -7,7 +7,10 @@ the case did not run.
 """
 
 import collections
+import pathlib
 
+GAPS = pathlib.Path(__file__).with_name("gaps.txt")
+HIDDEN = "marks behind one of these or a syntax error"
 RIGHT = ("whole", "found")
 WRONG = ("whole, wrong", "elsewhere", "missed", "too much")
 SHOWN = 60
@@ -21,6 +24,26 @@ def read(path):
 def write(path, states, *comments):
     lines = [*(f"# {c}" for c in comments), *(f"{state.replace(' | ', ' / ')} | {name}" for name, state in sorted(states.items()))]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def gaps(run, now, accept=False):
+    """Whether gaps.txt has under `## RUN` just what the compiler has said in this run that it does not support, and how often."""
+    head, *sections = GAPS.read_text(encoding="utf-8").split("## ")
+    then = {name: {what: int(n) for n, _, what in (l.strip().partition(" ") for l in rows if l.strip())}
+            for name, *rows in (s.splitlines() for s in sections)}
+    now = {what.removeprefix("[unsupported] "): n for what, n in now.items() if n}
+    if accept:
+        then[run] = now
+        tables = ("\n".join([f"## {name}", *(f"{n:5} {what}" for what, n in sorted(some.items(), key=lambda w: (-w[1], w[0])))]) + "\n" for name, some in sorted(then.items()))
+        GAPS.write_text(head + "\n".join(tables), encoding="utf-8", newline="\n")
+    was = then.get(run, {})
+    if was == now:
+        return True
+    print(f"\ngaps.txt has other numbers under {run}. Say why in the commit, and write them with --accept:")
+    for what in sorted(was.keys() | now.keys()):
+        if was.get(what, 0) != now.get(what, 0):
+            print(f"  {was.get(what, 0)} -> {now.get(what, 0)}  {what}")
+    return False
 
 
 def short(state):

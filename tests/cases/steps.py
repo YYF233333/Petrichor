@@ -1,6 +1,6 @@
 """Run whole, compiled programs of the spec cases in Godot.
 
-    python tests/cases/steps.py [GODOT] [--only TEXT] [--apart] [--write FILE] [--against FILE]
+    python tests/cases/steps.py [GODOT] [--only TEXT] [--apart] [--write FILE] [--against FILE] [--accept]
 
 Godot's editor builds the programs, as `--build-solutions` does for any project, with the
 libraries that `scons library` makes. Those of one file go into a few projects together. One with
@@ -15,6 +15,9 @@ Each step has to give the prints and ProgramErrors in the order of the case. An 
 the file and the line of the piece that the case has for it. Any other error is wrong unless ENGINE
 has it. Three frames after the last reference is gone, no object may be left, and what the program
 prints later than that is wrong unless KEPT has it. Godot has to end with 0 and without a report.
+
+A case whose program needs something that the compiler does not support is counted in gaps.txt,
+which --accept writes. Another number than it has there fails the run.
 
 PETRICHOR_TEST_JOBS sets how many Godots run at once (default 4).
 """
@@ -421,7 +424,9 @@ def check(given, work):
         states.against(given.against, came_out)
     if not given.only:
         reach([c for c in ran if c.key not in wrong], every)
-    return int(bool(wrong or amiss or len(waits) > len(unwritten)))
+    lacking = collections.Counter(why.partition(": ")[2] for why in waits.values() if why.startswith("no program: [unsupported] "))
+    same = given.only or states.gaps("steps", lacking, given.accept)
+    return int(bool(wrong or amiss or not same or len(waits) > len(unwritten) + lacking.total()))
 
 
 def reach(right, every):
@@ -454,6 +459,7 @@ def main():
     options.add_argument("--apart", action="store_true")
     options.add_argument("--write", type=pathlib.Path)
     options.add_argument("--against", type=pathlib.Path)
+    options.add_argument("--accept", action="store_true")
     given = options.parse_args()
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         return check(given, pathlib.Path(folder))

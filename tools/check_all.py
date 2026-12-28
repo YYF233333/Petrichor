@@ -85,7 +85,8 @@ STAGES = [
     [["generated", [*PY, "tests/core-e/generated.py", "thirdparty/godot-cpp/gdextension/extension_api-4-8.json", "build"]]],
     [["cold", [*PY, "tests/exec/cold.py", "GODOT"]]],
     [["compiler-tests", ["compiler-tests"]],
-     [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["cases", [*PY, "tests/cases/run.py"]],
+     [["texts", [*PY, "tests/front/texts.py"]], ["index", [*PY, "tests/cases/index.py"]], ["parsers", [*PY, "tests/cases/run.py", "--parser"]],
+      ["cases", [*PY, "tests/cases/run.py"]],
       ["mutants", [*PY, "tests/cases/run.py", "--mutants", "5"]], ["pairs", [*PY, "tests/cases/run.py", "--pairs", "40"]], ["godot", [*PY, "tests/exec/run.py", "GODOT"]],
       ["functions", [*PY, "tests/cases/functions.py", "GODOT"]], ["gdscript", [*PY, "tests/cases/godot.py", "GODOT"]]],
      *independent(["editor", [*PY, "tests/editor/run.py", "GODOT"]], ["editor-real", [*PY, "tests/editor/run.py", "GODOT", "--reports"]],
@@ -217,13 +218,15 @@ def observations(folder, name, note):
     path = folder / f"{name}.log"
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     if name in CASES:
-        totals = re.fullmatch(r"all +(\d+) +(\d+) +(\d+) +(\d+)\n\d+ programs, \d+ without marks; (\d+) errors too much", "\n".join(lines[-2:]))
+        while lines and not lines[-1].endswith(" gaps"):
+            lines.pop()  # What gaps.txt has otherwise.
+        totals = re.fullmatch(r"all +(\d+) +(\d+) +(\d+) +(\d+) +(\d+)\n\d+ programs, \d+ without marks; (\d+) errors too much, (\d+) gaps", "\n".join(lines[-2:]))
         if not totals or any(line.startswith("the program ended in ") for line in lines):
             raise ValueError(f"{path}: incomplete run, check for a program that ended early")
         states = folder / f"{name}.states"
         lines = marks(states)
         counts = collections.Counter(line.partition(" | ")[0] for line in lines)
-        kinds = ("found", "elsewhere", "missed", "waiting", "too much")
+        kinds = ("found", "elsewhere", "missed", "hidden", "waiting", "too much", "gap")
         if counts != {kind: int(n) for kind, n in zip(kinds, totals.groups()) if n != "0"}:
             raise ValueError(f"{states}: counts disagree with {path}, rerun {name}")
         lines = [line for line in lines if not line.startswith("found | ")]

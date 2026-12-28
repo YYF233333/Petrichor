@@ -57,7 +57,7 @@ class Recovery(unittest.TestCase):
 
     def test_unsupported_is_a_gap(self):
         unsupported = CASES.Report("parts.pet", 5, 1, "error", "", "[unsupported] The compiler does not support this yet.", None)
-        self.assertEqual(self.states(lambda *reports: [*reports, unsupported]), {"found": 76})
+        self.assertEqual(self.states(lambda *reports: [*reports, unsupported]), {"found": 76, "gap": 2})
 
     def test_each_change_shows(self):
         for name, change, expected in (
