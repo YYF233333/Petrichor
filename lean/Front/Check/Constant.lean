@@ -461,7 +461,7 @@ def links (b : UInt32) (a : Option Ans) : List Link → Judge St Ans
     let x ← operation c l.id 0 (.node l.id) [a.getD (.error (.not b)), ← expr e]
     links l.id (some x) ls
   | .typeArgs l _ :: ls => links l.id none ls
-  | .try_ l :: _ => return .error (.not l.id)
+  | .try_ l :: _ => Check.unwritten "tasks" (c.at_ l.id)
 where
   /-- A struct, or a case with fields. A field that is left out has its default, which has to be
   a constant as well (§3.6.3 point 1). -/

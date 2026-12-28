@@ -104,13 +104,18 @@ def anyLive : List Flow → Known Bool
 section
 variable (Δ : Env) (n : Nat)
 
+/-- What one way has not shown is not shown behind them all, whatever an error hides of the others. -/
+def shownBy (v : DeclView) (s : St) (xs : List (Side (Option Shown))) : Known (Option Shown) :=
+  if (doubt xs).isNone && (counted xs).any (·.2 matches .ok none) then .ok none
+  else settle (fun as => ((agree Δ as).run v s).1) xs
+
 /-- What is known of one thing where the ways meet, which are of the first `n` locals. -/
 def known (v : DeclView) (s : St) (es : List Flow) : (k : FlowKey) → Known k.Val
   | .live => anyLive es
   | .empty x => if x < n then settle (fun as => .ok (as.any id)) (sides es (.empty x)) else unset
   | .held x => if x < n then settle (fun as => .ok (as.tail.foldl Trace.meet (as.headD {}))) (sides es (.held x)) else unset
-  | .shown p => settle (fun as => ((agree Δ as).run v s).1) (sides es (.shown p))
-  | .rest => settle (fun as => ((agree Δ as).run v s).1) (sides es .rest)
+  | .shown p => shownBy Δ v s (sides es (.shown p))
+  | .rest => shownBy Δ v s (sides es .rest)
 
 /-- It is known that nothing is shown. -/
 def silent : Known (Option Shown) → Bool

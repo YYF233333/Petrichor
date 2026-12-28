@@ -353,9 +353,10 @@ def among (s : Search) (x : Operand) (ts : List Operand) (nodes : List UInt32) (
 
 /-! ## The types of the operands -/
 
-/-- A literal that is built for the type on the other side, or a choice of such ones. -/
+/-- A literal that is built for the type on the other side, or a choice of such ones. `Ok(0)` alone does not say what its error is. -/
 def isLiteral : Shape → Bool
-  | .array .. | .dict .. => true
+  | .array .. | .dict .. | .ok .. | .err .. => true
+  | .some _ s => isLiteral s || (s matches .none _)
   | .cond _ a b => isLiteral a && isLiteral b
   | _ => false
 

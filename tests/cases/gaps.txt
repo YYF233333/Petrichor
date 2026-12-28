@@ -2,8 +2,8 @@
 # For steps.py that is the number of cases that do not run for it. Both take --accept to write their part.
 
 ## cases
-  167 marks behind one of these or a syntax error
-   69 The compiler does not support this yet (tasks: not written yet).
+  168 marks behind one of these or a syntax error
+   70 The compiler does not support this yet (tasks: not written yet).
    26 The compiler does not support parameters that take any number of values yet.
    20 The compiler does not support @export yet.
    18 The compiler does not support this yet (classes: not written yet).
