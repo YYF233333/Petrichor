@@ -149,6 +149,14 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   ```
   `search` in `lean/Front/Check/Operator.lean` builds it once. What stands in it has to be worked out once, but each of its types has to be built where it stands, with its keys frozen and the items that it drops released there (§4.1.1 point 1, §4.3.1, §4.4.4 point 2). Saving the parts and building them all behind the last item changed what programs print. `tests/cases/ch3/beside-some-several.pet` waits for it. Corpus v3 has three lines with a literal in front of `in [`, all with one type.
 - A lambda is `[unsupported]` if the type of its parameter hangs on what it gives itself and on literals (spec §3.5.4 point 3), as in `var ys: Array[int] = xs.reduce(func(acc, x): return acc + [x], [])`, and in `transform([[1]], func(x): return [])` for `func transform[T](xs: Array[T], g: func(T) -> T) -> T`. `circular` in `lean/Front/Check/Infer.lean` finds these.
+- An optional script class is `[unsupported]` where an optional engine class above it is wanted (spec §2.6.2 point 3). Without the `?`, or between two script classes, it compiles. Core-E refuses the `view` (`upcast.e` among the pending cases in `lean/MainE.lean`).
+  ```gdscript
+  class Item extends RefCounted:
+  	pass
+
+  func up(x: Item?) -> RefCounted?:
+  	return x
+  ```
 
 ## Runtime
 
@@ -163,7 +171,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   print(holder.call("get_meta", "x"))      # <Freed Object>
   ```
 - A write by name that is refused, as `set("saved", freed)` or `set("speed", "3")`, reports `WriteRefused` at the declaration of the member and not at the `set(...)` (spec §6.3.2 point 1). `ch6/by-name.pet`, `ch6/leaves.pet` and `ch6/received.pet` have the cases, which wait for the compiler.
-- Where a function that another one has called fails, what it holds goes before the error is reported (spec §4.1.3 point 1 has the report first). In the function that the host has called the order is right. An initial value of a member and a default of a parameter are alike. `failed` in `ch4/release.pet` expects the report first, but waits for the compiler, as the file has a user-defined iterator.
+- Where a function that another one has called fails, what it holds goes before the error is reported (spec §4.1.3 point 1 has the report first). In the function that the host has called the order is right. An initial value of a member and a default of a parameter are alike. `failed` in `ch4/release.pet` and the step `error` of 12 cases in `ch4/ways-out.pet` expect the report first, but wait for the compiler, as both files have a user-defined iterator.
   ```gdscript
   func inner(z: int) -> int:
   	var c := Item.new("inner")

@@ -89,6 +89,7 @@ Writing entries:
 
 ### Added
 
+- Language converts the error that `r?` leaves with to the error type of the function, also inside the `Option` that the function returns, so a `Result[int, int]` can be asked in a function that returns `Result[bool, float]?`, where both had to have the same error type ([0b1e2b3e](https://github.com/YYF233333/Petrichor/commit/0b1e2b3e)).
 - Language evaluates a struct's field defaults in declaration order for each element added by `resize(n)` and each missing key in `get_or_add(key)`, including in generic functions ([fdcc196b](https://github.com/YYF233333/Petrichor/commit/fdcc196b)).
 - Language initializes `var item: T` from a generic struct's field defaults when that struct is passed as `T` under a `T: Default` constraint ([fdcc196b](https://github.com/YYF233333/Petrichor/commit/fdcc196b)).
 - Language supports static method values, `bind` and callbacks that do not capture `self` in structs ([9a03a062](https://github.com/YYF233333/Petrichor/commit/9a03a062)).
