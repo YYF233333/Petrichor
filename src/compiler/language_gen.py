@@ -544,6 +544,11 @@ class Entry:
                 out += [f".into {self.vars.index(a)} {self.vars.index(b)}" for a, b in pairs]
         return list(dict.fromkeys(out))
 
+    def needs_view(self):
+        # A row on the whole value can take the bare container itself. In particular,
+        # its keys need not be legal keys of a shared Dictionary[Variant, Variant].
+        return self.bare and not (self.code[0] == "ask" and self.code[1].startswith("value."))
+
     # The code with `given` arguments. `depth` counts what the arms around have bound.
     def term(self, e, given, bound):
         first = 1 if self.recv else 0
@@ -551,7 +556,7 @@ class Entry:
         if e[0] == "arg":
             if e[1] < first + given:
                 x = f"(.arg {e[1]})"
-                if self.bare and e[1] == 0:
+                if e[1] == 0 and self.needs_view():
                     return f"(.row as{self.recv[0]} (.cons {x} .nil))"
                 if self.bare and self.name in STORES and self.operand(e[1]) == self.recv[1]:
                     return self.row("array.admit", [t(("arg", 0)), x])
@@ -666,7 +671,7 @@ class Entry:
         lines.append("  form := fun")
         for given in range(self.least, len(self.params) + 1):
             term = self.term(self.code, given, [])
-            if stays:
+            if stays and self.needs_view():
                 term = f"(.row bare{self.recv[0]} (.cons {term} .nil))"
             lines.append(f"    | {ats}, {given} => some {f'(.seq {term} .unit)' if drops else term}")
         lines.append("    | _, _ => none")

@@ -1,0 +1,354 @@
+# §4.5.1: in one call of `duplicate_deep()` each resource is copied once, wherever it stands.
+
+struct Look:
+	var front: Gradient
+	var back: Gradient
+
+struct Kit:
+	var main: Gradient
+	var parts: Array[Gradient]
+
+enum Paint { NONE, WITH(of: Gradient) }
+
+class Tile extends Resource:
+	@export var side := 1
+	var plain := 2
+
+class Album extends Resource:
+	@export var parts: Array[Gradient] = []
+	@export var named: Dictionary[String, Gradient] = {}
+	@export var other: Resource? = None
+
+class Meddler extends Resource:
+	static var rows: Array[Array] = []
+	static var armed := false
+	@export var n := 1:
+		set(value):
+			n = value
+			if armed:
+				armed = false
+				print("set")
+				rows[0].clear()
+				rows[1].append(3)
+				rows.clear()
+
+func gradient(name: String) -> Gradient:
+	var g := Gradient.new()
+	g.resource_name = name
+	return g
+
+
+#> 4.5.1d: two resources stay two, and each copy stands where its resource stood
+#> call apart()
+#>   false false
+#>   true false
+#>   g h g
+@reflect func apart() -> void:
+	var g := gradient("g")
+	var h := gradient("h")
+	var xs: Array[Gradient] = [g, h, g]
+	var ys := xs.duplicate_deep()
+	print(ys[0] == g, " ", ys[1] == h)
+	print(ys[0] == ys[2], " ", ys[0] == ys[1])
+	print(ys[0].resource_name, " ", ys[1].resource_name, " ", ys[2].resource_name)
+
+
+#> 4.5.1d: another call makes another copy
+#> call each_call()
+#>   false false
+@reflect func each_call() -> void:
+	var xs: Array[Gradient] = [gradient("g")]
+	var ys := xs.duplicate_deep()
+	var zs := xs.duplicate_deep()
+	print(ys[0] == zs[0], " ", ys.duplicate_deep()[0] == ys[0])
+
+
+#> 4.5.1d: once also with `DEEP_DUPLICATE_ALL`, and with `DEEP_DUPLICATE_NONE` there is no copy
+#> call by_mode(1)
+#>   false true
+#> call by_mode(2)
+#>   false true
+#> call by_mode(0)
+#>   true true
+@reflect func by_mode(mode: int) -> void:
+	var g := gradient("g")
+	var xs: Array[Gradient] = [g, g]
+	var ys := xs.duplicate_deep(mode)
+	print(ys[0] == g, " ", ys[0] == ys[1])
+
+
+#> 4.5.1d: once in a plain array, on its own, in an array and in a dictionary
+#> call at_each_depth()
+#>   false true
+@reflect func at_each_depth() -> void:
+	var g := gradient("g")
+	var xs: Array = [g, [g], {"k": g}]
+	var ys := xs.duplicate_deep()
+	print(ys[0] == g, " ", ys == [ys[0], [ys[0]], {"k": ys[0]}])
+
+
+#> 4.5.1d: once for all values of a dictionary
+#> call values()
+#>   false true
+@reflect func values() -> void:
+	var g := gradient("g")
+	var d: Dictionary[String, Gradient] = {"a": g, "b": g}
+	var e := d.duplicate_deep()
+	print(e["a"] == g, " ", e["a"] == e["b"])
+
+
+#> 4.5.1d: a key is copied too, once with its value, and is found by the copy
+#> call keys()
+#>   false true
+#>   false true 1
+@reflect func keys() -> void:
+	var g := gradient("g")
+	var d: Dictionary[Gradient, Gradient] = {g: g}
+	var e := d.duplicate_deep()
+	var key := e.keys()[0]
+	print(key == g, " ", key == e.values()[0])
+	print(e.has(g), " ", e.has(key), " ", len(e))
+
+
+#> 4.5.1d: once in the fields of structs, and in the containers that these hold
+#> call fields()
+#>   false true true false
+#>   false true true
+#>   2 3
+@reflect func fields() -> void:
+	var g := gradient("g")
+	var looks: Array[Look] = [Look(front = g, back = g), Look(front = g, back = gradient("h"))]
+	var own := looks.duplicate_deep()
+	print(own[0].front == g, " ", own[0].front == own[0].back, " ", own[0].front == own[1].front, " ", own[1].front == own[1].back)
+	var kits: Array[Kit] = [Kit(main = g, parts = [g, g])]
+	var kit := kits.duplicate_deep()[0]
+	print(kit.main == g, " ", kit.main == kit.parts[0], " ", kit.main == kit.parts[1])
+	kit.parts.append(g)
+	print(len(kits[0].parts), " ", len(kit.parts))
+
+
+#> 4.5.1d: a struct keeps its resources with `DEEP_DUPLICATE_NONE` and with `duplicate(true)`, and has arrays of its own
+#> call fields_kept()
+#>   true true 1 2
+#>   true true 1 2
+@reflect func fields_kept() -> void:
+	var g := gradient("g")
+	var kits: Array[Kit] = [Kit(main = g, parts = [g])]
+	var none := kits.duplicate_deep(Resource.DEEP_DUPLICATE_NONE)[0]
+	none.parts.append(g)
+	print(none.main == g, " ", none.parts[0] == g, " ", len(kits[0].parts), " ", len(none.parts))
+	var deep := kits.duplicate(true)[0]
+	deep.parts.append(g)
+	print(deep.main == g, " ", deep.parts[0] == g, " ", len(kits[0].parts), " ", len(deep.parts))
+
+
+#> 4.5.1d: once in an Option, and a `None` stays one
+#> call options()
+#>   false true true
+@reflect func options() -> void:
+	var g := gradient("g")
+	var xs: Array[Gradient?] = [g, None, g]
+	var ys := xs.duplicate_deep()
+	print(ys[0] == g, " ", ys[0] == ys[2], " ", ys[1] == None)
+
+
+#> 4.5.1d: once in the fields of an enum's cases and in a Result
+#> call payloads()
+#>   false true true
+#>   false true
+@reflect func payloads() -> void:
+	var g := gradient("g")
+	var paints: Array[Paint] = [Paint.WITH(of = g), Paint.WITH(of = g), Paint.NONE]
+	var own := paints.duplicate_deep()
+	print(own[0] == paints[0], " ", own[0] == own[1], " ", own[2] == Paint.NONE)
+	var results: Array[Result[Gradient, String]] = [Ok(g), Ok(g)]
+	var others := results.duplicate_deep()
+	print(others[0] == results[0], " ", others[0] == others[1])
+
+
+#> 4.5.1d: what the object is decides, not the type of the array, and an object that is no resource stays
+#> call wide_types()
+#>   false true true
+#>   false true
+#>   drop i
+@reflect func wide_types() -> void:
+	var g := gradient("g")
+	var objects: Array[Object] = [g, Item.new("i"), g]
+	var own := objects.duplicate_deep()
+	print(own[0] == g, " ", own[0] == own[2], " ", own[1] == objects[1])
+	var any: Array[Variant] = [g, g]
+	var other := any.duplicate_deep()
+	print(other[0] == g, " ", other[0] == other[1])
+
+
+#> 4.5.1d: an array that stands there twice is copied once with what is in it
+#> call shared_arrays()
+#>   false 2 1
+@reflect func shared_arrays() -> void:
+	var g := gradient("g")
+	var row: Array[Gradient] = [g]
+	var rows: Array[Array[Gradient]] = [row, row]
+	var own := rows.duplicate_deep()
+	own[0].append(g)
+	print(own[1][0] == g, " ", len(own[1]), " ", len(row))
+
+
+# Both are emptied in the end, as an array that holds itself is never released.
+#> 4.5.1d: once also in an array that holds itself
+#> call circle()
+#>   false true
+#>   3 true
+@reflect func circle() -> void:
+	var g := gradient("g")
+	var a: Array = [g, g]
+	a.append(a)
+	var b := a.duplicate_deep()
+	a.append(1)
+	print(b[0] == g, " ", b[0] == b[1])
+	print(len(b), " ", b == b[2])
+	a.clear()
+	b.clear()
+
+
+#> 4.5.1d 6.6.3.1d: a resource with a script is copied once with what it stores
+#> needs Godot
+#> call scripted()
+#>   false true 5 2
+@reflect func scripted() -> void:
+	var tile := Tile.new()
+	tile.side = 5
+	tile.plain = 6
+	var tiles: Array[Tile] = [tile, tile]
+	var own := tiles.duplicate_deep()
+	print(own[0] == tile, " ", own[0] == own[1], " ", own[0].side, " ", own[0].plain)
+
+
+# The gradient has no path, so it belongs to the texture and is copied with it by mode 1 as well
+# (Godot 6b1d992, core/io/resource.cpp:300-305).
+#> 4.5.1d: the copy of a resource refers to the one copy that also stands beside it, whichever comes first
+#> needs Godot
+#> call referred(1)
+#>   false true
+#>   false true
+#> call referred(2)
+#>   false true
+#>   false true
+#> call referred(0)
+#>   true true
+#>   true true
+@reflect func referred(mode: int) -> void:
+	var g := gradient("g")
+	var texture := GradientTexture1D.new()
+	texture.gradient = g
+	var before: Array[Resource] = [texture, g]
+	var own := before.duplicate_deep(mode)
+	print(own[1] == g, " ", (own[0] as GradientTexture1D).unwrap().gradient == own[1])
+	var behind: Array[Resource] = [g, texture]
+	var other := behind.duplicate_deep(mode)
+	print(other[0] == g, " ", (other[1] as GradientTexture1D).unwrap().gradient == other[0])
+
+
+# With a path of its own the gradient is external: what stands in the array is copied by both modes, and what a
+# copied resource refers to only by mode 2 (Godot 6b1d992, core/io/resource.cpp:300-305, 566-603).
+#> 4.5.1d: whether the resource that another refers to is copied is up to the mode
+#> needs Godot
+#> call external(1)
+#>   false true false
+#> call external(2)
+#>   false false true
+@reflect func external(mode: int) -> void:
+	var g := gradient("g")
+	g.resource_path = "res://external.tres"
+	var texture := GradientTexture1D.new()
+	texture.gradient = g
+	var xs: Array[Resource] = [texture, g]
+	var ys := xs.duplicate_deep(mode)
+	var referred_to := (ys[0] as GradientTexture1D).unwrap().gradient
+	print(ys[1] == g, " ", referred_to == g, " ", referred_to == ys[1])
+
+
+#> 4.5.1d 4.3.1.4: when the call is over, nothing but the arrays holds the resource and its copy
+#> needs Godot
+#> call let_go()
+#>   false false
+#>   true false
+#>   true
+@reflect func let_go() -> void:
+	var xs: Array[Gradient] = [gradient("g")]
+	xs.append(xs[0])
+	var ys := xs.duplicate_deep()
+	var old := weakref(xs[0])
+	var copy := weakref(ys[0])
+	print(old.get_ref() == None, " ", copy.get_ref() == None)
+	xs.clear()
+	print(old.get_ref() == None, " ", copy.get_ref() == None)
+	ys.clear()
+	print(copy.get_ref() == None)
+
+
+#> 4.5.1d: what a resource holds in containers of its own is the same copy, and so is the resource that holds itself
+#> needs Godot
+#> call albums()
+#>   false true true true
+@reflect func albums() -> void:
+	var g := gradient("g")
+	var album := Album.new()
+	album.parts = [g, g]
+	album.named = {"k": g}
+	album.other = album
+	var xs: Array[Resource] = [album, g, album]
+	var ys := xs.duplicate_deep()
+	var own := (ys[0] as Album).unwrap()
+	var copy := (ys[1] as Gradient).unwrap()
+	print(own == album, " ", own.parts == [copy, copy], " ", own.named["k"] == copy, " ", own.other == own)
+	album.other = None
+	own.other = None
+
+
+#> 4.5.1d 4.1.2.3: the copy is of what was there when the call began, whatever a setter changes meanwhile
+#> needs Godot
+#> call meddled()
+#>   set
+#>   2 1 7 0
+@reflect func meddled() -> void:
+	var m := Meddler.new()
+	m.n = 7
+	Meddler.rows = [[m, 1], [m]]
+	Meddler.armed = true
+	var ys := Meddler.rows.duplicate_deep()
+	print(len(ys[0]), " ", len(ys[1]), " ", (ys[0][0] as Meddler).unwrap().n, " ", len(Meddler.rows))
+
+
+#> 4.5.1d 4.2.1b: a packed array that stands there twice is one in the copy, too
+#> call packed()
+#>   [1, 2] [1, 2] [1]
+#>   [1, 2] [1, 2] [1]
+#>   [1, 2] [1, 2] [1]
+@reflect func packed() -> void:
+	var p: PackedInt32Array = [1]
+	var xs: Array[PackedInt32Array] = [p, p]
+	var deep := xs.duplicate(true)
+	deep[0].append(2)
+	print(deep[0], " ", deep[1], " ", p)
+	var own := xs.duplicate_deep()
+	own[0].append(2)
+	print(own[0], " ", own[1], " ", p)
+	var part := xs.slice(0, 2, 1, true)
+	part[0].append(2)
+	print(part[0], " ", part[1], " ", p)
+
+
+#> 4.5.1d 4.4.4.1b: a plain dictionary keeps keys apart that would be one with a type, and has a hash
+#> call plain()
+#>   { 1: "i", 1.0: "f", &"a": [1] } false
+#>   { 1: "i", 1.0: "f", &"a": [1, 2] }
+#>   true false
+@reflect func plain() -> void:
+	var row: Array = [1]
+	var d: Dictionary = {1: "i", 1.0: "f", &"a": row}
+	var e := d.duplicate_deep()
+	var same := d.hash() == e.hash()
+	row.append(2)
+	print(e, " ", e.is_read_only())
+	print(d)
+	print(same, " ", d.hash() == e.hash())

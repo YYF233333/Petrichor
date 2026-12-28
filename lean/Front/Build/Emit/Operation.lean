@@ -242,9 +242,6 @@ def canView (p : CoreK.Program) (a t : CoreK.TyId) : Bool :=
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/
 def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   let external := (← read).externals
-  if name == `value.deep_copy_resources then
-    if let t :: _ := ps then
-      unless isItem external t do stop "duplicating resources in a non-native container is not supported yet"
   let passed : List Ty := match name, ps, t with
     | `variant.of, ps, _ => ps
     | `variant.as, _, .option t | `variant.item, _, .option t => [t]

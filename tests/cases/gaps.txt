@@ -57,14 +57,14 @@
   113 The compiler does not support this yet (tasks: not written yet).
    70 The compiler does not support this yet (functions: not written yet).
    66 The compiler does not support this yet (a user-defined iterator).
-   63 a dictionary with keys or values of this type is not supported yet
+   65 a dictionary with keys or values of this type is not supported yet
    38 The compiler does not support this yet (classes: not written yet).
    33 passing a value of this type to the host or taking one from it is not supported yet
    25 The compiler does not support this yet (calls: not written yet).
    25 the operation array.any is not supported yet
    24 The compiler does not support this yet (a type or a function as a value).
+   21 an array of values of this type is not supported yet
    20 The compiler does not support this yet (engine: not written yet).
-   20 an array of values of this type is not supported yet
    15 The compiler does not support @export yet.
    13 the operation array.find_custom is not supported yet
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
