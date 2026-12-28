@@ -8,7 +8,7 @@ lean    runs what `lake build build-test` makes (lean/BuildTest.lean). It compil
         hands over.
 godot   builds through the editor (--build-solutions) and plays the result. Needs `scons library`.
 
---pressure takes legal programs that need the code of another script instead. One is accepted
+--pressure takes legal programs that need the code of another script instead. Give a name to run just that game. One is accepted
 only when a game prints what the spec gives. Until then the run ends with 1 and says how far each
 one came. PETRICHOR_TEST_JOBS sets the number of simultaneous Godot projects (default 4).
 """
@@ -722,8 +722,12 @@ def games(tool, programs):
         yield from pool.map(play, programs.items())
 
 
-def press(tool):
+def press(tool, only):
     accepted, programs = 0, pressure()
+    if only:
+        if only not in programs:
+            raise SystemExit(f"Unknown game: {only}")
+        programs = {only: programs[only]}
     results = (try_program(tool, *item) for item in programs.items()) if isinstance(tool, Lean) else games(tool, programs)
     for right, report in results:
         accepted += right
@@ -736,11 +740,11 @@ def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("entry", choices=("lean", "godot"))
     options.add_argument("--exe")
-    options.add_argument("--pressure", action="store_true")
+    options.add_argument("--pressure", nargs="?", const="", metavar="GAME")
     given = options.parse_args()
     tool = (Lean if given.entry == "lean" else Godot)(given.exe)
-    if given.pressure:
-        return press(tool)
+    if given.pressure is not None:
+        return press(tool, given.pressure)
     account(tool)
     if given.entry == "lean":
         names_lean(tool)

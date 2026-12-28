@@ -87,6 +87,8 @@ def printed(godot, work, text, cases):
     out = run.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
     parts = dict(re.findall(rf"^{MARK}(\w+)\n(.*?)(?=^{MARK}|\Z)", out, re.S | re.M))
     problem = "\n".join(l for l in run.stderr.decode("utf-8", "replace").splitlines() if "Parse Error" in l or "Compile Error" in l)
+    if run.returncode or "end" not in parts:
+        problem = f"Godot exited with {run.returncode}, end marker {'present' if 'end' in parts else 'missing'}\n{problem}".rstrip()
     return [parts[str(i)].splitlines() if str(i) in parts else None for i in range(n)], problem
 
 
@@ -104,8 +106,9 @@ def main(godot, work, names):
             seen = lines if error is None or lines is None else lines[:error]
             if seen != want[:error]:
                 wrong.append((step, want[:error], seen))
-        failed += bool(wrong)
-        print(f"{name}: {len(steps)} steps", f"{len(wrong)} DIFFER" if wrong else "as shown")
+        failed += bool(wrong or problem)
+        summary = f"{len(wrong)} DIFFER" if wrong else "as shown"
+        print(f"{name}: {len(steps)} steps", "incomplete" if problem else summary)
         if problem:
             print(problem)
         for step, want, seen in wrong:

@@ -204,6 +204,8 @@ def play(some, godot, folder, name):
             seen[begun] = {"ended": why}
         elif found := unclean(why, out, err, [line for case, _ in left if case.key in seen for line in KEPT.get(case.key, ((),))[0]]):
             if len(left) == 1:
+                if why != "Godot ends with 0":
+                    seen[begun] = {"ended": why}
                 seen[begun]["exit"] = found
             else:
                 amiss.append(f"{name}, process {n + 1} of {len(left)} cases: {'; '.join(found)}")
@@ -387,7 +389,12 @@ def check(given, work):
             for (step, _), entries in zip(case.steps, shown.get("steps", [])):
                 print(f"  {step}", *(f"    {kind}: {text}" + (f"  ({at[0]}:{at[1]})" if at else "") for kind, text, at in lines_of(entries)), sep="\n")
 
-    came_out = {c.key: ("whole, wrong" if c.key in wrong else "whole") if c.key in seen else waits[c.key] for c in some}
+    came_out = dict(waits)
+    for key, result in seen.items():
+        if "ended" in result:
+            came_out[key] = "whole, wrong: " + result["ended"].splitlines()[0]
+        else:
+            came_out[key] = "whole, wrong" if key in wrong else "whole"
     # As with an error without a mark, no case says whose it is.
     came_out.update(dict.fromkeys(amiss, "too much"))
     for case in [c for c in ran if c.key in wrong][:SHOWN]:

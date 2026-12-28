@@ -24,7 +24,7 @@ def write(path, states, *comments):
 
 
 def short(state):
-    return "right" if state in RIGHT else "wrong" if state in WRONG else "not run"
+    return "right" if state in RIGHT else "wrong" if state.partition(": ")[0] in WRONG else "not run"
 
 
 def show(title, lines, *, full=False):
