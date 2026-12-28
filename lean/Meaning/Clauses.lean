@@ -254,7 +254,7 @@ def outside : List (String × String × String) := [
   ("4.1.1.1b2", "methods of `T?`", "f03a191b9f0baafd"),
   ("4.1.1.2b", "`e?`", "7bdc5df25182fff7"), ("4.1.1.3", "`assert`", "dfc487d3c75270fd"),
   ("4.1.2.3a", "a collection that yields", "512f685c754784e4"),
-  ("4.2.2.1a", "`free` in a program; the outside can free", "c793700f5428fcdb"),   ("4.2.3", "function values", "3c8790a7696b5ffb"),
+  ("4.2.2.1a", "`free` in a program; the outside can free", "c793700f5428fcdb"),   ("4.2.3", "function values", "e1f117367428c835"),
   ("4.3.1.1d", "`match` and `for`", "8ca4c31d399058f5"), ("4.3.1.2c", "`for`", "fb5526cbbd7cb15c"),
   ("4.4.2g", "tasks, signals, functions", "5e7c6fc5548121b6"),
     ("4.5.1f1", "callbacks", "f815160c7fdeb0e6"), ("4.5.2", "`for`", "269ce2624665bdaf"),
@@ -281,7 +281,7 @@ def outside : List (String × String × String) := [
   ("6.3.2.1b", "access by name", "c0257b73231204f4"), ("6.3.2.1d", "access by name", "9c02a628e87ee244"),
   ("6.3.2.1e", "access by name", "9382bd5bb1f3a2e8"), ("6.3.2.1f", "access by name", "23fb5b45c5f2402d"),
   ("6.3.2.1g", "access by name", "e211bbccc4713975"), ("6.3.2.2", "what the engine is told of a method", "290d40781c3e7924"),
-  ("6.3.3", "functions as values", "abf101c77ced92d0"),
+  ("6.3.3", "functions as values", "4a7d1bd8fc131da1"),
   ("6.3.4", "signals", "78915ae07aeb7799"), ("6.4.1", "`Variant(e)` and `T.try_from`", "26a86e63185be684")]
 
 /-- What only introduces its points. Where it comes to read differently, the build fails. -/
@@ -302,8 +302,8 @@ def unread : List (String × String × String) := [
   ("2.7.2.3", "type parameters", "48456ae46207adbd"), ("2.7.2.4", "type parameters", "71622867087f4e1c"),
   ("2.7.2.5", "type parameters", "11bc143bc92c7fda"), ("2.7.2.6", "type parameters", "20b48ceefbd2182a"),
   ("2.7.2.7", "type parameters", "28935e2b943b8c04"), ("2.7.3", "type parameters", "eb7e75cac77ffbb8"),
-  ("3.4", "signals and tasks", "35b33f21cfe33f78"), ("3.7.2", "`match`", "7bf845623cb7b906"),
-  ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "520ebac6e6a6fcd8"), ("5.3", "tasks", "aac3a6a072c7895d"),
+  ("3.4", "signals and tasks", "1c6144897de406ba"), ("3.7.2", "`match`", "7bf845623cb7b906"),
+  ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "520ebac6e6a6fcd8"), ("5.3", "tasks", "bc5a5ff9098d4eb4"),
   ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "5eb7e85cd3db3291"),
   ("7", "tools and migration", "dcaf14307243705e")]
 

@@ -26,7 +26,7 @@ SPECIAL = {
     "array.rest", "dict.take", "func.new.script.C.func.f", "func.bind.script.C.func.f", "func.static.script.C.func.f",
     "func.method.engine.Class.m.script.C.func.f", "func.method.script.C.self.m", "signal.of.script.C.signal.s", "signal.engine.Class.s",
     "signal.emit", "signal.connect", "signal.disconnect", "signal.connected",
-    "signal.disconnect_async", "signal.connected_async", "signal.to_raw", "signal.from_raw",
+    "signal.to_raw", "signal.from_raw",
     "signal.same_raw", "task.of", "signal.wait", "signal.wait_raw",
     "signal.get_name", "signal.get_object", "signal.get_object_id", "signal.is_null",
     "signal.connect_async", "task.start.script.C.func.f", "task.wait", "rt.ensure_class",

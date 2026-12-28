@@ -285,14 +285,19 @@ func gives_kept(n: int) -> Kept?:
 	return None
 
 
-#> 6.3.4a 4.2.3.4: the engine's `bind` is still the function that it was given, this language's is a new one
+#> 6.3.4a 4.2.3.5: what the engine's `bind` makes is connected as the function that it was given, and so is this language's
 #> needs Godot
 #> call bound_or_not()
 #>   true
 #>   false
+#>   true true
+#>   false
 @reflect func bound_or_not() -> void:
 	bound_outside(told, with_more)
+	print(told.is_connected(with_more))
 	told.connect(with_more.bind(5))
+	print(told.is_connected(with_more), " ", told.is_connected(with_more.bind(6)))
+	told.disconnect(with_more)
 	print(told.is_connected(with_more))
 
 func bound_outside(raw: Signal, c: Callable) -> void:

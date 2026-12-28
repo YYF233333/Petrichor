@@ -541,7 +541,7 @@ def pressure():
             (("ObjectFreed", "panel.pet", 17), ("ObjectFreed", "owners.pet", 20), ("ObjectFreed", "owners.pet", 14)), engine=True),
         # The bound 10 is the damage or the scale. Each call makes the default that it leaves out (§3.3).
         "left_out": Program({"left_out.pet": (HERE / "left_out.pet").read_text(encoding="utf-8")}, ["left_out.pet"],
-            ["a 10 0.5", "b 2 10.0", "c 2 0.5", "c 10 0.5", "true false", "2", "d 3 0.5", "e 4 0.5"], engine=True),
+            ["a 10 0.5", "b 2 10.0", "c 2 0.5", "true false", "c 10 0.5", "2", "d 3 0.5", "e 4 0.5"], engine=True),
         # The scene also connects revived, which no script reads. Only @reflect
         # exposes a name and the parameters to the host (§6.3.1, §6.3.2).
         "hud": Program(folder("hud"), [], ["hud 6 shield", "self 6 shield", "true false", "value true source true",

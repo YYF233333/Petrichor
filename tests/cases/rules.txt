@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint cd7cb4083711. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 8ce8fdef637c. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -463,7 +463,7 @@
 3.3.5b 65d88ba52fed 创建点处被捕获的局部必须已建立整值，捕获其  当时的可读类型（含窄化视图与已知  Callable  签名）  ；多层嵌
 3.3.5c c907391f32a6 禁止重赋外层局部  ：闭包体内被捕获的值及其直接值字段只读，禁止对被捕获的外层变量重新赋值（外层后续对该变量的重新赋值也
 3.4.1a 01a9726b3159 signal s(x: T, ...)  的每个形参必须显式标注类型，不支持默认参数或变长参数。 s.emit(...)
-3.4.1b bc4ea04eecfa 有签名信号的  s.connect(cb[, flags: int]) 、 s.disconnect(cb)  返回
+3.4.1b 67798d2b664f 有签名信号的  s.connect(cb[, flags: int]) 、 s.disconnect(cb)  返回 | connections look past bind, as Godot's do (owner, 2026-12-29)
 3.4.1c ccbbb57b4901 有签名信号还可用  Signal  的其余成员：
 3.4.1c1 ad21a2da34d8 get_name() 、 get_object() 、 get_object_id()  和  is_null()  只
 3.4.1c2 b58a4c1136ae 其他成员（如  get_connections() 、 has_connections() ）要查引擎的连接表，先按 §
@@ -643,6 +643,7 @@
 4.2.3.2 32cd262f6693 非对象接收者方法值  （结构体、 Option 、 Result 、原生数学值、容器、 Task  等上的方法，如  o
 4.2.3.3 41843a7340f4 静态方法与构造入口值  ：静态方法按  (实际声明方法, 类型实参代入)  识别身份； C.new  按具体待构造类
 4.2.3.4 1dce0b924871 闭包与  bind  值  ：每次求值 lambda 表达式或调用  .bind(...)  均建立全新的函数身份；复制
+4.2.3.5 c09b0e3471ea 连接目标  ：信号不按  bind  区分函数，与引擎相同。 f.bind(...)  的连接目标是  f  的连接目标 | connections look past bind, as Godot's do (owner, 2026-12-29)
 4.3.1.1 58ecf6a943aa 临时值期限  ：
 4.3.1.1a 139023182154 调用接收者、显式实参、运算符操作数及待写回的父值副本至少持有到该次操作完成。
 4.3.1.1b b46131b8fc7e 普通表达式产生的临时值保留到  所在简单语句结束  ，作实参的也一样，如  print("got ", take(Ite | what is put into a new value is taken over by it; the arrays in the cases have one item that goes with them
@@ -781,10 +782,10 @@
 5.3.4.3b 4363eaeded07 先处理  wave   。从队首依次尝试收尾。能当场收齐的组合器按上述规则在本批发布，新决定的组合器追加到本批队尾。若收
 5.3.4.3c 9ce2cd713377 再处理  wake   。本批  wave  排空后，按入队顺序逐票核验所属线程和继续资格。先恢复者可重入并取消后面的等
 5.3.5 5b0cda51d4be 语言内信号连接、引用计数与一次性投递 未标  @reflect  的脚本  signal  由语言内部信号表按  (绑定
-5.3.5.1 82c463667823 单目标唯一槽与引用计数  ：每次  connect （含带计数标志的重复连接）均须先核验信号源、线程及本次标志下的投递签
+5.3.5.1 50653c480202 单目标唯一槽与引用计数  ：每次  connect （含带计数标志的重复连接）均须先核验信号源、线程及本次标志下的投递签 | connections look past bind, as Godot's do (owner, 2026-12-29)
 5.3.5.1a 512d59c10aa8 首次  connect  不带  CONNECT_REFERENCE_COUNTED  时计数记为  0 ，带该标志时记
 5.3.5.1b d61be7231002 对已连接目标再次  connect ：看  本次请求  是否携带  CONNECT_REFERENCE_COUNTED
-5.3.5.1c e1a56351d4c2 is_connected(f)  与  disconnect(f)  同样接受静态已知绑定对象实例的  async fu
+5.3.5.1c d054273fddce is_connected(f)  与  disconnect(f)  同样接受静态已知绑定对象实例的  async fu | connections look past bind, as Godot's do (owner, 2026-12-29)
 5.3.5.2 459155ccbe9e emit  快照与投递前  CONNECT_ONE_SHOT  扣减  ：
 5.3.5.2a a1f3c27c952d s.emit(args...)  先求完并核验实参，拍下当前连接列表快照。
 5.3.5.2b 453bbc572247 在进入任何订阅者回调之前  ，先在  无交权段  对快照中首笔带  CONNECT_ONE_SHOT  标志的所有普通连
@@ -864,10 +865,10 @@
 6.3.2.2c2 9b9e09f8a1fc 脚本实例查询交  GDExtensionMethodInfo  记录及数量， MethodInfo  按  连续  Va
 6.3.2.2c3 9b8ab1ed8ba5 扩展类方法注册使用  GDExtensionClassMethodInfo ，按    Variant   指针数组
 6.3.2.3 449e2c509b4d 动态属性列表、属性还原与通知方向  ： _get_property_list() -> Array[Dictionary
-6.3.3a 1a2d90463c58 本语言有签名同步函数交出为宿主自定义  Callable  时，保留原函数身份（§4.2.3）与哈希/相等关系，使重复交
+6.3.3a 80107b572616 本语言有签名同步函数交出为宿主自定义  Callable  时，按连接目标（§4.2.3 第 5 点）比较与哈希，使重复 | connections look past bind, as Godot's do (owner, 2026-12-29)
 6.3.3b 65b8ad1733c9 从原生位置接收有签名同步函数时，须凭本语言封装记录的实际授权域，或外部入口  独立、完整的签名与调用契约  ，核验所授签
 6.3.3c fe85d9c5a11f 普通裸  Callable  须能交回所授签名的结果。投递协议明确只收同步无值答复时，允许丢弃同步返回值，该值无需原生表
-6.3.3d ff473ae3767b 显式  sig.connect(obj.async_void_method)  交出保持同一 §4.2.3 函数身份（供
+6.3.3d 7cf9c615ac67 显式  sig.connect(obj.async_void_method)  交出按连接目标（§4.2.3 第 5 点 | connections look past bind, as Godot's do (owner, 2026-12-29)
 6.3.4a 465f89356244 原生  Signal  往返  ：信号出境为原生  Signal  后仅保留  (对象标识, 信号名) ，不再携带脚本绑
 6.3.4b 17ad3daa1354 连接状态与延迟投递  ：有签名  connect  /  disconnect  /  emit  返回  void （
 6.3.4c 5ac2a4eb91dc 宿主等待票据隔离与计时器防伪  ：在宿主信号上执行  Task.of  /  await  时，  每张等待票必须拥有独

@@ -205,3 +205,65 @@ class Bell extends Node:
 func connect_item(bell: Bell) -> void:
 	var held := Item.new("held")
 	bell.rang.connect(func(): print(Some(held.name)))
+
+
+#> 4.2.3.5 5.3.5.1: a connection forgets what `bind` has added, so the function alone finds it and ends it
+#> call bound()
+#>   false
+#>   true true
+#>   with 1 5
+#>   false
+@reflect func bound() -> void:
+	print(hit.is_connected(with_more))
+	hit.connect(with_more.bind(5))
+	print(hit.is_connected(with_more), " ", hit.is_connected(with_more.bind(6)))
+	hit.emit(1)
+	hit.disconnect(with_more)
+	print(hit.is_connected(with_more))
+
+func with_more(power: int, more: int) -> void:
+	print("with ", power, " ", more)
+
+
+#> 4.2.3.5 5.3.5.1b: so it is connected once, whatever is bound
+#> call bound_twice()
+#>   ! ConnectFailed at `hit.connect(with_more.bind(2))`
+@reflect func bound_twice() -> void:
+	hit.connect(with_more.bind(1).bind())
+	hit.connect(with_more.bind(2))
+
+
+#> 4.2.3.5: as with the check that keeps a loop from connecting again
+#> call only_once()
+#>   with 7 0
+@reflect func only_once() -> void:
+	for i in 3:
+		if not hit.is_connected(with_more):
+			hit.connect(with_more.bind(i))
+	hit.emit(7)
+
+
+#> 4.2.3.4 4.2.3.5: a lambda around the function is another one, and so is each `bind` for `==`
+#> call around_it()
+#>   false
+#>   false
+@reflect func around_it() -> void:
+	var around := func(power: int): with_more(power, 1)
+	hit.connect(around)
+	print(hit.is_connected(with_more))
+	hit.disconnect(around)
+	print(with_more.bind(1) == with_more.bind(1))
+
+
+#> 5.3.5.1c 4.2.3.5: an async method too
+#> call bound_async()
+#>   true
+#>   false
+@reflect func bound_async() -> void:
+	hit.connect(slowly_with.bind(3))
+	print(hit.is_connected(slowly_with))
+	hit.disconnect(slowly_with)
+	print(hit.is_connected(slowly_with))
+
+async func slowly_with(power: int, more: int) -> void:
+	print(power, more)

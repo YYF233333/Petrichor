@@ -105,14 +105,15 @@ class Delivery final : public CallableCustom {
 	const TypeRecord *payload = nullptr;
 	std::vector<Slot> values;
 
-	static Slot value(const CallableCustom *p_callable) { return static_cast<const Delivery *>(p_callable)->function; }
+	// The engine finds a connection by comparing the callables, and knows nothing of our `bind`.
+	static Slot target(const CallableCustom *p_callable) { return exec::connection_target(static_cast<const Delivery *>(p_callable)->function); }
 	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) {
-		return exec::same_function(value(p_a), value(p_b));
+		return exec::same_function(target(p_a), target(p_b));
 	}
 	static bool less(const CallableCustom *p_a, const CallableCustom *p_b) {
-		const exec::Function &a = exec::function_of(value(p_a)), &b = exec::function_of(value(p_b));
+		const exec::Function &a = exec::function_of(target(p_a)), &b = exec::function_of(target(p_b));
 		if (a.site->kind == exec::FunctionSite::CLOSURE && b.site->kind == exec::FunctionSite::CLOSURE) {
-			return value(p_a) < value(p_b);
+			return target(p_a) < target(p_b);
 		}
 		const auto x = exec::entered(a), y = exec::entered(b);
 		return std::tie(a.site->kind, x, a.bound) < std::tie(b.site->kind, y, b.bound);
@@ -145,7 +146,7 @@ public:
 	}
 
 	uint32_t hash() const override {
-		const uint64_t h = exec::hash_function(function);
+		const uint64_t h = exec::hash_function(exec::connection_target(function));
 		return uint32_t(h ^ (h >> 32));
 	}
 	String get_as_text() const override { return returns ? "<Petrichor function>" : "<Petrichor signal target>"; }
@@ -260,8 +261,9 @@ uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owne
 	std::shared_ptr<ScriptConnection> held;
 	std::unique_lock<std::mutex> lock(p_source.signal_mutex);
 	auto &list = p_source.connections;
+	const Slot target = exec::connection_target(*p_target.lend().at);
 	auto found = std::find_if(list.begin(), list.end(), [&](const auto &c) {
-		return !c->ticket && c->name == p_name && exec::same_function(c->function, *p_target.lend().at);
+		return !c->ticket && c->name == p_name && exec::same_function(exec::connection_target(c->function), target);
 	});
 	if constexpr (Op == Operation::CONNECT) {
 		if (found == list.end()) {
@@ -428,7 +430,7 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 	const std::string name = p_image.str(r.name), line = p_image.request_text(p_request);
 	const std::string prefix = "signal.engine.";
 	const bool returns = name == "func.to_callable";
-	const bool async = name == "signal.connect_async" || name == "signal.disconnect_async" || name == "signal.connected_async";
+	const bool async = name == "signal.connect_async";
 	if ((returns || name == "func.to_delivery") && p_types.size() == 1 && p_types[0]->kind == exec::ValueKind::FUNC) {
 		const TypeRecord &signature = *p_types[0];
 		const std::string &f = signature.text;
@@ -510,22 +512,23 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 	} else if (p_types.size() == (async ? 1 : 2) && r.params.size() >= 2) {
 		const std::string &p = p_types[0]->text;
 		const std::string result = async ? "Task[()]" : p_types[1]->text;
-		const std::string method = async ? name.substr(0, name.size() - 6) : name;
 		std::string args;
 		for (const auto *t : signal_parameters(*p_types[0])) {
 			args += (args.empty() ? "" : ", ") + t->text;
 		}
 		const std::string start = "request " + name + "[" + p + (async ? "" : ", " + result) + "](Signal[" + p + "], func(" + args + ") -> " + result;
 		auto *signature = const_cast<TypeRecord *>(&p_image.record(r.params[1]));
-		if (method == "signal.connect" && line == start + ", int) take [1] borrow [0] yields { done() failed(Fault) fault }") {
+		if ((async || name == "signal.connect") && line == start + ", int) take [1] borrow [0] yields { done() failed(Fault) fault }") {
 			r_fn = { async ? connection<Operation::CONNECT, true> : connection<Operation::CONNECT>, signature };
 			return true;
 		}
-		if (method == "signal.disconnect" && line == start + ") borrow [0, 1] yields { done() failed(Fault) fault }") {
+		const std::string any = "request " + name + "[" + p + ", " + result + "](Signal[" + p + "], " + result + ") borrow [0, 1] ";
+		const bool function = signature->kind == exec::ValueKind::FUNC;
+		if (name == "signal.disconnect" && function && line == any + "yields { done() failed(Fault) fault }") {
 			r_fn = { connection<Operation::DISCONNECT>, signature };
 			return true;
 		}
-		if (method == "signal.connected" && line == start + ") borrow [0, 1] { done(bool) }") {
+		if (name == "signal.connected" && function && line == any + "{ done(bool) }") {
 			r_fn = { connection<Operation::CONNECTED>, signature };
 			return true;
 		}

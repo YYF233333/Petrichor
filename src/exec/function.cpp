@@ -93,12 +93,16 @@ uint64_t hash_function(Slot p_value) {
 	return hash;
 }
 
-const BindingRef *receiver_of(Slot p_function) {
-	const Function *f = &function_of(p_function);
-	while (f->site->binds) {
-		f = &function_of(f->bound.front());
+Slot connection_target(Slot p_function) {
+	while (function_of(p_function).site->binds) {
+		p_function = function_of(p_function).bound.front();
 	}
-	return f->site->kind == FunctionSite::METHOD ? reinterpret_cast<const BindingRef *>(f->bound.data()) : nullptr;
+	return p_function;
+}
+
+const BindingRef *receiver_of(Slot p_function) {
+	const Function &f = function_of(connection_target(p_function));
+	return f.site->kind == FunctionSite::METHOD ? reinterpret_cast<const BindingRef *>(f.bound.data()) : nullptr;
 }
 
 bool takes_arguments(const Image &p_image, const std::vector<k::TyId> &p_inputs, size_t p_from) {

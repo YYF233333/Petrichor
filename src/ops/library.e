@@ -155,10 +155,8 @@ request signal.of.script.C.signal.s(script.C) borrow [0] { done(Signal[P]) }
 request signal.engine.Class.s(Object) borrow [0] { done(Signal[P]) }
 request signal.connect[P, R](Signal[P], func(P) -> R, int) take [1] borrow [0] yields { done() failed(Fault) fault }
 request signal.connect_async[P](Signal[P], func(P) -> Task[()], int) take [1] borrow [0] yields { done() failed(Fault) fault }
-request signal.disconnect_async[P](Signal[P], func(P) -> Task[()]) borrow [0, 1] yields { done() failed(Fault) fault }
-request signal.connected_async[P](Signal[P], func(P) -> Task[()]) borrow [0, 1] { done(bool) }
-request signal.disconnect[P, R](Signal[P], func(P) -> R) borrow [0, 1] yields { done() failed(Fault) fault }
-request signal.connected[P, R](Signal[P], func(P) -> R) borrow [0, 1] { done(bool) }
+request signal.disconnect[P, F](Signal[P], F) borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.connected[P, F](Signal[P], F) borrow [0, 1] { done(bool) }
 request signal.emit[P](Signal[P], P) borrow [0, 1] yields { done() failed(Fault) fault }
 request signal.wait[P](Signal[P]) borrow [0] yields { waiting(Ticket[Answer[P]]) failed(Fault) fault }
 request signal.wait_raw(Signal) borrow [0] yields { waiting(Ticket[Answer[Variant]]) failed(Fault) fault }

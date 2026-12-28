@@ -461,8 +461,8 @@ def ofKind (c : Cx) (es : List Builtin.Entry) (ss : List Shape) : Judge St (List
   match f with
   | .func true .. =>
     if !(← look (.trace m)).bound then .refuse (.mismatch f.ty ((plain.flatMap (·.params [.void])).headD .void)) (c.at_ m)
-    return es.filter (·.bound)
-  | .func false _ _ _ r => return plain.map (·.at_ [r.ty])
+    return (es.filter (·.bound)).map (·.at_ [f.ty])
+  | .func .. => return plain.map (·.at_ [f.ty])
   | _ => return plain.map (·.at_ [.void])
 
 /-- A signature that is only for arguments of just its types goes first, and is none for others.

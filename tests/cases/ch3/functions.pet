@@ -85,6 +85,19 @@ func with_two(n: Node2D, m: float) -> void:
 	pass
 
 
+#> 3.4.1b: what looks for a function takes one with more parameters, which `bind` gave, and no other
+func looks_for() -> void:
+	print(hit.is_connected(with_two))
+	hit.disconnect(with_two)
+	print(hit.is_connected(func(n): print(n.position)))
+	print(hit.is_connected(of_sprite))  #! mismatch at `of_sprite`
+	print(hit.is_connected(connects))  #! mismatch at `connects`
+	hit.disconnect(of_sprite)  #! mismatch at `of_sprite`
+
+func of_sprite(n: Sprite2D) -> void:
+	pass
+
+
 #> 3.4.1d: an async method of an object can be connected, no other async function can
 var stored: async func(Node2D) -> void = later
 

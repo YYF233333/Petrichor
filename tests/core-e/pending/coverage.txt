@@ -187,6 +187,7 @@
 4.2.3.2 | a value's method as a function | a new identity each time | func.new.script.C.func.f | form | -
 4.2.3.3 | identity of static methods and C.new | func.static gives one identity for one entry | func.static.script.C.func.f | form | bind.e
 4.2.3.4 | identity of closures and bind | a new identity each time | func.new.script.C.func.f | form | closure.e
+4.2.3.5 | what a connection is found by, whatever bind has added | signal.connect, signal.connected and signal.disconnect compare the function that no bind has made | signal.connect, signal.connected, signal.disconnect | form | -
 4.3.1.1 | temporaries | scope | - | runs | scopes.e
 4.3.1.1 | a temporary as an argument | let in the scope of the statement; the call takes a copy where its release can be seen | value.copy | row | temp-arg.e
 4.3.1.2 | locals and parameters in reverse order | scope, replace, join at x | - | runs | reassign.e

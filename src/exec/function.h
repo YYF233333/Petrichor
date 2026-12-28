@@ -59,6 +59,8 @@ void drop_function(const TypeRecord &, Slot *p_value);
 std::pair<const void *, uint32_t> entered(const Function &p_function);
 bool same_function(Slot p_a, Slot p_b);
 uint64_t hash_function(Slot p_value);
+// What a signal knows a function by: the one that no `bind` has made (spec §4.2.3 第 5 点).
+Slot connection_target(Slot p_function);
 
 // The receiver of a method, whose binding must hold when the function is
 // called; null of any other function.

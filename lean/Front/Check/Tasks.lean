@@ -31,19 +31,13 @@ variable (r : Ty)
 def connectRow : Row [.signal () ps, handler ps r, int] .void :=
   ⟨`signal.connect⟩
 
-def disconnectRow : Row [.signal () ps, handler ps r] .void :=
+def disconnectRow (f : Ty) : Row [.signal () ps, f] .void :=
   ⟨`signal.disconnect⟩
 
-def connectedRow : Row [.signal () ps, handler ps r] bool := ⟨`signal.connected⟩
+def connectedRow (f : Ty) : Row [.signal () ps, f] bool := ⟨`signal.connected⟩
 
 def connectAsyncRow : Row [.signal () ps, handler ps .void true, int] .void :=
   ⟨`signal.connect_async⟩
-
-def disconnectAsyncRow : Row [.signal () ps, handler ps .void true] .void :=
-  ⟨`signal.disconnect_async⟩
-
-def connectedAsyncRow : Row [.signal () ps, handler ps .void true] bool :=
-  ⟨`signal.connected_async⟩
 
 /-- Several values go into one of a type that no program can name. -/
 def together : Row ps (payload ps) := ⟨`make⟩
@@ -57,6 +51,12 @@ def emitted : (ps : List Ty) → Form (.signal () ps :: ps) .void
   | ps => of2 ⟨`signal.emit⟩ (.arg 0)
       (.row (together ps) (Host.operands [.signal () ps] ps))
 
+/-- What a function of the type `f` is looked for as among the connections. They forget what `bind` has added (§4.2.3 point 5), so
+it can have more parameters behind those of the signal. -/
+def sought (ps : List Ty) : Ty → Ty
+  | .func async req _ _ r => .mkFunc async (ps ++ req.drop ps.length) [] none r
+  | f => handler ps f
+
 /-- `s.connect(f, flags = 0)` and its kin on a signal with the parameters `ps`, each for a function
 and for an async one.
 
@@ -66,31 +66,30 @@ take one more argument of the sender's type. Where they are no constant, only wh
 delivers is checked (§3.4.1). -/
 def ofSignal (ps : List Ty) (n : NameId) : List Entry :=
   let S : Ty := .signal () ps
-  -- The one type variable is what the function gives.
-  let alone (result : Ty) (row : (r : Ty) → Row [S, handler ps r] result) (async : Row [S, handler ps .void true] result) :
-      List Entry :=
-    [{ vars := 1, receiver := fun _ => [S], params := fun | [r] => [handler ps r] | _ => [.void], least := 1, result := fun _ => result
-       form := fun
-        | [r], 1 => some (of2 (row r) (.arg 0) (.arg 1))
-        | _, _ => none },
-     { onSelf S [handler ps .void true] result (of2 async (.arg 0) (.arg 1)) with bound := true }]
+  -- The one type variable is that of the function.
+  let gives : Ty → Ty | .func _ _ _ _ r => r | t => t
+  let alone (result : Ty) (row : (f : Ty) → Row [S, f] result) : List Entry :=
+    let one : Entry :=
+      { vars := 1, receiver := fun _ => [S], params := fun | [f] => [sought ps f] | _ => [.void], least := 1, result := fun _ => result
+        form := fun
+          | [f], 1 => some (of2 (row (sought ps f)) (.arg 0) (.arg 1))
+          | _, _ => none }
+    [one, { one with bound := true }]
   match n with
   | Front.Word.connect =>
-    [{ vars := 1, receiver := fun _ => [S], params := fun | [r] => [handler ps r, int] | _ => [.void, int], least := 1
+    [{ vars := 1, receiver := fun _ => [S], params := fun | [f] => [handler ps (gives f), int] | _ => [.void, int], least := 1
        result := fun _ => .void
        form := fun
-        | [r], 1 => some (of3 (connectRow ps r) (.arg 0) (.arg 1) (.int 0))
-        | [r], 2 => some (of3 (connectRow ps r) (.arg 0) (.arg 1) (.arg 2))
+        | [f], 1 => some (of3 (connectRow ps (gives f)) (.arg 0) (.arg 1) (.int 0))
+        | [f], 2 => some (of3 (connectRow ps (gives f)) (.arg 0) (.arg 1) (.arg 2))
         | _, _ => none },
      { receiver := fun _ => [S], params := fun _ => [handler ps .void true, int], least := 1, result := fun _ => .void, bound := true
        form := fun
         | _, 1 => some (of3 (connectAsyncRow ps) (.arg 0) (.arg 1) (.int 0))
         | _, 2 => some (of3 (connectAsyncRow ps) (.arg 0) (.arg 1) (.arg 2))
         | _, _ => none }]
-  | Front.Word.disconnect => alone .void (disconnectRow ps) (disconnectAsyncRow ps)
-  -- Only `connect` asks what a function takes. One that takes something else is connected to none (§3.4.1).
-  | Front.Word.is_connected => alone bool (connectedRow ps) (connectedAsyncRow ps) ++
-    [onSelf S [.builtin .bareCallable] bool (of2 (⟨`Signal.is_connected⟩ : Row [.builtin .bareSignal, .builtin .bareCallable] bool) (of1 (toRaw ps) (.arg 0)) (.arg 1))]
+  | Front.Word.disconnect => alone .void (disconnectRow ps)
+  | Front.Word.is_connected => alone bool (connectedRow ps)
   | Front.Word.emit => [onSelf S ps .void (emitted ps)]
   | _ => []
 

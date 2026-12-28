@@ -71,8 +71,6 @@ signal.wait_raw src/adapter
 signal.engine.Class.s src/adapter
 signal.of.script.C.signal.s src/adapter
 signal.emit src/adapter
-signal.connected_async src/adapter
-signal.disconnect_async src/adapter
 signal.connect_async src/adapter
 signal.connect src/adapter
 signal.disconnect src/adapter
