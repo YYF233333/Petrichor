@@ -222,7 +222,8 @@ public:
 	// read of an Empty slot fails one.
 	bool call_pres_hold(Thread &p_thread) const;
 
-	Image() = default;
+	Image();
+	~Image();
 	Image(const Image &) = delete;
 	Image &operator=(const Image &) = delete;
 

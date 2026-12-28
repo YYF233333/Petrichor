@@ -149,7 +149,7 @@ std::vector<const TypeRecord *> records(const Image &p_image, const std::vector<
 	return all;
 }
 
-const Bound *bind(const Image &p_image, const std::string &p_name, const std::string &p_text, const Types &p_types, const std::vector<exec::k::TyId> &p_params, const std::vector<exec::k::TyId> &p_results, const Entry *&r_entry, std::string &r_error) {
+const Bound *bind_row(const Image &p_image, const std::string &p_name, const std::string &p_text, const Types &p_types, const std::vector<exec::k::TyId> &p_params, const std::vector<exec::k::TyId> &p_results, const Entry *&r_entry, std::string &r_error) {
 	r_entry = find(p_name);
 	if (!r_entry || std::strcmp(r_entry->state, "elsewhere") == 0) {
 		r_error = "the run time has no " + p_name;
@@ -205,7 +205,7 @@ bool has_row(const std::string &p_name) {
 bool bind_storage(const Image &p_image, uint32_t p_storage, const Types &p_types, exec::StorageFns &r_fns, std::string &r_error) {
 	const exec::k::Storage &s = p_image.program().storages[p_storage];
 	const Entry *entry;
-	const Bound *context = bind(p_image, p_image.str(s.name), p_image.storage_text(p_storage), p_types, s.locators, { s.content }, entry, r_error);
+	const Bound *context = bind_row(p_image, p_image.str(s.name), p_image.storage_text(p_storage), p_types, s.locators, { s.content }, entry, r_error);
 	if (!context) {
 		return false;
 	}
@@ -228,7 +228,7 @@ bool bind_request(const Image &p_image, uint32_t p_request, const Types &p_types
 		return function;
 	}
 	const Entry *entry;
-	const Bound *context = bind(p_image, p_image.str(r.name), p_image.request_text(p_request), p_types, r.params, results, entry, r_error);
+	const Bound *context = bind_row(p_image, p_image.str(r.name), p_image.request_text(p_request), p_types, r.params, results, entry, r_error);
 	if (!context) {
 		return false;
 	}
@@ -244,7 +244,7 @@ bool bind_prim(const Image &p_image, uint32_t p_prim, const Types &p_types, exec
 		return function;
 	}
 	const Entry *entry;
-	const Bound *context = bind(p_image, p_image.str(q.name), exec::print_prim(p_image.artifact(), p_prim), p_types, q.params, { q.result }, entry, r_error);
+	const Bound *context = bind_row(p_image, p_image.str(q.name), exec::print_prim(p_image.artifact(), p_prim), p_types, q.params, { q.result }, entry, r_error);
 	if (!context) {
 		return false;
 	}

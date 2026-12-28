@@ -874,6 +874,9 @@ std::shared_ptr<const Class> class_of(TypeRecords &p_records, const TypeRecord &
 	return p_type.declared.lock();
 }
 
+Image::Image() = default;
+Image::~Image() = default;
+
 std::shared_ptr<const Image> Image::hold() const {
 	return { held_by.lock(), this };
 }
