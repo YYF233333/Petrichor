@@ -84,7 +84,8 @@ mutual
 def stm : Stm → Requests
   | .run e | .bind _ e | .set _ e | .return_ (some e) => exp e
   | .store _ to e => exp e ++ cell to
-  | .block ss | .scope ss => stms ss
+  | .block ss => stms ss
+  | .scope head body => head.flatMap (exp ·.2) ++ stms body
   | .while_ c _ body => exp c ++ stms body
   | .if_ c _ a b => exp c ++ stms a ++ stms b
   | .match_ _ e bs => exp e ++ arms bs

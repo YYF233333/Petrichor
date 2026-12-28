@@ -190,7 +190,7 @@ def stm : Stm → Stm
   | .set x e => .set x (exp cs σ e)
   | .store at_ to e => .store at_ (cell cs σ to) (exp cs σ e)
   | .block ss => .block (stms ss)
-  | .scope ss => .scope (stms ss)
+  | .scope head body => .scope (head.map fun (x, e) => (x, exp cs σ e)) (stms body)
   | .if_ c known yes no => .if_ (exp cs σ c) known (stms yes) (stms no)
   | .match_ x e as => .match_ x (exp cs σ e) (arms as)
   | .while_ c known ss => .while_ (exp cs σ c) known (stms ss)

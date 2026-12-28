@@ -230,7 +230,10 @@ mutual
 def stm : Stm → M After
   | .run e | .bind _ e | .set _ e => do exp e; return { next := some (← state) }
   | .store _ x e => do exp e; cell x; stores x; return { next := some (← state) }
-  | .block ss | .scope ss => stms ss
+  | .block ss => stms ss
+  | .scope head body => do
+    for (_, e) in head do exp e
+    stms body
   | .if_ c known yes no => do
     exp c
     let s ← state

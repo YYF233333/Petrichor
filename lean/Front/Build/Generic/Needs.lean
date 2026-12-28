@@ -184,7 +184,8 @@ mutual
 private def needsOfStm : Stm → List Need
   | .run e | .bind _ e | .set _ e | .return_ (some e) => needsOf cs e
   | .store _ to e => needsOf cs e ++ needsOfCell cs to
-  | .block ss | .scope ss => needsOfStms ss
+  | .block ss => needsOfStms ss
+  | .scope head body => head.flatMap (needsOf cs ·.2) ++ needsOfStms body
   | .while_ c _ ss => needsOf cs c ++ needsOfStms ss
   | .if_ c _ yes no => needsOf cs c ++ needsOfStms yes ++ needsOfStms no
   | .match_ _ e as => needsOf cs e ++ needsOfArms as

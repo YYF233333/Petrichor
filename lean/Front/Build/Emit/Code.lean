@@ -269,10 +269,13 @@ def Part.ending (p : Part) (last : Locals → M CoreE.Expr) : M CoreE.Expr := do
 /-- A local that statements assign. It is there before them. -/
 abbrev Changed := VarId × Var
 
-def changedBy (types : List Var) (env : Locals) (ss : List Stm) : M (List Changed) :=
-  ((setsIn ss).eraseDups.filter fun x => env.vars.any (·.1 == x)).mapM fun x => do
+def assignedIn (types : List Var) (xs : List VarId) : M (List Changed) :=
+  xs.mapM fun x => do
     let some v := types[x]? | stop "a local is assigned that is not declared"
     return (x, v)
+
+def changedBy (types : List Var) (env : Locals) (ss : List Stm) : M (List Changed) :=
+  assignedIn types ((setsIn ss).eraseDups.filter fun x => env.vars.any (·.1 == x))
 
 /-- These locals by other names. -/
 def renamed (env : Locals) (changed : List Changed) : M (Locals × List EVar) := do
@@ -338,6 +341,15 @@ def bindLocal (types : List Var) (x : VarId) (code : CoreE.Expr) (env : Locals) 
   if let .atom a := code then return .goes id (env.set x a)
   let y ← freshLocal types x
   return .goes (.let_ [y] (looked code)) (env.set x (.var y))
+
+/-- `x` stands for the value of `e` from here on. What was made on the way to it is still there. -/
+def bindPart (types : List Var) (x : VarId) (e : Exp) (env : Locals) : M Part := do
+  let v ← exp env e
+  return (← bindLocal types x (← owned e.type { v with steps := {} }) env).behind v.steps
+
+def bindAll (types : List Var) : List (VarId × Exp) → Locals → M Part
+  | [], env => return .goes id env
+  | (x, e) :: more, env => do (← bindPart types x e env).before fun env => bindAll types more env
 
 /-- `x` gets the value of `code`, a `t` for good. One with a holding takes the place of the old one among the holdings, and the
 old one goes then. With `enclosed` as `around`, what else `code` has made goes behind that. -/
@@ -415,7 +427,9 @@ def stm (types : List Var) : Stm → Locals → M Part
     let v ← exp env e
     let steps ← standing at_ (write env to e.type v)
     return .goes (.seq (enclosed (steps (.values [])))) env
-  | .scope body, env => do (← stms types body env).block env (← changedBy types env body)
+  | .scope head body, env => do
+    let first ← (← bindAll types head env).block env (← assignedIn types (head.map (·.1)))
+    (← first.before (stms types body)).block env (← changedBy types env body)
   | .block body, env => do (← parts types body env).block env (← changedBy types env body)
   | .if_ c known yes no, env => do
     let cond ← kept env c
@@ -504,10 +518,7 @@ def parts (types : List Var) : List Stm → Locals → M Part
   | .run e :: ss, env => do
     let steps ← (← exp env e).aside e.type
     ((Part.goes id env).behind steps).before fun env => parts types ss env
-  | .bind x e :: ss, env => do
-    let v ← exp env e
-    let now ← bindLocal types x (← owned e.type { v with steps := {} }) env
-    (now.behind v.steps).before fun env => parts types ss env
+  | .bind x e :: ss, env => do (← bindPart types x e env).before fun env => parts types ss env
   | .set x e :: ss, env => do
     let v ← exp env e
     let now ← setLocal types x e.type (← owned e.type { v with steps := {} }) env

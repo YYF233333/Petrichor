@@ -21,7 +21,7 @@ open _root_.Check.Builtin (of1 of2 of3 int)
 /-- The step only computes the next private index. The next length check and
 read occur at the head, after this round's bindings have been released. -/
 structure Cursor where
-  setup : List Stm
+  setup : List (VarId × Exp)
   index : VarId
   more : Exp
   item : Exp
@@ -44,7 +44,7 @@ def indexed {t s : Ty} (p : Out.Place) (source : Exp) (size : Form [t] int) (rea
   let index ← fresh int
   let xs := Exp.var owner t
   let i := Exp.var index int
-  return { setup := [.bind owner source, .bind index (num 0)], index, more := less p i (op p size [xs])
+  return { setup := [(owner, source), (index, num 0)], index, more := less p i (op p size [xs])
            item := op p read [xs, i], next := plusOne p i }
 
 open _root_.Check.Builtin.Container (checkedStep nextIn)
@@ -52,14 +52,14 @@ open _root_.Check.Builtin.Container (checkedStep nextIn)
 def range (p : Out.Place) (start stop : Exp) (stride : Option Exp) : Making Cursor := do
   let index ← fresh int
   let last ← fresh int
-  let setup : List Stm := [.bind index start, .bind last stop]
+  let setup := [(index, start), (last, stop)]
   let i := Exp.var index int
   let end_ := Exp.var last int
   let some stride := stride | return { setup, index, item := i, more := less p i end_, next := plusOne p i }
   let step ← fresh int
   let args := [i, end_, Exp.var step int]
   let cond : Form [int, int, int] Builtin.bool := of3 Library.rangeHas (.arg 0) (.arg 1) (.arg 2)
-  return { setup := setup ++ [.bind step (op p checkedStep [stride])], index
+  return { setup := setup ++ [(step, op p checkedStep [stride])], index
            more := op p cond args, item := i, next := op p nextIn args }
 
 def applyStep (c : At) (n : UInt32) (t : Ty) (step : ItemStep) (value : Exp) : Judge St Exp := do
@@ -75,24 +75,24 @@ def applyStep (c : At) (n : UInt32) (t : Ty) (step : ItemStep) (value : Exp) : J
 /-- Bind all items in source order. A test that depends on a live object
 remains in the expression for the selected round (§3.2.4). -/
 def inputs (c : At) (n : UInt32) (t : Ty) : {ss : List Check.Shape} → IterItems ss → PartsAll ss →
-    Making (List (Stm × Exp))
+    Making (List ((VarId × Exp) × Exp))
   | _, .nil, .nil => pure []
   | _, .cons b step bs, .cons p ps => do
     let item := built c.at_ b p
     let x ← fresh item.type
     let take ← applyStep c n t step (.var x item.type)
-    return (.bind x item, take) :: (← inputs c n t bs ps)
+    return ((x, item), take) :: (← inputs c n t bs ps)
 
 /-- Each source element is evaluated once and retained until the loop ends.
 The list has no array identity or storage type (§3.2.4). -/
-def literal (p : Out.Place) (t : Ty) (xs : List (Stm × Exp)) : Making Cursor := do
+def literal (p : Out.Place) (t : Ty) (xs : List ((VarId × Exp) × Exp)) : Making Cursor := do
   let index ← fresh int
   let i := Exp.var index int
   let rec select (j : Nat) : List Exp → Exp
     | [] => num 0
     | [x] => x
     | x :: xs => .pick (less p i (num (.ofNat (j + 1)))) x (select (j + 1) xs) t
-  return { setup := xs.map (·.1) ++ [.bind index (num 0)], index, item := select 0 (xs.map (·.2))
+  return { setup := xs.map (·.1) ++ [(index, num 0)], index, item := select 0 (xs.map (·.2))
            more := less p i (num (.ofNat xs.length)), next := plusOne p i }
 
 def cursor (c : At) (n : UInt32) (e : Expr) (t : Ty) (plan : IterSource) : Making Cursor := do
@@ -111,7 +111,7 @@ def cursor (c : At) (n : UInt32) (e : Expr) (t : Ty) (plan : IterSource) : Makin
   | .keys (box := box) (k := k) keys =>
     let d ← fresh box
     let rest ← indexed p (op p keys [.var d box]) (of1 (Library.array_size k) (.arg 0)) (Builtin.readArray k)
-    return { rest with setup := .bind d (← value e) :: rest.setup }
+    return { rest with setup := (d, ← value e) :: rest.setup }
   | .literal (ss := ss) bs =>
     let ⟨_, parts⟩ ← expr c e
     let some (.array ps) := parts.on (.array e.id ss) | lost c n
@@ -122,14 +122,14 @@ def loop (c : At) (n : UInt32) (x : LocalId) (e : Expr) (body : List Stm) : Maki
   let plan ← look (.iteration n)
   let first ← known n
   let q ← cursor c n e plan.type.ty plan.source
-  if first == some false then return .scope q.setup
+  if first == some false then return .block (q.setup.map fun (x, e) => .bind x e)
   let item ← applyStep c n plan.type.ty plan.step q.item
   if item.type != plan.type.ty then lost c n
   -- The cursor is independent of x. Even continue takes the updated cursor.
   let round : List Stm := [Stm.bind x item, .set q.index q.next] ++ body
   let only := first == some true && endsLoop body
   let loop := Stm.while_ (if only then bool true else q.more) (if only then some true else none) round
-  return .scope (q.setup ++ [loop])
+  return .scope q.setup [loop]
 
 end Iterate
 end Front.Check.Program.Selected

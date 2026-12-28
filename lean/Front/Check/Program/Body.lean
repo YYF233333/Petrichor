@@ -337,7 +337,8 @@ mutual
 def Stm.holds : Stm → Bool
   | .run e | .bind _ e | .set _ e | .return_ (some e) => Exp.holds e
   | .store _ x e => Cell.holds x && Exp.holds e
-  | .block ss | .scope ss => holdsEach ss
+  | .block ss => holdsEach ss
+  | .scope head body => head.all (Exp.holds ·.2) && holdsEach body
   | .if_ e _ a b => e.type == .builtin .bool && Exp.holds e && holdsEach a && holdsEach b
   | .while_ e _ b => e.type == .builtin .bool && Exp.holds e && holdsEach b
   | .match_ _ e bs => Exp.holds e && holdsArms bs
