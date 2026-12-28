@@ -1,5 +1,11 @@
 # Implementation
 
+1. Read the clause that the task names in `docs/spec/`, and the cases that cite it in `tests/cases/`. Work out from them what each input gives.
+2. Make the change. [Builds and test runs](build.md) says what to observe first for each kind of change.
+3. Hand over a [commit](commits.md), the inputs that show the change with their output before and after, and what is still open.
+
+## The change
+
 - Work within the assigned paths. Fix nearby cheap defects, including stale instructions. When a clean fix needs a structural change beyond the brief, bring the affected interface and a distinguishing example to the lead first. Report user documentation needs with the change.
 - For repeatable checks use the existing hooks and CI (`tools/pre-commit-config.yaml`).
 - Keep only real complexity (`docs/principles.md` E3.1):
