@@ -104,7 +104,9 @@ func fill() -> void:
 		values["Vector2"].append(Vector2(f(), f())); values["Vector2i"].append(Vector2i(i(), i()))
 		values["Vector3"].append(Vector3(f(), f(), f())); values["Vector3i"].append(Vector3i(i(), i(), i()))
 		values["Vector4"].append(Vector4(f(), f(), f(), f())); values["Vector4i"].append(Vector4i(i(), i(), i(), i()))
-		values["Rect2"].append(Rect2(f(), f(), absf(f()), absf(f()))); values["Rect2i"].append(Rect2i(i(), i(), absi(i()), absi(i())))
+		values["Rect2"].append(Rect2(f(), f(), absf(f()), absf(f())))
+		# get_area() multiplies 32 bits, and what is more differs by platform (engine 6b1d992 core/math/rect2i.h:49).
+		values["Rect2i"].append(Rect2i(i(), i(), mini(absi(i()), 40000), mini(absi(i()), 40000)))
 		values["Transform2D"].append(Transform2D(f(), Vector2(f(), f())))
 		values["Plane"].append(Plane(Vector3(f(), f(), 1).normalized(), f()))
 		values["Quaternion"].append(Quaternion.from_euler(Vector3(f(), f(), f())))
