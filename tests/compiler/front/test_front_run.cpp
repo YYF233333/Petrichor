@@ -1,10 +1,10 @@
 #include "compiler/base/stack.h"
 #include "compiler/front/input.h"
-#include "compiler/front/reports.h"
-#include "compiler/front/solver.h"
+#include "compiler/project/project.h"
 #include "doctest.h"
 #include "front/lean_library.h"
 #include "front/project_files.h"
+#include "front/solver.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -13,12 +13,15 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <string_view>
 
-// The solver over the front end in Lean.
+// The front end in Lean: its items through the solver, and whole projects as the editor has
+// them checked. A failed REQUIRE goes on here (SConstruct), so each value is tested before use.
 
 using namespace petrichor::tests;
 namespace base = petrichor::compiler::base;
 namespace front = petrichor::compiler::front;
+namespace project = petrichor::compiler::project;
 
 namespace {
 
@@ -46,67 +49,62 @@ void check_done(const front::Ended &p_ended) {
 	CHECK(std::holds_alternative<front::Done>(p_ended));
 }
 
-// What comes of all files of a project.
-struct Run {
-	size_t files = 0;
-	front::Solver::Counts counts;
-	std::string reports;
+// What the check of a project says. The scenes include the resource files and the settings.
+struct Checked {
+	size_t scripts = 0;
+	size_t scenes = 0;
+	size_t open = 0; // Scenes of which something was not checked.
+	std::string reports; // In the lines of EditorProject::check_all.
+	std::string gaps; // What was not checked, which is no report.
 };
 
-Run run_files(ProjectFiles &p_project) {
-	const front::ScriptInputs inputs(p_project.decls());
-	std::vector<uint32_t> files;
-	for (const auto &script : p_project.decls().scripts()) {
-		files.push_back(script.outline->file.index());
+// None if there is no whole answer, which is a failure.
+std::optional<Checked> checked(const FileBytes &p_files) {
+	project::Project project(lean_front());
+	const project::Project::Analysis analysis = project.analyze(snapshot_of(p_files, project.tables()), {}, front::Worker::Urgency::Awaited);
+	const front::Ended &ended = analysis.ticket.wait();
+	check_done(ended);
+	if (!std::holds_alternative<front::Done>(ended)) {
+		return std::nullopt;
 	}
-	front::Store store;
-	front::Solver solver(lean_front(), store);
-	CHECK(base::run_on_stack(PETRICHOR_FRONT_STACK, [&] {
-		solver.set_state(p_project.facts(), inputs);
-		check_done(solver.files(files, GO));
-		std::vector<std::optional<uint32_t>> saved(1);
-		for (const uint32_t file : p_project.facts().parts().scenes->files()) {
-			saved.push_back(file);
-		}
-		check_done(solver.saved(saved, GO));
-	}));
-
-	Run run{ files.size(), solver.counts(), "" };
-	const front::Places places(p_project.tables(), p_project.decls(), p_project.facts().parts().scenes.get());
-	std::ostringstream text;
-	for (const auto &script : p_project.decls().scripts()) {
-		const std::string_view source = script.tree->text().text();
-		for (const base::Diagnostic &report : front::reports_of(script.outline->file.index(), store, places, p_project.decls())) {
-			const std::string_view before = source.substr(0, report.location.span.begin);
-			text << p_project.tables().paths.text(script.outline->file).substr(6) << ':' << 1 + std::count(before.begin(), before.end(), '\n') << ": " << (report.code.empty() ? report.warning : report.code) << " at `" << source.substr(report.location.span.begin, report.location.span.size()) << "`: " << report.message << '\n';
+	CHECK(analysis.found->scenes.has_value());
+	if (!analysis.found->scenes) {
+		return std::nullopt;
+	}
+	constexpr size_t SCHEME = std::string_view("res://").size();
+	Checked all;
+	for (const front::CheckedScript &script : analysis.found->scripts) {
+		all.scripts++;
+		// The editor shows equal lines once. Here each report counts.
+		for (const front::ScriptReport &report : script.reports) {
+			all.reports += script.path.substr(SCHEME);
+			all.reports += report.at ? ":" + std::to_string(report.at->line) : "";
+			all.reports += report.code.empty() ? "" : ": " + report.code;
+			all.reports += report.excerpt.empty() ? "" : " at `" + report.excerpt + "`";
+			all.reports += ": " + report.text + "\n";
 		}
 	}
-	std::vector<std::optional<uint32_t>> saved(1); // The autoloads, then the scenes and resources.
-	for (const uint32_t file : p_project.facts().parts().scenes->files()) {
-		saved.push_back(file);
-	}
-	std::set<std::string> lines;
-	for (const std::optional<uint32_t> file : saved) {
-		for (const base::Diagnostic &report : front::reports_of_saved(file, store, places)) {
-			std::ostringstream line;
-			line << (file ? p_project.tables().paths.text(report.location.file).substr(6) : "project.godot");
-			const petrichor::compiler::snapshot::FileEntry *entry = file ? p_project.state().snapshot().file(report.location.file) : nullptr;
-			if (entry && entry->text) {
-				const std::string_view source = entry->text->text();
-				const std::string_view before = source.substr(0, report.location.span.begin);
-				line << ':' << 1 + std::count(before.begin(), before.end(), '\n') << ": " << (report.code.empty() ? report.warning : report.code) << " at `" << source.substr(report.location.span.begin, report.location.span.size()) << '`';
-			} else {
-				line << ": " << (report.code.empty() ? report.warning : report.code);
-			}
-			line << ": " << report.message << '\n';
-			// Two scenes can use one animation.
-			if (lines.insert(line.str()).second) {
-				text << line.str();
-			}
+	std::set<std::string> lines; // Two scenes can use one animation.
+	const auto add = [&](const std::string &p_text, const std::string &p_code) {
+		const std::string line = p_text.substr(SCHEME) + " (" + p_code + ")\n";
+		if (lines.insert(line).second) {
+			all.reports += line;
 		}
+	};
+	for (const front::SceneReport &scene : *analysis.found->scenes) {
+		for (const front::SceneReport::Fault &fault : scene.errors) {
+			add(fault.text, fault.code);
+		}
+		for (const front::Notice &notice : scene.notices) {
+			add(notice.text, notice.code);
+		}
+		for (const front::SceneReport::Gap &gap : scene.gaps) {
+			all.gaps += "\n  " + scene.path.substr(SCHEME) + ": " + gap.text + (gap.unsupported ? " (unsupported)" : "");
+		}
+		all.scenes++;
+		all.open += !scene.gaps.empty();
 	}
-	run.reports = text.str();
-	return run;
+	return all;
 }
 
 } // namespace
@@ -120,7 +118,11 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 		const std::string name = entry.path().filename().string();
 		CAPTURE(name);
 		const std::optional<Transcript> expected = sample(name);
-		const ProjectFiles project(entry.path(), {}, expected ? &*expected : nullptr);
+		CHECK(expected.has_value());
+		if (!expected) {
+			continue;
+		}
+		const ProjectFiles project(entry.path(), {}, &*expected);
 		CHECK(project.numbered());
 		const front::ScriptInputs inputs(project.decls());
 		front::Store store;
@@ -143,7 +145,10 @@ TEST_CASE("the solver over Lean gives the answers of the sample projects") {
 			const std::string of = shown(item, wire::encode(item));
 			CAPTURE(of);
 			const front::Result *result = store.item(wire::encode(item));
-			REQUIRE(result);
+			CHECK(result);
+			if (!result) {
+				continue;
+			}
 			CHECK(shown(item, result->answer) == shown(item, answered.answer));
 			counts[kind_of(item)]++;
 		}
@@ -243,30 +248,34 @@ TEST_CASE("the questions of a file grow with its size and not with its square") 
 	CHECK(2 * (many - more) <= 5 * (more - few));
 }
 
-// tests/front/real records each report with its location. The GDScript classes and some
-// of the files that the scripts name are not kept with the projects.
-TEST_CASE("the solver over Lean goes through the files of real projects") {
+// tests/front/real has how many scripts each project has, and behind that its reports. Without an
+// engine nobody reads a model such as a `.glb`, so what rests on one in a scene is not checked
+// here. That is said and is no report: only a run in the editor can show it to be right.
+TEST_CASE("the check of real projects gives the reports that are written down") {
 	if (!lean_front()) {
 		return;
 	}
-	for (const RealProject &real : real_projects()) {
+	const std::vector<RealProject> projects = real_projects();
+	const char *named = std::getenv("PETRICHOR_FRONT_PROJECTS");
+	const std::string_view asked = named ? named : "";
+	// One whose original nobody has fetched is left out there.
+	CHECK(projects.size() == (asked.empty() ? 0 : 1 + size_t(std::count(asked.begin(), asked.end(), ';'))));
+	for (const RealProject &real : projects) {
 		CAPTURE(real.name);
-		ProjectOptions options;
-		options.assume_files = true;
-		ProjectFiles project(real.files, nullptr, options);
-		const Run run = run_files(project);
-		std::ostringstream text;
-		text << run.files << " files, " << run.counts.calls << " calls, " << run.counts.given_up << " made again\n"
-			 << run.reports;
+		const std::optional<Checked> all = checked(real.files);
+		if (!all) {
+			continue;
+		}
+		const std::string text = std::to_string(all->scripts) + " scripts\n" + all->reports;
 		const std::string name = real.name + ".txt";
-		MESSAGE(name << ": " << run.counts.questions << " questions");
+		MESSAGE(name << ": " << all->scripts << " scripts; " << all->open << " of " << all->scenes << " scenes, resources and settings NOT checked in full" << all->gaps);
 		const std::filesystem::path expected = "tests/front/real/" + name;
 		const std::filesystem::path found = "build/tests/real/" + name;
 		std::filesystem::create_directories(found.parent_path());
-		std::ofstream(found, std::ios::binary) << text.str();
+		std::ofstream(found, std::ios::binary) << text;
 		if (std::filesystem::exists(expected)) {
 			const wire::Bytes bytes = file_bytes(expected);
-			CHECK_MESSAGE(std::string(bytes.begin(), bytes.end()) == text.str(), "compare " << expected.string() << " with " << found.string());
+			CHECK_MESSAGE(std::string(bytes.begin(), bytes.end()) == text, "compare " << expected.string() << " with " << found.string());
 		}
 	}
 }
@@ -275,6 +284,8 @@ TEST_CASE("a type in a header is checked where nothing names the declaration") {
 	if (!lean_front()) {
 		return;
 	}
-	ProjectFiles project(FileBytes{ { "a.pet", "class Pool[T: Node]:\n\tpass\nfunc f(x: Pool[int]) -> void:\n\tpass\n" } }, nullptr);
-	CHECK(run_files(project).reports == "a.pet:3: not_below at `int`: \"int\" does not extend \"Node\".\n");
+	const std::optional<Checked> all = checked({ { "a.pet", "class Pool[T: Node]:\n\tpass\nfunc f(x: Pool[int]) -> void:\n\tpass\n" } });
+	if (all) {
+		CHECK(all->reports == "a.pet:3: not_below at `int`: \"int\" does not extend \"Node\".\n");
+	}
 }

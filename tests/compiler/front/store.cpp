@@ -1,4 +1,4 @@
-#include "compiler/front/store.h"
+#include "front/store.h"
 
 #include <algorithm>
 #include <string_view>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compiler/front/solver.h"
+#include "front/solver.h"
 
 #include <functional>
 
