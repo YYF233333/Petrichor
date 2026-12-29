@@ -38,6 +38,38 @@ async func asks_twice() -> void:
 	print("again ", two.name)
 
 
+#> 5.3.4.1 4.3.1.1b: a task that nobody has kept goes with the statement that waits for it, and its result with the variable
+#> call asked_once()
+#> call emit_go()
+#>   got a
+#>   drop a
+#>   gone
+#> call asked_settled()
+#> call emit_go()
+#>   got b
+#>   drop b
+#>   gone
+@reflect func asked_once() -> void:
+	asks_once().detach()
+
+async func asks_once() -> void:
+	var one: Item? = await gives_later("a")
+	print("got ", one.unwrap().name)
+	one = None
+	print("gone")
+
+@reflect func asked_settled() -> void:
+	asks_settled().detach()
+
+async func asks_settled() -> void:
+	var end: Settled[Item]? = await gives_later("b").settled()
+	match end.unwrap():
+		Finished(var one): print("got ", one.name)
+		Cancelled(_): print("not reached")
+	end = None
+	print("gone")
+
+
 #> 5.3.1b 4.3.1.2b: a task holds its argument, whatever the caller's variable gets
 #> call given_to_task()
 #>   assigned

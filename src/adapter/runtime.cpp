@@ -825,7 +825,9 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count, const
 			}
 		}
 	}
+	claimed = {};
 	answer(task, std::move(value), fault);
+	task = TaskRef();
 	drain();
 }
 

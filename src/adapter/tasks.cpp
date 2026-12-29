@@ -196,41 +196,60 @@ void Runtime::Wait::published(const TaskRef &p_target) {
 }
 
 void Runtime::receive(Wait &p_wait) {
-	const auto &task = p_wait.task;
-	const auto &end = p_wait.target->outcome;
-	const auto &result = task->task ? *task->task->image().record(task->task->resume_type()).cases[0].parts[0].type : *task->outputs.front();
-	if (end.exit == k::ExitKind::FAULT) {
-		if (task->task) {
-			answer(task, {}, task->task->forward(end.values[0], end.at));
+	const auto task = p_wait.task;
+	enum { ANSWER,
+		SETTLE,
+		STOP } action = ANSWER;
+	std::vector<Slot> value;
+	Slot error = 0;
+	exec::Outcome failed;
+	uint64_t reason = 0;
+	{
+		const TaskRef target = std::move(p_wait.target);
+		const auto &end = target->outcome;
+		const auto &result = task->task ? *task->task->image().record(task->task->resume_type()).cases[0].parts[0].type : *task->outputs.front();
+		if (end.exit == k::ExitKind::FAULT) {
+			if (task->task) {
+				error = task->task->forward(end.values[0], end.at);
+			} else {
+				failed = end;
+				action = SETTLE;
+			}
 		} else {
-			settle(task, end);
+			const bool cancelled = end.exit == k::ExitKind::STOP;
+			if (task->kind == TaskRecord::SETTLED) {
+				value.resize(result.width);
+				const auto &arm = result.cases[cancelled ? 1 : 0];
+				const auto &type = *arm.parts.front().type;
+				if (type.width && !library::copy_value(type, end.values.data(), value.data())) {
+					value.clear();
+					error = fault("HoldRefused");
+				} else {
+					result.mark(arm, value.data());
+				}
+			} else if (cancelled) {
+				reason = end.values[0];
+				std::lock_guard<std::mutex> lock(mutex);
+				task->cancel(reason);
+				action = STOP;
+			} else {
+				value.resize(result.width);
+				if (task->kind == TaskRecord::ANY) {
+					value[0] = p_wait.index;
+				} else if (result.width && !library::copy_value(result, end.values.data(), value.data())) {
+					value.clear();
+					error = fault("HoldRefused");
+				}
+			}
 		}
-		return;
 	}
-	const bool cancelled = end.exit == k::ExitKind::STOP;
-	std::vector<Slot> value(result.width);
-	if (task->kind == TaskRecord::SETTLED) {
-		const auto &arm = result.cases[cancelled ? 1 : 0];
-		const auto &type = *arm.parts.front().type;
-		if (type.width && !library::copy_value(type, end.values.data(), value.data())) {
-			answer(task, {}, fault("HoldRefused"));
-			return;
-		}
-		result.mark(arm, value.data());
-	} else if (cancelled) {
-		{
-			std::lock_guard<std::mutex> lock(mutex);
-			task->cancel(end.values[0]);
-		}
-		stop(task, end.values[0]);
-		return;
-	} else if (task->kind == TaskRecord::ANY) {
-		value[0] = p_wait.index;
-	} else if (result.width && !library::copy_value(result, end.values.data(), value.data())) {
-		answer(task, {}, fault("HoldRefused"));
-		return;
+	if (action == SETTLE) {
+		settle(task, std::move(failed));
+	} else if (action == STOP) {
+		stop(task, reason);
+	} else {
+		answer(task, std::move(value), error);
 	}
-	answer(task, std::move(value), 0);
 }
 
 } // namespace petrichor

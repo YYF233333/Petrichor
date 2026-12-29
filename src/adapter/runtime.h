@@ -125,6 +125,7 @@ public:
 			value(p_task ? p_task->retain() : nullptr) {}
 	TaskRef() : value(nullptr) {}
 	TaskRef(const TaskRef &p_from) : TaskRef(p_from.value) {}
+	TaskRef(TaskRef &&p_from) noexcept : value(p_from.value) { p_from.value = nullptr; }
 	TaskRef &operator=(TaskRef p_from) {
 		std::swap(value, p_from.value);
 		return *this;
