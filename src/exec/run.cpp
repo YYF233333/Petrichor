@@ -197,6 +197,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		&&L_MATCH,
 		&&L_MOVE,
 		&&L_MAKE,
+		&&L_MAKE_SEG,
 		&&L_ALL,
 		&&L_LOAD,
 		&&L_READ,
@@ -295,6 +296,22 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			dst += pc[4 + 2 * i];
 		}
 		pc += 3 + 2 * n;
+		NEXT();
+	}
+	OP(MAKE_SEG) {
+		const TypeRecord &elem = *f->image->record(pc[2]).args[0];
+		const uint32_t n = pc[3];
+		if (n == 0) {
+			fp[pc[1]] = 0;
+		} else {
+			const uint32_t w = elem.width;
+			auto *seg = new Seg{ &elem, n, std::vector<Slot>(size_t(n) * w) };
+			for (uint32_t i = 0; i < n; i++) {
+				copy_in(seg->slots.data() + size_t(i) * w, fp + pc[4 + i], w);
+			}
+			fp[pc[1]] = Slot(uintptr_t(seg));
+		}
+		pc += 4 + n;
 		NEXT();
 	}
 	OP(ALL) {

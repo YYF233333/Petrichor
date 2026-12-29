@@ -136,12 +136,16 @@ def native_6_3_1 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
   if !(← isShown e) then return
   let Δ ← scopeEnv d
   let own : Subst Unit := (List.range e.typeParams.length).map fun i => (⟨d, i⟩, .variant)
+  let isRest : Part → Bool
+    | .param i => (e.params[i]?).any (·.rest)
+    | _ => false
   .each <| e.parts.map fun p => do
     match ← .item (.type d p) with
     | none => .stop (.item (.type d p))
     | some t =>
-      if t.ty != .void && t.ty.subst own == t.ty then
-        .demand (Front.mayHave Δ .native t.ty) (.lacks t.ty .native) (← partAt d s p)
+      let checkTy := if isRest p then (Front.restElem t).ty else t.ty
+      if checkTy != .void && checkTy.subst own == checkTy then
+        .demand (Front.mayHave Δ .native checkTy) (.lacks checkTy .native) (← partAt d s p)
 
 /-- §6.2.1, §6.3.1.1: a method that the host finds by its name ends at once, and has no type
 parameters: the values that arrive do not tell what they stand for. -/

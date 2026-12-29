@@ -145,8 +145,9 @@ public:
 // Args[G] of the method as it is open to the host (spec §8.2.1 第 3 点), and the method that
 // runs works out the others by its own defaults (§6.3.2 第 1 点).
 struct Taken {
-	size_t least = 0, most = 0; // How many, both included.
-	// Of the argument `p_index`, below `most`.
+	size_t least = 0, most = 0; // Required and fixed parameter counts, both included.
+	const exec::TypeRecord *rest = nullptr; // Element type of a variadic tail, or null.
+	// Of the argument `p_index`, below `most` or in `rest`.
 	const exec::TypeRecord &type(size_t p_index) const;
 
 	// How they stand in the entry, for Runtime::call.

@@ -17,6 +17,7 @@ enum        1      the number, of an open enum and of a closed one
 Ticket      1      index into the thread's ticket table, generation in the high 32 bits
 Task        1      address of the run time's task record
 func        1      the address of a function (exec/function.h)
+seg         1      the address of a variadic argument segment (exec/function.h)
 Type        1      the address of the type's record (exec/type_record.h)
 signal      3      Signal[P]: ObjectID, binding (0 for an engine signal), StringName. No hold on the source.
 # A value is read at every type that its own goes up to (spec §2.6.2 point 3)

@@ -28,8 +28,8 @@ open Front (HostMember)
 
 /-- What the source says of a lambda. -/
 structure Lambda where
-  /-- Each parameter by its node, and whether it has a type. -/
-  params : List (UInt32 × Bool)
+  /-- Each parameter by its node, whether it has a type, and whether it takes the rest. -/
+  params : List (UInt32 × Bool × Bool)
   by_    : Teller
 
 /-- An argument as the source has it: the node of its value, what it is if it is a literal, and
@@ -391,9 +391,12 @@ def toldBy (k : Callee) (args : List Given) : List Told :=
     | none => []
     | some t => match g.lambda, Infer.function? t with
       | some l, some (ts, rest, r) =>
-        let (typed, bare) := (l.params.zipIdx.filterMap fun ((k, typed), i) => return (k, typed, ← ts[i]? <|> rest)).partition (·.2.1)
-        { arg := g.node, by_ := l.by_, place := r, after := bare.map (·.2.2) }
-          :: typed.map fun (k, _, p) => { arg := g.node, by_ := .param k, place := p }
+        let entries := l.params.zipIdx.flatMap fun ((k, typed, isRest), i) =>
+          let ps := if isRest then ts.drop i ++ rest.toList else (ts[i]? <|> rest).toList
+          ps.map fun p => (k, typed, isRest, p)
+        let (typed, bare) := entries.partition (·.2.1)
+        { arg := g.node, by_ := l.by_, place := r, after := bare.map (·.2.2.2) }
+          :: typed.map fun (k, _, isRest, p) => { arg := g.node, by_ := .param k isRest, place := p }
       | _, _ => [{ arg := g.node, place := t }]
 
 /-- `base` is the method `callv` of a function whose signature is known, which stands at `on`. -/

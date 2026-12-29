@@ -83,6 +83,16 @@ def returnCode (env : Locals) (code : CoreE.Expr) : M CoreE.Expr := do
     return enclosed (.let_ [r] (looked code) (← adapted env.ctx (some o) { code := .atom (.var r) }))
   return .ret [code]
 
+/-- Makes a function value of `entry` at its unnormalized signature `sig`, viewing it to `viewTy` when
+normalization drops trailing optional parameters matching the rest. -/
+def madeFunction (kind : String) (entry : CoreK.Contract) (sig : FuncSig) (viewTy : Ty) (args : List CoreE.Expr) : M CoreE.Expr := do
+  let own ← funcTypeOf sig
+  let want ← coreType viewTy
+  let row ← makeFunctionWith kind entry own
+  let made := CoreE.Expr.op (.ask row) args (← here)
+  if own == want then return made
+  viewed want made
+
 mutual
 
 /-- The object that a step is about, before the step gets to it. It is held to the end of the statement. -/
@@ -119,21 +129,19 @@ def exp (env : Locals) : Exp → M Val
           unless args.isEmpty do lacking d args "the constructor of a class with these type arguments is not supported yet"
           pure s!"static.new.{← symbolOf d .self}"
         | none => pure (if h.name matches .bind .. then "bind" else if h.self.isSome then "self" else "new")
-      let row ← makeFunction kind (← contractOf (.closure h)).2 h.type.ty
       let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, !held, v))
-      return { steps, code := .op (.ask row) xs (← here) }
+      return { steps, code := ← madeFunction kind (← contractOf (.closure h)).2 h.sig h.type.ty xs }
   | .function at_ none owner f => standing at_ do
     -- The entry in the slot sets the class up when it is called (§5.2.1). It is there once for each function, which so has
     -- one identity (§4.2.3 point 3).
     let callee : Callee := if (← read).checked.classes.values.contains owner then .func f else .impl owner (.call f)
-    let row ← makeFunction "static" (← contractOf callee).2 f.sig.ty
-    return { code := .op (.ask row) [] (← here) }
+    return { code := ← madeFunction "static" (← contractOf callee).2 f.sig f.sig.ty [] }
   | .function at_ (some on) owner f => do
     let on ← object env on
     standing at_ do
       let (on, steps) ← received env.toScope owner on
-      let row ← makeFunction (if (← itemFor f.decl).static then "static" else "method") (← contractOf (.slot (.call f))).2 f.sig.ty
-      return { steps, code := .op (.ask row) [on] (← here) }
+      let kind := if (← itemFor f.decl).static then "static" else "method"
+      return { steps, code := ← madeFunction kind (← contractOf (.slot (.call f))).2 f.sig f.sig.ty [on] }
   | .signal at_ on owner name t ownerArgs => do
     let found ← object env on
     standing at_ do

@@ -275,11 +275,19 @@ def fillOf (v : DeclView) (cs : Classes) (c k : Class) (askedArgs : List Ty) (g 
   let Δ := v.env c.decl ++ ((v.env g.decl).drop k.typeParams.length).map fun p =>
     { p with bound := { p.bound with uppers := p.bound.uppers.map (Upper.subst σ) } }
   return do
-    let params ← asks.params.zipIdx.mapM fun (s, i) => match own.params[i]? <|> own.rest with
-      | some t => turned v at_ s t Δ
-      | none => .error (.internal at_)
+    let params ← match asks.rest, own.rest with
+      | some wG, some wF =>
+        (List.range (max asks.params.length own.params.length)).mapM fun i =>
+          turned v at_ (asks.params[i]?.getD wG) (own.params[i]?.getD wF) Δ
+      | _, _ =>
+        asks.params.zipIdx.mapM fun (s, i) => match own.params[i]? <|> own.rest with
+          | some t => turned v at_ s t Δ
+          | none => .error (.internal at_)
+    let rest ← match asks.rest, own.rest with
+      | some wG, some wF => turned v at_ wG wF Δ
+      | _, _ => pure none
     let result ← turned v at_ own.ret asks.ret Δ
-    return { asked := g.decl, askedArgs, runs := f.decl, runsArgs, adapt := some { params, result } }
+    return { asked := g.decl, askedArgs, runs := f.decl, runsArgs, adapt := some { params, rest, result } }
 
 /-- Whether an interface of `c` asks for a method that its engine class has and no script. Nothing here can say what is in that
 slot. -/

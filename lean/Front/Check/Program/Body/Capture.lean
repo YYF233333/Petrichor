@@ -66,10 +66,16 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
         unless captures.any (fun k : Capture => k.x == cap.x) do captures := captures ++ [cap]
     let args := (scope.locals.toList.drop scope.first).takeWhile (·.decl.kind == .param)
     let type ← look (.read n)
+    let .func async _ _ rest ret := type.ty | .stop (.syntax n)
+    let fixedArgs := if rest.isSome then args.dropLast else args
+    let fixedDefaults := if rest.isSome then scope.defaults.dropLast else scope.defaults
+    let least := (fixedDefaults.takeWhile Option.isNone).length
+    let fixedTys ← fixedArgs.mapM fun l => match l.type with | .ok t => pure t.ty | .error r => .stop r
+    let sig : FuncSig := { async, req := fixedTys.take least, opt := fixedTys.drop least, rest, ret }
     let decl := c.site.decl
     let typeArgs : List Ty := (← paramsAt decl).map .param
     let self := if usesSelf then scope.self else none
-    return (n, { cls, decl, typeArgs, name := .lambda name i, captures, params := List.range' scope.first args.length, type, self })
+    return (n, { cls, decl, typeArgs, name := .lambda name i, captures, params := List.range' scope.first args.length, sig, type, self })
 
 inductive Forward where
   | bind (plan : BoundCall)
@@ -87,22 +93,22 @@ def forwardEntries (c : Cx) (cls : DeclId) (name : CodeName) (forwards : List (U
   let typeArgs : List Ty := (← paramsAt decl).map .param
   forwards.zipIdx.mapM fun ((n, forward), i) => do
     let at_ := c.at_ n
-    let entry (kept ps : List Ty) (type : View) (identity : Option Identity) (runs : List Exp) : UInt32 × Closure :=
+    let entry (kept ps : List Ty) (sig : FuncSig) (type : View) (identity : Option Identity) (runs : List Exp) : UInt32 × Closure :=
       let captures := kept.zipIdx.map fun (t, x) => Capture.mk (some x) t
       let params := List.range' kept.length ps.length
-      let head : ClosureHead := { cls, decl, typeArgs, name := .bind name i, captures, params, type, identity }
+      let head : ClosureHead := { cls, decl, typeArgs, name := .bind name i, captures, params, sig, type, identity }
       let vars := (kept ++ ps).zipIdx.map fun (t, x) => Var.mk s!"a{x}" t
       let bodies : List (List Stm) := runs.map fun run => if run.type == .void then [.run run] else [.return_ (some run)]
       (n, { head, vars, bodies })
     -- The type can be one above that of the calls, which are for each number of arguments.
     let seen (kept : List Ty) (type : View) (which : Identity) (calls : List (List Ty × (List Exp → Exp))) := do
-      let .func _ req opt none ret := type.ty | Judge.refuse (.internal "a function with variadic parameters as a value") at_
+      let .func async req opt none ret := type.ty | Judge.refuse (.internal "a function with variadic parameters as a value") at_
       let ps := req ++ opt
       let runs ← (List.range' req.length (opt.length + 1)).mapM fun j => do
         let some (wants, call) := calls.find? (·.1.length == kept.length + j) | .stop (.syntax n)
         let run := call <| (wants.zip (kept ++ ps)).zipIdx.map fun ((t, u), x) => seenAs at_ t (.var x u)
         return if ret == .void then run else seenAs at_ ret run
-      return entry kept ps type (some which) runs
+      return entry kept ps { async, req, opt, rest := none, ret } type (some which) runs
     match forward with
     | .method type which calls =>
       let some full := calls.getLast? | .stop (.syntax n)
@@ -112,17 +118,27 @@ def forwardEntries (c : Cx) (cls : DeclId) (name : CodeName) (forwards : List (U
       seen [] type (.new (.script d) args) <| (List.range' sig.req.length (sig.opt.length + 1)).map fun j =>
         (ps.take j, fun es => .new at_ d es [] sig.ret)
     | .bind plan =>
-      let missing := Judge.refuse (.internal "binding a function with variadic parameters") at_
-      let .func async req opt none ret := plan.fn | missing
-      let .func _ own left none _ := plan.type.ty | missing
+      let .func async req opt rest ret := plan.fn | .stop (.syntax n)
+      let sig := plan.sig
+      let own := sig.req
+      let left := sig.opt
       let r := callResult async ret
       let kept := plan.fn :: plan.kept
-      let runs := plan.lands.zipIdx.map fun (how, j) =>
+      let paramTy (i : Nat) : Option Ty := (req ++ opt)[i]? <|> rest
+      let runs ← plan.lands.zipIdx.mapM fun (how, j) => do
         let given := ((own ++ left).take (own.length + j)).zipIdx.map fun (t, x) => Exp.var (kept.length + x) t
         let tail := how.zipIdx.map fun (h, x) => Exp.op at_ { form := h.form } [.var (x + 1) h.source]
-        let ps := (req ++ opt).take (given.length + tail.length)
-        let call : Form (plan.fn :: ps) r := .row (Builtin.callValue plan.fn ps r) (Builtin.Host.operands [] _)
-        Exp.op at_ { form := call } (.var 0 plan.fn :: given ++ tail)
-      return entry kept (own ++ left) plan.type none runs
+        if let (some w, true) := (sig.rest, j == left.length) then
+          let restVar := kept.length + (own ++ left).length
+          let tailTys := how.map (·.target)
+          let call : Form (plan.fn :: (own ++ left) ++ [.array w] ++ tailTys) r :=
+            .row ⟨.num `func.call_rest (own ++ left).length⟩ (Builtin.Host.operands [] _)
+          return Exp.op at_ { form := call } (.var 0 plan.fn :: given ++ [.var restVar (.array w)] ++ tail)
+        else
+          let some ps := (List.range (given.length + tail.length)).mapM paramTy | .stop (.syntax n)
+          let call : Form (plan.fn :: ps) r := .row (Builtin.callValue plan.fn ps r) (Builtin.Host.operands [] _)
+          return Exp.op at_ { form := call } (.var 0 plan.fn :: given ++ tail)
+      let allParams := own ++ left ++ sig.rest.toList.map TyN.array
+      return entry kept allParams sig plan.type none runs
 
 end Front.Check.Program.Selected

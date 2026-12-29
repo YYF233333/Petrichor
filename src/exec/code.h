@@ -66,6 +66,7 @@ enum Op : uint32_t {
 	OP_MATCH,
 	OP_MOVE,
 	OP_MAKE,
+	OP_MAKE_SEG,
 	OP_ALL,
 	OP_LOAD,
 	OP_READ,

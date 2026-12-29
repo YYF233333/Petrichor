@@ -420,6 +420,10 @@ exec::TypeRecords &Runtime::records() {
 				r_type.copy = exec::hold_function;
 				r_type.drop = exec::drop_function;
 			}
+			if (r_type.kind == ValueKind::SEG) {
+				r_type.copy = exec::copy_seg;
+				r_type.drop = exec::drop_seg;
+			}
 			if (r_type.kind == ValueKind::TASK) {
 				r_type.copy = [](const exec::TypeRecord &, const Slot *p_task, Slot *r_out) {
 					reinterpret_cast<TaskRecord *>(uintptr_t(*p_task))->retain();
@@ -1304,6 +1308,9 @@ uint32_t Runtime::task_release(exec::Thread &, void *, const Slot *p_args, Slot 
 // The host's entries -----------------------------------------------------------------
 
 const exec::TypeRecord &Taken::type(size_t p_index) const {
+	if (p_index >= most && rest) {
+		return *rest;
+	}
 	if (together) {
 		return *together->cases.back().parts[p_index].type;
 	}
@@ -1312,9 +1319,11 @@ const exec::TypeRecord &Taken::type(size_t p_index) const {
 
 void Taken::join(const exec::TypeRecord *p_all) {
 	together = p_all;
+	rest = nullptr;
 	if (p_all) {
-		least = p_all->cases.front().parts.size();
-		most = p_all->cases.back().parts.size();
+		rest = exec::rest_of(*p_all);
+		most = p_all->cases.back().parts.size() - size_t(rest != nullptr);
+		least = most + 1 - p_all->cases.size();
 	}
 }
 
@@ -1346,7 +1355,7 @@ namespace {
 // the binding that the host enters on (spec §8.2.2) if there is one, and the arguments.
 bool arguments(const Taken &p_taken, const std::optional<exec::BindingRef> &p_self, Ctx p_ctx, const Variant **p_args, int p_count, std::vector<Slot> &r_slots, bool &r_dying, GDExtensionCallError &r_error) {
 	const size_t count = size_t(p_count);
-	if (count < p_taken.least || count > p_taken.most) {
+	if (count < p_taken.least || (!p_taken.rest && count > p_taken.most)) {
 		r_error.error = count < p_taken.least ? GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS : GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
 		r_error.expected = int32_t(count < p_taken.least ? p_taken.least : p_taken.most);
 		return false;
@@ -1357,6 +1366,13 @@ bool arguments(const Taken &p_taken, const std::optional<exec::BindingRef> &p_se
 	// Where the values begin that the entry gets with a hold of its own, and lets
 	// go: the receiver, unless the entry only borrows it, and the arguments.
 	std::vector<std::pair<size_t, const exec::TypeRecord *>> given;
+	const auto release_given = [&] {
+		for (auto held = given.rbegin(); held != given.rend(); ++held) {
+			if (held->second->drop) {
+				held->second->drop(*held->second, r_slots.data() + held->first);
+			}
+		}
+	};
 	if (p_self) {
 		const exec::TypeRecord &self = *p_taken.entry->params[1];
 		// One that is being destroyed takes no hold, and still runs (spec §4.2.2 第 2 点).
@@ -1370,12 +1386,14 @@ bool arguments(const Taken &p_taken, const std::optional<exec::BindingRef> &p_se
 	const size_t behind = r_slots.size();
 	// Together they are the parts of the case for their number.
 	const exec::Case *as = nullptr;
+	const bool with_seg = p_taken.rest != nullptr && count >= p_taken.most;
 	if (const exec::TypeRecord *all = p_taken.together) {
-		as = &all->cases[count - p_taken.least];
+		as = with_seg ? &all->cases.back() : &all->cases[count - p_taken.least];
 		r_slots.resize(behind + all->width);
 		all->mark(*as, r_slots.data() + behind);
 	}
-	for (size_t i = 0; i < count; i++) {
+	const size_t fixed = std::min(count, p_taken.most);
+	for (size_t i = 0; i < fixed; i++) {
 		const exec::TypeRecord &type = p_taken.type(i);
 		const size_t at = as ? behind + as->parts[i].offset : r_slots.size();
 		if (!as) {
@@ -1386,14 +1404,35 @@ bool arguments(const Taken &p_taken, const std::optional<exec::BindingRef> &p_se
 			r_error = { GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT, int32_t(i), int32_t(c ? c->type : Variant::NIL) };
 			// The entry does not run, so nobody else lets the ones before it go, the last one
 			// first (spec §4.3.1 第 4 点). What that runs does not change the answer.
-			for (auto held = given.rbegin(); held != given.rend(); ++held) {
-				if (held->second->drop) {
-					held->second->drop(*held->second, r_slots.data() + held->first);
-				}
-			}
+			release_given();
 			return false;
 		}
 		given.emplace_back(at, &type);
+	}
+	if (with_seg) {
+		const size_t extra = count - p_taken.most;
+		Slot &seg_slot = r_slots[behind + as->parts.back().offset];
+		if (extra == 0) {
+			seg_slot = 0;
+		} else {
+			const exec::TypeRecord &elem = *p_taken.rest;
+			const Crossing *c = find_crossing(elem);
+			const uint32_t w = elem.width;
+			std::vector<Slot> seg_slots(extra * w);
+			for (size_t k = 0; k < extra; k++) {
+				if (!c || !c->receive(elem, *p_args[p_taken.most + k], seg_slots.data() + k * w)) {
+					r_error = { GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT, int32_t(p_taken.most + k), int32_t(c ? c->type : Variant::NIL) };
+					if (elem.drop) {
+						while (k-- > 0) {
+							elem.drop(elem, seg_slots.data() + k * w);
+						}
+					}
+					release_given();
+					return false;
+				}
+			}
+			seg_slot = Slot(uintptr_t(new exec::Seg{ &elem, extra, std::move(seg_slots) }));
+		}
 	}
 	return true;
 }
@@ -1541,26 +1580,85 @@ void Runtime::deliver(Slot p_function, const exec::TypeRecord &p_signature, std:
 		}
 	} else {
 		const auto &layout = *info.params.front();
-		const auto &[payload, source] = std::get<Emission>(p_input);
-		const auto *sender = source ? &inputs.type(inputs.most - 1) : nullptr;
-		const size_t width = inputs.together ? inputs.together->width : payload.type.width + (sender ? sender->width : 0);
-		slots.resize(layout.width + width);
-		ctx.write(layout, slots.data());
-		Slot *args = slots.data() + layout.width;
-		if (!library::copy_value(payload.type, payload.at, args)) {
-			report("HoldRefused", info.name);
-			return;
-		}
-		if (sender) {
-			if (!library::hold_object(source)) {
-				library::Owned::release(payload.type, args);
+		const auto &[payload, sender_id] = std::get<Emission>(p_input);
+		const uint64_t source = sender_id;
+		const auto params = signal_parameters(payload.type);
+		const size_t n = params.size(), total = n + size_t(source != 0);
+		if (const auto *all = inputs.together) {
+			const bool with_seg = inputs.rest != nullptr && total >= inputs.most;
+			const exec::Case &arm = with_seg ? all->cases.back() : all->cases[total - inputs.least];
+			slots.resize(layout.width + all->width);
+			ctx.write(layout, slots.data());
+			Slot *args = slots.data() + layout.width;
+			all->mark(arm, args);
+			std::vector<const Slot *> src(n);
+			const Slot *at = payload.at;
+			for (size_t i = 0; i < n; i++) {
+				src[i] = at;
+				at += params[i]->width;
+			}
+			const auto copy_item = [&](size_t i, Slot *dst) -> bool {
+				if (i < n) {
+					return library::copy_value(*params[i], src[i], dst);
+				}
+				if (!library::hold_object(source)) {
+					return false;
+				}
+				library::give(dst, library::ObjectRef{ source, 0 });
+				return true;
+			};
+			const size_t fixed = std::min(total, inputs.most);
+			for (size_t i = 0; i < fixed; i++) {
+				if (!copy_item(i, args + arm.parts[i].offset)) {
+					while (i-- > 0) {
+						library::Owned::release(*arm.parts[i].type, args + arm.parts[i].offset);
+					}
+					report("HoldRefused", info.name);
+					return;
+				}
+			}
+			if (with_seg) {
+				const size_t extra = total - inputs.most;
+				Slot &seg_slot = args[arm.parts.back().offset];
+				if (extra == 0) {
+					seg_slot = 0;
+				} else {
+					const exec::TypeRecord &elem = *inputs.rest;
+					const uint32_t w = elem.width;
+					std::vector<Slot> seg_slots(extra * w);
+					for (size_t k = 0; k < extra; k++) {
+						if (!copy_item(inputs.most + k, seg_slots.data() + k * w)) {
+							while (k-- > 0) {
+								library::Owned::release(elem, seg_slots.data() + k * w);
+							}
+							for (size_t i = fixed; i-- > 0;) {
+								library::Owned::release(*arm.parts[i].type, args + arm.parts[i].offset);
+							}
+							report("HoldRefused", info.name);
+							return;
+						}
+					}
+					seg_slot = Slot(uintptr_t(new exec::Seg{ &elem, extra, std::move(seg_slots) }));
+				}
+			}
+		} else {
+			const auto *sender = source ? &inputs.type(n) : nullptr;
+			const size_t width = payload.type.width + (sender ? sender->width : 0);
+			slots.resize(layout.width + width);
+			ctx.write(layout, slots.data());
+			Slot *args = slots.data() + layout.width;
+			if (!library::copy_value(payload.type, payload.at, args)) {
 				report("HoldRefused", info.name);
 				return;
 			}
-			library::give(args + payload.type.width, library::ObjectRef{ source, 0 });
-		}
-		if (const auto *all = inputs.together) {
-			all->mark(source ? all->cases.back() : all->cases.front(), args);
+			if (sender) {
+				if (!library::hold_object(source)) {
+					library::Owned::release(payload.type, args);
+					report("HoldRefused", info.name);
+					return;
+				}
+				library::give(args + payload.type.width, library::ObjectRef{ source, 0 });
+			}
 		}
 	}
 	const bool valid = live();

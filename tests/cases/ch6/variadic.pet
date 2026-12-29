@@ -1,0 +1,154 @@
+#> each case is a program
+
+
+#> 6.3.2.1 6.3.2.2: the host gives the rest too, and the list of methods says that there is one
+#> needs Godot
+#> call f(1, 2, 3)
+#>   1 [2, 3]
+#> call f(1)
+#>   1 []
+#> call says()
+#>   true 1
+@reflect func f(a: int, ...xs: Array[int]) -> void:
+	print(a, " ", xs)
+
+@reflect func says() -> void:
+	for m in get_method_list():
+		if m["name"] == "f":
+			print((m["flags"] as int).unwrap() & METHOD_FLAG_VARARG != 0, " ", (m["args"] as Array).unwrap().size())
+
+
+#> 6.1.1d 6.1.1e 6.1.2.1a 6.3.2.1d: the host gives individual optional numbers, and a bad last argument keeps the whole call out
+#> needs Godot
+#> call take()
+#>   []
+#> call take(1.0, null, 3)
+#>   [Some(1), None, Some(3)]
+#> call via("take", 4.0)
+#>   [Some(2), Some(4)]
+#> call via("take", 4.5)
+#>   ! CallFailed at `call(name, 2, v)`
+@reflect func take(...xs: Array[int?]) -> void:
+	print(xs)
+
+@reflect func via(name: StringName, v: Variant) -> void:
+	call(name, 2, v)
+
+
+#> 6.3.1 6.3.2.1a 6.3.2.2a 6.3.2.2b: a rest added by an override leaves the published count, with a placeholder for a default that no longer runs
+#> needs Godot
+#> call f("take")
+#>   false 2 [<null>]
+#>   [1]
+#>   [1, 2, 3]
+#>   ! CallFailed at `p.call(name, 1, 2, 3)`
+class Prefix:
+	@reflect func take(a: int, b: int = 9) -> void:
+		print("base")
+
+class All extends Prefix:
+	func take(...xs: Array[int]) -> void:
+		print(xs)
+
+@reflect func f(name: StringName) -> void:
+	var p := All.new()
+	for m in p.get_method_list():
+		if m["name"] == name:
+			var many := (m["flags"] as int).unwrap() & METHOD_FLAG_VARARG != 0
+			print(many, " ", (m["args"] as Array).unwrap().size(), " ", m["default_args"])
+	p.call(name, 1)
+	p.take(1, 2, 3)
+	p.call(name, 1, 2, 3)
+
+
+#> 6.3.2.1a 6.3.2.1d 4.1.1.1b1: a published rest can fill a new fixed position, and the required argument is still required
+#> needs Godot
+#> call f("take")
+#>   1 10 []
+#>   1 2 [3]
+#>   ! CallFailed at `p.call(name)`
+class Prefix:
+	@reflect func take(a: int, ...xs: Array[int]) -> void:
+		print("base")
+
+class More extends Prefix:
+	func take(a: int, b: int = a * 10, ...xs: Array[int]) -> void:
+		print(a, " ", b, " ", xs)
+
+@reflect func f(name: StringName) -> void:
+	var p := More.new()
+	p.call(name, 1)
+	p.call(name, 1, 2, 3)
+	p.call(name)
+
+
+#> 6.1.1f 6.3.3c 3.3.4a: a bare Callable invokes a bound lambda with its captured value and the arguments on both sides of the bind
+#> call f()
+#>   1 [4]
+#>   1 [2, 3, 4]
+func use(c: Callable) -> void:
+	print(c.call())
+	print(c.call(2, 3))
+
+@reflect func f() -> void:
+	var n := 1
+	var g := func(...xs: Array[int]): return str(n) + " " + str(xs)
+	use(g.bind(4))
+
+
+#> 6.3.2.2a 6.3.2.2b 4.1.1.1b1: a placeholder in the list leaves a default to compute, but an explicit NIL fills its place
+#> needs Godot
+#> call listed()
+#>   true 2 [<null>, <null>]
+#> call take()
+#>   7 7 []
+#> call take(1)
+#>   1 1 []
+#> call take(2, null)
+#>   2 <null> []
+#> call take(3, null, null, "x")
+#>   3 <null> [<null>, "x"]
+func seven() -> int:
+	return 7
+
+@reflect func take(a: int = seven(), b: Variant = a, ...xs: Array) -> void:
+	print(a, " ", b, " ", xs)
+
+@reflect func listed() -> void:
+	for m in get_method_list():
+		if m["name"] == "take":
+			var many := (m["flags"] as int).unwrap() & METHOD_FLAG_VARARG != 0
+			print(many, " ", (m["args"] as Array).unwrap().size(), " ", m["default_args"])
+
+
+#> 6.1.1d 6.1.1f 6.1.2.1a 6.3.2.1g: a bare Callable accepts optional integers one by one and rejects a bad item before entry
+#> call f()
+#>   [None, Some(2)]
+#>   ! CallFailed at `c.call(1, 2.5, 3)`
+func take(...xs: Array[int?]) -> void:
+	print(xs)
+
+func send(c: Callable) -> void:
+	c.call(null, 2.0)
+	c.call(1, 2.5, 3)
+
+@reflect func f() -> void:
+	send(take)
+
+
+#> 6.3.1 6.3.2.1a 6.3.2.1b: repeating `@reflect` opens the rest both by name and through the method read by name
+#> needs Godot
+#> call f("take")
+#>   [1, 2]
+#>   [3, 4, 5]
+class Base:
+	@reflect func take(a: int) -> void: pass
+
+class More extends Base:
+	@reflect func take(...xs: Array[int]) -> void:
+		print(xs)
+
+@reflect func f(name: StringName) -> void:
+	var p := More.new()
+	p.call(name, 1, 2)
+	(p.get(name) as Callable).unwrap().call(3, 4, 5)

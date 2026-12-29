@@ -63,6 +63,7 @@ struct Method {
 	// for the engine have null as the default of each other one, as the program does not say yet
 	// which are constants, whose values belong there (spec §6.3.2 第 2 点).
 	size_t least = 0;
+	bool variadic = false;
 	std::optional<std::pair<int64_t, int64_t>> range; // Of an override whose int the engine would cut off outside of it.
 };
 

@@ -49,6 +49,7 @@ structure ClosureHead where
   name     : Of
   captures : List Capture
   params   : List VarId
+  sig      : FuncSig
   type     : View
   identity : Option Identity := none
   self     : Option VarId := none
@@ -422,8 +423,10 @@ def Func.slotted (f : Func) : Bool := f.kind == .method || f.kind == .static
 /-- How a function answers for a declaration with another signature (§2.6.3 point 2). Each operation has one operand. There
 is none where the two types are the same. -/
 structure Adapt where
-  /-- For each parameter of the declaration that is asked: from its type to what the function takes there. -/
+  /-- For each parameter position covered before the rest: from the asked type to what the function takes there. -/
   params : List (Option Op)
+  /-- For elements of a variadic tail when both signatures have one. -/
+  rest   : Option Op := none
   /-- From what the function gives to what the declaration does. -/
   result : Option Op
 

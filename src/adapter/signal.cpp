@@ -319,7 +319,9 @@ bool matches_delivery(const TypeRecord &p_signature, const std::vector<const Typ
 	}
 	const size_t n = p_params.size();
 	const Taken inputs = Runtime::taken(p_signature);
-	if (inputs.least < n || inputs.most > n + 1) {
+	const bool takes_n = inputs.least <= n && (inputs.rest || n <= inputs.most);
+	const bool takes_n1 = inputs.least <= n + 1 && (inputs.rest || n + 1 <= inputs.most);
+	if (!takes_n && !takes_n1) {
 		return false;
 	}
 	for (size_t i = 0; i < n; ++i) {
@@ -327,7 +329,7 @@ bool matches_delivery(const TypeRecord &p_signature, const std::vector<const Typ
 			return false;
 		}
 	}
-	return inputs.most == n || inputs.type(n).text == "Object";
+	return takes_n || inputs.type(n).text == "Object";
 }
 
 template <Operation Op>
@@ -370,9 +372,10 @@ uint32_t connection(exec::Thread &, void *p_context, const Slot *p_args, Slot *r
 				return failed(r_payload, "ForeignThread");
 			}
 		}
-		const size_t delivered = count + bool(flags & Object::CONNECT_APPEND_SOURCE_OBJECT);
+		const bool append = bool(flags & Object::CONNECT_APPEND_SOURCE_OBJECT);
+		const size_t delivered = count + append;
 		const Taken inputs = Runtime::taken(signature);
-		if (delivered < inputs.least || delivered > inputs.most) {
+		if (delivered < inputs.least || (!inputs.rest && delivered > inputs.most) || (append && inputs.type(count).text != "Object")) {
 			return failed(r_payload, "ConnectFailed");
 		}
 	}
@@ -486,6 +489,9 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 			const Taken inputs = Runtime::taken(signature);
 			for (size_t i = 0; crosses && i < inputs.most; i++) {
 				crosses = find_crossing(inputs.type(i)) != nullptr;
+			}
+			if (crosses && inputs.rest) {
+				crosses = find_crossing(*inputs.rest) != nullptr;
 			}
 			const TypeRecord &result = *signature.args.back();
 			crosses = crosses && (!returns || result.text == "()" || find_crossing(result));

@@ -94,7 +94,7 @@ def paramsOf : Params → List Param
 def lambda? : Expr → Option Call.Lambda
   | .lambda _ _ _ ps ret b =>
     let returns := lambdaExits ps b
-    some { params := (paramsOf ps).map fun | .mk k _ _ t _ _ _ => (k.id, t.isSome)
+    some { params := (paramsOf ps).map fun | .mk k rest _ t _ _ _ => (k.id, t.isSome, rest)
            by_ := if ret.isSome || returns.isEmpty then .result (root b) else .returns returns }
   | .paren _ e => lambda? e
   | _ => none
@@ -102,7 +102,11 @@ def lambda? : Expr → Option Call.Lambda
 /-- Of a lambda, the types that its parameters have written. -/
 def written? (c : Cx) : Expr → Option Step
   | .lambda _ _ _ ps _ _ => some <| .each <| (paramsOf ps).map fun
-    | .mk k _ _ (some t) _ _ _ => .want k.id (some <$> c.written t)
+    | .mk k rest _ (some t) _ _ _ => .want k.id do
+        let u ← c.written t
+        if rest && !(u.ty matches .array _ | .builtin .bareArray) then
+          .refuse (.mismatch u.ty (.builtin .bareArray)) (c.at_ (Front.Written.ofType t).at_)
+        return some u
     | _ => .stay
   | .paren _ e => written? c e
   | _ => none

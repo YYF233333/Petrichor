@@ -978,6 +978,22 @@ public:
 				if (const Case *c = making(x)) {
 					return make(e, p_entry, x, *c);
 				}
+				if (name == "make" && image.record(x.ty).kind == ValueKind::SEG) {
+					const TypeRecord &seg = image.record(x.ty);
+					if (seg.args.size() != 1 || !seg.args[0]) {
+						return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + image.type_text(x.ty) + no_form(x.ty));
+					}
+					const uint32_t w = seg.args[0]->width;
+					std::vector<uint32_t> widths(x.args.size(), w), ops;
+					if (!operands(e, p_entry, x.args, widths, "a make", ops)) {
+						return false;
+					}
+					emit({ OP_MAKE_SEG, l.offset[x.dst], x.ty, uint32_t(x.args.size()) });
+					for (size_t i = 0; i < ops.size(); i += 2) {
+						code.push_back(ops[i]);
+					}
+					return true;
+				}
 				if (name == "make" || name.rfind("make.", 0) == 0 || name.rfind("field.", 0) == 0 || name == "borrow" || name == "view" || name == "Empty" || name == "Full") {
 					const TyId of = x.op.args.empty() ? x.ty : x.op.args[0];
 					return fail(LoadError::MALFORMED, s(e.name) + ": there is no " + name + " of " + image.type_text(of) + " on these operands");

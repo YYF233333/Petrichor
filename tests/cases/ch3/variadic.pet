@@ -1,0 +1,193 @@
+#> each case is a program
+
+
+#> 3.3.3a 2.6.3.1b: a function value keeps the signature that it was made with, however few its type gives
+#> call f()
+#>   0 3
+#>   1
+#>   2
+#>   1 10 []
+#>   1 2 [3]
+#>   [[1], [2]]
+@reflect func f() -> void:
+	var g := count
+	print(g.call(), " ", g.call(1, 2, 3))
+	var any: func(...Array[int]) -> int = count
+	print(any.call(4))
+	var two: func(int, int) -> int = count
+	print(two.call(5, 6))
+	var one: func(int) -> String = pair
+	print(one.call(1))
+	var three: func(int, int, int) -> String = pair
+	print(three.call(1, 2, 3))
+	print([1, 2].map(boxed))
+
+func count(...xs: Array[int]) -> int:
+	return xs.size()
+
+func pair(a: int, b: int = a * 10, ...xs: Array[int]) -> String:
+	return str(a) + " " + str(b) + " " + str(xs)
+
+func boxed(...xs: Array[int]) -> Array[int]:
+	return xs
+
+
+#> 3.3.4a 3.3.4c: what `bind` adds lands in the rest, or in a fixed parameter where the call gives few
+#> call f()
+#>   x ["y"]
+#>   - ["x", "y"]
+#>   - ["a", "x", "y"]
+#>   2.0 []
+#>   1.5 [2]
+@reflect func f() -> void:
+	var g := joined.bind("x", "y")
+	print(g.call())
+	print(g.call("-"))
+	print(g.call("-", "a"))
+	var h := mixed.bind(2)
+	print(h.call())
+	print(h.call(1.5))
+
+func joined(sep: String, ...parts: Array[String]) -> String:
+	return sep + " " + str(parts)
+
+func mixed(a: float, ...xs: Array[int]) -> String:
+	return str(a) + " " + str(xs)
+
+
+#> 3.2.2b 3.2.2c 3.3.5a: a lambda, also one whose rest gets its type from its place
+#> call f()
+#>   0 2
+#>   7
+#>   [1, 2]
+#>   [1, 5, 6]
+@reflect func f() -> void:
+	var g := func(...xs: Array[int]) -> int: return xs.size()
+	print(g.call(), " ", g.call(1, 2))
+	var h: func(int, int) -> int = func(...xs): return xs[0] + xs[1]
+	print(h.call(3, 4))
+	var k := func(a: int, b: int = a * 2, ...more: Array[int]): return [a, b] + more
+	print(k.call(1))
+	print(k.call(1, 5, 6))
+
+
+#> 3.5.4.1 3.5.4.2: the rest settles a type parameter
+#> call f()
+#>   [1, 2]
+#>   [1.0]
+@reflect func f() -> void:
+	print(listed(1, 2))
+	print(listed[float](1))
+
+func listed[T](...xs: Array[T]) -> Array[T]:
+	return xs
+
+
+#> 3.2.2c 3.3.5a 4.1.1.1b1: a rest can supply types for both a fixed parameter and a rest, or follow fixed parameters of the same type
+#> call f()
+#>   [7.0]
+#>   [1.5, 2.0, 3.0]
+#>   a [4]
+#>   b [5, 6, 7]
+@reflect func f() -> void:
+	var n := 7
+	var g: func(...Array[float]) -> Array[float] = func(first = n, ...xs): return [first] + xs
+	n = 8
+	print(g.call())
+	print(g.call(1.5, 2, 3))
+	var h: func(String, int, int = ..., ...Array[int]) -> void = func(label, ...xs): print(label, " ", xs)
+	h.call("a", 4)
+	h.call("b", 5, 6, 7)
+
+
+#> 3.3.4b 3.3.4d: a target can select either side of a gap in the lengths that work
+#> call f()
+#>   5 default []
+#>   1 a [5]
+#>   2 b [3, 4, 5]
+func show(a: int, b: String = "default", ...xs: Array[int]) -> void:
+	print(a, " ", b, " ", xs)
+
+@reflect func f() -> void:
+	var none: func() -> void = show.bind(5)
+	var many: func(int, String, ...Array[int]) -> void = show.bind(5)
+	none.call()
+	many.call(1, "a")
+	many.call(2, "b", 3, 4)
+
+
+#> 3.5.4.1 3.5.4.3 3.2.3.3a: all the arguments contribute, and an empty call can take its type from the result
+#> call f()
+#>   [1.0, 2.5, 3.0]
+#>   [4]
+#>   ["a", "b"]
+func collected[T](...xs: Array[T]) -> Array[T]:
+	return xs
+
+@reflect func f() -> void:
+	print(collected(1, 2.5, 3))
+	var empty: Array[int] = collected()
+	empty.append(4)
+	print(empty)
+	var two: func(String, String) -> Array[String] = collected
+	print(two.call("a", "b"))
+
+
+#> 3.2.2c 3.3.1a 3.1.1.5: an alias names the array, and a bare array takes each value as a Variant
+#> call f()
+#>   [1, 2]
+#>   [1, "a", <null>, 2.5]
+const Ints = Array[int]
+
+@reflect func f() -> void:
+	var g := func(...xs: Ints): return xs
+	var h := func(...xs: Array): return xs
+	print(g.call(1, 2))
+	print(h.call(1, "a", null, 2.5))
+
+
+#> 3.3.4a 3.3.4c: a bound integer can fill either fixed position but cannot reach the strings
+#> call f()
+#>   7 8 []
+#>   2 7 []
+#>   3 7 ["x"]
+func show(a: int, b: int = a + 1, ...words: Array[String]) -> void:
+	print(a, " ", b, " ", words)
+
+@reflect func f() -> void:
+	var g := show.bind(7)
+	g.call()
+	g.call(2)
+	var h := show.bind(7, "x")
+	h.call(3)
+
+
+#> 3.3.4a 3.3.4b 3.2.1h1: the target decides which array to make for `bind([])` and the calls share it
+#> call f()
+#>   [1] []
+#>   [1, 1] []
+#>   [2, 1] [["z"]]
+#>   [3, 1] [["a"], ["z", "z"]]
+func add(first: Array[int], ...rows: Array[Array[String]]) -> void:
+	first.append(1)
+	if not rows.is_empty():
+		rows[-1].append("z")
+	print(first, " ", rows)
+
+@reflect func f() -> void:
+	var zero: func() -> void = add.bind([])
+	var more: func(Array[int], ...Array[Array[String]]) -> void = add.bind([])
+	zero.call()
+	zero.call()
+	more.call([2])
+	more.call([3], ["a"])
+
+
+#> 3.2.2c 3.5.4.1 3.5.4.3: the remaining arguments give the lambda both of its input types
+#> call f()
+#>   [2.5, 1.0]
+func reversed[T](pair: func(T, T) -> Array[T], ...xs: Array[T]) -> Array[T]:
+	return pair.call(xs[1], xs[0])
+
+@reflect func f() -> void:
+	print(reversed(func(...values): return values, 1, 2.5))

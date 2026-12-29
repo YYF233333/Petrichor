@@ -287,6 +287,10 @@ public:
 				if (name == "Type" && x.args.size() == 1) {
 					return plain(ValueKind::TYPE, width::TYPE);
 				}
+				if (name == "Seg" && x.args.size() == 1) {
+					f.holds = true;
+					return plain(ValueKind::SEG, width::SEG);
+				}
 				if (name == "Unowned" && x.args.size() == 1 && (class_of(x.args[0]) || is_interface(x.args[0]))) {
 					f.like = x.args[0];
 					return f;

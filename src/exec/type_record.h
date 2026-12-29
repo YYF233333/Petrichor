@@ -30,6 +30,7 @@ enum class ValueKind {
 	TASK,
 	TYPE, // Type[T]: the address of T's record.
 	FUNC, // The address of a Function (exec/function.h). `args`: the parameters, the items of a rest, the result.
+	SEG, // The address of a Seg (exec/function.h), or 0 when empty. `args`: the element type.
 	SIGNAL, // Signal[P]: the source identity and the name.
 	ENGINE, // A value of the engine's own, as ptrcall has it; `engine` says which.
 	ARRAY, // Array[T]: its slot is the engine's Array.

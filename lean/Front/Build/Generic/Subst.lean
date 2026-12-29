@@ -81,7 +81,7 @@ def filling {part : List Ty} {t : Ty} (f : Check.Filling part t) : Check.Filling
   { new := form cs σ rfl f.new, put := form cs σ rfl f.put, done := form cs σ rfl f.done }
 
 def adapt (a : Adapt) : Adapt :=
-  { params := a.params.map (·.map (op cs σ)), result := a.result.map (op cs σ) }
+  { params := a.params.map (·.map (op cs σ)), rest := a.rest.map (op cs σ), result := a.result.map (op cs σ) }
 
 private def vars (xs : List Var) : List Var := xs.map fun x => { x with type := Ty.subst σ x.type }
 
@@ -122,6 +122,7 @@ private def head (h : ClosureHead) : ClosureHead :=
   { h with
     cls := (part cs h.cls args).1, decl, typeArgs, identity
     captures := h.captures.map fun c => { c with type := Ty.subst σ c.type }
+    sig := h.sig.subst σ
     type := View.subst (σ.map fun (p, t) => (p, Ty.unnamed t)) h.type }
 
 mutual

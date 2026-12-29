@@ -309,7 +309,7 @@ def tellsOf (n : UInt32) (t : Told) : Judge St (List Tell) := do
   | .value => return tells n t.place.ty (← Step.shape t.arg)
   | .returns rs => return (← Step.given rs).flatMap (tells n t.place.ty)
   | .result fn => return (← look (.goal fn)).toList.flatMap fun r => tells n t.place.ty (.val t.arg r {})
-  | .param k => return (← look (.goal k)).toList.flatMap fun u => bound n t.place.ty u.ty
+  | .param k isRest => return (← look (.goal k)).toList.flatMap fun u => bound n t.place.ty (if isRest then (Front.restElem u).ty else u.ty)
 
 /-- The type `p`, with what the arguments of the call tell of the open types in it, and then its place. `none`: that is too
 little. All that tells of them has been looked at. -/
@@ -333,7 +333,7 @@ def settle (w : Where) (n : UInt32) (args : List UInt32) : Judge St Callee := do
     return (← (← j).mapM (climbed w n)).flatten.filterMap fun
       | .same i t => if settled t then some (⟨⟨0xFFFFFFFE, n⟩, i⟩, t.unnamed) else none
       | _ => none
-  let looked := k.told.filter fun t => (t.by_ matches .param _) || args.contains t.arg
+  let looked := k.told.filter fun t => (t.by_ matches .param ..) || args.contains t.arg
   let σ := (← exactly (place n k.result.ty)) ++ (← looked.mapM (exactly <| tellsOf n ·)).flatten
   return if σ.isEmpty then k else k.put σ
 

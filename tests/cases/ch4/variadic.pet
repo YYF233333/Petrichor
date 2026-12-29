@@ -1,0 +1,335 @@
+#> each case is a program
+
+
+#> 3.3.1a 4.1.1.1b1: each argument of the rest is converted on its own, and every call makes an array of its own
+#> call f()
+#>   [1.0, 2.5]
+#>   [] [7.0]
+@reflect func f() -> void:
+	print(floats(1, 2.5))
+	var a := floats()
+	a.append(7)
+	print(floats(), " ", a)
+
+func floats(...xs: Array[float]) -> Array[float]:
+	return xs
+
+
+#> 3.3.1a 2.6.3.3b: structs, constructors, `super`, static functions
+#> call f()
+#>   16
+#>   [1, 2, 3]
+#>   [4, 4, 5]
+#>   3
+@reflect func f() -> void:
+	print(Tally(base = 10).plus(1, 2, 3))
+	print(Bag.new(1, 2, 3).items)
+	print(Sack.new(4, 5).items)
+	print(Bag.count(7, 8, 9))
+
+struct Tally:
+	var base: int
+
+	func plus(...more: Array[int]) -> int:
+		var total := base
+		for m in more:
+			total += m
+		return total
+
+class Bag:
+	var items: Array[int]
+
+	func _init(...given: Array[int]) -> void:
+		items = given
+
+	static func count(...xs: Array[int]) -> int:
+		return xs.size()
+
+class Sack extends Bag:
+	func _init(n: int, ...given: Array[int]) -> void:
+		super(n, n)
+		items.append_array(given)
+
+
+#> 2.6.3.1b 4.1.1.1b1: through an interface the arguments fill the parameters of the method that runs
+#> call f()
+#>   9 []
+#>   1 [2, 3]
+interface Adds:
+	func add(...xs: Array[int]) -> String
+
+class First implements Adds:
+	pub func add(first: int = 9, ...xs: Array[int]) -> String:
+		return str(first) + " " + str(xs)
+
+@reflect func f() -> void:
+	var a: Adds = First.new()
+	print(a.add())
+	print(a.add(1, 2, 3))
+
+
+#> 2.6.3.1b 3.2.2c 4.1.1.1b1: an override takes fewer fixed parameters, so only the arguments actually given go into its array
+#> call f()
+#>   [1]
+#>   [2, 3]
+#>   [4, 5, 6, 7]
+class Prefix:
+	func take(a: int, b: int = 99, ...xs: Array[int]) -> void:
+		print("base")
+
+class All extends Prefix:
+	func take(...xs) -> void:
+		print(xs)
+
+@reflect func f() -> void:
+	var p: Prefix = All.new()
+	p.take(1)
+	var g := p.take
+	g.call(2, 3)
+	g.call(4, 5, 6, 7)
+
+
+#> 3.3.1a 4.1.1.1b1: an explicit None fills a position, including one for which the function has a default
+#> call f()
+#>   Some(9) []
+#>   None []
+#>   None [Some(2), None]
+func take(first: int? = 9, ...xs: Array[int?]) -> void:
+	print(first, " ", xs)
+
+@reflect func f() -> void:
+	var g: func(...Array[int?]) -> void = take
+	g.call()
+	g.call(None)
+	g.call(None, 2, None)
+
+
+#> 3.3.4a 4.1.1.1b 4.1.1.1b1: chained binds evaluate once in source order and append from the last bind to the first
+#> call f()
+#>   4
+#>   2
+#>   3
+#>   0
+#>   1
+#>   [0, 1, 2, 3, 4]
+#>   [2, 3, 4]
+func mark(n: int) -> int:
+	print(n)
+	return n
+
+@reflect func f() -> void:
+	var collect := func(...xs: Array[int]): return xs
+	var g := collect.bind(mark(4)).bind(mark(2), mark(3))
+	var a := g.call(mark(0), mark(1))
+	print(a)
+	a.clear()
+	print(g.call())
+
+
+#> 4.1.1.1b1 4.2.1b 3.2.1h1: the array of arguments is new, and an array passed as one argument stays shared
+#> call f()
+#>   [[2], [3]]
+#>   [[1, 4]] [1, 4]
+func rows(...xs: Array[Array[int]]) -> Array[Array[int]]:
+	return xs
+
+@reflect func f() -> void:
+	var row := [1]
+	var g := rows.bind(row)
+	var a := g.call([])
+	a[0].append(2)
+	a[1].append(4)
+	a[1] = [3]
+	print(a)
+	print(g.call(), " ", row)
+
+
+#> 3.3.3a 4.2.3.2 4.2.3.3: a constructor and a static method take the rest, and a struct method keeps its receiver
+#> call f()
+#>   [1, 2, 3]
+#>   2
+#>   14
+class Bag:
+	var items: Array[int]
+
+	func _init(...xs: Array[int]) -> void:
+		items = xs
+
+	static func count(...xs: Array[int]) -> int:
+		return xs.size()
+
+struct Offset:
+	var n: int
+
+	func add(...xs: Array[int]) -> int:
+		return n + xs[0]
+
+@reflect func f() -> void:
+	var make := Bag.new
+	var count := Bag.count
+	var offset := Offset(n = 10)
+	var add := offset.add
+	offset.n = 20
+	print(make.call(1, 2, 3).items)
+	print(count.call(1, 2))
+	print(add.call(4))
+
+
+#> 2.6.3.1c 4.1.1.1b1: each argument can go to a wider type, and the function can add an item of that type
+#> call f()
+#>   true false
+class Base:
+	pass
+
+class Child extends Base:
+	pass
+
+func wider(...xs: Array[Base]) -> Array[Base]:
+	xs.append(Base.new())
+	return xs
+
+@reflect func f() -> void:
+	var g: func(...Array[Child]) -> Array[Base] = wider
+	var c := Child.new()
+	var a := g.call(c)
+	print(a[0] == c, " ", a[1] is Child)
+
+
+#> 2.6.3.1b 4.1.1.1b1 4.2.3.4: two views of one lambda keep its identity and pass only the given arguments
+#> call f()
+#>   true
+#>   9 []
+#>   1 []
+#>   2 [3]
+#>   4 [5, 6]
+@reflect func f() -> void:
+	var g := func(a: int = 9, ...xs: Array[int]): print(a, " ", xs)
+	var p: func(int = ..., int = ..., int = ...) -> void = g
+	var q: func(int = ..., int = ..., int = ...) -> void = g
+	print(p == q)
+	p.call()
+	p.call(1)
+	q.call(2, 3)
+	q.call(4, 5, 6)
+
+
+#> 3.3.5a 3.3.5c 4.1.1.1b1: a returned lambda keeps the outer array and gets a fresh one of its own
+#> call f()
+#>   [1, 2, 3]
+#>   [1, 2, 3, 4]
+#>   []
+func keep(...xs: Array[int]) -> func(...Array[int]) -> Array[int]:
+	return func(...more):
+		xs.append_array(more)
+		more.clear()
+		return xs
+
+@reflect func f() -> void:
+	var a := keep(1)
+	var b := keep()
+	print(a.call(2, 3))
+	print(a.call(4))
+	print(b.call())
+
+
+#> 4.3.1.1b 4.1.1.2b: clearing the array leaves the caller's arguments alive, and an early return skips the call
+#> call f()
+#>   cleared
+#>   got 2
+#>   drop b
+#>   drop a
+#>   drop first
+#>   None
+func count(...xs: Array[Item]) -> int:
+	var n := xs.size()
+	xs.clear()
+	print("cleared")
+	return n
+
+func attempt(middle: Item?) -> int?:
+	return count(Item.new("first"), middle?, Item.new("last"))
+
+@reflect func f() -> void:
+	print("got ", count(Item.new("a"), Item.new("b")))
+	print(attempt(None))
+
+
+#> 4.2.2.2a 4.1.1.1b1 2.6.3.1b: an argument keeps its binding when the override takes it as a fixed parameter
+#> needs Godot
+#> call f()
+#>   ! BindingTerminated at `first.hp`
+class Unit:
+	var hp: int = 9
+
+class A:
+	func take(...xs: Array[Unit]) -> void: pass
+
+class B extends A:
+	func take(first: Unit = Unit.new(), ...xs: Array[Unit]) -> void:
+		print(first.hp)
+
+@reflect func f() -> void:
+	var old := Unit.new()
+	var s := old.get_script()
+	old.set_script(null)
+	old.set_script(s)
+	var a: A = B.new()
+	a.take(old)
+
+
+#> 4.2.2.2a 3.3.4a 4.1.1.1b1: an argument keeps its binding when `bind` puts another behind it
+#> needs Godot
+#> call f()
+#>   ! BindingTerminated at `first.hp`
+class Unit:
+	var hp: int = 9
+
+func take(first: Unit = Unit.new(), ...xs: Array[Unit]) -> void:
+	print(first.hp)
+
+@reflect func f() -> void:
+	var old := Unit.new()
+	var s := old.get_script()
+	old.set_script(null)
+	old.set_script(s)
+	take.bind(Unit.new()).call(old)
+
+
+#> 2.6.3.1b 4.1.1.1b1: an override puts a parameter with a default behind one that is held
+#> call f()
+#>   tag 7 []
+#>   tag 1 [2]
+class A:
+	func take(tag: String, ...xs: Array[int]) -> void: pass
+
+class B extends A:
+	func take(tag: String, n: int = 7, ...xs: Array[int]) -> void:
+		print(tag, " ", n, " ", xs)
+
+@reflect func f() -> void:
+	var a: A = B.new()
+	a.take("tag")
+	a.take("tag", 1, 2)
+
+
+#> 4.2.3.1 4.2.3.5 3.4.1b: a method that an override makes longer is one function through both classes
+#> call f()
+#>   true
+#>   true
+#>   false
+signal hit(n: int)
+
+class A:
+	func complete(...xs: Array[int]) -> void: pass
+
+class B extends A:
+	func complete(n: int = 7, ...xs: Array[int]) -> void: pass
+
+@reflect func f() -> void:
+	var b := B.new()
+	var a: A = b
+	print(a.complete == b.complete)
+	hit.connect(a.complete)
+	print(hit.is_connected(b.complete))
+	hit.disconnect(b.complete)
+	print(hit.is_connected(a.complete))

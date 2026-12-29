@@ -122,13 +122,22 @@ def store (at_ : Scope) (on : Val) (x : Slot) (t : Ty) (v : Val) (is : Option Ty
 
 def given (fn : FuncUse) (args : List Val) : M (List CoreE.Expr × Steps) := do
   let params := fn.sig.params
-  unless fn.sig.req.length ≤ args.length && args.length ≤ params.length do
+  unless fn.sig.req.length ≤ args.length && (fn.sig.rest.isSome || args.length ≤ params.length) do
     stop s!"{← nameOf fn.decl} is called with another number of arguments"
-  let (args, steps) ← toldAll params args
-  let xs ← (params.zip args).mapM fun (t, v) => owned t v
+  let argTys := (List.range args.length).filterMap fun i => params[i]? <|> fn.sig.rest
+  let (args, steps) ← toldAll argTys args
+  let xs ← (argTys.zip args).mapM fun (t, v) => owned t v
   match ← argsOf fn.sig with
   | none => return (xs, steps)
-  | some all => return ([.op (.make all s!"A{xs.length}") xs .none], steps)
+  | some all => match fn.sig.rest with
+    | some w =>
+      if xs.length < params.length then
+        return ([.op (.make all s!"A{xs.length}") xs .none], steps)
+      else
+        let seg ← segType w
+        let tail := CoreE.Expr.op (.make seg "") (xs.drop params.length) .none
+        return ([.op (.make all s!"A{params.length}") (xs.take params.length ++ [tail]) .none], steps)
+    | none => return ([.op (.make all s!"A{xs.length}") xs .none], steps)
 
 /-- Sets the class `c` up if nobody has done so yet (§5.2.1). -/
 def ready (at_ : Scope) (c : DeclId) : M CoreE.Expr :=

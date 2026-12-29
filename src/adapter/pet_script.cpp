@@ -356,7 +356,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			GDExtensionMethodInfo &method = list[(*r_count)++];
 			method.name = m.key._native_ptr();
 			method.return_value = m.value.result._to_gdextension();
-			method.flags = METHOD_FLAGS_DEFAULT;
+			method.flags = METHOD_FLAGS_DEFAULT | (m.value.variadic ? METHOD_FLAG_VARARG : 0);
 			method.argument_count = uint32_t(m.value.params.size());
 			method.arguments = new GDExtensionPropertyInfo[m.value.params.size()];
 			std::transform(m.value.params.begin(), m.value.params.end(), method.arguments, [](const PropertyInfo &p_param) { return p_param._to_gdextension(); });
@@ -759,6 +759,7 @@ Method method_of(exec::EntryRef p_entry, bool p_on_object = true) {
 	}
 	const Taken taken = Runtime::taken(p_entry, p_on_object);
 	method.least = taken.least;
+	method.variadic = taken.rest != nullptr;
 	for (size_t i = 0; i < taken.most; i++) {
 		method.params.push_back(described(taken.type(i), PROPERTY_USAGE_DEFAULT));
 	}
@@ -1316,7 +1317,7 @@ namespace {
 
 Dictionary method_info(const StringName &p_name, const Method &p_method, uint32_t p_flags = METHOD_FLAGS_DEFAULT) {
 	MethodInfo info(p_method.result, p_name);
-	info.flags = p_flags;
+	info.flags = p_flags | (p_method.variadic ? METHOD_FLAG_VARARG : 0);
 	for (const PropertyInfo &param : p_method.params) {
 		info.arguments.push_back(param);
 	}
@@ -1343,7 +1344,11 @@ PropertyInfo made_by(const PetScript &p_script) {
 } // namespace
 
 bool PetScript::takes_arguments() const {
-	return cls && cls->attach && Runtime::taken(cls->attach).most > 0;
+	if (!cls || !cls->attach) {
+		return false;
+	}
+	const Taken taken = Runtime::taken(cls->attach);
+	return taken.most > 0 || taken.rest != nullptr;
 }
 
 bool PetScript::_has_method(const StringName &p_method) const {

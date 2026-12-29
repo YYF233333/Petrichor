@@ -446,24 +446,40 @@ def Program.covariant (p : Program) (a t : TyId) : Bool :=
   | some (.named n _), some (.named m _) => n == m && covariantSum n
   | _, _ => false
 
-/-- The lists of arguments that a function of the parameters `ps` takes. Its one parameter can be
-`Args[G]`, of two cases or more, where `Aj` has the first `j` of the longest (§8.2.1 point 3). -/
-def Program.argLists (p : Program) (ps : Array TyId) : List (List TyId) :=
+/-- The calling shape of a function's parameters `ps`: minimum argument count, fixed parameter
+types, and optional variadic tail element type (§8.2.1 point 3). -/
+def Program.argShape (p : Program) (ps : Array TyId) : Nat × List TyId × Option TyId :=
   match ps.toList with
   | [t] => match p.types[t.toNat]? with
     | some (.sum arms .value) =>
       let arms := arms.toList.map fun (tag, fs) => (tag, fs.toList.map (·.2))
-      let all := (arms.getLastD ("", [])).2
-      let counts := (List.range (all.length + 1)).drop (all.length + 1 - arms.length)
-      if arms.length > 1 && arms == counts.map fun j => (s!"A{j}", all.take j) then arms.map (·.2) else [[t]]
-    | _ => [[t]]
-  | ts => [ts]
+      let last := (arms.getLastD ("", [])).2
+      let (fixed, rest) := match last.getLast? with
+        | some s => match p.kindOf s with
+          | .seg w => (last.dropLast, some w)
+          | _ => (last, none)
+        | none => (last, none)
+      let least := fixed.length + 1 - arms.length
+      let ok := (rest.isSome || arms.length > 1) && arms.length > 0 && arms.length ≤ fixed.length + 1 &&
+        arms == ((List.range (fixed.length + 1)).drop least).map fun j =>
+          let tail := if j == fixed.length then last.drop fixed.length else []
+          (s!"A{j}", fixed.take j ++ tail)
+      if ok then (least, fixed, rest) else (1, [t], none)
+    | _ => (1, [t], none)
+  | ts => (ts.length, ts, none)
 
 /-- A function that takes all that one of type `t` does. The call regroups the arguments. -/
 def Program.funcView (p : Program) (a t : TyId) : Bool :=
   match p.types[a.toNat]?, p.types[t.toNat]? with
   | some (.func ps o rest r), some (.func qs o' rest' u) =>
-    o == 0 && o' == 0 && rest.isNone && rest'.isNone && r == u && (p.argLists qs).all (p.argLists ps).contains
+    if o == 0 && o' == 0 && rest.isNone && rest'.isNone && r == u then
+      let (leastF, fixedF, restF) := p.argShape ps
+      let (leastG, fixedG, restG) := p.argShape qs
+      let bound := if restG.isSome then max fixedG.length fixedF.length + 1 else fixedG.length
+      leastF ≤ leastG &&
+        (restF.isSome || (restG.isNone && fixedG.length ≤ fixedF.length)) &&
+        (List.range bound).all fun i => (fixedF[i]? <|> restF) == (fixedG[i]? <|> restG)
+    else false
   | _, _ => false
 
 /-- A view leaves each constructor and its holdings in place. Compare the

@@ -112,6 +112,51 @@ const BindingRef *receiver_of(Slot p_function) {
 	return f.site->kind == FunctionSite::METHOD ? reinterpret_cast<const BindingRef *>(f.bound.data()) : nullptr;
 }
 
+bool copy_seg(const TypeRecord &, const Slot *p_from, Slot *r_to) {
+	const Seg *src = seg_of(*p_from);
+	if (!src) {
+		*r_to = 0;
+		return true;
+	}
+	const TypeRecord &elem = *src->elem;
+	const uint32_t w = elem.width;
+	auto *dst = new Seg{ &elem, src->count, std::vector<Slot>(src->count * w) };
+	for (size_t i = 0; i < src->count; i++) {
+		const Slot *at = src->slots.data() + i * w;
+		Slot *out = dst->slots.data() + i * w;
+		if (elem.copy) {
+			if (!elem.copy(elem, at, out)) {
+				if (elem.drop) {
+					while (i-- > 0) {
+						elem.drop(elem, dst->slots.data() + i * w);
+					}
+				}
+				delete dst;
+				return false;
+			}
+		} else {
+			std::copy_n(at, w, out);
+		}
+	}
+	*r_to = Slot(uintptr_t(dst));
+	return true;
+}
+
+void drop_seg(const TypeRecord &, Slot *p_value) {
+	Seg *seg = seg_of(*p_value);
+	if (!seg) {
+		return;
+	}
+	*p_value = 0;
+	if (seg->elem->drop) {
+		const uint32_t w = seg->elem->width;
+		for (size_t i = seg->count; i-- > 0;) {
+			seg->elem->drop(*seg->elem, seg->slots.data() + i * w);
+		}
+	}
+	delete seg;
+}
+
 bool takes_arguments(const Image &p_image, const std::vector<k::TyId> &p_inputs, size_t p_from) {
 	const k::TyNode::Sum *all = nullptr;
 	for (size_t i = p_from; i < p_inputs.size(); i++) {
@@ -122,16 +167,31 @@ bool takes_arguments(const Image &p_image, const std::vector<k::TyId> &p_inputs,
 	if (!all) {
 		return true;
 	}
-	if (p_inputs.size() != p_from + 1 || all->arms.size() < 2 || all->arms.back().second.size() + 1 < all->arms.size()) {
+	if (p_inputs.size() != p_from + 1 || all->arms.empty()) {
 		return false;
 	}
 	const auto &longest = all->arms.back().second;
-	size_t count = longest.size() + 1 - all->arms.size();
-	return std::all_of(all->arms.begin(), all->arms.end(), [&](const auto &p_arm) {
-		const auto &[tag, given] = p_arm;
+	const auto is_seg = [&](k::TyId t) {
+		const auto *n = p_image.program().types[t].if_is<k::TyNode::Named>();
+		return n && p_image.str(n->name) == "Seg" && n->args.size() == 1;
+	};
+	const bool has_rest = !longest.empty() && is_seg(longest.back().second);
+	const size_t fixed = has_rest ? longest.size() - 1 : longest.size();
+	if ((!has_rest && all->arms.size() < 2) || fixed + 1 < all->arms.size()) {
+		return false;
+	}
+	size_t count = fixed + 1 - all->arms.size();
+	for (size_t i = 0; i < all->arms.size(); i++) {
+		const auto &[tag, given] = all->arms[i];
 		const size_t n = count++;
-		return given.size() == n && p_image.str(tag) == "A" + std::to_string(n) && std::equal(given.begin(), given.end(), longest.begin(), [](const auto &a, const auto &b) { return a.second == b.second; });
-	});
+		const bool last = i + 1 == all->arms.size();
+		const size_t want = n + (last && has_rest ? 1 : 0);
+		if (given.size() != want || p_image.str(tag) != "A" + std::to_string(n) ||
+				!std::equal(given.begin(), given.begin() + n, longest.begin(), [](const auto &a, const auto &b) { return a.second == b.second; })) {
+			return false;
+		}
+	}
+	return true;
 }
 
 const TypeRecord *together(const TypeRecord &p_signature) {
@@ -139,15 +199,69 @@ const TypeRecord *together(const TypeRecord &p_signature) {
 	return all && all->kind == ValueKind::SUM && all->role == k::SumRole::VALUE && all->name.empty() ? all : nullptr;
 }
 
+const TypeRecord *rest_of(const TypeRecord &p_args) {
+	if (p_args.cases.empty() || p_args.cases.back().parts.empty()) {
+		return nullptr;
+	}
+	const TypeRecord *last = p_args.cases.back().parts.back().type;
+	return last && last->kind == ValueKind::SEG && !last->args.empty() ? last->args.front() : nullptr;
+}
+
 void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args, Slot *r_args) {
 	const TypeRecord *some = together(p_as), &all = *together(p_own);
-	const size_t count = some ? some->case_of(p_args).parts.size() : p_as.args.size() - 1;
-	const Case &to = all.cases[count - all.cases.front().parts.size()];
+	const Case *from = some ? &some->case_of(p_args) : nullptr;
+	const bool from_has_seg = from && from == &some->cases.back() && rest_of(*some) != nullptr;
+	const size_t from_fixed = from ? from->parts.size() - size_t(from_has_seg) : p_as.args.size() - 1;
+	Seg *in_seg = from_has_seg ? seg_of(p_args[from->parts.back().offset]) : nullptr;
+	const size_t seg_count = in_seg ? in_seg->count : 0;
+	const size_t total = from_fixed + seg_count;
+
+	const TypeRecord *own_rest = rest_of(all);
+	const size_t own_fixed = all.cases.back().parts.size() - size_t(own_rest != nullptr);
+	const size_t own_least = own_fixed + 1 - all.cases.size();
+	const bool to_has_seg = own_rest != nullptr && total >= own_fixed;
+	const Case &to = to_has_seg ? all.cases.back() : all.cases[total - own_least];
 	all.mark(to, r_args);
-	for (const Part &part : to.parts) {
-		std::copy_n(p_args, part.width, r_args + part.offset);
-		p_args += part.width;
+
+	std::vector<const Slot *> fixed_src(from_fixed);
+	if (from) {
+		for (size_t i = 0; i < from_fixed; i++) {
+			fixed_src[i] = p_args + from->parts[i].offset;
+		}
+	} else {
+		const Slot *at = p_args;
+		for (size_t i = 0; i < from_fixed; i++) {
+			fixed_src[i] = at;
+			at += p_as.args[i]->width;
+		}
 	}
+	const auto source_of = [&](size_t i) -> const Slot * {
+		return i < from_fixed ? fixed_src[i] : in_seg->slots.data() + (i - from_fixed) * in_seg->elem->width;
+	};
+
+	const size_t n_fixed = std::min(total, own_fixed);
+	for (size_t i = 0; i < n_fixed; i++) {
+		const Part &part = to.parts[i];
+		std::copy_n(source_of(i), part.width, r_args + part.offset);
+	}
+	if (to_has_seg) {
+		const size_t rem = total - own_fixed;
+		Slot &out_slot = r_args[to.parts.back().offset];
+		if (rem == 0) {
+			out_slot = 0;
+		} else if (own_fixed == from_fixed && in_seg && in_seg->elem == own_rest) {
+			out_slot = Slot(uintptr_t(in_seg));
+			in_seg = nullptr;
+		} else {
+			const uint32_t w = own_rest->width;
+			auto *out_seg = new Seg{ own_rest, rem, std::vector<Slot>(rem * w) };
+			for (size_t k = 0; k < rem; k++) {
+				std::copy_n(source_of(own_fixed + k), w, out_seg->slots.data() + k * w);
+			}
+			out_slot = Slot(uintptr_t(out_seg));
+		}
+	}
+	delete in_seg;
 }
 
 Outcome run_function(Thread &p_thread, Slot p_function, const Slot *p_args, const TypeRecord *p_as) {

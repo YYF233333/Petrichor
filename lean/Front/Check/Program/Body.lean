@@ -439,11 +439,24 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
         return (defaults, ss)
       go.run (← locals)
     let ((defaults, ss), vs) ← (⟨fun v s => make.run v { s with locals := scope.locals }⟩ : Judge St _)
-    let .func _ _ opt _ result := h.type | lost c n
+    let opt := h.sig.opt
+    let result := h.sig.ret
     unless defaults.length == opt.length do lost c n
+    let emptyRest : List Stm := match h.sig.rest, h.params.getLast? with
+      | some w, some rx =>
+        let rxTy := (vs[rx]?.map (·.type)).getD (.array w)
+        if rxTy == .builtin .bareArray then
+          let form : Check.Form [] (.builtin .bareArray) :=
+            Builtin.of1 (Library.container_bare (.array .variant) (.builtin .bareArray)) (.row (Library.array_new .variant) .nil)
+          [.bind rx (.op at_ { form } [])]
+        else
+          let form : Check.Form [] (.array w) := .row (Library.array_new w) .nil
+          [.bind rx (.op at_ { form } [])]
+      | _, _ => []
     let bodies := if opt.isEmpty then [ss]
-      else (List.range (opt.length + 1)).map fun j => (defaults.drop j).flatten ++ ss
-    unless bodies.all fun body => Code.holds (.block result.ty body) do lost c n
+      else (List.range (opt.length + 1)).map fun j =>
+        if j < opt.length then (defaults.drop j).flatten ++ emptyRest ++ ss else ss
+    unless bodies.all fun body => Code.holds (.block result body) do lost c n
     return ({ head := h, vars := vs.toList, bodies } : Closure)
   return (main, vars, closures ++ bound.map (·.2))
 

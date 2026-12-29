@@ -69,12 +69,30 @@ Slot connection_target(Slot p_function);
 // called; null of any other function.
 const BindingRef *receiver_of(Slot p_function);
 
+// A variadic argument segment Seg[W] (spec §8.2.1 point 3). Slot 0 is an empty segment.
+struct Seg {
+	const TypeRecord *elem;
+	size_t count;
+	std::vector<Slot> slots;
+};
+
+inline Seg *seg_of(Slot p_value) {
+	return reinterpret_cast<Seg *>(uintptr_t(p_value));
+}
+
+// TypeRecord::copy and drop of Seg[W].
+bool copy_seg(const TypeRecord &p_type, const Slot *p_from, Slot *r_to);
+void drop_seg(const TypeRecord &p_type, Slot *p_value);
+
 // Whether the arguments stand one by one from `p_from` on, or where a call can leave some out, in
 // one parameter together: the Args[G] of spec §8.2.1 第 3 点, whose case `Aj` has the first j of
-// them. No type that the source writes is a sum without a name: T? names Option[T].
+// them, and the last arm ends with `Seg[W]` when variadic. No type that the source writes is a sum
+// without a name: T? names Option[T].
 bool takes_arguments(const Image &p_image, const std::vector<k::TyId> &p_inputs, size_t p_from);
 // The Args[G] of a function type, which the loader has seen to be one, or null.
 const TypeRecord *together(const TypeRecord &p_signature);
+// The element type W if the Args[G] sum ends with Seg[W], or null.
+const TypeRecord *rest_of(const TypeRecord &p_args);
 // Puts the arguments of a call by the signature `p_as` as a function of the signature `p_own` takes them.
 void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args, Slot *r_args);
 

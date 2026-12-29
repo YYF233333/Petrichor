@@ -106,10 +106,10 @@ private def constructorParams (c : DeclId) : M (List CoreK.TyId) := do
 
 def Callee.contract : Callee → M CoreK.Contract
   | c@(.closure h) | c@(.closureTask h) => do
-    let .func async req opt none ret := h.type.ty | stop "the closure needs a fixed signature"
+    let sig := h.sig
     let task := c matches .closureTask _
     let selfTy ← if h.self.isSome then do
-      let t ← coreType h.type.ty
+      let t ← funcTypeOf sig
       let a ← if !task then type (.borrow t) else pure t
       pure [a]
     else pure []
@@ -117,9 +117,9 @@ def Callee.contract : Callee → M CoreK.Contract
       let t ← coreType cap.type
       if h.identity matches some (.method ..) then unheld t
       else if !task && (← get).sigma.owns t then type (.borrow t) else pure t
-    let layer := task || (!async && h.name matches .lambda ..)
-    let outputs ← coreResult (callResult (async && !task) ret)
-    let k ← entryOf h.cls h.name false (.call layer) (selfTy ++ kept ++ (← inputsOf ⟨async, req, opt, none, ret⟩)) outputs
+    let layer := task || (!sig.async && h.name matches .lambda ..)
+    let outputs ← coreResult (callResult (sig.async && !task) sig.ret)
+    let k ← entryOf h.cls h.name false (.call layer) (selfTy ++ kept ++ (← inputsOf sig)) outputs
     let some (code, role) := h.name.nested? | stop "a closure has the name of something else"
     let k := { k with name := (← symbolOf h.cls (.code code)) ++ (← markAt h.decl h.typeArgs) ++ "." ++ ".".intercalate role }
     unless task do return k
@@ -191,11 +191,13 @@ def contractOf (c : Callee) : M (UInt32 × CoreK.Contract) := do
   discard <| claim k.name (← unitOf c.home)
   return (← addContract k, k)
 
-def makeFunction (kind : String) (entry : CoreK.Contract) (t : Ty) : M UInt32 := do
-  let f ← coreType t
+def makeFunctionWith (kind : String) (entry : CoreK.Contract) (f : CoreK.TyId) : M UInt32 := do
   let some r := (← get).sigma.functionRequest s!"func.{kind}.{entry.name}" entry f
     | stop s!"the function type does not match {entry.name}"
   addRequest r
+
+def makeFunction (kind : String) (entry : CoreK.Contract) (t : Ty) : M UInt32 := do
+  makeFunctionWith kind entry (← coreType t)
 
 /-- The call of `c`. Where that is no slot, the entry takes the place of its contract once all entries stand together
 (`CoreE.linkDirect`). -/

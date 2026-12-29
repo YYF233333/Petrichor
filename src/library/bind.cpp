@@ -104,6 +104,9 @@ bool can_refuse(const TypeRecord &p_type) {
 	if (p_type.kind == exec::ValueKind::OBJECT || p_type.kind == exec::ValueKind::BINDING) {
 		return p_type.holds;
 	}
+	if (p_type.kind == exec::ValueKind::SEG) {
+		return !p_type.args.empty() && p_type.args[0] && can_refuse(*p_type.args[0]);
+	}
 	for (const exec::Case &now : p_type.cases) {
 		for (const exec::Part &part : now.parts) {
 			if (can_refuse(*part.type)) {

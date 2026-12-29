@@ -1,6 +1,8 @@
+#include "exec/function.h"
 #include "library/item.h"
 #include "library/rows.gen.h"
 
+#include <algorithm>
 #include <utility>
 
 // The rows on arrays: array.* of src/ops/library.e. The functions that are
@@ -85,6 +87,67 @@ Or<Container> rows::array_filtered(const Type &, const Type &C, Owned p_nodes) {
 
 Container rows::array_new(const Type &T) {
 	return new_array(T);
+}
+
+Container rows::array_of(const Type &T, Owned a0) {
+	Array out = new_array(T);
+	Slot raw = 0;
+	a0.into(&raw);
+	if (exec::Seg *seg = exec::seg_of(raw)) {
+		const uint32_t w = T.width;
+		for (size_t i = 0; i < seg->count; i++) {
+			insert(out, out.size(), into_element(Owned(T, seg->slots.data() + i * w)));
+		}
+		delete seg;
+	}
+	return out;
+}
+
+void rows::seg_join(const Type &, Owned a0, Owned a1, Slot *r0) {
+	Slot s0 = 0, s1 = 0;
+	a0.into(&s0);
+	a1.into(&s1);
+	exec::Seg *first = exec::seg_of(s0), *second = exec::seg_of(s1);
+	if (!first) {
+		*r0 = s1;
+		return;
+	}
+	if (!second) {
+		*r0 = s0;
+		return;
+	}
+	first->count += second->count;
+	first->slots.insert(first->slots.end(), second->slots.begin(), second->slots.end());
+	delete second;
+	*r0 = s0;
+}
+
+void rows::seg_pop(const Type &T, Owned a0, OptionOut out) {
+	Slot raw = 0;
+	a0.into(&raw);
+	exec::Seg *seg = exec::seg_of(raw);
+	if (!seg || seg->count == 0) {
+		delete seg;
+		out.set(false);
+		return;
+	}
+	const uint32_t w = T.width;
+	const auto &pair = out.type.args[0]->cases[0].parts;
+	if (w) {
+		std::copy_n(seg->slots.data(), w, out.slots + pair[0].offset);
+	}
+	Slot tail = 0;
+	if (seg->count > 1) {
+		seg->count -= 1;
+		if (w) {
+			seg->slots.erase(seg->slots.begin(), seg->slots.begin() + ptrdiff_t(w));
+		}
+		tail = raw;
+	} else {
+		delete seg;
+	}
+	out.slots[pair[1].offset] = tail;
+	out.set(true);
 }
 
 void rows::array_push(const Type &, List a0, Owned a1) {

@@ -1,0 +1,169 @@
+#> each case is a program
+
+
+#> 5.3.1 4.1.1.1b1: an async function
+#> call f()
+#>   6 0
+async func total(...xs: Array[int]) -> int:
+	var sum := 0
+	for x in xs:
+		sum += x
+	return sum
+
+async func run() -> void:
+	print(await total(1, 2, 3), " ", await total())
+
+@reflect func f() -> void:
+	run().detach()
+
+
+#> 3.4.1b 3.3.1d: a signal and a `Callable` call it
+#> call f()
+#>   [1, 2]
+#>   3
+#> frame
+#>   [5, 6]
+signal hit(n: int, m: int)
+
+@reflect func f() -> void:
+	hit.connect(heard)
+	hit.emit(1, 2)
+	hit.disconnect(heard)
+	heard.call_deferred(5, 6)
+	print(run(count))
+
+func run(c: Callable) -> Variant:
+	return c.call(1, 2, 3)
+
+func heard(...xs: Array[int]) -> void:
+	print(xs)
+
+func count(...xs: Array[int]) -> int:
+	return xs.size()
+
+
+#> 4.3.1.2e 4.3.1.4 5.3.1c: a suspended async lambda keeps the array and releases its items from first to last
+#> call start()
+#>   waiting
+#> call finish()
+#>   ab
+#>   drop a
+#>   drop b
+signal go()
+
+@reflect func start() -> void:
+	var g := async func(...xs: Array[Item]) -> void:
+		await go
+		print(xs[0].name, xs[1].name)
+	g.call(Item.new("a"), Item.new("b")).detach()
+	print("waiting")
+
+@reflect func finish() -> void:
+	go.emit()
+
+
+#> 3.4.1b 3.2.2c 4.2.3.5: a signal gives the lambda its element type and finds a bound method by the method alone
+#> call f()
+#>   true
+#>   [1, 2, 3]
+#>   3
+#>   false
+signal pair(a: int, b: int)
+
+func take(...xs: Array[int]) -> void:
+	print(xs)
+
+@reflect func f() -> void:
+	pair.connect(take.bind(3))
+	pair.connect(func(...xs): print(xs[0] + xs[1]))
+	print(pair.is_connected(take))
+	pair.emit(1, 2)
+	pair.disconnect(take)
+	print(pair.is_connected(take))
+
+
+#> 3.4.1b 3.3.4a 6.3.4b: with flags known only at the call, the source goes into the rest before the bound object
+#> needs Godot
+#> call f()
+#>   7 1 false
+#>   7 2 true
+@reflect signal hit(n: int)
+
+func take(n: int, ...xs: Array[Object]) -> void:
+	print(n, " ", xs.size(), " ", xs[0] == self)
+
+func send(flags: int) -> void:
+	hit.connect(take.bind(RefCounted.new()), flags)
+	hit.emit(7)
+	hit.disconnect(take)
+
+@reflect func f() -> void:
+	send(0)
+	send(CONNECT_APPEND_SOURCE_OBJECT)
+
+
+#> 5.1.2.2b2 5.1.2.2c 4.1.1.1b1: an inherited constructor gets only the positional arguments, before configuration
+#> call f()
+#>   9 [] 0
+#>   4
+#>   1 [2, 3] 0
+#>   5
+class Bag:
+	var label: int
+
+	func _init(first: int = 9, ...xs: Array[int]) -> void:
+		print(first, " ", xs, " ", label)
+
+class Sack extends Bag:
+	pass
+
+@reflect func f() -> void:
+	print(Sack.new(label = 4).label)
+	print(Sack.new(1, 2, 3, label = 5).label)
+
+
+#> 3.4.1d 3.3.4a 5.3.5.2c: the async method keeps the signal arguments and the bound one while it waits
+#> call start()
+#>   sent
+#> call finish()
+#>   [1, 2, 3]
+signal pair(a: int, b: int)
+signal go()
+
+async func later(...xs: Array[int]) -> void:
+	await go
+	print(xs)
+
+@reflect func start() -> void:
+	pair.connect(later.bind(3))
+	pair.emit(1, 2)
+	pair.disconnect(later)
+	print("sent")
+
+@reflect func finish() -> void:
+	go.emit()
+
+
+#> 3.4.1b 6.3.4b: an extra sender of the wrong type prevents the connection, even with room for more arguments
+#> needs Godot
+#> call start()
+#>   ! ConnectFailed at `hit.connect(take, flags)`
+#> call check()
+#>   false
+#>   [7]
+@reflect signal hit(n: int)
+
+func take(...xs: Array[int]) -> void:
+	print(xs)
+
+func listen(flags: int) -> void:
+	hit.connect(take, flags)
+
+@reflect func start() -> void:
+	listen(CONNECT_APPEND_SOURCE_OBJECT)
+
+@reflect func check() -> void:
+	print(hit.is_connected(take))
+	listen(0)
+	hit.emit(7)
+	hit.disconnect(take)

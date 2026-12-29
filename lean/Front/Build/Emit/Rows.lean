@@ -436,9 +436,13 @@ def isKey (external : Externals) : Ty → Bool
   | .builtin b => b.elem?.isNone
   | t => isItem external t
 
-/-- `Args[G]`: `Aj` holds the first `j` arguments, of which `least` have to be given (§8.2.1). -/
-def argsNode (least : Nat) (ts : List CoreK.TyId) : CoreK.TyNode :=
-  .sum (((List.range (ts.length + 1)).drop least).map fun j => (s!"A{j}", ((ts.take j).map ("", ·)).toArray)).toArray .value
+/-- `Args[G]`: `Aj` holds the first `j` arguments, of which `least` have to be given, and the last
+carries `Seg[W]` when the signature is variadic (§8.2.1). -/
+def argsNode (least : Nat) (ts : List CoreK.TyId) (seg : Option CoreK.TyId := none) : CoreK.TyNode :=
+  let last := ts.length
+  .sum (((List.range (last + 1)).drop least).map fun j =>
+    let tail := if j == last then seg.toList.map ("", ·) else []
+    (s!"A{j}", ((ts.take j).map ("", ·) ++ tail).toArray)).toArray .value
 
 /-- The type as Core-E has it, and the types that it is made of. -/
 def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
@@ -514,14 +518,19 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .record names parts => do
       let fields := names.map (← read).externals.text
       made parts fun ts => .record (fields.toArray.zip ts)
-    | .func async req opt none ret => do
+    | .func async req opt rest ret => do
       let (res, values) ← part (callResult async ret)
       let ps ← (req ++ opt).mapM part
       let ts := ps.map (·.1)
-      let args ← if opt.isEmpty then pure ts else pure [← type (argsNode req.length ts)]
+      let (seg, segParts) ← match rest with
+        | none => pure (none, [])
+        | some w => do
+          let (elem, ws) ← part w
+          let s ← type (.named "Seg" #[elem])
+          pure (some s, s :: ws)
+      let args ← if opt.isEmpty && rest.isNone then pure ts else pure [← type (argsNode req.length ts seg)]
       let t ← type (.func args.toArray 0 none res)
-      return (t, t :: args ++ ps.flatMap (·.2) ++ values)
-    | .func .. => stop "function values with variadic signatures are not supported yet"
+      return (t, t :: args ++ segParts ++ ps.flatMap (·.2) ++ values)
     | .result a e => do
       declare "Result"
       made [a, e] (.named "Result")
@@ -549,10 +558,20 @@ def coreType (t : Ty) : M CoreK.TyId := do
       if (← get).sigma.owns p then letsGo p
   return t
 
-/-- What an entry of the signature takes together, if a call can leave arguments out. -/
+/-- `Seg[W]`, carrying its own release request. -/
+def segType (w : Ty) : M CoreK.TyId := do
+  let elem ← coreType w
+  let seg ← type (.named "Seg" #[elem])
+  unless (← get).settled.contains seg do
+    modify fun s => { s with settled := s.settled.insert seg }
+    letsGo seg
+  return seg
+
+/-- What an entry of the signature takes together, if a call can leave arguments out or pass a tail. -/
 def argsOf (s : FuncSig) : M (Option CoreK.TyId) := do
-  if s.opt.isEmpty then return none
-  let t ← type (argsNode s.req.length (← s.params.mapM coreType))
+  if s.opt.isEmpty && s.rest.isNone then return none
+  let seg ← s.rest.mapM segType
+  let t ← type (argsNode s.req.length (← s.params.mapM coreType) seg)
   if (← get).sigma.owns t then letsGo t
   return some t
 
@@ -560,6 +579,49 @@ def inputsOf (s : FuncSig) : M (List CoreK.TyId) := do
   match ← argsOf s with
   | some t => return [t]
   | none => s.params.mapM coreType
+
+/-- The Core-K function type matching an entry with the unnormalized signature `s`. -/
+def funcTypeOf (s : FuncSig) : M CoreK.TyId := do
+  let resTy := callResult s.async s.ret
+  let res ← if resTy = .void then type (.tuple #[]) else coreType resTy
+  let args ← inputsOf s
+  let t ← type (.func args.toArray 0 none res)
+  unless (← get).settled.contains t do
+    modify fun st => { st with settled := st.settled.insert t }
+    letsGo t
+  return t
+
+/-- Builds a fresh array from `Seg[w]`, converting to bare `Array` when the parameter is untyped. -/
+def arrayOfSeg (w paramTy : Ty) (seg : CoreE.Expr) : M CoreE.Expr := do
+  let elem ← coreType w
+  let arrTy ← coreType (.array w)
+  let _ ← segType w
+  let (req, _) ← request { types := [("T", elem)] } "array.of"
+  let made := CoreE.Expr.op (.ask req) [seg] .none
+  if paramTy == .builtin .bareArray then
+    let bare ← coreType (.builtin .bareArray)
+    let (toBare, _) ← request { types := [("T", arrTy), ("B", bare)] } "container.bare"
+    return .op (.ask toBare) [made] .none
+  return made
+
+def segJoinExpr (w : Ty) (a b : CoreE.Expr) : M CoreE.Expr := do
+  let elem ← coreType w
+  let _ ← segType w
+  let (req, _) ← request { types := [("T", elem)] } "seg.join"
+  return .op (.ask req) [a, b] .none
+
+def segPopExpr (w : Ty) (seg : CoreE.Expr) : M CoreE.Expr := do
+  let elem ← coreType w
+  let s ← segType w
+  declare "Option"
+  let pair ← type (.tuple #[elem, s])
+  let opt ← type (.named "Option" #[pair])
+  for p in [pair, opt] do
+    unless (← get).settled.contains p do
+      modify fun st => { st with settled := st.settled.insert p }
+      letsGo p
+  let (req, _) ← request { types := [("T", elem)] } "seg.pop"
+  return .op (.ask req) [seg] .none
 
 /-- As what an entry or an operation gives: `void` is nothing. -/
 def coreResult (t : Ty) : M (List CoreK.TyId) := if t = .void then return [] else return [← coreType t]

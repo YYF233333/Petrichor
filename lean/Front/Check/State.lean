@@ -154,7 +154,7 @@ inductive Teller where
   /-- In the type that a lambda has for its result, at this node. -/
   | result (fn : UInt32)
   /-- In the type that a lambda writes for the parameter at this node. -/
-  | param (k : UInt32)
+  | param (k : UInt32) (rest : Bool := false)
   deriving Inhabited
 
 /-- An argument whose place is open. -/
@@ -522,6 +522,7 @@ structure LambdaScope where
 arguments the eventual call supplies (§3.3 point 4). -/
 structure BoundCall where
   fn     : Ty
+  sig    : FuncSig
   type   : View
   shapes : List Shape
   kept   : List Ty

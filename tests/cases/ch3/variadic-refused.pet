@@ -1,0 +1,146 @@
+#> each case is a program
+
+
+#> 3.2.2b 3.2.2c: nothing gives the rest one type
+func untyped() -> void:
+	var g: func(int, String) -> void = func(...xs): pass  #! needs_type at `xs`
+	var h := func(...xs): pass  #! needs_type at `xs`
+	var k: func() -> void = func(...xs): pass  #! needs_type at `xs`
+	var b := func(...xs: int): pass  #! mismatch at `int`
+
+
+#> 3.3.1a 3.3.4c 2.6.3.1c 3.4.1b: what does not fit
+signal hit(n: int)
+
+func text(sep: String, ...parts: Array[String]) -> String:
+	return sep
+
+func ints(...xs: Array[int]) -> void:
+	pass
+
+func holes(a: int, b: String = "", ...xs: Array[int]) -> void:
+	pass
+
+func all(...xs: Array) -> void:
+	pass
+
+func wrong() -> void:
+	text("-", "a", 1)  #! mismatch at `1`
+	text()  #! arg_count at `()`
+	var g := holes.bind(5)  #! bind_lengths at `holes.bind(5)`
+	var h: func(int, String) -> void = ints  #! mismatch at `ints`
+	var k: func(int) -> void = all  #! mismatch at `all`
+	hit.connect(all)  #! mismatch at `all`
+	hit.connect(ints)
+
+
+#> 3.2.2c 2.6.3.1b 2.6.3.1c: the target's repeated position counts even when all its fixed positions agree
+func wrong() -> void:
+	var a: func(int, int, ...Array[String]) -> void = func(...xs): pass  #! needs_type at `xs`
+	var b: func(int, ...Array[int]) -> void = func(x, ...xs: Array[float]): pass  #! mismatch at `func(x, ...xs: Array[float]): pass`
+	var c: func(...Array[int]) -> void = func(x: int, ...xs: Array[int]): pass  #! mismatch at `func(x: int, ...xs: Array[int]): pass`
+	var d: func(int, ...Array[int]) -> void = func(x: int): pass  #! mismatch at `func(x: int): pass`
+
+
+#> 3.3.1a 3.3.1d 3.3.4c: the call sees only the lengths left by the bound value or given by its type
+func tag(label: String, ...xs: Array[int]) -> void:
+	pass
+
+func wrong() -> void:
+	var zero := tag.bind("x")
+	zero.call()
+	zero.call("y")  #! arg_count at `("y")`
+	var more := tag.bind(1)
+	more.call()  #! arg_count at `()`
+	more.call("x", 2, 3)
+	more.call("x", 2, false)  #! mismatch at `false`
+	var one: func(String) -> void = tag
+	one.call("x", 2)  #! arg_count at `("x", 2)`
+	var g := func(...xs: Array[int]): pass
+	g.call(1, "x")  #! mismatch at `"x"`
+	g.call_deferred(1, "x")  #! mismatch at `"x"`
+
+
+#> 3.5.4.3 3.3.1a: an empty rest gives no type, and an explicit type applies to every argument
+func collected[T](...xs: Array[T]) -> Array[T]:
+	return xs
+
+func wrong() -> void:
+	var xs := collected()  #! needs_type_args at `collected()`
+	var ys := collected[int](1, 2, "x")  #! mismatch at `"x"`
+
+
+#> 6.1.1 6.3.1.1: each argument of the rest must be able to cross, even when none is required
+struct Hit:
+	var damage: int
+
+@reflect func accept(...xs: Array[Hit]) -> void: pass  #! lacks at `Array[Hit]`
+
+
+#> 3.3.4b 3.3.4d: the bound float can fill the first position alone, so a target allowing longer calls fails
+func mixed(a: float = 0.0, ...xs: Array[int]) -> void:
+	pass
+
+func wrong() -> void:
+	var zero: func() -> void = mixed.bind(1.5)
+	var more: func(float = ..., ...Array[int]) -> void = mixed.bind(1.5)  #! mismatch at `mixed.bind(1.5)`
+
+
+#> 3.3.4b 3.3.4c 3.3.4d: check intermediate lengths and every position of the target up to its repeated one
+func show(a: int, b: int = 0, ...words: Array[String]) -> void: pass
+func gap(a: int, b: String = "", ...xs: Array[int]) -> void: pass
+func ints(...xs: Array[int]) -> void: pass
+
+func wrong() -> void:
+	var g := show.bind(7)
+	g.call(1, 2)  #! arg_count at `(1, 2)`
+	var h := show.bind(7, "x")
+	h.call()  #! arg_count at `()`
+	h.call(1, 2)  #! arg_count at `(1, 2)`
+	var a: func(int = ..., String = ..., ...Array[int]) -> void = gap.bind(5)  #! bind_lengths at `gap.bind(5)`
+	var b: func(int, String = ..., ...Array[int]) -> void = ints.bind(5)  #! mismatch at `ints.bind(5)`
+	var c: func(int, ...Array[String]) -> void = ints.bind(5)  #! mismatch at `ints.bind(5)`
+
+
+#> 3.3.4b 3.3.4c: one empty array cannot be made for two element types
+func add(first: Array[int], ...rows: Array[Array[String]]) -> void: pass
+
+func wrong() -> void:
+	var a: func(Array[int] = ..., ...Array[Array[String]]) -> void = add.bind([])  #! mismatch at `[]`
+	var b := add.bind([])  #! bind_lengths at `add.bind([])`
+
+
+#> 3.2.2c 3.2.1h2: the rest needs an array type, even where its target gives no element type
+func invalid(g: func(...int) -> void) -> void: pass  #! mismatch at `int`
+
+func wrong() -> void:
+	var a: func(int) -> void = func(x, ...xs): pass  #! needs_type at `xs`
+	var b: Callable = func(...ys): pass  #! needs_type at `ys`
+	var c := func(...zs: PackedInt32Array): pass  #! mismatch at `PackedInt32Array`
+
+
+#> 3.4.1b 3.3.1a 3.3.4a: a signal cannot widen a number in the rest, but a call and a bound value can
+signal one(a: int)
+signal two(a: int, b: int)
+
+func take(a: int, ...xs: Array[float]) -> void: pass
+
+func wrong() -> void:
+	take(1, 2)
+	one.connect(take.bind(2))
+	two.connect(take)  #! mismatch at `take`
+	two.disconnect(take)  #! mismatch at `take`
+	print(two.is_connected(take))  #! mismatch at `take`
+
+
+#> 3.3.1d 6.1.1d 6.1.1e 6.1.1f: individual optional numbers can cross, an array of them cannot
+func numbers(...xs: Array[int?]) -> void: pass
+func rows(...xs: Array[Array[int?]]) -> void: pass
+func send(c: Callable) -> void: pass
+
+func wrong() -> void:
+	numbers.call_deferred(None, 1)
+	send(numbers)
+	rows([None, 1])
+	rows.call_deferred()  #! lacks at `call_deferred`
+	send(rows)  #! mismatch at `rows`

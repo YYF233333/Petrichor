@@ -143,13 +143,15 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
   let n := l.id
   let later (part : String) : Judge St View := Check.unwritten part (c.at_ n)
   let params := match ps with | .present _ ps => ps | .missing _ => []
-  if params.any fun | .mk _ rest .. => rest then c.unwritten "functions" n
-  else if (ps matches .missing _) || (b matches .missing _) then c.hole n
+  if (ps matches .missing _) || (b matches .missing _) then c.hole n
   else
     let fn := Walk.root b
     let inner := c.ofLambda b async
+    let hasRest := params.any fun | .mk _ rest .. => rest
+    let fixedParams := if hasRest then params.dropLast else params
+    let restParam := if hasRest then params.getLast? else none
     let defaults := params.map fun | .mk _ _ _ _ _ _ d => d
-    let least := (params.takeWhile fun | .mk _ _ _ _ _ _ d => d.isNone).length
+    let least := (fixedParams.takeWhile fun | .mk _ _ _ _ _ _ d => d.isNone).length
     let hang (j : Judge St View) : Judge St View :=
       if name.isNone then j
       else { run := fun v s => match j.run v s with
@@ -160,26 +162,48 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
           | r => r }
     let fromPlace (s : St) (i : Nat) : Option View :=
       ((s.slot n).goal.toOption.bind (·.bind Infer.function?)).bind fun (ts, rest, _) => ts[i]? <|> rest
+    let restPlaces (s : St) (i : Nat) : Option (List View) :=
+      ((s.slot n).goal.toOption.bind (·.bind Infer.function?)).map fun (ts, rest, _) => ts.drop i ++ rest.toList
+    let oneView : List View → Option View
+      | [] => none
+      | t :: ts => if ts.all (·.ty == t.ty) then some (ts.foldl View.agree t) else none
     let sign (p : Syntax.Param × Nat) : Step := match p with
-      | (.mk k _ x t _ _ default, i) => match t with
-        | some t => .want k.id (some <$> c.written t)
+      | (.mk k rest x t _ _ default, i) => match t with
+        | some t => .want k.id do
+            let u ← c.written t
+            if rest && !(u.ty matches .array _ | .builtin .bareArray) then
+              .refuse (.mismatch u.ty (.builtin .bareArray)) (c.at_ (Front.Written.ofType t).at_)
+            return some u
         | none =>
           let unsaid : Judge St (Option View) :=
             .refuse (.needsType ((x.map (·.name)).getD 0)) ⟨c.site.piece, .name k.id⟩
-          Step.on (fun s => fromPlace s i) fun
-            | none => if default.isSome then .stay else .want k.id unsaid
-            | some w =>
-              if default.isSome then
-                Step.put (do if ← Infer.circular w then some <$> later "functions" else Infer.known c.where_ w) fun r s =>
-                  match r with
-                  | .ok none => s
-                  | _ => s.put k.id { s.slot k.id with goal := r }
-              else
+          if rest then
+            Step.on (fun s => restPlaces s i) fun
+              | none | some [] => .want k.id unsaid
+              | some ws =>
                 .want k.id do
-                  if ← Infer.circular w then some <$> later "functions"
-                  else match ← Infer.known c.where_ w with
-                    | some u => return some u
-                    | none => unsaid
+                  if ← ws.anyM Infer.circular then some <$> later "functions"
+                  else
+                    let us ← ws.mapM (Infer.known c.where_)
+                    if us.any Option.isNone then unsaid
+                    else match oneView (us.filterMap id) with
+                      | some u => return some (.array u)
+                      | none => unsaid
+          else
+            Step.on (fun s => fromPlace s i) fun
+              | none => if default.isSome then .stay else .want k.id unsaid
+              | some w =>
+                if default.isSome then
+                  Step.put (do if ← Infer.circular w then some <$> later "functions" else Infer.known c.where_ w) fun r s =>
+                    match r with
+                    | .ok none => s
+                    | _ => s.put k.id { s.slot k.id with goal := r }
+                else
+                  .want k.id do
+                    if ← Infer.circular w then some <$> later "functions"
+                    else match ← Infer.known c.where_ w with
+                      | some u => return some u
+                      | none => unsaid
     let returns := Syntax.lambdaExits ps b
     -- None if the `return`s decide.
     let said : Judge St (Option View) := match ret with
@@ -190,8 +214,9 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
         | none => pure ()
         return if returns.isEmpty then some .void else none
     let type : Judge St View := do
-      let ts ← params.mapM fun | .mk k .. => signed k.id
-      return .mkFunc async (ts.take least) (ts.drop least) none (← signed fn)
+      let fixed ← fixedParams.mapM fun | .mk k .. => signed k.id
+      let tail ← restParam.mapM fun | .mk k .. => return Front.restElem (← signed k.id)
+      return .mkFunc async (fixed.take least) (fixed.drop least) tail (← signed fn)
     let shadowed := name.any fun x => params.any fun | .mk _ _ y .. => y.any (·.name == x.name)
     let own (t : Judge St View) : Step := match name, shadowed with
       | some x, false => .selfInput x.name n n t

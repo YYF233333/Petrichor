@@ -44,33 +44,55 @@ def closuresOf (b : Body) : M (List Closure) := do
 the function works out what is missing: in the order of the parameters, each in the sight of those before it, in the very
 layer of calls that the body has (§4.1.1 point 1, §4.1.3 point 2). -/
 def parameters (f : Func) (vars : List Var) (env : Locals) (rest : Locals → M CoreE.Expr) : M CoreE.Expr := do
-  if f.opt.isEmpty then return ← rest env
+  if f.opt.isEmpty && f.rest.isNone then return ← rest env
   let types := f.params
   let least := f.req.length
+  let allCount := types.length + (if f.rest.isSome then 1 else 0)
   let all ← env.atom 0
-  let names := (vars.take types.length).map (·.name)
+  let names := (vars.take allCount).map (·.name)
+  let restTy := (vars[types.length]?.map (·.type)).getD (f.rest.elim .void TyN.array)
   let arms ← ((List.range (types.length + 1)).drop least).mapM fun j => do
     let there ← (names.take j).mapM fresh
     let start := there.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
-    let (env, k) ← (List.range' j (types.length - j)).foldlM (init := (start, id)) fun (env, k) i => do
-      let some { code := .value e, .. } ← bodyOf f.decl (.default i) f.given | stop "a parameter that a call leaves out has no default"
-      let x ← fresh (names.getD i "")
-      let code ← kept env e
-      return (env.set i (.var x), fun rest => k (.let_ [x] (looked code) rest))
-    return (s!"A{j}", there, k (.values (← env.exprs (List.range types.length))))
+    if j < types.length then
+      let (env, k) ← (List.range' j (types.length - j)).foldlM (init := (start, id)) fun (env, k) i => do
+        let some { code := .value e, .. } ← bodyOf f.decl (.default i) f.given | stop "a parameter that a call leaves out has no default"
+        let x ← fresh (names.getD i "")
+        let code ← kept env e
+        return (env.set i (.var x), fun rest => k (.let_ [x] (looked code) rest))
+      match f.rest with
+      | some w =>
+        let rx ← fresh (names.getD types.length "rest")
+        let segTy ← segType w
+        let makeArr ← arrayOfSeg w restTy (.op (.make segTy "") [] .none)
+        let env := env.set types.length (.var rx)
+        return (s!"A{j}", there, k (.let_ [rx] makeArr (.values (← env.exprs (List.range allCount)))))
+      | none =>
+        return (s!"A{j}", there, k (.values (← env.exprs (List.range allCount))))
+    else
+      match f.rest with
+      | some w =>
+        let seg ← fresh "rest"
+        let rx ← fresh (names.getD types.length "rest")
+        let makeArr ← arrayOfSeg w restTy (.atom (.var seg))
+        let env := start.set types.length (.var rx)
+        return (s!"A{j}", there ++ [seg], .let_ [rx] makeArr (.values (← env.exprs (List.range allCount))))
+      | none =>
+        return (s!"A{j}", there, .values (← start.exprs (List.range allCount)))
   let xs ← names.mapM fresh
   let env := xs.zipIdx.foldl (fun (env : Locals) (x, i) => env.set i (.var x)) { env with vars := [] }
   return .let_ xs (.case (.atom all) arms) (← rest env)
 
 def functionBody (f : Func) : M (List Var × (Locals → M CoreE.Expr)) := do
   let some { vars, code := .block result body, .. } ← bodyOf f.decl .func f.given | stop s!"{f.name} has no body"
-  unless result == f.ret && f.params.length ≤ vars.length do stop s!"the body of {f.name} is for another function"
+  let allCount := f.params.length + (if f.rest.isSome then 1 else 0)
+  unless result == f.ret && allCount ≤ vars.length do stop s!"the body of {f.name} is for another function"
   return (vars, fun env => parameters f vars env fun env => do
     (← stms vars body env).ending fun _ => return .values [])
 
 def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.decl f.decl, .name 0⟩ do
   let (vars, run) ← functionBody f
-  let names := if !f.opt.isEmpty then ["args"] else (vars.take f.params.length).map (·.name)
+  let names := if !f.opt.isEmpty || f.rest.isSome then ["args"] else (vars.take f.params.length).map (·.name)
   let caller := Callee.func f.declared
   unless f.async do return [← entry cls caller names run]
   let task ← entry cls (.task f.declared) names run
@@ -97,11 +119,12 @@ def accessors (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) 
 
 /-! ## Functions with another signature than their slot -/
 
-/-- Converts arguments from `asked`'s signature to `runs`'s, packing them into `runs`'s argument sum when it has defaults. -/
+/-- Converts arguments from `asked`'s signature to `runs`'s, packing and regrouping `Args` / `Seg` directly without bouncing through a shared array. -/
 def passed (env : Locals) (asked runs : FuncSig) (adapt : Option Adapt) : M (List CoreE.Expr) := do
   let types := asked.params
   let least := asked.req.length
   let params := (adapt.map (·.params)).getD []
+  let restConv := adapt.bind (·.rest)
   let wants := runs.params
   let more ← argsOf runs
   let together ← argsOf asked
@@ -109,17 +132,101 @@ def passed (env : Locals) (asked runs : FuncSig) (adapt : Option Adapt) : M (Lis
   let to (j : Nat) (xs : List CoreE.EVar) : M (List CoreE.Expr) :=
     ((params.take j).zip xs).mapM fun (o, x) => adapted env.ctx o { code := .atom (.var x) }
   let varsOf (es : List CoreE.Expr) : List CoreE.EVar := es.filterMap fun | .atom (.var x) => some x | _ => none
-  unless wants.length ≥ types.length do stop "a function takes less than its slot"
+  unless runs.rest.isSome || wants.length ≥ types.length do stop "a function takes less than its slot"
+  let packFixed (all : CoreK.TyId) (j : Nat) (xs : List CoreE.EVar) : M CoreE.Expr := do
+    let es ← to j xs
+    match runs.rest with
+    | some wF =>
+      if j < wants.length then pure (.op (.make all s!"A{j}") es .none)
+      else do
+        let seg ← segType wF
+        let tail := CoreE.Expr.op (.make seg "") (es.drop wants.length) .none
+        pure (.op (.make all s!"A{wants.length}") (es.take wants.length ++ [tail]) .none)
+    | none => pure (.op (.make all s!"A{j}") es .none)
+  let mapSeg (wG wF : Ty) (conv : Op) (cur : CoreE.EVar) : M CoreE.Expr := do
+    let segG ← segType wG
+    let segF ← segType wF
+    let inSeg ← fresh "in"
+    let acc ← fresh "acc"
+    let pair ← fresh "pair"
+    let item ← fresh "item"
+    let more ← fresh "more"
+    let loop ← label "map"
+    let popped ← segPopExpr wG (.atom (.var inSeg))
+    let converted ← adapted env.ctx (some conv) { code := .atom (.var item) }
+    let mapped ← fresh "mapped"
+    let one := CoreE.Expr.op (.make segF "") [.atom (.var mapped)] .none
+    let joined ← segJoinExpr wF (.atom (.var acc)) one
+    let next ← fresh "next"
+    let step := CoreE.Expr.let_ [mapped] converted
+      (.let_ [next] joined (.jump loop [.atom (.var more), .atom (.var next)]))
+    let body := CoreE.Expr.case popped [
+      ("None", [], .op (.view segF) [.atom (.var acc)] .none),
+      ("Some", [pair], .case (.atom (.var pair)) [("fields", [item, more], step)])]
+    let cur' ← fresh "cur"
+    let tail0 ← segJoinExpr wG (.atom (.var cur)) (.op (.make segG "") [] .none)
+    return .let_ [cur'] tail0
+      (.join [(loop, [(inSeg, segG, .at cur'), (acc, segF, .append)], body)]
+        (.jump loop [.atom (.var cur'), .op (.make segF "") [] .none]))
   match adapt, together, more with
   | none, _, _ => env.exprs (List.range count)
   | _, none, none => to types.length (varsOf (← env.exprs (List.range types.length)))
   | _, none, some all => do
-    let xs ← to types.length (varsOf (← env.exprs (List.range types.length)))
-    pure [.op (.make all s!"A{types.length}") xs .none]
+    pure [← packFixed all types.length (varsOf (← env.exprs (List.range types.length)))]
   | _, some _, some all => do
-    let arms ← ((List.range (types.length + 1)).drop least).mapM fun j => do
+    let mG := types.length
+    let mF := wants.length
+    let arms ← ((List.range (mG + 1)).drop least).mapM fun j => do
       let xs ← (List.range j).mapM fun i => fresh s!"a{i}"
-      return (s!"A{j}", xs, CoreE.Expr.op (.make all s!"A{j}") (← to j xs) .none)
+      if j < mG || asked.rest.isNone then
+        return (s!"A{j}", xs, ← packFixed all j xs)
+      else
+        let some wG := asked.rest | stop "asked signature has no rest"
+        let some wF := runs.rest | stop "a function takes less than its slot"
+        let seg ← fresh "rest"
+        if mG == mF && restConv.isNone then
+          let es ← to mG xs
+          return (s!"A{mG}", xs ++ [seg], CoreE.Expr.op (.make all s!"A{mF}") (es ++ [.atom (.var seg)]) .none)
+        else if mF < mG then
+          let es ← to mG xs
+          let (fixedAtoms, fixedSteps) ← named (es.map ({ code := · }))
+          let segF ← segType wF
+          let pre ← fresh "pre"
+          let preSeg := CoreE.Expr.op (.make segF "") ((fixedAtoms.drop mF).map CoreE.Expr.atom) .none
+          let tail ← fresh "tail"
+          let tailSeg ← match restConv with
+            | none => pure (.atom (.var seg))
+            | some conv => mapSeg wG wF conv seg
+          let outSeg ← segJoinExpr wF (.atom (.var pre)) (.atom (.var tail))
+          let makeArgs := CoreE.Expr.op (.make all s!"A{mF}") ((fixedAtoms.take mF).map CoreE.Expr.atom ++ [outSeg]) .none
+          return (s!"A{mG}", xs ++ [seg], fixedSteps (.let_ [pre] preSeg (.let_ [tail] tailSeg makeArgs)))
+        else
+          let d := mF - mG
+          let es ← to mG xs
+          let (fixedAtoms, fixedSteps) ← named (es.map ({ code := · }))
+          let fixedExprs := fixedAtoms.map CoreE.Expr.atom
+          let rec peel (left : Nat) (k : Nat) (got : List CoreE.Expr) (cur : CoreE.EVar) : M CoreE.Expr := do
+            match left with
+            | 0 =>
+              match restConv with
+              | none => return .op (.make all s!"A{mF}") (fixedExprs ++ got ++ [.atom (.var cur)]) .none
+              | some conv => do
+                let tail ← fresh "tail"
+                let tailSeg ← mapSeg wG wF conv cur
+                return .let_ [tail] tailSeg (.op (.make all s!"A{mF}") (fixedExprs ++ got ++ [.atom (.var tail)]) .none)
+            | left + 1 =>
+              let popped ← segPopExpr wG (.atom (.var cur))
+              let pair ← fresh "pair"
+              let head ← fresh s!"p{mG + k}"
+              let next ← fresh "rest"
+              let headExpr ← adapted env.ctx (params.getD (mG + k) none) { code := .atom (.var head) }
+              let (headAtom, headSteps) ← Val.name { code := headExpr }
+              let deeper ← peel left (k + 1) (got ++ [.atom headAtom]) next
+              let onNone := CoreE.Expr.op (.make all s!"A{mG + k}") (fixedExprs ++ got) .none
+              return .case popped [
+                ("None", [], onNone),
+                ("Some", [pair], .case (.atom (.var pair)) [("fields", [head, next], headSteps deeper)])]
+          return (s!"A{mG}", xs ++ [seg], fixedSteps (← peel d 0 [] seg))
     pure [.case (.atom (← env.atom 0)) arms]
   | _, some _, none => stop "a function has to be given what its slot lets a call leave out"
 
@@ -298,7 +405,7 @@ run in the final entry directly so top-frame holdings stay until `Runtime::finis
 def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M CoreE.EEntry :=
   standing ⟨.decl runs.decl, .name 0⟩ do
     let result := asked.hostResult.elim asked.gives (·.gives)
-    unless (asked.params ++ if result = .void then [] else [result]).all (crosses (← read).externals) do
+    unless (asked.params ++ asked.rest.toList ++ if result = .void then [] else [result]).all (crosses (← read).externals) do
       stop "a function that takes a value of this type from the host or gives it one is not supported yet"
     let params := List.range (← inputsOf asked.declared.sig).length
     if !runs.body || runs.async then
@@ -307,7 +414,7 @@ def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M
         let run ← enter env.toScope to ((← env.toScope.object).code :: (← env.exprs params))
         adapted env.ctx asked.hostResult { code := run }
     let (vars, run) ← functionBody runs
-    let names := if !asked.opt.isEmpty then ["args"]
+    let names := if !asked.opt.isEmpty || asked.rest.isSome then ["args"]
       else if adapt.isNone then (vars.take asked.params.length).map (·.name)
       else params.map fun i => s!"a{i}"
     let returns := (adapt.bind (·.result)).toList ++ asked.hostResult.toList
@@ -315,7 +422,7 @@ def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M
       let env := { env with returns }
       let (as, k) ← named ((← passed env asked.toFuncSig runs.toFuncSig adapt).map ({ code := · }))
       let body ←
-        if runs.opt.isEmpty && as.length ≥ 2 && (adapt.any fun a => a.params.any (·.isSome)) then do
+        if runs.opt.isEmpty && runs.rest.isNone && as.length ≥ 2 && (adapt.any fun a => a.params.any (·.isSome)) then do
           -- Re-establish holdings in parameter order after request-based conversions; Core-K text has no 1-tuple.
           let tup ← coreType (.record [] runs.params)
           let pack ← fresh "args"

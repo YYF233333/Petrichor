@@ -254,14 +254,19 @@ def together (tfn : Ty) (ps : List Ty) (vs : List Val) : M (List Ty × List Val)
   let .func async req opt rest ret := tfn | return (ps, vs)
   let some all ← argsOf ⟨async, req, opt, rest, ret⟩ | return (ps, vs)
   let (es, steps) ← operands ((ps.zip (vs.drop 1)).map fun (p, v) => (p, true, v))
-  return ([.void], vs.take 1 ++ [{ steps, code := .op (.make all s!"A{ps.length}") es .none }])
+  let fixed := (req ++ opt).length
+  let code ← match rest with
+    | some w =>
+      if es.length < fixed then pure (.op (.make all s!"A{es.length}") es .none)
+      else do
+        let seg ← segType w
+        let tail := CoreE.Expr.op (.make seg "") (es.drop fixed) .none
+        pure (.op (.make all s!"A{fixed}") (es.take fixed ++ [tail]) .none)
+    | none => pure (.op (.make all s!"A{es.length}") es .none)
+  return ([.void], vs.take 1 ++ [{ steps, code }])
 
-/-- Calls a function value `vs[0]` of type `tfn` on arguments `vs.tail` of types `ps`.
-Pure-sync entries emit `func.call`, task bodies (`[.run]`) emit `func.call.run`, and
-mixed `[.sync, .run]` entries bind operands once and branch on `ctx`. -/
-def callValue (ctx : EVar) (tfn : Ty) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
+private def invokeWith (ctx : EVar) (tfn : Ty) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
   let f ← coreType tfn
-  let (ps, vs) ← together tfn ps vs
   let ctxs := (← read).ctxs
   if ctxs == [.sync] then
     return ← perform ctx (← invoke f false) (tfn :: ps) t vs
@@ -290,6 +295,38 @@ def callValue (ctx : EVar) (tfn : Ty) (ps : List Ty) (t : Ty) (vs : List Val) : 
     (CoreK.ExecCtx.sync.tag, [i], call syncOp),
     (CoreK.ExecCtx.run.tag, [task], call runOp)]
   return { steps := pre, code }
+
+/-- Calls a function value `vs[0]` of type `tfn` on arguments `vs.tail` of types `ps`.
+Pure-sync entries emit `func.call`, task bodies (`[.run]`) emit `func.call.run`, and
+mixed `[.sync, .run]` entries bind operands once and branch on `ctx`. -/
+def callValue (ctx : EVar) (tfn : Ty) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
+  let (ps, vs) ← together tfn ps vs
+  invokeWith ctx tfn ps t vs
+
+/-- Calls a variadic function value `vs[0]` of type `tfn` from a `bind` closure's variadic arm:
+`givenCount` fixed arguments, an owned `Seg[w]`, and the converted bound arguments. -/
+def callValueRest (ctx : EVar) (tfn : Ty) (givenCount : Nat) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
+  let .func async req opt (some w) ret := tfn | stop "a variadic call needs a variadic function"
+  let some all ← argsOf ⟨async, req, opt, some w, ret⟩ | stop "a variadic function has arguments"
+  let fn :: restVs := vs | stop "a call has no function"
+  let fixed := (req ++ opt).length
+  let givenPs := ps.take givenCount
+  let givenVs := restVs.take givenCount
+  let some segVal := restVs[givenCount]? | stop "a variadic call has no tail"
+  let tailPs := ps.drop (givenCount + 1)
+  let tailVs := restVs.drop (givenCount + 1)
+  let (keepEs, keepSteps) ← operands (((givenPs.take fixed).zip (givenVs.take fixed)).map fun (p, v) => (p, true, v))
+  let (extraEs, extraSteps) ← operands (((givenPs.drop fixed).zip (givenVs.drop fixed)).map fun (p, v) => (p, true, v))
+  let (tailEs, tailSteps) ← operands ((tailPs.zip tailVs).map fun (p, v) => (p, true, v))
+  let segTy ← segType w
+  let tailSeg := CoreE.Expr.op (.make segTy "") tailEs .none
+  let joined ← if extraEs.isEmpty then segJoinExpr w segVal.code tailSeg
+    else do
+      let preSeg := CoreE.Expr.op (.make segTy "") extraEs .none
+      let mid ← segJoinExpr w preSeg segVal.code
+      segJoinExpr w mid tailSeg
+  let argsCode := CoreE.Expr.op (.make all s!"A{fixed}") (keepEs ++ [joined]) .none
+  invokeWith ctx tfn [.void] t [fn, { steps := keepSteps ++ extraSteps ++ tailSteps, code := argsCode }]
 
 /-- The form only puts its one operand under another type, or into an `Option` or a `Result`. What holds the operand goes
 on doing so in the new value (§4.3.1 point 1). -/
@@ -351,6 +388,9 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Array Val → M Val
     if r.name == `func.call then
       let f :: rest := ps | stop "a call has no function"
       return ← callValue ctx f rest t vs
+    if let .num `func.call_rest givenCount := r.name then
+      let f :: rest := ps | stop "a call has no function"
+      return ← callValueRest ctx f givenCount rest t vs
     perform ctx (← operation r.name ps t) ps t vs
   | .call (ps := ps) f es, env => do
     let tfn := Ty.mkFunc false ps [] none t
