@@ -1,0 +1,147 @@
+#> each case is a program
+
+
+#> 3.3.3b: nothing chooses one of the forms
+func no_target(d: Dictionary[String, int], x: int?, xs: Array[int]) -> void:
+	var a := max  #! overload at `max`
+	var b := print  #! overload at `print`
+	var c := d.get  #! overload at `get`
+	var e := x.map  #! overload at `map`
+	var g := xs.append_array  #! overload at `append_array`
+	print(abs.call(1))  #! overload at `abs`
+
+
+#> 3.3.3b 2.6.3.1c: what does not fit the target
+func other_target(x: int?, xs: Array[int]) -> void:
+	var a: func(String) -> int = abs  #! overload at `abs`
+	var b: func() -> String = x.unwrap  #! mismatch at `x.unwrap`
+	var c: func(String) -> void = xs.append  #! mismatch at `xs.append`
+	var d: func(int) -> float = sqrt  #! mismatch at `sqrt`
+	print([1].map(sqrt))  #! mismatch at `sqrt`
+
+
+#> 3.5.2.2a: what a method asks of the items, it asks where it is taken too
+func able(nodes: Array[Node]) -> void:
+	var g := nodes.sort  #! lacks at `sort`
+
+
+#> 3.4.2b 5.3.1d1: `detach` needs an object where it is taken
+static func no_object(t: Task[void]) -> void:
+	var g := t.detach  #! no_self at `detach`
+
+
+#> 3.5.5.2 3.5.5.1 4.3.2.3c: to take a method changes nothing, while calling a mutating method directly still requires write access
+interface Has:
+	@readonly var packed: PackedInt32Array
+
+const XS: Array[int] = [1]
+
+func only_read(h: Has) -> void:
+	var g := h.packed.append
+	g.call(1)
+	var k := XS.append
+	k.call(2)
+	h.packed.append(1)  #! not_writable at `h.packed`
+	XS.append(2)  #! not_writable at `XS`
+
+
+#> 3.3.3b 2.6.3.1c: overloaded functions and methods report `overload` on wrong targets, single-form ones report `mismatch`
+signal ping(n: int)
+
+struct S:
+	var n: int
+
+	func plus(k: int = 2) -> int:
+		return n + k
+
+func wrong_targets(d: Dictionary[String, int], x: int?, xs: Array[int], s: S, t: Task[void]) -> void:
+	var m1: func(int) -> int = max  #! overload at `max`
+	var m2: func(String, String) -> String = max  #! overload at `max`
+	var g1: func(int) -> int? = d.get  #! overload at `get`
+	var g2: func(String) -> String = d.get  #! overload at `get`
+	var xm: func(int) -> int = x.map  #! overload at `map`
+	var aa: func(Array[String]) -> void = xs.append_array  #! overload at `append_array`
+	var ln: func(int) -> int = len  #! overload at `len`
+	var rg: func(int) -> String = range  #! overload at `range`
+	var cl: func(int, int) -> int = clamp  #! overload at `clamp`
+	var up: func(int) -> String = "a".to_upper  #! mismatch at `"a".to_upper`
+	var o1: func(int) -> int = ord  #! mismatch at `ord`
+	var c1: func(String) -> String = char  #! mismatch at `char`
+	var sp: func(int) -> void = s.plus  #! mismatch at `s.plus`
+	var tc: func(int) -> void = t.cancel  #! mismatch at `t.cancel`
+	var se: func(String) -> void = ping.emit  #! mismatch at `ping.emit`
+
+
+#> 3.3.3b: chained `.call` or `.bind` does not supply a target for an overloaded function or method
+func no_backwards(d: Dictionary[String, int], x: int?, xs: Array[int]) -> void:
+	print(d.get.call("a"))  #! overload at `get`
+	print(x.map.call(func(n: int): return n))  #! overload at `map`
+	xs.append_array.call([1])  #! overload at `append_array`
+	print(max.call(1, 2))  #! overload at `max`
+	print(len.call("a"))  #! overload at `len`
+	var b := abs.bind(1)  #! overload at `abs`
+
+
+#> 3.5.2.2a 3.5.2.2b 2.7.3.2: ordering capability is checked where array, dictionary, and generic methods are taken
+func unordered(nodes: Array[Node], by_node: Dictionary[Node, int]) -> void:
+	var a := nodes.min  #! lacks at `min`
+	var b := nodes.max  #! lacks at `max`
+	var c := nodes.bsearch  #! lacks at `bsearch`
+	var d := by_node.sort  #! lacks at `sort`
+
+func generic_bad[T](xs: Array[T]) -> void:
+	var g := xs.sort  #! lacks at `sort`
+
+func generic_ok[T: Ord](xs: Array[T]) -> void:
+	var g := xs.sort
+	g.call()
+
+
+#> 3.4.2b 5.3.1d1: `detach` as a value is also refused inside a struct method and in a static variable initializer
+static async func work() -> void:
+	pass
+
+struct S:
+	func bad(t: Task[void]) -> void:
+		var g := t.detach  #! no_self at `detach`
+
+static var bad_static := work().detach  #! no_self at `detach`
+
+
+#> 3.5.2.1i 3.5.2.1j 2.3.7f3: missing members, non-value types, and `Option`/`Result` method boundaries
+func wrong_members(x: int?, xs: Array[int], r: Result[Result[int, int], int]) -> void:
+	var a := xs.nothing  #! no_member at `nothing`
+	var b := int  #! no_value at `int`
+	var c := x.flatten  #! no_member at `flatten`
+	var d := x.ok  #! no_member at `ok`
+	var e := r.flatten  #! no_member at `flatten`
+
+
+#> 3.4.1d 3.3.1d: async struct methods cannot connect to signals or use `call_deferred`, and `call_deferred` needs native parameters
+signal ping()
+
+struct Box:
+	var n: int
+
+struct S:
+	var n: int
+
+	async func later() -> void:
+		pass
+
+	func take_box(b: Box) -> void:
+		pass
+
+func wrong_async_and_deferred(s: S) -> void:
+	ping.connect(s.later)  #! mismatch at `s.later`
+	s.later.call_deferred()  #! no_member at `call_deferred`
+	s.take_box.call_deferred(Box(n = 1))  #! lacks at `call_deferred`
+
+
+#> 3.3.3b 3.4.1b: ambiguous overloaded methods and functions under unknown connect flags or `is_connected`
+signal hit(n: int)
+
+func ambiguous_signal(d_obj: Dictionary[int, Object], d_int: Dictionary[int, int], flags: int) -> void:
+	hit.connect(d_obj.get, flags)  #! overload at `get`
+	print(hit.is_connected(d_int.get))  #! overload at `get`
+	print(hit.is_connected(range))  #! overload at `range`

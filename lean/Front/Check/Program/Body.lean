@@ -409,6 +409,9 @@ def locals : Judge St (Array Var) := do
 
 def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.role.Tree) :
     Judge St (Code × Array Var × List Closure) := do
+  let v ← Judge.walk (fun v => .ok v)
+  let run (call : Choice.Candidate) : Option Op :=
+    (instantiated c (fun t => Types.has v.hier c.Δ .default t) call).map ({ · with method := true })
   let nested ← Judge.look fun s : St => .ok <| s.slots.toList.zipIdx.filterMap fun (slot, n) =>
     let entry : Option (LambdaScope ⊕ Forward) := match slot.nested, slot.found with
       | some (.lambda scope), _ => some (.inl scope)
@@ -416,6 +419,8 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
       | none, .ok (some { type, source := .method which calls, .. }) =>
         some (.inr (.method type which (calls.map fun call =>
           { wants := call.wants, gives := call.gives, form := call.form, method := true })))
+      | none, .ok (some { type, source := .operation kept _ calls, .. }) => some (.inr (.operation type kept (calls.filterMap run)))
+      | none, .ok (some { type, source := .structMethod on fn, .. }) => some (.inr (.structMethod type on fn))
       | none, .ok (some { type, source := .maker d args sig, .. }) => some (.inr (.maker type d args sig))
       | none, _ => none
     entry.map (UInt32.ofNat n, ·)

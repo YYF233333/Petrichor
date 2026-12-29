@@ -261,6 +261,12 @@ inductive Source : View → Type where
   /-- A function of the engine, called with the receiver first where it has one. There is a call for each number of arguments,
   the least first. -/
   | method {t : View} (which : Front.Check.Program.Identity) (calls : List Choice.Candidate) : Source t
+  /-- A method of a value, or a function of the language or the engine. Each time that it is taken it is another function, which
+  keeps `kept`: the value before the dot, and what `extra` tells of (§4.2.3 point 2). There is a call for each number of arguments,
+  the least first, which takes these before them. -/
+  | operation {t : View} (kept : List Ty) (extra : Option Builtin.Extra) (calls : List Choice.Candidate) : Source t
+  /-- The same for a method of the struct `on`. -/
+  | structMethod {t : View} (on : Ty) (fn : Front.FuncUse) : Source t
   /-- `C.new` of a script's class, with the signature that it has by itself. -/
   | maker {t : View} (cls : DeclId) (args : List Ty) (sig : FuncSig) : Source t
   /-- The resource of a class, and what it is as a constant. -/

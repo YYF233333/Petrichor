@@ -128,7 +128,7 @@ def exp (env : Locals) : Exp → M Val
         | some (.new (.script d) args) => do
           unless args.isEmpty do lacking d args "the constructor of a class with these type arguments is not supported yet"
           pure s!"static.new.{← symbolOf d .self}"
-        | none => pure (if h.name matches .bind .. then "bind" else if h.self.isSome then "self" else "new")
+        | none => pure (if h.binds then "bind" else if h.self.isSome then "self" else "new")
       let (xs, steps) ← operands ((h.captures.zip vs).map fun (cap, v) => (cap.type, !held, v))
       return { steps, code := ← madeFunction kind (← contractOf (.closure h)).2 h.sig h.type.ty xs }
   | .function at_ none owner f => standing at_ do

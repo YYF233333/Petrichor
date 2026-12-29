@@ -1,0 +1,868 @@
+#> each case is a program
+
+
+#> 3.3.3a 4.2.3.2: a method of a value, with a target
+#> call f()
+#>   1
+#>   [1, 2]
+@reflect func f() -> void:
+	var x: int? = 1
+	var g: func() -> int = x.unwrap
+	print(g.call())
+	var xs := [1]
+	var h: func(int) -> void = xs.append
+	h.call(2)
+	print(xs)
+
+
+#> 3.3.3a 4.2.3.2: a text, a vector, a packed array, and parameters that can be left out
+#> call f()
+#>   A
+#>   (1.0, 0.0) false
+#>   false [1, 2]
+#>   ["a", "", "b"] ["a", "b"]
+@reflect func f() -> void:
+	var up := "a".to_upper
+	print(up.call())
+	var v := Vector2(2, 0)
+	var unit := v.normalized
+	v = Vector2(0, 3)
+	print(unit.call(), " ", v.normalized == v.normalized)
+	var p: PackedInt32Array = [1]
+	var add := p.append
+	print(add.call(2), " ", p)
+	var parts := "a,,b".split
+	print(parts.call(","), " ", parts.call(",", false))
+
+
+#> 3.3.3b: a function of many forms, and one of a single form
+#> call f()
+#>   1
+#>   1.0
+#>   3
+@reflect func f() -> void:
+	var g: func(int) -> int = abs
+	print(g.call(-1))
+	var h := sqrt
+	print(h.call(1.0))
+	var k: func(int, int) -> int = max
+	print(k.call(1, 3))
+
+
+#> 3.3.3b 3.5.3b: the parameter that takes the function chooses the form
+#> call f()
+#>   [1, 2]
+#>   ["1", "-2"]
+#>   [2, 1]
+#>   [1.0, 2.0]
+#>   1
+signal hit(n: int)
+
+@reflect func f() -> void:
+	print([1, -2].map(abs))
+	print([1, -2].map(str))
+	print(["ab", "c"].map(len))
+	print([1.0, 4.0].map(sqrt))
+	hit.connect(print)
+	hit.emit(1)
+
+
+#> 3.3.3b 3.5.2.1c 3.5.2.2b: a method of two forms, and one whose result the target settles
+#> call f()
+#>   Some(1) 5
+#>   Some(2) ["1", "2"]
+@reflect func f() -> void:
+	var d := {"a": 1}
+	var one: func(String) -> int? = d.get
+	var two: func(String, int) -> int = d.get
+	print(one.call("a"), " ", two.call("b", 5))
+	var x: int? = 1
+	var xs := [1, 2]
+	var g: func(func(int) -> int) -> int? = x.map
+	var h: func(func(int) -> String) -> Array[String] = xs.map
+	print(g.call(func(n): return n + 1), " ", h.call(func(n): return str(n)))
+
+
+#> 3.3.3b 3.5.2.2a: `append_array` for an array of other items, and for a bare one
+#> call f()
+#>   [1.0, 2.0]
+#> call bare([1, 2])
+#>   [1.0, 2.0]
+#> call bare(["a"])
+#>   ! ElementType at `g.call(xs)`
+@reflect func f() -> void:
+	var a: Array[float] = []
+	var g: func(Array[int]) -> void = a.append_array
+	g.call([1, 2])
+	print(a)
+
+@reflect func bare(xs: Array) -> void:
+	var a: Array[float] = []
+	var g: func(Array) -> void = a.append_array
+	g.call(xs)
+	print(a)
+
+
+#> 3.3.3a 4.2.3.2: methods of a struct, also taken inside it, with type arguments, and an async one
+#> call f()
+#>   1 3
+#>   1 5
+#>   7
+#>   8
+struct S:
+	var n: int
+
+	func plus(k: int = 2) -> int:
+		return n + k
+
+	func bare() -> func(int) -> int:
+		return plus
+
+	func by_self() -> func(int) -> int:
+		return self.plus
+
+struct Box[T]:
+	var x: T
+
+	func item() -> T:
+		return x
+
+	async func later() -> T:
+		return x
+
+async func run() -> void:
+	var g := Box[int](x = 8).later
+	print(await g.call())
+
+@reflect func f() -> void:
+	var s := S(n = 1)
+	var g := s.plus
+	s.n = 10
+	print(g.call(0), " ", g.call())
+	print(S(n = 1).bare().call(0), " ", S(n = 1).by_self().call(4))
+	var h := Box[int](x = 7).item
+	print(h.call())
+	run().detach()
+
+
+#> 3.3.3a 2.7.3.2: in a generic function
+#> call f()
+#>   3
+#>   a
+func opened[T](x: T?) -> T:
+	var g := x.unwrap
+	return g.call()
+
+@reflect func f() -> void:
+	print(opened[int](3))
+	print(opened[String]("a"))
+
+
+#> 3.3.3a: in the first value of a member and of a static variable
+#> call f()
+#>   A 2
+var up := "a".to_upper
+static var size: func(int) -> int = abs
+
+@reflect func f() -> void:
+	print(up.call(), " ", size.call(-2))
+
+
+#> 3.4.1b 4.2.3.2 4.2.3.5: a signal calls the `emit` of another and a method of an array
+#> call f()
+#>   heard 1
+#>   [1]
+#>   false
+signal a(n: int)
+signal b(n: int)
+
+func hear(n: int) -> void:
+	print("heard ", n)
+
+@reflect func f() -> void:
+	b.connect(hear)
+	a.connect(b.emit)
+	var xs: Array[int] = []
+	a.connect(xs.append)
+	a.emit(1)
+	print(xs)
+	print(a.is_connected(xs.append))
+
+
+#> 3.3.1d 3.3.4a: `bind` and `call_deferred`
+#> call f()
+#>   3
+#>   [1, 4]
+#> frame
+#> call g()
+#>   [1, 4, 5]
+var xs: Array[int] = [1]
+
+@reflect func f() -> void:
+	print(maxi.bind(3).call(1))
+	xs.append.bind(4).call()
+	print(xs)
+	xs.append.call_deferred(5)
+
+@reflect func g() -> void:
+	print(xs)
+
+
+#> 4.1.3.1 3.5.5.1: an error is where the function is called, also that of an array which cannot be changed
+#> call place()
+#>   ! IndexOutOfRange at `g.call(9)`
+#> call code()
+#>   ! CharCode at `g.call(-1)`
+#> call constant()
+#>   taken
+#>   ! ReadOnly at `g.call(2)`
+const XS: Array[int] = [1]
+
+@reflect func place() -> void:
+	var xs := [1]
+	var g := xs.pop_at
+	print(g.call(9))
+
+@reflect func code() -> void:
+	var g := char
+	print(g.call(-1))
+
+@reflect func constant() -> void:
+	var g := XS.append
+	print("taken")
+	g.call(2)
+
+
+#> 5.3.1d1: the owner cancels a task by a function
+#> call f()
+#>   started
+#>   Cancelled(0)
+signal go
+
+async func work() -> void:
+	print("started")
+	await go
+	print("not reached")
+
+async func over() -> void:
+	var t := work()
+	var stop := t.cancel
+	stop.call()
+	print(await t.settled())
+
+@reflect func f() -> void:
+	over().detach()
+
+
+#> 5.3.1d1: whoever does not own the task may take `cancel`, and not call it
+#> call f()
+#>   started
+#>   taken
+#>   ! TaskNotOwner at `stop.call()`
+class Worker extends Node:
+	signal go
+	var t: Task[void]?
+
+	func start() -> void:
+		t = work()
+		t.unwrap().detach()
+
+	async func work() -> void:
+		print("started")
+		await go
+		print("not reached")
+
+@reflect func f() -> void:
+	var w := Worker.new()
+	w.queue_free()
+	w.start()
+	var stop := w.t.unwrap().cancel
+	print("taken")
+	stop.call()
+
+
+#> 5.3.1c1 5.3.1d1: a task is let go by a function
+#> call f()
+#>   started
+#>   let go
+#> frame
+#> call g()
+#>   done
+signal go
+
+async func work() -> void:
+	print("started")
+	await go
+	print("done")
+
+@reflect func f() -> void:
+	var let_go := work().detach
+	let_go.call()
+	print("let go")
+
+@reflect func g() -> void:
+	go.emit()
+
+
+#> 3.3.3a 4.2.3.2 3.5.2.1a 3.5.2.1c 3.5.2.1h 3.5.2.1i: receiver is evaluated once, and `Result` methods keep the value taken
+#> call eval_once()
+#>   eval
+#>   4 4
+#> call results()
+#>   Some(2) None None Some("no")
+#>   2 9 2 7
+#>   Ok("2") Err("no") Ok(2) Err(2)
+#>   Ok(4) Err(2)
+#> call fail_unwrap()
+#>   taken
+#>   ! UnwrapFailed at `unw.call()`
+#> call fail_expect()
+#>   taken
+#>   ! ExpectFailed at `exp.call("missing")`
+func make_opt() -> int?:
+	print("eval")
+	return 4
+
+@reflect func eval_once() -> void:
+	var f := make_opt().unwrap
+	print(f.call(), " ", f.call())
+
+@reflect func results() -> void:
+	var good: Result[int, String] = Ok(2)
+	var bad: Result[int, String] = Err("no")
+	var g_ok := good.ok
+	var g_err := good.err
+	var b_ok := bad.ok
+	var b_err := bad.err
+	print(g_ok.call(), " ", g_err.call(), " ", b_ok.call(), " ", b_err.call())
+	var g_or := good.unwrap_or
+	var b_or := bad.unwrap_or
+	var g_else := good.unwrap_or_else
+	var b_else := bad.unwrap_or_else
+	print(g_or.call(9), " ", b_or.call(9), " ", g_else.call(func(e): return len(e)), " ", b_else.call(func(e): return len(e) + 5))
+	var gm: func(func(int) -> String) -> Result[String, String] = good.map
+	var bm: func(func(int) -> String) -> Result[String, String] = bad.map
+	var gme: func(func(String) -> int) -> Result[int, int] = good.map_err
+	var bme: func(func(String) -> int) -> Result[int, int] = bad.map_err
+	print(gm.call(func(n): return str(n)), " ", bm.call(func(n): return str(n)), " ", gme.call(len), " ", bme.call(len))
+	var gt: func(func(int) -> Result[int, String]) -> Result[int, String] = good.and_then
+	var bo: func(func(String) -> Result[int, int]) -> Result[int, int] = bad.or_else
+	print(gt.call(func(n): return Ok(n * 2)), " ", bo.call(func(e): return Err(len(e))))
+
+@reflect func fail_unwrap() -> void:
+	var r: Result[int, String] = Err("no")
+	var unw := r.unwrap
+	r = Ok(9)
+	print("taken")
+	print(unw.call())
+
+@reflect func fail_expect() -> void:
+	var r: Result[int, String] = Err("no")
+	var exp := r.expect
+	r = Ok(9)
+	print("taken")
+	print(exp.call("missing"))
+
+
+#> 3.3.3a 3.3.3b 3.5.2.1b 3.5.2.1d 3.5.2.1e 3.5.2.1f 3.5.2.1g 3.5.2.1j 4.2.3.2: all `Option` methods as function values and copy identity
+#> call f()
+#>   3 9 3 8
+#>   Some(6) None
+#>   Some(3) Some(5)
+#>   Some(3) None
+#>   Ok(3) Err("x") Ok(3) Err("y")
+#>   Some(7) None
+#>   true false
+@reflect func f() -> void:
+	var some: int? = 3
+	var none: int? = None
+	var uo := some.unwrap_or
+	var no := none.unwrap_or
+	var uoe := some.unwrap_or_else
+	var noe := none.unwrap_or_else
+	print(uo.call(9), " ", no.call(9), " ", uoe.call(func(): return 8), " ", noe.call(func(): return 8))
+	var sat: func(func(int) -> int?) -> int? = some.and_then
+	var nat: func(func(int) -> int?) -> int? = none.and_then
+	print(sat.call(func(n): return Some(n * 2)), " ", nat.call(func(n): return Some(n * 2)))
+	var sor := some.or
+	var nor := none.or_else
+	print(sor.call(Some(5)), " ", nor.call(func(): return Some(5)))
+	var sf := some.filter
+	print(sf.call(func(n): return n > 0), " ", sf.call(func(n): return n > 5))
+	var sok: func(String) -> Result[int, String] = some.ok_or
+	var nok: func(String) -> Result[int, String] = none.ok_or
+	var soke: func(func() -> String) -> Result[int, String] = some.ok_or_else
+	var noke: func(func() -> String) -> Result[int, String] = none.ok_or_else
+	print(sok.call("x"), " ", nok.call("x"), " ", soke.call(func(): return "y"), " ", noke.call(func(): return "y"))
+	var deep: int?? = Some(Some(7))
+	var inner_none: int?? = Some(None)
+	var fl1 := deep.flatten
+	var fl2 := inner_none.flatten
+	print(fl1.call(), " ", fl2.call())
+	var same := fl1
+	print(same == fl1, " ", deep.flatten == deep.flatten)
+
+
+#> 3.3.3a 4.2.1a 4.2.1b 4.2.3.2 4.3.1.4: struct method values copy fields, share packed arrays, keep items alive, and snapshot async receiver
+#> call copy_and_lifetime()
+#>   false true
+#>   a 1 [1, 2]
+#>   replaced
+#>   a 1 [1, 2]
+#>   b 9 [1, 2]
+#>   drop a
+#>   drop b
+#> call async_copy()
+#>   10
+#>   drop z
+struct Holder:
+	var item: Item
+	var n: int
+	var p: PackedInt32Array
+
+	func show() -> String:
+		return item.name + " " + str(n) + " " + str(p)
+
+	async func later() -> int:
+		return n
+
+@reflect func copy_and_lifetime() -> void:
+	var h := Holder(item = Item.new("a"), n = 1, p = [1])
+	var f := h.show
+	var same := f
+	print(h.show == h.show, " ", f == same)
+	h.n = 9
+	h.p.append(2)
+	print(f.call())
+	h.item = Item.new("b")
+	print("replaced")
+	print(f.call())
+	print(h.show())
+
+async func run_async() -> void:
+	var h := Holder(item = Item.new("z"), n = 10, p = [])
+	var g := h.later
+	h.n = 20
+	print(await g.call())
+
+@reflect func async_copy() -> void:
+	run_async().detach()
+
+
+#> 3.3.3b 3.5.2.2a 3.5.2.2b 3.5.2.2c: array, dictionary, and bare container methods as function values
+#> call containers()
+#>   Some(2) None Some(1) [2]
+#>   [2] true 0
+#>   [3.0, 4.0]
+#>   10 20 99
+#>   ["a", "size"] [1, 99] 2
+#>   { "a": 1.0, "b": 2.0 }
+#>   { "a": 1.0, "c": 3.0 }
+#> call bare_containers()
+#>   Some(1) [1, 3] ["1", "2", "3"]
+#>   Some(1) 5
+#> call bad_assign(["x"])
+#>   ! ElementType at `asgn.call(xs)`
+#> call bad_merge({"k": "x"})
+#>   ! ElementType at `mrg.call(src, true)`
+@reflect func containers() -> void:
+	var xs := [1, 2]
+	var get_at := xs.get
+	var pop_f := xs.pop_front
+	print(get_at.call(1), " ", get_at.call(9), " ", pop_f.call(), " ", xs)
+	var flt := xs.filter
+	var has_v: func(int) -> bool = xs.has
+	var find_v: func(int) -> int = xs.find
+	print(flt.call(func(n): return n > 1), " ", has_v.call(2), " ", find_v.call(2))
+	var fs: Array[float] = []
+	var asgn: func(Array[int]) -> void = fs.assign
+	asgn.call([3, 4])
+	print(fs)
+	var d := {"a": 1, "size": 99}
+	var goa1: func(String) -> int = d.get_or_add
+	var goa2: func(String, int) -> int = d.get_or_add
+	print(goa1.call("c") + 10, " ", goa2.call("d", 20), " ", goa1.call("size"))
+	var d2 := {"a": 1, "size": 99}
+	var ks := d2.keys
+	var vs := d2.values
+	var sz := d2.size
+	print(ks.call(), " ", vs.call(), " ", sz.call())
+	var df: Dictionary[String, float] = {"a": 1.0}
+	var mrg: func(Dictionary[String, int]) -> void = df.merge
+	mrg.call({"b": 2})
+	print(df)
+	var df2: Dictionary[String, float] = {"a": 1.0}
+	var mrgd: func(Dictionary[String, int]) -> Dictionary[String, float] = df2.merged
+	print(mrgd.call({"c": 3}))
+
+@reflect func bare_containers() -> void:
+	var b: Array = [1, 2, 3]
+	var bg := b.get
+	var bf := b.filter
+	var bm: func(func(Variant) -> String) -> Array[String] = b.map
+	var odd := bf.call(func(v): return v is int and v != 2)
+	print(bg.call(0), " ", odd, " ", bm.call(str))
+	var bd: Dictionary = {"a": 1}
+	var bd1: func(Variant) -> Variant? = bd.get
+	var bd2: func(Variant, Variant) -> Variant = bd.get
+	print(bd1.call("a"), " ", bd2.call("z", 5))
+
+@reflect func bad_assign(xs: Array) -> void:
+	var fs: Array[float] = []
+	var asgn: func(Array) -> void = fs.assign
+	asgn.call(xs)
+
+@reflect func bad_merge(src: Dictionary) -> void:
+	var df: Dictionary[String, float] = {}
+	var mrg: func(Dictionary, bool) -> void = df.merge
+	mrg.call(src, true)
+
+
+#> 3.3.3b 3.5.3b 3.5.3c: overloaded utility functions chosen by variable, return, parameter, and array element targets
+#> call f()
+#>   2.5 (1.0, 2.0)
+#>   5 1.5 3 1.5
+#>   1 (2.0, 4.0)
+#>   [0, 1, 2] [1, 2] [1, 3]
+#>   Tag(k = 7)
+#>   Tag(k = 7)
+#>   7 9 3 4
+struct Tag:
+	var k: int
+
+func pick_abs() -> func(int) -> int:
+	return abs
+
+func apply_int(fn: func(int) -> int, v: int) -> int:
+	return fn.call(v)
+
+func choose(use_abs: bool) -> func(int) -> int:
+	return abs if use_abs else func(n): return n + 1
+
+@reflect func f() -> void:
+	var af: func(float) -> float = abs
+	var av: func(Vector2) -> Vector2 = abs
+	print(af.call(-2.5), " ", av.call(Vector2(-1, -2)))
+	var ci: func(int, int, int) -> int = clamp
+	var cf: func(float, float, float) -> float = clamp
+	var m3: func(int, int, int) -> int = max
+	var mf: func(float, float) -> float = min
+	print(ci.call(9, 0, 5), " ", cf.call(2.5, 0.0, 1.5), " ", m3.call(1, 3, 2), " ", mf.call(2.0, 1.5))
+	var wi: func(int, int, int) -> int = wrap
+	var lv: func(Vector2, Vector2, float) -> Vector2 = lerp
+	print(wi.call(4294967301, 0, 10), " ", lv.call(Vector2(0, 0), Vector2(4, 8), 0.5))
+	var r1: func(int) -> Array[int] = range
+	var r2: func(int, int) -> Array[int] = range
+	var r3: func(int, int, int) -> Array[int] = range
+	print(r1.call(3), " ", r2.call(1, 3), " ", r3.call(1, 5, 2))
+	var st: func(Tag) -> String = str
+	var pt: func(Tag) -> void = print
+	var t := Tag(k = 7)
+	print(st.call(t))
+	pt.call(t)
+	print(pick_abs().call(-7), " ", apply_int(abs, -9), " ", choose(true).call(-3), " ", choose(false).call(3))
+
+
+#> 3.4.1b 4.2.3.2 4.2.3.5: stored method value and `emit` can be connected, checked, and disconnected
+#> call f()
+#>   true false
+#>   heard 1
+#>   [1]
+#>   false false
+#>   [1]
+signal a(n: int)
+signal b(n: int)
+
+func hear(n: int) -> void:
+	print("heard ", n)
+
+@reflect func f() -> void:
+	b.connect(hear)
+	var xs: Array[int] = []
+	var add := xs.append
+	var forward := b.emit
+	a.connect(add)
+	a.connect(forward)
+	print(a.is_connected(add), " ", a.is_connected(xs.append))
+	a.emit(1)
+	print(xs)
+	a.disconnect(add)
+	a.disconnect(forward)
+	print(a.is_connected(add), " ", a.is_connected(forward))
+	a.emit(2)
+	print(xs)
+
+
+#> 5.3.1c1 5.3.1d1: `cancel` as a function checks ownership when called, not when taken
+#> call gains()
+#>   started
+#>   Cancelled(0)
+#> call loses()
+#>   started
+#>   adopted
+#>   ! TaskNotOwner at `stop.call()`
+#> call finished_ok()
+#>   quick
+#>   ok
+#> call finished_bad()
+#>   quick
+#>   taken
+#>   ! TaskNotOwner at `bad.call()`
+signal go
+
+async func work() -> void:
+	print("started")
+	await go
+	print("not reached")
+
+async func quick() -> void:
+	print("quick")
+
+class Keeper:
+	func make_cancel(t: Task[void]) -> func() -> void:
+		return t.cancel
+
+	func adopt(t: Task[void]) -> void:
+		t.detach()
+
+async func gain_rights() -> void:
+	var k := Keeper.new()
+	var t := work()
+	var owner_stop := k.make_cancel(t)
+	k.adopt(t)
+	owner_stop.call()
+	print(await t.settled())
+
+@reflect func gains() -> void:
+	gain_rights().detach()
+
+@reflect func loses() -> void:
+	var k := Keeper.new()
+	var t := work()
+	var stop := t.cancel
+	k.adopt(t)
+	print("adopted")
+	stop.call()
+
+@reflect func finished_ok() -> void:
+	var k := Keeper.new()
+	var t := quick()
+	k.adopt(t)
+	var ok_stop := k.make_cancel(t)
+	ok_stop.call()
+	print("ok")
+
+@reflect func finished_bad() -> void:
+	var k := Keeper.new()
+	var t := quick()
+	k.adopt(t)
+	var bad := t.cancel
+	print("taken")
+	bad.call()
+
+
+#> 5.3.1c1 5.3.1d1: `detach` as a function hands the task to the `self` where it was taken, and only once
+#> call owner_freed()
+#>   started
+#>   Cancelled(1)
+#> call twice()
+#>   started
+#>   ! TaskNotOwner at `again.call()`
+signal go
+
+async func work() -> void:
+	print("started")
+	await go
+	print("not reached")
+
+class Holder extends Node:
+	func make_detach(t: Task[void]) -> func() -> void:
+		return t.detach
+
+async func check_freed() -> void:
+	var h := Holder.new()
+	var t := work()
+	var let_go := h.make_detach(t)
+	let_go.call()
+	h.free()
+	print(await t.settled())
+
+@reflect func owner_freed() -> void:
+	check_freed().detach()
+
+func call_again(again: func() -> void) -> void:
+	again.call()
+
+@reflect func twice() -> void:
+	var t := work()
+	var let_go := t.detach
+	let_go.call()
+	call_again(let_go)
+
+
+#> 4.1.3.1a 3.5.5.1 3.5.3b 3.5.2.2a: more run-time errors happen at `.call(...)`
+#> call bad_ord()
+#>   ! OrdLength at `o.call("")`
+#> call const_dict()
+#>   taken
+#>   ! ReadOnly at `clr.call()`
+#> call enum_dict()
+#>   taken
+#>   ! ReadOnly at `eclr.call()`
+#> call no_default()
+#>   ! NoDefault at `rsz.call(2)`
+const D: Dictionary[String, int] = {"a": 1}
+
+enum Mode { A, B }
+
+@reflect func bad_ord() -> void:
+	var o := ord
+	print(o.call(""))
+
+@reflect func const_dict() -> void:
+	var clr := D.clear
+	print("taken")
+	clr.call()
+
+@reflect func enum_dict() -> void:
+	var eclr := Mode.clear
+	print("taken")
+	eclr.call()
+
+@reflect func no_default() -> void:
+	var items: Array[Item] = []
+	var rsz := items.resize
+	rsz.call(2)
+
+
+#> 4.1.3.2b1 4.1.3.2b3: utility and built-in method values add no call depth, a struct method value adds one
+#> call built_ins(1022)
+#>   7
+#>   3
+#>   A
+#> call struct_val(1021)
+#>   5
+#> call struct_val(1022)
+#>   ! CallDepth at `f.call()`
+struct S:
+	var n: int
+
+	func val() -> int:
+		return n
+
+func reach_int(n: int, f: func() -> int) -> int:
+	return f.call() if n == 0 else reach_int(n - 1, f)
+
+func reach_abs(n: int, f: func(int) -> int) -> int:
+	return f.call(-7) if n == 0 else reach_abs(n - 1, f)
+
+func reach_str(n: int, g: func() -> String) -> String:
+	return g.call() if n == 0 else reach_str(n - 1, g)
+
+@reflect func built_ins(n: int) -> void:
+	var xs := [1, 2, 3]
+	print(reach_abs(n, abs))
+	print(reach_int(n, xs.size))
+	print(reach_str(n, "a".to_upper))
+
+@reflect func struct_val(n: int) -> void:
+	var s := S(n = 5)
+	print(reach_int(n, s.val))
+
+
+#> 2.3.3a 2.3.3b 4.2.3.1: a class method still wins as a value over a utility of the same name, and engine methods keep identity
+#> needs Godot
+#> call f()
+#>   true 12 2.0
+#>   true
+func round(n: int) -> int:
+	return n + 10
+
+@reflect func f() -> void:
+	var g := round
+	print(g == self.round, " ", g.call(2), " ", round(1.6))
+	var n := Node.new()
+	print(n.get_name == n.get_name)
+	n.free()
+
+
+#> 3.5.5.2 4.3.2.3c: taking a method from a `@readonly` packed array property reads it once and never writes back
+#> call f()
+#>   get
+#>   get
+#>   [1, 2]
+interface Has:
+	@readonly var packed: PackedInt32Array
+
+class Shared implements Has:
+	var data: PackedInt32Array = [1]
+	pub var packed: PackedInt32Array:
+		get:
+			print("get")
+			return data
+
+@reflect func f() -> void:
+	var h: Has = Shared.new()
+	var add := h.packed.append
+	add.call(2)
+	print(h.packed)
+
+
+#> 3.3.3a 3.5.2.2c 3.5.2.2d: single methods with defaults on packed arrays and bare dictionaries need no target
+#> call f()
+#>   [2, 3] [2]
+#>   { "a": 1 } { "a": 1 }
+@reflect func f() -> void:
+	var p: PackedInt32Array = [1, 2, 3]
+	var sl := p.slice
+	print(sl.call(1), " ", sl.call(1, 2))
+	var bd: Dictionary = {"a": 1}
+	var dup := bd.duplicate
+	print(dup.call(), " ", dup.call(false))
+
+
+#> 3.3.3a 3.5.2.2c: `get_or_add` of a bare dictionary has one signature too, whose second argument can be left out
+#> call f()
+#>   1 <null> 3
+#>   { "a": 1, "b": <null>, "c": 3 }
+@reflect func f() -> void:
+	var d: Dictionary = {"a": 1}
+	var added := d.get_or_add
+	print(added.call("a"), " ", added.call("b"), " ", added.call("c", 3))
+	print(d)
+
+
+#> 3.3.3a 3.4.4 4.2.3.2: the value before the dot is worked out first, also behind `await`, and `?` leaves before anything is taken
+#> call f()
+#>   made
+#>   [1, 2]
+#>   None
+async func slow(xs: Array[int]) -> Array[int]:
+	print("made")
+	return xs
+
+async func run() -> void:
+	var xs := [1]
+	var add := (await slow(xs)).append
+	add.call(2)
+	print(xs)
+	print(early(None))
+
+func early(xs: Array[int]?) -> int?:
+	var add := xs?.append
+	add.call(1)
+	return 1
+
+@reflect func f() -> void:
+	run().detach()
+
+
+#> 3.5.5.1 4.2.3.2 4.4.4.2c: a packed array out of a constant is a copy, so the function changes that and the constant stays
+#> call f()
+#>   [[1]]
+const ROWS := [PackedInt32Array([1])]
+
+@reflect func f() -> void:
+	var add := ROWS[0].append
+	add.call(5)
+	print(ROWS)

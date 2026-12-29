@@ -54,6 +54,8 @@ structure ClosureHead where
   type     : View
   identity : Option Identity := none
   self     : Option VarId := none
+  /-- It is `f.bind(...)`, whose first capture is `f`. A signal takes it for that function (§4.2.3 point 5). -/
+  binds    : Bool := false
 
 mutual
 

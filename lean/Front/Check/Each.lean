@@ -104,7 +104,7 @@ def _root_.Out.Judge.told {α : Type} (f : Diag → Diag) (j : Judge St α) : Ju
 /-- `at_` is the type that is written. -/
 def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St ItemStep := do
   if let some h ← convert { at_ := c.at_ at_, Δ := c.Δ, is := S.ty, wants := T.ty } S.ty T.ty then return .convert h
-  if S.ty = .variant && (T matches .builtin _ | .enum_ .. | .option _ | .param _) && (← Call.received c T.ty) then
+  if S.ty = .variant && (T matches .builtin _ | .enum_ .. | .option _ | .param _) && (← Taken.received c T.ty) then
     return .receive (receive "CastFailed" T.ty)
   if T matches .option _ then Check.unwritten "flow" (c.at_ at_)
   let (_, u) := S.under

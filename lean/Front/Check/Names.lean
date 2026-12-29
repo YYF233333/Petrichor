@@ -361,7 +361,8 @@ def global (at_ : Place) (n : NameId) : J σ (Option Thing) := do
   | .enum_ bitfield :: _ => return some (.type (DeclView.enumNamed none n bitfield))
   -- It hides what is behind it, and what it is itself nobody has said.
   | .unsupplied what :: _ => .refuse (.internal what.text) at_
-  | g :: _ => return some (.global n g)
+  -- The language has its own signatures for some functions of the engine.
+  | g :: _ => return some (if Builtin.isFunction n && g matches .utility _ then .language n else .global n g)
 
 /-- The case `n` of the enum that the case `d` belongs to, for the number of `d`: `ok`
 for one that stands before it (§2.1.4 point 1), `error` for itself or a later one. -/

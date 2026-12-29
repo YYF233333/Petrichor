@@ -1139,6 +1139,14 @@ No form of this takes "String" and "int".
                  ^^^^^^^^^
 No form of this takes "int", "int" and "int".
 
+    var a := max
+             ^^^
+This function has several forms. Say which one is meant by the type of the function, as in "var f: func(int) -> int = abs".
+
+    var a: func(String) -> int = abs
+                                 ^^^
+No form of this function is a "func(String) -> int".
+
     print(int(Vector2(1, 2)))
              ^^^^^^^^^^^^^^^
 No form of this takes "Vector2".

@@ -25,6 +25,7 @@ the signatures is chosen for them (`Front.Check.Choice`).
 namespace Check.Call
 open Types CoreK Out Syntax
 open Front (HostMember)
+open Taken (asks received)
 
 /-- What the source says of a lambda. -/
 structure Lambda where
@@ -98,37 +99,6 @@ def ofNew (d : DeclId) (args : List View) (init : Option (DeclId × List View)) 
   let some i ← decl? m | .stop (.syntax n)
   let (params, least, rest) ← Read.takes m args i.params 0
   return { k with params, least, rest }
-
-/-- A `Variant` can hold a `t` as it is (§6.1.1), so that it can come out of a bare container. -/
-def received (t : Ty) : Judge St Bool := .walk fun v => .ok (t = .variant || Front.mayHave c.Δ .native t v)
-
-/-- Only an untyped source admits run-time reception. A declared
-`Array[Variant]` still has to meet ordinary assignment rules (§3.5.2). -/
-def itemConversion (source : Shape) (s t : Ty) : Judge St Choice.ItemConversion := do
-  let at_ := c.at_ source.at_
-  if s == .variant && (Choice.alone source matches some (.builtin .bareArray) | some (.builtin .bareDict)) then
-    if !(← received c t) then .refuse (.lacks t .native) at_
-    return { form := receive "ElementType" t }
-  if let some h ← convert { at_, Δ := c.Δ, is := s, wants := t } s t then
-    return { form := h.unary }
-  .refuse (.mismatch s t) at_
-
-/-- What the type variables of an entry have to be able to do (§2.7.1, §3.2.4, §3.5.2).
-The first explicit argument supplies the items of a batch operation. -/
-def asks (spot : CoreK.Spot) (ts : List Ty) (source : Option Shape) : List Builtin.Ask → Judge St (List Choice.ItemConversion)
-  | [] => pure []
-  | .has i cap :: more => do
-    -- A value that is left out has to come from somewhere, so that is about the arguments.
-    cap_2_7_2_1 c.Δ ⟨c.site.piece, if cap == .default then .node n else spot⟩ (ts.getD i .void) cap
-    asks spot ts source more
-  | .equals a b :: more => do
-    let (x, y) := (ts.getD a .void, ts.getD b .void)
-    if (← Operator.equal c (c.at_ n) x y).isNone then .refuse (.noOperator .equal x y) (c.at_ n)
-    asks spot ts source more
-  | .into a b :: more => do
-    let some arg := source | .stop (.syntax n)
-    let item ← itemConversion c arg (ts.getD a .void) (ts.getD b .void)
-    return item :: (← asks spot ts source more)
 
 /-- The method `x` changes the container `t` that it is called on, as the engine describes it. The language
 gives them no method of its own that does. -/
@@ -266,18 +236,8 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     let k ← ofEntries c n spot (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on args)).toList none given
     return { k with meant := ← ByName.names c n f of args }
   | .host (.builtin b) x (.method f) =>
-    let name ← .fact (.text x)
     let of ← if f.static then pure (.builtin b) else Engine.receiver c on
-    let e := if of.ty = .builtin b then Builtin.Host.method b name f
-      else match of.ty with
-        | .func .. => Builtin.onFunction of.ty name f
-        | .signal () ps =>
-          if Read.ofSource.contains name then
-            Builtin.Host.entry [of.ty] f.params none f.result.ty
-              (fun t => if t == of.ty then some [] else none) (.str `signal name)
-          else Builtin.Host.onSeen _ _ (toRaw ps) (Builtin.Host.method b name f)
-        | t => Builtin.Host.onContainer t b name f
-    method e.toList of x (some f)
+    method (← Taken.ofHost b x f of).toList of x (some f)
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
     | some on => do

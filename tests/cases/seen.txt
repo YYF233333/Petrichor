@@ -444,6 +444,9 @@ review | ch3/static-values.pet | 4.2.3.1 4.2.3.5 6.3.3a: instance override with 
 review | ch3/static-values.pet | 2.6.3.2e: a static method of the engine asks for the object before it too
 review | ch3/static-values.pet | 3.3.1d 4.2.3.3 4.2.3.5: as a Callable, a constructor and a static method stay the functions that they are
 review | ch3/callv.pet | 3.3.1b 3.2.4e 3.4.4a: the items of a literal are arguments like any others
+review | ch3/value-methods.pet | 3.3.3a 3.5.2.2c: `get_or_add` of a bare dictionary has one signature too, whose second argument can be left out
+review | ch3/value-methods.pet | 3.3.3a 3.4.4 4.2.3.2: the value before the dot is worked out first, also behind `await`, and `?` leaves before anything is taken
+review | ch3/value-methods.pet | 3.5.5.1 4.2.3.2 4.4.4.2c: a packed array out of a constant is a copy, so the function changes that and the constant stays
 review | ch6/bare-received.pet | 6.1.2.1a 3.5.2.2a: `null` from a plain array is `None` where the items may be missing
 review | ch6/bare-received.pet | 6.1.2.1a 3.7.3.2: so it is in a loop, also where a type parameter says the type
 review | ch6/bare-received.pet | 3.3.1b 6.1.2.1a 2.7.3.2: `callv` in a generic function takes the items as one outside does

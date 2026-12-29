@@ -48,6 +48,7 @@ import Front.Check.Each
 import Front.Check.Written
 import Front.Check.Engine
 import Front.Check.ByName
+import Front.Check.Taken
 import Front.Check.Read
 import Front.Check.Choice
 import Front.Check.Operator

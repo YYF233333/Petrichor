@@ -154,9 +154,9 @@ private theorem append_ready : {ss ts : List Check.Shape} → (ps : PartsAll ss)
 
 private theorem applied_fits (c : At) (fallback : Ty → Bool) {ss : List Check.Shape} {t : View}
     (r : Operator.Ready ss t) (ps : PartsAll ss) (h : ps.ready) (o : Op)
-    (picked : used.applied c fallback r.op = some o) :
+    (picked : instantiated c fallback r.op = some o) :
     o.gives = t.ty ∧ ArgsFit (builds c.at_ r.how ps) o.wants := by
-  simp only [used.applied, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at picked
+  simp only [instantiated, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at picked
   obtain ⟨_, _, rfl⟩ := picked
   exact ⟨r.gives, builds_fit c.at_ _ _ h⟩
 

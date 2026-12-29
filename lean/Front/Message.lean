@@ -534,6 +534,10 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .unnamedField ns => s!"Write which field this is for: {listed (ns.map v.text)}, as in \"field = value\"."
   | .missingFields ns => s!"A value is missing for {listed (ns.map v.text)}."
   | .overload ts true => s!"Several forms of this take {listed (ts.map (v.shownTy v.near))} equally well."
+  | .overload [] false => "No form of this can be called without arguments."
+  | .overloadValue none =>
+    "This function has several forms. Say which one is meant by the type of the function, as in \"var f: func(int) -> int = abs\"."
+  | .overloadValue (some t) => s!"No form of this function is a \"{v.shownTy v.near t}\"."
   | .overload ts false => s!"No form of this takes {listed (ts.map (v.shownTy v.near))}."
   | .needsTypeArgs ns => s!"Nothing here tells what {listed (ns.map v.text)} {if ns.length == 1 then "is" else "are"}. Write the types, as in \"Stack[int].new()\" or \"make[int]()\"."
   | .abstractNew t => s!"{typeOf v t} is @abstract, so no object of it can be created."

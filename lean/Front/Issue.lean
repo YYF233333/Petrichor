@@ -239,6 +239,8 @@ inductive Issue where
   | missingFields (names : List NameId)
   /-- No candidate takes the arguments, or several do equally well (§3.3). -/
   | overload (args : List Ty) (several : Bool)
+  /-- The same of a function value: nothing says which of its signatures is meant, or none is what its place wants. -/
+  | overloadValue (wants : Option Ty)
   /-- Type parameters that nothing determines (§2.7.2). -/
   | needsTypeArgs (names : List NameId)
   | abstractNew (is : Ty)
@@ -377,7 +379,7 @@ def code : Issue → String
   | .namedArg .. => "named_arg"
   | .unnamedField _ => "unnamed_field"
   | .missingFields _ => "missing_fields"
-  | .overload .. => "overload"
+  | .overload .. | .overloadValue _ => "overload"
   | .needsTypeArgs _ => "needs_type_args"
   | .abstractNew _ => "abstract_new"
   | .bindLengths => "bind_lengths"

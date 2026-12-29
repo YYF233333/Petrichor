@@ -364,6 +364,23 @@ def onSelf (self : Ty) (params : List Ty) (result : Ty) (f : Form (self :: param
       some (same.symm ▸ f)
     else none
 
+/-- The same where a call can leave out the last parameter, a `last`: `less` is what it is then. -/
+def onSelfOr (self : Ty) (params : List Ty) (last result : Ty) (less : Form (self :: params) result)
+    (all : Form (self :: params ++ [last]) result) : Entry where
+  receiver := fun _ => [self]
+  params := fun _ => params ++ [last]
+  least := params.length
+  result := fun _ => result
+  form := fun _ given =>
+    if h : given = params.length then
+      have same : [self] ++ spread false (params ++ [last]) given = self :: params := by simp [spread, h]
+      some (same.symm ▸ less)
+    else if h : given = params.length + 1 then
+      have same : [self] ++ spread false (params ++ [last]) given = self :: params ++ [last] := by
+        simp [spread, h, List.take_of_length_le]
+      some (same.symm ▸ all)
+    else none
+
 /-- `x.set(i, v)`, which is `x[i] = v`. -/
 def setAt {r : Ty} (x : Index r) : List Entry :=
   (x.write.map fun w => onSelf r [x.key, x.value] .void w).toList
@@ -382,8 +399,7 @@ def slicePacked (b : Builtin) : List Entry :=
     .keep (.if_ (of2 (core .ltInt) (.arg 5) (.arg 6)) (.arg 6)
       (.if_ (of2 (core .ltInt) (.arg 3) (.arg 5)) (.arg 3) (.arg 5))) <|
     of3 ⟨.str (.mkSimple (Front.builtinText b)) "slice"⟩ (.arg 0) (.arg 6) (.arg 7)
-  [onSelf P [int, int] P two,
-   onSelf P [int] P (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (of1 (Library.packed_size P) (.arg 0)) .nil))) two)]
+  [onSelfOr P [int] int P (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (of1 (Library.packed_size P) (.arg 0)) .nil))) two) two]
 
 /-- `p.erase(x)` of a packed array, which looks for `x` by `==` (§3.2.4). The engine's own methods would first
 make an item of it, which rounds a number and cuts it (6b1d992, core/variant/variant_call.cpp:2805). -/
@@ -471,8 +487,7 @@ def byKey (n : NameId) : List Entry :=
       (of1 (⟨`Dictionary.clear⟩ : Row [D] .void) (.arg 0)))
     [onSelf D [] .void (.case locked .bool (.cons clear (.raise "ReadOnly" .nil)))]
   | Front.Word.duplicate =>
-    [onSelf D [] D (copyBare (.arg 0)), onSelf D [bool] D
-      (.if_ (.arg 1) (of1 (Library.value_deep_copy D) (.arg 0)) (copyBare (.arg 0)))]
+    [onSelfOr D [] bool D (copyBare (.arg 0)) (.if_ (.arg 1) (of1 (Library.value_deep_copy D) (.arg 0)) (copyBare (.arg 0)))]
   | Front.Word.get =>
     [onSelf D [.variant] (.option .variant) (of2 Library.dict_raw_get (.arg 0) (.arg 1)),
      onSelf D [.variant, .variant] .variant
@@ -484,8 +499,7 @@ def byKey (n : NameId) : List Entry :=
     [onSelf D [.variant, .variant] bool (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.bool true))]
   -- The default of a `Variant` is `NIL` (§2.2).
   | Front.Word.get_or_add =>
-    [onSelf D [.variant, .variant] .variant orElse,
-     onSelf D [.variant] .variant (.on (.cons (.arg 0) (.cons (.arg 1) (.cons null .nil))) orElse)]
+    [onSelfOr D [.variant] .variant .variant (.on (.cons (.arg 0) (.cons (.arg 1) (.cons null .nil))) orElse) orElse]
   | _ => []
 
 /-- Negative indices count from the end. Only a missing item gives None.

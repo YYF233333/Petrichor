@@ -35,6 +35,13 @@ def noCode {α : Type} (what : String) (at_ : Out.Place) : Judge St α := .refus
 def field (whole : Ty) (x : String) (t : Ty) : Form [whole] t :=
   Builtin.of1 ⟨.str `field x⟩ (.arg 0)
 
+/-- What an operation asks for beside its operands (§5.3.1), if it is there: the object of this code. -/
+def ofLexical (c : Check.Cx) (at_ : Out.Place) (extra : Option Builtin.Extra) : Option Exp :=
+  (c.extraOperand extra).map fun t => match t.ty with
+    | .option u => if c.lexicalObject.isNone then .op at_ { form := (.row makeNone .nil : Form [] (.option u)) } []
+      else .op at_ { form := (Builtin.of1 makeSome (.arg 0) : Form [u] (.option u)) } [.self at_ u]
+    | t => .self at_ t
+
 /-- What stands before the dot of a name. -/
 inductive From where
   /-- Nothing, or `self`. -/
@@ -287,6 +294,12 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       | [] => pure (onLive at_ a (.closure at_ h []))
       | [receiver] => do pure (.closure at_ h [← hostReceiver c b a receiver.type])
       | _ => lost c n
+    | .operation _ extra _ => do
+      let some h := c.closures.lookup n | lost c n
+      pure (.closure at_ h (a.toList ++ (ofLexical c.toCx at_ extra).toList))
+    | .structMethod .. => do
+      let some h := c.closures.lookup n | lost c n
+      pure (.closure at_ h [(match ← receiver c b a with | .self => .self at_ c.view.ty | .on e => e)])
     | .maker d .. => do
       let some h := c.closures.lookup n | lost c n
       -- No call of it could give these by name (§3.3 point 3).
@@ -381,14 +394,15 @@ def reached (b : Before) (a : Option Worked) (ls : List Link) : Judge St (Option
     | some e => named c b (some e)
     | none => lost c b.node
 
+/-- `k` with the bodies of the library that it needs. -/
+def instantiated (hasDefault : Ty → Bool) (k : Choice.Candidate) : Option Op := do
+  return { form := ← Builtin.Container.expand k.items hasDefault (initialFor c.classes) k.wants k.form }
+
 /-- An operation that has been chosen, and its operands as it takes them. -/
 def used (hasDefault : Ty → Bool) : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Option (Op × List Exp)
-  | _, _, .whole r, ps => return (← applied r.op, builds c.at_ r.how ps)
+  | _, _, .whole r, ps => return (← instantiated c hasDefault r.op, builds c.at_ r.how ps)
   | _, _, .items r, .cons p (.cons (.array ps) more) =>
-    return (← applied r.op, builds c.at_ r.how ((PartsAll.cons p ps).append more))
-where
-  applied (k : Choice.Candidate) : Option Op := do
-    return { form := ← Builtin.Container.expand k.items hasDefault (initialFor c.classes) k.wants k.form }
+    return (← instantiated c hasDefault r.op, builds c.at_ r.how ((PartsAll.cons p ps).append more))
 
 /-- The `i`-th operation of the node `n`, which is on the operands `xs`, and the type of its result. -/
 def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × List Exp) := do
@@ -563,11 +577,7 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
   | .connection .. | .unpack => operated c n b a .read args
   | .oneOf es receiver => do
     let [e] := es | operated c n b a receiver args
-    let some t := c.extraOperand e.extra | operated c n b a receiver args
-    let extra : Exp := match t.ty with
-      | .option u => if c.lexicalObject.isNone then nothing at_ u
-        else .op at_ { form := (Builtin.of1 makeSome (.arg 0) : Form [u] (.option u)) } [.self at_ u]
-      | _ => .self at_ t.ty
+    let (some t, some extra) := (c.extraOperand e.extra, ofLexical c.toCx at_ e.extra) | operated c n b a receiver args
     operated c n b a receiver (⟨.val n t {}, .val extra⟩ :: args)
   | .method owner d => do calls (.dispatch (← receiver c b on) owner d)
   | .direct owner d => calls (.super owner d)
