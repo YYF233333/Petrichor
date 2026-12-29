@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint be34e54991d5. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 08d6374a062f. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -516,7 +516,7 @@
 3.5.4 87255f3414a3 泛型调用点类型实参推断 使用处写出类型实参时直接代入，不参与推断。省略类型实参的构造、枚举分支、静态成员访问与取函数值（
 3.5.4.1 2844c9b404c0 位置分解与拆层收源  ：不变位置与显式接收者给出精确等式；输入实参提供下界，外部返回目标对保值关系逐构造分解上界（严禁从
 3.5.4.2 84dee0561fd6 先行返回收集与候选共同事实传播  ：未标注的 lambda 形参等待形参类型确定，但其无需依赖未定输入即可断定的返回（含
-3.5.4.3 cdf2f5ca98a6 SCC 同轮固定与复核  ：每轮先解精确等式，再在无外部未定等待的强连通分量上，将各未知量的全部同级独立输入按 §3.2
+3.5.4.3 3631c6af7efd SCC 同轮固定与复核  ：每轮先解精确等式，再在无外部未定等待的强连通分量上，将各未知量的全部同级独立输入按 §3.2 | What the place fills in is said out loud, with layers and conflicts; the cases that were there hold as they did, and two of each kind are new
 3.5.4.4 52f9be0abebd 默认式不替别的 lambda 定型  ：lambda 形参没有其他来源时由默认式定型（§3.2.2）。这个类型可以定下类 | New; the last cases of ch3/lambda-refused and ch3/lambda-defaults, also worked out by a reader of the spec alone
 3.5.5.1 5440d61d0ced 可写左值与回写链  ：赋值左端必须是可写局部变量/形参、 for  的循环变量（每轮新建，改写它不影响容器和后续各轮）、
 3.5.5.2 e1098d25d37a 属性原地修改的写回权要求  ：对不能静态证明必交付共享值的属性（如接口或宿主对象上的  Packed Array  属性

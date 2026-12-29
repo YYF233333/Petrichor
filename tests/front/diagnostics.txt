@@ -377,6 +377,11 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.5.4 | 禁止生成 `α = Array[α]` | needs_type_args | the call
 3.5.4.2 | 随后核对 `Some(acc) ⇒ int` 失败报编译错误 | mismatch | the value returned
 3.5.4.3 | 无法唯一确定时报编译错误 | needs_type_args | the call
+3.5.4.3 | 目标在缺的位置没有对应的类型时报编译错误 | untyped | the literal
+3.5.4.3 | 实参互相冲突时也报编译错误 | no_common_type | the argument, or the call for several
+3.5.4.3 | 编译错误：T 仍为 | mismatch | the call
+3.5.4.3 | 编译错误：[] 的元素类型没有来源 | untyped | the argument
+3.5.4.3 | 编译错误：1 与 "a" 没有共同类型 | no_common_type | the argument
 3.5.4.4 | 没有其他来源时报编译错误 | needs_type | the parameter
 3.5.4.4 | 编译错误：x 须写明类型 | needs_type | the parameter
 3.5.5.1 | 赋值左端必须是可写局部变量 | not_writable | the target

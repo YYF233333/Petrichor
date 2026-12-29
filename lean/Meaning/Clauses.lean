@@ -243,7 +243,7 @@ def outside : List (String × String × String) := [
   ("3.3.5", "lambdas", "c278774e9f279d46"), ("3.5.1b", "vectors", "41f997e0b32f7a82"),
   ("3.5.1e4", "`in`", "185b808c07c7ae23"), ("3.5.1e6", "`a if c else b` and `Some(e)`", "e4c10f2ad0ca645c"),
   ("3.5.2.1", "methods of `T?` and Result", "868e6bd1190603e2"),
-  ("3.5.3a", "constants of the engine", "b1b5b7724f663d25"), ("3.5.4", "type parameters", "9a681d197e2ed6aa"),
+  ("3.5.3a", "constants of the engine", "b1b5b7724f663d25"), ("3.5.4", "type parameters", "8446caef471b87e5"),
   ("3.6.1.1", "encoding as data", "882e16e03105210b"), ("3.6.1.2", "type parameters", "6c46c764092c072c"),
   ("3.6.1.3", "type parameters", "4733238402d3ec87"), ("3.6.1d", "encoding as data", "55c1eae2c15d1b9a"),
   ("3.7.1.2", "narrowing, which comes from `None`, `is` and `match`", "7ab90b1883208db3"),
