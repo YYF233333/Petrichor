@@ -4,6 +4,7 @@ public import Front.Check.Cx
 public import Front.Check.Choice
 public import Front.Check.Host
 public import Front.Check.Legal
+public import Front.Check.Infer
 
 public section
 
@@ -581,10 +582,251 @@ where
       | .modulo, .builtin .stringName => do formatOne at_ .stringName (← side c.Δ b)
       | _, _ => find c at_ (c.at_ l) op a b) a b
 
+mutual
+
+/-- Whether `s` can fit a parameter type `p` that may contain open variables of its own. -/
+def fitsOpenParam (Δ : Env) (s : Shape) (p : Ty) (exact : Bool := false) : Judge St Bool := do
+  if exact then
+    match s with
+    | .val _ t _ => return t.ty == p
+    | _ => return false
+  if Infer.settled p then return ← Choice.fits Δ s p
+  match p with
+  | .param _ => return !(s matches .val _ .void _)
+  | .array q => match s with
+    | .array _ es => fitsOpenParamAll Δ es q
+    | .val _ (.array u) _ => fitsOpenParam Δ (.val 0 u {}) q
+    | .val _ (.builtin .bareArray) _ => fitsOpenParam Δ (.val 0 .variant {}) q
+    | .cond _ a b => return (← fitsOpenParam Δ a (.array q)) && (← fitsOpenParam Δ b (.array q))
+    | _ => return false
+  | .dict a b => match s with
+    | .dict _ ks vs => return (← fitsOpenParamAll Δ ks a) && (← fitsOpenParamAll Δ vs b)
+    | .val _ (.dict k v) _ => return (← fitsOpenParam Δ (.val 0 k {}) a) && (← fitsOpenParam Δ (.val 0 v {}) b)
+    | .val _ (.builtin .bareDict) _ => return (← fitsOpenParam Δ (.val 0 .variant {}) a) && (← fitsOpenParam Δ (.val 0 .variant {}) b)
+    | .cond _ x y => return (← fitsOpenParam Δ x (.dict a b)) && (← fitsOpenParam Δ y (.dict a b))
+    | _ => return false
+  | .option q => match s with
+    | .none _ => return true
+    | .some _ inner => fitsOpenParam Δ inner q
+    | .val _ (.option u) _ => fitsOpenParam Δ (.val 0 u {}) q
+    | .cond _ x y => return (← fitsOpenParam Δ x (.option q)) && (← fitsOpenParam Δ y (.option q))
+    | _ => fitsOpenParam Δ s q
+  | .result a b => match s with
+    | .ok _ inner => fitsOpenParam Δ inner a
+    | .err _ inner => fitsOpenParam Δ inner b
+    | .val _ (.result u e) _ => return (← fitsOpenParam Δ (.val 0 u {}) a) && (← fitsOpenParam Δ (.val 0 e {}) b)
+    | .cond _ x y => return (← fitsOpenParam Δ x (.result a b)) && (← fitsOpenParam Δ y (.result a b))
+    | _ => return false
+  | _ => match s with
+    | .val _ (.builtin _) _ => return false
+    | _ => return true
+termination_by (sizeOf p, sizeOf s)
+
+def fitsOpenParamAll (Δ : Env) (ss : List Shape) (p : Ty) : Judge St Bool := do
+  match ss with
+  | [] => return true
+  | s :: rest => return (← fitsOpenParam Δ s p) && (← fitsOpenParamAll Δ rest p)
+termination_by (sizeOf p, sizeOf ss + 1)
+
+end
+
+/-- Whether an operand shape (settled or carrying an open type) can take `cand` in an operator. -/
+def openMatches (c : Cx) (s : Shape) (cand : Ty) (forCall : Bool := false) (exact : Bool := false) : Judge St Bool := do
+  if Infer.shapeSettled s then
+    if forCall then return ← fitsOpenParam c.Δ s cand exact
+    let t? : Option Ty ← match s with
+      | .val _ t _ => pure (some t.ty)
+      | _ => commonOf c.Δ [s]
+    let some t := t? | return false
+    if t == cand then return true
+    if cand == .builtin .int then
+      return (← side c.Δ t).plain
+    return false
+  match s with
+  | .cond _ a b =>
+    -- What both arms can become. A number that is written there can become a `float` too.
+    if !(← if Infer.shapeSettled a then fitsOpenParam c.Δ a cand exact else openMatches c a cand forCall exact) then return false
+    if Infer.shapeSettled b then fitsOpenParam c.Δ b cand exact else openMatches c b cand forCall exact
+  | .val m (.param ⟨⟨0xFFFFFFFE, 0xFFFFFFFF⟩, _⟩) _ =>
+    let ts ← Judge.look fun s : St => .ok (s.choices m)
+    return ts.isEmpty || (← ts.anyM fun t => fitsOpenParam c.Δ (.val m t.unnamed {}) cand exact)
+  | .val _ (.param ⟨⟨0xFFFFFFFE, m⟩, j⟩) _ =>
+    let (ex, sources) ← Infer.openSources c.where_ m j
+    match ex with
+    | some t =>
+      if forCall then fitsOpenParam c.Δ (.val 0 t.unnamed {}) cand exact
+      else if t == cand then return true
+      else if cand == .builtin .int then return (← side c.Δ t).plain
+      else return false
+    | none => sources.allM (fitsOpenParam c.Δ · cand exact)
+  | _ => fitsOpenParam c.Δ s cand exact
+termination_by structural s
+
+private def allBuiltins : List Builtin := .bareArray :: Front.builtinNames.map (·.2)
+
+private def numericType (c : Cx) (t : Ty) : Judge St Bool := do
+  if t matches .builtin .int | .builtin .float then return true
+  return (← side c.Δ t).plain
+
+inductive PrelimArg where
+  | shape (s : Shape)
+  | oneOf (ts : List Ty)
+
+def gotHasOpen : Got → Bool
+  | .val t => !Infer.settled t.ty
+  | .waits s => !Infer.shapeSettled s
+  | .made m => !Infer.settled m.type.ty
+  | .no _ => false
+
+def hasPrelim (s : St) (n : UInt32) : Bool :=
+  gotHasOpen (s.slot n).got || !(s.choices n).isEmpty
+
+def prelimArg (n : UInt32) : Judge St PrelimArg := do
+  match ← Judge.look fun s : St => .ok (s.choices n) with
+  | [] => return .shape (← Step.shape n)
+  | ts => return .oneOf ts
+
+def prelimMatches (c : Cx) (a : PrelimArg) (cand : Ty) (forCall : Bool := false) (exact : Bool := false) : Judge St Bool :=
+  match a with
+  | .shape s => openMatches c s cand forCall exact
+  | .oneOf ts => ts.anyM fun t => openMatches c (.val 0 t.unnamed {}) cand forCall exact
+
+private def addUnique (t : Ty) (cur : Option (Option Ty)) : Option (Option Ty) :=
+  match cur with
+  | none => some (some t)
+  | some (some prev) => if prev == t then some (some prev) else some none
+  | some none => some none
+
+private def unwrapUnique : Option (Option Ty) → Option Ty
+  | some (some t) => some t
+  | _ => none
+
+private def openBinary (c : Cx) (op : BinaryOp) (x y : PrelimArg) : Judge St (List Ty × Option Ty × Option Ty) := do
+  if op matches .equal | .notEqual then
+    return ([bool], none, none)
+  if op matches .less | .lessEqual | .greater | .greaterEqual then
+    let checkSide (known : Shape) (open_ : PrelimArg) : Judge St (List Ty) := do
+      let t? ← match known with | .val _ t _ => pure (some t.ty) | _ => commonOf c.Δ [known]
+      let some t := t? | return []
+      if ← numericType c t then
+        if ← prelimMatches c open_ (.builtin .float) (forCall := true) then return [bool] else return []
+      if t matches .builtin .string | .builtin .stringName then
+        if ← prelimMatches c open_ (.builtin .string) (forCall := true) then return [bool] else return []
+      let hasOrd : Bool ← Judge.walk fun v => .ok (Front.mayHave c.Δ .ord t v)
+      if hasOrd then
+        if ← prelimMatches c open_ t (forCall := true) then return [bool] else return []
+      return []
+    match x, y with
+    | .shape sx, _ => if Infer.shapeSettled sx then return (← checkSide sx y, none, none)
+    | _, _ => pure ()
+    match y with
+    | .shape sy => if Infer.shapeSettled sy then return (← checkSide sy x, none, none)
+    | _ => pure ()
+    return ([bool], none, none)
+  if op matches .in_ | .notIn then
+    return ([bool], none, none)
+  if op matches .bitAnd | .bitOr | .bitXor | .shiftLeft | .shiftRight then
+    if (← prelimMatches c x int) && (← prelimMatches c y int) then return ([int], some int, some int)
+    else return ([], none, none)
+  if op matches .add then
+    if (x matches .shape (.array ..)) || (y matches .shape (.array ..)) then return ([], none, none)
+    if let .shape sx := x then
+      if Infer.shapeSettled sx then
+        if let .val _ (.array t) _ := sx then
+          return if ← prelimMatches c y (.array t.ty) (forCall := true) then ([.array t.ty], none, some (.array t.ty)) else ([], none, none)
+    if let .shape sy := y then
+      if Infer.shapeSettled sy then
+        if let .val _ (.array t) _ := sy then
+          return if ← prelimMatches c x (.array t.ty) (forCall := true) then ([.array t.ty], some (.array t.ty), none) else ([], none, none)
+    let xOpen := match x with | .shape sx => !Infer.shapeSettled sx | .oneOf _ => false
+    let yOpen := match y with | .shape sy => !Infer.shapeSettled sy | .oneOf _ => false
+    if xOpen && yOpen then
+      let anyArr : Ty := .array (.param ⟨⟨0xFFFFFFFE, 0⟩, 0⟩)
+      if (← prelimMatches c x anyArr (forCall := true)) && (← prelimMatches c y anyArr (forCall := true)) then
+        return ([], none, none)
+  let leftBuiltins : List Builtin ← match x with
+    | .oneOf ts =>
+      let bs ← ts.filterMapM fun t => match t with
+        | .builtin b => pure (some b)
+        | t => return if (← side c.Δ t).plain then some .int else none
+      pure bs.eraseDups
+    | .shape sx =>
+      if Infer.shapeSettled sx then
+        let t? ← match sx with | .val _ t _ => pure (some t.ty) | _ => commonOf c.Δ [sx]
+        match t? with
+        | some (.builtin b) => pure [b]
+        | some t => if (← side c.Δ t).plain then pure [.int] else pure []
+        | none => pure []
+      else
+        allBuiltins.filterM fun b => openMatches c sx (.builtin b)
+  let mut results : List Ty := []
+  let mut lhsU : Option (Option Ty) := none
+  let mut rhsU : Option (Option Ty) := none
+  for a in leftBuiltins do
+    let mut pairs : List (Ty × Ty) := []
+    if op == .modulo && (a == .string || a == .stringName) then
+      if !(y matches .shape (.val _ .void _)) then
+        if !results.contains string then results := results ++ [string]
+        lhsU := addUnique (.builtin a) lhsU
+        rhsU := some none
+      continue
+    if a == .int || a == .float then
+      if op matches .add | .subtract | .multiply | .divide | .power then
+        pairs := pairs ++ [(.builtin .int, if a == .int then int else .builtin .float), (.builtin .float, .builtin .float)]
+      else if op == .modulo && a == .int then
+        pairs := pairs ++ [(.builtin .int, int)]
+    else if op == .add && (a == .string || a == .stringName) then
+      pairs := pairs ++ [(.builtin .string, string), (.builtin .stringName, string)]
+    else if op == .add && a == .bareArray then
+      pairs := pairs ++ [(.builtin .bareArray, .builtin .bareArray)]
+    let hostRows ← Judge.fact (.operators false op.code a)
+    for (rhs?, res) in hostRows do
+      if let some rhs := rhs? then
+        if !pairs.any (·.1 == rhs.ty) then
+          pairs := pairs ++ [(rhs.ty, res.ty)]
+    for (b, res) in pairs do
+      if ← prelimMatches c y b then
+        if !results.contains res then results := results ++ [res]
+        lhsU := addUnique (.builtin a) lhsU
+        rhsU := addUnique b rhsU
+  return (results, unwrapUnique lhsU, unwrapUnique rhsU)
+
+private def openUnary (c : Cx) (op : UnaryOp) (x : PrelimArg) : Judge St (List Ty × Option Ty) := do
+  if op == .bitNot then
+    return if ← prelimMatches c x int then ([int], some int) else ([], none)
+  let mut results : List Ty := []
+  let mut opU : Option (Option Ty) := none
+  for a in allBuiltins do
+    if !(← prelimMatches c x (.builtin a)) then continue
+    let res? : Option Ty ← match Builtin.unary op { type := .builtin a } with
+      | some e => pure (some (e.result []))
+      | none =>
+        let rows ← Judge.fact (.operators true op.code a)
+        pure (rows.head?.map (·.2.ty))
+    if let some r := res? then
+      if !results.contains r then results := results ++ [r]
+      opU := addUnique (.builtin a) opU
+  return (results, unwrapUnique opU)
+
 /-- The `i`-th operator of the node `n`, on the values of `l` and `r`. Its result is that of `n`
 so far. -/
 def binary (c : Cx) (n l r : UInt32) (op : BinaryOp) (i : Nat) : Step :=
-  Step.parts n i [l, r] (binaryOf c n l r op i)
+  if c.inside.gives.isSome then
+    Step.parts n i [l, r] (binaryOf c n l r op i)
+  else
+    Step.on id fun s =>
+      if hasPrelim s l || hasPrelim s r then
+        Step.put (do openBinary c op (← prelimArg l) (← prelimArg r)) fun res s =>
+          match res with
+          | .ok (rs, lHint?, rHint?) =>
+            let s := match lHint? with | some t => s.hintOpen l t | none => s
+            let s := match rHint? with | some t => s.hintOpen r t | none => s
+            match rs with
+            | [t] => s.put n { s.slot n with got := .val t.unnamed, choices := [] }
+            | _ => s.put n { s.slot n with got := .no (.syntax n), choices := rs }
+          | .error e => s.put n { s.slot n with got := .no e, choices := [] }
+      else
+        Step.parts n i [l, r] (binaryOf c n l r op i)
 
 /-- What the call `n` of the method `s` is on an array that is written there, whose items are operands. The
 shapes are those of what is looked for, of the array, and of where to begin. -/
@@ -616,7 +858,21 @@ def unaryOf (c : Cx) (n e : UInt32) (op : UnaryOp) (ss : List Shape) : Judge St 
 
 /-- `op e`. -/
 def unary (c : Cx) (n e : UInt32) (op : UnaryOp) : Step :=
-  Step.parts n 0 [e] (unaryOf c n e op)
+  if c.inside.gives.isSome then
+    Step.parts n 0 [e] (unaryOf c n e op)
+  else
+    Step.on id fun s =>
+      if hasPrelim s e then
+        Step.put (do openUnary c op (← prelimArg e)) fun res s =>
+          match res with
+          | .ok (rs, hint?) =>
+            let s := match hint? with | some t => s.hintOpen e t | none => s
+            match rs with
+            | [t] => s.put n { s.slot n with got := .val t.unnamed, choices := [] }
+            | _ => s.put n { s.slot n with got := .no (.syntax n), choices := rs }
+          | .error r => s.put n { s.slot n with got := .no r, choices := [] }
+      else
+        Step.parts n 0 [e] (unaryOf c n e op)
 
 /-- The item selected by a subscript, whether the expression reads or assigns it. -/
 def element (c : Cx) (base : UInt32) (t : View) : Judge St Element := do

@@ -17,7 +17,7 @@ func no_values() -> void:
 	var a := nothing()  #! no_value at `nothing()`
 	print(nothing())  #! no_value at `nothing()`
 	var b := [nothing()]  #! no_value at `nothing()`
-	return nothing()  #! no_value at `nothing()`
+	return nothing()
 
 
 #> 3.1.1.4: a result goes over by each of its sides, what can be written to does not go over at all

@@ -330,7 +330,8 @@ def exits (n : UInt32) : Exits := (⟨n, .yes⟩, ⟨n, .no⟩)
 
 /-- `m` works out `e`, a `bool`, which decides where the flow goes. -/
 def _root_.Check.Cx.decides (c : Cx) (e : Syntax.Expr) (m : Step) (to : Exits) : Step :=
-  (c.valueFor e.id (pure (some (.builtin .bool))) m).seq ((Step.worth e.id (worthOf c e)).seq (.split e.id to.1 to.2))
+  let check := if c.inside.gives.isNone then m.seq (Step.hintOpen e.id (.builtin .bool)) else m
+  (c.valueFor e.id (pure (some (.builtin .bool))) check).seq ((Step.worth e.id (worthOf c e)).seq (.split e.id to.1 to.2))
 
 /-- The value of the condition `e`, which `m` tests. -/
 def _root_.Check.Cx.asValue (c : Cx) (e : Syntax.Expr) (m : Exits → Step) : Step :=

@@ -1,0 +1,306 @@
+#> each case is a program
+
+
+#> 3.5.4.2 3.5.4.3: the result common to the remaining candidates counts alongside the seed
+#> call f()
+#>   3
+#>   1.5
+#>   2.0
+#>   2.5
+#>   12
+@reflect func f() -> void:
+	var xs := [1, 2]
+	print(xs.reduce(func(acc, v): return acc + v, 0))
+	print(xs.reduce(func(acc, v): return acc + v * 0.5, 0))
+	print([0.5, 1.5].reduce(func(acc, v): return acc + v, 0))
+	print([0.5, 2.5].reduce(func(acc, v): return max(acc, v), 0))
+	print(xs.reduce(func(acc, v): return acc + str(v), ""))
+
+
+#> 3.5.4.3 3.2.1c: an empty seed takes its type from the target, one with items has its own
+#> call f()
+#>   [1, 2]
+#>   [1.0, 2.0]
+#>   [0, 1, 2]
+#>   [1, 2]
+@reflect func f() -> void:
+	var xs := [1, 2]
+	var ys: Array[int] = xs.reduce(func(acc, x): return acc + [x], [])
+	var zs: Array[float] = xs.reduce(func(acc, x): return acc + [x], [])
+	print(ys)
+	print(zs)
+	print(xs.reduce(func(acc, x): return acc + [x], [0]))
+	var seen: Dictionary[int, bool] = xs.reduce(func(acc, x):
+		acc[x] = true
+		return acc, {})
+	print(seen.keys())
+
+
+#> 3.5.4.2 3.5.4.3: each return counts, including the one at `?`
+#> call f()
+#>   2
+#>   2.5
+#>   Some(3)
+@reflect func f() -> void:
+	var xs := [1, 2]
+	print(xs.reduce(func(best, x):
+		if x > best:
+			return x
+		return best, 0))
+	print([0.5, 2.5].reduce(func(best, x):
+		if x > best:
+			return x
+		return best, 0))
+	print(xs.reduce(func(acc, x): return Some(acc? + x), Some(0)))
+
+
+#> 3.5.4.3: one reduction in the callback or the seed of another
+#> call f()
+#>   6
+#>   6
+@reflect func f() -> void:
+	var rows := [[1, 2], [3]]
+	print(rows.reduce(func(acc, row): return acc + row.reduce(func(a, v): return a + v, 0), 0))
+	var xs := [1, 2]
+	print(xs.reduce(func(a, v): return a + v, xs.reduce(func(a, v): return a + v, 0)))
+
+
+#> 3.5.4.2 3.5.4.3 3.2.3.2: the literals of an argument and of a return have one type
+#> call f()
+#>   []
+#>   [2.5]
+#>   [1, 2]
+func transform[T](xs: Array[T], g: func(T) -> T) -> T:
+	return g.call(xs[0])
+
+@reflect func f() -> void:
+	print(transform([[1]], func(x): return []))
+	print(transform([[1]], func(x): return [2.5]))
+	print(transform([[1]], func(x): return x + [2]))
+
+
+#> 3.5.4.2 3.5.4.3: one lambda that depends on itself and two that depend on each other
+#> call f()
+#>   3
+#>   1
+func twice[T](g: func(T) -> T, x: T) -> T:
+	return g.call(g.call(x))
+
+func there[A, B](f: func(A) -> B, g: func(B) -> A, a: A) -> A:
+	return g.call(f.call(a))
+
+@reflect func f() -> void:
+	var n := 1
+	print(twice(func(x): return x + 1, n))
+	print(there(func(x): return str(x), func(s): return len(s), 7))
+
+
+#> 3.5.4.2 3.5.4.3 3.2.2c: the first call takes a float even with 3 as the seed and 1 as the default
+#> call f()
+#>   3.0
+#>   1.5
+#>   0.75
+func twice[T](x: T, g: func(T) -> T) -> T:
+	return g.call(g.call(x))
+
+@reflect func f() -> void:
+	print(twice(3, func(x = 1):
+		print(x)
+		return 0.5 * x))
+
+
+#> 3.5.4.2 3.5.4.3 3.5.1a: a later return through a local gives the earlier division its type
+#> call f()
+#>   0.75
+@reflect func f() -> void:
+	print([1, 2].reduce(func(acc, v):
+		if v > 0:
+			return acc / 2
+		var half := v * 0.5
+		return half, 3))
+
+
+#> 3.5.4.2 3.4.4c1: only the early return supplies the optional layer or the error type
+#> call f()
+#>   Some(0)
+#>   Some(1)
+#>   None
+#>   Some(3)
+#>   Ok(0)
+#>   Ok(1)
+#>   Err("bad")
+#>   Ok(3)
+@reflect func f() -> void:
+	var xs: Array[int?] = [1, None, 3]
+	print(xs.reduce(func(acc, x):
+		print(acc)
+		return x?, 0))
+	var rs: Array[Result[int, String]] = [Ok(1), Err("bad"), Ok(3)]
+	print(rs.reduce(func(acc, r):
+		print(acc)
+		return Ok(r?), Ok(0)))
+
+
+#> 3.5.4.2 3.2.2e 3.4.4c2: a default can leave before the body returns the accumulator
+#> call f()
+#>   Some(7)
+#>   None
+func run(o: int?) -> void:
+	print([1].reduce(func(acc, x, extra: int = o?): return acc, 7))
+
+@reflect func f() -> void:
+	run(1)
+	run(None)
+
+
+#> 3.5.4.1 3.5.4.2: a seed passed to T? contributes its payload, whether wrapped here or earlier
+#> call f()
+#>   1.5
+#>   1.5
+func step[T](g: func(T) -> T, seed: T?) -> T:
+	return g.call(seed.unwrap())
+
+@reflect func f() -> void:
+	var seed: int? = 3
+	print(step(func(x): return x * 0.5, Some(3)))
+	print(step(func(x): return x * 0.5, seed))
+
+
+#> 3.2.2e 3.5.4.2 3.3.5b: a return in a nested lambda does not widen the accumulator it captures
+#> call f()
+#>   0.0
+#>   0.5
+#>   3
+@reflect func f() -> void:
+	print([1, 2].reduce(func(acc, x):
+		var half := func(): return acc * 0.5
+		print(half.call())
+		return acc + x, 0))
+
+
+#> 3.5.4.2 3.5.1d: the operand of `not` has to be a bool even when the lambda just returns its input
+#> call f()
+#>   []
+func empty[T](g: func(T) -> T) -> Array[T]:
+	return []
+
+@reflect func f() -> void:
+	var flags := empty(func(x):
+		print(not x)
+		return x)
+	var bs: Array[bool] = flags
+	print(bs)
+
+
+#> 3.5.4.2 3.2.3 3.2.1f: the item in one arm supplies a float while the other arm waits
+#> call f()
+#>   2.5
+@reflect func f() -> void:
+	print([0.5, 2.5].reduce(func(best, x): return x if x > best else best, 0))
+
+
+#> 3.5.4.2 3.5.4.3: the second lambda passes the product back to the first type parameter
+#> call f()
+#>   3.5
+func there[A, B](f: func(A) -> B, g: func(B) -> A, a: A) -> A:
+	return g.call(f.call(a))
+
+@reflect func f() -> void:
+	print(there(func(x): return x * 0.5, func(s): return s, 7))
+
+
+#> 3.2.2c 3.5.4.4: the parameter takes its type from its own default
+#> call f()
+func start[T](g: func(T) -> T) -> void:
+	pass
+
+@reflect func f() -> void:
+	start(func(x = 1): return x + 1)
+
+
+#> 3.5.4.2 3.4.4c2: the omitted argument can return None before the body runs
+#> call f()
+#>   Some(1)
+#>   None
+func use[T](g: func(T = ...) -> T) -> T:
+	return g.call()
+
+func try_it(o: int?) -> void:
+	print(use(func(x = o?): return 1))
+
+@reflect func f() -> void:
+	try_it(2)
+	try_it(None)
+
+
+#> 3.5.4.2 3.5.1a 3.5.3c: adding a float or taking the maximum with it gives a float for either type of the sum
+#> call f()
+#>   1.5
+#>   1.0
+@reflect func f() -> void:
+	print([1].reduce(func(a, x): return a + x + 0.5, 0))
+	print([1].reduce(func(a, x): return max(a + x, 0.5), 0))
+
+
+#> 3.5.4.2 3.2.3 3.2.1f: one arm tells the type while the sum in the other still waits
+#> call f()
+#>   0.5
+@reflect func f() -> void:
+	print([1].reduce(func(a, x): return 0.5 if x > 0 else a + x, 0))
+
+
+#> 3.5.4.2 3.5.4.3: the first callback passes on the input of the product
+#> call f()
+#>   3.5
+func there[A, B](f: func(A) -> B, g: func(B) -> A, a: A) -> A:
+	return g.call(f.call(a))
+
+@reflect func f() -> void:
+	print(there(func(x): return x, func(s): return s * 0.5, 7))
+
+
+#> 3.5.4.2 3.2.2a 3.5.1a: adding a float gives a float also when a local holds the sum
+#> call f()
+#>   1.5
+@reflect func f() -> void:
+	print([1].reduce(func(a, x):
+		var y := a + x
+		return y + 0.5, 0))
+
+
+#> 3.5.4.2 3.2.2a 3.5.4.3: a sum stored in the callback of a generic function
+#> call f()
+#>   4.0
+func twice[T](g: func(T) -> T, v: T) -> T:
+	return g.call(g.call(v))
+
+@reflect func f() -> void:
+	print(twice(func(x):
+		var y := x + 1
+		return y + 0.5, 1))
+
+
+#> 3.5.4.2 3.2.3 3.5.1a: either numeric type of the conditional gives a float in the addition
+#> call f()
+#>   0.5
+@reflect func f() -> void:
+	print([1].reduce(func(a, x): return (a if x > 0 else 1) + 0.5, 0))
+
+
+#> 3.5.4.2 3.2.3 3.5.1a: a sum in each arm still waits, and adding a float to either gives a float
+#> call f()
+#>   1.5
+@reflect func f() -> void:
+	print([1].reduce(func(a, x): return (a + x if x > 0 else a - x) + 0.5, 0))
+
+
+#> 3.5.4.3: the seed within is the parameter of the lambda around it
+#> call f()
+#>   6
+#>   10
+func twice[T](g: func(T) -> T, v: T) -> T:
+	return g.call(g.call(v))
+
+@reflect func f() -> void:
+	print([[1, 2], [3]].reduce(func(acc, row): return row.reduce(func(a, v): return a + v, acc), 0))
+	print(twice(func(x): return x + twice(func(y): return y + 1, x), 1))

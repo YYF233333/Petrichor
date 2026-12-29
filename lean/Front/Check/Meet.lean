@@ -244,6 +244,13 @@ def Cx.either (c : Cx) (n x y : UInt32) (yes no : Way) (test a b : Step) : Step 
       let sa := a.run v (s.withFlow g)
       let sb := b.run v (sa.withFlow h)
       sb.withFlow (Meet.flow c.Δ k v sb [sa.flow, sb.flow]) }
-    (.record n do return .waits (.cond n (← Step.shape x) (← Step.shape y)))
+    (.record n do
+      if c.inside.gives.isNone then
+        let arm (m : UInt32) : Judge St Shape := do
+          if (← Judge.look fun s : St => .ok (s.slot m).got) matches .no (.syntax _) then return .waiting m
+          Step.shape m
+        return .waits (.cond n (← arm x) (← arm y))
+      else
+        return .waits (.cond n (← Step.shape x) (← Step.shape y)))
 
 end Check

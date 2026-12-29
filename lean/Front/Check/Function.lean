@@ -15,8 +15,12 @@ assign them. On leaving the lambda the outer locals are restored.
 
 Where nothing says what it gives, its `return`s do (§3.2.2). Then the body is gone through twice, the
 first time to find that out, without reporting errors. A lambda in it is only looked at
-too in the first round, and not again before the second. So each body is gone through twice at
-most, however deep it stands in others.
+too in the first round, and not again before the second.
+
+The parameters of a lambda can wait for what it gives itself (§3.5.4 point 2). Then the first round has
+their types open, and there is another one each time that a `return` has told something new of them. A call
+within, whose types are known by then, is not looked at again. One that is still open is, so where every
+level has another round, each doubles the work of those within.
 -/
 
 namespace Check
@@ -90,11 +94,13 @@ def St.back (s : St) (locals : Array Local) (names : Std.HashMap NameId (List Lo
 /-- The first pass infers a lambda's result without reporting errors twice.
 Both passes keep the information on the inner nodes. -/
 def Step.inLambda (n : UInt32) (body : Syntax.Block) (defaults : List (Option Syntax.Expr))
-    (m : Step) (inferResult : Bool := false) : Step where
+    (m : Step) (inferResult : Bool := false) (markGlanced : Bool := false) : Step where
   run v s :=
     let inside := (m.run v s.inside).without ⟨Walk.root body, .out⟩
     let t := inside.back s.locals s.names s.flow
-    if inferResult then { t with reports := s.reports }
+    if inferResult then
+      let t := if markGlanced then t.put n { t.slot n with glanced := true } else t
+      { t with reports := s.reports }
     else
       let self := ((inside.locals.toList.drop s.locals.size).findIdx? (·.decl.kind == .self)).map (s.locals.size + ·)
       t.put n { t.slot n with nested := some (.lambda ⟨body, defaults, self, s.locals.size, inside.locals⟩) }
@@ -121,7 +127,7 @@ def returned (c : Cx) (n : UInt32) (rs : List Syntax.Exit) : Judge St View := do
   let ss ← Step.given rs
   if ss.isEmpty then return .void
   let asked : Option View ← match ← wanted n with
-    | some (_, _, r) => Infer.known c.where_ r
+    | some (_, _, r) => Infer.known c.where_ r (forReturn := true)
     | none => pure none
   let t ← asked.elim (together c.where_ n ss) (pure ·.ty)
   if !Shape.anyNamed ss then return t.unnamed
@@ -141,7 +147,6 @@ def Cx.ofLambda (c : Cx) (b : Syntax.Block) (async : Bool := false) : Cx :=
 def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.Ident) (ps : Syntax.Params) (ret : Option Syntax.TypeExpr)
     (b : Syntax.Block) (defaultSteps : List (Option (Cx → Step))) (body : Cx → Step) : Step :=
   let n := l.id
-  let later (part : String) : Judge St View := Check.unwritten part (c.at_ n)
   let params := match ps with | .present _ ps => ps | .missing _ => []
   if (ps matches .missing _) || (b matches .missing _) then c.hole n
   else
@@ -183,7 +188,10 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
               | none | some [] => .want k.id unsaid
               | some ws =>
                 .want k.id do
-                  if ← ws.anyM Infer.circular then some <$> later "functions"
+                  if c.inside.gives.isNone && (← ws.anyM Infer.circular) then
+                    match oneView ws with
+                    | some w => return some (.array w)
+                    | none => unsaid
                   else
                     let us ← ws.mapM (Infer.known c.where_)
                     if us.any Option.isNone then unsaid
@@ -195,13 +203,17 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
               | none => if default.isSome then .stay else .want k.id unsaid
               | some w =>
                 if default.isSome then
-                  Step.put (do if ← Infer.circular w then some <$> later "functions" else Infer.known c.where_ w) fun r s =>
+                  Step.put (do
+                    if c.inside.gives.isNone && (← Infer.circular w) then return some w
+                    else Infer.known c.where_ w) fun r s =>
                     match r, (s.slot k.id).goal with
-                    | .ok none, .ok _ => s
+                    | .ok none, .ok (some u) =>
+                      if Infer.settled u.ty then s else s.put k.id { s.slot k.id with goal := .ok none }
+                    | .ok none, .ok none => s
                     | _, _ => s.put k.id { s.slot k.id with goal := r }
                 else
                   .want k.id do
-                    if ← Infer.circular w then some <$> later "functions"
+                    if c.inside.gives.isNone && (← Infer.circular w) then return some w
                     else match ← Infer.known c.where_ w with
                       | some u => return some u
                       | none => unsaid
@@ -227,9 +239,15 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
         let checkDefault : Step := match default, step with
           | some e, some m =>
             { run := fun v s =>
+                let openHere := ((s.slot k.id).goal.toOption.bind id).any (!Infer.settled ·.ty)
+                if openHere then
+                  -- Still evaluate the default for `?` early exits without leaking its type (§3.4.4, §3.5.4 point 4).
+                  let t := (passCx.valueFor e.id (pure none) (m passCx)).run v s
+                  { t with flow := s.flow }
+                else
                 let given := t.isSome || match fromPlace s i with
                   | none => false
-                  | some w => ((do if ← Infer.circular w then return true else return (← Infer.known c.where_ w).isSome).run v s).1 matches .ok true
+                  | some w => ((do return (← Infer.known c.where_ w).isSome).run v s).1 matches .ok true
                 let t := (if given then passCx.valueFor e.id (some <$> signed k.id) (m passCx)
                   else passCx.valueFor e.id (pure none) (m passCx) ≫ .want k.id (some <$> look (.type e.id))).run v s
                 -- A call that gives the argument does not come through here.
@@ -240,25 +258,35 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
           ≫ .inputs [{ name := x.map (·.name), node := fn, type := signed k.id }]
     let paramWork := (params.zip defaultSteps).zipIdx
     let inferParam := params.any fun | .mk _ _ _ t _ _ d => t.isNone && d.isSome
-    let glanced : Cx := { inner with inside := { inner.inside with gives := none } }
+    let glanced : Cx := { inner with inside := { inner.inside with gives := none, seen := c.inside.seen } }
     let check (s : St) : Step :=
       let needsReturn := !(ret.isSome || returns.isEmpty ||
         ((s.slot n).goal.toOption.bind (·.bind Infer.function?)).any fun (_, _, r) => Infer.settled r.ty)
+      let openParam := params.any fun | .mk k .. => ((s.slot k.id).goal.toOption.bind id).any (!Infer.settled ·.ty)
       let waiting := params.any fun | .mk k .. => (s.slot k.id).goal matches .error _
       if c.inside.gives.isNone && waiting then .stay else
+        let wasGlanced := (s.slot n).glanced
         let seen := c.inside.seen && !((s.slot fn).goal matches .ok none)
-        let glanceBody := needsReturn && !seen
-        let glanceParams := !glanceBody && inferParam && c.inside.gives.isNone
+        let glanceBody := needsReturn && (openParam || !seen)
+        let glanceParams := !glanceBody && !openParam && inferParam && c.inside.gives.isNone
         let checkedParams : Cx := { inner with inside := { inner.inside with seen := needsReturn || (inferParam && seen) } }
-        let checkedBody : Cx := { inner with inside := { inner.inside with seen := needsReturn } }
+        let checkedBody : Cx := { inner with inside := { inner.inside with seen := needsReturn || (c.inside.seen && wasGlanced) } }
         (if glanceBody then
-            .inLambda n b defaults (.each (paramWork.map (paramStep glanced)) ≫ own (.stop (.here (c.at_ n))) ≫ body glanced) true
+            .inLambda n b defaults (.each (paramWork.map (paramStep glanced)) ≫ own (.stop (.here (c.at_ n))) ≫ body glanced) true true
           else if glanceParams then
             .inLambda n b defaults (.each (paramWork.map (paramStep glanced))) true
           else .stay)
-        ≫ .want fn (do match ← said with | some t => return some t | none => some <$> hang (returned c n returns))
-        ≫ (if c.inside.gives.isNone then .stay else
+        ≫ (if openParam then
+            if ret.isSome || returns.isEmpty then .want fn said else .stay
+          else
+            .want fn do
+              if let some t ← said then return some t
+              -- Without the type of a parameter there is one thing to write, and it is not the result.
+              for .mk k .. in params do discard <| look (.goal k.id)
+              some <$> hang (returned c n returns))
+        ≫ (if c.inside.gives.isNone || openParam then .stay else
             .inLambda n b defaults (.each (paramWork.map (paramStep checkedParams)) ≫ own type ≫ body checkedBody ≫ inner.ends (c.at_ n)))
-    .each (params.zipIdx.map sign) ≫ .on id check ≫ .maybe n (do return some (← type, {}))
+        ≫ (if openParam then .stay else .maybe n (do return some (← type, {})))
+    .each (params.zipIdx.map sign) ≫ .on id check
 
 end Check

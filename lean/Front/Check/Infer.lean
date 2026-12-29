@@ -50,6 +50,22 @@ def settled (t : Ty) : Bool := (opens t).isEmpty
 
 def allSettled (ts : List Ty) : Bool := (allOpens ts).isEmpty
 
+mutual
+
+def shapeSettled : Shape → Bool
+  | .val _ t _ => settled t.ty
+  | .none _ => true
+  | .some _ s | .ok _ s | .err _ s => shapeSettled s
+  | .array _ es => shapesSettled es
+  | .dict _ ks vs => shapesSettled ks && shapesSettled vs
+  | .cond _ a b => shapeSettled a && shapeSettled b
+
+def shapesSettled : List Shape → Bool
+  | [] => true
+  | s :: ss => shapeSettled s && shapesSettled ss
+
+end
+
 /-- What a place says of an open type. -/
 inductive Tell where
   /-- It is just this. -/
@@ -60,6 +76,22 @@ inductive Tell where
   | to_ (i : Nat) (t : Ty)
   /-- An `s` goes to a `t`, another class or interface. What stands above `s` can tell more. -/
   | below (s t : Ty)
+
+def tellSettled : Tell → Bool
+  | .same _ t | .to_ _ t => settled t
+  | .from_ _ s => shapeSettled s
+  | .below s t => settled s && settled t
+
+def settledArms (s : Shape) : List Shape :=
+  if shapeSettled s then [s]
+  else match s with
+    | .cond _ a b => settledArms a ++ settledArms b
+    | _ => []
+
+def openArms (n : UInt32) : Shape → List Nat
+  | .val _ t _ => (openedAs n t.ty).toList
+  | .cond _ a b => openArms n a ++ openArms n b
+  | _ => []
 
 def sameDecl : Ty → Ty → Bool
   | .cls c _, .cls d _ => c == d
@@ -311,6 +343,55 @@ def tellsOf (n : UInt32) (t : Told) : Judge St (List Tell) := do
   | .result fn => return (← look (.goal fn)).toList.flatMap fun r => tells n t.place.ty (.val t.arg r {})
   | .param k isRest => return (← look (.goal k)).toList.flatMap fun u => bound n t.place.ty (if isRest then (Front.restElem u).ty else u.ty)
 
+def givenPartial (es : List Syntax.Exit) : Judge St (List Shape) :=
+  return (← es.mapM fun
+    | .return_ n e => .orElse none do
+      if (← look (.goal n)).isSome then some <$> Step.shape e else return none
+    | .try_ n => .orElse none do
+      match ← look (.tried n) with | some (.shape s) => return some s | _ => return none).filterMap id
+
+def tellsOfPartial (n : UInt32) (t : Told) : Judge St (List Tell) := do
+  let raw : List Tell ← .orElse [] do
+    match t.by_ with
+    | .value | .nested => return (settledArms (← Step.shape t.arg)).flatMap (tells n t.place.ty)
+    | .returns rs => return ((← givenPartial rs).flatMap settledArms).flatMap (tells n t.place.ty)
+    | .result fn => return (← look (.goal fn)).toList.flatMap fun r =>
+        (if settled r.ty then tells n t.place.ty (.val t.arg r {}) else [])
+    | .param k isRest => return (← look (.goal k)).toList.flatMap fun u =>
+        (if settled u.ty then bound n t.place.ty (if isRest then (Front.restElem u).ty else u.ty) else [])
+  return raw.filter tellSettled
+
+def openSources (w : Where) (m : UInt32) (j : Nat) : Judge St (Option Ty × List Shape) := do
+  let k ← look (.callee m)
+  if let some t := k.knownSubst.lookup ⟨⟨0xFFFFFFFE, m⟩, j⟩ then
+    return (some t.ty, [])
+  let ready := k.told.filter fun t => (t.by_ matches .param ..) || k.glanced.contains t.arg
+  let mut edges : List (Nat × Nat) := []
+  for t in ready do
+    if k.circular.contains t.arg then
+      if let (.returns rs, some dst) := (t.by_, openedAs m t.place.ty) then
+        for s in ← givenPartial rs do
+          for src in openArms m s do
+            if src != dst && !edges.contains (src, dst) then edges := (src, dst) :: edges
+  let mut reach : List Nat := [j]
+  for _ in List.range (edges.length + 1) do
+    let more := edges.filterMap fun (u, v) => if reach.contains v && !reach.contains u then some u else none
+    if more.isEmpty then break
+    reach := reach ++ more.eraseDups
+  let relevant := ready.filter fun t => (opens t.place.ty).any fun (cId, idx) => cId == m && reach.contains idx
+  let said ← relevant.mapM (tellsOfPartial m)
+  let ts := (← said.flatten.mapM (climbed w m)).flatten.filter tellSettled
+  let exact := ts.findSome? fun | .same i t => if i == j then some t else none | _ => none
+  let mut ss : List Shape := []
+  for idx in reach do
+    for s in into ts idx do
+      if !ss.any (·.at_ == s.at_) then ss := ss ++ [s]
+    if idx != j then
+      for t in ts do
+        if let .same i ty := t then
+          if i == idx then ss := ss ++ [.val m ty.unnamed {}]
+  return (exact, ss)
+
 def inputs (w : Where) (n : UInt32) (k : Callee) (os : List (UInt32 × Nat)) :
     Judge St (List Tell × List Reason × UInt32) := do
   let sources := k.told.filter fun t => (opens t.place.ty).any os.contains
@@ -327,11 +408,17 @@ def beside (w : Where) (p : Ty) : Judge St Ty := do
   let os := (opens p).eraseDups
   let some (n, _) := os.head? | return p
   let k ← look (.callee n)
+  if k.frozen then
+    for (_, i) in os do
+      if let some r := k.blocked.lookup i then .stop r
+      if let some (at_, ss) := k.conflicts.lookup i then discard <| together w at_ ss
+    return p.subst (k.knownSubst.map fun (x, t) => (x, t.ty))
   let (ts, waiting, at_) ← inputs w n k os
   -- The call asking for its place is itself among those waiting.
   if let (true, r :: _ :: _) := (k.looking, waiting) then .stop r
-  let mut σ : Subst Unit := k.exact.map fun (x, t) => (x, t.ty)
+  let mut σ : Subst Unit := k.knownSubst.map fun (x, t) => (x, t.ty)
   for (_, i) in os do
+    if (σ.lookup ⟨⟨0xFFFFFFFE, n⟩, i⟩).isSome then continue
     if let some t ← found w ts i then
       σ := (⟨⟨0xFFFFFFFE, n⟩, i⟩, t) :: σ
     else
@@ -357,19 +444,170 @@ def supplied (w : Where) (n : UInt32) (result : Ty) (ts : List Tell) (i : Nat) :
   filled w.Δ t (into ts i)
 
 /-- The type of a lambda parameter or result once all its open types are known. -/
-def known (w : Where) (p : View) : Judge St (Option View) := do
+def known (w : Where) (p : View) (forReturn : Bool := false) : Judge St (Option View) := do
   let os := (opens p.ty).eraseDups
   let some (n, _) := os.head? | return some p
   let k ← look (.callee n)
-  let (ts, waiting, _) ← inputs w n k os
+  let sub := k.knownSubst
+  if k.frozen then
+    let mut σ : Subst SigNames := []
+    let mut missing : List (UInt32 × Nat) := []
+    for (m, i) in os do
+      if let some r := k.blocked.lookup i then .stop r
+      if let some (at_, ss) := k.conflicts.lookup i then discard <| together w at_ ss
+      match sub.lookup ⟨⟨0xFFFFFFFE, n⟩, i⟩ with
+      | some u => σ := (⟨⟨0xFFFFFFFE, n⟩, i⟩, u) :: σ
+      | none =>
+        if forReturn then missing := (m, i) :: missing
+        else return none
+    if missing.isEmpty then return some (p.subst σ)
+    let (ts, waiting, _) ← inputs w n k missing
+    let ts := ts ++ (← (← place n k.result.ty).mapM (climbed w n)).flatten
+    for (_, i) in missing do
+      let some u ← supplied w n k.result.ty ts i | do
+        if let r :: _ := waiting then .stop r
+        return none
+      σ := (⟨⟨0xFFFFFFFE, n⟩, i⟩, u.unnamed) :: σ
+    return some (p.subst σ)
+  let pending := os.filter fun (m, i) => m != n || (sub.lookup ⟨⟨0xFFFFFFFE, n⟩, i⟩).isNone
+  if pending.isEmpty then return some (p.subst sub)
+  let (ts, waiting, _) ← inputs w n k pending
   let ts := ts ++ (← (← place n k.result.ty).mapM (climbed w n)).flatten
-  let mut σ : Subst SigNames := []
-  for (_, i) in os do
+  let mut σ : Subst SigNames := sub
+  for (_, i) in pending do
     let some u ← supplied w n k.result.ty ts i | do
       if let r :: _ := waiting then .stop r
       return none
     σ := (⟨⟨0xFFFFFFFE, n⟩, i⟩, u.unnamed) :: σ
   return some (p.subst σ)
+
+def tryRun {α : Type} (j : Judge St α) : Judge St (Except Reason α) where
+  run v s := match j.run v s with
+    | (.ok a, _) => (.ok (.ok a), [])
+    | (.error r, _) => (.ok (.error r), [])
+
+/-- Solve the open variables `vs` of call `n` from all arguments glanced so far,
+propagating direct open-to-open returns within the SCC (§3.5.4 points 2–3). -/
+def solveOpens (w : Where) (n : UInt32) (vs : List Nat) (circularArgs : List UInt32 := []) : Judge St Callee := do
+  let k ← look (.callee n)
+  let openVs := vs.eraseDups.filter fun i =>
+    (k.knownSubst.lookup ⟨⟨0xFFFFFFFE, n⟩, i⟩).isNone &&
+    (k.blocked.lookup i).isNone && (k.conflicts.lookup i).isNone
+  if openVs.isEmpty then return k
+  let mut allTells : List Tell := []
+  let mut edges : List (Nat × Nat) := []
+  let mut blocked : List (Nat × Reason) := []
+  let mut contrib : List (Nat × UInt32) := []
+  let sources := k.told.filter fun t =>
+    ((t.by_ matches .param ..) || k.glanced.contains t.arg) &&
+    (opens t.place.ty).any fun (m, i) => m == n && openVs.contains i
+  for t in sources do
+    let targetVs := ((opens t.place.ty).filterMap fun (m, i) => if m == n && openVs.contains i then some i else none).eraseDups
+    if k.circular.contains t.arg || circularArgs.contains t.arg then
+      let ts := (← (← tellsOfPartial n t).mapM (climbed w n)).flatten.filter tellSettled
+      allTells := allTells ++ ts
+      for i in targetVs do
+        if ts.any (fun | .from_ j _ => i == j | _ => false) then contrib := (i, t.arg) :: contrib
+      if let (.returns rs, some i) := (t.by_, openedAs n t.place.ty) then
+        if openVs.contains i then
+          for s in ← givenPartial rs do
+            for j in openArms n s do
+              if j != i && openVs.contains j && !edges.contains (j, i) then
+                edges := (j, i) :: edges
+    else if t.by_ matches .nested then
+      let waiting ← Judge.look fun s : St => .ok ((s.slot t.arg).got matches .no _)
+      if !waiting then
+        let ts := (← (← tellsOfPartial n t).mapM (climbed w n)).flatten.filter tellSettled
+        allTells := allTells ++ ts
+        for i in targetVs do
+          if ts.any (fun | .from_ j _ => i == j | _ => false) then contrib := (i, t.arg) :: contrib
+    else
+      match ← tryRun (tellsOf n t) with
+      | .ok raw =>
+        let ts := (← raw.mapM (climbed w n)).flatten.filter tellSettled
+        allTells := allTells ++ ts
+        for i in targetVs do
+          if ts.any (fun | .from_ j _ => i == j | _ => false) then contrib := (i, t.arg) :: contrib
+      | .error r =>
+        if !(r matches .syntax _) then
+          for i in targetVs do
+            if (blocked.lookup i).isNone then blocked := (i, r) :: blocked
+  let hintTells := k.hints.filterMap fun (i, ty) => if openVs.contains i then some (Tell.to_ i ty) else none
+  let placeTells := (← (← place n k.result.ty).mapM (climbed w n)).flatten.filter tellSettled
+  allTells := allTells ++ hintTells ++ placeTells
+  for _ in List.range openVs.length do
+    let mut added : List Tell := []
+    for (j, i) in edges do
+      for t in allTells do
+        match t with
+        | .from_ j' s =>
+          if j' == j && !allTells.any (fun | .from_ i' s' => i' == i && s'.at_ == s.at_ | _ => false) &&
+              !added.any (fun | .from_ i' s' => i' == i && s'.at_ == s.at_ | _ => false) then
+            added := .from_ i s :: added
+            contrib := (i, n) :: contrib
+        | .same j' ty =>
+          if j' == j && !allTells.any (fun | .from_ i' (.val m u _) => i' == i && m == n && u.ty == ty | _ => false) &&
+              !added.any (fun | .from_ i' (.val m u _) => i' == i && m == n && u.ty == ty | _ => false) then
+            added := .from_ i (.val n ty.unnamed {}) :: added
+            contrib := (i, n) :: contrib
+        | _ => pure ()
+    if added.isEmpty then break
+    allTells := allTells ++ added
+  let mut σ : Subst SigNames := []
+  let mut conflicts : List (Nat × UInt32 × List Shape) := []
+  let unglanced : List Nat ← Judge.look fun s : St => .ok <|
+    (k.told.filter fun t =>
+      (t.by_ matches .returns _) && !(k.circular.contains t.arg || circularArgs.contains t.arg) && !(s.slot t.arg).glanced).flatMap
+      (fun t => (opens t.place.ty).filterMap fun (m, i) => if m == n then some i else none)
+  for i in openVs do
+    if (blocked.lookup i).isSome || unglanced.contains i then continue
+    match ← tryRun (supplied w n k.result.ty allTells i) with
+    | .ok (some u) =>
+      if settled u then σ := (⟨⟨0xFFFFFFFE, n⟩, i⟩, u.unnamed) :: σ
+    | .ok none =>
+      let ss := into allTells i
+      if !ss.isEmpty && (Shape.outlines ss).isNone then
+        let argsFor := (contrib.filterMap fun (j, a) => if j == i then some a else none).eraseDups
+        let at_ := match argsFor with | [a] => a | _ => n
+        conflicts := (i, at_, ss) :: conflicts
+    | .error r =>
+      let ss := into allTells i
+      -- What a look reports is dropped. The last pass asks these again, and says it then.
+      if (← tryRun (valuedAll w ss)) matches .error _ then conflicts := (i, n, ss) :: conflicts
+      else if !(r matches .syntax _) then blocked := (i, r) :: blocked
+  return { k.putSolved σ with conflicts := k.conflicts ++ conflicts, blocked := k.blocked ++ blocked }
+
+/-- Solve any remaining open types of call `n` and freeze the glance result. -/
+def freeze (w : Where) (n : UInt32) : Judge St Callee := do
+  let k ← look (.callee n)
+  let allVs := ((k.told.flatMap (opens ·.place.ty) ++ opens k.result.ty).filterMap fun (m, i) =>
+    if m == n then some i else none).eraseDups
+  let k ← solveOpens w n allVs
+  return { k with frozen := true, looking := false }
+
+def sccSignature (w : Where) (n : UInt32) (vs : List Nat) : Judge St (List (Nat × Option Ty × List (Option Ty) × List Ty)) := do
+  let k ← look (.callee n)
+  vs.mapM fun i => do
+    let (ex, ss) ← openSources w n i
+    let outlines := (ss.map Shape.outline).eraseDups
+    let hints := (k.hints.filterMap fun (j, ty) => if j == i then some ty else none).eraseDups
+    return (i, ex, outlines, hints)
+
+def hasUnsettledReturn (t : Told) : Judge St Bool := do
+  match t.by_ with
+  | .returns rs =>
+    for exit in rs do
+      match exit with
+      | .return_ rn e =>
+        let reached ← .orElse false do return (← look (.goal rn)).isSome
+        if reached then
+          match ← tryRun (Step.shape e) with
+          | .error _ => return true
+          | .ok s => if !shapeSettled s then return true
+      | .try_ tn =>
+        if (← tryRun (look (.tried tn))) matches .error _ then return true
+    return false
+  | _ => return false
 
 def lookedAt (ts : List Told) (args : List UInt32) : List Told :=
   ts.filter fun t => (t.by_ matches .param ..) || args.contains t.arg

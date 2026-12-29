@@ -109,7 +109,17 @@ def together (w : Where) (n : UInt32) (ss : List Shape) : Judge St Ty := do
   | none =>
     -- Nothing disagrees, so there is too little to tell: `[]`, `[None]`, `Ok(1)`.
     if (Shape.outlines ss).isSome then .refuse .untyped (w.at_ n)
-    else .refuse (.noCommonType (Shape.allTypes ss).eraseDups) (w.at_ n)
+    -- What each is by itself, or each part of the only one. `[]` is an array at least.
+    let own ← (match ss with | [.array _ es] => es | [.cond _ a b] => [a, b] | _ => ss).mapM fun s => do
+      match ← commonOf w.Δ [s], s with
+      | some t, _ => return [t]
+      | none, .array .. => return [.builtin .bareArray]
+      | none, .dict .. => return [.builtin .bareDict]
+      | none, s => return Shape.allTypes [s]
+    let ts := match own.flatten.eraseDups with
+      | a :: b :: ts => a :: b :: ts
+      | _ => (Shape.allTypes ss).eraseDups
+    if ts.length < 2 then .refuse .untyped (w.at_ n) else .refuse (.noCommonType ts) (w.at_ n)
 
 /-- `n` layers around a type. -/
 @[expose] def layers : Nat → Ty → Ty

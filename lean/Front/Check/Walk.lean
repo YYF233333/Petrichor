@@ -142,42 +142,100 @@ def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option
         | _ => .stay)
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ b.node))
 
-/-- Look at the remaining lambdas and calls of `n`. What the arguments `done` say for certain
-is put in before the next. -/
-def lookAt (c : Cx) (n : UInt32) : (most : Nat) → (done : List UInt32) → (args : List Call.Work) → Step
-  | 0, _, _ => .stay
-  | most + 1, done, args => .calls n (Infer.settle c.where_ n done (!args.isEmpty)) ≫ .on (fun s => (s.slot n).callee) fun
-    | .error _ => .stay
-    | .ok k => match Call.next k.told done args with
-      | none => .stay
-      | some a => a.step ≫ lookAt c n most (a.node :: done) (args.filter (·.node != a.node))
+/-- Look again at the lambdas that wait for each other and have a `return` without a type, as long as each round tells
+something new of the types `sccVars`. -/
+def refineSCC (c : Cx) (n : UInt32) (sccVars : List Nat) (reArgs : List Call.Work)
+    (prevSig : List (Nat × Option Types.Ty × List (Option Types.Ty) × List Types.Ty)) : Nat → Step
+  | 0 => .stay
+  | left + 1 =>
+    { run := fun v s =>
+        let nowSig := ((Infer.sccSignature c.where_ n sccVars).run v s).1.toOption.getD prevSig
+        if nowSig == prevSig then s else
+        match (s.slot n).callee with
+        | .error _ => s
+        | .ok k =>
+          let todo := reArgs.filter fun a =>
+            match k.told.find? fun t => !(t.by_ matches .param ..) && t.arg == a.node with
+            | some t => ((Infer.hasUnsettledReturn t).run v s).1.toOption.getD false
+            | none => false
+          if todo.isEmpty then s
+          else (.each (todo.map (·.step)) ≫ refineSCC c n sccVars reArgs nowSig left).run v s }
 
-/-- The arguments `args` of the call `n`. If a lambda among them can hang on another one, all are looked at first. -/
+/-- Look at the remaining lambdas and calls of `n`. Non-cyclic arguments go first; cycles are
+glanced by source SCC and solved together before continuing (§3.5.4 points 2–3). -/
+def lookAt (c : Cx) (n : UInt32) (reArgs : List Call.Work) : (most : Nat) → (done : List UInt32) → (args : List Call.Work) → Step
+  | 0, _, _ => .stay
+  | most + 1, done, args =>
+    if args.isEmpty then .calls n (Infer.settle c.where_ n done false) else
+    .calls n (Infer.settle c.where_ n done true) ≫ .on (fun s => (s.slot n).callee) fun
+      | .error _ => .stay
+      | .ok k => match Call.nextReady n k.told done args with
+        | some a =>
+          a.step ≫ .calls n (do let k ← look (.callee n); return { k with glanced := a.node :: k.glanced })
+            ≫ lookAt c n reArgs most (a.node :: done) (args.filter (·.node != a.node))
+        | none =>
+          let (sccVars, sccArgs) := Call.nextSCC n k.told args
+          let sccNodes := sccArgs.map (·.node)
+          let sccRe := reArgs.filter fun a => sccNodes.contains a.node
+          let rest := args.filter fun a => !sccNodes.contains a.node
+          { run := fun v s =>
+              let before := ((Infer.sccSignature c.where_ n sccVars).run v s).1.toOption.getD []
+              (.each (sccArgs.map (·.step))
+                ≫ .calls n (do let k ← look (.callee n); return { k with glanced := sccNodes ++ k.glanced, circular := sccNodes ++ k.circular })
+                ≫ refineSCC c n sccVars sccRe before sccVars.length
+                ≫ .calls n (Infer.solveOpens c.where_ n sccVars sccNodes)
+                ≫ lookAt c n reArgs most (sccNodes ++ done) rest).run v s }
+
+/-- The arguments `args` of the call `n`. If a lambda among them can hang on another one or on itself, all are looked at first. -/
 def arguments (c : Cx) (n : UInt32) (args : Cx → List Call.Work) : Step :=
   .on (fun s => match (s.slot n).callee with | .ok k => k.told | .error _ => []) fun told =>
     let once := args c
     let nodes := once.map (·.node)
-    let hangs := once.length > 1 && told.any fun t => (t.by_ matches .returns _ | .nested) || !t.after.isEmpty
+    let selfLoop := told.any fun t => !t.after.isEmpty && (t.after.flatMap (Infer.opens ·.ty)).any (Infer.opens t.place.ty).contains
+    let hangs := selfLoop || (once.length > 1 && told.any fun t => (t.by_ matches .returns _ | .nested) || !t.after.isEmpty)
     if !hangs then .each (once.map (·.step))
-    else if c.inside.seen then .calls n (Infer.settle c.where_ n nodes) ≫ .each (once.map (·.step))
     else
-      let (lambdas, others) := (args { c with inside := { c.inside with gives := none } }).partition (·.written.isSome)
-      let (calls, values) := others.partition fun a => told.any fun t => t.arg == a.node && (t.by_ matches .nested)
-      let later := lambdas ++ calls
-      -- Give the calls still waiting on one another the same inputs. A default
-      -- used here cannot decide a parameter in the next one (§3.5.4 point 4).
-      let defaults := Step.on id fun s =>
-        let waiting := (calls.filter fun a => (s.slot a.node).got matches .no _).map (·.node)
-        match (s.slot n).callee, waiting with
-        | .ok k, _ :: _ :: _ =>
-          let rest := args { c with inside := { c.inside with gives := none, seen := true } }
-          Step.calls n (pure { k with told := k.told.filter (!waiting.contains ·.arg) })
-            ≫ .each ((rest.filter (waiting.contains ·.node)).map (·.step))
-            ≫ .calls n (pure k) ≫ .calls n (Infer.settle c.where_ n nodes)
-        | _, _ => .stay
-      .glance (.each (lambdas.filterMap (·.written)) ≫ .each (values.map (·.step))
-          ≫ lookAt c n (later.length + 1) (values.map (·.node)) later ≫ defaults)
-        ≫ .each ((args { c with inside := { c.inside with seen := true } }).map (·.step))
+      .on id fun s =>
+        let reuse := c.inside.seen && !((s.slot n).got matches .no _) && !Operator.gotHasOpen (s.slot n).got && (s.slot n).solved.isSome
+        if reuse then
+          let restore := match (s.slot n).solved with
+            | some (ex, sv, cf, bl) =>
+              .calls n do
+                let k ← look (.callee n)
+                return { (k.put ex).putSolved sv with conflicts := cf, blocked := bl, frozen := true }
+            | none => .calls n (Infer.settle c.where_ n nodes)
+          restore ≫ (if c.inside.gives.isNone then .stay else .each (once.map (·.step)))
+        else
+          let glancedCx := { c with inside := { c.inside with gives := none, seen := false } }
+          let reGlancedCx := { c with inside := { c.inside with gives := none, seen := true } }
+          let (lambdas, others) := (args glancedCx).partition (·.written.isSome)
+          let (calls, values) := others.partition fun a => told.any fun t => t.arg == a.node && (t.by_ matches .nested)
+          let later := lambdas ++ calls
+          let reArgs := args reGlancedCx
+          let valueNodes := values.map (·.node)
+          -- Give the calls still waiting on one another the same inputs. A default
+          -- used here cannot decide a parameter in the next one (§3.5.4 point 4).
+          let defaults := Step.on id fun s =>
+            let waiting := (calls.filter fun a => (s.slot a.node).got matches .no _).map (·.node)
+            match (s.slot n).callee, waiting with
+            | .ok k, _ :: _ :: _ =>
+              Step.calls n (pure { k with told := k.told.filter (!waiting.contains ·.arg) })
+                ≫ .each ((reArgs.filter (waiting.contains ·.node)).map (·.step))
+                ≫ .calls n (pure k) ≫ .calls n (Infer.settle c.where_ n nodes)
+            | _, _ => .stay
+          let freeze : Step :=
+            Step.calls n (Infer.freeze c.where_ n) ≫
+            { run := fun _ s => match (s.slot n).callee with
+                | .ok k => s.put n { s.slot n with solved := some (k.exact, k.solved, k.conflicts, k.blocked) }
+                | .error _ => s }
+          .glance (.each (lambdas.filterMap (·.written)) ≫ .each (values.map (·.step))
+              ≫ .calls n (do return { ← look (.callee n) with glanced := valueNodes })
+              ≫ lookAt c n reArgs (later.length + 1) valueNodes later ≫ defaults ≫ freeze)
+            ≫ .on (fun s => (s.slot n).callee.toOption) fun k =>
+              -- In a look at the code around it, a lambda whose parameters are still open has nothing more to tell.
+              let waits (a : Call.Work) : Bool := c.inside.gives.isNone && k.any fun k =>
+                k.circular.contains a.node && k.told.any fun t => t.arg == a.node && !Infer.allSettled (t.after.map (·.ty))
+              .each (((args { c with inside := { c.inside with seen := true } }).filter (!waits ·)).map (·.step))
 
 /-- The call of the method `x`, where `written` are the items of the only argument if that is an array, and what works them out. `callv`
 of a function with a signature takes each of them as `call` does (§3.3 point 1). -/

@@ -1,0 +1,123 @@
+#> each case is a program
+
+
+#> 3.5.4.2 3.5.4.3: what does not fit the type that was found
+func f() -> void:
+	var xs := [1, 2]
+	print(["a"].reduce(func(acc, v): return acc + v, 0))  #! no_operator at `+`
+	var a: Array[String] = xs.reduce(func(acc, x): return acc + [x], [])  #! mismatch at `[x]`
+	var b: Array[float] = xs.reduce(func(acc, x): return acc + [x], [0])  #! mismatch at `xs.reduce(func(acc, x): return acc + [x], [0])`
+	print(xs.reduce(func(acc, x): return acc + [x], []))  #! needs_type at `func(acc, x)`
+
+
+#> 3.5.4.3 3.2.3.2: no common element type across the argument and the return
+func transform[T](xs: Array[T], g: func(T) -> T) -> T:
+	return g.call(xs[0])
+
+func f() -> void:
+	print(transform([[1]], func(x): return ["a"]))  #! no_common_type at `transform([[1]], func(x): return ["a"])`
+
+
+#> 3.5.4.2 3.5.4.4: only the lambda itself tells the type, or nothing does
+func start[T](g: func(T) -> T) -> void:
+	pass
+
+func f() -> void:
+	start(func(x): return 1)
+	start(func(x = 1): return x + 1)
+	start(func(x): return x)  #! needs_type at `func(x)`
+	start(func(x): return x + 1)  #! needs_type at `func(x)`
+
+
+#> 3.5.4.4: a default does not tell the other lambda
+func both[T](f: func(T) -> T, g: func(T) -> T) -> void:
+	pass
+
+func f() -> void:
+	both(func(x): return x + 1, func(y = 2): return y)  #! needs_type at `func(x)`
+	both(func(y = 2): return y, func(x): return x + 1)  #! needs_type at `func(x)`
+	both(func(x): return x + 1, func(y: int = 2): return y)
+
+
+#> 3.5.4.1 3.5.2.2a: the receiver or an existing array fixes the type before the return
+func give[T](xs: Array[T], g: func(T) -> T) -> T:
+	return g.call(xs[0])
+
+func f(xs: Array[int]) -> void:
+	print(xs.reduce(func(a, b): return a + b))
+	print(xs.reduce(func(a, b): return a + b * 0.5))  #! mismatch at `a + b * 0.5`
+	print(give(xs, func(x): return x * 0.5))  #! mismatch at `x * 0.5`
+
+
+#> 3.5.4.2 3.5.1a: without a seed addition with a float gives a float, multiplication can also give a vector
+func start[T](g: func(T) -> T) -> void:
+	pass
+
+func f() -> void:
+	start(func(x): return x + 0.5)
+	start(func(x): return x * 0.5)  #! needs_type at `func(x)`
+
+
+#> 3.5.4.3 3.2.2c: the whole body and the default have to fit the inferred parameter
+func step[T](g: func(T) -> T, x: T) -> T:
+	return g.call(x)
+
+func f() -> void:
+	print(step(func(x):
+		var n: int = x  #! mismatch at `x`
+		return x * 0.5, 3))
+	print(step(func(x = "bad"): return x + 1, 3))  #! mismatch at `"bad"`
+
+
+#> 3.5.4.2 3.2.2e 3.7.1.5a 3.7.1.5b: an unreachable return cannot widen the result and must still fit it
+func f() -> void:
+	print([1, 2].reduce(func(acc, x):
+		if false:
+			return 0.5  #! mismatch at `0.5`
+		return acc + x, 0))
+
+
+#> 3.5.4.2 3.5.4.3 3.2.3.6: multiplying by a vector gives a vector which has no common type with the seed
+func f() -> void:
+	print([Vector2(1, 2)].reduce(func(acc, v): return acc * v, 1.0))  #! no_common_type at `[Vector2(1, 2)].reduce(func(acc, v): return acc * v, 1.0)`
+
+
+#> 3.5.4.4 2.3.3b: the default that would tell the type has a name to check
+func start[T](g: func(T) -> T) -> void:
+	pass
+
+func f() -> void:
+	start(func(x = missing): return x)  #! undeclared at `missing`
+
+
+#> 3.5.4.2 3.5.4.3 3.2.3.1: the input lacks a type but the return and the last argument agree on int?
+func with_arg[T, U](x: T, g: func(T) -> U, z: U) -> void:
+	pass
+
+func f() -> void:
+	with_arg(None, func(x): return None, 1)  #! needs_type at `func(x)`
+
+
+#> 3.1.1 3.5.4.3: what has no result is no source for a type, and that is said once
+func nothing() -> void:
+	pass
+
+func apply[T, U](x: T, f: func(T) -> U) -> U:
+	return f.call(x)
+
+func twice[T](f: func(T) -> T, x: T) -> T:
+	return f.call(f.call(x))
+
+func f() -> void:
+	apply(nothing(), func(_a): return 1)  #! no_value at `nothing()`
+	twice(func(a): return a, nothing())  #! no_value at `nothing()`
+	twice(func(_a): return nothing(), 1)  #! no_value at `nothing()`
+
+
+#> 3.5.4.3 3.2.3.6: a literal without a type of its own can still disagree
+func give[T](f: func() -> T, x: T) -> T:
+	return x
+
+func f() -> void:
+	print(give(func(): return [], 1))  #! no_common_type at `give(func(): return [], 1)`
+	print([1].reduce(func(_a, _x): return [], 1))  #! no_common_type at `[1].reduce(func(_a, _x): return [], 1)`

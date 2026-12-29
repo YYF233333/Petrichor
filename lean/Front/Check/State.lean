@@ -197,6 +197,20 @@ structure Callee where
   looking : Bool := false
   /-- What was open and is put in already, as the arguments have told just what it is (`Infer.settle`). -/
   exact  : Subst SigNames := []
+  /-- Open types solved by SCC fixing during glance (`Infer.solveOpens`). -/
+  solved : Subst SigNames := []
+  /-- Open types whose inputs disagreed during glance, to report once on the final pass. -/
+  conflicts : List (Nat × UInt32 × List Shape) := []
+  /-- Open types blocked by an error in a non-circular argument during glance. -/
+  blocked : List (Nat × Reason) := []
+  /-- Arguments whose glance has already completed. -/
+  glanced : List UInt32 := []
+  /-- Circular lambdas glanced with open parameter types. -/
+  circular : List UInt32 := []
+  /-- Position upper-bound hints collected from operators and strict conditions (§3.5.4 point 2). -/
+  hints : List (Nat × Ty) := []
+  /-- The glance pass finished; final-pass defaults must not leak into peers (§3.5.4 point 4). -/
+  frozen : Bool := false
   /-- Each argument has the type that it has by itself, also a literal: `len([1, 2])`. -/
   alone  : Bool := false
   /-- By the places of the arguments. -/
@@ -222,6 +236,15 @@ def Callee.put (c : Callee) (σ : Subst SigNames) : Callee :=
     result := c.result.subst σ
     told := c.told.map fun t => { t with place := t.place.subst σ, after := t.after.map (·.subst σ) }
     exact := c.exact ++ σ }
+
+def Callee.knownSubst (c : Callee) : Subst SigNames := c.exact ++ c.solved
+
+def Callee.putSolved (c : Callee) (σ : Subst SigNames) : Callee :=
+  if σ.isEmpty then c else
+    { c with
+      result := c.result.subst σ
+      told := c.told.map fun t => { t with place := t.place.subst σ, after := t.after.map (·.subst σ) }
+      solved := c.solved ++ σ }
 
 /-- What is known of a value beside its type. -/
 structure Trace where
@@ -568,6 +591,10 @@ structure Slot where
   iteration : Known Iteration := unset
   pattern : Known PatternTest := unset
   tried   : Known (Option Tried) := .ok none
+  solved  : Option (Subst SigNames × Subst SigNames × List (Nat × UInt32 × List Shape) × List (Nat × Reason)) := none
+  glanced : Bool := false
+  /-- The types that it can still have while it waits for an open one, as `[int, float]` for `acc + 1` (§3.5.4 point 2). -/
+  choices : List Ty := []
 
 instance : Inhabited Slot := ⟨{}⟩
 
@@ -922,6 +949,33 @@ def absence (n : UInt32) (j : Judge St Absence) : Step :=
 
 def tried (n : UInt32) (j : Judge St (Option Tried)) : Step :=
   put j fun x s => s.put n { s.slot n with tried := x }
+
+/-- What the value at `n` can still be, while it waits for an open type. The reason names the node that waits, so a local has
+the choices of its first value. -/
+def _root_.Check.St.choices (s : St) (n : UInt32) : List Ty :=
+  match (s.slot n).got with
+  | .no (.syntax m) => (s.slot m).choices
+  | _ => []
+
+/-- An arm that waits, beside one that may have a type: the value at `n`, without what it is. -/
+def _root_.Check.Shape.waiting (n : UInt32) : Shape := .val n (.param ⟨⟨0xFFFFFFFE, 0xFFFFFFFF⟩, 0⟩) {}
+
+/-- Record a position upper-bound hint on an enclosing call's open variable (§3.5.4 point 2). -/
+def _root_.Check.St.hintOpen (s : St) (n : UInt32) (t : Ty) : St :=
+  let open? := match (s.slot n).got with
+    | .val u => match u.ty with | .param ⟨⟨0xFFFFFFFE, m⟩, j⟩ => some (m, j) | _ => none
+    | .made b => match b.type.ty with | .param ⟨⟨0xFFFFFFFE, m⟩, j⟩ => some (m, j) | _ => none
+    | _ => none
+  match open? with
+  | none => s
+  | some (m, j) => match (s.slot m).callee with
+    | .ok k =>
+      if k.hints.any fun (i, u) => i == j && u == t then s
+      else s.put m { s.slot m with callee := .ok { k with hints := (j, t) :: k.hints } }
+    | .error _ => s
+
+def hintOpen (n : UInt32) (t : Ty) : Step where
+  run _ s := s.hintOpen n t
 
 /-- The `i`-th operation of the node `n` is this. -/
 def chooses (n : UInt32) (i : Nat) (j : Judge St Chosen) : Step :=

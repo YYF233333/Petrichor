@@ -395,6 +395,50 @@ def next (told : List Told) (done : List UInt32) (args : List Work) : Option Wor
       | _, _ => Infer.depth told (told.length + 1) t.after
   args.minOn? depth
 
+def pendingOpens (n : UInt32) (told : List Told) (args : List Work) : List Nat :=
+  (told.filter fun t => !(t.by_ matches .param ..) && args.any (·.node == t.arg)).flatMap
+    (fun t => (Infer.opens t.place.ty).filterMap fun (m, i) => if m == n then some i else none) |>.eraseDups
+
+def nextReady (n : UInt32) (told : List Told) (done : List UInt32) (args : List Work) : Option Work :=
+  let pending := pendingOpens n told args
+  let ready := args.filter fun a =>
+    match told.find? fun t => !(t.by_ matches .param ..) && t.arg == a.node with
+    | none => true
+    | some t =>
+      let waits := (t.after.flatMap (Infer.opens ·.ty)).filterMap fun (m, i) => if m == n then some i else none
+      !waits.any pending.contains
+  next told done ready
+
+def nextSCC (n : UInt32) (told : List Told) (args : List Work) : List Nat × List Work :=
+  let pending := pendingOpens n told args
+  let ofCall (ts : List View) : List Nat :=
+    (ts.flatMap (Infer.opens ·.ty)).filterMap fun (m, i) => if m == n then some i else none
+  let edges : List (Nat × Nat) :=
+    (told.filter fun t => !(t.by_ matches .param ..) && args.any (·.node == t.arg)).flatMap fun t =>
+      let ws := (ofCall t.after).filter pending.contains
+      let ps := (ofCall [t.place]).filter pending.contains
+      ws.flatMap fun w => ps.map (w, ·)
+  let reach (rev : Bool) (start : Nat) : List Nat :=
+    let rec go : Nat → List Nat → List Nat
+      | 0, acc => acc
+      | k + 1, acc =>
+        let more := edges.filterMap fun (u, v) =>
+          if rev then if acc.contains v && !acc.contains u then some u else none
+          else if acc.contains u && !acc.contains v then some v else none
+        if more.isEmpty then acc else go k (acc ++ more.eraseDups)
+    go pending.length [start]
+  let sccVars := match pending.find? fun v => (reach true v).all (reach false v).contains with
+    | some v => reach true v
+    | none => pending
+  let sccArgs := args.filter fun a =>
+    match told.find? fun t => !(t.by_ matches .param ..) && t.arg == a.node with
+    | none => false
+    | some t =>
+      let ps := (ofCall [t.place]).filter pending.contains
+      let ws := (ofCall t.after).filter pending.contains
+      ps.any sccVars.contains && ws.all sccVars.contains
+  (sccVars, if sccArgs.isEmpty then args else sccArgs)
+
 /-- The argument `g`, which stands at the place `i` of the call `n`. `m` works it out. It
 becomes what its place wants, or waits where the signature is not chosen yet. -/
 def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
@@ -406,7 +450,8 @@ def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
     if g.nested then
       if k.looking || k.exact.isEmpty then return some t
       if let some u ← Judge.look fun s : St => .ok (s.slot g.node).got.own then return some u
-    let t := if k.exact.isEmpty then t else t.subst k.exact
+    let sub := if g.lambda.isSome then k.knownSubst else k.exact
+    let t := if sub.isEmpty then t else t.subst sub
     if g.nested || Infer.settled t.ty then return some t
     -- As with the `int` of `func(int) -> U`.
     if !g.partly then return none
@@ -590,6 +635,38 @@ def unpacked (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Ju
   let ⟨t, use⟩ ← Operator.whole c n [f, xs] { wants := _, gives := _, form := ← form given } (some (callResult async r))
   return ⟨[f, xs], t, use⟩
 
+def openOneOf (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (es : List Builtin.Entry)
+    (receiver : Receiver) : Judge St (List Ty) := do
+  let first : Option Operator.PrelimArg ← match receiver, on with
+    | .unused, _ => pure none
+    | _, some m => some <$> Operator.prelimArg m
+    | _, none => pure (some (.shape (.val n c.view {})))
+  let args := args.filter (·.name.isNone)
+  let argShapes ← args.mapM fun g => Operator.prelimArg g.node
+  let onTy : Option Ty := match first with
+    | some (.shape (.val _ t _)) => if Infer.settled t.ty then some t.ty else none
+    | _ => none
+  let mut results : List Ty := []
+  for e in es do
+    let maxArgs := (e.params (List.replicate e.vars .void)).length
+    if args.length < e.least || (!e.rest && args.length > maxArgs) then continue
+    let known := (onTy.bind e.known).getD []
+    let opened := known ++ (List.range (e.vars - known.length)).map fun i => Infer.opened n (known.length + i)
+    let extra := (c.extraOperand e.extra).toList.map fun t => Operator.PrelimArg.shape (.val n t {})
+    let ss := first.toList ++ extra ++ argShapes
+    let ps := e.receiver opened ++ (c.extraOperand e.extra).toList.map TyN.ty ++ Builtin.spread e.rest (e.params opened) args.length
+    if ps.length != ss.length then continue
+    let mut ok := true
+    for (s, p) in ss.zip ps do
+      if !(← Operator.prelimMatches c s p (forCall := true) (exact := e.exact)) then
+        ok := false
+        break
+    if !ok then continue
+    let res := e.result opened
+    if !Infer.settled res then return []
+    if !results.contains res then results := results ++ [res]
+  return results
+
 /-- Record the operation and the result once the arguments are known. `Some`, `Ok` and `Err` can wait
 for a target type. Where the callee has settled the signature, an error in an argument leaves the result known. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
@@ -623,8 +700,25 @@ def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step
         (Step.chooses n 0 (observation c n x args)).seq <|
           .typed n (do return (← look (.chosen n 0)).type)
       | .oneOf es receiver =>
-        (Step.chooses n 0 (chosen c n on args k es receiver)).seq <|
-          .typed n (if k.waits then return (← look (.chosen n 0)).type else pure k.result)
+        if c.inside.gives.isNone && k.waits then
+          Step.on id fun s =>
+            let recvOpen := match receiver, on with
+              | .unused, _ => false
+              | _, some m => Operator.hasPrelim s m
+              | _, none => !Infer.settled c.view.ty
+            let argOpen := args.any fun g => g.name.isNone && Operator.hasPrelim s g.node
+            if recvOpen || argOpen then
+              Step.put (openOneOf c n on args es receiver) fun res s =>
+                match res with
+                | .ok [t] => s.put n { s.slot n with got := .val t.unnamed, choices := [] }
+                | .ok rs => s.put n { s.slot n with got := .no (.syntax n), choices := rs }
+                | .error r => s.put n { s.slot n with got := .no r, choices := [] }
+            else
+              (Step.chooses n 0 (chosen c n on args k es receiver)).seq <|
+                .typed n (return (← look (.chosen n 0)).type)
+        else
+          (Step.chooses n 0 (chosen c n on args k es receiver)).seq <|
+            .typed n (if k.waits then return (← look (.chosen n 0)).type else pure k.result)
       | _ => .typed n (pure k.result)
 
 end Check.Call
