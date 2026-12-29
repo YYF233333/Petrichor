@@ -30,10 +30,9 @@
 ## pairs 40
 
 ## steps
-  112 a dictionary with keys or values of this type is not supported yet
+   40 the run time does not have value.decode yet
    33 passing a value of this type to the host or taking one from it is not supported yet
    28 an array of values of this type is not supported yet
-   27 the run time does not have value.decode yet
    21 The compiler does not support @rpc yet.
    15 The compiler does not support @export yet.
    13 The compiler does not support this yet (names: not written yet).
