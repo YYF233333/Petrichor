@@ -63,6 +63,11 @@ def dictAt {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) :
   have it : (Γ ++ [v])[Γ.length]? = some v := by simp
   .case (of2 (Library.dict_value k v) d x) .option (.raise "KeyMissing" (.cons (.arg _ it) .nil))
 
+/-- The key of the entry that `d[x]` reads, as the table has it (§4.3.2 point 2). -/
+def dictLock {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) : Form Γ k :=
+  have it : (Γ ++ [k])[Γ.length]? = some k := by simp
+  .case (of2 (Library.dict_key k v) d x) .option (.raise "KeyMissing" (.cons (.arg _ it) .nil))
+
 /-- `d[x] = y`. Release the old value after the new one is visible (§4.3.1 point 2). -/
 def dictPut {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) (y : Form Γ v) : Form Γ .void :=
   .scope (.seq (of3 (Library.dict_put k v) d x y) .unit)

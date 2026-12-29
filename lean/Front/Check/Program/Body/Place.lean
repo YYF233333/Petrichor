@@ -139,6 +139,39 @@ def Holder.opened : Holder → Making (List Stm × Opened)
     let (k, o) ← of.opened
     return (.run first :: k, o)
 
+/-- The key or index of the item that a read of `box[key]` finds. One outside of the array stays as it is, for the read to
+report. -/
+def lockedKey (at_ : Out.Place) (box key : Exp) : Exp :=
+  let indexed {b : Ty} (size : Form [b, Builtin.int] Builtin.int) : Exp :=
+    let given : Form [b, Builtin.int] Builtin.int := .arg 1
+    let i := Builtin.place given size
+    .op at_ { form := Builtin.Container.choose (Builtin.Container.lt i (.int 0)) given i } [box, key]
+  match box.type with
+  | .dict k v => .op at_ { wants := [.dict k v, k], gives := k, form := Builtin.dictLock (.arg 0) (.arg 1) } [box, key]
+  | .array t => indexed (Builtin.of1 (Library.array_size t) (.arg 0))
+  | .builtin b => if b.elem?.isSome then indexed (Builtin.of1 (Library.packed_size (.builtin b)) (.arg 0)) else key
+  | _ => key
+
+/-- The same place for a read and a write between which code can run that changes the container or the key: the write goes to
+the item that was read (§4.3.2 point 2). -/
+def Holder.locked : Holder → Making (List Stm × Holder)
+  | .item at_ box key read write => do
+    let (k, key) ← keep (lockedKey at_ box key)
+    return (k, .item at_ box key read write)
+  | .copied of at_ key read write => do
+    let (k, of) ← of.locked
+    return (k, .copied of at_ key read write)
+  | .part of at_ index read write => do
+    let (k, of) ← of.locked
+    return (k, .part of at_ index read write)
+  | .inside of at_ t => do
+    let (k, of) ← of.locked
+    return (k, .inside of at_ t)
+  | .behind first of => do
+    let (k, of) ← of.locked
+    return (k, .behind first of)
+  | h => return ([], h)
+
 /-- `ls` up to its last call, and the rest. What stands before a call is only read. -/
 def cutAtCall (ls : List Link) : List Link × List Link :=
   let rest := (ls.reverse.takeWhile fun l => !Place.isCall l || (l matches .typeArgs ..)).reverse
@@ -317,15 +350,18 @@ def assigned (n : UInt32) (op : SyntaxKinds.AssignOp) (to : Expr) (e : UInt32) (
       let (way, h) ← h.kept
       let (wholes, o) ← h.opened
       pure (first ++ way ++ wholes ++ [o.write v])
-    | some _, h => do
+    | some op, h => do
       -- The operation stands at the whole statement (§4.1.3), and takes the place as what tests have shown of it.
       let (way, h) ← h.kept
+      -- Only `%` on a text runs code of a script, a `_to_string`.
+      let formats := op == .modulo && h.now.type.peel.2 matches .builtin .string | .builtin .stringName
+      let (lock, h) ← if formats then h.locked else pure ([], h)
       let (wholes, o) ← h.opened
       let left ← viewed c last o.read
       let (t, f, [x, y]) ← chosen c n 0 [left, right] | lost c n
       let (first, y) ← keep y
       let v ← taken c n (← value n t (.op (c.at_ n) f [x, y]))
-      pure (first ++ way ++ wholes ++ [o.write v])
+      pure (first ++ way ++ lock ++ wholes ++ [o.write v])
   -- Replacing the old value ends its narrowed view before the temporaries of this
   -- assignment go out of scope (§4.3.1 points 1 and 2).
   let gone : List Found := match h with

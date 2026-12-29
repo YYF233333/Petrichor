@@ -540,4 +540,8 @@ review | ch6/keys-scripts.pet | 6.1.2.2f 4.5.2 2.7.3.2: a loop asks for each key
 review | ch6/keys-scripts.pet | 6.1.2.2d 4.5.2 2.7.3.2: and takes the script that the key has in that round
 review | ch6/keys-scripts.pet | 6.1.2.2d 4.5.1e2 4.5.1c 2.7.3.2: a table that the engine cannot share hands the old script instance on, whichever way
 author | ch4/keys-same.pet | 4.4.2b 4.4.3.1 4.4.3.3: an array seen both as typed and as plain has the same key with or without sharing
+author | ch4/assign-locked.pet | 4.3.2.2d: the entry that was read keeps its key, also where the program changes the array that it asked with
+author | ch4/assign-locked.pet | 4.3.2.2d 4.4.4.2b: and comes back with the key that it had, if it is gone by then
+author | ch4/assign-locked.pet | 4.3.2.2d: a place counted from the end of an array stays the one that was read
+author | ch4/assign-locked.pet | 4.3.2.2d 4.5.1a: what is not there is reported before the operator runs, and an array that is shorter by then as it writes
 review | ch4/keys-together.pet | 6.1.1c 6.4.1: a script instance that has ended is not handed over in a struct

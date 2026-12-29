@@ -1,0 +1,175 @@
+#> each case is a program
+# §4.3.2 point 2 for `%=`, whose operator is the one that can run a script between the read and the write: `_to_string`.
+
+
+#> 4.3.2.2d: the entry that was read keeps its key, also where the program changes the array that it asked with
+#> call show()
+#>   { [0]: "<x>" } [0, 1]
+#>   { [0]: Unit(name = "<x>") }
+#>   { [0]: ["<x>"] }
+class Changes:
+	var key: Array[int]
+
+	func _init(k: Array[int]) -> void:
+		key = k
+
+	func _to_string() -> String:
+		key.append(1)
+		return "x"
+
+struct Unit:
+	var name: String
+
+@reflect func show() -> void:
+	var k := [0]
+	var texts: Dictionary[Array[int], String] = {k: "<%s>"}
+	texts[k] %= Changes.new(k)
+	print(texts, " ", k)
+	k = [0]
+	var units: Dictionary[Array[int], Unit] = {k: Unit(name = "<%s>")}
+	units[k].name %= Changes.new(k)
+	print(units)
+	k = [0]
+	var lists: Dictionary[Array[int], PackedStringArray] = {k: PackedStringArray(["<%s>"])}
+	lists[k][0] %= Changes.new(k)
+	print(lists)
+
+
+#> 4.3.2.2d 4.4.4.2b: and comes back with the key that it had, if it is gone by then
+#> call show()
+#>   { &"x": "<gone>" }
+#>   true
+class Erases[K]:
+	var from: Dictionary[K, String]
+	var key: K
+
+	func _init(d: Dictionary[K, String], k: K) -> void:
+		from = d
+		key = k
+
+	func _to_string() -> String:
+		from.erase(key)
+		return "gone"
+
+@reflect func show() -> void:
+	var names: Dictionary[Variant, String] = {&"x": "<%s>"}
+	names["x"] %= Erases[Variant].new(names, "x")
+	print(names)
+	var numbers: Dictionary[float, String] = {-0.0: "<%s>"}
+	numbers[0.0] %= Erases[float].new(numbers, 0.0)
+	print(1.0 / numbers.keys()[0] == -INF)
+
+
+#> 4.3.2.2d: a place counted from the end of an array stays the one that was read
+#> call show()
+#>   ["a", "<x>", "new"]
+#>   ["a", "<x>", "new"]
+#>   [Unit(name = "<x>"), Unit(name = "new")]
+struct Unit:
+	var name: String
+
+class Appends:
+	var to: Array[String]
+
+	func _init(xs: Array[String]) -> void:
+		to = xs
+
+	func _to_string() -> String:
+		to.append("new")
+		return "x"
+
+class Packs:
+	var to: PackedStringArray
+
+	func _init(xs: PackedStringArray) -> void:
+		to = xs
+
+	func _to_string() -> String:
+		to.append("new")
+		return "x"
+
+class Adds:
+	var to: Array[Unit]
+
+	func _init(xs: Array[Unit]) -> void:
+		to = xs
+
+	func _to_string() -> String:
+		to.append(Unit(name = "new"))
+		return "x"
+
+@reflect func show() -> void:
+	var texts: Array[String] = ["a", "<%s>"]
+	texts[-1] %= Appends.new(texts)
+	print(texts)
+	var packed := PackedStringArray(["a", "<%s>"])
+	packed[-1] %= Packs.new(packed)
+	print(packed)
+	var units: Array[Unit] = [Unit(name = "<%s>")]
+	units[-1].name %= Adds.new(units)
+	print(units)
+
+
+#> 4.3.2.2d 4.5.1a: what is not there is reported before the operator runs, and an array that is shorter by then as it writes
+#> call missing()
+#>   ! KeyMissing at `texts[[1]]`
+#> call outside()
+#>   ! IndexOutOfRange at `texts[-3]`
+#> call shorter()
+#>   formats
+#>   ! IndexOutOfRange at `texts[-1]`
+class Clears:
+	var to: Array[String]
+
+	func _init(xs: Array[String]) -> void:
+		to = xs
+
+	func _to_string() -> String:
+		print("formats")
+		to.clear()
+		return "x"
+
+@reflect func missing() -> void:
+	var texts: Dictionary[Array[int], String] = {[0]: "<%s>"}
+	texts[[1]] %= Clears.new([])
+
+@reflect func outside() -> void:
+	var texts: Array[String] = ["a", "<%s>"]
+	texts[-3] %= Clears.new(texts)
+
+@reflect func shorter() -> void:
+	var texts: Array[String] = ["a", "<%s>"]
+	texts[-1] %= Clears.new(texts)
+
+
+#> 4.3.2.2d 4.5.1a: writes through an entry whose key is an array
+#> call show()
+#>   { [1]: [5, 3], [2]: [7] }
+#>   { [1]: 11, [2]: 1 }
+#>   { [1]: Spot(x = 4), [2]: Spot(x = 0) }
+#>   { [1]: [9, 0] }
+#>   { [1]: (3.0, 2.0) }
+struct Spot:
+	var x: int = 0
+
+@reflect func show() -> void:
+	var lists: Dictionary[Array[int], Array[int]] = {[1]: [1]}
+	lists[[1]].append(3)
+	lists[[1]][0] += 4
+	lists.get_or_add([2], []).append(7)
+	print(lists)
+	var counts: Dictionary[Array[int], int] = {[1]: 1}
+	counts[[1]] += 10
+	counts[[2]] = counts.get([2], 0) + 1
+	print(counts)
+	var spots: Dictionary[Array[int], Spot] = {[1]: Spot(x = 1)}
+	spots[[1]].x += 3
+	spots.get_or_add([2])
+	print(spots)
+	var packed: Dictionary[Array[int], PackedInt32Array] = {[1]: PackedInt32Array([1])}
+	packed[[1]][0] = 9
+	packed[[1]].append(0)
+	print(packed)
+	var vectors: Dictionary[Array[int], Vector2] = {[1]: Vector2(1, 2)}
+	vectors[[1]].x += 2
+	print(vectors)
