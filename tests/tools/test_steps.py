@@ -180,6 +180,10 @@ class Ends(unittest.TestCase):
             with self.subTest(late):
                 self.assertEqual(len(self.play((self.BOTH, self.OVER + late, self.OVER, self.GOOD), kept=("drop a",))[1]), wrong)
 
+    def test_a_case_that_is_not_loaded_keeps_nothing(self):
+        lines = [{"begin": "a"}, {"case": "a", "not loaded": []}, *self.BOTH[2:]]
+        self.assertEqual(self.play((lines, self.OVER, self.OVER, self.GOOD), kept=("drop a",))[1], [])
+
     def test_a_case_that_ends_godot(self):
         seen, amiss = self.play((self.BOTH[:1], "", "", "Godot ends with -11"), (self.BOTH[2:], self.OVER, self.OVER, self.GOOD))
         self.assertEqual((seen, amiss), ({"a": {"ended": "Godot ends with -11"}, "b": {"case": "b"}}, []))

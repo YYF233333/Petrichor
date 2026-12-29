@@ -206,7 +206,7 @@ def play(some, godot, folder, name):
             seen.update({case.key: {"ended": f"{why} before a case begins: {err.strip()[-2000:]}"} for case, _ in left})
         elif begun not in seen:
             seen[begun] = {"ended": why}
-        elif found := unclean(why, out, err, [line for case, _ in left if "steps" in seen.get(case.key, ()) for line in KEPT.get(case.key, ((),))[0]]):
+        elif found := unclean(why, out, err, [line for case, _ in left if "not loaded" not in seen.get(case.key, ("not loaded",)) for line in KEPT.get(case.key, ((),))[0]]):
             if len(left) == 1:
                 if why != "Godot ends with 0":
                     seen[begun] = {"ended": why}
