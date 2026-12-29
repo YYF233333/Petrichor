@@ -509,3 +509,4 @@ review | ch3/reduce.pet | 3.5.4.2 3.2.3 3.5.1a: a sum in each arm still waits, a
 review | ch3/reduce.pet | 3.5.4.3: the seed within is the parameter of the lambda around it
 review | ch3/reduce-refused.pet | 3.1.1 3.5.4.3: what has no result is no source for a type, and that is said once
 review | ch3/reduce-refused.pet | 3.5.4.3 3.2.3.6: a literal without a type of its own can still disagree
+run | ch3/infer.pet | 3.3.2b 6.1.2.1a: a packed array from a literal, and from a bare array whose items all have to fit

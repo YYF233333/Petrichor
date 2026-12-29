@@ -76,14 +76,17 @@ func both(x: float, name: StringName) -> String:
 	print(Rect2(0, 0, 1, 2))
 
 
-#> 3.3.2b: a packed array from a literal, and from a bare array that the engine converts
+#> 3.3.2b 6.1.2.1a: a packed array from a literal, and from a bare array whose items all have to fit
 #> call packed()
 #>   [] [1.0, 2.5]
-#>   [7, 0, 2, 0]
+#>   [7, 2]
+#>   ! ElementType at `PackedInt32Array(mixed)`
 @reflect func packed() -> void:
 	print(PackedInt32Array([]), " ", PackedFloat32Array([1, 2.5]))
-	var bare: Array = ["7", "a", 2.9, null]
+	var bare: Array = [7, 2.0]
 	print(PackedInt32Array(bare))
+	var mixed: Array = [7, "a"]
+	print(PackedInt32Array(mixed))
 
 
 #> 3.3.1c 3.7.1.3: a function in a `Callable` variable is still called by its signature
