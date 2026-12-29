@@ -26,6 +26,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime reports `WriteRefused` at the `set(...)` that writes a value that does not fit, or writes to the name of a method or signal, as in `node.set("level", v)` with a `String` in `v` for an `int`, where the error was at the declaration of the member; what the engine or GDScript writes is still reported there ([ae5a60e3](https://github.com/YYF233333/Petrichor/commit/ae5a60e3)).
 - Language counts a `Variant` as one layer of `T?` with `null` as its `None`, so for an empty `x: int?` and a `v` with `null` in it `x == v` is `true`, also in `in`, `find()`, patterns and constants, and `var o: Variant? = x` gives `Some(<null>)`, where they gave `false` and `None` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
 - Language takes an `int??` where a `Variant?` is wanted, and in generic code a `T?` with `T: Native`, where it reported an error ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
 - Language gives `None if c else v` the type `Variant` and `[x, v]` the type `Array[Variant]` for an `x: int?` and a `v: Variant`, where they had a layer more, so the first has no `unwrap()` any more, and a lambda without a written result that returns `v` cannot leave by `x?` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).

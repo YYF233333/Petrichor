@@ -42,4 +42,6 @@ public:
 bool sets_class(const godot::Object *p_object, const godot::StringName &p_property);
 bool reaches_class(const godot::Signal &p_signal, const Handed &p_args);
 
+void set_by_name(godot::Object *p_object, const godot::StringName &p_property, const godot::Variant &p_value);
+
 } // namespace petrichor::library

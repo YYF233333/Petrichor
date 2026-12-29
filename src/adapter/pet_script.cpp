@@ -9,6 +9,7 @@
 #include "adapter/runtime.h"
 #include "adapter/signal.h"
 #include "adapter/text.h"
+#include "library/handed.h"
 #include "library/hold.h"
 #include "library/item.h"
 #include "library/rows.gen.h"
@@ -62,6 +63,8 @@ thread_local std::vector<uint64_t> begun;
 
 thread_local library::Copying *copying = nullptr;
 thread_local uint64_t incomplete_copy = 0;
+// The script instance that a `set(...)` of the language goes to, and the place of that.
+thread_local std::pair<const PetInstance *, const exec::Place *> writing;
 
 // Frees an object that nobody gets, unless code that ran meanwhile has.
 void free_object(uint64_t p_object) {
@@ -71,6 +74,14 @@ void free_object(uint64_t p_object) {
 }
 
 } // namespace
+
+// Object::set asks the script instance first (6b1d992, core/object/object.cpp:198-205), so the
+// next write that comes in is this one if it is to that instance, and another's if it is not.
+void library::set_by_name(Object *p_object, const StringName &p_property, const Variant &p_value) {
+	writing = { PetInstance::of(p_object->get_instance_id()).get(), exec::this_thread().asking() };
+	p_object->set(p_property, p_value);
+	writing = {};
+}
 
 Constructions::Constructions() :
 		before(begun.size()), copying(std::exchange(petrichor::copying, nullptr)) {}
@@ -263,6 +274,8 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	// What an entry reports is answered too: the engine looks no further (spec §6.3.2).
 	info.set_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionConstVariantPtr p_value) -> GDExtensionBool {
 		PetInstance *instance = self(p_instance);
+		const auto [to, place] = std::exchange(writing, {});
+		const exec::Place *site = to == instance ? place : nullptr;
 		const Variant &given = *reinterpret_cast<const Variant *>(p_value);
 		if (const Property *property = instance->script->property(as_name(p_name))) {
 			// The entry can take the script off the object.
@@ -273,18 +286,18 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			GDExtensionCallError error;
 			call(instance, entry, args, 1, result, error);
 			if (error.error != GDEXTENSION_CALL_OK) {
-				refuse_write(utf8_of(String(as_name(p_name))), *entry.info().params[2], given, declared_at(entry));
+				refuse_write(utf8_of(String(as_name(p_name))), *entry.info().params[2], given, site ? site : declared_at(entry));
 			}
 			return true;
 		}
 		if (const Method *method = instance->script->method(as_name(p_name))) {
 			const std::shared_ptr<const exec::Image> image = instance->script->image;
-			Runtime::get().refuse("WriteRefused", declared_at(method->entry), "member " + utf8_of(String(as_name(p_name))) + ": a method takes no value");
+			Runtime::get().refuse("WriteRefused", site ? site : declared_at(method->entry), "member " + utf8_of(String(as_name(p_name))) + ": a method takes no value");
 			return true;
 		}
 		if (const auto *signal = instance->script->signals.getptr(as_name(p_name))) {
 			const std::shared_ptr<const exec::Image> image = instance->script->image;
-			Runtime::get().refuse("WriteRefused", signal->place, "member " + utf8_of(String(as_name(p_name))) + ": a signal takes no value");
+			Runtime::get().refuse("WriteRefused", site ? site : signal->place, "member " + utf8_of(String(as_name(p_name))) + ": a signal takes no value");
 			return true;
 		}
 		// Of a fixture. Written as a swap is: the new value is in the cell before
@@ -296,7 +309,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		}
 		std::vector<Slot> value;
 		if (!Runtime::to_slots(m->layout.content(), given, value)) {
-			refuse_write(m->name, m->layout.content(), given, nullptr);
+			refuse_write(m->name, m->layout.content(), given, site);
 			return true;
 		}
 		Slot *cell = instance->members.get() + m->offset;

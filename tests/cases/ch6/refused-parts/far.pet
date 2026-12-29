@@ -1,0 +1,14 @@
+class_name Far
+extends Node
+
+@reflect signal fell(v: float)
+
+var bad: Variant = "a"
+@reflect var height: int = 1
+@reflect var outside: int = 1:
+	set(v):
+		outside = v
+		set("height", bad)
+
+@reflect func land(n: int) -> int:
+	return n

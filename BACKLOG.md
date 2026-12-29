@@ -243,7 +243,30 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   ```
 - A property of the engine that can be `None` takes a freed object as `None` without an error, as in `owner = gone` with a freed `gone: Node`, and so does a nullable parameter. A parameter that cannot be `None` reports `ObjectFreed`, as `add_child(gone)` does, and so does `set("owner", gone)` (spec §6.1.1, §6.3.2 point 1). `Ops.Engine.needsAlive` leaves nullable arguments out.
 - A freed object in an array that a method of the engine hands on item by item is followed by its old pointer, as in `propagate_call("add_child", [gone])`. So it is in Godot. What `callv` hands on is checked, and any other argument goes out without the pointer (`src/library/handed.h`).
-- A write by name that is refused, as `set("saved", freed)` or `set("speed", "3")`, reports `WriteRefused` at the declaration of the member and not at the `set(...)` (spec §6.3.2 point 1). `ch6/by-name.pet`, `ch6/leaves.pet` and `ch6/received.pet` have the cases, which wait for the compiler.
+- A write by name to an engine property gives no report when the property is read-only (`set("multiplayer", x)`) or the value does not fit (`set("process_priority", x)`), with `x: Variant = "a"`. Both should report `WriteRefused` at the `set(...)` (spec §6.3.2 point 1).
+- `WriteRefused` uses internal names for script types, as in `member way: script.in.res_3a_2f_2fp_2epet.Way takes no int 5` and `Array[script.in.res_3a_2f_2fp_2epet.Way]`. Spec §4.1.3 point 1 calls for the spelling used in compiler errors, here `res://p.pet.Way` and `Array[res://p.pet.Way]`. See `p_type.text` in `refuse_write` in `src/adapter/pet_script.cpp`.
+- `set_indexed("level", x)`, `call("set", "level", x)`, `callv("set", ...)` and `Callable(n, "set").call("level", x)` report `WriteRefused` at the declaration of the member, as spec §6.3.2 point 1 names only the `set(...)` and has what the engine writes there. The line of the call would say more to whoever wrote it. Reopen when someone looks for such a write in vain.
+- **To fix soon, as it uses freed memory:** a script that puts another script on its object in `_init` leaves the object without one, and its references outlive the object. `_instance_create` (`src/adapter/pet_script.cpp`) then gives null, and `Object::set_script` puts that over the instance of the second script (`6b1d992`, `core/object/object.cpp:1068`), which stays in the table of bindings.
+  ```gdscript
+  class Two extends Node:
+  	@reflect signal told(n: int)
+  	@reflect var size: int = 1
+
+  class Swaps extends Node:
+  	func _init() -> void:
+  		var me: Node = self
+  		me.set_script(Two)
+
+  func f() -> void:
+  	var r := Node.new()
+  	r.set_script(Swaps)
+  	print(r.get_script() == Two, " ", r is Two)  # false true, should be true true (spec §4.2.2 point 2)
+  	var two := (r as Two).unwrap()
+  	r.free()
+  	print(two.size)                              # 1, should be ObjectFreed
+  	two.told.connect(func(n: int): print(n))     # follows the pointer to the freed node (`src/adapter/signal.cpp:346`)
+  ```
+  An object is also left at exit. GDScript 4.8 gives `false` too and leaves objects, and one run of two ended with a corrupted heap. Perhaps `_instance_create` can give the instance that is on the object by then, which `PetInstance` would have to keep. One of another language cannot be asked for.
 - A copy that is refused with `RequiredMissing` (spec §4.5.1, §6.6.3 point 1, `Copying` in `src/library/item.h`):
   - In a container it goes before the error is reported, so the `NOTIFICATION_PREDELETE` of the copy runs first. `res.duplicate_deep()` has the right order.
   - If its resources refer to each other in a circle, it is never released, as nobody has it to break the circle.

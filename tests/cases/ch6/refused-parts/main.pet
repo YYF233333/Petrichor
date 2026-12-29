@@ -1,0 +1,132 @@
+# §6.3.2: writes by name that are refused, between files and from GDScript.
+extends Node
+
+@reflect signal rang()
+
+var bad: Variant = "a"
+@reflect var level: int = 1
+@reflect var inner: int = 1
+@reflect var outer: int = 1:
+	set(v):
+		outer = v
+		set("inner", bad)
+@reflect var loud: int = 1:
+	set(v):
+		loud = v
+		rang.emit()
+
+class Nearer extends Far:
+	func own(x: Variant) -> void:
+		set("height", x)
+
+
+#> 6.3.2.1d 4.1.3.1a: a member, a method and a signal of another file are refused in the file that writes
+#> needs Godot
+#> call to_far("a")
+#>   ! WriteRefused at `far.set("height", y)`
+#>   ! WriteRefused at `far.set("land", y)`
+#>   ! WriteRefused at `far.set("fell", y)`
+#>   1
+#> call from_below("a")
+#>   ! WriteRefused at `set("height", x)`
+#>   1
+#> call by_engine("a")
+#>   ! WriteRefused at `@reflect var height: int = 1`
+#>   1
+@reflect func to_far(v: Variant) -> void:
+	var made := Far.new()
+	write_far(made, v)
+	print(made.get("height"))
+	made.free()
+
+func write_far(far: Object, y: Variant) -> void:
+	far.set("height", y)
+	far.set("land", y)
+	far.set("fell", y)
+
+@reflect func from_below(v: Variant) -> void:
+	var made := Nearer.new()
+	made.own(v)
+	print(made.get("height"))
+	made.free()
+
+@reflect func by_engine(v: Variant) -> void:
+	var made := Far.new()
+	made.propagate_call("set", ["height", v])
+	print(made.get("height"))
+	made.free()
+
+
+#> 6.3.2.1b 6.3.2.1d: a `set(...)` in an accessor of another file is refused there
+#> needs Godot
+#> call within_far()
+#>   ! WriteRefused at `set("height", bad)`
+#>   2 1
+@reflect func within_far() -> void:
+	var made := Far.new()
+	made.set("outside", 2)
+	print(made.get("outside"), " ", made.get("height"))
+	made.free()
+
+
+func other() -> Node:
+	var made := Node.new()
+	made.set_script(load("res://other.gd"))
+	made.set("to", self)
+	return made
+
+
+#> 6.3.2.1d: what GDScript writes is refused at the declaration, also if this language has called it
+#> needs Godot
+#> call called()
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   ! WriteRefused at `@reflect signal rang()`
+#>   1
+@reflect func called() -> void:
+	var o := other()
+	o.call("write", "level", bad)
+	o.call("assign", bad)
+	o.call("write", "rang", bad)
+	print(level)
+	o.free()
+
+
+#> 6.3.2.1d: so it is in a setter of GDScript that a `set(...)` of this language has entered, for a member of the same name
+#> needs Godot
+#> call through_setter()
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   5 1
+@reflect func through_setter() -> void:
+	var o := other()
+	o.set("level", 5)
+	print(o.get("level"), " ", level)
+	o.free()
+
+
+#> 6.3.2.1b 6.3.2.1d: and behind a signal of the accessor, for the same member of the same object
+#> needs Godot
+#> call through_signal()
+#>   ! WriteRefused at `@reflect var loud: int = 1:`
+#>   4
+@reflect func through_signal() -> void:
+	var o := other()
+	connect("rang", Callable(o, "answer"))
+	set("loud", 4)
+	print(loud)
+	o.free()
+
+
+#> 6.3.2.1b 6.3.2.1d: from here to GDScript and back, each error has the place of its own write
+#> needs Godot
+#> call there_and_back("a")
+#>   ! WriteRefused at `set("inner", bad)`
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   ! WriteRefused at `set("level", v)`
+#>   2 1 1
+@reflect func there_and_back(v: Variant) -> void:
+	var o := other()
+	o.set("both", 5)
+	set("level", v)
+	print(outer, " ", inner, " ", level)
+	o.free()
