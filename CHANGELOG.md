@@ -113,6 +113,7 @@ Writing entries:
 
 ### Added
 
+- Language takes an `Item?` where a `RefCounted?` is wanted, a `Node?` where an `Object?` is, and a class where an interface of it is, also in more layers of `T?`, in a `Result` and in a `Settled`, as in `var o: Object? = maybe` for a `maybe: Node?`; the object stays the same one, and as a class of the engine it is seen without its script ([0306ae9a](https://github.com/YYF233333/Petrichor/commit/0306ae9a)).
 - Language looks for a condition with `None` in it among written items that can be missing at different layers of `T?`, as in `(1 if c else None) in [inner, one]` for an `int??` and an `int?` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
 - Language finds the types of a lambda's parameters also where they wait for what the lambda gives, as in `xs.reduce(func(acc, v): return acc + v * 0.5, 0)`, where `acc` is a `float`, and where two lambdas wait for each other ([7f988662](https://github.com/YYF233333/Petrichor/commit/7f988662)).
 - Language supports `any()`, `all()`, `find_custom()` and `rfind_custom()` of an `Array`, also as functions, as in `var f := xs.any`; the first two go over the array as it is in each round, the searches over the items that were there when they began ([9ee3439e](https://github.com/YYF233333/Petrichor/commit/9ee3439e)).
