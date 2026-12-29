@@ -341,13 +341,21 @@ for x in [1, 2.0]:           # x: float，第一轮 x 是 1.0
    var d: Variant = same({1: []})                          # 编译错误：[] 的元素类型没有来源
    var e: Array[Variant] = same([1, "a"])                  # 编译错误：1 与 "a" 没有共同类型
    ```
-4. **默认式不替别的 lambda 定型**：lambda 形参没有其他来源时由默认式定型（§3.2.2）。这个类型可以定下类型参数，但不传给另一个 lambda 中等待同一类型参数的形参，第 3 点的同轮固定也不用它。那个形参没有其他来源时报编译错误，在任一个 lambda 里写明类型即可通过。两个 lambda 的先后不影响结果。例如对 `func both[T](f: func(T) -> int, g: func(T) -> int) -> void`：
+4. **默认式不替别的 lambda 定型**：lambda 形参没有其他来源时由默认式定型（§3.2.2）。这个类型可以定下类型参数，但不传给另一个 lambda 中等待同一类型参数的形参，第 3 点的同轮固定也不用它。那个形参没有其他来源时报编译错误，在任一个 lambda 里写明类型即可通过。两个 lambda 的先后不影响结果。内层调用的结果不在此列：它靠自己的默认式定下类型后，与已有类型的值一样，可以给外层调用的其他实参定型。例如对 `func both[T](f: func(T) -> int, g: func(T) -> int) -> void`：
 
    ```gdscript
    both(func(x): return x + 1, func(y = 2): return y)       # 编译错误：x 须写明类型
    both(func(x): return x + 1, func(y: int = 2): return y)  # T 为 int
    both(func(x: int): return x + 1, func(y = 2): return y)  # T 为 int
    both(func(x = 1): return x + 1, func(y = 2): return y)   # T 为 int
+   ```
+
+   对返回 `Holder[T]` 的 `make[T, U](f: func(T) -> U)` 和 `func pair[T](a: Holder[T], b: Holder[T]) -> void`，合成一句与分成两句相同：
+
+   ```gdscript
+   pair(make(func(a = 1): return a), make(func(b): return b))  # b 为 int
+   var h := make(func(a = 1): return a)                        # Holder[int]
+   pair(h, make(func(b): return b))                            # b 为 int
    ```
 
 ### 3.5.5 位置可写性、属性原地修改与复合赋值定型

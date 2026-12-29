@@ -32,7 +32,7 @@ API = ROOT / "thirdparty" / "godot-cpp" / "gdextension" / "extension_api-4-8.jso
 # the spec, and functions, classes, cases and signals of its examples.
 NOTATION = """Alias B C Ctor D E F Failed Full G Hit K LCA Link MOVE Missing Move N Offset P P_F P_G P_cb P_delivery Pair Q R Running S S1 T U
     Unknown V X Y PackedInt32Array axis baseScript both box call_error case_name common cv data dispatch encode f first func g heal_all i icon j keyDomain left loc m make me name
-    native nativeBase need next op project push required right root run s same self_name set_x show static_func super sync take hit echo warning_ignore
+    native nativeBase need next op pair project push required right root run s same self_name set_x show static_func super sync take hit echo warning_ignore
     warning_ignore_restore warning_ignore_start owner parent export_tool_button read_only kill Vector2i Node ConversionError Callable
     Cancelled Err Finished Ok Some Text default dictify end existing false h ident init serialize step true void""".split()
 # Functions of GDScript that §3.5.3 says the language does not have.

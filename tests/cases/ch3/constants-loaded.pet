@@ -507,3 +507,15 @@ const WORSE := BAD + 1
 @reflect func f() -> void:
 	var held := Item.new("a")
 	print(WORSE, held)
+
+
+#> 4.4.4.2c 4.1.3.1a: a method cannot change a packed array inside of a constant, through a variable either
+#> call packed_method()
+#>   [[1, 2]]
+#>   ! ReadOnly at `table[0]`
+const ROWS := [PackedInt32Array([1, 2])]
+
+@reflect func packed_method() -> void:
+	var table := ROWS
+	print(table)
+	table[0].append(5)

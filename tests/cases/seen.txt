@@ -150,6 +150,7 @@ review | ch3/inner-call.pet | 3.5.4.1 3.5.4.3: so does a value, the items of an 
 review | ch3/inner-call.pet | 3.5.4.1 3.5.4.3: what the inner call gives by itself counts beside the other arguments, which only fill in what it leaves open
 review | ch3/inner-call.pet | 3.5.4.3 3.2.3.6: a Variant from the inner call is what the others have in common with it
 review | ch3/inner-call.pet | 3.5.4.3 3.2.1h2: the body can hold such calls also where it is known what the lambda has to give
+author | ch3/inner-call.pet | 3.5.4.4: an inner call that has its type from a default of its own tells it like a value, in one line as in two
 review | ch3/item-by-item.pet | 1.4.2d: what stands in parentheses is called like the name in it
 review | ch3/item-by-item.pet | 2.6.1f4: the reasons of a stop are numbers with names, and an error of a conversion has a message
 review | ch3/item-by-item.pet | 3.1.2c 3.2.3: a condition between two `Variant` is one, and is constructed from like any other
@@ -379,6 +380,7 @@ review | ch3/constants-loaded.pet | 4.4.4.2c 6.3.2.1g: the items of a constant a
 review | ch3/constants-loaded.pet | 3.6.3.2 4.4.3.3: a hash is worked out by the process that compares it
 author | ch3/constants-loaded.pet | 4.4.4.2c: `callv` gives functions of the script copies of what a constant holds
 author | ch3/constants-loaded.pet | 3.6.3.2 4.1.3.1b: each reader of a constant that has failed gets the error, before what it holds goes
+author | ch3/constants-loaded.pet | 4.4.4.2c 4.1.3.1a: a method cannot change a packed array inside of a constant, through a variable either
 author | ch3/instance-of.pet | 3.1.3.3c 3.1.3.3e 3.1.3.3f: containers with items, that fit and that do not
 author | ch3/instance-of.pet | 3.1.3 3.1.3c: a type parameter, an interface, and an object that is gone
 author | ch3/instance-of.pet | 3.1.3 4.1.1.1: a number that a variable has, one that no kind has, and each argument once in its order
