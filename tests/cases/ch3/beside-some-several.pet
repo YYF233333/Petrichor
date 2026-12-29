@@ -9,12 +9,15 @@
 #>   true true
 @reflect func by_itself() -> void:
 	var n := 9007199254740993
-	print([n] == [9007199254740992], " ", [n] == Some([0.0]))
-	print([n] in [[9007199254740992], Some([0.0])], " ", [[9007199254740992], Some([0.0])].has([n]))
-	print([[n - 1], Some([0.0])].find([n]), " ", [[1], Some([1.0])].find([1], 1), " ", [[1], Some([1.0]), [2]].count([1]))
+	var zero: Array[float]? = [0.0]
+	var one: Array[float]? = [1.0]
+	var below: Array[float]? = [-1.0]
+	print([n] == [9007199254740992], " ", [n] == zero)
+	print([n] in [[9007199254740992], zero], " ", [[9007199254740992], zero].has([n]))
+	print([[n - 1], zero].find([n]), " ", [[1], one].find([1], 1), " ", [[1], one, [2]].count([1]))
 	var ints: Array[int] = [2]
 	var floats: Array[float] = [1]
-	print([1] in [ints, floats], " ", [-1] in [[2], Some([-1.0])])
+	print([1] in [ints, floats], " ", [-1] in [[2], below])
 
 
 #> 3.2.4h 3.2.1f 4.1.1.1: so are only the values of the arm that is taken, in arrays, dictionaries and results
@@ -27,8 +30,11 @@
 #>   true false
 @reflect func taken_arm(c: bool) -> void:
 	var one := 1
-	print([one if c else read() + 1] in [[1], Some([1.0])])
-	print({one: [2, one], 3: []} in [{1: [2, 1], 3: []}, Some({1: [2.0]})], " ", ([Ok(one), Err("x")] if c else []) in [[Ok(1), Err("y")], Some([Ok(1.0), Err("x")])])
+	var near: Array[float]? = [1.0]
+	var table: Dictionary[int, Array[float]]? = {1: [2.0]}
+	var ends: Array[Result[float, String]]? = [Ok(1.0), Err("x")]
+	print([one if c else read() + 1] in [[1], near])
+	print({one: [2, one], 3: []} in [{1: [2, 1], 3: []}, table], " ", ([Ok(one), Err("x")] if c else []) in [[Ok(1), Err("y")], ends])
 
 func read() -> int:
 	print("read")

@@ -382,19 +382,15 @@ def writesNone (s : Shape) : Bool := (armsOf s).any (·.isNone)
 error is. -/
 def waits (s : Shape) : Bool := (armsOf s).all fun a => !(a.value matches .val ..)
 
-/-- A new array or dictionary, or a choice of such ones. -/
-def isContainer (s : Shape) : Bool := (armsOf s).all fun a => a.somes = 0 && (a.value matches .array .. | .dict ..)
-
-/-- How far what stands there has a type by itself, which a literal beside it is built for (§3.2.1, §3.5.1): not at all, as a
-new container, as another literal, as a choice with `None` in it, or as a value. -/
+/-- How far what stands there has a type by itself, which a literal beside it is built for (§3.2.1): not at all, for want of
+another one, or as a value. -/
 def weight (s : Shape) : Judge St Nat := do
-  if !waits s then return 4
-  if (← commonOf c.Δ [s]).isNone then return 0
-  return if isContainer s then 1 else if writesNone s then 3 else 2
+  if !waits s then return 2
+  return if (← commonOf c.Δ [s]).isNone then 0 else 1
 
-/-- `s` says what its neighbour `t` is built for. Two new containers say nothing of each other (§3.5.1). -/
+/-- `s` says what its neighbour `t` is built for. Two literals that both have a type say nothing of each other (§3.2.1). -/
 def leads (s t : Shape) : Judge St Bool := do
-  if !waits t || (t matches .none _) || (s matches .none _) || isContainer s && isContainer t then return false
+  if !waits t || (t matches .none _) || (s matches .none _) then return false
   return (← weight c t) < (← weight c s)
 
 /-- `t` as a target for `s`: a comparison puts the layers around the shallower side that the other one has more (§3.5.1).

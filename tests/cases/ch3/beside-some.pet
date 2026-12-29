@@ -5,10 +5,10 @@
 #>   true true
 #>   true
 @reflect func f() -> void:
-	print([] == Some([1]), " ", [1] == Some([1.0]))
-	print(Some([1]) == [], " ", Some([1.0]) == [1])
+	print([] == Some([1]), " ", [1] == Some([1]))
+	print(Some([1]) == [], " ", Some([1]) == [1])
 	print([] != Some([1]), " ", [] < Some([1]))
-	print({1: 2} == Some({1: 2.0}))
+	print({1: 2} == Some({1: 2}))
 
 
 #> 3.2.1: empty in `Some`
@@ -20,13 +20,24 @@
 	print(Some([]) == [1], " ", [1] == Some([]))
 
 
+#> 3.2.1 3.2.4h: what has no type by itself is made as the literal beside it, with or without `Some`
+#> call bare()
+#>   false true
+#>   false true
+#>   false -1
+@reflect func bare() -> void:
+	print([] == [1.0], " ", {1: 2} != {})
+	print([1] in [[], Some([2])], " ", [] in [[1], [2]] or [[]].has([1]) or [] < [1])
+	print(Ok(1) == (Ok(2) if true else Err("a")), " ", [[2], [1]].find([]))
+
+
 #> 3.2.4: item by item
 #> call h()
 #>   false true
 #>   true true
 @reflect func h() -> void:
-	print([] in [Some([1])], " ", [1] in [Some([1.0])])
-	print(Some([1.0]) in [[1]], " ", [[1]].has(Some([1.0])))
+	print([] in [Some([1])], " ", [1] in [Some([1])])
+	print(Some([1]) in [[1]], " ", [[1]].has(Some([1])))
 
 
 #> 3.2.1b 3.2.1g2 3.2.1h1: the target reaches through more than one layer, and into the entries
@@ -35,9 +46,11 @@
 #>   false false
 #>   true false
 @reflect func nested() -> void:
-	print([1] == Some(Some([1.0])), " ", Some([[]]) == Some([[1]]))
+	var row: Array[float]?? = [1.0]
+	var table: Dictionary[int, Array[float]]? = {1: [2.0]}
+	print([1] == row, " ", Some([[]]) == Some([[1]]))
 	print(Some({}) == {1: 2}, " ", Some({1: 2}) == {})
-	print(Some({1: [2.0]}) == {1: [2]}, " ", {1: []} == Some({1: [2]}))
+	print(table == {1: [2]}, " ", {1: []} == Some({1: [2]}))
 
 
 #> 3.2.1g2 3.2.3.2 3.5.1e1: one arm inside `Some` gives both arrays their element type
@@ -55,8 +68,9 @@
 #>   true true false true
 @reflect func ordered() -> void:
 	var big := 9007199254740993
-	print([big] == Some([9007199254740992.0]), " ", Some([9007199254740992.0]) < [big])
-	print(Some([1]) > [], " ", [1] <= Some([1.0]), " ", Some([1.0]) >= [2], " ", Some([]) < Some([1]))
+	var near: Array[float]? = [9007199254740992.0]
+	print([big] == near, " ", near < [big])
+	print(Some([1]) > [], " ", Some([1]) <= Some([1]), " ", Some([1]) >= Some([2]), " ", Some([]) < Some([1]))
 
 
 #> 3.2.4a 3.2.4h 3.5.1e1: either the item or the value looked for can need a target
@@ -66,8 +80,8 @@
 #>   1 2 2
 @reflect func looked_for() -> void:
 	print([] not in [Some([1])], " ", [Some([])].has([1]), " ", Some([]) in [Some([1])])
-	print([Some({1: 2.0})].has({1: 2}), " ", Some({1: 2.0}) in [{1: 2}])
-	print([Some([2.0]), Some([1.0])].find([1]), " ", [[], [1], [1]].rfind(Some([1.0])), " ", [[], [1], [1]].count(Some([1.0])))
+	print([Some({1: 2})].has({1: 2}), " ", Some({1: 2}) in [{1: 2}])
+	print([Some([2]), Some([1])].find([1]), " ", [[], [1], [1]].rfind(Some([1])), " ", [[], [1], [1]].count(Some([1])))
 
 
 #> 3.2.1f 3.2.1g1 3.2.1g2: `None` in one arm leaves the whole condition for the type on the other side
@@ -79,7 +93,7 @@
 #>   false false false
 @reflect func either_arm(c: bool) -> void:
 	print(Some([] if c else None) == Some(Some([1])), " ", (Some([]) if c else Some(None)) == Some(Some([1])))
-	print(Some([] if c else None) in [Some(Some([1]))], " ", ([] if c else None) == Some([1]), " ", ([1.0] if c else None) == Some([1]))
+	print(Some([] if c else None) in [Some(Some([1]))], " ", ([] if c else None) == Some([1]), " ", ([1] if c else None) == Some([1]))
 
 
 #> 3.2.4h 4.1.1.1: what stands in the value is worked out once and before the items, for however many types it is built
@@ -161,7 +175,8 @@ func other() -> Dictionary[int, Item]:
 @reflect func frozen_key() -> void:
 	var k := [1]
 	var d: Dictionary = {[1]: 1}
-	print([{k: 1}] in [with_two(k), Some([d])])
+	var one: Array[Dictionary]? = [d]
+	print([{k: 1}] in [with_two(k), one])
 	k = [1]
 	var e: Dictionary = {}
 	var xs: Array[Dictionary] = [d, e]
