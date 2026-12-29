@@ -151,7 +151,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   	print([1] in [floats, [1]])
   	print([1, 2.5] in [bare, floats])
   ```
-  So is a condition with `None` in it among items that can be missing at different layers of `T?`, as in `(1 if c else None) in [inner, one]` for an `int??` and an `int?`.
+  So is `Some` around a condition with `None` in it, among items that can be missing at different layers of `T?`, as in `Some(1 if c else None) in [deep, inner]` for an `int???` and an `int??`, or beside one item of an open type, as in `Some(v if c else None) in [x]` for `v: Variant` and `x: T??`. In `==` both compile.
 - An order does not build a condition for more layers if no `None` is written in it, so `(1 if c else 2) < q` for `q: int?` is `no_operator` (spec §3.2.1). `([1] if c else [2]) < xo` compiles. `raised` in `lean/Front/Check/Operator.lean` leaves it out.
 - `(1 if c else None) == Some(None)` is `mismatch` at the `None` in `Some`, which would need two layers (spec §3.2.3 point 1).
 - Two parameters of one lambda that wait for one type parameter do not tell each other, even with a written type (spec §3.5.4). For `func two[T](f: func(T, T) -> int)` the call `two(func(x, y: int = 2): return y)` is `needs_type` at `x`.
@@ -165,14 +165,12 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   func up(x: Item?) -> RefCounted?:
   	return x
   ```
-- The layer that a `Variant` has of its own (spec §3.1.1 point 3), from the checker to the run time. `Types.Conv`, the common type, `==` and `Meaning.convert` count only the `?` that are written, so all of these differ from the spec:
+- A type for the variable of a loop does not take off the layers that an item has more (spec §3.7.3 point 2). A layer that is empty has to be a `ProgramError`:
   ```gdscript
-  func f(c: bool, x: int?, v: Variant, q: int??) -> void:  # c is false, x is None, v holds null
-  	print(x == v)                    # false, and true by the spec
-  	var o: Variant? = x
-  	print(o)                         # None, and Some(<null>) by the spec
-  	var u := None if c else v        # Variant?, and Variant by the spec
-  	var p: Variant? = q              # mismatch, and allowed by the spec
+  func f(vos: Array[Variant?], deep: Array[int??]) -> void:
+  	for x: Variant in vos: print(x)  # mismatch, and allowed by the spec
+  	for x: int? in deep: print(x)    # [unsupported]
+  	for x: int in deep: print(x)     # as it should be
   ```
 - The scripts of a class with type parameters (spec §2.7.2 point 5). `Box[int]` and `Box[String]` have a script each at run time, as the spec asks, and the program cannot name them:
   ```gdscript

@@ -26,6 +26,10 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language counts a `Variant` as one layer of `T?` with `null` as its `None`, so for an empty `x: int?` and a `v` with `null` in it `x == v` is `true`, also in `in`, `find()`, patterns and constants, and `var o: Variant? = x` gives `Some(<null>)`, where they gave `false` and `None` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
+- Language takes an `int??` where a `Variant?` is wanted, and in generic code a `T?` with `T: Native`, where it reported an error ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
+- Language gives `None if c else v` the type `Variant` and `[x, v]` the type `Array[Variant]` for an `x: int?` and a `v: Variant`, where they had a layer more, so the first has no `unwrap()` any more, and a lambda without a written result that returns `v` cannot leave by `x?` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
+- Language matches a number in a `Variant?` by its value, as `in` does for an `Array[Variant?]`, so for `some: Variant?` with `1` in it `match some:` takes the branch `1.0:`, where it compared the kinds as for a `Variant` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
 - Runtime reports `CallDepth` where an object or a class was needed, as at `Fields.new()` or `Once.a`, if the call depth leaves no room for a constructor or the first value of a member or static variable, and a static variable left without its value (`RequiredMissing`) at the first use of the class; both were at a declaration or at no line ([a66def38](https://github.com/YYF233333/Petrichor/commit/a66def38)).
 - Runtime reports `ReadOnly` for a change of a packed array inside of a read-only array or dictionary, as `rows[0][0] = 5` and `rows[0].append(5)`, where an array lost the change and a dictionary took it ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Runtime gives a copy of each packed array that comes out of a read-only array or dictionary, also through `duplicate()`, `values()`, `merged()` and `callv()`, so nothing that is done to it changes the container ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
@@ -109,6 +113,7 @@ Writing entries:
 
 ### Added
 
+- Language looks for a condition with `None` in it among written items that can be missing at different layers of `T?`, as in `(1 if c else None) in [inner, one]` for an `int??` and an `int?` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
 - Language finds the types of a lambda's parameters also where they wait for what the lambda gives, as in `xs.reduce(func(acc, v): return acc + v * 0.5, 0)`, where `acc` is a `float`, and where two lambdas wait for each other ([7f988662](https://github.com/YYF233333/Petrichor/commit/7f988662)).
 - Language supports `any()`, `all()`, `find_custom()` and `rfind_custom()` of an `Array`, also as functions, as in `var f := xs.any`; the first two go over the array as it is in each round, the searches over the items that were there when they began ([9ee3439e](https://github.com/YYF233333/Petrichor/commit/9ee3439e)).
 - Language supports `Array.reduce()`, with a start or from the first item, and reports `EmptyContainer` for an empty array without a start ([805645f7](https://github.com/YYF233333/Petrichor/commit/805645f7)).
