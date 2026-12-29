@@ -135,7 +135,7 @@ void refuse_write(const std::string &p_member, const exec::TypeRecord &p_type, c
 	} else if (library::is_gone(p_given)) {
 		shown = " that is freed";
 	}
-	const String what = vformat("member %s: %s takes no %s%s", godot_string(p_member), godot_string(p_type.text), Variant::get_type_name(held), shown);
+	const String what = vformat("member %s: %s takes no %s%s", godot_string(p_member), godot_string(library::display_type(p_type)), Variant::get_type_name(held), shown);
 	Runtime::get().refuse("WriteRefused", p_place, utf8_of(what));
 }
 

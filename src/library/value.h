@@ -120,6 +120,9 @@ inline void give(Slot *r_at, const ObjectRef &p_value) {
 	r_at[1] = p_value.binding;
 }
 
+// The full name in a diagnostic (§4.1.3), including the file of a script without a class_name.
+std::string display_type(const Type &p_type);
+
 // The library declaration, never the spelling of a user's constructors.
 inline bool is_option(const Type &p_type) {
 	return p_type.kind == exec::ValueKind::SUM && p_type.name == "Option" && p_type.args.size() == 1;

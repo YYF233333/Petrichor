@@ -230,6 +230,10 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Runtime
 
+- Two type names in `ConversionError.message` and `WriteRefused` still differ from the compiler's spelling (spec §4.1.3 point 1, `src/library/type_name.cpp`). For a file without a `class_name`, keep the full path in the run-time message in both cases.
+  - A class inside a generic class appears as `res://main.pet.Pool.Entry[int]`. The type argument belongs to the outer class, as in `res://main.pet.Pool[int].Entry`.
+  - An anonymous enum appears as `res://main.pet.enum._0`. The compiler uses the first case, as in `res://main.pet.enum { Plain, ... }`.
+
 - An array of a class drops an object whose script has been taken off, with no more than the engine's error on the console: `[old, live]`, `xs.append(old)`, and `take(old, live)` for `func take(...xs: Array[Unit])`, which then runs with `live` alone. By spec §6.1.2 point 2 the write has to fail with a `ProgramError`. `insert` in `src/library/array.cpp` does not see that the engine refuses the item, and `array.push` and `array.of` have no way to answer with an error.
 
   ```gdscript
@@ -245,7 +249,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - A property of the engine that can be `None` takes a freed object as `None` without an error, as in `owner = gone` with a freed `gone: Node`, and so does a nullable parameter. A parameter that cannot be `None` reports `ObjectFreed`, as `add_child(gone)` does, and so does `set("owner", gone)` (spec §6.1.1, §6.3.2 point 1). `Ops.Engine.needsAlive` leaves nullable arguments out.
 - A freed object in an array that a method of the engine hands on item by item is followed by its old pointer, as in `propagate_call("add_child", [gone])`. So it is in Godot. What `callv` hands on is checked, and any other argument goes out without the pointer (`src/library/handed.h`).
 - A write by name to an engine property gives no report when the property is read-only (`set("multiplayer", x)`) or the value does not fit (`set("process_priority", x)`), with `x: Variant = "a"`. Both should report `WriteRefused` at the `set(...)` (spec §6.3.2 point 1).
-- `WriteRefused` uses internal names for script types, as in `member way: script.in.res_3a_2f_2fp_2epet.Way takes no int 5` and `Array[script.in.res_3a_2f_2fp_2epet.Way]`. Spec §4.1.3 point 1 calls for the spelling used in compiler errors, here `res://p.pet.Way` and `Array[res://p.pet.Way]`. See `p_type.text` in `refuse_write` in `src/adapter/pet_script.cpp`.
 - `set_indexed("level", x)`, `call("set", "level", x)`, `callv("set", ...)` and `Callable(n, "set").call("level", x)` report `WriteRefused` at the declaration of the member, as spec §6.3.2 point 1 names only the `set(...)` and has what the engine writes there. The line of the call would say more to whoever wrote it. Reopen when someone looks for such a write in vain.
 - **To fix soon, as it uses freed memory:** a script that puts another script on its object in `_init` leaves the object without one, and its references outlive the object. `_instance_create` (`src/adapter/pet_script.cpp`) then gives null, and `Object::set_script` puts that over the instance of the second script (`6b1d992`, `core/object/object.cpp:1068`), which stays in the table of bindings.
   ```gdscript
