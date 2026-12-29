@@ -159,6 +159,15 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   func up(x: Item?) -> RefCounted?:
   	return x
   ```
+- The layer that a `Variant` has of its own (spec §3.1.1 point 3), from the checker to the run time. `Types.Conv`, the common type, `==` and `Meaning.convert` count only the `?` that are written, so all of these differ from the spec:
+  ```gdscript
+  func f(c: bool, x: int?, v: Variant, q: int??) -> void:  # c is false, x is None, v holds null
+  	print(x == v)                    # false, and true by the spec
+  	var o: Variant? = x
+  	print(o)                         # None, and Some(<null>) by the spec
+  	var u := None if c else v        # Variant?, and Variant by the spec
+  	var p: Variant? = q              # mismatch, and allowed by the spec
+  ```
 
 ## Runtime
 

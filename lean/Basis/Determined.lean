@@ -231,46 +231,32 @@ theorem sides_determined : Determined Sides.Same [] (fun _ _ _ _ f g r => r.map 
 /-- `T? ⇒ Variant?` for every `T` with a form in the `Variant` `V`, whose empty value is `nil`. -/
 abbrev Nullable := ∀ T V : Type, V → (T → V) → Option T → Option V
 
-def nullableRule : Nullable := fun _ _ _ form => stays form
+def nullableRule : Nullable := fun _ _ nil form => pressed nil form
 
-/-- A value that is there goes in by its form, an empty one is empty or `NIL`, two values stay two (A4.1), and all is done the same for
-every type, since the types are gone when the program runs. -/
+/-- Some `==` leaves each assignment equal, `T? ⇒ Variant`, `Variant ⇒ Variant?` and this one (A4.1, A3.6), and all is done the same for every
+type, since the types are gone when the program runs. -/
 def NullableBase (r : Nullable) : Prop :=
-  (∀ T V nil form t, r T V nil form (some t) = some (form t)) ∧
-  (∀ T V nil form, r T V nil form none = none ∨ r T V nil form none = some nil) ∧
-  (∀ T V nil form, Apart form → (∀ t, form t ≠ nil) → Apart (r T V nil form)) ∧
+  (∀ T V nil form, Apart form → (∀ t, form t ≠ nil) →
+    ∃ same, Agrees nil form same ∧ Leaves (Of := Side.Of T V) same (i := .nullable) (j := .around) (r T V nil form)) ∧
   ∀ T T' V V' (f : T → T') (g : V → V') nil form form', (∀ t, form' (f t) = g (form t)) → ∀ o, (r T V nil form o).map g = r T' V' (g nil) form' (o.map f)
 
-/-- What is empty stays empty. That is a choice: it could be `Some(NIL)`.
+/-- A `Variant` has one layer of its own, and what is empty is empty there. No choice is needed.
 
-The base: `NullableBase`, 5 lines. What the type leaves out: that `form` can fail, as above for a layer; and a container has the same identity in the
-`Variant` as outside of it (A4.1, A5.3). -/
-theorem nullable_determined : Determined NullableBase [⟨layer_stays, fun r => r Nat (Option Nat) none some⟩] nullableRule := by
-  have says (r : Nullable) : (Entry.mk (α := Nullable) layer_stays fun r => r Nat (Option Nat) none some).Says r → r Nat (Option Nat) none some none = none :=
-    fun h => h none nofun
-  refine ⟨⟨⟨fun _ _ _ _ _ => rfl, fun _ _ _ _ => .inl rfl, fun T V nil form k _ a b h => ?_, fun _ _ _ _ _ _ _ _ _ e o => ?_⟩, ?_⟩, fun r b c => ?_, fun i l => ?_⟩
-  · cases a <;> cases b <;> simp [nullableRule, stays] at h ⊢; exact k _ _ h
-  · cases o <;> simp [nullableRule, stays, e]
-  · simp only [List.mem_singleton, forall_eq]; exact fun _ _ => rfl
-  · have at_ := says r (c _ (.head _))
+The base: `NullableBase`, `Agrees`, `Equal` and `Leaves`, 13 lines. What the type leaves out: that `form` can fail, as above for a layer; and a
+container has the same identity in the `Variant` as outside of it (A4.1, A5.3). -/
+theorem nullable_determined : Determined NullableBase [] nullableRule := .plain fun r => by
+  constructor
+  · intro ⟨leaves, same⟩
     funext T V nil form o
-    cases o with
-    | some t => exact b.1 T V nil form t
-    | none =>
-      have one := b.2.2.2 Nat Unit (Option Nat) Unit (fun _ => ()) (fun _ => ()) none some (fun _ => ()) (fun _ => rfl) none
-      have all := b.2.2.2 T Unit V Unit (fun _ => ()) (fun _ => ()) nil form (fun _ => ()) (fun _ => rfl) none
-      rw [at_] at one
-      have := all.trans one.symm
-      cases e : r T V nil form none with
-      | none => rfl
-      | some v => rw [e] at this; cases this
-  · obtain rfl : i = 0 := by simpa using l
-    refine ⟨fun _ _ nil form => pressed nil form, ⟨fun _ _ _ _ _ => rfl, fun _ _ _ _ => .inr rfl,
-      fun T V nil form k n a b h => (nullable_crosses nil form k).mpr n _ _ (Option.some.inj h), fun _ _ _ _ _ _ _ _ _ e o => ?_⟩, fun j e h n => ?_, fun e => ?_⟩
-    · cases o <;> simp [pressed, crosses, e]
-    · match j, h with
-      | 0, _ => exact (n rfl).elim
-    · exact nomatch congrFun (congrFun (congrFun (congrFun (congrFun e Unit) Nat) 0) fun _ => 0) none
+    -- Every `form` is what becomes of one that keeps values apart and is never empty.
+    let g : T ⊕ Unit → V := fun | .inl t => form t | .inr _ => nil
+    obtain ⟨_, a, l⟩ := leaves T (T ⊕ Unit) (.inr ()) .inl (fun _ _ => Sum.inl.inj) (fun _ => nofun)
+    have := same T T (T ⊕ Unit) V id g (.inr ()) .inl form (fun _ => rfl) o
+    rw [layer_counts a l] at this
+    cases o <;> simpa [nullableRule, pressed, crosses, g] using this.symm
+  · rintro rfl
+    exact ⟨fun T V nil form k n => ⟨_, agrees_meets nil form k n, fun _ => rfl⟩, fun T T' V V' f g nil form form' e o => by
+      cases o <;> simp [nullableRule, pressed, crosses, e]⟩
 
 /-! ## 03 §3.1.3 -/
 

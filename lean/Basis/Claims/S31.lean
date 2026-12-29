@@ -64,34 +64,37 @@ clause "3.1.1.2e" "0b0906d1cd06"
 | "GDScript 会自动转换" : fact BoolToNumber
 | "这里报编译错误" : choice truthsApart unlike BoolToNumber
 
-clause "3.1.1.3" "20c0633fcdae"
+clause "3.1.1.3" "4aebe2bd4954"
 | "**可空层对齐" : names
+| "`T?` 的可空层数是" : names
+| "`Variant` 自带一层" : follows equal_by_form layer_counts from "A3.6" "A4.1"
+| "`Variant` 并不因此成为" : principle "A3.3" "what form a value has does not say what its type can do, and a `Variant` is looked at before it is used"
 
-clause "3.1.1.3a" "0ef0853f5881"
-| "设源类型完整外层" : follows no_layer_less layers_iff conv_meant from "A4.1"
+clause "3.1.1.3a" "72d4fa033139"
+| "设源类型有 $n$ 层" : follows no_layer_less from "A4.1"
 | "保留源值现有的" : follows inside_unique from "A6.1" "A4.1"
 | "仅当 $n$ 层全存在" : follows inside_unique from "A6.1" "A4.1"
 | "最后在最外侧补包" : follows wrap_unique from "A6.1" "A4.1"
+| "目标的最内层是" : names
 
-clause "3.1.1.3b" "cec6c7735686"
+clause "3.1.1.3b" "a70a3c54917b"
 | "*例*：值为 `None`" : follows wrap_unique from "A6.1" "A4.1"
 | "而字面量 `None`" : worded "the literal `None` is the innermost empty layer, as the empty `int?` is" "func f() -> int??:\n\treturn None"
 | "值为 `NIL` 的" : follows wrap_unique from "A6.1" "A4.1"
-| "`int??`（$n=2$）**不能**" : choice no_press
-| "不得通过先把内层" : pending "`func f(n: int??) -> Variant?: return n`. It has one meaning, `Some(NIL)` for `Some(None)`, and loses nothing. No real code asks for it yet"
+| "值为 `None` 的 `int?` 赋给 `Variant?`" : follows layer_counts from "A3.6" "A4.1"
+| "`int??`（$n=2$）赋给" : follows inside_unique from "A6.1" "A4.1"
+| "`Variant?`（$n=2$）**不能**" : follows variant_does_not from "A4.1"
 
 clause "3.1.1.3c" "e2d298fb9f8e"
 | "目标没有可空层时" : follows no_layer_less no_value_need from "A6.1" "A4.1"
 | "交给裸 `Variant`" : names
 
-clause "3.1.1.3d" "7f33845a6d94"
+clause "3.1.1.3d" "b1f8320652de"
 | "**开放泛型形参的可空赋值分派**" : follows wrap_unique from "A6.1" "A4.1"
-| "当 `X` 受 §6.1.1" : follows open_needs_the_type open_room from "A6.1"
-| "若 `X` 代入为单层可空" : choice layer_stays
-| "其余非可空 `X`" : follows wrap_unique from "A6.1" "A4.1"
-| "严禁将开放 `X`" : follows open_needs_the_type from "A6.1"
-| "源是 `X?` 或更深" : follows open_needs_the_type_too open_room from "A6.1"
-| "`X` 代入为 `Y?` 时源多出" : choice no_press
+| "当 `X` 受 §6.1.1" : names
+| "`X ⇒ Variant?` 对一切" : follows open_needs_no_type from "A6.1"
+| "源是 `X?` 或更深" : follows open_needs_the_type from "A6.1"
+| "目标须容得下" : follows no_layer_less from "A4.1"
 | "`X` 有类或接口上界" : follows below_derived from "A6.1"
 
 clause "3.1.1.4" "c1195a9ca500"

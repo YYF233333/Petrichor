@@ -125,15 +125,16 @@ clause "3.2.2g" "60794044c063"
 | "相互依赖的声明可以" : principle "A6.1" "what rests on each other is solved together"
 | "若仍有无法解开的" : principle "A6.1" "what is not settled is not guessed"
 
-clause "3.2.3" "e2718d6c25a6"
+clause "3.2.3" "69b3648baf2a"
 | "无目标共同类型推断" : worded "leave the items of a literal without a type, as GDScript does" "func f() -> void:\n\tvar xs := [1, 2]\n\txs.append(\"a\")" unlike InferredBare InferredMixed  MixedIgnored
 | "（**即使条件为编译期布尔常量" : principle "A3.6" "the type goes by what is written, and not by which arm runs"
 | "**一次性收集同组全部来源**" : principle "A6.1" "sources that rest on each other are solved together"
 | "按以下 6 步确定唯一" : follows common_one from "A6.1"
+| "最终共同类型是最内层为" : principle "A3.6" "layers are counted here as in an assignment (§3.1.1 item 3)"
 | "最后将该完整目标" : follows common_fits from "A6.1"
 
-clause "3.2.3.1" "cd13d8eca753"
-| "**对齐可空深度**" : principle "A4.1" "no layer is taken away, so the group has as many as the deepest source"
+clause "3.2.3.1" "c937da7c1e61"
+| "**对齐可空层数**" : principle "A4.1" "no layer is taken away, so the group has as many as the deepest source"
 | "若全组均无内层载荷类型" : principle "A6.1" "nothing says what would be in it" unlike InferredEmpty
 
 clause "3.2.3.2" "e494669c0ad8"
@@ -167,9 +168,9 @@ clause "3.2.3.5" "e23d061ad8c4"
 | "**只读任务与函数合并**" : follows inside_iff from "A6.1"
 | "函数值仅在组内已有" : principle "A4.1" "for another signature another function would be made"
 
-clause "3.2.3.6" "d67ebc3a9200"
+clause "3.2.3.6" "83b18e2fda47"
 | "**`Variant` 不兜底**" : worded "take `Variant` where nothing else is in common" "func f() -> void:\n\tvar xs := [1, \"a\"]" unlike InferredBare
-| "（外侧仍保留第 1 步" : names
+| "（层数仍由第 1 步" : names
 
 clause "3.2.4" "7e9eb2723416"
 | "逐项使用的序列操作数" : principle "A2.3" "each item has an operation of its own, so nothing asks for a type of all"

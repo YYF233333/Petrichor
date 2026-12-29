@@ -293,8 +293,9 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.1.1.2 | 反向均禁止隐式转换 | mismatch | the transform or projection
 3.1.1.2 | `bool` 与数之间没有隐式转换 | mismatch | the value
 3.1.1.3 | 必须满足 $n \le m$ | mismatch | the value
-3.1.1.3 | 不得通过先把内层 | mismatch | the value
-3.1.1.3 | `X?` 赋给 `Variant?` 报编译错误 | mismatch | the value
+3.1.1.3 | 源的最内载荷须能按第 5 条交给它 | mismatch | the value
+3.1.1.3 | **不能**隐式赋给 `Variant` | mismatch | the value
+3.1.1.3 | 赋给 `Variant` 报编译错误 | mismatch | the value
 3.1.1.4 | 不支持此类非保值改造 | mismatch | the value
 3.1.1.5 | 源类型须具备 | mismatch | the value
 3.1.1.5 | 不可隐式赋给 `Variant` | mismatch | the value
@@ -527,7 +528,6 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.7.3.2 | 不允许推迟到实例化时 | says
 3.1.1 | 函数的结果类型由标注、覆盖或接口要求 | says
 3.1.1.2 | 这里报编译错误 | same: mismatch
-3.1.1.3 | 严禁将开放 `X` 一律先转为裸 | runs
 3.1.2 | 读不出数字时得 | runs
 3.1.3 | 静态可试探性（无交集拒绝） | says
 3.1.3.1 | *19 | says

@@ -552,63 +552,114 @@ theorem variant_does_not (nil : V) : ¬ Apart (crosses nil (id : V → V)) :=
 theorem variant_met : ¬ Apart (crosses 0 (id : Nat → Nat)) := variant_does_not 0
 met variant_does_not by variant_met
 
-def stays (form : T → V) : Option T → Option V := Option.map form
+/-- `NIL` is the empty layer that a `Variant` has of its own, and a new layer goes around. -/
 def pressed (nil : V) (form : T → V) : Option T → Option V := fun o => some (crosses nil form o)
 
-/-- `int? ⇒ Variant?`: the layer stays, or it is pressed into the `Variant` and a new one goes around. Both keep values apart. -/
-def layer_stays : Choice (Option Nat) (Option (Option Nat)) Apart where
-  what := "A layer that is there stays a layer when what is in it goes into a Variant: `None` of an `int?` is `None` of a `Variant?`."
-  reopen := "projects ask a `Variant?` for `Some(null)` where an `int?` was put in"
-  taken := stays some
-  other := pressed none some
-  taken_meets a b h := by cases a <;> cases b <;> simp_all [stays]
-  other_meets a b h := (nullable_crosses (none : Option Nat) some fun _ _ => Option.some.inj).mpr (fun _ => nofun) _ _ (Option.some.inj h)
-  source n := "func f() -> Variant?:\n\tvar n: int? = " ++ (match n with | none => "None" | some n => toString n) ++ "\n\treturn n\n"
-  example_ := none
-  apart := nofun
-  bears := [`Basis.nullableRule]
+/-- The types that an `int?` goes into: itself, `Variant` and `Variant?`. -/
+inductive Side where
+  | nullable | variant | around
+
+@[reducible] def Side.Of (T V : Type) : Side → Type
+  | .nullable => Option T
+  | .variant => V
+  | .around => Option V
+
+/-- `==` between the types of a family. On one type it is equality, and it can be turned around and followed on: `a == b` and `b == c` give
+`a == c` (principle A3.6). -/
+structure Equal {I : Type} (Of : I → Type) (same : ∀ i j, Of i → Of j → Prop) : Prop where
+  one : ∀ {i} {a b : Of i}, same i i a b ↔ a = b
+  turn : ∀ {i j} {a : Of i} {b : Of j}, same i j a b → same j i b a
+  on : ∀ {i j k} {a : Of i} {b : Of j} {c : Of k}, same i j a b → same j k b c → same i k a c
+
+/-- After the assignment `f` the value is equal to what it was (principle A4.1). -/
+def Leaves {I : Type} {Of : I → Type} (same : ∀ i j, Of i → Of j → Prop) {i j : I} (f : Of i → Of j) : Prop := ∀ a, same i j a (f a)
+
+/-- Whichever way a value takes to a type, it comes to the same there. -/
+theorem one_way {I : Type} {Of : I → Type} {same : ∀ i j, Of i → Of j → Prop} (e : Equal Of same) {i j k : I} {f : Of i → Of j} {g : Of j → Of k}
+    {h : Of i → Of k} (hf : Leaves same f) (hg : Leaves same g) (hh : Leaves same h) (a : Of i) : h a = g (f a) :=
+  e.one.mp (e.on (e.turn (hh a)) (e.on (hf a) (hg (f a))))
+
+/-- An `==` under which `int? ⇒ Variant` and `Variant ⇒ Variant?` leave a value equal, as they stand in the text. -/
+structure Agrees (nil : V) (form : T → V) (same : ∀ i j, Side.Of T V i → Side.Of T V j → Prop) : Prop where
+  equal : Equal (Side.Of T V) same
+  goes : Leaves same (i := .nullable) (j := .variant) (crosses nil form)
+  wraps : Leaves same (i := .variant) (j := .around) some
+
+/-- So one `int? ⇒ Variant?` is left: the empty `int?` is `Some(NIL)`, as by way of a `Variant`. -/
+theorem layer_counts {nil : V} {form : T → V} {same : ∀ i j, Side.Of T V i → Side.Of T V j → Prop} (s : Agrees nil form same)
+    {w : Option T → Option V} (h : Leaves same (i := .nullable) (j := .around) w) : w = pressed nil form :=
+  funext fun a => one_way s.equal s.goes s.wraps h a
+
+/-- And an `int?` equals a `Variant` where it is that `Variant` once assigned: the empty one equals `NIL`. -/
+theorem equal_by_form {nil : V} {form : T → V} {same : ∀ i j, Side.Of T V i → Side.Of T V j → Prop} (s : Agrees nil form same) {o : Option T}
+    {v : V} : same .nullable .variant o v ↔ crosses nil form o = v :=
+  ⟨fun h => s.equal.one.mp (s.equal.on (s.equal.turn (s.goes o)) h), fun h => h ▸ s.goes o⟩
+
+/-- What each of the three is as a `Variant?`. -/
+def Side.meant (nil : V) (form : T → V) : (i : Side) → Side.Of T V i → Option V
+  | .nullable => pressed nil form
+  | .variant => some
+  | .around => id
+
+/-- Two values are equal that are one `Variant?`. -/
+def Side.same (nil : V) (form : T → V) (i j : Side) (a : Side.Of T V i) (b : Side.Of T V j) : Prop := meant nil form i a = meant nil form j b
+
+/-- There is such an `==`. -/
+theorem agrees_meets (nil : V) (form : T → V) (k : Apart form) (n : ∀ t, form t ≠ nil) :
+    Agrees nil form (Side.same nil form) where
+  equal := {
+    one := fun {i a b} => ⟨fun h => match i with
+      | .nullable => (nullable_crosses nil form k).mpr n a b (Option.some.inj h)
+      | .variant => Option.some.inj h
+      | .around => h, fun h => h ▸ rfl⟩
+    turn := Eq.symm
+    on := Eq.trans }
+  goes _ := rfl
+  wraps _ := rfl
+
+theorem agrees_nat : Agrees 0 Nat.succ (Side.same 0 Nat.succ) := agrees_meets 0 Nat.succ (fun _ _ => Nat.succ.inj) fun _ => nofun
+theorem layer_met : pressed 0 Nat.succ = pressed 0 Nat.succ := layer_counts (w := pressed 0 Nat.succ) agrees_nat fun _ => rfl
+met layer_counts by layer_met
+theorem equal_met : crosses 0 Nat.succ none = 0 := (equal_by_form agrees_nat (o := none) (v := 0)).mp rfl
+met equal_by_form by equal_met
+theorem way_met : pressed 0 Nat.succ none = some 0 := one_way agrees_nat.equal agrees_nat.goes agrees_nat.wraps
+  (hh := fun a => (rfl : Side.same 0 Nat.succ .nullable .around a (pressed 0 Nat.succ a))) none
+met one_way by way_met
 
 /-- What generic code does that sees of its argument only the form at the host. -/
 def Blind (w : ∀ X : Type, (X → V) → X → Option V) : Prop := ∀ (X : Type) (form : X → V) (x : X), w X form x = w V id (form x)
 
-/-- With that choice, `X ⇒ Variant?` has to know the type put in for `X`: the empty `int?` and `NIL` come to the generic code
-as the same, and the one is `None` and the other `Some(NIL)`. -/
-theorem open_needs_the_type (nil : V) (form : T → V) (w : ∀ X : Type, (X → V) → X → Option V)
-    (atNullable : w (Option T) (crosses nil form) none = none) (atVariant : w V id nil = some nil) : ¬ Blind w :=
-  fun b => nomatch (atNullable.symm.trans (b _ _ _)).trans atVariant
+/-- `X ⇒ Variant?` is one function for every `X`: the form goes in and a layer around it. For an `X` that is `int?` that is the function above. -/
+theorem open_needs_no_type (nil : V) (form : T → V) :
+    Blind (fun _ f x => some (f x) : ∀ X : Type, (X → V) → X → Option V) ∧ (fun o => some (crosses nil form o)) = pressed nil form :=
+  ⟨fun _ _ _ => rfl, rfl⟩
 
-/-- `X? ⇒ Variant??` has to know it for the same reason, and with it both have one meaning. -/
-theorem open_needs_the_type_too (nil : V) (form : T → V) (w : ∀ X : Type, (X → V) → Option X → Option (Option V))
-    (atNullable : w (Option T) (crosses nil form) (some none) = some none) (atVariant : w V id (some nil) = some (some nil)) :
+theorem no_type_met : (fun o => some (crosses 0 Nat.succ o)) = pressed 0 Nat.succ := (open_needs_no_type 0 Nat.succ).2
+met open_needs_no_type by no_type_met
+
+/-- `X? ⇒ Variant??` has to know the type put in for `X`, which says how many layers are new: the empty `int?` gets two and is
+`Some(Some(NIL))`, the empty `Variant?` gets one and is `Some(None)`. Generic code sees no difference between them. -/
+theorem open_needs_the_type (nil : V) (form : T → V) (w : ∀ X : Type, (X → V) → Option X → Option (Option V))
+    (atPlain : w T form none = some (some nil)) (atVariant : w V id none = some none) :
     ¬ ∀ (X : Type) (f : X → V) (o : Option X), w X f o = w V id (o.map f) :=
-  fun b => nomatch (atNullable.symm.trans (b _ _ _)).trans atVariant
+  fun b => nomatch (atPlain.symm.trans (b _ _ _)).trans atVariant
 
 end
 
-/-! An assignment that goes by the type put in, as the text asks for: here `Nat` is the `Variant`, 0 its `NIL`, and `Option Unit` the
-type that is nullable by itself. -/
+/-! An assignment that goes by the type put in, as the text asks for: here `Nat` is the `Variant` and 0 its `NIL`. -/
 
-theorem nullable_apart : Nat ≠ Option Unit := fun h => by
-  have few : ∀ a b c : Option Unit, a = b ∨ b = c ∨ a = c := by
-    intro a b c; cases a <;> cases b <;> cases c <;> simp
-  rw [← h] at few
-  exact absurd (few 0 1 2) (by decide)
+theorem unit_apart : Unit ≠ Nat := fun h => by
+  have one : ∀ a b : Unit, a = b := fun _ _ => rfl
+  rw [h] at one
+  exact absurd (one 0 1) (by decide)
 
 open Classical in
-noncomputable def byType (X : Type) (form : X → Nat) (x : X) : Option Nat :=
-  if h : X = Option Unit then (cast h x).map fun _ => 1 else some (form x)
+noncomputable def byType (X : Type) (form : X → Nat) (o : Option X) : Option (Option Nat) :=
+  if X = Nat then some (o.map form) else some (pressed 0 form o)
 
-open Classical in
-noncomputable def byTypeInside (X : Type) (form : X → Nat) (o : Option X) : Option (Option Nat) :=
-  if h : X = Option Unit then (cast (congrArg Option h) o).map (·.map fun _ => 1) else some (o.map form)
-
-theorem open_met : ¬ Blind byType :=
-  open_needs_the_type 0 (fun _ : Unit => 1) byType (by simp [byType]) (by simp [byType, nullable_apart])
+theorem open_met : ¬ ∀ (X : Type) (f : X → Nat) (o : Option X), byType X f o = byType Nat id (o.map f) :=
+  open_needs_the_type 0 (fun _ : Unit => 1) byType (by simp [byType, unit_apart, pressed, crosses]) (by simp [byType])
 met open_needs_the_type by open_met
-
-theorem open_met_too : ¬ ∀ (X : Type) (f : X → Nat) (o : Option X), byTypeInside X f o = byTypeInside Nat id (o.map f) :=
-  open_needs_the_type_too 0 (fun _ : Unit => 1) byTypeInside (by simp [byTypeInside]) (by simp [byTypeInside, nullable_apart])
-met open_needs_the_type_too by open_met_too
 
 /-- An open `X?` goes to more layers of `Variant` and not to as many: `X` may bring a layer (03 §3.1.1 item 3). Every
 instance of what is allowed is allowed too, by `Types.Conv.subst`. -/

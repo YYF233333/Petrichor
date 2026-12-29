@@ -46,7 +46,7 @@ clause "3.5.1e1" "2f6942deb974"
 | "两侧都是这类字面量时" : principle "A6.1" "neither side says anything of the other" unlike ComparedLiteral
 | "xs == [1.5]" : principle "A3.6" "an item goes to its place as an assignment does"  unlike ComparedLiteral
 
-clause "3.5.1e2" "e23b040d5b92"
+clause "3.5.1e2" "9c20030c7f39"
 | "`==`、`!=` 返回 `bool`" : names
 | "两个空字面量相等" : fact NullEqual
 | "空字面量仅允许与可空类型" : principle "A2.2" "an `int` is never empty, so the question shows a mistake" unlike NullEqual
@@ -66,7 +66,7 @@ clause "3.5.1e2" "e23b040d5b92"
 | "`String`/`StringName` 同文相等，其余" : fact VariantsEqual
 | "其余异种不等" : principle "A2.3" "each side is a value, and they are not the same one" unlike VariantsApart VariantBool VariantVectors
 | "容器内容按 §4.4.2 比较" : fact KindsWithin LabelsEqual unlike SameContainer DeepEqual DictionaryTexts
-| "注意 `x: int? = None`" : follows wrap_unique from "A6.1" "A4.1"
+| "`x: int? = None` 与装着" : follows equal_by_form from "A3.6" "A4.1"
 | "裸 `Array` 或裸 `Dictionary` 与" : fact ArraysEqual LabelsEqual
 | "裸 `Callable` 或裸 `Signal` 与" : fact FunctionsEqual SignalsEqual unlike SignalAgain BoundEqual StaticsApart
 
@@ -93,12 +93,13 @@ clause "3.5.1e5" "fc7354a55e6d"
 | "其余任意非 `void` 语言值" : principle "A2.3" "every value has a text (06 §6.4.2)"
 | "运行期格式串与实参" : principle "A7.1" "the text that was asked for cannot be given, so none is" unlike FormatShort FormatLong FormatKind
 
-clause "3.5.1e6" "84056d6866ec"
+clause "3.5.1e6" "528a52ad710a"
 | "**一侧写出 `None` 的比较**" : principle "A2.4" "what is written stands in the place itself, and the other side says how many layers that has (§3.2.1)"
 | "写出的 `None` 因此" : principle "A3.6" "as in a variable of that type, and as `None` alone"
 | "补齐的只是层数。" : principle "A4.1" "a number is not rounded for its neighbour, as without a condition"
 | "各臂都是容器字面量" : principle "A2.4" "the other side says what is written here, as without a condition" unlike ComparedLiteral
 | "大小比较、逐项比较（" : principle "A3.6" "each of them asks the same of its two sides"
 | "w == t" : principle "A2.3" "`w` has a type and a value before it is compared"
+| "([1] if c else None) == v" : follows equal_by_form from "A3.6" "A4.1"
 
 end Basis

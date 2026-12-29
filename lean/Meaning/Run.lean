@@ -36,7 +36,7 @@ def inside (f : Value → Value) : Nat → Value → Value
   | n + 1, .arm "Some" (.pair v .unit) => some_ (inside f n v)
   | _, v => v
 
-/-- §3.1.1 §3.1.1.1 §3.1.1.3b `s ⇒ t` on a value, where it is legal. The types alone say what happens. -/
+/-- §3.1.1 §3.1.1.1 §3.1.1.3 §3.1.1.3b `s ⇒ t` on a value, where it is legal. The types alone say what happens. -/
 def convert (s t : Ty) (v : Value) : Value :=
   if t.peel.1 < s.peel.1 then
     -- §3.1.1.5: `T?` to a `Variant`, where `None` is `NIL`.

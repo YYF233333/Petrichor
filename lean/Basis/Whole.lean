@@ -73,8 +73,8 @@ def KeepsLayers (may : Nat → Bool) : Prop := ∀ d, may d = true → ∀ m, �
 
 /-- `int?? ⇒ Variant?` would be `None` to `None`, `Some(None)` to `Some(NIL)`: a meaning that the other steps give, and nothing is lost. -/
 def no_press : Choice Nat Bool KeepsLayers where
-  what := "A source with more layers than the target does not go into a Variant?, until real code asks for it. NIL has room for one more, and nothing would be lost."
-  reopen := "real code has an int?? for a Variant?"
+  what := "`Conv` does not yet take an int?? for a Variant?, which 03 §3.1.1 item 3 allows since a Variant has a layer of its own. Nothing would be lost."
+  reopen := "`Types.Conv` counts the layer of a Variant: then this choice goes"
   taken d := d == 0
   other d := decide (d ≤ 1)
   taken_meets d h m := by obtain rfl : d = 0 := by simpa using h
