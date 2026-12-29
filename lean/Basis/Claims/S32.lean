@@ -9,10 +9,16 @@ import Basis.EngineOps
 namespace Basis
 open Godot
 
-clause "3.2.1" "885e8b46764a"
+clause "3.2.1" "46a061ccf88c"
 | "有目标向下传播" : names
 | "这样的写法出现在" : principle "A2.4" "the place has one type, so what is written there has one meaning"
 | "下列目标来源都是" : names
+| "两侧都是新写的时，默认的类型不作" : principle "A6.1" "a literal has its type by itself only as long as nothing else says one, so it is no premise for the other side"
+| "这里的**新写**" : names
+| "两侧都能独立定型时各自定型" : worded "solve both sides as one group, as the arms of a condition are" "func f() -> void:\n\tprint([1] == [1.0])"
+| "只有一侧能独立定型时" : principle "A2.3" "one side can say what the other one is, and nothing can be said the other way"
+| "两侧都不能独立定型时" : principle "A6.1" "nothing says what is missing, and nothing is guessed" unlike ComparedLiteral
+| "[1] == [1.0]" : names
 | "`e as T` 中的 `e`" : principle "A6.1" "the operation does not say which type stands there" unlike CastLiteral
 | "所以 `[] as Array[int]`" : principle "A6.1" "nothing says what the items are, and nothing is guessed" unlike CastLiteral InferredEmpty
 | "有目标 `T` 时，各写法" : names

@@ -40,10 +40,10 @@ clause "3.5.1d" "b5e8a3e74d4f"
 clause "3.5.1e" "e98a18e0375c"
 | "**相等、大小与包含**" : names
 
-clause "3.5.1e1" "2f6942deb974"
+clause "3.5.1e1" "11a4bece33ce"
 | "**一侧是容器字面量的比较**" : principle "A2.4" "the other side says what is written here" unlike ComparedLiteral
 | "比较本身再按以下" : names
-| "两侧都是这类字面量时" : principle "A6.1" "neither side says anything of the other" unlike ComparedLiteral
+| "两侧都是新写的时" : names
 | "xs == [1.5]" : principle "A3.6" "an item goes to its place as an assignment does"  unlike ComparedLiteral
 
 clause "3.5.1e2" "9c20030c7f39"
@@ -93,11 +93,11 @@ clause "3.5.1e5" "fc7354a55e6d"
 | "其余任意非 `void` 语言值" : principle "A2.3" "every value has a text (06 §6.4.2)"
 | "运行期格式串与实参" : principle "A7.1" "the text that was asked for cannot be given, so none is" unlike FormatShort FormatLong FormatKind
 
-clause "3.5.1e6" "528a52ad710a"
+clause "3.5.1e6" "13ce7b5ef228"
 | "**一侧写出 `None` 的比较**" : principle "A2.4" "what is written stands in the place itself, and the other side says how many layers that has (§3.2.1)"
 | "写出的 `None` 因此" : principle "A3.6" "as in a variable of that type, and as `None` alone"
 | "补齐的只是层数。" : principle "A4.1" "a number is not rounded for its neighbour, as without a condition"
-| "各臂都是容器字面量" : principle "A2.4" "the other side says what is written here, as without a condition" unlike ComparedLiteral
+| "这一侧是新写的" : names
 | "大小比较、逐项比较（" : principle "A3.6" "each of them asks the same of its two sides"
 | "w == t" : principle "A2.3" "`w` has a type and a value before it is compared"
 | "([1] if c else None) == v" : follows equal_by_form from "A3.6" "A4.1"
