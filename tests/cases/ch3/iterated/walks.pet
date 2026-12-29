@@ -1,0 +1,40 @@
+class_name Walks
+# Goes from 1 to 2, and so do the classes in it. Which of them another file may go over is the question.
+
+pub func _iter_init(state: Array) -> bool:
+	state[0] = 1
+	return true
+
+pub func _iter_next(state: Array) -> bool:
+	state[0] = (state[0] as int).unwrap() + 1
+	return (state[0] as int).unwrap() <= 2
+
+pub func _iter_get(state: Variant) -> int:
+	return (state as int).unwrap()
+
+
+pub class Quiet:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= 2
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+
+pub class Half extends Quiet:
+	pub func _iter_init(state: Array) -> bool:
+		return super._iter_init(state)
+
+	pub func _iter_next(state: Array) -> bool:
+		return super._iter_next(state)
+
+
+#> 3.7.3.1 2.4.1a: in the file of the class every method can be used, also without `pub`
+func here(q: Quiet, h: Half) -> void:
+	for x in q: print(x + 1)
+	for x in h: print(x + 1)

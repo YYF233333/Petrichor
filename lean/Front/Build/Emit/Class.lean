@@ -508,7 +508,11 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   let properties := (← c.serves.mapM (serving c)).flatten
   let whenReady ← if hasReady c then pure [← fields c true, ← readied c] else pure []
   let objects ← if c.isAbstract then pure [] else pure [← attach c, ← new c]
-  let functionsOfHost ← (cs.hostsOf c).mapM fun (asked, runs, adapt) => hostedFunction c.decl asked runs adapt
+  let known := (← read).externals
+  -- An item can be of a type that the host has no form for (§2.6.3 point 2). Then only code here goes over the object.
+  let hosted := (cs.hostsOf c).filter fun (asked, _, _) =>
+    asked.name != "_iter_get" || crosses known (asked.hostResult.elim asked.gives (·.gives))
+  let functionsOfHost ← hosted.mapM fun (asked, runs, adapt) => hostedFunction c.decl asked runs adapt
   let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
   return functions.flatten ++ methods.flatten.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters.flatten ++ properties ++ objects ++ functionsOfHost ++ members.flatten
 

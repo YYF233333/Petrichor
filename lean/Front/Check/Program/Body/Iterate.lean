@@ -116,10 +116,44 @@ def cursor (c : At) (n : UInt32) (e : Expr) (t : Ty) (plan : IterSource) : Makin
     let ⟨_, parts⟩ ← expr c e
     let some (.array ps) := parts.on (.array e.id ss) | lost c n
     literal p t (← inputs c n t bs ps)
-  | .custom => noCode "a user-defined iterator" p
+  | .custom .. => lost c n
+
+def makeBox : Form [.variant] (.builtin .bareArray) :=
+  Builtin.newBareArray [.arg 0 (by simp)]
+
+def readBox : Form [.builtin .bareArray] .variant :=
+  let arr := of1 Builtin.asArray (.arg 0)
+  Builtin.Container.require (of2 (core .eqInt) (of1 (Library.array_size .variant) arr) (.int 1)) "BoxChanged"
+    (of2 (Library.array_at .variant) arr (.int 0))
+
+def custom (c : At) (n : UInt32) (x : LocalId) (e : Expr) (plan : Iteration)
+    (init next : IterCall (.builtin .bareArray)) (get : IterCall .variant) (body : List Stm) : Making Stm := do
+  let p := c.at_ n
+  let source ← taken c e.id (← expr c e)
+  let owner ← fresh source.type
+  let state ← fresh .variant
+  let started ← fresh (.builtin .bool)
+  let more ← fresh (.builtin .bool)
+  let box ← fresh (.builtin .bareArray)
+  let call {wants : Ty} (m : IterCall wants) (arg : Exp) : Exp :=
+    .call p (.dispatch (.on (.var owner source.type)) m.owner m.fn) [if m.param == wants then arg else op p m.pass [arg]]
+  let boxed := Exp.var box (.builtin .bareArray)
+  let item ← applyStep c n plan.type.ty plan.step (call get (.var state .variant))
+  if item.type != plan.type.ty then lost c n
+  let step : Stm := .scope [(box, op p makeBox [.var state .variant])] [
+    .if_ (.var started (.builtin .bool)) none
+      [.set more (call next boxed)]
+      [.set started (bool true), .set more (call init boxed)],
+    .set state (op p readBox [boxed])
+  ]
+  let round : List Stm := [.bind more (bool false), step, .if_ (.var more (.builtin .bool)) none [] [.break_], .bind x item] ++ body
+  return .scope [(owner, source), (state, op p (Builtin.null (Γ := [])) []), (started, bool false)]
+    [.while_ (bool true) (some true) round]
 
 def loop (c : At) (n : UInt32) (x : LocalId) (e : Expr) (body : List Stm) : Making Stm := do
   let plan ← look (.iteration n)
+  if let .custom init next get := plan.source then
+    return ← custom c n x e plan init next get body
   let first ← known n
   let q ← cursor c n e plan.type.ty plan.source
   if first == some false then return .block (q.setup.map fun (x, e) => .bind x e)

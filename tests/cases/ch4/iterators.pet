@@ -1,0 +1,772 @@
+#> each case is a program
+
+
+#> 4.5.2e: every call gets a new box with the state alone, and what becomes of an old one or of the variable is nothing to the loop
+#> call f()
+#>   [<null>] false
+#>   11
+#>   [1] false
+#>   12
+#>   [2] false
+#>   [[100, 5], [100, 5], [3]]
+class Keeps:
+	var boxes: Array[Array] = []
+
+	func _iter_init(state: Array) -> bool:
+		print(state, " ", state.is_typed())
+		boxes.append(state)
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		print(state, " ", state.is_typed())
+		boxes.append(state)
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= 2
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+@reflect func f() -> void:
+	var k := Keeps.new()
+	for x in k:
+		x += 10
+		print(x)
+		var last := k.boxes[-1]
+		last[0] = 100
+		last.append(5)
+	print(k.boxes)
+
+
+#> 4.5.2e: what the box holds at the end of the call counts, not what the parameter holds or the box held in between
+#> call f()
+#>   get <null>
+#>   item <null>
+#>   next [<null>]
+#>   get [1, 2]
+#>   item [1, 2]
+#>   next [[1, 2]]
+class Moves:
+	func _iter_init(state: Array) -> bool:
+		state = [7, 8]
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		print("next ", state)
+		var first := state[0] is not Array
+		state.clear()
+		state.append([1, 2])
+		return first
+
+	func _iter_get(state: Variant) -> Variant:
+		print("get ", state)
+		return state
+
+@reflect func f() -> void:
+	for x in Moves.new():
+		print("item ", x)
+
+
+#> 4.5.2e 4.1.3.1b 4.3.1.1d: a box without one state is an error after the call, and until then the loop has the state before
+#> call f("init")
+#>   ! BoxChanged at `for x in Boxes.new("source", how):`
+#>   drop source
+#>   drop own
+#> call f("empty")
+#>   body 1
+#>   next
+#>   ! BoxChanged at `for x in Boxes.new("source", how):`
+#>   drop s1
+#>   drop source
+#>   drop own
+#> call f("more")
+#>   body 1
+#>   next
+#>   ! BoxChanged at `for x in Boxes.new("source", how):`
+#>   drop s1
+#>   drop source
+#>   drop own
+class Boxes extends Item:
+	var how: String
+
+	func _init(n: String, h: String) -> void:
+		super(n)
+		how = h
+
+	func _iter_init(state: Array) -> bool:
+		if how == "init":
+			state.clear()
+		else:
+			state[0] = Item.new("s1")
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		if how == "empty":
+			state.clear()
+		else:
+			state.append(1)
+		print("next")
+		return how == "empty"
+
+	func _iter_get(state: Variant) -> int:
+		return 1
+
+@reflect func f(how: String) -> void:
+	var own := Item.new("own")
+	for x in Boxes.new("source", how):
+		print("body ", x)
+	print("not reached")
+
+
+#> 4.5.2e 4.3.1.1d 4.3.1.2c 4.3.1.2d: a state goes when the next one takes its place, and on every way out between the item and the source
+#> call f("end")
+#>   body x1
+#>   drop b
+#>   drop x1
+#>   next
+#>   drop s1
+#>   body x2
+#>   drop b
+#>   drop x2
+#>   next
+#>   drop s2
+#>   drop s3
+#>   drop source
+#>   Some(0)
+#> call f("continue")
+#>   drop b
+#>   drop x1
+#>   next
+#>   drop s1
+#>   drop b
+#>   drop x2
+#>   next
+#>   drop s2
+#>   drop s3
+#>   drop source
+#>   Some(0)
+#> call f("break")
+#>   drop b
+#>   drop x1
+#>   drop s1
+#>   drop source
+#>   Some(0)
+#> call f("return")
+#>   drop b
+#>   drop x1
+#>   drop s1
+#>   drop source
+#>   Some(1)
+#> call f("none")
+#>   drop b
+#>   drop x1
+#>   drop s1
+#>   drop source
+#>   None
+#> call f("error")
+#>   ! IntDivByZero at `1 / zero`
+#>   drop b
+#>   drop x1
+#>   drop s1
+#>   drop source
+class Linked extends Item:
+	var at := 1
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = Item.new("s1")
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		at += 1
+		state[0] = Item.new("s" + str(at))
+		print("next")
+		return at <= 2
+
+	func _iter_get(state: Variant) -> Item:
+		return Item.new("x" + str(at))
+
+static func divide(zero: int) -> int:
+	return 1 / zero
+
+func go_on(how: String) -> int?:
+	if how == "error":
+		return divide(0)
+	return None if how == "none" else 1
+
+@reflect func f(how: String) -> void:
+	print(loops(how))
+
+func loops(how: String) -> int?:
+	for x in Linked.new("source"):
+		var b := Item.new("b")
+		if how == "return": return 1
+		if how == "break": break
+		if how == "continue": continue
+		go_on(how)?
+		print("body ", x.name)
+	return 0
+
+
+#> 4.5.2e 4.3.1.1d: a source with nothing may still leave a state, which goes before it
+#> call f()
+#>   drop s1
+#>   drop source
+#>   end
+class Nothing extends Item:
+	func _iter_init(state: Array) -> bool:
+		state[0] = Item.new("s1")
+		return false
+
+	func _iter_next(state: Array) -> bool:
+		print("not reached")
+		return false
+
+	func _iter_get(state: Variant) -> int:
+		print("not reached")
+		return 0
+
+@reflect func f() -> void:
+	for x in Nothing.new("source"):
+		print("not reached")
+	print("end")
+
+
+#> 4.1.3.1d 4.3.1.1c 4.3.1.1d: an error in one of the methods ends the loop, with what it has at that time
+#> call f("nowhere")
+#>   body x3
+#>   drop x3
+#>   next
+#>   drop s1
+#>   drop s2
+#>   drop source
+#>   end
+#> call f("init")
+#>   ! IntDivByZero at `1 / at("init")`
+#>   drop s1
+#>   drop source
+#> call f("get")
+#>   ! IntDivByZero at `3 / at("get")`
+#>   drop s1
+#>   drop source
+#> call f("next")
+#>   body x3
+#>   drop x3
+#>   next
+#>   ! IntDivByZero at `2 / at("next")`
+#>   drop s2
+#>   drop s1
+#>   drop source
+class Fails extends Item:
+	var where: String
+
+	func _init(n: String, w: String) -> void:
+		super(n)
+		where = w
+
+	func at(place: String) -> int:
+		return 0 if place == where else 1
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = Item.new("s1")
+		return 1 / at("init") == 1
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = Item.new("s2")
+		print("next")
+		return 2 / at("next") == 0
+
+	func _iter_get(state: Variant) -> Item:
+		return Item.new("x" + str(3 / at("get")))
+
+@reflect func f(where: String) -> void:
+	for x in Fails.new("source", where):
+		print("body ", x.name)
+	print("end")
+
+
+#> 4.5.2 4.3.1.1c: the source is worked out once, and what that took is gone before the first call
+#> call f()
+#>   made
+#>   drop t
+#>   init
+#>   body
+#>   next
+#>   drop source
+#>   end
+class Source extends Item:
+	func _iter_init(state: Array) -> bool:
+		print("init")
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		print("next")
+		return false
+
+	func _iter_get(state: Variant) -> int:
+		return 0
+
+func made(t: Item, n: String) -> Source:
+	print("made")
+	return Source.new(n)
+
+@reflect func f() -> void:
+	for x in made(Item.new("t"), "source"):
+		print("body")
+	print("end")
+
+
+#> 4.3.1.1d 4.5.2: the loop itself holds its source, another object in the variable changes nothing
+#> call taken_away()
+#>   body 1
+#>   body 2
+#>   drop a
+#>   end
+#> call replaced()
+#>   body 1
+#>   body 2
+#>   drop a
+#>   end
+#>   drop b
+class Source extends Item:
+	var last := 2
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return last >= 1
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= last
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+var held: Source? = None
+
+@reflect func taken_away() -> void:
+	held = Source.new("a")
+	for x in held.unwrap():
+		held = None
+		print("body ", x)
+	print("end")
+
+@reflect func replaced() -> void:
+	var s := Source.new("a")
+	for x in s:
+		print("body ", x)
+		if x == 1:
+			s = Source.new("b")
+	print("end")
+
+
+#> 4.2.2.1 4.2.2.2b: a node that is freed is an error at the next call, and none if there is no other
+#> call freed()
+#>   1
+#>   ! BindingTerminated at `for x in row:`
+#> call freed_and_left()
+#>   1
+#>   end
+#> call freed_before()
+#>   ! BindingTerminated at `for x in gone:`
+class Row extends Node:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		return true
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+@reflect func freed() -> void:
+	var row := Row.new()
+	for x in row:
+		print(x)
+		row.free()
+	print("not reached")
+
+@reflect func freed_and_left() -> void:
+	var other := Row.new()
+	for x in other:
+		print(x)
+		other.free()
+		break
+	print("end")
+
+@reflect func freed_before() -> void:
+	var gone := Row.new()
+	gone.free()
+	for x in gone:
+		print("not reached")
+
+
+#> 4.3.1.2c 4.3.1.2d 3.7.3.3a: of two loops the inner one goes first, `break` and `continue` leave the outer one alone
+#> call f("end")
+#>   a1 b1
+#>   drop b1
+#>   a1 b2
+#>   drop b2
+#>   drop b
+#>   between
+#>   drop a1
+#>   a2 b1
+#>   drop b1
+#>   a2 b2
+#>   drop b2
+#>   drop b
+#>   between
+#>   drop a2
+#>   drop a
+#>   2
+#> call f("continue")
+#>   drop b1
+#>   drop b2
+#>   drop b
+#>   between
+#>   drop a1
+#>   drop b1
+#>   drop b2
+#>   drop b
+#>   between
+#>   drop a2
+#>   drop a
+#>   2
+#> call f("break")
+#>   drop b1
+#>   drop b
+#>   between
+#>   drop a1
+#>   drop b1
+#>   drop b
+#>   between
+#>   drop a2
+#>   drop a
+#>   2
+#> call f("return")
+#>   drop b1
+#>   drop b
+#>   drop a1
+#>   drop a
+#>   1
+class Source extends Item:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= 2
+
+	func _iter_get(state: Variant) -> Item:
+		return Item.new(name + str(state))
+
+@reflect func f(how: String) -> void:
+	print(nested(how))
+
+func nested(how: String) -> int:
+	for x in Source.new("a"):
+		for y in Source.new("b"):
+			if how == "return": return 1
+			if how == "break": break
+			if how == "continue": continue
+			print(x.name, " ", y.name)
+		print("between")
+	return 2
+
+
+#> 4.3.1.2b 4.3.1.2c 3.3.5b: each round has a variable of its own, a new value for it goes with the round and a lambda keeps the first
+#> call f()
+#>   drop z
+#>   drop z
+#>   drop source
+#>   x1 x2
+#>   drop x2
+#>   drop x1
+class Source extends Item:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= 2
+
+	func _iter_get(state: Variant) -> Item:
+		return Item.new("x" + str(state))
+
+@reflect func f() -> void:
+	var first := func(): return "none"
+	var second := first
+	for x in Source.new("source"):
+		first = second
+		second = func(): return x.name
+		x = Item.new("z")
+	print(first.call(), " ", second.call())
+
+
+#> 4.3.1.2d: an item that is given back or put elsewhere outlives the loop
+#> call given_back()
+#>   drop s1
+#>   drop source
+#>   got x1
+#>   drop x1
+#> call put_elsewhere()
+#>   drop none
+#>   drop s1
+#>   drop source
+#>   kept x1
+#>   drop x1
+class Linked extends Item:
+	func _iter_init(state: Array) -> bool:
+		state[0] = Item.new("s1")
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		print("not reached")
+		return false
+
+	func _iter_get(state: Variant) -> Item:
+		return Item.new("x1")
+
+func first() -> Item:
+	for x in Linked.new("source"):
+		return x
+	return Item.new("not reached")
+
+@reflect func given_back() -> void:
+	var got := first()
+	print("got ", got.name)
+
+@reflect func put_elsewhere() -> void:
+	var kept := Item.new("none")
+	for x in Linked.new("source"):
+		kept = x
+		break
+	print("kept ", kept.name)
+
+
+#> 4.5.2 3.7.3.2 6.1.2.1a: an item is converted to the type of the variable, one that does not fit ends the loop
+#> call widened()
+#>   1.0
+#>   2.0
+#>   drop source
+#> call floats()
+#>   1.0
+#>   ! CastFailed at `for x: float in Pick[Variant].new("source", [1, "a", 3]):`
+#>   drop source
+#> call ints()
+#>   1
+#>   ! CastFailed at `for x: int in Pick[int?].new("source", [1, None, 3]):`
+#>   drop source
+#> call shown()
+#>   x1!
+#>   drop x1
+#>   ! CastFailed at `for x: Shown in Makes.new("source"):`
+#>   drop x2
+#>   drop source
+class Pick[T] extends Item:
+	var items: Array[T]
+
+	func _init(n: String, xs: Array[T]) -> void:
+		super(n)
+		items = xs
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 0
+		return not items.is_empty()
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() < len(items)
+
+	func _iter_get(state: Variant) -> T:
+		return items[(state as int).unwrap()]
+
+class Shown extends Item:
+	func loud() -> String:
+		return name + "!"
+
+class Makes extends Item:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = 2
+		return true
+
+	func _iter_get(state: Variant) -> Item:
+		if state == 1:
+			return Shown.new("x1")
+		return Item.new("x2")
+
+@reflect func widened() -> void:
+	for x: float in Pick[int].new("source", [1, 2]):
+		print(x)
+
+@reflect func floats() -> void:
+	for x: float in Pick[Variant].new("source", [1, "a", 3]):
+		print(x)
+
+@reflect func ints() -> void:
+	for x: int in Pick[int?].new("source", [1, None, 3]):
+		print(x)
+
+@reflect func shown() -> void:
+	for x: Shown in Makes.new("source"):
+		print(x.loud())
+
+
+#> 4.1.3.2a 4.1.3.2b1: the three calls count as any other, and fail at the loop
+#> call dive(1021)
+#>   3
+#> call dive(1022)
+#>   ! CallDepth at `for x in source:`
+#> call dive(1021)
+#>   3
+class Count:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= 2
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+@reflect func dive(n: int) -> void:
+	print(down(n, Count.new()))
+
+func down(n: int, source: Count) -> int:
+	if n > 0:
+		return down(n - 1, source)
+	var sum := 0
+	for x in source:
+		sum += x
+	return sum
+
+
+#> 4.1.3.2 4.5.2e: a call that has ended counts no more, however many rounds there are
+#> call f()
+#>   2250000
+class Count:
+	var last: int
+
+	func _init(n: int) -> void:
+		last = n
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return last >= 1
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= last
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+@reflect func f() -> void:
+	var sum := 0
+	for x in Count.new(3000):
+		if x % 2 == 0:
+			continue
+		sum += x
+	print(sum)
+
+
+#> 4.5.2e: an object can go over another by handing its box on
+#> call f()
+#>   2
+#>   4
+#>   6
+class Count:
+	var last: int
+
+	func _init(n: int) -> void:
+		last = n
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return last >= 1
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= last
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+class Evens:
+	var inner: Count
+
+	func _init(c: Count) -> void:
+		inner = c
+
+	func _iter_init(state: Array) -> bool:
+		return inner._iter_init(state) and seek(state)
+
+	func _iter_next(state: Array) -> bool:
+		return inner._iter_next(state) and seek(state)
+
+	func _iter_get(state: Variant) -> int:
+		return inner._iter_get(state)
+
+	func seek(state: Array) -> bool:
+		while inner._iter_get(state[0]) % 2 != 0:
+			if not inner._iter_next(state):
+				return false
+		return true
+
+@reflect func f() -> void:
+	for x in Evens.new(Count.new(7)):
+		print(x)
+
+
+#> 4.5.2e 3.7.3.1: an object can go over itself, and a loop can stand in an accessor, a static method and a lambda
+#> call f()
+#>   6
+#>   drop own
+#>   123
+#>   drop other
+#>   20
+#>   drop third
+class Own extends Item:
+	var last := 3
+
+	var total: int:
+		get:
+			var sum := 0
+			for x in self:
+				sum += x
+			return sum
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return last >= 1
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= last
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+	static func joined(o: Own) -> String:
+		var all := ""
+		for x in o:
+			all += str(x)
+		return all
+
+@reflect func f() -> void:
+	print(Own.new("own").total)
+	print(Own.joined(Own.new("other")))
+	var tenfold := func(o: Own) -> int:
+		for x in o:
+			if x == 2:
+				return x * 10
+		return 0
+	print(tenfold.call(Own.new("third")))

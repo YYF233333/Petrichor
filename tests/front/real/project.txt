@@ -107,9 +107,6 @@ language/inherit_child.pet:43: override at `deep_count`: "deep_count" overrides 
 language/inherit_child.pet:45: override at `counted`: "counted" overrides a function that takes "int?", so "value" cannot ask for "int??". It has to fit this (res://language/inherit_base.pet:76:6).
 language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" overrides a function that returns "InheritBase.LayerHit??", so it cannot return "InheritBase.LayerHit?". It has to fit this (res://language/inherit_base.pet:78:6).
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" overrides a function that returns "(func() -> int)??", so it cannot return "(func() -> int)?". It has to fit this (res://language/inherit_base.pet:80:6).
-language/iteration_check.pet:38: internal: [unsupported] The compiler does not support this yet (a user-defined iterator).
-language/iteration_check.pet:48: internal: [unsupported] The compiler does not support this yet (a user-defined iterator).
-language/iteration_check.pet:58: internal: [unsupported] The compiler does not support this yet (a user-defined iterator).
 language/lambda_check.pet:137: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/lambda_check.pet:229: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/lambda_check.pet:268: mismatch at `func() -> int?: return None`: Expected "func() -> int??", found "func() -> int?".

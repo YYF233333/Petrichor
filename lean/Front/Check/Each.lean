@@ -24,26 +24,43 @@ namespace Each
 
 def intTy : View := .builtin .int
 
+private def admits (Δ : Env) (wants t : Ty) : Judge St Bool :=
+  .rests (Front.orderReads Δ wants t) (fun v => Types.enters v.hier Δ wants t)
+
 /-- An iterable object needs all three methods. `_iter_get` supplies the item type. -/
-def own (c : Cx) (e : UInt32) (t : View) : Judge St View := do
-  let init ← method "_iter_init" (some .bareArray)
-  let next ← method "_iter_next" (some .bareArray)
-  let get ← method "_iter_get"
-  if init.result.ty ≠ .builtin .bool || next.result.ty ≠ .builtin .bool || get.result.ty = .void then none_ .loop
-  return get.result
+def own (c : Cx) (e : UInt32) (t : View) : Judge St Iteration := do
+  let (init, initRet) ← method "_iter_init" (.builtin .bareArray)
+  let (next, nextRet) ← method "_iter_next" (.builtin .bareArray)
+  let (get, getRet) ← method "_iter_get" .variant
+  if initRet.ty ≠ .builtin .bool || nextRet.ty ≠ .builtin .bool || getRet.ty = .void then none_ .loop
+  return { type := getRet, source := .custom init next get }
 where
   none_ {α : Type} (why : Out.NoItems) : Judge St α := .refuse (.notIterable t.ty why) (c.at_ e)
-  /-- The method takes an array, or without `array` a `Variant`. -/
-  method (name : String) (array : Option Builtin := none) : Judge St Callee := do
-    let found ← membersOf (← .fact (.name name)) t
+  method (name : String) (wants : Ty) : Judge St (IterCall wants × View) := do
+    let n ← .fact (.name name)
+    let found := (← membersOf n t).filter (· matches .script ..)
     -- One of the engine is no method that a class has written: only a script or another language has them.
-    let some (.script d x args) := (← Member.forAll c.site.decl found) <|> found.head? | none_ (.lacks name)
-    if x.kind != .func || x.async || x.static then none_ .loop
+    let picked : Member ← match t with
+      | .param _ =>
+        if found.isEmpty then none_ (.lacks name)
+        else match ← Member.forAll c.site.decl found with
+        | some m => pure m
+        | none =>
+          let there : List Stand := found.filterMap fun | .script d .. => some (.code ⟨.decl d, .name 0⟩) | .host .. => none
+          .refuse (.ambiguousMember n) (c.at_ e) there
+      | _ =>
+        let some m := (← Member.forAll c.site.decl found) <|> found.head? | none_ (.lacks name)
+        pure m
+    let .script d x args := picked | none_ (.lacks name)
+    if x.kind != .func || x.async || x.static || !x.typeParams.isEmpty then none_ .loop
     if !(← mayUse c.site d) then none_ .loop
     let k ← Call.ofFunction c e d x args false
-    let wants : Ty := match array with | some b => .builtin b | none => .variant
-    if k.least > 1 || (k.param 0).map TyN.ty != some wants then none_ .loop
-    return k
+    let .method owner fn := k.target | none_ .loop
+    if k.least > 1 then none_ .loop
+    let some p := k.param 0 | none_ .loop
+    if !(← admits c.Δ wants p.ty) then none_ .loop
+    let some how ← convert { at_ := c.at_ e, Δ := c.Δ, is := wants, wants := p.ty } wants p.ty | none_ .loop
+    return ({ owner, fn, param := p.ty, pass := how.unary }, k.result)
 
 /-- Each index refers to the current array, including items appended by the body. -/
 def array (t : Ty) : IterSource :=
@@ -69,8 +86,11 @@ def item (c : Cx) (e : UInt32) (t : View) : Judge St Iteration := do
   | .builtin b => if let some a := b.elem? then
       let size : Form [.builtin b] Builtin.int := Builtin.of1 (Library.packed_size (.builtin b)) (.arg 0)
       return { type := .builtin a, source := .indexed size (Builtin.readPacked b a) }
-  | .param _ => Check.unwritten "flow" (c.at_ e)
-  | .cls .. | .iface .. => return { type := ← own c e t, source := .custom }
+  | .param x =>
+    let some b := (← .item (.params x.owner)).says[x.idx]? | .refuse (.notIterable t.ty) (c.at_ e)
+    if b.uppers.isEmpty then .refuse (.notIterable t.ty) (c.at_ e)
+    return ← own c e t
+  | .cls .. | .iface .. => return ← own c e t
   | _ => pure ()
   .refuse (.notIterable t.ty) (c.at_ e)
 

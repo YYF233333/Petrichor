@@ -385,6 +385,12 @@ inductive IterItems : List Shape → Type where
   | cons {s : Shape} {t : Ty} {ss : List Shape} (take : Build s t) (step : ItemStep) (rest : IterItems ss) :
       IterItems (s :: ss)
 
+structure IterCall (wants : Ty) where
+  owner : DeclId
+  fn    : Front.FuncUse
+  param : Ty
+  pass  : Form [wants] param
+
 /-- How a `for` loop obtains its items. The checker chooses the two operations
 of an indexed source together, and keeps the conversions of a literal. -/
 inductive IterSource where
@@ -393,7 +399,7 @@ inductive IterSource where
   | indexed {box elem : Ty} (size : Form [box] (.builtin .int)) (read : Form [box, .builtin .int] elem)
   | keys {box k : Ty} (snapshot : Form [box] (.array k))
   | literal {ss : List Shape} (items : IterItems ss)
-  | custom
+  | custom (init next : IterCall (.builtin .bareArray)) (get : IterCall .variant)
 
 structure Iteration where
   source : IterSource

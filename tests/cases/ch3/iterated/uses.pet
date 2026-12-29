@@ -1,0 +1,32 @@
+# Goes over the classes of another file.
+
+#> 3.7.3.1 2.4.1c: a loop in another file needs all three methods to be `pub`
+func others(w: Walks, q: Walks.Quiet, h: Walks.Half) -> void:
+	for x in w: print(x + 1)
+	for x in q: print(x)  #! not_iterable at `q`
+	for x in h: print(x)  #! not_iterable at `h`
+
+func bounded[T: Walks, Q: Walks.Quiet](w: T, q: Q) -> void:
+	for x in w: print(x + 1)
+	for x in q: print(x)  #! not_iterable at `q`
+
+
+#> 3.7.3.1 2.4.1a: a class that is derived from it can go over it, the class around that one cannot
+class Own extends Walks.Quiet:
+	func total(q: Walks.Quiet) -> int:
+		var sum := 0
+		for x in self: sum += x
+		for x in q: sum += x
+		return sum
+
+func own(o: Own) -> void:
+	for x in o: print(x)  #! not_iterable at `o`
+
+
+#> 3.7.3.1 2.4.4: an override can open them
+class Loud extends Walks.Half:
+	pub func _iter_get(state: Variant) -> int:
+		return super._iter_get(state) * 10
+
+func opened(l: Loud) -> void:
+	for x in l: print(x + 1)

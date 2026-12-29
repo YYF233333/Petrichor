@@ -1,0 +1,674 @@
+#> each case is a program
+
+
+#> 3.7.3.1 2.6.3.1c: `_iter_init` may take more than the box
+#> call f()
+#>   1
+#>   2
+class UpTo:
+	var last: int
+
+	func _init(n: int) -> void:
+		last = n
+
+	func _iter_init(state: Variant) -> bool:
+		var box := (state as Array).unwrap()
+		box[0] = 1
+		return last >= 1
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= last
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+@reflect func f() -> void:
+	for x in UpTo.new(2):
+		print(x)
+
+
+#> 3.7.3.1 2.7.3.1b: what a type parameter is bound to says how to go over it
+#> call f()
+#>   2
+#>   3
+class UpTo:
+	var last: int
+
+	func _init(n: int) -> void:
+		last = n
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return last >= 1
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= last
+
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+@reflect func f() -> void:
+	each(UpTo.new(2))
+
+func each[T: UpTo](source: T) -> void:
+	for x in source:
+		print(x + 1)
+
+
+#> 3.7.3.1 2.6.3.2a: the methods can come from several classes above, and the object's own class says which one runs
+#> call f()
+#>   11
+#>   21
+#>   10
+#>   20
+#>   21
+@abstract class Walk:
+	var last := 2
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return last >= 1
+
+	@abstract func _iter_next(state: Array) -> bool
+	@abstract func _iter_get(state: Variant) -> int
+
+@abstract class Steady extends Walk:
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= last
+
+class Tens extends Steady:
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap() * 10
+
+class Late extends Tens:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 2
+		return last >= 2
+
+	func _iter_get(state: Variant) -> int:
+		return super._iter_get(state) + 1
+
+@reflect func f() -> void:
+	for x in Tens.new():
+		print(x + 1)
+	over(Tens.new())
+	over(Late.new())
+
+func over(source: Walk) -> void:
+	for x in source:
+		print(x)
+
+
+#> 3.7.3.1 2.6.3.2d: the type of the source says what an item is, and an `int` from below comes as the `Variant` it says
+#> call f()
+#>   11
+#>   21
+#>   true 10
+#>   true 20
+#>   false item 1
+#>   false item 2
+class Loose:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= 2
+
+	func _iter_get(state: Variant) -> Variant:
+		return "item " + str(state)
+
+class Strict extends Loose:
+	func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap() * 10
+
+@reflect func f() -> void:
+	for x in Strict.new():
+		print(x + 1)
+	over(Strict.new())
+	over(Loose.new())
+
+func over(source: Loose) -> void:
+	for x in source:
+		print(x is int, " ", x)
+
+
+#> 3.7.3.1 2.1.3.3 2.7.3.3a: an interface is a source, for each class in its way, and its type argument is the item
+#> call f()
+#>   6
+#>   cba
+#>   X
+#>   Y
+interface Walk[T]:
+	func _iter_init(state: Array) -> bool
+	func _iter_next(state: Array) -> bool
+	func _iter_get(state: Variant) -> T
+
+class Count implements Walk[int]:
+	var last: int
+
+	func _init(n: int) -> void:
+		last = n
+
+	pub func _iter_init(state: Variant, first: int = 1) -> bool:
+		var box := (state as Array).unwrap()
+		box[0] = first
+		return last >= first
+
+	pub func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= last
+
+	pub func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+class Letters implements Walk[String]:
+	var text: String
+
+	func _init(t: String) -> void:
+		text = t
+
+	pub func _iter_init(state: Array) -> bool:
+		state[0] = text
+		return text != ""
+
+	pub func _iter_next(state: Array) -> bool:
+		var rest := str(state[0]).substr(1)
+		state[0] = rest
+		return rest != ""
+
+	pub func _iter_get(state: Variant) -> String:
+		return str(state)[0]
+
+@reflect func f() -> void:
+	print(sum(Count.new(3)))
+	print(backwards(Letters.new("abc")))
+	for c in Letters.new("xy"):
+		print(c.to_upper())
+
+func sum(source: Walk[int]) -> int:
+	var total := 0
+	for x in source:
+		total += x
+	return total
+
+func backwards(source: Walk[String]) -> String:
+	var all := ""
+	for c in source:
+		all = c + all
+	return all
+
+
+#> 3.3.1a 3.7.3.1 2.6.3.1b: the methods may take any number of arguments, and the box or the state is the first
+#> call f()
+#>   init 1
+#>   1
+#>   next 1 0
+#>   2
+#>   next 1 0
+#>   init 1
+#>   1
+#>   next 1 0
+#>   2
+#>   next 1 0
+class Any:
+	func _iter_init(...args: Array) -> bool:
+		print("init ", args.size())
+		var box := (args[0] as Array).unwrap()
+		box[0] = 1
+		return true
+
+	func _iter_next(state: Array, ...more: Array[int]) -> bool:
+		print("next ", state.size(), " ", more.size())
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= 2
+
+	func _iter_get(...args: Array) -> int:
+		return (args[0] as int).unwrap()
+
+@reflect func f() -> void:
+	for x in Any.new():
+		print(x)
+	each(Any.new())
+
+func each[T: Any](t: T) -> void:
+	for x in t:
+		print(x)
+
+
+#> 3.7.3.1 2.6.3.1b 4.1.1.1b1: so may a method behind an interface that asks for one, and a default before the rest is worked out
+#> call f()
+#>   1 0
+#>   7
+interface Walk:
+	func _iter_init(state: Array) -> bool
+	func _iter_next(state: Array) -> bool
+	func _iter_get(state: Variant) -> int
+
+class Any implements Walk:
+	pub func _iter_init(...args: Array) -> bool:
+		(args[0] as Array).unwrap()[0] = 7
+		return true
+
+	pub func _iter_next(state: Array, by: int = 1, ...more: Array[int]) -> bool:
+		print(by, " ", more.size())
+		return false
+
+	pub func _iter_get(state: Variant, ...more: Array) -> int:
+		return (state as int).unwrap()
+
+@reflect func f() -> void:
+	var w: Walk = Any.new()
+	var last := 0
+	for x in w:
+		last = x
+	print(last)
+
+
+#> 4.1.1.1b1 2.6.3.1b: what a method lets the loop leave out is worked out in every call, by the class of the object
+#> call f()
+#>   asked 1
+#>   1
+#>   asked 2
+#>   3
+#>   asked 3
+interface Walk:
+	func _iter_init(state: Array, first: int = ...) -> bool
+	func _iter_next(state: Array, by: int = ...) -> bool
+	func _iter_get(state: Variant) -> int
+
+class Count implements Walk:
+	var asked := 0
+
+	func ask() -> int:
+		asked += 1
+		print("asked ", asked)
+		return asked
+
+	pub func _iter_init(state: Array, first: int = ask()) -> bool:
+		state[0] = first
+		return true
+
+	pub func _iter_next(state: Array, by: int = ask()) -> bool:
+		state[0] = (state[0] as int).unwrap() + by
+		return (state[0] as int).unwrap() < 5
+
+	pub func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+@reflect func f() -> void:
+	over(Count.new())
+
+func over(source: Walk) -> void:
+	for x in source:
+		print(x)
+
+
+#> 3.7.3.1 2.6.3.2c 2.7.3.3a: an item can be of any type that has values, and an empty one does not end the loop
+#> call f()
+#>   4
+#>   5
+#>   None
+#>   Some(5)
+#>   one1
+#>   A
+#>   B
+#>   3
+struct Pair:
+	var a: int
+	var b: String
+
+class Bag[T]:
+	var items: Array[T]
+
+	func _init(xs: Array[T]) -> void:
+		items = xs
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 0
+		return not items.is_empty()
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() < len(items)
+
+	func _iter_get(state: Variant) -> T:
+		return items[(state as int).unwrap()]
+
+class Words extends Bag[String]:
+	pass
+
+@reflect func f() -> void:
+	for x in Bag[int].new([3, 4]):
+		print(x + 1)
+	for x in Bag[int?].new([None, 5]):
+		print(x)
+	for p in Bag[Pair].new([Pair(a = 1, b = "one")]):
+		print(p.b, p.a)
+	for w in Words.new(["a", "b"]):
+		print(w.to_upper())
+	print(count(Bag[String].new(["a", "b", "c"])))
+
+func count[T](bag: Bag[T]) -> int:
+	var n := 0
+	for x in bag:
+		n += 1
+	return n
+
+
+#> 3.7.3.1 2.7.1.2a 2.7.3.1b: the bound can be an interface, one of several, and that of a class
+#> call f()
+#>   [2, 4]
+#>   [1, 2]
+#>   count1
+#>   count2
+interface Walk[T]:
+	func _iter_init(state: Array) -> bool
+	func _iter_next(state: Array) -> bool
+	func _iter_get(state: Variant) -> T
+
+interface Named:
+	@readonly var title: String
+
+class Count implements Walk[int], Named:
+	pub var title: String = "count"
+	var last: int
+
+	func _init(n: int) -> void:
+		last = n
+
+	pub func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return last >= 1
+
+	pub func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= last
+
+	pub func _iter_get(state: Variant) -> int:
+		return (state as int).unwrap()
+
+class Twice[W: Walk[int]]:
+	var source: W
+
+	func _init(s: W) -> void:
+		source = s
+
+	func all() -> Array[int]:
+		var out: Array[int] = []
+		for x in source:
+			out.append(x * 2)
+		return out
+
+func collect[T, W: Walk[T]](source: W) -> Array[T]:
+	var out: Array[T] = []
+	for x in source:
+		out.append(x)
+	return out
+
+func described[S: Named & Walk[int]](source: S) -> void:
+	for x in source:
+		print(source.title, x)
+
+@reflect func f() -> void:
+	print(Twice[Count].new(Count.new(2)).all())
+	print(collect[int, Count](Count.new(2)))
+	described(Count.new(2))
+
+
+#> 2.7.3.1b 2.1.3.2b: of two bounds that have the methods, the one that serves both says what an item is
+#> call f()
+#>   x!
+#>   drop x
+class Shown extends Item:
+	func loud() -> String:
+		return name + "!"
+
+interface Items:
+	func _iter_init(state: Array) -> bool
+	func _iter_next(state: Array) -> bool
+	func _iter_get(state: Variant) -> Item
+
+interface ShownItems:
+	func _iter_init(state: Array) -> bool
+	func _iter_next(state: Array) -> bool
+	func _iter_get(state: Variant) -> Shown
+
+class Both implements Items, ShownItems:
+	pub func _iter_init(state: Array) -> bool:
+		return true
+
+	pub func _iter_next(state: Array) -> bool:
+		return false
+
+	pub func _iter_get(state: Variant) -> Shown:
+		return Shown.new("x")
+
+@reflect func f() -> void:
+	over(Both.new())
+
+func over[T: Items & ShownItems](source: T) -> void:
+	for x in source:
+		print(x.loud())
+
+
+#> 3.7.3.1 2.7.3.1d 2.7.3.2a: a type parameter without a bound that has the methods is no source, whatever is put in
+class Count:
+	func _iter_init(state: Array) -> bool: return true
+	func _iter_next(state: Array) -> bool: return false
+	func _iter_get(state: Variant) -> int: return 1
+
+class Half:
+	func _iter_init(state: Array) -> bool: return true
+	func _iter_get(state: Variant) -> int: return 1
+
+func unbound[T](source: T) -> void:
+	for x in source: print(x)  #! not_iterable at `source`
+
+func able[T: Default](source: T) -> void:
+	for x in source: print(x)  #! not_iterable at `source`
+
+func object[T: Object](source: T) -> void:
+	for x in source: print(x)  #! not_iterable at `source`
+
+func half[T: Half](source: T) -> void:
+	for x in source: print(x)  #! not_iterable at `source`
+
+func maybe[T: Count](source: T?) -> void:
+	for x in source: print(x)  #! not_iterable at `source`
+	if source != None:
+		for x in source: print(x + 1)
+
+func calls() -> void:
+	unbound(Count.new())
+	maybe(Count.new())
+
+
+#> 3.7.3.1 2.6.3.1a 2.6.3.1b 2.6.3.1c: each method has to be there, take what a loop gives, and answer at once what it asks
+interface Init:
+	func _iter_init(state: Array) -> bool
+
+interface Next:
+	func _iter_next(state: Array) -> bool
+
+interface Get:
+	func _iter_get(state: Variant) -> int
+
+interface All extends Init, Next, Get:
+	pass
+
+interface NoInit extends Next, Get:
+	pass
+
+interface NoNext extends Init, Get:
+	pass
+
+interface NoGet extends Init, Next:
+	pass
+
+interface TakesNothing extends Next, Get:
+	func _iter_init() -> bool
+
+interface TakesTwo extends Next, Get:
+	func _iter_init(state: Array, first: int) -> bool
+
+interface TakesInts extends Next, Get:
+	func _iter_init(state: Array[int]) -> bool
+
+interface GetsInt extends Init, Next:
+	func _iter_get(state: int) -> int
+
+interface GetsArray extends Init, Next:
+	func _iter_get(state: Array) -> int
+
+interface SaysInt extends Init, Get:
+	func _iter_next(state: Array) -> int
+
+interface SaysMaybe extends Init, Get:
+	func _iter_next(state: Array) -> bool?
+
+interface SaysAny extends Next, Get:
+	func _iter_init(state: Array) -> Variant
+
+interface GivesNothing extends Init, Next:
+	func _iter_get(state: Variant) -> void
+
+interface Waits extends Init, Get:
+	async func _iter_next(state: Array) -> bool
+
+func missing(all: All, no_init: NoInit, no_next: NoNext, no_get: NoGet) -> void:
+	for x in all: print(x + 1)
+	for x in no_init: print(x)  #! not_iterable at `no_init`
+	for x in no_next: print(x)  #! not_iterable at `no_next`
+	for x in no_get: print(x)  #! not_iterable at `no_get`
+
+func takes(nothing: TakesNothing, two: TakesTwo, ints: TakesInts, an_int: GetsInt, an_array: GetsArray) -> void:
+	for x in nothing: print(x)  #! not_iterable at `nothing`
+	for x in two: print(x)  #! not_iterable at `two`
+	for x in ints: print(x)  #! not_iterable at `ints`
+	for x in an_int: print(x)  #! not_iterable at `an_int`
+	for x in an_array: print(x)  #! not_iterable at `an_array`
+
+func says(an_int: SaysInt, maybe: SaysMaybe, any: SaysAny, nothing: GivesNothing, later: Waits) -> void:
+	for x in an_int: print(x)  #! not_iterable at `an_int`
+	for x in maybe: print(x)  #! not_iterable at `maybe`
+	for x in any: print(x)  #! not_iterable at `any`
+	for x in nothing: print(x)  #! not_iterable at `nothing`
+	for x in later: print(x)  #! not_iterable at `later`
+
+
+#> 3.7.3.1 3.1.3: the type at this place counts, so a test has to come before the loop
+class Count:
+	func _iter_init(state: Array) -> bool: return true
+	func _iter_next(state: Array) -> bool: return false
+	func _iter_get(state: Variant) -> int: return 1
+
+func untested(maybe: Count?, any: Variant, o: Object, r: RefCounted, all: Array[Count]) -> void:
+	for x in maybe: print(x)  #! not_iterable at `maybe`
+	for x in any: print(x)  #! not_iterable at `any`
+	for x in o: print(x)  #! not_iterable at `o`
+	for x in r: print(x)  #! not_iterable at `r`
+	for x in all:
+		for y in x: print(y + 1)
+
+func tested(maybe: Count?, any: Variant, o: Object) -> void:
+	if maybe != None:
+		for x in maybe: print(x + 1)
+	if any is Count:
+		for x in any: print(x + 1)
+	if o is not Count:
+		return
+	for x in o: print(x + 1)
+	for x in (any as Count).unwrap(): print(x + 1)
+
+
+#> 3.7.3.1 2.6.1d 2.6.1e: a struct is no object, so the three methods do not make it a source
+struct Span:
+	var last: int
+
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return last >= 1
+
+	func _iter_next(state: Array) -> bool:
+		return false
+
+	func _iter_get(state: Variant) -> int:
+		return 1
+
+func f(span: Span) -> void:
+	for x in span: print(x)  #! not_iterable at `span`
+
+
+#> 3.7.3.1 2.1.3.3: a class does not get the methods from its interface, but can be seen as it
+interface Walk:
+	func _iter_init(state: Array) -> bool
+	func _iter_next(state: Array) -> bool
+	func _iter_get(state: Variant) -> int
+
+@abstract class Open implements Walk:
+	pass
+
+func f(open: Open) -> void:
+	for x in open: print(x)  #! not_iterable at `open`
+	for x in (open as Walk): print(x + 1)
+	var walk: Walk = open
+	for x in walk: print(x + 1)
+
+
+#> 3.7.3.2: a type for the variable can be one that an item converts to or may turn out to be, no other
+class Shown extends Item:
+	func loud() -> String:
+		return name + "!"
+
+interface Walk[T]:
+	func _iter_init(state: Array) -> bool
+	func _iter_next(state: Array) -> bool
+	func _iter_get(state: Variant) -> T
+
+func ints(source: Walk[int]) -> void:
+	for x: float in source: print(x)
+	for x: int? in source: print(x.unwrap() + 1)
+	for x: Variant in source: print(x)
+	for x: String in source: print(x)  #! mismatch at `String`
+	for x: bool in source: print(x)  #! mismatch at `bool`
+
+func options(source: Walk[int?]) -> void:
+	for x in source: print(x.unwrap_or(1) + 1)
+	for x: int in source: print(x + 1)
+	for x: String in source: print(x)  #! mismatch at `String`
+
+func items(source: Walk[Item]) -> void:
+	for x: Shown in source: print(x.loud())
+	for x: Object in source: print(x)
+	for x: Node in source: print(x)  #! mismatch at `Node`
+
+func anything(source: Walk[Variant]) -> void:
+	for x: String in source: print(x.to_upper())
+	for x: Shown in source: print(x.loud())
+
+
+#> 3.7.3.3b 3.7.3.3d: a loop over an object may have no round
+interface Walk:
+	func _iter_init(state: Array) -> bool
+	func _iter_next(state: Array) -> bool
+	func _iter_get(state: Variant) -> Item
+
+func behind(source: Walk) -> String:
+	var last: Item
+	for x in source:
+		last = x
+	return last.name  #! unassigned at `last`
+
+func returned(source: Walk) -> Item:  #! no_return at `returned`
+	for x in source:
+		return x
+
+func returned_too(source: Walk) -> Item:
+	for x in source:
+		return x
+	return Item.new("none")

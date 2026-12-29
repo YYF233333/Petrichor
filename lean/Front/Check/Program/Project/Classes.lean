@@ -292,7 +292,7 @@ def fillOf (v : DeclView) (cs : Classes) (c k : Class) (askedArgs : List Ty) (g 
 /-- Whether an interface of `c` asks for a method that its engine class has and no script. Nothing here can say what is in that
 slot. -/
 def hostServes (v : DeclView) (cs : Classes) (c : Class) : Bool :=
-  !c.isIface && (cs.ifaces c).any fun i => i.funcs.any fun g => (cs.nearest? c g.name).isNone &&
+  !c.isIface && !c.isAbstract && (cs.ifaces c).any fun i => i.funcs.any fun g => (cs.nearest? c g.name).isNone &&
     (v.fact (.hostMember (.cls (.engine (nativeBase v.hier (.script c.decl)))) (v.name g.name))).isSome
 
 def fillsOf (v : DeclView) (cs : Classes) (c : Class) : List Fill × List Reason :=

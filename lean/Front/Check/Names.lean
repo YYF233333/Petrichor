@@ -425,9 +425,7 @@ def ofIface (n : NameId) : Nat → DeclId → List View → J σ (List Member)
         found := found ++ (← ofIface n k j.iface (through ps args j.args))
       return found
 
-/-- What the type `t` has under `n`. Of an interface these are all that it asks for, which one of
-them serves (`Member.forAll`). -/
-def membersOf (n : NameId) (t : View) : J σ (List Member) := do
+private def membersOfDirect (n : NameId) (t : View) : J σ (List Member) := do
   match t with
   | .cls c args =>
     match ← inherited n (← walkBound) c args with
@@ -446,6 +444,17 @@ def membersOf (n : NameId) (t : View) : J σ (List Member) := do
   | .builtin b => return ((← .fact (.hostMember (.builtin b) n)).map fun (_, m) => .host (.engine 0) m).toList
   | _ => return []
 
+/-- What the type `t` has under `n`. Of an interface or a type parameter these are all that it
+asks for, which one of them serves (`Member.forAll`). -/
+def membersOf (n : NameId) (t : View) : J σ (List Member) := do
+  match t with
+  | .param x =>
+    let some b := (← .item (.params x.owner)).says[x.idx]? | return []
+    let mut found := []
+    for u in b.uppers do found := found ++ (← membersOfDirect n (plain u.ty))
+    return found
+  | _ => membersOfDirect n t
+
 /-- `x.n` for a value of type `t`: a member of its class, interface, struct, record,
 upper bounds, or of a type of the engine or the language. -/
 def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
@@ -454,10 +463,8 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     match names.idxOf? n with
     | some i => return .part i (types.getD i .void)
     | none => lacks
-  | .param x =>
-    let some b := (← .item (.params x.owner)).says[x.idx]? | lacks
-    let mut found := []
-    for u in b.uppers do found := found ++ (← membersOf n (plain u.ty))
+  | .param _ =>
+    let found ← membersOf n t
     if found.isEmpty then return ← language
     let some m ← Member.forAll p.decl found | .refuse (.ambiguousMember n) ⟨p.piece, .name at_⟩ (there found)
     sameNames found

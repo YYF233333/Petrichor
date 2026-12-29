@@ -163,6 +163,14 @@ author | ch3/items.pet | 3.2.4h 4.5.1f3: where to begin is counted as in any oth
 author | ch3/items.pet | 3.2.4h: each item of an array that is written there is compared by itself
 author | ch3/items.pet | 3.2.4h: every item is worked out once, also behind the one that is found
 author | ch3/items.pet | 3.5.1e3 3.5.1e1: packed arrays are ordered by the first item that differs, then by their length
+author | ch3/iterators.pet | 3.3.1a 3.7.3.1 2.6.3.1b: the methods may take any number of arguments, and the box or the state is the first
+review | ch3/iterators.pet | 3.7.3.1 2.6.3.1a 2.6.3.1b 2.6.3.1c: each method has to be there, take what a loop gives, and answer at once what it asks
+author | ch3/iterators.pet | 3.7.3.1 2.6.3.1b 4.1.1.1b1: so may a method behind an interface that asks for one, and a default before the rest is worked out
+review | ch3/iterators.pet | 3.7.3.1 2.6.3.1c: `_iter_init` may take more than the box
+review | ch3/iterators.pet | 3.7.3.1 2.7.3.1b: what a type parameter is bound to says how to go over it
+review | ch3/iterators.pet | 3.7.3.1 2.7.3.1d 2.7.3.2a: a type parameter without a bound that has the methods is no source, whatever is put in
+review | ch3/iterators.pet | 3.7.3.1 3.1.3: the type at this place counts, so a test has to come before the loop
+review | ch3/iterators.pet | 3.7.3.2: a type for the variable can be one that an item converts to or may turn out to be, no other
 run | ch3/lambda-defaults.pet | 4.1.1.1b1 4.1.3.1: a default that fails ends the call, before the defaults behind it and the body
 review | ch3/lambda-defaults.pet | 3.2.2c 3.5.4.3: where the place leaves the type open, what is given decides, and then the default
 review | ch3/lambda-defaults.pet | 3.4.4c2 3.7.1.5a 4.3.1.2d: a default that always leaves says nothing of the calls that give the argument
