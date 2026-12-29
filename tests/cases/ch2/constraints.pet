@@ -146,7 +146,6 @@ func left_out() -> void:
 	var g := Tree.Leaf  #! needs_type_args at `Tree.Leaf`
 	var h: Tree[int] = Tree.Leaf
 	print(Stack)
-	print(Stack[int])  #! no_value at `Stack[int]`
 
 
 #> 2.6.2.2d 2.7.1.1c: what is made with two arguments is two types

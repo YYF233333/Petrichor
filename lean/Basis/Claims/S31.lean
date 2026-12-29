@@ -155,13 +155,15 @@ clause "3.1.2f" "84b6dd825c34"
 clause "3.1.2g" "c1e62fbbb9ce"
 | "`T.try_from(v)`" : worded "a `T?`, without the reason" "func f(v: Variant) -> void:\n\tprint(int.try_from(v))"
 
-clause "3.1.3" "32bcb1df9393"
+clause "3.1.3" "301b28568b7f"
 | "视图测试与安全转型" : pending "`func f(v: Variant) -> bool: return v is int?` would be true for `null` and for an int"
 | "或带有类或接口上界" : follows below_derived from "A6.1"
 | "后者按本次代入的类型" : principle "A6.1" "the type put in is known where the call is"
 | "（`is not` 为" : fact IsNot
 | "`is_instance_of(v, T)` 当" : principle "A3.6" "one question, whichever way it is written" unlike InstanceOfName InstanceOfNever
 | "当第二参数为运行期" : fact IsInstanceOf InstanceOfScript unlike InstanceOfScriptFreed
+| "（单写的泛型类名也算" : names
+| "或引擎 `TYPE_*`" : fact IsInstanceOf
 | "其中 `TYPE_*`" : fact KindOfFreed EmptyObjectKind
 | "检测宿主对象当前" : fact KindOfFreed
 | "| 源类型 `S`" : names

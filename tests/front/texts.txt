@@ -999,8 +999,8 @@ Expected "PackedScene[Node2D]", found "PackedScene[Labelled]". Declared here (re
 
 ## no_value
 
-    print(Stack[int])
-               ^^^^^
+    print(Ints)
+          ^^^^
 This gives no value.
 
 ## untyped

@@ -493,11 +493,12 @@ const It = preload("res://lib/item.pet")
 	print(inners.get_typed_script() == Outer.Inner)
 
 
-#> 2.7.2.5 2.3.5a3 2.3.7f1: a generic class alone is one Script resource
+#> 2.7.2.5a 2.7.2.5b 2.3.5a3 2.3.7f1: a generic class alone is one Script resource, and no object has that one
 #> needs Godot
 #> call f()
 #>   true
-#>   true true
+#>   false
+#>   true false
 class Box[T]:
 	var x: T
 
@@ -509,7 +510,8 @@ const B = Box
 @reflect func f() -> void:
 	var s: Script = Box
 	print(s == B)
-	print(Box[int].new(1).get_script() == Box, " ", Box[int].new(1).get_script() == Box[String].new("a").get_script())
+	print(Box[int].new(1).get_script() == Box)
+	print(Box[int].new(1).get_script() == Box[int].new(2).get_script(), " ", Box[int].new(1).get_script() == Box[String].new("a").get_script())
 
 
 #> 4.2.3.3 4.2.3.5: static override identity across long base names and wider parameter lists

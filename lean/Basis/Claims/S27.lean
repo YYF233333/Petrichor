@@ -113,9 +113,21 @@ clause "2.7.2.4b" "162963f2afae"
 | "取得的函数值是代入后" : follows checked_once from "A6.1"
 | "语言没有带类型参数的函数类型" : principle "A2.1" "not added: the scope does not ask for it"
 
-clause "2.7.2.5" "60f00943b7ac"
-| "**值位置**" : names
-| "`Script` 资源不带类型实参" : principle "A2.1" "the host has one script for all of them, and nothing says what `Stack[int]` alone would be"
+clause "2.7.2.5" "5aa2404836a7"
+| "**值位置**" : worded "one `Script` for all of them. The engine compares the script of an object with the one that an array keeps, and has no other sign of the class, so an `Array[Stack[int]]` would take a `Stack[String]`" "func f(s: Stack[int], t: Stack[String]) -> bool:\n\treturn s.get_script() == t.get_script()"
+| "`Stack[int]` 实例的" : principle "A3.6" "the engine asks both for the script of the instance, so they cannot tell two things"
+
+clause "2.7.2.5a" "712b25bf6911"
+| "**写全类型实参**" : principle "A2.3" "each of these classes has one script, so its name as a value means that one, as the name of any other class does"
+
+clause "2.7.2.5b" "3900bf734616"
+| "**单写名字**" : principle "A2.3" "the file is one resource to the engine, whatever arguments the program puts in"
+| "它没有类型实参，不能实例化" : principle "A6.1" "nothing says which class the object would be of"
+| "，是每一组那一份的 base script" : worded "the script of the base class with its arguments, so that `is_instance_of(s, Stack)` is false" "func f(s: Stack[int]) -> bool:\n\treturn is_instance_of(s, Stack)"
+| "例如 `s.get_script() == Stack`" : names
+
+clause "2.7.2.5c" "44ece74b8f6f"
+| "**继承**" : principle "A3.6" "a test by a script and one by the class ask one question"
 
 clause "2.7.2.6" "9936e3525596"
 | "**别名**" : principle "A3.6" "an alias of a type is one as for any other"

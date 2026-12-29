@@ -153,7 +153,16 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   	var u := None if c else v        # Variant?, and Variant by the spec
   	var p: Variant? = q              # mismatch, and allowed by the spec
   ```
-- A class with type parameters alone, or one inside it, is `[unsupported]` as a script, as in `var s: Script = Box` for `class Box[T]` (spec §2.7.2 point 5, which has one script for all of them). Now `Box[int]` and `Box[String]` have a script each, which the label of an `Array[Box[int]]` needs to tell the two apart. The case "a generic class alone is one Script resource" in `ch3/static-values.pet` waits for it.
+- The scripts of a class with type parameters (spec §2.7.2 point 5). `Box[int]` and `Box[String]` have a script each at run time, as the spec asks, and the program cannot name them:
+  ```gdscript
+  class Box[T]:
+  	pass
+
+  func f(b: Box[int]) -> void:
+  	print(b.get_script() == Box[int])  # no_value, and true by the spec
+  	print(b.get_script() == Box)       # [unsupported], and false by the spec
+  ```
+  - No script stands above them yet that `Box` alone could be. The case "a generic class alone is one Script resource, and no object has that one" in `ch3/static-values.pet` waits for it.
 - A constant key, a class or a `preload` that stands twice in a dictionary literal gives no error (spec §1.4.2): `{1: "a", 1: "b"}`, and `{1: "a", 1.0: "b"}` where the keys are `float`. The table of `tests/front/diagnostics.txt` has `duplicate` for it, whose text speaks of a name.
 - A method of the engine that takes any number of arguments is `[unsupported]` as a value, as in `var g := node.call` or `emit_signal`. `ofEngine` in `lean/Front/Check/Read.lean` leaves it out.
 - A method that takes a class above the one in the function type that is wanted, or gives one below it, is `[unsupported]` there, though the checker accepts it (spec §2.6.3 point 1). A static one is alike:

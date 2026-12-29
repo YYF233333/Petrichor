@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint d05f44adc966. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 8b3d461cf975. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -150,7 +150,7 @@
 2.1.1.5c 3326722841fb 抽象类禁止直接通过  .new(...)  构造，也不能把  .new  取作函数值，也禁止直接挂载到场景节点或非抽象资
 2.1.1.6 4492050cc8fa 需要类型实参的类  ：泛型类（§2.7）和嵌套在泛型类内的类，要有外层与自身的全部类型实参才是确定的具体类。
 2.1.1.6a 9bd8892ca38f 这类类可以用任何合法基类声明，包括  Node  与  Resource 。语言内写全类型实参后照常构造，如  Pool
-2.1.1.6b 1272255b192e 引擎创建实例或挂载脚本时给不出类型实参，所以这类类不能由引擎创建或挂载。入口包括场景或资源直接挂这个脚本、设为 Auto
+2.1.1.6b 3b0b0c29064c 引擎创建实例或挂载脚本时给不出类型实参，所以这类类不能由引擎创建或挂载。入口包括场景或资源直接挂这个脚本、设为 Auto | Says that a script with its type arguments is no such class; a scene still has none, so the case holds
 2.1.1.6c 46b10af3365f 要在场景中使用，另写定下类型实参的非泛型子类，如  class_name BulletPool  加  extends
 2.1.1.6d 789003c9eae4 泛型文件类的  class_name  只在  .pet  源码内作工程全局名，仍按第 2 项查重。它不登记为引擎的全局
 2.1.2.1 bdca84179c8b 声明内容  ： struct S:  定义按值复制的聚合类型，包含零个或多个字段  var x [: T] [(=
@@ -228,9 +228,9 @@
 2.3.7d f23a309864fb E  可以是尚待类型实参的泛型声明，如  Stack  或  preload("pool.pet") 。这时别名指向声明
 2.3.7e cddada210844 别名不产生新的类型身份。它在一切类型位置（含  extends 、 implements 、约束、类型实参与  is 、
 2.3.7f 843b86c3fd34 在值位置， A  的含义与  E  相同：
-2.3.7f1 34e5eb0c2bcc 指向脚本类且不带类型实参的写法求值为  Script  资源（第 5 项），如  Foo 、 preload("x.pe
+2.3.7f1 f4f76190479d 指向脚本类的写法求值为  Script  资源（第 5 项），如  Foo 、 preload("x.pet") 、 p | A generic class with its type arguments has a value too; the cases that name a class without them hold
 2.3.7f2 9709ad83d012 无载荷枚举（含引擎原生枚举）求值为只读字典值表（§2.1.4）；
-2.3.7f3 d01b70e9963b 其余写法没有值， A  单独作值报编译错误。其余写法包括带类型实参的类型、结构体、接口、带载荷枚举、引擎原生类、内建类型
+2.3.7f3 20c19ef19481 其余写法没有值， A  单独作值报编译错误。其余写法包括结构体、接口、带载荷枚举、引擎原生类、内建类型与可空类型，不论带 | The same; the two lines that refused such a class are gone from ch3/static-values-refused.pet
 2.3.7g bb9ba5530795 函数类型不是表达式，写不进  const  的初始化式，所以没有函数类型的别名。
 2.3.7h fb52ff213c46 别名可以是类成员，也可以是局部常量。成员别名的可见性按 §2.4 定， pub  别名所指的类型须在相同公开范围内可见（
 2.3.7i 85774a090cf3 一个别名在各处所指必须相同。类的  extends  行不查这个类继承来的名字，所以  const A = Kind
@@ -337,7 +337,10 @@
 2.7.2.4 b110d0c30d67 函数值  ：泛型函数或泛型方法取作函数值时，在取值处定下全部类型实参。
 2.7.2.4a b9a9e205b67d 类型实参可以写出，如  hit.connect(on_hit[Enemy]) ，也可以按 §3.3 第 3 点从已有的函
 2.7.2.4b 162963f2afae 取得的函数值是代入后的有签名函数。语言没有带类型参数的函数类型。
-2.7.2.5 60f00943b7ac 值位置  ：单写泛型类的名字，在值位置仍按 §2.3 第 5 项求值为该脚本的  Script  资源。 Script
+2.7.2.5 5aa2404836a7 值位置  ：需要类型实参的类（§2.1.1 第 6 项），每一组类型实参各有一份  Script  资源。 Stack[ | Each group of type arguments has a script; the cases that refused Stack[int] as a value have lost those lines
+2.7.2.5a 712b25bf6911 写全类型实参  ：在值位置求值为那一份。例如  s: Stack[int]  时， s.get_script() == | New; the compiler does not follow yet, and only what get_script() gives is tried in ch3/static-values.pet
+2.7.2.5b 3900bf734616 单写名字  ：在值位置求值为各组共同的  Script  资源。它没有类型实参，不能实例化，是每一组那一份的 base | Was in 2.7.2.5, and no object has this script now; the case in ch3/static-values.pet was worked out anew
+2.7.2.5c 44ece74b8f6f 继承  ：脚本之间的继承与类相同。例如  class Sub[T] extends Stack[T]  时， Sub[i | New; the compiler does not follow yet, and its cases wait with that work
 2.7.2.6 9936e3525596 别名  ：泛型类型按 §2.3 第 7 项起别名，如  const IntStack = Stack[int] 、 co
 2.7.2.6a 4f3256d9f82d 别名指向写全类型实参的类型时直接使用，如  IntStack.new() 、 class Child extends I
 2.7.2.6b 8443e544ae76 别名指向泛型声明本身时，使用处照常写类型实参，如  P[Bullet] 。
@@ -378,7 +381,7 @@
 3.1.2e 9e159dd82869 数据编码  ： Variant(e) ，以及  xs  为数组、 d  为字典时的  Array(xs) 、 Dicti
 3.1.2f 84b6dd825c34 Array(e)  属于上面哪一种，只看  e  的静态类型。 e  为  Variant  时是  T(v) ，为
 3.1.2g c1e62fbbb9ce T.try_from(v) ：按 §1.4.2 确定完整目标类型  T ，从  Variant  按 §6.4.1 解码
-3.1.3 32bcb1df9393 视图测试与安全转型（ e is T  /  e as T ） 目标  T  必须是非可空且非  void  的具体类型或
+3.1.3 301b28568b7f 视图测试与安全转型（ e is T  /  e as T ） 目标  T  必须是非可空且非  void  的具体类型或 | Says of a generic class alone that it is a script there; no case has one, and they hold as they did
 3.1.3a 4fd3839f3632 S  无可空外层且已证  S ⊑ T    恒为  true （不探活）   类型为    T   ，原样保留句柄（即使
 3.1.3b bfaba1abc82c S  含一层或多层可空外层（最内层为  U ）   动态逐层验非空，全非空再测  U    类型为    T?   ；任
 3.1.3c 1fc972afb70b 需动态获取新视图的对象、裸  PackedScene 、 Variant  或裸容器   动态核验目标视图资格   类型
@@ -849,7 +852,7 @@
 6.2.3c ba4aea2e801b 仅作为语言内普通  .pet  调用帧的  self  不构成宿主借用。对象一旦释放，原绑定  b  立即终止，后续经该
 6.2.3d 1d3616f81cfb 宿主内部未公开借用的边界   宿主 C++ 栈内部以未加锁裸指针借用节点且未向运行时公开时，这份借用在扩展 ABI 的可
 6.3.1 c5a277609cdf 按名授权域与继承沿用 只有以下四类  实例声明  进入类的按名反射表（静态成员、常量、内部类、 _init 、 _not
-6.3.1.1 acaa447a6e92 显式标注    @reflect    的实例属性、实例方法或实例信号（签名各位置必须具备 §6.1.1 原生表示，否则
+6.3.1.1 4908f7100946 显式标注    @reflect    的实例属性、实例方法或实例信号（签名各位置必须具备 §6.1.1 原生表示，否则 | A script with its type arguments lists what that class has; the cases have no generic class and hold
 6.3.1.2 823201aae1c6 @export  系列  公开的实际完整叶子属性名（导出结构体  hit  只开放  hit/damage  等叶子名，
 6.3.1.3 d5c959905078 @rpc    标注的节点实例方法（发起  rpc  /  rpc_id  前按宿主多人传输协议核验节点路径、方法配置、
 6.3.1.4 8e09717c513a 实际实现了函数体的  引擎虚函数覆盖  。

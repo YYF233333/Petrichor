@@ -40,7 +40,7 @@
 - `T.try_from(v)`：按 §1.4.2 确定完整目标类型 `T`，从 `Variant` 按 §6.4.1 解码为 `Result[T, ConversionError]`。例如 `int??.try_from(v)` 的结果为 `Result[int??, ConversionError]`。
 
 ### 3.1.3 视图测试与安全转型（`e is T` / `e as T`）
-目标 `T` 必须是非可空且非 `void` 的具体类型或接口，或带有类或接口上界的类型参数 `X`。后者按本次代入的类型测试，如 `func first[X: Node](ns: Array[Node]) -> X?` 中的 `n is X`（`is not` 为 `is` 布尔取反；`is_instance_of(v, T)` 当第二参数为类型名时与 `v is T` 等义，当第二参数为运行期 `Script` 值或引擎 `TYPE_*` 常量时仅做运行期布尔检测、不产生类型窄化或脚本绑定，其中 `TYPE_*` 只比较原生种类，所以 `TYPE_OBJECT` 对空对象和已释放的对象也返回 `true`；检测宿主对象当前是否存活使用预置函数 `is_instance_valid(x) -> bool`，亦不产生跨交权窄化事实）：
+目标 `T` 必须是非可空且非 `void` 的具体类型或接口，或带有类或接口上界的类型参数 `X`。后者按本次代入的类型测试，如 `func first[X: Node](ns: Array[Node]) -> X?` 中的 `n is X`（`is not` 为 `is` 布尔取反；`is_instance_of(v, T)` 当第二参数为类型名时与 `v is T` 等义，当第二参数为运行期 `Script` 值（单写的泛型类名也算，§2.7.2 第 5 点）或引擎 `TYPE_*` 常量时仅做运行期布尔检测、不产生类型窄化或脚本绑定，其中 `TYPE_*` 只比较原生种类，所以 `TYPE_OBJECT` 对空对象和已释放的对象也返回 `true`；检测宿主对象当前是否存活使用预置函数 `is_instance_valid(x) -> bool`，亦不产生跨交权窄化事实）：
 
 | 源类型 `S` 与目标 `T` 的静态关系 | `e is T` | `e as T` 的静态类型与运行时行为 |
 |---|---|---|

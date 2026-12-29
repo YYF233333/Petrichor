@@ -86,8 +86,6 @@ func wrong() -> void:
 	var c := Box[int, String].new  #! type_args at `Box[int, String]`
 	var d := Sorted[Plain].new  #! lacks at `Plain`
 	var e := Sorted[Plain].tag  #! lacks at `Plain`
-	var g := Box[int]  #! no_value at `Box[int]`
-	print(Outer[int].Inner)  #! no_value at `Outer[int].Inner`
 	print(s1, s2)
 
 
@@ -107,7 +105,6 @@ const N = Node
 const St = S
 const Ifc = I
 const En = E
-const BI = Box[int]
 const Int = int
 const Opt = int?
 const Arr = Array[int]
@@ -117,12 +114,10 @@ func wrong() -> void:
 	print(S)  #! no_value at `S`
 	print(I)  #! no_value at `I`
 	print(E)  #! no_value at `E`
-	print(Box[int])  #! no_value at `Box[int]`
 	print(N)  #! no_value at `N`
 	print(St)  #! no_value at `St`
 	print(Ifc)  #! no_value at `Ifc`
 	print(En)  #! no_value at `En`
-	print(BI)  #! no_value at `BI`
 	print(Int)  #! no_value at `Int`
 	print(Opt)  #! no_value at `Opt`
 	print(Arr)  #! no_value at `Arr`

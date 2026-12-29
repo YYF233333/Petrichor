@@ -282,7 +282,6 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.7.2.2 | 例如 `var s: Stack` 报编译错误 | type_args | the path
 2.7.2.3 | 推断不出唯一结果时报编译错误 | needs_type_args | the name
 2.7.2.4 | 没有函数目标又未写出时报编译错误 | needs_type_args | the name
-2.7.2.5 | 后面不接成员时没有值 | no_value | the path
 2.7.2.6 | 它后面不能再接类型实参 | type_args | the brackets
 2.7.3.1 | 各上界之间不得按 | bounds_exclude | the later one
 2.7.3.1 | 禁止在泛型定义体内经 | ambiguous_member | the member
@@ -535,6 +534,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.7.1.2 | 它要求类型实参具备 | says
 2.7.1.4 | *1 | says
 2.7.2.1 | 每个类型实参都须满足 | same: not_below, lacks
+2.7.2.5 | 它没有类型实参，不能实例化 | runs
 2.7.3.1 | 唯一标识 | says
 2.7.3.1 | 选唯一最具体项 | says
 2.7.3.2 | 不允许推迟到实例化时 | says
