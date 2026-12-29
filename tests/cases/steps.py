@@ -62,7 +62,10 @@ ENGINE = {
        for text in ("Cannot open file 'res://none.tres'.", "Failed loading resource: res://none.tres.", "Error loading resource: 'res://none.tres'.")},
 }
 # What a case still holds when Godot ends, by the spec: case -> (the lines that are printed then, why).
-KEPT = {}
+KEPT = {
+    "ch4/release.pet | a member, a static variable, an item and an entry let the old value go at the assignment too":
+        (("drop in place of temp 2",), "Keeper.shared is a static variable and holds its new Item until Godot exits"),
+}
 
 # `program` is the project of run.cases() and `path` its file with the steps. `steps` are
 # (step, what is to be seen), the first for `new`.
@@ -203,7 +206,7 @@ def play(some, godot, folder, name):
             seen.update({case.key: {"ended": f"{why} before a case begins: {err.strip()[-2000:]}"} for case, _ in left})
         elif begun not in seen:
             seen[begun] = {"ended": why}
-        elif found := unclean(why, out, err, [line for case, _ in left if case.key in seen for line in KEPT.get(case.key, ((),))[0]]):
+        elif found := unclean(why, out, err, [line for case, _ in left if "steps" in seen.get(case.key, ()) for line in KEPT.get(case.key, ((),))[0]]):
             if len(left) == 1:
                 if why != "Godot ends with 0":
                     seen[begun] = {"ended": why}

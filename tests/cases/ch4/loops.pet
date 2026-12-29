@@ -293,6 +293,7 @@ class Spot extends Node:
 	var b: Node = Spot.new("second")
 	for s: Spot in [a, b]:
 		print(s.label)
+		s.free()
 		b.free()
 	print("not reached")
 
@@ -315,4 +316,5 @@ class Spot extends Node:
 	var second: Node = Node2D.new()
 	for n: Node2D in [first, second]:
 		print("round")
+		n.free()
 		second.free()
