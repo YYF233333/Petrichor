@@ -279,7 +279,7 @@ Variant rows::object_get(ObjectRef a0, const StringName &a1) {
 }
 
 FaultKind rows::object_set(ObjectRef a0, const StringName &a1, const Variant &a2) {
-	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) { p_object->set(a1, p_value); });
+	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) { set_by_name(p_object, a1, p_value); });
 }
 
 FaultKind rows::object_set_deferred(ObjectRef a0, const StringName &a1, const Variant &a2) {

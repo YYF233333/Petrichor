@@ -1,0 +1,601 @@
+#> each case is a program
+# §6.3.2: where the error is when a write by name is refused. refused-parts has the cases with several
+# files and with GDScript.
+
+
+#> 6.1.2.1a 6.3.2.1d: what would lose something on its way into a member is refused at the `set(...)`, and the old value stays
+#> needs Godot
+#> call restored("level", 1.5)
+#>   ! WriteRefused at `set(name, v)`
+#>   1
+#> call restored("level", true)
+#>   ! WriteRefused at `set(name, v)`
+#>   1
+#> call restored("level", 3.0)
+#>   3
+extends Node
+
+@reflect var level: int = 1
+
+func write(name: StringName, v: Variant) -> void:
+	set(name, v)
+
+@reflect func restored(name: StringName, v: Variant) -> void:
+	write(name, v)
+	print(level)
+
+
+#> 6.3.2.1d 2.2.4a: each refusal is said once, and a name that is not published is nobody's
+#> needs Godot
+#> call refused()
+#>   ! WriteRefused at `set(name, value)`
+#>   ! WriteRefused at `set(name, value)`
+#>   5 10 3
+extends Node
+
+@reflect var hp: int = 5:
+	set(v):
+		print("set ", v)
+		hp = v
+@reflect var doubled: int:
+	get:
+		return hp * 2
+var hidden_value := 3
+
+@reflect func add(a: int, b: int = a + 1) -> int:
+	return a + b
+
+func write(name: StringName, value: Variant) -> void:
+	set(name, value)
+
+@reflect func refused() -> void:
+	write("hp", "text")
+	write("doubled", 1)
+	write("add", 1)
+	write("hidden_value", 9)
+	print(hp, " ", doubled, " ", hidden_value)
+
+
+#> 6.3.2.1d 4.1.3.1a: on this object or another, a member of its own or of its base; what the engine writes is refused at the declaration
+#> needs Godot
+#> call written("a")
+#>   ! WriteRefused at `set("level", x)`
+#>   ! WriteRefused at `set("speed", x)`
+#>   ! WriteRefused at `n.set("level", v)`
+#>   ! WriteRefused at `n.set("speed", v)`
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   ! WriteRefused at `@export var speed: float = 0.5`
+#>   1 0.5
+extends Node
+
+class Base extends Node:
+	@reflect var level: int = 1
+
+class Unit extends Base:
+	@export var speed: float = 0.5
+
+	func here(x: Variant) -> void:
+		set("level", x)
+		set("speed", x)
+
+static func there(n: Object, v: Variant) -> void:
+	n.set("level", v)
+	n.set("speed", v)
+
+@reflect func written(v: Variant) -> void:
+	var unit := Unit.new()
+	unit.here(v)
+	there(unit, v)
+	unit.propagate_call("set", ["level", v])
+	unit.propagate_call("set", ["speed", v])
+	print(unit.level, " ", unit.speed)
+	unit.free()
+
+
+#> 6.3.2.1d: a method and a signal take no value, and their errors are where those of a member are
+#> needs Godot
+#> call on_names(1)
+#>   ! WriteRefused at `n.set("go", x)`
+#>   ! WriteRefused at `n.set("moved", x)`
+#>   ! WriteRefused at `@reflect func go(n: int) -> int:`
+#>   ! WriteRefused at `@reflect signal moved(v: float)`
+#>   goes on
+extends Node
+
+@reflect signal moved(v: float)
+
+@reflect func go(n: int) -> int:
+	return n
+
+func write(n: Object, x: Variant) -> void:
+	n.set("go", x)
+	n.set("moved", x)
+
+@reflect func on_names(x: Variant) -> void:
+	write(self, x)
+	propagate_call("set", ["go", x])
+	propagate_call("set", ["moved", x])
+	print("goes on")
+
+
+#> 6.3.2.1d 4.1.3.1b: a write of the engine is refused at the declaration, also behind a signal and at the end of the frame
+#> needs Godot
+#> call at_once("a")
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   1
+#> call by_signal("a")
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   1
+#> call later("a")
+#>   1
+#> frame
+#>   ! WriteRefused at `@reflect var level: int = 1`
+extends Node
+
+@reflect signal rang()
+
+@reflect var level: int = 1
+
+@reflect func at_once(x: Variant) -> void:
+	propagate_call("set", ["level", x])
+	print(level)
+
+@reflect func by_signal(x: Variant) -> void:
+	connect("rang", Callable(self, "set").bind("level", x), CONNECT_ONE_SHOT)
+	rang.emit()
+	print(level)
+
+@reflect func later(x: Variant) -> void:
+	set_deferred("level", x)
+	print(level)
+
+
+#> 6.1.1b 6.1.1c 6.1.1d 6.1.2.1d2 6.3.2.1d: a number without a case, an object that is gone or of another class, and `null` where there has to be one
+#> needs Godot
+#> call to_way(5)
+#>   ! WriteRefused at `set("way", x)`
+#>   1
+#> call to_way(0)
+#>   0
+#> call objects()
+#>   ! WriteRefused at `set("target", gone)`
+#>   ! WriteRefused at `set("home", gone)`
+#>   ! WriteRefused at `set("home", none)`
+#>   ! WriteRefused at `set("unit", plain)`
+#>   true true None
+#>   None
+extends Node
+
+enum Way { UP, DOWN }
+
+class Unit extends Node:
+	pass
+
+@reflect var way: Way = Way.DOWN
+@reflect var target: Node? = None
+@reflect var unit: Unit? = None
+@reflect @late var home: Node
+
+@reflect func to_way(x: Variant) -> void:
+	set("way", x)
+	print(way)
+
+# The Variant was made while the node was there.
+func lost() -> Variant:
+	var n := Node.new()
+	var v: Variant = n
+	n.free()
+	return v
+
+@reflect func objects() -> void:
+	target = self
+	home = self
+	write(lost(), null, self)
+	print(target == self, " ", home == self, " ", unit)
+	set("target", null)
+	print(target)
+
+func write(gone: Variant, none: Variant, plain: Variant) -> void:
+	set("target", gone)
+	set("home", gone)
+	set("home", none)
+	set("unit", plain)
+
+
+#> 6.1.2.2e 6.3.2.1d: a plain container has another tag, so it is refused whatever is in it
+#> needs Godot
+#> call to_ints([1, 2])
+#>   ! WriteRefused at `set("ints", x)`
+#>   [7]
+#> call to_ints([1, "a"])
+#>   ! WriteRefused at `set("ints", x)`
+#>   [7]
+#> call to_ints([])
+#>   ! WriteRefused at `set("ints", x)`
+#>   [7]
+#> call to_counts({"a": 1})
+#>   ! WriteRefused at `set("counts", x)`
+#>   { "b": 2 }
+#> call to_counts({"a": "b"})
+#>   ! WriteRefused at `set("counts", x)`
+#>   { "b": 2 }
+#> call to_counts({})
+#>   ! WriteRefused at `set("counts", x)`
+#>   { "b": 2 }
+extends Node
+
+@reflect var ints: Array[int] = [7]
+@reflect var counts: Dictionary[String, int] = {"b": 2}
+
+@reflect func to_ints(x: Variant) -> void:
+	set("ints", x)
+	print(ints)
+
+@reflect func to_counts(x: Variant) -> void:
+	set("counts", x)
+	print(counts)
+
+
+#> 6.1.2.1 6.1.2.1d3 6.1.2.2a 6.1.2.2c 6.3.2.1d: with the right tag each item counts, but for an object that is gone
+#> needs Godot
+#> call right_tag()
+#>   [5, 6]
+#>   [0, 1]
+#>   { "a": 1 }
+#>   1
+#> call wrong_item()
+#>   ! WriteRefused at `set("ways", numbers)`
+#>   ! WriteRefused at `set("ways_by_name", table)`
+#>   ! WriteRefused at `set("nodes", some)`
+#>   [1] { "b": 1 } 0
+extends Node
+
+enum Way { UP, DOWN }
+
+@reflect var ints: Array[int] = [7]
+@reflect var ways: Array[Way] = [Way.DOWN]
+@reflect var ways_by_name: Dictionary[String, Way] = {"b": Way.DOWN}
+@reflect var nodes: Array[Node] = []
+
+func write(name: StringName, v: Variant) -> void:
+	set(name, v)
+
+@reflect func right_tag() -> void:
+	var fives: Array[int] = [5, 6]
+	write("ints", fives)
+	print(ints)
+	var known: Array[int] = [0, 1]
+	write("ways", known)
+	print(ways)
+	var ones: Dictionary[String, int] = {"a": 1}
+	write("ways_by_name", ones)
+	print(ways_by_name)
+	var gone: Array[Node] = [Node.new()]
+	gone[0].free()
+	write("nodes", gone)
+	print(nodes.size())
+	# As they were, for the next step.
+	ways = [Way.DOWN]
+	ways_by_name = {"b": Way.DOWN}
+	nodes = []
+
+func write_each(numbers: Variant, table: Variant, some: Variant) -> void:
+	set("ways", numbers)
+	set("ways_by_name", table)
+	set("nodes", some)
+
+@reflect func wrong_item() -> void:
+	var numbers: Array[int] = [0, 5]
+	var table: Dictionary[String, int] = {"a": 5}
+	var some: Array[Node?] = [None]
+	write_each(numbers, table, some)
+	print(ways, " ", ways_by_name, " ", nodes.size())
+
+
+#> 6.3.2.1b 6.3.2.1d: a `set(...)` in an accessor that another `set(...)` has entered is the one at fault
+#> needs Godot
+#> call nested()
+#>   ! WriteRefused at `set("inner", bad)`
+#>   outer 2 1
+#>   2
+extends Node
+
+var bad: Variant = "a"
+@reflect var inner: int = 1
+@reflect var outer: int = 1:
+	set(v):
+		outer = v
+		set("inner", bad)
+		print("outer ", v, " ", inner)
+
+@reflect func nested() -> void:
+	set("outer", 2)
+	print(outer)
+
+
+#> 6.3.2.1b 6.3.2.1d: a write of the engine in such an accessor is not that of the `set(...)` around it
+#> needs Godot
+#> call nested()
+#>   ! WriteRefused at `@reflect var inner: int = 1`
+#>   hops 2 1
+#>   2
+extends Node
+
+var bad: Variant = "a"
+@reflect var inner: int = 1
+@reflect var hops: int = 1:
+	set(v):
+		hops = v
+		propagate_call("set", ["inner", bad])
+		print("hops ", v, " ", inner)
+
+@reflect func nested() -> void:
+	set("hops", 2)
+	print(hops)
+
+
+#> 6.3.2.1d: in turn, within an accessor and behind it, each error has the place of its own write
+#> needs Godot
+#> call in_turn("a")
+#>   ! WriteRefused at `@reflect var inner: int = 1`
+#>   ! WriteRefused at `set("inner", bad)`
+#>   ! WriteRefused at `@reflect var inner: int = 1`
+#>   ! WriteRefused at `set("level", x)`
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   2 1 1
+#> call assigned()
+#>   ! WriteRefused at `@reflect var inner: int = 1`
+#>   ! WriteRefused at `set("inner", bad)`
+#>   ! WriteRefused at `@reflect var inner: int = 1`
+#>   3
+extends Node
+
+var bad: Variant = "a"
+@reflect var level: int = 1
+@reflect var inner: int = 1
+@reflect var hops: int = 1:
+	set(v):
+		hops = v
+		propagate_call("set", ["inner", bad])
+		set("inner", bad)
+		propagate_call("set", ["inner", bad])
+
+@reflect func in_turn(x: Variant) -> void:
+	set("hops", 2)
+	set("level", x)
+	propagate_call("set", ["level", x])
+	print(hops, " ", inner, " ", level)
+
+# Here no `set(...)` is around the accessor.
+@reflect func assigned() -> void:
+	hops = 3
+	print(hops)
+
+
+#> 6.3.2.1b 6.3.2.1d: the same member of the same object, written again on the way
+#> needs Godot
+#> call by_accessor()
+#>   ! WriteRefused at `set("quiet", bad)`
+#>   4
+#> call by_signal()
+#>   ! WriteRefused at `@reflect var loud: int = 1:`
+#>   4
+extends Node
+
+var bad: Variant = "a"
+
+@reflect signal rang()
+
+@reflect var quiet: int = 1:
+	set(v):
+		quiet = v
+		set("quiet", bad)
+@reflect var loud: int = 1:
+	set(v):
+		loud = v
+		rang.emit()
+
+@reflect func by_accessor() -> void:
+	set("quiet", 4)
+	print(quiet)
+
+@reflect func by_signal() -> void:
+	connect("rang", Callable(self, "set").bind("loud", bad))
+	set("loud", 4)
+	print(loud)
+
+
+#> 6.3.2.1b 6.3.2.1d: a `set(...)` that is over has no part in what the engine writes behind it, also if nothing had the name
+#> needs Godot
+#> call one_by_one("a")
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   3
+#>   ! WriteRefused at `n.set(name, v)`
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   3
+extends Node
+
+@reflect var level: int = 1
+
+func write(n: Object, name: StringName, v: Variant) -> void:
+	n.set(name, v)
+
+@reflect func one_by_one(x: Variant) -> void:
+	write(self, "nobody_has_it", x)
+	propagate_call("set", ["level", x])
+	var plain := Node.new()
+	write(plain, "nobody_has_it", x)
+	propagate_call("set", ["level", x])
+	plain.free()
+	write(self, "level", 3)
+	propagate_call("set", ["level", x])
+	print(level)
+	write(self, "level", x)
+	propagate_call("set", ["level", x])
+	print(level)
+
+
+#> 6.3.2.1e 6.3.2.1d: nor has one whose accessor has failed
+#> needs Godot
+#> call failed("a")
+#>   ! IntDivByZero at `12 / v`
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   ! IntDivByZero at `12 / v`
+#>   ! WriteRefused at `set("level", x)`
+#>   1 1
+extends Node
+
+@reflect var level: int = 1
+@reflect var share: int = 1:
+	set(v):
+		share = 12 / v
+
+@reflect func failed(x: Variant) -> void:
+	set("share", 0)
+	propagate_call("set", ["level", x])
+	set("share", 0)
+	set("level", x)
+	print(share, " ", level)
+
+
+#> 6.3.2.1d: a property of the engine that tells others by a signal, set on this object and on one without a script
+#> needs Godot
+#> call own("a")
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   b 1
+#> call plain("a")
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   b 1
+#> call by_lambda("a")
+#>   ! WriteRefused at `set("level", x)`
+#>   c 1
+extends Resource
+
+@reflect var level: int = 1
+
+@reflect func own(x: Variant) -> void:
+	connect("changed", Callable(self, "set").bind("level", x), CONNECT_ONE_SHOT)
+	set("resource_name", "b")
+	print(resource_name, " ", level)
+
+@reflect func plain(x: Variant) -> void:
+	var other := Resource.new()
+	other.connect("changed", Callable(self, "set").bind("level", x))
+	other.set("resource_name", "b")
+	print(other.resource_name, " ", level)
+
+@reflect func by_lambda(x: Variant) -> void:
+	changed.connect(func(): set("level", x), CONNECT_ONE_SHOT)
+	set("resource_name", "c")
+	print(resource_name, " ", level)
+
+
+#> 6.3.2.1d 5.3.4.2c 5.3.5.2c: behind a wait, and in a lambda that a signal calls
+#> needs Godot
+#> call wait()
+#> call emit_go("a")
+#>   ! WriteRefused at `set("level", x)`
+#>   waited 1
+#>   emitted
+#> call listen()
+#> call emit_go("a")
+#>   ! WriteRefused at `set("level", y)`
+#>   heard 1
+#>   emitted
+extends Node
+
+signal go(v: Variant)
+
+@reflect var level: int = 1
+
+@reflect func wait() -> void:
+	waits().detach()
+
+async func waits() -> void:
+	var x := await go
+	set("level", x)
+	print("waited ", level)
+
+@reflect func listen() -> void:
+	go.connect(func(y: Variant):
+		set("level", y)
+		print("heard ", level))
+
+@reflect func emit_go(v: Variant) -> void:
+	go.emit(v)
+	print("emitted")
+
+
+#> 6.3.2.1d 5.3.4.2c: a task that goes on within a `set(...)` has writes of its own
+#> needs Godot
+#> call within()
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   ! WriteRefused at `set("level", x)`
+#>   waited 1
+#>   loud 2
+extends Node
+
+signal go(v: Variant)
+
+@reflect var level: int = 1
+@reflect var loud: int = 1:
+	set(v):
+		loud = v
+		go.emit("a")
+		print("loud ", v)
+
+async func waits() -> void:
+	var x := await go
+	propagate_call("set", ["level", x])
+	set("level", x)
+	print("waited ", level)
+
+@reflect func within() -> void:
+	waits().detach()
+	set("loud", 2)
+
+
+#> 6.3.2.1d 4.1.1.1a: a `set(...)` in the argument of another comes first, and both are refused where they stand
+#> needs Godot
+#> call in_argument(1.5)
+#>   ! WriteRefused at `set("title", x)`
+#>   ! WriteRefused at `set("level", first(v))`
+#>   1 t
+extends Node
+
+@reflect var level: int = 1
+@reflect var title: String = "t"
+
+func first(x: Variant) -> Variant:
+	set("title", x)
+	return x
+
+@reflect func in_argument(v: Variant) -> void:
+	set("level", first(v))
+	print(level, " ", title)
+
+
+#> 6.3.2.1d: another thread, started within a `set(...)`: a lambda of the language there, and the engine alone
+#> needs Godot
+#> call threads()
+#>   ! WriteRefused at `set("level", bad)`
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   2 1
+var bad: Variant = "a"
+@reflect var level: int = 1
+@reflect var outer: int = 1:
+	set(v):
+		outer = v
+		on_thread(func(): set("level", bad))
+		on_thread(Callable(self, "set").bind("level", bad))
+
+func on_thread(run: Callable) -> void:
+	var thread := Thread.new()
+	thread.start(run)
+	thread.wait_to_finish()
+
+@reflect func threads() -> void:
+	set("outer", 2)
+	print(outer, " ", level)
