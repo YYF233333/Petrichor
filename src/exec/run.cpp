@@ -61,18 +61,59 @@ void leave_all(Thread &p_thread, Frame *p_frame, const Frame *p_base) {
 	}
 }
 
-// What the thread's run raises goes to a list of its own while this is there.
+// What the thread's run raises goes to a list of its own while this is there. Behind it the
+// request goes on in which the run was.
 class Raising {
 	Thread &thread;
 	std::vector<Raised> *const outer;
+	const Place *const within;
+	const Frame *const asker;
+	const uint32_t *const asked;
 
 public:
-	Raising(Thread &p_thread, std::vector<Raised> &r_raised) :
-			thread(p_thread), outer(p_thread.raised) { p_thread.raised = &r_raised; }
-	~Raising() { thread.raised = outer; }
+	Raising(Thread &p_thread, std::vector<Raised> &r_raised, const Place *p_within = nullptr) :
+			thread(p_thread), outer(p_thread.raised), within(p_thread.within), asker(p_thread.asker), asked(p_thread.asked) {
+		p_thread.raised = &r_raised;
+		p_thread.within = p_within;
+		p_thread.asker = nullptr;
+		p_thread.asked = nullptr;
+	}
+	~Raising() {
+		thread.raised = outer;
+		thread.within = within;
+		thread.asker = asker;
+		thread.asked = asked;
+	}
 	Raising(const Raising &) = delete;
 	Raising &operator=(const Raising &) = delete;
 };
+
+// The place of a step of the frame. Where no source writes the step, that of the nearest call on the
+// way out that the source writes, or of the step that needs the run. Without one it is the nearest
+// declaration.
+const Place *place_of(const Thread &p_thread, const Frame *p_frame, uint32_t p_site) {
+	const Place *declared = nullptr;
+	while (true) {
+		const Place *at = p_site == NO_SITE ? nullptr : &p_frame->image->sites[p_site];
+		if (at && !at->declares) {
+			return at;
+		}
+		declared = declared ? declared : at;
+		if (!p_frame->caller) {
+			break;
+		}
+		p_site = p_frame->ret[5];
+		p_frame = p_frame->caller;
+	}
+	const Place *within = p_thread.within;
+	return within && (!declared || !within->declares) ? within : declared;
+}
+
+// The number of the reply of a request that fails, and the site of that.
+const uint32_t *failure_of(const uint32_t *p_ask) {
+	const uint32_t *arms = p_ask + 4 + 2 * p_ask[3];
+	return arms + 1 + arms[0];
+}
 
 void hand_over(const uint32_t *p_hand, Slot *p_fp, Outcome &r_outcome) {
 	for (uint32_t i = 0; i < p_hand[0]; i++) {
@@ -126,6 +167,10 @@ Slot Thread::raise(Slot p_fault, Raised p_at) {
 	return record(*raised, p_fault, std::move(p_at));
 }
 
+const Place *Thread::asking() const {
+	return asker ? place_of(*this, asker, failure_of(asked)[1]) : nullptr;
+}
+
 Slot Task::forward(Slot p_fault, const Raised &p_at) {
 	return record(raised, p_fault, p_at);
 }
@@ -171,15 +216,11 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			return p_fault; // A test host's opaque Fault.
 		}
 		Raised &at = (*t.raised)[uint32_t(p_fault)];
-		if (!at.place) {
-			const Frame *frame = f;
-			while (p_site == NO_SITE && frame->caller) {
-				p_site = frame->ret[5];
-				frame = frame->caller;
-			}
-			if (p_site != NO_SITE) {
-				at.image = frame->image->hold();
-				at.place = &frame->image->sites[p_site];
+		if (!at.place || (at.place->declares && !at.reported)) {
+			const Place *place = place_of(t, f, p_site);
+			if (place && (!at.place || !place->declares)) {
+				at.image = place->image->hold();
+				at.place = place;
 			}
 		}
 		p_base->image->group->domain->on_fault({ p_base->image, p_base->entry }, p_fault, at);
@@ -469,6 +510,8 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			copy(args + at, fp + pc[4 + 2 * i], pc[5 + 2 * i]);
 		}
 		Slot *payload = args + total;
+		t.asker = f;
+		t.asked = pc;
 		const uint32_t reply = fn.call(t, fn.context, args, payload);
 		if (reply == NO_ANSWER) {
 			t.release(mark);
@@ -476,11 +519,10 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			out.status = Outcome::WAITING;
 			return out;
 		}
-		const uint32_t *arms = pc + 4 + 2 * n, *place = arms + 1 + arms[0];
-		if (reply == place[0]) {
-			payload[0] = failed(payload[0], place[1]);
+		if (const uint32_t *failure = failure_of(pc); reply == failure[0]) {
+			payload[0] = failed(payload[0], failure[1]);
 		}
-		const uint32_t *arm = pc + arms[1 + reply];
+		const uint32_t *arm = pc + pc[5 + 2 * n + reply];
 		for (uint32_t i = 0; i < arm[1]; i++) {
 			copy(fp + arm[2 + 2 * i], payload, arm[3 + 2 * i]);
 			payload += arm[3 + 2 * i];
@@ -573,10 +615,10 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 return out;
 }
 
-Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const Slot *p_args) {
+Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const Slot *p_args, const Place *p_within) {
 	const EntryInfo &info = p_image.entries[p_entry];
 	std::vector<Raised> raised;
-	const Raising raising(p_thread, raised);
+	const Raising raising(p_thread, raised, p_within);
 	Frame *f = enter(p_thread, nullptr, nullptr, p_image, p_entry);
 	for (size_t i = 0; i < info.param_slots.size(); i++) {
 		copy_in(f->slots() + info.param_slots[i], p_args, info.param_widths[i]);

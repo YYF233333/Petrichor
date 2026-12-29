@@ -226,7 +226,7 @@ void rows::rt_print(const String &a0) {
 }
 
 void rows::rt_print_debug(SiteRef a0, const String &a1) {
-	const exec::Place *at = exec::Place::from(a0.value);
+	const exec::Place *at = a0.value ? exec::Place::from(a0.value) : exec::this_thread().asking();
 	if (at && at->located()) {
 		rt_print(a1 + utf8("\n   At: " + at->image->path() + ":" + std::to_string(at->line) + ":" + at->function() + "()"));
 	} else {

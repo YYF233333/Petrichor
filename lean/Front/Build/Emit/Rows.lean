@@ -100,6 +100,7 @@ def about {α : Type} (d : DeclId) (args : List Ty) (m : M α) : M α :=
 /-- What `m` writes stands at `p`. -/
 def standing {α : Type} (p : Out.Place) (m : M α) : M α := withReader ({ · with at_ := some p }) m
 
+/-- What is written stands nowhere, so an error of it is at the call that has led there. -/
 def placeless (cx : Cx) : Cx := { cx with checked := { cx.checked with loc := fun _ => .none, line := fun _ => none } }
 
 def here : M CoreK.Loc := do

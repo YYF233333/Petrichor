@@ -288,7 +288,8 @@ def initial (cls d : DeclId) : M CoreE.EEntry := standing ⟨.decl d, .name 0⟩
 
 /-- Gives variables that the class itself declares their first values, in the order of the source: those that get one as an
 object is made, or with `atReady` the `@onready` ones. The slot of any other keeps what is in it (§5.1.1). No expression of
-the source stands for these steps, so they are at the declaration of the variable (§4.1.3 point 1). -/
+the source stands for these steps, so they are at the declaration of the variable (§4.1.3 point 1). An error there is at the
+`C.new(...)` that led to it, if one did (`Place.declares`, src/exec/exec.h). -/
 def fields (c : Class) (atReady : Bool) : M CoreE.EEntry := do
   entry c.decl (if atReady then .readyFields c.decl else .fields c.decl) [] fun env => do
     let self ← env.toScope.object
@@ -379,7 +380,7 @@ def started (c : Class) : M (Option CoreE.EEntry) := do
   some <$> entry c.decl (.start c.decl) [] fun env => do
     let firsts ← c.statics.mapM fun m => do
       match m.first with
-      | .written => fillStatic m.decl (← enter env.toScope (.init m.decl) [])
+      | .written => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← enter env.toScope (.init m.decl) [])
       | .constant e => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env e)
       | .default => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env (← initialValue m.decl))
       | .empty | .ready | .loaded => return .values []

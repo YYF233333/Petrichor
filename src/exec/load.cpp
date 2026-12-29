@@ -690,7 +690,8 @@ public:
 		const std::string text = print_loc(image.source, p_loc);
 		auto [it, added] = site_index.try_emplace(text, uint32_t(image.sites.size()));
 		if (added) {
-			image.sites.push_back({ &image, text, lines.line(image.source, p_loc) });
+			const Loc::Code *at = p_loc.if_is<Loc::Code>();
+			image.sites.push_back({ &image, text, lines.line(image.source, p_loc), at && !at->role });
 		}
 		return it->second;
 	}

@@ -212,6 +212,7 @@ author | ch4/assign.pet | 4.3.2.2d 4.5.1a: a place before the first item is none
 review | ch4/binding.pet | 4.2.2.2: a signal is read like any member, so not when the script is gone
 review | ch4/binding.pet | 4.2.2.2c: an object that is being destroyed can read its members but not be held again
 review | ch4/containers.pet | 4.5.1a: a part of a vector has no place that counts from the end, an item of an array has
+review | ch4/depth.pet | 4.1.3.1a 4.1.3.2b2: the host makes the object, so no step of the program does, and the error is at the member
 review | ch4/depth.pet | 4.1.3.2b2: and one call earlier it is in the first value, as for a member
 review | ch4/depth.pet | 4.1.3.2b2: with no room for a first value or a default itself, the error is where the object, the struct or the class is first used
 author | ch4/duplicate-missing.pet | 4.5.1d 6.6.3.1d: and for one that a resource in a container refers to

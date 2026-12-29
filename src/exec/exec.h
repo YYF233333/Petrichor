@@ -49,6 +49,9 @@ struct Place {
 	// From 1 on; 0 where the program came without its table of lines
 	// (exec/lines.h), or no source writes it.
 	uint32_t line;
+	// It is a declaration, for what no step of the source does: a first value goes to a member.
+	// An error there is at the step that led to it, if one did (spec §4.1.3).
+	bool declares = false;
 
 	static const Place *from(Slot p_site) { return reinterpret_cast<const Place *>(uintptr_t(p_site)); }
 	std::string function() const { return text.substr(0, text.rfind('#')); }
@@ -329,8 +332,14 @@ public:
 	// nothing in a program holds it up (spec §4.1.3), so the run keeps what is
 	// said of it, and a run without an error keeps nothing.
 	Slot raise(Slot p_fault, Raised p_at);
-	// Internal to the executor: what the run that goes on has raised.
+	// Where an error of the request that the run asks now would be, or null.
+	const Place *asking() const;
+	// Internal to the executor: of the run that goes on, what it has raised, where an error is
+	// if no step has a place, and the request that it asks, by the frame and the code.
 	std::vector<Raised> *raised = nullptr;
+	const Place *within = nullptr;
+	const Frame *asker = nullptr;
+	const uint32_t *asked = nullptr;
 
 	// The area's top, which `release` returns to after `push`es above it.
 	struct Mark {
@@ -361,8 +370,9 @@ Thread &this_thread();
 
 // Runs an entry to its end, with its frames in the thread's area. `p_args` are
 // the first block's parameters, slot after slot. A park is STUCK: only a task
-// body waits. Whoever asks holds the image.
-Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const Slot *p_args);
+// body waits. Whoever asks holds the image. `p_within` is the step that needs the run, if an
+// error to which no step of the run gives a place belongs there.
+Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const Slot *p_args, const Place *p_within = nullptr);
 
 // A task body (spec §5.3): its frame lives on the heap, and it runs on the
 // thread that starts it until it parks or ends. It keeps its image. Only its

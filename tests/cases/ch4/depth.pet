@@ -99,6 +99,24 @@ class Once:
 		return 7
 
 
+#> 4.1.3.1a 4.1.3.2b2: the host makes the object, so no step of the program does, and the error is at the member
+#> call hosted(1021)
+#>   ! CallDepth at `var first`
+#>   1
+@reflect func hosted(n: int) -> void:
+	print(reach(n, func():
+		var made := Node.new()
+		made.set_script(Hosted)
+		made.free()
+		return 1))
+
+class Hosted extends Node:
+	var first := Hosted.one()
+
+	static func one() -> int:
+		return 1
+
+
 #> 4.1.3.2b2: and one call earlier it is in the first value, as for a member
 #> call statics(1020)
 #>   ! CallDepth at `Once.seven()`

@@ -1465,7 +1465,7 @@ exec::Outcome Runtime::run_initializer(exec::Thread &p_thread, exec::EntryRef p_
 	exec::Outcome out;
 	{
 		const Entered in(ctx);
-		out = exec::run_sync(p_thread, *p_entry.image, p_entry.entry, args.data());
+		out = exec::run_sync(p_thread, *p_entry.image, p_entry.entry, args.data(), p_thread.asking());
 	}
 	finish(ctx, p_entry, out);
 	release_result(p_entry.info().outputs, out);
