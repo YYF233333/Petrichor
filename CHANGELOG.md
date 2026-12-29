@@ -110,6 +110,7 @@ Writing entries:
 ### Added
 
 - Language finds the types of a lambda's parameters also where they wait for what the lambda gives, as in `xs.reduce(func(acc, v): return acc + v * 0.5, 0)`, where `acc` is a `float`, and where two lambdas wait for each other ([7f988662](https://github.com/YYF233333/Petrichor/commit/7f988662)).
+- Language supports `any()`, `all()`, `find_custom()` and `rfind_custom()` of an `Array`, also as functions, as in `var f := xs.any`; the first two go over the array as it is in each round, the searches over the items that were there when they began ([9ee3439e](https://github.com/YYF233333/Petrichor/commit/9ee3439e)).
 - Language supports `Array.reduce()`, with a start or from the first item, and reports `EmptyContainer` for an empty array without a start ([805645f7](https://github.com/YYF233333/Petrichor/commit/805645f7)).
 - Language takes methods of values as functions, as in `hit.connect(xs.append)`, `ys.filter(xs.has)`, `a.connect(b.emit)` and `var stop := task.cancel`, also those of a struct; each keeps the value that it was taken from, a struct as it was and an array shared ([8d82bb18](https://github.com/YYF233333/Petrichor/commit/8d82bb18)).
 - Language takes utility functions as functions, as in `[1, -2].map(abs)`, `names.map(str)`, `hit.connect(print)` and `var f := sqrt`; one with several signatures, as `abs`, needs a place that says which function type it wants, and is reported as `overload` without ([8d82bb18](https://github.com/YYF233333/Petrichor/commit/8d82bb18)).
