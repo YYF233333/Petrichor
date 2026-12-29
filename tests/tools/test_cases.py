@@ -32,6 +32,7 @@ class Recovery(unittest.TestCase):
     def setUpClass(cls):
         cls.written = {program.name: program for program in CASES.cases()}
         cls.programs = CASES.recovered(cls.written.values())
+        cls.recorded = sum(len(program.marks) for program in cls.programs)
         cls.parts = CASES.Parts(ROOT / "tests/front", {"lean", "scenes"})
 
     def states(self, change=lambda first, *others: [first, *others]):
@@ -53,19 +54,19 @@ class Recovery(unittest.TestCase):
                     self.assertEqual(b, b" " * len(a))
 
     def test_recorded_reports(self):
-        self.assertEqual(self.states(), {"found": 76})
+        self.assertEqual(self.states(), {"found": self.recorded})
 
     def test_unsupported_is_a_gap(self):
         unsupported = CASES.Report("parts.pet", 5, 1, "error", "", "[unsupported] The compiler does not support this yet.", None)
-        self.assertEqual(self.states(lambda *reports: [*reports, unsupported]), {"found": 76, "gap": 2})
+        self.assertEqual(self.states(lambda *reports: [*reports, unsupported]), {"found": self.recorded, "gap": 2})
 
     def test_each_change_shows(self):
         for name, change, expected in (
-            ("lost", lambda first, *others: others, {"found": 73, "missed": 3}),
-            ("severity", lambda first, *others: [first._replace(severity="hint"), *others], {"found": 73, "missed": 3}),
-            ("range", lambda first, *others: [first._replace(span=(first.span[0], first.span[1] + 1)), *others], {"found": 73, "elsewhere": 3}),
-            ("code", lambda first, *others: [first._replace(code="internal"), *others], {"found": 73, "elsewhere": 3}),
-            ("twice", lambda first, *others: [first, first, *others], {"found": 76, "too much": 3}),
+            ("lost", lambda first, *others: others, {"found": self.recorded - 3, "missed": 3}),
+            ("severity", lambda first, *others: [first._replace(severity="hint"), *others], {"found": self.recorded - 3, "missed": 3}),
+            ("range", lambda first, *others: [first._replace(span=(first.span[0], first.span[1] + 1)), *others], {"found": self.recorded - 3, "elsewhere": 3}),
+            ("code", lambda first, *others: [first._replace(code="internal"), *others], {"found": self.recorded - 3, "elsewhere": 3}),
+            ("twice", lambda first, *others: [first, first, *others], {"found": self.recorded, "too much": 3}),
         ):
             with self.subTest(name):
                 self.assertEqual(self.states(change), expected)
