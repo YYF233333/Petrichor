@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Language no longer converts a value that a `Result` or a `Settled` holds already, so a `Result[int, String]` does not go to a `Result[float, String]`; write `Ok(r?)` or `r.map(func(x) -> float: return x)` ([ea80cce0](https://github.com/YYF233333/Petrichor/commit/ea80cce0)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as reading a constant can report an error now ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs for the new `preload()` error handling ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
 - Runtime can report `SlotEmpty` if a resource in a preload cycle reads one of its cleared object or container fields during `NOTIFICATION_PREDELETE` at shutdown ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
