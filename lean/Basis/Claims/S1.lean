@@ -301,7 +301,7 @@ clause "1.4.2a" "b44992fd7d05"
 | "`super(...)`" : fact SuperForms SuperWrong
 | "被调方法是泛型" : principle "A1.4" "a method with type parameters is called with type arguments"
 
-clause "1.4.2b" "1edd3f099e4d"
+clause "1.4.2b" "d4a81cff3eca"
 | "**字典字面量**" : fact Dictionaries
 | "Lua 风格的键" : fact Dictionaries
 | "写作标识符或" : pending "`{(\"a\") = 1}` and `{(a) = 1}`, which are `{\"a\" = 1}`. None of 128,556 scripts of 1,636 projects is refused for it" unlike DictionaryParen
@@ -310,6 +310,19 @@ clause "1.4.2b" "1edd3f099e4d"
 | "类型见" : names
 | "**同一字典字面量" : fact DictionariesWrong
 | "空字典为" : fact Dictionaries
+| "键写重时，下面两种" : names
+| "其余的键不查" : fact KeyTwiceVariable
+
+clause "1.4.2b1" "3d0f8fc817dd"
+| "两个键都编译期可求值" : principle "A3.6" "a key that is written twice is one mistake. Godot refuses it for a constant that names an array (KeyTwiceNamed) and lets the same array pass where it is written out" unlike KeyTwiceList
+| "转成键类型后同键" : principle "A3.6" "in a table of `float` keys `1` is `1.0`, and `{1.0: 1, 1.0: 2}` is refused" unlike KeyTwiceRounded
+| "例如 `{1: \"a\", 1: \"b\"}`" : fact KeyTwice
+| "以及目标为" : names
+
+clause "1.4.2b2" "c03c0b19c600"
+| "两个键是同一个脚本类" : principle "A1.2" "GDScript refuses both, tried with 4.8-stable as `{In: 1, In: 2}` and `{P: 1, P: 2}` for `const P = preload(\"other.gd\")`. Its error has the number of the object in it, so no question here asks for it"
+| "直接写出或经" : principle "A3.6" "an alias is what it names"
+| "例如 `{Enemy: 1," : names
 
 clause "1.4.2c" "09ecbe287413"
 | "**节点路径表达式**" : fact Paths PathsWrong

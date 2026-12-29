@@ -26,7 +26,7 @@ def readAs : List (String × String) := [
   ("1.3.2e", "bd9d9f1f42aa"), ("1.4.1", "c09b2ab6bd52"), ("1.4.1.2a", "0c95d6f4591c"),
   ("1.4.1.2f", "006e43804b09"), ("1.4.1.3", "592ee9f59077"), ("1.4.1.3a", "d280df2a06a8"),
   ("1.4.1.4", "a13b2057d6b8"), ("1.4.1.4c", "c4aabeb7e9e8"), ("1.4.2", "b3e13d80e21f"),
-  ("1.4.2a", "b44992fd7d05"), ("1.4.2b", "1edd3f099e4d"), ("1.4.2e", "59a4024e4f7f"),
+  ("1.4.2a", "b44992fd7d05"), ("1.4.2b", "d4a81cff3eca"), ("1.4.2e", "59a4024e4f7f"),
   ("1.5", "3a75b61a23cf"), ("1.5a", "c4964d3844ac"), ("2.1.1.1", "efbf75e002fa"),
   ("2.1.1.2", "c2366bc30800"), ("2.1.1.2a", "82de6e9862b5"), ("2.1.1.2b", "ff5ca1d39b81"),
   ("2.1.1.2c", "221865614d6c"), ("2.1.1.2d", "00830a72f3b8"), ("2.1.1.3", "b013f36180f1"),
@@ -137,7 +137,7 @@ def own : List String :=
    "4.5.2", "5.1.1", "5.2", "5.2.2", "5.3.1", "5.3.2", "5.3.5", "6.1.1", "6.3.1", "6.4.1", "6.4.2", "6.5.2",
    "6.6.1", "7.2", "7.3", "7.3.2",
    -- Points that have points of their own, and a rule beside them.
-   "2.1.1.6", "2.1.3.1", "2.1.4.2", "2.2.3a", "2.3.2", "2.3.7", "2.6.2.1", "3.1.1.3", "2.7.1.1", "2.7.1.2", "2.7.1.2b", "2.7.1.3", "2.7.1.3c", "2.7.2.1", "2.7.2.4", "2.7.2.6",
+   "1.4.2b", "2.1.1.6", "2.1.3.1", "2.1.4.2", "2.2.3a", "2.3.2", "2.3.7", "2.6.2.1", "3.1.1.3", "2.7.1.1", "2.7.1.2", "2.7.1.2b", "2.7.1.3", "2.7.1.3c", "2.7.2.1", "2.7.2.4", "2.7.2.6",
    "3.1.3.1", "3.1.3.2", "3.4.4c", "3.5.2.1", "3.7.2.1", "3.7.2.1d", "3.7.3.1", "4.1.1.1", "4.1.1.1b", "4.1.2.3", "5.3.1a", "5.3.2.1", "5.3.4.3", "5.3.5.1",
    "6.2.3b", "6.5.2.1", "6.5.2.2", "6.6.3.3"]
 
@@ -210,7 +210,7 @@ def outside : List (String × String × String) := [
   ("2.2.3a5", "enums", "2022d84132619009"), ("2.2.4", "accessors", "301f6236a6aef194"),
   ("2.3.5a1", "`is` and `as`", "a8b4275b3bf2af72"), ("2.3.5a3", "classes as values", "75a0366aefe307c3"),
   ("2.3.5c", "autoloads", "923eb364073aa899"), ("2.3.6", "type parameters", "87f253a052182e21"),
-  ("2.3.2a", "lambdas", "860d5e1b649935f0"),
+  ("1.4.2b2", "classes as values, and `preload`", "2497bb24638aeed6"), ("2.3.2a", "lambdas", "860d5e1b649935f0"),
   ("2.3.7", "aliases", "86c45bf49141300c"), ("2.4.5", "access by name", "2e2c52be17e24d46"),
   ("2.5a", "`@tool`", "f736dbcabef6cfe2"), ("2.5b", "`@icon`", "35c25cc622a7ebb2"),
   ("2.5c", "`@static_unload`", "9d1787ca04f61273"), ("2.5d", "`@parent` and `@owner`", "af14ce730b831bb"),
@@ -312,6 +312,7 @@ def unread : List (String × String × String) := [
 
 /-- Clauses that speak of a form in the slice and that nothing states. Printed with every build. -/
 def behind : List (String × String × String) := [
+  ("1.4.2b1", "that no constant key stands twice in a dictionary", "a5328aa2624933bb"),
   ("6.1.2.3d", "a key `None` that the outside has written as an object without a number: `World` has no such object", "ff3bf730d06905f0")]
 
 /-- Clauses that something cites, and what of them is not stated. -/
@@ -439,7 +440,7 @@ To name a clause is little: it does not say that the check would notice each mis
 def untried : List (String × List String) := [
   ("1.2", ["1.2.3a"]),
   ("1.3", ["1.3.2a", "1.3.2b", "1.3.2d", "1.3.2e"]),
-  ("1.4", ["1.4.1.2a", "1.4.1.2f", "1.4.1.3a", "1.4.1.4c", "1.4.2", "1.4.2a", "1.4.2e"]),
+  ("1.4", ["1.4.1.2a", "1.4.1.2f", "1.4.1.3a", "1.4.1.4c", "1.4.2", "1.4.2a", "1.4.2b1", "1.4.2e"]),
   ("1.5", ["1.5a"]),
   ("2.1", ["2.1.1.2a", "2.1.1.2b", "2.1.1.2c", "2.1.1.2d", "2.1.1.4", "2.1.2.2", "2.1.2.4"]),
   ("2.2", ["2.2.1", "2.2.3a1", "2.2.3a4", "2.2.3b", "2.2.3c"]),

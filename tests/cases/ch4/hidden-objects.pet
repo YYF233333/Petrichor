@@ -45,7 +45,8 @@ func in_place_of(xs: Array[Array[int]], s: String) -> Array[Array[int]]:
 #>   drop a
 #>   2
 @reflect func f() -> void:
-	var d := {"x": m("a"), "x": [], (w.unwrap().get_ref() as Item).unwrap().name: []}
+	var x := "x"
+	var d := {x: m("a"), "x": [], (w.unwrap().get_ref() as Item).unwrap().name: []}
 	print(d.size())
 
 

@@ -169,6 +169,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 1.4.2 | `super` 必须直接写成 | super_value | super
 1.4.2 | 括号函数类型不是值 | misplaced | the (
 1.4.2 | 同一字典字面量内禁止混用两种风格 | dict_style | the first entry in the other style
+1.4.2 | 下面两种情形在后一个键处报编译错误 | duplicate | the later key; also points to the first one
 1.4.2 | 所有位置实参必须排在具名实参之前 | param_order | the argument
 1.4.2 | 具名实参仅在结构体 | named_arg | the name
 1.4.2 | 不是类型即报编译错误 | not_type | the argument in the brackets

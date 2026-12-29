@@ -782,6 +782,18 @@ asked DictionaryParen : (c ∈ [(value "[{('a') = 1}, {(a) = 1}]", "[{ &\"a\": 1
   ("const a = 'b'\nstatic func f():\n\treturn [{a = 1}, {(a) = 1}, {a: 1}]\n",
   "[{ &\"a\": 1 }, { &\"a\": 1 }, { \"b\": 1 }]")].zipIdx) (.script (11184 + c.2) c.1.1) => c.1.2
 asked DictionaryKeys : (value "[{a = 1} == {'a' = 1}, typeof({a = 1}.keys()[0]), typeof({'a' = 1}.keys()[0]), typeof({'a': 1}.keys()[0])]") => "[true, 21, 21, 4]"
+/-- Two constant keys that are one, and how the error names them. -/
+asked KeyTwice : (c ∈ [("{1: 1, 1: 2}", "1"), ("{1 + 0: 1, 1: 2}", "1"), ("{abs(-1): 1, 1: 2}", "1"), ("{a = 1, a = 2}", "a"), ("{'a': 1, &'a': 2}", "a"),
+  ("{'a' + 'b': 1, 'ab': 2}", "ab"), ("{0.0: 1, -0.0: 2}", "0.0"), ("{NAN: 1, NAN: 2}", "nan"), ("{null: 1, null: 2}", "<null>"),
+  ("{Vector2(1, 0): 1, Vector2(1, 0): 2}", "(1.0, 0.0)"), ("{Node.PROCESS_MODE_INHERIT: 1, 0: 2}", "0")].zipIdx) (.script (20330 + c.2) (value c.1.1))
+    => "refused" saying ("2: Parse Error: Key \"" ++ c.1.2 ++ "\" was already used in this dictionary (at line 2).")
+asked KeyTwiceNamed : ("const C = [1]\nstatic func f():\n\treturn {C: 1, C: 2}\n") => "refused" saying "3: Parse Error: Key \"[1]\" was already used in this dictionary (at line 3)."
+asked KeyTwiceList : (value "{[1]: 1, [1]: 2}") => "{ [1]: 2 }"
+asked KeyTwiceVariable : (run ["var k := 1", "return {k: 1, 1: 2}"]) => "{ 1: 2 }"
+/-- The keys meet in the type of the key, and the first item is gone. -/
+asked KeyTwiceRounded : (run ["var d: Dictionary[float, String] = {1: 'a', 1.0: 'b'}", "return d"]) => "{ 1.0: \"b\" }"
+asked KeysApart : (value "[{1: 1, 1.0: 2}, {'a': 1, ^'a': 2}, {Vector2(1, 0): 1, Vector2i(1, 0): 2}, {true: 1, 1: 2}]")
+  => "[{ 1: 1, 1.0: 2 }, { \"a\": 1, ^\"a\": 2 }, { (1.0, 0.0): 1, (1, 0): 2 }, { true: 1, 1: 2 }]"
 asked Paths : ("extends Node\nfunc g(a, b): return [$A, $A/B, $A / B, $\"A\"/B, $%A, %A, %A/B, $A/%B, $/root/A, $ A, %\"A\", $\"../A\", $A.name, $A/B.name, a % b, a %b, $when]\n") => "compiles"
 /-- Which node `path` finds in a scene of the script, a child `A` and its child `B`. -/
 def found (path : String) : String :=

@@ -310,6 +310,11 @@ behavior PatternValues "`match` 的分支可以写值、常量、变量、`a.b`�
   open "引擎类型只试了 `Vector2`。"
   upstream "写明。只收常量是本意，为照顾 3.x 才放开变量和 `a.b`。godot#66999"
 
+behavior KeysWrittenTwice "一个字典里写了两个相同的常量键时，编译报错。算式、有名字的常量和引擎的枚举值都算常量，有名字的常量数组也算。`\"a\"` 与 `&\"a\"`、`0.0` 与 `-0.0`、两个 `NAN` 算相同，`1` 与 `1.0` 不算。键里有变量，或键是直接写出来的 `[1]` 时不查，后写的值留下。`Dictionary[float, String]` 里的 `1` 与 `1.0` 也不查，放进去以后是同一个键，只留下后一项。"
+  shown by KeyTwice KeyTwiceNamed KeyTwiceList KeyTwiceVariable KeyTwiceRounded KeysApart
+  open "类名和 `preload` 作键时在 4.8 实跑过，写重了也报错。报错的文字里有对象的编号，没有放进脚本。"
+  upstream "引擎自己的测试里有这个报错（`dictionary_duplicate_key.gd`、`dictionary_string_stringname_equivalent.gd`）。"
+
 behavior PatternParts "`[1, 2]` 匹配数组，`{\"a\": 1}` 匹配字典，字典里可以只写键，项数要相同。`..` 表示其余的，写在最后，也不能单独作一个分支。字典里 `..` 后面还可以写只有键的项，但它们只算进项数，不检查有没有这个键：`{.., \"a\"}` 也匹配 `{\"b\": 2}`。模式可以套模式。模式后面不能再接点号、下标或运算符，不能写类型，`{a = 1}` 这种写法不行。"
   shown by PatternsOfList PatternsOfListNot PatternsOfDictionary PatternsOfDictionaryNot PatternsNested PatternsWrong PatternRestFirst PatternRestLast
   open "套的只试了数组和字典各一层。"

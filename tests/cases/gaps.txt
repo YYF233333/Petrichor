@@ -34,7 +34,7 @@
 ## pairs 40
 
 ## steps
-   81 a dictionary with keys or values of this type is not supported yet
+   82 a dictionary with keys or values of this type is not supported yet
    33 passing a value of this type to the host or taking one from it is not supported yet
    29 The compiler does not support this yet (assignment to a dictionary key written as a member).
    28 The compiler does not support this yet (calls: not written yet).

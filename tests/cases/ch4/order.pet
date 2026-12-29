@@ -176,14 +176,28 @@ func make() -> func(int) -> int:
 	print(shared.keys())
 
 
-#> 4.1.1.1d 4.4.4.2b: a key written twice keeps its place and takes the later value
+#> 1.4.2b 4.1.1.1d 4.4.4.2b: a key that comes twice keeps its place and takes the later value
 #> call literal_twice()
 #>   [1, 2]
 #>   30
+#>   2 3
 @reflect func literal_twice() -> void:
-	var d := {1: 10, 2: 20, 1: 30}
+	var one := 1
+	var d := {one: 10, 2: 20, 1: 30}
 	print(d.keys())
 	print(d[1])
+	var a := "a"
+	var names: Dictionary[StringName, int] = {a: 1, "b": 2, "a": 3}
+	print(len(names), " ", names["a"])
+
+
+#> 1.4.2b 4.4.2b: 1 and 1.0 are two keys where the type of the key keeps them apart
+#> call literal_kinds()
+#>   2 2
+@reflect func literal_kinds() -> void:
+	var bare: Dictionary = {1: "a", 1.0: "b"}
+	var named: Dictionary[Variant, String] = {1: "a", 1.0: "b"}
+	print(len(bare), " ", len(named))
 
 
 #> 4.1.1.2a: `and` and `or` stop as soon as the result is known
