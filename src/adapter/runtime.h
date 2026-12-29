@@ -307,6 +307,7 @@ private:
 
 	static uint32_t fail(exec::Thread &p_thread, void *p_kind, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t fail_with(exec::Thread &p_thread, void *p_kind, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t class_script(exec::Thread &p_thread, void *p_class, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t object_new(exec::Thread &p_thread, void *p_class, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t wait_signal(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t task_wait(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);

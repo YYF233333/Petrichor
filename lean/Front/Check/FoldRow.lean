@@ -41,7 +41,7 @@ def arg (vs : Values) (i : Nat) := vs[i]?.getD .later
 mutual
 def ready : V → Bool
   -- Two paths can lead to one resource, so nothing that looks at it is known before it is loaded.
-  | .later | .preload .. => false
+  | .later | .preload .. | .script _ => false
   | .some x | .ok x | .err x => ready x
   | .fields _ xs | .array _ xs | .parts _ xs => allReady xs
   | .dict _ xs => pairsReady xs
@@ -217,7 +217,7 @@ def payload : V → V
 
 /-- Only the outer constructor and the data that cannot change. -/
 def head : V → Except Stop V
-  | .later | .preload .. => .error .later
+  | .later | .preload .. | .script _ => .error .later
   | .some _ => .ok (.some .none)
   | .ok _ => .ok (.ok .none)
   | .err _ => .ok (.err .none)

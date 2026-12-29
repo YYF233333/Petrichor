@@ -1,0 +1,631 @@
+#> each case is a program
+
+
+#> 3.3.3a 5.2.1a1: a constructor, with a parameter that can be left out, and one of the engine
+#> needs Godot
+#> call f()
+#>   3 4
+#>   Node
+class P:
+	var x: int
+
+	func _init(n: int = 3) -> void:
+		x = n
+
+@reflect func f() -> void:
+	var g := P.new
+	print(g.call().x, " ", g.call(4).x)
+	var h := Node.new
+	var n := h.call()
+	print(n.get_class())
+	n.free()
+
+
+#> 3.3.3a: the constructor of a script that is named by its path
+#> call f()
+#>   a
+#>   drop a
+@reflect func f() -> void:
+	var g := preload("res://lib/item.pet").new
+	print(g.call("a").name)
+
+
+#> 3.3.3b: a class with type parameters, whose arguments are written or come from the target
+#> call f()
+#>   1 a 2
+class Box[T]:
+	var x: T
+
+	func _init(v: T) -> void:
+		x = v
+
+	static func twice(n: int) -> int:
+		return n * 2
+
+@reflect func f() -> void:
+	var g: func(int) -> Box[int] = Box.new
+	var h := Box[String].new
+	var k := Box[int].twice
+	print(g.call(1).x, " ", h.call("a").x, " ", k.call(1))
+
+
+#> 4.2.3.3 4.2.3.5 3.3.4a: a static method of another class is one target, also with `bind`
+#> call f()
+#>   true
+#>   hit 1
+#>   false
+#>   hit 2
+signal s(n: int)
+
+class P:
+	static func hit(n: int) -> void:
+		print("hit ", n)
+
+@reflect func f() -> void:
+	s.connect(P.hit)
+	print(s.is_connected(P.hit))
+	s.emit(1)
+	s.disconnect(P.hit)
+	s.emit(5)
+	print(s.is_connected(P.hit))
+	P.hit.bind(2).call()
+
+
+#> 2.6.3.2e: a bare name in an object is taken by the class of the object
+#> call f()
+#>   Q P
+class P:
+	static func who() -> String: return "P"
+	func mine() -> func() -> String: return who
+
+class Q extends P:
+	static func who() -> String: return "Q"
+
+@reflect func f() -> void:
+	print(Q.new().mine().call(), " ", P.new().mine().call())
+
+
+#> 3.3.3a: static methods of the engine's classes and of a built-in type
+#> needs Godot
+#> call f()
+#>   [1]
+#>   {"a":1}
+#>   true
+#>   (1.0, 0.0)
+@reflect func f() -> void:
+	var g: func(Variant) -> String = JSON.stringify
+	print(g.call([1]))
+	var h := JSON.stringify
+	print(h.call({"a": 1}))
+	var k := FileAccess.file_exists
+	print(k.call("res://project.godot"))
+	var m := Vector2.from_angle
+	print(m.call(0.0))
+
+
+#> 2.3.5a3 2.3.7f1: a class is a script in every place that wants a value
+#> needs Godot
+#> call f()
+#>   true true true
+#>   true
+#>   drop a
+class P:
+	pass
+
+const S = P
+
+var kept: Script = P
+
+func same(s: Script?) -> bool:
+	return s == P
+
+@reflect func f() -> void:
+	print(same(P), " ", same(S), " ", [P][0] == kept)
+	print(Item.new("a").get_script() == Item)
+
+
+#> 5.2.1a1 5.2.1a3 5.2.1b: taking a constructor, static method or script waits until the call, and only initializes the class that owns it
+#> call f()
+#>   bound
+#>   taken true true
+#>   Base
+#>   def
+#>   3
+#>   6
+#>   arg
+#>   Sub
+#>   7 true
+static func show(text: String, value: int) -> int:
+	print(text)
+	return value
+
+class Base:
+	static var a: int = show("Base", 1)
+	var v: int
+
+	func _init(n: int = 10) -> void:
+		v = n
+
+	static func tag(x: int = show("def", 2)) -> int:
+		return x + a
+
+class Sub extends Base:
+	static var b: int = show("Sub", 2)
+
+@reflect func f() -> void:
+	var s_base: Script = Base
+	var s_sub: Script = Sub
+	var f_tag := Sub.tag
+	var f_new := Sub.new
+	var f_bound := Sub.tag.bind(show("bound", 5))
+	print("taken ", s_base == Base, " ", s_sub == Sub)
+	print(f_tag.call())
+	print(f_bound.call())
+	var made := f_new.call(show("arg", 7))
+	print(made.v, " ", made is Sub)
+
+
+#> 4.2.3.3 4.2.3.4 4.2.3.5: identity of static methods, constructors and bound signal targets
+#> call f()
+#>   true false
+#>   true false true
+#>   true false
+#>   true false
+#>   true false
+#>   false
+#>   true true
+#>   3 10
+#>   false
+signal ping(a: int)
+
+class Base:
+	static func same() -> int: return 1
+	static func over() -> int: return 10
+
+class Sub extends Base:
+	static func over() -> int: return 20
+
+class Box[T]:
+	static func tag() -> int: return 1
+
+class Recv:
+	static func hit(a: int, b: int) -> void:
+		print(a, " ", b)
+
+@reflect func f() -> void:
+	print(Base.same == Sub.same, " ", Base.over == Sub.over)
+	var b: Base = Sub.new()
+	print(b.over == Sub.over, " ", b.over == Base.over, " ", b.same == Base.same)
+	var bn: func() -> Base = Base.new
+	var sn: func() -> Base = Sub.new
+	print(bn == Base.new, " ", bn == sn)
+	var ti: func() -> int = Box[int].tag
+	var ts: func() -> int = Box[String].tag
+	print(ti == Box[int].tag, " ", ti == ts)
+	var bi: func() -> Object = Box[int].new
+	var bi2: func() -> Object = Box[int].new
+	var bs: func() -> Object = Box[String].new
+	print(bi == bi2, " ", bi == bs)
+	print(Recv.hit.bind(10) == Recv.hit.bind(10))
+	ping.connect(Recv.hit.bind(10))
+	print(ping.is_connected(Recv.hit), " ", ping.is_connected(Recv.hit.bind(20)))
+	ping.emit(3)
+	ping.disconnect(Recv.hit.bind(99))
+	print(ping.is_connected(Recv.hit))
+
+
+#> 2.7.2.4a 2.7.2.6a 2.7.2.6b 2.7.3.3c: generic classes, aliases, nested classes and generic static methods as function values
+#> call f()
+#>   1 2 1
+#>   7
+#>   3:a 4:true
+#>   ok 9
+class Holder[T]:
+	static var n: int = 0
+
+	static func bump() -> int:
+		n += 1
+		return n
+
+	static func echo(x: T) -> T:
+		return x
+
+	static func pair[U](a: T, b: U) -> String:
+		return str(a) + ":" + str(b)
+
+	class Entry:
+		var v: T
+
+		func _init(x: T) -> void:
+			v = x
+
+		static func make(x: T) -> Entry:
+			return Entry.new(x)
+
+const IntHolder = Holder[int]
+const H = Holder
+
+@reflect func f() -> void:
+	var bi := IntHolder.bump
+	var bs := H[String].bump
+	print(bi.call(), " ", bi.call(), " ", bs.call())
+	var ei: func(int) -> int = Holder.echo
+	print(ei.call(7))
+	var p1 := Holder[int].pair[String]
+	var p2: func(int, bool) -> String = Holder[int].pair
+	print(p1.call(3, "a"), " ", p2.call(4, true))
+	var en := Holder[String].Entry.new
+	var em := Holder[int].Entry.make
+	print(en.call("ok").v, " ", em.call(9).v)
+
+
+#> 2.6.3.2e 2.3.5d 4.2.2.2b: a static method value taken through an object evaluates it once, checks its binding, and outlives it
+#> needs Godot
+#> call taken()
+#>   give
+#>   Sub Sub
+#> call lost()
+#>   ! BindingTerminated at `s.who`
+#> call freed()
+#>   ! BindingTerminated at `dead.who`
+class Base extends Node:
+	static func who() -> String: return "Base"
+
+class Sub extends Base:
+	static func who() -> String: return "Sub"
+
+func give(n: Base) -> Base:
+	print("give")
+	return n
+
+@reflect func taken() -> void:
+	var s := Sub.new()
+	var b: Base = s
+	var f := give(b).who
+	s.free()
+	print(f.call(), " ", f.call())
+
+@reflect func lost() -> void:
+	var s := Sub.new()
+	s.queue_free()
+	s.set_script(null)
+	var g := s.who
+	print(g.call())
+
+@reflect func freed() -> void:
+	var dead := Sub.new()
+	dead.free()
+	var h := dead.who
+	print(h.call())
+
+
+#> 2.6.3.2e 2.6.3.2d: bare static method values in initializers, accessors, static initializers, and overridden signatures
+#> call f()
+#>   Base Base Base Base alone
+#>   Sub Sub Sub
+#>   B
+class A:
+	var tag := "A"
+
+class B extends A:
+	func _init() -> void:
+		tag = "B"
+
+class Base:
+	static var init_fn: func() -> String = who
+	var inst_fn: func() -> String = who
+	var prop_fn: func() -> String:
+		get: return who
+
+	static func who() -> String: return "Base"
+	static func alone() -> String: return "alone"
+	static func from_static() -> func() -> String: return alone
+	static func fixed() -> func() -> String: return Base.who
+	static func make(x: B) -> A: return x
+	func from_lambda() -> func() -> String: return (func(): return who).call()
+
+class Sub extends Base:
+	static func who() -> String: return "Sub"
+	static func make(x: A) -> B: return B.new()
+
+@reflect func f() -> void:
+	var b: Base = Sub.new()
+	print(Base.init_fn.call(), " ", Sub.init_fn.call(), " ", Base.fixed().call(), " ", Sub.fixed().call(), " ", Sub.from_static().call())
+	print(b.inst_fn.call(), " ", b.prop_fn.call(), " ", b.from_lambda().call())
+	var m: func(B) -> A = b.make
+	print(m.call(B.new()).tag)
+
+
+#> 2.4.1a 2.3.7e 5.1.2.2d2 5.2.1a3: cross-file static method, alias constructor, guaranteed required fields, and async static method value
+#> call f()
+#>   true
+#>   a b
+#>   drop b
+#>   drop a
+#>   taken
+#>   init
+#>   8
+static func log_init() -> int:
+	print("init")
+	return 1
+
+class Base:
+	var x: Item
+
+	func _init(a: Item) -> void:
+		x = a
+
+class Sub extends Base:
+	var y: Item
+	@late var spare: Item
+	var computed: Item:
+		get: return x
+
+	func _init(a: Item, b: Item) -> void:
+		super(a)
+		y = b
+
+class Later:
+	static var ready: int = log_init()
+
+	static async func double(n: int) -> int:
+		return n * 2
+
+const S = Sub
+const Acc = Account
+
+async func run(fn: async func(int) -> int) -> void:
+	print(await fn.call(4))
+
+@reflect func f() -> void:
+	var open := Acc.open
+	print(open.call().owner_name == "")
+	if true:
+		var mk := S.new
+		var obj := mk.call(Item.new("a"), Item.new("b"))
+		print(obj.x.name, " ", obj.y.name)
+	var fn := Later.double
+	print("taken")
+	run(fn).detach()
+
+
+#> 3.3.3a 3.3.1d 3.4.1b: built-in defaults, engine signal callbacks, and deferred static calls
+#> needs Godot
+#> call f()
+#>   true true
+#>   255 ff FF
+#>   {"a":2,"b":1}
+#>   emitted
+#> frame
+#>   hit 9
+signal angle(x: float)
+
+class P:
+	static func hit(n: int) -> void:
+		print("hit ", n)
+
+@reflect func f() -> void:
+	var c := Color.from_rgba8
+	print(c.call(255, 0, 0) == Color.RED, " ", c.call(255, 0, 0, 255) == Color.RED)
+	var fmt := String.num_int64
+	print(fmt.call(255), " ", fmt.call(255, 16), " ", fmt.call(255, 16, true))
+	var js := JSON.stringify
+	print(js.call({"b": 1, "a": 2}, "", true))
+	angle.connect(Vector2.from_angle)
+	angle.emit(0.0)
+	print("emitted")
+	P.hit.call_deferred(9)
+
+
+#> 6.2.2d 3.3.3a: engine instance and static method values keep narrow integer checks
+#> needs Godot
+#> call narrow_instance()
+#>   5
+#>   ! NarrowInt at `set_prio.call(1 << 40)`
+#> call narrow_static()
+#>   ! NarrowInt at `drive.call(1 << 40)`
+@reflect func narrow_instance() -> void:
+	var node := Node.new()
+	node.queue_free()
+	var set_prio := node.set_process_priority
+	set_prio.call(5)
+	print(node.process_priority)
+	set_prio.call(1 << 40)
+
+@reflect func narrow_static() -> void:
+	var drive := DirAccess.get_drive_name
+	print(drive.call(1 << 40))
+
+
+#> 2.3.5a3 2.3.7f1 5.2.1b: inner classes, abstract classes, preload and aliases as Script values
+#> needs Godot
+#> call f()
+#>   true true true false true false
+#>   true
+#>   true true true
+#>   true
+#>   7
+#>   true
+static func log_outer() -> int:
+	print("outer init")
+	return 1
+
+class Outer:
+	static var touched: int = log_outer()
+
+	class Inner extends Node:
+		var v := 7
+
+		class Deep:
+			pass
+
+@abstract class Shape:
+	@abstract func area() -> float
+
+class Square extends Shape:
+	func area() -> float:
+		return 1.0
+
+const O1 = Outer
+const O2 = O1
+const In = Outer.Inner
+const D = Outer.Inner.Deep
+const It = preload("res://lib/item.pet")
+
+@reflect func f() -> void:
+	var s := Outer
+	var all: Array[Script] = [s, In, D, It, Item, Shape, Square]
+	print(all[0] == O2, " ", Outer.Inner == In, " ", Outer.Inner.Deep == D, " ", Outer == In, " ", It == Item, " ", Shape == Square)
+	const Local = Outer.Inner
+	print(Local == In)
+	var opt: Script? = In
+	var res: Resource = Shape
+	var v: Variant = It
+	print(opt == Some(In), " ", res == Shape, " ", v == Item)
+	var inner := Outer.Inner.new()
+	print(inner.get_script() == In)
+	inner.free()
+	var n := Node.new()
+	n.set_script(In)
+	print((n as Outer.Inner).unwrap().v)
+	n.free()
+	var inners: Array[Outer.Inner] = []
+	print(inners.get_typed_script() == Outer.Inner)
+
+
+#> 2.7.2.5 2.3.5a3 2.3.7f1: a generic class alone is one Script resource
+#> needs Godot
+#> call f()
+#>   true
+#>   true true
+class Box[T]:
+	var x: T
+
+	func _init(v: T) -> void:
+		x = v
+
+const B = Box
+
+@reflect func f() -> void:
+	var s: Script = Box
+	print(s == B)
+	print(Box[int].new(1).get_script() == Box, " ", Box[int].new(1).get_script() == Box[String].new("a").get_script())
+
+
+#> 4.2.3.3 4.2.3.5: static override identity across long base names and wider parameter lists
+#> call f()
+#>   2 true
+#>   true true true
+#>   true true
+#>   Sub 11
+#>   false
+signal sig(x: int)
+
+class VeryLongBaseClassNameThatExceedsDerivedByEnoughCharactersForUnderflow:
+	static func f() -> int: return 1
+
+class S extends VeryLongBaseClassNameThatExceedsDerivedByEnoughCharactersForUnderflow:
+	static func f() -> int: return 2
+
+class Base:
+	static func g(x: int) -> void: print("Base ", x)
+
+class Sub extends Base:
+	static func g(x: int, y: int = 10) -> void: print("Sub ", x + y)
+
+class SubSub extends Sub:
+	pass
+
+@reflect func f() -> void:
+	var long_base: VeryLongBaseClassNameThatExceedsDerivedByEnoughCharactersForUnderflow = S.new()
+	print(long_base.f.call(), " ", long_base.f == S.f)
+	var b: Base = SubSub.new()
+	var from_base := b.g
+	var h1: func(int) -> void = Sub.g
+	var h2: func(int) -> void = SubSub.g
+	print(from_base == h1, " ", from_base == h2, " ", h1 == h2)
+	sig.connect(b.g)
+	print(sig.is_connected(Sub.g), " ", sig.is_connected(SubSub.g))
+	sig.emit(1)
+	sig.disconnect(Sub.g)
+	print(sig.is_connected(b.g))
+
+
+#> 4.2.3.1 4.2.3.5 6.3.3a: instance override with wider signature keeps one identity through class, base, interface and Callable
+#> call f()
+#>   true true true
+#>   true true
+#>   true true
+#>   false false
+#>   Sub 12
+#>   false
+signal sig(x: int)
+
+interface I:
+	func f(x: int) -> void
+
+class Base implements I:
+	pub func f(x: int) -> void: print("Base ", x)
+
+class Sub extends Base:
+	pub func f(x: int, y: int = 10) -> void: print("Sub ", x + y)
+
+class Low extends Sub:
+	pass
+
+func same_callable(a: Callable, b: Callable) -> bool:
+	return a == b
+
+@reflect func f() -> void:
+	var s := Low.new()
+	var other := Low.new()
+	var b: Base = s
+	var i: I = s
+	var h: func(int) -> void = s.f
+	var h_other: func(int) -> void = other.f
+	print(b.f == h, " ", i.f == h, " ", b.f == i.f)
+	print(same_callable(b.f, s.f), " ", same_callable(i.f, s.f))
+	sig.connect(b.f)
+	print(sig.is_connected(s.f), " ", sig.is_connected(i.f))
+	print(b.f == h_other, " ", sig.is_connected(other.f))
+	sig.emit(2)
+	sig.disconnect(i.f)
+	print(sig.is_connected(b.f))
+
+
+#> 2.6.3.2e: a static method of the engine asks for the object before it too
+#> needs Godot
+#> call taken()
+#>   ! ObjectFreed at `n.get_orphan_node_ids`
+#> call called()
+#>   ! ObjectFreed at `m.get_orphan_node_ids()`
+@reflect func taken() -> void:
+	var n := Node.new()
+	n.free()
+	var ids := n.get_orphan_node_ids
+	print("not reached")
+
+@reflect func called() -> void:
+	var m := Node.new()
+	m.free()
+	print(m.get_orphan_node_ids())
+
+
+#> 3.3.1d 4.2.3.3 4.2.3.5: as a Callable, a constructor and a static method stay the functions that they are
+#> call f()
+#>   7
+#>   true true false
+#>   a
+#>   drop a
+class P:
+	static func seven() -> int: return 7
+	static func eight() -> int: return 8
+
+func run(c: Callable) -> Variant: return c.call()
+func made(c: Callable) -> Variant: return c.call("a")
+func same(a: Callable, b: Callable) -> bool: return a == b
+
+@reflect func f() -> void:
+	print(run(P.seven))
+	print(same(P.seven, P.seven), " ", same(Item.new, Item.new), " ", same(P.seven, P.eight))
+	print((made(Item.new) as Item).unwrap().name)

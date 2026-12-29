@@ -28,7 +28,7 @@ def closure (f : Closure) : M (List CoreE.EEntry) := do
           before := { codes := [([on], .op (.view (← receiverOf h.cls)) [.atom a] .none)] }
           env := { env with self := some on }
         else env := { env with self := some x }
-    if h.host.isSome then
+    if h.identity matches some (.method ..) then
       let [{ x := some x, type }] := h.captures | stop "a method of the engine has one receiver"
       if let some hold ← holdOf (← coreType type) then
         let on ← fresh "on"

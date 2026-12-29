@@ -629,10 +629,14 @@ class Linker {
 		}
 		if (const Image::Row *decl = row_of(image, r_class.name, Image::Row::DECL)) {
 			// All members are there now, and keep their addresses.
-			for (Str name : p.decls[decl->index].required) {
+			for (const auto &[name, loc] : p.decls[decl->index].required) {
 				const Member *member = member_of(r_class, image.str(name));
 				if (!member) {
 					return fail(image, LoadError::MALFORMED, r_class.name + " requires " + image.str(name) + ", which is no member of it or of a base");
+				}
+				// A base has said so of its own.
+				if (const auto own = std::find_if(r_class.members.begin(), r_class.members.end(), [&](const Member &m) { return &m == member; }); own != r_class.members.end()) {
+					own->loc = &loc;
 				}
 				if (!has(r_class.required, member)) {
 					r_class.required.push_back(member);
@@ -672,8 +676,10 @@ class Linker {
 		const Program &p = image.program();
 		if (r_class.base) {
 			r_class.dispatch = r_class.base->dispatch;
+			r_class.functions = r_class.base->functions;
 			r_class.ready = r_class.base->ready;
 		}
+		std::vector<const std::string *> filled;
 		for (const Impl &i : p.impls) {
 			if (image.str(i.owner) != r_class.name) {
 				continue;
@@ -709,6 +715,25 @@ class Linker {
 				return fail(image, LoadError::MALFORMED, line + ": " + why);
 			}
 			r_class.dispatch[*open] = entry;
+			filled.push_back(*open);
+		}
+		for (const std::string *slot : filled) {
+			// The last class above that declares the method has a slot of its own for it.
+			const size_t method = slot->find(".self.");
+			EntryRef function = r_class.dispatch[slot];
+			for (auto cls = r_class.lineage.rbegin(); method != std::string::npos && cls != r_class.lineage.rend(); ++cls) {
+				const std::string own = (*cls)->name + slot->substr(method);
+				const auto found = std::find_if(r_class.open.begin(), r_class.open.end(), [&](const std::string *p_slot) { return *p_slot == own; });
+				if (found != r_class.open.end() && r_class.dispatch.count(*found)) {
+					function = r_class.dispatch[*found];
+					break;
+				}
+			}
+			if (function == r_class.dispatch[slot]) {
+				r_class.functions.erase(slot);
+			} else {
+				r_class.functions[slot] = function;
+			}
 		}
 		const Image::Row *row = row_of(image, r_class.name, Image::Row::DECL);
 		if (!row && p.home) {

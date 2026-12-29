@@ -1,0 +1,197 @@
+#> each case is a program
+
+
+#> 3.3.3b 3.3.1b 2.3.5a3: what does not fit
+class P:
+	pass
+
+class Box[T]:
+	var x: T
+
+	func _init(v: T) -> void:
+		x = v
+
+func add(a: int, b: int) -> int:
+	return a + b
+
+func wrong() -> void:
+	var a := Box.new  #! needs_type_args at `Box.new`
+	var b: func(String) -> P = P.new  #! mismatch at `P.new`
+	var c: int = P  #! mismatch at `P`
+	add.callv([1, "a"])  #! mismatch at `"a"`
+	add.callv([1])  #! arg_count at `([1])`
+
+
+#> 2.1.1.5c 3.3.3c 2.4.1a: abstract classes, classes with unassigned required fields, and non-pub static methods cannot be taken as function values
+@abstract class Base:
+	@abstract func go() -> void
+
+class Needs:
+	var item: Item
+
+class PartialInit:
+	var item: Item
+
+	func _init(flag: bool, x: Item) -> void:
+		if flag:
+			item = x
+
+class BadSub extends Needs:
+	func _init() -> void:
+		pass
+
+func wrong() -> void:
+	var s: Script = Base
+	var ok_open := Account.open
+	var ok_item := Item.new
+	var a := Base.new  #! abstract_new at `Base.new`
+	var e := Account.secret  #! not_pub at `secret`
+	print(s, ok_open, ok_item)
+
+func missing_required() -> void:
+	var b := Needs.new  #! missing_fields at `new`
+	var c := PartialInit.new  #! missing_fields at `new`
+	var d := BadSub.new  #! missing_fields at `new`
+
+
+#> 2.7.2.1a 2.7.2.1b 2.7.2.3 2.7.2.4a 2.7.2.5: generic classes and static methods require settled valid type arguments
+class Plain:
+	pass
+
+class Box[T]:
+	var x: T
+
+	func _init(v: T) -> void:
+		x = v
+
+	static func twice(n: int) -> int:
+		return n * 2
+
+class Sorted[T: Ord]:
+	func _init(v: T) -> void:
+		pass
+
+	static func tag() -> int:
+		return 1
+
+class Outer[T]:
+	class Inner:
+		pass
+
+func wrong() -> void:
+	var s1: Script = Box
+	var s2: Script = Outer
+	var a := Box.twice  #! needs_type_args at `Box.twice`
+	var b: func(int) -> int = Box.twice  #! needs_type_args at `Box.twice`
+	var c := Box[int, String].new  #! type_args at `Box[int, String]`
+	var d := Sorted[Plain].new  #! lacks at `Plain`
+	var e := Sorted[Plain].tag  #! lacks at `Plain`
+	var g := Box[int]  #! no_value at `Box[int]`
+	print(Outer[int].Inner)  #! no_value at `Outer[int].Inner`
+	print(s1, s2)
+
+
+#> 2.3.5b 2.3.7f3 2.7.2.5 2.1.4.2: types without a runtime value and their aliases are refused as values
+struct S:
+	pass
+
+interface I:
+	pass
+
+enum E { One(x: int) }
+
+class Box[T]:
+	pass
+
+const N = Node
+const St = S
+const Ifc = I
+const En = E
+const BI = Box[int]
+const Int = int
+const Opt = int?
+const Arr = Array[int]
+
+func wrong() -> void:
+	print(Node)  #! no_value at `Node`
+	print(S)  #! no_value at `S`
+	print(I)  #! no_value at `I`
+	print(E)  #! no_value at `E`
+	print(Box[int])  #! no_value at `Box[int]`
+	print(N)  #! no_value at `N`
+	print(St)  #! no_value at `St`
+	print(Ifc)  #! no_value at `Ifc`
+	print(En)  #! no_value at `En`
+	print(BI)  #! no_value at `BI`
+	print(Int)  #! no_value at `Int`
+	print(Opt)  #! no_value at `Opt`
+	print(Arr)  #! no_value at `Arr`
+
+
+#> 2.6.3.2e 2.2.2b 3.4.1d 3.3.1d: ambiguous bare static methods, _init, and async static restrictions
+signal ping(n: int)
+
+class Base:
+	static func who() -> String: return "Base"
+	static func leak() -> func() -> String: return who  #! two_meanings at `who`
+	static func ok() -> func() -> String: return Base.who
+	static async func later(n: int) -> void: pass
+
+class Sub extends Base:
+	static func who() -> String: return "Sub"
+
+	func bad_init() -> void:
+		var f := self._init  #! init_call at `_init`
+		print(f)
+
+	func by_hand() -> void:
+		_init()  #! init_call at `_init`
+		self._init()  #! init_call at `_init`
+
+func bad_async() -> void:
+	ping.connect(Base.later)  #! mismatch at `Base.later`
+	Base.later.call_deferred(1)  #! no_member at `call_deferred`
+
+
+#> 2.6.3.3a: `super` static method cannot be taken as a value
+class Base:
+	static func who() -> String: return "Base"
+
+class Sub extends Base:
+	static func who() -> String: return "Sub"
+	static func bad_super() -> func() -> String: return super.who  #! super_value at `super`
+
+
+#> 3.3.3a 3.3.3b 2.6.3.1 2.3.4: engine and built-in static method values enforce exact function subtyping
+func wrong() -> void:
+	var ok_node: func() -> Object = Node.new
+	var a: func(int) -> String = FileAccess.file_exists  #! mismatch at `FileAccess.file_exists`
+	var b: func(int) -> Vector2 = Vector2.from_angle  #! mismatch at `Vector2.from_angle`
+	var c: func() -> Node2D = Node.new  #! mismatch at `Node.new`
+	var d := Vector2.new  #! no_member at `new`
+	print(ok_node)
+
+
+#> 3.3.1b 3.2.4e 3.4.2d: `callv` static checks on literals, non-arrays, return type, and dropped async tasks
+func add(a: int, b: int = 1) -> int:
+	return a + b
+
+func one(a: int) -> void:
+	pass
+
+async func later(a: int) -> int:
+	return a
+
+func wrong() -> void:
+	add.callv([])  #! arg_count at `([])`
+	add.callv([1, 2, 3])  #! arg_count at `([1, 2, 3])`
+	add.callv([1, "a"])  #! mismatch at `"a"`
+	add.callv([None])  #! mismatch at `None`
+	add.callv([one(1)])  #! no_value at `one(1)`
+	add.callv()  #! arg_count at `()`
+	add.callv([1], [2])  #! arg_count at `([1], [2])`
+	add.callv(1)  #! mismatch at `1`
+	add.callv("ab")  #! mismatch at `"ab"`
+	var s: String = add.callv([1, 2])  #! mismatch at `add.callv([1, 2])`
+	later.callv([1])  #! dropped at `later.callv([1])`
+	add.callv(a = [1])  #! named_arg at `a`

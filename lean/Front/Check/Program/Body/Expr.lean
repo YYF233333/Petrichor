@@ -74,11 +74,6 @@ def connected (and_ : Bool) : List (Exp × Option Bool) → Exp
   | (e, known) :: es => if and_ then picked e known (connected and_ es) (bool false) (.builtin .bool)
     else picked e known (bool true) (connected and_ es) (.builtin .bool)
 
-/-- `e` as a `t` that is above its type. -/
-def seenAs (at_ : Out.Place) (t : Ty) (e : Exp) : Exp :=
-  let x : Form [e.type] e.type := .arg 0
-  if e.type = t then e else .op at_ { form := Builtin.asType t x } [e]
-
 /-! ## `is` and `as` -/
 
 /-- A `u` as a `t`, if it is one (§3.1.3). `sure`: each is. `ours`: its class is one of this language, so a reference to
@@ -259,6 +254,32 @@ where
     | .some v | .ok v | .err v => resource? v
     | _ => none
 
+/-- What the construction of `c` leaves empty and `given` does not have. -/
+private def owed (c : DeclId) («given» : List DeclId) (v : DeclView) : Option (Issue × List Stand) :=
+  match (v.item (.required c)).filter (!given.contains ·) with
+  | [] => none
+  | ds => some (.missingFields (ds.filterMap fun d => (v.decl? d).bind (·.name)), ds.map fun d => .code (declPlace v d))
+
+/-- §5.1.2.2d2a: `C.new(...)`, whose arguments stand at `at_` and set `given` by name, gives what the construction
+leaves empty. `Item.required` comes after every body (`DeclView.stratum`), so no step of a body can ask this. -/
+private def filled_5_1_2_2 {σ : Type} (at_ : Out.Place) (c : DeclId) («given» : List DeclId) : Judge σ Unit :=
+  .refuted (owed c given) at_
+
+/-- `e` asks for a static function of the engine by the value `a`, or calls it with arguments that run before. An object has to be
+there then, as for any other of its methods (§2.6.3 point 2). -/
+def onLive (at_ : Out.Place) (a : Option Exp) (e : Exp) : Exp :=
+  match a with
+  | none => e
+  | some a =>
+  if !Builtin.Host.isObject a.type then behind (some a) e else
+  let live (Γ : List Ty) (x : Form Γ a.type) : Form Γ .void :=
+    .case (Builtin.of1 Library.rt_object_alive (Builtin.asObject a.type x)) .bool (.raise "ObjectFreed" (.cons .unit .nil))
+  let late : Option Exp := do
+    let .op at_ op args := e | none
+    let rest ← operands? (a.type :: op.wants) 1 op.wants
+    return .op at_ { op with wants := a.type :: op.wants, form := .seq (live _ (.arg 0)) (.on rest op.form) } (a :: args)
+  late.getD (.after (.op at_ { form := live [a.type] (.arg 0) } [a]) e)
+
 /-- The value of the name or member `b`; none if it stands for a type or a function. `a` is the value before its dot. -/
 def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let n := b.node
@@ -272,24 +293,29 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       return none
     | .method .. => do
       let some h := c.closures.lookup n | lost c n
-      let [receiver] := h.captures | lost c n
-      pure (.closure at_ h [← hostReceiver c b a receiver.type])
+      match h.captures with
+      | [] => pure (onLive at_ a (.closure at_ h []))
+      | [receiver] => do pure (.closure at_ h [← hostReceiver c b a receiver.type])
+      | _ => lost c n
+    | .maker d .. => do
+      let some h := c.closures.lookup n | lost c n
+      -- No call of it could give these by name (§3.3 point 3).
+      filled_5_1_2_2 ⟨c.site.piece, .name n⟩ d []
+      pure (.closure at_ h [])
+    | .script d _ => do
+      -- Each class with type arguments has a script of its own there.
+      if ← takesArguments d then noCode "a class with type parameters as a script" at_
+      pure (.op at_ { wants := [], form := Builtin.classScript d } [])
     | .function fn => do
       let d := fn.decl
       let some defn ← decl? d | lost c n
       let some owner := defn.parent | lost c n
       -- A struct sets no class up and has no binding. Of its functions only a static one gets here (`Read.function`).
       let ofStruct := (← decl? owner).any (·.kind matches .struct_)
-      let on := !ofStruct && (!defn.static || (b.from_ matches .value _) || ((b.from_ matches .bare) && c.site.self))
-      if defn.static && !ofStruct then
-        -- Only the current class is known to be initialized already (§5.2.1).
-        let here := match c.view.ty with
-          | .cls (.script k) args => k == owner && args.isPrefixOf fn.typeArgs
-          | _ => false
-        if !here then noCode "a static function value of another class" at_
-        if on && c.classes.any (fun cs => cs.all.toList.any fun (_, cls) =>
-            cls.fills.any fun f => f.asked == d && f.runs != d) then
-          noCode "a static function value overridden in a subclass" at_
+      let on ← if ofStruct then pure false else if !defn.static then pure true else match b.from_ with
+        | .value _ => pure true
+        | .bare => c.selectsStatic owner
+        | _ => pure false
       let on ← if on then some <$> receiver c b a else pure none
       let f : Exp := .function at_ on owner fn
       pure (if ofStruct then behind a f else f)
@@ -444,17 +470,6 @@ def given (k : Callee) (x : NameId) (n : UInt32) (e : Exp) : Judge St Given := d
   let some target := k.sets.lookup x | lost c n
   return .mk ⟨c.site.piece, .name n⟩ target.member e
 
-/-- What the construction of `c` leaves empty and `given` does not have. -/
-private def owed (c : DeclId) («given» : List DeclId) (v : DeclView) : Option (Issue × List Stand) :=
-  match (v.item (.required c)).filter (!given.contains ·) with
-  | [] => none
-  | ds => some (.missingFields (ds.filterMap fun d => (v.decl? d).bind (·.name)), ds.map fun d => .code (declPlace v d))
-
-/-- §5.1.2.2d2a: `C.new(...)`, whose arguments stand at `at_` and set `given` by name, gives what the construction
-leaves empty. `Item.required` comes after every body (`DeclView.stratum`), so no step of a body can ask this. -/
-private def filled_5_1_2_2 {σ : Type} (at_ : Out.Place) (c : DeclId) («given» : List DeclId) : Judge σ Unit :=
-  .refuted (owed c given) at_
-
 /-- §6.6.3.1: what the root's class leaves empty and no scene can store has to be given where the scene is instantiated.
 A variable that the host finds by its name can come from the file, so of that one nothing is certain here. -/
 private def filled_6_6_3_1 {σ : Type} (at_ : Out.Place) (c : DeclId) («given» : List DeclId) : Judge σ Unit :=
@@ -507,9 +522,9 @@ def operated (n : UInt32) (b : Before) (a : Option Worked) (receiver : Check.Rec
   | .unused, _, a =>
     let x ← apply args
     -- A static function of the engine, behind a value.
-    match a.bind Worked.exp?, x with
-    | some a, ⟨.val m t o, .val e⟩ => return ⟨.val m t o, .val (behind a e)⟩
-    | _, x => return x
+    match x with
+    | ⟨.val m t o, .val e⟩ => return ⟨.val m t o, .val (onLive (c.at_ n) (a.bind Worked.exp?) e)⟩
+    | x => return x
   | .changed, .value _, some x => writtenBack c n (← apply (x :: args))
   | .read, .value _, some x => apply (x :: args)
   | _, .bare, _ | _, .super, _ => apply (ownObject c n :: args)
@@ -541,7 +556,7 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
       | .err => ⟨.err n s, .err p⟩
     | _ => lost c n
   | .observe _ => operated c n b a .unused args
-  | .connection .. => operated c n b a .read args
+  | .connection .. | .unpack => operated c n b a .read args
   | .oneOf es receiver => do
     let [e] := es | operated c n b a receiver args
     let some t := c.extraOperand e.extra | operated c n b a receiver args
@@ -610,7 +625,7 @@ def expr : Expr → Judge St Worked
       -- The check looks at what stands in the brackets, and leaves nothing at the name.
       | .name b Front.Word.is_instance_of, _ => noCode "`is_instance_of`" (c.at_ b.id)
       | .name b Front.Word.preload, .call k as :: ls => do
-        if ← preloadedType k.id then links { node := k.id } none ls
+        if ← preloadedType k.id then links { node := k.id } (← reached c { node := k.id } none ls) ls
         else do
           let args ← arguments false as
           links { node := k.id } (some (← called c k.id { node := b.id } none args)) ls
@@ -734,7 +749,7 @@ def links (b : Before) (a : Option Worked) : List Link → Judge St Worked
   | .call l as :: ls => do
     let k ← look (.callee l.id)
     -- Where the arguments decide which signature it is, they keep their form until that is chosen.
-    let args ← arguments k.open_ as
+    let args ← if k.items then itemsOf as else arguments k.open_ as
     let x ← called c l.id b a args
     links { node := l.id } (some (← if ls.isEmpty then pure x else settled c l.id x)) ls
   | .subscript l e :: ls => do
@@ -763,6 +778,20 @@ def links (b : Before) (a : Option Worked) : List Link → Judge St Worked
     let t ← look (.read l.id)
     let x ← value l.id t (.try_ (c.at_ l.id) e t.ty { form := exit } always)
     links { node := l.id } (some (← if ls.isEmpty then pure x else settled c l.id x)) ls
+
+/-- The items of the array that is the only argument, as arguments. -/
+def itemsOf : List Arg → Judge St (List Passed)
+  | [.value e] => itemsIn e
+  | _ => return []
+
+def itemsIn : Expr → Judge St (List Passed)
+  | .array _ es => passed es
+  | .paren _ e => itemsIn e
+  | e => lost c e.id
+
+def passed : List Expr → Judge St (List Passed)
+  | [] => pure []
+  | e :: es => do return { value := ← settled c e.id (← expr e) } :: (← passed es)
 
 def arguments (waits : Bool) : List Arg → Judge St (List Passed)
   | [] => pure []

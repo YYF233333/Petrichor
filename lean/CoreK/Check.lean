@@ -1606,7 +1606,9 @@ def builtinTyNames : List String :=
 
 /-- The fixed-arity synchronous function of entry or slot `c` (§8.2.1 point 3, §8.2.2).
 After the context it takes the values kept at creation, then every argument of the
-function. An object method keeps only the binding, an engine's the object. A closure owns what the entry
+function. An object method keeps only the binding, an engine's the object. A static function
+of a class keeps nothing, though its entry stands in a slot and takes a receiver: a call gives it
+one whose binding has ended. Its slot is looked into for an object when the function is made. A closure owns what the entry
 borrows, with no holding on the arguments of subsequent calls. -/
 def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : TyId) : Option Request := do
   let .func ps 0 none result ← p.types[f.toNat]? | none
@@ -1620,7 +1622,7 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
   let make (params : Array TyId) (take borrows : Array UInt32) (pres : List Pre := []) : Request :=
     { name, params, take, borrows, yields := false, enters := some c.name, pres
       replies := #[{ tag := "made", payload := #[f] }] }
-  if name == "func.method." ++ c.name then
+  if name == "func.method." ++ c.name || (c.slot && name == "func.static." ++ c.name) then
     let cls ← p.receiver c
     guard (n == 1)
     let live (i : Nat) : Pre := { check := "", args := [.read ("rt.binding_live." ++ cls) #[] [.arg i]], fault := "BindingTerminated" }
@@ -1636,7 +1638,10 @@ def Program.functionRequest (p : Program) (name : String) (c : Contract) (f : Ty
     guard (name == s!"func.method.engine.{cls}.{m}.{c.name}")
     return make #[object] #[] #[0] [{ check := "", args := [.read "rt.object_alive" #[] [.arg 0]], fault := "ObjectFreed" }]
   if name == "func.static." ++ c.name then
-    guard (n == 0)
+    guard (n == 0 || (n == 1 && (p.receiver c).isSome))
+    return make #[] #[] #[]
+  if name.startsWith "func.static.engine." || name.startsWith "func.static.new." then
+    guard (n == 0 && name.endsWith ("." ++ c.name))
     return make #[] #[] #[]
   if name == "func.self." ++ c.name then
     let some first := kept[0]? | none

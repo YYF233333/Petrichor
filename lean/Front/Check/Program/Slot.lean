@@ -65,4 +65,15 @@ inductive Slot where
   | prop (p : HostProp)
   deriving DecidableEq
 
+/-- What a function is, where its entry does not say it: each place that takes it makes an entry of its own, and all of
+them give one function (§4.2.3). -/
+inductive Identity where
+  /-- A method of the engine, whose receiver, the one capture, is not held (§4.2.3 point 1). -/
+  | method (cls name : NameId)
+  /-- A static method of the engine, of a class or of a built-in type. -/
+  | static (cls name : NameId)
+  | ofBuiltin (type : Builtin) (name : NameId)
+  /-- `C.new`. -/
+  | new (cls : ClassRef) (args : List Ty := [])
+
 end Front.Check.Program

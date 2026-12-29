@@ -22,9 +22,10 @@ struct FunctionSite {
 	const std::string *slot; // Of a method that can be overridden (Image::slots), else null.
 	Kind kind;
 	// What goes behind the Ctx, before the arguments of a call: what a closure
-	// captured, or the receiver.
+	// captured, or the receiver. The entry of a static function in a slot gets one
+	// that has ended (spec §2.6.3 第 2 点).
 	std::vector<const TypeRecord *> bound;
-	const std::string *host = nullptr; // "Class.m" of the engine, one method for all entries. Its receiver has the binding 0.
+	const std::string *known = nullptr; // Says which function it is, for all entries: "Class.m" of the engine, whose receiver has the binding 0, or "new.C".
 	const TypeRecord *optional = nullptr; // Its signature, if a call can leave arguments out.
 	bool binds = false; // A bind closure calls its first capture and has the same receiver (§5.3.5).
 	bool self = false; // A named closure receives itself before its captures (§2.3.2, §4.2.3).
@@ -41,6 +42,7 @@ struct Function {
 	// What a call enters. It is nowhere for a method of a receiver whose binding
 	// had ended, and no call through that one gets so far (rt.callable).
 	EntryRef target;
+	EntryRef same; // Says which function it is, as Class::functions does.
 	std::vector<Slot> bound;
 	std::vector<std::shared_ptr<const void>> retained; // Released before image and implementation.
 };

@@ -13,15 +13,9 @@ Operations of src/ops/methods.txt that src/compiler/language_gen.py cannot read
 namespace Check.Builtin
 open Types SyntaxKinds
 
-abbrev int : Ty := .builtin .int
-abbrev float : Ty := .builtin .float
-abbrev bool : Ty := .builtin .bool
 abbrev string : Ty := .builtin .string
 
 /-- Steps on forms, which stand for the operands of a row. -/
-def of1 {Γ : List Ty} {a t : Ty} (r : Row [a] t) (x : Form Γ a) : Form Γ t := .row r (.cons x .nil)
-def of2 {Γ : List Ty} {a b t : Ty} (r : Row [a, b] t) (x : Form Γ a) (y : Form Γ b) : Form Γ t :=
-  .row r (.cons x (.cons y .nil))
 def of3 {Γ : List Ty} {a b c t : Ty} (r : Row [a, b, c] t) (x : Form Γ a) (y : Form Γ b) (z : Form Γ c) : Form Γ t :=
   .row r (.cons x (.cons y (.cons z .nil)))
 def negated {Γ : List Ty} (x : Form Γ bool) : Form Γ bool := of1 (core .notBool) x

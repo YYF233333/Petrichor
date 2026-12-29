@@ -1,0 +1,423 @@
+#> each case is a program
+
+
+#> 3.3.1b 3.2.4e: a literal gives each parameter its item, which is built for it
+#> call f()
+#>   [1.0, 2.0]
+#>   3
+func h(a: Array[float]) -> Array[float]:
+	return a
+
+func three() -> int:
+	return 3
+
+@reflect func f() -> void:
+	print(h.callv([[1, 2]]))
+	var g := three
+	print(g.callv([]))
+
+
+#> 3.3.1b: an array with a type converts its items as an argument does
+#> call f()
+#>   3
+#>   3.0
+func add(a: int, b: int) -> int:
+	return a + b
+
+func add_floats(a: float, b: float) -> float:
+	return a + b
+
+@reflect func f() -> void:
+	var xs := [1, 2]
+	print(add.callv(xs))
+	print(add_floats.callv(xs))
+
+
+#> 3.3.1b: a plain array has each item looked at when it is called
+#> call f([1, 2])
+#>   3
+#> call f([1, "a"])
+#>   ! CallArgs at `add.callv(xs)`
+#> call f([1, 2.5])
+#>   ! CallArgs at `add.callv(xs)`
+#> call f([])
+#>   ! CallArgs at `add.callv(xs)`
+func add(a: int, b: int) -> int:
+	return a + b
+
+@reflect func f(xs: Array) -> void:
+	print(add.callv(xs))
+
+
+#> 3.3.1b: no argument is dropped or made up
+#> call f()
+#>   ! CallArgs at `add.callv(xs)`
+func add(a: int, b: int) -> int:
+	return a + b
+
+@reflect func f() -> void:
+	var xs := [1, 2, 3]
+	print(add.callv(xs))
+
+
+#> 3.3.1b 5.3.1: `callv` of an async function gives its task
+#> call f()
+#>   3
+async func add(a: int, b: int) -> int:
+	return a + b
+
+async func run() -> void:
+	print(await add.callv([1, 2]))
+
+@reflect func f() -> void:
+	run().detach()
+
+
+#> 3.3.1b 3.2.4e 3.2.1e 3.2.1g1 3.2.1g3 3.2.1h: a literal builds heterogeneous targets including structs and lambdas
+#> call f()
+#>   [] true None Ok(2.0) 13 5
+struct Hit:
+	var damage: int
+
+func mix(a: Array[float], b: Dictionary[StringName, int], c: int?, d: Result[float, String], fn: func(int) -> int, h: Hit) -> String:
+	return str(a) + " " + str(b.has(&"k") and b[&"k"] == 1) + " " + str(c) + " " + str(d) + " " + str(fn.call(3)) + " " + str(h.damage)
+
+@reflect func f() -> void:
+	print(mix.callv([[], {k = 1}, None, Ok(2), func(x): return x + 10, Hit(damage = 5)]))
+
+
+#> 3.3.1b 3.1.1: a typed array handles defaults, zero-parameter calls, conversions, structs, and rejects incompatible later slots at run time
+#> call ok()
+#>   3 3.5 end
+#>   3 4.0 end
+#>   9
+#>   2
+#>   7 7.0
+#>   4
+#> call bad_slot()
+#>   ! CallArgs at `opt.callv(three)`
+#> call bad_zero()
+#>   ! CallArgs at `zero.callv(one_s)`
+enum Mode { LOW = 2, HIGH = 5 }
+
+struct Hit:
+	var damage: int
+
+class A:
+	var v := 1
+
+class B extends A:
+	pass
+
+func opt(a: int, b: float = a + 0.5, c: String = "end") -> String:
+	return str(a) + " " + str(b) + " " + c
+
+func zero() -> int:
+	return 9
+
+func take_a(x: A, y: A?) -> int:
+	return x.v + y.unwrap().v
+
+func add(a: int, b: int) -> int:
+	return a + b
+
+func add_floats(a: float, b: float) -> float:
+	return a + b
+
+func take_hit(h: Hit) -> int:
+	return h.damage
+
+@reflect func ok() -> void:
+	var one: Array[int] = [3]
+	var two: Array[int] = [3, 4]
+	print(opt.callv(one))
+	print(opt.callv(two))
+	var empty: Array[String] = []
+	print(zero.callv(empty))
+	var bs: Array[B] = [B.new(), B.new()]
+	print(take_a.callv(bs))
+	var ms: Array[Mode] = [Mode.LOW, Mode.HIGH]
+	print(add.callv(ms), " ", add_floats.callv(ms))
+	var hs: Array[Hit] = [Hit(damage = 4)]
+	print(take_hit.callv(hs))
+
+@reflect func bad_slot() -> void:
+	var three: Array[int] = [3, 4, 5]
+	print(opt.callv(three))
+
+@reflect func bad_zero() -> void:
+	var one_s: Array[String] = ["x"]
+	print(zero.callv(one_s))
+
+
+#> 3.3.1b 6.1.1 6.1.2.1 6.1.2.2e: a plain array checks defaults, nullability, object subtypes, scripts, typed arrays and booleans
+#> call ok()
+#>   1 hi None None
+#>   1 hi None None
+#>   1 hi Some(7) None
+#>   dog
+#>   true
+#>   3
+#> call bad_subtype()
+#>   ! CallArgs at `take_dog.callv(wrong_animal)`
+#> call bad_typed_array()
+#>   ! CallArgs at `sum_typed.callv(raw_box)`
+#> call bad_bool()
+#>   ! CallArgs at `add.callv(bool_args)`
+#> call bad_null()
+#>   ! CallArgs at `add.callv(null_args)`
+class Animal:
+	func label() -> String: return "animal"
+
+class Dog extends Animal:
+	func label() -> String: return "dog"
+
+func describe(a: int, b: String, c: int? = None, d: Animal? = None) -> String:
+	return str(a) + " " + b + " " + str(c) + " " + str(d)
+
+func take_animal(a: Animal) -> String:
+	return a.label()
+
+func take_dog(d: Dog) -> String:
+	return d.label()
+
+func same_script(s: Script) -> bool:
+	return s == Dog
+
+func sum_typed(xs: Array[int]) -> int:
+	return xs[0] + xs[1]
+
+func add(a: int, b: int) -> int:
+	return a + b
+
+@reflect func ok() -> void:
+	var a1: Array = [1, "hi"]
+	var a2: Array = [1, "hi", null, null]
+	var a3: Array = [1, "hi", 7]
+	print(describe.callv(a1))
+	print(describe.callv(a2))
+	print(describe.callv(a3))
+	var dogs: Array = [Dog.new()]
+	print(take_animal.callv(dogs))
+	var scripts: Array = [Dog]
+	print(same_script.callv(scripts))
+	var ints: Array[int] = [1, 2]
+	var typed_box: Array = [ints]
+	print(sum_typed.callv(typed_box))
+
+@reflect func bad_subtype() -> void:
+	var wrong_animal: Array = [Animal.new()]
+	print(take_dog.callv(wrong_animal))
+
+@reflect func bad_typed_array() -> void:
+	var raw_inner: Array = [1, 2]
+	var raw_box: Array = [raw_inner]
+	print(sum_typed.callv(raw_box))
+
+@reflect func bad_bool() -> void:
+	var bool_args: Array = [true, 1]
+	print(add.callv(bool_args))
+
+@reflect func bad_null() -> void:
+	var null_args: Array = [1, null]
+	print(add.callv(null_args))
+
+
+#> 3.3.1b 6.1.2.1d2: a plain array rejects a node whose script was removed or that was freed
+#> needs Godot
+#> call lost_script()
+#>   ! CallArgs at `take_unit.callv(lost)`
+#> call freed_node()
+#>   ! CallArgs at `take_node.callv(gone)`
+class Unit extends Node:
+	var hp := 5
+
+func take_unit(u: Unit) -> int:
+	return u.hp
+
+func take_node(n: Node?) -> bool:
+	return n == None
+
+@reflect func lost_script() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	u.set_script(null)
+	var lost: Array = [u]
+	print(take_unit.callv(lost))
+
+@reflect func freed_node() -> void:
+	var n := Node.new()
+	n.free()
+	var gone: Array = [n]
+	print(take_node.callv(gone))
+
+
+#> 3.3.1b 3.3.4a 3.3.3a: `callv` works on bound functions, constructors and static methods
+#> call ok()
+#>   250 125 250
+#>   3 4 4
+#>   5
+#> call bad_bound()
+#>   ! CallArgs at `bound.callv(too_many)`
+class P:
+	var x: int
+
+	func _init(n: int = 3) -> void:
+		x = n
+
+	static func add(a: int, b: int) -> int:
+		return a + b
+
+func calc(a: int, b: int, c: int = 100) -> int:
+	return a * 100 + b * 10 + c
+
+@reflect func ok() -> void:
+	var h := calc.bind(5)
+	var one := [1]
+	print(h.callv([1]), " ", h.callv([1, 2]), " ", h.callv(one))
+	var mk := P.new
+	var four := [4]
+	print(mk.callv([]).x, " ", mk.callv([4]).x, " ", mk.callv(four).x)
+	print(P.add.callv([2, 3]))
+
+@reflect func bad_bound() -> void:
+	var bound := calc.bind(5)
+	var too_many := [1, 2, 3]
+	print(bound.callv(too_many))
+
+
+#> 3.3.1b 3.3.3a 6.2.2d: `callv` on engine and built-in method values keeps narrow integer checks
+#> needs Godot
+#> call ok()
+#>   (1.0, 0.0)
+#>   [1,2]
+#>   5
+#> call narrow()
+#>   ! NarrowInt at `set_prio.callv(bad)`
+@reflect func ok() -> void:
+	print(Vector2.from_angle.callv([0.0]))
+	print(JSON.stringify.callv([[1, 2]]))
+	var node := Node.new()
+	node.set_process_priority.callv([5])
+	print(node.process_priority)
+	node.free()
+
+@reflect func narrow() -> void:
+	var node := Node.new()
+	node.queue_free()
+	var set_prio := node.set_process_priority
+	var bad := [1 << 40]
+	set_prio.callv(bad)
+
+
+#> 3.3.1b 3.2.4h 4.1.1.1b1 4.3.1.1b 4.3.1.2d 5.2.1a3: `callv` order of evaluation, static initialization, argument snapshot and release
+#> call f()
+#>   fn
+#>   arg1
+#>   init
+#>   def
+#>   body
+#>   13
+#>   30 0
+#>   10 0
+#>   in
+#>   ab
+#>   drop b
+#>   drop a
+static func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+class Counter:
+	static var ready: int = say("init", 1)
+
+	static func add(a: int, b: int = say("def", 10)) -> int:
+		print("body")
+		return a + b
+
+var shared: Array[int] = [10]
+
+func pick() -> func(int, int = ...) -> int:
+	print("fn")
+	return Counter.add
+
+func grow_and_pick() -> func(int, int) -> int:
+	shared.append(20)
+	return consume
+
+func consume(a: int, b: int) -> int:
+	shared.clear()
+	return a + b
+
+func clear_shared() -> int:
+	shared.clear()
+	return 0
+
+func with_default(a: int, b: int = clear_shared()) -> int:
+	return a + b
+
+func keep(a: Item, b: Item) -> String:
+	print("in")
+	return a.name + b.name
+
+@reflect func f() -> void:
+	print(pick().callv([say("arg1", 3)]))
+	print(grow_and_pick().callv(shared), " ", shared.size())
+	shared = [10]
+	print(with_default.callv(shared), " ", shared.size())
+	print(keep.callv([Item.new("a"), Item.new("b")]))
+
+
+#> 3.3.1b 5.3.1b: `callv` of an async function with typed and plain arrays, and failing before adoption
+#> call ok()
+#>   15 5
+#> call bad_before_adopt()
+#>   ! CallArgs at `add.callv(bad)`
+async func add(a: int, b: int = 10) -> int:
+	return a + b
+
+async func run() -> void:
+	var xs := [5]
+	var raw: Array = [2, 3]
+	print(await add.callv(xs), " ", await add.callv(raw))
+
+@reflect func ok() -> void:
+	run().detach()
+
+@reflect func bad_before_adopt() -> void:
+	var bad := [1, 2, 3]
+	var t := add.callv(bad)
+	t.detach()
+	print("not reached")
+
+
+#> 3.3.1b 3.2.4e 3.4.4a: the items of a literal are arguments like any others
+#> call f()
+#>   [2, 3]
+#>   3
+#>   5
+#>   Some(4) None
+#>   6 9
+class Box:
+	var n: int = 0
+
+func add(a: int, b: int) -> int: return a + b
+func each(xs: Array[int], g: func(int) -> int) -> Array[int]: return xs.map(g)
+func same(b: Box) -> Box: return b
+
+func next(x: int?) -> int?:
+	return add.callv([x?, 1])
+
+async func later(n: int) -> int: return n
+
+async func run() -> void:
+	var b := Box.new()
+	same.callv([b]).n = 9
+	print(add.callv([await later(2), await later(4)]), " ", b.n)
+
+@reflect func f() -> void:
+	print(each.callv([[1, 2], func(x): return x + 1]))
+	print(add.callv(([1, 2])))
+	print((func(x: int, y: int): return x * y).bind(5).callv([1]))
+	print(next(3), " ", next(None))
+	run().detach()

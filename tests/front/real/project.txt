@@ -18,14 +18,7 @@ language/combat_check.pet:77: internal: [unsupported] The compiler does not supp
 language/constant_check.pet:11: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
 language/constant_check.pet:16: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
 language/constant_check.pet:99: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
-language/constant_check.pet:189: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
 language/constant_check.pet:195: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
-language/construct_check.pet:43: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
-language/construct_check.pet:83: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
-language/construct_check.pet:90: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
-language/construct_check.pet:111: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
-language/construct_private.pet:17: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
-language/container_check.pet:257: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/container_check.pet:279: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/container_check.pet:299: not_by_name at `"tally"`: The engine finds "tally" by its name only if it is marked @reflect.
 language/container_check.pet:300: not_by_name at `"bump"`: The engine finds "bump" by its name only if it is marked @reflect.
@@ -87,7 +80,6 @@ language/export_revert.pet:20: lacks at `Result[int, String]`: The inspector can
 language/export_revert.pet:21: [unsupported] The compiler does not support @export yet.
 language/export_revert.pet:21: lacks at `Result[int?, String]`: The inspector cannot edit "Result[int?, String]", so it cannot be exported.
 language/export_revert.pet:22: [unsupported] The compiler does not support @export yet.
-language/free_check.pet:70: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
 language/freed_ref_check.pet:23: mismatch at `Holder(n = held)`: Expected "Variant", found "Holder".
 language/gd_view_check.pet:6: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:9: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
@@ -116,18 +108,12 @@ language/inherit_child.pet:43: override at `deep_count`: "deep_count" overrides 
 language/inherit_child.pet:45: override at `counted`: "counted" overrides a function that takes "int?", so "value" cannot ask for "int??". It has to fit this (res://language/inherit_base.pet:76:6).
 language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" overrides a function that returns "InheritBase.LayerHit??", so it cannot return "InheritBase.LayerHit?". It has to fit this (res://language/inherit_base.pet:78:6).
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" overrides a function that returns "(func() -> int)??", so it cannot return "(func() -> int)?". It has to fit this (res://language/inherit_base.pet:80:6).
-language/inner_check.pet:61: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
-language/inner_check.pet:66: internal: [unsupported] The compiler does not support this yet (a type or a function as a value).
-language/inner_check.pet:70: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
 language/iteration_check.pet:38: internal: [unsupported] The compiler does not support this yet (a user-defined iterator).
 language/iteration_check.pet:48: internal: [unsupported] The compiler does not support this yet (a user-defined iterator).
 language/iteration_check.pet:58: internal: [unsupported] The compiler does not support this yet (a user-defined iterator).
-language/lambda_check.pet:64: internal: [unsupported] The compiler does not support this yet (engine: not written yet).
 language/lambda_check.pet:137: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/lambda_check.pet:229: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
-language/lambda_check.pet:248: internal: [unsupported] The compiler does not support this yet (classes: not written yet).
 language/lambda_check.pet:268: mismatch at `func() -> int?: return None`: Expected "func() -> int??", found "func() -> int?".
-language/lambda_check.pet:269: internal: [unsupported] The compiler does not support this yet (engine: not written yet).
 language/lambda_check.pet:276: mismatch at `argument.bind(1)`: Expected "func(int?) -> bool", found "func(int??) -> bool".
 language/lambda_check.pet:285: mismatch at `func(x: int??) -> bool: return x == inner_none`: Expected "func(int?) -> bool", found "func(int??) -> bool".
 language/lambda_check.pet:286: mismatch at `func(x: int???) -> bool: return x == twice`: Expected "func(int?) -> bool", found "func(int???) -> bool".
@@ -178,7 +164,6 @@ language/rest_check.pet:81: [unsupported] The compiler does not support paramete
 language/rest_check.pet:87: [unsupported] The compiler does not support parameters that take any number of values yet.
 language/rest_child.pet:7: [unsupported] The compiler does not support parameters that take any number of values yet.
 language/rest_child.pet:11: [unsupported] The compiler does not support parameters that take any number of values yet.
-language/static_check.pet:74: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/static_unload.pet:1: [unsupported] The compiler does not support @static_unload yet.
 language/struct_check.pet:19: internal: [unsupported] The compiler does not support this yet (a lambda that uses the "self" of a struct).
 language/struct_check.pet:151: mismatch at `resumed`: Expected "Signal", found "signal()".

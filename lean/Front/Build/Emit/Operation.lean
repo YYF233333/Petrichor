@@ -256,6 +256,9 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   | .error reason => stop reason
   | .ok none => pure ()
   if let .num `engine.new c := name then return { op := .ask (← newEngine (.ofNat c)), operands }
+  if let .num (.num `class.script file) path := name then
+    let d : DeclId := ⟨.ofNat file, .ofNat path⟩
+    return { op := .ask (← scriptOf d), operands := [.type (← referTo d)] }
   let given ← ps.mapM coreType
   let result ← coreResult t
   match name, given, result with

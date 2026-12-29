@@ -338,15 +338,20 @@ def circular (p : View) : Judge St Bool := do
   return depth ts (ts.length + 1) [p] > ts.length
 
 /-- The type arguments `names` that the use at `n` of the declaration `d` leaves out, where `outer` are those of what stands
-around it. They have to keep their constraints. `waits`: a type in the place is open itself, and could tell more once it is known. -/
+around it. They have to keep their constraints. `waits`: a type in the place is open itself, and could tell more once it is known.
+`within`: the class around `d`, if its own are left out too. They come first then. -/
 def decided (w : Where) (n : UInt32) (d : DeclId) (names : List NameId) (outer : List Ty) (ss : List Shape) (ts : List Tell)
-    (waits : Bool := false) : Judge St (List Ty) := do
+    (waits : Bool := false) (within : Option (DeclId × List NameId) := none) : Judge St (List Ty) := do
+  let first := (within.map (·.2.length)).getD 0
+  let names := (within.map (·.2)).getD [] ++ names
   let ts := (← ts.mapM (climbed w n)).flatten
   if waits then
     for i in List.range names.length do
       if (← solved w n ts i).isNone then Check.unwritten "functions" (w.at_ n)
   let found ← solve w n names ss ts 0 names.length
-  meet w.piece w.Δ (.decl d outer) (found.map (n, ·))
+  let (above, own) := found.splitAt first
+  if let some (p, _) := within then meet w.piece w.Δ (.decl p outer) (above.map (n, ·))
+  if !own.isEmpty then meet w.piece w.Δ (.decl d (outer ++ above)) (own.map (n, ·))
   return found
 
 /-- A function with the signature `s` goes to where one is wanted that takes `gs`, then any number of `tail`, and gives `r`

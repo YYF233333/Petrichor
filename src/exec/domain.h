@@ -41,6 +41,7 @@ struct Member {
 	std::string name;
 	CellLayout layout;
 	uint32_t offset;
+	const k::Loc *loc = nullptr; // Where it is declared, of one that has to have a value.
 };
 
 // A script's class whose code a program has.
@@ -76,11 +77,14 @@ struct Class {
 	std::vector<const TypeRecord *> above; // The class, its bases, and the interfaces of each.
 	std::vector<const std::string *> open; // The slots that it is seen through, by their names.
 	std::unordered_map<const std::string *, EntryRef> dispatch; // What it has in each.
+	// What says which function it has there, if it is another entry: that in a slot can be for the slot alone (lean/Front/Naming.lean, Of.impl).
+	std::unordered_map<const std::string *, EntryRef> functions;
 };
 
 // What a call through the slot enters for the receiver, or nowhere once its binding has ended.
-// `r_held` gets the group of that entry, unless the program is of the same one.
-EntryRef dispatched(const Image &p_image, const std::string *p_slot, const BindingRef &p_receiver, std::shared_ptr<const Group> &r_held);
+// `r_held` gets the group of that entry, unless the program is of the same one, and `r_function`
+// the one that says which function it is.
+EntryRef dispatched(const Image &p_image, const std::string *p_slot, const BindingRef &p_receiver, std::shared_ptr<const Group> &r_held, EntryRef *r_function = nullptr);
 
 // Programs that call each other in a circle, or one alone. They live and go together, so what
 // one of them has of another needs no hold. What they need of other groups they hold, and

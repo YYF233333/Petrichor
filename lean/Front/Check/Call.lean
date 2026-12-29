@@ -1,6 +1,5 @@
 module
 
-public import Ops.Engine
 public import Front.Check.Read
 public import Front.Check.Written
 public import Front.Check.Tasks
@@ -9,7 +8,6 @@ public import Front.Check.Infer
 public import Front.Check.ByName
 public import Front.Check.Dest
 public import Front.Check.Bind
-public import Front.Check.Receive
 
 public section
 
@@ -101,14 +99,18 @@ def ofNew (d : DeclId) (args : List View) (init : Option (DeclId × List View)) 
   let (params, least, rest) ← Read.takes m args i.params 0
   return { k with params, least, rest }
 
+/-- A `Variant` can hold a `t` as it is (§6.1.1), so that it can come out of a bare container. -/
+def received (t : Ty) : Judge St Bool := .walk fun v => .ok (t = .variant || Front.mayHave c.Δ .native t v)
+
 /-- Only an untyped source admits run-time reception. A declared
 `Array[Variant]` still has to meet ordinary assignment rules (§3.5.2). -/
 def itemConversion (source : Shape) (s t : Ty) : Judge St Choice.ItemConversion := do
   let at_ := c.at_ source.at_
+  if s == .variant && (Choice.alone source matches some (.builtin .bareArray) | some (.builtin .bareDict)) then
+    if !(← received c t) then .refuse (.lacks t .native) at_
+    return { form := receive "ElementType" t }
   if let some h ← convert { at_, Δ := c.Δ, is := s, wants := t } s t then
     return { form := h.unary }
-  if s == .variant && (Choice.alone source matches some (.builtin .bareArray) | some (.builtin .bareDict)) then
-    return { form := ← receive "ElementType" t }
   .refuse (.mismatch s t) at_
 
 /-- What the type variables of an entry have to be able to do (§2.7.1, §3.2.4, §3.5.2).
@@ -183,26 +185,10 @@ where
     let onValue := es.any fun e => !(e.receiver (List.replicate e.vars .void)).isEmpty
     .oneOf es (if !onValue then .unused else if changes then .changed else .read)
 
-/-- `C.try_open(...)` for the method `f` returns a value or its error (§6.2 point 3).
-The requested name `x` differs from the method name (`Names.static`). -/
-private def tried (k x : NameId) (f : Front.HostFunc) : Judge St (Option Builtin.Entry) := do
-  let some getter := f.error | return none
-  let some of := (← .fact (.text x)).dropPrefix? "try_" | return none
-  let error : Ty ← (do
-    match ← .fact (.hostMember (.cls (.engine k)) getter) with
-    | some (_, .method g) => return g.result.ty
-    | _ => return Builtin.errorTy)
-  let m ← .fact (.name of.toString)
-  let .enum_ (.engine o n) [] := error | return none
-  let t := match f.result.ty with | .option t => t | t => t
-  if Ops.Engine.canTry f.error.isSome f.static f.rest.isSome (t != .void) then
-    return Builtin.Host.entry [] f.params none (.result t (.enum_ (.engine o n) [])) (fun _ => some [])
-      (Builtin.Host.call k m `engine.try)
-  return none
-
 /-- What the thing `t` is called for with these arguments, the last `named` of which have names. `on` is
 the node before the dot. -/
-def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (args : List Engine.Arg) (named : Nat := 0) : Judge St Callee := do
+def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (args : List Engine.Arg) (named : Nat := 0)
+    (items : Bool := false) : Judge St Callee := do
   let given := args.length
   -- The name of what is called, and of a conversion its argument.
   let spot : CoreK.Spot := .name base
@@ -225,7 +211,9 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
   | .decl d args =>
     let some e ← decl? d | .stop (.syntax n)
     match e.kind with
-    | .func => ofFunction c n d e args super on
+    | .func =>
+      if !super && e.name == some Front.Word._init then .refuse .initCall ⟨c.site.piece, .name base⟩
+      ofFunction c n d e args super on
     | .case => match e.parent, e.name with
       | some p, some x =>
         if (← .fact (.members d)).isEmpty then value
@@ -268,9 +256,10 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     let of := outer ++ (List.range own).map fun i => (Infer.opened n i).unnamed
     return { ← ofNew n d of (← nearestInit (← walkBound) (.script d) of) with waits := true, infers := some { decl := d, outer, super := false } }
   | .host (.cls (.engine k)) x (.method f) =>
-    if let some e ← tried k x f then return ← ofEntries c n spot [e] none given
+    if !super && x = Front.Word._init then .refuse .initCall ⟨c.site.piece, .name base⟩
+    if let some e ← Read.tried k x f then return ← ofEntries c n spot [e] none given
     if k = Front.Word.PackedScene && x = Front.Word.instantiate then
-      return { ← ofEntries c n spot (Builtin.Host.instantiatedAny f).toList none (given - named) with setsMembers := true }
+      return { ← ofEntries c n spot (Builtin.Host.ofClass k x f).toList none (given - named) with setsMembers := true }
     let of ← if f.static then pure .void else Engine.receiver c on
     let k ← ofEntries c n spot (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on args)).toList none given
     return { k with meant := ← ByName.names c n f of args }
@@ -290,6 +279,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
   | .global x (.utility f) => ofEntries c n spot (Builtin.Host.utility (← .fact (.text x)) f given).toList none given
   | .language x => match on with
     | some on => do
+        let x := if items then Front.Word.call else x
         -- An enum's name can be its table too, whose methods are not its own.
         if let .type t ← look (.thing on) then if Builtin.hasStatic t x then return ← ofType t x
         let t ← look (.type on)
@@ -304,10 +294,13 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
         if let (.signal _ ps, some op) := (t.ty, Builtin.connection? x) then
           return { target := .connection op ps, least := 1, result := (Builtin.connectionResult op).unnamed
                    params := if op == .connect then [.void, .builtin .int] else [.void] }
+        if let .func async _ _ _ r := t then if x == Front.Word.callv then
+          if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
+          return { target := .unpack, params := [.void], least := 1, result := callResult async r, waits := true }
         if t matches .func .. then if x == Front.Word.bind then
           return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
         if let .packedScene u := t then if x == Front.Word.instantiate then
-          return { ← ofEntries c n spot [Builtin.instantiated u.ty] (some t.ty) (given - named) with setsMembers := true }
+          return { ← ofEntries c n spot (Builtin.ofScene u.ty x) (some t.ty) (given - named) with setsMembers := true }
         method (Builtin.methods t.ty x { self := c.lexicalObject.map TyN.ty }) t x none
     | none =>
       if let some w := wrapOf x then
@@ -356,7 +349,10 @@ skipped something among them. -/
 def counted (k : Callee) (args : List Given) (damaged : Bool) : Judge St Callee := do
   match k.target with
   | .build .. =>
-    named k (if damaged then args.filter (·.name.isSome) else args) []
+    -- Each of them is a mistake of its own.
+    let bare := if damaged then [] else args.filter (·.name.isNone)
+    if !bare.isEmpty then .each (bare.map fun g => .refuse (.unnamedField (k.fields.map (·.1))) (c.at_ g.node))
+    named k (args.filterMap (·.name)) []
     let left := k.fields.filter fun (x, optional) => !optional && !args.any (·.name.any (·.1 == x))
     if !left.isEmpty && !damaged then .refuse (.missingFields (left.map (·.1))) (c.at_ n)
     for t in k.params do c.where_.holds n t.ty
@@ -377,14 +373,12 @@ where
       let u ← Dest.named c at_ t x
       return (x, u) :: (← setting t xs (x :: seen))
   /-- Each has the name of a field, and each field one. -/
-  named (k : Callee) : List Given → List NameId → Judge St Unit
+  named (k : Callee) : List (NameId × UInt32) → List NameId → Judge St Unit
     | [], _ => pure ()
-    | g :: gs, seen => match g.name with
-      | none => .refuse (.unnamedField (k.fields.map (·.1))) (c.at_ g.node)
-      | some (x, at_) => do
-        if !k.fields.any (·.1 == x) then .refuse (.namedArg x (some (k.fields.map (·.1)))) ⟨c.site.piece, .name at_⟩
-        if seen.contains x then .refuse (.duplicate x) ⟨c.site.piece, .name at_⟩
-        named k gs (x :: seen)
+    | (x, at_) :: xs, seen => do
+      if !k.fields.any (·.1 == x) then .refuse (.namedArg x (some (k.fields.map (·.1)))) ⟨c.site.piece, .name at_⟩
+      if seen.contains x then .refuse (.duplicate x) ⟨c.site.piece, .name at_⟩
+      named k xs (x :: seen)
 
 end
 
@@ -402,12 +396,19 @@ def toldBy (k : Callee) (args : List Given) : List Told :=
           :: typed.map fun (k, _, p) => { arg := g.node, by_ := .param k, place := p }
       | _, _ => [{ arg := g.node, place := t }]
 
+/-- `base` is the method `callv` of a function whose signature is known, which stands at `on`. -/
+def takesItems (s : St) (base : UInt32) (on : Option UInt32) : Bool :=
+  ((s.slot base).thing matches .ok (.language Front.Word.callv)) && on.any fun m => match (s.slot m).got.type, (s.slot m).trace with
+    | .ok (.func ..), _ => true
+    | .ok (.builtin .bareCallable), .ok trace => trace.sig.isSome
+    | _, _ => false
+
 /-- What the call `n` of the thing at `base` goes to. -/
-def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool) (args : List Given) : Step :=
+def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool) (args : List Given) (items : Bool := false) : Step :=
   Step.calls n do
     let t ← look (.thing base)
-    let k ← counted c n (← ofThing c n t base on super (args.map (·.toArg)) (args.filter (·.name.isSome)).length) args damaged
-    return { k with told := toldBy k args }
+    let k ← counted c n (← ofThing c n t base on super (args.map (·.toArg)) (args.filter (·.name.isSome)).length items) args damaged
+    return { k with told := toldBy k args, items }
 
 /-- What works an argument out. -/
 structure Work where
@@ -572,6 +573,39 @@ def observation (c : Cx) (n : UInt32) (x : NameId) (args : List Given) : Judge S
   let ⟨t, use⟩ ← Operator.whole c n [s] { wants := _, gives := _, form } (result.map .task)
   return ⟨[s], t, use⟩
 
+/-- `f.callv(xs)` for an array that is there already, whose items become the arguments one by one (§3.3 point 1). An array says
+of its items what they are, and those of a bare one are looked at as it runs. -/
+def unpacked (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Judge St Chosen := do
+  let (some m, [a]) := (on, args) | .stop (.syntax n)
+  let f ← Step.shape m
+  let .val _ (.func async req opt none r) _ := f | missing c n "functions"
+  let xs ← Step.shape a.node
+  let given := (← decide c.where_ xs none).type.ty
+  let at_ := c.at_ a.node
+  let change (s t : Ty) : Judge St (Option (How s t)) := convert { at_, Δ := c.Δ, is := s, wants := t } s t
+  let ps := (req ++ opt).map TyN.ty
+  let F : Ty := .mkFunc async (req.map TyN.ty) (opt.map TyN.ty) none r.ty
+  let result := (callResult async r).ty
+  -- No array of these items gets past a parameter that takes none of them.
+  let rec passing {s : Ty} (pass : (p : Ty) → Judge St (Option (Form [s] p))) : List Ty → Judge St (List (Builtin.Passing s))
+    | [] => pure []
+    | p :: ps => do
+      let some form ← pass p | return []
+      return { form } :: (← passing pass ps)
+  let form : (xs : Ty) → Judge St (Form [F, xs] result)
+    | .array s => do
+      let hows ← passing (fun p => return (← change s p).map (·.unary)) ps
+      if let some p := if hows.length < req.length then ps[hows.length]? else none then .refuse (.mismatch s p) at_
+      pure (Builtin.callItems (Builtin.of1 (Library.array_duplicate s) (.arg 1)) req.length hows)
+    | t => do
+      let some h ← change t (.builtin .bareArray) | .refuse (.mismatch t (.builtin .bareArray)) at_
+      let hows ← passing (s := .variant) (fun p => return if ← received c p then some (receive "CallArgs" p) else none) ps
+      if let some p := if hows.length < req.length then ps[hows.length]? else none then .refuse (.lacks p .native) at_
+      let bare : Form [F, t] (.builtin .bareArray) := .on (.cons (.arg 1) .nil) h.unary
+      pure (Builtin.callItems (Builtin.of1 (Library.array_duplicate .variant) (Builtin.of1 Builtin.asArray bare)) req.length hows)
+  let ⟨t, use⟩ ← Operator.whole c n [f, xs] { wants := _, gives := _, form := ← form given } (some (callResult async r))
+  return ⟨[f, xs], t, use⟩
+
 /-- Record the operation and the result once the arguments are known. `Some`, `Ok` and `Err` can wait
 for a target type. Where the callee has settled the signature, an error in an argument leaves the result known. -/
 def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
@@ -600,6 +634,7 @@ def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step
           let form := Builtin.connectionForm op ps f.ty (args.length == 2)
           let ⟨t, use⟩ ← Operator.whole c n ss { wants := _, gives := _, form }
           return ⟨ss, t, use⟩).seq (.typed n (pure k.result))
+      | .unpack => (Step.chooses n 0 (unpacked c n on args)).seq (.typed n (pure k.result))
       | .observe x =>
         (Step.chooses n 0 (observation c n x args)).seq <|
           .typed n (do return (← look (.chosen n 0)).type)

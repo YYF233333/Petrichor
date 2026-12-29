@@ -62,7 +62,7 @@ structure Around where
   /-- The class of `self`, if the code is that of an object. -/
   self   : Option Ty := none
   /-- The type of the only argument, where no type variable can stand for what it says: of
-  the signal in `Task.of(s)`, and of the array in `f.callv(xs)`. -/
+  the signal in `Task.of(s)`. -/
   argument : Option Ty := none
   /-- The names of the fields of the record that a signal of several values gives (§3.4.3). -/
   names : List NameId := []

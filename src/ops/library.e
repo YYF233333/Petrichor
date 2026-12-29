@@ -145,6 +145,9 @@ request func.new.script.C.func.f(T) take [0] enters script.C.func.f { made(func(
 request func.self.script.C.func.f(T) take [0] enters script.C.func.f { made(func(int) -> int) }
 request func.bind.script.C.func.f(func(int, int) -> int, int) take [0] enters script.C.func.f { made(func(int) -> int) }
 request func.static.script.C.func.f() enters script.C.func.f { made(func(int) -> int) }
+request func.static.script.C.self.m(script.C) borrow [0] enters script.C.self.m pre @rt.binding_live.script.C(#0) else BindingTerminated { made(func(int) -> int) }
+request func.static.engine.Class.m.script.C.func.f() enters script.C.func.f { made(func(T) -> R) }
+request func.static.new.script.C.script.C.func.f() enters script.C.func.f { made(func(T) -> script.C) }
 request func.method.script.C.self.m(script.C) borrow [0] enters script.C.self.m pre @rt.binding_live.script.C(#0) else BindingTerminated { made(func(int) -> int) }
 request func.method.engine.Class.m.script.C.func.f(Object) borrow [0] enters script.C.func.f pre @rt.object_alive(#0) else ObjectFreed { made(func(T) -> R) }
 request func.to_callable[F](F) take [0] { done(Callable) }
@@ -181,6 +184,7 @@ request rt.ensure_class[script.C](Ctx, Type[script.C]) yields { ready() failed(F
 request constant.known.static.script.C.s() { done(bool) }
 request constant.publish.static.script.C.s(T) take [0] { done() }
 request object.new[script.C](Type[script.C]) yields { made(script.C) failed(Fault) fault }
+request class.script[script.C](Type[script.C]) yields { done(Script) failed(Fault) fault }
 request object.deliver[script.C](script.C) take [0] yields { done(script.C) failed(Fault) fault }
 request object.as[script.C](Object) borrow [0] { done(script.C?) }
 request object.recast[script.I, script.C](script.I) borrow [0] { done(script.C?) }

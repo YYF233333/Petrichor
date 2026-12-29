@@ -149,6 +149,8 @@ inductive Issue where
   | noSelf
   /-- `super` as anything but a call (§2.6.3). -/
   | superValue
+  /-- `super(...)` where no method around it gives the name (§2.6.3). -/
+  | superPlace
   /-- `_init`, but not by `super` in another `_init` (§2.2, §2.6.3). -/
   | initCall
   /-- `super` leads to a method without a body (§2.6.3). -/
@@ -334,6 +336,7 @@ def code : Issue → String
   | .notPub _ => "not_pub"
   | .noSelf => "no_self"
   | .superValue => "super_value"
+  | .superPlace => "misplaced"
   | .initCall => "init_call"
   | .noBody _ => "no_body"
   | .duplicate _ => "duplicate"

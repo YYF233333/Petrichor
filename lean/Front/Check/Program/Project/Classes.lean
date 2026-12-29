@@ -48,6 +48,7 @@ def constText : ConstVal → String
   | .dict of kvs => s!"{(of.map fun (k, t) => v.shown none k ++ ": " ++ v.shown none t).getD ""}\{{commas (pairTexts kvs)}}"
   | .parts t xs => s!"{builtinText t}({commas (constTexts xs)})"
   | .preload t path => s!"preload({path.quote}): {v.shownTy none t}"
+  | .script d => s!"script({v.shownDecl none d []})"
 
 def constTexts : List ConstVal → List String
   | [] => []

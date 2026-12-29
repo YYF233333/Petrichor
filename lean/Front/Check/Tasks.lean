@@ -131,12 +131,8 @@ def ofTasks (n : NameId) (around : Around) : List Entry :=
 /-- A call through a function value cannot be folded. -/
 def callValue (F : Ty) (args : List Ty) (result : Ty) : Row (F :: args) result := ⟨`func.call⟩
 
-/-- `f.call(...)` and `f.callv(xs)` on a function with a signature. An array literal goes to
-`callv` as the arguments of a `call` do, one by one (§3.3 point 3), which is the work of calls.
-
-`callv` of another array is here only where each item has the type of its parameter, and no
-argument can be left out. Otherwise each item converts, or is tested, as it is taken. -/
-def ofFunction (f : Ty) (n : NameId) (argument : Option Ty) : List Entry :=
+/-- `f.call(...)` on a function with a signature. -/
+def ofFunction (f : Ty) (n : NameId) : List Entry :=
   match f with
   | .func async req opt rest r =>
     let result := callResult async r
@@ -147,26 +143,31 @@ def ofFunction (f : Ty) (n : NameId) (argument : Option Ty) : List Entry :=
          form := fun _ given =>
            if given < req.length || (rest.isNone && given > (req ++ opt).length) then none
            else some (.row (callValue f _ result) (Host.operands [] _)) }]
-    | Front.Word.callv => match argument with
-      | some (.array t) =>
-        if req.all (· = t) && opt.isEmpty && rest.isNone then
-          (fromArray f req result t).toList.map (onSelf f [.array t] result ·)
-        else []
-      | _ => []
     | _ => []
   | _ => []
+
+/-- How an item of an array becomes a parameter. -/
+structure Passing (s : Ty) where
+  {param : Ty}
+  form : Form [s] param
+
+/-- `f.callv(xs)`, where `items` are those of the array and `least` of the parameters have to be given. The array is copied before,
+since what a conversion runs can change it. -/
+def callItems {F A s r : Ty} (copy : Form [F, A] (.array s)) (least : Nat) (ps : List (Passing s)) : Form [F, A] r :=
+  .keep copy (byNumber least (ps.length - least))
 where
-  /-- The array is copied first, since what the arguments run can change it (§4.1.2). -/
-  fromArray (F : Ty) (req : List Ty) (result t : Ty) : Option (Form [F, .array t] result) :=
-    let Γ : List Ty := [F, .array t, .array t]
-    let rec items : (i : Nat) → (ts : List Ty) → Option (Forms (Γ ++ []) ts)
-      | _, [] => some .nil
-      | i, s :: ts => if h : t = s then
-          (items (i + 1) ts).map (.cons (h ▸ of2 (Library.array_at t) (.arg 2) (.int (.ofNat i)))) else none
-    (items 0 req).map fun es =>
-      .keep (of1 (Library.array_duplicate t) (.arg 1)) <|
-        .case (of2 (core .eqInt) (of1 (Library.array_size t) (.arg 2)) (.int (.ofNat req.length))) .bool
-          (.raise "CallArgs" (.cons (.row (callValue F req result) (.cons (.arg 0) es)) .nil))
+  items : Nat → List (Passing s) → (ts : List Ty) × Forms ([F, A] ++ [.array s]) ts
+    | _, [] => ⟨[], .nil⟩
+    | i, p :: ps =>
+      let ⟨ts, es⟩ := items (i + 1) ps
+      ⟨p.param :: ts, .cons (.on (.cons (of2 (Library.array_at s) (.arg 2) (.int (.ofNat i))) .nil) p.form) es⟩
+  with_ (n : Nat) : Form ([F, A] ++ [.array s]) r :=
+    let ⟨ts, es⟩ := items 0 (ps.take n)
+    .row (callValue F ts r) (.cons (.arg 0) es)
+  byNumber (n : Nat) : (more : Nat) → Form ([F, A] ++ [.array s]) r
+    | 0 => .case (has n) .bool (.raise "CallArgs" (.cons (with_ n) .nil))
+    | more + 1 => .case (has n) .bool (.cons (byNumber (n + 1) more) (.cons (with_ n) .nil))
+  has (n : Nat) : Form ([F, A] ++ [.array s]) bool := of2 (core .eqInt) (of1 (Library.array_size s) (.arg 2)) (.int (.ofNat n))
 
 /-- Another method of the engine's `Callable`, of which `f` tells, on a function of the type `F`,
 which is handed over first (§3.3 point 1). What `call_deferred` passes on goes by the signature,

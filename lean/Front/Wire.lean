@@ -350,6 +350,7 @@ def putVal : ConstVal → ByteArray → ByteArray
   | .dict of kvs, b => putEntries kvs (putNat kvs.length (entryTag.put of (putWord 17 b)))
   | .parts t vs, b => putVals vs (putNat vs.length (builtin.put t (putWord 18 b)))
   | .preload t s, b => string.put s (ty.put t (putWord 19 b))
+  | .script d, b => declId.put d (putWord 20 b)
 
 def putVals : List ConstVal → ByteArray → ByteArray
   | [], b => b
@@ -389,6 +390,7 @@ def putEach (vs : List ConstVal) (b : ByteArray) : ByteArray := putVals vs (putN
       fun kvs => Read.pure (.dict t kvs)
   | 18 => builtin.get.bind fun t => vals.bind fun vs => Read.pure (.parts t vs)
   | 19 => ty.get.bind fun t => string.get.bind fun s => Read.pure (.preload t s)
+  | 20 => declId.get.bind fun d => Read.pure (.script d)
   | _ => Read.refuse
 
 /-- Reads a value of a depth up to the first argument. -/
@@ -451,6 +453,7 @@ theorem getVal_put (v : ConstVal) (n : Nat) (h : height v ≤ n) : Reads (putVal
   | resource x => exact after (k := 14) (p := putWord x) ((word.law x).map _)
   | preload t x =>
     exact after (k := 19) (p := fun b => string.put x (ty.put t b)) ((ty.law t).bind ((string.law x).map _))
+  | script x => exact after (k := 20) (p := declId.put x) ((declId.law x).map _)
   | object x => exact after (k := 15) (p := putNat x) ((nat.law x).map _)
   | enum_ e x =>
     exact after (k := 10) (p := fun b => int64.put x (enumRef.put e b)) ((enumRef.law e).bind ((int64.law x).map _))
@@ -536,6 +539,7 @@ theorem height_le (v : ConstVal) (b : ByteArray) : height v + b.size ≤ (putVal
     have h0 := ty.grows t (putWord 19 b); rw [putWord_size] at h0
     have h1 := string.grows x (ty.put t (putWord 19 b))
     simp only [putVal, height]; omega
+  | script x => have := declId.grows x (putWord 20 b); rw [putWord_size] at this; simp only [putVal, height]; omega
   | value x => have := builtin.grows x (putWord 9 b); rw [putWord_size] at this; simp only [putVal, height]; omega
   | enum_ e x =>
     have h0 := enumRef.grows e (putWord 10 b); rw [putWord_size] at h0

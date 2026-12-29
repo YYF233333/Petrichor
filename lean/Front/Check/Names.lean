@@ -191,6 +191,9 @@ def Env.ids (Δ : Env) : List TypeParamId := Δ.map (·.id)
 def paramsAt (d : DeclId) : J σ (List TypeParamId) := ofFacts (·.scopeIds d)
   fun _ _ f => by simp only [DeclView.scopeIds, Front.around_same f, Front.arity_same f]
 
+/-- The class `d` needs type arguments, its own or those of a class around it (§2.1.1 point 6). -/
+def takesArguments (d : DeclId) : J σ Bool := return !(← paramsAt d).isEmpty
+
 /-- What the declaration `d` is, at the arguments `args` for the scope around it: a
 constant can be an alias (§2.3 point 7). -/
 def thingOf (d : DeclId) (e : Decl) (args : List View) : J σ Thing := do

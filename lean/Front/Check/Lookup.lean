@@ -53,7 +53,7 @@ def methods (receiver : Ty) (n : NameId) (around : Around := {}) : List Entry :=
     | .signal _ ps => ofSignal ps n
     | .task r => ofTask r n around
     | .packedScene t => ofScene t n
-    | .func .. => ofFunction receiver n around.argument
+    | .func .. => ofFunction receiver n
     | .builtin b => if b.elem?.isSome then under Table.packedMethods n else []
     | _ => []
   (found ++ byHand receiver n).filter fun e => (e.known receiver).isSome

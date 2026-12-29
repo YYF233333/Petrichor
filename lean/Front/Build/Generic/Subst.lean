@@ -116,8 +116,11 @@ private def slot : Slot → Slot
 private def head (h : ClosureHead) : ClosureHead :=
   let args := tys σ h.typeArgs
   let (decl, typeArgs) := part cs h.decl args
+  let identity := h.identity.map fun
+    | .new (.script d) args => let (d, args) := part cs d (tys σ args); .new (.script d) args
+    | x => x
   { h with
-    cls := (part cs h.cls args).1, decl, typeArgs
+    cls := (part cs h.cls args).1, decl, typeArgs, identity
     captures := h.captures.map fun c => { c with type := Ty.subst σ c.type }
     type := View.subst (σ.map fun (p, t) => (p, Ty.unnamed t)) h.type }
 

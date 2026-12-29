@@ -451,6 +451,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
     | [] => s!"{nameOf v n} is not pub, so only its own file can use it."
   | .noSelf => "There is no object here. Static functions, constants and the defaults of a struct's fields have no \"self\"."
   | .superValue => "\"super\" can only be called, as in \"super()\" or \"super.step()\"."
+  | .superPlace => "\"super()\" calls the method above with the name of the one around it, and there is none here. Write the name, as in \"super.step()\"."
   | .initCall => "\"_init\" runs when an object is created. Only \"_init\" of a class that extends this one can call it, with \"super()\"."
   | .noBody n => s!"{nameOf v n} of the base class has no body, so it cannot be called."
   | .duplicate n => s!"{nameOf v n} is already declared here."

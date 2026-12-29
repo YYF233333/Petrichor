@@ -48,6 +48,8 @@ inductive ConstVal where
   | parts (t : Builtin) (vs : List ConstVal)
   /-- A preloaded file, which has to be a `type`, whatever the constant sees it as. -/
   | preload (type : Ty) (path : String)
+  /-- The script of a class that has no file of its own (§2.3 point 5). -/
+  | script (cls : DeclId)
   deriving Inhabited
 
 mutual
@@ -67,6 +69,7 @@ def ConstVal.beq : ConstVal → ConstVal → Bool
   | .dict t vs, .dict u ws => decide (t = u) && ConstVal.beqPairs vs ws
   | .parts t vs, .parts u ws => t == u && ConstVal.beqList vs ws
   | .preload t a, .preload u b => decide (t = u) && a == b
+  | .script a, .script b => a == b
   | _, _ => false
 
 def ConstVal.beqList : List ConstVal → List ConstVal → Bool

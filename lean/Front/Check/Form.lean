@@ -178,14 +178,118 @@ def fresh : (t : Ty) → Option (Form [] t)
 
 end Builtin
 
+namespace Builtin
+
+abbrev int : Ty := .builtin .int
+abbrev float : Ty := .builtin .float
+abbrev bool : Ty := .builtin .bool
+
+def of1 {Γ : List Ty} {a t : Ty} (r : Row [a] t) (x : Form Γ a) : Form Γ t := .row r (.cons x .nil)
+def of2 {Γ : List Ty} {a b t : Ty} (r : Row [a, b] t) (x : Form Γ a) (y : Form Γ b) : Form Γ t :=
+  .row r (.cons x (.cons y .nil))
+
+/-- What is there, or the program error `kind`. -/
+def promised {Γ : List Ty} {t : Ty} (kind : String) (x : Form Γ (.option t)) : Form Γ t :=
+  .case x .option (.raise kind (.cons (.arg Γ.length (by simp)) .nil))
+
+end Builtin
+
+section
+open _root_.Check.Builtin (int float bool of1 of2)
+
+/-! ## Between the engine's value types (§3.1.1 point 2) -/
+
+/-- In the plane of its first two axes. -/
+def standing : Form [.builtin .transform2D] (.builtin .transform3D) :=
+  let axis (name : String) : Form [.builtin .transform2D] (.builtin .vector2) := .row ⟨.str `Transform2D name⟩ (.cons (.arg 0) .nil)
+  let part (v : Form [.builtin .transform2D] (.builtin .vector2)) (name : String) : Form [.builtin .transform2D] (.builtin .float) :=
+    .row ⟨.str `Vector2 name⟩ (.cons v .nil)
+  let point (x y z : Form [.builtin .transform2D] (.builtin .float)) : Form [.builtin .transform2D] (.builtin .vector3) :=
+    .row ⟨`Vector3.new.float.float.float⟩ (.cons x (.cons y (.cons z .nil)))
+  let flat (name : String) := point (part (axis name) "x") (part (axis name) "y") (.float 0)
+  .row ⟨`Transform3D.new.Vector3.Vector3.Vector3.Vector3⟩
+    (.cons (flat "x") (.cons (flat "y") (.cons (point (.float 0) (.float 0) (.float (1.0 : Float).toBits)) (.cons (flat "origin") .nil))))
+
+/-- Around the zero point. -/
+def aboutOrigin : Form [.builtin .basis] (.builtin .transform3D) :=
+  let zero : Form [.builtin .basis] (.builtin .vector3) := .row (ps := []) ⟨`Vector3.new⟩ .nil
+  .row (ps := [.builtin .basis, .builtin .vector3]) ⟨`Transform3D.new.Basis.Vector3⟩ (.cons (.arg 0) (.cons zero .nil))
+
+/-- By a row of the library, or by several. -/
+def widening : (s t : Builtin) → Option (Row [.builtin s] (.builtin t) ⊕ Form [.builtin s] (.builtin t))
+  | .int, .float => some (.inl Library.floatOfInt)
+  | .vector2i, .vector2 => some (.inl ⟨`Vector2.new.Vector2i⟩)
+  | .vector3i, .vector3 => some (.inl ⟨`Vector3.new.Vector3i⟩)
+  | .vector4i, .vector4 => some (.inl ⟨`Vector4.new.Vector4i⟩)
+  | .rect2i, .rect2 => some (.inl ⟨`Rect2.new.Rect2i⟩)
+  | .basis, .transform3D => some (.inr aboutOrigin)
+  | .transform2D, .transform3D => some (.inr standing)
+  | .transform3D, .projection => some (.inl ⟨`Projection.new.Transform3D⟩)
+  | .string, .stringName => some (.inl Library.text_name)
+  | .string, .nodePath => some (.inl Library.text_path)
+  | .stringName, .string => some (.inl Library.text_of_name)
+  | .nodePath, .string => some (.inl Library.text_of_path)
+  | _, _ => none
+
+/-! ## From a `Variant` (§6.1.2 point 1)
+
+Both annotated iteration and bulk input from a bare container use these conversions. They rest on the type alone. Where that is a
+type parameter, `Row.settled` writes them out. -/
+
+/-- §6.1.2 permits integral floats in the signed 64-bit range only. Check
+the range before truncating, and compare to the original without rounding. -/
+private def receivedInt (fault : String) : Form [float] int :=
+  let lo : Form [float] bool := of2 Library.leIntFloat (.int (-9223372036854775808)) (.arg 0)
+  let hi : Form [float] bool := of2 Library.leFloatInt (.arg 0) (.int 9223372036854775807)
+  let exact : Form [float, int] int :=
+    .case (of2 Library.eqIntFloat (.arg 1) (.arg 0)) .bool (.raise fault (.cons (.arg 1) .nil))
+  .case (.if_ lo hi (.bool false)) .bool
+    (.raise fault (.cons (.keep (of1 Library.intOfFloat (.arg 0)) exact) .nil))
+
+/-- Test the native kind before applying its selected conversion. -/
+def fromKind {s t : Ty} (how : Form [s] t) (other : Form [.variant] t) : Form [.variant] t :=
+  .case (of1 (Library.variant_as s) (.arg 0)) .option
+    (.cons other (.cons (.on (.cons (.arg 1) .nil) how) .nil))
+
+private def receiveInt (fault : String) : Form [.variant] int :=
+  fromKind (receivedInt fault) (Builtin.promised fault (of1 (Library.variant_as int) (.arg 0)))
+
+def receivesItem (t : Ty) : Bool := t matches .packedScene _ | .array _ | .dict ..
+
+/-- As a `t`, which has a form for the engine (§6.1.1), or the program error `fault`. -/
+def receive (fault : String) : (t : Ty) → Form [.variant] t
+  | .variant => .arg 0
+  | .param _ | .option (.param _) => .row ⟨.str `variant.receive fault⟩ (.cons (.arg 0) .nil)
+  | .builtin .int => receiveInt fault
+  | .enum_ (.engine ..) [] => .openEnum (receiveInt fault)
+  | .enum_ (.script d) [] =>
+    let t : Ty := .enum_ (.script d) []
+    let value := of1 (Library.variant_of int) (receiveInt fault)
+    Builtin.promised fault (of1 (Library.variant_as t) value)
+  | .option t =>
+    -- An object that may be missing is one item, and `null` where any other value may is `None` as well.
+    if Builtin.Host.isObject t then Builtin.promised fault (of1 (Library.variant_as (.option t)) (.arg 0)) else
+    let some_ : Form [.variant] (.option t) := of1 makeSome (receive fault t)
+    .case (of1 Library.variant_isNil (.arg 0)) .bool (.cons some_ (.cons (.row makeNone .nil) .nil))
+  | .builtin b =>
+    let own : Form [.variant] (.builtin b) := Builtin.promised fault (of1 (Library.variant_as (.builtin b)) (.arg 0))
+    Front.builtinNames.foldl (init := own) fun other (_, s) => match widening s b with
+      | some (.inl r) => fromKind (of1 r (.arg 0)) other
+      | some (.inr f) => fromKind f other
+      | none => other
+  | t => Builtin.promised fault (of1 (if receivesItem t then Library.variant_item t else Library.variant_as t) (.arg 0))
+
+end
+
 /-- The row `r` on `es`, where types have been put in for type parameters. `default?`: the default of a known type, or that it
 has none. -/
 def Row.settled (default? : (t : Ty) → Option (Form [] (.option t))) {Γ ps : List Ty} {t : Ty} (r : Row ps t) (es : Forms Γ ps) :
     Form Γ t :=
-  let known : Option (Form Γ t) := match ps, t, r, es with
-    | [_], .variant, r, .cons x .nil => if r.name == `variant.of then some x.boxed else none
-    | [_], .option t, r, .cons x .nil => if r.name == `native.option then x.layered (.option t) else none
-    | [], .option t, r, .nil => if r.name == `open.default then (default? t).map (.on .nil) else none
+  let known : Option (Form Γ t) := match r.name, ps, t, es with
+    | `variant.of, [_], .variant, .cons x .nil => some x.boxed
+    | `native.option, [_], .option t, .cons x .nil => x.layered (.option t)
+    | `open.default, [], .option t, .nil => (default? t).map (.on .nil)
+    | .str `variant.receive fault, [.variant], t, es => some (.on es (receive fault t))
     | _, _, _, _ => none
   known.getD (.row r es)
 

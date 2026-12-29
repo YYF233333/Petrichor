@@ -23,10 +23,6 @@ open Front (HostFunc)
 @[expose] def nodeTy : Ty := .cls (.engine Front.Word.Node) []
 def resourceTy : Ty := .cls (.engine Front.Word.Resource) []
 
-/-- What is there, or the program error `kind`. -/
-def promised {Γ : List Ty} {t : Ty} (kind : String) (x : Form Γ (.option t)) : Form Γ t :=
-  .case x .option (.raise kind (.cons (.arg Γ.length (by simp)) .nil))
-
 /-! ## Nodes -/
 
 /-- `$".."`, `get_node("..")` and `get_parent()` where the class has `@parent(t)`. -/

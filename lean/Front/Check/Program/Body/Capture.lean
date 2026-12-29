@@ -73,7 +73,13 @@ def lambdaHeads (c : Cx) (cls : DeclId) (name : CodeName) (lambdas : List (UInt3
 
 inductive Forward where
   | bind (plan : BoundCall)
-  | method (type : View) (cls name : NameId) (calls : List Op)
+  | method (type : View) (which : Identity) (calls : List Op)
+  | maker (type : View) (cls : DeclId) (args : List Ty) (sig : FuncSig)
+
+/-- `e` as a `t` that is above its type. -/
+def seenAs (at_ : Out.Place) (t : Ty) (e : Exp) : Exp :=
+  let x : Form [e.type] e.type := .arg 0
+  if e.type = t then e else .op at_ { form := Builtin.asType t x } [e]
 
 def forwardEntries (c : Cx) (cls : DeclId) (name : CodeName) (forwards : List (UInt32 × Forward)) :
     Judge St (List (UInt32 × Closure)) := do
@@ -81,18 +87,30 @@ def forwardEntries (c : Cx) (cls : DeclId) (name : CodeName) (forwards : List (U
   let typeArgs : List Ty := (← paramsAt decl).map .param
   forwards.zipIdx.mapM fun ((n, forward), i) => do
     let at_ := c.at_ n
-    let entry (kept ps : List Ty) (type : View) (host : Option (NameId × NameId)) (runs : List Exp) : UInt32 × Closure :=
+    let entry (kept ps : List Ty) (type : View) (identity : Option Identity) (runs : List Exp) : UInt32 × Closure :=
       let captures := kept.zipIdx.map fun (t, x) => Capture.mk (some x) t
       let params := List.range' kept.length ps.length
-      let head : ClosureHead := { cls, decl, typeArgs, name := .bind name i, captures, params, type, host }
+      let head : ClosureHead := { cls, decl, typeArgs, name := .bind name i, captures, params, type, identity }
       let vars := (kept ++ ps).zipIdx.map fun (t, x) => Var.mk s!"a{x}" t
       let bodies : List (List Stm) := runs.map fun run => if run.type == .void then [.run run] else [.return_ (some run)]
       (n, { head, vars, bodies })
+    -- The type can be one above that of the calls, which are for each number of arguments.
+    let seen (kept : List Ty) (type : View) (which : Identity) (calls : List (List Ty × (List Exp → Exp))) := do
+      let .func _ req opt none ret := type.ty | Judge.refuse (.internal "a function with variadic parameters as a value") at_
+      let ps := req ++ opt
+      let runs ← (List.range' req.length (opt.length + 1)).mapM fun j => do
+        let some (wants, call) := calls.find? (·.1.length == kept.length + j) | .stop (.syntax n)
+        let run := call <| (wants.zip (kept ++ ps)).zipIdx.map fun ((t, u), x) => seenAs at_ t (.var x u)
+        return if ret == .void then run else seenAs at_ ret run
+      return entry kept ps type (some which) runs
     match forward with
-    | .method type k m calls =>
+    | .method type which calls =>
       let some full := calls.getLast? | .stop (.syntax n)
-      let runs := calls.map fun call => Exp.op at_ call (call.wants.zipIdx.map fun (t, x) => .var x t)
-      return entry (full.wants.take 1) (full.wants.drop 1) type (some (k, m)) runs
+      seen (if which matches .method .. then full.wants.take 1 else []) type which (calls.map fun call => (call.wants, .op at_ call))
+    | .maker type d args sig =>
+      let ps := sig.req ++ sig.opt
+      seen [] type (.new (.script d) args) <| (List.range' sig.req.length (sig.opt.length + 1)).map fun j =>
+        (ps.take j, fun es => .new at_ d es [] sig.ret)
     | .bind plan =>
       let missing := Judge.refuse (.internal "binding a function with variadic parameters") at_
       let .func async req opt none ret := plan.fn | missing

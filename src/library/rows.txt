@@ -84,12 +84,16 @@ signal.is_null src/adapter
 func.to_callable src/adapter
 func.to_delivery src/adapter
 object.new src/adapter
+class.script src/adapter
 resource.preloaded src/adapter
 # The loader makes these of the entry that the row names (src/exec/function.h).
 func.new.script.C.func.f src/exec
 func.self.script.C.func.f src/exec
 func.bind.script.C.func.f src/exec
 func.static.script.C.func.f src/exec
+func.static.script.C.self.m src/exec
+func.static.engine.Class.m.script.C.func.f src/exec
+func.static.new.script.C.script.C.func.f src/exec
 func.method.script.C.self.m src/exec
 func.method.engine.Class.m.script.C.func.f src/exec
 

@@ -412,7 +412,14 @@ inductive DeclForm where
   | interface
   deriving Repr, DecidableEq, Inhabited
 
-/-- `decl T form [in U] [required [s]] at "print"`: what a class or interface of a script is beside
+/-- `s @loc`: a storage family that must be full when an object is handed over (§5.1.2), and where its variable is declared,
+for the error that no code of the program raises. -/
+structure Required where
+  name : String
+  loc : Loc := .none
+  deriving Repr, DecidableEq, Inhabited
+
+/-- `decl T form [in U] [required [s @loc]] at "print"`: what a class or interface of a script is beside
 its `TypeDecl`, of which this is a part (§8.2.2). `print` is the fingerprint of what the
 declaration tells other files, so a program that was checked against another
 declaration is refused. -/
@@ -421,8 +428,8 @@ structure DeclInfo where
   form : DeclForm
   /-- The type that it stands in; none for the class of a file. -/
   outer : Option String
-  /-- Storage families that must be full at handoff, including inherited fields (§5.1.2). -/
-  required : Array String := #[]
+  /-- Including inherited fields. -/
+  required : Array Required := #[]
   print : String
   deriving Repr, DecidableEq, Inhabited
 

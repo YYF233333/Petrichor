@@ -135,7 +135,7 @@ Thread &this_thread() {
 	return thread;
 }
 
-EntryRef dispatched(const Image &p_image, const std::string *p_slot, const BindingRef &p_receiver, std::shared_ptr<const Group> &r_held) {
+EntryRef dispatched(const Image &p_image, const std::string *p_slot, const BindingRef &p_receiver, std::shared_ptr<const Group> &r_held, EntryRef *r_function) {
 	const std::shared_ptr<const Class> cls = p_image.class_of ? p_image.class_of(p_receiver) : nullptr;
 	if (!cls) {
 		return {};
@@ -146,6 +146,10 @@ EntryRef dispatched(const Image &p_image, const std::string *p_slot, const Bindi
 	}
 	if (const Image &of = *found->second.image; of.group != p_image.group) {
 		r_held = of.held_by.lock();
+	}
+	if (r_function) {
+		const auto other = cls->functions.find(p_slot);
+		*r_function = (other == cls->functions.end() ? found : other)->second;
 	}
 	return found->second;
 }

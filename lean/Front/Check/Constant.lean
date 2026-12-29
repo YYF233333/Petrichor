@@ -259,6 +259,9 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
       let .decl d _ := t | pure (.error (.is .later))
       pure (ans n f.type (.fields d []))
     | .free _ (some v) => pure (ans n f.type v)
+    | .script d v => do
+      if ← takesArguments d then Check.unwritten "constants" (c.at_ n)
+      pure (ans n f.type v)
     | .free form none => ofFolded n (.name n) f.type (form.fold (← enumDomain) [])
     | .field s x => match base with
       | some (.ok ⟨.val .., .val v⟩) => match v with
@@ -281,7 +284,7 @@ def inFront (n : UInt32) (base : Option Ans) (next : List Link) : Judge St (Opti
   let t ← look (.thing n)
   let named_ := t matches .type _ | .host _ _ (.enum_ _) | .host _ _ (.cls _) | .global _ (.enum_ _)
   if named_ && !next.isEmpty then if (← look (.found n)).isNone then return none
-  some <$> named n base
+  some <$> named c n base
 
 /-- An inline search consumes the items of the array directly. -/
 def byItems (n : UInt32) : Judge St Bool := .look fun (s : St) =>
@@ -312,7 +315,7 @@ def expr : Expr → Judge St Ans
     | .none | .null => return .ok ⟨.none l.id, .none⟩
     | .twoTo63 => .stop (.syntax l.id)
   | .paren l e => handedOn l.id <$> expr e
-  | .name l _ => named l.id none
+  | .name l _ => named c l.id none
   | .array l es => do return (all (← exprs es)).map fun ⟨ss, ls⟩ => ⟨.array l.id ss, .array ls⟩
   | .dict l es => do
     let (ks, vs) ← entries es
@@ -341,14 +344,14 @@ def expr : Expr → Judge St Ans
     | (.or, _) :: _ => return both l.id false (a :: (← operands rest))
     | _ => chain l.id 0 a rest
   | .postfix l base ls => handedOn l.id <$> do
-    -- With something behind it, `preload` of a script is the name of its class (§2.3 point 5), as `Check.Walk` has it.
+    -- `preload` of a script is the name of its class (§2.3 point 5), as `Check.Walk` has it.
     match base, ls with
     | .name _ Front.Word.preload, .call k _ :: next =>
-      if ← preloadedType k.id then return ← links k.id none next
+      if ← preloadedType k.id then return ← links k.id (← inFront c k.id none next) next
     | _, _ => pure ()
     let start : Option Ans ← match base with
       | .name b _ => match ls with
-        | .member .. :: _ | .subscript .. :: _ => inFront b.id none ls
+        | .member .. :: _ | .subscript .. :: _ => inFront c b.id none ls
         | _ => pure none
       | .super _ | .self _ => return .error (.not l.id)
       | base => some <$> expr base
@@ -433,9 +436,11 @@ def arms (n : UInt32) (last : Ans) : List (Expr × Expr) → Judge St Ans
 def links (b : UInt32) (a : Option Ans) : List Link → Judge St Ans
   | [] => return a.getD (.error (.not b))
   | .member l _ :: ls => do
-    links l.id (← match ls with | .call .. :: _ => pure a | _ => inFront l.id a ls) ls
+    links l.id (← match ls with | .call .. :: _ => pure a | _ => inFront c l.id a ls) ls
   | .call l as :: ls => do
     let k ← look (.callee l.id)
+    -- A call of a function value is none.
+    if k.items then return .error (.not l.id)
     let args ← arguments k.open_ as
     let x : Ans ← match k.target with
       | .build fields _ => built l.id k fields ((namesOf as).zip args)

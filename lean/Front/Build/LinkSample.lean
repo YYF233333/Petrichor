@@ -359,6 +359,9 @@ def chosen (inside : String) (above := "Sub.as.Base.self.s") : String := judged 
 #guard_msgs in #eval chosen "seq(SETS_BASE, CALLS)"
 /-- info: "declared: script.Sub.as.Base.self.s calls script.Sub.func.s before script.Sub is set up" -/
 #guard_msgs in #eval chosen "seq(CALLS, SETS)"
+-- The entry of `Sub` for its own slot does the same.
+/-- info: "" -/
+#guard_msgs in #eval chosen "seq(SETS, CALLS)" (above := "Sub.as.Sub.self.s")
 -- `x.s()` on a `Sub` that is seen as a `Base` would run the `s` of `Base`.
 /-- info: "declared: script.Base.self.s of script.Sub is script.Base.as.Base.self.s, and script.Sub.func.s answers for it" -/
 #guard_msgs in #eval chosen "seq(SETS, CALLS)" (above := "Base.as.Base.self.s")

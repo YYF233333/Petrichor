@@ -50,8 +50,7 @@ structure ClosureHead where
   captures : List Capture
   params   : List VarId
   type     : View
-  /-- The class and the name of an engine's method, whose receiver, the one capture, is not held (§4.2.3 point 1). -/
-  host     : Option (NameId × NameId) := none
+  identity : Option Identity := none
   self     : Option VarId := none
 
 mutual

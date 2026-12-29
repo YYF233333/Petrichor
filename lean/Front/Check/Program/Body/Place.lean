@@ -269,15 +269,18 @@ def target : Expr → Judge St (Holder × UInt32)
     let (before, after) := cutAtCall ls
     let own (n : UInt32) (after : List Link) : Judge St Holder := do
       leftLinks c { node := n } (← placeOf c { node := n } none after.isEmpty) after
+    let after_ (after : List Link) : Judge St Holder := do
+      let some x := (← expr c (.postfix l base before)).exp? | lost c l.id
+      leftLinks c { node := (before.getLast?.map Link.id).getD base.id } (.value x) after
     let h ← match before, base, after with
       | [], .name b _, after => own b.id after
+      | [.call k _], .name _ Front.Word.preload, after => do
+        if ← preloadedType k.id then own k.id after else after_ after
       | [], .self _, .member m (some _) :: after => own m.id after
       | [], base, after => do
         let some x := (← settled c base.id (← expr c base)).exp? | lost c base.id
         leftLinks c { node := base.id } (.value x) after
-      | before, base, after => do
-        let some x := (← expr c (.postfix l base before)).exp? | lost c l.id
-        leftLinks c { node := (before.getLast?.map Link.id).getD base.id } (.value x) after
+      | _, _, after => after_ after
     return (h, last)
   | e => lost c e.id
 

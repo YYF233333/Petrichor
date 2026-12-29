@@ -1,7 +1,6 @@
 module
 
 public import Front.Check.Program.Body.Iterate
-public import Front.Check.Receive
 
 public section
 

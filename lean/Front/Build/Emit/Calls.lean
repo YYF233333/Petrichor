@@ -115,7 +115,7 @@ def Callee.contract : Callee → M CoreK.Contract
     else pure []
     let kept ← h.captures.mapM fun cap => do
       let t ← coreType cap.type
-      if h.host.isSome then unheld t
+      if h.identity matches some (.method ..) then unheld t
       else if !task && (← get).sigma.owns t then type (.borrow t) else pure t
     let layer := task || (!async && h.name matches .lambda ..)
     let outputs ← coreResult (callResult (async && !task) ret)

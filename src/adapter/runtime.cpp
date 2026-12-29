@@ -545,6 +545,16 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		// object.new[C](Type[C]): an object with the binding of the script's class
 		// C, of this file or another, whose members nothing has set yet.
 		const std::string cls = p_types[0]->text;
+		// class.script[C](Type[C]): the resource that is the class C, which the first use makes.
+		if (name == "class.script" && p_types.size() == 1) {
+			const exec::Class *of = p_image.find_class(cls);
+			if (!of || p_image.request_text(p_request) != "request class.script[" + cls + "](Type[" + cls + "]) yields { done(Script) failed(Fault) fault }") {
+				r_error = of ? "the run time's line for class.script is another" : "the program declares no class " + cls;
+				return false;
+			}
+			r_fn = { &Runtime::class_script, const_cast<exec::Class *>(of) };
+			return returning(true);
+		}
 		if (name != "object.new" || p_types.size() != 1) {
 			r_error = "the run time has no " + p_image.row_text(r.name, r.targs);
 			return false;
@@ -635,6 +645,18 @@ uint32_t Runtime::object_new(exec::Thread &, void *p_class, const Slot *, Slot *
 	}
 	r_payload[0] = instance->id;
 	r_payload[1] = instance->binding;
+	return 0;
+}
+
+uint32_t Runtime::class_script(exec::Thread &, void *p_class, const Slot *, Slot *r_payload) {
+	const Ref<PetScript> script = PetScript::of_class(*static_cast<const exec::Class *>(p_class));
+	if (script.is_null()) {
+		r_payload[0] = make_fault("NullFromEngine");
+		return 1;
+	}
+	r_payload[0] = script->get_instance_id();
+	r_payload[1] = 0;
+	library::hold_object(r_payload[0]);
 	return 0;
 }
 

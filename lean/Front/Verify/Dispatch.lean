@@ -134,7 +134,7 @@ def Classes.answers (cs : Classes) (c : Class) (p : CoreK.Program) : Except Stri
   if c.isIface then return
   unless d.required.isEmpty do
     let line := p.chain cls
-    for name in d.required do
+    for { name, .. } in d.required do
       let owner := join (name.splitOn ".").dropLast
       unless line.any (fun k => owner == s!"member.{k}") && p.storages.any (·.name == name) do
         throw s!"{cls} requires {name}, which is no variable of it or of a class above it"
@@ -149,8 +149,11 @@ def Classes.answers (cs : Classes) (c : Class) (p : CoreK.Program) : Except Stri
     | some (k, g), some entry =>
       let runs := text k (.code (.func g.name)) ++ f.mark
       if entry != runs then
-        -- An entry that converts, or sets a class up, and calls it. The class that has it finds the same method.
-        let own := (cs.line c).find? fun e => entry == text e (.impl asked.name (.call f.name)) ++ f.mark
+        -- An entry that converts, or sets a class up, and calls it. The class that has it finds the same method. That of a static
+        -- function for its own slot is in the slots above too, if the signatures are the same.
+        let own := (k :: cs.line c).find? fun e =>
+          entry == text e (.impl (if g.kind == .static && e.decl == k.decl && entry == text k (.impl k.name (.call g.name)) ++ f.mark
+            then k.name else asked.name) (.call f.name)) ++ f.mark
         unless own.any fun e => (cs.nearest? e f.name).any (·.2.decl == g.decl) do
           throw s!"{key} of {cls} is {entry}, and {runs} answers for it"
         let some e := p.entries.find? (·.name == entry) | throw s!"{key} of {cls} is {entry}, which has no code"

@@ -4,6 +4,7 @@ public import Front.Check.Backing
 public import Front.Check.Lookup
 public import Front.Check.Engine
 public import Front.Check.Infer
+public import Ops.Engine
 
 public section
 
@@ -167,27 +168,41 @@ def scriptFunction (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (
   let s : Front.SigView := { async := e.async, req := ps.take least, opt := ps.drop least, rest, ret := ← typeAt d .result args }
   return (s, ⟨d, args.map TyN.ty, s.sig⟩)
 
-/-- `args` for the scopes around the generic function `d` and those that its place tells, where a function is wanted. What is done
-with the value tells nothing (§2.7.2 point 4). -/
-def placed (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St (List View) := do
-  let (s, _) ← scriptFunction d e (args ++ (List.range e.typeParams.length).map fun i => (Infer.opened n i).unnamed)
+/-- What the place of the function at `n`, with the signature `s`, tells of the types that are open in it, and whether it is open
+itself. -/
+def toldBy (n : UInt32) (s : FuncSig) : Judge St (List Infer.Tell × Bool) := do
   let goal := (← look (.goal n)).map (·.ty.peel.2)
   let told := match goal with
-    | some (.func _ req opt tail r) => Infer.ofFunction n s.sig (req ++ opt) tail r
+    | some (.func _ req opt tail r) => Infer.ofFunction n s (req ++ opt) tail r
     | _ => []
-  let waits := goal.any fun f => (f matches .func ..) && !Infer.settled f
-  return args ++ (← Infer.decided c.where_ n d e.typeParams (args.map TyN.ty) [] told waits).map Ty.unnamed
+  return (told, goal.any fun f => (f matches .func ..) && !Infer.settled f)
 
-def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) : Judge St Found := do
+/-- `args` for the scopes around the generic function `d` and those that its place tells, where a function is wanted. What is done
+with the value tells nothing (§2.7.2 point 4). `within`: the class before the dot, if its own are left out too. -/
+def placed (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) (within : Option (DeclId × List NameId)) :
+    Judge St (List View) := do
+  let open_ := ((within.map (·.2)).getD [] ++ e.typeParams).length
+  let (s, _) ← scriptFunction d e (args ++ (List.range open_).map fun i => (Infer.opened n i).unnamed)
+  let (told, waits) ← toldBy n s.sig
+  return args ++ (← Infer.decided c.where_ n d e.typeParams (args.map TyN.ty) [] told waits within).map Ty.unnamed
+
+/-- `omitted`: the type arguments of the class before the dot are left out, and `args` has its parameters for them. -/
+def function (c : Cx) (n : UInt32) (d : DeclId) (e : Front.Decl) (args : List View) (omitted : Bool) : Judge St Found := do
   let some p := e.parent | .stop (.syntax n)
   let some o ← decl? p | .stop (.syntax n)
-  let args ← if args.length == (← paramsAt d).length then pure args else placed c n d e args
-  if !(o.kind matches .cls | .iface) && !args.isEmpty then Check.unwritten "calls" (c.at_ n)
+  if e.name == some Front.Word._init then .refuse .initCall ⟨c.site.piece, .name n⟩
+  let given := args.length == (← paramsAt d).length
+  let args ← if !omitted then if given then pure args else placed c n d e args none
+    else
+      -- Those of the function itself can be written all the same.
+      let own := if given then args.drop (args.length - e.typeParams.length) else []
+      let outer := args.take (args.length - own.length - o.typeParams.length)
+      if own.isEmpty then placed c n d e outer (some (p, o.typeParams)) else
+      let (s, _) ← scriptFunction d e (outer ++ (List.range o.typeParams.length).map (fun i => (Infer.opened n i).unnamed) ++ own)
+      let (told, waits) ← toldBy n s.sig
+      pure (outer ++ (← Infer.decided c.where_ n p o.typeParams (outer.map TyN.ty) [] told waits).map Ty.unnamed ++ own)
   let (s, fn) ← scriptFunction d e args
-  if e.static then
-    -- A later call through the value cannot initialize the declaring class (§5.2.1).
-    if !(o.kind matches .struct_) then if !(← around c.site.decl).contains p then Check.unwritten "classes" (c.at_ n)
-  else if o.kind == .struct_ then Check.unwritten "functions" (c.at_ n)
+  if !e.static && o.kind == .struct_ then Check.unwritten "functions" (c.at_ n)
   return { type := s.view, source := .function fn, trace := { bound := e.async && !e.static } }
 
 private def rowName {Γ : List Ty} {t : Ty} : Form Γ t → Option Lean.Name
@@ -202,7 +217,64 @@ def ofEngine {t : View} (k x : NameId) (f : Front.HostFunc) : Option (Source t) 
     let call ← e.form [] n
     guard (rowName call == some (Builtin.Host.call k x))
     return ({ wants := _, gives := _, form := call } : Choice.Candidate)
-  return .method k x calls
+  return .method (.method k x) calls
+
+/-- `C.try_open(...)` for the method `f` returns a value or its error (§6.2 point 3).
+The requested name `x` differs from the method name (`Names.static`). -/
+def tried (k x : NameId) (f : Front.HostFunc) : Judge St (Option Builtin.Entry) := do
+  let some getter := f.error | return none
+  let some of := (← .fact (.text x)).dropPrefix? "try_" | return none
+  let error : Ty ← (do
+    match ← .fact (.hostMember (.cls (.engine k)) getter) with
+    | some (_, .method g) => return g.result.ty
+    | _ => return Builtin.errorTy)
+  let m ← .fact (.name of.toString)
+  let .enum_ (.engine o n) [] := error | return none
+  let t := match f.result.ty with | .option t => t | t => t
+  if Ops.Engine.canTry f.error.isSome f.static f.rest.isSome (t != .void) then
+    return Builtin.Host.entry [] f.params none (.result t (.enum_ (.engine o n) [])) (fun _ => some [])
+      (Builtin.Host.call k m `engine.try)
+  return none
+
+/-- The type of a function that has the type `type`, and for which each place gets an entry of its own. That can have the type which the
+place wants right away. -/
+def seenAt (c : Cx) (n : UInt32) (type : View) : Judge St View := do
+  let some goal := (← look (.goal n)).map (·.peel.2) | return type
+  if goal matches .func _ _ _ none _ then if Infer.settled goal.ty then if ← standsFor c.Δ type.ty goal.ty then return goal
+  return type
+
+/-- The static method `which` of the engine, which `e` calls. -/
+def staticOfEngine (c : Cx) (n : UInt32) (which : Front.Check.Program.Identity) (e : Option Builtin.Entry) : Judge St Found := do
+  let some e := e | Check.unwritten "engine" (c.at_ n)
+  let ps := (e.params []).map Ty.unnamed
+  let calls := (List.range' e.least (ps.length + 1 - e.least)).mapM fun n => do
+    return ({ wants := _, gives := _, form := ← e.form [] n } : Choice.Candidate)
+  let some calls := if e.rest then none else calls | Check.unwritten "functions" (c.at_ n)
+  let type ← seenAt c n (View.mkFunc false (ps.take e.least) (ps.drop e.least) none (e.result []).unnamed)
+  return { type, source := .method which calls }
+
+/-- `C.new` of the class `d`, as a function that takes what the nearest `_init` does. Type arguments that are left out, its
+place tells. -/
+def maker (c : Cx) (n : UInt32) (d : DeclId) (args : List View) (init : Option (DeclId × List View)) (omitted : Bool) :
+    Judge St Found := do
+  let some e ← decl? d | .stop (.syntax n)
+  if e.annotations.contains (← .fact (.name "abstract")) then .refuse (.abstractNew (.cls (.script d) (args.map TyN.ty))) (c.at_ n)
+  let signature (args : List View) (init : Option (DeclId × List View)) : Judge St Front.SigView := do
+    let ret : View := .cls (.script d) args
+    let some (m, own) := init | return { async := false, req := [], opt := [], rest := none, ret }
+    let some i ← decl? m | .stop (.syntax n)
+    let (ps, least, rest) ← takes m own i.params 0
+    return { async := false, req := ps.take least, opt := ps.drop least, rest, ret }
+  let made (args : List View) (init : Option (DeclId × List View)) : Judge St Found := do
+    let s ← signature args init
+    return { type := ← seenAt c n s.view, source := .maker d (args.map TyN.ty) s.sig }
+  if !omitted then return ← made args init
+  let outer := args.take (args.length - e.typeParams.length)
+  let nearest (args : List View) := do nearestInit (← walkBound) (.script d) args
+  let opened := outer ++ (List.range e.typeParams.length).map fun i => (Infer.opened n i).unnamed
+  let (told, waits) ← toldBy n (← signature opened (← nearest opened)).sig
+  let all := outer ++ (← Infer.decided c.where_ n d e.typeParams (outer.map TyN.ty) [] told waits).map Ty.unnamed
+  made all (← nearest all)
 
 /-! ## The name of an enum
 
@@ -278,23 +350,37 @@ def asValue (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (next : List 
         -- Brackets behind a generic function have its type arguments, and are no subscript of a value.
         if e.kind != .func || (next matches .subscript .. :: _) && !e.typeParams.isEmpty && args.length != (← paramsAt d).length then
           return none
-        if ← omits on then Check.unwritten "calls" (c.at_ n)
-        some <$> function c n d e args
+        some <$> function c n d e args (← omits on)
       | none => return none
     | .host (.cls (.engine k)) x (.method f) =>
-      if f.static then Check.unwritten "functions" (c.at_ n)
+      if x = Front.Word._init then .refuse .initCall ⟨c.site.piece, .name n⟩
+      if f.static then return ← staticOfEngine c n (.static k x) ((← tried k x f).or (Builtin.Host.ofClass k x f))
       let (req, opt) := f.params.partition (·.default.isNone)
       let type := View.mkFunc false (req.map (·.type)) (opt.map (·.type)) f.rest f.result
       return some { type, source := (ofEngine k x f).getD .runtime }
+    | .host (.builtin b) x (.method f) =>
+      if !f.static then Check.unwritten "functions" (c.at_ n)
+      staticOfEngine c n (.ofBuiltin b x) (Builtin.Host.method b (← .fact (.text x)) f)
     | .host _ _ (.method _) | .global _ (.utility _) | .language _ => Check.unwritten "functions" (c.at_ n)
-    | .new _ => Check.unwritten "classes" (c.at_ n)
-    | .type (.decl d []) =>
-      -- The class of a file is its script (§2.3 point 5).
-      if next.isEmpty && (← decl? d).any (fun e => e.kind == .cls && e.parent.isNone) then
-        let script : View := .cls (.engine Front.Word.Script) []
-        return some { type := script }
-      else table t next
-    | t => table t next
+    | .new { cls := .engine k, .. } =>
+      let type ← seenAt c n (View.mkFunc false [] [] none (.cls (.engine k) []))
+      return some { type, source := .method (.new (.engine k)) [{ wants := _, gives := _, form := Builtin.Host.new k }] }
+    | .new { cls := .script d, args, init } => maker c n d args init (← omits on)
+    | t =>
+      if let some d ← scriptOf? t then if next.isEmpty then
+        if let some { kind := .cls, parent, .. } ← decl? d then
+          let known ← if parent.isSome then pure (Front.ConstVal.script d) else do pure (.preload Builtin.scriptTy (← .fact (.path d.file)))
+          return some { type := Builtin.scriptTy.unnamed, source := .script d known }
+      table t next
+where
+  /-- The class that is a value as its script (§2.3 point 5). In a class with type parameters, the name alone leaves out the type
+  arguments of that. -/
+  scriptOf? : Thing → Judge St (Option DeclId)
+    | .type (.decl d []) | .type (.type (.cls (.script d) [])) => pure (some d)
+    | .type (.decl d args) => do
+      let some p := (← decl? d).bind (·.parent) | return none
+      return if on.isNone && args == (← paramsAt p).map (.param ·) then some d else none
+    | _ => pure none
 
 /-! ## The steps -/
 
@@ -306,10 +392,6 @@ def noValue (c : Cx) (n : UInt32) (t : Thing) : Judge St Empty := do
       let fields ← (← .fact (.members d)).filterMapM fun f => return (← decl? f).bind (·.name)
       .refuse (.missingFields fields) (c.at_ n)
     .refuse .noValue (c.at_ n)
-  | .type (.decl d []) => match ← decl? d with
-    -- A class in a file is a script too (§2.3 point 5).
-    | some { kind := .cls, .. } => Check.unwritten "classes" (c.at_ n)
-    | _ => .refuse .noValue (c.at_ n)
   | .type (.decl d (_ :: _)) => match ← decl? d with
     -- In a class with type parameters.
     | some { kind := .enum_, payload := false, .. } => Check.unwritten "calls" (c.at_ n)
@@ -344,17 +426,19 @@ def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
 def ofSource : List String := ["get_name", "get_object", "get_object_id", "is_null"]
 
 /-- What the member `x` of `base` stands for. `thing`: `base` is a name or a member itself, and
-can stand for a type. Else it is a value, and the state says so. -/
-def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) : Step :=
+can stand for a type. Else it is a value, and the state says so. `alone`: a value is wanted there, and nothing stands behind it. -/
+def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) (alone : Bool := false) : Step :=
   (if thing then Step.stay else Step.means base (pure .value)).seq <| Step.means n do
     if thing then
       match ← look (.thing base) with
       | .type t =>
         if !(← tableMember t x) then
           let m ← static c.site n t x
-          -- `Cache.Entry` leaves out those of `Cache`.
-          if m matches .type (.decl _ (_ :: _)) then
-            if ← omits base then Check.unwritten "names" (c.at_ n)
+          -- `Cache.Entry` leaves out those of `Cache`. As a value it is a script, which has none (§2.7.2 point 5).
+          if let .type (.decl d (_ :: _)) := m then
+            if ← omits base then
+              if alone && (← decl? d).any (·.kind == .cls) then return .type (.decl d [])
+              Check.unwritten "names" (c.at_ n)
           return m
       | .global _ (.enum_ _) => Check.unwritten "names" (c.at_ n)
       | _ => pure ()

@@ -41,7 +41,7 @@ structure Base where
 def aboveOwn (c : Cx) (n : UInt32) : Step := Step.means n do
   match ← decl? c.site.decl with
   | some { kind := .func, name := some x, .. } => above c.site n x
-  | _ => Check.unwritten "classes" (c.at_ n)
+  | _ => .refuse .superPlace (c.at_ n)
 
 /-- What the name or member `g` gives, with the links behind it. -/
 def read (c : Cx) (g : Place.Seg) (next : List Link) : Step :=
@@ -114,11 +114,11 @@ def given : Arg → Call.Given
 
 /-- The call at `l` of what `b` stands for, a method `x` if it stands behind a dot. `args` works its arguments
 out. `on` is the name or member before that dot. -/
-def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option Types.NameId := none) (on : Option Place.Seg := none) :
-    Step :=
+def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option Types.NameId := none) (on : Option Place.Seg := none)
+    (items : Bool := false) : Step :=
   let given := as.map given
   if b.thing then
-    Call.callee c l.id b.node b.on b.super l.damaged given ≫ args
+    Call.callee c l.id b.node b.on b.super l.damaged given items ≫ args
       ≫ Call.finish c l.id b.on given
       ≫ (match on, x with | some g, some _ => Place.back c l.id g | _, _ => .stay)
       ≫ (match as with
@@ -150,6 +150,16 @@ def arguments (c : Cx) (n : UInt32) (args : Cx → List Call.Work) : Step :=
       .glance (.each (lambdas.filterMap (·.written)) ≫ .each (values.map (·.step))
           ≫ lookAt c n (lambdas.length + 1) (values.map (·.node)) lambdas)
         ≫ .each ((args { c with inside := { c.inside with seen := true } }).map (·.step))
+
+/-- The call of the method `x`, where `written` are the items of the only argument if that is an array, and what works them out. `callv`
+of a function with a signature takes each of them as `call` does (§3.3 point 1). -/
+def callOf (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (written : Option (List Expr × Step)) (x : Option Types.NameId)
+    (on : Option Place.Seg := none) : Step :=
+  match x, written with
+  | some Front.Word.callv, some (es, each) => .on (Call.takesItems · b.node b.on) fun
+    | true => call c l b (es.map .value) each x on (items := true)
+    | false => call c l b as args x on
+  | _, _ => call c l b as args x on
 
 /-- The result of the call `n`, on which the links `ls` stand. They have no wish for a type, so a new `Some(x)` gets its own
 there (§3.2.1). -/
@@ -419,7 +429,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
         let named := Read.name c b.id x (ls matches .call .. :: _) ≫ behind b.id ls fun base' g => links c base' (.name b x) ls none g
         match x, ls with
         | Front.Word.preload, .call k [.value (.literal kl (.string path))] :: ls =>
-          if ls.isEmpty then named else ofScript c path k.id (behind k.id ls fun base' g => links c base' (extend (.name b x) (.call k [.value (.literal kl (.string path))])) ls none g) named
+          ofScript c path k.id (behind k.id ls fun base' g => links c base' (extend (.name b x) (.call k [.value (.literal kl (.string path))])) ls none g) named
         | _, _ => named
       | .self b => match ls with
         -- A member of `self` is one without anything before it, so no reference is counted for
@@ -551,9 +561,9 @@ def links (c : Cx) (b : Base) (pre : Expr) : List Link → (m : Option Types.Nam
   | k@(.member l x) :: ls, _, on =>
     let g : Place.Seg := { node := l.id, on := some b.node }
     (match x with
-      | some x => Read.member c l.id b.node b.thing x.name ≫ read c g ls ≫ c.see l.id (some b.node)
+      | some x => Read.member c l.id b.node b.thing x.name (alone := ls.isEmpty) ≫ read c g ls ≫ c.see l.id (some b.node)
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ (extend pre k) ls (x.map (·.name)) (if (Place.calls ls).isSome then some g else on)
-  | k@(.call l as) :: ls, m, on => call c l b as (arguments c l.id fun c => args c l.id 0 as) m on ≫ standsOn c l.id ls ≫ links c ⟨l.id, false, none, false⟩ (extend pre k) ls
+  | k@(.call l as) :: ls, m, on => callOf c l b as (arguments c l.id fun c => args c l.id 0 as) (itemsOf c l.id as) m on ≫ standsOn c l.id ls ≫ links c ⟨l.id, false, none, false⟩ (extend pre k) ls
   | k@(.subscript l e) :: ls, _, _ =>
     (if b.thing then
         Brackets.step c l.id b.node b.on [.ofArg Front.Word.preload e] ls fun c => expr c e ≫ Operator.subscript c l.id b.node e.id
@@ -609,7 +619,7 @@ def leftLinks (c : Cx) (reads : Bool) (b : Base) (pre : Expr) : List Link → (m
     (if b.thing then Brackets.step c l.id b.node b.on [.ofArg Front.Word.preload e] ls element else .means l.id (pure .value) ≫ element c)
       ≫ (if ls.isEmpty then .stay else c.see l.id (some b.node))
       ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ (extend pre k) ls
-  | k@(.call l as) :: ls, m => call c l b as (arguments c l.id fun c => args c l.id 0 as) m ≫ standsOn c l.id ls ≫ leftLinks c reads ⟨l.id, false, none, false⟩ (extend pre k) ls
+  | k@(.call l as) :: ls, m => callOf c l b as (arguments c l.id fun c => args c l.id 0 as) (itemsOf c l.id as) m ≫ standsOn c l.id ls ≫ leftLinks c reads ⟨l.id, false, none, false⟩ (extend pre k) ls
   | k@(.typeArgs l ts) :: ls, _ =>
     (if b.thing then .means l.id (Brackets.applied c l.id b.node (Front.Written.ofTypes ts)) else .means l.id (pure .value))
       ≫ Brackets.severalOf c l.id b.node ≫ Brackets.function c l.id b.on ls ≫ leftLinks c reads ⟨l.id, true, b.on, b.super⟩ (extend pre k) ls
@@ -633,6 +643,21 @@ def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → List Call.Work
     { node := e.id, step, written := written? c e } :: rest
   | .named l x e :: as =>
     { node := e.id, step := Call.argument c n i (given (.named l x e)) (expr c e), written := written? c e } :: args c n (i + 1) as
+
+/-- The items of the only argument, if that is an array. -/
+def itemsOf (c : Cx) (n : UInt32) : List Arg → Option (List Expr × Step)
+  | [.value e] => itemsIn c n e
+  | _ => none
+
+def itemsIn (c : Cx) (n : UInt32) : Expr → Option (List Expr × Step)
+  | .array _ es => some (es, arguments c n fun c => itemArgs c n 0 es)
+  | .paren _ e => itemsIn c n e
+  | _ => none
+
+/-- The items of an array from the `i`-th on, as the arguments of the call `n`. -/
+def itemArgs (c : Cx) (n : UInt32) (i : Nat) : List Expr → List Call.Work
+  | [] => []
+  | e :: es => { node := e.id, step := Call.argument c n i (given (.value e)) (expr c e), written := written? c e } :: itemArgs c n (i + 1) es
 
 /-- A path that can name a type, with its value if it does not. Anything else has a `value`. -/
 def path (c : Cx) : Expr → (value : Step) → Step

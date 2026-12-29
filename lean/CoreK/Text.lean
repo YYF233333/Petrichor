@@ -770,7 +770,9 @@ def parseDecl : P DeclInfo := do
     | "interface" => pure .interface
     | k => P.fail s!"expected concrete, abstract or interface, found '{k}'"
   let outer ← after "in" none (some <$> ident)
-  let required ← after "required" #[] (listOf "[" "]" ident)
+  let required ← after "required" #[] <| listOf "[" "]" do
+    let name ← ident
+    return { name, loc := ← if ← isSym "@" then advance; parseLoc else pure .none }
   expectKw "at"
   return { name, form, outer, required, print := ← parseStr }
 
@@ -1134,7 +1136,9 @@ def showDecl (d : DeclInfo) : String :=
     | .abstract => "abstract"
     | .interface => "interface"
   s!"decl {d.name} {form}{(d.outer.map (" in " ++ ·)).getD ""}" ++
-    (if d.required.isEmpty then "" else s!" required [{commas d.required.toList}]") ++ s!" at {quote d.print}"
+    (if d.required.isEmpty then "" else s!" required [{commas (d.required.toList.map member)}]") ++ s!" at {quote d.print}"
+where
+  member (r : Required) : String := r.name ++ if r.loc = .none then "" else " @" ++ r.loc.show
 
 def showStorage (ty : TyId → String) (s : Storage) : String :=
   s!"storage {s.name}{showArgs ty s.targs}({commas (s.locators.toList.map ty)}): {ty s.content}" ++

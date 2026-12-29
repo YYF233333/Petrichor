@@ -239,6 +239,10 @@ In one enum, either all values have numbers or some carry data, as in "Fire(heat
                ^
 Only the values of an enum with a name can carry data.
 
+    var short: String = super()
+                        ^^^^^
+"super()" calls the method above with the name of the one around it, and there is none here. Write the name, as in "super.step()".
+
 ## twice
 
     class_name Gate
@@ -380,6 +384,12 @@ There is no object here. Static functions, constants and the defaults of a struc
     var f := super.key
              ^^^^^
 "super" can only be called, as in "super()" or "super.step()".
+
+## init_call
+
+    i._init(1)
+      ^^^^^
+"_init" runs when an object is created. Only "_init" of a class that extends this one can call it, with "super()".
 
 ## no_body
 
@@ -1053,6 +1063,10 @@ This takes no arguments, not 1.
             ^^
 This takes 1 argument, not 0.
 
+    add.callv([1])
+             ^^^^^
+This takes 2 arguments, not 1.
+
     print(min(1))
              ^^^
 This takes at least 1 argument, not 1.
@@ -1630,10 +1644,6 @@ Syntax error: nothing calls a lambda that stands alone (§1.4.2).
     enum Shape { LINE(length: int), DOT = 1 }
                                         ^
 Syntax error: an enum with fields cannot have numbers (§2.1.4).
-
-## init_call
-
-No program gets this yet.
 
 ## shared_resource
 

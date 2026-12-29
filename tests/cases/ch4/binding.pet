@@ -211,5 +211,6 @@ class Bell extends Node:
 #>   ! BindingTerminated at `bell.rang`
 @reflect func signal_of_lost() -> void:
 	var bell := Bell.new()
+	bell.queue_free()
 	bell.set_script(null)
 	print(bell.rang.is_null())

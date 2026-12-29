@@ -24,6 +24,7 @@ SPECIAL = {
     "rt.depth", "member.script.C.s", "leaf.script.C.s.x", "static.script.C.s",
     "static.script.G.s", "static.script.C.k", "object.hold", "array.of",
     "array.rest", "dict.take", "func.new.script.C.func.f", "func.self.script.C.func.f", "func.bind.script.C.func.f", "func.static.script.C.func.f",
+    "func.static.script.C.self.m", "func.static.engine.Class.m.script.C.func.f", "func.static.new.script.C.script.C.func.f",
     "func.method.engine.Class.m.script.C.func.f", "func.method.script.C.self.m", "signal.of.script.C.signal.s", "signal.engine.Class.s",
     "signal.emit", "signal.connect", "signal.disconnect", "signal.connected",
     "signal.to_raw", "signal.from_raw",
@@ -31,7 +32,7 @@ SPECIAL = {
     "signal.get_name", "signal.get_object", "signal.get_object_id", "signal.is_null",
     "signal.connect_async", "task.start.script.C.func.f", "task.wait", "rt.ensure_class",
     "constant.known.static.script.C.s", "constant.publish.static.script.C.s",
-    "object.new", "object.deliver", "engine.call.Class.method", "engine.new.Node",
+    "object.new", "class.script", "object.deliver", "engine.call.Class.method", "engine.new.Node",
     "engine.try.Class.method", "engine.singleton.Name", "autoload.Name", "variant.accept",
     "script.C.self.m", "task.finish_task", "task.finish_sync",
 }

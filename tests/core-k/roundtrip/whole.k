@@ -14,7 +14,7 @@ type script.Order = { Idle(), Give(item: Node, count: int) }
 type script.Side = enum { LEFT = 0, RIGHT = -5 }
 type Key = enum open { KEY_A = 65 }
 type None_ = enum { }
-decl script.A abstract required [member.script.A.left, member.script.A.right] at "0123456789abcdef"
+decl script.A abstract required [member.script.A.left @walk#func_1, member.script.A.right] at "0123456789abcdef"
 decl script.B concrete in script.A at ""
 decl Hit interface at "7f"
 prim floatOfInt(int) -> float

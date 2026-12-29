@@ -129,7 +129,8 @@ its steps have no place, and it counts no layer. The arguments that a call leave
 defaults.
 
 A static function always has such an entry, as it takes no object: that has done its part once the function is chosen. The
-class that declares the function is set up before (§5.2.1). -/
+class that declares the function is set up before (§5.2.1). Where the signatures are the same, one entry of that class is in
+all these slots, so that it says which function it is. -/
 def adapter (cls : DeclId) (asked runs : FuncUse) (adapt : Option Adapt) : M (List CoreE.EEntry) := do
   let result := adapt.bind (·.result)
   let (extra, convert) ← match runs.sig.async, result with
@@ -390,6 +391,9 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
       let key := (← contractOf (.slot (.call asked))).2.name
       if f.adapt.isNone && !(← itemFor f.runs).static then
         implement c.decl key (.func runs)
+        return []
+      if f.adapt.isNone && asked.decl != runs.decl then
+        implement c.decl key (.impl (← ownerOf runs.decl) (.call runs))
         return []
       implement c.decl key (.impl c.decl (.call asked))
       let adapt := f.adapt.map (Generic.adapt cs g.given)

@@ -84,12 +84,13 @@ def _root_.Out.Judge.told {α : Type} (f : Diag → Diag) (j : Judge St α) : Ju
 /-- `at_` is the type that is written. -/
 def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St ItemStep := do
   if let some h ← convert { at_ := c.at_ at_, Δ := c.Δ, is := S.ty, wants := T.ty } S.ty T.ty then return .convert h
-  if S.ty = .variant && (T matches .builtin _ | .enum_ ..) then return .receive (← receive "CastFailed" T.ty)
+  if S.ty = .variant && (T matches .builtin _ | .enum_ .. | .option _ | .param _) && (← Call.received c T.ty) then
+    return .receive (receive "CastFailed" T.ty)
   if T matches .option _ then Check.unwritten "flow" (c.at_ at_)
   let (_, u) := S.under
   let some p ← ((do if ← Test.target c at_ T.ty then Test.probe c at_ u.ty T.ty else return none : Judge St (Option Probe))).told (wrong S.ty T.ty)
     | .stop (.here (c.at_ at_))
-  if S.ty = .variant && receivesItem T.ty then return .receive (← receive "CastFailed" T.ty)
+  if S.ty = .variant && receivesItem T.ty then return .receive (receive "CastFailed" T.ty)
   let ours := match u with
     | .cls (.script _) _ | .iface .. => true
     | _ => false

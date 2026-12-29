@@ -151,9 +151,10 @@ void refuse_lacking(const PetInstance &p_instance) {
 	std::string names;
 	for (const exec::Member *m : p_instance.lacking()) {
 		names += (names.empty() ? "" : ", ") + m->name;
-		// Only what the host reaches has a place in the program.
-		const Property *property = place ? nullptr : p_instance.script->property(StringName(godot_string(m->name)));
-		place = property ? declared_at(property->get) : place;
+		for (const exec::Class *cls : p_instance.script->cls->lineage) {
+			const bool own = !place && std::any_of(cls->members.begin(), cls->members.end(), [&](const exec::Member &p_own) { return &p_own == m; });
+			place = own && m->loc ? cls->image->place_of(*m->loc) : place;
+		}
 	}
 	// Whoever hears of it can take the script off the object.
 	const std::shared_ptr<const exec::Image> image = p_instance.script->image;

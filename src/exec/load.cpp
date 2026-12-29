@@ -1516,7 +1516,8 @@ public:
 	}
 
 	// func.new.E(captured...), func.bind.E(function, ...), func.static.E() and func.method.E(receiver) make
-	// a function of the entry E, or of the one in the slot E. func.method.engine.Class.m.E says whose identity it has.
+	// a function of the entry E, or of the one in the slot E, which func.static.E(receiver) looks into for a receiver that it does
+	// not keep. func.method.engine.Class.m.E, func.static.engine.Class.m.E and func.static.new.C.E say which function it is.
 	bool makes_function(uint32_t p_request) {
 		const Request &r = p.requests[p_request];
 		const std::string line = image.request_text(p_request), name = s(r.name), &enters = s(*r.enters);
@@ -1524,14 +1525,15 @@ public:
 		const Contract *contract = contract_of(enters);
 		// The receiver's binding is all that a call through a value checks
 		// (rt.callable).
-		if (!contract || contract->pres.size() > (kind == FunctionSite::METHOD ? 1 : 0) || (!contract->pres.empty() && s(contract->pres[0].fault) != "BindingTerminated")) {
+		if (!contract || contract->pres.size() > (kind == FunctionSite::METHOD || contract->slot ? 1 : 0) || (!contract->pres.empty() && s(contract->pres[0].fault) != "BindingTerminated")) {
 			return fail(LoadError::UNSUPPORTED, line + ": the executor cannot check what " + enters + " needs before a call");
 		}
 		FunctionSite site{ &image, {}, nullptr, kind, {} };
 		site.binds = name.rfind("func.bind.", 0) == 0;
 		site.self = name.rfind("func.self.", 0) == 0;
-		if (const std::string native = "func.method.engine."; name.rfind(native, 0) == 0) {
-			site.host = &*slot_names.insert(name.substr(native.size(), name.size() - native.size() - enters.size() - 1)).first;
+		const std::string engine = "func.method.engine.", of_class = "func.static.";
+		if (const std::string &before = kind == FunctionSite::STATIC ? of_class : engine; name.rfind(before, 0) == 0 && name.size() > before.size() + enters.size()) {
+			site.known = &*slot_names.insert(name.substr(before.size(), name.size() - before.size() - enters.size() - 1)).first;
 		}
 		if (contract->slot) {
 			site.slot = image.slots[slot_of(enters)];
@@ -1568,11 +1570,15 @@ public:
 			widths.push_back(image.width(t));
 			bound.push_back(&image.record(t));
 		}
+		if (kind == FunctionSite::STATIC && !contract->slot && contract->inputs.size() == 2 + f->params.size()) {
+			widths.push_back(image.width(contract->inputs[1]));
+			bound.push_back(&image.record(contract->inputs[1]));
+		}
 		for (TyId t : f->params) {
 			widths.push_back(image.width(t));
 		}
-		const bool receives = r.params.size() == 1 && image.record(r.params[0]).kind == (site.host ? ValueKind::OBJECT : ValueKind::BINDING);
-		if (widths_of(contract->inputs) != widths || ((kind == FunctionSite::METHOD || contract->slot) && !receives) || (kind == FunctionSite::STATIC && !bound.empty())) {
+		const bool receives = bound.size() == 1 && bound[0]->kind == (kind == FunctionSite::METHOD && site.known ? ValueKind::OBJECT : ValueKind::BINDING);
+		if (widths_of(contract->inputs) != widths || ((kind == FunctionSite::METHOD || contract->slot || (kind == FunctionSite::STATIC && !bound.empty())) && !receives)) {
 			return fail(LoadError::MALFORMED, line + ": " + enters + " takes other values");
 		}
 		func_targets[p_request] = site.target;
@@ -1697,6 +1703,11 @@ public:
 		func_targets.assign(p.requests.size(), {});
 		for (const auto &signal : p.signals) {
 			step_site(signal.loc);
+		}
+		for (const auto &decl : p.decls) {
+			for (const auto &member : decl.required) {
+				step_site(member.loc);
+			}
 		}
 		for (uint32_t i = 0; i < p.entries.size(); i++) {
 			if (!emit_entry(i)) {

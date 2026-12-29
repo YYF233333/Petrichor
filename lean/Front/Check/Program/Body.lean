@@ -408,9 +408,10 @@ def selected (c : At) (b : BodyId) (e : Front.Decl) (at_ : Out.Place) (t : b.rol
     let entry : Option (LambdaScope ⊕ Forward) := match slot.nested, slot.found with
       | some (.lambda scope), _ => some (.inl scope)
       | some (.bind plan), _ => some (.inr (.bind plan))
-      | none, .ok (some { type, source := .method k m calls, .. }) =>
-        some (.inr (.method type k m (calls.map fun call =>
+      | none, .ok (some { type, source := .method which calls, .. }) =>
+        some (.inr (.method type which (calls.map fun call =>
           { wants := call.wants, gives := call.gives, form := call.form, method := true })))
+      | none, .ok (some { type, source := .maker d args sig, .. }) => some (.inr (.maker type d args sig))
       | none, _ => none
     entry.map (UInt32.ofNat n, ·)
   let lambdas := nested.filterMap fun | (n, .inl scope) => some (n, scope) | _ => none

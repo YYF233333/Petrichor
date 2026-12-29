@@ -43,7 +43,7 @@ def rowRuns {ps : List Ty} {t : Ty} (r : Check.Row ps t) : Bool :=
   -- An object can say itself what its text is (`_to_string`).
   if name == `value.text then !ps.all plain else
   let op := Check.Folding.hostOp name
-  !(r.isPure || op.startsWith "print" || op.startsWith "push_error" || op.startsWith "push_warning")
+  !(r.isPure || (name matches .num (.num `class.script _) _) || op.startsWith "print" || op.startsWith "push_error" || op.startsWith "push_warning")
 
 section
 variable (initial : DeclId → Bool)

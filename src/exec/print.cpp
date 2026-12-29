@@ -301,7 +301,7 @@ struct Printer {
 	// showDecl
 	std::string decl(const DeclInfo &d) const {
 		const char *form = d.form == DeclForm::CONCRETE ? " concrete" : (d.form == DeclForm::ABSTRACT ? " abstract" : " interface");
-		return "decl " + s(d.name) + form + (d.outer ? " in " + s(*d.outer) : "") + (d.required.empty() ? "" : " required [" + names(d.required) + "]") + " at " + quote(s(d.print));
+		return "decl " + s(d.name) + form + (d.outer ? " in " + s(*d.outer) : "") + (d.required.empty() ? "" : " required [" + commas(d.required, [this](const Required &r) { return s(r.name) + (r.loc.kind() == Loc::NONE ? "" : " @" + loc(r.loc)); }) + "]") + " at " + quote(s(d.print));
 	}
 
 	std::string storage(const Storage &st) const {

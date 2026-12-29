@@ -33,6 +33,8 @@ WORDS = STRONG + ("必须", "不得", "须", "只能", "唯一", "不可", "不�
 # declaration, of a body, of a file or of a scene, or C++ when it shows reports.
 FINDERS = ("parser", "item", "decl", "body", "file", "scene", "show")
 IN_LEAN = ("item", "decl", "body", "file", "scene")
+# The parser answers for these, and the check of a body has one of them too: the parser in Lean takes `super()` anywhere.
+AGAIN = {"misplaced"}
 NONE = ("runs", "tool", "says", "same")
 
 
@@ -99,6 +101,8 @@ def main():
             if f not in FINDERS:
                 errors.append(f"{code}: no finder {f}")
         in_lean = any(f in IN_LEAN for f in finder.split(", "))
+        if code in AGAIN and code in lean:
+            continue
         if in_lean != (code in lean):
             errors.append(f"{code}: found by {finder}, and Issue.lean " + ("has it" if code in lean else "does not have it"))
         elif in_lean and lean[code] != (level, place):

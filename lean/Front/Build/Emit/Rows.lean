@@ -372,7 +372,9 @@ def engineClass : (fuel : Nat) → NameId → M String
 
 /-- The checked class information included in the artifact. -/
 def addInfo (c : Class) (name : String) : M Unit := do
-  let required ← c.required.mapM fun d => do symbolOf (← ownerOf d) (.member (← nameOf d))
+  let required ← c.required.mapM fun d => do
+    let name ← symbolOf (← ownerOf d) (.member (← nameOf d))
+    return { name, loc := ← standing ⟨.decl d, .name 0⟩ here : CoreK.Required }
   let row : CoreK.DeclInfo := {
     name, form := if c.isIface then .interface else if c.isAbstract then .abstract else .concrete
     outer := ← c.outer.mapM (symbolOf · .self), required := required.toArray, print := digest c.surface }
@@ -634,6 +636,9 @@ def ensureClass (c : DeclId) : M UInt32 := do return (← request (← namesOf c
 
 /-- Makes an object of the class, whose variables have no values yet. -/
 def newObject (c : DeclId) : M UInt32 := do return (← request (← namesOf c) "object.new").1
+
+/-- The resource that is the class (§2.3 point 5). -/
+def scriptOf (c : DeclId) : M UInt32 := do return (← request (← namesOf c) "class.script").1
 
 /-- Gives a new object out, or says what it lacks (§5.1.2). -/
 def deliver (c : DeclId) : M UInt32 := do return (← request (← namesOf c) "object.deliver").1

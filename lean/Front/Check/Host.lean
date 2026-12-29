@@ -17,6 +17,11 @@ What the language says itself is not here (`Front.Check.Lookup`).
 namespace Check.Builtin
 open Types
 
+def scriptTy : Ty := .cls (.engine Front.Word.Script) []
+
+/-- The script of the class `d`, which the run time makes for the first who asks for it. No class is set up for that (§5.2.1). -/
+def classScript {Γ : List Ty} (d : DeclId) : Form Γ scriptTy := .row ⟨.num (.num `class.script d.file.toNat) d.path.toNat⟩ .nil
+
 def preloaded {Γ : List Ty} (t : Ty) (path : String) : Form Γ t := of1 (Library.resource_preloaded t) (.text path)
 
 end Check.Builtin
@@ -120,6 +125,7 @@ def make {Γ : List Ty} (want : Ty) : ConstVal → Option (Made Γ)
     -- The API can fill a packed array only from an array.
     | vs => if isPacked (.builtin t) then do return constructed t [⟨_, bare (← arrayOf .variant (← makeAll .variant vs))⟩]
       else (makeAll .void vs).map (constructed t)
+  | .script d => some (if want != scriptTy && isObject want then ⟨want, asType want (classScript d)⟩ else ⟨scriptTy, classScript d⟩)
   | .preload t path => some (if want != t && isObject want then ⟨want, asType want (preloaded t path)⟩ else ⟨t, preloaded t path⟩)
   | _ => none
 where

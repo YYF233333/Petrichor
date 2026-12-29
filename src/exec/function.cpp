@@ -11,13 +11,20 @@ Slot make_function(const FunctionSite &p_site, const Slot *p_bound) {
 	Function *f = new Function;
 	f->image = p_site.image->hold();
 	f->site = &p_site;
-	f->target = p_site.slot ? dispatched(*p_site.image, p_site.slot, { p_bound[0], p_bound[1] }, f->implementation) : p_site.target;
+	f->target = f->same = p_site.target;
+	if (p_site.slot) {
+		f->target = dispatched(*p_site.image, p_site.slot, { p_bound[0], p_bound[1] }, f->implementation, &f->same);
+	}
 	size_t width = 0;
 	for (const TypeRecord *type : p_site.bound) {
 		width += type->width;
 	}
-	f->bound.assign(p_bound, p_bound + width);
-	if (p_site.host) {
+	if (p_site.kind == FunctionSite::STATIC) {
+		f->bound.assign(width, 0);
+	} else {
+		f->bound.assign(p_bound, p_bound + width);
+	}
+	if (p_site.known && p_site.kind == FunctionSite::METHOD) {
 		f->bound[1] = 0; // `self` seen as the engine's class still carries its script's binding.
 	}
 	if (p_site.retain) {
@@ -69,10 +76,10 @@ void drop_function(const TypeRecord &, Slot *p_value) {
 }
 
 std::pair<const void *, uint32_t> entered(const Function &p_function) {
-	if (p_function.site->host) {
-		return { p_function.site->host, 0 };
+	if (p_function.site->known) {
+		return { p_function.site->known, 0 };
 	}
-	return { p_function.target.image, p_function.target.entry };
+	return { p_function.same.image, p_function.same.entry };
 }
 
 bool same_function(Slot p_a, Slot p_b) {

@@ -19,8 +19,8 @@
 ## ch2/parts.pet, lines 64, 68 blank
 # As written, the only report is syntax at byte 1229 on line 64. The former
 # solver missed empty_slot at weight (76:9). The copy had it at [1466,1472).
-# Both missed the second unnamed_field on line 43, lacks on line 57 and no_body
-# on line 117.
+# Both missed the second unnamed_field on line 43, which has come since, lacks on
+# line 57 and no_body on line 117.
 # Line:column  [begin,end)  code               marked piece
   17:6         [301,302)    needs_type         a
   19:15        [333,334)    no_self            b
@@ -30,6 +30,7 @@
   35:7         [547,548)    duplicate          b
   41:14        [696,697)    unnamed_field      p
   43:14        [755,756)    unnamed_field      1
+  43:17        [758,759)    unnamed_field      2
   44:21        [782,783)    named_arg          z
   45:21        [810,811)    duplicate          x = 2
   46:13        [830,837)    missing_fields     (y = 2)

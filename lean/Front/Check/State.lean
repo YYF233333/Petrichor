@@ -109,6 +109,8 @@ inductive Target where
   has the parameters that the call shows its arguments. -/
   | oneOf (es : List Builtin.Entry) (on : Receiver)
   | observe (name : NameId)
+  /-- `f.callv(xs)`, where `f` stands before the dot. -/
+  | unpack
   | connection (op : Connection) (ps : List Ty)
   /-- `Some(x)`, `Ok(x)`, `Err(x)`: it waits for its type as a literal does (§3.2.1). -/
   | wrap (w : Wrap)
@@ -196,6 +198,8 @@ structure Callee where
   alone  : Bool := false
   /-- By the places of the arguments. -/
   meant  : List (Nat × Meant) := []
+  /-- The arguments are the items of the one array that is written in the call (§3.2.4). -/
+  items  : Bool := false
   /-- Where it says that a type cannot do what is asked of it. -/
   spot   : CoreK.Spot := .node 0
   deriving Inhabited
@@ -255,9 +259,13 @@ inductive Source : View → Type where
   /-- The name stands for a function or a type, and that is taken for a value (`Read.asValue`). -/
   | itself {t : View} : Source t
   | function {t : View} (fn : Front.FuncUse) : Source t
-  /-- What the engine's class `cls` declares as `name`, called with the receiver first. There is a call for each number of
-  arguments, the least first. -/
-  | method {t : View} (cls name : NameId) (calls : List Choice.Candidate) : Source t
+  /-- A function of the engine, called with the receiver first where it has one. There is a call for each number of arguments,
+  the least first. -/
+  | method {t : View} (which : Front.Check.Program.Identity) (calls : List Choice.Candidate) : Source t
+  /-- `C.new` of a script's class, with the signature that it has by itself. -/
+  | maker {t : View} (cls : DeclId) (args : List Ty) (sig : FuncSig) : Source t
+  /-- The resource of a class, and what it is as a constant. -/
+  | script {t : View} (cls : DeclId) (known : ConstVal) : Source t
 
 /-- What the read of a name finds, before tests have shown more of it. -/
 structure Found where
