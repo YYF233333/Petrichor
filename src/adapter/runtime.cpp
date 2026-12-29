@@ -880,6 +880,9 @@ void Runtime::on_fault(const exec::EntryInfo &p_entry, Slot p_fault, exec::Raise
 		std::lock_guard<std::mutex> lock(mutex);
 		seal(owner);
 	}
+	if (owner.constant) {
+		return;
+	}
 	report(p_fault, r_at, owner.task() ? owner.task()->entry : p_entry.name);
 }
 
@@ -1451,10 +1454,11 @@ std::string error_text(Slot p_fault, const exec::Raised &p_at) {
 
 } // namespace
 
-Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why) {
+exec::Outcome Runtime::run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, bool p_constant) {
 	const std::shared_ptr<const exec::Image> keep = p_entry.image->hold();
 	drain();
-	const Ctx ctx = Ctx::sync(next_scope++);
+	Ctx ctx = Ctx::sync(next_scope++);
+	ctx.constant = p_constant;
 	const exec::TypeRecord &layout = *p_entry.info().params.front();
 	std::vector<Slot> args(layout.width);
 	ctx.write(layout, args.data());
@@ -1464,6 +1468,12 @@ Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::st
 		out = exec::run_sync(p_thread, *p_entry.image, p_entry.entry, args.data());
 	}
 	finish(ctx, p_entry, out);
+	release_result(p_entry.info().outputs, out);
+	return out;
+}
+
+Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why) {
+	exec::Outcome out = run_initializer(p_thread, p_entry, false);
 	if (out.status == exec::Outcome::STUCK) {
 		report_stuck(p_entry.info().name);
 		r_why = "StaticFailed";

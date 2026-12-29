@@ -155,7 +155,9 @@ def exp (env : Locals) : Exp → M Val
     | vs, _ => do
       if o.handsOver then
         let (xs, steps) ← handedOver vs
-        return (← standing at_ (form env.ctx o.form xs.toArray)).behind steps
+        let call := standing at_ (form env.ctx o.form xs.toArray)
+        let v ← if o.inConst then withReader ({ · with inConst := some (.lit (.bool true)) }) call else call
+        return v.behind steps
       let (xs, steps) ← toldAll o.wants vs
       let v := (← standing at_ (form env.ctx o.form (xs.toArray.map fun x => { x with lent := true }))).behind steps
       if v.steps.temps.isEmpty || o.method || !(← allQuietly args) || !(← quiet o.gives) then return v
@@ -227,10 +229,13 @@ def exp (env : Locals) : Exp → M Val
     let start ← standing at_ do
       unless ownerArgs.isEmpty do lacking owner ownerArgs "a constant of a class with these type arguments is not supported yet"
       ready env.toScope owner
+    let start := match (← read).inConst with
+      | some flag => branch (.atom flag) (.values []) start
+      | none => start
     return (← exp env e).behind { codes := [([], start)] }
   | .shared at_ f e => do
     let make ← owned e.type (← exp env e)
-    standing at_ (about f.decl f.ownerArgs (fetchShared env.toScope f e.type (enclosed make)))
+    standing at_ (about f.decl f.ownerArgs (fetchShared f e.type (enclosed make)))
   | .try_ at_ e t exit always => do
     discard <| coreType e.type
     discard <| coreType t

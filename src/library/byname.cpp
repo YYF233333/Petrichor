@@ -174,7 +174,11 @@ void rows::dict_raw_key(const Dictionary &a0, const Variant &a1, OptionOut out) 
 FaultKind rows::dict_raw_get(const Dictionary &a0, const Variant &a1, OptionOut out) {
 	const bool found = a0.has(a1);
 	if (found) {
-		new (out.slots) Variant(a0.get(a1, Variant()));
+		Variant value = a0.get(a1, Variant());
+		if (a0.is_read_only() && !hand_out(value)) {
+			return FaultKind::HoldRefused;
+		}
+		new (out.slots) Variant(std::move(value));
 	}
 	out.set(found);
 	return FaultKind::NONE;
@@ -211,9 +215,9 @@ Or<Variant> call(const Variant &p_target, const StringName &p_method, const Hand
 	return result;
 }
 
-Or<Variant> call(ObjectRef p_object, const StringName &p_method, const Handed &p_args) {
+Or<Variant> call(ObjectRef p_object, const StringName &p_method, Handed &r_args) {
 	Object *object = ObjectDB::get_instance(p_object.id);
-	return reaches_class(object, p_method, p_args) ? Or<Variant>(FaultKind::ObjectFreed) : call(Variant(object), p_method, p_args);
+	return r_args.prepare(object, p_method) ? call(Variant(object), p_method, r_args) : Or<Variant>(FaultKind::ObjectFreed);
 }
 
 // A method of the object that takes the name of a member and what goes to that.
@@ -241,20 +245,23 @@ FaultKind set(ObjectRef p_object, const StringName &p_property, const Variant &p
 } // namespace
 
 Or<Variant> rows::callable_call(const Callable &a0, const Array &a1) {
-	const Handed args(a1);
-	return reaches_class(a0, args) ? Or<Variant>(FaultKind::ObjectFreed) : call(Variant(a0), "call", args);
+	Handed args(a1);
+	Callable target = a0;
+	return args.prepare(target) ? call(Variant(target), "call", args) : Or<Variant>(FaultKind::ObjectFreed);
 }
 
 Or<Variant> rows::callable_callv(const Callable &a0, const Array &a1) {
-	const Handed args(a1);
-	if (reaches_class(a0, args)) {
+	Handed args(a1);
+	Callable target = a0;
+	if (!args.prepare(target)) {
 		return FaultKind::ObjectFreed;
 	}
-	return a0.callv(args.gone ? args.items() : a1);
+	return target.callv(args.items(a1));
 }
 
 Or<Variant> rows::object_call(ObjectRef a0, const StringName &a1, const Array &a2) {
-	return call(a0, a1, Handed(a2));
+	Handed args(a2);
+	return call(a0, a1, args);
 }
 
 Or<Variant> rows::object_call_deferred(ObjectRef a0, const StringName &a1, const Array &a2) {

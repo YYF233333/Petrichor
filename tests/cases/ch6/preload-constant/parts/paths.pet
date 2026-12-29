@@ -1,0 +1,5 @@
+class_name Paths
+# Its text names one scene here and another one beside main.pet.
+
+pub const UNIT := "unit.tscn"
+const OWN: PackedScene[Other] = preload(UNIT)

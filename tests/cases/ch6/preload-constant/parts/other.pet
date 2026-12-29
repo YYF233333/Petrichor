@@ -1,0 +1,4 @@
+class_name Other
+extends Node2D
+
+var size: int = 1

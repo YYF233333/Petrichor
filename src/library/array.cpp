@@ -63,6 +63,14 @@ bool rows::array_at(const Type &T, List a0, int64_t a1, Slot *r0) {
 	return lend_element(T, item(a0.shared(), a1), r0);
 }
 
+Or<Variant> rows::array_variant(List a0, int64_t a1) {
+	Variant value = item(a0.shared(), a1);
+	if (a0.shared().is_read_only() && !hand_out(value)) {
+		return FaultKind::HoldRefused;
+	}
+	return value;
+}
+
 bool rows::array_at_swap(const Type &T, List a0, int64_t a1, const Slot *p_new, Slot *r_old) {
 	Variant made = p_new ? into_element(Owned(T, p_new)) : Variant();
 	std::swap(made, item(shared(a0), a1));
@@ -212,8 +220,16 @@ Container rows::array_swap_all(const Type &, List a0, Owned a1) {
 	return old;
 }
 
-Container rows::array_duplicate(const Type &, List a0) {
-	return a0.shared().duplicate(false);
+Or<Container> rows::array_duplicate(const Type &, List a0) {
+	Array copy = a0.shared().duplicate(false);
+	if (a0.shared().is_read_only()) {
+		for (int64_t i = 0; i < copy.size(); i++) {
+			if (!hand_out(item(copy, i))) {
+				return FaultKind::HoldRefused;
+			}
+		}
+	}
+	return Container(std::move(copy));
 }
 
 void rows::array_freeze(const Type &, List a0) {

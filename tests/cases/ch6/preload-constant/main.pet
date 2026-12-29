@@ -1,0 +1,36 @@
+extends Node
+# §6.6.3 point 2: the path of `preload` is known when the project is checked, and any constant can be.
+
+const SCENE := "unit.tscn"
+const FOLDER := "res://"
+const UNIT := preload(SCENE)
+const LATE := "UNIT.TSCN".to_lower()
+
+
+#> 6.6.3.2a 3.6.3.2: a path can be put together, and the scene has the type of its root all the same
+func known() -> void:
+	const OWN := "parts/" + SCENE
+	var a: PackedScene[Unit] = UNIT
+	var b: PackedScene[Unit] = preload(FOLDER + SCENE)
+	var c: PackedScene[Unit] = preload("%s.tscn" % "unit")
+	var d: PackedScene[Other] = preload(OWN)
+	var e: PackedScene[Other] = preload(SCENE)  #! mismatch at `preload(SCENE)`
+
+
+#> 6.6.3.2a: a path that is put together is looked up too, also where nothing runs
+func missing() -> void:
+	var a := preload("no" + SCENE)  #! no_file at `"no" + SCENE`
+	if false:
+		print(preload("nor_" + SCENE))  #! no_file at `"nor_" + SCENE`
+
+
+#> 6.6.3.2a 3.6.3.2: a path that is there only when the script is loaded is none
+func late() -> void:
+	var a := preload(LATE)  #! not_const at `LATE`
+	var b := preload("unit" + ".TSCN".to_lower())  #! not_const at `"unit" + ".TSCN".to_lower()`
+
+
+#> 6.6.3.2a: it starts at the script that has the `preload`, not at the one that has the text
+func elsewhere() -> void:
+	var a: PackedScene[Unit] = preload(Paths.UNIT)
+	var b: PackedScene[Other] = preload(Paths.UNIT)  #! mismatch at `preload(Paths.UNIT)`

@@ -45,6 +45,15 @@ namespace Builtin
 def floats : List Builtin := [.vector2, .vector3, .vector4]
 def ints : List Builtin := [.vector2i, .vector3i, .vector4i]
 
+/-- Packed storage can be behind any number of value fields. An ordinary
+container retains its identity and protects its own reads (§4.4.4). -/
+def mayPack : Ty → Bool
+  | .variant | .param _ | .struct_ .. | .enum_ (.script _) _ | .record .. => true
+  | .option t | .settled t => mayPack t
+  | .result t u => mayPack t || mayPack u
+  | .builtin b => b.elem?.isSome
+  | _ => false
+
 namespace Host
 
 /-- `T.word.A.B`. -/

@@ -1,0 +1,344 @@
+#> each case is a program
+# §3.6.3 point 3: which constants of a class set it up when a running program reads them.
+
+
+#> 3.6.3.3 5.2.1a2 5.2.1b: only what has to wait for the script to load sets the class up
+#> call f()
+#>   3 2.0 1.5
+#>   before
+#>   started
+#>   2.0
+class C:
+	const K := abs(-3)
+	const L := floor(2.5)
+	const S := str(1.5)
+	const R := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print("started")
+
+@reflect func f() -> void:
+	print(C.K, " ", C.L, " ", C.S)
+	print("before")
+	print(C.R)
+
+
+#> 3.6.3.3a 3.6.3.3b: nor does what is made of known values, until a container is in it
+#> call f()
+#>   Pair(a = 1, b = 1.5) Some((1.0, 2.0)) Ok("2.5") (2.0, 3.0) 7 8.0 (0.0, 1.0, 0.0)
+#>   before
+#>   started
+#>   Bag(items = [7])
+struct Pair:
+	var a: int = 0
+	var b: float = 0.0
+
+struct Bag:
+	var items: Array[int] = []
+
+class C:
+	const PAIR := Pair(a = abs(-1), b = snapped(1.3, 0.5))
+	const MAYBE: Vector2? = Some(floor(Vector2(1.5, 2.5)))
+	const GOOD: Result[String, int] = Ok(str(2.5))
+	const PLACE := Transform2D(Vector2(1, 0), Vector2(0, 1), Vector2(2, 3))
+	const FIRST := BAG.items[0]
+	const POWER := 2.0 ** 3
+	const AXES := Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1))
+	const BAG := Bag(items = [abs(-7)])
+
+	static func _static_init() -> void:
+		print("started")
+
+@reflect func f() -> void:
+	print(C.PAIR, " ", C.MAYBE, " ", C.GOOD, " ", C.PLACE.origin, " ", C.FIRST, " ", C.POWER, " ", C.AXES[1])
+	print("before")
+	print(C.BAG)
+
+
+#> 3.6.3.2 3.6.3.3: a constant that needs one of another class does not set that class up
+#> call f()
+#>   A
+#>   3.0
+class A:
+	const X := B.Y + 1
+
+	static func _static_init() -> void:
+		print("A")
+
+class B:
+	const Y := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print("B")
+
+@reflect func f() -> void:
+	print(A.X)
+
+
+#> 3.6.3.2 3.6.3.3b: nor does a constant of a function that needs one
+#> call f()
+#>   4.0 [2.0]
+#>   before
+#>   started
+#>   2.0
+class C:
+	const R := sqrt(4.0)
+	const ROOTS := [R]
+
+	static func _static_init() -> void:
+		print("started")
+
+@reflect func f() -> void:
+	const TWICE := C.R * 2
+	const ROOTS := C.ROOTS
+	print(TWICE, " ", ROOTS)
+	print("before")
+	print(C.R)
+
+
+#> 3.6.3.2 3.6.3.3b: a constant that is the array of another class has that very array
+#> call f()
+#>   D
+#>   [1, 2]
+#>   C
+#>   true
+class C:
+	const ITEMS := [1, 2]
+
+	static func _static_init() -> void:
+		print("C")
+
+class D:
+	const SAME := C.ITEMS
+
+	static func _static_init() -> void:
+		print("D")
+
+@reflect func f() -> void:
+	print(D.SAME)
+	print(is_same(D.SAME, C.ITEMS))
+
+
+#> 3.6.3.3b 4.1.1.1 4.1.1.2a: the class is set up where the constant is read, once, and not where a side is left out
+#> call f(true)
+#>   true 1.0
+#>   first
+#>   started
+#>   last
+#>   first 2.0 last
+#>   2.0
+class C:
+	const R := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print("started")
+
+func say(text: String) -> String:
+	print(text)
+	return text
+
+@reflect func f(yes: bool) -> void:
+	print(yes or C.R > 1.0, " ", 1.0 if yes else C.R)
+	print(say("first"), " ", C.R, " ", say("last"))
+	print(C.R)
+
+
+#> 3.6.3.3b 5.2.1a2: through a subclass it sets up the class that has the constant, and that alone
+#> call f()
+#>   3
+#>   Base
+#>   2.0
+#>   before
+#>   Sub
+class Base:
+	const K := abs(-3)
+	const R := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print("Base")
+
+class Sub extends Base:
+	static func _static_init() -> void:
+		print("Sub")
+
+@reflect func f() -> void:
+	print(Sub.K)
+	print(Sub.R)
+	print("before")
+	Sub.new()
+
+
+#> 3.6.3.3 4.1.1.1c: what stands before the point is worked out, whatever the constant
+#> call f()
+#>   made
+#>   Base
+#>   Sub
+#>   made
+#>   3 2.0
+class Base:
+	const K := abs(-3)
+	const R := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print("Base")
+
+class Sub extends Base:
+	static func _static_init() -> void:
+		print("Sub")
+
+func made() -> Base:
+	print("made")
+	return Sub.new()
+
+@reflect func f() -> void:
+	print(made().K, " ", made().R)
+
+
+#> 3.6.3.3b 5.2.1b: a class within a class sets that one up by its constant, as by its variables
+#> call f()
+#>   3
+#>   Around
+#>   2.0
+class Around:
+	const K := abs(-3)
+	const R := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print("Around")
+
+	class Within:
+		static func known() -> int:
+			return K
+
+		static func loaded() -> float:
+			return R
+
+@reflect func f() -> void:
+	print(Around.Within.known())
+	print(Around.Within.loaded())
+
+
+#> 3.6.3.2 5.2.2.2: a class has its constants already while it is set up
+#> call f()
+#>   2.0 4.0 [2.0]
+#>   2.0
+class C:
+	static var twice := R * 2
+	const ROOTS := [R]
+	const R := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print(C.R, " ", twice, " ", C.ROOTS)
+
+@reflect func f() -> void:
+	print(C.R)
+
+
+#> 3.6.3.3 5.2.2.1d1: a class that failed gives the known constants and no other
+#> call f()
+#>   3
+#>   ! IndexOutOfRange at `xs[0]`
+#> call f()
+#>   3
+#>   ! StaticFailed at `Broken.R`
+class Broken:
+	const K := abs(-3)
+	const R := sqrt(4.0)
+	static var first := first_of([])
+
+	static func first_of(xs: Array[int]) -> int:
+		return xs[0]
+
+@reflect func f() -> void:
+	print(Broken.K)
+	print(Broken.R)
+
+
+#> 3.6.3.3b 4.1.1.1b1: a default sets the class up where it is needed
+#> call f()
+#>   1.0
+#>   started
+#>   2.0
+class C:
+	const R := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print("started")
+
+func given(x: float = C.R) -> float:
+	return x
+
+@reflect func f() -> void:
+	print(given(1.0))
+	print(given())
+
+
+#> 3.6.3.3b 4.5.3.1: a pattern reads the constant when its turn has come
+#> call by_pattern(1.0)
+#>   one
+#> call by_pattern(2.0)
+#>   started
+#>   root
+class C:
+	const R := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print("started")
+
+@reflect func by_pattern(x: float) -> void:
+	match x:
+		1.0: print("one")
+		C.R: print("root")
+
+
+#> 3.6.3.2 3.6.3.3: a text of 65,536 letters is known, a longer one is loaded
+#> call f()
+#>   65536
+#>   before
+#>   started
+#>   131072
+class C:
+	const S4 := "0123456789abcdef"
+	const S5 := S4 + S4
+	const S6 := S5 + S5
+	const S7 := S6 + S6
+	const S8 := S7 + S7
+	const S9 := S8 + S8
+	const S10 := S9 + S9
+	const S11 := S10 + S10
+	const S12 := S11 + S11
+	const S13 := S12 + S12
+	const S14 := S13 + S13
+	const S15 := S14 + S14
+	const S16 := S15 + S15
+	const S17 := S16 + S16
+
+	static func _static_init() -> void:
+		print("started")
+
+@reflect func f() -> void:
+	print(len(C.S16))
+	print("before")
+	print(len(C.S17))
+
+
+#> 3.6.3.3 5.2: each set of type arguments is a class of its own
+#> call f()
+#>   3
+#>   started
+#>   2.0
+#>   started
+#>   2.0
+#>   2.0
+class Box[T]:
+	const K := abs(-3)
+	const R := sqrt(4.0)
+
+	static func _static_init() -> void:
+		print("started")
+
+@reflect func f() -> void:
+	print(Box[int].K)
+	print(Box[int].R)
+	print(Box[String].R)
+	print(Box[int].R)

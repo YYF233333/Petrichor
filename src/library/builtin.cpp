@@ -156,6 +156,15 @@ void call(const Function &f, const void *const *p_args, void *r_out) {
 	void *base = count ? const_cast<void *>(p_args[0]) : nullptr;
 	switch (row.kind) {
 		case Builtin::METHOD:
+			// callv and bindv unpack the array (6b1d992 core/variant/callable.cpp:72-85,133-144).
+			if (row.type == GDEXTENSION_VARIANT_TYPE_CALLABLE && count == 2 && f.types[1] == Variant::ARRAY &&
+					static_cast<const Array *>(p_args[1])->is_read_only()) {
+				const auto &items = *static_cast<const Array *>(p_args[1]);
+				const Array given = Handed(items).items(items);
+				const void *args[] = { &given };
+				f.method(base, args, r_out, 1);
+				break;
+			}
 			f.method(base, p_args + 1, r_out, int32_t(count - 1));
 			break;
 		case Builtin::METHOD_ANY:
@@ -235,16 +244,23 @@ uint32_t run_request(exec::Thread &, void *p_context, const Slot *p_args, Slot *
 			args[i] = packed_at(f.types[i], at);
 		}
 	}
+	Slot out[MAX_NATIVE_WIDTH] = {};
 	if (f.fails) {
-		const Handed given(*static_cast<const Array *>(args[1]));
+		Handed given(*static_cast<const Array *>(args[1]));
 		const bool signal = f.types[0] == Variant::SIGNAL;
-		if (signal ? reaches_class(*static_cast<const Signal *>(args[0]), given) : reaches_class(*static_cast<const Callable *>(args[0]), given)) {
+		Callable target;
+		if (!signal) {
+			target = *static_cast<const Callable *>(args[0]);
+		}
+		if (signal ? reaches_class(*static_cast<const Signal *>(args[0]), given) : !given.prepare(target)) {
 			*r_payload = fault_slot(FaultKind::ObjectFreed);
 			return 1;
 		}
+		// Signal.emit and Callable.call_deferred consume the checked arguments.
+		f.method(signal ? const_cast<void *>(args[0]) : &target, reinterpret_cast<const void *const *>(given.at.data()), out, int32_t(given.at.size()));
+		return 0;
 	}
 	// The engine assigns its result to a value that is there already.
-	Slot out[MAX_NATIVE_WIDTH] = {};
 	if (const auto empty = native(f.result_type).empty; f.gives && empty && f.row->kind != Builtin::CONSTRUCTOR) {
 		empty(out, nullptr);
 	}

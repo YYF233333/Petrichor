@@ -12,21 +12,14 @@ language/annotation_check.pet:41: [unsupported] The compiler does not support @r
 language/annotation_check.pet:45: [unsupported] The compiler does not support @rpc yet.
 language/breakpoint.pet:16: internal: [unsupported] The compiler does not support this yet (`breakpoint`).
 language/breakpoint.pet:28: internal: [unsupported] The compiler does not support this yet (`breakpoint`).
-language/color_check.pet:7: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
 language/combat_check.pet:15: [unsupported] The compiler does not support signals of an interface yet.
 language/combat_check.pet:77: internal: [unsupported] The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-language/constant_check.pet:11: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
-language/constant_check.pet:16: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
-language/constant_check.pet:99: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
-language/constant_check.pet:195: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
 language/container_check.pet:279: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/container_check.pet:299: not_by_name at `"tally"`: The engine finds "tally" by its name only if it is marked @reflect.
 language/container_check.pet:300: not_by_name at `"bump"`: The engine finds "bump" by its name only if it is marked @reflect.
 language/container_check.pet:302: not_by_name at `"pinged"`: The engine finds "pinged" by its name only if it is marked @reflect.
 language/container_check.pet:302: no_operator at `==`: "==" does not take "Signal" and "signal()".
 language/container_check.pet:332: mismatch at `root`: Expected "Variant", found "Twig".
-language/container_check.pet:526: internal: [unsupported] The compiler does not support this yet (a constant of this type).
-language/container_check.pet:741: internal: [unsupported] The compiler does not support this yet (a constant of this type).
 language/container_check.pet:790: no_common_type at `(emit_signal, &"relayed")`: "Error" and "StringName" have no type in common. Write the type that is meant.
 language/container_check.pet:800: overload at `(two)`: No form of this takes "Callable".
 language/container_check.pet:802: mismatch at `two`: Expected "func(int) -> bool", found "Callable".
@@ -154,11 +147,9 @@ language/struct_check.pet:19: internal: [unsupported] The compiler does not supp
 language/struct_check.pet:151: mismatch at `resumed`: Expected "Signal", found "signal()".
 language/struct_check.pet:212: mismatch at `saved`: Expected "Variant", found "Saved".
 language/values_check.pet:296: no_file at `"icons/annotation.svg"`: There is no file "icons/annotation.svg".
-language/values_check.pet:327: internal: [unsupported] The compiler does not support this yet (constants: not written yet).
+language/values_check.pet:330: no_common_type at `[bool(n), bool(0), int(text), int(), float("1.5"), String(name), PARSED]`: "bool", "int", "float" and "String" have no type in common. Write the type that is meant.
 language/values_check.pet:365: not_iterable at `[0]`: "Variant" has no elements for "[...]".
 language/values_check.pet:365: not_iterable at `[0]`: "Variant" has no elements for "[...]".
-language/values_check.pet:378: internal: [unsupported] The compiler does not support this yet (`is_instance_of`).
-language/values_check.pet:391: internal: [unsupported] The compiler does not support this yet (`is_instance_of`).
 language/values_check.pet:407: no_member at `instantiate`: "PackedScene[res://language/nodes_check.pet]?" has no "instantiate".
 language/values_check.pet:414: internal: [unsupported] The compiler does not support this yet (a method on this receiver).
 language/variant_check.pet:110: mismatch at `Hit(damage = 3)`: Expected "Variant", found "Hit".

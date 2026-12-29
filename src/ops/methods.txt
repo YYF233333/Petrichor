@@ -253,6 +253,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 # i' is indexFrom(#1, @array.size(#0)).
 4.5.1 | Array[T][i] -> T | copy @array.at(#0, i') | IndexOutOfRange ElementType
 4.5.1 | Array[T][i] = v -> () | swapIn array.at(#0, i', v) | IndexOutOfRange ReadOnly
+4.4.4 | Array[Variant][i] -> Variant | ask array.variant(#0, i') | IndexOutOfRange
 4.4.4 | Array[P][i], P a packed array -> P | ask packed.item(#0, i') | IndexOutOfRange ElementType
 4.5.1 | Array[T].get(i) -> T? | direct array.get(#0, #1) | ElementType
 4.5.1 | Array[T].set(i, T) -> () | as a[i] = v | IndexOutOfRange ReadOnly
@@ -333,6 +334,9 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.2.2 | Dictionary[K, V].is_typed(), is_typed_key(), is_typed_value(), is_same_typed(Dictionary), is_same_typed_key(Dictionary), is_same_typed_value(Dictionary) -> bool | ask Dictionary.is_typed(#0) and alike, by the rule | -
 3.5.2.2 | Dictionary[K, V].get_typed_key_builtin(), get_typed_value_builtin(), get_typed_key_class_name(), get_typed_value_class_name(), get_typed_key_script(), get_typed_value_script() -> int | ask Dictionary.get_typed_key_builtin(#0) and alike, by the rule | -
 3.2.1 | {a: b} -> Dictionary[K, V] | evaluate a, b into names, ask dict.new(), then direct dict.set of each | -
+4.4.4 | Dictionary.values() -> Array[Variant] | ask dict.raw.values(#0), copied into an untyped array | -
+4.5.1 | Dictionary.duplicate(bool = false) -> Dictionary | shallow copy by ask dict.raw.duplicate(#0), deep by ask value.deep_copy(#0) | -
+4.5.1 | Dictionary.merged(Dictionary[J, U], bool = false) -> Dictionary | merge on ask dict.raw.duplicate(#0) | ElementType
 4.4.4 | Dictionary[k] -> Variant | ask dict.raw.get(#0, #1), None raises KeyMissing | KeyMissing
 4.4.4 | Dictionary[k] = v, set(Variant, Variant) -> bool | ask dict.raw.set(#0, #1, #2) | ReadOnly
 4.4.4 | Dictionary.has(Variant), get(Variant), erase(Variant) -> bool | ask dict.raw.has(#0, #1), ask dict.raw.get(#0, #1), ask dict.raw.erase(#0, #1) | ReadOnly

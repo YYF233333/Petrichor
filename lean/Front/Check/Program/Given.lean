@@ -42,8 +42,7 @@ def literal : Expr → Option ConstVal
 
 /-- The value of the argument at the node `n`, which has been worked out. -/
 def given (c : Check.Cx) (n : UInt32) : Judge Check.St ConstVal := do
-  if (← Check.look (.worth n)) matches .uncomputed .. then Check.unwritten "constants" (c.at_ n)
-  Check.constant c.site.piece n
+  Check.knownConstant c.site.piece n
 
 /-- Works `args` out, each by itself, as an initial value is (`Check.constantValue`). -/
 def working (args : List Expr) (c : Check.Cx) : Check.Step :=

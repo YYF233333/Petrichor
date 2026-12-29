@@ -108,15 +108,22 @@ private:
 };
 
 struct Copier {
-	bool freeze;
+	enum Mode { COPY,
+		FREEZE,
+		CONSTANT,
+		HAND_OUT } mode;
 	const Inputs *inputs = nullptr;
 	// The copy of each container by its identity, so that what the value
 	// shares, or holds of itself, the copy does too.
 	std::unordered_map<Slot, Variant> made{};
+	bool freezing() const { return mode == FREEZE || mode == CONSTANT; }
 	Copier *keys = nullptr; // Of the keys of a table that is not frozen itself.
 
 	std::optional<Variant> array(const Variant &p_value) {
 		const Array &from = inputs ? inputs->arrays.at(*payload(p_value)) : *reinterpret_cast<const Array *>(payload(p_value));
+		if (mode == HAND_OUT || (mode == CONSTANT && from.is_read_only())) {
+			return p_value;
+		}
 		Array to;
 		if (from.is_typed()) {
 			to.set_typed(uint32_t(from.get_typed_builtin()), from.get_typed_class_name(), from.get_typed_script());
@@ -132,7 +139,7 @@ struct Copier {
 			}
 			std::swap(*static_cast<Variant *>(gdextension_interface::array_operator_index(&to, i)), *item);
 		}
-		if (freeze) {
+		if (freezing()) {
 			to.make_read_only();
 		}
 		return to;
@@ -140,14 +147,17 @@ struct Copier {
 
 	std::optional<Variant> dictionary(const Variant &p_value) {
 		const Dictionary &from = *reinterpret_cast<const Dictionary *>(payload(p_value));
+		if (mode == HAND_OUT || (mode == CONSTANT && from.is_read_only())) {
+			return p_value;
+		}
 		Dictionary to;
 		if (from.is_typed()) {
 			to.set_typed(uint32_t(from.get_typed_key_builtin()), from.get_typed_key_class_name(), from.get_typed_key_script(), uint32_t(from.get_typed_value_builtin()), from.get_typed_value_class_name(), from.get_typed_value_script());
 		}
 		made.emplace(*payload(p_value), to);
 		// Keys stay frozen in a copy that is not (spec §4.4.4 point 2).
-		Copier frozen{ true, inputs };
-		Copier &of_keys = freeze ? *this : (keys ? *keys : *(keys = &frozen));
+		Copier frozen{ FREEZE, inputs };
+		Copier &of_keys = freezing() ? *this : (keys ? *keys : *(keys = &frozen));
 		const Entries &entries = inputs ? inputs->tables.at(*payload(p_value)) : Entries(from);
 		for (int64_t i = 0; i < entries.size; i++) {
 			const auto name = of_keys.copy(entries.key(i));
@@ -170,7 +180,7 @@ struct Copier {
 		if (keys == &frozen) {
 			keys = nullptr;
 		}
-		if (freeze) {
+		if (freezing()) {
 			to.make_read_only();
 		}
 		return to;
@@ -248,15 +258,40 @@ FaultKind copied(Copier &&p_copier, const Type &p_type, const Slot *p_from, Slot
 
 Variant frozen_copy(const Variant &p_value) {
 	// A key of a bare dictionary contains only native values.
-	return *Copier{ true }.copy(p_value);
+	return *Copier{ Copier::FREEZE }.copy(p_value);
+}
+
+bool hand_out(Variant &r_item) {
+	if (is_packed(type_of(r_item)) || boxed_item(r_item)) {
+		auto copy = Copier{ Copier::HAND_OUT }.copy(r_item);
+		if (!copy) {
+			return false;
+		}
+		r_item = std::move(*copy);
+	}
+	return true;
 }
 
 FaultKind rows::value_freeze(const Type &T, Lent a0, Slot *r0) {
-	return copied({ true }, T, a0.at, r0);
+	return copied({ Copier::FREEZE }, T, a0.at, r0);
+}
+
+// Only a constant initializer knows that every read-only input is
+// already frozen all the way through (§3.6.3, §4.4.4).
+FaultKind rows::value_constant(const Type &T, Lent a0, Slot *r0) {
+	return copied({ Copier::CONSTANT }, T, a0.at, r0);
+}
+
+FaultKind rows::value_hand_out(const Type &T, Owned a0, bool p_writable, Slot *r0) {
+	if (p_writable) {
+		a0.into(r0);
+		return FaultKind::NONE;
+	}
+	return copied({ Copier::HAND_OUT }, T, a0.lend().at, r0);
 }
 
 FaultKind rows::value_deep_copy(const Type &T, Lent a0, Slot *r0) {
-	return copied({ false }, T, a0.at, r0);
+	return copied({ Copier::COPY }, T, a0.at, r0);
 }
 
 FaultKind rows::value_deep_copy_resources(const Type &T, Lent a0, int64_t a1, Slot *r0) {
@@ -267,7 +302,7 @@ FaultKind rows::value_deep_copy_resources(const Type &T, Lent a0, int64_t a1, Sl
 	if (!inputs.complete) {
 		return FaultKind::RequiredMissing;
 	}
-	return copied({ false, &inputs }, T, a0.at, r0);
+	return copied({ Copier::COPY, &inputs }, T, a0.at, r0);
 }
 
 FaultKind rows::enum_of(const Type &E, int64_t a0, Slot *r0) {

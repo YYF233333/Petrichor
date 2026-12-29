@@ -23,6 +23,7 @@ bool bind_static(const exec::Image &p_image, uint32_t p_storage, exec::StorageFn
 // rt.ensure_class[C](Ctx, Type[C]) { ready() failed(Fault) fault }.
 bool bind_ensure_class(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
 bool bind_constant(const exec::Image &p_image, uint32_t p_request, exec::RequestFn &r_fn, std::string &r_error);
+bool prepare_constants(const exec::Image &p_image, std::string &r_error);
 void static_initializers(const exec::RequestFn &p_ask, std::vector<std::pair<const void *, exec::EntryRef>> &r_out);
 bool static_pending(const void *p_side);
 

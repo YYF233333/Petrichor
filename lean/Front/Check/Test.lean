@@ -264,6 +264,9 @@ def loose : Expr → Judge St (Option UInt32)
   | .ternary _ bs e => do match ← loose e with | none => looseArms bs | r => return r
   | .array _ es => looseIn es
   | .dict _ es => looseEntries es
+  | .postfix l (.name _ Front.Word.is_instance_of) [.call _ [.value e, .value t]] => do
+    if ← instanceType t.id then return some l.id
+    match ← loose e with | none => loose t | r => return r
   | .postfix _ e ls => do match ← loose e with | none => looseLinks ls | r => return r
   | .super l | .self l | .getNode l _ | .lambda l .. | .await l _ | .cast l .. | .typeTest l .. | .hole l _ => return some l.id
 
@@ -334,27 +337,25 @@ def _root_.Check.Cx.asValue (c : Cx) (e : Syntax.Expr) (m : Exits → Step) : St
   let to := exits e.id
   c.truth e.id to.1 to.2 (m to)
 
-/-- `e is t`, where `m` works out `e`. -/
-def _root_.Check.Cx.testType (c : Cx) (e : Syntax.Expr) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
-  let at_ := (Front.Written.ofType t).at_
-  (c.valueFor e.id (pure none) m).seq <| (c.tests e.id at_ (c.written t)).seq <|
+def testAs (c : Cx) (e : Syntax.Expr) (at_ : UInt32) (type : Judge St View) (m : Step) (to : Exits) : Step :=
+  (c.valueFor e.id (pure none) m).seq <| (c.tests e.id at_ type).seq <|
     asks e to.1 to.2 do isAsked c e.id at_ (← look (.type at_)) (← look (.probe at_))
 
-/-- `c` for `t`, which can be a type or a value. -/
-def _root_.Check.Cx.orType (c : Cx) (t : Syntax.Expr) : Cx :=
-  { c with unlessType := some do if ← c.isTypeArg t then .stop (.syntax t.id) }
+/-- `e is t`, where `m` works out `e`. -/
+def _root_.Check.Cx.testType (c : Cx) (e : Syntax.Expr) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
+  testAs c e (Front.Written.ofType t).at_ (c.written t) m to
 
-/-- `is_instance_of(e, t)`, where `m` works out `e`. With a type it is `e is t`. Else the
-engine compares, for a `Script` or a number that stands for a kind, and that shows nothing (§3.1.3).
-Then `call`, which has `t` from `Cx.orType`, leaves its result at the node `k`. -/
-def _root_.Check.Cx.testInstance (c : Cx) (e : Syntax.Expr) (k : UInt32) (t : Syntax.Expr) (m call : Step) (to : Exits) : Step :=
-  (c.valueFor e.id (do return if ← c.isTypeArg t then none else some .variant) m).seq <| call.seq <|
-    asks e to.1 to.2 do
-      match ← c.typeArg t with
-      | some u => isAsked c e.id t.id u (← tested c e.id t.id u)
-      | none =>
-        let _ ← look (.type k)
-        return { shown := none }
+/-- Keep the same test as for `is`, or the selected operation for a kind number or a script. -/
+def _root_.Check.Cx.testInstance (c : Cx) (e : Syntax.Expr) (k : UInt32) (t : Syntax.Expr) (m call : Step) (to : Exits) : Step where
+  run v s :=
+    let check := if ((c.isTypeArg t).run v s).1 matches .ok true then
+        testAs c e t.id (Written.inBody c (Front.Written.ofArg Front.Word.preload t)) m to
+      else
+        (c.valueFor e.id (pure (some .variant)) m).seq <| call.seq <|
+          asks e to.1 to.2 do
+            let _ ← look (.type k)
+            return { shown := none }
+    check.run v s
 
 /-- `e != None` at `n`, where `m` works out `e`. -/
 def _root_.Check.Cx.testSome (c : Cx) (n : UInt32) (op : SyntaxKinds.BinaryOp) (e : Syntax.Expr) (m : Step) (to : Exits) : Step :=

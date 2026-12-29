@@ -35,8 +35,7 @@ inductive Worth where
   there. -/
   | fails (at_ : CoreK.Spot) (kind : String)
   | is (v : ConstVal)
-  /-- It could be known now, but `Front.Check.FoldRow` does not compute this row. To whom `later`
-  is enough, this is too. -/
+  /-- The language computes this row at compile time, but the compiler does not support it yet. -/
   | uncomputed (at_ : UInt32) (row : Lean.Name)
   deriving Inhabited
 

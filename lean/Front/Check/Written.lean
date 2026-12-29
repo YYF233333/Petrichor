@@ -77,8 +77,4 @@ def Cx.isTypeArg (c : Cx) (e : Syntax.Expr) : Judge St Bool := do
     if let x :: _ ← look (.named n) then if (← look (.alias x)).isNone then return false
   Written.isType { decl := c.site.decl, locals := ← Written.aliases w } w
 
-/-- The type that an argument names, if it is one and no value. -/
-def Cx.typeArg (c : Cx) (e : Syntax.Expr) : Judge St (Option View) := do
-  if ← c.isTypeArg e then some <$> Written.inBody c (Front.Written.ofArg Front.Word.preload e) else return none
-
 end Check

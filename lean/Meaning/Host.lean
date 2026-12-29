@@ -377,7 +377,11 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "value.text", [v] =>
     let some id := r.targs[0]? | throw "value.text without a type"
     give w [.text .string (w.shown (shape p 64 id) v)]
-  | "value.freeze", [v] => held (w.freeze v)
+  | "value.freeze", [v] | "value.constant", [v] => held (w.freeze v)
+  | "value.hand_out", [v, .bool writable] =>
+    if writable then give w [v] else
+    let (w, x) := w.handOut v
+    give ((w.hold x).letGo v) [x]
   | "value.default", _ => match ← byDefault p enter (← targ 0) w with
     | (w, some v) => give w [v]
     | (w, none) => return .fault w
@@ -437,6 +441,9 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "packed.copy", [v] =>
     let some xs := w.array? v | throw "packed.copy: no array"
     held (w.newBox (.array xs) (((w.box? v).map (·.ty)).getD .void))
+  | "array.variant", [v, .int i] =>
+    let some x := ((w.array? v).bind (·[i.toInt.toNat]?)).bind (w.read v .variant) | throw "array.variant: no item"
+    held (w.handOut x)
   | "packed.item", [v, .int i] =>
     let some x := (w.array? v).bind (·[i.toInt.toNat]?) | throw "packed.item: no item"
     held (w.handOut x)
@@ -451,8 +458,9 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "dict.swap_all", [v, other] =>
     let (some xs, some ys) := (w.dict? v, w.dict? other) | throw "dict.swap_all: no dictionary"
     give ((w.setDict v ys).setDict other xs) [other]
-  | "dict.duplicate", [v] =>
+  | "dict.raw.duplicate", [v] | "dict.duplicate", [v] =>
     let some es := w.dict? v | throw "dict.duplicate: no dictionary"
+    let (w, es) := w.handOutEntries es
     held (w.newBox (.dict es) (((w.box? v).map (·.ty)).getD .void))
   | "dict.put", [v, k, x] =>
     let t ← targ 1
@@ -472,9 +480,11 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "dict.keys", [v] =>
     let some es := w.dict? v | throw "dict.keys: no dictionary"
     held (w.newBox (.array (es.map (·.1))) (.array (← targ 0)))
-  | "dict.values", [v] =>
+  | "dict.raw.values", [v] | "dict.values", [v] =>
     let some es := w.dict? v | throw "dict.values: no dictionary"
-    held (w.newBox (.array (es.map (·.2))) (.array (← targ 1)))
+    let (w, es) := w.handOutEntries es
+    let array : Ty ← if r.name == "dict.raw.values" then pure (.builtin .bareArray) else pure (.array (← targ 1))
+    held (w.newBox (.array (es.map (·.2))) array)
   -- §4.4.4.1b §4.4.4.2c: a bare dictionary, which the host looks up itself.
   | "dict.raw.get", [v, k] =>
     let some es := w.dict? v | throw "dict.raw.get: no dictionary"

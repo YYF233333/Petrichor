@@ -280,7 +280,11 @@ def initialValue (d : DeclId) : M Exp := do
 /-- An explicit initializer counts as a layer of calls (§4.1.3 point 2). -/
 def initial (cls d : DeclId) : M CoreE.EEntry := standing ⟨.decl d, .name 0⟩ do
   let e ← initialValue d
-  entry cls (.init d) [] fun env => kept env e
+  if (← itemFor d) matches .part _ then
+    entry cls (.init d) ["inConst"] fun env => do
+      let flag ← env.atom 0
+      withReader ({ · with inConst := some flag }) (kept env e)
+  else entry cls (.init d) [] fun env => kept env e
 
 /-- Gives variables that the class itself declares their first values, in the order of the source: those that get one as an
 object is made, or with `atReady` the `@onready` ones. The slot of any other keeps what is in it (§5.1.1). No expression of
@@ -378,7 +382,7 @@ def started (c : Class) : M (Option CoreE.EEntry) := do
       | .written => fillStatic m.decl (← enter env.toScope (.init m.decl) [])
       | .constant e => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env e)
       | .default => standing ⟨.decl m.decl, .name 0⟩ do fillStatic m.decl (← valued env (← initialValue m.decl))
-      | .empty | .ready => return .values []
+      | .empty | .ready | .loaded => return .values []
     let run ← match own with
       | some d => enter env.toScope (.func (← declared d)) []
       | none => pure (.values [])
@@ -480,7 +484,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   if c.isIface then return []
   let cs := (← read).checked.classes
   let functions ← ((c.funcs.filter (·.body)).flatMap cs.forms).mapM (function c.decl)
-  let initials ← ((c.members ++ c.statics).filter fun m => m.first matches .written | .ready).mapM (initial c.decl ·.decl)
+  let initials ← ((c.members ++ c.statics).filter fun m => m.first matches .written | .ready | .loaded).mapM (initial c.decl ·.decl)
   let methods ← c.values.mapM fun (d, v) => (v.funcs.flatMap cs.forms).mapM (function d)
   let defaults ← c.values.mapM fun (d, v) => v.initials.mapM fun f => do
     implement d s!"default.{f.name}" (.init f.decl)

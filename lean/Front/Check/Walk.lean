@@ -222,6 +222,12 @@ def ofScript (c : Cx) (path : String) (n : UInt32) (named other : Step) : Step :
     | .script k => Step.means n (return .type (← ofFacts (·.classNamed k) fun _ _ f => Front.classNamed_same f k)) ≫ named
     | _ => other
 
+/-- The same for a path that any constant gives. `m` works out `arg`. -/
+def atPath (c : Cx) (arg : Expr) (m : Step) (n : UInt32) (named other : Step) : Step :=
+  c.valueFor arg.id (pure (some (.builtin .string))) m ≫ .worth arg.id (Test.worthOf c arg) ≫ .on (fun s => (s.slot arg.id).worth) fun
+    | .ok (.is (.string path)) => ofScript c path n named other
+    | _ => other
+
 /-- Whether `e` can name a type at all. -/
 def canName : Expr → Bool
   | .name .. => true
@@ -422,7 +428,9 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
   -- A function of the language goes before what is declared (§2.3).
   | .postfix _ (.name _ Front.Word.is_instance_of) [.call k [.value e, .value t]] =>
     test fun to => c.testInstance e k.id t (expr c e)
-      (expr (c.orType t) t ≫ Call.among c k.id [e.id, t.id] Builtin.isInstance) to
+      (expr c t ≫ Call.among c k.id [e.id, t.id] Builtin.isInstance) to
+  | .postfix l (.name _ Front.Word.is_instance_of) [.call k as@(_ :: .value _ :: _ :: _)] =>
+    value (.typed l.id do return (← Call.ofEntries c k.id (.node k.id) Builtin.isInstance none as.length).result)
   | .postfix l base ls => value <|
     -- What the place wants is for the last link, which can go by it.
     (match ls.getLast? with | some last => .inheritGoal last.id l.id | none => .stay) ≫ (match base with
@@ -432,8 +440,10 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
           read c g ls ≫ c.see n ≫ links ⟨n, true, none, false⟩ (if (Place.calls ls).isSome then some g else none)
         let named := Read.name c b.id x (ls matches .call .. :: _) ≫ behind b.id ls fun base' g => links c base' (.name b x) ls none g
         match x, ls with
-        | Front.Word.preload, .call k [.value (.literal kl (.string path))] :: ls =>
-          ofScript c path k.id (behind k.id ls fun base' g => links c base' (extend (.name b x) (.call k [.value (.literal kl (.string path))])) ls none g) named
+        | Front.Word.preload, k@(.call l [.value arg]) :: ls =>
+          let load := Read.name c b.id x true ≫ call c l ⟨b.id, true, none, false⟩ [.value arg] .stay
+            ≫ standsOn c l.id ls ≫ links c ⟨l.id, false, none, false⟩ (extend base k) ls
+          atPath c arg (expr c arg) l.id (behind l.id ls fun b g => links c b (extend base k) ls none g) load
         | _, _ => named
       | .self b => match ls with
         -- A member of `self` is one without anything before it, so no reference is counted for
@@ -591,8 +601,11 @@ def left (c : Cx) (reads : Bool) : Expr → (value : Step) → Step
             ≫ c.see n ≫ links ⟨n, true, none, false⟩
         let named := Read.name c b.id x (ls matches .call .. :: _) ≫ behind b.id ls fun base' => leftLinks c reads base' (.name b x) ls
         match x, ls with
-        | Front.Word.preload, .call k [.value (.literal kl (.string path))] :: ls =>
-          if ls.isEmpty then named else ofScript c path k.id (behind k.id ls fun base' => leftLinks c reads base' (extend (.name b x) (.call k [.value (.literal kl (.string path))])) ls) named
+        | Front.Word.preload, k@(.call l [.value arg]) :: ls =>
+          if ls.isEmpty then named else
+          let load := Read.name c b.id x true ≫ call c l ⟨b.id, true, none, false⟩ [.value arg] .stay
+            ≫ standsOn c l.id ls ≫ leftLinks c reads ⟨l.id, false, none, false⟩ (extend base k) ls
+          atPath c arg (expr c arg) l.id (behind l.id ls fun b => leftLinks c reads b (extend base k) ls) load
         | _, _ => named
       | .self b => match ls with
         | .member l (some x) :: ls =>

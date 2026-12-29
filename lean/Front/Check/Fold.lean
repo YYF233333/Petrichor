@@ -102,8 +102,6 @@ mutual
 
 def Form.eval (domain : Folding.Domain) {Γ : List Ty} {t : Ty} : Form Γ t → Folds ConstVal
   | .arg i _, env => match env[i]? with
-    -- Of a value that only loading gives, nobody knows whether making it fails.
-    | some { value := .later, .. } => .error .later
     | some x => .ok (x.value, env)
     | none => .error (.missing `arg)
   | .closedEnum d n, env => .ok (.enum_ (.script d) n, env)
@@ -182,7 +180,7 @@ def Folded.of : ConstVal → Folded
 def Form.fold {Γ : List Ty} {t : Ty} (f : Form Γ t) (domain : Folding.Domain) (vs : List ConstVal) : Folded :=
   if !f.isPure then .never
   else match f.eval domain (vs.map (⟨·, .constant⟩)) with
-    | .ok (v, _) => .of v
+    | .ok (v, _) => .of (if vs.all (Folding.complete true) then v else .later)
     | .error e => .not e
 
 theorem Folded.of_ne (v : ConstVal) : Folded.of v ≠ .never := by cases v <;> simp [Folded.of]

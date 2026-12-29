@@ -345,9 +345,9 @@ There is no type "Limit" here.
           ^^^^^^^^^^^^^
 "async func() -> void" has no "call_deferred". Put it in a function that is not async, as in "(func(): load().detach()).call_deferred()".
 
-    print(n.kind)
-            ^^^^
-"Node" has no "kind". If it is one of your own classes, test for that first, as in "if x is Player:".
+    if is_instance_of(o, s): print(o.legs)
+                                     ^^^^
+"Object" has no "legs". If it is one of your own classes, test for that first, as in "if x is Player:".
 
 ## ambiguous_member
 
@@ -1063,13 +1063,17 @@ This takes no arguments, not 1.
             ^^
 This takes 1 argument, not 0.
 
-    add.callv([1])
-             ^^^^^
+    print(is_instance_of(v))
+                        ^^^
 This takes 2 arguments, not 1.
 
     print(min(1))
              ^^^
-This takes at least 1 argument, not 1.
+This takes at least 2 arguments, not 1.
+
+    text()
+        ^^
+This takes at least 1 argument, not 0.
 
     g.call(1, 2)
           ^^^^^^

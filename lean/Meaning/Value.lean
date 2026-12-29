@@ -371,6 +371,12 @@ def handOut (w : World) (v : Value) : World × Value :=
     (w, if plain == v then new else .variant new)
   | none => (w, v)
 
+/-- §4.4.4.2c A shallow copy keeps the keys and hands out each value once. -/
+def handOutEntries (w : World) (es : Array (Value × Value)) : World × Array (Value × Value) :=
+  es.foldl (init := (w, #[])) fun (w, ys) (k, x) =>
+    let (w, y) := w.handOut x
+    (w, ys.push (k, y))
+
 /-- §6.1.2.2f Whether an item can be handed over as one of the type `t`. The outside can have left nothing in the place of an object, and an
 object can have lost its script or got another one. One that was freed is handed over (§6.1.2.2g). -/
 def delivers (w : World) : Ty → Value → Bool

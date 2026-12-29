@@ -35,6 +35,7 @@ structure Op where
   /-- What comes out takes the operands over, as the fields of a new struct: nothing else holds them to the end of the statement
   (§4.3.1 point 1). The form uses each of them once. -/
   handsOver : Bool := false
+  inConst : Bool := false
 
 /-- `none` names the captured receiver. -/
 structure Capture where
@@ -121,8 +122,7 @@ inductive Exp where
   | after (first last : Exp)
   /-- `e`, once the class `owner` has been set up. -/
   | started (at_ : Out.Place) (owner : DeclId) (ownerArgs : List Ty) (e : Exp)
-  /-- The constant container in `field`, which its first reader makes. So the resources in it load with the scripts that
-  read it (§6.6.3 point 2). -/
+  /-- Publish the value once, independently of class initialization (§3.6.3). -/
   | shared (at_ : Out.Place) (field : ScriptField) (make : Exp)
   /-- `e?` (§3.4.4): unwraps `e`, or returns `exit` from the function. `always`: known constant `None`/`Err`. -/
   | try_ (at_ : Out.Place) (e : Exp) (type : Ty) (exit : Op) (always : Bool)
@@ -352,6 +352,8 @@ inductive Initial where
   | ready
   /-- The owner supplies an implicit value body. Other files need only the field type. -/
   | default
+  /-- A constant with its own initializer and shared storage. -/
+  | loaded
   /-- A folded container, initialized once before the class's static variables. -/
   | constant (value : Exp)
 
@@ -361,7 +363,6 @@ structure Member where
   type  : Ty
   getter : Option Through := none
   setter : Option Through := none
-  /-- Variable initializers use `Role.init`. Constants supply their folded value directly. -/
   first : Initial
   /-- The class that declares it asks for a value (`Check.asks`): its slot has to be full when an object is handed over (§5.1.2
   point 2). A class below can ask for one too (`Class.needs`). -/

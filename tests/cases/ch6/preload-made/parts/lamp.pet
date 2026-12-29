@@ -1,0 +1,4 @@
+class_name Lamp
+extends Node
+
+pub var watts := 3

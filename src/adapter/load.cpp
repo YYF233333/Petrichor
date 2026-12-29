@@ -434,7 +434,7 @@ Preloads retain_running(const exec::Image &p_image) {
 bool prepare_preloads(const exec::Image &p_image, Preloads &r_held, std::string &r_error) {
 	return std::all_of(p_image.asks.begin(), p_image.asks.end(), [&](const exec::RequestFn &p_ask) {
 		return p_ask.call != &preloaded || static_cast<Preload *>(p_ask.context)->prepare(r_held, r_error);
-	});
+	}) && prepare_constants(p_image, r_error);
 }
 
 } // namespace petrichor

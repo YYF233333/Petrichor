@@ -16,6 +16,7 @@ namespace petrichor::library {
 
 class Handed {
 	std::list<godot::Variant> kept;
+	bool may_forward(size_t p_first = 0) const;
 
 public:
 	std::vector<const godot::Variant *> at;
@@ -30,14 +31,15 @@ public:
 	void add(const godot::Array &p_items);
 	// The value has to outlast this, unless it is gone: then its ObjectID goes on alone.
 	void add(const godot::Variant &p_value);
-	godot::Array items() const;
+	godot::Array items(const godot::Array &p_original) const;
+	// Prepare nested calls as well. False if the engine would follow a freed object.
+	bool prepare(godot::Object *p_object, const godot::StringName &p_method, size_t p_first = 0);
+	bool prepare(godot::Callable &r_callable);
 };
 
 // Whether the engine would take one that is gone for a parameter or a property that has a class
 // (spec §6.3.2 point 1). A script tests what it gets by itself.
 bool sets_class(const godot::Object *p_object, const godot::StringName &p_property);
-bool reaches_class(godot::Object *p_object, const godot::StringName &p_method, const Handed &p_args);
-bool reaches_class(const godot::Callable &p_callable, const Handed &p_args);
 bool reaches_class(const godot::Signal &p_signal, const Handed &p_args);
 
 } // namespace petrichor::library

@@ -32,17 +32,6 @@ open Types Out Syntax _root_.Check
 /-- The compiler cannot make code of what stands here yet. -/
 def noCode {α : Type} (what : String) (at_ : Out.Place) : Judge St α := .refuse (.internal what) at_
 
-/-- Reading a known value without container identity must not start
-the class it came from (§3.6.3). -/
-def inlineConstant? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
-  match t, v with
-  | .builtin .int, .int _ | .builtin .float, .float _ | .builtin .bool, .bool _ | .builtin .string, .string _
-  | .builtin .stringName, .stringName _ | .builtin .nodePath, .nodePath _ => return .const t v
-  | _, _ =>
-    guard (!holdsContainer v)
-    let ready ← (← Builtin.Host.make (Γ := []) t v).as t
-    return .op at_ { form := ready } []
-
 def field (whole : Ty) (x : String) (t : Ty) : Form [whole] t :=
   Builtin.of1 ⟨.str `field x⟩ (.arg 0)
 
@@ -217,8 +206,13 @@ def projected (n : UInt32) (t : Ty) (x : Exp) : Judge St Exp := do
       | _ => none
     match kept with
     | some f => return .shown t (.var f.kept (.option t))
-    -- Two tests can agree on what neither of them has asked.
-    | none => noCode "what `is` shows here of the class of a variable" (c.at_ n)
+    | none =>
+      -- Inside an expression a native kind remains true of this Variant
+      -- without retaining a binding across the test.
+      if x.type.peel.2 == .variant && (t matches .builtin _) then
+        let some v := castOf (c.at_ n) false false t x | lost c n
+        return .shown t v
+      noCode "what `is` shows here of the class of a variable" (c.at_ n)
 
 def viewed (n : UInt32) (x : Exp) : Judge St Worked := do
   let read ← look (.read n)
@@ -233,13 +227,9 @@ def lambda (n : UInt32) : Judge St Worked := do
 
 /-- Packed storage cannot be made read-only. A read from a constant gives
 the caller its own copy (§4.4.4 point 2). -/
-def constantRead (at_ : Out.Place) (v : ConstVal) (e : Exp) : Exp :=
-  match v with
-  | .parts b _ =>
-    if b.elem?.isNone then e else
-    let row := if e.type == .variant then Library.value_deep_copy e.type else Library.packed_copy e.type
-    .op at_ { wants := [e.type], form := Builtin.of1 row (.arg 0) } [e]
-  | _ => e
+def constantRead (at_ : Out.Place) (e : Exp) : Exp :=
+  if !Builtin.mayPack e.type then e else
+  .op at_ { wants := [e.type], form := Builtin.of2 (Library.value_hand_out e.type) (.arg 0) (.bool false) } [e]
 
 /-- Reading a resource sets up the class that declares the constant, and reading a script does not (§3.6.3 point 3). -/
 def constantStarts (at_ : Out.Place) (t : Thing) (v : ConstVal) (e : Exp) : Judge St Exp := do
@@ -321,11 +311,10 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       pure (if ofStruct then behind a f else f)
     | .local_ x => do
       let v := localValue c x type
-      if (type == .variant || Builtin.isPacked type) && (← look .locals)[x]?.any (·.kind == .const) then
-        if let .is known ← look (.constant x) then pure (constantRead at_ known v) else pure v
-      else pure v
+      if (← look .locals)[x]?.any (·.kind == .const) then pure (constantRead at_ v) else pure v
     | .constant v => do
-      if let some x := inlineConstant? at_ type v then pure (behind a (← constantStarts at_ t v x))
+      if let some x := inlineConstant? at_ type v then
+        if c.inConst then pure x else pure (behind a (← constantStarts at_ t v x))
       else
         let (d, ownerArgs) ← match t with
           | .decl d args => pure (d, args.map TyN.ty)
@@ -333,11 +322,15 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
           | _ => noCode "a constant of this type" at_
         let some (owner, .field m true) := c.classes.bind (·.items.get? d) | noCode "a constant of this type" at_
         let field : ScriptField := { owner, decl := d, ownerArgs }
-        if m.first matches .constant _ then pure (behind a (constantRead at_ v (.read at_ (.static field) type)))
-        else
-          let H ← (Judge.walk (fun v => .ok v.hier) : Judge St Hier)
-          let some make := frozenContainer? H at_ type v | lost c n
-          pure (behind a (.shared at_ field make))
+        let get ← match m.first with
+          | .constant init => if c.inConst then pure init else pure (Exp.read at_ (.static field) type)
+          | .loaded => pure (Exp.op at_ { wants := [], gives := type, form := .initial d ownerArgs } [])
+          | _ => do
+            let some make := frozenContainer? at_ type v | lost c n
+            pure (.shared at_ field make)
+        let start := !c.inConst && !(m.first matches .constant _) && (!Folding.ready v || holdsContainer v)
+        let get := if start then Exp.started at_ owner ownerArgs get else get
+        pure (behind a (constantRead at_ get))
     | .free g _ => pure (behind a (.op at_ { form := g } []))
     | .component g _ => match a with
       | some a => pure (.op at_ { form := g } [a])
@@ -458,6 +451,14 @@ def tested (at_ : UInt32) (is : Ty) : Judge St (Bool × Bool) := do
     | _ => pure false
   return (p matches .sure, ours)
 
+def typeTest (n at_ : UInt32) (negated : Bool) (x : Exp) : Judge St Worked := do
+  let t := (← look (.type at_)).ty
+  let (sure, ours) ← tested c at_ x.type
+  if sure && x.type.peel.1 = 0 then value n (.builtin .bool) (behind (some x) (bool !negated))
+  else
+    let some e := castOf (c.at_ n) sure ours t x | lost c n
+    value n (.builtin .bool) (isThere (c.at_ n) t (!negated) e)
+
 /-! ## Calls -/
 
 /-- An argument of a call, with its name and the node of that if it has one. -/
@@ -502,7 +503,7 @@ def constructed (n : UInt32) (k : Callee) (fields : List DeclId) (tag : Option N
   let tag ← match tag with | some x => Judge.fact (.text x) | none => pure ""
   let layout := fields.zip (k.params.map (·.ty))
   let some form := construct k.result.ty tag layout given | lost c n
-  value n k.result (.op (c.at_ n) { form, handsOver := true } (given.map Prod.snd))
+  value n k.result (.op (c.at_ n) { form, handsOver := true, inConst := c.inConst } (given.map Prod.snd))
 
 /-- `w`, the call at `n` of a method that changes its first operand in place. If a property gives a copy for that, the property
 gets it back (§4.3.2 point 3). -/
@@ -511,6 +512,9 @@ def writtenBack (n : UInt32) (w : Worked) : Judge St Worked := do
   match provides x with
   | .itself => return w
   | .unknown what => noCode what (c.at_ n)
+  | .item _ saved =>
+    let some whole := throughItem change | lost c n
+    return ⟨.val m t o, .val (.op at_ whole (saved :: args))⟩
   | .copy place on p =>
     let some whole := throughCopy p change | noCode "a change of an array behind this property" (c.at_ n)
     return ⟨.val m t o, .val (.op at_ whole (ownerOf c.view.ty place on p :: args))⟩
@@ -623,12 +627,17 @@ def expr : Expr → Judge St Worked
       go (← reached c { node := b } none ls)
     let x ← match base, ls with
       -- The check looks at what stands in the brackets, and leaves nothing at the name.
-      | .name b Front.Word.is_instance_of, _ => noCode "`is_instance_of`" (c.at_ b.id)
-      | .name b Front.Word.preload, .call k as :: ls => do
+      | .name _ Front.Word.is_instance_of, [.call k [.value e, .value t]] => do
+        let x ← expr e
+        if ← instanceType t.id then typeTest c l.id t.id false (← taken c e.id x)
+        else operation c k.id 0 (c.at_ k.id) [← settled c e.id x, ← expr t]
+      | .name _ Front.Word.preload, .call k _ :: ls => do
         if ← preloadedType k.id then links { node := k.id } (← reached c { node := k.id } none ls) ls
         else do
-          let args ← arguments false as
-          links { node := k.id } (some (← called c k.id { node := b.id } none args)) ls
+          let ⟨_, t, .whole call⟩ ← look (.chosen k.id 0) | lost c k.id
+          let .row _ (.cons (.text path _) .nil) := call.op.form | lost c k.id
+          let x ← value k.id t (.op (c.at_ k.id) { wants := [], gives := t.ty, form := Builtin.preloaded t.ty path } [])
+          links { node := k.id } (some x) ls
       | .name b _, ls => ordinary b.id ls fun a => links { node := b.id } a ls
       -- A member of `self` is one without anything before it.
       | .self _, .member m (some _) :: ls => ordinary m.id ls fun a => links { node := m.id } a ls
@@ -680,14 +689,7 @@ def expr : Expr → Judge St Worked
       let some e := castOf (c.at_ l.id) sure ours t x | lost c l.id
       value l.id r e
   | .typeTest l negated e t => do
-    let x ← taken c e.id (← expr e)
-    let at_ := (Front.Written.ofType t).at_
-    let t := (← look (.type at_)).ty
-    let (sure, ours) ← tested c at_ x.type
-    if sure && x.type.peel.1 = 0 then value l.id (.builtin .bool) (behind (some x) (bool !negated))
-    else
-      let some e := castOf (c.at_ l.id) sure ours t x | lost c l.id
-      value l.id (.builtin .bool) (isThere (c.at_ l.id) t (!negated) e)
+    typeTest c l.id (Front.Written.ofType t).at_ negated (← taken c e.id (← expr e))
   | .await l e => do
     let x ← taken c e.id (← expr e)
     let r ← look (.read l.id)

@@ -83,7 +83,7 @@ def row (domain : Folding.Domain) {ps : List Ty} {r : Ty} (f : Row ps r) (vs : L
 
 /-- Run the checked conversion on the constant, including nested options and results. -/
 def _root_.Check.How.fold {s t : Ty} (h : How s t) (domain : Folding.Domain) (v : ConstVal) : Except Stop ConstVal :=
-  (h.unary.eval domain [{ value := v }]).map (·.1)
+  if v == .later then .ok .later else (h.unary.eval domain [{ value := v }]).map (·.1)
 
 def arrayOf : {t e : Ty} → ArrayFor t e → List ConstVal → Except Stop ConstVal
   | _, t, .array, xs => (Folding.save (Library.array_push t).name .bareArray xs).map Prod.fst
@@ -97,6 +97,45 @@ def dictOf : {t k v : Ty} → DictFor t k v → List (ConstVal × ConstVal) → 
 
 mutual
 
+/-- What is left of `n` items once those of all layers of `v` are taken away; `none` if they are
+more: the items of arrays, the entries of dictionaries, the characters of texts, and the fields of
+structs, without which a value could double with each constant and have no items. It stops there. -/
+def within (n : Nat) (v : ConstVal) : Option Nat :=
+  match v with
+  | .some v | .ok v | .err v => within n v
+  | .fields _ vs | .array _ vs => withinAll n vs
+  -- Packed elements count, including the characters of a packed string.
+  | .parts t vs => if t.elem?.isNone then some n else withinAll n vs
+  | .dict _ kvs => withinPairs n kvs
+  | .string s | .stringName s | .nodePath s =>
+    let k := s.length
+    if k ≤ n then some (n - k) else none
+  | .later | .preload .. | .script _ => if n == 0 then none else some (n - 1)
+  | _ => some n
+termination_by structural v
+
+def withinAll (n : Nat) (vs : List ConstVal) : Option Nat :=
+  match vs, n with
+  | [], n => some n
+  | _ :: _, 0 => none
+  | v :: vs, n + 1 => do withinAll (← within n v) vs
+termination_by structural vs
+
+def withinPairs (n : Nat) (vs : List (ConstVal × ConstVal)) : Option Nat :=
+  match vs, n with
+  | [], n => some n
+  | _ :: _, 0 => none
+  | (k, v) :: vs, n + 1 => do withinPairs (← within (← within n k) v) vs
+termination_by structural vs
+
+end
+
+/-- A value that is kept: one with more than 65,536 items is made when the script is loaded
+(§3.6.3 point 2). -/
+def kept (v : ConstVal) : ConstVal := if (within 65536 v).isSome then v else .later
+
+mutual
+
 /-- Apply each conversion to the corresponding constant operand. -/
 def build (domain : Folding.Domain) : {s : Shape} → {t : Ty} → Build s t → Leaves s → Except Stop ConstVal
   | _, _, _, .unknown => .error .later
@@ -105,8 +144,8 @@ def build (domain : Folding.Domain) : {s : Shape} → {t : Ty} → Build s t →
   | _, _, .some b, .some l => .some <$> build domain b l
   | _, _, .ok b, .ok l => .ok <$> build domain b l
   | _, _, .err b, .err l => .err <$> build domain b l
-  | _, _, .array f bs, .array ls => do arrayOf f (← buildAll domain bs ls)
-  | _, _, .dict f bs cs, .dict ls ms => do dictOf f ((← buildAll domain bs ls).zip (← buildAll domain cs ms))
+  | _, _, .array f bs, .array ls => do return kept (← arrayOf f (← buildAll domain bs ls))
+  | _, _, .dict f bs cs, .dict ls ms => do return kept (← dictOf f ((← buildAll domain bs ls).zip (← buildAll domain cs ms)))
   | _, _, .lifted b, .some l => build domain b l
   | _, _, .wrap b, l => .some <$> build domain b l
   | _, _, .then_ b h, l => do h.fold domain (← build domain b l)
@@ -135,11 +174,20 @@ abbrev Ans := Except Worth ((s : Shape) × Leaves s)
 def ans (n : UInt32) (t : View) (v : ConstVal) : Ans := .ok ⟨.val n t {}, .val v⟩
 
 /-- The first number that has not yet been solved is a dependency, never a substitute zero. -/
-def enumDomain : Judge St Folding.Domain := .walk fun v => .ok fun d n => do
-  for (_, branch) in v.membersOf d .case do
-    let .value (.int i) := v.item (.const branch) | throw (.pending branch)
-    if i == n then return true
-  return false
+def enumDomain : Judge St Folding.Domain := .walk fun v => .ok {
+  member := fun d n => do
+    for (_, branch) in v.membersOf d .case do
+      let .value (.int i) := v.item (.const branch) | throw (.pending branch)
+      if i == n then return true
+    return false
+  layout := fun d args =>
+    let name (x : DeclId) := ((v.decl? x).bind (·.name)).map (fun n => v.fact (.text n)) |>.getD ""
+    let (title, tag) := match v.decl? d with
+      | some { kind := .case, parent := some p, .. } => (name p, name d)
+      | _ => (name d, "")
+    let σ := (v.scopeIds d).zip args
+    (title, tag, (v.membersOf d .field).map fun (x, f) => (v.fact (.text x), Ty.subst σ (v.partTy f .value)))
+  native := Types.has v.hier [] .native }
 
 /-- The operation at the node `n`, for whose failure `spot` stands. -/
 def stopped {α : Type} (n : UInt32) (spot : CoreK.Spot) : Stop → Judge St (Except Worth α)
@@ -149,7 +197,8 @@ def stopped {α : Type} (n : UInt32) (spot : CoreK.Spot) : Stop → Judge St (Ex
   | .pending d => .stop (.item (.const d))
 
 def ofFolded (n : UInt32) (spot : CoreK.Spot) (t : View) : Folded → Judge St Ans
-  | .known v => pure (ans n t v)
+  | .known v => pure (ans n t (kept v))
+  | .not .later => pure (ans n t .later)
   | .never => pure (.error (.not n))
   | .not why => stopped n spot why
 
@@ -159,6 +208,7 @@ def all : List Ans → Except Worth ((ss : List Shape) × LeavesAll ss)
   | a :: as => match a, all as with
     | .ok ⟨s, l⟩, .ok ⟨ss, ls⟩ => .ok ⟨s :: ss, .cons l ls⟩
     | .error (.not n), _ | _, .error (.not n) => .error (.not n)
+    | .error (.is .later), .error w => .error w
     | .error w, _ | _, .error w => .error w
 
 /-- The names of the arguments of a call. -/
@@ -174,26 +224,29 @@ variable (c : Cx)
 def lost {α : Type} (n : UInt32) : Judge St α := .refuse (.internal "the constant does not follow from the check") (c.at_ n)
 
 /-- An operation that has been chosen, on operands of these shapes. -/
-def applied (n : UInt32) (spot : CoreK.Spot) {ss : List Shape} {t : View} (r : Operator.Ready ss t) (ls : LeavesAll ss) : Judge St Ans := do
-  if !r.op.form.isPure then return .error (.not n)
+def applied (intrinsic : Bool) (n : UInt32) (spot : CoreK.Spot) {ss : List Shape} {t : View} (r : Operator.Ready ss t) (ls : LeavesAll ss) : Judge St Ans := do
   let domain ← enumDomain
   match builds domain r.how ls with
     | .error e => stopped n spot e
-    | .ok vs => ofFolded n spot t (r.op.form.fold domain vs)
+    | .ok vs => ofFolded n spot t (r.op.form.fold { domain with intrinsic } vs)
 
-def used (n : UInt32) (spot : CoreK.Spot) : {ss : List Shape} → {t : View} → Operator.Use ss t → LeavesAll ss → Judge St Ans
-  | _, _, .whole r, ls => applied n spot r ls
-  | _, _, .items r, .cons l (.cons (.array ls) ms) => applied n spot r ((LeavesAll.cons l ls).append ms)
+def used (intrinsic : Bool) (n : UInt32) (spot : CoreK.Spot) : {ss : List Shape} → {t : View} → Operator.Use ss t → LeavesAll ss → Judge St Ans
+  | _, _, .whole r, ls => applied intrinsic n spot r ls
+  | _, _, .items r, .cons l (.cons (.array ls) ms) => applied intrinsic n spot r ((LeavesAll.cons l ls).append ms)
   | _, _, .items _, .cons _ (.cons .unknown _) => pure (.error (.is .later))
 
 /-- The `i`-th operation of the node `n`, on operands that are worth `as`. `spot` stands for its failure. -/
-def operation (n : UInt32) (i : Nat) (spot : CoreK.Spot) (as : List Ans) : Judge St Ans := do
+def operation (n : UInt32) (i : Nat) (spot : CoreK.Spot) (as : List Ans) (intrinsic : Bool := true) : Judge St Ans := do
+  let o ← look (.chosen n i)
+  let pureOp : {ss : List Shape} → {t : View} → Operator.Use ss t → Bool
+    | _, _, .whole r => r.op.form.isPure
+    | _, _, .items r => r.op.form.isPure
+  if !pureOp o.use then return .error (.not n)
   match all as with
   | .error w => return .error w
   | .ok ⟨_, ls⟩ =>
-    let o ← look (.chosen n i)
     let some ls := ls.on o.operands | lost c n
-    used n spot o.use ls
+    used intrinsic n spot o.use ls
 
 /-- The value of the node `n`, which is worth `a` by itself, as its place takes it. -/
 def taken (n : UInt32) (a : Ans) : Judge St (Except Worth (View × ConstVal)) := do
@@ -254,7 +307,7 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
       match ← look (.constant x) with
       | .is v => pure (ans n f.type v)
       | w => pure (.error w)
-    | .constant v => pure (ans n f.type v)
+    | .constant v => if base.isSome && (t matches .decl ..) then pure (.error (.not n)) else pure (ans n f.type v)
     | .case => do
       let .decl d _ := t | pure (.error (.is .later))
       pure (ans n f.type (.fields d []))
@@ -300,6 +353,9 @@ def handedOn (n : UInt32) : Ans → Ans
   | .ok ⟨.val _ t o, .val v⟩ => .ok ⟨.val n t o, .val v⟩
   | a => a
 
+def _root_.Check.instanceType (n : UInt32) : Judge St Bool :=
+  Judge.look fun (s : St) => .ok (s.slot n).probe.isOk
+
 mutual
 
 def expr : Expr → Judge St Ans
@@ -322,6 +378,7 @@ def expr : Expr → Judge St Ans
     match all ks, all vs with
     | .ok ⟨ks, ls⟩, .ok ⟨vs, ms⟩ => return .ok ⟨.dict l.id ks vs, .dict ls ms⟩
     | .error (.not n), _ | _, .error (.not n) => return .error (.not n)
+    | .error (.is .later), .error w => return .error w
     | .error w, _ | _, .error w => return .error w
   | .ternary l bs last => do arms l.id (← expr last) bs
   | .unary l .negate (.literal _ .twoTo63) => return ans l.id (.builtin .int) (.int (-9223372036854775808))
@@ -346,6 +403,9 @@ def expr : Expr → Judge St Ans
   | .postfix l base ls => handedOn l.id <$> do
     -- `preload` of a script is the name of its class (§2.3 point 5), as `Check.Walk` has it.
     match base, ls with
+    | .name _ Front.Word.is_instance_of, [.call k [.value e, .value t]] =>
+      if ← instanceType t.id then return .error (.not l.id)
+      return ← operation c k.id 0 (.node k.id) [← settled c e.id (← expr e), ← expr t]
     | .name _ Front.Word.preload, .call k _ :: next =>
       if ← preloadedType k.id then return ← links k.id (← inFront c k.id none next) next
     | _, _ => pure ()
@@ -454,8 +514,10 @@ def links (b : UInt32) (a : Option Ans) : List Link → Judge St Ans
       | .oneOf _ receiver => match receiver, a with
         -- A static function of the engine, behind a value.
         | .unused, some (.error w) => pure (.error w)
-        | .unused, _ => operation c l.id 0 (.node l.id) args
-        | _, some a => operation c l.id 0 (.node l.id) (a :: args)
+        | .unused, _ => do
+          let host := (← look (.thing b)) matches .global _ (.utility _) | .host ..
+          operation c l.id 0 (.node l.id) args (!host)
+        | _, some a => operation c l.id 0 (.node l.id) (a :: args) false
         -- `get_child_count()` is one of `self`.
         | _, none => pure (.error (.not l.id))
       | _ => pure (.error (.not l.id))
@@ -479,7 +541,7 @@ where
       | _, f :: _ => do pure ((← decl? f).bind (·.parent))
       | _, [] => pure none
     let some owner := owner | return .error (.not n)
-    return (← values n k args fields 0).bind fun vs => ans n k.result (.fields owner vs)
+    return (← values n k args fields 0).bind fun vs => ans n k.result (kept (.fields owner vs))
   values (n : UInt32) (k : Callee) (args : List (Option NameId × Ans)) : List DeclId → Nat → Judge St (Except Worth (List ConstVal))
     | [], _ => pure (.ok [])
     | f :: fs, i => do
@@ -497,6 +559,7 @@ where
       return match v, vs with
         | .ok v, .ok vs => .ok (v :: vs)
         | .error (.not m), _ | _, .error (.not m) => .error (.not m)
+        | .error (.is .later), .error w => .error w
         | .error w, _ | _, .error w => .error w
 
 /-- What the arguments are worth as their places take them, or by themselves where the call is `open_`. -/
@@ -508,48 +571,10 @@ def arguments (open_ : Bool) : List Arg → Judge St (List Ans)
 
 end
 
-mutual
-
-/-- What is left of `n` items once those of all layers of `v` are taken away; `none` if they are
-more: the items of arrays, the entries of dictionaries, the characters of texts, and the fields of
-structs, without which a value could double with each constant and have no items. It stops there. -/
-def within (n : Nat) (v : ConstVal) : Option Nat :=
-  match v with
-  | .some v | .ok v | .err v => within n v
-  | .fields _ vs | .array _ vs => withinAll n vs
-  -- The items of a packed array are plain values, and so are the parts of a vector, which are none.
-  | .parts t vs => if t.elem?.isNone then some n else if vs.length ≤ n then some (n - vs.length) else none
-  | .dict _ kvs => withinPairs n kvs
-  | .string s | .stringName s | .nodePath s =>
-    let k := s.length
-    if k ≤ n then some (n - k) else none
-  | _ => some n
-termination_by structural v
-
-def withinAll (n : Nat) (vs : List ConstVal) : Option Nat :=
-  match vs, n with
-  | [], n => some n
-  | _ :: _, 0 => none
-  | v :: vs, n + 1 => do withinAll (← within n v) vs
-termination_by structural vs
-
-def withinPairs (n : Nat) (vs : List (ConstVal × ConstVal)) : Option Nat :=
-  match vs, n with
-  | [], n => some n
-  | _ :: _, 0 => none
-  | (k, v) :: vs, n + 1 => do withinPairs (← within (← within n k) v) vs
-termination_by structural vs
-
-end
-
-/-- A value that is kept: one with more than 65,536 items is made when the script is loaded
-(§3.6.3 point 2). -/
-def kept (v : ConstVal) : ConstVal := if (within 65536 v).isSome then v else .later
-
 /-- What `e` is worth as its place takes it, which has been checked. -/
 def worth (e : Expr) : Judge St Worth := do
   return match ← taken c e.id (← expr c e) with
-    | .ok (_, v) => .is (kept v)
+    | .ok (_, v) => .is (if Folding.complete true v then kept v else .later)
     | .error w => w
 
 end

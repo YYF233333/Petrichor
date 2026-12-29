@@ -59,6 +59,8 @@ structure Cx where
   /-- `Generic.Expanded.lacks`. -/
   lacks     : DeclId → List Ty → Option String
   tasks     : Bool := false
+  /-- A field default can run either in a constant or in regular code (§3.6.3). -/
+  inConst   : Option CoreK.Atom := none
   /-- Contexts accepted by the entry currently being emitted. -/
   ctxs      : List CoreK.ExecCtx := [.sync]
   /-- Where the step stands that is written. -/
@@ -270,6 +272,14 @@ where
     | n + 1, front, seen =>
       let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
       if next.isEmpty then seen else go n next (seen ++ next)
+
+/-- After specialization only a Variant or a packed array in a value field
+can need its own copy on a read (§4.4.4). Containers protect their own reads. -/
+def mayPack (p : CoreK.Program) (t : CoreK.TyId) : Bool :=
+  (t :: contained p t).any fun u => match p.nameOf u with
+    | some "Variant" => true
+    | some n => builtinNames.any fun (s, b) => n == s && b.elem?.isSome
+    | none => false
 
 /-- A copy of a value of the type can fail: it can find an object that takes no more references (`can_refuse` in
 src/library/bind.cpp). A container and a `Variant` are held as they are. -/

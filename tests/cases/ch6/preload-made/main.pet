@@ -1,0 +1,17 @@
+extends Node
+
+const FOLDER := "res://parts/"
+const SCENE := "lamp.tscn"
+const LAMP := preload(FOLDER + SCENE)
+
+
+#> 6.6.3.2a 3.6.3.2: a scene by a path that is put together is that scene
+#> needs Godot
+#> call f()
+#>   Lamp 3
+#>   true
+@reflect func f() -> void:
+	var lamp := LAMP.instantiate()
+	print(lamp.name, " ", lamp.watts)
+	lamp.free()
+	print(preload("parts/%s" % SCENE) == LAMP)

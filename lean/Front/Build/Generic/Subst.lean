@@ -75,7 +75,7 @@ def formArms {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} {Δ : Lis
 end
 
 def op (o : Op) : Op :=
-  if σ.isEmpty then o else { form := form cs σ rfl o.form, method := o.method, handsOver := o.handsOver }
+  if σ.isEmpty then o else { form := form cs σ rfl o.form, method := o.method, handsOver := o.handsOver, inConst := o.inConst }
 
 def filling {part : List Ty} {t : Ty} (f : Check.Filling part t) : Check.Filling (part.map (Ty.subst σ)) (Ty.subst σ t) :=
   { new := form cs σ rfl f.new, put := form cs σ rfl f.put, done := form cs σ rfl f.done }

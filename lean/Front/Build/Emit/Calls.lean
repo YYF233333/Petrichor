@@ -145,7 +145,8 @@ def Callee.contract : Callee → M CoreK.Contract
     return { k with name := CoreK.taskBodyName k.name receiver, ctxs := [.run], final := true
                     outputs := (← coreResult f.sig.ret).toArray }
   | .init d => do
-    entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (.call true) [] [← coreType (← fieldType d)]
+    let params ← if (← itemFor d) matches .part _ then do pure [← coreType (.builtin .bool)] else pure []
+    entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (.call true) params [← coreType (← fieldType d)]
   | c@(.getter d) => do
     let (params, outputs) ← passes (.get d)
     entryOf (← ownerOf d) (.code (.get (← nameOf d))) (← c.onObject) (.call ((← fieldFor d).getter == some .code)) params outputs

@@ -169,7 +169,6 @@ def some? (c : Cx) (e : Expr) : Judge St (Option Bool) := do
   | .is (.array _ xs) | .is (.parts _ xs) =>
     return if (← look (.trace e.id)).const then some (!xs.isEmpty) else none
   | .is (.dict _ xs) => return if (← look (.trace e.id)).const then some (!xs.isEmpty) else none
-  | .is .later => Check.unwritten "constants" (c.at_ e.id)
   | _ => return none
 
 /-! ## Ranges -/
@@ -189,7 +188,6 @@ def number (c : Cx) (e : Expr) : Judge St (Option Int) := do
   if (← Test.loose e).isSome then return none
   match ← Test.worthOf c e with
   | .is (.int n) => return some n.toInt
-  | .is .later => Check.unwritten "constants" (c.at_ e.id)
   | _ => return none
 
 open Syntax in

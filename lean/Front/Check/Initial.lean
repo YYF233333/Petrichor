@@ -99,16 +99,11 @@ def constantValue (v : DeclView) (d : DeclId) (e : Expr) : Except Reason ConstAn
     let e := e.grouped
     inside v ⟨d, .init⟩
       (fun c => (c.valueFor e.id (pure (some t)) (Walk.expr c e)).seq (.worth e.id (Constant.worth c e))) fun c => do
-        -- Until each row is computed (`Front.Check.FoldRow`), nobody knows whether it is one.
-        if (← look (.worth e.id)) matches .uncomputed .. then Check.unwritten "constants" (c.at_ e.id)
         -- A default can run any code. Only a constant that needs it wants more of it.
         if (← decl? d).any (·.kind == .field) then
           if (← look (.worth e.id)) matches .not _ | .fails .. then return .loose
-        let x ← constant c.site.piece e.id
-        -- The number of a case has to be known now (§3.6.3 point 2).
-        if t = .builtin .int && x matches .later then
-          if (← decl? d).any (·.kind == .case) then .refuse .notConst (c.at_ e.id)
-        return .value x
+        let need := if (← decl? d).any (·.kind == .case) then knownConstant else constant
+        return .value (← need c.site.piece e.id)
 
 /-- The items that rest on values. -/
 def valueItem (v : DeclView) : (i : Item) → i.Source → Option (Answer i)

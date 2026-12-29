@@ -100,6 +100,8 @@ bool receive(const Tag &p_tag, Variant &r_value);
 bool packed_of(const Type &p_type, const godot::Array &p_items, Slot *r_slot);
 // A copy of the value in which each container is read-only (spec §4.4.4).
 Variant frozen_copy(const Variant &p_value);
+// Copy packed storage crossing a read-only boundary, including inside a boxed value.
+bool hand_out(Variant &r_item);
 // Whether the object's script is this one or derives from it.
 bool has_script(const godot::Object *p_object, const Variant &p_script);
 

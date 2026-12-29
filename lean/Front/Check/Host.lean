@@ -227,10 +227,21 @@ def word : BinaryOp → Option String
   | .shiftRight => some "shr" | .equal => some "eq" | .less => some "lt" | .lessEqual => some "le"
   | _ => none
 
+/-- Core-K checks scalar divisors. Keep both vector operands, then use
+that check and the 64-bit operation for each pair of components (§4.4.1). -/
+def divideItems (b : Builtin) (op : BinaryOp) : Entry :=
+  let scalar : Row [int,int] int := if op == .divide then core .divInt else core .modInt
+  let part (name : String) : Made [.builtin b,.builtin b] :=
+    let get : Row [.builtin b] int := row (named b name)
+    ⟨int, of2 scalar (of1 get (.arg 0)) (of1 get (.arg 1))⟩
+  let ⟨_, result⟩ := constructed b ((Front.storedMembers b).map part)
+  .plain _ _ result
+
 /-- `l op r` with the result `t`, as the engine has it. `!=`, `>` and `>=` are made of the
 others, on operands that have run. -/
 def binary (op : BinaryOp) (l r : Builtin) (t : Ty) : Option Entry :=
   let on {a b c : Ty} (w : String) (l r : Builtin) : Row [a, b] c := row (named l w [.builtin r])
+  if (op == .divide || op == .modulo) && l == r && ints.contains l then some (divideItems l op) else
   match op with
   | .notEqual => some (.plain [.builtin l, .builtin r] _ (negated (of2 (on "eq" l r) (.arg 0) (.arg 1))))
   | .greater => some (.plain [.builtin l, .builtin r] bool (of2 (on "lt" r l) (.arg 1) (.arg 0)))

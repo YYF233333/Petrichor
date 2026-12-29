@@ -45,14 +45,13 @@ section
 variable (c : At)
 
 /-- `e is t` asks for more than the type of `e` tells, and `e` is a local: that, and the type. -/
-def asked (e : Expr) (t : Syntax.TypeExpr) : Judge St (Option (LocalId × Ty)) := do
+def asked (e : Expr) (at_ : UInt32) : Judge St (Option (LocalId × Ty)) := do
   let rec name : Expr → Option UInt32
     | .paren _ e => name e
     | .name l _ => some l.id
     | _ => none
   let some n := name e | return none
   let .local x ← look (.thing n) | return none
-  let at_ := (Front.Written.ofType t).at_
   let t := (← look (.type at_)).ty
   let (sure, _) ← tested c at_ (← look (.type e.id)).ty
   return if sure then none else some (x, t)
@@ -65,7 +64,9 @@ def asksOf : Expr → Judge St (List (LocalId × Ty))
   | .binary _ first rest => match rest with
     | (.and, _) :: _ | (.or, _) :: _ => do return (← asksOf first) ++ (← asksIn rest)
     | _ => return []
-  | .typeTest _ _ e t => do return (← asked c e t).toList
+  | .typeTest _ _ e t => do return (← asked c e (Front.Written.ofType t).at_).toList
+  | .postfix _ (.name _ Front.Word.is_instance_of) [.call _ [.value e, .value t]] => do
+    if ← instanceType t.id then return (← asked c e t.id).toList else return []
   | _ => return []
 
 def asksIn : List (SyntaxKinds.BinaryOp × Expr) → Judge St (List (LocalId × Ty))
@@ -101,19 +102,22 @@ def decided (r : VarId) (c : At) : Expr → Making Ways
     | (.and, _) :: _ => decidedAll r c true first.id (← decided r c first) rest
     | (.or, _) :: _ => decidedAll r c false first.id (← decided r c first) rest
     | _ => plain (.binary l first rest)
-  | .typeTest l negated e t => do
-    let kept : Option Found := match ← asked c e t with
-      | some (x, t) => c.found.find? fun f => f.x == x && f.type == t
-      | none => none
-    let some f := kept | plain (.typeTest l negated e t)
-    let x ← taken c e.id (← expr c e)
-    let (sure, ours) ← tested c (Front.Written.ofType t).at_ x.type
-    let some v := castOf (c.at_ l.id) sure ours f.type x | lost c l.id
-    let told (holds : Bool) : List Found := c.found.map fun g => if g.kept == f.kept then { g with holds } else g
-    return { code := [.set f.kept v, .set r (isThere (c.at_ l.id) f.type (!negated) (.var f.kept (.option f.type)))]
-             yes := told !negated, no := told negated }
+  | test@(.typeTest l negated e t) => check test l.id negated e (Front.Written.ofType t).at_
+  | test@(.postfix l (.name _ Front.Word.is_instance_of) [.call _ [.value e, .value t]]) => do
+    if ← instanceType t.id then check test l.id false e t.id else plain test
   | e => plain e
 where
+  check (test : Expr) (n : UInt32) (negated : Bool) (e : Expr) (at_ : UInt32) : Making Ways := do
+    let kept : Option Found := match ← asked c e at_ with
+      | some (x, t) => c.found.find? fun f => f.x == x && f.type == t
+      | none => none
+    let some f := kept | plain test
+    let x ← taken c e.id (← expr c e)
+    let (sure, ours) ← tested c at_ x.type
+    let some v := castOf (c.at_ n) sure ours f.type x | lost c n
+    let told (holds : Bool) : List Found := c.found.map fun g => if g.kept == f.kept then { g with holds } else g
+    return { code := [.set f.kept v, .set r (isThere (c.at_ n) f.type (!negated) (.var f.kept (.option f.type)))]
+             yes := told !negated, no := told negated }
   plain (e : Expr) : Making Ways := do
     return { code := [.set r (← condition c (← expr c e))], yes := c.found, no := c.found }
 
@@ -233,15 +237,10 @@ def stmt (c : At) : Stmt → Making (List Stm × List Found)
     let x ← localAt c l.id
     if (← look (.alias x)).isSome then return ([], c.found)
     let t := (← look (.declared x)).ty
-    if let .is v ← look (.constant x) then
-      if let some value := inlineConstant? (c.at_ l.id) t v then return ([.bind x value], c.found)
-      let H ← (Judge.walk (fun v => .ok v.hier) : Judge St Hier)
-      if let some value := frozenContainer? H (c.at_ l.id) t v then return ([.bind x value], c.found)
-      if holdsContainer v then noCode "a read-only constant container of this type" (c.at_ l.id)
-    if t matches .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict then
-      noCode "a read-only constant container of this type" (c.at_ l.id)
-    if Builtin.isPacked t then noCode "a packed array constant" (c.at_ l.id)
-    return (← declared c l.id (← taken c e.id (← expr c e)), c.found)
+    let .is v ← look (.constant x) | lost c l.id
+    if let some value := inlineConstant? (c.at_ l.id) t v then return ([.bind x value], c.found)
+    let init ← taken c e.id (← expr { c with inConst := true } e)
+    return (← declared c l.id (constantInit (c.at_ l.id) v init), c.found)
   | .return_ _ (some e) => do
     let (run, v, found) ← worked c e
     return (run ++ (if v.type == .void then [.run v, .return_ none] else [.return_ (some v)]), found)
@@ -370,9 +369,15 @@ def Code.holds : Code → Bool
 /-- What the body of `d` does, which is `e` and stands at `at_`. -/
 def code (c : At) (d : DeclId) (e : Front.Decl) (at_ : Out.Place) : (r : CoreK.Role) → r.Tree → Making Code
   | .annotation _, _ => noCode "an annotation" at_
-  -- A constant has its folded value, either inline or in the class description.
   | .init, t => do
-    if e.kind matches .const | .case then return .block .void []
+    if e.kind == .case then return .block .void []
+    if e.kind == .const then
+      let some (owner, .field { first := .loaded, .. } true) := c.classes.bind (·.items.get? d)
+        | return .block .void []
+      let init ← taken c t.id (← expr { c with inConst := true } t)
+      let ownerArgs := match c.view with | .cls _ args => args.map TyN.ty | _ => []
+      let .value v ← (Judge.item (.const d) : Judge St ConstAns) | lost c t.id
+      return .value (.shared at_ { owner, decl := d, ownerArgs } (constantInit at_ v init))
     if e.kind != .field then ofClass
     return .value (← taken c t.id (← expr c t))
   | .func, t => do

@@ -1,0 +1,8 @@
+class_name Numbers
+
+pub const COUNT := abs(-3)
+pub const ROOT := sqrt(4.0)
+pub const ROWS := [[ROOT]]
+
+static func _static_init() -> void:
+	print("Numbers")

@@ -191,7 +191,8 @@ def exp : Exp → M Unit
   | .pick c a b _ => do exp c; either (exp a) (exp b)
   | .shown _ e => exp e
   | .after a b => do exp a; exp b
-  | .started _ owner _ e | .shared _ { owner, .. } e => do touch owner; exp e
+  | .started _ owner _ e => do touch owner; exp e
+  | .shared _ _ e => exp e
   | .try_ _ e _ _ _ => exp e
 
 def recv : Recv → M Unit
@@ -322,7 +323,7 @@ def firsts (cs : Classes) (ms : List Member) : M Unit := ms.forM fun m => do
   | .default =>
     if (initialFor (some cs) m.type).all (formRuns (← read).initial) then ran
     filled m.decl
-  | .constant _ => filled m.decl
+  | .constant _ | .loaded => filled m.decl
   | .empty | .ready => pure ()
 
 /-- Check the initializer in its declaring class. A caller may supply an argument in place of a default. -/

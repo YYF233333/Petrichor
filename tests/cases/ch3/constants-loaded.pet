@@ -1,0 +1,509 @@
+#> each case is a program
+# §3.6.3 point 2: the constants that are worked out when the script is loaded.
+
+
+#> 3.6.3.1 3.6.3.2: what the engine works out can be anywhere in a constant
+#> call f()
+#>   2.0 3.0 [2.0] Some(2.0)
+#>   Hit(damage = 2.0, parts = [1]) Shape.LINE(length = 2.0)
+#>   (1.0, 0.0, 0.0, 1.0) 5.0 AB
+struct Hit:
+	var damage: float
+	var parts: Array[int] = [1]
+
+enum Shape { NONE, LINE(length: float) }
+
+const R := sqrt(4.0)
+const NEXT := R + 1
+const XS := [R]
+const O: float? = Some(R)
+const H := Hit(damage = R)
+const L := Shape.LINE(length = R)
+const RED := Color.from_rgba8(255, 0, 0)
+const LENGTH := Vector2(3, 4).length()
+const UPPER := "ab".to_upper()
+
+@reflect func f() -> void:
+	print(R, " ", NEXT, " ", XS, " ", O)
+	print(H, " ", L)
+	print(RED, " ", LENGTH, " ", UPPER)
+
+
+#> 3.6.3.2: a failure that only loading shows
+#> call f()
+#>   ! IndexOutOfRange at `XS[int(sqrt(9.0))]`
+const XS := [1, 2, 3]
+const Y := XS[int(sqrt(9.0))]
+
+@reflect func f() -> void:
+	print(Y)
+
+
+#> 3.6.3.2 4.4.1a: a division whose divisor only loading knows fails there, and is no error of the project
+#> call f()
+#>   ! IntDivByZero at `1 / ZERO`
+const ZERO := int(sqrt(0.0))
+const BAD := 1 / ZERO
+
+@reflect func f() -> void:
+	print(BAD)
+
+
+#> 3.6.3.2 3.1.2a: and so is a number that no case has
+#> call f()
+#>   ! EnumValue at `Mode(int(sqrt(49.0)))`
+enum Mode { A, B }
+
+const BAD := Mode(int(sqrt(49.0)))
+
+@reflect func f() -> void:
+	print(BAD)
+
+
+#> 3.8.1b 3.7.3.1: such a constant in a pattern and in a range
+#> call f(2.0)
+#>   root
+#>   0
+#>   1
+#> call f(3.0)
+#>   other
+#>   0
+#>   1
+const R := sqrt(4.0)
+const N := int(R)
+
+@reflect func f(x: float) -> void:
+	match x:
+		R: print("root")
+		_: print("other")
+	for i in range(N): print(i)
+
+
+#> 3.7.3.3b: nobody knows whether that range has a number
+const N := int(sqrt(4.0))
+
+func f() -> int:  #! no_return at `f`
+	for i in range(N): return i
+
+
+#> 3.7.1.5a 3.7.3.3a: nor which way a condition goes that only loading works out
+const ON := sqrt(4.0) > 1.0
+
+func by_condition() -> int:  #! no_return at `by_condition`
+	if ON: return 1
+
+func while_on() -> int:  #! no_return at `while_on`
+	while ON: pass
+
+
+#> 3.6.3.1: containers whose items have no form in the engine, and one that waits
+#> call f()
+#>   [Shape.LINE(length = 2.0), Shape.NONE] [Some(1), None] { "a": Hit(n = 1) } Ok([1])
+#>   [Shape.LINE(length = 2.0)] [2.0]
+#>   ! ReadOnly at `shapes.clear()`
+struct Hit:
+	var n: int = 1
+
+enum Shape { NONE, LINE(length: float) }
+
+const LS := [Shape.LINE(length = 2.0), Shape.NONE]
+const OS: Array[int?] = [1, None]
+const DS := {"a": Hit()}
+const RS: Result[Array[int], String] = Ok([1])
+
+@reflect func f() -> void:
+	print(LS, " ", OS, " ", DS, " ", RS)
+	const OWN := [Shape.LINE(length = 2.0)]
+	const ROOTS := [sqrt(4.0)]
+	print(OWN, " ", ROOTS)
+	var shapes := LS
+	shapes.clear()
+
+
+#> 3.6.3.1: what a loaded constant holds is read-only as deep as it goes
+#> call by_row()
+#>   [[2.0], [1.0]] [2.0]
+#>   ! ReadOnly at `row.append(5.0)`
+#> call by_field()
+#>   Hit(parts = [2.0])
+#>   ! ReadOnly at `hit.parts.append(5.0)`
+#> call by_side()
+#>   [2.0]
+#>   ! ReadOnly at `side.append(5.0)`
+#> call by_key()
+#>   ! ReadOnly at `inner.clear()`
+struct Hit:
+	var parts: Array[float]
+
+const R := sqrt(4.0)
+const ROWS := [[R], [1.0]]
+const HITS := [Hit(parts = [R])]
+const GOOD: Result[Array[float], String] = Ok([R])
+const TABLE := {"a": {R: 1}}
+
+@reflect func by_row() -> void:
+	var row := ROWS[0]
+	print(ROWS, " ", row)
+	row.append(5.0)
+
+@reflect func by_field() -> void:
+	var hit := HITS[0]
+	print(hit)
+	hit.parts.append(5.0)
+
+@reflect func by_side() -> void:
+	var side := GOOD.unwrap()
+	print(side)
+	side.append(5.0)
+
+@reflect func by_key() -> void:
+	var inner := TABLE["a"]
+	inner.clear()
+
+
+#> 3.6.3.1: a constant of a function can take part in others, is seen by a lambda, and is read-only too
+#> call f()
+#>   3.0 [[3.0], [4.0]] [4.0]
+#>   3.0 [3.0]
+#>   2.0
+#>   ! ReadOnly at `row.append(1.0)`
+const ROOT := sqrt(4.0)
+
+@reflect func f() -> void:
+	const ROOT := ROOT + 1
+	const ROWS := [[ROOT], [ROOT + 1]]
+	var row := ROWS[1]
+	print(ROOT, " ", ROWS, " ", row)
+	var show := func() -> void: print(ROOT, " ", ROWS[0])
+	show.call()
+	outer()
+	row.append(1.0)
+
+func outer() -> void:
+	print(ROOT)
+
+
+#> 3.6.3.1 2.1.2.2: defaults take it too, and what a default makes is new each time
+#> call f()
+#>   3.0 4.0 20.0
+#>   Hit(damage = 2.0, parts = [2.0]) Hit(damage = 2.0, parts = [2.0])
+#>   Hit(damage = 2.0, parts = [2.0, 1.0]) Hit(damage = 2.0, parts = [2.0])
+#>   ! ReadOnly at `k.parts.append(5.0)`
+const R := sqrt(4.0)
+
+struct Hit:
+	var damage: float = R
+	var parts: Array[float] = [R]
+
+const H := Hit()
+static var shared := R * 2
+var own := R + 1
+
+@reflect func f() -> void:
+	print(own, " ", shared, " ", scaled())
+	print(Hit(), " ", H)
+	var h := Hit()
+	h.parts.append(1.0)
+	print(h, " ", Hit())
+	var k := H
+	k.parts.append(5.0)
+
+func scaled(x: float = R) -> float:
+	return x * 10
+
+
+#> 3.6.3.2 3.1.1.2a 3.1.1.3a: it is converted to the type that is written
+#> call f()
+#>   3.0 Some(Some(3.0)) [3.0, 1.0] 3 Ok(3.0) n3
+#>   true true true
+enum Mode { A = 1, B = 3 }
+
+const I := int(sqrt(9.0))
+const F: float = I
+const DEEP: float?? = I
+const XS: Array[float] = [I, 1]
+const V: Variant = I
+const GOOD: Result[float, String] = Ok(I)
+const TEXT := "n" + str(I)
+const NAME: StringName = TEXT
+const KIND := Mode(I)
+
+@reflect func f() -> void:
+	print(F, " ", DEEP, " ", XS, " ", V, " ", GOOD, " ", TEXT)
+	print(KIND == Mode.B, " ", NAME == &"n3", " ", V is int)
+
+
+#> 3.6.3.1 4.4.4.2c: a packed array out of one is a copy
+#> call f()
+#>   ["a", "b"] ["a", "b", "c"]
+#>   [2.0, 1.0] [2.0]
+const WORDS := "a,b".split(",")
+const PARTS := PackedFloat32Array([sqrt(4.0), 1.0])
+
+@reflect func f() -> void:
+	var words := WORDS
+	words.append("c")
+	print(WORDS, " ", words)
+	var parts := PARTS
+	parts.resize(1)
+	print(PARTS, " ", parts)
+
+
+#> 3.6.3.1 4.4.4.2c: so it is out of a plain dictionary, whichever method gives it
+#> call by_values()
+#>   { "a": [1] }
+#> call by_duplicate()
+#>   { "a": [1] }
+#> call by_merged()
+#>   { "a": [1] }
+const TABLE: Dictionary = {"a": PackedInt32Array([1])}
+
+func add(v: Variant) -> void:
+	if v is PackedInt32Array: v.append(9)
+
+@reflect func by_values() -> void:
+	add(TABLE.values()[0])
+	print(TABLE)
+
+@reflect func by_duplicate() -> void:
+	add(TABLE.duplicate()["a"])
+	print(TABLE)
+
+@reflect func by_merged() -> void:
+	add(TABLE.merged({"b": 2})["a"])
+	print(TABLE)
+
+
+#> 4.4.4.2c 4.1.3.1a: a write into a packed array that a constant has is an error, also through a variable
+#> call in_array()
+#>   ! ReadOnly at `rows[0]`
+#> call in_field()
+#>   ! ReadOnly at `hits[0]`
+#> call in_table()
+#>   ! ReadOnly at `table["a"]`
+struct Hit:
+	var parts: PackedInt32Array
+
+const ROWS := [PackedInt32Array([1])]
+const HITS := [Hit(parts = PackedInt32Array([1]))]
+const TABLE := {"a": PackedInt32Array([1])}
+
+@reflect func in_array() -> void:
+	var rows := ROWS
+	rows[0][0] = 5
+	print("lost")
+
+@reflect func in_field() -> void:
+	var hits := HITS
+	hits[0].parts[0] = 5
+	print("lost")
+
+@reflect func in_table() -> void:
+	var table := TABLE
+	table["a"][0] = 5
+	print("lost")
+
+
+#> 4.4.4.2c 6.3.2.1g: the items of a constant array that a call by name hands over are copies
+#> needs Godot
+#> call f()
+#>   [[1]]
+const GIVEN: Array = [PackedInt32Array([1])]
+
+@reflect func add(p: PackedInt32Array) -> void:
+	p.append(9)
+
+@reflect func f() -> void:
+	callv("add", GIVEN)
+	print(GIVEN)
+
+
+#> 3.6.3.1 4.1.1.1d 3.8.1d: it can be the key of a table and of a pattern, and be the same as another key
+#> call f()
+#>   two Some("two") true 2
+#>   two
+#>   { 2.0: 2 }
+const R := sqrt(4.0)
+const NAMES := {R: "two", 3.0: "three"}
+const SAME := {R: 1, 2.0: 2}
+
+@reflect func f() -> void:
+	print(NAMES[2.0], " ", NAMES.get(R), " ", R in NAMES, " ", len(NAMES))
+	match NAMES:
+		{R: var name, ..}: print(name)
+	print(SAME)
+
+
+#> 3.6.3.2: a constant that others share is worked out once
+# Written out in full, A40 would have 2^40 roots and N40 2^40 arrays.
+#> call f()
+#>   2199023255552.0
+#>   2 true [2.0]
+const A0 := sqrt(4.0)
+const A1 := A0 + A0
+const A2 := A1 + A1
+const A3 := A2 + A2
+const A4 := A3 + A3
+const A5 := A4 + A4
+const A6 := A5 + A5
+const A7 := A6 + A6
+const A8 := A7 + A7
+const A9 := A8 + A8
+const A10 := A9 + A9
+const A11 := A10 + A10
+const A12 := A11 + A11
+const A13 := A12 + A12
+const A14 := A13 + A13
+const A15 := A14 + A14
+const A16 := A15 + A15
+const A17 := A16 + A16
+const A18 := A17 + A17
+const A19 := A18 + A18
+const A20 := A19 + A19
+const A21 := A20 + A20
+const A22 := A21 + A21
+const A23 := A22 + A22
+const A24 := A23 + A23
+const A25 := A24 + A24
+const A26 := A25 + A25
+const A27 := A26 + A26
+const A28 := A27 + A27
+const A29 := A28 + A28
+const A30 := A29 + A29
+const A31 := A30 + A30
+const A32 := A31 + A31
+const A33 := A32 + A32
+const A34 := A33 + A33
+const A35 := A34 + A34
+const A36 := A35 + A35
+const A37 := A36 + A36
+const A38 := A37 + A37
+const A39 := A38 + A38
+const A40 := A39 + A39
+const N0: Array = [sqrt(4.0)]
+const N1: Array = [N0, N0]
+const N2: Array = [N1, N1]
+const N3: Array = [N2, N2]
+const N4: Array = [N3, N3]
+const N5: Array = [N4, N4]
+const N6: Array = [N5, N5]
+const N7: Array = [N6, N6]
+const N8: Array = [N7, N7]
+const N9: Array = [N8, N8]
+const N10: Array = [N9, N9]
+const N11: Array = [N10, N10]
+const N12: Array = [N11, N11]
+const N13: Array = [N12, N12]
+const N14: Array = [N13, N13]
+const N15: Array = [N14, N14]
+const N16: Array = [N15, N15]
+const N17: Array = [N16, N16]
+const N18: Array = [N17, N17]
+const N19: Array = [N18, N18]
+const N20: Array = [N19, N19]
+const N21: Array = [N20, N20]
+const N22: Array = [N21, N21]
+const N23: Array = [N22, N22]
+const N24: Array = [N23, N23]
+const N25: Array = [N24, N24]
+const N26: Array = [N25, N25]
+const N27: Array = [N26, N26]
+const N28: Array = [N27, N27]
+const N29: Array = [N28, N28]
+const N30: Array = [N29, N29]
+const N31: Array = [N30, N30]
+const N32: Array = [N31, N31]
+const N33: Array = [N32, N32]
+const N34: Array = [N33, N33]
+const N35: Array = [N34, N34]
+const N36: Array = [N35, N35]
+const N37: Array = [N36, N36]
+const N38: Array = [N37, N37]
+const N39: Array = [N38, N38]
+const N40: Array = [N39, N39]
+
+@reflect func f() -> void:
+	print(A40)
+	print(len(N40), " ", is_same(N40[0], N40[1]), " ", N0)
+
+
+#> 3.6.3.2: a constant beyond 65,536 items has them all when it is loaded, also in others and in a function
+#> call f()
+#>   131072 f
+#>   131073 2 7
+#>   262144
+#>   ! ReadOnly at `many.append(1)`
+const S4 := "0123456789abcdef"
+const S5 := S4 + S4
+const S6 := S5 + S5
+const S7 := S6 + S6
+const S8 := S7 + S7
+const S9 := S8 + S8
+const S10 := S9 + S9
+const S11 := S10 + S10
+const S12 := S11 + S11
+const S13 := S12 + S12
+const S14 := S13 + S13
+const S15 := S14 + S14
+const S16 := S15 + S15
+const S17 := S16 + S16
+const MANY := range(2, 131074) + [7]
+
+@reflect func f() -> void:
+	print(len(S17), " ", S17[131071])
+	print(len(MANY), " ", MANY[0], " ", MANY[131072])
+	const LONGER := S17 + S17
+	print(len(LONGER))
+	var many := MANY
+	many.append(1)
+
+
+#> 3.6.3.2 4.4.3.3: a hash is worked out by the process that compares it
+#> call f()
+#>   true
+const ONE: Array[int] = [1]
+const H := ONE.hash()
+
+@reflect func f() -> void:
+	print(H == ONE.hash())
+
+
+#> 4.4.4.2c: `callv` gives functions of the script copies of what a constant holds
+#> call f()
+#>   [1, 9]
+#>   [1, 9]
+#>   [1, 9]
+#>   [[1]] [[1]]
+const PLAIN: Array = [PackedInt32Array([1])]
+const TYPED: Array[PackedInt32Array] = [PackedInt32Array([1])]
+
+func one(p: PackedInt32Array) -> void:
+	p.append(9)
+	print(p)
+
+func many(...ps: Array[PackedInt32Array]) -> void:
+	for p in ps:
+		p.append(9)
+		print(p)
+
+@reflect func f() -> void:
+	many.callv(PLAIN)
+	many.callv(TYPED)
+	var g := one
+	g.callv(PLAIN)
+	print(PLAIN, " ", TYPED)
+
+
+#> 3.6.3.2 4.1.3.1b: each reader of a constant that has failed gets the error, before what it holds goes
+#> call f()
+#>   ! IndexOutOfRange at `[1, 2, 3][int(sqrt(9.0))]`
+#>   drop a
+#> call f()
+#>   ! IndexOutOfRange at `[1, 2, 3][int(sqrt(9.0))]`
+#>   drop a
+const BAD := [1, 2, 3][int(sqrt(9.0))]
+const WORSE := BAD + 1
+
+@reflect func f() -> void:
+	var held := Item.new("a")
+	print(WORSE, held)

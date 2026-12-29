@@ -23,22 +23,6 @@ structure BodyResult extends Body where
   /-- The warnings and hints of its check. -/
   said : List Out.Diag := []
 
-/-- A container constant must have a representation for every element,
-including the element type of an empty literal. Packed arrays cannot use
-the read-only storage of an Array (§4.4.4 point 2). -/
-def constantData (H : Hier) : Ty → Bool
-  | .variant | .builtin .bareArray | .builtin .bareDict => true
-  | .array t => constantData H t
-  | .dict k v => scalar k && constantData H v
-  | .cls .. | .packedScene _ => true
-  | t => scalar t
-where
-  scalar : Ty → Bool
-    | .builtin b => !(storedMembers b).isEmpty ||
-        [Types.Builtin.int, .bool, .float, .string, .stringName, .nodePath].contains b
-    | .enum_ e [] => H.isPlainEnum e
-    | _ => false
-
 mutual
 
 /-- A wrapper or a conversion to Variant can hide the container from the
@@ -56,40 +40,31 @@ def fieldsHoldContainer : List ConstVal → Bool
 
 end
 
-mutual
+def freeze (at_ : Out.Place) (e : Exp) : Exp :=
+  .op at_ { wants := [e.type], form := Check.Builtin.of1 (Check.Library.value_constant e.type) (.arg 0) } [e]
 
-/-- A packed array nested inside a container has no independent
-copy on every path out of that container yet (§4.4.4). -/
-private def canFreeze (H : Hier) : ConstVal → Bool
-  | .parts b _ => b.elem?.isNone
-  | .array tag xs => tag.all (fun t => constantData H t.ty) && canFreezeAll H xs
-  | .dict tag xs => tag.all (fun (k, v) => constantData H (.dict k.ty v.ty)) && canFreezePairs H xs
-  | .some x | .ok x | .err x => canFreeze H x
-  | _ => true
+def inlineConstant? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
+  match t, v with
+  | .builtin .int, .int _ | .builtin .float, .float _ | .builtin .bool, .bool _ | .builtin .string, .string _
+  | .builtin .stringName, .stringName _ | .builtin .nodePath, .nodePath _ => return .const t v
+  | _, _ =>
+    guard (!holdsContainer v)
+    let ready ← (← Check.Builtin.Host.make (Γ := []) t v).as t
+    return .op at_ { form := ready } []
 
-private def canFreezeAll (H : Hier) : List ConstVal → Bool
-  | [] => true
-  | x :: xs => canFreeze H x && canFreezeAll H xs
+/-- Fold the items of a literal without expanding a reference to another
+container, which has its own identity. -/
+def constantInit (at_ : Out.Place) (v : ConstVal) (init : Exp) : Exp :=
+  let folded := match v, init with
+    | .array _ xs, .filled p (part := [t]) f es =>
+      let values := (xs.zip es).map fun (x, e) => (inlineConstant? p t x).getD e
+      .filled p f values
+    | _, _ => init
+  freeze at_ folded
 
-private def canFreezePairs (H : Hier) : List (ConstVal × ConstVal) → Bool
-  | [] => true
-  | (x, y) :: xs => canFreeze H x && canFreeze H y && canFreezePairs H xs
-
-end
-
-/-- Build from the folded value. Evaluating the initializer again could
-start another class at a constant reference (§3.6.3). A packed constant
-has its own storage from which each read makes a copy (§4.4.4). -/
-def frozenContainer? (H : Hier) (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
-  if let .parts b vs := v then
-    let e ← b.elem?
-    let xs ← Check.Builtin.Host.makeAll (Γ := [.builtin b]) (.builtin e) vs
-    let ready : Check.Builtin.Host.Made [] := ⟨_, Check.Builtin.newPacked b e (← xs.mapM (·.as (.builtin e)))⟩
-    return .op at_ { form := ← ready.as t } []
-  guard (holdsContainer v && canFreeze H v && constantData H t.peel.2)
+def frozenContainer? (at_ : Out.Place) (t : Ty) (v : ConstVal) : Option Exp := do
   let item ← (← Check.Builtin.Host.make (Γ := []) t v).as t
-  let ready := Check.Builtin.of1 (Check.Library.value_freeze t) item
-  return .op at_ { form := ready } []
+  return freeze at_ (.op at_ { form := item } [])
 
 /-- The class or interface that a declaration stands in. -/
 def homeOf (v : DeclView) (d : DeclId) : Option DeclId :=

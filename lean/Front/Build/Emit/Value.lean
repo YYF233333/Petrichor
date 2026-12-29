@@ -363,7 +363,11 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Array Val → M Val
       let some f := (← read).checked.classes.at_? d args
         | lacking d args "a struct with these type arguments is not supported yet"
       pure f
-    return { code := .op (← called (.init field)) [.atom (.var ctx)] (← here) }
+    let flag := (← read).inConst.getD (.lit (.bool false))
+    let extra := if (← itemFor field) matches .part _ then
+        [CoreE.Expr.atom flag]
+      else []
+    return { code := .op (← called (.init field)) (.atom (.var ctx) :: extra) (← here) }
   | .closedEnum _ n, _ => do
     let ty ← coreType t
     let p := (← get).sigma
@@ -406,7 +410,24 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Array Val → M Val
     if r.name == `func.call_items then
       let f :: rest := ps | stop "a call has no function"
       return ← callValueItems ctx f rest t vs
-    perform ctx (← operation r.name ps t) ps t vs
+    let indexed := r.name == `array.at || r.name == `dict.value
+    let protect ← if indexed || r.name == `value.hand_out then do
+        let u ← coreType t
+        pure (mayPack (← get).sigma u)
+      else pure false
+    if r.name == `value.hand_out && !protect then
+      let [item, _] := vs | stop "a constant read has no item"
+      return item
+    let op ← operation r.name ps t
+    if indexed && protect then
+      let (box :: _, v :: rest) := (ps, vs) | stop "an item has no container"
+      let (a, steps) ← v.name
+      let writable := if r.name == `array.at then `array.writable else `dict.writable
+      let flag ← perform ctx (← operation writable [box] (.builtin .bool)) [box] (.builtin .bool) [.named a]
+      let item ← perform ctx op ps t (.named a :: rest)
+      let ts := [t, TyN.builtin .bool]
+      return (← perform ctx (← operation `value.hand_out ts t) ts t [item, flag]).behind steps
+    perform ctx op ps t vs
   | .call (ps := ps) f es, env => do
     let tfn := Ty.mkFunc false ps [] none t
     let fn ← form f env

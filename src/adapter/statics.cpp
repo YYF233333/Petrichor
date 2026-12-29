@@ -22,7 +22,8 @@ namespace {
 using exec::Slot;
 using exec::TypeRecord;
 
-const std::string STATIC = "static.script.";
+const std::string STATIC_PREFIX = "static.";
+const std::string STATIC = STATIC_PREFIX + "script.";
 const std::string KNOWN = "constant.known.";
 const std::string PUBLISH = "constant.publish.";
 
@@ -33,6 +34,8 @@ bool starts_with(const std::string &p_text, const std::string &p_prefix) {
 struct Cell {
 	exec::CellLayout layout;
 	std::vector<Slot> slots;
+	std::optional<Runtime::Failure> failure;
+	std::weak_ptr<const exec::Image> origin;
 	bool cleared = false; // By clear_statics: no reader makes the constant again.
 
 	explicit Cell(const TypeRecord *p_state) :
@@ -151,7 +154,7 @@ public:
 		made.cls = &p_class;
 		made.base = base;
 		made.entry = entry;
-		const std::string prefix = "static." + p_class.name + ".";
+		const std::string prefix = STATIC_PREFIX + p_class.name + ".";
 		for (auto &[variable, cell] : statics.cells) {
 			// Behind a further dot it is one of a class inside of this one.
 			if (starts_with(variable, prefix) && variable.find('.', prefix.size()) == std::string::npos) {
@@ -181,9 +184,15 @@ bool swap(exec::Thread &, void *p_cell, const Slot *, const Slot *p_new, Slot *r
 // the cell stays as it is from then on, so reading it needs no lock.
 std::mutex constant_mutex;
 
-uint32_t constant_known(exec::Thread &, void *p_cell, const Slot *, Slot *r_payload) {
+uint32_t constant_known(exec::Thread &p_thread, void *p_cell, const Slot *, Slot *r_payload) {
 	const Cell &cell = *static_cast<const Cell *>(p_cell);
 	std::lock_guard<std::mutex> lock(constant_mutex);
+	if (cell.failure) {
+		exec::Raised at = cell.failure->at;
+		at.image = cell.origin.lock();
+		r_payload[0] = p_thread.raise(cell.failure->fault, std::move(at));
+		return 1;
+	}
 	r_payload[0] = cell.cleared || cell.layout.present(cell.slots.data());
 	return 0;
 }
@@ -192,7 +201,7 @@ uint32_t constant_publish(exec::Thread &, void *p_cell, const Slot *p_args, Slot
 	Cell &cell = *static_cast<Cell *>(p_cell);
 	{
 		std::lock_guard<std::mutex> lock(constant_mutex);
-		if (!cell.layout.present(cell.slots.data())) {
+		if (!cell.failure && !cell.layout.present(cell.slots.data())) {
 			cell.layout.store(cell.slots.data(), p_args);
 			return 0;
 		}
@@ -324,12 +333,59 @@ bool bind_constant(const exec::Image &p_image, uint32_t p_request, exec::Request
 		return false;
 	}
 	const TypeRecord &type = cell->layout.content();
-	const std::string expected = "request " + name + (publishes ? "(" + type.text + ") take [0] { done() }" : "() { done(bool) }");
+	const std::string take = type.holds ? " take [0]" : "";
+	const std::string expected = "request " + name + (publishes ? "(" + type.text + ")" + take + " { done() }" : "() { done(bool) failed(Fault) fault }");
 	if (p_image.request_text(p_request) != expected || (publishes && &p_image.record(r.params[0]) != &type)) {
 		r_error = "the run time's line is " + expected;
 		return false;
 	}
 	r_fn = { publishes ? constant_publish : constant_known, cell };
+	return true;
+}
+
+// Each stored constant has a C.var.K entry. A dependency can already
+// have published its value. Keep a fault at its own site for every read.
+bool prepare_constants(const exec::Image &p_image, std::string &r_error) {
+	for (uint32_t i = 0; i < p_image.asks.size(); ++i) {
+		const auto &ask = p_image.asks[i];
+		if (ask.call != constant_publish) {
+			continue;
+		}
+		const std::string &name = p_image.str(p_image.program().requests[i].name);
+		std::string variable = name.substr(PUBLISH.size() + STATIC_PREFIX.size());
+		variable.insert(variable.rfind('.') + 1, "var.");
+		const auto entry = p_image.find(variable);
+		if (!entry) {
+			continue; // Preloaded resource containers are made at the use (§6.6.3).
+		}
+		auto &cell = *static_cast<Cell *>(ask.context);
+		const auto &info = entry.info();
+		if (info.params.size() != 1 || !info.params[0]->is_context() || info.outputs.size() != 1 ||
+				info.outputs[0] != &cell.layout.content() || entry.image != &p_image) {
+			r_error = "invalid constant initializer " + variable;
+			return false;
+		}
+		{
+			std::lock_guard<std::mutex> lock(constant_mutex);
+			if (cell.failure || cell.cleared || cell.layout.present(cell.slots.data())) {
+				continue;
+			}
+		}
+		auto out = Runtime::get().run_initializer(exec::this_thread(), entry, true);
+		if (out.status != exec::Outcome::DONE) {
+			r_error = "could not evaluate " + variable;
+			return false;
+		}
+		if (out.exit == k::ExitKind::FAULT) {
+			std::lock_guard<std::mutex> lock(constant_mutex);
+			if (!cell.failure && !cell.layout.present(cell.slots.data())) {
+				cell.origin = out.at.image;
+				out.at.image.reset();
+				out.at.order = 0;
+				cell.failure = Runtime::Failure{ out.values[0], std::move(out.at) };
+			}
+		}
+	}
 	return true;
 }
 

@@ -48,7 +48,10 @@ bool sets_class(const Object *p_object, const StringName &p_property) {
 	return false;
 }
 
-Array Handed::items() const {
+Array Handed::items(const Array &p_original) const {
+	if (kept.empty()) {
+		return p_original;
+	}
 	Array made;
 	for (const Variant *a : at) {
 		made.push_back(*a);
@@ -63,35 +66,60 @@ void Handed::add(const Variant &p_value) {
 }
 
 void Handed::add(const Array &p_items) {
+	const bool frozen = p_items.is_read_only();
 	for (int64_t i = 0; i < p_items.size(); i++) {
-		add(*static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&p_items, i)));
+		const auto &item = *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&p_items, i));
+		if (frozen && is_packed(type_of(item))) {
+			at.push_back(&kept.emplace_back(frozen_copy(item)));
+		} else {
+			add(item);
+		}
 	}
 }
 
-bool reaches_class(Object *p_object, const StringName &p_method, const Handed &p_args) {
-	const auto &args = p_args.at;
-	const bool nested = args.size() == 2 && type_of(*args[1]) == Variant::ARRAY && p_method == StringName("callv");
-	if (!p_object || (!p_args.gone && !nested)) {
-		return false;
+bool Handed::may_forward(size_t p_first) const {
+	return at.size() - p_first >= 2 && type_of(*at.back()) == Variant::ARRAY && is_name(*at[p_first]);
+}
+
+bool Handed::prepare(Object *p_object, const StringName &p_method, size_t p_first) {
+	const size_t count = at.size() - p_first;
+	const bool list = may_forward(p_first);
+	if (!p_object || (!gone && !list)) {
+		return true;
+	}
+	const bool nested = count == 2 && list && p_method == StringName("callv");
+	const bool calls = p_method == StringName("call") || p_method == StringName("call_deferred") ||
+			p_method == StringName("call_thread_safe") || p_method == StringName("call_deferred_thread_group");
+	if (!gone && !nested && !calls) {
+		return true;
 	}
 	if (const Ref<Script> script = p_object->get_script(); script.is_valid() && lists(script->get_script_method_list(), p_method)) {
-		return false;
+		return true;
 	}
-	if (!args.empty() && is_name(*args[0])) {
-		const String method = p_method;
-		const StringName member = *args[0];
+	if (count && is_name(*at[p_first])) {
+		const StringName member = *at[p_first];
 		if (nested) {
-			const Array items = *args[1];
-			return reaches_class(p_object, member, Handed(items));
+			const Array items = *at.back();
+			Handed inner(items);
+			if (!inner.prepare(p_object, member)) {
+				return false;
+			}
+			if (!inner.kept.empty()) {
+				at.back() = &kept.emplace_back(inner.items(items));
+			}
+			return true;
 		}
+		if (calls) {
+			return prepare(p_object, member, p_first + 1);
+		}
+		const String method = p_method;
 		if (method == "set" || method == "set_deferred" || method == "set_thread_safe" || method == "set_deferred_thread_group") {
-			return sets_class(p_object, member);
+			return !sets_class(p_object, member);
 		}
-		const bool calls = method == "call" || method == "call_deferred" || method == "call_thread_safe" || method == "call_deferred_thread_group";
-		if (calls || method == "emit_signal") {
+		if (method == "emit_signal") {
 			Handed rest;
-			std::for_each(args.begin() + 1, args.end(), [&](const Variant *a) { rest.add(*a); });
-			return calls ? reaches_class(p_object, member, rest) : reaches_class(Signal(p_object, member), rest);
+			std::for_each(at.begin() + p_first + 1, at.end(), [&](const Variant *a) { rest.add(*a); });
+			return !reaches_class(Signal(p_object, member), rest);
 		}
 	}
 	for (const Dictionary method : ClassDBSingleton::get_singleton()->class_get_method_list(p_object->get_class())) {
@@ -99,30 +127,58 @@ bool reaches_class(Object *p_object, const StringName &p_method, const Handed &p
 			continue;
 		}
 		const Array places = method["args"];
-		for (size_t i = 0; i < args.size() && int64_t(i) < places.size(); i++) {
-			if (is_gone(*args[i]) && has_class(places[int64_t(i)])) {
-				return true;
+		for (size_t i = 0; i < count && int64_t(i) < places.size(); i++) {
+			if (is_gone(*at[p_first + i]) && has_class(places[int64_t(i)])) {
+				return false;
 			}
 		}
-		return false;
+		break;
 	}
-	return false;
+	return true;
 }
 
-// `unbind` takes away the last arguments of the call, and what is bound comes after the rest.
-bool reaches_class(const Callable &p_callable, const Handed &p_args) {
-	const int64_t bound = p_callable.is_custom() ? p_callable.get_bound_arguments_count() : 0;
-	if (!p_args.gone && bound <= 0) {
-		return false;
+// The last argument to callv can be bound. Replace it only for this call
+// (6b1d992 core/variant/callable_bind.cpp:103-150,243-257).
+bool Handed::prepare(Callable &r_callable) {
+	const int64_t bound = r_callable.get_bound_arguments_count();
+	const int64_t taken = r_callable.get_unbound_arguments_count();
+	if (!bound && !taken) {
+		if (!gone && (r_callable.is_custom() || !may_forward())) {
+			return true;
+		}
+		return prepare(r_callable.get_object(), r_callable.get_method());
+	}
+	const int64_t count = int64_t(at.size()) - taken;
+	if (count < 0) {
+		return true; // The engine reports too few arguments.
 	}
 	Handed all;
-	const int64_t taken = p_callable.is_custom() ? p_callable.get_unbound_arguments_count() : 0;
-	for (int64_t i = 0; i < int64_t(p_args.at.size()) - taken; i++) {
-		all.add(*p_args.at[size_t(i)]);
+	for (int64_t i = 0; i < count; i++) {
+		all.add(*at[size_t(i)]);
 	}
-	const Array more = bound > 0 ? p_callable.get_bound_arguments() : Array();
+	Array more = r_callable.get_bound_arguments();
 	all.add(more);
-	return reaches_class(p_callable.get_object(), p_callable.get_method(), all);
+	if (!all.gone && !all.may_forward()) {
+		return true;
+	}
+	Object *object = r_callable.get_object();
+	const StringName method = r_callable.get_method();
+	const Variant *last = all.at.back();
+	if (!all.prepare(object, method)) {
+		return false;
+	}
+	if (last != all.at.back()) {
+		if (!bound) {
+			at[size_t(count - 1)] = &kept.emplace_back(*all.at.back());
+		} else {
+			more[bound - 1] = *all.at.back();
+			r_callable = Callable(object, method).bindv(more);
+			if (taken) {
+				r_callable = r_callable.unbind(taken);
+			}
+		}
+	}
+	return true;
 }
 
 bool reaches_class(const Signal &p_signal, const Handed &p_args) {
@@ -132,7 +188,7 @@ bool reaches_class(const Signal &p_signal, const Handed &p_args) {
 	}
 	const Variant sender = source;
 	for (const Dictionary connection : source->get_signal_connection_list(p_signal.get_name())) {
-		const Callable target = connection["callable"];
+		Callable target = connection["callable"];
 		Handed args;
 		const int64_t before = int64_t(p_args.at.size()) - (target.is_custom() ? target.get_unbound_arguments_count() : 0);
 		for (int64_t i = 0; i <= int64_t(p_args.at.size()); i++) {
@@ -143,7 +199,7 @@ bool reaches_class(const Signal &p_signal, const Handed &p_args) {
 				args.add(*p_args.at[size_t(i)]);
 			}
 		}
-		if (reaches_class(target, args)) {
+		if (!args.prepare(target)) {
 			return true;
 		}
 	}

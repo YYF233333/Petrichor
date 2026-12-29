@@ -26,6 +26,7 @@ inductive Holder where
   /-- An item of a container, which all have that share it. `read` takes the container and the key, and `write` the value
   too. -/
   | item (at_ : Out.Place) (box key : Exp) (read write : Op)
+  | packed (at_ : Out.Place) (saved : Exp) (type : Ty)
   /-- An item of a container that is only a copy of what `of` has, and goes back there with the new one. -/
   | copied (of : Holder) (at_ : Out.Place) (key : Exp) (read write : Op)
   /-- A part of the value in `of`. `read` takes that and the index, if there is one. `write` gives it with another part, which
@@ -58,6 +59,7 @@ def Holder.now : Holder → Exp
   | .var x t => .var x t
   | .cell at_ x t => .read at_ x t
   | .item at_ box key read _ => .op at_ read [box, key]
+  | .packed at_ saved t => .op at_ { wants := [.result t t], gives := t, form := packedValue (.arg 0) } [saved]
   | .copied of at_ key read _ => .op at_ read [of.now, key]
   | .part of at_ index read _ => .op at_ read (of.now :: index)
   | .inside of _ t => .shown t of.now
@@ -79,6 +81,9 @@ def Holder.kept : Holder → Making (List Stm × Holder)
     let (k, box) ← keep box
     let (l, key) ← keep key
     return (k ++ l, .item at_ box key read write)
+  | .packed at_ saved t => do
+    let (k, saved) ← keep saved
+    return (k, .packed at_ saved t)
   | .copied of at_ key read write => do
     let (k, of) ← of.kept
     let (l, key) ← keep key
@@ -116,6 +121,9 @@ def Holder.opened : Holder → Making (List Stm × Opened)
   | .var x t => return ([], { read := .var x t, write := .set x })
   | .cell at_ x t => return ([], { read := .read at_ x t, write := .store at_ x })
   | .item at_ box key read write => return ([], { read := .op at_ read [box, key], write := fun e => .run (.op at_ write [box, key, e]) })
+  | h@(.packed at_ saved t) => do
+    let check : Op := { wants := [.result t t], form := checkPackedWrite (t := t) (.arg 0) }
+    return ([], { read := h.now, write := fun _ => .run (.op at_ check [saved]) })
   | .copied of at_ key read write => do
     let (k, o) ← of.opened
     let (l, whole) ← keep o.read
@@ -248,6 +256,7 @@ def leftLinks (b : Before) (x : Left) : List Link → Judge St Holder
       let write : Op := { form := put }
       let item : Holder ← match provides whole, x with
         | .itself, _ => pure (.item at_ whole key read write)
+        | .item place saved, _ => pure (.copied (.packed place saved whole.type) at_ key read write)
         | .copy .., .holder h => pure (.copied h at_ key read write)
         | .copy .., _ => lost c l.id
         | .unknown what, _ => noCode what at_

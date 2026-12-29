@@ -305,9 +305,11 @@ def counted {r value : Ty} (size : {Γ : List Ty} → Form Γ r → Form Γ int)
   { key := int, value, read := item find, write := some (put (place (.arg 1) (size (.arg 0)))) }
 
 def arrayRead (t : Ty) : Row [.array t, int] t :=
-  if isPacked t then Library.packed_item t else Library.array_at t
+  match t with
+  | .variant => Library.array_variant
+  | t => if isPacked t then Library.packed_item t else Library.array_at t
 
-/-- `a[i]`. Of an array of packed arrays a request gives the item (methods.txt, 4.4.4). -/
+/-- `a[i]`. A request gives a packed array or Variant its own copy when frozen (§4.4.4). -/
 def indexArray (t : Ty) : Index (.array t) :=
   counted (of1 (Library.array_size t))
     (of2 (arrayRead t) (.arg 0) ·)
@@ -319,7 +321,7 @@ def indexPacked (b e : Builtin) : Index (.builtin b) :=
 
 /-- That of a bare `Array`. The label that the engine's array may have decides what the value is stored as. -/
 def indexBare : Index (.builtin .bareArray) :=
-  counted (fun x => of1 (Library.array_size .variant) (of1 asArray x)) (of2 (Library.array_at .variant) (of1 asArray (.arg 0)) ·)
+  counted (fun x => of1 (Library.array_size .variant) (of1 asArray x)) (of2 (arrayRead .variant) (of1 asArray (.arg 0)) ·)
     (of3 (Library.array_at_write .variant) (of1 asArray (.arg 0)) ·
       (of2 (Library.array_admit .variant) (of1 asArray (.arg 0)) (.arg 2)))
 
@@ -417,7 +419,7 @@ def merged : Entry where
     | _, _ => none
 
 def copyBare {Γ : List Ty} (d : Form Γ (.builtin .bareDict)) : Form Γ (.builtin .bareDict) :=
-  of2 (⟨`Dictionary.duplicate⟩ : Row [.builtin .bareDict, bool] (.builtin .bareDict)) d (.bool false)
+  of1 Library.dict_raw_duplicate d
 
 /-- The same on a bare dictionary. -/
 def bareMerged : Entry where
@@ -445,7 +447,7 @@ def rawKeys : Form [.builtin .bareDict] (.array .variant) :=
 if the original table carries engine tags. -/
 def listed (keys : Bool) : Form [.builtin .bareDict] (.array .variant) :=
   let values : Form [.builtin .bareDict] (.array .variant) :=
-    of1 asArray (of1 (⟨`Dictionary.values⟩ : Row [.builtin .bareDict] (.builtin .bareArray)) (.arg 0))
+    of1 asArray (of1 Library.dict_raw_values (.arg 0))
   of2 (Library.array_concat .variant) (newArray .variant []) (if keys then rawKeys else values)
 
 /-- Methods of a bare dictionary that find a key. The engine finds it in its own way there, so

@@ -34,6 +34,11 @@ def constant (p : Out.Piece) (n : UInt32) : Out.Judge St ConstVal := do
   | .is v => return v
   | .not m => .refuse .notConst ⟨p, .node m⟩
   | .fails s _ => .refuse .constFails ⟨p, .node (match s with | .node m | .name m | .operator m _ => m)⟩
-  | .uncomputed .. => return .later
+  | .uncomputed .. => Check.unwritten "constants" ⟨p, .node n⟩
+
+def knownConstant (p : Out.Piece) (n : UInt32) : Out.Judge St ConstVal := do
+  let v ← constant p n
+  if v matches .later | .preload .. | .script _ then .refuse .notConst ⟨p, .node n⟩
+  return v
 
 end Check

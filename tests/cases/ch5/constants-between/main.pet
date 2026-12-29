@@ -1,0 +1,23 @@
+# §3.6.3 point 3 between two files: Numbers says when it is set up.
+
+const NEXT := Numbers.ROOT + 1
+const COUNT := Numbers.COUNT * 2
+
+enum E { A = Numbers.COUNT }
+
+
+#> 3.6.3.2 3.6.3.3: a constant of another file is known, or is there, before its class is set up
+#> call f()
+#>   3 3 6 3.0
+#>   before
+#>   Numbers
+#>   2.0
+#>   [[2.0]]
+#>   ! ReadOnly at `rows[0].append(1.0)`
+@reflect func f() -> void:
+	print(E.A, " ", Numbers.COUNT, " ", COUNT, " ", NEXT)
+	print("before")
+	print(Numbers.ROOT)
+	var rows := Numbers.ROWS
+	print(rows)
+	rows[0].append(1.0)

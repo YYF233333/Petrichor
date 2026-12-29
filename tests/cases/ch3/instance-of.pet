@@ -1,0 +1,269 @@
+#> each case is a program
+# §3.1.3: `is_instance_of` as `is` with a type, and with a number or a script as a look at the value.
+
+
+#> 3.1.3.3c 3.1.3.3e 3.1.3.3f: containers with items, that fit and that do not
+#> call f()
+#>   true false false false true true
+#>   false true
+@reflect func f() -> void:
+	var a: Array[int] = [1, 2]
+	var b: Array[String] = ["a"]
+	var c: Array = [1, "a"]
+	var d: Array = [1, 2]
+	var va: Variant = a
+	var vb: Variant = b
+	var vc: Variant = c
+	var vd: Variant = d
+	print(is_instance_of(va, Array[int]), " ", is_instance_of(vb, Array[int]), " ", is_instance_of(vc, Array[int]), " ", is_instance_of(vd, Array[int]), " ", is_instance_of(vc, Array), " ", is_instance_of(vc, Array[Variant]))
+	var ns: Array[Node?] = [None]
+	var vn: Variant = ns
+	print(is_instance_of(vn, Array[Node]), " ", is_instance_of(vn, Array[Node?]))
+
+
+#> 3.1.3 3.1.3c: a type parameter, an interface, and an object that is gone
+#> call f()
+#>   true false
+#>   true false
+#>   true false
+interface Named:
+	func title() -> String
+
+class A extends Node implements Named:
+	pub func title() -> String:
+		return "a"
+
+func fits[X: Node](n: Node) -> bool:
+	return is_instance_of(n, X)
+
+@reflect func f() -> void:
+	var a := A.new()
+	print(fits[A](a), " ", fits[Control](a))
+	var o: Object = a
+	var p: Object = Account.new()
+	print(is_instance_of(o, Named), " ", is_instance_of(p, Named))
+	var v: Variant = a
+	var before := is_instance_of(v, Node)
+	a.free()
+	print(before, " ", is_instance_of(v, Node))
+
+
+#> 3.1.3 4.1.1.1: a number that a variable has, one that no kind has, and each argument once in its order
+#> call f(2, 5)
+#>   true false false
+#>   value
+#>   kind
+#>   true
+func value() -> Variant:
+	print("value")
+	return 1
+
+func kind() -> int:
+	print("kind")
+	return TYPE_INT
+
+@reflect func f(k: int, v: Variant) -> void:
+	print(is_instance_of(v, k), " ", is_instance_of("a", k), " ", is_instance_of(v, 99))
+	print(is_instance_of(value(), kind()))
+
+
+#> 3.1.3: a script takes in the classes below it, and shows nothing of what is no object or is gone
+#> call f()
+#>   true false false false
+#>   false
+class Base extends Node:
+	pass
+
+class Sub extends Base:
+	pass
+
+@reflect func f() -> void:
+	var base := Base.new()
+	var sub := Sub.new()
+	var s := (base.get_script() as Script).unwrap()
+	var t := (sub.get_script() as Script).unwrap()
+	print(is_instance_of(sub, s), " ", is_instance_of(base, t), " ", is_instance_of(5, s), " ", is_instance_of(null, s))
+	var v: Variant = sub
+	sub.free()
+	print(is_instance_of(v, s))
+	base.free()
+
+
+#> 3.1.3 3.7.1.2b: what it shows of a type holds behind it, as with `is`
+#> call f("abc")
+#>   3 true
+#>   3
+#> call f("a")
+#>   1 false
+#>   1
+#> call f(5)
+#>   -1 false
+#>   no text
+@reflect func f(v: Variant) -> void:
+	print(v.length() if is_instance_of(v, String) else -1, " ", is_instance_of(v, String) and v.length() > 2)
+	if not is_instance_of(v, String):
+		print("no text")
+		return
+	print(v.length())
+
+
+#> 3.1.3b 3.1.3.3c: it looks through `T?`, and what it finds is the value itself
+#> call f()
+#>   false true true
+#>   woof 4
+#>   Hit(n = 3) 3 true
+#>   [1, 3]
+class Animal:
+	var legs := 4
+
+class Dog extends Animal:
+	func bark() -> String:
+		return "woof"
+
+struct Hit:
+	var n: int
+
+enum Mode { A, B }
+
+@reflect func f() -> void:
+	var none: Animal? = None
+	var dog: Animal? = Dog.new()
+	var deep: Animal?? = dog
+	print(is_instance_of(none, Animal), " ", is_instance_of(dog, Dog), " ", is_instance_of(deep, Dog))
+	if is_instance_of(dog, Dog):
+		print(dog.bark(), " ", dog.legs)
+	var hit: Hit? = Some(Hit(n = 3))
+	var mode: Mode? = Some(Mode.B)
+	if is_instance_of(hit, Hit):
+		print(hit, " ", hit.n, " ", is_instance_of(mode, Mode))
+	var ints: Array[int] = [1]
+	var v: Variant = ints
+	if is_instance_of(v, Array[int]):
+		v.append(3)
+	print(ints)
+
+
+#> 3.1.3a: what is certain is worked out all the same, and does not look at the object
+#> call f()
+#>   value
+#>   true
+#>   true false
+#>   false true
+func value() -> int:
+	print("value")
+	return 1
+
+@reflect func f() -> void:
+	print(is_instance_of(value(), int))
+	var node := Node.new()
+	var v: Variant = node
+	node.free()
+	print(is_instance_of(node, Node), " ", is_instance_of(v, Node))
+	print(is_instance_of(node, Timer), " ", is_instance_of(node, TYPE_OBJECT))
+
+
+#> 3.1.3 3.1.1.2b 3.1.1.5: the number of a kind is compared with the kind that the engine has for the value
+#> call f()
+#>   true true true false
+#>   true true true false
+#>   true false true false
+#>   true false false false
+enum Mode { A, B }
+
+const KIND := TYPE_STRING
+
+@reflect func f() -> void:
+	var some: int? = Some(3)
+	var none: int? = None
+	print(is_instance_of(Mode.B, TYPE_INT), " ", is_instance_of(some, TYPE_INT), " ", is_instance_of(none, TYPE_NIL), " ", is_instance_of(none, TYPE_INT))
+	print(is_instance_of([1], TYPE_ARRAY), " ", is_instance_of({"a": 1}, TYPE_DICTIONARY), " ", is_instance_of(PackedInt32Array([1]), TYPE_PACKED_INT32_ARRAY), " ", is_instance_of(PackedInt32Array([1]), TYPE_ARRAY))
+	print(is_instance_of("a", KIND), " ", is_instance_of(&"a", KIND), " ", is_instance_of(null, TYPE_NIL), " ", is_instance_of(1, TYPE_FLOAT))
+	print(is_instance_of(1.0, TYPE_FLOAT), " ", is_instance_of(null, TYPE_MAX), " ", is_instance_of(1, -1), " ", is_instance_of(1, 4294967298))
+
+
+#> 3.1.3 3.1.3.2b: with a script it looks at the one that the object has now
+#> needs Godot
+#> call f()
+#>   false
+#>   true
+#>   false
+class Base extends Node:
+	pass
+
+@reflect func f() -> void:
+	var base := Base.new()
+	var s := (base.get_script() as Script).unwrap()
+	var node := Node.new()
+	print(is_instance_of(node, s))
+	node.set_script(s)
+	print(is_instance_of(node, s))
+	node.set_script(null)
+	print(is_instance_of(node, s))
+	node.free()
+	base.free()
+
+
+#> 3.1.3 2.7.3.3c: a class with type arguments is seen with these alone
+#> call f()
+#>   true false true
+class Box[T]:
+	var held: T? = None
+
+const Ints = Box[int]
+
+@reflect func f() -> void:
+	var o: Object = Box[int].new()
+	print(is_instance_of(o, Box[int]), " ", is_instance_of(o, Box[String]), " ", is_instance_of(o, Ints))
+
+
+#> 3.1.3 4.3.1.1: the value goes at the end of the statement, and that of a condition before what follows it
+#> call f()
+#>   true true
+#>   drop b
+#>   drop a
+#>   drop c
+#>   in
+#>   drop d
+#>   out
+func made(name: String) -> Variant:
+	return Item.new(name)
+
+@reflect func f() -> void:
+	print(is_instance_of(made("a"), Item), " ", is_instance_of(made("b"), TYPE_OBJECT))
+	if is_instance_of(made("c"), Item): print("in")
+	if not is_instance_of(made("d"), TYPE_INT): print("out")
+
+
+#> 3.1.3 3.1.3.1: what it refuses is what `is` refuses, and a script or a number shows no type
+class Animal:
+	var legs := 4
+
+func f(v: Variant, n: Node, xs: Array[Node2D], o: Object, s: Script) -> void:
+	print(is_instance_of(n, String))  #! not_testable at `String`
+	print(is_instance_of(xs, Array[Node]))  #! not_testable at `Array[Node]`
+	print(is_instance_of(v, Array[int?]))  #! not_testable at `Array[int?]`
+	print(is_instance_of(v, int?))  #! bad_target at `int?`
+	if is_instance_of(o, Animal): print(o.legs)
+	if is_instance_of(o, s): print(o.legs)  #! no_member at `legs`
+	if is_instance_of(o, TYPE_OBJECT): print(o.legs)  #! no_member at `legs`
+
+func open[X](v: Variant) -> bool:
+	return is_instance_of(v, X)  #! bad_target at `X`
+
+
+#> 3.1.3 3.3.1 3.5.3c: it takes two arguments, as `min` takes two or more
+func f(v: Variant) -> void:
+	print(is_instance_of(v))  #! arg_count at `is_instance_of(v)`
+	print(is_instance_of(v, int, 1))  #! arg_count at `is_instance_of(v, int, 1)`
+	print(min(1))  #! arg_count at `min(1)`
+
+
+#> 3.1.3 2.3.5: classes that a constant holds
+#> call f()
+#>   true false
+#>   drop a
+const KINDS: Array[Script] = [Item, Account]
+
+@reflect func f() -> void:
+	var o: Object = Item.new("a")
+	print(is_instance_of(o, KINDS[0]), " ", is_instance_of(o, KINDS[1]))

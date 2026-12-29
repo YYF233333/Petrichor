@@ -51,6 +51,7 @@ struct Ctx {
 	k::ExecCtx kind = k::ExecCtx::SYNC;
 	exec::Slot payload = 0;
 	uint64_t delivery_root = 0;
+	bool constant = false; // Each reader of the constant tells of its error, and not the script that loads it (§3.6.3).
 
 	static Ctx sync(exec::Slot p_serial) { return { k::ExecCtx::SYNC, p_serial }; }
 	static Ctx running(TaskRecord &p_task) { return { k::ExecCtx::RUN, exec::Slot(uintptr_t(&p_task)) }; }
@@ -216,6 +217,8 @@ public:
 	// that needs the class goes on with. `r_why` then says what error that was, for those
 	// that need the class later.
 	exec::Slot run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why);
+	// Runs that, or what a constant is with `p_constant`, in a scope of its own.
+	exec::Outcome run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, bool p_constant);
 	// The binding ends and its root(b) closes: the tasks it owns or runs a
 	// method of stop with OWNER_FREED (spec §5.3.3).
 	void close_root(uint64_t p_binding);

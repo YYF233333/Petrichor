@@ -33,3 +33,18 @@ extends RefCounted
 	const Box = preload("tool_box.pet")
 	var s: Script = preload("tool_box.pet")
 	print(s == Box)
+
+
+#> 6.6.3.2a 2.3.5: a class by a path that a constant has, also where it is written to
+#> call by_constant()
+#>   3
+#>   10
+#>   true
+const PATH := "tool_box.pet"
+
+@reflect func by_constant() -> void:
+	print(preload(PATH).SIZE)
+	preload(PATH).opened = 10
+	print(preload("tool_box.pet").opened)
+	var s: Script = preload(PATH)
+	print(s == preload("tool_box.pet"))

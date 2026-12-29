@@ -50,6 +50,16 @@ struct Key {
 	}
 };
 
+bool hand_out_values(Dictionary &r_copy) {
+	const Array keys = r_copy.keys();
+	for (int64_t i = 0; i < keys.size(); i++) {
+		if (!hand_out(at(r_copy, keys[i]))) {
+			return false;
+		}
+	}
+	return true;
+}
+
 } // namespace
 
 void swap_entry(Dictionary &r_table, const Variant &p_key, Variant &r_value) {
@@ -151,8 +161,32 @@ Or<Container> rows::dict_keys(const Type &, const Type &, Table a0) {
 	return Container(a0.shared().keys());
 }
 
+Or<Array> rows::dict_raw_values(const Dictionary &a0) {
+	Array values = a0.values();
+	if (a0.is_read_only()) {
+		for (int64_t i = 0; i < values.size(); i++) {
+			if (!hand_out(values[i])) {
+				return FaultKind::HoldRefused;
+			}
+		}
+	}
+	return values;
+}
+
 Or<Container> rows::dict_values(const Type &, const Type &, Table a0) {
-	return Container(a0.shared().values());
+	auto values = dict_raw_values(a0.shared());
+	if (values.fault) {
+		return Or<Container>::raised(values.fault);
+	}
+	return Container(std::move(values.value));
+}
+
+Or<Dictionary> rows::dict_raw_duplicate(const Dictionary &a0) {
+	Dictionary copy = a0.duplicate(false);
+	if (a0.is_read_only() && !hand_out_values(copy)) {
+		return FaultKind::HoldRefused;
+	}
+	return copy;
 }
 
 Container rows::dict_new(const Type &K, const Type &V) {
@@ -160,14 +194,17 @@ Container rows::dict_new(const Type &K, const Type &V) {
 }
 
 // With matching tags assign copies the map, keeping freed keys (6b1d992 core/variant/dictionary.cpp:441-454,648-651).
-Container rows::dict_duplicate(const Type &K, const Type &V, Table a0) {
+Or<Container> rows::dict_duplicate(const Type &K, const Type &V, Table a0) {
 	Dictionary copy = new_dictionary(K, V);
 	copy.assign(a0.shared());
-	return copy;
+	if (a0.shared().is_read_only() && !hand_out_values(copy)) {
+		return FaultKind::HoldRefused;
+	}
+	return Container(std::move(copy));
 }
 
 Container rows::dict_swap_all(const Type &K, const Type &V, Table a0, Owned a1) {
-	Container old = dict_duplicate(K, V, a0);
+	Container old = dict_duplicate(K, V, a0).value;
 	shared(a0).assign(lent<Dictionary>(a1.lend().at));
 	return old;
 }

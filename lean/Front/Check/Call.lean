@@ -167,9 +167,11 @@ def ofEntries (spot : CoreK.Spot) (es : List Builtin.Entry) (on : Option Ty) («
     return { target := target [e], types := ts, spot, least := e.least, result := (e.result ts).unnamed, waits
              params := if e.rest then ps.dropLast else ps, rest := if e.rest then ps.getLast? else none }
   | [], [e] => .refuse (.argCount e.least (if e.rest then none else some (many e)) given) (c.at_ n)
-  | [], _ :: _ =>
+  | [], e :: rest =>
     if all then return open_ es
-    .refuse (.argCount ((es.map (·.least)).foldl min given) none given) (c.at_ n)
+    let least := rest.foldl (fun n x => min n x.least) e.least
+    let most := if es.any (·.rest) then none else some (rest.foldl (fun n x => max n (many x)) (many e))
+    .refuse (.argCount least most given) (c.at_ n)
   | fits, _ =>
     -- What the arguments are for, as far as all agree.
     let wants := (fits.filter fun e => !e.exact).map fun e => Builtin.spread e.rest (e.params (known e)) given

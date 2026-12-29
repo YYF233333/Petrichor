@@ -176,18 +176,18 @@ def hostedSignal (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Re
 def storedTable? (v : DeclView) (e : Numbered) : Option Member := do
   let name := v.text (← (← v.decl? e.decl).name)
   let type : Ty := .dict (.builtin .string) (.enum_ (.script e.decl) [])
-  let init ← frozenContainer? v.hier (declPlace v e.decl) type (Check.Read.enumTable e.decl e.cases)
+  let init ← frozenContainer? (declPlace v e.decl) type (Check.Read.enumTable e.decl e.cases)
   return { decl := e.decl, name, type, first := .constant init, required := false, reflect := false }
 
-/-- An unsupported constant may still fold into a scalar. Its runtime read,
-if any, reports the missing representation at the use. A container of
-resources waits for its first reader (`Exp.shared`). -/
+/-- Resource containers keep their paths at the value use (§6.6.3). -/
 def storedConstant? (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Option Member := do
   guard (e.kind == .const)
   let some t := v.item (.type d .value) | none
   let .value value := v.item (.const d) | none
-  let init ← frozenContainer? v.hier (declPlace v d) t.ty value
-  let first : Initial := if Check.Folding.ready value then .constant init else .empty
+  let at_ := declPlace v d
+  guard (inlineConstant? at_ t.ty value).isNone
+  let first : Initial := if !Check.Folding.ready value && holdsContainer value &&
+      (frozenContainer? at_ t.ty value).isSome then .empty else .loaded
   return { decl := d, name := v.text n, type := t.ty, first, required := false, reflect := false }
 
 def hostPublisher (v : DeclView) (c : DeclId) (isIface : Bool) (d : DeclId) (e : Decl) (f : Func) :

@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Cx
+public import Front.Check.Const
 public import Front.Check.NodeClass
 public import Front.Check.Decl.Arguments
 public import Front.Check.Scenes
@@ -226,10 +227,14 @@ def Arg.text (a : Arg) : Option String :=
   | some (.string s) | some (.stringName s) | some (.nodePath s) => some s
   | _ => none
 
-/-- `preload("path")`. Its value is there before the code runs, so the operand is not looked at. -/
+/-- A preload is resolved relative to the file of the call, even when another script supplied the path. -/
 def preload (c : Cx) (args : List Arg) : Judge St (Option Builtin.Entry) := do
   let [a] := args | return some (.plain [Builtin.string] resourceTy (Builtin.preloaded _ ""))
-  let some path := a.text | Check.unwritten "constants" (c.at_ a.node)
+  let path ← match a.text with
+    | some path => pure path
+    | none => do
+      let .string path ← knownConstant c.site.piece a.node | .refuse .notConst (c.at_ a.node)
+      pure path
   let file := c.site.decl.file
   let some t := held (← fileAt (c.at_ a.node) (some file) path) | .refuse (.noFile path) (c.at_ a.node)
   return some (.plain [Builtin.string] t (Builtin.preloaded t (absolute (← .fact (.path file)) path)))

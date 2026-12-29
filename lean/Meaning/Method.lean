@@ -392,14 +392,16 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
       keep (.bool true)
     | none => keep (.bool false)
   | "keys", [] => keep (← fromWorld (·.newBox (.array (es.map (·.1))) (.array key)))
-  | "values", [] => keep (← fromWorld (·.newBox (.array (es.map (·.2))) (.array c.item)))
+  | "values", [] =>
+    let es ← fromWorld (·.handOutEntries es)
+    keep (← fromWorld (·.newBox (.array (es.map (·.2))) (.array c.item)))
   | "merge", src :: over =>
     c.writable
     c.merge (← c.givenEntries src key c.item convert) (over == [Value.bool true])
     unit
   | "merged", src :: over =>
     let more ← c.givenEntries src key c.item convert
-    let new ← c.fresh (.dict es)
+    let new ← c.fresh (.dict (← fromWorld (·.handOutEntries es)))
     { c with box := new }.merge more (over == [Value.bool true])
     return new
   | "assign", [src] =>
@@ -412,7 +414,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
     c.becomeDict ds (Items.dict ds).values es
     unit
   | "duplicate", deep =>
-    if deep == [Value.bool true] then keep (← fromWorld (·.deepCopy c.box)) else c.fresh (.dict es)
+    if deep == [Value.bool true] then keep (← fromWorld (·.deepCopy c.box)) else c.fresh (.dict (← fromWorld (·.handOutEntries es)))
   | "find_key", [x] =>
     let w ← world
     match es.find? fun (_, y) => w.isItem false (types.headD .variant) c.item x (seenAs c.item y) with

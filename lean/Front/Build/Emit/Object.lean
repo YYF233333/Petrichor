@@ -153,12 +153,12 @@ def fetchStatic (at_ : Scope) (f : ScriptField) (t : Ty) : M Val := do
   return { code := .seq (← ready at_ f.owner) value }
 
 /-- Reads a constant that its first reader makes. Another thread can publish it meanwhile, so all of them read the storage. -/
-def fetchShared (at_ : Scope) (f : ScriptField) (t : Ty) (make : CoreE.Expr) : M Val := do
+def fetchShared (f : ScriptField) (t : Ty) (make : CoreE.Expr) : M Val := do
   let loc ← here
   let known := CoreE.Expr.op (.ask (← constantRequest "known" f.decl)) [] loc
   let publish := CoreE.Expr.op (.ask (← constantRequest "publish" f.decl)) [make] loc
   let value ← owned t { code := .op (.load (← storageOf f.decl)) [] loc, lent := true }
-  return { code := .seq (← ready at_ f.owner) (.seq (branch known (.values []) publish) value) }
+  return { code := .seq (branch known (.values []) publish) value }
 
 /-- The storage of the static variable `d` gets the value of `code`, which is its own. The old one goes then. -/
 def fillStatic (d : DeclId) (code : CoreE.Expr) : M CoreE.Expr :=

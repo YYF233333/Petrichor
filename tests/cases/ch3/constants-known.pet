@@ -1,0 +1,465 @@
+#> each case is a program
+# §3.6.3 point 2: the constants that are known when the project is checked. The number of an enum's
+# case shows it, as it can be no other.
+
+
+#> 3.6.3.2 2.1.4.1a: what the language works out itself is known when the project is checked
+#> call f()
+#>   [3, 2, 3, 8, 8, 2, 2]
+#>   [3, 12, 1, 5, 4, -1, 8, 3]
+#>   [2, 1, 3, 2]
+const T := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)), Vector3(2, 0, 0))
+
+enum A { A0 = abs(-3), A1 = int(floor(2.5)), A2 = roundi(2.5), A3 = int(2.0 ** 3), A4 = snapped(7, 2), A5 = wrap(5, 0, 3), A6 = int(lerp(0.0, 4.0, 0.5)) }
+enum B { B0 = len(str(1.5)), B1 = int("12"), B2 = int(float("1.5")), B3 = len("%.3f" % 0.5), B4 = abs(Vector2i(-4, 2)).x, B5 = sign(-2), B6 = snappedi(7.3, 2), B7 = ceili(2.5) }
+enum C { C0 = int(T.origin.x), C1 = int(T.basis.x.x), C2 = int((T * Vector3(1, 2, 3)).x), C3 = int(Plane(Vector3(0, 1, 0), 2.0).d) }
+
+@reflect func f() -> void:
+	print([A.A0, A.A1, A.A2, A.A3, A.A4, A.A5, A.A6])
+	print([B.B0, B.B1, B.B2, B.B3, B.B4, B.B5, B.B6, B.B7])
+	print([C.C0, C.C1, C.C2, C.C3])
+
+
+#> 3.6.3.2: a math value that is put together from its parts is known, with its parts by name and by number
+#> call f()
+#>   [6, 6, 7, 12, 2, 4, 4, 9, 13]
+#>   [6, 6, 3, 4, 13, 10]
+const B := Basis(Vector3(1, 2, 3), Vector3(4, 5, 6), Vector3(7, 8, 9))
+const F := Transform2D(Vector2(1, 2), Vector2(3, 4), Vector2(5, 6))
+const T := Transform3D(Vector3(1, 2, 3), Vector3(4, 5, 6), Vector3(7, 8, 9), Vector3(10, 11, 12))
+const P := Plane(1, 2, 3, 4)
+const Q := Quaternion(1, 2, 3, 4)
+const X := AABB(Vector3(1, 2, 3), Vector3(4, 5, 6))
+const W := Projection(Vector4(1, 2, 3, 4), Vector4(5, 6, 7, 8), Vector4(9, 10, 11, 12), Vector4(13, 14, 15, 16))
+
+enum ByName { N0 = int(B.y.z), N1 = int(F.origin.y), N2 = int(T.basis.z.x), N3 = int(T.origin.z), N4 = int(P.normal.y), N5 = int(P.d), N6 = int(Q.w), N7 = int(X.end.z), N8 = int(W.w.x) }
+enum ByNumber { I0 = int(B[1][2]), I1 = int(F[2][1]), I2 = int(F[1].x), I3 = int(Q[3]), I4 = int(W[3][0]), I5 = int(W[2].y) }
+
+@reflect func f() -> void:
+	print([ByName.N0, ByName.N1, ByName.N2, ByName.N3, ByName.N4, ByName.N5, ByName.N6, ByName.N7, ByName.N8])
+	print([ByNumber.I0, ByNumber.I1, ByNumber.I2, ByNumber.I3, ByNumber.I4, ByNumber.I5])
+
+
+#> 3.6.3.2 3.5.1a: and so is what the operators make of it
+# B * (1, 0, 2) is the first column and twice the third, and (1, 0, 2) * B has the product with each
+# column. Q * Q is (2wx, 2wy, 2wz, w² - x² - y² - z²).
+#> call f()
+#>   [18, 25, 36, 18]
+#>   [16, 40, 148, 8, 2, 8, -4]
+#>   [18, 100, -4, 1]
+const B := Basis(Vector3(1, 2, 3), Vector3(4, 5, 6), Vector3(7, 8, 9))
+const F := Transform2D(Vector2(1, 2), Vector2(3, 4), Vector2(5, 6))
+const T := Transform3D(B, Vector3(10, 11, 12))
+const Q := Quaternion(1, 2, 3, 4)
+const W := Projection(Vector4(1, 2, 3, 4), Vector4(5, 6, 7, 8), Vector4(9, 10, 11, 12), Vector4(13, 14, 15, 16))
+const MOVE := Transform3D(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(1, 0, 0))
+
+enum Turned { T0 = int((B * Vector3(1, 0, 2)).y), T1 = int((Vector3(1, 0, 2) * B).z), T2 = int((B * B).x.y), T3 = int((B * 2.0).z.z) }
+enum Placed { P0 = int((F * Vector2(1, 2)).y), P1 = int((F * F).origin.y), P2 = int((T * T).origin.x), P3 = int((Q * Q).x), P4 = int((Q * Q).w), P5 = int((Q + Q).w), P6 = int((-Q).w) }
+enum Wide { W0 = int((W * Vector4(1, 0, 0, 1)).z), W1 = int((W * W).x.y), W2 = int((-Plane(1, 2, 3, 4)).d), W3 = int((MOVE * AABB(Vector3(0, 0, 0), Vector3(1, 1, 1))).position.x) }
+
+@reflect func f() -> void:
+	print([Turned.T0, Turned.T1, Turned.T2, Turned.T3])
+	print([Placed.P0, Placed.P1, Placed.P2, Placed.P3, Placed.P4, Placed.P5, Placed.P6])
+	print([Wide.W0, Wide.W1, Wide.W2, Wide.W3])
+
+
+#> 3.6.3.2 3.1.1.2d: a place in the plane becomes one in space, and that a projection, by a conversion of the language
+#> call f()
+#>   [1, 6, 0, 1, 6, 5]
+const B := Basis(Vector3(1, 2, 3), Vector3(4, 5, 6), Vector3(7, 8, 9))
+const F := Transform2D(Vector2(1, 2), Vector2(3, 4), Vector2(5, 6))
+const T: Transform3D = F
+const W: Projection = T
+const TURNED: Transform3D = B
+
+enum E { A = int(T.basis.z.z), B = int(T.origin.y), C = int(T.origin.z), D = int(W.w.w), E = int(W.w.y), F = int(TURNED.basis.y.y + TURNED.origin.x) }
+
+@reflect func f() -> void:
+	print([E.A, E.B, E.C, E.D, E.E, E.F])
+
+
+#> 3.6.3.2 3.5.3c: the functions for each part of a vector
+#> call f()
+#>   [-2, 2, -1, 0, 5, 0, 5, 10, 1, 2, 2]
+const V := Vector2(-1.5, 1.5)
+
+enum E {
+	A = int(floor(V).x), B = int(ceil(V).y), C = int(sign(V).x), D = sign(Vector3i(-3, 0, 4)).y,
+	E = clamp(Vector2i(9, -9), Vector2i(0, 0), Vector2i(5, 5)).x, F = clamp(Vector2i(9, -9), Vector2i(0, 0), Vector2i(5, 5)).y,
+	G = snapped(Vector2i(7, 8), Vector2i(5, 5)).x, H = snapped(Vector2i(7, 8), Vector2i(5, 5)).y,
+	I = int(lerp(Vector2(0, 0), Vector2(2, 4), 0.5).x), J = int(lerp(Color(0, 0, 0, 0), Color(1, 1, 1, 1), 0.5).a * 4), K = int(round(V).y)
+}
+
+@reflect func f() -> void:
+	print([E.A, E.B, E.C, E.D, E.E, E.F, E.G, E.H, E.I, E.J, E.K])
+
+
+#> 3.6.3.2 3.5.3c: `wrap` has 64 bits, and the two ways of rounding differ just below a half
+# 0.49999999999999994 is the last number below 0.5. With 0.5 added it is 1.0, which `snappedi` cuts
+# down to 1. The nearest whole number is 0.
+#> call f()
+#>   [1, 3, 2]
+#>   [0, 1, -3, 3, -2]
+enum Far { A = wrap(4294967301, 0, 10), B = wrap(-4294967297, 0, 10), C = wrap(5, 2, 2) }
+enum Near { A = roundi(0.49999999999999994), B = snappedi(0.49999999999999994, 1), C = roundi(-2.5), D = roundi(2.5), E = ceili(-2.5) }
+
+@reflect func f() -> void:
+	print([Far.A, Far.B, Far.C])
+	print([Near.A, Near.B, Near.C, Near.D, Near.E])
+
+
+#> 3.6.3.2 3.1.2b: numbers and names out of a text
+#> call f()
+#>   [13, 1000, 0, -7, 12, 1, 3]
+const NAME := StringName("a")
+
+enum E { A = int("1e3"), B = int(float("1e3")), C = int("abc"), D = int("-7"), E = int("12abc"), F = len(String(NAME) + String(NodePath(""))), G = len(String(NodePath("a//b"))) }
+
+@reflect func f() -> void:
+	print([E.A, E.B, E.C, E.D, E.E, E.F, E.G])
+
+
+#> 3.6.3.2 6.4.2: the text of a value that has a float in it
+#> call f()
+#>   [3, 10, 20, 17, 24, 5, 9, 5]
+struct Hit:
+	var damage: float
+
+enum Shape { NONE, LINE(length: float) }
+
+enum E {
+	A = len(str(0.5)), B = len(str(Vector2(0.5, 1))), C = len(str(Color(1, 0, 0))), D = len(str(Hit(damage = 0.5))),
+	E = len(str(Shape.LINE(length = 2.0))), F = len(str([0.5])), G = len("%s" % [Some(0.5)]), H = len("%5.1f" % 0.25)
+}
+
+@reflect func f() -> void:
+	print([E.A, E.B, E.C, E.D, E.E, E.F, E.G, E.H])
+
+
+#> 3.6.3.2: a function or a method of the engine is not known, nor is a math value that has to be worked out from others
+enum E1 { A = clampi(5, 0, 3) }  #! not_const at `clampi(5, 0, 3)`
+enum E2 { A = int(lerpf(0.0, 4.0, 0.5)) }  #! not_const at `int(lerpf(0.0, 4.0, 0.5))`
+enum E3 { A = "ab".length() }  #! not_const at `"ab".length()`
+enum E4 { A = int(Vector2(3, 4).length()) }  #! not_const at `int(Vector2(3, 4).length())`
+enum E5 { A = int(Color("red").r) }  #! not_const at `int(Color("red").r)`
+enum E6 { A = int(Transform2D(0.5, Vector2(1, 2)).origin.x) }  #! not_const at `int(Transform2D(0.5, Vector2(1, 2)).origin.x)`
+enum E7 { A = int(Basis(Vector3(0, 1, 0), 0.5).y.y) }  #! not_const at `int(Basis(Vector3(0, 1, 0), 0.5).y.y)`
+
+
+#> 3.6.3.2: a function of the engine is not
+enum E { A = absi(-3) }  #! not_const at `absi(-3)`
+
+
+#> 3.6.3.2 3.5.3c 3.5.1e5: what the functions and formats of the language cannot do is an error in a constant, and not in a function
+const AXES := Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1))
+const C0 := roundi(INF)  #! const_fails at `roundi(INF)`
+const C1 := floori(1e300)  #! const_fails at `floori(1e300)`
+const C2 := snapped(9223372036854775807, 0)  #! const_fails at `snapped(9223372036854775807, 0)`
+const C3 := snapped(NAN, 1)  #! const_fails at `snapped(NAN, 1)`
+const C4 := "%d" % "a"  #! const_fails at `"%d" % "a"`
+const C5 := "%.2f" % [0.5, 1]  #! const_fails at `"%.2f" % [0.5, 1]`
+const C6 := AXES[3]  #! const_fails at `AXES[3]`
+
+func f() -> void:
+	print(roundi(INF), floori(1e300), snapped(9223372036854775807, 0), snapped(NAN, 1))
+	print("%d" % "a", "%.2f" % [0.5, 1], AXES[3])
+
+
+#> 3.6.3.2: the letters of a text count, and 65,536 of them are the most
+const S4 := "0123456789abcdef"
+const S5 := S4 + S4
+const S6 := S5 + S5
+const S7 := S6 + S6
+const S8 := S7 + S7
+const S9 := S8 + S8
+const S10 := S9 + S9
+const S11 := S10 + S10
+const S12 := S11 + S11
+const S13 := S12 + S12
+const S14 := S13 + S13
+const S15 := S14 + S14
+const S16 := S15 + S15
+const S17 := S16 + S16
+
+enum At { EDGE = len(S16) }
+enum Over { EDGE = len(S17) }  #! not_const at `len(S17)`
+enum Within { ONE = len([S15]) }
+enum Beyond { ONE = len([S16]) }  #! not_const at `len([S16])`
+
+
+#> 3.6.3.2: the items within an item count too
+# N15 has 32,768 arrays with one number in each, and N16 has 65,536 of them.
+const N0 := [[1]]
+const N1 := N0 + N0
+const N2 := N1 + N1
+const N3 := N2 + N2
+const N4 := N3 + N3
+const N5 := N4 + N4
+const N6 := N5 + N5
+const N7 := N6 + N6
+const N8 := N7 + N7
+const N9 := N8 + N8
+const N10 := N9 + N9
+const N11 := N10 + N10
+const N12 := N11 + N11
+const N13 := N12 + N12
+const N14 := N13 + N13
+const N15 := N14 + N14
+const N16 := N15 + N15
+
+enum At { EDGE = len(N15) }
+enum Over { EDGE = len(N16) }  #! not_const at `len(N16)`
+
+
+#> 3.6.3.2 3.7.1.5a 3.7.3.3b: a condition and a count that the language has worked out leave one way
+const TWO := abs(-2)
+const MORE := floor(2.5) > 1.5
+
+func by_condition() -> int:
+	if MORE: return 1
+
+func by_count() -> int:
+	for i in range(TWO): return i
+
+func without_end() -> int:
+	while MORE: pass
+
+func no_round() -> int:  #! no_return at `no_round`
+	for i in range(TWO - 2): return i
+
+
+#> 6.6.3.2: a path can be a constant
+const PATH := "nowhere.pet"
+
+func f() -> void:
+	var a := preload(PATH)  #! no_file at `PATH`
+
+
+#> 3.6.3.2 4.4.1e: a number that is known has the bits that the same sum has at run time
+#> call f()
+#>   32 32
+const TENTH := 0.1
+const SEVEN := 0.7
+const BIG := 1e300
+const SMALL := -0.25
+const HALF := 0.49999999999999994
+const ZERO := -0.0
+const TEXT := "0.1"
+const KNOWN: Array[float] = [
+	TENTH ** 0.5, TENTH ** 3, 2 ** -1.5, 10.0 ** 23, 1.1 ** 100, BIG ** 2.0, BIG ** -2.0, ZERO ** 0.0,
+	snapped(SEVEN, TENTH), snapped(SMALL, TENTH), snapped(BIG, TENTH), snapped(SEVEN, 0.0), snapped(3, TENTH),
+	wrap(-TENTH, 0.0, SEVEN), wrap(7.7, -1.1, 2.2), wrap(SEVEN, 0.0, TENTH), wrap(BIG, 0.0, SEVEN),
+	lerp(TENTH, SEVEN, 0.3), lerp(1, 3, TENTH), lerp(SEVEN, TENTH, 1.7),
+	floor(SMALL), ceil(SMALL), round(SMALL), round(HALF), floor(ZERO), abs(ZERO), sign(ZERO), abs(SMALL), sign(SMALL), clamp(ZERO, 0.0, 1.0),
+	float(TEXT), float("-1e-3x")
+]
+
+@reflect func f() -> void:
+	var tenth := TENTH
+	var seven := SEVEN
+	var big := BIG
+	var small := SMALL
+	var half := HALF
+	var zero := ZERO
+	var text := TEXT
+	var made: Array[float] = [
+		tenth ** 0.5, tenth ** 3, 2 ** (small * 6), (tenth * 100) ** 23, (1.0 + tenth) ** 100, big ** 2.0, big ** -2.0, zero ** 0.0,
+		snapped(seven, tenth), snapped(small, tenth), snapped(big, tenth), snapped(seven, 0.0), snapped(3, tenth),
+		wrap(-tenth, 0.0, seven), wrap(seven + 7.0, -1.0 - tenth, 2.2), wrap(seven, 0.0, tenth), wrap(big, 0.0, seven),
+		lerp(tenth, seven, 0.3), lerp(1, 3, tenth), lerp(seven, tenth, seven + 1.0),
+		floor(small), ceil(small), round(small), round(half), floor(zero), abs(zero), sign(zero), abs(small), sign(small), clamp(zero, 0.0, 1.0),
+		float(text), float("-1e-3" + "x")
+	]
+	for i in len(KNOWN):
+		if var_to_bytes(KNOWN[i]) != var_to_bytes(made[i]): print(i, ": ", KNOWN[i], " ", made[i])
+	print(len(KNOWN), " ", len(made))
+
+
+#> 3.6.3.2 6.4.2: a text that is known is the text at run time
+#> call f()
+#>   27 27
+struct Hit:
+	var damage: float
+
+enum Shape { NONE, LINE(length: float) }
+
+const TENTH := 0.1
+const THIRD := 1.0 / 3.0
+const KNOWN: Array[String] = [
+	str(TENTH + 0.2), str(THIRD), str(1e15), str(1e16), str(123456789.125), str(-0.0), str(5e-324), str(1e-5), str(1.7976931348623157e308), str(INF), str(NAN),
+	str(Vector2(TENTH, 1e10)), str(Color(TENTH, 0.2, 0.3)), str(Quaternion(TENTH, 0, 0, 1)), str(Transform2D(Vector2(TENTH, 0), Vector2(0, 1), Vector2(THIRD, 0))),
+	str(Hit(damage = TENTH)), str(Shape.LINE(length = THIRD)), str([TENTH, THIRD]), str(Some(TENTH)), str({"a": TENTH}),
+	"%.3f" % 2.0005, "%5.1f|%-8.2f|%+.2f|%08.3f" % [0.25, THIRD, TENTH, -THIRD], "%d" % 2.7, "%s" % TENTH, "%v" % Vector2(TENTH, 0.25), "%.0f" % 2.5, "%.20f" % TENTH
+]
+
+@reflect func f() -> void:
+	var tenth := TENTH
+	var third := THIRD
+	var one := 1.0
+	var made: Array[String] = [
+		str(tenth + 0.2), str(third), str(1e15 * one), str(1e16 * one), str(123456789.125 * one), str(-0.0 * one), str(5e-324 * one), str(1e-5 * one), str(1.7976931348623157e308 * one), str(INF * one), str(NAN * one),
+		str(Vector2(tenth, 1e10)), str(Color(tenth, 0.2, 0.3)), str(Quaternion(tenth, 0, 0, 1)), str(Transform2D(Vector2(tenth, 0), Vector2(0, 1), Vector2(third, 0))),
+		str(Hit(damage = tenth)), str(Shape.LINE(length = third)), str([tenth, third]), str(Some(tenth)), str({"a": tenth}),
+		"%.3f" % (2.0005 * one), "%5.1f|%-8.2f|%+.2f|%08.3f" % [0.25 * one, third, tenth, -third], "%d" % (2.7 * one), "%s" % tenth, "%v" % Vector2(tenth, 0.25), "%.0f" % (2.5 * one), "%.20f" % tenth
+	]
+	for i in len(KNOWN):
+		if KNOWN[i] != made[i]: print(i, ": ", KNOWN[i], " ", made[i])
+	print(len(KNOWN), " ", len(made))
+
+
+#> 3.6.3.2 3.5.1a: a turn and a place that are known have the bits that they have at run time
+#> call f()
+#>   done
+const V := Vector3(0.1, 0.2, 0.3)
+const B := Basis(Vector3(0.1, 0.7, 0.3), Vector3(-0.2, 0.9, 0.4), Vector3(0.6, -0.5, 1.1))
+const T := Transform3D(B, Vector3(1.1, -2.3, 3.7))
+const F := Transform2D(Vector2(0.1, 0.7), Vector2(-0.3, 0.9), Vector2(1.1, -2.3))
+const Q := Quaternion(0.1, 0.3, 0.3, 0.9)
+const W := Projection(Vector4(0.1, 0.2, 0.3, 0.4), Vector4(0.5, -0.6, 0.7, 0.8), Vector4(0.9, 1.1, -1.2, 1.3), Vector4(1.4, 1.5, 1.6, -1.7))
+const BV := B * V
+const VB := V * B
+const BB := B * B
+const BN := B * 0.3
+const BD := B / 0.3
+const TV := T * V
+const VT := V * T
+const TT := T * T
+const FV := F * Vector2(0.1, 0.2)
+const VF := Vector2(0.1, 0.2) * F
+const FF := F * F
+const QQ := Q * Q
+const QV := Q * V
+const VQ := V * Q
+const QD := Q / 0.3
+const WV := W * Vector4(0.1, 0.2, 0.3, 0.4)
+const VW := Vector4(0.1, 0.2, 0.3, 0.4) * W
+const WW := W * W
+
+@reflect func f() -> void:
+	var v := V
+	var b := B
+	var t := T
+	var flat := F
+	var q := Q
+	var w := W
+	var v2 := Vector2(0.1, 0.2)
+	var v4 := Vector4(0.1, 0.2, 0.3, 0.4)
+	check("B * V", BV, b * v)
+	check("V * B", VB, v * b)
+	check("B * B", BB, b * b)
+	check("B * 0.3", BN, b * 0.3)
+	check("B / 0.3", BD, b / 0.3)
+	check("T * V", TV, t * v)
+	check("V * T", VT, v * t)
+	check("T * T", TT, t * t)
+	check("F * V", FV, flat * v2)
+	check("V * F", VF, v2 * flat)
+	check("F * F", FF, flat * flat)
+	check("Q * Q", QQ, q * q)
+	check("Q * V", QV, q * v)
+	check("V * Q", VQ, v * q)
+	check("Q / 0.3", QD, q / 0.3)
+	check("W * V", WV, w * v4)
+	check("V * W", VW, v4 * w)
+	check("W * W", WW, w * w)
+	print("done")
+
+func check(what: String, known: Variant, made: Variant) -> void:
+	if var_to_bytes(known) != var_to_bytes(made): print(what, ": ", known, " ", made)
+
+
+#> 3.6.3.2 4.4.1e: a quaternion or a basis that is no turn gives in a constant what it gives at run time
+# A build of the engine with its checks reports each of them and goes on with another value.
+#> call f()
+#>   true true
+const Q := Quaternion(1, 2, 3, 4)
+const B := Basis(Vector3(2, 0, 0), Vector3(0, 2, 0), Vector3(0, 0, 2))
+const TURNED := Q * Vector3(1, 0, 0)
+const BETWEEN := lerp(B, Basis(Vector3(0, 1, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1)), 0.5)
+
+@reflect func f() -> void:
+	var q := Q
+	var b := B
+	print(TURNED == q * Vector3(1, 0, 0), " ", BETWEEN == lerp(b, Basis(Vector3(0, 1, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1)), 0.5))
+
+
+#> 3.6.3.2 3.5.1a: so have a box, a rectangle and a plane that are moved
+#> call f()
+#>   done
+const T := Transform3D(Vector3(0.1, 0.7, 0.3), Vector3(-0.2, 0.9, 0.4), Vector3(0.6, -0.5, 1.1), Vector3(1.1, -2.3, 3.7))
+const F := Transform2D(Vector2(0.1, 0.7), Vector2(-0.3, 0.9), Vector2(1.1, -2.3))
+const X := AABB(Vector3(0.1, 0.2, 0.3), Vector3(1.1, 1.2, 1.3))
+const R := Rect2(0.1, 0.2, 1.1, 1.2)
+const P := Plane(0.6, 0.0, 0.8, 0.3)
+const TX := T * X
+const XT := X * T
+const FR := F * R
+const RF := R * F
+const TP := T * P
+const PT := P * T
+
+@reflect func f() -> void:
+	var t := T
+	var flat := F
+	var x := X
+	var r := R
+	var p := P
+	check("T * X", TX, t * x)
+	check("X * T", XT, x * t)
+	check("F * R", FR, flat * r)
+	check("R * F", RF, r * flat)
+	check("T * P", TP, t * p)
+	check("P * T", PT, p * t)
+	print("done")
+
+func check(what: String, known: Variant, made: Variant) -> void:
+	if var_to_bytes(known) != var_to_bytes(made): print(what, ": ", known, " ", made)
+
+
+#> 3.6.3.2 4.4.1e: a rectangle without an end has the same place and size in a constant as at run time
+# INF times 0 is NAN, which is neither less nor more than what the engine has so far.
+#> call f()
+#>   [P: (0.0, 0.0), S: (inf, 1.0)] [P: (0.0, 0.0), S: (inf, 1.0)]
+const SAME := Transform2D(Vector2(1, 0), Vector2(0, 1), Vector2(0, 0))
+const STRIP := SAME * Rect2(0, 0, INF, 1)
+
+@reflect func f() -> void:
+	var same := SAME
+	print(STRIP, " ", same * Rect2(0, 0, INF, 1))
+
+
+#> 3.6.3.2 3.5.3c: so has each function on a vector, and `lerp` between two turns
+#> call f()
+#>   done
+const V := Vector3(0.1, -2.5, 7.7)
+const U := Vector3(1.3, 0.7, -0.9)
+const Q := Quaternion(0.1, 0.3, 0.3, 0.9)
+const O := Quaternion(0.5, 0.5, 0.5, 0.5)
+const LV := lerp(V, U, 0.3)
+const SV := snapped(V, U)
+const CV := clamp(V, Vector3(-1, -1, -1), Vector3(0.7, 0.7, 0.7))
+const FV := floor(V)
+const RV := round(V)
+const AV := abs(V)
+const LC := lerp(Color(0.1, 0.2, 0.3), Color(0.9, 0.7, 0.1, 0.3), 0.7)
+const LQ := lerp(Q, O, 0.3)
+
+@reflect func f() -> void:
+	var v := V
+	var u := U
+	var q := Q
+	var o := O
+	var c := Color(0.1, 0.2, 0.3)
+	check("lerp", LV, lerp(v, u, 0.3))
+	check("snapped", SV, snapped(v, u))
+	check("clamp", CV, clamp(v, Vector3(-1, -1, -1), Vector3(0.7, 0.7, 0.7)))
+	check("floor", FV, floor(v))
+	check("round", RV, round(v))
+	check("abs", AV, abs(v))
+	check("lerp of colors", LC, lerp(c, Color(0.9, 0.7, 0.1, 0.3), 0.7))
+	check("lerp of turns", LQ, lerp(q, o, 0.3))
+	print("done")
+
+func check(what: String, known: Variant, made: Variant) -> void:
+	if var_to_bytes(known) != var_to_bytes(made): print(what, ": ", known, " ", made)

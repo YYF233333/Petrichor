@@ -90,6 +90,8 @@ request value.at_most[T](T, T) borrow [0, 1] { done(bool) failed(Fault) fault }
 request value.default[T](Type[T]) yields { done(T) failed(Fault) fault }
 request value.text[T](T) borrow [0] yields { done(String) failed(Fault) fault }
 request value.freeze[T](T) borrow [0] { done(T) failed(Fault) fault }
+request value.constant[T](T) borrow [0] { done(T) failed(Fault) fault }
+request value.hand_out[T](T, bool) take [0] { done(T) failed(Fault) fault }
 request value.deep_copy[T](T) borrow [0] { done(T) failed(Fault) fault }
 request value.deep_copy_resources[T](T, int) borrow [0] yields { done(T) failed(Fault) fault }
 request value.encode[T](T) take [0] { done(Variant) failed(Fault) fault }
@@ -107,6 +109,7 @@ request text.ord(String) borrow [0] { done(int) failed(Fault) fault }
 request text.at(String, int) borrow [0] { done(String) failed(Fault) fault }
 request text.format(String, Array[Variant]) borrow [0, 1] { done(String) failed(Fault) fault }
 request enum.of[script.E](int) { done(script.E) failed(Fault) fault }
+request array.variant(Array[Variant], int) borrow [0] pre inRange(#1, @array.size[Variant](#0)) else IndexOutOfRange { done(Variant) failed(Fault) fault }
 request array.new[T](Type[T]) { done(Array[T]) }
 request array.of[T](Seg[T]) take [0] { done(Array[T]) }
 request array.push[T](Array[T], T) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done() }
@@ -114,7 +117,7 @@ request array.admit[T](Array[T], T) take [1] borrow [0] { done(T) failed(Fault) 
 request array.insert[T](Array[T], int, T) take [2] borrow [0] pre insertOk(#1, @array.size[T](#0)) else IndexOutOfRange pre @array.writable[T](#0) else ReadOnly { done() }
 request array.remove[T](Array[T], int) borrow [0] pre inRange(#1, @array.size[T](#0)) else IndexOutOfRange pre @array.writable[T](#0) else ReadOnly { done(T) failed(Fault) fault }
 request array.swap_all[T](Array[T], Array[T]) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done(Array[T]) }
-request array.duplicate[T](Array[T]) borrow [0] { done(Array[T]) }
+request array.duplicate[T](Array[T]) borrow [0] { done(Array[T]) failed(Fault) fault }
 request array.rest[T](Array[T], int) borrow [0] { done(Seg[T]) }
 request seg.join[T](Seg[T], Seg[T]) take [0, 1] { done(Seg[T]) }
 request seg.pop[T](Seg[T]) take [0] { done((T, Seg[T])?) }
@@ -131,12 +134,14 @@ request packed.item[P](Array[P], int) borrow [0] pre inRange(#1, @array.size[P](
 request packed.from_array[P, S](Array[S]) borrow [0] { done(P) failed(Fault) fault }
 request dict.new[K, V](Type[K], Type[V]) { done(Dictionary[K, V]) }
 request dict.swap_all[K, V](Dictionary[K, V], Dictionary[K, V]) take [1] borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done(Dictionary[K, V]) }
-request dict.duplicate[K, V](Dictionary[K, V]) borrow [0] { done(Dictionary[K, V]) }
+request dict.duplicate[K, V](Dictionary[K, V]) borrow [0] { done(Dictionary[K, V]) failed(Fault) fault }
 request dict.freeze[K, V](Dictionary[K, V]) borrow [0] { done() }
 request dict.put[K, V](Dictionary[K, V], K, V) take [2] borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { done(V?) failed(Fault) fault }
 request dict.take[K, V](Dictionary[K, V], K) borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { taken((K?, V?)?) failed(Fault) fault }
 request dict.keys[K, V](Dictionary[K, V]) borrow [0] { done(Array[K]) failed(Fault) fault }
 request dict.values[K, V](Dictionary[K, V]) borrow [0] { done(Array[V]) failed(Fault) fault }
+request dict.raw.duplicate(Dictionary) borrow [0] { done(Dictionary) failed(Fault) fault }
+request dict.raw.values(Dictionary) borrow [0] { done(Array) failed(Fault) fault }
 request dict.raw.key(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) }
 request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }
 request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
@@ -183,7 +188,7 @@ request task.delay(Ctx, float) yields { started(Task[()]) failed(Fault) fault }
 request task.all(Ctx, Array[Task]) borrow [1] { started(Task[()]) failed(Fault) fault }
 request task.any(Ctx, Array[Task]) borrow [1] { started(Task[int]) failed(Fault) fault }
 request rt.ensure_class[script.C](Ctx, Type[script.C]) yields { ready() failed(Fault) fault }
-request constant.known.static.script.C.s() { done(bool) }
+request constant.known.static.script.C.s() { done(bool) failed(Fault) fault }
 request constant.publish.static.script.C.s(T) take [0] { done() }
 request object.new[script.C](Type[script.C]) yields { made(script.C) failed(Fault) fault }
 request class.script[script.C](Type[script.C]) yields { done(Script) failed(Fault) fault }
