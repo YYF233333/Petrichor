@@ -6,7 +6,7 @@
    20 The compiler does not support @export yet.
    10 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
     9 The compiler does not support @rpc yet.
-    5 The compiler does not support this yet (calls: not written yet).
+    4 The compiler does not support this yet (calls: not written yet).
     3 The compiler does not support "_get" yet.
     3 The compiler does not support @tool yet.
     3 The compiler does not support signals of an interface yet.
@@ -21,8 +21,8 @@
 
 ## mutants 5
    32 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-   20 The compiler does not support this yet (calls: not written yet).
    15 The compiler does not support @rpc yet.
+   15 The compiler does not support this yet (calls: not written yet).
    10 The compiler does not support "_get" yet.
     8 The compiler does not support @export yet.
     5 The compiler does not support "_set" yet.
@@ -35,8 +35,8 @@
    82 a dictionary with keys or values of this type is not supported yet
    33 passing a value of this type to the host or taking one from it is not supported yet
    29 The compiler does not support this yet (assignment to a dictionary key written as a member).
-   28 The compiler does not support this yet (calls: not written yet).
    28 an array of values of this type is not supported yet
+   27 The compiler does not support this yet (calls: not written yet).
    27 the run time does not have value.decode yet
    21 The compiler does not support @rpc yet.
    15 The compiler does not support @export yet.
