@@ -38,14 +38,11 @@
    28 The compiler does not support this yet (calls: not written yet).
    28 an array of values of this type is not supported yet
    27 the run time does not have value.decode yet
-   25 the operation array.any is not supported yet
    21 The compiler does not support @rpc yet.
    15 The compiler does not support @export yet.
    13 The compiler does not support this yet (names: not written yet).
-   13 the operation array.find_custom is not supported yet
    12 Core-E: view: the value's type is not below it, or carries a holding that would be lost
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-   10 the operation array.all is not supported yet
     9 the run time does not have func.from_callable yet
     4 a value that contains itself by value is not supported yet
     2 The compiler does not support @tool yet.
