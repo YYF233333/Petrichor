@@ -30,14 +30,13 @@
 ## pairs 40
 
 ## steps
-  111 a dictionary with keys or values of this type is not supported yet
+  112 a dictionary with keys or values of this type is not supported yet
    33 passing a value of this type to the host or taking one from it is not supported yet
    28 an array of values of this type is not supported yet
    27 the run time does not have value.decode yet
    21 The compiler does not support @rpc yet.
    15 The compiler does not support @export yet.
    13 The compiler does not support this yet (names: not written yet).
-   12 Core-E: view: the value's type is not below it, or carries a holding that would be lost
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
     9 the run time does not have func.from_callable yet
     4 a value that contains itself by value is not supported yet
