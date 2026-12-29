@@ -541,7 +541,7 @@ def execE (st : State) (inp : Input) : Op → List EV → State
     else { st with ctl := .ret [{ v := .empty }] }
   | .full _, _ | .empty _, _ => st.stuck .badOp
   | .view ty, [a] =>
-    -- Where the class carries a holding, the operand's moves to the result,
+    -- Where the type carries a holding, the operand's moves to the result,
     -- which has one on nothing if the operand had none. An `Unowned` has none,
     -- and the operand keeps its own.
     let v := p.sigma.viewVal ty a.v

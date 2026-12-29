@@ -962,117 +962,76 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       · split
         · exact .inr (.inr ⟨rfl, rfl⟩)
         · exact .inl rfl
-    · -- A view keeps the operand's object, and its binding where the class's
-      -- values carry one. Where the class carries a holding, the operand's moves,
-      -- and an operand without one has nothing to release.
-      rename_i bt hk hn
+    · -- A view preserves the tokens, even when the result needs a new holding.
+      rename_i hn
       simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at hchk
-      obtain ⟨⟨h1, harg⟩, -, hchk⟩ := hchk
-      have hk : p.kindOf ty = .cls bt := by simpa [Ctx.kind, hcx] using hk
+      obtain ⟨⟨h1, harg⟩, ⟨-, hfr⟩, hchk⟩ := hchk
       obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
       cases arg with
       | lit _ => simp at harg
       | var z =>
-        simp at harg
-        obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1.1
-        obtain ⟨ra, rt, ha, ht, hr⟩ := G.sigma.sub_ref harg.1.2
-        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
-          rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact hrel.context z v hv) ?_
-            (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
-            (.plain (by rw [hty]; exact lent_cls hk) (fun _ h => by rw [ctxOf_p, hty, hk] at h; cases h)), hstore⟩
-        · rw [hn] at hnm
-          simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
-        · rw [hty]; exact fits_view ha ht hr harg.2 (G.sigma.up harg.1.2) hvt
-        · cases ho : (ctxOf p fr.entry).p.owns ty <;> simp [ho] at hchk
-          · exact .inl hchk.symm
-          · split at hchk <;> rename_i hz <;> cases hchk
-            · exact .inr <| .inl ⟨z, rfl, by simp [hv, viewVal_tokens]⟩
-            · refine .inr <| .inr ⟨rfl, ?_⟩
-              rw [viewVal_tokens]
-              exact tokens_of_free G.sigma.parts hvt (lent_cls ha) (by simpa [hcx] using hz)
-    · -- An `Unowned` is the reference itself, and the operand keeps its holding.
-      rename_i c hk hn
-      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq, Except.pure_ok_iff] at hchk
-      obtain ⟨⟨h1, harg⟩, -, rfl⟩ := hchk
-      have hk : p.kindOf ty = .unowned c := by simpa [Ctx.kind, hcx] using hk
-      obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
-      cases arg with
-      | lit _ => simp at harg
-      | var z =>
-        simp at harg
-        obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
-        rw [hcx] at harg
-        obtain ⟨ra, rc, ha, hc, hr⟩ := G.sigma.sub_ref harg.2
-        have hva : p.Fits v (p.deref ((ctxOf p fr.entry).varTy z)) := fits_deref (deref_leaf (by rw [ha]; rfl)) hvt
-        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v], lent := fr.lent ++ (p.viewVal ty v).tokens },
-          st.store, ?_, rfl, rfl, rfl,
-          rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact hrel.context z v hv) (.inl rfl)
-            (valAt_of_not hsi (by simp)) (List.subset_append_left ..) (fun _ => List.Subset.refl _)
-            ⟨fun _ _ => List.subset_append_right .., fun h => ?_, fun hb => ?_⟩,
-          hstore⟩
-        rotate_right 2
-        · rw [ctxOf_p, hty, hk] at h; cases h
-        · rcases borrowish_kind hb with ⟨c, hc⟩ | ⟨a, _, hc, -⟩ <;> · rw [ctxOf_p, hty, hk] at hc; cases hc
-        · rw [hn] at hnm
-          simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
-        · rw [hty]; exact fits_view_unowned hk ha hc hr (G.sigma.unowned _ _ hk) (G.sigma.up harg.2) hva
-    · -- A view of what is lent, as the same type under another name.
-      rename_i u hk hn
-      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq, Except.pure_ok_iff] at hchk
-      obtain ⟨⟨⟨h1, hbor⟩, harg⟩, ⟨-, hfr⟩, rfl⟩ := hchk
-      have hk : p.kindOf ty = .ref u := by simpa [Ctx.kind, hcx] using hk
-      obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
-      cases arg with
-      | lit _ => simp at harg
-      | var z =>
-        simp only [Array.getElem?_singleton, Option.getD_some, ite_true, Bool.and_eq_true, Ctx.kind, hcx] at harg
-        obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
-        obtain ⟨_, e, hd⟩ := isBorrow_ref (p := p) (t := ty) (by simpa [hcx] using hbor)
-        obtain rfl := Kind.ref.inj (hk.symm.trans e)
-        obtain ⟨a, hsame, hva, hzu⟩ : ∃ a, p.sameLent a u = true ∧ p.Fits v a ∧
-            ∀ c, p.kindOf ((ctxOf p fr.entry).varTy z) ≠ .unowned c := by
-          have hs := harg.2
-          split at hs
-          · rename_i w hw
-            exact ⟨w, hs, fits_of_ref (.inl hw) hvt, fun c hc => by rw [hw] at hc; cases hc⟩
-          · refine ⟨_, hs, hvt, fun c hc => ?_⟩
-            rcases (Bool.or_eq_true _ _).mp hs with hs | hs
-            · have := (same_simple hs).1
-              simp [Program.simple, hc] at this
-            · have := (sub_cls (Bool.and_eq_true_iff.mp hs).1).1
-              rw [hc] at this; cases this
-        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
-          rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact hrel.context z v hv) (.inl rfl)
-            (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
-            (hrel.derived G hsite hsi rfl harg.1 hv (by rw [viewVal_tokens]; exact List.Subset.refl _) (by simpa using hfr)
-              (hstat z rfl) (by rw [hty, hk]; simp) (by rw [hty, hk]; simp) (fun _ => hzu) rfl), hstore⟩
-        · rw [hn] at hnm
-          simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
-        · rw [hty]; exact fits_lent G.sigma hk hd hsame hva
-    · -- A view as the same type under another name: the holding moves.
-      rename_i hn _ _ _
-      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at hchk
-      obtain ⟨⟨h1, harg⟩, -, hchk⟩ := hchk
-      obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
-      cases arg with
-      | lit _ => simp at harg
-      | var z =>
-        simp only [Array.getElem?_singleton, Option.getD_some, ite_true, Bool.and_eq_true, hcx] at harg hchk
-        obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
-        have hs := (same_simple harg.2).2
-        have hvw : p.viewVal ty v = v := viewVal_same (by rw [simple_deref hs]; exact harg.2)
-        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
-          rel_define_preserving G hrel hsite ?_ (by rw [hvw]; exact hrel.context z v hv)
-            (.inr <| .inl ⟨z, (Except.pure_ok_iff.mp hchk).symm, by simp [hv, hvw]⟩)
-            (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
-            (.plain (by rw [hty]; exact simple_lent hs) (fun _ h => by
-              rw [ctxOf_p, hty] at h; simp [Program.simple, h] at hs)), hstore⟩
-        · rw [hn] at hnm
-          cases kt : p.kindOf ty <;>
-            first
-            | (simp [Program.simple, kt] at hs; done)
-            | simp [execStmt, hnr, evalAtoms, evalAtom, hv, kt, hn, hnt, show p.making ty _ 1 = none from hnm]
-        · rw [hvw, hty]; exact fits_same G.sigma.up harg.2 hvt
+        simp only [Array.getElem?_singleton, Option.getD_some, ite_true, Bool.and_eq_true, Ctx.kind, hcx] at harg hfr hchk
+        obtain ⟨scope, view⟩ := harg
+        obtain ⟨v, hv, hvt⟩ := hrel.env z scope
+        have context := hrel.context z v hv
+        rw [hn] at hnm
+        unfold Program.canView at view
+        split at view
+        · rename_i c hk
+          simp [owns_ref (.inr hk)] at hchk
+          subst S'
+          obtain ⟨ra, rc, ha, hc, hr⟩ := G.sigma.sub_ref view
+          have hva := fits_deref (deref_leaf (by rw [ha]; rfl)) hvt
+          refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v], lent := fr.lent ++ (p.viewVal ty v).tokens },
+            st.store, ?_, rfl, rfl, rfl,
+            rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact context) (.inl rfl)
+              (valAt_of_not hsi (by simp)) (List.subset_append_left ..) (fun _ => List.Subset.refl _)
+              ⟨fun _ _ => List.subset_append_right .., fun h => ?_, fun hb => ?_⟩,
+            hstore⟩
+          rotate_right 2
+          · rw [ctxOf_p, hty, hk] at h; cases h
+          · rcases borrowish_kind hb with ⟨c, hc⟩ | ⟨a, _, hc, -⟩ <;> · rw [ctxOf_p, hty, hk] at hc; cases hc
+          · simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
+          · rw [hty]; exact fits_view_unowned hk ha hc hr (G.sigma.unowned _ _ hk) (G.sigma.up view) hva
+        · rename_i u hk
+          simp [owns_ref (.inl hk)] at hchk
+          subst S'
+          obtain ⟨hbor, harg⟩ := Bool.and_eq_true_iff.mp view
+          obtain ⟨_, e, hd⟩ := isBorrow_ref hbor
+          obtain rfl := Kind.ref.inj (hk.symm.trans e)
+          obtain ⟨a, hview, hva, hzu⟩ : ∃ a, p.valueView a u = true ∧ p.Fits v a ∧
+              ∀ c, p.kindOf ((ctxOf p fr.entry).varTy z) ≠ .unowned c := by
+            split at harg
+            · rename_i w hw
+              exact ⟨w, harg, fits_of_ref (.inl hw) hvt, fun c hc => by rw [hw] at hc; cases hc⟩
+            · refine ⟨_, harg, hvt, fun c hc => ?_⟩
+              have := (view_types harg).1
+              simp [Program.viewType, hc] at this
+          refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
+            rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact context) (.inl rfl)
+              (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
+              (hrel.derived G hsite hsi rfl scope hv (by rw [viewVal_tokens]; exact List.Subset.refl _) (by simpa [hk] using hfr)
+                (hstat z rfl) (by rw [hty, hk]; simp) (by rw [hty, hk]; simp) (fun _ => hzu) rfl), hstore⟩
+          · simp [execStmt, hnr, evalAtoms, evalAtom, hv, hk, hn, hnt, show p.making ty _ 1 = none from hnm]
+          · rw [hty]; exact fits_lent G.sigma hk hd hview hva
+        · obtain ⟨ha, ht⟩ := view_types view
+          refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
+            rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact context) ?_
+              (valAt_of_not hsi (by simp)) (List.Subset.refl _) (fun _ => List.Subset.refl _)
+              (.plain (by rw [hty]; exact viewType_lent ht) (fun _ h => by
+                rw [ctxOf_p, hty] at h; simp [Program.viewType, h] at ht)), hstore⟩
+          · cases kt : p.kindOf ty <;>
+              first
+              | (simp [Program.viewType, kt] at ht; done)
+              | simp [execStmt, hnr, evalAtoms, evalAtom, hv, kt, hn, hnt, show p.making ty _ 1 = none from hnm]
+          · rw [hty]; exact fits_valueView G.sigma view hvt
+          · cases ho : p.owns ty <;> simp [ho] at hchk
+            · exact .inl hchk.symm
+            · split at hchk <;> rename_i hz <;> cases hchk
+              · exact .inr <| .inl ⟨z, rfl, by simp [hv, viewVal_tokens]⟩
+              · refine .inr <| .inr ⟨rfl, ?_⟩
+                rw [viewVal_tokens]
+                exact tokens_of_free G.sigma.parts hvt (viewType_lent ha) (by simpa using hz)
     · -- `borrow` or a primitive.
       rename_i hnf hne hnv hnu
       split at hchk

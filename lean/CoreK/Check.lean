@@ -414,10 +414,10 @@ def Program.bareBox (p : Program) (t : TyId) : Option String :=
     if (n == "Array" || n == "Dictionary") && args.all (p.types[·.toNat]? == some (.named "Variant" #[])) then some n else none
   | _ => none
 
-/-- A value of type `t` stands for itself, and is no object and no context. -/
-def Program.simple (p : Program) (t : TyId) : Bool :=
+/-- An operand or result of a view by value. -/
+def Program.viewType (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
-  | .cls _ | .ctx | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
+  | .ctx | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
   | _ => true
 
 def covariantSum (n : String) : Bool := ["Option", "Result", "Settled"].contains n
@@ -482,28 +482,30 @@ def Program.funcView (p : Program) (a t : TyId) : Bool :=
     else false
   | _, _ => false
 
-/-- A view leaves each constructor and its holdings in place. Compare the
-instantiated payloads, including the unchanged ones. The fuel bounds descent
-through a type table that has not yet been admitted. -/
+/-- A view can gain an empty holding but cannot lose one, even in a payload.
+The fuel bounds descent through a type table that has not yet been admitted. -/
 def Program.viewPart (p : Program) : Nat → TyId → TyId → Bool
   | 0, _, _ => false
   | k + 1, a, t =>
-    a == t || (p.owns a == p.owns t &&
-      (((p.bareBox a).isSome && p.bareBox a == p.bareBox t) ||
-       (p.sub a t && p.kindOf a == p.kindOf t) ||
+    a == t || (p.owns t || !p.owns a) &&
+      (p.sub a t || (p.bareBox a).isSome && p.bareBox a == p.bareBox t ||
        (p.covariant a t && match p.kindOf a, p.kindOf t with
          | .sum xs, .sum ys => xs.isEqv ys fun x y => x.1 == y.1 && x.2.isEqv y.2 (p.viewPart k)
          | _, _ => false) ||
-       p.funcView a t))
+       p.funcView a t)
 
-/-- Classes themselves have a separate view, which can discard a binding. -/
-def Program.same (p : Program) (a t : TyId) : Bool :=
-  p.simple a && p.simple t && p.viewPart (p.types.size + 1) a t
+def Program.valueView (p : Program) (a t : TyId) : Bool :=
+  p.viewType a && p.viewType t && p.viewPart (p.types.size + 1) a t
 
-/-- A value of type `a`, only lent, can be seen as one of type `t`: it is one as it is, or an
-object of a class below. -/
-def Program.sameLent (p : Program) (a t : TyId) : Bool :=
-  p.same a t || p.sub a t && (p.owns t || !p.owns a)
+/-- A value of type `a` can be seen as one of type `t` (§8.2.1), by value, lent, or as an
+`Unowned`, which rests on the holding of the operand or on what that rests on. -/
+def Program.canView (p : Program) (a t : TyId) : Bool :=
+  match p.kindOf t with
+  | .unowned b => p.sub (p.deref a) b
+  | .ref b => p.isBorrow t && match p.kindOf a with
+    | .ref u => p.valueView u b
+    | _ => p.valueView a b
+  | _ => p.valueView a t
 
 /-- The names of a product's items, in order. -/
 def Program.fieldNames (p : Program) (t : TyId) : List String :=
@@ -1162,54 +1164,18 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
       req args.isEmpty w .inv1 "operand" fun _ => s!"statement {i}: Empty takes nothing"
       -- Where the type carries a holding, `Empty` comes with one that holds no object.
       return if cx.p.owns ty then S ++ [x] else S
-    | .cls _, "view" =>
-      let arg := args[0]?.getD (.lit .none)
+    | _, "view" =>
       req (args.size == 1 && (match arg with
-        | .var z => cx.inScope b i z && cx.p.sub (cx.varTy z) ty && (cx.p.owns ty || !cx.p.owns (cx.varTy z))
+        | .var z => cx.inScope b i z && cx.p.canView (cx.varTy z) ty
         | .lit _ => false)) w .inv1 "operand"
-        fun _ => s!"statement {i}: view takes one value of the class or a derived one"
-      req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
-        fun _ => s!"statement {i}: view uses a value after it moved or went stale"
-      -- Where the class carries a holding, the operand's moves to the result,
-      -- which has one on nothing if the operand had none (§8.2.1).
+        fun _ => s!"statement {i}: view takes one value that can be seen at the result type"
+      req (cx.live S arg && match cx.kind ty with
+        | .unowned _ => cx.stable arg
+        | _ => cx.fresh b i arg) w .inv2 "moved"
+        fun _ => s!"statement {i}: view uses a value after it moved or its loan ended"
       match arg, cx.p.owns ty with
       | .var z, true => return if cx.p.owns (cx.varTy z) then refine S z #[x] else S ++ [x]
       | _, _ => return S
-    | .unowned c, "view" =>
-      -- The operand keeps its holding, and `x` rests on that (`Ctx.lender`).
-      let arg := args[0]?.getD (.lit .none)
-      req (args.size == 1 && (match arg with
-        | .var z => cx.inScope b i z && cx.p.sub (cx.p.deref (cx.varTy z)) c
-        | .lit _ => false)) w .inv1 "operand"
-        fun _ => s!"statement {i}: view takes a reference of the class or a derived one"
-      req (cx.live S arg && cx.stable arg) w .inv2 "moved"
-        fun _ => s!"statement {i}: view uses a value after it moved, or a borrow read from a slot"
-      return S
-    | .ref a, "view" =>
-      -- The same, only lent: the operand keeps its holding, and `x` rests on what the
-      -- operand does (`Ctx.lender`).
-      let arg := args[0]?.getD (.lit .none)
-      req (args.size == 1 && cx.p.isBorrow ty && (match arg with
-        | .var z => cx.inScope b i z && (match cx.kind (cx.varTy z) with
-          | .ref u => cx.p.sameLent u a
-          | _ => cx.p.sameLent (cx.varTy z) a)
-        | .lit _ => false)) w .inv1 "operand"
-        fun _ => s!"statement {i}: view lends a value of the type, or of a class below"
-      req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
-        fun _ => s!"statement {i}: view uses a value after it moved or went stale"
-      return S
-    | _, "view" =>
-      let arg := args[0]?.getD (.lit .none)
-      req (args.size == 1 && (match arg with
-        | .var z => cx.inScope b i z && cx.p.same (cx.varTy z) ty
-        | .lit _ => false)) w .inv1 "operand"
-        fun _ => s!"statement {i}: view takes a value that is one of the type as it is"
-      req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
-        fun _ => s!"statement {i}: view uses a value after it moved or went stale"
-      -- The operand's holding moves to the result.
-      match arg with
-      | .var z => return refine S z #[x]
-      | .lit _ => return S
     | k, _ =>
       if op.name == "borrow" then
         req (op.args.isEmpty && args.size == 1 && (match arg with

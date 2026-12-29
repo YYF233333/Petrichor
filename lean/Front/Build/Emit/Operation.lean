@@ -230,12 +230,6 @@ def holdsFunction : Ty → Bool
   | .result a e => holdsFunction a || holdsFunction e
   | _ => false
 
-/-- What `CoreE.Lower` asks of a `view`. -/
-def canView (p : CoreK.Program) (a t : CoreK.TyId) : Bool :=
-  match p.kindOf t with
-  | .cls _ => p.sub a t && (p.owns t || !p.owns a)
-  | _ => p.same a t
-
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/
 def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   let external := (← read).externals
@@ -278,7 +272,7 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   -- The holding goes over to the value as it is seen from here on.
   | "view", [to] =>
     let sigma := (← get).sigma
-    unless !ps.any holdsFunction || given.all (canView sigma · to) do
+    unless !ps.any holdsFunction || given.all (sigma.canView · to) do
       stop "a function value as one with other parameters or another result is not supported yet"
     return { op := .view to, operands, takes := toKeep }
   | "make", [to] => return { op := .make to "", operands, takes := toKeep }

@@ -522,7 +522,7 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
   obtain ⟨aty, v, ha, h1⟩ := bind_ok hg
   have := atom_state ha
   subst v
-  obtain ⟨hk, h2⟩ := need_bind_ok h1
+  obtain ⟨-, h2⟩ := need_bind_ok h1
   obtain ⟨live, h2⟩ := need_bind_ok h2
   obtain ⟨isVar, h3⟩ := need_bind_ok h2
   obtain ⟨x, u, hfr, hbody⟩ := bind_ok h3
@@ -540,7 +540,7 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
       · exact held_add hw hx (List.Sublist.refl _)
     · exact held_same hw x
   · intro sf keep hn ht code
-    refine .view hc hn ht (fun own => ?_) code
+    refine .view hc hn ht ?_ code
     cases a with
     | lit _ => cases isVar
     | var z =>
@@ -552,13 +552,7 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
           exact List.mem_append_right _ (by simp [SCtl.vars, atomVars])))
         have hty : aty = s.T z := (Prod.mk.inj (Except.ok.inj ha)).1.symm
         have free : cx.sig.owns aty = false := by simpa [hh] using live
-        -- Only a class above can carry a holding where the operand's type carries none.
-        refine .inr ⟨?_, z, rfl, by rw [keep z hz, ← hty]; exact free⟩
-        have same {b : TyId} (h : cx.sig.same aty b = true) : cx.sig.owns b = false := (same_kind h).1 ▸ free
-        cases k : cx.sig.kindOf ty with
-        | cls _ => rfl
-        | unowned _ | ref _ => rw [owns_of_no_parts (by rw [k]; rfl), Program.ownLeaf, k] at own; cases own
-        | _ => rw [k] at hk; rw [same hk] at own; cases own
+        exact .inr ⟨z, rfl, by rw [keep z hz, ← hty]; exact free⟩
 
 private theorem needFits_ok {ts : List TyId} {what : String} (h : needFits cx as ts what s = .ok ((), t)) :
     as.length = ts.length ∧ t = s := by

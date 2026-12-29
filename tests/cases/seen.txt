@@ -527,3 +527,4 @@ review | ch4/variant-layers.pet | 3.2.4 3.5.1e2: found by the same rule
 author | ch3/beside-some.pet | 3.2.4h 3.2.1f 3.5.1e6: also beside items that are there, a `None`, and items of three depths
 review | ch4/variant-layers.pet | 3.5.1e6 3.2.4h: a number or `None` is looked for beside a Variant and beside a layer around one
 review | ch4/variant-layers.pet | 3.8.1b 4.4.2a: a number in a `Variant?` is matched by its value, and one in a Variant by its kind
+run | ch4/upcast-holds.pet | 4.2.2.1 2.6.2.3b: a Result within a Settled or a Result, of which some sides are held and others not

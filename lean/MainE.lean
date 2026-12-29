@@ -206,6 +206,16 @@ def runCases : List RunCase := [
   -- A view to a script class keeps the binding; one to an engine class keeps the object alone.
   { file := "view-binding.e", entry := "views", args := [ref 1 2]
     expect := " => ok(obj1@2, obj1) gives []" },
+  { file := "view-parts.e", entry := "views", args := [.arm "Finished" (.product [.arm "Some" (.product [ref 1 2])])]
+    expect := " => ok(Finished(Some(obj1)), Finished(Some(obj1@2))) gives []" },
+  { file := "view-parts.e", entry := "mixed", args := [.arm "Ok" (.product [obj 3])]
+    expect := " => ok(Ok(obj3)) gives []" },
+  { file := "view-parts.e", entry := "mixed", args := [.arm "Err" (.product [plain])]
+    expect := " => ok(Err(ref1)) gives [ref1]" },
+  { file := "view-parts.e", entry := "lent", args := [.arm "Ok" (.product [.handle 2])]
+    script := [rel], expect := "inspect(Ok(#2)) => ok() gives []" },
+  { file := "view-parts.e", entry := "lent", args := [.arm "Err" (.product [plain])]
+    script := [rel], expect := "inspect(Err(ref1)) => ok() gives []" },
   -- The stop self-check (§8.2.3 point 5): a planned stop ends a task at its next check, and a
   -- helper called in it; sync(i) does not look.
   { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, ref 1 1]

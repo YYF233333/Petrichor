@@ -1,0 +1,300 @@
+#> each case is a program
+# §2.6.2 item 3 for what stands in `T?`, `Result` and `Settled`: it goes where its base class or its interface
+# is asked for, on each layer and side by itself.
+
+
+#> 2.6.2.3b: an optional object goes where one of its base class is asked for
+#> call up()
+#>   true false
+#>   true false
+class Item extends RefCounted:
+	pass
+
+func base(x: Item?) -> RefCounted?:
+	return x
+
+func any(x: Node?) -> Object?:
+	return x
+
+@reflect func up() -> void:
+	print(base(None) == None, " ", base(Item.new()) == None)
+	var n := Node.new()
+	print(any(None) == None, " ", any(n) == None)
+	n.free()
+
+
+#> 2.6.2.3b: so does one in more layers and in a Result
+#> call deep()
+#>   None Some(None)
+#>   Err(1)
+class Item extends RefCounted:
+	pass
+
+func layers(x: Item??) -> RefCounted??:
+	return x
+
+func result(x: Result[Item, int]) -> Result[RefCounted, int]:
+	return x
+
+@reflect func deep() -> void:
+	print(layers(None), " ", layers(Some(None)))
+	print(result(Err(1)))
+
+
+#> 2.6.2.3b 2.6.2.2a 3.1.1.1: every class and interface on the way up takes it, and it stays the object that it was
+#> call same()
+#>   true true true
+#>   true true true true
+#>   true true true false
+#> call nothing()
+#>   None None None None None None None None None
+interface Named:
+	func who() -> String
+
+class Tag extends RefCounted implements Named:
+	pub func who() -> String: return "tag"
+
+class Spot extends Node implements Named:
+	pub func who() -> String: return "spot"
+
+class Plain extends Object:
+	pass
+
+func tag_counted(x: Tag?) -> RefCounted?: return x
+func tag_object(x: Tag?) -> Object?: return x
+func tag_named(x: Tag?) -> Named?: return x
+func spot_node(x: Spot?) -> Node?: return x
+func spot_object(x: Spot?) -> Object?: return x
+func spot_named(x: Spot?) -> Named?: return x
+func named_object(x: Named?) -> Object?: return x
+func node_object(x: Node?) -> Object?: return x
+func plain_object(x: Plain?) -> Object?: return x
+
+@reflect func same() -> void:
+	var tag := Tag.new()
+	var spot := Spot.new()
+	var timer := Timer.new()
+	var plain := Plain.new()
+	print(tag_counted(tag) == tag, " ", tag_object(tag) == tag, " ", tag_named(tag) == tag)
+	print(spot_node(spot) == spot, " ", spot_object(spot) == spot, " ", spot_named(spot) == spot, " ", named_object(spot) == spot)
+	print(node_object(timer) == timer, " ", plain_object(plain) == plain, " ", named_object(tag) == tag, " ", node_object(timer) == spot)
+	spot.free()
+	timer.free()
+	plain.free()
+
+@reflect func nothing() -> void:
+	print(tag_counted(None), " ", tag_object(None), " ", tag_named(None), " ", spot_node(None), " ", spot_object(None), " ", spot_named(None), " ", named_object(None), " ", node_object(None), " ", plain_object(None))
+
+
+#> 2.6.2.3b 3.1.1.3a 3.1.1.3b: each layer stays as it is, and new ones go around them
+#> call layers()
+#>   None Some(None) true
+#>   None Some(None) true
+#>   None Some(None) Some(Some(None)) true
+#>   Some(None) true
+#>   Some(Some(None)) true
+#>   drop a
+func counted(x: Item??) -> RefCounted??: return x
+func nodes(x: Node??) -> Object??: return x
+func three(x: Item???) -> Object???: return x
+func one_more(x: Node?) -> Object??: return x
+func two_more(x: Item?) -> RefCounted???: return x
+
+@reflect func layers() -> void:
+	var item := Item.new("a")
+	var node := Node.new()
+	print(counted(None), " ", counted(Some(None)), " ", counted(item).unwrap().unwrap() == item)
+	print(nodes(None), " ", nodes(Some(None)), " ", nodes(node).unwrap().unwrap() == node)
+	print(three(None), " ", three(Some(None)), " ", three(Some(Some(None))), " ", three(item).unwrap().unwrap().unwrap() == item)
+	print(one_more(None), " ", one_more(node).unwrap().unwrap() == node)
+	print(two_more(None), " ", two_more(item).unwrap().unwrap().unwrap() == item)
+	node.free()
+
+
+#> 2.6.2.3b 3.1.1.4: one side of a Result goes up while the other stays, and both go up together, also in layers
+#> call sides()
+#>   true Err(1)
+#>   true Ok(2)
+#>   true Err(3)
+#>   true Ok(4)
+#>   true None None true
+#>   true None None true
+#>   None Some(Ok(None)) Some(Err(None)) true true
+#>   drop a
+func good(r: Result[Item, int]) -> Result[RefCounted, int]: return r
+func bad(r: Result[int, Item]) -> Result[int, RefCounted]: return r
+func good_node(r: Result[Node, int]) -> Result[Object, int]: return r
+func bad_node(r: Result[int, Node]) -> Result[int, Object]: return r
+func both(r: Result[Node, Item]) -> Result[Object, RefCounted]: return r
+func crossed(r: Result[Item, Node]) -> Result[Object, Object]: return r
+func within(r: Result[Item?, Node?]?) -> Result[RefCounted?, Object?]?: return r
+
+@reflect func sides() -> void:
+	var item := Item.new("a")
+	var node := Node.new()
+	print(good(Ok(item)).unwrap() == item, " ", good(Err(1)))
+	print(bad(Err(item)).err() == item, " ", bad(Ok(2)))
+	print(good_node(Ok(node)).unwrap() == node, " ", good_node(Err(3)))
+	print(bad_node(Err(node)).err() == node, " ", bad_node(Ok(4)))
+	print(both(Ok(node)).ok() == node, " ", both(Ok(node)).err(), " ", both(Err(item)).ok(), " ", both(Err(item)).err() == item)
+	print(crossed(Ok(item)).ok() == item, " ", crossed(Ok(item)).err(), " ", crossed(Err(node)).ok(), " ", crossed(Err(node)).err() == node)
+	print(within(None), " ", within(Ok(None)), " ", within(Err(None)), " ", within(Ok(item)).unwrap().ok().unwrap() == item, " ", within(Err(node)).unwrap().err().unwrap() == node)
+	node.free()
+
+
+#> 2.6.2.3b 3.1.1.4: what a task has ended with goes up as its value does, and what stopped it stays
+#> call ended()
+#>   item true
+#>   node true
+#>   maybe Some(Finished(None)) None
+#>   Cancelled(0)
+#>   drop a
+signal never()
+
+async func gives_item(x: Item) -> Item:
+	return x
+
+async func gives_node(x: Node) -> Node:
+	return x
+
+async func gives_none() -> Node?:
+	return None
+
+async func waits() -> Node:
+	await never
+	return Node.new()
+
+func item_up(s: Settled[Item]) -> Settled[RefCounted]: return s
+func node_up(s: Settled[Node]) -> Settled[Object]: return s
+func maybe_up(s: Settled[Node?]?) -> Settled[Object?]?: return s
+
+@reflect func ended() -> void:
+	ends().detach()
+
+async func ends() -> void:
+	var item := Item.new("a")
+	var node := Node.new()
+	match item_up(await gives_item(item).settled()):
+		Finished(var x): print("item ", x == item)
+		Cancelled(_): print("not reached")
+	match node_up(await gives_node(node).settled()):
+		Finished(var x): print("node ", x == node)
+		Cancelled(_): print("not reached")
+	print("maybe ", maybe_up(await gives_none().settled()), " ", maybe_up(None))
+	var t := waits()
+	t.cancel()
+	print(node_up(await t.settled()))
+	node.free()
+
+
+#> 2.7.3.1b 2.6.2.3b: a `T?` goes to the bound of `T` and to all above it
+#> call generic()
+#>   true true None None
+#>   true Some(None)
+#>   true true
+#>   true
+#>   variable gone
+#>   drop a
+#>   end
+func counted[T: RefCounted](x: T?) -> RefCounted?: return x
+func object[T: RefCounted](x: T?) -> Object?: return x
+func deep[T: RefCounted](x: T??) -> Object??: return x
+func sides[T: RefCounted](r: Result[T, T?]) -> Result[Object, RefCounted?]: return r
+
+class Box[T: RefCounted]:
+	var held: T?
+
+	func _init(x: T?) -> void:
+		held = x
+
+	func up() -> Object?:
+		return held
+
+@reflect func generic() -> void:
+	var item: Item? = Item.new("a")
+	print(counted(item) == item, " ", object(item) == item, " ", counted[Item](None), " ", object[RefCounted](None))
+	print(deep[Item](item).unwrap() == item, " ", deep[Item](Some(None)))
+	print(sides[Item](Ok(item.unwrap())).ok() == item, " ", sides[Item](Err(item)).err().unwrap() == item)
+	var o := Box[Item].new(item).up()
+	print(o == item)
+	item = None
+	print("variable gone")
+	o = None
+	print("end")
+
+
+#> 2.7.3.1b 2.6.2.3b 4.2.2.1: also where the bound is a Node, with an interface beside it
+#> call generic_nodes()
+#>   true true true
+#>   true None None None
+#>   spot
+#>   end
+interface Named:
+	func who() -> String
+
+class Spot extends Node implements Named:
+	pub func who() -> String: return "spot"
+
+func node[T: Node](x: T?) -> Node?: return x
+func object[T: Node](x: T?) -> Object?: return x
+func named[T: Node & Named](x: T?) -> Named?: return x
+
+@reflect func generic_nodes() -> void:
+	var spot := Spot.new()
+	var timer := Timer.new()
+	print(node(spot) == spot, " ", object(spot) == spot, " ", named(spot) == spot)
+	print(object(timer) == timer, " ", node[Timer](None), " ", object[Spot](None), " ", named[Spot](None))
+	print(named(spot).unwrap().who())
+	spot.free()
+	timer.free()
+	print("end")
+
+
+#> 2.6.2.3b 2.6.2.2c: a scene goes up with its root, and to the classes above a scene, a class with type arguments to those above it
+#> needs Godot
+#> call f()
+#>   true true true true true
+#>   true true true
+#>   end
+class Spot extends Node:
+	pass
+
+class Box[T]:
+	var held: T? = None
+
+class Ints extends Box[int]:
+	pass
+
+func to_node(x: PackedScene[Spot]?) -> PackedScene[Node]?: return x
+func to_bare(x: PackedScene[Spot]?) -> PackedScene?: return x
+func to_resource(x: PackedScene[Spot]?) -> Resource?: return x
+func to_counted(x: PackedScene?) -> RefCounted?: return x
+func side(r: Result[PackedScene[Spot], int]) -> Result[Object, int]: return r
+func box_up(x: Box[int]?) -> RefCounted?: return x
+func box_side(x: Result[int, Box[Item]]) -> Result[int, Object]: return x
+
+@reflect func f() -> void:
+	var s := PackedScene.new()
+	var x: PackedScene[Spot]? = s as PackedScene[Spot]
+	print(x == None, " ", to_node(x) == None, " ", to_bare(x) == None, " ", to_resource(x) == None, " ", side(Err(1)).err() == 1)
+	print(to_counted(s) == s, " ", box_up(Box[int].new()) != None, " ", box_side(Err(Box[Item].new())).err() != None)
+	print("end")
+
+
+#> 2.6.2.3b 2.7.3.3a: a class goes up to its generic base with the arguments that it gives
+#> call f()
+#>   true
+#>   true
+class Box[T]:
+	var held: T? = None
+
+class Ints extends Box[int]:
+	pass
+
+func bare(x: Ints) -> Box[int]: return x
+func up(x: Ints?) -> Box[int]?: return x
+
+@reflect func f() -> void:
+	var i := Ints.new()
+	print(bare(i) == i)
+	print(up(i) == i)

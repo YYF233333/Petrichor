@@ -1,0 +1,604 @@
+#> each case is a program
+# §4.2.2 and §4.3 for a value that goes up within `T?`, `Result` or `Settled` (§2.6.2 item 3): what it holds, which
+# object it is, and what is left of the script instance that it came from.
+
+
+#> 4.2.2.1 2.6.2.3b 4.3.1.2b: an Item? holds as much when it is an Object?, until the variable ends or gets another value
+#> call replaced()
+#>   true true
+#>   variable gone
+#>   drop a
+#>   another one
+#>   drop b
+#>   a third one
+#>   end
+#>   drop c
+#> call in_a_block()
+#>   inside
+#>   drop d
+#>   outside
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+@reflect func replaced() -> void:
+	var a := made("a")
+	var o: Object? = a
+	var r: RefCounted? = a
+	print(o == a, " ", r == o)
+	r = None
+	a = None
+	print("variable gone")
+	o = made("b")
+	print("another one")
+	a = made("c")
+	o = a
+	print("a third one")
+	a = None
+	print("end")
+
+@reflect func in_a_block() -> void:
+	if true:
+		var o: Object? = made("d")
+		print("inside")
+	print("outside")
+
+
+#> 4.2.2.1 2.6.2.3b: a Node? that goes up to an Object? is held by nobody, and letting go of it does nothing to it
+#> call not_held()
+#>   true
+#>   true true
+#>   drop a
+#>   true
+#>   end
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+@reflect func not_held() -> void:
+	var n := Node.new()
+	var maybe: Node? = n
+	var o: Object? = maybe
+	o = None
+	print(is_instance_valid(n))
+	o = maybe
+	var copies: Array[Object?] = [o, maybe, o]
+	copies.clear()
+	print(is_instance_valid(n), " ", o == n)
+	o = made("a")
+	o = maybe
+	print(is_instance_valid(n))
+	n.free()
+	o = None
+	print("end")
+
+
+#> 4.2.2.1 2.6.2.3b: of the two sides of a Result one can be held and the other not, before and after
+#> call one_side()
+#>   true true
+#>   source gone
+#>   drop a
+#>   gone
+#>   end
+#>   drop b
+#> call other_side()
+#>   source gone
+#>   true
+#>   drop c
+#>   end
+func up(r: Result[Node, Item]) -> Result[Object, RefCounted]:
+	return r
+
+func up_crossed(r: Result[Item, Node]) -> Result[Object, Object]:
+	return r
+
+@reflect func one_side() -> void:
+	var n := Node.new()
+	var good: Result[Node, Item] = Ok(n)
+	var bad: Result[Node, Item] = Err(Item.new("a"))
+	var g := up(good)
+	var b := up(bad)
+	print(g.ok() == good.ok(), " ", b.err() == bad.err())
+	bad = good
+	print("source gone")
+	b = g
+	print("gone")
+	g = up(Err(Item.new("b")))
+	n.free()
+	print("end")
+
+@reflect func other_side() -> void:
+	var n := Node.new()
+	var r: Result[Item, Node] = Ok(Item.new("c"))
+	var o := up_crossed(r)
+	r = Err(n)
+	print("source gone")
+	print(is_instance_valid(n))
+	o = r
+	o = up_crossed(r)
+	n.free()
+	print("end")
+
+
+#> 4.2.2.1 2.6.2.3b 4.3.1.2b: the same in two layers, and in what a task has ended with
+#> call layers()
+#>   source gone
+#>   drop a
+#>   Some(None)
+#>   end
+#>   drop b
+#> call ended()
+#>   source gone
+#>   drop c
+#>   gone
+#>   end
+#>   drop d
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+async func gives(name: String) -> Item:
+	return Item.new(name)
+
+@reflect func layers() -> void:
+	var x: Item?? = Some(made("a"))
+	var y: RefCounted?? = x
+	x = None
+	print("source gone")
+	x = Some(None)
+	y = x
+	print(y)
+	x = Some(made("b"))
+	y = x
+	x = None
+	print("end")
+
+@reflect func ended() -> void:
+	ends().detach()
+
+async func ends() -> void:
+	var s: Settled[Item]? = await gives("c").settled()
+	var w: Settled[RefCounted]? = s
+	s = None
+	print("source gone")
+	w = None
+	print("gone")
+	w = await gives("d").settled()
+	print("end")
+
+
+#> 4.2.2.1 2.6.2.3b: an interface holds what is counted and leaves a Node alone, and so does an Object? made from it
+#> call through_interface()
+#>   t
+#>   drop t
+#>   spot
+#>   true true
+#>   end
+#>   drop u
+interface Named:
+	func who() -> String
+
+class Tag extends Item implements Named:
+	pub func who() -> String: return name
+
+class Spot extends Node implements Named:
+	pub func who() -> String: return "spot"
+
+@reflect func through_interface() -> void:
+	var spot := Spot.new()
+	var maybe: Spot? = spot
+	var tag: Tag? = Tag.new("t")
+	var who: Named? = tag
+	tag = None
+	print(who.unwrap().who())
+	who = maybe
+	print(who.unwrap().who())
+	var o: Object? = who
+	who = None
+	print(is_instance_valid(spot), " ", o == spot)
+	spot.free()
+	who = Tag.new("u")
+	o = who
+	who = None
+	print("end")
+
+
+#> 4.3.1.1b 4.2.2.1: what only the statement has stays until the statement ends
+#> call temporary()
+#>   got 1
+#>   drop a
+#>   after
+#>   drop b
+#>   end
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+func up(x: Item?) -> Object?:
+	return x
+
+func take(x: Object?) -> int:
+	return 0 if x == None else 1
+
+@reflect func temporary() -> void:
+	print("got ", take(made("a")))
+	print("after")
+	up(made("b"))
+	print("end")
+
+
+#> 4.3.1.2b 4.3.1.2d: after two ways, or from round to round, the variable holds what it was given last
+#> call ways(true)
+#>   true
+#>   end
+#> call ways(false)
+#>   false
+#>   end
+#>   drop a
+#> call rounds()
+#>   0 false
+#>   drop b
+#>   1 true
+#>   2 false
+#>   end
+#>   drop c
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+@reflect func ways(c: bool) -> void:
+	var n := Node.new()
+	var maybe: Node? = n
+	var o: Object?
+	if c:
+		o = maybe
+	else:
+		o = made("a")
+	print(o == n)
+	n.free()
+	print("end")
+
+@reflect func rounds() -> void:
+	var xs: Array[Item?] = [made("b"), None, made("c")]
+	var last: Object? = None
+	for i in 3:
+		last = xs[i]
+		xs[i] = None
+		print(i, " ", last == None)
+	print("end")
+
+
+#> 4.2.2.2b 3.1.1.1 4.4.2g: going up asks nothing of an object that is gone: it is no None and no other object, and only its use fails
+#> needs Godot
+#> call gone_before()
+#>   false true false
+#>   true false true
+#>   ! ObjectFreed at `o.unwrap().get_class()`
+#> call gone_after()
+#>   false
+#>   ! ObjectFreed at `x.get_class()`
+#> call gone_script()
+#>   false true
+#>   ! ObjectFreed at `as_node.unwrap().get_child_count()`
+#> call gone_interface()
+#>   false true
+#>   ! BindingTerminated at `named.unwrap().who()`
+interface Named:
+	func who() -> String
+
+class Spot extends Node implements Named:
+	pub func who() -> String: return "spot"
+
+func up(x: Node?) -> Object?: return x
+func side(r: Result[Node, int]) -> Result[Object, int]: return r
+func spot_node(x: Spot?) -> Node?: return x
+func spot_named(x: Spot?) -> Named?: return x
+
+@reflect func gone_before() -> void:
+	var n := Node.new()
+	var other := Node.new()
+	n.free()
+	other.free()
+	var o := up(n)
+	print(o == None, " ", o == n, " ", o == other)
+	var r := side(Ok(n))
+	print(r.unwrap() == n, " ", is_instance_valid(r.unwrap()), " ", r.err() == None)
+	print(o.unwrap().get_class())
+
+@reflect func gone_after() -> void:
+	var n := Node.new()
+	var r := side(Ok(n))
+	n.free()
+	print(r.ok() == None)
+	match r:
+		Ok(var x): print(x.get_class())
+		Err(_): print("not reached")
+
+@reflect func gone_script() -> void:
+	var s := Spot.new()
+	s.free()
+	var as_node := spot_node(s)
+	print(as_node == None, " ", as_node == s)
+	print(as_node.unwrap().get_child_count())
+
+@reflect func gone_interface() -> void:
+	var s := Spot.new()
+	s.free()
+	var named := spot_named(s)
+	print(named == None, " ", named == s)
+	print(named.unwrap().who())
+
+
+#> 4.2.2.2b 3.1.3.2b 3.1.3b: as a Node? a Spot? is the object alone, which outlasts the script and is seen with the next one
+#> needs Godot
+#> call stripped()
+#>   true Some(6)
+#>   false None 0
+#>   true Some(5)
+#> call stripped_within()
+#>   true true true true true
+#>   false false false false false
+#>   true true true true true
+interface Named:
+	func who() -> String
+
+class Spot extends Node implements Named:
+	var hp: int = 5
+
+	pub func who() -> String: return "spot"
+
+func up(x: Spot?) -> Node?: return x
+func two(x: Spot??) -> Object??: return x
+func good(r: Result[Spot, int]) -> Result[Node, int]: return r
+func bad(r: Result[int, Spot]) -> Result[int, Object]: return r
+func plain(x: Named?) -> Object?: return x
+func within(r: Result[Spot?, int]?) -> Result[Node?, int]?: return r
+
+@reflect func stripped() -> void:
+	var s := Spot.new()
+	s.queue_free()
+	s.hp = 6
+	var n := up(s)
+	print(n is Spot, " ", hp_of(n))
+	s.set_script(null)
+	print(n is Spot, " ", hp_of(n), " ", n.unwrap().get_child_count())
+	s.set_script(Spot)
+	print(n is Spot, " ", hp_of(n))
+
+func hp_of(n: Node?) -> int?:
+	return (n as Spot).map(func(s: Spot): return s.hp)
+
+@reflect func stripped_within() -> void:
+	var s := Spot.new()
+	s.queue_free()
+	var a := two(s)
+	var b := good(Ok(s))
+	var c := bad(Err(s))
+	var d := plain(s)
+	var e := within(Ok(s))
+	print(a is Spot, " ", b.unwrap() is Spot, " ", c.err() is Spot, " ", d is Spot, " ", e.unwrap().ok() is Spot)
+	s.set_script(null)
+	print(a is Spot, " ", b.unwrap() is Spot, " ", c.err() is Spot, " ", d is Spot, " ", e.unwrap().ok() is Spot)
+	s.set_script(Spot)
+	print(a is Spot, " ", b.unwrap() is Spot, " ", c.err() is Spot, " ", d is Spot, " ", e.unwrap().ok() is Spot)
+
+
+#> 4.2.2.2a 4.2.2.2b 3.1.3.2a: as a Named? it stays with the script instance that it came from
+#> needs Godot
+#> call kept()
+#>   spot
+#>   false true
+#>   ! BindingTerminated at `n.unwrap().who()`
+#> call split()
+#>   true true
+#>   false true
+#>   0
+#>   ! BindingTerminated at `good.unwrap().who()`
+interface Named:
+	func who() -> String
+
+class Spot extends Node implements Named:
+	pub func who() -> String: return "spot"
+
+func up(x: Spot?) -> Named?: return x
+func sides(r: Result[Spot, Spot]) -> Result[Named, Node]: return r
+
+func said(n: Named?) -> String:
+	return n.unwrap().who()
+
+func new_script(n: Node) -> void:
+	n.set_script(null)
+	n.set_script(Spot)
+
+@reflect func kept() -> void:
+	var s := Spot.new()
+	s.queue_free()
+	var named := up(s)
+	print(said(named))
+	new_script(s)
+	print(named is Spot, " ", named == s)
+	print(said(named))
+
+@reflect func split() -> void:
+	var s := Spot.new()
+	s.queue_free()
+	var good := sides(Ok(s))
+	var bad := sides(Err(s))
+	print(good.unwrap() is Spot, " ", bad.err() is Spot)
+	new_script(s)
+	print(good.unwrap() is Spot, " ", bad.err() is Spot)
+	print(bad.err().unwrap().get_child_count())
+	print(good.unwrap().who())
+
+
+#> 4.4.2g 4.2.2.2b 4.5.1f3: what went up with the script and what went up without it are one object, wherever they are compared
+#> needs Godot
+#> call one_object()
+#>   true true true false
+#>   true 1 1 true 1
+#>   true 0
+#>   true true
+#> call one_key()
+#>   1 2
+#>   true
+class Spot extends Node:
+	pass
+
+struct Bag:
+	var held: Object?
+
+func up(x: Spot?) -> Object?: return x
+func node_up(x: Node?) -> Object?: return x
+func side(r: Result[Spot, int]) -> Result[Object, int]: return r
+
+@reflect func one_object() -> void:
+	var s := Spot.new()
+	s.queue_free()
+	var n: Node = s
+	var before := up(s)
+	var good := side(Ok(s))
+	s.set_script(null)
+	var after := node_up(n)
+	print(before == after, " ", s == after, " ", up(s) == after, " ", before == None)
+	var xs: Array[Object?] = [None, before]
+	var ys: Array[Object?] = [None, after]
+	print(xs == ys, " ", xs.find(after), " ", ys.find(before), " ", after in xs, " ", xs.count(after))
+	var deep: Array[Object??] = [before]
+	var deep_after: Array[Object??] = [after]
+	print(deep == deep_after, " ", deep.find(after))
+	var good_after: Result[Object, int] = Ok(n)
+	print(good == good_after, " ", Bag(held = before) == Bag(held = after))
+
+@reflect func one_key() -> void:
+	var s := Spot.new()
+	s.queue_free()
+	var n: Node = s
+	var before := up(s)
+	s.set_script(null)
+	var after := node_up(n)
+	var keys: Dictionary[Object?, int] = {before: 1}
+	keys[after] = 2
+	print(keys.size(), " ", keys[before])
+	print({before: 1} == {after: 1})
+
+
+#> 4.4.2g 4.4.2f 4.4.2h 4.2.2.2b: also as a key with more around it
+#> needs Godot
+#> call key_within()
+#>   1 Some(4)
+#>   1 Some(6)
+class Spot extends Node:
+	pass
+
+func up(x: Spot?) -> Object?: return x
+func side(r: Result[Spot, int]) -> Result[Object, int]: return r
+
+@reflect func key_within() -> void:
+	var s := Spot.new()
+	s.queue_free()
+	var n: Node = s
+	var before := up(s)
+	var good := side(Ok(s))
+	s.set_script(null)
+	var after: Object? = n
+	var deep: Dictionary[Object??, int] = {before: 3}
+	deep[after] = 4
+	print(deep.size(), " ", deep.get(before))
+	var sides: Dictionary[Result[Object, int], int] = {good: 5}
+	sides[Ok(n)] = 6
+	print(sides.size(), " ", sides.get(good))
+
+
+#> 4.2.2.1 2.6.2.3b: a Result within a Settled or a Result, of which some sides are held and others not
+#> call f()
+#>   true None true None
+#>   true true
+#>   drop b
+#>   gone
+#>   drop a
+signal never()
+
+async func gives(r: Result[Node, Item]) -> Result[Node, Item]:
+	return r
+
+func up(s: Settled[Result[Node, Item]]) -> Settled[Result[Object, RefCounted]]: return s
+func nested(r: Result[Result[Item?, int], Node]??) -> Result[Result[Object?, int], Object]??: return r
+
+@reflect func f() -> void:
+	g().detach()
+
+async func g() -> void:
+	var n := Node.new()
+	var item := Item.new("a")
+	var s := up(await gives(Err(item)).settled())
+	match s:
+		Finished(var r): print(r.err() == item, " ", r.ok(), " ", up(await gives(Ok(n)).settled()) != s, " ", r.ok())
+		Cancelled(_): pass
+	var inner: Result[Item?, int] = Ok(Item.new("b"))
+	var r := nested(Ok(inner))
+	print(r.unwrap().unwrap().ok().unwrap().ok() != None, " ", nested(Err(n)).unwrap().unwrap().err() == n)
+	inner = Err(1)
+	r = None
+	print("gone")
+	n.free()
+
+
+#> 4.3.1.2e 4.2.2.1: a task that waits holds what went up before, and lets go of it at its end
+#> call start()
+#> call go_on()
+#>   woke true true
+#>   drop a
+signal go()
+
+@reflect func start() -> void:
+	waits(Item.new("a")).detach()
+
+@reflect func go_on() -> void:
+	go.emit()
+
+async func waits(x: Item?) -> void:
+	var o: Object? = x
+	x = None
+	var n := Node.new()
+	var maybe: Node? = n
+	var p: Object? = maybe
+	await go
+	print("woke ", o != None, " ", p == n)
+	n.free()
+
+
+#> 4.3.1.2e 4.2.2.1 5.3.2.2a: or when it is stopped
+#> call start()
+#>   drop a
+#>   Cancelled(0)
+signal go()
+
+@reflect func start() -> void:
+	over().detach()
+
+async func over() -> void:
+	var t := waits(Item.new("a"))
+	t.cancel()
+	print(await t.settled())
+
+async func waits(x: Item?) -> void:
+	var o: Object? = x
+	x = None
+	await go
+	print("not reached ", o == None)
+
+
+#> 4.2.2.2b 3.1.3.2b: a Variant made of it after the script went has no script either
+#> needs Godot
+#> call f()
+#>   false true
+#>   true
+class Spot extends Node:
+	pass
+
+func up(x: Spot?) -> Object?: return x
+
+@reflect func f() -> void:
+	var s := Spot.new()
+	s.queue_free()
+	var o := up(s)
+	s.set_script(null)
+	var v: Variant = o
+	print(v is Spot, " ", v == s)
+	s.set_script(Spot)
+	print((o as Spot).unwrap() is Spot and v is Spot)

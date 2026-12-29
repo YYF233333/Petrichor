@@ -811,8 +811,7 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
         rcases hk with ⟨b, hk⟩ | hk
         · -- What the frame has as an `Unowned` counts as lent to it from then on.
           have hkE : cx.p.sigma.kindOf ty = .unowned b := (kindOf_entries es ty).symm.trans hk
-          have ho : cx.p.sigma.owns ty = false := by
-            rw [owns_of_no_parts (by rw [hkE]; rfl), Program.ownLeaf, hkE]
+          have ho := owns_ref (.inr hkE)
           have pure : execStmt (kprog cx es) ⟨[fr], st.store, .run⟩ fr [] (.pure x ty (opRef "view" noRef) #[a]) =
               (single { written fr x (cx.sig.viewVal ty ev.v) with
                 lent := fr.lent ++ (cx.sig.viewVal ty ev.v).tokens } st.store tr).1 := by
@@ -844,16 +843,12 @@ private theorem execute (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h
             rw [tag] at moves ⊢
             exact moves
           | false =>
-            -- The operand's type carries none, so its object is one that nobody releases.
-            obtain ⟨hcls, z, rfl, hz⟩ := (held ho).resolve_left (by rw [hh]; simp)
-            obtain ⟨_, hkc⟩ : ∃ r, (kprog cx es).kindOf ty = .cls r := by
-              rw [show (kprog cx es).kindOf ty = cx.sig.kindOf ty from kindOf_entries es ty]
-              cases e : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
+            obtain ⟨z, rfl, hz⟩ := held.resolve_left (by rw [hh]; simp)
             have tagless : heldTag st.held ev = none := by
               cases e : heldTag st.held ev with
               | none => rfl
               | some t => exact absurd ((heldTag_atom A.held arg).1 t e).2 (by rw [hh]; simp)
-            have free : ev.v.tokens = [] := F.view hblk hp hq rfl rfl rfl hkc
+            have free : ev.v.tokens = [] := F.view hblk hp hq rfl rfl rfl ((owns_entries es _).trans ho)
               (by simp [Program.entry, A.entry, S.entry]) S.lowered.types val ((owns_entries es _).trans hz)
             simp only [hh, Bool.false_eq_true, ↓reduceIte] at next
             rw [tagless]

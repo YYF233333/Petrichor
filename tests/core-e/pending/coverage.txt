@@ -65,7 +65,8 @@
 2.6.1 | the kinds of types | the type nodes of CoreK/Syntax.lean | TyNode | form | -
 2.6.2.1 | type equality | ids of one hash-consed table | TyNode | runs | -
 2.6.2.2 | nominal subtypes | view T | class extends, implements, interface | runs | dispatch.e
-2.6.2.3 | upcast under T?, Result, Task, Settled | view T; the slots and the task stay as they are | view at any type | form | upcast-task.e
+2.6.2.3 | upcast under T?, Result, Task, Settled | view T | view | runs | view-parts.e
+2.6.2.3 | awaiting an upcast Task | view T; the task stays as it is | task.wait | form | upcast-task.e
 2.6.2.3 | upcast to Object or an interface: what the holding becomes | view T; the result carries a holding | value.drop | form | upcast-held.e
 2.6.2.3 | upcast between Node and Object at a call: the holding on nothing | value | view at any type | form | upcast-mixed.e
 2.6.2.3 | upcast of a function | view T; the function stays the same one | view at any type | form | upcast.e

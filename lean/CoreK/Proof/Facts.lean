@@ -415,25 +415,33 @@ theorem SigmaFacts.up (hs : SigmaFacts p) {a t : TyId} (hsub : p.sub a t = true)
     simp only [hm, hn, Option.any_some, Bool.and_eq_true, List.contains_iff_mem] at h ⊢
     exact ⟨⟨⟨h.1.1.1, hs.above.trans (by simp [h.1.1.1]) h.1.1.2 hmem⟩, h.1.2⟩, h.2⟩
 
-/-- What is lent as a type above is one of that type. -/
-theorem fits_lent {v : Value} {a t u : TyId} (hs : SigmaFacts p) (hk : p.kindOf t = .ref u) (hd : p.deref u = u)
-    (h : p.sameLent a u = true) (hv : p.Fits v a) : p.Fits (p.viewVal t v) t := by
-  rw [Program.Fits, hasTy_ref (.inl hk) hd]
-  rcases (Bool.or_eq_true _ _).mp h with h | h
-  · rw [viewVal_same (a := a) (by rwa [deref_ref (.inl hk)])]
-    exact fits_same hs.up h hv
-  · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨ra, ru, ka, ku, hr⟩ := hs.sub_ref h.1
-    have : p.viewVal t v = p.viewVal u v := by simp only [Program.viewVal, deref_ref (.inl hk), hd]
-    rw [this]
-    exact fits_view ka ku hr h.2 (hs.up h.1) hv
+theorem fits_valueView {v : Value} {a t : TyId} (hs : SigmaFacts p) (h : p.valueView a t = true)
+    (hv : p.Fits v a) : p.Fits (p.viewVal t v) t := by
+  refine fits_part ?_ (Bool.and_eq_true_iff.mp h).2 hv
+  intro b u w sub ho hw
+  obtain ⟨_, _, kb, ku, hr⟩ := hs.sub_ref sub
+  exact fits_view kb ku hr ho (hs.up sub) hw
 
-/-- A view keeps the object, so the holdings that come with the value. -/
+theorem fits_lent {v : Value} {a t u : TyId} (hs : SigmaFacts p) (hk : p.kindOf t = .ref u) (hd : p.deref u = u)
+    (h : p.valueView a u = true) (hv : p.Fits v a) : p.Fits (p.viewVal t v) t := by
+  have same : p.viewVal t v = p.viewVal u v := by
+    rw [Program.viewVal, Program.viewVal, deref_ref (.inl hk), hd]
+  rw [Program.Fits, same, hasTy_ref (.inl hk) hd]
+  exact fits_valueView hs h hv
+
+mutual
 theorem viewVal_tokens (t : TyId) (v : Value) : (p.viewVal t v).tokens = v.tokens := by
-  unfold Program.viewVal; split <;> cases v <;> rfl
+  rw [Program.viewVal]; split
+  · cases v <;> rfl
+  · cases v <;> first | rfl | exact viewAll_tokens _ _
+  · rfl
+
+private theorem viewAll_tokens (ts : List TyId) (v : Value) : (p.viewAll ts v).tokens = v.tokens := by
+  cases ts <;> cases v <;> first | rfl | simp only [Program.viewAll, Value.tokens, viewVal_tokens, viewAll_tokens]
+end
 
 theorem viewVal_inCtx (t : TyId) (v : Value) (ec : ExecCtx) : (p.viewVal t v).inCtx ec = v.inCtx ec := by
-  unfold Program.viewVal; split <;> cases v <;> rfl
+  rw [Program.viewVal]; split <;> cases v <;> rfl
 
 /-- Unwrapping an option, borrowing, or resuming a ticket cannot produce a context. -/
 theorem SigmaFacts.part (hs : SigmaFacts p) {t a : TyId}

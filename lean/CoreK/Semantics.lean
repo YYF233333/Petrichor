@@ -26,13 +26,23 @@ namespace CoreK
 open Std
 
 
-/-- `view(t)` of `v`: the same object, and the binding `v` carries only where
-`t`'s values carry one (§8.2.1). -/
+mutual
+
+/-- Read the selected payload at its new types. Only references seen at
+an engine type lose their binding (§8.2.1). -/
 def Program.viewVal (p : Program) (t : TyId) (v : Value) : Value :=
   match p.kindOf (p.deref t) with
-  | .cls .bound => v
-  | .cls _ => v.unbind
+  | .cls .object => v.unbind
+  | .sum arms => match v with
+    | .arm tag w => .arm tag (p.viewAll ((arms.lookup tag).getD []) w)
+    | _ => v
   | _ => v
+
+def Program.viewAll (p : Program) : List TyId → Value → Value
+  | t :: ts, .pair v w => .pair (p.viewVal t v) (p.viewAll ts w)
+  | _, w => w
+
+end
 
 /-- Object `o`, whose script is of class `n`, is one of type `t`.
 

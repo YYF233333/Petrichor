@@ -1,0 +1,121 @@
+#> each case is a program
+# §2.6.2 item 3 where what stands in a type would go up, but the type does not, or where the way is down.
+
+
+#> 2.6.2.3d 2.6.2.3b: an array does not go up with its items, nor a dictionary with its keys or values
+func items(xs: Array[Item?]) -> Array[RefCounted?]:
+	return xs  #! mismatch at `xs`
+
+func nodes(xs: Array[Node?]) -> Array[Object?]:
+	return xs  #! mismatch at `xs`
+
+func values(d: Dictionary[String, Item?]) -> Dictionary[String, RefCounted?]:
+	return d  #! mismatch at `d`
+
+func keys(d: Dictionary[Node?, int]) -> Dictionary[Object?, int]:
+	return d  #! mismatch at `d`
+
+
+#> 2.6.2.3d 2.6.2.3b: also not within what does go up
+func optional(xs: Array[Item]?) -> Array[RefCounted]?:
+	return xs  #! mismatch at `xs`
+
+func good(r: Result[Array[Node?], int]) -> Result[Array[Object?], int]:
+	return r  #! mismatch at `r`
+
+func ended(s: Settled[Array[Item?]]) -> Settled[Array[RefCounted?]]:
+	return s  #! mismatch at `s`
+
+
+#> 2.6.2.3b 3.1.1: nothing goes down by itself, in no layer and on no side
+interface Named:
+	func who() -> String
+
+func optional(x: RefCounted?) -> Item?:
+	return x  #! mismatch at `x`
+
+func node(x: Object?) -> Node?:
+	return x  #! mismatch at `x`
+
+func deep(x: RefCounted??) -> Item??:
+	return x  #! mismatch at `x`
+
+func good(r: Result[RefCounted, int]) -> Result[Item, int]:
+	return r  #! mismatch at `r`
+
+func bad(r: Result[int, Object]) -> Result[int, Node]:
+	return r  #! mismatch at `r`
+
+func one_side(r: Result[Item, Object]) -> Result[RefCounted, Node]:
+	return r  #! mismatch at `r`
+
+func ended(s: Settled[Object]) -> Settled[Node]:
+	return s  #! mismatch at `s`
+
+func to_interface(x: Object?) -> Named?:
+	return x  #! mismatch at `x`
+
+func from_interface(x: Named?) -> Node?:
+	return x  #! mismatch at `x`
+
+
+#> 2.6.2.3b 2.6.2.2: a class beside it, or an interface that it does not name, is not above it
+interface Named:
+	func who() -> String
+
+class Quiet extends Node:
+	pub func who() -> String: return "quiet"
+
+func beside(x: Timer?) -> Sprite2D?:
+	return x  #! mismatch at `x`
+
+func counted(x: Node?) -> RefCounted?:
+	return x  #! mismatch at `x`
+
+func by_its_members(x: Quiet?) -> Named?:
+	return x  #! mismatch at `x`
+
+
+#> 2.6.2.3 3.1.1.3c: on the way up no layer is lost
+func opened(x: Item?) -> RefCounted:
+	return x  #! mismatch at `x`
+
+func opened_once(x: Node??) -> Object?:
+	return x  #! mismatch at `x`
+
+func opened_side(r: Result[Item?, int]) -> Result[Object, int]:
+	return r  #! mismatch at `r`
+
+
+#> 2.6.2.3b 3.2.1h1 3.5.2.2a: also as an argument, an item, and what is added to an array
+func take(x: Item?) -> void:
+	pass
+
+func given(o: RefCounted?, os: Array[Object?], ns: Array[Node?]) -> void:
+	take(o)  #! mismatch at `o`
+	var xs: Array[Item?] = [None, o]  #! mismatch at `o`
+	xs.append(o)  #! mismatch at `o`
+	ns.append_array(os)  #! mismatch at `os`
+	ns.assign(os)  #! mismatch at `os`
+	os.append_array(ns)
+	os.assign(xs)
+
+
+#> 2.6.2.3d 2.7.1.1c: a type with type arguments of its own does not go up with them
+struct Pair[A, B]:
+	var a: A
+	var b: B
+
+enum Tree[T] { LEAF, NODE(value: T) }
+
+class Box[T]:
+	var held: T?
+
+func by_struct(p: Pair[Item?, int]) -> Pair[RefCounted?, int]:
+	return p  #! mismatch at `p`
+
+func by_enum(t: Tree[Node]) -> Tree[Object]:
+	return t  #! mismatch at `t`
+
+func by_class(b: Box[Item]?) -> Box[RefCounted]?:
+	return b  #! mismatch at `b`

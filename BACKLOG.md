@@ -157,14 +157,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - Two parameters of one lambda that wait for one type parameter do not tell each other, even with a written type (spec §3.5.4). For `func two[T](f: func(T, T) -> int)` the call `two(func(x, y: int = 2): return y)` is `needs_type` at `x`.
 - An inner generic call tells nothing while it waits for the parameter of the lambda around it, also if each type left would give the same result. For `func twice[T](f: func(T) -> T, x: T) -> T` and `func give[T](f: func() -> T, x: T) -> T` the call `twice(func(a): return give(func() -> float: return 2.5, a), 0)` is `mismatch`, as only the `0` counts. `a: float` helps. Spec §3.5.4 point 2 names operators and overloads alone (`7f988662` has the choice).
 - Two lambdas with defaults whose results have no type in common can be reported as `[unsupported]`. With `func self_both[T](f: func(T) -> T, g: func(T) -> T) -> void` that is so for `self_both(func(a = o?): return [], func(b = 2.5): return b + 1)`, where `o` is an `int?`. The program is wrong either way.
-- An optional script class is `[unsupported]` where an optional engine class above it is wanted (spec §2.6.2 point 3). Without the `?`, or between two script classes, it compiles. Core-E refuses the `view` (`upcast.e` among the pending cases in `lean/MainE.lean`).
-  ```gdscript
-  class Item extends RefCounted:
-  	pass
-
-  func up(x: Item?) -> RefCounted?:
-  	return x
-  ```
 - A type for the variable of a loop does not take off the layers that an item has more (spec §3.7.3 point 2). A layer that is empty has to be a `ProgramError`:
   ```gdscript
   func f(vos: Array[Variant?], deep: Array[int??]) -> void:

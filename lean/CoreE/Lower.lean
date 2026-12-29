@@ -44,7 +44,8 @@ Rules beyond the grammar, as this subset reads them:
   the request Σ⑤ marks as raising the precondition's error, at the op's site;
 - a slot read is a Core-K `load` and a `case` on it: `Full` goes on with the
   content, `Empty` asks the request that raises the error Σ③ names;
-- `view T` is a Core-K `pure view` of a value whose class derives from `T`;
+- `view T` is a Core-K `pure view` of a value that can be seen as a `T`
+  (`Program.canView`);
 - `direct f` is a Core-K `call` of a non-final entry that accepts every
   context this one runs in, with one arm per exit of `f`: `ok` goes on with
   the results, an error or a stop exits. `dispatch k` is a `call dispatch` of
@@ -1461,13 +1462,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   | .exec (.view ty) _ as => do
     let [a] := as | throw "view takes one value"
     let at_ ← atomTy cx a
-    need (match cx.sig.kindOf ty with
-      | .cls _ => cx.sig.sub at_ ty && (cx.sig.owns ty || !cx.sig.owns at_)
-      | .unowned b => cx.sig.sub (cx.sig.deref at_) b
-      | .ref b => cx.sig.isBorrow ty && (match cx.sig.kindOf at_ with
-        | .ref u => cx.sig.sameLent u b
-        | _ => cx.sig.sameLent at_ b)
-      | _ => cx.sig.same at_ ty) "view: the value's type is not below it, or carries a holding that would be lost"
+    need (cx.sig.canView at_ ty) "view: the value's type is not below it, or carries a holding that would be lost"
     need (!cx.sig.owns at_ || heldVar c.held a) "view: the value lost its holding"
     need (a matches .var _) "view takes a variable"
     let x ← fresh "t" ty

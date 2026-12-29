@@ -1,0 +1,838 @@
+#> each case is a program
+# §2.6.2 item 3 within `T?`, `Result` and `Settled`, in the places where a value goes up without a word for it: what
+# was an `Item?` or a `Node?` is an `Object?` from there on, and it is held as one.
+
+
+#> 2.6.3.1c 2.6.2.3b 4.1.1.1b1: an override takes more and gives less than the method through which it is called
+#> call through_base()
+#>   sub false
+#>   sub true
+#>   true true None None
+#>   drop a
+#>   gone
+#>   true
+#>   true
+#>   end
+#>   drop b
+#> call through_interface()
+#>   true None
+#>   true
+#>   end
+interface Gives:
+	func give(x: Node?) -> Object?
+
+class Base:
+	func item(x: Item?) -> Object?:
+		return x
+
+	func node(x: Node?) -> Object?:
+		return x
+
+	func either(r: Result[Item, Node]) -> Result[Object, Object]:
+		return r
+
+class Sub extends Base:
+	func item(x: Object?) -> Item?:
+		print("sub ", x == None)
+		return x as Item
+
+	func node(x: Object?) -> Node?:
+		return x as Node
+
+	func either(r: Result[Object, Object]) -> Result[RefCounted, Node]:
+		match r:
+			Ok(var good): return Ok((good as RefCounted).unwrap())
+			Err(var bad): return Err((bad as Node).unwrap())
+
+class Giver implements Gives:
+	pub func give(x: Object?) -> Node?:
+		return x as Node
+
+@reflect func through_base() -> void:
+	var b: Base = Sub.new()
+	var n := Node.new()
+	var o := b.item(Item.new("a"))
+	print(o != None, " ", b.node(n) == n, " ", b.item(None), " ", b.node(None))
+	o = None
+	print("gone")
+	var r := b.either(Err(n))
+	print(r.err() == n)
+	r = b.either(Ok(Item.new("b")))
+	print(r.ok() != None)
+	n.free()
+	print("end")
+
+@reflect func through_interface() -> void:
+	var g: Gives = Giver.new()
+	var n := Node.new()
+	var o := g.give(n)
+	print(o == n, " ", g.give(None))
+	o = None
+	print(is_instance_valid(n))
+	n.free()
+	print("end")
+
+
+#> 2.6.3.1c 4.2.2.2b: what an override gives as a Spot? is a Node? without the script for who calls the method above
+#> needs Godot
+#> call given()
+#>   true true
+#>   false false
+#>   true true
+class Spot extends Node:
+	pass
+
+class Base:
+	func give(x: Spot) -> Node?:
+		return None
+
+	async func later(x: Spot) -> Node?:
+		return None
+
+class Sub extends Base:
+	func give(x: Spot) -> Spot?:
+		return x
+
+	async func later(x: Spot) -> Spot?:
+		return x
+
+@reflect func given() -> void:
+	gives().detach()
+
+async func gives() -> void:
+	var b: Base = Sub.new()
+	var s := Spot.new()
+	s.queue_free()
+	var now := b.give(s)
+	var t := b.later(s)
+	var awaited := await t
+	print(now is Spot, " ", awaited is Spot)
+	s.set_script(null)
+	print(now is Spot, " ", awaited is Spot)
+	s.set_script(Spot)
+	print(now is Spot, " ", awaited is Spot)
+
+
+#> 5.3.4.1 2.6.2.3b 4.2.2.1: what a task gives has gone up with the task, and each who waits holds it
+#> call awaited()
+#>   sub
+#>   one gone
+#>   Some("a")
+#>   true
+#>   true
+#>   end
+#>   drop a
+class Base:
+	async func later(x: Item?) -> Object?:
+		return x
+
+class Sub extends Base:
+	async func later(x: Object?) -> Item?:
+		print("sub")
+		return x as Item
+
+async func gives_node(x: Node) -> Node?:
+	return x
+
+@reflect func awaited() -> void:
+	awaits().detach()
+
+async func awaits() -> void:
+	var b: Base = Sub.new()
+	var t := b.later(Item.new("a"))
+	var one := await t
+	one = None
+	print("one gone")
+	var two := await t
+	print((two as Item).map(func(i: Item): return i.name))
+	var n := Node.new()
+	var u: Task[Object?] = gives_node(n)
+	var o := await u
+	print(o == n)
+	o = None
+	print(is_instance_valid(n))
+	n.free()
+	print("end")
+
+
+#> 3.2.1f 3.2.3.4 3.2.3.1: each arm of a conditional goes up to what is asked for, or to what both have in common
+#> call arms(true)
+#>   false false false
+#>   1 true
+#>   end
+#>   drop a
+#> call arms(false)
+#>   drop a
+#>   true true true
+#>   1 false
+#>   end
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+func objects(xs: Array[Object?]) -> int:
+	return xs.size()
+
+@reflect func arms(c: bool) -> void:
+	var n := Node.new()
+	var maybe: Node? = n
+	var item := made("a")
+	var asked: Object? = item if c else maybe
+	var common := item if c else maybe
+	var layers: Object?? = item if c else maybe
+	var one: Object? = item if c else None
+	item = None
+	print(asked == n, " ", common == n, " ", layers.unwrap() == n)
+	var xs := [common]
+	print(objects(xs), " ", one != None)
+	n.free()
+	print("end")
+
+
+#> 3.2.1h1 3.2.3.4 3.2.3.1: the items of an array, the values of a dictionary and its keys go up, with None among them
+#> call literals()
+#>   0 2 2 true
+#>   3 true true true
+#>   true true true
+#>   1 2 3
+#>   variable gone
+#>   end
+#>   drop a
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+func objects(xs: Array[Object?]) -> int:
+	return xs.size()
+
+@reflect func literals() -> void:
+	var n := Node.new()
+	var maybe: Node? = n
+	var none: Node? = None
+	var item := made("a")
+	var xs: Array[Object?] = [item, None, maybe, none]
+	print(xs.find(item), " ", xs.find(n), " ", xs.count(none), " ", xs == [item, none, maybe, None])
+	var ys := [item, maybe, None]
+	print(objects(ys), " ", ys[0] == item, " ", ys[1] == n, " ", ys[2] == None)
+	var d: Dictionary[String, Object?] = {"item": item, "node": maybe, "none": none}
+	print(d["item"] == item, " ", d["node"] == n, " ", d["none"] == None)
+	var keys: Dictionary[Object?, int] = {maybe: 1, item: 2, none: 3}
+	print(keys[n], " ", keys[item], " ", keys[none])
+	keys.clear()
+	item = None
+	print("variable gone")
+	n.free()
+	print("end")
+
+
+#> 3.2.1a 4.3.1.2b 4.3.1.4: the field of a struct and the payload of an enum's case take it, when made and later
+#> call fields()
+#>   true true
+#>   true true
+#>   drop a
+#>   true
+#>   drop b
+#>   end
+struct Bag:
+	var held: Object?
+	var deep: Object?? = None
+
+enum Shape { EMPTY, HOLDS(what: Object?, side: Result[Object, int]) }
+
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+@reflect func fields() -> void:
+	var n := Node.new()
+	var maybe: Node? = n
+	var item := made("a")
+	var side: Result[Item, int] = Ok(Item.new("b"))
+	var bag := Bag(held = item, deep = maybe)
+	var shape := Shape.HOLDS(what = maybe, side = side)
+	item = None
+	side = Err(1)
+	print(bag.held != None, " ", bag.deep.unwrap() == n)
+	match shape:
+		Shape.HOLDS(var what, side = var good): print(what == n, " ", good.ok() != None)
+		Shape.EMPTY: print("not reached")
+	bag.held = maybe
+	print(bag.held == n)
+	shape = Shape.HOLDS(what = None, side = Err(2))
+	n.free()
+	print("end")
+
+
+#> 3.2.1a 4.3.1.2b 4.2.2.1: a member, one with a setter, and a static variable from its first value on
+#> call members()
+#>   set true
+#>   drop first
+#>   kept
+#>   set true
+#>   true true
+#>   drop a
+#>   true
+#>   set false
+#>   end
+class Holder:
+	static var shared: Object? = Holder.first()
+	var held: Object? = None
+	var seen: Object? = None:
+		set(v):
+			print("set ", v != None)
+			seen = v
+
+	static func first() -> Item?:
+		return Item.new("first")
+
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+@reflect func members() -> void:
+	var n := Node.new()
+	var maybe: Node? = n
+	var none: Node? = None
+	var item := made("a")
+	var h := Holder.new()
+	h.held = item
+	h.seen = item
+	Holder.shared = item
+	item = None
+	print("kept")
+	h.held = maybe
+	h.seen = maybe
+	print(h.held == n, " ", h.seen == n)
+	Holder.shared = maybe
+	print(Holder.shared == n)
+	Holder.shared = none
+	h.seen = none
+	n.free()
+	print("end")
+
+
+#> 4.5.2 3.7.3.2 3.2.4i: a loop hands each item to a variable of a wider type
+#> call loops()
+#>   true false
+#>   false true
+#>   round false
+#>   drop a
+#>   round true
+#>   false
+#>   true
+#>   end
+#>   drop b
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+@reflect func loops() -> void:
+	var n := Node.new()
+	var nodes: Array[Node?] = [n, None]
+	for o: Object? in nodes:
+		print(o == n, " ", o == None)
+	var items: Array[Item?] = [made("a"), None]
+	for o: RefCounted? in items:
+		items[0] = None
+		print("round ", o == None)
+	var b := made("b")
+	for o: Object? in [b, nodes[0]]:
+		print(o == n)
+	n.free()
+	print("end")
+
+
+#> 3.5.2.2a 4.5.1e 4.3.1.2b: what an array is given goes up, by itself and from another array
+#> call added()
+#>   4 1 2 3
+#>   8 3 2 3
+#>   true 2
+#>   2
+#>   drop a
+#>   gone
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+@reflect func added() -> void:
+	var n := Node.new()
+	var maybe: Node? = n
+	var item := made("a")
+	var none: Item? = None
+	var xs: Array[Object?] = []
+	xs.append(item)
+	xs.push_back(none)
+	xs.push_front(maybe)
+	xs.insert(1, item)
+	xs[2] = maybe
+	print(xs.size(), " ", xs.find(item), " ", xs.rfind(n), " ", xs.find(none))
+	var nodes: Array[Node?] = [None, n]
+	var items: Array[Item?] = [item, None]
+	xs.append_array(nodes)
+	xs.append_array(items)
+	print(xs.size(), " ", xs.count(n), " ", xs.count(item), " ", xs.count(none))
+	xs.assign(nodes)
+	print(xs == [None, maybe], " ", xs.size())
+	xs.fill(maybe)
+	print(xs.count(n))
+	items.clear()
+	item = None
+	print("gone")
+	n.free()
+
+
+#> 3.5.2.2b 4.5.1e2 4.5.1b: so does what a dictionary is given, as a value and as a key
+#> call entries()
+#>   4 true None true
+#>   true true Some("a")
+#>   true Some(2) Some(3) 3
+#>   5 3
+#>   end
+#>   drop a
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+@reflect func entries() -> void:
+	var n := Node.new()
+	var maybe: Node? = n
+	var item := made("a")
+	var none: Item? = None
+	var d: Dictionary[String, Object?] = {}
+	d["a"] = item
+	d["n"] = maybe
+	var more: Dictionary[String, Item?] = {"x": item, "none": None}
+	d.merge(more)
+	print(d.size(), " ", d["x"] == item, " ", d["none"], " ", d["n"] == n)
+	print(d.get("zz", maybe) == n, " ", d.get_or_add("yy", item) == item, " ", d.find_key(item))
+	var keyed: Dictionary[Object?, int] = {}
+	keyed[item] = 1
+	keyed[maybe] = 2
+	keyed[none] = 3
+	print(keyed.has(item), " ", keyed.get(maybe), " ", keyed.get(none), " ", keyed.size())
+	var of_items: Dictionary[Item?, int] = {item: 5}
+	keyed.merge(of_items, true)
+	print(keyed[item], " ", keyed.size())
+	keyed.clear()
+	n.free()
+	print("end")
+
+
+#> 3.5.2.2a 3.5.2.2b 4.5.1a: what `get`, `pop_back` and `pop_front` give goes up like any `T?`
+#> call taken()
+#>   2 true
+#>   drop c
+#>   popped
+#>   cleared
+#>   drop b
+#>   None
+#>   end
+#>   drop d
+#>   drop a
+#> call taken_maybe()
+#>   Some(None) true None
+@reflect func taken() -> void:
+	var items := [Item.new("a"), Item.new("b"), Item.new("c")]
+	var o: RefCounted? = items.pop_back()
+	print(items.size(), " ", o != None)
+	o = items.pop_front()
+	print("popped")
+	var p: Object? = items.get(0)
+	items.clear()
+	print("cleared")
+	p = items.get(0)
+	print(p)
+	var table := {"k": Item.new("d")}
+	p = table.get("k")
+	table.clear()
+	print("end")
+
+@reflect func taken_maybe() -> void:
+	var n := Node.new()
+	var nodes: Array[Node?] = [None, n]
+	var first: Object?? = nodes.pop_front()
+	var second: Object?? = nodes.pop_front()
+	var third: Object?? = nodes.pop_front()
+	print(first, " ", second.unwrap() == n, " ", third)
+	n.free()
+
+
+#> 3.5.2.2a 3.5.2.1f 4.5.1f1: what a callback returns goes up to its result, and so does the other value of `or`
+#> call mapped()
+#>   2 2 true None
+#>   drop a
+#>   cleared
+#> call options()
+#>   made
+#>   drop e
+#>   true
+#>   drop d
+#>   end
+#>   drop f
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+func up(x: Item?) -> Object?:
+	return x
+
+func objects(xs: Array[Object?]) -> int:
+	return xs.size()
+
+@reflect func mapped() -> void:
+	var items: Array[Item?] = [made("a"), None]
+	var xs := items.map(func(x: Item?) -> Object?: return x)
+	var ys := items.map(up)
+	items.clear()
+	print(objects(xs), " ", objects(ys), " ", xs == ys, " ", xs[1])
+	xs.clear()
+	ys.clear()
+	print("cleared")
+
+@reflect func options() -> void:
+	var later := func() -> Object?: return made("d")
+	var q := later.call()
+	print("made")
+	var r := q.or(made("e"))
+	print(r == q)
+	q = None
+	r = q.or(made("f"))
+	print("end")
+
+
+#> 3.3.1a 3.3.4a 3.3.1b 3.4.1a: an argument goes up, also a default, one of many, one given to a function value, and one of a signal
+#> call arguments()
+#>   drop default
+#>   ++
+#>   -++-+
+#>   +-
+#>   ++
+#>   -+
+#>   told true
+#>   told false
+#>   end
+#>   drop a
+signal told(what: Object?)
+
+func made(name: String) -> Item?:
+	return Item.new(name)
+
+func seen(o: Object?) -> String:
+	return "-" if o == None else "+"
+
+func listed(a: Object?, b: Object? = made("default"), ...rest: Array[Object?]) -> String:
+	var text := seen(a) + seen(b)
+	for x in rest:
+		text += seen(x)
+	return text
+
+@reflect func arguments() -> void:
+	var n := Node.new()
+	var maybe: Node? = n
+	var none: Node? = None
+	var item := made("a")
+	print(listed(item))
+	print(listed(none, maybe, item, none, maybe))
+	var both := func(a: Object?, b: Object?) -> String: return seen(a) + seen(b)
+	print(both.call(item, none))
+	print(both.callv([maybe, item]))
+	print(both.bind(item).call(none))
+	told.connect(func(o: Object?): print("told ", o != None))
+	told.emit(item)
+	told.emit(none)
+	n.free()
+	print("end")
+
+
+#> 3.4.4a 3.4.4b 3.1.1.4: what `?` hands on goes up, on both ways out
+#> call handed_on()
+#>   None Some(None) true
+#>   Ok("1") Err(None) true
+#>   drop a
+func opened(x: Item??) -> Object??:
+	return Some(x?)
+
+func passed(r: Result[int, Item?]) -> Result[String, Object?]:
+	return Ok(str(r?))
+
+@reflect func handed_on() -> void:
+	var item := Item.new("a")
+	print(opened(None), " ", opened(Some(None)), " ", opened(item).unwrap() == item)
+	print(passed(Ok(1)), " ", passed(Err(None)), " ", passed(Err(item)).err().unwrap() == item)
+
+
+#> 4.2.2.2b 3.1.3.2b: in none of these places does a Spot? that becomes a Node? bring its script instance along
+#> needs Godot
+#> call left_behind(true)
+#>   field true
+#>   payload true
+#>   arm true
+#>   generic true
+#>   entry true
+#>   returned true
+#>   item true
+class Spot extends Node:
+	pass
+
+struct Bag:
+	var held: Node?
+
+enum Shape { EMPTY, HOLDS(what: Node?) }
+
+func bound[T: Node](x: T?) -> Node?:
+	return x
+
+@reflect func left_behind(c: bool) -> void:
+	var s := Spot.new()
+	s.queue_free()
+	var maybe: Spot? = s
+	var bag := Bag(held = maybe)
+	var shape := Shape.HOLDS(what = maybe)
+	var arm: Node? = maybe if c else None
+	var generic := bound(maybe)
+	var table := {"s": s}
+	var entry: Node? = table.get("s")
+	var later := func() -> Node?: return maybe
+	var returned := later.call()
+	var items: Array[Node??] = [maybe]
+	s.set_script(null)
+	s.set_script(Spot)
+	print("field ", bag.held is Spot)
+	match shape:
+		Shape.HOLDS(var what): print("payload ", what is Spot)
+		Shape.EMPTY: print("not reached")
+	print("arm ", arm is Spot)
+	print("generic ", generic is Spot)
+	print("entry ", entry is Spot)
+	print("returned ", returned is Spot)
+	print("item ", items[0] is Spot)
+
+
+#> 2.6.3.4b 4.2.2.1: what a class has as an Item? or a Node? is read through its interface as an Object?
+#> call f()
+#>   true true
+#>   true None
+#>   drop a
+#>   end
+interface Has:
+	@readonly var it: Object?
+	@readonly var node: Object?
+
+class Holds implements Has:
+	pub var it: Item?
+	pub var node: Node?
+
+@reflect func f() -> void:
+	var n := Node.new()
+	var c := Holds.new()
+	c.it = Item.new("a")
+	c.node = n
+	var h: Has = c
+	var o := h.it
+	print(o == c.it, " ", h.node == n)
+	c.it = None
+	print(o != None, " ", h.it)
+	o = h.node
+	o = None
+	n.free()
+	print("end")
+
+
+#> 2.6.3.4b 4.2.2.2b: and a Spot? as a Node?, without the script instance
+#> needs Godot
+#> call f()
+#>   true
+#>   false
+#>   true
+class Spot extends Node:
+	pass
+
+interface Has:
+	@readonly var node: Node?
+
+class Holds implements Has:
+	pub var node: Spot?
+
+@reflect func f() -> void:
+	var s := Spot.new()
+	s.queue_free()
+	var c := Holds.new()
+	c.node = s
+	var h: Has = c
+	var n := h.node
+	print(n is Spot)
+	s.set_script(null)
+	print(n is Spot)
+	s.set_script(Spot)
+	print(n is Spot)
+
+
+#> 2.6.3.1c 4.2.3.1 3.3.4a: a method value of the base takes and gives by the types of the base, and runs the wider override
+#> call f()
+#>   true true
+#>   true None
+#>   dropped next
+#>   drop a
+#>   end
+class Base:
+	func item(x: Item?) -> Object?: return x
+	func node(x: Node?) -> Object?: return x
+
+class Sub extends Base:
+	func item(x: Object?) -> Item?: return x as Item
+	func node(x: Object?) -> Node?: return x as Node
+
+@reflect func f() -> void:
+	var b: Base = Sub.new()
+	var n := Node.new()
+	var g := b.item
+	var h := b.node
+	var item: Item? = Item.new("a")
+	var o := g.call(item)
+	print(o == item, " ", h.call(n) == n)
+	var late := h.bind(n)
+	print(late.call() == n, " ", g.bind(None).call())
+	item = None
+	print("dropped next")
+	o = None
+	n.free()
+	print("end")
+
+
+#> 4.3.1.1b 4.1.1.1b: an argument read from a member, a static variable, an item or a field is held as it went up, while the next one changes the source
+#> call f()
+#>   took + 0
+#>   drop m
+#>   took + 0
+#>   drop s
+#>   took + 0
+#>   drop i
+#>   took + 0
+#>   drop b
+#>   took + 0
+#>   end
+struct Bag:
+	var item: Item?
+	var node: Node?
+
+class Holder:
+	static var shared: Item? = Item.new("s")
+	var item: Item? = Item.new("m")
+	var node: Node?
+	var bag: Bag = Bag(item = Item.new("b"), node = None)
+	var items: Array[Item?] = [Item.new("i")]
+
+	func clear() -> int:
+		item = None
+		return 0
+
+	func clear_shared() -> int:
+		Holder.shared = None
+		return 0
+
+	func clear_items() -> int:
+		items[0] = None
+		return 0
+
+	func clear_bag() -> int:
+		bag = Bag(item = None, node = None)
+		return 0
+
+	func clear_node() -> int:
+		node = None
+		return 0
+
+func take(x: Object?, n: int) -> void:
+	print("took ", "-" if x == None else "+", " ", n)
+
+@reflect func f() -> void:
+	var h := Holder.new()
+	var n := Node.new()
+	h.node = n
+	take(h.item, h.clear())
+	take(Holder.shared, h.clear_shared())
+	take(h.items[0], h.clear_items())
+	take(h.bag.item, h.clear_bag())
+	take(h.node, h.clear_node())
+	n.free()
+	print("end")
+
+
+#> 3.2.1a 6.3.2.1: the engine takes a Spot? for a Node?, and the host gets the same object
+#> needs Godot
+#> call f()
+#>   true
+#>   true
+#>   true true
+#>   end
+class Spot extends Node:
+	pass
+
+func seen(x: Object?) -> bool:
+	return x != None
+
+@reflect var kept: Object? = None
+
+@reflect func back(x: Spot?) -> Object?:
+	return x
+
+@reflect func f() -> void:
+	var s := Spot.new()
+	var child := Node.new()
+	s.add_child(child)
+	var maybe: Spot? = s
+	child.owner = maybe
+	print(child.owner == s)
+	var o: Object? = child.get_parent()
+	print(o == s)
+	kept = maybe
+	var v: Variant = o
+	print(get("kept") == v, " ", call("back", s) == v)
+	kept = None
+	s.free()
+	print("end")
+
+
+#> 4.5.2e 3.7.3.2: so does the item of an iterator of a script
+#> call f()
+#>   false
+#>   drop a1
+#>   true
+#>   false
+#>   drop a3
+#>   end
+class Source:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		state[0] = (state[0] as int).unwrap() + 1
+		return (state[0] as int).unwrap() <= 3
+
+	func _iter_get(state: Variant) -> Item?:
+		var i := (state as int).unwrap()
+		return None if i == 2 else Item.new("a" + str(i))
+
+@reflect func f() -> void:
+	for o: Object? in Source.new():
+		print(o == None)
+	print("end")
+
+
+#> 3.3.5a 4.3.1.4: a lambda holds what went up before it was captured
+#> call f()
+#>   true
+#>   true
+#>   let go
+#>   drop a
+#>   end
+func made(name: String) -> Item?: return Item.new(name)
+
+@reflect func f() -> void:
+	var item := made("a")
+	var o: Object? = item
+	var n := Node.new()
+	var maybe: Node? = n
+	var g: (func() -> Object?)? = func() -> Object?: return o
+	var h := func() -> Object?: return maybe
+	item = None
+	o = None
+	print(g.unwrap().call() != None)
+	print(h.call() == n)
+	print("let go")
+	g = None
+	n.free()
+	print("end")

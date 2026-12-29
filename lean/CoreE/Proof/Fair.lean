@@ -103,10 +103,10 @@ theorem Fair.make {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
 /-- A `view` in a fair run of a value whose type carries no holding: it has nothing
 to release. -/
 theorem Fair.view {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Block} {x z : VarId} {ty : TyId}
-    {op : OpRef} {T : VarId → TyId} {ke : Entry} {rt : Ref} {v : Value}
+    {op : OpRef} {T : VarId → TyId} {ke : Entry} {v : Value}
     (F : Fair k h (⟨[fr], store, .run⟩, tr)) (hblk : fr.blk k = blk) (hpc : fr.pc < blk.stmts.size)
     (hst : blk.stmts[fr.pc] = .pure x ty op #[.var z]) (hnr : k.rowAt op.ref = none) (hno : op.args[0]? = none)
-    (hn : op.name = "view") (hk : k.kindOf ty = .cls rt) (he : k.entry fr.entry = ke) (types : TypesOk ke T)
+    (hn : op.name = "view") (own : k.owns ty = true) (he : k.entry fr.entry = ke) (types : TypesOk ke T)
     (hv : fr.env.get z = some v) (ho : k.owns (T z) = false) : v.tokens = [] := by
   obtain ⟨ec, hi⟩ := F.inv
   simp only [CoreK.Inv, StackOk] at hi
@@ -115,29 +115,32 @@ theorem Fair.view {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
   obtain ⟨S', hchk, -⟩ := checkFrom_stmt hcheck hpc
   have G := good F.checked hfe
   have hcx := ctxOf_p k fr.entry
-  have hm : k.making ty "view" 1 = none := by simp [Program.making, hk]
   rw [hst] at hchk
-  simp only [checkStmt, Except.bind_unit_ok, req_ok, hnr, hno, hcx, hn, List.size_toArray, List.length_singleton, hm,
-    Ctx.kind, hk, Bool.and_eq_true] at hchk
+  simp only [checkStmt, Except.bind_unit_ok, req_ok, hnr, hno, hcx, hn, List.size_toArray, List.length_singleton,
+    making_view, Ctx.kind, Bool.and_eq_true] at hchk
   obtain ⟨-, -, ⟨-, harg⟩, -⟩ := hchk
   simp at harg
-  obtain ⟨⟨scope, sub⟩, -⟩ := harg
+  obtain ⟨scope, view⟩ := harg
+  have src : k.viewType ((ctxOf k fr.entry).varTy z) = true := by
+    unfold Program.canView at view
+    split at view
+    · rename_i hk; simp [owns_ref (.inr hk)] at own
+    · rename_i hk; simp [owns_ref (.inl hk)] at own
+    · exact (view_types view).1
   obtain ⟨w, hw, hwt⟩ := hrel.env z scope
   obtain rfl := Option.some.inj (hw.symm.trans hv)
-  have cls := (sub_cls sub).1
   have site := types z
   have hty : (ctxOf k fr.entry).varTy z = T z := by
     have e : (ctxOf k fr.entry).varTy z = varTyAt ke (siteOf (defSites ke) z) := by subst he; rfl
-    rw [e] at cls ⊢
+    rw [e] at src ⊢
     cases hs : siteOf (defSites ke) z with
     | param b i => rw [hs] at site; exact site
     | stmt b i => rw [hs] at site; exact site
     | none | arm _ _ _ =>
-      rw [hs, show varTyAt ke _ = noRef from rfl, kindOf_noRef G.sigma.types] at cls
-      cases cls
-  rw [hty] at hwt cls
-  refine tokens_of_free G.sigma.parts hwt ?_ ho
-  cases e : k.kindOf (T z) <;> rw [e] at cls <;> first | exact lent_cls e | cases cls
+      rw [hs, show varTyAt ke _ = noRef from rfl, Program.viewType, kindOf_noRef G.sigma.types] at src
+      cases src
+  rw [hty] at hwt src
+  exact tokens_of_free G.sigma.parts hwt (viewType_lent src) ho
 
 theorem Fair.resume_type {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Block}
     {q z w : VarId} {t₁ t₂ : Target} {deep : Option Target} {T : VarId → TyId} {ke : Entry} {ty : TyId}

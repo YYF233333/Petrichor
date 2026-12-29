@@ -503,7 +503,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   | view {c : Cfg} {ty : TyId} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.view ty) l [a] →
       x ∉ c.live → T x = ty →
-      (cx.sig.owns ty = true → heldVar c.held a = true ∨ (cx.sig.kindOf ty).isCls = true ∧ ∃ z, a = .var z ∧ cx.sig.owns (T z) = false) →
+      (heldVar c.held a = true ∨ ∃ z, a = .var z ∧ cx.sig.owns (T z) = false) →
       Impl cx ke T W (viewCfg cx c ty x a) ss ed →
       OpImpl cx ke T W c [] (.pure x ty (opRef "view" noRef) #[a] :: ss) ed
   /-- `make`: the holdings of the parts go over to the value. -/
