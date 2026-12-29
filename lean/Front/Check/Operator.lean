@@ -929,4 +929,9 @@ def subscriptOf (c : Cx) (n base : UInt32) (ss : List Shape) : Judge St ((t : Vi
 def subscript (c : Cx) (n base index : UInt32) : Step :=
   Step.parts n 0 [base, index] (subscriptOf c n base)
 
+/-- `base.x` at `n`, which is `base["x"]`, read. The key is what stands behind the dot. -/
+def entry (c : Cx) (n base : UInt32) (x : NameId) : Step :=
+  Step.operation n 0 (do return [← Step.shape base, .val n (.builtin (← Literal.nameKey x).1) {}]) fun ss =>
+    .moved (c.at_ n) ⟨c.site.piece, .name n⟩ (subscriptOf c n base ss)
+
 end Check.Operator

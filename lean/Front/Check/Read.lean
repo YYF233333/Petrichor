@@ -159,7 +159,9 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
     | some f => return some { type := .builtin .float, source := .free f }
     | none => return none
   | .part _ t => return some { type := t }
-  | .key _ => Check.unwritten "calls" (c.at_ n)
+  | .key _ =>
+    let some on := on | .stop (.syntax n)
+    return some { type := (← Operator.element c on (← look (.type on))).type }
   | .type _ | .new _ | .singleton _ | .global .. | .value => return none
 
 /-! ## A function as a value (§3.3 point 3) -/
@@ -422,15 +424,21 @@ def noValue (c : Cx) (n : UInt32) (t : Thing) : Judge St Empty := do
   | .type _ => .refuse .noValue (c.at_ n)
   | _ => Check.unwritten "functions" (c.at_ n)
 
+/-- Behind the read of `n`: which operation it is, if `n` names a key of the dictionary at `on`. -/
+def keyed (c : Cx) (n : UInt32) (on : Option UInt32) : Step :=
+  Step.on (fun s => ((s.slot n).thing, on)) fun
+    | (.ok (.key x), some on) => Operator.entry c n on x
+    | _ => .stay
+
 /-- A name or link must denote a value at the end of the chain. -/
 def step (c : Cx) (n : UInt32) (on : Option UInt32) (next : List Link) : Step :=
-  Step.finds n do
+  (Step.finds n do
     let t ← look (.thing n)
     match ← valueOf c n t on with
     | some f => return some f
     | none => match ← asValue c n t on next with
       | some f => return some (if f.source matches .runtime then { f with source := .itself } else f)
-      | none => if next.isEmpty then nomatch ← noValue c n t else return none
+      | none => if next.isEmpty then nomatch ← noValue c n t else return none).seq (keyed c n on)
 
 /-- What the name `x` alone stands for (§2.3). `called`: arguments stand behind it. -/
 def meaning (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Judge St Thing := do

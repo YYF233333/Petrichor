@@ -273,6 +273,8 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
       if x = Front.Word.preload then ofEntries c n spot (← Engine.preload c args).toList none given
       else ofEntries c n spot (Builtin.called x given (← Engine.aroundCalled c x args)) none given (x = Front.Word.len)
   | .host _ _ (.method _) => missing c n "engine"
+  -- Its read has said already what is wrong with a key of another type.
+  | .key _ => .refuse (.notCallable (← look (.type base)).ty) (c.at_ base)
   | _ => value
 where
   wrapOf (x : NameId) : Option Wrap :=

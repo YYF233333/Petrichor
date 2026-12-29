@@ -1197,15 +1197,15 @@ No one function type is left after this bind: too many arguments are bound, or t
 
 ## not_tryable
 
-    xs[i?] = 1 if i != None else N?
-        ^
+    return d.a?
+              ^
 "?" needs a value that may be null, or a "Result". This is "int".
 
 ## try_result
 
-    xs[i?] = BAD?
-        ^
-"?" would return "int?" from here, but the function returns "Result[int, int]".
+    return d.a?
+              ^
+"?" would return "int?" from here, but the function returns "int".
 
 ## dropped
 
