@@ -299,6 +299,9 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
   let t ← look (.thing n)
   if let .local x := t then
     if !((← look .locals)[x]?.any (·.kind == .const)) then return .error (.not n)
+  if let .key x := t then
+    let (b, v) ← Literal.nameKey x
+    return ← operation c n 0 (.node n) [base.getD (.error (.not n)), ans n (.builtin b) v]
   let some f ← look (.found n) | return .error (.not n)
   if t matches .type _ then
     if f.source matches .itself then return .error (.is .later)

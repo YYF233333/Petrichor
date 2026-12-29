@@ -214,12 +214,36 @@ def structPart (n : UInt32) (s : DeclId) (x : NameId) (t : Ty) (h : Holder) : Ju
     return (⟨u, e⟩ : (u : Ty) × Form [whole, t] u)
   return .part h (c.at_ n) [] { form := field whole name t } { wants := [whole, t], form := assemble whole "" args }
 
+/-- The element at `n` of the value of `b`, which is at `x`: the one that `key` finds in the container `whole`. -/
+def elementOf (b : Before) (n : UInt32) (x : Left) (whole key : Exp) : Judge St Holder := do
+  let some element ← look (.element n) | lost c n
+  let at_ := c.at_ n
+  if whole.type ≠ element.container then lost c n
+  let read : Op := { form := element.read }
+  match element.update with
+  | .inside put =>
+    let write : Op := { form := put }
+    match provides whole, x with
+    | .itself, _ => return .item at_ whole key read write
+    | .item place saved, _ => return .copied (.packed place saved whole.type) at_ key read write
+    | .copy .., .holder h => return .copied h at_ key read write
+    | .copy .., _ => lost c n
+    | .unknown what, _ => noCode what at_
+  | .replace put =>
+    let .holder h := x | noCode "a part of a value that no variable has" at_
+    return .part (← narrowed c b.node h) at_ [key] read { form := put }
+  | .readonly => lost c n
+
 /-- The place behind `b`, whose value is at `x`. -/
 def leftLinks (b : Before) (x : Left) : List Link → Judge St Holder
   | [] => do
     let .holder h := x | lost c b.node
     return h
   | .member l _ :: ls => do
+    if let .key name ← look (.thing l.id) then
+      let some whole ← x.whole c b.node | lost c l.id
+      let (_, _, [_, key]) ← entry c l.id name whole | lost c l.id
+      return ← leftLinks { node := l.id, from_ := .value b.node } (.holder (← elementOf c b l.id x whole key)) ls
     match ← look (.found l.id) with
     | some { source := .field s xName, type, .. } => do
       let next : Before := { node := l.id, from_ := .value b.node }
@@ -244,27 +268,9 @@ def leftLinks (b : Before) (x : Left) : List Link → Judge St Holder
   | .subscript l e :: ls => do
     if (← look (.thing l.id)) matches .type _ then return ← leftLinks { node := l.id, from_ := .type l.id } .type ls
     if !((← look (.thing l.id)) matches .value) then noCode "type arguments" (c.at_ l.id)
-    let some element ← look (.element l.id) | lost c l.id
-    let at_ := c.at_ l.id
     let key ← taken c e.id (← expr c e)
     let some whole ← x.whole c b.node | lost c l.id
-    if whole.type ≠ element.container then lost c l.id
-    let next : Before := { node := l.id, from_ := .value b.node }
-    let read : Op := { form := element.read }
-    match element.update with
-    | .inside put => do
-      let write : Op := { form := put }
-      let item : Holder ← match provides whole, x with
-        | .itself, _ => pure (.item at_ whole key read write)
-        | .item place saved, _ => pure (.copied (.packed place saved whole.type) at_ key read write)
-        | .copy .., .holder h => pure (.copied h at_ key read write)
-        | .copy .., _ => lost c l.id
-        | .unknown what, _ => noCode what at_
-      leftLinks next (.holder item) ls
-    | .replace put => do
-      let .holder h := x | noCode "a part of a value that no variable has" at_
-      leftLinks next (.holder (.part (← narrowed c b.node h) at_ [key] read { form := put })) ls
-    | .readonly => lost c l.id
+    leftLinks { node := l.id, from_ := .value b.node } (.holder (← elementOf c b l.id x whole key)) ls
   | l :: _ => lost c l.id
 
 /-- What the left side `target` of an assignment comes to, and the node whose value it has. -/

@@ -16,25 +16,6 @@ back to a writable location, including a property that yields a copy.
 
 namespace Check
 
-/-! ## Errors at another place -/
-
-section
-variable (p q : Out.Place)
-
-def placed (x : Out.Place) : Out.Place := if x = p then q else x
-
-def placedWhy : Out.Reason → Out.Reason
-  | .here x => .here (placed p q x)
-  | r => r
-
-def placedDiag (d : Out.Diag) : Out.Diag := { d with at_ := match d.at_ with | .code x => .code (placed p q x) | x => x }
-
-/-- `j`, whose errors at the place `p` stand at `q`. -/
-def _root_.Out.Judge.moved {α : Type} (j : Out.Judge St α) : Out.Judge St α where
-  run v s := let r := j.run v s; (r.1.mapError (placedWhy p q), r.2.map (placedDiag p q))
-
-end
-
 namespace Place
 open Types CoreK Out
 open Front (DeclView)
@@ -70,20 +51,10 @@ def indexed (c : Cx) (n on : UInt32) : Step :=
   Step.put (do return some (← Operator.element c on (← look (.type on)))) fun e s =>
     s.put n { s.slot n with element := e }
 
-/-- How a text becomes a key of the type `t`. -/
-def asKey (c : Cx) (n : UInt32) (t : Ty) : Judge St (How (.builtin .string) t) := do
-  let string : Ty := .builtin .string
-  match ← convert { at_ := c.at_ n, Δ := c.Δ, is := string, wants := t } string t with
-  | some h => return h
-  | none => .refuse (.mismatch string t) (c.at_ n)
-
 /-- What is read at the name or member `g`. Of a constant only the type is asked for: it cannot be
 written, and `replaces` says so. -/
 def found (c : Cx) (g : Seg) (reads : Bool) : Judge St (Option Read.Found) := do
   let t ← look (.thing g.node)
-  if let some e ← look (.element g.node) then
-    let _ ← asKey c g.node e.key
-    return some { type := e.type }
   if let .decl d args := t then
     if (← decl? d).any (·.kind == .const) then return some { type := ← Read.typeAt d .value args }
   Read.valueOf c g.node t g.on reads
@@ -91,15 +62,12 @@ def found (c : Cx) (g : Seg) (reads : Bool) : Judge St (Option Read.Found) := do
 /-- The name or member `g`, whose meaning is known. With no links after it, it is what is assigned to. Its value
 is read here only if something is written in it. -/
 def step (c : Cx) (g : Seg) (next : List Syntax.Link) (reads : Bool) : Step :=
-  let prepare := match g.on with
-    | none => Step.stay
-    | some on => Step.on (fun s => (s.slot g.node).thing) fun
-      | .ok (.key _) => indexed c g.node on
-      | _ => .stay
-  prepare.seq <| Step.finds g.node do
-    if next.isEmpty then return ← found c g reads
-    let t ← look (.thing g.node)
-    if t matches .type _ then Read.table t next else Read.valueOf c g.node t g.on
+  Step.on (fun s => ((s.slot g.node).thing, g.on)) fun
+    | (.ok (.key _), some on) => (indexed c g.node on).seq (Read.step c g.node on next)
+    | _ => Step.finds g.node do
+      if next.isEmpty then return ← found c g reads
+      let t ← look (.thing g.node)
+      if t matches .type _ then Read.table t next else Read.valueOf c g.node t g.on
 
 /-- An update to a copy must propagate back to the property that supplied it. -/
 def needsWriteBack (g : Seg) : Judge St Bool := do
@@ -188,7 +156,7 @@ def behind (root : Option Path) (held : Known Trace) (f : Flow) : Flow :=
 /-- The result of `op=` at `n` as the type that the target takes. A wrong one stands at the value on the
 right, the node `e` (§3.5.5 point 3). -/
 def result (c : Cx) (n e : UInt32) : Step :=
-  .record n (.made <$> Step.resolve n fun s goal => (decide c.where_ s goal).moved (c.at_ n) (c.at_ e))
+  .record n (.made <$> Step.resolve n fun s goal => .moved (c.at_ n) (c.at_ e) (decide c.where_ s goal))
 
 /-- The value of the node `value` goes where `gs` leads, whose whole stands at `n`. `root` is the path
 of what is written, if it can stand in a local. -/

@@ -78,12 +78,12 @@ def Cx.declaresAlias (c : Cx) (n : UInt32) (x : NameId) (e : UInt32) (m : Step) 
 
 /-- Read a value if this name does not denote a type. -/
 def Cx.readOrType (c : Cx) (n : UInt32) (on : Option UInt32) : Step :=
-  Step.finds n do
+  (Step.finds n do
     match ← look (.thing n) with
     | .type _ => return none
     | t =>
       let some f ← Read.valueOf c n t on | nomatch ← Read.noValue c n t
-      return some f
+      return some f) ≫ Read.keyed c n on
 
 /-- Whether a variable of this type has a value without one that is written (§2.2.3). -/
 def hasDefault (Δ : Env) : View → Judge St Bool

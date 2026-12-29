@@ -447,7 +447,7 @@ class Unit:
 #> call packed_before_all(-3)
 #>   ! IndexOutOfRange at `packed[i]`
 #> call key_twice()
-#>   {"a": 3}
+#>   { "a": 3 }
 @reflect func place_before_all(i: int) -> void:
 	var two: Array[int] = [10, 20]
 	two[i] += 1

@@ -1,0 +1,611 @@
+#> each case is a program
+
+
+#> 3.5.2.2b 4.5.1a: a key written as a member reads what brackets read
+#> call reads()
+#>   1 1 1
+#>   3
+#>   ! KeyMissing at `typed.b`
+@reflect func reads() -> void:
+	var inferred := {a = 1}
+	var bare: Dictionary = {"a": 1}
+	var named: Dictionary[StringName, int] = {a = 1}
+	print(inferred.a, " ", bare.a, " ", named.a)
+	var deep := {a = {b = 3}}
+	print(deep.a.b)
+	var typed: Dictionary[String, int] = {a = 1}
+	print(typed.b)
+
+
+#> 4.3.2.2 4.5.1a: and writes what they write, a new key at the end
+#> call writes()
+#>   { "a": 5, "b": 2 }
+#>   { "a": 2 }
+#>   { "at": (5.0, 0.0) }
+@reflect func writes() -> void:
+	var typed: Dictionary[String, int] = {a = 1}
+	typed.b = 2
+	typed.a += 4
+	print(typed)
+	var bare: Dictionary = {"a": 1}
+	bare.a = 2
+	print(bare)
+	var spots: Dictionary[String, Vector2] = {at = Vector2.ZERO}
+	spots.at.x = 5
+	print(spots)
+
+
+#> 3.5.2.2b 3.5.2.2c 4.5.1a: StringName, NodePath, and bare dictionary keys by dot
+#> call key_types()
+#>   1 { &"a": 5, &"b": 2 }
+#>   1 { ^"a": 5, ^"b": 2 }
+#>   3
+#>   true false a
+#>   true false b
+#>   ! KeyMissing at `bare.missing`
+@reflect func key_types() -> void:
+	var named: Dictionary[StringName, int] = {&"a": 1}
+	var n0 := named.a
+	named.b = 2
+	named.a += 4
+	print(n0, " ", named)
+	var pathed: Dictionary[NodePath, int] = {^"a": 1}
+	var p0 := pathed.a
+	pathed.b = 2
+	pathed.a += 4
+	print(p0, " ", pathed)
+	var bare: Dictionary = {"a": 1}
+	bare.b = 3
+	print(bare.b)
+	for k in bare:
+		print(k is String, " ", k is StringName, " ", k)
+	print(bare.missing)
+
+
+#> 1.3.1a 1.3.1b 3.5.2.2b: keywords and Unicode names can be written and updated after a dot
+#> call names_after_dot()
+#>   { "in": 5, "class": 6, "for": 7, "名前": 9 }
+@reflect func names_after_dot() -> void:
+	var d := {"in": 1, "class": 2}
+	d.in += 4
+	d.class = 6
+	d.for = 7
+	d.名前 = 8
+	d.名前 += 1
+	print(d)
+
+
+#> 4.3.2.2d 4.5.1a: a compound assignment or part write on a missing dot key fails with KeyMissing
+#> call missing_typed()
+#>   ! KeyMissing at `typed.missing`
+#> call missing_named()
+#>   ! KeyMissing at `named.missing`
+#> call missing_pathed()
+#>   ! KeyMissing at `pathed.missing`
+#> call missing_part()
+#>   ! KeyMissing at `spots.missing`
+@reflect func missing_typed() -> void:
+	var typed: Dictionary[String, int] = {a = 1}
+	typed.missing += 1
+
+@reflect func missing_named() -> void:
+	var named: Dictionary[StringName, int] = {&"a": 1}
+	named.missing += 1
+
+@reflect func missing_pathed() -> void:
+	var pathed: Dictionary[NodePath, int] = {^"a": 1}
+	pathed.missing += 1
+
+@reflect func missing_part() -> void:
+	var spots: Dictionary[String, Vector2] = {at = Vector2.ZERO}
+	spots.missing.x = 5
+
+
+#> 3.5.2.2b 3.3.3a 3.3.1a: a method name yields the method value, brackets read the key, and a stored Callable is called with `.call`
+#> call method_and_callback()
+#>   2 2 6 9 2
+#>   1 6
+#>   15
+func add10(x: int) -> int:
+	return x + 10
+
+@reflect func method_and_callback() -> void:
+	var d: Dictionary[String, int] = {"size": 6, "a": 1}
+	var sz: func() -> int = d.size
+	var before := d["size"]
+	d["size"] = 9
+	print(sz.call(), " ", d.size(), " ", before, " ", d["size"], " ", sz.call())
+	var bare: Dictionary = {"size": 6}
+	var bsz: func() -> int = bare.size
+	print(bsz.call(), " ", bare["size"])
+	var cbs: Dictionary[String, Callable] = {"cb": add10}
+	print(cbs.cb.call(5))
+
+
+#> 4.3.2.1 4.3.2.2a 4.3.2.2d: assignment side effects match bracket syntax: right first, receiver once, early exit skips left, and locked key is written back
+#> call order()
+#>   right
+#>   table
+#>   right2
+#>   table
+#>   13
+#>   None
+#>   table
+#>   Some(20)
+#> call right_fails()
+#>   ! IntDivByZero at `1 / zero`
+#> call right_erases()
+#>   ! KeyMissing at `erased.a`
+#> call key_kept()
+#>   { &"x": "<erased>" }
+var zero := 0
+var store: Dictionary[String, int] = {a = 1}
+
+func say(tag: String, value: int) -> int:
+	print(tag)
+	return value
+
+func table() -> Dictionary[String, int]:
+	print("table")
+	return store
+
+func maybe_set(v: int?) -> int?:
+	table().a = v?
+	return store.a
+
+func erase_a(d: Dictionary[String, int]) -> int:
+	d.erase("a")
+	return 1
+
+class Eraser:
+	var from: Dictionary[StringName, String]
+
+	func _init(d: Dictionary[StringName, String]) -> void:
+		from = d
+
+	func _to_string() -> String:
+		from.erase(&"x")
+		return "erased"
+
+@reflect func order() -> void:
+	table().a = say("right", 9)
+	table().a += say("right2", 4)
+	print(store.a)
+	print(maybe_set(None))
+	print(maybe_set(20))
+
+@reflect func right_fails() -> void:
+	table().a = 1 / zero
+
+@reflect func right_erases() -> void:
+	var erased: Dictionary[String, int] = {a = 1}
+	erased.a += erase_a(erased)
+
+@reflect func key_kept() -> void:
+	var by_name: Dictionary[StringName, String] = {&"x": "<%s>"}
+	by_name.x %= Eraser.new(by_name)
+	print(by_name)
+
+
+#> 4.3.2.2b 4.3.2.2c: a shared container behind a dot key is taken before later indices; a value copy is read after them
+#> call segments()
+#>   right_arr
+#>   swap
+#>   { "a": [7, 8] }
+#>   [9, 2]
+#>   right_vec
+#>   mutate
+#>   { "at": (13, 20) }
+var nested: Dictionary[String, Array[int]] = {a = [1, 2]}
+var vecs: Dictionary[String, Vector2i] = {at = Vector2i(1, 2)}
+
+func say(tag: String, value: int) -> int:
+	print(tag)
+	return value
+
+func swap_nested() -> int:
+	print("swap")
+	nested.a = [7, 8]
+	return 0
+
+func mutate_vecs() -> int:
+	print("mutate")
+	vecs.at = Vector2i(10, 20)
+	return 0
+
+@reflect func segments() -> void:
+	var before := nested.a
+	nested.a[swap_nested()] = say("right_arr", 9)
+	print(nested)
+	print(before)
+	vecs.at[mutate_vecs()] += say("right_vec", 3)
+	print(vecs)
+
+
+#> 3.6.3.1 3.6.3.2 3.6.3.3a 3.6.3.3b 2.1.4.1a: constants read typed and bare dictionaries by dot, in enums, and follow static init boundaries
+#> call constants()
+#>   1 10 20 3 3 7
+#>   [1, 10, 20, 3, 7]
+#>   42
+#>   init
+#>   42
+const TABLE := {a = 1, b = 2}
+const NAMED: Dictionary[StringName, int] = {&"a": 10}
+const PATHED: Dictionary[NodePath, int] = {^"a": 20}
+const BARE: Dictionary = {"a": 3, "b": 4}
+const NESTED := {a = {b = 7}}
+
+const N := TABLE.a
+const NN := NAMED.a
+const NP := PATHED.a
+const B := BARE.a
+const BN := int(BARE.a)
+const DEEP := NESTED.a.b
+
+enum E { A = TABLE.a, B = NAMED.a, C = PATHED.a, D = int(BARE.a), F = NESTED.a.b }
+
+class Hold:
+	const DATA := {a = 42}
+	const VAL := DATA.a
+
+	static func _static_init() -> void:
+		print("init")
+
+@reflect func constants() -> void:
+	print(N, " ", NN, " ", NP, " ", B, " ", BN, " ", DEEP)
+	print([E.A, E.B, E.C, E.D, E.F])
+	print(Hold.VAL)
+	print(Hold.DATA.a)
+
+
+#> 3.5.5.1 4.4.4.2c: writing to a constant or read-only dictionary through a variable fails with ReadOnly; a packed array read from a constant is a copy
+#> call write_typed()
+#>   ! ReadOnly at `typed.a`
+#> call write_bare()
+#>   ! ReadOnly at `bare.a`
+#> call write_packed_item()
+#>   ! ReadOnly at `packed.ps`
+#> call write_packed_append()
+#>   ! ReadOnly at `packed2.ps.append(Vector2(3, 4))`
+#> call write_locked()
+#>   ! ReadOnly at `locked.a`
+#> call write_locked_compound()
+#>   ! ReadOnly at `locked2.a`
+#> call copy_packed()
+#>   [(1.0, 2.0), (3.0, 4.0)]
+#>   [(1.0, 2.0)]
+const TABLE := {a = 1}
+const BARE: Dictionary = {"a": 1}
+const PACKED := {ps = PackedVector2Array([Vector2(1, 2)])}
+
+@reflect func write_typed() -> void:
+	var typed := TABLE
+	typed.a = 9
+
+@reflect func write_bare() -> void:
+	var bare := BARE
+	bare.a = 9
+
+@reflect func write_packed_item() -> void:
+	var packed := PACKED
+	packed.ps[0].x = 3
+
+@reflect func write_packed_append() -> void:
+	var packed2 := PACKED
+	packed2.ps.append(Vector2(3, 4))
+
+@reflect func write_locked() -> void:
+	var locked := {a = 1}
+	locked.make_read_only()
+	locked.a = 9
+
+@reflect func write_locked_compound() -> void:
+	var locked2 := {a = 1}
+	locked2.make_read_only()
+	locked2.a += 1
+
+@reflect func copy_packed() -> void:
+	var copy := PACKED.ps
+	copy.append(Vector2(3, 4))
+	print(copy)
+	print(PACKED.ps)
+
+
+#> 4.3.2.1 4.3.2.2a 4.3.2.2b 3.5.5.1: behind a struct property, a dictionary property, and an interface, getter runs once and setter never runs
+#> call behind_accessors()
+#>   r1
+#>   get_box
+#>   r2
+#>   get_box
+#>   r3
+#>   get_box
+#>   get_box
+#>   get_box
+#>   { "a": 5 } { "at": (5.0, 0.0) }
+#>   r4
+#>   get_table
+#>   r5
+#>   get_table
+#>   get_table
+#>   { "a": 4, "b": 2 }
+#>   r6
+#>   get_has
+#>   r7
+#>   get_has
+#>   r8
+#>   get_writable
+#>   get_has
+#>   get_writable
+#>   { "a": 4, "b": 2 } { "a": 5 }
+#>   { "item": Cell(n = 7) }
+struct Cell:
+	var n: int = 1
+
+struct Box:
+	var table: Dictionary[String, int] = {a = 1}
+	var spots: Dictionary[String, Vector2] = {at = Vector2.ZERO}
+
+interface HasTable:
+	@readonly var table: Dictionary[String, int]
+	var writable: Dictionary[String, int]
+
+class Impl implements HasTable:
+	pub var table: Dictionary[String, int] = {a = 1}:
+		get:
+			print("get_has")
+			return table
+		set(v):
+			print("set_has")
+			table = v
+
+	pub var writable: Dictionary[String, int] = {a = 1}:
+		get:
+			print("get_writable")
+			return writable
+		set(v):
+			print("set_writable")
+			writable = v
+
+var box: Box = Box():
+	get:
+		print("get_box")
+		return box
+	set(v):
+		print("set_box")
+		box = v
+
+var table: Dictionary[String, int] = {a = 1}:
+	get:
+		print("get_table")
+		return table
+	set(v):
+		print("set_table")
+		table = v
+
+func say(tag: String, value: int) -> int:
+	print(tag)
+	return value
+
+@reflect func behind_accessors() -> void:
+	box.table.a = say("r1", 2)
+	box.table.a += say("r2", 3)
+	box.spots.at.x = say("r3", 5)
+	print(box.table, " ", box.spots)
+	table.b = say("r4", 2)
+	table.a += say("r5", 3)
+	print(table)
+	var has: HasTable = Impl.new()
+	has.table.b = say("r6", 2)
+	has.table.a += say("r7", 3)
+	has.writable.a += say("r8", 4)
+	print(has.table, " ", has.writable)
+	var cells: Dictionary[String, Cell] = {item = Cell()}
+	cells.item.n = 5
+	cells.item.n += 2
+	print(cells)
+
+
+#> 3.5.2.2b 3.5.2.2d 4.2.1b: mutating Array and PackedVector2Array values behind a dot key
+#> call containers()
+#>   [6, 2] [6, 2]
+#>   [(3.0, 2.0), (3.0, 10.0)] [(3.0, 2.0), (3.0, 10.0)]
+#>   { "sub": { "k": 10 } }
+@reflect func containers() -> void:
+	var d_arr: Dictionary[String, Array[int]] = {xs = [1]}
+	var alias_arr := d_arr.xs
+	d_arr.xs.append(2)
+	d_arr.xs[0] += 5
+	print(d_arr.xs, " ", alias_arr)
+	var d_packed: Dictionary[String, PackedVector2Array] = {ps = PackedVector2Array([Vector2(1, 2)])}
+	var alias_packed := d_packed.ps
+	d_packed.ps.append(Vector2(3, 4))
+	d_packed.ps[0].x = 3
+	d_packed.ps[1].y += 6
+	print(d_packed.ps, " ", alias_packed)
+	var d_sub: Dictionary[String, Dictionary[String, int]] = {sub = {k = 1}}
+	d_sub.sub.k = 9
+	d_sub.sub.k += 1
+	print(d_sub)
+
+
+#> 3.5.5.1 3.5.2.2b 4.3.2.2a: a dictionary returned by a call, a literal, or in brackets
+#> call call_and_literal()
+#>   make
+#>   make
+#>   make
+#>   { "at": (5.0, 14.0) }
+#>   1 3 1.0 9 4
+#>   { "a": 10 } { "at": (9.0, 0.0) }
+var shared: Dictionary[String, Vector2] = {at = Vector2(1, 2)}
+
+func make() -> Dictionary[String, Vector2]:
+	print("make")
+	return shared
+
+@reflect func call_and_literal() -> void:
+	make().at = Vector2(3, 4)
+	make().at.x = 5
+	make().at.y += 10
+	print(shared)
+	var bare_val := (func() -> Dictionary: return {"a": 9}).call().a
+	print({a = 1}.a, " ", {"a": 2, "b": 3}.b, " ", {a = Vector2(1, 2)}.a.x, " ", bare_val, " ", ({a = 4}).a)
+	var d := {a = 1}
+	(d).a = 8
+	(d.a) += 2
+	var spots: Dictionary[String, Vector2] = {at = Vector2.ZERO}
+	(spots.at).x = 9
+	print(d, " ", spots)
+
+
+#> 3.4.4a 3.7.1.4a 4.5.1a: `d.a?` propagates None and raises on a missing key; `if d.a != None:` does not narrow `d.a`
+#> call option_key()
+#>   Some(8)
+#>   None
+#>   Some(7)
+#> call missing_try()
+#>   ! KeyMissing at `d.missing`
+func plus_one(d: Dictionary[String, int?]) -> int?:
+	return d.a? + 1
+
+func plus_empty(d: Dictionary[String, int?]) -> int?:
+	return d.empty? + 1
+
+func plus_missing(d: Dictionary[String, int?]) -> int?:
+	return d.missing? + 1
+
+@reflect func option_key() -> void:
+	var d: Dictionary[String, int?] = {"a": 7, "empty": None}
+	print(plus_one(d))
+	print(plus_empty(d))
+	if d.a != None:
+		print(d.a)
+
+@reflect func missing_try() -> void:
+	var d: Dictionary[String, int?] = {"a": 7}
+	print(plus_missing(d))
+
+
+#> 3.2.1a 3.2.1g1 3.2.1h1 3.5.2.2b: target propagation, implicit conversions, and generic value types on dot keys
+#> call targets_and_generic()
+#>   { "xs": [3] }
+#>   None Some(5)
+#>   1
+#>   { "a": 3.0 }
+#>   9
+func read_val[V](d: Dictionary[String, V]) -> V:
+	return d.a
+
+func write_val[V](d: Dictionary[String, V], v: V) -> void:
+	d.a = v
+
+@reflect func targets_and_generic() -> void:
+	var d_arr: Dictionary[String, Array[int]] = {}
+	d_arr.xs = []
+	d_arr.xs.append(3)
+	print(d_arr)
+	var d_opt: Dictionary[String, int?] = {}
+	d_opt.a = None
+	d_opt.b = 5
+	print(d_opt.a, " ", d_opt.b)
+	var d_res: Dictionary[String, Result[int, String]] = {}
+	d_res.r = Ok(1)
+	print(d_res.r.unwrap())
+	var d_flt: Dictionary[String, float] = {}
+	d_flt.a = 1
+	d_flt.a += 2
+	print(d_flt)
+	var gen: Dictionary[String, int] = {a = 1}
+	write_val(gen, 9)
+	print(read_val(gen))
+
+
+#> 3.5.2.2c 3.1.3 3.7.1.2b: two levels in a bare dictionary work after taking a Dictionary view of the Variant
+#> call bare_view()
+#>   3
+#>   { "a": { "b": 4, "c": 5 } }
+@reflect func bare_view() -> void:
+	var bare: Dictionary = {"a": {"b": 3}}
+	var inner := bare.a
+	if inner is Dictionary:
+		print(inner.b)
+		inner.b = 4
+		inner.c = 5
+	print(bare)
+
+
+#> 3.5.2.2b 3.7.1.2a 3.4.4a: narrowed optional dictionary, narrowed Variant dictionary, and `d?.a`
+#> call narrowed_and_try()
+#>   1 5 { "at": (7.0, 0.0) }
+#>   1 { "a": 5, "b": 2 }
+#>   1
+#>   Some(5)
+#>   right
+#>   None
+func say(tag: String, v: int) -> int:
+	print(tag)
+	return v
+
+func use_opt(d: Dictionary[String, int]?) -> int?:
+	var first := d?.a
+	d?.a = 2
+	d?.a += 3
+	print(first)
+	return d?.a
+
+func set_none(d: Dictionary[String, int]?) -> int?:
+	d?.a = say("right", 2)
+	return 1
+
+@reflect func narrowed_and_try() -> void:
+	var d: Dictionary[String, int]? = {a = 1}
+	var dv: Dictionary[String, Vector2]? = {at = Vector2.ZERO}
+	if d != None and dv != None:
+		var a0 := d.a
+		d.a = 2
+		d.a += 3
+		dv.at.x = 5
+		dv.at.x += 2
+		print(a0, " ", d.a, " ", dv)
+	var typed: Dictionary[String, int] = {a = 1}
+	var v: Variant = typed
+	if v is Dictionary[String, int]:
+		var v0 := v.a
+		v.a += 4
+		v.b = 2
+		print(v0, " ", v)
+	print(use_opt({a = 1}))
+	var empty: Dictionary[String, int]? = None
+	print(set_none(empty))
+
+
+#> 3.6.3.1 3.6.3.2 3.7.1.5a: local const dictionary, constant folding in if/match, and literal dot key in const
+#> call const_folding()
+#>   1 3 1 5
+#>   hit matched
+const FLAGS := {ok = true}
+const NUMS := {k = 1}
+const NAMES := {name = "a"}
+const LIT := {a = 5}.a
+enum LitE { X = {a = 5}.a }
+
+func folded() -> int:
+	if FLAGS.ok:
+		return 1
+
+func matched_val(x: int) -> String:
+	match x:
+		NUMS.k: return "hit"
+		_: return "miss"
+
+func matched_dict(d: Dictionary[String, String]) -> String:
+	match d:
+		{NAMES.name: var v}: return v
+		_: return "none"
+
+@reflect func const_folding() -> void:
+	const LOCAL := {a = 1}
+	const LX := LOCAL.a
+	const LOCAL_BARE: Dictionary = {"a": 3}
+	const LB := int(LOCAL_BARE.a)
+	print(LX, " ", LB, " ", folded(), " ", LIT + LitE.X - 5)
+	print(matched_val(1), " ", matched_dict({"a": "matched"}))

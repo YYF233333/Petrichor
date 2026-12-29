@@ -51,6 +51,9 @@ def text (n : UInt32) (x : String) : Judge St (Builtin × Front.ConstVal) := do
     | some (.builtin .nodePath) => (.nodePath, .nodePath x)
     | _ => (.string, .string x)
 
+/-- The name in `d.x` as a key: the one that `d["x"]` has there (§3.5.2 point 2). -/
+def nameKey (x : NameId) : Judge St (Builtin × Front.ConstVal) := return (.string, .string (← .fact (.text x)))
+
 /-! ## What the parts of a literal are for
 
 They are converted when the whole gets its type. A lambda among them wants to know before

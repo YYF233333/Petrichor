@@ -470,7 +470,7 @@ inductive Key where
   /-- Of a call. -/
   | callee (n : UInt32)
   /-- The `i`-th operation of the node, in the order in which they run: those of `a + b - c` share one node. A subscript, a
-  call and what has one operator have only the first. -/
+  key behind a dot, a call and what has one operator have only the first. -/
   | chosen (n : UInt32) (i : Nat)
   /-- Read and write operations for an indexed assignment. -/
   | element (n : UInt32)
@@ -981,13 +981,16 @@ def hintOpen (n : UInt32) (t : Ty) : Step where
 def chooses (n : UInt32) (i : Nat) (j : Judge St Chosen) : Step :=
   put j fun x s => s.put n { s.slot n with chosen := (s.slot n).chosen.put i x unset }
 
-/-- Select the `i`-th operation of the node `n`, once all its operands have a type or a literal shape. Its result is that
-of `n` so far. -/
-def parts (n : UInt32) (i : Nat) (ns : List UInt32) (k : (ss : List Shape) → Judge St ((t : View) × Operator.Use ss t)) : Step :=
+/-- Select the `i`-th operation of the node `n`, on operands of these shapes. Its result is that of `n` so far. -/
+def operation (n : UInt32) (i : Nat) (operands : Judge St (List Shape)) (k : (ss : List Shape) → Judge St ((t : View) × Operator.Use ss t)) : Step :=
   (chooses n i do
-    let ss ← ns.mapM shape
+    let ss ← operands
     let ⟨t, use⟩ ← k ss
     return ⟨ss, t, use⟩).seq (typed n do return (← look (.chosen n i)).type)
+
+/-- The same, once the nodes `ns` all have a type or a literal shape. -/
+def parts (n : UInt32) (i : Nat) (ns : List UInt32) (k : (ss : List Shape) → Judge St ((t : View) × Operator.Use ss t)) : Step :=
+  operation n i (ns.mapM shape) k
 
 end Step
 

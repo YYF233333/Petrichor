@@ -527,3 +527,8 @@ review | ch4/variant-layers.pet | 3.2.4 3.5.1e2: found by the same rule
 author | ch3/beside-some.pet | 3.2.4h 3.2.1f 3.5.1e6: also beside items that are there, a `None`, and items of three depths
 review | ch4/variant-layers.pet | 3.5.1e6 3.2.4h: a number or `None` is looked for beside a Variant and beside a layer around one
 review | ch4/variant-layers.pet | 3.8.1b 4.4.2a: a number in a `Variant?` is matched by its value, and one in a Variant by its kind
+run | ch3/dict-dot-keys-refused.pet | 3.5.2.2b: a dictionary whose key type does not accept String rejects dot keys for reading, writing, and calling
+run | ch3/dict-dot-keys.pet | 3.5.2.2b 3.3.3a 3.3.1a: a method name yields the method value, brackets read the key, and a stored Callable is called with `.call`
+run | ch3/dict-dot-keys.pet | 4.3.2.1 4.3.2.2a 4.3.2.2b 3.5.5.1: behind a struct property, a dictionary property, and an interface, getter runs once and setter never runs
+review | ch3/dict-dot-keys.pet | 3.5.2.2b 3.7.1.2a 3.4.4a: narrowed optional dictionary, narrowed Variant dictionary, and `d?.a`
+review | ch3/dict-dot-keys.pet | 3.6.3.1 3.6.3.2 3.7.1.5a: local const dictionary, constant folding in if/match, and literal dot key in const

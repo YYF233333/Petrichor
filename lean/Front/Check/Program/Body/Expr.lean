@@ -277,6 +277,29 @@ def onLive (at_ : Out.Place) (a : Option Exp) (e : Exp) : Exp :=
     return .op at_ { op with wants := a.type :: op.wants, form := .seq (live _ (.arg 0)) (.on rest op.form) } (a :: args)
   late.getD (.after (.op at_ { form := live [a.type] (.arg 0) } [a]) e)
 
+/-- `k` with the bodies of the library that it needs. -/
+def instantiated (hasDefault : Ty → Bool) (k : Choice.Candidate) : Option Op := do
+  return { form := ← Builtin.Container.expand k.items hasDefault (initialFor c.classes) k.wants k.form }
+
+/-- An operation that has been chosen, and its operands as it takes them. -/
+def used (hasDefault : Ty → Bool) : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Option (Op × List Exp)
+  | _, _, .whole r, ps => return (← instantiated c hasDefault r.op, builds c.at_ r.how ps)
+  | _, _, .items r, .cons p (.cons (.array ps) more) =>
+    return (← instantiated c hasDefault r.op, builds c.at_ r.how ((PartsAll.cons p ps).append more))
+
+/-- The `i`-th operation of the node `n`, which is on the operands `xs`, and the type of its result. -/
+def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × List Exp) := do
+  let o ← look (.chosen n i)
+  let some ps := allOn xs o.operands | lost c n
+  let v ← Judge.walk (fun v => .ok v)
+  let some result := used c (fun t => Types.has v.hier c.Δ .default t) o.use ps | lost c n
+  return (o.type, result)
+
+/-- The read of the key `x` of `box`, which stands at `n` as `box.x`, and its operands. -/
+def entry (n : UInt32) (x : NameId) (box : Exp) : Judge St (View × Op × List Exp) := do
+  let (b, v) ← Literal.nameKey x
+  chosen c n 0 [⟨.val n box.type.unnamed {}, .val box⟩, ⟨.val n (.builtin b) {}, .val (.const (.builtin b) v)⟩]
+
 /-- The value of the name or member `b`; none if it stands for a type or a function. `a` is the value before its dot. -/
 def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
   let n := b.node
@@ -365,7 +388,10 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
         let row : _root_.Check.Row [Builtin.object] type := ⟨.num (.num `signal.engine k.toNat) s.toNat⟩
         let op : Op := { wants := [Builtin.object], form := Builtin.of1 row (.arg 0) }
         pure (.op at_ op [← hostReceiver c b a Builtin.object])
-      | .key _ => noCode "assignment to a dictionary key written as a member" at_
+      | .key x => do
+        let some box := a | lost c n
+        let (_, op, es) ← entry c n x box
+        pure (.op at_ op es)
       | _ => lost c n
     | .nodeOwner _ g => do
       pure (.op at_ { form := g } [← hostReceiver c b a Builtin.nodeTy])
@@ -393,24 +419,6 @@ def reached (b : Before) (a : Option Worked) (ls : List Link) : Judge St (Option
   | some x => match x.exp? with
     | some e => named c b (some e)
     | none => lost c b.node
-
-/-- `k` with the bodies of the library that it needs. -/
-def instantiated (hasDefault : Ty → Bool) (k : Choice.Candidate) : Option Op := do
-  return { form := ← Builtin.Container.expand k.items hasDefault (initialFor c.classes) k.wants k.form }
-
-/-- An operation that has been chosen, and its operands as it takes them. -/
-def used (hasDefault : Ty → Bool) : {ss : List Check.Shape} → {t : View} → Operator.Use ss t → PartsAll ss → Option (Op × List Exp)
-  | _, _, .whole r, ps => return (← instantiated c hasDefault r.op, builds c.at_ r.how ps)
-  | _, _, .items r, .cons p (.cons (.array ps) more) =>
-    return (← instantiated c hasDefault r.op, builds c.at_ r.how ((PartsAll.cons p ps).append more))
-
-/-- The `i`-th operation of the node `n`, which is on the operands `xs`, and the type of its result. -/
-def chosen (n : UInt32) (i : Nat) (xs : List Worked) : Judge St (View × Op × List Exp) := do
-  let o ← look (.chosen n i)
-  let some ps := allOn xs o.operands | lost c n
-  let v ← Judge.walk (fun v => .ok v)
-  let some result := used c (fun t => Types.has v.hier c.Δ .default t) o.use ps | lost c n
-  return (o.type, result)
 
 /-- A search on a literal evaluates the items before its arguments.
 The chosen comparison takes the key first, as it does for `key in [...]`.

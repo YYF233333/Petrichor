@@ -1,0 +1,110 @@
+#> each case is a program
+
+
+#> 3.5.2.2b: a dictionary whose key type does not accept String rejects dot keys for reading, writing, and calling
+func non_text(d: Dictionary[int, String], df: Dictionary[float, int], dn: Dictionary[Node, int]) -> void:
+	print(d.name)  #! mismatch at `name`
+	d.name = "x"  #! mismatch at `name`
+	d.name += "x"  #! mismatch at `name`
+	d.cb()  #! mismatch at `cb`
+	print(df.a)  #! mismatch at `a`
+	df.a = 1  #! mismatch at `a`
+	print(dn.a)  #! mismatch at `a`
+
+func generic_key[K, V](d: Dictionary[K, V], v: V) -> V:
+	d.a = v  #! mismatch at `a`
+	return d.a  #! mismatch at `a`
+
+
+#> 3.5.2.2b 3.5.5.1: a dictionary method name is the method, not a key, and cannot be assigned
+func method_names(d: Dictionary[String, int], bare: Dictionary) -> void:
+	var n: int = d.size  #! mismatch at `d.size`
+	d.size = 1  #! not_writable at `d.size`
+	d.is_empty = true  #! not_writable at `d.is_empty`
+	bare.size = 1  #! not_writable at `bare.size`
+
+
+#> 1.4.2d 3.3.1a 3.5.2.2b: a dot key that is not a dictionary method cannot be called directly
+func call_key(d: Dictionary[String, int], fs: Dictionary[String, func() -> int], bare: Dictionary) -> void:
+	d.cb()  #! not_callable at `d.cb`
+	fs.cb()  #! not_callable at `fs.cb`
+	bare.cb()  #! not_callable at `bare.cb`
+
+
+#> 3.6.3.2: reading a missing dot key in a constant or enum fails at compile time
+const TABLE := {a = 1}
+const BARE: Dictionary = {"a": 1}
+
+const MISS_TYPED := TABLE.b  #! const_fails at `TABLE.b`
+const MISS_BARE := BARE.b  #! const_fails at `BARE.b`
+enum Bad { A = TABLE.b }  #! const_fails at `TABLE.b`
+
+
+#> 3.5.5.1: writing a constant dictionary or a container inside it through a dot key is refused
+const TABLE := {a = 1}
+const BARE: Dictionary = {"a": 1}
+const LISTS := {xs = [1]}
+const PACKED := {ps = PackedVector2Array([Vector2(1, 2)])}
+const SPOTS := {at = Vector2(1, 2)}
+
+func write_const() -> void:
+	TABLE.a = 2  #! not_writable at `TABLE`
+	TABLE.a += 1  #! not_writable at `TABLE`
+	TABLE.b = 2  #! not_writable at `TABLE`
+	BARE.a = 2  #! not_writable at `BARE`
+	BARE.b = 2  #! not_writable at `BARE`
+	LISTS.xs.append(2)  #! not_writable at `LISTS.xs`
+	LISTS.xs[0] = 2  #! not_writable at `LISTS.xs`
+	PACKED.ps.append(Vector2(3, 4))  #! not_writable at `PACKED.ps`
+	PACKED.ps[0].x = 3  #! not_writable at `PACKED.ps`
+	SPOTS.at.x = 5  #! not_writable at `SPOTS`
+	const LOCAL := {a = 1}
+	const DEEP := {a = {b = 1}}
+	LOCAL.a = 2  #! not_writable at `LOCAL`
+	DEEP.a.b = 2  #! not_writable at `DEEP.a`
+
+
+#> 3.5.2.2c 3.5.1: chaining two dot keys on a bare dictionary is refused because the first yields Variant
+func two_levels(d: Dictionary) -> void:
+	print(d.first.second)  #! no_member at `second`
+	d.first.second = 1  #! no_member at `second`
+	d.first.second += 1  #! no_member at `second`
+
+
+#> 3.5.2.2c 3.5.1 3.5.5.3 3.1.1.5: a bare dictionary dot key is Variant, so compound arithmetic and non-native values are refused
+struct Hit:
+	var n: int = 1
+
+func bare_checks(bare: Dictionary, maybe: Variant?) -> void:
+	bare.a += 1  #! no_operator at `+=`
+	bare.h = Hit()  #! mismatch at `Hit()`
+	bare.m = maybe  #! mismatch at `maybe`
+
+
+#> 3.7.1.4a 3.4.4a 3.4.4b: a dot key is not narrowed after `!= None` or `is`, and `?` requires a matching return and option type
+func wants_int(n: int) -> void:
+	pass
+
+func wants_node2d(n: Node2D) -> void:
+	pass
+
+func not_narrowed(d: Dictionary[String, int?], nodes: Dictionary[String, Node], bare: Dictionary) -> void:
+	if d.a != None:
+		wants_int(d.a)  #! mismatch at `d.a`
+	if nodes.a is Node2D:
+		wants_node2d(nodes.a)  #! mismatch at `nodes.a`
+	if bare.a is int:
+		wants_int(bare.a)  #! mismatch at `bare.a`
+
+func try_wrong_return(d: Dictionary[String, int?]) -> int:
+	return d.a?  #! try_result at `?`
+
+func try_non_option(d: Dictionary[String, int]) -> int?:
+	return d.a?  #! not_tryable at `?`
+
+
+#> 3.5.2.2b 3.5.5.3: value type mismatches on plain and compound assignment through a dot key
+func bad_values(d: Dictionary[String, int]) -> void:
+	d.a = "x"  #! mismatch at `"x"`
+	d.a += 1.5  #! mismatch at `1.5`
+	d.a += "x"  #! no_operator at `+=`

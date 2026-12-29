@@ -89,6 +89,16 @@ def each : List (Judge σ Unit) → Judge σ Unit
         let (y, es) := (each js).run v s
         (match x with | .ok _ => y | .error r => .error r, ds ++ es) }
 
+/-- `j`, whose errors at the place `p` stand at `q`. -/
+def moved (p q : Place) (j : Judge σ α) : Judge σ α where
+  run v s := let r := j.run v s; (r.1.mapError why, r.2.map diag)
+where
+  place (x : Place) : Place := if x = p then q else x
+  why : Reason → Reason
+    | .here x => .here (place x)
+    | r => r
+  diag (d : Diag) : Diag := { d with at_ := match d.at_ with | .code x => .code (place x) | x => x }
+
 /-- Report a failed requirement. A requirement can give an unknown input the
 benefit of the doubt, so its success supplies no value to a later judgement. -/
 @[inline] def demand (f : DeclView → Bool) (i : Issue) (at_ : Place) (also : List Stand := []) : Judge σ Unit where
