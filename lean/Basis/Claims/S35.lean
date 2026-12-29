@@ -18,11 +18,12 @@ clause "3.5.1" "10e9f8e15cf3"
 | "同一枚举的值之间" : fact SameEnum
 | "不同枚举的值之间既" : principle "A3.3" "the same number is not the same case" unlike EnumCounts
 
-clause "3.5.1a" "0076f2f021f0"
+clause "3.5.1a" "8fc5f7cfaab8"
 | "**算术**：一元" : fact IntArithmetic
-| "含 `float` 时将整数舍入" : choice rounds
-| "整数 `%` 得 `int`" : fact IntArithmetic
-| "`**` 两整数得" : fact IntArithmetic
+| "`int` 与 `float` 之间也有" : fact MixedArithmetic
+| "这是运算本身的规则" : principle "A3.4" "what an operator takes is one question, and what a value may become by itself another. So the conversion can go and this stays (owner, 12-30)"
+| "整数 `%` 得 `int`" : fact IntArithmetic MixedRemainder
+| "`**` 两整数得" : fact IntArithmetic MixedArithmetic
 | "原生向量/矩阵与标量" : fact VectorArithmetic
 
 clause "3.5.1b" "7a564f7d569b"

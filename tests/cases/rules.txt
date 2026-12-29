@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint c70d5a09a918. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint f518c8bdc89b. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -492,7 +492,7 @@
 3.4.4c1 2b3f3d2ef5e5 所属 lambda 的结果尚待推断时，可达的空分支贡献空字面量，可达的错误分支贡献新构造  Err(u) （只提供类型为
 3.4.4c2 a79a88b86081 形参默认式中的提前返回只在该实参省略的路径上参与合流。推断后按上面的结果要求复核各处  ? 。
 3.5.1 10e9f8e15cf3 算术、位运算、逻辑与关系运算  Variant  在通过  as  或解码取得具体类型前，禁止直接参与算术、位运算、大小
-3.5.1a 0076f2f021f0 算术  ：一元  + - 、二元  + -   /  在两整数间得  int （整除向零截断），含  float  时将
+3.5.1a 8fc5f7cfaab8 算术  ：一元  + - 、二元  + -   /  在两整数间得  int （整除向零截断）。 int  与  flo | only the wording: what comes out is the same, and it is no longer said to be a conversion
 3.5.1b 7a564f7d569b 整数向量对  int  的  /  与  %   ： Vector2i / 3i / 4i  除以或取余  int  时
 3.5.1c 806f76875ac9 位与移位  ： ~ 、 & 、 ^ 、   、 << 、 >>  仅限整数（或无载荷枚举），结果  int （移位量须在
 3.5.1d b5e8a3e74d4f 严格布尔条件与逻辑  ： if 、 elif 、 while 、 when 、 assert 、三元条件式以及  not

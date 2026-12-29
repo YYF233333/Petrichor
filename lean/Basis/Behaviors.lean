@@ -287,8 +287,8 @@ behavior LoopItems "`for x: float in [1, 2.0]` 把每一项转成 `x` 的类型�
 
 /-! ## 运算 -/
 
-behavior Arithmetic "两个整数相除向零取整，余数与被除数同号，`2 ** 3` 是整数。有一边是小数，结果就是小数。枚举在每种运算里都当整数用，两个不同枚举的项数值相同就算相等，与小数比较时也先转成小数。整数除以零、对零取余在运行中报错并中止，两边都是常量时编译报错。小数除以零给出无穷或 NAN，不报错。"
-  shown by IntArithmetic EnumCounts DividedByZero SameEnum EnumRounded RemainderByZero ConstantByZero FloatByZero
+behavior Arithmetic "两个整数相除向零取整，余数与被除数同号，`2 ** 3` 是整数。有一边是小数，结果就是小数，整数按最接近的小数算。整数和小数之间不能取余。枚举在每种运算里都当整数用，两个不同枚举的项数值相同就算相等，与小数比较时也先转成小数。整数除以零、对零取余在运行中报错并中止，两边都是常量时编译报错。小数除以零给出无穷或 NAN，不报错。"
+  shown by IntArithmetic MixedArithmetic MixedRemainder EnumCounts DividedByZero SameEnum EnumRounded RemainderByZero ConstantByZero FloatByZero
   open "没有试最小的整数除以 `-1`。"
   upstream "整数除法与余数写明。枚举部分见 EnumIsInt。动向未查。"
 
