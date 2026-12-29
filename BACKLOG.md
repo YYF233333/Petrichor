@@ -168,16 +168,8 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Runtime
 
-- A freed object still comes in as the result of an engine call and as a property read by name, where spec §6.1.2 point 1 has a `ProgramError`. As an argument, a written property or a signal's argument it is refused (`receive_native()` in `src/adapter/crossing.cpp`). Whether the spec should keep the error for results is open, as `is_instance_valid(node.get_meta("target"))` could then never be written (`01bebc69` has the choice and what would reopen it).
-  ```gdscript
-  var n := Node.new()
-  var holder := Node.new()
-  holder.set_meta("x", n)
-  n.free()
-  print(holder.get_meta("x"))              # <Freed Object>
-  print(holder.get("metadata/x"))          # <Freed Object>
-  print(holder.call("get_meta", "x"))      # <Freed Object>
-  ```
+- A property of the engine that can be `None` takes a freed object as `None` without an error, as in `owner = gone` with a freed `gone: Node`, and so does a nullable parameter. A parameter that cannot be `None` reports `ObjectFreed`, as `add_child(gone)` does, and so does `set("owner", gone)` (spec §6.1.1, §6.3.2 point 1). `Ops.Engine.needsAlive` leaves nullable arguments out.
+- A freed object in an array that a method of the engine hands on item by item is followed by its old pointer, as in `propagate_call("add_child", [gone])`. So it is in Godot. What `callv` hands on is checked, and any other argument goes out without the pointer (`src/library/handed.h`).
 - A write by name that is refused, as `set("saved", freed)` or `set("speed", "3")`, reports `WriteRefused` at the declaration of the member and not at the `set(...)` (spec §6.3.2 point 1). `ch6/by-name.pet`, `ch6/leaves.pet` and `ch6/received.pet` have the cases, which wait for the compiler.
 - Where a function that another one has called fails, what it holds goes before the error is reported (spec §4.1.3 point 1 has the report first). In the function that the host has called the order is right. An initial value of a member and a default of a parameter are alike. `failed` in `ch4/release.pet` and the step `error` of 12 cases in `ch4/ways-out.pet` expect the report first, but wait for the compiler, as both files have a user-defined iterator.
   ```gdscript
