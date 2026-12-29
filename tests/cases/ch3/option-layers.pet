@@ -82,13 +82,18 @@ func passed_on() -> int??:
 
 
 #> 3.1.1.3b 3.1.1.3a: no layer is lost in a `Variant`
+#> call show()
+#>   None Some(<null>) Some(1)
+@reflect func show() -> void:
+	print(lost(None), " ", lost(Some(None)), " ", lost(1))
+
 func lost(x: int??) -> Variant?:
-	return x  #! mismatch at `x`
+	return x
 
 
 #> 3.1.1.3b 3.1.1.3a: as many layers as there are do fit
 #> call show()
-#>   Some(1) None
+#>   Some(1) Some(<null>)
 @reflect func show() -> void:
 	print(kept(1), " ", kept(None))
 

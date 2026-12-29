@@ -1,0 +1,696 @@
+#> each case is a program
+# §3.1.1, §3.2.3, §3.6.3 and §3.8 for the layer that a `Variant` has of its own: how a value goes where a `Variant?`
+# is, which type a group has, what a constant is and which branches are all. ch4/variant-layers.pet has what is equal.
+
+
+#> 3.1.1.3b: one value by two ways
+#> call ways()
+#>   Some(<null>) Some(<null>) true
+#>   None Some(<null>) Some(3)
+@reflect func ways() -> void:
+	var x: int? = None
+	var v: Variant = x
+	var a: Variant? = x
+	var b: Variant? = v
+	print(a, " ", b, " ", a == b)
+	print(deep(None), " ", deep(Some(None)), " ", deep(3))
+
+func deep(q: int??) -> Variant?:
+	return q
+
+
+#> 3.1.1.3a 3.1.1.3b: a layer that is missing goes around what is there, and what is there stays
+#> call around()
+#>   Some(None) Some(Some(<null>)) Some(Some(3))
+#>   Some(Some(<null>)) Some(Some(3))
+#> call own(null)
+#>   Some(Some(<null>)) Some(None) Some(Some(<null>))
+#> call own(2)
+#>   Some(Some(2)) Some(None) Some(Some(2))
+@reflect func around() -> void:
+	print(from_two(None), " ", from_two(Some(None)), " ", from_two(3))
+	print(from_one(None), " ", from_one(3))
+
+func from_two(q: int??) -> Variant??:
+	return q
+
+func from_one(x: int?) -> Variant??:
+	return x
+
+@reflect func own(v: Variant) -> void:
+	var from_none: Variant?? = v
+	var one: Variant? = None
+	var from_empty: Variant?? = one
+	one = v
+	var from_full: Variant?? = one
+	print(from_none, " ", from_empty, " ", from_full)
+
+
+#> 3.1.1.3a 3.1.1.5: whatever is in the layer
+#> call payloads()
+#>   Some(3) Some(<null>)
+#>   Some([1]) Some(<null>)
+#>   Some("a") Some(<null>)
+#>   Some(<null>) None
+enum Kind { LOW = 3 }
+
+@reflect func payloads() -> void:
+	print(kind(Kind.LOW), " ", kind(None))
+	print(items([1]), " ", items(None))
+	print(text("a"), " ", text(None))
+	print(node(Some(None)), " ", node(None))
+
+func kind(x: Kind?) -> Variant?:
+	return x
+
+func items(x: Array[int]?) -> Variant?:
+	return x
+
+func text(x: String?) -> Variant?:
+	return x
+
+func node(x: Node??) -> Variant?:
+	return x
+
+
+#> 3.1.1.3a 3.2.1f: each arm is converted by itself
+#> call arms(true)
+#>   None None
+#> call arms(false)
+#>   Some(<null>) Some(<null>)
+@reflect func arms(c: bool) -> void:
+	var x: int? = None
+	var outer: int?? = None
+	var a: Variant? = outer if c else x
+	var b: Variant? = None if c else x
+	print(a, " ", b)
+
+
+#> 3.1.1.3a 3.2.1a: a field of a struct or of an enum takes a value the same way
+#> call fields()
+#>   Slot(of = Some(<null>), raw = <null>)
+#>   Slot(of = None, raw = 1)
+#>   Slot(of = Some(<null>), raw = 1)
+#>   Box.FULL(of = Some(<null>)) Box.FULL(of = None)
+struct Slot:
+	var of: Variant?
+	var raw: Variant
+
+enum Box { FULL(of: Variant?) }
+
+@reflect func fields() -> void:
+	var x: int? = None
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	print(Slot(of = x, raw = x))
+	var slot := Slot(of = outer, raw = 1)
+	print(slot)
+	slot.of = inner
+	print(slot)
+	print(Box.FULL(of = x), " ", Box.FULL(of = outer))
+
+
+#> 3.1.1.3a 3.5.2.2a: so does an item of an array
+#> call items()
+#>   [Some(<null>), None, Some(<null>), None, Some(1)]
+#>   [Some(<null>), Some(<null>), Some(<null>), None, Some(1), None]
+#>   [<null>, 1, <null>]
+@reflect func items() -> void:
+	var x: int? = None
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	var xs: Array[Variant?] = [x, outer, inner, None, 1]
+	print(xs)
+	xs[1] = inner
+	xs.append(outer)
+	print(xs)
+	var plain: Array[Variant] = [x, 1]
+	plain.append(x)
+	print(plain)
+
+
+#> 3.1.1.3a 3.5.2.2a: and each item of a whole array that is taken over
+#> call taken_over()
+#>   [None, Some(<null>), Some(1)]
+#>   [None, Some(<null>), Some(1), Some(<null>), Some(2)]
+@reflect func taken_over() -> void:
+	var deep: Array[int??] = [None, Some(None), 1]
+	var flat: Array[int?] = [None, 2]
+	var xs: Array[Variant?] = []
+	xs.assign(deep)
+	print(xs)
+	xs.append_array(flat)
+	print(xs)
+
+
+#> 3.1.1.3a 3.3.1a 3.3.4a: and the argument of a function value, given now or bound before
+#> call given()
+#>   Some(<null>) None Some(<null>)
+#>   Some(<null>) None
+#>   Some(<null>)
+const E: int? = None
+
+@reflect func given() -> void:
+	var x: int? = None
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	var shown := func(a: Variant?) -> String: return str(a)
+	print(shown.call(x), " ", shown.call(outer), " ", shown.call(inner))
+	print(shown.bind(x).call(), " ", shown.bind(outer).call())
+	print(left_out())
+
+func left_out(a: Variant? = E) -> String:
+	return str(a)
+
+
+#> 3.1.1.3a 3.3.1b: and the arguments from an array
+#> call from_array()
+#>   None Some(<null>)
+#>   None Some(<null>)
+@reflect func from_array() -> void:
+	var outer: int?? = None
+	var x: int? = None
+	var shown := func(a: Variant?, b: Variant?) -> String: return str(a) + " " + str(b)
+	print(shown.callv([outer, x]))
+	var both: Array[int??] = [None, Some(None)]
+	print(shown.callv(both))
+
+
+#> 3.1.1.3a 3.4.1a: and what a signal sends
+#> call sends()
+#>   Some(<null>)
+#>   None
+signal sent(a: Variant?)
+
+@reflect func sends() -> void:
+	sent.connect(func(a: Variant?) -> void: print(a))
+	var x: int? = None
+	var outer: int?? = None
+	sent.emit(x)
+	sent.emit(outer)
+
+
+#> 3.7.3.2 3.1.1.3a: and the variable of a loop
+#> call looped()
+#>   None
+#>   Some(<null>)
+#>   Some(1)
+#>   Some(<null>)
+#>   Some(2)
+#>   None
+#>   Some(<null>)
+#>   Some(3)
+@reflect func looped() -> void:
+	var deep: Array[int??] = [None, Some(None), 1]
+	for a: Variant? in deep:
+		print(a)
+	var flat: Array[int?] = [None, 2]
+	for a: Variant? in flat:
+		print(a)
+	var outer: int?? = None
+	var x: int? = None
+	for a: Variant? in [outer, x, 3]:
+		print(a)
+
+
+#> 3.1.1.3a 3.1.1.5: a function that may be missing goes into a Variant as anything else
+#> call functions()
+#>   Some(<null>) false true
+#>   false true true
+func one() -> int:
+	return 1
+
+@reflect func functions() -> void:
+	var f: (func() -> int)? = None
+	var a: Variant? = f
+	var v: Variant = f
+	print(a, " ", a == None, " ", f == v)
+	f = one
+	a = f
+	v = f
+	print(a == None, " ", a == f, " ", f == v)
+
+
+#> 3.1.1.4 3.1.1.3a 3.1.1.3b: a side of a Result counts its layers so
+#> call sides()
+#>   Ok(None) Ok(Some(<null>)) Ok(Some(3)) Err("no")
+#>   Ok(Some(<null>)) Ok(<null>)
+#>   Err(None) Err(Some(<null>))
+@reflect func sides() -> void:
+	print(good(Ok(None)), " ", good(Ok(Some(None))), " ", good(Ok(3)), " ", good(Err("no")))
+	var r: Result[int?, String] = Ok(None)
+	var a: Result[Variant?, String] = r
+	var b: Result[Variant, String] = r
+	print(a, " ", b)
+	print(bad(Err(None)), " ", bad(Err(Some(None))))
+
+func good(r: Result[int??, String]) -> Result[Variant?, String]:
+	return r
+
+func bad(r: Result[int, int??]) -> Result[int, Variant?]:
+	return r
+
+
+#> 3.4.4b 3.1.1.3a: and so does an error that `?` hands on
+#> call handed_on()
+#>   Some(Err(None)) Some(Err(Some(<null>))) Some(Ok("1"))
+@reflect func handed_on() -> void:
+	print(early(Err(None)), " ", early(Err(Some(None))), " ", early(Ok(1)))
+
+func early(r: Result[int, int??]) -> Result[String, Variant?]?:
+	return Ok(str(r?))
+
+
+#> 3.1.1.4 3.1.1.3a: and the end of a task
+#> call ends()
+#>   None
+#>   Some(<null>)
+@reflect func ends() -> void:
+	ended().detach()
+
+async func gives(q: int??) -> int??:
+	return q
+
+async func ended() -> void:
+	show(await gives(None).settled())
+	show(await gives(Some(None)).settled())
+
+func show(end: Settled[Variant?]) -> void:
+	match end:
+		Finished(var x): print(x)
+		Cancelled(_): print("cancelled")
+
+
+#> 3.5.2.1b 3.5.2.1f 3.1.1.3a: what a method of a `Variant?` takes is converted so too
+#> call instead()
+#>   <null> None Some(<null>) Some(<null>)
+@reflect func instead() -> void:
+	var missing: Variant? = None
+	var x: int? = None
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	print(missing.unwrap_or(x), " ", missing.or(outer), " ", missing.or(inner), " ", missing.or(x))
+
+
+#> 3.1.1.3d: how many layers go around a `T?` goes by the type put in
+#> call by_type(null)
+#>   Some(<null>) Some(5)
+#>   None Some(<null>) Some(7)
+#>   None Some(<null>) Some(8)
+#> call two_by_type()
+#>   Some(None) Some(Some(<null>)) Some(Some(5))
+#>   None Some(None) Some(Some(<null>)) Some(Some(7))
+#> call objects()
+#>   None Some(<null>)
+func kept[T: Native](x: T?) -> Variant?:
+	return x
+
+func two_kept[T: Native](x: T??) -> Variant??:
+	return x
+
+func object_kept[T: Node](x: T??) -> Variant?:
+	return x
+
+@reflect func by_type(v: Variant) -> void:
+	var x: int? = None
+	print(kept[int](None), " ", kept[int](5))
+	print(kept[int?](None), " ", kept[int?](x), " ", kept[int?](7))
+	print(kept[Variant](None), " ", kept[Variant](v), " ", kept[Variant](8))
+
+@reflect func two_by_type() -> void:
+	print(two_kept[int](None), " ", two_kept[int](Some(None)), " ", two_kept[int](5))
+	print(two_kept[int?](None), " ", two_kept[int?](Some(None)), " ", two_kept[int?](Some(Some(None))), " ", two_kept[int?](7))
+
+@reflect func objects() -> void:
+	print(object_kept[Node](None), " ", object_kept[Node](Some(None)))
+
+
+#> 3.2.3.1 3.2.3.6: a Variant takes one of the layers of a group
+#> call group(null)
+#>   true
+#>   true true
+func equal[T](a: T, b: T) -> bool:
+	return a == b
+
+func plain(v: Variant) -> bool:
+	return v == null
+
+@reflect func group(v: Variant) -> void:
+	var x: int? = None
+	var u := None if v == null else v
+	print(plain(u))
+	var xs := [x, v]
+	print(xs[0] == xs[1], " ", equal(x, v))
+
+
+#> 3.2.3.1 3.2.3.6 3.1.1.3b: what the others have beside it decides whether there is a layer more
+#> call groups(1)
+#>   [<null>, 1] [<null>, 1] [1, "a", <null>]
+#>   [None, Some(<null>), Some(1)]
+#>   [None, Some(<null>), Some(1), Some(2)]
+#>   [Some(1), Some(<null>)]
+#>   [Some(<null>), Some(1), None]
+#>   [[<null>], [1]] { "a": <null>, "b": 1 }
+# An array takes no other type of item, so what `one` and `two` accept has exactly that one.
+func one(xs: Array[Variant]) -> Array[Variant]:
+	return xs
+
+func two(xs: Array[Variant?]) -> Array[Variant?]:
+	return xs
+
+func rows(xs: Array[Array[Variant]]) -> Array[Array[Variant]]:
+	return xs
+
+func table(d: Dictionary[String, Variant]) -> Dictionary[String, Variant]:
+	return d
+
+@reflect func groups(v: Variant) -> void:
+	var x: int? = None
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	var missing: Variant? = None
+	var a := [x, v]
+	var b := [None, v]
+	var c := [v, "a", x]
+	print(one(a), " ", one(b), " ", one(c))
+	var d := [outer, inner, v]
+	print(two(d))
+	var e := [missing, x, v, 2]
+	print(two(e))
+	var f := [Some(v), x]
+	print(two(f))
+	var g := [Some(None), v, None]
+	print(two(g))
+	var h := [[None], [v]]
+	var i := {"a": None, "b": v}
+	print(rows(h), " ", table(i))
+
+
+#> 3.2.3.1 3.2.3.6 3.1.1.3b: so do the arms of a condition
+#> call conditions(true, 1)
+#>   <null> <null>
+#>   None Some(1) None
+#> call conditions(false, 1)
+#>   1 1
+#>   Some(1) None Some(<null>)
+func plain(v: Variant) -> Variant:
+	return v
+
+func layered(v: Variant?) -> Variant?:
+	return v
+
+@reflect func conditions(c: bool, v: Variant) -> void:
+	var x: int? = None
+	var outer: int?? = None
+	var missing: Variant? = None
+	var a := None if c else v
+	var b := x if c else v
+	print(plain(a), " ", plain(b))
+	var d := outer if c else v
+	var e := Some(v) if c else None
+	var f := missing if c else x
+	print(layered(d), " ", layered(e), " ", layered(f))
+
+
+#> 3.2.2e 3.2.3.6: a lambda that returns `None` here and a Variant there gives a Variant
+#> call inferred()
+#>   true false true
+#>   true false
+#>   None Some(<null>) Some(1)
+func missing(v: Variant) -> bool:
+	return v == null
+
+func layered(v: Variant?) -> Variant?:
+	return v
+
+@reflect func inferred() -> void:
+	var f := func(c: bool, v: Variant):
+		if c:
+			return None
+		return v
+	print(missing(f.call(true, 1)), " ", missing(f.call(false, 1)), " ", missing(f.call(false, null)))
+	var x: int? = None
+	var g := func(c: bool, v: Variant):
+		if c:
+			return x
+		return v
+	print(missing(g.call(true, 1)), " ", missing(g.call(false, 1)))
+	var outer: int?? = None
+	var h := func(n: int, v: Variant):
+		if n == 0:
+			return outer
+		if n == 1:
+			return x
+		return v
+	print(layered(h.call(0, 1)), " ", layered(h.call(1, 1)), " ", layered(h.call(2, 1)))
+
+
+#> 3.5.4.1 3.5.4.3 3.2.3.6 3.1.1.3b: a type that the arguments tell counts the layer, too
+#> call told(2)
+#>   Some(<null>) 2
+#>   Some(3) 2
+#>   None 2
+#>   Some(<null>) 2
+#>   None 2
+#>   None 2
+func two[U](x: U?, u: U) -> String:
+	return str(x) + " " + str(u)
+
+@reflect func told(v: Variant) -> void:
+	var x: int? = None
+	print(two(x, v))
+	x = 3
+	print(two(x, v))
+	var q: int?? = None
+	print(two(q, v))
+	q = Some(None)
+	print(two(q, v))
+	print(two(None, v))
+	var missing: Variant? = None
+	print(two(missing, v))
+
+
+#> 3.6.3.1 3.5.1e2 3.1.1.3b: a constant is worked out by the same rule
+#> call constants()
+#>   true true true Some(<null>)
+const E: int? = None
+const N: Variant = null
+const W: Variant? = E
+const SAME := E == N
+const HAS := [E].has(N)
+
+@reflect func constants() -> void:
+	print(SAME, " ", HAS, " ", E == N, " ", W)
+
+
+#> 3.6.3.1 3.6.3.2 3.1.1.3a 3.5.1e2: also with more layers, and as the running program does it
+#> call both_times()
+#>   None Some(<null>) Some(3)
+#>   [false, true, false, true, true, false]
+#>   [false, true, false, true, true, false]
+const N: Variant = null
+const OUTER: int?? = None
+const INNER: int?? = Some(None)
+const FULL: int?? = 3
+const A: Variant? = OUTER
+const B: Variant? = INNER
+const C: Variant? = FULL
+const KNOWN: Array[bool] = [OUTER == N, INNER == N, OUTER == B, OUTER == A, INNER == B, FULL == N]
+
+@reflect func both_times() -> void:
+	print(A, " ", B, " ", C)
+	print(KNOWN)
+	print(compared(OUTER, INNER, FULL, N, A, B))
+
+func compared(outer: int??, inner: int??, full: int??, n: Variant, a: Variant?, b: Variant?) -> Array[bool]:
+	return [outer == n, inner == n, outer == b, outer == a, inner == b, full == n]
+
+
+#> 3.6.3.1 3.2.4 3.5.1e6: a constant finds by the same rule, and takes `None` in an arm for it
+#> call found_before()
+#>   1 1 true
+#>   true true false
+const E: int? = None
+const N: Variant = null
+const LIST: Array[int?] = [1, None]
+const AT := LIST.find(N)
+const BESIDE := [1, E].find(N)
+const IN := N in LIST
+const NONE_ARM := (1 if false else None) == N
+const MISSING: Variant? = None
+const NONE_OUTSIDE := (1 if false else None) == MISSING
+const VALUE_OUTSIDE := E == MISSING
+
+@reflect func found_before() -> void:
+	print(AT, " ", BESIDE, " ", IN)
+	print(NONE_ARM, " ", NONE_OUTSIDE, " ", VALUE_OUTSIDE)
+
+
+#> 3.6.3.1 3.2.4b 3.5.1e2: so is the key of a value
+#> call key_before()
+#>   Some("b") None
+const N: Variant = null
+const TWO: Variant = 2
+const TABLE: Dictionary[String, int?] = {"a": 1, "b": None}
+const KEY := TABLE.find_key(N)
+const NO_KEY := TABLE.find_key(TWO)
+
+@reflect func key_before() -> void:
+	print(KEY, " ", NO_KEY)
+
+
+#> 3.8.3a: an empty Variant covers the `None` of an int?
+#> call covered()
+#>   yes
+const N: Variant = null
+
+@reflect func covered() -> void:
+	var x: int? = None
+	match x:
+		N: print("yes")
+		Some(_): print("no")
+
+
+#> 3.8.3a 3.8.1b: layer by layer
+#> call layers()
+#>   outer inner full
+#>   empty full
+const OUTSIDE: Variant? = None
+const N: Variant = null
+const E: int? = None
+const INSIDE: Variant? = E
+
+@reflect func layers() -> void:
+	print(which(None), " ", which(Some(None)), " ", which(3))
+	print(one_layer(None), " ", one_layer(3))
+
+func which(q: int??) -> String:
+	match q:
+		OUTSIDE: return "outer"
+		N: return "inner"
+		Some(Some(_)): return "full"
+
+func one_layer(x: int?) -> String:
+	match x:
+		INSIDE: return "empty"
+		Some(_): return "full"
+
+
+#> 3.8.3a 3.8.3e: what is in a Variant covers its value alone
+#> call truth()
+#>   none yes no
+const N: Variant = null
+const YES: Variant = true
+const NO: Variant = false
+
+@reflect func truth() -> void:
+	print(told(None), " ", told(true), " ", told(false))
+
+func told(b: bool?) -> String:
+	match b:
+		N: return "none"
+		YES: return "yes"
+		NO: return "no"
+
+
+#> 3.8.3a 3.8.3e 3.8.1b: constants of any depth cover the values that they equal, a number that of its enum
+#> call by_depth()
+#>   0 1 2 3
+#>   none one two
+const OUTER: Variant?? = None
+const MIDDLE: Variant?? = Some(None)
+const INNER: Variant?? = Some(Some(null))
+const YES: Variant? = true
+const NO: Variant = false
+const N: Variant = null
+const ONE: Variant = 1
+const TWO: Variant = 2
+
+enum Dir { ONE = 1, TWO = 2 }
+
+@reflect func by_depth() -> void:
+	print(told(None), " ", told(Some(None)), " ", told(true), " ", told(false))
+	print(way(None), " ", way(Dir.ONE), " ", way(Dir.TWO))
+
+func told(b: bool??) -> int:
+	match b:
+		OUTER: return 9
+		MIDDLE: return 0
+		INNER: return 1
+		YES: return 2
+		NO: return 3
+
+func way(d: Dir?) -> String:
+	match d:
+		N: return "none"
+		ONE: return "one"
+		TWO: return "two"
+
+
+#> 3.8.1b 3.8.1c 3.8.3g 3.5.1e2: within a construct, a value is compared by the layers there
+#> call within()
+#>   empty empty full
+#>   none none, none inner, none full, full
+#>   empty full failed
+const E: int? = None
+const N: Variant = null
+
+enum Box { FULL(of: Variant) }
+
+enum Pair { OF(a: int?, b: int??) }
+
+@reflect func within() -> void:
+	var x: int? = None
+	print(box(Box.FULL(of = null)), " ", box(Box.FULL(of = x)), " ", box(Box.FULL(of = 1)))
+	print(pair(Pair.OF(a = None, b = None)), ", ", pair(Pair.OF(a = None, b = Some(None))), ", ", pair(Pair.OF(a = None, b = 1)), ", ", pair(Pair.OF(a = 1, b = None)))
+	print(result(Ok(None)), " ", result(Ok(1)), " ", result(Err("no")))
+
+func box(b: Box) -> String:
+	match b:
+		Box.FULL(of = E): return "empty"
+		Box.FULL(of = _): return "full"
+
+func pair(p: Pair) -> String:
+	match p:
+		Pair.OF(a = N, b = None): return "none none"
+		Pair.OF(a = N, b = N): return "none inner"
+		Pair.OF(a = N, b = Some(Some(_))): return "none full"
+		Pair.OF(a = Some(_), b = _): return "full"
+
+func result(r: Result[int?, String]) -> String:
+	match r:
+		Ok(N): return "empty"
+		Ok(Some(_)): return "full"
+		Err(_): return "failed"
+
+
+#> 3.8.1b 3.8.1d 3.5.1e2: also in a `Variant?`, in an array and against a value that is no constant
+#> call against(null)
+#>   none empty full
+#>   empty, 1
+#>   outside same other
+#> call against(3)
+#>   none empty full
+#>   empty, 1
+#>   outside other same
+const E: int? = None
+
+@reflect func against(v: Variant) -> void:
+	print(inside(None), " ", inside(Some(None)), " ", inside(1))
+	var bare: Array = [null, 1]
+	match bare:
+		[E, var rest]: print("empty, ", rest)
+		_: print("other")
+	print(by_value(None, v), " ", by_value(Some(None), v), " ", by_value(3, v))
+
+func inside(some: Variant?) -> String:
+	match some:
+		None: return "none"
+		Some(E): return "empty"
+		Some(_): return "full"
+
+func by_value(q: int??, v: Variant) -> String:
+	match q:
+		None: return "outside"
+		v: return "same"
+		_: return "other"

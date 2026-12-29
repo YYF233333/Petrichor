@@ -90,7 +90,8 @@ def com (gs : List Src) (Δ : Env := []) : Option Ty := common G Δ gs
 -- 03:105
 #guard com [V var, V int] = some var
 #guard com [V (opt var), V int] = some (opt var)
-#guard com [N, V var] = some (opt var)
+#guard com [N, V var] = some var
+#guard com [V (opt int), V var] = some var
 #guard com [V var, V (Pair int int)] = none
 #guard com [V var, .array [V int, V str]] = some var
 #guard com [V Dir, V str] = none

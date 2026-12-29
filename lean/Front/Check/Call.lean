@@ -525,7 +525,12 @@ def choice (c : Cx) (n : UInt32) (spot : CoreK.Spot) (es : List Builtin.Entry) (
   let ks ← candidates c n of args es
   let k ← Choice.choose c.where_ n (ofPacked ss ks) ss (es.length ≤ 1 || ss matches [.array ..])
   let items ← asks c n spot k.types args.head? k.asks
-  Operator.whole c n ss { k with items }
+  let peers := if k.asks.any (· matches .equals ..) then
+    match of with
+    | some (.array t) | some (.dict _ t) => [.void, t]
+    | _ => []
+    else []
+  Operator.whole c n ss { k with items } (peers := peers)
 
 /-- The signature `e` at the types `ts`, which the callee has settled for `given` arguments. They are what it wants already. -/
 def settled (c : Cx) (n : UInt32) (e : Builtin.Entry) (ts : List Ty) («given» : Nat) (ss : List Shape) :

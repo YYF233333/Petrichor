@@ -222,16 +222,25 @@ func layered[T: Native & NativeKey & Ord](x: T?) -> Variant:
 func one_layer[T: Native](x: T) -> Variant?:
 	return x
 
-func kept_layer[T: Native](x: T?) -> Variant?:
+func no_layer[T: Native](x: T?) -> Variant:
 	return x  #! mismatch at `x`
+
+func kept_layer[T: Native](x: T?) -> Variant?:
+	return x
 
 func new_layer[T: Native](x: T?) -> Variant??:
 	return x
 
-func two_kept[T: Native](x: T??) -> Variant??:
+func one_too_many[T: Native](x: T??) -> Variant?:
 	return x  #! mismatch at `x`
 
+func two_kept[T: Native](x: T??) -> Variant??:
+	return x
+
 func object_kept[T: Node](x: T?) -> Variant?:
+	return x
+
+func two_of_object[T: Node](x: T??) -> Variant?:
 	return x
 
 func object_new[T: Node](x: T?) -> Variant??:

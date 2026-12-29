@@ -181,7 +181,7 @@ def infer (H : Hier) (Δ : Env) : Nat → List Src → Option Ty
     let next := infer H Δ n
     let cores := gs.filterMap (·.peel.2)
     (inside H Δ next cores).bind fun (u, built) =>
-      let t := Ty.options (Meet.largest (fun g : Src => g.peel.1) gs) u
+      let t := Ty.atDepth (Meet.largest (fun g : Src => g.peel.1) gs) u
       if gs.all (fun g => (built && g.peel.2.any Src.isNew) || check H Δ next g t)
       then some t else none
 

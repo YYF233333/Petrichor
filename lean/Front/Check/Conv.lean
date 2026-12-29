@@ -61,11 +61,6 @@ structure From where
   /-- The types as they are written, which the error names. -/
   is     : Ty
   wants  : Ty
-  /-- A new layer of `Option` has gone around. -/
-  spare  : Bool := false
-  /-- A layer stays around, and none is new. A value that may be `NIL` cannot become a
-  `Variant` in it: nothing would tell it from `None` (§3.1.1 point 3). -/
-  tight  : Bool := false
 
 /-- `s ⊑ t` (§2.6.2), which rests on the headers of the classes from `s` upwards. -/
 def isAbove (Δ : Env) (s t : Ty) : Judge St (Option (PLift (Above s t))) :=
@@ -122,7 +117,6 @@ def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
     return .seq (.under (.row (toRaw ps))) (.row (Library.variant_of _))
   | s, .variant => some do
     crosses f [s]
-    if f.tight then .demand (Front.mayHave f.Δ .notNil s) (.mismatch f.is f.wants) f.at_
     return boxed s
   | .signal _ ps, .builtin .bareSignal => some do
     isOpen f
@@ -139,14 +133,7 @@ def mayBeNullable (Δ : Env) : Ty → Bool
 
 mutual
 
-/-- The conversion from `s` to `t`, if the forms of the two allow one. `s` has `n` layers of
-`Option` and `t` has `m`: where `m` is greater, a new one goes around, and else the
-outermost of both stays (§3.1.1 point 3). So `None` of an `int?` is `Some(None)` as an
-`int??`.
-
-A type parameter `X` can stand for a type that is nullable itself, unless a class or an
-interface bounds it. So a nullable `Variant` needs room for one layer more than an `X` or an
-`X?` shows, and which one is new depends on `X` (`nativeOption`). -/
+/-- In an open `X? ⇒ Variant?` the type put in determines which layers stay (§3.1.1 point 3). -/
 def convert (f : From) (s t : Ty) : Judge St (Option (How s t)) := do
   if e : s = t then return some (e ▸ .same)
   if let some ⟨h⟩ ← isAbove f.Δ s t then return some (.up h)
@@ -156,23 +143,22 @@ termination_by (sizeOf t, 1)
 def forms (f : From) (s t : Ty) : Judge St (Option (How s t)) :=
   match t with
   | .option t =>
-    if t.peel.2 = .variant && s.peel.1 > t.peel.1 && mayBeNullable f.Δ s.peel.2 then return none
-    else if h : t.peel.2 = .variant ∧ s.peel.1 = t.peel.1 ∧ mayBeNullable f.Δ s.peel.2 = true then do
+    if t.peel.2 = .variant && s.peel.1 = t.peel.1 + 1 && mayBeNullable f.Δ s.peel.2 then do
       crosses f [s.peel.2]
-      return some (.row (nativeOption s t h.1 h.2.1))
-    else if s.peel.1 < t.peel.1 + 1 then do return (← convert { f with spare := true, tight := false } s t).map .wrap
+      return some (.row (nativeOption s t))
+    else if s.layerCount ≤ t.layerCount then do return (← convert f s t).map .wrap
     else match s with
-      | .option s => do return (← convert { f with tight := !f.spare } s t).map .under
+      | .option s => do return (← convert f s t).map .under
       | _ => return none
   | .settled b => match s with
     | .settled a => do
-      let some h ← convert { f with origin := .side, spare := false, tight := false } a b | return none
+      let some h ← convert { f with origin := .side } a b | return none
       return some (.settled h)
     | _ => return none
   | .result b g => match s with
     | .result a e => do
-      let some h ← convert { f with origin := .side, spare := false, tight := false } a b | return none
-      let some k ← convert { f with origin := .side, spare := false, tight := false } e g | return none
+      let some h ← convert { f with origin := .side } a b | return none
+      let some k ← convert { f with origin := .side } e g | return none
       return some (.result h k)
     | _ => return none
   | t => match deliver f s t with

@@ -366,8 +366,10 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "rt.print", [.text _ s] => give (w.say (.line s)) []
   | "rt.release", [v] | "value.drop", [v] => give (w.letGo v) []
   | "value.copy", [v] => held (w, v)
-  | "value.eq", [a, b] => give w [.bool (w.equal .void .void a b)]
-  | "value.eq_to", [a, b] => give w [.bool (w.equal (← targ 0) (← targ 1) a b)]
+  | "value.eq", [a, b] => give w [.bool (w.alike false w.deep [] a b)]
+  | "value.eq_to", [a, b] =>
+    let (s, t) := (← targ 0, ← targ 1)
+    give w [.bool (w.equal s t a b (numbers := s.peel.2 != .variant && t.peel.2 != .variant))]
   | "value.less", [a, b] => match w.less w.deep [] a b with
     | some x => give w [.bool x]
     | none => fails "CyclicOrder"

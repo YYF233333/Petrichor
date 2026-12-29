@@ -341,19 +341,20 @@ def comparison (op : String) (x y : V) : Answer := do
   let o ← cmp false x y
   give (.bool (test op o))
 
-/-- The types determine whether 1 can match 1.0 and how many Some tags to add. -/
-def peel : Ty → Nat × Ty
-  | .option t => let (n, u) := peel t; (n + 1, u)
-  | t => (0, t)
+/-- Expose the implicit tag for comparison with a typed optional. -/
+def withTags : Ty → V → V
+  | .option t, .some v => .some (withTags t v)
+  | .variant, .none => .none
+  | .variant, v => .some v
+  | _, v => v
 
 def align : Nat → V → V
   | 0, v => v
   | n + 1, v => .some (align n v)
 
 def equalAt (a b : Ty) (x y : V) : Except Stop Bool :=
-  let (m, s) := peel a
-  let (n, t) := peel b
-  go (max m n) s t (align (n - m) x) (align (m - n) y)
+  let (m, n) := (a.layerCount, b.layerCount)
+  go (max m n) a.peel.2 b.peel.2 (align (n - m) (withTags a x)) (align (m - n) (withTags b y))
 where
   go : Nat → Ty → Ty → V → V → Except Stop Bool
     | n + 1, s, t, .some x, .some y => go n s t x y
@@ -1667,8 +1668,10 @@ def receive (domain : Domain) (name : Lean.Name) (s t : Ty) (x : V) : Except Sto
     if kind x == kindId b then return x
     throw (.fails "ElementType")
   | .option u, _ =>
-    if s == .variant && x == .none then return .none
-    if (peel s).1 ≤ (peel u).1 then return .some (← receive domain name s u x)
+    if s.layerCount ≤ u.layerCount then return .some (← receive domain name s u x)
+    if s == .variant then
+      if x == .none then return .none
+      return .some (← receive domain name s u x)
     match s, x with
     | .option _, .none => return .none
     | .option a, .some v => return .some (← receive domain name a u v)

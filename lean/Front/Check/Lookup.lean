@@ -252,25 +252,6 @@ def inBuiltin (l r : Ty) : Option Entry := do
   let c ← asText (Γ := [.builtin a, .builtin b]) b (.arg 1)
   return .plain [.builtin a, .builtin b] bool (of2 (Host.row (Host.named .string "contains")) c x)
 
-/-- Top-level equality allows exactly one extra pair of numeric kinds
-(§4.4.2). Matching and literal searches keep the original kinds (§3.8,
-§3.2.4), as do the elements of containers on either side of `==`. -/
-def variantNumbers : Form [.variant, .variant] bool :=
-  let intFloat : Form [.variant, .variant] bool :=
-    .case (of1 (Library.variant_as int) (.arg 0)) .option
-      (.cons (.bool false) (.cons
-        (.case (of1 (Library.variant_as float) (.arg 1)) .option
-          (.cons (.bool false) (.cons (of2 Library.eqIntFloat (.arg 2) (.arg 3)) .nil))) .nil))
-  .if_ (sameType .variant) (.bool true)
-    (.if_ intFloat (.bool true) (.on (.cons (.arg 1) (.cons (.arg 0) .nil)) intFloat))
-
-/-- Box either operand once, even when its numeric kind has to be tested. -/
-def withVariant (l r : Ty) (numbers : Bool) : Form [l, r] bool :=
-  let whole (t : Ty) (i : Nat) (h : [l, r][i]? = some t) : Form [l, r] .variant :=
-    if v : t = .variant then .arg i (v ▸ h) else (boxed t).form (.arg i h)
-  .on (.cons (whole l 0 rfl) (.cons (whole r 1 rfl) .nil))
-    (if numbers then variantNumbers else sameType .variant)
-
 /-- `l op r`, where the language itself has the operator on these types. The engine's own, as
 those of vectors, come from the view (`Host.binary`). -/
 def binary (op : BinaryOp) (l r : Side) : List Entry :=

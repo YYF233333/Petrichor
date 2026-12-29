@@ -1,0 +1,209 @@
+#> each case is a program
+# §3.1.1, §3.2.3 and §3.8 where the layer of a `Variant` is one too few, or does not make a `T?` of it.
+
+
+#> 3.1.1.3a: three layers do not go into two, nor two into one
+func three(x: int???) -> Variant?:
+	return x  #! mismatch at `x`
+
+func three_variants(x: Variant??) -> Variant?:
+	return x  #! mismatch at `x`
+
+func two(x: Node??) -> Variant:
+	return x  #! mismatch at `x`
+
+
+#> 3.1.1.3 3.1.1.3c: a Variant and an int? have one layer each, and still it is not known what is in it
+func typed(v: Variant) -> int?:
+	return v  #! mismatch at `v`
+
+func typed_within(v: Variant?) -> int??:
+	return v  #! mismatch at `v`
+
+
+#> 3.1.1.3a 3.1.1.5: what is in the layers has to be something that the engine has a form for
+struct Hit:
+	var damage: int
+
+func hit(x: Hit?) -> Variant?:
+	return x  #! mismatch at `x`
+
+func hit_within(x: Hit??) -> Variant?:
+	return x  #! mismatch at `x`
+
+func gaps(x: Array[int?]?) -> Variant?:
+	return x  #! mismatch at `x`
+
+
+#> 3.1.1.4 3.1.1.3a 3.1.1.3b: in a side of a Result no layer is lost either
+func good(r: Result[int??, String]) -> Result[Variant, String]:
+	return r  #! mismatch at `r`
+
+func good_variant(r: Result[Variant?, String]) -> Result[Variant, String]:
+	return r  #! mismatch at `r`
+
+func bad(r: Result[int, int???]) -> Result[int, Variant?]:
+	return r  #! mismatch at `r`
+
+
+#> 3.1.1.4 3.1.1.3a: an array of the one is none of the other, as it can be written to
+func one(xs: Array[int?]) -> Array[Variant]:
+	return xs  #! mismatch at `xs`
+
+func two(xs: Array[int??]) -> Array[Variant?]:
+	return xs  #! mismatch at `xs`
+
+
+#> 3.1.1.3d: without knowing the type put in there has to be room for the layer that it may bring
+func bare[T: Native](x: T?) -> Variant:
+	return x  #! mismatch at `x`
+
+func two[T: Native](x: T??) -> Variant?:
+	return x  #! mismatch at `x`
+
+func three[T: Native](x: T???) -> Variant??:
+	return x  #! mismatch at `x`
+
+func key[T: NativeKey](x: T??) -> Variant?:
+	return x  #! mismatch at `x`
+
+
+#> 3.1.1.3d 3.1.1.3a: an object brings none, but its own layers count
+interface Named:
+	@readonly var title: String
+
+func of_class[T: Node](x: T??) -> Variant?:
+	return x
+
+func of_interface[T: Named](x: T??) -> Variant?:
+	return x
+
+func bare[T: Node](x: T?) -> Variant:
+	return x
+
+func too_many[T: Node](x: T??) -> Variant:
+	return x  #! mismatch at `x`
+
+func too_many_named[T: Named](x: T???) -> Variant?:
+	return x  #! mismatch at `x`
+
+
+#> 3.1.1.3: a Variant has a layer and is no `T?`, so it has none of its methods
+func opened(v: Variant) -> void:
+	print(v.unwrap())  #! no_member at `unwrap`
+
+func flat(v: Variant?) -> void:
+	print(v.flatten())  #! no_member at `flatten`
+
+func inferred(c: bool, v: Variant) -> void:
+	var u := None if c else v
+	print(u.unwrap())  #! no_member at `unwrap`
+
+
+#> 3.1.1.3 3.8.1b: nor its patterns
+func opened(v: Variant) -> void:
+	match v:
+		Some(_): pass  #! bad_pattern at `Some(_)`
+		_: pass
+
+
+#> 3.1.1.3 3.4.4a: nor is it opened by `?`, or what `?` leaves by
+func opened(v: Variant) -> Variant?:
+	return v?  #! not_tryable at `?`
+
+func leaves(x: int?) -> Variant:
+	return x?  #! try_result at `?`
+
+
+#> 3.4.4c1 3.2.3.6: a lambda whose result is a Variant gives `?` nowhere to leave by
+func leaves(v: Variant) -> void:
+	var f := func(x: int?):
+		print(x?)  #! try_result at `?`
+		return v
+	print(f.call(1))
+
+
+#> 3.2.3.1 3.2.3.6: a group has as many layers as its item with the most, a Variant one
+func one(xs: Array[Variant]) -> void: pass
+
+func two(xs: Array[Variant?]) -> void: pass
+
+func groups(v: Variant, x: int?, deep: int??) -> void:
+	var a := [x, v]
+	two(a)  #! mismatch at `a`
+	var b := [None, v]
+	two(b)  #! mismatch at `b`
+	var c := [deep, v]
+	one(c)  #! mismatch at `c`
+	var d := [Some(v), x]
+	one(d)  #! mismatch at `d`
+
+
+#> 3.2.3.6 3.1.1.5: beside a Variant stands only what goes into one
+struct Hit:
+	var damage: int
+
+func groups(v: Variant, hit: Hit, maybe: Hit?, gaps: Array[int?]) -> void:
+	var a := [v, hit]  #! no_common_type at `[v, hit]`
+	var b := [v, maybe]  #! no_common_type at `[v, maybe]`
+	var c := [v, gaps]  #! no_common_type at `[v, gaps]`
+
+
+#> 3.5.1e2 3.2.4g: nor is there anything to compare with a Variant in it, even if both can be missing
+struct Hit:
+	var damage: int
+
+func compared(v: Variant, hit: Hit?, gaps: Array[int?]?, vs: Array[Variant]) -> void:
+	print(hit == v)  #! no_operator at `hit == v`
+	print(v != gaps)  #! no_operator at `v != gaps`
+	print(hit in vs)  #! no_operator at `hit in vs`
+
+
+#> 3.8.3a: an empty int? is `Some` of an empty value in a Variant?, so `None` is left over
+const E: int? = None
+
+func left_over(v: Variant?) -> void:
+	match v:  #! not_exhaustive at `v`
+		E: print("yes")
+		Some(_): print("no")
+
+
+#> 3.8.3a 3.8.1b: a constant covers the layer that it equals, and no other
+const N: Variant = null
+const OUTSIDE: Variant? = None
+const ONE: Variant = 1
+
+func without_inside(q: int??) -> void:
+	match q:  #! not_exhaustive at `q`
+		OUTSIDE: pass
+		Some(Some(_)): pass
+
+func without_outside(q: int??) -> void:
+	match q:  #! not_exhaustive at `q`
+		N: pass
+		Some(Some(_)): pass
+
+func never(x: int?) -> void:
+	match x:  #! not_exhaustive at `x`
+		OUTSIDE: pass
+		Some(_): pass
+
+func one_value(x: int?) -> void:
+	match x:  #! not_exhaustive at `x`
+		N: pass
+		ONE: pass
+
+
+#> 3.8.3a 3.8.1b: an empty value covers no whole Variant, within a construct either
+const E: int? = None
+
+enum Box { FULL(of: Variant) }
+
+func alone(b: Box) -> void:
+	match b:  #! not_exhaustive at `b`
+		Box.FULL(of = E): pass
+
+func within(some: Variant?) -> void:
+	match some:  #! not_exhaustive at `some`
+		None: pass
+		Some(E): pass

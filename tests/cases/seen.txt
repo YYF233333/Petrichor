@@ -119,7 +119,7 @@ author | ch3/beside-some.pet | 3.2.1f 3.5.1e6 3.6.1b: in an order it comes befor
 author | ch3/beside-some.pet | 3.8.1b 3.2.1b 3.2.1f 3.5.1e6: a pattern that is a value is compared in the same way
 review | ch3/beside-some-several.pet | 3.2.4h 3.2.4g 3.5.1e1: what one item is does not change how another one is compared
 review | ch3/beside-some-several.pet | 3.2.4h 3.2.1f 4.1.1.1: so are only the values of the arm that is taken, in arrays, dictionaries and results
-author | ch3/beside-some-several.pet | 3.2.4h 3.2.1f 3.5.1e6: a `None` that is written is the outermost one beside each item
+author | ch3/beside-some.pet | 3.2.4h 3.2.1f 3.5.1e6: a `None` that is written is the outermost one beside each item
 review | ch3/calls.pet | 3.2.2c: what a default gives to a parameter is asked of the caller as well
 review | ch3/calls.pet | 3.5.2.2a 3.5.2.2b: the items of an array of `Variant` are not converted, only those of a bare one are
 review | ch3/calls.pet | 3.5.3: a step of zero is found before the program runs, wherever `range` stands
@@ -515,3 +515,15 @@ review | ch4/array-callbacks.pet | 3.5.2.2c 4.5.1f1 4.5.1f2: bare arrays pass ea
 review | ch4/array-callbacks.pet | 3.5.2.2a 4.5.1f1 4.5.1f2: `Array[T?]` keeps `None` and `Some` distinct in all four callbacks
 review | ch4/array-callbacks.pet | 4.2.1a 4.5.1f1 4.5.1f2 4.3.1.1b: structs holding objects follow the same round and snapshot release rules
 run | ch4/array-callbacks.pet | 4.3.1.1a 4.3.1.1b 4.5.1f1 4.5.1f2: the array and the callback stay to the end, though the callback replaces both in their members
+review | ch3/variant-layers.pet | 3.1.1.3b: one value by two ways
+review | ch3/variant-layers.pet | 3.2.3.1 3.2.3.6: a Variant takes one of the layers of a group
+review | ch3/variant-layers.pet | 3.6.3.1 3.5.1e2 3.1.1.3b: a constant is worked out by the same rule
+review | ch3/variant-layers.pet | 3.8.3a: an empty Variant covers the `None` of an int?
+review | ch3/variant-layers-refused.pet | 3.8.3a: an empty int? is `Some` of an empty value in a Variant?, so `None` is left over
+review | ch4/variant-layers.pet | 3.5.1e2 4.4.2b: an empty value equals what it is in a Variant
+review | ch4/variant-layers.pet | 3.1.1.3b 3.5.1e2: what is stored is found equal, and what is missing is not
+review | ch4/variant-layers.pet | 3.5.1e2 3.1.1.3d: how many layers a `T?` has goes by the type put in
+review | ch4/variant-layers.pet | 3.2.4 3.5.1e2: found by the same rule
+author | ch3/beside-some.pet | 3.2.4h 3.2.1f 3.5.1e6: also beside items that are there, a `None`, and items of three depths
+review | ch4/variant-layers.pet | 3.5.1e6 3.2.4h: a number or `None` is looked for beside a Variant and beside a layer around one
+review | ch4/variant-layers.pet | 3.8.1b 4.4.2a: a number in a `Variant?` is matched by its value, and one in a Variant by its kind

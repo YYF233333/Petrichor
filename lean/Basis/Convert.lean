@@ -295,7 +295,7 @@ met no_layer_less by less_met
 what is inside converts. -/
 theorem layers_iff {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} (hs : ∀ u, s ≠ .option u) (ht : ∀ u, t ≠ .option u)
     (nil : t = .variant → s ≠ .variant → Has H Δ .notNil s) (v : s ≠ .void) {n m : Nat} (pos : 1 ≤ m) :
-    (∃ k, Conv H Δ o (Ty.options n s) (Ty.options m t) k) ↔ n ≤ m ∧ ∃ k, Conv H Δ o s t k := by
+    (∃ k, Conv H Δ o (Ty.options n s) (Ty.options m t) k) ↔ (n ≤ m ∨ n = m + 1 ∧ t = .variant ∧ s ≠ .variant) ∧ ∃ k, Conv H Δ o s t k := by
   have kept {n m : Nat} : Types.Keeps H Δ (Ty.options n s) (Ty.options m t) → n = m ∧ Types.Keeps H Δ s t := by
     induction n generalizing m with
     | zero =>
@@ -316,20 +316,22 @@ theorem layers_iff {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} (hs : ∀ u, s 
   constructor
   · rintro ⟨k, c⟩
     by_cases keep : Types.Keeps H Δ (Ty.options n s) (Ty.options m t)
-    · exact ⟨Nat.le_of_eq (kept keep).1, up (kept keep).2⟩
+    · exact ⟨.inl (Nat.le_of_eq (kept keep).1), up (kept keep).2⟩
     · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' pos
       generalize ea : Ty.options n s = a at c keep
       generalize eb : Ty.options (m + 1) t = b at c keep
       cases c with
       | same => exact absurd (.refl _) keep
       | upcast _ _ k => exact absurd k keep
-      | @option _ s' t' n' m' k' hs' ht' _ le _ _ c =>
+      | @option _ s' t' n' m' k' hs' ht' _ room _ c =>
         have x := congrArg Types.TyN.peel ea
         have y := congrArg Types.TyN.peel eb
         rw [Types.options_peel hs, Types.options_peel hs'] at x
         rw [Types.options_peel ht, Types.options_peel ht'] at y
         cases x; cases y
-        exact ⟨le, _, c⟩
+        refine ⟨room.imp_right (fun h => ⟨h.1, h.2.1, ?_⟩), _, c⟩
+        rintro rfl
+        exact Types.not_has_no rfl h.2.2
       | widen _ w => cases w <;> cases eb
       | _ => cases eb
   · rintro ⟨le, k, c⟩
@@ -337,11 +339,11 @@ theorem layers_iff {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} (hs : ∀ u, s 
     · by_cases e : Ty.options n s = Ty.options m t
       · exact e ▸ ⟨_, Conv.same (by cases n with | zero => exact v | succ => simp [Ty.options])⟩
       · exact ⟨_, .upcast (by cases n with | zero => exact v | succ => simp [Ty.options]) e keep⟩
-    · exact ⟨_, .option hs ht pos le (fun a b => .inl (nil a b)) keep c⟩
+    · exact ⟨_, .option hs ht pos (le.imp_right fun h => ⟨h.1, h.2.1, nil h.2.1 h.2.2⟩) keep c⟩
 
 theorem layers_met : (∃ k, Conv SpecAudit.H [] {} (Ty.options 1 (.builtin .int)) (Ty.options 2 (.builtin .float)) k) ↔
     1 ≤ 2 ∧ ∃ k, Conv SpecAudit.H [] {} (.builtin .int) (.builtin .float) k :=
-  layers_iff (by simp) (by simp) (by simp) (by simp) (by omega)
+  by simpa using layers_iff (H := SpecAudit.H) (Δ := []) (o := {}) (s := .builtin .int) (t := .builtin .float) (n := 1) (m := 2) (by simp) (by simp) (by simp) (by simp) (by omega)
 met layers_iff by layers_met
 
 /-! ## Sides -/
@@ -390,7 +392,7 @@ theorem void_converts {H : Hier} {Δ : Env} {o : Origin} {t : Ty} : ¬ ∃ k, Co
   induction c with
   | same v | upcast v => exact v e.symm
   | widen _ w => cases w <;> cases e
-  | @option _ _ _ n _ _ _ _ _ _ _ _ _ ih => cases n with | zero => exact ih e | succ => cases e
+  | @option _ _ _ n _ _ _ _ _ _ _ _ ih => cases n with | zero => exact ih e | succ => cases e
   | toVariant _ h => subst e; cases h with | native h => exact Types.not_has_no rfl h
   | _ => cases e
 
@@ -661,10 +663,10 @@ theorem open_met : ¬ ∀ (X : Type) (f : X → Nat) (o : Option X), byType X f 
   open_needs_the_type 0 (fun _ : Unit => 1) byType (by simp [byType, unit_apart, pressed, crosses]) (by simp [byType])
 met open_needs_the_type by open_met
 
-/-- An open `X?` goes to more layers of `Variant` and not to as many: `X` may bring a layer (03 §3.1.1 item 3). Every
+/-- An open `X?` goes to at least as many written layers of `Variant`: `X` may bring a layer (03 §3.1.1 item 3). Every
 instance of what is allowed is allowed too, by `Types.Conv.subst`. -/
 theorem open_room {H : Hier} {Δ : Env} {p : Types.TypeParamId} (native : Has H Δ .native (.param p)) (open_ : ¬ Has H Δ .notNil (.param p)) {n m : Nat}
-    (pos : 1 ≤ m) : (∃ k, Conv H Δ {} (Ty.options n (.param p)) (Ty.options m .variant) k) ↔ n < m := by
+    (pos : 1 ≤ m) : (∃ k, Conv H Δ {} (Ty.options n (.param p)) (Ty.options m .variant) k) ↔ n ≤ m := by
   have none_ {n m : Nat} : ¬ Types.Keeps H Δ (Ty.options n (.param p)) (Ty.options m .variant) := by
     induction n generalizing m with
     | zero =>
@@ -687,19 +689,19 @@ theorem open_room {H : Hier} {Δ : Env} {p : Types.TypeParamId} (native : Has H 
     cases c with
     | same => exact absurd (.refl _) keep
     | upcast _ _ k => exact absurd k keep
-    | @option _ s' t' n' m' k' hs' ht' _ le room _ c =>
+    | @option _ s' t' n' m' k' hs' ht' _ room _ c =>
       have x := congrArg Types.TyN.peel ea
       have y := congrArg Types.TyN.peel eb
       rw [Types.options_peel (by simp), Types.options_peel hs'] at x
       rw [Types.options_peel (by simp), Types.options_peel ht'] at y
       cases x; cases y
-      exact (room rfl (by simp)).resolve_left open_
+      exact room.resolve_right fun h => open_ h.2.2
     | widen _ w => cases w <;> cases eb
     | _ => cases eb
   · intro l
-    exact ⟨_, .option (by simp) (by simp) pos (Nat.le_of_lt l) (fun _ _ => .inr l) none_ (.toVariant (by simp) (.native native))⟩
+    exact ⟨_, .option (by simp) (by simp) pos (.inl l) none_ (.toVariant (by simp) (.native native))⟩
 
-theorem open_room_met : (∃ k, Conv SpecAudit.H SpecAudit.Nat' {} (Ty.options 1 (.param SpecAudit.X)) (Ty.options 2 .variant) k) ↔ 1 < 2 :=
+theorem open_room_met : (∃ k, Conv SpecAudit.H SpecAudit.Nat' {} (Ty.options 1 (.param SpecAudit.X)) (Ty.options 1 .variant) k) ↔ 1 ≤ 1 :=
   open_room SpecAudit.x_native (fun h => by obtain ⟨b, e, n⟩ := Types.has_param.mp h; cases e; exact n rfl) (by omega)
 met open_room by open_room_met
 

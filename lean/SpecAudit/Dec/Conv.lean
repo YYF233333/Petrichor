@@ -33,7 +33,7 @@ def to (s t : Ty) (Δ : Env := []) (o : Origin := {}) : Option ConvKind := conv 
 #guard to (opt int) int = none
 #guard to var (opt var) = some .option
 #guard to (opt int) (opt var) = some .option
-#guard to (opt (opt int)) (opt var) = none
+#guard to (opt (opt int)) (opt var) = some .option
 #guard to (opt var) var = none
 #guard to (opt int) var = some .toVariant
 #guard to (opt (opt int)) var = none
@@ -41,10 +41,11 @@ def to (s t : Ty) (Δ : Env := []) (o : Origin := {}) : Option ConvKind := conv 
 #guard to tx var (with_ [.native]) = some .toVariant
 #guard to tx var (with_ []) = none
 #guard to tx (opt var) (with_ [.native]) = some .option
-#guard to (opt tx) (opt var) (with_ [.native]) = none
--- Where the new layer goes hangs on `X`, around for `int`, nowhere for `int?`, and there is room for it.
+#guard to (opt tx) (opt var) (with_ [.native]) = some .option
 #guard to (opt tx) (opt (opt var)) (with_ [.native]) = some .option
-#guard to (opt (opt tx)) (opt (opt var)) (with_ [.native]) = none
+#guard to (opt (opt tx)) (opt (opt var)) (with_ [.native]) = some .option
+#guard to (opt (opt tx)) (opt var) (with_ [.native]) = none
+#guard to (opt (opt tx)) (opt var) (with_ [] isNode) = some .option
 #guard to (opt int) (opt (opt var)) = some .option
 #guard to (opt (opt int)) (opt (opt var)) = some .option
 #guard to tx (opt (opt var)) (with_ [.native]) = some .option

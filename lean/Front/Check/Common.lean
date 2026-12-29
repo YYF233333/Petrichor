@@ -245,12 +245,6 @@ def texts (op : BinaryOp) (l r : Builtin) : Option Entry := do
   | .greaterEqual => return gives (negated (of2 Library.text_less a b))
   | _ => none
 
-/-- `==` on two values of one type that has parts, or is a type parameter; functions, signals
-and tasks are the same or not. -/
-def sameType (t : Ty) : Form [t, t] bool :=
-  of2 (if t matches .func .. | .signal .. | .task _ then (Library.handle_same t) else (Library.value_eq t))
-    (.arg 0) (.arg 1)
-
 /-! ## `T(...)` -/
 
 /-- Conversions that are written: `int(f)`, `bool(n)`, `Variant(x)` (§3.1.2). -/

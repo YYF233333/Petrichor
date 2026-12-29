@@ -76,13 +76,14 @@ bool by_engine(GDExtensionPtrOperatorEvaluator p_operator, const Node &a, const 
 	return result;
 }
 
-// How many Some a value of the node's type is in.
-int depth(const Node &a) {
+int depth(const Node &a, bool p_count_variant = false) {
 	int n = a.levels;
-	for (const Type *t = a.type; t && library::is_option(*t); t = t->args[0]) {
+	const Type *t = a.type;
+	while (t && library::is_option(*t)) {
 		n++;
+		t = t->args[0];
 	}
-	return n;
+	return n + (p_count_variant && (t ? t->kind == ValueKind::ENGINE && t->engine == Variant::NIL : a.dynamic));
 }
 
 // Takes the node out of its outermost Some; false for None. A T? in slots has
@@ -90,6 +91,9 @@ int depth(const Node &a) {
 bool unwrap(Node &r_node) {
 	if (r_node.levels) {
 		r_node.levels--;
+		return !r_node.is_empty();
+	}
+	if (!r_node.type) {
 		return !r_node.is_empty();
 	}
 	const auto &now = r_node.type->case_of(r_node.slots());
@@ -313,18 +317,15 @@ struct Equality {
 	}
 
 	bool compare(Node a, Node b, By p_by, Comparison *&r_needed) {
-		while (depth(a) + depth(b) > 0) {
-			const int x = depth(a), y = depth(b);
-			if (x == y) {
-				const bool some = unwrap(a);
-				if (some != unwrap(b)) {
-					return false;
-				}
-				if (!some) {
-					return true;
-				}
-			} else if (!unwrap(x > y ? a : b)) {
+		const int left = depth(a, p_by == By::VALUE);
+		const int right = depth(b, p_by == By::VALUE);
+		for (int layer = std::max(left, right); layer > 0; --layer) {
+			const bool some = layer > left || unwrap(a);
+			if (some != (layer > right || unwrap(b))) {
 				return false;
+			}
+			if (!some) {
+				return true;
 			}
 		}
 		if ((is_array(a) && is_array(b)) || (is_table(a) && is_table(b))) {

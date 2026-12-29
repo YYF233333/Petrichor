@@ -112,7 +112,7 @@ theorem table_met : Types.Widens SpecAudit.H (.builtin .bool) (.builtin .int) �
 met table_derived by table_met
 
 theorem conv_meant_met : (∃ k, Types.Conv SpecAudit.H [] {} SpecAudit.int (.option SpecAudit.flt) k) ↔
-    Meant answer SpecAudit.H Excused False False {} SpecAudit.int (.option SpecAudit.flt) :=
+    Meant answer SpecAudit.H Excused False {} SpecAudit.int (.option SpecAudit.flt) :=
   conv_meant Model.Takes Model.Loses Model.Copies Model.BoolKept Model.Kept (.builtin _)
 met conv_meant by conv_meant_met
 

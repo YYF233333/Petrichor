@@ -98,8 +98,10 @@ def operands (r l : UInt32) (i : UInt32) (a : Expr) : List (SyntaxKinds.BinaryOp
     let b := expr r b
     if op == .and || op == .or then operands r l (i + 1) (.logic (.operator (l - r) i) (op == .or) a b) rest else
     let (t, u) := k.binary op a b
-    -- An operand that gets layers of `T?`.
-    let as_ (e : Expr) : Into := .mk e (if e.ty.peel.1 < t.peel.1 then .option else .same) t
+    let as_ (e : Expr) : Into :=
+      let n := t.layerCount - e.ty.layerCount
+      let to := if op == .equal || op == .notEqual then Ty.options n e.ty else t
+      .mk e (if n > 0 then .option else .same) to
     operands r l (i + 1) (.binary (.operator (l - r) i) op (as_ a) (as_ b) u) rest
 
 def exprs (r : UInt32) : List Syntax.Expr → List Into
@@ -198,7 +200,9 @@ def variable_ (way : String) (l : Syntax.Loc) (a : Option Syntax.Annotations) (p
     (e : Option Syntax.Expr) : Var :=
   let first := e.map fun e => (rootOf e, expr k (rootOf e) e)
   let ty := ((typeOf k t).orElse fun _ => first.map (·.2.ty)).getD .void
-  let kind (e : Expr) : Types.ConvKind := if e.ty.peel.1 < ty.peel.1 then .option else if e.ty == ty then .same else if ty == .variant then .toVariant else .upcast
+  let kind (e : Expr) : Types.ConvKind :=
+    if e.ty == ty then .same else if ty == .variant then .toVariant
+    else if e.ty.layerCount < ty.layerCount || ty.peel.2 == .variant then .option else .upcast
   { head := { loc := .node l.id, name := (n.map (·.name)).getD 0, pub, annotations := notes a }, type := t.map (written k), ty
     piece := way ++ (n.map (text ·.name)).getD ""
     start := if (notes a).any (·.id == id "late") then .late else .first, init := first.map fun (r, e) => (r, .mk e (kind e) ty) }
@@ -824,6 +828,12 @@ def held (x y : B Syntax.Expr) (op : SyntaxKinds.BinaryOp := .equal) : List Stri
 #guard held (num 2) (flt 2) == ["true"] && held (flt 2) (num 2) == ["true"] && held (num 2) (flt 2) .notEqual == ["false"] && held (num 2) (flt 2.5) == ["false"]
 #guard held (num 9007199254740993) (flt 9007199254740992) == ["false"] && held (num 1) (do return .literal (← node) (.bool true)) == ["false"]
 #guard held (num 1) (Trial.quoted "1") == ["false"] && held (flt (0.0 / 0.0)) (flt (0.0 / 0.0)) == ["false"]
+-- §3.1.1.3b §3.5.1e2 The empty int? equals its Variant and goes inside the outer Some of a Variant?.
+#guard says { looks with value := fun s => static (if s == "x" then .option int else if s == "v" then .variant else .option .variant) s
+                         binary := fun _ _ _ => (.variant, .builtin .bool)
+                         type := fun | "Variant" => (.variant, .variant) | s => looks.type s }
+  [var "x" (some (layered "int")) none, var "v" (some (ty "Variant")) none, var "w" (some (layered "Variant")) (some (nm "x")),
+   main [print (two .equal (nm "x") (nm "v")), print (nm "w")]] == ["true", "Some(<null>)"]
 -- §3.2.4: written items are told apart by the kind of what a Variant has. Those of an array of numbers are not.
 def seeks (m : String) (es : List (B Syntax.Expr)) (x : B Syntax.Expr) : List String :=
   says { looks with value := static .variant, type := fun | "void" => (.void, .void) | _ => (.variant, .variant) }

@@ -13,6 +13,12 @@ namespace Meaning
 open CoreK (Value)
 open Types (Ty)
 
+/-- §3.1.1.3a -/
+def some_ (v : Value) : Value := .arm "Some" (.pair v .unit)
+
+/-- §3.1.1.3a -/
+def none_ : Value := .arm "None" .unit
+
 /-- §6.1.2.2 -/
 def bare : Value → Value
   | .variant v => v
@@ -146,6 +152,7 @@ apart. -/
 def alike (w : World) (key : Bool) : Nat → List (Value × Value) → Value → Value → Bool
   | 0, _, _, _ => false
   | fuel + 1, seen, a, b => match bare a, bare b with
+    | .unit, .obj 0 | .obj 0, .unit => !key
     | .int m, .int n => m == n
     | .float a, .float b => sameFloat key a b
     | .engine t ms, .engine u ns => t == u && sameWords key t ms ns
@@ -218,9 +225,17 @@ def entry? (w : World) (box k : Value) : Option Nat := do
   let own := (w.box? box).any (·.ty == .builtin .bareDict)
   es.findIdx? fun (l, _) => if own then w.hostAlike w.deep [] .hash l k && w.hostAlike w.deep [] .key l k else w.alike true w.deep [] l k
 
-/-- §3.5.1e2 A value with `s` layers of `T?` beside one with `t`. -/
-def layered (s t : Nat) (v : Value) : Value :=
-  (List.range (t - s)).foldl (fun v _ => .arm "Some" (.pair v .unit)) v
+/-- §3.5.1e2 §4.4.2b Make the innermost tag explicit and add any missing outer layers. -/
+def layered (s t : Ty) (v : Value) : Value :=
+  (List.range (t.layerCount - s.layerCount)).foldl (fun v _ => some_ v) (tags s v)
+where
+  /-- §3.1.1.3 §4.4.2b -/
+  tags : Ty → Value → Value
+    | .option u, .arm "Some" (.pair v .unit) => some_ (tags u v)
+    | .variant, v => match bare v with
+      | .unit | .obj 0 => none_
+      | x => some_ x
+    | _, v => v
 
 /-- §3.5.1e2 The payloads of two values of the same layers, if both have one. -/
 def payloads : Value → Value → Option (Value × Value)
@@ -233,22 +248,17 @@ def bareOnes (both : Option (Value × Value)) : Option (Value × Value) := both.
 
 /-- §4.4.2a §4.4.2b §3.5.1e2 §6.1.2.1a3 `a == b` for operands of the types `s` and `t`. Two numbers are compared by their exact values, also in a
 `Variant`. What lies in the two, as the items of an array, is compared by kind. -/
-def equal (w : World) (s t : Ty) (a b : Value) : Bool :=
-  let (m, n) := (s.peel.1, t.peel.1)
-  let (a, b) := (layered m n a, layered n m b)
+def equal (w : World) (s t : Ty) (a b : Value) (numbers : Bool := true) : Bool :=
+  let (a, b) := (layered s t a, layered t s b)
   match bareOnes (payloads a b) with
-  | some (.int i, .float x) => Ops.eqIntFloat i (.ofBits x)
-  | some (.float x, .int i) => Ops.eqIntFloat i (.ofBits x)
+  | some (.int i, .float x) => numbers && Ops.eqIntFloat i (.ofBits x)
+  | some (.float x, .int i) => numbers && Ops.eqIntFloat i (.ofBits x)
   | _ => w.alike false w.deep [] a b
 
 /-- §3.2.4 §4.5.1f3 Whether an item of the type `t` is the `x` of the type `s` that is looked for. That is `x == item`, but for two numbers of
 different kinds: they are apart if the type of the item is `Variant`, and if the items are written out, where that of `x` is. -/
 def isItem (w : World) (written : Bool) (s t : Ty) (x item : Value) : Bool :=
-  let kinds := payloads (layered s.peel.1 t.peel.1 x) (layered t.peel.1 s.peel.1 item)
-  let apart := match bareOnes kinds with
-    | some (.int _, .float _) | some (.float _, .int _) => t == .variant || written && s == .variant
-    | _ => false
-  !apart && w.equal s t x item
+  w.equal s t x item (numbers := t != .variant && (!written || s != .variant))
 
 /-- §4.4.2h §4.4.3.2 `a < b` for two values of one type, `none` where a circle never decides. The
 first place that is not equal decides, also where it holds a `NAN`. -/

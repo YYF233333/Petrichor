@@ -106,9 +106,9 @@ end
 /-- Equality aligns the outer optional layers before it compares the
 payload. Project a value at the depth of the subject. -/
 def compared (cs : Split View) (t u : View) (v : ConstVal) (hit : ConstVal → Bool) : Pat :=
-  let a := t.peel.1
-  let b := u.peel.1
-  remove (b - a) (Folding.align (a - b) v)
+  let a := t.layerCount
+  let b := u.layerCount
+  remove (b - a) (Folding.align (a - b) (Folding.withTags u.ty v))
 where
   remove : Nat → ConstVal → Pat
     | 0, x => known cs t x hit

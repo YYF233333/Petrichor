@@ -21,31 +21,27 @@ open Types (Ty DeclId ClassRef NameId)
 
 /-! ## Values -/
 
-/-- §3.1.1.2a §3.1.1.2c §3.1.1.5 -/
+/-- §3.1.1.2a §3.1.1.2c -/
 def widen : Ty → Ty → Value → Value
   | .builtin .int, .builtin .float, .int n => .float (Ops.floatOfInt n).toBits
   | _, .builtin .string, .text _ s => .text .string s
   | _, .builtin .stringName, .text _ s => .text .name s
   | _, .builtin .nodePath, .text k s => .text .path (if k == .path then s else pathText s)
-  | _, .variant, v => .variant (bare v)
   | _, _, v => v
 
-/-- §3.1.1.3a `f` on what lies inside `n` layers, if they are all there. -/
-def inside (f : Value → Value) : Nat → Value → Value
-  | 0, v => f v
-  | n + 1, .arm "Some" (.pair v .unit) => some_ (inside f n v)
-  | _, v => v
-
-/-- §3.1.1 §3.1.1.1 §3.1.1.3 §3.1.1.3b `s ⇒ t` on a value, where it is legal. The types alone say what happens. -/
+/-- §3.1.1 §3.1.1.1 §3.1.1.3 §3.1.1.3a §3.1.1.3b §3.1.1.5 `s ⇒ t` on a value, where it is legal. -/
 def convert (s t : Ty) (v : Value) : Value :=
-  if t.peel.1 < s.peel.1 then
-    -- §3.1.1.5: `T?` to a `Variant`, where `None` is `NIL`.
-    match v with
-    | .arm "Some" (.pair x .unit) => .variant (bare x)
-    | _ => .variant .unit
-  else
-    let v := inside (widen s.peel.2 t.peel.2) s.peel.1 v
-    (List.range (t.peel.1 - s.peel.1)).foldl (fun v _ => some_ v) v
+  match t with
+  | .option u =>
+    if s.layerCount ≤ u.layerCount then some_ (convert s u v)
+    else match s, v with
+      | .option a, .arm "Some" (.pair x .unit) => some_ (convert a u x)
+      | _, _ => none_
+  | .variant => match s, v with
+    | .option _, .arm "Some" (.pair x .unit) => .variant (bare x)
+    | .option _, _ => .variant .unit
+    | _, _ => .variant (bare v)
+  | _ => widen s t v
 
 /-- §1.3.2a §1.3.2b §1.3.2c §1.3.2d §1.3.2e §3.2.1g1 -/
 def literal (l : Syntax.Literal) (t : Ty) : Value :=

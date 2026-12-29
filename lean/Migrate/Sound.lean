@@ -66,10 +66,9 @@ theorem Takes.converts {s t : Ty} (h : Takes H t s) (n : s ≠ .void) (o : Origi
   | @nullable _ t os l =>
     have ot : IsObject [] t := l.tail.elim (fun e => e ▸ os) id
     obtain ⟨k, c⟩ := up n (.sub l)
-    refine ⟨_, .option (n := 0) (m := 1) ?_ ?_ (Nat.le_refl _) (Nat.zero_le _) ?_ ?_ c⟩
+    refine ⟨_, .option (n := 0) (m := 1) ?_ ?_ (Nat.le_refl _) (.inl (Nat.zero_le _)) ?_ c⟩
     · rintro u rfl; exact os
     · rintro u rfl; exact ot
-    · rintro rfl; exact ot.elim
     · intro h
       cases (show Keeps H [] s (.option t) from h) with
       | sub h => exact h.tail.elim (fun e => by subst e; exact os) id

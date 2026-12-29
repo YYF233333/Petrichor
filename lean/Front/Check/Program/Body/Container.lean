@@ -40,13 +40,18 @@ def packed (u : Ty) : Option (Sequence u) := do
 
 variable {box : Ty}
 
-/-- Only Variant items insist on the same numeric kind (§3.2.4). -/
+/-- A function crosses as a Callable. A numeric item compares exactly even
+against a Variant of the other numeric kind (§3.2.4). -/
 def matchesItem (item s : Ty) : Form [item, s] bool :=
-  let numeric (t : Ty) := t matches .variant | .builtin .int | .builtin .float | .enum_ ..
   let a := item.peel.2
   let b := s.peel.2
-  if item != .variant && ((a == .variant && numeric b) || (b == .variant && numeric a)) then
-    Operator.aligned item s (withVariant item.peel.2 s.peel.2 true)
+  let box (t : Ty) := match t with
+    | .func .. | .param _ => true
+    | .variant | .builtin .int | .builtin .float | .enum_ .. => item != .variant
+    | _ => false
+  if (item matches .param _) && b == .variant then of2 ⟨`native.item⟩ (.arg 0) (.arg 1)
+  else if (a == .variant && box b) || (b == .variant && box a) then
+    Operator.withVariant item s (item != .variant)
   else of2 (Library.value_eq_to item s) (.arg 0) (.arg 1)
 
 def Sequence.hit (xs : Sequence box) {s : Ty} (a : Form Γ box) (i : Form Γ int) (x : Form Γ s) : Form Γ bool :=

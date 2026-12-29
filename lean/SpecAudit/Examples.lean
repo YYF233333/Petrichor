@@ -14,9 +14,7 @@ open Types
 theorem int_only {Δ : Env} {t : Ty} (h : Keeps H Δ int t) : t = int := by
   cases h with | sub h => exact (h.head.resolve_right id).symm
 
-/-- The rule for `X: Native` (03:21): it converts to `Variant` and to
-`Variant?`, but `X?` does not convert to `Variant?`, because `X` may itself be
-`int?` (03:19). -/
+/-- The rule for `X: Native` (03 §3.1.1 point 3). -/
 abbrev Nat' : Env := [⟨X, { caps := [.native] }⟩]
 
 theorem x_native : Has H Nat' .native (.param X) := has_param.mpr ⟨_, rfl, .inl (.head _)⟩
@@ -30,7 +28,7 @@ theorem x_to_variant : Conv H Nat' {} (.param X) .variant .toVariant ∧
   have v : Conv H Nat' {} (.param X) .variant .toVariant := .toVariant (by simp) (.native x_native)
   refine ⟨v, ?_⟩
   refine .option (n := 0) (m := 1) (s := .param X) (t := .variant) (by simp) (by simp)
-    (Nat.le_refl _) (Nat.zero_le _) (fun _ _ => .inr (by omega)) (fun h => ?_) v
+    (Nat.le_refl _) (.inl (Nat.zero_le _)) (fun h => ?_) v
   cases h with
   | sub h => have := x_alone h; cases this
 
@@ -52,48 +50,41 @@ theorem conv_option {Δ : Env} {o : Origin} {s t a b : Ty} {n m : Nat} {k : Conv
     (h : Conv H Δ o a b k) (ea : a = Ty.options n s) (eb : b = Ty.options m t) (hm : 1 ≤ m)
     (hs : ∀ u, s ≠ .option u) (ht : ∀ u, t ≠ .option u) :
     a = b ∨ Keeps H Δ a b ∨
-      (n ≤ m ∧ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) ∧ ∃ o k, Conv H Δ o s t k) := by
+      (Conv.Room H Δ n m s t ∧ ∃ o k, Conv H Δ o s t k) := by
   obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' hm
   cases h with
   | same => exact .inl rfl
   | upcast _ _ h => exact .inr (.inl h)
-  | @option _ s' t' n' m' _ hs' ht' _ l room _ c =>
+  | @option _ s' t' n' m' _ hs' ht' _ room _ c =>
     obtain ⟨rfl, rfl⟩ := options_inj hs' hs ea
     obtain ⟨rfl, rfl⟩ := options_inj ht' ht eb
-    exact .inr (.inr ⟨l, room, _, _, c⟩)
+    exact .inr (.inr ⟨room, _, _, c⟩)
   | widen _ w => cases w <;> simp [Ty.options] at eb
   | _ => simp [Ty.options] at eb
 
-/-- `int?? ⇏ Variant?` (03:19), and so `X? ⇏ Variant?` for an open `X`. -/
-theorem no_layer_lost : (¬ ∃ k, Conv H [] {} (.option (.option int)) (.option .variant) k) ∧
-    ¬ ∃ k, Conv H Nat' {} (.option (.param X)) (.option .variant) k := by
+/-- Neither an `int???` nor an open `X??` fits a `Variant?`. -/
+theorem no_layer_lost : (¬ ∃ k, Conv H [] {} (.option (.option (.option int))) (.option .variant) k) ∧
+    ¬ ∃ k, Conv H Nat' {} (.option (.option (.param X))) (.option .variant) k := by
   constructor
   · rintro ⟨k, h⟩
-    rcases conv_option h (s := int) (t := .variant) (n := 2) (m := 1) rfl rfl (Nat.le_refl _)
+    rcases conv_option h (s := int) (t := .variant) (n := 3) (m := 1) rfl rfl (Nat.le_refl _)
       (by simp) (by simp) with e | h | ⟨l, _⟩
     · cases e
-    · cases h with
-      | sub h => cases h.head.resolve_right id
-      | option h => cases h with | sub h => cases h.head.resolve_right id
-    · omega
+    · obtain ⟨_, e, h⟩ := option_left h; cases e; cases fixed_right rfl h
+    · rcases l with l | ⟨l, _⟩ <;> omega
   · rintro ⟨k, h⟩
-    rcases conv_option h (s := .param X) (t := .variant) (n := 1) (m := 1) rfl rfl (Nat.le_refl _)
-      (by simp) (by simp) with e | h | ⟨_, room, _⟩
+    rcases conv_option h (s := .param X) (t := .variant) (n := 2) (m := 1) rfl rfl (Nat.le_refl _)
+      (by simp) (by simp) with e | h | ⟨room, _⟩
     · cases e
-    · cases h with
-      | sub h => cases h.head.resolve_right id
-      | option h => cases h with | sub h => cases x_alone h
-    · rcases room rfl (by simp) with h | h
-      · obtain ⟨b, e, n⟩ := has_param.mp h
-        cases e; exact n rfl
-      · omega
+    · obtain ⟨_, e, h⟩ := option_left h; cases e; cases fixed_right rfl h
+    · obtain ⟨_, _, h⟩ := room.resolve_left (by decide)
+      obtain ⟨b, e, n⟩ := has_param.mp h
+      cases e; exact n rfl
 
-/-- `func f[X: Native](a: X?) -> Variant??: return a` goes by the type put in (03
-§3.1.1 item 3): for `X = int` the value gets a layer, so that `f(None)` is
-`Some(None)`, and for `X = int?` both layers stay, so that it is `None`. -/
-theorem layer_by_type : Conv H Nat' {} (.option (.param X)) (.option (.option .variant)) .option ∧
-    Conv H [] {} (.option int) (.option (.option .variant)) .option ∧
-    Conv H [] {} (.option (.option int)) (.option (.option .variant)) .option := by
+/-- `X? ⇒ Variant?` adds an outer layer for `int` and keeps both layers for `int?`. -/
+theorem layer_by_type : Conv H Nat' {} (.option (.param X)) (.option .variant) .option ∧
+    Conv H [] {} (.option int) (.option .variant) .option ∧
+    Conv H [] {} (.option (.option int)) (.option .variant) .option := by
   have v : Conv H [] {} int .variant .toVariant := .toVariant (by simp) (.native (has_yes (by simp) rfl))
   have flat {n m : Nat} : ¬ Keeps H [] (Ty.options n int) (Ty.options m .variant) := by
     induction n generalizing m with
@@ -106,15 +97,13 @@ theorem layer_by_type : Conv H Nat' {} (.option (.param X)) (.option (.option .v
       cases m with
       | zero => cases e
       | succ m => cases e; exact ih h
-  refine ⟨?_, .option (n := 1) (m := 2) (s := int) (t := .variant) (by simp) (by simp) (by omega)
-      (by omega) (fun _ _ => .inl (has_yes (by simp) rfl)) flat v,
-    .option (n := 2) (m := 2) (s := int) (t := .variant) (by simp) (by simp) (by omega)
-      (by omega) (fun _ _ => .inl (has_yes (by simp) rfl)) flat v⟩
-  refine .option (n := 1) (m := 2) (s := .param X) (t := .variant) (by simp) (by simp) (by omega) (by omega)
-    (fun _ _ => .inr (by omega)) (fun h => ?_) x_to_variant.1
-  cases h with
-  | sub h => cases h.head.resolve_right id
-  | option h => cases h with | sub h => cases x_alone h
+  refine ⟨?_, .option (n := 1) (m := 1) (s := int) (t := .variant) (by simp) (by simp) (by omega)
+      (.inl (by omega)) flat v,
+    .option (n := 2) (m := 1) (s := int) (t := .variant) (by simp) (by simp) (by omega)
+      (.inr ⟨rfl, rfl, has_yes (by simp) rfl⟩) flat v⟩
+  refine .option (n := 1) (m := 1) (s := .param X) (t := .variant) (by simp) (by simp) (by omega)
+    (.inl (by omega)) (fun h => ?_) x_to_variant.1
+  obtain ⟨_, e, h⟩ := option_left h; cases e; cases fixed_right rfl h
 
 /-! ## Common types (03:94-105) -/
 
@@ -123,43 +112,43 @@ abbrev lit (t : Ty) : Src := .val {} t
 theorem fits_same {Δ : Env} {t : Ty} (n : t ≠ .void) : Fits H Δ (lit t) t := .val (.same n)
 
 theorem int_group {Δ : Env} : Common H Δ [lit int] int := by
-  refine .mk (n := 0) (u := int) (by simp [Src.peel, TyN.peel]) (by simp [Src.peel, TyN.peel])
-    (.same (by simp [Src.peel]) (by simp [Src.peel, TyN.peel, Src.ty?])) ?_
-  simpa [Ty.options] using fits_same (by simp)
+  refine .mk (n := 0) (u := int) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel]) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel])
+    (.same (by simp [Src.peel]) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel, Src.ty?])) ?_
+  simpa [Ty.atDepth, TyN.ownLayer, Ty.options] using fits_same (by simp)
 
 /-- `[[], [1]]` is an `Array[Array[int]]` (03:98). -/
 theorem empty_and_one : Common H [] [.array [], .array [lit int]] (.array int) := by
   refine .mk (n := 0) (u := .array int) (by simp [Src.peel]) (by simp [Src.peel])
     (.arrays (ess := [[], [lit int]]) (by simp) int_group) ?_
-  simp only [Ty.options, List.mem_cons, List.not_mem_nil, or_false]
+  simp only [Ty.atDepth, TyN.ownLayer, Nat.sub_zero, Ty.options, List.mem_cons, List.not_mem_nil, or_false]
   rintro g (rfl | rfl)
   · exact .array (by simp)
   · exact .array (by simpa using fits_same (by simp))
 
 /-- `[None, Some(None), 1]` is an `Array[int??]` (03:97). -/
 theorem nested_none : Common H [] [.none, .some .none, lit int] (.option (.option int)) := by
-  refine .mk (n := 2) (u := int) (by simp [Src.peel, TyN.peel]) (by simp [Src.peel])
-    (.same (by simp [Src.peel]) (by simp [Src.peel, TyN.peel, Src.ty?])) ?_
-  simp only [Ty.options, List.mem_cons, List.not_mem_nil, or_false]
+  refine .mk (n := 2) (u := int) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel]) (by simp [Src.peel])
+    (.same (by simp [Src.peel]) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel, Src.ty?])) ?_
+  simp only [Ty.atDepth, TyN.ownLayer, Nat.sub_zero, Ty.options, List.mem_cons, List.not_mem_nil, or_false]
   rintro g (rfl | rfl | rfl)
   · exact .noneOption _
   · exact .some (.noneOption _)
   · refine .val (k := .option) ?_
-    refine .option (n := 0) (m := 2) (s := int) (t := int) (by simp) (by simp) (by omega) (by omega)
-      (by simp) (fun h => ?_) (.same (by simp))
+    refine .option (n := 0) (m := 2) (s := int) (t := int) (by simp) (by simp) (by omega)
+      (.inl (by omega)) (fun h => ?_) (.same (by simp))
     cases int_only h
 
 /-- `[Ok(1), Err("bad")]` is an `Array[Result[int, String]]` (03:98). -/
 theorem ok_and_err : Common H [] [.ok (lit int), .err (lit str)] (.result int str) := by
   have s : Common H [] [lit str] str := by
-    refine .mk (n := 0) (u := str) (by simp [Src.peel, TyN.peel]) (by simp [Src.peel, TyN.peel])
-      (.same (by simp [Src.peel]) (by simp [Src.peel, TyN.peel, Src.ty?])) ?_
-    simpa [Ty.options] using fits_same (by simp)
+    refine .mk (n := 0) (u := str) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel]) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel])
+      (.same (by simp [Src.peel]) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel, Src.ty?])) ?_
+    simpa [Ty.atDepth, TyN.ownLayer, Ty.options] using fits_same (by simp)
   refine .mk (n := 0) (u := .result int str) (by simp [Src.peel]) (by simp [Src.peel])
     (.results ?_ (by simp [Src.peel]) rfl rfl int_group s) ?_
   · rintro ⟨ts, h, _⟩
     cases ts <;> simp [Src.types, Src.peel, Src.ty?] at h
-  · simp only [Ty.options, List.mem_cons, List.not_mem_nil, or_false]
+  · simp only [Ty.atDepth, TyN.ownLayer, Nat.sub_zero, Ty.options, List.mem_cons, List.not_mem_nil, or_false]
     rintro g (rfl | rfl)
     · exact .ok (fits_same (by simp))
     · exact .err (fits_same (by simp))
@@ -204,11 +193,12 @@ theorem empty_some_next_to_bare (t : Ty) :
   intro h
   cases h with
   | @mk _ u n _ hn i f =>
-    have n0 : n = 0 := by simpa [Src.peel, TyN.peel, eq_comm] using hn
+    have n0 : n = 0 := by simpa [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel, eq_comm] using hn
     subst n0
     have fb := f (.array [.some (.array [])]) (by simp)
     have fv := f (lit (.builtin .bareArray)) (by simp)
     refine bare fb ?_
+    simp only [Ty.atDepth, Nat.zero_sub, Ty.options]
     have e : List.filterMap (fun g : Src => g.peel.2) [lit (.builtin .bareArray), .array [.some (.array [])]] =
       [lit (.builtin .bareArray), .array [.some (.array [])]] := rfl
     rw [e] at i

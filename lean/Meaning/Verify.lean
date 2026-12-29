@@ -284,7 +284,7 @@ def row (H : Hier) (op : BinaryOp) (s t : Ty) : Option (Ty × Ty × Ty) :=
   let int : Ty := .builtin .int
   let float : Ty := .builtin .float
   let compared (ok : Bool) := if ok then some (s, t, .builtin .bool) else none
-  let layered (s t : Ty) : Ty := (List.range (t.peel.1 - s.peel.1)).foldl (fun s _ => .option s) s
+  let layered (s t : Ty) : Ty := Ty.options (t.layerCount - s.layerCount) s
   match op with
   | .add | .subtract | .multiply | .divide | .modulo | .power =>
     if s.isNumber && t.isNumber then
@@ -772,7 +772,7 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
     | .string _ => c.need §"1.3.2e" loc (t = .builtin .string)
     | .stringName _ => c.need §"1.3.2e" loc (t = .builtin .stringName)
     | .nodePath _ => c.need §"1.3.2e" loc (t = .builtin .nodePath)
-    | .none | .null => c.need §"3.2.1g1" loc (want == some t && (t == .variant || t.peel.1 != 0))
+    | .none | .null => c.need §"3.2.1g1" loc (want == some t && t.layerCount != 0)
   | .here t => c.need §"2.3.3b" (.name 0) (c.self && t == .cls (.script c.cls.id) [])
   | .self loc t => c.need §"2.3.3b" loc (c.self && t == .cls (.script c.cls.id) [])
   | .read s t => s.check c true ++ c.needUnless (c.slotBeyond s) §"2.2.3" s.loc (s.ty c == some t || s.member?.any c.isLeft)

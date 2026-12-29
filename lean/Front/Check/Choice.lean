@@ -177,11 +177,28 @@ def choose (w : Where) (n : UInt32) (cs : List Candidate) (ss : List Shape) (onl
 
 /-! ## The operands as it wants them -/
 
+/-- Beside an open `T?`, the empty arm of `v if c else None` is the empty
+`T?` handed to the same Variant target. This keeps it outermost for either
+number of layers that `T` can bring (§3.5.1). -/
+def openEmpty (Δ : Env) (s : Shape) (t u : Ty) : Bool :=
+  mayBeNullable Δ u.peel.2 && t.peel.2 == .variant && t.peel.1 == u.peel.1 &&
+    s.srcs.all (·.peel.1 ≤ u.peel.1)
+
+private def emptyAs : {s : Shape} → {t : Ty} → Build s t → Ty → Build s t
+  | _, _, .cond a b, u => .cond (emptyAs a u) (emptyAs b u)
+  | _, _, .some b, .option u => .some (emptyAs b u)
+  | _, .option t, .none, .option u => .then_ (.none (t := u)) (.row (nativeOption _ t))
+  | _, _, b, _ => b
+
 /-- `none` if the numbers differ, which the count of arguments has seen to. -/
-def buildAll (w : Where) : (ss : List Shape) → (ts : List Ty) → Judge St (Option (Builds ss ts))
+def buildAll (w : Where) (ss : List Shape) (ts : List Ty) (peers : List Ty := []) : Judge St (Option (Builds ss ts)) :=
+  match ss, ts with
   | [], [] => return some .nil
   | s :: ss, t :: ts => do
-    let (b, bs) ← .both (fit w s t) (buildAll w ss ts)
+    let (b, bs) ← .both (fit w s t) (buildAll w ss ts peers.tail)
+    let b := match peers with
+      | u :: _ => if openEmpty w.Δ s t u then emptyAs b u else b
+      | [] => b
     return bs.map (.cons b ·)
   | _, _ => return none
 

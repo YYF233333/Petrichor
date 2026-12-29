@@ -104,9 +104,8 @@ private theorem goesBare_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ 
     | _ => exact (value_has wf w).mpr (by assumption)
 
 private theorem room_iff (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s) {n m : Nat} :
-    room H Δ n m s t = true ↔ (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) := by
-  simp only [room, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne, value_has wf w]
-  grind
+    room H Δ n m s t = true ↔ Room H Δ n m s t := by
+  simp only [room, Room, and_assoc, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, value_has wf w]
 
 end Conv
 
@@ -306,7 +305,7 @@ private theorem value (h : Conv H Δ o s t k) : s ≠ .void := by
   induction h with
   | same v | upcast v => exact v
   | widen _ w => cases w <;> simp
-  | @option _ _ _ n _ _ _ _ _ _ _ _ _ ih =>
+  | @option _ _ _ n _ _ _ _ _ _ _ _ ih =>
     cases n with
     | zero => exact ih
     | succ => simp [Ty.options]
@@ -348,7 +347,7 @@ private theorem wrap (h : Conv H Δ o s t k) (p : preserves k = true) (n : Nat) 
         (.option (ih.preserves_iff.mp rfl))
 
 private theorem lift_layers {n m : Nat} (hs : ∀ u, s ≠ .option u) (ht : ∀ u, t ≠ .option u)
-    (pos : 1 ≤ m) (le : n ≤ m) (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m)
+    (pos : 1 ≤ m) (r : Room H Δ n m s t)
     (h : Conv H Δ o s t k) :
     Conv H Δ o (Ty.options n s) (Ty.options m t) (layers n m k) := by
   unfold layers
@@ -358,7 +357,7 @@ private theorem lift_layers {n m : Nat} (hs : ∀ u, s ≠ .option u) (ht : ∀ 
     obtain ⟨rfl, p⟩ := a
     exact wrap h p n
   · rename_i no
-    refine .option hs ht pos le r (fun u => no ?_) h
+    refine .option hs ht pos r (fun u => no ?_) h
     have p := keeps_peel u
     rw [options_peel hs, options_peel ht] at p
     exact ⟨p.1, h.preserves_iff.mpr p.2⟩
@@ -474,9 +473,9 @@ private theorem sound (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
   | case1 o s b n m check ih =>
     rw [conv, ite_eq_left check, Option.map_eq_some_iff] at h
     obtain ⟨l, hl, rfl⟩ := h
-    simp only [Bool.and_eq_true, decide_eq_true_eq, room_iff wf (peeled w)] at check
+    rw [room_iff wf (peeled w)] at check
     have step := lift_layers (options_of_peel s).2 (options_of_peel b).2 (Nat.succ_pos _)
-      check.1 check.2 (ih (peeled w) hl)
+      check (ih (peeled w) hl)
     rw [Ty.options, ← (options_of_peel s).1, ← (options_of_peel b).1] at step
     exact step
   | case2 o s b n m check => rw [conv, ite_eq_right check] at h; cases h
@@ -501,27 +500,20 @@ private theorem sound (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
     rw [conv.eq_4 _ _ _ _ _ opt res set] at h
     exact atom_sound wf w h
 
-private theorem keeps_variant (u : Keeps H Δ s .variant) : s = .variant := by
-  cases u with
-  | sub h => exact h.tail.resolve_right id
-
 private theorem option_inputs (w : ShapedTy H Δ s) (h : Conv H Δ o s t k)
     (pos : 1 ≤ t.peel.1) :
-    s.peel.1 ≤ t.peel.1 ∧
-    (t.peel.2 = .variant → s.peel.2 ≠ .variant → Has H Δ .notNil s.peel.2 ∨ s.peel.1 < t.peel.1) ∧
+    Room H Δ s.peel.1 t.peel.1 s.peel.2 t.peel.2 ∧
     ∃ l, Conv H Δ o s.peel.2 t.peel.2 l := by
   by_cases u : Keeps H Δ s t
   · obtain ⟨e, inner⟩ := keeps_peel u
     rw [(options_of_peel s).1] at w
-    refine ⟨Nat.le_of_eq e, fun v n => ?_, kept (nonvoid (unoptions w)) inner⟩
-    rw [v] at inner
-    exact absurd (keeps_variant inner) n
+    exact ⟨.inl (Nat.le_of_eq e), kept (nonvoid (unoptions w)) inner⟩
   cases h with
   | same => exact (u (.refl _)).elim
   | upcast _ _ h => exact (u h).elim
-  | @option _ _ _ _ _ _ hs ht _ le r _ c =>
+  | @option _ _ _ _ _ _ hs ht _ r _ c =>
     rw [options_peel hs, options_peel ht]
-    exact ⟨le, r, _, c⟩
+    exact ⟨r, _, c⟩
   | widen _ x => cases x <;> contradiction
   | _ => contradiction
 
@@ -567,12 +559,11 @@ private theorem complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
   induction o, s, t using conv.induct H Δ generalizing k with
   | case1 o s b n m check ih =>
     rw [conv, ite_eq_left check, Option.isSome_map]
-    obtain ⟨_, _, _, c⟩ := option_inputs (w h.value) h (Nat.succ_pos _)
+    obtain ⟨_, _, c⟩ := option_inputs (w h.value) h (Nat.succ_pos _)
     exact ih (peeled w) c
   | case2 o s b n m check =>
-    obtain ⟨le, r, _⟩ := option_inputs (w h.value) h (Nat.succ_pos _)
-    exact (check (Bool.and_eq_true_iff.mpr
-      ⟨decide_eq_true le, (room_iff wf (peeled w)).mpr r⟩)).elim
+    have r := (option_inputs (w h.value) h (Nat.succ_pos _)).1
+    exact (check ((room_iff wf (peeled w)).mpr r)).elim
   | case3 o a e b f iha ihe =>
     cases w h.value with
     | result wa we =>
@@ -640,21 +631,18 @@ private theorem layers_kept (w : ShapedTy H Δ s) (u : Keeps H Δ s t) (pos : 1 
   rw [ws] at w
   obtain ⟨k, c⟩ := kept (o := o) (nonvoid (unoptions w)) inner
   rw [ws, wt, options_add, options_add]
-  refine ⟨_, lift_layers (options_of_peel s).2 (options_of_peel t).2 (by omega) (by omega)
-    (fun v ne => ?_) c⟩
-  rw [v] at inner
-  exact absurd (keeps_variant inner) ne
+  exact ⟨_, lift_layers (options_of_peel s).2 (options_of_peel t).2 (by omega) (.inl (by omega)) c⟩
 
 /-- A native instance `U?` brings a layer, and the target has room for it. Its
 payload crosses without using NIL, so it brings no second one. -/
-private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n < m)
-    (pos : 1 ≤ m) (le : n ≤ m) :
+private theorem layers_host (h : ToHost H Δ o s) (r : Room H Δ n m s .variant)
+    (pos : 1 ≤ m) :
     ∃ k, Conv H Δ o (Ty.options n s) (Ty.options m .variant) k := by
   by_cases flat : ∀ u, s ≠ .option u
   · obtain ⟨_, c⟩ := h.converts
-    exact ⟨_, lift_layers flat (by simp) pos le (fun _ _ => r) c⟩
+    exact ⟨_, lift_layers flat (by simp) pos r c⟩
   obtain ⟨u, rfl⟩ : ∃ u, s = .option u := by simpa using flat
-  have z := r.resolve_left (not_has_no rfl)
+  have le := r.resolve_right fun h => not_has_no rfl h.2.2
   have inner : ToHost H Δ o u ∧ Has H Δ .notNil u := by
     cases h with
     | native h => exact ⟨.native (has_part h rfl (.head _)), has_part h rfl (.tail _ (.head _))⟩
@@ -664,19 +652,24 @@ private theorem layers_host (h : ToHost H Δ o s) (r : Has H Δ .notNil s ∨ n 
     rintro v rfl
     exact not_has_no rfl inner.2
   have more : Ty.options n (.option u) = Ty.options (n + 1) u := options_add n 1 u
-  exact ⟨_, more ▸ lift_layers hu (by simp) pos z (fun _ _ => .inl inner.2) c⟩
+  have room : Room H Δ (n + 1) m u .variant :=
+    if z : n + 1 ≤ m then .inl z else .inr ⟨by omega, rfl, inner.2⟩
+  exact ⟨_, more ▸ lift_layers hu (by simp) pos room c⟩
 
 private theorem layers_subst (wf : Shaped H) (hσ : Meets H Δ Δ' σ) (fill : Fills H Δ Δ' σ)
-    (w : ShapedTy H Δ s) (ht : ∀ u, t ≠ .option u) (pos : 1 ≤ m) (le : n ≤ m)
-    (r : t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) (c : Conv H Δ o s t k)
+    (w : ShapedTy H Δ s) (ht : ∀ u, t ≠ .option u) (pos : 1 ≤ m)
+    (r : Room H Δ n m s t) (c : Conv H Δ o s t k)
     (inst : Conv H Δ' o (s.subst σ) (t.subst σ) l) :
     ∃ k', Conv H Δ' o (Ty.options n (s.subst σ)) (Ty.options m (t.subst σ)) k' := by
   by_cases u : Keeps H Δ s t
-  · exact layers_kept (w.subst fill) (u.subst wf hσ) pos le
+  · refine layers_kept (w.subst fill) (u.subst wf hσ) pos (r.resolve_right ?_)
+    rintro ⟨_, rfl, nn⟩
+    cases fixed_right rfl u
+    exact not_has_no rfl nn
   have fixed (a : ∀ v, s.subst σ ≠ .option v) (b : ∀ v, t.subst σ ≠ .option v)
       (v : t.subst σ ≠ .variant) :
       ∃ k', Conv H Δ' o (Ty.options n (s.subst σ)) (Ty.options m (t.subst σ)) k' :=
-    ⟨_, lift_layers a b pos le (fun e => (v e).elim) inst⟩
+    ⟨_, lift_layers a b pos (.inl (r.resolve_right fun h => v (by rw [h.2.1]; rfl))) inst⟩
   cases c with
   | same => exact (u (.refl _)).elim
   | upcast _ _ h => exact (u h).elim
@@ -684,8 +677,8 @@ private theorem layers_subst (wf : Shaped H) (hσ : Meets H Δ Δ' σ) (fill : F
     cases m' with
     | zero => omega
     | succ => exact (ht _ rfl).elim
-  | toVariant ne h =>
-    exact layers_host (h.subst wf hσ w) ((r rfl ne).imp_left (Has.subst wf hσ w)) pos le
+  | toVariant _ h =>
+    exact layers_host (h.subst wf hσ w) (r.imp_right fun p => ⟨p.1, rfl, p.2.2.subst wf hσ w⟩) pos
   | widen _ x => cases x <;> apply fixed <;> simp
   | @toCallable _ _ _ _ rest =>
     apply fixed
@@ -706,11 +699,11 @@ theorem Conv.subst (wf : Shaped H) (hσ : Meets H Δ Δ' σ) (fill : Fills H Δ 
   | widen free x =>
     cases x <;> simp only [subst_builtin, subst_enum] <;>
       exact ⟨_, .widen free (by constructor <;> assumption)⟩
-  | option _ ht pos le r _ c ih =>
+  | option _ ht pos r _ c ih =>
     rw [options_subst, options_subst]
     have ws := unoptions w
     obtain ⟨_, inst⟩ := ih ws
-    exact layers_subst wf hσ fill ws ht pos le r c inst
+    exact layers_subst wf hσ fill ws ht pos r c inst
   | result _ _ _ iha ihe =>
     cases w with
     | result wa we =>

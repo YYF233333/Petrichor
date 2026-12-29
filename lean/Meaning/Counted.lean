@@ -415,6 +415,13 @@ def within (a b : Value) : Bool :=
 
 -- §3.1.1.3a §3.1.1.5 A whole number as one with a fraction within `T?`, and a truth value as what it is in a `Variant`.
 #guard convert (.option int) (.option (.builtin .float)) (some_ (.int 1)) == some_ (number 1) && convert (.builtin .bool) .variant (.bool true) == any (.bool true)
+#guard convert (.option int) (.option .variant) none_ == some_ (any .unit)
+  && convert (.option (.option int)) (.option .variant) none_ == none_
+  && convert (.option (.option int)) (.option .variant) (some_ none_) == some_ (any .unit)
+#guard [Value.unit, .obj 0].all fun v =>
+  ({} : World).equal (.option int) .variant none_ (any v)
+    && !({} : World).equal (.option (.option int)) .variant none_ (any v)
+    && ({} : World).isItem false .variant (.option int) (any v) none_
 -- §3.1.1.2c, ch3/paths.pet, and what Godot 4.8 makes of these.
 #guard [("a//b", "a/b"), ("/a/", "/a"), ("//", "/"), ("a:b:", "a:b"), ("a:", "a"), (":b", ":b"), ("a::b", ""), ("", ""), ("/a//b:x:y", "/a/b:x:y")].all fun (s, t) =>
   convert (.builtin .string) (.builtin .nodePath) (.text .string s) == .text .path t && literal (.nodePath s) (.builtin .nodePath) == .text .path t

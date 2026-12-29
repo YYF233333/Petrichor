@@ -54,9 +54,9 @@ func opened_twice[T: Native](x: T?) -> Variant??:
 
 #> 3.1.1.3d: into a nullable `Variant`, the layers of the type put in stay, and the others go around
 #> call by_type()
-#>   Some(1) None Some(<null>)
-#>   Some(Some(5)) Some(None)
-#>   Some(Some(7)) Some(None) None
+#>   Some(1) Some(<null>) Some(<null>)
+#>   Some(Some(5)) Some(Some(<null>))
+#>   Some(Some(7)) Some(Some(<null>)) Some(None)
 @reflect func by_type() -> void:
 	var none: int? = None
 	print(opened(1), " ", opened(none), " ", opened[Variant](null))

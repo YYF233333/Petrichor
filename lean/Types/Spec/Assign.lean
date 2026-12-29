@@ -84,6 +84,18 @@ def Ty.options : Nat → Ty → Ty
   | .option t => (t.peel.1 + 1, t.peel.2)
   | t => (0, t)
 
+@[expose] def TyN.ownLayer {N : Type} : TyN N → Nat
+  | .variant => 1
+  | _ => 0
+
+/-- Nullable layers, including the one represented by the host value itself (§3.1.1 point 3). -/
+@[expose] def TyN.layerCount {N : Type} (t : TyN N) : Nat := t.peel.1 + t.peel.2.ownLayer
+
+@[expose] def Ty.atDepth (n : Nat) (inner : Ty) : Ty := Ty.options (n - inner.ownLayer) inner
+
+def Conv.Room (H : Hier) (Δ : Env) (n m : Nat) (s t : Ty) : Prop :=
+  n ≤ m ∨ n = m + 1 ∧ t = .variant ∧ Has H Δ .notNil s
+
 /-- A value of type `t` crosses to the host as it is (§6.1.1). A signal does
 only when its source is known to be open to the host (06:20). -/
 inductive ToHost (H : Hier) (Δ : Env) (o : Origin) : Ty → Prop where
@@ -101,18 +113,10 @@ inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Pro
   | same {o : Origin} {t : Ty} : t ≠ .void → Conv H Δ o t t .same
   | upcast {o : Origin} {s t : Ty} : s ≠ .void → s ≠ t → Keeps H Δ s t → Conv H Δ o s t .upcast
   | widen {o : Origin} {s t : Ty} : o.held = false → Widens H s t → Conv H Δ o s t .widen
-  /-- `s` has `n` layers and `t` has `m ≥ n`: the `n` layers stay, the value
-  inside converts, and `m - n` new layers go around it (03:18).
-
-  A parameter `X` that is only known to be `Native` may stand for a type with a
-  layer of its own, and the conversion then keeps that layer (03 §3.1.1 item 3):
-  which layers are new goes by the type that `X` stands for. So the target needs
-  room for one layer more than the source shows. `X? ⇒ Variant?` would press an
-  `int??` into `Variant?`. A type that is known always meets this premise
-  (`notNil_known`). -/
+  /-- `n` and `m` count written question marks. A Variant can take the innermost
+  one when the payload itself never occupies NIL (§3.1.1 point 3). -/
   | option {o : Origin} {s t : Ty} {n m : Nat} {k : ConvKind} :
-      (∀ u, s ≠ .option u) → (∀ u, t ≠ .option u) → 1 ≤ m → n ≤ m →
-      (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) →
+      (∀ u, s ≠ .option u) → (∀ u, t ≠ .option u) → 1 ≤ m → Conv.Room H Δ n m s t →
       ¬ Keeps H Δ (Ty.options n s) (Ty.options m t) →
       Conv H Δ o s t k →
       Conv H Δ o (Ty.options n s) (Ty.options m t) .option

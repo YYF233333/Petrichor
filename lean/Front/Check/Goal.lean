@@ -121,11 +121,6 @@ def together (w : Where) (n : UInt32) (ss : List Shape) : Judge St Ty := do
       | _ => (Shape.allTypes ss).eraseDups
     if ts.length < 2 then .refuse .untyped (w.at_ n) else .refuse (.noCommonType ts) (w.at_ n)
 
-/-- `n` layers around a type. -/
-@[expose] def layers : Nat → Ty → Ty
-  | 0, t => t
-  | n + 1, t => .option (layers n t)
-
 def How.layers {t : Ty} : (n : Nat) → How t (Check.layers n t)
   | 0 => .same
   | n + 1 => .wrap (How.layers n)

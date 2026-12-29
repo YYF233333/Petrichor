@@ -114,9 +114,12 @@ The check chooses the operation by the constraints of the type parameter. Which 
 is a Callable first, a `Variant` stays what it is, and a type that is nullable brings a layer of `Option`. `Row.settled` writes
 them out once that type is known. -/
 
-/-- An `X` or `X?` in a nullable `Variant` that has room for one layer more. If the type put in for `X` is nullable, all its layers
-stay, and else a new one goes around. No program has this row. -/
-def nativeOption (s t : Ty) (_ : t.peel.2 = .variant) (_ : s.peel.1 = t.peel.1) : Row [s] (.option t) := ⟨`native.option⟩
+/-- `n` layers around a type. -/
+@[expose] def layers : Nat → Ty → Ty
+  | 0, t => t
+  | n + 1, t => .option (layers n t)
+
+def nativeOption (s t : Ty) : Row [s] (.option t) := ⟨`native.option⟩
 
 /-- `x` as a `Variant`. -/
 def Form.boxed {Γ : List Ty} : {s : Ty} → Form Γ s → Form Γ .variant
@@ -130,16 +133,15 @@ def Form.boxed {Γ : List Ty} : {s : Ty} → Form Γ s → Form Γ .variant
 where
   box {s : Ty} (x : Form Γ s) : Form Γ .variant := .row ⟨`variant.of⟩ (.cons x .nil)
 
-/-- `x` as a `t`: all its layers stay, and those that `t` has beyond them go around. None while the type inside is open. -/
-def Form.layered : {Γ : List Ty} → {s : Ty} → Form Γ s → (t : Ty) → Option (Form Γ t)
-  | _, .param _, _, .variant | _, .option _, _, .variant => none
-  | _, _, x, .variant => some x.boxed
-  | Γ, s, x, .option t =>
-    if s.peel.1 ≤ t.peel.1 then (x.layered t).map fun e => .row makeSome (.cons e .nil)
-    else match s, x with
-      | .option s, x => ((Form.arg Γ.length (by simp) : Form (Γ ++ [s]) s).layered t).map x.under
-      | _, _ => none
-  | _, _, _, _ => none
+/-- A native payload under its existing layers, as a Variant with `n` outer options.
+Only the innermost optional tag goes into the host value. -/
+def Form.layered : {Γ : List Ty} → {s : Ty} → Form Γ s → (n : Nat) → Form Γ (layers n .variant)
+  | _, _, x, 0 => x.boxed
+  | Γ, .option s, x, n + 1 =>
+    if s.peel.2 matches .param _ then .row (nativeOption _ _) (.cons x .nil)
+    else if s.layerCount ≤ n then .row makeSome (.cons (x.layered n) .nil)
+    else x.under ((Form.arg Γ.length (by simp) : Form (Γ ++ [s]) s).layered n)
+  | _, _, x, n + 1 => .row makeSome (.cons (x.layered n) .nil)
 
 /-! ## The value of a type without one that is written (§2.2.3) -/
 
@@ -281,13 +283,56 @@ def receive (fault : String) : (t : Ty) → Form [.variant] t
 
 end
 
+namespace Builtin
+
+/-- `==` on two values of one type that has parts, or is a type parameter; functions, signals
+and tasks are the same or not. -/
+def sameType (t : Ty) : Form [t, t] bool :=
+  of2 (if t matches .func .. | .signal .. | .task _ then (Library.handle_same t) else (Library.value_eq t))
+    (.arg 0) (.arg 1)
+
+/-- Top-level equality allows exactly one extra pair of numeric kinds (§4.4.2). -/
+def variantNumbers : Form [.variant, .variant] bool :=
+  let intFloat : Form [.variant, .variant] bool :=
+    .case (of1 (Library.variant_as int) (.arg 0)) .option
+      (.cons (.bool false) (.cons
+        (.case (of1 (Library.variant_as float) (.arg 1)) .option
+          (.cons (.bool false) (.cons (of2 Library.eqIntFloat (.arg 2) (.arg 3)) .nil))) .nil))
+  .if_ (sameType .variant) (.bool true)
+    (.if_ intFloat (.bool true) (.on (.cons (.arg 1) (.cons (.arg 0) .nil)) intFloat))
+
+end Builtin
+
+namespace Operator
+abbrev bool : Ty := .builtin .bool
+
+/-- `==` under `n` layers of `Option` on both sides: the same layer is empty in both, or none is
+and what is inside is equal. -/
+def under {u v : Ty} (f : Form [u, v] bool) : (n : Nat) → Form [layers n u, layers n v] bool
+  | 0 => f
+  | n + 1 => .case (.arg 0) .option
+      (.cons (.case (.arg 1) .option (.cons (.bool true) (.cons (.bool false) .nil)))
+        (.cons (.case (.arg 1) .option (.cons (.bool false)
+          (.cons (.on (.cons (.arg 2) (.cons (.arg 3) .nil)) (under f n)) .nil))) .nil))
+
+/-- Both operands have room for every layer that an open type can bring. -/
+def withVariant (l r : Ty) (numbers : Bool) : Form [l, r] bool :=
+  let outer (t : Ty) := if t.peel.2 matches .param _ then t.peel.1 else t.layerCount - 1
+  let n := max (outer l) (outer r)
+  let f := if numbers then Builtin.variantNumbers else Builtin.sameType .variant
+  .on (.cons ((Form.arg 0 : Form [l, r] l).layered n) (.cons ((Form.arg 1 : Form [l, r] r).layered n) .nil)) (under f n)
+
+end Operator
+
 /-- The row `r` on `es`, where types have been put in for type parameters. `default?`: the default of a known type, or that it
 has none. -/
 def Row.settled (default? : (t : Ty) → Option (Form [] (.option t))) {Γ ps : List Ty} {t : Ty} (r : Row ps t) (es : Forms Γ ps) :
     Form Γ t :=
   let known : Option (Form Γ t) := match r.name, ps, t, es with
     | `variant.of, [_], .variant, .cons x .nil => some x.boxed
-    | `native.option, [_], .option t, .cons x .nil => x.layered (.option t)
+    | `native.option, [_], .option t, .cons x .nil =>
+      if h : layers t.peel.1 .variant = t then some (h ▸ x.layered (t.peel.1 + 1)) else none
+    | `native.item, [item, s], .builtin .bool, es => some (.on es (Operator.withVariant item s (item != .variant)))
     | `open.default, [], .option t, .nil => (default? t).map (.on .nil)
     | .str `variant.receive fault, [.variant], t, es => some (.on es (receive fault t))
     | _, _, _, _ => none

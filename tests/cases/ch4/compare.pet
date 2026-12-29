@@ -49,7 +49,7 @@ func say(text: String, value: int) -> int:
 #>   true
 #>   true
 #>   true
-#>   false
+#>   true
 @reflect func variants() -> void:
 	var i: Variant = 1
 	var f: Variant = 1.0

@@ -211,9 +211,10 @@ theorem common_pair {s t : Builtin} (ne : s ≠ t) {u : Ty} (h : Common H Δ [.v
     ∃ b, u = .builtin b ∧ commonOf s t = some b := by
   cases h with
   | @mk _ u n most some_ i _ =>
-    obtain rfl : n = 0 := by obtain ⟨g, m, e⟩ := some_; simp at m; rcases m with rfl | rfl <;> simpa [Src.peel, TyN.peel] using e.symm
+    obtain rfl : n = 0 := by obtain ⟨g, m, e⟩ := some_; simp at m; rcases m with rfl | rfl <;> simpa [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel] using e.symm
     have e : [Src.val {} (.builtin s), .val {} (.builtin t)].filterMap (·.peel.2) = [.val {} (.builtin s), .val {} (.builtin t)] := by simp [Src.peel, TyN.peel]
     rw [e] at i
+    simp only [Ty.atDepth, Nat.zero_sub, Ty.options]
     clear e most some_
     generalize g : [Src.val {} (TyN.builtin s), .val {} (.builtin t)] = gs at i
     cases i with
@@ -264,11 +265,11 @@ theorem common_fits_met : Fits SpecAudit.H [] (.array []) (.array SpecAudit.int)
 met common_fits by common_fits_met
 
 theorem int_and_float : Common SpecAudit.H [] [.val {} (.builtin .int), .val {} (.builtin .float)] (.builtin .float) := by
-  refine .mk (n := 0) (u := .builtin .float) (by simp [Src.peel, TyN.peel]) (by simp [Src.peel, TyN.peel]) ?_ ?_
+  refine .mk (n := 0) (u := .builtin .float) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel]) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel]) ?_ ?_
   · have := Inside.numbers (H := SpecAudit.H) (Δ := []) (gs := [.val {} (.builtin .int), .val {} (.builtin .float)]) (ts := [.builtin .int, .builtin .float])
       (by simp [Src.types, Src.ty?]) (by simp [SameType]) (by simp [Hier.isNumeric, Ty.isNumber])
     simpa [Src.peel, TyN.peel] using this
-  · simp only [Ty.options, List.mem_cons, List.not_mem_nil, or_false]
+  · simp only [Ty.atDepth, TyN.ownLayer, Nat.sub_zero, Ty.options, List.mem_cons, List.not_mem_nil, or_false]
     rintro g (rfl | rfl)
     · exact .val (.widen rfl .int)
     · exact .val (.same (by simp))

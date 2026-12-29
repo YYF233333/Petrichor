@@ -238,7 +238,7 @@ theorem Stays.within {s t : Ty} (h : Stays H Δ s t) :
   | toVariant => exact .inl rfl
   | toArray | toDict | toCallable | toSignal => exact .inr (.inl ⟨_, rfl⟩)
   | result | settled => exact absurd ns (not_has_no rfl)
-  | @option _ s t n m _ hs ht pos _ _ _ c =>
+  | @option _ s t n m _ hs ht pos _ _ c =>
     obtain ⟨m1, et⟩ := inside_options ht nt
     obtain rfl : m = 1 := by omega
     obtain ⟨_, es⟩ := inside_options hs ns
@@ -312,8 +312,7 @@ theorem stays_iff (wf : Shaped H) (Δ : Env) (s t : Ty) : stays H Δ s t = true 
       · exact ⟨_, .toVariant e (.native ns)⟩
     · rename_i t
       obtain ⟨na, fa, la⟩ := crosses_inside ns
-      obtain ⟨_, ft, lt⟩ := crosses_inside nt
-      have nv : t ≠ .variant := lt.elim (fun n => (n _ rfl).elim) (·.2)
+      obtain ⟨_, ft, _⟩ := crosses_inside nt
       obtain ⟨k, c⟩ := (assign_kind na fa h wf).1
       by_cases hk : Keeps H Δ s (.option t)
       · by_cases e : s = .option t
@@ -321,9 +320,9 @@ theorem stays_iff (wf : Shaped H) (Δ : Env) (s t : Ty) : stays H Δ s t = true 
         · exact ⟨_, .upcast (crosses_nonvoid ns) e hk⟩
       rcases la with flat | ⟨e, _⟩
       · rw [inside_flat flat] at c
-        exact ⟨_, .option (n := 0) (m := 1) flat ft (Nat.le_refl _) (Nat.zero_le _) (fun v => (nv v).elim) hk c⟩
+        exact ⟨_, .option (n := 0) (m := 1) flat ft (Nat.le_refl _) (.inl (Nat.zero_le _)) hk c⟩
       · rw [e] at hk ⊢
-        exact ⟨_, .option (n := 1) (m := 1) fa ft (Nat.le_refl _) (Nat.le_refl _) (fun v => (nv v).elim) hk c⟩
+        exact ⟨_, .option (n := 1) (m := 1) fa ft (Nat.le_refl _) (.inl (Nat.le_refl _)) hk c⟩
     · obtain ⟨e, h⟩ := Bool.and_eq_true_iff.mp h
       have e := eq_of_beq e
       have flat := (crosses_inside ns).2.1

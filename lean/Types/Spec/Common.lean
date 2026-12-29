@@ -29,10 +29,10 @@ inductive Src where
   | err (s : Src)
   deriving Inhabited
 
-/-- Layers of `Option` that a source needs, and what lies inside them, if it
+/-- Nullable layers that a source needs, and what lies inside them, if it
 says anything about it (03:97). -/
 def Src.peel : Src → Nat × Option Src
-  | .val o t => (t.peel.1, Option.some (.val o t.peel.2))
+  | .val o t => (t.layerCount, Option.some (.val o t.peel.2))
   | .none => (1, Option.none)
   | .some s => (s.peel.1 + 1, s.peel.2)
   | s => (0, Option.some s)
@@ -141,13 +141,13 @@ inductive Fits (H : Hier) (Δ : Env) : Src → Ty → Prop where
   | err {g : Src} {s t : Ty} : Fits H Δ g t → Fits H Δ (.err g) (.result s t)
 
 /-- `common(gs)` is `t` (03:94-105): the type `u` of what lies inside, under as
-many layers of `Option` as the deepest source has, provided every source then
+many nullable layers as the deepest source has, provided every source then
 fits the whole. -/
 inductive Common (H : Hier) (Δ : Env) : List Src → Ty → Prop where
   | mk {gs : List Src} {u : Ty} {n : Nat} :
       (∀ g ∈ gs, g.peel.1 ≤ n) → (∃ g ∈ gs, g.peel.1 = n) →
       Inside H Δ (gs.filterMap (·.peel.2)) u →
-      (∀ g ∈ gs, Fits H Δ g (Ty.options n u)) → Common H Δ gs (Ty.options n u)
+      (∀ g ∈ gs, Fits H Δ g (Ty.atDepth n u)) → Common H Δ gs (Ty.atDepth n u)
 
 /-- Steps 2 to 6 (03:98-105), on sources without outer layers of `Option`.
 None of them applies to a group without sources: `[None]` has no type. -/

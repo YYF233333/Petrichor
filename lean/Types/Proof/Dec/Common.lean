@@ -30,6 +30,47 @@ private def Computes (H : Hier) (Δ : Env) (n : Nat) (next : List Src → Option
 private theorem depths_le : depths gs ≤ n ↔ ∀ g ∈ gs, depth g ≤ n := by
   induction gs <;> simp [depths, Nat.max_le, *]
 
+private theorem singleton_layer (i : Inside H Δ ([g].filterMap (·.peel.2)) t) :
+    Ty.atDepth (g.peel.1 + 1) t = .option (Ty.atDepth g.peel.1 t) := by
+  suffices t.ownLayer ≤ g.peel.1 by
+    rw [Ty.atDepth, Ty.atDepth, show g.peel.1 + 1 - t.ownLayer = g.peel.1 - t.ownLayer + 1 by omega, Ty.options]
+  have src {o} (e : g.peel.2 = some (.val o .variant)) : 1 ≤ g.peel.1 := by
+    cases g with
+    | val =>
+      have h := (Src.val.inj (Option.some.inj e)).2
+      simp [Src.peel, TyN.layerCount, h, TyN.ownLayer]
+    | some => simp [Src.peel]
+    | _ => cases e
+  by_cases v : t = .variant
+  · rw [v]
+    generalize eq : [g].filterMap (·.peel.2) = gs at i
+    suffices ∃ o, .val o .variant ∈ gs by
+      obtain ⟨o, m⟩ := this
+      subst gs
+      exact src (by simpa using List.mem_filterMap.mp m)
+    have single {ts} (h : Src.types gs ts) : SameType ts := by
+      have l := congrArg List.length h
+      rw [List.length_map, List.length_map, ← eq] at l
+      have b := List.length_filterMap_le (f := fun g : Src => g.peel.2) [g]
+      rw [l] at b
+      match ts with
+      | [] => exact ⟨.void, by simp⟩
+      | x :: [] => exact ⟨x, by simp⟩
+      | _ :: _ :: _ => simp at b
+    cases i with
+    | same ne h =>
+      obtain ⟨x, m⟩ := List.exists_mem_of_ne_nil _ ne
+      have b := h x m
+      rw [v] at b
+      cases x <;> simp [Src.ty?] at b
+      subst b
+      exact ⟨_, m⟩
+    | arrayLike _ h | dictLike _ h => rwa [← v]
+    | variant h => exact h
+    | numbers h n | vectors h n | texts h n | classes h n | nominal h n | funcs h n => exact (n (single h)).elim
+    | _ => cases v
+  · cases t <;> first | exact Nat.zero_le _ | contradiction
+
 private theorem singleton {u : Ty} :
     Common H Δ [.some g] u ↔ ∃ s, u = .option s ∧ Common H Δ [g] s := by
   constructor
@@ -39,8 +80,9 @@ private theorem singleton {u : Ty} :
       have e : g.peel.1 + 1 = m := by simpa [Src.peel] using ex
       subst m
       have a := f _ (.head _)
-      rw [Ty.options] at a
-      refine ⟨_, rfl, .mk (by simp) (by simp) (by simpa only [List.filterMap_cons, Src.peel] using i) ?_⟩
+      have j : Inside H Δ ([g].filterMap (·.peel.2)) t := by simpa only [List.filterMap_cons, Src.peel] using i
+      rw [singleton_layer j] at a ⊢
+      refine ⟨_, rfl, .mk (by simp) (by simp) j ?_⟩
       simp only [List.forall_mem_singleton]
       cases a with
       | some h => exact h
@@ -51,9 +93,10 @@ private theorem singleton {u : Ty} :
     | @mk _ t m _ ex i f =>
       have e : g.peel.1 = m := by simpa using ex
       subst m
+      rw [← singleton_layer i]
       exact .mk (n := g.peel.1 + 1) (by simp [Src.peel]) (by simp [Src.peel])
         (by simpa only [List.filterMap_cons, Src.peel] using i)
-        (List.forall_mem_singleton.mpr (.some (f _ (.head _))))
+        (List.forall_mem_singleton.mpr (by rw [singleton_layer i]; exact .some (f _ (.head _))))
 
 private theorem fit_peel (a : g.isNew = true) : Fits H Δ g t ↔ Fits H Δ g t.peel.2 := by
   induction t using TyN.peel.induct with
@@ -555,7 +598,7 @@ private def Sound (H : Hier) (Δ : Env) (gs : List Src) (t : Ty) : Prop :=
   Inside H Δ gs t ∧ ((∀ o, Src.val o .void ∉ gs) → ShapedTy H Δ t)
 
 private def Built (H : Hier) (Δ : Env) (gs : List Src) (t : Ty) : Prop :=
-  ∀ g ∈ gs, g.isNew = true → Fits H Δ g t
+  t.ownLayer = 0 ∧ ∀ g ∈ gs, g.isNew = true → Fits H Δ g t
 
 private theorem task_sound (wf : Shaped H) {pack : Ty → Ty} {rs : List Ty}
     (ih : Computes H Δ n next) (w : Inputs H Δ n (rs.map (.val {})))
@@ -659,7 +702,7 @@ private theorem arrays_sound (ih : Computes H Δ n next) {ess : List (List Src)}
     (e : next ess.flatten = some t) :
     Sound H Δ (ess.map .array) (.array t) ∧ Built H Δ (ess.map .array) (.array t) := by
   have c := (ih w.arrays).1.mp e
-  refine ⟨⟨.arrays (by simpa using ne) c, fun _ => .array ((ih w.arrays).2 c)⟩, ?_⟩
+  refine ⟨⟨.arrays (by simpa using ne) c, fun _ => .array ((ih w.arrays).2 c)⟩, rfl, ?_⟩
   intro g m _
   obtain ⟨es, me, rfl⟩ := List.mem_map.mp m
   exact .array fun x mx => checked c x (List.mem_flatten.mpr ⟨es, me, mx⟩)
@@ -669,7 +712,7 @@ private theorem dicts_sound (ih : Computes H Δ n next) {ps : List (List Src × 
     (e : combine next TyN.dict (ps.map Prod.fst).flatten (ps.map Prod.snd).flatten = some t) :
     Sound H Δ (ps.map fun p => .dict p.1 p.2) t ∧ Built H Δ (ps.map fun p => .dict p.1 p.2) t := by
   obtain ⟨k, v, rfl, ck, cv, wk, wv⟩ := combined ih w.dicts.1 w.dicts.2 e
-  refine ⟨⟨.dicts ne ck cv, fun _ => .dict wk wv⟩, ?_⟩
+  refine ⟨⟨.dicts ne ck cv, fun _ => .dict wk wv⟩, rfl, ?_⟩
   intro g m _
   obtain ⟨p, mp, rfl⟩ := List.mem_map.mp m
   exact .dict
@@ -683,7 +726,7 @@ private theorem results_sound (ih : Computes H Δ n next) (w : Inputs H Δ (n+1)
   obtain ⟨x, y, rfl, cx, cy, wx, wy⟩ := combined ih (w.arms a).1 (w.arms a).2 e
   have k := fun g m => isResult_iff.mp (a g m)
   refine ⟨⟨.results (fun ⟨_, ty, eq⟩ => mixed ne miss ty eq) k rfl rfl cx cy,
-    fun _ => .result wx wy⟩, ?_⟩
+    fun _ => .result wx wy⟩, rfl, ?_⟩
   · intro g m new
     rcases k _ m with ⟨_, _, _, rfl⟩ | ⟨z, rfl⟩ | ⟨z, rfl⟩
     · cases new
@@ -874,7 +917,7 @@ private theorem source_value {o : Origin} {s : Ty} {k : ConvKind}
   induction c with
   | same a | upcast a => exact a
   | widen _ a => cases a <;> simp
-  | @option _ _ _ n _ _ _ _ _ _ _ _ _ ih =>
+  | @option _ _ _ n _ _ _ _ _ _ _ _ ih =>
     cases n with | zero => exact ih | succ => simp [Ty.options]
   | toVariant _ a =>
     rintro rfl
@@ -943,20 +986,25 @@ private theorem infer_sound (wf : Shaped H) (we : ShapedEnv H Δ)
     have ne : gs ≠ [] := by
       rintro rfl
       exact (inside_is i).1 rfl
-    have all : ∀ g ∈ gs, Fits H Δ g (Ty.options (Meet.largest layers gs) u) := by
+    have all : ∀ g ∈ gs, Fits H Δ g (Ty.atDepth (Meet.largest layers gs) u) := by
       intro x m
       obtain ⟨wx, dx⟩ := w x m
       have step := List.all_eq_true.mp ok x m
       simp only [Bool.or_eq_true, Bool.and_eq_true, Option.any_eq_true] at step
       rcases step with ⟨yes, y, e, new⟩ | test
-      · have f := built yes y (List.mem_filterMap.mpr ⟨x, m, e⟩) new
+      · rw [Ty.atDepth, (built yes).1, Nat.sub_zero]
+        have f := (built yes).2 y (List.mem_filterMap.mpr ⟨x, m, e⟩) new
         exact restore wx (Meet.le_largest layers m) e new f
       · exact (check_iff wf ih wx dx).mp test
     refine ⟨.mk (fun _ m => Meet.le_largest layers m) (attained layers ne) i all,
-      options_shaped (sh ?_) _⟩
+      options_shaped ?_ _⟩
+    by_cases vu : u = .variant
+    · subst u; exact .variant
+    have z : u.ownLayer = 0 := by cases u <;> first | rfl | contradiction
+    apply sh
     intro o m
     obtain ⟨x, mx, ex⟩ := List.mem_filterMap.mp m
-    exact no_void (w x mx).1 (Meet.le_largest layers mx) (all x mx) o ex
+    exact no_void (t := u) (w x mx).1 (Meet.le_largest layers mx) (by simpa [Ty.atDepth, z] using all x mx) o ex
   · cases pass
 
 private theorem infer_complete (wf : Shaped H) (we : ShapedEnv H Δ)

@@ -34,7 +34,7 @@ theorem Conv.not_keeps {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} {k : ConvKi
   cases h with
   | same => exact absurd rfl n
   | upcast => exact absurd rfl n'
-  | option _ _ _ _ _ k _ => exact k
+  | option _ _ _ _ k _ => exact k
   | result k => exact k
   | settled k => exact k
   | widen _ w =>
@@ -145,7 +145,7 @@ theorem subst_options (σ : Subst Unit) (n : Nat) (t : Ty) :
 
 /-- An instance puts as many new layers around a value as the generic body, unless
 the target is a nullable `Variant`. So `f(None)` of `func f[X](a: X?) -> X??:
-return a` is `Some(None)` for every `X`. `X ⇒ Variant?` and `X? ⇒ Variant??` go by
+return a` is `Some(None)` for every `X`. `X? ⇒ Variant?` and `X? ⇒ Variant??` go by
 the type that `X` stands for (03 §3.1.1 item 3). -/
 theorem Conv.new_layers {H : Hier} {Δ Δ' : Env} {σ : Subst Unit} {o : Origin} {s t : Ty}
     (hσ : Meets H Δ Δ' σ) (w : ShapedTy H Δ s) (h : Conv H Δ o s t .option)
@@ -153,8 +153,9 @@ theorem Conv.new_layers {H : Hier} {Δ Δ' : Env} {σ : Subst Unit} {o : Origin}
     ∃ d, t.peel.1 = s.peel.1 + d ∧ (t.subst σ).peel.1 = (s.subst σ).peel.1 + d := by
   generalize e : ConvKind.option = k at h
   cases h with
-  | @option _ s t n m k hs ht _ le room _ c' =>
+  | @option _ s t n m k hs ht _ room _ c' =>
     rw [options_peel ht] at c
+    have le := room.resolve_right (fun h => c h.2.1)
     refine ⟨m - n, by rw [options_peel hs, options_peel ht]; simp only; omega, ?_⟩
     rw [subst_options, subst_options, peel_options, peel_options]
     suffices (s.subst σ).peel.1 = (t.subst σ).peel.1 by omega

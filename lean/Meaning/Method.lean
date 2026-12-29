@@ -11,12 +11,6 @@ namespace Meaning
 open CoreK (Value)
 open Types (Ty)
 
-/-- §3.1.1.3a -/
-def some_ (v : Value) : Value := .arm "Some" (.pair v .unit)
-
-/-- §3.1.1.3a -/
-def none_ : Value := .arm "None" .unit
-
 /-- §3.5.2.2 A method that is called: where, on what, the type of the container's items or values, and what
 makes a value of this type, as a temporary. -/
 structure Call where

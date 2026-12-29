@@ -1,0 +1,585 @@
+#> each case is a program
+# §4.4.2, §3.5.1 and §3.2.4 for the layer that a `Variant` has of its own: what is equal to what is in one, and what is
+# found by that. To put a value into a Variant first and compare it then gives the same.
+
+
+#> 3.5.1e2 4.4.2b: an empty value equals what it is in a Variant
+#> call same(null)
+#>   true true true true
+#>   true true
+@reflect func same(v: Variant) -> void:
+	var x: int? = None
+	var n: Node? = None
+	var y: Variant = x
+	print(x == v, " ", v == x, " ", n == v, " ", y == x)
+	print((1 if false else None) == v, " ", ([1] if false else None) == v)
+
+
+#> 3.5.1e2 4.4.2b: one layer beside a Variant, and beside a layer around it
+#> call one_layer(null)
+#>   true false false true
+#>   true false false
+#>   false false false true
+#> call one_layer(1)
+#>   false true true false
+#>   false true false
+#>   false false false false
+#> call one_layer(1.0)
+#>   false true true false
+#>   false true false
+#>   false false false false
+#> call one_layer(&"a")
+#>   false false true false
+#>   false false false
+#>   true false false false
+#> call one_layer(true)
+#>   false false true false
+#>   false false false
+#>   false true false false
+#> call one_layer([1])
+#>   false false true false
+#>   false false false
+#>   false false true false
+@reflect func one_layer(v: Variant) -> void:
+	var none: int? = None
+	var one: int? = 1
+	print(none == v, " ", one == v, " ", none != v, " ", v == none)
+	var some: Variant? = v
+	var missing: Variant? = None
+	print(none == some, " ", some == one, " ", none == missing)
+	var text: String? = "a"
+	var flag: bool? = true
+	var items: Array[int]? = [1]
+	var no_items: Array[int]? = None
+	print(text == v, " ", v == flag, " ", items == v, " ", no_items == v)
+
+
+#> 3.5.1e2 4.4.2f: two layers beside a Variant and beside a `Variant?`
+#> call two_layers(null)
+#>   false true false true
+#>   false true false
+#>   true false false
+#> call two_layers(3)
+#>   false false true false
+#>   false false true
+#>   true false false
+#> call two_layers(3.0)
+#>   false false true false
+#>   false false true
+#>   true false false
+#> call two_layers("a")
+#>   false false false false
+#>   false false false
+#>   true false false
+@reflect func two_layers(v: Variant) -> void:
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	var full: int?? = 3
+	print(outer == v, " ", inner == v, " ", full == v, " ", v == inner)
+	var some: Variant? = v
+	var missing: Variant? = None
+	print(some == outer, " ", inner == some, " ", some == full)
+	print(outer == missing, " ", missing == inner, " ", full == missing)
+
+
+#> 3.1.1.3b 3.5.1e2: what is stored is found equal, and what is missing is not
+#> call stored()
+#>   true true false true
+#>   true false
+@reflect func stored() -> void:
+	var n: Node? = None
+	var d: Dictionary = {}
+	d["owner"] = n
+	print(d["owner"] == n, " ", d.get("owner") == n, " ", d.get("nope") == n, " ", d.get("nope", null) == n)
+	var t: Dictionary[String, Node?] = {}
+	t["owner"] = n
+	print(t.get("owner") == n, " ", t.get("nope") == n)
+
+
+#> 3.5.1e2 3.1.1.3d: how many layers a `T?` has goes by the type put in
+#> call flat(null)
+#>   true false true
+#> call nullable(null)
+#>   true false
+#>   true false true
+func flat_equal[T: Native](x: T?, v: Variant) -> bool:
+	return x == v
+
+func equal[T: Native](x: T?, v: Variant?) -> bool:
+	return x == v
+
+@reflect func flat(v: Variant) -> void:
+	var x: int? = None
+	print(flat_equal[int](None, v), " ", flat_equal[int?](None, v), " ", flat_equal[int?](x, v))
+
+@reflect func nullable(v: Variant) -> void:
+	var x: int? = None
+	var some: Variant? = v
+	var none: Variant? = None
+	print(equal[int](None, some), " ", equal[int](None, none))
+	print(equal[int?](None, none), " ", equal[int?](None, some), " ", equal[int?](x, some))
+
+
+#> 3.5.1e2 3.1.1.3d 3.2.4g: also for a `T` alone, for a Variant put in, and among items
+#> call alone(null)
+#>   true false
+#>   false true
+#> call alone(2)
+#>   false true
+#>   false true
+#> call among(null)
+#>   1 -1 1
+#>   -1 1
+#>   0 -1 1
+@reflect func alone(v: Variant) -> void:
+	var x: int? = None
+	print(as_it_is[int?](x, v), " ", as_it_is[int](2, v))
+	print(may_be_missing[Variant](None, v), " ", may_be_missing[Variant](v, v))
+
+@reflect func among(v: Variant) -> void:
+	var x: int? = None
+	var vs: Array[Variant] = [2, v]
+	print(place[int](vs, None), " ", place[int?](vs, None), " ", place[int?](vs, x))
+	print(place[Variant](vs, None), " ", place[Variant](vs, v))
+	var gaps: Array[int?] = [None, 2]
+	print(place_of[int?](gaps, v), " ", place_of[int]([2], v), " ", place_of[Variant](vs, v))
+
+func as_it_is[T: Native](x: T, v: Variant?) -> bool:
+	return x == v
+
+func may_be_missing[T: Native](x: T?, v: Variant) -> bool:
+	return v == x
+
+func place[T: Native](vs: Array[Variant], x: T?) -> int:
+	return vs.find(x)
+
+func place_of[T: Native](xs: Array[T], v: Variant) -> int:
+	return xs.find(v)
+
+
+#> 3.2.4 3.5.1e2: found by the same rule
+#> call found()
+#>   true true 0
+#>   yes
+const EMPTY: int? = None
+
+@reflect func found() -> void:
+	var n: Node? = None
+	var vs: Array[Variant] = [null]
+	print(vs.has(n), " ", n in vs, " ", vs.find(n))
+	var v: Variant = null
+	match v:
+		EMPTY: print("yes")
+		_: print("no")
+
+
+#> 3.2.4a 3.2.4g 4.5.1f3: a Variant among items that may be missing
+#> call among_gaps(null)
+#>   0 0 1 true true
+#>   0 true
+#>   1 1 1
+#>   [Some(1), Some(1)]
+#> call among_gaps(1)
+#>   1 2 2 true true
+#>   -1 false
+#>   2 2 1
+#>   [None, Some(1)]
+#> call among_gaps(1.0)
+#>   1 2 2 true true
+#>   -1 false
+#>   2 2 1
+#>   [None, Some(1)]
+#> call among_gaps("a")
+#>   -1 -1 0 false false
+#>   -1 false
+#>   -1 -1 0
+#>   [None, Some(1), Some(1)]
+@reflect func among_gaps(v: Variant) -> void:
+	var xs: Array[int?] = [None, 1, 1]
+	print(xs.find(v), " ", xs.rfind(v), " ", xs.count(v), " ", xs.has(v), " ", v in xs)
+	var ns: Array[Node?] = [None]
+	print(ns.find(v), " ", v in ns)
+	var deep: Array[int??] = [None, Some(None), 1]
+	print(deep.find(v), " ", deep.rfind(v), " ", deep.count(v))
+	xs.erase(v)
+	print(xs)
+
+
+#> 3.2.4a 3.2.4g 4.5.1f3: a `Variant?` among them
+#> call among_gaps(null)
+#>   0 -1
+#>   1 0
+#>   1 0
+#> call among_gaps(1)
+#>   1 -1
+#>   2 0
+#>   2 0
+@reflect func among_gaps(v: Variant) -> void:
+	var some: Variant? = v
+	var missing: Variant? = None
+	var xs: Array[int?] = [None, 1]
+	print(xs.find(some), " ", xs.find(missing))
+	var deep: Array[int??] = [None, Some(None), 1]
+	print(deep.find(some), " ", deep.find(missing))
+	var vos: Array[Variant?] = [None, Some(null), 1]
+	print(vos.find(some), " ", vos.find(missing))
+
+
+#> 3.2.4a 3.2.4g 4.5.1f3: what may be missing among Variants
+#> call among_variants()
+#>   1 0 -1 1
+#>   1 true false [1]
+#>   1 0 -1 1
+#>   1 true false [1]
+#>   1 2 0 1
+@reflect func among_variants() -> void:
+	var x: int? = None
+	var one: int? = 1
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	var vs: Array[Variant] = [1, null]
+	print(vs.find(x), " ", vs.find(one), " ", vs.find(outer), " ", vs.find(inner))
+	var count := vs.count(x)
+	var there := x in vs
+	var outside := outer in vs
+	vs.erase(x)
+	print(count, " ", there, " ", outside, " ", vs)
+	var bare: Array = [1, null]
+	print(bare.find(x), " ", bare.find(one), " ", bare.find(outer), " ", bare.find(inner))
+	count = bare.count(x)
+	there = x in bare
+	outside = outer in bare
+	bare.erase(x)
+	print(count, " ", there, " ", outside, " ", bare)
+	var vos: Array[Variant?] = [None, Some(null), 1]
+	print(vos.find(x), " ", vos.find(one), " ", vos.find(outer), " ", vos.find(inner))
+
+
+#> 3.2.4a 3.2.4h: the items of a literal have their own layers each
+#> call in_literal(null)
+#>   true true 1 0
+#>   true 1 false true
+#> call in_literal(1)
+#>   false false 0 1
+#>   false -1 false false
+@reflect func in_literal(v: Variant) -> void:
+	var x: int? = None
+	print(x in [v], " ", v in [x], " ", [1, x].find(v), " ", [v, x].find(x))
+	var some: Variant? = v
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	print(some in [outer, x], " ", [outer, x].find(some), " ", outer in [v, some], " ", inner in [some, v])
+
+
+#> 3.2.4b 3.5.2.2b: a key by a value that may be missing
+#> call key_of(null)
+#>   Some("b")
+#> call key_of(1)
+#>   Some("a")
+#> call key_of(2)
+#>   None
+@reflect func key_of(v: Variant) -> void:
+	var d: Dictionary[String, int?] = {"a": 1, "b": None}
+	print(d.find_key(v))
+
+
+#> 3.2.4b 3.5.2.2b: and by one that is an object or none
+#> call key_of(null)
+#>   Some("a")
+#> call key_of(1)
+#>   None
+@reflect func key_of(v: Variant) -> void:
+	var d: Dictionary[String, Node?] = {"a": None}
+	print(d.find_key(v))
+
+
+#> 3.2.4b 3.5.2.2b: a key by a value in a Variant
+#> call key_of(null)
+#>   Some("b") None Some("b")
+#> call key_of(1)
+#>   None None None
+@reflect func key_of(v: Variant) -> void:
+	var d: Dictionary[String, Variant] = {"a": 2, "b": v}
+	var x: int? = None
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	print(d.find_key(x), " ", d.find_key(outer), " ", d.find_key(inner))
+
+
+#> 3.2.4b 3.5.2.2b: a key by a value in a `Variant?`
+#> call key_of(null)
+#>   Some("b") Some("b") Some("a")
+#> call key_of(1)
+#>   None Some("b") Some("a")
+@reflect func key_of(v: Variant) -> void:
+	var d: Dictionary[String, Variant?] = {"a": None, "b": v}
+	var x: int? = None
+	var outer: int?? = None
+	print(d.find_key(x), " ", d.find_key(v), " ", d.find_key(outer))
+
+
+#> 3.5.1e6 3.2.3.6 3.2.4: a `None` in an arm is the outermost one of the other side, and beside a Variant its empty value
+#> call chosen(false, null)
+#>   false true
+#>   1 true
+#>   true true true
+#>   true false
+#> call chosen(true, null)
+#>   true false
+#>   0 true
+#>   true true true
+#>   true false
+#> call chosen(false, 1)
+#>   false true
+#>   1 true
+#>   false false false
+#>   false false
+#> call chosen(true, 1)
+#>   true false
+#>   0 true
+#>   true true true
+#>   true false
+@reflect func chosen(c: bool, v: Variant) -> void:
+	var some: Variant? = v
+	var missing: Variant? = None
+	print((v if c else None) == some, " ", missing == (v if c else None))
+	var vos: Array[Variant?] = [v, None]
+	print(vos.find(v if c else None), " ", (v if c else None) in vos)
+	print((v if c else None) in [v], " ", [v].has(v if c else None), " ", (v if c else None) == v)
+	# What is in a variable has its layer already, and gets the other from outside.
+	var own := v if c else None
+	print(own == some, " ", own == missing)
+
+
+#> 3.5.1e6 3.2.4: also where the arm is no Variant and the other side is
+#> call arms(false)
+#>   false true true
+#>   false true true
+#>   false true
+#>   1 1 1
+#> call arms(true)
+#>   false false false
+#>   true false true
+#>   true false
+#>   -1 0 0
+@reflect func arms(c: bool) -> void:
+	var v: Variant = null
+	var x: int? = None
+	var some: Variant? = v
+	var missing: Variant? = None
+	print((1 if c else None) == some, " ", (1 if c else None) == missing, " ", (1 if c else None) == v)
+	print((x if c else None) == some, " ", (x if c else None) == missing, " ", (x if c else None) == v)
+	var outer: int?? = None
+	var inner: int?? = Some(None)
+	print((v if c else None) == inner, " ", (v if c else None) == outer)
+	var vos: Array[Variant?] = [Some(null), None]
+	var deep: Array[int??] = [Some(None), None]
+	print(vos.find(1 if c else None), " ", vos.find(x if c else None), " ", deep.find(v if c else None))
+
+
+#> 3.1.1.3 4.4.2b 3.5.1e2: an empty object that the engine gives is what is missing, too
+#> needs Godot
+#> call empty_object()
+#>   true true true false
+#>   false true true
+#>   true true 1 1
+#>   1 true
+#>   0 0 1
+#>   yes
+const E: int? = None
+
+@reflect func empty_object() -> void:
+	var sprite := Sprite2D.new()
+	var empty: Variant = sprite.get("texture")
+	var none: Texture2D? = None
+	var x: int? = None
+	print(empty == none, " ", none == empty, " ", x == empty, " ", none != empty)
+	var some: Variant? = empty
+	print(some == None, " ", some == none, " ", some.unwrap() == null)
+	var vs: Array[Variant] = [1, empty]
+	print(none in vs, " ", vs.has(x), " ", vs.find(none), " ", vs.rfind(x))
+	var bare: Array = [1, empty]
+	print(bare.find(none), " ", bare.has(null))
+	var textures: Array[Texture2D?] = [None]
+	var gaps: Array[int?] = [None]
+	print(textures.find(empty), " ", gaps.find(empty), " ", [1, none].find(empty))
+	match empty:
+		E: print("yes")
+		_: print("no")
+	sprite.free()
+
+
+#> 4.4.2b 4.4.2g 3.1.1.3: a freed object is still something, so it equals itself and nothing that is missing
+#> call freed()
+#>   true false false
+#>   false true false
+#>   false true false
+#>   1 -1 0
+#>   1 -1 0
+#>   1 -1 0
+#>   other
+const E: int? = None
+
+@reflect func freed() -> void:
+	var node := Node.new()
+	var other := Node.new()
+	var n: Node? = node
+	var v: Variant = node
+	var w: Variant = other
+	var nil: Variant = null
+	var none: Node? = None
+	var vs: Array[Variant] = [null, node]
+	var ns: Array[Node?] = [None, node]
+	node.free()
+	other.free()
+	print(n == v, " ", v == none, " ", n == w)
+	var from_node: Variant? = n
+	print(from_node == None, " ", from_node == v, " ", from_node == none)
+	var from_variant: Variant? = v
+	print(from_variant == None, " ", n == from_variant, " ", none == from_variant)
+	print(vs.find(n), " ", vs.find(other), " ", vs.find(none))
+	print(ns.find(v), " ", ns.find(w), " ", ns.find(nil))
+	print([w, v].find(n), " ", [w, v].find(none), " ", [none, v].find(nil))
+	match v:
+		E: print("empty")
+		_: print("other")
+
+
+#> 3.5.1e6 3.1.1.3d: a `None` in an arm beside a type that may bring a layer
+#> call beside(false, null)
+#>   true false
+#>   true true
+#>   true false true
+#> call beside(true, null)
+#>   false true
+#>   true true
+#>   false false false
+func open_arm[T: Native](c: bool, x: T, v: Variant) -> bool:
+	return (x if c else None) == v
+
+func open_side[T: Native](c: bool, x: T?, v: Variant) -> bool:
+	return (v if c else None) == x
+
+func open_deep[T: Native](c: bool, x: T, v: Variant?) -> bool:
+	return (x if c else None) == v
+
+@reflect func beside(c: bool, v: Variant) -> void:
+	var x: int? = None
+	var some: Variant? = v
+	var missing: Variant? = None
+	print(open_arm[int](c, 1, v), " ", open_arm[int?](c, x, v))
+	print(open_side[int](c, None, v), " ", open_side[int?](c, x if c else None, v))
+	print(open_deep[int](c, 1, missing), " ", open_deep[int?](c, 1, some), " ", open_deep[int?](c, x, missing))
+
+
+#> 3.5.1e6 3.2.4 3.1.1.3d: and among items of one
+#> call among_open(false, null)
+#>   0 1 -1 1
+#>   0 1 -1 1
+#>   0 0 1
+#> call among_open(true, null)
+#>   -1 -1 0 0
+#>   -1 -1 0 0
+#>   0 1 0
+func in_array[T: Native](c: bool, x: T, vs: Array[Variant]) -> int:
+	return vs.find(x if c else None)
+
+func in_deep_array[T: Native](c: bool, x: T, vs: Array[Variant?]) -> int:
+	return vs.find(x if c else None)
+
+func in_literal[T: Native](c: bool, x: T, v: Variant) -> int:
+	return [v].find(x if c else None)
+
+func in_deep_literal[T: Native](c: bool, x: T, a: Variant?, b: Variant?) -> int:
+	return [a, b].find(x if c else None)
+
+func variant_in_literal[T: Native](c: bool, x: T?, y: T?, v: Variant) -> int:
+	return [x, y].find(v if c else None)
+
+@reflect func among_open(c: bool, v: Variant) -> void:
+	var x: int? = None
+	var vs: Array[Variant] = [v]
+	var vos: Array[Variant?] = [Some(v), None]
+	print(in_array[int](c, 7, vs), " ", in_deep_array[int](c, 7, vos), " ", in_array[int?](c, x, vs), " ", in_deep_array[int?](c, x, vos))
+	print(in_literal[int](c, 7, v), " ", in_deep_literal[int](c, 7, Some(v), None), " ", in_literal[int?](c, x, v), " ", in_deep_literal[int?](c, x, Some(v), None))
+	print(variant_in_literal[int](c, None, 1, v), " ", variant_in_literal[int?](c, None, x, v), " ", variant_in_literal[int?](c, x, None, v))
+
+
+#> 3.5.1e6 3.2.4h: a Variant or `None` among items of several depths is the outermost one beside each
+#> call several(false, null)
+#>   true 1 false
+#>   true 0
+#>   1
+#> call several(true, null)
+#>   true 0 true
+#>   true 0
+#>   1
+#> call several(true, 2)
+#>   true 0 true
+#>   false -1
+#>   0
+@reflect func several(c: bool, v: Variant) -> void:
+	var some: Variant? = v
+	print((v if c else None) in [some, v], " ", [some, v].find(v if c else None), " ", (v if c else None) in [some])
+	var x: int? = None
+	var y: int?? = None
+	print((v if c else None) in [x, y], " ", [x, y].find(v if c else None))
+	print([2, v, None].find(v if c else None))
+
+
+#> 4.4.2b 4.4.2h: the items of two containers are compared by their layers, too
+#> needs Godot
+#> call within()
+#>   true true true
+#>   true false
+@reflect func within() -> void:
+	var sprite := Sprite2D.new()
+	var empty: Variant = sprite.get("texture")
+	var none: Node? = None
+	var bare: Array = [empty]
+	var plain: Array = [null]
+	var nodes: Array[Node?] = [None]
+	var vs: Array[Variant] = [none]
+	print(bare == plain, " ", bare == nodes, " ", vs == bare)
+	var some: Array[Variant?] = [empty]
+	var other: Array[Variant?] = [none]
+	var missing: Array[Variant?] = [None]
+	print(some == other, " ", some == missing)
+	sprite.free()
+
+
+#> 3.5.1e6 3.2.4h: a number or `None` is looked for beside a Variant and beside a layer around one
+#> call mixed(false, null, 1)
+#>   true true false
+#> call mixed(true, null, 1)
+#>   false false true
+#> call mixed(true, 1, 1)
+#>   true true true
+@reflect func mixed(c: bool, v: Variant, w: Variant) -> void:
+	var some: Variant? = v
+	print((1 if c else None) in [v, some], " ", (1 if c else None) in [some, v], " ", (1 if c else None) in [w, some])
+
+
+#> 3.8.1b 4.4.2a: a number in a `Variant?` is matched by its value, and one in a Variant by its kind
+#> call told(1)
+#>   value kind kind
+#> call told(1.0)
+#>   value value value
+@reflect func told(v: Variant) -> void:
+	var some: Variant? = v
+	print(whole(some), " ", inside(some), " ", plain(v))
+
+func whole(v: Variant?) -> String:
+	match v:
+		1.0: return "value"
+		_: return "kind"
+
+func inside(v: Variant?) -> String:
+	match v:
+		Some(1.0): return "value"
+		_: return "kind"
+
+func plain(v: Variant) -> String:
+	match v:
+		1.0: return "value"
+		_: return "kind"

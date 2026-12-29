@@ -39,18 +39,3 @@
 func read() -> int:
 	print("read")
 	return 1
-
-
-#> 3.2.4h 3.2.1f 3.5.1e6: a `None` that is written is the outermost one beside each item
-#> call each_layers(true)
-#>   false -1
-#>   1
-#> call each_layers(false)
-#>   true 1
-#>   1
-@reflect func each_layers(c: bool) -> void:
-	var one: int? = None
-	var inner: int?? = Some(None)
-	print((1 if c else None) in [inner, one], " ", [inner, one].find(1 if c else None))
-	var deep: int?? = 1
-	print([deep, None].find(one if c else None))

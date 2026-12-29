@@ -162,7 +162,7 @@ func _initialize() -> void:
 	is_("value.eq_to", ["String", "StringName"], ["a", &"a"], [true])
 	is_("value.eq_to", ["int?", "int"], [1, 1], [true])
 	is_("value.eq_to", ["int?", "Variant"], [1, 1], [true])
-	is_("value.eq_to", ["int?", "Variant"], [null, null], [false])
+	is_("value.eq_to", ["int?", "Variant"], [null, null], [true])
 	is_("value.eq_to", ["int?", "Variant"], [1, 1.0], [false])
 	is_("value.eq_to", ["Array[Node?]", "Array"], [Array([null], TYPE_OBJECT, &"Node", null), [null]], [true])
 	is_("value.eq", ["Variant"], [[1], [1.0]], [false])

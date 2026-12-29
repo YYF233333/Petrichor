@@ -92,12 +92,17 @@ theorem two {s t u : Ty} (hs : s.peel = (0, s)) (ht : t.peel = (0, t)) (ne : s �
     (c : s.classLike BelowA = true ∧ t.classLike BelowA = true) (n : s ≠ .void ∧ t ≠ .void ∧ s ≠ u ∧ t ≠ u)
     (l : IsLeast (Sub H BelowA) (fun v => v.isClass = true ∧ ∀ x ∈ [s, t], Sub H BelowA x v) u) :
     Common H BelowA [.val {} s, .val {} t] u := by
-  refine .mk (n := 0) (by simp [Src.peel, hs, ht]) (by simp [Src.peel, hs]) ?_ ?_
+  have plain {x : Ty} (h : x.classLike BelowA = true) : x.ownLayer = 0 := by
+    cases x <;> first | rfl | cases h
+  have z : Ty.atDepth 0 u = u := by simp [Ty.atDepth, Ty.options]
+  rw [← z]
+  refine .mk (n := 0) (u := u) (by simp [Src.peel, TyN.layerCount, hs, ht, plain c.1, plain c.2])
+    (by simp [Src.peel, TyN.layerCount, hs, plain c.1]) ?_ ?_
   · simp only [List.filterMap_cons, List.filterMap_nil, Src.peel, hs, ht]
     refine .classes (ts := [s, t]) rfl ?_ (by simpa using c) l
     rintro ⟨x, h⟩
     exact ne ((h _ (.head _)).trans (h _ (.tail _ (.head _))).symm)
-  · simp only [Ty.options, List.mem_cons, List.not_mem_nil, or_false]
+  · simp only [z, List.mem_cons, List.not_mem_nil, or_false]
     rintro g (rfl | rfl)
     · exact .val (.upcast n.1 n.2.2.1 (.sub (l.1.2 _ (.head _))))
     · exact .val (.upcast n.2.1 n.2.2.2 (.sub (l.1.2 _ (.tail _ (.head _)))))
@@ -118,9 +123,9 @@ theorem some_signal : Fits H [] (.some (.val { signal := .host } Sig)) .variant 
   have n : ∀ p ∈ [int], Has H [] .native p := by simpa using int_native
   refine ⟨.someAlone (s := .option Sig) (by simp) ?_ (.toVariant (by simp) (.nullable rfl n)),
     .variantRight (.signal rfl n)⟩
-  refine .mk (n := 1) (u := Sig) (by simp [Src.peel, TyN.peel]) (by simp [Src.peel, TyN.peel])
+  refine .mk (n := 1) (u := Sig) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel]) (by simp [Src.peel, TyN.layerCount, TyN.ownLayer, TyN.peel])
     (.same (by simp [Src.peel]) (by simp [Src.peel, TyN.peel, Src.ty?])) ?_
-  simpa [Ty.options] using Fits.some (.val (.same (by simp)))
+  simpa [Ty.atDepth, TyN.ownLayer, Ty.options] using Fits.some (.val (.same (by simp)))
 
 /-! ## The view of a function that the host holds (03:58) -/
 

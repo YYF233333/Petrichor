@@ -347,3 +347,39 @@ const NEVER := false
 	print(([] if c else None) == none, " ", ([Ok(1)] if c else None) == none)
 	var inner: Array[Result[int, int]]??? = Some(None)
 	print(Some([Ok(1)] if c else None) == inner, " ", (Some([Ok(1)]) if c else Some(None)) == inner)
+
+
+#> 3.2.4h 3.2.1f 3.5.1e6: a `None` that is written is the outermost one beside each item
+#> call each_layers(true)
+#>   false -1
+#>   1
+#> call each_layers(false)
+#>   true 1
+#>   1
+@reflect func each_layers(c: bool) -> void:
+	var one: int? = None
+	var inner: int?? = Some(None)
+	print((1 if c else None) in [inner, one], " ", [inner, one].find(1 if c else None))
+	var deep: int?? = 1
+	print([deep, None].find(one if c else None))
+
+
+#> 3.2.4h 3.2.1f 3.5.1e6: also beside items that are there, a `None`, and items of three depths
+#> call each_depth(true)
+#>   true true true
+#>   0 0 0
+#>   true true
+#> call each_depth(false)
+#>   false true true
+#>   1 -1 3
+#>   true false
+@reflect func each_depth(c: bool) -> void:
+	var hit: int? = 1
+	var one: int? = hit if c else None
+	var two: int?? = one
+	var none: int?? = None
+	print((1 if c else None) in [2, two], " ", (1 if c else None) in [2, two, one], " ", (hit if c else None) in [two, none, 3])
+	print([two, none].find(hit if c else None), " ", [two, 3].find(1 if c else None), " ", [two, 2, 3, one].find(1 if c else None))
+	var xs: Array[int]? = [1]
+	var deep: Array[int]?? = xs
+	print(([1] if c else None) in [deep, xs if c else None], " ", ([1] if c else None) in [xs, deep])
