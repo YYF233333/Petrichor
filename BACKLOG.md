@@ -54,6 +54,14 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
   What blocks a trial is fixed first, the week it comes in. Feedback comes through a trials category of GitHub Discussions with a template for trial reports; the repository has neither yet.
 - Unscheduled: running out of stack, a known limitation for now, to be taken later as a topic of its own, much like a performance problem (owner, 12-21). The spec sets no limit on nesting and leaves to the implementation how the compiler keeps from overflowing a 1 MiB stack (spec §8.3.2). Spec §4.1.3 asks for a program error on entering call depth 1025, never a system stack overflow. In 0.5, by clang's arm64 frames, about 240 nested calls exhausted macOS's background threads of 1 MiB, and six files of about 250 nested calls checked on one stack exhausted 8 MiB (design notes). In the rebuild's executor (12-21), a re-entry through an engine callback takes 1,296 bytes of machine stack per level, 208 of them the engine's: an 8 MiB thread holds all 1024 levels, but a 1 MiB thread, which only macOS meets, stops at about 790, and at level 800 the process exits without a message.
+  - Deep data can exhaust the stack without nested script calls. In the `try-from` review (12-30, Linux, Godot 4.8 editor, 8 MiB main thread), `Tree` had one field `var kids: Array[Tree] = []`. Starting with `var d: Dictionary = {}`, each level set `d = {"kids": [d]}`. The two depths observed for each operation bracket the failure.
+
+    | Operation | Levels completed | Levels at exit −11 |
+    |---|---:|---:|
+    | `Tree.try_from(d)` | 8,000 | 10,000 |
+    | `d.duplicate(true)` | 12,000 | 15,000 |
+    | `Variant(tree)` | 20,000 | 30,000 |
+    | Releasing `d` alone | 50,000 | 100,000 |
 
 ## Language
 
@@ -205,6 +213,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - `var g := d.get_or_add` is reported as `overload` for a `Dictionary[String, int]`. Spec §3.5.2 point 2 writes one signature for it whose second argument can be left out if the value type has a default, so it is a `func(String, int) -> int` with the last one optional. For a bare dictionary it is so. `src/ops/methods.txt` has two rows for the typed one, and only the shorter one asks for the default.
 - As values these are still `[unsupported]`: `call` and `bind` of a function, `connect` and `disconnect` of a signal, methods of a `PackedScene[T]`, and what a type has, as `Mode.try_from`, `Task.delay` and `Task.all` (spec §3.3.3; `methodOf` in `lean/Front/Check/Read.lean`).
 - A lambda in a method of a struct that uses `self` or a field is `[unsupported]`, as `return func(): return n + 1` in `struct S` with `var n: int` (spec §3.3.5; `lambdaHeads` in `lean/Front/Check/Program/Body/Capture.lean`).
+- `const N := int.try_from(3)` is `not_const`, while `const N := Variant(3)` is taken. Spec §3.6.3 point 1 takes the conversions of the language itself where their arguments are constants, as long as no code of the program runs, so a struct with a default that is no constant stays refused.
 - A script that is preloaded by the name of a constant is no type (spec §2.3 point 7, §3.6.3; GDScript takes it):
   ```gdscript
   const PATH := "thing.pet"

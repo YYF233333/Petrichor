@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Runtime begins the message of the `ConversionError` from `try_from()` with `$` for the value itself, as `$.damage: expected int, found String` and `$[3]: expected int, found null`, where it began with the name of the type ([d4f5345b](https://github.com/YYF233333/Petrichor/commit/d4f5345b)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as a bare `Dictionary` and a `Dictionary[Variant, Variant]` are two kinds of table now ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
 - Language no longer converts a value that a `Result` or a `Settled` holds already, so a `Result[int, String]` does not go to a `Result[float, String]`; write `Ok(r?)` or `r.map(func(x) -> float: return x)` ([ea80cce0](https://github.com/YYF233333/Petrichor/commit/ea80cce0)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as reading a constant can report an error now ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
@@ -118,6 +119,8 @@ Writing entries:
 
 ### Added
 
+- Language runs `T.try_from(v)`, which takes a `Variant` apart by any type of data, as `Hit.try_from(JSON.parse_string(text))` for a struct; a field that is missing takes its default, an array or a dictionary that fits is shared, and what does not fit is an `Err` that says where ([d4f5345b](https://github.com/YYF233333/Petrichor/commit/d4f5345b)).
+- Language takes `try_from` of an interface and of an enum of the engine, as in `Error.try_from(v)`, and finds the type arguments of `Box.try_from(v)` from what is wanted ([d4f5345b](https://github.com/YYF233333/Petrichor/commit/d4f5345b)).
 - Language takes arrays, dictionaries, packed arrays, Variants, structs, enums with fields, Results, `T?`, signals and tasks as the keys of a dictionary, as in `var seen: Dictionary[Array[int], bool]`, and any value beside an object as the key; a new key is copied and cannot be changed any more, and `[NAN]` or a dictionary with its entries in another order is found again ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
 - Language supports `len()` and `find_key()` of a bare `Dictionary` ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
 - Language takes an `Item?` where a `RefCounted?` is wanted, a `Node?` where an `Object?` is, and a class where an interface of it is, also in more layers of `T?`, in a `Result` and in a `Settled`, as in `var o: Object? = maybe` for a `maybe: Node?`; the object stays the same one, and as a class of the engine it is seen without its script ([0306ae9a](https://github.com/YYF233333/Petrichor/commit/0306ae9a)).
@@ -186,6 +189,7 @@ Writing entries:
 
 ### Fixed
 
+- Runtime names a type of a script in `WriteRefused` as the compiler does, as in `member way: res://p.pet.Way takes no int 5`, where it wrote `script.in.res_3a_2f_2fp_2epet.Way` ([668be7fb](https://github.com/YYF233333/Petrichor/commit/668be7fb)).
 - Language names the type of each source where they have none in common, as `"int" and "Array"` for `[1, []]`, where it said `"int" have no type in common` ([7f988662](https://github.com/YYF233333/Petrichor/commit/7f988662)).
 - Language says how many arguments a function with several forms takes, as in `min(1)`, where it said `This takes at least 1 argument, not 1.` ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Runtime no longer crashes when a `Variant` that held an object from before `free()` is passed by name to a parameter of a class ([fbd659d1](https://github.com/YYF233333/Petrichor/commit/fbd659d1)).
