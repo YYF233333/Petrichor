@@ -56,6 +56,7 @@ struct Ctx {
 	static Ctx running(TaskRecord &p_task) { return { k::ExecCtx::RUN, exec::Slot(uintptr_t(&p_task)) }; }
 	static Ctx read(const exec::TypeRecord &p_type, const exec::Slot *p_slots);
 	void write(const exec::TypeRecord &p_type, exec::Slot *r_slots) const;
+	TaskRecord *task() const { return kind == k::ExecCtx::RUN ? reinterpret_cast<TaskRecord *>(uintptr_t(payload)) : nullptr; }
 	uint64_t id() const;
 };
 
@@ -295,11 +296,13 @@ private:
 	void convert(TaskRecord &r_task);
 	bool bind_task(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
 	static uint32_t builtin(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
+	void on_fault(const exec::EntryInfo &p_entry, exec::Slot p_fault, exec::Raised &r_at) override;
 	// Under mutex. No call to a script, no destruction of values.
+	void seal(Ctx p_owner);
 	void seal();
 	TaskRef first();
 	bool foreign_root(uint64_t p_root) const;
-	void report(exec::Outcome &r_outcome, const std::string &p_entry);
+	void report(exec::Slot p_fault, exec::Raised &r_at, const std::string &p_entry);
 	void say(exec::Slot p_fault, const exec::Place *p_place, const std::string &p_entry, const std::string &p_what);
 
 	static uint32_t fail(exec::Thread &p_thread, void *p_kind, const exec::Slot *p_args, exec::Slot *r_payload);

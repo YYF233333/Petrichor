@@ -60,11 +60,6 @@ Object *object(Slot p_id) {
 	return p_id ? ObjectDB::get_instance(p_id) : nullptr;
 }
 
-TaskRecord *running_task() {
-	const Ctx &ctx = current_ctx();
-	return ctx.kind == k::ExecCtx::RUN ? reinterpret_cast<TaskRecord *>(uintptr_t(ctx.payload)) : nullptr;
-}
-
 // The context while a run goes on, and the one before it after.
 struct Entered {
 	const Ctx saved;
@@ -160,7 +155,7 @@ void Ctx::write(const exec::TypeRecord &p_type, Slot *r_slots) const {
 }
 
 uint64_t Ctx::id() const {
-	return kind == k::ExecCtx::SYNC ? payload : reinterpret_cast<const TaskRecord *>(uintptr_t(payload))->id;
+	return kind == k::ExecCtx::SYNC ? payload : task()->id;
 }
 
 TaskRecord::TaskRecord(Ctx p_owner) :
@@ -172,7 +167,7 @@ Ctx &current_ctx() {
 }
 
 bool stop_pending() {
-	const TaskRecord *task = running_task();
+	const TaskRecord *task = current_ctx().task();
 	return task && task->plan != TaskRecord::NONE;
 }
 
@@ -646,7 +641,7 @@ uint32_t Runtime::object_new(exec::Thread &, void *p_class, const Slot *, Slot *
 // Tasks and waits ------------------------------------------------------------------
 
 uint32_t Runtime::wait_signal(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
-	TaskRecord *task = running_task();
+	TaskRecord *task = current_ctx().task();
 	if (!task) {
 		r_payload[0] = make_fault("TaskNotOwner");
 		return 1;
@@ -669,7 +664,7 @@ uint32_t Runtime::wait_signal(exec::Thread &, void *p_context, const Slot *p_arg
 }
 
 uint32_t Runtime::task_wait(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
-	auto *self = running_task();
+	auto *self = current_ctx().task();
 	auto *target = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
 	if (!self || target->thread != std::this_thread::get_id()) {
 		r_payload[0] = make_fault(self ? "ForeignThread" : "TaskNotOwner");
@@ -851,6 +846,28 @@ void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fa
 	}
 }
 
+void Runtime::on_fault(const exec::EntryInfo &p_entry, Slot p_fault, exec::Raised &r_at) {
+	const Ctx owner = current_ctx();
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		seal(owner);
+	}
+	report(p_fault, r_at, owner.task() ? owner.task()->entry : p_entry.name);
+}
+
+void Runtime::seal(Ctx p_owner) {
+	if (TaskRecord *task = p_owner.task()) {
+		task->stage = TaskRecord::DRAINING;
+	} else {
+		for (const auto &t : tasks) {
+			if (t->belongs_to(p_owner)) {
+				t->cancel(REQUESTED);
+			}
+		}
+	}
+	seal();
+}
+
 // Parents precede children. Once all direct causes are known, one pass
 // propagates them down the tree and revokes every affected wait (§5.3.2–3).
 void Runtime::seal() {
@@ -860,8 +877,8 @@ void Runtime::seal() {
 		}
 	}
 	for (const auto &t : tasks) {
-		if (!t->root && t->owner.kind == k::ExecCtx::RUN && t->stage != TaskRecord::DONE) {
-			const auto *parent = reinterpret_cast<const TaskRecord *>(uintptr_t(t->owner.payload));
+		if (!t->root && t->owner.task() && t->stage != TaskRecord::DONE) {
+			const auto *parent = t->owner.task();
 			const uint64_t reason = parent->plan;
 			if (parent->closing()) {
 				t->cancel(reason == TaskRecord::NONE ? REQUESTED : reason);
@@ -893,9 +910,8 @@ void Runtime::settle(const TaskRef &p_task, exec::Outcome p_outcome) {
 		if (p_task->ticket) {
 			unused = waits.extract(std::exchange(p_task->ticket, 0));
 		}
-		p_task->stage = TaskRecord::DRAINING;
 		p_task->outcome = std::move(p_outcome);
-		seal();
+		seal(Ctx::running(*p_task));
 	}
 	if (unused) {
 		unused.mapped().disconnect();
@@ -903,7 +919,7 @@ void Runtime::settle(const TaskRef &p_task, exec::Outcome p_outcome) {
 	if (p_task->outcome.status == exec::Outcome::STUCK) {
 		report_stuck(p_task->entry);
 	} else if (p_task->outcome.exit == k::ExitKind::FAULT) {
-		report(p_task->outcome, p_task->entry);
+		report(p_task->outcome.values[0], p_task->outcome.at, p_task->entry);
 	}
 	std::lock_guard<std::mutex> lock(mutex);
 	p_task->stage = TaskRecord::FINISHING;
@@ -917,7 +933,7 @@ TaskRef Runtime::first() {
 		if (t->thread != std::this_thread::get_id() || !t->closing()) {
 			continue;
 		}
-		if (!t->root && t->owner.kind == k::ExecCtx::RUN && reinterpret_cast<TaskRecord *>(uintptr_t(t->owner.payload))->closing()) {
+		if (!t->root && t->owner.task() && t->owner.task()->closing()) {
 			continue; // Its closing ancestor decides the order.
 		}
 		if (std::any_of(tasks.begin(), it, [&](const auto &before) {
@@ -976,9 +992,6 @@ void Runtime::convert(TaskRecord &r_task) {
 	r_task.outputs = entry.outputs;
 	const Entered in(ctx);
 	r_task.outcome = exec::run_function(exec::this_thread(), r_task.converter, args.data());
-	if (r_task.outcome.exit == k::ExitKind::FAULT) {
-		report(r_task.outcome, r_task.entry);
-	}
 }
 
 void Runtime::drain(bool p_leaving) {
@@ -1105,17 +1118,9 @@ void Runtime::collect(uint64_t p_owner, const Types &p_outputs, exec::Outcome &r
 }
 
 void Runtime::finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outcome) {
-	{
+	if (r_outcome.exit != k::ExitKind::FAULT) {
 		std::lock_guard<std::mutex> lock(mutex);
-		for (const auto &t : tasks) {
-			if (t->belongs_to(p_owner)) {
-				t->cancel(REQUESTED);
-			}
-		}
-		seal();
-	}
-	if (r_outcome.exit == k::ExitKind::FAULT) {
-		report(r_outcome, p_entry.info().name);
+		seal(p_owner);
 	}
 	drain();
 	while (!r_outcome.hand.empty()) {
@@ -1603,12 +1608,11 @@ Slot Runtime::fault(const char *p_kind) {
 	return fault_of(uint64_t(ops::find_fault(p_kind) - ops::FAULTS));
 }
 
-void Runtime::report(exec::Outcome &r_outcome, const std::string &p_entry) {
-	exec::Raised &at = r_outcome.at;
-	if (std::exchange(at.reported, true)) {
+void Runtime::report(Slot p_fault, exec::Raised &r_at, const std::string &p_entry) {
+	if (std::exchange(r_at.reported, true)) {
 		return;
 	}
-	say(r_outcome.values[0], at.place, " (" + p_entry + ")", at.message.empty() ? "" : ": " + at.message);
+	say(p_fault, r_at.place, " (" + p_entry + ")", r_at.message.empty() ? "" : ": " + r_at.message);
 }
 
 void Runtime::report(const char *p_kind, const std::string &p_where) {

@@ -1,0 +1,897 @@
+#> each case is a program
+# §4.1.3 item 1: what a ProgramError does before anything goes. The task or the host's call that it
+# ends stops its own tasks, then the error is reported, then each function on the way lets go.
+
+
+#> 4.1.3.1b 4.3.1.1b 4.3.1.2d: an error in a called function is reported before what it and its callers hold goes
+#> call called(0)
+#>   ! IntDivByZero at `20 / z`
+#>   drop inner
+#>   drop arg
+#>   drop outer
+func inner(x: Item, z: int) -> int:
+	var c := Item.new("inner")
+	return 20 / z
+
+@reflect func called(z: int) -> void:
+	var a := Item.new("outer")
+	print(inner(Item.new("arg"), z))
+
+
+#> 4.1.3.1b 4.3.1.2d: a default of a parameter and an initial value of a member report before what they hold goes
+#> call from_default(0)
+#>   ! IntDivByZero at `1 / z`
+#>   drop in_default
+#>   drop before
+#> call from_member()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop in_member
+#>   drop ready_member
+func bad_default(z: int, _x: Item = Item.new("before"), _n: int = make_bad("in_default", z)) -> int:
+	return _n
+
+func make_bad(tag: String, z: int) -> int:
+	var held := Item.new(tag)
+	return 1 / z
+
+@reflect func from_default(z: int) -> void:
+	print(bad_default(z))
+
+class Broken:
+	static var zero := 0
+	var first := Item.new("ready_member")
+	var second := fail_member()
+
+	static func fail_member() -> int:
+		var held := Item.new("in_member")
+		return 1 / zero
+
+@reflect func from_member() -> void:
+	Broken.new()
+
+
+#> 4.1.3.1b 5.3.2.1a: a child that waits is stopped before the error is reported, so what goes then does not wake it
+#> call sealed(0)
+#>   waits
+#>   ! IntDivByZero at `1 / z`
+#>   ring
+class Bell:
+	signal rung()
+
+class Ringer:
+	var to: Bell
+	func _init(b: Bell) -> void:
+		to = b
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("ring")
+			to.rung.emit()
+
+async func waiter(b: Bell) -> void:
+	print("waits")
+	await b.rung
+	print("woken")
+
+func fails(b: Bell, z: int) -> int:
+	var r := Ringer.new(b)
+	return 1 / z
+
+@reflect func sealed(z: int) -> void:
+	var b := Bell.new()
+	var w := waiter(b)
+	print(fails(b, z))
+
+
+#> 4.1.3.1b 5.3.2.1a: also where the error has been reported already, by the class that did not set up
+#> call sealed_late()
+#>   waits
+#>   ! IntDivByZero at `1 / zero`
+#>   ring
+class Bell:
+	signal rung()
+
+class Ringer:
+	var to: Bell
+	func _init(b: Bell) -> void:
+		to = b
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("ring")
+			to.rung.emit()
+
+async func waiter(b: Bell) -> void:
+	print("waits")
+	await b.rung
+	print("woken")
+
+class Late:
+	static var zero := 0
+	static var n := 1 / zero
+
+func fails(b: Bell) -> int:
+	var r := Ringer.new(b)
+	return Late.n
+
+@reflect func sealed_late() -> void:
+	var b := Bell.new()
+	var w := waiter(b)
+	print(fails(b))
+
+
+#> 4.1.3.1b 4.3.1.1d 4.3.1.2d: each function on the way ends its round, its loop and its variables before its caller does
+#> call deep(0)
+#>   ! IntDivByZero at `1 / z`
+#>   drop low
+#>   drop in round
+#>   drop x1
+#>   drop x2
+#>   drop mid
+#>   drop given
+#>   drop top
+func low(z: int) -> int:
+	var held := Item.new("low")
+	return 1 / z
+
+func items() -> Array[Item]:
+	return [Item.new("x1"), Item.new("x2")]
+
+func mid(_given: Item, z: int) -> int:
+	var held := Item.new("mid")
+	for x in items():
+		var y := Item.new("in round")
+		print(x.name, " ", low(z))
+	return 0
+
+@reflect func deep(z: int) -> void:
+	var held := Item.new("top")
+	print(mid(Item.new("given"), z))
+
+
+#> 4.1.3.1b 4.3.1.1b 4.3.2.1: what the statement has worked out goes after the function that failed in it
+#> call operand(0)
+#>   ! IntDivByZero at `1 / z`
+#>   drop in called
+#>   drop left
+#>   drop own
+#> call place(0)
+#>   ! IntDivByZero at `1 / z`
+#>   drop in called
+#>   drop value
+#>   drop item
+func fails(z: int) -> int:
+	var held := Item.new("in called")
+	return 1 / z
+
+@reflect func operand(z: int) -> void:
+	var own := Item.new("own")
+	print(len(Item.new("left").name) + fails(z) + len(Item.new("never").name))
+
+@reflect func place(z: int) -> void:
+	var items := [Item.new("item")]
+	items[fails(z)] = Item.new("value")
+
+
+#> 4.1.3.1a 4.1.3.1b: whichever operation fails in the function that is called
+#> call called("index")
+#>   ! IndexOutOfRange at `few[9]`
+#>   drop in called
+#>   drop own
+#> call called("method")
+#>   ! IndexOutOfRange at `few.pop_at(9)`
+#>   drop in called
+#>   drop own
+#> call called("option")
+#>   ! UnwrapFailed at `none.unwrap()`
+#>   drop in called
+#>   drop own
+#> call called("assert")
+#>   ! AssertFailed at `assert(few.is_empty())`
+#>   drop in called
+#>   drop own
+func fails(how: String, none: int? = None) -> int:
+	var held := Item.new("in called")
+	var few := [1, 2]
+	match how:
+		"index": return few[9]
+		"method": return few.pop_at(9)
+		"option": return none.unwrap()
+		"assert": assert(few.is_empty())
+	return 0
+
+@reflect func called(how: String) -> void:
+	var own := Item.new("own")
+	print(fails(how))
+
+
+#> 4.1.3.1b 4.1.3.1d: a getter and a setter are functions on the way too
+#> call reads()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop in get
+#>   drop reader
+#> call writes()
+#>   ! IntDivByZero at `2 / zero`
+#>   drop in set
+#>   drop value
+#>   drop writer
+var zero := 0
+
+var broken: int:
+	get:
+		var held := Item.new("in get")
+		return 1 / zero
+
+var guest: Item? = None:
+	set(v):
+		var held := Item.new("in set")
+		print(2 / zero)
+		guest = v
+
+@reflect func reads() -> void:
+	var own := Item.new("reader")
+	print(broken)
+
+@reflect func writes() -> void:
+	var own := Item.new("writer")
+	guest = Item.new("value")
+
+
+#> 4.1.3.1b 4.1.3.1d 4.5.1f1: so is a lambda that a method of a container or of an option calls, and what the method has made goes after it
+#> call maps()
+#>   -1
+#>   drop in map 1
+#>   ! IntDivByZero at `n / (n - 2)`
+#>   drop in map 2
+#>   drop made 1
+#>   drop own
+#> call sorts()
+#>   ! IntDivByZero at `1 / (a - a)`
+#>   drop in compare
+#>   drop own
+#> call or_else()
+#>   ! IntDivByZero at `3 / zero`
+#>   drop in or_else
+#>   drop own
+var zero := 0
+
+@reflect func maps() -> void:
+	var own := Item.new("own")
+	var made := [1, 2].map(func(n: int) -> Item:
+		var held := Item.new("in map " + str(n))
+		print(n / (n - 2))
+		return Item.new("made " + str(n)))
+	print(made.size())
+
+@reflect func sorts() -> void:
+	var own := Item.new("own")
+	var numbers := [2, 1]
+	numbers.sort_custom(func(a: int, b: int) -> bool:
+		var held := Item.new("in compare")
+		return 1 / (a - a) < b)
+
+@reflect func or_else() -> void:
+	var own := Item.new("own")
+	print(nothing().unwrap_or_else(func() -> int:
+		var held := Item.new("in or_else")
+		return 3 / zero))
+
+func nothing() -> int?:
+	return None
+
+
+#> 4.1.3.1b 4.1.3.1d 4.3.1.4: so is a function value, before what `bind` has added to it and what the lambda has taken
+#> call calls_value(0)
+#>   ! IntDivByZero at `1 / z`
+#>   drop in lambda
+#>   drop bound
+#>   drop taken
+#>   drop own
+@reflect func calls_value(z: int) -> void:
+	var own := Item.new("own")
+	print(dividing(Item.new("taken")).bind(Item.new("bound")).call(z))
+
+func dividing(taken: Item) -> func(int, Item) -> int:
+	return func(z: int, _bound: Item) -> int:
+		var held := Item.new("in lambda")
+		return 1 / z + len(taken.name)
+
+
+#> 4.1.3.1b 5.1.2.1 4.3.1.1b: a default of a struct's field, before the fields that are ready and what was given
+#> call builds()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop in default
+#>   drop made
+#>   drop given
+#>   drop own
+#> call grows()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop in default
+#>   drop filled
+#>   drop own
+struct Parts:
+	var given: Item
+	var made: Item = Item.new("made")
+	var bad: int = fails(0)
+
+struct Filled:
+	var made: Item = Item.new("filled")
+	var bad: int = fails(0)
+
+static func fails(zero: int) -> int:
+	var held := Item.new("in default")
+	return 1 / zero
+
+@reflect func builds() -> void:
+	var own := Item.new("own")
+	var p := Parts(given = Item.new("given"))
+	print(p.bad)
+
+@reflect func grows() -> void:
+	var own := Item.new("own")
+	var list: Array[Filled] = []
+	list.resize(1)
+
+
+#> 4.1.3.1b 5.1.2.2b2 5.1.2.2d3 4.3.1.4: the `_init` of a base, then that of its class, the object with its members, and the arguments
+#> call constructs(0)
+#>   ! IntDivByZero at `1 / z`
+#>   drop in base
+#>   drop in derived
+#>   drop made
+#>   drop part
+#>   drop given
+#>   drop own
+class Base extends Item:
+	func _init(n: String, z: int) -> void:
+		super(n)
+		var held := Item.new("in base")
+		print(1 / z)
+
+class Derived extends Base:
+	var part := Item.new("part")
+
+	func _init(_given: Item, z: int) -> void:
+		var held := Item.new("in derived")
+		super("made", z)
+
+@reflect func constructs(z: int) -> void:
+	var own := Item.new("own")
+	print(Derived.new(Item.new("given"), z).name)
+
+
+#> 4.1.3.1b 5.2.2.1c 5.2.2.1d1: a function that the setup of a class calls, then whoever needed the class, with one report
+#> call needs_value()
+#>   ! IntDivByZero at `1 / z`
+#>   drop in value
+#>   drop helper
+#>   drop own
+#> call needs_value()
+#>   ! StaticFailed at `Value.n`
+#>   drop helper
+#>   drop own
+#> call needs_setup()
+#>   ! IntDivByZero at `2 / z`
+#>   drop in called
+#>   drop in setup
+#>   drop own
+class Value:
+	static var n := fails(0)
+
+	static func fails(z: int) -> int:
+		var held := Item.new("in value")
+		return 1 / z
+
+class Setup:
+	static var ready: int = 1
+
+	static func _static_init() -> void:
+		var held := Item.new("in setup")
+		print(breaks(0))
+
+	static func breaks(z: int) -> int:
+		var held := Item.new("in called")
+		return 2 / z
+
+func helper() -> int:
+	var held := Item.new("helper")
+	return Value.n
+
+@reflect func needs_value() -> void:
+	var own := Item.new("own")
+	print(helper())
+
+@reflect func needs_setup() -> void:
+	var own := Item.new("own")
+	print(Setup.ready)
+
+
+# The setup is an owner of its own (5.2.2.1a), and its caller has the error only when it is over
+# (5.2.2.1d1). Until then the caller's task still waits, and the first ring wakes it.
+#> 5.2.2.1a 5.2.2.1d1 5.3.2.1a: the setup of a class stops its own tasks, and its caller those that are its own when the error comes back
+#> call late_setup()
+#>   caller waits
+#>   setup waits
+#>   ! IntDivByZero at `1 / zero`
+#>   ring
+#>   caller woken
+#>   ring
+#> call ends()
+class Bell:
+	signal rung()
+
+class Ringer:
+	var to: Bell
+	func _init(b: Bell) -> void:
+		to = b
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("ring")
+			to.rung.emit()
+
+class Shared:
+	static var bell: Bell? = None
+
+static async func waiter(name: String, b: Bell) -> void:
+	print(name, " waits")
+	await b.rung
+	print(name, " woken")
+	await b.rung
+	print(name, " woken again")
+
+class Setup:
+	static var zero := 0
+	static var n := Setup.starts()
+
+	static func starts() -> int:
+		var b := Shared.bell.unwrap()
+		var w := waiter("setup", b)
+		return Setup.fails(b)
+
+	static func fails(b: Bell) -> int:
+		var r := Ringer.new(b)
+		return 1 / zero
+
+func reads(b: Bell) -> int:
+	var r := Ringer.new(b)
+	return Setup.n
+
+@reflect func late_setup() -> void:
+	var b := Bell.new()
+	Shared.bell = b
+	var w := waiter("caller", b)
+	print(reads(b))
+
+@reflect func ends() -> void:
+	Shared.bell = None
+
+
+#> 4.1.3.1d 5.3.2.1a 6.3.2.1g: a call by name stops its own tasks and not those of the function that made it
+#> needs Godot
+#> call by_name()
+#>   outer waits
+#>   inner waits
+#>   ! IntDivByZero at `1 / z`
+#>   ring
+#>   outer woken
+#>   <null>
+#>   end
+class Bell:
+	signal rung()
+
+class Ringer:
+	var to: Bell
+	func _init(b: Bell) -> void:
+		to = b
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("ring")
+			to.rung.emit()
+
+var bell := Bell.new()
+
+async func waiter(name: String) -> void:
+	print(name, " waits")
+	await bell.rung
+	print(name, " woken")
+
+func fails(z: int) -> int:
+	var r := Ringer.new(bell)
+	return 1 / z
+
+@reflect func by_name() -> void:
+	var w := waiter("outer")
+	print(call("enters"))
+	print("end")
+
+@reflect func enters() -> void:
+	var w := waiter("inner")
+	print(fails(0))
+
+
+#> 4.1.3.1b 6.3.2.1b 6.3.2.1e: a property that is read by name is such an entry too, and gives null
+#> needs Godot
+#> call by_name()
+#>   ! IntDivByZero at `1 / z`
+#>   drop in called
+#>   drop in get
+#>   <null>
+#>   end
+#>   drop own
+@reflect var broken: int:
+	get:
+		var held := Item.new("in get")
+		return fails(0)
+
+func fails(z: int) -> int:
+	var held := Item.new("in called")
+	return 1 / z
+
+@reflect func by_name() -> void:
+	var own := Item.new("own")
+	print(get("broken"))
+	print("end")
+
+
+#> 4.1.3.1d 5.3.2.1a 5.3.5.2c: a function that a signal calls stops its own tasks and not those of the one that emits, which goes on
+#> call emits(0)
+#>   outer waits
+#>   listener waits
+#>   ! IntDivByZero at `1 / z`
+#>   ring
+#>   outer woken
+#>   next 0
+#>   emitted
+class Bell:
+	signal rung()
+
+class Ringer:
+	var to: Bell
+	func _init(b: Bell) -> void:
+		to = b
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("ring")
+			to.rung.emit()
+
+signal hit(z: int)
+
+var bell := Bell.new()
+
+async func waiter(name: String) -> void:
+	print(name, " waits")
+	await bell.rung
+	print(name, " woken")
+
+func fails(z: int) -> int:
+	var r := Ringer.new(bell)
+	return 1 / z
+
+func listens(z: int) -> void:
+	var w := waiter("listener")
+	print(fails(z))
+
+func listens_next(z: int) -> void:
+	print("next ", z)
+
+@reflect func emits(z: int) -> void:
+	var w := waiter("outer")
+	hit.connect(listens)
+	hit.connect(listens_next)
+	hit.emit(z)
+	print("emitted")
+
+
+#> 4.1.3.1b 5.3.1b 5.3.2.1a: a task that fails in a function it calls stops its own tasks and not the one beside it, and its caller goes on
+#> call siblings(0)
+#>   sibling waits
+#>   child waits
+#>   ! IntDivByZero at `1 / z`
+#>   ring
+#>   sibling woken
+#>   drop task
+#>   after
+class Bell:
+	signal rung()
+
+class Ringer:
+	var to: Bell
+	func _init(b: Bell) -> void:
+		to = b
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("ring")
+			to.rung.emit()
+
+var bell := Bell.new()
+
+async func waiter(name: String) -> void:
+	print(name, " waits")
+	await bell.rung
+	print(name, " woken")
+
+func fails(z: int) -> int:
+	var r := Ringer.new(bell)
+	return 1 / z
+
+async func job(z: int) -> void:
+	var held := Item.new("task")
+	var w := waiter("child")
+	print(fails(z))
+
+@reflect func siblings(z: int) -> void:
+	var s := waiter("sibling")
+	var t := job(z)
+	print("after")
+
+
+#> 4.1.3.1b 5.3.2.1a 4.3.1.2e: also when the task has waited before, and whoever woke it goes on
+#> call starts()
+#>   child waits
+#>   job waits
+#> call wakes(0)
+#>   ! IntDivByZero at `1 / z`
+#>   ring
+#>   drop task
+#>   emitted
+class Bell:
+	signal rung()
+
+class Ringer:
+	var to: Bell
+	func _init(b: Bell) -> void:
+		to = b
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("ring")
+			to.rung.emit()
+
+signal go(z: int)
+
+var bell := Bell.new()
+
+async func waiter(name: String) -> void:
+	print(name, " waits")
+	await bell.rung
+	print(name, " woken")
+
+func fails(z: int) -> int:
+	var r := Ringer.new(bell)
+	return 1 / z
+
+async func job() -> void:
+	var held := Item.new("task")
+	var w := waiter("child")
+	print("job waits")
+	print(fails(await go))
+
+@reflect func starts() -> void:
+	job().detach()
+
+@reflect func wakes(z: int) -> void:
+	go.emit(z)
+	print("emitted")
+
+
+#> 4.1.3.1b 5.3.1b 4.1.1.1b1: a default of an async function is the task's, which ends before its caller goes on
+#> call starts(0)
+#>   ! IntDivByZero at `1 / z`
+#>   drop in called
+#>   drop first
+#>   after
+#>   drop own
+func fails(z: int) -> int:
+	var held := Item.new("in called")
+	return 1 / z
+
+async func job(z: int, _first: Item = Item.new("first"), _n: int = fails(z)) -> void:
+	print("not reached")
+
+@reflect func starts(z: int) -> void:
+	var own := Item.new("own")
+	var t := job(z)
+	print("after")
+
+
+#> 4.1.3.1b 4.3.1.2e 5.3.2.2a: what a task holds goes after the report and before what the function that started it holds
+#> call leaves_task(0)
+#>   child waits
+#>   ! IntDivByZero at `1 / z`
+#>   drop child
+#>   drop own
+#> call leaves_task_in_task(0)
+#>   child waits
+#>   ! IntDivByZero at `1 / z`
+#>   drop child
+#>   drop own
+#>   after
+signal go()
+
+func fails(z: int) -> int:
+	return 1 / z
+
+async func child() -> void:
+	var held := Item.new("child")
+	print("child waits")
+	await go
+	print("not reached")
+
+@reflect func leaves_task(z: int) -> void:
+	var t := child()
+	var own := Item.new("own")
+	print(fails(z))
+
+async func job(z: int) -> void:
+	var t := child()
+	var own := Item.new("own")
+	print(fails(z))
+
+@reflect func leaves_task_in_task(z: int) -> void:
+	var t := job(z)
+	print("after")
+
+
+#> 4.1.3.1b 5.3.1b 5.3.2.2c: an error behind that of a task is one of its own, and each comes before what it lets go
+#> call both(0)
+#>   ! IntDivByZero at `1 / z`
+#>   drop in first
+#>   drop task
+#>   after
+#>   ! IntDivByZero at `2 / z`
+#>   drop in second
+#>   drop own
+func first(z: int) -> int:
+	var held := Item.new("in first")
+	return 1 / z
+
+func second(z: int) -> int:
+	var held := Item.new("in second")
+	return 2 / z
+
+async func job(z: int) -> void:
+	var held := Item.new("task")
+	print(first(z))
+
+@reflect func both(z: int) -> void:
+	var own := Item.new("own")
+	var t := job(z)
+	print("after")
+	print(second(z))
+
+
+#> 4.1.3.1b 4.1.3.1d 5.3.2.2b: what goes on the way out can fail itself, which is an error of its own, and the rest goes all the same
+#> call fails_twice(0)
+#>   ! IntDivByZero at `1 / z`
+#>   ! IntDivByZero at `2 / zero`
+#>   drop in release
+#>   drop rest
+#>   drop own
+class Bad:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print(Bad.breaks(0))
+
+	static func breaks(zero: int) -> int:
+		var held := Item.new("in release")
+		return 2 / zero
+
+func fails(z: int) -> int:
+	var rest := Item.new("rest")
+	var bad := Bad.new()
+	return 1 / z
+
+@reflect func fails_twice(z: int) -> void:
+	var own := Item.new("own")
+	print(fails(z))
+
+
+# The old value of `s` stops the task as it goes. That is no place where the task ends, so the
+# division still runs (5.3.2.1b).
+#> 5.3.2.1b 4.1.3.1b: a task that was stopped on the way still reports its own error first, and once
+#> call starts()
+#>   waits
+#> call wakes(0)
+#>   stops
+#>   ! IntDivByZero at `1 / z`
+#>   drop in called
+#>   drop task
+#>   emitted
+signal go(z: int)
+
+var kept: Task[void]? = None
+
+class Stopper:
+	var act: func() -> void
+	func _init(f: func() -> void) -> void:
+		act = f
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("stops")
+			act.call()
+
+func stop() -> void:
+	kept.unwrap().cancel()
+
+func fails(z: int) -> int:
+	var held := Item.new("in called")
+	var s: Stopper? = Stopper.new(stop)
+	s = None
+	return 1 / z
+
+async func job() -> void:
+	var held := Item.new("task")
+	print("waits")
+	print(fails(await go))
+
+@reflect func starts() -> void:
+	var t := job()
+	t.detach()
+	kept = t
+
+@reflect func wakes(z: int) -> void:
+	go.emit(z)
+	print("emitted")
+
+
+# As in depth.pet, which has the same for a member and a static variable: `reach(n, f)` to
+# `reach(0, f)` are the calls 2 to n + 2, and `f` is number n + 3.
+#> 4.1.3.2b2 4.1.3.1b: an error without a place of its own is still at the call that caused it, and before what goes
+#> call fields(1021)
+#>   ! CallDepth at `Made()`
+#>   drop on the way
+func reach(n: int, f: func() -> int) -> int:
+	var held: Item? = Item.new("on the way") if n == 5 else None
+	return f.call() if n == 0 else reach(n - 1, f)
+
+static func one() -> int:
+	return 1
+
+struct Made:
+	var a: int = one()
+
+@reflect func fields(n: int) -> void:
+	print(reach(n, func(): return Made().a))
+
+
+# The logger is asked while the error is reported (engine 6b1d992, core/core_bind.cpp:281-295).
+#> 5.3.2.1a 4.1.3.1b: what runs while the error is reported finds the tasks stopped, and everything still held
+#> needs Godot
+#> call watched(0)
+#>   child waits
+#>   ! IntDivByZero at `1 / z`
+#>   reported
+#>   drop in called
+#>   drop own
+#> call ends()
+class Bell:
+	signal rung()
+
+class Watch extends Logger:
+	var bell: Bell
+	func _init(b: Bell) -> void:
+		bell = b
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		print("reported")
+		bell.rung.emit()
+
+var bell := Bell.new()
+var watch: Watch? = None
+
+async func waiter() -> void:
+	print("child waits")
+	await bell.rung
+	print("not reached")
+
+func fails(z: int) -> int:
+	var held := Item.new("in called")
+	return 1 / z
+
+@reflect func watched(z: int) -> void:
+	var own := Item.new("own")
+	var w := Watch.new(bell)
+	watch = w
+	OS.add_logger(w)
+	var t := waiter()
+	print(fails(z))
+
+@reflect func ends() -> void:
+	OS.remove_logger(watch.unwrap())
+	watch = None

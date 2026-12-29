@@ -165,15 +165,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - A property of the engine that can be `None` takes a freed object as `None` without an error, as in `owner = gone` with a freed `gone: Node`, and so does a nullable parameter. A parameter that cannot be `None` reports `ObjectFreed`, as `add_child(gone)` does, and so does `set("owner", gone)` (spec §6.1.1, §6.3.2 point 1). `Ops.Engine.needsAlive` leaves nullable arguments out.
 - A freed object in an array that a method of the engine hands on item by item is followed by its old pointer, as in `propagate_call("add_child", [gone])`. So it is in Godot. What `callv` hands on is checked, and any other argument goes out without the pointer (`src/library/handed.h`).
 - A write by name that is refused, as `set("saved", freed)` or `set("speed", "3")`, reports `WriteRefused` at the declaration of the member and not at the `set(...)` (spec §6.3.2 point 1). `ch6/by-name.pet`, `ch6/leaves.pet` and `ch6/received.pet` have the cases, which wait for the compiler.
-- Where a function that another one has called fails, what it holds goes before the error is reported (spec §4.1.3 point 1 has the report first). In the function that the host has called the order is right. An initial value of a member and a default of a parameter are alike. `failed` in `ch4/release.pet` and the step `error` of 12 cases in `ch4/ways-out.pet` expect the report first, but wait for the compiler, as both files have a user-defined iterator.
-  ```gdscript
-  func inner(z: int) -> int:
-  	var c := Item.new("inner")
-  	return 20 / z
-
-  @reflect func called(z: int) -> void:
-  	print(inner(z))  # called(0): "drop inner", then IntDivByZero
-  ```
+- Where the call depth leaves no room for the first value of a member or of a static variable itself, `CallDepth` is reported at the declaration of the member, and for the static variable at no line, where by spec §4.1.3 point 2 it is at the step that needed the value, as `Fields.new()` or `Once.a`. For a default of a struct's field the place is right. The steps `members(1021)` and `statics(1021)` of `ch4/depth.pet` have it, but wait for the compiler.
 - A copy that is refused with `RequiredMissing` (spec §4.5.1, §6.6.3 point 1, `Copying` in `src/library/item.h`):
   - In a container it goes before the error is reported, so the `NOTIFICATION_PREDELETE` of the copy runs first. `res.duplicate_deep()` has the right order.
   - If its resources refer to each other in a circle, it is never released, as nobody has it to break the circle.

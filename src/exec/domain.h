@@ -109,6 +109,8 @@ public:
 	// The host outlives it.
 	static std::shared_ptr<Domain> make(Host &p_host, Read p_read);
 
+	void on_fault(EntryRef p_entry, Slot p_fault, Raised &r_at) const { host.on_fault(p_entry.info(), p_fault, r_at); }
+
 	// The program of the script, after it and all that it needs is linked. A script that
 	// cannot be takes along those that need it, and leaves the others as they are. The files
 	// are read each time: a program that is there already is given out only while its file and

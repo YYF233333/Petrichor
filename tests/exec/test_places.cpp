@@ -24,6 +24,7 @@ public:
 	static constexpr Slot KIND = 3;
 	const Image *image = nullptr;
 	Raised at; // What the host says of the error, if it says something.
+	std::vector<Raised> reports;
 
 	TroubleHost() { current = this; }
 
@@ -49,6 +50,8 @@ public:
 	ClassOf class_of() const override {
 		return [](const BindingRef &) { return std::shared_ptr<const Class>(current->image->hold(), current->image->find_class("script.A")); };
 	}
+
+	void on_fault(const EntryInfo &, Slot, Raised &r_at) override { reports.push_back(r_at); }
 };
 
 TEST_CASE("An error without a place is at the nearest step on its way out that has one") {
@@ -64,11 +67,15 @@ TEST_CASE("An error without a place is at the nearest step on its way out that h
 		const EntryRef entry = image->find("script.A." + p_entry);
 		REQUIRE(bool(entry));
 		const Slot args[] = { 0, 0, 1, 1 };
+		host.reports.clear();
 		const Outcome out = run_sync(this_thread(), *entry.image, entry.entry, args);
 		REQUIRE(out.status == Outcome::DONE);
 		REQUIRE(out.exit == k::ExitKind::FAULT);
 		CHECK((out.values[0] >> 32) == TroubleHost::KIND);
 		CHECK(this_thread().depth == 0);
+		REQUIRE(host.reports.size() == 1);
+		CHECK(host.reports.front().place == out.at.place);
+		CHECK(host.reports.front().message == out.at.message);
 		return out.at;
 	};
 	const auto is_at = [&](const std::string &p_entry, const std::string &p_place, const std::string &p_message) {

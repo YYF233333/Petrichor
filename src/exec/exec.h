@@ -102,7 +102,7 @@ using ClassOf = std::shared_ptr<const Class> (*)(const BindingRef &p_reference);
 // uses. Each method reports why it cannot in `r_error`. `p_types` are the
 // records of the row's type arguments: {Item} for array.at[Item]. What a row
 // needs of them its function finds in the context, which stays as long as
-// the image does. None of them runs code of a program or loads a resource.
+// the image does. Binding a row runs no code of a program and loads no resource.
 class Host {
 public:
 	using Types = std::vector<const TypeRecord *>;
@@ -128,6 +128,9 @@ public:
 	virtual ClassOf class_of() const;
 	// The Fault of a call whose receiver's binding ends after the check. 0: the run is STUCK.
 	virtual Slot binding_ended() const { return 0; }
+
+	// Before the fault arm runs, even when another entry already reported the error (§8.2.2 Σ⑤).
+	virtual void on_fault(const EntryInfo &p_entry, Slot p_fault, Raised &r_at) {}
 };
 
 // The low half of a Fault is the number that Thread::raise gave it. A request

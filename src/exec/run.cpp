@@ -74,25 +74,6 @@ public:
 	Raising &operator=(const Raising &) = delete;
 };
 
-// The Fault as it leaves a request or a call of the program. An error that nobody has given a
-// place yet is at that step, unless no source writes the step (CoreK.Loc.none), as in an entry that
-// Lean makes between a slot and a function: then it is at the call that led there. A place or a
-// message that it has stays.
-Slot located(Thread &p_thread, Slot p_fault, const Image &p_image, uint32_t p_site) {
-	const uint32_t number = uint32_t(p_fault);
-	if (p_site == NO_SITE) {
-		return number == NO_SITE ? p_thread.raise(p_fault, {}) : p_fault;
-	}
-	if (number == NO_SITE) {
-		return p_thread.raise(p_fault, { p_image.hold(), &p_image.sites[p_site], {} });
-	}
-	if (std::vector<Raised> &raised = *p_thread.raised; number < raised.size() && !raised[number].place) {
-		raised[number].image = p_image.hold();
-		raised[number].place = &p_image.sites[p_site];
-	}
-	return p_fault;
-}
-
 void hand_over(const uint32_t *p_hand, Slot *p_fp, Outcome &r_outcome) {
 	for (uint32_t i = 0; i < p_hand[0]; i++) {
 		const uint32_t *h = p_hand + 1 + 3 * i;
@@ -177,6 +158,29 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 	const uint32_t *pc = p_pc;
 	Outcome out;
 	std::shared_ptr<const Group> held; // Of what a call enters, until its frame has it.
+
+	const auto failed = [&](Slot p_fault, uint32_t p_site) {
+		if (uint32_t(p_fault) == NO_SITE) {
+			p_fault = t.raise(p_fault, {});
+		}
+		if (uint32_t(p_fault) >= t.raised->size()) {
+			return p_fault; // A test host's opaque Fault.
+		}
+		Raised &at = (*t.raised)[uint32_t(p_fault)];
+		if (!at.place) {
+			const Frame *frame = f;
+			while (p_site == NO_SITE && frame->caller) {
+				p_site = frame->ret[5];
+				frame = frame->caller;
+			}
+			if (p_site != NO_SITE) {
+				at.image = frame->image->hold();
+				at.place = &frame->image->sites[p_site];
+			}
+		}
+		p_base->image->group->domain->on_fault({ p_base->image, p_base->entry }, p_fault, at);
+		return p_fault;
+	};
 
 #ifdef PETRICHOR_EXEC_GOTO
 	static const void *const labels[] = {
@@ -380,7 +384,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			}
 		}
 		if (!to && pc[0] == OP_CALLD && pc[3] && f->image->binding_ended) {
-			const Slot ended = located(t, f->image->binding_ended, *f->image, pc[5]);
+			const Slot ended = failed(f->image->binding_ended, pc[5]);
 			for (size_t i = given; i-- > 0;) {
 				const k::TyId id = pc[7 + 2 * given + i];
 				if (id == NO_TYPE) {
@@ -453,7 +457,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		}
 		const uint32_t *arms = pc + 4 + 2 * n, *place = arms + 1 + arms[0];
 		if (reply == place[0]) {
-			payload[0] = located(t, payload[0], *f->image, place[1]);
+			payload[0] = failed(payload[0], place[1]);
 		}
 		const uint32_t *arm = pc + arms[1 + reply];
 		for (uint32_t i = 0; i < arm[1]; i++) {
@@ -508,7 +512,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 				copy(cp + arm[2 + 2 * i], fp + pc[2 + 2 * i], pc[3 + 2 * i]);
 			}
 		} else {
-			cp[arm[2]] = op == OP_END_FAULT ? located(t, fp[pc[1]], *caller->image, call[5]) : fp[pc[1]];
+			cp[arm[2]] = fp[pc[1]];
 		}
 		leave(t, f);
 		f = caller;

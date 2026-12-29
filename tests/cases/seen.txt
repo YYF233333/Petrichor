@@ -215,6 +215,26 @@ review | ch4/duplicate-shared.pet | 4.5.1d 4.4.4.1b: a plain dictionary keeps ke
 review | ch4/duplicate-shared.pet | 4.5.1d: what a resource holds in containers of its own is the same copy, and so is the resource that holds itself
 review | ch4/errors.pet | 4.1.2.1 4.4.4.2c 4.5.1a: where a place is not there and may not be written either, the error is that of the place
 review | ch4/errors.pet | 4.1.3.1a: a compound assignment fails as a whole in its operation, and at the place in that of the read
+review | ch4/errors-first.pet | 4.1.3.1b 4.3.1.1b 4.3.1.2d: an error in a called function is reported before what it and its callers hold goes
+review | ch4/errors-first.pet | 4.1.3.1b 4.3.1.2d: a default of a parameter and an initial value of a member report before what they hold goes
+review | ch4/errors-first.pet | 4.1.3.1b 5.3.2.1a: a child that waits is stopped before the error is reported, so what goes then does not wake it
+review | ch4/errors-first.pet | 4.1.3.1b 5.3.2.1a: also where the error has been reported already, by the class that did not set up
+review | ch4/errors-first.pet | 4.1.3.1b 4.3.1.1d 4.3.1.2d: each function on the way ends its round, its loop and its variables before its caller does
+review | ch4/errors-first.pet | 4.1.3.1b 4.3.1.1b 4.3.2.1: what the statement has worked out goes after the function that failed in it
+review | ch4/errors-first.pet | 4.1.3.1a 4.1.3.1b: whichever operation fails in the function that is called
+review | ch4/errors-first.pet | 4.1.3.1b 4.1.3.1d: a getter and a setter are functions on the way too
+review | ch4/errors-first.pet | 4.1.3.1b 4.1.3.1d 4.5.1f1: so is a lambda that a method of a container or of an option calls, and what the method has made goes after it
+review | ch4/errors-first.pet | 4.1.3.1b 4.1.3.1d 4.3.1.4: so is a function value, before what `bind` has added to it and what the lambda has taken
+review | ch4/errors-first.pet | 4.1.3.1b 5.1.2.1 4.3.1.1b: a default of a struct's field, before the fields that are ready and what was given
+review | ch4/errors-first.pet | 4.1.3.1b 5.1.2.2b2 5.1.2.2d3 4.3.1.4: the `_init` of a base, then that of its class, the object with its members, and the arguments
+review | ch4/errors-first.pet | 4.1.3.1b 5.2.2.1c 5.2.2.1d1: a function that the setup of a class calls, then whoever needed the class, with one report
+review | ch4/errors-first.pet | 4.1.3.1d 5.3.2.1a 6.3.2.1g: a call by name stops its own tasks and not those of the function that made it
+review | ch4/errors-first.pet | 4.1.3.1b 6.3.2.1b 6.3.2.1e: a property that is read by name is such an entry too, and gives null
+review | ch4/errors-first.pet | 4.1.3.1d 5.3.2.1a 5.3.5.2c: a function that a signal calls stops its own tasks and not those of the one that emits, which goes on
+review | ch4/errors-first.pet | 4.1.3.1b 5.3.1b 5.3.2.1a: a task that fails in a function it calls stops its own tasks and not the one beside it, and its caller goes on
+review | ch4/errors-first.pet | 4.1.3.1b 5.3.2.1a 4.3.1.2e: also when the task has waited before, and whoever woke it goes on
+review | ch4/errors-first.pet | 4.1.3.1b 5.3.1b 4.1.1.1b1: a default of an async function is the task's, which ends before its caller goes on
+review | ch4/errors-first.pet | 4.1.3.1b 5.3.1b 5.3.2.2c: an error behind that of a task is one of its own, and each comes before what it lets go
 review | ch4/hidden-objects-kept.pet | 4.3.1.1b 4.1.1.2b: a receiver or an argument stays up to a `?` that leaves the function
 review | ch4/hidden-objects.pet | 4.1.1.1d 4.3.1.2b: a dictionary that is written out has all its keys before a value that is written over goes
 review | ch4/hidden-objects.pet | 4.3.1.1b: where a later item of an array fails, those before it go, the last one first
