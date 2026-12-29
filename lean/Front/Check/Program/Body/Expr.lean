@@ -732,7 +732,7 @@ def entries : List DictEntry → Judge St (List Worked × List Worked)
     let (ks, vs) ← entries es
     return (k :: ks, v :: vs)
   | .named l x v :: es => do
-    let k ← value l.id (.builtin .string) (.const (.builtin .string) (.string x))
+    let k ← literal c l.id (.string x)
     let v ← expr v
     let (ks, vs) ← entries es
     return (k :: ks, v :: vs)

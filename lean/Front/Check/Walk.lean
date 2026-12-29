@@ -612,7 +612,10 @@ def paramDefaults : List Param → List (Option (Cx → Step))
 def entries (c : Cx) (n : UInt32) : List DictEntry → Step
   | [] => .stay
   | .entry _ k v :: es => Literal.part n k.id Literal.key (expr c k) ≫ Literal.part n v.id Literal.entry (expr c v) ≫ entries c n es
-  | .named l _ v :: es => Literal.part n l.id Literal.key (.typed l.id (pure (.builtin .string))) ≫ Literal.part n v.id Literal.entry (expr c v) ≫ entries c n es
+  | .named l _ v :: es =>
+    let key := Step.typed l.id do
+      return .builtin (if (← look (.goal l.id)) == some .variant then .stringName else .string)
+    Literal.part n l.id Literal.key key ≫ Literal.part n v.id Literal.entry (expr c v) ≫ entries c n es
   | .missing _ :: es => entries c n es
 
 /-- The arms of a conditional, each with its condition. -/

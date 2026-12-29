@@ -464,7 +464,8 @@ def entries : List DictEntry → Judge St (List Ans × List Ans)
     return ((← expr k) :: ks, (← expr v) :: vs)
   | .named l k v :: es => do
     let (ks, vs) ← entries es
-    return (ans l.id (.builtin .string) (.string k) :: ks, (← expr v) :: vs)
+    let (b, key) ← Literal.text l.id k
+    return (ans l.id (.builtin b) key :: ks, (← expr v) :: vs)
   | .missing l :: _ => .stop (.syntax l.id)
 
 def operands : List (SyntaxKinds.BinaryOp × Expr) → Judge St (List Ans)

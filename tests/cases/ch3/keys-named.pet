@@ -1,0 +1,52 @@
+#> each case is a program
+# §3.2.1: the keys of `{a = 1}` at places that ch3/keys.pet has not. Such a key is a `StringName` only where it is checked
+# as a Variant.
+
+
+#> 3.2.1h1: each dictionary in another takes its keys from its own target
+#> call show()
+#>   { &"a": { &"b": 1 }, &"c": [{ &"d": 2 }] }
+#>   { "a": { &"b": 1 } }
+#>   [{ &"a": 1 }, { "b": 2 }]
+@reflect func show() -> void:
+	var bare: Dictionary = {a = {b = 1}, "c" = [{d = 2}]}
+	print(bare)
+	var by_text: Dictionary[String, Variant] = {a = {b = 1}}
+	print(by_text)
+	var items: Array[Variant] = [{a = 1}, {"b": 2}]
+	print(items)
+
+
+#> 3.2.1h1 3.2.1h: a parameter, a result, a condition and what may be missing have the same target
+#> call show()
+#>   { &"a": 1 }
+#>   { &"a": 1 } { &"b": 2 }
+#>   Some({ &"a": 1 })
+#>   { "a": 1 } { &"a": 1 }
+func shown(d: Dictionary) -> String:
+	return str(d)
+
+func given(first: bool) -> Variant:
+	return {a = 1} if first else {b = 2}
+
+@reflect func show() -> void:
+	print(shown({a = 1}))
+	print(given(true), " ", given(false))
+	var maybe: Variant? = {a = 1}
+	print(maybe)
+	var texts: Dictionary[Variant, int] = {"a": 1}
+	var names: Dictionary[Variant, int] = {a = 1}
+	print(texts, " ", names)
+
+
+#> 3.2.1h1 3.6.3.1: in a constant too
+#> call show()
+#>   { &"a": 1 } { "a": 1 } { "a": 1 }
+#>   true 1
+const BARE: Dictionary = {a = 1}
+const TEXTS: Dictionary[String, int] = {a = 1}
+const FREE := {a = 1}
+
+@reflect func show() -> void:
+	print(BARE, " ", TEXTS, " ", FREE)
+	print(typeof(BARE.keys()[0]) == TYPE_STRING_NAME, " ", BARE["a"])
