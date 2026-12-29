@@ -23,6 +23,6 @@
 
 ## 本号入口
 
-本机主控收尾检查与 Claude Code 的 PostToolUse 钩子（`.claude/hooks/orchestrator-size-hint.py`）在根目录 `ORCHESTRATOR.md` 计数超过 2048 字节时，把字节数、上限、处置步骤和本档路径交给当前主控会话。检查从不拦截编辑。`.claude/`、本机编排脚本和便条都不进仓库，别的克隆没有这一入口。
+本机主控收尾检查与 Claude Code 的 PostToolUse 钩子（`.claude/hooks/orchestrator-size-hint.py`）在根目录 `ORCHESTRATOR.md` 计数超过钩子里的 `LIMIT` 时，把字节数、上限、处置步骤和本档路径交给当前主控会话。检查从不拦截编辑。`.claude/`、本机编排脚本和便条都不进仓库，别的克隆没有这一入口。
 
 提交钩子里原有的同一检查已于 12 月 15 日去掉，依据是另一处入口已接手：两者在边界实测的五种便条和当时的实际便条上计数相同，超限的那次编辑当场收到了字节数和本档路径（[接手核对](hint.txt)）。去掉后，只在提交时碰到本号的会话不再看到它；这些会话本来就不维护便条。
