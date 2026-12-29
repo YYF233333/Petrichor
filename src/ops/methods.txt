@@ -288,7 +288,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | Array[T].bsearch(T, bool = true) -> int | direct array.bsearch(#0, #1, #2) | CyclicOrder
 4.5.1 | Array[T].bsearch_custom(T, func(T, T) -> bool, bool = true) -> int | direct array.bsearch_custom(#0, #1, #2, #3) | -
 4.5.1 | Array[T].duplicate(bool = false) -> Array[T] | ask array.duplicate(#0), or ask value.deep_copy(#0) for true | -
-4.5.1 | Array[T].duplicate_deep(int = 1) -> Array[T] | ask value.deep_copy_resources(#0, #1) | -
+4.5.1 | Array[T].duplicate_deep(int = 1) -> Array[T] | ask value.deep_copy_resources(#0, #1) | RequiredMissing
 4.5.1 | Array[T].slice(int, int = size(), int = 1, bool = false) -> Array[T] | direct array.slice(#0, #1, #2, #3, #4) | StepZero
 4.5.1 | Array[T].map(func(T) -> U) -> Array[U] | direct array.map(#0, #1) | -
 4.5.1 | Array[T].filter(func(T) -> bool) -> Array[T] | direct array.filter(#0, #1) | -
@@ -326,7 +326,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.2.2 | Dictionary[K, V].keys() -> Array[K] | ask dict.keys(#0) | ElementType
 3.5.2.2 | Dictionary[K, V].values() -> Array[V] | ask dict.values(#0) | ElementType
 4.5.1 | Dictionary[K, V].duplicate(bool = false) -> Dictionary[K, V] | ask dict.duplicate(#0), or ask value.deep_copy(#0) for true | -
-4.5.1 | Dictionary[K, V].duplicate_deep(int = 1) -> Dictionary[K, V] | ask value.deep_copy_resources(#0, #1) | -
+4.5.1 | Dictionary[K, V].duplicate_deep(int = 1) -> Dictionary[K, V] | ask value.deep_copy_resources(#0, #1) | RequiredMissing
 3.5.2.2 | Dictionary[K, V].recursive_equal(Dictionary, int) -> bool | ask Dictionary.recursive_equal(#0, #1, #2), by the rule | -
 4.4.4 | Dictionary[K, V].make_read_only() -> () | ask dict.freeze(#0) | -
 3.5.2.2 | Dictionary[K, V].is_read_only() -> bool | notBool(@dict.writable(#0)) | -

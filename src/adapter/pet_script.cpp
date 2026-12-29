@@ -60,6 +60,9 @@ const StringName &as_name(GDExtensionConstStringNamePtr p_name) {
 // last. A RefCounted one goes with its holds, and is none of them.
 thread_local std::vector<uint64_t> begun;
 
+thread_local library::Copying *copying = nullptr;
+thread_local uint64_t incomplete_copy = 0;
+
 // Frees an object that nobody gets, unless code that ran meanwhile has.
 void free_object(uint64_t p_object) {
 	if (Object *left = library::is_counted(p_object) ? nullptr : ObjectDB::get_instance(p_object)) {
@@ -70,9 +73,10 @@ void free_object(uint64_t p_object) {
 } // namespace
 
 Constructions::Constructions() :
-		before(begun.size()) {}
+		before(begun.size()), copying(std::exchange(petrichor::copying, nullptr)) {}
 
 void Constructions::finish(bool p_failed) const {
+	petrichor::copying = copying;
 	while (begun.size() > before) {
 		const uint64_t left = begun.back();
 		begun.pop_back();
@@ -638,7 +642,24 @@ int64_t library::rows::scene_pack(const Type &, Lent p_scene, ObjectRef p_root) 
 }
 
 bool library::is_complete(uint64_t p_object) {
-	return !incomplete(p_object);
+	return p_object != incomplete_copy && !incomplete(p_object);
+}
+
+library::Copying::Copying() :
+		outer(std::exchange(copying, this)) {}
+
+library::Copying::~Copying() {
+	copying = outer;
+}
+
+bool library::Copying::is_complete() const {
+	return std::none_of(made.begin(), made.end(), [](uint64_t p_object) { return incomplete(p_object); });
+}
+
+void library::Copying::finish(uint64_t p_copy) const {
+	if (!is_complete()) {
+		incomplete_copy = p_copy;
+	}
 }
 
 std::optional<library::Or<String>> library::script_text(uint64_t p_object) {
@@ -1265,6 +1286,9 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	// One that a program makes has its values looked at as it is handed over (_new, object.deliver).
 	if (made || !Object::cast_to<Node>(p_for_object) || instance->lacking().empty()) {
 		instance->entering = PetInstance::SEEN;
+	}
+	if (copying) {
+		copying->made.push_back(instance->id);
 	}
 	const uint64_t binding = instance->binding;
 	void *bound = gdextension_interface::script_instance_create3(&INSTANCE_INFO, new Instance(instance));

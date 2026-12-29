@@ -427,6 +427,15 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	return 0;
 }
 
+// Resource.duplicate() and duplicate_deep(). What lacks a value is said as the copy is handed over
+// (object.deliver).
+uint32_t copy_resource(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
+	library::Copying copies;
+	const uint32_t reply = call(p_thread, p_context, p_args, r_payload);
+	copies.finish(r_payload[0]);
+	return reply;
+}
+
 // Objects ----------------------------------------------------------------------------
 
 uint32_t make(exec::Thread &, void *p_class, const Slot *, Slot *r_payload) {
@@ -572,7 +581,8 @@ bool bind_call(const exec::Image &p_image, const k::Request &r, const ops::Sigma
 		const bool counted = ClassDBSingleton::get_singleton()->is_parent_class(StringName(result.get("class_name", String())), "RefCounted");
 		c.hold = !counted && c.result_type->holds;
 	}
-	r_fn = { &call, keep(std::move(c)) };
+	const bool copies = cls == StringName("Resource") && (method == StringName("duplicate") || method == StringName("duplicate_deep"));
+	r_fn = { copies ? &copy_resource : &call, keep(std::move(c)) };
 	return true;
 }
 

@@ -200,6 +200,15 @@ review | ch4/binding.pet | 4.2.2.2c: an object that is being destroyed can read 
 review | ch4/containers.pet | 4.5.1a: a part of a vector has no place that counts from the end, an item of an array has
 review | ch4/depth.pet | 4.1.3.2b2: and one call earlier it is in the first value, as for a member
 review | ch4/depth.pet | 4.1.3.2b2: with no room for a first value or a default itself, the error is where the object, the struct or the class is first used
+author | ch4/duplicate-missing.pet | 4.5.1d 6.6.3.1d: and for one that a resource in a container refers to
+author | ch4/duplicate-missing.pet | 4.5.1d 6.6.3.1d: what a setter makes meanwhile is not of the copy
+author | ch4/duplicate-missing.pet | 4.5.1d 6.6.3.1d: what is stored goes with the copy
+author | ch4/duplicate-missing.pet | 4.5.1d: in a struct, in an Option, and in a plain array within another one
+author | ch4/duplicate-missing.pet | 4.5.1d: in the values of a dictionary, and as a key
+author | ch4/duplicate-missing.pet | 4.5.1d: what is not stored is missing in the copy, so there is none
+author | ch4/duplicate-missing.pet | 4.5.1d: what stays the same resource lacks nothing
+author | ch4/duplicate-missing.pet | 6.6.3.1d: a resource that is referred to and not copied lacks nothing
+author | ch4/duplicate-missing.pet | 6.6.3.1d: the same for a resource that another one refers to, itself or in its containers
 review | ch4/duplicate-shared.pet | 4.5.1d 4.1.2.3: the copy is of what was there when the call began, whatever a setter changes meanwhile
 review | ch4/duplicate-shared.pet | 4.5.1d 4.2.1b: a packed array that stands there twice is one in the copy, too
 review | ch4/duplicate-shared.pet | 4.5.1d 4.4.4.1b: a plain dictionary keeps keys apart that would be one with a type, and has a hash
@@ -248,6 +257,8 @@ author | ch4/written-out.pet | 4.1.1.1: values without a hold, in every kind of 
 author | ch4/written-out.pet | 4.3.1.1b: what stays to the end of the statement goes in turn with the items before it and behind it
 author | ch4/written-out.pet | 4.3.1.1b 4.3.1.4: and where nothing fails it goes with the statement, the last one first, and the items with their array
 author | ch4/written-out.pet | 4.3.1.1b: the same within an entry of a dictionary, whose key stands before it
+author | ch5/signal-source.pet | 3.4.1b 5.3.5.1: a function that does not take what these flags give is an error where it is connected, and there is no connection
+author | ch5/signal-source.pet | 3.4.1b 6.3.4b: nor is there one of a reflected signal or one of the engine
 review | ch5/signal-source.pet | 3.4.1b 5.3.5: unreflected signal appends source when flags is known only at run time
 review | ch5/signal-source.pet | 3.4.1b 6.3.4b: reflected signal appends source for constant and runtime flags
 review | ch5/signal-source.pet | 3.4.1b 5.3.5.1 5.3.5.2b: CONNECT_APPEND_SOURCE_OBJECT combines with ONE_SHOT and REFERENCE_COUNTED

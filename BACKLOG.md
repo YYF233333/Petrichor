@@ -174,6 +174,11 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   @reflect func called(z: int) -> void:
   	print(inner(z))  # called(0): "drop inner", then IntDivByZero
   ```
+- A copy that is refused with `RequiredMissing` (spec §4.5.1, §6.6.3 point 1, `Copying` in `src/library/item.h`):
+  - In a container it goes before the error is reported, so the `NOTIFICATION_PREDELETE` of the copy runs first. `res.duplicate_deep()` has the right order.
+  - If its resources refer to each other in a circle, it is never released, as nobody has it to break the circle.
+  - What a setter in GDScript copies or gives a script while Godot copies is taken for a part of the copy, so one that lacks a value and is kept refuses a copy that lacks nothing. Code of this language is told apart.
+- A resource that comes with a copied node or with an instance of a scene is not asked for its values: `node.duplicate()` copies what stands in a property with `PROPERTY_USAGE_ALWAYS_DUPLICATE` (`scene/main/node.cpp:3129`, `6b1d992`), as `TextEdit.syntax_highlighter`, and `instantiate()` one with `resource_local_to_scene`. A required member that is not stored is `SlotEmpty` where it is read. The spec names only the nodes.
 - A struct or a case with a payload goes after what its last field has made on the way, and by spec §4.3.1 point 1 it goes before, as it is made later. An array that is written out has the right order.
   ```gdscript
   # `size()` takes an Item and gives an int, and `by_struct()` takes the struct Duo.

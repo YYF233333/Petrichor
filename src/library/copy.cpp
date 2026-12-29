@@ -39,9 +39,13 @@ struct Inputs {
 	std::unordered_map<Slot, Entries> tables;
 	std::unordered_map<Slot, Variant> packed;
 
+	bool complete = false;
+
 	Inputs(Lent p_source, int64_t p_mode) {
 		collect(p_source.type, p_source.at);
+		Copying copies;
 		objects = objects.duplicate_deep(p_mode);
+		complete = copies.is_complete();
 	}
 
 	const Variant *replacement(Slot p_id) const {
@@ -260,6 +264,9 @@ FaultKind rows::value_deep_copy_resources(const Type &T, Lent a0, int64_t a1, Sl
 		return value_deep_copy(T, a0, r0);
 	}
 	const Inputs inputs(a0, a1);
+	if (!inputs.complete) {
+		return FaultKind::RequiredMissing;
+	}
 	return copied({ false, &inputs }, T, a0.at, r0);
 }
 

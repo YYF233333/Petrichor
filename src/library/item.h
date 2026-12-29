@@ -117,8 +117,26 @@ bool has_root(uint64_t p_scene, const Type &p_class);
 // Whether the script instance is there that a reference was formed with.
 bool binding_holds(uint64_t p_binding);
 // Whether each member that must have a value has one, in the script instance of the object and in
-// those of all nodes below it (spec §5.1.2 point 2).
+// those of all nodes below it, and of the resources that were copied with it (spec §5.1.2 point 2,
+// §6.6.3 point 1).
 bool is_complete(uint64_t p_object);
+// While the engine copies resources on this thread: the script instances that it makes for the copies.
+// Code of a script that runs meanwhile makes others.
+class Copying {
+	Copying *const outer;
+
+public:
+	std::vector<uint64_t> made;
+
+	Copying();
+	~Copying();
+	Copying(const Copying &) = delete;
+	Copying &operator=(const Copying &) = delete;
+	// Whether each member that must have a value has one in all of them.
+	bool is_complete() const;
+	// If not, is_complete() says so of p_copy, which the others came with.
+	void finish(uint64_t p_copy) const;
+};
 // The program no longer makes the object that object.new has given it: an error that ends the
 // run leaves it alone from here on.
 void end_making(uint64_t p_object);

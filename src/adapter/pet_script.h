@@ -38,11 +38,15 @@ namespace petrichor {
 
 struct PetInstance;
 struct PreloadedValue;
+namespace library {
+class Copying;
+}
 
 // A new independent host entry can abandon objects between object.new and
 // object.deliver. Its cleanup must leave any outer construction alone.
 struct Constructions {
 	size_t before;
+	library::Copying *copying;
 	Constructions();
 	void finish(bool p_failed) const;
 };
