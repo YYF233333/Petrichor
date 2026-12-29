@@ -14,7 +14,6 @@ language/breakpoint.pet:16: internal: [unsupported] The compiler does not suppor
 language/breakpoint.pet:28: internal: [unsupported] The compiler does not support this yet (`breakpoint`).
 language/combat_check.pet:15: [unsupported] The compiler does not support signals of an interface yet.
 language/combat_check.pet:77: internal: [unsupported] The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-language/container_check.pet:279: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/container_check.pet:299: not_by_name at `"tally"`: The engine finds "tally" by its name only if it is marked @reflect.
 language/container_check.pet:300: not_by_name at `"bump"`: The engine finds "bump" by its name only if it is marked @reflect.
 language/container_check.pet:302: not_by_name at `"pinged"`: The engine finds "pinged" by its name only if it is marked @reflect.
@@ -100,8 +99,6 @@ language/inherit_child.pet:43: override at `deep_count`: "deep_count" overrides 
 language/inherit_child.pet:45: override at `counted`: "counted" overrides a function that takes "int?", so "value" cannot ask for "int??". It has to fit this (res://language/inherit_base.pet:76:6).
 language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" overrides a function that returns "InheritBase.LayerHit??", so it cannot return "InheritBase.LayerHit?". It has to fit this (res://language/inherit_base.pet:78:6).
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" overrides a function that returns "(func() -> int)??", so it cannot return "(func() -> int)?". It has to fit this (res://language/inherit_base.pet:80:6).
-language/lambda_check.pet:137: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
-language/lambda_check.pet:229: internal: [unsupported] The compiler does not support this yet (functions: not written yet).
 language/lambda_check.pet:268: mismatch at `func() -> int?: return None`: Expected "func() -> int??", found "func() -> int?".
 language/lambda_check.pet:276: mismatch at `argument.bind(1)`: Expected "func(int?) -> bool", found "func(int??) -> bool".
 language/lambda_check.pet:285: mismatch at `func(x: int??) -> bool: return x == inner_none`: Expected "func(int?) -> bool", found "func(int??) -> bool".
