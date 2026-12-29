@@ -99,6 +99,7 @@ Writing entries:
 
 ### Added
 
+- Language takes functions, methods, constructors and lambdas with any number of arguments, as in `func log(tag: String, ...parts: Array[String])`, also as functions, with `bind()`, in signals and for calls by name ([ef538806](https://github.com/YYF233333/Petrichor/commit/ef538806)).
 - Language takes constructors and static methods as functions, as in `names.map(Item.new)`, `hit.connect(Pool.count)` and `var f := JSON.stringify`, also of a class with type arguments, and sets the class up when the function is called ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
 - Language takes the name of a class of this language, or the `preload()` of its file, for its `Script` where a value is wanted, as in `node.set_script(Unit)` and `items.get_typed_script() == Item`, except for a class with type parameters ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
 - Language supports `callv()` on functions with a signature: the items of an array that is written there are checked as arguments, those of another array with a type are converted, and those of a bare array are looked at when it is called, with `CallArgs` where they do not fit ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).

@@ -183,9 +183,23 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   func f() -> void:
   	var g: func(B) -> A = make
   ```
+- A constructor with any number of arguments is no function yet: `var make := Bag.new` reports `[unsupported]` for `func _init(...xs: Array[int])` (`seen` in `lean/Front/Check/Program/Body/Capture.lean`). A static method is one. `ch4/variadic.pet:147` waits for it.
+- `callv()` on a function with `...xs: Array[int]` takes an array that is written there, as `g.callv([1, 2, 3])`, and reports `[unsupported]` for one that is there already, as `g.callv(xs)` (`unpacked` in `lean/Front/Check/Call.lean`). `array.rest` in `src/ops/library.e` is to take the tail, and has no function yet.
 
 ## Runtime
 
+- An array of a class drops an object whose script has been taken off, with no more than the engine's error on the console: `[old, live]`, `xs.append(old)`, and `take(old, live)` for `func take(...xs: Array[Unit])`, which then runs with `live` alone. By spec §6.1.2 point 2 the write has to fail with a `ProgramError`. `insert` in `src/library/array.cpp` does not see that the engine refuses the item, and `array.push` and `array.of` have no way to answer with an error.
+
+  ```gdscript
+  class Unit:
+  	var hp: int = 9
+
+  func f() -> void:
+  	var old := Unit.new()
+  	old.set_script(null)
+  	var xs: Array[Unit] = [old, Unit.new()]
+  	print(xs.size())  # 1
+  ```
 - A property of the engine that can be `None` takes a freed object as `None` without an error, as in `owner = gone` with a freed `gone: Node`, and so does a nullable parameter. A parameter that cannot be `None` reports `ObjectFreed`, as `add_child(gone)` does, and so does `set("owner", gone)` (spec §6.1.1, §6.3.2 point 1). `Ops.Engine.needsAlive` leaves nullable arguments out.
 - A freed object in an array that a method of the engine hands on item by item is followed by its old pointer, as in `propagate_call("add_child", [gone])`. So it is in Godot. What `callv` hands on is checked, and any other argument goes out without the pointer (`src/library/handed.h`).
 - A write by name that is refused, as `set("saved", freed)` or `set("speed", "3")`, reports `WriteRefused` at the declaration of the member and not at the `set(...)` (spec §6.3.2 point 1). `ch6/by-name.pet`, `ch6/leaves.pet` and `ch6/received.pet` have the cases, which wait for the compiler.
