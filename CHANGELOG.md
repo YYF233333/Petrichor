@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Runtime requires rebuilding older 0.6 `.petk` files and export packs, as a bare `Dictionary` and a `Dictionary[Variant, Variant]` are two kinds of table now ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
 - Language no longer converts a value that a `Result` or a `Settled` holds already, so a `Result[int, String]` does not go to a `Result[float, String]`; write `Ok(r?)` or `r.map(func(x) -> float: return x)` ([ea80cce0](https://github.com/YYF233333/Petrichor/commit/ea80cce0)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as reading a constant can report an error now ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs for the new `preload()` error handling ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
@@ -26,6 +27,9 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language makes the key of `{a = 1}` a `StringName` where the literal is a bare `Dictionary` or a `Variant`, or its keys are Variants, as Godot does, so `k is String` is `false` for it in a loop, where it was a `String` ([dacc04b6](https://github.com/YYF233333/Petrichor/commit/dacc04b6)).
+- Language writes `d[k] %= x` and `xs[-1] %= x` back to the item that was read also where the `_to_string()` of `x` changes the array `k`, erases the entry or appends to `xs`, where it made a second entry or wrote to the new last item ([49b319e3](https://github.com/YYF233333/Petrichor/commit/49b319e3)).
+- Runtime reports `EncodeFailed` for `Variant(p)` of a struct with a reference to an object whose script has been taken off, where it handed the object over ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
 - Language counts a `Variant` as one layer of `T?` with `null` as its `None`, so for an empty `x: int?` and a `v` with `null` in it `x == v` is `true`, also in `in`, `find()`, patterns and constants, and `var o: Variant? = x` gives `Some(<null>)`, where they gave `false` and `None` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
 - Language takes an `int??` where a `Variant?` is wanted, and in generic code a `T?` with `T: Native`, where it reported an error ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
 - Language gives `None if c else v` the type `Variant` and `[x, v]` the type `Array[Variant]` for an `x: int?` and a `v: Variant`, where they had a layer more, so the first has no `unwrap()` any more, and a lambda without a written result that returns `v` cannot leave by `x?` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
@@ -113,6 +117,8 @@ Writing entries:
 
 ### Added
 
+- Language takes arrays, dictionaries, packed arrays, Variants, structs, enums with fields, Results, `T?`, signals and tasks as the keys of a dictionary, as in `var seen: Dictionary[Array[int], bool]`, and any value beside an object as the key; a new key is copied and cannot be changed any more, and `[NAN]` or a dictionary with its entries in another order is found again ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
+- Language supports `len()` and `find_key()` of a bare `Dictionary` ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
 - Language takes an `Item?` where a `RefCounted?` is wanted, a `Node?` where an `Object?` is, and a class where an interface of it is, also in more layers of `T?`, in a `Result` and in a `Settled`, as in `var o: Object? = maybe` for a `maybe: Node?`; the object stays the same one, and as a class of the engine it is seen without its script ([0306ae9a](https://github.com/YYF233333/Petrichor/commit/0306ae9a)).
 - Language takes a key of a dictionary behind a dot where no method has the name, as in `print(d.hp)`, `d.hp += 1`, `d.at.x = 5` and `enum E { A = TABLE.hp }`; it is the same as `d["hp"]`, so a key that is not there is reported as `KeyMissing`, and a new key in a bare `Dictionary` is a `String`, where GDScript makes it a `StringName` ([4cbc2b3b](https://github.com/YYF233333/Petrichor/commit/4cbc2b3b)).
 - Language looks for a condition with `None` in it among written items that can be missing at different layers of `T?`, as in `(1 if c else None) in [inner, one]` for an `int??` and an `int?` ([4b526274](https://github.com/YYF233333/Petrichor/commit/4b526274)).
