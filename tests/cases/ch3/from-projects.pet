@@ -175,9 +175,9 @@ signal searched(text: String)
 #>   1
 @reflect func signals() -> void:
 	var received := [0]
-	searched.connect(func(text: String) -> void: query = text.strip_edges(); print("query ", query))
+	searched.connect(func(text: String) -> void: query = text.strip_edges(); print("query ", query), CONNECT_ONE_SHOT)
 	searched.connect(func(_text: String): print("queued"))
-	searched.connect(func(text: String) -> int: received[0] = len(query); return 5)
+	searched.connect(func(text: String) -> int: received[0] = len(query); return 5, CONNECT_ONE_SHOT)
 	searched.emit(" a ")
 	print(received[0])
 
