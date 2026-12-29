@@ -24,6 +24,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime releases a task that nobody keeps with the statement that waits for it, so after `var x: Item? = await made()` the line `x = None` releases the `Item`, which was held until the waiting function ended or waited again ([2e623422](https://github.com/YYF233333/Petrichor/commit/2e623422)).
 - Language takes from the place of a generic call only the types that its arguments leave open, so `o.map(func(w): return Ok(w))` goes to a `Result[Item, String]?` where `w` is a `Weapon`, which was reported as `untyped`; and `o.map(func(x): return Ok(x))` to a `Result[int, String]??` gives `Some(None)` for an empty `o`, as with a second return of `Err(...)` ([36de9239](https://github.com/YYF233333/Petrichor/commit/36de9239)).
 - Runtime reports `RequiredMissing` where `instantiate()` of a bare `PackedScene` makes a node without a required member, as with a `PackedScene[T]`, where the instance was handed over ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
 - Runtime takes a method for the same function through a base class, an interface or the class itself also where the class overrides it with more parameters, so after `s.connect(base.f)` the query `s.is_connected(sub.f)` is `true` for the same object, where it was `false` ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
@@ -99,6 +100,7 @@ Writing entries:
 
 ### Added
 
+- Language goes over objects with `_iter_init()`, `_iter_next()` and `_iter_get()` in `for x in obj`, for a class, an interface or a type parameter bound to one, with `_iter_get()` giving the type of `x`, which can be any type with values ([7b8fccff](https://github.com/YYF233333/Petrichor/commit/7b8fccff)).
 - Language takes functions, methods, constructors and lambdas with any number of arguments, as in `func log(tag: String, ...parts: Array[String])`, also as functions, with `bind()` and `callv()`, in signals and for calls by name ([ef538806](https://github.com/YYF233333/Petrichor/commit/ef538806)).
 - Language takes constructors and static methods as functions, as in `names.map(Item.new)`, `hit.connect(Pool.count)` and `var f := JSON.stringify`, also of a class with type arguments, and sets the class up when the function is called ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
 - Language takes the name of a class of this language, or the `preload()` of its file, for its `Script` where a value is wanted, as in `node.set_script(Unit)` and `items.get_typed_script() == Item`, except for a class with type parameters ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).

@@ -184,6 +184,18 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   	var g: func(B) -> A = make
   ```
 - A constructor with any number of arguments is no function yet: `var make := Bag.new` reports `[unsupported]` for `func _init(...xs: Array[int])` (`seen` in `lean/Front/Check/Program/Body/Capture.lean`). A static method is one. `ch4/variadic.pet:147` waits for it.
+- Two interfaces that ask for one method, one with a parameter of a type that has a form for the host and the other with `Variant`, are not merged. The second serves both (spec §2.1.3 point 2, §2.6.3 point 2):
+  ```gdscript
+  interface A:
+  	func show(x: int) -> void
+  interface B:
+  	func show(x: Variant) -> void
+
+  func f[T: A & B](s: T) -> void:
+  	s.show(1)  # ambiguous_member
+  ```
+  `interface C extends A, B` is `parents_clash`. `serves` in `lean/Front/Check/Serves.lean` asks only for a subtype, where the check of an override also takes a conversion that leaves the host the same value.
+- `for x in w` reports `not_iterable` for a class of GDScript with `_iter_init`, `_iter_next` and `_iter_get` (spec §3.7.3 point 1). What such a class declares is not known yet: `w.hello()` is `[unsupported]` (spec §7.3.1).
 
 ## Runtime
 
@@ -456,6 +468,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 
 ## Open questions
 
+- Whether GDScript can go over an object whose `_iter_get` gives a type that the host has no form for, such as a struct. Spec §2.6.3 point 2 allows the method and does not say what the host gets. Now its `for` reports `There was an error calling "_iter_get" on iterator object`.
 - Whether a migration can write the conversion of a `Variant` read into a typed place, as `var player_max_health: int = init_message["player_max_health"]`. Ring has 12 such places (`breakout/scenes/managers/breakout_manager.gd:124-155`), tanks-of-freedom-ii about 100. GDScript converts there by its strict table and fails otherwise, in a debug build (`modules/gdscript/gdscript_vm.cpp:1425-1448`, `core/variant/variant.cpp:532`, `ed1daf0`). Neither `int(v)` nor `int.try_from(v).unwrap()` converts as that table does, so the error stays for a person.
 - Whether `get_node()` of an exported `NodePath` takes the class of the nodes that the scenes store there, as an exported node takes it in a migration. tanks-of-freedom-ii keeps `@export var swap_target: NodePath` and reads its members through `var swap_target_node: Node = get_node(swap_target)` (`scenes/ui/online/lobby_player.gd:34-45, 166-186`). Eight such declarations stay `Node` there, and each member read is an error.
 - How the migration rewrites a GDScript `_init` that awaits. Spec §2.2 makes `async func _init()` a compile error, as `new()` would hand out an object whose `_init` has not finished; GDScript's `new()` returns at the first suspension and runs the rest later. Corpus v3 has 109 such files in 79 projects, which the migration now leaves as errors.
