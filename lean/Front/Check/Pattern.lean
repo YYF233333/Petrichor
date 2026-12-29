@@ -72,6 +72,7 @@ def value (c : Cx) (n : UInt32) (e : Expr) (m : Step) : Part :=
   let target : Judge St (Option View) := do
     let s ← Step.shape rhs
     if needsType s then return some (← t)
+    if Operator.writesNone s then return some (← Operator.beside c s (← t).ty).unnamed
     return none
   let compare : Judge St PatternTest := do
     let a ← t

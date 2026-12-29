@@ -103,12 +103,21 @@ review | ch3/beside-some.pet | 3.2.4: item by item
 review | ch3/beside-some.pet | 3.2.1f 3.2.1g1 3.2.1g2: `None` in one arm leaves the whole condition for the type on the other side
 review | ch3/beside-some.pet | 3.2.4h 4.1.1.1: what stands in the value is worked out once and before the items, for however many types it is built
 review | ch3/beside-some.pet | 3.2.4h 4.3.1.1: an object in it stays to the end of the statement
-review | ch3/beside-some.pet | 3.2.1f 3.2.1g2 3.2.3.1 3.5.1e2: `None` in one arm makes the condition one that can be missing, also beside a type that cannot
+review | ch3/beside-some.pet | 3.2.1f 3.2.1g2 3.2.3.1 3.5.1e6: `None` in one arm makes the condition one that can be missing, also beside a type that cannot
 review | ch3/beside-some.pet | 3.2.4h 4.3.1.1 4.3.1.4: beside items with another number of layers, what stands in it goes as in any container
 review | ch3/beside-some.pet | 3.2.4h 4.1.1.1 4.4.4.2: a key in it is frozen before the items are worked out
 review | ch3/beside-some.pet | 3.2.1f 3.2.1g2 3.2.1g3: a condition without a type of its own takes all layers of the type on the other side
+author | ch3/beside-some.pet | 3.2.1f 3.2.1g1 3.2.1g2 3.5.1e6: beside more layers a `None` that is written in an arm is the outermost one, as in a variable of that type
+author | ch3/beside-some.pet | 3.2.1f 3.5.1e6: the payload keeps its own type for that, so numbers are compared exactly
+author | ch3/beside-some.pet | 3.2.1f 3.2.4h 3.5.1e6: so it is beside an item, and in one
+review | ch3/beside-some.pet | 3.2.1f 3.2.4h 3.5.1e6: an item that is always there, and a `None`, leave it to the others how many layers there are
+review | ch3/beside-some.pet | 3.2.1g1 3.2.1g2 3.5.1e6: a `None` in `Some` is the outermost one there, without a condition too
+author | ch3/beside-some.pet | 3.2.1f 3.5.1e6: beside another condition with more layers, too
+author | ch3/beside-some.pet | 3.2.1f 3.5.1e6 3.6.1b: in an order it comes before all that is there
+author | ch3/beside-some.pet | 3.8.1b 3.2.1b 3.2.1f 3.5.1e6: a pattern that is a value is compared in the same way
 review | ch3/beside-some-several.pet | 3.2.4h 3.2.4g 3.5.1e1: what one item is does not change how another one is compared
 review | ch3/beside-some-several.pet | 3.2.4h 3.2.1f 4.1.1.1: so are only the values of the arm that is taken, in arrays, dictionaries and results
+author | ch3/beside-some-several.pet | 3.2.4h 3.2.1f 3.5.1e6: a `None` that is written is the outermost one beside each item
 review | ch3/calls.pet | 3.2.2c: what a default gives to a parameter is asked of the caller as well
 review | ch3/calls.pet | 3.5.2.2a 3.5.2.2b: the items of an array of `Variant` are not converted, only those of a bare one are
 review | ch3/calls.pet | 3.5.3: a step of zero is found before the program runs, wherever `range` stands
@@ -157,10 +166,12 @@ run | ch3/lambda-defaults.pet | 4.1.1.1b1 4.1.3.1: a default that fails ends the
 review | ch3/lambda-defaults.pet | 3.2.2c 3.5.4.3: where the place leaves the type open, what is given decides, and then the default
 review | ch3/lambda-defaults.pet | 3.4.4c2 3.7.1.5a 4.3.1.2d: a default that always leaves says nothing of the calls that give the argument
 review | ch3/lambda-defaults.pet | 3.2.2e 3.5.4.2: what a default leaves with is a source also where a call works out its types from the lambda
+author | ch3/lambda-defaults.pet | 3.5.4.4 3.5.4.3: a type that is written with either of two lambdas is enough, and so is a default for each, or another argument
 review | ch3/lambda-names.pet | 2.3.2 3.2.2c: a name and a type from the default, in a lambda whose own result is not written
 review | ch3/lambda-names.pet | 2.3.2 3.3.5a: the name is known in the body, and in a default it is what it is outside
 review | ch3/lambda-refused.pet | 2.3.2: a default does not know the name of its lambda
 review | ch3/lambda-refused.pet | 2.3.2 3.2.2c: within a lambda whose own result is not written, a call by the name is checked all the same
+author | ch3/lambda-refused.pet | 3.5.4.4: the default of one lambda does not tell the type of the other one, in whatever order they stand
 review | ch3/places.pet | 3.5.5.1: brackets do not change whether something can be written
 review | ch3/result-target-refused.pet | 3.5.4.3: nothing to fill in from, or nothing to fill in
 review | ch3/result-target-refused.pet | 3.5.4.3: what is wrong with one argument is said once, and nothing of the lambda that waits for it

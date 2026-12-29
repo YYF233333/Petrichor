@@ -177,22 +177,147 @@ func emptied(k: Array[int]) -> Dictionary:
 	return {}
 
 
-#> 3.2.1f 3.2.1g2 3.2.3.1 3.5.1e2: `None` in one arm makes the condition one that can be missing, also beside a type that cannot
+#> 3.2.1f 3.2.1g2 3.2.3.1 3.5.1e6: `None` in one arm makes the condition one that can be missing, also beside a type that cannot
 #> call missing_arm(true)
 #>   true true true
 #>   false -1
 #> call missing_arm(false)
 #>   false false false
-#>   true 0
+#>   false 0
 @reflect func missing_arm(c: bool) -> void:
 	var xs := [1]
 	var rows := [[1]]
 	print(xs == ([1] if c else None), " ", Some([1] if c else None) == xs, " ", rows.has([1] if c else None))
-	# What is missing is the array in either, behind as many layers as the deeper side has.
+	# On the right the outermost layer is empty, on the left the innermost one.
 	var none: Array[float]? = None
 	# Without a type itself the condition is made for the items, where `None` is the `NIL` of a `Variant`.
 	var anything: Array[Variant] = [null]
 	print(Some(Some(none)) == ([1] if c else None), " ", anything.find([] if c else None))
+
+
+#> 3.2.1f 3.2.1g1 3.2.1g2 3.5.1e6: beside more layers a `None` that is written in an arm is the outermost one, as in a variable of that type
+#> call outermost(true)
+#>   false false false false false
+#>   false false true
+#>   true false
+#>   false false false
+#>   false false
+#> call outermost(false)
+#>   true true true true true
+#>   false false true
+#>   false true
+#>   true true false
+#>   false true
+@reflect func outermost(c: bool) -> void:
+	var none: Array[int]?? = None
+	var inner: Array[int]?? = Some(None)
+	var xs := [1]
+	var same: Array[int]?? = [1] if c else None
+	print(same == none, " ", ([1] if c else None) == none, " ", ([] if c else None) == none, " ", (xs if c else None) == none, " ", none == (xs if c else None))
+	print(([1] if c else None) == inner, " ", (xs if c else None) == inner, " ", (xs if c else None) != inner)
+	var missing: Array[int]? = None
+	print((missing if c else None) == inner, " ", (missing if c else None) == none)
+	var deep: int??? = Some(None)
+	print(Some(1 if c else None) == deep, " ", (Some(1) if c else Some(None)) == deep, " ", (Some(1) if c else None) == deep)
+	# A variable without a written type has its layers already, and gets the others from outside.
+	var own := [1] if c else None
+	print(own == none, " ", own == inner)
+
+
+#> 3.2.1f 3.5.1e6: the payload keeps its own type for that, so numbers are compared exactly
+#> call exactly(true)
+#>   false false
+#> call exactly(false)
+#>   false true
+@reflect func exactly(c: bool) -> void:
+	var big := 9007199254740993
+	var near: float?? = 9007199254740992.0
+	var none: float?? = None
+	print((big if c else None) == near, " ", (big if c else None) == none)
+
+
+#> 3.2.1f 3.2.4h 3.5.1e6: so it is beside an item, and in one
+#> call among_items(true)
+#>   false -1 false
+#>   -1 -1 0
+#>   -1 false
+#> call among_items(false)
+#>   true 1 true
+#>   1 1 1
+#>   1 true
+@reflect func among_items(c: bool) -> void:
+	var numbers: Array[int??] = [Some(None), None]
+	print((1 if c else None) in numbers, " ", numbers.find(1 if c else None), " ", numbers.has(1 if c else None))
+	var rows: Array[Array[int]??] = [Some(None), None]
+	var xs := [1]
+	print(rows.find([1] if c else None), " ", rows.find(xs if c else None), " ", rows.count(xs if c else None))
+	var none: int?? = None
+	print([2, 1 if c else None].find(none), " ", (1 if c else None) in [none])
+
+
+#> 3.2.1f 3.2.4h 3.5.1e6: an item that is always there, and a `None`, leave it to the others how many layers there are
+#> call other_items(true)
+#>   false true 1 false
+#> call other_items(false)
+#>   true false -1 true
+@reflect func other_items(c: bool) -> void:
+	var inner: int?? = Some(None)
+	var one: int? = None
+	print((1 if c else None) in [inner, None], " ", ([1] if c else None) in [Some(Some([1])), [2]], " ", [inner, 1].find(1 if c else None), " ", (1 if c else None) in [one, Some(Some(3))])
+
+
+#> 3.2.1g1 3.2.1g2 3.5.1e6: a `None` in `Some` is the outermost one there, without a condition too
+#> call within_some()
+#>   true false
+@reflect func within_some() -> void:
+	var one: int??? = Some(None)
+	var two: int??? = Some(Some(None))
+	print(Some(None) == one, " ", Some(None) == two)
+
+
+#> 3.2.1f 3.5.1e6: beside another condition with more layers, too
+#> call both_choose(true, true)
+#>   false false
+#> call both_choose(false, true)
+#>   false false
+#> call both_choose(false, false)
+#>   true true
+@reflect func both_choose(c: bool, d: bool) -> void:
+	var missing: int? = None
+	print((1 if c else None) == (Some(missing) if d else None), " ", ([1] if c else None) == (Some(Some([])) if d else None))
+
+
+#> 3.2.1f 3.5.1e6 3.6.1b: in an order it comes before all that is there
+#> call before_all(true)
+#>   false false
+#> call before_all(false)
+#>   true true
+@reflect func before_all(c: bool) -> void:
+	var inner: Array[int]?? = Some(None)
+	var number: int?? = Some(None)
+	print(([1] if c else None) < inner, " ", (1 if c else None) < number)
+
+
+#> 3.8.1b 3.2.1b 3.2.1f 3.5.1e6: a pattern that is a value is compared in the same way
+#> call matched()
+#>   outermost
+#>   outermost
+#>   behind
+const NEVER := false
+
+@reflect func matched() -> void:
+	var number: int?? = None
+	match number:
+		(1 if NEVER else None): print("outermost")
+		_: print("behind")
+	var rows: Array[int]?? = None
+	match rows:
+		([] if NEVER else None): print("outermost")
+		_: print("behind")
+	rows = Some(None)
+	match rows:
+		([1] if NEVER else None): print("outermost")
+		_: print("behind")
 
 
 #> 3.2.1f 3.2.1g2 3.2.1g3: a condition without a type of its own takes all layers of the type on the other side

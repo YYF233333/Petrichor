@@ -151,3 +151,12 @@ func nested() -> void:
 func f(o: int?) -> void:
 	var g := func(x: int = 1 if o == None else o): return o + x  #! no_operator at `o + x`
 	print(g.call())
+
+
+#> 3.5.4.4: the default of one lambda does not tell the type of the other one, in whatever order they stand
+func both[T](f: func(T) -> int, g: func(T) -> int) -> void:
+	pass
+
+func untold() -> void:
+	both(func(x): return 1, func(y = 2): return y)  #! needs_type at `x`
+	both(func(y = 2): return y, func(x): return 1)  #! needs_type at `x`

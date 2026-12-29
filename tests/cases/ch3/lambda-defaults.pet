@@ -382,3 +382,27 @@ func tries(o: int?) -> int?:
 	var zs: Array[int?] = ys
 	print(zs)
 	print(tries(1), " ", tries(None))
+
+
+#> 3.5.4.4 3.5.4.3: a type that is written with either of two lambdas is enough, and so is a default for each, or another argument
+#> call f()
+#>   both
+#>   both
+#>   both
+#>   6 5
+#>   3
+func both[T](f: func(T) -> int, g: func(T) -> int) -> void:
+	print("both")
+
+func at[T](v: T, f: func(T) -> int, g: func(T) -> int) -> void:
+	print(f.call(v), " ", g.call(v))
+
+@reflect func f() -> void:
+	both(func(x): return x + 1, func(y: int = 2): return y)
+	both(func(x: int): return x + 1, func(y = 2): return y)
+	both(func(x = 1): return x + 1, func(y = 2): return y)
+	at(5, func(x): return x + 1, func(y = 2): return y)
+	print(chain(2, func(x = 1): return x, func(y): return y + 1))
+
+func chain[T, U](v: T, f: func(T) -> U, g: func(U) -> int) -> int:
+	return g.call(f.call(v))
