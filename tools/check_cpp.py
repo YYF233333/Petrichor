@@ -1,7 +1,12 @@
 """Fails on C++ in the sources that is known to go wrong in a way no compiler
-reports: each message says why and what to write instead."""
+reports: each message says why and what to write instead.
 
+    python tools/check_cpp.py [FILE ...]    without files, each .cpp and .h that Git has under src/
+"""
+
+import os
 import re
+import subprocess
 import sys
 
 GODOT_VALUE = r"(?:godot::)?(?:String|StringName|Variant|Array|Dictionary|NodePath|Callable|Signal|Packed\w+Array|TypedArray<[^;=]*>)"
@@ -96,9 +101,15 @@ def check(path, text):
         yield line, "clang-format lays out a conditional in the else branch of another poorly; use if/else, a named temporary or parentheses instead."
 
 
+def tracked():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    names = subprocess.run(["git", "ls-files", "-z", "--", "src/*.cpp", "src/*.h"], cwd=root, capture_output=True, check=True).stdout.decode("utf-8")
+    return [path for name in names.split("\0")[:-1] if os.path.exists(path := os.path.join(root, name))]
+
+
 def main():
     errors = []
-    for path in sys.argv[1:]:
+    for path in sys.argv[1:] or tracked():
         with open(path, encoding="utf-8") as file:
             errors += [f"{path}:{line}: {message}" for line, message in sorted(check(path, file.read()))]
     for error in errors:

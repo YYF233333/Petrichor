@@ -5,7 +5,11 @@ command -v python >/dev/null 2>&1 || exit 0
 refs=$(cat)
 printf '%s\n' "$refs" | python tools/last_ci.py "$@"
 printf '%s\n' "$refs" | while read -r _ commit target _; do
+	case $commit in
+	*[!0]*) ;;
+	*) continue ;; # Zeros alone delete the branch.
+	esac
 	case $target in
-	refs/heads/dev | refs/heads/main | refs/heads/rebuild-0.6) python tools/check_all.py --verify "$commit" || exit 1 ;;
+	refs/heads/dev | refs/heads/main | refs/heads/rebuild-0.6 | refs/heads/rebuild-0.6-spec) python tools/check_all.py --verify "$commit" || exit 1 ;;
 	esac
 done

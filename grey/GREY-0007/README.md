@@ -10,9 +10,10 @@
 
 ## 材料索引
 
-- [交接对照](../../tests/tools/test_dispatch.py) 复核后新改动、目录外移入、缺少约定步骤。
-- [实跑记录](../../tools/check_all.py) 被测树、结束时的树和各组状态。
+- [交接对照](https://github.com/YYF233333/Petrichor/blob/cdd3a2011aa2011a3dd33a8700b200bf424a28e9/tests/tools/test_dispatch.py) 复核后新改动、目录外移入、缺少约定步骤。
+- [实跑记录](../../tools/check_all.py) 被测树、结束时的树、未入库文件和各组状态。
+- [推送钩子](../../tools/hooks/pre-push) 主线推送前按提交树核对全量通过记录。
 
 ## 本号入口
 
-`dispatch.py close` 在交接内容与范围、复核或实跑证据不一致时指出具体差异并给出本号。相同内容和完整证据应能通过。
+`python tools/check_all.py --verify`（由[推送钩子](../../tools/hooks/pre-push)和本机合入推送调用）在待推送提交缺少同树完整通过记录、运行期间源码改动或存在未入库文件时指出具体差异并给出本号。原 `tools/dispatch.py close` 入口随该脚本退役。

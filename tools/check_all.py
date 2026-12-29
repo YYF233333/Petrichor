@@ -29,7 +29,8 @@ and current binaries on both sides. Even a moved line can change the observation
 
 --verify looks for a run on exactly the tree of COMMIT (HEAD without one) in which every step
 below ended with 0. A step that is missing, that failed or that came later into this list is
-named, and the exit code is 1. A push of the main line asks for it (skills/merge.md).
+named, and the exit code is 1. A push of the main line asks for it (skills/merge.md). In a linked
+worktree the runs of the main one count too.
 
 What it does not say: anything of another platform (CI has Linux and macOS), of a release
 build, or of what a step itself skips. Each step prints that in its log.
@@ -73,7 +74,8 @@ GENERATORS = {
 
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
-    [*GENERATORS.items(), ["grey", [*PY, "-B", "tools/check_context.py"]], ["tools", [*PY, "-B", "-m", "unittest", "discover", "-s", "tests/tools", "-v"]]],
+    [*GENERATORS.items(), ["grey", [*PY, "-B", "tools/check_context.py"]], ["cpp", [*PY, "-B", "tools/check_cpp.py"]],
+     ["tools", [*PY, "-B", "-m", "unittest", "discover", "-s", "tests/tools", "-v"]]],
     # corek-trace is no default target, and SCons builds it only where it has no cached fixtures.
     [["lake", ["lake", "build"]]],
     [["corek-trace", ["lake", "build", "corek-trace"]]],
@@ -112,6 +114,7 @@ def steps_of(stages):
 
 STEPS = [name for name, _ in steps_of(STAGES)]
 CASES = ("cases", "mutants", "pairs")
+RECORD = "See grey/GREY-0007/README.md"
 DETAILS = (*CASES, "steps", "texts", "editor-real", "compiler-tests")
 
 
@@ -443,21 +446,27 @@ def problems(result, wanted):
     return found + [f"{name} was not run" for name in STEPS if name not in codes] + [f"{name} failed" for name in STEPS if codes.get(name)]
 
 
+def evidence():
+    """The folders of runs of this checkout and, for a linked worktree, of the main one."""
+    common = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+    return [RUNS, common.parent / "build/check"] if common.name == ".git" and common.parent != ROOT else [RUNS]
+
+
 def verify(commit):
     wanted = git("rev-parse", f"{commit}^{{tree}}")
     runs = []
-    for path in RUNS.glob("*/result.json"):
+    for path in (path for folder in evidence() for path in folder.glob("*/result.json")):
         result = json.loads(path.read_text(encoding="utf-8"))
         if result["tree"] == wanted:
             finished = result["finished_ns"] if "finished_ns" in result else path.stat().st_mtime_ns
             runs.append((finished, path.parent.name, problems(result, wanted)))
     if not runs:
-        print(f"{commit}: no run of tools/check_all.py on its tree {wanted[:10]}")
+        print(f"{commit}: no run of tools/check_all.py on its tree {wanted[:10]}\n{RECORD}")
         return 1
     # A run of some steps takes nothing back that a full one has shown, unless one of them failed.
     decisive = [run for run in runs if not run[2] or any(why.endswith(" failed") for why in run[2])]
     _, name, wrong = max(decisive or runs)
-    print(f"{commit}: {name}: " + ("; ".join(wrong) or "all steps passed"))
+    print(f"{commit}: {name}: " + ("; ".join(wrong) or "all steps passed") + (f"\n{RECORD}" if wrong else ""))
     return 1 if wrong else 0
 
 

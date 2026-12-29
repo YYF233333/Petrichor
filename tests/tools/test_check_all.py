@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,24 @@ from unittest.mock import patch
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import check_all as checks
+
+
+WORKFLOWS = ("ci", "contributor-checks", "lean", "spec")
+# What only these workflows run, and why check_all.py does not.
+ELSEWHERE = {
+    "tests/compiler/real_projects.py": "check_all.py calls it for the inputs of compiler-tests",
+    "src/ops/prims_c.py cross build/gen/ops/prims.gen.c build/gen/ops/include clang llvm-nm build/prims-cross": "compiles for the platforms that a release ships to",
+    "tests/exec/project_build.py godot --exe GODOT --pressure keeper": "the part of project-linked for Windows and macOS",
+}
+
+
+def scripts(workflow):
+    """The commands of a workflow that run a Python script or the tests of the tools, without what sets only how they report."""
+    text = re.sub(r"^\s*#.*$", "", workflow, flags=re.M).replace("\\\n", " ").replace("godot/${{ matrix.binary }}", "GODOT")
+    for command in re.findall(r"\bpython3?((?:[ \t]+[^\s;&|()]+)+)", text):
+        parts = [part for part in command.split() if part not in ("-B", "-v", "--staged")]
+        if parts[0].endswith(".py") or parts[:2] == ["-m", "unittest"]:
+            yield " ".join(parts)
 
 
 def invoke(*args):
@@ -52,6 +71,36 @@ class CheckAll(unittest.TestCase):
             self.assertEqual(checks.git("ls-tree", "--name-only", tree), "new.py\nseed.py")
             self.assertEqual(checks.git("show", f"{tree}:new.py"), "edited on disk")
             self.assertEqual(checks.git("show", f"{tree}:seed.py"), "changed")
+
+    def test_covers_what_ci_runs(self):
+        steps = {" ".join(part for part in command if part not in (sys.executable, "cd:lean", "-B", "-v")) for _, command in checks.steps_of(checks.STAGES)}
+        run = {name: set(scripts((ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8"))) for name in WORKFLOWS}
+        for name, commands in run.items():
+            with self.subTest(name):
+                self.assertTrue(commands)
+                self.assertEqual(commands - steps - ELSEWHERE.keys(), set())
+        self.assertEqual(ELSEWHERE.keys() - set.union(*run.values()), set())
+
+    def test_linked_worktree_shares_the_runs_of_the_main_one(self):
+        main, linked = self.root / "main", self.root / "linked"
+        with patch.dict(os.environ, {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, clear=True):
+            main.mkdir()
+            with patch.object(checks, "ROOT", main):
+                checks.git("init", "--quiet")
+                (main / "seed.py").touch()
+                checks.git("add", "seed.py")
+                checks.git("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=none", "commit", "--no-gpg-sign", "-qm", "Seed")
+                checks.git("worktree", "add", "-q", str(linked))
+                tree = checks.git("rev-parse", "HEAD^{tree}")
+            for root in (main, linked):
+                with self.subTest(root.name), patch.multiple(checks, ROOT=root, RUNS=root / "build/check"):
+                    self.assertEqual(invoke("--verify")[0], 1)
+            folder = main / "build/check/run"
+            folder.mkdir(parents=True)
+            (folder / "result.json").write_text(json.dumps({"tree": tree, "tree at the end": tree, "not in git": [], "steps": dict.fromkeys(checks.STEPS, 0)}), encoding="utf-8")
+            for root in (main, linked):
+                with self.subTest(root.name), patch.multiple(checks, ROOT=root, RUNS=root / "build/check"):
+                    self.assertEqual(invoke("--verify")[0], 0)
 
     def compare(self, old, new, *flags, **metadata):
         folder = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory(dir=self.root)))

@@ -1,4 +1,4 @@
-"""Check every portable entry and Grey reference, including when only its target moved."""
+"""Check every portable entry and Grey reference, also in code, including when only its target moved."""
 
 import argparse
 import io
@@ -32,6 +32,15 @@ def pages(names, staged):
     return result
 
 
+def named(staged):
+    """The Grey records whose paths stand in other files, each with the file."""
+    found = subprocess.run(["git", "grep", "-zIoE", "--no-color", "--no-line-number", "--no-column", *(["--cached"] if staged else []), "grey/GREY-[0-9]{4,}",
+                            "--", ".", ":(exclude)grey/", ":(exclude)thirdparty/"], cwd=ROOT, capture_output=True)
+    if found.returncode not in (0, 1):  # 1 is no match.
+        raise subprocess.CalledProcessError(found.returncode, found.args, found.stdout, found.stderr)
+    return sorted({tuple(line.split("\0")) for line in found.stdout.decode("utf-8").splitlines()})
+
+
 def check(staged):
     files = set(git("ls-files", "-z").decode().split("\0")[:-1])
     if not staged:
@@ -49,6 +58,10 @@ def check(staged):
             paths.add(parent)
             parent = parent.parent
     failed = grey.check([ROOT / p for p in sorted(archive)], lambda p: docs[p.relative_to(ROOT).as_posix()], paths.__contains__)
+    for source, record in named(staged):
+        if f"{record}/README.md" not in files:
+            print(f"{source}: missing {record}/README.md. Name the record that covers this now, or restore it.", file=sys.stderr)
+            failed = True
     if "@AGENTS.md" not in docs["CLAUDE.md"].splitlines() or "AGENTS.md" not in grey.links(docs["GEMINI.md"]):
         sys.exit("Route CLAUDE.md and GEMINI.md to AGENTS.md")
     seen, pending = set(), ["AGENTS.md"]

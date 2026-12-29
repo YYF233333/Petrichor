@@ -23,21 +23,6 @@
 
 还原一段协作里谁在何时知道什么，用[会话督导](supervise.md)。
 
-## 并行租约
-
-[dispatch.py](../tools/dispatch.py) 按槽名检查同批占用，识别不了别名和计划外占用。
-
-```json
-{"base":"HEAD","tasks":{"load":{"worktree":"build/load","slot":"linux-load","write":["tests/editor"],"checks":["project-load"]}}}
-```
-
-集成任务用 `"integration": true, "write": []`。可选的 `deadline` 和 `reserve_minutes` 属于顶层。
-
-```sh
-python tools/dispatch.py prepare build/round.json
-python tools/dispatch.py close build/round.lanes/load --result "$run/result.json"
-```
-
 ## 规范核对
 
 语言规则变更先单独提交规范。四方独立核对时，首轮材料按下表隔离。
