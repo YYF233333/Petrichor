@@ -6,6 +6,9 @@ namespace Basis.Godot
 
 /-- Between two whole numbers `/` goes towards 0, and what is left over has the sign of the first. -/
 asked IntArithmetic : "static func g(x: int, y: int): return [-x, x - y, x * y, x / y, x % y]\nstatic func f(): return [g(7, 3), g(-7, 3), 7 / 2.0, 2 ** 3, type_string(typeof(1 + 1.0)), type_string(typeof(2 ** 2.0))]\n" => "[[-7, 4, 21, 2, 1], [7, -10, -21, -2, -1], 3.5, 8, \"float\", \"float\"]"
+/-- Beside a `float` a whole number counts as the nearest one, on either side. There is no `%` for them. -/
+asked MixedArithmetic : "static func g(n: int, x: float): return [n + x, x - n, n * x, n / x, x / n, n ** x]\nstatic func f():\n\tvar far := 9007199254740993\n\tvar none := 0.0\n\treturn [g(3, 2.0), far + none == 9007199254740992.0]\n" => "[[5.0, -1.0, 6.0, 1.5, 0.66666666666667, 9.0], true]"
+asked MixedRemainder : "static func f():\n\tvar x := 2.5\n\treturn 7 % x\n" => "refused" saying "3: Parse Error: Invalid operands \"int\" and \"float\" for \"%\" operator."
 /-- An enum counts as its number in every operator, also beside another enum, whose cases it equals by the number. -/
 asked EnumCounts : "enum E { A = 1 }\nenum F { B = 1 }\nstatic func f():\n\tvar e := E.A\n\tvar g := F.B\n\treturn [e + 0.5, e | 2, e << 1, e == 1, e == 1.5, e < 2, e == g, e < g]\n" => "[1.5, 3, 2, true, false, true, true, false]"
 /-- Two cases of one enum with one number are equal. -/
