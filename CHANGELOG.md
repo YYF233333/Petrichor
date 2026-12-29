@@ -25,6 +25,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime reports `CallDepth` where an object or a class was needed, as at `Fields.new()` or `Once.a`, if the call depth leaves no room for a constructor or the first value of a member or static variable, and a static variable left without its value (`RequiredMissing`) at the first use of the class; both were at a declaration or at no line ([a66def38](https://github.com/YYF233333/Petrichor/commit/a66def38)).
 - Runtime reports `ReadOnly` for a change of a packed array inside of a read-only array or dictionary, as `rows[0][0] = 5` and `rows[0].append(5)`, where an array lost the change and a dictionary took it ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Runtime gives a copy of each packed array that comes out of a read-only array or dictionary, also through `duplicate()`, `values()`, `merged()` and `callv()`, so nothing that is done to it changes the container ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Language gives `hash()` in a constant the same value as at run time ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
@@ -104,6 +105,8 @@ Writing entries:
 
 ### Added
 
+- Language takes methods of values as functions, as in `hit.connect(xs.append)`, `ys.filter(xs.has)`, `a.connect(b.emit)` and `var stop := task.cancel`, also those of a struct; each keeps the value that it was taken from, a struct as it was and an array shared ([8d82bb18](https://github.com/YYF233333/Petrichor/commit/8d82bb18)).
+- Language takes utility functions as functions, as in `[1, -2].map(abs)`, `names.map(str)`, `hit.connect(print)` and `var f := sqrt`; one with several signatures, as `abs`, needs a place that says which function type it wants, and is reported as `overload` without ([8d82bb18](https://github.com/YYF233333/Petrichor/commit/8d82bb18)).
 - Language takes functions and methods of the engine in constants, as in `const ROOT := sqrt(2.0)` and `const RED := Color.from_rgba8(255, 0, 0)`, and constants with more than 65,536 items; they are worked out as the script loads, and an error in one is reported where it is read ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Language works out its own functions, conversions and math values when it checks the project, as in `enum E { A = abs(-3), B = int("12") }`, and an error in one is a compile error ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Language takes enums with fields, structs with arrays and packed arrays inside of arrays and dictionaries in constants, also in functions ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
