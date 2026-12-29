@@ -182,6 +182,16 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - `var g := d.get_or_add` is reported as `overload` for a `Dictionary[String, int]`. Spec §3.5.2 point 2 writes one signature for it whose second argument can be left out if the value type has a default, so it is a `func(String, int) -> int` with the last one optional. For a bare dictionary it is so. `src/ops/methods.txt` has two rows for the typed one, and only the shorter one asks for the default.
 - As values these are still `[unsupported]`: `call` and `bind` of a function, `connect` and `disconnect` of a signal, methods of a `PackedScene[T]`, and what a type has, as `Mode.try_from`, `Task.delay` and `Task.all` (spec §3.3.3; `methodOf` in `lean/Front/Check/Read.lean`).
 - A lambda in a method of a struct that uses `self` or a field is `[unsupported]`, as `return func(): return n + 1` in `struct S` with `var n: int` (spec §3.3.5; `lambdaHeads` in `lean/Front/Check/Program/Body/Capture.lean`).
+- A script that is preloaded by the name of a constant is no type (spec §2.3 point 7, §3.6.3; GDScript takes it):
+  ```gdscript
+  const PATH := "thing.pet"
+  const T := preload(PATH)           # preload("thing.pet") works
+
+  func f() -> void:
+  	print(T.K)                       # no_member
+  	var x: T = T.new()               # undeclared
+  ```
+  `lean/Front/Decls.lean` settles the aliases before any constant is worked out.
 - Two interfaces that ask for one method, one with a parameter of a type that has a form for the host and the other with `Variant`, are not merged. The second serves both (spec §2.1.3 point 2, §2.6.3 point 2):
   ```gdscript
   interface A:
