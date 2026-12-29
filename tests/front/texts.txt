@@ -969,8 +969,8 @@ Expected "int", found "float". Write "int(...)" to cut off the fraction.
                     ^
 Expected "One", found "int". Write "One(...)" to convert it.
 
-    floats(whole)
-           ^^^^^
+    var floats: Array[float] = applied(make_both(func(a): return [a]), 1)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Expected "Array[float]", found "Array[int]". Copy the items with assign() to convert them.
 
     var a: Result[float, String] = r

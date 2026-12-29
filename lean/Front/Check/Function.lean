@@ -175,7 +175,8 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
               .refuse (.mismatch u.ty (.builtin .bareArray)) (c.at_ (Front.Written.ofType t).at_)
             return some u
         | none =>
-          let unsaid : Judge St (Option View) :=
+          let unsaid : Judge St (Option View) := do
+            discard <| look (.goal n)
             .refuse (.needsType ((x.map (·.name)).getD 0)) ⟨c.site.piece, .name k.id⟩
           if rest then
             Step.on (fun s => restPlaces s i) fun
@@ -195,9 +196,9 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
               | some w =>
                 if default.isSome then
                   Step.put (do if ← Infer.circular w then some <$> later "functions" else Infer.known c.where_ w) fun r s =>
-                    match r with
-                    | .ok none => s
-                    | _ => s.put k.id { s.slot k.id with goal := r }
+                    match r, (s.slot k.id).goal with
+                    | .ok none, .ok _ => s
+                    | _, _ => s.put k.id { s.slot k.id with goal := r }
                 else
                   .want k.id do
                     if ← Infer.circular w then some <$> later "functions"
@@ -240,13 +241,16 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
     let paramWork := (params.zip defaultSteps).zipIdx
     let inferParam := params.any fun | .mk _ _ _ t _ _ d => t.isNone && d.isSome
     let glanced : Cx := { inner with inside := { inner.inside with gives := none } }
-    .each (params.zipIdx.map sign)
-      ≫ Step.on (fun s => !(ret.isSome || returns.isEmpty ||
-          ((s.slot n).goal.toOption.bind (·.bind Infer.function?)).any fun (_, _, r) => Infer.settled r.ty)) fun needsReturn =>
-        let glanceBody := needsReturn && !c.inside.seen
+    let check (s : St) : Step :=
+      let needsReturn := !(ret.isSome || returns.isEmpty ||
+        ((s.slot n).goal.toOption.bind (·.bind Infer.function?)).any fun (_, _, r) => Infer.settled r.ty)
+      let waiting := params.any fun | .mk k .. => (s.slot k.id).goal matches .error _
+      if c.inside.gives.isNone && waiting then .stay else
+        let seen := c.inside.seen && !((s.slot fn).goal matches .ok none)
+        let glanceBody := needsReturn && !seen
         let glanceParams := !glanceBody && inferParam && c.inside.gives.isNone
-        let checkedParams : Cx := { inner with inside := { inner.inside with seen := c.inside.seen || glanceBody || glanceParams } }
-        let checkedBody : Cx := { inner with inside := { inner.inside with seen := c.inside.seen || glanceBody } }
+        let checkedParams : Cx := { inner with inside := { inner.inside with seen := needsReturn || (inferParam && seen) } }
+        let checkedBody : Cx := { inner with inside := { inner.inside with seen := needsReturn } }
         (if glanceBody then
             .inLambda n b defaults (.each (paramWork.map (paramStep glanced)) ≫ own (.stop (.here (c.at_ n))) ≫ body glanced) true
           else if glanceParams then
@@ -255,6 +259,6 @@ def Cx.lambdaOf (c : Cx) (l : Syntax.Loc) (async : Bool) (name : Option Syntax.I
         ≫ .want fn (do match ← said with | some t => return some t | none => some <$> hang (returned c n returns))
         ≫ (if c.inside.gives.isNone then .stay else
             .inLambda n b defaults (.each (paramWork.map (paramStep checkedParams)) ≫ own type ≫ body checkedBody ≫ inner.ends (c.at_ n)))
-      ≫ .maybe n (do return some (← type, {}))
+    .each (params.zipIdx.map sign) ≫ .on id check ≫ .maybe n (do return some (← type, {}))
 
 end Check

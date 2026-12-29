@@ -111,10 +111,21 @@ def written? (c : Cx) : Expr → Option Step
   | .paren _ e => written? c e
   | _ => none
 
+/-- The last call can take a parameter type for a lambda from the place of its result. -/
+def takesLambda : Expr → Bool
+  | .paren _ e => takesLambda e
+  | .postfix _ _ ls => match ls.getLast? with
+    | some (.call _ args) => args.any fun
+      | .value e | .named _ _ e => (lambda? e).any fun l => l.params.any (!·.2.1)
+    | _ => false
+  | _ => false
+
 /-- An argument, before anything is known of it. -/
-def given : Arg → Call.Given
-  | .value e => { node := e.id, literal := literal? e, partly := isPartly e, lambda := lambda? e }
-  | .named l x e => { node := e.id, literal := literal? e, partly := isPartly e, lambda := lambda? e, name := some (x.name, l.id) }
+def given (a : Arg) : Call.Given :=
+  let (e, name) := match a with
+    | .value e => (e, none)
+    | .named l x e => (e, some (x.name, l.id))
+  { node := e.id, literal := literal? e, partly := isPartly e, lambda := lambda? e, nested := takesLambda e, name }
 
 /-- The call at `l` of what `b` stands for, a method `x` if it stands behind a dot. `args` works its arguments
 out. `on` is the name or member before that dot. -/
@@ -131,13 +142,13 @@ def call (c : Cx) (l : Loc) (b : Base) (as : List Arg) (args : Step) (x : Option
         | _ => .stay)
   else args ≫ .refused l.id (do .refuse (.notCallable (← look (.type b.node)).ty) (c.at_ b.node))
 
-/-- Looks at the lambdas `args` of the call `n`, each once all that it waits for has been looked at, as the arguments `done`
-have. What one says for certain is put in before the next. -/
+/-- Look at the remaining lambdas and calls of `n`. What the arguments `done` say for certain
+is put in before the next. -/
 def lookAt (c : Cx) (n : UInt32) : (most : Nat) → (done : List UInt32) → (args : List Call.Work) → Step
   | 0, _, _ => .stay
-  | most + 1, done, args => .calls n (Infer.settle c.where_ n done) ≫ .on (fun s => (s.slot n).callee) fun
+  | most + 1, done, args => .calls n (Infer.settle c.where_ n done (!args.isEmpty)) ≫ .on (fun s => (s.slot n).callee) fun
     | .error _ => .stay
-    | .ok k => match Call.next k.told args with
+    | .ok k => match Call.next k.told done args with
       | none => .stay
       | some a => a.step ≫ lookAt c n most (a.node :: done) (args.filter (·.node != a.node))
 
@@ -146,13 +157,26 @@ def arguments (c : Cx) (n : UInt32) (args : Cx → List Call.Work) : Step :=
   .on (fun s => match (s.slot n).callee with | .ok k => k.told | .error _ => []) fun told =>
     let once := args c
     let nodes := once.map (·.node)
-    let hangs := once.length > 1 && told.any fun t => t.by_ matches .returns _ || !t.after.isEmpty
+    let hangs := once.length > 1 && told.any fun t => (t.by_ matches .returns _ | .nested) || !t.after.isEmpty
     if !hangs then .each (once.map (·.step))
     else if c.inside.seen then .calls n (Infer.settle c.where_ n nodes) ≫ .each (once.map (·.step))
     else
-      let (lambdas, values) := (args { c with inside := { c.inside with gives := none } }).partition (·.written.isSome)
+      let (lambdas, others) := (args { c with inside := { c.inside with gives := none } }).partition (·.written.isSome)
+      let (calls, values) := others.partition fun a => told.any fun t => t.arg == a.node && (t.by_ matches .nested)
+      let later := lambdas ++ calls
+      -- Give the calls still waiting on one another the same inputs. A default
+      -- used here cannot decide a parameter in the next one (§3.5.4 point 4).
+      let defaults := Step.on id fun s =>
+        let waiting := (calls.filter fun a => (s.slot a.node).got matches .no _).map (·.node)
+        match (s.slot n).callee, waiting with
+        | .ok k, _ :: _ :: _ =>
+          let rest := args { c with inside := { c.inside with gives := none, seen := true } }
+          Step.calls n (pure { k with told := k.told.filter (!waiting.contains ·.arg) })
+            ≫ .each ((rest.filter (waiting.contains ·.node)).map (·.step))
+            ≫ .calls n (pure k) ≫ .calls n (Infer.settle c.where_ n nodes)
+        | _, _ => .stay
       .glance (.each (lambdas.filterMap (·.written)) ≫ .each (values.map (·.step))
-          ≫ lookAt c n (lambdas.length + 1) (values.map (·.node)) lambdas)
+          ≫ lookAt c n (later.length + 1) (values.map (·.node)) later ≫ defaults)
         ≫ .each ((args { c with inside := { c.inside with seen := true } }).map (·.step))
 
 /-- The call of the method `x`, where `written` are the items of the only argument if that is an array, and what works them out. `callv`

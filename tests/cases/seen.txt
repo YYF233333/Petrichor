@@ -138,6 +138,18 @@ review | ch3/functions.pet | 3.2.2c: the rest of the arguments is an array, and 
 review | ch3/functions.pet | 3.3.1d: `call_deferred` checks its arguments like `call`, and gives nothing
 author | ch3/functions.pet | 3.4.1c1 3.4.1c2: every signal tells where it is from, and the engine knows the connections of an open one
 author | ch3/functions.pet | 3.5.1e2: a function and a signal are compared with bare ones, if they could be handed over
+review | ch3/inner-call-refused.pet | 3.5.4.3 3.5.1a: with the type that it is told the body is checked, and what is wrong there is said once
+review | ch3/inner-call-refused.pet | 3.5.4.4: the default of a lambda beside it does not tell the inner one
+review | ch3/inner-call-refused.pet | 3.5.4.3: other arguments that conflict are what is wrong, and not the lambda that waits for them
+review | ch3/inner-call-refused.pet | 3.5.4.3 3.2.3.6: items without a common type tell nothing, and that is said of them alone
+review | ch3/inner-call-refused.pet | 3.5.4.3: two inner calls that each know their own type conflict, in whatever order they stand
+review | ch3/inner-call-refused.pet | 3.5.4.3: so do an inner call and a value beside it, also where they stand in a lambda or in another argument
+review | ch3/inner-call.pet | 3.5.4.3: the other argument gives the inner call its target
+review | ch3/inner-call.pet | 3.5.4.1 3.5.4.2 3.5.4.3: a function beside it tells the type by its parameter, by its result, or with a third argument
+review | ch3/inner-call.pet | 3.5.4.1 3.5.4.3: so does a value, the items of an array, or another inner call
+review | ch3/inner-call.pet | 3.5.4.1 3.5.4.3: what the inner call gives by itself counts beside the other arguments, which only fill in what it leaves open
+review | ch3/inner-call.pet | 3.5.4.3 3.2.3.6: a Variant from the inner call is what the others have in common with it
+review | ch3/inner-call.pet | 3.5.4.3 3.2.1h2: the body can hold such calls also where it is known what the lambda has to give
 review | ch3/item-by-item.pet | 1.4.2d: what stands in parentheses is called like the name in it
 review | ch3/item-by-item.pet | 2.6.1f4: the reasons of a stop are numbers with names, and an error of a conversion has a message
 review | ch3/item-by-item.pet | 3.1.2c 3.2.3: a condition between two `Variant` is one, and is constructed from like any other

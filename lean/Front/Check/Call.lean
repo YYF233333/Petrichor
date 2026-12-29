@@ -40,6 +40,7 @@ structure Given extends Engine.Arg where
   /-- What its place takes helps it, also where that is known only in part: a lambda, and `f.bind(x)`. -/
   partly : Bool := false
   lambda : Option Lambda := none
+  nested : Bool := false
   deriving Inhabited
 
 /-! ## What it goes to -/
@@ -359,7 +360,7 @@ def toldBy (k : Callee) (args : List Given) : List Told :=
         let (typed, bare) := entries.partition (·.2.1)
         { arg := g.node, by_ := l.by_, place := r, after := bare.map (·.2.2.2) }
           :: typed.map fun (k, _, isRest, p) => { arg := g.node, by_ := .param k isRest, place := p }
-      | _, _ => [{ arg := g.node, place := t }]
+      | _, _ => [{ arg := g.node, place := t, by_ := if g.nested then .nested else .value }]
 
 /-- `base` is the method `callv` of a function whose signature is known, which stands at `on`. -/
 def takesItems (s : St) (base : UInt32) (on : Option UInt32) : Bool :=
@@ -382,10 +383,17 @@ structure Work where
   /-- Of a lambda, the types that its parameters have written. -/
   written : Option Step := none
 
-/-- The argument that waits for the fewest others. -/
-def next (told : List Told) (args : List Work) : Option Work :=
-  let depth (a : Work) : Nat := ((told.find? (·.arg == a.node)).map (Infer.depth told (told.length + 1) ·.after)).getD 0
-  (List.range (told.length + 2)).findSome? fun d => args.find? (depth · = d)
+/-- A call at `T` can itself give an input for `T`. For places like `Both[T, U]`,
+start with the call for which the other arguments leave the fewest types open. -/
+def next (told : List Told) (done : List UInt32) (args : List Work) : Option Work :=
+  let known := (Infer.lookedAt told done).flatMap (Infer.opens ·.place.ty)
+  let depth (a : Work) : Nat := match told.find? (·.arg == a.node) with
+    | none => 0
+    | some t => match t.by_, t.place with
+      | .nested, .param _ => 0
+      | .nested, _ => 1 + ((Infer.opens t.place.ty).eraseDups.filter (!known.contains ·)).length
+      | _, _ => Infer.depth told (told.length + 1) t.after
+  args.minOn? depth
 
 /-- The argument `g`, which stands at the place `i` of the call `n`. `m` works it out. It
 becomes what its place wants, or waits where the signature is not chosen yet. -/
@@ -394,7 +402,12 @@ def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
     let k ← look (.callee n)
     let some t := k.param i (g.name.map (·.1)) | return none
     if t = .void then return none
-    if Infer.settled t.ty then return some t
+    -- A peer's result fills a gap. Keep the type the argument gave on its own.
+    if g.nested then
+      if k.looking || k.exact.isEmpty then return some t
+      if let some u ← Judge.look fun s : St => .ok (s.slot g.node).got.own then return some u
+    let t := if k.exact.isEmpty then t else t.subst k.exact
+    if g.nested || Infer.settled t.ty then return some t
     -- As with the `int` of `func(int) -> U`.
     if !g.partly then return none
     let some goal ← look (.goal n) | return some t

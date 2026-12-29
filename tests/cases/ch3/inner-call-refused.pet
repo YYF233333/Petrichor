@@ -1,0 +1,180 @@
+#> each case is a program
+
+
+#> 3.5.4.3 3.5.1a: with the type that it is told the body is checked, and what is wrong there is said once
+class Holder[T]:
+	pass
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	return Holder[T].new()
+
+func same[T](h: Holder[T], g: func(T) -> T) -> void: pass
+func same_turned[T](g: func(T) -> T, h: Holder[T]) -> void: pass
+func rows[T](h: Holder[T], g: func(Array[T]) -> T) -> void: pass
+func rows_turned[T](g: func(Array[T]) -> T, h: Holder[T]) -> void: pass
+func three[T](h: Holder[T], other: Holder[T], g: func(T) -> T) -> void: pass
+func three_turned[T](g: func(T) -> T, other: Holder[T], h: Holder[T]) -> void: pass
+func beside[T](h: Holder[T], other: Holder[T]) -> void: pass
+func beside_turned[T](other: Holder[T], h: Holder[T]) -> void: pass
+
+func f() -> void:
+	same(make_holder(func(a): return a + "s"), func(y: int): return y)  #! no_operator at `a + "s"`
+	same_turned(func(y: int): return y, make_holder(func(a): return a + "s"))  #! no_operator at `a + "s"`
+	rows(make_holder(func(a): return a + "s"), func(y: Array[int]): return y[0])  #! no_operator at `a + "s"`
+	rows_turned(func(y: Array[int]): return y[0], make_holder(func(a): return a + "s"))  #! no_operator at `a + "s"`
+	three(make_holder(func(a): return a + "s"), Holder[int].new(), func(y): return y)  #! no_operator at `a + "s"`
+	three_turned(func(y): return y, Holder[int].new(), make_holder(func(a): return a + "s"))  #! no_operator at `a + "s"`
+	beside(make_holder(func(a): return a + "s"), Holder[int].new())  #! no_operator at `a + "s"`
+	beside_turned(Holder[int].new(), make_holder(func(a): return a + "s"))  #! no_operator at `a + "s"`
+
+
+#> 3.5.4.4: the default of a lambda beside it does not tell the inner one
+class Holder[T]:
+	pass
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	return Holder[T].new()
+
+func number[T](h: Holder[T], g: func(T) -> int) -> void: pass
+func number_turned[T](g: func(T) -> int, h: Holder[T]) -> void: pass
+func value[T](h: Holder[T], g: func(T) -> int, x: T) -> void: pass
+
+func f() -> void:
+	number(make_holder(func(a): return a + 1), func(y = 2): return y)  #! needs_type at `func(a)`
+	number_turned(func(y = 2): return y, make_holder(func(a): return a + 1))  #! needs_type at `func(a)`
+	value(make_holder(func(a): return a + 1), func(y = 2): return y, 1)
+
+
+#> 3.5.4.3: other arguments that conflict are what is wrong, and not the lambda that waits for them
+class Holder[T]:
+	pass
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	return Holder[T].new()
+
+func three[T](h: Holder[T], one: Holder[T], other: Holder[T]) -> void: pass
+func three_turned[T](one: Holder[T], other: Holder[T], h: Holder[T]) -> void: pass
+
+func f() -> void:
+	three(make_holder(func(a): return a + 1), Holder[int].new(), Holder[String].new())  #! mismatch at `Holder[String].new()`
+	three_turned(Holder[int].new(), Holder[String].new(), make_holder(func(a): return a + 1))  #! mismatch at `Holder[String].new()`
+	three(make_holder(func(a: int): return a + 1), Holder[int].new(), Holder[String].new())  #! mismatch at `Holder[String].new()`
+
+
+#> 3.5.4.3 3.2.3.6: items without a common type tell nothing, and that is said of them alone
+class Holder[T]:
+	pass
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	return Holder[T].new()
+
+func items[T](h: Holder[T], xs: Array[T]) -> void: pass
+func items_turned[T](xs: Array[T], h: Holder[T]) -> void: pass
+
+func f() -> void:
+	items(make_holder(func(a): return a + 1), [1, "a"])  #! no_common_type at `[1, "a"]`
+	items_turned([1, "a"], make_holder(func(a): return a + 1))  #! no_common_type at `[1, "a"]`
+	items(make_holder(func(a: int): return a + 1), [1, "a"])  #! mismatch at `"a"`
+
+
+#> 3.5.4.3: a mistake in another argument is said once, and nothing of the lambda that waits for it
+class Holder[T]:
+	pass
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	return Holder[T].new()
+
+func value[T](h: Holder[T], x: T) -> void: pass
+func value_turned[T](x: T, h: Holder[T]) -> void: pass
+
+func f() -> void:
+	value(make_holder(func(a): return a + 1), nowhere)  #! undeclared at `nowhere`
+	value_turned(nowhere, make_holder(func(a): return a + 1))  #! undeclared at `nowhere`
+
+
+#> 3.2.2c 3.5.4.1 3.5.4.3: an argument that is left out, or a `None`, tells no type
+class Holder[T]:
+	pass
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	return Holder[T].new()
+
+func alone[T](h: Holder[T]) -> void: pass
+func perhaps[T](h: Holder[T], x: T? = None) -> void: pass
+
+func f() -> void:
+	alone(make_holder(func(a): return a + 1))  #! needs_type at `func(a)`
+	perhaps(make_holder(func(a): return a + 1))  #! needs_type at `func(a)`
+	perhaps(make_holder(func(a): return a + 1), None)  #! needs_type at `func(a)`
+	perhaps(make_holder(func(a): return a + 1), 1)
+
+
+#> 3.5.4.3: what the lambda gives back settles the rest, and is not taken from where the outer call goes
+class Both[T, U]:
+	var run: func(T) -> U
+
+	func _init(f: func(T) -> U) -> void:
+		run = f
+
+func make_both[T, U](f: func(T) -> U) -> Both[T, U]:
+	return Both[T, U].new(f)
+
+func applied[T, U](b: Both[T, U], x: T) -> U:
+	return b.run.call(x)
+
+func f() -> void:
+	var ints: Array[int] = applied(make_both(func(a): return [a]), 1)
+	var floats: Array[float] = applied(make_both(func(a): return [a]), 1)  #! mismatch at `applied(make_both(func(a): return [a]), 1)`
+	print(ints, floats)
+	print(applied(make_both(func(_a): return []), 1))  #! untyped at `func(_a): return []`
+
+
+#> 3.5.4.3: two inner calls that each know their own type conflict, in whatever order they stand
+class Holder[T]:
+	var run: func(T) -> String
+
+	func _init(given: func(T) -> String) -> void:
+		run = given
+
+func seeded[T](x: T, f: func(T) -> String) -> Holder[T]:
+	return Holder[T].new(f)
+
+func beside[T](one: Holder[T], other: Holder[T]) -> void: pass
+
+func f() -> void:
+	beside(seeded(2.5, func(a): return str(a)), seeded(1, func(b): return str(b)))  #! mismatch at `seeded(1, func(b): return str(b))`
+	beside(seeded(1, func(b): return str(b)), seeded(2.5, func(a): return str(a)))  #! mismatch at `seeded(2.5, func(a): return str(a))`
+
+
+#> 3.5.4.3: so do an inner call and a value beside it, also where they stand in a lambda or in another argument
+class Holder[T]:
+	var run: func(T) -> String
+
+	func _init(given: func(T) -> String) -> void:
+		run = given
+
+func seeded[T](_x: T, f: func(T) -> String) -> Holder[T]:
+	return Holder[T].new(f)
+
+func added[T](xs: Array[T], x: T) -> Array[T]:
+	return xs + [x]
+
+func told[T](h: Holder[T], xs: Array[T]) -> String:
+	return h.run.call(xs[0])
+
+func told_turned[T](xs: Array[T], h: Holder[T]) -> String:
+	return h.run.call(xs[0])
+
+func first_of[T](g: func() -> T, _x: T) -> T:
+	return g.call()
+
+func apply[T, U](x: T, f: func(T) -> U) -> U:
+	return f.call(x)
+
+func f() -> void:
+	print(told(seeded(2.5, func(a): return str(a)), added([1], 2)))  #! mismatch at `seeded(2.5, func(a): return str(a))`
+	print(told_turned(added([1], 2), seeded(2.5, func(a): return str(a))))  #! mismatch at `seeded(2.5, func(a): return str(a))`
+	print(first_of(func(): return told(seeded(2.5, func(a): return str(a)), added([1], 2)), ""))  #! mismatch at `seeded(2.5, func(a): return str(a))`
+	print(first_of(func(): return told_turned(added([1], 2), seeded(2.5, func(a): return str(a))), ""))  #! mismatch at `seeded(2.5, func(a): return str(a))`
+	print(apply(told(seeded(2.5, func(a): return str(a)), added([1], 2)), func(s): return s))  #! mismatch at `seeded(2.5, func(a): return str(a))`
+	print(apply(told_turned(added([1], 2), seeded(2.5, func(a): return str(a))), func(s): return s))  #! mismatch at `seeded(2.5, func(a): return str(a))`

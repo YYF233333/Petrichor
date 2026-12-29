@@ -148,6 +148,8 @@ structure Inferred where
 inductive Teller where
   /-- In its own value. -/
   | value
+  /-- In the result of a call whose lambda can need a target. -/
+  | nested
   /-- In what a lambda gives. -/
   | returns (rs : List Syntax.Exit)
   /-- In the type that a lambda has for its result, at this node. -/
@@ -191,6 +193,8 @@ structure Callee where
   infers : Option Inferred := none
   /-- Of the arguments that are given, those whose places are open until then. -/
   told   : List Told := []
+  /-- Some arguments can still bring inputs of their own. -/
+  looking : Bool := false
   /-- What was open and is put in already, as the arguments have told just what it is (`Infer.settle`). -/
   exact  : Subst SigNames := []
   /-- Each argument has the type that it has by itself, also a literal: `len([1, 2])`. -/
@@ -212,11 +216,10 @@ def Callee.param (c : Callee) (i : Nat) (name : Option NameId := none) : Option 
   | none => c.params[i]?.or c.rest
   | some x => ((c.fields.findIdx? (·.1 == x)).bind (c.params[·]?)).or ((c.sets.lookup x).map (·.type))
 
-/-- The same with these types for some that were open. -/
+/-- Keep the parameters open for nested calls that can supply their own types. -/
 def Callee.put (c : Callee) (σ : Subst SigNames) : Callee :=
   { c with
-    params := c.params.map (·.subst σ), rest := c.rest.map (·.subst σ), result := c.result.subst σ
-    sets := c.sets.map fun (x, s) => (x, { s with type := s.type.subst σ })
+    result := c.result.subst σ
     told := c.told.map fun t => { t with place := t.place.subst σ, after := t.after.map (·.subst σ) }
     exact := c.exact ++ σ }
 

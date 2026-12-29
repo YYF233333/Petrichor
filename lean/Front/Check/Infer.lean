@@ -306,36 +306,86 @@ def depth (ts : List Told) : (most : Nat) → (ps : List View) → Nat
 /-- What the argument `t` of the call `n` tells, which has been looked at. -/
 def tellsOf (n : UInt32) (t : Told) : Judge St (List Tell) := do
   match t.by_ with
-  | .value => return tells n t.place.ty (← Step.shape t.arg)
+  | .value | .nested => return tells n t.place.ty (← Step.shape t.arg)
   | .returns rs => return (← Step.given rs).flatMap (tells n t.place.ty)
   | .result fn => return (← look (.goal fn)).toList.flatMap fun r => tells n t.place.ty (.val t.arg r {})
   | .param k isRest => return (← look (.goal k)).toList.flatMap fun u => bound n t.place.ty (if isRest then (Front.restElem u).ty else u.ty)
 
-/-- The type `p`, with what the arguments of the call tell of the open types in it, and then its place. `none`: that is too
-little. All that tells of them has been looked at. -/
+def inputs (w : Where) (n : UInt32) (k : Callee) (os : List (UInt32 × Nat)) :
+    Judge St (List Tell × List Reason × UInt32) := do
+  let sources := k.told.filter fun t => (opens t.place.ty).any os.contains
+  let (waiting, ready) ← Judge.look fun s : St => .ok <| sources.partitionMap fun t =>
+    match t.by_, (s.slot t.arg).got with
+    | .nested, .no r => .inl r
+    | _, _ => .inr t
+  let said ← ready.mapM (tellsOf n)
+  let at_ := match ready with | [t] => t.arg | _ => n
+  return ((← said.flatten.mapM (climbed w n)).flatten, waiting, at_)
+
+/-- What the arguments of the enclosing call tell of this part of its parameter. -/
+def beside (w : Where) (p : Ty) : Judge St Ty := do
+  let os := (opens p).eraseDups
+  let some (n, _) := os.head? | return p
+  let k ← look (.callee n)
+  let (ts, waiting, at_) ← inputs w n k os
+  -- The call asking for its place is itself among those waiting.
+  if let (true, r :: _ :: _) := (k.looking, waiting) then .stop r
+  let mut σ : Subst Unit := k.exact.map fun (x, t) => (x, t.ty)
+  for (_, i) in os do
+    if let some t ← found w ts i then
+      σ := (⟨⟨0xFFFFFFFE, n⟩, i⟩, t) :: σ
+    else
+      let ss := into ts i
+      if (Shape.outlines ss).isNone then discard <| together w at_ ss
+  return p.subst σ
+
+/-- Ask the enclosing call only for a missing part. In a place `Both[T, U]` we can
+need `T` before we have a value that will help decide `U`. The place can also be a
+single open type that the other arguments know to be a `Both`. -/
+def supplied (w : Where) (n : UInt32) (result : Ty) (ts : List Tell) (i : Nat) : Judge St (Option Ty) := do
+  if let some t ← found w ts i then return some t
+  let some goal ← look (.goal n) | return none
+  if settled goal.ty || !(opens result).contains (n, i) then return none
+  let part (t : Ty) : Judge St (Option Ty) := do
+    return (← (outward n result t).mapM (climbed w n)).flatten.findSome? fun
+      | .same j u | .to_ j u => if i = j then some u else none
+      | _ => none
+  let target ← match ← part goal.ty with
+    | some u => some <$> beside w u
+    | none => part (← beside w goal.ty)
+  let some t := target.filter settled | return none
+  filled w.Δ t (into ts i)
+
+/-- The type of a lambda parameter or result once all its open types are known. -/
 def known (w : Where) (p : View) : Judge St (Option View) := do
   let os := (opens p.ty).eraseDups
   let some (n, _) := os.head? | return some p
   let k ← look (.callee n)
-  let said ← (k.told.filter fun t => (opens t.place.ty).any os.contains).mapM (tellsOf n)
-  let ts := (← (said.flatten ++ (← place n k.result.ty)).mapM (climbed w n)).flatten
-  let mut found_ : Subst SigNames := []
+  let (ts, waiting, _) ← inputs w n k os
+  let ts := ts ++ (← (← place n k.result.ty).mapM (climbed w n)).flatten
+  let mut σ : Subst SigNames := []
   for (_, i) in os do
-    let some t ← found w ts i | return none
-    found_ := (⟨⟨0xFFFFFFFE, n⟩, i⟩, t.unnamed) :: found_
-  return some (p.subst found_)
+    let some u ← supplied w n k.result.ty ts i | do
+      if let r :: _ := waiting then .stop r
+      return none
+    σ := (⟨⟨0xFFFFFFFE, n⟩, i⟩, u.unnamed) :: σ
+  return some (p.subst σ)
+
+def lookedAt (ts : List Told) (args : List UInt32) : List Told :=
+  ts.filter fun t => (t.by_ matches .param ..) || args.contains t.arg
 
 /-- What the call `n` goes to, with the open types put in of which its place, or one of the arguments `args`, says just what they
 are (§3.5.4 point 1). These have been looked at. One with an error tells nothing, and says so when it is checked. -/
-def settle (w : Where) (n : UInt32) (args : List UInt32) : Judge St Callee := do
+def settle (w : Where) (n : UInt32) (args : List UInt32) (looking := false) : Judge St Callee := do
   let k ← look (.callee n)
   let exactly (j : Judge St (List Tell)) : Judge St (Subst SigNames) := .orElse [] do
     return (← (← j).mapM (climbed w n)).flatten.filterMap fun
       | .same i t => if settled t then some (⟨⟨0xFFFFFFFE, n⟩, i⟩, t.unnamed) else none
       | _ => none
-  let looked := k.told.filter fun t => (t.by_ matches .param ..) || args.contains t.arg
-  let σ := (← exactly (place n k.result.ty)) ++ (← looked.mapM (exactly <| tellsOf n ·)).flatten
-  return if σ.isEmpty then k else k.put σ
+  -- The first to say what a type is decides. The others are held to it, and an inner call keeps the type that it has by itself.
+  let (calls, others) := (lookedAt k.told args).partition (·.by_ matches .nested)
+  let σ := (← exactly (place n k.result.ty)) ++ (← (others ++ calls).mapM (exactly <| tellsOf n ·)).flatten
+  return { (if σ.isEmpty then k else k.put σ) with looking }
 
 /-- A lambda that waits for a `p` waits for what it gives itself, as in `xs.reduce(func(acc, x): return acc + x, 0)`. -/
 def circular (p : View) : Judge St Bool := do

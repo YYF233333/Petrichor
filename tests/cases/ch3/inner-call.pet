@@ -1,0 +1,709 @@
+#> each case is a program
+
+
+#> 3.5.4.3: the other argument gives the inner call its target
+#> call f()
+class Holder[T]:
+	pass
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	return Holder[T].new()
+
+func outer[T](h: Holder[T], g: func(T) -> T) -> void:
+	pass
+
+func turned[T](g: func(T) -> T, h: Holder[T]) -> void:
+	pass
+
+@reflect func f() -> void:
+	outer(make_holder(func(a): return a + 1), func(y: int): return y)
+	turned(func(y: int): return y, make_holder(func(a): return a + 1))
+
+
+#> 3.5.4.1 3.5.4.2 3.5.4.3: a function beside it tells the type by its parameter, by its result, or with a third argument
+#> call f()
+#>   3
+#>   3
+#>   4
+#>   4
+#>   5
+#>   5
+#>   6
+#>   6
+#>   7
+#>   7
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func same[T](h: Holder[T], g: func(T) -> T) -> Holder[T]:
+	return h
+
+func same_turned[T](g: func(T) -> T, h: Holder[T]) -> Holder[T]:
+	return h
+
+func rows[T](h: Holder[T], g: func(Array[T]) -> T) -> Holder[T]:
+	return h
+
+func rows_turned[T](g: func(Array[T]) -> T, h: Holder[T]) -> Holder[T]:
+	return h
+
+func three[T](h: Holder[T], other: Holder[T], g: func(T) -> T) -> Holder[T]:
+	return h
+
+func three_turned[T](g: func(T) -> T, other: Holder[T], h: Holder[T]) -> Holder[T]:
+	return h
+
+func number[T](h: Holder[T], g: func(T) -> int) -> Holder[T]:
+	return h
+
+func number_turned[T](g: func(T) -> int, h: Holder[T]) -> Holder[T]:
+	return h
+
+@reflect func f() -> void:
+	print(same(make_holder(func(a): return a + 1), func(y: int): return y).tell(2))
+	print(same_turned(func(y: int): return y, make_holder(func(a): return a + 1)).tell(2))
+	print(rows(make_holder(func(a): return a + 2), func(y: Array[int]): return y[0]).tell(2))
+	print(rows_turned(func(y: Array[int]): return y[0], make_holder(func(a): return a + 2)).tell(2))
+	print(three(make_holder(func(a): return a + 3), Holder[int].new(), func(y): return y).tell(2))
+	print(three_turned(func(y): return y, Holder[int].new(), make_holder(func(a): return a + 3)).tell(2))
+	print(number(make_holder(func(a): return a + 4), func(y: int = 2): return y).tell(2))
+	print(number_turned(func(y: int = 2): return y, make_holder(func(a): return a + 4)).tell(2))
+	# Here the inner call tells the other lambda.
+	print(same(make_holder(func(a: int): return a + 5), func(y): return y).tell(2))
+	print(same_turned(func(y): return y, make_holder(func(a: int): return a + 5)).tell(2))
+
+
+#> 3.5.4.1 3.5.4.3: so does a value, the items of an array, or another inner call
+#> call f()
+#>   3
+#>   3
+#>   2 2
+#>   ["2"] ["2"]
+#>   ["2.0", "3.5"] ["2.0", "3.5"]
+#>   3 4 5
+#>   5 4 3
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func beside[T](h: Holder[T], other: Holder[T]) -> Holder[T]:
+	return h
+
+func beside_turned[T](other: Holder[T], h: Holder[T]) -> Holder[T]:
+	return h
+
+func value[T](h: Holder[T], x: T) -> String:
+	return h.tell(x)
+
+func value_turned[T](x: T, h: Holder[T]) -> String:
+	return h.tell(x)
+
+func items[T](h: Holder[T], xs: Array[T]) -> Array[String]:
+	return xs.map(func(x): return h.tell(x))
+
+func items_turned[T](xs: Array[T], h: Holder[T]) -> Array[String]:
+	return xs.map(func(x): return h.tell(x))
+
+func every[T](a: Holder[T], b: Holder[T], c: Holder[T], x: T) -> String:
+	return a.tell(x) + " " + b.tell(x) + " " + c.tell(x)
+
+@reflect func f() -> void:
+	print(beside(make_holder(func(a): return a + 1), Holder[int].new()).tell(2))
+	print(beside_turned(Holder[int].new(), make_holder(func(a): return a + 1)).tell(2))
+	print(value(make_holder(func(a): return a + 1), 1), " ", value_turned(1, make_holder(func(a): return a + 1)))
+	print(items(make_holder(func(a): return a + 1), [1]), " ", items_turned([1], make_holder(func(a): return a + 1)))
+	print(items(make_holder(func(a): return a + 1), [1, 2.5]), " ", items_turned([1, 2.5], make_holder(func(a): return a + 1)))
+	print(every(make_holder(func(a): return a + 1), make_holder(func(b): return b + 2), make_holder(func(c: int): return c + 3), 2))
+	print(every(make_holder(func(c: int): return c + 3), make_holder(func(b): return b + 2), make_holder(func(a): return a + 1), 2))
+
+
+#> 3.5.4.2 3.5.4.3: all the other arguments settle the type together before the lambda gets it
+#> call f()
+#>   2.0 3.5
+#>   2.0 3.5
+#>   2.0 3.5
+#>   2.0 3.5
+#>   3.5 2.0
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func before[T](h: Holder[T], x: T, y: T) -> String:
+	return h.tell(x) + " " + h.tell(y)
+
+func between[T](x: T, h: Holder[T], y: T) -> String:
+	return h.tell(x) + " " + h.tell(y)
+
+func behind[T](x: T, y: T, h: Holder[T]) -> String:
+	return h.tell(x) + " " + h.tell(y)
+
+func given[T](h: Holder[T], x: T, g: func() -> T) -> String:
+	return h.tell(x) + " " + h.tell(g.call())
+
+func given_turned[T](g: func() -> T, x: T, h: Holder[T]) -> String:
+	return h.tell(g.call()) + " " + h.tell(x)
+
+@reflect func f() -> void:
+	print(before(make_holder(func(a): return a + 1), 1, 2.5))
+	print(between(1, make_holder(func(a): return a + 1), 2.5))
+	print(behind(1, 2.5, make_holder(func(a): return a + 1)))
+	print(given(make_holder(func(a): return a + 1), 1, func(): return 2.5))
+	print(given_turned(func(): return 2.5, 1, make_holder(func(a): return a + 1)))
+
+
+#> 3.5.4.3 3.2.3.4: the type can be one that may be missing, or the nearest class above two others
+#> call f()
+#>   5 1
+#>   3 4
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+class Item:
+	var power: int = 0
+
+class Axe extends Item:
+	func _init() -> void:
+		power = 3
+
+class Bow extends Item:
+	func _init() -> void:
+		power = 4
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func value[T](h: Holder[T], x: T) -> Holder[T]:
+	return h
+
+func two[T](h: Holder[T], x: T, y: T) -> String:
+	return h.tell(x) + " " + h.tell(y)
+
+func maybe(n: int) -> int?:
+	return None if n == 0 else n
+
+@reflect func f() -> void:
+	var h := value(make_holder(func(a): return a.unwrap_or(0) + 1), maybe(4))
+	print(h.tell(4), " ", h.tell(None))
+	print(two(make_holder(func(a): return a.power), Axe.new(), Bow.new()))
+
+
+#> 3.5.4.1 3.5.4.3: a type parameter that only the inner lambda can tell does not keep the other one waiting
+#> call f()
+#>   [1] true
+#>   2 2
+class Both[T, U]:
+	var run: func(T) -> U
+
+	func _init(f: func(T) -> U) -> void:
+		run = f
+
+func make_both[T, U](f: func(T) -> U) -> Both[T, U]:
+	return Both[T, U].new(f)
+
+func applied[T, U](b: Both[T, U], x: T) -> U:
+	return b.run.call(x)
+
+func applied_turned[T, U](x: T, b: Both[T, U]) -> U:
+	return b.run.call(x)
+
+func chained[T, U, V](g: Both[U, V], f: Both[T, U], x: T) -> V:
+	return g.run.call(f.run.call(x))
+
+func chained_turned[T, U, V](x: T, f: Both[T, U], g: Both[U, V]) -> V:
+	return g.run.call(f.run.call(x))
+
+func ints(xs: Array[int]) -> void:
+	pass
+
+func whole(n: int) -> void:
+	pass
+
+@reflect func f() -> void:
+	var xs := applied(make_both(func(a): return [a]), 1)
+	ints(xs)
+	print(xs, " ", applied_turned(2.5, make_both(func(a): return a > 1)))
+	var m := chained(make_both(func(rows): return rows.size()), make_both(func(a): return [a, a]), 7)
+	var n := chained_turned(7, make_both(func(a): return [a, a]), make_both(func(rows): return rows.size()))
+	whole(m)
+	whole(n)
+	print(m, " ", n)
+
+
+#> 3.5.4.1 3.5.4.2 3.5.4.3: an inner call with arguments of its own, with two lambdas, or with one that gives nothing back
+#> call f()
+#>   1.5 1.5
+#>   4 [3]
+#>   4
+#>   done
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+func folded[T, U](k: U, f: func(T, U) -> String) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return f.call(x, k)
+	return h
+
+func paired[T, U, V](f: func(T) -> U, g: func(T) -> V) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x)) + " " + str(g.call(x))
+	return h
+
+func sunk[T](f: func(T) -> void) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T):
+		f.call(x)
+		return "done"
+	return h
+
+func value[T](h: Holder[T], x: T) -> String:
+	return h.tell(x)
+
+func value_turned[T](x: T, h: Holder[T]) -> String:
+	return h.tell(x)
+
+@reflect func f() -> void:
+	print(value(folded(0.5, func(a, k): return str(k * a)), 3), " ", value_turned(3, folded(0.5, func(a, k): return str(k * a))))
+	print(value(paired(func(a): return a + 1, func(a): return [a]), 3))
+	print(value(sunk(func(a): print(a + 1)), 3))
+
+
+#> 3.5.4.1 3.5.4.3 3.1.1.1: through a parameter that can be missing, one of a base class, or one of any type
+#> call f()
+#>   2
+#>   2
+#>   3
+#>   3
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+class Kept[T] extends Holder[T]:
+	pass
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func make_kept[T, U](f: func(T) -> U) -> Kept[T]:
+	var h := Kept[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func value[T](h: Holder[T], x: T) -> String:
+	return h.tell(x)
+
+func perhaps[T](h: Holder[T]?, x: T) -> String:
+	return h.unwrap().tell(x)
+
+func left[T](a: T, b: T) -> T:
+	return a
+
+func right[T](a: T, b: T) -> T:
+	return b
+
+@reflect func f() -> void:
+	print(perhaps(make_holder(func(a): return a + 1), 1))
+	print(value(make_kept(func(a): return a + 1), 1))
+	print(left(make_holder(func(a): return a + 1), Holder[int].new()).tell(2))
+	print(right(Holder[int].new(), make_holder(func(a): return a + 1)).tell(2))
+
+
+#> 2.7.2.3 3.5.4.3: the inner call can be a constructor that leaves its type arguments out
+#> call f()
+#>   2 2
+class Holder[T]:
+	var run: func(T) -> String
+
+	func _init(given: func(T) -> String) -> void:
+		run = given
+
+func value[T](h: Holder[T], x: T) -> String:
+	return h.run.call(x)
+
+func value_turned[T](x: T, h: Holder[T]) -> String:
+	return h.run.call(x)
+
+@reflect func f() -> void:
+	print(value(Holder.new(func(a): return str(a + 1)), 1), " ", value_turned(1, Holder.new(func(a): return str(a + 1))))
+
+
+#> 2.7.2.3 3.5.4.3: the outer one can construct an object, a struct or a case of an enum
+#> call f()
+#>   2
+#>   2 2
+#>   2
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+class Stand[T]:
+	var text: String = ""
+
+	func _init(h: Holder[T], x: T) -> void:
+		text = h.tell(x)
+
+struct Slot[T]:
+	var h: Holder[T]
+	var x: T
+
+enum Box[T] { Empty, Full(h: Holder[T], x: T) }
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+@reflect func f() -> void:
+	print(Stand.new(make_holder(func(a): return a + 1), 1).text)
+	var s := Slot(h = make_holder(func(a): return a + 1), x = 1)
+	var r := Slot(x = 1, h = make_holder(func(a): return a + 1))
+	print(s.h.tell(s.x), " ", r.h.tell(r.x))
+	match Box.Full(h = make_holder(func(a): return a + 1), x = 1):
+		Box.Full(h = var h, x = var x): print(h.tell(x))
+		Box.Empty: print("empty")
+
+
+#> 3.5.4.1 3.5.4.3: any number of arguments behind it settle the type
+#> call f()
+#>   ["2.0", "3.5"]
+#>   ["2"]
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func each[T](h: Holder[T], ...xs: Array[T]) -> Array[String]:
+	return xs.map(func(x): return h.tell(x))
+
+@reflect func f() -> void:
+	print(each(make_holder(func(a): return a + 1), 1, 2.5))
+	print(each(make_holder(func(a): return a + 1), 1))
+
+
+#> 3.2.2c 3.5.4.3 3.5.4.4: what is told from outside comes before a default in the inner call
+#> call f()
+#>   0.375 0.375
+#>   0.25
+#>   0.25
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func value[T](h: Holder[T], x: T) -> String:
+	return h.tell(x)
+
+func value_turned[T](x: T, h: Holder[T]) -> String:
+	return h.tell(x)
+
+func same[T](h: Holder[T], g: func(T) -> T) -> Holder[T]:
+	return h
+
+func same_turned[T](g: func(T) -> T, h: Holder[T]) -> Holder[T]:
+	return h
+
+@reflect func f() -> void:
+	print(value(make_holder(func(a = 2): return a / 4), 1.5), " ", value_turned(1.5, make_holder(func(a = 2): return a / 4)))
+	print(same(make_holder(func(a = 2): return a / 4), func(y: float): return y).tell(1))
+	print(same_turned(func(y: float): return y, make_holder(func(a = 2): return a / 4)).tell(1))
+
+
+#> 3.5.4.3: what an inner lambda leaves open comes from the other argument too
+#> call f()
+#>   [] []
+func either[T](a: T?, b: T) -> T:
+	return a.unwrap_or(b)
+
+func either_turned[T](b: T, a: T?) -> T:
+	return a.unwrap_or(b)
+
+func ints(xs: Array[int]) -> void:
+	pass
+
+@reflect func f() -> void:
+	var o: int? = 1
+	var xs := either(o.map(func(_x): return []), [1])
+	var ys := either_turned([1], o.map(func(_x): return []))
+	ints(xs)
+	ints(ys)
+	print(xs, " ", ys)
+
+
+#> 4.1.1.1b 3.5.4.2 3.5.4.3: each argument is worked out once and in the order written, whichever of them tells the type
+#> call f()
+#>   k
+#>   made
+#>   x
+#>   called
+#>   13
+#>   x
+#>   k
+#>   made
+#>   called
+#>   13
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+func folded[T, U](k: U, f: func(T, U) -> String) -> Holder[T]:
+	print("made")
+	var h := Holder[T].new()
+	h.run = func(x: T): return f.call(x, k)
+	return h
+
+func said[T](text: String, x: T) -> T:
+	print(text)
+	return x
+
+func value[T](h: Holder[T], x: T) -> String:
+	print("called")
+	return h.tell(x)
+
+func value_turned[T](x: T, h: Holder[T]) -> String:
+	print("called")
+	return h.tell(x)
+
+@reflect func f() -> void:
+	print(value(folded(said("k", 10), func(a, k): return str(a + k)), said("x", 3)))
+	print(value_turned(said("x", 3), folded(said("k", 10), func(a, k): return str(a + k))))
+
+
+#> 3.5.4.3: calls within calls, each told by the one it holds
+#> call f()
+#>   1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 -
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return "-" if run == None else run.unwrap().call(x)
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func joined[T](a: Holder[T], b: Holder[T]) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return a.tell(x) + " " + b.tell(x)
+	return h
+
+@reflect func f() -> void:
+	var h := joined(make_holder(func(a): return a + 1),
+		joined(make_holder(func(a): return a + 2),
+		joined(make_holder(func(a): return a + 3),
+		joined(make_holder(func(a): return a + 4),
+		joined(make_holder(func(a): return a + 5),
+		joined(make_holder(func(a): return a + 6),
+		joined(make_holder(func(a): return a + 7),
+		joined(make_holder(func(a): return a + 8),
+		joined(make_holder(func(a): return a + 9),
+		joined(make_holder(func(a): return a + 10),
+		joined(make_holder(func(a): return a + 11),
+		joined(make_holder(func(a): return a + 12),
+		joined(make_holder(func(a): return a + 13),
+		joined(make_holder(func(a): return a + 14),
+		joined(make_holder(func(a): return a + 15),
+		joined(make_holder(func(a): return a + 16),
+		joined(make_holder(func(a): return a + 17),
+		joined(make_holder(func(a): return a + 18),
+		joined(make_holder(func(a): return a + 19),
+		joined(make_holder(func(a): return a + 20),
+		joined(make_holder(func(a): return a + 21),
+		joined(make_holder(func(a): return a + 22),
+		joined(make_holder(func(a): return a + 23),
+		joined(make_holder(func(a): return a + 24),
+		Holder[int].new()))))))))))))))))))))))))
+	print(h.tell(0))
+
+
+#> 3.5.4.3 3.3.5b: a lambda that was told its type tells it to a call in its body
+#> call f()
+#>   15
+#>   2
+class Holder[T]:
+	var run: (func(T) -> String)? = None
+
+	func tell(x: T) -> String:
+		return run.unwrap().call(x)
+
+func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+	var h := Holder[T].new()
+	h.run = func(x: T): return str(f.call(x))
+	return h
+
+func over[T](h: Holder[T], x: T) -> Holder[T]:
+	return h
+
+@reflect func f() -> void:
+	print(over(make_holder(func(a): return over(make_holder(func(b): return b + a), a).tell(10)), 1).tell(5))
+	print(over(
+		make_holder(func(a1): return over(
+		make_holder(func(a2): return over(
+		make_holder(func(a3): return over(
+		make_holder(func(a4): return over(
+		make_holder(func(a5): return over(
+		make_holder(func(a6): return over(
+		make_holder(func(a7): return over(
+		make_holder(func(a8): return over(
+		make_holder(func(a9): return over(
+		make_holder(func(a10): return over(
+		make_holder(func(a11): return over(
+		make_holder(func(a12): return over(
+		make_holder(func(a13): return over(
+		make_holder(func(a14): return over(
+		make_holder(func(a15): return over(
+		make_holder(func(a16): return a16 + 1),
+		a15).tell(a15)),
+		a14).tell(a14)),
+		a13).tell(a13)),
+		a12).tell(a12)),
+		a11).tell(a11)),
+		a10).tell(a10)),
+		a9).tell(a9)),
+		a8).tell(a8)),
+		a7).tell(a7)),
+		a6).tell(a6)),
+		a5).tell(a5)),
+		a4).tell(a4)),
+		a3).tell(a3)),
+		a2).tell(a2)),
+		a1).tell(a1)),
+		1).tell(1))
+
+
+#> 3.5.4.1 3.5.4.3: what the inner call gives by itself counts beside the other arguments, which only fill in what it leaves open
+#> call f()
+#>   [0.5, 1.0, 1.0]
+#>   [0.5, 1.0, 1.0]
+#>   [None, Some(2), Some(3)]
+#>   2.0 2.0
+class Holder[T]:
+	var run: func(T) -> String
+
+	func _init(given: func(T) -> String) -> void:
+		run = given
+
+func seeded[T](x: T, f: func(T) -> String) -> Holder[T]:
+	return Holder[T].new(f)
+
+func value[T](h: Holder[T], x: T) -> String:
+	return h.run.call(x)
+
+func value_turned[T](x: T, h: Holder[T]) -> String:
+	return h.run.call(x)
+
+func added[T](xs: Array[T], x: T) -> Array[T]:
+	return xs + [x]
+
+func added_turned[T](x: T, xs: Array[T]) -> Array[T]:
+	return xs + [x]
+
+@reflect func f() -> void:
+	var xs := [1, 2]
+	print(added(xs.map(func(i): return i * 0.5), 1))
+	print(added_turned(1, xs.map(func(i): return i * 0.5)))
+	print(added(xs.map(func(i): return None if i == 1 else i), 3))
+	print(value(seeded(2.5, func(a): return str(a + 1)), 1), " ", value_turned(1, seeded(2.5, func(a): return str(a + 1))))
+
+
+#> 3.5.4.3 3.2.3.6: a Variant from the inner call is what the others have in common with it
+#> call f()
+#>   [2.5, 1, "a"] [1, "a", 2.5]
+func apply[T, U](x: T, f: func(T) -> U) -> U:
+	return f.call(x)
+
+func three[T](a: T, b: T, c: T) -> Array[T]:
+	return [a, b, c]
+
+@reflect func f() -> void:
+	var v: Variant = 2.5
+	print(three(apply(1, func(_x): return v), 1, "a"), " ", three(1, "a", apply(1, func(_x): return v)))
+
+
+#> 3.5.4.3 3.2.1h2: the body can hold such calls also where it is known what the lambda has to give
+#> call f()
+#>   2 2
+#>   2
+#>   1.0
+#>   0
+#>   [2, 2]
+class Holder[T]:
+	var run: func(T) -> int
+
+	func _init(given: func(T) -> int) -> void:
+		run = given
+
+func counted[T](f: func(T) -> int) -> Holder[T]:
+	return Holder[T].new(f)
+
+func sunk[T](f: func(T) -> void) -> Holder[T]:
+	return Holder[T].new(func(x: T):
+		f.call(x)
+		return 0)
+
+func value[T](h: Holder[T], x: T) -> int:
+	return h.run.call(x)
+
+func value_turned[T](x: T, h: Holder[T]) -> int:
+	return h.run.call(x)
+
+func first_of[T](g: func() -> T, _x: T) -> T:
+	return g.call()
+
+func added[T](xs: Array[T], x: T) -> Array[T]:
+	return xs + [x]
+
+@reflect func f() -> void:
+	print(value(counted(func(a): return first_of(func(): return a + 1, 2)), 1), " ", value_turned(1, counted(func(a): return first_of(func(): return a + 1, 2))))
+	print(value(counted(func(a): return value(counted(func(b): return b + a), a)), 1))
+	print(value(sunk(func(a): print(first_of(func(): return a, 2.5))), 1))
+	print(added([1].map(func(a): return first_of(func(): return a + 1, 2)), 2))
