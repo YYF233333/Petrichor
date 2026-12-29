@@ -102,7 +102,7 @@ def readAs : List (String × String) := [
   ("4.4.3.1", "a77769aede3b"), ("4.4.3.2", "25522bd74fae"), ("4.4.3.3", "aadb438b4a67"), ("4.4.4.1a", "6879d2120fd4"),
   ("4.4.4.1b", "24d0be3dd384"), ("4.4.4.2a", "35784035dfc9"), ("4.4.4.2b", "fa8b2157c9b7"),
   ("4.4.4.2c", "28a55dad9c55"), ("4.5.1a", "5a94be493047"), ("4.5.1b", "b0d65b21ee77"),
-  ("4.5.1c", "1320bc78116f"), ("4.5.1d", "284bc8d899f8"), ("4.5.1e", "4bc3b6676500"),
+  ("4.5.1c", "1320bc78116f"), ("4.5.1d", "8e1b9ca36fb6"), ("4.5.1e", "4bc3b6676500"),
   ("4.5.1e1", "1a04ab308f49"), ("4.5.1e2", "e6b53ffceb8d"), ("4.5.1e3", "9fa6aa442c3e"),
   ("4.5.1f2", "35ae1e2913a2"), ("4.5.1f3", "ba73fa6f3363"), ("5.1.1", "047825fabf1d"),
   ("5.1.1.1", "9c210a3c7371"), ("5.1.1.2", "ead21c861b54"), ("5.1.1.3", "fc7e510277ee"),
@@ -304,9 +304,9 @@ def unread : List (String × String × String) := [
   ("2.7.2.3", "type parameters", "48456ae46207adbd"), ("2.7.2.4", "type parameters", "71622867087f4e1c"),
   ("2.7.2.5", "type parameters", "11bc143bc92c7fda"), ("2.7.2.6", "type parameters", "20b48ceefbd2182a"),
   ("2.7.2.7", "type parameters", "28935e2b943b8c04"), ("2.7.3", "type parameters", "eb7e75cac77ffbb8"),
-  ("3.4", "signals and tasks", "1c6144897de406ba"), ("3.7.2", "`match`", "7bf845623cb7b906"),
+  ("3.4", "signals and tasks", "b038128ba2128fc1"), ("3.7.2", "`match`", "7bf845623cb7b906"),
   ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "520ebac6e6a6fcd8"), ("5.3", "tasks", "bc5a5ff9098d4eb4"),
-  ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "5eb7e85cd3db3291"),
+  ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "8aa525b687502edc"),
   ("7", "tools and migration", "dcaf14307243705e")]
 
 /-- Clauses that speak of a form in the slice and that nothing states. Printed with every build. -/

@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 3133abd4980f. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint add70c77ab4e. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -463,7 +463,7 @@
 3.3.5b 65d88ba52fed 创建点处被捕获的局部必须已建立整值，捕获其  当时的可读类型（含窄化视图与已知  Callable  签名）  ；多层嵌
 3.3.5c c907391f32a6 禁止重赋外层局部  ：闭包体内被捕获的值及其直接值字段只读，禁止对被捕获的外层变量重新赋值（外层后续对该变量的重新赋值也
 3.4.1a 01a9726b3159 signal s(x: T, ...)  的每个形参必须显式标注类型，不支持默认参数或变长参数。 s.emit(...)
-3.4.1b 67798d2b664f 有签名信号的  s.connect(cb[, flags: int]) 、 s.disconnect(cb)  返回 | connections look past bind, as Godot's do (owner, 2026-12-29)
+3.4.1b 1ad7a14e58bc 有签名信号的  s.connect(cb[, flags: int]) 、 s.disconnect(cb)  返回 | The sender is an Object, and flags known only at run time are looked at where it connects, as it was; the two cases of ch5/signal-source with ConnectFailed are new, the others stay
 3.4.1c ccbbb57b4901 有签名信号还可用  Signal  的其余成员：
 3.4.1c1 ad21a2da34d8 get_name() 、 get_object() 、 get_object_id()  和  is_null()  只
 3.4.1c2 b58a4c1136ae 其他成员（如  get_connections() 、 has_connections() ）要查引擎的连接表，先按 §
@@ -697,7 +697,7 @@
 4.5.1a 5a94be493047 下标与单步取值  ：负下标  i < 0  按当次长度  n  换算为  n + i ， get(i) 、 insert
 4.5.1b b0d65b21ee77 双参  get 、 get_or_add  与枚举顺序  ：字典按插入顺序枚举，删除后重插排到末尾。双参  d.get(
 4.5.1c 1320bc78116f 单参  d.get_or_add(k)   ：初查命中时直接交付现值。缺键时，  先保住初查选定的键图，再生成一次值类型
-4.5.1d 284bc8d899f8 复制与切片  ：同型显式构造  Packed Array(existing)  始终新建并返回一份  独立可写的紧凑数组
+4.5.1d 8e1b9ca36fb6 复制与切片  ：同型显式构造  Packed Array(existing)  始终新建并返回一份  独立可写的紧凑数组 | Copied resources are asked for their values; ch4/duplicate-missing is new, and what the other cases copy lacks nothing
 4.5.1e 4bc3b6676500 批量写与排序  ： append_array 、 assign 、 fill 、 merge 、 merged 、 re
 4.5.1e1 1a04ab308f49 resize(n)  在  n < 0  时报  ProgramError ， n <= size()  保留前  n
 4.5.1e2 e6b53ffceb8d 字典  merge 、 merged  与  assign    按源枚举序准备全部条目。 merge(src, ove
@@ -934,7 +934,7 @@
 6.6.3.1a 05b15f7838d8 根类型  ： PackedScene[T]  只承诺成功实例化交付的根节点满足  T 。允许  PackedScene[
 6.6.3.1b 920f12eaf90d 静态供给  ：直接实例化预载场景、可定位的字面量加载结果或保留该来源的常量时，按实际场景逐节点核对 §5.1.2 的供给
 6.6.3.1c a48a75bbb2e0 实际交付  ：另一别名可用  scene.pack(other_node)  原地更换场景内容， pack  形参保持
-6.6.3.1d 56e6810405da 资源与节点复制  ：复制仅按宿主协议传递存储属性（不复制未导出的运行期槽位、等待票或任务根；多次实例化或复制不默认保证子
+6.6.3.1d bf76b1fece1b 资源与节点复制  ：复制仅按宿主协议传递存储属性（不复制未导出的运行期槽位、等待票或任务根；多次实例化或复制不默认保证子 | Resources that come with a copy are asked, too; ch4/duplicate-missing is new, and the others copy none that lacks something
 6.6.3.2 73495df5e601 preload  /  load 、装入期必等环与  @static_unload   ：
 6.6.3.2a e2d04c0c3e33 preload("path")  相对路径基于当前脚本所在目录解析（路径须编译期确定且目标存在，在值位置静态返回非空
 6.6.3.2b fe00e0536f11 load(path)  相对路径基于工程根目录  res://  解析，运行期到达时才加载：字面量路径已知资源类型为

@@ -201,7 +201,7 @@ for x in [1, 2.0]:           # x: float，第一轮 x 是 1.0
 
 ### 3.4.1 信号声明与连接
 - `signal s(x: T, ...)` 的每个形参必须显式标注类型，不支持默认参数或变长参数。`s.emit(...)` 按各形参位置执行赋值转换，返回 `void`。
-- 有签名信号的 `s.connect(cb[, flags: int])`、`s.disconnect(cb)` 返回 `void`，`s.is_connected(cb)` 返回 `bool`，三者按 §4.2.3 第 5 点的连接目标匹配。`disconnect` 与 `is_connected` 的 `cb` 须能逐位接受信号给出的各值，此后可以有更多必需形参，因为连接时的 `bind` 或追加的发送者会给出它们。对 `connect`，根据协议扣除约定尾参、按标志追加发送者对象后得到长度为 $n$ 的投递参数列（标志动态未知部分留投递时按同一计划核验）：若 `cb` 带有 $k$ 个 `.bind` 绑定尾参，底层回调须接受 $n+k$ 个实参，**前 $n$ 个信号投递位置必须满足 §2.6.3 保值逆变（`P_delivery(i) ⊑ P_cb(i)`），后 $k$ 个已保存的绑定尾参在各自落点第 $n+j$ 位按 §3.1.1 执行单步赋值转换（`B_j ⇒ P_cb(n+j)`）**；同步回调的返回值可被忽略。
+- 有签名信号的 `s.connect(cb[, flags: int])`、`s.disconnect(cb)` 返回 `void`，`s.is_connected(cb)` 返回 `bool`，三者按 §4.2.3 第 5 点的连接目标匹配。`disconnect` 与 `is_connected` 的 `cb` 须能逐位接受信号给出的各值，此后可以有更多必需形参，因为连接时的 `bind` 或追加的发送者会给出它们。对 `connect`，根据协议扣除约定尾参、按标志追加发送者对象后得到长度为 $n$ 的投递参数列（标志到运行期才知道时，`cb` 须至少合乎追加或不追加中的一种，`connect` 在调用时再按实际标志核验，不合就报 `ProgramError`，不建立连接）。`CONNECT_APPEND_SOURCE_OBJECT` 追加的发送者类型是 `Object`，不随信号来源变窄。确定会追加时，`cb` 的这个形参写成具体的类、`Object?` 或 `Variant` 就报编译错误。要得到类型更具体的发送者，用 `bind` 传入，如 `t.arrived.connect(on_arrived.bind(t))`。逐位核验的规则是：若 `cb` 带有 $k$ 个 `.bind` 绑定尾参，底层回调须接受 $n+k$ 个实参，**前 $n$ 个信号投递位置必须满足 §2.6.3 保值逆变（`P_delivery(i) ⊑ P_cb(i)`），后 $k$ 个已保存的绑定尾参在各自落点第 $n+j$ 位按 §3.1.1 执行单步赋值转换（`B_j ⇒ P_cb(n+j)`）**；同步回调的返回值可被忽略。
 - 有签名信号还可用 `Signal` 的其余成员：
   - `get_name()`、`get_object()`、`get_object_id()` 和 `is_null()` 只看信号的来源对象与名字，对任何有签名信号都可用，如 `hurt.get_name()`。
   - 其他成员（如 `get_connections()`、`has_connections()`）要查引擎的连接表，先按 §6.1.1 把信号交成 `Signal`。未标 `@reflect` 的脚本信号不能交出，它的连接也不在那张表里（§5.3.5）。

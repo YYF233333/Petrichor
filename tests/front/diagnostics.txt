@@ -337,6 +337,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.3.5 | 禁止对被捕获的外层变量重新赋值 | not_writable | the target
 3.4.1 | 的每个形参必须显式标注类型 | expected | after the parameter's name: the grammar has only name: type here
 3.4.1 | 底层回调须接受 | mismatch | the callback
+3.4.1 | 须至少合乎追加或不追加中的一种 | mismatch | the callback
+3.4.1 | 写成具体的类、`Object?` 或 `Variant` 就报编译错误 | mismatch | the callback
 3.4.1 | 须能逐位接受信号给出的各值 | mismatch | the callback
 3.4.1 | 普通异步 lambda、静态异步函数或按名持久连接不享有此特许 | mismatch | the callback
 3.4.2 | `await` 仅允许直接出现在 | await_place | the await

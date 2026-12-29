@@ -175,6 +175,54 @@ async func async_opt_src(src: Object = RefCounted.new()) -> void:
 	num.disconnect(num_opt_src)
 
 
+#> 3.4.1b 5.3.5.1: a function that does not take what these flags give is an error where it is connected, and there is no connection
+#> call unfit(16)
+#>   ! ConnectFailed at `s.connect(plain_a, flags)`
+#> call unfit_too(0)
+#>   ! ConnectFailed at `s.connect(take_src, flags)`
+#> call nothing_heard()
+#>   false false
+#> call unfit(0)
+#>   a
+#> call unfit_too(16)
+#>   true
+@reflect func unfit(flags: int) -> void:
+	s.connect(plain_a, flags)
+	s.emit()
+	s.disconnect(plain_a)
+
+@reflect func unfit_too(flags: int) -> void:
+	s.connect(take_src, flags)
+	s.emit()
+	s.disconnect(take_src)
+
+@reflect func nothing_heard() -> void:
+	s.emit()
+	print(s.is_connected(plain_a), " ", s.is_connected(take_src))
+
+
+#> 3.4.1b 6.3.4b: nor is there one of a reflected signal or one of the engine
+#> needs Godot
+#> call unfit_reflected(16)
+#>   ! ConnectFailed at `told.connect(plain_a, flags)`
+#> call unfit_engine(16)
+#>   ! ConnectFailed at `r.changed.connect(plain_b, flags)`
+#> call nothing_reflected()
+#>   false
+@reflect func unfit_reflected(flags: int) -> void:
+	told.connect(plain_a, flags)
+	print("connected")
+
+@reflect func unfit_engine(flags: int) -> void:
+	var r := Resource.new()
+	r.changed.connect(plain_b, flags)
+	print("connected")
+
+@reflect func nothing_reflected() -> void:
+	told.emit()
+	print(told.is_connected(plain_a))
+
+
 #> 3.4.1b 6.3.4b: reflected signal appends source for constant and runtime flags
 #> needs Godot
 #> call reflected_constant()
