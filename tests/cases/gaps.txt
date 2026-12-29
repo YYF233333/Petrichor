@@ -7,7 +7,6 @@
    13 The compiler does not support this yet (functions: not written yet).
    10 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
     9 The compiler does not support @rpc yet.
-    9 The compiler does not support this yet (a user-defined iterator).
     7 The compiler does not support this yet (constants: not written yet).
     5 The compiler does not support this yet (calls: not written yet).
     4 The compiler does not support this yet (`is_instance_of`).
@@ -28,7 +27,6 @@
 ## mutants 5
    40 The compiler does not support this yet (functions: not written yet).
    32 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-   25 The compiler does not support this yet (a user-defined iterator).
    20 The compiler does not support this yet (calls: not written yet).
    15 The compiler does not support @rpc yet.
    10 The compiler does not support "_get" yet.
@@ -47,7 +45,6 @@
 
 ## steps
    81 a dictionary with keys or values of this type is not supported yet
-   79 The compiler does not support this yet (a user-defined iterator).
    65 The compiler does not support this yet (functions: not written yet).
    33 passing a value of this type to the host or taking one from it is not supported yet
    29 The compiler does not support this yet (assignment to a dictionary key written as a member).
