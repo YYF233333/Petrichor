@@ -70,8 +70,9 @@ filter.extension = ["lean"]
 [[lean_lib]]
 name = "BasisProofs"
 roots = [
-  "Basis.Able", "Basis.Audit", "Basis.Behaviors", "Basis.BehaviorsSyntax", "Basis.Construct", "Basis.Convert", "Basis.Determined", "Basis.Exhaust",
-  "Basis.Form", "Basis.Infer", "Basis.Model", "Basis.Operators", "Basis.Question", "Basis.Ranks", "Basis.Select", "Basis.Stands",
+  "Basis.Able", "Basis.Audit", "Basis.Behaviors", "Basis.BehaviorsKeys", "Basis.BehaviorsContainers", "Basis.BehaviorsSyntax",
+  "Basis.Construct", "Basis.Convert", "Basis.Determined", "Basis.Exhaust",
+  "Basis.Form", "Basis.Infer", "Basis.Keys", "Basis.Model", "Basis.Operators", "Basis.Question", "Basis.Ranks", "Basis.Select", "Basis.Stands",
   "Basis.Syntax", "Basis.Test", "Basis.Upcast", "Basis.Whole",
 ]
 moreLeanArgs = ["-DwarningAsError=true"]
@@ -79,8 +80,8 @@ moreLeanArgs = ["-DwarningAsError=true"]
 [[lean_lib]]
 name = "BasisAnswers"
 roots = [
-  "Basis.Engine", "Basis.EngineAble", "Basis.EngineConstruct", "Basis.EngineConvert", "Basis.EngineInfer",
-  "Basis.EngineLexical", "Basis.EngineMatch", "Basis.EngineOps", "Basis.EngineRanks", "Basis.EngineTypes",
+  "Basis.Engine", "Basis.EngineAble", "Basis.EngineConstruct", "Basis.EngineContainers", "Basis.EngineConvert", "Basis.EngineInfer",
+  "Basis.EngineKeys", "Basis.EngineLexical", "Basis.EngineMatch", "Basis.EngineOps", "Basis.EngineRanks", "Basis.EngineTypes",
 ]
 needs = ["godot_answers"]
 moreLeanArgs = ["-DwarningAsError=true"]

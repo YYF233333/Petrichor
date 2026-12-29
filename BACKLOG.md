@@ -244,7 +244,30 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   ```
 - A property of the engine that can be `None` takes a freed object as `None` without an error, as in `owner = gone` with a freed `gone: Node`, and so does a nullable parameter. A parameter that cannot be `None` reports `ObjectFreed`, as `add_child(gone)` does, and so does `set("owner", gone)` (spec §6.1.1, §6.3.2 point 1). `Ops.Engine.needsAlive` leaves nullable arguments out.
 - A freed object in an array that a method of the engine hands on item by item is followed by its old pointer, as in `propagate_call("add_child", [gone])`. So it is in Godot. What `callv` hands on is checked, and any other argument goes out without the pointer (`src/library/handed.h`).
-- A write by name that is refused, as `set("saved", freed)` or `set("speed", "3")`, reports `WriteRefused` at the declaration of the member and not at the `set(...)` (spec §6.3.2 point 1). `ch6/by-name.pet`, `ch6/leaves.pet` and `ch6/received.pet` have the cases, which wait for the compiler.
+- A write by name to an engine property gives no report when the property is read-only (`set("multiplayer", x)`) or the value does not fit (`set("process_priority", x)`), with `x: Variant = "a"`. Both should report `WriteRefused` at the `set(...)` (spec §6.3.2 point 1).
+- `WriteRefused` uses internal names for script types, as in `member way: script.in.res_3a_2f_2fp_2epet.Way takes no int 5` and `Array[script.in.res_3a_2f_2fp_2epet.Way]`. Spec §4.1.3 point 1 calls for the spelling used in compiler errors, here `res://p.pet.Way` and `Array[res://p.pet.Way]`. See `p_type.text` in `refuse_write` in `src/adapter/pet_script.cpp`.
+- `set_indexed("level", x)`, `call("set", "level", x)`, `callv("set", ...)` and `Callable(n, "set").call("level", x)` report `WriteRefused` at the declaration of the member, as spec §6.3.2 point 1 names only the `set(...)` and has what the engine writes there. The line of the call would say more to whoever wrote it. Reopen when someone looks for such a write in vain.
+- **To fix soon, as it uses freed memory:** a script that puts another script on its object in `_init` leaves the object without one, and its references outlive the object. `_instance_create` (`src/adapter/pet_script.cpp`) then gives null, and `Object::set_script` puts that over the instance of the second script (`6b1d992`, `core/object/object.cpp:1068`), which stays in the table of bindings.
+  ```gdscript
+  class Two extends Node:
+  	@reflect signal told(n: int)
+  	@reflect var size: int = 1
+
+  class Swaps extends Node:
+  	func _init() -> void:
+  		var me: Node = self
+  		me.set_script(Two)
+
+  func f() -> void:
+  	var r := Node.new()
+  	r.set_script(Swaps)
+  	print(r.get_script() == Two, " ", r is Two)  # false true, should be true true (spec §4.2.2 point 2)
+  	var two := (r as Two).unwrap()
+  	r.free()
+  	print(two.size)                              # 1, should be ObjectFreed
+  	two.told.connect(func(n: int): print(n))     # follows the pointer to the freed node (`src/adapter/signal.cpp:346`)
+  ```
+  An object is also left at exit. GDScript 4.8 gives `false` too and leaves objects, and one run of two ended with a corrupted heap. Perhaps `_instance_create` can give the instance that is on the object by then, which `PetInstance` would have to keep. One of another language cannot be asked for.
 - A copy that is refused with `RequiredMissing` (spec §4.5.1, §6.6.3 point 1, `Copying` in `src/library/item.h`):
   - In a container it goes before the error is reported, so the `NOTIFICATION_PREDELETE` of the copy runs first. `res.duplicate_deep()` has the right order.
   - If its resources refer to each other in a circle, it is never released, as nobody has it to break the circle.
@@ -265,7 +288,16 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 - A struct method taken as a value binds the class image of its creation (`src/runtime/method_callable.h`, `StructMethodCallable`). After a hot reload it still runs the old body, unlike spec §6.6.3.
 - Comparing and hashing a struct, a payload enum or `T??` uses the raw object id of a nested `T?` field. A freed object there does not compare equal to `None`, though it does at the top level (`src/runtime/values.cpp`).
-- GDScript that reads a constant's Array or Dictionary can change a packed array in it (spec §4.4.4). Corpus v3 has one such constant among 25,727 constant Arrays and Dictionaries, in a test. Seen on 0.5 and not tried on the rebuild.
+- GDScript that reads a constant's Array or Dictionary can change a packed array in it (spec §4.4.4). Corpus v3 has one such constant among 25,727 constant Arrays and Dictionaries, in a test. Seen on 0.5 and not tried on the rebuild. A key goes the same way (seen on the rebuild, 12-30): what `Expression` reads from a bare Dictionary is the packed array that the table holds, so a change of it leaves a key that nobody finds.
+
+  ```gdscript
+  var d: Dictionary = {PackedInt32Array([1]): 1}
+  var e := Expression.new()
+  e.parse("x.keys()[0]", PackedStringArray(["x"]))
+  var p := e.execute([d])
+  if p is PackedInt32Array: p.append(2)
+  print(d, " ", d.has(PackedInt32Array([1])))  # { [1, 2]: 1 } false
+  ```
 - A Task of another result type is described by its class alone, as in "expected CoroutineTask, found CoroutineTask".
 - A class that cannot be loaded, or whose script has errors and no image in use, is named by its path in program errors also in a file with a class_name, as `res://a.pet::Plain`, where the others write `A.Plain`: its class_name cannot be read then. These are `Cannot load %s, which types the container.` (`element_script` in `src/runtime/values.cpp`), `%s cannot be loaded.` (`static_variable` in `src/runtime/vm.cpp`), `Cannot construct %s: it has errors.` without a linked image (`new_object` in `src/runtime/vm.cpp`), and `%s cannot be constructed: it has errors.` and `%s has errors and cannot be instantiated.` (`_new` and `_instance_create` in `src/adapter/pet_script.cpp`), where the last good image may hold a class_name since changed.
 - Program errors write an object of a GDScript inner class as its engine class and its script's language, as `RefCounted (a GDScript without a path)` (`objects_description()` in `src/runtime/values.cpp`), so two inner classes of one file read alike. It is a known limitation (owner, 12-15): such a script has no path and no class_name, and no bound method gives the name that GDScript's own errors write, as `RefCounted (Circle)` (engine facts). It waits for the engine to give that name. Searching the constants of the outer scripts that can be reached is not taken: it would name only the inner classes whose outer script has a class_name or was referenced from this language, and leave the rest as they read now. The inner classes of a migrated file are classes of this language and have names.
@@ -400,6 +432,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Tests
 
+- `tests/basis/notices.py` runs in no group and not in CI. Two of its trials changed a choice that `fc2ba7c6` had taken out, and it broke off there until somebody ran it by hand (12-30). It takes about 20 s on the builder with the library built, and it changes files of its checkout while it runs, `docs/principles.md` and `tests/cases/rules.txt` among them, so it needs a stage of its own in `tools/check_all.py`.
 - Migrate one or two popular open-source games with the migration tool as real-code tests. Keep `thirdparty/ring` as a real-code test.
   - deck_builder_tutorial runs as the `deck` group, and the FPS kit and Ring as `fps` and `ring`, each the tool's output finished by hand. They are the games of 0.3. Next is tanks-of-freedom-ii, from 0.4 on and gating no release. Finishing it rewrites its `Dictionary` data layer to structs, a change of paradigm that the tool does not make: about 1,000 to 1,400 places are left at `4c34d25`. Until then the tool-migration survey measures what the tool leaves in it.
   - Inheritance trees with an `@tool` file hold 44% of godot-open-rpg's scripts and 6% of the scripts of corpus v1's games ([corpus-counts](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)).
@@ -510,6 +543,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 
 ## Open questions
 
+- What spec §4.4 and §4.5 leave open: claims without a reason, and some against another clause or the engine, each with a program. `python tools/claims.py --list unreasoned --list contradicts` prints them. Where two readings differ, the compiler has one of them already, as in `sort_custom()`, which loses what its callback appends to the array.
 - Watch: how far the type of one argument reaches into another (owner, 12-30). An inner call that has its type from a default of its own tells it to a lambda beside it, as in `pair(make(func(a = 1): return a), make(func(b): return b))`, where `b` is an `int` (spec §3.5.4 point 4, `3babac6b`). Think of it first when a type is a surprise in a call within a call: one that nobody wrote or meant, an error far from its cause, another result when two arguments change places, or a check that takes long. The other choice was `needs_type` at `b`. It would refuse programs that compile now, also `kept(make(func(a = 1): return a), func(y): return y)`, which did so before `3babac6b`.
 - Whether GDScript can go over an object whose `_iter_get` gives a type that the host has no form for, such as a struct. Spec §2.6.3 point 2 allows the method and does not say what the host gets. Now its `for` reports `There was an error calling "_iter_get" on iterator object`.
 - Whether a migration can write the conversion of a `Variant` read into a typed place, as `var player_max_health: int = init_message["player_max_health"]`. Ring has 12 such places (`breakout/scenes/managers/breakout_manager.gd:124-155`), tanks-of-freedom-ii about 100. GDScript converts there by its strict table and fails otherwise, in a debug build (`modules/gdscript/gdscript_vm.cpp:1425-1448`, `core/variant/variant.cpp:532`, `ed1daf0`). Neither `int(v)` nor `int.try_from(v).unwrap()` converts as that table does, so the error stays for a person.
