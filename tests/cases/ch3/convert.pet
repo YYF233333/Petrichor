@@ -288,17 +288,19 @@ func as_number(b: bool) -> int:
 	print(Color(v))
 
 
-#> 3.1.1.4: a Result converts the side it has
+#> 3.1.1.4 3.1.1.3a 3.1.1.5: a side of a Result gets a layer around it or goes into a Variant
 #> call results()
-#>   Ok(1.0)
-#>   Err(3)
+#>   Ok(Some(1)) Err("no")
+#>   Ok(1) Err("no")
 @reflect func results() -> void:
-	var good: Result[int, Rank] = Ok(1)
-	var bad: Result[int, Rank] = Err(Rank.LOW)
-	var a: Result[float, int] = good
-	var b: Result[float, int] = bad
-	print(a)
-	print(b)
+	var good: Result[int, String] = Ok(1)
+	var bad: Result[int, String] = Err("no")
+	var a: Result[int?, String] = good
+	var b: Result[int?, String] = bad
+	print(a, " ", b)
+	var c: Result[Variant, String] = good
+	var d: Result[Variant, String] = bad
+	print(c, " ", d)
 
 
 signal never()
@@ -312,19 +314,19 @@ async func hangs() -> int:
 
 #> 3.1.1.4: so does the end of a task, and a cancelled one stays cancelled
 #> call ends()
-#>   7.0
+#>   Some(7)
 #>   0
 @reflect func ends() -> void:
 	ended().detach()
 
 async func ended() -> void:
-	var done: Settled[float] = await gives_seven().settled()
+	var done: Settled[int?] = await gives_seven().settled()
 	match done:
 		Finished(var x): print(x)
 		Cancelled(var why): print("cancelled")
 	var stopped := hangs()
 	stopped.cancel()
-	var other: Settled[float?] = await stopped.settled()
+	var other: Settled[Variant] = await stopped.settled()
 	match other:
 		Finished(var x): print(x)
 		Cancelled(var why): print(int(why))

@@ -22,7 +22,8 @@ func no_values() -> void:
 
 #> 3.1.1.4: a result goes over by each of its sides, what can be written to does not go over at all
 func by_sides(sprites: Array[Sprite2D], task: Task[int], sum: Result[int, String], call_: func() -> int) -> void:
-	var whole: Result[float, String] = sum
+	var whole: Result[int?, String] = sum
+	var real: Result[float, String] = sum  #! mismatch at `sum`
 	var nodes: Array[Node] = sprites  #! mismatch at `sprites`
 	var later: Task[float] = task  #! mismatch at `task`
 	var given: func() -> float = call_  #! mismatch at `call_`
@@ -30,7 +31,7 @@ func by_sides(sprites: Array[Sprite2D], task: Task[int], sum: Result[int, String
 
 #> 3.1.1.4: the end of a task goes over where what it ends with does, and one that ends with nothing is only itself
 func by_end(end: Settled[int], none: Settled[void], sprite: Settled[Sprite2D]) -> void:
-	var x: Settled[float] = end
+	var x: Settled[float] = end  #! mismatch at `end`
 	var maybe: Settled[int?]? = end
 	var node: Settled[Node] = sprite
 	var text: Settled[String] = end  #! mismatch at `end`

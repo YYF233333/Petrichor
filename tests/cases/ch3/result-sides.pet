@@ -17,10 +17,10 @@ func nested(r: Result[int, String]) -> Result[int?, Result[int, String]]:
 	return Err(r)
 
 
-#> 3.1.1.4: a result goes over where both sides do, and the side that it has is converted
+#> 3.1.1.4: a result goes over where both sides do, and the side that it has gets the layer or goes into the Variant
 #> call show()
-#>   Ok(1.0) Err(3)
-#>   Some(Some(Ok(1.0)))
+#>   Ok(Some(1)) Err(3)
+#>   Some(Some(Ok(Some(1))))
 #>   Some(None)
 enum Kind { LOW = 3 }
 
@@ -28,14 +28,54 @@ enum Kind { LOW = 3 }
 	var good: Result[int, Kind] = Ok(1)
 	var bad: Result[int, Kind] = Err(Kind.LOW)
 	print(over(good), " ", over(bad))
-	var layered: Result[float, int]?? = good
+	var layered: Result[int?, Variant]?? = good
 	print(layered)
 	var none: Result[int, Kind]? = None
 	layered = none
 	print(layered)
 
-func over(r: Result[float, int]) -> Result[float, int]:
+func over(r: Result[int?, Variant]) -> Result[int?, Variant]:
 	return r
+
+
+#> 3.1.1.4 3.1.1.2a: taken out and put in again, a value goes over by itself and is converted
+#> call show()
+#>   Ok(7.0) Err("no")
+#>   Ok(3.0) Ok(1.0)
+@reflect func show() -> void:
+	print(wide(Ok(7)), " ", wide(Err("no")))
+	var r: Result[int, String] = Ok(3)
+	var a: Result[float, String] = r.map(func(x) -> float: return x)
+	var b: Result[float, String] = Ok(1)
+	print(a, " ", b)
+
+func wide(r: Result[int, String]) -> Result[float, String]:
+	return Ok(r?)
+
+
+#> 3.1.1.4: a value that a result holds already is not converted, whatever layers stand around either of them
+enum Kind { LOW = 3 }
+
+func same[T](x: T) -> T:
+	return x
+
+func kept(r: Result[int, String], k: Result[Kind, int], o: Result[int?, String], p: Result[Vector2i, NodePath]) -> void:
+	var a: Result[float, String] = r  #! mismatch at `r`
+	var b: Result[int, StringName] = r  #! mismatch at `r`
+	var c: Result[int, int] = k  #! mismatch at `k`
+	var d: Result[float?, String] = o  #! mismatch at `o`
+	var e: Result[float, String]? = r  #! mismatch at `r`
+	var f: Result[Vector2, NodePath] = p  #! mismatch at `p`
+	var g: Result[float, String] = same(Ok(1))  #! mismatch at `same(Ok(1))`
+	var h: Array[Result[float, String]] = [Ok(1), r]  #! mismatch at `r`
+	print([r, Ok(0.5)])  #! no_common_type at `[r, Ok(0.5)]`
+
+
+#> 3.1.1.4: neither is what a task has ended with
+func kept(end: Settled[int], text: Settled[String]) -> void:
+	var a: Settled[float] = end  #! mismatch at `end`
+	var b: Settled[StringName] = text  #! mismatch at `text`
+	var c: Settled[Variant] = end
 
 
 #> 3.1.1.4: the type of the good side has to go over, also for an `Err`

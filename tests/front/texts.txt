@@ -973,6 +973,10 @@ Expected "One", found "int". Write "One(...)" to convert it.
            ^^^^^
 Expected "Array[float]", found "Array[int]". Copy the items with assign() to convert them.
 
+    var a: Result[float, String] = r
+                                   ^
+Expected "Result[float, String]", found "Result[int, String]". Convert the value inside, as in "r.map(func(x) -> float: return x)".
+
     speed = "fast"
     ^
 Expected "int", found "String". Declared here (res://unit.pet:9:17).

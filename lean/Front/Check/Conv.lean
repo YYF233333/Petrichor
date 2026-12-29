@@ -166,18 +166,18 @@ def forms (f : From) (s t : Ty) : Judge St (Option (How s t)) :=
       | _ => return none
   | .settled b => match s with
     | .settled a => do
-      let some h ← convert { at_ := f.at_, Δ := f.Δ, is := f.is, wants := f.wants } a b | return none
+      let some h ← convert { f with origin := .side, spare := false, tight := false } a b | return none
       return some (.settled h)
     | _ => return none
   | .result b g => match s with
     | .result a e => do
-      let some h ← convert { at_ := f.at_, Δ := f.Δ, is := f.is, wants := f.wants } a b | return none
-      let some k ← convert { at_ := f.at_, Δ := f.Δ, is := f.is, wants := f.wants } e g | return none
+      let some h ← convert { f with origin := .side, spare := false, tight := false } a b | return none
+      let some k ← convert { f with origin := .side, spare := false, tight := false } e g | return none
       return some (.result h k)
     | _ => return none
   | t => match deliver f s t with
     | some j => do return some (← j)
-    | none => widen s t
+    | none => if f.origin.held then return none else widen s t
 termination_by (sizeOf t, 0)
 
 end

@@ -183,6 +183,11 @@ review | ch3/lambda-refused.pet | 2.3.2: a default does not know the name of its
 review | ch3/lambda-refused.pet | 2.3.2 3.2.2c: within a lambda whose own result is not written, a call by the name is checked all the same
 author | ch3/lambda-refused.pet | 3.5.4.4: the default of one lambda does not tell the type of the other one, in whatever order they stand
 review | ch3/places.pet | 3.5.5.1: brackets do not change whether something can be written
+author | ch3/convert.pet | 3.1.1.4 3.1.1.3a 3.1.1.5: a side of a Result gets a layer around it or goes into a Variant
+author | ch3/result-sides.pet | 3.1.1.4: a result goes over where both sides do, and the side that it has gets the layer or goes into the Variant
+author | ch3/result-sides.pet | 3.1.1.4 3.1.1.2a: taken out and put in again, a value goes over by itself and is converted
+author | ch3/result-sides.pet | 3.1.1.4: a value that a result holds already is not converted, whatever layers stand around either of them
+author | ch3/result-sides.pet | 3.1.1.4: neither is what a task has ended with
 review | ch3/result-target-refused.pet | 3.5.4.3: nothing to fill in from, or nothing to fill in
 review | ch3/result-target-refused.pet | 3.5.4.3: what is wrong with one argument is said once, and nothing of the lambda that waits for it
 review | ch3/result-target-refused.pet | 3.5.4.3: a target fills in what is missing, and does not settle what disagrees

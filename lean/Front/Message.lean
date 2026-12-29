@@ -429,6 +429,8 @@ def mismatchText (v : About) (inCode : Bool) (d : DeclId) (is wants : Ty) : Stri
       | .builtin .int, .enum_ .. => (v.writeAt { decl := d } wants).map fun w => s!"Write \"{v.source w}(...)\" to convert it."
       | .array (.builtin .int), .array (.builtin .float) | .array (.builtin .float), .array (.builtin .int) =>
         some "Copy the items with assign() to convert them."
+      | .result (.builtin .int) _, .result (.builtin .float) _ =>
+        some "Convert the value inside, as in \"r.map(func(x) -> float: return x)\"."
       | _, _ => none
     match also with | some s => s!"{plain} {s}" | none => plain
 
