@@ -144,6 +144,7 @@
 3.5.4.1 | inference: positions | - | - | static | -
 3.5.4.2 | inference: returns first | - | - | static | -
 3.5.4.3 | inference: groups | - | - | static | -
+3.5.4.4 | inference: defaults of lambdas | - | - | static | -
 3.5.5.1 | writing a field through its parents | field, make at each level, then replace or swapIn | field, make | form | struct.e
 3.5.5.2 | changing a property in place | load the policy, then one of two paths | rt.shares.script.C.self.p.get | runs | shared-copy.e
 3.5.5.3 | p op= rhs | rhs first, then load, the operation, swapIn | - | runs | body-counter.e

@@ -370,6 +370,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.5.4 | 禁止生成 `α = Array[α]` | needs_type_args | the call
 3.5.4.2 | 随后核对 `Some(acc) ⇒ int` 失败报编译错误 | mismatch | the value returned
 3.5.4.3 | 无法唯一确定时报编译错误 | needs_type_args | the call
+3.5.4.4 | 没有其他来源时报编译错误 | needs_type | the parameter
+3.5.4.4 | 编译错误：x 须写明类型 | needs_type | the parameter
 3.5.5.1 | 赋值左端必须是可写局部变量 | not_writable | the target
 3.5.5.1 | 禁止向临时表达式的值字段 | not_writable | the target
 3.5.5.1 | 声明的容器做下标写入或调用修改方法报编译错误 | not_writable | the container

@@ -107,6 +107,7 @@
 3.5.4.1 | the types of parameters and result, the bounds of the type parameters | type, params
 3.5.4.2 | the signature of a method on a type inferred so far; the candidate operators | hier, operators
 3.5.4.3 | as 3.2.3.4 | hier
+3.5.4.4 | - | -
 3.5.5.1 | the setter, and pub, of a property; whether a name is a constant | decl, hier
 3.5.5.2 | whether a property can be written | hier
 3.5.5.3 | the read and write type of a property | hier
