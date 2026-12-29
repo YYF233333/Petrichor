@@ -120,12 +120,31 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   func f() -> void:
   	var a: Box[Box[int?]] = Box.Full(value = Box.Full(value = None))  # untyped at `None`
   	var b: Box[int?] = same(Box.Full(value = None))                   # untyped at `None`
-  	var c: Array[Box[int?]] = [Box.Full(value = None)]                # accepted
   	var o: int? = 1
   	var d: Array[int]? = same(o.map(func(x): return []))              # untyped at the lambda
-  	print(a, b, c, d)
+  	print(a, b, d)
   ```
   A struct is like the enum. `argument` in `lean/Front/Check/Call.lean` gives an argument its goal.
+- A type from another argument does not reach a call in either arm of a conditional expression, in `Some` or in an array literal (spec §3.5.4). The checker asks for the types of `a` and `b`. It also reports `untyped` on the lambda with no parameters in `make`. Writing `take[int]`, `maybe[int]`, `rows[int]` and `same[Array[int]]` makes all four calls compile.
+  ```gdscript
+  class Holder[T]:
+  	pass
+
+  func make_holder[T, U](f: func(T) -> U) -> Holder[T]:
+  	return Holder[T].new()
+
+  func take[T](h: Holder[T], x: T) -> void: pass
+  func maybe[T](h: Holder[T]?, x: T) -> void: pass
+  func rows[T](hs: Array[Holder[T]], x: T) -> void: pass
+  func make[T](g: func() -> T) -> T: return g.call()
+  func same[T](x: T, y: T) -> T: return x
+
+  func f(c: bool) -> void:
+  	take(make_holder(func(a): return a + 1) if c else make_holder(func(b): return b + 1), 1)
+  	maybe(Some(make_holder(func(a): return a + 1)), 1)
+  	rows([make_holder(func(a): return a + 1)], 1)
+  	print(same(make(func(): return []), [1]))
+  ```
 - A literal that is looked for among items which want it in several types is `[unsupported]` (spec §3.2.4):
   ```gdscript
   func f(floats: Array[float], bare: Array) -> void:
@@ -424,6 +443,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 Engine methods with a MethodBind, also the accessors of engine properties, are called through its ptrcall. Vararg methods and other languages' methods and properties still go by name with Variant arguments.
 
+- Checking a generic call nested in a lambda parameter's default can take about twice as long for each extra level. Start with `1` and put the previous expression in place of `e` in `get_value(make_holder(func(x, y = e): return x + y), 1)`. Here `make_holder[T, U]` takes a `func(T) -> U` and returns a `Holder[T]`, and `get_value[T]` takes a `Holder[T]` and a `T` and returns the latter. On Linux at `3babac6b`, `tests/cases/run.py --only` took 0.31 s at 8 levels and 0.86 s at 14, and had not ended after 100 s at 24. The same growth with `apply` was present at `a3cc9754`.
 - `script_new` is 906 ns per turn against GDScript's 422, with the loop, since `a8e6538a` (12-09 evening). The owner (12-09): left out of 0.5, as making objects seldom stands in a hot loop.
   - It spends about 168 ns making the engine object, then the godot-cpp binding, about 100 making the instance, 67 or more on the initializers through `vm::call`, and about 190 releasing the object it overwrites.
   - Computing each class's initializer chain at load and allocating members with the storage would take a new analysis at load.
