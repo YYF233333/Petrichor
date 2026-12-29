@@ -215,17 +215,22 @@ def isLike (t : Ty) : Shape → Bool
   | .none _ | .some .. => (t matches .option _)
   | .cond _ a b => isLike t a && isLike t b
 
-/-- The sources `ss` leave parts of their type open, and `t` is just what they tell with these filled in: a `Result[int, String]`
-for `Ok(1)`. -/
-def fills (Δ : Env) (t : Ty) (ss : List Shape) : Judge St Bool := do
-  if !anyOf ss then return true
-  if let some u ← commonOf Δ ss then return u = t
-  if !ss.all (isLike t) then return false
+/-- The type of the sources `ss`, with what they leave open filled in from the place `t`: a `Result[Weapon, String]` for
+`Ok(Weapon.new())` that goes to a `Result[Item, String]`. -/
+def filled (Δ : Env) (t : Ty) (ss : List Shape) : Judge St (Option Ty) := do
+  if !anyOf ss then return some t
+  if let some u ← commonOf Δ ss then return some u
+  if !ss.all (isLike t) then return none
   let (xs, ys) := partsOf t ss
   match t with
-  | .option t | .array t => fills Δ t xs
-  | .result a b | .dict a b => return (← fills Δ a xs) && (← fills Δ b ys)
-  | _ => return false
+  | .option t =>
+    let layered := (ss.flatMap Shape.arms).any fun | .none _ | .some .. | .val _ (.option _) _ => true | _ => false
+    -- A layer that only the place has comes with the conversion.
+    if layered then return (← filled Δ t xs).map .option else filled Δ t ss
+  | .array t => return (← filled Δ t xs).map .array
+  | .result a b => return .result <$> (← filled Δ a xs) <*> (← filled Δ b ys)
+  | .dict a b => return .dict <$> (← filled Δ a xs) <*> (← filled Δ b ys)
+  | _ => return none
 
 /-- The values that go in for the open type `i`. -/
 def into (ts : List Tell) (i : Nat) : List Shape :=
@@ -240,8 +245,9 @@ def found (w : Where) (ts : List Tell) (i : Nat) : Judge St (Option Ty) := do
   let outs := ts.filterMap fun | .to_ j t => if i = j then some t else none | _ => none
   -- The narrowest of them, if there is one.
   let least ← outs.findM? fun t => outs.allM (standsFor w.Δ t)
-  if let some t := least <|> outs.head? then if ← fills w.Δ t ss then return some t
-  commonOf w.Δ ss
+  match least <|> outs.head? with
+  | some t => filled w.Δ t ss
+  | none => commonOf w.Δ ss
 
 /-- The same, with an error where values go in and do not tell it. `none`: nothing does. -/
 def solved (w : Where) (n : UInt32) (ts : List Tell) (i : Nat) : Judge St (Option Ty) := do

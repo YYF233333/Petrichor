@@ -47,3 +47,22 @@ func waiting(o: int?) -> void:
 #> 3.5.4.3: a target fills in what is missing, and does not settle what disagrees
 func disagreeing(xs: Array[int]?) -> void:
 	var a: Array[float] = first_of(func(): return Some(1), xs)  #! no_common_type at `first_of(func(): return Some(1), xs)`
+
+
+#> 3.5.4.3: what the arguments tell stays, also where the place says something else beside what is missing
+class Item:
+	pass
+
+class Weapon extends Item:
+	pass
+
+func kept(w: Weapon) -> void:
+	var a: Dictionary[float, Array[int]] = same({1: []})  #! mismatch at `same({1: []})`
+	var b: Dictionary[StringName, Array[int]] = same({"hp": []})  #! mismatch at `same({"hp": []})`
+	var c: Dictionary[Item, Array[int]] = same({w: []})  #! mismatch at `same({w: []})`
+	var d: Array[Result[int, String]?] = same([Ok(1)])  #! mismatch at `same([Ok(1)])`
+
+
+#> 3.5.4.3: the place has no type where one is missing
+func unplaced() -> void:
+	var a: Variant = same({1: []})  #! untyped at `{1: []}`
