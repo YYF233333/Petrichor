@@ -1,0 +1,90 @@
+#> each case is a program
+
+
+#> 4.5.1f1: `reduce` reads the length anew in each round
+#> call f()
+#>   1
+#>   1
+@reflect func f() -> void:
+	var xs := [1, 2, 3]
+	print(xs.reduce(func(a: int, x: int):
+		xs.clear()
+		return a + x, 0))
+	var ys := [1]
+	print(ys.reduce(func(a: int, y: int): return a + y))
+
+
+#> 4.5.1f1 4.5.2c: starting with the first item still sees a replacement and a new last item
+#> call f()
+#>   1245
+@reflect func f() -> void:
+	var xs := [1, 2, 3]
+	print(xs.reduce(func(a, x):
+		if x == 2:
+			xs[2] = 4
+			xs.append(5)
+		return a * 10 + x))
+
+
+#> 4.5.1f1 6.4.2a: an explicit None or NIL reaches the callback with item zero
+#> call f()
+#>   None
+#>   Some(4)
+#>   <null>
+#>   4
+@reflect func f() -> void:
+	var xs := [4]
+	var absent: int? = None
+	var nil: Variant = null
+	print(xs.reduce(func(a: int?, x: int) -> int?:
+		print(a)
+		return Some(x), absent))
+	print(xs.reduce(func(a: Variant, x: int) -> Variant:
+		print(a)
+		return x, nil))
+
+
+#> 4.1.1.1b 4.5.1f1: evaluate the receiver, callback and seed once in order, even for an empty array
+#> call f()
+#>   receiver
+#>   callback
+#>   seed
+#>   2
+#>   3
+#>   123
+#>   receiver
+#>   callback
+#>   seed
+#>   1
+#>   receiver
+#>   callback
+#>   ! EmptyContainer at `items([]).reduce(callback())`
+func items(xs: Array[int]) -> Array[int]:
+	print("receiver")
+	return xs
+
+func callback() -> func(int, int) -> int:
+	print("callback")
+	return func(a, x):
+		print(x)
+		return a * 10 + x
+
+func initial() -> int:
+	print("seed")
+	return 1
+
+@reflect func f() -> void:
+	print(items([2, 3]).reduce(callback(), initial()))
+	print(items([]).reduce(callback(), initial()))
+	print(items([]).reduce(callback()))
+
+
+#> 4.5.1f1 4.1.3.1a 4.1.3.1d: an error in the callback stops the reduction at that item
+#> call f()
+#>   2
+#>   0
+#>   ! IntDivByZero at `a / x`
+@reflect func f() -> void:
+	print([2, 0, 4].reduce(func(a: int, x: int) -> int:
+		print(x)
+		return a / x, 8))

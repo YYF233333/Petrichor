@@ -72,6 +72,24 @@ def mapArray (u v : Ty) := collect u v v (newArray v []) (of2 (Library.array_pus
 def filterArray (u : Ty) := collect u bool u (emptyLike u)
   (choose (.arg 2) (of2 (Library.array_push u) (.arg 0) (.arg 1)) .unit)
 
+def reduceArray (u v : Ty) : Form [.array u, Ty.mkFunc false [v, u] [] none v, v] v :=
+  let f := Ty.mkFunc false [v, u] [] none v
+  let i : Form [.array u, f, v, int, v] int := .arg 3
+  let acc : Form [.array u, f, v, int, v] v := .arg 4
+  let more := lt i (of1 (Library.array_size u) (.arg 0))
+  let next := .call (ps := [v, u]) (.arg 1) (.cons acc (.cons (of2 (arrayRead u) (.arg 0) i) .nil))
+  .loop (.cons (.int 0) (.cons (.arg 2) .nil)) more (.cons (add i (.int 1)) (.cons next .nil)) acc
+
+def reduceFirst (u : Ty) : Form [.array u, Ty.mkFunc false [u, u] [] none u] u :=
+  let f := Ty.mkFunc false [u, u] [] none u
+  let i : Form [.array u, f, int, u] int := .arg 2
+  let acc : Form [.array u, f, int, u] u := .arg 3
+  let more := lt i (of1 (Library.array_size u) (.arg 0))
+  let next := .call (ps := [u, u]) (.arg 1) (.cons acc (.cons (of2 (arrayRead u) (.arg 0) i) .nil))
+  require (lt (.int 0) (of1 (Library.array_size u) (.arg 0))) "EmptyContainer" <|
+    .loop (.cons (.int 1) (.cons (of2 (arrayRead u) (.arg 0) (.int 0)) .nil)) more
+      (.cons (add i (.int 1)) (.cons next .nil)) acc
+
 /-- Normalize the endpoint once, then clamp to [0,n] or [-1,n-1]
 according to the direction (§4.5.1). -/
 def endpoint (x n stride : Form Γ int) : Form Γ int :=

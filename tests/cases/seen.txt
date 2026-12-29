@@ -481,3 +481,5 @@ review | ch4/variadic.pet | 2.6.3.1b 4.1.1.1b1: an override puts a parameter wit
 review | ch4/variadic.pet | 4.2.3.1 4.2.3.5 3.4.1b: a method that an override makes longer is one function through both classes
 run | ch6/variadic.pet | 6.3.2.2a 6.3.2.2b 4.1.1.1b1: a placeholder in the list leaves a default to compute, but an explicit NIL fills its place
 review | ch3/variadic-refused.pet | 3.3.4b 3.3.4c: one empty array cannot be made for two element types
+review | ch4/reduce.pet | 4.5.1f1: `reduce` reads the length anew in each round
+run | ch4/reduce.pet | 4.1.1.1b 4.5.1f1: evaluate the receiver, callback and seed once in order, even for an empty array

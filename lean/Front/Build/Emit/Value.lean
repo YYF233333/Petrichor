@@ -447,18 +447,45 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Array Val → M Val
     return { code := .scope "s" (← owned t (← form body env)) }
   | .loop (state := ts) start more next result, env => do
     let again ← label "again"
-    let params : List CoreE.JParam ← ts.mapM fun u => do
-      if ← owns u then stop "a holding carried by a library loop is not supported yet"
-      return (← fresh "state", ← coreType u, .none)
+    let ownedState ← ts.mapM owns
+    if !ownedState.any id then
+      let params : List CoreE.JParam ← ts.mapM fun u => return (← fresh "state", ← coreType u, .none)
+      let inside := env ++ params.toArray.map fun p => Val.named (.var p.1)
+      let jump (vs : List Val) : M CoreE.Expr := do
+        let args ← (ts.zip vs).mapM fun (u, v) => return enclosed (← owned u v)
+        return .jump again args
+      let test ← owned (.builtin .bool) (← form more inside)
+      let step ← jump (← forms next inside)
+      let done ← owned t (← form result inside)
+      let body := branch (looked (enclosed test)) (enclosed step) (enclosed done)
+      return { code := .join [(again, params, body)] (← jump (← forms start env)) }
+    let startVs ← forms start env
+    let s0s ← ts.mapM fun _ => fresh "init"
+    let params : List CoreE.JParam ← (ts.zip (ownedState.zip s0s)).mapM fun (u, own, s0) =>
+      return (← fresh "state", ← coreType u, if own then .at s0 else .none)
     let inside := env ++ params.toArray.map fun p => Val.named (.var p.1)
-    let jump (vs : List Val) : M CoreE.Expr := do
-      let args ← (ts.zip vs).mapM fun (u, v) => return enclosed (← owned u v)
-      return .jump again args
     let test ← owned (.builtin .bool) (← form more inside)
-    let step ← jump (← forms next inside)
+    let nextVs ← forms next inside
+    let xs ← ts.mapM fun _ => fresh "next"
+    let mut jumpArgs : List CoreE.Expr := []
+    let mut replaces : List (EVar × EVar × EVar) := []
+    for ((own, p), x) in (ownedState.zip (params.map (·.1))).zip xs do
+      if own then
+        let y ← fresh "state"
+        replaces := replaces ++ [(y, p, x)]
+        jumpArgs := jumpArgs ++ [.atom (.var y)]
+      else
+        jumpArgs := jumpArgs ++ [.atom (.var x)]
+    let stepJump := replaces.foldr (fun (y, p, x) rest => .let_ [y] (.replace p (.atom (.var x))) rest)
+      (.jump again jumpArgs)
+    let stepCode ← ((ts.zip nextVs).zip xs).foldrM (init := stepJump) fun ((u, v), x) rest =>
+      return .let_ [x] (enclosed (← owned u v)) rest
     let done ← owned t (← form result inside)
-    let body := branch (looked (enclosed test)) (enclosed step) (enclosed done)
-    return { code := .join [(again, params, body)] (← jump (← forms start env)) }
+    let body := branch (looked (enclosed test)) (enclosed stepCode) (enclosed done)
+    let initJump := CoreE.Expr.join [(again, params, body)] (.jump again (s0s.map (.atom ∘ .var)))
+    let full ← ((ts.zip startVs).zip s0s).foldrM (init := initJump) fun ((u, v), s0) rest =>
+      return .let_ [s0] (enclosed (← owned u v)) rest
+    return { code := .scope "s" full }
   | .keep (s := s) a b, env => do
     let v ← form a env
     let (x, steps) ← v.name

@@ -48,6 +48,8 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
     let .array v := t | none
     exactBody t (mapArray u v)
   | [.array u, _], `array.filter => exactBody t (filterArray u)
+  | [.array u, _, v], `array.reduce => exactBody t (reduceArray u v)
+  | [.array u, _], `array.reduce_first => exactBody t (reduceFirst u)
   | [.array u, _], `array.concat => exactBody t (concatenate (s := u) (u := u) (.arg 0) false)
   | [.array .variant], `value.deep_copy => giving t (deepCopy .variant)
   | [.array u, .array s], `array.assign => do giving t (transfer (← item? items s u) true)
