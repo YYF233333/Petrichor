@@ -24,6 +24,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language takes from the place of a generic call only the types that its arguments leave open, so `o.map(func(w): return Ok(w))` goes to a `Result[Item, String]?` where `w` is a `Weapon`, which was reported as `untyped`; and `o.map(func(x): return Ok(x))` to a `Result[int, String]??` gives `Some(None)` for an empty `o`, as with a second return of `Err(...)` ([36de9239](https://github.com/YYF233333/Petrichor/commit/36de9239)).
 - Runtime reports `RequiredMissing` where `instantiate()` of a bare `PackedScene` makes a node without a required member, as with a `PackedScene[T]`, where the instance was handed over ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
 - Runtime takes a method for the same function through a base class, an interface or the class itself also where the class overrides it with more parameters, so after `s.connect(base.f)` the query `s.is_connected(sub.f)` is `true` for the same object, where it was `false` ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
 - Language takes `null` from a bare array as `None` in `append_array()` for an `Array[int?]` and the like, where it reported `ElementType`, and in a loop as `for x: int? in bare` ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
