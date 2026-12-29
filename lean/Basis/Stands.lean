@@ -201,7 +201,7 @@ theorem assigned_up {o : Origin} {s t : Ty} {k : ConvKind} (c : Types.Conv H Δ 
   cases c with
   | same => rfl
   | upcast _ _ k => exact (fixed_left f k).symm
-  | widen w => cases w <;> exact (nb _ rfl).elim
+  | widen _ w => cases w <;> exact (nb _ rfl).elim
   | @option _ _ _ _ m _ _ _ pos => cases m with
     | zero => omega
     | succ => exact (nt _ rfl).elim

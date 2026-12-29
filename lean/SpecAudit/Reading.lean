@@ -113,8 +113,8 @@ theorem scenes_common :
 
 /-- `@reflect signal ping(x: int)`: `return Some(ping)` in a function that gives
 a `Variant`, and `Some(ping) == v` for a `Variant` `v`. -/
-theorem some_signal : Fits H [] (.some (.val ⟨.host⟩ Sig)) .variant ∧
-    Eqable H [] ⟨.host⟩ {} (.option Sig) .variant := by
+theorem some_signal : Fits H [] (.some (.val { signal := .host } Sig)) .variant ∧
+    Eqable H [] { signal := .host } {} (.option Sig) .variant := by
   have n : ∀ p ∈ [int], Has H [] .native p := by simpa using int_native
   refine ⟨.someAlone (s := .option Sig) (by simp) ?_ (.toVariant (by simp) (.nullable rfl n)),
     .variantRight (.signal rfl n)⟩

@@ -29,7 +29,12 @@ holds of the signal inside the layers of `Option` that the expression itself
 puts around it: `Some(ping)` is known as well as `ping`. -/
 structure Origin where
   signal : SignalOrigin := .unknown
+  /-- It stands on a side of a value that is made already, where item 2 of 03 §3.1.1 does not reach (principle A4.1). -/
+  held : Bool := false
   deriving DecidableEq, Repr, Inhabited
+
+/-- What a `Result` or a `Settled` holds. -/
+abbrev Origin.side : Origin := { held := true }
 
 /-- Which rule of 03:12-23 converts. Migration reads it from the front end:
 `toVariant` and `toBare` hand the value over untyped. -/
@@ -95,7 +100,7 @@ nothing (03:10). -/
 inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Prop where
   | same {o : Origin} {t : Ty} : t ≠ .void → Conv H Δ o t t .same
   | upcast {o : Origin} {s t : Ty} : s ≠ .void → s ≠ t → Keeps H Δ s t → Conv H Δ o s t .upcast
-  | widen {o : Origin} {s t : Ty} : Widens H s t → Conv H Δ o s t .widen
+  | widen {o : Origin} {s t : Ty} : o.held = false → Widens H s t → Conv H Δ o s t .widen
   /-- `s` has `n` layers and `t` has `m ≥ n`: the `n` layers stay, the value
   inside converts, and `m - n` new layers go around it (03:18).
 
@@ -111,13 +116,13 @@ inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Pro
       ¬ Keeps H Δ (Ty.options n s) (Ty.options m t) →
       Conv H Δ o s t k →
       Conv H Δ o (Ty.options n s) (Ty.options m t) .option
-  /-- 03:22. -/
+  /-- 03 §3.1.1 item 4. -/
   | result {o : Origin} {a b e f : Ty} {k l : ConvKind} :
-      ¬ Keeps H Δ (.result a e) (.result b f) → Conv H Δ {} a b k → Conv H Δ {} e f l →
+      ¬ Keeps H Δ (.result a e) (.result b f) → Conv H Δ .side a b k → Conv H Δ .side e f l →
       Conv H Δ o (.result a e) (.result b f) .result
   /-- 03 §3.1.1 item 4. A cancellation has nothing that could convert. -/
   | settled {o : Origin} {a b : Ty} {k : ConvKind} :
-      ¬ Keeps H Δ (.settled a) (.settled b) → Conv H Δ {} a b k →
+      ¬ Keeps H Δ (.settled a) (.settled b) → Conv H Δ .side a b k →
       Conv H Δ o (.settled a) (.settled b) .settled
   /-- 03:23. -/
   | toVariant {o : Origin} {s : Ty} :

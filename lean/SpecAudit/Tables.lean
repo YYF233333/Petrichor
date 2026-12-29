@@ -98,7 +98,7 @@ def pairs : List (Ty × Ty × String) := [
 #guard pairs.filter (fun (s, t, c) => [eqable H [] {} {} s t, orderable H [] s t] != yn c || [eqable H [] {} {} t s, orderable H [] t s] != yn c) == []
 
 /-- A signal goes to a bare one if it is known to be the engine's or marked with `@reflect`. -/
-def hostly : Origin := ⟨.host⟩
+def hostly : Origin := { signal := .host }
 #guard eqable H [] hostly {} (.signal () [int]) (b .bareSignal) && eqable H [] {} hostly (b .bareSignal) (.signal () [int])
 #guard !eqable H [] {} hostly (.signal () [int]) (b .bareSignal) && !eqable H [] hostly {} (.signal () [Name]) (b .bareSignal)
 
@@ -123,7 +123,7 @@ def views : List (Ty × Ty × Option Ty) := [
 
 /-- What `Variant(e)` takes (06 §6.4.1): a signal of a script without `@reflect` is known not to go, also within `Some`. -/
 def encoded : List (Origin × Ty × Bool) := [
-  ({}, .signal () [int], true), (⟨.host⟩, .signal () [int], true), (⟨.hidden⟩, .signal () [int], false), (⟨.hidden⟩, .option (.signal () [int]), false),
+  ({}, .signal () [int], true), ({ signal := .host }, .signal () [int], true), ({ signal := .hidden }, .signal () [int], false), ({ signal := .hidden }, .option (.signal () [int]), false),
   ({}, Name, true), ({}, .task int, false)]
 #guard encoded.filter (fun (o, t, r) => encodes H [] o t != r) == []
 

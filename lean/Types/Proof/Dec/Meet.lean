@@ -234,7 +234,7 @@ theorem Stays.within {s t : Ty} (h : Stays H Δ s t) :
   cases c with
   | same => exact (hk (.refl _)).elim
   | upcast _ _ k => exact (hk k).elim
-  | widen w => cases w <;> exact .inr (.inl ⟨_, rfl⟩)
+  | widen _ w => cases w <;> exact .inr (.inl ⟨_, rfl⟩)
   | toVariant => exact .inl rfl
   | toArray | toDict | toCallable | toSignal => exact .inr (.inl ⟨_, rfl⟩)
   | result | settled => exact absurd ns (not_has_no rfl)
@@ -250,7 +250,7 @@ theorem Stays.within {s t : Ty} (h : Stays H Δ s t) :
     cases c with
     | same => exact (hk (.refl _)).elim
     | upcast _ _ k => exact (hk k).elim
-    | widen w => cases w <;> exact .inr (.inl ⟨_, rfl⟩)
+    | widen _ w => cases w <;> exact .inr (.inl ⟨_, rfl⟩)
     | toVariant => exact ((crosses_inside nt).2.2.elim (fun n => (n _ rfl).elim) fun n => (n.2 rfl).elim)
     | toArray | toDict | toCallable | toSignal => exact .inr (.inl ⟨_, rfl⟩)
     | result | settled => exact absurd ns' (not_has_no rfl)
@@ -272,7 +272,7 @@ private theorem assign_kind {a t : Ty} (na : Has H Δ .native a) (fa : ∀ u, a 
     | builtin b' => cases h; exact ⟨_, .same (by simp)⟩
     | enum_ e as =>
       cases h
-      refine ⟨_, .widen (.enumInt ?_)⟩
+      refine ⟨_, .widen rfl (.enumInt ?_)⟩
       by_cases p : H.isPlainEnum e = true
       · exact p
       · exact (not_has_no (by simp [Hier.asks, ask, p]) na).elim
@@ -366,7 +366,7 @@ theorem stays_iff (wf : Shaped H) (Δ : Env) (s t : Ty) : stays H Δ s t = true 
         cases c with
         | same => exact no _ o
         | upcast _ _ k => subst o; obtain ⟨v, rfl, _⟩ := option_left k; exact no _ rfl
-        | widen w => cases w <;> cases o
+        | widen _ w => cases w <;> cases o
         | @option _ _ _ _ m _ _ _ pos => cases m with
           | zero => omega
           | succ => exact no _ rfl

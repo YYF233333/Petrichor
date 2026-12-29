@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 08d6374a062f. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 091f564e231d. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -366,7 +366,7 @@
 3.1.1.3b a70a3c54917b 例 ：值为  None  的  int? （$n=1$）赋给  int?? （$m=2$）得到    Some(None | An empty `int?` is `Some(NIL)` in a `Variant?`: kept in ch3/option-layers changes; the compiler does not follow yet
 3.1.1.3c e2d298fb9f8e 目标没有可空层时，赋值不自动解包已有的  Option 。交给裸  Variant  的原生表示转换另按第 5 条处理。
 3.1.1.3d b1f8320652de 开放泛型形参的可空赋值分派  ：泛型定义体内  X ⇒ X?  对一切合法代入（含  X  本身代入为可空类型且运行期值 | `X? => Variant?` is taken and new layers go by the type put in: by_type in ch2/generic, kept_layer and two_kept in ch2/constraints change; the compiler does not follow yet
-3.1.1.4 c1195a9ca500 Result  与  Settled  逐臂转换  ： Result[T1, E1] ⇒ Result[T2, E2] | new for Settled; the three cases for it in ch3/convert.pet and ch3/values.pet were worked out from the new text, the two for Result stay
+3.1.1.4 2d985483b888 Result  与  Settled  逐臂转换  ： Result[T1, E1] ⇒ Result[T2, E2] | What a side holds is not converted by item 2 any more; the cases that did that are changed, and what may still happen to a side has cases
 3.1.1.5 378599fe0d55 跨界原生目标  ：交给裸  Variant  时，源类型须具备 §6.1 的原生跨界表示。 T? → Variant
 3.1.2a cbcde0cc11d3 T(e) ：显式类型构造或数值/文本转换（如  float(x) ； x  能赋给目标类型时，就是这次赋值转换，如枚举值 | says what int(b) and float(b) give for a bool, which was the assignment; tables-numbers.pet:150 has the same results, and nothing else reads differently
 3.1.2b 1d4c543d21ef int(s)  与  float(s)  按引擎的  to_int()  与  to_float()  读字符串。读不出
@@ -421,7 +421,7 @@
 3.2.2g 60794044c063 相互依赖的声明可以先用已确定的签名部分，最后核验全部约束。若仍有无法解开的类型推断环，报编译错误并指出须补标注的位置。
 3.2.3 69b3648baf2a 无目标共同类型推断（ common(G) ） 当数组字面量元素（直接写在 §3.2.4 逐项位置上的另按该节）、字典字面 | Says of the result that a Variant inside takes one of its layers; no case has such a group
 3.2.3.1 c937da7c1e61 对齐可空层数  ：统计各已有值类型的可空层数（§3.1.1 第 3 点， Variant  算一层）、 None  字面 | Counts the layer of a Variant, which no case of it has
-3.2.3.2 e494669c0ad8 同构造向内收集  ：同型来源直接保留；全为新建数组/字典字面量时递归合并元素或键/值（如  [[], [1]]  推断为
+3.2.3.2 1665ae08176d 同构造向内收集  ：同型来源直接保留；全为新建数组/字典字面量时递归合并元素或键/值（如  [[], [1]]  推断为 | It now says what the check of the common type already asked for; result-sides has it
 3.2.3.3 704ca86fe0af 标量、枚举与文本合并  （仅在非完全同型时触发）。这张表单独列出，不随 §3.1.1 的赋值表增减： Basis  能赋 | only the example with a bool went, as it is no assignment any more; [true, 1] is an error as before
 3.2.3.3a 20ef42ab5c5a 不同无载荷枚举混用、或无载荷枚举与  int  混用 →  int ；再混有  float （或  int  与  fl
 3.2.3.3b e4e92e118a63 整数向量/矩形与对应浮点向量/矩形混用 → 对应浮点向量/矩形；

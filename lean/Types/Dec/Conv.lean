@@ -41,7 +41,7 @@ def atom (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option ConvKind :=
   if s = .void then none
   else if s = t then some .same
   else if keeps H Δ s t then some .upcast
-  else if widens H s t then some .widen
+  else if !o.held && widens H s t then some .widen
   else if t == .variant && toHost H Δ o s then some .toVariant
   else if goesBare H Δ o s t then some .toBare
   else none
@@ -82,11 +82,11 @@ def conv (H : Hier) (Δ : Env) (o : Origin) (s t : Ty) : Option ConvKind :=
       (conv H Δ o s.peel.2 b.peel.2).map (layers n m)
     else none
   | .result a e, .result b f => do
-    let k ← conv H Δ {} a b
-    let l ← conv H Δ {} e f
+    let k ← conv H Δ .side a b
+    let l ← conv H Δ .side e f
     return arms k l
   -- `Settled[void]` is no more than itself.
-  | .settled a, .settled b => if a = b then some .same else (conv H Δ {} a b).map side
+  | .settled a, .settled b => if a = b then some .same else (conv H Δ .side a b).map side
   | s, t => atom H Δ o s t
 termination_by sizeOf t
 decreasing_by

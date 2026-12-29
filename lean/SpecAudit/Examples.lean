@@ -61,7 +61,7 @@ theorem conv_option {Δ : Env} {o : Origin} {s t a b : Ty} {n m : Nat} {k : Conv
     obtain ⟨rfl, rfl⟩ := options_inj hs' hs ea
     obtain ⟨rfl, rfl⟩ := options_inj ht' ht eb
     exact .inr (.inr ⟨l, room, _, _, c⟩)
-  | widen w => cases w <;> simp [Ty.options] at eb
+  | widen _ w => cases w <;> simp [Ty.options] at eb
   | _ => simp [Ty.options] at eb
 
 /-- `int?? ⇏ Variant?` (03:19), and so `X? ⇏ Variant?` for an open `X`. -/

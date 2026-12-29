@@ -305,7 +305,7 @@ namespace Conv
 private theorem value (h : Conv H Δ o s t k) : s ≠ .void := by
   induction h with
   | same v | upcast v => exact v
-  | widen w => cases w <;> simp
+  | widen _ w => cases w <;> simp
   | @option _ _ _ n _ _ _ _ _ _ _ _ _ ih =>
     cases n with
     | zero => exact ih
@@ -363,7 +363,7 @@ private theorem lift_layers {n m : Nat} (hs : ∀ u, s ≠ .option u) (ht : ∀ 
     rw [options_peel hs, options_peel ht] at p
     exact ⟨p.1, h.preserves_iff.mpr p.2⟩
 
-private theorem lift_arms {a b e f : Ty} (x : Conv H Δ {} a b k) (y : Conv H Δ {} e f l) :
+private theorem lift_arms {a b e f : Ty} (x : Conv H Δ .side a b k) (y : Conv H Δ .side e f l) :
     Conv H Δ o (.result a e) (.result b f) (arms k l) := by
   classical
   simp only [arms, Bool.and_eq_true, beq_iff_eq, x.same_iff, y.same_iff, x.preserves_iff,
@@ -382,7 +382,7 @@ private theorem lift_arms {a b e f : Ty} (x : Conv H Δ {} a b k) (y : Conv H Δ
       cases eq
       exact h
 
-private theorem lift_side {a b : Ty} (x : Conv H Δ {} a b k) : Conv H Δ o (.settled a) (.settled b) (side k) := by
+private theorem lift_side {a b : Ty} (x : Conv H Δ .side a b k) : Conv H Δ o (.settled a) (.settled b) (side k) := by
   unfold side
   split
   · rename_i p
@@ -409,7 +409,10 @@ private theorem atom_sound (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
   split at h
   · cases h; exact .upcast v ne ((keeps_iff wf Δ s t).mp (by assumption))
   split at h
-  · cases h; exact .widen (widens_iff.mp (by assumption))
+  · rename_i hw
+    cases h
+    obtain ⟨free, hw⟩ := Bool.and_eq_true_iff.mp hw
+    exact .widen (by simpa using free) (widens_iff.mp hw)
   split at h
   · rename_i hv
     cases h
@@ -432,7 +435,7 @@ private theorem atom_complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ
     (set : ∀ a b, s = .settled a → t = .settled b → False)
     (h : Conv H Δ o s t k) : (atom H Δ o s t).isSome = true := by
   classical
-  simp only [atom, h.value, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, keeps_iff wf, widens_iff,
+  simp only [atom, h.value, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, keeps_iff wf, widens_iff,
     toHost_iff wf w, goesBare_iff wf w]
   split
   · rfl
@@ -452,7 +455,7 @@ private theorem atom_complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ
   cases h with
   | same => exact (ne rfl).elim
   | upcast _ _ u => exact (nk u).elim
-  | widen x => exact (nw x).elim
+  | widen free x => exact (nw ⟨free, x⟩).elim
   | @option _ _ _ _ m _ _ _ pos =>
     cases m with
     | zero => omega
@@ -519,12 +522,12 @@ private theorem option_inputs (w : ShapedTy H Δ s) (h : Conv H Δ o s t k)
   | @option _ _ _ _ _ _ hs ht _ le r _ c =>
     rw [options_peel hs, options_peel ht]
     exact ⟨le, r, _, c⟩
-  | widen x => cases x <;> contradiction
+  | widen _ x => cases x <;> contradiction
   | _ => contradiction
 
 private theorem result_inputs {a b e f : Ty} (wa : ShapedTy H Δ a) (we : ShapedTy H Δ e)
     (h : Conv H Δ o (.result a e) (.result b f) k) :
-    (∃ k, Conv H Δ {} a b k) ∧ (∃ l, Conv H Δ {} e f l) := by
+    (∃ k, Conv H Δ .side a b k) ∧ (∃ l, Conv H Δ .side e f l) := by
   by_cases u : Keeps H Δ (.result a e) (.result b f)
   · obtain ⟨⟨_, _⟩, eq, x, y⟩ := result_left u
     cases eq
@@ -538,11 +541,11 @@ private theorem result_inputs {a b e f : Ty} (wa : ShapedTy H Δ a) (we : Shaped
   | @option _ _ _ _ m _ _ _ pos => cases m with
     | zero => omega
     | succ => cases eb
-  | widen x => cases x <;> cases eb
+  | widen _ x => cases x <;> cases eb
   | _ => cases eb
 
 private theorem settled_input {a b : Ty} (ne : a ≠ b)
-    (h : Conv H Δ o (.settled a) (.settled b) k) : ∃ k, Conv H Δ {} a b k := by
+    (h : Conv H Δ o (.settled a) (.settled b) k) : ∃ k, Conv H Δ .side a b k := by
   by_cases u : Keeps H Δ (.settled a) (.settled b)
   · obtain ⟨_, eq, x⟩ := settled_left u
     cases eq
@@ -556,7 +559,7 @@ private theorem settled_input {a b : Ty} (ne : a ≠ b)
   | @option _ _ _ _ m _ _ _ pos => cases m with
     | zero => omega
     | succ => cases eb
-  | widen x => cases x <;> cases eb
+  | widen _ x => cases x <;> cases eb
   | _ => cases eb
 
 private theorem complete (wf : Shaped H) (w : s ≠ .void → ShapedTy H Δ s)
@@ -683,7 +686,7 @@ private theorem layers_subst (wf : Shaped H) (hσ : Meets H Δ Δ' σ) (fill : F
     | succ => exact (ht _ rfl).elim
   | toVariant ne h =>
     exact layers_host (h.subst wf hσ w) ((r rfl ne).imp_left (Has.subst wf hσ w)) pos le
-  | widen x => cases x <;> apply fixed <;> simp
+  | widen _ x => cases x <;> apply fixed <;> simp
   | @toCallable _ _ _ _ rest =>
     apply fixed
     · cases rest <;> simp [subst_func, Ty.mkFunc]
@@ -700,9 +703,9 @@ theorem Conv.subst (wf : Shaped H) (hσ : Meets H Δ Δ' σ) (fill : Fills H Δ 
   induction h with
   | same => exact ⟨_, .same (nonvoid (w.subst fill))⟩
   | upcast _ _ h => exact kept (nonvoid (w.subst fill)) (h.subst wf hσ)
-  | widen x =>
+  | widen free x =>
     cases x <;> simp only [subst_builtin, subst_enum] <;>
-      exact ⟨_, .widen (by constructor <;> assumption)⟩
+      exact ⟨_, .widen free (by constructor <;> assumption)⟩
   | option _ ht pos le r _ c ih =>
     rw [options_subst, options_subst]
     have ws := unoptions w

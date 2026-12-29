@@ -56,8 +56,14 @@ def to (s t : Ty) (Δ : Env := []) (o : Origin := {}) : Option ConvKind := conv 
 #guard to (.settled .void) (.settled int) = none
 #guard to (opt tx) (opt var) (with_ [] isNode) = some .option
 #guard to tx (opt Node) (with_ [] isNode) = some .option
--- 03:22-23
-#guard to (.result int str) (.result flt name) = some .result
+-- 03 §3.1.1 item 4
+#guard to (.result int str) (.result (opt int) var) = some .result
+#guard to (.result (arr int) str) (.result bareArr str) = some .result
+#guard to (.result int str) (.result flt str) = none
+#guard to (.result str int) (.result str (opt flt)) = none
+#guard to (.result Dir str) (.result int str) = none
+#guard to (.settled str) (.settled name) = none
+#guard to (opt (.result (opt int) str)) (opt (.result (opt flt) str)) = none
 #guard to (.result Button str) (.result Node str) = some .upcast
 #guard to (.result int str) (.result str str) = none
 #guard to (.task int) (.task flt) = none
@@ -74,21 +80,21 @@ def to (s t : Ty) (Δ : Env := []) (o : Origin := {}) : Option ConvKind := conv 
 #guard to (fnAsync [int] int) bareFn = none
 #guard to (sig [int]) bareSig = none
 -- 06:20, 06:17: `ping`, and `Some(ping)`, of a signal that is open to the host.
-#guard to (sig [int]) bareSig [] ⟨.host⟩ = some .toBare
-#guard to (sig [int]) var [] ⟨.host⟩ = some .toVariant
-#guard to (sig [int]) (opt var) [] ⟨.host⟩ = some .option
-#guard to (opt (sig [int])) var [] ⟨.host⟩ = some .toVariant
-#guard to (opt (sig [int])) (opt var) [] ⟨.host⟩ = some .option
-#guard to (opt (opt (sig [int]))) var [] ⟨.host⟩ = none
-#guard to (opt (sig [int])) bareSig [] ⟨.host⟩ = none
-#guard to (opt (sig [int])) (opt bareSig) [] ⟨.host⟩ = some .option
-#guard to (sig [.task int]) var [] ⟨.host⟩ = none
-#guard to (arr (sig [int])) var [] ⟨.host⟩ = none
+#guard to (sig [int]) bareSig [] { signal := .host } = some .toBare
+#guard to (sig [int]) var [] { signal := .host } = some .toVariant
+#guard to (sig [int]) (opt var) [] { signal := .host } = some .option
+#guard to (opt (sig [int])) var [] { signal := .host } = some .toVariant
+#guard to (opt (sig [int])) (opt var) [] { signal := .host } = some .option
+#guard to (opt (opt (sig [int]))) var [] { signal := .host } = none
+#guard to (opt (sig [int])) bareSig [] { signal := .host } = none
+#guard to (opt (sig [int])) (opt bareSig) [] { signal := .host } = some .option
+#guard to (sig [.task int]) var [] { signal := .host } = none
+#guard to (arr (sig [int])) var [] { signal := .host } = none
 #guard to (sig [int]) var = none
 #guard to (opt (sig [int])) var = none
 #guard to (opt (sig [int])) (opt var) = none
-#guard to (sig [int]) var [] ⟨.hidden⟩ = none
-#guard to (opt (sig [int])) var [] ⟨.hidden⟩ = none
+#guard to (sig [int]) var [] { signal := .hidden } = none
+#guard to (opt (sig [int])) var [] { signal := .hidden } = none
 -- 03:310: each constraint proves its own capability, and no two a third.
 #guard to (opt tx) var (with_ [.native, .nativeKey, .ord]) = none
 #guard to tx var (with_ [.native, .nativeKey, .ord]) = some .toVariant
@@ -121,12 +127,12 @@ def eq (s t : Ty) (Δ : Env := []) : Bool := eqable G Δ {} {} s t
 #guard !eq tx var (with_ [])
 #guard eq tx var (with_ [.native])
 #guard !eq (sig [int]) var
-#guard eqable G [] ⟨.host⟩ {} (sig [int]) var
-#guard eqable G [] ⟨.host⟩ {} (opt (sig [int])) var
-#guard eqable G [] {} ⟨.host⟩ var (opt (sig [int]))
-#guard !eqable G [] {} ⟨.host⟩ (sig [int]) var
-#guard !eqable G [] ⟨.hidden⟩ {} (sig [int]) var
-#guard eqable G [] ⟨.hidden⟩ {} (sig [int]) (sig [int])
+#guard eqable G [] { signal := .host } {} (sig [int]) var
+#guard eqable G [] { signal := .host } {} (opt (sig [int])) var
+#guard eqable G [] {} { signal := .host } var (opt (sig [int]))
+#guard !eqable G [] {} { signal := .host } (sig [int]) var
+#guard !eqable G [] { signal := .hidden } {} (sig [int]) var
+#guard eqable G [] { signal := .hidden } {} (sig [int]) (sig [int])
 #guard !eq .void .void
 
 #guard orderable G [] int flt
@@ -144,12 +150,12 @@ def eq (s t : Ty) (Δ : Env := []) : Bool := eqable G Δ {} {} s t
 -- 06:121: refused where the signal is known to be hidden, also inside `Some`.
 #guard encodes G [] {} (sig [int])
 #guard encodes G [] {} (opt (sig [int]))
-#guard encodes G [] ⟨.host⟩ (sig [int])
-#guard !encodes G [] ⟨.hidden⟩ (sig [int])
-#guard !encodes G [] ⟨.hidden⟩ (opt (sig [int]))
+#guard encodes G [] { signal := .host } (sig [int])
+#guard !encodes G [] { signal := .hidden } (sig [int])
+#guard !encodes G [] { signal := .hidden } (opt (sig [int]))
 #guard !encodes G [] {} (sig [.task int])
 -- 06:121: in a new container the run time finds the signal.
-#guard encodes G [] ⟨.hidden⟩ (arr (sig [int]))
+#guard encodes G [] { signal := .hidden } (arr (sig [int]))
 #guard !encodes G [] {} (.task int)
 
 def as (s t : Ty) (Δ : Env := []) : Option Ty := castsTo G Δ s t

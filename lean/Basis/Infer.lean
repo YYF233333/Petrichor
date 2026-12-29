@@ -270,7 +270,7 @@ theorem int_and_float : Common SpecAudit.H [] [.val {} (.builtin .int), .val {} 
     simpa [Src.peel, TyN.peel] using this
   · simp only [Ty.options, List.mem_cons, List.not_mem_nil, or_false]
     rintro g (rfl | rfl)
-    · exact .val (.widen .int)
+    · exact .val (.widen rfl .int)
     · exact .val (.same (by simp))
 
 theorem pair_met : ∃ b, (.builtin .float : Ty) = .builtin b ∧ commonOf .int .float = some b := common_pair (by decide) int_and_float

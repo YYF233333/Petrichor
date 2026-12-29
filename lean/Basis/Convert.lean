@@ -330,7 +330,7 @@ theorem layers_iff {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} (hs : ∀ u, s 
         rw [Types.options_peel ht, Types.options_peel ht'] at y
         cases x; cases y
         exact ⟨le, _, c⟩
-      | widen w => cases w <;> cases eb
+      | widen _ w => cases w <;> cases eb
       | _ => cases eb
   · rintro ⟨le, k, c⟩
     by_cases keep : Types.Keeps H Δ (Ty.options n s) (Ty.options m t)
@@ -389,17 +389,17 @@ theorem void_converts {H : Hier} {Δ : Env} {o : Origin} {t : Ty} : ¬ ∃ k, Co
   generalize e : (Types.TyN.void : Ty) = s at c
   induction c with
   | same v | upcast v => exact v e.symm
-  | widen w => cases w <;> cases e
+  | widen _ w => cases w <;> cases e
   | @option _ _ _ n _ _ _ _ _ _ _ _ _ ih => cases n with | zero => exact ih e | succ => cases e
   | toVariant _ h => subst e; cases h with | native h => exact Types.not_has_no rfl h
   | _ => cases e
 
-/-- The text converts a `Result` and a `Settled` just where the sides convert, `void` only to itself. -/
+/-- The text converts a `Result` and a `Settled` just where the sides convert as what a value holds, `void` only to itself. -/
 theorem sides_iff {H : Hier} {Δ : Env} {o : Origin} {a b e f : Ty} (va : a ≠ .void) (ve : e ≠ .void) :
-    ((∃ k, Conv H Δ o (.result a e) (.result b f) k) ↔ (∃ k, Conv H Δ {} a b k) ∧ ∃ k, Conv H Δ {} e f k) ∧
-    ((∃ k, Conv H Δ o (.settled a) (.settled b) k) ↔ ∃ k, Conv H Δ {} a b k) ∧
+    ((∃ k, Conv H Δ o (.result a e) (.result b f) k) ↔ (∃ k, Conv H Δ .side a b k) ∧ ∃ k, Conv H Δ .side e f k) ∧
+    ((∃ k, Conv H Δ o (.settled a) (.settled b) k) ↔ ∃ k, Conv H Δ .side a b k) ∧
     ((∃ k, Conv H Δ o (.settled .void) (.settled b) k) ↔ b = .void) := by
-  have up {s t : Ty} (v : s ≠ .void) (k : Types.Keeps H Δ s t) : ∃ k, Conv H Δ {} s t k := by
+  have up {s t : Ty} (v : s ≠ .void) (k : Types.Keeps H Δ s t) : ∃ k, Conv H Δ .side s t k := by
     by_cases e : s = t
     · exact e ▸ ⟨_, Conv.same v⟩
     · exact ⟨_, .upcast v e k⟩
@@ -412,7 +412,7 @@ theorem sides_iff {H : Hier} {Δ : Env} {o : Origin} {a b e f : Ty} (va : a ≠ 
     | upcast _ _ k => subst x; subst y; have := inside_iff.2.2.2.mp k; exact ⟨up va this.1, up ve this.2⟩
     | result _ c d => cases x; cases y; exact ⟨⟨_, c⟩, ⟨_, d⟩⟩
     | @option _ _ _ _ m _ _ _ pos => cases m with | zero => omega | succ => cases y
-    | widen w => cases w <;> cases y
+    | widen _ w => cases w <;> cases y
     | _ => cases y
   · rintro ⟨⟨_, c⟩, ⟨_, d⟩⟩
     by_cases k : Types.Keeps H Δ (.result a e) (.result b f)
@@ -428,7 +428,7 @@ theorem sides_iff {H : Hier} {Δ : Env} {o : Origin} {a b e f : Ty} (va : a ≠ 
     | upcast _ _ k => subst x; subst y; exact up va ((inside_iff (e := .void) (f := .void)).2.2.1.mp k)
     | settled _ c => cases x; cases y; exact ⟨_, c⟩
     | @option _ _ _ _ m _ _ _ pos => cases m with | zero => omega | succ => cases y
-    | widen w => cases w <;> cases y
+    | widen _ w => cases w <;> cases y
     | _ => cases y
   · rintro ⟨_, c⟩
     by_cases k : Types.Keeps H Δ (.settled a) (.settled b)
@@ -444,12 +444,12 @@ theorem sides_iff {H : Hier} {Δ : Env} {o : Origin} {a b e f : Ty} (va : a ≠ 
     | upcast _ _ k => subst x; subst y; exact void_alone.1.mp ((inside_iff (e := .void) (f := .void)).2.2.1.mp k)
     | settled _ c => cases x; exact absurd ⟨_, c⟩ void_converts
     | @option _ _ _ _ m _ _ _ pos => cases m with | zero => omega | succ => cases y
-    | widen w => cases w <;> cases y
+    | widen _ w => cases w <;> cases y
     | _ => cases y
   · rintro rfl; exact ⟨_, .same (by simp)⟩
 
 theorem sides_iff_met : (∃ k, Conv SpecAudit.H [] {} (.settled (.builtin .int)) (.settled (.builtin .float)) k) ↔
-    ∃ k, Conv SpecAudit.H [] {} (.builtin .int) (.builtin .float) k :=
+    ∃ k, Conv SpecAudit.H [] .side (.builtin .int) (.builtin .float) k :=
   (sides_iff (e := .builtin .int) (f := .builtin .int) (by simp) (by simp)).2.1
 met sides_iff by sides_iff_met
 
@@ -694,7 +694,7 @@ theorem open_room {H : Hier} {Δ : Env} {p : Types.TypeParamId} (native : Has H 
       rw [Types.options_peel (by simp), Types.options_peel ht'] at y
       cases x; cases y
       exact (room rfl (by simp)).resolve_left open_
-    | widen w => cases w <;> cases eb
+    | widen _ w => cases w <;> cases eb
     | _ => cases eb
   · intro l
     exact ⟨_, .option (by simp) (by simp) pos (Nat.le_of_lt l) (fun _ _ => .inr l) none_ (.toVariant (by simp) (.native native))⟩

@@ -143,11 +143,12 @@ clause "3.2.3.1" "c937da7c1e61"
 | "**对齐可空层数**" : principle "A4.1" "no layer is taken away, so the group has as many as the deepest source"
 | "若全组均无内层载荷类型" : principle "A6.1" "nothing says what would be in it" unlike InferredEmpty
 
-clause "3.2.3.2" "e494669c0ad8"
+clause "3.2.3.2" "1665ae08176d"
 | "**同构造向内收集**" : principle "A2.3" "one type is what they have in common"
 | "全为新建数组/字典字面量时" : principle "A2.3" "what is built has no type yet, so its items are the sources"
 | "若组内混有现成" : follows array_fixed dict_fixed from "A6.1"
 | "`Result` 分别合并" : principle "A2.3" "each says what the other leaves open"
+| "现成的 `Result` 还须" : follows sides_iff from "A3.6"
 
 clause "3.2.3.3" "704ca86fe0af"
 | "**标量、枚举与文本合并**" : names

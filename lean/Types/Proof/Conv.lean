@@ -37,7 +37,7 @@ theorem Conv.not_keeps {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} {k : ConvKi
   | option _ _ _ _ _ k _ => exact k
   | result k => exact k
   | settled k => exact k
-  | widen w =>
+  | widen _ w =>
     intro k
     cases k with
     | sub k => cases w <;> (have := k.head.resolve_right (by simp [IsObject]); cases this)
@@ -68,7 +68,7 @@ theorem Conv.rule {H : Hier} {Δ : Env} {o : Origin} {s t : Ty} {k : ConvKind} (
   cases h with
   | same => exact absurd rfl n
   | upcast => exact absurd rfl n'
-  | widen w => cases w <;> rfl
+  | widen _ w => cases w <;> rfl
   | @option _ _ t _ m _ _ _ l => cases m with | zero => omega | succ m => rfl
   | _ => rfl
 
@@ -188,7 +188,7 @@ theorem Conv.new_layers {H : Hier} {Δ Δ' : Env} {σ : Subst Unit} {o : Origin}
       | sub k => rw [object (k.head.resolve_left st) hs, object (k.tail.resolve_left st) ht]
       | option => exact absurd rfl (hs _)
       | _ => rw [known (by simp) hs, known (by simp) ht]
-    | widen w => cases w <;> rw [known (by simp) hs, known (by simp) ht]
+    | widen _ w => cases w <;> rw [known (by simp) hs, known (by simp) ht]
     | @option _ _ _ _ m' _ _ _ m1 =>
       cases m' with
       | zero => omega

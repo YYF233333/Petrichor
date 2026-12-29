@@ -148,7 +148,7 @@ private theorem option_destination {s : Ty} {o : Origin} {k : ConvKind}
     subst u
     obtain ⟨v, hv, _⟩ := option_left h
     exact absurd hv (no v)
-  | widen w => cases w <;> cases e
+  | widen _ w => cases w <;> cases e
   | @option _ _ _ _ m _ _ _ pos =>
     cases m with
     | zero => omega
@@ -873,7 +873,7 @@ private theorem source_value {o : Origin} {s : Ty} {k : ConvKind}
     (c : Conv H Δ o s t k) : s ≠ .void := by
   induction c with
   | same a | upcast a => exact a
-  | widen a => cases a <;> simp
+  | widen _ a => cases a <;> simp
   | @option _ _ _ n _ _ _ _ _ _ _ _ _ ih =>
     cases n with | zero => exact ih | succ => simp [Ty.options]
   | toVariant _ a =>

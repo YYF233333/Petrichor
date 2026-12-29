@@ -168,7 +168,7 @@ theorem Conv.with {o : Origin} {s t : Ty} {k : ConvKind} (h : Conv H Δ o s t k)
   induction h with
   | same n => exact .same n
   | upcast v n k => exact .upcast v n k.with
-  | widen w => exact .widen (by cases w <;> constructor <;> assumption)
+  | widen free w => exact .widen free (by cases w <;> constructor <;> assumption)
   | option a b p l r n _ ih => exact .option a b p l (fun v w => (r v w).imp_left (·.with)) (not n) ih
   | result n _ _ i j => exact .result (not n) i j
   | settled n _ i => exact .settled (not n) i

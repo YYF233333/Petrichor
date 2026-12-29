@@ -117,12 +117,12 @@ def ok (g : Src) (t : Ty) : Bool := fits G [] g t
 #guard !ok (.err (V int)) (.result bool str)
 #guard !ok (.ok (V int)) var
 -- 06:17: `Some(ping)` for a `Variant`
-#guard ok (S1 (.val ⟨.host⟩ (sig [int]))) var
-#guard ok (S1 (.val ⟨.host⟩ (sig [int]))) (opt var)
+#guard ok (S1 (.val { signal := .host } (sig [int]))) var
+#guard ok (S1 (.val { signal := .host } (sig [int]))) (opt var)
 #guard !ok (S1 (V (sig [int]))) var
-#guard !ok (S1 (.val ⟨.hidden⟩ (sig [int]))) var
-#guard !ok (S1 (S1 (.val ⟨.host⟩ (sig [int])))) var
-#guard ok (.array [.val ⟨.host⟩ (sig [int]), S1 (.val ⟨.host⟩ (sig [int]))]) var
+#guard !ok (S1 (.val { signal := .hidden } (sig [int]))) var
+#guard !ok (S1 (S1 (.val { signal := .host } (sig [int])))) var
+#guard ok (.array [.val { signal := .host } (sig [int]), S1 (.val { signal := .host } (sig [int]))]) var
 #guard !ok (.array [V (sig [int])]) var
 -- 03:315: whether the `Loop` can be built is a question of its own.
 #guard ok (.ok (V Loop)) (.result Loop int)

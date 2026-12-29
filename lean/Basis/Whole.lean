@@ -17,25 +17,26 @@ a `Variant?`, and `truth` whether a truth value goes to a number. -/
 inductive Meant (gives : Question → String) (H : Hier) (ex : Pair → Prop) (press truth : Prop) : Origin → Ty → Ty → Prop where
   /-- What goes up needs nothing done (A2.3). `void` has no value. -/
   | up {o : Origin} {s t : Ty} : s ≠ .void → Types.Keeps H [] s t → Meant gives H ex press truth o s t
-  /-- GDScript's assignments (A1.2), but for what makes one value of two or another container (A4.1), and what is about to change (A1.3). -/
-  | own {o : Origin} {s t : Types.Builtin} : Assigns gives s t → ((s, t) ∈ truths → truth) → (MakesOne gives s t ∨ Renews gives s t → ex (s, t)) →
+  /-- GDScript's assignments (A1.2), but for what makes one value of two or another container (A4.1), and what is about to change (A1.3). They
+  reach the value that is handed over, and nothing that it holds (A4.1). -/
+  | own {o : Origin} {s t : Types.Builtin} : o.held = false → Assigns gives s t → ((s, t) ∈ truths → truth) → (MakesOne gives s t ∨ Renews gives s t → ex (s, t)) →
       Meant gives H ex press truth o (.builtin s) (.builtin t)
-  /-- An enum goes where its number goes (`EnumToNumber`). -/
-  | enum {o : Origin} {e : EnumRef} {as : List Ty} {t : Types.Builtin} : H.isPlainEnum e = true → Meant gives H ex press truth o (.builtin .int) (.builtin t) →
+  /-- An enum goes where its number goes (`EnumToNumber`), in the same reach. -/
+  | enum {o : Origin} {e : EnumRef} {as : List Ty} {t : Types.Builtin} : o.held = false → H.isPlainEnum e = true → Meant gives H ex press truth o (.builtin .int) (.builtin t) →
       Meant gives H ex press truth o (.enum_ e as) (.builtin t)
   /-- What crosses to the host (06 §6.1.1) goes into a `Variant` as what crosses. -/
   | host {o : Origin} {s : Ty} : ToHost H [] o s → Meant gives H ex press truth o s .variant
   /-- And to the type of the engine's own that it crosses as: an enum to `int`, a typed container, function or signal to the bare one. -/
-  | kind {o : Origin} {s : Ty} {b : Types.Builtin} : ToHost H [] o s → (∀ u, s ≠ .option u) → Env.hostKind [] s = .kind b →
+  | kind {o : Origin} {s : Ty} {b : Types.Builtin} : ToHost H [] o s → (∀ u, s ≠ .option u) → (o.held = true → ∀ e as, s ≠ .enum_ e as) → Env.hostKind [] s = .kind b →
       Meant gives H ex press truth o s (.builtin b)
   /-- A new layer goes around (`wrap_determined`). -/
   | wrap {o : Origin} {s t : Ty} : Meant gives H ex press truth o s t → Meant gives H ex press truth o s (.option t)
   /-- A layer that is there stays (`inside_determined`). -/
   | inside {o : Origin} {s t : Ty} : Meant gives H ex press truth o s t → (t = .variant → press ∨ ∀ u, s ≠ .option u) →
       Meant gives H ex press truth o (.option s) (.option t)
-  /-- Each side by itself (`sides_determined`). -/
-  | sides {o : Origin} {a b e f : Ty} : Meant gives H ex press truth {} a b → Meant gives H ex press truth {} e f → Meant gives H ex press truth o (.result a e) (.result b f)
-  | settled {o : Origin} {a b : Ty} : Meant gives H ex press truth {} a b → Meant gives H ex press truth o (.settled a) (.settled b)
+  /-- Each side by itself (`sides_determined`), as what a value holds. -/
+  | sides {o : Origin} {a b e f : Ty} : Meant gives H ex press truth .side a b → Meant gives H ex press truth .side e f → Meant gives H ex press truth o (.result a e) (.result b f)
+  | settled {o : Origin} {a b : Ty} : Meant gives H ex press truth .side a b → Meant gives H ex press truth o (.settled a) (.settled b)
 
 /-! ## The choice of layers for a `Variant` -/
 
@@ -118,7 +119,7 @@ theorem from_nullable {u t : Ty} {k : ConvKind} (c : Conv H [] o (.option u) t k
   cases c with
   | same => exact (nt _ e.symm).elim
   | upcast _ _ k => subst e; obtain ⟨v, rfl, _⟩ := option_left k; exact (nt _ rfl).elim
-  | widen w => cases w <;> cases e
+  | widen _ w => cases w <;> cases e
   | @option _ _ _ _ m _ _ _ pos => cases m with
     | zero => omega
     | succ => exact (nt _ rfl).elim
@@ -193,7 +194,8 @@ def Excused (p : Pair) : Prop := p ∈ wholes ++ paths
 theorem table_any {s t : Types.Builtin} : Types.Widens H (.builtin s) (.builtin t) ↔ tableRule s t := ours_iff.trans ours_iff.symm
 
 /-- Where one of the engine's own types goes among the others: to itself, or where the table says. -/
-theorem own_goes {Δ : Env} {s t : Types.Builtin} : (∃ k, Conv H Δ o (.builtin s) (.builtin t) k) ↔ t = s ∨ Types.Widens H (.builtin s) (.builtin t) := by
+theorem own_goes {Δ : Env} {s t : Types.Builtin} (free : o.held = false) :
+    (∃ k, Conv H Δ o (.builtin s) (.builtin t) k) ↔ t = s ∨ Types.Widens H (.builtin s) (.builtin t) := by
   constructor
   · rintro ⟨k, c⟩
     generalize a : (Types.TyN.builtin s : Ty) = s' at c
@@ -201,19 +203,19 @@ theorem own_goes {Δ : Env} {s t : Types.Builtin} : (∃ k, Conv H Δ o (.builti
     cases c with
     | same => subst a; cases e; exact .inl rfl
     | upcast _ _ k => subst a; subst e; cases fixed_left rfl k; exact .inl rfl
-    | widen w => subst a; subst e; exact .inr w
+    | widen _ w => subst a; subst e; exact .inr w
     | @option _ s _ n m _ _ _ pos => cases m with
       | zero => omega
       | succ => cases e
     | _ => first | cases a; done | cases e
   · rintro (rfl | w)
     · exact ⟨_, .same (by simp)⟩
-    · exact ⟨_, .widen w⟩
+    · exact ⟨_, .widen free w⟩
 
 /-- An enum goes just where its number goes, so it needs no rule of its own (E3.3), and it is rounded as its number is. -/
-theorem enum_goes {e : EnumRef} {as : List Ty} {t : Types.Builtin} (p : H.isPlainEnum e = true) :
+theorem enum_goes {e : EnumRef} {as : List Ty} {t : Types.Builtin} (free : o.held = false) (p : H.isPlainEnum e = true) :
     Types.Widens H (.enum_ e as) (.builtin t) ↔ ∃ k, Conv H [] o (.builtin .int) (.builtin t) k := by
-  rw [own_goes]
+  rw [own_goes free]
   constructor
   · intro w; cases w with
     | enumInt => exact .inl rfl
@@ -223,7 +225,7 @@ theorem enum_goes {e : EnumRef} {as : List Ty} {t : Types.Builtin} (p : H.isPlai
     · cases w; exact .enumFloat p
 
 theorem enum_goes_met : Types.Widens SpecAudit.H SpecAudit.Dir (.builtin .float) :=
-  (enum_goes (o := {}) rfl).mpr ⟨_, .widen .int⟩
+  (enum_goes (o := {}) rfl rfl).mpr ⟨_, .widen rfl .int⟩
 met enum_goes by enum_goes_met
 
 /-- The text (`Conv`) and what has a meaning are one, for types without open parameters. -/
@@ -236,47 +238,47 @@ theorem conv_meant (takes : Takes gives) (loses : Loses gives) (copies : Copies 
     induction c with
     | same v => exact .up v (.refl _)
     | upcast v _ k => exact .up v k
-    | @widen _ s t w =>
-      have own {s t : Types.Builtin} (w : Types.Widens H (.builtin s) (.builtin t)) {o : Origin} : Meant gives H Excused False False o (.builtin s) (.builtin t) := by
+    | @widen o s t free w =>
+      have own {s t : Types.Builtin} (w : Types.Widens H (.builtin s) (.builtin t)) : Meant gives H Excused False False o (.builtin s) (.builtin t) := by
         have r := table_any.mp w
         have f := (table (widens_apart r)).mp r
-        exact .own f.1 (fun m => absurd m f.2.1) f.2.2
+        exact .own free f.1 (fun m => absurd m f.2.1) f.2.2
       cases w with
-      | enumInt p => exact .kind (.native (has_yes (by simp) (by simp [Hier.asks, p, ask]))) (by simp) rfl
-      | enumFloat p => exact .enum p (own .int)
+      | enumInt p => exact .kind (.native (has_yes (by simp) (by simp [Hier.asks, p, ask]))) (by simp) (by simp [free]) rfl
+      | enumFloat p => exact .enum free p (own .int)
       | _ => exact own (by constructor)
     | @option _ s t n m _ hs ht pos le _ _ _ ih => exact meant_layers ih hs le
     | result _ _ _ i j => exact .sides i j
     | settled _ _ i => exact .settled i
     | toVariant _ h => exact .host h
-    | toArray h => exact .kind (.native h) (by simp) rfl
-    | toDict h => exact .kind (.native h) (by simp) rfl
-    | toCallable h => exact .kind (.native h) (by simp) rfl
-    | toSignal h => exact .kind h (by simp) rfl
+    | toArray h => exact .kind (.native h) (by simp) (by simp) rfl
+    | toDict h => exact .kind (.native h) (by simp) (by simp) rfl
+    | toCallable h => exact .kind (.native h) (by simp) (by simp) rfl
+    | toSignal h => exact .kind h (by simp) (by simp) rfl
   · intro h
     induction h with
     | @up _ s t v k =>
       by_cases e : s = t
       · subst e; exact ⟨_, .same v⟩
       · exact ⟨_, .upcast v e k⟩
-    | @own _ s t a n l =>
+    | @own _ s t free a n l =>
       by_cases e : s = t
       · subst e; exact ⟨_, .same (by simp)⟩
-      · exact ⟨_, .widen (table_any.mpr ((table e).mpr ⟨a, n, l⟩))⟩
-    | enum p _ ih =>
-      rcases own_goes.mp (ih (.builtin _)) with rfl | w
-      · exact ⟨_, .widen (.enumInt p)⟩
-      · cases w; exact ⟨_, .widen (.enumFloat p)⟩
+      · exact ⟨_, .widen free (table_any.mpr ((table e).mpr ⟨a, n, l⟩))⟩
+    | enum free p _ ih =>
+      rcases (own_goes free).mp (ih (.builtin _)) with rfl | w
+      · exact ⟨_, .widen free (.enumInt p)⟩
+      · cases w; exact ⟨_, .widen free (.enumFloat p)⟩
     | @host o s h =>
       by_cases e : s = .variant
       · subst e; exact ⟨_, .same (by simp)⟩
       · exact ⟨_, .toVariant e h⟩
-    | @kind o s b h no e =>
+    | @kind o s b h no apart e =>
       cases s with
       | builtin b' => cases e; exact ⟨_, .same (by simp)⟩
       | enum_ e' as =>
         cases e
-        refine ⟨_, .widen (.enumInt ?_)⟩
+        refine ⟨_, .widen (by simpa using fun h => apart h _ _ rfl) (.enumInt ?_)⟩
         cases h with | native h =>
         by_cases p : H.isPlainEnum e' = true
         · exact p
@@ -315,8 +317,8 @@ theorem meant_own {s t : Types.Builtin} (h : Meant gives H ex press truth o (.bu
     s = t ∨ Assigns gives s t ∧ ((s, t) ∈ truths → truth) ∧ (MakesOne gives s t ∨ Renews gives s t → ex (s, t)) := by
   cases h with
   | up _ k => left; have := fixed_left rfl k; cases this; rfl
-  | own a n l => exact .inr ⟨a, n, l⟩
-  | kind _ _ e => cases e; exact .inl rfl
+  | own _ a n l => exact .inr ⟨a, n, l⟩
+  | kind _ _ _ e => cases e; exact .inl rfl
 
 abbrev intInInt : Ty := .option (.option (.builtin .int))
 
@@ -377,13 +379,13 @@ theorem assign_determined (takes : Takes gives) (loses : Loses gives) (copies : 
     constructor
     · intro h
       exact ((meant_own h).resolve_left ne).2.2 (.inl (makes_one loses l nb))
-    · exact fun h => .own ((assigns_iff takes ne).mpr a) (fun m => absurd m n) fun _ => h
+    · exact fun h => .own rfl ((assigns_iff takes ne).mpr a) (fun m => absurd m n) fun _ => h
   have truth_iff (ex : Pair → Prop) (press truth : Prop) {p : Pair} (m : p ∈ truths) :
       takesOwn (meantRule gives H ex press truth) p = true ↔ truth := by
     have ne : p.1 ≠ p.2 := by revert p; decide
     have more := (truthsApart takes bools).other_meets p (by simpa [truthsApart] using m)
     rw [takesOwn_iff]
-    exact ⟨fun h => ((meant_own h).resolve_left ne).2.1 m, fun h => .own more.1 (fun _ => h) fun l => absurd l more.2⟩
+    exact ⟨fun h => ((meant_own h).resolve_left ne).2.1 m, fun h => .own rfl more.1 (fun _ => h) fun l => absurd l more.2⟩
   have says_own {c : Choice Pair Bool (Exception gives)} {ps : List Pair} (h : c.taken = (ps.contains ·)) (e : c.other = fun _ => false)
       (sub : ∀ p ∈ ps, p ∈ wholes ++ paths) (ex : Pair → Prop) (press truth : Prop) :
       (Entry.mk (α := Origin → Shape H [] → Shape H [] → Prop) c takesOwn).Says (meantRule gives H ex press truth) ↔ ∀ p ∈ ps, ex p := by

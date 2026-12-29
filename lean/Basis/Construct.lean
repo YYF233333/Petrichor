@@ -9,10 +9,10 @@ open Types
 
 variable {H : Hier} {Δ : Env} {o : Origin}
 
-theorem goes_iff (wf : Shaped H) (s t : Types.Builtin) : (conv H Δ o (.builtin s) (.builtin t)).isSome = goes s t := by
+theorem goes_iff (wf : Shaped H) (free : o.held = false) (s t : Types.Builtin) : (conv H Δ o (.builtin s) (.builtin t)).isSome = goes s t := by
   have w : (TyN.builtin s : Ty) ≠ .void → ShapedTy H Δ (.builtin s) := fun _ => .builtin _
   have own : (∃ k, conv H Δ o (.builtin s) (.builtin t) = some k) ↔ t = s ∨ Types.Widens H (.builtin s) (.builtin t) := by
-    simpa only [conv_iff wf Δ o _ _ _ w] using own_goes (H := H) (Δ := Δ) (o := o)
+    simpa only [conv_iff wf Δ o _ _ _ w] using own_goes (H := H) (Δ := Δ) free
   rw [Bool.eq_iff_iff, Option.isSome_iff_exists, own]
   simp only [goes, Bool.or_eq_true, decide_eq_true_eq]
   refine or_congr eq_comm ⟨fun h => by cases h <;> rfl, fun h => ?_⟩
@@ -20,9 +20,9 @@ theorem goes_iff (wf : Shaped H) (s t : Types.Builtin) : (conv H Δ o (.builtin 
   split at h <;> first | (rename_i a b; cases a; cases b; constructor) | (rename_i a _; cases a; done) | cases h
 
 /-- Between two of the engine's own types the rule is `constructs`, for which Godot was asked about each pair (`Constructs`). -/
-theorem constructs_is (wf : Shaped H) (s t : Types.Builtin) : (construct H Δ o (.builtin s) (.builtin t)).isSome = constructs s t := by
+theorem constructs_is (wf : Shaped H) (free : o.held = false) (s t : Types.Builtin) : (construct H Δ o (.builtin s) (.builtin t)).isSome = constructs s t := by
   have w : (TyN.builtin s : Ty) ≠ .void → ShapedTy H Δ (.builtin s) := fun _ => .builtin _
-  have g (u : Types.Builtin) := goes_iff (o := o) (Δ := Δ) wf s u
+  have g (u : Types.Builtin) := goes_iff (Δ := Δ) wf free s u
   unfold construct constructs
   simp only [reduceCtorEq, ↓reduceIte]
   split
@@ -42,7 +42,7 @@ theorem constructs_is (wf : Shaped H) (s t : Types.Builtin) : (construct H Δ o 
     · rename_i e; simp [e]
     · rename_i e; simp [e]
 
-theorem constructs_met : (construct SpecAudit.H [] {} (.builtin .string) (.builtin .int)).isSome = constructs .string .int := constructs_is SpecAudit.shaped _ _
+theorem constructs_met : (construct SpecAudit.H [] {} (.builtin .string) (.builtin .int)).isSome = constructs .string .int := constructs_is SpecAudit.shaped rfl _ _
 met constructs_is by constructs_met
 
 /-- No class, interface or struct is made by `T(e)`: what stands behind the name decides, and not the argument. -/
@@ -64,7 +64,7 @@ theorem written_is_assigned {s : Ty} {b : Types.Builtin} {k : ConvKind} (c : con
   simp [construct, nv, n, c]
 
 theorem written_met : construct SpecAudit.H [] {} (.builtin .int) (.builtin .float) = some (.assign .widen) :=
-  written_is_assigned ((conv_iff SpecAudit.shaped [] {} _ _ _ fun _ => .builtin _).mpr (.widen .int)) (by simp) rfl
+  written_is_assigned ((conv_iff SpecAudit.shaped [] {} _ _ _ fun _ => .builtin _).mpr (.widen rfl .int)) (by simp) rfl
 met written_is_assigned by written_met
 
 theorem class_met : (.builtin .float : Ty) = .variant ∨ (∃ b, (.builtin .float : Ty) = .builtin b) ∨ ∃ e as, (.builtin .float : Ty) = .enum_ e as ∧ SpecAudit.H.isPlainEnum e = true :=

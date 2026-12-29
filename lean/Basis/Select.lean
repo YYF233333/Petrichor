@@ -248,10 +248,10 @@ theorem getter_iff (wf : Shaped H) {t : Ty} {g : FuncSig} (w : g.ret ≠ .void �
 
 /-- `var x: int` with `func s(v: float)`, and `var x: float` with `func g() -> int`. -/
 theorem setter_met : setterFits SpecAudit.H [] SpecAudit.int ⟨false, [.builtin .float], [], none, .void⟩ = true :=
-  (setter_iff SpecAudit.shaped fun _ => .builtin _).mpr ⟨rfl, rfl, rfl, _, _, rfl, .widen .int⟩
+  (setter_iff SpecAudit.shaped fun _ => .builtin _).mpr ⟨rfl, rfl, rfl, _, _, rfl, .widen rfl .int⟩
 met setter_iff by setter_met
 theorem getter_met : getterFits SpecAudit.H [] (.builtin .float) ⟨false, [], [], none, SpecAudit.int⟩ = true :=
-  (getter_iff SpecAudit.shaped fun _ => .builtin _).mpr ⟨rfl, rfl, rfl, rfl, _, .widen .int⟩
+  (getter_iff SpecAudit.shaped fun _ => .builtin _).mpr ⟨rfl, rfl, rfl, rfl, _, .widen rfl .int⟩
 met getter_iff by getter_met
 
 /-- A property may be written with whatever its own type takes, and the setter with whatever the property holds: so a setter for a class above fits,
