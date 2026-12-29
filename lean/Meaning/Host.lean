@@ -158,6 +158,7 @@ def slot (t : Tables) (d : Drive) (s : CoreK.Storage) (key : List Value) : Excep
   | "array.at", [v, .int i] | "packed.at", [v, .int i] =>
     return ((w.array? v).bind fun xs => if i.toInt < 0 then none else xs[i.toInt.toNat]?).bind (seen v)
   | "dict.size", [v] => return (w.dict? v).map fun es => .int (.ofNat es.size)
+  | "dict.has", [v, k] => return some (.bool (w.entry? v k).isSome)
   | "dict.value", [v, k] | "dict.key", [v, k] =>
     let some es := w.dict? v | return none
     let some (l, x) := (w.entry? v k).bind (es[·]?) | return some none_
@@ -479,6 +480,13 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     | none => give w [none_]
     | some (j, l, x) =>
       give (w.setDict v (es.eraseIdxIfInBounds j)) [some_ (.product [some_ (seenAs (← targ 0) l), some_ (seenAs (← targ 1) x)])]
+  | "dict.key_refs", [v] | "dict.value_refs", [v] =>
+    let some es := w.dict? v | throw s!"{r.name}: no dictionary"
+    let keys := r.name == "dict.key_refs"
+    let item ← targ (if keys then 0 else 1)
+    let some xs := es.mapM (fun (k, x) => w.read v item (if keys then k else x)) | fails "ElementType"
+    let (w, refs) := w.newBox (.array (xs.map fun x => .product [x])) (.array (.record [] [item]))
+    held (w.onBox refs ({ · with readOnly := keys || w.readOnly v }), refs)
   | "dict.keys", [v] =>
     let some es := w.dict? v | throw "dict.keys: no dictionary"
     held (w.newBox (.array (es.map (·.1))) (.array (← targ 0)))

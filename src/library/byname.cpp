@@ -155,7 +155,7 @@ FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool 
 	// A hidden key tag may make two inputs the same key. The value still
 	// has to fit when the existing entry wins (§4.5.1).
 	if (p_replace || !table.has(r_key)) {
-		swap_entry(table, key_of(table, r_key), r_value);
+		swap_stored(table, key_of(table, r_key), r_value);
 	}
 	return FaultKind::NONE;
 }

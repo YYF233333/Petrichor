@@ -31,6 +31,7 @@ Node node_of(const Variant &p_value);
 
 bool same_handle(const Type &p_type, const Slot *p_a, const Slot *p_b);
 bool equal(const Node &a, const Node &b);
+bool same_key(const Node &a, const Node &b);
 uint32_t hash_of(const Node &a);
 
 enum class Order {

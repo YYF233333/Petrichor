@@ -135,7 +135,7 @@
 3.5.1 | == and < on scalars, objects, functions | a primitive | eqFloat, eqIntFloat, text.eq, object.same, handle.same | form | upcast.e
 3.5.1 | == of a function or a signal with a bare one | ask | func.to_callable, signal.same_raw | row | -
 3.5.1 | == and < on values with parts, X, Variant | ask | value.eq, value.less | form | -
-3.5.1 | x in c | array: array.find; dictionary: dict.key; text and object: ask | array.find, dict.key, object.handles | form | -
+3.5.1 | x in c | array: array.find; dictionary: dict.has; text and object: ask | array.find, dict.has, object.handles | form | -
 3.5.1 | fmt % arg | build the arguments, ask | text.format, value.text, variant.of | form | -
 3.5.2.1 | methods of T? and Result | case on the receiver after the operands; value for the callback | make, value | form | -
 3.5.2.2 | container methods | ask for one step, direct of the library for a whole operation | array.map, array.sort, dict.get, array.push | form | -
@@ -168,7 +168,7 @@
 3.7.3.2 | for x: T with a view | the test, and an error where it fails | variant.as, object.as, rt.fail.K | row | -
 3.7.3.3 | exits of loops | joins | - | runs | loop.e
 3.8.1 | patterns | case on a borrowed subject, one join definition for each next try | borrow | form | match.e
-3.8.1 | sequence and dictionary patterns, Variant subjects | sizes and items read one by one | array.at, dict.key, dict.value, variant.as | form | -
+3.8.1 | sequence and dictionary patterns, Variant subjects | sizes and items read one by one | array.at, dict.has, dict.value, variant.as | form | -
 3.8.2 | exhaustive match | a last arm that cannot be reached raises NoMatch | rt.fail.K | form | match.e
 3.8.3 | exhaustiveness | - | - | static | -
 4.1.1.1 | operands left to right | operands of op, let | - | runs | order.e
@@ -201,7 +201,7 @@
 4.3.2.2 | d[k] op= rhs keeps the key it found | the frozen key from dict.lock | dict.lock, dict.at, dict.set | form | -
 4.3.2.3 | shared or copied property | Empty+container: Full where it was read, Empty where it is read later | rt.shares.script.C.self.p.get | runs | shared-copy.e
 4.4.1 | integers and floats | primitives | wrapInt32, wrapUint8, float32 | form | -
-4.4.2 | equality, order, same key | ask, or a primitive for a scalar | value.eq, value.less, dict.key | form | -
+4.4.2 | equality, order, same key | ask, or a primitive for a scalar | value.eq, value.less, dict.has | form | -
 4.4.3.1 | equality on cyclic graphs | the request | value.eq | form | -
 4.4.3.2 | order on cyclic graphs | the request | value.less | form | -
 4.4.3.3 | hash of a key | the request | value.hash | form | -
@@ -210,7 +210,7 @@
 4.5.1 | reading and writing items | load, swapIn | array.at, packed.at | row | copy-path.e
 4.5.1 | whole operations on containers | direct of the library | array.sort, array.resize, dict.merge | form | -
 4.5.2 | for over int, range, text, arrays | join with a counter | rangeHas, text.at, array.at | form | for-held.e
-4.5.2 | for over a dictionary | the keys first, then an array loop | dict.keys | form | -
+4.5.2 | for over a dictionary | the keys first, then an array loop | dict.keys, dict.key_refs | form | -
 4.5.2 | for over an object | dispatch of its three methods with a box array | contract ... slot, array.new | form | -
 4.5.3.1 | trying patterns in order | join definitions | borrow | form | match.e
 4.5.3.2 | releasing bindings, guards | scope around each arm | - | form | match.e

@@ -51,6 +51,11 @@ VALUES = {
     "Array[Array[int]]": ["[]", "[[1], [2, 3]]", "[[], [1, 2]]"],
     "Dictionary[String, int]": ["{}", '{"a": 1, "b": 2}', '{"b": 2, "a": 1}', '{"漢": -1}'],
     "Dictionary[float, int]": ["{0.0: 1, 1.5: 2}", "{NAN: 3}", "{-0.0: 1, 1.5: 2}"],
+    "Dictionary[Array[float], int]": ["{}", "{[NAN]: 1, [0.0]: 2, []: 3}", "{[-0.0]: 3, [0.1, -0.0]: 4}"],
+    "Dictionary[int?, int]": ["{None: 1, 1: 2}", "{1: 2, None: 1}"],
+    "Dictionary[Hit, int]": ["{Hit(weight = NAN): 1, Hit(parts = [1, 2]): 2}", "{Hit(damage = 5): 3, Hit(weight = -0.0): 4}"],
+    "Dictionary[Dictionary[float, int], int]": ["{{0.0: 1, 1.5: 2}: 1, {NAN: 3}: 2}", "{{1.5: 2, -0.0: 1}: 3}"],
+    "Dictionary[Variant, int]": ['{1: 1, 1.0: 2, "a": 3}', "{[1]: 1, [1.0]: 2, [NAN]: 3}", '{&"a": 1, ["a"]: 2, {"a": 1, "b": 2}: 3}'],
     "int?": ["None", "Some(1)", "Some(-9223372036854775808)"],
     "float?": ["None", "Some(NAN)", "Some(0.1)"],
     "int??": ["None", "Some(None)", "Some(Some(3))"],
@@ -123,6 +128,17 @@ for t in ("Array[int]", "Array[float]", "Array[String]"):
 row("Array[int]", "range({index}, {index})", "range({index}, {index}, {step})", "{Dictionary[String, int]}.values()", "{Hit}.parts")
 row("Array[String]", "{Dictionary[String, int]}.keys()")
 row("Dictionary[String, int]", "{{\"1\" + {String}: {int}, \"2\" + {String}: {int}}}")
+# The keys that the engine compares in another way, or has no form for.
+KEYED = {"Dictionary[Array[float], int]": ["[{float}]", "{Array[float]}"], "Dictionary[int?, int]": ["{int?}", "{int}"],
+         "Dictionary[Hit, int]": ["{Hit}"], "Dictionary[Dictionary[float, int], int]": ["{Dictionary[float, int]}"],
+         "Dictionary[Variant, int]": ["{int}", "{float}", "{String}", "{StringName}", "[{int}]", "[{float}]", "[{StringName}]", "{Array[int]}"]}
+for t, keys in KEYED.items():
+    row(t, f"{{{t}}}.merged({{{t}}}, {{bool}})")
+    row("int", f"len({{{t}}})", *(f"{{{t}}}[{key}]" for key in keys), *(f"{{{t}}}.get({key}, {{int}})" for key in keys))
+    row("bool", *(f"{key} in {{{t}}}" for key in keys))
+row("Dictionary[Array[float], int]", "{{[{float}]: {int}, [{float}, 1.0]: {int}}}")
+row("Array[float]", "{Dictionary[Array[float], int]}.keys().front()")
+row("int??", "{Dictionary[int?, int]}.find_key({int})")
 row("int?", "{Array[int]}.get({index})", "{Dictionary[String, int]}.get({String})", "Some({int})", "{int?}.or({int?})",
     "{int??}.flatten()", "{Result[int, String]}.ok()")
 row("float?", "Some({float})", "{Array[float]}.get({index})")
@@ -148,6 +164,8 @@ SHOW = {
 		Shape.Named(var name, var n): return "Named " + show_String(name) + " " + str(n)
 		Shape.Empty: return "Empty\"""",
     "Hit": 'return show_int(x.damage) + " " + show_float(x.weight) + " " + show_Array_int(x.parts)',
+    # `str` keeps 1 from 1.0 and a name from a text, and shows no float that needs all its bits.
+    "Dictionary[Variant, int]": "return str(x)",
     "Result[int, String]": """match x:
 		Ok(var n): return "Ok " + show_int(n)
 		Err(var s): return "Err " + show_String(s)""",
@@ -180,7 +198,7 @@ def shown(type_):
     elif type_.startswith("Array["):
         body = f'var all := "["\n\tfor item in x: all += show_{named(type_[6:-1])}(item) + ";"\n\treturn all + "]"'
     else:
-        key, value = type_[11:-1].split(", ")
+        key, value = type_[11:-1].rsplit(", ", 1)
         body = f'var all := "{{"\n\tfor key in x: all += show_{named(key)}(key) + ":" + show_{named(value)}(x[key]) + ";"\n\treturn all + "}}"'
     return f"func show_{named(type_)}(x: {type_}) -> String:\n\t{body}\n"
 
@@ -199,7 +217,7 @@ def expression(random_, type_, depth):
         alone = re.search(r"[(\[,] ?$", whole[: hole.start()]) and re.match(r" ?[)\],]", whole[hole.end() :])
         return inner if alone or re.fullmatch(r"[\w.]+|\(.*\)|\"[^\"]*\"|&\"[^\"]*\"", inner) and inner.count("(") < 2 else f"({inner})"
 
-    return re.sub(r"\{([A-Z][\w\[\], ]*\??\??|int\??\??|float\??|bool|index|step)\}", operand, whole).replace("{{", "{").replace("}}", "}")
+    return re.sub(r"\{([A-Z][\w\[\], ?]*|int\??\??|float\??|bool|index|step)\}", operand, whole).replace("{{", "{").replace("}}", "}")
 
 
 def make(seed, pairs=60, depth=3):

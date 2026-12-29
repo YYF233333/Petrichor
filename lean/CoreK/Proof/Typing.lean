@@ -302,9 +302,9 @@ theorem bareBox_kind {t : TyId} (h : (p.bareBox t).isSome = true) : p.kindOf t =
   · rename_i n args ht
     split at h
     · rename_i hn
-      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hn
+      simp only [Bool.and_eq_true, beq_iff_eq] at hn
       simp only [Program.kindOf, ht]
-      rcases hn.1 with rfl | rfl <;> simp [Program.namedKind, builtinKind]
+      simp [hn.1, Program.namedKind, builtinKind]
     · cases h
   · cases h
 

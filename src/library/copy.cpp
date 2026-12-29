@@ -160,7 +160,8 @@ struct Copier {
 		Copier &of_keys = freezing() ? *this : (keys ? *keys : *(keys = &frozen));
 		const Entries &entries = inputs ? inputs->tables.at(*payload(p_value)) : Entries(from);
 		for (int64_t i = 0; i < entries.size; i++) {
-			const auto name = of_keys.copy(entries.key(i));
+			const auto stored = boxed_item(entries.key(i));
+			const auto name = stored ? of_keys.box(*stored, stored_key) : of_keys.copy(entries.key(i));
 			if (!name) {
 				return std::nullopt;
 			}
@@ -171,11 +172,11 @@ struct Copier {
 				// too (core/variant/container_type_validate.cpp:53-64; 6b1d992).
 				continue;
 			}
-			auto value = copy(entries.value(i));
+			auto value = stored ? box(*boxed_item(entries.value(i)), [&](Owned &&v) { return mapped_value(key, std::move(v)); }) : copy(entries.value(i));
 			if (!value) {
 				return std::nullopt;
 			}
-			swap_entry(to, key, *value);
+			swap_stored(to, key, *value);
 		}
 		if (keys == &frozen) {
 			keys = nullptr;
@@ -186,13 +187,18 @@ struct Copier {
 		return to;
 	}
 
+	template <typename Make>
+	std::optional<Variant> box(Lent p_item, Make p_make) {
+		std::vector<Slot> slots(std::max(1u, p_item.type.width));
+		if (!copy(p_item.type, p_item.at, slots.data())) {
+			return std::nullopt;
+		}
+		return p_make(Owned(p_item.type, slots.data()));
+	}
+
 	std::optional<Variant> copy(const Variant &p_value) {
 		if (const auto item = boxed_item(p_value)) {
-			std::vector<Slot> slots(std::max(1u, item->type.width));
-			if (!copy(item->type, item->at, slots.data())) {
-				return std::nullopt;
-			}
-			return into_element(Owned(item->type, slots.data()));
+			return box(*item, into_element);
 		}
 		const Variant::Type type = type_of(p_value);
 		if (type == Variant::ARRAY || type == Variant::DICTIONARY || is_packed(type)) {
@@ -259,6 +265,14 @@ FaultKind copied(Copier &&p_copier, const Type &p_type, const Slot *p_from, Slot
 Variant frozen_copy(const Variant &p_value) {
 	// A key of a bare dictionary contains only native values.
 	return *Copier{ Copier::FREEZE }.copy(p_value);
+}
+
+std::optional<Variant> freeze_key(Lent p_key) {
+	return Copier{ Copier::FREEZE }.box(p_key, stored_key);
+}
+
+std::optional<Variant> copy_entry(const Variant &p_key, const Variant &p_value) {
+	return Copier{ Copier::HAND_OUT }.box(*boxed_item(p_value), [&](Owned &&v) { return mapped_value(p_key, std::move(v)); });
 }
 
 bool hand_out(Variant &r_item) {

@@ -1,0 +1,95 @@
+#> each case is a program
+# §4.4.2 for keys and values beside what other parts of the language do with a dictionary: a dot, a base class in `T?`, a pattern.
+
+
+#> 3.5.2.2b 4.4.2b 4.4.2f: a key behind a dot is the one in brackets, for keys of the type Variant and `String?`, and beside a struct
+#> call show()
+#>   1 true { "a": 7, 2: 3, "b": 8 }
+#>   { Some("a"): 1, Some("b"): 2 }
+#>   { "p": Spot(x = 9, xs = [1, 2]) }
+struct Spot:
+	var x: int
+	var xs: Array[int] = []
+
+@reflect func show() -> void:
+	var any: Dictionary[Variant, int] = {"a": 1, 2: 3}
+	var before := any.a
+	any.a = 7
+	any.b = 8
+	print(before, " ", &"b" in any, " ", any)
+	var some: Dictionary[String?, int] = {"a": 1}
+	some.b = 2
+	print(some)
+	var spots: Dictionary[String, Spot] = {p = Spot(x = 5)}
+	spots.p.x += 4
+	spots.p.xs.append(1)
+	spots.p.xs += [2]
+	print(spots)
+
+
+#> 2.6.2.3b 4.4.2f 4.4.2h: an object in `T?` or a Result is looked for as one of its base class
+#> call show()
+#>   true true 1
+#>   2
+#>   drop s
+class Base extends Item:
+	pass
+
+class Sub extends Base:
+	pass
+
+struct Spot:
+	var x: int
+
+func holds(d: Dictionary[Base?, Spot], b: Base?) -> bool:
+	return b in d
+
+@reflect func show() -> void:
+	var s := Sub.new("s")
+	var d: Dictionary[Base?, Spot] = {s: Spot(x = 1)}
+	var sub: Sub? = s
+	print(sub in d, " ", holds(d, sub), " ", d[sub].x)
+	var r: Result[Sub, int] = Ok(s)
+	var rs: Dictionary[Result[Base, int], int] = {r: 1}
+	rs[r] += 1
+	print(rs[r])
+
+
+#> 4.2.1a 4.4.4.2a 4.4.4.2c: a struct out of a key is a value of its own, but the array in it is the key's
+#> call show()
+#>   1 [1] None
+#>   Spot(x = 2, xs = [1])
+#>   ! ReadOnly at `own.xs.append(4)`
+struct Spot:
+	var x: int
+	var xs: Array[int]
+
+@reflect func show() -> void:
+	var spot := Spot(x = 1, xs = [1])
+	var d: Dictionary[Spot, int] = {spot: 1}
+	spot.x = 9
+	spot.xs.append(2)
+	for k in d:
+		print(d[k], " ", k.xs, " ", d.get(spot))
+		var own := k
+		own.x = 2
+		print(own)
+		own.xs.append(4)
+
+
+#> 6.1.1c 6.4.1: a script instance that has ended is not handed over in a struct
+#> call show()
+#>   ! EncodeFailed at `Variant(holder)`
+class Unit extends Node:
+	var hp := 5
+
+struct Holder:
+	var unit: Unit
+
+@reflect func show() -> void:
+	var unit := Unit.new()
+	var holder := Holder(unit = unit)
+	var node: Node = unit
+	node.set_script(null)
+	node.queue_free()
+	print(Variant(holder))

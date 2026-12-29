@@ -1,0 +1,396 @@
+#> each case is a program
+# §4.4.2: which keys are the same, at each layer of a key. That a key alone finds itself says little: what
+# is looked for here is made anew, and beside it stands what differs in one place.
+
+
+#> 4.4.2c 4.4.2d 4.4.2h: in an array NaN finds NaN and a zero the other zero
+#> call show(INF)
+#>   1 2 false
+#>   1 true
+#>   2 { [nan, 1.0]: 4, [0.0]: 3 }
+@reflect func show(x: float) -> void:
+	var d: Dictionary[Array[float], int] = {}
+	d[[NAN, 1]] = 1
+	d[[0.0]] = 2
+	print(d[[NAN, 1.0]], " ", d[[-0.0]], " ", d.has([NAN]))
+	# The bits of this NaN are not those of the constant.
+	print(d[[x - x, 1]], " ", [-(x - x), 1.0] in d)
+	d[[-0.0]] = 3
+	d[[NAN, 1.0]] = 4
+	print(len(d), " ", d)
+
+
+#> 4.4.2b 4.4.2e 4.4.2h: in an array of Variants 1 and 1.0 are two, a text and a name with the same letters are one
+#> call show()
+#>   int float bool
+#>   text text path
+#>   nil none
+#>   7
+#>   name
+@reflect func show() -> void:
+	var d: Dictionary[Array[Variant], String] = {[1]: "int", [1.0]: "float", [true]: "bool", ["a"]: "text", [^"a"]: "path", [null]: "nil", []: "none"}
+	print(d[[1]], " ", d[[1.0]], " ", d[[true]])
+	print(d[["a"]], " ", d[[&"a"]], " ", d[[^"a"]])
+	print(d[[null]], " ", d[[]])
+	d[[&"a"]] = "name"
+	print(len(d))
+	print(d[["a"]])
+
+
+#> 4.4.4.1a 4.4.2b 4.4.2d: so it is in a plain array that is a key, though a plain dictionary does not find NaN there
+#> call show()
+#>   1 false 2 2
+#>   false
+@reflect func show() -> void:
+	var d: Dictionary[Array, int] = {[NAN]: 1, ["a", -0.0]: 2}
+	print(d[[NAN]], " ", d.has([1]), " ", d[[&"a", 0.0]], " ", len(d))
+	var bare: Dictionary = {}
+	bare[[NAN]] = 1
+	print(bare.has([NAN]))
+
+
+#> 4.4.2b 4.4.2h: a Variant is a key by its kind, whatever type an array or a dictionary was made with
+#> call show()
+#>   12
+#>   int float bool text text path
+#>   array array false
+#>   int32 int64
+#>   vector whole vector
+#>   table table nothing
+@reflect func show() -> void:
+	var d: Dictionary[Variant, String] = {}
+	d[1] = "int"
+	d[1.0] = "float"
+	d[true] = "bool"
+	d["1"] = "text"
+	d[^"1"] = "path"
+	d[[1]] = "array"
+	d[PackedInt32Array([1])] = "int32"
+	d[PackedInt64Array([1])] = "int64"
+	d[Vector2(1, 1)] = "vector"
+	d[Vector2i(1, 1)] = "whole vector"
+	d[{1: 1}] = "table"
+	d[null] = "nothing"
+	print(len(d))
+	print(d[1], " ", d[1.0], " ", d[true], " ", d["1"], " ", d[&"1"], " ", d[^"1"])
+	var ints: Array[int] = [1]
+	print(d[ints], " ", d[[1]], " ", d.has([1.0]))
+	print(d[PackedInt32Array([1])], " ", d[PackedInt64Array([1])])
+	print(d[Vector2(1, 1)], " ", d[Vector2i(1, 1)])
+	var table: Dictionary[int, int] = {1: 1}
+	print(d[table], " ", d[{1: 1}], " ", d[null])
+
+
+#> 4.4.4.1a 4.4.2h: `Dictionary[Variant, Variant]` is no plain dictionary, its copies are none either
+#> call show()
+#>   1 1 2
+#>   true true true
+@reflect func show() -> void:
+	var d: Dictionary[Variant, Variant] = {}
+	d[[NAN]] = 1
+	d[[0.0]] = 1
+	d[{1: NAN}] = 2
+	print(d[[NAN]], " ", d[[-0.0]], " ", d[{1: NAN}])
+	print([NAN] in d.duplicate(), " ", [NAN] in d.duplicate(true), " ", [NAN] in d.merged(d))
+
+
+#> 4.4.2c 4.4.2d 4.4.2h: a packed array is a key by its items, of numbers, vectors and texts
+#> call show()
+#>   true true false
+#>   true false
+#>   true true
+#>   1 2
+@reflect func show() -> void:
+	var singles: Dictionary[PackedFloat32Array, int] = {PackedFloat32Array([NAN, -0.0]): 1}
+	print(singles.has(PackedFloat32Array([NAN, 0.0])), " ", PackedFloat32Array([NAN, -0.0]) in singles, " ", singles.has(PackedFloat32Array([NAN])))
+	var points: Dictionary[PackedVector2Array, int] = {PackedVector2Array([Vector2(NAN, -0.0)]): 1}
+	print(points.has(PackedVector2Array([Vector2(NAN, 0.0)])), " ", points.has(PackedVector2Array([Vector2(0.0, NAN)])))
+	var places: Dictionary[Array[Vector2], int] = {[Vector2(NAN, 1)]: 1, [Vector2(0.0, 1)]: 2}
+	print(places.has([Vector2(NAN, 1)]), " ", places.has([Vector2(-0.0, 1)]))
+	var names: Dictionary[PackedStringArray, int] = {PackedStringArray(["a", "b"]): 1, PackedStringArray(["ab"]): 2}
+	print(names[PackedStringArray(["a", "b"])], " ", names[PackedStringArray(["ab"])])
+
+
+#> 4.4.2h 4.4.3.3: a dictionary is a key whatever the order of its entries, also inside of another
+#> call show()
+#>   turned false false
+#>   1
+#>   not a number false
+#>   deep
+@reflect func show() -> void:
+	var d: Dictionary[Dictionary[int, int], String] = {{1: 1, 2: 2}: "straight"}
+	d[{2: 2, 1: 1}] = "turned"
+	print(d[{1: 1, 2: 2}], " ", d.has({1: 1}), " ", d.has({1: 2, 2: 1}))
+	print(len(d))
+	# As a value NaN is no more equal to NaN than anywhere, as a part of a key it is the same.
+	var rows: Dictionary[Dictionary[Array[float], float], String] = {{[NAN]: NAN, [0.0]: 1}: "not a number"}
+	print(rows[{[-0.0]: 1, [NAN]: NAN}], " ", rows.has({[-0.0]: NAN, [NAN]: 1}))
+	var deep: Dictionary[Variant, String] = {[{"a": 1, "b": {"c": 1, "d": 2}}]: "deep"}
+	print(deep[[{"b": {"d": 2, "c": 1}, "a": 1}]])
+
+
+# The engine finds no array with NaN again, so a plain dictionary can have the key `[NAN]` twice.
+#> 4.4.2h 4.4.3.1: where a plain dictionary has keys that are the same here, their values are paired whatever their order
+#> call show()
+#>   2 false
+#>   true false
+#>   true false
+@reflect func show() -> void:
+	var a: Dictionary = {}
+	a[[NAN]] = 1
+	a[[NAN]] = 2
+	var turned: Dictionary = {}
+	turned[[NAN]] = 2
+	turned[[NAN]] = 1
+	var other: Dictionary = {}
+	other[[NAN]] = 1
+	other[[NAN]] = 1
+	print(len(a), " ", a.has([NAN]))
+	print(a == turned, " ", a == other)
+	var d: Dictionary[Variant, int] = {a: 1}
+	print(d.has(turned), " ", d.has(other))
+
+
+#> 4.4.2f 3.1.1.3a: what may be missing is a key by its layers, in an array and around one
+#> call show()
+#>   nothing zero empty false
+#>   nothing empty empty
+#>   nothing nil int false
+@reflect func show() -> void:
+	var gaps: Dictionary[Array[int?], String] = {[None]: "nothing", [0]: "zero", []: "empty"}
+	print(gaps[[None]], " ", gaps[[0]], " ", gaps[[]], " ", gaps.has([None, None]))
+	var lists: Dictionary[Array[int]?, String] = {None: "nothing", []: "empty"}
+	print(lists[None], " ", lists[[]], " ", lists[Some([])])
+	var values: Dictionary[Variant?, String] = {None: "nothing", Some(null): "nil", 1: "int"}
+	var nil: Variant = null
+	print(values[None], " ", values[nil], " ", values[1], " ", values.has(1.0))
+
+
+#> 4.4.2 3.1.1.2a 3.1.1.2c 3.1.1.3a: what is looked for is converted to the type of the keys first
+#> call show()
+#>   one text point
+#>   { Some(1.0): "again" }
+@reflect func show() -> void:
+	var n := 1
+	var floats: Dictionary[float?, String] = {1.0: "one"}
+	var texts: Dictionary[String?, String] = {"a": "text"}
+	var points: Dictionary[Vector2?, String] = {Vector2(1, 2): "point"}
+	print(floats[n], " ", texts[&"a"], " ", points[Vector2i(1, 2)])
+	floats[n] = "again"
+	print(floats)
+
+
+#> 4.4.2h 4.4.2c 4.4.2e: a struct is a key field by field, whatever is in the fields
+#> call show()
+#>   found
+#>   false false false
+#>   1 again
+struct Cell:
+	var x: float
+	var marks: Array[float] = []
+	var names: Dictionary[Variant, int] = {}
+
+@reflect func show() -> void:
+	var d: Dictionary[Cell, String] = {}
+	d[Cell(x = NAN, marks = [0.0], names = {"a": 1, 2: 2})] = "found"
+	print(d[Cell(x = NAN, marks = [-0.0], names = {2: 2, &"a": 1})])
+	print(d.has(Cell(x = NAN, marks = [0.0], names = {"a": 1, 2.0: 2})), " ", d.has(Cell(x = NAN, marks = [], names = {"a": 1, 2: 2})), " ", d.has(Cell(x = 0, marks = [0.0], names = {"a": 1, 2: 2})))
+	d[Cell(names = {&"a": 1, 2: 2}, marks = [-0.0], x = NAN)] = "again"
+	print(len(d), " ", d[Cell(x = NAN, marks = [0.0], names = {"a": 1, 2: 2})])
+
+
+#> 4.4.2h 4.4.2b: a case of an enum is a key by its name and what it holds, a result by its side
+#> call show()
+#>   dot path int float text
+#>   5 false
+#>   good bad false
+enum Shape { DOT, PATH(points: Array[Vector2], width: float), NAMED(name: Variant), LABELLED(name: Variant) }
+
+@reflect func show() -> void:
+	var d: Dictionary[Shape, String] = {}
+	d[Shape.DOT] = "dot"
+	d[Shape.PATH(points = [Vector2(1, 2)], width = NAN)] = "path"
+	d[Shape.NAMED(name = 1)] = "int"
+	d[Shape.NAMED(name = 1.0)] = "float"
+	d[Shape.NAMED(name = "a")] = "text"
+	print(d[Shape.DOT], " ", d[Shape.PATH(points = [Vector2(1, 2)], width = NAN)], " ", d[Shape.NAMED(name = 1)], " ", d[Shape.NAMED(name = 1.0)], " ", d[Shape.NAMED(name = &"a")])
+	print(len(d), " ", d.has(Shape.LABELLED(name = 1)))
+	var results: Dictionary[Result[Array[float], String], String] = {Ok([NAN]): "good", Err("a"): "bad"}
+	print(results[Ok([NAN])], " ", results[Err("a")], " ", results.has(Ok([])))
+
+
+#> 4.4.2g 4.4.2h: an object in a key is itself, not what it holds
+#> call show()
+#>   1 false false
+#>   drop b
+#>   drop a
+@reflect func show() -> void:
+	var a := Item.new("a")
+	var b := Item.new("b")
+	b.name = "a"
+	var d: Dictionary[Array[Item], int] = {[a]: 1}
+	print(d[[a]], " ", d.has([b]), " ", d.has([a, a]))
+	b.name = "b"
+
+
+#> 4.4.2g: a task is a key by itself, not by its result
+#> call show()
+#>   2 one two
+#>   false
+async func at_once(v: int) -> int:
+	return v
+
+@reflect func show() -> void:
+	var one := at_once(1)
+	var two := at_once(1)
+	var d := {one: "one"}
+	d[two] = "two"
+	print(len(d), " ", d[one], " ", d[two])
+	print(d.has(at_once(1)))
+
+
+#> 4.4.2g: a signal is a key by its object and its declaration
+#> call show()
+#>   3 own bell gone
+#>   false
+signal moved()
+signal rested()
+
+class Bell:
+	signal rang()
+
+@reflect func show() -> void:
+	var bell := Bell.new()
+	var other := Bell.new()
+	var d := {moved: "own"}
+	d[bell.rang] = "bell"
+	d[rested] = "gone"
+	print(len(d), " ", d[moved], " ", d[bell.rang], " ", d[rested])
+	print(d.has(other.rang))
+
+
+#> 4.4.2g 4.2.2.2a 6.1.2.3b: a signal of a new script instance is another key, though the object and the name are the same
+#> needs Godot
+#> call show()
+#>   true false
+#>   2 old new
+#>   true true 2
+class Bell extends Node:
+	signal rang()
+
+func replace_script(n: Node) -> void:
+	n.set_script(null)
+	n.set_script(Bell)
+
+@reflect func show() -> void:
+	var bell := Bell.new()
+	var n: Node = bell
+	var old := bell.rang
+	var d := {old: "old"}
+	replace_script(bell)
+	var now := (n as Bell).unwrap().rang
+	print(d.has(old), " ", d.has(now))
+	d[now] = "new"
+	print(len(d), " ", d[old], " ", d[now])
+	n.free()
+	print(d.has(old), " ", d.has(now), " ", len(d))
+
+
+#> 4.4.4.1a 2.7.3.2: in a generic function too the type argument says which keys are the same
+#> call show()
+#>   { [nan]: 2, [0.0]: 2 }
+#>   { 1: 1, 1.0: 1, [1]: 2, [1.0]: 1, "a": 2 }
+#>   { None: 2, Some(1): 1 }
+#>   { Cell(x = 1, marks = []): 1, Cell(x = 1, marks = [2]): 2 }
+struct Cell:
+	var x: int
+	var marks: Array[int] = []
+
+func counts[K](keys: Array[K]) -> Dictionary[K, int]:
+	var d: Dictionary[K, int] = {}
+	for k in keys:
+		d[k] = d.get(k, 0) + 1
+	return d
+
+@reflect func show() -> void:
+	print(counts[Array[float]]([[NAN], [0.0], [NAN], [-0.0]]))
+	print(counts[Variant]([1, 1.0, [1], [1.0], "a", &"a", [1]]))
+	print(counts[int?]([None, 1, None]))
+	print(counts[Cell]([Cell(x = 1), Cell(x = 1, marks = [2]), Cell(marks = [2], x = 1)]))
+
+
+#> 4.5.3.1 3.8.1d: a pattern finds a key as the dictionary does, and counts the same key once
+#> call show()
+#>   int float
+#>   5 5
+#>   1 2
+@reflect func show() -> void:
+	var kinds: Dictionary[Variant, String] = {1: "int", 1.0: "float"}
+	match kinds:
+		{1: var a}: print("not this one ", a)
+		{1: var a, 1.0: var b}: print(a, " ", b)
+	var names: Dictionary[Variant, int] = {&"n": 5}
+	match names:
+		{"n": var a, &"n": var b}: print(a, " ", b)
+	var rows: Dictionary[Array[float], int] = {[NAN]: 1, [0.0]: 2}
+	match rows:
+		{[NAN]: var a, [-0.0]: var b}: print(a, " ", b)
+
+
+#> 4.4.2 4.5.1b 4.5.1f3: among many keys each is found, also after half of them are gone, and the others keep their order
+#> call show()
+#>   2500 0
+#>   1250 0 true
+#>   [0, 0] 1251
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], int] = {}
+	for i in 50:
+		for j in 50:
+			d[[i, j]] = i * 50 + j
+	var wrong := 0
+	for i in 50:
+		for j in 50:
+			if d[[i, j]] != i * 50 + j:
+				wrong += 1
+	print(len(d), " ", wrong)
+	for i in 50:
+		for j in 50:
+			if (i + j) % 2 == 0:
+				d.erase([i, j])
+	var in_order := true
+	var last := -1
+	for k in d:
+		var at := k[0] * 50 + k[1]
+		if at <= last:
+			in_order = false
+		last = at
+	for i in 50:
+		for j in 50:
+			if d.has([i, j]) != ((i + j) % 2 == 1):
+				wrong += 1
+	print(len(d), " ", wrong, " ", in_order)
+	d[[0, 0]] = 7
+	print(d.keys().back(), " ", len(d))
+
+
+#> 4.4.2b 4.4.3.1 4.4.3.3: an array seen both as typed and as plain has the same key with or without sharing
+#> needs Godot
+#> call show()
+#>   true true
+#>   true false
+struct Views:
+	var typed: Array[Node?]
+	var plain: Array
+
+@reflect func show() -> void:
+	var sprite := Sprite2D.new()
+	var a: Array[Node?] = []
+	var plain: Array = a
+	plain.append(sprite.get("texture"))
+	sprite.free()
+	var both := Views(typed = a, plain = plain)
+	var split := Views(typed = a, plain = plain.duplicate())
+	var nil: Array[Node?] = [None]
+	var d := {both: 1}
+	print([both].hash() == [split].hash(), " ", d.has(split))
+	print(d.has(Views(typed = nil, plain = plain)), " ", d.has(Views(typed = nil, plain = nil)))

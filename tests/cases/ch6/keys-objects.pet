@@ -1,0 +1,186 @@
+#> each case is a program
+# §6.1.2 points 2 and 3: objects as the keys of a table that the engine cannot share, as its values have no form there.
+
+
+#> 6.1.2.3b 4.4.2g 4.2.1a: values that the engine has no form for, by object, and by one that may be missing
+#> call show()
+#>   Stats(n = 6) Stats(n = 3) 2
+#>   6 true
+#>   Some(1) Some(Some(1)) false
+#>   drop b
+#>   drop a
+struct Stats:
+	var n: int
+
+@reflect func show() -> void:
+	var a := Item.new("a")
+	var d: Dictionary[Item?, Stats] = {None: Stats(n = 0), a: Stats(n = 1)}
+	d[a].n += 5
+	d[None].n = 3
+	print(d[a], " ", d[None], " ", len(d))
+	var taken := d[a]
+	taken.n = 100
+	print(d[a].n, " ", d.find_key(Stats(n = 3)) == Some(None))
+	var gaps: Dictionary[Item, int?] = {a: 1}
+	print(gaps[a], " ", gaps.get(a), " ", gaps.has(Item.new("b")))
+
+
+#> 6.1.2.2d 4.2.2.2a 4.4.4.2b: such a table keeps the script instance of its key, the object is the same key still
+#> needs Godot
+#> call show()
+#>   true Some(1) true
+#>   Some(2) 1
+#>   5
+#>   ! BindingTerminated at `which.hp`
+#> call copied()
+#>   5
+#>   ! BindingTerminated at `which.hp`
+#> call shared()
+#>   5
+class Unit extends Node:
+	var hp := 5
+
+func replace_script(n: Node) -> void:
+	n.set_script(null)
+	n.set_script(Unit)
+
+func hp_of(which: Unit) -> int:
+	return which.hp
+
+@reflect func show() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var d: Dictionary[Unit, int?] = {u: 1}
+	var n: Node = u
+	replace_script(u)
+	var now := (n as Unit).unwrap()
+	print(d.has(u), " ", d[now], " ", d.keys()[0] == now)
+	d[now] = 2
+	print(d[u], " ", len(d))
+	print(hp_of(now))
+	for unit in d:
+		print(hp_of(unit))
+
+@reflect func copied() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var d: Dictionary[Unit, int?] = {u: 1}
+	replace_script(u)
+	var copy := d.duplicate()
+	var n: Node = copy.keys()[0]
+	print(hp_of((n as Unit).unwrap()))
+	print(hp_of(copy.find_key(1).unwrap()))
+
+# The engine can hold this one, so its key is asked for the script that it has now.
+@reflect func shared() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var d: Dictionary[Unit, int] = {u: 1}
+	replace_script(u)
+	print(hp_of(d.keys()[0]))
+
+
+#> 6.1.2.3b 6.1.2.2g 4.4.2g: an entry stays when its object is gone, and two that are gone are two keys
+#> call show()
+#>   2 Some(1) None true
+#>   false true Some(1)
+#>   false false None
+#>   false
+#>   Some(3) 2
+#>   true false true 1
+#> call copied()
+#>   2 None 2 Some(1) true
+#>   2 None Some(5)
+#> call stored()
+#>   2 Some(7) Some(8)
+class Unit extends Node:
+	var hp := 5
+
+@reflect func show() -> void:
+	var a := Unit.new()
+	var b := Unit.new()
+	var d: Dictionary[Unit, int?] = {a: 1, b: None}
+	a.free()
+	b.free()
+	print(len(d), " ", d[a], " ", d[b], " ", a in d)
+	for unit in d:
+		print(is_instance_valid(unit), " ", unit == a, " ", d[unit])
+	var c := Unit.new()
+	print(d.has(c))
+	c.free()
+	d[a] = 3
+	print(d[a], " ", len(d))
+	print(d.erase(a), " ", d.has(a), " ", d.has(b), " ", len(d))
+
+@reflect func copied() -> void:
+	var a := Unit.new()
+	var b := Unit.new()
+	var d: Dictionary[Unit, int?] = {a: 1, b: None}
+	a.free()
+	b.free()
+	var flat := d.duplicate()
+	var deep := d.duplicate(true)
+	print(len(flat), " ", flat[b], " ", len(deep), " ", deep[a], " ", flat == d)
+	var other: Dictionary[Unit, int?] = {a: 5}
+	var both := d.merged(other, true)
+	print(len(both), " ", both[b], " ", both[a])
+
+@reflect func stored() -> void:
+	var a := Unit.new()
+	var b := Unit.new()
+	a.free()
+	b.free()
+	var d: Dictionary[Unit, int?] = {}
+	d[a] = 7
+	d[b] = 8
+	print(len(d), " ", d[a], " ", d[b])
+
+
+#> 6.1.2.3b 4.4.2b 4.4.2g: with Variants for keys an object that is gone is no null either
+#> call show()
+#>   node nil false
+#>   3 node other nil
+#>   false true
+#>   Some(1) None false
+@reflect func show() -> void:
+	var node := Node.new()
+	var other := Node.new()
+	var v: Variant = node
+	var w: Variant = other
+	var d: Dictionary[Variant, String] = {v: "node", null: "nil"}
+	node.free()
+	other.free()
+	print(d[v], " ", d[null], " ", d.has(w))
+	d[w] = "other"
+	print(len(d), " ", d[v], " ", d[w], " ", d[null])
+	d.erase(v)
+	print(d.has(v), " ", d.has(w))
+	var maybe: Dictionary[Node?, int?] = {node: 1, None: None}
+	print(maybe[node], " ", maybe[None], " ", maybe.has(other))
+
+
+#> 4.4.2g 4.4.2h 6.1.2.2g: nor are two that are gone the same within an array or a struct
+#> call show()
+#>   2 1 2
+#>   false
+#>   false
+#>   1 false
+class Unit extends Node:
+	var hp := 5
+
+struct Kept:
+	var unit: Unit
+
+@reflect func show() -> void:
+	var a := Unit.new()
+	var b := Unit.new()
+	var with_a := [a]
+	var with_b := [b]
+	var d: Dictionary[Array[Unit], int] = {with_a: 1, with_b: 2}
+	var kept: Dictionary[Kept, int] = {Kept(unit = a): 1}
+	a.free()
+	b.free()
+	print(len(d), " ", d[with_a], " ", d[with_b])
+	for k in d:
+		print(is_instance_valid(k[0]))
+	print(kept[Kept(unit = a)], " ", kept.has(Kept(unit = b)))

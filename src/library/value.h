@@ -122,7 +122,7 @@ inline void give(Slot *r_at, const ObjectRef &p_value) {
 
 // The library declaration, never the spelling of a user's constructors.
 inline bool is_option(const Type &p_type) {
-	return p_type.name == "Option" && p_type.kind == exec::ValueKind::SUM && p_type.args.size() == 1;
+	return p_type.kind == exec::ValueKind::SUM && p_type.name == "Option" && p_type.args.size() == 1;
 }
 
 inline const Type *maybe_object(const Type &p_type) {
@@ -199,11 +199,9 @@ class Table { // Dictionary[K, V]
 	const Slot *at;
 
 public:
-	const Type &type;
-	Table(const Type &p_type, const Slot *p_at) :
-			at(p_at), type(p_type) {}
-	const Type &key() const { return *type.args[0]; }
-	const Type &value() const { return *type.args[1]; }
+	const bool native;
+	Table(bool p_native, const Slot *p_at) :
+			at(p_at), native(p_native) {}
 	const godot::Dictionary &shared() const { return lent<godot::Dictionary>(at); }
 };
 

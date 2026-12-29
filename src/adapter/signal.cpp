@@ -206,17 +206,9 @@ uint32_t failed(Slot *r_payload, const char *p_kind) {
 	return 1;
 }
 
-bool visible(const library::TypedSignal &p_signal) {
-	if (!p_signal.binding) {
-		return true;
-	}
-	const auto instance = PetInstance::bound(p_signal.binding);
-	return instance && instance->script->signals.has(p_signal.name);
-}
-
 uint32_t to_raw(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
 	const auto &signal = library::lent<library::TypedSignal>(p_args);
-	if (!visible(signal)) {
+	if (!library::signal_visible(signal)) {
 		return failed(r_payload, "BindingTerminated");
 	}
 	Object *source = ObjectDB::get_instance(signal.object);
@@ -230,7 +222,7 @@ uint32_t to_raw(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
 uint32_t same_raw(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
 	const auto &signal = library::lent<library::TypedSignal>(p_args);
 	const auto &raw = library::lent<Signal>(p_args + exec::width::SIGNAL);
-	r_payload[0] = uint64_t(raw.get_object_id()) == signal.object && raw.get_name() == signal.name && visible(signal);
+	r_payload[0] = uint64_t(raw.get_object_id()) == signal.object && raw.get_name() == signal.name && library::signal_visible(signal);
 	return 0;
 }
 
@@ -469,6 +461,14 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 }
 
 } // namespace
+
+bool library::signal_visible(const library::TypedSignal &p_signal) {
+	if (!p_signal.binding) {
+		return true;
+	}
+	const auto instance = PetInstance::bound(p_signal.binding);
+	return instance && instance->script->signals.has(p_signal.name);
+}
 
 std::optional<library::Lent> library::function_in(const Callable &p_callable) {
 	const auto *own = dynamic_cast<const Delivery *>(p_callable.get_custom());

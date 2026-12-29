@@ -108,9 +108,9 @@ def cursor (c : At) (n : UInt32) (e : Expr) (t : Ty) (plan : IterSource) : Makin
     | _ => lost c n
   | .count => range p (num 0) (← value e) none
   | .indexed size read => indexed p (← value e) size read
-  | .keys (box := box) (k := k) keys =>
+  | .keys (box := box) keys =>
     let d ← fresh box
-    let rest ← indexed p (op p keys [.var d box]) (of1 (Library.array_size k) (.arg 0)) (Builtin.readArray k)
+    let rest ← indexed p (op p keys.snapshot [.var d box]) (of1 (Library.array_size keys.item) (.arg 0)) keys.read
     return { rest with setup := (d, ← value e) :: rest.setup }
   | .literal (ss := ss) bs =>
     let ⟨_, parts⟩ ← expr c e

@@ -77,6 +77,7 @@ storage packed.at[P](P, int): T shared write pre inRange(#1, @packed.size[P](#0)
 storage dict.size[K, V](Dictionary[K, V]): int ro shared
 storage dict.writable[K, V](Dictionary[K, V]): bool ro shared
 storage dict.value[K, V](Dictionary[K, V], K): V? ro shared empty ElementType
+storage dict.has[K, V](Dictionary[K, V], K): bool ro shared empty ElementType
 storage dict.key[K, V](Dictionary[K, V], K): K? ro shared empty ElementType
 request rt.fail.K(Site) fails K { failed(Fault) fault }
 request rt.fail_with.K(Site, String) borrow [1] { failed(Fault) fault }
@@ -138,6 +139,8 @@ request dict.duplicate[K, V](Dictionary[K, V]) borrow [0] { done(Dictionary[K, V
 request dict.freeze[K, V](Dictionary[K, V]) borrow [0] { done() }
 request dict.put[K, V](Dictionary[K, V], K, V) take [2] borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { done(V?) failed(Fault) fault }
 request dict.take[K, V](Dictionary[K, V], K) borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { taken((K?, V?)?) failed(Fault) fault }
+request dict.key_refs[K, V](Dictionary[K, V]) borrow [0] { done(Array[(binding: K)]) failed(Fault) fault }
+request dict.value_refs[K, V](Dictionary[K, V]) borrow [0] { done(Array[(binding: V)]) failed(Fault) fault }
 request dict.keys[K, V](Dictionary[K, V]) borrow [0] { done(Array[K]) failed(Fault) fault }
 request dict.values[K, V](Dictionary[K, V]) borrow [0] { done(Array[V]) failed(Fault) fault }
 request dict.raw.duplicate(Dictionary) borrow [0] { done(Dictionary) failed(Fault) fault }

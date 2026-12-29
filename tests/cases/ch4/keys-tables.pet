@@ -1,0 +1,441 @@
+#> each case is a program
+# §4.5: what a dictionary does, with keys and values that the engine has no table for.
+
+
+#> 4.5.1a 3.5.2.2b: reading by a key, with and without one there
+#> call show()
+#>   5 Some(5) None 5 7
+#>   Some(None) None
+#>   true false true false
+#>   Some([1]) None
+#>   [[1]] [5] 1 false
+#> call missing()
+#>   ! KeyMissing at `d[[3]]`
+#> call missing_sum()
+#>   ! KeyMissing at `sums[[3]] += 1`
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], int] = {[1]: 5}
+	print(d[[1]], " ", d.get([1]), " ", d.get([2]), " ", d.get([1], 7), " ", d.get([2], 7))
+	var gaps: Dictionary[Array[int], int?] = {[1]: None}
+	print(gaps.get([1]), " ", gaps.get([2]))
+	var ask: Array[Array[int]] = [[1], [2]]
+	print([1] in d, " ", [2] in d, " ", [2] not in d, " ", d.has_all(ask))
+	print(d.find_key(5), " ", d.find_key(6))
+	print(d.keys(), " ", d.values(), " ", d.size(), " ", d.is_empty())
+
+@reflect func missing() -> void:
+	var d: Dictionary[Array[int], int] = {[1]: 5}
+	print(d[[3]])
+
+@reflect func missing_sum() -> void:
+	var sums: Dictionary[Array[int], int] = {[1]: 5}
+	sums[[3]] += 1
+
+
+#> 4.5.1b: a key that is erased and written again goes to the end, one that is only written keeps its place
+#> call show()
+#>   true false
+#>   { [1]: "z", [3]: "c", [2]: "y" }
+#>   {  } true
+#>   { [9]: "new" }
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], String] = {[1]: "a", [2]: "b", [3]: "c"}
+	print(d.erase([2]), " ", d.erase([2]))
+	d[[2]] = "y"
+	d[[1]] = "z"
+	print(d)
+	d.clear()
+	print(d, " ", d.is_empty())
+	d.set([9], "new")
+	print(d)
+
+
+#> 4.5.2d: a loop goes over the keys that there were at its start
+#> call show()
+#>   [1] Some("a")
+#>   [2] None
+#>   [3] Some("c")
+#>   { [1]: "a", [3]: "c", [4]: "d" }
+#>   Cell(x = 1)
+#>   Cell(x = 2)
+#>   0
+struct Cell:
+	var x: int
+
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], String] = {[1]: "a", [2]: "b", [3]: "c"}
+	for k in d:
+		print(k, " ", d.get(k))
+		if k == [1]:
+			d.erase([2])
+			d[[4]] = "d"
+	print(d)
+	var cells: Dictionary[Cell, int] = {Cell(x = 1): 1, Cell(x = 2): 2}
+	for cell in cells:
+		print(cell)
+		cells.clear()
+	print(len(cells))
+
+
+#> 4.5.1c: without a default the key goes in as it was asked for, though making the value has changed it
+#> call show()
+#>   2
+#>   { [1]: Made(n = 2) } [1, 9]
+#>   2
+#>   3 { [1]: Made(n = 2), [1, 9]: Made(n = 3) } [1, 9, 9]
+static var row: Array[int] = [1]
+
+struct Made:
+	var n: int = Made.grown()
+
+	static func grown() -> int:
+		row.append(9)
+		return len(row)
+
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], Made] = {}
+	print(d.get_or_add(row).n)
+	print(d, " ", row)
+	print(d.get_or_add([1]).n)
+	print(d.get_or_add(row).n, " ", d, " ", row)
+
+
+#> 4.5.1c: a value that is written for the key while its default is made is the one that counts
+#> call show()
+#>   7 1
+static var table: Dictionary[Array[int], Made] = {}
+
+struct Made:
+	var n: int = Made.written()
+
+	static func written() -> int:
+		table[[1]] = Made(n = 7)
+		return 5
+
+@reflect func show() -> void:
+	print(table.get_or_add([1]).n, " ", len(table))
+
+
+#> 4.5.1c 4.1.2.2: other keys that are written meanwhile are there, before the new one
+#> call show()
+#>   5 101
+#>   [0] [100]
+#>   99
+static var table: Dictionary[Array[int], Made] = {}
+
+struct Made:
+	var n: int = Made.crowded()
+
+	static func crowded() -> int:
+		for i in 100:
+			table[[i]] = Made(n = i)
+		return 5
+
+@reflect func show() -> void:
+	print(table.get_or_add([100]).n, " ", len(table))
+	print(table.keys().front(), " ", table.keys().back())
+	print(table[[99]].n)
+
+
+#> 4.5.1b 4.1.1.1b: a default that is given is evaluated before the table is asked, so the key is what it has made of it
+#> call show()
+#>   5 { [1, 9]: 5 }
+#>   6 5
+func grow(k: Array[int], value: int) -> int:
+	k.append(9)
+	return value
+
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], int] = {}
+	var k := [1]
+	print(d.get_or_add(k, grow(k, 5)), " ", d)
+	print(d.get(k, grow(k, 6)), " ", d.get_or_add([1, 9], 8))
+
+
+#> 4.5.1e2: `merge`, `merged` and `assign` find a key as the dictionary does and convert the values
+#> call show()
+#>   { [nan]: 1.0, [0.0]: 2.0, [5.0]: 5.0 }
+#>   { [nan]: 9.0, [0.0]: 2.0, [5.0]: 5.0 } { [nan]: 1.0, [0.0]: 2.0, [5.0]: 5.0 }
+#>   { [nan]: 9.0, [5.0]: 5.0 }
+#>   { [nan]: 9.0, [5.0]: 5.0 }
+#>   {  } {  }
+@reflect func show() -> void:
+	var d: Dictionary[Array[float], float] = {[NAN]: 1, [0.0]: 2}
+	var more: Dictionary[Array[float], int] = {[NAN]: 9, [5]: 5}
+	d.merge(more)
+	print(d)
+	print(d.merged(more, true), " ", d)
+	var same := d
+	d.assign(more)
+	print(same)
+	d.assign(d)
+	d.merge(d, true)
+	print(same)
+	var nothing: Dictionary[Array[float], float] = {}
+	d.assign(nothing)
+	print(d, " ", same)
+
+
+#> 4.5.1e2 6.1.2.1a 3.5.2.2b: from a plain dictionary each key and value is converted, and two keys can become one
+#> call show()
+#>   { None: "n", Some(2): "b" }
+#>   { Some(1): "whole" }
+#>   { Some(1): "whole" } { Some(1): "real" }
+#>   { Some(1): "real" }
+#>   { "a": 1.0, [1]: 2.5, 7: 4.0 }
+@reflect func show() -> void:
+	var d: Dictionary[int?, String] = {}
+	var bare: Dictionary = {null: &"n", 2.0: "b"}
+	d.merge(bare)
+	print(d)
+	var twice: Dictionary = {1: "whole", 1.0: "real"}
+	var kept: Dictionary[int?, String] = {}
+	kept.merge(twice)
+	print(kept)
+	print(kept.merged(twice), " ", kept.merged(twice, true))
+	d.assign(twice)
+	print(d)
+	var values: Dictionary[Variant, float] = {"a": 0}
+	var mixed: Dictionary = {&"a": 1, [1]: 2.5, 7: 4}
+	values.merge(mixed, true)
+	print(values)
+
+
+#> 4.5.1e2 4.4.2d 4.4.2h: keys that a plain dictionary holds apart are one where its rules end
+#> call show()
+#>   2
+#>   { [nan]: 2, { 1: 1, 2: 2 }: "b" }
+@reflect func show() -> void:
+	var bare: Dictionary = {}
+	bare[[NAN]] = 1
+	bare[[NAN]] = 2
+	print(len(bare))
+	bare[{1: 1, 2: 2}] = "a"
+	bare[{2: 2, 1: 1}] = "b"
+	var d: Dictionary[Variant, Variant] = {}
+	d.assign(bare)
+	print(d)
+
+
+#> 4.1.2.1 4.5.1e2 6.1.2.2e: one key or value that does not fit leaves the table as it was
+#> call bad_value()
+#>   ! ElementType at `rows.assign(half_right)`
+#> call bad_key()
+#>   ! ElementType at `gaps.merge(bare)`
+#> call bad_merged()
+#>   ! ElementType at `rows.merged(late)`
+#> call bad_array()
+#>   ! ElementType at `ints.merge(loose, true)`
+#> call show()
+#>   { [0]: 0 } { None: 0 } { [0]: 0 }
+#> call good_array()
+#>   { [0]: 0, [1]: 1 }
+var rows: Dictionary[Variant, int] = {[0]: 0}
+var gaps: Dictionary[int?, int] = {None: 0}
+var ints: Dictionary[Array[int], int] = {[0]: 0}
+
+@reflect func bad_value() -> void:
+	var half_right: Dictionary = {[1]: 1, [2]: "two"}
+	rows.assign(half_right)
+
+@reflect func bad_key() -> void:
+	var bare: Dictionary = {1: 1, "two": 2}
+	gaps.merge(bare)
+
+@reflect func bad_merged() -> void:
+	var late: Dictionary = {[0]: 5, [1]: null}
+	print(rows.merged(late))
+
+# A plain array is not one of ints, whatever is in it.
+@reflect func bad_array() -> void:
+	var one: Array[int] = [1]
+	var loose: Dictionary = {one: 1, [2]: 2}
+	ints.merge(loose, true)
+
+@reflect func good_array() -> void:
+	var one: Array[int] = [1]
+	var typed: Dictionary = {one: 1}
+	ints.merge(typed)
+	print(ints)
+
+@reflect func show() -> void:
+	print(rows, " ", gaps, " ", ints)
+
+
+#> 6.1.1 3.5.2.2b: a plain dictionary has no entries for keys that are structs or tables of the language
+struct Cell:
+	var x: int
+
+func wrong(bare: Dictionary) -> void:
+	var cells: Dictionary[Cell, int] = {}
+	cells.merge(bare)  #! lacks at `bare`
+	var tables: Dictionary[Dictionary[Variant, int], int] = {}
+	tables.assign(bare)  #! lacks at `bare`
+	var values: Dictionary[String, Dictionary[Array[int], int]] = {}
+	print(values.merged(bare))  #! lacks at `bare`
+
+
+#> 4.5.1e3: a table is sorted by its keys, and found in as before
+#> call show()
+#>   { [1]: "a", [1, 3]: "b", [2]: "c" } b
+#>   { None: 0, Some(1): 1, Some(3): 3 }
+#>   { Place(x = 1, y = 5): 2, Place(x = 1, y = 7): 3, Place(x = 2, y = 0): 1 }
+#>   { [1]: "a", [1, 3]: "b", [2]: "c", [0]: "z" }
+struct Place:
+	var x: int
+	var y: int
+
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], String] = {[2]: "c", [1, 3]: "b", [1]: "a"}
+	d.sort()
+	print(d, " ", d[[1, 3]])
+	var gaps: Dictionary[int?, int] = {3: 3, None: 0, 1: 1}
+	gaps.sort()
+	print(gaps)
+	var places: Dictionary[Place, int] = {Place(x = 2, y = 0): 1, Place(x = 1, y = 5): 2, Place(x = 1, y = 7): 3}
+	places.sort()
+	print(places)
+	d[[0]] = "z"
+	print(d)
+
+
+#> 4.5.1d: a copy has entries of its own, a deep one values of its own too
+#> call show()
+#>   { [1]: [1, 3] } { [1]: [1, 3], [9]: [] } { [1]: [1, 4] }
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], Array[int]] = {[1]: [1]}
+	var flat := d.duplicate()
+	var deep := d.duplicate(true)
+	flat[[1]].append(3)
+	flat[[9]] = []
+	deep[[1]].append(4)
+	print(d, " ", flat, " ", deep)
+
+
+#> 4.4.2h: two tables are equal by the same keys and equal values, so a value NaN is equal to none
+#> call show()
+#>   true false
+#>   false false
+#>   false true
+@reflect func show() -> void:
+	var a: Dictionary[Array[float], float] = {[NAN]: 1, [0.0]: 2}
+	var b: Dictionary[Array[float], float] = {[-0.0]: 2, [NAN]: 1}
+	print(a == b, " ", a != b)
+	b[[NAN]] = 3
+	print(a == b, " ", b == a)
+	a[[5]] = NAN
+	print(a == a.duplicate(), " ", b == {[NAN]: 3, [0.0]: 2})
+
+
+#> 4.4.4.2c 4.1.2.1: a table that is read-only can be read, and copied into one that is not
+#> call read()
+#>   true { [1]: 1 } 1 false [[1]]
+#>   false { [1]: 1, [2]: 2 } { [1]: 1 }
+#> call write(0)
+#>   ! ReadOnly at `d[[1]] = 2`
+#> call write(1)
+#>   ! ReadOnly at `d[[2]] = 2`
+#> call write(2)
+#>   ! ReadOnly at `d.erase([1])`
+#> call write(3)
+#>   ! ReadOnly at `d.clear()`
+#> call write(4)
+#>   ! ReadOnly at `d.merge({[2]: 2})`
+#> call write(5)
+#>   ! ReadOnly at `d.assign({[2]: 2})`
+#> call write(6)
+#>   ! ReadOnly at `d.get_or_add([2], 2)`
+#> call write(7)
+#>   ! ReadOnly at `d[[1]] += 1`
+#> call write(8)
+#>   ! ReadOnly at `d.sort()`
+#> call write(9)
+#>   ! ReadOnly at `d.set([3], 3)`
+func fixed() -> Dictionary[Array[int], int]:
+	var d: Dictionary[Array[int], int] = {[1]: 1}
+	d.make_read_only()
+	return d
+
+@reflect func read() -> void:
+	var d := fixed()
+	print(d.is_read_only(), " ", d, " ", d[[1]], " ", d.has([2]), " ", d.keys())
+	var own := d.duplicate()
+	own[[2]] = 2
+	print(own.is_read_only(), " ", own, " ", d)
+
+@reflect func write(way: int) -> void:
+	var d := fixed()
+	match way:
+		0: d[[1]] = 2
+		1: d[[2]] = 2
+		2: d.erase([1])
+		3: d.clear()
+		4: d.merge({[2]: 2})
+		5: d.assign({[2]: 2})
+		6: d.get_or_add([2], 2)
+		7: d[[1]] += 1
+		8: d.sort()
+		9: d.set([3], 3)
+
+
+#> 4.4.4.1a 4.2.1b: such a table is the same one wherever it is: in an array, another table, an option and a result
+#> call show()
+#>   2 5 2
+#>   Level(doors = { [1]: 1, [2]: 2 }) Level(doors = {  })
+#>   [{ [1]: 1 }, { [5]: 5 }] true 1
+struct Level:
+	var doors: Dictionary[Array[int], int] = {}
+
+@reflect func show() -> void:
+	var inside: Array[Dictionary[Variant, int]] = [{}]
+	inside[0][[NAN]] = 1
+	var named: Dictionary[String, Dictionary[Variant, int]] = {"a": inside[0]}
+	var maybe: Dictionary[Variant, int]? = named["a"]
+	var good: Result[Dictionary[Variant, int], int] = Ok(inside[0])
+	maybe.unwrap()[[NAN]] += 1
+	good.unwrap()[[0.0]] = 5
+	print(inside[0][[NAN]], " ", named["a"][[-0.0]], " ", len(inside[0]))
+	var a := Level()
+	var b := Level()
+	a.doors[[1]] = 1
+	var same := a
+	same.doors[[2]] = 2
+	print(a, " ", b)
+	var tables: Array[Dictionary[Array[int], int]] = [{[1]: 1}]
+	tables.resize(2)
+	tables[1][[5]] = 5
+	print(tables, " ", {[1]: 1} in tables, " ", tables.find({[5]: 5}))
+
+
+#> 4.4.4.2a 4.5.1c: a table in a table, and one as the key of another
+#> call show()
+#>   { "x": { [1]: 2 }, "y": { [3]: 3 } }
+#>   { { [1]: 2 }: "x" } x false
+var by_name: Dictionary[String, Dictionary[Array[int], int]] = {}
+
+@reflect func show() -> void:
+	by_name["x"] = {}
+	by_name["x"][[1]] = 1
+	by_name["x"][[1]] += 1
+	by_name.get_or_add("y")[[3]] = 3
+	print(by_name)
+	var of_tables: Dictionary[Dictionary[Array[int], int], String] = {}
+	of_tables[by_name["x"]] = "x"
+	by_name["x"][[9]] = 9
+	print(of_tables, " ", of_tables[{[1]: 2}], " ", of_tables.has(by_name["x"]))
+
+
+#> 4.2.3.2 3.5.2.2b: a method of such a table as a value
+#> call show()
+#>   true false
+#>   Some(1) None
+#>   { [1]: 1, [2]: 0 }
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], int] = {[1]: 1}
+	var has_key: func(Array[int]) -> bool = d.has
+	print(has_key.call([1]), " ", has_key.call([2]))
+	var get_one: func(Array[int]) -> int? = d.get
+	print(get_one.call([1]), " ", get_one.call([2]))
+	var add: func(Array[int]) -> int = d.get_or_add
+	add.call([2])
+	print(d)

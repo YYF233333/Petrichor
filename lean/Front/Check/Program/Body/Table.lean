@@ -13,20 +13,13 @@ open Types
 variable {Γ : List Ty} {k v : Ty}
 
 def containsKey (d : Form Γ (.dict k v)) (key : Form Γ k) : Form Γ bool :=
-  .case (of2 (Library.dict_key k v) d key) .option (.cons (.bool false) (.cons (.bool true) .nil))
+  of2 (Library.dict_has k v) d key
 
 def hasAll (k v : Ty) : Form [.dict k v, .array k] bool :=
   let i : Form [.dict k v, .array k, int] int := .arg 2
   let more := lt i (of1 (Library.array_size k) (.arg 1))
   let hit := containsKey (v := v) (.arg 0) (of2 (arrayRead k) (.arg 1) i)
   .loop (.cons (.int 0) .nil) (choose more hit (.bool false)) (.cons (add i (.int 1)) .nil) (negated more)
-
-def findKey (k v s : Ty) : Form [.dict k v, s] (.option k) :=
-  let index : Form [.dict k v, s] int := .on
-    (.cons (of1 (Library.dict_values k v) (.arg 0)) (.cons (.arg 1) (.cons (.int 0) .nil)))
-    (find (array v) s false)
-  .scope <| .keep index <| choose (lt (.arg 2) (.int 0)) (.row makeNone .nil)
-    (of1 makeSome (of2 (arrayRead k) (of1 (Library.dict_keys k v) (.arg 0)) (.arg 2)))
 
 /-- Both the receiver and the explicit default, if given, have already
 been evaluated. The dictionary can be read-only on a hit. -/
@@ -38,36 +31,51 @@ def getOrPut (k v : Ty) : Form [.dict k v, k, v] v :=
 the default expression, before committing the new entry. -/
 def getOrAdd (k v : Ty) (fresh : Form [] v) : Form [.dict k v, k] v :=
   .case (of2 (Library.dict_value k v) (.arg 0) (.arg 1)) .option
-    (.cons (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (.on .nil fresh) .nil)))
+    (.cons (.on (.cons (.arg 0) (.cons (of1 (Library.value_freeze k) (.arg 1)) (.cons (.on .nil fresh) .nil)))
       (getOrPut k v)) (.cons (.arg 2) .nil))
 
 def commitTable (a b : Form Γ (.dict k v)) : Form Γ .void :=
   .scope (.seq (of2 (Library.dict_swap_all k v) a b) .unit)
 
-/-- A bare source uses the host key relation. It need not have a type
-that is legal as a key of a language dictionary. -/
 structure Entries (d j w : Ty) where
-  keys : Form [d] (.array j)
-  read : Form [d, j] w
+  keys : Column d j
+  values : Column d w
+
+def typedEntries (k v : Ty) : Entries (.dict k v) k v :=
+  ⟨tableKeys k v, column Front.Word.values (.dict k v) v⟩
+
+def bareEntries : Entries (.builtin .bareDict) .variant .variant :=
+  ⟨bareKeys, ⟨.variant, of1 asArray (of1 Library.dict_raw_values (.arg 0)), of2 (arrayRead .variant) (.arg 0) (.arg 1)⟩⟩
+
+def findKey {d : Ty} (source : Entries d k v) (s : Ty) :
+    Form [d, s] (.option k) :=
+  let item : Form [.array source.values.item, s, int, int, int] v :=
+    .on (.cons (.arg 0) (.cons (.arg 4) .nil)) source.values.read
+  let hit := Form.on (.cons item (.cons (.arg 1) .nil)) (matchesItem v s)
+  let index : Form [d, s] int := .on
+    (.cons (.on (.cons (.arg 0) .nil) source.values.snapshot) (.cons (.arg 1) (.cons (.int 0) .nil)))
+    (seek (array source.values.item) false hit)
+  .scope <| .keep index <| choose (lt (.arg 2) (.int 0)) (.row makeNone .nil)
+    (of1 makeSome (.on (.cons (.on (.cons (.arg 0) .nil) source.keys.snapshot) (.cons (.arg 2) .nil)) source.keys.read))
 
 def entries? : (d : Ty) → Option ((j w : Ty) × Entries d j w)
-  | .dict j w => some ⟨j, w, of1 (Library.dict_keys j w) (.arg 0), dictAt (k := j) (v := w) (.arg 0) (.arg 1)⟩
-  | .builtin .bareDict => some ⟨.variant, .variant, rawKeys, readBareDict⟩
+  | .dict j w => some ⟨j, w, typedEntries j w⟩
+  | .builtin .bareDict => some ⟨.variant, .variant, bareEntries⟩
   | _ => none
 
-/-- Read with the original key, then use the converted one for both
-lookup and insertion. Even an entry that loses a collision has to
-satisfy the destination type (§4.5.1). -/
+/-- A bare source may not find its own key, e.g. [NAN]. Take both columns
+in enumeration order before converting either of them (§4.5.1). -/
 def addEntries {d src j w : Ty} (source : Entries src j w) (key : Form [j] k) (value : Form [w] v)
     (place : Form [d, k, v, bool] .void) : Form [d, src, bool] .void :=
-  let i : Form [d, src, bool, .array j, int] int := .arg 4
-  let more := lt i (of1 (Library.array_size j) (.arg 3))
-  let original := of2 (arrayRead j) (.arg 3) i
-  let converted : Form [d, src, bool, .array j, int, j] k := .on (.cons (.arg 5) .nil) key
-  let read : Form [d, src, bool, .array j, int, j] w := .on (.cons (.arg 1) (.cons (.arg 5) .nil)) source.read
-  let entry := Form.keep original <| .on
-    (.cons (.arg 0) (.cons converted (.cons (.on (.cons read .nil) value) (.cons (.arg 2) .nil)))) place
-  .keep (.on (.cons (.arg 1) .nil) source.keys) (traverse (.int 0) more (add i (.int 1)) entry)
+  let i : Form [d, src, bool, .array source.keys.item, .array source.values.item, int] int := .arg 5
+  let more := lt i (of1 (Library.array_size source.keys.item) (.arg 3))
+  let original := Form.on (.cons (.arg 3) (.cons i .nil)) source.keys.read
+  let name := Form.on (.cons original .nil) key
+  let input := Form.on (.cons (.arg 4) (.cons i .nil)) source.values.read
+  let item := Form.on (.cons input .nil) value
+  let entry := Form.on (.cons (.arg 0) (.cons name (.cons item (.cons (.arg 2) .nil)))) place
+  .keep (.on (.cons (.arg 1) .nil) source.keys.snapshot) <|
+    .keep (.on (.cons (.arg 1) .nil) source.values.snapshot) (traverse (.int 0) more (add i (.int 1)) entry)
 
 def putEntry (k v : Ty) : Form [.dict k v, k, v, bool] .void :=
   let skip : Form [.dict k v, k, v, bool] bool :=
@@ -121,15 +129,16 @@ private def checkEmptyKey (k v : Ty) : Form [.dict k v] .void :=
 in the engine (6b1d992 core/variant/dictionary.cpp:229-232). -/
 private def assignSame (k v : Ty) : Form [.dict k v, .dict k v] .void :=
   let d := TyN.dict k v
-  let i : Form [d, d, d, .array k, .array v, int] int := .arg 5
-  let more := lt i (of1 (Library.array_size k) (.arg 3))
-  let key := of2 (arrayRead k) (.arg 3) i
-  let value := of2 (arrayRead v) (.arg 4) i
+  let ⟨keys, values⟩ := typedEntries k v
+  let i : Form [d, d, d, .array keys.item, .array values.item, int] int := .arg 5
+  let more := lt i (of1 (Library.array_size keys.item) (.arg 3))
+  let key := Form.on (.cons (.arg 3) (.cons i .nil)) keys.read
+  let value := Form.on (.cons (.arg 4) (.cons i .nil)) values.read
   let check := traverse (.int 0) more (add i (.int 1)) (.seq key (.seq value .unit))
   require (of1 (Library.dict_writable k v) (.arg 0)) "ReadOnly" <| .scope <|
     .keep (of1 (Library.dict_duplicate k v) (.arg 1)) <|
     .seq (.on (.cons (.arg 2) .nil) (checkEmptyKey k v)) <|
-    .keep (of1 (Library.dict_keys k v) (.arg 2)) <| .keep (of1 (Library.dict_values k v) (.arg 2)) <|
+    .keep (.on (.cons (.arg 2) .nil) keys.snapshot) <| .keep (.on (.cons (.arg 2) .nil) values.snapshot) <|
     .seq check (commitTable (.arg 0) (.arg 2))
 
 def assignTable {d src j w : Ty} (dest : Destination d k v) (source : Entries src j w)

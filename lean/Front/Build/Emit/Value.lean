@@ -381,6 +381,15 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Array Val → M Val
   | .text s k, _ => return .lit (match k with | .string => .str s | .name => .name s | .path => .path s)
   | .row (ps := ps) r es, env => do
     let vs ← forms es env
+    if r.name == `column.snapshot then
+      let .array slot := t | stop "a dictionary snapshot needs an array"
+      let some item := columnItem? (← read).externals slot | stop "unknown dictionary column"
+      return ← perform ctx (← operation item.snapshot ps t) ps t vs
+    if r.name == `column.item then
+      let ([slot], [v]) := (ps, vs) | stop "a column read needs one item"
+      let some item := columnItem? (← read).externals slot | stop "unknown dictionary column"
+      if !item.bound then return v
+      return ← perform ctx (← operation `field.binding ps t) ps t vs
     if r.name == `task.wait || r.name == `signal.wait || r.name == `signal.wait_raw then
       let [v] := vs | stop "a wait needs one operand"
       let delivered := match ps with

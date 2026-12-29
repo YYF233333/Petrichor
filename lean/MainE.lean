@@ -466,7 +466,6 @@ def runCases : List RunCase := [
   { file := "boxes.e", entry := "turned", args := [.handle 1], script := [reply 0 [.handle 2], reply 0 []], expect := "copy[Array](#1); drop[Array](#1) => ok(#2) gives [#2]" },
   { file := "boxes.e", entry := "itself", args := [.int 4, .handle 1], script := [reply 0 [.int 3], reply 0 []], expect := "sum(#1); drop[Array](#1) => ok(7) gives []" },
   { file := "boxes.e", entry := "up", args := [obj 3, item 1], script := [reply 0 [.int 3], reply 0 []], expect := "below(obj3, ref1); drop[Resource](ref1) => ok(3) gives []" },
-  { file := "boxes.e", entry := "table", args := [.handle 1], expect := " => ok(#1) gives [#1]" },
   { file := "boxes.e", entry := "maybe", args := [.arm "Some" (.product [item 1])], expect := " => ok(Some(ref1)) gives [ref1]" },
   { file := "types.e", entry := "size", args := [], script := [reply 0 [.int 3]], expect := "text.of[Array[Item]](type Array[Item]) => ok(3) gives []" },
   -- A `match` with guards and patterns, over an enum with payloads.
@@ -743,6 +742,7 @@ def rejectCases : List (String × String) := [
   ("reject/shadow.e", "k shadows a variable in scope"),
   ("reject/take.e", "o is not defined here"),
   ("reject/view.e", "view: the value's type is not below it, or carries a holding that would be lost"),
+  ("reject/view-dictionary.e", "view: the value's type is not below it, or carries a holding that would be lost"),
   ("reject/view-items.e", "view: the value's type is not below it, or carries a holding that would be lost"),
   ("reject/view-drops.e", "view: the value's type is not below it, or carries a holding that would be lost"),
   ("reject/unowned-taken.e", "eat takes the holding that another argument rests on"),

@@ -1,0 +1,177 @@
+#> each case is a program
+# §4.3.1: when a table lets go of its keys and values, where the engine has no table for them.
+# With several entries the engine says which goes first, so there is one in each.
+
+
+#> 4.3.1.4 4.3.1.2b: what an operation takes out goes at once, the value before the key
+#> call erased()
+#>   drop value
+#>   drop key
+#>   erased 0
+#> call cleared()
+#>   drop value
+#>   drop key
+#>   cleared 0
+#> call assigned()
+#>   drop value
+#>   drop key
+#>   assigned 0
+#> call whole()
+#>   end
+#>   drop value
+#>   drop key
+#> call another()
+#>   drop value
+#>   drop key
+#>   end
+func made() -> Dictionary[Array[Item], Item]:
+	return {[Item.new("key")]: Item.new("value")}
+
+@reflect func erased() -> void:
+	var d := made()
+	d.erase(d.keys()[0])
+	print("erased ", len(d))
+
+@reflect func cleared() -> void:
+	var d := made()
+	d.clear()
+	print("cleared ", len(d))
+
+@reflect func assigned() -> void:
+	var d := made()
+	var none: Dictionary[Array[Item], Item] = {}
+	d.assign(none)
+	print("assigned ", len(d))
+
+@reflect func whole() -> void:
+	var d := made()
+	print("end")
+
+@reflect func another() -> void:
+	var d := made()
+	d = {}
+	print("end")
+
+
+#> 4.3.1.2b 4.4.4.2b: a new value lets the old one go and keeps the key, which goes with its entry
+#> call show()
+#>   drop first
+#>   written
+#>   the key is in the table alone
+#>   drop second
+#>   drop key
+#>   cleared
+@reflect func show() -> void:
+	var d: Dictionary[Array[Item], Item] = {[Item.new("key")]: Item.new("first")}
+	var k := d.keys()[0]
+	d[k] = Item.new("second")
+	print("written")
+	k = []
+	print("the key is in the table alone")
+	d.clear()
+	print("cleared")
+
+
+#> 4.3.1.4 4.3.1.2b: the same where the key is an object, or a struct, and the value a struct
+#> call by_object()
+#>   drop value
+#>   drop key
+#>   cleared
+#> call by_struct()
+#>   drop first
+#>   drop value
+#>   drop key
+#>   cleared
+struct Box:
+	var item: Item
+
+@reflect func by_object() -> void:
+	var d: Dictionary[Item, Box] = {Item.new("key"): Box(item = Item.new("value"))}
+	d.clear()
+	print("cleared")
+
+@reflect func by_struct() -> void:
+	var d: Dictionary[Box, Box] = {Box(item = Item.new("key")): Box(item = Item.new("first"))}
+	for k in d:
+		d[k] = Box(item = Item.new("value"))
+	d.clear()
+	print("cleared")
+
+
+#> 4.4.4.2b 4.3.1.1b: a table does not keep what it is asked for
+#> call show()
+#>   false
+#>   drop a
+#>   None
+#>   drop b
+#>   false
+#>   drop c
+#>   false
+#>   drop d
+#>   end 0
+@reflect func show() -> void:
+	var table: Dictionary[Array[Item], int] = {}
+	print(table.has([Item.new("a")]))
+	print(table.get([Item.new("b")]))
+	print(table.erase([Item.new("c")]))
+	print([Item.new("d")] in table)
+	print("end ", len(table))
+
+
+#> 4.4.4.2a 4.3.1.4: the table holds what is in a key, though the array that was given is changed
+#> call show()
+#>   changed
+#>   key
+#>   drop key
+#>   end
+@reflect func show() -> void:
+	var d: Dictionary[Array[Item], int] = {}
+	if true:
+		var row := [Item.new("key")]
+		d[row] = 1
+		row.clear()
+		print("changed")
+	print(d.keys()[0][0].name)
+	d.clear()
+	print("end")
+
+
+#> 4.5.2d 4.3.1.1d: a loop holds the keys that it goes over until it ends
+#> call show()
+#>   drop value
+#>   body key
+#>   drop key
+#>   end
+@reflect func show() -> void:
+	var d: Dictionary[Array[Item], Item] = {[Item.new("key")]: Item.new("value")}
+	for k in d:
+		d.clear()
+		print("body ", k[0].name)
+	print("end")
+
+
+# What two writers leave behind is not said, but that the table can be used is.
+#> 4.1.2.2 4.3.1.2b: a value that writes into the table as it goes leaves the table whole
+#> call show()
+#>   { [5]: None } true false
+static var table: Dictionary[Array[int], Loud?] = {}
+
+class Loud:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			for i in 100:
+				table[[i + 10]] = None
+
+@reflect func show() -> void:
+	var nothing: Dictionary[Array[int], Loud?] = {}
+	table[[0]] = Loud.new()
+	table.erase([0])
+	table[[0]] = Loud.new()
+	table[[0]] = None
+	table[[0]] = Loud.new()
+	table.clear()
+	table[[0]] = Loud.new()
+	table.assign(nothing)
+	table.clear()
+	table[[5]] = None
+	print(table, " ", table.has([5]), " ", table.has([10]))

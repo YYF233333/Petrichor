@@ -1,6 +1,8 @@
 #include "library/item.h"
 #include "library/rows.gen.h"
 
+#include <godot_cpp/core/object.hpp>
+
 #include <unordered_set>
 
 // Values of the language as data of the engine: value.encode* of
@@ -49,12 +51,11 @@ struct Encoder {
 			const Entries entries(lent<Dictionary>(p_at));
 			Dictionary result;
 			for (int64_t i = 0; i < entries.size; i++) {
-				Variant value;
-				const Variant &key = entries.key(i);
-				if (result.has(key) || !element(*p_type.args[1], entries.value(i), value)) {
+				Variant key, value;
+				if (!element(*p_type.args[0], entries.key(i), key) || result.has(key) || !element(*p_type.args[1], entries.value(i), value)) {
 					return false;
 				}
-				result[key] = value;
+				swap_stored(result, frozen_copy(key), value);
 			}
 			r_value = result;
 		}
@@ -63,7 +64,19 @@ struct Encoder {
 
 	bool encode(const Type &p_type, const Slot *p_at, Variant &r_value) {
 		const bool many = p_type.kind == ValueKind::ARRAY || p_type.kind == ValueKind::DICTIONARY;
-		if (is_native(p_type)) {
+		if (p_type.kind == ValueKind::SIGNAL) {
+			const TypedSignal &signal = lent<TypedSignal>(p_at);
+			Object *source = ObjectDB::get_instance(signal.object);
+			if (!source || !signal_visible(signal)) {
+				return false;
+			}
+			r_value = Signal(source, signal.name);
+			return true;
+		}
+		if (p_type.kind == ValueKind::BINDING && !binding_holds(p_at[1])) {
+			return false;
+		}
+		if (is_native(p_type) && !is_option(p_type)) {
 			if (many && !is_sound(p_type, p_at, ItemUse::TYPED)) {
 				return false;
 			}

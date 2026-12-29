@@ -8,14 +8,12 @@ request copy[Array](Array) borrow [0] { done(Array) }
 request drop[Resource](Resource) take [0] releases { done() }
 request drop[Array](Array) take [0] releases { done() }
 request drop[Array[Variant]](Array[Variant]) take [0] releases { done() }
-request drop[Dictionary](Dictionary) take [0] releases { done() }
 request below(Node, Resource) borrow [0, 1] { done(int) }
 contract itself(int, Array) -> (int) { ok }
 contract up(Leaf, PackedScene[Node]) -> (int) { ok }
 contract lent(&Array) -> (int) { ok }
 contract held(Array) -> (int) { ok }
 contract turned(Array) -> (Array[Variant]) { ok }
-contract table(Dictionary[Variant, Variant]) -> (Dictionary) { ok }
 contract maybe(PackedScene[Node]?) -> (PackedScene?) { ok }
 
 lent(xs: &Array) -> (int) {
@@ -28,10 +26,6 @@ held(xs: Array) -> (int) {
 
 turned(xs: Array) -> (Array[Variant]) {
     op[view Array[Variant]](op[ask copy[Array]](xs) @turned#func_1) @turned#func_2
-}
-
-table(xs: Dictionary[Variant, Variant]) -> (Dictionary) {
-    op[view Dictionary](xs) @table#func_1
 }
 
 maybe(x: PackedScene[Node]?) -> (PackedScene?) {

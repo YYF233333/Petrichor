@@ -18,9 +18,10 @@ open Types
 /-- A change of view does not change the constant. -/
 def sameAs {s t : Ty} : Row [s] t := ⟨`view⟩
 def asArray : Row [.builtin .bareArray] (.array .variant) := sameAs
-def asDictionary : Row [.builtin .bareDict] (.dict .variant .variant) := sameAs
 def bareArray : Row [.array .variant] (.builtin .bareArray) := sameAs
-def bareDictionary : Row [.dict .variant .variant] (.builtin .bareDict) := sameAs
+
+/-- Only for inference. Container.operands removes this before emission. -/
+def asDictionary : Row [.builtin .bareDict] (.dict .variant .variant) := sameAs
 
 /-- The operand at an index, with a view only for a bare container
 used at the item types inferred for it (§3.5.2). -/

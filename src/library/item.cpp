@@ -1,6 +1,7 @@
 #include "library/item.h"
 
 #include "library/hold.h"
+#include "library/walk.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
@@ -24,21 +25,27 @@ bool boxed(const Type &p_type) {
 
 // The private handle shares one immutable value across copies of the Variant.
 // Its last owner releases the fields (6b1d992 core/variant/callable.cpp:424-444).
-class Element final : public CallableCustom {
-	const Type &type;
+class Element : public CallableCustom {
 	std::vector<Slot> slots;
+	Lent value;
 
 	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) { return p_a == p_b; }
 	static bool less(const CallableCustom *p_a, const CallableCustom *p_b) { return std::less<>()(p_a, p_b); }
 
 public:
 	explicit Element(Owned &&p_value) :
-			type(p_value.type), slots(std::max(1u, type.width)) {
+			slots(std::max(1u, p_value.type.width)), value(p_value.type, slots.data()) {
 		p_value.into(slots.data());
 	}
-	~Element() override { Owned::release(type, slots.data()); }
+	explicit Element(Lent p_value) :
+			value(p_value) {}
+	~Element() override {
+		if (!slots.empty()) {
+			Owned::release(value.type, slots.data());
+		}
+	}
 
-	Lent lend() const { return { type, slots.data() }; }
+	Lent lend() const { return value; }
 	uint32_t hash() const override { return uint32_t(uintptr_t(this)); }
 	String get_as_text() const override { return "<Petrichor value>"; }
 	CompareEqualFunc get_compare_equal_func() const override { return equal; }
@@ -48,6 +55,28 @@ public:
 	void call(const Variant **, int, Variant &, GDExtensionCallError &r_error) const override {
 		r_error = { GDEXTENSION_CALL_ERROR_INVALID_METHOD, 0, 0 };
 	}
+};
+
+// Only a lookup borrows its slots. A stored key owns the frozen graph.
+class Key final : public Element {
+	Node node() const { return node_of(lend().type, lend().at); }
+	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) {
+		return same_key(static_cast<const Key *>(p_a)->node(), static_cast<const Key *>(p_b)->node());
+	}
+
+public:
+	using Element::Element;
+	uint32_t hash() const override { return hash_of(node()); }
+	CompareEqualFunc get_compare_equal_func() const override { return equal; }
+};
+
+// Dictionary lookup exposes only the value. Keep the original key reachable
+// through it, including on a hit with a different spelling (§4.4.4).
+class Mapped final : public Element {
+public:
+	const Variant key;
+	Mapped(const Variant &p_key, Owned &&p_value) :
+			Element(std::move(p_value)), key(p_key) {}
 };
 
 // An object that is gone comes out as the reference that it is, and using it is
@@ -71,7 +100,21 @@ bool same_script(const Variant &a, const Variant &b) {
 	return id(a) == id(b);
 }
 
+// Whether the engine's own table tells the keys apart as the language does
+// (spec §6.1.2 point 3), and keeps them from changing.
+bool is_native_key(const Type &p_type) {
+	const Variant::Type held = Variant::Type(p_type.engine);
+	if (p_type.kind == ValueKind::ENGINE) {
+		return held != Variant::NIL && held != Variant::SIGNAL && held != Variant::ARRAY && held != Variant::DICTIONARY && !is_packed(held);
+	}
+	return p_type.kind != ValueKind::ARRAY && p_type.kind != ValueKind::DICTIONARY && is_native(p_type);
+}
+
 } // namespace
+
+bool is_native_table(const Type &p_key, const Type &p_value) {
+	return is_native_key(p_key) && is_native(p_value);
+}
 
 bool is_native(const Type &p_type) {
 	if (maybe_object(p_type)) {
@@ -87,27 +130,16 @@ bool is_native(const Type &p_type) {
 		case ValueKind::BINDING:
 			return true;
 		case ValueKind::ARRAY:
+			return p_type.args[0] && is_native(*p_type.args[0]);
 		case ValueKind::DICTIONARY:
-			return std::all_of(p_type.args.begin(), p_type.args.end(), [](const Type *p_arg) { return p_arg && is_native(*p_arg); });
+			return p_type.args[0] && p_type.args[1] && is_native_table(*p_type.args[0], *p_type.args[1]);
 		default:
 			return false;
 	}
 }
 
-namespace {
-
-// Whether the engine's own table tells the keys apart as the language does
-// (spec §6.1.2 point 3), and keeps them from changing.
-bool is_native_key(const Type &p_type) {
-	const Variant::Type held = Variant::Type(p_type.engine);
-	return is_native(p_type) && p_type.kind != ValueKind::ARRAY && p_type.kind != ValueKind::DICTIONARY && !(p_type.kind == ValueKind::ENGINE && (held == Variant::NIL || held == Variant::ARRAY || held == Variant::DICTIONARY || is_packed(held)));
-}
-
-} // namespace
-
 bool is_ready(const Type &p_type, std::string &r_why) {
-	const bool table = p_type.kind == ValueKind::DICTIONARY;
-	if (table || p_type.kind == ValueKind::ARRAY) {
+	if (p_type.kind == ValueKind::DICTIONARY || p_type.kind == ValueKind::ARRAY) {
 		// A class of another file has no program here yet.
 		for (const Type *item : p_type.args) {
 			if (item && boxed(*item)) {
@@ -121,10 +153,6 @@ bool is_ready(const Type &p_type, std::string &r_why) {
 				r_why = p_type.text;
 				return false;
 			}
-		}
-		if (table && !is_native_key(*p_type.args[0])) {
-			r_why = p_type.text;
-			return false;
 		}
 	}
 	for (const auto &now : p_type.cases) {
@@ -140,12 +168,16 @@ bool is_ready(const Type &p_type, std::string &r_why) {
 bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse p_use) {
 	const Variant::Type held = type_of(p_value);
 	const Slot *at = payload(p_value);
-	const bool none = held == Variant::NIL || (held == Variant::OBJECT && !*at);
-	if (const Type *inner = maybe_object(p_type)) {
-		OptionOut{ p_type, r_slots }.set(!none);
-		return none || (held == Variant::OBJECT && lend_object(*inner, *at, r_slots));
-	}
 	switch (p_type.kind) {
+		case ValueKind::SUM: {
+			const Type *inner = maybe_object(p_type);
+			if (!inner) {
+				return false;
+			}
+			const bool none = held == Variant::NIL || (held == Variant::OBJECT && !*at);
+			OptionOut{ p_type, r_slots }.set(!none);
+			return none || (held == Variant::OBJECT && lend_object(*inner, *at, r_slots));
+		}
 		case ValueKind::INT:
 			*r_slots = *at;
 			return held == Variant::INT;
@@ -194,6 +226,10 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUs
 			if (held != Variant::DICTIONARY) {
 				return false;
 			}
+			if (p_use == ItemUse::TYPED && !is_native(p_type)) {
+				*r_slots = *at;
+				return true;
+			}
 			const Dictionary &table = *reinterpret_cast<const Dictionary *>(at);
 			const Tag key = tag_of(*p_type.args[0]), value = tag_of(*p_type.args[1]);
 			*r_slots = *at;
@@ -201,17 +237,19 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUs
 		}
 		case ValueKind::OBJECT:
 		case ValueKind::BINDING:
-			return !none && held == Variant::OBJECT && lend_object(p_type, *at, r_slots);
+			return held == Variant::OBJECT && *at && lend_object(p_type, *at, r_slots);
 		default:
 			return false;
 	}
 }
 
 Variant to_item(const Type &p_type, const Slot *p_slots) {
-	if (const Type *inner = maybe_object(p_type)) {
-		return p_type.case_of(p_slots).parts.empty() ? Variant() : to_item(*inner, p_slots);
-	}
 	switch (p_type.kind) {
+		case ValueKind::SUM:
+			if (const Type *inner = maybe_object(p_type)) {
+				return p_type.case_of(p_slots).parts.empty() ? Variant() : to_item(*inner, p_slots);
+			}
+			return Variant();
 		case ValueKind::INT:
 		case ValueKind::ENUM:
 			return int64_t(*p_slots);
@@ -268,6 +306,22 @@ std::optional<Lent> boxed_item(const Variant &p_value) {
 		}
 	}
 	return std::nullopt;
+}
+
+Variant probe_key(Lent p_value) {
+	return Callable(memnew(Key(p_value)));
+}
+
+Variant stored_key(Owned &&p_value) {
+	return Callable(memnew(Key(std::move(p_value))));
+}
+
+Variant mapped_value(const Variant &p_key, Owned &&p_value) {
+	return Callable(memnew(Mapped(p_key, std::move(p_value))));
+}
+
+const Variant &key_of_entry(const Variant &p_value) {
+	return static_cast<const Mapped *>(static_cast<const Callable *>(inside(p_value))->get_custom())->key;
 }
 
 Variant into_element(Owned &&p_value) {

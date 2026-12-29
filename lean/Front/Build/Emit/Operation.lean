@@ -217,8 +217,7 @@ def crosses (external : Externals) : Ty → Bool
   | .builtin _ | .variant | .cls .. | .iface .. | .packedScene _ | .enum_ (.engine ..) _ => true
   | .enum_ e [] => external.plainEnum e
   | .option t => !(t matches .option _ | .variant) && crosses external t
-  | .array t => isItem external t
-  | .dict k t => isItem external k && isItem external t
+  | t@(.array _) | t@(.dict ..) => isItem external t
   | _ => false
 
 /-- `MAX_ARGS` in src/adapter/engine.cpp, which counts the receiver. -/
@@ -234,7 +233,7 @@ def holdsFunction : Ty → Bool
 def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   let external := (← read).externals
   let passed : List Ty := match name, ps, t with
-    | `variant.of, ps, _ => ps
+    | `variant.of, ps, _ | `container.bare, ps, .builtin .bareDict => ps
     | `variant.as, _, .option t | `variant.item, _, .option t => [t]
     | `func.to_callable, [.func _ req opt rest result], _ =>
       (if result = .void then [] else [result]) ++ req ++ opt ++ rest.toList

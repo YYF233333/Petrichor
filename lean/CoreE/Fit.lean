@@ -368,17 +368,8 @@ def lenderOf (v : V) : Lender := match v.hold with | some h => .held h | none =>
 def isContainer (p : Program) (t : TyId) : Bool :=
   match p.types[t.toNat]? with | some (.named n _) => n == "Array" || n == "Dictionary" | _ => false
 
-/-- `Array` and `Array[Variant]`, or `Dictionary` and `Dictionary[Variant, Variant]`, in either
-order: one container, with and without the types of its items. -/
 def oneContainer (p : Program) (t u : TyId) : Bool :=
-  let bare (t : TyId) : Option (String × Bool) := match p.types[t.toNat]? with
-    | some (.named n args) =>
-      if (n == "Array" || n == "Dictionary") && args.all fun a => (p.types[a.toNat]? matches some (.named "Variant" #[])) then
-        some (n, args.isEmpty) else none
-    | _ => none
-  match bare t, bare u with
-  | some (n, a), some (m, b) => n == m && a != b
-  | _, _ => false
+  t == u || ((p.bareBox t).isSome && p.bareBox t == p.bareBox u)
 
 /-- Puts holdings for `vs` where `x` was, or at the end. -/
 def inPlace (h : Here) (holds : List (Nat × Hold)) (x : Option Hold) (new : List Hold) : List (Nat × Hold) :=
@@ -405,7 +396,9 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
     let v ← one
     -- Of two classes the table tells. For the rest it is `Sub` that has to hold.
     let cls (t : TyId) := (cx.p.className t).isSome
-    let above (u t : TyId) : M Unit := need (!(cls u && cls t) || cx.p.sub u t) s!"{what}: the type is not above"
+    let fits (u t : TyId) :=
+      if isContainer cx.p t then oneContainer cx.p u t else !(cls u && cls t) || cx.p.sub u t
+    let above (u t : TyId) : M Unit := need (fits u t) s!"{what}: the type is not above"
     let from_ := v.ty.row?.bind (unowned? cx.p)
     if let some b := unowned? cx.p t then
       -- The receiver of a method (§8.2.1). It has no holding, and rests on that of `v`, or on
@@ -414,10 +407,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       above c b
       return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
     if (cx.t t).isRef then
-      -- Lent as the type itself, as a class above, or a bare container as one of Variants
-      -- (`Front.Check.Entry`).
-      need ((cx.t t).row?.any fun b => v.ty.row?.any fun u =>
-          u == b || oneContainer cx.p b u || (!isContainer cx.p b && (!(cls u && cls b) || cx.p.sub u b)))
+      need ((cx.t t).row?.any fun b => v.ty.row?.any (fits · b))
         s!"{what}: neither one container nor a class below"
       return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
     need from_.isNone s!"{what}: an unowned reference as something that is kept"

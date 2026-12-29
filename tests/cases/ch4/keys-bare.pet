@@ -1,0 +1,89 @@
+#> each case is a program
+# §4.4.4 and §3.5.2: a plain dictionary keeps the engine's keys, and is no `Dictionary[Variant, Variant]`.
+
+
+#> 3.5.2.2c 3.5.3b 4.5.1f3 3.2.4: how many entries a plain dictionary has, and the first key of a value
+#> call show()
+#>   3 0
+#>   Some("a") None None
+#>   Some(<null>) Some([1])
+#>   2 Some([1])
+@reflect func show() -> void:
+	var d: Dictionary = {"a": 1, null: "n", [1]: [2]}
+	var empty: Dictionary = {}
+	print(len(d), " ", len(empty))
+	print(d.find_key(1), " ", d.find_key(1.0), " ", d.find_key(3))
+	print(d.find_key("n"), " ", d.find_key([2]))
+	d.erase("a")
+	d[2] = [2]
+	d.erase(null)
+	print(len(d), " ", d.find_key([2]))
+
+
+# JSON gives every number as a float, and an item that is a Variant is asked for its kind.
+#> 3.5.2.2c 3.5.3b 3.2.4: so it is with one that came from the engine
+#> needs Godot
+#> call show()
+#>   2 Some("b") None None
+@reflect func show() -> void:
+	var data: Variant = JSON.parse_string("{\"a\": 1, \"b\": 2}")
+	if data is Dictionary:
+		print(len(data), " ", data.find_key(2.0), " ", data.find_key(2), " ", data.find_key("2"))
+
+
+#> 4.4.4.1b 4.4.4.2c: a key of a plain dictionary is copied and read-only too
+#> call show()
+#>   { [1]: 1 } 1
+#>   ! ReadOnly at `key.append(3)`
+@reflect func show() -> void:
+	var row: Array = [1]
+	var d: Dictionary = {row: 1}
+	row.append(2)
+	print(d, " ", len(d))
+	var key := (d.find_key(1).unwrap() as Array).unwrap()
+	key.append(3)
+
+
+#> 3.5.2.2c 4.5.1e2 4.4.4.2c: it takes the entries of a table of the language, whose keys stay read-only
+#> call show()
+#>   { [nan]: 1, 1: 2, 1.0: 3 } 3 true
+#>   { [nan]: 1, 1: 2, 1.0: 3 }
+#>   { "z": 0, [nan]: 1, 1: 2, 1.0: 3 }
+#>   ! ReadOnly at `k.append(1)`
+@reflect func show() -> void:
+	var table: Dictionary[Variant, int] = {[NAN]: 1, 1: 2, 1.0: 3}
+	var bare: Dictionary = {}
+	bare.merge(table)
+	print(bare, " ", len(bare), " ", bare.has(1.0))
+	bare.assign(table)
+	print(bare)
+	var other: Dictionary = {"z": 0}
+	print(other.merged(table))
+	for k in bare:
+		if k is Array:
+			k.append(1)
+
+
+#> 4.4.4.1a 4.4.4.1b 3.6.1e: a table of the language is not given as a plain one, nor a plain one as that; arrays are
+struct Cell:
+	var x: int
+
+func plain(d: Dictionary) -> void:
+	pass
+
+func variants(d: Dictionary[Variant, Variant]) -> void:
+	pass
+
+func wrong(bare: Dictionary, table: Dictionary[Variant, Variant], v: Variant) -> void:
+	plain(table)  #! mismatch at `table`
+	variants(bare)  #! mismatch at `bare`
+	var one: Dictionary = table  #! mismatch at `table`
+	var other: Dictionary[Variant, Variant] = bare  #! mismatch at `bare`
+	var held: Variant = table  #! mismatch at `table`
+	print(bare == table)  #! no_operator at `bare == table`
+	print(v is Dictionary[Variant, Variant])  #! not_testable at `Dictionary[Variant, Variant]`
+
+func right(items: Array[Variant], v: Variant) -> void:
+	var bare: Array = items
+	var held: Variant = items
+	print(bare == items, " ", v is Array[Variant])

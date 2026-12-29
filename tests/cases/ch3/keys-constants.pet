@@ -1,0 +1,95 @@
+#> each case is a program
+# §3.6.3 and §4.4.2: a table that is a constant finds its keys as one of the running program does.
+
+
+#> 3.6.3.2 4.4.2c 4.4.2d 4.4.2e 4.4.2f 4.4.2h: the number of a case shows what the compiler finds, a function what the program does
+#> call show()
+#>   [1, 2, 3, 4, 5, 6, 7, 8, 9]
+#>   [1, 2, 3, 4, 5, 6, 7, 8, 9]
+#>   false false false
+#>   false false false
+struct Cell:
+	var x: int
+	var marks: Array[int] = []
+
+const ROWS: Dictionary[Array[float], int] = {[NAN]: 1, [0.0]: 2}
+const KINDS: Dictionary[Variant, int] = {[1]: 3, [1.0]: 4, ["a"]: 5}
+const TABLES: Dictionary[Dictionary[int, int], int] = {{1: 1, 2: 2}: 6}
+const CELLS: Dictionary[Cell, int] = {Cell(x = 1, marks = [2]): 7}
+const GAPS: Dictionary[int?, int] = {None: 8, 0: 9}
+
+enum Found {
+	A = ROWS[[NAN]], B = ROWS[[-0.0]], C = KINDS[[1]], D = KINDS[[1.0]], E = KINDS[[&"a"]],
+	F = TABLES[{2: 2, 1: 1}], G = CELLS[Cell(marks = [2], x = 1)], H = GAPS[None], I = GAPS[0]
+}
+
+const HAS_ROW := [5.0] in ROWS
+const HAS_KIND := KINDS.has([true])
+const HAS_TABLE := TABLES.has({1: 2, 2: 1})
+
+@reflect func show() -> void:
+	print([Found.A, Found.B, Found.C, Found.D, Found.E, Found.F, Found.G, Found.H, Found.I])
+	look(ROWS, KINDS, TABLES, CELLS, GAPS)
+
+func look(rows: Dictionary[Array[float], int], kinds: Dictionary[Variant, int], tables: Dictionary[Dictionary[int, int], int], cells: Dictionary[Cell, int], gaps: Dictionary[int?, int]) -> void:
+	print([rows[[NAN]], rows[[-0.0]], kinds[[1]], kinds[[1.0]], kinds[[&"a"]], tables[{2: 2, 1: 1}], cells[Cell(marks = [2], x = 1)], gaps[None], gaps[0]])
+	print(HAS_ROW, " ", HAS_KIND, " ", HAS_TABLE)
+	print([5.0] in rows, " ", kinds.has([true]), " ", tables.has({1: 2, 2: 1}))
+
+
+#> 3.6.3.1 4.5.1e2 4.4.4.2b: a constant made of two tables keeps the first key and takes the later value
+#> call show()
+#>   { [nan]: 9, [0.0]: 2 } 2
+#>   { [nan]: 9, [0.0]: 2 } 2
+#>   true [[nan], [0.0]] Some([0.0])
+const ROWS: Dictionary[Array[float], int] = {[NAN]: 1, [0.0]: 2}
+const MORE: Dictionary[Array[float], int] = {[-0.0]: 2, [NAN]: 9}
+const BOTH := ROWS.merged(MORE, true)
+const SAME := ROWS.merged(MORE, true) == BOTH.duplicate()
+
+@reflect func show() -> void:
+	print(BOTH, " ", len(BOTH))
+	var rows := ROWS
+	var both := rows.merged(MORE, true)
+	print(both, " ", len(both))
+	print(SAME, " ", BOTH.keys(), " ", BOTH.find_key(2))
+
+
+#> 3.6.3.1 4.4.4.2c 4.1.2.1: such a constant is read-only, so are its keys, and a copy is not
+#> call copied()
+#>   { [1]: 5, [2]: 6 } { [1]: 5 }
+#> call write()
+#>   ! ReadOnly at `rows[[2]]`
+#> call write_key()
+#>   ! ReadOnly at `keys[0].append(2)`
+const ROWS: Dictionary[Array[int], int] = {[1]: 5}
+
+@reflect func copied() -> void:
+	var own := ROWS.duplicate()
+	own[[2]] = 6
+	print(own, " ", ROWS)
+
+@reflect func write() -> void:
+	var rows := ROWS
+	rows[[2]] = 6
+
+@reflect func write_key() -> void:
+	var keys := ROWS.keys()
+	keys[0].append(2)
+
+
+#> 3.6.3.2 4.5.1a: a key that is not there is an error of the constant that asks for it
+const ROWS: Dictionary[Array[float], int] = {[NAN]: 1, [0.0]: 2}
+const FOUND := ROWS[[-0.0]]
+const MISSING := ROWS[[5.0]]  #! const_fails at `ROWS[[5.0]]`
+
+
+#> 3.6.3.1 4.4.2d: what is known only when the script is loaded is found by the same rule
+#> call show()
+#>   3 2 { [2.0]: 3, [nan]: 2 }
+const ROOT := sqrt(4.0)
+const NONE := sqrt(-1.0)
+const ROWS: Dictionary[Array[float], int] = {[ROOT]: 1, [NONE]: 2, [2.0]: 3}
+
+@reflect func show() -> void:
+	print(ROWS[[2.0]], " ", ROWS[[NAN]], " ", ROWS)

@@ -1,0 +1,76 @@
+#> each case is a program
+# §6.4: tables whose keys the engine compares in another way, as data of the engine and as text.
+
+
+#> 6.4.1j 3.1.2d: `Variant(...)` and `Dictionary(...)` make a new plain dictionary of such a table
+#> call show()
+#>   { [1, 2]: 5 } true true
+#>   { [1, 2]: 5 } { [1, 2]: 5, [3]: 6 }
+#>   Some(5)
+@reflect func show() -> void:
+	var rows: Dictionary[Array[int], int] = {[1, 2]: 5}
+	var v := Variant(rows)
+	var data := Dictionary(rows)
+	print(v, " ", v is Dictionary, " ", v == data)
+	data[[3]] = 6
+	print(rows, " ", data)
+	print(data.get([1, 2]))
+
+
+#> 6.4.1f 6.4.1i 6.4.1j: keys are written as data too, with the values
+#> call show()
+#>   { { "x": 1, "marks": [] }: <null>, { "x": 2, "marks": [3] }: 4 }
+#>   { <null>: "none", 1: "one" }
+#>   { 1: 1, 1.0: 2, [1]: 3, &"a": 4 }
+#>   { { 1: { "x": 1, "marks": [] } }: 5 }
+struct Cell:
+	var x: int
+	var marks: Array[int] = []
+
+@reflect func show() -> void:
+	var cells: Dictionary[Cell, int?] = {Cell(x = 1): None, Cell(x = 2, marks = [3]): 4}
+	print(Variant(cells))
+	var gaps: Dictionary[int?, String] = {None: "none", 1: "one"}
+	print(Dictionary(gaps))
+	var kinds: Dictionary[Variant, int] = {1: 1, 1.0: 2, [1]: 3, &"a": 4}
+	print(Variant(kinds))
+	var tables: Dictionary[Dictionary[int, Cell], int] = {{1: Cell(x = 1)}: 5}
+	print(Variant(tables))
+
+
+#> 6.4.1 6.4.1j: a table that holds itself has no end as data
+#> call show()
+#>   { [1]: { "$variant": "NUM", "n": 5 } }
+#>   ! EncodeFailed at `Variant(endless)`
+enum Json { NUM(n: int), TABLE(of: Dictionary[Array[int], Json]) }
+
+@reflect func show() -> void:
+	var table: Dictionary[Array[int], Json] = {[1]: Json.NUM(n = 5)}
+	print(Variant(table))
+	var endless := table.duplicate()
+	endless[[2]] = Json.TABLE(of = endless)
+	print(Variant(endless))
+
+
+#> 6.4.2d 6.4.2b 6.4.2c 6.4.2e: such a table is shown as any other, with its keys as they stand in a container
+#> call show()
+#>   { ["a"]: &"b" }
+#>   { Shape.DOT: 1, Shape.NAMED(name = "x"): 2 }
+#>   { None: 1, Some(["a"]): 2 }
+#>   { { [1]: 2 }: ^"p" }
+#>   { Ok(1): 1, Err("a"): 2 }
+#>   { ["a"]: &"b" }
+enum Shape { DOT, NAMED(name: String) }
+
+@reflect func show() -> void:
+	var names: Dictionary[Array[String], StringName] = {["a"]: &"b"}
+	print(names)
+	var shapes: Dictionary[Shape, int] = {Shape.DOT: 1, Shape.NAMED(name = "x"): 2}
+	print(shapes)
+	var lists: Dictionary[Array[String]?, int] = {None: 1, ["a"]: 2}
+	print(lists)
+	var tables: Dictionary[Dictionary[Array[int], int], NodePath] = {{[1]: 2}: ^"p"}
+	print(tables)
+	var results: Dictionary[Result[int, String], int] = {Ok(1): 1, Err("a"): 2}
+	print(results)
+	print("%s" % [names])

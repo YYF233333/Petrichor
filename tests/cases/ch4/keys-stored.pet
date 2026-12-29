@@ -1,0 +1,305 @@
+#> each case is a program
+# §4.4.4: what is stored as a key, what comes out of it, and that nothing changes it there.
+
+
+#> 4.4.4.2b 4.4.4.2a: the key that was written first stays as it is, however deep the difference lies
+#> call show()
+#>   true true
+#>   { [&"a"]: 2 }
+#>   { { 2: 2, 1: 1 }: "b" }
+#>   { Cell(names = ["a"]): 2 }
+struct Cell:
+	var names: Array[Variant]
+
+@reflect func show() -> void:
+	var zeros: Dictionary[Array[float], int] = {[-0.0]: 1}
+	zeros[[0.0]] = 2
+	zeros[[0.0]] += 1
+	print(1.0 / zeros.keys()[0][0] == -INF, " ", 1.0 / zeros.find_key(3).unwrap()[0] == -INF)
+	var texts: Dictionary[Variant, int] = {[&"a"]: 1}
+	texts[["a"]] = 2
+	print(texts)
+	var tables: Dictionary[Dictionary[int, int], String] = {{2: 2, 1: 1}: "a"}
+	tables[{1: 1, 2: 2}] = "b"
+	print(tables)
+	var cells: Dictionary[Cell, int] = {Cell(names = ["a"]): 1}
+	cells[Cell(names = [&"a"])] = 2
+	print(cells)
+
+
+#> 4.4.4.2b 4.5.1e2: it stays in a copy, a loop, a merge and an assignment of the whole table too
+#> call show()
+#>   true true true true true true
+@reflect func show() -> void:
+	var d: Dictionary[Array[float], int] = {[-0.0]: 1}
+	var other: Dictionary[Array[float], int] = {[0.0]: 2}
+	print(is_negative(d), " ", is_negative(d.duplicate()), " ", is_negative(d.duplicate(true)), " ", is_negative(d.merged(other, true)), " ", not is_negative(other.merged(d, true)), " ", assigned(d))
+
+func is_negative(d: Dictionary[Array[float], int]) -> bool:
+	for k in d:
+		return 1.0 / k[0] == -INF
+	return false
+
+func assigned(d: Dictionary[Array[float], int]) -> bool:
+	var to: Dictionary[Array[float], int] = {[0.0]: 5}
+	to.assign(d)
+	return is_negative(to)
+
+
+#> 4.4.4.2a 4.4.4.2c: an array that was made read-only is copied like another, as what is in it can still change
+#> call show()
+#>   { [[1]]: 1 } [[1, 2]]
+#>   true false
+#> call change()
+#>   ! ReadOnly at `inner.append(3)`
+@reflect func show() -> void:
+	var row := [1]
+	var rows := [row]
+	rows.make_read_only()
+	var d: Dictionary[Array[Array[int]], int] = {rows: 1}
+	row.append(2)
+	print(d, " ", rows)
+	print(d.has([[1]]), " ", d.has(rows))
+
+@reflect func change() -> void:
+	var rows := [[1]]
+	rows.make_read_only()
+	var d: Dictionary[Array[Array[int]], int] = {rows: 1}
+	var inner := d.keys()[0][0]
+	inner.append(3)
+
+
+#> 4.4.4.2a: every layer is copied: fields, what an enum holds, what may be missing, and what a Variant has in it
+#> call show()
+#>   { Cell(marks = [1], more = Some([1])): 1 } false
+#>   { Load.OF(marks = [1]): 1 } false
+#>   { [{ "k": [1] }]: 1 } false
+#>   [1, 2]
+struct Cell:
+	var marks: Array[int]
+	var more: Array[int]?
+
+enum Load { NOTHING, OF(marks: Array[int]) }
+
+@reflect func show() -> void:
+	var row := [1]
+	var cell := Cell(marks = row, more = row)
+	var held := Load.OF(marks = row)
+	var table: Dictionary = {"k": row}
+	var cells: Dictionary[Cell, int] = {cell: 1}
+	var loads: Dictionary[Load, int] = {held: 1}
+	var tables: Dictionary[Variant, int] = {[table]: 1}
+	row.append(2)
+	print(cells, " ", cells.has(cell))
+	print(loads, " ", loads.has(held))
+	print(tables, " ", tables.has([table]))
+	print(row)
+
+
+#> 4.4.4.2a 4.2.1b: the value is not copied, also where it is the same array as the key
+#> call show()
+#>   { [1]: [1, 2] }
+#>   { [1]: [1, 2, 3] }
+@reflect func show() -> void:
+	var row := [1]
+	var d: Dictionary[Array[int], Array[int]] = {row: row}
+	row.append(2)
+	print(d)
+	d[[1]].append(3)
+	print(d)
+
+
+#> 4.4.4.2a 4.5.1d: what is shared within a key is still shared, and a deep copy of a key is free to change
+#> call show()
+#>   [[1, 5], [1, 5]] { [[1], [1]]: 1 }
+#>   [[1], [1], [2]] { [[1], [1]]: 1 }
+#>   ! ReadOnly at `flat[0].append(7)`
+@reflect func show() -> void:
+	var row := [1]
+	var d: Dictionary[Array[Array[int]], int] = {[row, row]: 1}
+	var deep := d.keys()[0].duplicate(true)
+	deep[0].append(5)
+	print(deep, " ", d)
+	var flat := d.keys()[0].duplicate()
+	flat.append([2])
+	print(flat, " ", d)
+	flat[0].append(7)
+
+
+#> 4.4.4.2a 3.1.3.3e: an array with a type in a Variant keeps its type as a key
+#> call show()
+#>   true false
+#>   false true
+@reflect func show() -> void:
+	var ints: Array[int] = [1]
+	var bare: Array = ["a"]
+	var d: Dictionary[Variant, int] = {ints: 1, bare: 2}
+	for k in d:
+		print(k is Array[int], " ", k is Array[Variant])
+
+
+#> 4.4.4.2c: a key cannot be changed, whichever way it comes out
+#> call change(0)
+#>   ! ReadOnly at `d.find_key(1).unwrap().append(2)`
+#> call change(1)
+#>   ! ReadOnly at `d.duplicate().keys()[0].append(2)`
+#> call change(2)
+#>   ! ReadOnly at `d.duplicate(true).keys()[0].append(2)`
+#> call change(3)
+#>   ! ReadOnly at `d.merged({[3]: 3}).keys()[1].append(2)`
+#> call change(4)
+#>   ! ReadOnly at `other.keys()[0].append(2)`
+#> call change(5)
+#>   ! ReadOnly at `other.keys()[1][0]`
+@reflect func change(way: int) -> void:
+	var d: Dictionary[Array[int], int] = {[1]: 1}
+	var other: Dictionary[Array[int], int] = {}
+	other.assign(d)
+	other.merge({[2]: 2})
+	match way:
+		0: d.find_key(1).unwrap().append(2)
+		1: d.duplicate().keys()[0].append(2)
+		2: d.duplicate(true).keys()[0].append(2)
+		3: d.merged({[3]: 3}).keys()[1].append(2)
+		4: other.keys()[0].append(2)
+		5: other.keys()[1][0] = 5
+
+
+#> 4.4.4.2c: nor can a dictionary that is a key, nor what is in it
+#> call change(0)
+#>   ! ReadOnly at `k["b"]`
+#> call change(1)
+#>   ! ReadOnly at `k["a"].append(2)`
+#> call change(2)
+#>   ! ReadOnly at `k.erase("a")`
+#> call change(3)
+#>   ! ReadOnly at `k.clear()`
+#> call change(4)
+#>   ! ReadOnly at `k["a"][0] += 1`
+#> call change(5)
+#>   ! ReadOnly at `k.merge({"c": [3]})`
+@reflect func change(way: int) -> void:
+	var d: Dictionary[Dictionary[String, Array[int]], int] = {{"a": [1]}: 1}
+	var k := d.keys()[0]
+	match way:
+		0: k["b"] = [2]
+		1: k["a"].append(2)
+		2: k.erase("a")
+		3: k.clear()
+		4: k["a"][0] += 1
+		5: k.merge({"c": [3]})
+
+
+#> 4.4.4.2c: nor what a Variant or a case of an enum has in it
+#> call from_variant()
+#>   ! ReadOnly at `inner.append(2)`
+#> call from_case()
+#>   ! ReadOnly at `marks.append(2)`
+enum Load { NOTHING, OF(marks: Array[int]) }
+
+@reflect func from_variant() -> void:
+	var d: Dictionary[Variant, int] = {[[1]]: 1}
+	for k in d:
+		var outer := (k as Array).unwrap()
+		var inner := (outer[0] as Array).unwrap()
+		inner.append(2)
+
+@reflect func from_case() -> void:
+	var d: Dictionary[Load, int] = {Load.OF(marks = [1]): 1}
+	for k in d:
+		match k:
+			Load.OF(var marks): marks.append(2)
+			Load.NOTHING: print("not reached")
+
+
+#> 4.2.1a 4.4.4.2c: a struct out of a key is a value of its own, only the arrays in it are the key's
+#> call show()
+#>   Cell(x = 5, marks = [7])
+#>   { Cell(x = 1, marks = [2]): 1 } true
+struct Cell:
+	var x: int
+	var marks: Array[int]
+
+@reflect func show() -> void:
+	var d: Dictionary[Cell, int] = {Cell(x = 1, marks = [2]): 1}
+	for cell in d:
+		cell.x = 5
+		cell.marks = [7]
+		print(cell)
+	print(d, " ", d.has(Cell(x = 1, marks = [2])))
+
+
+#> 4.4.4.2a 4.4.4.2c 4.2.1b: the array of the keys is a new one, only the keys in it are read-only
+#> call show()
+#>   [[9], [5]] { [1]: 1 }
+@reflect func show() -> void:
+	var d: Dictionary[Array[int], int] = {[1]: 1}
+	var keys := d.keys()
+	keys[0] = [9]
+	keys.append([5])
+	print(keys, " ", d)
+
+
+#> 4.4.4.2a 4.4.4.2c 4.4.4.2b: a packed array is copied on its way in and on each way out
+#> call show()
+#>   true false
+#>   1 true
+#>   [1, 2] [1, 3] [1, 4]
+#>   { [1]: 1 }
+@reflect func show() -> void:
+	var p := PackedFloat32Array([NAN, -0.0])
+	var singles: Dictionary[PackedFloat32Array, int] = {p: 1}
+	p.append(5)
+	print(singles.has(PackedFloat32Array([NAN, 0.0])), " ", singles.has(p))
+	singles[PackedFloat32Array([NAN, 0.0])] = 2
+	print(len(singles), " ", 1.0 / singles.keys()[0][1] == -INF)
+	var d: Dictionary[PackedInt32Array, int] = {PackedInt32Array([1]): 1}
+	var by_keys := d.keys()[0]
+	by_keys.append(2)
+	var by_value := d.find_key(1).unwrap()
+	by_value.append(3)
+	for k in d:
+		k.append(4)
+		print(by_keys, " ", by_value, " ", k)
+	print(d)
+
+
+#> 4.4.4.2c: so is one within a key: in an array, in a struct and in a Variant
+#> call show()
+#>   [1, 2] { [[1]]: 1 }
+#>   [1, 3] { Track(points = [1]): 1 }
+#>   [1, 4] { [1]: 1 }
+#> call append_there()
+#>   ! ReadOnly at `row[0].append(5)`
+#> call write_there()
+#>   ! ReadOnly at `packed_row[0]`
+struct Track:
+	var points: PackedInt32Array
+
+@reflect func show() -> void:
+	var rows: Dictionary[Array[PackedInt32Array], int] = {[PackedInt32Array([1])]: 1}
+	var in_row := rows.keys()[0][0]
+	in_row.append(2)
+	print(in_row, " ", rows)
+	var tracks: Dictionary[Track, int] = {Track(points = PackedInt32Array([1])): 1}
+	for track in tracks:
+		var points := track.points
+		points.append(3)
+		print(points, " ", tracks)
+	var variants: Dictionary[Variant, int] = {PackedInt32Array([1]): 1}
+	for k in variants:
+		var points := (k as PackedInt32Array).unwrap()
+		points.append(4)
+		print(points, " ", variants)
+
+func first_row() -> Array[PackedInt32Array]:
+	var rows: Dictionary[Array[PackedInt32Array], int] = {[PackedInt32Array([1])]: 1}
+	return rows.keys()[0]
+
+@reflect func append_there() -> void:
+	var row := first_row()
+	row[0].append(5)
+
+@reflect func write_there() -> void:
+	var packed_row := first_row()
+	packed_row[0][0] = 5

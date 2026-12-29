@@ -219,7 +219,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.1 | op in(T, Array[S]) -> bool | notBool(ltInt(direct array.find(#1, #0, 0), 0)) | -
 3.5.1 | op in(T, PackedInt32Array) -> bool | notBool(ltInt(direct packed.find(#1, #0, 0), 0)), and alike for the others | -
 3.5.1 | op in(T, [a, b]), a literal -> bool | evaluate #0, a, b into names, then == from left to right with or | -
-3.5.1 | op in(K, Dictionary[K, V]) -> bool | case @dict.key(#1, #0) { None() -> false, Some(k) -> true } | ElementType
+3.5.1 | op in(K, Dictionary[K, V]) -> bool | @dict.has(#1, #0) | ElementType
 3.5.1 | op in(Variant, Dictionary) -> bool | ask dict.raw.has(#1, #0) | -
 3.5.1 | op in(String, String) -> bool | ask String.contains(#1, #0), by the rule | -
 3.5.1 | op in(StringName, Object) -> bool | ask object.handles(#1, #0) | ObjectFreed
@@ -319,7 +319,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | Dictionary[K, V].sort() -> () | direct dict.sort(#0) | ReadOnly CyclicOrder
 4.5.1 | Dictionary[K, V].merge(Dictionary[J, U], bool = false) -> () | direct dict.merge(#0, #1, #2) | ReadOnly ElementType
 4.5.1 | Dictionary[K, V].merged(Dictionary[J, U], bool = false) -> Dictionary[K, V] | direct dict.merge on ask dict.duplicate(#0) | ElementType
-4.5.1 | Dictionary[K, V].has(K) -> bool | case @dict.key(#0, #1) { None() -> false, Some(k) -> true } | ElementType
+4.5.1 | Dictionary[K, V].has(K) -> bool | @dict.has(#0, #1) | ElementType
 4.5.1 | Dictionary[K, V].has_all(Array[K]) -> bool | direct dict.has_all(#0, #1) | ElementType
 4.5.1 | Dictionary[K, V].find_key(S) -> K? | direct dict.find_key(#0, #1) | ElementType
 4.5.1 | Dictionary[K, V].erase(K) -> bool | whether ask dict.take(#0, #1) returned an entry | ReadOnly ElementType
@@ -371,7 +371,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.2 | for x in String -> () | join over a counter, ask text.at(#0, i) | -
 4.5.2 | for x in Array[T] -> () | join over a counter, @array.size and copy @array.at read again each round | ElementType
 4.5.2 | for x in P, a packed array -> () | join over a counter, @packed.size and @packed.at read again each round | -
-4.5.2 | for x in Dictionary[K, V] -> () | ask dict.keys(#0), then as an array | ElementType
+4.5.2 | for x in Dictionary[K, V] -> () | ask dict.keys(#0) or dict.key_refs(#0), then as an array | ElementType
 4.5.2 | for x in Object -> () | dispatch of _iter_init, _iter_next and _iter_get, or ask object.call for a class of another language that has them, with a new array of one item each round | BoxChanged ObjectFreed
 4.5.2 | for x: T in source, an item of another type -> () | the conversion, or the test as x as T, None raises CastFailed | CastFailed
 

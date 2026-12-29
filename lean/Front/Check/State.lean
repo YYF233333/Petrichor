@@ -422,13 +422,18 @@ structure IterCall (wants : Ty) where
   param : Ty
   pass  : Form [wants] param
 
+structure Column (d k : Ty) where
+  item : Ty
+  snapshot : Form [d] (.array item)
+  read : Form [.array item, .builtin .int] k
+
 /-- How a `for` loop obtains its items. The checker chooses the two operations
 of an indexed source together, and keeps the conversions of a literal. -/
 inductive IterSource where
   | range
   | count
   | indexed {box elem : Ty} (size : Form [box] (.builtin .int)) (read : Form [box, .builtin .int] elem)
-  | keys {box k : Ty} (snapshot : Form [box] (.array k))
+  | keys {box k : Ty} (source : Column box k)
   | literal {ss : List Shape} (items : IterItems ss)
   | custom (init next : IterCall (.builtin .bareArray)) (get : IterCall .variant)
 

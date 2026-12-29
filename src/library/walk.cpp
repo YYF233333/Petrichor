@@ -15,6 +15,7 @@
 #include <set>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 using namespace godot;
@@ -151,7 +152,7 @@ public:
 };
 
 class Entries {
-	const Node &table;
+	Node table;
 
 public:
 	// What the nodes of the keys and values stand in.
@@ -270,8 +271,16 @@ struct Work {
 	std::shared_ptr<const library::Entries> of_a = nullptr, of_b = nullptr;
 };
 
+// A shared container can also appear bare in the same graph. An empty
+// object reads as None in Array[Node?] and as an object in Array.
+using View = std::pair<Slot, uintptr_t>;
+
+View view_of(const Node &a) {
+	return { a.slot(), uintptr_t(a.type) };
+}
+
 struct Equality {
-	std::map<std::tuple<Slot, Slot, By>, Comparison> pairs;
+	std::map<std::tuple<View, View, By>, Comparison> pairs;
 	std::deque<Comparison> choices;
 	std::vector<Work> work;
 	std::vector<Comparison *> lost;
@@ -332,7 +341,7 @@ struct Equality {
 			if (a.slot() == b.slot() && p_by == By::KEY) {
 				return true;
 			}
-			auto [at, fresh] = pairs.try_emplace(std::make_tuple(a.slot(), b.slot(), p_by));
+			auto [at, fresh] = pairs.try_emplace(std::make_tuple(view_of(a), view_of(b), p_by));
 			Comparison &pair = at->second;
 			pair.parents.push_back(r_needed);
 			if (!fresh) {
@@ -382,10 +391,10 @@ struct Equality {
 		lost.push_back(p);
 	}
 
-	bool run(const Node &a, const Node &b) {
+	bool run(const Node &a, const Node &b, By p_by) {
 		Comparison root;
 		std::set<Comparison *> changed;
-		work.push_back({ a, b, By::VALUE, &root });
+		work.push_back({ a, b, p_by, &root });
 		while (root.possible) {
 			if (!lost.empty()) {
 				const Comparison *child = lost.back();
@@ -423,43 +432,16 @@ struct Equality {
 } // namespace
 
 bool equal(const Node &a, const Node &b) {
-	return Equality().run(a, b);
+	return Equality().run(a, b, By::VALUE);
+}
+
+bool same_key(const Node &a, const Node &b) {
+	return Equality().run(a, b, By::KEY);
 }
 
 namespace {
 
-// How far the hash looks into containers. A value that holds itself has no
-// end, and two that are one key can differ in how they are built (spec
-// §4.4.3 point 3), but not in what lies this far down.
-constexpr int HASH_DEPTH = 4;
-
-uint32_t hash_of(const Node &p_node, int p_depth) {
-	Node a = p_node;
-	while (depth(a)) {
-		if (!unwrap(a)) {
-			return 0;
-		}
-	}
-	if (is_table(a)) {
-		const Entries entries(a);
-		uint32_t sum = uint32_t(entries.size);
-		for (int64_t i = 0; p_depth && i < entries.size; i++) {
-			// Whatever the order of the entries.
-			sum += hash_murmur3_one_32(hash_of(entries.key(i), p_depth - 1), hash_of(entries.value(i), p_depth - 1));
-		}
-		return hash_murmur3_one_32(sum, Variant::DICTIONARY);
-	}
-	if (is_array(a)) {
-		if (p_depth == 0) {
-			return Variant::ARRAY;
-		}
-		const Items items(a);
-		uint32_t hash = hash_murmur3_one_32(uint32_t(items.size), Variant::ARRAY);
-		for (int64_t i = 0; i < items.size; i++) {
-			hash = hash_murmur3_one_32(hash_of(items[i], p_depth - 1), hash);
-		}
-		return hash_fmix32(hash);
-	}
+uint32_t leaf_hash(const Node &a) {
 	if (!a.type) {
 		switch (a.held) {
 			case Variant::NIL:
@@ -482,22 +464,63 @@ uint32_t hash_of(const Node &p_node, int p_depth) {
 			}
 		}
 	}
-	switch (a.type->kind) {
-		case ValueKind::TUPLE:
-		case ValueKind::SUM: {
-			const auto &now = a.type->case_of(a.slots());
-			uint32_t hash = hash_murmur3_one_32(uint32_t(&now - a.type->cases.data()));
-			for (const auto &part : now.parts) {
-				hash = hash_murmur3_one_32(hash_of(node_of(*part.type, a.slots() + part.offset), p_depth), hash);
-			}
-			return hash_fmix32(hash);
-		}
-		case ValueKind::FUNC:
-			return hash_one_uint64(exec::hash_function(a.slot()));
-		default:
-			return hash_one_uint64(a.slot());
-	}
+	return a.type->kind == ValueKind::FUNC ? hash_one_uint64(exec::hash_function(a.slot())) : hash_one_uint64(a.slot());
 }
+
+struct HashFrame {
+	Node node;
+	std::optional<Entries> table;
+	const exec::Case *fields = nullptr;
+	size_t index = 0;
+	size_t count;
+	uint32_t hash;
+	uint32_t key = 0;
+	bool endless = false;
+
+	explicit HashFrame(const Node &p_node) :
+			node(p_node) {
+		if (is_array(node)) {
+			count = size_t(Items(node).size);
+			hash = hash_murmur3_one_32(uint32_t(count), Variant::ARRAY);
+		} else if (is_table(node)) {
+			table.emplace(node);
+			count = size_t(table->size) * 2;
+			hash = uint32_t(table->size);
+		} else {
+			fields = &node.type->case_of(node.slots());
+			count = fields->parts.size();
+			hash = hash_murmur3_one_32(uint32_t(fields - node.type->cases.data()));
+		}
+	}
+
+	Node child() const {
+		if (table) {
+			return index % 2 ? table->value(index / 2) : table->key(index / 2);
+		}
+		if (fields) {
+			const auto &part = fields->parts[index];
+			return node_of(*part.type, node.slots() + part.offset);
+		}
+		return Items(node)[index];
+	}
+
+	void add(std::optional<uint32_t> p_child) {
+		endless |= !p_child;
+		const uint32_t value = p_child.value_or(0);
+		if (!table) {
+			hash = hash_murmur3_one_32(value, hash);
+		} else if (index % 2) {
+			hash += hash_murmur3_one_32(key, value);
+		} else {
+			key = value;
+		}
+		index++;
+	}
+
+	uint32_t finish() const {
+		return table ? hash_murmur3_one_32(hash, Variant::DICTIONARY) : hash_fmix32(hash);
+	}
+};
 
 bool less_engine(const Node &a, const Node &b) {
 	if (is_text(a.held) && is_text(b.held)) {
@@ -589,7 +612,58 @@ Order less_unequal(Node a, Node b) {
 } // namespace
 
 uint32_t hash_of(const Node &a) {
-	return hash_of(a, HASH_DEPTH);
+	// A finite subtree contributes its full hash. At every node that can
+	// reach a cycle, label all infinite children alike. Bisimilar roots
+	// have the same set of these labels, even with different unrollings
+	// or sharing (§4.4.3). The table still checks the complete key.
+	std::map<View, std::optional<uint32_t>> containers;
+	std::unordered_set<uint32_t> labels;
+	uint32_t sum = 0;
+	std::vector<HashFrame> stack;
+	Node node = a;
+	for (;;) {
+		bool some = true;
+		while (some && depth(node)) {
+			some = unwrap(node);
+		}
+		if (some && (is_array(node) || is_table(node))) {
+			const auto [at, fresh] = containers.try_emplace(view_of(node));
+			if (fresh) {
+				stack.emplace_back(node);
+			} else {
+				stack.back().add(at->second);
+			}
+		} else if (some && node.type && !node.type->cases.empty()) {
+			stack.emplace_back(node);
+		} else {
+			const uint32_t value = some ? leaf_hash(node) : 0;
+			if (stack.empty()) {
+				return value;
+			}
+			stack.back().add(value);
+		}
+		while (stack.back().index == stack.back().count) {
+			const HashFrame &top = stack.back();
+			const uint32_t result = top.finish();
+			std::optional<uint32_t> finite;
+			if (top.endless) {
+				if (labels.insert(result).second) {
+					sum += result;
+				}
+			} else {
+				finite = result;
+				if (!top.fields) {
+					containers.at(view_of(top.node)) = result;
+				}
+			}
+			if (stack.size() == 1) {
+				return top.endless ? hash_murmur3_one_32(result, sum) : result;
+			}
+			stack.pop_back();
+			stack.back().add(finite);
+		}
+		node = stack.back().child();
+	}
 }
 
 Order less(const Node &a, const Node &b) {

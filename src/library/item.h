@@ -13,13 +13,16 @@ namespace petrichor::library {
 // Whether values of the type have a form of the engine's own that says all of
 // them, so that a container of them can be the engine's (spec §6.1.1).
 bool is_native(const Type &p_type);
+bool is_native_table(const Type &p_key, const Type &p_value);
 
 // New containers of the engine, typed for these items.
 godot::Array new_array(const Type &p_item);
 godot::Dictionary new_dictionary(const Type &p_key, const Type &p_value);
 
-// Exchange a checked value with the current entry, creating it if missing.
-void swap_entry(godot::Dictionary &r_table, const Variant &p_key, Variant &r_value);
+// Exchange a checked value with the current entry, creating it if missing. Both are as the
+// table keeps them: the engine's own values where the table is bare or shared (is_native_table),
+// and what stored_key() and mapped_value() make in a private one.
+void swap_stored(godot::Dictionary &r_table, const Variant &p_key, Variant &r_value);
 
 // Whether the type has a value for a member without one (spec §2.2) that the
 // library can make.
@@ -32,6 +35,12 @@ bool is_ready(const Type &p_type, std::string &r_why);
 // Non-native values remain in their typed slots, private to the script container.
 std::optional<Lent> boxed_item(const Variant &p_value);
 Variant into_element(Owned &&p_value);
+Variant probe_key(Lent p_value);
+Variant stored_key(Owned &&p_value);
+std::optional<Variant> freeze_key(Lent p_key);
+std::optional<Variant> copy_entry(const Variant &p_key, const Variant &p_value);
+Variant mapped_value(const Variant &p_key, Owned &&p_value);
+const Variant &key_of_entry(const Variant &p_value);
 bool lend_element(const Type &p_type, const Variant &p_value, Slot *r_slots);
 bool take_element(const Type &p_type, Variant &r_value, Slot *r_slots);
 
@@ -118,6 +127,7 @@ bool knows_class(const Type &p_class);
 bool has_root(uint64_t p_scene, const Type &p_class);
 // Whether the script instance is there that a reference was formed with.
 bool binding_holds(uint64_t p_binding);
+bool signal_visible(const TypedSignal &p_signal);
 // Whether each member that must have a value has one, in the script instance of the object and in
 // those of all nodes below it, and of the resources that were copied with it (spec §5.1.2 point 2,
 // §6.6.3 point 1).

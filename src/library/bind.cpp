@@ -128,6 +128,9 @@ const Bound *bound(const Entry &p_entry, const Types &p_types, const std::vector
 		made = std::make_unique<Bound>();
 		made->types = p_types;
 		made->operands = p_operands;
+		if (!p_operands.empty() && p_operands[0]->kind == exec::ValueKind::DICTIONARY) {
+			made->native_table = is_native(*p_operands[0]);
+		}
 		made->result = p_results.size() == 1 ? p_results.front() : nullptr;
 		uint32_t at = 0;
 		for (const TypeRecord *t : p_operands) {
@@ -175,7 +178,7 @@ const Bound *bind_row(const Image &p_image, const std::string &p_name, const std
 			}
 		}
 	}
-	if (p_name == "variant.of" || p_name == "variant.as" || p_name == "variant.item") {
+	if (p_name == "variant.of" || p_name == "variant.as" || p_name == "variant.item" || (p_name == "container.bare" && p_types[0]->kind == exec::ValueKind::DICTIONARY)) {
 		const TypeRecord &t = *p_types.front();
 		const TypeRecord &item = is_option(t) ? *t.args.front() : t;
 		if ((item.kind == exec::ValueKind::ARRAY || item.kind == exec::ValueKind::DICTIONARY) && !is_native(item)) {

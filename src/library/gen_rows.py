@@ -103,6 +103,9 @@ class Operand:
         if t in ENGINE:
             return f"Held<{t}>({at})" if self.taken else f"lent<{t}>({at})"
         kind = self.declared()
+        if kind == "Table":
+            assert self.index == 0
+            return f"Table(s.native_table, {at})"
         return f"{kind}({at})" if kind in ("ObjectRef", "SiteRef") else f"{kind}({o}, {at})"
 
 
@@ -125,6 +128,7 @@ def marked(text, word):
 class Function:
     def __init__(self, row):
         self.row = row
+        self.needs_result = row.name in {"dict.key_refs", "dict.value_refs"}
         self.name = re.sub(r"\W", "_", row.name)
         self.letters = [t for t in row.types if t in LETTERS]
         # The item of a packed array, which the row does not name among its types.
@@ -165,6 +169,8 @@ class Function:
 
     def parameters(self):
         out = [f"const Type &{t.removeprefix('script.')}" for t in self.letters]
+        if self.needs_result:
+            out.append("const Type &result")
         out += [f"{o.declared()}{'' if o.declared().endswith('&') else ' '}{o.name}" for o in self.operands]
         return out + self.results()
 
@@ -187,6 +193,8 @@ class Function:
     def call(self, read):
         """The call, its operands read by `read(i)`; the results go to r and on."""
         given = [f"s.type({self.row.types.index(t)})" for t in self.letters]
+        if self.needs_result:
+            given.append("*s.result")
         given += [o.read(read(o.index)) for o in self.operands]
         if self.optional():
             given.append("OptionOut{ *s.result, r }")

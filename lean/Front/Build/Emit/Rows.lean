@@ -421,16 +421,36 @@ def scriptClass : (fuel : Nat) → DeclId → M String
 
 /-! ## Types -/
 
-/-- The run time keeps values of the type in the engine's containers (`is_ready` in src/library/item.cpp). Of an optional
-one it does so where `None` is the empty reference. The engine's container names the class of its elements, and there is
-none to name for an interface. -/
-def isItem (external : Externals) : Ty → Bool
-  | .builtin _ | .variant | .cls .. | .packedScene _ => true
+def isKey (external : Externals) : Ty → Bool
+  | .builtin b => b.hostKey
+  | .cls .. | .packedScene _ => true
   | .enum_ e [] => external.plainEnum e
   | .option t => Check.Builtin.Host.isObject t && !(t matches .iface ..)
-  | .array t => isItem external t
-  | .dict k t => isItem external k && isItem external t
   | _ => false
+
+/-- Items that can be shared with the host (§6.1.2). -/
+def isItem (external : Externals) : Ty → Bool
+  | .builtin _ | .variant => true
+  | .array t => isItem external t
+  | .dict k t => isKey external k && isItem external t
+  | t => isKey external t
+
+/-- The item of an internal dictionary snapshot after specialization.
+Only a direct script reference would lose a binding in an ordinary array. -/
+structure ColumnItem where
+  type : Ty
+  snapshot : Lean.Name
+  bound : Bool
+
+def columnItem? (external : Externals) : Ty → Option ColumnItem
+  | .record [side] [d@(.dict k v)] => do
+    let (t, plain, refs) ← match side with
+      | Word.keys => some (k, `dict.keys, `dict.key_refs)
+      | Word.values => some (v, `dict.values, `dict.value_refs)
+      | _ => none
+    let bound := (t matches .cls (.script _) _ | .option (.cls (.script _) _)) && !isItem external d
+    return ⟨t, if bound then refs else plain, bound⟩
+  | _ => none
 
 /-- Structs and sums keep their slots in a private handle. Containers of them
 still hold the inner container itself. -/
@@ -439,12 +459,6 @@ def canStore (external : Externals) : Ty → Bool
   | .option t => !(t matches .iface ..)
   | .array t => canStore external t
   | .dict k t => canStore external k && canStore external t
-  | t => isItem external t
-
-/-- The engine's own table tells such keys apart as the language does (`is_native_key` there). -/
-def isKey (external : Externals) : Ty → Bool
-  | .variant | .array _ | .dict .. | .builtin .bareArray | .builtin .bareDict => false
-  | .builtin b => b.elem?.isNone
   | t => isItem external t
 
 /-- `Args[G]`: `Aj` holds the first `j` arguments, of which `least` have to be given, and the last
@@ -527,6 +541,9 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .signal _ ps => made [Check.payload ps] (.named "Signal")
     | .record [] parts => made parts .tuple
     | .record names parts => do
+      if let some item := columnItem? (← read).externals t then
+        if item.bound then return ← made [item.type] fun ts => .record (#["binding"].zip ts)
+        return ← typeWith fuel item.type
       let fields := names.map (← read).externals.text
       made parts fun ts => .record (fields.toArray.zip ts)
     | .func async req opt rest ret => do
@@ -553,8 +570,7 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
       made [a] (.named "Array")
     | .dict k a => do
       let ext := (← read).externals
-      let shared := isItem ext a
-      unless isKey ext k && (shared || (canStore ext a && !Check.Builtin.Host.isObject k.peel.2)) do stop "a dictionary with keys or values of this type is not supported yet"
+      unless canStore ext k && canStore ext a do stop "a dictionary with keys or values of this type is not supported yet"
       made [k, a] (.named "Dictionary")
     | _ => stop "values of this type are not supported yet"
 

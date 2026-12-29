@@ -330,6 +330,16 @@ def readPacked (b e : Builtin) : Form [.builtin b, int] (.builtin e) := (indexPa
 def readBare : Form [.builtin .bareArray, int] .variant := indexBare.read
 def readBareDict : Form [.builtin .bareDict, .variant] .variant := bareIndex.read
 
+/-- Keep both type arguments until emission. Which side needs to keep
+a binding depends on whether the whole table can be shared (§6.1.2).
+A signal record always has at least two fields (§3.4.3). -/
+def column (side : NameId) (d t : Ty) : Column d t :=
+  let item : Ty := .record [side] [d]
+  ⟨item, of1 ⟨`column.snapshot⟩ (.arg 0), of1 ⟨`column.item⟩ (of2 (arrayRead item) (.arg 0) (.arg 1))⟩
+
+def tableKeys (k v : Ty) : Column (.dict k v) k :=
+  column Front.Word.keys (.dict k v) k
+
 /-- `x[k]`, where the language says what it is. The engine's other values have theirs in the
 view. -/
 def index : (r : Ty) → Option (Index r)
@@ -452,6 +462,9 @@ key containers. The snapshot is private to its consumer (§4.4.4). -/
 def rawKeys : Form [.builtin .bareDict] (.array .variant) :=
   of1 asArray <| of1 (Library.value_freeze (.builtin .bareArray)) <|
     of1 (⟨`Dictionary.keys⟩ : Row [.builtin .bareDict] (.builtin .bareArray)) (.arg 0)
+
+def bareKeys : Column (.builtin .bareDict) .variant :=
+  ⟨.variant, rawKeys, of2 (arrayRead .variant) (.arg 0) (.arg 1)⟩
 
 /-- keys() and values() give new, writable Array[Variant] values even
 if the original table carries engine tags. -/

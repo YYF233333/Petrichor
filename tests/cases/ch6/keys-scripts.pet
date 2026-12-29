@@ -1,0 +1,157 @@
+#> each case is a program
+# §6.1.2 point 2: tables with objects whose script goes or changes. One that the engine could share asks an object when
+# an entry is read, one that only this language has keeps the reference, and each way through a table is the same in that.
+
+
+#> 6.1.2.2f 4.1.2.3b: a search answers though another key, or a value behind the one that is found, has lost its script
+#> needs Godot
+#> call by_int()
+#>   true
+#> call by_unit()
+#>   Some("a")
+class Unit extends Node:
+	var hp := 5
+
+func made() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+@reflect func by_int() -> void:
+	var a := made()
+	var b := made()
+	var d: Dictionary[Unit, int] = {a: 1, b: 2}
+	a.set_script(null)
+	print(d.find_key(2).unwrap() == b)
+
+@reflect func by_unit() -> void:
+	var a := made()
+	var b := made()
+	var d: Dictionary[String, Unit] = {"a": a, "b": b}
+	b.set_script(null)
+	print(d.find_key(a))
+
+
+#> 6.1.2.2f 4.5.2 2.7.3.2: a loop asks for each key in its round, in a generic function as in another
+#> needs Godot
+#> call plain()
+#>   round
+#>   ! ElementType at `for u in d:`
+#> call generic()
+#>   round
+#>   ! ElementType at `for k in t:`
+class Unit extends Node:
+	var hp := 5
+
+func made() -> Dictionary[Unit, int]:
+	var a := Unit.new()
+	var b := Unit.new()
+	a.queue_free()
+	b.queue_free()
+	var units: Dictionary[Unit, int] = {a: 1, b: 2}
+	b.set_script(null)
+	return units
+
+func each[K, V](t: Dictionary[K, V]) -> void:
+	for k in t:
+		print("round")
+
+@reflect func plain() -> void:
+	var d := made()
+	for u in d:
+		print("round")
+
+@reflect func generic() -> void:
+	each(made())
+
+
+#> 6.1.2.2d 4.5.2 2.7.3.2: and takes the script that the key has in that round
+#> needs Godot
+#> call plain()
+#>   5
+#>   5
+#> call generic()
+#>   5
+#>   5
+class Unit extends Node:
+	var hp := 5
+
+func made() -> Array[Unit]:
+	var a := Unit.new()
+	var b := Unit.new()
+	a.queue_free()
+	b.queue_free()
+	return [a, b]
+
+func replace_script(n: Node) -> void:
+	n.set_script(null)
+	n.set_script(Unit)
+
+func each[K, V](t: Dictionary[K, V], f: func(K) -> void) -> void:
+	for k in t:
+		f.call(k)
+
+@reflect func plain() -> void:
+	var units := made()
+	var d: Dictionary[Unit, int] = {units[0]: 1, units[1]: 2}
+	for u in d:
+		print(u.hp)
+		replace_script(units[1])
+
+@reflect func generic() -> void:
+	var units := made()
+	var d: Dictionary[Unit, int] = {units[0]: 1, units[1]: 2}
+	each(d, func(u: Unit) -> void:
+		print(u.hp)
+		replace_script(units[1]))
+
+
+#> 6.1.2.2d 4.5.1e2 4.5.1c 2.7.3.2: a table that the engine cannot share hands the old script instance on, whichever way
+#> needs Godot
+#> call into(0)
+#>   ! BindingTerminated at `unit.hp`
+#> call into(1)
+#>   ! BindingTerminated at `unit.hp`
+#> call into(2)
+#>   ! BindingTerminated at `unit.hp`
+#> call into(3)
+#>   ! BindingTerminated at `unit.hp`
+#> call into(4)
+#>   ! BindingTerminated at `unit.hp`
+#> call into(5)
+#>   ! BindingTerminated at `unit.hp`
+#> call looped()
+#>   ! BindingTerminated at `u.hp`
+class Unit extends Node:
+	var hp := 5
+
+func replaced() -> Dictionary[Unit, int?]:
+	var a := Unit.new()
+	a.queue_free()
+	var d: Dictionary[Unit, int?] = {a: 1}
+	a.set_script(null)
+	(a as Node).set_script(Unit)
+	return d
+
+func join[K, V](a: Dictionary[K, V], b: Dictionary[K, V]) -> void:
+	a.merge(b)
+
+func each[K, V](t: Dictionary[K, V], f: func(K) -> void) -> void:
+	for k in t:
+		f.call(k)
+
+@reflect func into(way: int) -> void:
+	var d := replaced()
+	var e: Dictionary[Unit, int?] = {}
+	match way:
+		0: e.merge(d)
+		1: e.assign(d)
+		2: e = e.merged(d)
+		3: e = d.duplicate(true)
+		4: join(e, d)
+		5: e.get_or_add(d.find_key(1).unwrap(), 5)
+	for unit in e:
+		print(unit.hp)
+
+@reflect func looped() -> void:
+	each(replaced(), func(u: Unit) -> void: print(u.hp))

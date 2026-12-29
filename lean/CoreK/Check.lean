@@ -406,12 +406,11 @@ where
       let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
       front.any p.ownLeaf || (!next.isEmpty && go n next (seen ++ next))
 
-/-- The container that type `t` is, where its items are `Variant`s: `Array` and
-`Array[Variant]` are one, and so are `Dictionary` and `Dictionary[Variant, Variant]`. -/
+/-- Only arrays have the same representation with and without Variant arguments. -/
 def Program.bareBox (p : Program) (t : TyId) : Option String :=
   match p.types[t.toNat]? with
   | some (.named n args) =>
-    if (n == "Array" || n == "Dictionary") && args.all (p.types[·.toNat]? == some (.named "Variant" #[])) then some n else none
+    if n == "Array" && args.all (p.types[·.toNat]? == some (.named "Variant" #[])) then some n else none
   | _ => none
 
 /-- An operand or result of a view by value. -/
