@@ -250,7 +250,7 @@
 6.3.1.3 | @rpc | ask to send; an entry to receive | engine.call.Class.method | row | -
 6.3.1.4 | engine virtuals | a bridge entry, final, sync | - | runs | body-counter.e
 6.3.2.1 | calls by name from outside | a bridge entry for each name; its arguments become Args[G] | variant.accept, sum of A0, A1, ... | form | -
-6.3.2.1 | obj.call, obj.get, obj.set, name in obj | ask | object.call, object.get, object.set, object.handles | row | -
+6.3.2.1 | obj.call, obj.get, obj.set, name in obj; call_deferred, set_deferred, emit_signal | ask | object.call, object.get, object.set, object.handles, object.call_deferred, object.set_deferred, object.emit_signal | row | -
 6.3.2.2 | method lists | the adapter's tables | - | outside | -
 6.3.2.3 | property lists, notifications | direct of each layer's entry by the adapter | - | outside | -
 6.3.3 | functions to and from Callable | ask | func.to_callable, func.to_delivery, func.from_callable | row | -

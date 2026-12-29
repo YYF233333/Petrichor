@@ -48,7 +48,9 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUs
 
 // The value as a Variant with a hold of its own.
 Variant to_item(const Type &p_type, const Slot *p_slots);
-// Whether it is an object that is gone, which to_item() can give.
+// An object that is gone, as to_item() gives it: with its ObjectID, and without the pointer, which
+// the engine would follow (core/variant/variant.h:174-176; 6b1d992).
+Variant gone_item(Slot p_id);
 bool is_gone(const Variant &p_value);
 
 // Takes the value out of the Variant, which is NIL afterwards. False where it

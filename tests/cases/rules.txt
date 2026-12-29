@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 8ce8fdef637c. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 61d656549c3e. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -807,7 +807,10 @@
 6.1.2.1a3 32a5049fdb6c as  与  is  只看值本身，不转换，如  Variant(1) as float  得  None 。 ==  也 | == compares numbers by value and converts nothing; looked_at says so
 6.1.2.1b 83f599678044 准备输入、取得并持有字典键时允许发生回调。已取得的证据若持续有效至接手，无须重查。其余条件在无交权、无外部并发写入的区间
 6.1.2.1c 4895d6ac1a4b 借用和临时持有须覆盖实际使用。依赖它们的条件须维持到目标收到实参可开始调用，或合法写入目标槽。不得在核实与接手之间释放临
-6.1.2.1d 8232b08eea8e 已释放的对象  ：直接作为参数、返回值、属性值或信号实参交来时，报  ProgramError 。它是容器里的元素或键时
+6.1.2.1d d643397fb264 已释放的对象  ：看接它的位置是什么类型。 | the rule was cut by the type of the place: a Variant takes a freed object, a place with a class refuses it; the cases of ch6/freed.pet were worked out anew
+6.1.2.1d1 0221bda1b1de Variant  位置原样接收  ，仍是原来的  ObjectID 。引擎调用的返回值、按名读出的属性、 Variant | the rule was cut by the type of the place: a Variant takes a freed object, a place with a class refuses it; the cases of ch6/freed.pet were worked out anew
+6.1.2.1d2 998d2f1c1209 有对象类型的位置  （ T  或  T? ， T  为宿主类、脚本类或接口）报  ProgramError ，也不当作 | the rule was cut by the type of the place: a Variant takes a freed object, a place with a class refuses it; the cases of ch6/freed.pet were worked out anew
+6.1.2.1d3 c1c6634d7bfc 容器里的元素或键  不算违约，整个容器照常接收。例如 GDScript 把含有已释放敌人的  Array[Enemy] | the rule was cut by the type of the place: a Variant takes a freed object, a place with a class refuses it; the cases of ch6/freed.pet were worked out anew
 6.1.2.2 37270c5514ae 容器共享的读写协议  ：
 6.1.2.2a f12106bb5245 入境目标为  Array[T]  或  Dictionary[K, V]  时，按本次声明逐层核对容器形状和下列读写条件
 6.1.2.2b c0149146f315 宿主新建的数组和本语言出境后返回的数组一律按本次输入验收。不得为辨认曾经出境的数组额外持有其引用。
@@ -857,6 +860,9 @@
 6.3.2.1e 6c00520fc016 已接手后失败，或命中但无法安全继续  ：包括默认式、正文、访问器或收尾失败，以及动态钩子报错或重入失绑。立即停止本次查找
 6.3.2.1f ac41ae6c2077 成功答复  ：先保住候选结果，按 §5.3.2 收齐仍归本次入口的工作。成功后把实际方法结果保值上转到  G  的结果类
 6.3.2.1g ee43c67a7534 从语言发起动态按名/裸回调调用的答复规则  ： obj.call(name, ...)  与裸  c.call(...)
+6.3.2.1h 09d5f8c889eb 按名把已释放的对象交给宿主  ：接它的是原生方法的形参或原生属性，且声明为对象类型时，在交出前报  ProgramErr | new with the cases of ch6/freed-out.pet: a freed object handed to the engine by name
+6.3.2.1h1 52e6d92a68c7 适用于  call 、 callv 、 set 、 call_deferred 、 set_deferred  和裸 | new with the cases of ch6/freed-out.pet: a freed object handed to the engine by name
+6.3.2.1h2 6abbdfd4b58d 信号发射时，任一连接会这样交出实参，就在发射处报  ProgramError ，这次不投递任何连接。 | new with the cases of ch6/freed-out.pet: a freed object handed to the engine by name
 6.3.2.2 2679584e8326 方法清单（ MethodInfo ）默认参数补位与载体规范  ：
 6.3.2.2a 3cf7e3a24862 宿主与编辑器的存在性查询、方法描述、参数个数、属性与信号清单、RPC 配置均依据同一份按名授权。方法描述只列授权签名
 6.3.2.2b d5df7ddc8d6f 对第 $j \in [r, m)$ 个位置：仅当实际实现  F  在该位置的默认式  无需运行用户代码、无需触发静态初始

@@ -243,16 +243,17 @@ Variant to_item(const Type &p_type, const Slot *p_slots) {
 			if (Object *object = ObjectDB::get_instance(*p_slots)) {
 				return object;
 			}
-			// One that is gone keeps its ObjectID, and the engine sees an empty
-			// object: it follows the pointer, not the id
-			// (core/variant/variant.h:174-176; 6b1d992).
-			Variant gone = static_cast<Object *>(nullptr);
-			std::memcpy(reinterpret_cast<char *>(&gone) + PAYLOAD, p_slots, sizeof(Slot));
-			return gone;
+			return gone_item(*p_slots);
 		}
 		default:
 			return Variant();
 	}
+}
+
+Variant gone_item(Slot p_id) {
+	Variant gone = static_cast<Object *>(nullptr);
+	std::memcpy(reinterpret_cast<char *>(&gone) + PAYLOAD, &p_id, sizeof(Slot));
+	return gone;
 }
 
 bool is_gone(const Variant &p_value) {

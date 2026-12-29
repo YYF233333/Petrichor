@@ -415,7 +415,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.3 | x.m as a value, x no object -> func(...) | ask func.new.script.C.func.f of an entry that takes #0 | -
 3.3 | named lambda that uses its name -> func(...) | ask func.self.script.C.func.f of an entry that takes itself and its captures | -
 3.3 | C.m, C.new as a value -> func(...) | ask func.static.script.C.func.f() | -
-3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; CallFailed for call
+3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; ObjectFreed; CallFailed for call
 3.3 | Callable.bind(...), and the other methods of Callable -> Callable | ask Callable.bindv(#0, ...) and alike, by the rule | -
 3.4.1 | Signal[P].connect(func(...), int = 0) -> () | ask signal.connect(#0, #1, #2), signal.connect_async for an async method. What #1 gives is dropped, and it stays the same function | ConnectFailed BindingTerminated ForeignThread
 3.4.1 | Signal[P].disconnect(func(...)) -> () | ask signal.disconnect(#0, #1), whose function can have more parameters behind those of the signal | ConnectFailed BindingTerminated
@@ -447,6 +447,9 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 6.3.2 | obj.call(name, ...), callv(name, Array) -> Variant | ask object.call(#0, #1, the arguments as an array) | ObjectFreed CallFailed
 6.3.2 | obj.get(name) -> Variant | ask object.get(#0, #1) | ObjectFreed
 6.3.2 | obj.set(name, Variant) -> () | ask object.set(#0, #1, #2) | ObjectFreed
+6.3.2 | obj.call_deferred(name, ...) -> Variant | ask object.call_deferred(#0, #1, the arguments as an array) | ObjectFreed CallFailed
+6.3.2 | obj.set_deferred(name, Variant) -> () | ask object.set_deferred(#0, #1, #2) | ObjectFreed
+6.3.2 | obj.emit_signal(name, ...) -> Error | ask object.emit_signal(#0, #1, the arguments as an array) | ObjectFreed CallFailed
 6.3.1 | node.rpc(name, ...), rpc_id(int, name, ...) -> Error | ask engine.call.Class.method(#0, ...) with the arguments as an array | ObjectFreed CallArgs
 6.3.1 | node.m.rpc(...), node.m.rpc_id(int, ...) -> () | ask engine.call.Class.method(#0, ...) as for the line above with the name of m, and the Error dropped; the signature of m has settled the arguments | ObjectFreed
 6.6.2 | $Path, %Unique, $/root/X, get_node(path) -> T | ask node.get(#0, #1) | ObjectFreed NodeMissing

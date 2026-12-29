@@ -110,7 +110,7 @@ func let_go(all: Array[Enemy]) -> void:
 	let_go(all)
 
 
-#> 6.1.2.1d 6.3.2.1: a call by name hands over as the host does: a list with an object that is gone, but not that object by itself
+#> 6.1.2.1d2 6.1.2.1d3 6.3.2.1: a call by name hands over as the host does: a list with an object that is gone, but not that object by itself
 #> needs Godot
 #> call handed_over()
 #>   3 items, 2 there
@@ -139,7 +139,7 @@ func let_go(all: Array[Enemy]) -> void:
 	print("entered ", enemy)
 
 
-#> 6.1.1d 6.1.2.1d 6.3.2.1d 6.3.2.1g: a nullable parameter accepts a live node and null, but rejects a freed node
+#> 6.1.1d 6.1.2.1d2 6.3.2.1d 6.3.2.1g: a nullable parameter accepts a live node and null, but rejects a freed node
 #> needs Godot
 #> call optional_node()
 #>   1 false
@@ -157,7 +157,7 @@ func let_go(all: Array[Enemy]) -> void:
 	print(i, " ", n == None)
 
 
-#> 6.1.2.1d 6.3.2.1g 6.3.3a: a bare Callable made by name also rejects a freed object held in a Variant
+#> 6.1.2.1d2 6.3.2.1g 6.3.3a: a bare Callable made by name also rejects a freed object held in a Variant
 #> needs Godot
 #> call by_callable()
 #>   ! CallFailed at `c.call(v)`
@@ -170,18 +170,82 @@ func let_go(all: Array[Enemy]) -> void:
 	print("not reached")
 
 
-#> 6.1.2.1d 6.3.2.1g: a freed object cannot be passed directly to a Variant parameter either
+#> 6.1.2.1d1 6.3.2.1g: a Variant parameter takes it by itself, also after an object that is there and with one that is None
 #> needs Godot
 #> call to_variant()
-#>   ! CallFailed at `call("accept", n)`
+#>   false false None
+#>   true false None
+#> call to_variant_held()
+#>   false false None
 @reflect func to_variant() -> void:
 	var n := Node.new()
 	n.free()
 	call("accept", n)
-	print("continued")
+	n = Node.new()
+	call("accept", n)
+	n.free()
+
+@reflect func to_variant_held() -> void:
+	var n := Node.new()
+	var v: Variant = n
+	n.free()
+	call("accept", v)
 
 @reflect func accept(v: Variant) -> void:
-	print("entered")
+	print(is_instance_valid(v), " ", v == null, " ", v as Resource)
+
+
+#> 6.1.2.1d1: so do a result of the engine, a property read by name, one that is written, and the argument of a signal
+#> needs Godot
+#> call results()
+#>   false false false false
+#>   false true
+#> call written()
+#>   false true
+#> call signalled()
+#>   heard false
+@reflect var kept: Variant = 0
+@reflect signal told(v: Variant)
+
+@reflect func results() -> void:
+	var holder := Node.new()
+	var n := Node.new()
+	holder.set_meta("target", n)
+	n.free()
+	var got: Variant = holder.get_meta("target")
+	print(is_instance_valid(got), " ", is_instance_valid(holder.get("metadata/target")), " ", is_instance_valid(holder.call("get_meta", "target")), " ", got is Node)
+	print(got == null, " ", got == holder.get_meta("target"))
+	holder.free()
+
+@reflect func written() -> void:
+	var n := Node.new()
+	n.free()
+	set("kept", n)
+	print(is_instance_valid(kept), " ", kept == n)
+
+@reflect func signalled() -> void:
+	var n := Node.new()
+	n.free()
+	connect("told", Callable(self, "hears"), CONNECT_ONE_SHOT)
+	emit_signal("told", n)
+
+@reflect func hears(v: Variant) -> void:
+	print("heard ", is_instance_valid(v))
+
+
+#> 6.1.2.1d1 6.1.2.1d2: awaited, it comes as a Variant too
+#> needs Godot
+#> call awaited()
+#>   false
+@reflect func awaited() -> void:
+	(func(): waits().detach()).call()
+	var n := Node.new()
+	n.free()
+	emit_signal("told", n)
+
+async func waits() -> void:
+	var v := await Signal(self, "told")
+	print(is_instance_valid(v))
 
 
 #> 3.1.3.3e 6.1.2.2g1: an array with a node that is gone is not seen as an array of nodes, and is again without it

@@ -5,6 +5,7 @@
 #include "adapter/statics.h"
 #include "exec/widths.gen.h"
 #include "library/bind.h"
+#include "library/handed.h"
 #include "library/hold.h"
 #include "library/item.h"
 #include "library/native.h"
@@ -321,20 +322,17 @@ struct Call {
 
 uint32_t call_any(const Call &c, GDExtensionObjectPtr p_self, const Slot *p_args, Slot *r_payload) {
 	std::vector<Variant> given(c.args.size() - 1);
-	std::vector<GDExtensionConstVariantPtr> args;
+	library::Handed args;
 	const Slot *at = p_args;
 	for (size_t i = 0; i < given.size(); i++) {
 		c.args[i].crossing->give(*c.args[i].type, at, given[i]);
-		args.push_back(given[i]._native_ptr());
+		args.add(given[i]);
 		at += c.args[i].type->width;
 	}
-	const Array &more = library::lent<Array>(at);
-	for (int64_t i = 0; i < more.size(); i++) {
-		args.push_back(gdextension_interface::array_operator_index_const(&more, i));
-	}
+	args.add(library::lent<Array>(at));
 	Variant result;
 	GDExtensionCallError error;
-	gdextension_interface::object_method_bind_call(c.bind, p_self, args.data(), int64_t(args.size()), result._native_ptr(), &error);
+	gdextension_interface::object_method_bind_call(c.bind, p_self, reinterpret_cast<const GDExtensionConstVariantPtr *>(args.at.data()), int64_t(args.at.size()), result._native_ptr(), &error);
 	if (c.result) {
 		std::fill_n(r_payload, c.result_type->width, Slot(0));
 		c.result->receive(*c.result_type, result, r_payload);
@@ -366,10 +364,14 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	if (!gone) {
 		GDExtensionObjectPtr objects[MAX_ARGS];
 		GDExtensionConstTypePtr args[MAX_ARGS];
+		library::Handed handed;
 		for (size_t i = 0; i < c.args.size(); i++) {
 			const Crossing &arg = *c.args[i].crossing;
 			args[i] = at;
-			if (arg.way == Crossing::PACKED) {
+			if (arg.kind == exec::ValueKind::ENGINE && arg.type == Variant::NIL) {
+				handed.add(library::lent<Variant>(at));
+				args[i] = handed.at.back();
+			} else if (arg.way == Crossing::PACKED) {
 				args[i] = library::packed_at(arg.type, at);
 			} else if (arg.way == Crossing::OBJECT) {
 				const TypeRecord &type = *c.args[i].type;

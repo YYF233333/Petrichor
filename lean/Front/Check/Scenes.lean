@@ -22,7 +22,6 @@ open Front (HostFunc)
 
 @[expose] def nodeTy : Ty := .cls (.engine Front.Word.Node) []
 def resourceTy : Ty := .cls (.engine Front.Word.Resource) []
-def errorTy : Ty := .enum_ (.engine none Front.Word.Error) []
 
 /-- What is there, or the program error `kind`. -/
 def promised {Γ : List Ty} {t : Ty} (kind : String) (x : Form Γ (.option t)) : Form Γ t :=

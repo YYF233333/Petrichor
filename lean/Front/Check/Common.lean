@@ -133,6 +133,8 @@ def onRest (self ps : List Ty) (result : Ty) (form : (Γ : List Ty) → Form Γ 
 
 @[expose] def object : Ty := .cls (.engine Front.Word.Object) []
 
+@[expose] def errorTy : Ty := .enum_ (.engine none Front.Word.Error) []
+
 def asType {Γ : List Ty} {s : Ty} (t : Ty) (x : Form Γ s) : Form Γ t := of1 sameAs x
 
 /-- For a class, an interface, a scene, or a parameter below one of them. -/

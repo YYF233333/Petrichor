@@ -151,7 +151,7 @@ request func.to_callable[F](F) take [0] { done(Callable) }
 request func.to_delivery[F](F) take [0] { done(Callable) }
 request func.from_callable[F](Callable) borrow [0] { done(F?) }
 request callable.call(Callable, Array) borrow [0, 1] yields { done(Variant) failed(Fault) fault }
-request callable.callv(Callable, Array) borrow [0, 1] yields { done(Variant) }
+request callable.callv(Callable, Array) borrow [0, 1] yields { done(Variant) failed(Fault) fault }
 request signal.of.script.C.signal.s(script.C) borrow [0] { done(Signal[P]) }
 request signal.engine.Class.s(Object) borrow [0] { done(Signal[P]) }
 request signal.connect[P, F](Signal[P], F, int) take [1] borrow [0] yields { done() failed(Fault) fault }
@@ -186,7 +186,10 @@ request object.as[script.C](Object) borrow [0] { done(script.C?) }
 request object.recast[script.I, script.C](script.I) borrow [0] { done(script.C?) }
 request object.call(Object, StringName, Array) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done(Variant) failed(Fault) fault }
 request object.get(Object, StringName) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { done(Variant) }
-request object.set(Object, StringName, Variant) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done() }
+request object.set(Object, StringName, Variant) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done() failed(Fault) fault }
+request object.call_deferred(Object, StringName, Array) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done(Variant) failed(Fault) fault }
+request object.set_deferred(Object, StringName, Variant) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done() failed(Fault) fault }
+request object.emit_signal(Object, StringName, Array) borrow [0, 1, 2] yields pre @rt.object_alive(#0) else ObjectFreed { done(int) failed(Fault) fault }
 request object.handles(Object, StringName) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { done(bool) }
 request object.weakref(Object) borrow [0] { done(WeakRef) failed(Fault) fault }
 request object.weakref_get[script.C](WeakRef) borrow [0] { done(script.C?) }

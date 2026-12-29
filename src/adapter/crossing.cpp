@@ -129,9 +129,6 @@ bool give_native(const TypeRecord &p_type, const Slot *p_slots, Variant &r_value
 }
 
 bool receive_native(const TypeRecord &p_type, const Variant &p_value, Slot *r_slots) {
-	if (library::is_gone(p_value)) {
-		return false;
-	}
 	Variant value = p_value;
 	if (!library::receive(library::tag_of(p_type), value) || !library::take_item(p_type, value, r_slots)) {
 		return false;

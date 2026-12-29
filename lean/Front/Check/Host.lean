@@ -263,13 +263,18 @@ def special (c m : NameId) : Option Entry :=
                have same : [object] ++ spread false ps given = object :: ps := by simp [spread, h]
                some (same.symm ▸ .row row (operands [] (object :: ps)))
              else none }
+  let rest (r : Ty) (row : Row [object, name, args] r) : Option Entry :=
+    some <| onRest [object] [name] r fun Γ xs => (operandsAnd xs 0 [object, name]).map (.row row)
   if c = Front.Word.Object then
     match m with
-    | Front.Word.call => some <| onRest [object] [name] .variant fun Γ xs =>
-        (operandsAnd xs 0 [object, name]).map (.row (ps := [object, name, args]) Library.object_call)
+    | Front.Word.call => rest .variant Library.object_call
+    | Front.Word.call_deferred => rest .variant Library.object_call_deferred
+    | Front.Word.emit_signal => some <| onRest [object] [name] errorTy fun Γ xs =>
+        (operandsAnd xs 0 [object, name]).map fun xs => .openEnum (.row (ps := [object, name, args]) Library.object_emit_signal xs)
     | Front.Word.callv => on [name, args] .variant Library.object_call
     | Front.Word.get => on [name] .variant Library.object_get
     | Front.Word.set => on [name, .variant] .void Library.object_set
+    | Front.Word.set_deferred => on [name, .variant] .void Library.object_set_deferred
     | Front.Word.free => on [] .void Library.engine_free
     | _ => none
   else if c = Front.Word.WeakRef && m = Front.Word.get_ref then

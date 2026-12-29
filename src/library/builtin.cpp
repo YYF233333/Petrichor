@@ -1,5 +1,6 @@
 #include "library/builtin.h"
 
+#include "library/handed.h"
 #include "library/hold.h"
 #include "library/item.h"
 
@@ -90,6 +91,7 @@ struct Function {
 		GDExtensionPtrUtilityFunction utility;
 	};
 	Slot constant[MAX_NATIVE_WIDTH] = {};
+	bool fails = false; // It calls what the engine may type by a class (builtin_rows.py).
 
 	bool found() const {
 		return row->kind == Builtin::CONSTANT || row->kind == Builtin::DIVIDE_ITEMS || row->kind == Builtin::DIVISOR_OK || method;
@@ -144,19 +146,12 @@ void call(const Function &f, const void *const *p_args, void *r_out) {
 	// Of a function that takes any number of Variants the last operand is an
 	// Array with those after its parameters.
 	const auto call_any = [&](size_t p_first, auto p_call) {
-		const Array &more = *static_cast<const Array *>(p_args[count - 1]);
-		std::vector<Variant> values;
+		Handed all;
 		for (size_t i = p_first; i + 1 < count; i++) {
-			values.emplace_back(*static_cast<const Variant *>(p_args[i]));
+			all.add(*static_cast<const Variant *>(p_args[i]));
 		}
-		for (int64_t i = 0; i < more.size(); i++) {
-			values.push_back(more[i]);
-		}
-		std::vector<const void *> all;
-		for (const Variant &v : values) {
-			all.push_back(&v);
-		}
-		p_call(all.data(), int32_t(all.size()));
+		all.add(*static_cast<const Array *>(p_args[count - 1]));
+		p_call(reinterpret_cast<const void *const *>(all.at.data()), int32_t(all.at.size()));
 	};
 	void *base = count ? const_cast<void *>(p_args[0]) : nullptr;
 	switch (row.kind) {
@@ -240,6 +235,14 @@ uint32_t run_request(exec::Thread &, void *p_context, const Slot *p_args, Slot *
 			args[i] = packed_at(f.types[i], at);
 		}
 	}
+	if (f.fails) {
+		const Handed given(*static_cast<const Array *>(args[1]));
+		const bool signal = f.types[0] == Variant::SIGNAL;
+		if (signal ? reaches_class(*static_cast<const Signal *>(args[0]), given) : reaches_class(*static_cast<const Callable *>(args[0]), given)) {
+			*r_payload = fault_slot(FaultKind::ObjectFreed);
+			return 1;
+		}
+	}
 	// The engine assigns its result to a value that is there already.
 	Slot out[MAX_NATIVE_WIDTH] = {};
 	if (const auto empty = native(f.result_type).empty; f.gives && empty && f.row->kind != Builtin::CONSTRUCTOR) {
@@ -287,6 +290,7 @@ std::unique_ptr<Function> function_of(const Builtin &p_row, const std::vector<co
 	auto made = std::make_unique<Function>();
 	Function &f = *made;
 	f.row = &p_row;
+	f.fails = std::strstr(p_row.line, " failed(Fault) ") != nullptr;
 	uint32_t at = 0;
 	for (const Type *t : p_params) {
 		f.args.push_back(way_of(*t));

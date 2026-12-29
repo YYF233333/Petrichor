@@ -5,6 +5,7 @@
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
 #include "exec/function.h"
+#include "library/handed.h"
 #include "library/hold.h"
 #include "library/item.h"
 
@@ -452,11 +453,15 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	if (!source) {
 		return failed(r_payload, "SignalSourceGone");
 	}
+	const library::Handed handed(args);
+	if (library::reaches_class(source, "emit_signal", handed)) {
+		return failed(r_payload, "ObjectFreed");
+	}
 	if (signal.binding && !PetInstance::live(signal.binding)) {
 		return failed(r_payload, "BindingTerminated");
 	}
 	const Lending lending(p_thread, signal.object);
-	source->callv("emit_signal", args);
+	source->callv("emit_signal", handed.gone ? handed.items() : args);
 	return 0;
 }
 

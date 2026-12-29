@@ -35,6 +35,8 @@ ITEMS = {"Vector2": 2, "Vector2i": 2, "Vector3": 3, "Vector3i": 3, "Vector4": 4,
 # Functions whose result is not theirs alone: they read or change state of the engine.
 STATEFUL = {"randomize", "randi", "randf", "randi_range", "randf_range", "randfn", "seed", "rid_allocate_id", "is_instance_id_valid"}
 YIELDS = {"Callable.call", "Callable.callv", "Callable.rpc", "Callable.rpc_id", "Signal.emit"}
+# What they hand on can be an object that is gone, for a parameter of the engine that has a class (spec §6.3.2 point 1).
+FAILS = {"Callable.call_deferred", "Signal.emit"}
 # The types by their numbers in GDExtensionVariantType.
 TYPES = """Nil bool int float String Vector2 Vector2i Rect2 Rect2i Vector3 Vector3i Transform2D Vector4 Vector4i Plane Quaternion AABB
     Basis Transform3D Projection Color StringName NodePath RID Object Callable Signal Dictionary Array PackedByteArray PackedInt32Array
@@ -57,7 +59,7 @@ def line_of(name, params, result, stateful=False, pres=""):
     out = f"request {name}({', '.join(params)})"
     out += f" borrow {lent}" if lent else ""
     out += " yields" if name in YIELDS else ""
-    return out + pres + f" {{ done({result or ''}) }}"
+    return out + pres + f" {{ done({result or ''}){' failed(Fault) fault' if name in FAILS else ''} }}"
 
 
 def rows(api):

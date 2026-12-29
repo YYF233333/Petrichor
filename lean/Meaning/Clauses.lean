@@ -266,7 +266,7 @@ def outside : List (String × String × String) := [
   ("6.1.2.1a2", "values that the host hands in", "bb0c39ec00f5f69a"),
   ("6.1.2.1b", "values that the host hands in", "e60e939a4edb1428"),
   ("6.1.2.1c", "values that the host hands in", "b6f640af6799320a"),
-  ("6.1.2.1d", "values that the host hands in", "8b6e0448a1678184"),
+  ("6.1.2.1d", "values that the host hands in", "ccd47488fca9a548"),
   ("6.1.2.2a", "values that the host hands in", "2136d2266bde49e5"),
   ("6.1.2.2b", "values that the host hands in", "24f7187dc63d23dd"),
     ("6.2.1c", "async functions and functions that the engine calls", "793ec7b8113f79c1"),
@@ -280,7 +280,8 @@ def outside : List (String × String × String) := [
   ("6.3.2.1a", "access by name; a step of a case enters its function directly", "5205d9c9079ef17a"),
   ("6.3.2.1b", "access by name", "c0257b73231204f4"), ("6.3.2.1d", "access by name", "9c02a628e87ee244"),
   ("6.3.2.1e", "access by name", "9382bd5bb1f3a2e8"), ("6.3.2.1f", "access by name", "23fb5b45c5f2402d"),
-  ("6.3.2.1g", "access by name", "e211bbccc4713975"), ("6.3.2.2", "what the engine is told of a method", "290d40781c3e7924"),
+  ("6.3.2.1g", "access by name", "e211bbccc4713975"), ("6.3.2.1h", "access by name", "22b53d77a429db3b"),
+  ("6.3.2.2", "what the engine is told of a method", "290d40781c3e7924"),
   ("6.3.3", "functions as values", "4a7d1bd8fc131da1"),
   ("6.3.4", "signals", "78915ae07aeb7799"), ("6.4.1", "`Variant(e)` and `T.try_from`", "26a86e63185be684")]
 

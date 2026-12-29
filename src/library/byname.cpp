@@ -1,3 +1,4 @@
+#include "library/handed.h"
 #include "library/item.h"
 #include "library/rows.gen.h"
 #include "ops/prims.gen.h"
@@ -200,33 +201,69 @@ Or<bool> rows::dict_raw_erase(const Dictionary &a0, const Variant &a1) {
 
 namespace {
 
-// A call by name, with the items of the array as arguments.
-Or<Variant> call(const Variant &p_target, const StringName &p_method, const Array &p_args) {
-	std::vector<const Variant *> args;
-	for (int64_t i = 0; i < p_args.size(); i++) {
-		args.push_back(static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&p_args, i)));
-	}
+Or<Variant> call(const Variant &p_target, const StringName &p_method, const Handed &p_args) {
 	Variant target = p_target, result;
 	GDExtensionCallError error;
-	target.callp(p_method, args.data(), int(args.size()), result, error);
+	target.callp(p_method, const_cast<const Variant **>(p_args.at.data()), int(p_args.at.size()), result, error);
 	if (error.error != GDEXTENSION_CALL_OK) {
 		return FaultKind::CallFailed;
 	}
 	return result;
 }
 
+Or<Variant> call(ObjectRef p_object, const StringName &p_method, const Handed &p_args) {
+	Object *object = ObjectDB::get_instance(p_object.id);
+	return reaches_class(object, p_method, p_args) ? Or<Variant>(FaultKind::ObjectFreed) : call(Variant(object), p_method, p_args);
+}
+
+// A method of the object that takes the name of a member and what goes to that.
+Or<Variant> pass(ObjectRef p_object, const StringName &p_method, const Variant &p_member, const Array &p_args) {
+	Handed args;
+	args.add(p_member);
+	args.add(p_args);
+	return call(p_object, p_method, args);
+}
+
+template <class F>
+FaultKind set(ObjectRef p_object, const StringName &p_property, const Variant &p_value, F p_set) {
+	Handed value;
+	value.add(p_value);
+	Object *object = ObjectDB::get_instance(p_object.id);
+	if (value.gone && sets_class(object, p_property)) {
+		return FaultKind::ObjectFreed;
+	}
+	if (object) {
+		p_set(object, *value.at[0]);
+	}
+	return FaultKind::NONE;
+}
+
 } // namespace
 
 Or<Variant> rows::callable_call(const Callable &a0, const Array &a1) {
-	return call(a0, "call", a1);
+	const Handed args(a1);
+	return reaches_class(a0, args) ? Or<Variant>(FaultKind::ObjectFreed) : call(Variant(a0), "call", args);
 }
 
-Variant rows::callable_callv(const Callable &a0, const Array &a1) {
-	return a0.callv(a1);
+Or<Variant> rows::callable_callv(const Callable &a0, const Array &a1) {
+	const Handed args(a1);
+	if (reaches_class(a0, args)) {
+		return FaultKind::ObjectFreed;
+	}
+	return a0.callv(args.gone ? args.items() : a1);
 }
 
 Or<Variant> rows::object_call(ObjectRef a0, const StringName &a1, const Array &a2) {
-	return call(ObjectDB::get_instance(a0.id), a1, a2);
+	return call(a0, a1, Handed(a2));
+}
+
+Or<Variant> rows::object_call_deferred(ObjectRef a0, const StringName &a1, const Array &a2) {
+	return pass(a0, "call_deferred", a1, a2);
+}
+
+Or<int64_t> rows::object_emit_signal(ObjectRef a0, const StringName &a1, const Array &a2) {
+	const auto sent = pass(a0, "emit_signal", a1, a2);
+	return sent.fault ? Or<int64_t>::raised(sent.fault) : Or<int64_t>(int64_t(sent.value));
 }
 
 Variant rows::object_get(ObjectRef a0, const StringName &a1) {
@@ -234,10 +271,12 @@ Variant rows::object_get(ObjectRef a0, const StringName &a1) {
 	return object ? object->get(a1) : Variant();
 }
 
-void rows::object_set(ObjectRef a0, const StringName &a1, const Variant &a2) {
-	if (Object *object = ObjectDB::get_instance(a0.id)) {
-		object->set(a1, a2);
-	}
+FaultKind rows::object_set(ObjectRef a0, const StringName &a1, const Variant &a2) {
+	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) { p_object->set(a1, p_value); });
+}
+
+FaultKind rows::object_set_deferred(ObjectRef a0, const StringName &a1, const Variant &a2) {
+	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) { p_object->set_deferred(a1, p_value); });
 }
 
 bool rows::object_handles(ObjectRef a0, const StringName &a1) {
