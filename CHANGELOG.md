@@ -109,6 +109,8 @@ Writing entries:
 
 ### Added
 
+- Language finds the types of a lambda's parameters also where they wait for what the lambda gives, as in `xs.reduce(func(acc, v): return acc + v * 0.5, 0)`, where `acc` is a `float`, and where two lambdas wait for each other ([7f988662](https://github.com/YYF233333/Petrichor/commit/7f988662)).
+- Language supports `Array.reduce()`, with a start or from the first item, and reports `EmptyContainer` for an empty array without a start ([805645f7](https://github.com/YYF233333/Petrichor/commit/805645f7)).
 - Language takes methods of values as functions, as in `hit.connect(xs.append)`, `ys.filter(xs.has)`, `a.connect(b.emit)` and `var stop := task.cancel`, also those of a struct; each keeps the value that it was taken from, a struct as it was and an array shared ([8d82bb18](https://github.com/YYF233333/Petrichor/commit/8d82bb18)).
 - Language takes utility functions as functions, as in `[1, -2].map(abs)`, `names.map(str)`, `hit.connect(print)` and `var f := sqrt`; one with several signatures, as `abs`, needs a place that says which function type it wants, and is reported as `overload` without ([8d82bb18](https://github.com/YYF233333/Petrichor/commit/8d82bb18)).
 - Language takes functions and methods of the engine in constants, as in `const ROOT := sqrt(2.0)` and `const RED := Color.from_rgba8(255, 0, 0)`, and constants with more than 65,536 items; they are worked out as the script loads, and an error in one is reported where it is read ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
@@ -169,6 +171,7 @@ Writing entries:
 
 ### Fixed
 
+- Language names the type of each source where they have none in common, as `"int" and "Array"` for `[1, []]`, where it said `"int" have no type in common` ([7f988662](https://github.com/YYF233333/Petrichor/commit/7f988662)).
 - Language says how many arguments a function with several forms takes, as in `min(1)`, where it said `This takes at least 1 argument, not 1.` ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Runtime no longer crashes when a `Variant` that held an object from before `free()` is passed by name to a parameter of a class ([fbd659d1](https://github.com/YYF233333/Petrichor/commit/fbd659d1)).
 - Editor no longer marks legal code as a syntax error before the check comes, such as `class Empty: pass`, an empty enum, `;;`, a base within another file, or `pass` between the branches of a `match` ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).

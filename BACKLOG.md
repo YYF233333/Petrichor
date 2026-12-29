@@ -155,6 +155,8 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - An order does not build a condition for more layers if no `None` is written in it, so `(1 if c else 2) < q` for `q: int?` is `no_operator` (spec §3.2.1). `([1] if c else [2]) < xo` compiles. `raised` in `lean/Front/Check/Operator.lean` leaves it out.
 - `(1 if c else None) == Some(None)` is `mismatch` at the `None` in `Some`, which would need two layers (spec §3.2.3 point 1).
 - Two parameters of one lambda that wait for one type parameter do not tell each other, even with a written type (spec §3.5.4). For `func two[T](f: func(T, T) -> int)` the call `two(func(x, y: int = 2): return y)` is `needs_type` at `x`.
+- An inner generic call tells nothing while it waits for the parameter of the lambda around it, also if each type left would give the same result. For `func twice[T](f: func(T) -> T, x: T) -> T` and `func give[T](f: func() -> T, x: T) -> T` the call `twice(func(a): return give(func() -> float: return 2.5, a), 0)` is `mismatch`, as only the `0` counts. `a: float` helps. Spec §3.5.4 point 2 names operators and overloads alone (`7f988662` has the choice).
+- Two lambdas with defaults whose results have no type in common can be reported as `[unsupported]`. With `func self_both[T](f: func(T) -> T, g: func(T) -> T) -> void` that is so for `self_both(func(a = o?): return [], func(b = 2.5): return b + 1)`, where `o` is an `int?`. The program is wrong either way.
 - An optional script class is `[unsupported]` where an optional engine class above it is wanted (spec §2.6.2 point 3). Without the `?`, or between two script classes, it compiles. Core-E refuses the `view` (`upcast.e` among the pending cases in `lean/MainE.lean`).
   ```gdscript
   class Item extends RefCounted:
@@ -208,6 +210,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   	print(xs.reduce(str, ""))
   ```
   `apply[int](-3, abs)` works. `value` in `lean/Front/Check/Taken.lean` sees only what the place says.
+- A generic function, and the constructor of a class with type parameters, is `[unsupported]` as an argument if another argument has to tell its types (spec §2.7.2, §3.5.4). For `func applied[T, U](x: T, f: func(T) -> U) -> U` and `func id[T](x: T) -> T` that is so for `applied(1, id)` and `applied(1, Box.new)`. `applied(1, id[int])` works, and so does `[1].map(id)`. `decided` in `lean/Front/Check/Infer.lean` stops there.
 - `var g := d.get_or_add` is reported as `overload` for a `Dictionary[String, int]`. Spec §3.5.2 point 2 writes one signature for it whose second argument can be left out if the value type has a default, so it is a `func(String, int) -> int` with the last one optional. For a bare dictionary it is so. `src/ops/methods.txt` has two rows for the typed one, and only the shorter one asks for the default.
 - As values these are still `[unsupported]`: `call` and `bind` of a function, `connect` and `disconnect` of a signal, methods of a `PackedScene[T]`, and what a type has, as `Mode.try_from`, `Task.delay` and `Task.all` (spec §3.3.3; `methodOf` in `lean/Front/Check/Read.lean`).
 - A lambda in a method of a struct that uses `self` or a field is `[unsupported]`, as `return func(): return n + 1` in `struct S` with `var n: int` (spec §3.3.5; `lambdaHeads` in `lean/Front/Check/Program/Body/Capture.lean`).
@@ -444,6 +447,19 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 Engine methods with a MethodBind, also the accessors of engine properties, are called through its ptrcall. Vararg methods and other languages' methods and properties still go by name with Variant arguments.
 
 - Checking a generic call nested in a lambda parameter's default can take about twice as long for each extra level. Start with `1` and put the previous expression in place of `e` in `get_value(make_holder(func(x, y = e): return x + y), 1)`. Here `make_holder[T, U]` takes a `func(T) -> U` and returns a `Holder[T]`, and `get_value[T]` takes a `Holder[T]` and a `T` and returns the latter. On Linux at `3babac6b`, `tests/cases/run.py --only` took 0.31 s at 8 levels and 0.86 s at 14, and had not ended after 100 s at 24. The same growth with `apply` was present at `a3cc9754`.
+- Checking calls within each other takes twice as long or more for each extra level, if the lambda of each waits for its own result, has a `return` that tells something new, and gives its parameter to the call within:
+  ```gdscript
+  func twice[T](g: func(T) -> T, x: T) -> T:
+  	return g.call(x)
+
+  func f() -> void:
+  	print(twice(func(x2):
+  		if x2 == 0: return 0.5
+  		return x2 + twice(func(x1):
+  			if x1 == 0: return 0.5
+  			return x1 + 1, x2), 1))
+  ```
+  On Linux at `7f988662`, `tests/cases/run.py --only` took 0.12 s at 2 levels, 0.18 s at 8, 1.10 s at 12 and 4.13 s at 14. Without the first `return` it is 0.13 s at 14. `refineSCC` in `lean/Front/Check/Walk.lean` looks at a lambda again, and the calls in it begin anew each time.
 - `script_new` is 906 ns per turn against GDScript's 422, with the loop, since `a8e6538a` (12-09 evening). The owner (12-09): left out of 0.5, as making objects seldom stands in a hot loop.
   - It spends about 168 ns making the engine object, then the godot-cpp binding, about 100 making the instance, 67 or more on the initializers through `vm::call`, and about 190 releasing the object it overwrites.
   - Computing each class's initializer chain at load and allocating members with the storage would take a new analysis at load.
