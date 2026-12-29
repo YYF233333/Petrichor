@@ -184,7 +184,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   	var g: func(B) -> A = make
   ```
 - A constructor with any number of arguments is no function yet: `var make := Bag.new` reports `[unsupported]` for `func _init(...xs: Array[int])` (`seen` in `lean/Front/Check/Program/Body/Capture.lean`). A static method is one. `ch4/variadic.pet:147` waits for it.
-- `callv()` on a function with `...xs: Array[int]` takes an array that is written there, as `g.callv([1, 2, 3])`, and reports `[unsupported]` for one that is there already, as `g.callv(xs)` (`unpacked` in `lean/Front/Check/Call.lean`). `array.rest` in `src/ops/library.e` is to take the tail, and has no function yet.
 
 ## Runtime
 
