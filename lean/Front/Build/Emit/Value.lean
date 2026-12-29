@@ -328,6 +328,18 @@ def callValueRest (ctx : EVar) (tfn : Ty) (givenCount : Nat) (ps : List Ty) (t :
   let argsCode := CoreE.Expr.op (.make all s!"A{fixed}") (keepEs ++ [joined]) .none
   invokeWith ctx tfn [.void] t [fn, { steps := keepSteps ++ extraSteps ++ tailSteps, code := argsCode }]
 
+/-- Calls a variadic function value `vs[0]` with its fixed arguments and, last, an array of the others. -/
+def callValueItems (ctx : EVar) (tfn : Ty) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
+  let .func async req opt (some w) ret := tfn | stop "a variadic call needs a variadic function"
+  let some all ← argsOf ⟨async, req, opt, some w, ret⟩ | stop "a variadic function has arguments"
+  let fixed := (req ++ opt).length
+  let (es, steps) ← operands ((ps.zip (vs.drop 1)).zipIdx.map fun ((p, v), i) => (p, decide (i < fixed), v))
+  let elem ← coreType w
+  let _ ← segType w
+  let (rest, _) ← request { types := [("T", elem)] } "array.rest"
+  let tail := CoreE.Expr.op (.ask rest) (es.drop fixed ++ [.atom (.lit (.int 0))]) (← here)
+  invokeWith ctx tfn [.void] t (vs.take 1 ++ [{ steps, code := .op (.make all s!"A{fixed}") (es.take fixed ++ [tail]) .none }])
+
 /-- The form only puts its one operand under another type, or into an `Option` or a `Result`. What holds the operand goes
 on doing so in the new value (§4.3.1 point 1). -/
 def wraps {Γ : List Ty} {t : Ty} : Check.Form Γ t → Bool
@@ -391,6 +403,9 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Array Val → M Val
     if let .num `func.call_rest givenCount := r.name then
       let f :: rest := ps | stop "a call has no function"
       return ← callValueRest ctx f givenCount rest t vs
+    if r.name == `func.call_items then
+      let f :: rest := ps | stop "a call has no function"
+      return ← callValueItems ctx f rest t vs
     perform ctx (← operation r.name ps t) ps t vs
   | .call (ps := ps) f es, env => do
     let tfn := Ty.mkFunc false ps [] none t

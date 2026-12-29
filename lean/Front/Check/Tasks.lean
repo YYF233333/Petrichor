@@ -151,23 +151,37 @@ structure Passing (s : Ty) where
   {param : Ty}
   form : Form [s] param
 
-/-- `f.callv(xs)`, where `items` are those of the array and `least` of the parameters have to be given. The array is copied before,
-since what a conversion runs can change it. -/
-def callItems {F A s r : Ty} (copy : Form [F, A] (.array s)) (least : Nat) (ps : List (Passing s)) : Form [F, A] r :=
+/-- `f.callv(xs)`, where `ps` say how the items of the array are passed, of which `least` have to be there, and `rest` how each one
+behind them is. The array is copied before, since what a conversion runs can change it. -/
+def callItems {F A s r : Ty} (copy : Form [F, A] (.array s)) (least : Nat) (ps : List (Passing s)) (rest : Option (Passing s) := none) :
+    Form [F, A] r :=
   .keep copy (byNumber least (ps.length - least))
 where
-  items : Nat → List (Passing s) → (ts : List Ty) × Forms ([F, A] ++ [.array s]) ts
-    | _, [] => ⟨[], .nil⟩
+  items (last : (ts : List Ty) × Forms ([F, A] ++ [.array s]) ts) :
+      Nat → List (Passing s) → (ts : List Ty) × Forms ([F, A] ++ [.array s]) ts
+    | _, [] => last
     | i, p :: ps =>
-      let ⟨ts, es⟩ := items (i + 1) ps
+      let ⟨ts, es⟩ := items last (i + 1) ps
       ⟨p.param :: ts, .cons (.on (.cons (of2 (Library.array_at s) (.arg 2) (.int (.ofNat i))) .nil) p.form) es⟩
   with_ (n : Nat) : Form ([F, A] ++ [.array s]) r :=
-    let ⟨ts, es⟩ := items 0 (ps.take n)
+    let ⟨ts, es⟩ := items ⟨[], .nil⟩ 0 (ps.take n)
     .row (callValue F ts r) (.cons (.arg 0) es)
+  size : Form ([F, A] ++ [.array s]) int := of1 (Library.array_size s) (.arg 2)
+  /-- The items behind the parameters, in an array of their own. -/
+  behind (p : Passing s) : Form ([F, A] ++ [.array s]) (.array p.param) :=
+    .keep (.row (Library.array_new p.param) .nil) <|
+    .loop (state := [int]) (.cons (.int (.ofNat ps.length)) .nil) (of2 (core .ltInt) (.arg 4) (of1 (Library.array_size s) (.arg 2)))
+      (.cons (.seq (of2 (Library.array_push p.param) (.arg 3) (.on (.cons (of2 (Library.array_at s) (.arg 2) (.arg 4)) .nil) p.form))
+        (of2 (core .addInt) (.arg 4) (.int 1))) .nil)
+      (.arg 3)
   byNumber (n : Nat) : (more : Nat) → Form ([F, A] ++ [.array s]) r
-    | 0 => .case (has n) .bool (.raise "CallArgs" (.cons (with_ n) .nil))
+    | 0 => match rest with
+      | none => .case (has n) .bool (.raise "CallArgs" (.cons (with_ n) .nil))
+      | some p =>
+        let ⟨_, es⟩ := items ⟨[.array p.param], .cons (behind p) .nil⟩ 0 ps
+        .case (of2 (core .ltInt) size (.int (.ofNat n))) .bool (.cons (.row ⟨`func.call_items⟩ (.cons (.arg 0) es)) (.raise "CallArgs" .nil))
     | more + 1 => .case (has n) .bool (.cons (byNumber (n + 1) more) (.cons (with_ n) .nil))
-  has (n : Nat) : Form ([F, A] ++ [.array s]) bool := of2 (core .eqInt) (of1 (Library.array_size s) (.arg 2)) (.int (.ofNat n))
+  has (n : Nat) : Form ([F, A] ++ [.array s]) bool := of2 (core .eqInt) size (.int (.ofNat n))
 
 /-- Another method of the engine's `Callable`, of which `f` tells, on a function of the type `F`,
 which is handed over first (§3.3 point 1). What `call_deferred` passes on goes by the signature,

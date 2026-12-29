@@ -421,3 +421,113 @@ async func run() -> void:
 	print((func(x: int, y: int): return x * y).bind(5).callv([1]))
 	print(next(3), " ", next(None))
 	run().detach()
+
+
+#> 3.3.1b 3.2.4e 4.1.1.1b1: a function with a rest takes the items of a literal, an array and a plain array, and makes an array of its own
+#> call f([1, 2, 3])
+#>   3 0
+#>   [1.0, 2.0, 3.0] [1, 2, 3]
+#>   1 [2.0, 3.0]
+#>   1 []
+#>   1 [2.0, 3.0]
+func count(...xs: Array[int]) -> int:
+	return xs.size()
+
+func floats(...xs: Array[float]) -> Array[float]:
+	return xs
+
+func mixed(a: int, ...xs: Array[float]) -> String:
+	return str(a) + " " + str(xs)
+
+@reflect func f(bare: Array) -> void:
+	var none: Array[int] = []
+	print(count.callv([1, 2, 3]), " ", count.callv(none))
+	var xs := [1, 2, 3]
+	var made := floats.callv(xs)
+	made.append(4)
+	made.pop_back()
+	print(made, " ", xs)
+	print(mixed.callv(xs))
+	print(mixed.callv([1]))
+	print(mixed.callv(bare))
+
+
+#> 3.3.1b 2.6.3.1b: the items go to the parameters of the function that runs, also through another signature
+#> call f()
+#>   7 7.5 []
+#>   1 1.5 []
+#>   1 2.0 [3]
+#>   1 2.0 [3, 4]
+func own(a: int = 7, b: float = a + 0.5, ...xs: Array[int]) -> void:
+	print(a, " ", b, " ", xs)
+
+@reflect func f() -> void:
+	for n in 5:
+		if n != 2:
+			var xs: Array[int] = []
+			for i in n:
+				xs.append(i + 1)
+			own.callv(xs)
+
+
+#> 3.3.1b: too few items, and one that does not fit the rest
+#> call few([])
+#>   ! CallArgs at `mixed.callv(xs)`
+#> call few([1, "a"])
+#>   ! CallArgs at `mixed.callv(xs)`
+#> call few([1, 2, null])
+#>   ! CallArgs at `mixed.callv(xs)`
+#> call strings()
+#>   0
+#>   ! CallArgs at `count.callv(texts)`
+func mixed(a: int, ...xs: Array[int]) -> void:
+	print(a, " ", xs)
+
+func count(...xs: Array[int]) -> int:
+	return xs.size()
+
+@reflect func few(xs: Array) -> void:
+	mixed.callv(xs)
+
+@reflect func strings() -> void:
+	var none: Array[String] = []
+	print(count.callv(none))
+	var texts := ["a"]
+	print(count.callv(texts))
+
+
+#> 3.3.1b 3.3.4a 5.3.1: with what `bind` adds behind the items, and of an async function
+#> call f()
+#>   [1, 2, 9]
+#>   6
+func show(...xs: Array[int]) -> void:
+	print(xs)
+
+async func total(...xs: Array[int]) -> int:
+	var sum := 0
+	for x in xs:
+		sum += x
+	return sum
+
+async func run(xs: Array[int]) -> void:
+	print(await total.callv(xs))
+
+@reflect func f() -> void:
+	show.bind(9).callv([1, 2] as Array[int])
+	run([1, 2, 3]).detach()
+
+
+#> 3.3.1b 4.3.1.4: the items are held by the caller's array and by that of the call
+#> call f()
+#>   a b
+#>   drop a
+#>   gone
+#>   drop b
+func names(...xs: Array[Item]) -> void:
+	print(xs[0].name, " ", xs[1].name)
+
+@reflect func f() -> void:
+	var xs := [Item.new("a"), Item.new("b")]
+	names.callv(xs)
+	xs.remove_at(0)
+	print("gone")

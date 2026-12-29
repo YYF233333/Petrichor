@@ -99,7 +99,6 @@ func.method.engine.Class.m.script.C.func.f src/exec
 
 LATER:
 value.decode
-array.rest
 func.from_callable
 signal.from_raw
 variant.accept

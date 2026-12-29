@@ -581,13 +581,13 @@ of its items what they are, and those of a bare one are looked at as it runs. -/
 def unpacked (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Judge St Chosen := do
   let (some m, [a]) := (on, args) | .stop (.syntax n)
   let f ← Step.shape m
-  let .val _ (.func async req opt none r) _ := f | missing c n "functions"
+  let .val _ (.func async req opt rest r) _ := f | missing c n "functions"
   let xs ← Step.shape a.node
   let given := (← decide c.where_ xs none).type.ty
   let at_ := c.at_ a.node
   let change (s t : Ty) : Judge St (Option (How s t)) := convert { at_, Δ := c.Δ, is := s, wants := t } s t
   let ps := (req ++ opt).map TyN.ty
-  let F : Ty := .mkFunc async (req.map TyN.ty) (opt.map TyN.ty) none r.ty
+  let F : Ty := .mkFunc async (req.map TyN.ty) (opt.map TyN.ty) (rest.map TyN.ty) r.ty
   let result := (callResult async r).ty
   -- No array of these items gets past a parameter that takes none of them.
   let rec passing {s : Ty} (pass : (p : Ty) → Judge St (Option (Form [s] p))) : List Ty → Judge St (List (Builtin.Passing s))
@@ -595,17 +595,23 @@ def unpacked (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Ju
     | p :: ps => do
       let some form ← pass p | return []
       return { form } :: (← passing pass ps)
+  let behind {s : Ty} (pass : (p : Ty) → Judge St (Option (Form [s] p))) (hows : List (Builtin.Passing s)) :
+      Judge St (Option (Builtin.Passing s)) := do
+    let (some w, true) := (rest, hows.length == ps.length) | return none
+    return (← pass w.ty).map ({ param := w.ty, form := · })
   let form : (xs : Ty) → Judge St (Form [F, xs] result)
     | .array s => do
-      let hows ← passing (fun p => return (← change s p).map (·.unary)) ps
+      let pass (p : Ty) := return (← change s p).map (·.unary)
+      let hows ← passing pass ps
       if let some p := if hows.length < req.length then ps[hows.length]? else none then .refuse (.mismatch s p) at_
-      pure (Builtin.callItems (Builtin.of1 (Library.array_duplicate s) (.arg 1)) req.length hows)
+      pure (Builtin.callItems (Builtin.of1 (Library.array_duplicate s) (.arg 1)) req.length hows (← behind pass hows))
     | t => do
       let some h ← change t (.builtin .bareArray) | .refuse (.mismatch t (.builtin .bareArray)) at_
-      let hows ← passing (s := .variant) (fun p => return if ← received c p then some (receive "CallArgs" p) else none) ps
+      let pass (p : Ty) : Judge St (Option (Form [.variant] p)) := return if ← received c p then some (receive "CallArgs" p) else none
+      let hows ← passing pass ps
       if let some p := if hows.length < req.length then ps[hows.length]? else none then .refuse (.lacks p .native) at_
       let bare : Form [F, t] (.builtin .bareArray) := .on (.cons (.arg 1) .nil) h.unary
-      pure (Builtin.callItems (Builtin.of1 (Library.array_duplicate .variant) (Builtin.of1 Builtin.asArray bare)) req.length hows)
+      pure (Builtin.callItems (Builtin.of1 (Library.array_duplicate .variant) (Builtin.of1 Builtin.asArray bare)) req.length hows (← behind pass hows))
   let ⟨t, use⟩ ← Operator.whole c n [f, xs] { wants := _, gives := _, form := ← form given } (some (callResult async r))
   return ⟨[f, xs], t, use⟩
 

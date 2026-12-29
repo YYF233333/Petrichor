@@ -103,6 +103,23 @@ Container rows::array_of(const Type &T, Owned a0) {
 	return out;
 }
 
+void rows::array_rest(const Type &T, List a0, int64_t a1, Slot *r0) {
+	const Array &array = a0.shared();
+	const int64_t start = a1 < 0 ? 0 : a1;
+	if (start >= array.size()) {
+		*r0 = 0;
+		return;
+	}
+	const size_t count = size_t(array.size() - start);
+	const uint32_t w = T.width;
+	auto *seg = new exec::Seg{ &T, count, std::vector<Slot>(count * w) };
+	for (size_t i = 0; i < count; i++) {
+		Variant copy = item(array, start + int64_t(i));
+		take_element(T, copy, seg->slots.data() + i * w);
+	}
+	*r0 = Slot(uintptr_t(seg));
+}
+
 void rows::seg_join(const Type &, Owned a0, Owned a1, Slot *r0) {
 	Slot s0 = 0, s1 = 0;
 	a0.into(&s0);
