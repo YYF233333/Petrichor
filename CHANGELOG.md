@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Runtime requires rebuilding older 0.6 `.petk` files and export packs, as reading a constant can report an error now ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs for the new `preload()` error handling ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
 - Runtime can report `SlotEmpty` if a resource in a preload cycle reads one of its cleared object or container fields during `NOTIFICATION_PREDELETE` at shutdown ([f703277b](https://github.com/YYF233333/Petrichor/commit/f703277b)).
 - Runtime keeps preloads alive while a closure can use them, including through a task it starts, so clear a callback stored on a resource if it can preload that same resource ([e01909f2](https://github.com/YYF233333/Petrichor/commit/e01909f2), [f81fd592](https://github.com/YYF233333/Petrichor/commit/f81fd592)).
@@ -24,6 +25,9 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime reports `ReadOnly` for a change of a packed array inside of a read-only array or dictionary, as `rows[0][0] = 5` and `rows[0].append(5)`, where an array lost the change and a dictionary took it ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
+- Runtime gives a copy of each packed array that comes out of a read-only array or dictionary, also through `duplicate()`, `values()`, `merged()` and `callv()`, so nothing that is done to it changes the container ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
+- Language gives `hash()` in a constant the same value as at run time ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Runtime releases a task that nobody keeps with the statement that waits for it, so after `var x: Item? = await made()` the line `x = None` releases the `Item`, which was held until the waiting function ended or waited again ([2e623422](https://github.com/YYF233333/Petrichor/commit/2e623422)).
 - Language takes from the place of a generic call only the types that its arguments leave open, so `o.map(func(w): return Ok(w))` goes to a `Result[Item, String]?` where `w` is a `Weapon`, which was reported as `untyped`; and `o.map(func(x): return Ok(x))` to a `Result[int, String]??` gives `Some(None)` for an empty `o`, as with a second return of `Err(...)` ([36de9239](https://github.com/YYF233333/Petrichor/commit/36de9239)).
 - Runtime reports `RequiredMissing` where `instantiate()` of a bare `PackedScene` makes a node without a required member, as with a `PackedScene[T]`, where the instance was handed over ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
@@ -100,6 +104,11 @@ Writing entries:
 
 ### Added
 
+- Language takes functions and methods of the engine in constants, as in `const ROOT := sqrt(2.0)` and `const RED := Color.from_rgba8(255, 0, 0)`, and constants with more than 65,536 items; they are worked out as the script loads, and an error in one is reported where it is read ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
+- Language works out its own functions, conversions and math values when it checks the project, as in `enum E { A = abs(-3), B = int("12") }`, and an error in one is a compile error ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
+- Language takes enums with fields, structs with arrays and packed arrays inside of arrays and dictionaries in constants, also in functions ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
+- Language takes any constant text as the path of `preload()`, as in `preload(FOLDER + "unit.tscn")` ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
+- Language runs `is_instance_of()` with a type, which narrows as `is` does, with a number such as `TYPE_STRING` and with a `Script` ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Language goes over objects with `_iter_init()`, `_iter_next()` and `_iter_get()` in `for x in obj`, for a class, an interface or a type parameter bound to one, with `_iter_get()` giving the type of `x`, which can be any type with values ([7b8fccff](https://github.com/YYF233333/Petrichor/commit/7b8fccff)).
 - Language takes functions, methods, constructors and lambdas with any number of arguments, as in `func log(tag: String, ...parts: Array[String])`, also as functions, with `bind()` and `callv()`, in signals and for calls by name ([ef538806](https://github.com/YYF233333/Petrichor/commit/ef538806)).
 - Language takes constructors and static methods as functions, as in `names.map(Item.new)`, `hit.connect(Pool.count)` and `var f := JSON.stringify`, also of a class with type arguments, and sets the class up when the function is called ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
@@ -153,6 +162,7 @@ Writing entries:
 
 ### Fixed
 
+- Language says how many arguments a function with several forms takes, as in `min(1)`, where it said `This takes at least 1 argument, not 1.` ([0bca1454](https://github.com/YYF233333/Petrichor/commit/0bca1454)).
 - Runtime no longer crashes when a `Variant` that held an object from before `free()` is passed by name to a parameter of a class ([fbd659d1](https://github.com/YYF233333/Petrichor/commit/fbd659d1)).
 - Editor no longer marks legal code as a syntax error before the check comes, such as `class Empty: pass`, an empty enum, `;;`, a base within another file, or `pass` between the branches of a `match` ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).
 - Editor marks at once what the check refuses: `a ** b ** c`, a lambda that nothing calls, `super()` outside of a method, characters that turn the direction of text, `\u0000` in a text, and hexadecimal numbers from 2^63 on ([206d1cae](https://github.com/YYF233333/Petrichor/commit/206d1cae)).

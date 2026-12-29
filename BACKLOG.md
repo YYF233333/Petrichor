@@ -19,7 +19,7 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
   - Load two generic instances with different type arguments after `lean/Front/Build/Generic.lean` specialization and compare the property, signal, enum and interface types visible through reflection; add an unrelated specialization and compare published answers separately from internal declaration numbers.
   - Support named arguments to `PackedScene.instantiate()` and check exported required fields missing from a known scene at the call site (§6.6), matching delivery of the instance and the inspector's handling independently.
   - Give the default values in a script's method list (§6.3.2). `method_info` in `src/adapter/pet_script.cpp` sizes `default_args` by the number of optional parameters and leaves each value null, also where the default is a constant. So `get_method_list()` tells how many there are but not what they are. `ch6/shared.pet:41` in `tests/cases` expects the value.
-  - Its acceptance cases include six defects of the 0.5 compiler, confirmed on dev `3deace9b` by a build of the compiler alone (12-18), each given with its reproduction: four under Language and two under Editor.
+  - Its acceptance cases include five defects of the 0.5 compiler, confirmed on dev `3deace9b` by a build of the compiler alone (12-18), each given with its reproduction: three under Language and two under Editor.
 - With the rebuild, the compiler topics the owner set for 0.6 on 12-17, none of them in the old compiler:
   - Whether function values can cross to the engine as plain Callables, without the box that carries them today: an evaluation. A function value, or an Option of one, reaches the engine as a box, a CallableCustom of this library, so the engine and GDScript see only a Callable, which GDScript finds not valid. After `6b553882` this still shows: a box passed to a `Callable` parameter and called fails with "The function value's object was freed.", `is Callable` holds for an Option box, and a GDScript lambda put into an `Array[func() -> int]` is refused at the entry check yet taken when read out. The owner's aim is that a Callable and a function type convert both ways without loss. It follows the cutover, as its outcome can change what legal code does at run time.
   - The memory of migrations and checks. A syntax tree takes about 200 bytes per byte of source, each scene is kept three times and each `Reference` about 0.7 KB. Since `143c061e` migrating Thru3D-Media-Player peaks at 4.7 GB, and `pet check` and `pet build` on migrated wutw-public at 3.2 GB (12-17). Migrating EraLife (corpus v3), whose `scenes/MainScene.gd` is 7 MB, peaks at 6.1 GB and takes 469 s (dev `95b3841a`, 12-17). The rewrite takes it.
@@ -65,6 +65,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   - Lean has the place for it (`Front.HostMember.cls`). The facts ask for the members of a file (`ForeignMembersRequest`) and would have to name the class in it, and `ForeignScripts` would have to know what such a class extends, which the editor's file system does not tell.
 - A scene that stores `null` for an `@late` export over a value its base scene stores is only a program error at run time: the entry check refuses the null and the base's value stays (spec §2.2; `scene/resources/packed_scene.cpp:229-238, 494, 980-1000`, `ed1daf0`). The scene check sees both values and could report it on the scene.
 - Load cycles the check misses (spec §6.6.3): a subclass in another file that uses its base's `preload` constant as a value, and a constant copied through two or more constants. Both load the script at run time without an edge (`load_edges()` in `src/compiler/script_classes.cpp`); the old token scan missed them too.
+- Two files that `preload()` each other and call `new()` on that get no `cycle` (spec §6.6.3 point 2). `ch6/project/by_value_a.pet` and `by_value_b.pet` in `tests/cases` ask for it, and `@export` in the same project hides that it is missing.
 - A constant that reads a GDScript class is refused in words that misname what it reads: `const SIZE := Foo.SIZE` gives `"SIZE" is a variable, not a constant.`, and `const F := Foo` gives `Identifier "Foo" is not declared in the current scope.` (12-15). Whether the constant expressions of spec §3.6.3 take another language's constants, which would load its script as the class loads, is not settled.
 - A track naming an engine property that ClassDB does not list is refused, as `current` of AudioListener2D (spec §7.1.2). The engine takes such a name through `_set`. The check could ask an instance of the class for its properties.
 - A stored value whose variable the script has renamed is lost without a word. After `hp` became `health`, a scene still has `hp = 5`. The check of scenes in 0.6 says nothing: a name that nobody declares can belong to the engine's class, which spec §7.1.2 forbids to call missing. `GridMap` takes `data` in its `_set`, `CanvasItem` the parameters of its shader (engine `6b1d992`, `modules/gridmap/grid_map.cpp:65-68`, `scene/main/canvas_item.cpp:687-694`). A list of such names or prefixes for each class with a `_set` would allow a warning. Reopen when users lose values after renaming a variable.
@@ -93,22 +94,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   Nothing on the `else` path assigns `a`, so by spec §3.7.1 it is still narrowed there, and the code is legal. It compiles when the first branch only reads `a`. The fix keeps the outer state per branch and intersects it where they meet. The rewrite of 0.6 fixes it, and the reproduction is an acceptance case of the new pipeline.
 - In an inner class, a bare value naming an outer class's instance function is refused for want of an outer object. That holds even when the inner class's engine base has a method of the name. Bare-name resolution looks up engine members first (spec §2.3), and GDScript takes the engine method.
 - A script without a path cannot take a method of its own struct as a value. The value names its class by the script's path. The verifier then rejects the module as an internal compiler error (`src/compiler/lower.cpp`, `struct_method_call`). A script made at run time in the editor, as by `PetScript.new()`, has no path.
-- An index of a vector constant, as `V[0]` of `const V := Vector3(1, 2, 3)`, is refused in a constant expression, though spec §3.6.3 lists indexes of constants. The engine computes the vector when the class loads, and the compiler folds only indexes of what it knows (`fold_subscript` in `src/compiler/constant.cpp`); the constants function could index the computed vector with GET_INDEX. The same holds for `Color`, `Basis` and the other values the engine indexes.
-- Constants of two files that read each other's, with no cycle among the constants themselves, as `res://a.pet` and `res://b.pet` here:
-  ```gdscript
-  class_name A
-  extends Node
-
-  pub const X = B.Y
-  pub const Z = 1
-  ```
-  ```gdscript
-  class_name B
-  extends Node
-
-  pub const Y = A.Z
-  ```
-  `a.pet` gets "B.Y has errors (res://b.pet, line 4)." whichever file compiles first, and `b.pet` compiles clean. When `a.pet` asks for `B.Y` midway through its declarations, the check of `b.pet` gets null for `A` (`ScriptClasses::declarations()` in `src/compiler/script_classes.cpp`). A member typed by its initializer fails the same way, as `pub var m := B.K` against `pub const K := A.Z`. Spec §3.6.3 lets a constant read another class's constant as `B.Y`, so both files compile. The rewrite of 0.6 fixes it, and the reproduction is an acceptance case of the new pipeline (dev `3deace9b`, 12-18).
 - A GDScript class written by its autoload's name in a container type differs from the class written by its `class_name`. With `res://export_manager.gd`, a GDScript class `ExportManager` that extends Node, and an autoload `Export` of it:
   ```gdscript
   extends Node
@@ -225,16 +210,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   # `size()` takes an Item and gives an int, and `by_struct()` takes the struct Duo.
   by_struct(Duo(a = Item.new("f"), n = size(Item.new("t"))))  # drop t, drop f
   ```
-- A packed array read out of a frozen key of a plain dictionary is the one in the key, not a copy (spec §4.4.4 point 2):
-  ```gdscript
-  var p: PackedInt32Array = [1]
-  var d: Dictionary = {[p, p]: 1}
-  var key := (d.keys()[0] as Array).unwrap()
-  var q := (key[0] as PackedInt32Array).unwrap()
-  q.append(2)
-  print(q, " ", key[0], " ", key[1])  # [1, 2] [1] [1] by the spec, [1, 2] [1, 2] [1, 2] now
-  ```
-- `hash()` of a constant differs from that of the same value at run time (spec §4.4.3 point 3). With `const ONE: Array[int] = [1]` and `const H := ONE.hash()`, `H == ONE.hash()` is `false`.
 - A static container whose items are of a class of this language leaves an object at exit, even when it is empty again or was only read: `static var host: Array[Other] = []` with `class Other extends RefCounted`, and a function that prints `len(host)`. `Array[Gradient]` leaves none. `static var one: Other?` that still holds an object at exit leaves two. `static var one: Script = Other` leaves one if the file is loaded by itself, and none in a project. The cause is not looked into.
 - Check shutdown when a resource cycle goes only through a nested class or a struct in the same file. Compare release and the values visible during `NOTIFICATION_PREDELETE` with the direct and indirect cases in `tests/exec/project_build/closing_circle`. Also check a reload while a task is suspended (§6.6.3).
 - Bindings of this library on objects that outlive it. The engine frees GDExtensionManager, ResourceUID, IP, Time and the GDExtension objects only after it has closed this library (docs/engine-facts.md), so `free_bindings_left()` (`src/adapter/register_types.cpp`, `a664ae90`) frees this library's bindings on the singletons recorded by instance ID at the last level initialized, and on the GDExtension objects. Left (12-17):
@@ -245,7 +220,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 - A struct method taken as a value binds the class image of its creation (`src/runtime/method_callable.h`, `StructMethodCallable`). After a hot reload it still runs the old body, unlike spec §6.6.3.
 - Comparing and hashing a struct, a payload enum or `T??` uses the raw object id of a nested `T?` field. A freed object there does not compare equal to `None`, though it does at the top level (`src/runtime/values.cpp`).
-- A packed array in a constant's Array or Dictionary can be changed through a shallow copy of the container, such as `duplicate()`, `values()`, `slice()`, `filter()` or `+`. A callable given its elements and GDScript reading the constant can change it too. Only reads straight from the constant give copies (spec §3.6.3, §4.4.4). Corpus v3 has one such constant among 25,727 constant Arrays and Dictionaries, in a test. A Dictionary's key, read-only too, leaks the same way, and the changed key is no longer found: with `key := d.keys()[0]` an `Array[PackedInt32Array]`, `var element := key.duplicate()[0]` then `element[0] = 9` leaves `d.has(original)` false (07b review).
+- GDScript that reads a constant's Array or Dictionary can change a packed array in it (spec §4.4.4). Corpus v3 has one such constant among 25,727 constant Arrays and Dictionaries, in a test. Seen on 0.5 and not tried on the rebuild.
 - A Task of another result type is described by its class alone, as in "expected CoroutineTask, found CoroutineTask".
 - A class that cannot be loaded, or whose script has errors and no image in use, is named by its path in program errors also in a file with a class_name, as `res://a.pet::Plain`, where the others write `A.Plain`: its class_name cannot be read then. These are `Cannot load %s, which types the container.` (`element_script` in `src/runtime/values.cpp`), `%s cannot be loaded.` (`static_variable` in `src/runtime/vm.cpp`), `Cannot construct %s: it has errors.` without a linked image (`new_object` in `src/runtime/vm.cpp`), and `%s cannot be constructed: it has errors.` and `%s has errors and cannot be instantiated.` (`_new` and `_instance_create` in `src/adapter/pet_script.cpp`), where the last good image may hold a class_name since changed.
 - Program errors write an object of a GDScript inner class as its engine class and its script's language, as `RefCounted (a GDScript without a path)` (`objects_description()` in `src/runtime/values.cpp`), so two inner classes of one file read alike. It is a known limitation (owner, 12-15): such a script has no path and no class_name, and no bound method gives the name that GDScript's own errors write, as `RefCounted (Circle)` (engine facts). It waits for the engine to give that name. Searching the constants of the outer scripts that can be reached is not taken: it would name only the inner classes whose outer script has a class_name or was referenced from this language, and leave the rest as they read now. The inner classes of a migrated file are classes of this language and have names.
@@ -415,6 +390,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
   - It spends about 168 ns making the engine object, then the godot-cpp binding, about 100 making the instance, 67 or more on the initializers through `vm::call`, and about 190 releasing the object it overwrites.
   - Computing each class's initializer chain at load and allocating members with the storage would take a new analysis at load.
 
+- A change of a packed array inside of a container, as `grid[y][x] = v` for an `Array[PackedInt32Array]`, takes about 0.1 µs more since `0bca1454`: 200,000 of them 43 ms, before 24 (Linux builder). `packedItem?` in `lean/Front/Check/Program/Body/Back.lean` puts the array into a `Result` that says whether the container is read-only, and takes it out again after the write. To ask a container that is not read-only once, without the `Result`, would do.
 - Engine callbacks such as `_process(delta)`: no entry check of value-type arguments, whose types the engine guarantees.
 - A String constant is copied into a slot each time it is used, as `text == "hello"` in a loop. That is about 15 ns of the 16 by which `string_equals` is slower than GDScript, whose operators read a constant in place (`modules/gdscript/gdscript_compiler.cpp:490`, `ed1daf0`; profile of 12-09).
 - Calls within a class: since inheritance, they pass arguments the general way of calls between classes. They also repeat checks that loading made. The calls benchmark went from 18 to 22 ms (architecture §4).
