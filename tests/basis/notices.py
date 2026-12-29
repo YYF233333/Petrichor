@@ -22,7 +22,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BASIS = ROOT / "lean" / "Basis"
 ANSWERS, RULES, PRINCIPLES, SCOPE = BASIS / "godot-4.8.json", ROOT / "tests" / "cases" / "rules.txt", ROOT / "docs" / "principles.md", ROOT / "docs" / "spec" / "README.md"
-CONVERT, BEHAVIORS = BASIS / "Convert.lean", BASIS / "Behaviors.lean"
+INFER, BEHAVIORS = BASIS / "Infer.lean", BASIS / "Behaviors.lean"
 STRAY, TOP, LAKE = BASIS / "Stray.lean", ROOT / "lean" / "Basis.lean", ROOT / "lean" / "lakefile.toml"
 QUESTION = json.dumps("static func g(a: bool):\n\tvar b: int = a\n\treturn b\n")
 
@@ -56,8 +56,8 @@ def trials():
             ("BasisClaims", '"principles", "scope"', "Basis.Claims.S26", "principles"), ("Basis", '"spec_rules", "basis_modules"', "Basis", "spec_rules")):
         table = re.search(rf'\[\[lean_lib\]\]\nname = "{library}"\n.*?\nneeds = \[{needs}\]\n', LAKE.read_text(encoding="utf-8"), re.S)[0]
         yield f"{library} does not name what it reads", {LAKE: swap(table, table.replace(f"needs = [{needs}]\n", ""))}, f"{reader} reads {name}, and its library"
-    yield "a choice names no rule", {CONVERT: swap("bears := [`Basis.nullableRule]", "bears := []")}, "Basis.layer_stays names no rule that it bears on"
-    yield "a choice bears on one more rule", {CONVERT: swap("bears := [`Basis.nullableRule]", "bears := [`Basis.nullableRule, `Basis.tableRule]")}, "Basis.table_determined does not list it"
+    yield "a choice names no rule", {INFER: swap("bears := [`Basis.keyRule]", "bears := []")}, "Basis.textKeys names no rule that it bears on"
+    yield "a choice bears on one more rule", {INFER: swap("bears := [`Basis.keyRule]", "bears := [`Basis.keyRule, `Basis.tableRule]")}, "Basis.table_determined does not list it"
     yield "an answer stands for no rule", {BEHAVIORS: swap("shown by WeakRefs", "shown by IntWraps")}, "no behavior says what Basis.Godot.WeakRefs stands for"
     yield "a module that nothing imports", {STRAY: lambda _: "/- -/\n"}, "Basis.lean does not import Basis.Stray"
     yield "an axiom written by hand", {BEHAVIORS: lambda text: text + "\naxiom stray : False\n"}, "stray is an axiom"
