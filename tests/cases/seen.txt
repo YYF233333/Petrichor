@@ -321,8 +321,8 @@ author | ch6/shared.pet | 4.4.2g: a signal whose script instance is gone equals 
 author | ch7/inherited/door.pet | 7.1.2c1: what a scene inherits is checked again where it puts another script on the node, and a mistake that was there before stays one error
 run | ch3/assigned.pet | 3.7.1.5b 3.1.1 2.3.3b: what is never reached is checked all the same
 run | ch3/option-layers.pet | 3.2.1 3.2.3.1: nor what `[]` has in it
-run | ch3/option-layers.pet | 3.2.1a 3.2.1i 3.1.1: and what is put into a variable, also later
-run | ch3/option-layers.pet | 3.2.1a 3.2.1i 3.1.1: what is given to a parameter has to fit it as well
+run | ch3/option-layers.pet | 3.2.1a 3.2.1j 3.1.1: and what is put into a variable, also later
+run | ch3/option-layers.pet | 3.2.1a 3.2.1j 3.1.1: what is given to a parameter has to fit it as well
 author | ch3/scene-views/main.pet | 6.1.2.1 3.1.3.3g: a bare array can supply an empty scene before it has a root
 author | ch2/after-mistakes.pet | 2.3.3c: what a class does not have may be in the class above that nobody knows
 author | ch2/after-mistakes.pet | 2.3.3c 2.6.3.1c: a method is not compared where one of the types is not known

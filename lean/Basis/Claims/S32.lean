@@ -1,3 +1,5 @@
+import Basis.EngineLexical
+import Basis.Syntax
 import Basis.Infer
 import Basis.Able
 import Basis.Whole
@@ -88,7 +90,26 @@ clause "3.2.1h2" "1de4b98f39bd"
 | "`s.connect` 的同步回调只取" : principle "A3.1" "what a listener takes is one thing, and what it gives another: nobody looks at that"
 | "裸 `Callable` 或 `Variant`" : principle "A6.1" "it does not say what comes in"
 
-clause "3.2.1i" "5417ed71881a"
+clause "3.2.1i" "469e533093a5"
+| "**整数字面量**" : principle "A2.4" "a number that is written has no type before its place gives it one, as an empty array has none"
+| "如 `var x: float = 1`" : fact Lexical.LiteralToFloat
+| "，`max(1, 0.5)` 与" : principle "A2.4" "a parameter and an item are such places too"
+| "它不经过 §3.1.1" : principle "A3.4" "what a value may become is one question, and what is written another. So the conversion can go and this stays (owner, 12-30)"
+
+clause "3.2.1i1" "89a381d55baf"
+| "字面量外面可以有括号" : principle "A3.6" "§1.3.2 has a minus and `2^63` for one number already"
+| "所以 `var x: float = -0`" : fact Lexical.LiteralToFloat
+
+clause "3.2.1i2" "9a31c1eea437"
+| "没有 `float` 恰好等于" : fact Lexical.LiteralInexact
+| "与写成小数相同" : choice nearest_number unlike Lexical.FloatNearest
+
+clause "3.2.1i3" "41a9d7e4789e"
+| "其他位置上它是 `int`" : fact Lexical.WholeNumbers
+| "运算的操作数也是" : principle "A2.4" "`x * 2` takes both kinds, so the place does not ask for one"
+| "`60 * 60` 是运算" : fact Lexical.LiteralsWorkedOut
+
+clause "3.2.1j" "5417ed71881a"
 | "**已有值表达式**" : follows conv_meant from "A2.1" "A2.3" "A1.2" "A4.1"
 
 clause "3.2.2a" "a01a21a58af7"

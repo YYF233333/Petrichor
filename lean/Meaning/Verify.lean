@@ -885,7 +885,7 @@ def Expr.checkAll (c : Ctx) : List Expr → List Breach
   | [] => []
   | e :: es => e.check c none ++ c.need §"3.5.3b" e.loc (e.ty != .void) ++ Expr.checkAll c es
 
-/-- §3.1.1 §3.2.1i §2.6.2 §2.6.2.2 §2.6.2.2a §2.6.2.3 §2.6.2.3a §2.6.2.3b §2.6.2.3d The conversion is there and is the one that `s ⇒ t` says: `Types.conv`, of
+/-- §3.1.1 §3.2.1j §2.6.2 §2.6.2.2 §2.6.2.2a §2.6.2.3 §2.6.2.3a §2.6.2.3b §2.6.2.3d The conversion is there and is the one that `s ⇒ t` says: `Types.conv`, of
 which the slice needs the classes and their bases, `T?`, and containers that are the same or nothing. -/
 def Into.check (c : Ctx) : Into → List Breach
   | .mk e kind t => e.check c (some t) ++ c.need §"3.1.1" e.loc (Types.conv c.H [] {} e.ty t == some kind)

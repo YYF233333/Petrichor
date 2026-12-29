@@ -332,6 +332,11 @@ asked UnderscoreLast : (value "[1_, 1_.5, 1.5_, 0xF_, 0b1_]") => "[1, 1.5, 1.5, 
 /-- The smallest whole number, in each way of writing. -/
 asked LiteralLeast : (value "[-9223372036854775808, -0x8000000000000000, -0b1000000000000000000000000000000000000000000000000000000000000000]")
     => "[-9223372036854775808, -9223372036854775808, -9223372036854775808]"
+/-- A whole number that is written where a float is wanted, also behind a minus. -/
+asked LiteralToFloat : (run ["var x: float = 1", "var y: float = -0", "return [typeof(x), 1 / y]"]) => "[3, inf]"
+asked LiteralInexact : (run ["var x: float = 9007199254740993", "return x == 9007199254740992.0"]) => "true"
+/-- The numbers are worked out as they stand, and the result goes to the place. -/
+asked LiteralsWorkedOut : (run ["var x: float = 1 / 2", "return x"]) => "0.0"
 /-- A number that does not fit becomes another one, some with an error that stops nothing. -/
 asked LiteralOver : (c ∈ [("9223372036854775808", "-9223372036854775808", ""), ("-9223372036854775809", "9223372036854775807", ""),
   ("99999999999999999999", "9223372036854775807", "Cannot represent 99999999999999999999 as a 64-bit signed integer, since the value is too large."),

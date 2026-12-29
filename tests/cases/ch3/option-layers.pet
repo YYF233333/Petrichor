@@ -146,7 +146,7 @@ func returned() -> int??:
 	return None
 
 
-#> 3.2.1a 3.2.1i: they convert a value that has its type already
+#> 3.2.1a 3.2.1j: they convert a value that has its type already
 #> call show()
 #>   1.0
 #>   2.0
@@ -190,7 +190,7 @@ func going() -> Order:
 	return Order.GO(to = "a")  #! mismatch at `"a"`
 
 
-#> 3.2.1a 3.2.1i 3.1.1: what is given to a parameter has to fit it as well
+#> 3.2.1a 3.2.1j 3.1.1: what is given to a parameter has to fit it as well
 func halved(x: float) -> float:
 	return x / 2
 
@@ -198,7 +198,7 @@ func going() -> void:
 	print(halved("a"))  #! mismatch at `"a"`
 
 
-#> 3.2.1a 3.2.1i 3.1.1: and what is put into a variable, also later
+#> 3.2.1a 3.2.1j 3.1.1: and what is put into a variable, also later
 func going(text: String) -> void:
 	var x: float = 1
 	x = text  #! mismatch at `text`

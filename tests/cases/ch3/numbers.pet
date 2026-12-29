@@ -16,6 +16,24 @@
 	print(typeof(min(1, 2)), " ", typeof(min(1, 2.0)), " ", typeof(floor(7)), " ", typeof(lerp(1, 3, 1)))
 
 
+#> 3.2.1i 3.2.1i1 3.2.1i3: a whole number is a float where a float is wanted, with its sign, and an int elsewhere
+#> call written()
+#>   1.0 Some(-2.0) 0.0 3.0
+#>   [0.0, 0.5] [1.0, 0.5] 1.0
+#>   0.0 2.0 int float
+@reflect func written() -> void:
+	var a: float = 1
+	var b: float? = -2
+	var c: float = -0
+	var d: float = +(3)
+	print(a, " ", b, " ", c, " ", d)
+	var items: Array[float] = [0, 0.5]
+	print(items, " ", [1, 0.5], " ", max(1, 0.5))
+	var half: float = 1 / 2
+	var x := 1.0
+	print(half, " ", x * 2, " ", type_string(typeof(60 * 60)), " ", type_string(typeof(x * 2)))
+
+
 #> 3.5.3c: `wrap` counts with all 64 bits, which the engine's does not
 #> call far_away()
 #>   1 1 5 3

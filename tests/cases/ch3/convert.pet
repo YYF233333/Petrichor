@@ -36,7 +36,7 @@ func as_float(x: int) -> float:
 	print(written_nil)
 
 
-#> 3.1.1.2a 3.2.1a 3.2.1g2 3.2.1i: an int becomes a float wherever a float is asked for
+#> 3.1.1.2a 3.2.1a 3.2.1g2 3.2.1j: an int becomes a float wherever a float is asked for
 #> call to_float()
 #>   1.0
 #>   1.5
@@ -106,7 +106,7 @@ func as_number(b: bool) -> int:
 	print(maybe, " ", Tally(n = int(b)))
 
 
-#> 3.1.1.2a 4.4.1e: the nearest float, and of two equally near the even one
+#> 3.2.1i2 4.4.1e: the nearest float, and of two equally near the even one
 #> call rounded()
 #>   true
 #>   true

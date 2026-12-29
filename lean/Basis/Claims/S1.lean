@@ -204,11 +204,12 @@ clause "1.3.2b" "9546ea3a3027"
 | "（两者语义等价）" : worded "`null` for a `Variant` only, and `None` for an option only" "var a: int? = null"
 | "无独立内在类型" : principle "A3.2" "each `T?` has a `None` of its own, so what stands there says which one it is"
 
-clause "1.3.2c" "2f2677ba438c"
+clause "1.3.2c" "a9270aa04ed6"
 | "| 整数字面量" : fact WholeNumbers NumbersRefused
 | "每个数字后面" : fact WholeNumbers UnderscoreLast NumbersRefused
 | "上限为" : principle "A2.2" "in Godot a number that does not fit becomes another one, and the program goes on: the largest one with an error of the engine, or one from the other end without" unlike LiteralOver
 | "例外是 `2^63`" : fact LiteralLeast
+| "写在要 `float`" : names
 
 clause "1.3.2d" "971135fcfd7a"
 | "| 浮点字面量" : fact Floats
