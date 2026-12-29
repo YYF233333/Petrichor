@@ -3,9 +3,8 @@
 
 ## cases
   139 marks behind one of these or a syntax error
-   26 The compiler does not support parameters that take any number of values yet.
    20 The compiler does not support @export yet.
-   12 The compiler does not support this yet (functions: not written yet).
+   13 The compiler does not support this yet (functions: not written yet).
    10 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
     9 The compiler does not support @rpc yet.
     9 The compiler does not support this yet (a user-defined iterator).
@@ -30,7 +29,6 @@
    40 The compiler does not support this yet (functions: not written yet).
    32 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
    25 The compiler does not support this yet (a user-defined iterator).
-   23 The compiler does not support parameters that take any number of values yet.
    20 The compiler does not support this yet (calls: not written yet).
    15 The compiler does not support @rpc yet.
    10 The compiler does not support "_get" yet.
@@ -50,7 +48,7 @@
 ## steps
    81 a dictionary with keys or values of this type is not supported yet
    79 The compiler does not support this yet (a user-defined iterator).
-   63 The compiler does not support this yet (functions: not written yet).
+   65 The compiler does not support this yet (functions: not written yet).
    33 passing a value of this type to the host or taking one from it is not supported yet
    29 The compiler does not support this yet (assignment to a dictionary key written as a member).
    28 The compiler does not support this yet (calls: not written yet).
@@ -64,7 +62,6 @@
    12 Core-E: view: the value's type is not below it, or carries a holding that would be lost
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
    10 The compiler does not support this yet (what `is` shows here of the class of a variable).
-    9 The compiler does not support parameters that take any number of values yet.
     6 The compiler does not support this yet (`is_instance_of`).
     4 a value that contains itself by value is not supported yet
     2 The compiler does not support @tool yet.
@@ -72,4 +69,5 @@
     1 The compiler does not support this yet (a constant of this type).
     1 The compiler does not support this yet (a read-only constant container of this type).
     1 The compiler does not support this yet (constants: not written yet).
+    1 a function value as one with other parameters or another result is not supported yet
     1 the run time does not have func.from_callable yet
