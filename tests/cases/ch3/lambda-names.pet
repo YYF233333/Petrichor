@@ -208,7 +208,7 @@ func made() -> async func(int) -> void:
 		return g.call()))
 
 
-#> 2.3.2 3.3.5a: the name is known in the body, and in a default it is what it is outside
+#> 2.3.2a 3.3.5a: the name is known in the body, and in a default it is what it is outside
 #> call f()
 #>   5
 #>   2
@@ -218,3 +218,16 @@ func made() -> async func(int) -> void:
 	print(g.call())
 	var h := func me(me: int) -> int: return me
 	print(h.call(2))
+
+
+#> 2.3.2a 3.3.5a: a default sees the parameters before its own first, and one of a lambda in the body knows the name
+#> call f()
+#>   15
+#>   2
+@reflect func f() -> void:
+	var me := 5
+	print((func me(x: int = me, y: int = me + x) -> int: return x + y).call())
+	var g := func up(n: int) -> int:
+		var next := func(m: int = up.call(n - 1)) -> int: return m + 1
+		return 0 if n == 0 else next.call()
+	print(g.call(2))

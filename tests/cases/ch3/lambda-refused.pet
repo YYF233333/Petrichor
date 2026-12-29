@@ -131,7 +131,7 @@ func no_default(n: int) -> void:
 		f = func(x: int) -> int: return x
 
 
-#> 2.3.2: a default does not know the name of its lambda
+#> 2.3.2a: a default does not know the name of its lambda
 func in_default() -> void:
 	var g := func me(x: int = me.call(1)) -> int: return x  #! undeclared at `me.call(1)`
 	print(g.call())

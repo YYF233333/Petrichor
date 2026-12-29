@@ -76,8 +76,13 @@ behavior MatchShape "`match x:` 的分支要另起一行写成缩进块，`x` �
 
 behavior LambdaForm "lambda 可以有名字、参数类型、默认值、`...rest` 和返回类型，必须有函数体，不能单独成一句，加了括号也不能。要直接调用，先用括号括起来再写 `.call()`。"
   shown by LambdaForms LambdaNoBody LambdaAlone LambdaWithin LambdaCallable
-  open "名字起什么作用没有问。"
+  open "名字起什么作用见 LambdaName。"
   upstream "写明。proposals#8857 要让有名字的 lambda 单独成句，没有定。"
+
+behavior LambdaName "lambda 的名字不能拿来用：在它的函数体和参数默认值里写这个名字，找到的是外面的同名变量，外面没有就编译报错。"
+  shown by LambdaNameOutside LambdaNameUnknown
+  open "外面的同名成员没有问。"
+  upstream "未查。"
 
 behavior LambdaInLine "写在一行里的 lambda，函数体读到行尾，或读到外面的逗号、闭括号、冒号或 `else` 为止。在括号里也在行尾结束，下一行不能再接 `.size()`。函数体里自己的括号没有关上时，接着读下一行。行末的 `\\` 把下一行接进函数体。几条语句之间要写 `;`。漏写时，`var g = func(): a() b()` 不报错，但 `b()` 不在 lambda 里，建 `g` 时就执行了。在括号里漏写报错。函数体后面不能写点号或运算符，末尾的 `;` 后面不能紧接外面的逗号。"
   shown by LambdaToComma LambdaNoSeparator LambdaNoSeparatorBrackets LambdaToColon LambdaToAccessor LambdaNotBehind LambdaSemicolonLast LambdaLineInBrackets LambdaLineGoesOn LambdaInnerBrackets LambdaSlash LambdaSlashInBrackets

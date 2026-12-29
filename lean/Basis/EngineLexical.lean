@@ -181,6 +181,10 @@ asked AccessorsInLine : "var x: get: return 1\n" => "refused" saying "1: Parse E
 
 /-! ## Lambdas -/
 
+/-- The name of a lambda is that of a variable around it, in its default and in its body. -/
+asked LambdaNameOutside : (run ["var me := 5", "var g := func me(x: int = me): return [x, me]", "return g.call()"]) => "[5, 5]"
+asked LambdaNameUnknown : (c ∈ ["func up(x: int = up.call(1)): return x", "func up(x: int): return up.call(x)"].zipIdx) (.script (20350 + c.2) (run ["var g := " ++ c.1, "return g"]))
+    => "refused" saying "2: Parse Error: Identifier \"up\" not declared in the current scope."
 asked LambdaToComma : (run ["return [func(): return 1, func(): return 2].size()"]) => "2"
 /-- What the last statement cannot take ends the body as well: the `:` and the `else` of what stands around the lambda. -/
 asked LambdaToColon : (c ∈ [["return {func(): return 1: 2}.size()"], ["return [5 if func(): return 1 else 6].size()"], ["if func(): return 1: return 1"], ["match func(): return 1:", "\t_: return 1"]].zipIdx)

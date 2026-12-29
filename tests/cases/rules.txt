@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 091f564e231d. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 204d8c7a4e83. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -196,7 +196,8 @@
 2.2.4c 28cad6b1bad5 后备存储直达规则  ：在承担本层属性  x  访问器角色的函数体（及该函数形参默认式）内部，直接以裸名  x  或指向当
 2.2.4d 5731076289d3 免交付条件与槽位保留  ：若属性声明了  get ，且该实际类各层拥有后备存储直达资格的所有访问器正文（含  super
 2.3.1 d6164a758444 声明顺序  ：类型级成员（字段、方法、常量、嵌套类型）先登记本层全部声明头再检查，支持同层及跨文件合法互引；函数体内的局
-2.3.2 50594ea071aa 遮蔽（Shadowing）与块归属  ：同一语句块内禁止同名局部重复声明。函数（含 lambda 与内联  set(v)
+2.3.2 d6d1d2067392 遮蔽（Shadowing）与块归属  ：同一语句块内禁止同名局部重复声明。函数（含 lambda 与内联  set(v) | What it said of the name of a lambda stands in 2.3.2a; the cases hold as they did
+2.3.2a a7901323ebbb 带名 lambda  ： func self_name(...):  在其自身体内可通过  self_name  递归引 | Was in 2.3.2, and now says that a default is not in the body; the cases gave that before, one is new
 2.3.3 ee525e66e093 裸名查找优先级（由近及远）  ：
 2.3.3a 10cf4546471f 特例（直接调用全局工具函数）  ：形如  name(args...)  的未限定直接调用，若  name  命中语言预置
 2.3.3b 5475bf1636b0 常规值位置  ：词法局部/形参/捕获 → 当前类及其  extends  继承链 → 逐层外围类的  静态可达声明  （

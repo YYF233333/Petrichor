@@ -178,8 +178,9 @@ review | ch3/lambda-defaults.pet | 3.4.4c2 3.7.1.5a 4.3.1.2d: a default that alw
 review | ch3/lambda-defaults.pet | 3.2.2e 3.5.4.2: what a default leaves with is a source also where a call works out its types from the lambda
 author | ch3/lambda-defaults.pet | 3.5.4.4 3.5.4.3: a type that is written with either of two lambdas is enough, and so is a default for each, or another argument
 review | ch3/lambda-names.pet | 2.3.2 3.2.2c: a name and a type from the default, in a lambda whose own result is not written
-review | ch3/lambda-names.pet | 2.3.2 3.3.5a: the name is known in the body, and in a default it is what it is outside
-review | ch3/lambda-refused.pet | 2.3.2: a default does not know the name of its lambda
+review | ch3/lambda-names.pet | 2.3.2a 3.3.5a: the name is known in the body, and in a default it is what it is outside
+author | ch3/lambda-names.pet | 2.3.2a 3.3.5a: a default sees the parameters before its own first, and one of a lambda in the body knows the name
+review | ch3/lambda-refused.pet | 2.3.2a: a default does not know the name of its lambda
 review | ch3/lambda-refused.pet | 2.3.2 3.2.2c: within a lambda whose own result is not written, a call by the name is checked all the same
 author | ch3/lambda-refused.pet | 3.5.4.4: the default of one lambda does not tell the type of the other one, in whatever order they stand
 review | ch3/places.pet | 3.5.5.1: brackets do not change whether something can be written
