@@ -168,6 +168,21 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   	var u := None if c else v        # Variant?, and Variant by the spec
   	var p: Variant? = q              # mismatch, and allowed by the spec
   ```
+- A class with type parameters alone, or one inside it, is `[unsupported]` as a script, as in `var s: Script = Box` for `class Box[T]` (spec §2.7.2 point 5, which has one script for all of them). Now `Box[int]` and `Box[String]` have a script each, which the label of an `Array[Box[int]]` needs to tell the two apart. The case "a generic class alone is one Script resource" in `ch3/static-values.pet` waits for it.
+- A method of the engine that takes any number of arguments is `[unsupported]` as a value, as in `var g := node.call` or `emit_signal`. `ofEngine` in `lean/Front/Check/Read.lean` leaves it out.
+- A method that takes a class above the one in the function type that is wanted, or gives one below it, is `[unsupported]` there, though the checker accepts it (spec §2.6.3 point 1). A static one is alike:
+  ```gdscript
+  class A:
+  	pass
+  class B extends A:
+  	pass
+
+  func make(x: A) -> B:
+  	return B.new()
+
+  func f() -> void:
+  	var g: func(B) -> A = make
+  ```
 
 ## Runtime
 
@@ -195,7 +210,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   print(q, " ", key[0], " ", key[1])  # [1, 2] [1] [1] by the spec, [1, 2] [1, 2] [1, 2] now
   ```
 - `hash()` of a constant differs from that of the same value at run time (spec §4.4.3 point 3). With `const ONE: Array[int] = [1]` and `const H := ONE.hash()`, `H == ONE.hash()` is `false`.
-- A static container whose items are of a class of this language leaves an object at exit, even when it is empty again or was only read: `static var host: Array[Other] = []` with `class Other extends RefCounted`, and a function that prints `len(host)`. `Array[Gradient]` leaves none. `static var one: Other?` that still holds an object at exit leaves two. The cause is not looked into.
+- A static container whose items are of a class of this language leaves an object at exit, even when it is empty again or was only read: `static var host: Array[Other] = []` with `class Other extends RefCounted`, and a function that prints `len(host)`. `Array[Gradient]` leaves none. `static var one: Other?` that still holds an object at exit leaves two. `static var one: Script = Other` leaves one if the file is loaded by itself, and none in a project. The cause is not looked into.
 - Check shutdown when a resource cycle goes only through a nested class or a struct in the same file. Compare release and the values visible during `NOTIFICATION_PREDELETE` with the direct and indirect cases in `tests/exec/project_build/closing_circle`. Also check a reload while a task is suspended (§6.6.3).
 - Bindings of this library on objects that outlive it. The engine frees GDExtensionManager, ResourceUID, IP, Time and the GDExtension objects only after it has closed this library (docs/engine-facts.md), so `free_bindings_left()` (`src/adapter/register_types.cpp`, `a664ae90`) frees this library's bindings on the singletons recorded by instance ID at the last level initialized, and on the GDExtension objects. Left (12-17):
   - a singleton registered after that record, as by `Engine.register_singleton`;

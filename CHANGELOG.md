@@ -24,6 +24,10 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime reports `RequiredMissing` where `instantiate()` of a bare `PackedScene` makes a node without a required member, as with a `PackedScene[T]`, where the instance was handed over ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
+- Runtime takes a method for the same function through a base class, an interface or the class itself also where the class overrides it with more parameters, so after `s.connect(base.f)` the query `s.is_connected(sub.f)` is `true` for the same object, where it was `false` ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
+- Language takes `null` from a bare array as `None` in `append_array()` for an `Array[int?]` and the like, where it reported `ElementType`, and in a loop as `for x: int? in bare` ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
+- Runtime reports `ObjectFreed` for a static method of the engine behind a freed object, as in `node.get_orphan_node_ids()`, where the call went through ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
 - Language builds a literal that has no type by itself for the literal on the other side of an operator, so `[] == [1.0]` is `false` and `{1: 2} != {}` is `true`, where both were errors; two literals that have a type each keep it whichever stands first, so `([1.0] if c else None) == Some([1])` is an error, as it was the other way around ([36ae891f](https://github.com/YYF233333/Petrichor/commit/36ae891f)).
 - Runtime reports an error in a called function, an accessor, a callback or a default before it releases what the functions on the way out hold, and first stops the child tasks of the method or task that ends, where a released object could still wake one ([33c54815](https://github.com/YYF233333/Petrichor/commit/33c54815)).
 - Language builds a literal for the type on the other side of a comparison also where `Some` or a condition with `None` stands around one of them, as in `[] == Some([1])` and `[] in [Some([1])]`, where it reported an error ([d7b7b36a](https://github.com/YYF233333/Petrichor/commit/d7b7b36a)).
@@ -94,6 +98,9 @@ Writing entries:
 
 ### Added
 
+- Language takes constructors and static methods as functions, as in `names.map(Item.new)`, `hit.connect(Pool.count)` and `var f := JSON.stringify`, also of a class with type arguments, and sets the class up when the function is called ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
+- Language takes the name of a class of this language, or the `preload()` of its file, for its `Script` where a value is wanted, as in `node.set_script(Unit)` and `items.get_typed_script() == Item`, except for a class with type parameters ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
+- Language supports `callv()` on functions with a signature: the items of an array that is written there are checked as arguments, those of another array with a type are converted, and those of a bare array are looked at when it is called, with `CallArgs` where they do not fit ([1e7a2ea2](https://github.com/YYF233333/Petrichor/commit/1e7a2ea2)).
 - Language lets a lambda with a name call itself by that name, as in `var f := func fact(n: int) -> int: return 1 if n < 2 else n * fact.call(n - 1)`, without holding itself ([2c9d1d78](https://github.com/YYF233333/Petrichor/commit/2c9d1d78)).
 - Language converts the error that `r?` leaves with to the error type of the function, also inside the `Option` that the function returns, so a `Result[int, int]` can be asked in a function that returns `Result[bool, float]?`, where both had to have the same error type ([0b1e2b3e](https://github.com/YYF233333/Petrichor/commit/0b1e2b3e)).
 - Language evaluates a struct's field defaults in declaration order for each element added by `resize(n)` and each missing key in `get_or_add(key)`, including in generic functions ([fdcc196b](https://github.com/YYF233333/Petrichor/commit/fdcc196b)).
