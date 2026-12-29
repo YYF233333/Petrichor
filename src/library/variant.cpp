@@ -39,9 +39,6 @@ bool copy_out(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse
 	if (is_gone(p_value) || !lend_item(p_type, p_value, slots, p_use)) {
 		return false;
 	}
-	if (p_use == ItemUse::PROBE && is_typed_scene(p_type) && !has_root(slots[0], *p_type.args[0])) {
-		return false;
-	}
 	if (p_type.kind == exec::ValueKind::ARRAY || p_type.kind == exec::ValueKind::DICTIONARY) {
 		if (p_use == ItemUse::PROBE && !std::all_of(p_type.args.begin(), p_type.args.end(), [](const Type *t) { return tag_proves(*t); })) {
 			return false;

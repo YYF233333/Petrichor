@@ -158,7 +158,7 @@ Targets collect_targets(std::vector<exec::EntryRef> p_pending, Statics &r_static
 				}
 				continue;
 			}
-			p_pending.push_back(Runtime::task_body(ask));
+			add(Runtime::request_entries(ask));
 			static_initializers(ask, r_statics);
 			if (const exec::Class *made = Runtime::made_class(ask)) {
 				add(class_entries(*made));
@@ -328,7 +328,9 @@ std::vector<const exec::Image *> owners(std::vector<const exec::Image *> p_pendi
 			p_pending.push_back(site->target.image);
 		}
 		for (const exec::RequestFn &ask : image->asks) {
-			p_pending.push_back(Runtime::task_body(ask).image);
+			for (const auto &entry : Runtime::request_entries(ask)) {
+				p_pending.push_back(entry.image);
+			}
 		}
 	}
 	return found;

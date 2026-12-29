@@ -1,0 +1,412 @@
+#> each case is a program
+# §6.4.1: which arrays and dictionaries `try_from` hands on as they are, and which it makes anew.
+
+
+#> 6.4.1j 6.1.2.2a: an array with the tag of the type is the same array, seen from both sides
+#> call shared()
+#>   [1, 2, 3, 4] [1, 2, 3, 4]
+@reflect func shared() -> void:
+	var xs: Array[int] = [1, 2]
+	var got := Array[int].try_from(xs).unwrap()
+	got.append(3)
+	xs.append(4)
+	print(xs, " ", got)
+
+
+#> 6.4.1j 6.1.2.2e: one without the tag gives a new array, also where no item has to change or there is none
+#> call made()
+#>   [1, 2] [1, 2, 3]
+#>   [1.0, 2.0] [1, 2, 3]
+#>   [] [3]
+@reflect func made() -> void:
+	more([1, 2])
+	more([1.0, 2.0])
+	more([])
+
+func more(bare: Array) -> void:
+	var got := Array[int].try_from(bare).unwrap()
+	got.append(3)
+	print(bare, " ", got)
+
+
+#> 6.4.1j 6.4.1o: one item that does not fit refuses the array, and the source stays as it was
+#> call refused()
+#>   Err [1.0, 2.5]
+#>   Err [1.0, <null>]
+#>   Err [1.0, true]
+#>   Err [1.0, "2"]
+#>   Err [1.0, [2]]
+@reflect func refused() -> void:
+	for bare: Array in [[1.0, 2.5], [1.0, null], [1.0, true], [1.0, "2"], [1.0, [2]]]:
+		match Array[int].try_from(bare):
+			Ok(var xs): print("Ok ", xs)
+			Err(_): print("Err ", bare)
+
+
+#> 6.4.1j 6.1.2.2c 6.1.1b: an enum has the tag of whole numbers, so its array is shared if every number is a name
+#> call ways()
+#>   [0, 1, 0]
+#>   [0, 1, 0, 1]
+#>   Err [0, 5]
+#>   [0.0, 1.0] [0, 1, 0]
+enum Way { UP, DOWN }
+
+@reflect func ways() -> void:
+	var ints: Array[int] = [0, 1]
+	var got := Array[Way].try_from(ints).unwrap()
+	got.append(Way.UP)
+	print(ints)
+	Array[int].try_from(got).unwrap().append(1)
+	print(got)
+	ints = [0, 5]
+	print("Err " if Array[Way].try_from(ints).ok() == None else "Ok ", ints)
+	var floats: Array = [0.0, 1.0]
+	got = Array[Way].try_from(floats).unwrap()
+	got.append(Way.UP)
+	print(floats, " ", got)
+
+
+#> 6.4.1j 6.1.2.2c: `Array[Node?]` has the tag of `Array[Node]`, so only what is in it decides
+#> call nodes()
+#>   2 2
+#>   Err Ok
+#>   3
+@reflect func nodes() -> void:
+	var some: Array[Node?] = [Node.new()]
+	var got := Array[Node].try_from(some).unwrap()
+	some.append(got[0])
+	print(some.size(), " ", got.size())
+	some.append(None)
+	print(said(Array[Node].try_from(some)), " ", said(Array[Node?].try_from(some)))
+	print(got.size())
+	got[0].free()
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1j 6.1.2.2e: the tag of a derived class or of a base is another one, and the objects in a new array are the same
+#> call classes()
+#>   1 2 true
+#>   2 3 true
+#>   Err
+@reflect func classes() -> void:
+	var flat := Node2D.new()
+	var plain := Node.new()
+	var narrow: Array[Node2D] = [flat]
+	var wide := Array[Node].try_from(narrow).unwrap()
+	wide.append(plain)
+	print(narrow.size(), " ", wide.size(), " ", wide[0] == flat)
+	var nodes: Array[Node] = [flat, flat]
+	var back := Array[Node2D].try_from(nodes).unwrap()
+	back.append(flat)
+	print(nodes.size(), " ", back.size(), " ", back[0] == flat)
+	print("Err" if Array[Node2D].try_from(wide).ok() == None else "Ok")
+	flat.free()
+	plain.free()
+
+
+#> 6.1.2.1d3 6.4.1j: an array that is shared goes on with a node in it that is gone
+#> needs Godot
+#> call shared()
+#>   2 false
+#>   1 1
+#>   2 false
+class Enemy extends Node:
+	var hp: int = 3
+
+@reflect func shared() -> void:
+	var nodes: Array[Node] = [Node.new(), Node.new()]
+	nodes[0].free()
+	var got := Array[Node].try_from(nodes).unwrap()
+	print(got.size(), " ", is_instance_valid(got[0]))
+	nodes.remove_at(0)
+	print(nodes.size(), " ", got.size())
+	got[0].free()
+	var enemies: Array[Enemy] = [Enemy.new(), Enemy.new()]
+	enemies[1].free()
+	var seen := Array[Enemy].try_from(enemies).unwrap()
+	print(seen.size(), " ", is_instance_valid(seen[1]))
+	seen[0].free()
+
+
+#> 6.1.2.1d1 6.1.2.1d2 6.4.1j: each item of a new array is handed over by itself, and a node that is gone fits only a Variant
+#> needs Godot
+#> call one_by_one()
+#>   Err Err Err Err
+#>   Ok Ok
+@reflect func one_by_one() -> void:
+	var node := Node.new()
+	var bare: Array = [node]
+	var table: Dictionary = {"a": node}
+	node.free()
+	print(said(Array[Node].try_from(bare)), " ", said(Array[Node?].try_from(bare)), " ", said(Array[Object].try_from(bare)), " ", said(Dictionary[String, Node].try_from(table)))
+	print(said(Array[Variant].try_from(bare)), " ", said(Array.try_from(bare)))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1j 6.1.2.2e: a plain array takes every one as it is, which keeps its tag
+#> call plain()
+#>   [1, 2]
+#>   ! ElementType at `got.append("a")`
+@reflect func plain() -> void:
+	var xs: Array[int] = [1]
+	var got := Array.try_from(xs).unwrap()
+	got.append(2)
+	print(xs)
+	got.append("a")
+
+
+#> 6.4.1j 6.4.1m 6.1.2.2c: `Array[Variant]` has no tag, so an array of ints gives a new one and a plain array is shared
+#> call anything()
+#>   [1] [1, "a"]
+#>   [1, <null>, "a"]
+@reflect func anything() -> void:
+	var xs: Array[int] = [1]
+	var got := Array[Variant].try_from(xs).unwrap()
+	got.append("a")
+	print(xs, " ", got)
+	var bare: Array = [1, null]
+	Array[Variant].try_from(bare).unwrap().append("a")
+	print(bare)
+
+
+#> 6.4.1j: around an array that needs no change a new one shares it, and makes only the others
+#> call inner()
+#>   [[1, 5]] [[1, 5], [9]]
+#>   [[1, 5, 6], [2]] [[1, 5, 6], [2, 7]]
+#>   [[1, 5, 6], [3]]
+@reflect func inner() -> void:
+	var ints: Array[int] = [1]
+	var bare: Array = [ints]
+	var got := Array[Array[int]].try_from(bare).unwrap()
+	ints.append(5)
+	got.append([9])
+	print(bare, " ", got)
+	var rows: Array[Array] = [ints, [2]]
+	got = Array[Array[int]].try_from(rows).unwrap()
+	got[0].append(6)
+	got[1].append(7)
+	print(rows, " ", got)
+	rows = [ints]
+	Array[Array[int]].try_from(rows).unwrap().append([3])
+	print(rows)
+
+
+#> 6.4.1j 6.1.2.2e: a read-only array that is shared stays so, a new one can be written
+#> call locked()
+#>   [1.0] [1, 2]
+#>   true [1, 2]
+#>   ! ReadOnly at `got.append(3)`
+@reflect func locked() -> void:
+	var bare: Array = [1.0]
+	bare.make_read_only()
+	var made := Array[int].try_from(bare).unwrap()
+	made.append(2)
+	print(bare, " ", made)
+	var xs: Array[int] = [1, 2]
+	xs.make_read_only()
+	var got := Array[int].try_from(xs).unwrap()
+	print(got.is_read_only(), " ", got)
+	got.append(3)
+
+
+#> 6.4.1j 6.1.2.2e: a dictionary is shared if both its tags are those of the type
+#> call tables()
+#>   { "a": 1, "b": 2 }
+#>   { "a": 1, "b": 2, "c": 3 }
+#>   { &"a": 1 } { "a": 1, "b": 2 }
+#>   { "a": 1 } { "a": 1.0, "b": 0.5 }
+#>   { "a": 1 } { "a": 1, "b": 2 }
+#>   { "a": 1 } { "a": 1, "b": "x" }
+@reflect func tables() -> void:
+	var table: Dictionary[String, int] = {"a": 1}
+	var same := Dictionary[String, int].try_from(table).unwrap()
+	same["b"] = 2
+	print(table)
+	var plain := Dictionary.try_from(table).unwrap()
+	plain["c"] = 3
+	print(table)
+	var by_name: Dictionary[StringName, int] = {"a": 1}
+	var by_text := Dictionary[String, int].try_from(by_name).unwrap()
+	by_text["b"] = 2
+	print(by_name, " ", by_text)
+	table = {"a": 1}
+	var floats := Dictionary[String, float].try_from(table).unwrap()
+	floats["b"] = 0.5
+	print(table, " ", floats)
+	var bare: Dictionary = {"a": 1}
+	by_text = Dictionary[String, int].try_from(bare).unwrap()
+	by_text["b"] = 2
+	print(bare, " ", by_text)
+	var any := Dictionary[String, Variant].try_from(table).unwrap()
+	any["b"] = "x"
+	print(table, " ", any)
+
+
+#> 6.4.1j 6.4.1o: what is in a dictionary has to fit as well, with the tags of the type and without
+#> call entries()
+#>   Err Err Err
+#>   Err Err Err
+#>   Ok({ "a": 1 }) Ok({ 0: "up" })
+enum Way { UP, DOWN }
+
+@reflect func entries() -> void:
+	var ints: Dictionary[String, int] = {"a": 0, "b": 5}
+	var nodes: Dictionary[String, Node?] = {"a": None}
+	var numbers: Dictionary[int, String] = {5: "far"}
+	print(said(Dictionary[String, Way].try_from(ints)), " ", said(Dictionary[String, Node].try_from(nodes)), " ", said(Dictionary[Way, String].try_from(numbers)))
+	print(said(Dictionary[String, int].try_from({"a": 1.5})), " ", said(Dictionary[String, int].try_from({"a": null})), " ", said(Dictionary[String, int].try_from({5: 1})))
+	print(Dictionary[String, Way].try_from({"a": 1.0}), " ", Dictionary[Way, String].try_from({0.0: "up"}))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1: two keys that the type makes one are refused, whatever their values are
+#> call one_key()
+#>   Err Err
+#>   Err
+#>   Err
+#>   { 1: "a", 1.0: "b" }
+#>   Ok({ 2: "a", 1: "b" })
+#>   Ok({ "a/b": 1, "c": 2 })
+enum Way { UP, DOWN }
+
+@reflect func one_key() -> void:
+	var twice: Dictionary = {1: "a", 1.0: "b"}
+	print(said(Dictionary[int, String].try_from(twice)), " ", said(Dictionary[int, String].try_from({1.0: "a", 1: "a"})))
+	print(said(Dictionary[String, int].try_from({"a/b": 1, ^"a/b": 2})))
+	print(said(Dictionary[Way, int].try_from({0: 1, 0.0: 2})))
+	print(twice)
+	print(Dictionary[int, String].try_from({2.0: "a", 1.0: "b"}))
+	print(Dictionary[String, int].try_from({^"a/b": 1, "c": 2}))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1 3.1.1.2a: two whole numbers that round to one float are one key as well
+#> call rounded()
+#>   Ok({ 1.0: "a", 2.0: "b" })
+#>   Err
+@reflect func rounded() -> void:
+	print(Dictionary[float, String].try_from({1: "a", 2.0: "b"}))
+	var big: Dictionary = {9007199254740992: "a", 9007199254740993: "b"}
+	print("Err" if Dictionary[float, String].try_from(big).ok() == None else "Ok")
+
+
+#> 6.4.1: an array in itself is refused only where it would have to be made anew within itself
+#> call within_itself()
+#>   false true
+#>   Err Err
+#>   true true
+#>   [[]]
+@reflect func within_itself() -> void:
+	var xs: Array = []
+	xs.append(xs)
+	var got := Array[Array].try_from(xs).unwrap()
+	print(is_same(got, xs), " ", is_same(got[0], xs))
+	print(said(Array[Array[int?]].try_from(xs)), " ", said(Array[Array[Array]].try_from(xs)))
+	print(is_same(Array.try_from(xs).unwrap(), xs), " ", is_same(Array[Variant].try_from(xs).unwrap(), xs))
+	xs.clear()
+	print(got)
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1: where its tag is that of the type at each step, nothing is made and it is shared
+#> call shared_in_itself()
+#>   true
+#>   true Err
+@reflect func shared_in_itself() -> void:
+	var rows: Array[Array] = []
+	rows.append(rows)
+	print(is_same(Array[Array[Array]].try_from(rows).unwrap(), rows))
+	rows.clear()
+	var table: Dictionary = {}
+	table["self"] = table
+	var got := Dictionary[String, Dictionary].try_from(table).unwrap()
+	print(is_same(got["self"], table), " ", "Err" if Dictionary[String, Dictionary[String, int]].try_from(table).ok() == None else "Ok")
+	table.clear()
+
+
+#> 6.4.1 6.4.1n: a struct that is read from a dictionary in itself is refused, by one step or by several
+#> call trees()
+#>   Err
+#>   Err
+#>   Err
+#>   Ok(Tree(kids = [Tree(kids = []), Tree(kids = [Tree(kids = [])])]))
+struct Tree:
+	var kids: Array[Tree] = []
+
+@reflect func trees() -> void:
+	var d: Dictionary = {}
+	d["kids"] = [d]
+	print(said(Tree.try_from(d)))
+	d.clear()
+	var kids: Array = []
+	kids.append({"kids": kids})
+	print(said(Array[Tree].try_from(kids)))
+	kids.clear()
+	d["kids"] = [{}, {"kids": [d]}]
+	print(said(Tree.try_from(d)))
+	d.clear()
+	print(Tree.try_from({"kids": [{}, {"kids": [{}]}]}))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1: the same container at two places is no loop, and is converted at each
+#> call twice()
+#>   Ok([P(x = 1, y = 2), P(x = 1, y = 2)])
+#>   [[Some(1), None, Some(3)], [Some(1), None]] [1, <null>]
+#>   Ok(Pair(left = P(x = 1, y = 2), right = P(x = 1, y = 2)))
+struct P:
+	var x: int
+	var y: int = 2
+
+struct Pair:
+	var left: P
+	var right: P
+
+@reflect func twice() -> void:
+	var d: Dictionary = {"x": 1}
+	print(Array[P].try_from([d, d]))
+	var ys: Array = [1, null]
+	var got := Array[Array[int?]].try_from([ys, ys]).unwrap()
+	got[0].append(3)
+	print(got, " ", ys)
+	print(Pair.try_from({"left": d, "right": d}))
+
+
+#> 6.4.1j 6.4.1i 3.1.2d 6.4.1o: one kind of container is no other, for a packed array too
+#> call kinds()
+#>   Err Err Err Err
+#>   Err Err Err
+#>   Err Err Ok(None) Ok(Some([1]))
+@reflect func kinds() -> void:
+	print(said(Array[int].try_from({})), " ", said(Array.try_from({})), " ", said(Dictionary.try_from([])), " ", said(Dictionary[String, int].try_from([])))
+	print(said(Array[int].try_from(PackedInt64Array([1]))), " ", said(Array.try_from(PackedInt64Array([1]))), " ", said(PackedInt64Array.try_from([1])))
+	print(said(Array[int].try_from(null)), " ", said(Array.try_from(null)), " ", Array[int]?.try_from(null), " ", Array[int]?.try_from([1.0]))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"

@@ -86,6 +86,7 @@ func.to_delivery src/adapter
 object.new src/adapter
 class.script src/adapter
 resource.preloaded src/adapter
+value.decode src/library/decode.cpp
 # The loader makes these of the entry that the row names (src/exec/function.h).
 func.new.script.C.func.f src/exec
 func.self.script.C.func.f src/exec
@@ -98,7 +99,6 @@ func.method.script.C.self.m src/exec
 func.method.engine.Class.m.script.C.func.f src/exec
 
 LATER:
-value.decode
 func.from_callable
 signal.from_raw
 variant.accept

@@ -1,0 +1,7 @@
+class_name Cell[T]
+# A generic class with a struct of its own.
+
+pub struct Entry:
+	var item: T
+	var others: Array[T] = []
+	var twin: T? = None

@@ -265,13 +265,19 @@ def storage (ν : Names) (name : String) : M UInt32 := do
   let wpres ← s.wpres.mapM (copyPre ν)
   addStorage { s with name := ← ν.family name, targs, locators, content, pres, wpres }
 
-/-- Types held by value, stopping at handles. A cycle reaches its starting type again. -/
-def contained (p : CoreK.Program) (t : CoreK.TyId) : List CoreK.TyId := go (p.types.size + 1) [t] []
+/-- Types held by value, optionally following container items. A cycle reaches its starting type again. -/
+def contained (p : CoreK.Program) (t : CoreK.TyId) (items := false) : List CoreK.TyId := go (p.types.size + 1) [t] []
 where
+  parts (u : CoreK.TyId) : List CoreK.TyId :=
+    if items then
+      match p.types[u.toNat]? with
+      | some (.named "Array" args) | some (.named "Dictionary" args) => args.toList
+      | _ => (p.kindOf u).parts
+    else (p.kindOf u).parts
   go : Nat → List CoreK.TyId → List CoreK.TyId → List CoreK.TyId
     | 0, _, seen => seen
     | n + 1, front, seen =>
-      let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
+      let next := (front.flatMap parts).eraseDups.filter (!seen.contains ·)
       if next.isEmpty then seen else go n next (seen ++ next)
 
 /-- After specialization only a Variant or a packed array in a value field
@@ -299,6 +305,12 @@ def copyRequest (ν : Names) (r : CoreK.Request) (key : String) : M (UInt32 × C
   let replies ← r.replies.mapM fun y => return { y with payload := ← y.payload.mapM (copyType ν) }
   let pres ← r.pres.mapM (copyPre ν)
   let sigma := (← get).sigma
+  if r.name == "value.decode" then
+    for t in targs do
+      if (t :: contained sigma t true).any fun u => match sigma.types[u.toNat]? with
+          | some (.func ..) | some (.named "Signal" #[_]) => true
+          | _ => false then
+        stop "decoding a function or signal with a signature is not supported yet"
   let held (at_ : Array UInt32) := if r.releases then at_ else at_.filter fun i => (params[i.toNat]?).any sigma.owns
   let r := { r with
     name := key, targs, params, pres, take := held r.take, borrows := held r.borrows

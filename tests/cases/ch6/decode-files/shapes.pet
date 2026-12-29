@@ -1,0 +1,32 @@
+class_name Shapes
+# Structs whose defaults need this file.
+
+pub const SIDES := 4
+
+pub static var made: int = started()
+
+static var nothing: int = 0
+
+pub struct Mark:
+	var n: int = numbered()
+
+pub struct Shape:
+	var name: String
+	var sides: int = SIDES
+	var area: float = measured()
+	var mark: Mark = Mark()
+
+pub struct Broken:
+	var item: Item = Item.new("first")
+	var n: int = 1 / nothing
+
+static func started() -> int:
+	print("start")
+	return 1
+
+static func measured() -> float:
+	return made * 0.5
+
+static func numbered() -> int:
+	made += 1
+	return made

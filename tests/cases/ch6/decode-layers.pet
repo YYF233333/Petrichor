@@ -1,0 +1,245 @@
+#> each case is a program
+# §6.4.1: enums with payloads, `Result` and the layers of `T?` out of data, and all of them there and back.
+
+
+#> 6.4.1n 6.4.1g: a case is found by its whole name in "$variant", and has all its fields
+#> call cases()
+#>   Ok(Load.Nothing) Ok(Load.Nothing)
+#>   Ok(Load.Filled(n = 1, label = "a"))
+#>   Err Err Err
+#>   Err Err Err
+#>   Err Err Err Err
+enum Load { Nothing, Filled(n: int, label: String) }
+
+@reflect func cases() -> void:
+	print(Load.try_from({"$variant": "Nothing"}), " ", Load.try_from({"n": 1, "$variant": "Nothing"}))
+	print(Load.try_from({"label": &"a", "$variant": "Filled", "n": 1.0}))
+	print(said({"$variant": "Gone"}), " ", said({"$variant": "nothing"}), " ", said({"$variant": "Load.Nothing"}))
+	print(said({"$variant": "Filled", "n": 1}), " ", said({"$variant": "Filled", "n": null, "label": "a"}), " ", said({"$variant": "Filled"}))
+	print(said("Nothing"), " ", said(0), " ", said({}), " ", said({"$variant": 0}))
+
+func said(v: Variant) -> String:
+	return "Err" if Load.try_from(v).ok() == None else "Ok"
+
+
+#> 6.4.1i 6.4.1n: only where null could mean two things a value that is there has a layer written down
+#> call layers()
+#>   Ok(None) Ok(None) Ok(None) Ok(<null>)
+#>   Ok(Some(5)) Err Err Err
+#>   Ok(Some(Some(5))) Ok(Some(5)) Err
+#>   Ok(Some(None)) Ok(Some(<null>))
+#>   Err Err Err Err
+#>   Ok(Some(Some(Some(7)))) Ok(Some(Some(None))) Err
+#>   Ok([None, Some(None), Some(Some(3))])
+@reflect func layers() -> void:
+	print(int?.try_from(null), " ", int??.try_from(null), " ", Variant?.try_from(null), " ", Variant.try_from(null))
+	var five: Variant = {"$variant": "Some", "value": 5}
+	var nothing: Variant = {"$variant": "Some", "value": null}
+	print(int?.try_from(5), " ", said(int??.try_from(5)), " ", said(Variant?.try_from(5)), " ", said(int???.try_from(5)))
+	print(int??.try_from(five), " ", Variant?.try_from(five), " ", said(int?.try_from(five)))
+	print(int??.try_from(nothing), " ", Variant?.try_from(nothing))
+	print(said(int??.try_from({"$variant": "Some"})), " ", said(int??.try_from({"$variant": "None"})), " ", said(int??.try_from({"$variant": "Some", "value": "5"})), " ", said(int??.try_from({"value": 5})))
+	print(int???.try_from({"$variant": "Some", "value": {"$variant": "Some", "value": 7}}), " ", int???.try_from({"$variant": "Some", "value": nothing}), " ", said(int???.try_from({"$variant": "Some", "value": 7})))
+	print(Array[int??].try_from([null, nothing, {"$variant": "Some", "value": 3.0}]))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1i: a struct or an enum with payloads is never null, so `T?` of one has no layer written down
+#> call no_layer()
+#>   Ok(None) Ok(Some(P(x = 1))) Err
+#>   Ok(Some(Load.Nothing)) Ok(Some(Ok(1)))
+struct P:
+	var x: int
+
+enum Load { Nothing, Filled(n: int) }
+
+@reflect func no_layer() -> void:
+	print(P?.try_from(null), " ", P?.try_from({"x": 1}), " ", "Err" if P?.try_from({"$variant": "Some", "value": {"x": 1}}).ok() == None else "Ok")
+	print(Load?.try_from({"$variant": "Nothing"}), " ", Result[int, String]?.try_from({"$variant": "Ok", "value": 1}))
+
+
+#> 6.4.1h 6.4.1n: a `Result` has its two cases, each with its own type
+#> call results()
+#>   Ok(Ok(1)) Ok(Err("bad"))
+#>   Err Err Err
+#>   Err Err Err
+@reflect func results() -> void:
+	print(Result[int, String].try_from({"$variant": "Ok", "value": 1.0}), " ", Result[int, String].try_from({"$variant": "Err", "error": &"bad"}))
+	print(said({"$variant": "Ok", "value": "bad"}), " ", said({"$variant": "Err", "value": "bad"}), " ", said({"$variant": "Ok"}))
+	print(said({"$variant": "Some", "value": 1}), " ", said(1), " ", said(null))
+
+func said(v: Variant) -> String:
+	return "Err" if Result[int, String].try_from(v).ok() == None else "Ok"
+
+
+#> 6.4.1f 6.4.1g 6.4.1h 6.4.1i 6.4.1j: what is written as data comes back equal, case by case and layer by layer
+#> call there_and_back()
+#>   true true true true
+#>   true true true
+#>   true true true
+#>   true true true true
+struct Point:
+	var at: Vector2i
+	var names: Array[StringName] = []
+
+enum Load { Nothing, Filled(n: int?, at: Point), Deep(of: Array[Load]) }
+
+@reflect func there_and_back() -> void:
+	print(load_back(Load.Nothing), " ", load_back(Load.Filled(n = None, at = Point(at = Vector2i(1, 2)))), " ", load_back(Load.Filled(n = 3, at = Point(at = Vector2i(0, 0), names = [&"a"]))), " ", load_back(Load.Deep(of = [Load.Nothing, Load.Deep(of = [])])))
+	print(number_back(None), " ", number_back(Some(None)), " ", number_back(7))
+	print(anything_back(None), " ", anything_back(Some(null)), " ", anything_back(Some([1, "a"])))
+	print(result_back(Ok(None)), " ", result_back(Ok(1)), " ", result_back(Err(None)), " ", result_back(Err("a")))
+
+func load_back(x: Load) -> bool:
+	return Load.try_from(Variant(x)).unwrap() == x
+
+func number_back(x: int??) -> bool:
+	return int??.try_from(Variant(x)).unwrap() == x
+
+func anything_back(x: Variant?) -> bool:
+	return Variant?.try_from(Variant(x)).unwrap() == x
+
+func result_back(x: Result[int?, String?]) -> bool:
+	return Result[int?, String?].try_from(Variant(x)).unwrap() == x
+
+
+#> 6.4.1f 6.4.1j: so does a struct with all of these within each other
+#> call whole()
+#>   true
+#>   true
+#>   false
+enum Way { UP, DOWN }
+
+enum Load { Nothing, Filled(at: Point) }
+
+struct Point:
+	var at: Vector2i
+	var 名前: String = ""
+
+struct All:
+	var point: Point
+	var maybe: Point?
+	var missing: Point?
+	var rows: Array[Array[int?]]
+	var table: Dictionary[String, Load]
+	var numbers: Dictionary[int, Array[Point]]
+	var done: Result[Array[Point], Load]
+	var layers: int??
+	var any: Variant
+	var way: Way
+	var packed: PackedVector2Array
+	var path: NodePath
+
+@reflect func whole() -> void:
+	var p := Point(at = Vector2i(1, 2), 名前 = "p")
+	var all := All(point = p, maybe = p, missing = None, rows = [[1, None], []], table = {"a": Load.Nothing, "b": Load.Filled(at = p)}, numbers = {-1: [p, p], 2: []}, done = Err(Load.Filled(at = p)), layers = Some(None), any = [1, "a", null], way = Way.DOWN, packed = PackedVector2Array([Vector2(1, 2)]), path = ^"a/b")
+	var back := All.try_from(Variant(all)).unwrap()
+	print(back == all)
+	back.rows[0].append(3)
+	all.rows[0].append(3)
+	print(back == all)
+	back.rows[1].append(4)
+	print(back == all)
+
+
+#> 6.4.1o 6.1.2.1a: a saved game comes back from JSON, which has only floats
+#> needs Godot
+#> call saved()
+#>   true
+#>   Game(level = 3, seed = Some(12), quests = [Quest.Open, Quest.Done(on = 4, by = "me")], stock = { "apple": 2 }, best = None)
+enum Quest { Open, Done(on: int, by: String) }
+
+struct Game:
+	var level: int
+	var seed: int? = None
+	var quests: Array[Quest] = []
+	var stock: Dictionary[String, int] = {}
+	var best: float? = None
+
+@reflect func saved() -> void:
+	var game := Game(level = 3, seed = 12, quests = [Quest.Open, Quest.Done(on = 4, by = "me")], stock = {"apple": 2})
+	var back := Game.try_from(JSON.parse_string(JSON.stringify(Variant(game)))).unwrap()
+	print(back == game)
+	print(back)
+
+
+#> 3.6.1.2 3.6.1.3 6.4.1b 6.4.1i: in a generic function the type that is given decides, also whether a layer is written down
+#> call of_any_type()
+#>   Ok(4) Ok(P(x = 1, y = 2)) Ok([1, 2]) Ok(Load.Nothing) Ok(None)
+#>   Ok(Some(5)) Err Ok(Some(Some(5))) Err Ok(Some(5))
+#>   [1, 2] Ok([Some(1), Some(2)])
+#>   Ok({ 1: [2] }) Err
+#>   3
+struct P:
+	var x: int
+	var y: int = 2
+
+enum Load { Nothing, Filled(n: int) }
+
+class Store[T: ToVariant]:
+	func read(v: Variant) -> T:
+		return T.try_from(v).unwrap()
+
+func decode[T: ToVariant](v: Variant) -> Result[T, ConversionError]:
+	return T.try_from(v)
+
+func maybe[T: ToVariant](v: Variant) -> Result[T?, ConversionError]:
+	return T?.try_from(v)
+
+func row[T: ToVariant](v: Variant) -> Result[Array[T], ConversionError]:
+	return Array[T].try_from(v)
+
+func table[K: NativeKey, V: Native](v: Variant) -> Result[Dictionary[K, V], ConversionError]:
+	return Dictionary[K, V].try_from(v)
+
+@reflect func of_any_type() -> void:
+	print(decode[int](4.0), " ", decode[P]({"x": 1}), " ", decode[Array[int]]([1, 2.0]), " ", decode[Load]({"$variant": "Nothing"}), " ", decode[int??](null))
+	var five: Variant = {"$variant": "Some", "value": 5}
+	print(maybe[int](5), " ", said(maybe[int?](5)), " ", maybe[int?](five), " ", said(maybe[Variant](5)), " ", maybe[Variant](five))
+	var ints: Array[int] = [1]
+	row[int](ints).unwrap().append(2)
+	row[int?](ints).unwrap().append(None)
+	print(ints, " ", row[int?](ints))
+	print(table[int, Array[int]]({1.0: [2.0]}), " ", said(table[int, Array[int]]({1: [2.5]})))
+	print(Store[int].new().read(3.0))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 2.7.3.2 6.4.1n: the defaults of a generic struct are of the types that it is given
+#> call generic_struct()
+#>   1 [2] None
+#>   a ["b"] None
+#>   []
+#>   Err
+#>   0 0 []
+struct Box[T]:
+	var item: T
+	var more: Array[T] = []
+	var spare: T? = None
+
+struct Blank[T: Default]:
+	var item: T = blank[T]()
+
+static func blank[T: Default]() -> T:
+	var xs: Array[T] = []
+	xs.resize(1)
+	return xs[0]
+
+@reflect func generic_struct() -> void:
+	var a := Box[int].try_from({"item": 1.0}).unwrap()
+	a.more.append(2)
+	print(a.item, " ", a.more, " ", a.spare)
+	var b := Box[String].try_from({"item": "a"}).unwrap()
+	b.more.append("b")
+	print(b.item, " ", b.more, " ", b.spare)
+	print(Box[int].try_from({"item": 1}).unwrap().more)
+	print("Err" if Box[int].try_from({"item": "a"}).ok() == None else "Ok")
+	print(Blank[int].try_from({}).unwrap().item, " ", len(Blank[String].try_from({}).unwrap().item), " ", Blank[Array[int]].try_from({}).unwrap().item)

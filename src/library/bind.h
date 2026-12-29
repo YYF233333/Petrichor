@@ -60,4 +60,9 @@ bool bind_storage(const exec::Image &p_image, uint32_t p_storage, const exec::Ho
 bool bind_request(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
 bool bind_prim(const exec::Image &p_image, uint32_t p_prim, const exec::Host::Types &p_types, exec::PrimFn &r_fn, std::string &r_error);
 
+// value.decode has a site per program: the defaults it can enter also determine what to preload.
+bool bind_decode(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
+std::vector<exec::EntryRef> decode_defaults(const exec::RequestFn &p_ask);
+Slot field_default(exec::Thread &p_thread, exec::EntryRef p_entry, Slot *r_value);
+
 } // namespace petrichor::library

@@ -1,0 +1,9 @@
+class_name Boxes
+
+pub struct Box[T]:
+	var item: T
+	var more: Array[T] = none[T]()
+	var count: int = 1
+
+static func none[T]() -> Array[T]:
+	return []

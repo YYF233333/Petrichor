@@ -1,0 +1,61 @@
+# §6.4.1 with structs that other files declare: their defaults are code of those files.
+
+const S = preload("shapes.pet")
+
+
+func show(s: Shapes.Shape) -> void:
+	print(s.name, " ", s.sides, " ", s.area, " ", s.mark.n)
+
+
+#> 6.4.1n 5.1.2.1 5.2.1a3: the defaults of another file run there, and set it up only when one is needed
+#> call other_file()
+#>   a 3 1.5 7
+#>   start
+#>   b 4 0.5 2
+#>   c 4 1.0 3
+#>   4 9
+@reflect func other_file() -> void:
+	show(Shapes.Shape.try_from({"name": "a", "sides": 3.0, "area": 1.5, "mark": {"n": 7}}).unwrap())
+	show(Shapes.Shape.try_from({"name": "b"}).unwrap())
+	show(S.Shape.try_from({"name": "c"}).unwrap())
+	var marks := Array[Shapes.Mark].try_from([{}, {"n": 9}]).unwrap()
+	print(marks[0].n, " ", marks[1].n)
+
+
+#> 6.4.1 4.1.3.1a 4.1.3.1b: an error there is at its place there
+#> call broken_there()
+#>   start
+#>   ! IntDivByZero at `1 / nothing`
+#>   drop first
+@reflect func broken_there() -> void:
+	print("not reached ", Shapes.Broken.try_from({}))
+
+
+#> 6.4.1n 2.7.3.2: a generic struct of another file has its defaults for each type, also for one of a third file
+#> call generic_there()
+#>   2 [5] 1
+#>   a ["b"] 7
+#>   start
+#>   2 1
+@reflect func generic_there() -> void:
+	var ints := Boxes.Box[int].try_from({"item": 2.0}).unwrap()
+	ints.more.append(5)
+	print(ints.item, " ", ints.more, " ", ints.count)
+	var texts := Boxes.Box[String].try_from({"item": "a", "count": 7}).unwrap()
+	texts.more.append("b")
+	print(texts.item, " ", texts.more, " ", texts.count)
+	var marks := Boxes.Box[Shapes.Mark].try_from({"item": {}}).unwrap()
+	marks.more.append(marks.item)
+	print(marks.item.n, " ", marks.more.size())
+
+
+#> 6.4.1n 2.7.1.1a: so has the struct of a generic class
+#> call generic_class()
+#>   1 [3] Some(2)
+#>   a [] None
+@reflect func generic_class() -> void:
+	var a := Cell[int].Entry.try_from({"item": 1, "twin": 2.0}).unwrap()
+	a.others.append(3)
+	print(a.item, " ", a.others, " ", a.twin)
+	var b := Cell[String].Entry.try_from({"item": "a"}).unwrap()
+	print(b.item, " ", b.others, " ", b.twin)

@@ -194,8 +194,7 @@ const Crossing *find_crossing(const TypeRecord &p_type) {
 	}
 	if (library::is_option(p_type)) {
 		const TypeRecord &inner = *p_type.args[0];
-		const bool can_be_nil = library::is_option(inner) || (inner.kind == ValueKind::ENGINE && inner.engine == Variant::NIL);
-		return !can_be_nil && find_crossing(inner) ? &OPTION : nullptr;
+		return !library::can_be_nil(inner) && find_crossing(inner) ? &OPTION : nullptr;
 	}
 	std::string why;
 	for (const Crossing &c : SCALARS) {

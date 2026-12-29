@@ -1,0 +1,91 @@
+#> each case is a program
+# §6.4.1 and §3.1.2 for the checker: which types have `try_from`, and what it gives.
+
+
+#> 6.4.1a 3.1.2g: an interface and an enum of the engine have it as every other type of data does
+interface Named:
+	func title() -> String
+
+interface Holds[T]:
+	func held() -> T
+
+func given(v: Variant) -> void:
+	var a: Result[Named, ConversionError] = Named.try_from(v)
+	var b: Result[Named?, ConversionError] = Named?.try_from(v)
+	var c: Result[Error, ConversionError] = Error.try_from(v)
+	var d: Result[Key?, ConversionError] = Key?.try_from(v)
+	var e: Result[Node.ProcessMode, ConversionError] = Node.ProcessMode.try_from(v)
+	var f: Result[Holds[int], ConversionError] = Holds[int].try_from(v)
+	var g: int = Error.try_from(v).unwrap()
+	var h: String = Named.try_from(v).unwrap().title()
+	var i: Error = Key.try_from(v).unwrap()  #! mismatch at `Key.try_from(v).unwrap()`
+	var j: Named = Named?.try_from(v).unwrap()  #! mismatch at `Named?.try_from(v).unwrap()`
+
+
+#> 6.4.1a: only `try_from` is new there, another name is still missing
+interface Named:
+	func title() -> String
+
+enum Way { UP, DOWN }
+
+func missing(v: Variant) -> void:
+	print(Named.try_form(v))  #! no_member at `try_form`
+	print(Error.try_form(v))  #! no_member at `try_form`
+	print(Node.ProcessMode.try_form(v))  #! no_member at `try_form`
+	print(Way.try_form(v))  #! no_member at `try_form`
+
+
+#> 6.4.1b 6.4.1c 6.4.1d: a type has it only if all that it can hold is data
+struct Runs:
+	var name: String
+	var task: Task[int]
+
+struct Around:
+	var many: Array[Runs] = []
+
+struct Box[T]:
+	var item: T
+
+enum Work { Idle, Busy(task: Task[int]) }
+
+func lacking[T](v: Variant) -> void:
+	print(Task[int].try_from(v))  #! lacks at `Task[int]`
+	print(Settled[int].try_from(v))  #! lacks at `Settled[int]`
+	print(Runs.try_from(v))  #! lacks at `Runs`
+	print(Around.try_from(v))  #! lacks at `Around`
+	print(Work.try_from(v))  #! lacks at `Work`
+	print(Box[Task[int]].try_from(v))  #! lacks at `Box[Task[int]]`
+	print(Array[Task[int]].try_from(v))  #! lacks at `Array[Task[int]]`
+	print(Dictionary[String, Runs].try_from(v))  #! lacks at `Dictionary[String, Runs]`
+	print(Result[int, Task[int]].try_from(v))  #! lacks at `Result[int, Task[int]]`
+	print((async func() -> void).try_from(v))  #! lacks at `(async func() -> void)`
+	print(T.try_from(v))  #! lacks at `T`
+	print(T?.try_from(v))  #! lacks at `T?`
+	print(Box[T].try_from(v))  #! lacks at `Box[T]`
+
+func enough[T: ToVariant, U: Node](v: Variant) -> void:
+	print(T.try_from(v), T?.try_from(v), Box[T].try_from(v), U.try_from(v), Array[U].try_from(v))
+
+
+#> 3.1.2g 6.1.1: what it takes is a Variant, so data of the language goes in as `Variant(x)`
+interface Named:
+	func title() -> String
+
+struct P:
+	var x: int = 0
+
+func handed(p: P, some: int??) -> void:
+	print(P.try_from(Variant(p)), int??.try_from(Variant(some)))
+	print(P.try_from(p))  #! mismatch at `p`
+	print(int??.try_from(some))  #! mismatch at `some`
+	print(Named.try_from(p))  #! mismatch at `p`
+	print(Error.try_from(p))  #! mismatch at `p`
+
+
+#> 2.7.2.3 3.1.2g: type arguments can be left out before it where the target has them
+struct Box[T]:
+	var item: T
+
+func left_out(v: Variant) -> void:
+	var a: Result[Box[int], ConversionError] = Box.try_from(v)
+	var b := Box.try_from(v)  #! needs_type_args at `Box.try_from`

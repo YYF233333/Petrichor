@@ -547,17 +547,18 @@ def static (p : Site) (at_ : UInt32) (t : Named) (n : NameId) : J σ Thing := do
     let args ← own d outer
     match e.kind with
     | .cls => cls (.script d) args
+    | .iface => word
     | .enum_ | .struct_ => ofDecl d args (tyOf e.kind d args)
     | _ => lacks none
   | .type (.cls c args) => cls c (args.map plain)
   | .type (.struct_ d args) => ofDecl d (args.map plain) (some (.struct_ d args))
   | .type (.enum_ (.script d) args) => ofDecl d (args.map plain) (some (.enum_ (.script d) args))
-  | .type (.enum_ (.engine o e) as) =>
+  | .type (.enum_ (.engine o e) _) =>
     match ← .fact (.hostEnum o e) with
     | some h =>
       match h.cases.lookup n with
       | some k => return .global n (.const (.enum_ (.engine o e) []) (some k))
-      | none => lacks (some (.enum_ (.engine o e) as))
+      | none => word
     | none => lacks none
   | .type (.builtin b) =>
     match ← .fact (.hostMember (.builtin b) n) with

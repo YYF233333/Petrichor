@@ -349,6 +349,10 @@ There is no type "Limit" here.
                                      ^^^^
 "Object" has no "legs". If it is one of your own classes, test for that first, as in "if x is Player:".
 
+    print(Named.try_form(v))
+                ^^^^^^^^
+There is no "try_form" in it.
+
 ## ambiguous_member
 
     x.hit(1, a)

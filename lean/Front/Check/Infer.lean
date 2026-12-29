@@ -142,8 +142,8 @@ def outward (p t : Ty) : List Tell :=
     | p, t => same n p t ++ upTo p t
 
 /-- What the place of the call `n` tells, where its result is a `p`. -/
-def place (p : Ty) : Judge St (List Tell) := do
-  match ← look (.goal n) with
+def place (p : Ty) (goal := n) : Judge St (List Tell) := do
+  match ← look (.goal goal) with
   | some t => return if settled t.ty then outward n p t.ty else []
   | none => return []
 

@@ -1,0 +1,486 @@
+#> each case is a program
+# §6.4.1: a struct out of a dictionary, and what its defaults do on the way.
+
+
+#> 6.4.1n 6.4.1f: a key that is there is decoded, also null, and only one that is missing takes the default
+#> call fields()
+#>   Ok(P(x = 1, y = 2))
+#>   Err Err Err
+#>   Ok(P(x = 3, y = 4))
+#>   Ok(Q(n = None, v = <null>))
+#>   Ok(Q(n = Some(5), v = 1))
+struct P:
+	var x: int
+	var y: int = 2
+
+struct Q:
+	var n: int? = 5
+	var v: Variant = 1
+
+@reflect func fields() -> void:
+	print(P.try_from({"x": 1, "more": 5}))
+	print(said(P.try_from({"x": 1, "y": null})), " ", said(P.try_from({"y": 1})), " ", said(P.try_from({"x": 1, "y": "2"})))
+	print(P.try_from({&"y": 4.0, &"x": 3}))
+	print(Q.try_from({"n": null, "v": null}))
+	print(Q.try_from({}))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1n 6.4.1i: what is no dictionary is no struct, and null is one only where it may be missing
+#> call others()
+#>   Err Err Err Err
+#>   Ok(None) Ok(Some(P(x = 1))) Err
+struct P:
+	var x: int = 0
+
+@reflect func others() -> void:
+	print(said(P.try_from(5)), " ", said(P.try_from(null)), " ", said(P.try_from([])), " ", said(P.try_from("P")))
+	print(P?.try_from(null), " ", P?.try_from({"x": 1}), " ", said(P?.try_from({"x": null})))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1n 5.1.2.1: defaults run in the order of the fields, only for what is missing, and only until something does not fit
+#> call in_order()
+#>   a
+#>   c
+#>   Ok(S(a = 1, b = 5, c = 3))
+#>   c
+#>   Ok(S(a = 9, b = 5, c = 3))
+#>   a
+#>   Err
+#>   Err
+#>   a
+#>   c
+#>   Err
+struct S:
+	var a: int = say("a", 1)
+	var b: int
+	var c: int = say("c", 3)
+
+static func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+@reflect func in_order() -> void:
+	print(S.try_from({"b": 5}))
+	print(S.try_from({"b": 5, "a": 9}))
+	print(said(S.try_from({})))
+	print(said(S.try_from({"a": "x", "b": 5})))
+	print(said(Array[S].try_from([{"b": 1}, {"a": 1, "b": "x"}, {"b": 1}])))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1n: a default that changes the dictionary changes what the fields after it read
+#> call changed()
+#>   Ok(Filled(a = 1, b = 7, c = 8))
+#>   Err
+#>   Ok(Outer(inner = Inner(n = 1), b = 7))
+struct Filled:
+	var a: int = fills()
+	var b: int = 2
+	var c: int
+
+struct Emptied:
+	var a: int = empties()
+	var b: int
+
+struct Inner:
+	var n: int = fills()
+
+struct Outer:
+	var inner: Inner
+	var b: int = 0
+
+static var source: Dictionary = {}
+
+static func fills() -> int:
+	source["b"] = 7
+	source["c"] = 8.0
+	return 1
+
+static func empties() -> int:
+	source.clear()
+	return 1
+
+@reflect func changed() -> void:
+	print(Filled.try_from(source))
+	source = {"b": 3}
+	print("Err" if Emptied.try_from(source).ok() == None else "Ok")
+	source = {"inner": {}}
+	print(Outer.try_from(source))
+
+
+#> 6.4.1n 4.3.1.1a 4.1.2.2: what is being decoded is held, whatever a default does to the places that it came from
+#> call held()
+#>   Ok(Replaced(a = 1, b = 3))
+#>   still x
+#>   drop x
+#>   Ok(Rows(rows = [Row(a = 1, b = 3)]))
+struct Replaced:
+	var a: int = replaces()
+	var b: int
+
+struct Keeps:
+	var item: Item
+	var b: int = replaces()
+
+struct Row:
+	var a: int = replaces()
+	var b: int = 3
+
+struct Rows:
+	var rows: Array[Row]
+
+static var source: Dictionary = {}
+
+static func replaces() -> int:
+	source.erase("rows")
+	source.erase("item")
+	source = {"b": 100}
+	return 1
+
+@reflect func held() -> void:
+	source = {"b": 3}
+	print(Replaced.try_from(source))
+	source = {"item": Item.new("x")}
+	name_of()
+	source = {"rows": [{}]}
+	print(Rows.try_from(source))
+
+func name_of() -> void:
+	var got := Keeps.try_from(source).unwrap()
+	print("still ", got.item.name)
+
+
+#> 6.4.1n 5.1.2.1: every struct has the containers of its defaults for itself
+#> call own()
+#>   S(xs = [1]) S(xs = [])
+#>   [S(xs = [2]), S(xs = [])]
+struct S:
+	var xs: Array[int] = []
+
+@reflect func own() -> void:
+	var a := S.try_from({}).unwrap()
+	var b := S.try_from({}).unwrap()
+	a.xs.append(1)
+	print(a, " ", b)
+	var both := Array[S].try_from([{}, {}]).unwrap()
+	both[0].xs.append(2)
+	print(both)
+
+
+#> 6.4.1j 6.4.1f: a field shares a container that fits, as the type alone does
+#> call fields_share()
+#>   { "a": 1, "b": 2 } [1, 2] { "a": 1, "b": 2 }
+#>   [1.0] [1, 2]
+struct Raw:
+	var data: Dictionary
+	var list: Array[int]
+	var any: Variant = 0
+
+@reflect func fields_share() -> void:
+	var data: Dictionary = {"a": 1}
+	var ints: Array[int] = [1]
+	var got := Raw.try_from({"data": data, "list": ints, "any": data}).unwrap()
+	got.data["b"] = 2
+	got.list.append(2)
+	print(data, " ", ints, " ", got.any)
+	var floats: Array = [1.0]
+	got = Raw.try_from({"data": data, "list": floats}).unwrap()
+	got.list.append(2)
+	print(floats, " ", got.list)
+
+
+#> 4.3.1.1c 6.4.1n: what a default makes for itself goes before the next field
+#> call between()
+#>   measure t
+#>   drop t
+#>   b
+#>   Ok(S(a = 1, b = 2))
+struct S:
+	var a: int = measure(Item.new("t"))
+	var b: int = say("b", 2)
+
+static func measure(item: Item) -> int:
+	print("measure ", item.name)
+	return 1
+
+static func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+@reflect func between() -> void:
+	print(S.try_from({}))
+
+
+#> 6.4.1 4.1.3.1a 4.1.3.1b: an error in a default is no `Err`, and is reported once, before the fields go in reverse order
+#> call decoded()
+#>   ! IntDivByZero at `1 / z`
+#>   drop b
+#>   drop a
+#> call constructed()
+#>   ! IntDivByZero at `1 / z`
+#>   drop b
+#>   drop a
+#> call in_the_default()
+#>   ! IntDivByZero at `10 / zero`
+#> call deep()
+#>   ! IntDivByZero at `10 / zero`
+struct S:
+	var a: Item = Item.new("a")
+	var b: Item = Item.new("b")
+	var c: int = broken(0)
+
+struct T:
+	var n: int = 10 / zero
+
+struct Around:
+	var name: String
+	var parts: Dictionary[String, T]
+
+static var zero: int = 0
+
+static func broken(z: int) -> int:
+	return 1 / z
+
+@reflect func decoded() -> void:
+	print("not reached ", S.try_from({}))
+
+@reflect func constructed() -> void:
+	print("not reached ", S())
+
+@reflect func in_the_default() -> void:
+	print("not reached ", T?.try_from({}).ok())
+
+@reflect func deep() -> void:
+	print("not reached ", Array[Around].try_from([{"name": "a", "parts": {"b": {"n": 1}, "c": {}}}]))
+
+
+#> 6.4.1 4.1.3.1b: decoding that ends early lets go of all that it had, by an `Err` and by an error
+#> call given_up()
+#>   Err 0
+#>   Err 0
+#>   Err 0
+#>   Err 0
+#>   Err 0
+#>   Err 0
+#>   Ok 3
+#> call left()
+#>   0
+#> call failed()
+#>   ! IntDivByZero at `10 / zero`
+#> call left()
+#>   0
+class Live:
+	static var count: int = 0
+
+	func _init() -> void:
+		count += 1
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			count -= 1
+
+struct S:
+	var a: Live = Live.new()
+	var b: Array[Live] = [Live.new(), Live.new()]
+	var c: int
+
+struct Failing:
+	var s: S
+	var live: Live = Live.new()
+	var n: int = 10 / zero
+
+enum Load { Nothing, Both(s: S, n: int) }
+
+static var zero: int = 0
+
+@reflect func given_up() -> void:
+	tell(S.try_from({}).ok() == None)
+	tell(Array[S].try_from([{"c": 1}, {}]).ok() == None)
+	tell(Dictionary[String, S].try_from({"a": {"c": 1}, "b": {}}).ok() == None)
+	tell(Dictionary[int, S].try_from({1: {"c": 1}, 1.0: {"c": 1}}).ok() == None)
+	tell(Load.try_from({"$variant": "Both", "s": {"c": 1}}).ok() == None)
+	tell(Array[S??].try_from([{"$variant": "Some", "value": {"c": 1}}, {"$variant": "Some"}]).ok() == None)
+	var kept := S.try_from({"c": 1})
+	print("Err " if kept.ok() == None else "Ok ", Live.count)
+
+func tell(refused: bool) -> void:
+	print("Err " if refused else "Ok ", Live.count)
+
+@reflect func failed() -> void:
+	print("not reached ", Array[Failing].try_from([{"s": {"c": 1}, "n": 1}, {"s": {"c": 1}}]).ok() == None)
+
+@reflect func left() -> void:
+	print(Live.count)
+
+
+#> 4.1.3.2b2 6.4.1n: a default counts as one call, and decoding by itself as none
+#> call given(1021)
+#>   3
+#> call filled(1020)
+#>   3
+#> call filled(1021)
+#>   ! CallDepth at `P.try_from({"x": 1})`
+#> call made(1019)
+#>   3
+#> call made(1020)
+#>   ! CallDepth at `three()`
+#> call made(1021)
+#>   ! CallDepth at `Made.try_from({})`
+struct P:
+	var x: int
+	var y: int = 2
+
+struct Made:
+	var a: int = three()
+
+static func three() -> int:
+	return 3
+
+# The host's call is the first, and `f` is number n + 3.
+func reach(n: int, f: func() -> int) -> int:
+	return f.call() if n == 0 else reach(n - 1, f)
+
+@reflect func given(n: int) -> void:
+	print(reach(n, func(): return P.try_from({"x": 1, "y": 3}).unwrap().y))
+
+@reflect func filled(n: int) -> void:
+	print(reach(n, func(): return P.try_from({"x": 1}).unwrap().y + 1))
+
+@reflect func made(n: int) -> void:
+	print(reach(n, func(): return Made.try_from({}).unwrap().a))
+
+
+#> 4.1.3.2b1 4.1.3.2b2 6.4.1: structs within each other are no calls either, however many there are
+#> call nested()
+#>   1500
+struct Tree:
+	var kids: Array[Tree] = []
+
+@reflect func nested() -> void:
+	var d: Dictionary = {}
+	for _i in 1500:
+		d = {"kids": [d]}
+	var tree := Tree.try_from(d).unwrap()
+	var levels := 0
+	while !tree.kids.is_empty():
+		tree = tree.kids[0]
+		levels += 1
+	print(levels)
+
+
+#> 5.1.2.1 6.4.1n: a default can construct and decode, also from the dictionary that is being decoded
+#> call within()
+#>   Ok(Outer(made = Inner(n = 4), read = Inner(n = 5), again = Inner(n = 6), refused = true))
+struct Inner:
+	var n: int = 4
+
+struct Outer:
+	var made: Inner = Inner()
+	var read: Inner = Inner.try_from({"n": 5.0}).unwrap()
+	var again: Inner = Inner.try_from(source).unwrap()
+	var refused: bool = Inner.try_from({"n": "x"}).ok() == None
+
+static var source: Dictionary = {}
+
+@reflect func within() -> void:
+	source = {"n": 6}
+	print(Outer.try_from(source))
+
+
+#> 5.2.1a3 6.4.1n: the defaults of a struct in a class run there, and set up the class when they are the first to need it
+#> call prices()
+#>   5
+#>   opens
+#>   2
+class Shop:
+	static var opened: int = opens()
+
+	struct Goods:
+		var price: int = asked()
+
+	static func opens() -> int:
+		print("opens")
+		return 1
+
+	static func asked() -> int:
+		return opened + 1
+
+@reflect func prices() -> void:
+	print(Shop.Goods.try_from({"price": 5}).unwrap().price)
+	print(Shop.Goods.try_from({}).unwrap().price)
+
+
+#> 6.4.1n 6.4.1g 6.4.1h 6.4.1i: a dictionary whose keys are of another kind has no field, about which the engine says nothing
+#> call other_keys()
+#>   Err Ok(O(y = 2))
+#>   Err Err Err
+#>   Err Err
+#>   Ok(P(x = 1))
+struct P:
+	var x: int
+
+struct O:
+	var y: int = 2
+
+enum Load { Nothing, Filled(n: int) }
+
+@reflect func other_keys() -> void:
+	var by_number: Dictionary[int, int] = {1: 2}
+	print(said(P.try_from(by_number)), " ", O.try_from(by_number))
+	print(said(Load.try_from(by_number)), " ", said(Result[int, String].try_from(by_number)), " ", said(int??.try_from(by_number)))
+	var by_path: Dictionary[NodePath, int] = {^"x": 1}
+	var by_node: Dictionary[Node, int] = {}
+	print(said(P.try_from(by_path)), " ", said(P.try_from(by_node)))
+	var by_name: Dictionary[StringName, int] = {&"x": 1}
+	print(P.try_from(by_name))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1 6.4.1n: the message has the way to the first thing that does not fit
+#> call told()
+#>   true true true false
+#>   true true
+#>   true true
+struct Member:
+	var name: String
+	var strength: int = 1
+
+struct Squad:
+	var members: Array[Member]
+
+@reflect func told() -> void:
+	var rows: Array = []
+	for i in 40:
+		var strength: Variant = i
+		if i == 27 or i == 38:
+			strength = "strong"
+		rows.append({"name": "m", "strength": strength})
+	var text := why(Squad.try_from({"members": rows}))
+	print(text.contains("members"), " ", text.contains("27"), " ", text.contains("strength"), " ", text.contains("38"))
+	text = why(Squad.try_from({"members": [{"strength": 1}]}))
+	print(text.contains("members"), " ", text.contains("name"))
+	text = why(Dictionary[String, Member].try_from({"first": {"name": "m"}, "second": {"name": "m", "strength": 0.5}}))
+	print(text.contains("second"), " ", text.contains("strength"))
+
+func why[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(var e): return e.message

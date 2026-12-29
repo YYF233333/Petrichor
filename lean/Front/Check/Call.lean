@@ -288,7 +288,15 @@ where
   /-- A function that the type `t` has by itself. -/
   ofType (t : Front.Named) (x : NameId) : Judge St Callee := do
     if x = Front.Word.try_from then
-      let u ← Written.put c.site.piece base t []
+      let ts ← match t with
+        | .decl d outer => do
+          let some e ← decl? d | .stop (.syntax n)
+          if e.typeParams.isEmpty then pure [] else do
+            let target ← Written.put c.site.piece base t ((List.range e.typeParams.length).map (Infer.opened base))
+            let place ← Infer.place base (.result target (.struct_ Front.conversionError [])) (goal := n)
+            Infer.decided c.where_ base d e.typeParams outer [] place
+        | _ => pure []
+      let u ← Written.put c.site.piece base t ts
       cap_2_7_2_1 c.Δ ⟨c.site.piece, (on.elim (.name base) .node)⟩ u .toVariant
       ofEntries c n (.name base) [.plain [.variant] _ (Builtin.of1 (Library.value_decode u) (.arg 0))] none args.length
     else if t matches .task && [Front.Word.of, Front.Word.all, Front.Word.any].contains x then

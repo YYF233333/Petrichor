@@ -1,0 +1,379 @@
+#> each case is a program
+# §6.4.1: objects, scenes, texts and the other values of the engine out of a `Variant`.
+
+
+#> 6.4.1e 6.4.1o 3.1.3.2: an object fits the classes that it is of, and data makes no object
+#> needs Godot
+#> call objects()
+#>   true 3 true
+#>   Err Err Err Err
+#>   Ok(None) Err
+#>   Err Ok
+class Unit extends Node:
+	var hp: int = 3
+
+class Tank extends Unit:
+	pass
+
+@reflect func objects() -> void:
+	var tank := Tank.new()
+	var plain := Node.new()
+	var unit := Unit.try_from(tank).unwrap()
+	print(unit == tank, " ", unit.hp, " ", Node.try_from(tank).unwrap() == tank)
+	print(said(Unit.try_from(null)), " ", said(Unit.try_from(plain)), " ", said(Unit.try_from({"hp": 1})), " ", said(Unit.try_from(3)))
+	print(Unit?.try_from(null), " ", said(Unit?.try_from(plain)))
+	var node: Node = tank
+	node.set_script(null)
+	print(said(Unit.try_from(node)), " ", said(Node.try_from(node)))
+	tank.free()
+	plain.free()
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.1.2.1d1 6.1.2.1d2 6.4.1o: an object that is gone is neither an object nor none, and only a Variant takes it
+#> needs Godot
+#> call gone()
+#>   Err Err Err Err
+#>   Err Err
+#>   false false
+#>   false
+class Unit extends Node:
+	pass
+
+struct Aim:
+	var at: Node?
+
+struct Seen:
+	var at: Variant
+
+@reflect func gone() -> void:
+	var unit := Unit.new()
+	var v: Variant = unit
+	unit.free()
+	print(said(Unit.try_from(v)), " ", said(Unit?.try_from(v)), " ", said(Node.try_from(v)), " ", said(Object?.try_from(v)))
+	print(said(Aim.try_from({"at": v})), " ", said(Node??.try_from({"$variant": "Some", "value": v})))
+	var same: Variant = Variant.try_from(v).unwrap()
+	print(is_instance_valid(same), " ", same == null)
+	print(is_instance_valid(Seen.try_from({"at": v}).unwrap().at))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1e 4.2.2.1: what is decoded holds a counted object as any value of its type does
+#> call counted()
+#>   held a
+#>   drop a
+#>   end
+@reflect func counted() -> void:
+	var r := Item.try_from(Item.new("a"))
+	print("held ", r.unwrap().name)
+	r = Item.try_from(null)
+	print("end")
+
+
+#> 6.4.1a 6.4.1e: an interface is decoded like a class, by itself and in a struct
+#> call by_interface()
+#>   hero
+#>   Err Err Err Err
+#>   Ok(None) hero
+#>   hero None
+interface Named:
+	func title() -> String
+
+class Hero implements Named:
+	pub func title() -> String:
+		return "hero"
+
+class Rock:
+	pass
+
+struct Tag:
+	var who: Named
+	var other: Named? = None
+
+@reflect func by_interface() -> void:
+	print(Named.try_from(Hero.new()).unwrap().title())
+	print(said(Named.try_from(Rock.new())), " ", said(Named.try_from(null)), " ", said(Named.try_from({"title": "x"})), " ", said(Tag.try_from({"who": Rock.new()})))
+	print(Named?.try_from(null), " ", Named?.try_from(Hero.new()).unwrap().unwrap().title())
+	var tag := Tag.try_from({"who": Hero.new()}).unwrap()
+	print(tag.who.title(), " ", tag.other)
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 3.6.1.3 6.4.1a: a type parameter that is some class or has an interface can be decoded
+#> call by_bound()
+#>   Ok Err Err
+#>   hero Err
+interface Named:
+	func title() -> String
+
+class Hero implements Named:
+	pub func title() -> String:
+		return "hero"
+
+func object[T: Object](v: Variant) -> Result[T, ConversionError]:
+	return T.try_from(v)
+
+func named[T: Named](v: Variant) -> Result[T, ConversionError]:
+	return T.try_from(v)
+
+@reflect func by_bound() -> void:
+	var node := Node2D.new()
+	print(said(object[Node](node)), " ", said(object[Control](node)), " ", said(object[Node2D](null)))
+	node.free()
+	print(named[Hero](Hero.new()).unwrap().title(), " ", said(named[Hero](self)))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1a 6.1.1b 6.4.1o: an enum of the engine takes every whole number, also one without a name
+#> call engine_enums()
+#>   Ok(7) Ok(9999) Ok(65) Ok(1)
+#>   Err Err Err Err
+#>   true Ok(None) Ok(Some(7))
+#>   Ok(Cause(code = 47, mode = 4))
+#>   [7, 9999, 0]
+struct Cause:
+	var code: Error = ERR_BUG
+	var mode: Node.ProcessMode
+
+@reflect func engine_enums() -> void:
+	print(Error.try_from(7.0), " ", Error.try_from(9999), " ", Key.try_from(KEY_A), " ", Node.ProcessMode.try_from(1))
+	print(said(Error.try_from(7.5)), " ", said(Error.try_from("OK")), " ", said(Key.try_from(true)), " ", said(Node.ProcessMode.try_from(null)))
+	print(Error.try_from(0).unwrap() == OK, " ", Error?.try_from(null), " ", Error?.try_from(7))
+	print(Cause.try_from({"mode": 4.0}))
+	var codes: Array[int] = [7, 9999]
+	Array[Error].try_from(codes).unwrap().append(OK)
+	print(codes)
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 3.1.3.3g 6.4.1e: a scene fits the classes of its root, and an empty one none
+#> needs Godot
+#> call scenes()
+#>   Err Ok
+#>   Ok Ok Err
+#>   Sprite2D
+#>   Err Err Err Ok(None)
+@reflect func scenes() -> void:
+	var scene := PackedScene.new()
+	print(said(PackedScene[Node].try_from(scene)), " ", said(PackedScene.try_from(scene)))
+	var root := Sprite2D.new()
+	scene.pack(root)
+	root.free()
+	print(said(PackedScene[Node2D].try_from(scene)), " ", said(PackedScene[Sprite2D].try_from(scene)), " ", said(PackedScene[Control].try_from(scene)))
+	var made := PackedScene[Node2D].try_from(scene).unwrap().instantiate()
+	print(made.get_class())
+	made.free()
+	print(said(PackedScene[Node2D].try_from(null)), " ", said(PackedScene[Node2D].try_from(Resource.new())), " ", said(PackedScene[Node2D]?.try_from(PackedScene.new())), " ", PackedScene[Node2D]?.try_from(null))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 3.1.1.2c 6.4.1o: a String becomes a StringName or a NodePath and back, these two not each other
+#> call texts()
+#>   Ok(^"a/b") Ok("a/b") Ok(&"a") Ok("a")
+#>   Err Err
+#>   Err Err
+#>   Ok([^"a"]) Ok({ ^"a": 1 })
+#>   Err Err Err
+@reflect func texts() -> void:
+	print(NodePath.try_from("a/b"), " ", String.try_from(^"a/b"), " ", StringName.try_from("a"), " ", String.try_from(&"a"))
+	print(said(NodePath.try_from(&"a")), " ", said(StringName.try_from(^"a")))
+	print(said(Array[NodePath].try_from([&"a"])), " ", said(Dictionary[NodePath, int].try_from({&"a": 1})))
+	print(Array[NodePath].try_from(["a"]), " ", Dictionary[NodePath, int].try_from({"a": 1}))
+	print(said(String.try_from(5)), " ", said(String.try_from(null)), " ", said(StringName.try_from(["a"])))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.1.2.1a 6.4.1o: a float is an int only if it is whole and in range, and no bool is a number
+#> call numbers()
+#>   Ok(-9223372036854775808) Ok(0) Ok(-3)
+#>   Err Err Err Err Err
+#>   Err Err Err Err
+#>   true Ok(true)
+#>   Err Err Err
+@reflect func numbers() -> void:
+	print(int.try_from(-9223372036854775808.0), " ", int.try_from(-0.0), " ", int.try_from(-3.0))
+	print(said(int.try_from(9223372036854775808.0)), " ", said(int.try_from(1e19)), " ", said(int.try_from(NAN)), " ", said(int.try_from(INF)), " ", said(int.try_from(0.5)))
+	print(said(int.try_from(true)), " ", said(int.try_from("1")), " ", said(int.try_from(null)), " ", said(float.try_from("1")))
+	print(float.try_from(9007199254740993).unwrap() == 9007199254740992.0, " ", bool.try_from(true))
+	print(said(float.try_from(true)), " ", said(bool.try_from(1)), " ", said(bool.try_from(0.0)))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 3.1.1.2a 3.1.1.2d 6.4.1o: vectors, rectangles and transforms widen as in an assignment, and nothing else turns into another
+#> call widened()
+#>   Ok((1.0, 2.0)) true true true
+#>   true true true
+#>   Err Err Err
+#>   Err Err Err Err
+#>   Err Err Err Err
+@reflect func widened() -> void:
+	print(Vector2.try_from(Vector2i(1, 2)), " ", Vector3.try_from(Vector3i(1, 2, 3)).unwrap() == Vector3(1, 2, 3), " ", Vector4.try_from(Vector4i(1, 2, 3, 4)).unwrap() == Vector4(1, 2, 3, 4), " ", Rect2.try_from(Rect2i(0, 1, 2, 3)).unwrap() == Rect2(0, 1, 2, 3))
+	var turn := Basis(Vector3(0, 1, 0), 0.5)
+	var flat := Transform2D(0.5, Vector2(1, 2))
+	var moved := Transform3D(turn, Vector3(1, 2, 3))
+	print(Transform3D.try_from(turn).unwrap() == Transform3D(turn, Vector3.ZERO), " ", Transform3D.try_from(flat).unwrap() == Transform3D(flat), " ", Projection.try_from(moved).unwrap() == Projection(moved))
+	print(said(Vector2i.try_from(Vector2(1, 2))), " ", said(Vector3i.try_from(Vector3(1, 2, 3))), " ", said(Rect2i.try_from(Rect2(0, 0, 1, 1))))
+	print(said(Basis.try_from(moved)), " ", said(Transform2D.try_from(moved)), " ", said(Transform3D.try_from(Projection(moved))), " ", said(Projection.try_from(turn)))
+	print(said(Color.try_from("red")), " ", said(Color.try_from(255)), " ", said(Quaternion.try_from(turn)), " ", said(RID.try_from(self)))
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1a 6.4.1e: every kind of the engine comes out as it is, a callable and a signal too
+#> call as_they_are()
+#>   true true true true
+#>   true true true true
+#>   true true true
+#>   true true Err Err
+@reflect signal told(n: int)
+
+@reflect func hears(_n: int) -> void:
+	pass
+
+@reflect func as_they_are() -> void:
+	print(Vector2i.try_from(Vector2i(1, 2)).unwrap() == Vector2i(1, 2), " ", Rect2i.try_from(Rect2i(1, 2, 3, 4)).unwrap() == Rect2i(1, 2, 3, 4), " ", Vector3i.try_from(Vector3i(1, 2, 3)).unwrap() == Vector3i(1, 2, 3), " ", Vector4i.try_from(Vector4i(1, 2, 3, 4)).unwrap() == Vector4i(1, 2, 3, 4))
+	print(Plane.try_from(Plane(1, 0, 0, 2)).unwrap() == Plane(1, 0, 0, 2), " ", Quaternion.try_from(Quaternion(0, 0, 0, 1)).unwrap() == Quaternion(0, 0, 0, 1), " ", AABB.try_from(AABB(Vector3.ZERO, Vector3.ONE)).unwrap() == AABB(Vector3.ZERO, Vector3.ONE), " ", Basis.try_from(Basis.IDENTITY).unwrap() == Basis.IDENTITY)
+	print(Transform2D.try_from(Transform2D.IDENTITY).unwrap() == Transform2D.IDENTITY, " ", Color.try_from(Color(1, 0, 0)).unwrap() == Color(1, 0, 0), " ", RID.try_from(RID()).unwrap() == RID())
+	var c: Callable = hears
+	var s: Signal = told
+	print(Callable.try_from(c).unwrap() == c, " ", Signal.try_from(s).unwrap() == s, " ", "Err" if Callable.try_from(s).ok() == None else "Ok", " ", "Err" if Signal.try_from(null).ok() == None else "Ok")
+
+
+#> 6.4.1e 4.2.1b: a packed array is the same one, and one of another kind does not fit
+#> call packed()
+#>   [1, 2] [1, 2]
+#>   Err Err Err
+#>   [1, 2] [] ["a"] [(1.0, 2.0)]
+@reflect func packed() -> void:
+	var p := PackedInt32Array([1])
+	var got := PackedInt32Array.try_from(p).unwrap()
+	got.append(2)
+	print(p, " ", got)
+	print(said(PackedInt32Array.try_from(PackedInt64Array([1]))), " ", said(PackedFloat64Array.try_from(PackedFloat32Array([1]))), " ", said(PackedVector2Array.try_from(PackedVector3Array([]))))
+	print(PackedByteArray.try_from(PackedByteArray([1, 2])).unwrap(), " ", PackedColorArray.try_from(PackedColorArray([])).unwrap(), " ", PackedStringArray.try_from(PackedStringArray(["a"])).unwrap(), " ", PackedVector2Array.try_from(PackedVector2Array([Vector2(1, 2)])).unwrap())
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 4.4.4.2c 6.4.1e 6.4.1j: out of a constant a packed array is a copy, a plain array stays read-only and one made anew does not
+#> call from_constant()
+#>   Kept(p = [1, 9], xs = [1, 9], rest = [[2]])
+#>   { "p": [1], "xs": [1.0], "rest": [[2]] }
+#>   ! ReadOnly at `got.rest.append(9)`
+const TABLE: Dictionary = {"p": PackedInt32Array([1]), "xs": [1.0], "rest": [[2]]}
+
+struct Kept:
+	var p: PackedInt32Array
+	var xs: Array[int]
+	var rest: Array
+
+@reflect func from_constant() -> void:
+	var got := Kept.try_from(TABLE).unwrap()
+	got.p.append(9)
+	got.xs.append(9)
+	print(got)
+	print(TABLE)
+	got.rest.append(9)
+
+
+#> 4.4.4.2c 6.4.1e: also as an item, as a payload, in `T?` and as a Variant
+#> call copies()
+#>   [[1, 9]] [[1]]
+#>   { "v": [1] }
+#>   { "$variant": "Full", "p": [1] }
+#>   [1]
+const ROWS: Array = [PackedInt32Array([1])]
+const HELD: Dictionary = {"v": PackedInt32Array([1])}
+const FULL: Dictionary = {"$variant": "Full", "p": PackedInt32Array([1])}
+
+struct Holds:
+	var v: Variant
+
+struct May:
+	var v: PackedInt32Array?
+
+enum Load { Empty, Full(p: PackedInt32Array) }
+
+func add(v: Variant) -> void:
+	if v is PackedInt32Array: v.append(9)
+
+@reflect func copies() -> void:
+	var rows := Array[PackedInt32Array].try_from(ROWS).unwrap()
+	rows[0].append(9)
+	print(rows, " ", ROWS)
+	add(Holds.try_from(HELD).unwrap().v)
+	May.try_from(HELD).unwrap().v.unwrap().append(9)
+	print(HELD)
+	match Load.try_from(FULL).unwrap():
+		Load.Empty: print("not reached")
+		Load.Full(var p): p.append(9)
+	print(FULL)
+	add(Array[Variant].try_from(ROWS).unwrap()[0])
+	print(ROWS[0])
+
+
+#> 4.1.3.1a 6.4.1: the message names a type as other errors do, by its class_name or its file, and not as the compiler does
+#> call named()
+#>   true false
+#>   true false
+#>   true false
+#>   true false
+class Unit:
+	pass
+
+enum Way { UP, DOWN }
+
+struct Holds:
+	var unit: Unit?
+
+func why[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(var e): return e.message
+
+func tell(text: String, name: String) -> void:
+	print(text.contains(name), " ", text.contains("script."))
+
+@reflect func named() -> void:
+	tell(why(Item.try_from(null)), "Item")
+	tell(why(Unit.try_from(null)), "decode-values.pet.Unit")
+	tell(why(Holds.try_from({"unit": 3})), "decode-values.pet.Unit")
+	tell(why(Way.try_from(7)), "decode-values.pet.Way")

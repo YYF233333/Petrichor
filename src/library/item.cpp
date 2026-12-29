@@ -81,12 +81,15 @@ public:
 
 // An object that is gone comes out as the reference that it is, and using it is
 // the error; its binding is one that has ended (spec §6.1.2 point 2).
-bool lend_object(const Type &p_class, uint64_t p_id, Slot *r_slots) {
+bool lend_object(const Type &p_class, uint64_t p_id, Slot *r_slots, ItemUse p_use) {
 	if (p_class.kind == ValueKind::BINDING && gdextension_interface::object_get_instance_from_id(p_id)) {
 		return lend_reference(p_class, p_id, r_slots);
 	}
 	const Object *object = ObjectDB::get_instance(p_id);
 	if (object && (p_class.name != "Object" && !object->is_class(String::utf8(p_class.name.data(), int64_t(p_class.name.size()))))) {
+		return false;
+	}
+	if (object && (p_use == ItemUse::PROBE || p_use == ItemUse::DECODE) && !p_class.args.empty() && !has_root(p_id, *p_class.args[0])) {
 		return false;
 	}
 	r_slots[0] = p_id;
@@ -176,7 +179,7 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUs
 			}
 			const bool none = held == Variant::NIL || (held == Variant::OBJECT && !*at);
 			OptionOut{ p_type, r_slots }.set(!none);
-			return none || (held == Variant::OBJECT && lend_object(*inner, *at, r_slots));
+			return none || (held == Variant::OBJECT && lend_object(*inner, *at, r_slots, p_use));
 		}
 		case ValueKind::INT:
 			*r_slots = *at;
@@ -237,7 +240,7 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUs
 		}
 		case ValueKind::OBJECT:
 		case ValueKind::BINDING:
-			return held == Variant::OBJECT && *at && lend_object(p_type, *at, r_slots);
+			return held == Variant::OBJECT && *at && lend_object(p_type, *at, r_slots, p_use);
 		default:
 			return false;
 	}

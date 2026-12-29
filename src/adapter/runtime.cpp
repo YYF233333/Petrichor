@@ -439,6 +439,24 @@ exec::TypeRecords &Runtime::records() {
 
 // Requests -----------------------------------------------------------------------
 
+namespace {
+
+struct Returning {
+	exec::RequestFn fn;
+	const k::Request &row;
+
+	static uint32_t run(exec::Thread &p_thread, void *p_site, const Slot *p_args, Slot *r_payload) {
+		const auto &site = *static_cast<const Returning *>(p_site);
+		const uint32_t reply = site.fn.call(p_thread, site.fn.context, p_args, r_payload);
+		if (site.row.replies[reply].kind == k::ReplyKind::NORMAL) {
+			Runtime::get().drain();
+		}
+		return reply;
+	}
+};
+
+} // namespace
+
 // Each row has the line that ops.txt makes for its name, which the loader
 // checked first (check_sigma): its name carries its static argument
 // (rt.fail.SlotEmpty for rt.fail[K]), and its replies come in the table's
@@ -450,19 +468,7 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	// instruction. A fault must reach its owner first (§4.1.3, §5.3.6).
 	const auto returning = [&](bool p_bound) {
 		if (p_bound && r.yields && !r.releases) {
-			struct Site {
-				exec::RequestFn fn;
-				const k::Request &row;
-			};
-			const auto run = [](exec::Thread &p_thread, void *p_site, const Slot *p_args, Slot *r_payload) {
-				const auto &site = *static_cast<const Site *>(p_site);
-				const uint32_t reply = site.fn.call(p_thread, site.fn.context, p_args, r_payload);
-				if (site.row.replies[reply].kind == k::ReplyKind::NORMAL) {
-					get().drain();
-				}
-				return reply;
-			};
-			r_fn = { run, keep(p_image, Site{ r_fn, r }) };
+			r_fn = { Returning::run, keep(p_image, Returning{ r_fn, r }) };
 		}
 		return p_bound;
 	};
@@ -529,6 +535,9 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		}
 		r_fn = { cancel ? &Runtime::task_cancel : &Runtime::task_detach, keep(p_image, Types{ &p_image.record(r.params[0]), &p_image.record(r.params[2]) }) };
 		return returning(true);
+	}
+	if (name == "value.decode") {
+		return returning(library::bind_decode(p_image, p_request, p_types, r_fn, r_error));
 	}
 	if (library::has_row(name)) {
 		return returning(library::bind_request(p_image, p_request, p_types, r_fn, r_error));
@@ -1212,8 +1221,14 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	return task->retain();
 }
 
-exec::EntryRef Runtime::task_body(const exec::RequestFn &p_ask) {
-	return p_ask.call == &Runtime::task_start ? static_cast<const StartSite *>(p_ask.context)->entry : exec::EntryRef();
+std::vector<exec::EntryRef> Runtime::request_entries(const exec::RequestFn &p_ask) {
+	if (p_ask.call == &Runtime::task_start) {
+		return { static_cast<const StartSite *>(p_ask.context)->entry };
+	}
+	if (p_ask.call == Returning::run) {
+		return library::decode_defaults(static_cast<const Returning *>(p_ask.context)->fn);
+	}
+	return {};
 }
 
 const exec::Class *Runtime::made_class(const exec::RequestFn &p_ask) {
@@ -1454,13 +1469,13 @@ std::string error_text(Slot p_fault, const exec::Raised &p_at) {
 
 } // namespace
 
-exec::Outcome Runtime::run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, bool p_constant) {
+exec::Outcome Runtime::run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, bool p_constant, Slot *r_field) {
 	const std::shared_ptr<const exec::Image> keep = p_entry.image->hold();
 	drain();
 	Ctx ctx = Ctx::sync(next_scope++);
 	ctx.constant = p_constant;
 	const exec::TypeRecord &layout = *p_entry.info().params.front();
-	std::vector<Slot> args(layout.width);
+	std::vector<Slot> args(layout.width + (r_field ? 1 : 0)); // Field defaults take inConst = false.
 	ctx.write(layout, args.data());
 	exec::Outcome out;
 	{
@@ -1468,8 +1483,27 @@ exec::Outcome Runtime::run_initializer(exec::Thread &p_thread, exec::EntryRef p_
 		out = exec::run_sync(p_thread, *p_entry.image, p_entry.entry, args.data(), p_thread.asking());
 	}
 	finish(ctx, p_entry, out);
-	release_result(p_entry.info().outputs, out);
+	if (!r_field) {
+		release_result(p_entry.info().outputs, out);
+	} else if (out.status == exec::Outcome::DONE && out.exit == k::ExitKind::OK) {
+		std::copy(out.values.begin(), out.values.end(), r_field);
+	}
 	return out;
+}
+
+Slot library::field_default(exec::Thread &p_thread, exec::EntryRef p_entry, Slot *r_value) {
+	if (p_thread.depth >= MAX_DEPTH) {
+		const exec::Place *place = p_thread.asking();
+		exec::Raised at{ place ? place->image->hold() : nullptr, place, {} };
+		const Slot fault = Runtime::fault("CallDepth");
+		p_entry.image->group->domain->on_fault(p_entry, fault, at);
+		return p_thread.raise(fault, std::move(at));
+	}
+	exec::Outcome out = Runtime::get().run_initializer(p_thread, p_entry, false, r_value);
+	if (out.status != exec::Outcome::DONE || out.exit == k::ExitKind::STOP) {
+		return Runtime::fault("CallFailed");
+	}
+	return out.exit == k::ExitKind::FAULT ? p_thread.raise(out.values[0], std::move(out.at)) : 0;
 }
 
 Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why) {

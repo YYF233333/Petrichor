@@ -16,12 +16,6 @@ namespace {
 
 using exec::ValueKind;
 
-// Whether the empty value can stand for a value of the type itself, so that a
-// T? cannot use it for None.
-bool can_be_nil(const Type &p_type) {
-	return is_option(p_type) || (p_type.kind == ValueKind::ENGINE && p_type.engine == Variant::NIL);
-}
-
 struct Encoder {
 	std::unordered_set<Slot> active;
 
@@ -123,8 +117,7 @@ struct Encoder {
 			if (!part(i, value)) {
 				return false;
 			}
-			// The cases of Result name no fields.
-			all[now.parts[i].name.empty() ? String(now.tag == "Err" ? "error" : "value") : utf8(now.parts[i].name)] = value;
+			all[utf8(data_field(now, now.parts[i]))] = value;
 		}
 		r_value = all;
 		return true;

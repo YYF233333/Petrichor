@@ -15,6 +15,14 @@ namespace petrichor::library {
 bool is_native(const Type &p_type);
 bool is_native_table(const Type &p_key, const Type &p_value);
 
+inline bool can_be_nil(const Type &p_type) {
+	return is_option(p_type) || (p_type.kind == exec::ValueKind::ENGINE && p_type.engine == Variant::NIL);
+}
+
+inline std::string data_field(const exec::Case &p_case, const exec::Part &p_part) {
+	return p_part.name.empty() ? (p_case.tag == "Err" ? "error" : "value") : p_part.name;
+}
+
 // New containers of the engine, typed for these items.
 godot::Array new_array(const Type &p_item);
 godot::Dictionary new_dictionary(const Type &p_key, const Type &p_value);
@@ -47,6 +55,7 @@ bool take_element(const Type &p_type, Variant &r_value, Slot *r_slots);
 enum class ItemUse {
 	RECEIVE,
 	PROBE,
+	DECODE,
 	TYPED,
 };
 

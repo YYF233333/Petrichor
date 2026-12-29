@@ -175,8 +175,8 @@ public:
 	bool bind_request(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error) override;
 	bool needs_function_binding(const exec::Image &p_image) const override;
 	void bind_function(const exec::Image &p_image, exec::FunctionSite &r_site) override;
-	// The body of the task that the request starts, or nowhere.
-	static exec::EntryRef task_body(const exec::RequestFn &p_ask);
+	// The task body or field defaults that the request may enter.
+	static std::vector<exec::EntryRef> request_entries(const exec::RequestFn &p_ask);
 	// The class that the request makes an object of, or null.
 	static const exec::Class *made_class(const exec::RequestFn &p_ask);
 	bool make_text(exec::k::Lit::Kind p_kind, const std::string &p_text, std::shared_ptr<const void> &r_kept, exec::Slot &r_value) override;
@@ -217,8 +217,8 @@ public:
 	// that needs the class goes on with. `r_why` then says what error that was, for those
 	// that need the class later.
 	exec::Slot run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why);
-	// Runs that, or what a constant is with `p_constant`, in a scope of its own.
-	exec::Outcome run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, bool p_constant);
+	// A static initializer, a constant or a field default, in a scope of its own.
+	exec::Outcome run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, bool p_constant, exec::Slot *r_field = nullptr);
 	// The binding ends and its root(b) closes: the tasks it owns or runs a
 	// method of stop with OWNER_FREED (spec §5.3.3).
 	void close_root(uint64_t p_binding);
