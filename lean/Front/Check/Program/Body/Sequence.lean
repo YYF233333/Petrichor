@@ -72,6 +72,17 @@ def mapArray (u v : Ty) := collect u v v (newArray v []) (of2 (Library.array_pus
 def filterArray (u : Ty) := collect u bool u (emptyLike u)
   (choose (.arg 2) (of2 (Library.array_push u) (.arg 0) (.arg 1)) .unit)
 
+abbrev predicate (u : Ty) := Ty.mkFunc false [u] [] none bool
+
+/-- `any` stops at the first `true`, `all` at the first `false`. The length
+is not read again behind the answer that decides (§4.5.1). -/
+def untilAnswer (u : Ty) (stop : Bool) : Form [.array u, predicate u] bool :=
+  let i : Form [.array u, predicate u, int, bool] int := .arg 2
+  let last : Form [.array u, predicate u, int, bool] bool := .arg 3
+  let more := choose (if stop then negated last else last) (lt i (of1 (Library.array_size u) (.arg 0))) (.bool false)
+  let answer := Form.keep (of2 (arrayRead u) (.arg 0) i) (.call (ps := [u]) (.arg 1) (.cons (.arg 4) .nil))
+  .loop (.cons (.int 0) (.cons (.bool !stop) .nil)) more (.cons (add i (.int 1)) (.cons answer .nil)) last
+
 def reduceArray (u v : Ty) : Form [.array u, Ty.mkFunc false [v, u] [] none v, v] v :=
   let f := Ty.mkFunc false [v, u] [] none v
   let i : Form [.array u, f, v, int, v] int := .arg 3

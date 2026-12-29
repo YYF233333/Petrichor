@@ -44,6 +44,11 @@ def customSearch (u : Ty) : Form [.array u, u, comparator u, bool] int :=
   .on (.cons (of1 (Library.array_duplicate u) (.arg 0)) (.cons (.arg 1) (.cons (.arg 2) (.cons (.arg 3) .nil))))
     (byFunction u)
 
+def customFind (u : Ty) (back : Bool) : Form [.array u, predicate u, int] int :=
+  let hit : Form [.array u, predicate u, int, int, int] bool :=
+    .call (ps := [u]) (.arg 1) (.cons (of2 (arrayRead u) (.arg 0) (.arg 4)) .nil)
+  .on (.cons (of1 (Library.array_duplicate u) (.arg 0)) (.cons (.arg 1) (.cons (.arg 2) .nil))) (seek (array u) back hit)
+
 def extreme (u : Ty) : Form [.array u, bool] u :=
   let i : Form [.array u, bool, int, int, int] int := .arg 3
   let best : Form [.array u, bool, int, int, int] int := .arg 4

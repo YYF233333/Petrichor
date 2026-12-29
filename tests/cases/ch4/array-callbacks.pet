@@ -1,0 +1,619 @@
+#> each case is a program
+
+
+#> 4.5.1f1: each round looks at the array as it is then
+#> call shrinking()
+#>   1
+#>   2
+#>   false [1]
+#> call growing()
+#>   1
+#>   2
+#>   3
+#>   4
+#>   true
+@reflect func shrinking() -> void:
+	var xs := [1, 2, 3]
+	var found := xs.any(func(x: int) -> bool:
+		print(x)
+		xs.pop_back()
+		return false)
+	print(found, " ", xs)
+
+@reflect func growing() -> void:
+	var xs := [1, 2]
+	print(xs.all(func(x: int) -> bool:
+		print(x)
+		if xs.size() < 4: xs.append(x + 2)
+		return true))
+
+
+#> 4.5.1f1: the answer that decides stands, though the array is empty by then
+#> call emptied()
+#>   true []
+#>   false []
+@reflect func emptied() -> void:
+	var xs := [1, 2]
+	var some := xs.any(func(x: int) -> bool:
+		xs.clear()
+		return true)
+	print(some, " ", xs)
+	var ys := [1, 2]
+	var every := ys.all(func(y: int) -> bool:
+		ys.clear()
+		return false)
+	print(every, " ", ys)
+
+
+#> 4.5.1f2: a search goes over the items that were there when it began
+#> call searched()
+#>   0 []
+#>   3 1 -1
+@reflect func searched() -> void:
+	var xs := [1, 2, 3]
+	var at := xs.rfind_custom(func(x: int) -> bool:
+		xs.clear()
+		return x == 1)
+	print(at, " ", xs)
+	var ys := [5, 7, 5, 7]
+	var seven := func(y: int) -> bool: return y == 7
+	print(ys.rfind_custom(seven, 99), " ", ys.rfind_custom(seven, -2), " ", ys.find_custom(seven, 4))
+
+
+#> 4.5.1f1 4.5.2c: `any` and `all` see replacements ahead and skip an item shifted into the current index
+#> call shifted()
+#>   1
+#>   3
+#>   false [2, 3]
+#>   1
+#>   2
+#>   9
+#>   false [1, 2, 9]
+@reflect func shifted() -> void:
+	var xs := [1, 2, 3]
+	var found := xs.any(func(x: int) -> bool:
+		print(x)
+		if x == 1: xs.remove_at(0)
+		return x == 2)
+	print(found, " ", xs)
+	var ys := [1, 2, 3]
+	var every := ys.all(func(y: int) -> bool:
+		print(y)
+		if y == 1: ys[2] = 9
+		return y < 5)
+	print(every, " ", ys)
+
+
+#> 4.5.1f2: `find_custom` and `rfind_custom` stop on the first match and apply their own start rules
+#> call starts()
+#>   10
+#>   20
+#>   1
+#>   30
+#>   40
+#>   3
+#>   -1 -1 -1 -1
+#>   20
+#>   10
+#>   0
+#>   10
+#>   -1
+#>   10
+#>   0
+#>   40
+#>   30
+#>   2
+#>   40
+#>   30
+#>   2
+#>   -1 -1 -1 -1
+@reflect func starts() -> void:
+	var xs := [10, 20, 30, 40]
+	var none: Array[int] = []
+	var visit := func(target: int) -> func(int) -> bool:
+		return func(x: int) -> bool:
+			print(x)
+			return x == target
+	print(xs.find_custom(visit.call(20)))
+	print(xs.find_custom(visit.call(40), 2))
+	print(xs.find_custom(visit.call(10), -1), " ", xs.find_custom(visit.call(10), -4), " ", xs.find_custom(visit.call(10), 4), " ", none.find_custom(visit.call(10)))
+	print(xs.rfind_custom(visit.call(10), 1))
+	print(xs.rfind_custom(visit.call(99), 0))
+	print(xs.rfind_custom(visit.call(10), -4))
+	print(xs.rfind_custom(visit.call(30), -5))
+	print(xs.rfind_custom(visit.call(30), 4))
+	print(none.rfind_custom(visit.call(10)), " ", none.rfind_custom(visit.call(10), 0), " ", none.rfind_custom(visit.call(10), 5), " ", none.rfind_custom(visit.call(10), -5))
+
+
+#> 4.1.1.1b 4.1.2.3 4.5.1f1 4.5.1f2: evaluate receiver, callback and start once in order, before taking the snapshot
+#> call order()
+#>   recv
+#>   pred
+#>   false
+#>   recv
+#>   pred
+#>   true
+#>   recv
+#>   pred
+#>   start
+#>   -1
+#>   recv
+#>   pred
+#>   start
+#>   -1
+#> call mutated_before_search()
+#>   3
+#>   4
+#>   3
+func give(xs: Array[int]) -> Array[int]:
+	print("recv")
+	return xs
+
+func pred() -> func(int) -> bool:
+	print("pred")
+	return func(x: int) -> bool:
+		print("body ", x)
+		return x > 0
+
+func start(n: int) -> int:
+	print("start")
+	return n
+
+@reflect func order() -> void:
+	var empty: Array[int] = []
+	print(give(empty).any(pred()))
+	print(give(empty).all(pred()))
+	print(give([1, 2]).find_custom(pred(), start(-1)))
+	print(give(empty).rfind_custom(pred(), start(0)))
+
+@reflect func mutated_before_search() -> void:
+	var xs := [1, 2]
+	var make_pred := func() -> func(int) -> bool:
+		xs.append(3)
+		return func(x: int) -> bool:
+			print(x)
+			return x == 4
+	var make_start := func() -> int:
+		xs.append(4)
+		return 2
+	print(xs.find_custom(make_pred.call(), make_start.call()))
+
+
+#> 4.5.1f1 4.5.2 4.3.1.2c: `any` and `all` release the round's item before the next round or after deciding
+#> call any_rounds()
+#>   see a
+#>   kept a
+#>   drop a
+#>   see c
+#>   drop b
+#>   kept c
+#>   drop c
+#>   true
+#>   after
+#> call all_rounds()
+#>   see a
+#>   kept a
+#>   drop a
+#>   see b
+#>   drop r
+#>   drop c
+#>   kept b
+#>   drop b
+#>   false
+#>   after
+#> call all_finishes()
+#>   see a
+#>   kept a
+#>   drop a
+#>   true
+#>   after
+@reflect func any_rounds() -> void:
+	var xs := [Item.new("a"), Item.new("b"), Item.new("c")]
+	print(xs.any(func(x: Item) -> bool:
+		print("see ", x.name)
+		if x.name == "a":
+			xs.remove_at(0)
+			print("kept ", x.name)
+			return false
+		xs.clear()
+		print("kept ", x.name)
+		return true))
+	print("after")
+
+@reflect func all_rounds() -> void:
+	var xs := [Item.new("a"), Item.new("b"), Item.new("c")]
+	print(xs.all(func(x: Item) -> bool:
+		print("see ", x.name)
+		if x.name == "a":
+			xs[0] = Item.new("r")
+			print("kept ", x.name)
+			return true
+		xs.clear()
+		print("kept ", x.name)
+		return false))
+	print("after")
+
+@reflect func all_finishes() -> void:
+	var xs := [Item.new("a")]
+	print(xs.all(func(x: Item) -> bool:
+		print("see ", x.name)
+		xs.clear()
+		print("kept ", x.name)
+		return true))
+	print("after")
+
+
+#> 4.5.1f2 4.1.2.3 4.3.1.1b 4.3.1.4: `find_custom` and `rfind_custom` keep their starting items until the statement ends
+#> call find_keeps()
+#>   see a
+#>   see b
+#>   1
+#>   drop a
+#>   drop b
+#>   drop c
+#>   after
+#> call rfind_keeps()
+#>   see c
+#>   see b
+#>   1
+#>   drop a
+#>   drop b
+#>   drop c
+#>   after
+#> call find_miss_keeps()
+#>   see a
+#>   see b
+#>   -1
+#>   drop a
+#>   drop b
+#>   after
+@reflect func find_keeps() -> void:
+	var xs := [Item.new("a"), Item.new("b"), Item.new("c")]
+	print(xs.find_custom(func(x: Item) -> bool:
+		print("see ", x.name)
+		if x.name == "a": xs.clear()
+		return x.name == "b"))
+	print("after")
+
+@reflect func rfind_keeps() -> void:
+	var xs := [Item.new("a"), Item.new("b"), Item.new("c")]
+	print(xs.rfind_custom(func(x: Item) -> bool:
+		print("see ", x.name)
+		if x.name == "c": xs.clear()
+		return x.name == "b"))
+	print("after")
+
+@reflect func find_miss_keeps() -> void:
+	var xs := [Item.new("a"), Item.new("b")]
+	print(xs.find_custom(func(x: Item) -> bool:
+		print("see ", x.name)
+		if x.name == "a": xs.clear()
+		return false))
+	print("after")
+
+
+#> 4.5.1f1 4.5.1f2 4.1.3.1a 4.1.3.1b 4.1.3.1d: an error in the callback stops the loop and reports before releasing items
+#> call any_fails()
+#>   2
+#>   0
+#>   ! IntDivByZero at `10 / x`
+#> call all_fails()
+#>   2
+#>   0
+#>   ! IntDivByZero at `10 / x`
+#> call find_fails()
+#>   2
+#>   0
+#>   ! IntDivByZero at `10 / x`
+#> call rfind_fails()
+#>   2
+#>   0
+#>   ! IntDivByZero at `10 / x`
+#> call any_fails_releases()
+#>   see a
+#>   see b
+#>   drop a
+#>   ! IntDivByZero at `1 / zero`
+#>   drop b
+#> call find_fails_releases()
+#>   see a
+#>   see b
+#>   ! IntDivByZero at `1 / zero`
+#>   drop a
+#>   drop b
+func divide_ten(x: int) -> int:
+	print(x)
+	return 10 / x
+
+func fail(zero: int) -> int:
+	return 1 / zero
+
+@reflect func any_fails() -> void:
+	print([2, 0, 4].any(func(x: int) -> bool: return divide_ten(x) == 1))
+
+@reflect func all_fails() -> void:
+	print([2, 0, 4].all(func(x: int) -> bool: return divide_ten(x) > 0))
+
+@reflect func find_fails() -> void:
+	print([2, 0, 4].find_custom(func(x: int) -> bool: return divide_ten(x) == 1))
+
+@reflect func rfind_fails() -> void:
+	print([4, 0, 2].rfind_custom(func(x: int) -> bool: return divide_ten(x) == 1))
+
+@reflect func any_fails_releases() -> void:
+	var xs := [Item.new("a"), Item.new("b")]
+	print(xs.any(func(x: Item) -> bool:
+		print("see ", x.name)
+		if x.name == "a": return false
+		xs.clear()
+		return fail(0) == 0))
+
+@reflect func find_fails_releases() -> void:
+	var xs := [Item.new("a"), Item.new("b")]
+	print(xs.find_custom(func(x: Item) -> bool:
+		print("see ", x.name)
+		if x.name == "a":
+			xs.clear()
+			return false
+		return fail(0) == 0))
+
+
+#> 3.5.2.2c 4.5.1f1 4.5.1f2: bare arrays pass each Variant element to the four callbacks and hold objects in them
+#> call bare()
+#>   true false false true
+#>   1 3 -1 2 0
+#> call bare_items()
+#>   see a
+#>   kept a
+#>   drop a
+#>   see b
+#>   true
+#>   drop b
+#>   see c
+#>   see null
+#>   1
+#>   drop c
+#>   drop d
+#>   after
+@reflect func bare() -> void:
+	var xs: Array = [1, "a", null, 2]
+	var is_str := func(v: Variant) -> bool: return v is String
+	var is_flt := func(v: Variant) -> bool: return v is float
+	var is_int := func(v: Variant) -> bool: return v is int
+	var not_null := func(v: Variant) -> bool: return v != null
+	var is_null := func(v: Variant) -> bool: return v == null
+	var known := func(v: Variant) -> bool: return v is int or v is String or v == null
+	print(xs.any(is_str), " ", xs.any(is_flt), " ", xs.all(not_null), " ", xs.all(known))
+	print(xs.find_custom(is_str), " ", xs.find_custom(is_int, 1), " ", xs.find_custom(is_int, -1), " ", xs.rfind_custom(is_null), " ", xs.rfind_custom(is_int, 2))
+
+@reflect func bare_items() -> void:
+	var xs: Array = [Item.new("a"), null, Item.new("b")]
+	print(xs.any(func(v: Variant) -> bool:
+		if v is Item:
+			print("see ", v.name)
+			if v.name == "a":
+				xs.remove_at(0)
+				print("kept ", v.name)
+				return false
+			return true
+		return false))
+	xs.clear()
+	var ys: Array = [Item.new("c"), null, Item.new("d")]
+	print(ys.find_custom(func(v: Variant) -> bool:
+		if v is Item:
+			print("see ", v.name)
+			ys.clear()
+			return false
+		print("see null")
+		return true))
+	print("after")
+
+
+#> 3.5.2.2a 4.5.1f1 4.5.1f2: `Array[T?]` keeps `None` and `Some` distinct in all four callbacks
+#> call optionals()
+#>   true false false true
+#>   1 3 2 1 -1
+#>   false true -1 -1
+#> call optional_items()
+#>   None
+#>   Some(a)
+#>   drop a
+#>   true
+#>   Some(b)
+#>   None
+#>   1
+#>   drop b
+#>   after
+@reflect func optionals() -> void:
+	var xs: Array[int?] = [None, Some(2), None, Some(5)]
+	var is_none := func(x: int?) -> bool: return x == None
+	var has_val := func(x: int?) -> bool: return x != None
+	var is_nine := func(x: int?) -> bool: return x == Some(9)
+	var non_neg := func(x: int?) -> bool:
+		match x:
+			None: return true
+			Some(var n): return n > 0
+	print(xs.any(is_none), " ", xs.any(is_nine), " ", xs.all(has_val), " ", xs.all(non_neg))
+	print(xs.find_custom(has_val), " ", xs.find_custom(has_val, 2), " ", xs.rfind_custom(is_none), " ", xs.rfind_custom(has_val, 2), " ", xs.find_custom(is_none, -1))
+	var only_none: Array[int?] = [None, None]
+	print(only_none.any(has_val), " ", only_none.all(is_none), " ", only_none.find_custom(has_val), " ", only_none.rfind_custom(has_val))
+
+@reflect func optional_items() -> void:
+	var xs: Array[Item?] = [None, Item.new("a")]
+	print(xs.any(func(x: Item?) -> bool:
+		match x:
+			None:
+				print("None")
+				return false
+			Some(var item):
+				print("Some(", item.name, ")")
+				xs.clear()
+				return true))
+	var ys: Array[Item?] = [Item.new("b"), None]
+	print(ys.find_custom(func(y: Item?) -> bool:
+		match y:
+			Some(var item):
+				print("Some(", item.name, ")")
+				ys.clear()
+				return false
+			None:
+				print("None")
+				return true))
+	print("after")
+
+
+#> 4.2.3.2 4.2.1b 4.5.1f1 4.5.1f2: the four methods as values keep the shared array, support optional starts, and have distinct identities
+#> call as_values()
+#>   true false true false
+#>   1 3 3 1 -1
+#>   1 3
+#>   true false
+#>   true 4 0
+#>   true false 1 0
+#>   true false 1 2
+#> call held_by_value()
+#>   rebound
+#>   true
+#>   drop a
+#>   after
+@reflect func as_values() -> void:
+	var xs := [5, 7, 5, 7]
+	var f_any := xs.any
+	var f_all := xs.all
+	var f_find := xs.find_custom
+	var f_rfind := xs.rfind_custom
+	var is_seven := func(x: int) -> bool: return x == 7
+	var positive := func(x: int) -> bool: return x > 0
+	print(f_any.call(is_seven), " ", f_any.call(func(x: int) -> bool: return x == 9), " ", f_all.call(positive), " ", f_all.call(is_seven))
+	print(f_find.call(is_seven), " ", f_find.call(is_seven, 2), " ", f_rfind.call(is_seven), " ", f_rfind.call(is_seven, -2), " ", f_find.call(is_seven, 4))
+	var find1: func(func(int) -> bool) -> int = xs.find_custom
+	var rfind1: func(func(int) -> bool) -> int = xs.rfind_custom
+	print(find1.call(is_seven), " ", rfind1.call(is_seven))
+	var same_any := f_any
+	print(same_any == f_any, " ", xs.any == xs.any)
+	xs.append(9)
+	xs = [0]
+	print(f_any.call(func(x: int) -> bool: return x == 9), " ", f_find.call(func(x: int) -> bool: return x == 9), " ", f_rfind.call(func(x: int) -> bool: return x == 5, 1))
+	var bare: Array = [1, "a"]
+	var b_any := bare.any
+	var b_all := bare.all
+	var b_find := bare.find_custom
+	var b_rfind := bare.rfind_custom
+	print(b_any.call(func(v): return v is String), " ", b_all.call(func(v): return v is int), " ", b_find.call(func(v): return v is String), " ", b_rfind.call(func(v): return v is int))
+	var opts: Array[int?] = [None, Some(3), None]
+	var o_any := opts.any
+	var o_all := opts.all
+	var o_find := opts.find_custom
+	var o_rfind := opts.rfind_custom
+	print(o_any.call(func(x): return x != None), " ", o_all.call(func(x): return x != None), " ", o_find.call(func(x): return x != None), " ", o_rfind.call(func(x): return x == None))
+
+@reflect func held_by_value() -> void:
+	if true:
+		var xs := [Item.new("a")]
+		var f := xs.any
+		xs = []
+		print("rebound")
+		print(f.call(func(x: Item) -> bool: return x.name == "a"))
+	print("after")
+
+
+#> 4.2.1a 4.5.1f1 4.5.1f2 4.3.1.1b: structs holding objects follow the same round and snapshot release rules
+#> call struct_items()
+#>   see a
+#>   drop b
+#>   kept a
+#>   drop a
+#>   false
+#>   after
+#>   see c
+#>   see d
+#>   1
+#>   drop c
+#>   drop d
+#>   done
+struct Tag:
+	var item: Item
+
+@reflect func struct_items() -> void:
+	var xs := [Tag(item = Item.new("a")), Tag(item = Item.new("b"))]
+	print(xs.any(func(t: Tag) -> bool:
+		print("see ", t.item.name)
+		xs.clear()
+		print("kept ", t.item.name)
+		return false))
+	print("after")
+	var ys := [Tag(item = Item.new("c")), Tag(item = Item.new("d"))]
+	print(ys.find_custom(func(t: Tag) -> bool:
+		print("see ", t.item.name)
+		if t.item.name == "c": ys.clear()
+		return t.item.name == "d"))
+	print("done")
+
+
+#> 4.1.2.2 4.5.1f1 4.5.1f2: nested callbacks and bound functions on the same array keep each loop's own rules
+#> call nested()
+#>   outer 1
+#>   inner 1
+#>   inner 2
+#>   inner 3
+#>   false []
+#> call bound_cb()
+#>   true 2 2
+func equals(x: int, target: int) -> bool:
+	return x == target
+
+@reflect func nested() -> void:
+	var xs := [1, 2, 3]
+	var hit := xs.any(func(x: int) -> bool:
+		print("outer ", x)
+		var pos := xs.find_custom(func(y: int) -> bool:
+			print("inner ", y)
+			xs.clear()
+			return y == 3)
+		return pos == 9)
+	print(hit, " ", xs)
+
+@reflect func bound_cb() -> void:
+	var xs := [1, 2, 3, 2]
+	var is_three := equals.bind(3)
+	print(xs.any(is_three), " ", xs.find_custom(is_three), " ", xs.rfind_custom(is_three))
+
+
+#> 4.3.1.1a 4.3.1.1b 4.5.1f1 4.5.1f2: the array and the callback stay to the end, though the callback replaces both in their members
+#> call replaced()
+#>   ask a held
+#>   ask b held
+#>   true
+#>   drop held
+#>   drop a
+#>   drop b
+#>   end
+#> call replaced_find()
+#>   ask a held
+#>   ask b held
+#>   1
+#>   drop held
+#>   drop a
+#>   drop b
+#>   end
+var items: Array[Item] = []
+var check: func(Item) -> bool = func(_x: Item) -> bool: return false
+
+func fill() -> void:
+	items = [Item.new("a"), Item.new("b")]
+	var held := Item.new("held")
+	check = func(x: Item) -> bool:
+		items = []
+		check = func(_y: Item) -> bool: return false
+		print("ask ", x.name, " ", held.name)
+		return x.name == "b"
+
+@reflect func replaced() -> void:
+	fill()
+	print(items.any(check))
+	print("end")
+
+@reflect func replaced_find() -> void:
+	fill()
+	print(items.find_custom(check))
+	print("end")

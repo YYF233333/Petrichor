@@ -54,8 +54,9 @@ def Sequence.hit (xs : Sequence box) {s : Ty} (a : Form Γ box) (i : Form Γ int
 
 /-- Packed arrays count a negative start from the end in both directions.
 An ordinary array only does so backwards. A backward search defaults
-to the last index if the start is still out of bounds (§4.5.1). -/
-def find (xs : Sequence box) (s : Ty) (back : Bool) : Form [box, s, int] int :=
+to the last index if the start is still out of bounds (§4.5.1). `hit` looks
+at the item whose index is operand 4. -/
+def seek (xs : Sequence box) {s : Ty} (back : Bool) (hit : Form [box, s, int, int, int] bool) : Form [box, s, int] int :=
   let n : Form [box, s, int, int] int := .arg 3
   let start : Form [box, s, int, int] int :=
     let j := if back || isPacked box then place (.arg 2) n else .arg 2
@@ -65,10 +66,13 @@ def find (xs : Sequence box) (s : Ty) (back : Bool) : Form [box, s, int] int :=
     else choose (lt j (.int 0)) n j
   let i : Form [box, s, int, int, int] int := .arg 4
   let valid := if back then negated (lt i (.int 0)) else lt i (.arg 3)
-  let more := choose valid (negated (xs.hit (s := s) (.arg 0) i (.arg 1))) (.bool false)
+  let more := choose valid (negated hit) (.bool false)
   let step := if back then sub i (.int 1) else add i (.int 1)
   .keep (of1 xs.size (.arg 0)) <|
     .loop (.cons start .nil) more (.cons step .nil) (choose valid i (.int (-1)))
+
+def find (xs : Sequence box) (s : Ty) (back : Bool) : Form [box, s, int] int :=
+  seek xs back (xs.hit (s := s) (.arg 0) (.arg 4) (.arg 1))
 
 def count (xs : Sequence box) (s : Ty) : Form [box, s] int :=
   let i : Form [box, s, int, int, int] int := .arg 3
