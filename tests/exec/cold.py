@@ -13,6 +13,7 @@ import shutil
 import sys
 import tempfile
 
+from project_jobs import without_console
 from rebuild import built
 from run import GODOT, ROOT, new_project, run
 
@@ -42,4 +43,4 @@ def check(godot):
 
 
 if __name__ == "__main__":
-    sys.exit(0 if check(sys.argv[1] if len(sys.argv) > 1 else GODOT) else 1)
+    sys.exit(0 if check(without_console(sys.argv[1] if len(sys.argv) > 1 else GODOT)) else 1)

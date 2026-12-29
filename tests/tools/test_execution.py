@@ -119,6 +119,43 @@ class Execution(unittest.TestCase):
             with self.subTest(said):
                 self.assertFalse(played(said))
 
+    def test_left_at_exit(self):
+        """LEFT is a limit for each item. Less than that is told, and the totals count where the lists do not bear them out."""
+        right = "".join(f"PLAY {milestone}\n" for milestone in EDITOR.DRIVERS["fps"]["fps"])
+
+        def lists(items):
+            some = [item for item, count in items.items() for _ in range(count)]
+            objects = [f"Leaked instance: {kind}:92{n} - {more or 'Reference count: 1'}\n" for n, (kind, _, more) in enumerate(item.partition(" - ") for item in some if "://" not in item)]
+            resources = [f"Resource still in use: {item.replace(' (Ogg', f'_a{n}x (Ogg')}\n" for n, item in enumerate(some) if "://" in item]
+            return (f"WARNING: {len(objects)} ObjectDB instances were leaked at exit (run with `--verbose` for details).\n     at: cleanup (core/object/object.cpp:2609)\n{''.join(objects)}"
+                    f"ERROR: {len(resources)} resources still in use at exit.\n   at: clear (core/io/resource.cpp:817)\n{''.join(resources)}")
+
+        def played(said):
+            def engine(command, stdout, **_):
+                self.assertIn("--verbose", command)
+                stdout.write((right + said).encode())
+                return subprocess.CompletedProcess(command, 0)
+
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(subprocess, "run", engine), contextlib.redirect_stdout(io.StringIO()) as shown:
+                return EDITOR.play(["godot"], pathlib.Path(folder, "play-fps"), "fps", "fps"), shown.getvalue()
+
+        known = {item: most for item, (_, most) in EDITOR.LEFT["fps"].items()}
+        hint = "run `--play --project fps` alone"
+        ok, shown = played(lists(known))
+        self.assertTrue(ok)
+        self.assertNotIn(hint, shown)
+        ok, shown = played(lists({**known, "AudioStreamPlaybackOggVorbis": 11}))
+        self.assertTrue(ok)
+        self.assertIn("AudioStreamPlaybackOggVorbis. If another Godot", shown)
+        self.assertIn(hint, played("")[1])
+        for more in ({"OggPacketSequence": 7}, {"Node3D": 1}, {"Node - Node path: /root/a": 1}, {"res://sounds/new.ogg (AudioStreamOggVorbis)": 1}, {"res://sounds/land.ogg (AudioStreamOggVorbis)": 2}):
+            with self.subTest(more):
+                ok, shown = played(lists({**known, "OggPacketSequencePlayback": 1, **more}))
+                self.assertFalse(ok)
+                self.assertIn(next(iter(more)), shown)
+        self.assertFalse(played(lists(known).replace("Leaked instance: OggPacketSequence:", "Leaked", 1))[0])
+        self.assertFalse(played(lists(known) + "WARNING: 1 RID of type \"CanvasItem\" was leaked.\n")[0])
+
     def test_wanted_refusal(self):
         self.assertEqual(GAMES.amiss(REFUSED, REFUSAL), [])
         for said in ("", REFUSED * 2, REFUSED.replace("4:2", "5:2"), REFUSED.replace("later", "count"), *(REFUSED + fault for fault in FAULTS[1:])):

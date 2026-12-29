@@ -35,8 +35,10 @@ import run
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.append(str(ROOT / "tests" / "exec"))  # Behind this folder, as both have a run.py.
+from project_jobs import FLAGS, GODOT, without_console
+
 API = ROOT / "thirdparty" / "godot-cpp" / "gdextension" / "extension_api-4-8.json"
-GODOT = "C:/godot-official/4.8-stable/Godot_v4.8-stable_win64_console.exe"
 WORK = ROOT / "build" / "function-types"
 LISTED = HERE / "functions.txt"
 PACKED = {f"Packed{n}Array": f"Packed{n}Array([{v}])" for n, v in (("Byte", "1"), ("Int32", "1"), ("Int64", "1"), ("Float32", "1.0"), ("Float64", "1.0"), ("String", '"a"'), ("Vector2", "Vector2()"), ("Vector3", "Vector3()"), ("Color", "Color()"), ("Vector4", "Vector4()"))}
@@ -131,8 +133,7 @@ def in_godot(asked, godot):
     ]
     (WORK / "main.gd").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     (WORK / "project.godot").write_text("config_version=5\n", encoding="utf-8", newline="\n")
-    flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
-    said = subprocess.run([godot, "--headless", "--path", WORK, "--script", "res://main.gd"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600, creationflags=flags)
+    said = subprocess.run([godot, "--headless", "--path", WORK, "--script", "res://main.gd"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600, creationflags=FLAGS)
     if not (WORK / "out.json").exists():
         sys.exit("Godot does not come to the end:\n" + said.stdout.decode(errors="replace")[-3000:])
     found = json.loads((WORK / "out.json").read_text(encoding="utf-8"))
@@ -192,7 +193,7 @@ def main():
     WORK.mkdir(parents=True)
 
     asked = {f: calls(f) for f in map(lambda f: Function(f.name, tuple(f.params), f.result), functions())}
-    theirs = in_godot(asked, os.path.abspath(given.godot))
+    theirs = in_godot(asked, without_console(os.path.abspath(given.godot)))
     question = []
     for f, some in asked.items():
         for types in some:

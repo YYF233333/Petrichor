@@ -30,7 +30,8 @@ The editor also reads every scene of theirs, and of a project of random scenes, 
 from the engine (src/adapter/editor/scene_compare.h), and no node or connection may differ.
 
 In each of these runs, an error of the engine or of a script and what is left at exit are
-failures, but for the errors in KNOWN.
+failures, but for the errors in KNOWN. The games are played with --verbose, under which the
+engine lists what is left, and LEFT has what may be.
 
 Each project is copied to build/editor-projects with the libraries that `scons library
 target=editor` built, and the editor runs headless. It has the priority of whoever starts this:
@@ -51,8 +52,8 @@ sys.path.insert(0, os.path.join(ROOT, "tests", "compiler"))
 from real_projects import REAL, prepare
 sys.path.insert(0, os.path.join(ROOT, "tests", "exec"))
 from artifact import read_artifact
-from project_jobs import projects
-from run import GODOT, amiss
+from project_jobs import GODOT, projects, without_console
+from run import amiss
 
 PLUGIN = 'enabled=PackedStringArray("res://addons/checks/plugin.cfg")'
 GAMES = [name for name, original in REAL.items() if original]
@@ -85,17 +86,30 @@ DRIVERS = {
 }
 # Known upstream game behaviors during headless gameplay (not exempted in --build or --reports).
 PLAY_KNOWN = {
-    "deck": (
-        ASSETS,
-        r"^ERROR: Parent node is busy adding/removing children, `remove_child\(\)` can't be called at this time\.",
-        r"^WARNING: (?:2|10|16|18) ObjectDB instances were leaked at exit ",
-        r"^ERROR: [157] resources still in use at exit ",
-    ),
-    "fps": (
-        r"^WARNING: 38 ObjectDB instances were leaked at exit ",
-        r"^ERROR: 12 resources still in use at exit ",
-    ),
-    "ring": (),
+    "deck": (ASSETS, r"^ERROR: Parent node is busy adding/removing children, `remove_child\(\)` can't be called at this time\."),
+}
+# What the engine lists at exit under --verbose, behind how many there are (core/object/object.cpp:2609-2635, core/io/resource.cpp:817-819; 6b1d992).
+LISTED = (
+    (re.compile(r"^WARNING: (\d+) ObjectDB instances? (?:was|were) leaked at exit .*", re.M), re.compile(r"^Leaked instance: (\w+):\d+(?: - Reference count: \d+)?(.*)", re.M)),
+    (re.compile(r"^ERROR: (\d+) resources still in use at exit\.$", re.M), re.compile(r"^Resource still in use: (.*?)(?:_\w+)?( \(\w+\))$", re.M)),
+)
+
+
+def ogg(times, folder, *names):
+    return {item: times for name in names for item in (f"{folder}/{name}.ogg (AudioStreamOggVorbis)", f"{folder}/{name}.ogg::OggPacketSequence (OggPacketSequence)")}
+
+
+# For each driver what may be left: how often at least when the game runs alone, and how often at most.
+# These are sounds that still play as the engine ends: each file once, a stream for each file, and what
+# plays them for each AudioStreamPlayer of the game (8 and 13). From 56 runs of the deck game and 12 of
+# the FPS kit with Godot 4.8 on Linux, and 3 of the latter on Windows, which lack land.ogg.
+MUSIC = dict.fromkeys(("AudioStreamMP3", "AudioStreamPlaybackMP3", "res://art/8_bit_iced_village_lofi.mp3 (AudioStreamMP3)"), (1, 1))
+LEFT = {
+    "deck": {**MUSIC, **ogg((0, 1), "res://art", "axe", "block", "enemy_attack", "enemy_block", "slash"),
+             "AudioStreamOggVorbis": (1, 5), "OggPacketSequence": (1, 5), "AudioStreamPlaybackOggVorbis": (1, 8), "OggPacketSequencePlayback": (1, 8)},
+    "deck_loadsave": MUSIC,
+    "fps": {**ogg((1, 1), "res://sounds", "blaster", "enemy_destroy", "enemy_hurt", "walking", "weapon_change"), **ogg((0, 1), "res://sounds", "land"),
+            "AudioStreamOggVorbis": (5, 6), "OggPacketSequence": (5, 6), "AudioStreamPlaybackOggVorbis": (12, 13), "OggPacketSequencePlayback": (12, 13)},
 }
 
 
@@ -261,14 +275,30 @@ def exported(godot, root, name, template):
     return program if code == 0 and not wrong and program.is_file() else None
 
 
+def left(said):
+    """What the engine lists at exit, and what it says but for the totals that these lists bear out."""
+    found = collections.Counter()
+    for total, item in LISTED:
+        items = ["".join(parts) for parts in item.findall(said)]
+        if total.findall(said) == [str(len(items))]:
+            found.update(items)
+            said = total.sub("", said)
+    return found, said
+
+
 def play(command, root, name, driver, known=(), **options):
     user = root.with_suffix(".user")
     env = {**os.environ, **dict.fromkeys(("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA"), str(user))}
     log = root.with_suffix(f".{driver}.log")
     # The driver ends the game before that, unless it does not run at all.
-    code, said = engine([*command, "--fixed-fps", "60", "--quit-after", "1500", "--", driver], log, env=env, **options)
+    code, said = engine([*command, "--verbose", "--fixed-fps", "60", "--quit-after", "1500", "--", driver], log, env=env, **options)
     passed = [line.removeprefix("PLAY ") for line in said.splitlines() if line.startswith("PLAY ")]
+    found, said = left(said)
+    allowed = collections.defaultdict(lambda: (0, 0), LEFT.get(driver, {}))
     wrong = [line for line in said.splitlines() if line.startswith("FAIL ")] + faults(said, known)
+    wrong += [f"left at exit {count} times, not at most {allowed[item][1]}: {item}" for item, count in found.items() if count > allowed[item][1]]
+    if fewer := [item for item, (least, _) in allowed.items() if found[item] < least]:
+        print(f"{name}: play {driver}: less is left at exit than LEFT has: {', '.join(fewer)}. If another Godot ran at the same time, run `--play --project {name}` alone.")
     if passed != DRIVERS[name][driver]:
         wrong.append(f"passed {passed}, not {DRIVERS[name][driver]}")
     for text in wrong:
@@ -346,6 +376,7 @@ def main(argv):
     options.add_argument("--project", choices=GAMES, action="append")
     options.add_argument("--linux-template", nargs=2, metavar=("debug|release", "FILE"))
     given = options.parse_args(argv)
+    given.godot = without_console(given.godot)
     if given.project and not (given.build or given.play):
         options.error("--project goes with --build or --play")
     if given.project and len(given.project) > 1:

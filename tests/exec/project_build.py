@@ -26,7 +26,7 @@ import tempfile
 from typing import NamedTuple
 
 from artifact import Made, in_source, read_artifact
-from project_jobs import JOBS
+from project_jobs import JOBS, without_console
 from run import FLAGS, GODOT, ROOT, amiss, copy_project
 
 ROOT = pathlib.Path(ROOT)
@@ -72,7 +72,7 @@ class Lean:
 
 class Godot:
     def __init__(self, exe):
-        self.exe = exe or os.environ.get("GODOT") or GODOT
+        self.exe = without_console(exe or os.environ.get("GODOT") or GODOT)
         self.project = ROOT / "build" / "exec-project-build"
 
     def run(self, *arguments):

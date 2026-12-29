@@ -44,9 +44,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "exec"))  # Behind this folder, as both have a run.py.
 from artifact import read_artifact
-from project_jobs import JOBS, own_settings
+from project_jobs import FLAGS, GODOT, JOBS, own_settings, without_console
 
-GODOT = "C:/godot-official/4.8-stable/Godot_v4.8-stable_win64.exe"
 SECONDS = 30  # So long may a case last.
 BUILD_SECONDS = 600
 ENDS = 40  # So often may Godot end early before the run gives up.
@@ -128,11 +127,10 @@ def grouped(projects, apart):
 def launch(godot, folder, name, *arguments, seconds, told=None):
     """How Godot ends, and what it wrote to stdout and to stderr. It is stopped when nothing has
     come to the file `told` for so many seconds."""
-    flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
     out, err = folder / f"{name}.out", folder / f"{name}.err"
     command = [godot, "--headless", "--path", folder, "--log-file", folder / f"{name}.log", *arguments]
     with SLOTS, out.open("wb") as into, err.open("wb") as errors:
-        process = subprocess.Popen(command, stdout=into, stderr=errors, env=own_settings(folder.parent), creationflags=flags)
+        process = subprocess.Popen(command, stdout=into, stderr=errors, env=own_settings(folder.parent), creationflags=FLAGS)
         size, since = 0, time.monotonic()
         while True:
             try:
@@ -370,7 +368,7 @@ def check(given, work):
     if not some:
         sys.exit("no cases with steps matched")
     groups = grouped([projects[name] for name in dict.fromkeys(c.program for c in some)], given.apart)
-    godot = os.path.abspath(given.godot).replace("_console.exe", ".exe")  # To stop the console's program leaves the one it started.
+    godot = without_console(os.path.abspath(given.godot))
     waits, seen, amiss = {}, {}, []
 
     def one(name):

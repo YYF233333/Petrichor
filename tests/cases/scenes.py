@@ -28,6 +28,8 @@ import run
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "compiler" / "front"))
 import random_scenes
+sys.path.append(str(ROOT / "tests" / "exec"))  # Behind this folder, as both have a run.py.
+from project_jobs import without_console
 
 SHOWN = 20
 
@@ -113,10 +115,11 @@ def main():
     options.add_argument("--seeds", type=int, default=6)
     options.add_argument("--scenes", type=int, default=40)
     given = options.parse_args()
+    godot = without_console(given.godot)
     run.index = index
     count, wrong = collections.Counter(), []
     for seed in range(1, given.seeds + 1):
-        wrong += check(given.godot, seed, given.scenes, count)
+        wrong += check(godot, seed, given.scenes, count)
     print(*wrong[:SHOWN], sep="\n")
     if len(wrong) > SHOWN:
         print(f"and {len(wrong) - SHOWN} more")

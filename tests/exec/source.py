@@ -26,7 +26,7 @@ import sys
 
 import project_build
 import rebuild
-from project_jobs import projects
+from project_jobs import projects, without_console
 from run import GODOT, ROOT, amiss, copy_project, new_project, play, run, scene
 
 PET = os.path.join(ROOT, "tests", "exec", "pet")
@@ -84,7 +84,7 @@ def export(godot, template=None):
         # Where the engine looks for the libraries of an exported game, beside its program.
         shutil.copytree(os.path.join(game, "bin"), away)
         program = os.path.join(away, "game.exe" if sys.platform == "win32" else "game")
-        shutil.copy(godot.replace("_console.exe", ".exe"), program)
+        shutil.copy(godot, program)
         if sys.platform == "darwin":
             # The signature holds only within Godot.app, and the system kills a program without one.
             subprocess.run(["codesign", "--force", "--sign", "-", program], check=True)
@@ -225,6 +225,7 @@ def main():
     which.add_argument("--job", choices=parts, help=argparse.SUPPRESS)
     options.add_argument("--linux-template", nargs=2, action="append", metavar=("debug|release", "FILE"))
     given = options.parse_args()
+    given.godot = without_console(given.godot)
     template = None
     if given.linux_template:
         [(tier, file), *more] = given.linux_template

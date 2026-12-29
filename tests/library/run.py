@@ -20,7 +20,8 @@ import engine_rows
 import rows
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-GODOT = "C:/godot-official/4.8-stable/Godot_v4.8-stable_win64_console.exe"
+sys.path.append(str(ROOT / "tests" / "exec"))  # Behind this folder, as both have a run.py.
+from project_jobs import FLAGS, GODOT, without_console
 
 
 def main(argv):
@@ -38,8 +39,10 @@ def main(argv):
     (project / "engine.gd").write_text(script, encoding="utf-8", newline="\n")
     (project / ".godot").mkdir(exist_ok=True)
     (project / ".godot" / "extension_list.cfg").write_text("res://petrichor.gdextension\n", encoding="utf-8", newline="\n")
-    flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
-    wrong = subprocess.run([*(argv or [GODOT]), "--headless", "--path", project, "--script", "res://main.gd"], timeout=300, creationflags=flags).returncode
+    godot, *rest = argv or [GODOT]
+    sys.stdout.flush()
+    wrong = subprocess.run([without_console(godot), *rest, "--headless", "--path", project, "--script", "res://main.gd"],
+                           stdout=sys.stdout, stderr=subprocess.STDOUT, timeout=300, creationflags=FLAGS).returncode
     # Beside the numbers that Godot has printed: what they stand for, and what they leave out.
     print("""the rows of library.e are asked on values of main.gd, whose answers were worked out from the spec by hand.
 the calls on the engine's types are rows times kinds of arguments, one set of values for each kind. GDScript works out what

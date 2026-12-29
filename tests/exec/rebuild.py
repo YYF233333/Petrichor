@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 from artifact import read_artifact
+from project_jobs import FLAGS, without_console
 from run import GODOT, ROOT, new_project, scene
 
 PET = os.path.join(ROOT, "tests", "exec", "pet")
@@ -82,8 +83,7 @@ class Steps:
     """A new project in build/exec-rebuild/game that the editor builds and the game plays, step by step."""
 
     def __init__(self, godot):
-        # To end the program with the console on Windows leaves the one that it started running.
-        self.godot = godot.replace("_console.exe", ".exe")
+        self.godot = without_console(godot)
         self.work = os.path.join(ROOT, "build", "exec-rebuild")
         self.game = os.path.join(self.work, "game")
         self.number = 0
@@ -116,10 +116,9 @@ class Steps:
     def start(self, name, seconds, *args):
         """How Godot ends, None if it does not, and what it writes."""
         log = os.path.join(self.work, f"{self.number}-{name}.log")
-        flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
         with open(log, "wb") as out:
             try:
-                code = subprocess.run([self.godot, "--headless", "--path", self.game, *args], stdout=out, stderr=out, timeout=seconds, creationflags=flags).returncode
+                code = subprocess.run([self.godot, "--headless", "--path", self.game, *args], stdout=out, stderr=out, timeout=seconds, creationflags=FLAGS).returncode
             except subprocess.TimeoutExpired:
                 code = None
         with open(log, encoding="utf-8", errors="replace") as file:

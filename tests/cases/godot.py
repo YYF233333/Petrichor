@@ -2,7 +2,7 @@
 
     python tests/cases/godot.py GODOT [WORK [NAME...]]
 
-GODOT is the console executable, WORK a directory for a project of its own,
+GODOT is the executable of the engine, WORK a directory for a project of its own,
 which is made if it is not there. Without one it is in build/ and goes at the
 end. NAME is the name of a file without `.pet`. Without names all of these run:
 
@@ -26,6 +26,9 @@ import index
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.append(str(ROOT / "tests" / "exec"))  # Behind this folder, as both have a run.py.
+from project_jobs import without_console
+
 MARK = "--- step "
 
 
@@ -127,4 +130,4 @@ if __name__ == "__main__":
         sys.exit("python tests/cases/godot.py GODOT [WORK [NAME...]]")
     godot, *rest = sys.argv[1:]
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as own:
-        sys.exit(main(godot, *(rest[:1] or [own]), rest[1:]))
+        sys.exit(main(without_console(godot), *(rest[:1] or [own]), rest[1:]))

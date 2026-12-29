@@ -3,11 +3,21 @@
 import concurrent.futures
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
 
 JOBS = int(os.environ.get("PETRICHOR_TEST_JOBS", "4"))
+GODOT = "C:/godot-official/4.8-stable/Godot_v4.8-stable_win64_console.exe"
+FLAGS = subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
+
+
+def without_console(godot):
+    """The engine itself. On Windows the program with the console only starts it and waits. Stopped at a
+    timeout, that one leaves the engine running and a pipe for its output open. The engine by itself
+    writes only where it is told to, so each start needs a stdout."""
+    return re.sub(r"[._]console\.exe$", ".exe", str(godot))
 
 
 def own_settings(folder):
