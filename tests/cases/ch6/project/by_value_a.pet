@@ -1,4 +1,4 @@
-class_name ByValueA  #! cycle at `class_name ByValueA`
+class_name ByValueA
 
 const B := preload("by_value_b.pet")
 

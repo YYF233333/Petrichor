@@ -64,18 +64,19 @@ clause "4.4.2a" "ab1bbbe20c1a"
 | "遇 `NaN`" : fact Unordered
 | "若字典键类型" : principle "A3.6" "转成 K 再查，整数键不接受浮点数的隐式截断。" unlike TypedKeys
 
-clause "4.4.2b" "18506c64748c"
+clause "4.4.2b" "b235ab75e9a1"
 | "| `Variant`" : follows wrap_unique equal_by_form from "A3.6" "A4.1"
 | "比较原生种类与值" : fact VariantsEqual
 | "`==` 两侧的值都是数" : principle "A4.1" "取出的整数同样保有全部位。" unlike VariantsRounded
 | "`Variant(1) == Variant(1.0)`" : fact VariantsEqual JsonNumbers
 | "`String`/`StringName` 同文相等" : fact VariantsEqual
 | "其余异种不等" : principle "A2.3" "两种互不相干的值不可能是同一个，已有确定答案。" unlike VariantsApart VariantBool VariantVectors
-| "这两个值里面的每一层" : fact KindsWithin ArraysEqual
-| "其中的 `Variant` 仍分种类" : unreasoned "var a: Array = [\"a\"]\nvar b: Array = [&\"a\"]\nprint(a == b)\n逐层分种类得假，§4.4.2e 与 h 逐项 == 得真，未说同文例外是否也穿透。" unlike DictionaryTexts
+| "嵌套在容器或结构体" : fact KindsWithin ArraysEqual
 | "装着 `[1]`" : fact KindsWithin
-| "`NIL` 与编号为零" : contradicts "var a: Array = [sprite.get(\"texture\")]\nvar b: Array = [null]\nprint(a == b)\n无贴图时按前句分种类得假，按 §3.1.1 第 3 点两者都为空得真，未规定优先级。" unlike NullKeys
-| "故裸 `Variant == None`" : fact EmptyObjectKind NullKeys
+| "其中 `String` 与同文 `StringName` 仍相等" : principle "A3.6" "§4.4.2e 对 String 与 StringName 按码点序列判等，§4.4.2h 对容器和结构体逐项递归做 ==，内层 Variant 里的文本沿用同一判等。" unlike DictionaryTexts CompareTextKeys
+| "`NIL` 与编号为零的空对象同属" : fact EmptyObjectKind NullKeys
+| "两者嵌套于容器中" : principle "A3.6" "两者同属 Variant 可空层的空态（§3.1.1 第 3 点、§6.1.1），容器逐项 ==、按 == 查找与值模式匹配均沿用同一空态。" unlike NullKeys
+| "裸字典键由宿主区分除外" : fact NullKeys
 | "已释放的对象" : principle "A3.2" "对象消失不抹掉旧编号。" unlike FreedEqual
 | "动态 `Variant`" : worded "运行时再看两边装着什么，像 GDScript 那样" "func f(v: Variant, w: Variant) -> bool: return v < w" unlike VariantInOperators
 | "**不同种不同键**" : fact InDictionary KindsWithin
@@ -120,34 +121,34 @@ clause "4.4.2g" "ebc5eb5125d9"
 | "纯语言字典" : principle "A3.6" "先转成固定的 K 后比较稳定身份，不能混用跨视图的相等或连接目标。§4.2.3 使两次 bind 即使参数相同也有不同身份。" unlike HandleKeys BoundEqual
 | "原样共享字典" : names
 
-clause "4.4.2h" "450b41b93322"
-| "| 结构体、枚举" : principle "A3.6" "同一值构造的各部分逐项相等才给出相等的值（§4.2.1）。"
-| "枚举按分支与载荷" : unreasoned "var a: Result[int,int] = Ok(1)\nvar d := {a: 1}\nprint(d.has(Err(1)))\n分支和载荷适用于枚举。§2.6.1 另列的 Result、Settled 和多参信号记录没有在判等与同键两栏说明按何种结构递归。"
+clause "4.4.2h" "046a11354ede"
+| "| 结构体、" : principle "A3.6" "同一值构造的各部分逐项相等才给出相等的值（§2.6.1、§4.2.1）。"
+| "枚举、`Result` 与 `Settled` 按分支与载荷" : principle "A3.6" "按值复制的分支构造由分支标签与各载荷组成（§2.6.1、§4.2.1），相等由同分支且载荷逐项相等决定。"
 | "序列按下标" : fact ArraysEqual KindsWithin NotANumber unlike SameContainer
 | "**字典（含两张裸" : fact DictionariesEqual LabelsEqual
 | "按语言同键" : principle "A3.6" "每个条目都要恰好配一次。裸表可有两个顺序相反的内表作键，按语言同键相同，必须连同对应的值一起配。" unlike TableKeys
-| "（不委托宿主" : principle "A6.1" "截断以下仍可能有不同项，原生哈希不同也可能是同键。" unlike DeepEqual TableKeys
+| "不委托宿主" : principle "A6.1" "截断以下仍可能有不同项，原生哈希不同也可能是同键。" unlike DeepEqual TableKeys
 | "结构体/记录按" : worded "按字段名排序后比较各字段" "struct P:\n\tvar y: int\n\tvar x: int\nfunc f(a: P, b: P) -> bool: return a < b"
 | "带载荷枚举先按" : worded "先按分支名，再按各字段名比较" "enum E { Z(n: int), A(n: int) }\nfunc f() -> bool: return E.Z(n = 0) < E.A(n = 0)"
 | "`Result` 按" : worded "Err 在 Ok 前" "func f(x: Result[int,int], y: Result[int,int]) -> bool: return x < y"
-| "序列按下标" : fact ArrayOrder
-| "**严格由从头起" : unreasoned "var a: Array[float] = [NAN, 0.0]\nvar b: Array[float] = [NAN, 1.0]\nprint(a < b)\n按首个 != 停在 NAN 得假。4.8 跳过两向都不小于对方的项得真。标量的 == 和 < 没有规定字典序用哪一个决定继续，未见偏离的依据。" unlike OrderNan
+| "序列按下标做字典序" : fact ArrayOrder
+| "**严格由从头起" : worded "两向都不满足 `<` 的子项对当作平手继续比较下一项，像 GDScript 那样" "var a: Array[float] = [NAN, 0.0]\nvar b: Array[float] = [NAN, 1.0]\nprint(a < b)" unlike OrderNan
 | "共同前缀" : fact ArrayOrder
-| "结构体、枚举、序列、字典在" : unreasoned "var v := Vector2(NAN, 1)\nvar d := {v: 1}\nprint(d.has(v))\n本列没列原生数学值。分量按浮点同键可查回（4.8 的 KeyComponents），照向量 == 则连自反性也没有。"
-| "**每一层子项" : principle "A3.6" "键的每一部分也要能认出自己的副本，改用值相等会使 [NAN] 无法查回。只把字典键按同键比较也会漏掉字典值里的 NAN。" unlike NestedKeys RawCopyKey CompareTextKeys
+| "向量等原生数学值的分量" : fact KeyComponents NestedKeys
+| "结构体与多参信号记录按字段" : principle "A3.6" "键的每一部分也要能认出自己的副本，记录、分支构造、序列与字典在各层子项均递归使用同键关系；改用值相等会使 [NAN] 无法查回。" unlike NestedKeys RawCopyKey CompareTextKeys
 
 clause "4.4.3" "372f56a9376c"
 | "有环容器图" : names
 | "当容器通过引用" : principle "A7.2" "有限图即使有环也不能耗尽调用栈。"
 | "或按固定深度" : principle "A6.1" "未看的下一层可能正是区别所在。" unlike DeepEqual CircleEqual
 
-clause "4.4.3.1" "a77769aede3b"
+clause "4.4.3.1" "365991f35b52"
 | "**相等与同键" : worded "遇环时还要求两边共享方式完全相同，按有根图同构判定" "var a: Array = []\na.append(a)\nvar b: Array = [a]\nprint(a == b)"
 | "（按容器身份" : fact SharedChildren
+| "非容器根与非容器子项" : principle "A3.6" "有环图展开只解决容器引用成环的递归终止，非容器根与非容器子项沿用 §4.4.2 同一模式的比较。" unlike TypedTextKeys CycleTextKeys
 | "初始将所有" : principle "A3.6" "§4.4.2b、h 只让同种、同分支、同长度的两个容器相等，不合的一对不可能在任何相容配对里。"
-| "每轮同步剔除" : unreasoned "var a: Array = [\"a\"]\nvar b: Array = [&\"a\"]\na.append(a)\nb.append(b)\nvar d: Dictionary[Array, int] = {}\nd[a] = 1\nprint(d.has(b))\n节点按容器身份建，没有写明其余子项和不是容器的根怎样比。按 §4.4.2 的同键比得真。若把它们也当节点按种类筛就得假，而把两个文本换成 1 和 2 时，叶子没有子项可失配，反而得真。" unlike TypedTextKeys CycleTextKeys
-| "（其中字典节点对" : principle "A3.6" "沿用 §4.4.2h。键总用同键表，值随外层模式，每项恰用一次。" unlike TableKeys
-| "直至不动点" : principle "A6.1" "有限候选只减不增，一轮不再减少后，余下各对都有仍在表内的子项配对，没有相容集合的成员能首先被删。"
+| "每轮同步剔除" : principle "A6.1" "有限候选只减不增，一轮不再减少后，余下各对都有仍在表内的子项配对，没有相容集合的成员能首先被删。"
+| "其中字典节点对" : principle "A3.6" "沿用 §4.4.2h。键总用同键表，值随外层模式，每项恰用一次。" unlike TableKeys
 | "根对仍在表中则判定相等" : follows Keys.value_largest from "A3.6"
 | "/同键" : follows Keys.largest Keys.equivalence from "A3.6"
 | "（注：上述候选表" : principle "A6.1" "给定各模式的局部判据后，所有相容关系的并仍相容，且包含每一个相容关系，因此最大者唯一。只有同键模式要求叶子已按等价类归一。"
@@ -170,35 +171,36 @@ clause "4.4.4.1" "0e8d675ca74d"
 clause "4.4.4.1a" "6879d2120fd4"
 | "所有带类型参数的" : principle "A3.6" "§2.6.1 的参数化表在 K 为 Variant 时仍是同一构造，不能依当前键决定采用哪套规则。" unlike VariantKeyed NestedKeys KeyChanged
 
-clause "4.4.4.1b" "24d0be3dd384"
+clause "4.4.4.1b" "6268e322bafc"
 | "裸 `Dictionary`" : fact TableKeys NestedKeys ReleasedKeys
-| "（但由本语言" : unreasoned "var k: Array = [NAN]\nvar d: Dictionary = {k: 1}\nprint(d.has(k))\n§4.4.4.2a 换成副本后原生查找对原实参答假，连未改动的 k 也不能找回刚插入的项。§4.4.4.2b 的同键更新在裸表不能按语言同键理解。未说明是否接受此后果（4.8 的 RawCopyKey）。"
+| "由本语言向裸表插入" : principle "A6.3" "向裸表新插容器键同样不能把调用方的可写容器直接作键，否则改写原变量会使表内已存的哈希失查。" unlike KeysOut
+| "存入含 `NaN`" : fact RawCopyKey
 | "从外来键位" : principle "A6.2" "外方仍可改原键，只能保护交出的快照，不能给原键添只读限制。" unlike KeysOut
 
 clause "4.4.4.2" "cd8e7e5f4eac"
 | "**插入冻结规则**" : names
 
-clause "4.4.4.2a" "35784035dfc9"
+clause "4.4.4.2a" "b94e8c67c4e6"
 | "每次向字典插入" : principle "A6.3" "键参与查找的内容须在表中一直有效。字段或 Variant 里只要还藏一条可写别名，改它就能使存入时的哈希失效（6b1d992 core/templates/hash_map.h:120,142-144,203-208）。" unlike KeyChanged KeysOut
-| "并标记为永久冻结" : unreasoned "var d: Dictionary = {[1]: 1}\nvar k := d.keys()[0]\nif k is Array: k.append(2)\n冻结后交出只读键会报 ProgramError。存入隔离的原件，每次交出可写深副本也能保住查找，且修改副本成功。A6.3 未决定这两种方式。4.8 交出可写原件。" unlike KeysOut
-| "（保留键图内部" : principle "A3.6" "和 §4.5.1 的深复制相同，重复到达的容器只复制一次。"
+| "并标记为永久冻结" : worded "存入隔离副本，每次经 keys()、find_key() 或迭代取出时另做一份可写深副本" "var d: Dictionary = {[1]: 1}\nvar k := d.keys()[0]\nif k is Array: k.append(2)" unlike KeysOut
+| "保留键图内部" : principle "A3.6" "和 §4.5.1 的深复制相同，重复到达的容器只复制一次。"
 | "**原样保留" : fact KeyKindDeep FirstKey
 | "同键归一化" : principle "A3.1" "只有查找需要把两个零合并，键的倒数仍能观察符号。"
 | "按身份判键" : principle "A3.6" "复制对象会得到另一个身份，连原实参也找不到。"
 | "**调用方手里" : principle "A2.531" "把数组用作键没有交出修改原数组的权利。"
-| "（后续修改" : principle "A6.3" "否则已存的哈希不再能用。" unlike KeyChanged
+| "后续修改" : principle "A6.3" "否则已存的哈希不再能用。" unlike KeyChanged
 | "经 `keys()`" : principle "A3.6" "每个出口都交付同一保护，不能从 find_key、迭代或复制拿回可写别名。" unlike KeysOut
-| "取得的所有键子图" : unreasoned "var d := {PackedInt32Array([1]): 1}\nvar p := d.keys()[0]\np.append(2)\n根就是紧凑数组时，此句说只读，§4.4.4.2c 只明说从内部读出给独立副本。须说明根也可交可写副本，且不得再指向原件。" unlike PackedRoot
+| "键本身就是 `Packed*Array` 时" : principle "A6.3" "紧凑数组没有只读状态，作为根键交出时也必须给独立副本以断开与表内键的共享引用。" unlike PackedRoot
 
 clause "4.4.4.2b" "fa8b2157c9b7"
 | "对已存在的同键" : fact FirstKey
 | "`has`、`get`" : fact FirstKey
 | "不复制" : principle "A3.6" "只拿来查的键不留在表里，§4.2.1 仍传同一容器，额外深复制还会触发引用回调。"
 
-clause "4.4.4.2c" "07e1eedff241"
+clause "4.4.4.2c" "354ec763230c"
 | "任何试图修改" : principle "A7.2" "只读是写入的前提，静默继续会交付没有完成的操作。" unlike ReadOnlyWrite
 | "从冻结键或" : principle "A6.3" "Packed 数组本身按 §4.2.1 共享且没有只读开关，穿过值字段也要断开引用。" unlike PackedInVariant ReadOnlyPackedCopies CopyPackedFields
-| "彻底切断" : contradicts "var d: Dictionary = {PackedInt32Array([1]): 1}\nvar e := Expression.new()\ne.parse(\"x.keys()[0]\", PackedStringArray([\"x\"]))\nvar p := e.execute([d])\nif p is PackedInt32Array: p.append(2)\n§6.1.1 裸表原样共享，宿主能直接交出键的可写别名。把含紧凑数组的只读数组交出去并求 x[0] 也一样。" unlike PackedThroughKeys PackedThroughHost
+| "这在本语言代码路径上切断" : principle "A6.2" "裸容器与宿主原样共享时宿主侧可直取原件，本语言只对经本语言代码读取的全部出口保证断开共享。" unlike PackedThroughKeys PackedThroughHost
 | "直接写它的元素" : principle "A7.1" "直接修改指向原位置，副本要交回才能提交，不能只改临时值。"
 | "所以报 `ProgramError`" : principle "A7.2" "交回的目标禁止写入。"
 | "（注：普通容器" : fact ReadOnlyOutside

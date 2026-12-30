@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint f518c8bdc89b. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 414a56c79c3d. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -439,7 +439,7 @@
 3.2.3.4 408ba82fc209 对象与场景合并  ：全为类时取最近公共基类（ PackedScene[A]  与  PackedScene[B]  先合
 3.2.3.5 e23d061ad8c4 只读任务与函数合并  ： Task 、 Settled  递归求载荷共同类型，并要求各来源均能  保值上转  ⊑
 3.2.3.6 83b18e2fda47 Variant  不兜底  ：仅当  最内载荷层中已经显式存在  Variant  来源  ，且该层其余来源均可赋给或按 | `None if c else v` is a Variant; ch3/variant-layers has it
-3.2.4 7e9eb2723416 逐项使用的序列操作数 下表的运算逐项使用序列操作数  s 。它们的静态规则就是对单项所做操作的规则，不要求各项有统一的元 | Numbers in a Variant are told apart by kind among items; bare_array was wrong before, by_kind is new
+3.2.4 2659d4d5e7fa 逐项使用的序列操作数 下表的运算逐项使用序列操作数  s 。它们的静态规则就是对单项所做操作的规则，不要求各项有统一的元 | Innermost Variant in Option layers also distinguishes number kinds; compiler follow-up queued
 3.2.4a 73096cdee279 x in s 、 x not in s ； s.has(x) 、 s.find(x, ...) 、 s.rfind(x,
 3.2.4b cffd0be87cbd 字典  s  的  s.find_key(x) ， e_i  为第  i  个值    x == e_i （§3.5.1
 3.2.4c d8312d68c9ce for x in s 、 for x: T in s    把  e_i  交给循环变量（§3.7.3）
@@ -516,7 +516,7 @@
 3.5.2.1j 994db85d8d98 flatten    仅  T??  可用： () -> T?    —
 3.5.2.2 25ac7ab8d40a 容器方法类型特化  （其余非元素方法与缺省参数沿用目标 Godot API，如  slice(begin: int, e
 3.5.2.2a 33eaa1f1d93b Array[T] ：下标  a[i] 、 front() 、 back() 、 pick_random() 、 pop_
-3.5.2.2b 45ea69380540 Dictionary[K, V] ： d[k]  读写  V （ d.ident  当  ident  非字典方法名时等
+3.5.2.2b f763108f9543 Dictionary[K, V] ： d[k]  读写  V 。 d.ident  在  ident  非字典方法名时按 | d.ident checks the key like {ident = v}, taking StringName for Variant; compiler follow-up queued
 3.5.2.2c 8058147b62d8 裸  Array  /  Dictionary   ：以  Variant  充当元素与键值类型，但  filter 、
 3.5.2.2d 7324f56760d9 Packed Array ：元素类型为对应的  int 、 float 、 String  或向量/颜色，保留宿主原生返
 3.5.3 91b57457cd8e 预置常量与全局工具函数 除明确排除的名字外，目标 Godot API 的全局工具函数都属于 §2.3 的预置工具函数。本
@@ -525,10 +525,10 @@
 3.5.3c 70c3e48aee67 数学  ： floor 、 ceil 、 round 、 abs 、 sign  对  int / float /向量保
 3.5.4 87255f3414a3 泛型调用点类型实参推断 使用处写出类型实参时直接代入，不参与推断。省略类型实参的构造、枚举分支、静态成员访问与取函数值（
 3.5.4.1 2844c9b404c0 位置分解与拆层收源  ：不变位置与显式接收者给出精确等式；输入实参提供下界，外部返回目标对保值关系逐构造分解上界（严禁从
-3.5.4.2 84dee0561fd6 先行返回收集与候选共同事实传播  ：未标注的 lambda 形参等待形参类型确定，但其无需依赖未定输入即可断定的返回（含
+3.5.4.2 efa5ca6e1742 先行返回收集与候选共同事实传播  ：未标注的 lambda 形参等待形参类型确定。无需依赖未定输入即可断定的返回（含 | Conditional return branches and bare parameter returns contribute early return sources; compiler follow-up queued
 3.5.4.3 3631c6af7efd SCC 同轮固定与复核  ：每轮先解精确等式，再在无外部未定等待的强连通分量上，将各未知量的全部同级独立输入按 §3.2 | What the place fills in is said out loud, with layers and conflicts; the cases that were there hold as they did, and two of each kind are new
 3.5.4.4 fc50b93b3f0d 默认式不替别的 lambda 定型  ：lambda 形参没有其他来源时由默认式定型（§3.2.2）。这个类型可以定下类 | what an inner call tells is said now. inner-call.pet has a new case; the others speak of two lambdas and stand
-3.5.5.1 5440d61d0ced 可写左值与回写链  ：赋值左端必须是可写局部变量/形参、 for  的循环变量（每轮新建，改写它不影响容器和后续各轮）、
+3.5.5.1 a10f1a0eb0ca 可写左值与回写链  ：赋值左端必须是可写局部变量/形参、 for  的循环变量、可写实例/静态成员、可写容器下标，或可写 | Writable String lvalues allow single-codepoint or empty index assignment; compiler follow-up queued
 3.5.5.2 e1098d25d37a 属性原地修改的写回权要求  ：对不能静态证明必交付共享值的属性（如接口或宿主对象上的  Packed Array  属性
 3.5.5.3 ceb1fe2d60f9 复合赋值  p op= rhs   ：要求  p  同时可读可写，取  p  当前控制流边上的可读类型  S （含窄化视
 3.6.1 1e43be4c71f0 递归类型的能力不动点 对声明  G  和能力  P ， need(G, P)  表示提供这项能力所需的最少条件。它包含形
@@ -595,7 +595,7 @@
 3.7.3.3d a300eff9333c 一般与静态已知非空  时： for  正常出口合并  所有可达回边  B(H)   、  本层可达  break   ，
 3.8.1 9c151841111b 模式绑定与类型规则  ：
 3.8.1a 6fc0adf445c3 同一分支的逗号备选模式  P1, P2 when guard:  必须绑定  完全相同的变量名集合且同名变量类型逐一同型
-3.8.1b 750c38f28bd7 严禁隐式拆包  Option   ： var x  在任何嵌套深度下  始终绑定当前匹配位置的完整静态类型值  （例如对 | A number in a Variant matches its kind; number_kinds is new, the others match no number in a Variant
+3.8.1b 458828d7fd6f 严禁隐式拆包  Option   ： var x  在任何嵌套深度下  始终绑定当前匹配位置的完整静态类型值  。例如对 | Value patterns check innermost Variant in Option layers for number kinds; compiler follow-up queued
 3.8.1c 8d5c585251d1 结构体与带载荷枚举模式  Ctor(field = subpat, var y, ..)  中，单写  var y  是
 3.8.1d 66d3ed54e768 序列与字典模式（含  Variant  主体）  ： [p1, ..., pn]  在数组与  Packed Array
 3.8.2 58f3a4b40903 穷尽性硬约束与失配直落口  ：
@@ -623,12 +623,12 @@
 4.1.1.3 03bfca01f7ba 构建条件（ assert  与  breakpoint ）  ：
 4.1.1.3a e73ff23b18b6 编辑器与调试构建  ： assert(cond[, msg])  先求  cond ，仅当  cond  为  fals
 4.1.1.3b b6ded7431d7d 发布构建  ： assert  与  breakpoint  整条跳过（连同  cond  与  msg  的求值及副作
-4.1.2.1 5ad5ba72ccf3 先验后提交  ：任何单步或批量语言操作均按「求取输入与目标 → 核验本次操作所需的全部前提 → 提交自身修改」执行。输入 | the order of two failed premises was added; the cases have one failed premise each
+4.1.2.1 bc9d6eea2d9a 先验后提交  ：任何单步或批量语言操作均按「求取输入与目标 → 核验本次操作所需的全部前提 → 提交自身修改」执行。输入 | Clarifies re-checking writability and mutable preconditions after yielding before commit; wording only for existing cases
 4.1.2.2 6d77ac8ecae0 重入底线  ：对象强引用增减、析构通知、属性访问器及高阶回调均可能发生同步重入。每次交出控制权前，语言内部数据结构、容器
 4.1.2.3 1396e4bf7caf 批量采集  ：操作要求起始快照或一段输入时，先固定本次范围和顺序，收齐一次浅层内容，再开始该操作的扩容、比较、谓词调用或
 4.1.2.3a 2147f0cdbb32 若采集本身交权，且来源在收齐前被独立改写，受影响项以各自实际取得的值为准，不保证整段内容曾在同一时刻并存。键值必须来自同
 4.1.2.3b 6bd62077bb47 采集只确定输入。短路查找可先保住原始表示，在实际交付该项时核验类型。批量写入仍须在提交前整批验清。跨界交付同一份共享存储
-4.1.2.4 bca6cc6e3732 提交期间的重入  ：整批预检通过后，回调可观察到合法中间状态。若外方另行修改同一目标，不保证两次修改的交错结果或回滚。交
+4.1.2.4 9d79f0b5f7de 提交期间的重入  ：整批预检通过后，回调可观察到合法中间状态。若外方另行修改同一目标，不保证两次修改的交错结果或回滚。交 | Re-checks read-only before commit and leaves order unspecified when sort_custom or resize mutates its target array
 4.1.2.4a 556ff281ebe8 析构回调回读同一槽   此项仅适用于  Array 、 Dictionary （均含参数化类型）或  Variant
 4.1.3.1 0e41963ed7a9 错误边界  ：
 4.1.3.1a 30cf65c23dc6 ProgramError  在首次发生处生成唯一错误身份与发生序号，记录源码坐标（出错的那一步自己的位置：下标、调用和成 | It says now that a failed write is of the link that is written. errors.pet:20 and :200 fail in an operator and a read, and keys.pet:238 names the link already.
@@ -686,35 +686,35 @@
 4.4.1e 6dbd3645456b 浮点运算  ： float  采用 IEEE 754 binary64。浮点字面量、整数转浮点、基本浮点运算和写入低精度
 4.4.2 0f08f09def0a 值相等（ == ）、排序（ < ）与同键（Key Equivalence）三域分离 对同一次求值所得的操作数， !=
 4.4.2a ab1bbbe20c1a 直接  int  与  float    按精确数学值比较（不先把大整数舍入为浮点数，故  90071992547409
-4.4.2b 18506c64748c Variant  与原生表示值   按可空层对齐后（§3.1.1 第 3 点， Variant  算一层）比较原生种类与 | Points to 3.1.1.3 for the layers: variants in ch4/compare is changed, ch4/variant-layers has new cases
+4.4.2b b235ab75e9a1 Variant  与原生表示值   按可空层对齐后（§3.1.1 第 3 点， Variant  算一层）比较原生种类与 | Clarifies nested Variant text equality and empty-object equality with NIL across containers, search and match; wording settles existing behavior
 4.4.2c 9e4140bdff97 浮点  +0.0  与  -0.0    相等（ true ）    false    同键
 4.4.2d effee499035c 浮点  NaN      不等于任何值（含自身）  ；含  NaN  元素的数组  a == a  为  false
 4.4.2e 4219dfa46993 String  与  StringName    按 Unicode 码点序列比较，同文相等   码点字典序   同文同
 4.4.2f 670b75da64d3 Option （ T? ）   与空字面量仅比最外层；两个已有值的可空层数（§3.1.1 第 3 点）不同时在较浅侧外包 | Points to 3.1.1.3 for the layers; what the cases hold is as it was
 4.4.2g ebc5eb5125d9 对象、任务、信号、函数   对象按对象身份（两个不同已释放对象身份仍不等，也不等于  None ）。任务按任务身份。脚本
-4.4.2h 450b41b93322 结构体、枚举、序列、字典   结构体按字段、枚举按分支与载荷、序列按下标逐项递归  == ；  字典（含两张裸  Dic
+4.4.2h 046a11354ede 结构体、多参信号记录、枚举、 Result 、 Settled 、序列、字典与原生数学值   结构体与多参信号记录按字段 | Names Result, Settled, signal records and vector components explicitly in equality and same-key columns; wording only
 4.4.3 372f56a9376c 有环容器图的最大相容配对与排序环检测 当容器通过引用形成自环或互环（如  a = []; a.append(a) ）时，
-4.4.3.1 a77769aede3b 相等与同键（余归纳最大相容配对）  ：将两侧可达值展开为有限有向图（按容器身份建节点，不区分共享同一子容器与持有两份内容
+4.4.3.1 365991f35b52 相等与同键（余归纳最大相容配对）  ：将两侧可达值展开为有限有向图（按容器身份建节点，不区分共享同一子容器与两份内容相等 | Clarifies that non-container roots and children compare by §4.4.2 for the active mode; wording only
 4.4.3.2 25522bd74fae 有环排序  ：先判根对是否  == （相等则  <  为  false ）；否则沿首个  !=  的子项对深入，按  左
 4.4.3.3 aadb438b4a67 同键哈希  ：在单次进程运行期内，所有满足语言同键关系的值必须产出相同哈希值（哈希结果不得依赖容器插入顺序、图节点物理个
 4.4.4.1 0e8d675ca74d 参数化语言字典 vs 裸  Dictionary   ：
 4.4.4.1a 6879d2120fd4 所有带类型参数的  Dictionary[K, V] （  包括  Dictionary[Variant, Varian
-4.4.4.1b 24d0be3dd384 裸  Dictionary  保留 Godot 宿主原生表的查键与哈希协议（但由本语言向裸表插入新容器键时同样先做冻结保
+4.4.4.1b 6268e322bafc 裸  Dictionary  保留 Godot 宿主原生表的查键与哈希协议。由本语言向裸表插入新容器键时同样先做冻结保护 | Notes that bare Dictionary lookup misses the original container key when a frozen NaN-bearing copy is stored; wording only
 4.4.4.2 cd8e7e5f4eac 插入冻结规则  ：
-4.4.4.2a 35784035dfc9 每次向字典插入  尚不存在的新键  时，先穿透值字段与  Variant  载荷，  递归深拷贝参与判键的所有容器并标记
+4.4.4.2a b94e8c67c4e6 每次向字典插入  尚不存在的新键  时，先穿透值字段与  Variant  载荷，  递归深拷贝参与判键的所有容器并标记 | Clarifies that reading a Packed*Array root key yields an independent writable copy; wording settles existing behavior
 4.4.4.2b fa8b2157c9b7 对已存在的同键重新赋值仅更新对应的值，保留原键与原枚举顺位； has 、 get 、 erase  等查询/删除操作不复
-4.4.4.2c 07e1eedff241 任何试图修改已冻结容器的操作均报  ProgramError 。从冻结键或  const  容器图内部读取  Packe | a method that changes a packed array there is said now. constants-loaded.pet has a new case; the others stand
-4.5.1a 5a94be493047 下标与单步取值  ：负下标  i < 0  按当次长度  n  换算为  n + i ， get(i) 、 insert
+4.4.4.2c 354ec763230c 任何试图修改已冻结容器的操作均报  ProgramError 。从冻结键或  const  容器图内部读取  Packe | Narrows Packed*Array key isolation statement to code paths of this language; wording only
+4.5.1a e3a907526d55 下标与单步取值  ：负下标  i < 0  按当次长度  n  换算为  n + i ， get(i) 、 insert | Allows String[i] write of 0 or 1 code point and specifies ProgramError if pop_at target slot changes on re-entry; follow-up queued
 4.5.1b b0d65b21ee77 双参  get 、 get_or_add  与枚举顺序  ：字典按插入顺序枚举，删除后重插排到末尾。双参  d.get(
 4.5.1c 1320bc78116f 单参  d.get_or_add(k)   ：初查命中时直接交付现值。缺键时，  先保住初查选定的键图，再生成一次值类型
 4.5.1d 8e1b9ca36fb6 复制与切片  ：同型显式构造  Packed Array(existing)  始终新建并返回一份  独立可写的紧凑数组 | Copied resources are asked for their values; ch4/duplicate-missing is new, and what the other cases copy lacks nothing
-4.5.1e 4bc3b6676500 批量写与排序  ： append_array 、 assign 、 fill 、 merge 、 merged 、 re
-4.5.1e1 1a04ab308f49 resize(n)  在  n < 0  时报  ProgramError ， n <= size()  保留前  n
+4.5.1e af0580ee2029 批量写与排序  ： append_array 、 assign 、 fill 、 merge 、 merged 、 re | Matches §4.1.2.4 on sort_custom and resize target mutation during callbacks
+4.5.1e1 76844ed7b94c resize(n)  在  n < 0  时报  ProgramError ， n <= size()  保留前  n | Fixes bare object-typed array resize fill from empty object to NIL, matching Godot 4.8
 4.5.1e2 e6b53ffceb8d 字典  merge 、 merged  与  assign    按源枚举序准备全部条目。 merge(src, ove
 4.5.1e3 9fa6aa442c3e 字典  .sort()  按键的  <  重排枚举序。排序、最值和二分查找的结果以比较满足严格弱序为前提。若不满足（包括
 4.5.1f 2c22aae6bc40 高阶遍历、查找与二分  ：
-4.5.1f1 6a9db7174816 map 、 filter 、 any 、 all 、 reduce  按 §4.5.2 数组逐轮协议推进（每轮读当时实际
-4.5.1f2 35ae1e2913a2 find_custom 、 rfind_custom 、 bsearch 、 bsearch_custom  在首次调用
+4.5.1f1 093fb628ac5f map 、 filter 、 any 、 all 、 reduce  按 §4.5.2 数组逐轮协议推进，每轮读当时实际 | States explicitly that map result length equals actual callback returns; wording settles existing behavior
+4.5.1f2 3cdef69fe788 普通数组的  find / find_custom  按当次起始长度  n  核对起点， < 0  或  >= n  直 | Moves find_custom and rfind_custom to per-round length checking with clamping on shrink; follow-up queued
 4.5.1f3 ba73fa6f3363 数组  find / rfind / count / has / in / erase （删首项返  void ）及字典 | Points to the exception of 3.2.4; the cases look in typed arrays
 4.5.2 a89998e801ca for  迭代逐轮协议  for x [: T] in source:  先求一次  source  并建立迭代状态；每
 4.5.2a 64f8b3917275 int  /  range(...)    整数  n  等价于  range(0, n, 1) （ n <= 0  零
@@ -722,7 +722,7 @@
 4.5.2c 0fadf7891fd5 Array  /  Packed Array    维护递增序号  0, 1, ... ，  每轮读取数组当时的实际长度
 4.5.2d da48617297bb Dictionary    循环开始时按 §4.1.2   依当前枚举序收齐受保护的键序列快照  ，游标从  0  开始
 4.5.2e 9bc9f6ac12cd 自定义迭代对象   对象须提供同步的  _iter_init(Array) -> bool 、 _iter_next(A
-4.5.3.1 696c5b9a82c6 分支与备选短路  ： match subject:  对  subject  只求值一次。按分支从上到下、同分支逗号备选
+4.5.3.1 2f22939121ab 分支与备选短路  ： match subject:  对  subject  只求值一次。按分支从上到下、同分支逗号备选 | Cites §3.8.1b Variant number-kind exception and specifies mid-probe array shrink as ordinary shape mismatch; wording settles existing cases
 4.5.3.2 62ae91638693 绑定释放与守卫  ：某个备选试探中途失配时，立即逆序释放该备选已临时获取的候选绑定并试下一备选。一旦同分支某个备选完整命
 4.5.3.3 94a9e75c095a 共享容器匹配的非原子采集约定  ：对共享可变数组或字典进行模式试探时，  语言不承诺原子快照，也不规定底层读取容器元素的
 5.1.1 047825fabf1d 实例存储槽与初值分组 每次建立新的脚本实例绑定  b  时，先分配该实际类继承链上的全部逻辑实例存储槽（初始均标记为
@@ -835,7 +835,7 @@
 6.1.2.2g2 5e3368a0b27c 它生前是不是  Enemy  也无从核实，所以这里不作保证。经它读写成员、调用方法或取方法值都报  ProgramErr
 6.1.2.3 ae5cacb61a7e 语言字典与宿主字典原样共享的充要条件（ keyDomain(K) ）  ： 在键和值均满足 §6.1.1 及上述存储条件
 6.1.2.3a 4b25a4c5b92a 标量键  ：先按 §4.4.2 转到静态键类型  K ，再核对相应的原生种类、值域和查找规则。浮点键须使同种  NaN
-6.1.2.3b 0f9b631b9910 身份键  ：存活对象与表内强引用保活的非空  RefCounted  对象按  ObjectID  严格对应。存活对象绝
+6.1.2.3b 03cd40c97bfc 身份键  ：存活对象与表内强引用保活的非空  RefCounted  对象按  ObjectID  严格对应。存活对象绝 | Explains why signed function keys cannot share a host Dictionary due to Callable.bind comparison; wording only
 6.1.2.3c 229055eb4bd2 不能原样共享的键域  ：例如两个分别构造的  [NAN]  按语言规则同键，原生表却可能不命中。以字典为键时，语言同键忽
 6.1.2.3d 0dda7a7c2c92 可空对象键  Obj?  的双空键防撞  ：本语言在表中无空键而新插入  None  时统一写  NIL ；入境验收或运
 6.2.1 a3fd57ce40b3 工程目标契约  ：根据目标工程实际使用的 Godot 版本、构建精度、已启用模块和 GDExtension 清单确定原生
@@ -858,7 +858,7 @@
 6.3.1 c5a277609cdf 按名授权域与继承沿用 只有以下四类  实例声明  进入类的按名反射表（静态成员、常量、内部类、 _init 、 _not
 6.3.1.1 4908f7100946 显式标注    @reflect    的实例属性、实例方法或实例信号（签名各位置必须具备 §6.1.1 原生表示，否则 | A script with its type arguments lists what that class has; the cases have no generic class and hold
 6.3.1.2 823201aae1c6 @export  系列  公开的实际完整叶子属性名（导出结构体  hit  只开放  hit/damage  等叶子名，
-6.3.1.3 d5c959905078 @rpc    标注的节点实例方法（发起  rpc  /  rpc_id  前按宿主多人传输协议核验节点路径、方法配置、
+6.3.1.3 33acb28fadfe @rpc    标注的节点实例方法。发起  rpc  /  rpc_id  时由宿主多人传输协议核验节点路径、方法配置、 | Clarifies that the host multiplayer protocol checks RPC path, config, channel and argument sendability; wording only
 6.3.1.4 8e09717c513a 实际实现了函数体的  引擎虚函数覆盖  。
 6.3.1a 72e724faeae6 脚本原生基类已有的名字在声明处报错（§2.2 第 2 点）。引擎在每个对象上都保留  script ，按名公开的成员也不
 6.3.1b 99190a5697ff 脚本可以挂在比其原生基类更派生的对象上，多出来的原生成员在挂载处核对。例如  class_name MyCtrl ext
@@ -946,7 +946,7 @@
 6.6.3.1c a48a75bbb2e0 实际交付  ：另一别名可用  scene.pack(other_node)  原地更换场景内容， pack  形参保持
 6.6.3.1d bf76b1fece1b 资源与节点复制  ：复制仅按宿主协议传递存储属性（不复制未导出的运行期槽位、等待票或任务根；多次实例化或复制不默认保证子 | Resources that come with a copy are asked, too; ch4/duplicate-missing is new, and the others copy none that lacks something
 6.6.3.2 73495df5e601 preload  /  load 、装入期必等环与  @static_unload   ：
-6.6.3.2a e2d04c0c3e33 preload("path")  相对路径基于当前脚本所在目录解析（路径须编译期确定且目标存在，在值位置静态返回非空
+6.6.3.2a b284130d53dd preload("path")  相对路径基于当前脚本所在目录解析。路径须编译期确定且目标存在，在值位置静态返回非空 | Aligns script preload description with §6.6.3.2c; ch6/project/by_value_a.pet and by_value_b.pet updated
 6.6.3.2b fe00e0536f11 load(path)  相对路径基于工程根目录  res://  解析，运行期到达时才加载：字面量路径已知资源类型为
 6.6.3.2c 573a1ef56d79 装入环检测  ：在脚本基类、值用  preload 、装入期常量数据和容器定型依赖中，只沿必须等待对方装入完成的边判环。
 6.6.3.2d 7b95952a74e6 静态已知的必等环报编译错误并列出环链。运行时若同线程重入仍须等待本次未完成的资源，发请求前报  ProgramError
@@ -1028,6 +1028,7 @@
 7.3.2.4 36882a405c18 同步访问器与跨类异步并发改写  ：
 7.3.2.4a 3d5699cbfe9f 原 GDScript 中内含  await  的异步 setter 必须改写为同步访问器（例如仅在 setter 中先存
 7.3.2.4b 362ae62ab15d 引擎虚函数（如  _ready ）内启动后台协程必须显式补  .detach() ；若存在  基类与派生类异步初始化先后
-7.3.2.5 f1d5c7cbde5d 加载期副作用、按名写入证据与裸  new()  处理  ：
+7.3.2.5 ab3091f89a98 加载期副作用、按名写入证据、裸  new()  与缺项查询处理  ： | Updates heading to include single-argument lookup migration
 7.3.2.5a 66882e08e3be 静态初始化惰性化适配  ：因 Petrichor 预载/装入脚本不再自动执行  _static_init  与静态变量初
 7.3.2.5b 97815cf90e4f 类型推断证据与严禁伪造通过  ：在能确认目标且确实写入该字段（计入访问器/钩子转换）的前提下，按名  set("fiel
+7.3.2.5c 22a2893cee87 单参缺项查询的保义改写  ：原 GDScript 字典的值类型在迁入后本身可空（如裸  Dictionary  或  D | Adds migration rewrite of 1-arg get, pop_front, pop_back and find_key on nullable elements or values

@@ -17,13 +17,14 @@ clause "3.8.1a" "6fc0adf445c3"
 | "绑定变量在 `when` 守卫" : fact MatchGuard
 | "且 **`when guard` 的真出口" : principle "A6.1" "whoever is in the body has come through the guard"
 
-clause "3.8.1b" "750c38f28bd7"
+clause "3.8.1b" "458828d7fd6f"
 | "**严禁隐式拆包 `Option`**" : principle "A3.2" "a layer more or less is another value, and nobody has written one"
 | "唯有显式写 `Some(var x)`" : principle "A3.2" "one `Some` is one layer"
 | "内建与参数化构造模式" : principle "A2.4" "the value says which type it is"
 | "写出的类型实参须" : follows array_fixed from "A6.1"
 | "值模式表达式须满足" : principle "A3.6" "a value pattern asks what `==` asks" unlike MatchFloatByInt MatchOther
-| "当前匹配位置或模式的类型是 `Variant` 时" : fact MatchKinds MatchVariantPattern
+| "当前匹配位置或模式的最内层类型是 `Variant` 时" : fact MatchKinds MatchVariantPattern
+| "或裸字典 `d` 做 `match d.get" : principle "A3.6" "an `Option` layer around `Variant` compares the same innermost `Variant` (§3.5.1, §3.2.4)"
 | "用圆括号写成值模式的" : principle "A2.4" "the place says what is written there" unlike MatchBrackets
 
 clause "3.8.1c" "8d5c585251d1"

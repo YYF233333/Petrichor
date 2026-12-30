@@ -56,6 +56,7 @@
 | `Array.sort_custom` 开始时取一次缓冲区的可写指针，整个排序都用它，并把指向其中元素的引用交给比较回调；`bsearch_custom` 开始时取一次缓冲区和长度。回调改变数组的长度或存储后，两者继续使用旧缓冲区。回调中浅复制该数组时，复本与正在排序的缓冲区共用存储，此后排序的写入对复本可见 | `core/variant/array.cpp:578-580, 755-758, 780-785`；`core/templates/vector.h:177-196`；`core/templates/span.h:198-215`；`core/variant/callable.cpp:596-604` | §4.1.2、§4.5.1 |
 | 带类型的容器收到不合元素类型的值时，能按 `can_convert_strict` 转换的先转换，float 因此截断为 int。不能转换的报错，不写入也不查找。对象的类或脚本不合元素类型时同样报错，debug 与 release 构建都查。Array 的 `find`、`rfind` 因此返回 -1，`count` 返回 0，`has` 返回 false，`erase` 不删；`find`、`rfind`、`count` 遇空数组先返回，不验收也不报错。Dictionary 的 `find_key` 按值类型验收，不合时返回 null | `core/variant/container_type_validate.h:59-63, 75-76`；`core/variant/container_type_validate.cpp:33-49, 73-114`；`core/variant/variant.cpp:585-594`；`core/variant/array.cpp:283, 358-363, 381-387, 433-439, 494-500, 512-515, 536`；`core/variant/dictionary.cpp:210-214, 230, 248-251` | §3.2.4、§3.5.1、§6.1.2 |
 | 带类型的 Array 的 `assign` 同样按 `can_convert_strict` 转换元素，转换不了时报错，数组不变 | `core/variant/array.cpp:250-264, 274` | §3.5.2、§4.5.1 |
+| `Array::assign` 不检查目标数组的 `read_only` 标志，源与目标类型标签相同时直接替换内部数组 | `core/variant/array.cpp:215-224, 277-278` | §4.4.4、§4.5.1 |
 | 引擎为容器的元素以及 Dictionary 的键和值只记录一层类型：一个内置类型、一个类和一个脚本 | `core/variant/container_type_validate.h:37-40` | §3.1.3、§6.1.2 |
 | Dictionary 保存每个键插入时的哈希，扩容时也不重算，查找时先比较哈希再比较键 | `core/variant/dictionary.cpp:46`；`core/templates/hash_map.h:120, 142-144, 203-208` | §4.4.4 |
 | `Variant` 的浮点哈希把 `-0.0` 归为 `+0.0`，把各个 NaN 归为同一个值。`Dictionary` 查键用这一哈希，比较时调语义比较的 `hash_compare`，其中 `0.0 == -0.0`，NaN 与 NaN 相配，所以 `+0.0` 与 `-0.0` 是同一个键，各个 NaN 也是同一个键；`1` 与 `1.0` 类型不同，是两个键 | `core/templates/hashfuncs.cpp:51-67`；`core/templates/hashfuncs.h:176-188`；`core/variant/variant.h:837`；`core/variant/variant.cpp:2853-2855, 3171-3172, 3209-3221, 3433-3444`；`core/variant/dictionary.cpp:46` | §4.4.2、§4.4.4 |
@@ -66,9 +67,11 @@
 | `bind` 把绑定的实参接在调用实参之后 | `core/variant/callable_bind.cpp:141-150` | §3.3、§3.4.1 |
 | 带 `CONNECT_APPEND_SOURCE_OBJECT` 时，发送者插在将被 `unbind` 去掉的实参之前，所以回调依次收到去掉尾参后的信号实参、发送者和绑定值 | `core/object/object.cpp:1336-1358`；`core/variant/callable_bind.cpp:141-150` | §3.4.1、§7.1.2 |
 | `bind` 得到的 `Callable` 判等只比较内层 `Callable` 和绑定值的个数，不比较绑定的值；它的哈希和连接键都取内层 | `core/variant/callable_bind.cpp:34-36, 42-55, 90-92`；`core/variant/callable.cpp:263-285` | §4.2.3、§6.3.4 |
+| `Callable::rpcp` 在目标为对象与方法名对时转调该对象的 `rpc_id`。`CallableCustom::rpc` 默认答 `CALL_ERROR_INVALID_METHOD`（仅 `bind`/`unbind` 转发内层），扩展的 `CallableCustomExtension` 未覆盖它，故自定义 `Callable` 调 `.rpc` / `.rpc_id` 报无效方法 | `core/variant/callable.cpp:87-122, 456-461`；`core/variant/callable_bind.cpp:153-163, 260-267`；`core/variant/variant_call.cpp:1179-1196`；`core/extension/gdextension_interface.cpp:46-235` | §6.3.1、§6.3.2 |
 | GDScript 函数被少传实参调用时，用自己的默认值补齐；少于必填个数时报错 | `modules/gdscript/gdscript_vm.cpp:523-538` | §3.3 |
 | 从 String 构造 StringName 需要在全局表的互斥锁下查找 | `core/string/string_name.cpp:280-302` | §7.1.2 |
 | String 绑定的方法按内容替换字符，按位置只能插入和删除，没有按位置替换的 | `core/variant/variant_call.cpp:1998-2007` | §3.5.5 |
+| `Variant` 对 `String` 按下标赋值时，赋空字符串删去该位置字符，赋非空字符串只取首字符替换该位置字符 | `core/variant/variant_setget.cpp:785-808` | §3.5.5、§4.5.1 |
 | JSON 中的数字都解析为浮点数 | `core/io/json.cpp:390-396` | §6.4.1 |
 | `JSON.stringify` 把 `Vector2` 等引擎值写成字符串。`JSON.from_native` 按类型编码，`to_native` 能还原 | `core/io/json.cpp:193-197, 647-692, 1035` | §6.4.1 |
 | 资源按路径缓存，`load` 默认复用缓存 | `core/io/resource_loader.cpp:800-810`；`core/io/resource_loader.h:259` | §6.6.3、§7.1.2 |
