@@ -2,6 +2,7 @@
 
 #include "exec/domain.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cinttypes>
 #include <cstdio>
