@@ -225,7 +225,7 @@ struct Runtime::WorkItem {
 // in drain() goes on with the uppermost. A script that a step enters drains only down to the floor: the
 // rest is for the loop that made the step, so the machine stack does not grow with it (spec §5.3.2).
 struct Runtime::ThreadWork {
-	std::vector<std::deque<WorkItem>> stack;
+	std::deque<std::deque<WorkItem>> stack; // Not a vector: to grow one, MSVC would copy the frames.
 	size_t depth = 1;
 	size_t active_floor = 0;
 	bool alive = true;
