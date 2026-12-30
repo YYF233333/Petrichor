@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Runtime requires rebuilding older 0.6 `.petk` files and export packs that use `rpc()`, `call_group()`, `propagate_call()`, `call_thread_safe()` or another method of the engine that calls by a name, as each can report `ObjectFreed` now ([dce91ae4](https://github.com/YYF233333/Petrichor/commit/dce91ae4)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as they do not say which `get` accessors do without a value in the member ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
 - Runtime gives `null` for a member without a value that the engine or `get("level")` reads by its name, as for `@export @late var level: int`, and a new empty container with its type for an array or a dictionary, where it also reported `SlotEmpty`; code that reads `level` itself gets the error as before ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as a write to an array or a dictionary can report that its item is not to be handed over ([c63f7e5b](https://github.com/YYF233333/Petrichor/commit/c63f7e5b)).
@@ -33,6 +34,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime reports `ObjectFreed` where a signal is sent, and calls no listener, if a connection would hand a freed object to a parameter or a property of Godot that has a class, as `Callable(self, "add_child").bind(enemy)` after `enemy.free()`; so do `emit_signal`, `call_group`, `rpc` and a signal that sends this one on, where Godot crashed ([dce91ae4](https://github.com/YYF233333/Petrichor/commit/dce91ae4)).
 - Runtime gives the constant defaults of a method in the `default_args` of `get_method_list()` and `get_script_method_list()`, as `[3, <null>]` for `@reflect func added(a: int, b: int = 3, c: int = b) -> int`, where each was `null`; an override has its own, each list has containers of its own, and what is not constant or needs its class set up, as `Table.ITEMS`, is still `null` ([0f22aeac](https://github.com/YYF233333/Petrichor/commit/0f22aeac)).
 - Runtime keeps the script that an `_init` or a first value puts on its own object with `set_script()` while the engine puts the first one on, also in `instantiate()` and `duplicate()`, where the object was left without a script and `two.size` could still be read after `free()`; one of GDScript that comes last is taken off again with an error ([018bf69f](https://github.com/YYF233333/Petrichor/commit/018bf69f)).
 - Runtime hands over a freed object that a member holds when it is read by its name, so `is_instance_valid(n.get("target"))` is `false`, where it reported `ObjectFreed` and gave `null` ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
@@ -209,6 +211,7 @@ Writing entries:
 
 ### Fixed
 
+- Runtime no longer crashes when Godot takes apart an array with a freed object in it, as in `call_thread_safe("callv", "add_child", list)`, `propagate_call("add_child", list)` or `execute(list, self)` of an `Expression`, or gets a `Callable` whose bound object has been freed, as in `create_tween().tween_callback(c)`, `connect("renamed", c)` or `add_do_method(c)` of an `UndoRedo`; the method gets a null and the script goes on ([dce91ae4](https://github.com/YYF233333/Petrichor/commit/dce91ae4)).
 - Runtime reports `CallArgs` at the `_init` that needs an argument where the engine puts such a script on an object, as `node.set_script(Needs)`, where the error was at no line of the program ([018bf69f](https://github.com/YYF233333/Petrichor/commit/018bf69f)).
 - Runtime frees a node whose `new()` fails in a task, and a copy from `duplicate()` that has another script than its type says, where both were left ([018bf69f](https://github.com/YYF233333/Petrichor/commit/018bf69f)).
 - Runtime reports `BindingTerminated` at the declaration of the member where the engine, GDScript or `get("mate")` reads one by its name whose object has lost its script, where the error was at no line of the program ([21cec5c3](https://github.com/YYF233333/Petrichor/commit/21cec5c3)).
