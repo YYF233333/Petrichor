@@ -165,8 +165,13 @@ behavior SelfReferences "构造和方法执行中 self 已多占一个强引用�
 
 behavior ListenerLifetime "信号调用 RefCounted 实例方法时，即使方法清掉最后一个外部强引用，仍能继续读成员，返回时才析构。"
   shown by ListenerHeld
-  open "试了同步投递，没有跨 await。方法值本身不保活对象，见 ObjectMethod。"
+  open "试了同步投递，跨 await 的见 ResumedSelf。方法值本身不保活对象，见 ObjectMethod。"
   upstream "6b1d992 modules/gdscript/gdscript_vm.cpp:617-618,4018 为当前帧建立和释放 self，挂起另见 :2608-2624。"
+
+behavior ResumedReceiver "挂起时不替等待中的方法保活对象。恢复后的一段又持有它，段中清掉最后一个外部强引用，仍能继续读成员，返回时才析构。"
+  shown by ResumedSelf
+  open "只试了等信号，恢复后没有再次挂起。"
+  upstream "6b1d992 modules/gdscript/gdscript_vm.cpp:506-515,617-618 恢复时从保存的现场接着走，同样建立 self。"
 
 behavior MethodObject "同对象同方法的两次取值相等，换对象或方法就不同，方法值不保活对象。"
   shown by ObjectMethod

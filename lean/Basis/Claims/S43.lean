@@ -79,12 +79,12 @@ clause "4.3.1.2e" "38f821b015d6"
 | "再逆序释放" : principle "A3.6" "交给收尾者只换清理人，原帧内剩余临时值、局部和形参按既有顺位退场。"
 | "此前已退出" : principle "A7.2" "离块时已解除的持有不能再次释放。"
 
-clause "4.3.1.3" "232b527b7212"
+clause "4.3.1.3" "02a2cf21cb5c"
 | "**接收者的保活**" : fact SelfCount ListenerHeld
-| "从进入起" : worded "恢复以后的每一段同步执行也重新持有，像 GDScript 那样。维护者 12-30 定为到返回或首次挂起为止。" "signal hit()\nsignal tick()\nclass Me extends Item:\n\tstatic var kept: Me? = None\n\tvar n := 1\n\t@reflect async func on_hit() -> void:\n\t\tawait tick\n\t\tMe.kept = None\n\t\tprint(n)\n@reflect func f() -> void:\n\tMe.kept = Me.new(\"me\")\n\thit.connect(func(): Me.kept.unwrap().on_hit().detach())\n\thit.emit()\n\ttick.emit()"
+| "进入时取得" : fact ListenerHeld ResumedSelf
 | "经对象引用" : principle "A3.6" "同一个方法从哪里进入都是一次调用，期限不随入口改变。"
 | "因此方法" : fact ListenerHeld
-| "这份持有早于" : principle "A3.6" "接收者先于形参就绪，与第 2 点的形参和局部变量按同一逆序退场。"
+| "返回时先释放" : principle "A3.6" "接收者先于形参就绪，与第 2 点的形参和局部变量按同一逆序退场。恢复时重新取得的是同一份，次序不因挂起过而变。"
 | "它只保活对象" : principle "A3.1" "对象存活与脚本绑定可以各自变化，持有对象推不出绑定仍在。"
 | "也不使方法值" : fact ObjectMethod
 | "引用计数已归零" : fact PredeleteBorrow
