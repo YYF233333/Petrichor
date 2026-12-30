@@ -1,0 +1,69 @@
+name: TCB
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main, "land/**", "pair/**"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    outputs:
+      locked_touched: ${{ steps.scope.outputs.locked_touched }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - id: scope
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+          elif [ "${{ github.ref }}" = "refs/heads/dev" ] || [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            base="${{ github.event.before }}"
+            if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+              base="HEAD~1"
+            fi
+          else
+            base="$(git merge-base origin/dev HEAD)"
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          mapfile -t locked < tcb/locked.txt
+          if git diff --quiet "$base" HEAD -- "${locked[@]}"; then
+            echo "locked_touched=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --stat "$base" HEAD -- "${locked[@]}"
+            echo "locked_touched=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check that gaps.txt only shrinks
+        run: |
+          git show "${{ steps.scope.outputs.base }}:tests/cases/gaps.txt" > "$RUNNER_TEMP/base_gaps.txt"
+          python -B tcb/check_gaps.py "$RUNNER_TEMP/base_gaps.txt" tests/cases/gaps.txt
+      - name: Run TCB manifest
+        run: python -B tcb/run.py
+
+  approval:
+    needs: inspect
+    if: needs.inspect.outputs.locked_touched == 'true'
+    runs-on: ubuntu-24.04
+    environment: principal
+    steps:
+      - run: echo "Principal approved changes to locked TCB paths."
+
+  tcb:
+    needs: [inspect, approval]
+    if: always() && needs.inspect.result == 'success' && (needs.approval.result == 'success' || needs.approval.result == 'skipped')
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "TCB verified."

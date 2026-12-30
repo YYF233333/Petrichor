@@ -75,6 +75,7 @@ GENERATORS = {
 # Stages, one after another. The steps of a stage run beside each other, those of an inner list in their order.
 STAGES = [
     [*GENERATORS.items(), ["grey", [*PY, "-B", "tools/check_context.py"]], ["cpp", [*PY, "-B", "tools/check_cpp.py"]],
+     ["tcb", [*PY, "-B", "tcb/run.py"]],
      ["tools", [*PY, "-B", "-m", "unittest", "discover", "-s", "tests/tools", "-v"]]],
     # corek-trace is no default target, and SCons builds it only where it has no cached fixtures.
     [["lake", ["lake", "build"]]],
