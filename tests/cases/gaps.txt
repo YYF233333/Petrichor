@@ -2,9 +2,13 @@
 # For steps.py that is the number of cases that do not run for it. Both take --accept to write their part.
 
 ## cases
-  121 marks behind one of these or a syntax error
+   46 marks behind a syntax error in ch2/override
+   28 marks behind a syntax error in ch2/parts
    20 The compiler does not support @export yet.
+   19 marks behind a syntax error in ch2/annotations
    10 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
+    5 marks behind a syntax error in ch1/refused#14
+    4 marks behind a syntax error in ch1/refused#18
     3 The compiler does not support "_get" yet.
     3 The compiler does not support @tool yet.
     3 The compiler does not support signals of an interface yet.
@@ -14,8 +18,24 @@
     2 The compiler does not support this yet (an argument with a name).
     2 The compiler does not support this yet (calls: not written yet).
     2 The compiler does not support this yet (names: not written yet).
+    2 marks behind a syntax error in ch1/refused#52
+    2 marks behind a syntax error in ch1/refused#9
+    2 marks behind a syntax error in ch1/refused#90
     1 The compiler does not support this yet (a class with type parameters as a script).
     1 The compiler does not support this yet (a function with variadic parameters as a value).
+    1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | EMPTY.instantiate()
+    1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | ENEMY.instantiate()
+    1 hidden: ch6/decode-refused: a type has it only if all that it can hold is data | lacks | print((async func() -> void).try_from(v))
+    1 hidden: ch6/exports: a leaf has not the name of a property of the engine, which can have a `/` as well | inherited | @export var params: Params = Params()
+    1 hidden: ch6/native: what can be written as data | not_by_name | print(Variant(Some(secret)))
+    1 hidden: ch6/native: what can be written as data | not_by_name | print(Variant(secret))
+    1 hidden: ch6/project/by_value_a | cycle | class_name ByValueA
+    1 hidden: ch6/project/by_value_b | cycle | class_name ByValueB
+    1 hidden: ch7/links/mixed.tscn | no_member | [connection signal="finished" from="Old" to="Button" method="grab_focus"]
+    1 hidden: ch7/links/mixed.tscn | no_member | [connection signal="pressed" from="Button" to="Old" method="older"]
+    1 hidden: ch7/links/mixed.tscn | override | [connection signal="pressed" from="Button" to="Old" method="takes"]
+    1 marks behind a syntax error in ch1/refused#16
+    1 marks behind a syntax error in ch1/refused#85
 
 ## mutants 5
    32 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
