@@ -301,7 +301,7 @@
 | GDScript 在循环内逐轮清空局部变量的代码被注释掉，标为 TODO | `modules/gdscript/gdscript_compiler.cpp:2107, 2141` | §4.3.1 |
 | GDScript 把 `match` 的被匹配值和 `for` 遍历的值存入局部变量，在分支和循环执行期间一直持有 | `modules/gdscript/gdscript_compiler.cpp:1910-1925`；`modules/gdscript/gdscript_byte_codegen.cpp:1577, 1584-1591` | §4.3.1 |
 | GDScript 出错后，debug 构建按返回类型构造默认值返回，release 构建返回 null | `modules/gdscript/gdscript_vm.cpp:3960-3984`（debug）；`:496, 3986`（release） | §4.1.3 |
-| GDScript 的调用栈深度上限由 `debug/settings/gdscript/max_call_stack` 设置，默认 1024，超过时报告栈溢出 | `modules/gdscript/gdscript.cpp:2915`；`modules/gdscript/gdscript.h:481-482` | §4.1.3 |
+| GDScript 的 `debug/settings/gdscript/max_call_stack` 默认 1024，限制调试栈的记录，超出时只有接入调试器才向它报告溢出。虚拟机另限每线程 2048 层。4.8 官方调试构建未接调试器实跑，进入了第 1025 和第 2048 层，再调用才打印 `Stack overflow`，无返回类型标注的这次调用给出 `null`，调用方继续执行 | `modules/gdscript/gdscript.cpp:2915`、`modules/gdscript/gdscript.h:469-490`、`modules/gdscript/gdscript_function.h:461`、`modules/gdscript/gdscript_vm.cpp:474-494`（`6b1d992`） | §4.1.3 |
 | GDScript 的 `assert` 只在 debug 构建中编译 | `modules/gdscript/gdscript_compiler.cpp:2182-2208` | §4.1.1 |
 | GDScript 在判断 `assert` 的条件之前求值其消息，并要求消息是 String | `modules/gdscript/gdscript_compiler.cpp:2186-2199`；`modules/gdscript/gdscript_analyzer.cpp:2458-2464` | §4.1.1 |
 | GDScript 的链式赋值沿链读出、修改，再把值类型写回，共享类型原地修改 | `modules/gdscript/gdscript_compiler.cpp:1176-1194` | §4.3.2 |
