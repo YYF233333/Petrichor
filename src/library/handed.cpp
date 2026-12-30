@@ -252,7 +252,8 @@ enum class CallableKind { NONE,
 	VARIANT,
 	OPAQUE };
 
-CallableKind classify(const Callable &p_callable, Object *&r_object, StringName &r_method, std::vector<VariantEntry> *r_variants = nullptr) {
+// Without `p_ask` a method of a script is a METHOD as well.
+CallableKind classify(const Callable &p_callable, Object *&r_object, StringName &r_method, std::vector<VariantEntry> *r_variants = nullptr, bool p_ask = true) {
 	r_object = nullptr;
 	r_method = StringName();
 	if (p_callable.is_null()) {
@@ -282,7 +283,7 @@ CallableKind classify(const Callable &p_callable, Object *&r_object, StringName 
 		}
 		r_method = p_callable.get_method();
 		if (!r_method.is_empty() && p_callable.hash() == Callable(r_object, r_method).hash()) {
-			return script_method(r_object, r_method) ? CallableKind::SAFE : CallableKind::METHOD;
+			return p_ask && script_method(r_object, r_method) ? CallableKind::SAFE : CallableKind::METHOD;
 		}
 		const String shown = Variant(p_callable).stringify();
 		return is_gdscript_lambda(shown) || is_own_callable_text(shown) ? CallableKind::SAFE : CallableKind::OPAQUE;
@@ -1031,22 +1032,27 @@ struct Handed::Walk {
 			refusal = Start::REFUSED;
 			return false;
 		}
-		if (first > args.at.size() || (object && script_method(object, name))) {
-			return true;
-		}
-		if (now && !locked && object && name == names->set && args.at.size() - first == 2 && is_name(*args.at[first]) && type_of(*args.at[first + 1]) == Variant::OBJECT) {
+		if (now && !locked && object && name == names->set && args.at.size() - first == 2 && is_name(*args.at[first]) && type_of(*args.at[first + 1]) == Variant::OBJECT && !script_method(object, name)) {
 			// Copies: the script can change what they stand in.
 			const StringName property = *args.at[first];
 			const Variant value = *args.at[first + 1];
 			refusal = set_by_name(object, property, value, false) ? Start::DONE : Start::FREED;
 			return false;
 		}
+		const Forward how = forwarding(name);
+		// Before the script is asked, which takes longer than the call.
+		if (how == Forward::NONE && !locked && !lasting && !args.gone) {
+			return true;
+		}
+		if (first > args.at.size() || (object && script_method(object, name))) {
+			return true;
+		}
 		const auto class_gone = [&]() {
 			return check && args.gone && takes_class(object, name, [&](size_t i) {
 				return first + i < args.at.size() && is_gone(*args.at[first + i]);
 			});
 		};
-		if (const Forward how = forwarding(name); how != Forward::NONE) {
+		if (how != Forward::NONE) {
 			if (class_gone()) {
 				return false;
 			}
@@ -1391,10 +1397,14 @@ struct Handed::Walk {
 	}
 
 	bool callable(Handed &args, Callable &target, size_t first, Object *sender, bool check) {
+		if (!target.is_custom() && !sender) {
+			Object *object = target.get_object();
+			return !object || method(args, object, target.get_method(), first, check);
+		}
 		Object *object = nullptr;
 		StringName name;
 		std::vector<VariantEntry> variants;
-		const CallableKind kind = classify(target, object, name, &variants);
+		const CallableKind kind = classify(target, object, name, &variants, locked || lasting);
 		if (kind == CallableKind::NONE || kind == CallableKind::SAFE) {
 			return true;
 		}
