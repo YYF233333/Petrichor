@@ -27,7 +27,7 @@ In a file named `Engine….lean` that imports only `Basis.Form`:
 asked TextToPath : "static func g(s: String) -> NodePath: return s\n" => "compiles"
 ```
 
-A question is a whole script. The answer is `refused`, `compiles`, what `static func f()` gives, or `fails` if `f()` stops with an error. Where a claim is about what happens, ask for a value: that a script compiles says nothing of what it does. What a script prints is not kept. To ask for an order, let each step append to an array and return it, and put what ends early, by an error or a `return`, into a function that `f()` calls. An object can append in `NOTIFICATION_PREDELETE`, a `Logger` when an error is reported, and `f()` can emit the signal that a coroutine waits for. Then run
+A question is a whole script. The answer is `refused`, `compiles`, what `static func f()` gives, or `fails` if `f()` stops with an error. On the first frame `f()` can use the scene tree but cannot wait for another frame. Where a claim is about what happens, ask for a value: that a script compiles says nothing of what it does. What a script prints is not kept. To ask for an order, let each step append to an array and return it, and put what ends early, by an error or a `return`, into a function that `f()` calls. An object can append in `NOTIFICATION_PREDELETE`, a `Logger` when an error is reported, and `f()` can emit the signal that a coroutine waits for. Then run
 
 ```
 python tools/ask_godot.py GODOT --accept

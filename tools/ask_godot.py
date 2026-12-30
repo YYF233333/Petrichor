@@ -35,7 +35,7 @@ class Ear extends Logger:
 		if type != Logger.ERROR_TYPE_SCRIPT:
 			line = traces[0].get_frame_line(0) if traces and traces[0].get_frame_count() else 0
 		heard.append("%d: %s" % [line, rationale if rationale else code])
-func _init() -> void:
+func _process(_delta: float) -> bool:
 	var ear := Ear.new()
 	OS.add_logger(ear)
 	var out := {}
@@ -58,7 +58,7 @@ func _init() -> void:
 	var file := FileAccess.open("res://answers.json", FileAccess.WRITE)
 	file.store_string(JSON.stringify({"engine": Engine.get_version_info().string, "answers": out}, "\\t", false))
 	file.close()
-	quit()
+	return true
 '''
 BELOW_NORMAL = 0x4000 if os.name == "nt" else 0
 
