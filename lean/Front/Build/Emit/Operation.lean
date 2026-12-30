@@ -228,17 +228,17 @@ def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   let external := (← read).externals
   let name := if name == `variant.of && !ps.any Check.Builtin.Host.boundItem then `variant.inspect else name
   let passes : Bool ← match name, ps, t with
-    | `variant.of, ps, _ | `variant.inspect, ps, _ | `container.bare, ps, _ => pure (ps.all (crosses external .value))
+    | `variant.of, ps, _ | `variant.inspect, ps, _ | `container.bare, ps, _ | `func.to_callable, ps, _ => pure (ps.all (crosses external .value))
+    | `variant.as, _, .option (.func ..) => pure true
     | `variant.as, _, .option t | `variant.item, _, .option t => pure (crosses external .value t)
     | `value.encode, ps, _ | `value.encode_array, ps, _ | `value.encode_dict, ps, _ => do
       let made ← ps.flatMapM dataOf
-      pure (made.all fun t => !(t matches .func ..) || crosses external .item t)
-    | `func.to_callable, ps, _ => pure (ps.all (crosses external .item))
+      pure (made.all fun t => !(t matches .func ..) || crosses external .value t)
     | `func.to_delivery, [.func _ req opt rest _], _ => pure (allCross external req && allCross external opt && restCrosses external rest)
     | _, _, _ => pure true
   unless passes do stop "passing a value of this type to the host or taking one from it is not supported yet"
   if let (`value.decode, .result t _) := (name, t) then
-    if (← dataOf t).any (· matches .func .. | .signal ..) then stop "decoding a function or signal with a signature is not supported yet"
+    if (← dataOf t).any (· matches .signal ..) then stop "decoding a signal with a signature is not supported yet"
   let operands := (List.range ps.length).map Operand.arg
   match external.methodCall name ps t with
   | .ok (some call) =>

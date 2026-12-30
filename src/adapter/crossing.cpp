@@ -163,6 +163,7 @@ const Crossing SCALARS[] = {
 	{ ValueKind::FLOAT, Variant::FLOAT, "float", exec::width::FLOAT, Crossing::IN_PLACE, give_float, receive_float },
 	{ ValueKind::OBJECT, Variant::OBJECT, nullptr, exec::width::OBJECT, Crossing::OBJECT, give_object, receive_object },
 	{ ValueKind::BINDING, Variant::OBJECT, nullptr, exec::width::BINDING, Crossing::OBJECT, give_binding, receive_binding },
+	{ ValueKind::FUNC, Variant::CALLABLE, nullptr, exec::width::FUNC, Crossing::IN_PLACE, give_native, receive_native },
 	{ ValueKind::ARRAY, Variant::ARRAY, nullptr, 1, Crossing::IN_PLACE, give_native, receive_native },
 	{ ValueKind::DICTIONARY, Variant::DICTIONARY, nullptr, 1, Crossing::IN_PLACE, give_native, receive_native },
 };
@@ -206,7 +207,7 @@ const Crossing *find_crossing(const TypeRecord &p_type) {
 
 const Crossing *find_crossing(Variant::Type p_type) {
 	for (const Crossing &c : SCALARS) {
-		if (c.type == p_type && c.kind != ValueKind::ENUM && c.kind != ValueKind::ARRAY && c.kind != ValueKind::DICTIONARY) {
+		if (c.type == p_type && c.kind != ValueKind::ENUM && c.kind != ValueKind::FUNC && c.kind != ValueKind::ARRAY && c.kind != ValueKind::DICTIONARY) {
 			return &c;
 		}
 	}

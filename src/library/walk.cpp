@@ -118,7 +118,7 @@ Node item_node(const Type &p_type, const Variant &p_value) {
 	Node a = node_of(p_value);
 	if (p_type.kind == ValueKind::FUNC && a.held == Variant::CALLABLE) {
 		// By its own identity: the engine takes two functions with one target for one (spec §6.3.3 point 1).
-		if (const auto own = granted_in(*static_cast<const Callable *>(a.at))) {
+		if (const auto own = granted_in(*static_cast<const Callable *>(a.at), p_type)) {
 			return node_of(own->type, own->at);
 		}
 	}

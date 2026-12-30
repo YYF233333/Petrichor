@@ -1,0 +1,4 @@
+class_name Low
+
+pub interface H:
+	func h() -> int

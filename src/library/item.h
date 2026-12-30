@@ -181,8 +181,7 @@ std::optional<Or<String>> script_text(uint64_t p_object);
 Callable callable_of(Lent p_function);
 // The function of the language that the Callable calls, or none.
 std::optional<Lent> function_in(const Callable &p_callable);
-// The same, but none where the Callable gives no result, as one that a signal is connected
-// with (spec §6.3.3 point 3).
-std::optional<Lent> granted_in(const Callable &p_callable);
+// The function as p_type if the Callable grants that signature, excluding signal bridges (§6.3.3).
+std::optional<Lent> granted_in(const Callable &p_callable, const Type &p_type);
 
 } // namespace petrichor::library

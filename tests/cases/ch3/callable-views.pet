@@ -1,0 +1,992 @@
+#> each case is a program
+# §3.1.3, §2.6.3, §4.2.3, §6.3.3 and §6.4.1: a function in a `Callable` or a `Variant` is seen again by the
+# signature that it had when it was handed over, and by every one that this can stand in for.
+# A parameter `c: Callable` tells nothing of what is in it (§3.7.1.3).
+
+
+#> 3.1.3.3h 2.6.3.1b: a function with an optional parameter takes the calls with it and without it, and no others
+#> call lengths()
+#>   true true true
+#>   false false
+#>   7 5 7
+@reflect func lengths() -> void:
+	look(func(a: int, b: int = 2) -> int: return a + b)
+
+func look(c: Callable) -> void:
+	print(c is func(int) -> int, " ", c is func(int, int) -> int, " ", c is func(int, int = ...) -> int)
+	print(c is func() -> int, " ", c is func(int, int, int) -> int)
+	print((c as func(int) -> int).unwrap().call(5), " ", (c as func(int, int) -> int).unwrap().call(5, 0), " ", (c as func(int, int = ...) -> int).unwrap().call(5))
+
+
+#> 3.1.3.3h 2.6.3.1b: one whose parameters are all required is not seen with an optional one
+#> call required()
+#>   true false false
+#>   true false
+@reflect func required() -> void:
+	two(func(a: int, b: int) -> int: return a + b)
+	none(func() -> int: return 1)
+
+func two(c: Callable) -> void:
+	print(c is func(int, int) -> int, " ", c is func(int, int = ...) -> int, " ", c is func(int) -> int)
+
+func none(c: Callable) -> void:
+	print(c is func() -> int, " ", c is func(int = ...) -> int)
+
+
+#> 3.1.3.3h 2.6.3.1c 2.6.2.2a: a result can be seen as one of a base, not as one of a derived class or as one that may be missing
+#> call results()
+#>   true true true
+#>   false false false false
+#>   true
+class Unit extends Node:
+	pass
+
+class Boss extends Unit:
+	pass
+
+@reflect func results() -> void:
+	look(func() -> Unit: return Unit.new())
+
+func look(c: Callable) -> void:
+	print(c is func() -> Unit, " ", c is func() -> Node, " ", c is func() -> Object)
+	print(c is func() -> Boss, " ", c is func() -> Unit?, " ", c is func() -> Node2D, " ", c is func() -> Variant)
+	var made := (c as func() -> Node).unwrap().call()
+	print(made is Unit)
+	made.free()
+
+
+#> 3.1.3.3h 2.6.3.1c: the declared result counts, not the object that the function would give
+#> call declared()
+#>   false true
+class Unit extends Node:
+	pass
+
+@reflect func declared() -> void:
+	look(func() -> Node: return Unit.new())
+
+func look(c: Callable) -> void:
+	print(c is func() -> Unit, " ", c is func() -> Node)
+
+
+#> 3.1.3.3h 2.6.3.1c 2.6.2.2a: a parameter can be seen as one of a derived class, of the engine or of a script, not of a base
+#> call parameters()
+#>   true true true
+#>   false false false
+#>   2 0
+class Unit extends Node:
+	pass
+
+@reflect func parameters() -> void:
+	look(func(n: Node) -> int: return n.get_child_count())
+
+func look(c: Callable) -> void:
+	print(c is func(Node) -> int, " ", c is func(Unit) -> int, " ", c is func(Node2D) -> int)
+	print(c is func(Object) -> int, " ", c is func(Node?) -> int, " ", c is func(Variant) -> int)
+	var unit := Unit.new()
+	unit.add_child(Node.new())
+	unit.add_child(Node.new())
+	var flat := Node2D.new()
+	print((c as func(Unit) -> int).unwrap().call(unit), " ", (c as func(Node2D) -> int).unwrap().call(flat))
+	unit.free()
+	flat.free()
+
+
+#> 3.1.3.3h 2.6.3.1c 2.6.2.2a 2.6.2.2b: a result of an interface can be seen as one of its base, and one of a class as each that it implements
+#> call interfaces()
+#>   K true true true true false false
+#>   I false false true true false false
+#>   Both true true true true true true
+#>   1
+interface I:
+	func count() -> int
+
+interface J extends I:
+	func more() -> int
+
+interface K extends J:
+	func most() -> int
+
+class Both implements K:
+	pub func count() -> int: return 1
+	pub func more() -> int: return 2
+	pub func most() -> int: return 3
+
+class Lower extends Both:
+	pass
+
+@reflect func interfaces() -> void:
+	look("K", func() -> K: return Both.new())
+	look("I", func() -> I: return Both.new())
+	look("Both", func() -> Lower: return Lower.new())
+	first(func() -> K: return Both.new())
+
+func look(name: String, c: Callable) -> void:
+	print(name, " ", c is func() -> K, " ", c is func() -> J, " ", c is func() -> I, " ", c is func() -> Object, " ", c is func() -> Both, " ", c is func() -> RefCounted)
+
+func first(c: Callable) -> void:
+	print((c as func() -> I).unwrap().call().count())
+
+
+#> 3.1.3.3h 2.6.3.1c 2.6.2.2a: two interfaces that ask for the same have nothing to do with each other, and a base is not its derived one
+#> call others()
+#>   false false true
+#>   false true
+interface I:
+	func count() -> int
+
+interface J extends I:
+	func more() -> int
+
+interface Same:
+	func count() -> int
+
+class One implements I, Same:
+	pub func count() -> int: return 1
+
+@reflect func others() -> void:
+	look(func() -> I: return One.new())
+	both(func() -> One: return One.new())
+
+func look(c: Callable) -> void:
+	print(c is func() -> Same, " ", c is func() -> J, " ", c is func() -> I)
+
+func both(c: Callable) -> void:
+	print(c is func() -> J, " ", c is func() -> Same)
+
+
+#> 3.1.3.3h 2.6.2.1 2.6.2.2a: an interface with another type argument is another one, also as a base of the one that is there
+#> call arguments()
+#>   true false false
+#>   false true true
+#>   a
+interface Holds[T]:
+	func held() -> T
+
+interface Named extends Holds[String]:
+	func title() -> String
+
+class Number implements Holds[int]:
+	pub func held() -> int: return 1
+
+class Label_ implements Named:
+	pub func held() -> String: return "a"
+	pub func title() -> String: return "b"
+
+@reflect func arguments() -> void:
+	look(func() -> Number: return Number.new())
+	look(func() -> Named: return Label_.new())
+	first(func() -> Named: return Label_.new())
+
+func look(c: Callable) -> void:
+	print(c is func() -> Holds[int], " ", c is func() -> Holds[String], " ", c is func() -> Named)
+
+func first(c: Callable) -> void:
+	print((c as func() -> Holds[String]).unwrap().call().held())
+
+
+#> 3.1.3.3h 2.6.3.1c 2.6.2.2a: a parameter of an interface can be seen as one of what implements it or extends it
+#> call given()
+#>   true true true
+#>   false false false
+#>   1
+interface I:
+	func count() -> int
+
+interface J extends I:
+	func more() -> int
+
+interface Apart:
+	func away() -> int
+
+class Both implements J:
+	pub func count() -> int: return 1
+	pub func more() -> int: return 2
+
+@reflect func given() -> void:
+	look(func(x: I) -> int: return x.count())
+
+func look(c: Callable) -> void:
+	print(c is func(I) -> int, " ", c is func(J) -> int, " ", c is func(Both) -> int)
+	print(c is func(Apart) -> int, " ", c is func(Object) -> int, " ", c is func(RefCounted) -> int)
+	print((c as func(Both) -> int).unwrap().call(Both.new()))
+
+
+#> 3.1.3.3h 2.6.3.1c 3.1.1.2 3.1.1.3: what an assignment would convert is another signature
+#> call converted()
+#>   false false false false
+#>   false false false false
+#>   true false false false
+#>   true false
+enum Way { UP, DOWN }
+enum Side { LEFT, RIGHT }
+
+@reflect func converted() -> void:
+	gives_int(func() -> int: return 7)
+	takes_wide(func(x: float) -> void: pass, func(x: int?) -> void: pass, func(x: Variant) -> void: pass, func(x: StringName) -> void: pass)
+	gives_way(func() -> Way: return Way.DOWN)
+	gives_text(func() -> String: return "a")
+
+func gives_int(c: Callable) -> void:
+	print(c is func() -> Variant, " ", c is func() -> float, " ", c is func() -> int?, " ", c is func() -> Way)
+
+func takes_wide(real: Callable, maybe: Callable, any: Callable, name: Callable) -> void:
+	print(real is func(int) -> void, " ", maybe is func(int) -> void, " ", any is func(int) -> void, " ", name is func(String) -> void)
+
+func gives_way(c: Callable) -> void:
+	print(c is func() -> Way, " ", c is func() -> Side, " ", c is func() -> int, " ", c is func() -> float)
+
+func gives_text(c: Callable) -> void:
+	print(c is func() -> String, " ", c is func() -> StringName)
+
+
+#> 3.1.3.3h 2.6.2.3d: a function that gives nothing is seen as nothing else, and one that gives something not as one of these
+#> call nothing()
+#>   true true false false
+#>   false false true
+@reflect func nothing() -> void:
+	quiet(func() -> void: pass)
+	loud(func() -> int: return 1)
+
+func quiet(c: Callable) -> void:
+	print(c is func() -> void, " ", c is func(), " ", c is func() -> int, " ", c is func() -> Variant)
+
+func loud(c: Callable) -> void:
+	print(c is func() -> void, " ", c is func(), " ", c is func() -> int)
+
+
+#> 3.1.3.3h 2.6.2.3b 2.6.3.1c: what may be missing goes up in its own layer
+#> call layers()
+#>   true true false false
+#>   None
+#>   true true false
+#>   true
+class Unit extends Node:
+	pass
+
+@reflect func layers() -> void:
+	gives(func() -> Unit?: return None)
+	takes(func(n: Node?) -> bool: return n == None)
+
+func gives(c: Callable) -> void:
+	print(c is func() -> Node?, " ", c is func() -> Object?, " ", c is func() -> Node, " ", c is func() -> Unit)
+	print((c as func() -> Node?).unwrap().call())
+
+func takes(c: Callable) -> void:
+	print(c is func(Node?) -> bool, " ", c is func(Unit?) -> bool, " ", c is func(Unit) -> bool)
+	print((c as func(Unit?) -> bool).unwrap().call(None))
+
+
+#> 3.1.3.3h 2.6.2.3d: a container in a signature has to have the very same types
+#> call containers()
+#>   true false false false
+#>   true false
+#>   false true
+class Unit extends Node:
+	pass
+
+@reflect func containers() -> void:
+	typed(func() -> Array[Unit]: return [])
+	table(func(d: Dictionary[String, int]) -> void: pass)
+	plain(func() -> Array: return [])
+
+func typed(c: Callable) -> void:
+	print(c is func() -> Array[Unit], " ", c is func() -> Array[Node], " ", c is func() -> Array[Unit?], " ", c is func() -> Array)
+
+func table(c: Callable) -> void:
+	print(c is func(Dictionary[String, int]) -> void, " ", c is func(Dictionary[StringName, int]) -> void)
+
+func plain(c: Callable) -> void:
+	print(c is func() -> Array[int], " ", c is func() -> Array)
+
+
+#> 3.1.3.3h 2.6.2.2c: a scene goes up with its root, and is a Resource
+#> call scenes()
+#>   true true true true
+#>   false false
+#>   true true false
+@reflect func scenes() -> void:
+	gives(func() -> PackedScene[Node2D]?: return None)
+	takes(func(s: PackedScene[Node2D]) -> void: pass)
+
+func gives(c: Callable) -> void:
+	print(c is func() -> PackedScene[Node2D]?, " ", c is func() -> PackedScene[Node]?, " ", c is func() -> PackedScene?, " ", c is func() -> Resource?)
+	print(c is func() -> PackedScene[Sprite2D]?, " ", c is func() -> PackedScene[Control]?)
+
+func takes(c: Callable) -> void:
+	print(c is func(PackedScene[Node2D]) -> void, " ", c is func(PackedScene[Sprite2D]) -> void, " ", c is func(PackedScene) -> void)
+
+
+#> 3.1.3.3h 2.6.3.1b 2.6.3.1c: a function that takes any number of arguments is seen with each number of them
+#> call rest()
+#>   true true true true
+#>   false false false false
+#>   1 2 3
+@reflect func rest() -> void:
+	look(func(a: int, ...xs: Array[int]) -> int: return a + xs.size())
+
+func look(c: Callable) -> void:
+	print(c is func(int) -> int, " ", c is func(int, int, int) -> int, " ", c is func(int, int = ..., ...Array[int]) -> int, " ", c is func(int, ...Array[int]) -> int)
+	print(c is func() -> int, " ", c is func(int, String) -> int, " ", c is func(int, ...Array[String]) -> int, " ", c is func(...Array[int]) -> int)
+	print((c as func(int) -> int).unwrap().call(1), " ", (c as func(int, int) -> int).unwrap().call(1, 9), " ", (c as func(int, ...Array[int]) -> int).unwrap().call(1, 9, 9))
+
+
+#> 3.1.3.3h 2.6.3.1b 2.6.3.1c: one that takes some number is not seen with any, and a plain rest takes a Variant each
+#> call no_rest()
+#>   false true
+#>   true true false
+@reflect func no_rest() -> void:
+	fixed(func(a: int, b: int = 0) -> int: return a + b)
+	plain(func(...args: Array) -> int: return args.size())
+
+func fixed(c: Callable) -> void:
+	print(c is func(int, ...Array[int]) -> int, " ", c is func(int, int = ...) -> int)
+
+func plain(c: Callable) -> void:
+	print(c is func() -> int, " ", c is func(Variant, Variant) -> int, " ", c is func(int) -> int)
+
+
+#> 3.1.3.3h 2.6.3.1b 2.6.3.1c 4.1.1.1b1 4.3.1.2d: objects of a derived class come into the rest and into optional parameters of a base
+#> call regrouped()
+#>   2 a b
+#>   3 a b a
+#>   0
+#>   a -
+#>   a b
+#>   2 a b
+#>   drop b
+#>   drop a
+#>   after
+func many(...xs: Array[RefCounted]) -> String:
+	var text := str(xs.size())
+	for x in xs:
+		text += " " + (x as Item).unwrap().name
+	return text
+
+func some(a: RefCounted, b: Object? = None) -> String:
+	return (a as Item).unwrap().name + " " + ("-" if b == None else (b as Item).unwrap().name)
+
+@reflect func regrouped() -> void:
+	look(many, some)
+	print("after")
+
+func look(c: Callable, d: Callable) -> void:
+	var a := Item.new("a")
+	var b := Item.new("b")
+	print((c as func(Item, Item) -> String).unwrap().call(a, b))
+	print((c as func(Item, ...Array[Item]) -> String).unwrap().call(a, b, a))
+	print((c as func(...Array[Item]) -> String).unwrap().call())
+	print((d as func(Item) -> String).unwrap().call(a))
+	print((d as func(Item, Item? = ...) -> String).unwrap().call(a, b))
+	print((c as func(Item, Item = ...) -> String).unwrap().call(a, b))
+
+
+#> 3.1.3.3h 2.6.2.3c 2.6.3.1b: a function in a signature goes up or down by the same rule
+#> call nested()
+#>   true true false
+#>   true false
+#>   false
+#>   8 5
+func five(n: int = 5) -> int:
+	return n
+
+func and_three(cb: func() -> int) -> int:
+	return cb.call() + 3
+
+func give_five() -> func(int = ...) -> int:
+	return five
+
+func hear(cb: Callable) -> void:
+	pass
+
+@reflect func nested() -> void:
+	takes(and_three)
+	gives(give_five)
+	bare(hear)
+	run(and_three, give_five)
+
+func takes(c: Callable) -> void:
+	print(c is func(func() -> int) -> int, " ", c is func(func(int = ...) -> int) -> int, " ", c is func(func(int) -> int) -> int)
+
+func gives(c: Callable) -> void:
+	print(c is func() -> func() -> int, " ", c is func() -> func(int, int) -> int)
+
+func bare(c: Callable) -> void:
+	print(c is func(func() -> int) -> void)
+
+func run(c: Callable, d: Callable) -> void:
+	print((c as func(func(int = ...) -> int) -> int).unwrap().call(five), " ", (d as func() -> func() -> int).unwrap().call().call())
+
+
+#> 3.1.3.3h 2.6.3.1: a signature that could not be handed over itself is still one that a function can stand in for
+#> call beyond()
+#>   true true
+#>   false false false false
+#>   105
+#>   true false
+struct P:
+	var k: int
+
+func five(cb: func(int) -> int) -> int:
+	return cb.call(5)
+
+@reflect func beyond() -> void:
+	look(five)
+	gives(func() -> func(func(int) -> int) -> int: return five)
+
+func look(c: Callable) -> void:
+	print(c is func(func(int) -> int) -> int, " ", c is func(func(int, P = ...) -> int) -> int)
+	print(c is func(func(int, P) -> int) -> int, " ", c is func(func(P) -> int) -> int, " ", c is func(func(int) -> P) -> int, " ", c is func(func(int) -> int) -> P)
+	var run := (c as func(func(int, P = ...) -> int) -> int).unwrap()
+	print(run.call(func(n: int, p: P = P(k = 100)) -> int: return n + p.k))
+
+func gives(c: Callable) -> void:
+	print(c is func() -> func(func(int, P = ...) -> int) -> int, " ", c is func() -> func(func(P) -> int) -> int)
+
+
+#> 3.1.3.3h 6.3.3b: the signature that it had when it was handed over counts, not that of the function behind it
+#> call as_handed()
+#>   true true
+#>   true false
+#>   true
+#>   1 1
+#>   true false
+#>   true true
+@reflect func as_handed() -> void:
+	var f := func(n: int = 1) -> int: return n
+	var g: func() -> int = f
+	look(f)
+	look(g)
+	var a: Callable = f
+	var b: Callable = g
+	print(a == b)
+	print(run(f), " ", run(g))
+	again(f)
+	pass_on(f)
+
+func look(c: Callable) -> void:
+	print(c is func() -> int, " ", c is func(int) -> int)
+
+func run(c: Callable) -> int:
+	return (c as func() -> int).unwrap().call()
+
+# What was taken out as less is handed over as less.
+func again(c: Callable) -> void:
+	look((c as func() -> int).unwrap())
+
+# The Callable itself stays what it is.
+func pass_on(c: Callable) -> void:
+	if c is func() -> int:
+		c.call()
+	var v: Variant = c
+	var bare: Array = [v]
+	look((bare[0] as Callable).unwrap())
+
+
+#> 3.1.3.3h 6.3.3b 2.6.3.1c: so it is with a result and in a plain container
+#> call as_less()
+#>   true false
+#>   true true
+#>   true false
+class Unit extends Node:
+	pass
+
+func made() -> Unit:
+	return Unit.new()
+
+@reflect func as_less() -> void:
+	var raw: Callable = made
+	var less := (raw as func() -> Node).unwrap()
+	var bare: Array = [less, made]
+	look(bare[0])
+	look(bare[1])
+	var table: Dictionary = {"a": less}
+	look(table["a"])
+
+func look(v: Variant) -> void:
+	print(v is func() -> Node, " ", v is func() -> Unit)
+
+
+#> 4.2.3.4 4.2.3.1 4.2.3.3 3.1.3.3h: what comes back is the function that went in
+#> call same()
+#>   true true
+#>   true false
+#>   true true
+#>   true false
+class Unit:
+	var hp := 5
+
+	func now() -> int:
+		return hp
+
+	static func most() -> int:
+		return 9
+
+func back(c: Callable) -> func() -> int:
+	return (c as func() -> int).unwrap()
+
+@reflect func same() -> void:
+	var f := func() -> int: return 7
+	print(back(f) == f, " ", back(f) == back(f))
+	var a := Unit.new()
+	var b := Unit.new()
+	print(back(a.now) == a.now, " ", back(a.now) == back(b.now))
+	print(back(Unit.most) == Unit.most, " ", back(Unit.most).call() == 9)
+	var g := func() -> int: return 7
+	print(back(back(f)) == f, " ", back(f) == back(g))
+
+
+#> 4.2.3.4 4.2.3.5 6.3.3a: two results of `bind` are one to the engine, and each comes back as itself
+#> call bound()
+#>   true false
+#>   true true
+#>   true 11 12
+func add(a: int, b: int) -> int:
+	return a + b
+
+func compare(c: Callable, d: Callable) -> void:
+	print(c == d, " ", (c as func(int) -> int).unwrap() == (d as func(int) -> int).unwrap())
+
+func run(c: Callable, d: Callable) -> void:
+	print(c == d, " ", (c as func(int) -> int).unwrap().call(10), " ", (d as func(int) -> int).unwrap().call(10))
+
+@reflect func bound() -> void:
+	compare(add.bind(1), add.bind(1))
+	var once := add.bind(1)
+	compare(once, once)
+	run(add.bind(1), add.bind(2))
+
+
+#> 4.2.3.5 4.2.3.4 4.4.2g: so it finds its connection and its key
+#> call found()
+#>   told 1
+#>   true
+#>   false
+#>   f true
+signal told(n: int)
+
+func on_told(n: int) -> void:
+	print("told ", n)
+
+func back(c: Callable) -> func(int) -> void:
+	return (c as func(int) -> void).unwrap()
+
+@reflect func found() -> void:
+	told.connect(back(on_told))
+	told.emit(1)
+	print(told.is_connected(on_told))
+	told.disconnect(back(on_told))
+	print(told.is_connected(on_told))
+	var f := func(n: int) -> void: pass
+	var names: Dictionary[func(int) -> void, String] = {f: "f"}
+	print(names[back(f)], " ", names.has(back(f)))
+
+
+#> 6.3.3b 4.2.3.1: a method comes back also when its object is gone, and only its call is an error
+#> call script_method()
+#>   true false
+#>   Ok(func() -> int)
+#>   ! BindingTerminated at `now.call()`
+#> call engine_method()
+#>   true
+#>   ! ObjectFreed at `count.call()`
+class Unit extends Node:
+	var hp := 5
+
+	func hp_now() -> int:
+		return hp
+
+func plain(c: Callable) -> Callable:
+	return c
+
+@reflect func script_method() -> void:
+	var u := Unit.new()
+	var c := plain(u.hp_now)
+	u.free()
+	print(c is func() -> int, " ", c is func() -> String)
+	print((func() -> int).try_from(c))
+	var now := (c as func() -> int).unwrap()
+	print(now.call())
+
+@reflect func engine_method() -> void:
+	var n := Node.new()
+	var c := plain(n.get_child_count)
+	n.free()
+	print(c is func() -> int)
+	var count := (c as func() -> int).unwrap()
+	print(count.call())
+
+
+#> 3.1.3.3h 4.3.1.1b 4.3.1.2d: an object that such a call gives is held as any other
+#> call gives()
+#>   a
+#>   drop a
+#>   true
+#>   drop b
+#>   after
+@reflect func gives() -> void:
+	look(func(name: String) -> Item: return Item.new(name))
+
+func look(c: Callable) -> void:
+	if true:
+		var x := (c as func(String) -> Item).unwrap().call("a")
+		print(x.name)
+	if true:
+		var y := (c as func(String) -> RefCounted).unwrap().call("b")
+		print(y is Item)
+	print("after")
+
+
+#> 3.1.3.3h 4.3.1.1a 4.3.1.1b 4.3.1.2d: and one that it is given, also where the function wants less than the view says
+#> call takes()
+#>   b
+#>   still b
+#>   drop b
+#>   got c
+#>   drop c
+#>   after
+@reflect func takes() -> void:
+	look(func(x: RefCounted) -> String: return (x as Item).unwrap().name)
+
+func look(c: Callable) -> void:
+	var read := (c as func(Item) -> String).unwrap()
+	if true:
+		var x := Item.new("b")
+		print(read.call(x))
+		print("still ", x.name)
+	print("got ", read.call(Item.new("c")))
+	print("after")
+
+
+#> 3.1.3.3h 4.3.1.2c 4.3.1.4: what the function has captured stays as long as the last of the function and its Callables
+#> call holds()
+#>   kept k
+#>   drop k
+#>   again
+#>   kept m
+#>   drop m
+#>   after
+func named(name: String) -> func() -> String:
+	var item := Item.new(name)
+	return func() -> String: return item.name
+
+func taken(c: Callable) -> func() -> String:
+	return (c as func() -> String).unwrap()
+
+func bare(f: func() -> String) -> Callable:
+	return f
+
+@reflect func holds() -> void:
+	var f := taken(named("k"))
+	print("kept ", f.call())
+	f = func() -> String: return ""
+	print("again")
+	var c := bare(named("m"))
+	f = taken(c)
+	c = Callable()
+	print("kept ", f.call())
+	f = func() -> String: return ""
+	print("after")
+
+
+#> 6.4.1d 6.4.1e 6.4.1o 6.4.2: `try_from` takes a function by the same rule
+#> call tried()
+#>   Ok(func() -> int)
+#>   7
+#>   Ok Err Err
+#>   Ok(func() -> int) true
+@reflect func tried() -> void:
+	var f := func(n: int = 7) -> int: return n
+	look(f)
+	print((func() -> int).try_from(f), " ", (func(int = ...) -> int).try_from(f).unwrap() == f)
+
+func look(c: Callable) -> void:
+	print((func() -> int).try_from(c))
+	print((func() -> int).try_from(c).unwrap().call())
+	print("Err" if (func(int) -> int).try_from(c).ok() == None else "Ok", " ", "Err" if (func() -> String).try_from(c).ok() == None else "Ok", " ", "Err" if (func(int, int) -> int).try_from(c).ok() == None else "Ok")
+
+
+#> 6.4.1i 6.4.1d 1.4.2f2: a function that may be missing
+#> call maybe()
+#>   Ok(None) Ok(Some(func() -> int))
+#>   7
+#>   Err Err Err
+@reflect func maybe() -> void:
+	var f := func() -> int: return 7
+	print((func() -> int)?.try_from(null), " ", (func() -> int)?.try_from(f))
+	print((func() -> int)?.try_from(f).unwrap().unwrap().call())
+	print(said((func() -> int)?.try_from(3)), " ", said((func() -> int)?.try_from(Callable())), " ", said((func() -> int)?.try_from(func() -> String: return "a")))
+
+func said(r: Result[(func() -> int)?, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 3.1.3c 3.1.3.3h 6.3.3b 6.4.1o: an empty Callable, one by name, and what is no function at all
+#> needs Godot
+#> call no_function()
+#>   false None Err
+#>   false None Err
+#>   false None Err
+#>   false None Err
+#>   false None Err
+@reflect func seven() -> int:
+	return 7
+
+@reflect func no_function() -> void:
+	look(Callable())
+	look(Callable(self, "seven"))
+	look(3)
+	look(null)
+	look([seven])
+
+func look(v: Variant) -> void:
+	print(v is func() -> int, " ", v as func() -> int, " ", said((func() -> int).try_from(v)))
+
+func said(r: Result[func() -> int, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 3.1.3.3h 6.3.3b: what the engine's own `bind` and `unbind` make is another function, whose signature nobody has said
+#> needs Godot
+#> call engine_bound()
+#>   true
+#>   false false None
+#>   false false None
+#>   8 7
+@reflect func engine_bound() -> void:
+	look(func(n: int) -> int: return n + 1)
+
+func look(c: Callable) -> void:
+	print(c is func(int) -> int)
+	var bound := c.bind(7)
+	print(bound is func() -> int, " ", bound is func(int) -> int, " ", bound as func() -> int)
+	var unbound := c.unbind(1)
+	print(unbound is func(int, int) -> int, " ", unbound is func(int) -> int, " ", unbound as func(int, int) -> int)
+	print(bound.call(), " ", unbound.call(6, 9))
+
+
+#> 3.7.1.2b 3.1.3.3h: behind the test it is a function with that signature
+#> call narrowed()
+#>   3
+#>   8
+#>   no
+#>   9
+@reflect func narrowed() -> void:
+	look(func(n: int) -> int: return n + 1, func() -> int: return 7)
+
+func look(c: Callable, v: Variant) -> void:
+	if c is func(int) -> int:
+		var n: int = c.call(1) + 1
+		print(n)
+	if v is func() -> int:
+		print(v.call() + 1)
+	if c is not func() -> int:
+		print("no")
+	if v is not func() -> int:
+		print("not reached")
+	else:
+		print(v.call() + 2)
+
+
+#> 4.1.3.1d 6.3.2.1g 3.1.3.3h: an error in a function that was taken out ends its caller too, one behind a plain Callable does not
+#> call taken_out()
+#>   4
+#>   ! IntDivByZero at `12 / n`
+#> call plain()
+#>   4
+#>   ! IntDivByZero at `12 / n`
+#>   <null>
+#>   goes on
+func part(n: int) -> int:
+	return 12 / n
+
+@reflect func taken_out() -> void:
+	typed(part)
+
+@reflect func plain() -> void:
+	bare(part)
+
+func typed(c: Callable) -> void:
+	var f := (c as func(int) -> int).unwrap()
+	print(f.call(3))
+	print(f.call(0))
+	print("not reached")
+
+func bare(c: Callable) -> void:
+	print(c.call(3))
+	print(c.call(0))
+	print("goes on")
+
+
+#> 6.4.1d 2.7.3.2 1.4.2f1: a type parameter can stand for a function
+#> call generic()
+#>   7 7
+#>   Ok(None)
+#>   Err
+#>   2
+func read[T: ToVariant](v: Variant) -> Result[T, ConversionError]:
+	return T.try_from(v)
+
+func each[T: Native](bare: Array) -> int:
+	var n := 0
+	for x: T in bare:
+		n += 1
+	return n
+
+@reflect func generic() -> void:
+	var f := func() -> int: return 7
+	print(read[func() -> int](f).unwrap().call(), " ", read[(func() -> int)?](f).unwrap().unwrap().call())
+	print(read[(func() -> int)?](null))
+	print("Err" if read[func() -> int](3).ok() == None else "Ok")
+	print(each[func() -> int]([f, f]))
+
+
+#> 3.7.1.3 3.3.1c: a `Callable` variable whose function is known is called by its signature
+#> call known(true)
+#>   12 4 16
+#>   24
+#>   14
+#>   8
+#>   5
+#> call known(false)
+#>   12 4 16
+#>   24
+#>   14
+#>   8
+#>   7
+func add(a: int, b: int = 10) -> int:
+	return a + b
+
+func twice(n: int) -> int:
+	return n * 2
+
+func thrice(n: int) -> int:
+	return n * 3
+
+@reflect func known(even: bool) -> void:
+	var c: Callable = add
+	var xs: Array[int] = [5]
+	print(c.call(1) + 1, " ", c.call(1, 2) + 1, " ", c.callv(xs) + 1)
+	var later := func() -> int: return c.call(2) * 2
+	print(later.call())
+	var less: func(int) -> int = add
+	c = less
+	print(c.call(3) + 1)
+	c = add.bind(4)
+	print(c.call(3) + 1)
+	if even:
+		c = twice
+	else:
+		c = thrice
+	print(c.call(2) + 1)
+
+
+#> 3.3.1b 3.3.1c 3.7.1.3: its `callv` takes a written array and a plain one as that of the function does
+#> call known_callv()
+#>   3 11
+#>   7
+#>   6
+#>   aa
+#>   6
+#>   a
+#>   drop a
+#>   ! CallArgs at `c.callv(three)`
+func add(a: int, b: int = 10) -> int:
+	return a + b
+
+func real(x: float, y: float?) -> float:
+	return x + y.unwrap_or(1.0)
+
+func twice(s: String) -> String:
+	return s + s
+
+func run(f: func(int) -> int, xs: Array[int]) -> int:
+	return f.call(xs[0])
+
+@reflect func known_callv() -> void:
+	var c: Callable = add
+	print(c.callv([1, 2]), " ", c.callv([1]))
+	var bare: Array = [3, 4.0]
+	print(c.callv(bare))
+	c = real
+	print(int(c.callv([2, 4])))
+	c = twice
+	print(c.callv([&"a"]))
+	c = run
+	print(c.callv([func(n): return n + 1, [5]]))
+	c = func(name: String) -> Item: return Item.new(name)
+	print(c.callv(["a"]).name)
+	c = add
+	var three: Array = [1, 2, 3]
+	print(c.callv(three))
+
+
+#> 3.3.1b 3.3.1c 3.7.1.3: and refuses the same
+func add(a: int, b: int = 10) -> int:
+	return a + b
+
+func wrong(xs: Array[String]) -> void:
+	var c: Callable = add
+	print(c.callv([1, 2, 3]))  #! arg_count at `([1, 2, 3])`
+	print(c.callv(["a"]))  #! mismatch at `"a"`
+	print(c.callv())  #! arg_count at `()`
+	print(c.callv(3))  #! mismatch at `3`
+	print(c.callv(xs))  #! mismatch at `xs`
+	print(c.call("a"))  #! mismatch at `"a"`
+
+
+#> 3.7.1.3 3.3.1c 4.3.1.2d 4.2.3.1: so are one that gives an object and one whose object is gone
+#> call known_objects()
+#>   a
+#>   drop a
+#>   5
+#>   ! BindingTerminated at `d.call()`
+class Unit extends Node:
+	var hp := 5
+
+	func hp_now() -> int:
+		return hp
+
+@reflect func known_objects() -> void:
+	var c: Callable = func() -> Item: return Item.new("a")
+	print(c.call().name)
+	var u := Unit.new()
+	var d: Callable = u.hp_now
+	print(u.hp)
+	u.free()
+	print(d.call())
+
+
+#> 3.1.1.5 3.1.3.1 6.1.1 6.4.1d: a function goes into a Callable, and is taken out by `try_from`, only if all in its signature has a form there
+struct P:
+	var n: int
+
+struct Holds:
+	var f: func(P) -> int
+
+func wrong(takes: func(P) -> int, gives: func() -> Result[int, String], late: async func() -> int, c: Callable, v: Variant) -> void:
+	var a: Callable = takes  #! mismatch at `takes`
+	a = gives  #! mismatch at `gives`
+	a = late  #! mismatch at `late`
+	print(c is async func() -> int)  #! not_testable at `async func() -> int`
+	print(v as async func() -> int)  #! not_testable at `async func() -> int`
+	print((func() -> Result[int, int]).try_from(c))  #! lacks at `(func() -> Result[int, int])`
+	print((func(P) -> int)?.try_from(v))  #! lacks at `(func(P) -> int)?`
+	print((async func() -> void).try_from(v))  #! lacks at `(async func() -> void)`
+	print(Holds.try_from(v))  #! lacks at `Holds`
+
+
+#> 3.1.3.3h 3.1.3 6.4.1a: what `is` may ask for, and what the three give
+struct P:
+	var n: int
+
+func right(c: Callable, v: Variant) -> void:
+	print(c is func(P) -> int, c is func() -> Result[int, int], v is func(int??) -> void)
+	var a: (func(int) -> int)? = c as func(int) -> int
+	var b: (func(P) -> int)? = v as func(P) -> int
+	var d: Result[func(int) -> int, ConversionError] = (func(int) -> int).try_from(c)
+	var e: Result[(func(int) -> int)?, ConversionError] = (func(int) -> int)?.try_from(v)
+	var g: func(int) -> int = c as func(int) -> int  #! mismatch at `c as func(int) -> int`

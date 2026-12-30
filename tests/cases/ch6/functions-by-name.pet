@@ -1,0 +1,200 @@
+#> each case is a program
+# §6.1.1, §6.3.2 and §6.3.3: a function with a signature that goes over the border by itself, as an argument, a
+# result, a property and the load of a signal. gdscript-functions has the cases with GDScript at the other side.
+
+
+#> 6.1.1f 6.3.1.1 6.3.2.1a 6.3.2.1f 6.3.3b: as an argument and a result of a method called by name
+#> needs Godot
+#> call taken()
+#>   entered
+#>   6
+#>   entered
+#>   -5
+#>   true 11
+#> call refused(0)
+#>   ! CallFailed at `call("ask", v)`
+#> call refused(1)
+#>   ! CallFailed at `call("ask", v)`
+#> call refused(2)
+#>   ! CallFailed at `call("ask", v)`
+#> call refused(3)
+#>   ! CallFailed at `call("ask", v)`
+#> call refused(4)
+#>   ! CallFailed at `call("ask", v)`
+#> call refused(5)
+#>   entered
+#>   6
+@reflect func ask(cb: func(int) -> int) -> int:
+	print("entered")
+	return cb.call(5)
+
+@reflect func give() -> func(int) -> int:
+	return plus
+
+@reflect func plus(n: int) -> int:
+	return n + 1
+
+func by_name(v: Variant) -> Variant:
+	return call("ask", v)
+
+@reflect func taken() -> void:
+	print(by_name(plus))
+	print(by_name(func(n: int, by: int = -1) -> int: return n * by))
+	var got := (call("give") as func(int) -> int).unwrap()
+	print(got == plus, " ", got.call(10))
+
+@reflect func refused(which: int) -> void:
+	var all: Array = [func() -> int: return 1, func(s: String) -> int: return 1, Callable(self, "plus"), Callable(), null, plus]
+	print(by_name(all[which]))
+
+
+#> 6.1.1d 6.1.1f 6.3.2.1a 6.3.2.1d: one that may be missing
+#> needs Godot
+#> call taken()
+#>   Some(func() -> int)
+#>   7
+#>   None
+#>   <null>
+#> call refused()
+#>   ! CallFailed at `call("maybe", v)`
+#> call empty()
+#>   ! CallFailed at `call("maybe", v)`
+@reflect func maybe(cb: (func() -> int)?) -> (func() -> int)?:
+	print(cb)
+	return cb
+
+func by_name(v: Variant) -> Variant:
+	return call("maybe", v)
+
+@reflect func taken() -> void:
+	var back := by_name(func() -> int: return 7)
+	print((back as func() -> int).unwrap().call())
+	print(by_name(null))
+
+@reflect func refused() -> void:
+	by_name(func() -> String: return "a")
+
+@reflect func empty() -> void:
+	by_name(Callable())
+
+
+#> 6.1.1f 6.3.2.1b 6.3.2.1d 6.3.3b: as a property that is read and written by name
+#> needs Godot
+#> call written()
+#>   7 true true
+#>   8 true false
+#>   Some(func() -> int) 7
+#>   None
+#> call refused(0)
+#>   ! WriteRefused at `set(name, v)`
+#>   1
+#> call refused(1)
+#>   ! WriteRefused at `set(name, v)`
+#>   1
+#> call refused(2)
+#>   ! WriteRefused at `set(name, v)`
+#>   1
+#> call refused_maybe()
+#>   ! WriteRefused at `set(name, v)`
+#>   None
+@reflect var cb: func() -> int = func(): return 1
+@reflect var maybe: (func() -> int)? = None
+
+@reflect func seven() -> int:
+	return 7
+
+func write(name: StringName, v: Variant) -> void:
+	set(name, v)
+
+@reflect func written() -> void:
+	write("cb", seven)
+	print(cb.call(), " ", cb == seven, " ", (get("cb") as func() -> int).unwrap() == seven)
+	# It is read as what the property says, whatever has been written.
+	write("cb", func(n: int = 8) -> int: return n)
+	print(cb.call(), " ", get("cb") is func() -> int, " ", get("cb") is func(int) -> int)
+	write("maybe", seven)
+	print(maybe, " ", maybe.unwrap().call())
+	write("maybe", null)
+	print(maybe)
+	# As it was, for the next step.
+	cb = func(): return 1
+
+@reflect func refused(which: int) -> void:
+	var all: Array = [Callable(self, "seven"), func() -> String: return "a", null]
+	write("cb", all[which])
+	print(cb.call())
+
+@reflect func refused_maybe() -> void:
+	write("maybe", func(n: int) -> int: return n)
+	print(maybe)
+
+
+#> 6.1.1f 6.1.2.1 6.3.4b 3.4.1a: as what a signal brings, to a function and to who waits for it
+#> needs Godot
+#> call sent()
+#>   heard 7
+#>   waited 7
+#>   by name 7
+#>   heard 1
+#>   by name 1
+@reflect signal asked(c: func() -> int)
+
+@reflect func by_name(c: func() -> int) -> void:
+	print("by name ", c.call())
+
+async func waits() -> void:
+	var c := await asked
+	print("waited ", c.call())
+
+@reflect func sent() -> void:
+	asked.connect(func(c): print("heard ", c.call()))
+	waits().detach()
+	connect("asked", Callable(self, "by_name"))
+	asked.emit(func() -> int: return 7)
+	emit_signal("asked", func(n: int = 1) -> int: return n)
+
+
+#> 6.3.3c 6.3.3b 6.3.4b: what a typed `connect` leaves in the list of connections gives no result, what a plain one leaves is the function
+#> needs Godot
+#> call listed()
+#>   false None <null>
+#>   true true 7
+@reflect signal rang()
+@reflect signal told()
+
+@reflect func seven() -> int:
+	return 7
+
+func connected(name: StringName) -> Callable:
+	return (get_signal_connection_list(name)[0]["callable"] as Callable).unwrap()
+
+@reflect func listed() -> void:
+	rang.connect(seven)
+	var bridge := connected("rang")
+	print(bridge is func() -> int, " ", bridge as func() -> int, " ", bridge.call())
+	var plain: Signal = told
+	plain.connect(seven)
+	var kept := connected("told")
+	print(kept is func() -> int, " ", (kept as func() -> int).unwrap() == seven, " ", kept.call())
+
+
+#> 6.1.1f 6.3.1.1 6.3.1.3: which of them can be marked
+extends Node
+
+struct P:
+	var n: int
+
+@reflect var a: func(int, int = ...) -> int = func(x: int, y: int = 0) -> int: return x + y
+@reflect var b: (func(func() -> int) -> void)? = None
+@reflect signal c(f: func() -> int, g: (func() -> int)?)
+@reflect func d(f: func() -> int, ...rest: Array[func() -> int]) -> func() -> int:
+	return f
+@rpc func e(f: func(int) -> int, g: (func() -> void)?) -> void:
+	pass
+
+@reflect var bad_a: (func(P) -> int)? = None  #! lacks at `(func(P) -> int)?`
+@reflect signal bad_c(f: func() -> int?, g: async func() -> void)  #! lacks at `async func() -> void`
+@reflect func bad_d(f: func() -> P) -> void:  #! lacks at `func() -> P`
+	pass
+@rpc func bad_e(f: async func() -> void) -> void:  #! lacks at `async func() -> void`
+	pass

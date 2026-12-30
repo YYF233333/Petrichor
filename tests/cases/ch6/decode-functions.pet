@@ -1,0 +1,217 @@
+#> each case is a program
+# §6.4.1: functions within what `try_from` makes.
+
+
+#> 6.4.1f 6.4.1n 6.4.1d 6.4.1o: a function in a field, also one that takes more than the field asks for
+#> call fields()
+#>   Ok(S(f = func() -> int, n = 2))
+#>   7 5
+#>   Err Err Err Err Err
+#>   true
+struct S:
+	var f: func() -> int
+	var n: int = 0
+
+@reflect func fields() -> void:
+	var f := func() -> int: return 7
+	print(S.try_from({"f": f, "n": 2.0}))
+	print(S.try_from({"f": f}).unwrap().f.call(), " ", S.try_from({"f": func(n: int = 5) -> int: return n}).unwrap().f.call())
+	print(said({"f": func() -> String: return "a"}), " ", said({"f": 3}), " ", said({"f": null}), " ", said({"f": Callable()}), " ", said({"n": 1}))
+	var s := S(f = f, n = 3)
+	print(S.try_from(Variant(s)).unwrap() == s)
+
+func said(v: Variant) -> String:
+	match S.try_from(v):
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1n 6.4.1i: a field that may be missing, and one that has a default
+#> call optional()
+#>   Ok(M(f = None, g = func() -> int))
+#>   Ok(M(f = Some(func() -> int), g = func() -> int))
+#>   4 7
+#>   Err Err
+struct M:
+	var f: (func() -> int)?
+	var g: func() -> int = func(): return 4
+
+@reflect func optional() -> void:
+	var f := func() -> int: return 7
+	print(M.try_from({"f": null}))
+	print(M.try_from({"f": f, "g": f}))
+	print(M.try_from({"f": f}).unwrap().g.call(), " ", M.try_from({"f": f}).unwrap().f.unwrap().call())
+	print(said({"f": 3}), " ", said({"g": f}))
+
+func said(v: Variant) -> String:
+	match M.try_from(v):
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1i: a second layer around a function is written out
+#> call twice()
+#>   Ok(None) Ok(Some(None)) Ok(Some(Some(func() -> int)))
+#>   true
+@reflect func twice() -> void:
+	var f := func() -> int: return 7
+	print((func() -> int)??.try_from(null), " ", (func() -> int)??.try_from({"$variant": "Some", "value": null}), " ", (func() -> int)??.try_from({"$variant": "Some", "value": f}))
+	var some: (func() -> int)?? = f
+	print((func() -> int)??.try_from(Variant(some)).unwrap() == some)
+
+
+#> 6.4.1g 6.4.1h 6.4.1d: one in a case of an enum and in a Result
+#> call sides()
+#>   Ok(Step.Run(f = func() -> int, times = 2))
+#>   14
+#>   Ok(Step.Idle) Err Err
+#>   Ok(Ok(func() -> int)) Ok(Err("a")) Err
+enum Step { Idle, Run(f: func() -> int, times: int) }
+
+@reflect func sides() -> void:
+	var f := func() -> int: return 7
+	var step := Step.try_from({"$variant": "Run", "f": f, "times": 2})
+	print(step)
+	match step.unwrap():
+		Step.Idle: print("idle")
+		Step.Run(f = var g, var times): print(g.call() * times)
+	print(Step.try_from({"$variant": "Idle"}), " ", said({"$variant": "Run", "f": 3, "times": 2}), " ", said({"$variant": "Run", "f": func(n: int) -> int: return n, "times": 2}))
+	print(Result[func() -> int, String].try_from({"$variant": "Ok", "value": f}), " ", Result[func() -> int, String].try_from({"$variant": "Err", "error": "a"}), " ", "Err" if Result[func() -> int, String].try_from({"$variant": "Ok", "value": "a"}).ok() == None else "Ok")
+
+func said(v: Variant) -> String:
+	match Step.try_from(v):
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1j 6.1.2.2c 6.1.2.2e: an array of functions is the same one if it has the tag of a Callable, and a new one if not
+#> call arrays()
+#>   2 2 7
+#>   2 2
+#>   1 2 7
+#>   0 1
+@reflect func arrays() -> void:
+	var f := func() -> int: return 7
+	var own: Array[func() -> int] = [f]
+	var got := Array[func() -> int].try_from(own).unwrap()
+	got.append(f)
+	print(own.size(), " ", got.size(), " ", got[0].call())
+	var tagged: Array[Callable] = [f]
+	got = Array[func() -> int].try_from(tagged).unwrap()
+	got.append(f)
+	print(tagged.size(), " ", got.size())
+	var plain: Array = [f]
+	got = Array[func() -> int].try_from(plain).unwrap()
+	got.append(f)
+	print(plain.size(), " ", got.size(), " ", got[0].call())
+	var none: Array = []
+	got = Array[func() -> int].try_from(none).unwrap()
+	got.append(f)
+	print(none.size(), " ", got.size())
+
+
+#> 6.4.1j 6.4.1o 6.4.1i: each function in it counts, with the tag and without it, and one that may be missing makes a new array
+#> call items()
+#>   Err Err Err Err
+#>   Ok([Some(func() -> int), None])
+#>   7 2 3
+#>   Err Err
+@reflect func items() -> void:
+	var f := func() -> int: return 7
+	var text := func() -> String: return "a"
+	var tagged: Array[Callable] = [f, text]
+	print(said([f, text]), " ", said([f, 3]), " ", said([f, null]), " ", said(tagged))
+	print(Array[(func() -> int)?].try_from([f, null]))
+	var plain: Array = [f, null]
+	var got := Array[(func() -> int)?].try_from(plain).unwrap()
+	got.append(None)
+	print(got[0].unwrap().call(), " ", plain.size(), " ", got.size())
+	print(maybe([f, text]), " ", maybe([null, 3]))
+
+func said(v: Variant) -> String:
+	match Array[func() -> int].try_from(v):
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+func maybe(v: Variant) -> String:
+	match Array[(func() -> int)?].try_from(v):
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1j 6.4.1i 6.1.2.3b: so it is with the values of a dictionary, and a function can be a key of a new one
+#> call tables()
+#>   Ok({ "a": func() -> int })
+#>   1 2 7
+#>   2 2
+#>   Err Err
+#>   Ok({ "a": None, "b": Some(func() -> int) })
+#>   1
+@reflect func tables() -> void:
+	var f := func() -> int: return 7
+	print(Dictionary[String, func() -> int].try_from({"a": f}))
+	var plain: Dictionary = {"a": f}
+	var got := Dictionary[String, func() -> int].try_from(plain).unwrap()
+	got["b"] = f
+	print(plain.size(), " ", got.size(), " ", got["a"].call())
+	var tagged: Dictionary[String, Callable] = {"a": f}
+	got = Dictionary[String, func() -> int].try_from(tagged).unwrap()
+	got["b"] = f
+	print(tagged.size(), " ", got.size())
+	print(said({"a": 3}), " ", said({"a": f, "b": func() -> String: return "a"}))
+	print(Dictionary[String, (func() -> int)?].try_from({"a": null, "b": f}))
+	var by_function := Dictionary[func() -> int, int].try_from({f: 1}).unwrap()
+	print(by_function[f])
+
+func said(v: Variant) -> String:
+	match Dictionary[String, func() -> int].try_from(v):
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 6.4.1 4.3.1.1b 4.3.1.2c: a value that is made holds the function, and one that is not made has let go of it
+#> call held()
+#>   Err
+#>   drop a
+#>   Err
+#>   drop b
+#>   c
+#>   drop c
+#>   after
+struct Two:
+	var f: func() -> String
+	var n: int
+
+func named(name: String) -> func() -> String:
+	var item := Item.new(name)
+	return func() -> String: return item.name
+
+func said(r: Result[Array[func() -> String], ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+@reflect func held() -> void:
+	print("Err" if Two.try_from({"f": named("a"), "n": "x"}).ok() == None else "Ok")
+	print(said(Array[func() -> String].try_from([named("b"), 3])))
+	var two := Two.try_from({"f": named("c"), "n": 1}).unwrap()
+	print(two.f.call())
+	two = Two(f = func() -> String: return "", n = 0)
+	print("after")
+
+
+#> 6.4.1b 6.4.1c 6.4.1d: one that has no form in the engine takes that from all that can hold it
+struct P:
+	var n: int
+
+struct Takes:
+	var f: func(P) -> int
+
+enum Step { Idle, Run(f: async func() -> void) }
+
+func wrong(v: Variant) -> void:
+	print(Takes.try_from(v))  #! lacks at `Takes`
+	print(Step.try_from(v))  #! lacks at `Step`
+	print(Array[func(P) -> int].try_from(v))  #! lacks at `Array[func(P) -> int]`
+	print(Array[(func() -> P)?].try_from(v))  #! lacks at `Array[(func() -> P)?]`
+	print(Dictionary[String, async func() -> int].try_from(v))  #! lacks at `Dictionary[String, async func() -> int]`

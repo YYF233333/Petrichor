@@ -1,0 +1,246 @@
+#> each case is a program
+# §6.1.2, §3.5.2, §3.7.3 and §3.3.1: functions that come out of containers that the engine could share, and
+# functions with functions in their signature. function-items has what is refused on a read.
+
+
+#> 6.1.2.2f 2.6.3.1b 3.2.4a 6.4.2d: a function that takes more than the array asks for can come into it through the plain one
+#> call wide()
+#>   1 2 true
+#>   true 1 1 true
+#>   5
+#>   1
+#>   [5, 1]
+#>   [func() -> int, func() -> int]
+#>   true Some(func() -> int) 1
+@reflect func wide() -> void:
+	var fs: Array[func() -> int] = [func() -> int: return 5]
+	var bare: Array = fs
+	var f := func(n: int = 1) -> int: return n
+	var g: func() -> int = f
+	bare.append(f)
+	print(fs[1].call(), " ", fs.size(), " ", fs[1] == g)
+	print(fs.has(g), " ", fs.find(g), " ", fs.count(g), " ", g in fs)
+	for h in fs:
+		print(h.call())
+	print(fs.map(func(h: func() -> int) -> int: return h.call()))
+	print(fs)
+	print(bare[1] is func(int) -> int, " ", fs.pop_back(), " ", fs.size())
+
+
+#> 6.1.2.2f 2.6.3.1c: so can one with a result of a derived class or a parameter of a base, in an array and a dictionary
+#> call by_class()
+#>   true 0
+#>   true
+class Unit extends Node:
+	pass
+
+@reflect func by_class() -> void:
+	var makes: Array[func() -> Node] = []
+	var bare: Array = makes
+	bare.append(func() -> Unit: return Unit.new())
+	var made := makes[0].call()
+	var counts: Dictionary[String, func(Unit) -> int] = {}
+	var table: Dictionary = counts
+	table["a"] = func(n: Node) -> int: return n.get_child_count()
+	print(made is Unit, " ", counts["a"].call((made as Unit).unwrap()))
+	made.free()
+	print(counts.get("a") != None)
+
+
+#> 3.5.2.2a 3.5.2.2b 6.1.2.1a1: from a plain array or dictionary each function is taken by its signature
+#> call taken()
+#>   [func() -> int, func() -> int] 5 1
+#>   1 1
+#>   2 1
+#>   1 5
+#>   { "b": func() -> int }
+#>   [Some(func() -> int), None]
+@reflect func taken() -> void:
+	var five := func() -> int: return 5
+	var one := func(n: int = 1) -> int: return n
+	var bare: Array = [five, one]
+	var fs: Array[func() -> int] = []
+	fs.append_array(bare)
+	print(fs, " ", fs[0].call(), " ", fs[1].call())
+	var single: Array = [one]
+	fs.assign(single)
+	print(fs.size(), " ", fs[0].call())
+	var more: Dictionary = {"b": one}
+	var d: Dictionary[String, func() -> int] = {"a": five}
+	d.merge(more)
+	print(d.size(), " ", d["b"].call())
+	var other: Dictionary = {"a": one}
+	print(d.merged(other, true)["a"].call(), " ", d["a"].call())
+	d.assign(more)
+	print(d)
+	var os: Array[(func() -> int)?] = []
+	var some: Array = [one, null]
+	os.append_array(some)
+	print(os)
+
+
+#> 3.5.2.2a 3.5.2.2b 4.1.2.1: one with another signature refuses the whole of it
+#> call wrong_append()
+#>   ! ElementType at `kept.append_array(bad)`
+#> call wrong_assign()
+#>   ! ElementType at `kept.assign(worse)`
+#> call wrong_merge()
+#>   ! ElementType at `table.merge(bad_table)`
+#> call left()
+#>   1 1 1
+var kept: Array[func() -> int] = [func(): return 1]
+var table: Dictionary[String, func() -> int] = {"a": func(): return 1}
+
+func text() -> String:
+	return "a"
+
+func five() -> int:
+	return 5
+
+@reflect func wrong_append() -> void:
+	var bad: Array = [five, text]
+	kept.append_array(bad)
+
+@reflect func wrong_assign() -> void:
+	var worse: Array = [five, 3]
+	kept.assign(worse)
+
+@reflect func wrong_merge() -> void:
+	var bad_table: Dictionary = {"b": five, "c": text}
+	table.merge(bad_table)
+
+@reflect func left() -> void:
+	print(kept.size(), " ", kept[0].call(), " ", table.size())
+
+
+#> 3.7.3.2 4.5.2 6.1.2.1a1: a loop takes them one by one
+#> call looped()
+#>   5
+#>   1
+#>   Some(func() -> int)
+#>   None
+#> call stopped()
+#>   5
+#>   ! CastFailed at `for f: func() -> int in bad:`
+#> call missing()
+#>   ! CastFailed at `for f: func() -> int in none:`
+func five() -> int:
+	return 5
+
+func text() -> String:
+	return "a"
+
+@reflect func looped() -> void:
+	var bare: Array = [five, func(n: int = 1) -> int: return n]
+	for f: func() -> int in bare:
+		print(f.call())
+	var some: Array = [five, null]
+	for f: (func() -> int)? in some:
+		print(f)
+
+@reflect func stopped() -> void:
+	var bad: Array = [five, text, five]
+	for f: func() -> int in bad:
+		print(f.call())
+
+@reflect func missing() -> void:
+	var none: Array = [null]
+	for f: func() -> int in none:
+		print(f.call())
+
+
+#> 3.7.3.2 4.5.2 3.1.3.3h: so it does with an array of Callables, also of ones that may be missing
+#> call callables()
+#>   5
+#>   ! CastFailed at `for f: func() -> int in all:`
+#> call maybe()
+#>   5
+func five() -> int:
+	return 5
+
+func text() -> String:
+	return "a"
+
+@reflect func callables() -> void:
+	var all: Array[Callable] = [five, text]
+	for f: func() -> int in all:
+		print(f.call())
+
+@reflect func maybe() -> void:
+	var some: Array[Callable?] = [five]
+	for f: func() -> int in some:
+		print(f.call())
+
+
+#> 3.3.1b 6.1.2.1a: `callv` with a plain array hands a function over by its signature
+#> call given()
+#>   10
+#>   ! CallArgs at `times.callv(bad)`
+func times(f: func() -> int, n: int) -> int:
+	return f.call() * n
+
+@reflect func given() -> void:
+	var bare: Array = [func() -> int: return 5, 2.0]
+	print(times.callv(bare))
+	var bad: Array = [func() -> String: return "a", 2]
+	print(times.callv(bad))
+
+
+#> 6.1.1f 6.3.3a 6.3.3b: a function that takes a function, or gives one, goes to the engine and is called there
+#> call higher()
+#>   5
+#>   3 true
+#>   2 5 10
+#> call refused()
+#>   ! CallFailed at `c.call(bad)`
+func apply(f: func() -> int) -> int:
+	return f.call()
+
+func three() -> int:
+	return 3
+
+func maker() -> func() -> int:
+	return three
+
+@reflect func higher() -> void:
+	plain(apply, maker)
+	var five := func() -> int: return 5
+	var fs: Array[func(func() -> int) -> int] = [apply]
+	var bare: Array = fs
+	bare.append(func(f: func() -> int) -> int: return f.call() * 2)
+	print(fs.size(), " ", fs[0].call(five), " ", fs[1].call(five))
+
+func plain(c: Callable, m: Callable) -> void:
+	print(c.call(func() -> int: return 5))
+	var got: Variant = m.call()
+	print((got as func() -> int).unwrap().call(), " ", got == three)
+
+@reflect func refused() -> void:
+	fails(apply)
+
+func fails(c: Callable) -> void:
+	var bad: Variant = func() -> String: return "a"
+	print(c.call(bad))
+
+
+#> 6.1.2.2f 4.3.1.2c 4.3.1.4: what comes out of the array holds on by itself
+#> call held()
+#>   cleared
+#>   a
+#>   drop a
+#>   after
+func named(name: String) -> func(String) -> String:
+	var item := Item.new(name)
+	return func(before: String) -> String: return before + item.name
+
+@reflect func held() -> void:
+	var fs: Array[func(String) -> String] = []
+	var bare: Array = [named("a")]
+	fs.append_array(bare)
+	var f: (func(String) -> String)? = fs[0]
+	bare.clear()
+	fs.clear()
+	print("cleared")
+	print(f.unwrap().call(""))
+	f = None
+	print("after")

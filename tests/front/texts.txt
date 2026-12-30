@@ -1067,13 +1067,13 @@ This is a function value. Call it with ".call(...)".
                ^^
 This takes 1 to 2 arguments, not 0.
 
+    print(c.callv())
+                 ^^
+This takes 1 argument, not 0.
+
     Thing.new(1)
              ^^^
 This takes no arguments, not 1.
-
-    hit.emit()
-            ^^
-This takes 1 argument, not 0.
 
     print(is_instance_of(v))
                         ^^^

@@ -189,7 +189,9 @@ const Bound *bind_row(const Image &p_image, const std::string &p_name, const std
 			}
 		}
 	}
-	if ((p_name == "variant.of" || p_name == "variant.inspect" || p_name == "variant.as" || p_name == "variant.item" || p_name == "container.bare") && !crosses(*p_types[0])) {
+	const bool native = p_name == "variant.of" || p_name == "variant.inspect" || p_name == "variant.item" || p_name == "container.bare" ||
+			(p_name == "variant.as" && p_types[0]->kind != exec::ValueKind::FUNC);
+	if (native && !crosses(*p_types[0])) {
 		r_error = p_text + ": " + p_types[0]->text + " has no native representation";
 		return nullptr;
 	}

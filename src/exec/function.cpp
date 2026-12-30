@@ -1,6 +1,7 @@
 #include "exec/function.h"
 
 #include "exec/domain.h"
+#include "exec/sigma.h"
 
 #include <algorithm>
 #include <utility>
@@ -218,6 +219,75 @@ Signature::Signature(const TypeRecord &p_type) :
 		}
 		least = params.size() + 1 - all->cases.size();
 	}
+}
+
+namespace {
+
+struct Upcast {
+	const TypeRecords &records;
+	const EngineFacts &engine;
+
+	bool allows(const TypeRecord *p_from, const TypeRecord *p_to) const {
+		if (!p_from || !p_to) {
+			return false;
+		}
+		if (p_from == p_to) {
+			return true;
+		}
+		if (p_from->kind == ValueKind::FUNC && p_to->kind == ValueKind::FUNC) {
+			return replaces(Signature(*p_from), Signature(*p_to));
+		}
+		if (p_from->kind == ValueKind::BINDING) {
+			if (p_from->iface) {
+				if (!p_to->iface) {
+					return p_to->name == "Object";
+				}
+				const auto bases = records.interface_bases.find(p_from);
+				return bases != records.interface_bases.end() && std::find(bases->second.begin(), bases->second.end(), p_to) != bases->second.end();
+			}
+			const auto cls = p_from->declared.lock();
+			if (p_to->kind == ValueKind::BINDING) {
+				return cls && cls->derives(*p_to);
+			}
+			return cls && p_to->kind == ValueKind::OBJECT && p_to->args.empty() && engine.derives(cls->engine, p_to->name);
+		}
+		if (p_from->kind == ValueKind::OBJECT && p_to->kind == ValueKind::OBJECT && p_to->args.empty()) {
+			return engine.derives(p_from->name, p_to->name);
+		}
+		const auto &name = p_from->name;
+		if (name != p_to->name || (name != "Option" && name != "Result" && name != "Task" && name != "Settled" && name != "PackedScene")) {
+			return false;
+		}
+		return std::equal(p_from->args.begin(), p_from->args.end(), p_to->args.begin(), p_to->args.end(),
+				[&](const TypeRecord *a, const TypeRecord *b) { return allows(a, b); });
+	}
+
+	bool replaces(const Signature &f, const Signature &g) const {
+		if (f.least > g.least || (!f.rest && (g.rest || f.params.size() < g.params.size()))) {
+			return false;
+		}
+		const size_t fixed = g.rest ? std::max(f.params.size(), g.params.size()) : g.params.size();
+		for (size_t i = 0; i < fixed; i++) {
+			if (!allows(i < g.params.size() ? g.params[i] : g.rest, i < f.params.size() ? f.params[i] : f.rest)) {
+				return false;
+			}
+		}
+		return (!g.rest || allows(g.rest, f.rest)) && allows(f.result, g.result);
+	}
+};
+
+} // namespace
+
+bool substitutes(TypeRecords &p_records, const EngineFacts &p_engine, const TypeRecord &p_given, const TypeRecord &p_wanted) {
+	if (&p_given == &p_wanted) {
+		return true;
+	}
+	const std::lock_guard<std::mutex> lock(p_records.mutex);
+	const auto [it, added] = p_records.substitutions.try_emplace(std::make_pair(&p_given, &p_wanted));
+	if (added) {
+		it->second = Upcast{ p_records, p_engine }.allows(&p_given, &p_wanted);
+	}
+	return it->second;
 }
 
 void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args, Slot *r_args) {

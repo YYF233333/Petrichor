@@ -733,8 +733,7 @@ namespace {
 PropertyInfo described(const exec::TypeRecord &p_type, uint32_t p_usage, const StringName &p_name = StringName()) {
 	using exec::ValueKind;
 	const Crossing *crossing = find_crossing(p_type);
-	const bool callable = p_type.kind == ValueKind::FUNC && library::crosses(p_type, library::Place::ITEM);
-	PropertyInfo info(crossing ? crossing->type : (callable ? Variant::CALLABLE : Variant::NIL), p_name, PROPERTY_HINT_NONE, "", p_usage);
+	PropertyInfo info(crossing ? crossing->type : Variant::NIL, p_name, PROPERTY_HINT_NONE, "", p_usage);
 	if (info.type == Variant::NIL) {
 		info.usage |= PROPERTY_USAGE_NIL_IS_VARIANT;
 	}

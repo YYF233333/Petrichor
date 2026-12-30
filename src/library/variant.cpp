@@ -145,6 +145,11 @@ FaultKind rows::variant_as(const Type &T, const Variant &a1, OptionOut out) {
 	return FaultKind::NONE;
 }
 
+void rows::func_from_callable(const Callable &a0, OptionOut out) {
+	const auto function = granted_in(a0, *out.type.args[0]);
+	out.set(function && copy_value(function->type, function->at, out.slots));
+}
+
 FaultKind rows::variant_item(const Type &T, const Variant &a1, OptionOut out) {
 	out.set(copy_out(T, a1, out.slots, ItemUse::RECEIVE));
 	return FaultKind::NONE;

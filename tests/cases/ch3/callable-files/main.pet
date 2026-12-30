@@ -1,0 +1,34 @@
+extends RefCounted
+# §3.1.3 item 3 and §2.6.2: signatures with the types of other files. No class here implements the interfaces,
+# and each of them stands in a file of its own.
+
+class Mine extends Maker.Real:
+	pass
+
+enum Kind { A, B }
+
+
+#> 3.1.3.3h 2.6.3.1c 2.6.2.2a: an interface goes up through those of several files, and a class through its own
+#> call up()
+#>   true true true false
+#>   true true true true
+#>   1
+@reflect func up() -> void:
+	look(Maker.by_interface())
+	look(Maker.by_class())
+	print((Maker.by_class() as func() -> Low.H).unwrap().call().h())
+
+func look(c: Callable) -> void:
+	print(c is func() -> Low.H, " ", c is func() -> Mid.I, " ", c is func() -> Top.J, " ", c is func() -> Maker.Real)
+
+
+#> 3.1.3.3h 2.6.2.1 2.6.2.3d: a type is the same one in each file, and an enum that looks the same is another
+#> call same()
+#>   true true
+#>   false false
+#>   1
+@reflect func same() -> void:
+	var c := Maker.kind_of()
+	print(c is func(Array[Maker.Real], Low.H) -> Maker.Kind, " ", c is func(Array[Maker.Real], Mine) -> Maker.Kind)
+	print(c is func(Array[Mine], Low.H) -> Maker.Kind, " ", c is func(Array[Maker.Real], Low.H) -> Kind)
+	print((c as func(Array[Maker.Real], Mine) -> Maker.Kind).unwrap().call([Maker.Real.new()], Mine.new()))

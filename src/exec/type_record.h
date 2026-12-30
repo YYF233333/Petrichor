@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -149,6 +150,8 @@ public:
 	// Internal to the executor. make_forms holds the lock while it adds.
 	std::mutex mutex;
 	std::unordered_map<std::string, std::unique_ptr<TypeRecord>> by_key;
+	std::unordered_map<const TypeRecord *, std::vector<const TypeRecord *>> interface_bases;
+	std::map<std::pair<const TypeRecord *, const TypeRecord *>, bool> substitutions;
 };
 
 } // namespace petrichor::exec

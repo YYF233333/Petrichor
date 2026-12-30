@@ -1,0 +1,4 @@
+class_name Top
+
+pub interface J extends Mid.I:
+	func j() -> int

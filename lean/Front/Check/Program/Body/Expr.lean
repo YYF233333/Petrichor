@@ -676,6 +676,7 @@ def expr : Expr → Judge St Worked
           let x ← value k.id t (.op (c.at_ k.id) { wants := [], gives := t.ty, form := Builtin.preloaded t.ty path } [])
           links { node := k.id } (some x) ls
       | .name b _, ls => ordinary b.id ls fun a => links { node := b.id } a ls
+      | .type b _, ls => links { node := b.id, from_ := .type b.id } none ls
       -- A member of `self` is one without anything before it.
       | .self _, .member m (some _) :: ls => ordinary m.id ls fun a => links { node := m.id } a ls
       | .super _, .member m (some _) :: ls =>

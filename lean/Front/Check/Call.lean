@@ -158,6 +158,14 @@ where
     let onValue := es.any fun e => !(e.receiver (List.replicate e.vars .void)).isEmpty
     .oneOf es (if !onValue then .unused else if changes then .changed else .read)
 
+/-- A Callable local retains the signature shared by all incoming paths (§3.7.1). -/
+def calledAs (on : UInt32) (t : View) : Judge St View := do
+  if t == .builtin .bareCallable then return (← look (.trace on)).sig.getD t
+  return t
+
+def fromCallable {Γ : List Ty} (f : Ty) (a : Form Γ (.builtin .bareCallable)) : Form Γ f :=
+  Builtin.promised "CastFailed" (Builtin.of1 (Library.func_from_callable f) a)
+
 /-- What the thing `t` is called for with these arguments, the last `named` of which have names. `on` is
 the node before the dot. -/
 def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (args : List Engine.Arg) (named : Nat := 0)
@@ -256,20 +264,19 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
         -- An enum's name can be its table too, whose methods are not its own.
         if let .type t ← look (.thing on) then if Builtin.hasStatic t x then return ← ofType t x
         let t ← look (.type on)
-        -- A binding retains just the signature shared by all incoming paths (§3.7.1).
-        if t == .builtin .bareCallable && (x == Front.Word.call || x == Front.Word.callv) then
-          if let some f := (← look (.trace on)).sig then
-            let es := (Builtin.methods f.ty x).filterMap fun e =>
-              Builtin.Host.onView (.builtin .bareCallable) f.ty
-                (fun a => Builtin.promised "CastFailed" (Builtin.of1 (Library.func_from_callable f.ty) a)) (some e)
-            if es.isEmpty then missing c n "calls through a known signature"
-            else return ← method es t x none
+        if x == Front.Word.call || x == Front.Word.callv then
+          let f ← calledAs on t
+          if let .func async _ _ _ r := f then
+            if x == Front.Word.callv then
+              if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
+              return { target := .unpack, params := [.void], least := 1, result := callResult async r, waits := true }
+            if t == .builtin .bareCallable then
+              let es := (Builtin.methods f.ty x).filterMap fun e =>
+                Builtin.Host.onView (.builtin .bareCallable) f.ty (fromCallable f.ty) (some e)
+              return ← method es t x none
         if let (.signal _ ps, some op) := (t.ty, Builtin.connection? x) then
           return { target := .connection op ps, least := 1, result := (Builtin.connectionResult op).unnamed
                    params := if op == .connect then [.void, .builtin .int] else [.void] }
-        if let .func async _ _ _ r := t then if x == Front.Word.callv then
-          if given != 1 then .refuse (.argCount 1 (some 1) given) (c.at_ n)
-          return { target := .unpack, params := [.void], least := 1, result := callResult async r, waits := true }
         if t matches .func .. then if x == Front.Word.bind then
           return { target := .bind, params := List.replicate given .void, least := given, result := .void, waits := true }
         if let .packedScene u := t then if x == Front.Word.instantiate then
@@ -626,7 +633,8 @@ of its items what they are, and those of a bare one are looked at as it runs. -/
 def unpacked (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Judge St Chosen := do
   let (some m, [a]) := (on, args) | .stop (.syntax n)
   let f ← Step.shape m
-  let .val _ (.func async req opt rest r) _ := f | missing c n "functions"
+  let .val _ receiver _ := f | missing c n "functions"
+  let .func async req opt rest r ← calledAs m receiver | missing c n "functions"
   let xs ← Step.shape a.node
   let given := (← decide c.where_ xs none).type.ty
   let at_ := c.at_ a.node
@@ -657,7 +665,12 @@ def unpacked (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Ju
       if let some p := if hows.length < req.length then ps[hows.length]? else none then .refuse (.lacks p .native) at_
       let bare : Form [F, t] (.builtin .bareArray) := .on (.cons (.arg 1) .nil) h.unary
       pure (Builtin.callItems (Builtin.of1 (Library.array_duplicate .variant) (Builtin.of1 Builtin.asArray bare)) req.length hows (← behind pass hows))
-  let ⟨t, use⟩ ← Operator.whole c n [f, xs] { wants := _, gives := _, form := ← form given } (some (callResult async r))
+  let call ← form given
+  let k : Choice.Candidate := if receiver == .builtin .bareCallable then
+      { wants := [.builtin .bareCallable, given], gives := result,
+        form := .on (.cons (fromCallable F (.arg 0)) (.cons (.arg 1) .nil)) call }
+    else { wants := _, gives := _, form := call }
+  let ⟨t, use⟩ ← Operator.whole c n [f, xs] k (some (callResult async r))
   return ⟨[f, xs], t, use⟩
 
 def openOneOf (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) (es : List Builtin.Entry)
