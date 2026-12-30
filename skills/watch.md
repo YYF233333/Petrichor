@@ -40,6 +40,7 @@ Report only what changed in the range.
 - For godot#125022 and #126404 compare how a PET inner class appears in a container error and an object error. At `1d0a6fe97e` the container path skips `Resource.get_name()` (`core/variant/type_helpers.cpp:40-60`). Recheck the `PetScript` name used for these messages when changing the supported baseline.
 - godot#126180 (open, 4.x) fixes the editor's crash after about 196,000 errors (engine facts). Once a release ships it, note that release in the engine fact.
 - godot#119985 merged on 2026-12-14 for 4.9 (`ad409c22`): every object holds its signal mutex inline, so the objects an extension constructs have one too (godot#125308; godot#126195 was closed as superseded). The engine fact on the signal mutex of objects an extension constructs says that 4.9 ends the gap. If the change is reverted or misses 4.9, correct that fact.
+- For godot#126034 (4.9, setting `rendering/driver/threads/thread_model` to `Separate` on newly created projects while keeping the engine default `Safe`), verify in a newly created 4.9 project whether any render-thread callback enters `PetLanguage` or `PetInstance`, and record the boundary in `docs/engine-facts.md`. Also check godot#125479 (renaming symbols across scene exports) and godot#90354 (opening script documentation from the script editor) when testing the 4.9 editor.
 
 ## How
 

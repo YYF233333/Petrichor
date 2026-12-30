@@ -6,6 +6,7 @@
 |---|---|---|
 | Variant 的整数是 int64_t，浮点数是 double | `core/variant/variant.h:257-258` | §2.6.1 |
 | Variant 转为比 int64 窄或无符号的整数时直接截断或回绕 | `core/variant/variant.h:341-358, 421-434` | §6.2 |
+| ptrcall 把整数参数直接 `static_cast` 为 C++ 枚举形参类型 | `core/variant/method_ptrcall.h:51-59` | §6.2 |
 | RefCounted 对象的实例 ID 最高位为 1，按 int64 读出为负数 | `core/object/object.h:884-888`；`core/object/object.cpp:2558` | §6.2 |
 | `real_t` 在标准构建中是 float，在双精度构建中是 double | `core/math/math_defs.h:143-147` | §4.4.1、§6.2 |
 | 引擎的运算符表 | `core/variant/variant_op.cpp:212-1035` | §3.5.1 |
