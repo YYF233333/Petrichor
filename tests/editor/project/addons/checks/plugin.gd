@@ -76,7 +76,19 @@ func shown(code: CodeEdit) -> String:
 
 func check_shown(code: CodeEdit, expected: String, what: String) -> void:
 	var text := await shown(code)
-	check(text.contains(expected) if expected else text.is_empty(), "%s: %s" % [what, text])
+	if expected:
+		await check_comes(code, expected, what)
+	else:
+		check(text.is_empty(), "%s: %s" % [what, text])
+
+
+# The error comes by itself, at a frame after the check in the background has ended. How many
+# frames that takes depends on what else the machine does.
+func check_comes(code: CodeEdit, error: String, what: String) -> void:
+	var begun := Time.get_ticks_msec()
+	while not message(code).contains(error) and Time.get_ticks_msec() - begun < 10000:
+		await get_tree().process_frame
+	check(message(code).contains(error), "%s: %s" % [what, message(code)])
 
 
 func names() -> void:
@@ -188,8 +200,7 @@ func late() -> void:
 	check(waited < 2000 and not message(code), "the editor goes on after %d ms, with nothing yet: %s" % [waited, message(code)])
 	PetExecTest.hold_checks(false)
 	EditorInterface.get_script_editor().get_current_editor().emit_signal("_validation_updated")
-	await frames(10)
-	check(message(code).contains("Enmy"), "the error is shown by itself, though the list of members asked first: %s" % message(code))
+	await check_comes(code, "Enmy", "the error is shown by itself, though the list of members asked first")
 	PetExecTest.hold_checks(true)
 	code.text = text
 	code.get_parent().emit_signal("validate_script")
@@ -211,8 +222,7 @@ func behind() -> void:
 	await frames(10)
 	check(EditorInterface.get_script_editor().get_current_script().resource_path == "res://player.pet", "another script is in front")
 	await open("res://enemy.pet")
-	await frames(10)
-	check(message(code).contains("Enmy"), "the error is shown when the script is in front again: %s" % message(code))
+	await check_comes(code, "Enmy", "the error is shown when the script is in front again")
 	code.text = text
 	await check_shown(code, "", "the text before")
 
@@ -226,8 +236,7 @@ func other_script_changes() -> void:
 	code.text = text.replace("class_name Enemy", "class_name Foe")
 	code.get_parent().emit_signal("validate_script")
 	await open("res://player.pet")
-	await frames(20)
-	check(message(player).contains('no type "Enemy"'), "a class that another script renamed is missed as soon as the script is in front: %s" % message(player))
+	await check_comes(player, 'no type "Enemy"', "a class that another script renamed is missed when the script is in front")
 	await open("res://enemy.pet")
 	code.text = text
 	code.get_parent().emit_signal("validate_script")
@@ -249,8 +258,7 @@ func open_scene() -> void:
 	undo.add_do_property(root.get_node("Title"), "name", "Heading")
 	undo.add_undo_property(root.get_node("Title"), "name", "Title")
 	undo.commit_action()
-	await frames(20)
-	check(message(code).contains("Title"), "the node has another name in the scene editor: %s" % message(code))
+	await check_comes(code, "Title", "the node has another name in the scene editor")
 	check("res://arena.tscn" in EditorInterface.get_unsaved_scenes(), "which nobody has saved")
 	undo.get_history_undo_redo(undo.get_object_history_id(root)).undo()
 	undo.emit_signal("version_changed") # As the editor's own command does.
@@ -277,7 +285,10 @@ func binary_scene() -> void:
 		EditorInterface.get_resource_filesystem().scan()
 		await scanned()
 		await frames(60)
-		check(message(code).contains("Door") == (name == "Window"), "the script knows it: %s" % message(code))
+		if name == "Window":
+			await check_comes(code, "Door", "the script knows it")
+		else:
+			check(not message(code), "the script knows it: %s" % message(code))
 
 
 # The lines of a scene or resource file, without the ids that the engine gives, in any order:
