@@ -1110,7 +1110,6 @@ def checkBody (c : Ctx) : List Stmt → List Breach
 inductive Use where
   /-- `own`: the slot of the object itself or a static one, and not that of any object. -/
   | read (loc : At) (m : Member) (own : Bool)
-  | write (m : Member)
   | const (m : Member)
   | field (struct_ : DeclId) (name : NameId)
   /-- §5.1.1 Code of the program may run here. -/
@@ -1184,40 +1183,17 @@ def Slot.uses (reads : Bool) : Slot → List Use
 
 end
 
-/-- §5.1.1 The slot itself, where it is written. That of another object counts as well: a derived class can call
-`super(self)`, so what a parameter names can be the object that is being made. -/
-def Slot.written : Slot → List Use
-  | .member _ _ m | .static _ _ m => [.write m]
-  | .local .. | .prop .. | .item .. | .entry .. | .key .. => []
-
-/-- §4.3.2.1 §4.3.2.2 -/
-def Stmt.uses : Stmt → List Use
-  | .var _ _ _ _ _ (some (.mk e _ _)) | .expr _ e | .ret _ (some (.mk e _ _)) => e.uses
-  -- `Stmt.check` refuses a loop.
-  | .var _ _ _ _ _ none | .ret _ none | .loop .. | .pass _ => []
-  | .assign _ (.mk s _ steps) (.mk e _ _) => e.uses ++ s.uses (!steps.isEmpty) ++ indexes steps ++ s.written
-  | .update _ _ (.mk s _ steps) _ _ (.mk e _ _) _ _ => e.uses ++ s.uses true ++ indexes steps ++ s.written
-where
-  /-- §4.3.2.2c -/
-  indexes : List Step → List Use
-    | [] => []
-    | .field .. :: ss => indexes ss
-    | .index _ (.mk i _ _) _ :: ss => i.uses ++ indexes ss
-
-/-- §5.1.1 The reads of a slot among `own` that is certain to be empty: nothing before it has written the slot, and no code of
-the program has run that could have. Gives also what is certain and possible behind it. -/
-def early (own : List Member) : List Member × Bool → List Use → List At × (List Member × Bool)
-  | state, [] => ([], state)
-  | (full, open_), use :: rest =>
-    let (now, state) : List At × (List Member × Bool) := match use with
-      | .read loc m true => (if own.contains m && !full.contains m && !open_ then [loc] else [], (full, open_))
-      -- Which object another way leads to is not certain.
-      | .read _ _ false => ([], (full, open_))
-      | .write m => ([], (m :: full, open_))
-      | .call => ([], (full, true))
-      | .const _ | .field .. => ([], (full, open_))
-    let (later, state) := early own state rest
-    (now ++ later, state)
+/-- §5.1.1 The reads of a slot among `own` that is certain to be empty: no variable before it has filled the slot, and no code
+of the program has run that could have. Gives also whether some has run behind it. -/
+def early (own full : List Member) : Bool → List Use → List At × Bool
+  | open_, [] => ([], open_)
+  | open_, use :: rest =>
+    let now := match use with
+      -- Which object another way leads to is not certain, so only the slots of this one count.
+      | .read loc m true => if own.contains m && !full.contains m && !open_ then [loc] else []
+      | .read _ _ false | .call | .const _ | .field .. => []
+    let (later, open_) := early own full (open_ || use matches .call) rest
+    (now ++ later, open_)
 
 /-- §3.2.2g §3.6.3.1 What is left of some declarations when each goes whose own uses are all gone. Something is left
 exactly where some of them only depend on one another. -/
@@ -1377,12 +1353,13 @@ def Ctx.isNew (c : Ctx) : List Breach :=
     ++ c.cls.funcs.flatMap fun f => c.need §"2.2.2a" f.head.loc (!native f.head.name && bases.all fun b =>
       (c.P.nouns b).all (·.1 != f.head.name))
 
-/-- §5.1.1 First values and `_init` read no slot that is certain to be empty yet. -/
+/-- §5.1.1 First values read no slot that is certain to be empty yet. What `_init` reads is looked at when it runs. -/
 def Ctx.inTime (c : Ctx) : List Breach :=
   let filled (v : Var) := v.start == .first && (v.init.isSome || Types.has c.H [] .default v.ty)
   let run (of : DeclId) (own : List Member) (state : List Member × Bool) (vars : List Var) :=
     vars.foldl (init := (([] : List Breach), state)) fun (found, state) v =>
-      let (reads, (full, open_)) := early own state (match v.init with
+      let (full, open_) := state
+      let (reads, open_) := early own full open_ (match v.init with
         | some (_, .mk e _ _) => if v.start == .first then e.uses else []
         | none => [])
       (found ++ (v.init.map fun (root, _) => reads.flatMap ({ c with root }.need §"5.1.1" · false)).toList.flatten,
@@ -1392,12 +1369,9 @@ def Ctx.inTime (c : Ctx) : List Breach :=
   let own := supers.flatMap fun d => members d d.vars
   let (_, bases) := supers.tail.reverse.foldl (init := (([] : List Breach), (([] : List Member), false)))
     fun (_, state) d => run d.id own state d.vars
-  let (mine, state) := run c.cls.id own bases c.cls.vars
+  let mine := (run c.cls.id own bases c.cls.vars).1
   let statics := (run c.cls.id (members c.cls c.cls.statics) ([], false) c.cls.statics).1
-  mine ++ statics ++ c.cls.funcs.flatMap fun f =>
-    if c.P.text f.head.name != "_init" then [] else
-      (early own state ((f.body.take ((reached f).length + 1)).flatMap Stmt.uses)).1.flatMap
-        ({ c with root := f.root }.need §"5.1.1" · false)
+  mine ++ statics
 
 /-- §2.1.1.4 The names of the class and its structs in Core-E are the ways to them from the file. That of a file without
 `class_name` comes from its path, which no source says. The rule `key`. -/
@@ -1542,7 +1516,7 @@ def Program.circles (p : Program) : List Member :=
   let members (e : Use) : List Member := match e with
     | .read _ m _ | .const m => [m]
     | .field d n => [⟨d, n⟩]
-    | .write .. | .call => []
+    | .call => []
   let vars := p.classes.flatMap (fun c => (c.vars ++ c.statics ++ c.consts).map ((c.id, ·)))
     ++ p.structs.flatMap fun s => s.fields.map ((s.id, ·))
   let inferred := (vars.filter (·.2.type.isNone)).map fun (d, v) => ((⟨d, v.head.name⟩ : Member), (uses v).flatMap members)

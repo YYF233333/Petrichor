@@ -542,13 +542,12 @@ def named (s : String) : List (B Syntax.Item) := [return .className (← node) (
 -- §3.6.3.2 A constant that is certain to fail.
 #guard breaks { value := constant } [[const "a" (two .divide (num 1) (num 1))]] == []
 #guard breaks { value := constant } [[const "a" (two .divide (num 1) (num 0))]] == ["3.6.3.2"]
--- §5.1.1 A read that is certain to come too early, and one that a call may have made good.
+-- §5.1.1 A read that is certain to come too early.
 #guard breaks { value := static } [[var "a" none (some (two .add (nm "b") (num 1))), var "b" (some (ty "int")) (some (num 1))]] == ["5.1.1"]
 #guard breaks { value := own } [[var "a" none (some (nm "b")) false, var "b" (some (ty "int")) none false]] == ["5.1.1"]
+-- A derived class may have filled the slot before `_init` reads it.
 #guard breaks { value := own } [[var "b" (some (ty "int")) none false (on := some "late"),
-  func "_init" [] (ty "void") [print (nm "b")] false]] == ["5.1.1"]
-#guard breaks { value := own, call := fun _ l => (.static l .bare ⟨top, id "f"⟩, .void) } [[var "b" (some (ty "int")) none false (on := some "late"),
-  main [], func "_init" [] (ty "void") [act (call "f"), print (nm "b")] false]] == []
+  func "_init" [] (ty "void") [print (nm "b")] false]] == []
 -- The slot of another object is not certain to be empty: `c` is there before the new one.
 def thing : Claims where
   value s l := match s with
@@ -564,14 +563,13 @@ def thing : Claims where
     | _ => (.void, .void)
 def dot (x m : String) : B Syntax.Expr := do return .postfix (← node) (← nm x) [.member (← node) (ident m)]
 def set (p e : B Syntax.Expr) : B Syntax.Stmt := do return .assign (← node) .equal (← p) (← e)
-def copies (params : List (String × B Syntax.TypeExpr)) (body : List (B Syntax.Stmt)) : List (B Syntax.Item) := [
+def other (first : B Syntax.Expr) : List (B Syntax.Item) := [
   class_ (some "S") [var "hp" (some (ty "int")) (some (num 1)) false],
-  class_ (some "T") [var "d" (some (ty "S")) none false, func "_init" params (ty "void") body false]]
-#guard breaks thing [copies [("c", ty "T")] [set (nm "d") (dot "c" "d")]] == []
-#guard breaks thing [copies [("c", ty "T")] [set (dot "c" "d") (nm "d")]] == ["5.1.1"]
--- A write by another way may be to this object, as `super(self, x)` in a derived class makes it.
-#guard breaks thing [copies [("c", ty "T"), ("x", ty "S")] [set (dot "c" "d") (nm "x"), print (dot "d" "hp"), set (nm "d") (nm "x")]] == []
-#guard breaks thing [copies [("c", ty "T"), ("x", ty "S")] [print (dot "d" "hp"), set (nm "d") (nm "x")]] == ["5.1.1"]
+  class_ (some "T") [var "c" (some (ty "T")) none (on := some "late"), var "a" (some (ty "S")) (some first) false,
+    var "d" (some (ty "S")) none false]]
+def besides : Claims := { thing with value := fun s l => if s == "c" then .read (.static l .bare ⟨⟨0, 2⟩, id s⟩) (script 2) else thing.value s l }
+#guard breaks besides [other (dot "c" "d")] == []
+#guard breaks besides [other (nm "d")] == ["5.1.1"]
 -- §6.3.1a A reflected member may not have the name that the engine keeps. Another one may.
 #guard breaks types [[func "script" [] (ty "void") [] false false (some "reflect")]] == ["6.3.1a"]
 #guard breaks types [[var "script" (some (ty "int")) none false false (some "reflect")]] == ["6.3.1a"]

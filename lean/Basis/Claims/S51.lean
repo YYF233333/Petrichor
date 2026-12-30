@@ -6,7 +6,7 @@ import Basis.Lifecycle
 namespace Basis
 open Godot
 
-clause "5.1.1" "047825fabf1d"
+clause "5.1.1" "4839f05f20df"
 | "实例存储槽与初值分组" : names
 | "每次建立新的" : principle "A8.2" "只在真正换实例时开始另一绑定的寿命。卸下再挂同一脚本也不能继承旧实例的槽（§4.2.2.2a），原样重设见 SameInstance。"
 | "先分配" : principle "A6.2" "第一项初值就能经最终类的方法访问任一层，须有各槽的逻辑位置。6b1d992 modules/gdscript/gdscript.cpp:160-176 先留足位置再进基类，InitDynamic 实际到达派生类的槽。物理分配方式不限。"
@@ -22,9 +22,11 @@ clause "5.1.1" "047825fabf1d"
 | "这类读取在运行时" : principle "A6.3" "同一方法可在构造早期和交付后调用，方法体本身不足以证明到达时已建立。" unlike InitDynamic
 | "此前初始化或直接写入" : principle "A6.1" "只计到达本点各路均已成功存入同一绑定的写。InitAssigned 依次读到早写的 4 和声明覆盖后的 5。调用了 setter 不等于存过（InitIgnored）。"
 | "若调用、别名写入" : follows Lifecycle.mixed from "A6.1"
-| "对 `_init` 里的读取" : unreasoned "@abstract class A:\n\t@late var n: int\n\tfunc _init() -> void: print(n)\nclass B extends A:\n\tvar k := put()\n\tfunc put() -> int:\n\t\tn = 1\n\t\treturn 0\nfunc f() -> void: B.new()\n只取 A 的前缀便拒绝。B 的初值在继承来的构造之前，唯一一次读会得 1。09fc8491 确认了这一限制，未给出 A2.2 所需的错误含义或预留空间。把未知派生写计为可能，仍可在读处核验。Lifecycle.false_rejection 对比漏掉和保留这条路径的结果。" unlike InitForward
-| "例如基类" : principle "A3.6" "按上句选定的局部范围，given 的第一次写在读之后。这是限制的例子，不能据此断言所有实际派生对象都还没写。"
-| "静态不能确定时" : follows Lifecycle.read_safe Lifecycle.omitted_write from "A6.3"
+| "`_init` 里的读取" : follows Lifecycle.unseen_write from "A6.1" unlike InitForward
+| "派生类可以在初值里" : fact InitForward InitFirst
+| "`super._init(...)` 也能" : principle "A3.6" "§2.6.3 准许任何实例方法这样调用。那时各槽多半已有值，同一段代码第二次运行不能沿用第一次的断定。"
+| "例如派生类先写" : fact InitFirst
+| "静态不能确定时" : follows Lifecycle.read_safe from "A6.3"
 | "读到 `Empty`" : principle "A7.2" "脚本读取槽中值时，没有值可交就必须在使用前定位失败。宿主按名读取的冲突见 §5.1.2.2d4。" unlike InitEarly InitDynamic StaticEarly EnterTree InitIgnored
 | "检查后备槽时" : principle "A3.1" "getter 能算出值和后备槽已持有值是两个事实，InitGetter 的 getter 能凭空新建对象。"
 

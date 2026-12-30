@@ -47,28 +47,9 @@ theorem read_ex : delivers (direct [true, false]) true false = (true && false) :
   read_safe [true, false] false true false (by simp)
 met read_safe by read_ex
 
-/-- Dropping an early write by a derived class only changes true to
-false in the analysis of the same binding, never the other way round. -/
-theorem omitted_write (paths : List Bool) (prefixFull now same indirect : Bool)
-    (seen : prefixFull ∈ paths) (kept : same = true → prefixFull = true → now = true) :
-    delivers (if indirect then .check else direct paths) same now = true →
-      same = true ∧ now = true := by
-  cases same with
-  | false => simp [delivers]
-  | true =>
-    cases now with
-    | true => simp
-    | false =>
-      have h : prefixFull = false := Bool.eq_false_iff.mpr (fun yes => Bool.false_ne_true (kept rfl yes))
-      subst prefixFull
-      rw [read_safe paths false true indirect seen]
-      simp
-
-theorem omitted_ex : true = true ∧ true = true :=
-  omitted_write [false, true] false true true false (by simp) (by simp) rfl
-met omitted_write by omitted_ex
-
-theorem false_rejection :
+/-- A class does not see what a derived class writes before its `_init` runs. Judged by its own code alone, a read there is
+refused also where it would have had a value. With that path counted it is checked. -/
+theorem unseen_write :
     direct [false] = .refuse ∧ delivers (direct [false]) true true = false ∧
     delivers (direct [false, true]) true true = true := by decide
 

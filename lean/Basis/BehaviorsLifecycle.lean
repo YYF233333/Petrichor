@@ -23,8 +23,8 @@ behavior InitAbsent "整条继承链都没有 `_init` 时能无参构造，直�
   shown by InitBlank InitExtra
   open "没问动态实参。"
 
-behavior InitDispatch "基类初值与构造中调用的方法和具名读写器都能进入派生类的实现，派生类初值也能在基类构造之前写基类变量。"
-  shown by InitDynamic InitAccess InitForward
+behavior InitDispatch "基类初值与构造中调用的方法和具名读写器都能进入派生类的实现，派生类的初值能在基类构造之前写基类变量，派生类的 `_init` 也能在 `super()` 之前这样写。"
+  shown by InitDynamic InitAccess InitForward InitFirst
   open "具名读写器由同一个辅助方法调用，没问跨文件覆盖。"
 
 behavior InitBefore "同层初值读到后面声明的整数、对象、Variant 和数组，分别得到 0、null、null 和空数组。基类初值通过覆盖方法读派生类的整数却得到 null。没选中的分支不调用 getter。"
