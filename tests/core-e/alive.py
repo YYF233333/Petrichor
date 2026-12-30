@@ -31,6 +31,7 @@ FREE = {
     "task.detach": "raises BindingTerminated by itself",
     "task.cancel": "compares the owner of the task with a binding, which stays the same after its object has gone",
     "object.deliver": "takes an object that this very code made, and raises BindingTerminated by itself",
+    "export.begin.member.script.C.s": "looks for the script instance by its binding, and raises BindingTerminated by itself",
     "object.hold": "keeps an object that is RefCounted and raises HoldRefused by itself. Any other has nothing to keep",
     "engine.try.Class.method": "raises the error of a call that cannot be made by itself (6.2 point 3)",
 }
