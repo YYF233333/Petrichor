@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Runtime lists the properties of a script's own class before those of its bases in `get_property_list()` and `get_script_property_list()`, with a heading for each class, as Godot does for GDScript, where the base came first without a heading; `@reflect` members stand where they are declared ([fa0fb849](https://github.com/YYF233333/Petrichor/commit/fa0fb849)).
 - Language reports `@reflect` and `@rpc` on `_get`, `_set` and `_notification` as an error, since the engine calls these three itself and nothing finds them by name, where the annotation did nothing ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs that use `rpc()`, `call_group()`, `propagate_call()`, `call_thread_safe()` or another method of the engine that calls by a name, as each can report `ObjectFreed` now ([dce91ae4](https://github.com/YYF233333/Petrichor/commit/dce91ae4)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as they do not say which `get` accessors do without a value in the member ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
@@ -35,6 +36,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Editor accepts a scene that stores nodes in a dictionary, as `by_name = {"a": NodePath("A")}` for `@export var by_name: Dictionary[String, Node2D]`, which Godot writes so, where the project check reported `mismatch` and the project did not run ([364bc6c3](https://github.com/YYF233333/Petrichor/commit/364bc6c3)).
 - Language reports `super._ready()`, and `super` with any other virtual method of the engine, as an error where no script above has that method, where the call was let through ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Runtime reports `FreeRefused` where `call("free")`, `callv("free", [])` or a `Callable(self, "free")` would free an object while the engine runs an accessor or a hook of it, or free a RefCounted, where the object was deleted under the code that ran ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Runtime reads a function that can stand for the item type out of an `Array[func() -> int]` or a dictionary also where its own signature is another, as a `func(n: int = 1) -> int` that came in through the bare array, where it reported `ElementType` ([f91aa653](https://github.com/YYF233333/Petrichor/commit/f91aa653)).
@@ -141,6 +143,7 @@ Writing entries:
 
 ### Added
 
+- Editor shows the `@export` variables of nodes and resources with a `.pet` script in the inspector, structs by their fields, with defaults, revert and undo, and brings them up to date when a script is saved, without running the script; a default that only the game can work out, as `roll()`, shows an empty value and is stored only once it is filled in, and a stored value that the game would refuse is not shown ([fa0fb849](https://github.com/YYF233333/Petrichor/commit/fa0fb849)).
 - Runtime asks the `_get` and `_set` of each class, from the derived one to its base, for a name that no published member has, whoever reads or writes it: `get()`, `set()`, `in`, GDScript, a scene, a resource, a tween or an animation; an error in one ends the lookup with `null` ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Language lets scenes, resources and animation tracks store any name for a class that has `_get` or `_set`, as it does for the names in `get("...")` and `set("...", x)` ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Language takes a function out of a `Callable` or a `Variant` by its signature, as in `c is func() -> int`, `c as func(int) -> void` and `(func() -> int).try_from(v)`: one of Petrichor fits if the signature that it was handed over with can stand for this one, also with more optional parameters, a parameter of a base class or a result of a derived one, and one of GDScript or by a name, as `Callable(self, "hit")`, never does ([f91aa653](https://github.com/YYF233333/Petrichor/commit/f91aa653)).
