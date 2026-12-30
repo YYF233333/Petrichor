@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://own.pet" id="1"]
+
+[node name="N" type="Node"]
+script = ExtResource("1")
+tex = null
+bag/n = 4

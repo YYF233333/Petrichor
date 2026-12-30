@@ -839,8 +839,6 @@ struct Placeholder {
 					const Variant *saved = filled.getptr(info.name);
 					if (!saved || !stored(info.name, *field, *saved)) {
 						info.usage &= ~PROPERTY_USAGE_STORAGE;
-					} else if (saved->get_type() == Variant::NIL) {
-						info.usage |= PROPERTY_USAGE_STORE_IF_NULL;
 					}
 				}
 				listing.push_back(info);

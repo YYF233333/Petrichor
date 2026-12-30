@@ -1,0 +1,207 @@
+# §5.1.1 with §6.6.3 item 1: what files, encoded objects and a scene that changes the script make of
+# members and leaves without a value, and of those that are `None`. empty-copies has the copies.
+extends Node
+
+const OUTER := preload("outer.tscn")
+
+static var files := 0
+
+# A place for a file that no other run uses.
+func place(kind: String) -> String:
+	files += 1
+	return "user://empty-files-%d-%d.%s" % [OS.get_process_id(), files, kind]
+
+# What another program would read from the file.
+func through(given: Resource, kind: String) -> Resource:
+	var path := place(kind)
+	ResourceSaver.save(given, path)
+	var back := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE).unwrap()
+	DirAccess.remove_absolute(path)
+	return back
+
+func instance(o: Node, kind: String) -> Node:
+	var scene := PackedScene.new()
+	scene.pack(o)
+	o.free()
+	return (through(scene, kind) as PackedScene).unwrap().instantiate()
+
+func half() -> Own:
+	var o := Own.new()
+	o.set("bag/n", 4)
+	return o
+
+# What it lacks is an error for the program alone, and the last leaf makes the struct whole.
+func tell(o: Object, methods: Array[String]) -> void:
+	print(o.get("bag/n"), " ", o.get("bag/tags"), " ", o.get("level"))
+	for method in methods:
+		o.call(method)
+	var tags: Array[int] = [1]
+	o.set("bag/tags", tags)
+
+const OWN: Array[String] = ["own_level", "own_ints", "own_maybe", "own_tex", "own_bag"]
+const STOCK: Array[String] = ["own_level", "own_ints", "own_maybe", "own_tex", "own_need", "own_bag"]
+
+
+#> 5.1.1 6.5.2.2a 6.6.3.1c: a scene in a file has nothing for what is empty, as text and in binary
+#> needs Godot
+#> call from_scene("tscn")
+#>   4 [] <null>
+#>   ! SlotEmpty at `"own ", self.level`
+#>   ! SlotEmpty at `"own ", self.ints`
+#>   ! SlotEmpty at `"own ", self.maybe`
+#>   ! SlotEmpty at `"own ", self.tex`
+#>   ! SlotEmpty at `"own ", self.bag`
+#>   set Bag(n = 4, tags = [1])
+#> call from_scene("scn")
+#>   4 [] <null>
+#>   ! SlotEmpty at `"own ", self.level`
+#>   ! SlotEmpty at `"own ", self.ints`
+#>   ! SlotEmpty at `"own ", self.maybe`
+#>   ! SlotEmpty at `"own ", self.tex`
+#>   ! SlotEmpty at `"own ", self.bag`
+#>   set Bag(n = 4, tags = [1])
+@reflect func from_scene(kind: String) -> void:
+	var back := instance(half(), kind)
+	tell(back, OWN)
+	back.free()
+
+
+#> 5.1.1 6.5.1.4 6.6.3.1c: a scene in a file gives `None` back, also in the place of another first value
+#> needs Godot
+#> call scene_of_none("tscn")
+#>   None None None []
+#> call scene_of_none("scn")
+#>   None None None []
+@reflect func scene_of_none(kind: String) -> void:
+	var back := (instance(Own.new(maybe = None, tex = None, made = None, ints = []), kind) as Own).unwrap()
+	print(back.maybe, " ", back.tex, " ", back.made, " ", back.ints)
+	back.free()
+
+
+#> 5.1.1 6.5.1.3 6.5.2.2a: nor has the file of a resource, as text and in binary
+#> needs Godot
+#> call from_resource("tres")
+#>   4 [] <null>
+#>   ! SlotEmpty at `"stock ", self.level`
+#>   ! SlotEmpty at `"stock ", self.ints`
+#>   ! SlotEmpty at `"stock ", self.maybe`
+#>   ! SlotEmpty at `"stock ", self.tex`
+#>   ! SlotEmpty at `"stock ", self.need`
+#>   ! SlotEmpty at `"stock ", self.bag`
+#>   set Bag(n = 4, tags = [1])
+#> call from_resource("res")
+#>   4 [] <null>
+#>   ! SlotEmpty at `"stock ", self.level`
+#>   ! SlotEmpty at `"stock ", self.ints`
+#>   ! SlotEmpty at `"stock ", self.maybe`
+#>   ! SlotEmpty at `"stock ", self.tex`
+#>   ! SlotEmpty at `"stock ", self.need`
+#>   ! SlotEmpty at `"stock ", self.bag`
+#>   set Bag(n = 4, tags = [1])
+@reflect func from_resource(kind: String) -> void:
+	var stock := Stock.new()
+	stock.set("bag/n", 4)
+	tell(through(stock, kind), STOCK)
+
+
+#> 5.1.1 6.5.1.3 6.5.2.2a: the text of the file names only what was written
+#> needs Godot
+#> call text()
+#>   bag/n = 4
+@reflect func text() -> void:
+	var stock := Stock.new()
+	stock.set("bag/n", 4)
+	var path := place("tres")
+	ResourceSaver.save(stock, path)
+	for line in FileAccess.get_file_as_string(path).split("\n"):
+		if line.get_slice(" ", 0).get_slice("/", 0) in ["level", "ints", "maybe", "tex", "need", "bag"]:
+			print(line)
+	DirAccess.remove_absolute(path)
+
+
+#> 5.1.1 6.5.1.4 6.5.2.2a: the file of a resource gives `None` back for an object, in a member, in the place of another first value and in a leaf that a struct needs
+#> needs Godot
+#> call resource_of_none("tres")
+#>   None None None
+#>   Need(damage = 3, tex = None)
+#> call resource_of_none("res")
+#>   None None None
+#>   Need(damage = 3, tex = None)
+@reflect func resource_of_none(kind: String) -> void:
+	var stock := Stock.new(maybe = None, tex = None, made = None, need = Stock.Need(damage = 3, tex = None))
+	var back := (through(stock, kind) as Stock).unwrap()
+	print(back.maybe, " ", back.tex, " ", back.made)
+	print(back.need)
+
+
+#> 5.1.1 6.5.2.2a 6.5.2.2c: a leaf with `None` in a struct that is not whole comes back as a value, so the other one alone completes it
+#> needs Godot
+#> call half_of_none("tres")
+#>   Need(damage = 7, tex = None)
+#> call half_of_none("res")
+#>   Need(damage = 7, tex = None)
+@reflect func half_of_none(kind: String) -> void:
+	var stock := Stock.new()
+	stock.set("need/tex", null)
+	var back := (through(stock, kind) as Stock).unwrap()
+	back.set("need/damage", 7)
+	print(back.need)
+
+
+func decoded(o: Object, way: String) -> Variant:
+	if way == "json":
+		return JSON.to_native(JSON.from_native(o, true), true)
+	return bytes_to_var_with_objects(var_to_bytes_with_objects(o))
+
+
+#> 5.1.1 6.5.2.2a: an object that is encoded with its members has nothing for what is empty
+#> needs Godot
+#> call encoded("bytes")
+#>   4 [] <null>
+#>   ! SlotEmpty at `"own ", self.level`
+#>   ! SlotEmpty at `"own ", self.ints`
+#>   ! SlotEmpty at `"own ", self.maybe`
+#>   ! SlotEmpty at `"own ", self.tex`
+#>   ! SlotEmpty at `"own ", self.bag`
+#>   set Bag(n = 4, tags = [1])
+#> call encoded("json")
+#>   4 [] <null>
+#>   ! SlotEmpty at `"own ", self.level`
+#>   ! SlotEmpty at `"own ", self.ints`
+#>   ! SlotEmpty at `"own ", self.maybe`
+#>   ! SlotEmpty at `"own ", self.tex`
+#>   ! SlotEmpty at `"own ", self.bag`
+#>   set Bag(n = 4, tags = [1])
+@reflect func encoded(way: String) -> void:
+	var o := half()
+	var back := (decoded(o, way) as Own).unwrap()
+	o.free()
+	tell(back, OWN)
+	back.free()
+
+
+#> 5.1.1 6.5.1.4: and has `None` for what is `None`
+#> needs Godot
+#> call encoded_none("bytes")
+#>   None None None
+#> call encoded_none("json")
+#>   None None None
+@reflect func encoded_none(way: String) -> void:
+	var back := (decoded(Stock.new(maybe = None, tex = None, made = None), way) as Stock).unwrap()
+	print(back.maybe, " ", back.tex, " ", back.made)
+
+
+#> 5.1.1 6.5.2.2a 6.6.1: a scene around another one puts a new script on its node, which gets what the old one had and nothing for the rest
+#> needs Godot
+#> call swapped()
+#>   4 [] <null>
+#>   ! SlotEmpty at `"fresh ", self.level`
+#>   ! SlotEmpty at `"fresh ", self.ints`
+#>   ! SlotEmpty at `"fresh ", self.maybe`
+#>   fresh None
+#>   ! SlotEmpty at `"fresh ", self.bag`
+#>   fresh set Bag(n = 4, tags = [1])
+@reflect func swapped() -> void:
+	var made := OUTER.instantiate()
+	tell(made, OWN)
+	made.free()

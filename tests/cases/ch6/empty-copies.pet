@@ -1,0 +1,904 @@
+#> each case is a program
+# §5.1.1 with §6.6.3 item 1: a member or a leaf without a value is neither stored nor copied, and
+# comes back without one. empty-files has the same for files, and leaf-scenes what has a value.
+
+
+#> 5.1.1 5.1.1.3 6.5.2.2a 6.6.3.1c 6.6.3.1d: a scene and a copy have the one leaf that was written, and lack the rest as the node does
+#> needs Godot
+#> call stored()
+#>   bag/n 4
+#> call instance()
+#>   made
+#>   4 [] <null> <null> <null>
+#>   ! SlotEmpty at `self.level`
+#>   ! SlotEmpty at `self.ints`
+#>   ! SlotEmpty at `self.maybe`
+#>   ! SlotEmpty at `self.any`
+#>   ! SlotEmpty at `self.tex`
+#>   ! SlotEmpty at `self.bag`
+#>   set Bag(n = 4, tags = [1])
+#> call copied()
+#>   made
+#>   4 [] <null> <null> <null>
+#>   ! SlotEmpty at `self.level`
+#>   ! SlotEmpty at `self.ints`
+#>   ! SlotEmpty at `self.maybe`
+#>   ! SlotEmpty at `self.any`
+#>   ! SlotEmpty at `self.tex`
+#>   ! SlotEmpty at `self.bag`
+#>   set Bag(n = 4, tags = [1])
+#>   4 []
+#> call below()
+#>   made
+#>   4 [] <null> <null> <null>
+#>   ! SlotEmpty at `self.level`
+#>   ! SlotEmpty at `self.ints`
+#>   ! SlotEmpty at `self.maybe`
+#>   ! SlotEmpty at `self.any`
+#>   ! SlotEmpty at `self.tex`
+#>   ! SlotEmpty at `self.bag`
+#>   set Bag(n = 4, tags = [1])
+extends Node
+
+enum Way { UP, DOWN }
+
+struct Bag:
+	var n: int
+	var tags: Array[int]
+
+class Own extends Node:
+	@export @late var level: int:
+		set(v):
+			print("set level ", v)
+			level = v
+	@export @late var way: Way
+	@export @late var home: Node
+	@export @late var ints: Array[int]
+	@export @late var nodes: Array[Node2D]
+	@export @late var counts: Dictionary[String, int]
+	@export @late var maybe: int?
+	@export @late var any: Variant
+	@export @late var tex: Texture2D?
+	@export @late var bag: Bag:
+		set(v):
+			print("set ", v)
+			bag = v
+
+	@reflect func own_level() -> void:
+		print(self.level)
+
+	@reflect func own_ints() -> void:
+		print(self.ints)
+
+	@reflect func own_maybe() -> void:
+		print(self.maybe)
+
+	@reflect func own_any() -> void:
+		print(self.any)
+
+	@reflect func own_tex() -> void:
+		print(self.tex)
+
+	@reflect func own_bag() -> void:
+		print(self.bag)
+
+func own() -> Own:
+	var o := Own.new()
+	o.set("bag/n", 4)
+	return o
+
+func scene_of(o: Node) -> PackedScene:
+	var scene := PackedScene.new()
+	scene.pack(o)
+	return scene
+
+# What it lacks is an error for the program alone, and the last leaf makes the struct whole.
+func tell(o: Node) -> void:
+	print("made")
+	print(o.get("bag/n"), " ", o.get("bag/tags"), " ", o.get("level"), " ", o.get("way"), " ", o.get("home"))
+	for method: String in ["own_level", "own_ints", "own_maybe", "own_any", "own_tex", "own_bag"]:
+		o.call(method)
+	var tags: Array[int] = [1]
+	o.set("bag/tags", tags)
+
+@reflect func stored() -> void:
+	var o := own()
+	var state := (scene_of(o).get_state() as SceneState).unwrap()
+	o.free()
+	for i in range(state.get_node_property_count(0)):
+		var leaf := String(state.get_node_property_name(0, i))
+		if leaf != "script":
+			print(leaf, " ", state.get_node_property_value(0, i))
+
+@reflect func instance() -> void:
+	var o := own()
+	var scene := scene_of(o)
+	o.free()
+	var made := scene.instantiate()
+	tell(made)
+	made.free()
+
+@reflect func copied() -> void:
+	var o := own()
+	var made := o.duplicate()
+	tell(made)
+	made.free()
+	print(o.get("bag/n"), " ", o.get("bag/tags"))
+	o.free()
+
+@reflect func below() -> void:
+	var parent := Node.new()
+	parent.add_child(own())
+	var made := parent.duplicate()
+	parent.free()
+	tell(made.get_children()[0])
+	made.free()
+
+
+#> 5.1.2.2d1 5.1.2.2d3 6.6.3.1c 6.6.3.1d: what has to be there is missed once, where the copy or the instance is made
+#> needs Godot
+#> call copied()
+#>   ! RequiredMissing at `gun.duplicate()`
+#> call instance()
+#>   ! RequiredMissing at `scene.instantiate()`
+#> call resource()
+#>   ! RequiredMissing at `stock.duplicate()`
+extends Node
+
+class Gun extends Node:
+	@export var target: Node
+
+class Stock extends Resource:
+	@export var must: Gradient
+
+func attached() -> Node:
+	var gun := Node.new()
+	gun.queue_free()
+	gun.set_script(Gun)
+	return gun
+
+@reflect func copied() -> void:
+	var gun := attached()
+	gun.duplicate()
+	print("not reached")
+
+@reflect func instance() -> void:
+	var scene := PackedScene.new()
+	scene.pack(attached())
+	scene.instantiate()
+	print("not reached")
+
+@reflect func resource() -> void:
+	var stock := Resource.new()
+	stock.set_script(Stock)
+	stock.duplicate()
+	print("not reached")
+
+
+#> 5.1.2.2d1 5.1.2.2d3 6.5.2.2a 6.6.3.1d: a struct that has to be there is missed for its empty container alone, and not for one that was given empty
+#> needs Godot
+#> call copied()
+#>   ! RequiredMissing at `gun.duplicate()`
+#> call instance()
+#>   ! RequiredMissing at `scene.instantiate()`
+#> call resource()
+#>   ! RequiredMissing at `stock.duplicate()`
+#> call given()
+#>   set Bag(n = 4, tags = [])
+#>   copy
+#>   set Bag(n = 4, tags = [])
+#>   instance
+#>   set Bag(n = 4, tags = [])
+extends Node
+
+struct Bag:
+	var n: int
+	var tags: Array[int]
+
+class Gun extends Node:
+	@export var bag: Bag:
+		set(v):
+			print("set ", v)
+			bag = v
+
+class Stock extends Resource:
+	@export var bag: Bag
+
+func attached() -> Node:
+	var gun := Node.new()
+	gun.queue_free()
+	gun.set_script(Gun)
+	gun.set("bag/n", 4)
+	return gun
+
+func copy_of(gun: Node) -> Node:
+	return gun.duplicate()
+
+func instance_of(gun: Node) -> Node:
+	var scene := PackedScene.new()
+	scene.pack(gun)
+	return scene.instantiate()
+
+@reflect func copied() -> void:
+	copy_of(attached())
+	print("not reached")
+
+@reflect func instance() -> void:
+	instance_of(attached())
+	print("not reached")
+
+@reflect func resource() -> void:
+	var stock := Resource.new()
+	stock.set_script(Stock)
+	stock.set("bag/n", 4)
+	stock.duplicate()
+	print("not reached")
+
+@reflect func given() -> void:
+	var gun := attached()
+	var none: Array[int] = []
+	gun.set("bag/tags", none)
+	print("copy")
+	copy_of(gun).free()
+	print("instance")
+	instance_of(gun).free()
+
+
+#> 5.1.1 6.5.2.2a 6.6.3.1c 6.6.3.1d: `None`, `null`, zero and an empty container are values, so they are stored and copied
+#> needs Godot
+#> call instance()
+#>   [1, 2] [] 0 None 0 <null> None
+#>   true true true
+#> call copied()
+#>   [1, 2] [] 0 None 0 <null> None
+#>   true true true
+#>   None
+#> call resource()
+#>   [] None 0 <null> None
+extends Node
+
+class Own extends Node:
+	@export @late var ints: Array[int]
+	@export @late var none: Array[int]
+	@export @late var counts: Dictionary[String, int]
+	@export @late var maybe: int?
+	@export @late var zero: int
+	@export @late var any: Variant
+	@export @late var tex: Texture2D?
+	@export @late var home: Node?
+
+	func fill() -> void:
+		ints = [1, 2]
+		none = []
+		counts = {}
+		maybe = None
+		zero = 0
+		any = null
+		tex = None
+		home = None
+
+	func tell() -> void:
+		print(ints, " ", none, " ", len(counts), " ", maybe, " ", zero, " ", any, " ", tex)
+		print(Array(get("ints")).get_typed_builtin() == TYPE_INT, " ", Array(get("none")).get_typed_builtin() == TYPE_INT, " ", Dictionary(get("counts")).get_typed_value_builtin() == TYPE_INT)
+
+class Stock extends Resource:
+	@export @late var none: Array[int]
+	@export @late var maybe: int?
+	@export @late var zero: int
+	@export @late var any: Variant
+	@export @late var tex: Texture2D?
+
+func filled() -> Own:
+	var o := Own.new()
+	o.fill()
+	return o
+
+@reflect func instance() -> void:
+	var o := filled()
+	var scene := PackedScene.new()
+	scene.pack(o)
+	o.free()
+	var made := scene.instantiate()
+	(made as Own).unwrap().tell()
+	made.free()
+
+# A scene of the engine does not store a node that is `null`, so only the copy is asked for `home`.
+@reflect func copied() -> void:
+	var o := filled()
+	var made := o.duplicate()
+	o.free()
+	made.tell()
+	print(made.home)
+	made.free()
+
+@reflect func resource() -> void:
+	var made := Stock.new(none = [], maybe = None, zero = 0, any = null, tex = None).duplicate()
+	print(made.none, " ", made.maybe, " ", made.zero, " ", made.any, " ", made.tex)
+
+
+#> 5.1.1 5.1.1.1 6.6.3.1c 6.6.3.1d: `None` and zero stay where the member has another value to begin with
+#> needs Godot
+#> call instance()
+#>   None None None 0
+#> call copied()
+#>   None None None 0
+#> call resource()
+#>   None None None
+extends Node
+
+static func five() -> int:
+	return 5
+
+class Own extends Node:
+	@export var maybe: int? = five()
+	@export var known: int? = 5
+	@export var tex: Texture2D? = GradientTexture1D.new()
+	@export var zero: int = five()
+
+	func tell() -> void:
+		print(maybe, " ", known, " ", tex, " ", zero)
+
+class Stock extends Resource:
+	@export var maybe: int? = five()
+	@export var known: int? = 5
+	@export var tex: Texture2D? = GradientTexture1D.new()
+
+func emptied() -> Own:
+	return Own.new(maybe = None, known = None, tex = None, zero = 0)
+
+@reflect func instance() -> void:
+	var o := emptied()
+	var scene := PackedScene.new()
+	scene.pack(o)
+	o.free()
+	var made := scene.instantiate()
+	(made as Own).unwrap().tell()
+	made.free()
+
+@reflect func copied() -> void:
+	var o := emptied()
+	var made := o.duplicate()
+	o.free()
+	made.tell()
+	made.free()
+
+@reflect func resource() -> void:
+	var made := Stock.new(maybe = None, known = None, tex = None).duplicate()
+	print(made.maybe, " ", made.known, " ", made.tex)
+
+
+#> 6.5.2.2a 6.5.2.2b 6.5.2.2c 6.6.3.1c 6.6.3.1d: the leaves of a struct that is not whole go along, those from a default too, and both are completed apart
+#> needs Godot
+#> call copied()
+#>   default speed 1
+#>   default speed 2
+#>   made
+#>   true 1.0 <null> []
+#>   set A 1 1.0 [3]
+#>   true 1.0 <null> []
+#>   set A 1 1.0 [4]
+#> call instance()
+#>   default speed 3
+#>   made
+#>   true 3.0 <null> []
+#>   set A 1 3.0 [5]
+#>   true 3.0 <null> []
+#>   set A 1 3.0 [6]
+extends Node
+
+struct Aim:
+	var target: Node2D
+	var x: int
+
+struct Shot:
+	var aim: Aim
+	var speed: float = rolled()
+	var tags: Array[int]
+
+static var rounds := 0
+
+static func rolled() -> float:
+	rounds += 1
+	print("default speed ", rounds)
+	return float(rounds)
+
+class Own extends Node:
+	@export @late var shot: Shot:
+		set(v):
+			print("set ", v.aim.target.name, " ", v.aim.x, " ", v.speed, " ", v.tags)
+			shot = v
+
+func half() -> Node:
+	var o := Own.new()
+	var a := Node2D.new()
+	a.name = "A"
+	o.add_child(a)
+	a.owner = o
+	o.set("shot/aim/target", a)
+	return o
+
+func finish(o: Node, tag: int) -> void:
+	var target := (o.get("shot/aim/target") as Node).unwrap()
+	print(target.get_parent() == o, " ", o.get("shot/speed"), " ", o.get("shot/aim/x"), " ", o.get("shot/tags"))
+	var tags: Array[int] = [tag]
+	o.set("shot/aim/x", 1)
+	o.set("shot/tags", tags)
+
+@reflect func copied() -> void:
+	var o := half()
+	var made := o.duplicate()
+	print("made")
+	finish(made, 3)
+	finish(o, 4)
+	made.free()
+	o.free()
+
+# The engine writes a node behind all else, so `speed` is there before its default is due.
+@reflect func instance() -> void:
+	var o := half()
+	var scene := PackedScene.new()
+	scene.pack(o)
+	var made := scene.instantiate()
+	print("made")
+	finish(made, 5)
+	finish(o, 6)
+	made.free()
+	o.free()
+
+
+#> 6.5.2.2b 6.6.3.1d: a leaf whose default has failed is empty, so the copy evaluates the default for itself
+#> needs Godot
+#> call copied()
+#>   default speed 1
+#>   ! IntDivByZero at `10 / (rounds - 1)`
+#>   half
+#>   default speed 2
+#>   set Shot(damage = 5, speed = 10.0)
+#>   made
+#>   5 <null>
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static var rounds := 0
+
+static func rolled() -> float:
+	rounds += 1
+	print("default speed ", rounds)
+	return float(10 / (rounds - 1))
+
+class Own extends Node:
+	@export @late var shot: Shot:
+		set(v):
+			print("set ", v)
+			shot = v
+
+@reflect func copied() -> void:
+	var o := Own.new()
+	o.set("shot/damage", 5)
+	print("half")
+	var made := o.duplicate()
+	print("made")
+	print(o.get("shot/damage"), " ", o.get("shot/speed"))
+	made.free()
+	o.free()
+
+
+#> 5.1.1 6.3.2.2a 6.5.1.3: an object lists what it can store now, always in the same rows, and the script lists what it can ever store
+#> needs Godot
+#> call listed()
+#>   empty:
+#>   half: level bag/n
+#>   full: level bag/n bag/tags kept quiet maybe tex
+#>   empty:
+#>   half: level bag/n
+#>   script: level bag/n bag/tags kept quiet maybe tex
+#>   level bag/n bag/tags kept quiet shown maybe tex
+#>   true true
+extends Node
+
+struct Bag:
+	var n: int
+	var tags: Array[int]
+
+class Own extends Node:
+	@export @late var level: int
+	@export @late var bag: Bag
+	@export_storage @late var kept: int
+	@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE) @late var quiet: Array[int]
+	@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR) @late var shown: int
+	@export @late var maybe: int?
+	@export @late var tex: Texture2D?
+
+func mine(all: Array[Dictionary]) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for p: Dictionary in all:
+		if String(p["name"]).get_slice("/", 0) in ["level", "bag", "kept", "quiet", "shown", "maybe", "tex"]:
+			rows.append(p)
+	return rows
+
+func stored(all: Array[Dictionary]) -> String:
+	var names := ""
+	for p: Dictionary in mine(all):
+		if (int(p["usage"]) & PROPERTY_USAGE_STORAGE) != 0:
+			names += " " + String(p["name"])
+	return names
+
+# Everything in the rows but whether they are stored.
+func rest(all: Array[Dictionary]) -> String:
+	var text := ""
+	for p: Dictionary in mine(all):
+		text += str(p["name"], ",", p["type"], ",", p["class_name"], ",", p["hint"], ",", p["hint_string"], ",", int(p["usage"]) | PROPERTY_USAGE_STORAGE, ";")
+	return text
+
+@reflect func listed() -> void:
+	var empty := Own.new()
+	var half := Own.new()
+	half.level = 1
+	half.set("bag/n", 4)
+	var full := Own.new()
+	full.level = 1
+	full.bag = Bag(n = 4, tags = [])
+	full.kept = 2
+	full.quiet = []
+	full.shown = 3
+	full.maybe = None
+	full.tex = None
+	print("empty:", stored(empty.get_property_list()))
+	print("half:", stored(half.get_property_list()))
+	print("full:", stored(full.get_property_list()))
+	print("empty:", stored(empty.get_property_list()))
+	print("half:", stored(half.get_property_list()))
+	print("script:", stored((empty.get_script() as Script).unwrap().get_script_property_list()))
+	var names := ""
+	for p: Dictionary in mine(empty.get_property_list()):
+		names += " " + String(p["name"])
+	print(names.strip_edges())
+	print(rest(empty.get_property_list()) == rest(full.get_property_list()), " ", rest(empty.get_property_list()) == rest(half.get_property_list()))
+	empty.free()
+	half.free()
+	full.free()
+
+
+#> 5.1.1 2.5j 6.5.1.3 6.6.3.1c 6.6.3.1d: a base class and the other annotations make no difference
+#> needs Godot
+#> call copied()
+#>   <null> <null> [1] 2 [] 3 []
+#>   ! SlotEmpty at `self.first`
+#>   ! SlotEmpty at `self.quiet`
+#>   None
+#> call instance()
+#>   <null> <null> [1] 2 [] 3 []
+#>   ! SlotEmpty at `self.first`
+#>   ! SlotEmpty at `self.quiet`
+#>   None
+extends Node
+
+struct Bag:
+	var n: int
+	var tags: Array[int]
+
+class Base extends Node:
+	@export @late var first: int
+	@export @late var bag: Bag
+	@export_storage @late var below: Array[int]
+
+	@reflect func own_first() -> void:
+		print(self.first)
+
+class Own extends Base:
+	@export_storage @late var kept: int
+	@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE) @late var quiet: Array[int]
+	@export @late var maybe: int?
+	@export @late var other: Bag
+
+	@reflect func own_quiet() -> void:
+		print(self.quiet)
+
+	@reflect func own_maybe() -> void:
+		print(self.maybe)
+
+func half() -> Own:
+	var o := Own.new()
+	o.below = [1]
+	o.kept = 2
+	o.maybe = None
+	o.set("other/n", 3)
+	return o
+
+func tell(o: Node) -> void:
+	print(o.get("first"), " ", o.get("bag/n"), " ", o.get("below"), " ", o.get("kept"), " ", o.get("quiet"), " ", o.get("other/n"), " ", o.get("other/tags"))
+	o.call("own_first")
+	o.call("own_quiet")
+	o.call("own_maybe")
+
+@reflect func copied() -> void:
+	var o := half()
+	var made := o.duplicate()
+	o.free()
+	tell(made)
+	made.free()
+
+@reflect func instance() -> void:
+	var o := half()
+	var scene := PackedScene.new()
+	scene.pack(o)
+	o.free()
+	var made := scene.instantiate()
+	tell(made)
+	made.free()
+
+
+#> 2.2.4d 6.5.2.1 6.5.2.2a 6.6.3.1c 6.6.3.1d: a `get` that makes the value itself has one to store, and one that reads an empty member does not run
+#> needs Godot
+#> call stored()
+#>   hit/damage 5
+#>   hit/at (5, 0)
+#>   twice 10
+#> call copied()
+#>   5 10
+#> call instance()
+#>   5 10
+extends Node
+
+struct Hit:
+	var damage: int
+	var at: Vector2i
+
+class Own extends Node:
+	var power: int = 3
+	@export var hit: Hit:
+		get:
+			return Hit(damage = power, at = Vector2i(power, 0))
+		set(v):
+			power = v.damage
+	@export @late var twice: int:
+		get:
+			return power * 2
+	@export @late var ints: Array[int]:
+		get:
+			print("get ints")
+			return ints
+
+func scene_of(o: Node) -> PackedScene:
+	var scene := PackedScene.new()
+	scene.pack(o)
+	return scene
+
+func own() -> Own:
+	var o := Own.new()
+	o.power = 5
+	return o
+
+@reflect func stored() -> void:
+	var o := own()
+	var state := (scene_of(o).get_state() as SceneState).unwrap()
+	o.free()
+	for i in range(state.get_node_property_count(0)):
+		var leaf := String(state.get_node_property_name(0, i))
+		if leaf != "script":
+			print(leaf, " ", state.get_node_property_value(0, i))
+
+@reflect func copied() -> void:
+	var o := own()
+	var made := o.duplicate()
+	o.free()
+	print(made.power, " ", made.twice)
+	made.free()
+
+@reflect func instance() -> void:
+	var o := own()
+	var scene := scene_of(o)
+	o.free()
+	var made := (scene.instantiate() as Own).unwrap()
+	print(made.power, " ", made.twice)
+	made.free()
+
+
+#> 5.1.1.3 6.5.2.2c 6.6.3.1d: what a `set` did not keep is not there to copy
+#> needs Godot
+#> call copied()
+#>   set level 3
+#>   set Bag(n = 4, tags = [1])
+#>   copy
+#>   made
+#>   <null> <null> []
+extends Node
+
+struct Bag:
+	var n: int
+	var tags: Array[int]
+
+class Own extends Node:
+	@export @late var level: int:
+		set(v):
+			print("set level ", v)
+	@export @late var bag: Bag:
+		set(v):
+			print("set ", v)
+
+@reflect func copied() -> void:
+	var o := Own.new()
+	o.level = 3
+	o.bag = Bag(n = 4, tags = [1])
+	print("copy")
+	var made := o.duplicate()
+	print("made")
+	print(made.get("level"), " ", made.get("bag/n"), " ", made.get("bag/tags"))
+	made.free()
+	o.free()
+
+
+#> 5.1.1.2 6.5.2.2a 6.6.3.1d: an `@onready` member is empty until its node is ready
+#> needs Godot
+#> call copied()
+#>   <null> <null> []
+#>   5 1 [2]
+#>   7 1 [2]
+extends Node
+
+struct Bag:
+	var n: int
+	var tags: Array[int]
+
+class Own extends Node:
+	@export @onready var size: int = 5
+	@export @onready var bag: Bag = Bag(n = 1, tags = [2])
+
+	func tell() -> void:
+		print(get("size"), " ", get("bag/n"), " ", get("bag/tags"))
+
+@reflect func copied() -> void:
+	var o := Own.new()
+	var made := o.duplicate()
+	o.free()
+	made.tell()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(made)
+	made.tell()
+	made.size = 7
+	var again := made.duplicate()
+	made.free()
+	again.tell()
+	again.free()
+
+
+#> 5.1.1 6.5.2.2a 6.5.2.2c 6.5.2.1b 6.6.3.1d: a resource is copied like a node, and one that takes the values of another keeps its own where that has none
+#> needs Godot
+#> call copied()
+#>   made
+#>   4 [] <null>
+#>   ! SlotEmpty at `self.level`
+#>   ! SlotEmpty at `self.maybe`
+#>   ! SlotEmpty at `self.bag`
+#>   set Bag(n = 4, tags = [1])
+#>   set Bag(n = 4, tags = [2])
+#> call taken()
+#>   set Bag(n = 1, tags = [9])
+#>   take
+#>   set Bag(n = 4, tags = [9])
+#>   1 None [1]
+#> call completed()
+#>   take
+#>   set Bag(n = 4, tags = [8])
+#>   ! SlotEmpty at `self.level`
+extends Node
+
+struct Bag:
+	var n: int
+	var tags: Array[int]
+
+class Stock extends Resource:
+	@export @late var level: int
+	@export @late var maybe: int?
+	@export @late var ints: Array[int]
+	@export @late var part: Resource
+	@export @late var bag: Bag:
+		set(v):
+			print("set ", v)
+			bag = v
+
+	@reflect func own_level() -> void:
+		print(self.level)
+
+	@reflect func own_maybe() -> void:
+		print(self.maybe)
+
+	@reflect func own_bag() -> void:
+		print(self.bag)
+
+func half() -> Stock:
+	var stock := Stock.new()
+	stock.set("bag/n", 4)
+	return stock
+
+func give_tags(stock: Stock, tag: int) -> void:
+	var tags: Array[int] = [tag]
+	stock.set("bag/tags", tags)
+
+@reflect func copied() -> void:
+	var stock := half()
+	var made := stock.duplicate()
+	print("made")
+	print(made.get("bag/n"), " ", made.get("bag/tags"), " ", made.get("part"))
+	made.call("own_level")
+	made.call("own_maybe")
+	made.call("own_bag")
+	give_tags(made, 1)
+	give_tags(stock, 2)
+
+@reflect func taken() -> void:
+	var giver := half()
+	giver.maybe = None
+	var taker := Stock.new(level = 1, maybe = 2, ints = [1], bag = Bag(n = 1, tags = [9]))
+	print("take")
+	taker.copy_from_resource(giver)
+	print(taker.level, " ", taker.maybe, " ", taker.ints)
+
+@reflect func completed() -> void:
+	var taker := Stock.new()
+	give_tags(taker, 8)
+	print("take")
+	taker.copy_from_resource(half())
+	taker.call("own_level")
+
+
+#> 5.1.1 6.5.2.2a 6.6.3.1c 6.6.3.1d: so is a resource that a copy brings with it, and one of which each instance of a scene has its own
+#> needs Godot
+#> call brought()
+#>   false 4 []
+#>   ! SlotEmpty at `self.level`
+#>   set Bag(n = 4, tags = [1])
+#> call local()
+#>   false 4 []
+#>   ! SlotEmpty at `self.level`
+#>   set Bag(n = 4, tags = [1])
+extends Node
+
+struct Bag:
+	var n: int
+	var tags: Array[int]
+
+class Stock extends Resource:
+	@export @late var level: int
+	@export @late var bag: Bag:
+		set(v):
+			print("set ", v)
+			bag = v
+
+	@reflect func own_level() -> void:
+		print(self.level)
+
+class Holds extends Resource:
+	@export var inner: Resource? = None
+
+class Holder extends Node:
+	@export var inner: Resource? = None
+
+func half() -> Stock:
+	var stock := Stock.new()
+	stock.set("bag/n", 4)
+	return stock
+
+func tell(made: Object, first: Resource) -> void:
+	var stock := (made.get("inner") as Resource).unwrap()
+	print(stock == first, " ", stock.get("bag/n"), " ", stock.get("bag/tags"))
+	stock.call("own_level")
+	var tags: Array[int] = [1]
+	stock.set("bag/tags", tags)
+
+@reflect func brought() -> void:
+	var stock := half()
+	tell(Holds.new(inner = stock).duplicate_deep(), stock)
+
+@reflect func local() -> void:
+	var stock := half()
+	stock.resource_local_to_scene = true
+	var holder := Holder.new(inner = stock)
+	var scene := PackedScene.new()
+	scene.pack(holder)
+	holder.free()
+	var made := scene.instantiate()
+	tell(made, stock)
+	made.free()

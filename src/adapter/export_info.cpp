@@ -22,6 +22,10 @@ PropertyInfo ExportType::describe(const StringName &p_name, uint32_t p_usage, ui
 	if (kind() == Variant::NIL && !(p_usage & HEADING)) {
 		p_usage |= PROPERTY_USAGE_NIL_IS_VARIANT;
 	}
+	// Else a resource file leaves out a null, and the default would come back (6b1d992, scene/resources/resource_format_text.cpp:1936).
+	if (optional && tag.type == Variant::OBJECT) {
+		p_usage |= PROPERTY_USAGE_STORE_IF_NULL;
+	}
 	PropertyInfo info(kind(), p_name, PROPERTY_HINT_NONE, "", p_usage);
 	info.class_name = tag.class_name;
 	info.hint = p_hint;

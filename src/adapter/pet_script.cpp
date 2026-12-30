@@ -430,10 +430,18 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	// them back.
 	info.get_class_category_func = [](GDExtensionScriptInstanceDataPtr, GDExtensionPropertyInfo *) -> GDExtensionBool { return false; };
 	info.get_property_list_func = [](GDExtensionScriptInstanceDataPtr p_instance, uint32_t *r_count) -> const GDExtensionPropertyInfo * {
-		const std::vector<PropertyInfo> &shown = self(p_instance)->script->shown;
+		const PetInstance &instance = *self(p_instance);
+		const std::vector<PropertyInfo> &shown = instance.script->shown;
 		GDExtensionPropertyInfo *list = new GDExtensionPropertyInfo[shown.size()];
 		*r_count = uint32_t(shown.size());
-		std::transform(shown.begin(), shown.end(), list, [](const PropertyInfo &p_info) { return p_info._to_gdextension(); });
+		std::transform(shown.begin(), shown.end(), list, [&instance](const PropertyInfo &p_info) {
+			auto row = p_info._to_gdextension();
+			const Property *property = (row.usage & PROPERTY_USAGE_STORAGE) ? instance.script->property(p_info.name) : nullptr;
+			if (property && property->empty(instance)) {
+				row.usage &= ~PROPERTY_USAGE_STORAGE;
+			}
+			return row;
+		});
 		return list;
 	};
 	info.free_property_list_func = [](GDExtensionScriptInstanceDataPtr, const GDExtensionPropertyInfo *p_list, uint32_t) { delete[] p_list; };
@@ -841,6 +849,7 @@ ExportType export_type(const exec::Image &p_image, const exec::TypeRecord &p_typ
 	ExportType result;
 	result.tag.type = info.type;
 	result.tag.class_name = info.class_name;
+	result.optional = library::is_option(p_type);
 	if (p_type.kind == exec::ValueKind::ENUM) {
 		result.enumeration = p_type.name;
 		if (const auto *e = enum_declaration(p_image, p_type)) {
