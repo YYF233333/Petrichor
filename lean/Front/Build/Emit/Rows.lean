@@ -435,9 +435,9 @@ def scriptClass : (fuel : Nat) → DeclId → M String
 
 def isKey (external : Externals) : Ty → Bool
   | .builtin b => b.hostKey
-  | .cls .. | .packedScene _ => true
+  | .cls .. | .iface .. | .packedScene _ => true
   | .enum_ e [] => external.plainEnum e
-  | .option t => Check.Builtin.Host.isObject t && !(t matches .iface ..)
+  | .option t => Check.Builtin.Host.isObject t
   | _ => false
 
 /-- Items that can be shared with the host (§6.1.2). -/
@@ -460,7 +460,7 @@ def columnItem? (external : Externals) : Ty → Option ColumnItem
       | Word.keys => some (k, `dict.keys, `dict.key_refs)
       | Word.values => some (v, `dict.values, `dict.value_refs)
       | _ => none
-    let bound := (t matches .cls (.script _) _ | .option (.cls (.script _) _)) && !isItem external d
+    let bound := Check.Builtin.Host.boundItem t && !isItem external d
     return ⟨t, if bound then refs else plain, bound⟩
   | _ => none
 
@@ -468,7 +468,7 @@ def columnItem? (external : Externals) : Ty → Option ColumnItem
 still hold the inner container itself. -/
 def canStore (external : Externals) : Ty → Bool
   | .struct_ .. | .enum_ .. | .result .. | .signal .. | .task _ | .settled _ | .record .. => true
-  | .option t => !(t matches .iface ..)
+  | .option _ => true
   | .array t => canStore external t
   | .dict k t => canStore external k && canStore external t
   | t => isItem external t

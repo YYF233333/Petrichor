@@ -84,8 +84,8 @@ private theorem one_fits {s t : Ty} {e : Exp} (n : UInt32) (f : Form [s] t)
     (h : Fits e s) : Fits (on1 at_ n f e) t :=
   op_fits _ f false (headFits h ⟨rfl, rfl⟩)
 
-private theorem pick_fits {t : Ty} {c a b : Exp} (hc : Fits c (.builtin .bool))
-    (ha : Fits a t) (hb : Fits b t) : Fits (.pick c a b t) t := by
+private theorem pick_fits {p : Option Place} {t : Ty} {c a b : Exp} (hc : Fits c (.builtin .bool))
+    (ha : Fits a t) (hb : Fits b t) : Fits (.pick c a b t p) t := by
   simp [Fits, Exp.type, Exp.holds, hc.1, hc.2, ha.1, ha.2, hb.1, hb.2]
 
 private theorem after_fits {t : Ty} {a e : Exp} (ha : Exp.holds a = true) (he : Fits e t) :
@@ -96,8 +96,8 @@ private theorem behind_fits {t : Ty} {a e : Exp} (ha : Exp.holds a = true) (he :
     Fits (behind (some a) e) t := by
   cases a <;> first | exact he | exact after_fits ha he
 
-private theorem picked_fits {t : Ty} {c a b : Exp} (known : Option Bool) (hc : Fits c (.builtin .bool))
-    (ha : Fits a t) (hb : Fits b t) : Fits (picked c known a b t) t :=
+private theorem picked_fits {p : Option Place} {t : Ty} {c a b : Exp} (known : Option Bool) (hc : Fits c (.builtin .bool))
+    (ha : Fits a t) (hb : Fits b t) : Fits (picked c known a b t p) t :=
   match known with
   | none => pick_fits hc ha hb
   | some true => behind_fits hc.2 ha

@@ -68,9 +68,17 @@ def dictLock {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k)
   have it : (Γ ++ [k])[Γ.length]? = some k := by simp
   .case (of2 (Library.dict_key k v) d x) .option (.raise "KeyMissing" (.cons (.arg _ it) .nil))
 
-/-- `d[x] = y`. Release the old value after the new one is visible (§4.3.1 point 2). -/
-def dictPut {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) (y : Form Γ v) : Form Γ .void :=
+/-- Check an object key before even the first lookup of a possible write. -/
+def withWriteKey {Γ : List Ty} {k v t : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) (body : Form Γ t) : Form Γ t :=
+  if Host.isObject k.peel.2 || k.peel.2 matches .param _ then .seq (of2 (Library.dict_check_key k v) d x) body
+  else body
+
+/-- Release the old value after the new one is visible (§4.3.1 point 2). -/
+def putChecked {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) (y : Form Γ v) : Form Γ .void :=
   .scope (.seq (of3 (Library.dict_put k v) d x y) .unit)
+
+def dictPut {Γ : List Ty} {k v : Ty} (d : Form Γ (.dict k v)) (x : Form Γ k) (y : Form Γ v) : Form Γ .void :=
+  withWriteKey d x (putChecked d x y)
 
 /-! ## New containers -/
 
@@ -308,11 +316,14 @@ def arrayRead (t : Ty) : Row [.array t, int] t :=
   | .variant => Library.array_variant
   | t => if isPacked t then Library.packed_item t else Library.array_at t
 
+def arrayWrite {Γ : List Ty} {t : Ty} (xs : Form Γ (.array t)) (i : Form Γ int) (x : Form Γ t) : Form Γ .void :=
+  of3 (Library.array_at_write t) xs i (xs.byBinding fun bound => if bound then of2 (Library.array_admit t) xs x else x)
+
 /-- `a[i]`. A request gives a packed array or Variant its own copy when frozen (§4.4.4). -/
 def indexArray (t : Ty) : Index (.array t) :=
   counted (of1 (Library.array_size t))
     (of2 (arrayRead t) (.arg 0) ·)
-    (of3 (Library.array_at_write t) (.arg 0) · (.arg 2))
+    (arrayWrite (t := t) (.arg 0) · (.arg 2))
 
 def indexPacked (b e : Builtin) : Index (.builtin b) :=
   counted (of1 (Library.packed_size (.builtin b))) (of2 (Library.packed_at (.builtin b) (.builtin e)) (.arg 0) ·)

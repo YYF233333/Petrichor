@@ -73,6 +73,7 @@ struct TypeRecord {
 	ValueKind kind = ValueKind::OTHER;
 	k::SumRole role = k::SumRole::VALUE;
 	uint8_t engine = 0; // Of an ENGINE: its GDExtensionVariantType.
+	bool iface = false; // Of a BINDING: an interface.
 	uint32_t width = NO_FORM; // In slots.
 	// What a `case` on a value takes it apart into, in the order of Core-K's
 	// arms: `fields` alone of a product, the tags of a sum. Empty of a value

@@ -128,7 +128,8 @@ section
 variable (c : At)
 
 /-- The value of the local `x`, a `t`. If its first one comes later, the check has seen that it is there (§3.7.1 point 1). -/
-def localValue (x : LocalId) (t : Ty) : Exp := if c.late.contains x then .shown t (.var x (.option t)) else .var x t
+def localValue (x : LocalId) (t : Ty) (at_ : Option Out.Place := none) : Exp :=
+  if c.late.contains x then .shown t (.var x (.option t) at_) else .var x t at_
 
 /-- The first look at the code has said something else. -/
 def lost {α : Type} (n : UInt32) : Judge St α := .refuse (.internal "the code does not follow from the check") (c.at_ n)
@@ -212,10 +213,10 @@ def projected (n : UInt32) (t : Ty) (x : Exp) : Judge St Exp := do
   else if layers (x.type.peel.1 - t.peel.1) t = x.type then return .shown t x
   else
     let kept : Option Found := match x with
-      | .var x _ | .shown _ (.var x _) => c.found.find? fun f => f.x == x && f.type == t && f.holds
+      | .var x .. | .shown _ (.var x ..) => c.found.find? fun f => f.x == x && f.type == t && f.holds
       | _ => none
     match kept with
-    | some f => return .shown t (.var f.kept (.option t))
+    | some f => return .shown t (.var f.kept (.option t) (some (c.at_ n)))
     | none =>
       -- Inside an expression a native kind remains true of this Variant
       -- without retaining a binding across the test.
@@ -349,7 +350,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       let f : Exp := .function at_ on owner fn
       pure (if ofStruct then behind a f else f)
     | .local_ x => do
-      let v := localValue c x type
+      let v := localValue c x type (some at_)
       if (← look .locals)[x]?.any (·.kind == .const) then pure (constantRead at_ v) else pure v
     | .constant v => do
       if let some x := inlineConstant? at_ type v then

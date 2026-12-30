@@ -230,6 +230,7 @@ inline void give(Slot *r_at, const Container &p_value) {
 
 // The Fault of a kind, as the run time keeps it (Runtime::fault).
 Slot fault_slot(FaultKind p_kind);
+Slot fault_slot(FaultKind p_kind, SiteRef p_item);
 
 // What a request answers that can fail: the value, or the Fault.
 template <class T>

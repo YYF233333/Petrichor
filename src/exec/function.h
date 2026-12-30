@@ -74,6 +74,7 @@ struct Seg {
 	const TypeRecord *elem;
 	size_t count;
 	std::vector<Slot> slots;
+	std::vector<std::shared_ptr<const Place>> sites{};
 };
 
 inline Seg *seg_of(Slot p_value) {

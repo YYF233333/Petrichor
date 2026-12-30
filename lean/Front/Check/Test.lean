@@ -346,13 +346,30 @@ def testAs (c : Cx) (e : Syntax.Expr) (at_ : UInt32) (type : Judge St View) (m :
 def _root_.Check.Cx.testType (c : Cx) (e : Syntax.Expr) (t : Syntax.TypeExpr) (m : Step) (to : Exits) : Step :=
   testAs c e (Front.Written.ofType t).at_ (c.written t) m to
 
+/-- The kind and script tests observe the host object. Only the outer conversion
+is for the test. A container written inside it still receives its items. -/
+private def inspecting {s t : Ty} : How s t → How s t
+  | .row r => .row (if r.name == `variant.of then ⟨`variant.inspect⟩ else r)
+  | .seq h k => .seq h (inspecting k)
+  | h => h
+
+private def observed {s : Shape} {t : Ty} : Build s t → Build s t
+  | .val h => .val (inspecting h)
+  | .then_ b h => .then_ b (inspecting h)
+  | .cond a b => .cond (observed a) (observed b)
+  | .lifted b => .lifted (observed b)
+  | b => b
+
 /-- Keep the same test as for `is`, or the selected operation for a kind number or a script. -/
 def _root_.Check.Cx.testInstance (c : Cx) (e : Syntax.Expr) (k : UInt32) (t : Syntax.Expr) (m call : Step) (to : Exits) : Step where
   run v s :=
     let check := if ((c.isTypeArg t).run v s).1 matches .ok true then
         testAs c e t.id (Written.inBody c (Front.Written.ofArg Front.Word.preload t)) m to
       else
-        (c.valueFor e.id (pure (some .variant)) m).seq <| call.seq <|
+        let input := Step.record e.id do
+          let v ← made c.where_ e.id
+          return .made { v with build := observed v.build }
+        (Step.want e.id (pure (some .variant))).seq <| m.seq <| input.seq <| call.seq <|
           asks e to.1 to.2 do
             let _ ← look (.type k)
             return { shown := none }

@@ -1,0 +1,1144 @@
+#> each case is a program
+# §6.1.1 and §6.1.2: a reference whose script instance is gone, put into an array or a dictionary that the engine can share.
+# "off" has its script taken off, "again" has a new instance of the same class since, "freed" is an object that is gone, and
+# "live" has lost nothing.
+
+
+#> 6.1.1c 6.1.2.2f 4.1.2.1 4.2.2.2a: no way puts it into an array, which stays as it was, and an object that is gone goes in
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `var a: Array[Unit] = [u]`
+#>   ! BindingTerminated at `var b: Array[Unit?] = [None, u]`
+#>   ! BindingTerminated at `xs.append(u)`
+#>   ! BindingTerminated at `xs.push_back(u)`
+#>   ! BindingTerminated at `xs.push_front(u)`
+#>   ! BindingTerminated at `xs.insert(0, u)`
+#>   ! BindingTerminated at `xs[0] = u`
+#>   ! BindingTerminated at `xs.set(0, u)`
+#>   ! BindingTerminated at `xs.fill(u)`
+#>   ! BindingTerminated at `c.append(u)`
+#>   ! BindingTerminated at `d[0] = m`
+#>   ! BindingTerminated at `count(u)`
+#>   0 2 true true
+#> call each("again")
+#>   ! BindingTerminated at `var a: Array[Unit] = [u]`
+#>   ! BindingTerminated at `var b: Array[Unit?] = [None, u]`
+#>   ! BindingTerminated at `xs.append(u)`
+#>   ! BindingTerminated at `xs.push_back(u)`
+#>   ! BindingTerminated at `xs.push_front(u)`
+#>   ! BindingTerminated at `xs.insert(0, u)`
+#>   ! BindingTerminated at `xs[0] = u`
+#>   ! BindingTerminated at `xs.set(0, u)`
+#>   ! BindingTerminated at `xs.fill(u)`
+#>   ! BindingTerminated at `c.append(u)`
+#>   ! BindingTerminated at `d[0] = m`
+#>   ! BindingTerminated at `count(u)`
+#>   0 2 true true
+#> call each("freed")
+#>   12 6 false false
+#> call each("live")
+#>   12 6 false false
+class Unit extends Node:
+	var hp := 5
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+func count(...us: Array[Unit]) -> int:
+	return us.size()
+
+@reflect func one(n: int, how: String, xs: Array[Unit]) -> bool:
+	var u := made(how)
+	match n:
+		0: var a: Array[Unit] = [u]
+		1: var b: Array[Unit?] = [None, u]
+		2: xs.append(u)
+		3: xs.push_back(u)
+		4: xs.push_front(u)
+		5: xs.insert(0, u)
+		6: xs[0] = u
+		7: xs.set(0, u)
+		8: xs.fill(u)
+		9:
+			var c: Array[Unit?] = []
+			c.append(u)
+		10:
+			var d: Array[Unit?] = [None]
+			var m: Unit? = u
+			d[0] = m
+		11: count(u)
+	return true
+
+@reflect func each(how: String) -> void:
+	var first := made("live")
+	var second := made("live")
+	var xs: Array[Unit] = [first, second]
+	var passed := 0
+	for n in 12:
+		if call("one", n, how, xs) == true:
+			passed += 1
+	print(passed, " ", xs.size(), " ", xs[0] == first, " ", xs[1] == second)
+
+
+#> 6.1.1c 6.1.2.2f: nor into one whose items are an interface
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `var a: Array[Named] = [u]`
+#>   ! BindingTerminated at `xs.append(u)`
+#>   ! BindingTerminated at `xs.append(w)`
+#>   ! BindingTerminated at `xs[0] = w`
+#>   ! BindingTerminated at `var b: Dictionary[int, Named] = {1: w}`
+#>   0 1 unit
+#> call each("again")
+#>   ! BindingTerminated at `var a: Array[Named] = [u]`
+#>   ! BindingTerminated at `xs.append(u)`
+#>   ! BindingTerminated at `xs.append(w)`
+#>   ! BindingTerminated at `xs[0] = w`
+#>   ! BindingTerminated at `var b: Dictionary[int, Named] = {1: w}`
+#>   0 1 unit
+#> call each("live")
+#>   5 3 unit
+interface Named:
+	func who() -> String
+
+class Unit extends Node implements Named:
+	pub func who() -> String:
+		return "unit"
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how != "live":
+		n.set_script(null)
+	if how == "again":
+		n.set_script(Unit)
+	return u
+
+@reflect func one(n: int, how: String, xs: Array[Named]) -> bool:
+	var u := made(how)
+	var w: Named = u
+	match n:
+		0: var a: Array[Named] = [u]
+		1: xs.append(u)
+		2: xs.append(w)
+		3: xs[0] = w
+		4: var b: Dictionary[int, Named] = {1: w}
+	return true
+
+@reflect func each(how: String) -> void:
+	var xs: Array[Named] = [made("live")]
+	var passed := 0
+	for n in 5:
+		if call("one", n, how, xs) == true:
+			passed += 1
+	print(passed, " ", xs.size(), " ", xs[0].who())
+
+
+#> 6.1.2.2c 6.1.2.2f 6.1.2.2g 3.1.3.3d 3.1.3.3g: for the engine such an array holds any objects, so each read asks for the interface
+#> needs Godot
+#> call shared()
+#>   2 a b
+#>   false true None
+#> call other()
+#>   2
+#>   ! ElementType at `mine[1].who()`
+#> call without()
+#>   ! ElementType at `bared[0].who()`
+#> call gone()
+#>   false
+#>   ! BindingTerminated at `lone[0].who()`
+#> call handed()
+#>   2
+#>   ! CallFailed at `call("count", mixed)`
+interface Named:
+	func who() -> String
+
+class A extends Node implements Named:
+	pub func who() -> String:
+		return "a"
+
+class B extends RefCounted implements Named:
+	pub func who() -> String:
+		return "b"
+
+func a() -> A:
+	var made := A.new()
+	made.queue_free()
+	return made
+
+@reflect func count(xs: Array[Named]) -> int:
+	return xs.size()
+
+@reflect func shared() -> void:
+	var xs: Array[Named] = [a()]
+	var bare: Array = xs
+	bare.append(B.new())
+	print(xs.size(), " ", xs[0].who(), " ", xs[1].who())
+	var v: Variant = xs
+	print(v is Array[Named], " ", v is Array[Object], " ", v as Array[Named])
+
+@reflect func other() -> void:
+	var mine: Array[Named] = [a()]
+	var bare: Array = mine
+	bare.append(RefCounted.new())
+	print(mine.size())
+	print(mine[1].who())
+
+@reflect func without() -> void:
+	var bared: Array[Named] = [a()]
+	var n: Node = (bared[0] as A).unwrap()
+	n.set_script(null)
+	print(bared[0].who())
+
+@reflect func gone() -> void:
+	var lost := A.new()
+	var lone: Array[Named] = [lost]
+	lost.free()
+	print(is_instance_valid(lone[0]))
+	print(lone[0].who())
+
+@reflect func handed() -> void:
+	var good: Array[Object] = [a(), B.new()]
+	print(call("count", good))
+	var mixed: Array[Object] = [a(), RefCounted.new()]
+	print(call("count", mixed))
+
+
+#> 6.1.1c 6.1.2.2f 4.1.2.1 4.2.2.2a: nor is it the value of an entry, which keeps the one that it had
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `var a: Dictionary[int, Unit] = {1: u}`
+#>   ! BindingTerminated at `var b: Dictionary[int, Unit?] = {1: None, 2: u}`
+#>   ! BindingTerminated at `d[1] = u`
+#>   ! BindingTerminated at `d[2] = u`
+#>   ! BindingTerminated at `d.set(1, u)`
+#>   ! BindingTerminated at `d.set(3, u)`
+#>   ! BindingTerminated at `d.get_or_add(4, u)`
+#>   ! BindingTerminated at `c.first = u`
+#>   ! BindingTerminated at `e[1] = u`
+#>   0 1 true
+#> call each("again")
+#>   ! BindingTerminated at `var a: Dictionary[int, Unit] = {1: u}`
+#>   ! BindingTerminated at `var b: Dictionary[int, Unit?] = {1: None, 2: u}`
+#>   ! BindingTerminated at `d[1] = u`
+#>   ! BindingTerminated at `d[2] = u`
+#>   ! BindingTerminated at `d.set(1, u)`
+#>   ! BindingTerminated at `d.set(3, u)`
+#>   ! BindingTerminated at `d.get_or_add(4, u)`
+#>   ! BindingTerminated at `c.first = u`
+#>   ! BindingTerminated at `e[1] = u`
+#>   0 1 true
+#> call each("freed")
+#>   9 4 false
+#> call each("live")
+#>   9 4 false
+class Unit extends Node:
+	var hp := 5
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+@reflect func one(n: int, how: String, d: Dictionary[int, Unit]) -> bool:
+	var u := made(how)
+	match n:
+		0: var a: Dictionary[int, Unit] = {1: u}
+		1: var b: Dictionary[int, Unit?] = {1: None, 2: u}
+		2: d[1] = u
+		3: d[2] = u
+		4: d.set(1, u)
+		5: d.set(3, u)
+		6: d.get_or_add(4, u)
+		7:
+			var c: Dictionary[String, Unit] = {}
+			c.first = u
+		8:
+			var e: Dictionary[int, Unit?] = {}
+			e[1] = u
+	return true
+
+@reflect func each(how: String) -> void:
+	var first := made("live")
+	var d: Dictionary[int, Unit] = {1: first}
+	var passed := 0
+	for n in 9:
+		if call("one", n, how, d) == true:
+			passed += 1
+	print(passed, " ", d.size(), " ", d[1] == first)
+
+
+#> 6.1.1c 6.1.2.2f 6.1.2.3b 4.1.2.1: nor its key, and that is no object that is gone either
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `var a: Dictionary[Unit, int] = {u: 1}`
+#>   ! BindingTerminated at `var b: Dictionary[Unit?, int] = {None: 0, u: 1}`
+#>   ! BindingTerminated at `d[u] = 2`
+#>   ! BindingTerminated at `d.set(u, 2)`
+#>   ! BindingTerminated at `d.get_or_add(u, 2)`
+#>   ! BindingTerminated at `var c: Dictionary[Unit, Unit] = {u: made("live")}`
+#>   0 1
+#> call each("again")
+#>   ! BindingTerminated at `var a: Dictionary[Unit, int] = {u: 1}`
+#>   ! BindingTerminated at `var b: Dictionary[Unit?, int] = {None: 0, u: 1}`
+#>   ! BindingTerminated at `d[u] = 2`
+#>   ! BindingTerminated at `d.set(u, 2)`
+#>   ! BindingTerminated at `d.get_or_add(u, 2)`
+#>   ! BindingTerminated at `var c: Dictionary[Unit, Unit] = {u: made("live")}`
+#>   0 1
+#> call each("freed")
+#>   ! BindingTerminated at `var a: Dictionary[Unit, int] = {u: 1}`
+#>   ! BindingTerminated at `var b: Dictionary[Unit?, int] = {None: 0, u: 1}`
+#>   ! BindingTerminated at `d[u] = 2`
+#>   ! BindingTerminated at `d.set(u, 2)`
+#>   ! BindingTerminated at `d.get_or_add(u, 2)`
+#>   ! BindingTerminated at `var c: Dictionary[Unit, Unit] = {u: made("live")}`
+#>   0 1
+#> call each("live")
+#>   6 4
+class Unit extends Node:
+	var hp := 5
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+@reflect func one(n: int, how: String, d: Dictionary[Unit, int]) -> bool:
+	var u := made(how)
+	match n:
+		0: var a: Dictionary[Unit, int] = {u: 1}
+		1: var b: Dictionary[Unit?, int] = {None: 0, u: 1}
+		2: d[u] = 2
+		3: d.set(u, 2)
+		4: d.get_or_add(u, 2)
+		5: var c: Dictionary[Unit, Unit] = {u: made("live")}
+	return true
+
+@reflect func each(how: String) -> void:
+	var d: Dictionary[Unit, int] = {made("live"): 1}
+	var passed := 0
+	for n in 6:
+		if call("one", n, how, d) == true:
+			passed += 1
+	print(passed, " ", d.size())
+
+
+#> 6.1.1c 6.1.2.3b: a key that is an interface is asked for its script too
+#> needs Godot
+#> call entered("off")
+#>   ! BindingTerminated at `d[w] = 2`
+#> call entered("again")
+#>   ! BindingTerminated at `d[w] = 2`
+#> call entered("freed")
+#>   ! BindingTerminated at `d[w] = 2`
+#> call entered("live")
+#>   1
+interface Named:
+	func who() -> String
+
+class Unit extends Node implements Named:
+	pub func who() -> String:
+		return "unit"
+
+@reflect func entered(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var w: Named = u
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	var d: Dictionary[Named, int] = {}
+	d[w] = 2
+	print(d.size())
+
+
+#> 6.1.1c 4.1.1.1d 4.1.1.1b1 4.1.2.1: the script counts when the container gets the item, not when the item was worked out
+#> needs Godot
+#> call array("off")
+#>   ! BindingTerminated at `item,`
+#> call array("again")
+#>   ! BindingTerminated at `item,`
+#> call array("live")
+#>   2
+#> call rest("off")
+#>   ! BindingTerminated at `argument,`
+#> call rest("again")
+#>   ! BindingTerminated at `argument,`
+#> call rest("live")
+#>   2
+#> call values("off")
+#>   ! BindingTerminated at `1: value,`
+#> call values("again")
+#>   ! BindingTerminated at `1: value,`
+#> call values("live")
+#>   2
+#> call keys("off")
+#>   ! BindingTerminated at `key: 1,`
+#> call keys("again")
+#>   ! BindingTerminated at `key: 1,`
+#> call keys("live")
+#>   2
+#> call index("off")
+#>   ! BindingTerminated at `xs[place(how)] = u`
+#>   true
+#> call index("again")
+#>   ! BindingTerminated at `xs[place(how)] = u`
+#>   true
+#> call index("live")
+#>   false
+class Unit extends Node:
+	var hp := 5
+
+var held: Array[Node] = []
+
+func fresh() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+func after(how: String) -> Unit:
+	for n in held:
+		if how != "live":
+			n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return fresh()
+
+func place(how: String) -> int:
+	after(how)
+	return 0
+
+func count(...xs: Array[Unit]) -> int:
+	return xs.size()
+
+@reflect func array(how: String) -> void:
+	var item := fresh()
+	held = [item]
+	var xs: Array[Unit] = [
+		item,
+		after(how),
+	]
+	print(xs.size())
+
+@reflect func rest(how: String) -> void:
+	var argument := fresh()
+	held = [argument]
+	print(count(
+		argument,
+		after(how)))
+
+@reflect func values(how: String) -> void:
+	var value := fresh()
+	held = [value]
+	var d: Dictionary[int, Unit] = {
+		1: value,
+		2: after(how),
+	}
+	print(d.size())
+
+@reflect func keys(how: String) -> void:
+	var key := fresh()
+	held = [key]
+	var d: Dictionary[Unit, int] = {
+		key: 1,
+		after(how): 2,
+	}
+	print(d.size())
+
+@reflect func index(how: String) -> void:
+	var first := fresh()
+	var xs: Array[Unit] = [first]
+	call("write", xs, how)
+	print(xs[0] == first)
+
+@reflect func write(xs: Array[Unit], how: String) -> void:
+	var u := fresh()
+	held = [u]
+	xs[place(how)] = u
+
+
+#> 4.5.1f1 6.1.1c 6.1.2.2f: what `map` collects goes into an array as well
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `kepts.map(unit_of)`
+#>   ! BindingTerminated at `kepts.map(maybe_of)`
+#> call each("again")
+#>   ! BindingTerminated at `kepts.map(unit_of)`
+#>   ! BindingTerminated at `kepts.map(maybe_of)`
+#> call each("freed")
+#>   2
+#>   2
+#> call each("live")
+#>   2
+#>   2
+class Unit extends Node:
+	var hp := 5
+
+struct Kept:
+	var unit: Unit
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+func unit_of(k: Kept) -> Unit:
+	return k.unit
+
+func maybe_of(k: Kept) -> Unit?:
+	return k.unit
+
+@reflect func units(how: String) -> void:
+	var kepts: Array[Kept] = [Kept(unit = made("live")), Kept(unit = made(how))]
+	print(kepts.map(unit_of).size())
+
+@reflect func maybes(how: String) -> void:
+	var kepts: Array[Kept] = [Kept(unit = made("live")), Kept(unit = made(how))]
+	print(kepts.map(maybe_of).size())
+
+@reflect func each(how: String) -> void:
+	call("units", how)
+	call("maybes", how)
+
+
+#> 4.5.1f1 6.1.1c 6.1.2.2f: and what `filter` does, if the item is to stay
+#> needs Godot
+#> call filtered("off", true)
+#>   ! BindingTerminated at `xs.filter(spoils)`
+#>   2
+#> call filtered("again", true)
+#>   ! BindingTerminated at `xs.filter(spoils)`
+#>   2
+#> call filtered("off", false)
+#>   0
+#>   2
+#> call filtered("again", false)
+#>   0
+#>   2
+#> call filtered("freed", true)
+#>   2
+#>   2
+#> call filtered("live", true)
+#>   2
+#>   2
+class Unit extends Node:
+	var hp := 5
+
+var how := ""
+var keeps := true
+
+func fresh() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+func spoils(u: Unit) -> bool:
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return keeps
+
+@reflect func filter_them(xs: Array[Unit]) -> void:
+	print(xs.filter(spoils).size())
+
+@reflect func filtered(way: String, all: bool) -> void:
+	how = way
+	keeps = all
+	var xs: Array[Unit] = [fresh(), fresh()]
+	call("filter_them", xs)
+	print(xs.size())
+
+
+#> 4.5.1e 4.1.2.1 6.1.1c: an array that `sort_custom` cannot put back in order has every item where it was
+#> needs Godot
+#> call sorted("off", 0)
+#>   ! BindingTerminated at `xs.sort_custom(before)`
+#>   312
+#> call sorted("off", 2)
+#>   ! BindingTerminated at `xs.sort_custom(before)`
+#>   312
+#> call sorted("again", 0)
+#>   ! BindingTerminated at `xs.sort_custom(before)`
+#>   312
+#> call sorted("again", 2)
+#>   ! BindingTerminated at `xs.sort_custom(before)`
+#>   312
+#> call sorted("live", 0)
+#>   123
+#> call sorted_freed()
+#>   3
+class Unit extends Node:
+	var hp := 5
+
+var how := ""
+var spoiled: Array[Node] = []
+
+func made(place: int) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	u.process_priority = place
+	return u
+
+# Asks the engine for the place of each, which it knows without a script.
+func before(p: Unit, q: Unit) -> bool:
+	for n in spoiled:
+		if how != "live":
+			n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	spoiled.clear()
+	return p.process_priority < q.process_priority
+
+func order(xs: Array) -> String:
+	var text := ""
+	for x in xs:
+		text += str((x as Node).unwrap().process_priority)
+	return text
+
+@reflect func sort_them(xs: Array[Unit]) -> void:
+	xs.sort_custom(before)
+
+@reflect func sorted(way: String, which: int) -> void:
+	how = way
+	var xs: Array[Unit] = [made(3), made(1), made(2)]
+	spoiled = [xs[which]]
+	call("sort_them", xs)
+	print(order(xs))
+
+@reflect func sorted_freed() -> void:
+	var xs: Array[Unit] = [made(3), made(1), made(2)]
+	var goes: Array[Node] = [xs[1]]
+	xs.sort_custom(func(_p: Unit, _q: Unit) -> bool:
+		for n in goes:
+			n.free()
+		goes.clear()
+		return false)
+	print(xs.size())
+
+
+#> 2.7.3.2 6.1.1c 6.1.2.2d: a generic function does the same, by what its types are in the call
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `xs.append(x)`
+#>   ! BindingTerminated at `d[k] = v`
+#>   ! BindingTerminated at `d[k] = v`
+#>   2 1 1
+#> call each("again")
+#>   ! BindingTerminated at `xs.append(x)`
+#>   ! BindingTerminated at `d[k] = v`
+#>   ! BindingTerminated at `d[k] = v`
+#>   2 1 1
+#> call each("freed")
+#>   ! BindingTerminated at `d[k] = v`
+#>   4 1 1
+#> call each("live")
+#>   5 1 1
+class Unit extends Node:
+	var hp := 5
+
+struct Kept:
+	var unit: Unit
+
+var kepts: Array[Kept] = []
+var own: Dictionary[Unit, int?] = {}
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+func put[T](xs: Array[T], x: T) -> void:
+	xs.append(x)
+
+func enter[K, V](d: Dictionary[K, V], k: K, v: V) -> void:
+	d[k] = v
+
+@reflect func one(n: int, how: String) -> bool:
+	var u := made(how)
+	var units: Array[Unit] = []
+	var by_unit: Dictionary[Unit, int] = {}
+	var by_number: Dictionary[int, Unit] = {}
+	match n:
+		0: put(units, u)
+		1: enter(by_unit, u, 1)
+		2: enter(by_number, 1, u)
+		3: put(kepts, Kept(unit = u))
+		4: enter(own, u, 1)
+	return true
+
+@reflect func each(how: String) -> void:
+	kepts.clear()
+	own.clear()
+	var passed := 0
+	for n in 5:
+		if call("one", n, how) == true:
+			passed += 1
+	print(passed, " ", kepts.size(), " ", own.size())
+
+
+#> 4.2.2.1 4.3.1.1a 6.1.1c: what is not handed over is let go of once, neither kept nor twice
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `var a: Variant = unit`
+#>   ! BindingTerminated at `slot = unit`
+#>   ! BindingTerminated at `set_meta("u", unit)`
+#>   ! BindingTerminated at `call("takes", unit)`
+#>   ! BindingTerminated at `var b: Array = [1, unit]`
+#>   ! BindingTerminated at `var c: Array[Unit] = [Unit.new(), unit]`
+#>   ! BindingTerminated at `xs.append(unit)`
+#>   ! BindingTerminated at `xs.insert(0, unit)`
+#>   ! BindingTerminated at `xs[0] = unit`
+#>   ! BindingTerminated at `xs.fill(unit)`
+#>   ! BindingTerminated at `var e: Dictionary[int, Unit] = {1: unit}`
+#>   ! BindingTerminated at `d[1] = unit`
+#>   ! BindingTerminated at `var f: Dictionary[Unit, int] = {unit: 1}`
+#>   ! BindingTerminated at `count(Unit.new(), unit)`
+#>   ! BindingTerminated at `kepts.map(unit_of)`
+#>   true true
+#> call each("again")
+#>   ! BindingTerminated at `var a: Variant = unit`
+#>   ! BindingTerminated at `slot = unit`
+#>   ! BindingTerminated at `set_meta("u", unit)`
+#>   ! BindingTerminated at `call("takes", unit)`
+#>   ! BindingTerminated at `var b: Array = [1, unit]`
+#>   ! BindingTerminated at `var c: Array[Unit] = [Unit.new(), unit]`
+#>   ! BindingTerminated at `xs.append(unit)`
+#>   ! BindingTerminated at `xs.insert(0, unit)`
+#>   ! BindingTerminated at `xs[0] = unit`
+#>   ! BindingTerminated at `xs.fill(unit)`
+#>   ! BindingTerminated at `var e: Dictionary[int, Unit] = {1: unit}`
+#>   ! BindingTerminated at `d[1] = unit`
+#>   ! BindingTerminated at `var f: Dictionary[Unit, int] = {unit: 1}`
+#>   ! BindingTerminated at `count(Unit.new(), unit)`
+#>   ! BindingTerminated at `kepts.map(unit_of)`
+#>   true true
+class Unit:
+	var hp := 5
+
+struct Kept:
+	var unit: Unit
+
+@reflect var slot: Variant = 0
+var unit := Unit.new()
+
+@reflect func takes(u: Unit) -> void:
+	print("took ", u.hp)
+
+func count(...us: Array[Unit]) -> int:
+	return us.size()
+
+func unit_of(k: Kept) -> Unit:
+	return k.unit
+
+@reflect func one(n: int) -> void:
+	var xs: Array[Unit] = [Unit.new()]
+	var d: Dictionary[int, Unit] = {1: Unit.new()}
+	match n:
+		0: var a: Variant = unit
+		1: slot = unit
+		2: set_meta("u", unit)
+		3: call("takes", unit)
+		4: var b: Array = [1, unit]
+		5: var c: Array[Unit] = [Unit.new(), unit]
+		6: xs.append(unit)
+		7: xs.insert(0, unit)
+		8: xs[0] = unit
+		9: xs.fill(unit)
+		10: var e: Dictionary[int, Unit] = {1: unit}
+		11: d[1] = unit
+		12: var f: Dictionary[Unit, int] = {unit: 1}
+		13: count(Unit.new(), unit)
+		14:
+			var kepts: Array[Kept] = [Kept(unit = Unit.new()), Kept(unit = unit)]
+			kepts.map(unit_of)
+	print("not reached ", n)
+
+@reflect func each(how: String) -> void:
+	unit = Unit.new()
+	unit.set_script(null)
+	if how == "again":
+		(unit as RefCounted).set_script(Unit)
+	var holds := unit.get_reference_count()
+	for n in 15:
+		call("one", n)
+	var same := unit.get_reference_count() == holds
+	var last := weakref(unit)
+	unit = Unit.new()
+	print(same, " ", last.get_ref() == null)
+
+
+#> 4.2.2.1 4.5.1e 4.5.1f1 6.1.1c: neither do `filter` and `sort_custom` keep an item, or let go of one that the array still has
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `xs.filter(spoils)`
+#>   ! BindingTerminated at `xs.sort_custom(before)`
+#>   true true 2
+#>   true true
+#> call each("again")
+#>   ! BindingTerminated at `xs.filter(spoils)`
+#>   ! BindingTerminated at `xs.sort_custom(before)`
+#>   true true 2
+#>   true true
+class Unit:
+	var hp := 5
+
+var how := ""
+
+func lose(o: Object) -> void:
+	o.set_script(null)
+	if how == "again":
+		o.set_script(Unit)
+
+func spoils(u: Unit) -> bool:
+	lose(u)
+	return true
+
+func before(_p: Unit, q: Unit) -> bool:
+	lose(q)
+	return false
+
+@reflect func filter_them(xs: Array[Unit]) -> void:
+	print("not reached ", xs.filter(spoils).size())
+
+@reflect func sort_them(xs: Array[Unit]) -> void:
+	xs.sort_custom(before)
+	print("not reached")
+
+@reflect func each(way: String) -> void:
+	how = way
+	var a := Unit.new()
+	var b := Unit.new()
+	var xs: Array[Unit] = [a, b]
+	var holds_a := a.get_reference_count()
+	var holds_b := b.get_reference_count()
+	call("filter_them", xs)
+	a.set_script(null)
+	(a as Object).set_script(Unit)
+	call("sort_them", xs)
+	print(a.get_reference_count() == holds_a, " ", b.get_reference_count() == holds_b, " ", xs.size())
+	xs.clear()
+	print(a.get_reference_count() == holds_a - 1, " ", b.get_reference_count() == holds_b - 1)
+
+
+#> 4.4.2g 4.1.2.3b 6.1.2.2f: a shared array is searched for the object, whatever has become of its script
+#> needs Godot
+#> call searched("off")
+#>   true true 1 1 1 Some("b")
+#>   1
+#> call searched("again")
+#>   true true 1 1 1 Some("b")
+#>   1
+#> call searched("freed")
+#>   true true 1 1 1 Some("b")
+#>   1
+#> call searched("live")
+#>   true true 1 1 1 Some("b")
+#>   1
+class Unit extends Node:
+	var hp := 5
+
+func fresh() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+@reflect func searched(how: String) -> void:
+	var u := fresh()
+	var xs: Array[Unit] = [fresh(), u]
+	var d: Dictionary[String, Unit] = {"a": fresh(), "b": u}
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	print(u in xs, " ", xs.has(u), " ", xs.find(u), " ", xs.rfind(u), " ", xs.count(u), " ", d.find_key(u))
+	xs.erase(u)
+	print(xs.size())
+
+
+#> 6.1.2.3b 4.4.2g 6.1.2.2d: a shared dictionary finds the object as its key when it has a new script instance, and nothing is put in for that
+#> needs Godot
+#> call searched()
+#>   true true 1 1 Some(1)
+#>   true 0
+class Unit extends Node:
+	var hp := 5
+
+@reflect func searched() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var d: Dictionary[Unit, int] = {u: 1}
+	var n: Node = u
+	n.set_script(null)
+	n.set_script(Unit)
+	print(u in d, " ", d.has(u), " ", d.get(u, 0), " ", d[u], " ", d.get(u))
+	print(d.erase(u), " ", d.size())
+
+
+#> 6.1.2.2d 4.5.1e 4.5.1e2: what comes out of a shared container has the script instance of now, and goes into the next one
+#> needs Godot
+#> call brought()
+#>   3 2 4
+#>   2 5
+#>   3 2
+class Unit extends Node:
+	var hp := 5
+
+func fresh() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+@reflect func brought() -> void:
+	var u := fresh()
+	var from: Array[Unit] = [fresh(), u]
+	var values: Dictionary[int, Unit] = {1: u}
+	var keys: Dictionary[Unit, int] = {fresh(): 1, u: 2}
+	var n: Node = u
+	n.set_script(null)
+	n.set_script(Unit)
+	var xs: Array[Unit] = [fresh()]
+	xs.append_array(from)
+	var ys: Array[Unit] = []
+	ys.assign(from)
+	print(xs.size(), " ", ys.size(), " ", (from + from).size())
+	var by_number: Dictionary[int, Unit] = {2: fresh()}
+	by_number.merge(values)
+	print(by_number.size(), " ", by_number[1].hp)
+	var by_unit: Dictionary[Unit, int] = {fresh(): 3}
+	by_unit.merge(keys)
+	print(by_unit.size(), " ", by_unit[u])
+
+
+#> 6.1.2.2f 4.5.1e2 4.1.2.1: a dictionary takes no key without a script from another one, and then nothing of it
+#> needs Godot
+#> call merged()
+#>   ! ? at `into.merge(from)`
+#>   1
+class Unit extends Node:
+	var hp := 5
+
+func fresh() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+@reflect func merge_them(into: Dictionary[Unit, int], from: Dictionary[Unit, int]) -> void:
+	var goes: Node = from.find_key(2).unwrap()
+	goes.set_script(null)
+	into.merge(from)
+	print("not reached")
+
+@reflect func merged() -> void:
+	var from: Dictionary[Unit, int] = {fresh(): 1, fresh(): 2}
+	var into: Dictionary[Unit, int] = {fresh(): 3}
+	call("merge_them", into, from)
+	print(into.size())
+
+
+#> 4.4.4.2b 4.5.1a 4.5.1b 4.3.2.2d 6.1.2.3b: an entry that is there keeps its key, so an old reference to the object can write its value
+#> needs Godot
+#> call written()
+#>   1
+#>   2 1
+#>   3 1
+#>   4 1
+#>   4 4 1
+#>   true
+class Unit extends Node:
+	var hp := 5
+
+@reflect func written() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var hits: Dictionary[Unit, int] = {u: 1}
+	var n: Node = u
+	n.set_script(null)
+	n.set_script(Unit)
+	print(hits[u])
+	hits[u] = 2
+	print(hits[u], " ", hits.size())
+	hits.set(u, 3)
+	print(hits[u], " ", hits.size())
+	hits[u] += 1
+	print(hits[u], " ", hits.size())
+	print(hits.get_or_add(u, 9), " ", hits.get_or_add(u), " ", hits.size())
+	print(hits.keys()[0] == u)
+
+
+#> 4.1.3.1a: another error of a call over several lines is in the line of the call, whatever its arguments are
+#> needs Godot
+#> call each()
+#>   ! IndexOutOfRange at `xs.insert(`
+#>   ! ReadOnly at `locked.append(`
+#>   ! ReadOnly at `locked.push_front(`
+#>   ! ReadOnly at `locked.insert(`
+#>   ! ReadOnly at `table.set(`
+#>   ! ReadOnly at `table.get_or_add(`
+#>   ! ReadOnly at `table[2] = \`
+#>   0
+class Unit extends Node:
+	var hp := 5
+
+func fresh() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+@reflect func one(n: int) -> bool:
+	var u := fresh()
+	var xs: Array[Unit] = []
+	var locked: Array[Unit] = []
+	locked.make_read_only()
+	var table: Dictionary[int, Unit] = {}
+	table.make_read_only()
+	match n:
+		0:
+			xs.insert(
+				9,
+				u)
+		1:
+			locked.append(
+				u)
+		2:
+			locked.push_front(
+				u)
+		3:
+			locked.insert(
+				0,
+				u)
+		4:
+			table.set(
+				1,
+				u)
+		5:
+			table.get_or_add(
+				1,
+				u)
+		6:
+			table[2] = \
+				u
+	return true
+
+@reflect func each() -> void:
+	var passed := 0
+	for n in 7:
+		if call("one", n) == true:
+			passed += 1
+	print(passed)
+
+
+#> 4.1.3.1a 6.1.1c: a reference that a condition chooses is in its own line too
+#> needs Godot
+#> call each()
+#>   ! BindingTerminated at `item if c else fresh(),`
+#>   ! BindingTerminated at `added if c else fresh())`
+#>   ! BindingTerminated at `2: value if c else fresh(),`
+#>   ! BindingTerminated at `key if c else fresh(): 2,`
+#>   ! BindingTerminated at `argument if c else fresh())`
+#>   0
+class Unit extends Node:
+	var hp := 5
+
+var c := true
+
+func fresh() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+func off() -> Unit:
+	var u := fresh()
+	u.set_script(null)
+	return u
+
+func count(...us: Array[Unit]) -> int:
+	return us.size()
+
+@reflect func one(n: int) -> bool:
+	match n:
+		0:
+			var item := off()
+			var a: Array[Unit] = [
+				fresh(),
+				item if c else fresh(),
+			]
+		1:
+			var added := off()
+			var xs: Array[Unit] = []
+			xs.append(
+				added if c else fresh())
+		2:
+			var value := off()
+			var b: Dictionary[int, Unit] = {
+				1: fresh(),
+				2: value if c else fresh(),
+			}
+		3:
+			var key := off()
+			var d: Dictionary[Unit, int] = {
+				fresh(): 1,
+				key if c else fresh(): 2,
+			}
+		4:
+			var argument := off()
+			count(
+				fresh(),
+				argument if c else fresh())
+	return true
+
+@reflect func each() -> void:
+	var passed := 0
+	for n in 5:
+		if call("one", n) == true:
+			passed += 1
+	print(passed)

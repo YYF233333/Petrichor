@@ -1,0 +1,931 @@
+#> each case is a program
+# §6.1.1 and §4.2.2: a reference whose script instance is gone, handed over as a Variant. "off" has its script taken off,
+# "again" has a new instance of the same class since, "freed" is an object that is gone, and "live" has lost nothing.
+
+
+#> 6.1.1c 4.2.2.2b: a reference to a script goes to the engine only while the object has it, one to the node always
+#> needs Godot
+#> call without_script()
+#>   true
+#>   ! BindingTerminated at `return u`
+class Unit extends Node:
+	var hp := 5
+
+func node_out(n: Node) -> Variant:
+	return n
+
+func unit_out(u: Unit) -> Variant:
+	return u
+
+@reflect func without_script() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	n.set_script(null)
+	print(node_out(n) == n)
+	print(unit_out(u))
+
+
+#> 6.1.1c 3.1.1.5 4.2.2.2a 6.1.2.1d1: wherever such a reference becomes a Variant it is an error, and one to an object that is gone is none
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `var a: Variant = u`
+#>   ! BindingTerminated at `b = u`
+#>   ! BindingTerminated at `slot = u`
+#>   ! BindingTerminated at `return x`
+#>   ! BindingTerminated at `heard(u)`
+#>   ! BindingTerminated at `var c: Variant = w`
+#>   ! BindingTerminated at `var d: Variant = m`
+#>   ! BindingTerminated at `var e: Variant? = u`
+#>   ! BindingTerminated at `return y`
+#>   ! BindingTerminated at `var f := Boxed(v = u)`
+#>   ! BindingTerminated at `var g: Result[Variant, int] = Ok(u)`
+#>   ! BindingTerminated at `var h: Variant = u if n > 0 else 1`
+#>   0 2
+#> call each("again")
+#>   ! BindingTerminated at `var a: Variant = u`
+#>   ! BindingTerminated at `b = u`
+#>   ! BindingTerminated at `slot = u`
+#>   ! BindingTerminated at `return x`
+#>   ! BindingTerminated at `heard(u)`
+#>   ! BindingTerminated at `var c: Variant = w`
+#>   ! BindingTerminated at `var d: Variant = m`
+#>   ! BindingTerminated at `var e: Variant? = u`
+#>   ! BindingTerminated at `return y`
+#>   ! BindingTerminated at `var f := Boxed(v = u)`
+#>   ! BindingTerminated at `var g: Result[Variant, int] = Ok(u)`
+#>   ! BindingTerminated at `var h: Variant = u if n > 0 else 1`
+#>   0 2
+#> call each("freed")
+#>   12 24
+#> call each("live")
+#>   12 24
+interface Named:
+	func who() -> String
+
+class Unit extends Node implements Named:
+	pub func who() -> String:
+		return "unit"
+
+struct Boxed:
+	var v: Variant
+
+@reflect var slot: Variant = 0
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+func gives(x: Unit) -> Variant:
+	return x
+
+func heard(_v: Variant) -> void:
+	pass
+
+func boxed[T: Native](y: T) -> Variant:
+	return y
+
+@reflect func one(n: int, how: String) -> bool:
+	var u := made(how)
+	match n:
+		0: var a: Variant = u
+		1:
+			var b: Variant = 0
+			b = u
+		2: slot = u
+		3: gives(u)
+		4: heard(u)
+		5:
+			var w: Named = u
+			var c: Variant = w
+		6:
+			var m: Unit? = u
+			var d: Variant = m
+		7: var e: Variant? = u
+		8: boxed(u)
+		9: var f := Boxed(v = u)
+		10: var g: Result[Variant, int] = Ok(u)
+		11: var h: Variant = u if n > 0 else 1
+	return true
+
+@reflect func each(how: String) -> void:
+	slot = 0
+	var passed := 0
+	for n in 12:
+		if call("one", n, how) == true:
+			passed += 1
+	print(passed, " ", typeof(slot))
+
+
+#> 4.2.2.2a 3.1.3.2b 5.3.1a3: the script instance counts and not the class: the same script set once more keeps it, and a new view has the new one
+#> needs Godot
+#> call same_script()
+#>   true
+#> call new_view()
+#>   true
+#>   ! BindingTerminated at `var w: Variant = u`
+#> call missing()
+#>   true
+class Unit extends Node:
+	var hp := 5
+
+@reflect func same_script() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	u.set_script(Unit)
+	var v: Variant = u
+	var units: Array[Unit] = [u]
+	print(v == units[0])
+
+@reflect func new_view() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	n.set_script(null)
+	n.set_script(Unit)
+	var now := (n as Unit).unwrap()
+	var v: Variant = now
+	print(v == n)
+	var w: Variant = u
+	print("not reached ", w == v)
+
+@reflect func missing() -> void:
+	var m: Unit? = None
+	var v: Variant = m
+	print(v == null)
+
+
+#> 4.2.2.2 6.1.1c: `self` is such a reference too
+#> needs Godot
+#> call given("off")
+#>   ! BindingTerminated at `return self`
+#> call given("again")
+#>   ! BindingTerminated at `return self`
+#> call given("live")
+#>   true
+#> call joined("off")
+#>   ! BindingTerminated at `units.append(self)`
+#> call joined("again")
+#>   ! BindingTerminated at `units.append(self)`
+#> call joined("live")
+#>   1
+class Unit extends Node:
+	func lose(how: String) -> void:
+		var n: Node = self
+		if how != "live":
+			n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+
+	func give(how: String) -> Variant:
+		lose(how)
+		return self
+
+	func join(units: Array[Unit], how: String) -> void:
+		lose(how)
+		units.append(self)
+
+@reflect func given(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	print(u.give(how) == u)
+
+@reflect func joined(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var units: Array[Unit] = []
+	u.join(units, how)
+	print(units.size())
+
+
+#> 4.1.3.1a 6.1.1c: over several lines the error is in that of the reference
+#> needs Godot
+#> call in_array()
+#>   ! BindingTerminated at `item,`
+#> call in_table()
+#>   ! BindingTerminated at `"b": value,`
+#> call in_key()
+#>   ! BindingTerminated at `key: 1,`
+#> call in_call()
+#>   ! BindingTerminated at `argument)`
+#> call in_typed()
+#>   ! BindingTerminated at `unit,`
+#> call in_typed_table()
+#>   ! BindingTerminated at `2: entry,`
+#> call in_typed_key()
+#>   ! BindingTerminated at `typed_key: 1,`
+#> call in_append()
+#>   ! BindingTerminated at `added)`
+#> call in_rest()
+#>   ! BindingTerminated at `last)`
+class Unit extends Node:
+	var hp := 5
+
+func off() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	u.set_script(null)
+	return u
+
+func live() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+func heard(a: int, _v: Variant) -> void:
+	print("not reached ", a)
+
+func count(...units: Array[Unit]) -> int:
+	return units.size()
+
+@reflect func in_array() -> void:
+	var item := off()
+	var xs: Array[Variant] = [
+		1,
+		item,
+		2,
+	]
+	print("not reached ", xs.size())
+
+@reflect func in_table() -> void:
+	var value := off()
+	var d: Dictionary = {
+		"a": 1,
+		"b": value,
+		"c": 2,
+	}
+	print("not reached ", d.size())
+
+@reflect func in_key() -> void:
+	var key := off()
+	var d: Dictionary = {
+		"a": 1,
+		key: 1,
+	}
+	print("not reached ", d.size())
+
+@reflect func in_call() -> void:
+	var argument := off()
+	heard(
+		1,
+		argument)
+
+@reflect func in_typed() -> void:
+	var unit := off()
+	var xs: Array[Unit] = [
+		live(),
+		unit,
+		live(),
+	]
+	print("not reached ", xs.size())
+
+@reflect func in_typed_table() -> void:
+	var entry := off()
+	var d: Dictionary[int, Unit] = {
+		1: live(),
+		2: entry,
+	}
+	print("not reached ", d.size())
+
+@reflect func in_typed_key() -> void:
+	var typed_key := off()
+	var d: Dictionary[Unit, int] = {
+		live(): 0,
+		typed_key: 1,
+	}
+	print("not reached ", d.size())
+
+@reflect func in_append() -> void:
+	var added := off()
+	var xs: Array[Unit] = []
+	xs.append(
+		added)
+	print("not reached ", xs.size())
+
+@reflect func in_rest() -> void:
+	var last := off()
+	print("not reached ", count(
+		live(),
+		last))
+
+
+#> 6.1.1c 4.1.2.1 3.5.2.2c: a container of Variants does not take such a reference, and stays as it was
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `var a: Array = [u]`
+#>   ! BindingTerminated at `var b: Array[Variant] = [1, u]`
+#>   ! BindingTerminated at `var c: Variant = [u]`
+#>   ! BindingTerminated at `bare.append(u)`
+#>   ! BindingTerminated at `bare.push_front(u)`
+#>   ! BindingTerminated at `bare.insert(0, u)`
+#>   ! BindingTerminated at `bare[0] = u`
+#>   ! BindingTerminated at `bare.fill(u)`
+#>   ! BindingTerminated at `items.append(u)`
+#>   ! BindingTerminated at `items.set(0, u)`
+#>   ! BindingTerminated at `count(u)`
+#>   0 true true
+#> call each("again")
+#>   ! BindingTerminated at `var a: Array = [u]`
+#>   ! BindingTerminated at `var b: Array[Variant] = [1, u]`
+#>   ! BindingTerminated at `var c: Variant = [u]`
+#>   ! BindingTerminated at `bare.append(u)`
+#>   ! BindingTerminated at `bare.push_front(u)`
+#>   ! BindingTerminated at `bare.insert(0, u)`
+#>   ! BindingTerminated at `bare[0] = u`
+#>   ! BindingTerminated at `bare.fill(u)`
+#>   ! BindingTerminated at `items.append(u)`
+#>   ! BindingTerminated at `items.set(0, u)`
+#>   ! BindingTerminated at `count(u)`
+#>   0 true true
+#> call each("freed")
+#>   11 false false
+#> call each("live")
+#>   11 false false
+class Unit extends Node:
+	var hp := 5
+
+var bare: Array = [1, 2]
+var items: Array[Variant] = [1, 2]
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+func count(...xs: Array[Variant]) -> int:
+	return xs.size()
+
+@reflect func one(n: int, how: String) -> bool:
+	var u := made(how)
+	match n:
+		0: var a: Array = [u]
+		1: var b: Array[Variant] = [1, u]
+		2: var c: Variant = [u]
+		3: bare.append(u)
+		4: bare.push_front(u)
+		5: bare.insert(0, u)
+		6: bare[0] = u
+		7: bare.fill(u)
+		8: items.append(u)
+		9: items.set(0, u)
+		10: count(u)
+	return true
+
+@reflect func each(how: String) -> void:
+	var passed := 0
+	for n in 11:
+		if call("one", n, how) == true:
+			passed += 1
+	print(passed, " ", bare == [1, 2], " ", items == [1, 2])
+
+
+#> 6.1.1c 4.1.2.1 4.4.2: nor does a dictionary with Variants for its values or its keys
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `var a: Dictionary = {"a": u}`
+#>   ! BindingTerminated at `var b: Dictionary = {u: 1}`
+#>   ! BindingTerminated at `var c: Dictionary[String, Variant] = {"a": u}`
+#>   ! BindingTerminated at `var d: Dictionary[Variant, int] = {u: 1}`
+#>   ! BindingTerminated at `bare["a"] = u`
+#>   ! BindingTerminated at `bare["b"] = u`
+#>   ! BindingTerminated at `bare[u] = 1`
+#>   ! BindingTerminated at `bare.set("c", u)`
+#>   ! BindingTerminated at `bare.get_or_add("d", u)`
+#>   ! BindingTerminated at `items["a"] = u`
+#>   ! BindingTerminated at `items[u] = 1`
+#>   ! BindingTerminated at `items.get_or_add(u, 1)`
+#>   0 true 1 1
+#> call each("again")
+#>   ! BindingTerminated at `var a: Dictionary = {"a": u}`
+#>   ! BindingTerminated at `var b: Dictionary = {u: 1}`
+#>   ! BindingTerminated at `var c: Dictionary[String, Variant] = {"a": u}`
+#>   ! BindingTerminated at `var d: Dictionary[Variant, int] = {u: 1}`
+#>   ! BindingTerminated at `bare["a"] = u`
+#>   ! BindingTerminated at `bare["b"] = u`
+#>   ! BindingTerminated at `bare[u] = 1`
+#>   ! BindingTerminated at `bare.set("c", u)`
+#>   ! BindingTerminated at `bare.get_or_add("d", u)`
+#>   ! BindingTerminated at `items["a"] = u`
+#>   ! BindingTerminated at `items[u] = 1`
+#>   ! BindingTerminated at `items.get_or_add(u, 1)`
+#>   0 true 1 1
+#> call each("live")
+#>   12 false 5 3
+class Unit extends Node:
+	var hp := 5
+
+var bare: Dictionary = {"a": 1}
+var items: Dictionary[Variant, Variant] = {"a": 1}
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how != "live":
+		n.set_script(null)
+	if how == "again":
+		n.set_script(Unit)
+	return u
+
+@reflect func one(n: int, how: String) -> bool:
+	var u := made(how)
+	match n:
+		0: var a: Dictionary = {"a": u}
+		1: var b: Dictionary = {u: 1}
+		2: var c: Dictionary[String, Variant] = {"a": u}
+		3: var d: Dictionary[Variant, int] = {u: 1}
+		4: bare["a"] = u
+		5: bare["b"] = u
+		6: bare[u] = 1
+		7: bare.set("c", u)
+		8: bare.get_or_add("d", u)
+		9: items["a"] = u
+		10: items[u] = 1
+		11: items.get_or_add(u, 1)
+	return true
+
+@reflect func each(how: String) -> void:
+	var passed := 0
+	for n in 12:
+		if call("one", n, how) == true:
+			passed += 1
+	print(passed, " ", bare["a"] == 1, " ", bare.size(), " ", items.size())
+
+
+#> 4.4.2 6.1.1c 3.1.1.5: what a dictionary with Variants for its keys is asked for becomes a Variant first
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `var a := bare.has(u)`
+#>   ! BindingTerminated at `var b := u in bare`
+#>   ! BindingTerminated at `var c: Variant = bare.get(u, 0)`
+#>   ! BindingTerminated at `var d: Variant = bare[u]`
+#>   ! BindingTerminated at `var e := bare.erase(u)`
+#>   ! BindingTerminated at `var f := items.has(u)`
+#>   ! BindingTerminated at `var g := u in items`
+#>   ! BindingTerminated at `var h := items.get(u, 0)`
+#>   ! BindingTerminated at `var i := items[u]`
+#>   ! BindingTerminated at `var j := items.erase(u)`
+#>   0 1 1
+#> call each("again")
+#>   ! BindingTerminated at `var a := bare.has(u)`
+#>   ! BindingTerminated at `var b := u in bare`
+#>   ! BindingTerminated at `var c: Variant = bare.get(u, 0)`
+#>   ! BindingTerminated at `var d: Variant = bare[u]`
+#>   ! BindingTerminated at `var e := bare.erase(u)`
+#>   ! BindingTerminated at `var f := items.has(u)`
+#>   ! BindingTerminated at `var g := u in items`
+#>   ! BindingTerminated at `var h := items.get(u, 0)`
+#>   ! BindingTerminated at `var i := items[u]`
+#>   ! BindingTerminated at `var j := items.erase(u)`
+#>   0 1 1
+#> call each("live")
+#>   10 0 0
+#> call gone()
+#>   true true 1 1
+#>   true 0
+class Unit extends Node:
+	var hp := 5
+
+@reflect func one(n: int, u_now: Node, bare: Dictionary, how: String) -> bool:
+	var u := (u_now as Unit).unwrap()
+	var items := kept
+	lose(u, how)
+	match n:
+		0: var a := bare.has(u)
+		1: var b := u in bare
+		2: var c: Variant = bare.get(u, 0)
+		3: var d: Variant = bare[u]
+		4: var e := bare.erase(u)
+		5: var f := items.has(u)
+		6: var g := u in items
+		7: var h := items.get(u, 0)
+		8: var i := items[u]
+		9: var j := items.erase(u)
+	return true
+
+var kept: Dictionary[Variant, int] = {}
+
+func lose(n: Node, how: String) -> void:
+	if how != "live":
+		n.set_script(null)
+	if how == "again":
+		n.set_script(Unit)
+
+@reflect func each(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	var bare: Dictionary = {n: 1}
+	kept = {n: 1}
+	var passed := 0
+	for i in 10:
+		n.set_script(Unit)
+		if call("one", i, n, bare, how) == true:
+			passed += 1
+	print(passed, " ", bare.size(), " ", kept.size())
+
+# Of these two only the one that the engine cannot share says what it finds for an object that is gone.
+@reflect func gone() -> void:
+	var u := Unit.new()
+	var n: Node = u
+	var d: Dictionary[Variant, int] = {n: 1}
+	u.free()
+	print(d.has(u), " ", u in d, " ", d.get(u, 0), " ", d[u])
+	print(d.erase(u), " ", d.size())
+
+
+#> 6.1.1c 6.3.2.1g: the engine gets none for a parameter that is a Variant
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `set_meta("u", u)`
+#>   ! BindingTerminated at `set("slot", u)`
+#>   ! BindingTerminated at `var a := Callable(self, "takes").bind(u)`
+#>   ! BindingTerminated at `var b := hash(u)`
+#>   ! BindingTerminated at `var c := typeof(u)`
+#>   ! BindingTerminated at `var d := is_same(u, self)`
+#>   ! BindingTerminated at `var e := is_same(self, u)`
+#>   ! BindingTerminated at `var f := JSON.stringify(u)`
+#>   0 false 2
+#> call each("again")
+#>   ! BindingTerminated at `set_meta("u", u)`
+#>   ! BindingTerminated at `set("slot", u)`
+#>   ! BindingTerminated at `var a := Callable(self, "takes").bind(u)`
+#>   ! BindingTerminated at `var b := hash(u)`
+#>   ! BindingTerminated at `var c := typeof(u)`
+#>   ! BindingTerminated at `var d := is_same(u, self)`
+#>   ! BindingTerminated at `var e := is_same(self, u)`
+#>   ! BindingTerminated at `var f := JSON.stringify(u)`
+#>   0 false 2
+#> call each("live")
+#>   8 true 24
+#> call gone()
+#>   true 24 true
+#>   true true
+class Unit extends Node:
+	var hp := 5
+
+@reflect var slot: Variant = 0
+
+@reflect func takes(u: Unit) -> void:
+	print("took ", u.hp)
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how != "live":
+		n.set_script(null)
+	if how == "again":
+		n.set_script(Unit)
+	return u
+
+@reflect func one(n: int, how: String) -> bool:
+	var u := made(how)
+	match n:
+		0: set_meta("u", u)
+		1: set("slot", u)
+		2: var a := Callable(self, "takes").bind(u)
+		3: var b := hash(u)
+		4: var c := typeof(u)
+		5: var d := is_same(u, self)
+		6: var e := is_same(self, u)
+		7: var f := JSON.stringify(u)
+	return true
+
+@reflect func each(how: String) -> void:
+	var passed := 0
+	for n in 8:
+		if call("one", n, how) == true:
+			passed += 1
+	print(passed, " ", has_meta("u"), " ", typeof(slot))
+
+# An object that is gone is taken by a parameter that is a Variant.
+@reflect func gone() -> void:
+	var lost := Unit.new()
+	var n: Node = lost
+	lost.free()
+	print(hash(lost) == hash(n), " ", typeof(lost), " ", is_same(lost, n))
+	set_meta("gone", lost)
+	set("slot", lost)
+	print(has_meta("gone"), " ", slot == lost)
+
+
+#> 6.1.1c 6.3.2.1d 6.3.2.1g 6.1.2.1d2: a call by name does not begin with it, and one with an object that is gone fails as before
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `call("takes", u)`
+#>   ! BindingTerminated at `callv("takes", [u])`
+#>   ! BindingTerminated at `Callable(self, "takes").call(u)`
+#>   ! BindingTerminated at `Callable(self, "takes").callv([u])`
+#>   0
+#> call each("again")
+#>   ! BindingTerminated at `call("takes", u)`
+#>   ! BindingTerminated at `callv("takes", [u])`
+#>   ! BindingTerminated at `Callable(self, "takes").call(u)`
+#>   ! BindingTerminated at `Callable(self, "takes").callv([u])`
+#>   0
+#> call each("live")
+#>   took 5
+#>   took 5
+#>   took 5
+#>   took 5
+#>   4
+#> call one(0, "freed")
+#>   ! CallFailed at `call("takes", u)`
+#> call one(1, "freed")
+#>   ! CallFailed at `callv("takes", [u])`
+#> call one(2, "freed")
+#>   ! CallFailed at `Callable(self, "takes").call(u)`
+class Unit extends Node:
+	var hp := 5
+
+@reflect func takes(u: Unit) -> void:
+	print("took ", u.hp)
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+@reflect func one(n: int, how: String) -> bool:
+	var u := made(how)
+	match n:
+		0: call("takes", u)
+		1: callv("takes", [u])
+		2: Callable(self, "takes").call(u)
+		3: Callable(self, "takes").callv([u])
+	return true
+
+@reflect func each(how: String) -> void:
+	var passed := 0
+	for n in 4:
+		if call("one", n, how) == true:
+			passed += 1
+	print(passed)
+
+
+#> 6.1.1c 6.3.1.3: nor does a remote call, by the name of the method or by a text
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `far.takes.rpc(u)`
+#>   ! BindingTerminated at `far.takes.rpc_id(1, u)`
+#>   ! BindingTerminated at `far.rpc("takes", u)`
+#>   0
+#> call each("again")
+#>   ! BindingTerminated at `far.takes.rpc(u)`
+#>   ! BindingTerminated at `far.takes.rpc_id(1, u)`
+#>   ! BindingTerminated at `far.rpc("takes", u)`
+#>   0
+#> call each("live")
+#>   took 5
+#>   took 5
+#>   took 5
+#>   3
+class Unit extends Node:
+	var hp := 5
+
+class Far extends Node:
+	@rpc("call_local") func takes(u: Unit) -> void:
+		print("took ", u.hp)
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+@reflect func one(n: int, how: String, far: Far) -> bool:
+	var u := made(how)
+	match n:
+		0: far.takes.rpc(u)
+		1: far.takes.rpc_id(1, u)
+		2: far.rpc("takes", u)
+	return true
+
+@reflect func each(how: String) -> void:
+	var far := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(far)
+	var passed := 0
+	for n in 3:
+		if call("one", n, how, far) == true:
+			passed += 1
+	print(passed)
+	far.free()
+
+
+#> 6.1.1c 3.4.1a: a signal is not sent with it, and those who wait for one call still do
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `sent.emit(u)`
+#>   ! BindingTerminated at `own.emit(u)`
+#>   ! BindingTerminated at `emit_signal("sent", u)`
+#>   ! BindingTerminated at `Signal(self, "sent").emit(u)`
+#>   0 true true
+#> call each("again")
+#>   ! BindingTerminated at `sent.emit(u)`
+#>   ! BindingTerminated at `own.emit(u)`
+#>   ! BindingTerminated at `emit_signal("sent", u)`
+#>   ! BindingTerminated at `Signal(self, "sent").emit(u)`
+#>   0 true true
+#> call each("freed")
+#>   heard false
+#>   heard false
+#>   4 false false
+#> call each("live")
+#>   heard true
+#>   heard true
+#>   4 false false
+class Unit extends Node:
+	var hp := 5
+
+@reflect signal sent(v: Variant)
+signal own(v: Variant)
+
+func heard(v: Variant) -> void:
+	print("heard ", is_instance_valid(v))
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+@reflect func one(n: int, how: String) -> bool:
+	var u := made(how)
+	match n:
+		0: sent.emit(u)
+		1: own.emit(u)
+		2: emit_signal("sent", u)
+		3: Signal(self, "sent").emit(u)
+	return true
+
+@reflect func each(how: String) -> void:
+	if !sent.is_connected(heard):
+		sent.connect(heard, CONNECT_ONE_SHOT)
+	if !own.is_connected(heard):
+		own.connect(heard, CONNECT_ONE_SHOT)
+	var passed := 0
+	for n in 4:
+		if call("one", n, how) == true:
+			passed += 1
+	print(passed, " ", sent.is_connected(heard), " ", own.is_connected(heard))
+
+
+#> 6.1.1c 3.3.1d: nothing waits with it for the end of the frame
+#> needs Godot
+#> call each("off")
+#>   ! BindingTerminated at `set_deferred("slot", u)`
+#>   ! BindingTerminated at `call_deferred("takes", u)`
+#>   ! BindingTerminated at `Callable(self, "takes").call_deferred(u)`
+#>   ! BindingTerminated at `heard.call_deferred(u)`
+#>   ! BindingTerminated at `takes.call_deferred(u)`
+#>   0
+#> frame
+#> call each("again")
+#>   ! BindingTerminated at `set_deferred("slot", u)`
+#>   ! BindingTerminated at `call_deferred("takes", u)`
+#>   ! BindingTerminated at `Callable(self, "takes").call_deferred(u)`
+#>   ! BindingTerminated at `heard.call_deferred(u)`
+#>   ! BindingTerminated at `takes.call_deferred(u)`
+#>   0
+#> frame
+#> call show()
+#>   0
+class Unit extends Node:
+	var hp := 5
+
+@reflect var slot: Variant = 0
+
+@reflect func takes(u: Unit) -> void:
+	print("took ", u.hp)
+
+func heard(_v: Variant) -> void:
+	print("heard")
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	n.set_script(null)
+	if how == "again":
+		n.set_script(Unit)
+	return u
+
+@reflect func one(n: int, how: String) -> bool:
+	var u := made(how)
+	match n:
+		0: set_deferred("slot", u)
+		1: call_deferred("takes", u)
+		2: Callable(self, "takes").call_deferred(u)
+		3: heard.call_deferred(u)
+		4: takes.call_deferred(u)
+	return true
+
+@reflect func each(how: String) -> void:
+	var passed := 0
+	for n in 5:
+		if call("one", n, how) == true:
+			passed += 1
+	print(passed)
+
+@reflect func show() -> void:
+	print(slot)
+
+
+#> 3.3.4a 6.1.1c: what `bind` keeps becomes a Variant when the function is called
+#> needs Godot
+#> call bound("off")
+#>   bound
+#>   ! BindingTerminated at `f.call()`
+#> call bound("again")
+#>   bound
+#>   ! BindingTerminated at `f.call()`
+#> call bound("live")
+#>   bound
+#>   heard
+class Unit extends Node:
+	var hp := 5
+
+func heard(_v: Variant) -> void:
+	print("heard")
+
+@reflect func bound(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var f := heard.bind(u)
+	var n: Node = u
+	if how != "live":
+		n.set_script(null)
+	if how == "again":
+		n.set_script(Unit)
+	print("bound")
+	f.call()
+
+
+#> 3.2.4e 3.2.4i 3.2.4h 6.1.1c: each item of a written array becomes a Variant where it is used as one
+#> needs Godot
+#> call listed("off")
+#>   ! BindingTerminated at `heard.callv([u])`
+#> call listed("again")
+#>   ! BindingTerminated at `heard.callv([u])`
+#> call looped("off")
+#>   round 1
+#>   ! BindingTerminated at `for x: Variant in [1, u, 2]:`
+#> call looped("again")
+#>   round 1
+#>   ! BindingTerminated at `for x: Variant in [1, u, 2]:`
+class Unit extends Node:
+	var hp := 5
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	n.set_script(null)
+	if how == "again":
+		n.set_script(Unit)
+	return u
+
+func heard(_v: Variant) -> void:
+	print("heard")
+
+@reflect func listed(how: String) -> void:
+	var u := made(how)
+	heard.callv([u])
+
+@reflect func looped(how: String) -> void:
+	var u := made(how)
+	for x: Variant in [1, u, 2]:
+		print("round ", x)

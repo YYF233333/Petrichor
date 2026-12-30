@@ -1,0 +1,388 @@
+#> each case is a program
+# §4.2.2 point 2: what asks nothing of a reference whose script instance is gone. "off" has its script taken off, "again" has
+# a new instance of the same class since, "freed" is an object that is gone, and "live" has lost nothing.
+
+
+#> 4.2.2.2b 4.4.2g 3.2.4a 4.5.3.1: comparing it with a Variant is by the object, in each way that compares
+#> needs Godot
+#> call compared("off")
+#>   true true false
+#>   true true true
+#>   true true false
+#>   true true true 1 1 1
+#>   true true true Some("a")
+#>   1 1
+#>   same
+#>   true
+#> call compared("again")
+#>   true true false
+#>   true true true
+#>   true true false
+#>   true true true 1 1 1
+#>   true true true Some("a")
+#>   1 1
+#>   same
+#>   true
+#> call compared("freed")
+#>   true true false
+#>   true true true
+#>   true true false
+#>   true true true 1 1 1
+#>   true true true Some("a")
+#>   1 1
+#>   same
+#>   true
+#> call compared("live")
+#>   true true false
+#>   true true true
+#>   true true false
+#>   true true true 1 1 1
+#>   true true true Some("a")
+#>   1 1
+#>   same
+#>   true
+interface Named:
+	func who() -> String
+
+class Unit extends Node implements Named:
+	pub func who() -> String:
+		return "unit"
+
+func made(how: String) -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	return u
+
+func equals[T: Native](x: T, v: Variant) -> bool:
+	return v == x
+
+@reflect func compared(how: String) -> void:
+	var u := made(how)
+	var n: Node = u
+	var v: Variant = n
+	var m: Unit? = u
+	var w: Named = u
+	print(v == u, " ", u == v, " ", v != u)
+	print(v == m, " ", m == v, " ", v == w)
+	print(v in [u], " ", u in [v], " ", v not in [u])
+	var xs: Array[Variant] = [1, n]
+	print(u in xs, " ", xs.has(u), " ", xs.has(m), " ", xs.find(u), " ", xs.rfind(u), " ", xs.count(u))
+	var bare: Array = [1, n]
+	var d: Dictionary[String, Variant] = {"a": n}
+	print(u in bare, " ", bare.has(u), " ", bare.has(w), " ", d.find_key(u))
+	xs.erase(u)
+	bare.erase(u)
+	print(xs.size(), " ", bare.size())
+	match v:
+		u: print("same")
+		_: print("other")
+	print(equals(u, v))
+
+
+#> 3.1.3 3.1.3a 3.1.3.2a 4.2.2.2b: what it is tested for is what its type says, what its script instance was, or what the object is now
+#> needs Godot
+#> call tested("off")
+#>   true true false false false
+#> call tested("again")
+#>   true true false true true
+#> call tested("freed")
+#>   true true false false false
+#> call tested("live")
+#>   true true true true true
+interface Named:
+	func who() -> String
+
+class Unit extends Node implements Named:
+	pub func who() -> String:
+		return "unit"
+
+@reflect func tested(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	var w: Named = u
+	var s: Script = Unit
+	print(is_instance_of(u, TYPE_OBJECT), " ", u is Unit, " ", w is Unit, " ", is_instance_of(u, s), " ", n is Unit)
+
+
+#> 6.4.2 6.1.1c 4.2.2.2b: it is shown, asked whether the object is there, and used for what the engine's class has
+#> needs Godot
+#> call shown("off")
+#>   true true true
+#>   true true 0
+#> call shown("again")
+#>   true true true
+#>   true true 0
+class Unit extends Node:
+	var hp := 5
+
+@reflect func shown(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	n.set_script(null)
+	if how == "again":
+		n.set_script(Unit)
+	print(str(u) == str(n), " ", "%s" % u == str(n), " ", "%s" % [u] == str(n))
+	print(is_instance_valid(u), " ", weakref(u).get_ref() == n, " ", u.get_child_count())
+
+
+#> 4.2.2.2b 6.1.1c: a reference that goes up to the engine's class leaves the script instance behind, so it can go anywhere
+#> needs Godot
+#> call gone_up("off")
+#>   true true true
+#>   2 2 true
+#>   1 2 true 1
+#>   1
+#> call gone_up("again")
+#>   true true true
+#>   2 2 true
+#>   1 2 true 1
+#>   1
+class Unit extends Node:
+	var hp := 5
+
+func node_of(x: Unit) -> Node:
+	return x
+
+@reflect func gone_up(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	n.set_script(null)
+	if how == "again":
+		n.set_script(Unit)
+	var a: Variant = n
+	var b: Variant = u as Node
+	var c: Variant = node_of(u)
+	print(a == n, " ", b == n, " ", c == n)
+	var nodes: Array[Node] = [u]
+	nodes.append(u)
+	nodes[0] = u
+	var objects: Array[Object?] = [None, u]
+	print(nodes.size(), " ", objects.size(), " ", nodes[0] == u)
+	var by_node: Dictionary[Node, int] = {u: 1}
+	by_node[u] = 2
+	var of_nodes: Dictionary[int, Node] = {1: u}
+	print(by_node.size(), " ", by_node[n], " ", by_node.has(u), " ", of_nodes.size())
+	var holder := Node.new()
+	holder.add_child(u)
+	print(holder.get_child_count())
+	holder.free()
+
+
+#> 4.2.2.2b 3.3.4a 3.2.4e 6.1.2.2d: what stays in this language hands it on as it is
+#> needs Godot
+#> call within("off")
+#>   heard true
+#>   heard true
+#>   heard true
+#>   heard true
+#>   true true true
+#>   2 true true 1
+#> call within("again")
+#>   heard true
+#>   heard true
+#>   heard true
+#>   heard true
+#>   true true true
+#>   2 true true 1
+#> call within("freed")
+#>   heard true
+#>   heard true
+#>   heard true
+#>   heard true
+#>   true true true
+#>   2 true true 1
+class Unit extends Node:
+	var hp := 5
+
+struct Kept:
+	var unit: Unit
+
+signal own(u: Unit)
+@reflect var place: Unit?
+var node: Node?
+
+func heard(u: Unit) -> void:
+	print("heard ", node == u)
+
+@reflect func within(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	elif how != "live":
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	node = n
+	heard(u)
+	if !own.is_connected(heard):
+		own.connect(heard)
+	own.emit(u)
+	heard.callv([u])
+	heard.bind(u).call()
+	place = u
+	var f := func() -> Unit: return u
+	var k := Kept(unit = u)
+	print(place == u, " ", f.call() == n, " ", k.unit == n)
+	var kepts: Array[Kept] = [k]
+	kepts.append(k)
+	var d: Dictionary[Unit, int?] = {u: 1}
+	d[u] = 2
+	print(kepts.size(), " ", kepts[1].unit == n, " ", d.has(u), " ", d.size())
+
+
+#> 3.5.2.2b 6.1.2.2d 6.1.2.3b: the arrays of the keys and the values that a table of this language gives have each of them
+#> needs Godot
+#> call listed("off")
+#>   1 1
+#>   true true
+#> call listed("again")
+#>   1 1
+#>   true true
+#> call listed("freed")
+#>   1 1
+#>   true true
+class Unit extends Node:
+	var hp := 5
+
+@reflect func listed(how: String) -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	else:
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	var d: Dictionary[Unit, int?] = {u: 1}
+	var by_list: Dictionary[Array[int], Unit] = {[1]: u}
+	print(d.keys().size(), " ", by_list.values().size())
+	for k in d:
+		print(k == n, " ", by_list[[1]] == n)
+
+
+#> 3.1.1.5 6.1.2.2d 6.1.2.1a2: a shared array goes over as a whole, and nobody looks at its items
+#> needs Godot
+#> call whole("off")
+#>   2 2 2
+#> call whole("again")
+#>   2 2 2
+#> call whole("freed")
+#>   2 2 2
+class Unit extends Node:
+	var hp := 5
+
+func fresh() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+@reflect func whole(how: String) -> void:
+	var u := fresh()
+	var xs: Array[Unit] = [fresh(), u]
+	var n: Node = u
+	if how == "freed":
+		n.free()
+	else:
+		n.set_script(null)
+		if how == "again":
+			n.set_script(Unit)
+	var v: Variant = xs
+	var bare: Array = xs
+	set_meta("units", xs)
+	print((v as Array).unwrap().size(), " ", bare.size(), " ", (get_meta("units") as Array).unwrap().size())
+
+
+#> 6.1.2.2e 6.1.2.1a: a plain array that is one of these takes what has the script now, and refuses a node without it
+#> needs Godot
+#> call through_plain()
+#>   2
+#>   ! ElementType at `bare.append(m)`
+class Unit extends Node:
+	var hp := 5
+
+@reflect func through_plain() -> void:
+	var xs: Array[Unit] = [Unit.new()]
+	var bare: Array = xs
+	xs[0].queue_free()
+	var n: Node = Unit.new()
+	n.queue_free()
+	n.set_script(null)
+	n.set_script(Unit)
+	bare.append(n)
+	print(xs.size())
+	var m: Node = Unit.new()
+	m.queue_free()
+	m.set_script(null)
+	bare.append(m)
+	print("not reached")
+
+
+#> 6.4.1 6.1.1c 6.3.4b: an encoded value and a signal with its type refuse it by the names that they had
+#> needs Godot
+#> call each("off")
+#>   ! EncodeFailed at `var a := Variant(u)`
+#>   ! EncodeFailed at `var b := Array(kepts)`
+#>   ! BindingTerminated at `typed.emit(u)`
+#>   0
+#> call each("again")
+#>   ! EncodeFailed at `var a := Variant(u)`
+#>   ! EncodeFailed at `var b := Array(kepts)`
+#>   ! BindingTerminated at `typed.emit(u)`
+#>   0
+#> call each("live")
+#>   heard 5
+#>   3
+class Unit extends Node:
+	var hp := 5
+
+struct Kept:
+	var unit: Unit
+
+@reflect signal typed(u: Unit)
+
+func heard(u: Unit) -> void:
+	print("heard ", u.hp)
+
+@reflect func one(n: int, how: String) -> bool:
+	var u := Unit.new()
+	u.queue_free()
+	var o: Node = u
+	if how != "live":
+		o.set_script(null)
+	if how == "again":
+		o.set_script(Unit)
+	match n:
+		0: var a := Variant(u)
+		1:
+			var kepts: Array[Kept] = [Kept(unit = u)]
+			var b := Array(kepts)
+		2: typed.emit(u)
+	return true
+
+@reflect func each(how: String) -> void:
+	if !typed.is_connected(heard):
+		typed.connect(heard)
+	var passed := 0
+	for n in 3:
+		if call("one", n, how) == true:
+			passed += 1
+	print(passed)

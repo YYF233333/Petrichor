@@ -201,6 +201,23 @@ bool rows::dict_key(const Type &K, const Type &, Table a0, Lent a1, OptionOut ou
 	return true;
 }
 
+FaultKind rows::dict_check_key(const Type &K, const Type &, Table a0, Lent a1) {
+	if (!a0.native) {
+		return FaultKind::NONE;
+	}
+	const FaultKind fault = check_item(a1, true);
+	if (fault == FaultKind::BindingTerminated) {
+		// A hit keeps the stored key. Check the current script before asking
+		// the engine, which reports an error for a key outside its tag.
+		const Type *inner = maybe_object(K);
+		Slot current[exec::width::BINDING];
+		if (lend_reference(inner ? *inner : K, a1.at[0], current) && a0.shared().has(to_item(K, a1.at))) {
+			return FaultKind::NONE;
+		}
+	}
+	return fault;
+}
+
 FaultKind rows::dict_put(const Type &, const Type &V, Table a0, Lent a1, Owned a2, OptionOut out) {
 	if (!a0.native) {
 		const Variant entry = a0.shared().get(probe_key(a1), Variant());
@@ -220,6 +237,9 @@ FaultKind rows::dict_put(const Type &, const Type &V, Table a0, Lent a1, Owned a
 		}
 		out.set(old.has_value());
 		return FaultKind::NONE;
+	}
+	if (const FaultKind fault = check_item(a2.lend()); fault != FaultKind::NONE) {
+		return fault;
 	}
 	const NativeKey key(a0, a1);
 	if (key.twice) {

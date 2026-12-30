@@ -41,11 +41,11 @@ inductive Holder where
 abbrev Making := StateT (Array Var) (Judge St)
 
 /-- `e` is evaluated here, and stands for its value from then on. -/
-def keep (e : Exp) : Making (List Stm × Exp) := do
+def keep (e : Exp) (at_ : Option Out.Place := none) : Making (List Stm × Exp) := do
   if e matches .const .. | .var .. | .self .. then return ([], e)
   let x := (← get).size
   modify (·.push { name := "kept", type := e.type })
-  return ([.bind x e], .var x e.type)
+  return ([.bind x e], .var x e.type at_)
 
 def keepAll : List Exp → Making (List Stm × List Exp)
   | [] => return ([], [])
@@ -342,11 +342,11 @@ def assigned (n : UInt32) (op : SyntaxKinds.AssignOp) (to : Expr) (e : UInt32) (
       let (_, o) ← h.opened
       pure [o.write v]
     | none, .item .. => do
-      let (first, v) ← keep (← taken c e right)
+      let (first, v) ← keep (← taken c e right) (some (c.at_ e))
       let (_, o) ← h.opened
       pure (first ++ [o.write v])
     | none, h => do
-      let (first, v) ← keep (← taken c e right)
+      let (first, v) ← keep (← taken c e right) (some (c.at_ e))
       let (way, h) ← h.kept
       let (wholes, o) ← h.opened
       pure (first ++ way ++ wholes ++ [o.write v])

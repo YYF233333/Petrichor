@@ -21,6 +21,8 @@ inductive Operand where
   | ctx
   /-- The place of the step, which errors name. -/
   | site
+  /-- A trailing Site points at the item being stored. -/
+  | itemSite
   /-- The description of the type. -/
   | type (t : CoreK.TyId)
   | lit (l : CoreK.Lit)
@@ -77,7 +79,7 @@ def operandsOf (of : CoreK.TyId → M CoreK.TyId) (params : List CoreK.TyId) : M
   for p in params do
     match library.types[p.toNat]? with
     | some (.sum _ .context) => all := all.push .ctx
-    | some (.named "Site" _) => all := all.push .site
+    | some (.named "Site" _) => all := all.push (if wants.isEmpty then .site else .itemSite)
     | some (.named "Type" args) => match (args : Array CoreK.TyId)[0]? with
       | some t => all := all.push (.type (← of t))
       | none => stop "a row takes the description of no type"
@@ -232,8 +234,9 @@ def holdsFunction : Ty → Bool
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/
 def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   let external := (← read).externals
+  let name := if name == `variant.of && !ps.any Check.Builtin.Host.boundItem then `variant.inspect else name
   let passed : List Ty := match name, ps, t with
-    | `variant.of, ps, _ | `container.bare, ps, .builtin .bareDict => ps
+    | `variant.of, ps, _ | `variant.inspect, ps, _ | `container.bare, ps, .builtin .bareDict => ps
     | `variant.as, _, .option t | `variant.item, _, .option t => [t]
     | `func.to_callable, [.func _ req opt rest result], _ =>
       (if result = .void then [] else [result]) ++ req ++ opt ++ rest.toList

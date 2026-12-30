@@ -110,7 +110,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.1.1.3 | conv S to T?, one level more -> T? | make T? Some(conv #0) | those of S to T
 3.1.1.3 | conv X to Variant?, X? to Variant??, X a type parameter with Native -> Variant?, Variant?? | the first of the two lines above where X stands for a nullable type, else the second | those of S to T
 3.1.1.4 | conv Result[A, E] to Result[B, F] -> Result[B, F] | case #0 { Ok(x) -> make Ok(conv x), Err(e) -> make Err(conv e) } | those of the arms
-3.1.1.5 | conv T to Variant -> Variant | ask variant.of(#0) | EncodeFailed
+3.1.1.5 | conv T to Variant -> Variant | ask variant.of(#0) | BindingTerminated
 3.1.1.5 | conv Array[T] to Array -> Array | ask container.bare(#0) | EncodeFailed
 3.1.1.5 | conv Dictionary[K, V] to Dictionary -> Dictionary | ask container.bare(#0) | EncodeFailed
 3.1.1.5 | conv func(...) to Callable -> Callable | ask func.to_callable(#0) | -
@@ -143,6 +143,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.1.3.2 | x is C, x as C, x of a script class or interface -> C? | ask object.recast(#0), with a case for is | -
 3.1.3.2 | is_instance_of(x, T) -> bool | as x is T | -
 # With a number, one of the engine's TYPE_ ones, which variant.kind gives too.
+# Kind and script tests use variant.inspect for the first argument (§3.1.3).
 3.1.3.2 | is_instance_of(Variant, int) -> bool | eqInt(variant.kind(#0), #1) | -
 # Whether v holds an object that is there, and whose script is s or one below it. The engine's
 # Script.instance_has asks for s itself alone (core/object/script_language.h:208, 6b1d992).
@@ -201,7 +202,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.1 | op ==(T?, None) -> bool | case borrow #0 { None() -> true, Some(x) -> false } | -
 3.5.1 | op ==(Variant, null) -> bool | variant.isNil(#0) | -
 3.5.1 | op ==(T, T), T with parts or a type parameter -> bool | ask value.eq(#0, #1) | -
-3.5.1 | op ==(Variant, T), T native -> bool | ask value.eq(#0, ask variant.of(copy #1)) | -
+3.5.1 | op ==(Variant, T), T native -> bool | ask value.eq(#0, ask variant.inspect(copy #1)) | -
 3.5.1 | op !=(A, B) -> bool | notBool(A == B) | -
 3.5.1 | op <(int, int) -> bool | ltInt(#0, #1) | -
 3.5.1 | op <=(int, int) -> bool | leInt(#0, #1) | -
@@ -250,25 +251,26 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.2.1 | Result[T, E].err() -> E? | case #0 { Ok(x) -> make E? None, Err(e) -> make E? Some(e) } | -
 
 ## Array[T]; a bare Array is Array[Variant] here, with the differences of 3.5.2 point 2
-# i' is indexFrom(#1, @array.size(#0)).
+# i' is indexFrom(#1, @array.size(#0)). A swap of a script reference takes
+# the value from array.admit. Comparisons only need the object identity.
 4.5.1 | Array[T][i] -> T | copy @array.at(#0, i') | IndexOutOfRange ElementType
-4.5.1 | Array[T][i] = v -> () | swapIn array.at(#0, i', v) | IndexOutOfRange ReadOnly
+4.5.1 | Array[T][i] = v -> () | swapIn array.at(#0, i', v) | IndexOutOfRange ReadOnly BindingTerminated
 4.4.4 | Array[Variant][i] -> Variant | ask array.variant(#0, i') | IndexOutOfRange
 4.4.4 | Array[P][i], P a packed array -> P | ask packed.item(#0, i') | IndexOutOfRange ElementType
 4.5.1 | Array[T].get(i) -> T? | direct array.get(#0, #1) | ElementType
-4.5.1 | Array[T].set(i, T) -> () | as a[i] = v | IndexOutOfRange ReadOnly
+4.5.1 | Array[T].set(i, T) -> () | as a[i] = v | IndexOutOfRange ReadOnly BindingTerminated
 3.5.2.2 | Array[T].size() -> int | @array.size(#0) | -
 3.5.2.2 | Array[T].is_empty() -> bool | eqInt(@array.size(#0), 0) | -
 3.5.2.2 | Array[T].clear() -> () | ask array.swap_all(#0, ask array.new()); the old items go with the result | ReadOnly
 3.5.2.2 | Array[T].hash() -> int | ask value.hash(#0) | -
 4.5.1 | Array[T].assign(Array[S]) -> () | direct array.assign(#0, #1) | ReadOnly ElementType
-3.5.2.2 | Array[T].append(T), push_back(T) -> () | ask array.push(#0, #1) | ReadOnly
-3.5.2.2 | Array[T].push_front(T) -> () | ask array.insert(#0, 0, #1) | ReadOnly
+3.5.2.2 | Array[T].append(T), push_back(T) -> () | ask array.push(#0, #1) | ReadOnly BindingTerminated
+3.5.2.2 | Array[T].push_front(T) -> () | ask array.insert(#0, 0, #1) | ReadOnly BindingTerminated
 4.5.1 | Array[T].append_array(Array[S]) -> () | direct array.append_array(#0, #1) | ReadOnly ElementType
 4.5.1 | Array[T].resize(int) -> int | direct array.resize(#0, #1), then 0 | ReadOnly ResizeNegative NoDefault
-4.5.1 | Array[T].insert(int, T) -> int | ask array.insert(#0, i', #2), then 0 | ReadOnly IndexOutOfRange
+4.5.1 | Array[T].insert(int, T) -> int | ask array.insert(#0, i', #2), then 0 | ReadOnly IndexOutOfRange BindingTerminated
 4.5.1 | Array[T].remove_at(int) -> () | ask array.remove(#0, i') | ReadOnly IndexOutOfRange
-4.5.1 | Array[T].fill(T) -> () | direct array.fill(#0, #1) | ReadOnly
+4.5.1 | Array[T].fill(T) -> () | direct array.fill(#0, #1) | ReadOnly BindingTerminated
 4.5.1 | Array[T].erase(S) -> () | direct array.erase(#0, #1) | ReadOnly
 4.5.1 | Array[T].front() -> T | as a[0], raising EmptyContainer on an empty array | EmptyContainer ElementType
 4.5.1 | Array[T].back() -> T | as a[-1], raising EmptyContainer on an empty array | EmptyContainer ElementType
@@ -283,7 +285,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | Array[T].pop_front() -> T? | direct array.pop(#0, 0) | ReadOnly
 4.5.1 | Array[T].pop_at(int) -> T | ask array.remove(#0, i') | ReadOnly IndexOutOfRange
 4.5.1 | Array[T].sort() -> () | direct array.sort(#0) | ReadOnly CyclicOrder
-4.5.1 | Array[T].sort_custom(func(T, T) -> bool) -> () | direct array.sort_custom(#0, #1) | ReadOnly
+4.5.1 | Array[T].sort_custom(func(T, T) -> bool) -> () | direct array.sort_custom(#0, #1) | ReadOnly BindingTerminated
 4.5.1 | Array[T].shuffle() -> () | direct array.shuffle(#0) | ReadOnly
 4.5.1 | Array[T].reverse() -> () | direct array.reverse(#0) | ReadOnly
 4.5.1 | Array[T].bsearch(T, bool = true) -> int | direct array.bsearch(#0, #1, #2) | CyclicOrder
@@ -291,8 +293,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | Array[T].duplicate(bool = false) -> Array[T] | ask array.duplicate(#0), or ask value.deep_copy(#0) for true | -
 4.5.1 | Array[T].duplicate_deep(int = 1) -> Array[T] | ask value.deep_copy_resources(#0, #1) | RequiredMissing
 4.5.1 | Array[T].slice(int, int = size(), int = 1, bool = false) -> Array[T] | direct array.slice(#0, #1, #2, #3, #4) | StepZero
-4.5.1 | Array[T].map(func(T) -> U) -> Array[U] | direct array.map(#0, #1) | -
-4.5.1 | Array[T].filter(func(T) -> bool) -> Array[T] | direct array.filter(#0, #1) | -
+4.5.1 | Array[T].map(func(T) -> U) -> Array[U] | direct array.map(#0, #1) | BindingTerminated
+4.5.1 | Array[T].filter(func(T) -> bool) -> Array[T] | direct array.filter(#0, #1) | BindingTerminated
 4.5.1 | Array[T].any(func(T) -> bool) -> bool | direct array.any(#0, #1) | -
 4.5.1 | Array[T].all(func(T) -> bool) -> bool | direct array.all(#0, #1) | -
 4.5.1 | Array[T].reduce(func(U, T) -> U, U) -> U | direct array.reduce(#0, #1, #2) | -
@@ -301,24 +303,26 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.4.4 | Array[T].make_read_only() -> () | ask array.freeze(#0) | -
 3.5.2.2 | Array[T].is_read_only() -> bool | notBool(@array.writable(#0)) | -
 3.5.2.2 | Array[T].is_typed(), is_same_typed(Array), get_typed_builtin(), get_typed_class_name(), get_typed_script() -> int | ask Array.is_typed(#0) and alike, by the rule | -
-3.2.1 | [a, b] -> Array[T] | evaluate a, b into names, ask array.new(), then ask array.push of each | -
+3.2.1 | [a, b] -> Array[T] | evaluate a, b into names, ask array.new(), then ask array.push of each | BindingTerminated
 
 ## Dictionary[K, V]
+# Before a write can look up an object key, ask dict.check_key. This includes
+# the initial lookup of get_or_add and the check for an existing entry in merge.
 4.5.1 | Dictionary[K, V][k] -> V | direct dict.at(#0, #1) | KeyMissing ElementType
-4.5.1 | Dictionary[K, V][k] = v -> () | direct dict.set(#0, #1, #2) | ReadOnly ElementType
-4.5.1 | Dictionary[K, V].set(K, V) -> bool | as d[k] = v, then true | ReadOnly ElementType
-4.3.2 | Dictionary[K, V][k] op= v -> () | direct dict.lock(#0, #1), direct dict.at with the key it gave, the operator, direct dict.set with it | KeyMissing ElementType ReadOnly
+4.5.1 | Dictionary[K, V][k] = v -> () | direct dict.set(#0, #1, #2) | ReadOnly ElementType BindingTerminated ObjectFreed
+4.5.1 | Dictionary[K, V].set(K, V) -> bool | as d[k] = v, then true | ReadOnly ElementType BindingTerminated ObjectFreed
+4.3.2 | Dictionary[K, V][k] op= v -> () | direct dict.lock(#0, #1), direct dict.at with the key it gave, the operator, direct dict.set with it | KeyMissing ElementType ReadOnly BindingTerminated ObjectFreed
 4.5.1 | Dictionary[K, V].get(K) -> V? | @dict.value(#0, #1) | ElementType
 4.5.1 | Dictionary[K, V].get(K, V) -> V | case @dict.value(#0, #1) { Some(x) -> x, None() -> #2 } | ElementType
-4.5.1 | Dictionary[K, V].get_or_add(K, V) -> V | direct dict.get_or_put(#0, #1, #2) | ReadOnly ElementType
-4.5.1 | Dictionary[K, V].get_or_add(K) -> V | direct dict.get_or_add(#0, #1) | ReadOnly ElementType
+4.5.1 | Dictionary[K, V].get_or_add(K, V) -> V | direct dict.get_or_put(#0, #1, #2) | ReadOnly ElementType BindingTerminated ObjectFreed
+4.5.1 | Dictionary[K, V].get_or_add(K) -> V | direct dict.get_or_add(#0, #1) | ReadOnly ElementType BindingTerminated ObjectFreed
 3.5.2.2 | Dictionary[K, V].size() -> int | @dict.size(#0) | -
 3.5.2.2 | Dictionary[K, V].is_empty() -> bool | eqInt(@dict.size(#0), 0) | -
 3.5.2.2 | Dictionary[K, V].clear() -> () | ask dict.swap_all(#0, ask dict.new()); the old entries go with the result | ReadOnly
-4.5.1 | Dictionary[K, V].assign(Dictionary[J, U]) -> () | direct dict.assign(#0, #1) | ReadOnly ElementType
+4.5.1 | Dictionary[K, V].assign(Dictionary[J, U]) -> () | direct dict.assign(#0, #1) | ReadOnly ElementType BindingTerminated ObjectFreed
 4.5.1 | Dictionary[K, V].sort() -> () | direct dict.sort(#0) | ReadOnly CyclicOrder
-4.5.1 | Dictionary[K, V].merge(Dictionary[J, U], bool = false) -> () | direct dict.merge(#0, #1, #2) | ReadOnly ElementType
-4.5.1 | Dictionary[K, V].merged(Dictionary[J, U], bool = false) -> Dictionary[K, V] | direct dict.merge on ask dict.duplicate(#0) | ElementType
+4.5.1 | Dictionary[K, V].merge(Dictionary[J, U], bool = false) -> () | direct dict.merge(#0, #1, #2) | ReadOnly ElementType BindingTerminated ObjectFreed
+4.5.1 | Dictionary[K, V].merged(Dictionary[J, U], bool = false) -> Dictionary[K, V] | direct dict.merge on ask dict.duplicate(#0) | ElementType BindingTerminated ObjectFreed
 4.5.1 | Dictionary[K, V].has(K) -> bool | @dict.has(#0, #1) | ElementType
 4.5.1 | Dictionary[K, V].has_all(Array[K]) -> bool | direct dict.has_all(#0, #1) | ElementType
 4.5.1 | Dictionary[K, V].find_key(S) -> K? | direct dict.find_key(#0, #1) | ElementType
@@ -333,12 +337,12 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.2.2 | Dictionary[K, V].is_read_only() -> bool | notBool(@dict.writable(#0)) | -
 3.5.2.2 | Dictionary[K, V].is_typed(), is_typed_key(), is_typed_value(), is_same_typed(Dictionary), is_same_typed_key(Dictionary), is_same_typed_value(Dictionary) -> bool | ask Dictionary.is_typed(#0) and alike, by the rule | -
 3.5.2.2 | Dictionary[K, V].get_typed_key_builtin(), get_typed_value_builtin(), get_typed_key_class_name(), get_typed_value_class_name(), get_typed_key_script(), get_typed_value_script() -> int | ask Dictionary.get_typed_key_builtin(#0) and alike, by the rule | -
-3.2.1 | {a: b} -> Dictionary[K, V] | evaluate a, b into names, ask dict.new(), then direct dict.set of each | -
+3.2.1 | {a: b} -> Dictionary[K, V] | evaluate a, b into names, ask dict.new(), then direct dict.set of each | BindingTerminated ObjectFreed
 4.4.4 | Dictionary.values() -> Array[Variant] | ask dict.raw.values(#0), copied into an untyped array | -
 4.5.1 | Dictionary.duplicate(bool = false) -> Dictionary | shallow copy by ask dict.raw.duplicate(#0), deep by ask value.deep_copy(#0) | -
-4.5.1 | Dictionary.merged(Dictionary[J, U], bool = false) -> Dictionary | merge on ask dict.raw.duplicate(#0) | ElementType
+4.5.1 | Dictionary.merged(Dictionary[J, U], bool = false) -> Dictionary | merge on ask dict.raw.duplicate(#0) | ElementType BindingTerminated ObjectFreed
 4.4.4 | Dictionary[k] -> Variant | ask dict.raw.get(#0, #1), None raises KeyMissing | KeyMissing
-4.4.4 | Dictionary[k] = v, set(Variant, Variant) -> bool | ask dict.raw.set(#0, #1, #2) | ReadOnly
+4.4.4 | Dictionary[k] = v, set(Variant, Variant) -> bool | ask dict.raw.set(#0, #1, #2) | ReadOnly ElementType BindingTerminated ObjectFreed
 4.4.4 | Dictionary.has(Variant), get(Variant), erase(Variant) -> bool | ask dict.raw.has(#0, #1), ask dict.raw.get(#0, #1), ask dict.raw.erase(#0, #1) | ReadOnly
 
 ## Packed arrays: P the array type, T its item type. Other methods follow the rule.
@@ -389,7 +393,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.3 | print_rich(a, ...), printerr(a, ...), printraw(a, ...), print_verbose(a, ...), push_error(a, ...), push_warning(a, ...) -> () | the text of str, then ask util.print_rich and alike, by the rule | -
 3.5.3 | printt(a, ...), prints(a, ...) -> () | the texts with a tab or a space between, then ask rt.print | -
 3.5.3 | is_instance_valid(x) -> bool | @rt.object_alive(#0), false for None | -
-3.5.3 | weakref(Object) -> WeakRef | ask object.weakref(#0) | ObjectFreed
+3.5.3 | weakref(Object) -> WeakRef | ask object.weakref(#0) | -
 3.5.3 | floor(T), ceil(T), round(T), abs(T), sign(T) -> T | on an int #0, or util.absi, util.signi; on a float util.floorf and alike; on a vector Vector2.floor and alike, by the rule | -
 3.5.3 | floori(float), ceili(float), roundi(float) -> int | intOfFloat(util.floorf(#0)) and alike | FloatToInt
 3.5.3 | min(a, b, ...) -> int | case ltInt(#1, #0) { true() -> #1, false() -> #0 }, and so on with the result and the next operand; ltFloat with every int widened. The first stays where neither is less, as with NAN: util.minf differs there | -

@@ -64,6 +64,8 @@ enum class ItemUse {
 // of the type.
 bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse p_use = ItemUse::RECEIVE);
 
+FaultKind check_item(Lent p_value, bool p_key = false);
+
 // The value as a Variant with a hold of its own.
 Variant to_item(const Type &p_type, const Slot *p_slots);
 // An object that is gone, as to_item() gives it: with its ObjectID, and without the pointer, which

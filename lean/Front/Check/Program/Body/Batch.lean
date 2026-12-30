@@ -20,7 +20,7 @@ def reorder (u : Ty) (shuffle : Bool) : Form [.array u] .void :=
 
 def fill (u : Ty) : Form [.array u, u] .void :=
   let i : Form [.array u, u, .array u, int] int := .arg 3
-  let write := of3 (Library.array_at_write u) (.arg 2) i (.arg 1)
+  let write := arrayWrite (t := u) (.arg 2) i (.arg 1)
   let more := lt i (of1 (Library.array_size u) (.arg 2))
   require (of1 (Library.array_writable u) (.arg 0)) "ReadOnly" <| .scope <|
     .keep (of1 (Library.array_duplicate u) (.arg 0)) <|

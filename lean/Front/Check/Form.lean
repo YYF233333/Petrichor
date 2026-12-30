@@ -122,7 +122,7 @@ them out once that type is known. -/
 def nativeOption (s t : Ty) : Row [s] (.option t) := ⟨`native.option⟩
 
 /-- `x` as a `Variant`. -/
-def Form.boxed {Γ : List Ty} : {s : Ty} → Form Γ s → Form Γ .variant
+def Form.boxed {Γ : List Ty} (inspect : Bool) : {s : Ty} → Form Γ s → Form Γ .variant
   | .variant, x => x
   | .option s, x => match callable s with
     | some r => box (x.under (.row r (.cons (.arg Γ.length (by simp)) .nil)))
@@ -131,17 +131,18 @@ def Form.boxed {Γ : List Ty} : {s : Ty} → Form Γ s → Form Γ .variant
     | some r => box (.row r (.cons x .nil))
     | none => box x
 where
-  box {s : Ty} (x : Form Γ s) : Form Γ .variant := .row ⟨`variant.of⟩ (.cons x .nil)
+  box {s : Ty} (x : Form Γ s) : Form Γ .variant :=
+    .row (if inspect then Library.variant_inspect s else Library.variant_of s) (.cons x .nil)
 
 /-- A native payload under its existing layers, as a Variant with `n` outer options.
 Only the innermost optional tag goes into the host value. -/
-def Form.layered : {Γ : List Ty} → {s : Ty} → Form Γ s → (n : Nat) → Form Γ (layers n .variant)
-  | _, _, x, 0 => x.boxed
+def Form.layered (inspect : Bool) : {Γ : List Ty} → {s : Ty} → Form Γ s → (n : Nat) → Form Γ (layers n .variant)
+  | _, _, x, 0 => x.boxed inspect
   | Γ, .option s, x, n + 1 =>
-    if s.peel.2 matches .param _ then .row (nativeOption _ _) (.cons x .nil)
-    else if s.layerCount ≤ n then .row makeSome (.cons (x.layered n) .nil)
-    else x.under ((Form.arg Γ.length (by simp) : Form (Γ ++ [s]) s).layered n)
-  | _, _, x, n + 1 => .row makeSome (.cons (x.layered n) .nil)
+    if s.peel.2 matches .param _ then .row ⟨if inspect then `native.inspect else `native.option⟩ (.cons x .nil)
+    else if s.layerCount ≤ n then .row makeSome (.cons (x.layered inspect n) .nil)
+    else x.under ((Form.arg Γ.length (by simp) : Form (Γ ++ [s]) s).layered inspect n)
+  | _, _, x, n + 1 => .row makeSome (.cons (x.layered inspect n) .nil)
 
 /-! ## The value of a type without one that is written (§2.2.3) -/
 
@@ -320,18 +321,28 @@ def withVariant (l r : Ty) (numbers : Bool) : Form [l, r] bool :=
   let outer (t : Ty) := if t.peel.2 matches .param _ then t.peel.1 else t.layerCount - 1
   let n := max (outer l) (outer r)
   let f := if numbers then Builtin.variantNumbers else Builtin.sameType .variant
-  .on (.cons ((Form.arg 0 : Form [l, r] l).layered n) (.cons ((Form.arg 1 : Form [l, r] r).layered n) .nil)) (under f n)
+  .on (.cons ((Form.arg 0 : Form [l, r] l).layered true n) (.cons ((Form.arg 1 : Form [l, r] r).layered true n) .nil)) (under f n)
 
 end Operator
+
+/-- The checker supplies both forms for an open element type. Only the
+selected one is emitted, once its binding representation is known. -/
+def Form.byBinding {Γ : List Ty} {u t : Ty} (xs : Form Γ (.array u)) (body : Bool → Form Γ t) : Form Γ t :=
+  if u.peel.2 matches .param _ then
+    .row ⟨`array.by_binding⟩ (.cons xs (.cons (body true) (.cons (body false) .nil)))
+  else body (Builtin.Host.boundItem u)
 
 /-- The row `r` on `es`, where types have been put in for type parameters. `default?`: the default of a known type, or that it
 has none. -/
 def Row.settled (default? : (t : Ty) → Option (Form [] (.option t))) {Γ ps : List Ty} {t : Ty} (r : Row ps t) (es : Forms Γ ps) :
     Form Γ t :=
   let known : Option (Form Γ t) := match r.name, ps, t, es with
-    | `variant.of, [_], .variant, .cons x .nil => some x.boxed
-    | `native.option, [_], .option t, .cons x .nil =>
-      if h : layers t.peel.1 .variant = t then some (h ▸ x.layered (t.peel.1 + 1)) else none
+    | `variant.of, [_], .variant, .cons x .nil | `variant.inspect, [_], .variant, .cons x .nil =>
+      some (x.boxed (r.name == `variant.inspect))
+    | `native.option, [_], .option t, .cons x .nil | `native.inspect, [_], .option t, .cons x .nil =>
+      if h : layers t.peel.1 .variant = t then some (h ▸ x.layered (r.name == `native.inspect) (t.peel.1 + 1)) else none
+    | `array.by_binding, [.array _, a, b], t, .cons xs (.cons yes (.cons no .nil)) =>
+      if h : a = t ∧ b = t then some (xs.byBinding fun bound => if bound then h.1 ▸ yes else h.2 ▸ no) else none
     | `native.item, [item, s], .builtin .bool, es => some (.on es (Operator.withVariant item s (item != .variant)))
     | `open.default, [], .option t, .nil => (default? t).map (.on .nil)
     | .str `variant.receive fault, [.variant], t, es => some (.on es (receive fault t))

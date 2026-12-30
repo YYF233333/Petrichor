@@ -50,7 +50,7 @@ def exp : Exp → Requests
   | .closure _ _ es => exprs es
   | .call _ to es => target to ++ exprs es
   | .new _ _ es xs _ => exprs es ++ given xs
-  | .pick c a b _ => exp c ++ exp a ++ exp b
+  | .pick c a b .. => exp c ++ exp a ++ exp b
   | .shown _ e | .started _ _ _ e | .shared _ _ e => exp e
   | .after a b => exp a ++ exp b
   | .try_ at_ e _ exit _ => exp e ++ (form exit.form).eraseDups.map (at_, ·)

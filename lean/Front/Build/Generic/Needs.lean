@@ -136,7 +136,7 @@ end
 mutual
 
 private def needsOf : Exp → List Need
-  | .const t _ | .var _ t | .self _ t => classesIn t
+  | .const t _ | .var _ t _ | .self _ t => classesIn t
   | .read _ x t => needsOfCell x ++ classesIn t
   | .function _ none _ f => needsOfUse cs f
   | .function _ (some on) _ f => needsOfUse cs f ++ needsOfRecv on
@@ -146,7 +146,7 @@ private def needsOf : Exp → List Need
   | .filled _ (type := t) f es => classesIn t ++ needsOfForm cs f.new ++ needsOfForm cs f.put ++ needsOfForm cs f.done ++ needsOfAll es
   | .call _ to es => needsOfTarget to ++ needsOfAll es
   | .new _ _ es xs t => classesIn t ++ needsOfAll es ++ needsOfGiven xs
-  | .pick c a b t => classesIn t ++ needsOf c ++ needsOf a ++ needsOf b
+  | .pick c a b t _ => classesIn t ++ needsOf c ++ needsOf a ++ needsOf b
   | .shown t e => classesIn t ++ needsOf e
   | .after a b => needsOf a ++ needsOf b
   | .started _ owner args e => needsOfOwner owner args ++ needsOf e

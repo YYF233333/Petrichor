@@ -246,6 +246,25 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUs
 	}
 }
 
+// A freed object keeps its ID except as a new key, which the engine can refuse
+// (6b1d992 core/variant/container_type_validate.cpp:53-65).
+FaultKind check_item(Lent p_value, bool p_key) {
+	const Type *inner = maybe_object(p_value.type);
+	if (inner && p_value.type.case_of(p_value.at).parts.empty()) {
+		return FaultKind::NONE;
+	}
+	const auto kind = inner ? inner->kind : p_value.type.kind;
+	if (kind == ValueKind::BINDING && p_value.at[0] && !binding_holds(p_value.at[1])) {
+		if (p_key || gdextension_interface::object_get_instance_from_id(p_value.at[0])) {
+			return FaultKind::BindingTerminated;
+		}
+	}
+	if (p_key && kind == ValueKind::OBJECT && p_value.at[0] && !gdextension_interface::object_get_instance_from_id(p_value.at[0])) {
+		return FaultKind::ObjectFreed;
+	}
+	return FaultKind::NONE;
+}
+
 Variant to_item(const Type &p_type, const Slot *p_slots) {
 	switch (p_type.kind) {
 		case ValueKind::SUM:

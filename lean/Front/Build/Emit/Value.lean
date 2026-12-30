@@ -57,6 +57,7 @@ structure Val where
   steps : Steps := {}
   code  : CoreE.Expr
   lent  : Bool := false
+  source : Option Out.Place := none
 
 def Val.lit (l : CoreK.Lit) : Val := { code := .atom (.lit l), lent := true }
 
@@ -126,8 +127,8 @@ def told (t : Ty) (v : Val) : M Val := do
   let (a, steps) ← v.name
   let own := !v.lent && (← owns t)
   match a, own && !(← quiet t) with
-  | .var x, true => return { steps := steps ++ { temps := [(x, t)] }, code := .atom a, lent := true }
-  | _, _ => return { steps, code := .atom a, lent := !own }
+  | .var x, true => return { v with steps := steps ++ { temps := [(x, t)] }, code := .atom a, lent := true }
+  | _, _ => return { v with steps, code := .atom a, lent := !own }
 
 /-- The same of each of `vs`, one after the other. What comes before them stands apart. -/
 def toldAll (ts : List Ty) (vs : List Val) : M (List Val × Steps) := do
@@ -139,7 +140,7 @@ goes with the name to where that is used, once. What comes before them stands ap
 def handedOver (vs : List Val) : M (List Val × Steps) := do
   let vs ← vs.mapM fun v => do
     let (a, steps) ← v.name
-    return (({ code := .atom a, lent := v.lent } : Val), steps)
+    return ({ v with steps := {}, code := .atom a }, steps)
   return (vs.map (·.1), .all (vs.map (·.2)))
 
 /-- What `v` does, a `t` that nobody wants. -/
@@ -227,6 +228,13 @@ def operands : List (Ty × Bool × Val) → M (List CoreE.Expr × Steps)
     let (a, steps) ← v.name
     return (.atom a :: es, steps ++ later)
 
+open Check.Builtin.Host (boundItem)
+
+def atOperand {α : Type} (v : Val) (act : M α) : M α :=
+  match v.source with
+  | some p => standing p act
+  | none => act
+
 /-- The code of the operation `o` on `vs`, which have the types `ps` and are evaluated in this order. It gives a `t`. -/
 def perform (ctx : EVar) (o : Operation) (ps : List Ty) (t : Ty) (vs : List Val) : M Val := do
   let loc ← here
@@ -237,6 +245,10 @@ def perform (ctx : EVar) (o : Operation) (ps : List Ty) (t : Ty) (vs : List Val)
       let all ← o.operands.mapM fun
         | .ctx => pure (.atom (.var ctx))
         | .site => pure (CoreE.Expr.atom (.lit (.loc loc)))
+        | .itemSite => do
+          let some x := vs.getLast? | stop "a write has no item"
+          let site ← if ps.getLast?.any boundItem then atOperand x here else pure .none
+          pure (.atom (.lit (.loc site)))
         | .type u => describe u
         | .lit l => pure (.atom (.lit l))
         | .arg i => match es[i]? with
@@ -249,6 +261,15 @@ def perform (ctx : EVar) (o : Operation) (ps : List Ty) (t : Ty) (vs : List Val)
   | .lent => return { steps, code := ← owned t { code, lent := true } }
   | .old => return { steps, code := .seq code (.values []) }
 
+def restItems (w : Ty) (vs : List Val) (es : List CoreE.Expr) : M CoreE.Expr := do
+  let tail := CoreE.Expr.op (.make (← segType w) "") es .none
+  unless boundItem w && !es.isEmpty do return tail
+  let sites ← vs.mapM fun v => do return CoreE.Expr.atom (.lit (.loc (← atOperand v here)))
+  let locations ← type (.named "Seg" #[← type (.named "Site" #[])])
+  letsGo locations
+  let (req, _) ← request { types := [("T", ← coreType w)] } "seg.located"
+  return .op (.ask req) [tail, .op (.make locations "") sites .none] .none
+
 /-- The arguments behind the function `vs[0]` as its `Args[G]`, if it has one. No type of the source stands for that. -/
 def together (tfn : Ty) (ps : List Ty) (vs : List Val) : M (List Ty × List Val) := do
   let .func async req opt rest ret := tfn | return (ps, vs)
@@ -259,8 +280,7 @@ def together (tfn : Ty) (ps : List Ty) (vs : List Val) : M (List Ty × List Val)
     | some w =>
       if es.length < fixed then pure (.op (.make all s!"A{es.length}") es .none)
       else do
-        let seg ← segType w
-        let tail := CoreE.Expr.op (.make seg "") (es.drop fixed) .none
+        let tail ← restItems w (vs.drop (fixed + 1)) (es.drop fixed)
         pure (.op (.make all s!"A{fixed}") (es.take fixed ++ [tail]) .none)
     | none => pure (.op (.make all s!"A{es.length}") es .none)
   return ([.void], vs.take 1 ++ [{ steps, code }])
@@ -436,7 +456,11 @@ def form {Γ : List Ty} {t : Ty} : Check.Form Γ t → Array Val → M Val
       let item ← perform ctx op ps t (.named a :: rest)
       let ts := [t, TyN.builtin .bool]
       return (← perform ctx (← operation `value.hand_out ts t) ts t [item, flag]).behind steps
-    perform ctx op ps t vs
+    let act := perform ctx op ps t vs
+    match r.name, vs.getLast? with
+    | `dict.check_key, some x => atOperand x act
+    | `variant.of, some x | `array.admit, some x => if ps.getLast?.any boundItem then atOperand x act else act
+    | _, _ => act
   | .call (ps := ps) f es, env => do
     let tfn := Ty.mkFunc false ps [] none t
     let fn ← form f env
@@ -591,7 +615,7 @@ where
 /-- `v`, a `t`, which lets go of what else it has made as soon as it is there, if nobody can tell. -/
 def apart (t : Ty) (v : Val) : M Val := do
   if v.steps.codes.isEmpty && v.code matches .atom _ || !v.steps.temps.isEmpty then return v
-  return { code := enclosed (← owned t v) }
+  return { code := enclosed (← owned t v), source := v.source }
 
 /-- What `make` says, given the steps of `act` to put them into a scope. Then what comes next in the same container can have
 their names. If something of them has to stay to the end of the statement, they come before it instead. -/
@@ -660,7 +684,7 @@ def settled (t : Ty) (v : Val) : M Val := do
     let (a, steps) ← v.name
     return { v with steps, code := .atom a }
   let x ← fresh "t"
-  return { steps := v.steps ++ { codes := [([x], looked (← owned t { v with steps := {} }))] }, code := .atom (.var x) }
+  return { steps := v.steps ++ { codes := [([x], looked (← owned t { v with steps := {} }))] }, code := .atom (.var x), source := v.source }
 
 /-- The values of one part, by names. -/
 def waiting (es : List (Exp × M Val)) : M (Waiting × Steps) := do

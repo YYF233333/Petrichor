@@ -129,7 +129,7 @@ mutual
 
 def exp : Exp → Exp
   | .const t v => .const (Ty.subst σ t) v
-  | .var x t => .var x (Ty.subst σ t)
+  | .var x t p => .var x (Ty.subst σ t) p
   | .self at_ t => .self at_ (Ty.subst σ t)
   | .read at_ x t => .read at_ (cell x) (Ty.subst σ t)
   | .function at_ none owner f => .function at_ none (ownerOf cs σ owner f) (use cs σ f)
@@ -145,7 +145,7 @@ def exp : Exp → Exp
     let t := Ty.subst σ t
     let c := match t with | .cls _ args => (part cs c args).1 | _ => c
     .new at_ c (exps es) (givens xs) t
-  | .pick c a b t => .pick (exp c) (exp a) (exp b) (Ty.subst σ t)
+  | .pick c a b t p => .pick (exp c) (exp a) (exp b) (Ty.subst σ t) p
   | .shown t e => .shown (Ty.subst σ t) (exp e)
   | .after a b => .after (exp a) (exp b)
   | .started at_ owner args e =>
