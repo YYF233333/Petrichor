@@ -22,8 +22,7 @@ def nextIn : Form [int, int, int] int :=
 
 variable {Γ : List Ty} {u : Ty}
 
-def raw (a : Form Γ (.array u)) : Form Γ (.builtin .bareArray) :=
-  of1 (Library.container_bare (.array u) (.builtin .bareArray)) a
+def raw (a : Form Γ (.array u)) : Form Γ (.builtin .bareArray) := of1 (Library.array_raw u) a
 
 def commitArray (a b : Form Γ (.array u)) : Form Γ .void :=
   .scope (.seq (of2 (Library.array_swap_all u) a b) .unit)

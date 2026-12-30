@@ -549,3 +549,5 @@ author | ch4/assign-locked.pet | 4.3.2.2d 4.5.1a: what is not there is reported 
 review | ch4/keys-together.pet | 6.1.1c 6.4.1: a script instance that has ended is not handed over in a struct
 review | ch6/decode-values.pet | 4.1.3.1a 6.4.1: the message names a type as other errors do, by its class_name or its file, and not as the compiler does
 run | ch6/decode-keys.pet | 6.4.1j 4.3.1.4: objects in such a dictionary are held once, and let go of when it is refused
+run | ch6/interface-items.pet | 6.1.1c 6.1.1e 6.1.2.2c 6.1.2.2e 6.1.2.2f: interface containers share with the host using the Object tag
+review | ch6/function-items.pet | 6.1.1 6.1.1e 6.1.1f 4.2.1c: functions without a host form work in private arrays and dictionaries

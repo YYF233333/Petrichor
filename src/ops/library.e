@@ -124,6 +124,7 @@ request seg.join[T](Seg[T], Seg[T]) take [0, 1] { done(Seg[T]) }
 request seg.pop[T](Seg[T]) take [0] { done((T, Seg[T])?) }
 request array.filtered[script.I, script.C](Array[script.I]) take [0] { done(Array[script.C]) failed(Fault) fault }
 request container.bare[T](T) take [0] { done(B) failed(Fault) fault }
+request array.raw[T](Array[T]) take [0] { done(Array) }
 request array.freeze[T](Array[T]) borrow [0] { done() }
 request packed.new[P]() { done(P) }
 request packed.push[P](P, T) borrow [0, 1] { done(bool) }

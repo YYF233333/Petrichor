@@ -1,3 +1,4 @@
+#include "exec/function.h"
 #include "library/value.h"
 
 #include <charconv>
@@ -108,11 +109,45 @@ struct Arguments {
 	}
 };
 
+std::string listed(const std::vector<std::string> &p_parts) {
+	std::string text;
+	for (const std::string &part : p_parts) {
+		text += (text.empty() ? "" : ", ") + part;
+	}
+	return text;
+}
+
+// Core-E has an async function as one that gives its task, and so has one that returns a Task the same type.
+std::string function_type(const Type &p_type) {
+	const exec::Signature all(p_type);
+	std::vector<std::string> params;
+	for (const Type *param : all.params) {
+		params.push_back(display_type(*param) + (params.size() < all.least ? "" : " = ..."));
+	}
+	if (all.rest) {
+		params.push_back("...Array[" + display_type(*all.rest) + "]");
+	}
+	const bool async = all.result->kind == exec::ValueKind::TASK && !all.result->args.empty();
+	return (async ? "async func(" : "func(") + listed(params) + ") -> " + display_type(async ? *all.result->args[0] : *all.result);
+}
+
 } // namespace
 
+// As `shown` in lean/Front/Text.lean writes it.
 std::string display_type(const Type &p_type) {
 	if (is_option(p_type)) {
-		return display_type(*p_type.args[0]) + "?";
+		const std::string inner = display_type(*p_type.args[0]);
+		return p_type.args[0]->kind == exec::ValueKind::FUNC ? "(" + inner + ")?" : inner + "?";
+	}
+	if (p_type.kind == exec::ValueKind::FUNC) {
+		return function_type(p_type);
+	}
+	if (p_type.kind == exec::ValueKind::TUPLE && p_type.name.empty()) {
+		std::vector<std::string> fields;
+		for (const exec::Part &part : p_type.cases.front().parts) {
+			fields.push_back(part.name + ": " + display_type(*part.type));
+		}
+		return fields.empty() ? "void" : "(" + listed(fields) + ")";
 	}
 	const std::string_view name = p_type.name;
 	const size_t mark = name.find(".is.");

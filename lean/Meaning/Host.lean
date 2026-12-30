@@ -400,7 +400,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
       | .arm "Some" (.pair x .unit) => bare x
       | .arm "None" _ => .unit
       | v => bare v)]
-  | "container.bare", [v] => give w [v]
+  | "container.bare", [v] | "array.raw", [v] => give w [v]
   | "array.new", _ => held (w.newBox (.array #[]) (.array (← targ 0)))
   | "array.of", [.seg items] =>
     -- The holds on the items move in.

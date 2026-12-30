@@ -1,0 +1,412 @@
+#> each case is a program
+# §6.1.1, §6.1.2, §3.1.3, §4.2.2, §4.3.1, §4.4.2, §4.5.1, §6.4.1: interface values in arrays and dictionaries.
+
+
+#> 6.1.1c 6.1.1e 6.1.2.2c 6.1.2.2e 6.1.2.2f: interface containers share with the host using the Object tag
+#> call shared_ifaces()
+#>   1 true
+#>   true true Object true true
+#>   1 2 2
+#>   1 2 2
+#>   true true Object
+#>   3
+#>   ! ElementType at `xs[2]`
+#> call null_in_non_null()
+#>   2
+#>   ! ElementType at `strict[1]`
+#> call wrong_kind()
+#>   ! ElementType at `bare_kept.append(1)`
+#> call kept_after()
+#>   1
+interface I:
+	func count() -> int
+
+class One implements I:
+	pub func count() -> int:
+		return 1
+
+class Two extends Node implements I:
+	pub func count() -> int:
+		return 2
+
+var kept: Array[I] = [One.new()]
+
+@reflect func shared_ifaces() -> void:
+	var opt: Array[I?] = [One.new(), None]
+	print(opt[0].unwrap().count(), " ", opt[1] == None)
+	var objs: Array[Object] = []
+	print(opt.is_typed(), " ", opt.get_typed_builtin() == TYPE_OBJECT, " ", opt.get_typed_class_name(), " ", opt.get_typed_script() == null, " ", opt.is_same_typed(objs))
+
+	var two := Two.new()
+	two.queue_free()
+	var xs: Array[I] = [One.new()]
+	var bare: Array = xs
+	bare.append(two)
+	print(xs[0].count(), " ", xs[1].count(), " ", xs.size())
+
+	var d: Dictionary[String, I] = {"a": One.new()}
+	var bd: Dictionary = d
+	bd["b"] = two
+	var dk: Dictionary[I, int] = {xs[0]: 1, two: 2}
+	print(d["a"].count(), " ", d["b"].count(), " ", dk[two])
+	print(d.get_typed_key_builtin() == TYPE_STRING, " ", d.get_typed_value_builtin() == TYPE_OBJECT, " ", d.get_typed_value_class_name())
+
+	var plain := Node.new()
+	plain.queue_free()
+	bare.append(plain)
+	print(xs.size())
+	var bad := xs[2]
+	print(bad.count())
+
+@reflect func null_in_non_null() -> void:
+	var strict: Array[I] = [One.new()]
+	var bare: Array = strict
+	bare.append(null)
+	print(strict.size())
+	var bad := strict[1]
+	print(bad.count())
+
+@reflect func wrong_kind() -> void:
+	var bare_kept: Array = kept
+	bare_kept.append(1)
+
+@reflect func kept_after() -> void:
+	print(kept.size())
+
+
+#> 3.1.3.3d 6.1.2.2c: the Object tag does not prove an interface for `is` and `as`
+#> call tags()
+#>   false None false None true
+#>   2 1
+#>   false None true
+#>   false true
+interface I:
+	func count() -> int
+
+class One implements I:
+	pub func count() -> int:
+		return 1
+
+@reflect func tags() -> void:
+	var xs: Array[I] = [One.new()]
+	var v: Variant = xs
+	print(v is Array[I], " ", v as Array[I], " ", v is Array[I?], " ", v as Array[I?], " ", v is Array[Object])
+	(v as Array[Object]).unwrap().append(One.new())
+	print(xs.size(), " ", xs[1].count())
+	var d: Dictionary[String, I] = {"a": One.new()}
+	var dv: Variant = d
+	print(dv is Dictionary[String, I], " ", dv as Dictionary[String, I], " ", dv is Dictionary[String, Object])
+	var dk: Dictionary[I, int] = {xs[0]: 1}
+	var dkv: Variant = dk
+	print(dkv is Dictionary[I, int], " ", dkv is Dictionary[Object, int])
+
+
+#> 6.1.2.2d 6.1.2.2f 6.1.2.2g 4.2.2.2b: reading an interface array checks the current script, and hands over a freed object
+#> needs Godot
+#> call replaced()
+#>   1 2
+#> call removed()
+#>   ! ElementType at `xs_removed[0]`
+#> call wrong_script()
+#>   ! ElementType at `xs_wrong[0]`
+#> call freed_item()
+#>   false true
+#>   ! BindingTerminated at `got.count()`
+#> call freed_optional()
+#>   true false
+#>   ! BindingTerminated at `opt_got.unwrap().count()`
+interface I:
+	func count() -> int
+
+class One extends Node implements I:
+	pub func count() -> int:
+		return 1
+
+class Two extends Node implements I:
+	pub func count() -> int:
+		return 2
+
+class Plain extends Node:
+	pass
+
+@reflect func replaced() -> void:
+	var u := One.new()
+	u.queue_free()
+	var xs: Array[I] = [u]
+	var first := xs[0].count()
+	var n: Node = u
+	n.set_script(null)
+	n.set_script(Two)
+	print(first, " ", xs[0].count())
+
+@reflect func removed() -> void:
+	var u := One.new()
+	u.queue_free()
+	var xs_removed: Array[I] = [u]
+	var n: Node = u
+	n.set_script(null)
+	var bad := xs_removed[0]
+	print(bad.count())
+
+@reflect func wrong_script() -> void:
+	var u := One.new()
+	u.queue_free()
+	var xs_wrong: Array[I] = [u]
+	var n: Node = u
+	n.set_script(null)
+	n.set_script(Plain)
+	var bad := xs_wrong[0]
+	print(bad.count())
+
+@reflect func freed_item() -> void:
+	var u := One.new()
+	var xs: Array[I] = [u]
+	u.free()
+	var got := xs[0]
+	print(is_instance_valid(got), " ", got == u)
+	print(got.count())
+
+@reflect func freed_optional() -> void:
+	var u := One.new()
+	var xs: Array[I?] = [u]
+	u.free()
+	var opt_got := xs[0]
+	print(opt_got != None, " ", is_instance_valid(opt_got.unwrap()))
+	print(opt_got.unwrap().count())
+
+
+#> 6.1.2.2d 6.1.2.3b 4.2.2.2a 4.4.4.2b: a private dictionary with interface keys keeps the old binding, while keys() and shared tables see the new one
+#> needs Godot
+#> call show()
+#>   true Some(1) true
+#>   Some(2) 1
+#>   1 1
+#>   ! BindingTerminated at `old_k.count()`
+#> call found_key()
+#>   ! BindingTerminated at `found.count()`
+#> call shared()
+#>   1 1
+interface I:
+	func count() -> int
+
+class One extends Node implements I:
+	var n := 1
+
+	pub func count() -> int:
+		return n
+
+func replace_script(node: Node) -> void:
+	node.set_script(null)
+	node.set_script(One)
+
+@reflect func show() -> void:
+	var u := One.new()
+	u.queue_free()
+	u.n = 7
+	var d: Dictionary[I, int?] = {u: 1}
+	var node: Node = u
+	replace_script(u)
+	var now: I = (node as One).unwrap()
+	print(d.has(u), " ", d[now], " ", d.keys()[0] == now)
+	d[now] = 2
+	print(d[u], " ", len(d))
+	print(now.count(), " ", d.keys()[0].count())
+	for old_k in d:
+		print(old_k.count())
+
+@reflect func found_key() -> void:
+	var u := One.new()
+	u.queue_free()
+	var d: Dictionary[I, int?] = {u: 1}
+	replace_script(u)
+	var found := d.find_key(1).unwrap()
+	print(found.count())
+
+@reflect func shared() -> void:
+	var u := One.new()
+	u.queue_free()
+	u.n = 7
+	var d: Dictionary[I, int] = {u: 1}
+	replace_script(u)
+	var via_keys := d.keys()[0].count()
+	for k in d:
+		print(via_keys, " ", k.count())
+
+
+#> 6.1.2.3b 6.1.2.2g 4.4.2g: freed objects remain distinct keys in `Dictionary[I, int?]`
+#> call show()
+#>   2 Some(1) None true
+#>   false true Some(1)
+#>   false false None
+#>   false
+#>   Some(3) 2
+#>   true false true 1
+interface I:
+	func count() -> int
+
+class One extends Node implements I:
+	pub func count() -> int:
+		return 1
+
+@reflect func show() -> void:
+	var a := One.new()
+	var b := One.new()
+	var d: Dictionary[I, int?] = {a: 1, b: None}
+	a.free()
+	b.free()
+	print(len(d), " ", d[a], " ", d[b], " ", a in d)
+	for k in d:
+		print(is_instance_valid(k), " ", k == a, " ", d[k])
+	var c := One.new()
+	print(d.has(c))
+	c.free()
+	d[a] = 3
+	print(d[a], " ", len(d))
+	print(d.erase(a), " ", d.has(a), " ", d.has(b), " ", len(d))
+
+
+#> 6.4.1j 6.4.1o 6.1.2.2c 6.1.2.2e: `try_from` for interface arrays and dictionaries handles non-null, null, and invalid items
+#> call try_from_cases()
+#>   Ok 1 false
+#>   Ok 1 true
+#>   Ok 1 true None
+#>   Ok 1 false None
+#>   Err Err Err
+#>   Ok 1 false
+#>   Ok 1 true
+#>   Ok 1 true None
+#>   Err Err Err
+interface I:
+	func count() -> int
+
+class One implements I:
+	pub func count() -> int:
+		return 1
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+@reflect func try_from_cases() -> void:
+	var one := One.new()
+	var bare_one: Array = [one]
+	var a1 := Array[I?].try_from(bare_one).unwrap()
+	print("Ok ", a1[0].unwrap().count(), " ", is_same(a1, bare_one))
+
+	var objs_one: Array[Object] = [one]
+	var a2 := Array[I].try_from(objs_one).unwrap()
+	print("Ok ", a2[0].count(), " ", is_same(a2, objs_one))
+
+	var objs_null: Array[Object?] = [one, null]
+	var a3 := Array[I?].try_from(objs_null).unwrap()
+	print("Ok ", a3[0].unwrap().count(), " ", is_same(a3, objs_null), " ", a3[1])
+
+	var bare_null: Array = [one, null]
+	var a4 := Array[I?].try_from(bare_null).unwrap()
+	print("Ok ", a4[0].unwrap().count(), " ", is_same(a4, bare_null), " ", a4[1])
+
+	var plain := Node.new()
+	plain.queue_free()
+	print(said(Array[I].try_from(objs_null)), " ", said(Array[I?].try_from([one, plain])), " ", said(Array[I?].try_from([one, 1])))
+
+	var bare_d: Dictionary = {"a": one}
+	var d1 := Dictionary[String, I?].try_from(bare_d).unwrap()
+	print("Ok ", d1["a"].unwrap().count(), " ", is_same(d1, bare_d))
+
+	var obj_d: Dictionary[String, Object] = {"a": one}
+	var d2 := Dictionary[String, I].try_from(obj_d).unwrap()
+	print("Ok ", d2["a"].count(), " ", is_same(d2, obj_d))
+
+	var obj_d_null: Dictionary[String, Object?] = {"a": one, "b": null}
+	var d3 := Dictionary[String, I?].try_from(obj_d_null).unwrap()
+	print("Ok ", d3["a"].unwrap().count(), " ", is_same(d3, obj_d_null), " ", d3["b"])
+
+	print(said(Dictionary[String, I].try_from(obj_d_null)), " ", said(Dictionary[String, I?].try_from({"a": one, "b": plain})), " ", said(Dictionary[String, I?].try_from({"a": one, "b": 1})))
+
+
+#> 4.2.2.1 4.3.1.4 4.5.1f1 4.5.1f3 4.5.1d: interface containers keep RefCounted alive, release in order, and support standard operations
+#> call lifetime()
+#>   alive 1
+#>   drop a
+#>   replaced
+#>   drop c
+#>   resized
+#>   drop d
+#>   drop b
+#>   cleared
+#>   leaving
+#>   drop e
+#> call operations()
+#>   [1, 2, 3]
+#>   2 2 3
+#>   [2, 3]
+#>   true 2 false
+#>   Some(3) true
+#>   Some(None) None
+#>   true false
+#>   2 true
+interface I:
+	func count() -> int
+
+class Held implements I:
+	var name: String
+	var value: int
+
+	func _init(n: String, v: int) -> void:
+		name = n
+		value = v
+
+	pub func count() -> int:
+		return value
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("drop ", name)
+
+@reflect func lifetime() -> void:
+	var xs: Array[I] = [Held.new("a", 1), Held.new("b", 2), Held.new("c", 3)]
+	print("alive ", xs[0].count())
+	xs[0] = Held.new("d", 4)
+	print("replaced")
+	xs.resize(2)
+	print("resized")
+	xs.clear()
+	print("cleared")
+	var d: Dictionary[String, I] = {"e": Held.new("e", 5)}
+	print("leaving")
+
+class Val implements I:
+	var value: int
+
+	func _init(v: int) -> void:
+		value = v
+
+	pub func count() -> int:
+		return value
+
+@reflect func operations() -> void:
+	var a := Val.new(1)
+	var b := Val.new(2)
+	var c := Val.new(3)
+	var xs: Array[I] = [a, b, c]
+	print(xs.map(func(x): return x.count()))
+	var big := xs.filter(func(x): return x.count() > 1)
+	print(big.size(), " ", big[0].count(), " ", big[1].count())
+	print(xs.slice(1, 3).map(func(x): return x.count()))
+	xs.erase(a)
+	print(b in xs, " ", xs.size(), " ", a in xs)
+	var popped := xs.pop_back()
+	print(popped.map(func(x): return x.count()), " ", xs.size() == 1)
+
+	var opt: Array[I?] = [None]
+	print(opt.pop_back(), " ", opt.pop_back())
+
+	var same: Array[I] = [b]
+	var other: Array[I] = [c]
+	print(xs == same, " ", xs == other)
+
+	var nested: Array[Array[I]] = [[a, b]]
+	var dup := nested.duplicate(true)
+	dup[0].append(c)
+	print(nested[0].size(), " ", dup[0][0] == a)

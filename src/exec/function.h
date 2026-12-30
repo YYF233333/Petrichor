@@ -93,6 +93,15 @@ bool takes_arguments(const Image &p_image, const std::vector<k::TyId> &p_inputs,
 const TypeRecord *together(const TypeRecord &p_signature);
 // The element type W if the Args[G] sum ends with Seg[W], or null.
 const TypeRecord *rest_of(const TypeRecord &p_args);
+// A function type by its parts.
+struct Signature {
+	std::vector<const TypeRecord *> params; // Those behind the first `least` can be left out.
+	size_t least;
+	const TypeRecord *rest; // Of an item of the tail, or null.
+	const TypeRecord *result;
+
+	explicit Signature(const TypeRecord &p_type);
+};
 // Puts the arguments of a call by the signature `p_as` as a function of the signature `p_own` takes them.
 void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args, Slot *r_args);
 

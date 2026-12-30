@@ -232,6 +232,11 @@ Or<Container> rows::array_duplicate(const Type &, List a0) {
 	return Container(std::move(copy));
 }
 
+// For what the engine does with an array whatever its items are. container.bare hands the items out.
+Array rows::array_raw(const Type &, Owned a0) {
+	return lent<Array>(a0.lend().at);
+}
+
 void rows::array_freeze(const Type &, List a0) {
 	shared(a0).make_read_only();
 }

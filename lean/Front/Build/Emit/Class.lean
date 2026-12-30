@@ -410,7 +410,7 @@ run in the final entry directly so top-frame holdings stay until `Runtime::finis
 def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M CoreE.EEntry :=
   standing ⟨.decl runs.decl, .name 0⟩ do
     let result := asked.hostResult.elim asked.gives (·.gives)
-    unless (asked.params ++ asked.rest.toList ++ if result = .void then [] else [result]).all (crosses (← read).externals) do
+    unless allCross (← read).externals (asked.params ++ asked.rest.toList ++ if result = .void then [] else [result]) do
       stop "a function that takes a value of this type from the host or gives it one is not supported yet"
     let params := List.range (← inputsOf asked.declared.sig).length
     if !runs.body || runs.async then
@@ -444,7 +444,7 @@ def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M
 
 /-- The host reads and writes the variable, by its accessors where it has them. -/
 def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
-  unless crosses (← read).externals m.type do stop "a reflected property of this type is not supported yet"
+  unless crosses (← read).externals .value m.type do stop "a reflected property of this type is not supported yet"
   let get ← hosted cls (.get m.decl) [] false fun env => do
     return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (m.slot cls) m.type))
   let set ← hosted cls (.set m.decl) ["to"] false fun env => do
@@ -473,7 +473,7 @@ def described (c : Class) : M Unit := do
   for s in c.signals do
     standing ⟨.decl s.decl, .name 0⟩ do
       if let .signal _ ps := s.type then
-        unless ps.all (crosses (← read).externals) do
+        unless allCross (← read).externals ps do
           stop "passing a value of this type in a reflected signal is not supported yet"
       let row : CoreK.HostSignal := {
         owner := ← symbolOf c.decl .self, name := s.name, names := s.names.toArray, type := ← coreType s.type, loc := ← here }
@@ -517,7 +517,7 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   let known := (← read).externals
   -- An item can be of a type that the host has no form for (§2.6.3 point 2). Then only code here goes over the object.
   let hosted := (cs.hostsOf c).filter fun (asked, _, _) =>
-    asked.name != "_iter_get" || crosses known (asked.hostResult.elim asked.gives (·.gives))
+    asked.name != "_iter_get" || crosses known .value (asked.hostResult.elim asked.gives (·.gives))
   let functionsOfHost ← hosted.mapM fun (asked, runs, adapt) => hostedFunction c.decl asked runs adapt
   let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
   return functions.flatten ++ methods.flatten.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters.flatten ++ properties ++ objects ++ functionsOfHost ++ members.flatten

@@ -26,7 +26,7 @@ struct Site {
 		while (!pending.empty()) {
 			const Type &type = *pending.back();
 			pending.pop_back();
-			if (!seen.insert(&type).second || is_native(type)) {
+			if (!seen.insert(&type).second || crosses(type, Place::ITEM)) {
 				continue;
 			}
 			if (type.kind == ValueKind::ARRAY || type.kind == ValueKind::DICTIONARY) {
@@ -209,7 +209,7 @@ struct Decoder {
 
 	bool decode(const Type &p_type, Variant p_data, Slot *r_value, bool p_frozen = false) {
 		const bool list = p_type.kind == ValueKind::ARRAY, table = p_type.kind == ValueKind::DICTIONARY;
-		if (!list && !table && is_native(p_type)) {
+		if (!list && !table && crosses(p_type, Place::ITEM)) {
 			const bool object = p_type.kind == ValueKind::BINDING || p_type.kind == ValueKind::OBJECT || maybe_object(p_type);
 			if (object ? !is_gone(p_data) : receive(tag_of(p_type), p_data)) {
 				if (p_frozen && !hand_out(p_data)) {
@@ -237,7 +237,7 @@ struct Decoder {
 			return mismatch(list ? "Array" : "Dictionary", p_data);
 		}
 		Slot handle;
-		if ((list || table) && is_native(p_type) && lend_item(p_type, p_data, &handle, ItemUse::DECODE) && is_sound(p_type, &handle, ItemUse::DECODE)) {
+		if ((list || table) && crosses(p_type, Place::ITEM) && lend_item(p_type, p_data, &handle, ItemUse::DECODE) && is_sound(p_type, &handle, ItemUse::DECODE)) {
 			return copy_value(p_type, &handle, r_value);
 		}
 		const Slot id = *payload(p_data);

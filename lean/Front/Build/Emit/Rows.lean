@@ -265,19 +265,13 @@ def storage (ν : Names) (name : String) : M UInt32 := do
   let wpres ← s.wpres.mapM (copyPre ν)
   addStorage { s with name := ← ν.family name, targs, locators, content, pres, wpres }
 
-/-- Types held by value, optionally following container items. A cycle reaches its starting type again. -/
-def contained (p : CoreK.Program) (t : CoreK.TyId) (items := false) : List CoreK.TyId := go (p.types.size + 1) [t] []
+/-- Types held by value. A cycle reaches its starting type again. -/
+def contained (p : CoreK.Program) (t : CoreK.TyId) : List CoreK.TyId := go (p.types.size + 1) [t] []
 where
-  parts (u : CoreK.TyId) : List CoreK.TyId :=
-    if items then
-      match p.types[u.toNat]? with
-      | some (.named "Array" args) | some (.named "Dictionary" args) => args.toList
-      | _ => (p.kindOf u).parts
-    else (p.kindOf u).parts
   go : Nat → List CoreK.TyId → List CoreK.TyId → List CoreK.TyId
     | 0, _, seen => seen
     | n + 1, front, seen =>
-      let next := (front.flatMap parts).eraseDups.filter (!seen.contains ·)
+      let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
       if next.isEmpty then seen else go n next (seen ++ next)
 
 /-- After specialization only a Variant or a packed array in a value field
@@ -305,12 +299,6 @@ def copyRequest (ν : Names) (r : CoreK.Request) (key : String) : M (UInt32 × C
   let replies ← r.replies.mapM fun y => return { y with payload := ← y.payload.mapM (copyType ν) }
   let pres ← r.pres.mapM (copyPre ν)
   let sigma := (← get).sigma
-  if r.name == "value.decode" then
-    for t in targs do
-      if (t :: contained sigma t true).any fun u => match sigma.types[u.toNat]? with
-          | some (.func ..) | some (.named "Signal" #[_]) => true
-          | _ => false then
-        stop "decoding a function or signal with a signature is not supported yet"
   let held (at_ : Array UInt32) := if r.releases then at_ else at_.filter fun i => (params[i.toNat]?).any sigma.owns
   let r := { r with
     name := key, targs, params, pres, take := held r.take, borrows := held r.borrows
@@ -433,22 +421,62 @@ def scriptClass : (fuel : Nat) → DeclId → M String
 
 /-! ## Types -/
 
-def isKey (external : Externals) : Ty → Bool
-  | .builtin b => b.hostKey
-  | .cls .. | .packedScene _ => true
+/-- Where a value meets the host: by itself, or in a container that the two share (§6.1.1, §6.1.2). -/
+inductive Place where
+  | value
+  | item
+  | key
+  deriving BEq
+
+mutual
+
+/-- Whether the values of the type have a form of the host's own at the place. The run time asks `crosses` in
+src/library/item.cpp, which has to say the same.
+
+A function is a `Callable` in a shared container. As a key it is none, since the host knows two functions with one
+connection target as one (§6.3.3 point 1). -/
+def crosses (external : Externals) (at_ : Place) : Ty → Bool
+  | .cls .. | .iface .. | .packedScene _ | .enum_ (.engine ..) _ => true
   | .enum_ e [] => external.plainEnum e
-  | .option t => Check.Builtin.Host.isObject t && !(t matches .iface ..)
+  | .builtin b => at_ != .key || b.hostKey
+  | .variant => at_ != .key
+  | .option t => Check.Builtin.Host.isObject t || (at_ == .value && !(t matches .option _ | .variant) && crosses external .value t)
+  | .array t => at_ != .key && crosses external .item t
+  | .dict k t => at_ != .key && crosses external .key k && crosses external .item t
+  | .func false req opt rest ret =>
+    at_ == .item && allCross external req && allCross external opt && restCrosses external rest &&
+      (ret matches .void || crosses external .value ret)
   | _ => false
 
-/-- Items that can be shared with the host (§6.1.2). -/
-def isItem (external : Externals) : Ty → Bool
-  | .builtin _ | .variant => true
-  | .array t => isItem external t
-  | .dict k t => isKey external k && isItem external t
-  | t => isKey external t
+/-- Each of them by itself. -/
+def allCross (external : Externals) : List Ty → Bool
+  | [] => true
+  | t :: ts => crosses external .value t && allCross external ts
+
+def restCrosses (external : Externals) : Option Ty → Bool
+  | none => true
+  | some t => crosses external .value t
+
+end
+
+/-- The type and all that its data is made of (§6.4.1). -/
+def dataOf (t : Ty) : M (List Ty) := do
+  let cs := (← read).checked.classes
+  let parts : Ty → List Ty
+    | .option t | .array t => [t]
+    | .dict k t | .result k t => [k, t]
+    | .struct_ d args | .enum_ (.script d) args =>
+      ((cs.values.get? ((cs.at_? d args).getD d)).elim [] (·.2.fields)).map (·.type)
+    | _ => []
+  let rec go : Nat → List Ty → List Ty → List Ty
+    | 0, _, seen => seen
+    | n + 1, front, seen =>
+      let next := (front.flatMap parts).eraseDups.filter (!seen.contains ·)
+      if next.isEmpty then seen else go n next (seen ++ next)
+  return go deep [t] [t]
 
 /-- The item of an internal dictionary snapshot after specialization.
-Only a direct script reference would lose a binding in an ordinary array. -/
+Only a direct reference to a script's class or an interface would lose a binding in an ordinary array. -/
 structure ColumnItem where
   type : Ty
   snapshot : Lean.Name
@@ -460,18 +488,9 @@ def columnItem? (external : Externals) : Ty → Option ColumnItem
       | Word.keys => some (k, `dict.keys, `dict.key_refs)
       | Word.values => some (v, `dict.values, `dict.value_refs)
       | _ => none
-    let bound := (t matches .cls (.script _) _ | .option (.cls (.script _) _)) && !isItem external d
+    let bound := (t matches .cls (.script _) _ | .iface .. | .option (.cls (.script _) _) | .option (.iface ..)) && !crosses external .item d
     return ⟨t, if bound then refs else plain, bound⟩
   | _ => none
-
-/-- Structs and sums keep their slots in a private handle. Containers of them
-still hold the inner container itself. -/
-def canStore (external : Externals) : Ty → Bool
-  | .struct_ .. | .enum_ .. | .result .. | .signal .. | .task _ | .settled _ | .record .. => true
-  | .option t => !(t matches .iface ..)
-  | .array t => canStore external t
-  | .dict k t => canStore external k && canStore external t
-  | t => isItem external t
 
 /-- `Args[G]`: `Aj` holds the first `j` arguments, of which `least` have to be given, and the last
 carries `Seg[W]` when the signature is variadic (§8.2.1). -/
@@ -577,13 +596,8 @@ def typeWith : (fuel : Nat) → Ty → M (CoreK.TyId × List CoreK.TyId)
     | .packedScene a => do
       declare "PackedScene"
       made [a] (.named "PackedScene")
-    | .array a => do
-      unless canStore (← read).externals a do stop "an array of values of this type is not supported yet"
-      made [a] (.named "Array")
-    | .dict k a => do
-      let ext := (← read).externals
-      unless canStore ext k && canStore ext a do stop "a dictionary with keys or values of this type is not supported yet"
-      made [k, a] (.named "Dictionary")
+    | .array a => made [a] (.named "Array")
+    | .dict k a => made [k, a] (.named "Dictionary")
     | _ => stop "values of this type are not supported yet"
 
 /-- The type as Core-E has it. One that carries a holding brings the request that lets it go, and so does each type

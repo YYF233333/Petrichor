@@ -1,0 +1,387 @@
+#> each case is a program
+# §6.1.1, §6.1.2, §6.3.3, §6.4.1, §6.4.2, §3.1.3: function values in containers, encoding, and text.
+
+
+#> 6.1.1f 6.1.2.2c 6.1.2.2e 6.1.2.2f: a shared array of functions has the Callable tag and checks the signature on read
+#> call shared_array()
+#>   5 2
+#>   true true true
+#>   3
+#>   ! ElementType at `fs[2]`
+#> call write_wrong()
+#>   ! ElementType at `bare_kept.append(1)`
+#> call size_after()
+#>   1
+var kept: Array[func() -> int] = [func(): return 1]
+
+@reflect func shared_array() -> void:
+	var five := func() -> int: return 5
+	var fs: Array[func() -> int] = [func(): return 1]
+	var bare: Array = fs
+	bare.append(five)
+	print(fs[1].call(), " ", fs.size())
+	var calls: Array[Callable] = []
+	print(fs.is_typed(), " ", fs.get_typed_builtin() == TYPE_CALLABLE, " ", fs.is_same_typed(calls))
+	bare.append(func() -> String: return "a")
+	print(fs.size())
+	var g := fs[2]
+	print(g.call())
+
+@reflect func write_wrong() -> void:
+	var bare_kept: Array = kept
+	bare_kept.append(1)
+
+@reflect func size_after() -> void:
+	print(kept.size())
+
+
+#> 6.1.1f 6.1.2.2c 6.1.2.2e 6.1.2.2f: a shared dictionary of functions and arrays with optional or rest parameters share the Callable tag
+#> call shared_dict()
+#>   1 5 2
+#>   Some(func() -> int) None
+#>   3 3
+#>   true true
+#>   4
+#>   ! ElementType at `d["bad"]`
+#> call wrong_dict_write()
+#>   ! ElementType at `plain["num"]`
+#> call dict_after()
+#>   1
+#> call optional_and_variadic()
+#>   true 12 5
+#>   true 4 6
+#>   ! ElementType at `opts[1]`
+var table: Dictionary[String, func() -> int] = {"a": func(): return 1}
+
+@reflect func shared_dict() -> void:
+	var five := func() -> int: return 5
+	var d: Dictionary[String, func() -> int] = {"a": func(): return 1}
+	var bare: Dictionary = d
+	bare["b"] = five
+	print(d["a"].call(), " ", d["b"].call(), " ", d.size())
+	print(d.get("a"), " ", d.get("z"))
+	print(d.get_or_add("c", func(): return 3).call(), " ", d.size())
+	print(d.get_typed_key_builtin() == TYPE_STRING, " ", d.get_typed_value_builtin() == TYPE_CALLABLE)
+	bare["bad"] = func() -> String: return "a"
+	print(d.size())
+	var g := d["bad"]
+	print(g.call())
+
+@reflect func wrong_dict_write() -> void:
+	var plain: Dictionary = table
+	plain["num"] = 1
+
+@reflect func dict_after() -> void:
+	print(table.size())
+
+@reflect func optional_and_variadic() -> void:
+	var opts: Array[func(int, int = ...) -> int] = [func(a: int, b: int = 10) -> int: return a + b]
+	var b_opts: Array = opts
+	print(opts.get_typed_builtin() == TYPE_CALLABLE, " ", opts[0].call(2), " ", opts[0].call(2, 3))
+	var vars_: Array[func(int, ...Array[int]) -> int] = [func(a: int, ...xs: Array[int]) -> int: return a + xs.size()]
+	print(vars_.get_typed_builtin() == TYPE_CALLABLE, " ", vars_[0].call(4), " ", vars_[0].call(4, 1, 2))
+	b_opts.append(func(a: int) -> int: return a)
+	var bad := opts[1]
+	print(bad.call(1))
+
+
+#> 6.3.3b 6.3.3c 6.1.2.2f: a named Callable, an empty Callable, and signal bridges are refused when read from a function array
+#> needs Godot
+#> call by_name()
+#>   1
+#>   ! ElementType at `named_fs[0]`
+#> call empty_callable()
+#>   1
+#>   ! ElementType at `empty_fs[0]`
+#> call signal_bridge()
+#>   1
+#>   ! ElementType at `sig_fs[0]`
+#> call async_bridge()
+#>   1
+#>   ! ElementType at `async_fs[0]`
+@reflect signal ping()
+@reflect signal pong()
+
+@reflect func seven() -> int:
+	return 7
+
+async func later() -> void:
+	pass
+
+@reflect func by_name() -> void:
+	var named_fs: Array[func() -> int] = []
+	var bare: Array = named_fs
+	bare.append(Callable(self, "seven"))
+	print(named_fs.size())
+	var g := named_fs[0]
+	print(g.call())
+
+@reflect func empty_callable() -> void:
+	var empty_fs: Array[func() -> int] = []
+	var bare: Array = empty_fs
+	bare.append(Callable())
+	print(empty_fs.size())
+	var g := empty_fs[0]
+	print(g.call())
+
+@reflect func signal_bridge() -> void:
+	ping.connect(seven)
+	var list := get_signal_connection_list("ping")
+	var sig_fs: Array[func() -> int] = []
+	var bare: Array = sig_fs
+	bare.append(list[0]["callable"])
+	print(sig_fs.size())
+	var g := sig_fs[0]
+	print(g.call())
+
+@reflect func async_bridge() -> void:
+	pong.connect(later)
+	var list := get_signal_connection_list("pong")
+	var async_fs: Array[func() -> void] = []
+	var bare: Array = async_fs
+	bare.append(list[0]["callable"])
+	print(async_fs.size())
+	var g := async_fs[0]
+	g.call()
+
+
+#> 3.1.3.3d 6.1.2.2c: the Callable tag does not prove a function signature for `is` and `as`
+#> call tags()
+#>   false None true
+#>   2 2
+#>   false None true
+@reflect func tags() -> void:
+	var fs: Array[func() -> int] = [func(): return 1]
+	var v: Variant = fs
+	print(v is Array[func() -> int], " ", v as Array[func() -> int], " ", v is Array[Callable])
+	(v as Array[Callable]).unwrap().append(func() -> int: return 2)
+	print(fs.size(), " ", fs[1].call())
+	var d: Dictionary[String, func() -> int] = {"a": func(): return 3}
+	var dv: Variant = d
+	print(dv is Dictionary[String, func() -> int], " ", dv as Dictionary[String, func() -> int], " ", dv is Dictionary[String, Callable])
+
+
+#> 6.4.1e 6.4.1f 6.4.1i 6.4.1j 6.4.1: encoding functions, structs with them, shared arrays, optional arrays, and function-key tables
+#> call encoded()
+#>   true true true 5
+#>   true 5
+#>   true true true
+#>   2 9
+#>   2 true 5 true
+#>   2 3
+#>   2 true
+#>   true true
+#>   2 1 2
+#>   2 3
+#> call collide_variant()
+#>   ! EncodeFailed at `Variant(bad_v)`
+#> call collide_dict()
+#>   ! EncodeFailed at `Dictionary(bad_d)`
+#> call polluted()
+#>   ! EncodeFailed at `Variant(dirty)`
+struct Box:
+	var f: func() -> int
+
+func add_one(n: int) -> int:
+	return n + 1
+
+@reflect func encoded() -> void:
+	var f := func() -> int: return 5
+	var vf := Variant(f)
+	var assigned_f: Variant = f
+	var cf := (vf as Callable).unwrap()
+	print(vf is Callable, " ", assigned_f == vf, " ", vf == f, " ", cf.call())
+	var vb := Variant(Box(f = f))
+	var bd := (vb as Dictionary).unwrap()
+	print(bd["f"] == f, " ", (bd["f"] as Callable).unwrap().call())
+	var fs: Array[func() -> int] = [f]
+	var vfs := Variant(fs)
+	var afs := Array(fs)
+	var assigned: Variant = fs
+	print(is_same(vfs, fs), " ", is_same(afs, fs), " ", is_same(assigned, fs))
+	afs.append(func() -> int: return 9)
+	print(fs.size(), " ", fs[1].call())
+	var os: Array[(func() -> int)?] = [f, None]
+	var aos := Array(os)
+	print(aos.size(), " ", aos[0] == f, " ", (aos[0] as Callable).unwrap().call(), " ", aos[1] == null)
+	aos.append(1)
+	print(os.size(), " ", aos.size())
+	var vos := Variant(os)
+	print((vos as Array).unwrap().size(), " ", (vos as Array).unwrap()[1] == null)
+	var ds: Dictionary[String, func() -> int] = {"a": f}
+	print(is_same(Variant(ds), ds), " ", is_same(Dictionary(ds), ds))
+	var f1 := func() -> int: return 1
+	var f2 := func() -> int: return 2
+	var dk: Dictionary[func() -> int, int] = {f1: 1, f2: 2}
+	var ddata := Dictionary(dk)
+	print(ddata.size(), " ", ddata[f1], " ", ddata[f2])
+	ddata["extra"] = 3
+	print(dk.size(), " ", ddata.size())
+
+@reflect func collide_variant() -> void:
+	var bad_v: Dictionary[func() -> int, int] = {add_one.bind(1): 1, add_one.bind(2): 2}
+	print(Variant(bad_v))
+
+@reflect func collide_dict() -> void:
+	var bad_d: Dictionary[func() -> int, int] = {add_one.bind(1): 1, add_one.bind(2): 2}
+	print(Dictionary(bad_d))
+
+@reflect func polluted() -> void:
+	var dirty: Array[func() -> int] = [func(): return 1]
+	var bare: Array = dirty
+	bare.append(func() -> String: return "x")
+	print(Variant(dirty))
+
+
+#> 6.1.1 6.1.1e 6.1.1f 4.2.1c: functions without a host form work in private arrays and dictionaries
+#> call private_containers()
+#>   11 12
+#>   false false
+#>   Some(5) None
+#>   7
+#>   13 5
+#>   async 21 22
+struct P:
+	var n: int
+
+async func async_value(k: int) -> int:
+	return k
+
+async func run_async(xs: Array[async func() -> int], d: Dictionary[String, async func() -> int]) -> void:
+	var a := await xs[0].call()
+	var b := await d["k"].call()
+	print("async ", a, " ", b)
+
+@reflect func private_containers() -> void:
+	var takes_p: Array[func(P) -> int] = [func(p: P) -> int: return p.n + 1]
+	var gives_p: Array[func() -> P] = [func() -> P: return P(n = 12)]
+	var ps: Array[P] = [P(n = 1)]
+	print(takes_p[0].call(P(n = 10)), " ", gives_p[0].call().n)
+	print(ps.is_typed(), " ", takes_p.is_typed())
+	var opt: Array[(func() -> int)?] = [func() -> int: return 5, None]
+	print(opt[0].map(func(f): return f.call()), " ", opt[1])
+	var higher: Array[func(func() -> int) -> int] = [func(g: func() -> int) -> int: return g.call() + 2]
+	print(higher[0].call(func() -> int: return 5))
+	var dp: Dictionary[String, func(P) -> int] = {"a": takes_p[0]}
+	var dopt: Dictionary[String, (func() -> int)?] = {"a": opt[0], "b": None}
+	print(dp["a"].call(P(n = 12)), " ", dopt["a"].unwrap().call())
+	var as_arr: Array[async func() -> int] = [async_value.bind(21)]
+	var as_dict: Dictionary[String, async func() -> int] = {"k": async_value.bind(22)}
+	run_async(as_arr, as_dict).detach()
+
+
+#> 6.4.2d 6.4.2b 6.4.2c: functions print as their type, alone, in options, in structs and in containers
+#> call printing()
+#>   func() -> int
+#>   Some(func() -> int)
+#>   [func() -> int]
+#>   func() -> int | func() -> int
+#>   func() -> void
+#>   async func(int) -> String
+#>   func(int, String = ...) -> bool
+#>   func(int, ...Array[String]) -> void
+#>   async func(int = ..., ...Array[String]) -> void
+#>   [Some(func() -> int), None]
+#>   { "a": func() -> int }
+#>   { func() -> int: 1 }
+#>   Box(f = func() -> int)
+struct Box:
+	var f: func() -> int
+
+func with_opt(a: int, b: String = "x") -> bool:
+	return a > 0 and b != ""
+
+func with_rest(a: int, ...parts: Array[String]) -> void:
+	pass
+
+async func with_both(a: int = 1, ...parts: Array[String]) -> void:
+	pass
+
+@reflect func printing() -> void:
+	var f: func() -> int = func(): return 1
+	var fs: Array[func() -> int] = [f]
+	print(f)
+	print(Some(f))
+	print(fs)
+	print(str(f), " | ", "%s" % [f])
+	var fv: func() -> void = func(): pass
+	print(fv)
+	var fa: async func(int) -> String = async func(n: int) -> String: return str(n)
+	print(fa)
+	var fo: func(int, String = ...) -> bool = with_opt
+	print(fo)
+	var fr: func(int, ...Array[String]) -> void = with_rest
+	print(fr)
+	var far: async func(int = ..., ...Array[String]) -> void = with_both
+	print(far)
+	var os: Array[(func() -> int)?] = [f, None]
+	print(os)
+	var d1: Dictionary[String, func() -> int] = {"a": f}
+	print(d1)
+	var d2: Dictionary[func() -> int, int] = {f: 1}
+	print(d2)
+	print(Box(f = f))
+
+
+#> 6.1.1 6.1.1e 6.1.1f 3.1.1.5 3.1.3.1 6.4.1d: private function containers cannot cross to host, shared function and interface containers can
+struct P:
+	var n: int
+
+interface I:
+	func count() -> int
+
+@reflect var ok_fs: Array[func() -> int] = []
+@reflect var ok_fd: Dictionary[String, func() -> int] = {}
+@reflect var ok_is: Array[I] = []
+@reflect var ok_io: Array[I?] = []
+@reflect var ok_id: Dictionary[String, I?] = {}
+@reflect var ok_ik: Dictionary[I, int] = {}
+
+@reflect func takes_shared(a: Array[func() -> int], b: Dictionary[String, func() -> int], c: Array[I], d: Array[I?]) -> void:
+	pass
+
+func check_rules(
+	fs: Array[func() -> int],
+	fd: Dictionary[String, func() -> int],
+	is_: Array[I],
+	io: Array[I?],
+	ik: Dictionary[I, int],
+	ip: Dictionary[I, int?],
+	fp: Array[func(P) -> int],
+	fa: Array[async func() -> int],
+	fo: Array[(func() -> int)?],
+	dp: Dictionary[String, func(P) -> int],
+	da: Dictionary[String, async func() -> int],
+	do_: Dictionary[String, (func() -> int)?],
+	af: async func() -> int,
+	pf: func(P) -> int,
+	v: Variant,
+) -> void:
+	var a: Array = fs
+	a = is_
+	a = io
+	var d: Dictionary = fd
+	d = ik
+	var x: Variant = fs
+	x = fd
+	x = is_
+	x = io
+	x = ik
+	a = fp  #! mismatch at `fp`
+	a = fa  #! mismatch at `fa`
+	a = fo  #! mismatch at `fo`
+	d = dp  #! mismatch at `dp`
+	d = da  #! mismatch at `da`
+	d = do_  #! mismatch at `do_`
+	d = ip  #! mismatch at `ip`
+	x = fp  #! mismatch at `fp`
+	x = fa  #! mismatch at `fa`
+	x = fo  #! mismatch at `fo`
+	x = ip  #! mismatch at `ip`
+	print(Variant(af))  #! lacks at `af`
+	print(Variant(pf))  #! lacks at `pf`
+	print(v is Array[func() -> int], v is Array[I], v is Array[I?])
+	print(v is Array[(func() -> int)?])  #! not_testable at `Array[(func() -> int)?]`
+	print(v is Array[func(P) -> int])  #! not_testable at `Array[func(P) -> int]`
+	print(v is Array[async func() -> int])  #! not_testable at `Array[async func() -> int]`
+	print(Array[I?].try_from(v), Dictionary[String, I?].try_from(v))

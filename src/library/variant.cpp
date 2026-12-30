@@ -21,17 +21,27 @@ namespace petrichor::library {
 
 namespace {
 
-bool is_typed_scene(const Type &p_type) {
-	return p_type.kind == exec::ValueKind::OBJECT && !p_type.args.empty();
-}
-
 // Whether the type that the engine's container has for its items is as much as
 // the language's says: a whole number can be of any enum, an array of arrays
-// does not tell what is in the inner ones, nor one of scenes their roots (spec
-// §3.1.3 point 3).
+// does not tell what is in the inner ones, nor one of scenes their roots, one
+// of Callables their signatures or one of Objects an interface (spec §3.1.3
+// point 3).
 bool tag_proves(const Type &p_item) {
 	const Type *inner = maybe_object(p_item);
-	return p_item.kind != exec::ValueKind::ENUM && p_item.kind != exec::ValueKind::ARRAY && p_item.kind != exec::ValueKind::DICTIONARY && !is_typed_scene(inner ? *inner : p_item);
+	const Type &item = inner ? *inner : p_item;
+	switch (item.kind) {
+		case exec::ValueKind::ENUM:
+		case exec::ValueKind::ARRAY:
+		case exec::ValueKind::DICTIONARY:
+		case exec::ValueKind::FUNC:
+			return false;
+		case exec::ValueKind::OBJECT:
+			return item.args.empty();
+		case exec::ValueKind::BINDING:
+			return !item.iface;
+		default:
+			return true;
+	}
 }
 
 bool copy_out(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse p_use = ItemUse::PROBE) {

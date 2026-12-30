@@ -186,23 +186,22 @@ const Crossing OPTION = { ValueKind::SUM, Variant::NIL, nullptr, 0, Crossing::IN
 } // namespace
 
 const Crossing *find_crossing(const TypeRecord &p_type) {
-	if (p_type.kind == ValueKind::ENGINE) {
-		return &engine_crossings()[p_type.engine];
+	if (std::string why; !library::crosses(p_type) || !library::is_ready(p_type, why)) {
+		return nullptr;
 	}
-	if (library::maybe_object(p_type)) {
-		return &OPTIONAL_OBJECT;
+	switch (p_type.kind) {
+		case ValueKind::ENGINE:
+			return &engine_crossings()[p_type.engine];
+		case ValueKind::SUM:
+			return library::maybe_object(p_type) ? &OPTIONAL_OBJECT : &OPTION;
+		default:
+			for (const Crossing &c : SCALARS) {
+				if (c.kind == p_type.kind) {
+					return &c;
+				}
+			}
+			return nullptr;
 	}
-	if (library::is_option(p_type)) {
-		const TypeRecord &inner = *p_type.args[0];
-		return !library::can_be_nil(inner) && find_crossing(inner) ? &OPTION : nullptr;
-	}
-	std::string why;
-	for (const Crossing &c : SCALARS) {
-		if (c.kind == p_type.kind) {
-			return library::is_native(p_type) && library::is_ready(p_type, why) ? &c : nullptr;
-		}
-	}
-	return nullptr;
 }
 
 const Crossing *find_crossing(Variant::Type p_type) {
