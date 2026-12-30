@@ -112,8 +112,6 @@ structure Holder where
   /-- The root of the instance, whose copy of a resource it is (`SceneState::make_local_resource`,
   scene/resources/packed_scene.cpp:787-815 at 6b1d992). -/
   scope   : Nat := 0
-  toNodes : Bool := false
-  ends    : List (String × Goal) := []
 
 section
 -- `places`: which object each node of the scene is.
@@ -142,10 +140,7 @@ def const (h : Holder) : Value → Counting ConstVal
   | .float x => return .float x
   | .string s => return .string s
   | .stringName s => return .stringName s
-  | .nodePath s => return if !h.toNodes then .nodePath s else match h.ends.lookup s with
-    | some (.node i) => .object ((places[i]?).getD 0)
-    | some .null => .none
-    | _ => .later
+  | .nodePath s => return .nodePath s
   | .construct t => return ((builtinNamed t).map .value).getD .later
   | .array none vs => return .array none (← consts h vs)
   | .array (some e) vs => do
@@ -184,9 +179,14 @@ structure Part where
 def nodePart (self : UInt32) (o : Open) (i : Nat) (n : Live) : Counting Part := do
   let given ← n.given.toList.mapM fun g => do
     let value ← match p.sources.get? g.file with
-      | some source => const p places { source, scope := scopeOf, toNodes := g.prop.toNodes, ends := g.ends } g.prop.value
+      | some source => const p { source, scope := scopeOf } g.prop.value
       | none => pure .later
-    return ({ name := g.prop.name, value, own := g.file == self : SavedValue }, (g.file, g.prop.mark))
+    let paths := if !g.prop.toNodes then none else some (g.ends.map fun (path, goal) =>
+      (path, match goal with
+        | .node j => ConstVal.object ((places[j]?).getD 0)
+        | .null => .none
+        | _ => .later))
+    return ({ name := g.prop.name, value, paths, own := g.file == self : SavedValue }, (g.file, g.prop.mark))
   let cls (script : Option DeclId) : NodeClass := ⟨p.name n.native, script.map .script⟩
   let own := n.clsFrom == self
   return {
@@ -208,7 +208,7 @@ where
 def subPart (self : UInt32) (f : Found) : Counting Part := do
   let script := (find? f.sub.props "script").map (·.value)
   let given ← (f.sub.props.filter (·.name != "script")).mapM fun x => do
-    let value ← const p places { source := f.source, scope := f.scope } x.value
+    let value ← const p { source := f.source, scope := f.scope } x.value
     return { name := x.name, value, own := f.source.number == self : SavedValue }
   let known := p.isClass f.sub.type
   let (cls, found) : Option DeclId × Bool := match script with
@@ -232,7 +232,7 @@ def subParts (self : UInt32) : (n : Nat) → Array Part → Counting (Array Part
   | n + 1, parts => do
     let s ← get
     let some f := s.found[parts.size - s.first]? | return parts
-    subParts self n (parts.push (← subPart p places self f))
+    subParts self n (parts.push (← subPart p self f))
 
 /-! ## What animations and synchronizers name -/
 
@@ -264,7 +264,7 @@ def use (o : Open) (base : Reached) (own : Bool) (s : Source) (path : String) (m
     | _ => base
   let to (target : Option Nat) : Counting (List (SavedUse × Written)) := do
     let args ← match method with
-      | some (_, args) => consts p places { source := s } args
+      | some (_, args) => consts p { source := s } args
       | none => pure []
     return [({ target, kind := if method.isSome then .method else .property, name := (method.map (·.1)).getD path.property
                args, own }, (s.number, mark))]
@@ -337,10 +337,10 @@ def Project.stored (p : Project) (role : SavedRole) (n : UInt32) : Option Stored
     let nodes ← o.order.filterMapM fun i => do
       let some node := o.nodes[i]? | return none
       return some (← nodePart p places n o i node)
-    let parts ← subParts p places n (2 ^ 32) nodes
+    let parts ← subParts p n (2 ^ 32) nodes
     let links ← o.links.toList.mapM fun l => do
       let binds ← match p.sources.get? l.file with
-        | some source => consts p places { source } l.connection.binds
+        | some source => consts p { source } l.connection.binds
         | none => pure []
       let c := l.connection
       return (({ source := (places[l.source]?).getD 0, signal := c.signal, target := l.target.bind (places[·]?), method := c.method
@@ -350,7 +350,7 @@ def Project.stored (p : Project) (role : SavedRole) (n : UInt32) : Option Stored
       | some node => usesOf p places n o i node
       | none => return []
     -- What a bind or an argument leads to.
-    let parts ← subParts p places n (2 ^ 32) parts
+    let parts ← subParts p n (2 ^ 32) parts
     return {
       saved :=
         { objects := parts.toList.map (·.object), connections := links.map (·.1), uses := uses.map (·.1), role

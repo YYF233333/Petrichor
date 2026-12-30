@@ -310,6 +310,9 @@ structure SavedValue where
   /-- The name of the property or of the exported leaf (`hit/damage`, §6.5.1). -/
   name  : String
   value : ConstVal
+  /-- For a node_paths entry, where its paths lead. The declared type tells which
+  side of a dictionary contains node references (§6.5.1.4). -/
+  paths : Option (List (String × ConstVal)) := none
   /-- See `Saved`. -/
   own   : Bool := true
   deriving Inhabited

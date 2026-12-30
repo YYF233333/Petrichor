@@ -493,16 +493,30 @@ def filled_6_6_1 (at_ : Stand) (orphan : Bool) (d : DeclId) («given» : List St
 
 /-! ## What is stored -/
 
+/-- Godot resolves direct paths into the container returned by the property,
+including both type labels of a dictionary (6b1d992 scene/resources/packed_scene.cpp:684-723). -/
+def relocated (x : Front.SavedValue) (t : View) : ConstVal :=
+  match x.paths with
+  | none => x.value
+  | some paths =>
+    let move (u : View) (v : ConstVal) := match v with
+      | .nodePath s => if isObject u.ty then (paths.lookup s).getD .later else v
+      | _ => v
+    match t, x.value with
+    | .array e, .array _ vs => .array (some e) (vs.map (move e))
+    | .dict a b, .dict _ pairs => .dict (some (a, b)) (pairs.map fun (k, v) => (move a k, move b v))
+    | _, v => move t v
+
 /-- §6.5.1.3, §6.6.1: what is stored for `o` under `key` goes into a variable that takes it. -/
-def given_6_6_1 (k : InFile) (at_ : Stand) (o : SavedObject) (key : String) (v : ConstVal) : J σ Unit := do
-  match ← savedSlot o.cls key with
+def given_6_6_1 (k : InFile) (at_ : Stand) (o : SavedObject) (x : Front.SavedValue) : J σ Unit := do
+  match ← savedSlot o.cls x.name with
   | .value ds t =>
-    if let some why ← misfit k true t.ty v then
+    if let some why ← misfit k true t.ty (relocated x t) then
       .report ⟨why, at_, ← ds.mapM fun d => return Stand.code (← placeOf d)⟩
   -- The name can be one of the engine's class.
   | .hidden why d => if !o.unsure.native then .report ⟨why, at_, [.code (← placeOf d)]⟩
   | .lacks n t => .report ⟨.noMember n (some t), at_, []⟩
-  | .host (.prop _ (some t) ..) => if let some why := engineMisfit t.ty v then .report ⟨why, at_, []⟩
+  | .host (.prop _ (some t) ..) => if let some why := engineMisfit t.ty x.value then .report ⟨why, at_, []⟩
   | .host _ | .unknown | .missing => return
 
 /-! ## Names of methods and signals -/
@@ -749,8 +763,8 @@ def object (k : InFile) (file : UInt32) (role : SavedRole) (i : Nat) (o : SavedO
       | _, _ => []
     .each <|
       (o.given.map fun x => do
-        if x.own then given_6_6_1 k (.saved file (.given (.ofNat i) x.name)) o x.name x.value
-        else if ← changes o (savedSlot · x.name) then given_6_6_1 k at_ o x.name x.value) ++
+        if x.own then given_6_6_1 k (.saved file (.given (.ofNat i) x.name)) o x
+        else if ← changes o (savedSlot · x.name) then given_6_6_1 k at_ o x) ++
       related .parent "parent" o.parent ++ related .owner "owner" o.owner ++
       (if i == 0 && isScene && role == .entry then [asRoot_6_6_2_3 at_ d] else []) ++
       -- What is not here is missing only if all is here. A scene that others use may leave a value to them (§6.6.1).
