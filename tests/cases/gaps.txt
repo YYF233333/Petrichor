@@ -9,10 +9,8 @@
     9 The compiler does not support @export yet.
     5 marks behind a syntax error in ch1/refused#14
     4 marks behind a syntax error in ch1/refused#18
-    3 The compiler does not support "_get" yet.
     3 The compiler does not support @tool yet.
     3 The compiler does not support signals of an interface yet.
-    2 The compiler does not support "_set" yet.
     2 The compiler does not support @export_range yet.
     2 The compiler does not support @export_tool_button yet.
     2 The compiler does not support this yet (a class with type parameters as a script).
@@ -34,14 +32,11 @@
 
 ## mutants 5
    32 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-   10 The compiler does not support "_get" yet.
    10 The compiler does not support this yet (calls: not written yet).
-    5 The compiler does not support "_set" yet.
 
 ## pairs 40
 
 ## steps
-   12 The compiler does not support "_get" yet.
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
     2 The compiler does not support @tool yet.
     2 The compiler does not support this yet (a class with type parameters as a script).
