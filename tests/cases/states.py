@@ -10,7 +10,6 @@ import collections
 import pathlib
 
 GAPS = pathlib.Path(__file__).with_name("gaps.txt")
-HIDDEN = "marks behind one of these or a syntax error"
 RIGHT = ("whole", "found")
 WRONG = ("whole, wrong", "elsewhere", "missed", "too much")
 SHOWN = 60
