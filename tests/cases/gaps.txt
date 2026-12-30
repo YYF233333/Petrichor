@@ -19,6 +19,8 @@
     2 marks behind a syntax error in ch1/refused#52
     2 marks behind a syntax error in ch1/refused#9
     2 marks behind a syntax error in ch1/refused#90
+    1 The compiler does not support "_property_can_revert" yet.
+    1 The compiler does not support "_property_get_revert" yet.
     1 The compiler does not support this yet (a function with variadic parameters as a value).
     1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | EMPTY.instantiate()
     1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | ENEMY.instantiate()
@@ -41,5 +43,6 @@
     2 The compiler does not support @tool yet.
     2 The compiler does not support this yet (a class with type parameters as a script).
     2 The compiler does not support this yet (calls: not written yet).
+    1 The compiler does not support "_property_can_revert" yet.
     1 The compiler does not support this yet (a function with variadic parameters as a value).
     1 a function value as one with other parameters or another result is not supported yet

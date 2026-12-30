@@ -2,6 +2,7 @@
 #include "adapter/runtime.h"
 #include "adapter/text.h"
 #include "library/bind.h"
+#include "library/handed.h"
 #include "library/item.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
@@ -109,6 +110,10 @@ Slot fault_slot(FaultKind p_kind, SiteRef p_item) {
 		return exec::this_thread().raise(fault, { place->image->hold(), place, {} });
 	}
 	return fault;
+}
+
+void report_freed(const std::string &p_where) {
+	Runtime::get().report("ObjectFreed", p_where);
 }
 
 } // namespace petrichor::library

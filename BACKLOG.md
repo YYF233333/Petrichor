@@ -298,47 +298,22 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - **An object can still be deleted while its own code runs, if a signal, `propagate_call`, `call_group` or `call_recursive` leads to `free`** (spec §6.2 point 3; Godot 4.8, `6b1d992`). The check for `call` and `Callable.call` (`now` in `src/library/handed.cpp`) does not follow these. Within a `_get` or a getter that `n.get("x")` runs:
   - `propagate_call("free")` deletes the node, and Godot then writes to its memory (`scene/main/node.cpp:2620-2637`). It should report `FreeRefused`.
   - `emit_signal("renamed")`, connected to `Callable(self, "free")`, is stopped by Godot itself, with two errors of the engine, and in debug builds only (`core/object/object.cpp:865-872`).
-- A freed object for a property of the engine is refused before `_set` is asked if it comes by `set_indexed`, `call_group` or a signal, as in `n.set_indexed("owner", gone)`, though the hook might take it (spec §6.3.2 point 1). `set(...)` and `call("set", ...)` ask first (`refuses` in `src/library/handed.cpp`).
-- A signal can be refused with `ObjectFreed` though the freed object would reach only a `Variant`, or nobody (spec §6.3.2 point 1). The check before a send (`src/library/handed.cpp`) runs no listener and no getter, and refuses where it cannot tell, as Godot could crash. Let `enemy` be freed and `plain` be connected to `Callable(self, "add_child").bind(enemy)`:
+- A freed object for a property of the engine is refused before `_set` is asked if it comes by `set_indexed`, `call_group` or a signal, as in `n.set_indexed("owner", gone)`, though the hook might take it (spec §6.3.2 point 1). `set(...)` and `call("set", ...)` ask first (`check_write` in `src/library/handed.cpp`).
+- A signal can be refused with `ObjectFreed` though the freed object would reach only a `Variant`, or nobody (spec §6.3.2 point 1). The check before a send (`src/library/handed.cpp`) runs no listener and no getter, and refuses where it cannot tell, as Godot could crash. None of these occur without a freed object. Let `enemy` be freed and `plain` be connected to `Callable(self, "add_child").bind(enemy)`:
   - `rpc("emit_signal", "plain")` and `rpc_id(...)` are refused also where the call only goes to others, after `rpc_config("emit_signal", {"rpc_mode": 1})`, or could not be sent at all. The settings of the node do not answer it. The engine keeps those that it read at the first call (`6b1d992` `modules/multiplayer/scene_rpc_interface.cpp:105-116`), and does not say when that was.
   - A signal that sends `plain` on is refused also where a listener before that disconnects `add_child`.
   - A connection with `CONNECT_ONE_SHOT` counts also when its signal is sent for a second time on the way, though Godot can have disconnected it by then. Godot gives out the flags alone, and they are the same where a later `CONNECT_REFERENCE_COUNTED` keeps the connection.
-  - A signal can lead back to itself with other arguments each time, until a listener disconnects it. After 128 such returns the check only asks whether anything that it still leads to is freed, and whether any method there takes a class. Both can be so without the two ever meeting.
-  - A connection to `set_indexed` with a path of several names, as `other:root`, goes by the last one. It is refused if a class of the engine has a property of that name for a node or another object without a `Ref`, though `root` may be a `Variant` of a script here.
+  - A signal can lead back to itself with other arguments each time, until a listener disconnects it. After 128 such returns the signal is refused if it can lead to a freed object at all.
+  - A connection to `set_indexed` with a path of several names, as `other:root`, goes by the last one. It is refused if a class of the engine has a property of that name, though `root` may be a `Variant` of a script here.
+  - A list with a freed object in it cannot be sent to `execute` of an `Expression`, whatever the expression does with it.
+  - A connection that has a freed object bound for a `Variant` of an engine's method is refused, as with `set_shader_parameter` of a `ShaderMaterial`, since the engine can follow it there too. Those that only keep metadata, as `set_meta`, still get it (`meta` in `src/library/handed.cpp`).
 - `call("set_indexed", "other:owner", v)` with a freed `v` sets the `owner` to null without a report, as a connection does with a path to a resource such as `other:texture`. `call("set_indexed", "owner", v)` reports `ObjectFreed`. Finding out what the path leads to would run its getters twice.
-- **A freed object behind `Callable.create(v, name)` crashes Godot if `v` is no object** (spec §6.1.1, §6.3.2 point 1; Godot 4.8, `6b1d992`):
-  ```gdscript
-  extends Node
-  @reflect signal plain()
-  @reflect func run() -> void:
-      var enemy := Node.new()
-      connect("plain", Callable.create(Callable(self, "add_child"), "call").bind(enemy))
-      enemy.free()
-      plain.emit()
-  ```
-  So do `Callable.create(Callable(self, "add_child"), "callv").call(list)`, `Callable.create(Signal(self, "plain"), "emit")` as a listener and `Callable.create(list, "any").call(Callable(self, "add_child"))`. Such a Callable has no `get_object()`, and the engine has no function that gives `v` back (`core/variant/variant_callable.cpp:64-83`). `Callable.create` would have to keep `v` and the name in a table by `hash()`, which stays the same through `bind` and `unbind`. `callable` in `src/library/handed.cpp` would then follow the methods of `Callable`, `Signal` and `Array` that call. One that GDScript has made stays hidden.
-- **A freed object that is bound to a `Callable` still crashes Godot where the `Callable` itself is handed on** (spec §6.1.1, §6.3.2 point 1; Godot 4.8, `6b1d992`). `rebind` in `src/library/handed.cpp` cleans one that a call gives to the engine directly. A signal can neither exchange what it sends nor what a connection holds, and `unpack` then skips a `Callable` within a list:
-  ```gdscript
-  extends Node
-  @reflect signal plain()
-  @reflect func run() -> void:
-      (Engine.get_main_loop() as SceneTree).unwrap().root.add_child(self)
-      var enemy := Node.new()
-      var c := Callable(self, "add_child").bind(enemy)
-      connect("plain", Callable(self, "connect").bind("renamed", c))
-      enemy.free()
-      plain.emit()
-      name = "other"
-  ```
-  So do, each with `enemy` freed first:
-  - `Callable(tween, "tween_callback").bind(c)` as a listener;
-  - `pair.emit("connect", ["renamed", c])` with `pair` connected to `Callable(self, "callv")`;
-  - `x.call()` of an `Expression` that a signal gives `[c]`;
-  - `Callable(self, "callv").bind("connect", ["child_entered_tree", c.unbind(1)])` connected to `renamed`;
-  - `Callable(self, "callv").bind([enemy])` connected to a signal of the engine that sends the name of the method, as `animation_started` with an animation called `add_child`.
-
-  Do not add a case for each. Find one rule for whatever a value leads to, with `Callable.create` above.
-- A list with a freed object can lose its entry in a bare dictionary. Where nobody can be given a copy, the pointer is taken out of the list itself (`forget_pointers` in `src/library/handed.cpp`), and Godot hashes an object by its pointer (`6b1d992` `core/variant/variant.cpp:2983-2985`). After `d[list] = 42` and `enemy.free()`, sending `list` to `execute` of an `Expression`, or `connect("renamed", Callable(self, "callv").bind("heard", list))`, leaves `d.has(list)` and `d.erase(list)` at `false` with `d.size()` at 1.
+- A list with a freed object in it goes out as a copy where the engine keeps a call for later and a method of the engine could get the list, so that the call does not see what is written to the list afterwards. This is so if the engine takes the list apart for such a method, sends it on with `emit_signal`, or knows the method only later (`stays_with_script` in `src/library/handed.cpp`). With `connect("renamed", Callable(get_tree(), "call_group").bind("g", "update", list))` a script's `update` gets a copy too, as `ImageTexture` has a method of that name. The list stays the same one if no class of the engine has the name.
+- **A freed object can still crash Godot where nobody can take its pointer away** (spec §6.1.1, §6.3.2 point 1; Godot 4.8, `6b1d992`):
+  - It is inside a `Callable.create(v, name)` of GDScript, or bound to one of the engine's own from before it was freed, as in `Callable.create(sig, "connect").bind(c)`. The engine does not give `v` out (`core/variant/variant_callable.cpp:64-83`), so that the `Callable` cannot be made anew.
+  - The engine itself reads it out of an array, a dictionary or the metadata, as an `Expression` with `add_child(items[0])` does.
+- `Callable.create(v, name)` over a `Callable`, a `Signal` or an `Array`, with a method that calls another one, as `call`, `emit` or `map`, gives a Callable of this library (`src/library/variant_method.cpp`), which knows its `v`. An extension cannot give the engine a method name (`6b1d992` `core/extension/gdextension_interface.cpp:139`). So `get_method()` is empty in GDScript, an error of the engine says `callable: ''`, and `==` with one that GDScript has made is `false`. In `.pet` the name is there, also behind `bind` and `unbind`.
+- The check of what goes to the engine should become smaller (`src/library/handed.cpp`, about 1,550 lines, from 680). Which methods call another one, and where its name and arguments stand, is written in `Walk::forward`, and in part again in `Reach::expand` and in `check_method` of `signal_reaches`, which keeps sending fast. The three have to agree, or a freed object gets through. Make them read one description of each method, and compare by random programs with and without freed objects, as those found most of the slips.
 - A signal hands a packed array in a read-only list to GDScript without a copy (spec §4.4.4 point 2). Let `list` be `[PackedInt32Array([1])]` and read-only, and `pair` be connected to `Callable(n, "callv")`. After `pair.emit("grow", list)`, where `grow` of `n` in GDScript appends to its argument, `list[0]` has two items. A call by name hands over a copy. All who hear a signal get the same list, so it cannot be exchanged for one of them.
 - A write by name to an engine property gives no report when the property is read-only (`set("multiplayer", x)`) or the value does not fit (`set("process_priority", x)`), with `x: Variant = "a"`. Both should report `WriteRefused` at the `set(...)` (spec §6.3.2 point 1).
 - A peer beyond 32 bits sends to everyone: `hit.rpc_id(1 << 33, 1)`, `rpc_id(1 << 33, "hit", 1)` and `Callable(n, "hit").rpc_id(1 << 33, 1)` all go out as `rpc`, as the engine cuts the number off to 0 (`_rpc_id_bind`, `scene/main/node.cpp`, `6b1d992`). Spec §6.2 point 2 has it refused before. The dumped API gives no width for this parameter, so it needs a line in `src/compiler/binding_metadata.txt`, and `callable_rpc` in `src/library/byname.cpp` a check of its own.

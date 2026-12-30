@@ -707,3 +707,27 @@ review | ch5/freed-with-tasks.pet | 5.3.2.2b 5.3.1c1 5.3.4.1: a task that is sto
 review | ch5/freed-with-tasks.pet | 5.3.6.2: a thread that ends lets go of a task that was started while it did so
 review | ch5/closing-circle/main.pet | 5.3.5 4.3.1.4: a loaded resource in a circle is let go as the game ends, though an object that it calls goes with the first of two connections
 review | ch5/freed-with-tasks.pet | 5.3.3b 5.3.3c 4.3.1.4: an object that goes finishes its own tasks, lets go of its members, and only then stops those that wait for its signals
+review | ch6/freed-connections.pet | 6.1.1c 6.1.2.2a 6.3.2.1h2: with an object in it that is gone the list goes to nobody, and stays as it was
+review | ch6/created-callables.pet | 6.1.1c 6.3.2.1h 6.3.2.1h1 6.3.2.1h2: an object that is gone does not get through a Callable over a Callable, a Signal or an Array
+review | ch6/created-callables.pet | 6.3.2.1h 6.3.2.1h1: nor by any other way to call it, now or later, with one Callable over the other
+review | ch6/created-callables.pet | 6.1.1c 6.3.2.1h: each method of an Array that takes a Callable hands its items to that one
+review | ch6/freed-handed-on.pet | 6.1.1c 6.3.2.1h2: a Callable that has the object bound is no more to be handed on than the object
+review | ch6/freed-handed-on.pet | 6.1.1c 6.3.2.1h2: nor is it left to a method of the engine that has no class for it, wherever it is in the value
+review | ch6/freed-handed-on.pet | 4.4.4.2b 6.1.2.2a 6.3.2.1h2: a signal that is refused leaves the list as it was, also as what a bare dictionary is asked for
+review | ch6/freed-copies.pet | 6.1.1c: also when the engine takes several lists apart before it gets to the object, or gives the last name itself
+review | ch6/freed-copies.pet | 4.4.4.1b 4.4.4.2b 6.1.2.2a: the list itself is never changed, so a dictionary still finds it
+review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: the arguments of a custom monitor
+review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: the arguments in the key of a method track, whether it is new or changed
+review | ch6/freed-copies.pet | 6.1.1c 6.1.2.1d1 6.3.2.1b 6.3.2.1f: what the engine reads from a script or gets back from it
+review | ch6/freed-handed-on.pet | 6.1.1c 6.3.2.1h2: a signal that is sent twice on the way is looked at each time, whatever else it has
+review | ch6/freed-handed-on.pet | 5.3.5.2b 5.3.5.2c 6.3.2.1h2: with nothing gone a signal that leads back to itself by any method is sent
+review | ch6/created-callables.pet | 6.3.2.1h2: one that sends another signal leads to the connections of that one, and nobody hears the first
+review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: also behind another signal, or when the lists lie in each other under a name that the engine gives
+review | ch6/freed-copies.pet | 6.1.2.1d3 6.1.2.2e: a container with a type arrives with its type, or no method that has it written would take it
+review | ch6/freed-copies.pet | 6.1.2.1d1 6.1.2.2a 6.3.2.1h: what is written by name to a property of a script or to the metadata is the very list
+review | ch6/freed-copies.pet | 6.1.1c: a group is asked for its nodes when the engine calls it, not when it gets the Callable
+review | ch6/freed-copies.pet | 6.1.2.2a 6.3.2.1h: a method of a script behind a group or in a track gets the very list
+review | ch6/freed-copies.pet | 6.1.2.1d3 6.1.2.3b: a dictionary arrives with every entry, also with those whose key is gone
+review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: also in such a key that a connection holds until the engine sends its signal
+review | ch6/created-callables.pet | 6.2.3b2 6.3.2.1e: an object cannot be freed through one of them either while its hook is asked
+review | ch6/created-callables.pet | 6.3.2.1c 6.3.2.1h: `set` through one of them asks the hook first, which may take an object that is gone
