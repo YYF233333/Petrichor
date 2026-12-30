@@ -424,10 +424,18 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	// The lists point to what the script keeps, which the engine copies before it gives
 	// them back.
 	info.get_property_list_func = [](GDExtensionScriptInstanceDataPtr p_instance, uint32_t *r_count) -> const GDExtensionPropertyInfo * {
-		const std::vector<PropertyInfo> &shown = self(p_instance)->script->shown;
+		const PetInstance &instance = *self(p_instance);
+		const std::vector<PropertyInfo> &shown = instance.script->shown;
 		GDExtensionPropertyInfo *list = new GDExtensionPropertyInfo[shown.size()];
 		*r_count = uint32_t(shown.size());
-		std::transform(shown.begin(), shown.end(), list, [](const PropertyInfo &p_info) { return p_info._to_gdextension(); });
+		std::transform(shown.begin(), shown.end(), list, [&instance](const PropertyInfo &p_info) {
+			auto row = p_info._to_gdextension();
+			const Property *property = (row.usage & PROPERTY_USAGE_STORAGE) ? instance.script->property(p_info.name) : nullptr;
+			if (property && property->empty(instance)) {
+				row.usage &= ~PROPERTY_USAGE_STORAGE;
+			}
+			return row;
+		});
 		return list;
 	};
 	info.free_property_list_func = [](GDExtensionScriptInstanceDataPtr, const GDExtensionPropertyInfo *p_list, uint32_t) { delete[] p_list; };
@@ -1061,6 +1069,9 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 			}
 			properties.insert(info.name, property);
 			info = described(property.type(), row->usage, info.name);
+			if (library::maybe_object(property.type())) {
+				info.usage |= PROPERTY_USAGE_STORE_IF_NULL;
+			}
 		}
 		info.hint = row->hint;
 		if (row->text) {

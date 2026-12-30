@@ -402,6 +402,12 @@ author | ch5/signals.pet | 5.3.5.1c 4.2.3.5: an async method too
 author | ch6/around/guest.pet | 2.5d 6.6.2.3a 6.6.2.3d: the parent can be asked for by an interface, also of a class that takes the demand from the one above
 author | ch6/around/of_resource.pet | 2.5d 6.6.2.3a: and for nothing that no node can be
 author | ch6/around/owned.pet | 6.6.2.3c 6.6.2.3d: the root of the main scene has no owner, and that of a scene within another one has
+review | ch6/empty-copies.pet | 5.1.1 5.1.1.3 6.5.2.2a 6.6.3.1c 6.6.3.1d: a scene and a copy have the one leaf that was written, and lack the rest as the node does
+review | ch6/empty-copies.pet | 5.1.2.2d1 5.1.2.2d3 6.6.3.1c 6.6.3.1d: what has to be there is missed once, where the copy or the instance is made
+review | ch6/empty-files/main.pet | 5.1.1 6.5.1.3 6.5.2.2a: nor has the file of a resource, as text and in binary
+review | ch6/empty-files/main.pet | 5.1.1 6.5.1.3 6.5.2.2a: the text of the file names only what was written
+review | ch6/empty-files/main.pet | 5.1.1 6.5.1.4 6.5.2.2a: the file of a resource gives `None` back for an object, in a member, in the place of another first value and in a leaf that a struct needs
+review | ch6/empty-files/main.pet | 5.1.1 6.5.2.2a: an object that is encoded with its members has nothing for what is empty
 author | ch6/exports.pet | 6.3.1a 6.5.1.1: a leaf has not the name of a property of the engine, which can have a `/` as well
 author | ch6/exports.pet | 6.5.1.4: a resource stands in no scene, so it has no path to a node
 author | ch6/exports.pet | 6.5.1.3 2.7.1.2a: a type parameter is exported if its constraint says that it can be

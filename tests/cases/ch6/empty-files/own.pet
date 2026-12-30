@@ -1,0 +1,33 @@
+class_name Own
+extends Node
+# Nothing here has a value before it gets one, but for `made`.
+
+pub struct Bag:
+	var n: int
+	var tags: Array[int]
+
+@export @late pub var level: int
+@export @late pub var home: Node
+@export @late pub var ints: Array[int]
+@export @late pub var maybe: int?
+@export @late pub var tex: Texture2D?
+@export pub var made: Texture2D? = GradientTexture1D.new()
+@export @late pub var bag: Bag:
+	set(v):
+		print("set ", v)
+		bag = v
+
+@reflect func own_level() -> void:
+	print("own ", self.level)
+
+@reflect func own_ints() -> void:
+	print("own ", self.ints)
+
+@reflect func own_maybe() -> void:
+	print("own ", self.maybe)
+
+@reflect func own_tex() -> void:
+	print("own ", self.tex)
+
+@reflect func own_bag() -> void:
+	print("own ", self.bag)

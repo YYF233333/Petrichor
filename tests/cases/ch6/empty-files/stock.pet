@@ -1,0 +1,40 @@
+class_name Stock
+extends Resource
+# Nothing here has a value before it gets one, but for `made`.
+
+pub struct Bag:
+	var n: int
+	var tags: Array[int]
+
+pub struct Need:
+	var damage: int
+	var tex: Texture2D?
+
+@export @late pub var level: int
+@export @late pub var ints: Array[int]
+@export @late pub var maybe: int?
+@export @late pub var tex: Texture2D?
+@export pub var made: Texture2D? = GradientTexture1D.new()
+@export @late pub var need: Need
+@export @late pub var bag: Bag:
+	set(v):
+		print("set ", v)
+		bag = v
+
+@reflect func own_level() -> void:
+	print("stock ", self.level)
+
+@reflect func own_ints() -> void:
+	print("stock ", self.ints)
+
+@reflect func own_maybe() -> void:
+	print("stock ", self.maybe)
+
+@reflect func own_tex() -> void:
+	print("stock ", self.tex)
+
+@reflect func own_need() -> void:
+	print("stock ", self.need)
+
+@reflect func own_bag() -> void:
+	print("stock ", self.bag)

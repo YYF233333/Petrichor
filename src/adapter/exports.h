@@ -58,8 +58,13 @@ struct Property {
 	const exec::TypeRecord &type() const;
 	uint32_t offset() const { return layout ? layout->leaves[index].offset : 0; }
 	bool give(const exec::Slot *p_whole, godot::Variant &r_value) const;
+	bool empty(const PetInstance &p_instance) const;
 	bool read_pending(const PetInstance &p_instance, godot::Variant &r_value) const;
 	exec::Outcome write(exec::Thread &p_thread, PetInstance &p_instance, std::vector<exec::Slot> &p_args, std::vector<exec::Slot> &p_value) const;
+
+private:
+	bool pending(const PetInstance &p_instance) const;
+	const Batch *batch_with_leaf(const PetInstance &p_instance) const;
 };
 
 bool bind_export(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error);

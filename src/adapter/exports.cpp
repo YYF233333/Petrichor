@@ -123,14 +123,27 @@ bool Property::give(const Slot *p_whole, Variant &r_value) const {
 	return false;
 }
 
+bool Property::pending(const PetInstance &p_instance) const {
+	return layout && !computed && !layout->stored(p_instance);
+}
+
+const Batch *Property::batch_with_leaf(const PetInstance &p_instance) const {
+	const auto found = p_instance.batches.find(layout->member);
+	return found != p_instance.batches.end() && found->second->filled[index] ? found->second.get() : nullptr;
+}
+
+bool Property::empty(const PetInstance &p_instance) const {
+	return pending(p_instance) && !batch_with_leaf(p_instance);
+}
+
 bool Property::read_pending(const PetInstance &p_instance, Variant &r_value) const {
-	if (!layout || computed || layout->stored(p_instance)) {
+	if (!pending(p_instance)) {
 		return false;
 	}
-	const auto found = p_instance.batches.find(layout->member);
-	if (found == p_instance.batches.end() || !found->second->filled[index]) {
+	const Batch *batch = batch_with_leaf(p_instance);
+	if (!batch) {
 		r_value = empty_value(type());
-	} else if (!give(found->second->slots.data(), r_value)) {
+	} else if (!give(batch->slots.data(), r_value)) {
 		Runtime::get().refuse(Runtime::gone(type()), declaration(), get.info().name);
 	}
 	return true;
@@ -307,7 +320,7 @@ bool bind_export(const exec::Image &p_image, uint32_t p_request, const exec::Hos
 
 Outcome Property::write(exec::Thread &p_thread, PetInstance &p_instance, std::vector<Slot> &p_args, std::vector<Slot> &p_value) const {
 	Outcome whole;
-	if (!computed && !layout->stored(p_instance)) {
+	if (pending(p_instance)) {
 		whole = assemble(p_thread, p_instance, layout, index, p_value.data());
 		if (whole.values.empty() || whole.exit != k::ExitKind::OK) {
 			return whole;

@@ -1,0 +1,32 @@
+class_name Fresh
+extends Node
+# Takes the place of Own on a node of outer.tscn, with members of the same names.
+
+pub struct Bag:
+	var n: int
+	var tags: Array[int]
+
+@export @late pub var level: int
+@export @late pub var home: Node
+@export @late pub var ints: Array[int]
+@export @late pub var maybe: int?
+@export @late pub var tex: Texture2D?
+@export @late pub var bag: Bag:
+	set(v):
+		print("fresh set ", v)
+		bag = v
+
+@reflect func own_level() -> void:
+	print("fresh ", self.level)
+
+@reflect func own_ints() -> void:
+	print("fresh ", self.ints)
+
+@reflect func own_maybe() -> void:
+	print("fresh ", self.maybe)
+
+@reflect func own_tex() -> void:
+	print("fresh ", self.tex)
+
+@reflect func own_bag() -> void:
+	print("fresh ", self.bag)
