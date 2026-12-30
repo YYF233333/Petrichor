@@ -307,7 +307,7 @@ def unread : List (String × String × String) := [
   ("2.7.2.7", "type parameters", "28935e2b943b8c04"), ("2.7.3", "type parameters", "eb7e75cac77ffbb8"),
   ("3.4", "signals and tasks", "b038128ba2128fc1"), ("3.7.2", "`match`", "7bf845623cb7b906"),
   ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "c7d8e03e81f0ad7"), ("5.3", "tasks", "ad4a370b4b4203e5"),
-  ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "a146fafc685ca793"),
+  ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "3f6f34aeda4f3890"),
   ("7", "tools and migration", "2449da6eed0febbd")]
 
 /-- Clauses that speak of a form in the slice and that nothing states. Printed with every build. -/

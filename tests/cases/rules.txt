@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 79d270b495d7. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 858c986e9b41. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -947,7 +947,7 @@
 6.6.3.1d bf76b1fece1b 资源与节点复制  ：复制仅按宿主协议传递存储属性（不复制未导出的运行期槽位、等待票或任务根；多次实例化或复制不默认保证子 | Resources that come with a copy are asked, too; ch4/duplicate-missing is new, and the others copy none that lacks something
 6.6.3.2 73495df5e601 preload  /  load 、装入期必等环与  @static_unload   ：
 6.6.3.2a b284130d53dd preload("path")  相对路径基于当前脚本所在目录解析。路径须编译期确定且目标存在，在值位置静态返回非空 | Aligns script preload description with §6.6.3.2c; ch6/project/by_value_a.pet and by_value_b.pet updated
-6.6.3.2b fe00e0536f11 load(path)  相对路径基于工程根目录  res://  解析，运行期到达时才加载：字面量路径已知资源类型为
+6.6.3.2b 6c7913f2e511 load(path)  相对路径基于工程根目录  res://  解析，运行期到达时才加载：字面量路径已知资源类型为 | A load gives a resource of a script only when it lacks nothing. The three cases of the rule load no such resource, and those that do, in ch5/swap-parts, ch6/dynamic-scenes, ch6/empty-files and ch6/leaf-scenes, have members with values or @late: worked out anew, all stay. load-complete adds the cases that tell the old from the new
 6.6.3.2c 573a1ef56d79 装入环检测  ：在脚本基类、值用  preload 、装入期常量数据和容器定型依赖中，只沿必须等待对方装入完成的边判环。
 6.6.3.2d 7b95952a74e6 静态已知的必等环报编译错误并列出环链。运行时若同线程重入仍须等待本次未完成的资源，发请求前报  ProgramError
 6.6.3.3 b1e0e808aaf2 热重载（Hot Reload）相容性与实例/静态槽位精确判定表  ： 换版前先对新快照及受影响消费者做完整静态检查并确认

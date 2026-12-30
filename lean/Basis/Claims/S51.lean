@@ -175,7 +175,7 @@ clause "5.1.2.2d2b" "98e82c8d1393"
 | "仅知场景根" : principle "A6.1" "上界仍能证明非导出项没有存档来源。对可导出项，存档给了和没给都相容，不能断言任一结果（§6.6.3）。"
 
 clause "5.1.2.2d3" "88d6e10fd646"
-| "**运行期交付兜底核验**" : unreasoned "class R extends Resource:\n\t@export var tex: Texture2D:\n\t\tset(v): pass\nfunc f(path: String) -> void: print(load(path))\n即使 .tres 提供了 tex，setter 也能忽略。§6.6.1 只核对静态供给，§6.6.3 对资源复制入口明确要求复核，未说加载完成交付真实资源前是否复核。HostLoaded 也只能证明加载时构造与还原的先后。"
+| "**运行期交付兜底核验**" : names
 | "在 `C.new`" : unreasoned "class C:\n\tvar r: Resource\nfunc f() -> void:\n\tvar s: Script = C\n\tprint(s.call(\"new\"))\n语言内 C.new 须在返回前复核。外部 GDScript 的 s.new() 也取脚本资源的构造入口。§2.1.1 明列外部构造的类型实参限制，缺少它和语言内 C.new 是否共用必填交付点的明文。HostNew 可接收位置实参，也交出成员为 null 的实例，不能当作 instance_create。"
 | "或 `scene.instantiate`" : principle "A3.6" "§6.6.3 明定场景交付，节点复制也引用根与子树的复核。语言内 new 与场景的共同交付点在最后一项配置之后。"
 | "必须以最新状态" : principle "A6.3" "末次写入本身也可交权，交付时须重新确认宿主仍在且能作承诺类型。"
