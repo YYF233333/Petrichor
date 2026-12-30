@@ -3,6 +3,7 @@
 #include "exec/kformat.gen.h"
 #include "exec/value.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -108,6 +109,14 @@ struct TypeRecord {
 	// Internal to the executor, under TypeRecords::mutex: the class of a script that it is the
 	// type of (class_of).
 	mutable std::weak_ptr<const Class> declared;
+
+	// Of a FUNC: whether its host can call it for the result, once that was asked (library::crosses).
+	enum class Answer : uint8_t {
+		NONE,
+		NO,
+		YES,
+	};
+	mutable std::atomic<Answer> callable{ Answer::NONE };
 };
 
 // All images of a host agree on how to pass values, including across views.

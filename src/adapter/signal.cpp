@@ -1,6 +1,5 @@
 #include "adapter/signal.h"
 
-#include "adapter/crossing.h"
 #include "adapter/engine.h"
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
@@ -135,6 +134,7 @@ public:
 	}
 
 	library::Lent lend() const { return { signature, &function }; }
+	bool grants() const { return returns; }
 
 	static void defer(const ScriptConnection &p_target, Runtime::Emission p_emission) {
 		const auto &[payload, source] = p_emission;
@@ -475,6 +475,17 @@ std::optional<library::Lent> library::function_in(const Callable &p_callable) {
 	return own ? std::optional<Lent>(own->lend()) : std::nullopt;
 }
 
+std::optional<library::Lent> library::granted_in(const Callable &p_callable) {
+	const auto *own = dynamic_cast<const Delivery *>(p_callable.get_custom());
+	return own && own->grants() ? std::optional<Lent>(own->lend()) : std::nullopt;
+}
+
+Callable library::callable_of(Lent p_function) {
+	Slot held;
+	exec::hold_function(p_function.type, p_function.at, &held);
+	return Callable(memnew(Delivery(p_function.type, held, true)));
+}
+
 bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::Host::Types &p_types, exec::RequestFn &r_fn, std::string &r_error) {
 	const auto &r = p_image.program().requests[p_request];
 	const std::string name = p_image.str(r.name), line = p_image.request_text(p_request);
@@ -484,19 +495,7 @@ bool bind_callback(const exec::Image &p_image, uint32_t p_request, const exec::H
 	if ((returns || name == "func.to_delivery") && p_types.size() == 1 && p_types[0]->kind == exec::ValueKind::FUNC) {
 		const TypeRecord &signature = *p_types[0];
 		const std::string &f = signature.text;
-		bool crosses = std::all_of(signature.args.begin(), signature.args.end(), [](const TypeRecord *p_type) { return p_type != nullptr; });
-		if (crosses) {
-			const Taken inputs = Runtime::taken(signature);
-			for (size_t i = 0; crosses && i < inputs.most; i++) {
-				crosses = find_crossing(inputs.type(i)) != nullptr;
-			}
-			if (crosses && inputs.rest) {
-				crosses = find_crossing(*inputs.rest) != nullptr;
-			}
-			const TypeRecord &result = *signature.args.back();
-			crosses = crosses && (!returns || result.text == "()" || find_crossing(result));
-		}
-		if (!crosses) {
+		if (std::string why; !library::is_callable(signature, returns) || !library::is_ready(signature, why)) {
 			r_error = "calling " + f + " from the host is not supported yet";
 			return false;
 		}

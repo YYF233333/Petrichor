@@ -208,9 +208,11 @@ def onSeen (self t : Ty) (as_ : Row [self] t) : Option Entry → Option Entry :=
 
 /-- A method of the engine on a container with item types, `self`, which goes to it as the bare
 one of the type `t`: `xs.is_typed()`. For those that the language does not list (§3.5.2
-point 2). -/
+point 2). Of an array they ask nothing about its items. -/
 def onContainer (self : Ty) (t : Builtin) (name : String) (f : HostFunc) : Option Entry :=
-  onSeen self (.builtin t) (Library.container_bare self (.builtin t)) (method t name f)
+  match self, t with
+  | .array u, .bareArray => onSeen (.array u) (.builtin .bareArray) (Library.array_raw u) (method .bareArray name f)
+  | _, _ => onSeen self (.builtin t) (Library.container_bare self (.builtin t)) (method t name f)
 
 /-- The function `name(...)` of the engine. One that takes any number of values gets the text
 of them all (§3.5.3). -/

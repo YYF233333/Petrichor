@@ -207,6 +207,19 @@ const TypeRecord *rest_of(const TypeRecord &p_args) {
 	return last && last->kind == ValueKind::SEG && !last->args.empty() ? last->args.front() : nullptr;
 }
 
+Signature::Signature(const TypeRecord &p_type) :
+		params(p_type.args.begin(), p_type.args.end() - 1), least(params.size()), rest(nullptr), result(p_type.args.back()) {
+	if (const TypeRecord *all = together(p_type)) {
+		const std::vector<Part> &parts = all->cases.back().parts;
+		rest = rest_of(*all);
+		params.clear();
+		for (size_t i = 0; i < parts.size() - size_t(rest != nullptr); i++) {
+			params.push_back(parts[i].type);
+		}
+		least = params.size() + 1 - all->cases.size();
+	}
+}
+
 void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args, Slot *r_args) {
 	const TypeRecord *some = together(p_as), &all = *together(p_own);
 	const Case *from = some ? &some->case_of(p_args) : nullptr;

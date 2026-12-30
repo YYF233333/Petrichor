@@ -29,7 +29,6 @@
 
 ## steps
    52 passing a value of this type to the host or taking one from it is not supported yet
-   28 an array of values of this type is not supported yet
    15 The compiler does not support @export yet.
    13 The compiler does not support this yet (names: not written yet).
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).

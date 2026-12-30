@@ -1,0 +1,173 @@
+# §6.1.1, §6.1.2, §6.3.2, §6.3.3: function and interface containers across the GDScript boundary.
+extends Node
+
+interface I:
+	func count() -> int
+
+class One implements I:
+	pub func count() -> int:
+		return 1
+
+class Two implements I:
+	pub func count() -> int:
+		return 2
+
+@reflect var stored_funcs: Array[func() -> int] = [func(): return 1]
+@reflect var stored_ifaces: Array[I] = [One.new()]
+
+func other() -> Node:
+	var made := Node.new()
+	made.queue_free()
+	made.set_script(load("res://other.gd"))
+	made.set("to", self)
+	return made
+
+@reflect func give_funcs() -> Array[func() -> int]:
+	return [func(): return 1]
+
+@reflect func takes_funcs(fs: Array[func() -> int]) -> int:
+	print("entered funcs ", fs.size())
+	fs.append(func(): return 7)
+	return fs[0].call()
+
+@reflect func takes_dict(d: Dictionary[String, func() -> int]) -> int:
+	print("entered dict ", d.size())
+	return d["a"].call()
+
+@reflect func takes_ifaces(xs: Array[I]) -> int:
+	print("entered ifaces ", xs.size())
+	var total := 0
+	for x in xs:
+		total += x.count()
+	xs.append(Two.new())
+	return total
+
+@reflect func takes_maybe(xs: Array[I?]) -> String:
+	print("entered maybe ", xs.size())
+	return str(xs[0].unwrap().count()) + " " + str(xs[1] == None)
+
+
+#> 6.1.1f 6.1.2.2c 6.3.3a 6.3.2.2a: GDScript receives typed function arrays, calls them, passes valid ones back, and sees their manifest
+#> needs Godot
+#> call funcs_roundtrip()
+#>   true true 1
+#>   entered funcs 1
+#>   5 2
+#>   entered dict 1
+#>   5
+#>   takes_funcs: true Callable
+#>   give_funcs: true Callable
+#>   stored_funcs: true Callable
+#>   takes_ifaces: true Object
+#>   takes_dict: true String;Callable
+@reflect func funcs_roundtrip() -> void:
+	var o := other()
+	var fs := give_funcs()
+	print(o.call("run_first", fs))
+	var five := func() -> int: return 5
+	var good: Variant = o.call("make_good_callables", five)
+	var r: Variant = o.call("pass_funcs", good)
+	print(r, " ", (good as Array).unwrap().size())
+	var good_d: Variant = o.call("make_good_dict", five)
+	print(o.call("pass_dict", good_d))
+	o.call("check_manifest")
+
+
+#> 6.1.2.1 6.1.2.2f 6.3.3b 6.3.2.1d: GDScript lambdas are refused on read, on entry, and on property write
+#> needs Godot
+#> call lambda_on_read()
+#>   2
+#>   ! ElementType at `fs[1]`
+#> call lambda_array_entry()
+#>   ! CallFailed at `call("takes_funcs", bad_arr)`
+#> call lambda_dict_entry()
+#>   ! CallFailed at `call("takes_dict", bad_dict)`
+#> call lambda_prop_write()
+#>   ! WriteRefused at `@reflect var stored_funcs: Array[func() -> int] = [func(): return 1]`
+#>   1
+@reflect func lambda_on_read() -> void:
+	var o := other()
+	var fs := give_funcs()
+	o.call("push_lambda", fs)
+	print(fs.size())
+	var g := fs[1]
+	print(g.call())
+
+@reflect func lambda_array_entry() -> void:
+	var o := other()
+	var bad_arr: Variant = o.call("make_bad_callables")
+	call("takes_funcs", bad_arr)
+
+@reflect func lambda_dict_entry() -> void:
+	var o := other()
+	var bad_dict: Variant = o.call("make_bad_dict")
+	call("takes_dict", bad_dict)
+
+@reflect func lambda_prop_write() -> void:
+	var o := other()
+	var bad: Variant = o.call("make_bad_callables")
+	o.call("write_prop", "stored_funcs", bad)
+	print(stored_funcs.size())
+
+
+#> 6.1.1c 6.1.1e 6.1.2.1 6.1.2.2c 6.1.2.2e 6.1.2.2f: GDScript passes Array[Object] to interface arrays, and non-implementers or wrong tags are refused
+#> needs Godot
+#> call ifaces_roundtrip()
+#>   true true Object true
+#>   entered ifaces 2
+#>   3 3
+#>   entered maybe 2
+#>   1 true
+#> call non_impl_entry()
+#>   ! CallFailed at `call("takes_ifaces", bad_objs)`
+#> call null_for_strict_entry()
+#>   ! CallFailed at `call("takes_ifaces", with_null)`
+#> call untyped_entry()
+#>   ! CallFailed at `call("takes_ifaces", untyped)`
+#> call non_impl_maybe_entry()
+#>   ! CallFailed at `call("takes_maybe", bad_maybe)`
+#> call non_impl_on_read()
+#>   2
+#>   ! ElementType at `xs_bad[1]`
+@reflect func ifaces_roundtrip() -> void:
+	var o := other()
+	var mine: Array[I] = [One.new()]
+	print(o.call("describe_array", mine))
+	var good: Variant = o.call("make_objects", [One.new(), Two.new()])
+	var total: Variant = o.call("pass_ifaces", good)
+	print(total, " ", (good as Array).unwrap().size())
+	var maybe: Variant = o.call("make_objects", [One.new(), null])
+	print(o.call("pass_maybe", maybe))
+
+@reflect func non_impl_entry() -> void:
+	var o := other()
+	var plain := Node.new()
+	plain.queue_free()
+	var bad_objs: Variant = o.call("make_objects", [One.new(), plain])
+	call("takes_ifaces", bad_objs)
+
+@reflect func null_for_strict_entry() -> void:
+	var o := other()
+	var with_null: Variant = o.call("make_objects", [One.new(), null])
+	call("takes_ifaces", with_null)
+
+@reflect func untyped_entry() -> void:
+	var untyped: Array = [One.new()]
+	call("takes_ifaces", untyped)
+
+@reflect func non_impl_maybe_entry() -> void:
+	var o := other()
+	var plain := Node.new()
+	plain.queue_free()
+	var bad_maybe: Variant = o.call("make_objects", [One.new(), null, plain])
+	call("takes_maybe", bad_maybe)
+
+@reflect func non_impl_on_read() -> void:
+	var o := other()
+	var xs_bad: Array[I] = [One.new()]
+	var plain := Node.new()
+	plain.queue_free()
+	o.call("push_node", xs_bad, plain)
+	print(xs_bad.size())
+	var bad := xs_bad[1]
+	print(bad.count())

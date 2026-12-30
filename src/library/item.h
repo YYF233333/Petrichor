@@ -10,10 +10,21 @@
 
 namespace petrichor::library {
 
-// Whether values of the type have a form of the engine's own that says all of
-// them, so that a container of them can be the engine's (spec §6.1.1).
-bool is_native(const Type &p_type);
-bool is_native_table(const Type &p_key, const Type &p_value);
+// Where a value meets the host (spec §6.1.1, §6.1.2).
+enum class Place {
+	VALUE, // By itself: an argument, a result, a property.
+	ITEM, // In a container that the two share, where a function is a Callable.
+	KEY, // In a dictionary that they share.
+};
+
+// Whether the values of the type have a form of the engine's own there that says all of them.
+// The compiler asks `crosses` in lean/Front/Build/Emit/Rows.lean, which has to say the same.
+bool crosses(const Type &p_type, Place p_place = Place::VALUE);
+inline bool is_native_table(const Type &p_key, const Type &p_value) {
+	return crosses(p_key, Place::KEY) && crosses(p_value, Place::ITEM);
+}
+// Whether the host can call a function of the type, also for its result if `p_returns`.
+bool is_callable(const Type &p_function, bool p_returns);
 
 inline bool can_be_nil(const Type &p_type) {
 	return is_option(p_type) || (p_type.kind == exec::ValueKind::ENGINE && p_type.engine == Variant::NIL);
@@ -165,7 +176,12 @@ public:
 void end_making(uint64_t p_object);
 // What a `_to_string` of the language gives for the object, also as that goes, or none.
 std::optional<Or<String>> script_text(uint64_t p_object);
+// The function as the engine has it, for whoever calls it to get its result.
+Callable callable_of(Lent p_function);
 // The function of the language that the Callable calls, or none.
 std::optional<Lent> function_in(const Callable &p_callable);
+// The same, but none where the Callable gives no result, as one that a signal is connected
+// with (spec §6.3.3 point 3).
+std::optional<Lent> granted_in(const Callable &p_callable);
 
 } // namespace petrichor::library

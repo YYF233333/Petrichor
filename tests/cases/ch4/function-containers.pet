@@ -1,0 +1,235 @@
+#> each case is a program
+# §4.2.1, §4.2.3, §4.3.1.4, §4.4.2, §4.4.4, §4.5.1: function identity, keys, operations, and release in containers.
+
+
+#> 4.2.3.4 4.4.2g 4.5.1f3: bound functions keep their own identity in shared arrays, shared dicts, and key tables
+#> call bound_identity()
+#>   true false false true
+#>   false true false
+#>   -1 1 0 1
+#>   true false
+#>   true false
+#>   Some("k") None
+#>   2 1 2
+#>   true false
+#>   true 1 false true
+func m(n: int) -> int:
+	return n
+
+@reflect func bound_identity() -> void:
+	var a := m.bind(1)
+	var b := m.bind(2)
+	var xs: Array[func() -> int] = [a]
+	print(xs.has(a), " ", xs.has(b), " ", xs.has(m.bind(1)), " ", xs[0] == a)
+	print(xs[0] == b, " ", a in xs, " ", b in xs)
+	xs.erase(b)
+	print(xs.find(b), " ", xs.count(a), " ", xs.count(b), " ", xs.size())
+	var same: Array[func() -> int] = [a]
+	var other: Array[func() -> int] = [b]
+	print(xs == same, " ", xs == other)
+	var d1: Dictionary[String, func() -> int] = {"k": a}
+	var d2: Dictionary[String, func() -> int] = {"k": a}
+	var d3: Dictionary[String, func() -> int] = {"k": b}
+	print(d1 == d2, " ", d1 == d3)
+	print(d1.find_key(a), " ", d1.find_key(b))
+	var d: Dictionary[func() -> int, int] = {a: 1, b: 2}
+	print(d.size(), " ", d[a], " ", d[b])
+	print(a in d, " ", m.bind(1) in d)
+	print(d.erase(a), " ", d.size(), " ", d.has(a), " ", d.has(b))
+
+
+#> 4.2.3.1 4.2.3.2 4.2.3.3 4.2.3.4 4.4.2g: dictionary keys follow each kind of function identity
+#> call key_identities()
+#>   1 1 9 2
+#>   2 1 2 false
+#>   1 2
+#>   2 1
+#>   2 10 20
+interface Stepper:
+	func step() -> int
+
+class Base implements Stepper:
+	pub func step() -> int:
+		return 1
+
+	static func zero() -> int:
+		return 0
+
+class Sub extends Base:
+	pass
+
+@reflect func key_identities() -> void:
+	var u1 := Base.new()
+	var u2 := Base.new()
+	var i1: Stepper = u1
+	var dm: Dictionary[func() -> int, int] = {u1.step: 1}
+	var seen_iface := dm[i1.step]
+	dm[u1.step] = 9
+	var size_same := dm.size()
+	dm[u2.step] = 2
+	print(size_same, " ", seen_iface, " ", dm[i1.step], " ", dm.size())
+
+	var text := "hello"
+	var len1 := text.length
+	var len2 := text.length
+	var dt: Dictionary[func() -> int, int] = {len1: 1, len2: 2}
+	print(dt.size(), " ", dt[len1], " ", dt[len2], " ", dt.has(text.length))
+
+	var ds: Dictionary[func() -> int, int] = {Base.zero: 1}
+	ds[Base.zero] = 2
+	var dc: Dictionary[func() -> Base, int] = {Base.new: 1, Sub.new: 2}
+	print(ds.size(), " ", dc.size())
+
+	var ls: Array[func() -> int] = []
+	for i in 2:
+		ls.append(func() -> int: return i)
+	var dl: Dictionary[func() -> int, int] = {ls[0]: 1, ls[1]: 2}
+	var copy_l := ls[0]
+	var dl_same: Dictionary[func() -> int, int] = {ls[0]: 1}
+	dl_same[copy_l] = 3
+	print(dl.size(), " ", dl_same.size())
+
+	var opt_d: Dictionary[(func() -> int)?, int] = {None: 10, ls[0]: 20}
+	print(opt_d.size(), " ", opt_d[None], " ", opt_d[ls[0]])
+
+
+#> 4.5.1a 4.5.1d 4.5.1f1 4.5.1f3 4.4.2h 4.4.4.2a: container operations, nested function arrays, and array-of-functions keys
+#> call operations()
+#>   [1, 2, 3]
+#>   2 2 3
+#>   [2, 3]
+#>   true 2 false
+#>   Some(3) 1 true
+#>   true false
+#>   [11, 21] 1
+#>   false true 2 1
+#>   2 1 2
+#>   true false true
+#>   ! ReadOnly at `frozen.append(a)`
+struct P:
+	var n: int
+
+func id(n: int) -> int:
+	return n
+
+@reflect func operations() -> void:
+	var a := id.bind(1)
+	var b := id.bind(2)
+	var c := id.bind(3)
+	var fs: Array[func() -> int] = [a, b, c]
+	print(fs.map(func(f): return f.call()))
+	var big := fs.filter(func(f): return f.call() > 1)
+	print(big.size(), " ", big[0].call(), " ", big[1].call())
+	var cut := fs.slice(1, 3)
+	print(cut.map(func(f): return f.call()))
+	fs.erase(a)
+	print(b in fs, " ", fs.size(), " ", a in fs)
+	var popped := fs.pop_back()
+	print(popped.map(func(f): return f.call()), " ", fs.size(), " ", fs.pop_back() != None)
+	var empty: Array[func() -> int] = []
+	print(empty.pop_back() == None, " ", empty == [a])
+
+	var ps: Array[func(P) -> int] = [func(p: P) -> int: return p.n + 1, func(p: P) -> int: return p.n + 11]
+	print(ps.map(func(f): return f.call(P(n = 10))), " ", ps.filter(func(f): return f.call(P(n = 0)) > 5).size())
+
+	var rows: Array[Array[func() -> int]] = [[a], [b]]
+	var rows_other: Array[Array[func() -> int]] = [[b], [b]]
+	var rows_dup := rows.duplicate(true)
+	rows_dup[0].append(c)
+	print(rows == rows_other, " ", rows[0][0] == rows_dup[0][0], " ", rows_dup[0].size(), " ", rows[0].size())
+
+	var k1: Array[func() -> int] = [a]
+	var k2: Array[func() -> int] = [b]
+	var by_arr: Dictionary[Array[func() -> int], int] = {k1: 1, k2: 2}
+	print(by_arr.size(), " ", by_arr[k1], " ", by_arr[k2])
+	k1.append(c)
+	var frozen := by_arr.keys()[0]
+	print(by_arr.has([a]), " ", by_arr.has([a, c]), " ", frozen.is_read_only())
+	frozen.append(a)
+
+
+#> 4.3.1.4 4.3.1.2b: releasing function containers drops captured items in order, and dictionary entries drop values before keys
+#> call shared_array_release()
+#>   drop a
+#>   replaced
+#>   drop c
+#>   resized
+#>   drop d
+#>   drop b
+#>   cleared
+#>   leaving
+#>   drop e
+#>   drop f
+#> call private_array_release()
+#>   drop pa
+#>   replaced
+#>   drop pc
+#>   resized
+#>   drop pd
+#>   drop pb
+#>   cleared
+#>   leaving
+#>   drop pe
+#>   drop pf
+#> call dict_release()
+#>   drop v1
+#>   replaced
+#>   drop v2
+#>   cleared
+#>   leaving
+#>   drop v3
+#> call key_dict_release()
+#>   drop v1
+#>   drop k1
+#>   cleared
+#>   leaving
+#>   drop v2
+#>   drop k2
+struct P:
+	var n: int
+
+func make(name: String) -> func() -> int:
+	var it := Item.new(name)
+	return func() -> int: return it.name.length()
+
+func make_p(name: String) -> func(P) -> int:
+	var it := Item.new(name)
+	return func(p: P) -> int: return it.name.length() + p.n
+
+@reflect func shared_array_release() -> void:
+	var xs: Array[func() -> int] = [make("a"), make("b"), make("c")]
+	xs[0] = make("d")
+	print("replaced")
+	xs.resize(2)
+	print("resized")
+	xs.clear()
+	print("cleared")
+	xs = [make("e"), make("f")]
+	print("leaving")
+
+@reflect func private_array_release() -> void:
+	var xs: Array[func(P) -> int] = [make_p("pa"), make_p("pb"), make_p("pc")]
+	xs[0] = make_p("pd")
+	print("replaced")
+	xs.resize(2)
+	print("resized")
+	xs.clear()
+	print("cleared")
+	xs = [make_p("pe"), make_p("pf")]
+	print("leaving")
+
+@reflect func dict_release() -> void:
+	var d: Dictionary[String, func() -> int] = {"a": make("v1")}
+	d["a"] = make("v2")
+	print("replaced")
+	d.clear()
+	print("cleared")
+	d["b"] = make("v3")
+	print("leaving")
+
+@reflect func key_dict_release() -> void:
+	var d: Dictionary[func() -> int, func() -> int] = {make("k1"): make("v1")}
+	d.clear()
+	print("cleared")
+	d = {make("k2"): make("v2")}
+	print("leaving")

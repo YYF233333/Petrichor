@@ -16,6 +16,7 @@ Writing entries:
 ### Breaking changes
 
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as a write to an array or a dictionary can report that its item is not to be handed over ([c63f7e5b](https://github.com/YYF233333/Petrichor/commit/c63f7e5b)).
+- Runtime requires rebuilding older 0.6 `.petk` files and export packs that reverse, shuffle or resize an array of structs or ask it for `is_typed()` ([b9643f50](https://github.com/YYF233333/Petrichor/commit/b9643f50)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs to include the settings of `@rpc` methods ([a0cfbf73](https://github.com/YYF233333/Petrichor/commit/a0cfbf73)).
 - Runtime begins the message of the `ConversionError` from `try_from()` with `$` for the value itself, as `$.damage: expected int, found String` and `$[3]: expected int, found null`, where it began with the name of the type ([d4f5345b](https://github.com/YYF233333/Petrichor/commit/d4f5345b)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as a bare `Dictionary` and a `Dictionary[Variant, Variant]` are two kinds of table now ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
@@ -35,6 +36,8 @@ Writing entries:
 - Runtime reports `BindingTerminated` for `sort_custom()` of an `Array[Unit]` whose comparison takes the script off an item, and keeps every item in its place, where the array lost that item ([c63f7e5b](https://github.com/YYF233333/Petrichor/commit/c63f7e5b)).
 - Runtime reports `ObjectFreed`, or `BindingTerminated` for a key of a script's class, where a freed object is written as a new key of a dictionary like `Dictionary[Node, int]`, also by `merge()`, where the entry was lost with an error of the engine ([c63f7e5b](https://github.com/YYF233333/Petrichor/commit/c63f7e5b)).
 - Runtime gives a `WeakRef` from `weakref(x)` also for a freed `x`, whose `get_ref()` is `null`, as Godot does, where it reported `ObjectFreed` ([c63f7e5b](https://github.com/YYF233333/Petrichor/commit/c63f7e5b)).
+- Runtime shows a function as its type in `print()`, `str()` and `%`, as in `func(int, String = ...) -> bool` and `Some(func() -> int)`, where nothing stood ([b9643f50](https://github.com/YYF233333/Petrichor/commit/b9643f50)).
+- Runtime gives a `Callable` for a function in `Variant(f)` and in a struct as in `Variant(Step(run = f))`, where it reported `EncodeFailed` ([b9643f50](https://github.com/YYF233333/Petrichor/commit/b9643f50)).
 - Runtime reports `CallFailed` for `c.rpc(3)` and `c.rpc_id(1, 3)` of a `Callable` that cannot send, as one from `var c: Callable = hit`, a lambda or one whose object is gone, where nothing was sent and nothing said so ([a0cfbf73](https://github.com/YYF233333/Petrichor/commit/a0cfbf73)).
 - Language makes the key of `{a = 1}` a `StringName` where the literal is a bare `Dictionary` or a `Variant`, or its keys are Variants, as Godot does, so `k is String` is `false` for it in a loop, where it was a `String` ([dacc04b6](https://github.com/YYF233333/Petrichor/commit/dacc04b6)).
 - Language writes `d[k] %= x` and `xs[-1] %= x` back to the item that was read also where the `_to_string()` of `x` changes the array `k`, erases the entry or appends to `xs`, where it made a second entry or wrote to the new last item ([49b319e3](https://github.com/YYF233333/Petrichor/commit/49b319e3)).
@@ -127,6 +130,7 @@ Writing entries:
 
 ### Added
 
+- Language keeps functions, and objects by an interface, in arrays and dictionaries, also as keys, as in `Array[func() -> int]`, `Array[Damageable?]` and `Dictionary[String, func() -> void]`; GDScript sees an `Array[Callable]` and an `Array[Object]`, which it can fill, and an item that does not fit is an `ElementType` where it is read ([b9643f50](https://github.com/YYF233333/Petrichor/commit/b9643f50)).
 - Language supports `@rpc`: a method that is marked sends with `hit.rpc(3)`, `enemy.hit.rpc_id(1, 3)` and `rpc("hit", 3)`, whose arguments are checked, and takes calls from Petrichor and GDScript at the other end; an override without an annotation of its own keeps the settings and the arguments of its base, so one argument more is turned away, where GDScript takes it ([a0cfbf73](https://github.com/YYF233333/Petrichor/commit/a0cfbf73)).
 - Language runs `T.try_from(v)`, which takes a `Variant` apart by any type of data, as `Hit.try_from(JSON.parse_string(text))` for a struct; a field that is missing takes its default, an array or a dictionary that fits is shared, and what does not fit is an `Err` that says where ([d4f5345b](https://github.com/YYF233333/Petrichor/commit/d4f5345b)).
 - Language takes `try_from` of an interface and of an enum of the engine, as in `Error.try_from(v)`, and finds the type arguments of `Box.try_from(v)` from what is wanted ([d4f5345b](https://github.com/YYF233333/Petrichor/commit/d4f5345b)).

@@ -334,6 +334,7 @@ func counts() -> void:
 	held("variant.of", ["RefCounted?"], func(o): return [o], 0)
 	held("variant.as", R, func(o): return [o], 0)
 	held("container.bare", ["Array[RefCounted]"], func(o): return [objects.call([o])], 0)
+	held("array.raw", R, func(o): return [objects.call([o])], 0)
 	held("text.format", [], func(o): return ["%s", [o]], 0)
 
 func entry() -> void:
