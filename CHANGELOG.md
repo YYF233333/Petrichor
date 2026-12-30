@@ -33,6 +33,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime keeps the script that an `_init` or a first value puts on its own object with `set_script()` while the engine puts the first one on, also in `instantiate()` and `duplicate()`, where the object was left without a script and `two.size` could still be read after `free()`; one of GDScript that comes last is taken off again with an error ([018bf69f](https://github.com/YYF233333/Petrichor/commit/018bf69f)).
 - Runtime hands over a freed object that a member holds when it is read by its name, so `is_instance_valid(n.get("target"))` is `false`, where it reported `ObjectFreed` and gave `null` ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
 - Runtime reports `BindingTerminated` where a `u: Unit` whose script was taken off, or put on anew, goes into a `Variant` or to the engine, as in `var v: Variant = u`, `set_meta("u", u)`, `call("takes", u)` and `sent.emit(u)`, where the object was handed over and `takes` ran with its new script instance; a reference by its engine class, as `var n: Node = u`, still goes anywhere ([c63f7e5b](https://github.com/YYF233333/Petrichor/commit/c63f7e5b)).
 - Runtime reports `BindingTerminated` where such a `u` is written to an `Array[Unit]` or a `Dictionary[String, Unit]`, or comes out of `map()` or `filter()`, and leaves the container as it was, where the array lost the item with an error of the engine or took on the new script instance ([c63f7e5b](https://github.com/YYF233333/Petrichor/commit/c63f7e5b)).
@@ -206,6 +207,8 @@ Writing entries:
 
 ### Fixed
 
+- Runtime reports `CallArgs` at the `_init` that needs an argument where the engine puts such a script on an object, as `node.set_script(Needs)`, where the error was at no line of the program ([018bf69f](https://github.com/YYF233333/Petrichor/commit/018bf69f)).
+- Runtime frees a node whose `new()` fails in a task, and a copy from `duplicate()` that has another script than its type says, where both were left ([018bf69f](https://github.com/YYF233333/Petrichor/commit/018bf69f)).
 - Runtime reports `BindingTerminated` at the declaration of the member where the engine, GDScript or `get("mate")` reads one by its name whose object has lost its script, where the error was at no line of the program ([21cec5c3](https://github.com/YYF233333/Petrichor/commit/21cec5c3)).
 - Runtime takes the array or dictionary that a scene stores for a member without a value, as for `@export @late var nodes: Array[Node2D]`, where it reported `SlotEmpty` and could lose the nodes ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
 - Runtime names a type of a script in `WriteRefused` as the compiler does, as in `member way: res://p.pet.Way takes no int 5`, where it wrote `script.in.res_3a_2f_2fp_2epet.Way` ([668be7fb](https://github.com/YYF233333/Petrichor/commit/668be7fb)).

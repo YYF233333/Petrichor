@@ -253,29 +253,12 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - A peer beyond 32 bits sends to everyone: `hit.rpc_id(1 << 33, 1)`, `rpc_id(1 << 33, "hit", 1)` and `Callable(n, "hit").rpc_id(1 << 33, 1)` all go out as `rpc`, as the engine cuts the number off to 0 (`_rpc_id_bind`, `scene/main/node.cpp`, `6b1d992`). Spec §6.2 point 2 has it refused before. The dumped API gives no width for this parameter, so it needs a line in `src/compiler/binding_metadata.txt`, and `callable_rpc` in `src/library/byname.cpp` a check of its own.
 - GDScript cannot send through a method that it reads from an object of this language: `enemy.hit.rpc(7)` ends with `Nonexistent function 'rpc' in base 'Callable'`, while `enemy.rpc("hit", 7)` and `Callable(enemy, "hit").rpc(7)` send. Spec §6.3.2 point 1 has the read give a Callable that belongs to the script instance, and an extension has no way to answer `rpc` for one (`GDExtensionCallableCustomInfo2`, `6b1d992`). Whether a method with `@rpc` gives the engine's own Callable instead waits for the owner.
 - `set_indexed("level", x)`, `call("set", "level", x)`, `callv("set", ...)` and `Callable(n, "set").call("level", x)` report `WriteRefused` at the declaration of the member, as spec §6.3.2 point 1 names only the `set(...)` and has what the engine writes there. The line of the call would say more to whoever wrote it. Reopen when someone looks for such a write in vain.
-- **To fix soon, as it uses freed memory:** a script that puts another script on its object in `_init` leaves the object without one, and its references outlive the object. `_instance_create` (`src/adapter/pet_script.cpp`) then gives null, and `Object::set_script` puts that over the instance of the second script (`6b1d992`, `core/object/object.cpp:1068`), which stays in the table of bindings.
-  ```gdscript
-  class Two extends Node:
-  	@reflect signal told(n: int)
-  	@reflect var size: int = 1
-
-  class Swaps extends Node:
-  	func _init() -> void:
-  		var me: Node = self
-  		me.set_script(Two)
-
-  func f() -> void:
-  	var r := Node.new()
-  	r.set_script(Swaps)
-  	print(r.get_script() == Two, " ", r is Two)  # false true, should be true true (spec §4.2.2 point 2)
-  	var two := (r as Two).unwrap()
-  	r.free()
-  	print(two.size)                              # 1, should be ObjectFreed
-  	two.told.connect(func(n: int): print(n))     # follows the pointer to the freed node (`src/adapter/signal.cpp:346`)
-  ```
-  An object is also left at exit. GDScript 4.8 gives `false` too and leaves objects, and one run of two ended with a corrupted heap. Perhaps `_instance_create` can give the instance that is on the object by then, which `PetInstance` would have to keep. One of another language cannot be asked for.
+- If a member initializer or `_init` installs a script of another language while Godot is attaching a Petrichor script, the adapter detaches that last instance and reports the failure. Keep it if the engine ever lets an extension return the instance already on the object without running its `_init` twice. `Object::set_script` overwrites it with the return value, and `object_get_script_instance` gives only extension data for the requested language (`6b1d992`, `core/object/object.cpp:1068`, `core/extension/gdextension_interface.cpp:1583-1599`).
+- Where the engine puts a script on an object, the class starts after its script instance is there: `_instance_create` binds, and `C.class.attach` starts the class. So `r is Starts` is `true` in the `_static_init` of `Starts`, and a script that it puts on `r` stays there in place of `Starts`. `C.new` starts the class before there is an instance (spec §5.1.2 point 2), and by that order `r` would end with `Starts`. For the engine §5.2.1 point 1 only has the start before the first values. No memory is at risk either way. Settle the text first; the case with `_static_init` in `tests/cases/ch5/swap-in-init.pet` takes both results until then.
+- Two errors with a script that is replaced stand at no line of the program, where spec §4.1.3 point 1 has a declaration: the `BindingTerminated` of `s.call("new")` for an `s: Script` whose `_init` puts another script on, and that of a script which is replaced while it is put on, by an object that the one before it lets go.
 - A copy that is refused with `RequiredMissing` (spec §4.5.1, §6.6.3 point 1, `Copying` in `src/library/item.h`):
   - In a container it goes before the error is reported, so the `NOTIFICATION_PREDELETE` of the copy runs first. `res.duplicate_deep()` has the right order.
+  - A failed delivery has the same order of events. `object_deliver` in `src/library/values.cpp` releases the object before returning the error, so `NOTIFICATION_PREDELETE` runs before `BindingTerminated` from `Swaps.new()` when `_init` replaces the script, or before `RequiredMissing` from `scene.instantiate()`. Report the error first (spec §4.1.3 point 1).
   - If its resources refer to each other in a circle, it is never released, as nobody has it to break the circle.
   - What a setter in GDScript copies or gives a script while Godot copies is taken for a part of the copy, so one that lacks a value and is kept refuses a copy that lacks nothing. Code of this language is told apart.
 - `duplicate()` of a node reports `WriteRefused` for each exported member and each field of an exported struct that has no value yet and cannot be `null`, as `@export @late var level: int`. The engine reads each property and writes what it got to the copy (spec §6.5.2 point 2 refuses the `null`). An empty array or dictionary counts as a value there: if only `bag/tags` is missing, the copy gets a whole `bag` with `tags = []` and runs its `set`, while the original still has none. Whether a copy leaves out what has no value waits for the owner.
