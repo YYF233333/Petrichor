@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 10c031f1d977. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint aadcffbcaed8. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -667,7 +667,7 @@
 4.3.1.2c 8c36be5bed72 for  循环的迭代变量在  每一轮迭代中新建独立绑定  （建立顺位早于该轮循环体内的局部变量）：本轮正常落底或执行本层
 4.3.1.2d 621260989c0e 离开语句块（无论正常直落、 break 、 continue 、 return 、 ?  早返、程序错误或任务停止）时，
 4.3.1.2e 38f821b015d6 协程挂起与最终退场  ： await  挂起只将活跃现场移交睡眠帧，  不触发任何块的退出释放  。异步任务本体或独立同
-4.3.1.3 8c6e0872ee34 self  的保活区分  ：方法执行期间的隐式实例接收者  self  本身不增加  RefCounted  强引用计数 | says who holds an object in its _init; the results are the same
+4.3.1.3 232b527b7212 接收者的保活  ：每次调用实例方法，这次调用自己持有接收者，从进入起到返回或首次挂起为止。经对象引用、方法值或宿主（按名 | The call holds the receiver now. ch4/release.pet, ch4/holders.pet, ch5/holders.pet and ch5/waiting.pet worked out anew: their results stay; receiver-hold adds the cases that tell the old from the new
 4.3.1.4 407e45350241 复合值各部分的释放次序  ：结构体、带载荷枚举的分支、信号等待记录等由几部分组成的值被释放时，按各部分声明次序的逆序释放 | It gives the items of an array and of an entry their order. No older case lets go of a container with several items; ch4/containers-go.pet does.
 4.3.2.1 70561adbfe41 先右后左  ：简单赋值  p = rhs  与复合赋值  p op= rhs    一律先完整求值右侧  rhs   （
 4.3.2.2 7a8c9d71a8e5 左侧分段定位与负下标换算时机  ：
@@ -764,7 +764,7 @@
 5.3.1a 0d4f96e7c0ed 三类所有者  ：
 5.3.1a1 434b636d542e 临时同步入口范围  sync(i)   ：每次从宿主进入的独立同步调用、每次信号对单个同步订阅者的投递、以及首次类初始化
 5.3.1a2 8e20a72e04c1 父任务范围  run(t)   ：正在执行的异步任务  t 。
-5.3.1a3 87ff54bd34f9 实例绑定任务根  root(b)   ：每个脚本实例绑定  b  拥有一个长期所有者根。  节点离开场景树、 queue
+5.3.1a3 d8b06d74a037 实例绑定任务根  root(b)   ：每个脚本实例绑定  b  拥有一个长期所有者根。  节点离开场景树、 queue | Words it after 4.3.1.3: a method that waits still holds nothing. The objects in its cases are nodes, so their results stay
 5.3.1b 10395a37df70 启动即归属与失败挂账（ debts ）  ：调用  async func  时，收养前的显式实参求值、接收者/深度核验或
 5.3.1c efbefad5c73c 显式脱离  t.detach()    词法对象实例  self  的静态要求见 §3.4.2。
 5.3.1c1 dfe72a547cdf 仅当调用点当前执行上下文  ctx    仍开放且正是  t  的直接所有者  （若  t  已在某个  root  下

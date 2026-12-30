@@ -79,10 +79,17 @@ clause "4.3.1.2e" "38f821b015d6"
 | "再逆序释放" : principle "A3.6" "交给收尾者只换清理人，原帧内剩余临时值、局部和形参按既有顺位退场。"
 | "此前已退出" : principle "A7.2" "离块时已解除的持有不能再次释放。"
 
-clause "4.3.1.3" "8c6e0872ee34"
-| "**`self` 的保活区分**" : worded "也可在同步执行方法期间为 self 增持，返回或挂起时放掉。现行约定让执行帧和方法值都只记原接收者，代价是信号回调清掉最后一个外部持有后，下一次成员读取就会因原绑定终止而失败。" "signal s()\nclass Me extends Item:\n\tstatic var kept: Me? = None\n\tvar n := 1\n\t@reflect func hit() -> void:\n\t\tMe.kept = None\n\t\tprint(\"on\")\n\t\tprint(n)\n@reflect func f() -> void:\n\tMe.kept = Me.new(\"me\")\n\ts.connect(Me.kept.unwrap().hit)\n\ts.emit()\n\tprint(\"emitted\")" unlike SelfCount ListenerHeld
-| "（`C.new" : principle "A7.2" "分配起至交付前必须有构造者保活对象，不能依赖后来才进入、甚至可能省略的 _init。"
-| "但一旦将 `self`" : fact SelfCount SelfArg SelfHeld
+clause "4.3.1.3" "232b527b7212"
+| "**接收者的保活**" : fact SelfCount ListenerHeld
+| "从进入起" : worded "恢复以后的每一段同步执行也重新持有，像 GDScript 那样。维护者 12-30 定为到返回或首次挂起为止。" "signal hit()\nsignal tick()\nclass Me extends Item:\n\tstatic var kept: Me? = None\n\tvar n := 1\n\t@reflect async func on_hit() -> void:\n\t\tawait tick\n\t\tMe.kept = None\n\t\tprint(n)\n@reflect func f() -> void:\n\tMe.kept = Me.new(\"me\")\n\thit.connect(func(): Me.kept.unwrap().on_hit().detach())\n\thit.emit()\n\ttick.emit()"
+| "经对象引用" : principle "A3.6" "同一个方法从哪里进入都是一次调用，期限不随入口改变。"
+| "因此方法" : fact ListenerHeld
+| "这份持有早于" : principle "A3.6" "接收者先于形参就绪，与第 2 点的形参和局部变量按同一逆序退场。"
+| "它只保活对象" : principle "A3.1" "对象存活与脚本绑定可以各自变化，持有对象推不出绑定仍在。"
+| "也不使方法值" : fact ObjectMethod
+| "引用计数已归零" : fact PredeleteBorrow
+| "`C.new" : principle "A7.2" "分配起至交付前必须有构造者保活对象，不能依赖后来才进入、甚至可能省略的 _init。"
+| "将 `self`" : fact SelfCount SelfArg SelfHeld
 | "并在对应期限" : principle "A3.6" "作为普通值增持后，期限只由接手的变量、形参、容器或闭包决定。"
 
 clause "4.3.1.4" "407e45350241"

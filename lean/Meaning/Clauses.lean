@@ -91,7 +91,7 @@ def readAs : List (String × String) := [
   ("4.3.1.1c", "91839c394246"),
   ("4.3.1.2a", "8ec340d7cf6a"), ("4.3.1.2b", "2ede018ca491"), ("4.3.1.2d", "621260989c0e"),
   ("4.3.1.2e", "38f821b015d6"),
-  ("4.3.1.3", "8c6e0872ee34"), ("4.3.1.4", "407e45350241"), ("4.3.2.1", "70561adbfe41"),
+  ("4.3.1.3", "232b527b7212"), ("4.3.1.4", "407e45350241"), ("4.3.2.1", "70561adbfe41"),
   ("4.3.2.2", "7a8c9d71a8e5"), ("4.3.2.2a", "11a4dd3a4f89"), ("4.3.2.2b", "8ae015f12110"),
   ("4.3.2.2c", "dcc6b646caec"), ("4.3.2.2d", "25667c865e52"), ("4.3.2.3", "e3a8448180a8"), ("4.3.2.3a", "4b34caf0f6dd"),
   ("4.3.2.3b", "924acffbde2d"), ("4.3.2.3c", "8ab65a35f7ce"), ("4.4.1a", "35984d50de1b"),
@@ -306,7 +306,7 @@ def unread : List (String × String × String) := [
   ("2.7.2.5", "type parameters", "7213a68180a1ede6"), ("2.7.2.6", "type parameters", "20b48ceefbd2182a"),
   ("2.7.2.7", "type parameters", "28935e2b943b8c04"), ("2.7.3", "type parameters", "eb7e75cac77ffbb8"),
   ("3.4", "signals and tasks", "b038128ba2128fc1"), ("3.7.2", "`match`", "7bf845623cb7b906"),
-  ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "c7d8e03e81f0ad7"), ("5.3", "tasks", "bc5a5ff9098d4eb4"),
+  ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "c7d8e03e81f0ad7"), ("5.3", "tasks", "65bc751790067208"),
   ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "a146fafc685ca793"),
   ("7", "tools and migration", "2449da6eed0febbd")]
 
@@ -383,7 +383,7 @@ def missing : List (String × String) := [
   ("4.2.2.2a", "interfaces, functions as values and signals"), ("4.2.2.2b", "interfaces, `is` and `as`"),
   ("4.2.2.2c", "a wait in the notification, and `cancel_free`"), ("4.3.1.1c", "`if`, `match`, `when` and `for`"),
   ("4.3.1.2d", "`break`, `continue`, `?`, and arguments behind the last parameter"), ("4.3.1.2e", "the children of a task that ends"),
-  ("4.3.1.3", "what a closure captures"), ("4.3.1.4", "enums, what waits for a signal, closures and `bind`"), ("4.3.2.1", "`?`"),
+  ("4.3.1.3", "what a closure captures, and that a call from the engine or of a method value holds its object"), ("4.3.1.4", "enums, what waits for a signal, closures and `bind`"), ("4.3.2.1", "`?`"),
   ("4.3.2.2c", "an option that is known to have a value"), ("4.3.2.2d", "interfaces, and an option that is known to have a value"),
   ("4.3.2.3", "interfaces and getters"), ("4.3.2.3a", "interfaces and getters"), ("4.3.2.3b", "interfaces"), ("4.3.2.3c", "a method as a value"),
   ("4.4.2b", "a comparison with `None`"), ("4.4.2h", "enums and Result"), ("4.4.3.3", "that `hash()` gives such a value"),
