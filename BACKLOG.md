@@ -293,6 +293,10 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
         enemy.free()
         name = "other"
     ```
+- **An object can still be deleted while its own code runs, if a signal, `propagate_call`, `call_group` or `call_recursive` leads to `free`** (spec §6.2 point 3; Godot 4.8, `6b1d992`). The check for `call` and `Callable.call` (`now` in `src/library/handed.cpp`) does not follow these. Within a `_get` or a getter that `n.get("x")` runs:
+  - `propagate_call("free")` deletes the node, and Godot then writes to its memory (`scene/main/node.cpp:2620-2637`). It should report `FreeRefused`.
+  - `emit_signal("renamed")`, connected to `Callable(self, "free")`, is stopped by Godot itself, with two errors of the engine, and in debug builds only (`core/object/object.cpp:865-872`).
+- A freed object for a property of the engine is refused before `_set` is asked if it comes by `set_indexed`, `call_group` or a signal, as in `n.set_indexed("owner", gone)`, though the hook might take it (spec §6.3.2 point 1). `set(...)` and `call("set", ...)` ask first (`refuses` in `src/library/handed.cpp`).
 - A signal can be refused with `ObjectFreed` though the freed object would reach only a `Variant`, or nobody (spec §6.3.2 point 1). The check before a send (`src/library/handed.cpp`) runs no listener and no getter, and refuses where it cannot tell, as Godot could crash. Let `enemy` be freed and `plain` be connected to `Callable(self, "add_child").bind(enemy)`:
   - `rpc("emit_signal", "plain")` and `rpc_id(...)` are refused also where the call only goes to others, after `rpc_config("emit_signal", {"rpc_mode": 1})`, or could not be sent at all. The settings of the node do not answer it. The engine keeps those that it read at the first call (`6b1d992` `modules/multiplayer/scene_rpc_interface.cpp:105-116`), and does not say when that was.
   - A signal that sends `plain` on is refused also where a listener before that disconnects `add_child`.

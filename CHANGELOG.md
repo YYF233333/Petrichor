@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Language reports `@reflect` and `@rpc` on `_get`, `_set` and `_notification` as an error, since the engine calls these three itself and nothing finds them by name, where the annotation did nothing ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs that use `rpc()`, `call_group()`, `propagate_call()`, `call_thread_safe()` or another method of the engine that calls by a name, as each can report `ObjectFreed` now ([dce91ae4](https://github.com/YYF233333/Petrichor/commit/dce91ae4)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as they do not say which `get` accessors do without a value in the member ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
 - Runtime gives `null` for a member without a value that the engine or `get("level")` reads by its name, as for `@export @late var level: int`, and a new empty container with its type for an array or a dictionary, where it also reported `SlotEmpty`; code that reads `level` itself gets the error as before ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
@@ -34,6 +35,8 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language reports `super._ready()`, and `super` with any other virtual method of the engine, as an error where no script above has that method, where the call was let through ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
+- Runtime reports `FreeRefused` where `call("free")`, `callv("free", [])` or a `Callable(self, "free")` would free an object while the engine runs an accessor or a hook of it, or free a RefCounted, where the object was deleted under the code that ran ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Runtime reports `ObjectFreed` where a signal is sent, and calls no listener, if a connection would hand a freed object to a parameter or a property of Godot that has a class, as `Callable(self, "add_child").bind(enemy)` after `enemy.free()`; so do `emit_signal`, `call_group`, `rpc` and a signal that sends this one on, where Godot crashed ([dce91ae4](https://github.com/YYF233333/Petrichor/commit/dce91ae4)).
 - Runtime gives the constant defaults of a method in the `default_args` of `get_method_list()` and `get_script_method_list()`, as `[3, <null>]` for `@reflect func added(a: int, b: int = 3, c: int = b) -> int`, where each was `null`; an override has its own, each list has containers of its own, and what is not constant or needs its class set up, as `Table.ITEMS`, is still `null` ([0f22aeac](https://github.com/YYF233333/Petrichor/commit/0f22aeac)).
 - Runtime keeps the script that an `_init` or a first value puts on its own object with `set_script()` while the engine puts the first one on, also in `instantiate()` and `duplicate()`, where the object was left without a script and `two.size` could still be read after `free()`; one of GDScript that comes last is taken off again with an error ([018bf69f](https://github.com/YYF233333/Petrichor/commit/018bf69f)).
@@ -137,6 +140,8 @@ Writing entries:
 
 ### Added
 
+- Runtime asks the `_get` and `_set` of each class, from the derived one to its base, for a name that no published member has, whoever reads or writes it: `get()`, `set()`, `in`, GDScript, a scene, a resource, a tween or an animation; an error in one ends the lookup with `null` ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
+- Language lets scenes, resources and animation tracks store any name for a class that has `_get` or `_set`, as it does for the names in `get("...")` and `set("...", x)` ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Language runs structs and enums that contain themselves by value, as `struct Link: var next: Link? = None` and `enum Tree { Leaf, Node(l: Tree, r: Tree) }`, also through each other, across files and with type parameters: each copy is a value of its own, a copy takes the same time whatever its length, and a list of a million layers can be built, compared, shown and released ([dcfae8a2](https://github.com/YYF233333/Petrichor/commit/dcfae8a2)).
 - Language supports `@export`, `@export_storage` and `@export_custom` for a struct, whose fields are properties of their own by names as `hit/damage` and `hit/aim/target`: scenes and resources store them, `set()`, `get()` and GDScript read and write them one by one, and a struct without a value takes its fields as they come and is written once, when all are there ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
 - Language keeps functions, and objects by an interface, in arrays and dictionaries, also as keys, as in `Array[func() -> int]`, `Array[Damageable?]` and `Dictionary[String, func() -> void]`; GDScript sees an `Array[Callable]` and an `Array[Object]`, which it can fill, and an item that does not fit is an `ElementType` where it is read ([b9643f50](https://github.com/YYF233333/Petrichor/commit/b9643f50)).
