@@ -242,19 +242,8 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - Two type names in `ConversionError.message` and `WriteRefused` still differ from the compiler's spelling (spec §4.1.3 point 1, `src/library/type_name.cpp`). For a file without a `class_name`, keep the full path in the run-time message in both cases.
   - A class inside a generic class appears as `res://main.pet.Pool.Entry[int]`. The type argument belongs to the outer class, as in `res://main.pet.Pool[int].Entry`.
   - An anonymous enum appears as `res://main.pet.enum._0`. The compiler uses the first case, as in `res://main.pet.enum { Plain, ... }`.
-
-- An array of a class drops an object whose script has been taken off, with no more than the engine's error on the console: `[old, live]`, `xs.append(old)`, and `take(old, live)` for `func take(...xs: Array[Unit])`, which then runs with `live` alone. By spec §6.1.2 point 2 the write has to fail with a `ProgramError`. `insert` in `src/library/array.cpp` does not see that the engine refuses the item, and `array.push` and `array.of` have no way to answer with an error.
-
-  ```gdscript
-  class Unit:
-  	var hp: int = 9
-
-  func f() -> void:
-  	var old := Unit.new()
-  	old.set_script(null)
-  	var xs: Array[Unit] = [old, Unit.new()]
-  	print(xs.size())  # 1
-  ```
+- A shared dictionary can lose access to a key when its script is removed or the object is freed. With `var d: Dictionary[Unit, int] = {x: 1}`, after `x.set_script(null)` both `d.has(x)` and `d.erase(x)` give `false`, each with two engine errors, and `d.size()` stays 1. The live object should still match by identity (spec §6.1.2 point 3). A freed key may match or miss, either without engine errors. Godot checks the key against the tag before lookup (`6b1d992` `core/variant/dictionary.cpp:228-233`).
+- `d.duplicate(true)` silently drops an entry whose key has been freed. With two entries in a `Dictionary[Node, int]` and one of the nodes freed, the deep copy has one entry. `d.duplicate()` keeps both.
 - A property of the engine that can be `None` takes a freed object as `None` without an error, as in `owner = gone` with a freed `gone: Node`, and so does a nullable parameter. A parameter that cannot be `None` reports `ObjectFreed`, as `add_child(gone)` does, and so does `set("owner", gone)` (spec §6.1.1, §6.3.2 point 1). `Ops.Engine.needsAlive` leaves nullable arguments out.
 - A freed object in an array that a method of the engine hands on item by item is followed by its old pointer, as in `propagate_call("add_child", [gone])`. So it is in Godot. What `callv` hands on is checked, and any other argument goes out without the pointer (`src/library/handed.h`).
 - A write by name to an engine property gives no report when the property is read-only (`set("multiplayer", x)`) or the value does not fit (`set("process_priority", x)`), with `x: Variant = "a"`. Both should report `WriteRefused` at the `set(...)` (spec §6.3.2 point 1).
