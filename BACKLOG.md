@@ -7,6 +7,7 @@
 Refactorings that unify split concepts or remove debt, taken in this order. Each minor release's simplification pass takes one batch of them ([Briefs and acceptance](skills/coordination.md)).
 
 - One function for the lookups in sorted tables of `src/compiler/builtin_api.cpp`, which differ in the element's type and key (seen in 0.5's batch).
+- Retire the three cross-stage adapters in `lean/Front/Check/Program/`: splitting `.missingFields` user diagnostics out of internal errors in `Body/Expr.lean` and `Body.lean`, synthesizing temporary `NameId` constants (`0xFFFFFFFD - e.loc.id`) in `Given.lean` with `startsWith "export"` filtering in `Notes.lean`, and re-reading raw CST names in `Project/Statics.lean` instead of `Front.Fact`.
 
 ## Next release
 
@@ -236,6 +237,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   ```
   `interface C extends A, B` is `parents_clash`. `serves` in `lean/Front/Check/Serves.lean` asks only for a subtype, where the check of an override also takes a conversion that leaves the host the same value.
 - `for x in w` reports `not_iterable` for a class of GDScript with `_iter_init`, `_iter_next` and `_iter_get` (spec §3.7.3 point 1). What such a class declares is not known yet: `w.hello()` is `[unsupported]` (spec §7.3.1).
+- Adding an unreachable arm with many fields after an already exhaustive `match` can turn the check from `covered` into `not_exhaustive` through `Large` (`lean/Types/Spec/Cover.lean`, `lean/Front/Check/Pattern/Cover.lean`). It matches spec §3.8 point 3's whole-`match` bound of 100,000 cases, so changing it to a prefix or unmentioned-constructor quotient updates the spec and `cover_iff` together.
 
 ## Runtime
 
