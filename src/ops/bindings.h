@@ -18,7 +18,10 @@ enum class Forward {
 	RECURSIVE,
 	RPC,
 	RPC_ID,
-	INPUTS
+	INPUTS,
+	MONITOR,
+	TRACK_KEY,
+	UNDO_METHOD
 };
 Forward forwards_name(std::string_view p_method);
 

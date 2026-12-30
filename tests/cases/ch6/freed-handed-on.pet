@@ -1,0 +1,587 @@
+#> each case is a program
+# A signal cannot exchange what a connection holds, nor what is in a list that it sends. So it is
+# sent only if whoever gets an object that is gone from there is known not to follow its pointer.
+# `lost` is the object that has gone, to compare it with what arrives.
+
+
+#> 6.1.1c 6.3.2.1h2: a Callable that has the object bound is no more to be handed on than the object
+#> needs Godot
+#> call begin()
+#> call to_connect()
+#>   ! ObjectFreed at `s1.emit()`
+#> call to_tween()
+#>   ! ObjectFreed at `s2.emit()`
+#> call to_expression()
+#>   ! ObjectFreed at `s3.emit()`
+#> call by_name()
+#>   ! ObjectFreed at `s4.emit()`
+#> call by_list()
+#>   ! ObjectFreed at `s5.emit()`
+#> call by_signal()
+#>   ! ObjectFreed at `s6.emit()`
+#> call by_created()
+#>   ! ObjectFreed at `s7.emit()`
+#> call later()
+#>   ! ObjectFreed at `s8.emit()`
+#> call unbound()
+#>   ! ObjectFreed at `s9.emit()`
+#> call sent_in_list()
+#>   ! ObjectFreed at `pair.emit("connect", args)`
+#> call sent_in_two_lists()
+#>   ! ObjectFreed at `pair.emit("callv", ["connect", args])`
+#> frame
+#> call after()
+#>   0 2 0
+extends Node
+
+@reflect signal s1()
+@reflect signal s2()
+@reflect signal s3()
+@reflect signal s4()
+@reflect signal s5()
+@reflect signal s6()
+@reflect signal s7()
+@reflect signal s8()
+@reflect signal s9()
+@reflect signal pair(name: StringName, items: Variant)
+
+var tween: Tween? = None
+var e := Expression.new()
+var args: Array = []
+
+@reflect func beat() -> void:
+	print("beat")
+
+@reflect func begin() -> void:
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(self)
+	var waits := create_tween()
+	waits.tween_interval(60)
+	tween = waits
+	e.parse("x.call()", PackedStringArray(["x"]))
+	var enemy := Node.new()
+	var c := Callable(self, "add_child").bind(enemy)
+	args = ["renamed", c]
+	for n in 9:
+		connect("s%d" % (n + 1), Callable(self, "beat"))
+	connect("s1", Callable(self, "connect").bind("renamed", c))
+	connect("s2", Callable(waits, "tween_callback").bind(c))
+	connect("s3", Callable(e, "execute").bind([c], self))
+	connect("s4", Callable(self, "call").bind("connect", "renamed", c))
+	connect("s5", Callable(self, "callv").bind("connect", ["renamed", c]))
+	connect("s6", Callable(self, "emit_signal").bind("pair", "connect", ["renamed", c]))
+	connect("s7", Callable.create(Signal(self, "renamed"), "connect").bind(c))
+	connect("s8", Callable(self, "connect").bind("renamed", c), CONNECT_DEFERRED)
+	connect("s9", Callable(self, "connect").bind("child_entered_tree", c.unbind(1)))
+	connect("pair", Callable(self, "callv"))
+	enemy.free()
+
+@reflect func to_connect() -> void:
+	s1.emit()
+	print("not reached")
+
+@reflect func to_tween() -> void:
+	s2.emit()
+	print("not reached")
+
+@reflect func to_expression() -> void:
+	s3.emit()
+	print("not reached")
+
+@reflect func by_name() -> void:
+	s4.emit()
+	print("not reached")
+
+@reflect func by_list() -> void:
+	s5.emit()
+	print("not reached")
+
+@reflect func by_signal() -> void:
+	s6.emit()
+	print("not reached")
+
+@reflect func by_created() -> void:
+	s7.emit()
+	print("not reached")
+
+@reflect func later() -> void:
+	s8.emit()
+	print("not reached")
+
+@reflect func unbound() -> void:
+	s9.emit()
+	print("not reached")
+
+@reflect func sent_in_list() -> void:
+	pair.emit("connect", args)
+	print("not reached")
+
+@reflect func sent_in_two_lists() -> void:
+	pair.emit("callv", ["connect", args])
+	print("not reached")
+
+# Nobody has connected anything to `renamed`.
+@reflect func after() -> void:
+	name = "other"
+	print(get_child_count(), " ", args.size(), " ", get_signal_connection_list("renamed").size())
+
+
+#> 6.1.1c 6.3.2.1h2: nor is it left to a method of the engine that has no class for it, wherever it is in the value
+#> needs Godot
+#> call begin()
+#> call as_rid()
+#>   ! ObjectFreed at `s1.emit()`
+#> call as_shader_value()
+#>   ! ObjectFreed at `s2.emit()`
+#> call as_property_by_name()
+#>   ! ObjectFreed at `s3.emit()`
+#> call for_undo()
+#>   ! ObjectFreed at `s4.emit()`
+#> call in_list()
+#>   ! ObjectFreed at `s5.emit()`
+#> call as_value()
+#>   ! ObjectFreed at `s6.emit()`
+#> call as_key()
+#>   ! ObjectFreed at `s7.emit()`
+#> call deep_in_callable()
+#>   ! ObjectFreed at `s8.emit()`
+#> call written()
+#>   ! ObjectFreed at `s9.emit()`
+#> call for_monitor()
+#>   ! ObjectFreed at `s10.emit()`
+#> call for_track()
+#>   ! ObjectFreed at `s11.emit()`
+#> call sent()
+#>   ! ObjectFreed at `pair.emit("x", [lost])`
+#> call after()
+#>   0 0 false
+extends Node
+
+@reflect signal s1()
+@reflect signal s2()
+@reflect signal s3()
+@reflect signal s4()
+@reflect signal s5()
+@reflect signal s6()
+@reflect signal s7()
+@reflect signal s8()
+@reflect signal s9()
+@reflect signal s10()
+@reflect signal s11()
+@reflect signal pair(name: StringName, items: Variant)
+
+var lost: Variant = 0
+var material := ShaderMaterial.new()
+var undo := UndoRedo.new()
+var animation := Animation.new()
+
+@reflect func beat() -> void:
+	print("beat")
+
+@reflect func begin() -> void:
+	var enemy := Node.new()
+	lost = enemy
+	animation.add_track(Animation.TYPE_METHOD)
+	undo.create_action("a")
+	var shader := Callable(material, "set_shader_parameter")
+	for n in 11:
+		connect("s%d" % (n + 1), Callable(self, "beat"))
+	connect("s1", Callable(PhysicsServer2D, "free_rid").bind(enemy))
+	connect("s2", shader.bind("x", enemy))
+	connect("s3", Callable(ClassDB, "class_set_property").bind(self, "owner", enemy))
+	connect("s4", Callable(undo, "add_do_property").bind(self, "owner", enemy))
+	connect("s5", shader.bind("x", [[enemy]]))
+	connect("s6", shader.bind("x", {"k": [enemy]}))
+	connect("s7", shader.bind("x", {enemy: 1}))
+	connect("s8", shader.bind("x", {"k": Callable(self, "beat").bind([enemy])}))
+	connect("s9", Callable(material, "set").bind("shader_parameter/x", enemy))
+	connect("s10", Callable(Performance, "add_custom_monitor").bind("x/y", Callable(self, "add_child"), [enemy]))
+	connect("s11", Callable(animation, "track_insert_key").bind(0, 0.0, {"method": &"add_child", "args": [enemy]}))
+	connect("pair", shader)
+	enemy.free()
+
+@reflect func as_rid() -> void:
+	s1.emit()
+	print("not reached")
+
+@reflect func as_shader_value() -> void:
+	s2.emit()
+	print("not reached")
+
+@reflect func as_property_by_name() -> void:
+	s3.emit()
+	print("not reached")
+
+@reflect func for_undo() -> void:
+	s4.emit()
+	print("not reached")
+
+@reflect func in_list() -> void:
+	s5.emit()
+	print("not reached")
+
+@reflect func as_value() -> void:
+	s6.emit()
+	print("not reached")
+
+@reflect func as_key() -> void:
+	s7.emit()
+	print("not reached")
+
+@reflect func deep_in_callable() -> void:
+	s8.emit()
+	print("not reached")
+
+@reflect func written() -> void:
+	s9.emit()
+	print("not reached")
+
+@reflect func for_monitor() -> void:
+	s10.emit()
+	print("not reached")
+
+@reflect func for_track() -> void:
+	s11.emit()
+	print("not reached")
+
+@reflect func sent() -> void:
+	pair.emit("x", [lost])
+	print("not reached")
+
+@reflect func after() -> void:
+	print(get_child_count(), " ", animation.track_get_key_count(0), " ", Performance.has_custom_monitor("x/y"))
+	undo.commit_action()
+	undo.free()
+
+
+#> 6.1.2.1d1 6.3.2.1h 6.3.2.1h2: who only keeps the value gets it as it is, and so does whatever a script has
+#> needs Godot
+#> call metadata()
+#>   false true
+#>   false true
+#>   false true
+#>   false true
+#>   false true
+#> call by_other_names()
+#>   false true
+#>   false true
+#>   false true
+#>   false true
+#> call items()
+#>   false true
+#>   false true
+#> call scripts()
+#>   heard false true
+#>   heard false true
+#>   taken false true
+#>   lambda false true
+extends Node
+
+@reflect signal one()
+@reflect signal two()
+@reflect signal three()
+@reflect signal four()
+
+@reflect var kept: Variant = 0
+
+var lost: Variant = 0
+
+func show(v: Variant) -> void:
+	print(is_instance_valid(v), " ", v == lost)
+
+@reflect func heard(v: Variant) -> void:
+	print("heard ", is_instance_valid(v), " ", v == lost)
+
+func taken(v: Variant) -> void:
+	print("taken ", is_instance_valid(v), " ", v == lost)
+
+@reflect func metadata() -> void:
+	var enemy := Node.new()
+	var list: Array = [enemy]
+	lost = enemy
+	var holders: Array[Node] = [Node.new(), Node.new(), Node.new(), Node.new(), Node.new()]
+	for holder in holders:
+		add_child(holder)
+	connect("one", Callable(holders[0], "set_meta").bind("m", enemy))
+	connect("one", Callable(holders[1], "set_meta").bind("m", list))
+	connect("one", Callable(holders[2], "set_meta").bind("m", {"k": enemy}))
+	connect("one", Callable(holders[3], "set_meta").bind("m", {enemy: 1}))
+	connect("one", Callable(holders[4], "set_meta").bind("m", Callable(self, "heard").bind(enemy)))
+	enemy.free()
+	one.emit()
+	show(holders[0].get_meta("m"))
+	show((holders[1].get_meta("m") as Array).unwrap()[0])
+	show((holders[2].get_meta("m") as Dictionary).unwrap()["k"])
+	show((holders[3].get_meta("m") as Dictionary).unwrap().keys()[0])
+	show((holders[4].get_meta("m") as Callable).unwrap().get_bound_arguments()[0])
+
+@reflect func by_other_names() -> void:
+	var enemy := Node.new()
+	lost = enemy
+	connect("two", Callable(self, "call").bind("set_meta", "a", enemy))
+	connect("two", Callable(self, "callv").bind("set_meta", ["b", enemy]))
+	connect("two", Callable(self, "set").bind("metadata/c", enemy))
+	connect("two", Callable(self, "set_indexed").bind("kept", enemy))
+	enemy.free()
+	two.emit()
+	show(get_meta("a"))
+	show(get_meta("b"))
+	show(get_meta("c"))
+	show(kept)
+
+@reflect func items() -> void:
+	var enemy := Node.new()
+	lost = enemy
+	var tree := Tree.new()
+	add_child(tree)
+	var item := tree.create_item()
+	var list := ItemList.new()
+	add_child(list)
+	list.add_item("a")
+	connect("three", Callable(item, "set_metadata").bind(0, enemy))
+	connect("three", Callable(list, "set_item_metadata").bind(0, enemy))
+	enemy.free()
+	three.emit()
+	show(item.get_metadata(0))
+	show(list.get_item_metadata(0))
+
+@reflect func scripts() -> void:
+	var enemy := Node.new()
+	lost = enemy
+	connect("four", Callable(self, "heard").bind(enemy))
+	connect("four", Callable(self, "callv").bind("heard", [enemy]))
+	four.connect(taken.bind(enemy))
+	four.connect(func() -> void: print("lambda ", is_instance_valid(enemy), " ", enemy == lost))
+	enemy.free()
+	four.emit()
+
+
+#> 6.1.2.1d1 6.3.2.1h2: it counts who gets the object, not who else hears the signal
+#> needs Godot
+#> call bound()
+#>   heard false
+#>   1
+#> call sent()
+#>   heard false
+#>   beat
+#>   end
+#> call sent_elsewhere()
+#>   heard false
+#>   ! ObjectFreed at `one.emit([lost])`
+extends Node
+
+@reflect signal plain()
+@reflect signal one(v: Variant)
+
+var e := Expression.new()
+var lost: Variant = 0
+
+@reflect func heard(v: Variant) -> void:
+	print("heard ", is_instance_valid((v as Array).unwrap()[0]))
+
+@reflect func beat() -> void:
+	print("beat")
+
+@reflect func bound() -> void:
+	var enemy := Node.new()
+	lost = enemy
+	e.parse("add_child(x)", PackedStringArray(["x"]))
+	connect("plain", Callable(self, "heard").bind([enemy]))
+	connect("plain", Callable(e, "execute").bind([Node.new()], self))
+	enemy.free()
+	plain.emit()
+	print(get_child_count())
+
+@reflect func sent() -> void:
+	e.parse("beat()")
+	connect("one", Callable(self, "heard"))
+	connect("one", Callable(e, "execute").bind([], self).unbind(1))
+	var list: Array = [lost]
+	one.emit(list)
+	print("end")
+
+@reflect func sent_elsewhere() -> void:
+	disconnect("one", Callable(e, "execute"))
+	var s := Signal(self, "one")
+	s.emit([lost])
+	connect("one", Callable(e, "execute"))
+	one.emit([lost])
+	print("not reached")
+
+
+# What a signal is sent with is its own, and so is what `connect` is given. Only the number of the
+# object is left in there, so nothing that is gone can be reached and nobody has to be asked.
+#> 6.1.1c 6.1.2.1d1 6.3.2.1h2: the object itself goes with a signal to a method that takes a Variant, as in a direct call
+#> needs Godot
+#> call sent()
+#>   sent
+#> call bound_after()
+#>   bound
+#> call direct()
+#>   called
+extends Node
+
+@reflect signal plain()
+@reflect signal pair(name: StringName, items: Variant)
+
+var material := ShaderMaterial.new()
+
+func gone() -> Variant:
+	var enemy := Node.new()
+	var v: Variant = enemy
+	enemy.free()
+	return v
+
+@reflect func sent() -> void:
+	connect("pair", Callable(material, "set_shader_parameter"))
+	pair.emit("x", gone())
+	print("sent")
+
+@reflect func bound_after() -> void:
+	connect("plain", Callable(material, "set_shader_parameter").bind("x", gone()))
+	plain.emit()
+	print("bound")
+
+@reflect func direct() -> void:
+	material.set_shader_parameter("x", gone())
+	material.call("set_shader_parameter", "x", gone())
+	Callable(material, "set_shader_parameter").call("x", gone())
+	print("called")
+
+
+#> 6.1.1a 6.3.2.1h2: with nothing gone nobody is asked, whatever the engine does with the value
+#> needs Godot
+#> call f()
+#>   2
+#>   true
+#>   5
+#>   1
+extends Node
+
+@reflect signal plain()
+@reflect signal pair(name: StringName, items: Variant)
+
+@reflect func value() -> int:
+	return 5
+
+@reflect func f() -> void:
+	var e := Expression.new()
+	e.parse("add_child(x)", PackedStringArray(["x"]))
+	var calls := Expression.new()
+	calls.parse("x.call()", PackedStringArray(["x"]))
+	var material := ShaderMaterial.new()
+	var texture := GradientTexture1D.new()
+	connect("plain", Callable(e, "execute").bind([Node.new()], self))
+	connect("plain", Callable(calls, "execute").bind([Callable(self, "add_child").bind(Node.new())], self))
+	connect("plain", Callable(material, "set_shader_parameter").bind("x", texture))
+	connect("plain", Callable(Performance, "add_custom_monitor").bind("x/y", Callable(self, "value")))
+	connect("pair", Callable(self, "callv"))
+	plain.emit()
+	print(get_child_count())
+	print(material.get_shader_parameter("x") == texture)
+	print(Performance.get_custom_monitor("x/y"))
+	Performance.remove_custom_monitor("x/y")
+	pair.emit("connect", ["child_entered_tree", Callable(self, "set_meta").bind("last")])
+	print(get_signal_connection_list("child_entered_tree").size())
+
+
+#> 4.4.4.2b 6.1.2.2a 6.3.2.1h2: a signal that is refused leaves the list as it was, also as what a bare dictionary is asked for
+#> needs Godot
+#> call begin()
+#> call refused()
+#>   ! ObjectFreed at `send.emit(list, self)`
+#> call refused_locked()
+#>   ! ObjectFreed at `send.emit(locked, self)`
+#> call after()
+#>   true true 2 false true
+#>   true true 0
+extends Node
+
+@reflect signal send(a: Variant, b: Variant)
+
+var e := Expression.new()
+var list: Array = []
+var locked: Array = []
+var d: Dictionary = {}
+
+@reflect func begin() -> void:
+	var enemy := Node.new()
+	var other := Node.new()
+	list = [enemy]
+	locked = [other]
+	locked.make_read_only()
+	d[list] = 1
+	d[locked] = 2
+	enemy.free()
+	other.free()
+	e.parse("x", PackedStringArray(["x"]))
+	connect("send", Callable(e, "execute"))
+
+@reflect func refused() -> void:
+	send.emit(list, self)
+	print("not reached")
+
+@reflect func refused_locked() -> void:
+	send.emit(locked, self)
+	print("not reached")
+
+@reflect func after() -> void:
+	print(d.has(list), " ", d.has(locked), " ", d.size(), " ", list.is_read_only(), " ", locked.is_read_only())
+	print(d.erase(list), " ", d.erase(locked), " ", d.size())
+
+
+# Both ways lead to `pair` with the name alone or with the name and the list, so with the same names.
+#> 6.1.1c 6.3.2.1h2: a signal that is sent twice on the way is looked at each time, whatever else it has
+#> needs Godot
+#> call f()
+#>   ! ObjectFreed at `quad.emit("emit_signal", "pair", "add_child", list)`
+#> call after()
+#>   0
+extends Node
+
+@reflect signal pair(name: StringName, items: Variant)
+@reflect signal quad(a: StringName, b: StringName, c: StringName, d: Variant)
+
+@reflect func f() -> void:
+	var enemy := Node.new()
+	var list: Array = [enemy]
+	connect("pair", Callable(self, "callv"))
+	connect("quad", Callable(self, "call").unbind(1))
+	connect("quad", Callable(self, "call_thread_safe"))
+	enemy.free()
+	quad.emit("emit_signal", "pair", "add_child", list)
+	print("not reached")
+
+@reflect func after() -> void:
+	print(get_child_count())
+
+
+# Each round has more arguments, so who only looks at the connections finds no end. `stop` ends them.
+#> 5.3.5.2b 5.3.5.2c 6.3.2.1h2: with nothing gone a signal that leads back to itself by any method is sent
+#> needs Godot
+#> call by_call()
+#>   stop 1
+#>   goes on
+#> call thread_safe()
+#>   stop 1
+#>   goes on
+extends Node
+
+@reflect signal named(name: StringName)
+
+@reflect func stop(...xs: Array) -> void:
+	print("stop ", xs.size())
+	for method: StringName in ["call", "call_thread_safe"]:
+		if is_connected("named", Callable(self, method)):
+			disconnect("named", Callable(self, method))
+
+func begin(method: StringName) -> void:
+	connect("named", Callable(self, "stop"), CONNECT_ONE_SHOT)
+	connect("named", Callable(self, method).bind("emit_signal", "named", "call", "emit_signal", "named"))
+	named.emit("call")
+	print("goes on")
+
+@reflect func by_call() -> void:
+	begin("call")
+
+@reflect func thread_safe() -> void:
+	begin("call_thread_safe")

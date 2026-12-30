@@ -314,6 +314,7 @@ struct Call {
 	bool on_object = false; // The first operand is the receiver: the method is not static.
 	bool any = false; // The last operand is an Array of any more arguments.
 	library::Forward forward = library::Forward::NONE;
+	bool deferred = false;
 	struct Arg {
 		const Crossing *crossing;
 		const TypeRecord *type;
@@ -350,7 +351,7 @@ uint32_t call_variants(const Call &c, GDExtensionObjectPtr p_self, const Slot *p
 	if (c.any) {
 		args.add(library::lent<Array>(at));
 	}
-	if (c.forward != library::Forward::NONE && !args.prepare(godot::internal::get_object_instance_binding(p_self), c.forward)) {
+	if (c.forward != library::Forward::NONE && !args.prepare(godot::internal::get_object_instance_binding(p_self), c.forward, c.deferred)) {
 		r_payload[0] = Runtime::fault("ObjectFreed");
 		return c.failure;
 	}
@@ -561,6 +562,7 @@ bool bind_call(const exec::Image &p_image, const k::Request &r, const ops::Sigma
 	c.any = flags & GDEXTENSION_METHOD_FLAG_VARARG;
 	if (c.on_object) {
 		c.forward = library::forwarding(method);
+		c.deferred = method == StringName("call_deferred") || method == StringName("call_deferred_thread_group");
 	}
 	if (!c.bind || r.params.size() > MAX_ARGS) {
 		r_error = "this run time does not call the method";

@@ -2,6 +2,7 @@
 
 #include "ops/bindings.h"
 
+#include <gdextension_interface.h>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/signal.hpp>
@@ -9,11 +10,12 @@
 
 #include <cstdint>
 #include <list>
+#include <string>
 #include <vector>
 
 // Values on their way to the engine. A Variant that held an object from before `free()` still has
-// the pointer, and a method of the engine with a parameter of a class follows it without asking for
-// the object (6b1d992 core/variant/variant.cpp:2052, core/variant/variant_caster.h:57).
+// the old pointer, which native methods follow without asking ObjectDB (6b1d992
+// core/variant/variant.cpp:2038,2052, core/variant/variant_caster.h:57).
 
 namespace petrichor::library {
 
@@ -30,12 +32,15 @@ enum class Start {
 	REFUSED, // It would free an object in use, or a RefCounted.
 };
 
+godot::Callable create_callable(const godot::Variant &p_value, const godot::StringName &p_method, GDExtensionPtrBuiltInMethod p_create);
+godot::StringName callable_method(const godot::Callable &p_callable);
+// Strips an old pointer from a top-level value crossing to the host (return value or read property).
+void clean_handed(godot::Variant &r_value);
+
 class Handed {
 	struct Walk;
 	std::list<godot::Variant> kept;
-	void take(const godot::Variant &p_value);
-	// Another value in place of one that the engine must not get for itself.
-	void settle(size_t p_index, bool p_frozen);
+	void take(const godot::Variant &p_value, bool p_clean, bool p_frozen);
 	void replace(size_t p_index, const godot::Variant &p_value);
 
 public:
@@ -49,7 +54,7 @@ public:
 	Handed &operator=(const Handed &) = delete;
 
 	void add(const godot::Array &p_items);
-	// The value has to outlast this, unless it is gone: then its ObjectID goes on alone.
+	// The value has to outlast this, unless it carries an old pointer: then its ObjectID goes on alone.
 	void add(const godot::Variant &p_value);
 	godot::Array items(const godot::Array &p_original) const;
 	Start start(godot::Object *p_object, const godot::StringName &p_method);
@@ -59,9 +64,10 @@ public:
 	// Without the check what is gone goes out as null, as where the engine calls for itself.
 	bool prepare(godot::Callable &r_callable, bool p_check = true);
 	bool prepare(const godot::Signal &p_signal);
-	bool prepare(godot::Object *p_object, Forward p_forward);
-	// For a Callable that the engine keeps: without the pointers of what is gone among its bound
-	// arguments. True if that took a new Callable.
+	bool prepare(godot::Object *p_object, Forward p_forward, bool p_deferred = false);
+	bool prepare_variant(godot::Variant &r_target, const godot::StringName &p_method);
+	// For a Callable that the engine keeps: without the old pointers among its bound arguments or
+	// bound lists unless they go to a script method. True if that took a new Callable.
 	static bool rebind(godot::Callable &r_callable);
 };
 
@@ -75,5 +81,6 @@ bool free_refused(uint64_t p_object);
 // False if a freed object would go to a property that has a class, once the script has left it to the
 // engine. A refused write is an error where the program has it only if `p_direct` (spec §6.3.2 point 1).
 bool set_by_name(godot::Object *p_object, const godot::StringName &p_property, const godot::Variant &p_value, bool p_direct);
+void report_freed(const std::string &p_where);
 
 } // namespace petrichor::library

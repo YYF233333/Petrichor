@@ -1,0 +1,240 @@
+# §6.1.1: what `Callable.create` gives here and in GDScript, over the same value.
+extends Node
+
+@reflect signal plain()
+@reflect signal opaque()
+@reflect signal beside()
+@reflect signal listed(v: Variant)
+@reflect signal told(v: Variant)
+
+func other() -> RefCounted:
+	return ((load("res://other.gd") as GDScript).unwrap().new() as RefCounted).unwrap()
+
+func theirs(v: Variant, name: StringName) -> Callable:
+	return (other().call("create", v, name) as Callable).unwrap()
+
+@reflect func plus(a: int, b: int) -> int:
+	return a + b
+
+@reflect func twice(n: int) -> int:
+	return n * 2
+
+@reflect func less(a: int, b: int) -> bool:
+	return a < b
+
+@reflect func beat() -> void:
+	print("beat")
+
+@reflect func heard(v: Variant) -> void:
+	print("heard ", is_instance_valid(v))
+
+
+# Three things are printed behind the number of arguments: whether GDScript sees the same in both,
+# whether both are equal, and whether both have the same method in GDScript. An extension cannot
+# give the engine the name of a method, so one that calls something else differs in the last two.
+#> 6.1.1a: they have the same hash, text and arguments, and here the same method
+#> needs Godot
+#> call compared()
+#>   Array::append append 1 true true true
+#>   Array::size size 0 true true true
+#>   Dictionary::get get 2 true true true
+#>   Vector2::dot dot 1 true true true
+#>   Callable::bind bind 0 true true true
+#>   Signal::connect connect 2 true true true
+#>   Array::any any 1 true false false
+#>   Array::all all 1 true false false
+#>   Array::map map 1 true false false
+#>   Array::filter filter 1 true false false
+#>   Array::reduce reduce 2 true false false
+#>   Array::sort_custom sort_custom 1 true false false
+#>   Array::find_custom find_custom 2 true false false
+#>   Array::rfind_custom rfind_custom 2 true false false
+#>   Array::bsearch_custom bsearch_custom 3 true false false
+#>   Callable::call call 0 true false false
+#>   Callable::callv callv 1 true false false
+#>   Callable::call_deferred call_deferred 0 true false false
+#>   Callable::rpc rpc 0 true false false
+#>   Callable::rpc_id rpc_id 1 true false false
+#>   Signal::emit emit 0 true false false
+@reflect func compared() -> void:
+	var numbers: Array = [2, 1]
+	compare(numbers, "append")
+	compare(numbers, "size")
+	compare({"a": 1}, "get")
+	compare(Vector2.ONE, "dot")
+	compare(Callable(self, "plus"), "bind")
+	compare(Signal(self, "plain"), "connect")
+	for method: StringName in ["any", "all", "map", "filter", "reduce", "sort_custom", "find_custom", "rfind_custom", "bsearch_custom"]:
+		compare(numbers, method)
+	for method: StringName in ["call", "callv", "call_deferred", "rpc", "rpc_id"]:
+		compare(Callable(self, "plus"), method)
+	compare(Signal(self, "plain"), "emit")
+
+func compare(v: Variant, method: StringName) -> void:
+	var a := Callable.create(v, method)
+	var b := theirs(v, method)
+	var o := other()
+	print(a, " ", a.get_method(), " ", a.get_argument_count(), " ", o.call("seen", a) == o.call("seen", b), " ", a == b, " ", o.call("method_of", a) == o.call("method_of", b))
+
+
+#> 6.1.1a: so it is with something bound to them or dropped
+#> needs Godot
+#> call compared_bound()
+#>   map true
+#>   map true
+#>   callv true
+#>   call_deferred true
+#>   append true
+@reflect func compared_bound() -> void:
+	var numbers: Array = [2, 1]
+	compare_bound(Callable.create(numbers, "map").bind(1), theirs(numbers, "map").bind(1))
+	compare_bound(Callable.create(numbers, "map").unbind(2).bind(1), theirs(numbers, "map").unbind(2).bind(1))
+	compare_bound(Callable.create(Callable(self, "plus"), "callv").bind([1, 2]), theirs(Callable(self, "plus"), "callv").bind([1, 2]))
+	compare_bound(Callable.create(Callable(self, "plus"), "call_deferred").bindv([1, 2]), theirs(Callable(self, "plus"), "call_deferred").bindv([1, 2]))
+	compare_bound(Callable.create(numbers, "append").bind(1), theirs(numbers, "append").bind(1))
+
+func compare_bound(a: Callable, b: Callable) -> void:
+	var o := other()
+	print(a.get_method(), " ", o.call("seen", a) == o.call("seen", b))
+
+
+#> 6.1.1a: two of here are equal in GDScript when two of there are
+#> needs Godot
+#> call equal_pairs()
+#>   true true
+#>   true true
+#>   true true
+#>   false false
+#>   false false
+@reflect func equal_pairs() -> void:
+	var a: Array = [1, 2]
+	var b: Array = [1, 2]
+	compare_pair(a, "map", b, "map")
+	compare_pair(a, "any", a, "all")
+	compare_pair(Callable(self, "plus"), "rpc", Callable(self, "plus"), "call_deferred")
+	compare_pair(a, "map", a, "sort_custom")
+	compare_pair(a, "map", [2, 1], "map")
+
+func compare_pair(v: Variant, method: StringName, w: Variant, next: StringName) -> void:
+	var o := other()
+	print(o.call("equal", Callable.create(v, method), Callable.create(w, next)), " ", o.call("equal", theirs(v, method), theirs(w, next)))
+
+
+#> 6.1.1a: both give the same, whoever calls them
+#> needs Godot
+#> call results()
+#>   [6, 8] true true
+#>   7 true true
+#>   true true true
+#>   5 true true
+#>   5 true true
+#>   1 true true
+#>   5.0 true true
+#> call changes()
+#>   [1, 2, 3] [1, 2, 3]
+#>   [3, 1, 2, 4, 5]
+#>   2 2
+@reflect func results() -> void:
+	compare_results([3, 4], "map", [Callable(self, "twice")])
+	compare_results([3, 4], "reduce", [Callable(self, "plus")])
+	compare_results([3], "any", [Callable(self, "less").bind(4)])
+	compare_results(Callable(self, "plus"), "callv", [[2, 3]])
+	compare_results(Callable(self, "plus"), "call", [2, 3])
+	compare_results({"a": 1}, "get", ["a"])
+	compare_results(Vector2.ONE, "dot", [Vector2(2, 3)])
+
+func compare_results(v: Variant, method: StringName, args: Array) -> void:
+	var ours: Variant = Callable.create(v, method).callv(args)
+	print(ours, " ", ours == theirs(v, method).callv(args), " ", ours == other().call("call_with", Callable.create(v, method), args))
+
+@reflect func changes() -> void:
+	var here: Array = [3, 1, 2]
+	var there: Array = [3, 1, 2]
+	Callable.create(here, "sort_custom").call(Callable(self, "less"))
+	theirs(there, "sort_custom").call(Callable(self, "less"))
+	print(here, " ", there)
+	var grown: Array = [3, 1, 2]
+	Callable.create(grown, "append").call(4)
+	theirs(grown, "append").call(5)
+	print(grown)
+	var ours: Array = [Node.new(), Node.new()]
+	var parent := Node.new()
+	Callable.create(ours, "map").call(Callable(parent, "add_child"))
+	var others: Array = [Node.new(), Node.new()]
+	var next := Node.new()
+	theirs(others, "map").call(Callable(next, "add_child"))
+	print(parent.get_child_count(), " ", next.get_child_count())
+	parent.free()
+	next.free()
+
+
+#> 6.1.1a: a connection with something bound is found again, as one of there is
+#> needs Godot
+#> call found_again()
+#>   true true true
+#>   5
+#>   false false
+#>   true true true
+#>   5
+#>   false false
+@reflect func found_again() -> void:
+	var c := Callable(self, "say_plus")
+	find(Callable.create(c, "callv").bind([2, 3]), Callable.create(c, "callv"))
+	find(theirs(c, "callv").bind([2, 3]), theirs(c, "callv"))
+
+@reflect func say_plus(a: int, b: int) -> void:
+	print(a + b)
+
+func find(c: Callable, base: Callable) -> void:
+	connect("plain", c)
+	print(is_connected("plain", c), " ", is_connected("plain", base), " ", is_connected("plain", base.bind([0])))
+	emit_signal("plain")
+	disconnect("plain", base)
+	print(is_connected("plain", c), " ", is_connected("plain", base))
+
+
+# Nothing says what is in a Callable that GDScript has made in this way.
+#> 6.1.1c 6.3.2.1h2: one of there gets no object from a connection or a list that is gone, as nobody knows what it calls
+#> needs Godot
+#> call to_opaque()
+#>   ! ObjectFreed at `opaque.emit()`
+#> call list_to_opaque()
+#>   ! ObjectFreed at `listed.emit(list)`
+@reflect func to_opaque() -> void:
+	var enemy := Node.new()
+	connect("opaque", Callable(self, "beat"))
+	connect("opaque", theirs(Callable(self, "add_child"), "call").bind(enemy))
+	enemy.free()
+	opaque.emit()
+	print("not reached")
+
+@reflect func list_to_opaque() -> void:
+	var enemy := Node.new()
+	var list: Array = [enemy]
+	connect("listed", Callable(self, "beat").unbind(1))
+	connect("listed", theirs(Callable(self, "add_child"), "callv"))
+	enemy.free()
+	listed.emit(list)
+	print("not reached")
+
+
+#> 6.1.2.1d1 6.3.2.1h2: it may hear the signal if the object goes to someone else, and the object itself comes without its pointer
+#> needs Godot
+#> call beside_opaque()
+#>   heard false
+#>   beat
+#> call argument_to_opaque()
+#>   heard false
+@reflect func beside_opaque() -> void:
+	var enemy := Node.new()
+	connect("beside", Callable(self, "heard").bind(enemy))
+	connect("beside", theirs(Callable(self, "beat"), "call"))
+	enemy.free()
+	beside.emit()
+
+@reflect func argument_to_opaque() -> void:
+	var enemy := Node.new()
+	var v: Variant = enemy
+	connect("told", theirs(Callable(self, "heard"), "call"))
+	enemy.free()
+	told.emit(v)

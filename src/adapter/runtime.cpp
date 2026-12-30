@@ -10,6 +10,7 @@
 #include "exec/function.h"
 #include "exec/sigma.h"
 #include "library/bind.h"
+#include "library/handed.h"
 #include "library/hold.h"
 #include "library/item.h"
 #include "library/native.h"
@@ -1798,7 +1799,11 @@ bool Runtime::to_variant(const exec::TypeRecord &p_type, const Slot *p_slots, Va
 		r_value = Variant();
 		return true;
 	}
-	return c->give(p_type, p_slots, r_value);
+	if (!c->give(p_type, p_slots, r_value)) {
+		return false;
+	}
+	library::clean_handed(r_value);
+	return true;
 }
 
 const char *Runtime::gone(const exec::TypeRecord &p_type) {
