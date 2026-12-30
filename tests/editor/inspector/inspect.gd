@@ -301,7 +301,117 @@ func edits(node: Node) -> void:
 	pending.free()
 	await several(child)
 	await below_root()
+	await export_hints()
 	await inputs()
+
+
+func choose_container(ship: Node, key: String, wanted: Variant) -> void:
+	var widget := property(key)
+	EditorInterface.get_inspector().ensure_control_visible(widget)
+	await tests.frames(3)
+	var button: Button = widget.find_children("*", "Button", true, false)[0]
+	button.pressed.emit()
+	await tests.frames(2)
+	var menu: PopupMenu = widget.find_children("*", "PopupMenu", true, false)[0]
+	menu.id_pressed.emit(typeof(wanted))
+	menu.hide()
+	await tests.frames(4)
+	stored(ship, {key: wanted}, "")
+	await shortcut(false)
+	tests.check(ship.get(key) == null, "undo creation of " + key)
+	await shortcut(true)
+	stored(ship, {key: wanted}, "")
+
+
+func export_hints() -> void:
+	const FLEET := "res://fleet.tscn"
+	const Reference := preload("res://ship.gd")
+	EditorInterface.open_scene_from_path(FLEET)
+	await tests.frames(8)
+	var ship := EditorInterface.get_edited_scene_root()
+	await inspect(ship)
+	tests.check(Reference.matches_rows(ship), "editor lists the concrete exports of Ship")
+	var clock := Node.new()
+	clock.set_script(load("res://clock.pet"))
+	ship.set("other", ship)
+	tests.check(ship.get("other") == ship, "Ship supplies Bounded[Sprite2D]")
+	ship.set("other", clock)
+	tests.check(ship.get("other") == ship, "Bounded[Timer] cannot replace Bounded[Sprite2D]")
+	ship.set("other", null)
+	clock.free()
+	ship.set("levels", [1])
+	ship.set("maybe", [1])
+	tests.check(ship.get("levels") == [0] and ship.get("maybe") == null, "direct writes need the declared array tag")
+	ship.set("key", 99999)
+	ship.set("key", 1.5)
+	tests.check(ship.get("key") == 99999, "an engine enum takes unknown integers and refuses fractions")
+	ship.set("key", KEY_A)
+	await choose_container(ship, "maybe", Array([], TYPE_INT, "", null))
+	await choose_container(ship, "by_name", Dictionary({}, TYPE_STRING, "", null, TYPE_INT, "", null))
+	var fields := Reference.edited(ship)
+	for key in fields:
+		var widget := property(key)
+		tests.check(widget != null, "Ship has an editor for " + key)
+		if not widget:
+			return
+		var original = ship.get(key)
+		widget.emit_changed(key, fields[key])
+		await tests.frames(4)
+		tests.check(ship.get(key) == fields[key], "edit " + key)
+		tests.check(await revert(property(key)) and ship.get(key) == original, "revert " + key)
+		property(key).emit_changed(key, fields[key])
+		await tests.frames(4)
+	tests.check(EditorInterface.save_scene() == OK, "save the edited exports of Ship")
+	var reopened: Node = ResourceLoader.load(FLEET, "", ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	stored(reopened, Reference.edited(reopened), "")
+	reopened.free()
+	var binary := "user://fleet.scn"
+	tests.check(ResourceSaver.save(load(FLEET), binary) == OK, "save the edited scene as binary")
+	var scene := ResourceLoader.load(binary, "", ResourceLoader.CACHE_MODE_IGNORE)
+	tests.check(scene.get_class() == "PackedScene", "a binary scene remains a PackedScene for the editor")
+	var copy: Node = scene.instantiate()
+	stored(copy, Reference.edited(copy), "")
+	stored(copy, {"maybe": Array([], TYPE_INT, "", null), "by_name": Dictionary({}, TYPE_STRING, "", null, TYPE_INT, "", null)}, "")
+	copy.set("maybe", [1])
+	tests.check(copy.get("maybe") == [], "an ordinary write still needs the array tag after restoring a scene")
+	copy.free()
+	DirAccess.remove_absolute(binary)
+	around_none()
+
+
+# Godot stores the script's record in a scene only where it differs from that of the scene inside.
+func around_none() -> void:
+	const INSIDE := "user://inside.tscn"
+	const AROUND := "user://around.tscn"
+	var unit := Node.new()
+	unit.name = "Unit"
+	unit.set_script(load("res://ship.pet"))
+	unit.set("counts", null)
+	unit.set("names", null)
+	keep(unit, INSIDE)
+	unit.free()
+	var root := Node.new()
+	root.name = "Around"
+	EditorInterface.get_base_control().add_child(root)
+	unit = ResourceLoader.load(INSIDE, "", ResourceLoader.CACHE_MODE_IGNORE).instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
+	root.add_child(unit)
+	unit.owner = root
+	var empty := {"counts": Array([], TYPE_INT, "", null), "names": Array([], TYPE_STRING, "", null)}
+	for key in empty:
+		tests.check(unit.get(key) == null, "the scene inside has None for " + key)
+		unit.set(key, empty[key])
+	keep(root, AROUND)
+	root.free()
+	var back: Node = ResourceLoader.load(AROUND, "", ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	stored(back.get_child(0), empty, "")
+	back.free()
+	for path in [INSIDE, AROUND]:
+		DirAccess.remove_absolute(path)
+
+
+func keep(root: Node, path: String) -> void:
+	var scene := PackedScene.new()
+	tests.check(scene.pack(root) == OK and ResourceSaver.save(scene, path) == OK, "save " + path)
 
 
 func resources() -> void:

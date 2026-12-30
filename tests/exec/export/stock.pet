@@ -1,0 +1,5 @@
+class_name Stock extends Resource
+
+@export pub var counts: Array[int]? = None
+@export pub var by_name: Dictionary[String, int]? = None
+@export pub var rows: Array[Array[int]] = []

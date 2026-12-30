@@ -749,3 +749,19 @@ review | ch6/found-empty.pet | 6.1.2.3d 4.5.1e2 4.1.2.1: entries that one side s
 review | ch6/found-empty.pet | 6.1.2.3d 4.4.2b 4.5.1e2: between two plain ones they are two keys, whatever the keys of the dictionary below are
 review | ch6/found-gone.pet | 4.4.4.1b 4.5.1f3 4.5.1b 4.5.1e2: a dictionary without types keeps the engine's way to find such a key by what it handed out itself
 review | ch6/found-gone.pet | 6.1.2.3b 4.4.2b 4.4.2g 4.5.1b 4.5.1e2: and what is put in for it does not replace the value of the empty object
+review | ch6/hints/main.pet | 6.5.1.4 2.5j: what may be `None` and is no object is a Variant, also as an array
+review | ch6/hints/main.pet | 2.1.4.1c 2.5j: the bits of the engine are an `int`, without choices
+review | ch6/hints/main.pet | 6.5.1.3 2.5j: a `Variant` is listed by its declaration, whatever its first value is
+review | ch6/loaded-types/main.pet | 6.1.2.1a 6.1.1b 2.1.4.1c 6.5.2.1b: an enum of the engine takes every whole number, also one that it has no name for
+review | ch6/loaded-types/main.pet | 6.1.2.1 6.1.2.2c 6.1.2.2e 6.5.2.1b: containers of such an enum have the tag of `int`, which the engine gives them if the scene has none
+review | ch6/loaded-types/main.pet | 6.1.2.1 6.5.2.1b: what the engine cannot convert for them it reports itself, and leaves an empty one with the tag
+review | ch6/loaded-types/main.pet | 6.1.2.1a 3.1.1.2 6.5.2.1b: a packed array takes one of its own kind and nothing else
+review | ch6/loaded-types/main.pet | 6.1.1d 6.1.2.1a 6.1.2.2e 6.5.1.4 6.5.2.1b: where nothing stands yet the engine finds no tag, so an array without one is refused, and beside one it is converted
+review | ch6/stored-types/keeper.pet | 6.1.2.1a 6.1.2.2e 6.5.1.3 6.5.1.4 6.6.1: a stored number fits an enum of the engine, an array and a dictionary need the tag of the declaration, and a packed array is of its own kind
+review | ch6/stored-types/keeper.pet | 6.5.1.4 6.6.1: in a dictionary that is listed with the paths of nodes each path leads to a node of the declared class, and the other side is held against its own type
+review | ch6/loaded-types/main.pet | 6.5.1.3 6.5.1.4 6.6.3.1c: also an array and a dictionary in the place of `None`, whichever kind of file it is
+review | ch6/loaded-types/main.pet | 6.5.1.3 6.5.1.4: so it is with those of a resource, in a file of its own and within a scene
+review | ch6/loaded-types/main.pet | 6.5.1.3 6.5.1.4 6.6.3.1c: two that are equal and of different types both come back
+review | ch6/stored-types/keeper.pet | 6.5.1.3 6.5.1.4 6.6.1: a container that the script has recorded gets the tag of its declaration, as one does that is equal to another of its node, and its items are still held against that
+review | ch6/loaded-types/main.pet | 6.6.3.1d 6.1.2.2c: a copy of a resource has the arrays of the first one, also with arrays in them
+review | ch6/loaded-types/main.pet | 6.1.2.2e 6.5.1.3: once a scene is there, an array without a tag is refused from GDScript, whatever the scene has recorded

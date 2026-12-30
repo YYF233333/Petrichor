@@ -1,0 +1,10 @@
+class_name Ship extends Bounded[Sprite2D]
+
+@export var key: Key = KEY_A
+@export var ints: PackedInt32Array = PackedInt32Array([9])
+@export_range(0, 1) var levels: Array[int] = [0]
+@export var maybe: Array[int]? = None
+@export var by_name: Dictionary[String, Key]? = None
+@export var other: Bounded[Sprite2D]? = None
+@export var counts: Array[int]? = [1]
+@export var names: Array[String]? = ["a"]

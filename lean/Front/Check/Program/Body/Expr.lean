@@ -6,6 +6,7 @@ public import Front.Check.Program.Body.Expand
 public import Front.Check.Program.Body.Parts
 public import Front.Check.Program.Context
 public import Front.Check.Constant
+import Front.Check.Decl.Annotation
 public import Front.Check.Engine
 public import Front.Check.Operator
 
@@ -505,7 +506,7 @@ where
   isOpen (v : DeclView) (d : DeclId) : Bool :=
     (v.decl? d).any fun e => e.annotations.any fun a =>
       let note : String := v.fact (.text a)
-      note == "reflect" || note.startsWith "export"
+      note == "reflect" || Check.exportName note
 
 /-- `C.new(args)` at `n`, which goes to `k`. -/
 def created (n : UInt32) (k : Callee) (d : DeclId) (args : List Passed) : Judge St Worked := do

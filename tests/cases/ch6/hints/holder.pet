@@ -1,0 +1,12 @@
+class_name Holder
+extends Node2D
+# Its enums have the name of the class before their own.
+
+pub enum Kind { A, B }
+
+pub class In:
+	pub enum Kind { A, B }
+
+@export var kind: Kind
+@export var kind_within: In.Kind
+@export_storage var kept_kinds: Array[Kind] = []

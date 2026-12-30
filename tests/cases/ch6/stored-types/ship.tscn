@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://ship.pet" id="1"]
+
+[node name="Fits" type="Node2D" node_paths=PackedStringArray("one", "all", "by_text")]
+script = ExtResource("1")
+one = NodePath("A")
+all = [NodePath("A")]
+by_text = {"a": NodePath("A")}
+
+[node name="A" type="Sprite2D" parent="."]

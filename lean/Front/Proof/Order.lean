@@ -139,7 +139,7 @@ theorem whole (s : SameBut c v w) (void : Bool) (a : UInt32) (x : Named) : v.who
 
 theorem memberOf (s : SameBut c v w) (sc : Scope) (u : c = none ∨ sc.under = c) (f : Find) (a : UInt32) (x : Named)
     (n : NameId) : v.memberOf sc f a x n = w.memberOf sc f a x n := by
-  simp only [DeclView.memberOf, DeclView.typeMeaning, s.whole, s.decl, s.classMeaning u, s.hostMeaning, s.hidden u]
+  simp only [DeclView.memberOf, DeclView.typeMeaning, s.whole, s.decl, s.classMeaning u, s.hostMeaning, s.hidden u, s.facts]
 
 mutual
 

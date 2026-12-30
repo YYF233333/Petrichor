@@ -562,6 +562,10 @@ def static (p : Site) (at_ : UInt32) (t : Named) (n : NameId) : J σ Thing := do
       | some k => return .global n (.const (.enum_ (.engine o e) []) (some k))
       | none => word
     | none => lacks none
+  | .type .variant =>
+    match ← .fact (.hostEnum (some Front.Word.Variant) n) with
+    | some e => return .type (DeclView.enumNamed (some Front.Word.Variant) n e.bitfield)
+    | none => word
   | .type (.builtin b) =>
     match ← .fact (.hostMember (.builtin b) n) with
     | some (_, .enum_ bitfield) =>

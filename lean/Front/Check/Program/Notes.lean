@@ -173,7 +173,7 @@ def annotated (v : DeclView) (m : Made) : List Problem × List Stand :=
     if name == "warning_ignore" then (problems, misplaced) else
     match stands name m.decl around with
     -- `Check.fits_2_5` says it of an export.
-    | none => (if name.startsWith "export" then problems else said [⟨.undeclared n, .code at_, []⟩] ++ problems, misplaced)
+    | none => (if Check.exportName name then problems else said [⟨.undeclared n, .code at_, []⟩] ++ problems, misplaced)
     | some false => (said [⟨.annotation n .kind, .code at_, []⟩] ++ problems, .code at_ :: misplaced)
     | some true =>
       if let some check := Check.nodeArgument (σ := Unit) m.id i n name args then

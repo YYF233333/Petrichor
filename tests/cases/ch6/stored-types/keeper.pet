@@ -1,0 +1,40 @@
+class_name Keeper
+extends Node2D
+# What the scenes here store for it is checked against this. ../loaded-types has what becomes of the
+# same values in the running program.
+
+pub struct Row:
+	var key: Key = KEY_A
+	var keys: Array[Key] = [KEY_A]
+	var ints: PackedInt32Array = PackedInt32Array([9])
+	var maybe: Array[int]? = None
+	var by_text: Dictionary[String, Node2D] = {}
+
+#> 6.1.2.1a 6.1.2.2e 6.5.1.3 6.5.1.4 6.6.1: a stored number fits an enum of the engine, an array and a dictionary need the tag of the declaration, and a packed array is of its own kind
+@export pub var key: Key = KEY_A
+@export pub var keys: Array[Key] = [KEY_A]
+@export pub var key_by_text: Dictionary[String, Key] = {}
+@export pub var ints: PackedInt32Array = PackedInt32Array([9])
+@export pub var texts: PackedStringArray = PackedStringArray()
+@export pub var maybe: Array[int]? = None
+@export pub var full: Array[int]? = [9]
+@export pub var maybe_key: Key? = None
+@export_storage pub var kept_keys: Array[Key] = []
+@export_range(0, 1) pub var few: Array[int] = []
+@export pub var row: Row = Row()
+
+#> 6.5.1.4 6.6.1: in a dictionary that is listed with the paths of nodes each path leads to a node of the declared class, and the other side is held against its own type
+@export pub var by_text: Dictionary[String, Node2D] = {}
+@export pub var by_other_text: Dictionary[String, Node2D] = {}
+@export pub var by_node: Dictionary[Node2D, String] = {}
+@export pub var by_number: Dictionary[String, int] = {}
+@export_storage pub var kept: Node2D? = None
+@export_storage pub var kept_all: Array[Node2D] = []
+@export_storage pub var kept_by_text: Dictionary[String, Node2D] = {}
+
+# recorded.tscn has the forms that Godot saves: the record of the script, and the tag of an equal array
+# that the engine keeps once for both (scene/resources/packed_scene.cpp:866; 6b1d992).
+# In around.tscn the record is that of the scene inside, as the engine stores only what differs.
+#> 6.5.1.3 6.5.1.4 6.6.1: a container that the script has recorded gets the tag of its declaration, as one does that is equal to another of its node, and its items are still held against that
+@export pub var names: Array[String] = ["x"]
+@export pub var maybe_names: Array[String]? = None

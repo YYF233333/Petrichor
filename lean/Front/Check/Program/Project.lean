@@ -52,8 +52,7 @@ def rests (known : Known) (file : UInt32) (why : Reason) : Problem :=
 /-! ## What is not supported -/
 
 /-- What of the class of a file cannot stand in a program yet. The checks know it. -/
-def limits (v : DeclView) (described : Described) (script : Script) : List Problem :=
-  let cs := described.classes
+def limits (v : DeclView) (cs : Classes) (script : Script) : List Problem :=
   script.made.flatMap fun (m : Made) =>
     let e := m.decl
     let says (what : String) : List Problem := [notYet (s.position (declPlace v m.id)) what]
@@ -78,9 +77,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
     | .iface => only [properties]
     | .var =>
       if around == some .iface then notes ["readonly"] else
-      -- How the inspector shows it is not worked out for each type and each of these annotations (`Exports.shown`).
-      let exports := if described.unshown.contains m.id then [] else (Check.exports.map (·.1)).filter isExport
-      notes ("onready" :: "late" :: "reflect" :: exports)
+      notes ("onready" :: "late" :: "reflect" :: (Check.exports.map (·.1)).filter isExport)
     | .func =>
       let name := (e.name.map v.text).getD ""
       let hook := around != some .struct_ && !layeredHook name && !e.static && (Check.hooks.lookup name).isSome
@@ -120,7 +117,7 @@ def file (known : Known) (described : Described) (script : Script) : Except (Lis
     .ok { id := script.id, cls, inner, heads := script.made.map fun m => (m.id, m.head)
           related := script.made.flatMap fun m => m.related.map (·.2)
           exports := (script.made.filterMap (Exports.ofVariable v) ++ Exports.headings v script nodes).map (·.body)
-          bodies := bodiesOf script, problems := errors ++ rests ++ s.limits v described script
+          bodies := bodiesOf script, problems := errors ++ rests ++ s.limits v described.classes script
           said := diags.filter (!·.isError), ignored := notes.ignored }
 
 end Scripts

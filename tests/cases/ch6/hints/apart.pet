@@ -1,0 +1,34 @@
+extends Node2D
+# What the specification has listed in another way than GDScript does it.
+
+@export var maybe_int: int? = None
+@export var maybe_key: Key? = None
+@export var maybe_ints: Array[int]? = None
+@export var maybe_key_by_text: Dictionary[String, Key]? = None
+@export var maybe_packed: PackedInt32Array? = None
+@export var maybe_images: Array[Texture2D]? = None
+@export_storage var kept_maybe_key: Key? = None
+@export_storage var kept_maybe_ints: Array[int]? = None
+@export_custom(PROPERTY_HINT_RANGE, "0,10") var custom_maybe_int: int? = None
+
+@export var mask: MouseButtonMask
+@export var masks: Array[MouseButtonMask] = []
+@export_flags("A", "B") var mask_flags: MouseButtonMask
+
+@export var three: Variant = 3
+@export_storage var kept_three: Variant = 3
+@export_custom(PROPERTY_HINT_RANGE, "0,10") var custom_three: Variant = 3
+@export_range(0, 1) var range_three: Variant = 3
+@export_enum("A", "B") var enum_text: Variant = "A"
+
+@export_storage var kept_node: Node2D? = None
+@export_storage var kept_nodes: Array[Node2D] = []
+@export_storage var kept_maybe_nodes: Array[Node2D?] = []
+@export_storage var kept_node_by_text: Dictionary[String, Node2D] = {}
+@export_storage var kept_text_by_node: Dictionary[Node2D, String] = {}
+@export_storage var kept_image_by_node: Dictionary[Node2D, Texture2D] = {}
+@export_storage var kept_node_by_key: Dictionary[Vector3.Axis, Node2D] = {}
+@export_storage var kept_image: Texture2D? = None
+
+@export var theirs: Holder.Kind
+@export var theirs_within: Holder.In.Kind

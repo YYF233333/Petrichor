@@ -39,11 +39,20 @@ def subgroup : UInt32 := 256
 def ofScript : UInt32 := 4096
 def classIsEnum : UInt32 := 65536
 
-/-- The usage, the hint and its text. -/
+abbrev Cases := Array (String × Int64)
+
 structure Shown where
   usage : UInt32 := standard
   hint  : UInt32 := 0
-  text  : Option String := some ""
+  text  : String := ""
+  kind  : Option UInt32 := none
+  className : String := ""
+  parts : Array (String × Cases) := #[]
+  numbers : Array UInt64 := #[]
+
+def Shown.property (owner name : String) (x : Shown) : CoreK.HostProperty :=
+  { owner, name, usage := x.usage ||| ofScript, hint := x.hint, text := x.text,
+    kind := x.kind, className := x.className, parts := x.parts, numbers := x.numbers }
 
 /-! ## A plain `@export` -/
 
@@ -56,110 +65,107 @@ def globalName (v : DeclView) : Nat → ClassRef → Option String
     | some { parent := none, name := some x, .. } => some (v.text x)
     | _ => globalName v n (v.item (.cls d)).says.base.cls
 
-def objectHint (v : DeclView) : Ty → Option Shown
-  | .packedScene _ => some { hint := 17, text := v.text Word.PackedScene }
+def enumName (v : DeclView) : EnumRef → String
+  | .engine o n => ".".intercalate ((o.toList ++ [n]).map v.text)
+  | .script d =>
+    let file := ((v.decl? ⟨d.file, 0⟩).bind (·.name)).map v.text |>.getD (v.fact (.path d.file))
+    file ++ "." ++ v.pathText d
+
+def casesOf (v : DeclView) : EnumRef → Cases
+  | .engine o n => ((v.fact (.hostEnum o n)).toList.flatMap (·.cases)).toArray.map fun (x, i) => (v.text x, i)
+  | .script d => (((Check.Read.numbers d).run v ()).1.toOption.getD []).toArray
+
+/-- A scalar or a direct container item. Storage hints use its name, inspector hints its kind. -/
+structure ItemHint where
+  kind : UInt32
+  name : String
+  hint : UInt32 := 0
+  cases : Cases := #[]
+
+def itemHint (v : DeclView) (t : Ty) : ItemHint :=
+  match t.peel.2 with
   | .cls c _ =>
     let bound := v.classDepth c + 1
-    let above := engineAbove v bound c
-    let hint? : Option UInt32 := if above.contains "Resource" then some 17 else if above.contains "Node" then some 34 else none
-    hint?.bind fun hint => (globalName v bound c).map fun text => { hint, text }
-  | .option t => objectHint v t
-  | _ => none
+    let hint := if (engineAbove v bound c).contains "Node" then 34 else 17
+    { kind := 24, name := (globalName v bound c).getD "", hint }
+  | .packedScene _ => { kind := 24, name := "PackedScene", hint := 17 }
+  | .enum_ e _ => { kind := 2, name := enumName v e, hint := 2, cases := casesOf v e }
+  | .array _ => { kind := 28, name := "Array" }
+  | .dict .. => { kind := 27, name := "Dictionary" }
+  | .builtin b => { kind := (Check.Folding.kindId b).toInt.toNat.toUInt32, name := builtinText b }
+  | _ => { kind := 0, name := "Variant" }
 
-/-- Godot 6b1d992, modules/gdscript/gdscript_parser.cpp:4874-4956,4991-5002. An object needs
-its class name even inside a container. The engine supplies the label text for enums. -/
-def container (v : DeclView) (items : List Ty) : Option Shown := do
-  if items.all (fun t => match t with
-      | .builtin _ | .variant | .array _ | .dict .. => true
-      | .enum_ (.script d) [] => v.hier.isPlainEnum (.script d)
-      | _ => false) then
-    return { hint := 23, text := none }
-  let parts ← items.mapM fun
-    | .builtin b => some s!"{Check.Folding.kindId b}:"
-    | .variant => some "0:"
-    | .array _ => some s!"{Check.Folding.kindId .bareArray}:"
-    | .dict .. => some s!"{Check.Folding.kindId .bareDict}:"
-    | t => do
-      let item ← objectHint v t
-      return s!"24/{item.hint}:{← item.text}"
-  return { hint := 23, text := ";".intercalate parts }
+def ItemHint.part (i : ItemHint) : String × Cases :=
+  let hint := if i.hint == 0 then "" else s!"/{i.hint}"
+  (s!"{i.kind}{hint}:" ++ (if i.kind == 24 then i.name else ""), i.cases)
 
-/-- A nullable value other than an object needs a Variant property (§6.5.1 point 4). -/
-def plain (v : DeclView) : Ty → Option Shown
-  | .variant => some {}
-  | .enum_ (.script d) [] => do
-    guard (v.hier.isPlainEnum (.script d))
-    return { usage := standard ||| classIsEnum, hint := 2, text := none }
-  | .array t => container v [t]
-  | .dict k t => container v [k, t]
-  | .builtin b => if b.elem?.isSome then none else some {}
-  | .option (.builtin _) | .option (.enum_ _ []) => some {}
-  | t => objectHint v t
+/-- PackedScene needs node hints even without an inspector (§6.5.1.4,
+6b1d992 scene/resources/packed_scene.cpp:970-1060). -/
+def container (v : DeclView) (store : Bool) (items : List Ty) : Shown :=
+  let items := items.map (itemHint v)
+  if store && !items.any (·.hint == 34) then
+    { usage := storage, hint := if items.length == 1 then 31 else 38, text := ";".intercalate (items.map (·.name)) }
+  else
+    { usage := if store then storage else standard, hint := 23, parts := items.toArray.map ItemHint.part }
+
+def plain (v : DeclView) (store : Bool) (t : Ty) : Shown :=
+  let usage := if store then storage else standard
+  match t with
+  | .array .variant => { usage }
+  | .array u => container v store [u]
+  | .dict k u => container v store [k, u]
+  | .builtin b => match b.elem? with
+    | some u => if store then { usage } else container v false [.builtin u]
+    | none => { usage }
+  | .enum_ e _ =>
+    let usage := usage ||| classIsEnum
+    let className := enumName v e
+    if store then { usage, className } else { usage, className, hint := 2, parts := #[("", casesOf v e)] }
+  | .cls .. | .packedScene _ | .option (.cls ..) | .option (.packedScene _) =>
+    let item := itemHint v t
+    if store && item.hint != 34 then { usage } else { usage, hint := item.hint, text := item.name }
+  | _ => { usage }
 
 /-! ## The others -/
 
-/-- The number of the hint that an annotation stands for, and the types that the engine keeps under it. It shows an `int` that
-is marked for a `float`, and the other way round, as the type of the annotation, which our rows cannot say. -/
-def hints : List (String × UInt32 × List Builtin) :=
-  let layers (name : String) (n : UInt32) := (s!"export_flags_{name}", n, [Builtin.int])
-  [("export_range", 1, [.int, .float]), ("export_enum", 2, [.int, .string, .stringName]), ("export_exp_easing", 4, [.float]),
-   ("export_flags", 6, [.int]), layers "2d_render" 7, layers "2d_physics" 8, layers "2d_navigation" 9, layers "3d_render" 10,
-   layers "3d_physics" 11, layers "3d_navigation" 12, layers "avoidance" 37,
-   ("export_file", 13, [.string]), ("export_dir", 14, [.string]), ("export_global_file", 15, [.string]),
-   ("export_global_dir", 16, [.string]), ("export_file_path", 44, [.string]), ("export_multiline", 18, [.string]),
-   ("export_placeholder", 20, [.string]), ("export_color_no_alpha", 21, [.color]), ("export_node_path", 26, [.nodePath])]
-
-/-- A number as the engine puts it into a text: 14 places behind the point, one less for each digit of the whole part after the
-first, and no zeros at the end but for one behind the point. `Meaning.floatText` is the rule for the language (§6.4.2). -/
-def numberText (x : Float) : Option String :=
-  if !x.isFinite then none else
-  let size := x.abs
-  let whole := size.floor
-  let digits := (toString whole.toUInt64).length
-  -- Behind that the parts of a number are no longer exact.
-  if digits > 14 then none else
-  let places := 15 - digits
-  let scale := 10 ^ places
-  let part := ((size - whole) * scale.toFloat).round.toUInt64.toNat
-  let all := whole.toUInt64.toNat * scale + part
-  let behind := toString (all % scale)
-  let behind := (List.replicate (places - behind.length) '0' ++ behind.toList).reverse.dropWhile (· == '0')
-  some s!"{if x < 0 then "-" else ""}{all / scale}.{if behind.isEmpty then "0" else String.ofList behind.reverse}"
-
-#guard [0, 100, 0.05, 1e-3, -0.1, 0.3, 12.5, 1234567.891].map numberText ==
-  ["0.0", "100.0", "0.05", "0.001", "-0.1", "0.3", "12.5", "1234567.891"].map some
-
-def whole : ConstVal → Option Int
-  | .int n | .enum_ _ n => some n.toInt
+def rangeNumber : ConstVal → Option UInt64
+  | .float bits => some bits
+  | .int n | .enum_ _ n => some (Float.ofInt n.toInt).toBits
   | _ => none
 
-/-- Numbers stand only in a range, which takes them as `float`. -/
-def argText : ConstVal → Option String
-  | .string s => some s
-  | .float bits => numberText (.ofBits bits)
-  | x => (whole x).bind fun n => numberText (.ofInt n)
+def flags : ConstVal → Option UInt32
+  | .int n | .enum_ _ n => some n.toUInt64.toUInt32
+  | _ => none
 
-def flags (x : ConstVal) : Option UInt32 := (whole x).bind fun n => if 0 ≤ n && n < 4294967296 then some n.toNat.toUInt32 else none
+/-- GDScript keeps the declared scalar kind, but writes the annotation's kind
+inside an array hint and for a Variant (6b1d992 gdscript_parser.cpp:4750-5002). -/
+def single (t : Ty) (name : String) (hint : UInt32) (kind : Builtin) (text : String) (numbers : Array UInt64) : Shown :=
+  let kind := match name, Check.edited t with
+    | "export_range", .builtin b | "export_enum", .builtin b | "export_multiline", .builtin b => b
+    | _, _ => kind
+  let id := (Check.Folding.kindId kind).toInt.toNat.toUInt32
+  if t matches .variant then { kind := some id, hint, text, numbers }
+  else if (t matches .array _) || (match t with | .builtin b => b.elem?.isSome | _ => false) then
+    { hint := 23, parts := #[(s!"{id}/{hint}:", #[])], text, numbers }
+  else { hint, text, numbers }
 
-/-- How a variable of the type `t` is shown that the annotation `name` exports, with these arguments. None where that is not
-worked out yet. -/
-def shown (v : DeclView) (t : Ty) (name : String) (args : List ConstVal) : Option Shown := do
+def shown (v : DeclView) (name : String) (args : List ConstVal) : Option (Ty → Shown) := do
   match name, args with
-  | "export", _ => plain v t
-  -- Only stored, whatever a plain export would say.
-  | "export_storage", _ => (plain v t).map fun _ => { usage := storage }
+  | "export", _ => return plain v false
+  | "export_storage", _ => return plain v true
   | "export_custom", hint :: .string text :: usage =>
     let usage ← match usage with
       | [] => some standard
       | x :: _ => flags x
-    -- Such a row is a heading for the host, and no variable.
-    if usage &&& (category ||| group ||| subgroup) != 0 then none
-    (plain v t).bind fun _ => return { usage, hint := ← flags hint, text }
+    let hint ← flags hint
+    return fun t =>
+      let className := match t with | .enum_ e _ => enumName v e | _ => ""
+      { usage, hint, text, className }
   | _, _ =>
-    let (hint, ts) ← hints.lookup name
-    let .builtin b := t | none
-    if !ts.contains b then none
-    return { hint, text := ",".intercalate (← args.mapM argText) }
+    let .one hint kind .. ← Check.exports.lookup name | none
+    let numbers := args.filterMap rangeNumber
+    let text := ",".intercalate (args.filterMap fun | .string s => some s | _ => none)
+    return fun t => single t name hint kind text numbers.toArray
 
 /-! ## Those of a class -/
 
@@ -256,34 +262,33 @@ def leaf (v : DeclView) (fallback : DeclId → ConstVal) : Option ConstVal → L
 
 end Exports
 
-/-- The rows of the class `d` with the name `owner`, in the order of the source, and the exported variables whose rows are not
-worked out yet. `made` and `headings` are those of its file. -/
+/-- The rows in source order, including each struct leaf in field order. -/
 def exportsOf (fallback : DeclId → ConstVal) (v : DeclView) (owner : TypeName) (d : DeclId) (made : List Made) (headings : List Exports.Note) :
-    List ExportRow × List DeclId :=
+    List ExportRow :=
   let owner := (Sym.of owner .self).text
-  let own := made.filterMap fun m => if m.decl.parent == some d then (Exports.ofVariable v m).map (m, ·) else none
-  let row (m : Made) (a : Exports.Note) : Option (Except DeclId (List ExportRow)) := do
-    let e ← v.decl? a.owner
-    let (n, t) := (← e.name, ← v.item (.type a.owner .value))
-    let args ← a.values v
-    let .ok leaves := ((Check.exportLeaves (v.text n) t).run v ()).1 | none
-    let value := Exports.initial v fallback m t
-    return leaves.mapM fun (name, type, fields) => do
-      let some x := Exports.shown v type.ty (v.text a.name) args | throw a.owner
-      return { owner, name, usage := x.usage ||| Exports.ofScript, hint := x.hint, text := x.text,
-               type, initial := Exports.leaf v fallback value fields }
-  let reflected := made.filterMap fun m => do
-    guard (m.decl.parent == some d && m.decl.kind == .var && !m.decl.static && m.decl.annotations.contains (v.name "reflect"))
-    guard (Exports.ofVariable v m).isNone
+  let generic := !(v.scopeIds d).isEmpty
+  let member (m : Made) : Option (UInt32 × List ExportRow) := do
+    guard (m.decl.parent == some d && m.decl.kind == .var && !m.decl.static)
     let name := v.text (← m.decl.name)
-    let x : ExportRow := { owner, name, usage := Exports.ofScript, hint := 0, text := none }
-    return (m.node, some (.ok [x]))
-  let rows := reflected ++ own.map (fun (m, a) => (a.node, row m a)) ++
-    (headings.filter (·.owner == d)).map fun a => (a.node, (a.heading v owner).map fun h => .ok [h])
-  let all := (rows.mergeSort (·.1 ≤ ·.1)).filterMap (·.2)
+    let some a := Exports.ofVariable v m | do
+      guard (m.decl.annotations.contains (v.name "reflect"))
+      return (m.node, [{ owner, name, usage := Exports.ofScript, hint := 0, text := none }])
+    let t ← v.item (.type m.id .value)
+    let showType ← Exports.shown v (v.text a.name) (← a.values v)
+    let .ok leaves := ((Check.exportLeaves name t).run v ()).1 | none
+    let value := Exports.initial v fallback m t
+    let rows := leaves.map fun (name, type, fields) =>
+      let property := fun t => (showType t).property owner name
+      { toHostProperty := property type.ty, type, initial := Exports.leaf v fallback value fields,
+        specialize := if generic then some property else none : ExportRow }
+    return (m.node, rows)
+  let groups := headings.filterMap fun a => do
+    guard (a.owner == d)
+    return (a.node, [← a.heading v owner])
+  let rows := (made.filterMap member ++ groups).mergeSort (·.1 ≤ ·.1)
   let path := v.fact (.path d.file)
   let title := ((v.decl? d).bind (·.name)).map v.text |>.getD ((path.splitOn "/").getLast?.getD path)
   let category : ExportRow := { owner, name := title, usage := Exports.category, hint := 0, text := path }
-  (category :: (all.filterMap (·.toOption)).flatten, all.filterMap fun | .error d => some d | .ok _ => none)
+  category :: rows.flatMap (·.2)
 
 end Front.Check.Program

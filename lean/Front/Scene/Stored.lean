@@ -186,7 +186,8 @@ def nodePart (self : UInt32) (o : Open) (i : Nat) (n : Live) : Counting Part := 
         | .node j => ConstVal.object ((places[j]?).getD 0)
         | .null => .none
         | _ => .later))
-    return ({ name := g.prop.name, value, paths, own := g.file == self : SavedValue }, (g.file, g.prop.mark))
+    let binary := (p.sources.get? g.file).any fun s => s.path.toLower.endsWith ".scn" || s.path.toLower.endsWith ".res"
+    return ({ name := g.prop.name, value, paths, restore := g.restore, binary, own := g.file == self : SavedValue }, (g.file, g.prop.mark))
   let cls (script : Option DeclId) : NodeClass := ⟨p.name n.native, script.map .script⟩
   let own := n.clsFrom == self
   return {
@@ -207,9 +208,10 @@ where
 
 def subPart (self : UInt32) (f : Found) : Counting Part := do
   let script := (find? f.sub.props "script").map (·.value)
+  let containers := storedContainers f.sub.props
   let given ← (f.sub.props.filter (·.name != "script")).mapM fun x => do
     let value ← const p { source := f.source, scope := f.scope } x.value
-    return { name := x.name, value, own := f.source.number == self : SavedValue }
+    return { name := x.name, value, restore := containers.contains x.name, own := f.source.number == self : SavedValue }
   let known := p.isClass f.sub.type
   let (cls, found) : Option DeclId × Bool := match script with
     | none | some Value.null => (none, true)

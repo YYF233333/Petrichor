@@ -487,6 +487,12 @@ theorem typeMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {f 
     · exact hostMeaning_ok ok
   · exact hostMeaning_ok ok
   · exact hostMeaning_ok ok
+  · intro x o hx
+    split at hx
+    · rename_i e he
+      cases hx
+      exact enumNamed_ok fun hb => ⟨e, he, hb⟩
+    · cases hx
   · intro x o hx; simp at hx
 
 theorem memberOf_ok (ok : FactsOk v) (nm : NamesOk v) {sc : Scope} {f : Find} {Δ : Env} {a : UInt32}

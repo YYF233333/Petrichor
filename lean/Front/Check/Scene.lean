@@ -507,11 +507,31 @@ def relocated (x : Front.SavedValue) (t : View) : ConstVal :=
     | .dict a b, .dict _ pairs => .dict (some (a, b)) (pairs.map fun (k, v) => (move a k, move b v))
     | _, v => move t v
 
+/-- The adapter rebuilds marked containers from the declared labels. Elements still have to fit. -/
+def restoreLabels : View → ConstVal → ConstVal
+  | .option t, v => restoreLabels t v
+  | .array t, .array _ vs => .array (some t) (vs.map (restoreLabels t))
+  | .dict k t, .dict _ vs => .dict (some (k, t)) (vs.map fun (a, b) => (a, restoreLabels t b))
+  | _, v => v
+
+/-- Binary scenes omit labels. A text scene can repeat another property's label because
+Godot interns equal values (6b1d992 scene/resources/packed_scene.cpp:866-874). The engine
+itself restores the outer label from a non-null property (lines 526-560). -/
+def storedValue (o : SavedObject) (x : Front.SavedValue) (t : View) : ConstVal :=
+  let v := relocated x t
+  if x.restore then restoreLabels t v
+  else
+    let shared := fun (typed : Bool) => x.binary || typed && o.given.any fun g => g.name != x.name && g.value == x.value
+    match t, v with
+    | .array e, .array of vs => if shared of.isSome then .array (some e) vs else v
+    | .dict a b, .dict of vs => if shared of.isSome then .dict (some (a, b)) vs else v
+    | _, _ => v
+
 /-- §6.5.1.3, §6.6.1: what is stored for `o` under `key` goes into a variable that takes it. -/
 def given_6_6_1 (k : InFile) (at_ : Stand) (o : SavedObject) (x : Front.SavedValue) : J σ Unit := do
   match ← savedSlot o.cls x.name with
   | .value ds t =>
-    if let some why ← misfit k true t.ty (relocated x t) then
+    if let some why ← misfit k true t.ty (storedValue o x t) then
       .report ⟨why, at_, ← ds.mapM fun d => return Stand.code (← placeOf d)⟩
   -- The name can be one of the engine's class.
   | .hidden why d => if !o.unsure.native then .report ⟨why, at_, [.code (← placeOf d)]⟩

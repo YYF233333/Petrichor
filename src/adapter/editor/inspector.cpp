@@ -7,6 +7,7 @@
 #include "adapter/pet_language.h"
 #include "adapter/pet_script.h"
 #include "adapter/text.h"
+#include "library/item.h"
 #include "ops/ops.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
@@ -54,21 +55,30 @@ Variant construct(Variant::Type p_kind, const std::vector<Variant> &p_args = {})
 	return value;
 }
 
-Array array_of(const library::Tag &p_item) {
-	Array array;
-	if (p_item.type != Variant::NIL) {
-		array.set_typed(uint32_t(p_item.type), p_item.class_name, p_item.script);
-	}
-	return array;
-}
+struct ExportType {
+	library::Tag tag;
+	bool optional = false;
+	std::optional<std::vector<int64_t>> cases;
+	std::optional<HashSet<String>> concrete;
+	std::vector<ExportType> items;
 
-Dictionary dictionary_of(const library::Tag &p_key, const library::Tag &p_value) {
-	Dictionary table;
-	if (p_key.type != Variant::NIL || p_value.type != Variant::NIL) {
-		table.set_typed(uint32_t(p_key.type), p_key.class_name, p_key.script, uint32_t(p_value.type), p_value.class_name, p_value.script);
+	Variant::Type kind() const {
+		return optional && tag.type != Variant::OBJECT ? Variant::NIL : Variant::Type(tag.type);
 	}
-	return table;
-}
+
+	ContainerShape shape() const {
+		ContainerShape tags;
+		for (const auto *type = this; !type->items.empty(); type = &type->items.back()) {
+			const bool array = type->items.size() == 1;
+			tags.push_back({ array ? library::Tag() : type->items.front().tag, type->items.back().tag, array });
+		}
+		return tags;
+	}
+
+	bool restore_tags() const {
+		return !items.empty() && (optional || !items.back().items.empty());
+	}
+};
 
 bool accepts(const ExportType &p_type, Variant &r_value) {
 	if (r_value.get_type() == Variant::NIL || (r_value.get_type() == Variant::OBJECT && !*library::payload(r_value))) {
@@ -81,13 +91,17 @@ bool accepts(const ExportType &p_type, Variant &r_value) {
 	if (p_type.tag.script.booleanize()) {
 		const Object *object = r_value.get_type() == Variant::OBJECT ? static_cast<Object *>(r_value) : nullptr;
 		const Ref<PetScript> attached = object ? object->get_script() : Variant();
-		return attached.is_valid() && attached->_inherits_script(p_type.tag.script);
+		if (attached.is_null()) {
+			return false;
+		}
+		return p_type.concrete ? p_type.concrete->has(attached->get_path()) : attached->_inherits_script(p_type.tag.script);
 	}
 	if (!library::receive(p_type.tag, r_value)) {
 		return false;
 	}
-	if (!p_type.enumeration.empty()) {
-		return std::any_of(p_type.cases.begin(), p_type.cases.end(), [&](const auto &c) { return int64_t(r_value) == c.second; });
+	if (p_type.cases) {
+		const auto &numbers = *p_type.cases;
+		return std::find(numbers.begin(), numbers.end(), int64_t(r_value)) != numbers.end();
 	}
 	if (p_type.items.empty()) {
 		return true;
@@ -95,6 +109,9 @@ bool accepts(const ExportType &p_type, Variant &r_value) {
 	const ExportType &first = p_type.items[0];
 	if (p_type.tag.type == Variant::ARRAY) {
 		const Array array = r_value;
+		if (!array.is_same_typed(array_of(first.tag))) {
+			return false;
+		}
 		for (Variant item : array) {
 			if (!accepts(first, item)) {
 				return false;
@@ -102,6 +119,9 @@ bool accepts(const ExportType &p_type, Variant &r_value) {
 		}
 	} else {
 		const ExportType &second = p_type.items[1];
+		if (!Dictionary(r_value).is_same_typed(dictionary_of(first.tag, second.tag))) {
+			return false;
+		}
 		const library::Entries entries(r_value);
 		for (int64_t i = 0; i < entries.size; ++i) {
 			Variant key = entries.key(i), value = entries.value(i);
@@ -282,6 +302,18 @@ struct Reader {
 				if (target.is_valid()) {
 					out.tag.class_name = target->get_instance_base_type();
 					out.tag.script = target;
+					if (!cls->args.empty()) {
+						auto &concrete = out.concrete.emplace();
+						for (const auto &file : files) {
+							if (file.classes.empty()) {
+								continue;
+							}
+							const auto &bases = file.classes.front().generic_bases;
+							if (std::find(bases.begin(), bases.end(), p_type) != bases.end()) {
+								concrete.insert(godot_string(file.path));
+							}
+						}
+					}
 				}
 			}
 		} else if (p_type.if_is<V::PackedScene>()) {
@@ -292,7 +324,6 @@ struct Reader {
 			if (const auto *own = e->e.if_is<wire::EnumRef::Script>(); own && own->decl.file) {
 				for (const auto &numbered : files[own->decl.file - 1].enums) {
 					if (numbered.decl == own->decl) {
-						out.enumeration = numbered.name;
 						out.cases = numbered.cases;
 						break;
 					}
@@ -378,35 +409,35 @@ struct Reader {
 			if (cls->parent && cls->parent->if_is<wire::ClassRef::Script>() && !parent(*cls)) {
 				return nullptr;
 			}
-			for (const auto &row : cls->properties) {
-				if (row.type.if_is<wire::View::Void>() && !(row.usage & HEADING)) {
-					continue;
-				}
-				const StringName name(godot_string(row.name));
-				ExportType field = type(row.type);
-				table->shown.push_back(field.describe(name, row.usage, row.hint, row.text));
-				if (row.usage & HEADING) {
-					continue;
-				}
-				const auto kind = table->shown.back().type;
-				Variant empty;
-				if (field.items.size() == 1) {
-					empty = array_of(field.items[0].tag);
-				} else if (field.items.size() == 2) {
-					empty = dictionary_of(field.items[0].tag, field.items[1].tag);
-				} else if (kind != Variant::OBJECT) {
-					empty = construct(kind);
-				}
-				Leaf leaf{ std::move(field), false, empty };
-				if (!row.initial.if_is<wire::ConstVal::Later>()) {
-					Variant initial = value(row.initial);
-					if (leaf.type.items.empty() ? accepts(leaf.type, initial) : leaf.receive(initial)) {
-						leaf.value = initial;
-						leaf.known = true;
-					}
-				}
-				table->leaves.insert(name, std::move(leaf));
+		}
+		for (const auto &row : p_class.properties) {
+			if (row.type.if_is<wire::View::Void>() && !export_heading(row.usage)) {
+				continue;
 			}
+			const StringName name(godot_string(row.name));
+			ExportType field = type(row.type);
+			table->shown.push_back(export_info(row, godot_string, name, field.kind(), field.tag.class_name, field.optional));
+			if (export_heading(row.usage)) {
+				continue;
+			}
+			const auto kind = field.kind();
+			Variant empty;
+			if (field.items.size() == 1) {
+				empty = array_of(field.items[0].tag);
+			} else if (field.items.size() == 2) {
+				empty = dictionary_of(field.items[0].tag, field.items[1].tag);
+			} else if (kind != Variant::OBJECT) {
+				empty = construct(kind);
+			}
+			Leaf leaf{ std::move(field), false, empty };
+			if (!row.initial.if_is<wire::ConstVal::Later>()) {
+				Variant initial = value(row.initial);
+				if (leaf.type.items.empty() ? accepts(leaf.type, initial) : leaf.receive(initial)) {
+					leaf.value = initial;
+					leaf.known = true;
+				}
+			}
+			table->leaves.insert(name, std::move(leaf));
 		}
 		return table;
 	}
@@ -510,6 +541,31 @@ void ScriptExports::clear() {
 	}
 }
 
+// Choosing a Variant type creates a bare empty container. Supply its declared
+// tags in the same edit (6b1d992 editor_properties.cpp:92-99, editor_inspector.cpp:5804-5865).
+void ScriptExports::container_edit(EditorUndoRedoManager *p_history, Object *p_object, const String &p_name, const Variant &p_value) {
+	const bool array = p_value.get_type() == Variant::ARRAY && Array(p_value).is_empty() && !Array(p_value).is_typed();
+	const bool dict = p_value.get_type() == Variant::DICTIONARY && Dictionary(p_value).is_empty() && !Dictionary(p_value).is_typed();
+	if (!array && !dict) {
+		return;
+	}
+	const Ref<PetScript> script = p_object->get_script();
+	if (script.is_null() || !script->inspector) {
+		return;
+	}
+	auto current = std::atomic_load(&script->inspector->table);
+	const Leaf *field = current ? current->leaves.getptr(p_name) : nullptr;
+	if (!field || !field->type.optional || !current->shared_default(p_name)) {
+		return;
+	}
+	const auto &items = field->type.items;
+	if (array && items.size() == 1 && items[0].tag.type != Variant::NIL) {
+		p_history->add_do_property(p_object, p_name, array_of(items[0].tag));
+	} else if (dict && items.size() == 2) {
+		p_history->add_do_property(p_object, p_name, dictionary_of(items[0].tag, items[1].tag));
+	}
+}
+
 Ref<Script> ScriptExports::parent() const {
 	auto current = std::atomic_load(&table);
 	return current ? current->parent : Ref<Script>();
@@ -537,6 +593,12 @@ bool ScriptExports::initial(const StringName &p_name, Variant *r_value) const {
 	return true;
 }
 
+bool ScriptExports::restore_tags(const StringName &p_name) const {
+	const auto current = std::atomic_load(&table);
+	const Leaf *field = current ? current->leaves.getptr(p_name) : nullptr;
+	return !current || (field && field->type.restore_tags());
+}
+
 namespace {
 
 struct SceneLayer {
@@ -555,6 +617,8 @@ struct Placeholder {
 	bool pending_scene = false;
 	std::vector<SceneLayer> layers;
 	HashMap<StringName, Variant> filled;
+	HashSet<StringName> restoring;
+	PackedStringArray containers;
 	std::vector<PropertyInfo> listing;
 	uint64_t history = 0;
 	uint64_t version = 0;
@@ -699,11 +763,19 @@ struct Placeholder {
 
 	bool inherited(const StringName &p_name, const Leaf &p_field, Variant *r_value = nullptr) const {
 		for (const auto &[state, i] : layers) {
+			HashSet<StringName> names;
 			for (int32_t j = 0; j < state->get_node_property_count(i); ++j) {
-				if (state->get_node_property_name(i, j) != p_name) {
+				const StringName name = state->get_node_property_name(i, j);
+				if (p_field.type.restore_tags() && name == StringName(STORED_CONTAINERS)) {
+					read_storage(state->get_node_property_value(i, j), names);
+				}
+				if (name != p_name) {
 					continue;
 				}
 				Variant value = copy_default(state->get_node_property_value(i, j));
+				if (names.has(p_name)) {
+					restore_container(p_field.type.shape(), value);
+				}
 				if (p_field.receive(value, Object::cast_to<Node>(owner))) {
 					if (r_value) {
 						*r_value = value;
@@ -743,8 +815,13 @@ struct Placeholder {
 				clashes.insert(row.key);
 				std::lock_guard<std::mutex> lock(watching);
 				table->native.insert(row.key);
-			} else if (Variant *saved = filled.getptr(row.key); saved && !row.value.receive(*saved, deferred.has(row.key) ? Object::cast_to<Node>(owner) : nullptr)) {
-				withdraw(row.key, row.value);
+			} else if (Variant *saved = filled.getptr(row.key)) {
+				if (restoring.erase(row.key)) {
+					restore_container(row.value.type.shape(), *saved);
+				}
+				if (!row.value.receive(*saved, deferred.has(row.key) ? Object::cast_to<Node>(owner) : nullptr)) {
+					withdraw(row.key, row.value);
+				}
 			}
 		}
 	}
@@ -767,6 +844,10 @@ struct Placeholder {
 	}
 
 	bool get(const StringName &p_name, Variant &r_value) {
+		if (p_name == StringName(STORED_CONTAINERS)) {
+			r_value = String(",").join(containers);
+			return true;
+		}
 		if (const Leaf *field = leaf(p_name)) {
 			if (Variant *saved = filled.getptr(p_name)) {
 				if (accepts(field->type, *saved)) {
@@ -785,13 +866,20 @@ struct Placeholder {
 	}
 
 	bool set(const StringName &p_name, Variant p_value) {
+		if (p_name == StringName(STORED_CONTAINERS)) {
+			read_storage(p_value, restoring);
+			return true;
+		}
 		if (const Leaf *field = leaf(p_name)) {
+			if (restoring.erase(p_name)) {
+				restore_container(field->type.shape(), p_value);
+			}
 			Node *node = Object::cast_to<Node>(owner);
 			if (!node || node->is_inside_tree()) {
 				track_edit(p_name);
 			}
 			const bool cleared = p_value.get_type() == Variant::RID && !field->known;
-			if (cleared || !field->receive(p_value)) {
+			if (cleared || !accepts(field->type, p_value)) {
 				// Any other value that does not fit changes nothing, as in the game (§6.5.2).
 				if (cleared || p_value.get_type() == Variant::NIL) {
 					withdraw(p_name, *field);
@@ -829,9 +917,10 @@ struct Placeholder {
 	void list() {
 		resolve_pending();
 		listing.clear();
+		containers.clear();
 		if (table) {
 			for (auto info : table->shown) {
-				if (!(info.usage & HEADING)) {
+				if (!export_heading(info.usage)) {
 					const Leaf *field = leaf(info.name);
 					if (!field) {
 						continue;
@@ -839,6 +928,8 @@ struct Placeholder {
 					const Variant *saved = filled.getptr(info.name);
 					if (!saved || !stored(info.name, *field, *saved)) {
 						info.usage &= ~PROPERTY_USAGE_STORAGE;
+					} else if ((info.usage & PROPERTY_USAGE_STORAGE) && saved->get_type() != Variant::NIL && field->type.restore_tags()) {
+						containers.push_back(String(info.name));
 					}
 				}
 				listing.push_back(info);
@@ -846,6 +937,9 @@ struct Placeholder {
 		}
 		for (const auto &p : filled) {
 			if (!leaf(p.key)) {
+				if (p.value.get_type() == Variant::ARRAY || p.value.get_type() == Variant::DICTIONARY) {
+					containers.push_back(String(p.key));
+				}
 				const bool node = p.value.get_type() == Variant::OBJECT && !library::is_gone(p.value) && Object::cast_to<Node>(p.value);
 				PropertyInfo info(p.value.get_type(), p.key, node ? PROPERTY_HINT_NODE_TYPE : PROPERTY_HINT_NONE, "",
 						PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_SCRIPT_VARIABLE);
@@ -856,6 +950,9 @@ struct Placeholder {
 				}
 				listing.push_back(info);
 			}
+		}
+		if (!containers.is_empty()) {
+			listing.insert(listing.begin(), storage_info());
 		}
 	}
 

@@ -15,7 +15,7 @@ namespace Front.ProgramWire
 open Front.Check.Program Front.Build
 
 /-- Shared with the C++ driver by wire_gen.py. Change when either message layout changes. -/
-def revision : UInt32 := 0x50455403
+def revision : UInt32 := 0x50455405
 
 def source : Codec Source :=
   (Scene.Wire.text.pair Scene.Wire.bytes).iso (fun (p, b) => ⟨p, b⟩) (fun x => (x.path, x.bytes)) (fun _ => rfl)
@@ -85,14 +85,24 @@ def putReport (r : Report) (out : ByteArray) : ByteArray :=
 
 def putExport (r : ExportRow) (out : ByteArray) : ByteArray :=
   let out := Codec.putWord r.hint (Codec.putWord r.usage (Codec.string.put r.name out))
-  Wire.constVal.put r.initial (Wire.view.put r.type ((Codec.option Codec.string).put r.text out))
+  let out := Codec.string.put r.className ((Codec.option Codec.word).put r.kind out)
+  let out := (Codec.option Codec.string).put r.text out
+  let putPart := fun (start, cases) out =>
+    (Codec.list (Codec.string.pair Codec.int64)).put cases.toList (Codec.string.put start out)
+  let out := (Codec.list Codec.word64).put r.numbers.toList (putList putPart r.parts.toList out)
+  Wire.constVal.put r.initial (Wire.view.put r.type.ty.unnamed out)
 
 def putEnum (e : Numbered) (out : ByteArray) : ByteArray :=
-  (Codec.list (Codec.string.pair Codec.int64)).put e.cases (Codec.string.put e.name (Wire.declId.put e.decl out))
+  (Codec.list Codec.int64).put (e.cases.map (·.2)) (Wire.declId.put e.decl out)
 
-def putClass (c : Class) (out : ByteArray) : ByteArray :=
+def putClass (cs : Classes) (c : Class) (out : ByteArray) : ByteArray :=
   let out := Codec.string.put (".".intercalate c.name.inner) (Wire.declId.put c.decl out)
-  putList putExport c.properties ((Codec.option Wire.classRef).put c.parent out)
+  let line := if c.typeParams.isEmpty then cs.lineAt c else []
+  let bases := line.filterMap fun (base, args) =>
+    if args.isEmpty then none else some (Types.TyN.cls (.script base.decl) (args.map Types.Ty.unnamed))
+  let properties := line.flatMap fun (base, args) => base.properties.map (ExportRow.subst (base.typeParams.zip args))
+  let out := (Codec.list Wire.view).put bases ((Codec.option Wire.classRef).put c.parent out)
+  putList putExport properties out
 
 /-- What a build says of the source of each script. The first one is the file 1. -/
 def analysis (a : Analysis) : ByteArray :=
@@ -106,8 +116,11 @@ def analysis (a : Analysis) : ByteArray :=
   let putFile (file : (String × Except (List Problem) Checked × List Notice) × Nat) (out : ByteArray) : ByteArray :=
     let ((path, checked, notices), i) := file
     let out := putList putReport (reports (i + 1).toUInt32 checked notices) (putText path out)
-    let classes := checked.toOption.toList.flatMap fun x => x.cls :: x.inner
-    putList putClass classes (putList putEnum (classes.flatMap (·.enums)) out)
+    match checked with
+    | .error _ => Codec.putWord 0 (Codec.putWord 0 out)
+    | .ok x =>
+      let classes := x.cls :: x.inner
+      putList (putClass x.classes) classes (putList putEnum (classes.flatMap (·.enums)) out)
   putScenes a.scenes (putList putFile a.files.zipIdx (version.put () .empty))
 
 end Front.ProgramWire

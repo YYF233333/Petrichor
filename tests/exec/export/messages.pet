@@ -1,5 +1,9 @@
 extends Node
 
+@export var keys: Array[Key]? = None
+@export var by_name: Dictionary[String, int]? = None
+@export var stock: Stock
+
 func message(label: String) -> String:
 	print("message ", label)
 	return "failed " + label
@@ -9,6 +13,8 @@ func test(ok: bool) -> bool:
 	return ok
 
 func _ready() -> void:
+	print("containers ", keys, " ", by_name)
+	print("stock ", stock.counts, " ", stock.by_name, " ", stock.rows)
 	var present: int? = 5
 	print("value ", present.expect(message("some")))
 	assert(test(true), message("skipped"))

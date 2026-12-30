@@ -178,6 +178,7 @@ inductive Goal where
 structure Given where
   file : UInt32
   prop : Prop_
+  restore : Bool := false
   /-- For each path of `prop.toNodes` what it leads to, once that is settled (`Open.settled`). -/
   ends : List (String × Goal) := []
 
@@ -443,6 +444,9 @@ def store (i : Nat) (n : Node) : Making Unit := do
   | .set v => match e.scriptAt v with
     | .ok d => run (some d) none
     | .error why => run none (some ⟨e.source.number, n.mark, why⟩)
+  -- Godot stores the record only where it differs from that of the scene inside.
+  let before := (((← get).nodes[i]?).map (·.given.toList.map (·.prop))).getD []
+  let containers := storedContainers (before ++ n.props)
   for p in n.props do
     if p.name == "unique_name_in_owner" then
       let on := p.value matches .bool true
@@ -451,7 +455,7 @@ def store (i : Nat) (n : Node) : Making Unit := do
       -- A node of this file has no owner yet.
       if on && !before then claim i
     update i fun l =>
-      let given : Given := { file := e.source.number, prop := p }
+      let given : Given := { file := e.source.number, prop := p, restore := containers.contains p.name }
       { l with given := match l.given.findIdx? (·.prop.name == p.name) with
         | some k => l.given.setIfInBounds k given
         | none => l.given.push given }

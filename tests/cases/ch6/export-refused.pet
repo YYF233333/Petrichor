@@ -1,0 +1,206 @@
+#> each case is a program
+# §6.5.1, §2.5: which types can be exported, and which annotation takes which of them. Each mistake is
+# reported once.
+
+
+#> 6.5.1.2 6.5.1.3: also under the other annotations that take any type, what has no form for a file is reported at its type
+extends Node
+
+struct Hit:
+	var damage: int = 1
+
+enum Load { Nothing, Some_(n: int) }
+
+@export_storage var hits: Array[Hit] = []  #! lacks at `Array[Hit]`
+@export_storage var maybe_hit: Hit? = None  #! lacks at `Hit?`
+@export_storage var maybe_ints: Array[int?] = []  #! lacks at `Array[int?]`
+@export_storage var maybe_keys: Array[Key?] = []  #! lacks at `Array[Key?]`
+@export_storage var hit_by_text: Dictionary[String, Hit] = {}  #! lacks at `Dictionary[String, Hit]`
+@export_storage var by_any: Dictionary[Variant, int] = {}  #! lacks at `Dictionary[Variant, int]`
+@export_storage var result: Result[int, int] = Ok(1)  #! lacks at `Result[int, int]`
+@export_storage var load_: Load = Load.Nothing  #! lacks at `load_: Load`
+@export_custom(PROPERTY_HINT_NONE, "") var custom_hits: Array[Hit] = []  #! lacks at `Array[Hit]`
+@export_custom(PROPERTY_HINT_NONE, "") var custom_ints: Array[int?] = []  #! lacks at `Array[int?]`
+@export_custom(PROPERTY_HINT_NONE, "") var custom_result: Result[int, int] = Ok(1)  #! lacks at `Result[int, int]`
+@export var hits_by_text: Dictionary[String, Array[Hit]] = {}  #! lacks at `Dictionary[String, Array[Hit]]`
+@export var maybe_by_text: Dictionary[String, Key?] = {}  #! lacks at `Dictionary[String, Key?]`
+
+
+#> 6.5.1.4 6.5.1.3: a container of nodes that may be `None` has no property that keeps the paths of its nodes
+extends Node2D
+
+@export var nodes: Array[Node2D]? = None  #! lacks at `Array[Node2D]?`
+@export var maybe_nodes: Array[Node2D?]? = None  #! lacks at `Array[Node2D?]?`
+@export var node_by_text: Dictionary[String, Node2D]? = None  #! lacks at `Dictionary[String, Node2D]?`
+@export var text_by_node: Dictionary[Node2D, String]? = None  #! lacks at `Dictionary[Node2D, String]?`
+@export_storage var kept: Array[Node2D]? = None  #! lacks at `Array[Node2D]?`
+@export_storage var kept_by_text: Dictionary[String, Node2D?]? = None  #! lacks at `Dictionary[String, Node2D?]?`
+@export_custom(PROPERTY_HINT_NONE, "") var custom: Array[Node2D]? = None  #! lacks at `Array[Node2D]?`
+@export_custom(PROPERTY_HINT_NONE, "") var custom_by_text: Dictionary[String, Node2D]? = None  #! lacks at `Dictionary[String, Node2D]?`
+
+
+#> 6.5.1.4 6.5.1.1: so it is in a class of the program, and as a leaf
+extends Node2D
+
+class Enemy extends Sprite2D:
+	pass
+
+struct Squad:
+	var size: int = 1
+	var enemies: Array[Enemy]? = None
+
+struct Army:
+	var squad: Squad = Squad()
+
+@export var enemies: Array[Enemy]? = None  #! lacks at `Array[Enemy]?`
+@export var squad: Squad = Squad()  #! lacks at `squad: Squad`
+@export_storage var army: Army = Army()  #! lacks at `army: Army`
+
+
+#> 6.5.1.4 6.1.1d 6.3.1.1: one without nodes can be exported, and one with nodes can still be published
+extends Node2D
+
+struct Bag:
+	var ints: Array[int]? = None
+	var key: Key? = None
+	var images: Array[Texture2D]? = None
+
+@export var ints: Array[int]? = None
+@export var keys: Array[Key]? = None
+@export var key_by_text: Dictionary[String, Key]? = None
+@export var images: Array[Texture2D]? = None
+@export var image_by_text: Dictionary[String, Texture2D]? = None
+@export var packed: PackedInt32Array? = None
+@export var packs: Array[PackedInt32Array]? = None
+@export var bare: Array? = None
+@export var bag: Bag = Bag()
+@export_storage var kept_images: Array[Texture2D]? = None
+@export_custom(PROPERTY_HINT_NONE, "") var custom_keys: Array[Key]? = None
+@reflect var nodes: Array[Node2D]? = None
+@export var all_nodes: Array[Node2D?] = []
+@export var maybe_nodes: Array[Node2D?]? = None  #! lacks at `Array[Node2D?]?`
+
+
+#> 2.7.1.2a 6.5.1.4: of a type parameter for nodes neither can such a container be exported
+extends Node2D
+
+class Nodes[T: Node] extends Node:
+	@export var one: T
+	@export var maybe: T? = None
+	@export var all: Array[T] = []
+	@export var all_maybe: Array[T?] = []
+	@export var none: Array[T]? = None  #! lacks at `Array[T]?`
+	@export var none_maybe: Array[T?]? = None  #! lacks at `Array[T?]?`
+	@export var by_text: Dictionary[String, T]? = None  #! lacks at `Dictionary[String, T]?`
+	@export_storage var kept: Array[T]? = None  #! lacks at `Array[T]?`
+	@export_custom(PROPERTY_HINT_NONE, "") var custom: Array[T]? = None  #! lacks at `Array[T]?`
+
+class Images[T: Resource] extends Node:
+	@export var one: T
+	@export var maybe: T? = None
+	@export var all: Array[T] = []
+	@export var none: Array[T]? = None
+	@export var by_text: Dictionary[String, T]? = None
+	@export_storage var kept: Array[T]? = None
+
+
+#> 2.7.1.2a 2.7.3.1d 6.5.1.3: a type parameter without a bound, or with one that no file can hold, is reported once wherever it stands
+extends Node
+
+class Loose[T] extends Node:
+	@export var all: Array[T] = []  #! lacks at `Array[T]`
+	@export var by_text: Dictionary[String, T] = {}  #! lacks at `Dictionary[String, T]`
+	@export_storage var maybe: T? = None  #! lacks at `T?`
+	@export_custom(PROPERTY_HINT_NONE, "") var kept: Array[T] = []  #! lacks at `Array[T]`
+
+class Counted[T: RefCounted] extends Node:
+	@export var maybe: T? = None  #! lacks at `T?`
+	@export var all: Array[T] = []  #! lacks at `Array[T]`
+
+
+#> 2.7.1.2a 6.5.1.4: a resource stands in no scene, whichever class of node its type parameter is for
+extends Node
+
+class Held[T: Node] extends Resource:
+	@export var maybe: T? = None  #! lacks at `T?`
+	@export var all: Array[T] = []  #! lacks at `Array[T]`
+	@export_storage var by_text: Dictionary[String, T] = {}  #! lacks at `Dictionary[String, T]`
+
+class Page[T: Resource] extends Resource:
+	@export var maybe: T? = None
+	@export var all: Array[T] = []
+
+
+#> 2.5j: the items of an `Array[Variant]` have no type for an annotation of one value
+extends Node
+
+@export var plain: Array[Variant] = []
+@export_storage var kept: Array[Variant] = []
+@export_custom(PROPERTY_HINT_NONE, "") var custom: Array[Variant] = []
+@export_range(0, 1) var ranged: Array[Variant] = []  #! annotation at `export_range`
+@export_enum("A") var chosen: Array[Variant] = []  #! annotation at `export_enum`
+@export_flags("A") var flags: Array[Variant] = []  #! annotation at `export_flags`
+@export_flags_2d_render var render_2d: Array[Variant] = []  #! annotation at `export_flags_2d_render`
+@export_flags_2d_physics var physics_2d: Array[Variant] = []  #! annotation at `export_flags_2d_physics`
+@export_flags_2d_navigation var navigation_2d: Array[Variant] = []  #! annotation at `export_flags_2d_navigation`
+@export_flags_3d_render var render_3d: Array[Variant] = []  #! annotation at `export_flags_3d_render`
+@export_flags_3d_physics var physics_3d: Array[Variant] = []  #! annotation at `export_flags_3d_physics`
+@export_flags_3d_navigation var navigation_3d: Array[Variant] = []  #! annotation at `export_flags_3d_navigation`
+@export_flags_avoidance var avoidance: Array[Variant] = []  #! annotation at `export_flags_avoidance`
+@export_exp_easing var eased: Array[Variant] = []  #! annotation at `export_exp_easing`
+@export_file var file: Array[Variant] = []  #! annotation at `export_file`
+@export_file_path var file_path: Array[Variant] = []  #! annotation at `export_file_path`
+@export_dir var dir: Array[Variant] = []  #! annotation at `export_dir`
+@export_global_file var global_file: Array[Variant] = []  #! annotation at `export_global_file`
+@export_global_dir var global_dir: Array[Variant] = []  #! annotation at `export_global_dir`
+@export_multiline var lines: Array[Variant] = []  #! annotation at `export_multiline`
+@export_placeholder("a") var grey: Array[Variant] = []  #! annotation at `export_placeholder`
+@export_color_no_alpha var solid: Array[Variant] = []  #! annotation at `export_color_no_alpha`
+@export_node_path var way: Array[Variant] = []  #! annotation at `export_node_path`
+
+
+#> 2.5j: a bare array has none either, and `@export_multiline` takes a text or a dictionary, no `Variant`
+extends Node
+
+@export_multiline var any: Variant  #! annotation at `export_multiline`
+@export_multiline var any_text: Variant = "a"  #! annotation at `export_multiline`
+@export_multiline var name_: StringName  #! annotation at `export_multiline`
+@export_multiline var by_int: Dictionary[int, String] = {}  #! annotation at `export_multiline`
+@export_multiline var bare: Array = []  #! annotation at `export_multiline`
+@export_range(0, 1) var ranged: Array = []  #! annotation at `export_range`
+@export_range(0, 1) var table: Dictionary = {}  #! annotation at `export_range`
+@export_file var file: Array = []  #! annotation at `export_file`
+
+
+#> 2.5j 6.5.1.2: a packed array goes by its items, and a dictionary by its keys
+extends Node
+
+@export_range(0, 1) var places: PackedVector2Array  #! annotation at `export_range`
+@export_range(0, 1) var texts: PackedStringArray  #! annotation at `export_range`
+@export_enum("A") var floats: PackedFloat32Array  #! annotation at `export_enum`
+@export_enum("A") var ratios: Array[float] = []  #! annotation at `export_enum`
+@export_file var ints: PackedInt32Array  #! annotation at `export_file`
+@export_color_no_alpha var fours: PackedVector4Array  #! annotation at `export_color_no_alpha`
+@export_node_path var ways: PackedStringArray  #! annotation at `export_node_path`
+@export_range(0, 1) var packs: Array[PackedInt32Array] = []  #! annotation at `export_range`
+@export_range(0, 1) var int_by_text: Dictionary[String, int] = {}  #! annotation at `export_range`
+@export_file var text_by_int: Dictionary[int, String] = {}  #! annotation at `export_file`
+@export_enum("A") var int_by_float: Dictionary[float, int] = {}  #! annotation at `export_enum`
+
+
+#> 2.5j 2.1.4.1b: an enum is a type of its own, which no annotation of a number takes, and the bits of the engine are an `int`
+extends Node
+
+enum Kind { A, B }
+
+@export_range(0, 1) var key: Key  #! annotation at `export_range`
+@export_range(0, 1) var kind: Kind  #! annotation at `export_range`
+@export_range(0, 1) var keys: Array[Key] = []  #! annotation at `export_range`
+@export_exp_easing var eased: Key  #! annotation at `export_exp_easing`
+@export_enum("A") var chosen: Key  #! annotation at `export_enum`
+@export_enum("A") var chosen_kinds: Array[Kind] = []  #! annotation at `export_enum`
+@export_flags("A") var flags: Key  #! annotation at `export_flags`
+@export_flags_2d_physics var layers: Array[Key] = []  #! annotation at `export_flags_2d_physics`
+@export_range(0, 1) var mask: MouseButtonMask
+@export_flags("A") var mask_flags: MouseButtonMask
+@export_flags("A") var masks: Array[MouseButtonMask] = []

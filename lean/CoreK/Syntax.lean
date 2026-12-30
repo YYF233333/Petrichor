@@ -442,8 +442,14 @@ structure HostProperty where
   name : String
   usage : UInt32
   hint : UInt32
-  /-- A literal hint string, or `none` for an inspector hint derived from the declared type. -/
+  /-- Literal text following any item hints or range arguments. None for reflection only. -/
   text : Option String
+  /-- A specialized editor can show a Variant as one particular kind. -/
+  kind : Option UInt32 := none
+  className : String := ""
+  /-- Godot capitalizes the labels after each prefix and formats the range numbers. -/
+  parts : Array (String × Array (String × Int64)) := #[]
+  numbers : Array UInt64 := #[]
   deriving Repr, DecidableEq, Inhabited
 
 /-- A signal that the host can look up (§6.3.2). Its type is the same `Signal[P]`

@@ -227,9 +227,9 @@ def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (d : DeclId) (e : Decl) 
   return { f with publish := some fun t => (Check.asCallable t).map fun ⟨_, how⟩ => { form := how.unary } }
 
 /-- The class or interface `m` of the file `path`, whose declarations are `made` and whose groups of exports `headings`, but for
-what its objects have in slots. Then the exported variables without a row, and why something else is not there. -/
+what its objects have in slots. Then why something is not there. -/
 def classOf (defaults : DeclId → ConstVal) (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List Made) (headings : List Exports.Note) (m : Made) :
-    Option (Class × List DeclId × List Reason) := do
+    Option (Class × List Reason) := do
   let d := m.id
   let isIface := m.decl.kind == .iface
   let bound := v.classDepth (.script d) + 1
@@ -257,7 +257,7 @@ def classOf (defaults : DeclId → ConstVal) (v : DeclView) (bodies : Check.Bodi
   let (signals, whySignals) := parted <| named.filterMap fun (k, e, n) =>
     if e.kind == .signal && isMarked v e "reflect" then some (hostedSignal v k e n) else none
   let name ← v.typeName? d
-  let (properties, unshown) := exportsOf defaults v name d made headings
+  let properties := exportsOf defaults v name d made headings
   let rpcs := made.filterMap fun m => if m.decl.parent == some d then rpcOf v name m else none
   let parent := if isIface then none else some (v.item (.cls d)).says.base.cls
   let bases := if isIface then [] else engineAbove v bound (.script d)
@@ -275,7 +275,7 @@ def classOf (defaults : DeclId → ConstVal) (v : DeclView) (bodies : Check.Bodi
     implements := (if isIface then (v.item (.iface d)).says.parents else (v.item (.cls d)).says.implements).map fun i => (i.iface, i.args)
     members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics
     needs := needs.map Prod.fst, inheritedReads, funcs, asks, fills := [], properties, rpcs
-    surface := surfaceOf v made m (needs.map Prod.snd ++ (members.filter (·.required)).map (·.name)) }, unshown,
+    surface := surfaceOf v made m (needs.map Prod.snd ++ (members.filter (·.required)).map (·.name)) },
     whyValues ++ whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whySignals ++ whyInit)
 
 /-! ## What it has in the slots above it -/
@@ -330,9 +330,6 @@ structure Described where
   classes : Classes
   /-- Why something of a class is not in it. -/
   lacks   : Std.HashMap DeclId (List Reason)
-  /-- The exported variables that have no row in `Class.properties`. That keeps their files from getting a program
-  (`Scripts.limits`). -/
-  unshown : List DeclId
 
 /-- For `Classes.defaults`. What is not certain is not in it. -/
 def Scripts.defaults (s : Scripts) (v : DeclView) (cs : Classes) : Std.HashMap DeclId DeclDefault :=
@@ -357,12 +354,12 @@ def Scripts.described (s : Scripts) (known : Known) : Described :=
         (classOf defaults v known.body? script.path script.made (Exports.headings v script nodes))
     | _ => []
   let alone := Classes.of (found.map (·.1))
-  let whole := found.map fun (c, _, why) =>
+  let whole := found.map fun (c, why) =>
     let (fills, more) := fillsOf v alone c
     let (serves, others) := parted (servesOf v alone c)
     ({ c with fills, serves }, why ++ more ++ others)
   { classes := { Classes.of (whole.map (·.1)) with defaults := s.defaults v alone }
-    unshown := found.flatMap (·.2.1), lacks := whole.foldl (init := {}) fun lacks (c, why) => lacks.insert c.decl why }
+    lacks := whole.foldl (init := {}) fun lacks (c, why) => lacks.insert c.decl why }
 
 /-- Why the class lacks something, itself or in what stands above it. -/
 def Described.why (x : Described) (c : Class) : List Reason :=

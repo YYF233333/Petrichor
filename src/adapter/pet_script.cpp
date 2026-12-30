@@ -20,6 +20,10 @@
 #include "library/rows.gen.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
+#ifdef TOOLS_ENABLED
+#include <godot_cpp/classes/config_file.hpp>
+#include <godot_cpp/classes/gd_extension_manager.hpp>
+#endif
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/node.hpp>
@@ -334,6 +338,22 @@ bool ask(PetInstance *p_instance, const StringName &p_name, const Variant *p_new
 	return false;
 }
 
+const exec::TypeRecord &content(const exec::TypeRecord &p_type) {
+	return library::is_option(p_type) ? *p_type.args.front() : p_type;
+}
+
+ContainerShape shape(const exec::TypeRecord &p_type) {
+	const auto *type = &content(p_type);
+	ContainerShape tags;
+	while (type->kind == exec::ValueKind::ARRAY || type->kind == exec::ValueKind::DICTIONARY) {
+		const bool array = type->kind == exec::ValueKind::ARRAY;
+		const auto *item = type->args.back();
+		tags.push_back({ array ? library::Tag() : library::tag_of(*type->args.front()), library::tag_of(*item), array });
+		type = item;
+	}
+	return tags;
+}
+
 GDExtensionScriptInstanceInfo3 instance_info() {
 	GDExtensionScriptInstanceInfo3 info = {};
 	// What an entry reports is answered too: the engine looks no further (spec §6.3.2).
@@ -351,12 +371,24 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			// The entry can take the script off the object.
 			const Ref<PetScript> script = instance->script;
 			const exec::EntryRef entry = property->set;
+			Variant saved;
 			const Variant *args[] = { &given };
+			if (property->restore_tags && !write && instance->restoring.erase(name)) {
+				saved = given;
+				restore_container(shape(property->type()), saved);
+				args[0] = &saved;
+			}
 			Variant result;
 			GDExtensionCallError error;
 			call(instance, entry, args, 1, result, error, property->layout && property->layout->split() ? property : nullptr);
 			if (error.error != GDEXTENSION_CALL_OK) {
 				refuse_write(utf8_of(String(name)), property->type(), given, site ? site : property->declaration());
+			}
+			return true;
+		}
+		if (name == StringName(STORED_CONTAINERS)) {
+			if (type.storage && !write) {
+				read_storage(given, instance->restoring);
 			}
 			return true;
 		}
@@ -400,6 +432,16 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			call(instance, property->get, nullptr, 0, value, error, property);
 			return true;
 		}
+		if (type.storage && name == type.storage->name) {
+			PackedStringArray names;
+			for (const auto &row : type.properties) {
+				if (row.value.restore_tags && !row.value.empty(*instance)) {
+					names.push_back(String(row.key));
+				}
+			}
+			value = String(",").join(names);
+			return true;
+		}
 		if (const Method *method = type.method(name)) {
 			value = Callable(memnew(MethodCallable(*instance, name, method->entry)));
 			return true;
@@ -432,16 +474,26 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.get_property_list_func = [](GDExtensionScriptInstanceDataPtr p_instance, uint32_t *r_count) -> const GDExtensionPropertyInfo * {
 		const PetInstance &instance = *self(p_instance);
 		const std::vector<PropertyInfo> &shown = instance.script->shown;
-		GDExtensionPropertyInfo *list = new GDExtensionPropertyInfo[shown.size()];
-		*r_count = uint32_t(shown.size());
-		std::transform(shown.begin(), shown.end(), list, [&instance](const PropertyInfo &p_info) {
+		const auto &storage = instance.script->storage;
+		*r_count = uint32_t(shown.size()) + storage.has_value();
+		GDExtensionPropertyInfo *list = new GDExtensionPropertyInfo[*r_count];
+		bool needs_tags = false;
+		std::transform(shown.begin(), shown.end(), list + storage.has_value(), [&](const PropertyInfo &p_info) {
 			auto row = p_info._to_gdextension();
 			const Property *property = (row.usage & PROPERTY_USAGE_STORAGE) ? instance.script->property(p_info.name) : nullptr;
 			if (property && property->empty(instance)) {
 				row.usage &= ~PROPERTY_USAGE_STORAGE;
+			} else if (property && property->restore_tags) {
+				needs_tags = true;
 			}
 			return row;
 		});
+		if (storage) {
+			list[0] = storage->_to_gdextension();
+			if (!needs_tags) {
+				list[0].usage &= ~PROPERTY_USAGE_STORAGE;
+			}
+		}
 		return list;
 	};
 	info.free_property_list_func = [](GDExtensionScriptInstanceDataPtr, const GDExtensionPropertyInfo *p_list, uint32_t) { delete[] p_list; };
@@ -524,6 +576,11 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		// A copy: what runs can take the script off the object.
 		std::vector<exec::EntryRef> entries = self(p_instance)->script->hooks.notification;
 		const uint64_t binding = self(p_instance)->binding;
+		// The scene has set what it stores. Its record can also name what it takes from an inner scene
+		// (6b1d992 scene/resources/packed_scene.cpp:590-614), and the next write of that is no loading.
+		if (p_what == Node::NOTIFICATION_PARENTED || p_what == Node::NOTIFICATION_SCENE_INSTANTIATED || p_what == Node::NOTIFICATION_ENTER_TREE) {
+			self(p_instance)->restoring.clear();
+		}
 		if (p_what == Node::NOTIFICATION_ENTER_TREE && !may_enter(*self(p_instance), true)) {
 			return;
 		}
@@ -818,27 +875,6 @@ PropertyInfo described(const exec::TypeRecord &p_type, uint32_t p_usage, const S
 	return info;
 }
 
-ExportType export_type(const exec::Image &p_image, const exec::TypeRecord &p_type) {
-	const PropertyInfo info = described(p_type, PROPERTY_USAGE_NONE);
-	ExportType result;
-	result.tag.type = info.type;
-	result.tag.class_name = info.class_name;
-	result.optional = library::is_option(p_type);
-	if (p_type.kind == exec::ValueKind::ENUM) {
-		result.enumeration = p_type.name;
-		if (const auto *e = enum_declaration(p_image, p_type)) {
-			for (const auto &[key, number] : e->cases) {
-				result.cases.emplace_back(p_image.str(key), number);
-			}
-		}
-	} else if (p_type.kind == exec::ValueKind::ARRAY || p_type.kind == exec::ValueKind::DICTIONARY) {
-		for (const exec::TypeRecord *arg : p_type.args) {
-			result.items.push_back(export_type(p_image, *arg));
-		}
-	}
-	return result;
-}
-
 // What a call of the entry takes from the host and gives back (Runtime::taken).
 Method method_of(const exec::Class &p_class, const std::string &p_name, exec::EntryRef p_entry) {
 	Method method;
@@ -1035,13 +1071,14 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		const std::string &name = image->str(row->name);
 		const auto root = name.substr(0, name.find('/'));
 		const auto found = std::find_if(own.begin(), own.end(), [&](const auto &p_own) { return p_own.first == root; });
-		const bool heading = row->usage & HEADING;
+		const bool heading = export_heading(row->usage);
 		if (!heading && (found == own.end() || !found->second.layout)) {
 			r_error = cls->name + " shows " + name + ", which the engine cannot reach";
 			return false;
 		}
 		const StringName key(godot_string(name));
-		ExportType type;
+		PropertyInfo type;
+		bool optional = false;
 		if (!heading) {
 			Property &property = found->second;
 			property.index = property.layout->leaves.size();
@@ -1053,9 +1090,10 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 				shown.push_back(described(property.type(), row->usage, key));
 				continue;
 			}
-			type = export_type(*image, property.type());
+			type = described(property.type(), PROPERTY_USAGE_NONE);
+			optional = library::is_option(property.type());
 		}
-		shown.push_back(type.describe(key, row->usage, row->hint, row->text ? std::optional<std::string>(image->str(*row->text)) : std::nullopt));
+		shown.push_back(export_info(*row, [this](k::Str s) { return godot_string(image->str(s)); }, key, type.type, type.class_name, optional));
 	}
 	for (const auto &[name, both] : own) {
 		if (both.layout && both.layout->split()) {
@@ -1076,6 +1114,18 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 	}
 	if (parent.is_valid()) {
 		shown.insert(shown.end(), parent->shown.begin(), parent->shown.end());
+	}
+	for (const auto &info : shown) {
+		if ((info.usage & PROPERTY_USAGE_STORAGE) && !export_heading(info.usage)) {
+			auto &field = properties[info.name];
+			const auto &leaf = field.type();
+			const auto &value = content(leaf);
+			const auto container = [](const auto &t) { return t.kind == exec::ValueKind::ARRAY || t.kind == exec::ValueKind::DICTIONARY; };
+			if (container(value) && (library::is_option(leaf) || container(*value.args.back()))) {
+				field.restore_tags = true;
+				storage = storage_info();
+			}
+		}
 	}
 	return true;
 }
@@ -1617,6 +1667,27 @@ String PetLoader::_get_resource_type(const String &p_path) const {
 	const String extension = p_path.get_extension().to_lower();
 	return extension == "pet" || extension == "petk" ? String(PetScript::get_class_static()) : String();
 }
+
+#ifdef TOOLS_ENABLED
+// A selection exports only the extensions among its dependencies
+// (6b1d992 editor/export/editor_export_platform.cpp:674-692,1840-1888).
+PackedStringArray PetLoader::_get_dependencies(const String &, bool p_add_types) const {
+	std::call_once(located, [this]() {
+		for (const String &path : GDExtensionManager::get_singleton()->get_loaded_extensions()) {
+			Ref<ConfigFile> config;
+			config.instantiate();
+			if (config->load(path) == OK && String(config->get_value("configuration", "entry_symbol", String())) == "petrichor_library_init") {
+				extension_path = path;
+				break;
+			}
+		}
+	});
+	if (extension_path.is_empty()) {
+		return {};
+	}
+	return PackedStringArray({ p_add_types ? extension_path + String("::GDExtension") : extension_path });
+}
+#endif
 
 Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin, const std::vector<uint8_t> &p_lines, bool p_fixture) {
 	// An artifact has its source's name and one letter more, in whatever case the source writes its

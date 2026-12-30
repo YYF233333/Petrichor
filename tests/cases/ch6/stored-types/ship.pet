@@ -1,0 +1,6 @@
+class_name Ship
+extends Bounded[Sprite2D]
+
+#> 2.7.3.3a 6.5.1.4 6.6.1: a stored node is held against the class that the derived class gives for the type parameter
+func first() -> Sprite2D?:
+	return one

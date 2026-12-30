@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://keeper.pet" id="1"]
+
+[node name="Fits" type="Node2D" node_paths=PackedStringArray("by_text", "by_other_text", "by_node", "row/by_text", "kept", "kept_all", "kept_by_text")]
+script = ExtResource("1")
+by_text = {"a": NodePath("Other")}
+by_other_text = {}
+by_node = {NodePath("Other"): "x"}
+by_number = Dictionary[String, int]({"a": 1})
+row/by_text = {"a": NodePath("Other")}
+kept = NodePath("Other")
+kept_all = [NodePath("Other")]
+kept_by_text = {"a": NodePath("Other")}
+
+[node name="Other" type="Node2D" parent="." node_paths=PackedStringArray("by_text", "by_other_text", "by_node", "row/by_text", "kept", "kept_all", "kept_by_text")]
+script = ExtResource("1")
+by_text = {"a": NodePath("../None")}  ;! mismatch at `by_text = {"a": NodePath("../None")}`
+by_other_text = {1: NodePath("..")}  ;! mismatch at `by_other_text = {1: NodePath("..")}`
+by_node = {NodePath("../Plain"): "x"}  ;! mismatch at `by_node = {NodePath("../Plain"): "x"}`
+by_number = {"a": 1}  ;! mismatch at `by_number = {"a": 1}`
+row/by_text = {"a": NodePath("../Plain")}  ;! mismatch at `row/by_text = {"a": NodePath("../Plain")}`
+kept = NodePath("../Plain")  ;! mismatch at `kept = NodePath("../Plain")`
+kept_all = [NodePath("../Plain")]  ;! mismatch at `kept_all = [NodePath("../Plain")]`
+kept_by_text = {"a": NodePath("../Plain")}  ;! mismatch at `kept_by_text = {"a": NodePath("../Plain")}`
+
+[node name="Plain" type="Node" parent="."]

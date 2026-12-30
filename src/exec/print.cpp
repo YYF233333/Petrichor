@@ -391,7 +391,22 @@ struct Printer {
 			out += "impl " + s(i.owner) + ": " + s(i.key) + " = " + s(i.entry) + "\n";
 		}
 		for (const HostProperty &x : p.properties) {
-			out += "property " + s(x.owner) + ": " + quote(s(x.name)) + " " + index_list({ x.usage, x.hint }) + " " + (x.text ? quote(s(*x.text)) : "auto") + "\n";
+			out += "property " + s(x.owner) + ": " + quote(s(x.name)) + " " + index_list({ x.usage, x.hint }) + " " + (x.text ? quote(s(*x.text)) : "auto");
+			if (x.kind) {
+				out += " kind " + std::to_string(*x.kind);
+			}
+			if (!s(x.class_name).empty()) {
+				out += " named " + quote(s(x.class_name));
+			}
+			if (!x.parts.empty()) {
+				out += " parts [" + commas(x.parts, [this](const auto &p) {
+					return quote(s(p.first)) + " {" + commas(p.second, [this](const auto &item) { return quote(s(item.first)) + " = " + std::to_string(item.second); }) + "}";
+				}) + "]";
+			}
+			if (!x.numbers.empty()) {
+				out += " numbers [" + commas(x.numbers, hex_bits) + "]";
+			}
+			out += "\n";
 		}
 		for (const HostSignal &x : p.signals) {
 			out += "signal " + s(x.owner) + ": " + s(x.name) + "(" + names(x.names) + "): " + ty(x.type) + " @" + loc(x.loc) + "\n";

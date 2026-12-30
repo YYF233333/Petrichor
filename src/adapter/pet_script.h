@@ -125,6 +125,7 @@ public:
 	std::map<const exec::Member *, std::shared_ptr<Export>> exports;
 	godot::Dictionary rpc_config;
 	std::vector<godot::PropertyInfo> shown; // The class itself first, then each base.
+	std::optional<godot::PropertyInfo> storage;
 
 #ifdef TOOLS_ENABLED
 	// The text of a .pet, and what it says of the class.
@@ -225,6 +226,7 @@ struct PetInstance {
 	godot::Ref<PetScript> script;
 	std::unique_ptr<exec::Slot[]> members;
 	Batches batches;
+	godot::HashSet<godot::StringName> restoring;
 	uint32_t initialized = 0; // End of the last member whose field defaults have begun.
 	std::mutex signal_mutex;
 	ConnectionList connections;
@@ -260,6 +262,11 @@ struct PetInstance {
 class PetLoader : public godot::ResourceFormatLoader {
 	GDCLASS(PetLoader, godot::ResourceFormatLoader);
 
+#ifdef TOOLS_ENABLED
+	mutable std::once_flag located;
+	mutable godot::String extension_path;
+#endif
+
 protected:
 	static void _bind_methods() {}
 
@@ -267,6 +274,9 @@ public:
 	godot::PackedStringArray _get_recognized_extensions() const override;
 	bool _handles_type(const godot::StringName &p_type) const override;
 	godot::String _get_resource_type(const godot::String &p_path) const override;
+#ifdef TOOLS_ENABLED
+	godot::PackedStringArray _get_dependencies(const godot::String &p_path, bool p_add_types) const override;
+#endif
 	godot::Variant _load(const godot::String &p_path, const godot::String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const override;
 };
 

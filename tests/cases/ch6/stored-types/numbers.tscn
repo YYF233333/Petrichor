@@ -1,0 +1,30 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://keeper.pet" id="1"]
+
+[node name="Cut" type="Node2D"]
+script = ExtResource("1")
+key = 1.5  ;! mismatch at `key = 1.5`
+keys = [66, 99999]  ;! mismatch at `keys = [66, 99999]`
+key_by_text = {"a": 66}  ;! mismatch at `key_by_text = {"a": 66}`
+maybe = [1, 2]  ;! mismatch at `maybe = [1, 2]`
+full = [1, 2]  ;! mismatch at `full = [1, 2]`
+maybe_key = 1.5  ;! mismatch at `maybe_key = 1.5`
+kept_keys = [66]  ;! mismatch at `kept_keys = [66]`
+few = [5, 7]  ;! mismatch at `few = [5, 7]`
+row/key = 1.5  ;! mismatch at `row/key = 1.5`
+row/keys = [66]  ;! mismatch at `row/keys = [66]`
+row/maybe = [1, 2]  ;! mismatch at `row/maybe = [1, 2]`
+
+[node name="Text" type="Node2D" parent="."]
+script = ExtResource("1")
+key = "a"  ;! mismatch at `key = "a"`
+keys = [66, "a"]  ;! mismatch at `keys = [66, "a"]`
+key_by_text = {"a": "x"}  ;! mismatch at `key_by_text = {"a": "x"}`
+maybe_key = "a"  ;! mismatch at `maybe_key = "a"`
+row/key = "a"  ;! mismatch at `row/key = "a"`
+
+[node name="Key" type="Node2D" parent="."]
+script = ExtResource("1")
+key = null  ;! mismatch at `key = null`
+key_by_text = {1: 66}  ;! mismatch at `key_by_text = {1: 66}`
