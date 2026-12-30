@@ -27,7 +27,7 @@ In a file named `Engine….lean` that imports only `Basis.Form`:
 asked TextToPath : "static func g(s: String) -> NodePath: return s\n" => "compiles"
 ```
 
-A question is a whole script. The answer is `refused`, `compiles`, what `static func f()` gives, or `fails` if `f()` stops with an error. Where a claim is about what happens, ask for a value: that a script compiles says nothing of what it does. Then run
+A question is a whole script. The answer is `refused`, `compiles`, what `static func f()` gives, or `fails` if `f()` stops with an error. Where a claim is about what happens, ask for a value: that a script compiles says nothing of what it does. What a script prints is not kept. To ask for an order, let each step append to an array and return it, and put what ends early, by an error or a `return`, into a function that `f()` calls. An object can append in `NOTIFICATION_PREDELETE`, a `Logger` when an error is reported, and `f()` can emit the signal that a coroutine waits for. Then run
 
 ```
 python tools/ask_godot.py GODOT --accept
@@ -49,7 +49,7 @@ behavior TextToPath "任何字符串都能直接当 `NodePath` 用。"
 
 Where Godot prints an error with its answer, say which: `=> "refused" saying "1: Parse Error: …"`. The number is the line of the script. Name every error that is printed, in their order and with ` | ` between them. All questions run in one Godot, so a script that makes it crash cannot be one: no answer is written. Run it by itself, and give the line of the engine and how it ended in the reason or in `open`. The build refuses an answer with an error that no `saying` expects, so a script cannot be refused, or stop, for another reason than the one it is about, and a script that goes on after an error shows it. `python tools/ask_godot.py GODOT --accept` takes the answers in; read what Godot printed before you write it down.
 
-Try the rule and not only the case. A script that agrees shows little if the claim says "always". What went wrong here before: an object that has been freed; an object that got another script through an alias of type `Object`; `...args` or a parameter without a type in the class above; one of two functions that waits; a warning that a project can turn off; a way around the types through `Variant`, `Callable` or `call()`; a container with another label.
+Try the rule and not only the case. A script that agrees shows little if the claim says "always". What went wrong here before: an object that has been freed; an object that got another script through an alias of type `Object`; `...args` or a parameter without a type in the class above; one of two functions that waits; a warning that a project can turn off; a way around the types through `Variant`, `Callable` or `call()`; a container with another label; an object that goes when it does only because of the slot that GDScript keeps it in, where a later temporary can take the slot and end it early, and a branch or a loop that is not entered can skip the clearing and keep it until the function returns.
 
 To ask for many cases at once, write `asked Name : (x ∈ list) question => answer`. A new constructor of `Question` needs its line in `answer` (`Model.lean`); scripts are answered there by themselves. For what no number of answers settles, write `suppose Name (gives) tried trials : statement`, and only where one example is not enough. Values in a statement for all inputs are data (`Lit`) and never code: a piece of code can hold `return true`, and the statement is false.
 

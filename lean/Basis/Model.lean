@@ -10,6 +10,7 @@ import Basis.EngineInfer
 import Basis.EngineOps
 import Basis.EngineKeys
 import Basis.EngineContainers
+import Basis.EngineEvaluation
 import Basis.EngineMatch
 import Basis.EngineConstruct
 import Basis.Test
