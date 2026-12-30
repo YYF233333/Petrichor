@@ -15,6 +15,8 @@ Writing entries:
 
 ### Breaking changes
 
+- Runtime releases what goes together in Godot's order, as it does for GDScript: the items of an array from the first, the children of a node from the last, and for each object its own tasks, then its members, then the tasks of others that wait for its signals, where nested releases came out in the reverse order ([e390c13f](https://github.com/YYF233333/Petrichor/commit/e390c13f)).
+- Runtime goes on with a task that waits for one that has just gone on before the next that waited beside it, so where 1 and 2 wait for `t` and 3 waits for 1 they go on as 1, 3, 2, as in GDScript, where it was 1, 2, 3 ([e390c13f](https://github.com/YYF233333/Petrichor/commit/e390c13f)).
 - Runtime lists the properties of a script's own class before those of its bases in `get_property_list()` and `get_script_property_list()`, with a heading for each class, as Godot does for GDScript, where the base came first without a heading; `@reflect` members stand where they are declared ([fa0fb849](https://github.com/YYF233333/Petrichor/commit/fa0fb849)).
 - Runtime leaves an exported member or a field of an exported struct that has no value out of scenes, resource files, copies and encoded objects, so in what comes back `@export @late var maybe: int?` has no value and reading it reports `SlotEmpty`, where it was `None`, and an array was `[]` ([a21c4e14](https://github.com/YYF233333/Petrichor/commit/a21c4e14)).
 - Runtime reports `RequiredMissing` from `duplicate()` and `instantiate()` where a required struct lacks only an array or a dictionary, as `@export var bag: Bag` with `bag/n` written and `bag/tags` not, where the copy got a whole `bag` with `tags = []` ([a21c4e14](https://github.com/YYF233333/Petrichor/commit/a21c4e14)).
@@ -39,6 +41,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime gives the index of the input that was decided first in a `Task.any` over other combinations, so `Task.any([Task.any([Task.any([x])]), Task.any([x])])` gives 1, where it gave 0 ([e390c13f](https://github.com/YYF233333/Petrichor/commit/e390c13f)).
 - Editor accepts a scene that stores nodes in a dictionary, as `by_name = {"a": NodePath("A")}` for `@export var by_name: Dictionary[String, Node2D]`, which Godot writes so, where the project check reported `mismatch` and the project did not run ([364bc6c3](https://github.com/YYF233333/Petrichor/commit/364bc6c3)).
 - Runtime copies, stores and loads an object with members that have no value, as `@export @late var level: int`, without `WriteRefused` and without a call of a struct's `set` before all its fields are there ([a21c4e14](https://github.com/YYF233333/Petrichor/commit/a21c4e14)).
 - Runtime stores the `None` of an object in a `.tres`, so `@export var tex: Texture2D? = GradientTexture1D.new()` set to `None` comes back as `None`, where it had its first value again, and a struct with such a field comes back whole; a member that is `None` from the start has a line `tex = null` there now, too ([a21c4e14](https://github.com/YYF233333/Petrichor/commit/a21c4e14)).
@@ -229,6 +232,7 @@ Writing entries:
 
 ### Fixed
 
+- Runtime no longer crashes when thousands of objects or waiting tasks go at once, as with a node of 4000 children that each hold an object with a `_notification`, and the time grows only with their number, so freeing a node whose signal 1000 tasks wait for takes 2 ms instead of 3 s ([e390c13f](https://github.com/YYF233333/Petrichor/commit/e390c13f)).
 - Runtime no longer crashes when Godot takes apart an array with a freed object in it, as in `call_thread_safe("callv", "add_child", list)`, `propagate_call("add_child", list)` or `execute(list, self)` of an `Expression`, or gets a `Callable` whose bound object has been freed, as in `create_tween().tween_callback(c)`, `connect("renamed", c)` or `add_do_method(c)` of an `UndoRedo`; the method gets a null and the script goes on ([dce91ae4](https://github.com/YYF233333/Petrichor/commit/dce91ae4)).
 - Runtime reports `CallArgs` at the `_init` that needs an argument where the engine puts such a script on an object, as `node.set_script(Needs)`, where the error was at no line of the program ([018bf69f](https://github.com/YYF233333/Petrichor/commit/018bf69f)).
 - Runtime frees a node whose `new()` fails in a task, and a copy from `duplicate()` that has another script than its type says, where both were left ([018bf69f](https://github.com/YYF233333/Petrichor/commit/018bf69f)).
