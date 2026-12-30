@@ -580,6 +580,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 4.5.3.3 | 严禁跨备选缓存 | runs
 5 | *21 | runs
 5.1.2.2 | 已被回调提前销毁的对象严禁重复删除 | runs
+5.2.2.1 | 以后每次触发都由基类的失败报错 | runs
 5.2.2.3 | 严禁在检查状态与进入等待之间 | runs
 5.3.2.1 | 严禁当场销毁其帧 | runs
 5.3.2.2 | 严禁越过 `u` 抢先释放帧 | runs

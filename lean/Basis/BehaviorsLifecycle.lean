@@ -103,8 +103,13 @@ behavior StaticArguments "静态初值早于第一次写的右侧、取构造值
 
 behavior StaticClasses "跨文件加载派生脚本时先运行基类的静态初始化。外层类初始化后，内部类即使还没用到也初始化。同一外层下先写派生类，它的静态初值就先于基类。基类初值读派生类的整数加一，先写基类得到 1，先写派生类得到 6。通过子类读基类的变量时，子类自己的初值已经运行。"
   shown by StaticParent StaticNested StaticBase StaticDerivedFirst StaticBaseReads StaticDerivedReads
-  open "派生类写在前面和基类写在前面都问了同一层的两个内部类，派生类整数的初值是 5。没有问跨文件循环依赖。"
+  open "派生类写在前面和基类写在前面都问了同一层的两个内部类，派生类整数的初值是 5。跨文件互相用到的见 StaticFiles。"
   upstream "6b1d992 modules/gdscript/gdscript.cpp:667-683,889-894。"
+
+behavior StaticFileOrder "基类和派生类各在一个文件、基类又用到派生类时，先装哪个决定次序。先装派生类，基类的静态初值先算完。先装基类，派生类的初值反而先算。读到还没算的整数得 0，不报错。"
+  shown by StaticFiles
+  open "只试了基类预载派生类，用到派生类的静态整数和构造。没有分清先装基类时派生类是在基类开始以前还是中途算的。"
+  upstream "6b1d992 modules/gdscript/gdscript.cpp:856,889-894。"
 
 behavior EnumTableTime "运行代码第一次用枚举名取字典的键之前，所在类的静态初始化已经执行。"
   shown by EnumRead

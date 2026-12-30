@@ -207,21 +207,21 @@ inductive Given where
 /-- §4.1.3.1d Runs an entry for the host: at most so many steps, with so many layers below. `none` where it ended in an error. -/
 abbrev Enter := Nat → String → List Value → World → Except String (World × Option (List Value))
 
-/-- §5.2.1a1 §5.2.2 Sets up a class and those above it, the base first. -/
+/-- §5.2.1a1 §5.2.2 §5.2.2.1b Sets up a class and those above it, the base first, whose first values can set up the class. -/
 def setUp (enter : World → String → List Value → Except String (World × Option (List Value))) (loc : CoreK.Loc) :
     List String → World → Except String (World × Bool)
   | [], w => return (w, true)
   | c :: above, w => do
     if !c.startsWith "script." then return (w, true)
     let set (s : Setup) (w : World) : World := { w with setups := (c, s) :: w.setups.filter (·.1 != c) }
+    let (w, ok) ← if (w.setups.lookup c).isNone then setUp enter loc above w else pure (w, true)
+    if !ok then return (w, false)
     match w.setups.lookup c with
     | some .ready | some .running => return (w, true)
     | some .failed => return (w.say (.fault "StaticFailed" loc), false)
     | _ =>
-      let (w, ok) ← setUp enter loc above (set .running w)
-      if !ok then return (set .failed w, false)
       if (p.entries.any (·.name == c ++ ".class.static")) then
-        let (w, r) ← enter w (c ++ ".class.static") [.ctx .sync 0]
+        let (w, r) ← enter (set .running w) (c ++ ".class.static") [.ctx .sync 0]
         return (set (if r.isSome then .ready else .failed) w, r.isSome)
       return (set .ready w, true)
 

@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint acbb68852bac. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 79d270b495d7. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -753,7 +753,7 @@
 5.2.2 c904e35b7480 独立同步范围  I 、重入与多线程竞争 每个具体类状态维护四态机： Cold （未开始）→  Running(τ, I)
 5.2.2.1 f9cf97574264 独立同步范围  I （防触发者取消打断）  ：
 5.2.2.1a 5f34f8ff1d87 首个将状态从  Cold  占为  Running(τ, I)  的执行，在实际触发线程  τ  上（不自动切主线程）开
-5.2.2.1b 1a303b1c837b 先占本类  Running  标记，再递归对直接脚本基类执行静态初始化确认  ；本具体类的全部逻辑静态槽初始为  Emp
+5.2.2.1b cc646df9aa00 占住本类之前，先确认直接脚本基类  ：触发仍为  Cold  的类时，先对直接脚本基类执行静态初始化确认，沿继承链逐层向 | The base is confirmed before the class is taken. ch5/static.pet and ch5/refused.pet worked out anew: no base there uses a class below it, so their results stay; static-base-first adds the cases that tell the old from the new
 5.2.2.1c 86aec6d9d67d 收尾与取消隔离  ： I    不继承触发任务  P  的取消状态或权限  。即使初始化中途重入代码取消了触发任务  P
 5.2.2.1d 13425864b839 状态发布与交还  ： I  收尾完毕后原子发布为  Ready  或  Failed(e)  并唤醒等待线程：
 5.2.2.1d1 9e711a3ac10b 若为  Failed(e) ：此前已完成的基类  Ready  状态与已发生独立副作用保留，将原错误  e  直接交回触
