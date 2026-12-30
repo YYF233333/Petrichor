@@ -782,7 +782,20 @@ def parseProperty : P HostProperty := do
   let name ← parseStr
   let #[usage, hint] ← parseIdxList | P.fail "expected [usage, hint]"
   let text ← if ← isKw "auto" then advance; pure none else some <$> parseStr
-  return { owner, name, usage, hint, text }
+  let kind ← after "kind" none (some <$> natLit)
+  let className ← after "named" "" parseStr
+  let parts ← after "parts" #[] <| listOf "[" "]" do
+    let start ← parseStr
+    let cases ← listOf "{" "}" do
+      let key ← parseStr
+      expectSym "="
+      let some (.int n) ← parseLit | P.fail "expected a number"
+      return (key, n)
+    return (start, cases)
+  let numbers ← after "numbers" #[] <| listOf "[" "]" do
+    let some (.float bits) ← parseLit | P.fail "expected a float"
+    return bits
+  return { owner, name, usage, hint, text, kind, className, parts, numbers }
 
 def parseSignal : P HostSignal := do
   let owner ← ident
@@ -1227,7 +1240,15 @@ def Program.print (p : Program) : String := Id.run do
     out := out ++ s!"impl {i.owner}: {i.key} = {i.entry}\n"
   for x in p.properties do
     let text := (x.text.map quote).getD "auto"
-    out := out ++ s!"property {x.owner}: {quote x.name} [{x.usage}, {x.hint}] {text}\n"
+    out := out ++ s!"property {x.owner}: {quote x.name} [{x.usage}, {x.hint}] {text}"
+    if let some k := x.kind then out := out ++ s!" kind {k}"
+    if !x.className.isEmpty then out := out ++ " named " ++ quote x.className
+    if !x.parts.isEmpty then
+      let parts := x.parts.toList.map fun (start, cases) =>
+        quote start ++ " {" ++ commas (cases.toList.map fun (key, n) => s!"{quote key} = {n}") ++ "}"
+      out := out ++ " parts [" ++ commas parts ++ "]"
+    if !x.numbers.isEmpty then out := out ++ " numbers [" ++ commas (x.numbers.toList.map hexBits) ++ "]"
+    out := out ++ "\n"
   for x in p.signals do
     out := out ++ s!"signal {x.owner}: {x.name}({commas x.names.toList}): {ty x.type} @{x.loc.show}\n"
   for x in p.rpcs do

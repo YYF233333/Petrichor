@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://keeper.pet" id="1"]
+
+[node name="Bare" type="Node2D"]
+script = ExtResource("1")
+ints = [1, 2]  ;! mismatch at `ints = [1, 2]`
+texts = ["a"]  ;! mismatch at `texts = ["a"]`
+row/ints = [1, 2]  ;! mismatch at `row/ints = [1, 2]`
+
+[node name="Tagged" type="Node2D" parent="."]
+script = ExtResource("1")
+ints = Array[int]([1, 2])  ;! mismatch at `ints = Array[int]([1, 2])`
+texts = Array[String](["a"])  ;! mismatch at `texts = Array[String](["a"])`
+row/ints = Array[int]([1, 2])  ;! mismatch at `row/ints = Array[int]([1, 2])`
+
+[node name="Other" type="Node2D" parent="."]
+script = ExtResource("1")
+ints = PackedInt64Array(1, 2)  ;! mismatch at `ints = PackedInt64Array(1, 2)`
+texts = null  ;! mismatch at `texts = null`
+row/ints = null  ;! mismatch at `row/ints = null`

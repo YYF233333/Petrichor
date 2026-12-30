@@ -1,7 +1,6 @@
 #include "adapter/export_info.h"
 
 #include "adapter/engine.h"
-#include "adapter/text.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
 
@@ -9,40 +8,101 @@ using namespace godot;
 
 namespace petrichor {
 
-// Aliases too, in declaration order (Godot 6b1d992, modules/gdscript/gdscript_parser.cpp:4834-4855,4874-4956,4991-5002).
-static String enum_choices(const ExportType &p_type) {
-	PackedStringArray labels;
-	for (const auto &[key, number] : p_type.cases) {
-		labels.push_back(godot_string(key).capitalize().xml_escape() + ":" + String::num_int64(number));
+Array array_of(const library::Tag &p_item) {
+	Array array;
+	if (p_item.type != Variant::NIL) {
+		array.set_typed(uint32_t(p_item.type), p_item.class_name, p_item.script);
 	}
-	return String(",").join(labels);
+	return array;
 }
 
-PropertyInfo ExportType::describe(const StringName &p_name, uint32_t p_usage, uint32_t p_hint, const std::optional<std::string> &p_text) const {
-	if (kind() == Variant::NIL && !(p_usage & HEADING)) {
-		p_usage |= PROPERTY_USAGE_NIL_IS_VARIANT;
+Dictionary dictionary_of(const library::Tag &p_key, const library::Tag &p_value) {
+	Dictionary table;
+	if (p_key.type != Variant::NIL || p_value.type != Variant::NIL) {
+		table.set_typed(uint32_t(p_key.type), p_key.class_name, p_key.script, uint32_t(p_value.type), p_value.class_name, p_value.script);
 	}
-	// Else a resource file leaves out a null, and the default would come back (6b1d992, scene/resources/resource_format_text.cpp:1936).
-	if (optional && tag.type == Variant::OBJECT) {
-		p_usage |= PROPERTY_USAGE_STORE_IF_NULL;
-	}
-	PropertyInfo info(kind(), p_name, PROPERTY_HINT_NONE, "", p_usage);
-	info.class_name = tag.class_name;
-	info.hint = p_hint;
-	if (p_text) {
-		info.hint_string = godot_string(*p_text);
-	} else if (!enumeration.empty()) {
-		info.class_name = godot_string(enumeration).trim_prefix("script.");
-		info.hint_string = enum_choices(*this);
-	} else {
-		PackedStringArray hints;
-		for (const ExportType &item : items) {
-			const String suffix = item.enumeration.empty() ? String(":") : "/" + String::num_int64(PROPERTY_HINT_ENUM) + ":" + enum_choices(item);
-			hints.push_back(String::num_int64(item.tag.type) + suffix);
+	return table;
+}
+
+PropertyInfo storage_info() {
+	return PropertyInfo(Variant::STRING, STORED_CONTAINERS, PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_INTERNAL);
+}
+
+void read_storage(const Variant &p_value, HashSet<StringName> &r_names) {
+	r_names.clear();
+	if (p_value.get_type() == Variant::STRING) {
+		for (const String &name : String(p_value).split(",", false)) {
+			r_names.insert(name);
 		}
-		info.hint_string = String(";").join(hints);
 	}
-	return info;
+}
+
+namespace {
+
+bool fits(const library::Tag &p_tag, const Variant &p_value) {
+	if (p_tag.type == Variant::OBJECT) {
+		Variant item = p_value;
+		return !library::is_gone(item) && library::receive(p_tag, item);
+	}
+	return p_tag.type == Variant::NIL || p_value.get_type() == p_tag.type;
+}
+
+// A container that has all of its tags stays the same one, as a copied resource shares it.
+bool restore(const ContainerShape &p_shape, size_t p_at, Variant &r_value, bool &r_new) {
+	const auto &[key, item, array] = p_shape[p_at];
+	const bool nested = p_at + 1 < p_shape.size();
+	bool changed = false;
+	auto take = [&](Variant &v) { return fits(item, v) && (!nested || restore(p_shape, p_at + 1, v, changed)); };
+	if (array && r_value.get_type() == Variant::ARRAY) {
+		const Array source = r_value;
+		Array made = array_of(item);
+		const bool same = source.is_same_typed(made);
+		if (same && !nested) {
+			return true;
+		}
+		for (Variant v : source) {
+			if (!take(v)) {
+				return false;
+			}
+			made.push_back(v);
+		}
+		if (!same || changed) {
+			r_value = made;
+			r_new = true;
+		}
+		return true;
+	}
+	if (!array && r_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary source = r_value;
+		Dictionary made = dictionary_of(key, item);
+		const bool same = source.is_same_typed(made);
+		if (same && !nested) {
+			return true;
+		}
+		const library::Entries entries(source);
+		for (int64_t i = 0; i < entries.size; ++i) {
+			Variant value = entries.value(i);
+			if (!fits(key, entries.key(i)) || !take(value)) {
+				return false;
+			}
+			made.set(entries.key(i), value);
+		}
+		if (!same || changed) {
+			r_value = made;
+			r_new = true;
+		}
+		return true;
+	}
+	return false;
+}
+
+} // namespace
+
+void restore_container(const ContainerShape &p_shape, Variant &r_value) {
+	if (!p_shape.empty()) {
+		bool changed = false;
+		restore(p_shape, 0, r_value, changed);
+	}
 }
 
 HashSet<StringName> native_properties(const StringName &p_class) {

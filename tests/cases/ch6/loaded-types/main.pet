@@ -1,0 +1,429 @@
+# §6.1.2 item 1, §6.5.1, §6.5.2 item 1: what becomes of the values that a scene stores for the types that
+# ../hints lists. Each is given to a member and then to a leaf of the same type and default. What is
+# refused counts as not stored. ../stored-types has what the check of the project says of them, and
+# ../stored-values the other types.
+extends Node
+
+static var files := 0
+
+# A place for a file that no other run uses.
+func place(kind: String) -> String:
+	files += 1
+	return "user://loaded-types-%d-%d.%s" % [OS.get_process_id(), files, kind]
+
+# With the type, and an object by its class.
+func told(v: Variant) -> String:
+	return var_to_str(v).replace("\n", "")
+
+func classes(v: Variant) -> String:
+	if v == null:
+		return "none"
+	return str(Array(v).map(func(o: Variant) -> String: return (o as Object).unwrap().get_class()))
+
+# The scene is one that the check of the project does not see.
+func instance(leaf: String, value: String) -> Node:
+	var path := place("tscn")
+	var file := FileAccess.open(path, FileAccess.WRITE).unwrap()
+	file.store_string("""[gd_scene format=3]
+
+[ext_resource type="Script" path="res://holder.pet" id="1"]
+
+[sub_resource type="GradientTexture1D" id="image"]
+
+[node name="Root" type="Node"]
+script = ExtResource("1")
+%s = %s
+""" % [leaf, value])
+	file.close()
+	var scene := (load(path) as PackedScene).unwrap()
+	DirAccess.remove_absolute(path)
+	return scene.instantiate()
+
+func one(leaf: String, value: String) -> void:
+	var made := instance(leaf, value)
+	print(told(made.get(leaf)))
+	made.free()
+
+func both(name: String, value: String) -> void:
+	one(name, value)
+	one("row/" + name, value)
+
+
+#> 6.1.2.1a 6.1.1b 2.1.4.1c 6.5.2.1b: an enum of the engine takes every whole number, also one that it has no name for
+#> needs Godot
+#> call keys_one("key", "4194304")
+#>   4194304
+#>   4194304
+#> call keys_one("key", "99999")
+#>   99999
+#>   99999
+#> call keys_one("key", "66.0")
+#>   66
+#>   66
+#> call keys_one("key", "1.5")
+#>   ! WriteRefused at `@export pub var key: Key = KEY_A`
+#>   65
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   65
+#> call keys_one("key", "\"a\"")
+#>   ! WriteRefused at `@export pub var key: Key = KEY_A`
+#>   65
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   65
+#> call keys_one("key", "null")
+#>   ! WriteRefused at `@export pub var key: Key = KEY_A`
+#>   65
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   65
+#> call keys_one("mode", "77")
+#>   77
+#>   77
+@reflect func keys_one(name: String, value: String) -> void:
+	both(name, value)
+
+
+#> 6.1.2.1 6.1.2.2c 6.1.2.2e 6.5.2.1b: containers of such an enum have the tag of `int`, which the engine gives them if the scene has none
+#> needs Godot
+#> call keys_many("keys", "Array[int]([66, 99999])")
+#>   Array[int]([66, 99999])
+#>   Array[int]([66, 99999])
+#> call keys_many("keys", "[66, 99999]")
+#>   Array[int]([66, 99999])
+#>   Array[int]([66, 99999])
+#> call keys_many("keys", "[]")
+#>   Array[int]([])
+#>   Array[int]([])
+#> call keys_many("keys", "null")
+#>   ! WriteRefused at `@export pub var keys: Array[Key] = [KEY_A]`
+#>   Array[int]([65])
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   Array[int]([65])
+#> call keys_many("by_text", "Dictionary[String, int]({\"a\": 66})")
+#>   Dictionary[String, int]({"a": 66})
+#>   Dictionary[String, int]({"a": 66})
+#> call keys_many("by_text", "{\"a\": 66}")
+#>   Dictionary[String, int]({"a": 66})
+#>   Dictionary[String, int]({"a": 66})
+@reflect func keys_many(name: String, value: String) -> void:
+	both(name, value)
+
+
+# Messages of the engine (core/variant/array.cpp:259 and dictionary.cpp:501, 554; 6b1d992).
+#> 6.1.2.1 6.5.2.1b: what the engine cannot convert for them it reports itself, and leaves an empty one with the tag
+#> needs Godot
+#> call not_converted("keys", "[66, \"a\"]")
+#>   Array[int]([])
+#>   Array[int]([])
+#> call not_converted("by_text", "{\"a\": \"x\"}")
+#>   Dictionary[String, int]({})
+#>   Dictionary[String, int]({})
+#> call not_converted("by_text", "{1: 66}")
+#>   Dictionary[String, int]({})
+#>   Dictionary[String, int]({})
+@reflect func not_converted(name: String, value: String) -> void:
+	both(name, value)
+
+
+#> 6.1.2.1a 3.1.1.2 6.5.2.1b: a packed array takes one of its own kind and nothing else
+#> needs Godot
+#> call packed("ints", "PackedInt32Array(1, 2)")
+#>   PackedInt32Array(1, 2)
+#>   PackedInt32Array(1, 2)
+#> call packed("ints", "PackedInt32Array()")
+#>   PackedInt32Array()
+#>   PackedInt32Array()
+#> call packed("ints", "[1, 2]")
+#>   ! WriteRefused at `@export pub var ints: PackedInt32Array = PackedInt32Array([9])`
+#>   PackedInt32Array(9)
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   PackedInt32Array(9)
+#> call packed("ints", "Array[int]([1, 2])")
+#>   ! WriteRefused at `@export pub var ints: PackedInt32Array = PackedInt32Array([9])`
+#>   PackedInt32Array(9)
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   PackedInt32Array(9)
+#> call packed("ints", "PackedInt64Array(1, 2)")
+#>   ! WriteRefused at `@export pub var ints: PackedInt32Array = PackedInt32Array([9])`
+#>   PackedInt32Array(9)
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   PackedInt32Array(9)
+#> call packed("ints", "[\"a\"]")
+#>   ! WriteRefused at `@export pub var ints: PackedInt32Array = PackedInt32Array([9])`
+#>   PackedInt32Array(9)
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   PackedInt32Array(9)
+#> call packed("ints", "null")
+#>   ! WriteRefused at `@export pub var ints: PackedInt32Array = PackedInt32Array([9])`
+#>   PackedInt32Array(9)
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   PackedInt32Array(9)
+#> call packed("texts", "PackedStringArray(\"a\", \"b\")")
+#>   PackedStringArray("a", "b")
+#>   PackedStringArray("a", "b")
+#> call packed("texts", "[\"a\"]")
+#>   ! WriteRefused at `@export pub var texts: PackedStringArray = PackedStringArray(["z"])`
+#>   PackedStringArray("z")
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   PackedStringArray("z")
+@reflect func packed(name: String, value: String) -> void:
+	both(name, value)
+
+
+#> 6.1.1d 6.1.2.1a 6.1.2.2e 6.5.1.4 6.5.2.1b: where nothing stands yet the engine finds no tag, so an array without one is refused, and beside one it is converted
+#> needs Godot
+#> call maybe("maybe", "Array[int]([1, 2])")
+#>   Array[int]([1, 2])
+#>   Array[int]([1, 2])
+#> call maybe("maybe", "null")
+#>   null
+#>   null
+#> call maybe("maybe", "[1, 2]")
+#>   ! WriteRefused at `@export pub var maybe: Array[int]? = None`
+#>   null
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   null
+#> call maybe("full", "[1, 2]")
+#>   Array[int]([1, 2])
+#>   Array[int]([1, 2])
+#> call maybe("full", "Array[int]([1, 2])")
+#>   Array[int]([1, 2])
+#>   Array[int]([1, 2])
+#> call maybe("full", "null")
+#>   null
+#>   null
+#> call maybe("full", "7")
+#>   ! WriteRefused at `@export pub var full: Array[int]? = [9]`
+#>   Array[int]([9])
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   Array[int]([9])
+#> call maybe("maybe_by", "Dictionary[String, int]({\"a\": 1})")
+#>   Dictionary[String, int]({"a": 1})
+#>   Dictionary[String, int]({"a": 1})
+#> call maybe("maybe_by", "{\"a\": 1}")
+#>   ! WriteRefused at `@export pub var maybe_by: Dictionary[String, int]? = None`
+#>   null
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   null
+#> call maybe("maybe_ints", "PackedInt32Array(1, 2)")
+#>   PackedInt32Array(1, 2)
+#>   PackedInt32Array(1, 2)
+#> call maybe("maybe_ints", "[1, 2]")
+#>   ! WriteRefused at `@export pub var maybe_ints: PackedInt32Array? = None`
+#>   null
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   null
+#> call maybe("maybe_key", "66")
+#>   66
+#>   66
+#> call maybe("maybe_key", "66.0")
+#>   66
+#>   66
+#> call maybe("maybe_key", "\"a\"")
+#>   ! WriteRefused at `@export pub var maybe_key: Key? = None`
+#>   null
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   null
+@reflect func maybe(name: String, value: String) -> void:
+	both(name, value)
+
+
+#> 6.5.1.3 6.5.1.4 6.1.2.2e: an array of resources that may be `None` is stored like one of numbers
+#> needs Godot
+#> call images("images", "Array[Texture2D]([SubResource(\"image\")])")
+#>   ["GradientTexture1D"]
+#>   ["GradientTexture1D"]
+#> call images("images", "Array[Texture2D]([])")
+#>   []
+#>   []
+#> call images("images", "null")
+#>   none
+#>   none
+#> call images("images", "[SubResource(\"image\")]")
+#>   ! WriteRefused at `@export pub var images: Array[Texture2D]? = None`
+#>   none
+#>   ! WriteRefused at `@export pub var row: Row = Row()`
+#>   none
+@reflect func images(name: String, value: String) -> void:
+	for leaf: String in [name, "row/" + name]:
+		var made := instance(leaf, value)
+		print(classes(made.get(leaf)))
+		made.free()
+
+
+#> 2.5j 6.1.2.1a: the annotation makes no difference to what is taken
+#> needs Godot
+#> call hinted("few", "[5, 7]")
+#>   Array[int]([5, 7])
+#> call hinted("ranged", "\"a\"")
+#>   "a"
+#> call hinted("ranged", "[1]")
+#>   [1]
+#> call hinted("kept_keys", "[66]")
+#>   Array[int]([66])
+#> call hinted("custom_ints", "PackedInt32Array(1)")
+#>   PackedInt32Array(1)
+#> call hinted("custom_ints", "[1]")
+#>   ! WriteRefused at `@export_custom(PROPERTY_HINT_NONE, "") pub var custom_ints: PackedInt32Array = PackedInt32Array([9])`
+#>   PackedInt32Array(9)
+@reflect func hinted(name: String, value: String) -> void:
+	one(name, value)
+
+
+#> 6.6.3.1c 6.5.1.3 6.5.1.4 6.5.2.1b: what a scene saves of them comes back from the file, also `None` over another first value
+#> needs Godot
+#> call through_file("tscn")
+#>   66 [66, 67] { "a": 66 } [1, 2] ["b"] 66 <null> [4]
+#>   67 [66, 67] { "a": 66 } [1, 2] ["b"] 66 <null> [4]
+#> call through_file("scn")
+#>   66 [66, 67] { "a": 66 } [1, 2] ["b"] 66 <null> [4]
+#>   67 [66, 67] { "a": 66 } [1, 2] ["b"] 66 <null> [4]
+@reflect func through_file(kind: String) -> void:
+	var made := Holder.new()
+	made.key = KEY_B
+	made.keys = [KEY_B, KEY_C]
+	made.by_text = { "a": KEY_B }
+	made.ints = PackedInt32Array([1, 2])
+	made.texts = PackedStringArray(["b"])
+	made.maybe_key = KEY_B
+	made.full = None
+	made.maybe_ints = PackedInt32Array([4])
+	made.row = Holder.Row(key = KEY_C, keys = [KEY_B, KEY_C], by_text = { "a": KEY_B }, ints = PackedInt32Array([1, 2]), texts = PackedStringArray(["b"]), maybe_key = KEY_B, full = None, maybe_ints = PackedInt32Array([4]))
+	var back := through(made, kind)
+	for before: String in ["", "row/"]:
+		var texts := PackedStringArray()
+		for name: String in ["key", "keys", "by_text", "ints", "texts", "maybe_key", "full", "maybe_ints"]:
+			texts.append(str(back.get(before + name)))
+		print(" ".join(texts))
+	back.free()
+
+# What another program would read from the file.
+func through(made: Node, kind: String) -> Node:
+	var scene := PackedScene.new()
+	scene.pack(made)
+	made.free()
+	var path := place(kind)
+	ResourceSaver.save(scene, path)
+	var back := (ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene).unwrap().instantiate()
+	DirAccess.remove_absolute(path)
+	return back
+
+
+# The binary file keeps no tags (core/io/resource_format_binary.cpp:1826-1844; 6b1d992), and an export
+# makes one of every scene that is text (editor/register_editor_types.cpp:314).
+#> 6.5.1.3 6.5.1.4 6.6.3.1c: also an array and a dictionary in the place of `None`, whichever kind of file it is
+#> needs Godot
+#> call optional_through_file("tscn")
+#>   [3] { "b": 2 } ["GradientTexture1D"]
+#>   [3] { "b": 2 } ["GradientTexture1D"]
+#> call optional_through_file("scn")
+#>   [3] { "b": 2 } ["GradientTexture1D"]
+#>   [3] { "b": 2 } ["GradientTexture1D"]
+@reflect func optional_through_file(kind: String) -> void:
+	var made := Holder.new()
+	made.maybe = [3]
+	made.maybe_by = { "b": 2 }
+	made.images = [GradientTexture1D.new()]
+	made.row = Holder.Row(maybe = [3], maybe_by = { "b": 2 }, images = [GradientTexture1D.new()])
+	var back := through(made, kind)
+	for before: String in ["", "row/"]:
+		print(back.get(before + "maybe"), " ", back.get(before + "maybe_by"), " ", classes(back.get(before + "images")))
+	back.free()
+
+
+func tell_stock(o: Object) -> void:
+	print(o.get("counts"), " ", o.get("count_by"))
+
+# An export makes a binary file of a resource that is text, too (editor/export/editor_export_platform.cpp:1677; 6b1d992).
+#> 6.5.1.3 6.5.1.4: so it is with those of a resource, in a file of its own and within a scene
+#> needs Godot
+#> call optional_in_resource("tres")
+#>   [3] { "b": 2 }
+#> call optional_in_resource("res")
+#>   [3] { "b": 2 }
+#> call optional_within_scene("tscn")
+#>   [3] { "b": 2 }
+#> call optional_within_scene("scn")
+#>   [3] { "b": 2 }
+@reflect func optional_in_resource(kind: String) -> void:
+	var path := place(kind)
+	ResourceSaver.save(Stock.new(counts = [3], count_by = { "b": 2 }), path)
+	var back := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE).unwrap()
+	DirAccess.remove_absolute(path)
+	tell_stock(back)
+
+@reflect func optional_within_scene(kind: String) -> void:
+	var made := Holder.new()
+	made.stock = Stock.new(counts = [3], count_by = { "b": 2 })
+	var back := through(made, kind)
+	tell_stock((back.get("stock") as Object).unwrap())
+	back.free()
+
+
+# The engine keeps equal values of a scene once, whatever their tags are (scene/resources/packed_scene.cpp:866, 1084; 6b1d992).
+#> 6.5.1.3 6.5.1.4 6.6.3.1c: two that are equal and of different types both come back
+#> needs Godot
+#> call optional_and_equal("tscn")
+#>   [] []
+#> call optional_and_equal("scn")
+#>   [] []
+@reflect func optional_and_equal(kind: String) -> void:
+	var made := Holder.new()
+	made.maybe = []
+	made.names = []
+	var back := through(made, kind)
+	print(back.get("maybe"), " ", back.get("names"))
+	back.free()
+
+
+# GDScript prints the same for a `duplicate()` of its resources.
+#> 6.6.3.1d 6.1.2.2c: a copy of a resource has the arrays of the first one, also with arrays in them
+#> needs Godot
+#> call copied()
+#>   true true
+@reflect func copied() -> void:
+	var stock := Stock.new(counts = [3], rows = [[1]])
+	var copy := stock.duplicate()
+	print(is_same(stock.get("counts"), copy.get("counts")), " ", is_same(stock.get("rows"), copy.get("rows")))
+
+
+func text_file(text: String) -> String:
+	var path := place("tscn")
+	var file := FileAccess.open(path, FileAccess.WRITE).unwrap()
+	file.store_string(text)
+	file.close()
+	return path
+
+# The scene around it names both in its record and stores one, as Godot leaves out what the scene inside has.
+#> 6.1.2.2e 6.5.1.3: once a scene is there, an array without a tag is refused from GDScript, whatever the scene has recorded
+#> needs Godot
+#> call written_after()
+#>   [1] ["b"]
+#>   ! WriteRefused at `@export pub var maybe: Array[int]? = None`
+#>   [1]
+@reflect func written_after() -> void:
+	var inside := text_file("""[gd_scene format=3]
+
+[ext_resource type="Script" path="res://holder.pet" id="1"]
+
+[node name="Root" type="Node"]
+script = ExtResource("1")
+:pet_containers = "maybe"
+maybe = Array[int]([1])
+""")
+	var around := text_file("""[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="%s" id="1"]
+
+[node name="Root" instance=ExtResource("1")]
+:pet_containers = "maybe,names"
+names = Array[String](["b"])
+""" % inside)
+	var made := (load(around) as PackedScene).unwrap().instantiate()
+	DirAccess.remove_absolute(inside)
+	DirAccess.remove_absolute(around)
+	print(made.get("maybe"), " ", made.get("names"))
+	var writer := RefCounted.new()
+	writer.set_script(load("res://writer.gd"))
+	writer.call("write", made, "maybe", [5])
+	print(made.get("maybe"))
+	made.free()

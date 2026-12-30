@@ -4,6 +4,7 @@
 #include "adapter/build.h"
 #include "adapter/editor/editor_project.h"
 #include "adapter/editor/engine_classes.h"
+#include "adapter/editor/inspector.h"
 #include "adapter/text.h"
 #include "compiler/syntax/formatter.h"
 
@@ -70,6 +71,7 @@ void PetEditorPlugin::_enter_tree() {
 	add_context_menu_plugin(EditorContextMenuPlugin::CONTEXT_SLOT_SCRIPT_EDITOR_CODE, code_menu);
 	exporter.instantiate();
 	add_export_plugin(exporter);
+	add_undo_redo_inspector_hook_callback(callable_mp_static(&ScriptExports::container_edit));
 	highlighter.instantiate();
 	EditorInterface::get_singleton()->get_script_editor()->register_syntax_highlighter(highlighter);
 	// editor/plugins/editor_plugin.cpp:284-289 (ed1daf0).
@@ -96,6 +98,7 @@ void PetEditorPlugin::_enter_tree() {
 }
 
 void PetEditorPlugin::_exit_tree() {
+	remove_undo_redo_inspector_hook_callback(callable_mp_static(&ScriptExports::container_edit));
 	EditorInterface::get_singleton()->get_script_editor()->unregister_syntax_highlighter(highlighter);
 	highlighter.unref();
 	remove_context_menu_plugin(code_menu);

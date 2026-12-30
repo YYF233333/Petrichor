@@ -1,0 +1,17 @@
+class_name Keeper
+extends Node2D
+# Members that the inspector does not show and a scene stores, each with a node or several.
+
+pub struct Aim:
+	var node: Node2D? = None
+	var all: Array[Node2D] = []
+	var by_text: Dictionary[String, Node2D] = {}
+
+@export_storage pub var need: Node2D
+@export_storage pub var one: Node2D? = None
+@export_storage pub var all: Array[Node2D] = []
+@export_storage pub var all_maybe: Array[Node2D?] = []
+@export_storage pub var by_text: Dictionary[String, Node2D] = {}
+@export_storage pub var by_node: Dictionary[Node2D, String] = {}
+@export_storage pub var node_by_node: Dictionary[Node2D, Node2D?] = {}
+@export_storage pub var aim: Aim = Aim()

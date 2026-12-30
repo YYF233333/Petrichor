@@ -397,6 +397,9 @@ def typeMeaning (under : Option DeclId) (find : Find) (t : Ty) (n : NameId) : Op
     else v.hostMeaning find (.cls (.script d)) n
   | .cls c _ => v.hostMeaning find (.cls c) n
   | .builtin b => v.hostMeaning find (.builtin b) n
+  | .variant => match v.fact (.hostEnum (some Word.Variant) n) with
+    | some e => some (.named (enumNamed (some Word.Variant) n e.bitfield) (some (.language n)))
+    | none => some .value
   | _ => some .value
 
 /-- Nothing was found, in a type `n` or around the place. -/

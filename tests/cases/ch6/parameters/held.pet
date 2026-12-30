@@ -1,0 +1,5 @@
+class_name Held[T: Resource]
+extends Resource
+
+@export pub var page: T? = None
+@export pub var pages: Array[T] = []

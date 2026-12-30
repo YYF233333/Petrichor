@@ -1,0 +1,147 @@
+# §2.7.3, §6.5.1: exports of a type parameter in files, whose arguments are classes with a class_name,
+# and what scenes and resources give to them. ../export-parameters.pet has those of one file.
+extends Node
+
+static var files := 0
+
+class Boss extends Enemy:
+	pass
+
+class Hidden extends Bounded[Boss]:
+	pass
+
+# A place for a file that no other run uses.
+func place(kind: String) -> String:
+	files += 1
+	return "user://parameters-%d-%d.%s" % [OS.get_process_id(), files, kind]
+
+# What is loaded from a text that the check of the project does not see.
+func from_text(text: String, kind: String) -> Resource:
+	var path := place(kind)
+	var file := FileAccess.open(path, FileAccess.WRITE).unwrap()
+	file.store_string(text)
+	file.close()
+	var found := load(path).unwrap()
+	DirAccess.remove_absolute(path)
+	return found
+
+func tell(title: String, script: Script) -> void:
+	for p: Dictionary in script.get_script_property_list():
+		if String(p["name"]) in ["one", "maybe", "all", "by_text", "page", "pages"]:
+			print(title, " ", p["name"], ": ", p["type"], " ", p["hint"], " [", p["class_name"], "] [", p["hint_string"], "]")
+
+
+#> 2.7.3.3a 6.5.1.3 6.5.1.4: the hint has the class_name of the argument, the property the class of the engine below it
+#> needs Godot
+#> call listed()
+#>   Raid one: 24 34 [Sprite2D] [Enemy]
+#>   Raid maybe: 24 34 [Sprite2D] [Enemy]
+#>   Raid all: 28 23 [] [24/34:Enemy]
+#>   Raid by_text: 27 23 [] [4:;24/34:Enemy]
+#>   Ship one: 24 34 [Sprite2D] [Sprite2D]
+#>   Ship maybe: 24 34 [Sprite2D] [Sprite2D]
+#>   Ship all: 28 23 [] [24/34:Sprite2D]
+#>   Ship by_text: 27 23 [] [4:;24/34:Sprite2D]
+#>   Notes page: 24 17 [Resource] [Stats]
+#>   Notes pages: 28 23 [] [24/17:Stats]
+#>   Hidden one: 24 34 [Sprite2D] [Enemy]
+#>   Hidden maybe: 24 34 [Sprite2D] [Enemy]
+#>   Hidden all: 28 23 [] [24/34:Enemy]
+#>   Hidden by_text: 27 23 [] [4:;24/34:Enemy]
+@reflect func listed() -> void:
+	tell("Raid", Raid)
+	tell("Ship", Ship)
+	tell("Notes", Notes)
+	tell("Hidden", Hidden)
+
+
+func scene_of(script: String) -> Node:
+	return (from_text("""[gd_scene format=3]
+
+[ext_resource type="Script" path="res://%s.pet" id="1"]
+[ext_resource type="Script" path="res://enemy.pet" id="2"]
+
+[node name="Root" type="Node2D" node_paths=PackedStringArray("one", "maybe", "all", "by_text")]
+script = ExtResource("1")
+one = NodePath("A")
+maybe = NodePath("B")
+all = [NodePath("A")]
+by_text = {
+"a": NodePath("A")
+}
+
+[node name="A" type="Sprite2D" parent="."]
+script = ExtResource("2")
+
+[node name="B" type="Sprite2D" parent="."]
+""" % script, "tscn") as PackedScene).unwrap().instantiate()
+
+func name_of(v: Variant) -> String:
+	return (v as Node).map(func(n: Node) -> String: return String(n.name)).unwrap_or("none")
+
+
+#> 6.1.2.1a 6.5.1.4 2.7.3.3a: a scene gives the nodes that are of the class of the argument, and no other
+#> needs Godot
+#> call from_scene("ship")
+#>   A B ["A"] A
+#> call from_scene("raid")
+#>   ! WriteRefused at `@export pub var maybe: T? = None`
+#>   A none ["A"] A
+@reflect func from_scene(script: String) -> void:
+	var made := scene_of(script)
+	print(name_of(made.get("one")), " ", name_of(made.get("maybe")), " ", Array(made.get("all")).map(name_of), " ", name_of((made.get("by_text") as Dictionary).unwrap()["a"]))
+	made.free()
+
+
+#> 6.1.2.1a 6.5.1.3 2.7.3.3a: so does a resource with those within it
+#> needs Godot
+#> call from_resource("stats")
+#>   9
+#> call from_resource("curve")
+#>   ! WriteRefused at `@export pub var page: T? = None`
+#>   0
+@reflect func from_resource(id: String) -> void:
+	var notes := from_text("""[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://notes.pet" id="1"]
+[ext_resource type="Script" path="res://stats.pet" id="2"]
+
+[sub_resource type="Resource" id="stats"]
+script = ExtResource("2")
+hp = 9
+
+[sub_resource type="Curve" id="curve"]
+
+[resource]
+script = ExtResource("1")
+page = SubResource("%s")
+""" % id, "tres")
+	var page := notes.get("page") as Stats
+	print(page.hp if page != None else 0)
+
+
+#> 6.5.1.4 6.6.3.1c 2.7.3.3a: a saved scene has the paths of the nodes, and an instance its own ones
+#> needs Godot
+#> call through_file("tscn")
+#>   true true true
+#> call through_file("scn")
+#>   true true true
+@reflect func through_file(kind: String) -> void:
+	var a := Enemy.new()
+	a.name = "A"
+	var raid := Raid.new(one = a)
+	raid.add_child(a)
+	a.owner = raid
+	raid.all = [a]
+	raid.by_text = { "a": a }
+	var scene := PackedScene.new()
+	scene.pack(raid)
+	raid.free()
+	var path := place(kind)
+	ResourceSaver.save(scene, path)
+	var again := (ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene).unwrap()
+	DirAccess.remove_absolute(path)
+	var back := (again.instantiate() as Raid).unwrap()
+	var own := (back.get_node("A") as Enemy).unwrap()
+	print(back.one == own, " ", back.all[0] == own, " ", back.by_text["a"] == own)
+	back.free()

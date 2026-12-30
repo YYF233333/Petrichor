@@ -91,7 +91,8 @@ def export(godot, template=None):
     pck = os.path.join(away, "game.pck")
     for name in ("count.pet", "divide.pet"):
         shutil.copy(os.path.join(PET, name), game)
-    shutil.copy(os.path.join(ROOT, "tests", "exec", "export", "messages.pet"), game)
+    for name in ("messages.pet", "stock.pet"):
+        shutil.copy(os.path.join(ROOT, "tests", "exec", "export", name), game)
 
     def write(name, text):
         with open(os.path.join(game, name), "w", encoding="utf-8", newline="\n") as out:
@@ -103,8 +104,13 @@ def export(godot, template=None):
         preset += f'binary_format/architecture="x86_64"\ncustom_template/{tier}="{source}"\n'
     settings = 'config_version=5\n\n[application]\n\nconfig/name="Exported"\nrun/main_scene="res://main.tscn"\n'
     write("project.godot", settings)
-    write("export_presets.cfg", f'[preset.0]\n\nname="Game"\nplatform="{platform}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\n\n[preset.0.options]\n\n{preset}')
-    write("main.tscn", scene("count", "divide", "messages"))
+    export_settings = f'[preset.0]\n\nname="Game"\nplatform="{platform}"\nrunnable=true\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\n\n[preset.0.options]\n\n{preset}'
+    write("export_presets.cfg", export_settings)
+    write("stock.tres", '[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="res://stock.pet" id="1"]\n'
+          '\n[resource]\nscript = ExtResource("1")\ncounts = Array[int]([2])\nby_name = Dictionary[String, int]({"a": 3})\n'
+          'rows = Array[Array]([Array[int]([4])])\n')
+    main = scene("count", "divide", "messages").replace('[node name="Main"', '[ext_resource type="Resource" path="res://stock.tres" id="stock"]\n\n[node name="Main"')
+    write("main.tscn", main + 'keys = Array[int]([66, 99999])\nby_name = Dictionary[String, int]({"a": 1})\nstock = ExtResource("stock")\n')
 
     def ends(step, *command, **options):
         """How Godot ends and what it says, which stays in <step>.log."""
@@ -170,6 +176,8 @@ def export(godot, template=None):
             version = ends("version", godot, "--version", timeout=60)[1].strip()
             check(f"Godot Engine v{version} " in text, f"the template is not of the editor's version, {version}", text)
         check("\n9\n8\n7\n" in text.replace("\r", ""), f"count.pet does not count in {what}", text)
+        check('containers Some([66, 99999]) Some({ "a": 1 })' in text, f"{what} loses the tags of the saved containers", text)
+        check('stock Some([2]) Some({ "a": 3 }) [[4]]' in text, f"{what} loses containers of a saved resource", text)
         events = [line for line in text.splitlines() if line.startswith(("condition ", "message ", "value ", "continued"))]
         expected = ["message some", "value 5"] + (["condition true", "condition false", "message check"] if debug else ["message result"])
         check(events == expected, f"{what} evaluates the conditions and messages in the wrong order", text)
@@ -184,6 +192,14 @@ def export(godot, template=None):
         check(places == wanted, f"{what} names the places {places} in its scripts, not {wanted}", text)
     if template:
         return result(f"a {tier} game exported with the template {source} and {library} runs its scripts without the source")
+    # With only the main scene selected, the script brings its loader into the pack.
+    write("export_presets.cfg", export_settings.replace('export_filter="all_resources"',
+          'export_filter="scenes"\nexport_files=PackedStringArray("res://main.tscn")'))
+    code, text, made = pack("selected")
+    check(code == 0 and b"messages.petk" in made, "the selected scene was not exported", text)
+    text = play("selected")
+    check('stock Some([2]) Some({ "a": 3 }) [[4]]' in text, "the selected scene cannot load its scripts and resource", text)
+    write("export_presets.cfg", export_settings)
     # The export must put dependent scripts in the same program even when the engine loads
     # their .petk files by a remapped path. Play the pack away from the project (§6.6.3).
     attack = project_build.attack()

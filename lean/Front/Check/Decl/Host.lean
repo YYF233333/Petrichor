@@ -29,6 +29,14 @@ an error it could be. -/
 def mayBeA (v : DeclView) (Δ : Env) (n : NameId) (t : Ty) : Bool :=
   !((Front.lows v.own Δ true t).all fun i => !i.failed (v.item i)) || sub v.hier Δ t (.cls (.engine n) [])
 
+/-- A Variant property has no element hints for PackedScene to relocate (§6.5.1.4). -/
+def needsPaths (v : DeclView) (Δ : Env) (t : Ty) : Bool :=
+  let isNode (u : Ty) := sub v.hier Δ u.peel.2 (.cls (.engine Front.Word.Node) [])
+  match t with
+  | .array u => isNode u
+  | .dict k u => isNode k || isNode u
+  | _ => false
+
 /-- §6.5.1: a container occupies one property. Its contents still have to cross to the host and
 survive storage. Only a node can store a reference to another node. -/
 def storedLeaf (v : DeclView) (Δ : Env) (node : Bool) : Ty → Bool
@@ -36,7 +44,7 @@ def storedLeaf (v : DeclView) (Δ : Env) (node : Bool) : Ty → Bool
   | .builtin b => isStored b
   | t@(.cls ..) | t@(.param _) => mayBeA v Δ Front.Word.Resource t || node && mayBeA v Δ Front.Word.Node t
   | .enum_ (.script d) _ => !(v.decl? d).any (·.payload)
-  | .option t => !(t matches .variant | .option _) && storedLeaf v Δ node t
+  | .option t => !(t matches .variant | .option _) && !needsPaths v Δ t && storedLeaf v Δ node t
   | .array t => Front.mayHave Δ .native (.array t) v && storedLeaf v Δ node t
   | .dict k t => Front.mayHave Δ .native (.dict k t) v && storedLeaf v Δ node k && storedLeaf v Δ node t
   | _ => false

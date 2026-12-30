@@ -1,0 +1,2 @@
+class_name Raid
+extends Bounded[Enemy]

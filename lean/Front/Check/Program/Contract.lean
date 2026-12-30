@@ -515,6 +515,14 @@ structure HostedSignal where
 structure ExportRow extends CoreK.HostProperty where
   type : View := .void
   initial : ConstVal := .later
+  specialize : Option (Ty → CoreK.HostProperty) := none
+
+def ExportRow.subst (σ : Subst Unit) (r : ExportRow) : ExportRow :=
+  match r.specialize with
+  | none => r
+  | some describe =>
+    let type := r.type.subst (σ.map fun (p, t) => (p, Ty.unnamed t))
+    { r with type, toHostProperty := describe type.ty, specialize := none }
 
 /-- A class or an interface of a script. -/
 structure Class where

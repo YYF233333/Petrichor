@@ -1,0 +1,227 @@
+# §2.5, §6.5.1: the type, the hint and its text of each kind of export. The rows of *.gd are those of
+# the *.pet of the same name, and Godot has to list both in the same way. apart.pet and holder.pet have
+# what the specification alone decides.
+extends Node
+
+const TITLES := PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP
+
+func script_at(path: String) -> Script:
+	return (load(path) as Script).unwrap()
+
+func rows(path: String) -> Dictionary[String, Dictionary]:
+	var found: Dictionary[String, Dictionary] = {}
+	for p: Dictionary in script_at(path).get_script_property_list():
+		if (int(p["usage"]) & TITLES) == 0:
+			found[String(p["name"])] = p
+	return found
+
+# Of a long list the first two.
+func short(text: String) -> String:
+	if text.get_slice_count(",") < 4:
+		return text
+	return "%s,%s,..." % [text.get_slice(",", 0), text.get_slice(",", 1)]
+
+
+# Whatever is not as in GDScript is printed. An enum has the path of its file in its name.
+#> 2.5j 6.5.1.2 6.5.1.3 2.1.4.1c: what `@export`, `@export_storage` and `@export_custom` list of an enum, a packed array and a container is what GDScript lists
+#> needs Godot
+#> call alike("whole")
+#>   62 members of 62
+@reflect func alike(name: String) -> void:
+	var others := rows("res://%s.gd" % name)
+	var mine := rows("res://%s.pet" % name)
+	for title: String in others:
+		if not mine.has(title):
+			print(title, " is missing")
+			continue
+		for part: String in ["type", "class_name", "hint", "hint_string", "usage"]:
+			var wanted := str(others[title][part]).replace(name + ".gd", name + ".pet")
+			var got := str(mine[title][part])
+			if got != wanted:
+				print(title, ", ", part, ": ", got, ", not ", wanted)
+	print(mine.size(), " members of ", others.size())
+
+
+#> 2.5j 6.5.1.2 6.5.1.3: so is what the annotations for one value list of containers, of `Variant` and of a number of the other kind
+#> needs Godot
+#> call singles()
+#>   74 members of 74
+@reflect func singles() -> void:
+	alike("single")
+
+
+#> 6.5.1.3 2.1.4.1c: the choices of an enum of the engine are those of GDScript, in the same order and with the same words
+#> needs Godot
+#> call choices()
+#>   51 members of 51
+@reflect func choices() -> void:
+	alike("enums")
+
+
+#> 6.3.2.2a 6.5.1.3: an object lists the same rows as its script
+#> needs Godot
+#> call by_object("whole")
+#>   62 rows
+#> call by_object("single")
+#>   74 rows
+#> call by_object("enums")
+#>   51 rows
+@reflect func by_object(name: String) -> void:
+	var path := "res://%s.pet" % name
+	var mine := rows(path)
+	var made := Node2D.new()
+	made.set_script(script_at(path))
+	var count := 0
+	for p: Dictionary in made.get_property_list():
+		var title := String(p["name"])
+		if mine.has(title):
+			count += 1
+			if str(p) != str(mine[title]):
+				print(title, ": ", p, ", not ", mine[title])
+	made.free()
+	print(count, " rows")
+
+
+# Each is its type, its hint, its usage, its class and the text of the hint. Whether `null` is stored
+# as well is a matter of other cases.
+#> 2.5j 6.5.1.3 6.1.2.2c: a key of the engine is a number with choices, an array has those of its items, and what is only stored has the names of its types
+#> needs Godot
+#> call told("whole", ["key", "mode", "ints", "floats", "texts", "places", "colors", "keys", "key_by_text", "anys"])
+#>   key: 2 2 69638 [Key] [Key None:0,Key Special:4194304,...]
+#>   mode: 2 2 69638 [Node.ProcessMode] [Process Mode Inherit:0,Process Mode Pausable:1,...]
+#>   ints: 30 23 4102 [] [2:]
+#>   floats: 32 23 4102 [] [3:]
+#>   texts: 34 23 4102 [] [4:]
+#>   places: 35 23 4102 [] [5:]
+#>   colors: 37 23 4102 [] [20:]
+#>   keys: 28 23 4102 [] [2/2:Key None:0,Key Special:4194304,...]
+#>   key_by_text: 27 23 4102 [] [4:;2/2:Key None:0,Key Special:4194304,...]
+#>   anys: 28 0 4102 [] []
+#> call told("whole", ["kept_key", "kept_kind", "kept_ints", "kept_numbers", "kept_keys", "kept_any_by_text", "kept_anys", "kept_bare", "kept_table"])
+#>   kept_key: 2 0 69634 [Key] []
+#>   kept_kind: 2 0 69634 [res://whole.pet.Kind] []
+#>   kept_ints: 30 0 4098 [] []
+#>   kept_numbers: 28 31 4098 [] [int]
+#>   kept_keys: 28 31 4098 [] [Key]
+#>   kept_any_by_text: 27 38 4098 [] [String;Variant]
+#>   kept_anys: 28 0 4098 [] []
+#>   kept_bare: 28 0 4098 [] []
+#>   kept_table: 27 0 4098 [] []
+#> call told("whole", ["custom_key", "custom_ints", "custom_keys"])
+#>   custom_key: 2 1 4102 [Key] [0,10]
+#>   custom_ints: 30 1 4102 [] [0,10]
+#>   custom_keys: 28 0 4102 [] []
+@reflect func told(name: String, members: Array) -> void:
+	var found := rows("res://%s.pet" % name)
+	for title: String in members:
+		var p := found[title]
+		print(title, ": ", p["type"], " ", p["hint"], " ", int(p["usage"]) & ~PROPERTY_USAGE_STORE_IF_NULL, " [", p["class_name"], "] [", short(String(p["hint_string"])), "]")
+
+
+#> 2.5j 6.5.1.2 6.5.1.3: an array shows the hint for its items, in the type of the annotation, and a dictionary has the hint as it is
+#> needs Godot
+#> call told_of_singles(["range_ints", "range_floats", "range_float32s", "enum_ints", "enum_packed_texts", "enum_names", "flags_ints", "flags_floats", "flags_float32s", "physics_2d_ints"])
+#>   range_ints: 28 23 4102 [] [2/1:0.0,1.0]
+#>   range_floats: 28 23 4102 [] [3/1:0.0,10.0,...]
+#>   range_float32s: 32 23 4102 [] [3/1:0.0,1.0]
+#>   enum_ints: 28 23 4102 [] [2/2:A,B:3]
+#>   enum_packed_texts: 34 23 4102 [] [4/2:A,B:3]
+#>   enum_names: 28 23 4102 [] [21/2:A,B:3]
+#>   flags_ints: 28 23 4102 [] [2/6:A,B]
+#>   flags_floats: 28 23 4102 [] [2/6:A,B:4]
+#>   flags_float32s: 32 23 4102 [] [2/6:A,B]
+#>   physics_2d_ints: 28 23 4102 [] [2/8:]
+#> call told_of_singles(["easing_ints", "easing_int32s", "file_texts", "grey_texts", "lines_tables", "solid_packed", "way_paths", "lines_table", "lines_by_text", "range_by_int", "enum_by_text"])
+#>   easing_ints: 28 23 4102 [] [3/4:]
+#>   easing_int32s: 30 23 4102 [] [3/4:]
+#>   file_texts: 28 23 4102 [] [4/13:*.txt]
+#>   grey_texts: 28 23 4102 [] [4/20:Na, me]
+#>   lines_tables: 28 23 4102 [] [27/18:]
+#>   solid_packed: 37 23 4102 [] [20/21:]
+#>   way_paths: 28 23 4102 [] [22/26:Button]
+#>   lines_table: 27 18 4102 [] []
+#>   lines_by_text: 27 18 4102 [] []
+#>   range_by_int: 27 1 4102 [] [0.0,1.0]
+#>   enum_by_text: 27 2 4102 [] [A,B:3]
+#> call told_of_singles(["easing_int", "flags_float", "range_any", "easing_any", "enum_any", "flags_any", "file_any", "grey_any", "solid_any", "way_any"])
+#>   easing_int: 2 4 4102 [] []
+#>   flags_float: 3 6 4102 [] [A,B]
+#>   range_any: 3 1 4102 [] [0.0,1.0]
+#>   easing_any: 3 4 4102 [] []
+#>   enum_any: 2 2 4102 [] [A,B:3]
+#>   flags_any: 2 6 4102 [] [A,B]
+#>   file_any: 4 13 4102 [] [*.txt]
+#>   grey_any: 4 20 4102 [] [Na, me]
+#>   solid_any: 20 21 4102 [] []
+#>   way_any: 22 26 4102 [] [Button]
+@reflect func told_of_singles(members: Array) -> void:
+	told("single", members)
+
+
+#> 6.5.1.4 2.5j: what may be `None` and is no object is a Variant, also as an array
+#> needs Godot
+#> call optional()
+#>   maybe_int: 0 0 135174 [] []
+#>   maybe_key: 0 0 135174 [] []
+#>   maybe_ints: 0 0 135174 [] []
+#>   maybe_key_by_text: 0 0 135174 [] []
+#>   maybe_packed: 0 0 135174 [] []
+#>   maybe_images: 0 0 135174 [] []
+#>   kept_maybe_key: 0 0 135170 [] []
+#>   kept_maybe_ints: 0 0 135170 [] []
+#>   custom_maybe_int: 0 1 135174 [] [0,10]
+@reflect func optional() -> void:
+	told("apart", ["maybe_int", "maybe_key", "maybe_ints", "maybe_key_by_text", "maybe_packed", "maybe_images", "kept_maybe_key", "kept_maybe_ints", "custom_maybe_int"])
+
+
+#> 2.1.4.1c 2.5j: the bits of the engine are an `int`, without choices
+#> needs Godot
+#> call bits()
+#>   mask: 2 0 4102 [] []
+#>   masks: 28 23 4102 [] [2:]
+#>   mask_flags: 2 6 4102 [] [A,B]
+@reflect func bits() -> void:
+	told("apart", ["mask", "masks", "mask_flags"])
+
+
+#> 6.5.1.3 2.5j: a `Variant` is listed by its declaration, whatever its first value is
+#> needs Godot
+#> call variants()
+#>   three: 0 0 135174 [] []
+#>   kept_three: 0 0 135170 [] []
+#>   custom_three: 0 1 135174 [] [0,10]
+#>   range_three: 3 1 4102 [] [0.0,1.0]
+#>   enum_text: 2 2 4102 [] [A,B]
+@reflect func variants() -> void:
+	told("apart", ["three", "kept_three", "custom_three", "range_three", "enum_text"])
+
+
+#> 6.5.1.4 2.5j: a node that is only stored has the hint by which its path is written, also in a container
+#> needs Godot
+#> call nodes()
+#>   kept_node: 24 34 4098 [Node2D] [Node2D]
+#>   kept_nodes: 28 23 4098 [] [24/34:Node2D]
+#>   kept_maybe_nodes: 28 23 4098 [] [24/34:Node2D]
+#>   kept_node_by_text: 27 23 4098 [] [4:;24/34:Node2D]
+#>   kept_text_by_node: 27 23 4098 [] [24/34:Node2D;4:]
+#>   kept_image_by_node: 27 23 4098 [] [24/34:Node2D;24/17:Texture2D]
+#>   kept_node_by_key: 27 23 4098 [] [2/2:Axis X:0,Axis Y:1,Axis Z:2;24/34:Node2D]
+#>   kept_image: 24 0 4098 [Texture2D] []
+@reflect func nodes() -> void:
+	told("apart", ["kept_node", "kept_nodes", "kept_maybe_nodes", "kept_node_by_text", "kept_text_by_node", "kept_image_by_node", "kept_node_by_key", "kept_image"])
+
+
+#> 6.5.1.3: an enum goes by the class_name of its file, or else by the path, and a class within it stands between
+#> needs Godot
+#> call names()
+#>   kind: 2 2 69638 [Holder.Kind] [A:0,B:1]
+#>   kind_within: 2 2 69638 [Holder.In.Kind] [A:0,B:1]
+#>   kept_kinds: 28 31 4098 [] [Holder.Kind]
+#>   theirs: 2 2 69638 [Holder.Kind] [A:0,B:1]
+#>   theirs_within: 2 2 69638 [Holder.In.Kind] [A:0,B:1]
+#>   kind: 2 2 69638 [res://whole.pet.Kind] [Low A:0,High:5,...]
+#>   kind_within: 2 2 69638 [res://whole.pet.In.Kind] [A:0]
+@reflect func names() -> void:
+	told("holder", ["kind", "kind_within", "kept_kinds"])
+	told("apart", ["theirs", "theirs_within"])
+	told("whole", ["kind", "kind_within"])

@@ -1005,6 +1005,14 @@ Expected "int", found "float". Declared here (res://numbers.pet:6:13).
     ^
 Expected "Keeper.Mode", found "int". Declared here (res://keeper.pet:16:17).
 
+    row/by_text = {"a": NodePath("../Plain")}
+    ^
+Expected "Node2D", found "Node". Declared here (res://keeper.pet:24:17). Declared here (res://keeper.pet:11:6).
+
+    one = NodePath("A")
+    ^
+Expected "Sprite2D", found "Node2D". Declared here (res://bounded.pet:4:17).
+
     width = "wide"
     ^
 Expected "int", found "String". Declared here (res://door.pet:7:17).
@@ -1369,13 +1377,13 @@ The engine calls "_set" directly. It cannot be called by name.
               ^^^^^
 "hit" names a struct. Use the full path to an exported field under "hit/".
 
+    print(Variant(secret))
+                  ^^^^^^
+The engine finds "secret" by its name only if it is marked @reflect.
+
     plain.rpc(1)
     ^^^^^
 A remote call to "plain" requires a method marked @rpc.
-
-    call("hidden")
-         ^^^^^^^^
-The engine finds "hidden" by its name only if it is marked @reflect.
 
     hit = {"damage": 4}
     ^

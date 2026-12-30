@@ -75,6 +75,10 @@ ENGINE = {
        "the engine converts what the scene stores to the type of the container that it reads first (6b1d992 scene/resources/packed_scene.cpp:526)"
        for text in ("Unable to convert array index 1 from 'int' to 'String'.", "Cannot assign contents of 'Array[int]' to 'Array[String]'.",
                     'Unable to convert value at key "a" from "String" to "int".')},
+    **{("ch6/loaded-types/main.pet | what the engine cannot convert for them it reports itself, and leaves an empty one with the tag", text):
+       "the engine converts what the scene stores to the type of the container that it reads first (6b1d992 scene/resources/packed_scene.cpp:526)"
+       for text in ("Unable to convert array index 1 from 'String' to 'int'.", 'Unable to convert value at key "a" from "String" to "int".',
+                    'Unable to convert key from "int" to "String".')},
     **{("ch3/constants-known.pet | a quaternion or a basis that is no turn gives in a constant what it gives at run time", text): "the engine checks that it is a turn"
        for text in ("The quaternion (1, 2, 3, 4) must be normalized.",
                     "Basis [X: (2.0, 0.0, 0.0), Y: (0.0, 2.0, 0.0), Z: (0.0, 0.0, 2.0)] must be normalized in order to be casted to a Quaternion. "

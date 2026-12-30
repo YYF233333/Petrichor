@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://keeper.pet" id="1"]
+
+[node name="Alone" type="Node2D"]
+script = ExtResource("1")
+by_text = {"a": NodePath("Other")}  ;! mismatch at `by_text = {"a": NodePath("Other")}`
+by_node = {NodePath("Other"): "x"}  ;! mismatch at `by_node = {NodePath("Other"): "x"}`
+row/by_text = {"a": NodePath("Other")}  ;! mismatch at `row/by_text = {"a": NodePath("Other")}`
+
+[node name="Other" type="Node2D" parent="."]

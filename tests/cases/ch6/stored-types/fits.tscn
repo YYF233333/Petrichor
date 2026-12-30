@@ -1,0 +1,34 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://keeper.pet" id="1"]
+
+[node name="Fits" type="Node2D"]
+script = ExtResource("1")
+key = 4194304
+keys = Array[int]([66, 99999])
+key_by_text = Dictionary[String, int]({"a": 66})
+ints = PackedInt32Array(1, 2)
+texts = PackedStringArray("a", "b")
+maybe = Array[int]([1, 2])
+full = null
+maybe_key = 66
+kept_keys = Array[int]([66])
+few = Array[int]([5, 7])
+row/key = 99999
+row/keys = Array[int]([66])
+row/ints = PackedInt32Array(1)
+row/maybe = null
+
+[node name="Unknown" type="Node2D" parent="."]
+script = ExtResource("1")
+key = 99999
+maybe = null
+full = Array[int]([1])
+maybe_key = null
+row/maybe = Array[int]([1])
+
+[node name="Whole" type="Node2D" parent="."]
+script = ExtResource("1")
+key = 66.0
+maybe_key = 66.0
+row/key = 66.0

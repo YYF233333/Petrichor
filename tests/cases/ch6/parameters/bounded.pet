@@ -1,0 +1,8 @@
+class_name Bounded[T: Node]
+extends Node2D
+# What the classes below it export is of the class that each of them names.
+
+@export pub var one: T
+@export pub var maybe: T? = None
+@export pub var all: Array[T] = []
+@export pub var by_text: Dictionary[String, T] = {}

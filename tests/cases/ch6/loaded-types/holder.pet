@@ -1,0 +1,37 @@
+class_name Holder
+extends Node
+# The same members and leaves, which a scene has to fill in the same way.
+
+pub struct Row:
+	var key: Key = KEY_A
+	var mode: Node.ProcessMode = Node.PROCESS_MODE_ALWAYS
+	var keys: Array[Key] = [KEY_A]
+	var by_text: Dictionary[String, Key] = {}
+	var ints: PackedInt32Array = PackedInt32Array([9])
+	var texts: PackedStringArray = PackedStringArray(["z"])
+	var maybe_key: Key? = None
+	var maybe: Array[int]? = None
+	var full: Array[int]? = [9]
+	var maybe_ints: PackedInt32Array? = None
+	var maybe_by: Dictionary[String, int]? = None
+	var images: Array[Texture2D]? = None
+
+@export pub var key: Key = KEY_A
+@export pub var mode: Node.ProcessMode = Node.PROCESS_MODE_ALWAYS
+@export pub var keys: Array[Key] = [KEY_A]
+@export pub var by_text: Dictionary[String, Key] = {}
+@export pub var ints: PackedInt32Array = PackedInt32Array([9])
+@export pub var texts: PackedStringArray = PackedStringArray(["z"])
+@export pub var maybe_key: Key? = None
+@export pub var maybe: Array[int]? = None
+@export pub var full: Array[int]? = [9]
+@export pub var maybe_ints: PackedInt32Array? = None
+@export pub var maybe_by: Dictionary[String, int]? = None
+@export pub var images: Array[Texture2D]? = None
+@export pub var row: Row = Row()
+@export_range(0, 1) pub var few: Array[int] = []
+@export_range(0, 1) pub var ranged: Variant
+@export_storage pub var kept_keys: Array[Key] = [KEY_A]
+@export_custom(PROPERTY_HINT_NONE, "") pub var custom_ints: PackedInt32Array = PackedInt32Array([9])
+@export pub var names: Array[String]? = None
+@export pub var stock: Stock? = None

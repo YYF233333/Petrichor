@@ -69,6 +69,12 @@ structure Prop_ where
 def find? (props : List Prop_) (name : String) : Option Prop_ :=
   props.foldl (init := none) fun found p => if p.name == name then some p else found
 
+/-- The script instance stores this list before the containers whose labels it restores. -/
+def storedContainers (props : List Prop_) : List String :=
+  match find? props ":pet_containers" with
+  | some { value := .string names, .. } => names.splitOn ","
+  | _ => []
+
 /-! ## A file -/
 
 /-- Another file, as this one names it. -/

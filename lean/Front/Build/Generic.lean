@@ -151,7 +151,7 @@ private def classAt (names : Std.HashMap DeclId TypeName) (c : Class) (args : Li
     there d ts
   let funcs ← c.funcs.mapM fun f => return funcAt σ args f (← here f.decl)
   let fills ← c.fills.mapM fill
-  let properties := c.properties.map ({ · with owner := text name })
+  let properties := c.properties.map fun r => { r.subst σ with owner := text name }
   let rpcs := c.rpcs.map ({ · with owner := text name })
   let signals ← c.signals.mapM fun s => return { s with decl := ← here s.decl, type := Ty.subst σ s.type }
   let enums ← c.enums.mapM fun e => do

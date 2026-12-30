@@ -3,9 +3,6 @@ language/accessor_check.pet:20: syntax: Syntax error: `get` or `set` is missing 
 language/annotation_check.pet:3: [unsupported] The compiler does not support @static_unload yet.
 language/annotation_check.pet:4: [unsupported] The compiler does not support @icon yet.
 language/annotation_check.pet:7: unused_ignore at `"unused_private_class_variable"`: There is no warning "unused_private_class_variable", so there is nothing to ignore.
-language/annotation_check.pet:23: [unsupported] The compiler does not support @export_file yet.
-language/annotation_check.pet:24: [unsupported] The compiler does not support @export_range yet.
-language/annotation_check.pet:25: [unsupported] The compiler does not support @export_enum yet.
 language/annotation_check.pet:38: unused_ignore at `"narrowing_conversion"`: There is no warning "narrowing_conversion", so there is nothing to ignore.
 language/breakpoint.pet:16: internal: [unsupported] The compiler does not support this yet (`breakpoint`).
 language/breakpoint.pet:28: internal: [unsupported] The compiler does not support this yet (`breakpoint`).
@@ -50,19 +47,12 @@ language/coroutine_check.pet:165: no_operator at `==`: "==" does not take "Varia
 language/coroutine_check.pet:221: mismatch at `r`: Expected "Variant", found "(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray)".
 language/coroutine_check.pet:222: overload at `(own)`: No form of this takes "(level: int, text: String)".
 language/endless_default.pet:8: mismatch at `Link()`: Expected "Variant", found "Link".
-language/export_check.pet:13: [unsupported] The compiler does not support @export yet.
 language/export_check.pet:13: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.
-language/export_check.pet:14: [unsupported] The compiler does not support @export yet.
 language/export_check.pet:14: lacks at `Order`: The inspector cannot edit "Order", so it cannot be exported.
-language/export_revert.pet:17: [unsupported] The compiler does not support @export yet.
 language/export_revert.pet:17: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.
-language/export_revert.pet:18: [unsupported] The compiler does not support @export yet.
 language/export_revert.pet:18: lacks at `Order`: The inspector cannot edit "Order", so it cannot be exported.
-language/export_revert.pet:19: [unsupported] The compiler does not support @export yet.
 language/export_revert.pet:19: lacks at `Hit?`: The inspector cannot edit "Hit?", so it cannot be exported.
-language/export_revert.pet:20: [unsupported] The compiler does not support @export yet.
 language/export_revert.pet:20: lacks at `Result[int, String]`: The inspector cannot edit "Result[int, String]", so it cannot be exported.
-language/export_revert.pet:21: [unsupported] The compiler does not support @export yet.
 language/export_revert.pet:21: lacks at `Result[int?, String]`: The inspector cannot edit "Result[int?, String]", so it cannot be exported.
 language/freed_ref_check.pet:23: mismatch at `Holder(n = held)`: Expected "Variant", found "Holder".
 language/gd_view_check.pet:6: undeclared at `GdViewBase`: There is no type "GdViewBase" here.

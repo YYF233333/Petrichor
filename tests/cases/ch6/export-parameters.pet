@@ -1,0 +1,379 @@
+#> each case is a program
+# §2.7, §6.3.1, §6.5.1: exports whose type is a type parameter of the class around them. An object gets
+# them from a class that gives the arguments. parameters/ has those with several files.
+
+
+#> 2.7.3.3a 2.7.2.7 6.3.1.1 6.5.1.4: a node of a type parameter is listed as the class that the derived class gives
+#> needs Godot
+#> call listed()
+#>   own: 2 0 [] []
+#>   one: 24 34 [Sprite2D] [Sprite2D]
+#>   maybe: 24 34 [Sprite2D] [Sprite2D]
+#>   all: 28 23 [] [24/34:Sprite2D]
+#>   all_maybe: 28 23 [] [24/34:Sprite2D]
+#>   by_text: 27 23 [] [4:;24/34:Sprite2D]
+#>   text_by: 27 23 [] [24/34:Sprite2D;4:]
+#>   by_axis: 27 23 [] [2/2:Axis X:0,Axis Y:1,Axis Z:2;24/34:Sprite2D]
+#>   by_kind: 27 23 [] [2/2:Low A:0,High:5;24/34:Sprite2D]
+extends Node
+
+const TITLES := PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP
+
+enum Kind { LOW_A, HIGH = 5 }
+
+class Bounded[T: Node] extends Node:
+	@export var one: T
+	@export var maybe: T? = None
+	@export var all: Array[T] = []
+	@export var all_maybe: Array[T?] = []
+	@export var by_text: Dictionary[String, T] = {}
+	@export var text_by: Dictionary[T, String] = {}
+	@export var by_axis: Dictionary[Vector3.Axis, T] = {}
+	@export var by_kind: Dictionary[Kind, T] = {}
+
+class Ship extends Bounded[Sprite2D]:
+	@export var own: int = 1
+
+@reflect func listed() -> void:
+	var script: Script = Ship
+	for p: Dictionary in script.get_script_property_list():
+		if (int(p["usage"]) & TITLES) == 0:
+			print(p["name"], ": ", p["type"], " ", p["hint"], " [", p["class_name"], "] [", p["hint_string"], "]")
+
+
+#> 2.7.3.3a 6.5.1.3: a resource of a type parameter has the hint for resources, and under `@export_storage` the names of the types
+#> needs Godot
+#> call listed()
+#>   one: 24 17 4102 [Texture2D] [Texture2D]
+#>   all: 28 23 4102 [] [24/17:Texture2D]
+#>   by_text: 27 23 4102 [] [4:;24/17:Texture2D]
+#>   maybe_all: 0 0 135174 [] []
+#>   kept: 24 0 4098 [Texture2D] []
+#>   kept_all: 28 31 4098 [] [Texture2D]
+#>   kept_by_text: 27 38 4098 [] [String;Texture2D]
+#>   custom: 24 1 4102 [Texture2D] [0,10]
+#>   custom_all: 28 1 4102 [] [0,10]
+extends Node
+
+const TITLES := PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP
+
+class Shelf[T: Resource] extends Node:
+	@export var one: T
+	@export var all: Array[T] = []
+	@export var by_text: Dictionary[String, T] = {}
+	@export var maybe_all: Array[T]? = None
+	@export_storage var kept: T? = None
+	@export_storage var kept_all: Array[T] = []
+	@export_storage var kept_by_text: Dictionary[String, T] = {}
+	@export_custom(PROPERTY_HINT_RANGE, "0,10") var custom: T? = None
+	@export_custom(PROPERTY_HINT_RANGE, "0,10") var custom_all: Array[T] = []
+
+class Album extends Shelf[Texture2D]:
+	pass
+
+@reflect func listed() -> void:
+	var script: Script = Album
+	for p: Dictionary in script.get_script_property_list():
+		if (int(p["usage"]) & TITLES) == 0:
+			print(p["name"], ": ", p["type"], " ", p["hint"], " ", int(p["usage"]) & ~PROPERTY_USAGE_STORE_IF_NULL, " [", p["class_name"], "] [", p["hint_string"], "]")
+
+
+#> 6.5.1.4 2.5j 2.7.3.3a: a node of a type parameter that is only stored has the hint for nodes
+#> needs Godot
+#> call listed()
+#>   kept: 24 34 [Sprite2D]
+#>   kept_all: 28 23 [24/34:Sprite2D]
+#>   kept_by_text: 27 23 [4:;24/34:Sprite2D]
+extends Node
+
+class Bounded[T: Node] extends Node:
+	@export_storage var kept: T? = None
+	@export_storage var kept_all: Array[T] = []
+	@export_storage var kept_by_text: Dictionary[String, T] = {}
+
+class Ship extends Bounded[Sprite2D]:
+	pass
+
+@reflect func listed() -> void:
+	var script: Script = Ship
+	for p: Dictionary in script.get_script_property_list():
+		if String(p["name"]).begins_with("kept"):
+			print(p["name"], ": ", p["type"], " ", p["hint"], " [", p["hint_string"], "]")
+
+
+#> 2.7.3.3a 2.7.1.2a 2.7.2.5c: each derived class has its own arguments, also over several levels, in another order and with two bounds
+#> needs Godot
+#> call listed()
+#>   Ship: Sprite2D, 24/34:Sprite2D
+#>   Clock: Timer, 24/34:Timer
+#>   Far: Camera2D, 24/34:Camera2D
+#>   Turned: Label, 24/34:Label, Curve
+#>   Again: Label, 24/34:Label, Curve
+#>   Marker: Node2D, 24/34:Node2D
+#>   Ship: Sprite2D, 24/34:Sprite2D
+extends Node
+
+interface Marked:
+	func mark() -> int
+
+class Bounded[T: Node] extends Node:
+	@export var one: T? = None
+	@export var all: Array[T] = []
+
+class Ship extends Bounded[Sprite2D]:
+	pass
+
+class Clock extends Bounded[Timer]:
+	pass
+
+class Mid[U: Node2D] extends Bounded[U]:
+	pass
+
+class Below[V: Node2D] extends Mid[V]:
+	pass
+
+class Far extends Below[Camera2D]:
+	pass
+
+class Pair[T: Resource, U: Node] extends Bounded[U]:
+	@export var page: T? = None
+
+class Turned extends Pair[Curve, Label]:
+	pass
+
+class Again extends Turned:
+	pass
+
+class Post extends Node2D implements Marked:
+	pub func mark() -> int:
+		return 1
+
+class Both[T: Node & Marked] extends Bounded[T]:
+	pass
+
+class Marker extends Both[Post]:
+	pass
+
+func tell(title: String, script: Script) -> void:
+	var texts := PackedStringArray()
+	for p: Dictionary in script.get_script_property_list():
+		if String(p["name"]) in ["one", "all"]:
+			texts.append(String(p["hint_string"]))
+	for p: Dictionary in script.get_script_property_list():
+		if String(p["name"]) == "page":
+			texts.append(String(p["hint_string"]))
+	print(title, ": ", ", ".join(texts))
+
+@reflect func listed() -> void:
+	tell("Ship", Ship)
+	tell("Clock", Clock)
+	tell("Far", Far)
+	tell("Turned", Turned)
+	tell("Again", Again)
+	tell("Marker", Marker)
+	tell("Ship", Ship)
+
+
+#> 6.5.1.4 2.7.3.3a: a class without a class_name goes by the nearest class above it that has a name
+#> needs Godot
+#> call listed()
+#>   enemy: 24 34 [Sprite2D] [Sprite2D]
+#>   one: 24 34 [Sprite2D] [Sprite2D]
+#>   all: 28 23 [] [24/34:Sprite2D]
+extends Node
+
+const TITLES := PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP
+
+class Enemy extends Sprite2D:
+	pass
+
+class Boss extends Enemy:
+	pass
+
+class Bounded[T: Node] extends Node:
+	@export var one: T? = None
+	@export var all: Array[T] = []
+
+class Raid extends Bounded[Boss]:
+	@export var enemy: Boss? = None
+
+@reflect func listed() -> void:
+	var script: Script = Raid
+	for p: Dictionary in script.get_script_property_list():
+		if (int(p["usage"]) & TITLES) == 0:
+			print(p["name"], ": ", p["type"], " ", p["hint"], " [", p["class_name"], "] [", p["hint_string"], "]")
+
+
+#> 2.7.3.3a 6.5.1.1 6.5.1.4: a struct passes its argument on to its leaves
+#> needs Godot
+#> call listed()
+#>   box/it: 24 34 [Sprite2D]
+#>   box/all: 28 23 [24/34:Sprite2D]
+#>   box/deep/it: 24 34 [Sprite2D]
+#>   box/deep/keys: 28 23 [2/2:Axis X:0,Axis Y:1,Axis Z:2]
+#>   page/it: 24 17 [Curve]
+#>   page/all: 28 23 [24/17:Curve]
+#>   page/deep/it: 24 17 [Curve]
+#>   page/deep/keys: 28 23 [2/2:Axis X:0,Axis Y:1,Axis Z:2]
+extends Node
+
+struct Deep[T]:
+	var it: T? = None
+	var keys: Array[Vector3.Axis] = []
+
+struct Box[T]:
+	var it: T? = None
+	var all: Array[T] = []
+	var deep: Deep[T] = Deep[T]()
+
+class Bounded[T: Node, U: Resource] extends Node:
+	@export var box: Box[T] = Box[T]()
+	@export var page: Box[U] = Box[U]()
+
+class Ship extends Bounded[Sprite2D, Curve]:
+	pass
+
+@reflect func listed() -> void:
+	var script: Script = Ship
+	for p: Dictionary in script.get_script_property_list():
+		if String(p["name"]).contains("/"):
+			print(p["name"], ": ", p["type"], " ", p["hint"], " [", p["hint_string"], "]")
+
+
+#> 6.3.1.1 2.7.2.1: an object of a class with its arguments written lists them too, and those of another one its own
+#> needs Godot
+#> call objects()
+#>   one Sprite2D all 24/34:Sprite2D
+#>   one Timer all 24/34:Timer
+#>   one Sprite2D all 24/34:Sprite2D
+extends Node
+
+class Bounded[T: Node] extends Node:
+	@export var one: T? = None
+	@export var all: Array[T] = []
+
+func tell(o: Node) -> void:
+	var texts := PackedStringArray()
+	for p: Dictionary in o.get_property_list():
+		if String(p["name"]) in ["one", "all"]:
+			texts.append("%s %s" % [p["name"], p["hint_string"]])
+	print(" ".join(texts))
+	o.free()
+
+@reflect func objects() -> void:
+	tell(Bounded[Sprite2D].new())
+	tell(Bounded[Timer].new())
+	tell(Bounded[Sprite2D].new())
+
+
+#> 2.7.3.3b 2.1.1.6 6.5.1.4: a class within a generic one has the arguments of that one
+#> needs Godot
+#> call listed()
+#>   one: 24 34 [Sprite2D]
+#>   by_text: 27 23 [4:;24/34:Sprite2D]
+extends Node
+
+class Outer[T: Node]:
+	class Inner extends Node:
+		@export var one: T? = None
+		@export var by_text: Dictionary[String, T] = {}
+
+class Ship extends Outer[Sprite2D].Inner:
+	pass
+
+@reflect func listed() -> void:
+	var script: Script = Ship
+	for p: Dictionary in script.get_script_property_list():
+		if String(p["name"]) in ["one", "by_text"]:
+			print(p["name"], ": ", p["type"], " ", p["hint"], " [", p["hint_string"], "]")
+
+
+#> 6.1.2.1a 6.1.1c 6.1.2.2e 6.3.2.1d 2.7.3.3a: what is written by name has to be of the class that the argument names
+#> needs Godot
+#> call written()
+#>   ! WriteRefused at `ship.set("one", other)`
+#>   ! WriteRefused at `ship.set("all", timers)`
+#>   ! WriteRefused at `ship.set("all", nodes)`
+#>   A 0
+#>   B 1
+#>   timer
+extends Node
+
+class Bounded[T: Node] extends Node:
+	@export var one: T
+	@export var all: Array[T] = []
+
+class Ship extends Bounded[Sprite2D]:
+	pass
+
+class Clock extends Bounded[Timer]:
+	pass
+
+func sprite(title: String) -> Sprite2D:
+	var made := Sprite2D.new()
+	made.name = title
+	return made
+
+@reflect func written() -> void:
+	var a := sprite("A")
+	var b := sprite("B")
+	var timer := Timer.new()
+	timer.name = "timer"
+	var ship := Ship.new(one = a)
+	var other: Variant = timer
+	var timers: Array[Timer] = [timer]
+	var nodes: Array[Node] = [b]
+	var sprites: Array[Sprite2D] = [b]
+	ship.set("one", other)
+	ship.set("all", timers)
+	ship.set("all", nodes)
+	print(ship.one.name, " ", ship.all.size())
+	ship.set("one", b)
+	ship.set("all", sprites)
+	print(ship.one.name, " ", ship.all.size())
+	var clock := Clock.new(one = timer)
+	print(clock.one.name)
+	var made: Array[Node] = [ship, clock, a, b, timer]
+	for o in made:
+		o.free()
+
+
+#> 6.5.1.4 6.6.3.1c 6.6.1 2.7.3.3a: an instance has its own children in the members of a type parameter, also in a leaf and in what is only stored
+#> needs Godot
+#> call packed()
+#>   true true true true true true true
+extends Node
+
+struct Box[T]:
+	var it: T? = None
+	var all: Array[T] = []
+
+class Bounded[T: Node] extends Node:
+	@export var one: T
+	@export var all: Array[T] = []
+	@export var by_text: Dictionary[String, T] = {}
+	@export var box: Box[T] = Box[T]()
+	@export_storage var kept: T? = None
+	@export_storage var kept_all: Array[T] = []
+
+class Ship extends Bounded[Sprite2D]:
+	pass
+
+@reflect func packed() -> void:
+	var a := Sprite2D.new()
+	a.name = "A"
+	var ship := Ship.new(one = a)
+	ship.add_child(a)
+	a.owner = ship
+	ship.all = [a]
+	ship.by_text = { "a": a }
+	ship.box = Box(it = a, all = [a])
+	ship.kept = a
+	ship.kept_all = [a]
+	var scene := PackedScene.new()
+	scene.pack(ship)
+	ship.free()
+	var back := (scene.instantiate() as Ship).unwrap()
+	var own := (back.get_node("A") as Sprite2D).unwrap()
+	print(back.one == own, " ", back.all[0] == own, " ", back.by_text["a"] == own, " ", back.box.it == own, " ", back.box.all[0] == own, " ", back.kept == own, " ", back.kept_all[0] == own)
+	back.free()

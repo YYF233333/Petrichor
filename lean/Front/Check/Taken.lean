@@ -3,6 +3,7 @@ module
 public import Front.Check.Engine
 public import Front.Check.Infer
 public import Front.Check.Operator
+import Front.Check.ByName
 
 public section
 
@@ -37,6 +38,16 @@ def itemConversion (source : Shape) (s t : Ty) : Judge St ItemConversion := do
     return { form := h.unary }
   .refuse (.mismatch s t) at_
 
+/-- §6.4.1: Some preserves the signal's origin. Containers are checked at delivery. -/
+private def signalOrigin : Shape → Judge St Unit
+  | .some _ s => signalOrigin s
+  | .cond _ a b => do signalOrigin a; signalOrigin b
+  | .val at_ _ { signal := .hidden, .. } => do
+    let .decl d _ ← look (.thing at_) | return
+    let some name := (← decl? d).bind (·.name) | return
+    ByName.hidden ⟨c.site.piece, .name at_⟩ name d
+  | _ => pure ()
+
 /-- What the type variables of an entry have to be able to do (§2.7.1, §3.2.4, §3.5.2).
 The first explicit argument supplies the items of a batch operation. -/
 def asks (spot : CoreK.Spot) (ts : List Ty) (source : Option Shape) : List Builtin.Ask → Judge St (List ItemConversion)
@@ -44,6 +55,8 @@ def asks (spot : CoreK.Spot) (ts : List Ty) (source : Option Shape) : List Built
   | .has i cap :: more => do
     -- A value that is left out has to come from somewhere, so that is about the arguments.
     cap_2_7_2_1 c.Δ ⟨c.site.piece, if cap == .default then .node n else spot⟩ (ts.getD i .void) cap
+    if cap == .toVariant then
+      if let some s := source then signalOrigin c s
     asks spot ts source more
   | .equals a b :: more => do
     let (x, y) := (ts.getD a .void, ts.getD b .void)

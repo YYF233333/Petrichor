@@ -40,24 +40,24 @@ The annotations that show a variable in the inspector, with the values that each
 inductive Edits where
   /-- Whatever can be exported. -/
   | all
-  | one (ts : List Builtin)
+  | one (hint : UInt32) (kind : Builtin) (also : List Builtin := []) (variant : Bool := true)
   /-- A button calls what the variable has (§2.5, §7.1.1). -/
   | button
 
+def exportName (s : String) : Bool := s.startsWith "export"
+
 def exports : List (String × Edits) :=
-  let string : Edits := .one [.string]
-  -- The engine takes each of the two numbers for the other.
-  let number : Edits := .one [.int, .float]
+  let flags (n : UInt32) : Edits := .one n .int [.float]
+  let layers (name : String) (n : UInt32) := (s!"export_flags_{name}", flags n)
   [("export", .all), ("export_storage", .all), ("export_custom", .all),
-   ("export_enum", .one [.int, .string, .stringName]),
-   ("export_file", string), ("export_file_path", string), ("export_dir", string),
-   ("export_global_file", string), ("export_global_dir", string), ("export_placeholder", string),
-   ("export_multiline", .one [.string, .bareDict]),
-   ("export_range", number), ("export_exp_easing", number), ("export_flags", number),
-   ("export_flags_2d_render", number), ("export_flags_2d_physics", number), ("export_flags_2d_navigation", number),
-   ("export_flags_3d_render", number), ("export_flags_3d_physics", number), ("export_flags_3d_navigation", number),
-   ("export_flags_avoidance", number),
-   ("export_color_no_alpha", .one [.color]), ("export_node_path", .one [.nodePath]),
+   ("export_range", .one 1 .float [.int]), ("export_enum", .one 2 .int [.string, .stringName]),
+   ("export_exp_easing", .one 4 .float [.int]), ("export_flags", flags 6),
+   layers "2d_render" 7, layers "2d_physics" 8, layers "2d_navigation" 9, layers "3d_render" 10,
+   layers "3d_physics" 11, layers "3d_navigation" 12, layers "avoidance" 37,
+   ("export_file", .one 13 .string), ("export_dir", .one 14 .string), ("export_global_file", .one 15 .string),
+   ("export_global_dir", .one 16 .string), ("export_file_path", .one 44 .string),
+   ("export_multiline", .one 18 .string [.bareDict] false), ("export_placeholder", .one 20 .string),
+   ("export_color_no_alpha", .one 21 .color), ("export_node_path", .one 26 .nodePath),
    ("export_tool_button", .button)]
 
 /-- They stand alone, before the variables that they are for. -/
@@ -81,9 +81,9 @@ def Edits.takes (x : Edits) (t : Ty) : Bool :=
   match x with
   | .all => true
   | .button => isButton t
-  | .one ts => match edited t with
-    | .variant => true
-    | .builtin b => ts.contains b
+  | .one _ kind also variant => match edited t with
+    | .variant => variant && !(t matches .array _)
+    | .builtin b => b == kind || also.contains b
     | _ => false
 
 /-! ## Rules -/
@@ -119,7 +119,7 @@ def fits_2_5 (d : DeclId) (e : Decl) : J σ Unit := do
     | "rpc" | "parent" | "owner" => ofNode n i
     | _ =>
       -- The parser knows the other names.
-      if s.startsWith "export" && (exports.lookup s).isNone && !groups.contains s then
+      if exportName s && (exports.lookup s).isNone && !groups.contains s then
         .refuse (.undeclared n) (noteAt d i)
 where
   ofNode (n : NameId) (i : Nat) : J σ Unit := do if !(← inNode d e) then misused d n i .node

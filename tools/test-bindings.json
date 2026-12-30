@@ -2,6 +2,7 @@
   "enabled_classes": [
     "ClassDB",
     "CodeEdit",
+    "ConfigFile",
     "DirAccess",
     "DisplayServer",
     "EditorContextMenuPlugin",

@@ -1,0 +1,259 @@
+#> each case is a program
+# §6.5.1, §6.5.2: members and leaves of the types that hints/main.pet lists, and what they take.
+
+
+#> 6.5.1.1 6.5.1.3 6.5.1.4: a leaf is listed like a member of its type, under the annotation of the whole struct
+#> needs Godot
+#> call listed()
+#>   bag/key: 2 2 [Key] [Key None:0,Key Special:4194304,...]
+#>   bag/keys: 28 23 [] [2/2:Key None:0,Key Special:4194304,...]
+#>   bag/key_by_text: 27 23 [] [4:;2/2:Key None:0,Key Special:4194304,...]
+#>   bag/ints: 30 23 [] [2:]
+#>   bag/anys: 28 0 [] []
+#>   bag/maybe: 0 0 [] []
+#>   bag/aim/node: 24 34 [Node2D] [Node2D]
+#>   bag/aim/nodes: 28 23 [] [24/34:Node2D]
+#>   kept/key: 2 0 [Key] []
+#>   kept/keys: 28 31 [] [Key]
+#>   kept/key_by_text: 27 38 [] [String;Key]
+#>   kept/ints: 30 0 [] []
+#>   kept/anys: 28 0 [] []
+#>   kept/maybe: 0 0 [] []
+#>   kept/aim/node: 24 34 [Node2D] [Node2D]
+#>   kept/aim/nodes: 28 23 [] [24/34:Node2D]
+extends Node
+
+struct Aim:
+	var node: Node2D? = None
+	var nodes: Array[Node2D] = []
+
+struct Bag:
+	var key: Key = KEY_A
+	var keys: Array[Key] = []
+	var key_by_text: Dictionary[String, Key] = {}
+	var ints: PackedInt32Array = PackedInt32Array()
+	var anys: Array[Variant] = []
+	var maybe: Array[int]? = None
+	var aim: Aim = Aim()
+
+@export var bag: Bag = Bag()
+@export_storage var kept: Bag = Bag()
+
+func short(text: String) -> String:
+	if text.get_slice_count(",") < 4:
+		return text
+	return "%s,%s,..." % [text.get_slice(",", 0), text.get_slice(",", 1)]
+
+@reflect func listed() -> void:
+	for p: Dictionary in get_property_list():
+		if String(p["name"]).contains("/"):
+			print(p["name"], ": ", p["type"], " ", p["hint"], " [", p["class_name"], "] [", short(String(p["hint_string"])), "]")
+
+
+#> 6.5.2.1b 6.1.2.1a 6.1.2.2e 6.3.2.1d: a write by name is taken in the type of the leaf, and an array has to have its tag
+#> needs Godot
+#> call written()
+#>   66 Array[int]([66, 99999]) PackedInt32Array(1, 2) Array[int]([3])
+#>   99999
+#>   67
+#>   ! WriteRefused at `set("bag/key", half)`
+#>   ! WriteRefused at `set("bag/keys", [66])`
+#>   ! WriteRefused at `set("bag/ints", [1, 2])`
+#>   ! WriteRefused at `set("bag/maybe", [4])`
+#>   ! WriteRefused at `set("bag/ints", nothing)`
+#>   67 Array[int]([66, 99999]) PackedInt32Array(1, 2) Array[int]([3])
+#>   67 Array[int]([66, 99999]) PackedInt32Array(1, 2) null
+extends Node
+
+struct Bag:
+	var key: Key = KEY_A
+	var keys: Array[Key] = []
+	var ints: PackedInt32Array = PackedInt32Array()
+	var maybe: Array[int]? = None
+
+@export var bag: Bag = Bag()
+
+func text(v: Variant) -> String:
+	return var_to_str(v).replace("\n", "")
+
+func tell() -> void:
+	print(text(get("bag/key")), " ", text(get("bag/keys")), " ", text(get("bag/ints")), " ", text(get("bag/maybe")))
+
+@reflect func written() -> void:
+	var numbers: Array[int] = [66, 99999]
+	var three: Array[int] = [3]
+	var half: Variant = 1.5
+	var nothing: Variant = null
+	set("bag/key", KEY_B)
+	set("bag/keys", numbers)
+	set("bag/ints", PackedInt32Array([1, 2]))
+	set("bag/maybe", three)
+	tell()
+	set("bag/key", 99999)
+	print(text(get("bag/key")))
+	set("bag/key", 67.0)
+	print(text(get("bag/key")))
+	set("bag/key", half)
+	set("bag/keys", [66])
+	set("bag/ints", [1, 2])
+	set("bag/maybe", [4])
+	set("bag/ints", nothing)
+	tell()
+	set("bag/maybe", null)
+	tell()
+
+
+#> 6.5.2.2a 6.1.2.2c 6.5.1.2: what is still empty reads as `null`, but an array and a dictionary as an empty one of its type
+#> needs Godot
+#> call empty()
+#>   null
+#>   null
+#>   Array[int]([])
+#>   Dictionary[String, int]({})
+#>   null
+#>   null
+#>   null
+#>   Array[int]([])
+#>   Dictionary[String, int]({})
+#>   null
+extends Node
+
+struct Bag:
+	var key: Key
+	var ints: PackedInt32Array
+	var keys: Array[Key]
+	var key_by_text: Dictionary[String, Key]
+	var maybe: Array[int]?
+
+@export @late var key: Key
+@export @late var ints: PackedInt32Array
+@export @late var keys: Array[Key]
+@export @late var key_by_text: Dictionary[String, Key]
+@export @late var maybe: Array[int]?
+@export @late var bag: Bag
+
+@reflect func empty() -> void:
+	for before: String in ["", "bag/"]:
+		for name: String in ["key", "ints", "keys", "key_by_text", "maybe"]:
+			print(var_to_str(get(before + name)).replace("\n", ""))
+
+
+#> 6.5.2.2a 6.5.2.2c: leaves of these types make a struct whole one after another
+#> needs Godot
+#> call filled()
+#>   66
+#>   null
+#>   set 66 [1, 2] [67]
+extends Node
+
+struct Bag:
+	var key: Key
+	var ints: PackedInt32Array
+	var keys: Array[Key]
+
+@export @late var bag: Bag:
+	set(v):
+		print("set ", v.key, " ", v.ints, " ", v.keys)
+		bag = v
+
+@reflect func filled() -> void:
+	var numbers: Array[int] = [67]
+	set("bag/key", KEY_B)
+	print(var_to_str(get("bag/key")))
+	print(var_to_str(get("bag/ints")))
+	set("bag/ints", PackedInt32Array([1, 2]))
+	set("bag/keys", numbers)
+
+
+#> 2.5j 6.1.2.1a: a hint keeps no value out that the type has, and lets none in that it has not
+#> needs Godot
+#> call hinted()
+#>   Array[int]([5, 7])
+#>   "a"
+#>   2.5
+#>   "text"
+#>   0.5
+#>   3
+#>   {"x": 1}
+#>   ! WriteRefused at `set("few", ["a"])`
+#>   ! WriteRefused at `set("eased", half)`
+#>   Array[int]([5, 7]) 3
+extends Node
+
+@export_range(0, 1) var few: Array[int] = []
+@export_range(0, 1) var ranged: Variant
+@export_enum("A", "B") var chosen: Variant
+@export_flags("A", "B") var flags: Variant
+@export_flags("A", "B") var ratio: float
+@export_exp_easing var eased: int
+@export_multiline var table: Dictionary
+
+func text(v: Variant) -> String:
+	return var_to_str(v).replace("\n", "")
+
+@reflect func hinted() -> void:
+	var numbers: Array[int] = [5, 7]
+	var half: Variant = 1.5
+	set("few", numbers)
+	set("ranged", "a")
+	set("chosen", 2.5)
+	set("flags", "text")
+	set("ratio", 0.5)
+	set("eased", 3)
+	set("table", { "x": 1 })
+	for name: String in ["few", "ranged", "chosen", "flags", "ratio", "eased", "table"]:
+		print(text(get(name)))
+	set("few", ["a"])
+	set("eased", half)
+	print(text(get("few")), " ", text(get("eased")))
+
+
+#> 6.6.3.1c 6.6.3.1d 6.5.1.3 6.5.1.4: a scene and a copy have the values of these types, also `None` over another first value
+#> needs Godot
+#> call packed()
+#>   66 Array[int]([66, 67]) Dictionary[String, int]({"a": 66}) PackedInt32Array(1, 2) Array[int]([3]) null "text"
+#> call copied()
+#>   66 Array[int]([66, 67]) Dictionary[String, int]({"a": 66}) PackedInt32Array(1, 2) Array[int]([3]) null "text"
+extends Node
+
+class Own extends Node:
+	@export var key: Key = KEY_A
+	@export var keys: Array[Key] = []
+	@export var key_by_text: Dictionary[String, Key] = {}
+	@export var ints: PackedInt32Array
+	@export var maybe: Array[int]? = None
+	@export var full: Array[int]? = [9]
+	@export_range(0, 1) var ranged: Variant
+
+func made() -> Own:
+	var o := Own.new()
+	o.key = KEY_B
+	o.keys = [KEY_B, KEY_C]
+	o.key_by_text = { "a": KEY_B }
+	o.ints = PackedInt32Array([1, 2])
+	o.maybe = [3]
+	o.full = None
+	o.ranged = "text"
+	return o
+
+func tell(o: Node) -> void:
+	var texts := PackedStringArray()
+	for name: String in ["key", "keys", "key_by_text", "ints", "maybe", "full", "ranged"]:
+		texts.append(var_to_str(o.get(name)).replace("\n", ""))
+	print(" ".join(texts))
+
+@reflect func packed() -> void:
+	var o := made()
+	var scene := PackedScene.new()
+	scene.pack(o)
+	o.free()
+	var back := scene.instantiate()
+	tell(back)
+	back.free()
+
+@reflect func copied() -> void:
+	var o := made()
+	var copy := o.duplicate()
+	o.free()
+	tell(copy)
+	copy.free()

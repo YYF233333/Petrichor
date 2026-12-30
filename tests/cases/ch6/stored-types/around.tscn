@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://inside.tscn" id="1"]
+
+[node name="Around" type="Node2D"]
+
+[node name="Fits" parent="." instance=ExtResource("1")]
+maybe = Array[int]([])
+maybe_names = Array[int]([])
+
+[node name="Item" parent="." instance=ExtResource("1")]
+maybe_names = Array[int]([5])  ;! mismatch at `maybe_names = Array[int]([5])`

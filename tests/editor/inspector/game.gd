@@ -9,6 +9,13 @@ func _initialize() -> void:
 	ok = ok and child.get("hit/at") == Vector2i(1, 2) and child.get("hit/damage") == 21
 	ok = ok and item.get("hit/damage") == 12 and item.parts[0].get("hit/at") == Vector2i(5, 6)
 	ok = ok and item.hp == 17 and item.parts[0].hp == 17 and item.parts[0].opt == null
+	const Reference := preload("res://ship.gd")
+	var ship: Node = load("res://fleet.tscn").instantiate()
+	ok = ok and Reference.matches_rows(ship)
+	var fields := Reference.edited(ship)
+	for key in fields:
+		ok = ok and ship.get(key) == fields[key]
+	ship.free()
 	for path in ["res://nested.tscn", "res://derived.tscn", "res://outer.tscn"]:
 		var root: Node = load(path).instantiate()
 		var deep := root.get_node("Links/Deep" if path == "res://outer.tscn" else "Deep")

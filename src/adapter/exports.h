@@ -51,6 +51,7 @@ struct Property {
 	exec::EntryRef get;
 	exec::EntryRef set;
 	bool computed = false;
+	bool restore_tags = false;
 	std::shared_ptr<Export> layout;
 	size_t index = 0;
 

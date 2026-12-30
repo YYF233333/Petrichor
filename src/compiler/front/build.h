@@ -127,21 +127,25 @@ struct ScriptReport {
 struct ExportRow {
 	std::string name;
 	uint32_t usage, hint;
+	std::optional<uint32_t> kind;
+	std::string class_name;
 	std::optional<std::string> text;
+	std::vector<std::pair<std::string, std::vector<std::pair<std::string, int64_t>>>> parts;
+	std::vector<uint64_t> numbers;
 	wire::View type;
 	wire::ConstVal initial;
 };
 
 struct Numbered {
 	wire::DeclId decl;
-	std::string name;
-	std::vector<std::pair<std::string, int64_t>> cases;
+	std::vector<int64_t> cases;
 };
 
 struct ExportClass {
 	wire::DeclId decl;
 	std::string inner;
 	std::optional<wire::ClassRef> parent;
+	std::vector<wire::View> generic_bases;
 	std::vector<ExportRow> properties;
 };
 
