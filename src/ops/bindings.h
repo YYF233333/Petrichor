@@ -7,6 +7,21 @@
 
 namespace petrichor::ops {
 
+enum class Forward {
+	NONE,
+	CALL,
+	CALLV,
+	EMIT,
+	PROPAGATE,
+	GROUP,
+	GROUP_FLAGS,
+	RECURSIVE,
+	RPC,
+	RPC_ID,
+	INPUTS
+};
+Forward forwards_name(std::string_view p_method);
+
 // The static method returning Error for a registered Class.method (§6.2).
 // Both the snapshot and the runtime look up the original name, without try_.
 const char *error_getter(std::string_view p_class_dot_method);

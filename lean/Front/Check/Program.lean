@@ -94,7 +94,7 @@ private def methodCall (v : DeclView) (row : Lean.Name) (ps : List Ty) (t : Ty) 
   let checks := (ps.zip ranges).zipIdx.filterMap fun ((p, range), i) =>
     if Ops.Engine.needsAlive (objectType p) (p matches .option _) then some (i, ArgumentCheck.alive)
     else range.map fun r => (i, .fits r.bounds)
-  let failure := if tried then some "failed"
+  let failure := if tried || Check.Builtin.Host.forwards.contains (v.text m) then some "failed"
     else if Ops.Engine.nullFault tried (objectType t) (t matches .option _) then some "null" else none
   return some { name := (if tried then "engine.try." else "engine.call.") ++ member, checks, failure }
 

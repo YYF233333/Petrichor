@@ -174,6 +174,17 @@ const char *error_getter(std::string_view p_class_dot_method) {
 	return row ? row->getter : nullptr;
 }
 
+Forward forwards_name(std::string_view p_method) {
+	static constexpr struct {
+		std::string_view name;
+		Forward how;
+	} methods[] = {
+#include "ops/forwards.gen.inc"
+	};
+	const auto *row = find(methods, std::size(methods), [&](const auto &m) { return m.name == p_method; });
+	return row ? row->how : Forward::NONE;
+}
+
 std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, EngineReply p_reply, bool p_held_alone) {
 	RequestLine line;
 	const bool tried = p_reply == EngineReply::TRIED;
@@ -205,8 +216,9 @@ std::string engine_sigma_line(std::string_view p_class_dot_method, const std::ve
 		ok.payload.push_back(tried ? "Result[" + p_result->text + ", int]" : p_result->text + (p_result->object && !null_fault ? "?" : ""));
 	}
 	line.replies.push_back(ok);
-	if (tried || null_fault) {
-		line.replies.push_back({ tried ? "failed" : "null", { "Fault" }, "fault" });
+	const auto method = p_class_dot_method.substr(p_class_dot_method.rfind('.') + 1);
+	if (tried || null_fault || forwards_name(method) != Forward::NONE) {
+		line.replies.push_back({ null_fault ? "null" : "failed", { "Fault" }, "fault" });
 	}
 	return request_line(line);
 }

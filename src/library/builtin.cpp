@@ -157,13 +157,19 @@ void call(const Function &f, const void *const *p_args, void *r_out) {
 	switch (row.kind) {
 		case Builtin::METHOD:
 			// callv and bindv unpack the array (6b1d992 core/variant/callable.cpp:72-85,133-144).
-			if (row.type == GDEXTENSION_VARIANT_TYPE_CALLABLE && count == 2 && f.types[1] == Variant::ARRAY &&
-					static_cast<const Array *>(p_args[1])->is_read_only()) {
+			if (row.type == GDEXTENSION_VARIANT_TYPE_CALLABLE && count == 2 && f.types[1] == Variant::ARRAY) {
 				const auto &items = *static_cast<const Array *>(p_args[1]);
 				const Array given = Handed(items).items(items);
 				const void *args[] = { &given };
 				f.method(base, args, r_out, 1);
 				break;
+			}
+			if (row.type == GDEXTENSION_VARIANT_TYPE_SIGNAL && count == 3 && f.types[1] == Variant::CALLABLE) {
+				if (Callable target = *static_cast<const Callable *>(p_args[1]); Handed::rebind(target)) {
+					const void *args[] = { &target, p_args[2] };
+					f.method(base, args, r_out, 2);
+					break;
+				}
 			}
 			f.method(base, p_args + 1, r_out, int32_t(count - 1));
 			break;
@@ -252,7 +258,7 @@ uint32_t run_request(exec::Thread &, void *p_context, const Slot *p_args, Slot *
 		if (!signal) {
 			target = *static_cast<const Callable *>(args[0]);
 		}
-		if (signal ? reaches_class(*static_cast<const Signal *>(args[0]), given) : !given.prepare(target)) {
+		if (!(signal ? given.prepare(*static_cast<const Signal *>(args[0])) : given.prepare(target))) {
 			*r_payload = fault_slot(FaultKind::ObjectFreed);
 			return 1;
 		}

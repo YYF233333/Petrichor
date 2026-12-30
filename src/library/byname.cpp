@@ -269,10 +269,13 @@ FaultKind rows::callable_rpc(const Callable &a0, int64_t a1, const Array &a2) {
 		return FaultKind::CallFailed;
 	}
 	const Variant peer = a1;
-	Handed args;
-	args.add(peer);
-	args.add(a2);
-	return call(Variant(a0), "rpc_id", args).fault ? FaultKind::CallFailed : FaultKind::NONE;
+	Handed args(a2);
+	Callable target = a0;
+	if (!args.prepare(target, false)) {
+		return FaultKind::ObjectFreed;
+	}
+	args.at.insert(args.at.begin(), &peer);
+	return call(Variant(target), "rpc_id", args).fault ? FaultKind::CallFailed : FaultKind::NONE;
 }
 
 Or<Variant> rows::object_call(ObjectRef a0, const StringName &a1, const Array &a2) {

@@ -468,6 +468,56 @@ author | ch6/freed-out.pet | 6.3.2.1h2: a signal that would hand it on so is not
 author | ch6/freed-out.pet | 6.3.2.1h2: nor is one that is sent by its name
 author | ch6/freed-out.pet | 6.3.2.1h2: nor a bare one
 author | ch6/freed-out.pet | 6.3.2.1h: a Variant takes it, and it is still the one that it was
+review | ch6/freed-connections.pet | 6.3.2.1h2: with an object bound that is gone by now, each way to send the signal is an error, and nobody gets it
+review | ch6/freed-connections.pet | 6.3.2.1h2: a signal of the engine's own is no other
+review | ch6/freed-connections.pet | 6.3.2.1h1 6.3.2.1h2: so it is with connections that wait for the end of the frame or serve once, which stay as they were
+review | ch6/freed-connections.pet | 6.3.2.1h2: nor does it help to have a method of nodes or groups send the signal, now or later
+review | ch6/freed-connections.pet | 6.3.2.1h2: `propagate_call` asks the connections of all the nodes below before the first one sends
+review | ch6/freed-connections.pet | 6.3.2.1h1 6.3.2.1h2: it is the same whether the object goes before or after `bind`, and with a list of whatever kind for `bindv`
+review | ch6/freed-connections.pet | 6.3.2.1h2: a list that the method of the connection takes apart is looked into, sent or bound
+review | ch6/freed-connections.pet | 6.3.2.1h2: so is one that goes on to `propagate_call`, by this node and by those below, each with its own methods
+review | ch6/freed-connections.pet | 6.3.2.1h1 6.3.2.1h2: a connection that sends another signal leads to the connections of that one
+review | ch6/freed-connections.pet | 6.3.2.1h2: the sender that a connection adds comes before what is bound, so the bound object is the second argument
+review | ch6/freed-connections.pet | 6.1.2.1d1 6.3.2.1h 6.3.2.1h2: a Variant takes the object from a connection, and it is still the one that it was
+review | ch6/freed-connections.pet | 5.3.5.2b 6.3.2.1h2: a signal that leads back to itself by a connection that serves once ends as it did
+review | ch6/freed-connections.pet | 6.3.2.1h2: an object whose signals are blocked sends nothing, so there is nothing to refuse
+review | ch6/freed-connections.pet | 6.3.2.1h2: a signal that is sent again with what it brought along is looked at again for that
+review | ch6/freed-connections.pet | 6.3.2.1h2: the same signal can be sent on twice, with arguments that are fine and with others that are not
+review | ch6/freed-connections.pet | 6.3.2.1h 6.3.2.1h2: also through the methods of nodes and groups that write a property or call for others
+review | ch6/freed-connections.pet | 5.3.5.1a 5.3.5.2b 6.3.2.1h2: a connection that counts serves once more, so it is there for the second time
+review | ch6/freed-connections.pet | 5.3.5.2c 6.3.2.1h2: looking ahead takes no longer than the signal, however many ways lead back to it
+review | ch6/freed-connections.pet | 6.1.1c 6.3.2.1h2: looking ahead runs no code of the script, which could free what was looked at before
+review | ch6/freed-connections.pet | 6.3.2.1h2: a connection that leads back without end hides nothing of what the next one hands over
+review | ch6/freed-connections.pet | 6.1.2.1d1 5.3.5.2c 6.3.2.1h: nor is an object that is gone refused there, as only Variants take it
+review | ch6/freed-connections.pet | 5.3.5.2c 6.3.2.1h2: looking ahead also ends where the ways only fork, or where a list has itself in it
+review | ch6/freed-connections.pet | 6.3.2.1h 6.3.2.1h2: a path that ends at a Variant takes the object, one that ends at a node's `owner` does not, and nobody is asked for the way there
+review | ch6/freed-connections.pet | 5.3.5.1a 5.3.5.2b 6.3.2.1h2: a connection that serves once and is counted later is there for the second time as well
+review | ch6/freed-connections.pet | 4.4.4.2c 6.1.2.2a 6.3.2.1h2: who else hears the signal gets the very list that an Expression takes its inputs from
+review | ch6/freed-callables.pet | 6.1.1c: the method gets no object from a Callable that goes to the engine later
+review | ch6/freed-callables.pet | 6.1.2.2a: a list that is bound is still the same one when the engine keeps the Callable
+review | ch6/freed-callables.pet | 4.2.3.4 6.1.2.1d1 6.3.2.1h: with something bound, a method as a value still takes an object that is gone
+review | ch6/freed-callables.pet | 6.1.2.2a 6.3.2.1h1: a read-only list with itself and a packed array in it can be queued
+review | ch6/freed-lambda/main.pet | 6.1.2.1d1 6.3.2.1h: a lambda of GDScript takes an object that is gone, whatever its name
+review | ch6/freed-in-arrays.pet | 6.1.1c: `call_thread_safe`
+review | ch6/freed-in-arrays.pet | 6.1.1c: `call_deferred_thread_group`
+review | ch6/freed-in-arrays.pet | 6.1.1c: `call_group`
+review | ch6/freed-in-arrays.pet | 6.1.1c: `call_group_flags`
+review | ch6/freed-in-arrays.pet | 6.1.1c: `rpc` that runs here
+review | ch6/freed-in-arrays.pet | 6.1.1c: `rpc` of the MultiplayerAPI
+review | ch6/freed-in-arrays.pet | 6.1.1c: `call_recursive` of a TreeItem
+review | ch6/freed-in-arrays.pet | 6.1.1c: `propagate_call` for a node and the one below
+review | ch6/freed-in-arrays.pet | 6.1.1c: `propagate_call` of `callv`
+review | ch6/freed-in-arrays.pet | 6.1.1c: `propagate_call` by its name
+review | ch6/freed-in-arrays.pet | 6.1.1c: `propagate_call` through a bare Callable
+review | ch6/freed-in-arrays.pet | 6.1.1c: the inputs of an Expression
+review | ch6/freed-in-arrays.pet | 6.1.1c: a list bound to a Callable that a Tween calls
+review | ch6/freed-in-arrays.pet | 6.1.1c: a list bound to a Callable on a signal that the engine sends
+review | ch6/freed-in-arrays.pet | 6.1.1c: an object bound to a Callable that a Tween calls
+review | ch6/freed-in-arrays.pet | 6.3.2.1h 6.3.2.1h1: where the rule about calls by name counts, a list is looked into before anything is called
+review | ch6/freed-in-arrays.pet | 6.1.2.1d1 6.3.2.1h: a Variant takes the object out of the list, and it is still the one that it was
+review | ch6/freed-in-arrays.pet | 6.1.2.2a: an array that is an argument itself is the same one at the other end, whatever is in it
+review | ch6/freed-in-arrays.pet | 6.1.1c: `rpc` with settings that came after a call that failed
+review | ch6/freed-script/main.pet | 6.3.2.1a 6.3.2.1h 6.3.2.1h2: the method of the base script takes the object, so nothing is refused
 review | ch3/static-values.pet | 4.2.3.3 4.2.3.5: static override identity across long base names and wider parameter lists
 review | ch3/static-values.pet | 4.2.3.1 4.2.3.5 6.3.3a: instance override with wider signature keeps one identity through class, base, interface and Callable
 review | ch3/static-values.pet | 2.6.3.2e: a static method of the engine asks for the object before it too

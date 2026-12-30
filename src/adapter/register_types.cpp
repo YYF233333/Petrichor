@@ -4,6 +4,7 @@
 #include "adapter/pet_language.h"
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
+#include "library/handed.h"
 #include "library/native.h"
 
 #include <godot_cpp/classes/editor_plugin_registration.hpp>
@@ -36,6 +37,7 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 		return;
 	}
 	library::init_natives();
+	library::init_handed();
 	GDREGISTER_INTERNAL_CLASS(PetLanguage);
 	GDREGISTER_CLASS(PetScript);
 	GDREGISTER_INTERNAL_CLASS(PetLoader);
@@ -64,6 +66,7 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 		return;
 	}
 	Runtime::get().clear();
+	library::clear_handed();
 	ResourceLoader::get_singleton()->remove_resource_format_loader(loader);
 	loader.unref();
 #ifdef TOOLS_ENABLED
