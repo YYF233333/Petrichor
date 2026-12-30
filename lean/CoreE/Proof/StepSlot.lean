@@ -364,10 +364,10 @@ private theorem branch_step {arms : Array Arm} {tag : String} {b : BlockId} {des
     (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hb : fr.blk (kprog cx es) = blk) (endpc : blk.stmts.toList.drop fr.pc = [])
     (hed : blk.edge = .case (.var x) arms) (hv : evalAtom fr.env (.var x) = some v)
-    (ht : caseTag v = some (tag, [])) (hf : findArm arms tag = some (branch tag b))
+    (ht : caseTag v = some (tag, [])) (hshell : v.shell = []) (hf : findArm arms tag = some (branch tag b))
     (hd : ke.blocks[b.toNat]? = some dest) :
     tK (kprog cx es) h (single fr store tr) = single (enterBlock fr b) store tr := by
-  refine case_step (arm := branch tag b) rfl rfl hb endpc hed hv ht hf ?_
+  refine case_step (arm := branch tag b) rfl rfl hb endpc hed hv ht hf hshell ?_
   simp [takeArm, goto, branch, Program.entry, A.entry, S.entry, hd, evalAtoms, Env.bind_nil_right, enterBlock]
 
 variable {s : UInt32} {sto : Storage}
@@ -479,7 +479,7 @@ private theorem full_arm {arm first : Arm} {ty t : TyId}
   obtain ⟨f, take, hfb, hpc, Af, _, hev⟩ := arm_lands (vals := [v]) S A (by simp [hc]) hb
     (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) hz ha hp hzf hpf hzn hpn lz rfl fr.held []
   have find : findArm #[first, arm] arm.tag = some arm := by simp [findArm, hfirst, tag]
-  rw [single, case_step rfl rfl hblk endpc hed hv (by simp [caseTag, tag]) find take]
+  rw [single, case_step rfl rfl hblk endpc hed hv (by simp [caseTag, tag]) find rfl take]
   exact plain (fr := { f with held := fr.held ++ [] }) { Af with ledger := by simpa using A.ledger } hc run (hpf y (by simp))
     (by simpa [evalAtoms, Option.bind_eq_some_iff] using hev) Af.agree
     (Or.inl (at_target (fr := { f with held := fr.held ++ [] }) S.lowered (hfb ▸ hw) hpc))
@@ -507,7 +507,7 @@ private theorem zero_arm {arm first : Arm} {ty t : TyId} {lit : Lit}
   subst hfirst
   obtain ⟨f, take, hfb, hpc, Af, hev⟩ := lit_lands (t := { block := arm.target.block, args := #[.lit lit] }) S A
     (by simp [hc]) hb (by simp [hed, Edge.targets]) rfl hl hp (hpf y (by simp)) "Empty"
-  rw [single, case_step rfl rfl hblk endpc hed hv (by simp [caseTag]) (by simp [findArm]) take]
+  rw [single, case_step rfl rfl hblk endpc hed hv (by simp [caseTag]) (by simp [findArm]) rfl take]
   exact plain Af hc run (hpf y (by simp)) hev Af.agree (Or.inl (at_target S.lowered (hfb ▸ hw) hpc))
 
 private theorem load_step {none_ : Target} {arm : Arm}
@@ -559,7 +559,7 @@ private theorem load_step {none_ : Target} {arm : Arm}
       obtain ⟨err, herr, impl⟩ := S.lowered.blocks _ _ hw
       simp only [fail]
       refine .prepend (fun _ => rfl) load (Or.inr (Prod.ext run.symm rfl)) (.one (fun _ => rfl) ?_)
-      rw [branch_step (fr := g) (tag := "Empty") S A1 hblk hend hed hv rfl rfl herr]
+      rw [branch_step (fr := g) (tag := "Empty") S A1 hblk hend hed hv rfl rfl rfl herr]
       exact error_rel (fr := enterBlock g bad) { A1 with } hc run (Or.inl ⟨err, herr, impl⟩)
     | none =>
       simp only [EmptyTo, hemp] at goes

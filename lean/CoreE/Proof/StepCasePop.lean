@@ -6,7 +6,9 @@ payload (`split_agrees`), and a value that is only lent lends them.
 module
 
 public import CoreE.Proof.Split
+import all CoreK.Prims
 import all CoreK.Check
+import all CoreK.Value
 import all CoreK.Semantics
 import all CoreE.Semantics
 import all CoreE.Lower
@@ -53,18 +55,19 @@ private theorem impl_case {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W c ss
     (hc : c.ctl = .ret as) (hsk : c.sk = .case arms :: sk) :
     ss = [] ∧ ∃ x t whole tags, ∃ (armsK : List Arm), as = [.var x] ∧ ed = .case (.var x) armsK.toArray ∧
       caseArms cx.sig (T x) = some (t, whole, tags) ∧
-      (cx.sig.kindOf (T x) = .ctx → heldVar c.held (.var x) = false) ∧ armsK.length = arms.length ∧
+      (cx.sig.kindOf (T x) = .ctx → heldVar c.held (.var x) = false) ∧
+      (whole = true → cx.sig.owns (T x) = true → heldVar c.held (.var x) = true) ∧ armsK.length = arms.length ∧
       ∀ aa ∈ armsK.zip arms, ∃ parts tys, tags.lookup aa.2.1 = some parts ∧
         tys = (if whole then parts else parts.map cx.sig.lentTy) ∧ aa.2.2.1.length = tys.length ∧
         ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg cx c x t whole aa.2.1 tys aa.2.2.1 aa.2.2.2 sk) := by
   cases hi with
   | silent hs _ => cases hs <;> simp_all
-  | case he hk hca hnh _ _ hl ha =>
+  | case he hk hca hnh has _ _ hl ha =>
     rw [hc] at he
     rw [hsk] at hk
     cases he
     cases hk
-    exact ⟨rfl, _, _, _, _, _, rfl, rfl, hca, hnh, hl, ha⟩
+    exact ⟨rfl, _, _, _, _, _, rfl, rfl, hca, hnh, has, hl, ha⟩
   | _ => simp_all
 
 /-- The two searches stop at the same position, including when neither finds a tag. -/
@@ -184,11 +187,13 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
     (fresh : ∀ y ∈ ps, y ∉ c.live) (nd : ps.Nodup) (read : evalAtoms fr.env (ps.map .var) = some ws)
     {q : Program} (facts : PartFacts q) (howns : q.owns = cx.sig.owns) (typed : q.hasTys ws tys = true)
     (plain : whole = true → ∀ u ∈ tys, q.lent u = false)
-    (tokens : whole = true → v.v.tokens = ws.flatMap Value.tokens)
+    (tokens : whole = true → v.v.tokens = v.v.shell ++ ws.flatMap Value.tokens)
+    {remaining : List Value}
+    (erase : (if whole && heldVar c.held (.var x) then eraseAll fr.held v.v.shell else some fr.held) = some remaining)
     (pc : fr.pc = 0) (hw : W fr.block = some (armCfg cx c x t whole tag tys xs body sk ps)) :
     let st' := retTo cx.p cx.e st [v]
     st'.status = st.status ∧ st'.store = st.store ∧
-      ∃ σ' vs', Match cx ke T W eid σ' st' (armCfg cx c x t whole tag tys xs body sk ps) fr vs' := by
+      ∃ σ' vs', Match cx ke T W eid σ' st' (armCfg cx c x t whole tag tys xs body sk ps) { fr with held := remaining } vs' := by
   have hm := List.mem_of_find?_eq_some hf
   have hxs : xs.length = ps.length := hl.trans hp.symm
   have lend := lent_payload (σ := σ) (st := st) read fresh
@@ -214,6 +219,8 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
     exact ⟨rfl, rfl, σ, vs', m⟩
   cases ht : heldTag st.held v with
   | none =>
+    simp only [(heldTag_atom A.held hv).2 ht, Bool.and_false, Bool.false_eq_true, ite_false, Option.some.injEq] at erase
+    subst remaining
     refine stays (by split <;> first | exact unheld hv ht _ | rfl) ?_
     simp [retTo, hk, he, hf, ht, arity]
   | some u =>
@@ -222,6 +229,7 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
     have found : st.held.find? (·.tag == a.tag) = some a := find_tag A.unique hain
     cases whole with
     | false =>
+      simp at erase; subst remaining
       have aty : ∃ t', cx.p.sigma.opened a.ty = (t', false) := by
         have htx : a.ty = T x := by rw [← (A.vals a hain).2, hx]
         rw [htx]
@@ -245,7 +253,8 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
       have aty : cx.p.sigma.opened a.ty = (t, true) := by rw [← (A.vals a hain).2, hx]; exact ho
       simp only [ite_true] at htys
       subst htys
-      obtain ⟨σ', A', rel, below⟩ := split_agrees A hc hv hain htag read hp nd fresh hty facts howns typed (plain rfl) (tokens rfl)
+      simp only [((heldTag_atom A.held hv).1 _ ht).2, Bool.and_self, ite_true] at erase
+      obtain ⟨σ', A', rel, below⟩ := split_agrees A hc hv hain htag read hp nd fresh hty facts howns typed (plain rfl) (tokens rfl) erase
       have armsE : cx.p.sigma.armsOf t = some tags := ha
       have hr : retTo cx.p cx.e st [v] = { (splitHolding cx.p st a ws tys).1 with
           ctl := .eval body, kont := k, env := EEnv.bind st.env xs (splitHolding cx.p st a ws tys).2 } := by
@@ -279,7 +288,7 @@ theorem step_case_pop :
   obtain ⟨vf, _, kr⟩ := kr
   obtain ⟨sk, _, hsk, _⟩ := case_kont kr hn
   obtain ⟨blk, hb, hi⟩ := codeAt_first M.code (by simp [hc])
-  obtain ⟨hend, x, t, whole, tags, armsK, rfl, hedge, hca, hnh, hl, ha⟩ := impl_case hi hc hsk
+  obtain ⟨hend, x, t, whole, tags, armsK, rfl, hedge, hca, hnh, has, hl, ha⟩ := impl_case hi hc hsk
   have hv : VAgree (Match.ctx σ st c fr) v (.var x) := by cases vals; assumption
   have ev : evalAtom fr.env (.var x) = some v.v := hv.1
   have hblk : fr.blk (kprog cx es) = blk := by simp [CoreK.Frame.blk, Program.entry, M.entry, S.entry, hb]
@@ -306,19 +315,58 @@ theorem step_case_pop :
     rw [hedge, Edge.targets, Array.toList_map, List.toList_toArray]
     exact List.mem_map_of_mem (List.mem_of_find?_eq_some hK)
   have zlen : zs.length = ws.length := by rw [← hz, Array.length_toList]; exact harity.symm
+  have fair0 : Fair (kprog cx es) h (⟨[fr], s.store, .run⟩, tr) := hs' ▸ F
+  obtain ⟨tx, fit⟩ := fair0.scrutinee hblk hpc hedge (by simp [Program.entry, M.entry, S.entry]) S.lowered.types hv'
+  have charge : caseHeld (kprog cx es) fr (.var x) v.v =
+      (if whole && heldVar c.held (.var x) then eraseAll fr.held v.v.shell else some fr.held) := by
+    simp only [caseHeld, tx]
+    have ho : (kprog cx es).opened (T x) = cx.sig.opened (T x) := by
+      simp only [Program.opened, kindOf_entries, lent_entries]
+    rw [ho]
+    by_cases ctx : cx.sig.kindOf (T x) = .ctx
+    · obtain ⟨k, i, hv⟩ := Value.ofKind_ctx (ofKind_of_fits (by rw [kindOf_entries]; exact ctx) rfl fit)
+      simp [hv, Value.shell, eraseAll, hnh ctx]
+    have open_ : cx.sig.opened (T x) = (t, whole) := by
+      unfold caseArms at hca
+      rw [ite_eq_right (by simpa using ctx)] at hca
+      cases e : cx.sig.opened (T x) with
+      | mk a b =>
+        rw [e] at hca
+        simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hca
+        obtain ⟨_, _, rfl, rfl, _⟩ := hca
+        rfl
+    rw [open_]
+    cases whole with
+    | false => simp
+    | true =>
+      cases owns : cx.sig.owns (T x) with
+      | true => simp [has rfl owns]
+      | false =>
+        have lent := ((opened_ok (p := kprog cx es) (ho.trans open_) fit).2 rfl).2
+        have zero := tokens_of_free (sigma_facts (check_sigma F.checked)).parts fit lent ((owns_entries es _).trans owns)
+        have sh : v.v.shell = [] := by cases e : v.v <;> first | rfl | simp [e, Value.tokens] at zero
+        simp [sh, eraseAll]
+  obtain ⟨remaining, er⟩ : ∃ r, caseHeld (kprog cx es) fr (.var x) v.v = some r := by
+    cases er : caseHeld (kprog cx es) fr (.var x) v.v with
+    | some r => exact ⟨r, rfl⟩
+    | none =>
+      have bad := fair0.step.not_stuck .unheld
+      rw [tK_run rfl] at bad
+      simp [step, hblk, hpc, execEdge, hedge, ev, hct, hfind, er, CoreK.State.stuck] at bad
   obtain ⟨f, take, block, pc, Af, keep, read⟩ := arm_lands S M.toAgrees (by simp [hc]) hb binds target hz args hp zf pf
-    zn pn zlen (by rw [pl, ← zl, zlen]) fr.held []
-  have Af : Agrees cx ke T W eid σ st c { f with held := fr.held ++ [] } vs :=
-    { Af with ledger := by simpa using M.ledger }
+    zn pn zlen (by rw [pl, ← zl, zlen]) remaining []
+  rw [List.append_nil] at take
+  have Af : Agrees cx ke T W eid σ st c { f with held := fr.held } vs :=
+    { Af with ledger := M.ledger }
   have hvf : VAgree (Match.ctx σ st c f) v (.var x) := by
     have below := M.ctlTags
     rw [hret] at below
     have := LRel.keep keep (.cons hv .nil) (fun z hz => by
       rw [Cfg.live, List.mem_eraseDups, hc]; exact List.mem_append_right _ hz) below
     cases this; assumption
-  have moved : tK (kprog cx es) h (s, tr) = ((⟨[{ f with held := fr.held ++ [] }], s.store, .run⟩ : CoreK.State), tr) := by
+  have moved : tK (kprog cx es) h (s, tr) = ((⟨[{ f with held := remaining }], s.store, .run⟩ : CoreK.State), tr) := by
     rw [hs', tK_quiet rfl (by simp [eventK, hblk, hpc, hedge]) (by simp [waitsK, hblk, hpc, hedge])]
-    simp [step, hblk, hpc, execEdge, hedge, ev, hct, hfind, take]
+    simp [step, hblk, hpc, execEdge, hedge, ev, hct, hfind, er, take]
   -- The block's parameters have the types of the parts.
   have fair := (moved ▸ F.step : Fair (kprog cx es) h _)
   obtain ⟨dest, hd, hps⟩ := hp
@@ -343,7 +391,7 @@ theorem step_case_pop :
     simp only [ite_true] at htys
     subst htys
     exact facts.plain (by rw [kindOf_entries]; exact armsOf_parts ht hlook u hu) (by rw [lent_entries]; exact hlent)
-  have tokens : whole = true → v.v.tokens = ws.flatMap Value.tokens := by
+  have tokens : whole = true → v.v.tokens = v.v.shell ++ ws.flatMap Value.tokens := by
     intro hwh
     refine htok.resolve_right fun ⟨⟨i, e⟩, lends⟩ => ?_
     -- A context lends the running task, and no part of a value is a borrow.
@@ -357,7 +405,7 @@ theorem step_case_pop :
     simp [Program.lent, Program.borrowish, hk] at this
   rw [← block] at hw
   obtain ⟨status, store, σ', vs', m⟩ := arm_ret S.lowered Af hc hvf hk hsk hct hE hca hnh hlook htys hxs pl ty pf pn read
-    facts (funext (owns_entries es)) typed plain tokens pc hw
+    facts (funext (owns_entries es)) typed plain tokens (charge.symm.trans er) pc hw
   change SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) (tK (kprog cx es) h (s, tr))
   rw [tE_quiet hrun (by simp [eventE, hret]) (by simp [waitsE, hret]), moved]
   simp only [stepE, hrun, hret]

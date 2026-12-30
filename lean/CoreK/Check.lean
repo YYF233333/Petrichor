@@ -384,27 +384,47 @@ request that releases it. One for `Object` speaks for `Object` alone. -/
 def Program.classHolds (p : Program) (n : String) : Bool :=
   n == "Object" || (p.chain n).any fun m => m == "RefCounted" || (p.releases m && (m == n || m != "Object"))
 
-/-- A value of type `t` carries a holding for what it is itself, not for a part
-of it (§8.2.1). A type parameter, an existential and a type not taken yet
-count, as anything may stand there. -/
-def Program.ownLeaf (p : Program) (t : TyId) : Bool :=
-  match p.kindOf t with
+def covariantSum (n : String) : Bool := ["Option", "Result", "Settled"].contains n
+
+/-- Types held by value. A cycle reaches its starting type again. -/
+def Program.contained (p : Program) (t : TyId) (stop : TyId → Bool := fun _ => false) : List TyId := go (p.types.size + 1) [t] []
+where
+  go : Nat → List TyId → List TyId → List TyId
+    | 0, _, seen => seen
+    | n + 1, front, seen =>
+      let next := (front.flatMap fun u => if stop u then [] else (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
+      if next.isEmpty then seen else go n next (seen ++ next)
+
+/-- A holding of a leaf itself (§8.2.1). For an unknown type, anything
+may stand there. -/
+def Program.ownLeaf (p : Program) (t : TyId) (k : Kind) : Bool :=
+  match k with
   | .cls .task | .text _ | .handle | .variant | .seg _ | .other => true
   | .cls _ => (p.nameOf t).any fun n => p.isIface n || p.classHolds n
   | _ => false
 
-/-- A value of type `t` carries a holding (§8.2.1): the type or one of which it
-has values in it does so for itself. The search stops at types it has met, as
-a struct can contain itself through `T?`. No proof looks at the search:
-`checkSigma` verifies that the parts of a type that carries none carry none,
-and a type too many here only releases what holds nothing. -/
-def Program.owns (p : Program) (t : TyId) : Bool := go (p.types.size + 2) [t] []
-where
-  go : Nat → List TyId → List TyId → Bool
-    | 0, _, _ => true
-    | n + 1, front, seen =>
-      let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
-      front.any p.ownLeaf || (!next.isEmpty && go n next (seen ++ next))
+/-- Return the finished types, or stop at a holding. With a target, stop
+only on a cycle through that type. A shared part is not a cycle unless it
+is still on the path. A Seg is itself a handle. -/
+def Program.visitParts (p : Program) (target : Option TyId) :
+    Nat → List TyId → List TyId → TyId → Option (List TyId)
+  | 0, _, _, _ => none
+  | n + 1, path, done, t =>
+    if done.contains t then some done else
+    if path.contains t then (if target.all (· == t) then none else some done) else
+    let k := p.kindOf t
+    if target.isNone && p.ownLeaf t k then none else
+    let parts := match k with | .seg _ => [] | _ => k.parts
+    (parts.foldlM (p.visitParts target n (t :: path)) done).map (t :: ·)
+
+/-- A recursive declaration has its own node. Covariant sums stay inline:
+a view of their arguments must preserve the layout. -/
+def Program.boxed (p : Program) (t : TyId) : Bool :=
+  (p.nameOf t).any fun n => !covariantSum n && (p.visitParts (some t) (p.types.size + 1) [] [] t).isNone
+
+/-- A value carries a holding if it reaches a held leaf or a cycle of parts (§8.2.1). -/
+def Program.owns (p : Program) (t : TyId) : Bool :=
+  (p.visitParts none (p.types.size + 1) [] [] t).isNone
 
 /-- Only arrays have the same representation with and without Variant arguments. -/
 def Program.bareBox (p : Program) (t : TyId) : Option String :=
@@ -418,8 +438,6 @@ def Program.viewType (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
   | .ctx | .opt _ | .ticket _ | .ref _ | .unowned _ | .other => false
   | _ => true
-
-def covariantSum (n : String) : Bool := ["Option", "Result", "Settled"].contains n
 
 /-- Inside a task or scene the result type can change without changing
 the representation of the handle. A raw class forgets its arguments.

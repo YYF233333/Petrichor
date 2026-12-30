@@ -168,6 +168,29 @@ theorem Fair.resume_type {fr : CoreK.Frame} {store : Store} {tr : List Event} {b
     simp [resumeType, he, H]
   · cases hchk
 
+theorem Fair.scrutinee {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Block} {x : VarId}
+    {arms : Array Arm} {T : VarId → TyId} {ke : Entry} {v : Value}
+    (F : Fair k h (⟨[fr], store, .run⟩, tr)) (hblk : fr.blk k = blk) (hpc : ¬fr.pc < blk.stmts.size)
+    (hed : blk.edge = .case (.var x) arms) (he : k.entry fr.entry = ke) (types : TypesOk ke T)
+    (hv : fr.env.get x = some v) : (ctxOf k fr.entry).varTy x = T x ∧ k.Fits v (T x) := by
+  obtain ⟨ec, hi⟩ := F.inv
+  simp only [CoreK.Inv, StackOk] at hi
+  obtain ⟨-, ⟨_, _, hpcle, _, hcheck, hrel⟩, -⟩ := hi
+  subst hblk
+  have hchk := checkFrom_edge hcheck hpc
+  rw [hed] at hchk
+  simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
+  have hx := hchk.1
+  rw [← Nat.le_antisymm hpcle (Nat.le_of_not_lt hpc)] at hx
+  obtain ⟨w, hw, hwt⟩ := hrel.env x hx
+  obtain rfl := Option.some.inj (hw.symm.trans hv)
+  suffices e : (ctxOf k fr.entry).varTy x = T x from ⟨e, by rwa [← e]⟩
+  subst he
+  have site := types x
+  simp only [Ctx.inScope, Ctx.varTy, ctxOf] at hx ⊢
+  simp only [Program.entry] at site
+  split at hx <;> simp_all only [Bool.false_eq_true]
+
 /-- A `case` in a fair run: the value has a tag, there is an arm for it that
 binds as many names as the payload has values. What the value has to release is
 what they have, unless it is a context, whose `run` arm lends the running task:
@@ -177,7 +200,7 @@ theorem Fair.case {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
     (hed : blk.edge = .case (.var x) arms) :
     ∃ v tag ws arm, fr.env.get x = some v ∧ caseTag v = some (tag, ws) ∧ findArm arms tag = some arm ∧
       ws.length = arm.binds.size ∧
-      (v.tokens = ws.flatMap Value.tokens ∨ (∃ i, v = .ctx .run i) ∧ ∀ z tb y ty, arm.binds = #[z] →
+      (v.tokens = v.shell ++ ws.flatMap Value.tokens ∨ (∃ i, v = .ctx .run i) ∧ ∀ z tb y ty, arm.binds = #[z] →
         arm.target.args = #[.var z] → (k.entry fr.entry).blocks[arm.target.block.toNat]? = some tb →
         tb.params = #[(y, ty)] → ∃ a, k.kindOf ty = .ref a) := by
   obtain ⟨ec, hi⟩ := F.inv

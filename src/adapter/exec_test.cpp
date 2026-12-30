@@ -69,6 +69,7 @@ void PetExecTest::_bind_methods() {
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("last_report"), &PetExecTest::last_report);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("take_report"), &PetExecTest::take_report);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("live_nodes"), &PetExecTest::live_nodes);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("depth"), &PetExecTest::depth);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("finds_binding", "handle"), &PetExecTest::finds_binding);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("record_stack", "record"), &PetExecTest::record_stack);
@@ -192,6 +193,10 @@ String PetExecTest::last_report() {
 String PetExecTest::take_report() {
 	std::lock_guard<std::mutex> lock(log_mutex);
 	return godot_string(std::exchange(report, {}));
+}
+
+int64_t PetExecTest::live_nodes() {
+	return exec::live_nodes();
 }
 
 int64_t PetExecTest::depth() {

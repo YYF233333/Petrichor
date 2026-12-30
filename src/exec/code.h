@@ -10,7 +10,7 @@
 // into the current frame; a pc operand an index into the image's code. Each
 // edge with arguments to its target goes through a JUMP that moves them.
 //
-// A part of a value is the slots it has in the whole: `field`, `borrow`,
+// Except for nodes, a part of a value is the slots it has in the whole: `field`, `borrow`,
 // `view`, an arm's payload and the parameters of a block that one edge alone
 // enters have no code (Loader::name).
 //
@@ -23,6 +23,9 @@
 //   MATCH    slot n (value pc)*n           the pc of the first slot with the value, else the last pc
 //   MOVE     dst src width
 //   MAKE     dst n (src width)*n           the pieces of a value one after another
+//   NODE     dst type case n (src width)*n
+//   FIELD    dst src offset width         borrow from a node
+//   UNPACK   src type take arm_offset*     as ASK, moving or lending each part
 //   ALL      dst n slot*n                  dst and every slot true: a check's reads
 //   LOAD     storage dst n (slot width)*n result_type
 //   READ     storage dst n (slot width)*n content_width  a check reads content and success
@@ -84,6 +87,9 @@ enum Op : uint32_t {
 #define PETRICHOR_PRIM(m_name, ...) OP_PRIM_##m_name,
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
+	OP_NODE,
+	OP_FIELD,
+	OP_UNPACK,
 	OP_COUNT,
 };
 
@@ -121,6 +127,8 @@ struct alignas(8) Frame {
 };
 static_assert(sizeof(Frame) % sizeof(Slot) == 0, "slots follow the header");
 constexpr size_t FRAME_HEADER_SLOTS = sizeof(Frame) / sizeof(Slot);
+
+const uint32_t *node_step(const Image &p_image, const uint32_t *p_pc, Slot *p_frame);
 
 // Runs from `p_pc` in `p_base` until that frame ends, parks (at `r_park`),
 // waits or is stuck.

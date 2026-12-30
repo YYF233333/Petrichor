@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <unordered_set>
 
 using namespace godot;
 
@@ -168,7 +169,10 @@ bool crosses(const Type &p_type, Place p_place) {
 	}
 }
 
-bool is_ready(const Type &p_type, std::string &r_why) {
+static bool is_ready(const Type &p_type, std::string &r_why, std::unordered_set<const Type *> &r_seen) {
+	if (p_type.body && !r_seen.insert(&p_type).second) {
+		return true;
+	}
 	if (is_container(p_type)) {
 		// A class of another file has no program here yet.
 		for (const Type *item : p_type.args) {
@@ -176,7 +180,7 @@ bool is_ready(const Type &p_type, std::string &r_why) {
 				continue;
 			}
 			if (item && (is_container(*item) || item->kind == ValueKind::FUNC)) {
-				if (!is_ready(*item, r_why)) {
+				if (!is_ready(*item, r_why, r_seen)) {
 					return false;
 				}
 			} else if (!item || !crosses(*item, Place::ITEM) || !knows_class(*item)) {
@@ -190,16 +194,21 @@ bool is_ready(const Type &p_type, std::string &r_why) {
 		const exec::Signature all(p_type);
 		std::vector<const Type *> parts = all.params;
 		parts.insert(parts.end(), { all.rest, all.result });
-		return std::all_of(parts.begin(), parts.end(), [&](const Type *p_part) { return !p_part || !crosses(*p_part) || is_ready(*p_part, r_why); });
+		return std::all_of(parts.begin(), parts.end(), [&](const Type *p_part) { return !p_part || !crosses(*p_part) || is_ready(*p_part, r_why, r_seen); });
 	}
 	for (const auto &now : p_type.cases) {
 		for (const auto &part : now.parts) {
-			if (!is_ready(*part.type, r_why)) {
+			if (!is_ready(*part.type, r_why, r_seen)) {
 				return false;
 			}
 		}
 	}
 	return true;
+}
+
+bool is_ready(const Type &p_type, std::string &r_why) {
+	std::unordered_set<const Type *> seen;
+	return is_ready(p_type, r_why, seen);
 }
 
 bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse p_use) {

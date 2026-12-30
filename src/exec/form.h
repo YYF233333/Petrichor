@@ -25,7 +25,6 @@ struct Form {
 	// it has parts of, and why.
 	enum Why {
 		UNKNOWN,
-		ENDLESS, // It has parts of its own type, and Core-K does not say yet who frees such a value.
 		WIDE,
 	};
 	k::TyId missing = NO_TYPE;

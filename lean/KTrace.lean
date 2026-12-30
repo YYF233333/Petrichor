@@ -79,10 +79,10 @@ where
         guard (tag == "Full")
         let .pair v _ ← parts [a] | none
         return .full v
-      | .sum arms => return .arm tag (← parts (← arms.lookup tag))
+      | .sum arms => return p.made (p.deref t) (some tag) (← parts (← arms.lookup tag)).items
       | .prod ts =>
         guard tag.isEmpty
-        parts ts
+        return p.made (p.deref t) none (← parts ts).items
       | _ => parseLeaf s
 
 def parseValues (p : Program) (ts : List TyId) (texts : List String) : Option (List Value) := do

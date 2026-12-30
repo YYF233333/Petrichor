@@ -31,6 +31,7 @@ var alone := false
 var steps := []
 var objects := 0
 var orphans := 0
+var layers := 0
 var pause := 2
 var released := false
 
@@ -80,6 +81,7 @@ func begin() -> bool:
 	alone = path.ends_with("k")
 	objects = monitor(Performance.OBJECT_COUNT)
 	orphans = monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+	layers = PetExecTest.live_nodes()
 	# Alone, each case has classes of its own, which nothing has initialized.
 	var script := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE if alone else ResourceLoader.CACHE_MODE_REUSE) as Script
 	if script == null or not script.can_instantiate():
@@ -105,6 +107,6 @@ func end() -> void:
 func count() -> void:
 	var nodes := monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) - orphans
 	var left := monitor(Performance.OBJECT_COUNT) - objects - nodes if alone else 0
-	say({"case": case[0], "steps": steps, "released": seen.take(), "left": left, "nodes": nodes})
+	say({"case": case[0], "steps": steps, "released": seen.take(), "left": left, "nodes": nodes, "layers": PetExecTest.live_nodes() - layers})
 	released = false
 	case = []

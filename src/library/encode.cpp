@@ -89,7 +89,7 @@ struct Encoder {
 			return false;
 		}
 		const exec::Case &now = p_type.case_of(p_at);
-		const auto part = [&](size_t p_index, Variant &r_part) { return encode(*now.parts[p_index].type, p_at + now.parts[p_index].offset, r_part); };
+		const auto part = [&](size_t p_index, Variant &r_part) { return encode(*now.parts[p_index].type, p_type.data(p_at) + now.parts[p_index].offset, r_part); };
 		if (is_option(p_type)) {
 			if (now.parts.empty()) {
 				r_value = Variant();

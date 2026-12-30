@@ -403,8 +403,8 @@ theorem making_ok {t : TyId} {name : String} {vs : List Value} {tag : Option Str
         | nil => cases hv
         | cons u us =>
           simp only [Program.hasTys, Bool.and_eq_true] at hv
-          simp [Program.Fits, Program.made, hk, Value.product, Program.hasTy, Program.deref, hasTyAll_product, hv.1, hv.2]
-    · cases vs <;> simp [Program.made, hk, Value.product, Value.inCtx]
+          cases hb : p.boxed t <;> simp [Program.Fits, Program.made, hk, hb, Value.product, Program.hasTy, Program.hasTyAll, Program.deref, hasTyAll_product, hv.1, hv.2]
+    · cases pbox : p.boxed t <;> cases vs <;> simp [Program.made, hk, pbox, Value.product, Value.inCtx]
   · rename_i w hk
     split at h <;> cases h
     refine ⟨?_, by simp [hk, Kind.parts], by simp [Program.lent, Program.borrowish, hk], fun _ => ?_⟩
@@ -413,8 +413,8 @@ theorem making_ok {t : TyId} {name : String} {vs : List Value} {tag : Option Str
   · rename_i arms hk
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨⟨tag', _⟩, -, us, hl, rfl, rfl⟩ := h
-    refine ⟨?_, fun u hu => ?_, by simp [Program.lent, Program.borrowish, hk], fun _ => rfl⟩
-    · simp [Program.Fits, Program.made, Program.hasTy, Program.deref, hk, hl, hasTyAll_product, hv]
+    refine ⟨?_, fun u hu => ?_, by simp [Program.lent, Program.borrowish, hk], fun _ => by simp [Program.made]; split <;> rfl⟩
+    · cases hb : p.boxed t <;> simp [Program.Fits, Program.made, hb, Program.hasTy, Program.deref, hk, hl, hasTyAll_product, hv]
     · obtain ⟨a, b, he, -⟩ := List.lookup_eq_some_iff.mp hl
       simp only [hk, Kind.parts, List.mem_flatMap]
       exact ⟨(tag', us), by simp [he], hu⟩
@@ -498,6 +498,7 @@ theorem items_tokens {v w : Value} {k : Nat} (h : v.items[k]? = some w) : w.toke
     | succ k =>
       simp only [Value.items, List.getElem?_cons_succ] at h
       exact (ih h).trans (List.subset_append_right ..)
+  | node _ _ ih => exact fun _ ht => List.mem_cons_of_mem _ (ih h ht)
   | _ => simp [Value.items] at h
 
 theorem fieldAt_prod {t : TyId} {name : String} {r : Nat × TyId} (h : p.fieldAt t name = some r) :

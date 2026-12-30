@@ -1096,7 +1096,8 @@ where
     | .pair a b =>
       let all := go false a ++ if b == .unit then "" else ", " ++ go true b
       if items then all else "(" ++ all ++ ")"
-    | .arm t payload => if payload == .unit then t else t ++ "(" ++ go true payload ++ ")"
+    | .node none w => go false w
+    | .node (some t) payload | .arm t payload => if payload == .unit then t else t ++ "(" ++ go true payload ++ ")"
     | .variant v => s!"Variant({go false v})"
     | .seg v => "Seg[" ++ (if v == .unit then "" else go true v) ++ "]"
     | .type t => s!"type {t}"

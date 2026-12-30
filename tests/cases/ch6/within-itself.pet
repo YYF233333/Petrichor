@@ -1,0 +1,184 @@
+#> each case is a program
+# §6.4 for values that hold themselves: as data, back from data, and as text.
+
+
+#> 6.4.1f 6.4.1g 6.4.1i: every layer becomes a dictionary, and from it the same value comes back
+#> call show()
+#>   { "$variant": "Node", "l": { "$variant": "Leaf" }, "r": { "$variant": "Node", "l": { "$variant": "Leaf" }, "r": { "$variant": "Leaf" } } }
+#>   true
+#>   { "v": 1, "next": { "v": 2, "next": { "v": 3, "next": <null> } } }
+#>   true true
+enum Tree { Leaf, Node(l: Tree, r: Tree) }
+
+struct Link:
+	var v: int = 0
+	var next: Link? = None
+
+@reflect func show() -> void:
+	var t := Tree.Node(l = Tree.Leaf, r = Tree.Node(l = Tree.Leaf, r = Tree.Leaf))
+	print(Variant(t))
+	print(Tree.try_from(Variant(t)).unwrap() == t)
+	var l := Link(v = 1, next = Link(v = 2, next = Link(v = 3)))
+	print(Variant(l))
+	print(Link.try_from(Variant(l)).unwrap() == l, " ", Array[Link].try_from(Variant([l, Link()])).unwrap() == [l, Link()])
+
+
+#> 6.4.1e 6.4.1g 4.3.1.2d: objects in either side stay the same objects, and go with the last of the value and its data
+#> call back_again()
+#>   true
+#>   data gone
+#>   value gone
+#>   drop b
+#>   drop a
+enum Tree { Leaf, Tip(item: Item), Node(l: Tree, r: Tree) }
+
+@reflect func back_again() -> void:
+	var t := Tree.Node(l = Tree.Tip(item = Item.new("a")), r = Tree.Node(l = Tree.Leaf, r = Tree.Tip(item = Item.new("b"))))
+	var data := Variant(t)
+	var back := Tree.try_from(data).unwrap()
+	print(back == t)
+	data = null
+	print("data gone")
+	t = Tree.Leaf
+	print("value gone")
+
+
+#> 6.4.1n 6.4.1i 6.4.1o: what is missing in any layer takes its default, and what does not fit in any layer is an `Err`
+#> call missing()
+#>   Ok(Link(v = 0, next = None))
+#>   Ok(Link(v = 1, next = Some(Link(v = 2, next = Some(Link(v = 0, next = None))))))
+#>   Ok(Link(v = 1, next = None))
+#> call wrong()
+#>   Err Err Err Err
+struct Link:
+	var v: int = 0
+	var next: Link? = None
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+@reflect func missing() -> void:
+	print(Link.try_from({}))
+	print(Link.try_from({"v": 1, "next": {"v": 2.0, "next": {}}}))
+	print(Link.try_from({"v": 1, "next": null}))
+
+@reflect func wrong() -> void:
+	print(said(Link.try_from({"next": 5})), " ", said(Link.try_from({"next": []})), " ", said(Link.try_from({"next": {"next": {"v": "x"}}})), " ", said(Link.try_from(null)))
+
+
+#> 6.4.1j 6.4.1: a dictionary within itself is an `Err`, one that is in two places is taken twice
+#> call circle()
+#>   Err
+#>   Err
+#>   Err
+#>   Ok(Link(v = 1, next = None))
+#> call twice()
+#>   Ok(Tree.Node(l = Tree.Node(l = Tree.Leaf, r = Tree.Leaf), r = Tree.Node(l = Tree.Leaf, r = Tree.Leaf)))
+struct Link:
+	var v: int = 0
+	var next: Link? = None
+
+enum Tree { Leaf, Node(l: Tree, r: Tree) }
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+@reflect func circle() -> void:
+	var d: Dictionary = {"v": 1}
+	d["next"] = d
+	print(said(Link.try_from(d)))
+	d["next"] = {"v": 2, "next": d}
+	print(said(Link.try_from(d)))
+	d.erase("next")
+	var t: Dictionary = {"$variant": "Node", "l": {"$variant": "Leaf"}}
+	t["r"] = t
+	print(said(Tree.try_from(t)))
+	t.clear()
+	print(Link.try_from(d))
+
+@reflect func twice() -> void:
+	var leaf: Dictionary = {"$variant": "Leaf"}
+	var twig: Dictionary = {"$variant": "Node", "l": leaf, "r": leaf}
+	print(Tree.try_from({"$variant": "Node", "l": twig, "r": twig}))
+
+
+#> 6.4.1n 4.3.1.4: the layers that were ready go when an outer one does not fit
+#> call half()
+#>   Err
+#>   drop a
+#>   end
+struct Held:
+	var next: Held? = None
+	var item: Item? = None
+	var n: int = 0
+
+func said[T](r: Result[T, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+@reflect func half() -> void:
+	var d: Dictionary = {"next": {"next": {"item": Item.new("a")}, "n": 2}, "n": "x"}
+	print(said(Held.try_from(d)))
+	d.clear()
+	print("end")
+
+
+#> 6.4.1i 3.1.1.3a: two layers of `?` keep apart what is missing at once and what is missing within
+#> call show()
+#>   { "next": <null> } true
+#>   { "next": { "$variant": "Some", "value": <null> } } true
+#>   { "next": { "$variant": "Some", "value": { "next": <null> } } } true
+struct Deep:
+	var next: Deep?? = None
+
+@reflect func show() -> void:
+	for x in [Deep(), Deep(next = Some(None)), Deep(next = Deep())]:
+		print(Variant(x), " ", Deep.try_from(Variant(x)).unwrap() == x)
+
+
+#> 6.4.2e 6.4.2b 6.4.2c: texts within have quotes in every layer, however the text is made
+#> call show()
+#>   Word(text = "a", next = Some(Word(text = "b\"", next = None)))
+#>   Some(Word(text = "b\"", next = None))
+#>   <Word(text = "a", next = Some(Word(text = "b\"", next = None)))> true
+struct Word:
+	var text: String
+	var next: Word? = None
+
+@reflect func show() -> void:
+	var w := Word(text = "a", next = Word(text = "b\""))
+	print(w)
+	print(w.next)
+	print("<%s>" % w, " ", str(w) == "%s" % w)
+
+
+#> 6.4.1f 4.4.4.2a 4.5.1d 6.4.2c: two hundred layers there and back, as a key, as a copy and as text
+#> call show()
+#>   true
+#>   true true
+#>   true false
+#>   true
+struct Row:
+	var xs: Array[int]
+	var next: Row? = None
+
+func made(n: int) -> Row:
+	var row := Row(xs = [0])
+	for i in n:
+		row = Row(xs = [i], next = row)
+	return row
+
+@reflect func show() -> void:
+	var a := made(200)
+	var back := Row.try_from(Variant(a)).unwrap()
+	print(back == a)
+	var d: Dictionary[Row, int] = {a: 1}
+	print(d.has(made(200)), " ", d.has(back))
+	var copy := [a].duplicate(true)
+	print(copy == [a], " ", copy == [made(199)])
+	print(str(copy[0]) == str(a))

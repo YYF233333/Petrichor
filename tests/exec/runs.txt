@@ -871,6 +871,16 @@ case exec/k/forms/case-option.k f Some(ref3)
 reply 0
 expect release(ref3) => ok(1) gives []
 
+case exec/k/forms/endless.k f 5
+expect  => ok((5, None)) gives [(5, None)]
+
+case exec/k/forms/endless.k head (3,Some((5,None)))
+reply 0
+expect value.drop[Link]((3, Some((5, None)))) => ok(3) gives []
+
+case exec/k/forms/endless.k tail (3,Some((5,None)))
+expect  => ok(Some((5, None))) gives [(5, None)]
+
 case exec/k/forms/struct.k f 5
 expect  => ok(5) gives []
 

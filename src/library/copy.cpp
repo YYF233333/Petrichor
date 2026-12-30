@@ -99,7 +99,7 @@ private:
 		}
 		if (!p_type.cases.empty()) {
 			for (const auto &part : p_type.case_of(p_from).parts) {
-				collect(*part.type, p_from + part.offset);
+				collect(*part.type, p_type.data(p_from) + part.offset);
 			}
 		} else if (through_variant(p_type.kind) || object_reference(p_type.kind)) {
 			collect(to_item(p_type, p_from));
@@ -228,15 +228,18 @@ struct Copier {
 			return true;
 		}
 		if (!p_type.cases.empty()) {
-			std::copy_n(p_from, p_type.width, r_to);
+			const Slot *src = p_type.data(p_from);
+			Slot *dst = p_type.init(r_to);
+			std::copy_n(src, p_type.body ? p_type.body : p_type.width, dst);
 			const auto &parts = p_type.case_of(p_from).parts;
 			for (size_t i = 0; i < parts.size(); i++) {
-				if (copy(*parts[i].type, p_from + parts[i].offset, r_to + parts[i].offset)) {
+				if (copy(*parts[i].type, src + parts[i].offset, dst + parts[i].offset)) {
 					continue;
 				}
 				while (i-- > 0) {
-					Owned::release(*parts[i].type, r_to + parts[i].offset);
+					Owned::release(*parts[i].type, dst + parts[i].offset);
 				}
+				p_type.discard(r_to);
 				return false;
 			}
 			return true;

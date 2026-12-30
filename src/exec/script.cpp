@@ -90,33 +90,45 @@ std::string show(const TypeRecord &p_type, const Slot *p_slots) {
 	if (!c.parts.empty() || p_type.kind == ValueKind::TUPLE) {
 		text += "(";
 		for (const Part &part : c.parts) {
-			text += (&part == &c.parts[0] ? "" : ", ") + show(*part.type, p_slots + part.offset);
+			text += (&part == &c.parts[0] ? "" : ", ") + show(*part.type, p_type.data(p_slots) + part.offset);
 		}
 		text += ")";
 	}
 	return text;
 }
 
-// The slots of a value that its form reads, 0 for the others: what is equal
-// where the values are.
-void clean(const TypeRecord &p_type, const Slot *p_slots, Slot *r_out) {
+// A structural storage key, without unused slots or node addresses.
+void clean(const TypeRecord &p_type, const Slot *p_slots, std::vector<Slot> &r_out) {
 	if (p_type.cases.empty()) {
-		std::copy(p_slots, p_slots + p_type.width, r_out);
+		r_out.insert(r_out.end(), p_slots, p_slots + p_type.width);
 		if (p_type.kind == ValueKind::OBJECT) {
-			r_out[1] = 0; // What a view left there.
+			r_out.back() = 0;
 		}
 		return;
 	}
-	std::fill(r_out, r_out + p_type.width, Slot(0));
 	const Case &of = p_type.case_of(p_slots);
-	p_type.mark(of, r_out);
+	r_out.push_back(&of - p_type.cases.data());
 	for (const Part &part : of.parts) {
-		clean(*part.type, p_slots + part.offset, r_out + part.offset);
+		clean(*part.type, p_type.data(p_slots) + part.offset, r_out);
+	}
+}
+
+void release(const TypeRecord &p_type, const Slot *p_slots) {
+	if (p_type.body) {
+		Slot node = *p_slots;
+		drop_node(p_type, &node);
+	} else if (p_type.holds && !p_type.cases.empty()) {
+		for (const Part &part : p_type.case_of(p_slots).parts) {
+			release(*part.type, p_slots + part.offset);
+		}
 	}
 }
 
 // What a value of the type has to release: CoreK.Value.tokens.
 void tokens(const TypeRecord &p_type, const Slot *p_slots, std::vector<std::string> &r_out) {
+	if (p_type.body) {
+		r_out.push_back(show(p_type, p_slots));
+	}
 	if (p_type.kind == ValueKind::TASK) {
 		r_out.push_back(show(p_type, p_slots));
 	} else if (p_type.cases.empty() && (p_type.kind == ValueKind::OBJECT || p_type.kind == ValueKind::BINDING)) {
@@ -125,7 +137,7 @@ void tokens(const TypeRecord &p_type, const Slot *p_slots, std::vector<std::stri
 		}
 	} else if (!p_type.cases.empty() && !p_type.is_context()) {
 		for (const Part &part : p_type.case_of(p_slots).parts) {
-			tokens(*part.type, p_slots + part.offset, r_out);
+			tokens(*part.type, p_type.data(p_slots) + part.offset, r_out);
 		}
 	}
 }
@@ -236,9 +248,11 @@ bool parse_value(const TypeRecord &p_type, const std::string &p_text, std::vecto
 			return false;
 		}
 	}
-	value.resize(p_type.width);
-	p_type.mark(*c, value.data());
-	r_out.insert(r_out.end(), value.begin(), value.end());
+	const size_t at = r_out.size();
+	r_out.resize(at + p_type.width);
+	Slot *dst = p_type.init(r_out.data() + at);
+	std::copy(value.begin(), value.end(), dst);
+	p_type.mark(*c, dst);
 	return true;
 }
 
@@ -358,9 +372,7 @@ public:
 	Key key(uint32_t p_storage, const Slot *p_key) const {
 		Key k{ p_storage, {} };
 		for (TyId t : storage(p_storage).locators) {
-			const size_t at = k.second.size();
-			k.second.resize(at + image->width(t));
-			clean(image->record(t), p_key, k.second.data() + at);
+			clean(image->record(t), p_key, k.second);
 			p_key += image->width(t);
 		}
 		return k;
@@ -432,9 +444,13 @@ public:
 				return fail("wrong number of locators: " + p_text);
 			}
 			for (size_t j = 0; j < keys.size(); j++) {
-				if (!parse_value(image->record(st.locators[j]), keys[j], k.second)) {
+				const TypeRecord &type = image->record(st.locators[j]);
+				std::vector<Slot> key;
+				if (!parse_value(type, keys[j], key)) {
 					return fail("a locator outside its type: " + p_text);
 				}
+				clean(type, key.data(), k.second);
+				release(type, key.data());
 			}
 			if (!parse_value(image->record(st.content), p_text.substr(close + 2), value)) {
 				return fail("a value outside its type: " + p_text);
@@ -474,8 +490,16 @@ public:
 				}
 			}
 		}
+		clear_store();
 		store = std::move(after);
 		return true;
+	}
+
+	void clear_store() {
+		for (const auto &[key, value] : store) {
+			release(image->record(storage(key.first).content), value.data());
+		}
+		store.clear();
 	}
 
 	static uint32_t ask(Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
@@ -485,6 +509,9 @@ public:
 		std::vector<std::string> args;
 		for (TyId t : r.params) {
 			args.push_back(show(h.image->record(t), p_args));
+			if (std::find(r.take.begin(), r.take.end(), args.size() - 1) != r.take.end()) {
+				release(h.image->record(t), p_args);
+			}
 			p_args += h.image->width(t);
 		}
 		std::vector<std::string> w;
@@ -638,6 +665,14 @@ std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> 
 	} else {
 		out = run_sync(thread, *image, uint32_t(entry), args.data());
 	}
+	const Slot *input = args.data();
+	for (const auto &[x, t] : e.blocks[0].params) {
+		if (image->program().types[t].kind() == TyNode::BORROW) {
+			release(image->record(t), input);
+		}
+		input += image->width(t);
+	}
+	host.clear_store();
 	if (!host.error.empty()) {
 		return "script: " + host.error;
 	}
@@ -654,6 +689,7 @@ std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> 
 			for (TyId t : c.outputs) {
 				shown.push_back(show(image->record(t), v));
 				tokens(image->record(t), v, given);
+				release(image->record(t), v);
 				v += image->width(t);
 			}
 		} else {
@@ -661,6 +697,7 @@ std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> 
 		}
 		for (const auto &[type, slots] : out.hand) {
 			tokens(image->record(type), slots.data(), handed);
+			release(image->record(type), slots.data());
 		}
 		const char *tag = out.exit == ExitKind::OK ? "ok" : (out.exit == ExitKind::FAULT ? "fault" : "stop");
 		status = std::string(tag) + "(" + join(shown, ", ") + ") gives " + list(given) + (handed.empty() ? "" : " hands " + list(handed));

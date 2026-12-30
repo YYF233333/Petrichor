@@ -45,6 +45,7 @@ struct Draft {
 	SumRole role = SumRole::VALUE;
 	uint8_t engine = 0;
 	uint32_t width = NO_FORM;
+	uint32_t body = 0;
 	std::string name;
 	std::vector<Arm> cases;
 	uint32_t tag = 0;
@@ -127,12 +128,65 @@ void each_child(TyNode &n, F f) {
 	}
 }
 
+// Components in dependency order, once by value for layout and once with
+// type arguments for interning. Neither walk uses the machine stack.
+template <class Leads, class Take>
+void components(size_t p_size, Leads leads, Take take) {
+	struct Open {
+		TyId type;
+		std::vector<TyId> edges;
+		size_t next = 0;
+	};
+	std::vector<uint32_t> number(p_size), low(p_size);
+	std::vector<TyId> stack;
+	std::vector<Open> open;
+	uint32_t count = 0;
+	const auto start = [&](TyId t) {
+		number[t] = low[t] = ++count;
+		stack.push_back(t);
+		open.push_back({ t, leads(t) });
+	};
+	for (TyId root = 0; root < p_size; root++) {
+		if (number[root]) {
+			continue;
+		}
+		start(root);
+		while (!open.empty()) {
+			Open &o = open.back();
+			const TyId t = o.type;
+			if (o.next < o.edges.size()) {
+				const TyId u = o.edges[o.next];
+				if (u != NO_TYPE && !number[u]) {
+					start(u);
+				} else {
+					if (u != NO_TYPE) {
+						low[t] = std::min(low[t], low[u]);
+					}
+					o.next++;
+				}
+				continue;
+			}
+			if (low[t] == number[t]) {
+				const bool cycle = stack.back() != t || std::find(o.edges.begin(), o.edges.end(), t) != o.edges.end();
+				std::vector<TyId> group;
+				do {
+					group.push_back(stack.back());
+					low[stack.back()] = NO_TYPE;
+					stack.pop_back();
+				} while (group.back() != t);
+				take(group, cycle);
+			}
+			open.pop_back();
+		}
+	}
+}
+
 class Maker {
 public:
 	const Artifact &source;
 	const Program &p;
 	std::vector<Draft> drafts;
-	std::vector<TyId> order; // Each type behind those that it has parts of.
+	std::vector<TyId> order; // In dependency order between components.
 	std::unordered_map<std::string, const TypeDecl *> decls;
 	std::unordered_set<std::string> released; // The classes that a request releases a holding of.
 
@@ -400,10 +454,9 @@ public:
 			f.missing = p_missing;
 			f.why = p_why;
 		};
-		// What `t` is made of has no form, or none yet: then it is `t` or has parts of it.
 		const auto without = [&](TyId p_part) {
 			const Draft &of = drafts[p_part];
-			of.missing == NO_TYPE ? lacks(p_part, Form::ENDLESS) : lacks(of.missing, of.why);
+			lacks(of.missing, of.why);
 		};
 		if (const TyId as = f.as != NO_TYPE ? f.as : f.like; as != NO_TYPE) {
 			const Draft &of = drafts[as];
@@ -420,7 +473,7 @@ public:
 			f.holds = false;
 			return;
 		}
-		if (f.width != NO_FORM) {
+		if (f.width != NO_FORM && !f.body) {
 			return;
 		}
 		if (f.cases.empty()) {
@@ -533,51 +586,90 @@ public:
 		f.niche = best;
 	}
 
-	// Drafts the type after those that it has parts of, without recursion, as
-	// a program nests its types as deep as it likes.
-	void make(TyId p_type, std::vector<bool> &r_seen, SumLayout p_layout) {
-		struct Open {
-			TyId type;
-			Draft draft;
-			std::vector<TyId> parts;
-			size_t next = 0;
-		};
-		std::vector<Open> open;
-		const auto start = [&](TyId t) {
-			r_seen[t] = true;
-			Open o{ t, shape(t), {} };
-			for (TyId as : { o.draft.as, o.draft.like }) {
+	void make(SumLayout p_layout) {
+		for (TyId t = 0; t < drafts.size(); t++) {
+			drafts[t] = shape(t);
+		}
+		const auto parts = [&](TyId t) {
+			const Draft &f = drafts[t];
+			std::vector<TyId> out;
+			for (TyId as : { f.as, f.like }) {
 				if (as != NO_TYPE) {
-					o.parts.push_back(as);
+					out.push_back(as);
 				}
 			}
-			for (const Draft::Arm &c : o.draft.cases) {
+			for (const Draft::Arm &c : f.cases) {
 				for (const Draft::Item &part : c.parts) {
 					if (part.type != NO_TYPE) {
-						o.parts.push_back(part.type);
+						out.push_back(part.type);
 					}
 				}
 			}
-			open.push_back(std::move(o));
+			return out;
 		};
-		start(p_type);
-		while (!open.empty()) {
-			Open &o = open.back();
-			if (o.next < o.parts.size()) {
-				const TyId part = o.parts[o.next++];
-				if (!r_seen[part]) {
-					start(part);
+		const auto finish = [&](TyId t) {
+			Draft &f = drafts[t];
+			complete(t, f);
+			if (f.width != NO_FORM) {
+				if (f.body) {
+					f.body = f.width;
+					f.width = width::NODE;
+				} else if (p_layout == SumLayout::COMPACT) {
+					compact(f);
 				}
-				continue;
 			}
-			complete(o.type, o.draft);
-			if (p_layout == SumLayout::COMPACT && o.draft.width != NO_FORM) {
-				compact(o.draft);
+			order.push_back(t);
+		};
+		components(drafts.size(), parts, [&](const std::vector<TyId> &group, bool cycle) {
+			if (!cycle) {
+				return finish(group.front());
 			}
-			drafts[o.type] = std::move(o.draft);
-			order.push_back(o.type);
-			open.pop_back();
-		}
+			std::vector<TyId> pending;
+			for (TyId t : group) {
+				Draft &f = drafts[t];
+				// CoreK.Program.boxed. A covariant sum keeps the same
+				// layout across a view of its arguments.
+				if (f.name.empty() || f.name == "Option" || f.name == "Result" || f.name == "Settled") {
+					pending.push_back(t);
+				} else {
+					f.body = NO_FORM;
+					f.width = width::NODE;
+					f.holds = true;
+					f.niche = { 0, 0, 1 };
+				}
+			}
+			// The inline parts see the width of the pointer. Their final
+			// widths and niches do not depend on any node's body.
+			while (!pending.empty()) {
+				const auto end = std::remove_if(pending.begin(), pending.end(), [&](TyId t) {
+					const auto deps = parts(t);
+					if (std::any_of(deps.begin(), deps.end(), [&](TyId u) { return drafts[u].width == NO_FORM; })) {
+						return false;
+					}
+					finish(t);
+					return true;
+				});
+				if (end == pending.end()) {
+					break;
+				}
+				pending.erase(end, pending.end());
+			}
+			for (TyId t : group) {
+				if (drafts[t].body) {
+					finish(t);
+				}
+			}
+			for (TyId t : group) {
+				if (drafts[t].width == NO_FORM) {
+					for (TyId u : group) {
+						drafts[u].width = NO_FORM;
+						drafts[u].missing = t;
+						drafts[u].why = drafts[t].why;
+					}
+					break;
+				}
+			}
+		});
 	}
 };
 
@@ -606,14 +698,13 @@ public:
 
 	void link() {
 		const std::lock_guard<std::mutex> lock(records.mutex);
-		number.assign(m.drafts.size(), 0);
-		low = number;
-		for (TyId t = 0; t < m.drafts.size(); t++) {
-			if (number[t] == 0) {
-				walk(t);
+		const auto record = [&](const auto &group, bool) {
+			const Draft &f = m.drafts[group.front()];
+			if (f.as == NO_TYPE && f.width != NO_FORM) {
+				take(group);
 			}
-		}
-		// A borrow shares the record; the parts of a new record come before it.
+		};
+		components(m.drafts.size(), [&](TyId t) { return leads(t); }, record);
 		for (TyId t : m.order) {
 			if (m.drafts[t].as != NO_TYPE) {
 				found[t] = found[m.drafts[t].as];
@@ -629,10 +720,7 @@ public:
 	}
 
 private:
-	std::vector<uint32_t> number, low; // Tarjan's algorithm.
-	std::vector<TyId> stack;
 	std::unordered_map<const TypeRecord *, TypeRecord *> fresh;
-	uint32_t count = 0;
 
 	// What the record of the type points to, in turn; NO_TYPE where it points nowhere.
 	std::vector<TyId> leads(TyId t) const {
@@ -651,48 +739,6 @@ private:
 		return out;
 	}
 
-	void walk(TyId p_root) {
-		struct Open {
-			TyId type;
-			std::vector<TyId> leads;
-			size_t next = 0;
-		};
-		std::vector<Open> open;
-		const auto start = [&](TyId t) {
-			number[t] = low[t] = ++count;
-			stack.push_back(t);
-			open.push_back({ t, leads(t) });
-		};
-		if (m.drafts[p_root].as != NO_TYPE || m.drafts[p_root].width == NO_FORM) {
-			number[p_root] = ++count;
-			return;
-		}
-		start(p_root);
-		while (!open.empty()) {
-			Open &o = open.back();
-			if (o.next < o.leads.size()) {
-				const TyId u = o.leads[o.next];
-				if (u == NO_TYPE || found[u]) {
-					o.next++;
-				} else if (number[u] == 0) {
-					start(u);
-				} else {
-					low[o.type] = std::min(low[o.type], low[u]);
-					o.next++;
-				}
-				continue;
-			}
-			const TyId t = o.type;
-			open.pop_back();
-			if (low[t] == number[t]) {
-				const auto first = std::find(stack.begin(), stack.end(), t);
-				const std::vector<TyId> group(first, stack.end());
-				stack.erase(first, stack.end());
-				take(group);
-			}
-		}
-	}
-
 	// All that the record of `t` says, for one that leads back into its group
 	// with the rest of the group behind it.
 	std::string key(TyId t, const std::unordered_set<TyId> &p_group) const {
@@ -704,7 +750,7 @@ private:
 			const Draft &d = m.drafts[seen[i]];
 			put(texts[seen[i]]);
 			put(d.name);
-			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.role), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.payload), uint64_t(d.holds), uint64_t(d.iface), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
+			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.role), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.body), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.payload), uint64_t(d.holds), uint64_t(d.iface), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
 				put_number(x);
 			}
 			for (const Draft::Arm &c : d.cases) {
@@ -757,6 +803,7 @@ private:
 			r->role = d.role;
 			r->engine = d.engine;
 			r->width = d.width;
+			r->body = d.body;
 			r->tag = d.tag;
 			r->tagged = d.tagged;
 			r->payload = d.payload;
@@ -782,6 +829,7 @@ const Case &TypeRecord::case_of(const Slot *p_value) const {
 	if (cases.size() == 1) {
 		return cases.front();
 	}
+	p_value = data(p_value);
 	const size_t other = payload == NO_FORM ? cases.size() - 1 : payload;
 	for (size_t i = 0; i < cases.size(); i++) {
 		if (i != other && int64_t(p_value[tag]) == cases[i].value) {
@@ -842,12 +890,7 @@ bool make_forms(const Artifact &p_source, uint32_t p_domain, TypeRecords &p_reco
 		}
 	}
 	Maker maker(p_source);
-	std::vector<bool> seen(types.size());
-	for (TyId t = 0; t < types.size(); t++) {
-		if (!seen[t]) {
-			maker.make(t, seen, p_records.layout);
-		}
-	}
+	maker.make(p_records.layout);
 	const std::vector<std::string> texts = print_types(p_source, MAX_TEXT);
 	for (TyId t : maker.order) {
 		Draft &d = maker.drafts[t];

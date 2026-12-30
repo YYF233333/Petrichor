@@ -1,0 +1,238 @@
+#> each case is a program
+# §5.3 for values that hold themselves: in tasks that wait, go on or are stopped, and with signals.
+
+
+#> 5.3.5.2a 4.2.1a 4.3.1.1b: a signal gives each function a value of its own
+#> call emitted()
+#>   changed ax
+#>   drop x
+#>   heard ab
+#>   drop b
+#>   drop a
+#>   end
+struct Held:
+	var item: Item
+	var next: Held? = None
+
+signal sent(l: Held)
+
+func names(l: Held?) -> String:
+	var text := ""
+	var at := l
+	while at != None:
+		text += at.item.name
+		at = at.next
+	return text
+
+func changes(l: Held) -> void:
+	if l.next != None:
+		l.next.item = Item.new("x")
+	print("changed ", names(l))
+
+func hears(l: Held) -> void:
+	print("heard ", names(l))
+
+@reflect func emitted() -> void:
+	sent.connect(changes)
+	sent.connect(hears)
+	sent.emit(Held(item = Item.new("a"), next = Held(item = Item.new("b"))))
+	print("end")
+
+
+#> 5.3.4.1 5.3.2.2a 4.3.1.2e: a task that waits holds what a signal gave it, until it ends or is stopped
+#> call start()
+#> call send()
+#>   got ab
+#>   sent
+#> call wake()
+#>   still ab
+#>   drop b
+#>   drop a
+#>   woken
+#> call start()
+#> call send()
+#>   got ab
+#>   sent
+#> call stop()
+#>   drop b
+#>   drop a
+#>   stopped
+struct Held:
+	var item: Item
+	var next: Held? = None
+
+signal sent(l: Held)
+signal go()
+
+var kept: Task[void]? = None
+
+func names(l: Held?) -> String:
+	var text := ""
+	var at := l
+	while at != None:
+		text += at.item.name
+		at = at.next
+	return text
+
+async func takes() -> void:
+	var got := await sent
+	print("got ", names(got))
+	await go
+	print("still ", names(got))
+
+@reflect func start() -> void:
+	var t := takes()
+	t.detach()
+	kept = t
+
+@reflect func send() -> void:
+	sent.emit(Held(item = Item.new("a"), next = Held(item = Item.new("b"))))
+	print("sent")
+
+@reflect func wake() -> void:
+	go.emit()
+	print("woken")
+
+@reflect func stop() -> void:
+	kept.unwrap().cancel()
+	print("stopped")
+
+
+#> 4.3.1.2e 4.2.1a 4.3.1.2b: a variable goes on behind `await` with its own parts, whatever has become of a copy
+#> call start()
+#> call let_go()
+#>   let go
+#> call wake()
+#>   drop b
+#>   ax
+#>   drop x
+#>   drop a
+#>   woken
+#> call start()
+#> call wake()
+#>   ax
+#>   drop x
+#>   woken
+#> call let_go()
+#>   drop b
+#>   drop a
+#>   let go
+struct Held:
+	var item: Item
+	var next: Held? = None
+
+signal go()
+
+var held: Held? = None
+
+func names(l: Held?) -> String:
+	var text := ""
+	var at := l
+	while at != None:
+		text += at.item.name
+		at = at.next
+	return text
+
+async func across() -> void:
+	var mine := Held(item = Item.new("a"), next = Held(item = Item.new("b")))
+	held = mine
+	await go
+	if mine.next != None:
+		mine.next.item = Item.new("x")
+	print(names(mine))
+
+@reflect func start() -> void:
+	across().detach()
+
+@reflect func let_go() -> void:
+	held = None
+	print("let go")
+
+@reflect func wake() -> void:
+	go.emit()
+	print("woken")
+
+
+#> 4.3.1.1b 5.3.2.2a: a value whose last field waits: its parts go when the task is stopped, and become one when it goes on
+#> call start()
+#> call stop()
+#>   drop c
+#>   drop b
+#>   drop a
+#>   stopped
+#> call start()
+#> call wake()
+#>   7 abc
+#>   drop c
+#>   drop b
+#>   drop a
+#>   woken
+struct Held:
+	var item: Item
+	var next: Held? = None
+	var n: int = 0
+
+signal go(n: int)
+
+var kept: Task[void]? = None
+
+func names(l: Held?) -> String:
+	var text := ""
+	var at := l
+	while at != None:
+		text += at.item.name
+		at = at.next
+	return text
+
+async func makes() -> void:
+	var l := Held(item = Item.new("a"), next = Held(item = Item.new("b"), next = Held(item = Item.new("c"))), n = await go)
+	print(l.n, " ", names(l))
+
+@reflect func start() -> void:
+	var t := makes()
+	t.detach()
+	kept = t
+
+@reflect func stop() -> void:
+	kept.unwrap().cancel()
+	print("stopped")
+
+@reflect func wake() -> void:
+	go.emit(7)
+	print("woken")
+
+
+#> 5.3.4.1 4.2.1a: the result of a task is copied to each that waits for it
+#> call start()
+#>   axc abc
+#>   drop x
+#>   drop c
+#>   drop b
+#>   drop a
+#>   end
+struct Held:
+	var item: Item
+	var next: Held? = None
+
+func names(l: Held?) -> String:
+	var text := ""
+	var at := l
+	while at != None:
+		text += at.item.name
+		at = at.next
+	return text
+
+async func gives() -> Held:
+	return Held(item = Item.new("a"), next = Held(item = Item.new("b"), next = Held(item = Item.new("c"))))
+
+async func asks() -> void:
+	var t := gives()
+	var one := await t
+	var two := await t
+	if one.next != None:
+		one.next.item = Item.new("x")
+	print(names(one), " ", names(two))
+
+@reflect func start() -> void:
+	asks().detach()
+	print("end")

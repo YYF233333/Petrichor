@@ -101,7 +101,7 @@ bool unwrap(Node &r_node) {
 	if (now.parts.empty()) {
 		return false;
 	}
-	r_node = node_of(*now.parts[0].type, r_node.slots() + now.parts[0].offset);
+	r_node = node_of(*now.parts[0].type, r_node.data() + now.parts[0].offset);
 	return true;
 }
 
@@ -387,7 +387,7 @@ struct Equality {
 			return false;
 		}
 		for (size_t i = x.parts.size(); i-- > 0;) {
-			work.push_back({ node_of(*x.parts[i].type, a.slots() + x.parts[i].offset), node_of(*y.parts[i].type, b.slots() + y.parts[i].offset), p_by, r_needed });
+			work.push_back({ node_of(*x.parts[i].type, a.data() + x.parts[i].offset), node_of(*y.parts[i].type, b.data() + y.parts[i].offset), p_by, r_needed });
 		}
 		return true;
 	}
@@ -505,7 +505,7 @@ struct HashFrame {
 		}
 		if (fields) {
 			const auto &part = fields->parts[index];
-			return node_of(*part.type, node.slots() + part.offset);
+			return node_of(*part.type, node.data() + part.offset);
 		}
 		return Items(node)[index];
 	}
@@ -553,65 +553,6 @@ bool less_engine(const Node &a, const Node &b) {
 				return packed_less(a.held, a.at, b.at);
 			}
 			return native(a.held).less && by_engine(native(a.held).less, a, b);
-	}
-}
-
-// Of two that are not equal. The first of their parts that are not equal
-// decide, so the walk goes on into one pair alone.
-Order less_unequal(Node a, Node b) {
-	std::set<std::pair<Slot, Slot>> open;
-	const auto order = [](bool p_less) { return p_less ? Order::LESS : Order::NOT_LESS; };
-	for (;;) {
-		while (depth(a)) {
-			// Two of one depth: None before Some.
-			const bool x = unwrap(a), y = unwrap(b);
-			if (!x || !y) {
-				return order(!x && y);
-			}
-		}
-		if (is_array(a) && is_array(b)) {
-			if (!open.insert({ a.slot(), b.slot() }).second) {
-				return Order::ENDLESS;
-			}
-			const Items x(a), y(b);
-			int64_t i = 0;
-			while (i < x.size && i < y.size && library::equal(x[i], y[i])) {
-				i++;
-			}
-			if (i == x.size || i == y.size) {
-				return order(x.size < y.size); // The shorter one.
-			}
-			const Node u = x[i], v = y[i];
-			a = u;
-			b = v;
-			continue;
-		}
-		if (!a.type && !b.type) {
-			return order(less_engine(a, b));
-		}
-		if (!a.type || !b.type || a.type->cases.empty() || b.type->cases.empty()) {
-			return Order::NOT_LESS;
-		}
-		const auto &x = a.type->case_of(a.slots());
-		const auto &y = b.type->case_of(b.slots());
-		if (x.tag != y.tag) {
-			// In the order of the declaration: Ok before Err.
-			return order(&x - a.type->cases.data() < &y - b.type->cases.data());
-		}
-		size_t i = 0;
-		Node u, v;
-		for (; i < x.parts.size(); i++) {
-			u = node_of(*x.parts[i].type, a.slots() + x.parts[i].offset);
-			v = node_of(*y.parts[i].type, b.slots() + y.parts[i].offset);
-			if (!library::equal(u, v)) {
-				break;
-			}
-		}
-		if (i == x.parts.size()) {
-			return Order::NOT_LESS;
-		}
-		a = u;
-		b = v;
 	}
 }
 
@@ -672,9 +613,61 @@ uint32_t hash_of(const Node &a) {
 	}
 }
 
-Order less(const Node &a, const Node &b) {
-	// Equal ones, also where they hold themselves (spec §4.4.3 point 2).
-	return equal(a, b) ? Order::NOT_LESS : less_unequal(a, b);
+// In declaration order, stopping at the first unequal leaf. A container
+// can lead back to a pair on the path: equality decides that pair as a whole.
+Order less(const Node &p_a, const Node &p_b) {
+	Node a = p_a, b = p_b;
+	std::set<std::pair<Slot, Slot>> open;
+	std::vector<std::pair<Node, Node>> later;
+	const auto order = [](bool p_less) { return p_less ? Order::LESS : Order::NOT_LESS; };
+	for (;;) {
+		bool some = true;
+		while (some && depth(a)) {
+			some = unwrap(a);
+			if (some != unwrap(b)) {
+				return order(!some);
+			}
+		}
+		if (some && is_array(a) && is_array(b)) {
+			if (!library::equal(a, b)) {
+				if (!open.insert({ a.slot(), b.slot() }).second) {
+					return Order::ENDLESS;
+				}
+				const Items x(a), y(b);
+				int64_t i = 0;
+				while (i < x.size && i < y.size && library::equal(x[i], y[i])) {
+					i++;
+				}
+				if (i == x.size || i == y.size) {
+					return order(x.size < y.size);
+				}
+				const Node u = x[i], v = y[i];
+				a = u;
+				b = v;
+				continue;
+			}
+		} else if (some && !a.type && !b.type) {
+			if (!equal_engine(a, b, By::VALUE)) {
+				return order(less_engine(a, b));
+			}
+		} else if (some && a.type && b.type && !a.type->cases.empty() && !b.type->cases.empty()) {
+			const auto &x = a.type->case_of(a.slots());
+			const auto &y = b.type->case_of(b.slots());
+			if (x.tag != y.tag) {
+				return order(&x - a.type->cases.data() < &y - b.type->cases.data());
+			}
+			for (size_t i = x.parts.size(); i-- > 0;) {
+				later.emplace_back(node_of(*x.parts[i].type, a.data() + x.parts[i].offset), node_of(*y.parts[i].type, b.data() + y.parts[i].offset));
+			}
+		} else if (some && !library::equal(a, b)) {
+			return Order::NOT_LESS;
+		}
+		if (later.empty()) {
+			return Order::NOT_LESS;
+		}
+		std::tie(a, b) = later.back();
+		later.pop_back();
+	}
 }
 
 namespace {
@@ -795,30 +788,52 @@ private:
 		return close(value.stringify());
 	}
 
-	bool parts(const Node &a) {
-		const Type &type = *a.type;
-		const auto &now = type.case_of(a.slots());
-		// A record without a name has none to show, and the cases of the
-		// language's own enums stand alone: Some(1), Ok(1).
-		const bool own = library::is_option(type) || type.name == "Result" || type.name == "Settled";
-		const String name = own ? String() : shown_name(type);
-		text += name;
-		if (type.kind == ValueKind::SUM) {
-			text += (name.is_empty() ? "" : ".") + utf8(now.tag);
-			if (now.parts.empty()) {
-				return true;
-			}
-		}
-		text += "(";
-		const int64_t start = text.length();
-		for (const auto &part : now.parts) {
-			text += text.length() > start ? ", " : "";
-			text += part.name.empty() ? String() : utf8(part.name) + String(" = ");
-			if (!add(node_of(*part.type, a.slots() + part.offset), true)) {
+	bool parts(Node a) {
+		struct Pending {
+			const exec::Case *form;
+			const Slot *data;
+			size_t index;
+		};
+		std::vector<Pending> stack;
+		for (;;) {
+			if (a.type && !a.type->cases.empty() && !a.levels) {
+				const Type &type = *a.type;
+				const auto &now = type.case_of(a.slots());
+				const bool own = library::is_option(type) || type.name == "Result" || type.name == "Settled";
+				if (!own && !type.name.empty()) {
+					text += shown_name(type);
+					if (type.kind == ValueKind::SUM) {
+						text += ".";
+					}
+				}
+				if (type.kind == ValueKind::SUM) {
+					text += utf8(now.tag);
+				}
+				if (!now.parts.empty() || type.kind == ValueKind::TUPLE) {
+					text += "(";
+					stack.push_back({ &now, a.data(), 0 });
+				}
+			} else if (!add(a, true)) {
 				return false;
 			}
+			while (!stack.empty() && stack.back().index == stack.back().form->parts.size()) {
+				text += ")";
+				stack.pop_back();
+			}
+			if (stack.empty()) {
+				return true;
+			}
+			Pending &p = stack.back();
+			if (p.index) {
+				text += ", ";
+			}
+			const auto &part = p.form->parts[p.index++];
+			if (!part.name.empty()) {
+				text += utf8(part.name);
+				text += " = ";
+			}
+			a = node_of(*part.type, p.data + part.offset);
 		}
-		return close(")");
 	}
 };
 
@@ -853,7 +868,7 @@ void each_part(std::vector<Part> p_open, const std::function<void(const Node &)>
 			}
 		} else if (now.type && !now.type->cases.empty()) {
 			for (const auto &part : now.type->case_of(now.slots()).parts) {
-				p_open.push_back({ node_of(*part.type, now.slots() + part.offset), of });
+				p_open.push_back({ node_of(*part.type, now.data() + part.offset), of });
 			}
 		} else if (const std::optional<Lent> own = !now.type && now.held == Variant::CALLABLE ? function_in(lent<Callable>(now.slots())) : std::nullopt) {
 			p_open.push_back({ node_of(own->type, own->at), of });

@@ -218,9 +218,12 @@ func call_depth() -> void:
 
 
 func engine_call() -> void:
+	var before := PetExecTest.live_nodes()
 	check(prober.call("tree_of") == self, "Node.get_tree through ptrcall gives the tree")
+	check(PetExecTest.live_nodes() == before, "a normal return releases the Link")
 	var outside: Object = lowered("exec/k/probe").new()
 	check(outside.call("tree_of") == null and PetExecTest.last_report().contains("NullFromEngine"), "a null result is the null reply: " + PetExecTest.last_report())
+	check(PetExecTest.live_nodes() == before, "a program error releases the Link")
 	outside.free()
 
 
@@ -251,11 +254,14 @@ func start_waits() -> void:
 	PetExecTest.log_tasks(true) # Clears the log of the tasks before.
 	prober = lowered("exec/k/probe").new()
 	root.add_child(prober)
+	var before := PetExecTest.live_nodes()
 	prober.call("start")
+	check(PetExecTest.live_nodes() == before + 1, "the sleeping frame holds one Link")
 	check(PetExecTest.task_log().is_empty(), "the task sleeps after it starts")
 	process_frame.connect(on_frame)
 	prober.call("start_dropped")
 	check(ended("script.Probe.wait_frame stop(reason0)"), "an undetached child stops with REQUESTED when its synchronous entry exits")
+	check(PetExecTest.live_nodes() == before + 1, "the stopped child released its Link")
 	var pinged: Object = lowered("exec/k/probe").new()
 	pinged.call("start_ping")
 	var thread := Thread.new()
@@ -692,6 +698,7 @@ func awaited_float() -> void:
 func on_frame() -> void:
 	frames += 1
 	if frames == 1:
+		check(PetExecTest.live_nodes() == 0, "the resumed task released its Link")
 		check(ended("script.Probe.wait_frame ok(1)"), "the task started before the first frame resumed at its process_frame")
 
 

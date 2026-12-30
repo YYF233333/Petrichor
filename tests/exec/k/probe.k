@@ -4,6 +4,8 @@ type Node = class extends Object
 type SceneTree = class extends MainLoop
 type script.Probe = class extends Node bound
 type Task[R] = class
+type Option[T] = { None(), Some(T) }
+type Link = (v: int, next: Link?)
 prim fitsInt(int, int, int) -> bool
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared
@@ -16,6 +18,8 @@ request task.start.script.Probe.wait_frame(Ctx, script.Probe) borrow [1] yields 
 request task.start.script.Probe.wait_ping(Ctx, script.Probe) borrow [1] yields { started(Task[int]) failed(Fault) fault }
 request task.detach(Task, script.Probe) borrow [0, 1] { done() failed(Fault) fault }
 request task.release(Task) take [0] yields releases { done() }
+request value.drop[Link](Link) take [0] yields releases { done() }
+request value.drop[Link?](Link?) take [0] yields releases { done() }
 request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request task.wait_signal.Node.renamed(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
@@ -36,15 +40,22 @@ contract script.Probe.extends.start_dropped(Ctx, script.Probe) -> () ctx sync fi
 contract script.Probe.wait_ping(Ctx, script.Probe) -> (int) ctx run final { ok fault stop }
 contract script.Probe.start_ping(Ctx, script.Probe) -> () delta 1 { ok fault stop }
 contract script.Probe.extends.start_ping(Ctx, script.Probe) -> () ctx sync final { ok fault }
-block script.Probe.tree_of ok1 uses [ctx_0, self_1]
-block script.Probe.tree_of halt2 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Probe.tree_of halt3 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Probe.tree_of go4 uses [ctx_0, self_1, z_4]
-block script.Probe.tree_of chk5 uses [ctx_0, self_1, z_4] facts [isRun(ctx_0)]
-block script.Probe.tree_of go6 uses [ctx_0, self_1, z_4]
-block script.Probe.tree_of chk7 uses [ctx_0, self_1, z_4] facts [isRun(ctx_0)]
-block script.Probe.tree_of bad9 uses [ctx_0, self_1, t_2]
-block script.Probe.tree_of ok11 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
+block script.Probe.tree_of ok1 uses [ctx_0, self_1, t_3]
+block script.Probe.tree_of halt2 uses [t_3, ctx_0] facts [isRun(ctx_0)]
+block script.Probe.tree_of rel3 uses [z_7, ctx_0] facts [isRun(ctx_0)]
+block script.Probe.tree_of halt4 uses [t_3, ctx_0] facts [isRun(ctx_0)]
+block script.Probe.tree_of rel5 uses [z_8, ctx_0] facts [isRun(ctx_0)]
+block script.Probe.tree_of rel6 uses [z_6]
+block script.Probe.tree_of go7 uses [ctx_0, self_1, t_3, z_6]
+block script.Probe.tree_of chk8 uses [ctx_0, self_1, t_3, z_6] facts [isRun(ctx_0)]
+block script.Probe.tree_of go9 uses [ctx_0, self_1, t_3, z_6]
+block script.Probe.tree_of chk10 uses [ctx_0, self_1, t_3, z_6] facts [isRun(ctx_0)]
+block script.Probe.tree_of null11 uses [t_3]
+block script.Probe.tree_of rel12 uses [z_20]
+block script.Probe.tree_of bad13 uses [ctx_0, self_1, t_3, t_4]
+block script.Probe.tree_of failed14 uses [t_3]
+block script.Probe.tree_of rel15 uses [z_22]
+block script.Probe.tree_of ok16 uses [ctx_0, self_1, t_3, t_4] facts [@rt.object_alive(t_4)]
 block script.Probe.extends.tree_of ok1 uses [ctx_0, self_1]
 block script.Probe.extends.tree_of bad3 uses [ctx_0, self_1]
 block script.Probe.extends.tree_of ok5 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
@@ -87,34 +98,36 @@ block script.Probe._notification chk20 uses [ctx_0, self_1, what_2] facts [isRun
 block script.Probe.extends._notification ok1 uses [ctx_0, self_1, what_2]
 block script.Probe.extends._notification bad3 uses [ctx_0, self_1, what_2]
 block script.Probe.extends._notification ok5 uses [ctx_0, self_1, what_2] facts [depthOk(@rt.depth())]
-block script.Probe.wait_frame ok1 uses [ctx_0, self_1]
-block script.Probe.wait_frame halt2 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Probe.wait_frame waiting3 uses [ctx_0, self_1, t_6]
-block script.Probe.wait_frame halt4 uses [t_6, ctx_0] facts [isRun(ctx_0)]
-block script.Probe.wait_frame woke5 uses [ctx_0, self_1, t_6]
-block script.Probe.wait_frame halt6 uses [t_6, ctx_0] facts [isRun(ctx_0)]
-block script.Probe.wait_frame rel7 uses [ctx_0, self_1, z_10]
-block script.Probe.wait_frame halt8 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Probe.wait_frame go9 uses [ctx_0, self_1]
-block script.Probe.wait_frame chk10 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.Probe.wait_frame go11 uses [ctx_0, self_1, t_6, z_10]
-block script.Probe.wait_frame chk12 uses [ctx_0, self_1, t_6, z_10] facts [isRun(ctx_0)]
-block script.Probe.wait_frame stopped13 uses [t_6]
-block script.Probe.wait_frame deep14 uses [ctx_0, self_1, t_6, z_8]
-block script.Probe.wait_frame failed15 uses [t_6]
-block script.Probe.wait_frame halt16 uses [t_6, ctx_0] facts [isRun(ctx_0)]
-block script.Probe.wait_frame go17 uses [ctx_0, self_1, t_6, z_8]
-block script.Probe.wait_frame chk18 uses [ctx_0, self_1, t_6, z_8] facts [isRun(ctx_0)]
-block script.Probe.wait_frame go19 uses [ctx_0, self_1, t_6, z_8]
-block script.Probe.wait_frame chk20 uses [ctx_0, self_1, t_6, z_8] facts [isRun(ctx_0)]
-block script.Probe.wait_frame failed21 uses [t_6]
-block script.Probe.wait_frame bad22 uses [ctx_0, self_1, t_6]
-block script.Probe.wait_frame failed23 uses [t_6]
-block script.Probe.wait_frame ok24 uses [ctx_0, self_1, t_6] facts [@rt.object_alive(t_6)]
-block script.Probe.wait_frame go25 uses [ctx_0, self_1, z_4]
-block script.Probe.wait_frame chk26 uses [ctx_0, self_1, z_4] facts [isRun(ctx_0)]
-block script.Probe.wait_frame bad28 uses [ctx_0, self_1, t_2]
-block script.Probe.wait_frame ok30 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
+block script.Probe.wait_frame ok1 uses [ctx_0, self_1, t_3]
+block script.Probe.wait_frame halt2 uses [t_3, ctx_0] facts [isRun(ctx_0)]
+block script.Probe.wait_frame waiting3 uses [ctx_0, self_1, t_3, t_8]
+block script.Probe.wait_frame halt4 uses [t_3, t_8, ctx_0] facts [isRun(ctx_0)]
+block script.Probe.wait_frame woke5 uses [ctx_0, self_1, t_3, t_8]
+block script.Probe.wait_frame halt6 uses [t_3, t_8, ctx_0] facts [isRun(ctx_0)]
+block script.Probe.wait_frame rel7 uses [ctx_0, self_1, t_3, z_12]
+block script.Probe.wait_frame halt8 uses [t_3, ctx_0] facts [isRun(ctx_0)]
+block script.Probe.wait_frame go9 uses [ctx_0, self_1, t_3]
+block script.Probe.wait_frame chk10 uses [ctx_0, self_1, t_3] facts [isRun(ctx_0)]
+block script.Probe.wait_frame go11 uses [ctx_0, self_1, t_3, t_8, z_12]
+block script.Probe.wait_frame chk12 uses [ctx_0, self_1, t_3, t_8, z_12] facts [isRun(ctx_0)]
+block script.Probe.wait_frame stopped13 uses [t_3, t_8]
+block script.Probe.wait_frame deep14 uses [ctx_0, self_1, t_3, t_8, z_10]
+block script.Probe.wait_frame failed15 uses [t_3, t_8]
+block script.Probe.wait_frame halt16 uses [t_3, t_8, ctx_0] facts [isRun(ctx_0)]
+block script.Probe.wait_frame go17 uses [ctx_0, self_1, t_3, t_8, z_10]
+block script.Probe.wait_frame chk18 uses [ctx_0, self_1, t_3, t_8, z_10] facts [isRun(ctx_0)]
+block script.Probe.wait_frame go19 uses [ctx_0, self_1, t_3, t_8, z_10]
+block script.Probe.wait_frame chk20 uses [ctx_0, self_1, t_3, t_8, z_10] facts [isRun(ctx_0)]
+block script.Probe.wait_frame failed21 uses [t_3, t_8]
+block script.Probe.wait_frame bad22 uses [ctx_0, self_1, t_3, t_8]
+block script.Probe.wait_frame failed23 uses [t_3, t_8]
+block script.Probe.wait_frame ok24 uses [ctx_0, self_1, t_3, t_8] facts [@rt.object_alive(t_8)]
+block script.Probe.wait_frame go25 uses [ctx_0, self_1, t_3, z_6]
+block script.Probe.wait_frame chk26 uses [ctx_0, self_1, t_3, z_6] facts [isRun(ctx_0)]
+block script.Probe.wait_frame null27 uses [t_3]
+block script.Probe.wait_frame bad28 uses [ctx_0, self_1, t_3, t_4]
+block script.Probe.wait_frame failed29 uses [t_3]
+block script.Probe.wait_frame ok30 uses [ctx_0, self_1, t_3, t_4] facts [@rt.object_alive(t_4)]
 block script.Probe.start started1 uses [ctx_0, self_1]
 block script.Probe.start halt2 uses [z_3, ctx_0] facts [isRun(ctx_0)]
 block script.Probe.start rel3 uses [z_4, ctx_0] facts [isRun(ctx_0)]
@@ -190,52 +203,74 @@ block script.Probe.extends.start_ping ok5 uses [ctx_0, self_1] facts [depthOk(@r
 
 script.Probe.tree_of(Ctx, script.Probe) -> (SceneTree) {
 start0(ctx_0: Ctx, self_1: script.Probe):
-    t_2: Node = pure view(self_1)
-    ok_21: bool = check @rt.object_alive(t_2)
-    case ok_21 {
-        false() -> bad9()
-        true() -> ok11()
+    t_2: Link? = pure make.None()
+    t_3: Link = pure make(1, t_2)
+    t_4: Node = pure view(self_1)
+    ok_23: bool = check @rt.object_alive(t_4)
+    case ok_23 {
+        false() -> bad13()
+        true() -> ok16()
     }
-ok1(z_4: SceneTree):
+ok1(z_6: SceneTree):
     case ctx_0 {
-        sync(i_15) -> go6()
-        run(t_16) -> chk7(t_16)
+        sync(i_17) -> go9()
+        run(t_18) -> chk10(t_18)
     }
-halt2(z_5: Reason):
-    end stop(z_5)
-halt3(z_6: Reason):
-    end stop(z_6)
-go4():
-    end ok(z_4)
-chk5(z_7: &Task):
-    plan_8: Empty+Reason = load rt.task_plan(z_7)
-    case plan_8 {
-        Empty() -> go4()
-        Full(r_9) -> halt3(r_9)
+halt2(z_7: Reason):
+    ask value.drop[Link](t_3) @ℓ {
+        done() -> rel3()
     }
-go6():
+rel3():
+    end stop(z_7)
+halt4(z_8: Reason):
+    ask value.drop[Link](t_3) @ℓ {
+        done() -> rel5()
+    }
+rel5():
+    end stop(z_8)
+rel6():
+    end ok(z_6)
+go7():
+    ask value.drop[Link](t_3) @ℓ {
+        done() -> rel6()
+    }
+chk8(z_9: &Task):
+    plan_10: Empty+Reason = load rt.task_plan(z_9)
+    case plan_10 {
+        Empty() -> go7()
+        Full(r_11) -> halt4(r_11)
+    }
+go9():
     case ctx_0 {
-        sync(i_10) -> go4()
-        run(t_11) -> chk5(t_11)
+        sync(i_12) -> go7()
+        run(t_13) -> chk8(t_13)
     }
-chk7(z_12: &Task):
-    plan_13: Empty+Reason = load rt.task_plan(z_12)
-    case plan_13 {
-        Empty() -> go6()
-        Full(r_14) -> halt2(r_14)
+chk10(z_14: &Task):
+    plan_15: Empty+Reason = load rt.task_plan(z_14)
+    case plan_15 {
+        Empty() -> go9()
+        Full(r_16) -> halt2(r_16)
     }
-null8(z_18: Fault):
-    end fault(z_18)
-bad9():
-    ask rt.fail.ObjectFreed(tree_of#func_2) @tree_of#func_2 {
-        failed(y_19) -> failed10(y_19)
+null11(z_20: Fault):
+    ask value.drop[Link](t_3) @ℓ {
+        done() -> rel12()
     }
-failed10(z_20: Fault):
+rel12():
     end fault(z_20)
-ok11():
-    ask engine.call.Node.get_tree(t_2) @tree_of#func_2 {
-        ok(y_3) -> ok1(y_3)
-        null(y_17) -> null8(y_17)
+bad13():
+    ask rt.fail.ObjectFreed(tree_of#func_2) @tree_of#func_2 {
+        failed(y_21) -> failed14(y_21)
+    }
+failed14(z_22: Fault):
+    ask value.drop[Link](t_3) @ℓ {
+        done() -> rel15()
+    }
+rel15():
+    end fault(z_22)
+ok16():
+    ask engine.call.Node.get_tree(t_4) @tree_of#func_2 {
+        ok(y_5) -> ok1(y_5)
+        null(y_19) -> null11(y_19)
     }
 }
 
@@ -465,129 +500,131 @@ ok5():
 
 script.Probe.wait_frame(Ctx, script.Probe) -> (int) {
 start0(ctx_0: Ctx, self_1: script.Probe):
-    t_2: Node = pure view(self_1)
-    ok_53: bool = check @rt.object_alive(t_2)
-    case ok_53 {
+    t_2: Link? = pure make.None()
+    t_3: Link = pure make(1, t_2)
+    t_4: Node = pure view(self_1)
+    ok_55: bool = check @rt.object_alive(t_4)
+    case ok_55 {
         false() -> bad28()
         true() -> ok30()
     }
-ok1(z_4: SceneTree):
+ok1(z_6: SceneTree):
     case ctx_0 {
-        sync(i_47) -> go25()
-        run(t_48) -> chk26(t_48)
+        sync(i_49) -> go25()
+        run(t_50) -> chk26(t_50)
     }
-halt2(z_5: Reason):
-    end stop(z_5)
-waiting3(z_8: Ticket[()]):
+halt2(z_7: Reason):
+    end stop(z_7) hand(t_3)
+waiting3(z_10: Ticket[()]):
     case ctx_0 {
-        sync(i_37) -> go19()
-        run(t_38) -> chk20(t_38)
+        sync(i_39) -> go19()
+        run(t_40) -> chk20(t_40)
     }
-halt4(z_9: Reason):
-    end stop(z_9) hand(t_6)
-woke5(z_10: ()):
+halt4(z_11: Reason):
+    end stop(z_11) hand(t_3, t_8)
+woke5(z_12: ()):
     case ctx_0 {
-        sync(i_21) -> go11()
-        run(t_22) -> chk12(t_22)
+        sync(i_23) -> go11()
+        run(t_24) -> chk12(t_24)
     }
-halt6(z_11: Reason):
-    end stop(z_11) hand(t_6)
+halt6(z_13: Reason):
+    end stop(z_13) hand(t_3, t_8)
 rel7():
     case ctx_0 {
-        sync(i_16) -> go9()
-        run(t_17) -> chk10(t_17)
+        sync(i_18) -> go9()
+        run(t_19) -> chk10(t_19)
     }
-halt8(z_12: Reason):
-    end stop(z_12)
+halt8(z_14: Reason):
+    end stop(z_14) hand(t_3)
 go9():
-    end ok(1)
-chk10(z_13: &Task):
-    plan_14: Empty+Reason = load rt.task_plan(z_13)
-    case plan_14 {
+    end ok(1) hand(t_3)
+chk10(z_15: &Task):
+    plan_16: Empty+Reason = load rt.task_plan(z_15)
+    case plan_16 {
         Empty() -> go9()
-        Full(r_15) -> halt8(r_15)
+        Full(r_17) -> halt8(r_17)
     }
 go11():
-    ask value.drop[Object](t_6) @ℓ {
+    ask value.drop[Object](t_8) @ℓ {
         done() -> rel7()
     }
-chk12(z_18: &Task):
-    plan_19: Empty+Reason = load rt.task_plan(z_18)
-    case plan_19 {
+chk12(z_20: &Task):
+    plan_21: Empty+Reason = load rt.task_plan(z_20)
+    case plan_21 {
         Empty() -> go11()
-        Full(r_20) -> halt6(r_20)
+        Full(r_22) -> halt6(r_22)
     }
-stopped13(z_23: Reason):
-    end stop(z_23) hand(t_6)
+stopped13(z_25: Reason):
+    end stop(z_25) hand(t_3, t_8)
 deep14():
     ask rt.fail.CallDepth(wait_frame#func_5) @wait_frame#func_5 {
-        failed(y_24) -> failed15(y_24)
+        failed(y_26) -> failed15(y_26)
     }
-failed15(z_25: Fault):
-    end fault(z_25) hand(t_6)
-halt16(z_28: Reason):
-    end stop(z_28) hand(t_6)
+failed15(z_27: Fault):
+    end fault(z_27) hand(t_3, t_8)
+halt16(z_30: Reason):
+    end stop(z_30) hand(t_3, t_8)
 go17():
-    park z_8 {
-        resume(v_26) -> woke5(v_26),
-        stop(why_27) -> stopped13(why_27),
+    park z_10 {
+        resume(v_28) -> woke5(v_28),
+        stop(why_29) -> stopped13(why_29),
         deep -> deep14()
     }
-chk18(z_29: &Task):
-    plan_30: Empty+Reason = load rt.task_plan(z_29)
-    case plan_30 {
+chk18(z_31: &Task):
+    plan_32: Empty+Reason = load rt.task_plan(z_31)
+    case plan_32 {
         Empty() -> go17()
-        Full(r_31) -> halt16(r_31)
+        Full(r_33) -> halt16(r_33)
     }
 go19():
     case ctx_0 {
-        sync(i_32) -> go17()
-        run(t_33) -> chk18(t_33)
+        sync(i_34) -> go17()
+        run(t_35) -> chk18(t_35)
     }
-chk20(z_34: &Task):
-    plan_35: Empty+Reason = load rt.task_plan(z_34)
-    case plan_35 {
+chk20(z_36: &Task):
+    plan_37: Empty+Reason = load rt.task_plan(z_36)
+    case plan_37 {
         Empty() -> go19()
-        Full(r_36) -> halt4(r_36)
+        Full(r_38) -> halt4(r_38)
     }
-failed21(z_40: Fault):
-    end fault(z_40) hand(t_6)
+failed21(z_42: Fault):
+    end fault(z_42) hand(t_3, t_8)
 bad22():
     ask rt.fail.SignalSourceGone(wait_frame#func_4) @wait_frame#func_4 {
-        failed(y_41) -> failed23(y_41)
+        failed(y_43) -> failed23(y_43)
     }
-failed23(z_42: Fault):
-    end fault(z_42) hand(t_6)
+failed23(z_44: Fault):
+    end fault(z_44) hand(t_3, t_8)
 ok24():
-    ask task.wait_signal.SceneTree.process_frame(t_6) @wait_frame#func_4 {
-        waiting(y_7) -> waiting3(y_7)
-        failed(y_39) -> failed21(y_39)
+    ask task.wait_signal.SceneTree.process_frame(t_8) @wait_frame#func_4 {
+        waiting(y_9) -> waiting3(y_9)
+        failed(y_41) -> failed21(y_41)
     }
 go25():
-    t_6: Object = pure view(z_4)
-    ok_43: bool = check @rt.object_alive(t_6)
-    case ok_43 {
+    t_8: Object = pure view(z_6)
+    ok_45: bool = check @rt.object_alive(t_8)
+    case ok_45 {
         false() -> bad22()
         true() -> ok24()
     }
-chk26(z_44: &Task):
-    plan_45: Empty+Reason = load rt.task_plan(z_44)
-    case plan_45 {
+chk26(z_46: &Task):
+    plan_47: Empty+Reason = load rt.task_plan(z_46)
+    case plan_47 {
         Empty() -> go25()
-        Full(r_46) -> halt2(r_46)
+        Full(r_48) -> halt2(r_48)
     }
-null27(z_50: Fault):
-    end fault(z_50)
+null27(z_52: Fault):
+    end fault(z_52) hand(t_3)
 bad28():
     ask rt.fail.ObjectFreed(wait_frame#func_2) @wait_frame#func_2 {
-        failed(y_51) -> failed29(y_51)
+        failed(y_53) -> failed29(y_53)
     }
-failed29(z_52: Fault):
-    end fault(z_52)
+failed29(z_54: Fault):
+    end fault(z_54) hand(t_3)
 ok30():
-    ask engine.call.Node.get_tree(t_2) @wait_frame#func_2 {
-        ok(y_3) -> ok1(y_3)
-        null(y_49) -> null27(y_49)
+    ask engine.call.Node.get_tree(t_4) @wait_frame#func_2 {
+        ok(y_5) -> ok1(y_5)
+        null(y_51) -> null27(y_51)
     }
 }
 

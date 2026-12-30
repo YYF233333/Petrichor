@@ -121,11 +121,13 @@ TEST_CASE("A program whose Σ line differs from the run time's does not load") {
 	CHECK(uncrossed.detail == "Σ: request engine.call.GDExtensionManager.load_extension_from_function(GDExtensionManager, int, int) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(int) }: GDExtensionManager.load_extension_from_function takes or gives a pointer, which does not cross between the run time and the engine");
 }
 
+TEST_CASE("A recursive value has a finite layout") {
+	CHECK(load_fixture("exec/k/forms/endless.k").detail == "loaded");
+}
+
 TEST_CASE("A form that the checker takes and the executor cannot run yet does not load") {
 	const std::pair<const char *, const char *> forms[] = {
 		{ "text", "f: the host has no value for a text literal" },
-		// Core-K does not say who frees a value that contains itself.
-		{ "endless", "f: t_1 has type Link?, which the executor has no form for: Link contains itself" },
 	};
 	for (const auto &row : forms) {
 		const char *const form = row.first, *const detail = row.second;

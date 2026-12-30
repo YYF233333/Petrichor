@@ -17,8 +17,6 @@ theorem would not show a mistake that `check` made there:
   enters a final entry, or one that does not accept the context. An entry gives a
   `Ctx` as its result.
 - A block uses a variable that its contract does not list. The value is there.
-- A value of a type that contains itself is never released. Nothing in the value
-  is counted, though an executor keeps it in memory of its own.
 
 CoreK/Check.lean lists who keeps each clause of §8.2.3, those that no rule looks at
 too.

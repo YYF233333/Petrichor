@@ -398,6 +398,7 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       {tags : List (String × List TyId)} {armsK : List Arm} :
       c.ctl = .ret [.var x] → c.sk = .case arms :: k → caseArms cx.sig (T x) = some (t, whole, tags) →
       (cx.sig.kindOf (T x) = .ctx → heldVar c.held (.var x) = false) →
+      (whole = true → cx.sig.owns (T x) = true → heldVar c.held (.var x) = true) →
       (∀ tt ∈ tags, (arms.filter (·.1 == tt.1)).length = 1) → (∀ arm ∈ arms, tags.any (·.1 == arm.1)) →
       armsK.length = arms.length →
       (∀ aa ∈ armsK.zip arms, ∃ parts tys, tags.lookup aa.2.1 = some parts ∧

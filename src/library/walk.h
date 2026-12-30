@@ -24,6 +24,7 @@ struct Node {
 	bool is_empty() const { return !type && (held == Variant::NIL || (held == Variant::OBJECT && !slot())); }
 	Slot slot() const { return *static_cast<const Slot *>(at); }
 	const Slot *slots() const { return static_cast<const Slot *>(at); }
+	const Slot *data() const { return type->data(slots()); }
 };
 
 Node node_of(const Type &p_type, const Slot *p_at);

@@ -50,6 +50,9 @@ inductive Value where
   | pair (head tail : Value)
   /-- A sum, `T?` included: the tag and the product of its payload. -/
   | arm (tag : String) (payload : Value)
+  /-- A value of a type that contains itself (`Program.boxed`), which an executor keeps in memory
+  of its own: a product without a tag, or the arm of a sum. -/
+  | node (tag : Option String) (payload : Value)
   /-- A `Variant` that holds `v`; `NIL` holds `unit`. An enum number in it is an `int`. -/
   | variant (v : Value)
   /-- `Seg[W]`: a product of any number of `W`s. -/
@@ -66,15 +69,21 @@ def isCounted (id : UInt64) : Bool := 0x8000000000000000 ≤ id
 object, a text, whatever has an identity and is no object, and a `Variant`
 and a `Seg` whole, which one request releases. Any other object is released by nobody, so
 a `Node` seen as an `Object` comes with nothing here, though its type carries a
-holding. A value of parts has what its parts have. -/
+holding. A node contributes itself as well as what its parts have. -/
 def Value.tokens : Value → List Value
   | .obj o | .bound o _ _ => if isCounted o then [.obj o] else []
   | .text k s => [.text k s]
   | .handle n => [.handle n]
   | .variant v => [.variant v]
   | .seg v => [.seg v]
+  | .node tag v => .node tag v :: v.tokens
   | .full v | .arm _ v => v.tokens
   | .pair a b => a.tokens ++ b.tokens
+  | _ => []
+
+/-- What is released by taking a value apart. -/
+def Value.shell : Value → List Value
+  | .node tag v => [.node tag v]
   | _ => []
 
 /-- The product of `vs`. -/
@@ -85,6 +94,7 @@ def Value.product : List Value → Value
 /-- The items of a product. -/
 def Value.items : Value → List Value
   | .pair v w => v :: w.items
+  | .node _ v => v.items
   | _ => []
 
 /-- The object alone, without the binding a reference carries. -/

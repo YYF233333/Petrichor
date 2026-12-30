@@ -105,7 +105,7 @@ theorem step_plan : CaseGoal fun _ st => ∃ s t n, st.ctl = .plan s t n := by
       (t := { block := chk, args := #[.var z] }) (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) rfl
       ⟨b, hchk, by simp [hparams]⟩ hz hy "run" (.handle t)
     have hn₁ := hn.keep hc keep tags
-    have first := case_step (h := h) (tr := tr) hkr hstack hblk hss hed hcv rfl rfl ha
+    have first := case_step (h := h) (tr := tr) hkr hstack hblk hss hed hcv rfl rfl rfl ha
     rw [← hb₁] at hchk
     obtain ⟨f₂, load, hb₂, hpc₂, A₂, hn₂, hv₂⟩ :=
       load_plan (tr := tr) S (first ▸ F.step) A₁ hc hn₁ tags hkr hstore hchk hpc₁ hv₁ hsto hpre hload hpl
@@ -122,7 +122,7 @@ theorem step_plan : CaseGoal fun _ st => ∃ s t n, st.ctl = .plan s t n := by
       have hempty : takeArm (kprog cx es) f₂
           { tag := "Empty", binds := #[], target := { block := go, args := #[] } } [] [] = .ok f := by
         simp [takeArm, goto, Program.entry, A₂.entry, S.entry, hbg, hpg, evalAtoms, Env.bind, f]
-      refine ⟨f, case_step (ks := { ks with stack := [f₂] }) hkr rfl hblk₂ hend₂ hedge hv₂ rfl rfl hempty, ?_⟩
+      refine ⟨f, case_step (ks := { ks with stack := [f₂] }) hkr rfl hblk₂ hend₂ hedge hv₂ rfl rfl rfl hempty, ?_⟩
       simp [tE, tstep, traced, hrun, eventE, waitsE, stepE, he, hslot]
       have kont := A₂.kont
       simp only [KontOk, hc] at kont
@@ -135,7 +135,7 @@ theorem step_plan : CaseGoal fun _ st => ∃ s t n, st.ctl = .plan s t n := by
       obtain ⟨f, hfull, hfb, hfp, Af, _, hv⟩ := arm_lands_one S A₂ (by simp [hc]) hchk
         (t := { block := halt, args := #[.var r] }) (by simp [hedge, Edge.armBinds]) (by simp [hedge, Edge.targets])
         rfl ph hr hyh "Full" reason
-      refine ⟨f, case_step (ks := { ks with stack := [f₂] }) hkr rfl hblk₂ hend₂ hedge hv₂ rfl rfl hfull, ?_⟩
+      refine ⟨f, case_step (ks := { ks with stack := [f₂] }) hkr rfl hblk₂ hend₂ hedge hv₂ rfl rfl rfl hfull, ?_⟩
       simp [tE, tstep, traced, hrun, eventE, waitsE, stepE, he, hslot]
       rw [← hfb] at wh
       have Astop : Agrees cx ke T W eid σ { st with loans := st.loans ++ reason.tokens } { c with runCtx := some cv } f vs :=

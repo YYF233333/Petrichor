@@ -1,0 +1,70 @@
+# §2.1.2 and §4.2.1: structs of two files that hold each other. Each file makes them, writes to them, gives them to the
+# other and lets them go.
+
+
+#> 2.1.2.4 2.4.2 4.2.1a 4.3.1.4: values go to and fro between the files and stay what they are
+#> call to_and_fro()
+#>   abc axc
+#>   habc hyyyc
+#>   true false
+#>   drop y
+#>   drop yy
+#>   drop h
+#>   drop x
+#>   drop a
+#>   drop c
+#>   drop b
+@reflect func to_and_fro() -> void:
+	var e := EggFile.egg("a", HenFile.hen("b", EggFile.egg("c", None)))
+	var changed := HenFile.hen_changed(e, "x")
+	print(EggFile.names(e), " ", EggFile.names(changed))
+	var h := HenFile.hen("h", e)
+	var other := EggFile.egg_changed(h, "y")
+	print(HenFile.names(h), " ", HenFile.names(other))
+	print(h.egg == e, " ", other == h)
+
+
+#> 2.1.2.4 4.3.1.2b 4.3.1.4: each file lets go of its own
+#> call alone()
+#>   drop q
+#>   pr
+#>   drop r
+#>   drop p
+#>   drop t
+#>   swu
+#>   drop s
+#>   drop u
+#>   drop w
+@reflect func alone() -> void:
+	HenFile.alone()
+	EggFile.alone()
+
+
+#> 2.1.2.4 4.2.1b 4.3.1.4: an array that is made here and filled there
+#> call array()
+#>   mn n
+#>   drop n
+#>   drop m
+#>   end
+@reflect func array() -> void:
+	var hens: Array[HenFile.Hen] = []
+	HenFile.added(hens)
+	print(HenFile.names(hens[0]), " ", EggFile.names(hens[0].egg))
+	hens.clear()
+	print("end")
+
+
+#> 2.1.2.4 4.2.1a: made and taken apart here
+#> call here()
+#>   drop g
+#>   d ef
+#>   drop e
+#>   drop f
+#>   drop d
+@reflect func here() -> void:
+	var h := HenFile.Hen(item = Item.new("d"), egg = EggFile.Egg(item = Item.new("e"), hen = HenFile.Hen(item = Item.new("f"), egg = EggFile.Egg(item = Item.new("g")))))
+	if h.egg.hen != None:
+		h.egg.hen.egg = EggFile.Egg(item = h.egg.hen.item)
+	match h:
+		HenFile.Hen(var item, egg = EggFile.Egg(hen = Some(var inner), item = var other)): print(item.name, " ", other.name, inner.item.name)
+		_: print("not this one")

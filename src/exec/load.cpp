@@ -214,7 +214,7 @@ public:
 		if (f.missing == NO_TYPE || f.why == Form::UNKNOWN) {
 			return why + (f.missing == NO_TYPE || f.missing == p_type ? "" : ": it has " + image.type_text(f.missing) + " in it");
 		}
-		return why + ": " + image.type_text(f.missing) + (f.why == Form::ENDLESS ? " contains itself" : " is too large");
+		return why + ": " + image.type_text(f.missing) + " is too large";
 	}
 
 	// Variables --------------------------------------------------------
@@ -248,8 +248,9 @@ public:
 		}
 	}
 
-	// Whether the statement's result is slots of its operand, and from where.
-	bool names(const Stmt::Pure &x, uint32_t &r_at) const {
+	// Which slots of the operand a projection reads.
+	bool names(const Stmt::Pure &x, uint32_t &r_at, bool &r_indirect) const {
+		r_indirect = false;
 		const std::string &op = s(x.op.name);
 		r_at = 0;
 		if (x.args.size() != 1) {
@@ -260,6 +261,7 @@ public:
 		}
 		if (const Part *part = field(x)) {
 			r_at = part->offset;
+			r_indirect = image.record(x.op.args[0]).body != 0;
 			return true;
 		}
 		// A payload with one part and no separate tag is exactly its operand.
@@ -453,7 +455,8 @@ public:
 					return false;
 				}
 				uint32_t at;
-				if (const Stmt::Pure *pure = st.if_is<Stmt::Pure>(); pure && names(*pure, at)) {
+				bool indirect;
+				if (const Stmt::Pure *pure = st.if_is<Stmt::Pure>(); pure && names(*pure, at, indirect) && !indirect) {
 					name(l, x, pure->args[0], at);
 				}
 			}
@@ -580,6 +583,9 @@ public:
 					}
 					if (!layout_binds(e, l, *arm, payload)) {
 						return false;
+					}
+					if (image.record(scrut).body) {
+						continue;
 					}
 					for (size_t i = 0; i < of.parts.size(); i++) {
 						name(l, arm->binds[i], c.scrut, of.parts[i].offset);
@@ -752,6 +758,11 @@ public:
 		}
 		if (!operands(e, p_entry, x.args, widths, "a make", ops)) {
 			return false;
+		}
+		if (f.body) {
+			emit({ OP_NODE, dst, x.ty, uint32_t(&p_case - f.cases.data()), uint32_t(x.args.size()) });
+			code.insert(code.end(), ops.begin(), ops.end());
+			return true;
 		}
 		std::vector<Piece> pieces;
 		uint32_t end = 0;
@@ -963,7 +974,8 @@ public:
 				const Stmt::Pure &x = st.as<Stmt::Pure>();
 				const std::string &name = s(x.op.name);
 				uint32_t at;
-				if (names(x, at)) {
+				bool indirect;
+				if (names(x, at, indirect)) {
 					uint32_t slot, w;
 					if (!atom(e, p_entry, x.args[0], slot, w)) {
 						return false;
@@ -975,8 +987,9 @@ public:
 					if (!expect(e, w, whole, name.c_str()) || (part && !expect(e, l.width[x.dst], part->width, "a field"))) {
 						return false;
 					}
-					// The variable names slots of the operand, which a literal has not.
-					if (x.args[0].kind() == Atom::LIT) {
+					if (indirect) {
+						emit({ OP_FIELD, l.offset[x.dst], slot, at, l.width[x.dst] });
+					} else if (x.args[0].kind() == Atom::LIT) {
 						emit({ OP_MOVE, l.offset[x.dst], slot + at, l.width[x.dst] });
 					}
 					return true;
@@ -1346,13 +1359,27 @@ public:
 				if (cases.empty()) {
 					return fail(LoadError::MALFORMED, s(e.name) + ": a case on " + (type == NO_TYPE ? "a literal" : image.type_text(type)));
 				}
+				const bool indirect = !lit && image.record(type).body;
+				if (indirect) {
+					emit({ OP_UNPACK, slot, type, uint32_t(node(type)->kind() != TyNode::BORROW) });
+					code.resize(code.size() + cases.size());
+				}
 				std::vector<const Target *> targets;
 				for (const Case &of : cases) {
 					const Arm *a = find_arm(c.arms, of.tag.c_str());
 					if (!a || a->binds.size() != of.parts.size()) {
 						return fail(LoadError::MALFORMED, s(e.name) + ": a case needs the arm " + of.tag + " with " + std::to_string(of.parts.size()) + " names");
 					}
-					targets.push_back(&a->target);
+					if (indirect) {
+						if (!arm(e, p_entry, *a, at + 4 + of.value, at)) {
+							return false;
+						}
+					} else {
+						targets.push_back(&a->target);
+					}
+				}
+				if (indirect) {
+					return true;
 				}
 				if (targets.size() == 1) {
 					return go(e, p_entry, *targets[0]);

@@ -57,10 +57,6 @@ theorem making_entries (t : TyId) (x : String) (n : Nat) :
     ({ p with entries := es } : Program).making t x n = p.making t x n := by
   simp only [Program.making, kindOf_entries]
 
-theorem made_entries (t : TyId) (tag : Option String) (vs : List Value) :
-    ({ p with entries := es } : Program).made t tag vs = p.made t tag vs := by
-  simp only [Program.made, kindOf_entries]
-
 theorem chain_entries (n : String) : ({ p with entries := es } : Program).chain n = p.chain n := by
   have go : ∀ k m, Program.chain.go { p with entries := es } k m = Program.chain.go p k m := by
     intro k
@@ -72,20 +68,29 @@ theorem chain_entries (n : String) : ({ p with entries := es } : Program).chain 
       rfl
   exact go _ n
 
-theorem ownLeaf_entries (t : TyId) : ({ p with entries := es } : Program).ownLeaf t = p.ownLeaf t := by
+theorem ownLeaf_entries (t : TyId) (k : Kind) : ({ p with entries := es } : Program).ownLeaf t k = p.ownLeaf t k := by
   have holds (n) : ({ p with entries := es } : Program).classHolds n = p.classHolds n := by
     simp only [Program.classHolds, chain_entries]
     rfl
-  simp only [Program.ownLeaf, kindOf_entries, holds]
+  simp only [Program.ownLeaf, holds]
   rfl
 
+theorem visitParts_entries (target : Option TyId) : ∀ n,
+    ({ p with entries := es } : Program).visitParts target n = p.visitParts target n
+  | 0 => rfl
+  | n + 1 => by
+    funext path done t
+    simp only [Program.visitParts, visitParts_entries target n, kindOf_entries, ownLeaf_entries]
+
+theorem boxed_entries (t : TyId) : ({ p with entries := es } : Program).boxed t = p.boxed t := by
+  simp only [Program.boxed, Program.nameOf, visitParts_entries]
+
 theorem owns_entries (t : TyId) : ({ p with entries := es } : Program).owns t = p.owns t := by
-  have go : ∀ k front seen, Program.owns.go { p with entries := es } k front seen = Program.owns.go p k front seen := by
-    intro k
-    induction k with
-    | zero => intro _ _; rfl
-    | succ k ih => intro _ _; simp only [Program.owns.go, ih, kindOf_entries, funext (ownLeaf_entries es)]
-  exact go _ _ _
+  simp only [Program.owns, visitParts_entries]
+
+theorem made_entries (t : TyId) (tag : Option String) (vs : List Value) :
+    ({ p with entries := es } : Program).made t tag vs = p.made t tag vs := by
+  simp only [Program.made, kindOf_entries, boxed_entries]
 
 theorem ownPos_entries (p : Program) (es : Array Entry) : ({ p with entries := es } : Program).ownPos = p.ownPos := by
   funext tys
@@ -332,7 +337,7 @@ private theorem viewVal_same {v : Value} {t : TyId} (h : p.Fits v t) : p.viewVal
     simp only [Program.Fits, Program.hasTy, hk] at h
     split at h
     · rename_i ts ht
-      simp only [ht, Option.getD_some, viewAll_same h]
+      simp only [ht, Option.getD_some, viewAll_same (Bool.and_eq_true_iff.mp h).2]
     · cases h
   · rfl
 
@@ -396,7 +401,7 @@ theorem fits_part {k : Nat} {v : Value} {a t : TyId}
   | zero => cases h
   | succ k ih =>
     simp only [Program.viewPart, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at h
-    rcases h with rfl | ⟨ho, ((hs | ⟨ha, ht⟩) | ⟨_, hs⟩) | hf⟩
+    rcases h with rfl | ⟨ho, ((hs | ⟨ha, ht⟩) | ⟨hcov, hs⟩) | hf⟩
     · rwa [viewVal_same hv]
     · exact obj hs ho hv
     · exact view_handle (bareBox_kind ha) (bareBox_kind (ht ▸ ha)) hv
@@ -404,7 +409,15 @@ theorem fits_part {k : Nat} {v : Value} {a t : TyId}
       · rename_i xs ys ka kt
         have da : p.deref a = a := deref_self fun c => by simp [ka]
         have dt : p.deref t = t := deref_self fun c => by simp [kt]
-        cases v <;> simp only [Program.Fits, Program.hasTy, da, ka, Value.ofKind, Bool.false_and, Bool.false_eq_true] at hv
+        have boxes : p.boxed a = false ∧ p.boxed t = false := by
+          unfold Program.covariant at hcov
+          split at hcov
+          · rename_i m _ n _ ha ht
+            obtain ⟨rfl, hn⟩ := (show m = n ∧ covariantSum m = true by simpa using hcov)
+            simp [Program.boxed, Program.nameOf, ha, ht, hn]
+          · cases hcov
+        cases v <;> simp only [Program.Fits, Program.hasTy, da, ka, Value.ofKind, boxes.1, Bool.not_false,
+          Bool.true_and, Bool.false_and, Bool.false_eq_true] at hv
         rename_i tag w
         cases he : xs.lookup tag with
         | none => simp [he] at hv
@@ -412,7 +425,7 @@ theorem fits_part {k : Nat} {v : Value} {a t : TyId}
           obtain ⟨us, hu, parts⟩ := view_lookup hs he
           simp only [he] at hv
           rw [Program.viewVal, dt, kt]
-          simp only [hu, Option.getD_some, Program.Fits, Program.hasTy, dt, kt]
+          simp only [hu, Option.getD_some, Program.Fits, Program.hasTy, dt, kt, boxes.2, Bool.not_false, Bool.true_and]
           exact fits_parts (fun h' v' => ih h' v') parts hv
       · cases hs
     · obtain ⟨ka, kt⟩ := funcView_kind hf
@@ -510,9 +523,10 @@ theorem fits_prod {v : Value} {t : TyId} {ts : List TyId} (hk : p.kindOf t = .pr
   split at h
   · rename_i e
     cases e
-    rw [Bool.and_eq_true] at h
-    simp only [Value.items, Program.hasTys, h.1, (hasTys_items h.2).1, Bool.and_self]
+    obtain ⟨-, h1, h2⟩ := (by simpa only [Bool.and_eq_true] using h : _ ∧ _ ∧ _)
+    simp only [Value.items, Program.hasTys, h1, (hasTys_items h2).1, Bool.and_self]
   · cases h
+  · exact (hasTys_items (Bool.and_eq_true_iff.mp h).2).1
 
 /-- The payload of a tag is made of parts of the type. -/
 theorem armsOf_parts {t : TyId} {arms : List (String × List TyId)} {tag : String} {ts : List TyId}
@@ -543,7 +557,7 @@ theorem lent_entries (es : Array Entry) (t : TyId) : ({ p with entries := es } :
 made of its parts, and has to release what it has. -/
 theorem fits_arms {v : Value} {t : TyId} {arms : List (String × List TyId)} (ha : p.armsOf t = some arms)
     (h : p.Fits v t) : ∃ tag ws ts, caseTag v = some (tag, ws) ∧ arms.lookup tag = some ts ∧
-      p.hasTys ws ts = true ∧ v.tokens = ws.flatMap Value.tokens ∧ ∀ u ∈ ts, u ∈ (p.kindOf t).parts := by
+      p.hasTys ws ts = true ∧ v.tokens = v.shell ++ ws.flatMap Value.tokens ∧ ∀ u ∈ ts, u ∈ (p.kindOf t).parts := by
   unfold Program.armsOf at ha
   split at ha <;> first | cases ha | skip
   · rename_i hk
@@ -554,18 +568,27 @@ theorem fits_arms {v : Value} {t : TyId} {arms : List (String × List TyId)} (ha
   · rename_i a hk
     rcases fits_opt hk h with rfl | ⟨w, rfl, hw⟩
     · exact ⟨_, [], [], rfl, rfl, rfl, rfl, by simp⟩
-    · exact ⟨_, [w], [a], rfl, rfl, by simpa [Program.hasTys] using hw, by simp [Value.tokens], by simp [hk, Kind.parts]⟩
-  · rename_i arms' hk
+    · exact ⟨_, [w], [a], rfl, rfl, by simpa [Program.hasTys] using hw, by simp [Value.tokens, Value.shell], by simp [hk, Kind.parts]⟩
+  · rename_i hk
+    have parts {tag : String} {ts} (hl : arms.lookup tag = some ts) : ∀ u ∈ ts, u ∈ (p.kindOf t).parts :=
+      armsOf_parts (arms := arms) (by simp [Program.armsOf, hk]) hl
     cases v <;> simp only [Program.Fits, Program.hasTy, Program.deref, hk, Value.ofKind, Bool.false_and,
       Bool.false_eq_true] at h
-    split at h
-    · rename_i ts hl
-      obtain ⟨hw, e⟩ := hasTys_items h
-      refine ⟨_, _, ts, rfl, hl, hw, by rw [Value.tokens, e, tokens_product, ← e], fun u hu => ?_⟩
-      obtain ⟨a, b, he, -⟩ := List.lookup_eq_some_iff.mp hl
-      rw [hk, he]
-      exact List.mem_flatMap.mpr ⟨_, List.mem_append_right _ (List.mem_cons_self ..), hu⟩
-    · cases h
+    · split at h
+      · rename_i ts hl
+        obtain ⟨hw, e⟩ := hasTys_items (Bool.and_eq_true_iff.mp h).2
+        exact ⟨_, _, ts, rfl, hl, hw, by simp only [Value.tokens, Value.shell, List.nil_append]; rw [e, tokens_product, ← e], parts hl⟩
+      · cases h
+    · rename_i tag w
+      cases tag with
+      | none => simp at h
+      | some tag =>
+        cases hl : arms.lookup tag with
+        | none => simp [hl] at h
+        | some ts =>
+          have hh : p.hasTyAll w ts = true := by simpa [hl] using (Bool.and_eq_true_iff.mp h).2
+          obtain ⟨hw, e⟩ := hasTys_items hh
+          exact ⟨_, _, ts, rfl, hl, hw, by simp only [Value.tokens, Value.shell, List.singleton_append]; rw [e, tokens_product, ← e], parts hl⟩
   · rename_i hk
     have := ofKind_of_fits hk rfl h
     cases v <;> first | cases this | skip
@@ -576,24 +599,67 @@ theorem fits_arms {v : Value} {t : TyId} {arms : List (String × List TyId)} (ha
     split at h
     · rename_i u us e
       cases e
-      rw [Bool.and_eq_true] at h
+      have h := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2
       obtain ⟨hw, e⟩ := hasTys_items h.2
       refine ⟨_, _, _, rfl, rfl, by simp only [Program.hasTys, h.1, hw, Bool.and_self], ?_, by simp [hk, Kind.parts]⟩
-      rw [Value.tokens, List.flatMap_cons]
+      simp only [Value.tokens, Value.shell, List.nil_append, List.flatMap_cons]
       congr 1
       rw [e, tokens_product, ← e]
     · cases h
+    · rename_i tag w
+      obtain ⟨hw, e⟩ := hasTys_items (Bool.and_eq_true_iff.mp h).2
+      have et : tag = none := by simpa using (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+      subst tag
+      exact ⟨_, _, _, rfl, rfl, hw, by simp only [Value.tokens, Value.shell, List.singleton_append]; rw [e, tokens_product, ← e], by simp [hk, Kind.parts]⟩
 
 /-! ## What a type that carries no holding lets a value have -/
 
-theorem owns_of_leaf {t : TyId} (h : p.ownLeaf t = true) : p.owns t = true := by
-  simp [Program.owns, Program.owns.go, h]
+theorem owns_of_leaf {t : TyId} (h : p.ownLeaf t (p.kindOf t) = true) : p.owns t = true := by
+  simp [Program.owns, Program.visitParts, h]
 
-theorem owns_of_no_parts {t : TyId} (h : (p.kindOf t).parts = []) : p.owns t = p.ownLeaf t := by
-  simp [Program.owns, Program.owns.go, h]
+theorem owns_of_no_parts {t : TyId} (h : (p.kindOf t).parts = []) : p.owns t = p.ownLeaf t (p.kindOf t) := by
+  cases hl : p.ownLeaf t (p.kindOf t) <;> simp [Program.owns, Program.visitParts, hl, h]
+  split <;> rfl
+
+private theorem visit_free {target : TyId} : ∀ n path done t seen,
+    p.visitParts none n path done t = some seen →
+    p.visitParts (some target) n path done t = some seen
+  | 0, _, _, _, _, h => by cases h
+  | n + 1, path, done, t, seen, h => by
+    simp only [Program.visitParts, Option.isNone_none, Bool.true_and, Option.isNone_some,
+      Bool.false_and, Bool.false_eq_true, ite_false, Option.all_none] at h ⊢
+    split at h
+    · simp_all
+    · rename_i hd
+      rw [ite_eq_right hd]
+      split at h
+      · contradiction
+      · rename_i hp
+        rw [ite_eq_right hp]
+        split at h
+        · contradiction
+        · obtain ⟨xs, hx, rfl⟩ := Option.map_eq_some_iff.mp h
+          suffices fold : ∀ (us acc result : List TyId),
+              us.foldlM (p.visitParts none n (t :: path)) acc = some result →
+              us.foldlM (p.visitParts (some target) n (t :: path)) acc = some result by
+            rw [fold _ _ _ hx]; rfl
+          intro us
+          induction us with
+          | nil => exact fun _ _ h => h
+          | cons u us ih =>
+            intro acc result h
+            simp only [List.foldlM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
+            obtain ⟨next, first, rest⟩ := h
+            exact ⟨next, visit_free n _ _ _ _ first, ih _ _ rest⟩
+
+theorem owns_of_boxed {t : TyId} (h : p.boxed t = true) : p.owns t = true := by
+  unfold Program.owns
+  cases e : p.visitParts none (p.types.size + 1) [] [] t with
+  | none => rfl
+  | some seen => simp [Program.boxed, visit_free (target := t) _ _ _ _ _ e] at h
 
 theorem owns_ref {t a : TyId} (hk : p.kindOf t = .ref a ∨ p.kindOf t = .unowned a) : p.owns t = false := by
-  rcases hk with hk | hk <;> rw [owns_of_no_parts (by rw [hk]; rfl), Program.ownLeaf, hk]
+  rcases hk with hk | hk <;> rw [owns_of_no_parts (by rw [hk]; rfl), hk] <;> rfl
 
 /-- What `checkSigma` verifies of the types: `p.owns` is closed, and parts are
 plain values. -/
@@ -611,13 +677,13 @@ theorem PartFacts.plain (h : PartFacts p) {t u : TyId} (hu : u ∈ (p.kindOf t).
 /-- A text, a value with an identity and a `Variant` have types that carry a
 holding for themselves. -/
 theorem ownLeaf_of_form {v : Value} {t : TyId} (h : v.ofKind (p.kindOf t) = true)
-    (hv : (∃ k s, v = .text k s) ∨ (∃ n, v = .handle n) ∨ ∃ w, v = .variant w) : p.ownLeaf t = true := by
+    (hv : (∃ k s, v = .text k s) ∨ (∃ n, v = .handle n) ∨ ∃ w, v = .variant w) : p.ownLeaf t (p.kindOf t) = true := by
   cases hk : p.kindOf t with
   | cls r =>
     cases r with
-    | task => simp [Program.ownLeaf, hk]
+    | task => rfl
     | object | bound => rw [hk] at h; rcases hv with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> cases h
-  | text | handle | variant | other => simp [Program.ownLeaf, hk]
+  | text | handle | variant | other => rfl
   | _ => rw [hk] at h; rcases hv with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> cases h
 
 theorem deref_of_plain {t : TyId} (h : p.lent t = false) : p.deref t = t := by
@@ -642,6 +708,11 @@ private theorem free (hs : PartFacts p) (v : Value) :
       have hu : a ∈ (p.kindOf t).parts := by simp [hk, Kind.parts]
       exact ih.1 a h (hs.plain hu hb) (hs.owns t ho a hu)
     · cases h
+  | node tag w =>
+    refine ⟨fun t h hb ho => ?_, fun ts ht _ => none (fun _ => rfl) ts ht⟩
+    simp only [Program.Fits, Program.hasTy, deref_of_plain hb] at h
+    have : p.boxed t = true := by split at h <;> simp_all
+    rw [owns_of_boxed this] at ho; cases ho
   | arm tag w ih =>
     refine ⟨fun t h hb ho => ?_, fun ts ht _ => none (fun _ => rfl) ts ht⟩
     simp only [Program.Fits, Program.hasTy, deref_of_plain hb] at h
@@ -653,7 +724,7 @@ private theorem free (hs : PartFacts p) (v : Value) :
           obtain ⟨a, b, he, -⟩ := List.lookup_eq_some_iff.mp hl
           simp only [hk, Kind.parts, List.mem_flatMap]
           exact ⟨(tag, ts), by simp [he], hu⟩
-        exact ih.2 ts h fun u h => ⟨hs.plain (hu u h) hb, hs.owns t ho u (hu u h)⟩
+        exact ih.2 ts (Bool.and_eq_true_iff.mp h).2 fun u h => ⟨hs.plain (hu u h) hb, hs.owns t ho u (hu u h)⟩
       · cases h
     · cases h
   | pair v w ihv ihw =>
@@ -665,7 +736,7 @@ private theorem free (hs : PartFacts p) (v : Value) :
     · simp only [Program.Fits, Program.hasTy, deref_of_plain hb] at h
       split at h
       · rename_i u us hk
-        rw [Bool.and_eq_true] at h
+        have h := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2
         refine both h.1 h.2 fun x hx => ?_
         have hx : x ∈ (p.kindOf t).parts := by simpa [hk, Kind.parts] using hx
         exact ⟨hs.plain hx hb, hs.owns t ho x hx⟩

@@ -123,7 +123,7 @@ def runCase (c : RunCase) : IO Bool := do
   let got := showStatus st.status
   report (got == c.expect) path s!"run {c.entry}: {got}"
 
-/-- Accepted programs run to their exits. Four rejected programs reach the
+/-- Accepted programs run to their exits. Rejected programs reach the
 stuck states the semantics defines, which shows that the soundness theorem is
 not about a semantics that never gets stuck. -/
 def runCases : List RunCase := [
@@ -158,6 +158,9 @@ def runCases : List RunCase := [
     expect := "stuck CoreK.Stuck.noArm" },
   { file := "reject/inv1.carried.sibling.k", entry := "sum", args := [.int 0]
     expect := "stuck CoreK.Stuck.undefined" },
+  { file := "reject/inv2.leak.node.k", entry := "f", args := [], expect := "stuck CoreK.Stuck.leak" },
+  { file := "reject/inv2.edge-holds.node.k", entry := "f", args := [], script := [reply 0 []]
+    expect := "stuck CoreK.Stuck.unheld" },
   { file := "reject/inv2.leak.ok.k", entry := "adopt", args := [item 1, .int 3]
     store := [(("child", [item 1]), item 9)], expect := "stuck CoreK.Stuck.leak" },
   { file := "reject/inv2.edge-holds.double-release.k", entry := "adopt", args := [item 1, .int 3]

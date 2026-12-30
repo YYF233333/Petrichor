@@ -14,6 +14,7 @@ module
 public import CoreE.Proof.StepStmt
 public import CoreE.Proof.Fair
 import all CoreK.Check
+import all CoreK.Value
 import all CoreK.Semantics
 import all CoreE.Semantics
 import all CoreE.Lower
@@ -608,11 +609,12 @@ theorem case_step {p : Program} {a : Atom} {arms : Array Arm} {v : Value} {arm :
     {f : CoreK.Frame} (hr : ks.status = .run) (hs : ks.stack = [fr]) (hb : fr.blk p = blk)
     (hend : blk.stmts.toList.drop fr.pc = []) (hedge : blk.edge = .case a arms)
     (hv : evalAtom fr.env a = some v) (ht : caseTag v = some (arm.tag, payload))
-    (hf : findArm arms arm.tag = some arm) (ha : takeArm p fr arm payload [] = .ok f) :
+    (hf : findArm arms arm.tag = some arm) (hshell : v.shell = []) (ha : takeArm p fr arm payload [] = .ok f) :
     tK p h (ks, tr) = ({ ks with stack := [f] }, tr) := by
   have hn : ¬ fr.pc < blk.stmts.size := by simpa using List.drop_eq_nil_iff.mp hend
   rw [tK_quiet hr (by simp [eventK, hr, hs, hb, hn, hedge]) (by simp [waitsK, hr, hs, hb, hn, hedge])]
-  simp [step, hr, hs, hb, hn, execEdge, hedge, hv, ht, hf, ha]
+  have ch : caseHeld p fr a v = some fr.held := by cases a <;> simp [caseHeld, hshell, eraseAll]
+  simp [step, hr, hs, hb, hn, execEdge, hedge, hv, ht, hf, ch, ha]
 
 theorem check_case {p : Program} {ok : VarId} {good bad : BlockId} {b : Bool} {dest : Block}
     (hr : ks.status = .run) (hs : ks.stack = fr :: tail) (hb : fr.blk p = blk)
@@ -628,7 +630,7 @@ theorem check_case {p : Program} {ok : VarId} {good bad : BlockId} {b : Bool} {d
              target := { block := if b then good else bad, args := #[] } } := by
     cases b <;> rfl
   rw [tK_quiet hr (by simp [eventK, hr, hs, hb, hn, hedge]) (by simp [waitsK, hr, hs, hb, hn, hedge])]
-  simp [step, hr, hs, hb, hn, execEdge, hedge, evalAtom, hv, caseTag, hfind, takeArm, goto, hdest,
+  simp [step, hr, hs, hb, hn, execEdge, hedge, evalAtom, hv, caseTag, caseHeld, Value.shell, eraseAll, hfind, takeArm, goto, hdest,
     evalAtoms, Env.bind_nil_right]
 
 end

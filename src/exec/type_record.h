@@ -84,6 +84,7 @@ struct TypeRecord {
 	bool tagged = false; // That slot is the tag's own, after the parts of the widest case.
 	// With an embedded discriminator the payload arm accepts all remaining values.
 	uint32_t payload = NO_FORM;
+	uint32_t body = 0; // Nonzero for a node: slots behind the reference count.
 	// The type arguments. Null for one that the executor has no form for.
 	std::vector<const TypeRecord *> args;
 
@@ -95,6 +96,11 @@ struct TypeRecord {
 	void (*drop)(const TypeRecord &p_type, Slot *p_value) = nullptr;
 
 	bool is_context() const { return role == k::SumRole::CONTEXT; }
+
+	static const Slot *node_data(Slot p_node) { return reinterpret_cast<const Slot *>(uintptr_t(p_node)); }
+	const Slot *data(const Slot *p_at) const { return body ? node_data(*p_at) : p_at; }
+	Slot *init(Slot *r_at) const;
+	void discard(Slot *p_at) const; // After moving out or rolling back the parts.
 
 	// A payload can tell its own case. Other arms write their discriminator.
 	bool writes_tag(const Case &p_case) const { return tagged || (payload != NO_FORM && p_case.parts.empty()); }
@@ -119,6 +125,10 @@ struct TypeRecord {
 	mutable std::atomic<Answer> callable{ Answer::NONE };
 };
 
+bool copy_node(const TypeRecord &, const Slot *p_from, Slot *r_to);
+void drop_node(const TypeRecord &p_type, Slot *p_at);
+int64_t live_nodes();
+
 // All images of a host agree on how to pass values, including across views.
 enum class SumLayout {
 	TAGGED,
@@ -132,8 +142,8 @@ public:
 	explicit TypeRecords(SumLayout p_layout = SumLayout::COMPACT) :
 			layout(p_layout) {}
 	virtual ~TypeRecords() = default;
-	// Sets `copy` and `drop` of a new record that `holds`. The records of its
-	// parts are finished; one of its `args` need not be.
+	// Sets `copy` and `drop` of a new record that `holds`. Other records
+	// in the same recursive group may still need their hooks.
 	virtual void hold(TypeRecord &) {}
 
 	// Internal to the executor. make_forms holds the lock while it adds.

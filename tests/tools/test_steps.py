@@ -58,7 +58,7 @@ def case(*steps, key=KEY):
 
 
 def said(*steps, **more):
-    return {"steps": [[], *steps], "released": [], "left": 0, "nodes": 0, **more}
+    return {"steps": [[], *steps], "released": [], "left": 0, "nodes": 0, "layers": 0, **more}
 
 
 def error(text, file=AT, line=4):
@@ -134,6 +134,7 @@ class Reports(unittest.TestCase):
 
     def test_what_is_left(self):
         self.assertEqual(self.wrong(left=2, nodes=1), ["2 objects are left", "1 nodes are left outside the tree"])
+        self.assertTrue(self.wrong(layers=1))
 
 
 class Ends(unittest.TestCase):

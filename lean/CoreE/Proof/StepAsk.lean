@@ -113,7 +113,7 @@ private theorem reply_facts {p : Program} {idx : Nat} (hs : checkSigma p = .ok (
       have e := congrArg (fun a => a[0]?) he
       simpa [Array.getElem?_eq_getElem (show 0 < y.payload.size by omega)] using e
     have ho : p.owns (y.payload[0]?.getD noRef) = false := by
-      rw [owns_of_no_parts (by rw [h0]; rcases hk' with rfl | rfl <;> rfl), Program.ownLeaf, h0]
+      rw [owns_of_no_parts (by rw [h0]; rcases hk' with rfl | rfl <;> rfl), h0]
       rcases hk' with rfl | rfl <;> rfl
     refine ⟨hsize, ?_⟩
     simp [Program.ownPos, hsize, List.range_succ]

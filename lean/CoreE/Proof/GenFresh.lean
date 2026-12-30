@@ -789,7 +789,7 @@ private theorem genCasePop {as : List Atom} {arms : List (String × List EVar ×
   · refine nextS varS fun ty => ?_
     split
     case h_2 => exact throwS
-    refine nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun _ =>
+    refine nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => nextS needS fun _ => bindS (mapS (R := r.arm) ?_) fun _ =>
       pureS (fun h => armsBody rfl rfl h.2)
     rintro ⟨⟨tag, xs, e⟩, hm⟩ _
     refine nextS needS fun _ => nextS needS fun _ => bindS openS fun ob => fillGenS ih ?_ ?_ fun _ =>

@@ -243,6 +243,7 @@ private theorem case_gen {as : List Atom} {ss : List Stmt} {ed : Edge}
     (h : gen cx c s = .ok ((ss, ed), t)) :
     ∃ x ty whole tags aks, as = [.var x] ∧ caseArms cx.sig (s.T x) = some (ty, whole, tags) ∧
       (cx.sig.kindOf (s.T x) = .ctx → heldVar c.held (.var x) = false) ∧
+      (whole = true → cx.sig.owns (s.T x) = true → heldVar c.held (.var x) = true) ∧
       (∀ tt ∈ tags, (arms.filter (·.1 == tt.1)).length = 1) ∧
       (∀ a ∈ arms, tags.any (·.1 == a.1)) ∧
       arms.mapM (genArm cx c x ty whole k tags) s = .ok (aks, t) ∧
@@ -264,15 +265,17 @@ private theorem case_gen {as : List Atom} {ss : List Stmt} {ed : Edge}
   obtain ⟨ty, whole, tags⟩ := o
   simp only [hca] at step
   obtain ⟨hnh, step⟩ := need_bind_ok step
+  obtain ⟨has, step⟩ := need_bind_ok step
   obtain ⟨first, step⟩ := need_bind_ok step
   obtain ⟨second, step⟩ := need_bind_ok step
   obtain ⟨aks, _, run, done⟩ := bind_ok step
   obtain ⟨eq, rfl⟩ := pure_ok done
   rcases Prod.mk.inj eq with ⟨rfl, rfl⟩
-  refine ⟨x, ty, whole, tags, aks, rfl, hca, ?_, ?_, ?_, map_attached run ?_, rfl, rfl⟩
+  refine ⟨x, ty, whole, tags, aks, rfl, hca, ?_, ?_, ?_, ?_, map_attached run ?_, rfl, rfl⟩
   · intro hkctx
     simp [hkctx] at hnh
     exact hnh
+  · intro whole owns; simpa [whole, owns] using has
   · rintro ⟨tag, ts⟩ hm
     exact beq_iff_eq.mp (List.all_eq_true.mp first _ hm)
   · rintro ⟨tag, xs, body⟩ hm
@@ -285,7 +288,7 @@ public theorem genOk_case_pop : GenStep CasePopCfg := by
   unfold CasePopCfg at cfg
   split at cfg <;> try contradiction
   rename_i as arms k hc hk
-  obtain ⟨x, ty, whole, tags, aks, rfl, hca, hnh, cover, valid, run, rfl, rfl⟩ := case_gen hc hk h
+  obtain ⟨x, ty, whole, tags, aks, rfl, hca, hnh, has, cover, valid, run, rfl, rfl⟩ := case_gen hc hk h
   obtain ⟨len, out⟩ := arms_ok gen_fresh ih hc hk hw valid (List.Subset.refl _) hs (grows_refl _) run
   refine ⟨out.ok, ?_⟩
   intro sf keep pend
@@ -294,6 +297,6 @@ public theorem genOk_case_pop : GenStep CasePopCfg := by
     (out.grows.trans keep.toGrows).T_eq hs.toSized (hw.kept x (List.mem_append_left _ (by
       rw [Cfg.live, List.mem_eraseDups, hc]
       exact List.mem_append_right _ (mem_atomVars.mpr (List.mem_cons_self ..)))))
-  refine ⟨Impl.case hc hk (by rwa [heq]) (by rwa [heq]) cover valid len spec, recs⟩
+  refine ⟨Impl.case hc hk (by rwa [heq]) (by rwa [heq]) (by rwa [heq]) cover valid len spec, recs⟩
 
 end CoreE

@@ -265,19 +265,10 @@ def storage (ν : Names) (name : String) : M UInt32 := do
   let wpres ← s.wpres.mapM (copyPre ν)
   addStorage { s with name := ← ν.family name, targs, locators, content, pres, wpres }
 
-/-- Types held by value. A cycle reaches its starting type again. -/
-def contained (p : CoreK.Program) (t : CoreK.TyId) : List CoreK.TyId := go (p.types.size + 1) [t] []
-where
-  go : Nat → List CoreK.TyId → List CoreK.TyId → List CoreK.TyId
-    | 0, _, seen => seen
-    | n + 1, front, seen =>
-      let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
-      if next.isEmpty then seen else go n next (seen ++ next)
-
 /-- After specialization only a Variant or a packed array in a value field
 can need its own copy on a read (§4.4.4). Containers protect their own reads. -/
 def mayPack (p : CoreK.Program) (t : CoreK.TyId) : Bool :=
-  (t :: contained p t).any fun u => match p.nameOf u with
+  (t :: p.contained t).any fun u => match p.nameOf u with
     | some "Variant" => true
     | some n => builtinNames.any fun (s, b) => n == s && b.elem?.isSome
     | none => false
@@ -285,7 +276,7 @@ def mayPack (p : CoreK.Program) (t : CoreK.TyId) : Bool :=
 /-- A copy of a value of the type can fail: it can find an object that takes no more references (`can_refuse` in
 src/library/bind.cpp). A container and a `Variant` are held as they are. -/
 def canRefuse (p : CoreK.Program) (t : CoreK.TyId) : Bool :=
-  (t :: contained p t).any fun u => match p.kindOf u with
+  (t :: p.contained t p.boxed).any fun u => match p.kindOf u with
     | .cls .task => false
     | .cls _ => p.owns u
     | _ => false

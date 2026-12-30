@@ -1321,6 +1321,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let xt ← varTyG x
         let some (t, whole, tags) := caseArms cx.sig xt | throw "case on a type without tags"
         need (cx.sig.kindOf xt != .ctx || !heldVar c.held (.var x)) "case on a held context"
+        need (!whole || !cx.sig.owns xt || heldVar c.held (.var x)) "case on a moved value"
         need (tags.all fun (t, _) => (arms.filter (·.1 == t)).length == 1) "case needs exactly one arm per tag"
         need (arms.all fun (t, _, _) => tags.any (·.1 == t)) "case has an arm for no tag"
         let armsK ← arms.attach.mapM fun ⟨(tag, xs, body), hmem⟩ => do

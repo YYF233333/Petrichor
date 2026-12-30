@@ -1,0 +1,26 @@
+class_name EggFile
+# Its struct may hold one of hen_file.pet, which holds one of this file.
+
+pub struct Egg:
+	var hen: HenFile.Hen? = None
+	var item: Item
+
+pub static func egg(name: String, inner: HenFile.Hen?) -> Egg:
+	return Egg(hen = inner, item = Item.new(name))
+
+pub static func names(e: Egg) -> String:
+	if e.hen == None:
+		return e.item.name
+	return e.item.name + HenFile.names(e.hen)
+
+pub static func egg_changed(h: HenFile.Hen, name: String) -> HenFile.Hen:
+	var mine := h
+	mine.egg.item = Item.new(name)
+	if mine.egg.hen != None:
+		mine.egg.hen.item = Item.new(name + name)
+	return mine
+
+pub static func alone() -> void:
+	var mine := egg("s", HenFile.hen("t", egg("u", None)))
+	mine = HenFile.hen_changed(mine, "w")
+	print(names(mine))

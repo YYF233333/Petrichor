@@ -607,3 +607,4 @@ review | ch6/unbound-variant.pet | 6.1.1c 3.3.1d: nothing waits with it for the 
 review | ch6/unbound-containers.pet | 4.4.4.2b 4.5.1a 4.5.1b 4.3.2.2d 6.1.2.3b: an entry that is there keeps its key, so an old reference to the object can write its value
 review | ch6/unbound-containers.pet | 4.1.3.1a: another error of a call over several lines is in the line of the call, whatever its arguments are
 review | ch6/unbound-containers.pet | 4.1.3.1a 6.1.1c: a reference that a condition chooses is in its own line too
+review | ch4/within-itself-long.pet | 4.3.1.2d 4.3.1.2e 4.1.3.1b: values of numbers alone go too, whether a function ends, fails, is stopped or goes on
