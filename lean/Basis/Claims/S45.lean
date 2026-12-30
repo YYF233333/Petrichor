@@ -217,7 +217,7 @@ clause "4.5.2d" "da48617297bb"
 | "依当前枚举序" : principle "A3.6" "§4.5.1b 给出顺序，§4.4.4 规定交出的键须受保护。"
 | "游标从 `0`" : principle "A3.6" "对收齐的键序列执行数组迭代协议。"
 | "**每轮推进" : principle "A3.6" "依 §4.1.2 第 3 点，每次推进从已收齐的同一段交出键。"
-| "（循环体内" : unreasoned "var d := {1:2}\nfor k in d:\n\tprint(k)\n\tif k == 1: d[3] = 4\n快照只打印 1，4.8 直接遍历打印 1、3。上游对删除的告诫未涉及只加键，为何也一律排除新增键待定。" unlike TableAppended
+| "（循环体内" : worded "体内新增、还没走过的键当轮也走到，像 GDScript 只增键时那样" "var d := {1: 2}\nfor k in d:\n\tprint(k)\n\tif k == 1: d[3] = 4" unlike TableAppended
 | "也**不会跳过" : principle "A1.3" "按上游建议遍历 keys()，删当前键不会提前结束，删后项也仍交出该键（TableKeysLoop）。" unlike TableEraseCurrent TableLoop
 | "体内若自行写" : fact TableChangeValue
 

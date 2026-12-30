@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 414a56c79c3d. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 10c031f1d977. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -1028,7 +1028,8 @@
 7.3.2.4 36882a405c18 同步访问器与跨类异步并发改写  ：
 7.3.2.4a 3d5699cbfe9f 原 GDScript 中内含  await  的异步 setter 必须改写为同步访问器（例如仅在 setter 中先存
 7.3.2.4b 362ae62ab15d 引擎虚函数（如  _ready ）内启动后台协程必须显式补  .detach() ；若存在  基类与派生类异步初始化先后
-7.3.2.5 ab3091f89a98 加载期副作用、按名写入证据、裸  new()  与缺项查询处理  ： | Updates heading to include single-argument lookup migration
+7.3.2.5 da0daf2c23b3 加载期副作用、按名写入证据、裸  new() 、缺项查询与字典循环增键处理  ： | Updates heading to include dictionary loop insertion migration notice
 7.3.2.5a 66882e08e3be 静态初始化惰性化适配  ：因 Petrichor 预载/装入脚本不再自动执行  _static_init  与静态变量初
 7.3.2.5b 97815cf90e4f 类型推断证据与严禁伪造通过  ：在能确认目标且确实写入该字段（计入访问器/钩子转换）的前提下，按名  set("fiel
 7.3.2.5c 22a2893cee87 单参缺项查询的保义改写  ：原 GDScript 字典的值类型在迁入后本身可空（如裸  Dictionary  或  D | Adds migration rewrite of 1-arg get, pop_front, pop_back and find_key on nullable elements or values
+7.3.2.5d e01f3965b464 字典循环增键的迁移核对  ：裸  for k in d: （未写  .keys() ）迁入后按 §4.5.2 遍历起始键 | Adds migration report notice for bare dictionary loops that insert non-current keys
