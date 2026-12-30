@@ -15,6 +15,9 @@ Writing entries:
 
 ### Breaking changes
 
+- Runtime leaves an exported member or a field of an exported struct that has no value out of scenes, resource files, copies and encoded objects, so in what comes back `@export @late var maybe: int?` has no value and reading it reports `SlotEmpty`, where it was `None`, and an array was `[]` ([a21c4e14](https://github.com/YYF233333/Petrichor/commit/a21c4e14)).
+- Runtime reports `RequiredMissing` from `duplicate()` and `instantiate()` where a required struct lacks only an array or a dictionary, as `@export var bag: Bag` with `bag/n` written and `bag/tags` not, where the copy got a whole `bag` with `tags = []` ([a21c4e14](https://github.com/YYF233333/Petrichor/commit/a21c4e14)).
+- Runtime keeps the array or dictionary of a resource in `copy_from_resource()` if the other resource has no value for that member, where it became empty ([a21c4e14](https://github.com/YYF233333/Petrichor/commit/a21c4e14)).
 - Language reports `@reflect` and `@rpc` on `_get`, `_set` and `_notification` as an error, since the engine calls these three itself and nothing finds them by name, where the annotation did nothing ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs that use `rpc()`, `call_group()`, `propagate_call()`, `call_thread_safe()` or another method of the engine that calls by a name, as each can report `ObjectFreed` now ([dce91ae4](https://github.com/YYF233333/Petrichor/commit/dce91ae4)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as they do not say which `get` accessors do without a value in the member ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
@@ -35,6 +38,8 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime copies, stores and loads an object with members that have no value, as `@export @late var level: int`, without `WriteRefused` and without a call of a struct's `set` before all its fields are there ([a21c4e14](https://github.com/YYF233333/Petrichor/commit/a21c4e14)).
+- Runtime stores the `None` of an object in a `.tres`, so `@export var tex: Texture2D? = GradientTexture1D.new()` set to `None` comes back as `None`, where it had its first value again, and a struct with such a field comes back whole; a member that is `None` from the start has a line `tex = null` there now, too ([a21c4e14](https://github.com/YYF233333/Petrichor/commit/a21c4e14)).
 - Language reports `super._ready()`, and `super` with any other virtual method of the engine, as an error where no script above has that method, where the call was let through ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Runtime reports `FreeRefused` where `call("free")`, `callv("free", [])` or a `Callable(self, "free")` would free an object while the engine runs an accessor or a hook of it, or free a RefCounted, where the object was deleted under the code that ran ([d438df27](https://github.com/YYF233333/Petrichor/commit/d438df27)).
 - Runtime reads a function that can stand for the item type out of an `Array[func() -> int]` or a dictionary also where its own signature is another, as a `func(n: int = 1) -> int` that came in through the bare array, where it reported `ElementType` ([f91aa653](https://github.com/YYF233333/Petrichor/commit/f91aa653)).
