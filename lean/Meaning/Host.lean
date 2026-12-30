@@ -379,6 +379,9 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     | some vs => go vs
     | none => return .fault (takes.foldl World.letGo (w.say (.fault "ElementType" loc)))
   let own (v : Value) : Option Ty × Option Ty := (((w.box? v).bind (entryOf ·.ty)).map (·.1), ((w.box? v).bind (entryOf ·.ty)).map (·.2))
+  let keyFor (v k : Value) : Except String (Option Value) := match (own v).1, k with
+    | some t, .variant _ => if t == .variant then pure (some (bare k)) else (admits t k).map (·.map bare)
+    | _, k => pure (some (bare k))
   let hasSite := args.length > 1 && args.getLast? == some .site
   let args := if hasSite then args.dropLast else args
   let shared (v : Value) := (w.box? v).any fun box => (mark box.ty).isSome
@@ -396,7 +399,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "rt.print", [.text _ s] => give (w.say (.line s)) []
   | "rt.release", [v] | "value.drop", [v] => give (w.letGo v) []
   | "seg.located", [v, _] => give w [v]
-  | "dict.check_key", [_, _] => give w []
+  | "dict.check_key", [_, _] | "dict.check_empty", [_] | "dict.check_source", [_, _] => give w []
   | "value.copy", [v] => held (w, v)
   | "value.eq", [a, b] => give w [.bool (w.alike false w.deep [] a b)]
   | "value.eq_to", [a, b] =>
@@ -447,6 +450,11 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     let some xs := w.array? v | throw "array.insert: no array"
     let i := i.toInt.toNat
     give (w.setArray v (xs.toList.take i ++ bare x :: xs.toList.drop i).toArray) []
+  | "array.copy_at", [dst, src, .int i] =>
+    let (some ds, some ss) := (w.array? dst, w.array? src) | throw "array.copy_at: no array"
+    let some x := ss[i.toInt.toNat]? | throw "array.copy_at: out of range"
+    let (w, x) := if w.readOnly src then w.handOut x else (w, x)
+    give ((w.hold x).setArray dst (ds.push x)) []
   | "array.remove", [v, .int i] =>
     let some xs := w.array? v | throw "array.remove: no array"
     let some x := xs[i.toInt.toNat]? | throw "array.remove: no item"
@@ -492,6 +500,9 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "dict.swap_all", [v, other] =>
     let (some xs, some ys) := (w.dict? v, w.dict? other) | throw "dict.swap_all: no dictionary"
     give ((w.setDict v ys).setDict other xs) [other]
+  | "dict.raw.assign", [v, other] =>
+    let some ys := w.dict? other | throw "dict.raw.assign: no dictionary"
+    give (w.setDict v ys) []
   | "dict.raw.duplicate", [v] | "dict.duplicate", [v] =>
     let some es := w.dict? v | throw "dict.duplicate: no dictionary"
     let (w, es) := w.handOutEntries es
@@ -526,17 +537,21 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     let (w, es) := w.handOutEntries es
     let array : Ty ← if r.name == "dict.raw.values" then pure (.builtin .bareArray) else pure (.array (← targ 1))
     held (w.newBox (.array (es.map (·.2))) array)
-  -- §4.4.4.1b §4.4.4.2c: a bare dictionary, which the host looks up itself.
+  -- §4.4.4.1b §4.4.4.2c §6.1.2.2e: a bare dictionary looks up by its underlying key tag.
   | "dict.raw.get", [v, k] =>
     let some es := w.dict? v | throw "dict.raw.get: no dictionary"
-    match (w.entry? v (bare k)).bind (es[·]?) with
-    | some (_, x) =>
-      let (w, x) := w.handOut (.variant x)
-      held (w, some_ x)
+    match ← keyFor v k with
     | none => give w [none_]
+    | some k => match (w.entry? v k).bind (es[·]?) with
+      | some (_, x) =>
+        let (w, x) := w.handOut (.variant x)
+        held (w, some_ x)
+      | none => give w [none_]
   | "dict.raw.has", [v, k] =>
     if (w.dict? v).isNone then throw "dict.raw.has: no dictionary"
-    give w [.bool (w.entry? v (bare k)).isSome]
+    match ← keyFor v k with
+    | none => give w [.bool false]
+    | some k => give w [.bool (w.entry? v k).isSome]
   | "dict.raw.set", [v, k, x] =>
     if w.readOnly v then return .fault (((w.say (.fault "ReadOnly" loc)).letGo x).letGo k) else
     taking [((own v).1, k), ((own v).2, x)] [x, k] fun
@@ -548,9 +563,11 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "dict.raw.erase", [v, k] =>
     if w.readOnly v then fails "ReadOnly" else
     let some es := w.dict? v | throw "dict.raw.erase: no dictionary"
-    match (w.entry? v (bare k)).bind fun j => es[j]?.map (j, ·) with
-    | some (j, l, x) => give ((w.setDict v (es.eraseIdxIfInBounds j)).letAllGo [x, l]) [.bool true]
+    match ← keyFor v k with
     | none => give w [.bool false]
+    | some k => match (w.entry? v k).bind fun j => es[j]?.map (j, ·) with
+      | some (j, l, x) => give ((w.setDict v (es.eraseIdxIfInBounds j)).letAllGo [x, l]) [.bool true]
+      | none => give w [.bool false]
   | "rt.ensure_class", [_, c] =>
     let (w, ok) ← setUp p enter loc (bases p (described c)) w
     if ok then give w [] else return .fault w

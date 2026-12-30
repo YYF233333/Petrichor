@@ -39,6 +39,18 @@ bool binding_holds(uint64_t p_binding) {
 	return PetInstance::live(p_binding);
 }
 
+bool pet_matches_tag(uint64_t p_object, const StringName &p_class, const Variant &p_script) {
+	if (type_of(p_script) != Variant::OBJECT || !*payload(p_script)) {
+		return false;
+	}
+	const auto instance = PetInstance::of(p_object);
+	if (!instance || instance->script->get_instance_id() != *payload(p_script)) {
+		return false;
+	}
+	static const StringName root("Object");
+	return p_class.is_empty() || p_class == root || p_class == instance->script->base;
+}
+
 // An array of a script's objects is typed with their engine class and the
 // script, as GDScript types one. Objects of an interface have no class in
 // common but Object (spec §6.1.2 point 2).

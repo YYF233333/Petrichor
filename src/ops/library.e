@@ -116,6 +116,7 @@ request array.of[T](Seg[T]) take [0] { done(Array[T]) failed(Fault) fault }
 request array.push[T](Array[T], T, Site) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done() failed(Fault) fault }
 request array.admit[T](Array[T], T) take [1] borrow [0] { done(T) failed(Fault) fault }
 request array.insert[T](Array[T], int, T, Site) take [2] borrow [0] pre insertOk(#1, @array.size[T](#0)) else IndexOutOfRange pre @array.writable[T](#0) else ReadOnly { done() failed(Fault) fault }
+request array.copy_at[T](Array[T], Array[T], int) borrow [0, 1] pre inRange(#2, @array.size[T](#1)) else IndexOutOfRange pre @array.writable[T](#0) else ReadOnly { done() failed(Fault) fault }
 request array.remove[T](Array[T], int) borrow [0] pre inRange(#1, @array.size[T](#0)) else IndexOutOfRange pre @array.writable[T](#0) else ReadOnly { done(T) failed(Fault) fault }
 request array.swap_all[T](Array[T], Array[T]) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done(Array[T]) }
 request array.duplicate[T](Array[T]) borrow [0] { done(Array[T]) failed(Fault) fault }
@@ -140,6 +141,8 @@ request dict.swap_all[K, V](Dictionary[K, V], Dictionary[K, V]) take [1] borrow 
 request dict.duplicate[K, V](Dictionary[K, V]) borrow [0] { done(Dictionary[K, V]) failed(Fault) fault }
 request dict.freeze[K, V](Dictionary[K, V]) borrow [0] { done() }
 request dict.check_key[K, V](Dictionary[K, V], K) borrow [0, 1] { done() failed(Fault) fault }
+request dict.check_empty[K, V](Dictionary[K, V]) borrow [0] { done() failed(Fault) fault }
+request dict.check_source[K, V](Dictionary[K, V], Dictionary) borrow [0, 1] { done() failed(Fault) fault }
 request dict.put[K, V](Dictionary[K, V], K, V, Site) take [2] borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { done(V?) failed(Fault) fault }
 request dict.take[K, V](Dictionary[K, V], K) borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { taken((K?, V?)?) failed(Fault) fault }
 request dict.key_refs[K, V](Dictionary[K, V]) borrow [0] { done(Array[(binding: K)]) failed(Fault) fault }
@@ -147,6 +150,7 @@ request dict.value_refs[K, V](Dictionary[K, V]) borrow [0] { done(Array[(binding
 request dict.keys[K, V](Dictionary[K, V]) borrow [0] { done(Array[K]) failed(Fault) fault }
 request dict.values[K, V](Dictionary[K, V]) borrow [0] { done(Array[V]) failed(Fault) fault }
 request dict.raw.duplicate(Dictionary) borrow [0] { done(Dictionary) failed(Fault) fault }
+request dict.raw.assign(Dictionary, Dictionary) borrow [0, 1] { done() }
 request dict.raw.values(Dictionary) borrow [0] { done(Array) failed(Fault) fault }
 request dict.raw.key(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) }
 request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }
@@ -276,6 +280,7 @@ contract array.bsearch_custom[X](Ctx, Type[X], &Array[X], &X, &func(X, X) -> boo
 contract array.slice[X](Ctx, Type[X], &Array[X], int, int, int, bool) -> (Array[X]) delta 0 { ok fault stop }
 contract dict.lock[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (K) delta 0 { ok fault stop }
 contract dict.has_all[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &Array[K]) -> (bool) delta 0 { ok fault stop }
+contract dict.raw.has_all(Ctx, &Dictionary, &Array) -> (bool) delta 0 { ok fault stop }
 contract dict.get[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (V?) delta 0 { ok fault stop }
 contract dict.at[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (V) delta 0 { ok fault stop }
 contract dict.set[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], K, V) -> () delta 0 { ok fault stop }

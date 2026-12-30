@@ -5,6 +5,7 @@
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
 #include "library/handed.h"
+#include "library/item.h"
 #include "library/native.h"
 
 #include <godot_cpp/classes/editor_plugin_registration.hpp>
@@ -67,6 +68,7 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 	}
 	Runtime::get().clear();
 	library::clear_handed();
+	library::clear_dict_stash();
 	ResourceLoader::get_singleton()->remove_resource_format_loader(loader);
 	loader.unref();
 #ifdef TOOLS_ENABLED

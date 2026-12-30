@@ -127,7 +127,7 @@ def slice (u : Ty) : Form [.array u, int, int, int, bool] (.array u) :=
   let i : Form [.array u, int, int, int, bool, int, int, int, int, .array u, int] int := .arg 10
   let more := of3 Library.rangeHas i (.arg 8) (.arg 6)
   let step := advance i (.arg 8) (.arg 6)
-  let push := of2 (Library.array_push u) (.arg 9) (of2 (arrayRead u) (.arg 0) i)
+  let push := of3 (Library.array_copy_at u) (.arg 9) (.arg 0) i
   .scope <| .keep (of1 size (.arg 0)) <|
     .keep (.on (.cons (.arg 3) .nil) checkedStep) <|
     .keep (endpoint (.arg 1) (.arg 5) (.arg 6)) <|

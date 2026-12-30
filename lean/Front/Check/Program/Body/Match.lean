@@ -111,7 +111,11 @@ def table (c : At) (n : UInt32) (v : Exp) : Making (Trial × Table) := do
     let size (t : Ty) : Form [.dict k t] int := of1 (Library.dict_size k t) (.arg 0)
     let has : Form [.dict k u, k] Builtin.bool := Builtin.Container.containsKey (k := k) (v := u) (.arg 0) (.arg 1)
     let get : Form [.dict k u, k] (.option u) := of2 (Library.dict_value k u) (.arg 0) (.arg 1)
-    return ([], { size := op p (size u) [v], count := distinct p .dict (size Builtin.bool) (bool true)
+    let count :=
+      if Builtin.Host.isObject k.peel.2 || k.peel.2 matches .param _ then
+        distinct p .dict (size (.option Builtin.bool)) (op p (.row makeNone .nil : Form [] (.option Builtin.bool)) [])
+      else distinct p .dict (size Builtin.bool) (bool true)
+    return ([], { size := op p (size u) [v], count
                   has := fun x => op p has [v, x], get := fun x => op p get [v, x] })
   let t : Ty := .builtin .bareDict
   let (steps, d) ← if v.type == .variant then

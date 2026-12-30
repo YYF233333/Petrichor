@@ -1,4 +1,5 @@
 #include "exec/function.h"
+#include "library/hold.h"
 #include "library/item.h"
 #include "library/rows.gen.h"
 
@@ -28,9 +29,8 @@ Array &shared(const List &p_list) {
 }
 
 void insert(Array &r_array, int64_t p_index, Variant &&p_value) {
-	if (is_gone(p_value)) {
-		// The engine takes no object that is gone, but the reference may be
-		// handed on (spec §4.2.2 point 2).
+	if (is_gone(p_value) || (r_array.get_typed_builtin() == Variant::OBJECT && type_of(p_value) == Variant::OBJECT)) {
+		// Bypass ContainerTypeValidate for freed or script-changed objects (spec §4.2.2, §6.1.2).
 		r_array.insert(p_index, Variant());
 		std::swap(item(r_array, p_index), p_value);
 	} else if (p_index == r_array.size()) {
@@ -242,6 +242,22 @@ FaultKind rows::array_insert(const Type &, List a0, int64_t a1, Owned a2) {
 		return fault;
 	}
 	insert(shared(a0), a1, into_element(std::move(a2)));
+	return FaultKind::NONE;
+}
+
+FaultKind rows::array_copy_at(const Type &T, List a0, List a1, int64_t a2) {
+	Variant value = item(a1.shared(), a2);
+	if (const auto boxed = boxed_item(value)) {
+		std::vector<Slot> slots(std::max(1u, T.width));
+		if (!copy_value(T, boxed->at, slots.data())) {
+			return FaultKind::HoldRefused;
+		}
+		value = into_element(Owned(T, slots.data()));
+	}
+	if (a1.shared().is_read_only() && !hand_out(value)) {
+		return FaultKind::HoldRefused;
+	}
+	insert(shared(a0), shared(a0).size(), std::move(value));
 	return FaultKind::NONE;
 }
 

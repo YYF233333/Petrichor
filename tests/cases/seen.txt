@@ -731,3 +731,21 @@ review | ch6/freed-copies.pet | 6.1.2.1d3 6.1.2.3b: a dictionary arrives with ev
 review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: also in such a key that a connection holds until the engine sends its signal
 review | ch6/created-callables.pet | 6.2.3b2 6.3.2.1e: an object cannot be freed through one of them either while its hook is asked
 review | ch6/created-callables.pet | 6.3.2.1c 6.3.2.1h: `set` through one of them asks the hook first, which may take an object that is gone
+review | ch6/found-by-value.pet | 6.1.2.2e 6.1.2.1a 4.5.1a 4.5.1f3: with whole numbers for keys a whole float is one of them, and nothing is cut to fit
+review | ch6/found-by-value.pet | 6.1.2.2e 4.5.1f3: only the entry that was asked for is erased
+review | ch6/found-by-value.pet | 6.1.2.2e 4.5.1a: an index with such a key misses, as with any other that is not there
+review | ch6/found-by-value.pet | 6.1.2.2e 4.5.1b 4.1.2.1: `get_or_add` finds what is there, and refuses a key that it would have to write and cannot
+review | ch6/found-by-value.pet | 6.1.2.2e 3.1.1.2: a text is no color, whether it is asked for or written
+review | ch6/found-by-value.pet | 3.8.1d 6.1.2.2e 4.5.3.1: a pattern looks for its keys in the same way
+review | ch6/found-by-value.pet | 4.4.4.1b 4.4.2b: a dictionary without a type for its keys keeps each kind apart
+review | ch6/found-gone.pet | 6.1.2.3b 4.5.1f3 4.5.1a: through a plain view an object that is gone can be looked for and erased, and no other entry is touched
+review | ch6/found-gone.pet | 6.1.2.3b 4.5.1f3 2.7.3.2: so it can be in the dictionary itself, by a reference of its own type and in a generic function
+review | ch6/found-gone.pet | 6.1.2.3b 4.4.2b 4.4.2g: an object that is gone is no empty object, so it does not find the one that is a key
+review | ch6/found-unscripted.pet | 6.1.2.3b 4.4.2g 4.5.1a 4.5.1f3: whatever became of its script, the object is found and erased by the reference it was put in with
+review | ch6/found-unscripted.pet | 6.1.2.2e 6.1.2.3b 4.5.1a 4.5.1f3: through a plain view it is found as the node that it is
+review | ch6/found-unscripted.pet | 6.1.1c 6.1.2.2e 4.1.2.1: a write asks for the script as before, also where the object is a key
+review | ch6/copied-keys.pet | 4.5.1d 4.5.1e2 6.1.2.2g 6.1.2.3b: no copy leaves out a key that is gone or has lost its script
+review | ch6/found-empty.pet | 6.1.2.3d 4.5.1e2 4.1.2.1: entries that one side sees under one key are not taken over, and the side that gets them stays as it was
+review | ch6/found-empty.pet | 6.1.2.3d 4.4.2b 4.5.1e2: between two plain ones they are two keys, whatever the keys of the dictionary below are
+review | ch6/found-gone.pet | 4.4.4.1b 4.5.1f3 4.5.1b 4.5.1e2: a dictionary without types keeps the engine's way to find such a key by what it handed out itself
+review | ch6/found-gone.pet | 6.1.2.3b 4.4.2b 4.4.2g 4.5.1b 4.5.1e2: and what is put in for it does not replace the value of the empty object

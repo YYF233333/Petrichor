@@ -1,0 +1,386 @@
+#> each case is a program
+# §6.1.2 point 2: a shared dictionary that is asked through a plain one converts the key as a write through it would. A key
+# that cannot be converted could not have been written, so it is not there, and to ask for it is no error.
+
+
+#> 6.1.2.2e 6.1.2.1a 4.5.1a 4.5.1f3: with whole numbers for keys a whole float is one of them, and nothing is cut to fit
+#> call asked(1)
+#>   true true Some("a") a true
+#> call asked(1.0)
+#>   true true Some("a") a true
+#> call asked(1.2)
+#>   false false None - false
+#> call asked(1.9)
+#>   false false None - false
+#> call asked(true)
+#>   false false None - false
+#> call asked("x")
+#>   false false None - false
+#> call asked("1")
+#>   false false None - false
+#> call asked(null)
+#>   false false None - false
+#> call asked(NAN)
+#>   false false None - false
+#> call asked(3.0)
+#>   false false None - false
+var table: Dictionary[int, String] = {1: "a", 2: "b"}
+
+@reflect func asked(k: Variant) -> void:
+	var bare: Dictionary = table
+	var keys: Array = [2, k]
+	print(bare.has(k), " ", k in bare, " ", bare.get(k), " ", bare.get(k, "-"), " ", bare.has_all(keys))
+
+
+#> 6.1.2.2e 4.5.1f3: only the entry that was asked for is erased
+#> call erased(1.2)
+#>   false { 1: "a", 2: "b" }
+#> call erased(2.7)
+#>   false { 1: "a", 2: "b" }
+#> call erased(true)
+#>   false { 1: "a", 2: "b" }
+#> call erased("1")
+#>   false { 1: "a", 2: "b" }
+#> call erased(null)
+#>   false { 1: "a", 2: "b" }
+#> call erased(1.0)
+#>   true { 2: "b" }
+#> call erased(1.0)
+#>   false { 2: "b" }
+#> call erased(2)
+#>   true {  }
+var table: Dictionary[int, String] = {1: "a", 2: "b"}
+
+@reflect func erased(k: Variant) -> void:
+	var bare: Dictionary = table
+	print(bare.erase(k), " ", table)
+
+
+#> 6.1.2.2e 4.5.1a: an index with such a key misses, as with any other that is not there
+#> call read(1.0)
+#>   a
+#> call read(1.5)
+#>   ! KeyMissing at `bare[k]`
+#> call read(1.9)
+#>   ! KeyMissing at `bare[k]`
+#> call read(true)
+#>   ! KeyMissing at `bare[k]`
+#> call read("x")
+#>   ! KeyMissing at `bare[k]`
+#> call read(null)
+#>   ! KeyMissing at `bare[k]`
+var table: Dictionary[int, String] = {1: "a", 2: "b"}
+
+@reflect func read(k: Variant) -> void:
+	var bare: Dictionary = table
+	print(bare[k])
+
+
+#> 6.1.2.2e 4.5.1b 4.1.2.1: `get_or_add` finds what is there, and refuses a key that it would have to write and cannot
+#> call add(1.0)
+#>   a { 1: "a", 2: "b" }
+#> call add(1.7)
+#>   ! ElementType at `bare.get_or_add(k, "n")`
+#> call add(true)
+#>   ! ElementType at `bare.get_or_add(k, "n")`
+#> call add("x")
+#>   ! ElementType at `bare.get_or_add(k, "n")`
+#> call add(null)
+#>   ! ElementType at `bare.get_or_add(k, "n")`
+#> call show()
+#>   { 1: "a", 2: "b" }
+#> call add(3.0)
+#>   n { 1: "a", 2: "b", 3: "n" }
+var table: Dictionary[int, String] = {1: "a", 2: "b"}
+
+@reflect func add(k: Variant) -> void:
+	var bare: Dictionary = table
+	print(bare.get_or_add(k, "n"), " ", table)
+
+@reflect func show() -> void:
+	print(table)
+
+
+#> 6.1.2.2e 4.1.2.1: what was written with a whole float is read and erased with it, and a fraction is not written
+#> call written()
+#>   z z { 1: "z", 2: "y" }
+#>   true { 2: "y" }
+#> call index(1.5)
+#>   ! ElementType at `bare[k] = "x"`
+#> call by_set(1.5)
+#>   ! ElementType at `bare.set(k, "x")`
+#> call show()
+#>   { 2: "y" }
+var table: Dictionary[int, String] = {1: "a", 2: "b"}
+
+@reflect func written() -> void:
+	var bare: Dictionary = table
+	bare[1.0] = "z"
+	bare.set(2.0, "y")
+	print(bare[1.0], " ", bare[1], " ", table)
+	print(bare.erase(1.0), " ", table)
+
+@reflect func index(k: Variant) -> void:
+	var bare: Dictionary = table
+	bare[k] = "x"
+
+@reflect func by_set(k: Variant) -> void:
+	var bare: Dictionary = table
+	bare.set(k, "x")
+
+@reflect func show() -> void:
+	print(table)
+
+
+#> 6.1.2.1a 6.1.2.2e 4.4.2c: at the limits of 64 bits a float is the whole number that it is exactly, or none
+#> call show()
+#>   true true
+#>   false false false
+#>   false false false false
+#>   false false 4
+@reflect func show() -> void:
+	var d: Dictionary[int, String] = {9223372036854775807: "max", -9223372036854775807 - 1: "min", 9007199254740993: "odd", 0: "zero"}
+	var bare: Dictionary = d
+	var beyond := 9223372036854775808.0
+	print(bare.has(-beyond), " ", bare.has(-0.0))
+	print(bare.has(beyond), " ", bare.has(9007199254740992.0), " ", bare.has(0.5))
+	print(bare.has(INF), " ", bare.has(-INF), " ", bare.has(NAN), " ", bare.has(1e300))
+	print(bare.erase(beyond), " ", bare.erase(9007199254740992.0), " ", d.size())
+
+
+#> 6.1.2.2e 6.1.2.3a 4.4.2c 4.4.2d: with floats for keys a whole number is found as the float that it becomes
+#> call show()
+#>   true true true Some("big")
+#>   true true
+#>   false false false false
+#>   false true 3
+@reflect func show() -> void:
+	var d: Dictionary[float, String] = {1.0: "a", 0.0: "zero", NAN: "nan", 9007199254740992.0: "big"}
+	var bare: Dictionary = d
+	print(bare.has(1), " ", 0 in bare, " ", bare.has(-0.0), " ", bare.get(9007199254740993))
+	print(bare.has(NAN), " ", bare.has_all([1, NAN]))
+	print(bare.has(true), " ", bare.has("1"), " ", bare.has(null), " ", bare.has(2))
+	print(bare.erase(true), " ", bare.erase(1), " ", d.size())
+
+
+#> 6.1.2.2e 6.1.2.2c 6.1.1b: an enum has whole numbers for its keys, and a bool is no key of those
+#> call show()
+#>   true true true
+#>   false false false false
+#>   Some("down")
+@reflect func show() -> void:
+	var d: Dictionary[Way, String] = {Way.UP: "up", Way.DOWN: "down"}
+	var bare: Dictionary = d
+	print(bare.has(Way.DOWN), " ", bare.has(1), " ", bare.has(0.0))
+	print(bare.has(0.5), " ", bare.has(false), " ", bare.has(7), " ", bare.has("UP"))
+	print(bare.get(1.0))
+
+enum Way { UP, DOWN }
+
+
+#> 6.1.2.2e 3.1.1.2e: nor is a number a key among bools
+#> call show()
+#>   true true
+#>   false false false false
+#>   false 2
+@reflect func show() -> void:
+	var d: Dictionary[bool, String] = {true: "yes", false: "no"}
+	var bare: Dictionary = d
+	print(bare.has(true), " ", bare.has(false))
+	print(bare.has(1), " ", bare.has(0.0), " ", bare.has(null), " ", bare.has("true"))
+	print(bare.erase(0), " ", d.size())
+
+
+#> 6.1.2.2e 3.1.1.2c 4.4.2e: texts are found as they are assigned, so a StringName is no NodePath and a NodePath no StringName
+#> call strings()
+#>   true true true Some(1) 1
+#>   false false false
+#>   true 0
+#> call names()
+#>   true true Some(1) 1
+#>   false None false 1
+#>   true 0
+#> call paths()
+#>   true true Some(1)
+#>   false None false 1
+#>   true 0
+@reflect func strings() -> void:
+	var d: Dictionary[String, int] = {"a": 1}
+	var bare: Dictionary = d
+	print(bare.has("a"), " ", bare.has(&"a"), " ", ^"a" in bare, " ", bare.get(&"a"), " ", bare.a)
+	print(bare.has("b"), " ", bare.has(1), " ", bare.has(null))
+	print(bare.erase(^"a"), " ", d.size())
+
+@reflect func names() -> void:
+	var d: Dictionary[StringName, int] = {&"a": 1}
+	var bare: Dictionary = d
+	print(bare.has(&"a"), " ", "a" in bare, " ", bare.get("a"), " ", bare["a"])
+	print(bare.has(^"a"), " ", bare.get(^"a"), " ", bare.erase(^"a"), " ", d.size())
+	print(bare.erase("a"), " ", d.size())
+
+@reflect func paths() -> void:
+	var d: Dictionary[NodePath, int] = {^"a": 1}
+	var bare: Dictionary = d
+	print(bare.has(^"a"), " ", "a" in bare, " ", bare.get("a"))
+	print(bare.has(&"a"), " ", bare.get(&"a"), " ", bare.erase(&"a"), " ", d.size())
+	print(bare.erase("a"), " ", d.size())
+
+
+#> 6.1.2.2e 3.1.1.2a 3.1.1.2d: a vector of whole numbers is found as one of floats, not the other way round, and one step is all that is taken
+#> call show()
+#>   true false true true
+#>   false false
+#>   true true false
+#>   true false
+#>   true 0 false 1
+@reflect func show() -> void:
+	var points: Dictionary[Vector2, int] = {Vector2(1, 2): 1}
+	var bare: Dictionary = points
+	var areas: Dictionary[Rect2, int] = {Rect2(0, 0, 1, 2): 1}
+	var bare_areas: Dictionary = areas
+	print(bare.has(Vector2i(1, 2)), " ", bare.has(Vector2i(2, 1)), " ", Vector2i(1, 2) in bare, " ", bare_areas.has(Rect2i(0, 0, 1, 2)))
+	var cells: Dictionary[Vector2i, int] = {Vector2i(1, 2): 1}
+	var bare_cells: Dictionary = cells
+	print(bare_cells.has(Vector2(1, 2)), " ", bare_cells.has(Vector2(1.5, 2)))
+	var places: Dictionary[Transform3D, int] = {Transform3D(): 1}
+	var bare_places: Dictionary = places
+	print(bare_places.has(Basis()), " ", bare_places.has(Transform2D()), " ", bare_places.has(Projection()))
+	var views: Dictionary[Projection, int] = {Projection(Transform3D()): 1}
+	var bare_views: Dictionary = views
+	print(bare_views.has(Transform3D()), " ", bare_views.has(Basis()))
+	print(bare.erase(Vector2i(1, 2)), " ", points.size(), " ", bare_cells.erase(Vector2(1, 2)), " ", cells.size())
+
+
+#> 6.1.2.2e 3.1.1.2: a text is no color, whether it is asked for or written
+#> call show()
+#>   true false false None
+#>   false 1
+#> call written()
+#>   ! ElementType at `bare["red"] = 2`
+@reflect func show() -> void:
+	var d: Dictionary[Color, int] = {Color.RED: 1}
+	var bare: Dictionary = d
+	print(bare.has(Color.RED), " ", bare.has("red"), " ", "#ff0000" in bare, " ", bare.get("red"))
+	print(bare.erase("red"), " ", d.size())
+
+@reflect func written() -> void:
+	var d: Dictionary[Color, int] = {Color.RED: 1}
+	var bare: Dictionary = d
+	bare["red"] = 2
+
+
+#> 3.8.1d 6.1.2.2e 4.5.3.1: a pattern looks for its keys in the same way
+#> call show()
+#>   whole a
+#>   whole a
+#>   whole a
+#>   none
+#>   fraction
+#>   bool
+func of_plain(bare: Dictionary) -> String:
+	match bare:
+		{1.5: var x, ..}: return "fraction"
+		{true: var x, ..}: return "bool"
+		{"1": var x, ..}: return "text"
+		{null, ..}: return "null"
+		{1.0: var x, ..}: return "whole " + str(x)
+		_: return "none"
+
+func of_variant(v: Variant) -> String:
+	match v:
+		{1.5: var x, ..}: return "fraction"
+		{true, ..}: return "bool"
+		{1.0: var x, ..}: return "whole " + str(x)
+		_: return "none"
+
+@reflect func show() -> void:
+	var ints: Dictionary[int, String] = {1: "a", 2: "b"}
+	var floats: Dictionary[float, String] = {1.0: "a"}
+	print(of_plain(ints))
+	print(of_variant(ints))
+	print(of_plain(floats))
+	print(of_plain({1: "a"}))
+	print(of_plain({1.5: "a", 1.0: "b"}))
+	print(of_plain({true: "a"}))
+
+
+#> 3.8.1d 4.5.3.1 6.1.2.2e: two keys of a pattern that are one in the table count once
+#> call show()
+#>   aa none aa
+#>   none ab
+func counted(bare: Dictionary) -> String:
+	match bare:
+		{1: var x, 1.0: var y}: return str(x) + str(y)
+		_: return "none"
+
+@reflect func show() -> void:
+	var one: Dictionary[int, String] = {1: "a"}
+	var two: Dictionary[int, String] = {1: "a", 2: "b"}
+	var floats: Dictionary[float, String] = {1.0: "a"}
+	print(counted(one), " ", counted(two), " ", counted(floats))
+	print(counted({1: "a"}), " ", counted({1: "a", 1.0: "b"}))
+
+
+#> 3.8.1d 6.1.2.2e 3.1.1.2c: and a text in a pattern is no color, and a StringName no path
+#> call show()
+#>   color
+#>   path
+#>   name
+func color(bare: Dictionary) -> String:
+	match bare:
+		{"red": _, ..}: return "text"
+		{Color.RED: _, ..}: return "color"
+		_: return "none"
+
+func path(bare: Dictionary) -> String:
+	match bare:
+		{&"a": _, ..}: return "name"
+		{"a": _, ..}: return "path"
+		_: return "none"
+
+@reflect func show() -> void:
+	var colors: Dictionary[Color, int] = {Color.RED: 1}
+	var paths: Dictionary[NodePath, int] = {^"a": 1}
+	var names: Dictionary[StringName, int] = {&"a": 1}
+	print(color(colors))
+	print(path(paths))
+	print(path(names))
+
+
+#> 4.4.4.1b 4.4.2b: a dictionary without a type for its keys keeps each kind apart
+#> call show()
+#>   true false false false false false
+#>   false false { 1: "a" }
+#>   true true { 1: "a", 1.0: "b" }
+@reflect func show() -> void:
+	var d: Dictionary = {1: "a"}
+	print(d.has(1), " ", d.has(1.0), " ", d.has(1.5), " ", d.has(true), " ", d.has("1"), " ", d.has(null))
+	print(d.erase(1.0), " ", d.erase(true), " ", d)
+	d[1.0] = "b"
+	print(d.has(1), " ", d.has(1.0), " ", d)
+
+
+#> 6.1.2.2e 4.4.4.2c: a dictionary that is read-only is asked in the same way, and loses nothing
+#> call show()
+#>   true true Some("a") a
+#>   false false None
+#> call erased()
+#>   ! ReadOnly at `bare.erase(1.0)`
+#>   2
+var table: Dictionary[int, String] = {1: "a", 2: "b"}
+
+@reflect func show() -> void:
+	table.make_read_only()
+	var bare: Dictionary = table
+	print(bare.has(1.0), " ", 2.0 in bare, " ", bare.get(1.0), " ", bare[1.0])
+	print(bare.has(1.5), " ", "x" in bare, " ", bare.get(true))
+
+func erase_one(bare: Dictionary) -> void:
+	bare.erase(1.0)
+
+@reflect func erase_it() -> void:
+	erase_one(table)
+
+@reflect func erased() -> void:
+	call("erase_it")
+	print(table.size())

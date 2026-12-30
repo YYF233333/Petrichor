@@ -1,0 +1,47 @@
+# §6.1.2 point 3: an object that got a script of GDScript after it had become a key is found as the object that it is.
+extends Node
+
+class Unit extends Node:
+	var hp := 5
+
+
+#> 6.1.2.3b 6.1.2.2e 4.4.2g 4.5.1a 4.5.1f3: by the reference it was put in with, and as a node through a plain view
+#> needs Godot
+#> call typed()
+#>   true true Some(1) 1 1 1
+#>   true false 0
+#> call plain()
+#>   true true Some(1) 1 1 true
+#>   true false 0
+#> call copied()
+#>   1 1 1 1 1
+func unit() -> Unit:
+	var u := Unit.new()
+	u.queue_free()
+	return u
+
+func put(n: Node) -> void:
+	n.set_script(null)
+	n.set_script(load("res://other.gd"))
+
+@reflect func typed() -> void:
+	var u := unit()
+	var d: Dictionary[Unit, int] = {u: 1}
+	put(u)
+	print(d.has(u), " ", u in d, " ", d.get(u), " ", d.get(u, 0), " ", d[u], " ", d.size())
+	print(d.erase(u), " ", d.has(u), " ", d.size())
+
+@reflect func plain() -> void:
+	var n: Node = unit()
+	var d: Dictionary[Unit, int] = {(n as Unit).unwrap(): 1}
+	put(n)
+	var bare: Dictionary = d
+	print(bare.has(n), " ", n in bare, " ", bare.get(n), " ", bare.get(n, 0), " ", bare[n], " ", bare.has_all([n]))
+	print(bare.erase(n), " ", bare.has(n), " ", d.size())
+
+@reflect func copied() -> void:
+	var u := unit()
+	var d: Dictionary[Unit, int] = {u: 1}
+	put(u)
+	var bare: Dictionary = d
+	print(d.duplicate().size(), " ", d.duplicate(true).size(), " ", d.duplicate_deep().size(), " ", bare.duplicate().size(), " ", bare.duplicate(true).size())

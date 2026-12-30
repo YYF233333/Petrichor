@@ -1,0 +1,321 @@
+#> each case is a program
+# §4.5.1 with §6.1.2: a copy of a shared dictionary has all of its entries, whatever became of the objects that are its keys.
+
+
+#> 4.5.1d 4.5.1e2 6.1.2.2g 6.1.2.3b: no copy leaves out a key that is gone or has lost its script
+#> needs Godot
+#> call typed()
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   5
+#> call plain()
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   5
+#> call locked()
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   [1, 2, 3, 4, 5] true Some(3) Some(4) Some(5)
+#>   true 5
+class Unit extends Node:
+	var hp := 5
+
+class Other extends Node:
+	var hp := 6
+
+class Table:
+	var d: Dictionary[Unit, int] = {}
+	var units: Array[Node] = []
+
+	pub func _init() -> void:
+		var all := [Unit.new(), Unit.new(), Unit.new(), Unit.new(), Unit.new()]
+		for i in 5:
+			d[all[i]] = i + 1
+			units.append(all[i])
+		for i in range(2, 5):
+			units[i].queue_free()
+		units[0].free()
+		units[1].free()
+		units[2].set_script(null)
+		units[3].set_script(null)
+		units[3].set_script(Other)
+
+	# The copy can be written, has the same types, and has nothing to do with the table.
+	pub func tell(copy: Dictionary) -> void:
+		print(copy.values(), " ", copy.is_same_typed(d) and not copy.is_read_only(), " ", copy.get(units[2]), " ", copy.get(units[3]), " ", copy.get(units[4]))
+		copy.clear()
+
+@reflect func typed() -> void:
+	var t := Table.new()
+	var none: Dictionary[Unit, int] = {}
+	t.tell(t.d.duplicate())
+	t.tell(t.d.duplicate(true))
+	t.tell(t.d.duplicate_deep())
+	t.tell(t.d.merged(none))
+	print(t.d.size())
+
+@reflect func plain() -> void:
+	var t := Table.new()
+	var bare: Dictionary = t.d
+	var empty: Dictionary = {}
+	t.tell(bare.duplicate())
+	t.tell(bare.duplicate(true))
+	t.tell(bare.duplicate_deep())
+	t.tell(bare.merged(empty))
+	print(t.d.size())
+
+@reflect func locked() -> void:
+	var t := Table.new()
+	var none: Dictionary[Unit, int] = {}
+	t.d.make_read_only()
+	t.tell(t.d.duplicate())
+	t.tell(t.d.duplicate(true))
+	t.tell(t.d.duplicate_deep())
+	t.tell(t.d.merged(none))
+	var bare: Dictionary = t.d
+	var empty: Dictionary = {}
+	t.tell(bare.duplicate())
+	t.tell(bare.duplicate(true))
+	t.tell(bare.duplicate_deep())
+	t.tell(bare.merged(empty))
+	print(t.d.is_read_only(), " ", t.d.size())
+
+
+#> 4.5.1d 6.1.2.3b: a deep copy has values of its own, also behind such keys, and a flat one shares them
+#> needs Godot
+#> call typed()
+#>   [[1], [2], [3]] [[1, 9], [2, 9], [3, 9]]
+#>   [[1], [2], [3]] [[1, 9], [2, 9], [3, 9]]
+#>   [[1, 9], [2, 9], [3, 9]] [[1, 9], [2, 9], [3, 9]]
+#> call plain()
+#>   [[1], [2], [3]] [[1, 9], [2, 9], [3, 9]]
+#>   [[1], [2], [3]] [[1, 9], [2, 9], [3, 9]]
+#>   [[1, 9], [2, 9], [3, 9]] [[1, 9], [2, 9], [3, 9]]
+class Unit extends Node:
+	var hp := 5
+
+func made() -> Dictionary[Unit, Array[int]]:
+	var a := Unit.new()
+	var b := Unit.new()
+	var c := Unit.new()
+	b.queue_free()
+	c.queue_free()
+	var d: Dictionary[Unit, Array[int]] = {a: [1], b: [2], c: [3]}
+	a.free()
+	b.set_script(null)
+	return d
+
+func write(copy: Dictionary) -> void:
+	for row in copy.values():
+		(row as Array).unwrap().append(9)
+
+@reflect func typed() -> void:
+	var d := made()
+	var one := d.duplicate(true)
+	write(one)
+	print(d.values(), " ", one.values())
+	var two := d.duplicate_deep()
+	write(two)
+	print(d.values(), " ", two.values())
+	var flat := d.duplicate()
+	write(flat)
+	print(d.values(), " ", flat.values())
+
+@reflect func plain() -> void:
+	var bare: Dictionary = made()
+	var one := bare.duplicate(true)
+	write(one)
+	print(bare.values(), " ", one.values())
+	var two := bare.duplicate_deep()
+	write(two)
+	print(bare.values(), " ", two.values())
+	var flat := bare.duplicate()
+	write(flat)
+	print(bare.values(), " ", flat.values())
+
+
+#> 4.5.1d 4.4.3 6.1.2.3b: such a dictionary is copied whole wherever a deep copy comes to it, also in a circle
+#> needs Godot
+#> call within()
+#>   2 2 2 2
+#>   true true true true
+#> call circle()
+#>   [1, 2] true false
+#>   true
+func made(kept: Node) -> Dictionary[Node, int]:
+	var gone := Node.new()
+	var d: Dictionary[Node, int] = {gone: 1, kept: 2}
+	gone.free()
+	return d
+
+func seen(copy: Dictionary, kept: Node) -> bool:
+	return copy.size() == 2 and copy.get(kept, 0) == 2
+
+@reflect func within() -> void:
+	var kept := Node.new()
+	kept.queue_free()
+	var by_name: Dictionary[String, Dictionary[Node, int]] = {"a": made(kept)}
+	var rows: Array[Dictionary[Node, int]] = [made(kept)]
+	var bare: Dictionary = {"a": made(kept)}
+	var list: Array = [made(kept)]
+	var a := by_name.duplicate(true)["a"]
+	var b := rows.duplicate_deep()[0]
+	var c := (bare.duplicate(true)["a"] as Dictionary).unwrap()
+	var e := (list.duplicate(true)[0] as Dictionary).unwrap()
+	print(a.size(), " ", b.size(), " ", c.size(), " ", e.size())
+	print(seen(a, kept), " ", seen(b, kept), " ", seen(c, kept), " ", seen(e, kept))
+
+@reflect func circle() -> void:
+	var gone := Node.new()
+	var kept := Node.new()
+	var last := Node.new()
+	kept.queue_free()
+	last.queue_free()
+	var d: Dictionary[Node, Variant] = {gone: 1, kept: 2}
+	var bare: Dictionary = d
+	gone.free()
+	var before := bare.values()
+	d[last] = bare
+	var deep := bare.duplicate(true)
+	print(before, " ", is_same(deep[last], deep), " ", is_same(deep[last], bare))
+	print(deep.size() == 3 and deep[kept] == 2)
+	d.clear()
+	deep.clear()
+
+
+#> 4.5.1d 6.1.2.2g: values whose objects are gone or without their script are copied too
+#> needs Godot
+#> call show()
+#>   3 3 3
+#>   3 3 3 3
+#>   false false true
+#>   Some("a") true
+class Unit extends Node:
+	var hp := 5
+
+@reflect func show() -> void:
+	var a := Unit.new()
+	var b := Unit.new()
+	var c := Unit.new()
+	b.queue_free()
+	c.queue_free()
+	var d: Dictionary[String, Unit] = {"a": a, "b": b, "c": c}
+	var bare: Dictionary = d
+	var empty: Dictionary = {}
+	var v: Variant = a
+	a.free()
+	b.set_script(null)
+	print(d.duplicate().size(), " ", d.duplicate(true).size(), " ", d.duplicate_deep().size())
+	print(bare.duplicate().size(), " ", bare.duplicate(true).size(), " ", bare.duplicate_deep().size(), " ", bare.merged(empty).size())
+	var copy := bare.duplicate(true)
+	print(is_instance_valid(copy["a"]), " ", copy.has("x"), " ", copy["b"] == b)
+	print(copy.find_key(v), " ", copy["c"] == c)
+
+
+#> 4.5.1d 6.1.2.2g: an array with such items is copied and cut as it is
+#> needs Godot
+#> call show()
+#>   3 3 3 2 2
+#>   3 3 3 2 2
+#>   true false true
+class Unit extends Node:
+	var hp := 5
+
+@reflect func show() -> void:
+	var a := Unit.new()
+	var b := Unit.new()
+	var c := Unit.new()
+	b.queue_free()
+	c.queue_free()
+	var xs: Array[Unit] = [a, b, c]
+	var bare: Array = xs
+	var v: Variant = a
+	a.free()
+	b.set_script(null)
+	print(xs.duplicate().size(), " ", xs.duplicate(true).size(), " ", xs.duplicate_deep().size(), " ", xs.slice(0, 2).size(), " ", xs.slice(0, 2, 1, true).size())
+	print(bare.duplicate().size(), " ", bare.duplicate(true).size(), " ", bare.duplicate_deep().size(), " ", bare.slice(0, 2).size(), " ", bare.slice(0, 2, 1, true).size())
+	var copy := bare.duplicate(true)
+	print(copy[0] == v, " ", is_instance_valid(copy[0]), " ", copy[2] == c)
+
+
+#> 4.5.1e2 6.1.2.2e 6.1.2.3b: what is merged into a copy joins the entries that are there, and a key that is gone is taken from nowhere
+#> needs Godot
+#> call into_copy()
+#>   [1, 2, 4] [1, 2]
+#>   [1, 5] [1, 2]
+#>   [1, 2, 4] [1, 2]
+#> call from_plain()
+#>   ! ? at `into.merge(bare)`
+#> call into_plain()
+#>   ! ? at `view.merge(bare)`
+#> call left()
+#>   1
+static func fresh() -> Node:
+	var n := Node.new()
+	n.queue_free()
+	return n
+
+func made(kept: Node) -> Dictionary[Node, int]:
+	var gone := Node.new()
+	var d: Dictionary[Node, int] = {gone: 1, kept: 2}
+	gone.free()
+	return d
+
+@reflect func into_copy() -> void:
+	var kept := fresh()
+	var d := made(kept)
+	var bare: Dictionary = d
+	var more: Dictionary = {fresh(): 4}
+	var again: Dictionary = {kept: 5}
+	var typed: Dictionary[Node, int] = {fresh(): 4}
+	print(bare.merged(more).values(), " ", d.values())
+	print(bare.merged(again, true).values(), " ", d.values())
+	print(d.merged(typed).values(), " ", d.values())
+
+var into: Dictionary[Node, int] = {fresh(): 1}
+
+@reflect func from_plain() -> void:
+	var bare: Dictionary = made(fresh())
+	into.merge(bare)
+
+@reflect func into_plain() -> void:
+	var bare: Dictionary = made(fresh())
+	var view: Dictionary = into
+	view.merge(bare)
+
+@reflect func left() -> void:
+	print(into.size())
+
+
+#> 4.5.1d 4.4.4.2a: with keys that are no objects a copy is what it was before, and keeps its types
+#> needs Godot
+#> call show()
+#>   { 1: [1], 2: [2] } true { 1: [1, 3], 2: [2] }
+#>   { 1: [1], 2: [2] } true { 1: [1, 3], 2: [2] }
+#> call other_key()
+#>   ! ElementType at `copy["x"] = none`
+@reflect func show() -> void:
+	var d: Dictionary[int, Array[int]] = {1: [1], 2: [2]}
+	var bare: Dictionary = d
+	var one := d.duplicate(true)
+	one[1].append(3)
+	print(d, " ", one.is_same_typed(d), " ", one)
+	var two := bare.duplicate(true)
+	(two[1] as Array).unwrap().append(3)
+	print(bare, " ", two.is_same_typed(d), " ", two)
+
+@reflect func other_key() -> void:
+	var d: Dictionary[int, Array[int]] = {1: [1]}
+	var bare: Dictionary = d
+	var copy := bare.duplicate()
+	var none: Array[int] = []
+	copy["x"] = none

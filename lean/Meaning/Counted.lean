@@ -365,6 +365,10 @@ def copied (cls name : String) (args : List Value) : Except String String :=
 def table := through (.dict (.builtin .string) (.builtin .float)) (.dict #[(.text .string "a", number 0.5)])
 #guard table "set" [any (name "a"), any (.int 1)] == ([.text .string "a", number 1], [])
 #guard table "set" [any (.text .string "b"), any (.text .string "text")] == ([.text .string "a", number 0.5], ["ElementType"])
+def intTable := through (.dict (.builtin .int) (.builtin .string)) (.dict #[(.int 1, .text .string "a"), (.int 2, .text .string "b")])
+#guard intTable "erase" [any (number 1.2)] == ([.int 1, .text .string "a", .int 2, .text .string "b"], [])
+#guard intTable "erase" [any (number 1.0)] == ([.int 2, .text .string "b"], [])
+#guard intTable "get_or_add" [any (number 1.7), any (.text .string "n")] == ([.int 1, .text .string "a", .int 2, .text .string "b"], ["ElementType"])
 
 /-- §6.1.2.2e Whether nothing is stated of this value on its way through a bare array into one of the type `t`. -/
 def isOpen (t : Ty) (v : Value) : Bool :=

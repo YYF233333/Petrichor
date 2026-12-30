@@ -1,0 +1,390 @@
+#> each case is a program
+# §6.1.2 point 3: `null` and an empty object are two keys of a plain dictionary, and both are `None` to one whose keys are
+# `Obj?`. Where that one cannot tell which is meant, it says so before anything is written.
+
+
+#> 6.1.2.3d 4.5.1e2 4.1.2.1: entries that one side sees under one key are not taken over, and the side that gets them stays as it was
+#> needs Godot
+#> call each()
+#>   ! ElementType at `e.merge(d)`
+#>   ! ElementType at `e.merge(d, true)`
+#>   ! ElementType at `e.assign(d)`
+#>   ! ElementType at `var a := e.merged(d)`
+#>   ! ElementType at `e.merge(bare)`
+#>   ! ElementType at `e.merge(bare, true)`
+#>   ! ElementType at `e.assign(bare)`
+#>   ! ElementType at `var b := e.merged(bare)`
+#>   ! ElementType at `plain.merge(d)`
+#>   ! ElementType at `plain.merge(d, true)`
+#>   ! ElementType at `plain.assign(d)`
+#>   ! ElementType at `var c := plain.merged(d)`
+#>   0 [7] true { "a": 7 } [3, 1, 2]
+var e: Dictionary[Texture2D?, int] = {}
+var d: Dictionary[Texture2D?, int] = {}
+var plain: Dictionary = {"a": 7}
+
+func fill() -> void:
+	var sprite := Sprite2D.new()
+	sprite.queue_free()
+	d[PlaceholderTexture2D.new()] = 3
+	var bare: Dictionary = d
+	bare[null] = 1
+	bare[sprite.get("texture")] = 2
+
+@reflect func one(i: int) -> bool:
+	var bare: Dictionary = d
+	match i:
+		0: e.merge(d)
+		1: e.merge(d, true)
+		2: e.assign(d)
+		3: var a := e.merged(d)
+		4: e.merge(bare)
+		5: e.merge(bare, true)
+		6: e.assign(bare)
+		7: var b := e.merged(bare)
+		8: plain.merge(d)
+		9: plain.merge(d, true)
+		10: plain.assign(d)
+		11: var c := plain.merged(d)
+	return true
+
+@reflect func each() -> void:
+	fill()
+	var own := PlaceholderTexture2D.new()
+	e[own] = 7
+	var passed := 0
+	for i in 12:
+		if call("one", i) == true:
+			passed += 1
+	print(passed, " ", e.values(), " ", e.has(own), " ", plain, " ", d.values())
+
+
+#> 6.1.2.3d 4.4.2b 4.5.1e2: between two plain ones they are two keys, whatever the keys of the dictionary below are
+#> needs Godot
+#> call untyped()
+#>   { "a": 7 } [7, 1, 2]
+#>   [7, 1, 2] 1 2
+#>   [1, 2] 1 2
+#> call views()
+#>   [7, 1, 2] [7]
+#>   [7, 1, 2] 1 2
+#>   [1, 2] 1 2
+#> call typed_after()
+#>   ! ElementType at `e.has(None)`
+func empty_object() -> Variant:
+	var sprite := Sprite2D.new()
+	sprite.queue_free()
+	return sprite.get("texture")
+
+func both() -> Dictionary:
+	var d: Dictionary[Texture2D?, int] = {}
+	var bare: Dictionary = d
+	bare[null] = 1
+	bare[empty_object()] = 2
+	return bare
+
+@reflect func untyped() -> void:
+	var from := both()
+	var plain: Dictionary = {"a": 7}
+	var joined := plain.merged(from)
+	print(plain, " ", joined.values())
+	plain.merge(from)
+	print(plain.values(), " ", plain[null], " ", plain[empty_object()])
+	plain.assign(from)
+	print(plain.values(), " ", plain[null], " ", plain[empty_object()])
+
+var e: Dictionary[Texture2D?, int] = {}
+
+@reflect func views() -> void:
+	var from := both()
+	e = {PlaceholderTexture2D.new(): 7}
+	var view: Dictionary = e
+	print(view.merged(from).values(), " ", e.values())
+	view.merge(from)
+	print(e.values(), " ", view[null], " ", view[empty_object()])
+	view.assign(from)
+	print(e.values(), " ", view[null], " ", view[empty_object()])
+
+@reflect func typed_after() -> void:
+	print(e.has(None))
+
+
+#> 6.1.2.3d 3.1.1.5 4.5.1e2: a single empty key on each side is one key to a side that sees `None`, and the one that is there stays
+#> needs Godot
+#> call typed()
+#>   [1] true false
+#>   [2] true false
+#>   [5] false true
+#> call from_plain()
+#>   [1] true false
+#>   [2] true false
+#> call into_plain()
+#>   [1] true false
+#> call both_plain()
+#>   [1, 2] true true
+func empty_object() -> Variant:
+	var sprite := Sprite2D.new()
+	sprite.queue_free()
+	return sprite.get("texture")
+
+func with_empty(n: int) -> Dictionary[Texture2D?, int]:
+	var d: Dictionary[Texture2D?, int] = {}
+	var bare: Dictionary = d
+	bare[empty_object()] = n
+	return d
+
+func tell(bare: Dictionary) -> void:
+	print(bare.values(), " ", bare.has(null), " ", bare.has(empty_object()))
+
+@reflect func typed() -> void:
+	var into: Dictionary[Texture2D?, int] = {None: 1}
+	into.merge(with_empty(2))
+	tell(into)
+	into.merge(with_empty(2), true)
+	tell(into)
+	var other := with_empty(3)
+	var from: Dictionary[Texture2D?, int] = {None: 5}
+	other.merge(from, true)
+	tell(other)
+
+@reflect func from_plain() -> void:
+	var into: Dictionary[Texture2D?, int] = {None: 1}
+	var bare: Dictionary = with_empty(2)
+	into.merge(bare)
+	tell(into)
+	into.merge(bare, true)
+	tell(into)
+
+@reflect func into_plain() -> void:
+	var plain: Dictionary = {null: 1}
+	plain.merge(with_empty(2))
+	tell(plain)
+
+@reflect func both_plain() -> void:
+	var plain: Dictionary = {null: 1}
+	var bare: Dictionary = with_empty(2)
+	plain.merge(bare)
+	tell(plain)
+
+
+#> 6.1.2.3d 4.5.2 4.5.1d: what goes through all the entries hands out both, and so does each copy
+#> needs Godot
+#> call walked()
+#>   false 3
+#>   true 1
+#>   true 2
+#>   3 [3, 1, 2]
+#> call copied()
+#>   [3, 1, 2] 1 2
+#>   [3, 1, 2] 1 2
+#>   [3, 1, 2] 1 2
+#>   [3, 1, 2] 1 2
+#>   [3, 1, 2] 1 2
+#>   [3, 1, 2] 1 2
+func empty_object() -> Variant:
+	var sprite := Sprite2D.new()
+	sprite.queue_free()
+	return sprite.get("texture")
+
+func both() -> Dictionary[Texture2D?, int]:
+	var d: Dictionary[Texture2D?, int] = {PlaceholderTexture2D.new(): 3}
+	var bare: Dictionary = d
+	bare[null] = 1
+	bare[empty_object()] = 2
+	return d
+
+@reflect func walked() -> void:
+	var d := both()
+	var values := d.values()
+	var i := 0
+	for k in d:
+		print(k == None, " ", values[i])
+		i += 1
+	print(d.keys().size(), " ", values)
+
+func tell(copy: Dictionary) -> void:
+	print(copy.values(), " ", copy[null], " ", copy[empty_object()])
+
+@reflect func copied() -> void:
+	var d := both()
+	var bare: Dictionary = d
+	tell(d.duplicate())
+	tell(d.duplicate(true))
+	tell(d.duplicate_deep())
+	tell(bare.duplicate())
+	tell(bare.duplicate(true))
+	tell(bare.duplicate_deep())
+
+
+#> 6.1.2.3d 4.1.2.1: with both in it, each way to look for `None` is an error, and nothing is written
+#> needs Godot
+#> call each()
+#>   ! ElementType at `var a := d.has(None)`
+#>   ! ElementType at `var b := None in d`
+#>   ! ElementType at `var c := d.get(None)`
+#>   ! ElementType at `var f := d.get(None, 0)`
+#>   ! ElementType at `var g := d[None]`
+#>   ! ElementType at `d[None] = 9`
+#>   ! ElementType at `d.set(None, 9)`
+#>   ! ElementType at `d.get_or_add(None, 9)`
+#>   ! ElementType at `d.erase(None)`
+#>   ! ElementType at `d.merge(nothing, true)`
+#>   0 [1, 2]
+var d: Dictionary[Texture2D?, int] = {}
+var nothing: Dictionary[Texture2D?, int] = {None: 9}
+
+@reflect func one(i: int) -> bool:
+	match i:
+		0: var a := d.has(None)
+		1: var b := None in d
+		2: var c := d.get(None)
+		3: var f := d.get(None, 0)
+		4: var g := d[None]
+		5: d[None] = 9
+		6: d.set(None, 9)
+		7: d.get_or_add(None, 9)
+		8: d.erase(None)
+		9: d.merge(nothing, true)
+	return true
+
+@reflect func each() -> void:
+	var sprite := Sprite2D.new()
+	sprite.queue_free()
+	var bare: Dictionary = d
+	bare[null] = 1
+	bare[sprite.get("texture")] = 2
+	var passed := 0
+	for i in 10:
+		if call("one", i) == true:
+			passed += 1
+	print(passed, " ", d.values())
+
+
+#> 6.1.2.3d 4.4.2b 4.5.1f3: a plain view tells them apart, and with one of them gone `None` is the other
+#> needs Godot
+#> call show()
+#>   true true 1 2
+#>   true false true 1
+#>   2 true
+#>   true 0
+#> call other_way()
+#>   true true false 1
+#>   1
+#> call one_alone()
+#>   true false false 1
+#>   false true false 1
+func empty_object() -> Variant:
+	var sprite := Sprite2D.new()
+	sprite.queue_free()
+	return sprite.get("texture")
+
+func both() -> Dictionary[Texture2D?, int]:
+	var d: Dictionary[Texture2D?, int] = {}
+	var bare: Dictionary = d
+	bare[null] = 1
+	bare[empty_object()] = 2
+	return d
+
+@reflect func show() -> void:
+	var d := both()
+	var bare: Dictionary = d
+	var empty := empty_object()
+	print(bare.has(null), " ", empty in bare, " ", bare[null], " ", bare[empty])
+	print(bare.erase(null), " ", bare.has(null), " ", bare.has(empty), " ", d.size())
+	print(d[None], " ", d.has(None))
+	print(d.erase(None), " ", d.size())
+
+@reflect func other_way() -> void:
+	var d := both()
+	var bare: Dictionary = d
+	var empty := empty_object()
+	print(bare.erase(empty), " ", bare.has(null), " ", bare.has(empty), " ", d.size())
+	print(d[None])
+
+@reflect func one_alone() -> void:
+	var with_nil: Dictionary[Texture2D?, int] = {None: 1}
+	var bare: Dictionary = with_nil
+	var empty := empty_object()
+	print(bare.has(null), " ", bare.has(empty), " ", bare.erase(empty), " ", bare.size())
+	var with_empty: Dictionary[Texture2D?, int] = {}
+	bare = with_empty
+	bare[empty] = 1
+	print(bare.has(null), " ", bare.has(empty), " ", bare.erase(null), " ", bare.size())
+
+
+#> 6.1.2.3d 4.5.1e2: a dictionary with both in it takes other keys, and loses both when it is filled anew
+#> needs Godot
+#> call show()
+#>   [1, 2, 7]
+#>   [1, 2] [1, 2, 7]
+#>   [7] false
+@reflect func show() -> void:
+	var sprite := Sprite2D.new()
+	sprite.queue_free()
+	var d: Dictionary[Texture2D?, int] = {}
+	var bare: Dictionary = d
+	bare[null] = 1
+	bare[sprite.get("texture")] = 2
+	var own := PlaceholderTexture2D.new()
+	var from: Dictionary[Texture2D?, int] = {own: 7}
+	print(d.merged(from).values())
+	var joined := d.duplicate()
+	joined.merge(from)
+	print(d.values(), " ", joined.values())
+	d.assign(from)
+	print(d.values(), " ", d.has(None))
+
+
+#> 6.1.2.3d 2.7.3.2 4.5.1e2: nor can a generic function or a dictionary that only this language has, unless its keys are Variants
+#> needs Godot
+#> call each()
+#>   ! ElementType at `a.merge(b)`
+#>   ! ElementType at `a.assign(b)`
+#>   ! ElementType at `own.merge(d)`
+#>   ! ElementType at `own.merge(bare)`
+#>   ! ElementType at `own.assign(bare)`
+#>   ! ElementType at `any.merge(d)`
+#>   0 0 1
+#> call variants()
+#>   2 [1, 2]
+var d: Dictionary[Texture2D?, int] = {}
+var e: Dictionary[Texture2D?, int] = {}
+var own: Dictionary[Texture2D?, int?] = {}
+var any: Dictionary[Variant, int] = {"a": 1}
+
+func fill() -> void:
+	var sprite := Sprite2D.new()
+	sprite.queue_free()
+	d = {}
+	var bare: Dictionary = d
+	bare[null] = 1
+	bare[sprite.get("texture")] = 2
+
+func join[K, V](a: Dictionary[K, V], b: Dictionary[K, V]) -> void:
+	a.merge(b)
+
+func replace[K, V](a: Dictionary[K, V], b: Dictionary[K, V]) -> void:
+	a.assign(b)
+
+@reflect func one(i: int) -> void:
+	var bare: Dictionary = d
+	match i:
+		0: join(e, d)
+		1: replace(e, d)
+		2: own.merge(d)
+		3: own.merge(bare)
+		4: own.assign(bare)
+		5: any.merge(d)
+
+@reflect func each() -> void:
+	fill()
+	for i in 6:
+		call("one", i)
+	print(e.size(), " ", own.size(), " ", any.size())
+
+@reflect func variants() -> void:
+	fill()
+	var bare: Dictionary = d
+	var both: Dictionary[Variant, int] = {}
+	both.merge(bare)
+	print(both.size(), " ", both.values())

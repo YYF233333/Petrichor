@@ -59,6 +59,7 @@ def body? (t : Ty) : (ps : List Ty) → Lean.Name → Option (Form ps t)
   | [.array u, .array s], `array.assign => do giving t (transfer (← item? items s u) true)
   | [.array u, .array s], `array.append_array => do giving t (transfer (← item? items s u) false)
   | [.dict k v, _], `dict.has_all => exactBody t (hasAll k v)
+  | [.builtin .bareDict, .builtin .bareArray], `dict.raw.has_all => exactBody t bareHasAll
   | [.builtin .bareDict], `dict.size => giving t (of1 (⟨`Dictionary.size⟩ : Row [.builtin .bareDict] int) (.arg 0))
   | [.dict k v, s], `dict.find_key => giving t (findKey (tableKeys k v) (of1 (Library.dict_values k v) (.arg 0)) s)
   | [.builtin .bareDict, s], `dict.find_key => giving t (findKey bareKeys (of1 asArray (of1 Library.dict_raw_values (.arg 0))) s)

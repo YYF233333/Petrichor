@@ -516,7 +516,7 @@ def byKey (n : NameId) : List Entry :=
      onSelf D [.variant, .variant] .variant
       (.case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) .option (.cons (.arg 2) (.cons (.arg 3) .nil)))]
   | Front.Word.has => [onSelf D [.variant] bool (of2 Library.dict_raw_has (.arg 0) (.arg 1))]
-  | Front.Word.has_all => [onSelf D [.builtin .bareArray] bool (of2 ⟨`Dictionary.has_all⟩ (.arg 0) (.arg 1))]
+  | Front.Word.has_all => [onSelf D [.builtin .bareArray] bool (of2 Library.dict_raw_has_all (.arg 0) (.arg 1))]
   | Front.Word.erase => [onSelf D [.variant] bool (of2 Library.dict_raw_erase (.arg 0) (.arg 1))]
   | Front.Word.set =>
     [onSelf D [.variant, .variant] bool (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.bool true))]

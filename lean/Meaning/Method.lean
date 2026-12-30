@@ -77,6 +77,18 @@ def takenInto (loc : At) (box k v : Value) : M (Value × Value) := do
     | v => pure v
   return (bare (← taken s k), bare (← taken t v))
 
+/-- §6.1.2.2e What key `k` looks for in `box`: behind a bare view, converted by the table's own key type, or none where it does not convert. -/
+def lookupKey (box k : Value) : M (Option Value) := do
+  let some b := (← world).box? box | later "not a dictionary"
+  let some (s, _) := entryOf b.ty | later "not a dictionary"
+  match k with
+  | .variant _ =>
+    if s == .variant then return some k
+    else match admits s k with
+      | .ok x => return x
+      | .error what => later what
+  | _ => return some k
+
 /-- §4.4.4.2c §6.1.2.2f An item of `box` that is read at `loc`, as one of the type `t`. -/
 def out (loc : At) (box : Value) (t : Ty) (v : Value) : M Value := do
   let some v := (← world).read box t v | fault "ElementType" loc
@@ -336,6 +348,7 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
   let es ← c.entries
   let unit := keep .unit
   let entry (k : Value) : M (Option (Nat × Value)) := do
+    let some k ← lookupKey c.box k | return none
     return ((← world).entry? c.box k).map fun j => (j, (es[j]?.map (·.2)).getD .unit)
   match name, args with
   | "size", [] => keep (.int (.ofNat es.size))

@@ -350,7 +350,10 @@ func entry() -> void:
 	expect(other.size(), 2, "the engine's own copy of a table with a key that is gone")
 	is_("value.eq", ["Dictionary[Node?, int]"], [table, table], [true])
 	is_("value.eq", ["Dictionary[Node?, int]"], [table, other], [false])
-	is_("value.freeze", ["Dictionary[Node?, int]"], [table], [other])
+	var frozen: Dictionary = ask("value.freeze", ["Dictionary[Node?, int]"], [table])[0]
+	expect(frozen.is_read_only(), true, "frozen table with a key that is gone is read-only")
+	expect(frozen.size(), 3, "frozen table keeps a key that is gone")
+	is_("value.eq", ["Dictionary[Node?, int]"], [frozen, table], [true])
 	nodes.append(null)
 	enters("Array[Node]", nodes, false)
 	enters("Array[Node?]", nodes, true)

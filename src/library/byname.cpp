@@ -114,30 +114,6 @@ Tag key_tag(const Dictionary &p_table) {
 	return key;
 }
 
-// A pattern needs the converted key before lookup and a silent miss (Godot
-// 6b1d992, core/variant/dictionary.cpp:228-232, core/variant/container_type_validate.cpp:33-46).
-bool query_key(const Dictionary &p_table, Variant &r_key) {
-	const Tag tag = key_tag(p_table);
-	const auto want = Variant::Type(tag.type);
-	const auto have = type_of(r_key);
-	if (want == Variant::OBJECT) {
-		return !is_gone(r_key) && receive(tag, r_key);
-	}
-	if (want == Variant::NIL || want == have) {
-		return true;
-	}
-	if (want == Variant::COLOR && have == Variant::STRING) {
-		// Color(String) uses the same fallback but reports unknown names
-		// (Godot 6b1d992, core/math/color.h:277-283, color.cpp:396-409,450-456).
-		r_key = Variant::call_static(Variant::COLOR, "from_string", r_key, Color());
-		return true;
-	}
-	if (want == Variant::INT && have == Variant::FLOAT && !pet_float_fits_int(float_of(*payload(r_key)))) {
-		return false;
-	}
-	return Variant::can_convert_strict(have, want) && construct(want, r_key);
-}
-
 FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool p_replace) {
 	Dictionary &table = const_cast<Dictionary &>(p_table);
 	if (table.is_read_only()) {
@@ -156,9 +132,12 @@ FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool 
 	if (!receive(key, r_key) || !receive(value, r_value)) {
 		return FaultKind::ElementType;
 	}
+	if (key.type == Variant::NIL && is_gone(r_key)) {
+		return dict_put_untyped_gone(table, r_key, r_value, p_replace) ? FaultKind::NONE : FaultKind::ElementType;
+	}
 	// A hidden key tag may make two inputs the same key. The value still
 	// has to fit when the existing entry wins (§4.5.1).
-	if (p_replace || !table.has(r_key)) {
+	if (p_replace || !dict_has_key(table, r_key)) {
 		swap_stored(table, key_of(table, r_key), r_value);
 	}
 	return FaultKind::NONE;
@@ -167,18 +146,19 @@ FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool 
 } // namespace
 
 void rows::dict_raw_key(const Dictionary &a0, const Variant &a1, OptionOut out) {
-	Variant key = a1;
-	const bool valid = query_key(a0, key);
+	Variant converted;
+	const Variant *key = nullptr;
+	const bool valid = prepare_key(a0, a1, converted, key) != KeyLookup::MISS;
 	if (valid) {
-		new (out.slots) Variant(std::move(key));
+		new (out.slots) Variant(*key);
 	}
 	out.set(valid);
 }
 
 FaultKind rows::dict_raw_get(const Dictionary &a0, const Variant &a1, OptionOut out) {
-	const bool found = !(is_gone(a1) && a0.get_typed_key_builtin() == Variant::OBJECT) && a0.has(a1);
+	Variant value;
+	const bool found = dict_get_key(a0, a1, value);
 	if (found) {
-		Variant value = a0.get(a1, Variant());
 		if (a0.is_read_only() && !hand_out(value)) {
 			return FaultKind::HoldRefused;
 		}
@@ -197,14 +177,14 @@ FaultKind rows::dict_raw_insert(const Dictionary &a0, Held<Variant> a1, Held<Var
 }
 
 Or<bool> rows::dict_raw_has(const Dictionary &a0, const Variant &a1) {
-	return a0.has(a1);
+	return dict_has_key(a0, a1);
 }
 
 Or<bool> rows::dict_raw_erase(const Dictionary &a0, const Variant &a1) {
 	if (a0.is_read_only()) {
 		return FaultKind::ReadOnly;
 	}
-	return const_cast<Dictionary &>(a0).erase(a1);
+	return dict_erase_key(const_cast<Dictionary &>(a0), a1);
 }
 
 namespace {

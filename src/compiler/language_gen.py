@@ -371,7 +371,7 @@ BY_HAND = {
     "Dictionary.merged(Dictionary[J, U], bool = false)": WORDS,
     "Dictionary[k]": INDEX,
     "Dictionary[k] = v, set(Variant, Variant)": INDEX,
-    "Dictionary.has(Variant), get(Variant), erase(Variant)": WORDS,
+    "Dictionary.has(Variant), get(Variant), erase(Variant), has_all(Array)": WORDS,
     "P(Array)": WORDS,
     "P[i]": INDEX,
     "P[i] = v": INDEX,

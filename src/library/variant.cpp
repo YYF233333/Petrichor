@@ -112,11 +112,25 @@ Variant::Type held_type(const Type &p_type) {
 } // namespace
 
 bool has_script(const Object *p_object, const Variant &p_script) {
-	Ref<Script> script = p_object->get_script();
-	while (script.is_valid() && Variant(script) != p_script) {
-		script = script->get_base_script();
+	if (type_of(p_script) != Variant::OBJECT || !*payload(p_script)) {
+		return false;
 	}
-	return script.is_valid();
+	const Variant attached = p_object->get_script();
+	if (type_of(attached) != Variant::OBJECT || !*payload(attached)) {
+		return false;
+	}
+	const uint64_t want = *payload(p_script);
+	if (*payload(attached) == want) {
+		return true;
+	}
+	Ref<Script> script = attached;
+	while (script.is_valid()) {
+		script = script->get_base_script();
+		if (script.is_valid() && script->get_instance_id() == want) {
+			return true;
+		}
+	}
+	return false;
 }
 
 Variant rows::variant_inspect(const Type &T, Owned a0) {

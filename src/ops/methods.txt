@@ -307,7 +307,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 
 ## Dictionary[K, V]
 # Before a write can look up an object key, ask dict.check_key. This includes
-# the initial lookup of get_or_add and the check for an existing entry in merge.
+# the check for an existing entry in merge; get_or_add asks only on a miss.
 4.5.1 | Dictionary[K, V][k] -> V | direct dict.at(#0, #1) | KeyMissing ElementType
 4.5.1 | Dictionary[K, V][k] = v -> () | direct dict.set(#0, #1, #2) | ReadOnly ElementType BindingTerminated ObjectFreed
 4.5.1 | Dictionary[K, V].set(K, V) -> bool | as d[k] = v, then true | ReadOnly ElementType BindingTerminated ObjectFreed
@@ -343,7 +343,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | Dictionary.merged(Dictionary[J, U], bool = false) -> Dictionary | merge on ask dict.raw.duplicate(#0) | ElementType BindingTerminated ObjectFreed
 4.4.4 | Dictionary[k] -> Variant | ask dict.raw.get(#0, #1), None raises KeyMissing | KeyMissing
 4.4.4 | Dictionary[k] = v, set(Variant, Variant) -> bool | ask dict.raw.set(#0, #1, #2) | ReadOnly ElementType BindingTerminated ObjectFreed
-4.4.4 | Dictionary.has(Variant), get(Variant), erase(Variant) -> bool | ask dict.raw.has(#0, #1), ask dict.raw.get(#0, #1), ask dict.raw.erase(#0, #1) | ReadOnly
+4.4.4 | Dictionary.has(Variant), get(Variant), erase(Variant), has_all(Array) -> bool | ask dict.raw.has(#0, #1), ask dict.raw.get(#0, #1), ask dict.raw.erase(#0, #1), direct dict.raw.has_all(#0, #1) | ReadOnly
 
 ## Packed arrays: P the array type, T its item type. Other methods follow the rule.
 4.5.1 | P[i] -> T | @packed.at(#0, i'), a String copied | IndexOutOfRange
