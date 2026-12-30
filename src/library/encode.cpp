@@ -70,7 +70,7 @@ struct Encoder {
 		if (p_type.kind == ValueKind::BINDING && !binding_holds(p_at[1])) {
 			return false;
 		}
-		if (is_native(p_type) && !is_option(p_type)) {
+		if (crosses(p_type, Place::ITEM) && !is_option(p_type)) {
 			if (many && !is_sound(p_type, p_at, ItemUse::TYPED)) {
 				return false;
 			}

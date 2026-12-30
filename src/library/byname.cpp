@@ -149,7 +149,11 @@ FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool 
 		value.class_name = table.get_typed_value_class_name();
 		value.script = table.get_typed_value_script();
 	}
-	if (!receive(key_tag(table), r_key) || !receive(value, r_value)) {
+	const Tag key = key_tag(table);
+	if (key.type == Variant::OBJECT && is_gone(r_key)) {
+		return key.script.booleanize() ? FaultKind::BindingTerminated : FaultKind::ObjectFreed;
+	}
+	if (!receive(key, r_key) || !receive(value, r_value)) {
 		return FaultKind::ElementType;
 	}
 	// A hidden key tag may make two inputs the same key. The value still
@@ -172,7 +176,7 @@ void rows::dict_raw_key(const Dictionary &a0, const Variant &a1, OptionOut out) 
 }
 
 FaultKind rows::dict_raw_get(const Dictionary &a0, const Variant &a1, OptionOut out) {
-	const bool found = a0.has(a1);
+	const bool found = !(is_gone(a1) && a0.get_typed_key_builtin() == Variant::OBJECT) && a0.has(a1);
 	if (found) {
 		Variant value = a0.get(a1, Variant());
 		if (a0.is_read_only() && !hand_out(value)) {
@@ -257,6 +261,18 @@ Or<Variant> rows::callable_callv(const Callable &a0, const Array &a1) {
 		return FaultKind::ObjectFreed;
 	}
 	return target.callv(args.items(a1));
+}
+
+FaultKind rows::callable_rpc(const Callable &a0, int64_t a1, const Array &a2) {
+	// In release builds rpcp dereferences a dead target (6b1d992 core/variant/callable.cpp:94-115).
+	if (a0.get_object_id() && !a0.get_object()) {
+		return FaultKind::CallFailed;
+	}
+	const Variant peer = a1;
+	Handed args;
+	args.add(peer);
+	args.add(a2);
+	return call(Variant(a0), "rpc_id", args).fault ? FaultKind::CallFailed : FaultKind::NONE;
 }
 
 Or<Variant> rows::object_call(ObjectRef a0, const StringName &a1, const Array &a2) {

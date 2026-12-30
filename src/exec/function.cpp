@@ -120,7 +120,7 @@ bool copy_seg(const TypeRecord &, const Slot *p_from, Slot *r_to) {
 	}
 	const TypeRecord &elem = *src->elem;
 	const uint32_t w = elem.width;
-	auto *dst = new Seg{ &elem, src->count, std::vector<Slot>(src->count * w) };
+	auto *dst = new Seg{ &elem, src->count, std::vector<Slot>(src->count * w), src->sites };
 	for (size_t i = 0; i < src->count; i++) {
 		const Slot *at = src->slots.data() + i * w;
 		Slot *out = dst->slots.data() + i * w;
@@ -207,6 +207,19 @@ const TypeRecord *rest_of(const TypeRecord &p_args) {
 	return last && last->kind == ValueKind::SEG && !last->args.empty() ? last->args.front() : nullptr;
 }
 
+Signature::Signature(const TypeRecord &p_type) :
+		params(p_type.args.begin(), p_type.args.end() - 1), least(params.size()), rest(nullptr), result(p_type.args.back()) {
+	if (const TypeRecord *all = together(p_type)) {
+		const std::vector<Part> &parts = all->cases.back().parts;
+		rest = rest_of(*all);
+		params.clear();
+		for (size_t i = 0; i < parts.size() - size_t(rest != nullptr); i++) {
+			params.push_back(parts[i].type);
+		}
+		least = params.size() + 1 - all->cases.size();
+	}
+}
+
 void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args, Slot *r_args) {
 	const TypeRecord *some = together(p_as), &all = *together(p_own);
 	const Case *from = some ? &some->case_of(p_args) : nullptr;
@@ -255,8 +268,14 @@ void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args
 		} else {
 			const uint32_t w = own_rest->width;
 			auto *out_seg = new Seg{ own_rest, rem, std::vector<Slot>(rem * w) };
+			if (in_seg && !in_seg->sites.empty()) {
+				out_seg->sites.resize(rem);
+			}
 			for (size_t k = 0; k < rem; k++) {
 				std::copy_n(source_of(own_fixed + k), w, out_seg->slots.data() + k * w);
+				if (!out_seg->sites.empty() && own_fixed + k >= from_fixed) {
+					out_seg->sites[k] = in_seg->sites[own_fixed + k - from_fixed];
+				}
 			}
 			out_slot = Slot(uintptr_t(out_seg));
 		}

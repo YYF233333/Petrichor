@@ -3,6 +3,7 @@
 #include "exec/kformat.gen.h"
 #include "exec/value.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -73,6 +74,7 @@ struct TypeRecord {
 	ValueKind kind = ValueKind::OTHER;
 	k::SumRole role = k::SumRole::VALUE;
 	uint8_t engine = 0; // Of an ENGINE: its GDExtensionVariantType.
+	bool iface = false; // Of a BINDING: an interface.
 	uint32_t width = NO_FORM; // In slots.
 	// What a `case` on a value takes it apart into, in the order of Core-K's
 	// arms: `fields` alone of a product, the tags of a sum. Empty of a value
@@ -107,6 +109,14 @@ struct TypeRecord {
 	// Internal to the executor, under TypeRecords::mutex: the class of a script that it is the
 	// type of (class_of).
 	mutable std::weak_ptr<const Class> declared;
+
+	// Of a FUNC: whether its host can call it for the result, once that was asked (library::crosses).
+	enum class Answer : uint8_t {
+		NONE,
+		NO,
+		YES,
+	};
+	mutable std::atomic<Answer> callable{ Answer::NONE };
 };
 
 // All images of a host agree on how to pass values, including across views.

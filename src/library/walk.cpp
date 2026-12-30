@@ -116,6 +116,12 @@ Node item_node(const Type &p_type, const Variant &p_value) {
 		return inner;
 	}
 	Node a = node_of(p_value);
+	if (p_type.kind == ValueKind::FUNC && a.held == Variant::CALLABLE) {
+		// By its own identity: the engine takes two functions with one target for one (spec §6.3.3 point 1).
+		if (const auto own = granted_in(*static_cast<const Callable *>(a.at))) {
+			return node_of(own->type, own->at);
+		}
+	}
 	if (p_type.kind == ValueKind::ARRAY || p_type.kind == ValueKind::DICTIONARY) {
 		// The handle in the Variant is what a slot has. Others can have put
 		// something else there, which is then what it is.
@@ -675,8 +681,11 @@ namespace {
 
 // The name that the source gives the type: the last one of Core-E's, `Hit` of
 // `script.Player.Hit`. Empty of the first enum without a name, which is
-// `script.Player.enum._0` (lean/Front/Naming.lean).
+// `script.Player.enum._0` (lean/Front/Naming.lean). A function shows its type.
 String shown_name(const Type &p_type) {
+	if (p_type.kind == ValueKind::FUNC) {
+		return utf8(display_type(p_type));
+	}
 	const size_t dot = p_type.name.rfind('.');
 	if (dot == std::string::npos) {
 		return utf8(p_type.name);

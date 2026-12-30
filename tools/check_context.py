@@ -58,6 +58,11 @@ def check(staged):
             paths.add(parent)
             parent = parent.parent
     failed = grey.check([ROOT / p for p in sorted(archive)], lambda p: docs[p.relative_to(ROOT).as_posix()], paths.__contains__)
+    for entry in git("ls-files", "--stage", "-z", "--", "tools/hooks").decode().split("\0")[:-1]:
+        meta, hook = entry.split("\t", 1)
+        if hook in files and not meta.startswith("100755 "):
+            print(f"Stage hooks as executable: git add --chmod=+x {hook}", file=sys.stderr)
+            failed = True
     for source, record in named(staged):
         if f"{record}/README.md" not in files:
             print(f"{source}: missing {record}/README.md. Name the record that covers this now, or restore it.", file=sys.stderr)

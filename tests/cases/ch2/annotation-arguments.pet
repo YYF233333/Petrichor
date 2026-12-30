@@ -44,3 +44,11 @@ extends Node
 #> 2.5k: a number is the channel, which is the fourth argument
 @rpc("unreliable", "any_peer") func two_words() -> void: pass
 @rpc("any_peer", 2) func channel_too_early() -> void: pass  #! annotation at `rpc`
+
+
+#> 2.5k 6.2.2d: the engine keeps the channel in 32 bits, so no greater number gets lost there
+enum Channel { FIRST, LAST = 2147483647, BEYOND = 2147483648 }
+
+@rpc("authority", "call_remote", "reliable", Channel.LAST) func last_channel() -> void: pass
+@rpc("authority", "call_remote", "reliable", 1 << 33) func beyond_all() -> void: pass  #! annotation at `rpc`
+@rpc("authority", "call_remote", "reliable", Channel.BEYOND) func beyond() -> void: pass  #! annotation at `rpc`

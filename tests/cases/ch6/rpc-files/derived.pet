@@ -1,0 +1,5 @@
+class_name RemoteDerived
+extends RemoteBase
+
+func hit(n: int, more: int = 9) -> void:
+	print("derived ", n, " ", more)

@@ -1,5 +1,6 @@
 #include "library/item.h"
 
+#include "exec/function.h"
 #include "library/hold.h"
 #include "library/walk.h"
 
@@ -20,7 +21,16 @@ namespace {
 using exec::ValueKind;
 
 bool boxed(const Type &p_type) {
-	return p_type.kind == ValueKind::TUPLE || p_type.kind == ValueKind::TASK || p_type.kind == ValueKind::SIGNAL || (p_type.kind == ValueKind::SUM && !maybe_object(p_type));
+	switch (p_type.kind) {
+		case ValueKind::TUPLE:
+		case ValueKind::SUM:
+		case ValueKind::TASK:
+		case ValueKind::SIGNAL:
+		case ValueKind::FUNC:
+			return !crosses(p_type, Place::ITEM);
+		default:
+			return false;
+	}
 }
 
 // The private handle shares one immutable value across copies of the Variant.
@@ -103,60 +113,84 @@ bool same_script(const Variant &a, const Variant &b) {
 	return id(a) == id(b);
 }
 
-// Whether the engine's own table tells the keys apart as the language does
-// (spec §6.1.2 point 3), and keeps them from changing.
-bool is_native_key(const Type &p_type) {
-	const Variant::Type held = Variant::Type(p_type.engine);
-	if (p_type.kind == ValueKind::ENGINE) {
-		return held != Variant::NIL && held != Variant::SIGNAL && held != Variant::ARRAY && held != Variant::DICTIONARY && !is_packed(held);
-	}
-	return p_type.kind != ValueKind::ARRAY && p_type.kind != ValueKind::DICTIONARY && is_native(p_type);
+bool is_container(const Type &p_type) {
+	return p_type.kind == ValueKind::ARRAY || p_type.kind == ValueKind::DICTIONARY;
 }
 
 } // namespace
 
-bool is_native_table(const Type &p_key, const Type &p_value) {
-	return is_native_key(p_key) && is_native(p_value);
+bool is_callable(const Type &p_function, bool p_returns) {
+	const auto passes = [](const Type *p_part) { return p_part && crosses(*p_part); };
+	const exec::Signature all(p_function);
+	return std::all_of(all.params.begin(), all.params.end(), passes) && (!all.rest || passes(all.rest)) &&
+			(!p_returns || (all.result && all.result->text == "()") || passes(all.result));
 }
 
-bool is_native(const Type &p_type) {
-	if (maybe_object(p_type)) {
-		return true;
-	}
+// The engine's own table has to tell the keys apart as the language does, and to keep them from
+// changing (spec §6.1.2 point 3). It knows two functions with one target as one (§6.3.3 point 1).
+bool crosses(const Type &p_type, Place p_place) {
+	const bool key = p_place == Place::KEY;
 	switch (p_type.kind) {
 		case ValueKind::INT:
 		case ValueKind::BOOL:
 		case ValueKind::FLOAT:
 		case ValueKind::ENUM:
-		case ValueKind::ENGINE:
 		case ValueKind::OBJECT:
 		case ValueKind::BINDING:
 			return true;
+		case ValueKind::ENGINE: {
+			const Variant::Type held = Variant::Type(p_type.engine);
+			return !key || (held != Variant::NIL && held != Variant::SIGNAL && held != Variant::ARRAY && held != Variant::DICTIONARY && !is_packed(held));
+		}
+		case ValueKind::SUM: {
+			const Type *inner = is_option(p_type) ? p_type.args[0] : nullptr;
+			return maybe_object(p_type) || (p_place == Place::VALUE && inner && !can_be_nil(*inner) && crosses(*inner));
+		}
 		case ValueKind::ARRAY:
-			return p_type.args[0] && is_native(*p_type.args[0]);
+			return !key && p_type.args[0] && crosses(*p_type.args[0], Place::ITEM);
 		case ValueKind::DICTIONARY:
-			return p_type.args[0] && p_type.args[1] && is_native_table(*p_type.args[0], *p_type.args[1]);
+			return !key && p_type.args[0] && p_type.args[1] && is_native_table(*p_type.args[0], *p_type.args[1]);
+		case ValueKind::FUNC: {
+			using Answer = Type::Answer;
+			if (p_place != Place::ITEM) {
+				return false;
+			}
+			// Each read and write of an item asks.
+			Answer known = p_type.callable.load(std::memory_order_relaxed);
+			if (known == Answer::NONE) {
+				known = is_callable(p_type, true) ? Answer::YES : Answer::NO;
+				p_type.callable.store(known, std::memory_order_relaxed);
+			}
+			return known == Answer::YES;
+		}
 		default:
 			return false;
 	}
 }
 
 bool is_ready(const Type &p_type, std::string &r_why) {
-	if (p_type.kind == ValueKind::DICTIONARY || p_type.kind == ValueKind::ARRAY) {
+	if (is_container(p_type)) {
 		// A class of another file has no program here yet.
 		for (const Type *item : p_type.args) {
 			if (item && boxed(*item)) {
 				continue;
 			}
-			if (item && (item->kind == ValueKind::ARRAY || item->kind == ValueKind::DICTIONARY)) {
+			if (item && (is_container(*item) || item->kind == ValueKind::FUNC)) {
 				if (!is_ready(*item, r_why)) {
 					return false;
 				}
-			} else if (!item || !is_native(*item) || ((item->kind == ValueKind::BINDING || maybe_object(*item)) && !knows_class(*item))) {
+			} else if (!item || !crosses(*item, Place::ITEM) || !knows_class(*item)) {
 				r_why = p_type.text;
 				return false;
 			}
 		}
+	}
+	if (p_type.kind == ValueKind::FUNC) {
+		// What a call from the host passes.
+		const exec::Signature all(p_type);
+		std::vector<const Type *> parts = all.params;
+		parts.insert(parts.end(), { all.rest, all.result });
+		return std::all_of(parts.begin(), parts.end(), [&](const Type *p_part) { return !p_part || !crosses(*p_part) || is_ready(*p_part, r_why); });
 	}
 	for (const auto &now : p_type.cases) {
 		for (const auto &part : now.parts) {
@@ -229,7 +263,7 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUs
 			if (held != Variant::DICTIONARY) {
 				return false;
 			}
-			if (p_use == ItemUse::TYPED && !is_native(p_type)) {
+			if (p_use == ItemUse::TYPED && !crosses(p_type, Place::ITEM)) {
 				*r_slots = *at;
 				return true;
 			}
@@ -241,9 +275,36 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUs
 		case ValueKind::OBJECT:
 		case ValueKind::BINDING:
 			return held == Variant::OBJECT && *at && lend_object(p_type, *at, r_slots, p_use);
+		case ValueKind::FUNC: {
+			const auto own = held == Variant::CALLABLE ? granted_in(*static_cast<const Callable *>(inside(p_value))) : std::nullopt;
+			if (!own || &own->type != &p_type) {
+				return false;
+			}
+			*r_slots = *own->at;
+			return true;
+		}
 		default:
 			return false;
 	}
+}
+
+// A freed object keeps its ID except as a new key, which the engine can refuse
+// (6b1d992 core/variant/container_type_validate.cpp:53-65).
+FaultKind check_item(Lent p_value, bool p_key) {
+	const Type *inner = maybe_object(p_value.type);
+	if (inner && p_value.type.case_of(p_value.at).parts.empty()) {
+		return FaultKind::NONE;
+	}
+	const auto kind = inner ? inner->kind : p_value.type.kind;
+	if (kind == ValueKind::BINDING && p_value.at[0] && !binding_holds(p_value.at[1])) {
+		if (p_key || gdextension_interface::object_get_instance_from_id(p_value.at[0])) {
+			return FaultKind::BindingTerminated;
+		}
+	}
+	if (p_key && kind == ValueKind::OBJECT && p_value.at[0] && !gdextension_interface::object_get_instance_from_id(p_value.at[0])) {
+		return FaultKind::ObjectFreed;
+	}
+	return FaultKind::NONE;
 }
 
 Variant to_item(const Type &p_type, const Slot *p_slots) {
@@ -286,6 +347,8 @@ Variant to_item(const Type &p_type, const Slot *p_slots) {
 			}
 			return gone_item(*p_slots);
 		}
+		case ValueKind::FUNC:
+			return callable_of(Lent(p_type, p_slots));
 		default:
 			return Variant();
 	}
@@ -382,6 +445,7 @@ bool can_be_unsound(const Type &p_type) {
 		case ValueKind::ENUM:
 		case ValueKind::OBJECT:
 		case ValueKind::BINDING:
+		case ValueKind::FUNC:
 			return true;
 		case ValueKind::ARRAY:
 		case ValueKind::DICTIONARY: // It has a type of its own, which the outer one does not say.
@@ -393,7 +457,7 @@ bool can_be_unsound(const Type &p_type) {
 
 bool is_sound_item(const Type &p_type, const Variant &p_item, ItemUse p_use) {
 	Slot slots[MAX_NATIVE_WIDTH];
-	return (p_use != ItemUse::PROBE || !is_gone(p_item)) && lend_item(p_type, p_item, slots, p_use) && ((p_type.kind != ValueKind::ARRAY && p_type.kind != ValueKind::DICTIONARY) || is_sound(p_type, slots, p_use));
+	return (p_use != ItemUse::PROBE || !is_gone(p_item)) && lend_item(p_type, p_item, slots, p_use) && (!is_container(p_type) || is_sound(p_type, slots, p_use));
 }
 
 } // namespace
@@ -453,6 +517,8 @@ Tag tag_of(const Type &p_type) {
 		case ValueKind::OBJECT:
 		case ValueKind::BINDING:
 			return class_tag(p_type);
+		case ValueKind::FUNC:
+			return crosses(p_type, Place::ITEM) ? typed(Variant::CALLABLE) : Tag();
 		default:
 			return {};
 	}

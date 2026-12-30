@@ -660,7 +660,8 @@ def links (c : Cx) (b : Base) (pre : Expr) : List Link → (m : Option Types.Nam
   | k@(.member l x) :: ls, _, on =>
     let g : Place.Seg := { node := l.id, on := some b.node }
     (match x with
-      | some x => Read.member c l.id b.node b.thing x.name (alone := ls.isEmpty) ≫ read c g ls ≫ c.see l.id (some b.node)
+      | some x => Read.member c l.id b.node b.thing x.name (alone := ls.isEmpty) (called := ls matches .call .. :: _)
+          ≫ read c g ls ≫ c.see l.id (some b.node)
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ (extend pre k) ls (x.map (·.name)) (if (Place.calls ls).isSome then some g else on)
   | k@(.call l as) :: ls, m, on => callOf c l b as (arguments c l.id fun c => args c l.id 0 as) (itemsOf c l.id as) m on ≫ standsOn c l.id ls ≫ links c ⟨l.id, false, none, false⟩ (extend pre k) ls
   | k@(.subscript l e) :: ls, _, _ =>

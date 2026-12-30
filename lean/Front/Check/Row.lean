@@ -64,6 +64,10 @@ def named (t : Builtin) (word : String) (types : List Ty := []) : Lean.Name :=
 /-- The integer operations that require a nonzero divisor (§4.4.1). -/
 def needsDivisor (op : String) : Bool := op == "div" || op == "mod"
 
+def boundItem (t : Ty) : Bool :=
+  let item := match t with | .option x => x | x => x
+  item matches .cls (.script _) _ | .iface .. | .param _
+
 def isObject (t : Ty) : Bool := t matches .cls .. | .iface .. | .packedScene _
 
 def call (c m : NameId) (way : Lean.Name := `engine.call) : Lean.Name := .num (.num way c.toNat) m.toNat

@@ -21,6 +21,8 @@ inductive Operand where
   | ctx
   /-- The place of the step, which errors name. -/
   | site
+  /-- A trailing Site points at the item being stored. -/
+  | itemSite
   /-- The description of the type. -/
   | type (t : CoreK.TyId)
   | lit (l : CoreK.Lit)
@@ -77,7 +79,7 @@ def operandsOf (of : CoreK.TyId → M CoreK.TyId) (params : List CoreK.TyId) : M
   for p in params do
     match library.types[p.toNat]? with
     | some (.sum _ .context) => all := all.push .ctx
-    | some (.named "Site" _) => all := all.push .site
+    | some (.named "Site" _) => all := all.push (if wants.isEmpty then .site else .itemSite)
     | some (.named "Type" args) => match (args : Array CoreK.TyId)[0]? with
       | some t => all := all.push (.type (← of t))
       | none => stop "a row takes the description of no type"
@@ -212,14 +214,6 @@ def invoke (f : CoreK.TyId) (stops : Bool := false) : M Operation := do
 
 /-! ## Any operation -/
 
-/-- The run time hands a value of the type to the host and takes one from it (`find_crossing` in src/adapter/crossing.cpp). -/
-def crosses (external : Externals) : Ty → Bool
-  | .builtin _ | .variant | .cls .. | .iface .. | .packedScene _ | .enum_ (.engine ..) _ => true
-  | .enum_ e [] => external.plainEnum e
-  | .option t => !(t matches .option _ | .variant) && crosses external t
-  | t@(.array _) | t@(.dict ..) => isItem external t
-  | _ => false
-
 /-- `MAX_ARGS` in src/adapter/engine.cpp, which counts the receiver. -/
 def engineOperands : Nat := 32
 
@@ -232,19 +226,24 @@ def holdsFunction : Ty → Bool
 /-- The operation `name` of a `Check.Row` on operands of the types `ps`, which gives a `t`. -/
 def operation (name : Lean.Name) (ps : List Ty) (t : Ty) : M Operation := do
   let external := (← read).externals
-  let passed : List Ty := match name, ps, t with
-    | `variant.of, ps, _ | `container.bare, ps, .builtin .bareDict => ps
-    | `variant.as, _, .option t | `variant.item, _, .option t => [t]
-    | `func.to_callable, [.func _ req opt rest result], _ =>
-      (if result = .void then [] else [result]) ++ req ++ opt ++ rest.toList
-    | `func.to_delivery, [.func _ req opt rest _], _ => req ++ opt ++ rest.toList
-    | _, _, _ => []
-  unless passed.all (crosses external) do stop "passing a value of this type to the host or taking one from it is not supported yet"
+  let name := if name == `variant.of && !ps.any Check.Builtin.Host.boundItem then `variant.inspect else name
+  let passes : Bool ← match name, ps, t with
+    | `variant.of, ps, _ | `variant.inspect, ps, _ | `container.bare, ps, _ => pure (ps.all (crosses external .value))
+    | `variant.as, _, .option t | `variant.item, _, .option t => pure (crosses external .value t)
+    | `value.encode, ps, _ | `value.encode_array, ps, _ | `value.encode_dict, ps, _ => do
+      let made ← ps.flatMapM dataOf
+      pure (made.all fun t => !(t matches .func ..) || crosses external .item t)
+    | `func.to_callable, ps, _ => pure (ps.all (crosses external .item))
+    | `func.to_delivery, [.func _ req opt rest _], _ => pure (allCross external req && allCross external opt && restCrosses external rest)
+    | _, _, _ => pure true
+  unless passes do stop "passing a value of this type to the host or taking one from it is not supported yet"
+  if let (`value.decode, .result t _) := (name, t) then
+    if (← dataOf t).any (· matches .func .. | .signal ..) then stop "decoding a function or signal with a signature is not supported yet"
   let operands := (List.range ps.length).map Operand.arg
   match external.methodCall name ps t with
   | .ok (some call) =>
     unless ps.length ≤ engineOperands do stop s!"calling {call.name} with more than {engineOperands} operands is not supported yet"
-    unless ps.all (crosses external) do stop s!"passing a value of this type to {call.name} is not supported yet"
+    unless allCross external ps do stop s!"passing a value of this type to {call.name} is not supported yet"
     return { op := .ask (← callsMethod call ps t), operands }
   | .error reason => stop reason
   | .ok none => pure ()

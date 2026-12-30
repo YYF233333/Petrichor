@@ -162,7 +162,7 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (reads : Bool
   | .key _ =>
     let some on := on | .stop (.syntax n)
     return some { type := (← Operator.element c on (← look (.type on))).type }
-  | .type _ | .new _ | .singleton _ | .global .. | .value => return none
+  | .type _ | .new _ | .singleton _ | .global .. | .value | .remote _ => return none
 
 /-! ## A function as a value (§3.3 point 3) -/
 
@@ -358,6 +358,8 @@ def table (t : Thing) (next : List Link) : Judge St (Option Found) := do
 /-- What `t` is as a value though it has none of its own: a function, or an enum. In front of
 arguments it is what the call goes to. `on` is the node before the dot. -/
 def asValue (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (next : List Link) : Judge St (Option Found) := do
+  if let .member _ (some x) :: .call .. :: _ := next then
+    if isRpc x.name && (t matches .decl .. | .host _ _ (.method _)) then return none
   match next with
   | .call .. :: _ | .typeArgs .. :: _ => return none
   | _ => match t with
@@ -455,10 +457,14 @@ def name (c : Cx) (n : UInt32) (x : NameId) (called : Bool := false) : Step :=
 
 /-- What the member `x` of `base` stands for. `thing`: `base` is a name or a member itself, and
 can stand for a type. Else it is a value, and the state says so. `alone`: a value is wanted there, and nothing stands behind it. -/
-def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) (alone : Bool := false) : Step :=
+def member (c : Cx) (n base : UInt32) (thing : Bool) (x : NameId) (alone : Bool := false) (called : Bool := false) : Step :=
   (if thing then Step.stay else Step.means base (pure .value)).seq <| Step.means n do
     if thing then
       match ← look (.thing base) with
+      | .decl d _ =>
+        if called && isRpc x && (← decl? d).any (·.kind == .func) then return .remote x
+      | .host _ name (.method _) =>
+        if called && isRpc x then .refuse (.notRpc name) ⟨c.site.piece, .name base⟩
       | .type t =>
         if !(← tableMember t x) then
           let m ← static c.site n t x

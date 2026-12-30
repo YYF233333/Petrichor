@@ -152,6 +152,7 @@ private def classAt (names : Std.HashMap DeclId TypeName) (c : Class) (args : Li
   let funcs ← c.funcs.mapM fun f => return funcAt σ args f (← here f.decl)
   let fills ← c.fills.mapM fill
   let properties := c.properties.map ({ · with owner := text name })
+  let rpcs := c.rpcs.map ({ · with owner := text name })
   let signals ← c.signals.mapM fun s => return { s with decl := ← here s.decl, type := Ty.subst σ s.type }
   let enums ← c.enums.mapM fun e => do
     let own := ((e.name.dropPrefix? (text c.name)).map fun rest => text name ++ rest.toString).getD e.name
@@ -159,14 +160,14 @@ private def classAt (names : Std.HashMap DeclId TypeName) (c : Class) (args : Li
   let asks ← c.asks.mapM fun a => return { a with decl := ← here a.decl, type := Ty.subst σ a.type }
   let serves ← c.serves.mapM serve
   return { c with decl, name, outer, parent, implements, initializer, startup, members, statics, needs, funcs, fills
-                  properties, signals, enums, asks, serves, typeParams := [], parentArgs := [], initArgs := [] }
+                  properties, signals, rpcs, enums, asks, serves, typeParams := [], parentArgs := [], initArgs := [] }
 
 /-- What stays of a generic class that is the class of its file. The program of a file has to have a class of that name. -/
 private def shell (c : Class) : Class :=
   { c with
     parent := (cs.line c).getLast?.bind (·.parent), isAbstract := true, initializer := none, startup := none, implements := []
     members := [], statics := [], enums := [], values := [], signals := [], needs := [], funcs := [], fills := [], serves := []
-    properties := [], typeParams := [], parentArgs := [], initArgs := [] }
+    properties := [], rpcs := [], typeParams := [], parentArgs := [], initArgs := [] }
 
 end
 

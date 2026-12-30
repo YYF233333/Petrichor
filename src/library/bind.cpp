@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -51,9 +52,14 @@ std::string item_of(const std::string &p_packed) {
 // prints it: an operand without a holding is neither taken nor lent.
 std::string line_of(const Entry &p_entry, const Types &p_types, const std::vector<const TypeRecord *> &p_operands) {
 	std::map<std::string, std::string> letters;
+	std::set<std::string> functions;
 	size_t i = 0;
 	for (const char *letter : p_entry.types) {
-		letters[letter] = p_types[i++]->text;
+		const TypeRecord &type = *p_types[i++];
+		letters[letter] = type.text;
+		if (type.kind == exec::ValueKind::FUNC) {
+			functions.insert(letter);
+		}
 	}
 	if (const auto packed = letters.find("P"); packed != letters.end() && std::strncmp(p_entry.name, "packed.", 7) == 0) {
 		letters["T"] = item_of(packed->second);
@@ -93,7 +99,9 @@ std::string line_of(const Entry &p_entry, const Types &p_types, const std::vecto
 		}
 		const std::string word(line.substr(start, at - start));
 		const auto letter = letters.find(word);
-		out += letter == letters.end() ? word : letter->second;
+		const std::string &text = letter == letters.end() ? word : letter->second;
+		// The `?` binds closer than the result of a function (print_types in src/exec/print.cpp).
+		out += at < line.size() && line[at] == '?' && functions.count(word) ? "(" + text + ")" : text;
 	}
 	return out;
 }
@@ -129,7 +137,7 @@ const Bound *bound(const Entry &p_entry, const Types &p_types, const std::vector
 		made->types = p_types;
 		made->operands = p_operands;
 		if (!p_operands.empty() && p_operands[0]->kind == exec::ValueKind::DICTIONARY) {
-			made->native_table = is_native(*p_operands[0]);
+			made->native_table = crosses(*p_operands[0]);
 		}
 		made->result = p_results.size() == 1 ? p_results.front() : nullptr;
 		uint32_t at = 0;
@@ -178,13 +186,9 @@ const Bound *bind_row(const Image &p_image, const std::string &p_name, const std
 			}
 		}
 	}
-	if (p_name == "variant.of" || p_name == "variant.as" || p_name == "variant.item" || (p_name == "container.bare" && p_types[0]->kind == exec::ValueKind::DICTIONARY)) {
-		const TypeRecord &t = *p_types.front();
-		const TypeRecord &item = is_option(t) ? *t.args.front() : t;
-		if ((item.kind == exec::ValueKind::ARRAY || item.kind == exec::ValueKind::DICTIONARY) && !is_native(item)) {
-			r_error = p_text + ": " + item.text + " has no native representation";
-			return nullptr;
-		}
+	if ((p_name == "variant.of" || p_name == "variant.inspect" || p_name == "variant.as" || p_name == "variant.item" || p_name == "container.bare") && !crosses(*p_types[0])) {
+		r_error = p_text + ": " + p_types[0]->text + " has no native representation";
+		return nullptr;
 	}
 	if (p_name == "value.default" && !has_default(*p_types[0])) {
 		r_error = p_text + ": the default value of a struct is not implemented yet";

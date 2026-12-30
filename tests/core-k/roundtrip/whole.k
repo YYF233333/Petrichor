@@ -35,6 +35,10 @@ impl script.A: slot.Hit.hit = leaf
 impl script.Pose: default.tags = leaf
 property script.A: "Motion, \"x\"" [64, 0] "motion_"
 property script.A: "speed" [4102, 1] "0,10,0.1"
+rpc script.A: go 2
+rpc script.A: local 1 local true transfer 0 channel -3
+rpc script.A: transfer 1 local false channel 9223372036854775807
+rpc script.A: 受伤 2 transfer 2
 block walk loop uses [t] facts [q(@array.size[int](xs), 0x7ff0000000000000)] borrows [p caller, s slot, y of t]
 
 walk[X: Default & Ord, Y](Ctx, Type[X], &script.Pose, func(...int) -> int) -> (X) {

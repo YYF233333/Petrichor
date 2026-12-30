@@ -346,6 +346,7 @@ author | ch2/annotation-arguments.pet | 2.5j: the type is one that the editor of
 author | ch2/annotation-arguments.pet | 2.5j: a button calls what needs no argument and ends at once
 author | ch2/annotation-arguments.pet | 2.5: a variable has one annotation of a purpose
 author | ch2/annotation-arguments.pet | 2.5k: a number is the channel, which is the fourth argument
+review | ch2/annotation-arguments.pet | 2.5k 6.2.2d: the engine keeps the channel in 32 bits, so no greater number gets lost there
 author | ch2/cycles.pet | 2.1.1.3: two classes that extend each other are one circle, and a class below them is not on it
 author | ch2/cycles.pet | 2.3.7j: an alias of itself is one too
 author | ch2/cycles.pet | 3.2.2g: a field of a struct and a variable of a class wait for each other as two variables do
@@ -545,6 +546,7 @@ review | ch6/keys-scripts.pet | 6.1.2.2f 4.1.2.3b: a search answers though anoth
 review | ch6/keys-scripts.pet | 6.1.2.2f 4.5.2 2.7.3.2: a loop asks for each key in its round, in a generic function as in another
 review | ch6/keys-scripts.pet | 6.1.2.2d 4.5.2 2.7.3.2: and takes the script that the key has in that round
 review | ch6/keys-scripts.pet | 6.1.2.2d 4.5.1e2 4.5.1c 2.7.3.2: a table that the engine cannot share hands the old script instance on, whichever way
+review | ch6/rpc-sent.pet | 2.5k 3.1.1.2b: the number of the channel can be a case of an enum, as real projects write it
 author | ch4/keys-same.pet | 4.4.2b 4.4.3.1 4.4.3.3: an array seen both as typed and as plain has the same key with or without sharing
 author | ch4/assign-locked.pet | 4.3.2.2d: the entry that was read keeps its key, also where the program changes the array that it asked with
 author | ch4/assign-locked.pet | 4.3.2.2d 4.4.4.2b: and comes back with the key that it had, if it is gone by then
@@ -553,3 +555,39 @@ author | ch4/assign-locked.pet | 4.3.2.2d 4.5.1a: what is not there is reported 
 review | ch4/keys-together.pet | 6.1.1c 6.4.1: a script instance that has ended is not handed over in a struct
 review | ch6/decode-values.pet | 4.1.3.1a 6.4.1: the message names a type as other errors do, by its class_name or its file, and not as the compiler does
 run | ch6/decode-keys.pet | 6.4.1j 4.3.1.4: objects in such a dictionary are held once, and let go of when it is refused
+run | ch6/interface-items.pet | 6.1.1c 6.1.1e 6.1.2.2c 6.1.2.2e 6.1.2.2f: interface containers share with the host using the Object tag
+review | ch6/function-items.pet | 6.1.1 6.1.1e 6.1.1f 4.2.1c: functions without a host form work in private arrays and dictionaries
+review | ch6/dead-keys.pet | 6.1.2.2f 4.1.2.1 6.1.2.3b: a node that is gone is no new key
+review | ch6/dead-keys.pet | 4.2.2.2b 6.1.2.2f: the type of the key says which error it is, not what the object was
+review | ch6/dead-keys.pet | 4.5.1e2 4.1.2.1 6.1.2.2f: a dictionary that is to take in another one with such a key takes nothing of it
+review | ch6/dead-keys.pet | 4.5.1d 4.5.1e2 6.1.2.3b: a copy has the entry still, and so has what takes over the whole
+review | ch6/dead-keys.pet | 6.1.2.3b 4.4.2g: a value that is gone is taken, and so is a key by a dictionary that only this language has
+review | ch6/dead-keys.pet | 6.1.1c 3.5.3b: `weakref` takes a reference to an object that is gone, and finds nothing
+review | ch6/unbound-containers.pet | 6.1.1c 6.1.2.2f 4.1.2.1 4.2.2.2a: no way puts it into an array, which stays as it was, and an object that is gone goes in
+review | ch6/unbound-containers.pet | 6.1.1c 6.1.2.2f 4.1.2.1 4.2.2.2a: nor is it the value of an entry, which keeps the one that it had
+review | ch6/unbound-containers.pet | 6.1.1c 6.1.2.2f 6.1.2.3b 4.1.2.1: nor its key, and that is no object that is gone either
+review | ch6/unbound-containers.pet | 4.5.1f1 6.1.1c 6.1.2.2f: what `map` collects goes into an array as well
+review | ch6/unbound-containers.pet | 4.5.1f1 6.1.1c 6.1.2.2f: and what `filter` does, if the item is to stay
+review | ch6/unbound-containers.pet | 4.5.1e 4.1.2.1 6.1.1c: an array that `sort_custom` cannot put back in order has every item where it was
+review | ch6/unbound-kept.pet | 4.2.2.2b 4.4.2g 3.2.4a 4.5.3.1: comparing it with a Variant is by the object, in each way that compares
+review | ch6/unbound-kept.pet | 3.1.3 3.1.3a 3.1.3.2a 4.2.2.2b: what it is tested for is what its type says, what its script instance was, or what the object is now
+review | ch6/unbound-kept.pet | 6.4.2 6.1.1c 4.2.2.2b: it is shown, asked whether the object is there, and used for what the engine's class has
+review | ch6/unbound-kept.pet | 4.2.2.2b 6.1.1c: a reference that goes up to the engine's class leaves the script instance behind, so it can go anywhere
+review | ch6/unbound-kept.pet | 4.2.2.2b 3.3.4a 3.2.4e 6.1.2.2d: what stays in this language hands it on as it is
+review | ch6/unbound-kept.pet | 3.5.2.2b 6.1.2.2d 6.1.2.3b: the arrays of the keys and the values that a table of this language gives have each of them
+review | ch6/unbound-kept.pet | 3.1.1.5 6.1.2.2d 6.1.2.1a2: a shared array goes over as a whole, and nobody looks at its items
+review | ch6/unbound-kept.pet | 6.1.2.2e 6.1.2.1a: a plain array that is one of these takes what has the script now, and refuses a node without it
+review | ch6/unbound-kept.pet | 6.4.1 6.1.1c 6.3.4b: an encoded value and a signal with its type refuse it by the names that they had
+review | ch6/unbound-variant.pet | 6.1.1c 4.2.2.2b: a reference to a script goes to the engine only while the object has it, one to the node always
+review | ch6/unbound-variant.pet | 6.1.1c 3.1.1.5 4.2.2.2a 6.1.2.1d1: wherever such a reference becomes a Variant it is an error, and one to an object that is gone is none
+review | ch6/unbound-variant.pet | 4.1.3.1a 6.1.1c: over several lines the error is in that of the reference
+review | ch6/unbound-variant.pet | 6.1.1c 4.1.2.1 3.5.2.2c: a container of Variants does not take such a reference, and stays as it was
+review | ch6/unbound-variant.pet | 6.1.1c 4.1.2.1 4.4.2: nor does a dictionary with Variants for its values or its keys
+review | ch6/unbound-variant.pet | 4.4.2 6.1.1c 3.1.1.5: what a dictionary with Variants for its keys is asked for becomes a Variant first
+review | ch6/unbound-variant.pet | 6.1.1c 6.3.2.1g: the engine gets none for a parameter that is a Variant
+review | ch6/unbound-variant.pet | 6.1.1c 6.3.2.1d 6.3.2.1g 6.1.2.1d2: a call by name does not begin with it, and one with an object that is gone fails as before
+review | ch6/unbound-variant.pet | 6.1.1c 3.4.1a: a signal is not sent with it, and those who wait for one call still do
+review | ch6/unbound-variant.pet | 6.1.1c 3.3.1d: nothing waits with it for the end of the frame
+review | ch6/unbound-containers.pet | 4.4.4.2b 4.5.1a 4.5.1b 4.3.2.2d 6.1.2.3b: an entry that is there keeps its key, so an old reference to the object can write its value
+review | ch6/unbound-containers.pet | 4.1.3.1a: another error of a call over several lines is in the line of the call, whatever its arguments are
+review | ch6/unbound-containers.pet | 4.1.3.1a 6.1.1c: a reference that a condition chooses is in its own line too

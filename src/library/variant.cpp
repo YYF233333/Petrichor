@@ -21,17 +21,27 @@ namespace petrichor::library {
 
 namespace {
 
-bool is_typed_scene(const Type &p_type) {
-	return p_type.kind == exec::ValueKind::OBJECT && !p_type.args.empty();
-}
-
 // Whether the type that the engine's container has for its items is as much as
 // the language's says: a whole number can be of any enum, an array of arrays
-// does not tell what is in the inner ones, nor one of scenes their roots (spec
-// §3.1.3 point 3).
+// does not tell what is in the inner ones, nor one of scenes their roots, one
+// of Callables their signatures or one of Objects an interface (spec §3.1.3
+// point 3).
 bool tag_proves(const Type &p_item) {
 	const Type *inner = maybe_object(p_item);
-	return p_item.kind != exec::ValueKind::ENUM && p_item.kind != exec::ValueKind::ARRAY && p_item.kind != exec::ValueKind::DICTIONARY && !is_typed_scene(inner ? *inner : p_item);
+	const Type &item = inner ? *inner : p_item;
+	switch (item.kind) {
+		case exec::ValueKind::ENUM:
+		case exec::ValueKind::ARRAY:
+		case exec::ValueKind::DICTIONARY:
+		case exec::ValueKind::FUNC:
+			return false;
+		case exec::ValueKind::OBJECT:
+			return item.args.empty();
+		case exec::ValueKind::BINDING:
+			return !item.iface;
+		default:
+			return true;
+	}
 }
 
 bool copy_out(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUse p_use = ItemUse::PROBE) {
@@ -109,12 +119,19 @@ bool has_script(const Object *p_object, const Variant &p_script) {
 	return script.is_valid();
 }
 
-Or<Variant> rows::variant_of(const Type &T, Owned a0) {
+Variant rows::variant_inspect(const Type &T, Owned a0) {
 	if (is_option(T)) {
 		const auto &now = T.case_of(a0.lend().at);
 		return now.parts.empty() ? Variant() : to_item(*now.parts[0].type, a0.lend().at + now.parts[0].offset);
 	}
 	return to_item(T, a0.lend().at);
+}
+
+Or<Variant> rows::variant_of(const Type &T, Owned a0) {
+	if (const FaultKind fault = check_item(a0.lend()); fault != FaultKind::NONE) {
+		return fault;
+	}
+	return variant_inspect(T, std::move(a0));
 }
 
 // The same container without what the program knows of its items.
@@ -176,12 +193,8 @@ void rows::object_recast(const Type &, const Type &C, ObjectRef a0, OptionOut ou
 	out.set(binding_holds(a0.binding) && cast(C, a0.id, out.slots));
 }
 
-Or<ObjectRef> rows::object_weakref(ObjectRef a0) {
-	Object *object = ObjectDB::get_instance(a0.id);
-	if (!object) {
-		return FaultKind::ObjectFreed;
-	}
-	const Variant made = UtilityFunctions::weakref(object);
+ObjectRef rows::object_weakref(ObjectRef a0) {
+	const Variant made = UtilityFunctions::weakref(ObjectDB::get_instance(a0.id));
 	const ObjectRef ref(*payload(made), 0);
 	hold_object(ref.id);
 	return ref;

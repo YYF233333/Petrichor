@@ -87,9 +87,9 @@ def behind (a : Option Exp) (e : Exp) : Exp :=
   | some a => .after a e
 
 /-- `yes if c else no`, of which only what can be reached has code: the other one loads nothing (§6.6.3 point 2). -/
-def picked (c : Exp) (known : Option Bool) (yes no : Exp) (t : Ty) : Exp :=
+def picked (c : Exp) (known : Option Bool) (yes no : Exp) (t : Ty) (at_ : Option Out.Place := none) : Exp :=
   match known with
-  | none => .pick c yes no t
+  | none => .pick c yes no t at_
   | some true => behind (some c) yes
   | some false => behind (some c) no
 
@@ -146,7 +146,7 @@ def built : {s : Check.Shape} → {t : Ty} → Check.Build s t → Parts s → E
   | _, _, .lifted b, .some p => built b p
   | s, .option t, .wrap b, p => on1 at_ s.at_ (.row (makeSome (t := t)) (.cons (.arg 0) .nil)) (built b p)
   | s, _, .then_ b h, p => converted at_ s.at_ h (built b p)
-  | _, t, .cond a b, .cond c known x y => picked c known (built a x) (built b y) t
+  | .cond n .., t, .cond a b, .cond c known x y => picked c known (built a x) (built b y) t (some (at_ n))
 
 def builtAll : {ss : List Check.Shape} → {t : Ty} → Check.BuildAll ss t → PartsAll ss → List Exp
   | _, _, .nil, .nil => []
@@ -178,7 +178,7 @@ def Exp.holds : Exp → Bool
   | .filled _ (part := part) f es => es.map Exp.type == f.wants (es.length / part.length) && holdsAll es
   | .call _ to es => Target.holds (es.map Exp.type) to && holdsAll es
   | .new _ _ es xs _ => holdsAll es && holdsGiven xs
-  | .pick c a b t => c.type == .builtin .bool && a.type == t && b.type == t && Exp.holds c && Exp.holds a && Exp.holds b
+  | .pick c a b t _ => c.type == .builtin .bool && a.type == t && b.type == t && Exp.holds c && Exp.holds a && Exp.holds b
   | .shown t e => layers (e.type.peel.1 - t.peel.1) t == e.type && Exp.holds e
   | .after a b => Exp.holds a && Exp.holds b
   | .started _ _ _ e | .shared _ _ e => Exp.holds e

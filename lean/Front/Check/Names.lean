@@ -456,6 +456,8 @@ def membersOf (n : NameId) (t : View) : J σ (List Member) := do
     return found
   | _ => membersOfDirect n t
 
+def isRpc (n : NameId) : Bool := n == Front.Word.rpc || n == Front.Word.rpc_id
+
 /-- `x.n` for a value of type `t`: a member of its class, interface, struct, record,
 upper bounds, or of a type of the engine or the language. -/
 def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
@@ -486,7 +488,7 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
   | .func async .. =>
     if Builtin.hasMethod t.ty n then return .language n
     -- The others are those of the `Callable` that a synchronous one is handed over as (§3.3 point 1).
-    if async then lacks
+    if async || isRpc n then lacks
     match ← .fact (.hostMember (.builtin .bareCallable) n) with
     | some (_, .method f) => return .host (.builtin .bareCallable) n (.method f)
     | _ => lacks

@@ -128,7 +128,8 @@ section
 variable (c : At)
 
 /-- The value of the local `x`, a `t`. If its first one comes later, the check has seen that it is there (§3.7.1 point 1). -/
-def localValue (x : LocalId) (t : Ty) : Exp := if c.late.contains x then .shown t (.var x (.option t)) else .var x t
+def localValue (x : LocalId) (t : Ty) (at_ : Option Out.Place := none) : Exp :=
+  if c.late.contains x then .shown t (.var x (.option t) at_) else .var x t at_
 
 /-- The first look at the code has said something else. -/
 def lost {α : Type} (n : UInt32) : Judge St α := .refuse (.internal "the code does not follow from the check") (c.at_ n)
@@ -139,6 +140,9 @@ def value (n : UInt32) (t : View) (e : Exp) : Judge St Worked := do
 
 /-- What stands before these links has no value of its own there: they call it, or have its type arguments. -/
 def goesOn : List Link → Judge St Bool
+  | .member l (some x) :: .call .. :: _ => do
+    if !isRpc x.name then return false
+    return ((← look (.thing l.id)) matches .remote _)
   | .subscript l _ :: _ => return !((← look (.thing l.id)) matches .value)
   | .typeArgs .. :: _ => pure true
   | .try_ l :: _ => return ((← look (.thing l.id)) matches .type _)
@@ -209,10 +213,10 @@ def projected (n : UInt32) (t : Ty) (x : Exp) : Judge St Exp := do
   else if layers (x.type.peel.1 - t.peel.1) t = x.type then return .shown t x
   else
     let kept : Option Found := match x with
-      | .var x _ | .shown _ (.var x _) => c.found.find? fun f => f.x == x && f.type == t && f.holds
+      | .var x .. | .shown _ (.var x ..) => c.found.find? fun f => f.x == x && f.type == t && f.holds
       | _ => none
     match kept with
-    | some f => return .shown t (.var f.kept (.option t))
+    | some f => return .shown t (.var f.kept (.option t) (some (c.at_ n)))
     | none =>
       -- Inside an expression a native kind remains true of this Variant
       -- without retaining a binding across the test.
@@ -346,7 +350,7 @@ def named (b : Before) (a : Option Exp) : Judge St (Option Worked) := do
       let f : Exp := .function at_ on owner fn
       pure (if ofStruct then behind a f else f)
     | .local_ x => do
-      let v := localValue c x type
+      let v := localValue c x type (some at_)
       if (← look .locals)[x]?.any (·.kind == .const) then pure (constantRead at_ v) else pure v
     | .constant v => do
       if let some x := inlineConstant? at_ type v then
@@ -560,6 +564,18 @@ def operated (n : UInt32) (b : Before) (a : Option Worked) (receiver : Check.Rec
       | _ => pure "a method on this receiver"
     noCode what (c.at_ n)
 
+def remote (n : UInt32) (send : NameId) (name : String) (node : Exp) (args : List Exp) : Judge St Exp := do
+  let at_ := c.at_ n
+  let row := Builtin.Host.call Word.Node send
+  let sent (ts : List Ty) (f : Form (Builtin.nodeTy :: ts) Builtin.errorTy) : Exp :=
+    .op at_ { form := .seq f .unit, method := true } (seenAs at_ Builtin.nodeTy node :: args)
+  let ts := args.map Exp.type
+  if send == Word.rpc_id then
+    let .builtin .int :: rest := ts | lost c n
+    return sent (.builtin .int :: rest) (.row ⟨row⟩ (.cons (.arg 0)
+      (.cons (.arg 1) (.cons (.text name .name) (.cons (Builtin.gathered _ 2) .nil)))))
+  return sent ts (Builtin.of3 ⟨row⟩ (.arg 0) (.text name .name) (Builtin.gathered _ 1))
+
 /-- The call `n` of what `b` stands for, with the value `a` before the dot. -/
 def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : Judge St Worked := do
   let k ← look (.callee n)
@@ -575,6 +591,9 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
     value n k.result (.call at_ to es)
   let on := a.bind Worked.exp?
   match k.target with
+  | .remote send name => do
+    let some es := args.mapM Worked.exp? | lost c n
+    value n k.result (← remote c n send name (on.getD (.self at_ c.view.ty)) es)
   | .wrap w => match args with
     | [⟨s, p⟩] => return match w with
       | .some => ⟨.some n s, .some p⟩

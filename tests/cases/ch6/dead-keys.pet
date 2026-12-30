@@ -1,0 +1,197 @@
+#> each case is a program
+# §6.1.2: a shared dictionary and an object that is gone. The engine takes no such key in a debug build, and an entry that
+# cannot be put in is not left out in silence.
+
+
+#> 6.1.2.2f 4.1.2.1 6.1.2.3b: a node that is gone is no new key
+#> needs Godot
+#> call each(true)
+#>   ! ObjectFreed at `var a: Dictionary[Node, int] = {n: 1}`
+#>   ! ObjectFreed at `var b: Dictionary[Node?, int] = {None: 0, n: 1}`
+#>   ! ObjectFreed at `var c: Dictionary[Object, String] = {n: "a"}`
+#>   ! ObjectFreed at `d[n] = 2`
+#>   ! ObjectFreed at `d.set(n, 2)`
+#>   ! ObjectFreed at `d.get_or_add(n, 2)`
+#>   0 1
+#> call each(false)
+#>   6 4
+func made(gone: bool) -> Node:
+	var n := Node.new()
+	if gone:
+		n.free()
+	else:
+		n.queue_free()
+	return n
+
+@reflect func one(i: int, gone: bool, d: Dictionary[Node, int]) -> bool:
+	var n := made(gone)
+	match i:
+		0: var a: Dictionary[Node, int] = {n: 1}
+		1: var b: Dictionary[Node?, int] = {None: 0, n: 1}
+		2: var c: Dictionary[Object, String] = {n: "a"}
+		3: d[n] = 2
+		4: d.set(n, 2)
+		5: d.get_or_add(n, 2)
+	return true
+
+@reflect func each(gone: bool) -> void:
+	var d: Dictionary[Node, int] = {made(false): 1}
+	var passed := 0
+	for i in 6:
+		if call("one", i, gone, d) == true:
+			passed += 1
+	print(passed, " ", d.size())
+
+
+#> 4.2.2.2b 6.1.2.2f: the type of the key says which error it is, not what the object was
+#> needs Godot
+#> call as_node()
+#>   ! ObjectFreed at `nodes[u] = 1`
+#> call as_unit()
+#>   ! BindingTerminated at `units[u] = 1`
+class Unit extends Node:
+	var hp := 5
+
+func gone() -> Unit:
+	var u := Unit.new()
+	u.free()
+	return u
+
+@reflect func as_node() -> void:
+	var u := gone()
+	var nodes: Dictionary[Node, int] = {}
+	nodes[u] = 1
+	print("not reached ", nodes.size())
+
+@reflect func as_unit() -> void:
+	var u := gone()
+	var units: Dictionary[Unit, int] = {}
+	units[u] = 1
+	print("not reached ", units.size())
+
+
+#> 4.5.1e2 4.1.2.1 6.1.2.2f: a dictionary that is to take in another one with such a key takes nothing of it
+#> needs Godot
+#> call each()
+#>   ! ObjectFreed at `into.merge(from)`
+#>   ! ObjectFreed at `into.merge(from, true)`
+#>   ! ObjectFreed at `var both := into.merged(from)`
+#>   0 1
+#> call of_units()
+#>   ! BindingTerminated at `units.merge(from_units)`
+class Unit extends Node:
+	var hp := 5
+
+func fresh() -> Node:
+	var n := Node.new()
+	n.queue_free()
+	return n
+
+@reflect func one(i: int, into: Dictionary[Node, int]) -> bool:
+	var goes := Node.new()
+	var from: Dictionary[Node, int] = {fresh(): 2, goes: 3}
+	goes.free()
+	match i:
+		0: into.merge(from)
+		1: into.merge(from, true)
+		2: var both := into.merged(from)
+	return true
+
+@reflect func each() -> void:
+	var into: Dictionary[Node, int] = {fresh(): 1}
+	var passed := 0
+	for i in 3:
+		if call("one", i, into) == true:
+			passed += 1
+	print(passed, " ", into.size())
+
+@reflect func of_units() -> void:
+	var goes := Unit.new()
+	var from_units: Dictionary[Unit, int] = {goes: 1}
+	goes.free()
+	var units: Dictionary[Unit, int] = {}
+	units.merge(from_units)
+	print("not reached ", units.size())
+
+
+#> 4.5.1d 4.5.1e2 6.1.2.3b: a copy has the entry still, and so has what takes over the whole
+#> needs Godot
+#> call copied()
+#>   2 3
+#>   2 2
+class Unit extends Node:
+	var hp := 5
+
+func fresh() -> Node:
+	var n := Node.new()
+	n.queue_free()
+	return n
+
+@reflect func copied() -> void:
+	var goes := Node.new()
+	var from: Dictionary[Node, int] = {fresh(): 1, goes: 2}
+	goes.free()
+	var other: Dictionary[Node, int] = {fresh(): 3}
+	print(from.duplicate().size(), " ", from.merged(other).size())
+	other.assign(from)
+	var bare: Dictionary = {}
+	bare.merge(from)
+	print(other.size(), " ", bare.size())
+
+
+#> 6.1.2.3b 4.4.2g: a value that is gone is taken, and so is a key by a dictionary that only this language has
+#> needs Godot
+#> call taken()
+#>   1 false
+#>   1 true
+class Unit extends Node:
+	var hp := 5
+
+@reflect func taken() -> void:
+	var u := Unit.new()
+	u.free()
+	var values: Dictionary[int, Unit] = {}
+	values[1] = u
+	print(values.size(), " ", is_instance_valid(values[1]))
+	var keys: Dictionary[Unit, int?] = {}
+	keys[u] = 1
+	print(keys.size(), " ", keys.has(u))
+
+
+#> 6.1.1c 3.5.3b: `weakref` takes a reference to an object that is gone, and finds nothing
+#> needs Godot
+#> call f()
+#>   true true
+class Unit extends Node:
+	var hp := 5
+
+@reflect func f() -> void:
+	var u := Unit.new()
+	var n: Node = u
+	u.free()
+	print(weakref(u).get_ref() == null, " ", weakref(n).get_ref() == null)
+
+
+#> 4.1.1.3b 6.1.2.2f: a release build refuses the key as well
+#> needs Godot
+#> release build
+#> call as_node()
+#>   ! ObjectFreed at `nodes[n] = 1`
+#> call as_unit()
+#>   ! BindingTerminated at `units[u] = 1`
+class Unit extends Node:
+	var hp := 5
+
+@reflect func as_node() -> void:
+	var n := Node.new()
+	n.free()
+	var nodes: Dictionary[Node, int] = {}
+	nodes[n] = 1
+	print("not reached ", nodes.size())
+
+@reflect func as_unit() -> void:
+	var u := Unit.new()
+	u.free()
+	var units: Dictionary[Unit, int] = {}
+	units[u] = 1
+	print("not reached ", units.size())

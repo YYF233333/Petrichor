@@ -727,7 +727,8 @@ namespace {
 PropertyInfo described(const exec::TypeRecord &p_type, uint32_t p_usage, const StringName &p_name = StringName()) {
 	using exec::ValueKind;
 	const Crossing *crossing = find_crossing(p_type);
-	PropertyInfo info(crossing ? crossing->type : Variant::NIL, p_name, PROPERTY_HINT_NONE, "", p_usage);
+	const bool callable = p_type.kind == ValueKind::FUNC && library::crosses(p_type, library::Place::ITEM);
+	PropertyInfo info(crossing ? crossing->type : (callable ? Variant::CALLABLE : Variant::NIL), p_name, PROPERTY_HINT_NONE, "", p_usage);
 	if (info.type == Variant::NIL) {
 		info.usage |= PROPERTY_USAGE_NIL_IS_VARIANT;
 	}
@@ -844,10 +845,25 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		properties = parent->properties;
 		exports = parent->exports;
 		signals = parent->signals;
+		rpc_config = parent->rpc_config.duplicate();
 		notifications = parent->notifications;
 		shown = parent->shown;
 	}
 	// Its own, in the order of the program.
+	for (const k::HostRpc *row : cls->rpcs) {
+		Dictionary config;
+		config["rpc_mode"] = row->mode;
+		if (row->call_local) {
+			config["call_local"] = *row->call_local;
+		}
+		if (row->transfer_mode) {
+			config["transfer_mode"] = *row->transfer_mode;
+		}
+		if (row->channel) {
+			config["channel"] = *row->channel;
+		}
+		rpc_config[StringName(godot_string(image->str(row->name)))] = config;
+	}
 	for (const k::HostSignal *row : cls->signals) {
 		const auto &type = image->record(row->type);
 		if (type.kind != exec::ValueKind::SIGNAL || !type.args.front()) {

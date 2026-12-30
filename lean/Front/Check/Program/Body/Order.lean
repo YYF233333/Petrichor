@@ -33,16 +33,16 @@ def boundary (u : Ty) : Form [.array u, u, bool] int :=
 
 def comparator (u : Ty) := Ty.mkFunc false [u, u] [] none bool
 
-private def byFunction (u : Ty) : Form [.array u, u, comparator u, bool] int :=
-  search (of1 (Library.array_size u) (.arg 0)) fun i =>
-    let x := of2 (arrayRead u) (.arg 0) i
-    let cmp (a b : Form [.array u, u, comparator u, bool, int, int] u) : Form _ bool :=
-      .call (ps := [u, u]) (.arg 2) (.cons a (.cons b .nil))
+private def byFunction {v : Ty} (read : Form [v] u) : Form [.array v, v, comparator u, bool] int :=
+  search (of1 (Library.array_size v) (.arg 0)) fun i =>
+    let x := of2 (arrayRead v) (.arg 0) i
+    let cmp (a b : Form [.array v, v, comparator u, bool, int, int] v) : Form _ bool :=
+      .call (ps := [u, u]) (.arg 2) (.cons (.on (.cons a .nil) read) (.cons (.on (.cons b .nil) read) .nil))
     choose (.arg 3) (cmp x (.arg 1)) (negated (cmp (.arg 1) x))
 
 def customSearch (u : Ty) : Form [.array u, u, comparator u, bool] int :=
   .on (.cons (of1 (Library.array_duplicate u) (.arg 0)) (.cons (.arg 1) (.cons (.arg 2) (.cons (.arg 3) .nil))))
-    (byFunction u)
+    (byFunction (u := u) (v := u) (.arg 0))
 
 def customFind (u : Ty) (back : Bool) : Form [.array u, predicate u, int] int :=
   let hit : Form [.array u, predicate u, int, int, int] bool :=
@@ -75,12 +75,25 @@ def sorted (u : Ty) : Form [.array u] (.array u) :=
 def sortArray (u : Ty) : Form [.array u] .void :=
   require (of1 (Library.array_writable u) (.arg 0)) "ReadOnly" (commitArray (.arg 0) (sorted u))
 
+private def ordered {v : Ty} (read : Form [v] u) : Form [.array u, comparator u, .array v] (.array v) :=
+  let empty : Form [.array u, comparator u, .array v] (.array v) := .on (.cons (.arg 2) .nil) (emptyLike v)
+  inserted empty (.arg 2)
+    (.on (.cons (.arg 3) (.cons (.arg 5) (.cons (.arg 1) (.cons (.bool false) .nil)))) (byFunction read))
+
+private def copied {v : Ty} (how : Form [u] v) (xs : Form Γ (.array u)) : Form Γ (.array v) :=
+  .on (.cons (newArray v []) (.cons xs .nil)) (concatenate how false)
+
 def customSort (u : Ty) : Form [.array u, comparator u] .void :=
-  let empty : Form [.array u, comparator u, .array u] (.array u) := .on (.cons (.arg 2) .nil) (emptyLike u)
-  let ordered := inserted empty (.arg 2)
-    (.on (.cons (.arg 3) (.cons (.arg 5) (.cons (.arg 1) (.cons (.bool false) .nil)))) (byFunction u))
+  let source : Form [.array u, comparator u] (.array u) := of1 (Library.array_duplicate u) (.arg 0)
   require (of1 (Library.array_writable u) (.arg 0)) "ReadOnly" <|
-    .keep (of1 (Library.array_duplicate u) (.arg 0)) (commitArray (.arg 0) ordered)
+    source.byBinding fun bound => if bound then
+      -- A comparator can replace the script of any item. Keep the original
+      -- bindings in private records until all comparisons have finished.
+      let saved : Ty := .record [Front.Word.bind] [u]
+      let save : Form [u] saved := of1 ⟨`make⟩ (.arg 0)
+      let read : Form [saved] u := of1 ⟨`field.bind⟩ (.arg 0)
+      .keep (copied save source) (commitArray (.arg 0) (copied read (ordered read)))
+    else .keep source (commitArray (.arg 0) (ordered (v := u) (.arg 0)))
 
 def sortTable (k v : Ty) : Form [.dict k v] .void :=
   let d : Ty := .dict k v

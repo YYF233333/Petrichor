@@ -189,7 +189,7 @@ def exp : Exp → M Unit
   | .filled _ f es => do exps es; if !es.isEmpty && formRuns (← read).initial f.put then ran
   | .call _ to es => do target to; exps es; ran
   | .new _ _ es xs _ => do exps es; givens xs; ran
-  | .pick c a b _ => do exp c; either (exp a) (exp b)
+  | .pick c a b .. => do exp c; either (exp a) (exp b)
   | .shown _ e => exp e
   | .after a b => do exp a; exp b
   | .started _ owner _ e => do touch owner; exp e

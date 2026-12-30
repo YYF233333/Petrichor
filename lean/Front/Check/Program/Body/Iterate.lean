@@ -77,10 +77,10 @@ remains in the expression for the selected round (§3.2.4). -/
 def inputs (c : At) (n : UInt32) (t : Ty) : {ss : List Check.Shape} → IterItems ss → PartsAll ss →
     Making (List ((VarId × Exp) × Exp))
   | _, .nil, .nil => pure []
-  | _, .cons b step bs, .cons p ps => do
+  | s :: _, .cons b step bs, .cons p ps => do
     let item := built c.at_ b p
     let x ← fresh item.type
-    let take ← applyStep c n t step (.var x item.type)
+    let take ← applyStep c (if step matches .convert .. then s.at_ else n) t step (.var x item.type)
     return ((x, item), take) :: (← inputs c n t bs ps)
 
 /-- Each source element is evaluated once and retained until the loop ends.

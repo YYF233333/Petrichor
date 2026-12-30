@@ -69,7 +69,7 @@ def inside (t : Ty) : (layers : Nat) → Val → M Val
     let lent := v.lent && (← owns t)
     let some_ ← owned u { code := .atom (.var y), lent }
     let on := if lent then CoreE.Expr.op .borrow [.atom x] .none else .atom x
-    inside u n { steps, code := .case on [("None", [], ← failed "UnwrapFailed"), ("Some", [y], enclosed some_)] }
+    inside u n { steps, source := v.source, code := .case on [("None", [], ← failed "UnwrapFailed"), ("Some", [y], enclosed some_)] }
 
 /-- The type of the object, if it is not that of the class whose code this is. -/
 def typeOf : Recv → Option Ty
@@ -104,7 +104,7 @@ def exp (env : Locals) : Exp → M Val
   | .const t v => do
     discard <| coreType t
     return .lit (← constant v)
-  | .var x _ => return .named (← env.atom x)
+  | .var x _ p => return { Val.named (← env.atom x) with source := p }
   | .self _ (.struct_ ..) => env.toScope.object
   | .self at_ _ => standing at_ (selfHeld env.toScope)
   | .read at_ (.of on x) t => do
@@ -213,11 +213,11 @@ def exp (env : Locals) : Exp → M Val
         return ([], ← standing at_ (store env.toScope (.named (.var o)) x e.type v (some (.cls (.script c) []))))
       return { steps := steps ++ more ++ { codes := ([o], made) :: stores }
                code := .op (.ask (← deliver c)) [.atom (.var o)] (← here) }
-  | .pick c yes no t => do
+  | .pick c yes no t source => do
     let c ← exp env c
     let yes ← exp env yes
     let no ← exp env no
-    chosen c t yes no
+    return { (← chosen c t yes no) with source }
   | .shown t e => do
     discard <| coreType e.type
     discard <| coreType t
@@ -259,16 +259,22 @@ def exp (env : Locals) : Exp → M Val
       return { steps, code := .case on [("Ok", [y], good), ("Err", [u], leave)] }
     | _ => stop "a value without Option or Result cannot use `?`"
 
+def argument (env : Locals) (e : Exp) : M Val := do
+  let v ← exp env e
+  match e with
+  | .self p _ | .read p .. | .op p .. | .call p .. | .new p .. | .try_ p .. => return { v with source := some p }
+  | _ => return v
+
 def exps (env : Locals) : List Exp → M (List Val)
   | [] => return []
   | e :: es => do
-    let v ← exp env e
+    let v ← argument env e
     return v :: (← exps env es)
 
 /-- What gives the value of each. -/
 def each (env : Locals) : List Exp → List (Exp × M Val)
   | [] => []
-  | e :: es => (e, exp env e) :: each env es
+  | e :: es => (e, argument env e) :: each env es
 
 /-- The values that a new object gets beside its arguments. The object is made behind them. -/
 def settings (env : Locals) : List Given → M (List Val × Steps)

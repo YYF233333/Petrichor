@@ -114,13 +114,25 @@ def enter (c : Cx) (at_ : UInt32) (S T : View) : Judge St ItemStep := do
     | _ => false
   return .test (p matches .sure) ours
 
+private def perRound : {s : Shape} → {t : Ty} → Build s t → (u : Ty) × Build s u × ItemStep
+  | .val _ v _, _, .val h => ⟨v.ty, .val .same, .convert h⟩
+  | _, _, .then_ b h => ⟨_, b, .convert h⟩
+  | .some .., _, .lifted b =>
+    let ⟨u, input, how⟩ := perRound b
+    ⟨u, .lifted input, how⟩
+  | _, t, b => ⟨t, b, .same⟩
+
 /-- With an annotation each element of a literal is checked separately (§3.7.3).
 Those without an implicit conversion must admit a test when the loop reaches them. -/
 def checkItems (c : Cx) (t : View) : (ss : List Shape) → Judge St (IterItems ss)
   | [] => pure .nil
   | s :: ss => do
     let one : Judge St ((u : Ty) × Build s u × ItemStep) := do
-      if ← Choice.fits c.Δ s t.ty then return ⟨t.ty, ← fit c.where_ s t.ty, .same⟩
+      if ← Choice.fits c.Δ s t.ty then
+        if s matches .cond .. then
+          if let some u := Choice.alone s then
+            return ⟨u, ← fit c.where_ s u, ← enter c s.at_ u.unnamed t⟩
+        return perRound (← fit c.where_ s t.ty)
       let u := (← together c.where_ s.at_ [s]).unnamed
       let step ← enter c s.at_ u t
       return ⟨u.ty, ← fit c.where_ s u.ty, step⟩

@@ -200,11 +200,12 @@ clause "3.2.3.6" "83b18e2fda47"
 | "**`Variant` 不兜底**" : worded "take `Variant` where nothing else is in common" "func f() -> void:\n\tvar xs := [1, \"a\"]" unlike InferredBare
 | "（层数仍由第 1 步" : names
 
-clause "3.2.4" "7e9eb2723416"
+clause "3.2.4" "2659d4d5e7fa"
 | "逐项使用的序列操作数" : principle "A2.3" "each item has an operation of its own, so nothing asks for a type of all"
 | "字典的 `in` 与 `has`" : names
 | "判等前 `x` 不转换成元素类型" : principle "A3.6" "`x in s` asks for each item what `==` asks" unlike HasByValue ItemsCut ItemsText ItemsNan
 | "有一处例外，与 GDScript 相同" : fact ItemsByKind unlike ItemsByLabel
+| "`Variant?` 也一样" : principle "A3.6" "an `Option` layer around `Variant` compares the same innermost `Variant` (§3.5.1)"
 | "容器的项写明为数时没有" : fact ItemsByType
 | "enum E { A, B }" : names
 | "n in [1, null]" : principle "A2.2" "an `int` is never empty, so the question shows a mistake (§3.5.1)" unlike ItemsOfNothing

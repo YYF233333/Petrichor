@@ -134,8 +134,7 @@ def given (fn : FuncUse) (args : List Val) : M (List CoreE.Expr × Steps) := do
       if xs.length < params.length then
         return ([.op (.make all s!"A{xs.length}") xs .none], steps)
       else
-        let seg ← segType w
-        let tail := CoreE.Expr.op (.make seg "") (xs.drop params.length) .none
+        let tail ← restItems w (args.drop params.length) (xs.drop params.length)
         return ([.op (.make all s!"A{params.length}") (xs.take params.length ++ [tail]) .none], steps)
     | none => return ([.op (.make all s!"A{xs.length}") xs .none], steps)
 

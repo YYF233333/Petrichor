@@ -130,9 +130,9 @@ class Program:
                 self.row(families[family], types)
             name = "__".join([row.name.replace(".", "_"), *(re.sub(r"\W+", "_", t.replace("?", "_opt")).strip("_") for t in types)])
             # What the program gives beside the operands of the test.
-            given = [p for p in params if not p.startswith("Type[")]
+            given = [p for p in params if p != "Site" and not p.startswith("Type[")]
             names = iter(f"a{i}" for i in range(len(given)))
-            operands = ", ".join(f"op[type {p[5:-1]}]() @m#func_1" if p.startswith("Type[") else next(names) for p in params)
+            operands = ", ".join(f"op[type {p[5:-1]}]() @m#func_1" if p.startswith("Type[") else "m#func_1" if p == "Site" else next(names) for p in params)
             if row.kind == "prim":
                 self.method(name, given, put(re.match(r" -> (.*?)(?= pre |$)", row.rest)[1]), f"op[{head}]({operands}) @m#func_1")
             elif row.kind == "request":
@@ -163,7 +163,7 @@ def program(skip=(), kinds=()):
     families = {r.name: r for r in rows}
     made = Program()
     for row in rows:
-        foreign = any(re.search(r"script\.|Object|Node\b|Script|Site|Seg|Callable|WeakRef", p) for p in row.params)
+        foreign = row.params[:1] == ["Site"] or any(re.search(r"script\.|Object|Node\b|Script|Seg|Callable|WeakRef", p) for p in row.params)
         if row.kind in kinds or row.name in named["ELSEWHERE"] or row.name in named["LATER"] or foreign or row.name in skip or row.name == "value.drop":
             continue
         if row.kind == "storage" and " empty " not in row.rest:

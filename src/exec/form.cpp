@@ -53,6 +53,7 @@ struct Draft {
 	Niche niche;
 	bool holds = false;
 	bool scripts = false; // A class or interface of a script, which each domain has of its own.
+	bool iface = false;
 	std::vector<TyId> args;
 	TyId inner = NO_TYPE;
 	TyId as = NO_TYPE; // A borrow &A: A, whose values it shares.
@@ -336,6 +337,7 @@ public:
 					// Its object may be RefCounted (spec §8.2.1).
 					f.holds = true;
 					f.scripts = true;
+					f.iface = true;
 					return plain(ValueKind::BINDING, width::BINDING);
 				}
 				const auto d = decls.find(name);
@@ -702,7 +704,7 @@ private:
 			const Draft &d = m.drafts[seen[i]];
 			put(texts[seen[i]]);
 			put(d.name);
-			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.role), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.payload), uint64_t(d.holds), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
+			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.role), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.payload), uint64_t(d.holds), uint64_t(d.iface), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
 				put_number(x);
 			}
 			for (const Draft::Arm &c : d.cases) {
@@ -759,6 +761,7 @@ private:
 			r->tagged = d.tagged;
 			r->payload = d.payload;
 			r->holds = d.holds;
+			r->iface = d.iface;
 			for (const Draft::Arm &c : d.cases) {
 				Case of{ c.tag, c.value, {} };
 				for (const Draft::Item &part : c.parts) {

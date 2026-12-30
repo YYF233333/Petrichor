@@ -22,8 +22,19 @@ def nextIn : Form [int, int, int] int :=
 
 variable {Γ : List Ty} {u : Ty}
 
-def raw (a : Form Γ (.array u)) : Form Γ (.builtin .bareArray) :=
-  of1 (Library.container_bare (.array u) (.builtin .bareArray)) a
+def raw (a : Form Γ (.array u)) : Form Γ (.builtin .bareArray) := of1 (Library.array_raw u) a
+
+/-- An equality search observes object identities. It never hands out a
+script reference to an item (§4.1.2 point 3, §4.4.2). -/
+def comparedItems {t : Ty} (xs : Form Γ (.array u)) (use : (v : Ty) → Form Γ (.array v) → Form Γ t) : Form Γ t :=
+  xs.byBinding fun bound => if bound then use .variant (of1 asArray (raw xs)) else use u xs
+
+def arrayFind (u s : Ty) (back : Bool) : Form [.array u, s, int] int :=
+  comparedItems (u := u) (.arg 0) fun v xs =>
+    .on (.cons xs (.cons (.arg 1) (.cons (.arg 2) .nil))) (find (array v) s back)
+
+def arraySearch {t : Ty} (u s : Ty) (f : (v : Ty) → Form [.array v, s] t) : Form [.array u, s] t :=
+  comparedItems (u := u) (.arg 0) fun v xs => .on (.cons xs (.cons (.arg 1) .nil)) (f v)
 
 def commitArray (a b : Form Γ (.array u)) : Form Γ .void :=
   .scope (.seq (of2 (Library.array_swap_all u) a b) .unit)

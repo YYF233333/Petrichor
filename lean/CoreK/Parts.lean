@@ -256,6 +256,7 @@ def Program.checkParts (whole : Program) (parts : Array Program) : Except String
       throw s!"{home.path}: it has other entries than those of its own names"
     unless part.impls == whole.impls.filter (own ·.owner) do throw s!"{home.path}: it says otherwise what its classes implement"
     unless part.properties == whole.properties.filter (own ·.owner) do throw s!"{home.path}: its classes have other properties"
+    unless part.rpcs == whole.rpcs.filter (own ·.owner) do throw s!"{home.path}: its classes have other RPC configurations"
     for i in part.impls do
       unless part.entries.any (·.name == i.entry) || (taken[i.entry]?).any (!outsideUnits.contains ·) do
         throw s!"{home.path}: {i.key} of {i.owner} is {i.entry}, which is in no file that it lists"

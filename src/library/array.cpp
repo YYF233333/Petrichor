@@ -97,18 +97,27 @@ Container rows::array_new(const Type &T) {
 	return new_array(T);
 }
 
-Container rows::array_of(const Type &T, Owned a0) {
+Or<Container> rows::array_of(const Type &T, Owned a0) {
 	Array out = new_array(T);
 	Slot raw = 0;
-	a0.into(&raw);
-	if (exec::Seg *seg = exec::seg_of(raw)) {
+	if (exec::Seg *seg = exec::seg_of(*a0.lend().at)) {
 		const uint32_t w = T.width;
+		for (size_t i = 0; i < seg->count; i++) {
+			if (const FaultKind fault = check_item({ T, seg->slots.data() + i * w }); fault != FaultKind::NONE) {
+				if (!seg->sites.empty() && seg->sites[i]) {
+					const exec::Place *p = seg->sites[i].get();
+					return Or<Container>::raised(exec::this_thread().raise(fault_slot(fault), { p->image->hold(), p, {} }));
+				}
+				return fault;
+			}
+		}
+		a0.into(&raw);
 		for (size_t i = 0; i < seg->count; i++) {
 			insert(out, out.size(), into_element(Owned(T, seg->slots.data() + i * w)));
 		}
 		delete seg;
 	}
-	return out;
+	return Container(std::move(out));
 }
 
 void rows::array_rest(const Type &T, List a0, int64_t a1, Slot *r0) {
@@ -128,6 +137,22 @@ void rows::array_rest(const Type &T, List a0, int64_t a1, Slot *r0) {
 	*r0 = Slot(uintptr_t(seg));
 }
 
+// An override can take a leading argument as a fixed parameter. Only the
+// values left in the segment at array.of enter a shared array (§4.1.1).
+void rows::seg_located(const Type &, Owned a0, Owned a1, Slot *r0) {
+	a0.into(r0);
+	exec::Seg *seg = exec::seg_of(*r0);
+	const exec::Seg *places = exec::seg_of(*a1.lend().at);
+	if (seg && places && seg->count == places->count) {
+		seg->sites.resize(seg->count);
+		for (size_t i = 0; i < seg->count; i++) {
+			if (const exec::Place *p = exec::Place::from(places->slots[i])) {
+				seg->sites[i] = std::shared_ptr<const exec::Place>(p->image->hold(), p);
+			}
+		}
+	}
+}
+
 void rows::seg_join(const Type &, Owned a0, Owned a1, Slot *r0) {
 	Slot s0 = 0, s1 = 0;
 	a0.into(&s0);
@@ -140,6 +165,11 @@ void rows::seg_join(const Type &, Owned a0, Owned a1, Slot *r0) {
 	if (!second) {
 		*r0 = s0;
 		return;
+	}
+	if (!first->sites.empty() || !second->sites.empty()) {
+		first->sites.resize(first->count);
+		first->sites.insert(first->sites.end(), second->sites.begin(), second->sites.end());
+		first->sites.resize(first->count + second->count);
 	}
 	first->count += second->count;
 	first->slots.insert(first->slots.end(), second->slots.begin(), second->slots.end());
@@ -164,6 +194,9 @@ void rows::seg_pop(const Type &T, Owned a0, OptionOut out) {
 	Slot tail = 0;
 	if (seg->count > 1) {
 		seg->count -= 1;
+		if (!seg->sites.empty()) {
+			seg->sites.erase(seg->sites.begin());
+		}
 		if (w) {
 			seg->slots.erase(seg->slots.begin(), seg->slots.begin() + ptrdiff_t(w));
 		}
@@ -175,14 +208,20 @@ void rows::seg_pop(const Type &T, Owned a0, OptionOut out) {
 	out.set(true);
 }
 
-void rows::array_push(const Type &, List a0, Owned a1) {
-	Array &array = shared(a0);
-	insert(array, array.size(), into_element(std::move(a1)));
+FaultKind rows::array_push(const Type &T, List a0, Owned a1) {
+	return array_insert(T, a0, a0.shared().size(), std::move(a1));
 }
 
-// A bare array can be a typed one underneath, and takes what that takes (spec
-// §6.1.2 point 2).
+// A storage swap cannot reject the new item. Check it here, using the
+// actual tag for a bare array (§6.1.2 point 2).
 FaultKind rows::array_admit(const Type &T, List a0, Owned a1, Slot *r0) {
+	if (T.kind != exec::ValueKind::ENGINE || T.engine != Variant::NIL) {
+		if (const FaultKind fault = check_item(a1.lend()); fault != FaultKind::NONE) {
+			return fault;
+		}
+		a1.into(r0);
+		return FaultKind::NONE;
+	}
 	const Array &array = a0.shared();
 	Tag tag;
 	tag.type = array.get_typed_builtin();
@@ -198,8 +237,12 @@ FaultKind rows::array_admit(const Type &T, List a0, Owned a1, Slot *r0) {
 	return receive(tag, value) && take_element(T, value, r0) ? FaultKind::NONE : FaultKind::ElementType;
 }
 
-void rows::array_insert(const Type &, List a0, int64_t a1, Owned a2) {
+FaultKind rows::array_insert(const Type &, List a0, int64_t a1, Owned a2) {
+	if (const FaultKind fault = check_item(a2.lend()); fault != FaultKind::NONE) {
+		return fault;
+	}
 	insert(shared(a0), a1, into_element(std::move(a2)));
+	return FaultKind::NONE;
 }
 
 FaultKind rows::array_remove(const Type &T, List a0, int64_t a1, Slot *r0) {
@@ -230,6 +273,11 @@ Or<Container> rows::array_duplicate(const Type &, List a0) {
 		}
 	}
 	return Container(std::move(copy));
+}
+
+// For what the engine does with an array whatever its items are. container.bare hands the items out.
+Array rows::array_raw(const Type &, Owned a0) {
+	return lent<Array>(a0.lend().at);
 }
 
 void rows::array_freeze(const Type &, List a0) {

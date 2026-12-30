@@ -7,6 +7,7 @@
 Refactorings that unify split concepts or remove debt, taken in this order. Each minor release's simplification pass takes one batch of them ([Briefs and acceptance](skills/coordination.md)).
 
 - One function for the lookups in sorted tables of `src/compiler/builtin_api.cpp`, which differ in the element's type and key (seen in 0.5's batch).
+- Retire the three cross-stage adapters in `lean/Front/Check/Program/`: splitting `.missingFields` user diagnostics out of internal errors in `Body/Expr.lean` and `Body.lean`, synthesizing temporary `NameId` constants (`0xFFFFFFFD - e.loc.id`) in `Given.lean` with `startsWith "export"` filtering in `Notes.lean`, and re-reading raw CST names in `Project/Statics.lean` instead of `Front.Fact`.
 
 ## Next release
 
@@ -73,7 +74,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   - Lean has the place for it (`Front.HostMember.cls`). The facts ask for the members of a file (`ForeignMembersRequest`) and would have to name the class in it, and `ForeignScripts` would have to know what such a class extends, which the editor's file system does not tell.
 - A scene that stores `null` for an `@late` export over a value its base scene stores is only a program error at run time: the entry check refuses the null and the base's value stays (spec §2.2; `scene/resources/packed_scene.cpp:229-238, 494, 980-1000`, `ed1daf0`). The scene check sees both values and could report it on the scene.
 - Load cycles the check misses (spec §6.6.3): a subclass in another file that uses its base's `preload` constant as a value, and a constant copied through two or more constants. Both load the script at run time without an edge (`load_edges()` in `src/compiler/script_classes.cpp`); the old token scan missed them too.
-- Two files that `preload()` each other and call `new()` on that get no `cycle` (spec §6.6.3 point 2). `ch6/project/by_value_a.pet` and `by_value_b.pet` in `tests/cases` ask for it, and `@export` in the same project hides that it is missing.
 - The scene check refuses the dictionary Godot saves for `@export var by_name: Dictionary[String, Node2D]`. It reports `mismatch` on `by_name = {"a": NodePath("A")}` when `node_paths` includes `by_name`. Godot writes a fresh untyped dictionary of paths and resolves them into a typed dictionary on load (`6b1d992`, `scene/resources/packed_scene.cpp:1040-1059, 697-722`). See `tests/cases/ch6/leaf-scenes/main.pet`, `late()`.
 - A constant that reads a GDScript class is refused in words that misname what it reads: `const SIZE := Foo.SIZE` gives `"SIZE" is a variable, not a constant.`, and `const F := Foo` gives `Identifier "Foo" is not declared in the current scope.` (12-15). Whether the constant expressions of spec §3.6.3 take another language's constants, which would load its script as the class loads, is not settled.
 - A track naming an engine property that ClassDB does not list is refused, as `current` of AudioListener2D (spec §7.1.2). The engine takes such a name through `_set`. The check could ask an instance of the class for its properties.
@@ -237,28 +237,21 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   ```
   `interface C extends A, B` is `parents_clash`. `serves` in `lean/Front/Check/Serves.lean` asks only for a subtype, where the check of an override also takes a conversion that leaves the host the same value.
 - `for x in w` reports `not_iterable` for a class of GDScript with `_iter_init`, `_iter_next` and `_iter_get` (spec §3.7.3 point 1). What such a class declares is not known yet: `w.hello()` is `[unsupported]` (spec §7.3.1).
+- Adding an unreachable arm with many fields after an already exhaustive `match` can turn the check from `covered` into `not_exhaustive` through `Large` (`lean/Types/Spec/Cover.lean`, `lean/Front/Check/Pattern/Cover.lean`). It matches spec §3.8 point 3's whole-`match` bound of 100,000 cases, so changing it to a prefix or unmentioned-constructor quotient updates the spec and `cover_iff` together.
 
 ## Runtime
 
 - Two type names in `ConversionError.message` and `WriteRefused` still differ from the compiler's spelling (spec §4.1.3 point 1, `src/library/type_name.cpp`). For a file without a `class_name`, keep the full path in the run-time message in both cases.
   - A class inside a generic class appears as `res://main.pet.Pool.Entry[int]`. The type argument belongs to the outer class, as in `res://main.pet.Pool[int].Entry`.
   - An anonymous enum appears as `res://main.pet.enum._0`. The compiler uses the first case, as in `res://main.pet.enum { Plain, ... }`.
-
-- An array of a class drops an object whose script has been taken off, with no more than the engine's error on the console: `[old, live]`, `xs.append(old)`, and `take(old, live)` for `func take(...xs: Array[Unit])`, which then runs with `live` alone. By spec §6.1.2 point 2 the write has to fail with a `ProgramError`. `insert` in `src/library/array.cpp` does not see that the engine refuses the item, and `array.push` and `array.of` have no way to answer with an error.
-
-  ```gdscript
-  class Unit:
-  	var hp: int = 9
-
-  func f() -> void:
-  	var old := Unit.new()
-  	old.set_script(null)
-  	var xs: Array[Unit] = [old, Unit.new()]
-  	print(xs.size())  # 1
-  ```
+- What `print` shows of a function, a signal and a task is not always its static type (spec §6.4.2). Core-E has one type for `async func() -> int` and `func() -> Task[int]` and for an enum of the engine and `int`, so the second prints as the first, and a `func(k: Key) -> void` as `func(int) -> void` (`function_type` in `src/library/type_name.cpp`). `print(went)` of a `signal went(n: int)` shows `Signal`, and a `Task[int]` shows `Task` (`shown_name` in `src/library/walk.cpp`).
+- A shared dictionary can lose access to a key when its script is removed or the object is freed. With `var d: Dictionary[Unit, int] = {x: 1}`, after `x.set_script(null)` both `d.has(x)` and `d.erase(x)` give `false`, each with two engine errors, and `d.size()` stays 1. The live object should still match by identity (spec §6.1.2 point 3). A freed key may match or miss, either without engine errors. Godot checks the key against the tag before lookup (`6b1d992` `core/variant/dictionary.cpp:228-233`).
+- `d.duplicate(true)` silently drops an entry whose key has been freed. With two entries in a `Dictionary[Node, int]` and one of the nodes freed, the deep copy has one entry. `d.duplicate()` keeps both.
 - A property of the engine that can be `None` takes a freed object as `None` without an error, as in `owner = gone` with a freed `gone: Node`, and so does a nullable parameter. A parameter that cannot be `None` reports `ObjectFreed`, as `add_child(gone)` does, and so does `set("owner", gone)` (spec §6.1.1, §6.3.2 point 1). `Ops.Engine.needsAlive` leaves nullable arguments out.
 - A freed object in an array that a method of the engine hands on item by item is followed by its old pointer, as in `propagate_call("add_child", [gone])`. So it is in Godot. What `callv` hands on is checked, and any other argument goes out without the pointer (`src/library/handed.h`).
 - A write by name to an engine property gives no report when the property is read-only (`set("multiplayer", x)`) or the value does not fit (`set("process_priority", x)`), with `x: Variant = "a"`. Both should report `WriteRefused` at the `set(...)` (spec §6.3.2 point 1).
+- A peer beyond 32 bits sends to everyone: `hit.rpc_id(1 << 33, 1)`, `rpc_id(1 << 33, "hit", 1)` and `Callable(n, "hit").rpc_id(1 << 33, 1)` all go out as `rpc`, as the engine cuts the number off to 0 (`_rpc_id_bind`, `scene/main/node.cpp`, `6b1d992`). Spec §6.2 point 2 has it refused before. The dumped API gives no width for this parameter, so it needs a line in `src/compiler/binding_metadata.txt`, and `callable_rpc` in `src/library/byname.cpp` a check of its own.
+- GDScript cannot send through a method that it reads from an object of this language: `enemy.hit.rpc(7)` ends with `Nonexistent function 'rpc' in base 'Callable'`, while `enemy.rpc("hit", 7)` and `Callable(enemy, "hit").rpc(7)` send. Spec §6.3.2 point 1 has the read give a Callable that belongs to the script instance, and an extension has no way to answer `rpc` for one (`GDExtensionCallableCustomInfo2`, `6b1d992`). Whether a method with `@rpc` gives the engine's own Callable instead waits for the owner.
 - `set_indexed("level", x)`, `call("set", "level", x)`, `callv("set", ...)` and `Callable(n, "set").call("level", x)` report `WriteRefused` at the declaration of the member, as spec §6.3.2 point 1 names only the `set(...)` and has what the engine writes there. The line of the call would say more to whoever wrote it. Reopen when someone looks for such a write in vain.
 - **To fix soon, as it uses freed memory:** a script that puts another script on its object in `_init` leaves the object without one, and its references outlive the object. `_instance_create` (`src/adapter/pet_script.cpp`) then gives null, and `Object::set_script` puts that over the instance of the second script (`6b1d992`, `core/object/object.cpp:1068`), which stays in the table of bindings.
   ```gdscript
@@ -557,7 +550,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 
 ## Open questions
 
-- What spec §4.4 and §4.5 leave open: claims without a reason, and some against another clause or the engine, each with a program. `python tools/claims.py --list unreasoned --list contradicts` prints them. Where two readings differ, the compiler has one of them already, as in `sort_custom()`, which loses what its callback appends to the array.
+- What spec §4.4 and §4.5 still leave open: only whether `for k in d` visits keys added to `d` during the loop (`lean/Basis/Claims/S45.lean`, §4.5.2d), waiting on a corpus check; the rest of §4.4 and §4.5 is settled (owner, 12-30).
 - Watch: how far the type of one argument reaches into another (owner, 12-30). An inner call that has its type from a default of its own tells it to a lambda beside it, as in `pair(make(func(a = 1): return a), make(func(b): return b))`, where `b` is an `int` (spec §3.5.4 point 4, `3babac6b`). Think of it first when a type is a surprise in a call within a call: one that nobody wrote or meant, an error far from its cause, another result when two arguments change places, or a check that takes long. The other choice was `needs_type` at `b`. It would refuse programs that compile now, also `kept(make(func(a = 1): return a), func(y): return y)`, which did so before `3babac6b`.
 - Whether GDScript can go over an object whose `_iter_get` gives a type that the host has no form for, such as a struct. Spec §2.6.3 point 2 allows the method and does not say what the host gets. Now its `for` reports `There was an error calling "_iter_get" on iterator object`.
 - Whether a migration can write the conversion of a `Variant` read into a typed place, as `var player_max_health: int = init_message["player_max_health"]`. Ring has 12 such places (`breakout/scenes/managers/breakout_manager.gd:124-155`), tanks-of-freedom-ii about 100. GDScript converts there by its strict table and fails otherwise, in a debug build (`modules/gdscript/gdscript_vm.cpp:1425-1448`, `core/variant/variant.cpp:532`, `ed1daf0`). Neither `int(v)` nor `int.try_from(v).unwrap()` converts as that table does, so the error stays for a person.

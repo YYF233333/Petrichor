@@ -24,12 +24,14 @@ def hasAll (k v : Ty) : Form [.dict k v, .array k] bool :=
 /-- Both the receiver and the explicit default, if given, have already
 been evaluated. The dictionary can be read-only on a hit. -/
 def getOrPut (k v : Ty) : Form [.dict k v, k, v] v :=
+  withWriteKey (k := k) (v := v) (.arg 0) (.arg 1) <|
   .case (of2 (Library.dict_value k v) (.arg 0) (.arg 1)) .option
-    (.cons (.seq (dictPut (k := k) (v := v) (.arg 0) (.arg 1) (.arg 2)) (.arg 2)) (.cons (.arg 3) .nil))
+    (.cons (.seq (putChecked (k := k) (v := v) (.arg 0) (.arg 1) (.arg 2)) (.arg 2)) (.cons (.arg 3) .nil))
 
 /-- Make an implicit default only on a miss. Look up the key again after
 the default expression, before committing the new entry. -/
 def getOrAdd (k v : Ty) (fresh : Form [] v) : Form [.dict k v, k] v :=
+  withWriteKey (k := k) (v := v) (.arg 0) (.arg 1) <|
   .case (of2 (Library.dict_value k v) (.arg 0) (.arg 1)) .option
     (.cons (.on (.cons (.arg 0) (.cons (of1 (Library.value_freeze k) (.arg 1)) (.cons (.on .nil fresh) .nil)))
       (getOrPut k v)) (.cons (.arg 2) .nil))
@@ -47,16 +49,13 @@ def typedEntries (k v : Ty) : Entries (.dict k v) k v :=
 def bareEntries : Entries (.builtin .bareDict) .variant .variant :=
   ⟨bareKeys, ⟨.variant, of1 asArray (of1 Library.dict_raw_values (.arg 0)), of2 (arrayRead .variant) (.arg 0) (.arg 1)⟩⟩
 
-def findKey {d : Ty} (source : Entries d k v) (s : Ty) :
+def findKey {d : Ty} (keys : Column d k) (values : Form [d] (.array v)) (s : Ty) :
     Form [d, s] (.option k) :=
-  let item : Form [.array source.values.item, s, int, int, int] v :=
-    .on (.cons (.arg 0) (.cons (.arg 4) .nil)) source.values.read
-  let hit := Form.on (.cons item (.cons (.arg 1) .nil)) (matchesItem v s)
   let index : Form [d, s] int := .on
-    (.cons (.on (.cons (.arg 0) .nil) source.values.snapshot) (.cons (.arg 1) (.cons (.int 0) .nil)))
-    (seek (array source.values.item) false hit)
+    (.cons (.on (.cons (.arg 0) .nil) values) (.cons (.arg 1) (.cons (.int 0) .nil)))
+    (arrayFind v s false)
   .scope <| .keep index <| choose (lt (.arg 2) (.int 0)) (.row makeNone .nil)
-    (of1 makeSome (.on (.cons (.on (.cons (.arg 0) .nil) source.keys.snapshot) (.cons (.arg 2) .nil)) source.keys.read))
+    (of1 makeSome (.on (.cons (.on (.cons (.arg 0) .nil) keys.snapshot) (.cons (.arg 2) .nil)) keys.read))
 
 def entries? : (d : Ty) → Option ((j w : Ty) × Entries d j w)
   | .dict j w => some ⟨j, w, typedEntries j w⟩
@@ -80,7 +79,8 @@ def addEntries {d src j w : Ty} (source : Entries src j w) (key : Form [j] k) (v
 def putEntry (k v : Ty) : Form [.dict k v, k, v, bool] .void :=
   let skip : Form [.dict k v, k, v, bool] bool :=
     choose (.arg 3) (.bool false) (containsKey (k := k) (v := v) (.arg 0) (.arg 1))
-  choose skip .unit (dictPut (k := k) (v := v) (.arg 0) (.arg 1) (.arg 2))
+  withWriteKey (k := k) (v := v) (.arg 0) (.arg 1) <|
+  choose skip .unit (putChecked (k := k) (v := v) (.arg 0) (.arg 1) (.arg 2))
 
 /-- The receiver determines the key relation, the tags of the private
 copy and the way it replaces the original contents. -/

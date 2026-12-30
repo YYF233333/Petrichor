@@ -66,6 +66,7 @@ inductive Thing where
   /-- What the language itself has: `Some`, `len`, `PI`; after a dot a method that
   `Front.Check.Builtin` lists for the type before it. -/
   | language (name : NameId)
+  | remote (send : NameId)
   /-- `_0` or a parameter's name, of an awaited signal's record (§3.4.3). -/
   | part (i : Nat) (type : View)
   /-- `d.hp` for `d["hp"]` (§3.5.2). -/
@@ -108,6 +109,7 @@ inductive Target where
   has the parameters that the call shows its arguments. -/
   | oneOf (es : List Builtin.Entry) (on : Receiver)
   | observe (name : NameId)
+  | remote (send : NameId) (method : String)
   /-- `f.callv(xs)`, where `f` stands before the dot. -/
   | unpack
   | connection (op : Connection) (ps : List Ty)

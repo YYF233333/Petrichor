@@ -1,0 +1,61 @@
+class_name Ends
+# Two ends of a network within this process, for the cases of `@rpc`. The branches /root/S and
+# /root/C have a SceneMultiplayer each, and ENet connects them. The server's number is 1, and the
+# client has a random one, so `at` names them. A case ends with `close`.
+
+var tree := (Engine.get_main_loop() as SceneTree).unwrap()
+var server := ENetMultiplayerPeer.new()
+var client := ENetMultiplayerPeer.new()
+var at_server := SceneMultiplayer.new()
+var at_client := SceneMultiplayer.new()
+
+# Each node is the N of its branch. The system chooses a port that is free.
+pub func _init(s: Node, c: Node) -> void:
+	server.create_server(0)
+	client.create_client("127.0.0.1", server.host.unwrap().get_local_port())
+	place("S", s, at_server, server)
+	place("C", c, at_client, client)
+	var begin := Time.get_ticks_msec()
+	while client.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED or at_server.get_peers().is_empty() or at_client.get_peers().is_empty():
+		pass_on()
+		if Time.get_ticks_msec() - begin > 5000:
+			print("no connection")
+			return
+
+func place(branch_name: String, n: Node, api: SceneMultiplayer, peer: ENetMultiplayerPeer) -> void:
+	var branch := Node.new()
+	branch.name = branch_name
+	tree.root.add_child(branch)
+	n.name = "N"
+	branch.add_child(n)
+	api.root_path = branch.get_path()
+	tree.set_multiplayer(api, branch.get_path())
+	api.multiplayer_peer = peer
+
+# Lets everything arrive that was sent, and the answers to it.
+pub func pass_on() -> void:
+	for i in 20:
+		at_server.poll()
+		at_client.poll()
+		OS.delay_msec(1)
+
+pub func close() -> void:
+	client.close()
+	server.close()
+	var nothing: Variant = null
+	for path: String in ["/root/S", "/root/C"]:
+		tree.root.get_node(NodePath(path)).queue_free()
+		tree.call("set_multiplayer", nothing, NodePath(path))
+
+# The end where a node is, and who has called: "C from server".
+pub static func at(n: Node) -> String:
+	var api := n.multiplayer.unwrap()
+	var id := api.get_remote_sender_id()
+	var who := "client"
+	if id == 0:
+		who = "nobody"
+	elif id == api.get_unique_id():
+		who = "itself"
+	elif id == 1:
+		who = "server"
+	return ("S" if api.is_server() else "C") + " from " + who

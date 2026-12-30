@@ -39,10 +39,15 @@ bool binding_holds(uint64_t p_binding) {
 }
 
 // An array of a script's objects is typed with their engine class and the
-// script, as GDScript types one.
+// script, as GDScript types one. Objects of an interface have no class in
+// common but Object (spec §6.1.2 point 2).
 Tag class_tag(const Type &p_class) {
 	Tag tag;
 	tag.type = Variant::OBJECT;
+	if (p_class.iface) {
+		tag.class_name = "Object";
+		return tag;
+	}
 	if (p_class.kind == exec::ValueKind::BINDING) {
 		const std::shared_ptr<const exec::Class> of = script_class(p_class);
 		if (const Ref<PetScript> script = of ? PetScript::of_class(*of) : Ref<PetScript>(); script.is_valid()) {
@@ -58,7 +63,7 @@ Tag class_tag(const Type &p_class) {
 bool knows_class(const Type &p_class) {
 	const Type *inner = maybe_object(p_class);
 	const Type &cls = inner ? *inner : p_class;
-	return cls.kind != exec::ValueKind::BINDING || script_class(cls) != nullptr;
+	return cls.kind != exec::ValueKind::BINDING || cls.iface || script_class(cls) != nullptr;
 }
 
 // A scene that inherits another has no type for its root, and sets its own properties after those of
@@ -95,6 +100,15 @@ bool has_root(uint64_t p_scene, const Type &p_class) {
 
 Slot fault_slot(FaultKind p_kind) {
 	return Runtime::fault(FAULT_NAMES[size_t(p_kind)]);
+}
+
+Slot fault_slot(FaultKind p_kind, SiteRef p_item) {
+	const Slot fault = fault_slot(p_kind);
+	if (p_kind == FaultKind::BindingTerminated && p_item.value) {
+		const exec::Place *place = exec::Place::from(p_item.value);
+		return exec::this_thread().raise(fault, { place->image->hold(), place, {} });
+	}
+	return fault;
 }
 
 } // namespace petrichor::library

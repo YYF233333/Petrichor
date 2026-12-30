@@ -33,6 +33,7 @@ what is no operation, and that of the operation at hand. -/
 structure Trail where
   waiting : List CoreK.Loc := []
   now : CoreK.Loc := .none
+  item : Option CoreK.Loc := none
   deriving Inhabited
 
 structure Drive where
@@ -341,6 +342,21 @@ def primitive (q : CoreK.PrimDecl) (args : List Value) : Except String (Option V
   | "powFloat", [.float a, .float b] => return some (.float (Float.ofBits a ^ Float.ofBits b).toBits)
   | name, _ => throw s!"primitive {name}"
 
+/-- §6.1.1, §6.1.2 A replacement script does not receive an old reference.
+A freed object can still go into a Variant or a value slot. -/
+private def deliveryFault (w : World) (v : Value) (table : Option Value := none) : Option String := do
+  let x := match v with | .arm "Some" (.pair x .unit) => x | _ => v
+  let o ← w.objects[← World.object? x]?
+  match x with
+  | .bound _ b _ =>
+    if let some d := table then
+      if !o.alive then return "BindingTerminated"
+      let (k, _) ← (w.box? d).bind (entryOf ·.ty)
+      if o.binding != 0 && w.delivers k v && (w.entry? d v).isSome then none
+    if o.alive && (b == 0 || o.binding != b) then some "BindingTerminated" else none
+  | .obj _ => if table.isSome && !o.alive then some "ObjectFreed" else none
+  | _ => none
+
 /-- §8.2.2 What a request of Σ⑤ does and gives. An operand that the row takes comes with its hold, and a result
 leaves with one. -/
 def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String → List Value → Except String (World × Option (List Value)))
@@ -363,9 +379,24 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     | some vs => go vs
     | none => return .fault (takes.foldl World.letGo (w.say (.fault "ElementType" loc)))
   let own (v : Value) : Option Ty × Option Ty := (((w.box? v).bind (entryOf ·.ty)).map (·.1), ((w.box? v).bind (entryOf ·.ty)).map (·.2))
+  let hasSite := args.length > 1 && args.getLast? == some .site
+  let args := if hasSite then args.dropLast else args
+  let shared (v : Value) := (w.box? v).any fun box => (mark box.ty).isSome
+  let fault := match r.name, args with
+    | "variant.of", [x] | "array.push", [_, x] | "array.admit", [_, x] | "array.insert", [_, _, x] => deliveryFault w x
+    | "array.of", [.seg items] => items.items.findSome? (deliveryFault w ·)
+    | "dict.check_key", [d, k] => if shared d then deliveryFault w k (some d) else none
+    | "dict.put", [d, _, x] => if shared d then deliveryFault w x else none
+    | _, _ => none
+  if let some kind := fault then
+    let taken := r.take.toList.filterMap fun i => args[i.toNat]?
+    let at_ := if hasSite then (d.trails.headD {}).item.getD loc else loc
+    return .fault ((w.say (.fault kind at_)).letAllGo taken)
   match r.name, args with
   | "rt.print", [.text _ s] => give (w.say (.line s)) []
   | "rt.release", [v] | "value.drop", [v] => give (w.letGo v) []
+  | "seg.located", [v, _] => give w [v]
+  | "dict.check_key", [_, _] => give w []
   | "value.copy", [v] => held (w, v)
   | "value.eq", [a, b] => give w [.bool (w.alike false w.deep [] a b)]
   | "value.eq_to", [a, b] =>
@@ -396,11 +427,11 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "text.name", [.text _ s] => give w [.text .name s]
   | "text.path", [.text _ s] => give w [.text .path s]
   | "text.of_name", [.text _ s] | "text.of_path", [.text _ s] => give w [.text .string s]
-  | "variant.of", [v] => give w [.variant (match v with
+  | "variant.of", [v] | "variant.inspect", [v] => give w [.variant (match v with
       | .arm "Some" (.pair x .unit) => bare x
       | .arm "None" _ => .unit
       | v => bare v)]
-  | "container.bare", [v] => give w [v]
+  | "container.bare", [v] | "array.raw", [v] => give w [v]
   | "array.new", _ => held (w.newBox (.array #[]) (.array (← targ 0)))
   | "array.of", [.seg items] =>
     -- The holds on the items move in.
@@ -688,11 +719,14 @@ def asked (st : CoreE.State) : Option (CoreK.Request × List Value) :=
 some from it. -/
 def follow (before after : CoreE.State) (t : Trail) : Trail :=
   let less := t.waiting.drop (before.kont.length - after.kont.length)
+  let item := t.item
+  let t := { t with item := none }
   match before.ctl, before.kont with
+  | .eval (.atom (.lit (.loc l))), .op _ (_ :: _) [] :: _ => { t with item := some l }
   | .eval (.op _ [] l), _ => { t with now := l }
   | .eval (.op _ _ l), _ => { t with waiting := l :: t.waiting }
   | .eval _, _ => { t with waiting := if before.kont.length < after.kont.length then .none :: t.waiting else less }
-  | .ret _, .op _ _ [] :: _ => { waiting := less, now := t.waiting.headD .none }
+  | .ret _, .op _ _ [] :: _ => { waiting := less, now := t.waiting.headD .none, item }
   | _, _ => { t with waiting := less }
 
 /-- A call that the machine leaves open, with its types at this call: an `X` that is `int` holds nothing. -/

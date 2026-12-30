@@ -56,6 +56,10 @@ PART = "runs only with the other parts"  # src/exec/domain.cpp
 UNWRITTEN = "a step that is not written yet"
 # Errors that the engine reports where a case makes it do so: (case, text) -> why.
 ENGINE = {
+    **{(f"ch6/rpc.pet | {case}", "RPC 'elsewhere' on yourself is not allowed by selected mode."):
+       "both forms of rpc_id target peer 1 here, and elsewhere does not allow a local call"
+       for case in ("a remote call answers whether it was sent, and runs here only if the method says so",
+                    "the call through the name of the method does the same, also behind an object and as a plain Callable")},
     ("ch6/engine.pet | what the engine promises and does not give is an error", 'Parameter "data.tree" is null.'):
         "`get_tree` of a node outside the tree reports this and gives null",
     **{("ch6/engine.pet | what cannot be loaded is `None`", text): "the file is not there, and each part of the engine's loader says so"
@@ -67,6 +71,34 @@ ENGINE = {
        for text in ("The quaternion (1, 2, 3, 4) must be normalized.",
                     "Basis [X: (2.0, 0.0, 0.0), Y: (0.0, 2.0, 0.0), Z: (0.0, 0.0, 2.0)] must be normalized in order to be casted to a Quaternion. "
                     "Use get_rotation_quaternion() or call orthonormalized() if the Basis contains linearly independent vectors.")},
+    ("ch6/rpc-sent.pet | `.rpc` does what `rpc` with the name does, so the object needs no more than to be there",
+     'Unable to get the RPC configuration for the function "hurt" at path: "/root/Bare". This happens when the method is missing or not marked for RPCs in the local script.'):
+        "the node has no script any more, and the engine finds no such method",
+    ("ch6/rpc-sent.pet | outside the tree nothing is sent, and the engine's answer is all that is said of it",
+     'Condition "!is_inside_tree()" is true. Returning: ERR_UNCONFIGURED'):
+        "the engine sends only from nodes in the tree",
+    **{("ch6/rpc-sent.pet | arguments that the published method does not take come to no call, and only the engine speaks of it",
+        f"rpc() aborted in script local call:  - 'Node::hit': {text}."): "the engine reports a call that is turned away at its own end"
+       for text in ("Cannot convert argument 1 from float to int", "Cannot convert argument 1 from String to int",
+                    "Method expected 1 argument(s), but called with 0", "Method expected 1 argument(s), but called with 2")},
+    ("ch6/rpc-ends/main.pet | who is not the authority of the node at the other end is turned away there, and only the engine says so",
+     "RPC 'only' is not allowed on node /root/C/N from: 1. Mode is \"authority\", authority is 7."):
+        "the engine reports who may not call",
+    **{("ch6/rpc-ends/main.pet | arguments that do not fit are turned away where they arrive, and only the engine says so", f"RPC - 'Node::{text}"):
+       "the engine reports a call that is turned away where it arrives"
+       for text in ("one': Cannot convert argument 1 from float to int", "one': Cannot convert argument 1 from String to int",
+                    "one': Cannot convert argument 1 from Nil to int", "one': Method expected 1 argument(s), but called with 0",
+                    "one': Method expected 1 argument(s), but called with 2", "go': Cannot convert argument 1 from int to int")},
+    **{("ch6/rpc-ends/main.pet | an override keeps the settings and the arguments of its base, or has its own by an annotation", text): why
+       for text, why in (("rpc() aborted in script local call:  - 'Node::kept': Method expected 1 argument(s), but called with 2.", "the base publishes one argument, at the end that sends"),
+                         ("RPC - 'Node::kept': Method expected 1 argument(s), but called with 2", "and at the one that receives"),
+                         ("RPC 'again' is not allowed on node /root/C/N from: 1. Mode is \"authority\", authority is 7.", "the override is for the authority alone"))},
+    **{("ch6/rpc-ends/main.pet | an object arrives as its number, a function as an empty one, and neither is an error of the sender",
+        f"RPC - 'Node::{name}': Cannot convert argument 1 from Object to Object"): "what arrives is an EncodedObjectAsID, and no Node"
+       for name in ("node", "shown")},
+    **{("ch6/rpc-ends/main.pet | the other end can be GDScript, with methods of the same names in any order", f"RPC - 'Node::{text}"): why
+       for text, why in (("alpha': Cannot convert argument 2 from int to int", "the enum has no case 5"),
+                         ("mid': Cannot convert argument 2 from Array to Array", "the array that arrives has no type"))},
 }
 # What a case still holds when Godot ends, by the spec: case -> (the lines that are printed then, why).
 KEPT = {

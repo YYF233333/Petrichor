@@ -1,8 +1,8 @@
 """Writes rows.gen.h and rows.gen.cpp from src/ops/library.e: for each row that C++ answers, the
 declaration of its function, such as
 
-    // request array.push[T](Array[T], T) take [1] borrow [0] pre ... { done() }
-    void array_push(const Type &T, List a0, Owned a1);
+    // request array.push[T](Array[T], T, Site) take [1] borrow [0] pre ... { done() failed(Fault) fault }
+    FaultKind array_push(const Type &T, List a0, Owned a1);
 
 and the code that gets the operands out of the slots and the answer back in, which the executor
 calls. A row without its function does not link, and a function of other types does not compile.
@@ -135,6 +135,8 @@ class Function:
         text = row.line
         taken = marked(row.rest, "take")
         self.operands = [Operand(p, i, i in taken) for i, p in enumerate(row.params) if not p.startswith("Type[")]
+        # A trailing Site on a container write belongs to its item, not to the operation's preconditions.
+        self.item_site = self.operands.pop() if len(self.operands) > 1 and self.operands[-1].text == "Site" else None
         self.faults = False
         self.empty = False
         if row.kind == "request":
@@ -238,8 +240,9 @@ class Function:
 	return {self.normal};
 """
             elif self.faults:
+                site = f", {self.item_site.read(operands(self.item_site.index))}" if self.item_site else ""
                 body = f"""	if (const FaultKind fault = {call}; fault != FaultKind::NONE) {{
-		*r = fault_slot(fault);
+		*r = fault_slot(fault{site});
 		return {self.fault};
 	}}
 	return {self.normal};

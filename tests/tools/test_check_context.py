@@ -83,6 +83,14 @@ class CheckContext(unittest.TestCase):
         self.write({"thirdparty/a.py": f"See {RECORD}/README.md", "grey/note.md": f"Once in {RECORD}", "a.bin": f"\0{RECORD}", "tools/a.py": "GREY-0004, grey/GREY-NNNN"})
         self.assertEqual(self.check(True) + self.check(False), "")
 
+    def test_hooks_must_be_executable(self):
+        self.write({"tools/hooks/pre-commit": "#!/bin/sh\n"})
+        self.git("add", "--chmod=-x", "tools/hooks/pre-commit")
+        for staged in (True, False):
+            self.assertIn("git add --chmod=+x tools/hooks/pre-commit", self.check(staged))
+        self.git("add", "--chmod=+x", "tools/hooks/pre-commit")
+        self.assertEqual(self.check(True) + self.check(False), "")
+
 
 if __name__ == "__main__":
     unittest.main()

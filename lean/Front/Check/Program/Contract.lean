@@ -95,7 +95,7 @@ inductive Cell where
 inductive Exp where
   /-- A literal, at a type that it has without a conversion. -/
   | const (type : Ty) (value : ConstVal)
-  | var (x : VarId) (type : Ty)
+  | var (x : VarId) (type : Ty) (at_ : Option Out.Place := none)
   /-- `self` as a value, which counts as any other (§4.3.1 point 3). -/
   | self (at_ : Out.Place) (type : Ty)
   | read (at_ : Out.Place) (from_ : Cell) (type : Ty)
@@ -116,7 +116,7 @@ inductive Exp where
   (§5.1.2 point 2). `args` are for the nearest `_init` above `cls`, as those of a call. -/
   | new (at_ : Out.Place) (cls : DeclId) (args : List Exp) (sets : List Given) (type : Ty)
   /-- `yes if cond else no`. `a and b` is `b if a else false`. -/
-  | pick (cond yes no : Exp) (type : Ty)
+  | pick (cond yes no : Exp) (type : Ty) (at_ : Option Out.Place := none)
   /-- What is inside of `e` under the layers of `Option` that `type` does not have. Tests have shown that it is there
   (§3.7.1), so this is no conversion and cannot fail. -/
   | shown (type : Ty) (e : Exp)
@@ -139,7 +139,7 @@ def Target.result : Target → Ty
   | .dispatch _ _ f | .super _ f | .static _ f | .structMethod f _ | .chosen _ _ f => f.sig.gives
 
 def Exp.type : Exp → Ty
-  | .const t _ | .var _ t | .self _ t | .read _ _ t | .new _ _ _ _ t | .pick _ _ _ t | .shown t _ | .try_ _ _ t _ _ => t
+  | .const t _ | .var _ t _ | .self _ t | .read _ _ t | .new _ _ _ _ t | .pick _ _ _ t _ | .shown t _ | .try_ _ _ t _ _ => t
   | .function _ _ _ f => f.sig.ty
   | .call _ target _ => target.result
   | .closure _ h _ => h.type.ty
@@ -224,7 +224,7 @@ def Exp.leaves : Exp → Bool
   | .closure _ _ es | .op _ _ es | .filled _ _ es => expsLeave es
   | .call _ to es => to.leaves || expsLeave es
   | .new _ _ es xs _ => expsLeave es || givensLeave xs
-  | .pick c a b _ => c.leaves || (a.leaves && b.leaves)
+  | .pick c a b .. => c.leaves || (a.leaves && b.leaves)
   | .shown _ e | .started _ _ _ e | .shared _ _ e => e.leaves
   | .after a b => a.leaves || b.leaves
   | .try_ _ e _ _ always => always || e.leaves
@@ -541,6 +541,7 @@ structure Class where
   enums : List Numbered := []
   values : List (DeclId × DataType) := []
   signals : List HostedSignal := []
+  rpcs : List CoreK.HostRpc := []
   /-- The variables of classes above it whose slots have to be full in its own objects, because an accessor here reads them
   (§2.2 point 4). Objects of those classes, and of others below them, do not need that. -/
   needs   : List DeclId := []

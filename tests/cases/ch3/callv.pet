@@ -241,8 +241,9 @@ func take_node(n: Node?) -> bool:
 @reflect func lost_script() -> void:
 	var u := Unit.new()
 	u.queue_free()
-	u.set_script(null)
-	var lost: Array = [u]
+	var n: Node = u
+	n.set_script(null)
+	var lost: Array = [n]
 	print(take_unit.callv(lost))
 
 @reflect func freed_node() -> void:

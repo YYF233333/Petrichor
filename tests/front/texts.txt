@@ -377,6 +377,10 @@ Several constraints have a different "hit", so it is not clear which is meant.
            ^^^
 "new" is not pub, so only its own file and classes that extend "Locked" can use it. Declared here (res://locked.pet:6:6).
 
+    e.hit.rpc(1)
+      ^^^
+"hit" is not pub, so only its own file and classes that extend "RemoteEnemy" can use it. Declared here (res://enemy.pet:4:11).
+
 ## no_self
 
     return size()
@@ -743,7 +747,7 @@ The engine cannot say what "T" is when it calls this function. Remove @reflect o
 
     @rpc("any_peer", 2) func channel_too_early() -> void: pass
      ^^^
-@rpc takes at most one word of each kind, as in "@rpc("any_peer", "call_local", "reliable")".
+@rpc takes at most one word of each kind and then the number of the channel, as in "@rpc("any_peer", "call_local", "reliable", 1)".
 
 ## modifier
 
@@ -1352,6 +1356,10 @@ A scene that uses this class has no node "Nowhere". This scene does not have it 
     print(get("hit"))
               ^^^^^
 "hit" names a struct. Use the full path to an exported field under "hit/".
+
+    plain.rpc(1)
+    ^^^^^
+A remote call to "plain" requires a method marked @rpc.
 
     call("hidden")
          ^^^^^^^^
