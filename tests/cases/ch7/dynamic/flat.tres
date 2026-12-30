@@ -1,0 +1,7 @@
+[gd_resource type="Resource" script_class="Flat" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://flat.pet" id="1"]
+
+[resource]
+script = ExtResource("1")
+power = 5  ;! not_by_name at `power = 5`

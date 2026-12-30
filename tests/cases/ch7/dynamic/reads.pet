@@ -1,0 +1,8 @@
+class_name Reads
+extends Node2D
+
+var hidden_value: int = 0
+
+#> 7.1.2c3: either of the two is enough, for reading as for writing
+func _get(name: StringName) -> Variant:
+	return null

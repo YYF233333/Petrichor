@@ -28,6 +28,9 @@ namespace {
 struct Names {
 	const Variant callable = "callable";
 	const Variant flags = "flags";
+	const StringName call = "call";
+	const StringName set = "set";
+	const StringName free = "free";
 	const HashMap<StringName, Forward> methods{
 #include "ops/forwards.gen.inc"
 		{ "execute", Forward::INPUTS },
@@ -350,6 +353,8 @@ struct Handed::Walk {
 	bool emitting = false;
 	bool lasting = false; // The engine keeps the Callable for later.
 	bool rebound = false;
+	bool now = false; // One call leads to the next, before the program goes on.
+	Start refusal = Start::FREED;
 
 	using Arguments = std::vector<Variant>;
 	std::map<std::tuple<uint64_t, bool, StringName, StringName>, std::vector<Arguments>> seen;
@@ -417,8 +422,24 @@ struct Handed::Walk {
 	}
 
 	bool method(Handed &args, Object *object, const StringName &name, size_t first, bool check) {
-		if (!object || first == args.at.size()) {
+		if (!object) {
 			return true;
+		}
+		// The engine looks only in debug builds, also at the arguments, and never knows of a hook
+		// that runs (6b1d992 core/object/object.cpp:198,854-880).
+		if (now && name == names->free && free_refused(object->get_instance_id())) {
+			refusal = Start::REFUSED;
+			return false;
+		}
+		if (first == args.at.size()) {
+			return true;
+		}
+		if (now && name == names->set && args.at.size() - first == 2 && is_name(*args.at[first]) && type_of(*args.at[first + 1]) == Variant::OBJECT && !script_method(object, name)) {
+			// Copies: the script can change what they stand in.
+			const StringName property = *args.at[first];
+			const Variant value = *args.at[first + 1];
+			refusal = set_by_name(object, property, value, false) ? Start::DONE : Start::FREED;
+			return false;
 		}
 		const Forward how = forwarding(name);
 		if (how == Forward::NONE && !(check && args.gone)) {
@@ -433,6 +454,7 @@ struct Handed::Walk {
 		if (can_return && how != Forward::NONE && how != Forward::INPUTS && !enters(args, object, name, first, check)) {
 			return true;
 		}
+		now = now && (name == names->call || how == Forward::CALLV);
 		return forward(args, object, how, first, check);
 	}
 
@@ -526,7 +548,8 @@ struct Handed::Walk {
 		const int64_t bound = custom ? target.get_bound_arguments_count() : 0;
 		const int64_t taken = custom ? target.get_unbound_arguments_count() : 0;
 		const int64_t count = int64_t(args.at.size() - first) - taken;
-		if (count < 0 || (!bound && !count)) {
+		const auto frees = [&] { return now && target.get_method() == names->free; };
+		if (count < 0 || (!bound && !count && !frees())) {
 			return true;
 		}
 		// Our own function values have no method name to ask for.
@@ -551,7 +574,7 @@ struct Handed::Walk {
 		const size_t prefix = all.at.size();
 		Array more = target.get_bound_arguments();
 		all.add(more);
-		if (all.kept.empty() && all.at.size() == 1 && !is_name(*all.at[0]) && type_of(*all.at[0]) != Variant::ARRAY) {
+		if (all.kept.empty() && all.at.size() == 1 && !is_name(*all.at[0]) && type_of(*all.at[0]) != Variant::ARRAY && !frees()) {
 			return true;
 		}
 		Object *object = target.get_object();
@@ -611,9 +634,16 @@ struct Handed::Walk {
 	}
 };
 
-bool Handed::prepare(Object *p_object, const StringName &p_method) {
+Start Handed::start(Object *p_object, const StringName &p_method) {
 	Walk walk;
-	return walk.ready(walk.method(*this, p_object, p_method, 0, true));
+	walk.now = true;
+	return walk.ready(walk.method(*this, p_object, p_method, 0, true)) ? Start::SEND : walk.refusal;
+}
+
+Start Handed::start(Callable &r_callable) {
+	Walk walk;
+	walk.now = true;
+	return walk.ready(walk.callable(*this, r_callable, 0, nullptr, true)) ? Start::SEND : walk.refusal;
 }
 
 bool Handed::prepare(Callable &r_callable, bool p_check) {

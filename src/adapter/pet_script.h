@@ -115,10 +115,12 @@ public:
 	godot::Ref<PetScript> parent; // That of the script's class that it extends.
 	godot::StringName base; // The engine's class.
 	godot::HashMap<godot::StringName, Method> methods; // With those of the bases.
-	std::vector<exec::EntryRef> notifications; // C.extends._notification of each class that has one, the base's first.
 	godot::HashMap<godot::StringName, Property> properties; // With those of the bases.
-	std::map<const exec::Member *, std::shared_ptr<Export>> exports;
 	godot::HashMap<godot::StringName, ReflectedSignal> signals;
+	struct Hooks {
+		std::vector<exec::EntryRef> notification, get, set; // Base first.
+	} hooks;
+	std::map<const exec::Member *, std::shared_ptr<Export>> exports;
 	godot::Dictionary rpc_config;
 	std::vector<godot::PropertyInfo> shown; // What the engine lists of them, in its order, the base's first.
 

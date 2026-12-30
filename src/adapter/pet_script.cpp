@@ -64,7 +64,12 @@ thread_local std::vector<uint64_t> begun;
 thread_local library::Copying *copying = nullptr;
 thread_local uint64_t incomplete_copy = 0;
 // The script instance that a `set(...)` of the language goes to, and the place of that.
-thread_local std::pair<const PetInstance *, const exec::Place *> writing;
+struct Write {
+	const PetInstance *to;
+	const exec::Place *place;
+	bool freed = false;
+};
+thread_local Write *writing = nullptr;
 
 // Frees an object that nobody gets, unless code that ran meanwhile has.
 void free_object(uint64_t p_object) {
@@ -77,10 +82,15 @@ void free_object(uint64_t p_object) {
 
 // Object::set asks the script instance first (6b1d992, core/object/object.cpp:198-205), so the
 // next write that comes in is this one if it is to that instance, and another's if it is not.
-void library::set_by_name(Object *p_object, const StringName &p_property, const Variant &p_value) {
-	writing = { PetInstance::of(p_object->get_instance_id()).get(), exec::this_thread().asking() };
+bool library::set_by_name(Object *p_object, const StringName &p_property, const Variant &p_value, bool p_direct) {
+	Write here{ PetInstance::of(p_object->get_instance_id()).get(), p_direct ? exec::this_thread().asking() : nullptr };
+	if (library::is_gone(p_value) && (!here.to || here.to->script->hooks.set.empty()) && sets_class(p_object, p_property)) {
+		return false;
+	}
+	writing = &here;
 	p_object->set(p_property, p_value);
-	writing = {};
+	writing = nullptr;
+	return !here.freed;
 }
 
 Constructions::Constructions() :
@@ -273,15 +283,66 @@ public:
 	}
 };
 
+// Even the last decline needs a live binding. Object::get/set would otherwise
+// continue on a possibly freed object (6b1d992, core/object/object.cpp:198-345).
+bool ask(PetInstance *p_instance, const StringName &p_name, const Variant *p_new, Variant *r_value, Write *p_write = nullptr) {
+	const Lending lending(exec::this_thread(), p_instance->id);
+	const Ref<PetScript> script = p_instance->script;
+	const auto &entries = p_new ? script->hooks.set : script->hooks.get;
+	const uint64_t binding = p_instance->binding;
+	const Variant name = p_name;
+	Variant value = p_new ? *p_new : Variant();
+	const bool was_gone = library::is_gone(value);
+	const Variant *args[] = { &name, &value };
+	for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+		Variant answer;
+		GDExtensionCallError error;
+		if (call(p_instance, *it, args, r_value ? 1 : 2, answer, error)) {
+			return true;
+		}
+		if (r_value && answer.get_type() != Variant::NIL) {
+			*r_value = std::move(answer);
+			return true;
+		}
+		if (!r_value && bool(answer)) {
+			return true;
+		}
+		bool gone = false;
+		if (!r_value && std::next(it) == entries.rend()) {
+			// What was gone before is the affair of whoever writes, unless that is the program.
+			gone = (p_write || !was_gone) && library::is_gone(value);
+			value.clear(); // Even the last copy's release can end the binding.
+		}
+		if (!PetInstance::live(binding)) {
+			Runtime::get().refuse("BindingTerminated", declared_at(*it), it->info().name);
+			return true;
+		}
+		if (gone && library::sets_class(p_instance->owner, name)) {
+			if (p_write) {
+				p_write->freed = true;
+			} else {
+				Runtime::get().refuse("ObjectFreed", declared_at(*it), it->info().name);
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
 GDExtensionScriptInstanceInfo3 instance_info() {
 	GDExtensionScriptInstanceInfo3 info = {};
 	// What an entry reports is answered too: the engine looks no further (spec §6.3.2).
 	info.set_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionConstVariantPtr p_value) -> GDExtensionBool {
 		PetInstance *instance = self(p_instance);
-		const auto [to, place] = std::exchange(writing, {});
-		const exec::Place *site = to == instance ? place : nullptr;
+		Write *write = std::exchange(writing, nullptr);
+		if (write && write->to != instance) {
+			write = nullptr;
+		}
+		const exec::Place *site = write ? write->place : nullptr;
 		const Variant &given = *reinterpret_cast<const Variant *>(p_value);
-		if (const Property *property = instance->script->property(as_name(p_name))) {
+		const PetScript &type = **instance->script;
+		const StringName &name = as_name(p_name);
+		if (const Property *property = type.property(name)) {
 			// The entry can take the script off the object.
 			const Ref<PetScript> script = instance->script;
 			const exec::EntryRef entry = property->set;
@@ -290,26 +351,26 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			GDExtensionCallError error;
 			call(instance, entry, args, 1, result, error, property->layout && property->layout->split() ? property : nullptr);
 			if (error.error != GDEXTENSION_CALL_OK) {
-				refuse_write(utf8_of(String(as_name(p_name))), property->type(), given, site ? site : property->declaration());
+				refuse_write(utf8_of(String(name)), property->type(), given, site ? site : property->declaration());
 			}
 			return true;
 		}
-		if (const Method *method = instance->script->method(as_name(p_name))) {
-			const std::shared_ptr<const exec::Image> image = instance->script->image;
-			Runtime::get().refuse("WriteRefused", site ? site : declared_at(method->entry), "member " + utf8_of(String(as_name(p_name))) + ": a method takes no value");
+		if (const Method *method = type.method(name)) {
+			const std::shared_ptr<const exec::Image> image = type.image;
+			Runtime::get().refuse("WriteRefused", site ? site : declared_at(method->entry), "member " + utf8_of(String(name)) + ": a method takes no value");
 			return true;
 		}
-		if (const auto *signal = instance->script->signals.getptr(as_name(p_name))) {
-			const std::shared_ptr<const exec::Image> image = instance->script->image;
-			Runtime::get().refuse("WriteRefused", site ? site : signal->place, "member " + utf8_of(String(as_name(p_name))) + ": a signal takes no value");
+		if (const auto *signal = type.signals.getptr(name)) {
+			const std::shared_ptr<const exec::Image> image = type.image;
+			Runtime::get().refuse("WriteRefused", site ? site : signal->place, "member " + utf8_of(String(name)) + ": a signal takes no value");
 			return true;
 		}
 		// Of a fixture. Written as a swap is: the new value is in the cell before
 		// the old one goes (docs/engine-facts.md, E16); the kinds that a test
 		// writes so carry no holding to release.
-		const exec::Member *m = instance->script->member(as_name(p_name));
+		const exec::Member *m = type.member(name);
 		if (!m) {
-			return false;
+			return !type.hooks.set.empty() && ask(instance, name, &given, nullptr, write);
 		}
 		std::vector<Slot> value;
 		if (!Runtime::to_slots(m->layout.content(), given, value)) {
@@ -323,7 +384,9 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.get_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionVariantPtr r_value) -> GDExtensionBool {
 		PetInstance *instance = self(p_instance);
 		Variant &value = *reinterpret_cast<Variant *>(r_value);
-		if (const Property *property = instance->script->property(as_name(p_name))) {
+		const PetScript &type = **instance->script;
+		const StringName &name = as_name(p_name);
+		if (const Property *property = type.property(name)) {
 			const Ref<PetScript> script = instance->script;
 			if (property->read_pending(*instance, value)) {
 				return true;
@@ -332,17 +395,17 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			call(instance, property->get, nullptr, 0, value, error, property);
 			return true;
 		}
-		if (const Method *method = instance->script->method(as_name(p_name))) {
-			value = Callable(memnew(MethodCallable(*instance, as_name(p_name), method->entry)));
+		if (const Method *method = type.method(name)) {
+			value = Callable(memnew(MethodCallable(*instance, name, method->entry)));
 			return true;
 		}
-		if (instance->script->signals.has(as_name(p_name))) {
-			value = Signal(instance->owner, as_name(p_name));
+		if (type.signals.has(name)) {
+			value = Signal(instance->owner, name);
 			return true;
 		}
-		const exec::Member *m = instance->script->member(as_name(p_name));
+		const exec::Member *m = type.member(name);
 		if (!m) {
-			return false;
+			return !type.hooks.get.empty() && ask(instance, name, nullptr, &value);
 		}
 		const Slot *cell = instance->members.get() + m->offset;
 		value = Variant();
@@ -445,7 +508,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.notification_func = [](GDExtensionScriptInstanceDataPtr p_instance, int32_t p_what, GDExtensionBool p_reversed) {
 		PetExecTest::mark_stack();
 		// A copy: what runs can take the script off the object.
-		std::vector<exec::EntryRef> entries = self(p_instance)->script->notifications;
+		std::vector<exec::EntryRef> entries = self(p_instance)->script->hooks.notification;
 		const uint64_t binding = self(p_instance)->binding;
 		if (p_what == Node::NOTIFICATION_ENTER_TREE && !may_enter(*self(p_instance), true)) {
 			return;
@@ -879,7 +942,7 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		exports = parent->exports;
 		signals = parent->signals;
 		rpc_config = parent->rpc_config.duplicate();
-		notifications = parent->notifications;
+		hooks = parent->hooks;
 		shown = parent->shown;
 	}
 	// Its own, in the order of the program.
@@ -932,13 +995,15 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 			found->second.computed |= part == "computed";
 			continue;
 		}
-		// The engine calls these four itself, and finds none of them by its name (spec
-		// §6.3.1). An override of any other of its virtual methods it finds.
 		if (name == "_notification") {
-			notifications.push_back(entry);
+			hooks.notification.push_back(entry);
 			continue;
 		}
-		if (name == "_init" || name == "_get" || name == "_set") {
+		if (name == "_get" || name == "_set") {
+			(name == "_get" ? hooks.get : hooks.set).push_back(entry);
+			continue;
+		}
+		if (name == "_init") {
 			r_error = cls->name + " has " + name + ", which this run time does not call yet";
 			return false;
 		}

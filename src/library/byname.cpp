@@ -219,9 +219,18 @@ Or<Variant> call(const Variant &p_target, const StringName &p_method, const Hand
 	return result;
 }
 
+// Of a call that the engine does not get.
+Or<Variant> ended(Start p_how) {
+	if (p_how == Start::DONE) {
+		return Variant();
+	}
+	return p_how == Start::REFUSED ? FaultKind::FreeRefused : FaultKind::ObjectFreed;
+}
+
 Or<Variant> call(ObjectRef p_object, const StringName &p_method, Handed &r_args) {
 	Object *object = ObjectDB::get_instance(p_object.id);
-	return r_args.prepare(object, p_method) ? call(Variant(object), p_method, r_args) : Or<Variant>(FaultKind::ObjectFreed);
+	const Start how = r_args.start(object, p_method);
+	return how == Start::SEND ? call(Variant(object), p_method, r_args) : ended(how);
 }
 
 // A method of the object that takes the name of a member and what goes to that.
@@ -237,13 +246,7 @@ FaultKind set(ObjectRef p_object, const StringName &p_property, const Variant &p
 	Handed value;
 	value.add(p_value);
 	Object *object = ObjectDB::get_instance(p_object.id);
-	if (value.gone && sets_class(object, p_property)) {
-		return FaultKind::ObjectFreed;
-	}
-	if (object) {
-		p_set(object, *value.at[0]);
-	}
-	return FaultKind::NONE;
+	return !object || p_set(object, *value.at[0]) ? FaultKind::NONE : FaultKind::ObjectFreed;
 }
 
 } // namespace
@@ -251,16 +254,15 @@ FaultKind set(ObjectRef p_object, const StringName &p_property, const Variant &p
 Or<Variant> rows::callable_call(const Callable &a0, const Array &a1) {
 	Handed args(a1);
 	Callable target = a0;
-	return args.prepare(target) ? call(Variant(target), "call", args) : Or<Variant>(FaultKind::ObjectFreed);
+	const Start how = args.start(target);
+	return how == Start::SEND ? call(Variant(target), "call", args) : ended(how);
 }
 
 Or<Variant> rows::callable_callv(const Callable &a0, const Array &a1) {
 	Handed args(a1);
 	Callable target = a0;
-	if (!args.prepare(target)) {
-		return FaultKind::ObjectFreed;
-	}
-	return target.callv(args.items(a1));
+	const Start how = args.start(target);
+	return how == Start::SEND ? Or<Variant>(target.callv(args.items(a1))) : ended(how);
 }
 
 FaultKind rows::callable_rpc(const Callable &a0, int64_t a1, const Array &a2) {
@@ -298,11 +300,17 @@ Variant rows::object_get(ObjectRef a0, const StringName &a1) {
 }
 
 FaultKind rows::object_set(ObjectRef a0, const StringName &a1, const Variant &a2) {
-	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) { set_by_name(p_object, a1, p_value); });
+	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) { return set_by_name(p_object, a1, p_value, true); });
 }
 
 FaultKind rows::object_set_deferred(ObjectRef a0, const StringName &a1, const Variant &a2) {
-	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) { p_object->set_deferred(a1, p_value); });
+	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) {
+		if (is_gone(p_value) && sets_class(p_object, a1)) {
+			return false;
+		}
+		p_object->set_deferred(a1, p_value);
+		return true;
+	});
 }
 
 bool rows::object_handles(ObjectRef a0, const StringName &a1) {

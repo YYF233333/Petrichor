@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Decl.Annotation
+public import Front.Signature
 import Types.Proof.Dec.Cap
 import all Front.Reads
 import all Types.Spec.Cap
@@ -153,6 +154,8 @@ def method_6_3_1 (d : DeclId) (e : Decl) : J σ Unit := do
   if e.kind != .func then return
   .each <| (← notes e).map fun (s, n, i) => do
     if s == "reflect" || s == "rpc" then
+      if let some name := e.name then
+        if Front.layeredHook (← text name) then misused d n i (.hook name)
       if !e.typeParams.isEmpty then misused d n i .generic
       if e.async then .refuse (.modifier .async false) (← placeOf d)
 

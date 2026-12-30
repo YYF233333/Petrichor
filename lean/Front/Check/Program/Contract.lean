@@ -421,8 +421,7 @@ structure Instance where
 def Func.at_ (f : Func) (i : Instance) : Func :=
   { f with toFuncSig := f.toFuncSig.subst (f.typeParams.zip i.args), typeArgs := i.args, mark := i.mark }
 
-/-- The host calls that of each class by itself, and not only the nearest one (§6.3.2 point 3). -/
-def Func.layered (f : Func) : Bool := f.kind == .method && f.name == "_notification"
+def Func.layered (f : Func) : Bool := f.kind == .method && layeredHook f.name
 
 /-- A call by the object can go to one below. So it has a slot (`SlotName.call`), in the class or interface that declares it. -/
 def Func.slotted (f : Func) : Bool := f.kind == .method || f.kind == .static

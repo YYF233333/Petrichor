@@ -1,0 +1,27 @@
+class_name Asks
+extends Node2D
+# Both hooks. stage.tscn and stock.tres store names that nothing publishes.
+
+const STORED := [preload("stock.tres"), preload("flat.tres")]
+
+pub struct Aim:
+	var count: int = 0
+
+pub struct Hit:
+	var aim: Aim = Aim()
+	var damage: int = 1
+
+@export pub var hit: Hit = Hit()
+@reflect pub var level: int = 1
+var hidden_value: int = 0
+
+#> 7.1.2c3 6.3.2.1c 6.6.1: a scene, a resource and a track can name anything that a class with `_get` or `_set` is asked for, as the code can
+func _get(name: StringName) -> Variant:
+	return null
+
+func _set(name: StringName, value: Variant) -> bool:
+	return false
+
+#> 7.1.2c1 6.3.1: a method still has to be published
+func hidden_method() -> void:
+	pass

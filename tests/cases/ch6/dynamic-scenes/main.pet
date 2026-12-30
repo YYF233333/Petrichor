@@ -1,0 +1,305 @@
+# §6.3.2: hooks that GDScript, scenes, resources, tweens and animations ask.
+extends Node
+
+const ASKED := preload("asked.tscn")
+
+func other(to: Object) -> Node:
+	var made := Node.new()
+	made.set_script(load("res://other.gd"))
+	made.set("to", to)
+	return made
+
+func tree() -> SceneTree:
+	return (Engine.get_main_loop() as SceneTree).unwrap()
+
+
+#> 6.3.2.1c 6.3.2.1g: GDScript asks the hooks in both of its ways and with `in`, and not for what is published
+#> needs Godot
+#> call by_gdscript()
+#>   set hidden_value 5
+#>   set hidden_value 6
+#>   get hidden_value
+#>   get hidden_value
+#>   6 6
+#>   get hidden_value
+#>   true
+#>   get nowhere
+#>   false
+#>   2 2
+#>   set process_priority 3
+#>   get process_priority
+#>   get process_priority
+#>   3 3
+@reflect func by_gdscript() -> void:
+	var asks := Asks.new()
+	var o := other(asks)
+	o.call("write", "hidden_value", 5)
+	o.call("assign", "hidden_value", 6)
+	o.call("read", "hidden_value")
+	o.call("within", "hidden_value")
+	o.call("within", "nowhere")
+	o.call("assign", "level", 2)
+	o.call("read", "level")
+	o.call("assign", "process_priority", 3)
+	o.call("read", "process_priority")
+	o.free()
+	asks.free()
+
+
+#> 6.3.2.1e: a hook that fails has taken the name, so GDScript goes on with null and has no error of its own
+#> needs Godot
+#> call broken_by_gdscript()
+#>   get broken
+#>   ! IntDivByZero at `1 / zero`
+#>   get broken
+#>   ! IntDivByZero at `1 / zero`
+#>   <null> <null>
+#>   set broken 1
+#>   ! IntDivByZero at `2 / zero`
+#>   goes on
+@reflect func broken_by_gdscript() -> void:
+	var asks := Asks.new()
+	var o := other(asks)
+	o.call("read", "broken")
+	o.call("assign", "broken", 1)
+	print("goes on")
+	o.free()
+	asks.free()
+
+
+class Leaves extends Node:
+	func _get(asked: StringName) -> Variant:
+		print("get ", asked)
+		var me: Node = self
+		me.set_script(null)
+		return null
+
+	func _set(asked: StringName, value: Variant) -> bool:
+		print("set ", asked)
+		var me: Node = self
+		me.set_script(null)
+		return false
+
+
+#> 6.3.2.1e 6.3.2.1c: so has one that takes its script off and gives no answer
+#> needs Godot
+#> call left_by_gdscript()
+#>   get x
+#>   ! BindingTerminated at `func _get(asked: StringName) -> Variant:`
+#>   <null>
+#>   set x
+#>   ! BindingTerminated at `func _set(asked: StringName, value: Variant) -> bool:`
+#>   goes on
+@reflect func left_by_gdscript() -> void:
+	var first: Node = Leaves.new()
+	var o := other(first)
+	o.call("take", "x")
+	o.free()
+	first.free()
+	var second: Node = Leaves.new()
+	o = other(second)
+	o.call("assign", "x", 1)
+	print("goes on")
+	o.free()
+	second.free()
+
+
+class Low extends Node:
+	func _get(name: StringName) -> Variant:
+		print("Low ", name)
+		return str("for ", name)
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("Low ", name, " ", (value as Item).unwrap().name)
+		return true
+
+class Forgets extends Low:
+	var by: Node? = None
+
+	func _get(name: StringName) -> Variant:
+		by.unwrap().call("forget")
+		print("forgotten")
+		return null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		by.unwrap().call("forget")
+		print("forgotten")
+		return false
+
+
+#> 6.3.2.1c: the name and the value are held until the lookup ends, whatever the first hook does to the places that they came from
+#> needs Godot
+#> call held_through()
+#>   forgotten
+#>   Low a_own
+#>   for a_own
+#>   forgotten
+#>   Low b_own
+#>   for b_own
+#>   forgotten
+#>   Low c_own sword
+#>   drop sword
+#>   forgotten
+#>   Low d_own bow
+#>   drop bow
+#>   goes on
+@reflect func held_through() -> void:
+	var forgets := Forgets.new()
+	var o := other(forgets)
+	forgets.by = o
+	o.call("keep", "a", null)
+	o.call("take_own")
+	o.call("keep", "b", null)
+	o.call("read_own")
+	o.call("keep", "c", Item.new("sword"))
+	o.call("assign_own")
+	o.call("keep", "d", Item.new("bow"))
+	o.call("write_own")
+	print("goes on")
+	o.free()
+	forgets.free()
+
+
+class Passes extends Control:
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name, " ", is_instance_valid(value))
+		return false
+
+
+# §6.3.2 has the error for what this language hands over. GDScript's own writes are the engine's affair.
+#> 6.3.2.1c 6.3.2.1h1: what GDScript writes goes on to the engine if `_set` leaves it, also an object that is gone
+#> needs Godot
+#> call gone_by_gdscript()
+#>   set shortcut_context false
+#>   set shortcut_context false
+#>   None
+@reflect func gone_by_gdscript() -> void:
+	var passes := Passes.new()
+	var before := Node.new()
+	passes.add_child(before)
+	passes.shortcut_context = before
+	var o := other(passes)
+	o.call("write_gone", "shortcut_context")
+	print(passes.shortcut_context)
+	o.free()
+	passes.free()
+
+
+class Last:
+	var target: Node
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("detach")
+			target.set_script(null)
+
+class Declines extends Node:
+	var writer: Node? = None
+
+	func _set(key: StringName, value: Variant) -> bool:
+		writer.unwrap().call("forget")
+		print("decline")
+		return false
+
+
+#> 6.3.2.1c 6.3.2.1e: releasing the copy of the value can end the binding before the engine takes over
+#> needs Godot
+#> call last_copy()
+#>   decline
+#>   detach
+#>   ! BindingTerminated at `func _set(key: StringName, value: Variant) -> bool:`
+#>   goes on
+@reflect func last_copy() -> void:
+	var d := Declines.new()
+	var o := other(d)
+	d.writer = o
+	var n: Node = d
+	o.call("keep", "last", Last.new(target = n))
+	o.call("assign_own")
+	print("goes on")
+	o.free()
+	n.free()
+
+
+#> 6.6.1 7.1.2c3 6.3.2.1c 6.3.2.1e: a scene gives the hooks, in its order, what the script does not publish
+#> needs Godot
+#> call from_scene()
+#>   set position (1.0, 2.0)
+#>   set hidden_value 5
+#>   set hit 6
+#>   set nowhere 8
+#>   set broken 9
+#>   ! IntDivByZero at `2 / zero`
+#>   (1.0, 2.0) 5 7 10
+@reflect func from_scene() -> void:
+	var made := ASKED.instantiate()
+	print(made.position, " ", made.hidden_value, " ", made.hit.damage, " ", made.level)
+	made.free()
+
+
+#> 7.1.2c3 6.3.2.1c: so does a resource
+#> needs Godot
+#> call from_file("res://stock.tres")
+#>   set resource_name stored
+#>   set power 5
+#>   stored 5
+@reflect func from_file(path: String) -> void:
+	var stock := (load(path) as Stock).unwrap()
+	print(stock.resource_name, " ", stock.power)
+
+
+# How often the engine reads before it writes is its own affair, so only the writes show.
+class Moves extends Node:
+	var hidden_value: Variant = 0
+
+	func _get(name: StringName) -> Variant:
+		return hidden_value if name == &"hidden_value" else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name, " ", value)
+		if name != &"hidden_value":
+			return false
+		hidden_value = value
+		return true
+
+
+#> 7.1.2c2 6.3.2.1c: a tween reads and writes through the hooks
+#> needs Godot
+#> call tweened()
+#>   set hidden_value 10
+#>   10
+@reflect func tweened() -> void:
+	var moves := Moves.new()
+	var tween := tree().create_tween()
+	tween.tween_property(moves, "hidden_value", 10, 0.5)
+	tween.custom_step(1.0)
+	tween.kill()
+	print(moves.hidden_value)
+	moves.free()
+
+
+#> 7.1.2c 6.3.2.1c: the value track of an animation writes through them
+#> needs Godot
+#> call animated()
+#>   set hidden_value 5
+#>   5
+@reflect func animated() -> void:
+	var animation := Animation.new()
+	animation.length = 1.0
+	var track := animation.add_track(Animation.TYPE_VALUE)
+	animation.track_set_path(track, ".:hidden_value")
+	animation.value_track_set_update_mode(track, Animation.UPDATE_DISCRETE)
+	animation.track_insert_key(track, 0.25, 5)
+	var library := AnimationLibrary.new()
+	library.add_animation("go", animation)
+	var player := AnimationPlayer.new()
+	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	player.add_animation_library("", library)
+	var moves := Moves.new()
+	moves.add_child(player)
+	tree().root.add_child(moves)
+	player.play("go")
+	player.advance(0.0)
+	player.advance(0.5)
+	print(moves.hidden_value)
+	moves.free()

@@ -4,6 +4,7 @@ public import Front.Check.NodeClass
 public import Front.Check.Decl.Host
 public import Front.Check.Decl.Omitted
 public import Front.Check.Decl.Arguments
+public import Front.Signature
 
 public section
 
@@ -303,6 +304,15 @@ def noMember (at_ : Stand) (o : SavedObject) (n : NameId) : J σ Unit := do
     if let some r ← hidden [d] then .stop r
   .report ⟨.noMember n (some (typeOfClass o.cls)), at_, []⟩
 
+/-- Either hook allows reads and writes of any name (§7.1.2). -/
+def hasPropertyHook (c : ClassRef) : J σ Bool := do
+  if c matches .engine _ then return false
+  for hook in Front.propertyHooks do
+    match ← inherited (← .fact (.name hook)) (← walkBound) c [] with
+    | some (.script ..) | some (.host (.script _) _) => return true
+    | _ => pure ()
+  return false
+
 /-- What `key` names on the object (§6.3.1, §6.5.1). A variable that the host does not find leaves the
 name to the engine's class, if that has it. -/
 def slotAt (c : NodeClass) (key : String) : J σ Property := do
@@ -323,6 +333,14 @@ def slotAt (c : NodeClass) (key : String) : J σ Property := do
   let whole ← .fact (.name key)
   if let some m ← hostMemberAt c whole then return .host m
   return own
+
+/-- A stored value still has to fit a published property or leaf (§6.5.2, §6.6.1). -/
+def savedSlot (c : NodeClass) (key : String) : J σ Property := do
+  let found ← slotAt c key
+  if found matches .value .. then return found
+  if let some script := c.script then
+    if ← hasPropertyHook script then return .unknown
+  return found
 
 /-- Names without a slash that nodes of the class take in C++, though ClassDB does not list them:
 those of older versions, or any name (engine 6b1d992, `X::_set` of each class X under scene/ and
@@ -356,11 +374,6 @@ answers for names can have any (§7.1.2). -/
 def mayHave (c : NodeClass) (s : String) : J σ Bool := do
   if s.contains '/' then return true
   if (← .fact (.hostClass (.engine c.native))).any (·.extension) then return true
-  for hook in ["_get", "_set"] do
-    let n ← .fact (.name hook)
-    if let some (.script ..) ← memberAt c n then return true
-    if let some s := c.script then
-      if let some (some (.script _), _) ← .fact (.hostMember (.cls s) n) then return true
   for (cls, names) in unlisted do
     if names.isEmpty || names.contains s then
       if ← below [] (.cls (.engine c.native) []) (.cls (.engine (← .fact (.name cls))) []) then return true
@@ -482,7 +495,7 @@ def filled_6_6_1 (at_ : Stand) (orphan : Bool) (d : DeclId) («given» : List St
 
 /-- §6.5.1.3, §6.6.1: what is stored for `o` under `key` goes into a variable that takes it. -/
 def given_6_6_1 (k : InFile) (at_ : Stand) (o : SavedObject) (key : String) (v : ConstVal) : J σ Unit := do
-  match ← slotAt o.cls key with
+  match ← savedSlot o.cls key with
   | .value ds t =>
     if let some why ← misfit k true t.ty v then
       .report ⟨why, at_, ← ds.mapM fun d => return Stand.code (← placeOf d)⟩
@@ -501,9 +514,10 @@ def openedBy : Nat → DeclId → Decl → List View → (seen : List DeclId := 
   | k + 1, m, x, args, seen, rpc => do
     if seen.contains m then return none
     if x.kind != .func || x.static then return none
+    let (some c, some n) := (x.parent, x.name) | return none
+    if Front.layeredHook (← text n) then return none
     let shown ← isShown x
     if shown && (!rpc || x.annotations.contains Front.Word.rpc) then return some (.script m x args)
-    let (some c, some n) := (x.parent, x.name) | return none
     if !(← decl? c).any (·.kind == .cls) then return none
     match ← aboveOf c n with
     | some (.script m' x' args') =>
@@ -691,14 +705,14 @@ def use_7_1_2 (k : InFile) (file : UInt32) (i : Nat) (u : SavedUse) : J σ Unit 
   let first :: rest := u.name.splitOn ":" | return
   if !u.own then
     let changed ← match u.kind with
-      | .property => changes target (slotAt · first)
+      | .property => changes target (savedSlot · first)
       | _ => do changes target (reached (← .fact (.name u.name)))
     if !changed then return
   match u.kind with
   | .method => method_7_1_2 k at_ target (← .fact (.name u.name)) (some (u.args.map .inr))
   | .signal => discard (signalAt at_ target (← .fact (.name u.name)))
   | .property =>
-    match ← slotAt target.cls first with
+    match ← savedSlot target.cls first with
     | .value _ t => parts at_ t rest
     | .host (.prop get ..) => parts at_ get rest
     -- As in `given_6_6_1`.
@@ -736,7 +750,7 @@ def object (k : InFile) (file : UInt32) (role : SavedRole) (i : Nat) (o : SavedO
     .each <|
       (o.given.map fun x => do
         if x.own then given_6_6_1 k (.saved file (.given (.ofNat i) x.name)) o x.name x.value
-        else if ← changes o (slotAt · x.name) then given_6_6_1 k at_ o x.name x.value) ++
+        else if ← changes o (savedSlot · x.name) then given_6_6_1 k at_ o x.name x.value) ++
       related .parent "parent" o.parent ++ related .owner "owner" o.owner ++
       (if i == 0 && isScene && role == .entry then [asRoot_6_6_2_3 at_ d] else []) ++
       -- What is not here is missing only if all is here. A scene that others use may leave a value to them (§6.6.1).

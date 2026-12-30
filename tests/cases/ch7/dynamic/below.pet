@@ -1,0 +1,5 @@
+class_name Below
+extends Asks
+
+#> 7.1.2c3: the hooks of a base are enough
+var own_value: int = 0

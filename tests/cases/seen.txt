@@ -658,3 +658,11 @@ review | ch6/unbound-containers.pet | 4.4.4.2b 4.5.1a 4.5.1b 4.3.2.2d 6.1.2.3b: 
 review | ch6/unbound-containers.pet | 4.1.3.1a: another error of a call over several lines is in the line of the call, whatever its arguments are
 review | ch6/unbound-containers.pet | 4.1.3.1a 6.1.1c: a reference that a condition chooses is in its own line too
 review | ch4/within-itself-long.pet | 4.3.1.2d 4.3.1.2e 4.1.3.1b: values of numbers alone go too, whether a function ends, fails, is stopped or goes on
+run | ch6/dynamic-ends.pet | 6.3.2.1c 6.3.2.1e 4.2.2.2a: a hook that takes its script off is believed if it answers, and if it does not nobody else is asked
+run | ch7/dynamic/asks.pet | 7.1.2c1 6.3.1: a method still has to be published
+author | ch6/dynamic-scenes/main.pet | 6.3.2.1c 6.3.2.1e: releasing the copy of the value can end the binding before the engine takes over
+review | ch6/dynamic-ends.pet | 6.3.2.1h1 6.3.2.1c: an object that goes after a queued write was sent is no error, and is the engine's if `_set` leaves it
+review | ch6/dynamic-scenes/main.pet | 6.3.2.1c 6.3.2.1h1: what GDScript writes goes on to the engine if `_set` leaves it, also an object that is gone
+review | ch6/dynamic-refused.pet | 6.3.1 6.3.1a 6.3.1.1 6.3.1.3: the engine calls these hooks directly, so an annotation cannot promise a call by name
+review | ch6/dynamic-ends.pet | 6.2.3b 6.2.3b1 6.2.3b2 6.3.2.1e: nor by a Callable or a call that leads to `free`, whatever else it brings
+review | ch6/dynamic-ends.pet | 6.3.2.1e 6.3.2.1c: if nobody waits for the write, the hook that has freed the value and leaves it to the engine has the error

@@ -1,0 +1,11 @@
+class_name Stock
+extends Resource
+
+pub var power: Variant = 1
+
+func _set(name: StringName, value: Variant) -> bool:
+	print("set ", name, " ", value)
+	if name == &"power":
+		power = value
+		return true
+	return false

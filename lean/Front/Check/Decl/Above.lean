@@ -36,9 +36,8 @@ def engineAboveOf (c : DeclId) (n : NameId) : J σ (Option Member) := do
 
 /-! ## The hooks of the engine
 
-The engine calls them on every object. Its description of the classes does not have them
-(engine 6b1d992 core/object/object.cpp:1995-2041, core/extension/extension_api_dump.cpp:1028),
-so no fact does. -/
+The editor lists them as virtual methods of Object, but the dumped API omits them
+(6b1d992 core/object/object.cpp:1995-2041, core/extension/extension_api_dump.cpp:1028). -/
 
 /-- §6.3.2. -/
 def hooks : List (String × FuncSig) :=

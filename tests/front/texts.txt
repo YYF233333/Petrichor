@@ -749,6 +749,10 @@ The engine cannot say what "T" is when it calls this function. Remove @reflect o
      ^^^
 @rpc takes at most one word of each kind and then the number of the channel, as in "@rpc("any_peer", "call_local", "reliable", 1)".
 
+    @rpc func _set(name: StringName, value: Variant) -> bool: return false
+     ^^^
+The engine calls "_set" directly. Move @rpc to a separate function for calls by name.
+
 ## modifier
 
     @reflect async func q() -> void: pass
@@ -894,6 +898,10 @@ To set "f", "set_f" must have just one parameter, the new value. It must be requ
     func make() -> Node: return Node.new()
          ^^^^
 "GivesControl" asks for a function "make" that returns "Control", so it cannot return "Node".
+
+    func _get(name: StringName, more: int) -> Variant: return 1
+         ^^^^
+"_get" overrides a function that takes 1 argument. This one takes 2.
 
     func _get(name: StringName) -> void: pass
          ^^^^
@@ -1353,6 +1361,10 @@ A scene that uses this class has no node "Nowhere". This scene does not have it 
 
 ## not_by_name
 
+    rpc("_set", "x", 1)
+        ^^^^^^
+The engine calls "_set" directly. It cannot be called by name.
+
     print(get("hit"))
               ^^^^^
 "hit" names a struct. Use the full path to an exported field under "hit/".
@@ -1388,6 +1400,30 @@ An animation can only use a member marked @reflect. Add @reflect to "unseen" in 
     [connection signal="quiet" from="." to="." method="on_pressed"]
                         ^
 A scene can only connect a signal marked @reflect. Add @reflect to "quiet" in "Receiver". Declared here (res://receiver.pet:7:8).
+
+    power = 5
+    ^
+A scene can only set a variable marked @export. Add @export to "power" in "Flat". Declared here (res://flat.pet:5:5).
+
+    hidden_value = 5
+    ^
+A scene can only set a variable marked @export. Add @export to "hidden_value" in "Plain". Declared here (res://plain.pet:10:5).
+
+    hit = 5
+    ^
+"hit" names a struct. Use the full path to an exported field under "hit/". Declared here (res://plain.pet:9:17).
+
+    [connection signal="ready" from="Player" to="." method="hidden_method"]
+                                                            ^
+A scene can only connect to a function marked @reflect. Add @reflect to "hidden_method" in "Asks". Declared here (res://asks.pet:26:6).
+
+    properties/2/path = NodePath("Plain:hidden_value")
+    ^
+An animation can only use a member marked @reflect. Add @reflect to "hidden_value" in "Plain". Declared here (res://plain.pet:10:5).
+
+    tracks/8/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "values": [{"
+    ^
+An animation can only use a member marked @reflect. Add @reflect to "hidden_method" in "Asks". Declared here (res://asks.pet:26:6).
 
     [connection signal="opened" from="." to="." method="shut"]
                                                         ^

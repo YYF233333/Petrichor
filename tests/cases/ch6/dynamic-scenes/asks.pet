@@ -1,0 +1,26 @@
+class_name Asks
+extends Node2D
+# Answers by name for a member that it does not publish.
+
+pub struct Hit:
+	var damage: int = 1
+
+@reflect pub var level: int = 1
+@export pub var hit: Hit = Hit()
+pub var hidden_value: Variant = 0
+var zero: int = 0
+
+func _get(name: StringName) -> Variant:
+	print("get ", name)
+	if name == &"broken":
+		return 1 / zero
+	return hidden_value if name == &"hidden_value" else null
+
+func _set(name: StringName, value: Variant) -> bool:
+	print("set ", name, " ", value)
+	if name == &"broken":
+		print(2 / zero)
+	if name == &"hidden_value":
+		hidden_value = value
+		return true
+	return false

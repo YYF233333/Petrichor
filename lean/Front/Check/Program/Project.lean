@@ -83,8 +83,7 @@ def limits (v : DeclView) (described : Described) (script : Script) : List Probl
       notes ("onready" :: "late" :: "reflect" :: exports)
     | .func =>
       let name := (e.name.map v.text).getD ""
-      -- The engine calls these on every object, but the run time only `_notification` so far. The others would never run.
-      let hook := around != some .struct_ && name != "_notification" && !e.static && (Check.hooks.lookup name).isSome
+      let hook := around != some .struct_ && !layeredHook name && !e.static && (Check.hooks.lookup name).isSome
       only [(hook, s!"\"{name}\"")] ++ notes ["reflect", "abstract", "rpc"]
     | .signal => if around == some .iface then says "signals of an interface"
       else notes ["reflect"]

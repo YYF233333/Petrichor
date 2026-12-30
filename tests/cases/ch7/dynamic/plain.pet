@@ -1,0 +1,10 @@
+class_name Plain
+extends Node2D
+# No hook, so nothing can take what is stored for it by these names.
+
+pub struct Hit:
+	var damage: int = 1
+
+#> 7.1.2c3 6.3.1.2: without a hook the same names are errors
+@export pub var hit: Hit = Hit()
+var hidden_value: int = 0

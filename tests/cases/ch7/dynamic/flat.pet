@@ -1,0 +1,5 @@
+class_name Flat
+extends Resource
+
+#> 7.1.2c 7.1.2c3: and like one it is refused what nothing takes
+var power: int = 1

@@ -239,6 +239,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     let of := outer ++ (List.range own).map fun i => (Infer.opened n i).unnamed
     return { ← ofNew n d of (← nearestInit (← walkBound) (.script d) of) with waits := true, infers := some { decl := d, outer, super := false } }
   | .host (.cls (.engine k)) x (.method f) =>
+    if super && f.virtual then .refuse (.noBody x) (c.at_ n)
     if !super && x = Front.Word._init then .refuse .initCall ⟨c.site.piece, .name base⟩
     if let some e ← Read.tried k x f then return ← ofEntries c n spot [e] none given
     if k = Front.Word.PackedScene && x = Front.Word.instantiate then

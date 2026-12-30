@@ -22,6 +22,14 @@ void init_handed();
 void clear_handed();
 Forward forwarding(const godot::StringName &p_method);
 
+// What comes of a call that runs before the program goes on, after nested calls have been prepared as well.
+enum class Start {
+	SEND, // The engine can have it.
+	DONE, // It led to `set`, which has run, as only the script tells whether the engine gets the value.
+	FREED, // The engine would follow a freed object.
+	REFUSED, // It would free an object in use, or a RefCounted.
+};
+
 class Handed {
 	struct Walk;
 	std::list<godot::Variant> kept;
@@ -44,8 +52,10 @@ public:
 	// The value has to outlast this, unless it is gone: then its ObjectID goes on alone.
 	void add(const godot::Variant &p_value);
 	godot::Array items(const godot::Array &p_original) const;
-	// Prepare nested calls as well. False if the engine would follow a freed object.
-	bool prepare(godot::Object *p_object, const godot::StringName &p_method);
+	Start start(godot::Object *p_object, const godot::StringName &p_method);
+	Start start(godot::Callable &r_callable);
+	// For what runs later or by a signal. Nested calls are prepared as well. False if the engine
+	// would follow a freed object.
 	// Without the check what is gone goes out as null, as where the engine calls for itself.
 	bool prepare(godot::Callable &r_callable, bool p_check = true);
 	bool prepare(const godot::Signal &p_signal);
@@ -59,6 +69,11 @@ public:
 // (spec §6.3.2 point 1). A script tests what it gets by itself.
 bool sets_class(const godot::Object *p_object, const godot::StringName &p_property);
 
-void set_by_name(godot::Object *p_object, const godot::StringName &p_property, const godot::Variant &p_value);
+// Whether `free` has to fail: the object is a RefCounted, or a call on it goes on (spec §6.2 point 3).
+bool free_refused(uint64_t p_object);
+
+// False if a freed object would go to a property that has a class, once the script has left it to the
+// engine. A refused write is an error where the program has it only if `p_direct` (spec §6.3.2 point 1).
+bool set_by_name(godot::Object *p_object, const godot::StringName &p_property, const godot::Variant &p_value, bool p_direct);
 
 } // namespace petrichor::library

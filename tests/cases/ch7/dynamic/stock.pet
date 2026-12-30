@@ -1,0 +1,8 @@
+class_name Stock
+extends Resource
+
+var power: int = 1
+
+#> 7.1.2c 7.1.2c3: a stored resource is checked like a node
+func _set(name: StringName, value: Variant) -> bool:
+	return false

@@ -121,13 +121,10 @@ language/language_check.pet:307: unused_ignore at `"autoload_by_path"`: There is
 language/language_check.pet: This script uses "res://language/gd_view_check.pet", which has an error.
 language/leak_check.pet: This script uses "res://language/accessor_check.pet", which has an error.
 language/must_assign_creator.pet:10: internal: [unsupported] The compiler does not support this yet (an argument with a name).
-language/property_hooks.pet:13: [unsupported] The compiler does not support "_get" yet.
-language/property_hooks.pet:21: [unsupported] The compiler does not support "_set" yet.
 language/property_hooks.pet:28: [unsupported] The compiler does not support "_get_property_list" yet.
 language/property_hooks.pet:32: [unsupported] The compiler does not support "_validate_property" yet.
 language/property_hooks.pet:37: [unsupported] The compiler does not support "_property_can_revert" yet.
 language/property_hooks.pet:41: [unsupported] The compiler does not support "_property_get_revert" yet.
-language/property_hooks_sub.pet:7: [unsupported] The compiler does not support "_get" yet.
 language/property_hooks_sub.pet:17: [unsupported] The compiler does not support "_get_property_list" yet.
 language/rest_check.pet:33: not_by_name at `"joined"`: The engine finds "joined" by its name only if it is marked @reflect.
 language/rest_check.pet:42: mismatch at `hear`: Expected "func(int, String) -> void", found "func(int, ...Array[Variant]) -> void".

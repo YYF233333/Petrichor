@@ -1,0 +1,948 @@
+#> each case is a program
+# §6.3.2: which names `_get` and `_set` are asked for, in which order, and what their answers mean.
+# dynamic-names.gd has the programs that mean the same in GDScript.
+# dynamic-ends.pet has the hooks that do not come to a good end, dynamic-scenes those that scenes and GDScript ask.
+
+
+#> 6.3.2.1c: the hooks are asked from the derived class to its base, and the first answer ends it
+#> needs Godot
+#> call reads("top")
+#>   Top top
+#>   1
+#> call reads("low")
+#>   Top low
+#>   Low low
+#>   2
+#> call reads("none")
+#>   Top none
+#>   Low none
+#>   <null>
+#> call writes("top")
+#>   Top top 5
+#> call writes("low")
+#>   Top low 5
+#>   Low low 5
+#> call writes("none")
+#>   Top none 5
+#>   Low none 5
+extends Node
+
+class Low extends RefCounted:
+	func _get(name: StringName) -> Variant:
+		print("Low ", name)
+		return 2 if name == &"low" else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("Low ", name, " ", value)
+		return name == &"low"
+
+# Has no hook of its own.
+class Middle extends Low:
+	var between := 1
+
+class Top extends Middle:
+	func _get(name: StringName) -> Variant:
+		print("Top ", name)
+		return 1 if name == &"top" else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("Top ", name, " ", value)
+		return name == &"top"
+
+@reflect func reads(name: String) -> void:
+	print(Top.new().get(name))
+
+@reflect func writes(name: String) -> void:
+	Top.new().set(name, 5)
+
+
+#> 6.3.2.1c 6.3.1d: a property of the engine goes to the hooks first, and to the engine if none of them takes it
+#> needs Godot
+#> call priority(true)
+#>   set process_priority 5
+#>   0
+#>   get process_priority
+#>   77
+#> call priority(false)
+#>   set process_priority 5
+#>   5
+#>   get process_priority
+#>   5
+#> call note(true)
+#>   set metadata/note 5
+#>   false
+#> call note(false)
+#>   set metadata/note 5
+#>   true
+extends Node
+
+class Asks extends Node:
+	var answers := false
+
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return 77 if answers else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name, " ", value)
+		return answers
+
+@reflect func priority(answers: bool) -> void:
+	var o := Asks.new()
+	o.answers = answers
+	o.set("process_priority", 5)
+	print(o.get_process_priority())
+	print(o.get("process_priority"))
+	o.free()
+
+@reflect func note(answers: bool) -> void:
+	var o := Asks.new()
+	o.answers = answers
+	o.set("metadata/note", 5)
+	print(o.has_meta("note"))
+	o.free()
+
+
+#> 6.3.2.1c: so does the script of the object
+#> needs Godot
+#> call script_by_name(true)
+#>   set script <null>
+#>   false
+#>   get script
+#>   77
+#> call script_by_name(false)
+#>   set script <null>
+#>   true
+#>   <null>
+extends Node
+
+class Asks extends Node:
+	var answers := false
+
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return 77 if answers else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name, " ", value)
+		return answers
+
+@reflect func script_by_name(answers: bool) -> void:
+	var o := Asks.new()
+	o.answers = answers
+	var n: Node = o
+	n.set("script", null)
+	print(n.get_script() == null)
+	print(n.get("script"))
+	n.free()
+
+
+# docs/for-gdscript-users.zh.md says so of `_get` and `_set`.
+#> 6.2.2c: a property of the engine that is named in the code is its getter and its setter, and no hook is asked
+#> needs Godot
+#> call directly()
+#>   5
+extends Node
+
+class Asks extends Node:
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return 77
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name, " ", value)
+		return true
+
+@reflect func directly() -> void:
+	var o := Asks.new()
+	o.process_priority = 5
+	print(o.process_priority)
+	o.free()
+
+
+#> 6.3.2.1c 6.3.1: what a class has and does not publish leaves its name to the hooks
+#> needs Godot
+#> call reads()
+#>   hook for LIMIT
+#>   hook for shared
+#>   hook for quiet
+#>   hook for Way
+#>   hook for Inner
+#>   hook for hidden_value
+#>   hook for hidden
+#>   hook for _init
+#>   hook for _notification
+#>   hook for _get
+#>   hook for _set
+#> call writes()
+#>   shared = 5
+#>   quiet = 5
+#>   hidden_value = 5
+#>   hidden = 5
+#>   3
+extends Node
+
+class Hides extends RefCounted:
+	const LIMIT := 1
+	static var shared := 2
+	signal quiet()
+	enum Way { UP, DOWN }
+
+	class Inner:
+		var x := 1
+
+	var hidden_value := 3
+
+	func _init() -> void:
+		pass
+
+	func _notification(what: int) -> void:
+		pass
+
+	func hidden() -> int:
+		return 1
+
+	func _get(name: StringName) -> Variant:
+		return "hook for " + name
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print(name, " = ", value)
+		return true
+
+@reflect func reads() -> void:
+	var o := Hides.new()
+	var names: Array[StringName] = [&"LIMIT", &"shared", &"quiet", &"Way", &"Inner", &"hidden_value", &"hidden", &"_init", &"_notification", &"_get", &"_set"]
+	for which in names:
+		print(o.get(which))
+
+@reflect func writes() -> void:
+	var o := Hides.new()
+	var names: Array[StringName] = [&"shared", &"quiet", &"hidden_value", &"hidden"]
+	for which in names:
+		o.set(which, 5)
+	print(o.hidden_value)
+
+
+#> 6.3.2.1c 6.3.2.1g: and if the hooks do not take it, nothing has that name
+#> needs Godot
+#> call declined()
+#>   get hidden_value
+#>   <null>
+#>   get hidden
+#>   <null>
+#>   set hidden_value
+#>   3
+#>   get hidden_value
+#>   false
+extends Node
+
+class Declines extends RefCounted:
+	var hidden_value := 3
+
+	func hidden() -> int:
+		return 1
+
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name)
+		return false
+
+@reflect func declined() -> void:
+	var o := Declines.new()
+	print(o.get("hidden_value"))
+	print(o.get("hidden"))
+	o.set("hidden_value", 9)
+	print(o.hidden_value)
+	print("hidden_value" in o)
+
+
+#> 6.3.2.1b 6.3.2.1c 6.3.1.4: what any class of the object publishes is never asked for, not even where it reads as null
+#> needs Godot
+#> call reads()
+#>   1 <null> <null> t <null>
+#>   true true true true
+#> call writes()
+#>   ! WriteRefused at `o.set(name, value)`
+#>   ! WriteRefused at `o.set(name, value)`
+#>   ! WriteRefused at `o.set(name, value)`
+#>   2 5
+extends Node
+
+class Shows extends Node:
+	@reflect signal told(n: int)
+	@reflect var level: int = 1
+	@reflect var nothing: Variant = null
+	@reflect var nobody: Node? = None
+	@export var title: String = "t"
+
+	@reflect func add() -> int:
+		return 1
+
+	@rpc func hurt() -> void:
+		pass
+
+	func _process(delta: float) -> void:
+		pass
+
+class Asks extends Shows:
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return "hook"
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name)
+		return true
+
+class More extends Asks:
+	@reflect var later: Variant = null
+
+@reflect func reads() -> void:
+	var o := More.new()
+	print(o.get("level"), " ", o.get("nothing"), " ", o.get("nobody"), " ", o.get("title"), " ", o.get("later"))
+	print(o.get("add") is Callable, " ", o.get("hurt") is Callable, " ", o.get("_process") is Callable, " ", o.get("told") is Signal)
+	o.free()
+
+func write(o: Object, name: StringName, value: Variant) -> void:
+	o.set(name, value)
+
+@reflect func writes() -> void:
+	var o := More.new()
+	write(o, "level", 2)
+	write(o, "later", 5)
+	write(o, "level", "text")
+	write(o, "add", 1)
+	write(o, "told", 1)
+	print(o.level, " ", o.later)
+	o.free()
+
+
+#> 6.3.2.1e 6.3.2.1b: nor is it asked for when its accessor fails
+#> needs Godot
+#> call failing()
+#>   ! IntDivByZero at `1 / zero`
+#>   <null>
+#>   ! IntDivByZero at `2 / zero`
+#>   goes on
+extends Node
+
+class Broken extends RefCounted:
+	var zero := 0
+	@reflect var bad: int:
+		get:
+			return 1 / zero
+		set(v):
+			print(2 / zero)
+
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return "hook"
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name)
+		return true
+
+@reflect func failing() -> void:
+	var o := Broken.new()
+	print(o.get("bad"))
+	o.set("bad", 1)
+	print("goes on")
+
+
+#> 6.5.2.1a 6.5.2.2a 6.3.1.2 6.3.2.1c: a leaf of an exported struct is never asked for, its root and what lies between are
+#> needs Godot
+#> call leaves()
+#>   1
+#>   2
+#>   <null>
+#>   <null>
+#> call others()
+#>   get hit
+#>   hook
+#>   get hit/aim
+#>   hook
+#>   get bag
+#>   hook
+#>   get hit/none
+#>   hook
+#>   get hit/damage/x
+#>   hook
+extends Node
+
+struct Aim:
+	var count: int = 2
+	var target: Node2D? = None
+
+struct Hit:
+	var damage: int = 1
+	var aim: Aim = Aim()
+
+struct Bag:
+	var size: int
+	var weight: int
+
+class Carries extends Node:
+	@export var hit: Hit = Hit()
+	@export @late var bag: Bag
+
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return "hook"
+
+func read_all(names: Array[StringName]) -> void:
+	var o := Carries.new()
+	for which in names:
+		print(o.get(which))
+	o.free()
+
+@reflect func leaves() -> void:
+	read_all([&"hit/damage", &"hit/aim/count", &"hit/aim/target", &"bag/size"])
+
+@reflect func others() -> void:
+	read_all([&"hit", &"hit/aim", &"bag", &"hit/none", &"hit/damage/x"])
+
+
+#> 6.5.2.1b 6.5.2.2a 6.3.2.1c: a value that a leaf refuses does not go to `_set`, whether the struct is there yet or not
+#> needs Godot
+#> call writes()
+#>   ! WriteRefused at `o.set(name, value)`
+#>   ! WriteRefused at `o.set(name, value)`
+#>   ! WriteRefused at `o.set(name, value)`
+#>   ! WriteRefused at `o.set(name, value)`
+#>   set hit 5
+#>   set hit/aim 6
+#>   set bag 7
+#>   4 2
+#>   3 <null>
+extends Node
+
+struct Aim:
+	var count: int = 2
+
+struct Hit:
+	var damage: int = 1
+	var aim: Aim = Aim()
+
+struct Bag:
+	var size: int
+	var weight: int
+
+class Carries extends Node:
+	@export var hit: Hit = Hit()
+	@export @late var bag: Bag
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name, " ", value)
+		return true
+
+func write(o: Object, name: StringName, value: Variant) -> void:
+	o.set(name, value)
+
+@reflect func writes() -> void:
+	var o := Carries.new()
+	write(o, "hit/damage", 4)
+	write(o, "hit/damage", "text")
+	write(o, "hit/damage", null)
+	write(o, "bag/size", 3)
+	write(o, "bag/size", "text")
+	write(o, "bag/size", null)
+	write(o, "hit", 5)
+	write(o, "hit/aim", 6)
+	write(o, "bag", 7)
+	print(o.hit.damage, " ", o.hit.aim.count)
+	print(o.get("bag/size"), " ", o.get("bag/weight"))
+	o.free()
+
+
+#> 6.3.2.1g 6.3.2.1c: `in` asks `_get`, and everything but null is an answer, also what counts as false
+#> needs Godot
+#> call within("zero")
+#>   get zero
+#>   true
+#> call within("no")
+#>   get no
+#>   true
+#> call within("empty")
+#>   get empty
+#>   true
+#> call within("none")
+#>   get none
+#>   false
+#> call within("process_priority")
+#>   get process_priority
+#>   true
+#> call within("level")
+#>   true
+#> call read("no")
+#>   get no
+#>   false
+extends Node
+
+class Answers extends Node:
+	@reflect var level: Variant = null
+
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		if name == &"zero":
+			return 0
+		if name == &"no":
+			return false
+		if name == &"empty":
+			return ""
+		return null
+
+@reflect func within(name: StringName) -> void:
+	var o := Answers.new()
+	print(name in o)
+	o.free()
+
+@reflect func read(name: StringName) -> void:
+	var o := Answers.new()
+	print(o.get(name))
+	o.free()
+
+
+#> 6.3.1 6.3.2.1a: the hooks have no name themselves
+#> needs Godot
+#> call asked()
+#>   false false
+#> call by_name("_get")
+#>   ! CallFailed at `o.call(name, "x")`
+#> call by_name("_set")
+#>   ! CallFailed at `o.call(name, "x")`
+#> call by_callable()
+#>   ! CallFailed at `Callable(o, "_get").call("x")`
+extends Node
+
+class Asks extends RefCounted:
+	func _get(name: StringName) -> Variant:
+		print("not reached")
+		return 1
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("not reached")
+		return true
+
+@reflect func asked() -> void:
+	var o := Asks.new()
+	print(o.has_method("_get"), " ", o.has_method("_set"))
+
+@reflect func by_name(name: StringName) -> void:
+	var o: Object = Asks.new()
+	print(o.call(name, "x"))
+	print("not reached")
+
+@reflect func by_callable() -> void:
+	var o: Object = Asks.new()
+	print(Callable(o, "_get").call("x"))
+	print("not reached")
+
+
+#> 2.6.3.3b 6.3.2.1c: written in the code they are methods like any other, and only a lookup goes on to the base
+#> needs Godot
+#> call through_self("low")
+#>   Top low
+#>   <null>
+#> call through_super("low")
+#>   Low low
+#>   2
+#> call by_name("both")
+#>   Top both
+#>   Low both
+#>   Low both
+#>   <null>
+#> call by_name("low by super")
+#>   Top low by super
+#>   Low low
+#>   2
+#> call store()
+#>   Low.set a 1
+#>   true
+#>   Top.set a 1
+#>   false
+extends Node
+
+class Low extends RefCounted:
+	func _get(name: StringName) -> Variant:
+		print("Low ", name)
+		return 2 if name == &"low" else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("Low.set ", name, " ", value)
+		return true
+
+class Top extends Low:
+	func _get(name: StringName) -> Variant:
+		print("Top ", name)
+		if name == &"both":
+			return super._get(name)
+		if name == &"low by super":
+			return super._get(&"low")
+		return null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("Top.set ", name, " ", value)
+		return false
+
+	func own(name: StringName) -> Variant:
+		return self._get(name)
+
+	func above(name: StringName) -> Variant:
+		return super._get(name)
+
+	func store() -> void:
+		print(super._set(&"a", 1))
+		print(_set(&"a", 1))
+
+@reflect func through_self(name: StringName) -> void:
+	print(Top.new().own(name))
+
+@reflect func through_super(name: StringName) -> void:
+	print(Top.new().above(name))
+
+@reflect func by_name(name: StringName) -> void:
+	print(Top.new().get(name))
+
+@reflect func store() -> void:
+	Top.new().store()
+
+
+#> 6.3.2.1 6.3.2.1c: what a hook reads and writes by name is a lookup of its own, from the derived class again
+#> needs Godot
+#> call reads("area")
+#>   Top.get area
+#>   Low.get area
+#>   Top.get side
+#>   area of 3
+#> call reads("again")
+#>   Top.get again
+#>   Low.get again
+#>   Top.get again
+#>   Low.get again
+#>   <null>
+#> call writes()
+#>   Top.set area 9
+#>   Low.set area 9
+#>   Top.set side 3
+#>   3
+extends Node
+
+class Low extends RefCounted:
+	var inside := false
+
+	func _get(name: StringName) -> Variant:
+		print("Low.get ", name)
+		if name == &"area":
+			return str("area of ", get("side"))
+		if name == &"again" and not inside:
+			inside = true
+			return get("again")
+		return null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("Low.set ", name, " ", value)
+		if name == &"area":
+			set("side", 3)
+			return true
+		return false
+
+class Top extends Low:
+	var side: Variant = 3
+
+	func _get(name: StringName) -> Variant:
+		print("Top.get ", name)
+		return side if name == &"side" else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("Top.set ", name, " ", value)
+		if name == &"side":
+			side = value
+			return true
+		return false
+
+@reflect func reads(name: StringName) -> void:
+	print(Top.new().get(name))
+
+@reflect func writes() -> void:
+	var o := Top.new()
+	o.side = 0
+	o.set("area", 9)
+	print(o.side)
+
+
+# §4.1.3 puts the error where the call number 1025 is written, and §6.3.2 has no expression for what the engine calls:
+# the name in the hook and the hook's own line are the same line here, so that both readings agree.
+#> 4.1.3.2a 6.3.2.1e: a hook that asks for the same name without end is one error, and whoever asked first goes on
+#> needs Godot
+#> call reads()
+#>   ! CallDepth at `func _get(name: StringName) -> Variant: return get(name)`
+#>   <null>
+#>   goes on
+#> call writes()
+#>   ! CallDepth at `func _set(name: StringName, value: Variant) -> bool: set(name, value); return true`
+#>   goes on
+extends Node
+
+class Endless extends RefCounted:
+	func _get(name: StringName) -> Variant: return get(name)
+
+	func _set(name: StringName, value: Variant) -> bool: set(name, value); return true
+
+@reflect func reads() -> void:
+	print(Endless.new().get("x"))
+	print("goes on")
+
+@reflect func writes() -> void:
+	Endless.new().set("x", 1)
+	print("goes on")
+
+
+# `deep` is the first call. The hook that gets a name of n letters is number n + 1.
+#> 4.1.3.2a 4.1.3.2b1: each hook is one call, whatever the engine calls between two of them
+#> needs Godot
+#> call deep(1023)
+#>   end
+#> call deep(1024)
+#>   ! CallDepth at `func _get(name: StringName) -> Variant: return "end" if str(name).length() >= last else get(str(name) + "x")`
+#>   <null>
+#> call deep(1023)
+#>   end
+extends Node
+
+class Longer extends RefCounted:
+	var last := 0
+	func _get(name: StringName) -> Variant: return "end" if str(name).length() >= last else get(str(name) + "x")
+
+@reflect func deep(last: int) -> void:
+	var o := Longer.new()
+	o.last = last
+	print(o.get("x"))
+
+
+#> 6.3.2.1 5.3.1a1 6.3.2.1f: a hook is an entry of its own, so what it has started is stopped before the reader has the answer
+#> needs Godot
+#> call reads()
+#>   a starts
+#>   drop a
+#>   1
+#>   after
+extends Node
+
+class Starts extends RefCounted:
+	signal go()
+
+	async func wait() -> void:
+		var held := Item.new("a")
+		print("a starts")
+		await go
+		print("not reached")
+
+	func _get(name: StringName) -> Variant:
+		var t := wait()
+		return 1
+
+@reflect func reads() -> void:
+	print(Starts.new().get("x"))
+	print("after")
+
+
+#> 5.1.2.2b2 6.3.2.1c: the hooks are there as soon as the object has its script, so also for its own `_init`
+#> needs Godot
+#> call made()
+#>   set early 1
+#>   get early
+#>   1
+extends Node
+
+class Early extends RefCounted:
+	var kept: Variant = null
+
+	func _init() -> void:
+		set("early", 1)
+		print(get("early"))
+
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return kept
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name, " ", value)
+		kept = value
+		return true
+
+@reflect func made() -> void:
+	var o := Early.new()
+
+
+#> 2.6.3.2c 2.6.3.2d 3.2.2c 3.2.2d: a hook may take more, promise more and leave out the types that the engine's has
+#> needs Godot
+#> call wide()
+#>   true x
+#>   7
+#>   true script
+#>   true
+#>   set x 5 1
+#>   goes on
+#> call narrow("one")
+#>   1
+#> call narrow("two")
+#>   Low two
+#>   low
+extends Node
+
+class Wide extends RefCounted:
+	func _get(name: Variant) -> int:
+		print(name is StringName, " ", name)
+		return 7
+
+	func _set(name, value, more := 1):
+		print("set ", name, " ", value, " ", more)
+		return true
+
+class Low extends RefCounted:
+	func _get(name: StringName) -> Variant:
+		print("Low ", name)
+		return "low"
+
+class Narrow extends Low:
+	func _get(name: StringName) -> int?:
+		return 1 if name == &"one" else None
+
+@reflect func wide() -> void:
+	var o := Wide.new()
+	print(o.get("x"))
+	print("script" in o)
+	o.set("x", 5)
+	print("goes on")
+
+@reflect func narrow(name: StringName) -> void:
+	print(Narrow.new().get(name))
+
+
+#> 2.7.3.3a 6.3.1.1 6.3.2.1c: the hooks of a class with type parameters are those of the object's own arguments
+#> needs Godot
+#> call numbers()
+#>   [1]
+#>   0
+#> call words()
+#>   Words held
+#>   ["a"]
+#>   Words size
+#>   0
+extends Node
+
+class Box[T] extends RefCounted:
+	var held: Array[T] = []
+
+	func _get(name: StringName) -> Variant:
+		if name == &"held":
+			return str(held)
+		return held.size() if name == &"size" else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		if name == &"size" and value is int:
+			held.clear()
+			return true
+		return false
+
+class Words extends Box[String]:
+	func _get(name: StringName) -> Variant:
+		print("Words ", name)
+		return null
+
+@reflect func numbers() -> void:
+	var o := Box[int].new()
+	o.held.append(1)
+	print(o.get("held"))
+	o.set("size", 0)
+	print(o.get("size"))
+
+@reflect func words() -> void:
+	var o := Words.new()
+	o.held.append("a")
+	print(o.get("held"))
+	o.set("size", 0)
+	print(o.get("size"))
+
+
+#> 2.6.3.3b 6.3.2.1c: a class that leaves the hook to those below it has none to be asked
+#> needs Godot
+#> call reads("x")
+#>   get x
+#>   1
+#> call reads("y")
+#>   get y
+#>   <null>
+extends Node
+
+@abstract class Low extends RefCounted:
+	@abstract func _get(name: StringName) -> Variant
+
+class Top extends Low:
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return 1 if name == &"x" else null
+
+@reflect func reads(name: StringName) -> void:
+	print(Top.new().get(name))
+
+
+#> 6.3.2.1c 7.1.2c2: a path starts with a name for the hooks, and a part of the value is changed in a copy of it
+#> needs Godot
+#> call by_path()
+#>   get spot
+#>   set spot (9, 2)
+#>   get spot
+#>   2
+#>   (9, 2)
+extends Node
+
+class Keeps extends RefCounted:
+	var spot := Vector2i(1, 2)
+
+	func _get(name: StringName) -> Variant:
+		print("get ", name)
+		return spot if name == &"spot" else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name, " ", value)
+		if name == &"spot" and value is Vector2i:
+			spot = value
+			return true
+		return false
+
+@reflect func by_path() -> void:
+	var o := Keeps.new()
+	o.set_indexed("spot:x", 9)
+	print(o.get_indexed("spot:y"))
+	print(o.spot)
+
+
+#> 6.3.2.1c: `set_deferred` asks `_set` when the frame ends
+#> needs Godot
+#> call later()
+#>   sent
+#> frame
+#>   set hidden_value 5
+#> call shown()
+#>   5
+extends Node
+
+class Keeps extends RefCounted:
+	var hidden_value: Variant = 0
+
+	func _set(name: StringName, value: Variant) -> bool:
+		print("set ", name, " ", value)
+		hidden_value = value
+		return true
+
+var kept := Keeps.new()
+
+@reflect func later() -> void:
+	kept.set_deferred("hidden_value", 5)
+	print("sent")
+
+@reflect func shown() -> void:
+	print(kept.hidden_value)

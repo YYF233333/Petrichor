@@ -57,6 +57,7 @@ inductive Misuse where
   | type
   /-- By name, the host could not tell which type arguments are meant (§6.3.1). -/
   | generic
+  | hook (name : NameId)
   deriving DecidableEq, Repr, Inhabited
 
 inductive Modifier where

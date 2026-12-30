@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://asks.pet" id="1"]
+
+[node name="Asked" type="Node2D"]
+script = ExtResource("1")
+position = Vector2(1, 2)
+hidden_value = 5
+hit = 6
+hit/damage = 7
+nowhere = 8
+broken = 9
+level = 10

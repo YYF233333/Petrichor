@@ -293,6 +293,18 @@ bool GodotFacts::binds(const std::string &p_name) const {
 	return p_name == "signal.wait_raw" || p_name == "task.delay" || p_name == "task.of" || p_name == "task.all" || p_name == "task.any" || starts_with(p_name, "signal.engine.") || starts_with(p_name, "signal.of.") || library::has_row(p_name) || is_engine_row(p_name) || is_static_row(p_name) || starts_with(p_name, "rt.fail_with.");
 }
 
+bool library::free_refused(uint64_t p_id) {
+	if (is_counted(p_id)) {
+		return true;
+	}
+	for (const auto *l = exec::this_thread().lent; l; l = l->outer) {
+		if (l->object == p_id) {
+			return true;
+		}
+	}
+	return false;
+}
+
 namespace {
 
 // Calls ----------------------------------------------------------------------------
@@ -485,13 +497,9 @@ uint32_t singleton(exec::Thread &, void *p_name, const Slot *, Slot *r_payload) 
 	return 0;
 }
 
-uint32_t free_object(exec::Thread &p_thread, void *, const Slot *p_args, Slot *r_payload) {
+uint32_t free_object(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
 	const GDExtensionObjectPtr object = p_args[0] ? gdextension_interface::object_get_instance_from_id(p_args[0]) : nullptr;
-	bool refused = object && library::is_counted(p_args[0]);
-	for (const exec::Thread::Lent *l = p_thread.lent; l; l = l->outer) {
-		refused = refused || l->object == p_args[0];
-	}
-	if (!object || refused) {
+	if (!object || library::free_refused(p_args[0])) {
 		r_payload[0] = Runtime::fault(object ? "FreeRefused" : "ObjectFreed");
 		return 1;
 	}

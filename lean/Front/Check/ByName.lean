@@ -114,9 +114,7 @@ def along (at_ : Place) : View → List String → Judge St (Option View)
 into it. -/
 def property (at_ : Place) (of : View) (path : String) (isPath : Bool) (value : Option Nat) : Judge St (List (Nat × Meant)) := do
   let .cls k _ := of | return []
-  -- With a hook any name can be one.
-  for hook in ["_get", "_set"] do
-    if let some (.script ..) ← member of (← .fact (.name hook)) then return []
+  if ← hasPropertyHook k then return []
   let first :: rest := (if isPath then (path.splitOn ":").dropWhile (·.isEmpty) else [path]) | return []
   let into (t : Option View) : List (Nat × Meant) := match value, t with
     | some i, some t => [(i, .goes t)]

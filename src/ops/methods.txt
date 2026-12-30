@@ -425,7 +425,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.3 | C.m as a value -> func(...) | ask func.static.script.C.func.f() of the entry that sets C up and calls m, func.static.engine.Class.m.script.C.func.f() for one of the engine, of an entry that asks engine.call.Class.method | -
 3.3 | x.m as a value, m static -> func(...) | ask func.static.script.C.self.m(#0), which looks into the slot | BindingTerminated
 3.3 | C.new as a value -> func(...) | ask func.static.new.script.C.script.C.func.f(), func.static.engine.Class.m.script.C.func.f() for a class of the engine, of an entry that makes the object | -
-3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; ObjectFreed; CallFailed for call
+3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call; ObjectFreed FreeRefused; CallFailed for call
 3.3 | Callable.bind(...), and the other methods of Callable -> Callable | ask Callable.bindv(#0, ...) and alike, by the rule | -
 3.4.1 | Signal[P].connect(func(...), int = 0) -> () | ask signal.connect(#0, #1, #2), signal.connect_async for an async method. What #1 gives is dropped, and it stays the same function | ConnectFailed BindingTerminated ForeignThread
 3.4.1 | Signal[P].disconnect(func(...)) -> () | ask signal.disconnect(#0, #1), whose function can have more parameters behind those of the signal | ConnectFailed BindingTerminated
@@ -454,7 +454,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 6.2 | Class.try_m(...) -> Result[T, Error] | ask engine.try.Class.method(...), which reads the error code itself | -
 6.2 | obj.free() -> () | ask engine.free(#0) | ObjectFreed FreeRefused
 2.6.1 | WeakRef.get_ref() -> T? | ask object.weakref_get(#0) | -
-6.3.2 | obj.call(name, ...), callv(name, Array) -> Variant | ask object.call(#0, #1, the arguments as an array) | ObjectFreed CallFailed
+6.3.2 | obj.call(name, ...), callv(name, Array) -> Variant | ask object.call(#0, #1, the arguments as an array) | ObjectFreed FreeRefused CallFailed
 6.3.2 | obj.get(name) -> Variant | ask object.get(#0, #1) | ObjectFreed
 6.3.2 | obj.set(name, Variant) -> () | ask object.set(#0, #1, #2) | ObjectFreed
 6.3.2 | obj.call_deferred(name, ...) -> Variant | ask object.call_deferred(#0, #1, the arguments as an array) | ObjectFreed CallFailed

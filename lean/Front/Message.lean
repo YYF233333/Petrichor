@@ -1,6 +1,7 @@
 module
 
 public import Front.Issue
+public import Front.Signature
 public import Front.Text
 
 public section
@@ -226,6 +227,7 @@ def Misuse.text (v : About) (d : DeclId) (also : List Stand) (n : NameId) : Misu
   | .generic =>
     let own := ((v.decl? d).map (·.typeParams)).getD []
     s!"The engine cannot say what {listed (own.map v.text)} is when it calls this function. Remove @{name} or the type parameter."
+  | .hook f => s!"The engine calls {nameOf v f} directly. Move @{name} to a separate function for calls by name."
 where
   name := v.text n
 
@@ -570,8 +572,8 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .badPattern t => s!"This pattern can never match {typeOf v t}."
   | .alternatives n => s!"Every alternative of this branch must bind {nameOf v n}, with the same type."
   | .noNode path => s!"A scene that uses this class has no node {quoted path}."
-  | .notByName n => s!"The engine finds {nameOf v n} by its name only if it is marked @reflect."
-  | .notRpc n => s!"A remote call to {nameOf v n} requires a method marked @rpc."
+  | .notByName n => byName n false
+  | .notRpc n => byName n true
   | .exportPrefix path => s!"{quoted path} names a struct. Use the full path to an exported field under {quoted (path ++ "/")}."
   | .mount why => why.text v "the object is a"
   | .internal what =>
@@ -586,6 +588,11 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .orphanFields ns =>
     s!"{listed (ns.map v.text)} {if ns.length == 1 then "has" else "have"} no value yet. Set {if ns.length == 1 then "it" else "them"} before you use this scene."
   | .animationTarget => "An animation finds no node there in this scene."
+where
+  byName (n : NameId) (rpc : Bool) : String :=
+    if Front.layeredHook (v.text n) then s!"The engine calls {nameOf v n} directly. It cannot be called by name."
+    else if rpc then s!"A remote call to {nameOf v n} requires a method marked @rpc."
+    else s!"The engine finds {nameOf v n} by its name only if it is marked @reflect."
 
 /-- What a scene or a resource names is in a script, and is repaired there or in the inspector. -/
 def Issue.savedText (v : About) (at_ : Stand) (also : List Stand) (i : Issue) : String :=
@@ -606,6 +613,7 @@ def Issue.savedText (v : About) (at_ : Stand) (also : List Stand) (i : Issue) : 
   | _, i => i.text v ⟨0, 0⟩ also
 where
   shown (does what : String) (n : NameId) : String :=
+    if Front.layeredHook (v.text n) then i.text v ⟨0, 0⟩ also else
     let home := match homesOf v also with | c :: _ => s!" in {quoted c}" | [] => ""
     s!"A scene can only {does} marked {what}. Add {what} to {nameOf v n}{home}."
 
