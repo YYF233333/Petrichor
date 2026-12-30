@@ -274,6 +274,11 @@ Slot ensure(exec::Thread &p_thread, Side &r_class, std::string &r_why) {
 }
 
 uint32_t ensure_class(exec::Thread &p_thread, void *p_class, const Slot *, Slot *r_payload) {
+	// A method list cannot use a default that reaches a static trigger, even if the class is ready.
+	if (current_ctx().evaluation == Ctx::Evaluation::METHOD_LIST) {
+		r_payload[0] = Runtime::fault("StaticFailed");
+		return 1;
+	}
 	std::string why;
 	const Slot failed = ensure(p_thread, *static_cast<Side *>(p_class), why);
 	if (failed) {
@@ -371,7 +376,7 @@ bool prepare_constants(const exec::Image &p_image, std::string &r_error) {
 				continue;
 			}
 		}
-		auto out = Runtime::get().run_initializer(exec::this_thread(), entry, true);
+		auto out = Runtime::get().run_initializer(exec::this_thread(), entry, Ctx::Evaluation::CONSTANT);
 		if (out.status != exec::Outcome::DONE) {
 			r_error = "could not evaluate " + variable;
 			return false;

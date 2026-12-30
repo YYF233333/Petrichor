@@ -892,11 +892,14 @@ void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fa
 
 void Runtime::on_fault(const exec::EntryInfo &p_entry, Slot p_fault, exec::Raised &r_at) {
 	const Ctx owner = current_ctx();
+	if (owner.evaluation == Ctx::Evaluation::METHOD_LIST) {
+		return;
+	}
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		seal(owner);
 	}
-	if (owner.constant) {
+	if (owner.evaluation == Ctx::Evaluation::CONSTANT) {
 		return;
 	}
 	report(p_fault, r_at, owner.task() ? owner.task()->entry : p_entry.name);
@@ -1478,11 +1481,15 @@ std::string error_text(Slot p_fault, const exec::Raised &p_at) {
 
 } // namespace
 
-exec::Outcome Runtime::run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, bool p_constant, Slot *r_field) {
+exec::Outcome Runtime::run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, Ctx::Evaluation p_evaluation, Slot *r_field) {
 	const std::shared_ptr<const exec::Image> keep = p_entry.image->hold();
-	drain();
+	// A list runs a non-final constant expression. It owns no tasks and must not resume other ones.
+	const bool listing = p_evaluation == Ctx::Evaluation::METHOD_LIST;
+	if (!listing) {
+		drain();
+	}
 	Ctx ctx = Ctx::sync(next_scope++);
-	ctx.constant = p_constant;
+	ctx.evaluation = p_evaluation;
 	const exec::TypeRecord &layout = *p_entry.info().params.front();
 	std::vector<Slot> args(layout.width + (r_field ? 1 : 0)); // Field defaults take inConst = false.
 	ctx.write(layout, args.data());
@@ -1490,6 +1497,9 @@ exec::Outcome Runtime::run_initializer(exec::Thread &p_thread, exec::EntryRef p_
 	{
 		const Entered in(ctx);
 		out = exec::run_sync(p_thread, *p_entry.image, p_entry.entry, args.data(), p_thread.asking());
+	}
+	if (listing) {
+		return out;
 	}
 	finish(ctx, p_entry, out);
 	if (!r_field) {
@@ -1508,7 +1518,7 @@ Slot library::field_default(exec::Thread &p_thread, exec::EntryRef p_entry, Slot
 		p_entry.image->group->domain->on_fault(p_entry, fault, at);
 		return p_thread.raise(fault, std::move(at));
 	}
-	exec::Outcome out = Runtime::get().run_initializer(p_thread, p_entry, false, r_value);
+	exec::Outcome out = Runtime::get().run_initializer(p_thread, p_entry, Ctx::Evaluation::NORMAL, r_value);
 	if (out.status != exec::Outcome::DONE || out.exit == k::ExitKind::STOP) {
 		return Runtime::fault("CallFailed");
 	}
@@ -1516,7 +1526,7 @@ Slot library::field_default(exec::Thread &p_thread, exec::EntryRef p_entry, Slot
 }
 
 Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why) {
-	exec::Outcome out = run_initializer(p_thread, p_entry, false);
+	exec::Outcome out = run_initializer(p_thread, p_entry, Ctx::Evaluation::NORMAL);
 	if (out.status == exec::Outcome::STUCK) {
 		report_stuck(p_entry.info().name);
 		r_why = "StaticFailed";

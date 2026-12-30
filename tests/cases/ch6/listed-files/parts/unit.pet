@@ -1,0 +1,4 @@
+# Says when it is set up.
+
+static func _static_init() -> void:
+	print("Unit")

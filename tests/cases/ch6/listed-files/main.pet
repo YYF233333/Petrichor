@@ -1,0 +1,131 @@
+# §6.3.2 point 2 with several files: defaults that name another script, a scene or a resource, and a base elsewhere.
+
+const UNIT = preload("parts/unit.pet")
+const LEAF := preload("parts/leaf.tscn")
+const RAMP := preload("parts/ramp.tres")
+
+func listed(methods: Array[Dictionary], name: String) -> void:
+	for m in methods:
+		if m["name"] == name:
+			print(m["default_args"])
+
+func args_of(methods: Array[Dictionary], name: String) -> Array:
+	for m in methods:
+		if m["name"] == name:
+			return (m["default_args"] as Array).unwrap()
+	return []
+
+func own_list() -> Array[Dictionary]:
+	return (get_script() as Script).unwrap().get_script_method_list()
+
+
+class Mid extends PartsBase:
+	func take(n: int = SIZE * 2, far: float = sqrt(9.0), items: Array[int] = [SIZE]) -> void:
+		print(n, " ", far, " ", items)
+
+class Low extends Mid:
+	pass
+
+#> 6.3.2.2b 6.3.1 5.2.1b: a base in another file gives its defaults, a class below it its own, and neither list sets the base up
+#> needs Godot
+#> call from_base("take")
+#>   [4, <null>, <null>]
+#>   [8, 3.0, [4]]
+#>   [8, 3.0, [4]]
+#>   before
+#>   PartsBase
+#>   [4, <null>, <null>]
+#>   4 2.0 [1]
+#>   [8, 3.0, [4]]
+#>   8 3.0 [4]
+#>   [8, 3.0, [4]]
+#>   8 3.0 [4]
+@reflect func from_base(name: StringName) -> void:
+	for s: Script in [PartsBase, Mid, Low]:
+		listed(s.get_script_method_list(), name)
+	print("before")
+	for o: PartsBase in [PartsBase.new(), Mid.new(), Low.new()]:
+		listed(o.get_method_list(), name)
+		o.call(name)
+
+
+@reflect func uses(n: int = PartsBase.SIZE, far: float = PartsBase.FAR, items: Array[int] = PartsBase.ITEMS, first: int = PartsBase.ITEMS[0]) -> void:
+	print(n, " ", far, " ", items, " ", first)
+
+#> 6.3.2.2b 3.6.3.3a 3.6.3.3b: of the constants of another file the list has those that are known without its class
+#> needs Godot
+#> call from_constants()
+#>   [4, <null>, <null>, <null>]
+#>   [4, <null>, <null>, <null>]
+#> call uses()
+#>   PartsBase
+#>   4 2.0 [1] 1
+@reflect func from_constants() -> void:
+	listed(get_method_list(), "uses")
+	listed(own_list(), "uses")
+
+
+@reflect func loads(a: Script = preload("parts/unit.pet"), b: Script = UNIT, c: PackedScene = preload("parts/leaf.tscn"), d: Resource = preload("parts/ramp.tres"), e: Array[Resource] = [preload("parts/ramp.tres")], g: PackedScene = LEAF, h: Resource = RAMP) -> void:
+	print(a == b, " ", c == g, " ", d == h, " ", e[0] == h)
+
+func loads_seen(xs: Array) -> void:
+	print(xs[0] == UNIT, " ", xs[1] == UNIT, " ", xs[2] == LEAF, " ", xs[3] == RAMP, " ", (xs[4] as Array).unwrap()[0] == RAMP, " ", xs[5], " ", xs[6])
+
+#> 6.3.2.2b 6.6.3.2a 3.6.3.3a 3.6.3.3b: what `preload` gives there is in the list, itself and no copy, a constant with it only if it is a script
+#> needs Godot
+#> call from_preload()
+#>   true true true true true <null> <null>
+#>   true true true true true <null> <null>
+#> call loads()
+#>   true true true true
+@reflect func from_preload() -> void:
+	loads_seen(args_of(get_method_list(), "loads"))
+	loads_seen(args_of(own_list(), "loads"))
+
+
+#> 6.3.2.2b 6.6.3.2a: two scripts can each be a default of the other, and are let go of when the engine ends
+#> needs Godot
+#> call from_ring("meet")
+#>   true true
+#>   true true
+#>   true true
+#>   true true
+@reflect func from_ring(name: StringName) -> void:
+	ring_seen(args_of(RingA.new().get_method_list(), name), RingB, RingA)
+	ring_seen(args_of(RingB.new().get_method_list(), name), RingA, RingB)
+	var s: Script = RingA
+	ring_seen(args_of(s.get_script_method_list(), name), RingB, RingA)
+	s = RingB
+	ring_seen(args_of(s.get_script_method_list(), name), RingA, RingB)
+
+func ring_seen(xs: Array, other: Script, own: Script) -> void:
+	print(xs[0] == other, " ", xs[1] == own)
+
+
+class Paints:
+	@reflect func paint(by: Script? = None, over: Resource? = None) -> void:
+		pass
+
+class PaintsRamp extends Paints:
+	func paint(by: Resource? = preload("parts/ramp.tres"), over: Resource? = preload("parts/ramp.tres")) -> void:
+		print(by == RAMP, " ", over == RAMP)
+
+class PaintsUnit extends Paints:
+	func paint(by: Resource? = preload("parts/unit.pet"), over: Resource? = None) -> void:
+		print(by == UNIT, " ", over == None)
+
+#> 6.3.2.2b 2.6.3.1c: a resource of another class than the published one is no value for it
+#> needs Godot
+#> call from_wider("paint")
+#>   true false true
+#>   true false true
+#>   true true
+#>   false true false
+#>   false true false
+#>   true true
+@reflect func from_wider(name: StringName) -> void:
+	for o: Paints in [PaintsRamp.new(), PaintsUnit.new()]:
+		for methods: Array[Dictionary] in [o.get_method_list(), (o.get_script() as Script).unwrap().get_script_method_list()]:
+			var xs := args_of(methods, name)
+			print(xs[0] == null, " ", xs[0] == UNIT, " ", xs[1] == RAMP)
+		o.call(name)

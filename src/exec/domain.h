@@ -62,6 +62,7 @@ struct Class {
 	// What the host enters by a name, of the class itself: `m` for a method and `x.get` and
 	// `x.set` for a property, in the order of the program.
 	std::vector<std::pair<std::string, EntryRef>> host;
+	std::unordered_map<std::string, EntryRef> defaults; // m._i of a method published or overridden here.
 	std::vector<const k::HostProperty *> properties; // How the host shows those, of the class itself.
 	std::vector<const k::HostSignal *> signals;
 	std::vector<const k::HostRpc *> rpcs;

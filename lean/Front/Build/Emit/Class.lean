@@ -464,6 +464,19 @@ def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M
         pure (.seq (← bound env.toScope (.values [])) (← checkDepth))
       return .seq pre body
 
+/-- Only the optional positions of the published signature get rows. The expression and its type
+belong to the implementation (§6.3.2 point 2). -/
+def methodDefaults (cls : DeclId) (asked runs : Func) : M (List CoreE.EEntry) := do
+  unless runs.body do return []
+  let mut entries := []
+  for i in List.range' asked.req.length asked.opt.length do
+    let some { code := .value e, constantDefault := true, .. } ← bodyOf runs.decl (.default i) runs.given | continue
+    let callee := Callee.given cls runs.name i e.type
+    implement cls s!"default.{runs.name}.{index i}" callee
+    let made ← entry cls callee [] fun env => kept env e
+    entries := made :: entries
+  return entries.reverse
+
 /-- The host reads and writes the variable, by its accessors where it has them. -/
 def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
   unless (m.type matches .struct_ ..) || crosses (← read).externals .value m.type do stop "a reflected property of this type is not supported yet"
@@ -540,7 +553,8 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   -- An item can be of a type that the host has no form for (§2.6.3 point 2). Then only code here goes over the object.
   let hosted := (cs.hostsOf c).filter fun (asked, _, _) =>
     asked.name != "_iter_get" || crosses known .value (asked.hostResult.elim asked.gives (·.gives))
-  let functionsOfHost ← hosted.mapM fun (asked, runs, adapt) => hostedFunction c.decl asked runs adapt
+  let functionsOfHost ← hosted.flatMapM fun (asked, runs, adapt) => do
+    return (← hostedFunction c.decl asked runs adapt) :: (← methodDefaults c.decl asked runs)
   let inherited := c.inheritedReads.filterMap fun name => do
     let (_, m) ← cs.variable? c name
     guard m.computed

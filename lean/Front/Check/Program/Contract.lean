@@ -336,6 +336,7 @@ structure Body where
   vars : List Var
   code : Code
   closures : List Closure := []
+  constantDefault : Bool := false
 
 /-! ## What a class is made of -/
 

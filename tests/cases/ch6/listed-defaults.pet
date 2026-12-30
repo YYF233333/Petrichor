@@ -1,0 +1,520 @@
+#> each case is a program
+# §6.3.2 point 2: which defaults the list of methods gives, and how. `listed` asks the object and then its script.
+
+
+#> 6.3.2.2b 3.6.3.3a: a default that is a known value stands in the list, that of an enum as its number
+#> needs Godot
+#> call f()
+#>   [3, -1, true, "x", &"y", ^"a/b", (1.0, 2.0), (1.0, 0.0, 0.0, 1.0), 2]
+#>   [3, -1, true, "x", &"y", ^"a/b", (1.0, 2.0), (1.0, 0.0, 0.0, 1.0), 2]
+enum Way { LEFT = 1, RIGHT = 2 }
+
+@reflect func take(a: int = 3, b: int = -1, c: bool = true, d: String = "x", e: StringName = &"y", g: NodePath = ^"a/b", h: Vector2 = Vector2(1, 2), i: Color = Color.RED, j: Way = Way.RIGHT) -> void:
+	pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	listed(self, "take")
+
+
+#> 6.3.2.2b 3.6.3.3a: numbers at the limits, texts with signs of their own and larger values come whole
+#> needs Godot
+#> call f()
+#>   [0.1, 9223372036854775807, inf, nan]
+#>   true
+#>   [(1, 2), (0.0, 1.0, 0.0), [P: (0.0, 0.0), S: (1.0, 2.0)], [X: (1.0, 0.0), Y: (0.0, 1.0), O: (3.0, 4.0)]]
+#>   true
+#>   [0.1, 9223372036854775807, inf, nan]
+#>   true
+#>   [(1, 2), (0.0, 1.0, 0.0), [P: (0.0, 0.0), S: (1.0, 2.0)], [X: (1.0, 0.0), Y: (0.0, 1.0), O: (3.0, 4.0)]]
+#>   true
+const TEXT := "a \"b\"\n\\ 中 = ;"
+
+@reflect func numbers(a: float = 0.1, b: int = 9223372036854775807, c: float = INF, d: float = NAN) -> void:
+	pass
+
+@reflect func texts(a: String = "a \"b\"\n\\ 中 = ;", b: StringName = &"a b/中") -> void:
+	pass
+
+@reflect func larger(a: Vector2i = Vector2i(1, 2), b: Vector3 = Vector3.UP, c: Rect2 = Rect2(0, 0, 1, 2), d: Transform2D = Transform2D(Vector2(1, 0), Vector2(0, 1), Vector2(3, 4))) -> void:
+	pass
+
+@reflect func turned(a: Basis = Basis(Vector3(0, 1, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1)), b: Projection = Projection.IDENTITY) -> void:
+	pass
+
+func show(methods: Array[Dictionary]) -> void:
+	for name: String in ["numbers", "texts", "larger", "turned"]:
+		for m in methods:
+			if m["name"] == name:
+				var args := (m["default_args"] as Array).unwrap()
+				match name:
+					"texts": print(args[0] == TEXT and args[1] == &"a b/中")
+					"turned": print(args[0] == Basis(Vector3(0, 1, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1)) and args[1] == Projection.IDENTITY)
+					_: print(args)
+
+@reflect func f() -> void:
+	show(get_method_list())
+	show((get_script() as Script).unwrap().get_script_method_list())
+
+
+#> 6.3.2.2b 3.6.3.3a: a constant with a known value is one, also of another class, which is not set up, or taken out of a container where it is declared
+#> needs Godot
+#> call f()
+#>   [2, 4, 4, 7, 9, 5, 6, 2, (1.0, 1.0), 3]
+#>   [2, 4, 4, 7, 9, 5, 6, 2, (1.0, 1.0), 3]
+struct Pair:
+	var a: int = 0
+
+const SIZE := 2
+const WIDE := true
+const ITEMS := [7, 8]
+const FIRST := ITEMS[0]
+const PAIR := Pair(a = 5)
+const MAYBE: int? = Some(6)
+
+class Table:
+	const SIZE := 4
+	const ITEMS := [9]
+	const FIRST := ITEMS[0]
+
+	static func _static_init() -> void:
+		print("Table")
+
+@reflect func take(a: int = SIZE, b: int = SIZE * 2, c: int = Table.SIZE, d: int = FIRST, e: int = Table.FIRST, g: int = PAIR.a, h: int? = MAYBE, i: int = SIZE if WIDE else 0, j: Vector2 = Vector2.ONE, k: Node.ProcessMode = Node.ProcessMode.PROCESS_MODE_ALWAYS) -> void:
+	pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	listed(self, "take")
+
+
+#> 6.3.2.2b 3.1.1.2a 3.1.1.2b 3.1.1.2c 3.2.1: a default that is converted stands there as the parameter gets it
+#> needs Godot
+#> call f()
+#>   [1.0, 2.0, 2.0, 1.0, 2, &"y", "x", ^"a/b", (1.0, 2.0)]
+#>   [1.0, 2.0, 2.0, 1.0, 2, &"y", "x", ^"a/b", (1.0, 2.0)]
+enum Way { LEFT = 1, RIGHT = 2 }
+
+const SIZE := 2
+
+@reflect func take(a: float = 1, b: float = SIZE, c: float = Way.RIGHT, d: float? = 1, e: int = Way.RIGHT, g: StringName = "y", h: String = &"x", i: NodePath = "a/b", j: Vector2 = Vector2i(1, 2)) -> void:
+	pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	listed(self, "take")
+
+
+#> 6.3.2.2b 6.1.1d: an optional and a Variant have the value itself, or null
+#> needs Godot
+#> call f()
+#>   [3, 4, <null>, <null>, 5, "x", <null>, 2, [1, "a"]]
+#>   [3, 4, <null>, <null>, 5, "x", <null>, 2, [1, "a"]]
+enum Way { LEFT = 1, RIGHT = 2 }
+
+@reflect func take(a: int? = 3, b: int? = Some(4), c: int? = None, d: Node? = None, e: Variant = 5, g: Variant = "x", h: Variant = null, i: Variant = Way.RIGHT, j: Variant = [1, "a"]) -> void:
+	pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	listed(self, "take")
+
+
+#> 6.3.2.2b 6.1.2.2c: a container that is written there is in the list, with the kinds of the parameter, and can be written to
+#> needs Godot
+#> call f()
+#>   [[], [1, 2], [2], [], [], [[1]], [1.0, 2.0], {  }, { "a": [1] }, [1, 2], ["x"]]
+#>   0 2 2 24Node2D 24RefCounted* 28<2> 3 0:0 4:28 30 34
+#>   [[], [1, 2], [2], [], [], [[1]], [1.0, 2.0], {  }, { "a": [1] }, [1, 2], ["x"]]
+#>   0 2 2 24Node2D 24RefCounted* 28<2> 3 0:0 4:28 30 34
+enum Way { LEFT = 1, RIGHT = 2 }
+
+class Unit:
+	pass
+
+@reflect func take(a: Array = [], b: Array[int] = [1, 2], c: Array[Way] = [Way.RIGHT], d: Array[Node2D?] = [], e: Array[Unit] = [], g: Array[Array[int]] = [[1]], h: Array[float] = [1, 2], i: Dictionary = {}, j: Dictionary[String, Array] = {"a": [1]}, k: PackedInt32Array = [1, 2], l: PackedStringArray = ["x"]) -> void:
+	pass
+
+# For an array the kind of its items with the name of their class, `*` if that is Unit, and in `<>` the same for
+# its first item. For a dictionary the kinds of its keys and values, for the rest its own. `!` if it is read-only.
+func kinds(v: Variant) -> String:
+	if v is Array:
+		var inner := "<" + kinds(v[0]) + ">" if v.size() > 0 and v[0] is Array else ""
+		return str(v.get_typed_builtin()) + str(v.get_typed_class_name()) + ("*" if v.get_typed_script() == Unit else "") + inner + ("!" if v.is_read_only() else "")
+	if v is Dictionary:
+		return str(v.get_typed_key_builtin()) + ":" + str(v.get_typed_value_builtin()) + ("!" if v.is_read_only() else "")
+	return str(typeof(v))
+
+@reflect func f() -> void:
+	for m in get_method_list() + (get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == "take":
+			var args := (m["default_args"] as Array).unwrap()
+			print(args)
+			var all: PackedStringArray = []
+			for v in args:
+				all.append(kinds(v))
+			print(" ".join(all))
+
+
+#> 6.3.2.2b 3.6.3.3b: a constant that is only there when its class is set up has a placeholder, and so has what is taken out of it, also in the same class
+#> needs Godot
+#> call f()
+#>   [<null>, <null>, <null>, <null>, <null>, <null>, <null>, <null>]
+#>   [<null>, <null>, <null>, <null>, <null>, <null>, <null>, <null>]
+#>   [<null>, <null>, <null>, 4]
+#>   [<null>, <null>, <null>, 4]
+#> call own()
+#>   [1, 2] 1 2 { "a": 1 } 3 2.0 4.0 [1]
+#> call other()
+#>   Table
+#>   [5] 5 3.0 4
+struct Bag:
+	var items: Array[int] = []
+	var n: int = 0
+
+const ITEMS := [1, 2]
+const NUMBERS := {"a": 1}
+const BAG := Bag(items = [7], n = 3)
+const FAR := sqrt(4.0)
+
+class Table:
+	const SIZE := 4
+	const ITEMS := [5]
+	const FAR := sqrt(9.0)
+
+	static func _static_init() -> void:
+		print("Table")
+
+@reflect func own(a: Array[int] = ITEMS, b: int = ITEMS[0], c: int = len(ITEMS), d: Dictionary[String, int] = NUMBERS, e: int = BAG.n, g: float = FAR, h: float = FAR * 2, i: Array[int] = [ITEMS[0]]) -> void:
+	print(a, " ", b, " ", c, " ", d, " ", e, " ", g, " ", h, " ", i)
+
+@reflect func other(a: Array[int] = Table.ITEMS, b: int = Table.ITEMS[0], c: float = Table.FAR, d: int = Table.SIZE) -> void:
+	print(a, " ", b, " ", c, " ", d)
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	listed(self, "own")
+	listed(self, "other")
+
+
+#> 6.3.2.2b 3.6.3.1 3.6.3.3b: a condition gives the side that it takes, whatever the other one would set up
+#> needs Godot
+#> call f()
+#>   [1, <null>]
+#>   [1, <null>]
+#> call take()
+#>   1 7
+const WIDE := true
+const ITEMS := [7, 8]
+
+@reflect func take(a: int = 1 if WIDE else ITEMS[0], b: int = ITEMS[0] if WIDE else 1) -> void:
+	print(a, " ", b)
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	listed(self, "take")
+
+
+#> 6.3.2.2b 5.2.1b: a constant of the class around is found, and the list of a script sets up neither its class nor that one
+#> needs Godot
+#> call f()
+#>   [3, <null>, 4, <null>, [4]]
+#>   before
+#>   Within
+#>   [3, <null>, 4, <null>, [4]]
+class Around:
+	const K := 3
+	const ROWS := [1]
+
+	static func _static_init() -> void:
+		print("Around")
+
+	class Within:
+		const SIZE := 4
+		const ITEMS := [2]
+
+		static func _static_init() -> void:
+			print("Within")
+
+		@reflect func take(a: int = K, b: Array[int] = ROWS, c: int = SIZE, d: Array[int] = ITEMS, e: Array[int] = [SIZE]) -> void:
+			pass
+
+func listed(methods: Array[Dictionary], name: String) -> void:
+	for m in methods:
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	var s: Script = Around.Within
+	listed(s.get_script_method_list(), "take")
+	print("before")
+	listed(Around.Within.new().get_method_list(), "take")
+
+
+#> 6.3.2.2b 2.3.5a3 3.6.3.3a: a class stands there as its script, also the method's own, and is let go of when the engine ends
+#> needs Godot
+#> call f()
+#>   true true true true true
+#>   true true true true true
+#>   true true true
+#>   true true true
+class Unit:
+	static func _static_init() -> void:
+		print("Unit")
+
+class Loop:
+	@reflect func again(a: Script = Loop, b: Array[Loop] = [], c: Array[Script] = [Loop]) -> void:
+		pass
+
+const KIND = Unit
+const HELD: Script = Unit
+
+@reflect func take(a: Script = Unit, b: Script = KIND, c: Script = HELD, d: Array[Script] = [Unit], e: Variant = Unit) -> void:
+	pass
+
+func args_of(methods: Array[Dictionary], name: String) -> Array:
+	for m in methods:
+		if m["name"] == name:
+			return (m["default_args"] as Array).unwrap()
+	return []
+
+func take_seen(xs: Array) -> void:
+	print(xs[0] == Unit, " ", xs[1] == Unit, " ", xs[2] == Unit, " ", (xs[3] as Array).unwrap()[0] == Unit, " ", xs[4] == Unit)
+
+func again_seen(xs: Array) -> void:
+	print(xs[0] == Loop, " ", (xs[1] as Array).unwrap().get_typed_script() == Loop, " ", (xs[2] as Array).unwrap()[0] == Loop)
+
+@reflect func f() -> void:
+	take_seen(args_of(get_method_list(), "take"))
+	take_seen(args_of((get_script() as Script).unwrap().get_script_method_list(), "take"))
+	var s: Script = Loop
+	again_seen(args_of(s.get_script_method_list(), "again"))
+	again_seen(args_of(Loop.new().get_method_list(), "again"))
+
+
+#> 6.3.2.2b 3.6.3.1 3.6.3.2: what the language or the engine works out from constants is a constant too
+#> needs Godot
+#> call f()
+#>   ["2", 3, [0, 1, 2], [1, 2], 3]
+#>   ["2", 3, [0, 1, 2], [1, 2], 3]
+#>   [2.0, (1.0, 0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 1.0), (0.6, 0.8), [2.0], 2, 2.0]
+#>   [2.0, (1.0, 0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 1.0), (0.6, 0.8), [2.0], 2, 2.0]
+const SIZE := 2
+
+@reflect func known(a: String = str(SIZE), b: int = len("abc"), c: Array[int] = range(3), d: Array[int] = [1] + [2], e: int = abs(-3)) -> void:
+	pass
+
+@reflect func loaded(a: float = sqrt(4.0), b: Color = Color("red"), c: Color = Color.from_rgba8(255, 0, 0), d: Vector2 = Vector2(3, 4).normalized(), e: Array[float] = [sqrt(4.0)], g: int = int(sqrt(4.0)), h: Variant = sqrt(4.0)) -> void:
+	pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	listed(self, "known")
+	listed(self, "loaded")
+
+
+#> 6.3.2.2b 4.1.1.1b1: what has to run, or needs the object, a parameter or a variable, has a placeholder and does not run for the list
+#> needs Godot
+#> call f()
+#>   [<null>, <null>, <null>, <null>, <null>]
+#>   [<null>, <null>, <null>, <null>, <null>]
+#>   [<null>, <null>, <null>, <null>, <null>, <null>, <null>]
+#>   [<null>, <null>, <null>, <null>, <null>, <null>, <null>]
+#> call take(1)
+#>   two
+#>   2 6 1 2 [1]
+#> call more()
+#>   Table
+#>   true 1 true 6 8
+class Table:
+	static var count := 8
+
+	static func _static_init() -> void:
+		print("Table")
+
+static var count := 6
+
+func two() -> int:
+	print("two")
+	return 2
+
+@reflect func take(r: int, a: int = two(), b: int = count, c: int = r, d: int = r + 1, e: Array[int] = [r]) -> void:
+	print(a, " ", b, " ", c, " ", d, " ", e)
+
+@reflect func more(a: Resource = Resource.new(), b: Array[Resource] = [Resource.new()], c: Object = self, d: Callable = two, e: int = randi_range(6, 6), g: int = Table.count, h: int = randi()) -> void:
+	print(a != b[0], " ", b.size(), " ", c == self, " ", e, " ", g)
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	listed(self, "take")
+	listed(self, "more")
+
+
+#> 6.3.2.2a 6.3.2.2b: each method has its own defaults, and a placeholder keeps its place among the values
+#> needs Godot
+#> call f()
+#>   []
+#>   []
+#>   [1]
+#>   [1]
+#>   [1, <null>, "c", <null>, [5]]
+#>   [1, <null>, "c", <null>, [5]]
+#>   [2, 3]
+#>   [2, 3]
+@reflect func none(r: int) -> void:
+	pass
+
+@reflect func one(a: int = 1) -> void:
+	pass
+
+@reflect func mixed(r: int, a: int = 1, b: int = a, c: String = "c", d: String = c, e: Array[int] = [5]) -> void:
+	pass
+
+@reflect func rest(r: int, a: int = 2, b: int = 3, ...xs: Array[int]) -> void:
+	pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	for name: String in ["none", "one", "mixed", "rest"]:
+		listed(self, name)
+
+
+#> 6.3.2.2b 3.6.3.2: a default that fails has a placeholder, and fails only where it is needed
+#> needs Godot
+#> call f()
+#>   [<null>]
+#>   [<null>]
+#>   [<null>]
+#>   [<null>]
+#>   [3, <null>, 4]
+#>   [3, <null>, 4]
+#> call divided()
+#>   ! IntDivByZero at `1 / 0`
+#> call item()
+#>   ! IndexOutOfRange at `[1][int(sqrt(4.0))]`
+#> call between(1, 2)
+#>   1 2 4
+@reflect func divided(n: int = 1 / 0) -> void:
+	print(n)
+
+@reflect func item(n: int = [1][int(sqrt(4.0))]) -> void:
+	print(n)
+
+@reflect func between(a: int = 3, b: int = 2 / 0, c: int = 4) -> void:
+	print(a, " ", b, " ", c)
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	listed(self, "divided")
+	listed(self, "item")
+	listed(self, "between")
+
+
+#> 6.3.2.2b 4.1.1.1b1: every list has containers of its own, down to the innermost, and so has every call
+#> needs Godot
+#> call f("take")
+#>   [[1, [2]], { "k": [3] }, [4], [[5]]]
+#>   [[1, [2]], { "k": [3] }, [4], [[5]]]
+#>   [[1, [2]], { "k": [3] }, [4], [[5]]]
+#>   [[1, [2]], { "k": [3] }, [4], [[5]]]
+#>   [1, [2]] { "k": [3] } [4] [[5]]
+#>   [1, [2]] { "k": [3] } [4] [[5]]
+#>   [[1, [2]], { "k": [3] }, [4], [[5]]]
+#>   [[1, [2]], { "k": [3] }, [4], [[5]]]
+@reflect func take(a: Array = [1, [2]], b: Dictionary = {"k": [3]}, c: PackedInt32Array = [4], d: Array[Array] = [[5]]) -> void:
+	print(a, " ", b, " ", c, " ", d)
+	spoil([a, b, c, d])
+
+func spoil(args: Array) -> void:
+	var a := (args[0] as Array).unwrap()
+	(a[1] as Array).unwrap().append(9)
+	a.append(9)
+	var b := (args[1] as Dictionary).unwrap()
+	(b["k"] as Array).unwrap().append(9)
+	b["z"] = 9
+	var c := (args[2] as PackedInt32Array).unwrap()
+	c.append(9)
+	var d := (args[3] as Array).unwrap()
+	(d[0] as Array).unwrap().append(9)
+
+func spoil_list(methods: Array[Dictionary], name: String) -> void:
+	for m in methods:
+		if m["name"] == name:
+			spoil((m["default_args"] as Array).unwrap())
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	spoil_list(get_method_list(), name)
+	listed(self, name)
+	spoil_list((get_script() as Script).unwrap().get_script_method_list(), name)
+	listed(self, name)
+	call(name)
+	call(name)
+	listed(self, name)
+
+
+#> 6.3.2.2a 6.3.2.2b: the list has what is published, with the values of the defaults that are constant
+#> needs Godot
+#> call f()
+#>   true false
+#>   [3, <null>]
+#>   [3, <null>]
+@reflect func added(a: int, b: int = 3, c: int = b) -> int:
+	return a + b + c
+
+func hidden(a: int = 1) -> void:
+	pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f() -> void:
+	print(has_method("added"), " ", has_method("hidden"))
+	listed(self, "added")
+	listed(self, "hidden")

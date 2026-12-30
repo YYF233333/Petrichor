@@ -33,6 +33,7 @@ contract walk[X: Default & Ord, Y](Ctx, Type[X], &script.Pose, func(...int) -> i
 inst walk[int, func() -> int](Ctx, Type[int], &script.Pose, func(...int) -> int) -> (int)
 impl script.A: slot.Hit.hit = leaf
 impl script.Pose: default.tags = leaf
+impl script.A: default.go._1 = script.A.func.go.var._1
 property script.A: "Motion, \"x\"" [64, 0] "motion_"
 property script.A: "speed" [4102, 1] "0,10,0.1"
 rpc script.A: go 2

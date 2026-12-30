@@ -55,16 +55,19 @@ struct Constructions {
 
 // What the engine finds by a name (spec §6.3.1), as the program publishes it.
 
+struct MethodDefault {
+	const exec::TypeRecord *published;
+	exec::EntryRef initializer;
+	godot::Variant value() const;
+};
+
 // C.extends.m(Ctx, C, ...), as the class that publishes it declares it: an override that does not
 // publish it anew takes from the host what that one does (spec §6.3.1).
 struct Method {
 	exec::EntryRef entry;
 	godot::PropertyInfo result; // Without a type and NIL_IS_VARIANT where it gives nothing.
 	std::vector<godot::PropertyInfo> params; // Without names: an entry has none of the source's.
-	// How many of them a call has to give. The function itself works out what is left out. The lists
-	// for the engine have null as the default of each other one, as the program does not say yet
-	// which are constants, whose values belong there (spec §6.3.2 第 2 点).
-	size_t least = 0;
+	std::vector<MethodDefault> defaults; // One per optional parameter, for the lists alone (§6.3.2).
 	bool variadic = false;
 	std::optional<std::pair<int64_t, int64_t>> range; // Of an override whose int the engine would cut off outside of it.
 };

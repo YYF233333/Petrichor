@@ -115,6 +115,7 @@ public:
 // enum. An object that is gone is no fault where the host hands the container
 // over (spec §6.1.2 points 1 to 3), and one where `is` asks (§3.1.3 point 3).
 bool is_sound(const Type &p_type, const Slot *p_container, ItemUse p_use = ItemUse::RECEIVE);
+bool is_sound_item(const Type &p_type, const Variant &p_item, ItemUse p_use);
 
 // What a typed container of the engine is typed with, for these items.
 struct Tag {

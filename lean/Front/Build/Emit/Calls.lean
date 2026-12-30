@@ -29,6 +29,7 @@ inductive Callee where
   | task (fn : FuncUse)
   | completion (cls : DeclId) (asked runs : FuncUse)
   | init (d : DeclId)
+  | given (cls : DeclId) (name : String) (i : Nat) (type : Ty)
   | getter (d : DeclId)
   | setter (d : DeclId)
   | fields (c : DeclId)
@@ -43,7 +44,7 @@ inductive Callee where
 
 def Callee.home : Callee → DeclId
   | .closure h | .closureTask h => h.cls
-  | .completion d .. => d
+  | .completion d .. | .given d .. => d
   | .func f | .task f => f.decl
   | .slot via => via.decl
   | .host d _ _ => d
@@ -53,7 +54,7 @@ def Callee.home : Callee → DeclId
 def Callee.onObject : Callee → M Bool
   | .func f | .task f => return !(← itemFor f.decl).static
   | .init d | .getter d | .setter d => return !(← itemFor d).static
-  | .new _ | .start _ | .closure _ | .closureTask _ | .completion .. => return false
+  | .new _ | .start _ | .closure _ | .closureTask _ | .completion .. | .given .. => return false
   | _ => return true
 
 def declared (d : DeclId) : M FuncUse := do
@@ -147,6 +148,8 @@ def Callee.contract : Callee → M CoreK.Contract
   | .init d => do
     let params ← if (← itemFor d) matches .part _ then do pure [← coreType (.builtin .bool)] else pure []
     entryOf (← ownerOf d) (.code (.init (← nameOf d))) (← (Callee.init d).onObject) (.call true) params [← coreType (← fieldType d)]
+  | .given cls name i t => do
+    entryOf cls (.code (.given name i)) false (.call false) [] [← coreType t]
   | c@(.getter d) => do
     let (params, outputs) ← passes (.get d)
     entryOf (← ownerOf d) (.code (.get (← nameOf d))) (← c.onObject) (.call ((← fieldFor d).getter == some .code)) params outputs

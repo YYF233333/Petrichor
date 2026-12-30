@@ -51,10 +51,15 @@ struct TaskRecord;
 
 // Identity at the host boundary. Core-K lays out the two arms of Ctx.
 struct Ctx {
+	enum class Evaluation {
+		NORMAL,
+		CONSTANT, // Each reader of the constant tells of its error, and not the script that loads it (§3.6.3).
+		METHOD_LIST,
+	};
 	k::ExecCtx kind = k::ExecCtx::SYNC;
 	exec::Slot payload = 0;
 	uint64_t delivery_root = 0;
-	bool constant = false; // Each reader of the constant tells of its error, and not the script that loads it (§3.6.3).
+	Evaluation evaluation = Evaluation::NORMAL;
 
 	static Ctx sync(exec::Slot p_serial) { return { k::ExecCtx::SYNC, p_serial }; }
 	static Ctx running(TaskRecord &p_task) { return { k::ExecCtx::RUN, exec::Slot(uintptr_t(&p_task)) }; }
@@ -220,8 +225,8 @@ public:
 	// that needs the class goes on with. `r_why` then says what error that was, for those
 	// that need the class later.
 	exec::Slot run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why);
-	// A static initializer, a constant or a field default, in a scope of its own.
-	exec::Outcome run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, bool p_constant, exec::Slot *r_field = nullptr);
+	// A method list takes the result directly from the outcome. A field takes it in r_field.
+	exec::Outcome run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, Ctx::Evaluation p_evaluation, exec::Slot *r_field = nullptr);
 	// The binding ends and its root(b) closes: the tasks it owns or runs a
 	// method of stop with OWNER_FREED (spec §5.3.3).
 	void close_root(uint64_t p_binding);

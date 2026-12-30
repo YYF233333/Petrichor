@@ -19,6 +19,7 @@ using namespace k;
 const std::string ATTACH = "class.attach";
 const std::string READY = "class.ready";
 const std::string EXTENDS = "extends.";
+const std::string DEFAULT = "default.";
 const std::string MEMBER = "member.";
 constexpr uint64_t MAX_INSTANCE = 1 << 24; // Slots, to keep an instance of reasonable size.
 
@@ -694,6 +695,14 @@ class Linker {
 			const EntryRef entry = image.find(name);
 			if (!entry) {
 				return fail(image, LoadError::UNLINKED, line + ": there is no such entry");
+			}
+			if (starts_with(key, DEFAULT)) {
+				const EntryInfo &info = entry.info();
+				if (info.final || !takes_context(*info.contract, ExecCtx::SYNC) || info.params.size() != 1 || !info.params[0]->is_context() || info.outputs.size() != 1) {
+					return fail(image, LoadError::MALFORMED, line + ": expected a sync entry (Ctx) -> (T)");
+				}
+				r_class.defaults.emplace(key.substr(DEFAULT.size()), entry);
+				continue;
 			}
 			if (key == ATTACH || key == READY || starts_with(key, EXTENDS)) {
 				if (!for_host(r_class, entry)) {

@@ -1,0 +1,12 @@
+class_name PartsBase
+# Says when it is set up.
+
+pub const SIZE := 4
+pub const FAR := sqrt(4.0)
+pub const ITEMS := [1]
+
+static func _static_init() -> void:
+	print("PartsBase")
+
+@reflect pub func take(n: int = SIZE, far: float = FAR, items: Array[int] = ITEMS) -> void:
+	print(n, " ", far, " ", items)

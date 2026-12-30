@@ -1,0 +1,352 @@
+#> each case is a program
+# §6.3.2 point 2 and §6.3.1: the list has the parameters of the method that published the name, with the defaults of
+# the one that runs. `listed` asks the object and then its script.
+
+
+#> 6.3.2.2b 6.3.1: an override with other defaults alone has its own, a class below without one has these, and the base keeps its
+#> needs Godot
+#> call f("take")
+#>   [1, "base"]
+#>   [1, "base"]
+#>   1 base
+#>   [2, "mid"]
+#>   [2, "mid"]
+#>   2 mid
+#>   [2, "mid"]
+#>   [2, "mid"]
+#>   2 mid
+#>   [4, "least"]
+#>   [4, "least"]
+#>   4 least
+#>   [1, "base"]
+#>   [1, "base"]
+#>   1 base
+class Base:
+	@reflect func take(n: int = 1, who: String = "base") -> void:
+		print(n, " ", who)
+
+class Mid extends Base:
+	func take(n: int = 2, who: String = "mid") -> void:
+		print(n, " ", who)
+
+class Low extends Mid:
+	pass
+
+class Least extends Low:
+	func take(n: int = 4, who: String = "least") -> void:
+		print(n, " ", who)
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	for o: Base in [Base.new(), Mid.new(), Low.new(), Least.new(), Base.new()]:
+		listed(o, name)
+		o.call(name)
+
+
+#> 6.3.2.2a 6.3.2.2b 6.3.1: the published method says how many there are, so no default of a parameter that it requires or does not have
+#> needs Godot
+#> call f("take")
+#>   3 [1, 2]
+#>   3 [1, 2]
+#>   3 [8, 9]
+#>   3 [8, 9]
+#>   3 [5, <null>]
+#>   3 [5, <null>]
+struct Offset:
+	var x: int = 0
+
+class Base:
+	@reflect func take(a: int, b: int = 1, c: int = 2) -> void:
+		pass
+
+class More extends Base:
+	func take(a: int = 7, b: int = 8, c: int = 9, d: int = 10, e: Offset = Offset(x = 3)) -> void:
+		pass
+
+class Rest extends Base:
+	func take(a: int = 7, b: int = 5, ...xs: Array[int]) -> void:
+		pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print((m["args"] as Array).unwrap().size(), " ", m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	for o: Base in [Base.new(), More.new(), Rest.new()]:
+		listed(o, name)
+
+
+#> 6.3.2.2a 6.3.2.2b 6.3.1: an override with `@reflect` publishes its own parameters, also for the classes below
+#> needs Godot
+#> call f("take")
+#>   1 [1]
+#>   1 [1]
+#>   2 [2, 3]
+#>   2 [2, 3]
+#>   2 [4, 5]
+#>   2 [4, 5]
+class Base:
+	@reflect func take(a: int = 1) -> void:
+		pass
+
+class Mid extends Base:
+	@reflect func take(a: int = 2, b: int = 3) -> void:
+		pass
+
+class Low extends Mid:
+	func take(a: int = 4, b: int = 5, c: int = 6) -> void:
+		pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print((m["args"] as Array).unwrap().size(), " ", m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	for o: Base in [Base.new(), Mid.new(), Low.new()]:
+		listed(o, name)
+
+
+#> 6.3.2.2b 2.6.3.2d: behind a wider parameter a default is listed if it is a value of the published type as it is
+#> needs Godot
+#> call f("take")
+#>   [5, 2.5, [2], "b", <null>, 6]
+#>   [5, 2.5, [2], "b", <null>, 6]
+#>   5 2.5 [2] b true 6
+#>   [<null>, <null>, <null>, <null>, <null>, <null>]
+#>   [<null>, <null>, <null>, <null>, <null>, <null>]
+#>   x 1 [1] b false y
+class Unit:
+	pass
+
+class Base:
+	@reflect func take(a: int = 1, b: float = 1, c: Array[int] = [1], d: String = "a", e: Node? = None, g: int? = 3) -> void:
+		pass
+
+class Fits extends Base:
+	func take(a: Variant = 5, b: Variant = 2.5, c: Array[int] = [2], d: Variant = "b", e: Object? = None, g: Variant = 6) -> void:
+		print(a, " ", b, " ", c, " ", d, " ", e == None, " ", g)
+
+class Differs extends Base:
+	func take(a: Variant = "x", b: Variant = 1, c: Array = [1], d: Variant = &"b", e: Object? = Unit, g: Variant = "y") -> void:
+		print(a, " ", b, " ", c, " ", d, " ", e == None, " ", g)
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	for o: Base in [Fits.new(), Differs.new()]:
+		listed(o, name)
+		o.call(name)
+
+
+#> 6.3.2.2b 2.6.3.2d 6.1.2.2c: a plain container is one for a plain parameter, and none for one that says what is in it, even if it is empty
+#> needs Godot
+#> call f("take")
+#>   [[1], <null>, { "k": 1 }, <null>]
+#>   [[1], <null>, { "k": 1 }, <null>]
+#>   [1] [] { "k": 1 } {  }
+class Base:
+	@reflect func take(a: Array = [], b: Array[int] = [], c: Dictionary = {}, d: Dictionary[String, int] = {}) -> void:
+		pass
+
+class Wide extends Base:
+	func take(a: Variant = [1], b: Array = [], c: Variant = {"k": 1}, d: Dictionary = {}) -> void:
+		print(a, " ", b, " ", c, " ", d)
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	var o := Wide.new()
+	listed(o, name)
+	o.call(name)
+
+
+#> 6.3.2.2b 2.6.3.2d 6.1.1b: where an enum is published, a number that it does not have is no value of it
+#> needs Godot
+#> call f("turn")
+#>   [2, <null>, <null>]
+#>   [2, <null>, <null>]
+#>   2 7 7
+enum Way { LEFT = 1, RIGHT = 2 }
+
+class Base:
+	@reflect func turn(a: Way = Way.LEFT, b: Way = Way.LEFT, c: Way = Way.LEFT) -> void:
+		pass
+
+class Wide extends Base:
+	func turn(a: int = 2, b: int = 7, c: Variant = 7) -> void:
+		print(a, " ", b, " ", c)
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	var o := Wide.new()
+	listed(o, name)
+	o.call(name)
+
+
+#> 6.3.2.2b 3.2.2c: a parameter without a type has that of the base, and its default is converted to it
+#> needs Godot
+#> call f("take")
+#>   [2, 2.0, &"b"]
+#>   [2, 2.0, &"b"]
+class Base:
+	@reflect func take(a: int = 1, b: float = 1, c: StringName = &"a") -> void:
+		pass
+
+class Short extends Base:
+	func take(a = 2, b = 2, c = "b"):
+		pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	listed(Short.new(), name)
+
+
+#> 6.3.2.2b 2.1.1.5a: a method without a body has no default to give, the class that has one gives its own
+#> needs Godot
+#> call f("area")
+#>   [<null>, <null>]
+#>   [<null>, <null>]
+#>   [4, [5]]
+#>   [4, [5]]
+#>   4 [5]
+@abstract class Shape:
+	@abstract @reflect func area(n: int = ..., xs: Array[int] = ...) -> void
+
+@abstract class Half extends Shape:
+	pass
+
+class Square extends Half:
+	func area(n: int = 4, xs: Array[int] = [5]) -> void:
+		print(n, " ", xs)
+
+func listed(methods: Array[Dictionary], name: String) -> void:
+	for m in methods:
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	for s: Script in [Shape, Half, Square]:
+		listed(s.get_script_method_list(), name)
+	var o := Square.new()
+	listed(o.get_method_list(), name)
+	o.call(name)
+
+
+#> 6.3.2.2b 6.3.1.3: a method that `@rpc` publishes has its defaults in the list, and so has an override of it
+#> needs Godot
+#> call f("hit")
+#>   [3, &"x", [1]]
+#>   [3, &"x", [1]]
+#>   [5, &"y", [2]]
+#>   [5, &"y", [2]]
+class Ship extends Node:
+	@rpc("any_peer", "call_local") func hit(n: int = 3, by: StringName = &"x", at: Array[int] = [1]) -> void:
+		pass
+
+class Fast extends Ship:
+	func hit(n: int = 5, by: StringName = &"y", at: Array[int] = [2]) -> void:
+		pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	for o: Ship in [Ship.new(), Fast.new()]:
+		listed(o, name)
+		o.free()
+
+
+#> 6.3.2.2b 6.3.1.1 2.7.2.7: a class with type arguments has its defaults too, and a class below it its own
+#> needs Godot
+#> call f("put")
+#>   [3, 2, [1]]
+#>   [3, 2, [1]]
+#>   [3, 2, [1]]
+#>   [3, 2, [1]]
+#>   [5, 6, [7]]
+#>   [5, 6, [7]]
+#>   [8, 2, [1]]
+#>   [8, 2, [1]]
+class Box[T]:
+	const SIZE := 2
+
+	@reflect func put(n: int = 3, m: int = SIZE, xs: Array[int] = [1]) -> void:
+		pass
+
+class Ints extends Box[int]:
+	func put(n: int = 5, m: int = 6, xs: Array[int] = [7]) -> void:
+		pass
+
+class Same[T] extends Box[T]:
+	func put(n: int = 8, m: int = SIZE, xs: Array[int] = [1]) -> void:
+		pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])
+
+@reflect func f(name: StringName) -> void:
+	listed(Box[int].new(), name)
+	listed(Box[String].new(), name)
+	listed(Ints.new(), name)
+	listed(Same[String].new(), name)
+
+
+#> 6.3.2.2b 6.3.1.1 6.1.2.2c: an empty array of the type argument has the kind of that one
+#> needs Godot
+#> call f("fill")
+#>   [] 24 Node2D
+#>   [] 24 Node2D
+#>   [] 24 Control
+#>   [] 24 Control
+class Pool[T: Node]:
+	@reflect func fill(xs: Array[T] = []) -> void:
+		pass
+
+func listed(o: Object, name: String) -> void:
+	for m in o.get_method_list() + (o.get_script() as Script).unwrap().get_script_method_list():
+		if m["name"] == name:
+			var xs := ((m["default_args"] as Array).unwrap()[0] as Array).unwrap()
+			print(xs, " ", xs.get_typed_builtin(), " ", xs.get_typed_class_name())
+
+@reflect func f(name: StringName) -> void:
+	listed(Pool[Node2D].new(), name)
+	listed(Pool[Control].new(), name)
+
+
+#> 6.3.2.2b 6.3.1.1 2.7.2.5b: the script of all type arguments gives what is the same for each of them
+#> needs Godot
+#> call f("put")
+#>   [3, [1]]
+class Box[T]:
+	@reflect func put(n: int = 3, xs: Array[int] = [1]) -> void:
+		pass
+
+@reflect func f(name: StringName) -> void:
+	var s: Script = Box
+	for m in s.get_script_method_list():
+		if m["name"] == name:
+			print(m["default_args"])

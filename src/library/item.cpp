@@ -464,12 +464,12 @@ bool can_be_unsound(const Type &p_type) {
 	}
 }
 
+} // namespace
+
 bool is_sound_item(const Type &p_type, const Variant &p_item, ItemUse p_use) {
 	Slot slots[MAX_NATIVE_WIDTH];
 	return (p_use != ItemUse::PROBE || !is_gone(p_item)) && lend_item(p_type, p_item, slots, p_use) && (!is_container(p_type) || is_sound(p_type, slots, p_use));
 }
-
-} // namespace
 
 bool is_sound(const Type &p_type, const Slot *p_container, ItemUse p_use) {
 	if (p_type.kind == ValueKind::ARRAY) {

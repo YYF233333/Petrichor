@@ -377,7 +377,8 @@ dispatch reads the class's type arguments off the binding and passes a
 `Type[X]` for each. The key `class.attach` names the entry that gives a new object
 of the class its first values, and an abstract class has no such row. For a struct,
 the key `default.x` names the entry that gives field `x` its default (§5.1.2),
-which `value.default` and `value.decode` enter. The keys `extends.m`,
+which `value.default` and `value.decode` enter. For a class, `default.m._i` gives
+the constant default at position `i` of its own `extends.m` (§6.3.2). The keys `extends.m`,
 `extends.x.get` and `extends.x.set` name what the host enters for a member of a
 class, by the nearest row like a slot. -/
 structure Impl where

@@ -1,0 +1,4 @@
+class_name RingA
+
+@reflect pub func meet(other: Script = preload("ring_b.pet"), own: Script = RingA) -> void:
+	pass

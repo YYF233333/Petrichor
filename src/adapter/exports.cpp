@@ -217,7 +217,7 @@ Outcome assemble(exec::Thread &p_thread, PetInstance &p_instance, const std::sha
 			return out;
 		}
 		std::vector<Slot> value(d.entry.info().outputs[0]->width);
-		Outcome made = Runtime::get().run_initializer(p_thread, d.entry, false, value.data());
+		Outcome made = Runtime::get().run_initializer(p_thread, d.entry, Ctx::Evaluation::NORMAL, value.data());
 		if (made.status != Outcome::DONE || made.exit != k::ExitKind::OK) {
 			return made;
 		}

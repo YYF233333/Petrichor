@@ -482,6 +482,10 @@ def unmade (v : DeclView) (at_ : Out.Place) (r : Reason) (ds said : List Diag) :
   | [], [], .here p | [], [], .internal p => mistake (.code p)
   | ds, _, _ => { diags := ds ++ said }
 
+def constantDefault (v : DeclView) (c : Cx) (s : St) : (r : CoreK.Role) → r.Tree → Bool
+  | .default _, t => (((Constant.worth c t).run v s).1 matches .ok (.is _))
+  | _, _ => false
+
 end Selected
 
 open Selected in
@@ -504,7 +508,9 @@ def body (v : DeclView) (b : BodyId) (checked : Inspection b) (classes : Option 
     match made, ds with
     | .ok (code, vars, closures), [] =>
       if !wrong.isEmpty then .error { diags := said }
-      else if Code.holds code then .ok { id := b, vars := vars.toList, code, closures, uses := Uses.ofBody v b t s, said }
+      else if Code.holds code then .ok {
+        id := b, vars := vars.toList, code, closures, constantDefault := constantDefault v c s b.role t
+        uses := Uses.ofBody v b t s, said }
       else .error (unmade v at_ (.internal at_) [] said)
     | .ok _, ds => .error (unmade v at_ (.internal at_) ds said)
     | .error r, ds => .error (unmade v at_ r ds said)

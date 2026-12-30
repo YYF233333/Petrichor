@@ -683,7 +683,7 @@ def Impl.isMember (i : Impl) : Bool := i.key.startsWith "extends."
 /-- The row says what the host enters: once for each object, or for a member. -/
 def Impl.isHost (i : Impl) : Bool := i.key == attachKey || i.key == readyKey || i.isMember
 
-/-- The row gives a field of a struct its default (§5.1.2). -/
+/-- A field of a struct (§5.1.2), or an optional parameter of a method (§6.3.2). -/
 def Impl.isDefault (i : Impl) : Bool := i.key.startsWith "default."
 
 /-- Class `n` has objects of its own. -/
@@ -1944,7 +1944,11 @@ def checkDispatch (p : Program) : CheckM Unit := do
       let some f := p.contractOf i.entry | fail w .sigma "impl" fun _ => s!"{i.key}: no contract of the entry"
       req f.typeParams.isEmpty w .subset "impl" fun _ => s!"{i.entry}: dispatch to an entry with type parameters"
       req (p.stands g f) w .sigma "impl" fun _ => s!"{i.entry} takes or gives other than {i.key}"
-    | none => if !i.isHost then .ok () else do
+    | none => if i.isDefault && p.isClass i.owner then do
+      let valid := (p.contractOf i.entry).any fun f =>
+        !f.final && f.ctxs.contains .sync && f.inputs.size == 1 && f.inputs[0]?.any (p.kindOf · == .ctx) && f.outputs.size == 1
+      req valid w .sigma "impl" fun _ => s!"{i.key}: {i.entry} must take only the context sync and give one value"
+    else if !i.isHost then .ok () else do
       let on := ((p.contractOf i.entry).filter fun f => f.final && f.ctxs.contains .sync).bind p.receiver
       req (p.isClass i.owner && on.any (p.above i.owner).contains) w .sigma "host"
         fun _ => s!"{i.key}: {i.entry} is no final entry on an object of the class that runs in sync"
@@ -2058,9 +2062,9 @@ def checkWhole (p : Program) : CheckM Unit := do
       fun _ => "a slot has no entry of its name: its rows say what a call through it enters"
   forIdx p.impls.size fun k => do
     let i := p.impls[k]?.getD default
-    req ((p.contractOf i.key).any (·.slot) || i.isHost || (i.isDefault && !p.isClass i.owner)) { entry := i.owner }
-      .sigma "impl" fun _ => s!"{i.key} is no slot, and nothing that the host enters or that gives a field its default"
-    req (!(i.isHost || (p.contractOf i.key).any (·.isSlot)) || (p.entryId i.entry).isSome) { entry := i.owner }
+    req ((p.contractOf i.key).any (·.slot) || i.isHost || i.isDefault) { entry := i.owner }
+      .sigma "impl" fun _ => s!"{i.key} is no slot, and nothing that the host enters or that gives a default"
+    req (!(i.isHost || (i.isDefault && p.isClass i.owner) || (p.contractOf i.key).any (·.isSlot)) || (p.entryId i.entry).isSome) { entry := i.owner }
       .inv5 "no-entry" fun _ => s!"{i.key}: no entry {i.entry}"
   forIdx p.decls.size fun k =>
     let d := p.decls[k]?.getD default

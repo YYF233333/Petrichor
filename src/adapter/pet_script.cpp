@@ -382,8 +382,10 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 			method.arguments = new GDExtensionPropertyInfo[m.value.params.size()];
 			std::transform(m.value.params.begin(), m.value.params.end(), method.arguments, [](const PropertyInfo &p_param) { return p_param._to_gdextension(); });
 			// Those of a script instance stand one behind the other (docs/engine-facts.md).
-			method.default_argument_count = uint32_t(m.value.params.size() - m.value.least);
-			method.default_arguments = reinterpret_cast<GDExtensionVariantPtr *>(new Variant[method.default_argument_count]);
+			method.default_argument_count = uint32_t(m.value.defaults.size());
+			Variant *values = new Variant[method.default_argument_count];
+			std::transform(m.value.defaults.begin(), m.value.defaults.end(), values, [](const MethodDefault &p_default) { return p_default.value(); });
+			method.default_arguments = reinterpret_cast<GDExtensionVariantPtr *>(values);
 		}
 		return list;
 	};
@@ -787,18 +789,21 @@ String item_hint(const exec::Image &p_image, const exec::TypeRecord &p_type) {
 }
 
 // What a call of the entry takes from the host and gives back (Runtime::taken).
-Method method_of(exec::EntryRef p_entry, bool p_on_object = true) {
+Method method_of(const exec::Class &p_class, const std::string &p_name, exec::EntryRef p_entry) {
 	Method method;
 	method.entry = p_entry;
 	const exec::EntryInfo &info = p_entry.info();
 	if (!info.outputs.empty()) {
 		method.result = described(*info.outputs[0], PROPERTY_USAGE_DEFAULT);
 	}
-	const Taken taken = Runtime::taken(p_entry, p_on_object);
-	method.least = taken.least;
+	const Taken taken = Runtime::taken(p_entry);
 	method.variadic = taken.rest != nullptr;
 	for (size_t i = 0; i < taken.most; i++) {
 		method.params.push_back(described(taken.type(i), PROPERTY_USAGE_DEFAULT));
+		if (i >= taken.least) {
+			const auto at = p_class.defaults.find(p_name + "._" + std::to_string(i));
+			method.defaults.push_back({ &taken.type(i), at == p_class.defaults.end() ? exec::EntryRef{} : at->second });
+		}
 	}
 	return method;
 }
@@ -818,6 +823,30 @@ bool makes(const exec::Class &p_class, exec::EntryRef p_entry) {
 }
 
 } // namespace
+
+// Each query builds fresh containers and holds scripts only for the lifetime of the list.
+Variant MethodDefault::value() const {
+	if (!initializer) {
+		return Variant();
+	}
+	const exec::TypeRecord &type = *initializer.info().outputs.front();
+	const auto out = Runtime::get().run_initializer(exec::this_thread(), initializer, Ctx::Evaluation::METHOD_LIST);
+	if (out.status != exec::Outcome::DONE || out.exit != k::ExitKind::OK) {
+		return Variant();
+	}
+	const library::Owned held(type, out.values.data());
+	Variant value;
+	if (!Runtime::to_variant(type, out.values.data(), value)) {
+		return Variant();
+	}
+	if (&type != published) {
+		const auto &target = library::is_option(*published) ? *published->args[0] : *published;
+		if (!library::is_sound_item(target, value, library::ItemUse::PROBE)) {
+			return Variant();
+		}
+	}
+	return value;
+}
 
 bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 	cls = &p_class;
@@ -913,7 +942,7 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 			r_error = cls->name + " has " + name + ", which this run time does not call yet";
 			return false;
 		}
-		Method method = method_of(entry);
+		Method method = method_of(*cls, name, entry);
 		const StringName member(godot_string(name));
 		method.range = virtual_result_range(base, member);
 		methods.insert(member, method);
@@ -1425,7 +1454,9 @@ Dictionary method_info(const StringName &p_name, const Method &p_method, uint32_
 	for (const PropertyInfo &param : p_method.params) {
 		info.arguments.push_back(param);
 	}
-	info.default_arguments.resize(uint32_t(p_method.params.size() - p_method.least));
+	for (const MethodDefault &arg : p_method.defaults) {
+		info.default_arguments.push_back(arg.value());
+	}
 	return info;
 }
 
@@ -1470,7 +1501,7 @@ Dictionary PetScript::_get_method_info(const StringName &p_method) const {
 	// name. GDScript does not look at it for a call. By the name `_init` it would take `x._init`, of
 	// an object x, to be a method that can be read (modules/gdscript/gdscript_analyzer.cpp:3739-3741,
 	// 4361-4368, 6069-6076; 6b1d992).
-	Method made = method_of(cls->attach);
+	Method made = method_of(*cls, "_init", cls->attach);
 	made.result = made_by(*this);
 	return method_info("new", made, METHOD_FLAGS_DEFAULT | METHOD_FLAG_STATIC);
 }
