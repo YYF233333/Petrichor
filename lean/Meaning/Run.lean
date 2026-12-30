@@ -715,9 +715,8 @@ def runAll (E : Env) : List Stmt → M (Option Value)
     | some v => return some v
     | none => runAll E rest
 
-/-- §5.2 §5.2.2.1a §5.2.2.1b §5.2.2.1d1 §5.1.1 The bases first, then the variables in their order, then `_static_init`. -/
+/-- §5.2 §5.2.2.1a §5.2.2.1b §5.2.2.1d1 §5.1.1 The variables in their order, then `_static_init`. -/
 def Env.setUp (E : Env) (loc : At) (c : Class) : M Unit := do
-  if let .script b := c.base then E.setup loc b
   let key (v : Var) := (c.key, E.program.text v.head.name)
   for v in c.statics do
     if v.start == .first then
@@ -734,7 +733,7 @@ def Env.setUp (E : Env) (loc : At) (c : Class) : M Unit := do
   if c.statics.any fun v => v.start == .first && (w.statics.lookup (key v)).join.isNone then
     fault "RequiredMissing" loc
 
-/-- §4.1.3.2a §4.1.3.2b §4.3.1.1c §5.2.2.1a §5.2.2.1d §5.2.2.1d1 §5.2.2.2 -/
+/-- §4.1.3.2a §4.1.3.2b §4.3.1.1c §5.2.2.1a §5.2.2.1b §5.2.2.1d §5.2.2.1d1 §5.2.2.2 -/
 def Env.body (E : Env) : (what : Enter) → M what.Gives
   | .func loc c f self args => layer loc c.id (.code f.piece (some .func)) self args (return (← runAll E f.body).getD .unit)
   | .init loc c v self => match v.init with
@@ -745,6 +744,8 @@ def Env.body (E : Env) : (what : Enter) → M what.Gives
     | none => later "no first value"
   | .setup loc c => do
     let set (s : Setup) (w : World) : World := { w with setups := (c.key, s) :: w.setups.filter (·.1 != c.key) }
+    if ((← world).setups.lookup c.key).isNone then
+      if let .script b := c.base then E.setup loc b                 -- §5.2.2.1b
     match (← world).setups.lookup c.key with
     | some .ready | some .running => return .unit                   -- §5.2.2.2
     | some .failed => fault "StaticFailed" loc                      -- §5.2.2.1d1

@@ -80,10 +80,15 @@ clause "5.2.2.1a" "5f34f8ff1d87"
 | "（不自动切主线程）" : fact StaticThread
 | "开启一个**独立" : worded "像同步助手一样把孩子交给触发者，它若中途停止，就将该类永久记为初始化中断。这里另开同步入口，避免一次取消改写后来使用者的类状态，代价是未转交的孩子在本次初始化结束时就停止。" "class C:\n\tstatic func _static_init() -> void:\n\t\tvar t := later()\n\tstatic async func later() -> void:\n\t\tawait Task.delay(0.0)\n\t\tprint(1)\n\tstatic func g() -> void: pass\nasync func f() -> void:\n\tC.g()\n\tawait Task.delay(2.0)"
 
-clause "5.2.2.1b" "1a303b1c837b"
-| "**先占本类" : worded "先确认基类，回来再竞争本类。现文先占本类，使基类回读能识别本类正在初始化。代价是首次使用顺序改变终局。例中先读 Base.n 得 6 和 5，先读 Derived.m 时 Base 回读尚空的 Derived.m，两个类都永久失败。改成先确认基类，回读可先初始化 Derived，两种顺序都成功。" "class Base:\n\tstatic var n: int = Derived.m + 1\nclass Derived extends Base:\n\tstatic var m: int = 5\nfunc f(base: bool) -> void:\n\tif base: print(Base.n)\n\tprint(Derived.m)" unlike StaticBaseReads StaticDerivedReads
-| "再递归对直接脚本基类" : principle "A3.6" "沿继承链一层层确认，与实例从基类开始一致。StaticParent 的跨文件继承也是这个次序。但同文件把派生内部类写在前面时，StaticDerivedFirst 记录 outer、D、B。确认基类若遇同线程重入，按第 2 点放行，不保证基类已填完。" unlike StaticDerivedFirst
-| "本具体类的全部逻辑" : principle "A3.6" "沿用 §5.1.1 先有逻辑空槽的约定。基类确认期间就可能回到本类，不能等递归返回才有槽或再清空一次。" unlike StaticEarly
+clause "5.2.2.1b" "cc646df9aa00"
+| "**占住本类之前" : worded "先占本类再确认基类，并让正在初始化基类的线程通过等在那里的本类，GDScript 分文件时是这个次序（StaticFiles）。那样成败取决于先用到哪个类：例中 Derived 一对只在先读 Base.n 时成功，Later 一对只在先读 Later.c 时成功。这里先确认基类，前一对两种先后都得 6 和 5，后一对两种先后都报空槽，要把 late 挪到 made 前面。维护者 12-30 按品味选定。先占而不放行则两种选择都不能取：两个线程同时首用基类和派生类时，单线程下两种先后都正常的程序也会闭环失败，没有挡住错误的含义（A2.2）。" "class Base:\n\tstatic var n: int = Derived.m + 1\nclass Derived extends Base:\n\tstatic var m: int = 5\nclass Other:\n\tstatic var made: Other = Later.new()\n\tstatic var late: int = 5\nclass Later extends Other:\n\tstatic var c: int = Other.late + 1\nfunc f(base: bool) -> void:\n\tif base: print(Base.n)\n\tprint(Derived.m)\nfunc g(base: bool) -> void:\n\tif base: print(Other.late)\n\tprint(Later.c)" unlike StaticFiles StaticBaseReads StaticDerivedReads
+| "先对直接脚本基类" : principle "A3.6" "沿继承链一层层确认，与实例从基类开始一致。StaticParent 的跨文件继承也是这个次序。但同文件把派生内部类写在前面时，StaticDerivedFirst 记录 outer、D、B。" unlike StaticDerivedFirst
+| "返回后重新读" : principle "A6.3" "基类的初值和别的线程都可能在这期间初始化本类，进入时看到的 Cold 不能作占位的依据。"
+| "基类的初值若用到" : principle "A3.6" "§5.2.1 的首次使用不问使用者是谁，基类的初值用到本类，和用到无关的类一样立即触发。从本类触发时，先做的就是对基类的那次触发，其后各类的状态与先用基类时相同，结果也就相同。"
+| "基类正由本线程" : principle "A3.6" "第 2 点对每个类都放行同线程重入，确认基类也是一次触发。基类尚未填完，槽逐个核验（§5.1.1）。" unlike StaticFiles
+| "基类失败而本类" : principle "A3.1" "本类的状态只记它自己的初始化。基类的失败由基类的状态保存，编辑器把基类重置回 Cold 以后（§6.6.3），没有开始过的本类不必跟着重置。"
+| "沿链各层的确认" : principle "A3.6" "取消落在本类的 I 内时不打断初始化。落在基类的 I 内也不打断，否则同一次触发会因取消落在哪一层而停在不同的类状态。"
+| "占住以后，本具体类" : principle "A3.6" "沿用 §5.1.1 先有逻辑空槽的约定。初值里的重入可以读写后面的槽，所以空槽在第一个初值之前就有。" unlike StaticEarly
 | "随后按声明序" : fact StaticLoad StaticParent
 | "初始化本类非 `@late`" : principle "A3.6" "只处理这一层的声明，基类已有自己的确认步骤。§2.2 的 @late 对静态变量同样推迟。"
 | "（同样**直写" : fact StaticOverride StaticTypedSetter
@@ -139,7 +144,7 @@ clause "5.2.2.2" "a83d934b9f07"
 | "按普通静态属性写入" : fact StaticOverride
 | "或读已写好的" : fact StaticEarly
 | "若读到尚未" : principle "A7.2" "按 §5.1.1 检查实际槽。放行调用没有建立尚缺的值，不能交 0 冒充结果。已越过声明而仍为空的槽也受同一条约束。" unlike StaticEarly
-| "附带依赖链" : worded "只标出空槽和读取行。记录依赖链能分辨先用基类还是先用子类造成的回读。" "class A:\n\tstatic var first := B.x\nclass B extends A:\n\tstatic var x: int = 1\nfunc f() -> void: print(B.x)"
+| "附带依赖链" : worded "只标出空槽和读取行。记录依赖链能看出空槽是从哪个类的初值一路用到的。" "class A:\n\tstatic var first: A = B.new()\n\tstatic var late: int = 1\nclass B extends A:\n\tstatic var x: int = A.late + 1\nfunc f() -> void: print(B.x)"
 
 clause "5.2.2.3" "3af3ae642932"
 | "**跨线程并发与死锁环检测**" : names
