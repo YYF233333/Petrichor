@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Runtime requires rebuilding older 0.6 `.petk` files and export packs to include the settings of `@rpc` methods ([a0cfbf73](https://github.com/YYF233333/Petrichor/commit/a0cfbf73)).
 - Runtime begins the message of the `ConversionError` from `try_from()` with `$` for the value itself, as `$.damage: expected int, found String` and `$[3]: expected int, found null`, where it began with the name of the type ([d4f5345b](https://github.com/YYF233333/Petrichor/commit/d4f5345b)).
 - Runtime requires rebuilding older 0.6 `.petk` files and export packs, as a bare `Dictionary` and a `Dictionary[Variant, Variant]` are two kinds of table now ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
 - Language no longer converts a value that a `Result` or a `Settled` holds already, so a `Result[int, String]` does not go to a `Result[float, String]`; write `Ok(r?)` or `r.map(func(x) -> float: return x)` ([ea80cce0](https://github.com/YYF233333/Petrichor/commit/ea80cce0)).
@@ -28,6 +29,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime reports `CallFailed` for `c.rpc(3)` and `c.rpc_id(1, 3)` of a `Callable` that cannot send, as one from `var c: Callable = hit`, a lambda or one whose object is gone, where nothing was sent and nothing said so ([a0cfbf73](https://github.com/YYF233333/Petrichor/commit/a0cfbf73)).
 - Language makes the key of `{a = 1}` a `StringName` where the literal is a bare `Dictionary` or a `Variant`, or its keys are Variants, as Godot does, so `k is String` is `false` for it in a loop, where it was a `String` ([dacc04b6](https://github.com/YYF233333/Petrichor/commit/dacc04b6)).
 - Language writes `d[k] %= x` and `xs[-1] %= x` back to the item that was read also where the `_to_string()` of `x` changes the array `k`, erases the entry or appends to `xs`, where it made a second entry or wrote to the new last item ([49b319e3](https://github.com/YYF233333/Petrichor/commit/49b319e3)).
 - Runtime reports `EncodeFailed` for `Variant(p)` of a struct with a reference to an object whose script has been taken off, where it handed the object over ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
@@ -119,6 +121,7 @@ Writing entries:
 
 ### Added
 
+- Language supports `@rpc`: a method that is marked sends with `hit.rpc(3)`, `enemy.hit.rpc_id(1, 3)` and `rpc("hit", 3)`, whose arguments are checked, and takes calls from Petrichor and GDScript at the other end; an override without an annotation of its own keeps the settings and the arguments of its base, so one argument more is turned away, where GDScript takes it ([a0cfbf73](https://github.com/YYF233333/Petrichor/commit/a0cfbf73)).
 - Language runs `T.try_from(v)`, which takes a `Variant` apart by any type of data, as `Hit.try_from(JSON.parse_string(text))` for a struct; a field that is missing takes its default, an array or a dictionary that fits is shared, and what does not fit is an `Err` that says where ([d4f5345b](https://github.com/YYF233333/Petrichor/commit/d4f5345b)).
 - Language takes `try_from` of an interface and of an enum of the engine, as in `Error.try_from(v)`, and finds the type arguments of `Box.try_from(v)` from what is wanted ([d4f5345b](https://github.com/YYF233333/Petrichor/commit/d4f5345b)).
 - Language takes arrays, dictionaries, packed arrays, Variants, structs, enums with fields, Results, `T?`, signals and tasks as the keys of a dictionary, as in `var seen: Dictionary[Array[int], bool]`, and any value beside an object as the key; a new key is copied and cannot be changed any more, and `[NAN]` or a dictionary with its entries in another order is found again ([b0dd877a](https://github.com/YYF233333/Petrichor/commit/b0dd877a)).
