@@ -49,7 +49,6 @@
    12 The compiler does not support "_get" yet.
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
     9 the run time does not have func.from_callable yet
-    4 a value that contains itself by value is not supported yet
     2 The compiler does not support @tool yet.
     2 The compiler does not support this yet (calls: not written yet).
     1 The compiler does not support this yet (a class with type parameters as a script).
