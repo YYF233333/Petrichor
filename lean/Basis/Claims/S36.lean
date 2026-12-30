@@ -31,9 +31,10 @@ clause "3.6.1b" "9253004d0928"
 clause "3.6.1c" "22fb1af2ab49"
 | "| 宿主原生表示 `native` |" : names
 | "`U?` 要求 `native(U)`" : follows nullable_crosses from "A4.1"
-| "参数化容器要求各子位置" : principle "A5.3" "the host has the same container, and its label has no room for what else `T` allows (`NullAmongInts`, `NullInDictionary`)"
+| "参数化容器要求各子位置" : principle "A5.2" "宿主能单独读写任一层的元素、键和值，内层也须有原生表示。"
+| "且能原样共享" : worded "按 §6.1.1e 的另一方案，单层可空位置没有合用的对象标签时改用通用标签，入口和读取时再验。所选约定使 int? 有原生表示而 Array[int?] 没有。" "@reflect func f() -> void:\n\tvar xs: Array[int?] = [1, None]\n\tvar a := Array(xs)\n\ta.append(3)\n\tprint(xs.size(), \" \", a.size())"
 | "字典还要求 `keyDomain(K)`" : names
-| "结构体、带载荷枚举和" : worded "cross as the dictionary that `Variant(p)` gives" "struct P:\n\tvar x: int\nfunc f(p: P) -> Variant:\n\treturn p"
+| "结构体、带载荷枚举和" : worded "对具备 data 的结构体、带载荷枚举和 Result，自动交出 Variant(x) 编出的字典。§6.1.1 把生成字段表或分支表留给显式编码。" "struct P:\n\tvar x: int\n@reflect func f() -> void:\n\tvar p := P(x = 1)\n\tvar d := Dictionary.try_from(Variant(p)).unwrap()\n\td[\"x\"] = 2\n\tprint(p.x, \" \", d[\"x\"])"
 
 clause "3.6.1d" "c85c79ca92b7"
 | "| 显式数据编解码 `data` |" : names

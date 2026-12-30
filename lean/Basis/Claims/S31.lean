@@ -116,7 +116,7 @@ clause "3.1.1.5" "378599fe0d55"
 | "只接受各自对应的" : principle "A4.1" "`Array` of a packed one is another array" unlike Copies
 | "例如整数不能" : fact IntToArray
 | "含用户结构体的" : principle "A4.1" "each item would have to be encoded, into another array"
-| "没有原生表示的 `Array[int?]`" : principle "A5.2" "said there: what has no form at the host does not cross by itself"
+| "没有原生表示的 `Array[int?]`" : worded "按 §6.1.1e 的另一方案，以通用标签共享 Array[int?]，每次按 int? 读取时核验。按所选约定这里只能显式编码，改编码数组不改 xs。" "@reflect func f() -> void:\n\tvar xs: Array[int?] = [1, None]\n\tvar a := Array(xs)\n\ta.append(3)\n\tprint(xs.size(), \" \", a.size())"
 
 clause "3.1.2a" "cbcde0cc11d3"
 | "`T(e)`：" : fact IntOf
@@ -285,7 +285,8 @@ clause "3.1.3.3e" "7a0d2dc837d0"
 
 clause "3.1.3.3f" "7b617ba52c76"
 | "通用标签满足" : follows array_fixed from "A6.1" unlike LabelVariant
-| "`Array[int?]` 与" : principle "A6.1" "a label for whole numbers has no room for `null` (`NullAmongInts`), and an array without one promises no numbers (`NullInBare`)"
+| "`Array[int?]` 与" : names
+| "不是任何原生容器的视图" : principle "A3.1" "按 §6.1.1e 选定的表示，取得这两种数组要另建容器。as 只取已有视图，不执行 §6.4.1 的解码。"
 | "需要时改用" : names
 
 clause "3.1.3.3g" "28fe3d90efcb"

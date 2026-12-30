@@ -524,7 +524,7 @@ met inside_failing by inside_failing_met
 
 /-! ## Into a `Variant`
 
-A value goes in by its form at the host, and nothing goes in as `NIL` (06 §6.1.1, there a choice). -/
+06 §6.1.1d chooses `NIL` for None. The test below asks whether a payload also uses it. -/
 
 section
 variable {T V : Type}

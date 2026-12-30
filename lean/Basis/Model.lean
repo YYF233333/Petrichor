@@ -3,6 +3,7 @@ import Basis.Stands
 import Basis.Whole
 import Basis.EngineTypes
 import Basis.EngineConvert
+import Basis.EngineCrossing
 import Basis.EngineLexical
 import Basis.EngineRanks
 import Basis.EngineAble
@@ -68,6 +69,7 @@ theorem Loses : Loses answer := ⟨by decide +kernel⟩
 theorem Copies : Copies answer := ⟨fun _ _ => rfl⟩
 theorem BoolKept : BoolKept answer := ⟨by decide +kernel⟩
 theorem Writes : Writes answer := ⟨fun _ _ => rfl⟩
+theorem Godot.EditedRoot : Godot.EditedRoot answer := ⟨by decide +kernel⟩
 theorem Godot.OverPairs : Godot.OverPairs answer := ⟨fun _ _ => rfl⟩
 theorem Kept : Kept answer := ⟨fun p m a b => by
   have : ∀ p ∈ kept, answer (.loses p.1 p.2 a b) = "false" := by
