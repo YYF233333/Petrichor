@@ -102,10 +102,10 @@ namespace {
 using Failure = std::optional<Runtime::Failure>;
 
 // Without an instance the entry is one that takes none.
-Failure call(PetInstance *p_instance, exec::EntryRef p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) {
+Failure call(PetInstance *p_instance, exec::EntryRef p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error, const Property *p_leaf = nullptr) {
 	const Constructions objects;
 	Failure failure;
-	r_return = Runtime::get().call(p_entry, p_instance, p_args, p_count, r_error, failure);
+	r_return = Runtime::get().call(p_entry, p_instance, p_args, p_count, r_error, failure, p_leaf);
 	objects.finish(failure.has_value());
 	return failure;
 }
@@ -279,14 +279,14 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		const Variant &given = *reinterpret_cast<const Variant *>(p_value);
 		if (const Property *property = instance->script->property(as_name(p_name))) {
 			// The entry can take the script off the object.
-			const std::shared_ptr<const exec::Image> image = instance->script->image;
+			const Ref<PetScript> script = instance->script;
 			const exec::EntryRef entry = property->set;
 			const Variant *args[] = { &given };
 			Variant result;
 			GDExtensionCallError error;
-			call(instance, entry, args, 1, result, error);
+			call(instance, entry, args, 1, result, error, property->layout && property->layout->split() ? property : nullptr);
 			if (error.error != GDEXTENSION_CALL_OK) {
-				refuse_write(utf8_of(String(as_name(p_name))), *entry.info().params[2], given, site ? site : declared_at(entry));
+				refuse_write(utf8_of(String(as_name(p_name))), property->type(), given, site ? site : property->declaration());
 			}
 			return true;
 		}
@@ -320,8 +320,12 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		PetInstance *instance = self(p_instance);
 		Variant &value = *reinterpret_cast<Variant *>(r_value);
 		if (const Property *property = instance->script->property(as_name(p_name))) {
+			const Ref<PetScript> script = instance->script;
+			if (property->read_pending(*instance, value)) {
+				return true;
+			}
 			GDExtensionCallError error;
-			call(instance, property->get, nullptr, 0, value, error);
+			call(instance, property->get, nullptr, 0, value, error, property);
 			return true;
 		}
 		if (const Method *method = instance->script->method(as_name(p_name))) {
@@ -389,7 +393,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.get_property_type_func = [](GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionBool *r_is_valid) -> GDExtensionVariantType {
 		const Property *property = self(p_instance)->script->property(as_name(p_name));
 		*r_is_valid = property != nullptr;
-		const Crossing *crossing = property ? find_crossing(*property->get.info().outputs[0]) : nullptr;
+		const Crossing *crossing = property ? find_crossing(property->type()) : nullptr;
 		return crossing ? GDExtensionVariantType(crossing->type) : GDEXTENSION_VARIANT_TYPE_NIL;
 	};
 	info.validate_property_func = [](GDExtensionScriptInstanceDataPtr, GDExtensionPropertyInfo *) -> GDExtensionBool { return false; };
@@ -506,6 +510,7 @@ struct Retired {
 	std::unique_ptr<Slot[]> members;
 	std::vector<std::shared_ptr<ScriptConnection>> connections;
 	std::vector<std::weak_ptr<ScriptConnection>> incoming;
+	Batches batches;
 };
 thread_local std::deque<Retired> retired;
 
@@ -550,6 +555,12 @@ void PetInstance::unbind(uint64_t p_binding) {
 }
 
 void PetInstance::each_held(const std::function<void(const exec::TypeRecord &, const Slot *)> &p_visit) {
+	for (const auto &[_, batch] : batches) {
+		batch->any_held([&](const exec::TypeRecord &p_type, const Slot *p_at) {
+			p_visit(p_type, p_at);
+			return false;
+		});
+	}
 	for (const exec::Class *c = script->cls; c; c = c->base) {
 		for (const exec::Member &m : c->members) {
 			const Slot *cell = members.get() + m.offset;
@@ -590,21 +601,29 @@ bool PetInstance::let_go(const std::function<bool(const exec::TypeRecord &, cons
 		cut.assign(first, connections.end());
 		connections.erase(first, connections.end());
 	}
-	if (any || !cut.empty()) {
-		retired.push_back({ script->image, script->cls, std::move(going), std::move(cut), {} });
+	Batches removed;
+	for (auto it = batches.begin(); it != batches.end();) {
+		auto here = it++;
+		if (here->second->any_held(p_goes)) {
+			removed.insert(batches.extract(here));
+		}
 	}
-	return any || !cut.empty();
+	if (any || !cut.empty() || !removed.empty()) {
+		retired.push_back({ script->image, script->cls, std::move(going), std::move(cut), {}, std::move(removed) });
+		return true;
+	}
+	return false;
 }
 
 PetInstance::~PetInstance() {
-	bool holds = !connections.empty() || !incoming.empty();
+	bool holds = !batches.empty() || !connections.empty() || !incoming.empty();
 	for (const exec::Class *c = script->cls; c && !holds; c = c->base) {
 		holds = std::any_of(c->members.begin(), c->members.end(), [&](const exec::Member &m) {
 			return m.layout.content().drop && m.layout.present(members.get() + m.offset);
 		});
 	}
 	if (holds) {
-		retired.push_back({ script->image, script->cls, std::move(members), std::move(connections), std::move(incoming) });
+		retired.push_back({ script->image, script->cls, std::move(members), std::move(connections), std::move(incoming), std::move(batches) });
 	}
 }
 
@@ -823,6 +842,7 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		}
 		methods = parent->methods;
 		properties = parent->properties;
+		exports = parent->exports;
 		signals = parent->signals;
 		notifications = parent->notifications;
 		shown = parent->shown;
@@ -851,7 +871,7 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 	for (const auto &[name, entry] : cls->host) {
 		if (const size_t dot = name.rfind('.'); dot != std::string::npos) {
 			const std::string of = name.substr(0, dot), part = name.substr(dot + 1);
-			if (part != "get" && part != "set") {
+			if (part != "get" && part != "set" && part != "computed") {
 				continue;
 			}
 			auto found = std::find_if(own.begin(), own.end(), [&](const auto &p_own) { return p_own.first == of; });
@@ -859,7 +879,8 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 				own.emplace_back(of, Property());
 				found = std::prev(own.end());
 			}
-			(part == "get" ? found->second.get : found->second.set) = entry;
+			(part == "set" ? found->second.set : found->second.get) = entry;
+			found->second.computed |= part == "computed";
 			continue;
 		}
 		// The engine calls these four itself, and finds none of them by its name (spec
@@ -877,7 +898,7 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		method.range = virtual_result_range(base, member);
 		methods.insert(member, method);
 	}
-	for (const auto &[name, both] : own) {
+	for (auto &[name, both] : own) {
 		// With one alone, the other direction would go past it into the slot.
 		if (!both.get || !both.set) {
 			r_error = "the engine can reach " + name + " of " + cls->name + ", and this run time does not run its " + (both.get ? "getter" : "setter") + " yet";
@@ -888,30 +909,51 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 			r_error = "the property " + name + " of " + cls->name + " is no pair of get(Ctx, C) -> (T) and set(Ctx, C, T) -> ()";
 			return false;
 		}
-		properties.insert(StringName(godot_string(name)), both);
+		const auto m = std::find_if(cls->members.begin(), cls->members.end(), [&name = name](const exec::Member &p_m) { return p_m.name == name; });
+		if (m != cls->members.end() && &m->layout.content() == get.outputs[0]) {
+			both.layout = std::make_shared<Export>();
+			both.layout->member = &*m;
+			if (both.layout->split()) {
+				exports[&*m] = both.layout;
+			}
+		} else if (parent.is_valid()) {
+			for (auto &p : properties) {
+				if (p.value.layout && p.value.layout->member->name == name && p.value.get.info().outputs == get.outputs) {
+					both.layout = p.value.layout;
+					p.value.computed = both.computed;
+					p.value.get = both.get;
+					p.value.set = both.set;
+				}
+			}
+		}
 	}
 	// An exported one has a row that says how the engine shows and stores it, and so has the
 	// heading of a group. What only `@reflect` publishes is neither stored nor in the inspector
 	// (spec §6.5).
-	std::vector<std::string> rows;
 	for (const k::HostProperty *row : cls->properties) {
 		const std::string &name = image->str(row->name);
-		const auto found = std::find_if(own.begin(), own.end(), [&](const auto &p_own) { return p_own.first == name; });
+		const auto root = name.substr(0, name.find('/'));
+		const auto found = std::find_if(own.begin(), own.end(), [&](const auto &p_own) { return p_own.first == root; });
 		const bool heading = row->usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP);
-		if (!heading && found == own.end()) {
+		if (!heading && (found == own.end() || !found->second.layout)) {
 			r_error = cls->name + " shows " + name + ", which the engine cannot reach";
 			return false;
 		}
 		PropertyInfo info(Variant::NIL, StringName(godot_string(name)), PROPERTY_HINT_NONE, "", row->usage);
 		if (!heading) {
-			info = described(*found->second.get.info().outputs[0], row->usage, info.name);
-			rows.push_back(name);
+			Property &property = found->second;
+			property.index = property.layout->leaves.size();
+			if (!property.layout->add(*image, name, r_error)) {
+				return false;
+			}
+			properties.insert(info.name, property);
+			info = described(property.type(), row->usage, info.name);
 		}
 		info.hint = row->hint;
 		if (row->text) {
 			info.hint_string = godot_string(image->str(*row->text));
 		} else if (!heading) {
-			const exec::TypeRecord &type = *found->second.get.info().outputs[0];
+			const exec::TypeRecord &type = found->second.type();
 			if (type.kind == exec::ValueKind::ENUM) {
 				info.class_name = godot_string(type.name).trim_prefix("script.");
 				info.hint_string = enum_choices(*image, type);
@@ -926,8 +968,20 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		shown.push_back(info);
 	}
 	for (const auto &[name, both] : own) {
-		if (std::find(rows.begin(), rows.end(), name) == rows.end()) {
-			shown.push_back(described(*both.get.info().outputs[0], PROPERTY_USAGE_SCRIPT_VARIABLE, StringName(godot_string(name))));
+		if (both.layout && both.layout->split()) {
+			const auto &leaves = both.layout->leaves;
+			const auto width = leaves.empty() ? 0 : leaves.back().offset + leaves.back().type->width;
+			if (width != both.layout->member->layout.content().width) {
+				r_error = cls->name + " does not list every leaf of " + name;
+				return false;
+			}
+		} else if (!both.layout || both.layout->leaves.empty()) {
+			const StringName key(godot_string(name));
+			if (both.layout) {
+				both.layout->leaves.push_back({ both.get.info().outputs[0], 0 });
+			}
+			properties.insert(key, both);
+			shown.push_back(described(both.type(), PROPERTY_USAGE_SCRIPT_VARIABLE, key));
 		}
 	}
 	return true;
@@ -939,6 +993,10 @@ const Method *PetScript::method(const StringName &p_name) const {
 
 const Property *PetScript::property(const StringName &p_name) const {
 	return properties.getptr(p_name);
+}
+
+const exec::Place *Property::declaration() const {
+	return declared_at(set);
 }
 
 const exec::Member *PetScript::member(const StringName &p_name) const {
@@ -1245,7 +1303,7 @@ bool PetScript::fits(const StringName &p_class) const {
 		}
 	};
 	for (const KeyValue<StringName, Property> &p : properties) {
-		check(p.key, declared_at(p.value.get));
+		check(p.key, p.value.declaration());
 	}
 	for (const KeyValue<StringName, ReflectedSignal> &s : signals) {
 		check(s.key, s.value.place);

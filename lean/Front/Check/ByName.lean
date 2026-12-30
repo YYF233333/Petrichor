@@ -126,8 +126,8 @@ def property (at_ : Place) (of : View) (path : String) (isPath : Bool) (value : 
   | .host (.prop get set ..) =>
     let t ← along at_ get rest
     return into (if rest.isEmpty then set else t)
-  | .hidden x d =>
-    hidden at_ x d
+  | .hidden why d =>
+    .report ⟨why, .code at_, [.code (← placeOf d)]⟩
     return []
   | .lacks x t =>
     .report ⟨.noMember x (some t), .code at_, []⟩

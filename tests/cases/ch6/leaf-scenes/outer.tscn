@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://inner.tscn" id="1"]
+
+[node name="Unit" instance=ExtResource("1")]
+hit/damage = 9

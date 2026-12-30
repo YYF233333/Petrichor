@@ -169,12 +169,12 @@ def stored_6_5_1 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
 def fieldsOf (d : DeclId) : J σ (List (NameId × DeclId)) :=
   ofFacts (·.membersOf d .field) fun _ _ f => Front.membersOf_same f d .field
 
-/-- §6.5.1: the names of a variable's leaves. A recursive export has no table of names. -/
-def leavesOf (name : String) (t : View) : J σ (List String) := do
+/-- §6.5.1: the names and types of a variable's leaves. A recursive export has no table of names. -/
+def exportLeaves (name : String) (t : View) : J σ (List (String × Ty)) := do
   let some depth ← .walk (fun v => .ok (exportDepth v t.ty)) | return []
   collect depth name t
 where
-  collect : Nat → String → View → J σ (List String)
+  collect : Nat → String → View → J σ (List (String × Ty))
     | n + 1, path, .struct_ d args => do
       let ps ← paramsAt d
       let mut found := []
@@ -183,7 +183,10 @@ where
         | none => .stop (.item (.type f .value))
         | some u => found := found ++ (← collect n s!"{path}/{← text name}" (u.subst (ps.zip args)))
       return found
-    | _, path, _ => return [path]
+    | _, path, u => return [(path, u.ty)]
+
+def leavesOf (name : String) (t : View) : J σ (List String) := do
+  return (← exportLeaves name t).map (·.1)
 
 /-- §6.3.1.4: classes of the engine have names with a `/` too, such as `params/bias` of
 `PinJoint3D`. What has the name of the variable itself is `above_2_2_2`'s. -/

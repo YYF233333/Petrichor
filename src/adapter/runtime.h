@@ -30,6 +30,8 @@ namespace petrichor {
 
 namespace k = exec::k;
 
+constexpr int64_t MAX_DEPTH = 1024; // §4.1.3 point 2.
+
 // spec §5.3.3.
 enum StopReason : uint64_t {
 	REQUESTED = 0,
@@ -42,6 +44,7 @@ const k::TypeDecl::Enum *enum_declaration(const exec::Image &p_image, const exec
 
 struct Crossing;
 struct PetInstance;
+struct Property;
 struct PreloadedValue;
 
 struct TaskRecord;
@@ -199,7 +202,7 @@ public:
 	// arguments. Where their number or one of them is wrong, `r_error` says so, nothing
 	// runs, and whatever they held is let go. A ProgramError is reported here and gives
 	// null with CALL_OK (spec §4.1.3); `r_failure` tells it from a null that the entry gave.
-	godot::Variant call(exec::EntryRef p_entry, const PetInstance *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error, std::optional<Failure> &r_failure);
+	godot::Variant call(exec::EntryRef p_entry, const PetInstance *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error, std::optional<Failure> &r_failure, const Property *p_leaf = nullptr);
 	struct Callback {
 		const godot::Variant **args;
 		int count;

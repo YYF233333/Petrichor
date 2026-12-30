@@ -571,6 +571,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .alternatives n => s!"Every alternative of this branch must bind {nameOf v n}, with the same type."
   | .noNode path => s!"A scene that uses this class has no node {quoted path}."
   | .notByName n => s!"The engine finds {nameOf v n} by its name only if it is marked @reflect."
+  | .exportPrefix path => s!"{quoted path} names a struct. Use the full path to an exported field under {quoted (path ++ "/")}."
   | .mount why => why.text v "the object is a"
   | .internal what =>
     s!"This is a defect of the compiler, not of your code: it could not compile {what}. Please report it with this file."

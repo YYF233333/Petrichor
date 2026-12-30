@@ -212,8 +212,8 @@ def baseOf (known : Known) (d : DeclId) : Option ClassRef := ((s.view known).ite
 the first item that may ask for `Fact.nodes`: no `alias` and no `base` does. -/
 def mount (known : Known) : Scripts := { s with scenes := s.scenes.map (·.withBases (s.baseOf known)) }
 
-/-- Every item, without the errors of circles, and the scripts with which they were worked out. Of the bodies there are only
-those by which the variables are known that still need a value: each `_init`, and the accessors that can ask for one. -/
+/-- Every item, without the errors of circles, and the scripts with which they were worked out. Of the bodies there are
+the initializers and accessors that determine which variables require a value or can be read by name without one. -/
 def solved : Scripts × Known × Inspections :=
   let made := s.all.flatMap (·.made)
   let of (kind : DeclKind) (item : DeclId → Item) := (made.filter (·.decl.kind == kind)).map (item ·.id)
@@ -229,8 +229,6 @@ def solved : Scripts × Known × Inspections :=
   let v := s.view known
   let inits := (made.filter (·.decl.isInit)).map fun m => (⟨m.id, .func⟩ : BodyId)
   let accessors := (made.filter (·.decl.kind == .cls)).flatMap fun m => Check.askedBodies v m.id
-  -- Only construction checks need these summaries now. Keep the same decisions
-  -- for selection, which runs once every class has its required fields.
   let (known, inspected) := (inits ++ accessors).eraseDups.foldl (init := (known, ({} : Inspections))) fun (known, inspected) b =>
     match s.source (.body b) with
     | none => (known.put (.body b) (s.work known (.body b)), inspected)

@@ -14,6 +14,7 @@ title = &"fits"
 [node name="Other" type="Node2D" parent="." node_paths=PackedStringArray("target")]
 script = ExtResource("1")
 mode = 3  ;! mismatch at `mode = 3`
+hit/aim = 4  ;! not_by_name at `hit/aim = 4`
 hit/aim/size = 4  ;! no_member at `hit/aim/size`
 hit/damage/x = 4  ;! no_member at `hit/damage/x`
 counts = [1, 2]  ;! mismatch at `counts = [1, 2]`

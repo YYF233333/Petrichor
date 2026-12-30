@@ -270,7 +270,7 @@ inductive Property where
   /-- Of a script, with the fields that the name goes through, and the type at its end. -/
   | value (ds : List DeclId) (t : View)
   /-- A variable of a script that the host does not find (§6.3.1). -/
-  | hidden (n : NameId) (d : DeclId)
+  | hidden (why : Issue) (d : DeclId)
   /-- A part that is not in the type before it. -/
   | lacks (n : NameId) (of : Ty)
   | host (m : HostMember)
@@ -308,7 +308,7 @@ name to the engine's class, if that has it. -/
 def slotAt (c : NodeClass) (key : String) : J σ Property := do
   let first :: rest := key.splitOn "/" | return .unknown
   let n ← .fact (.name first)
-  let mut own : Option DeclId := none
+  let mut own := Property.missing
   if let some (.script m x args) ← memberAt c n then
     if x.kind == .var && !x.static then
       if (← isExport x) || (← isShown x) then
@@ -316,11 +316,13 @@ def slotAt (c : NodeClass) (key : String) : J σ Property := do
         | none => .stop (.item (.type m .value))
         | some t =>
           let some o := x.parent | return .unknown
-          return ← slotIn [m] (t.subst ((← paramsAt o).zip args)) rest
-      own := some m
+          let found ← slotIn [m] (t.subst ((← paramsAt o).zip args)) rest
+          if !(found matches .value _ (.struct_ ..)) then return found
+          own := .hidden (.exportPrefix key) m
+      else own := .hidden (.notByName n) m
   let whole ← .fact (.name key)
   if let some m ← hostMemberAt c whole then return .host m
-  return match own with | some m => .hidden n m | none => .missing
+  return own
 
 /-- Names without a slash that nodes of the class take in C++, though ClassDB does not list them:
 those of older versions, or any name (engine 6b1d992, `X::_set` of each class X under scene/ and
@@ -485,7 +487,7 @@ def given_6_6_1 (k : InFile) (at_ : Stand) (o : SavedObject) (key : String) (v :
     if let some why ← misfit k true t.ty v then
       .report ⟨why, at_, ← ds.mapM fun d => return Stand.code (← placeOf d)⟩
   -- The name can be one of the engine's class.
-  | .hidden n d => if !o.unsure.native then .report ⟨.notByName n, at_, [.code (← placeOf d)]⟩
+  | .hidden why d => if !o.unsure.native then .report ⟨why, at_, [.code (← placeOf d)]⟩
   | .lacks n t => .report ⟨.noMember n (some t), at_, []⟩
   | .host (.prop _ (some t) ..) => if let some why := engineMisfit t.ty v then .report ⟨why, at_, []⟩
   | .host _ | .unknown | .missing => return
@@ -696,7 +698,7 @@ def use_7_1_2 (k : InFile) (file : UInt32) (i : Nat) (u : SavedUse) : J σ Unit 
     | .value _ t => parts at_ t rest
     | .host (.prop get ..) => parts at_ get rest
     -- As in `given_6_6_1`.
-    | .hidden n d => if !target.unsure.native then .report ⟨.notByName n, at_, [.code (← placeOf d)]⟩
+    | .hidden why d => if !target.unsure.native then .report ⟨why, at_, [.code (← placeOf d)]⟩
     | .lacks n t => .report ⟨.noMember n (some t), at_, []⟩
     | .missing => if !(← mayHave target.cls first) then noMember at_ target (← .fact (.name first))
     | .host _ | .unknown => return

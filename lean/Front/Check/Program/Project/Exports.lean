@@ -1,6 +1,7 @@
 module
 
 public import Front.Check.Program.Notes
+import Front.Check.Decl.Host
 
 public section
 
@@ -17,9 +18,6 @@ open Types Out Syntax
 
 /-- A button only calls what it has, and its name is open to nobody (§6.3.1). -/
 def isExport (name : String) : Bool := (Check.exports.lookup name).any fun x => !(x matches .button)
-
-/-- Whether the inspector shows the variable, or scenes store it. -/
-def isExported (v : DeclView) (e : Decl) : Bool := (e.annotations.map v.text).any isExport
 
 /-- The engine's classes from `c` upwards, up to `n`. -/
 def engineAbove (v : DeclView) : Nat → ClassRef → List String
@@ -215,16 +213,17 @@ def exportsOf (v : DeclView) (owner : TypeName) (d : DeclId) (made : List Made) 
     List CoreK.HostProperty × List DeclId :=
   let owner := (Sym.of owner .self).text
   let own := made.filterMap fun m => if m.decl.parent == some d then Exports.ofVariable v m else none
-  let row (a : Exports.Note) : Option (Except DeclId CoreK.HostProperty) := do
+  let row (a : Exports.Note) : Option (Except DeclId (List CoreK.HostProperty)) := do
     let e ← v.decl? a.owner
     let (n, t) := (← e.name, ← v.item (.type a.owner .value))
     let args ← a.values v
-    return match Exports.shown v t.ty (v.text a.name) args with
-      | some x => .ok { owner, name := v.text n, usage := x.usage ||| Exports.ofScript, hint := x.hint, text := x.text }
-      | none => .error a.owner
+    let .ok leaves := ((Check.exportLeaves (v.text n) t).run v ()).1 | none
+    return leaves.mapM fun (name, ty) => do
+      let some x := Exports.shown v ty (v.text a.name) args | throw a.owner
+      return { owner, name, usage := x.usage ||| Exports.ofScript, hint := x.hint, text := x.text }
   let rows := own.map (fun a => (a.node, row a)) ++
-    (headings.filter (·.owner == d)).map fun a => (a.node, (a.heading v owner).map .ok)
+    (headings.filter (·.owner == d)).map fun a => (a.node, (a.heading v owner).map fun h => .ok [h])
   let all := (rows.mergeSort (·.1 ≤ ·.1)).filterMap (·.2)
-  (all.filterMap (·.toOption), all.filterMap fun | .error d => some d | .ok _ => none)
+  ((all.filterMap (·.toOption)).flatten, all.filterMap fun | .error d => some d | .ok _ => none)
 
 end Front.Check.Program

@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://armed.pet" id="1"]
+
+[node name="Armed" type="Node2D" node_paths=PackedStringArray("shot/target")]
+script = ExtResource("1")
+shot/target = NodePath("A")
+shot/damage = 5
+
+[node name="A" type="Node2D" parent="."]

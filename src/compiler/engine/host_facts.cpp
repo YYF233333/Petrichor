@@ -28,13 +28,10 @@ constexpr uint32_t USAGE_ARRAY = 1 << 18; // Without a type, a row of the inspec
 constexpr uint32_t HINT_ARRAY_TYPE = 31;
 constexpr uint32_t HINT_DICTIONARY_TYPE = 38;
 
-// ClassDB also has members that the engine keeps to itself or to the inspector. Its
-// documentation and extension_api.json leave them out by these rules
-// (core/extension/extension_api_dump.cpp:1096-1240 at 6b1d992), so nobody could know that
-// a name is taken. A method that a script declares for the engine to call begins with `_`
-// too, and is not hidden.
+// Keep the inspector's slash properties for collisions with exported leaves
+// (§6.3.1), though extension_api_dump.cpp:1237-1240 omits them (6b1d992).
 bool is_hidden(std::string_view p_name) {
-	return p_name.substr(0, 1) == "_" || p_name.find('/') != std::string_view::npos;
+	return p_name.substr(0, 1) == "_";
 }
 
 // The engine's value types by the number of their Variant::Type.

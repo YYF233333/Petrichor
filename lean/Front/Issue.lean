@@ -287,6 +287,8 @@ inductive Issue where
   `@reflect` nor `@export` or `@rpc`. Also for a signal that the program hands to
   the host (§6.4.1). -/
   | notByName (name : NameId)
+  /-- The path ends at an exported struct, before a leaf (§6.3.1 point 2). -/
+  | exportPrefix (path : String)
   /-- A script that cannot stand where a scene, a resource or an autoload has
   it. -/
   | mount (why : Mount)
@@ -404,7 +406,7 @@ def code : Issue → String
   | .badPattern _ => "bad_pattern"
   | .alternatives _ => "alternatives"
   | .noNode _ => "no_node"
-  | .notByName _ => "not_by_name"
+  | .notByName _ | .exportPrefix _ => "not_by_name"
   | .mount _ => "mount"
   | .internal _ => "internal"
   | .onreadyExport => "onready_export"

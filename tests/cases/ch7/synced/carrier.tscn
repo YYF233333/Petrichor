@@ -18,6 +18,12 @@ properties/3/replication_mode = 1
 properties/4/path = NodePath(".:inside")  ;! not_by_name at `properties/4/path = NodePath(".:inside")`
 properties/4/spawn = true
 properties/4/replication_mode = 1
+properties/5/path = NodePath(".:hit")  ;! not_by_name at `properties/5/path = NodePath(".:hit")`
+properties/5/spawn = true
+properties/5/replication_mode = 1
+properties/6/path = NodePath(".:hit/aim")  ;! not_by_name at `properties/6/path = NodePath(".:hit/aim")`
+properties/6/spawn = true
+properties/6/replication_mode = 1
 
 [sub_resource type="Animation" id="Walk"]
 tracks/0/type = "method"
@@ -26,6 +32,12 @@ tracks/0/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Arr
 tracks/1/type = "method"
 tracks/1/path = NodePath(".")
 tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "values": [{"args": ["a"], "method": &"step"}]}  ;! override at `tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "values": [{"args": ["a"], "method": &"step"}]}`
+tracks/2/type = "value"
+tracks/2/path = NodePath(".:hit")  ;! not_by_name at `tracks/2/path = NodePath(".:hit")`
+tracks/3/type = "value"
+tracks/3/path = NodePath(".:hit/aim")  ;! not_by_name at `tracks/3/path = NodePath(".:hit/aim")`
+tracks/4/type = "value"
+tracks/4/path = NodePath(".:hit/aim/count")
 
 [sub_resource type="AnimationLibrary" id="Library"]
 _data = {

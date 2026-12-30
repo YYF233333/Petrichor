@@ -1,0 +1,335 @@
+# §6.5: what scenes, resources, copies and GDScript give to the leaves of exported structs, and to
+# members without a value.
+extends Node
+
+const INNER := preload("inner.tscn")
+const OUTER := preload("outer.tscn")
+const ARMED := preload("armed.tscn")
+
+static var files := 0
+
+# A place for a file that no other run uses.
+func place(kind: String) -> String:
+	files += 1
+	return "user://leaf-scenes-%d-%d.%s" % [OS.get_process_id(), files, kind]
+
+# The instance of a scene that the check of the project does not see.
+func from_text(text: String) -> Node:
+	var path := place("tscn")
+	var file := FileAccess.open(path, FileAccess.WRITE).unwrap()
+	file.store_string(text)
+	file.close()
+	var scene := (load(path) as PackedScene).unwrap()
+	DirAccess.remove_absolute(path)
+	return scene.instantiate()
+
+func scene_of(script: String, paths: String, lines: String) -> Node:
+	return from_text("""[gd_scene format=3]
+
+[ext_resource type="Script" path="res://%s.pet" id="1"]
+
+[node name="Root" type="Node2D" node_paths=PackedStringArray(%s)]
+script = ExtResource("1")
+%s
+
+[node name="A" type="Node2D" parent="."]
+""" % [script, paths, lines])
+
+func write(n: Object, name: StringName, value: Variant) -> void:
+	n.set(name, value)
+
+func tell(n: Node) -> void:
+	var target := (n.get("hit/aim/target") as Node).unwrap()
+	print(n.get("hit/aim/count"), " ", target.name, " ", target.get_parent() == n, " ", n.get("hit/damage"), " ", n.get("hit/ints"), " ", Array(n.get("hit/nodes")).size())
+
+
+#> 6.5.1.4 6.5.2.1b 6.6.1: a scene gives the leaves that it stores, and one around it changes a single one
+#> needs Godot
+#> call instances()
+#>   3 A true 4 [1, 2] 1
+#>   3 A true 9 [1, 2] 1
+@reflect func instances() -> void:
+	var inner := INNER.instantiate()
+	tell(inner)
+	inner.free()
+	var outer := OUTER.instantiate()
+	tell(outer)
+	outer.free()
+
+
+#> 6.5.2.2b 6.5.2.2c 5.1.2.2d3: a struct that a scene has to give is stored once, when the node that it names is there
+#> needs Godot
+#> call armed()
+#>   default speed
+#>   set 5 1.5 A
+#>   made
+#>   set 6 1.5 A
+@reflect func armed() -> void:
+	var made := ARMED.instantiate()
+	print("made")
+	write(made, "shot/damage", 6)
+	made.free()
+
+
+#> 5.1.1.1 6.5.2.2b: the default comes before any leaf, so also if the scene stores that field
+#> needs Godot
+#> call armed_with("shot/speed = 3.0\nshot/damage = 5")
+#>   default speed
+#>   set 5 3.0 A
+@reflect func armed_with(lines: String) -> void:
+	scene_of("armed", "\"shot/target\"", "shot/target = NodePath(\"A\")\n" + lines).free()
+
+
+#> 5.1.2.2d1 5.1.2.2d3 6.5.2.2c: an instance that lacks a leaf without a default is not handed over
+#> needs Godot
+#> call lacks_damage()
+#>   default speed
+#>   ! RequiredMissing at `scene.instantiate()`
+@reflect func lacks_damage() -> void:
+	armed_with("shot/speed = 3.0")
+	print("not reached")
+
+
+#> 6.5.2.2a 6.5.1.4 6.1.2.2c: containers of `@late` members and leaves come with the tag that they need, also those with nodes
+#> needs Godot
+#> call late()
+#>   set [3] 2 1
+#>   [1, 2] A A
+#>   true
+@reflect func late() -> void:
+	var made := (from_text("""[gd_scene format=3]
+
+[ext_resource type="Script" path="res://late.pet" id="1"]
+
+[node name="Late" type="Node2D" node_paths=PackedStringArray("nodes", "by_name", "bag/nodes", "bag/by_name")]
+script = ExtResource("1")
+ints = Array[int]([1, 2])
+nodes = [NodePath("A")]
+by_name = {
+"a": NodePath("A")
+}
+bag/ints = Array[int]([3])
+bag/nodes = [NodePath("A"), NodePath("B")]
+bag/by_name = {
+"b": NodePath("B")
+}
+
+[node name="A" type="Node2D" parent="."]
+
+[node name="B" type="Node2D" parent="."]
+""") as Late).unwrap()
+	print(made.ints, " ", made.nodes[0].name, " ", made.by_name["a"].name)
+	print(Array(made.get("bag/nodes"))[1] == made.get_node("B"))
+	made.free()
+
+
+#> 6.5.2.2a 6.1.2.2e: an array without a tag in the scene gets that of the empty one which the engine reads first
+#> needs Godot
+#> call late_with("ints = [1, 2]\nbag/ints = [3, 4]")
+#>   [1, 2] [3, 4]
+#>   true true
+@reflect func late_with(lines: String) -> void:
+	var made := scene_of("late", "", lines)
+	print(made.get("ints"), " ", made.get("bag/ints"))
+	print(Array(made.get("ints")).get_typed_builtin() == TYPE_INT, " ", Array(made.get("bag/ints")).get_typed_builtin() == TYPE_INT)
+	made.free()
+
+
+func filled(name: String, value: String) -> void:
+	var made := scene_of("unit", "", name + " = " + value)
+	print(made.get(name))
+	made.free()
+
+
+#> 6.1.2.1 6.1.1b 6.5.2.1b: a scene fills a leaf with numbers like a member
+#> needs Godot
+#> call numbers("ints", "Array[int]([1, 2])")
+#>   [1, 2]
+#> call numbers("hit/ints", "Array[int]([1, 2])")
+#>   [1, 2]
+#> call numbers("ints", "[1, 2]")
+#>   [1, 2]
+#> call numbers("hit/ints", "[1, 2]")
+#>   [1, 2]
+#> call numbers("ways", "Array[int]([0, 5])")
+#>   ! WriteRefused at `@export pub var ways: Array[Way] = [Way.DOWN]`
+#>   [1]
+#> call numbers("hit/ways", "Array[int]([0, 5])")
+#>   ! WriteRefused at `@export pub var hit: Hit = Hit()`
+#>   [1]
+#> call numbers("hit/ways", "[0, 1]")
+#>   [0, 1]
+#> call numbers("hit/damage", "\"text\"")
+#>   ! WriteRefused at `@export pub var hit: Hit = Hit()`
+#>   1
+@reflect func numbers(name: String, value: String) -> void:
+	filled(name, value)
+
+
+#> 6.1.2.1: of an array with a wrong item the engine itself reports it, and gives a leaf an empty one like a member
+#> needs Godot
+#> call wrong_item("ints")
+#>   []
+#> call wrong_item("hit/ints")
+#>   []
+@reflect func wrong_item(name: String) -> void:
+	filled(name, "[1, \"a\"]")
+
+
+#> 6.5.1.4 6.1.1d 6.5.2.1b: an array of nodes comes from their paths, and one that leads nowhere needs a place for `None`
+#> needs Godot
+#> call nodes("nodes", "A")
+#>   2
+#> call nodes("hit/nodes", "A")
+#>   2
+#> call nodes("nodes", "None")
+#>   ! WriteRefused at `@export pub var nodes: Array[Node2D] = []`
+#>   0
+#> call nodes("hit/nodes", "None")
+#>   ! WriteRefused at `@export pub var hit: Hit = Hit()`
+#>   0
+#> call nodes("maybe", "None")
+#>   2
+#> call nodes("hit/maybe", "None")
+#>   2
+@reflect func nodes(name: String, second: String) -> void:
+	var made := scene_of("unit", "\"%s\"" % name, "%s = [NodePath(\"A\"), NodePath(\"%s\")]" % [name, second])
+	print(Array(made.get(name)).size())
+	made.free()
+
+
+#> 6.5.1.4 6.6.3.1b: a node is packed with its leaves, and they come back from the file
+#> needs Godot
+#> call packed()
+#>   3 A true 8 [5, 6] 1
+#>   3 A true 8 [5, 6] 1
+@reflect func packed() -> void:
+	var made := INNER.instantiate()
+	var ints: Array[int] = [5, 6]
+	write(made, "hit/damage", 8)
+	write(made, "hit/ints", ints)
+	tell(made)
+	var stored := PackedScene.new()
+	stored.pack(made)
+	made.free()
+	var path := place("tscn")
+	ResourceSaver.save(stored, path)
+	var again := (ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene).unwrap()
+	DirAccess.remove_absolute(path)
+	var back := again.instantiate()
+	tell(back)
+	back.free()
+
+
+#> 6.6.3.1d 6.5.2.1b: the copy of a node has its leaves, and its own child where the node had one
+#> needs Godot
+#> call copied()
+#>   3 A true 8 [1, 2] 1
+#>   4 8
+@reflect func copied() -> void:
+	var made := INNER.instantiate()
+	write(made, "hit/damage", 8)
+	var copy := made.duplicate()
+	tell(copy)
+	write(copy, "hit/damage", 4)
+	print(copy.get("hit/damage"), " ", made.get("hit/damage"))
+	made.free()
+	copy.free()
+
+
+#> 6.6.3.1d 6.5.2.2b 6.5.2.2c 5.1.2.2d3: the copy of a node that needs a struct is whole when it is handed over
+#> needs Godot
+#> call copied_armed()
+#>   default speed
+#>   set 5 2.0 T
+#>   made
+#>   default speed
+#>   set 5 2.0 T
+#>   true
+@reflect func copied_armed() -> void:
+	var t := Node2D.new()
+	t.name = "T"
+	var made := armed_at(t)
+	print("made")
+	var copy := made.duplicate()
+	print(copy.get("shot/target") == t)
+	made.free()
+	copy.free()
+	t.free()
+
+func armed_at(t: Node2D) -> Armed:
+	return Armed.new(shot = Armed.Shot(damage = 5, speed = 2.0, target = t))
+
+
+func tell_stats(s: Resource) -> void:
+	print(s.get("hit/damage"), " ", s.get("hit/at"), " ", s.get("hit/ints"), " ", s.get("need/damage"), " ", s.get("need/speed"))
+
+
+#> 6.6.3.1d 6.5.1.4 6.5.2.2c: a resource is copied and stored by its leaves
+#> needs Godot
+#> call resources()
+#>   4 (1, 2) [5, 6] 5 2.5
+#>   4 (1, 2) [5, 6] 5 2.5
+#>   4 (1, 2) [5, 6] 5 2.5
+@reflect func resources() -> void:
+	var stats := Stats.new(need = Stats.Need(damage = 5, speed = 2.5))
+	var ints: Array[int] = [5, 6]
+	write(stats, "hit/damage", 4)
+	write(stats, "hit/ints", ints)
+	tell_stats(stats)
+	tell_stats(stats.duplicate())
+	var path := place("tres")
+	ResourceSaver.save(stats, path)
+	tell_stats(ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE).unwrap())
+	DirAccess.remove_absolute(path)
+
+
+func other(to: Object) -> Node:
+	var made := Node.new()
+	made.set_script(load("res://other.gd"))
+	made.set("to", to)
+	return made
+
+
+#> 6.5.2.1a 6.5.2.1b 6.3.2.1d: GDScript reads and writes leaves in both of its ways, and is refused at the declaration
+#> needs Godot
+#> call by_gdscript()
+#>   1 1
+#>   5 5
+#>   6 6
+#>   ! WriteRefused at `@export pub var hit: Hit = Hit()`
+#>   ! WriteRefused at `@export pub var hit: Hit = Hit()`
+#>   6 6
+#>   [5, 6] [5, 6]
+@reflect func by_gdscript() -> void:
+	var unit := Unit.new()
+	var o := other(unit)
+	o.call("read", "hit/damage")
+	o.call("write", "hit/damage", 5)
+	o.call("read", "hit/damage")
+	o.call("assign", "hit/damage", 6.0)
+	o.call("read", "hit/damage")
+	o.call("assign", "hit/damage", "a")
+	o.call("write", "hit/ints", [5, 6])
+	o.call("read", "hit/damage")
+	o.call("write_ints", "hit/ints")
+	o.call("read", "hit/ints")
+	o.free()
+	unit.free()
+
+
+#> 6.5.2.2a 6.3.2.1b: a leaf or a member without a value is no error in GDScript either
+#> needs Godot
+#> call empty_by_gdscript()
+#>   [] []
+#>   [5, 6] [5, 6]
+#>   <null> <null>
+@reflect func empty_by_gdscript() -> void:
+	var bags := Late.new()
+	var o := other(bags)
+	o.call("read", "bag/ints")
+	o.call("write_ints", "bag/ints")
+	o.call("read", "bag/ints")
+	o.call("read", "level")
+	o.free()
+	bags.free()

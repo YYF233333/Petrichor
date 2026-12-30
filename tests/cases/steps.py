@@ -60,6 +60,9 @@ ENGINE = {
         "`get_tree` of a node outside the tree reports this and gives null",
     **{("ch6/engine.pet | what cannot be loaded is `None`", text): "the file is not there, and each part of the engine's loader says so"
        for text in ("Cannot open file 'res://none.tres'.", "Failed loading resource: res://none.tres.", "Error loading resource: 'res://none.tres'.")},
+    ("ch6/leaf-scenes/main.pet | of an array with a wrong item the engine itself reports it, and gives a leaf an empty one like a member",
+     "Unable to convert array index 1 from 'String' to 'int'."):
+        "the engine converts the array of the scene to the type of the one that it reads first (6b1d992 core/variant/array.cpp:259)",
     **{("ch3/constants-known.pet | a quaternion or a basis that is no turn gives in a constant what it gives at run time", text): "the engine checks that it is a turn"
        for text in ("The quaternion (1, 2, 3, 4) must be normalized.",
                     "Basis [X: (2.0, 0.0, 0.0), Y: (0.0, 2.0, 0.0), Z: (0.0, 0.0, 2.0)] must be normalized in order to be casted to a Quaternion. "

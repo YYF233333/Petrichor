@@ -39,8 +39,6 @@ using exec::Slot;
 using exec::ValueKind;
 
 using exec::NO_SITE;
-// spec §4.1.3 第 2 点.
-constexpr int64_t MAX_DEPTH = 1024;
 std::atomic<uint64_t> next_scope{ 1 };
 
 Slot make_fault(const char *p_kind) {
@@ -238,7 +236,11 @@ bool swap_member(exec::Thread &, void *p_site, const Slot *p_key, const Slot *p_
 	const MemberSite &site = *static_cast<const MemberSite *>(p_site);
 	const auto instance = PetInstance::bound(p_key[1]);
 	if (instance && instance->script->cls->extends(*site.cls)) {
-		return site.member->layout.swap(instance->members.get() + site.member->offset, p_new, r_out);
+		const bool full = site.member->layout.swap(instance->members.get() + site.member->offset, p_new, r_out);
+		if (p_new && !instance->batches.empty()) {
+			instance->batches.extract(site.member);
+		}
+		return full;
 	}
 	// Another thread has ended the binding. The program lets go of what it wrote as of an old value.
 	if (p_new) {
@@ -550,6 +552,9 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	}
 	if (name == "resource.preloaded") {
 		return bind_preload(p_image, p_request, p_types, r_fn, r_error);
+	}
+	if (starts_with(name, "export.begin.member.")) {
+		return returning(bind_export(p_image, p_request, p_types, r_fn, r_error));
 	}
 	if (is_static_row(name)) {
 		return starts_with(name, "constant.") ? bind_constant(p_image, p_request, r_fn, r_error) : bind_ensure_class(p_image, p_request, p_types, r_fn, r_error);
@@ -1522,7 +1527,7 @@ Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::st
 	return p_thread.raise(out.values[0], std::move(out.at));
 }
 
-Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error, std::optional<Failure> &r_failure) {
+Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error, std::optional<Failure> &r_failure, const Property *p_leaf) {
 	const auto fails = [&](const char *p_kind) {
 		report(p_kind, p_entry.info().name);
 		r_failure = Failure{ fault(p_kind), {} };
@@ -1555,7 +1560,13 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	const Ctx ctx = Ctx::sync(next_scope++);
 	std::vector<Slot> slots;
 	bool is_dying = false;
-	if (!arguments(taken(p_entry, p_self != nullptr), self, ctx, p_args, p_count, slots, is_dying, r_error)) {
+	const bool replacing = p_leaf && p_count;
+	std::vector<Slot> value;
+	if (replacing && !to_slots(p_leaf->type(), *p_args[0], value)) {
+		r_error.error = GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;
+		return Variant();
+	}
+	if (!arguments(taken(replacing ? p_leaf->get : p_entry, p_self != nullptr), self, ctx, p_args, replacing ? 0 : p_count, slots, is_dying, r_error)) {
 		return Variant();
 	}
 	std::optional<library::Dying> dying;
@@ -1565,7 +1576,24 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	exec::Outcome out;
 	{
 		const Entered in(ctx);
-		out = exec::run_sync(thread, image, p_entry.entry, slots.data());
+		if (replacing) {
+			auto instance = PetInstance::bound(self->binding);
+			if (!instance) {
+				library::Owned::release(p_leaf->type(), value.data());
+				fails("BindingTerminated");
+				return Variant();
+			}
+			out = p_leaf->write(thread, *instance, slots, value);
+			if (out.exit == k::ExitKind::FAULT && !out.at.reported) {
+				if (!out.at.place) {
+					out.at.place = p_leaf->declaration();
+					out.at.image = keep;
+				}
+				on_fault(info, out.values[0], out.at);
+			}
+		} else {
+			out = exec::run_sync(thread, image, p_entry.entry, slots.data());
+		}
 	}
 	finish(ctx, p_entry, out);
 	if (out.status == exec::Outcome::STUCK) {
@@ -1581,8 +1609,8 @@ Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const V
 	}
 	const exec::TypeRecord &given = *info.outputs[0];
 	Variant result;
-	if (!to_variant(given, out.values.data(), result)) {
-		fails(gone(given));
+	if (!(p_leaf ? p_leaf->give(out.values.data(), result) : to_variant(given, out.values.data(), result))) {
+		fails(gone(p_leaf ? p_leaf->type() : given));
 	}
 	if (given.drop) {
 		given.drop(given, out.values.data());

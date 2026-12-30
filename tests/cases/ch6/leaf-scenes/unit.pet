@@ -1,0 +1,23 @@
+class_name Unit
+extends Node2D
+# The same containers as members and as leaves, which scenes have to fill in the same way.
+
+pub enum Way { UP, DOWN }
+
+pub struct Aim:
+	var count: int = 0
+	var target: Node2D? = None
+
+pub struct Hit:
+	var aim: Aim = Aim()
+	var damage: int = 1
+	var ints: Array[int] = [7]
+	var ways: Array[Way] = [Way.DOWN]
+	var nodes: Array[Node2D] = []
+	var maybe: Array[Node2D?] = []
+
+@export pub var ints: Array[int] = [7]
+@export pub var ways: Array[Way] = [Way.DOWN]
+@export pub var nodes: Array[Node2D] = []
+@export pub var maybe: Array[Node2D?] = []
+@export pub var hit: Hit = Hit()

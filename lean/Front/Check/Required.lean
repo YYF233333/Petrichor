@@ -98,6 +98,9 @@ abbrev Bodies := (b : BodyId) → Option (Answer (.body b))
 /-- Its check has come to an end, so its summary has everything. -/
 def isWhole {b : BodyId} (a : Answer (.body b)) : Bool := a.because.isEmpty && !a.diags.any (·.isError)
 
+def readsSlot (bodies : Bodies) (d : DeclId) (code : List BodyId) : Bool :=
+  code.any fun b => (bodies b).any (·.ans.reads.contains d)
+
 /-- The class `k` makes the variable `d`, its own or one of a class above it, one whose slot has to have a value: when an
 object of `k` or of a class below is handed over (§5.1.2 point 2), or for a static one when its class is set up (§5.2.2
 point 1). It declares `d` without a getter, or has code of an accessor that reads the slot (§2.2 point 4). -/
@@ -109,7 +112,7 @@ def asks (v : DeclView) (bodies : Bodies) (k d : DeclId) : Except Reason Bool :=
   let code := if e.getter.isSome then accessorsIn v d k else []
   if (if e.getter.isSome then code.isEmpty else !own) then return false
   if (← firstValue v d) != .missing then return false
-  if e.getter.isNone || code.any fun b => (bodies b).any (·.ans.reads.contains d) then return true
+  if e.getter.isNone || readsSlot bodies d code then return true
   match code.find? fun b => !(bodies b).any isWhole with
   | some b => .error (.item (.body b))
   | none => return false
@@ -128,11 +131,11 @@ def asksOf (v : DeclView) (bodies : Bodies) (k : DeclId) : List DeclId × List R
     | .error r => (ds, if asked then why else r :: why)
   (ds, gaps ++ why)
 
-/-- The bodies whose answers decide what the class `k` asks for, of its objects and of itself. -/
+/-- Accessors whose reads determine delivery or what the host gets from an empty slot. -/
 def askedBodies (v : DeclView) (k : DeclId) : List BodyId :=
   let above := (classesFrom v v.walkBound k []).1.flatMap (variablesOf v)
   ((above ++ variablesOf v k (static := true)).filter fun d =>
-    (v.decl? d).any (·.getter.isSome) && (firstValue v d matches .ok .missing)).flatMap (accessorsIn v · k) |>.eraseDups
+    (v.decl? d).any fun e => e.getter.isSome && (isShownTo v e || (firstValue v d matches .ok .missing))).flatMap (accessorsIn v · k) |>.eraseDups
 
 /-! ## What an `_init` does -/
 

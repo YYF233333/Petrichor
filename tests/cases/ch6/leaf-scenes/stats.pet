@@ -1,0 +1,14 @@
+class_name Stats
+extends Resource
+
+pub struct Blow:
+	var damage: int = 1
+	var at: Vector2i = Vector2i(1, 2)
+	var ints: Array[int] = []
+
+pub struct Need:
+	var damage: int
+	var speed: float = 1.5
+
+@export pub var hit: Blow = Blow()
+@export pub var need: Need

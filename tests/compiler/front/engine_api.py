@@ -63,6 +63,13 @@ def generate(api_path, out_path):
                 line("method", name, "v" * virtual, 0, 0, result, *(f for n, t in parameters for f in (n, t, "")))
         for p in c.get("properties", []):
             line("property", p["name"], p["type"], p.get("getter", ""), p.get("setter", ""), p.get("index", -1))
+        # ClassDB also lists these indexed properties (6b1d992, scene/3d/physics/joints/pin_joint_3d.cpp:39-41).
+        # The API dump omits names with a slash (core/extension/extension_api_dump.cpp:1237-1240).
+        if c["name"] == "PinJoint3D":
+            for e in c.get("enums", []):
+                if e["name"] == "Param":
+                    for v in e["values"]:
+                        line("property", "params/" + v["name"].removeprefix("PARAM_").lower(), "float", "get_param", "set_param", v["value"])
         for s in c.get("signals", []):
             line("signal", s["name"], *(f for a in s.get("arguments", []) for f in (a["name"], a["type"])))
         for k in c.get("constants", []):

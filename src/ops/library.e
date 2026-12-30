@@ -191,6 +191,7 @@ request task.delay(Ctx, float) yields { started(Task[()]) failed(Fault) fault }
 request task.all(Ctx, Array[Task]) borrow [1] { started(Task[()]) failed(Fault) fault }
 request task.any(Ctx, Array[Task]) borrow [1] { started(Task[int]) failed(Fault) fault }
 request rt.ensure_class[script.C](Ctx, Type[script.C]) yields { ready() failed(Fault) fault }
+request export.begin.member.script.C.s[T](script.C) yields { done(T?) failed(Fault) fault }
 request constant.known.static.script.C.s() { done(bool) failed(Fault) fault }
 request constant.publish.static.script.C.s(T) take [0] { done() }
 request object.new[script.C](Type[script.C]) yields { made(script.C) failed(Fault) fault }

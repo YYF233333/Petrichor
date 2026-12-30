@@ -1,0 +1,1275 @@
+#> each case is a program
+# §6.5.2 item 2: an exported struct without a value yet. Its leaves are kept until the last one that
+# it needs is there. leaves.pet has the plainest cases, leaf-scenes those with scenes.
+
+
+#> 6.5.2.2a 6.1.2.2c: a leaf that nobody has written reads as `null`, one for a container as a new empty one with its tag, and reading begins nothing
+#> needs Godot
+#> call read("damage")
+#>   <null>
+#> call read("speed")
+#>   <null>
+#> call empties()
+#>   [1] []
+#>   true true true Node2D
+#>   true true
+#> call read("speed")
+#>   <null>
+#> call write("damage", 5)
+#>   default speed
+#> call read("tags")
+#>   []
+#> call whole()
+#>   ! SlotEmpty at `self.shot`
+extends Node
+
+enum Way { UP, DOWN }
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+	var tags: Array[int]
+	var ways: Array[Way]
+	var counts: Dictionary[String, int]
+	var nodes: Array[Node2D]
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+@export @late var shot: Shot
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+@reflect func empties() -> void:
+	var first := Array(get("shot/tags"))
+	first.append(1)
+	print(first, " ", get("shot/tags"))
+	var counts := Dictionary(get("shot/counts"))
+	print(first.get_typed_builtin() == TYPE_INT, " ", Array(get("shot/ways")).get_typed_builtin() == TYPE_INT, " ", counts.get_typed_key_builtin() == TYPE_STRING and counts.get_typed_value_builtin() == TYPE_INT, " ", Array(get("shot/nodes")).get_typed_class_name())
+	print("shot/damage" in self, " ", "shot/tags" in self)
+
+@reflect func whole() -> void:
+	print(self.shot)
+
+
+#> 6.5.2.2a 6.5.2.2c: a container is needed too, and only one that is written fills its leaf
+#> needs Godot
+#> call write("damage", 5)
+#>   default speed
+#> call write("tags", [1, 2])
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
+#> call write("tags", [])
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
+#> call fill()
+#>   set Shot(damage = 5, speed = 1.5, tags = [1])
+#>   [1, 2]
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+	var tags: Array[int]
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+@reflect func fill() -> void:
+	var tags: Array[int] = [1]
+	write("tags", tags)
+	tags.append(2)
+	print(shot.tags)
+
+
+#> 6.5.2.2b 6.5.2.2c: the first leaf is taken, then the defaults of the others come in the order of the fields, each once
+#> needs Godot
+#> call write("second", 20)
+#>   first
+#>   third
+#> call write("second", 21)
+#> call write("damage", 5)
+#> call write("last", 6)
+#>   set Shot(first = 1, damage = 5, second = 21, third = 3, last = 6)
+#> call write("damage", 7)
+#>   set Shot(first = 1, damage = 7, second = 21, third = 3, last = 6)
+extends Node
+
+struct Shot:
+	var first: int = say("first", 1)
+	var damage: int
+	var second: int = say("second", 2)
+	var third: int = say("third", 3)
+	var last: int
+
+static func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2a 6.5.2.2b: a first leaf that is refused begins nothing
+#> needs Godot
+#> call write("damage", "text")
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
+#> call read("speed")
+#>   <null>
+#> call write("speed", 3.0)
+#> call write("damage", null)
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
+#> call write("damage", 5.0)
+#>   set Shot(damage = 5, speed = 3.0)
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2a 6.3.2.1d 6.1.1b 6.1.2.1d2: until the struct is whole a leaf refuses what it refuses later, and what the engine writes at the declaration
+#> needs Godot
+#> call refused()
+#>   ! WriteRefused at `set("shot/way", unknown)`
+#>   ! WriteRefused at `set("shot/home", gone)`
+#>   ! WriteRefused at `@export @late var shot: Shot`
+#>   <null> <null> <null>
+#>   1
+#>   true
+extends Node
+
+enum Way { UP, DOWN }
+
+struct Shot:
+	var damage: int
+	var way: Way
+	var home: Node
+
+@export @late var shot: Shot
+
+func lost() -> Variant:
+	var n := Node.new()
+	var v: Variant = n
+	n.free()
+	return v
+
+func write(unknown: Variant, gone: Variant) -> void:
+	set("shot/way", unknown)
+	set("shot/home", gone)
+
+@reflect func refused() -> void:
+	write(5, lost())
+	propagate_call("set", ["shot/damage", "text"])
+	print(get("shot/damage"), " ", get("shot/way"), " ", get("shot/home"))
+	set("shot/way", 1)
+	propagate_call("set", ["shot/damage", 4])
+	print(get("shot/way"))
+	set("shot/home", self)
+	print(shot.home == self)
+
+
+#> 6.5.2.2a 6.5.2.2c: `null` fills a leaf that can be empty, and one that takes any value
+#> needs Godot
+#> call write("target", null)
+#> call write("maybe", null)
+#> call write("any", null)
+#> call write("damage", 5)
+#>   set Shot(target = None, maybe = None, any = <null>, damage = 5)
+extends Node
+
+struct Shot:
+	var target: Node?
+	var maybe: int?
+	var any: Variant
+	var damage: int
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 5.1.1.1 6.5.2.2b 5.1.2.2c: without `@late` the defaults come where the member is declared, also if `new` is given the whole
+#> needs Godot
+#> call made()
+#>   default speed
+#>   before
+#>   default speed
+#>   behind
+#>   set Shot(damage = 1, speed = 1.5)
+#>   made
+#>   set Shot(damage = 2, speed = 1.5)
+#> call attached()
+#>   before
+#>   default speed
+#>   behind
+#>   attached 1.5 <null>
+#>   set Shot(damage = 2, speed = 1.5)
+#>   set Shot(damage = 2, speed = 4.0)
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+static func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+class Gun extends Node:
+	var before: int = say("before", 1)
+	@export var shot: Shot:
+		set(v):
+			print("set ", v)
+			shot = v
+	var behind: int = say("behind", 2)
+
+func write(gun: Node, leaf: StringName, value: Variant) -> void:
+	gun.set(leaf, value)
+
+@reflect func made() -> void:
+	var gun := Gun.new(shot = Shot(damage = 1))
+	print("made")
+	write(gun, "shot/damage", 2)
+	gun.free()
+
+@reflect func attached() -> void:
+	var gun := Node.new()
+	gun.set_script(Gun)
+	print("attached ", gun.get("shot/speed"), " ", gun.get("shot/damage"))
+	write(gun, "shot/damage", 2)
+	write(gun, "shot/speed", 4)
+	gun.free()
+
+
+#> 5.1.1.1 5.1.2.2d2 6.5.2.2b 6.5.2.2c: what `_init` gives the member puts an end to the leaves that the defaults had filled
+#> needs Godot
+#> call made()
+#>   default speed
+#>   init
+#>   1 8.0
+#>   2 8.0
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+class Gun extends Node:
+	@export var shot: Shot
+
+	func _init() -> void:
+		print("init")
+		shot = Shot(damage = 1, speed = 8.0)
+
+@reflect func made() -> void:
+	var gun := Gun.new()
+	print(gun.get("shot/damage"), " ", gun.get("shot/speed"))
+	gun.set("shot/damage", 2)
+	print(gun.get("shot/damage"), " ", gun.get("shot/speed"))
+	gun.free()
+
+
+#> 5.1.1.1 6.5.2.2b 6.5.2.2c: a leaf that is written before the member's turn is kept, and the defaults still wait for that turn
+#> needs Godot
+#> call attached()
+#>   early 5 <null>
+#>   default speed
+#>   set Shot(damage = 5, speed = 1.5)
+#>   behind
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+static func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+class Gun extends Node:
+	var early: int = first_leaf()
+	@export var shot: Shot:
+		set(v):
+			print("set ", v)
+			shot = v
+	var behind: int = say("behind", 2)
+
+	func first_leaf() -> int:
+		set("shot/damage", 5)
+		print("early ", get("shot/damage"), " ", get("shot/speed"))
+		return 0
+
+@reflect func attached() -> void:
+	var gun := Node.new()
+	gun.set_script(Gun)
+	gun.free()
+
+
+#> 6.5.2.2b: a default for a whole struct within the struct is evaluated once and fills what is still empty
+#> needs Godot
+#> call write("aim/y", 20)
+#>   default aim
+#> call read("aim/x")
+#>   1
+#> call read("aim/y")
+#>   20
+#> call write("aim/x", null)
+#>   ! WriteRefused at `set("shot/" + leaf, value)`
+#> call write("damage", 5)
+#>   set Shot(aim = Aim(x = 1, y = 20), damage = 5)
+extends Node
+
+struct Aim:
+	var x: int
+	var y: int
+
+struct Shot:
+	var aim: Aim = aimed()
+	var damage: int
+
+static func aimed() -> Aim:
+	print("default aim")
+	return Aim(x = 1, y = 2)
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2b: and not at all if nothing of that struct is empty
+#> needs Godot
+#> call write("one/value", 7)
+#>   default damage
+#>   set Shot(one = One(value = 7), damage = 3)
+extends Node
+
+struct One:
+	var value: int
+
+struct Shot:
+	var one: One = made()
+	var damage: int = hit()
+
+static func made() -> One:
+	print("default one")
+	return One(value = 1)
+
+static func hit() -> int:
+	print("default damage")
+	return 3
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2b: a struct within the struct that has no default for the whole brings in those of its own fields, in its place
+#> needs Godot
+#> call write("aim/y", 5)
+#>   first
+#>   x
+#>   last
+#>   set Shot(first = 0, aim = Aim(x = 1, y = 5), last = 9)
+extends Node
+
+struct Aim:
+	var x: int = say("x", 1)
+	var y: int
+
+struct Shot:
+	var first: int = say("first", 0)
+	var aim: Aim
+	var last: int = say("last", 9)
+
+static func say(text: String, value: int) -> int:
+	print(text)
+	return value
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2c: the leaves are gone before `set` runs, and do not come back if it stores nothing, so the next one begins anew
+#> needs Godot
+#> call write("damage", 5)
+#>   default speed
+#>   set Shot(damage = 5, speed = 1.5) <null>
+#> call read("damage")
+#>   <null>
+#> call write("damage", 5)
+#>   default speed
+#>   set Shot(damage = 5, speed = 1.5) <null>
+#> call opens()
+#> call write("speed", 3.0)
+#> call read("speed")
+#>   3.0
+#> call write("damage", 6)
+#>   set Shot(damage = 6, speed = 3.0) <null>
+#>   stored 6
+#> call read("damage")
+#>   6
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+var open := false
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v, " ", get("shot/damage"))
+		if open:
+			shot = v
+			print("stored ", get("shot/damage"))
+
+@reflect func opens() -> void:
+	open = true
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2c 6.3.2.1e: nor if `set` fails
+#> needs Godot
+#> call write("damage", 0)
+#>   default speed
+#>   ! IntDivByZero at `10 / v.damage`
+#>   goes on
+#> call read("damage")
+#>   <null>
+#> call read("speed")
+#>   <null>
+#> call write("damage", 5)
+#>   default speed
+#>   goes on
+#> call read("damage")
+#>   2
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+@export @late var shot: Shot:
+	set(v):
+		shot = Shot(damage = 10 / v.damage, speed = v.speed)
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+	print("goes on")
+
+
+#> 6.5.2.2c 6.5.2.2b 5.1.1.1: without `@late` as well, and then the defaults come with the next leaf
+#> needs Godot
+#> call attached()
+#>   default speed
+#>   attached
+#>   set Shot(damage = 1, speed = 1.5)
+#>   <null> <null>
+#>   default speed
+#>   set Shot(damage = 2, speed = 1.5)
+#>   2 1.5
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+class Gun extends Node:
+	@export var shot: Shot:
+		set(v):
+			print("set ", v)
+			if v.damage > 1:
+				shot = v
+
+func write(gun: Node, value: Variant) -> void:
+	gun.set("shot/damage", value)
+	print(gun.get("shot/damage"), " ", gun.get("shot/speed"))
+
+@reflect func attached() -> void:
+	var gun := Node.new()
+	gun.set_script(Gun)
+	print("attached")
+	write(gun, 1)
+	write(gun, 2)
+	gun.free()
+
+
+#> 6.5.2.2c 6.3.2.1b: a leaf that `set` writes before it stores begins a struct of its own
+#> needs Godot
+#> call write("damage", 5)
+#>   default speed
+#>   set 5
+#>   default speed
+#>   set 9
+#>   stored 9
+#>   stored 5
+#> call read("damage")
+#>   5
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v.damage)
+		if v.damage == 5:
+			set("shot/damage", 9)
+		shot = v
+		print("stored ", get("shot/damage"))
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2b: a default that fails is reported once and leaves what is filled, the next leaf goes on behind it, and its own has to be written
+#> needs Godot
+#> call write("damage", 5)
+#>   default speed
+#>   ! IntDivByZero at `1 / zero`
+#>   goes on
+#> call read("damage")
+#>   5
+#> call read("speed")
+#>   <null>
+#> call read("size")
+#>   <null>
+#> call write("damage", 6)
+#>   default size
+#>   goes on
+#> call write("last", 1)
+#>   goes on
+#> call whole()
+#>   ! SlotEmpty at `self.shot`
+#> call write("speed", 2.0)
+#>   set Shot(damage = 6, speed = 2.0, size = 3, last = 1)
+#>   goes on
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+	var size: int = sized()
+	var last: int
+
+static var zero := 0
+
+static func rolled() -> float:
+	print("default speed")
+	return float(1 / zero)
+
+static func sized() -> int:
+	print("default size")
+	return 3
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+	print("goes on")
+
+@reflect func whole() -> void:
+	print(self.shot)
+
+
+#> 6.5.2.2b: nor is the default of a struct within the struct evaluated again, so each of its leaves has to be written
+#> needs Godot
+#> call write("damage", 5)
+#>   default aim
+#>   ! IntDivByZero at `1 / zero`
+#> call write("aim/x", 1)
+#> call write("aim/y", 2)
+#>   set Shot(aim = Aim(x = 1, y = 2), damage = 5)
+extends Node
+
+struct Aim:
+	var x: int
+	var y: int
+
+struct Shot:
+	var aim: Aim = aimed()
+	var damage: int
+
+static var zero := 0
+
+static func aimed() -> Aim:
+	print("default aim")
+	return Aim(x = 1 / zero, y = 0)
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 5.1.2.2d3 6.5.2.2b: without `@late` a default that fails ends `new`
+#> needs Godot
+#> call made()
+#>   default speed
+#>   ! IntDivByZero at `1 / zero`
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static var zero := 0
+
+static func rolled() -> float:
+	print("default speed")
+	return float(1 / zero)
+
+class Gun extends Node:
+	@export var shot: Shot
+
+@reflect func made() -> void:
+	Gun.new(shot = Shot(damage = 1, speed = 2.0))
+	print("not reached")
+
+
+#> 6.5.2.2b: what a default writes into its own leaf by name stays, and the default's result does not replace it
+#> needs Godot
+#> call write("damage", 5)
+#>   default speed
+#>   inside 9.0
+#> call read("speed")
+#>   9.0
+#> call fill()
+#>   set Shot(damage = 5, speed = 9.0, tags = [])
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+	var tags: Array[int]
+
+static var gun: Node? = None
+
+static func rolled() -> float:
+	print("default speed")
+	gun.unwrap().set("shot/speed", 9.0)
+	print("inside ", gun.unwrap().get("shot/speed"))
+	return 1.5
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+func _init() -> void:
+	gun = self
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+@reflect func fill() -> void:
+	var tags: Array[int] = []
+	write("tags", tags)
+
+
+#> 6.5.2.2b 6.5.2.2c: if that write makes the struct whole, it is stored at once, and the result goes nowhere
+#> needs Godot
+#> call write("damage", 5)
+#>   default speed
+#>   set Shot(damage = 5, speed = 9.0)
+#>   behind 5
+#> call read("speed")
+#>   9.0
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static var gun: Node? = None
+
+static func rolled() -> float:
+	print("default speed")
+	gun.unwrap().set("shot/speed", 9.0)
+	print("behind ", gun.unwrap().get("shot/damage"))
+	return 1.5
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		shot = v
+
+func _init() -> void:
+	gun = self
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2b 6.5.2.2c: nor into the leaves that are written next, after `set` has stored nothing
+#> needs Godot
+#> call write("damage", 5)
+#>   default speed 1
+#>   set Shot(damage = 5, speed = 9.0)
+#>   default speed 2
+#>   ! IntDivByZero at `1 / (rounds - 2)`
+#>   behind
+#> call read("damage")
+#>   7
+#> call read("speed")
+#>   <null>
+#> call write("speed", 2.0)
+#>   set Shot(damage = 7, speed = 2.0)
+#> call read("speed")
+#>   2.0
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static var gun: Node? = None
+static var rounds := 0
+
+static func rolled() -> float:
+	rounds += 1
+	print("default speed ", rounds)
+	if rounds == 2:
+		return float(1 / (rounds - 2))
+	gun.unwrap().set("shot/speed", 9.0)
+	gun.unwrap().set("shot/damage", 7)
+	print("behind")
+	return 1.5
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v)
+		if v.damage == 7:
+			shot = v
+
+func _init() -> void:
+	gun = self
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2c 4.3.1.1: a whole struct from the program puts an end to the leaves once it is stored, and only then
+#> needs Godot
+#> call half()
+#> call assign("b", 1)
+#>   set 1
+#>   drop b
+#>   5 <null>
+#> call opens()
+#> call assign("c", 2)
+#>   set 2
+#>   drop a
+#>   2 3
+#> call write("size", 9)
+#>   set 2
+#> call read("damage")
+#>   2
+#> call read("size")
+#>   9
+extends Node
+
+class Part extends Resource:
+	var title: String
+
+	func _init(t: String) -> void:
+		title = t
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("drop ", title)
+
+struct Shot:
+	var damage: int
+	var part: Resource
+	var size: int
+
+var open := false
+
+@export @late var shot: Shot:
+	set(v):
+		print("set ", v.damage)
+		if open:
+			shot = v
+
+@reflect func opens() -> void:
+	open = true
+
+@reflect func half() -> void:
+	write("damage", 5)
+	write("part", Part.new("a"))
+
+@reflect func assign(title: String, damage: int) -> void:
+	self.shot = Shot(damage = damage, part = Part.new(title), size = 3)
+	print(get("shot/damage"), " ", get("shot/size"))
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2a 4.3.2.2: the program can change no field of a struct that is not whole, and the leaves stay
+#> needs Godot
+#> call write("damage", 5)
+#> call change()
+#>   ! SlotEmpty at `self.shot.damage = 3`
+#> call read("damage")
+#>   5
+#> call write("size", 2)
+#> call change()
+#>   3
+extends Node
+
+struct Shot:
+	var damage: int
+	var size: int
+
+@export @late var shot: Shot
+
+@reflect func change() -> void:
+	self.shot.damage = 3
+	print(self.shot.damage)
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2a 6.5.2.2c 6.5.2.1a: a `get` that reads the member runs only when the struct is whole
+#> needs Godot
+#> call read("damage")
+#>   <null>
+#> call write("damage", 5)
+#> call read("damage")
+#>   5
+#> call write("size", 2)
+#> call read("damage")
+#>   get
+#>   5
+#> call write("size", 3)
+#>   get
+extends Node
+
+struct Shot:
+	var damage: int
+	var size: int
+
+@export @late var shot: Shot:
+	get:
+		print("get")
+		return shot
+
+@reflect func read(leaf: String) -> void:
+	print(get("shot/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("shot/" + leaf, value)
+
+
+#> 6.5.2.2a 6.5.2.2b: each member of each object has leaves of its own
+#> needs Godot
+#> call apart()
+#>   default speed
+#>   1 1.5
+#>   <null> <null>
+#>   <null> <null>
+#>   default speed
+#>   2 1.5
+#>   1 1.5
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+	var size: int
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+class Gun extends Node:
+	@export @late var left: Shot
+	@export @late var right: Shot
+
+func read(gun: Gun, side: String) -> void:
+	print(gun.get(side + "/damage"), " ", gun.get(side + "/speed"))
+
+@reflect func apart() -> void:
+	var one := Gun.new()
+	var two := Gun.new()
+	one.set("left/damage", 1)
+	read(one, "left")
+	read(one, "right")
+	read(two, "left")
+	one.set("right/damage", 2)
+	read(one, "right")
+	read(one, "left")
+	one.free()
+	two.free()
+
+
+#> 5.1.2.2d1 5.1.2.2d4 6.5.2.2a: a node enters the tree without a struct that it needs, whatever leaves are there, and can still be given the rest
+#> needs Godot
+#> call lacks()
+#>   default speed
+#>   ! RequiredMissing at `@export var shot: Shot`
+#>   ready
+#>   set 5
+#>   5 1.5
+#> call filled()
+#>   default speed
+#>   set 5
+#>   enters
+#>   ready
+#> call is_late()
+#>   default speed
+#>   enters
+#>   ready
+extends Node
+
+struct Shot:
+	var damage: int
+	var speed: float = rolled()
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+class Told extends Node:
+	func _enter_tree() -> void:
+		print("enters")
+
+	func _ready() -> void:
+		print("ready")
+
+class Gun extends Told:
+	@export var shot: Shot:
+		set(v):
+			print("set ", v.damage)
+			shot = v
+
+struct Pair:
+	var damage: int
+	var speed: float = rolled()
+	var size: int
+
+class Slow extends Told:
+	@export @late var pair: Pair
+
+func root() -> Node:
+	return (Engine.get_main_loop() as SceneTree).unwrap().root
+
+func with_script(s: Script) -> Node:
+	var node := Node.new()
+	node.set_script(s)
+	return node
+
+@reflect func lacks() -> void:
+	var gun := with_script(Gun)
+	root().add_child(gun)
+	gun.set("shot/damage", 5)
+	print(gun.get("shot/damage"), " ", gun.get("shot/speed"))
+	gun.free()
+
+@reflect func filled() -> void:
+	var gun := with_script(Gun)
+	gun.set("shot/damage", 5)
+	root().add_child(gun)
+	gun.free()
+
+@reflect func is_late() -> void:
+	var slow := with_script(Slow)
+	slow.set("pair/damage", 5)
+	root().add_child(slow)
+	slow.free()
+
+
+#> 6.5.2.2a 4.3.1.1 5.3.1a3: what the leaves hold goes when another value takes the place, and with the object or its script
+#> needs Godot
+#> call replaced()
+#>   drop a
+#>   replaced
+#>   drop b
+#>   freed
+#> call without_script()
+#>   filled
+#>   drop c
+#>   changed
+#>   <null>
+#> call refused()
+#>   set 5
+#>   drop d
+#>   refused
+extends Node
+
+class Part extends Resource:
+	var title: String
+
+	func _init(t: String) -> void:
+		title = t
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("drop ", title)
+
+struct Shot:
+	var damage: int
+	var part: Resource
+
+class Gun extends Node:
+	@export @late var shot: Shot:
+		set(v):
+			print("set ", v.damage)
+
+func fill(gun: Node, title: String) -> void:
+	gun.set("shot/part", Part.new(title))
+
+@reflect func replaced() -> void:
+	var gun := Gun.new()
+	fill(gun, "a")
+	fill(gun, "b")
+	print("replaced")
+	gun.free()
+	print("freed")
+
+@reflect func without_script() -> void:
+	var gun: Node = Gun.new()
+	fill(gun, "c")
+	print("filled")
+	gun.set_script(null)
+	print("changed")
+	gun.set_script(Gun)
+	print(gun.get("shot/part"))
+	gun.free()
+
+# A `set` that stores nothing lets the struct go when it ends.
+@reflect func refused() -> void:
+	var gun := Gun.new()
+	fill(gun, "d")
+	gun.set("shot/damage", 5)
+	print("refused")
+	gun.free()
+
+
+#> 5.1.1.2 6.5.2.2a 6.5.2.2c: an `@onready` value takes the place of the leaves that came before it
+#> needs Godot
+#> call entered()
+#>   5 <null>
+#>   1 2
+#>   1 9
+extends Node
+
+struct Shot:
+	var damage: int
+	var size: int
+
+class Gun extends Node:
+	@export @onready var shot: Shot = Shot(damage = 1, size = 2)
+
+func tell(gun: Node) -> void:
+	print(gun.get("shot/damage"), " ", gun.get("shot/size"))
+
+@reflect func entered() -> void:
+	var gun := Gun.new()
+	gun.set("shot/damage", 5)
+	tell(gun)
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(gun)
+	tell(gun)
+	gun.set("shot/size", 9)
+	tell(gun)
+	gun.free()
+
+
+#> 6.5.2.2a 6.5.2.2c 2.7.1.1: a generic struct, whose empty container has the tag of the type that it is given
+#> needs Godot
+#> call generic()
+#>   true []
+#>   set Pair(first = 4, second = ["a"])
+extends Node
+
+struct Pair[A, B]:
+	var first: A
+	var second: B
+
+@export @late var pair: Pair[int, Array[String]]:
+	set(v):
+		print("set Pair(first = ", v.first, ", second = ", v.second, ")")
+		pair = v
+
+@reflect func generic() -> void:
+	var empty := Array(get("pair/second"))
+	print(empty.get_typed_builtin() == TYPE_STRING, " ", empty)
+	var texts: Array[String] = ["a"]
+	set("pair/second", texts)
+	set("pair/first", 4)
+
+
+#> 6.5.2.2b 4.1.3.1b: removing the script in a default stops assembly at the declaration of the member
+#> needs Godot
+#> call in_default()
+#>   ! BindingTerminated at `@export @late var hit: Hit`
+#>   true
+extends Node
+
+struct Hit:
+	var damage: int
+	var speed: float = unbind()
+
+static var target: Node? = None
+
+static func unbind() -> float:
+	target.unwrap().set_script(null)
+	return 1.5
+
+class Gun extends Node:
+	@export @late var hit: Hit
+
+@reflect func in_default() -> void:
+	var gun: Node = Gun.new()
+	target = gun
+	gun.set("hit/damage", 4)
+	print(gun.get_script() == null)
+	gun.free()
+
+
+#> 6.5.2.2a 4.3.1.1: a leaf has been written when releasing its old value removes the script
+#> needs Godot
+#> call on_release()
+#>   true
+extends Node
+
+class Part extends Resource:
+	var target: Node
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			target.set_script(null)
+
+struct Bag:
+	var part: Resource?
+	var count: int
+
+class Box extends Node:
+	@export @late var bag: Bag
+
+@reflect func on_release() -> void:
+	var box: Node = Box.new()
+	box.set("bag/part", Part.new(target = box))
+	box.set("bag/part", null)
+	print(box.get_script() == null)
+	box.free()

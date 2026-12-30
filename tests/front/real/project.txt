@@ -53,13 +53,10 @@ language/coroutine_check.pet:165: no_operator at `==`: "==" does not take "Varia
 language/coroutine_check.pet:221: mismatch at `r`: Expected "Variant", found "(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray)".
 language/coroutine_check.pet:222: overload at `(own)`: No form of this takes "(level: int, text: String)".
 language/endless_default.pet:8: mismatch at `Link()`: Expected "Variant", found "Link".
-language/export_check.pet:12: [unsupported] The compiler does not support @export yet.
 language/export_check.pet:13: [unsupported] The compiler does not support @export yet.
 language/export_check.pet:13: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.
 language/export_check.pet:14: [unsupported] The compiler does not support @export yet.
 language/export_check.pet:14: lacks at `Order`: The inspector cannot edit "Order", so it cannot be exported.
-language/export_revert.pet:15: [unsupported] The compiler does not support @export yet.
-language/export_revert.pet:16: [unsupported] The compiler does not support @export yet.
 language/export_revert.pet:17: [unsupported] The compiler does not support @export yet.
 language/export_revert.pet:17: lacks at `order`: The inspector cannot edit "Order", so it cannot be exported.
 language/export_revert.pet:18: [unsupported] The compiler does not support @export yet.
@@ -70,7 +67,6 @@ language/export_revert.pet:20: [unsupported] The compiler does not support @expo
 language/export_revert.pet:20: lacks at `Result[int, String]`: The inspector cannot edit "Result[int, String]", so it cannot be exported.
 language/export_revert.pet:21: [unsupported] The compiler does not support @export yet.
 language/export_revert.pet:21: lacks at `Result[int?, String]`: The inspector cannot edit "Result[int?, String]", so it cannot be exported.
-language/export_revert.pet:22: [unsupported] The compiler does not support @export yet.
 language/freed_ref_check.pet:23: mismatch at `Holder(n = held)`: Expected "Variant", found "Holder".
 language/gd_view_check.pet:6: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
 language/gd_view_check.pet:9: undeclared at `GdViewBase`: There is no type "GdViewBase" here.
@@ -151,10 +147,10 @@ language/values_check.pet:407: no_member at `instantiate`: "PackedScene[res://la
 language/values_check.pet:414: internal: [unsupported] The compiler does not support this yet (a method on this receiver).
 language/variant_check.pet:110: mismatch at `Hit(damage = 3)`: Expected "Variant", found "Hit".
 language/breakpoint.tscn:5:13: There is no file "res://language/breakpoint_test.gd". (no_file)
-language/export_base.tscn:7:1: Expected "ExportCheck.Hit", found "Dictionary". Declared here (res://language/export_check.pet:12:17). (mismatch)
+language/export_base.tscn:7:1: "hit" names a struct. Use the full path to an exported field under "hit/". Declared here (res://language/export_check.pet:12:17). (not_by_name)
 language/export_base.tscn:8:1: Expected "ExportCheck.Order", found "Dictionary". Declared here (res://language/export_check.pet:13:17). (mismatch)
 language/export_base.tscn:9:1: Expected "ExportCheck.Order", found "Dictionary". Declared here (res://language/export_check.pet:14:17). (mismatch)
-language/export_derived.tscn:6:1: Expected "ExportCheck.Hit", found "Dictionary". Declared here (res://language/export_check.pet:12:17). (mismatch)
+language/export_derived.tscn:6:1: "hit" names a struct. Use the full path to an exported field under "hit/". Declared here (res://language/export_check.pet:12:17). (not_by_name)
 language/hot_reload/hot_reload.tscn:5:13: There is no file "res://language/hot_reload/hot_reload_test.gd". (no_file)
 language/inherit_base.tscn:7:64: A scene can only connect to a function marked @reflect. Add @reflect to "_entered" in "InheritBase". Declared here (res://language/inherit_base.pet:29:10). (not_by_name)
 language/inherit_leaf.tscn:8:21: A scene can only connect a signal marked @reflect. Add @reflect to "tick" in "InheritBase". Declared here (res://language/inherit_base.pet:3:12). (not_by_name)

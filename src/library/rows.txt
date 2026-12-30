@@ -55,6 +55,7 @@ engine.new.Node src/adapter
 engine.try.Class.method src/adapter
 engine.free src/adapter
 rt.ensure_class src/adapter
+export.begin.member.script.C.s src/adapter
 constant.known.static.script.C.s src/adapter
 constant.publish.static.script.C.s src/adapter
 task.start.script.C.func.f src/adapter

@@ -3,6 +3,7 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/editor/script_header.h"
 #endif
+#include "adapter/exports.h"
 #include "exec/domain.h"
 #include "exec/exec.h"
 
@@ -67,12 +68,6 @@ struct Method {
 	std::optional<std::pair<int64_t, int64_t>> range; // Of an override whose int the engine would cut off outside of it.
 };
 
-// C.extends.p.get(Ctx, C) -> (T) and C.extends.p.set(Ctx, C, T) -> ().
-struct Property {
-	exec::EntryRef get;
-	exec::EntryRef set;
-};
-
 struct ReflectedSignal {
 	std::vector<godot::PropertyInfo> params;
 	const exec::Place *place = nullptr;
@@ -118,6 +113,7 @@ public:
 	godot::HashMap<godot::StringName, Method> methods; // With those of the bases.
 	std::vector<exec::EntryRef> notifications; // C.extends._notification of each class that has one, the base's first.
 	godot::HashMap<godot::StringName, Property> properties; // With those of the bases.
+	std::map<const exec::Member *, std::shared_ptr<Export>> exports;
 	godot::HashMap<godot::StringName, ReflectedSignal> signals;
 	std::vector<godot::PropertyInfo> shown; // What the engine lists of them, in its order, the base's first.
 
@@ -220,6 +216,8 @@ struct PetInstance {
 	uint64_t id;
 	godot::Ref<PetScript> script;
 	std::unique_ptr<exec::Slot[]> members;
+	Batches batches;
+	uint32_t initialized = 0; // End of the last member whose field defaults have begun.
 	std::mutex signal_mutex;
 	std::vector<std::shared_ptr<ScriptConnection>> connections;
 	std::vector<std::weak_ptr<ScriptConnection>> incoming;

@@ -371,6 +371,9 @@ structure Member where
   required : Bool
   /-- The host can read and write it by its name (§6.3.1): it is marked `@reflect`, or exported. -/
   reflect : Bool
+  computed : Bool := false
+  /-- Start filling the leaves with field defaults at the member's turn (§6.5.2). -/
+  assemble : Bool := false
 
 /-- A script or the host accesses this field from outside its own accessors. -/
 def Member.slot (m : Member) (owner : DeclId) : Slot :=
@@ -541,6 +544,8 @@ structure Class where
   /-- The variables of classes above it whose slots have to be full in its own objects, because an accessor here reads them
   (§2.2 point 4). Objects of those classes, and of others below them, do not need that. -/
   needs   : List DeclId := []
+  /-- An override of an accessor reads the slot of this inherited property (§2.2 point 4). -/
+  inheritedReads : List String := []
   funcs   : List Func
   /-- For each slot above it and of its own that has another answer from this class on than in its base: where it declares the
   name, and where the slot is one of an interface that is not above its base. So the nearest class that has the slot here is

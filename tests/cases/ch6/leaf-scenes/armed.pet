@@ -1,0 +1,17 @@
+class_name Armed
+extends Node2D
+# Has to be given its shot, of which one field is a node of its scene.
+
+pub struct Shot:
+	var damage: int
+	var speed: float = rolled()
+	var target: Node2D
+
+static func rolled() -> float:
+	print("default speed")
+	return 1.5
+
+@export pub var shot: Shot:
+	set(v):
+		print("set ", v.damage, " ", v.speed, " ", v.target.name)
+		shot = v

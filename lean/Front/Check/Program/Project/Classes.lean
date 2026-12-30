@@ -123,18 +123,21 @@ def parted {α : Type} (xs : List (Except Reason α)) : List α × List Reason :
 def isMarked (v : DeclView) (e : Decl) (note : String) : Bool := (e.annotations.map v.text).contains note
 
 /-- `asked` are the variables that its class asks a value for. -/
-def memberOf (v : DeclView) (asked : List DeclId) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Member := do
+def memberOf (v : DeclView) (bodies : Check.Bodies) (asked : List DeclId) (d : DeclId) (e : Decl) (n : NameId) : Except Reason Member := do
   let some t := v.item (.type d .value) | .error (.item (.type d .value))
-  let first : Initial := match ← Check.firstValue v d with
+  let source ← Check.firstValue v d
+  let first : Initial := match source with
     | .written => .written
     | .ready => .ready
     | .late | .missing => .empty
     | .default => .default
   let through (a : Option Accessor) : Option Through := a.map fun | .inline => .code | .named n => .func (v.text n)
+  let reflect := Check.isShownTo v e
+  let computed := reflect && e.getter.isSome && e.parent.any fun k => !Check.readsSlot bodies d (Check.accessorsIn v d k)
   return {
     decl := d, name := v.text n, type := t.ty, getter := through e.getter, setter := through e.setter, first
-    required := asked.contains d
-    reflect := isMarked v e "reflect" || isExported v e }
+    reflect, computed, required := asked.contains d
+    assemble := reflect && source == .missing && (t.ty matches .struct_ ..) }
 
 def numbered? (v : DeclView) (d : DeclId) : Option Numbered := do
   let some { kind := .enum_, payload := false, typeParams := [], .. } := v.decl? d | none
@@ -225,8 +228,12 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
   let (ofClass, vars) := (named.filter fun (_, e, _) => e.kind == .var && !isIface).partition (·.2.1.static)
   let (asked, whyAsked) := Check.asksOf v bodies d
   let (ofItself, whyItself) := parted (ofClass.map fun (k, _, _) => return (k, ← Check.asks v bodies d k))
-  let (members, whyMembers) := parted (vars.map fun (k, e, n) => memberOf v asked k e n)
-  let (statics, whyStatics) := parted (ofClass.map fun (k, e, n) => memberOf v ((ofItself.filter (·.2)).map (·.1)) k e n)
+  let (members, whyMembers) := parted (vars.map fun (k, e, n) => memberOf v bodies asked k e n)
+  let inheritedReads := ((Check.classesFrom v v.walkBound d []).1.tail.flatMap (Check.variablesOf v)).filterMap fun x => do
+    let e ← v.decl? x
+    guard (e.getter.isSome && Check.isShownTo v e && Check.readsSlot bodies x (Check.accessorsIn v x d))
+    return v.text (← e.name)
+  let (statics, whyStatics) := parted (ofClass.map fun (k, e, n) => memberOf v bodies ((ofItself.filter (·.2)).map (·.1)) k e n)
   let enums := (v.fact (.members d)).filterMap (numbered? v)
   let (values, whyValues) := parted ((v.fact (.members d)).filterMap (dataType? v))
   let constants := if isIface then [] else named.filterMap fun (k, e, n) => storedConstant? v k e n
@@ -254,7 +261,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     startup, isAbstract := isMarked v m.decl "abstract"
     implements := (if isIface then (v.item (.iface d)).says.parents else (v.item (.cls d)).says.implements).map fun i => (i.iface, i.args)
     members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics
-    needs := needs.map Prod.fst, funcs, asks, fills := [], properties
+    needs := needs.map Prod.fst, inheritedReads, funcs, asks, fills := [], properties
     surface := surfaceOf v made m (needs.map Prod.snd ++ (members.filter (·.required)).map (·.name)) }, unshown,
     whyValues ++ whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whySignals ++ whyInit)
 

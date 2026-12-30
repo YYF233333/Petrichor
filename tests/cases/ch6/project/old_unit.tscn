@@ -4,4 +4,4 @@
 
 [node name="Unit" type="Node2D"]
 script = ExtResource("1")
-hit = {"damage": 4}  ;! mismatch at `hit = {"damage": 4}`
+hit = {"damage": 4}  ;! not_by_name at `hit = {"damage": 4}`

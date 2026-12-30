@@ -2,6 +2,7 @@ module
 
 public import Front.Check.Program.Context
 public import Front.Check.Fold
+import Front.Check.Scene
 
 public section
 
@@ -324,7 +325,10 @@ def firsts (cs : Classes) (ms : List Member) : M Unit := ms.forM fun m => do
     if (initialFor (some cs) m.type).all (formRuns (← read).initial) then ran
     filled m.decl
   | .constant _ | .loaded => filled m.decl
-  | .empty | .ready => pure ()
+  | .empty =>
+    if m.assemble && !m.computed && Check.isGiven (← read).v [] m.name m.type.unnamed then
+      if m.setter.isSome then ran else filled m.decl
+  | .ready => pure ()
 
 /-- Check the initializer in its declaring class. A caller may supply an argument in place of a default. -/
 def init (c : Class) : M Unit := do

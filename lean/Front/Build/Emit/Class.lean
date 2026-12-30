@@ -298,6 +298,16 @@ def fields (c : Class) (atReady : Bool) : M CoreE.EEntry := do
       match m.first, atReady with
       | .written, false | .ready, true => first (← enter env.toScope (.init m.decl) [self.code])
       | .default, false => first (← valued env (← initialValue m.decl))
+      | .empty, false =>
+        unless m.assemble do return .values []
+        let ν : Names := { types := [("script.C", ← receiverOf c.decl), ("T", ← coreType m.type)] }
+        discard <| coreType (.option m.type)
+        let key := s!"export.begin.{← symbolOf c.decl (.member m.name)}"
+        let (row, _) ← request ν "export.begin.member.script.C.s" key
+        let start := CoreE.Expr.op (.ask row) [self.code] (← here)
+        let x ← fresh "whole"
+        let write ← store env.toScope self (m.slot c.decl) m.type { code := .atom (.var x) }
+        return .case start [("None", [], .values []), ("Some", [x], write)]
       | _, _ => return .values []
     return codes.foldr .seq (.values [])
 
@@ -395,7 +405,12 @@ def started (c : Class) : M (Option CoreE.EEntry) := do
 /-- What the host enters for `d`, by its name. -/
 def hosted (cls : DeclId) (via : Via) (params : List String) (layer : Bool) (code : Locals → M CoreE.Expr) : M CoreE.EEntry := do
   let s := via.of (← nameOf via.decl)
-  implement cls (".".intercalate ("extends" :: s.segs)) (.host cls via layer)
+  let segs ← match via with
+    | .get d => do
+      let m ← fieldFor d
+      pure (if m.computed && (← ownerOf d) == cls then [m.name, "computed"] else s.segs)
+    | _ => pure s.segs
+  implement cls (".".intercalate ("extends" :: segs)) (.host cls via layer)
   entry cls (.host cls via layer) params code
 
 /-- Fails with `CallDepth` if entering this `delta 1` host entry exceeded the 1024-layer limit (§4.1.3). -/
@@ -444,12 +459,13 @@ def hostedFunction (cls : DeclId) (asked runs : Func) (adapt : Option Adapt) : M
 
 /-- The host reads and writes the variable, by its accessors where it has them. -/
 def hostedMember (cls : DeclId) (m : Check.Program.Member) : M (List CoreE.EEntry) := standing ⟨.decl m.decl, .name 0⟩ do
-  unless crosses (← read).externals m.type do stop "a reflected property of this type is not supported yet"
+  unless (m.type matches .struct_ ..) || crosses (← read).externals m.type do stop "a reflected property of this type is not supported yet"
+  let slot := m.slot (← ownerOf m.decl)
   let get ← hosted cls (.get m.decl) [] false fun env => do
-    return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) (m.slot cls) m.type))
+    return enclosed (← owned m.type (← fetch env.toScope (← env.toScope.object) slot m.type))
   let set ← hosted cls (.set m.decl) ["to"] false fun env => do
     let [to] ← env.exprs [0] | stop "a value to write is missing"
-    store env.toScope (← env.toScope.object) (m.slot cls) m.type { code := to }
+    store env.toScope (← env.toScope.object) slot m.type { code := to }
   return [get, set]
 
 /-! ## A file -/
@@ -518,7 +534,11 @@ def ofClass (c : Class) : M (List CoreE.EEntry) := do
   let hosted := (cs.hostsOf c).filter fun (asked, _, _) =>
     asked.name != "_iter_get" || crosses known (asked.hostResult.elim asked.gives (·.gives))
   let functionsOfHost ← hosted.mapM fun (asked, runs, adapt) => hostedFunction c.decl asked runs adapt
-  let members ← (c.members.filter (·.reflect)).mapM (hostedMember c.decl)
+  let inherited := c.inheritedReads.filterMap fun name => do
+    let (_, m) ← cs.variable? c name
+    guard m.computed
+    return m
+  let members ← ((c.members.filter (·.reflect)) ++ inherited).mapM (hostedMember c.decl)
   return functions.flatten ++ methods.flatten.flatten ++ defaults.flatten ++ initials ++ ofVariables.flatten ++ start ++ (← fields c false) :: whenReady ++ adapters.flatten ++ properties ++ objects ++ functionsOfHost ++ members.flatten
 
 /-- The entries of the file, on the tables that are there. Calls name contracts (`called`). -/

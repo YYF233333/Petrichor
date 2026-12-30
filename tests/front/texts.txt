@@ -921,7 +921,7 @@ This connection gives no arguments, but "takes_number" takes 1. Declared here (r
 
     tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "values": [{"
     ^
-This animation gives "String" where "step" takes "int". Declared here (res://carrier.pet:13:15).
+This animation gives "String" where "step" takes "int". Declared here (res://carrier.pet:17:15).
 
 ## unimplemented
 
@@ -1349,9 +1349,21 @@ A scene that uses this class has no node "Nowhere". This scene does not have it 
 
 ## not_by_name
 
+    print(get("hit"))
+              ^^^^^
+"hit" names a struct. Use the full path to an exported field under "hit/".
+
     call("hidden")
          ^^^^^^^^
 The engine finds "hidden" by its name only if it is marked @reflect.
+
+    hit = {"damage": 4}
+    ^
+"hit" names a struct. Use the full path to an exported field under "hit/". Declared here (res://unit.pet:10:17).
+
+    hit/aim = 4
+    ^
+"hit/aim" names a struct. Use the full path to an exported field under "hit/aim/". Declared here (res://keeper.pet:17:17).
 
     inside = 5
     ^
@@ -1383,7 +1395,11 @@ A scene can only connect to a function marked @reflect. Add @reflect to "not_pub
 
     properties/4/path = NodePath(".:inside")
     ^
-An animation can only use a member marked @reflect. Add @reflect to "inside" in "Carrier". Declared here (res://carrier.pet:11:5).
+An animation can only use a member marked @reflect. Add @reflect to "inside" in "Carrier". Declared here (res://carrier.pet:15:5).
+
+    properties/5/path = NodePath(".:hit")
+    ^
+"hit" names a struct. Use the full path to an exported field under "hit/". Declared here (res://carrier.pet:14:17).
 
 ## mount
 

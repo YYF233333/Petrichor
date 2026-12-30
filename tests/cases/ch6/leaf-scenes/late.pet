@@ -1,0 +1,17 @@
+class_name Late
+extends Node2D
+# Nothing here has a value before the scene gives it one.
+
+pub struct Bag:
+	var ints: Array[int]
+	var nodes: Array[Node2D]
+	var by_name: Dictionary[String, Node2D]
+
+@export @late pub var level: int
+@export @late pub var ints: Array[int]
+@export @late pub var nodes: Array[Node2D]
+@export @late pub var by_name: Dictionary[String, Node2D]
+@export @late pub var bag: Bag:
+	set(v):
+		print("set ", v.ints, " ", v.nodes.size(), " ", v.by_name.size())
+		bag = v

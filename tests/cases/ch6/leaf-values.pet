@@ -1,0 +1,800 @@
+#> each case is a program
+# §6.5.1 and §6.5.2 item 1: the leaves of an exported struct that has a value. leaf-batches.pet has
+# one without a value yet, leaf-scenes what scenes and resources store.
+
+
+#> 6.5.2.1a 6.5.2.1b: a leaf is read through `get`, and written by one `get` and one `set` of the whole struct, neither of them for a value that does not fit
+#> needs Godot
+#> call read("damage")
+#>   get
+#>   1
+#> call write("damage", 4)
+#>   get
+#>   set Hit(damage = 4, at = (1, 2))
+#> call write("damage", "text")
+#>   ! WriteRefused at `set("hit/" + leaf, value)`
+#> call write("at", null)
+#>   ! WriteRefused at `set("hit/" + leaf, value)`
+#> call write("at", Vector2i(5, 6))
+#>   get
+#>   set Hit(damage = 4, at = (5, 6))
+extends Node
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i = Vector2i(1, 2)
+
+@export var hit: Hit = Hit():
+	get:
+		print("get")
+		return hit
+	set(v):
+		print("set ", v)
+		hit = v
+
+@reflect func read(leaf: String) -> void:
+	print(get("hit/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("hit/" + leaf, value)
+
+
+#> 6.5.2.1b 2.2.4d: a `get` that makes the struct needs none in the member, and a leaf goes into what it gives
+#> needs Godot
+#> call read("damage")
+#>   get
+#>   6
+#> call write("at", Vector2i(9, 9))
+#>   get
+#>   set Hit(damage = 6, at = (9, 9))
+#> call read("damage")
+#>   get
+#>   12
+#> call read("at")
+#>   get
+#>   (6, 0)
+extends Node
+
+struct Hit:
+	var damage: int
+	var at: Vector2i
+
+var power: int = 3
+
+@export var hit: Hit:
+	get:
+		print("get")
+		return Hit(damage = power * 2, at = Vector2i(power, 0))
+	set(v):
+		print("set ", v)
+		power = v.damage
+
+@reflect func read(leaf: String) -> void:
+	print(get("hit/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("hit/" + leaf, value)
+
+
+#> 6.5.2.1a 6.5.2.1b 2.2.4: with such a `get` and no `set` the value goes into the member, which nobody reads
+#> needs Godot
+#> call write("damage", 50)
+#>   get
+#> call read("damage")
+#>   get
+#>   3
+extends Node
+
+struct Hit:
+	var damage: int
+	var at: Vector2i
+
+@export var hit: Hit:
+	get:
+		print("get")
+		return Hit(damage = 3, at = Vector2i(0, 0))
+
+@reflect func read(leaf: String) -> void:
+	print(get("hit/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("hit/" + leaf, value)
+
+
+#> 6.5.2.1b 6.3.2.1e: a `get` that fails ends the write before `set`, and the writer goes on
+#> needs Godot
+#> call write("damage", 5)
+#>   get
+#>   ! IntDivByZero at `12 / divisor`
+#>   goes on 1
+#> call read("damage")
+#>   get
+#>   ! IntDivByZero at `12 / divisor`
+#>   <null>
+extends Node
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i = Vector2i(1, 2)
+
+var divisor: int = 0
+var writes: int = 0
+
+@export var hit: Hit = Hit():
+	get:
+		print("get")
+		return Hit(damage = 12 / divisor, at = hit.at)
+	set(v):
+		print("set ", v)
+		hit = v
+
+@reflect func read(leaf: String) -> void:
+	print(get("hit/" + leaf))
+
+@reflect func write(leaf: String, value: Variant) -> void:
+	set("hit/" + leaf, value)
+	writes += 1
+	print("goes on ", writes)
+
+
+#> 6.3.1.2 6.3.2.1b 6.5.1.1: only the whole names of the leaves are open, not that of the member nor what is on the way
+#> needs Godot
+#> call names("hit", "hit/aim", "hit/none")
+#>   <null> <null> <null>
+#>   false false false
+#> call names("hit/aim/count", "hit/damage", "hit/aim/target")
+#>   2 1 <null>
+#>   true true true
+#> call nothing_written()
+#>   Hit(aim = Aim(count = 2, target = None), damage = 1)
+extends Node
+
+struct Aim:
+	var count: int = 2
+	var target: Node? = None
+
+struct Hit:
+	var aim: Aim = Aim()
+	var damage: int = 1
+
+@export var hit: Hit = Hit()
+
+@reflect func names(a: StringName, b: StringName, c: StringName) -> void:
+	print(get(a), " ", get(b), " ", get(c))
+	print(a in self, " ", b in self, " ", c in self)
+
+func write(name: StringName, value: Variant) -> void:
+	set(name, value)
+
+@reflect func nothing_written() -> void:
+	write("hit", 5)
+	write("hit/aim", 5)
+	write("hit/none", 5)
+	write("hit/damage/x", 5)
+	print(hit)
+
+
+#> 6.3.1.2 7.1.2c3 6.5.1.1: nor in the text of a call, where the check says so
+extends Node
+
+struct Aim:
+	var count: int = 2
+
+struct Hit:
+	var aim: Aim = Aim()
+	var damage: int = 1
+
+@export var hit: Hit = Hit()
+
+func names() -> void:
+	print(get("hit/aim/count"), get("hit/damage"))
+	print(get("hit"))  #! not_by_name at `"hit"`
+	print(get("hit/aim"))  #! not_by_name at `"hit/aim"`
+	set("hit", 4)  #! not_by_name at `"hit"`
+	set_deferred("hit/aim", 4)  #! not_by_name at `"hit/aim"`
+	create_tween().tween_property(self, "hit", 5, 1.0)  #! not_by_name at `"hit"`
+
+
+#> 6.1.2.1a 6.1.1b 6.5.1.4 6.5.2.1b: a leaf takes what a member of its type takes, and is converted like it
+#> needs Godot
+#> call to("count", 3.0)
+#>   3
+#> call to("count", 1.5)
+#>   ! WriteRefused at `set("hit/" + leaf, value)`
+#>   3
+#> call to("count", true)
+#>   ! WriteRefused at `set("hit/" + leaf, value)`
+#>   3
+#> call to("ratio", 2)
+#>   2.0
+#> call to("maybe", 4.0)
+#>   4
+#> call to("maybe", null)
+#>   <null>
+#> call to("maybe", 0.5)
+#>   ! WriteRefused at `set("hit/" + leaf, value)`
+#>   <null>
+#> call to("way", 0)
+#>   0
+#> call to("way", 5)
+#>   ! WriteRefused at `set("hit/" + leaf, value)`
+#>   0
+#> call to("way", 1.0)
+#>   1
+#> call to("way", null)
+#>   ! WriteRefused at `set("hit/" + leaf, value)`
+#>   1
+#> call to("title", &"name")
+#>   name
+#> call whole()
+#>   Hit(count = 3, ratio = 2.0, maybe = None, way = 1, title = "name")
+extends Node
+
+enum Way { UP, DOWN }
+
+struct Hit:
+	var count: int = 1
+	var ratio: float = 0.5
+	var maybe: int? = 7
+	var way: Way = Way.DOWN
+	var title: String = "t"
+
+@export var hit: Hit = Hit()
+
+@reflect func to(leaf: String, value: Variant) -> void:
+	set("hit/" + leaf, value)
+	print(get("hit/" + leaf))
+
+@reflect func whole() -> void:
+	print(hit)
+
+
+#> 6.1.1c 6.1.1d 6.1.2.1d2 6.5.2.1b: a leaf for an object takes neither one that is gone nor one of another class, and `null` only with `?`
+#> needs Godot
+#> call objects()
+#>   ! WriteRefused at `set("hit/home", gone)`
+#>   ! WriteRefused at `set("hit/home", none)`
+#>   ! WriteRefused at `set("hit/target", gone)`
+#>   ! WriteRefused at `set("hit/unit", plain)`
+#>   true true None
+#>   None true
+extends Node
+
+class Unit extends Node:
+	pass
+
+struct Hit:
+	var home: Node
+	var target: Node? = None
+	var unit: Unit? = None
+
+@export @late var hit: Hit
+
+# The Variant was made while the node was there.
+func lost() -> Variant:
+	var n := Node.new()
+	var v: Variant = n
+	n.free()
+	return v
+
+func write(gone: Variant, none: Variant, plain: Variant) -> void:
+	set("hit/home", gone)
+	set("hit/home", none)
+	set("hit/target", gone)
+	set("hit/unit", plain)
+
+@reflect func objects() -> void:
+	hit = Hit(home = self, target = self)
+	write(lost(), null, self)
+	print(hit.home == self, " ", hit.target == self, " ", hit.unit)
+	var unit := Unit.new()
+	set("hit/target", null)
+	set("hit/unit", unit)
+	print(hit.target, " ", hit.unit == unit)
+	unit.free()
+
+
+#> 6.1.2.1d1 6.5.2.1a 6.5.2.1b: a leaf whose object is gone is read as it is, like a member, and is not in the way of another
+#> needs Godot
+#> call gone()
+#>   false false
+#>   false false
+#>   5
+extends Node
+
+struct Hit:
+	var target: Node? = None
+	var damage: int = 1
+
+@export var hit: Hit = Hit()
+@export var mate: Node? = None
+
+@reflect func gone() -> void:
+	var node := Node.new()
+	set("hit/target", node)
+	set("mate", node)
+	node.free()
+	print(is_instance_valid(get("hit/target")), " ", get("hit/target") == null)
+	print(is_instance_valid(get("mate")), " ", get("mate") == null)
+	set("hit/damage", 5)
+	print(hit.damage)
+
+
+#> 6.1.2.2a 6.1.2.2e 6.5.1.2 6.5.2.1b: a leaf for a container takes one with its own tag, and refuses a plain one whatever is in it
+#> needs Godot
+#> call to("ints", [1, 2])
+#>   ! WriteRefused at `set("bag/" + leaf, value)`
+#>   [7]
+#> call to("ints", [1, "a"])
+#>   ! WriteRefused at `set("bag/" + leaf, value)`
+#>   [7]
+#> call to("ints", [])
+#>   ! WriteRefused at `set("bag/" + leaf, value)`
+#>   [7]
+#> call to("ints", null)
+#>   ! WriteRefused at `set("bag/" + leaf, value)`
+#>   [7]
+#> call to("counts", {"a": 1})
+#>   ! WriteRefused at `set("bag/" + leaf, value)`
+#>   { "b": 2 }
+#> call to("counts", {})
+#>   ! WriteRefused at `set("bag/" + leaf, value)`
+#>   { "b": 2 }
+#> call to("bare", [1, "a"])
+#>   [1, "a"]
+#> call with_tag()
+#>   [5, 6]
+#>   { "a": 1 }
+#>   [5, 6]
+#> call other_tag()
+#>   ! WriteRefused at `set("bag/" + leaf, value)`
+#>   [5, 6]
+extends Node
+
+struct Bag:
+	var ints: Array[int] = [7]
+	var counts: Dictionary[String, int] = {"b": 2}
+	var bare: Array = []
+
+@export var bag: Bag = Bag()
+
+@reflect func to(leaf: String, value: Variant) -> void:
+	set("bag/" + leaf, value)
+	print(get("bag/" + leaf))
+
+@reflect func with_tag() -> void:
+	var fives: Array[int] = [5, 6]
+	var ones: Dictionary[String, int] = {"a": 1}
+	to("ints", fives)
+	to("counts", ones)
+	to("bare", fives)
+
+@reflect func other_tag() -> void:
+	var texts: Array[String] = ["5"]
+	to("ints", texts)
+
+
+#> 6.1.2.2a 6.5.2.1b: the container in the leaf is the one that was written, and the one that is read
+#> needs Godot
+#> call shared()
+#>   [5, 6] { "a": 1, "c": 3 }
+#>   true true
+extends Node
+
+struct Bag:
+	var ints: Array[int] = [7]
+	var counts: Dictionary[String, int] = {"b": 2}
+
+@export var bag: Bag = Bag()
+
+@reflect func shared() -> void:
+	var fives: Array[int] = [5]
+	var ones: Dictionary[String, int] = {"a": 1}
+	set("bag/ints", fives)
+	set("bag/counts", ones)
+	fives.append(6)
+	ones["c"] = 3
+	print(bag.ints, " ", bag.counts)
+	print(is_same(get("bag/ints"), fives), " ", is_same(get("bag/counts"), ones))
+
+
+#> 6.1.1b 6.1.2.1 6.1.2.2c 6.5.2.1b: an array of an enum has the tag of whole numbers, and each has to be a case
+#> needs Godot
+#> call ways()
+#>   [0, 1] { "a": 0 }
+#>   ! WriteRefused at `set("bag/ways", list)`
+#>   ! WriteRefused at `set("bag/by_name", table)`
+#>   [0, 1] { "a": 0 }
+extends Node
+
+enum Way { UP, DOWN }
+
+struct Bag:
+	var ways: Array[Way] = [Way.DOWN]
+	var by_name: Dictionary[String, Way] = {}
+
+@export var bag: Bag = Bag()
+
+func write(list: Variant, table: Variant) -> void:
+	set("bag/ways", list)
+	set("bag/by_name", table)
+	print(bag.ways, " ", bag.by_name)
+
+@reflect func ways() -> void:
+	var known: Array[int] = [0, 1]
+	var known_by_name: Dictionary[String, int] = {"a": 0}
+	write(known, known_by_name)
+	var unknown: Array[int] = [0, 5]
+	var unknown_by_name: Dictionary[String, int] = {"a": 5}
+	write(unknown, unknown_by_name)
+
+
+#> 6.5.1.1 6.5.2.1b: structs within structs, and the other leaves keep what they have
+#> needs Godot
+#> call deep()
+#>   0.5
+#>   Hit(aim = Aim(at = Point(x = 9, y = 2), lead = 0.5), damage = 1)
+#>   Hit(aim = Aim(at = Point(x = 9, y = 2), lead = 3.0), damage = 4)
+extends Node
+
+struct Point:
+	var x: int = 1
+	var y: int = 2
+
+struct Aim:
+	var at: Point = Point()
+	var lead: float = 0.5
+
+struct Hit:
+	var aim: Aim = Aim()
+	var damage: int = 1
+
+@export var hit: Hit = Hit()
+
+@reflect func deep() -> void:
+	print(get("hit/aim/lead"))
+	set("hit/aim/at/x", 9)
+	print(hit)
+	set("hit/damage", 4)
+	set("hit/aim/lead", 3)
+	print(hit)
+
+
+#> 6.5.1.1 6.5.1.3 2.7.1.1: the leaves of a generic struct have the types that it is given
+#> needs Godot
+#> call to("number/value", 4.0)
+#>   4
+#> call to("number/value", "a")
+#>   ! WriteRefused at `set(leaf, value)`
+#>   4
+#> call to("way/value", 5)
+#>   ! WriteRefused at `set(leaf, value)`
+#>   1
+#> call to("way/value", 0)
+#>   0
+#> call to("deep/value/y", 7)
+#>   7
+#> call to("pair/first", 2)
+#>   2.0
+#> call to("pair/second", ["a"])
+#>   ! WriteRefused at `set(leaf, value)`
+#>   []
+#> call typed()
+#>   ["a"]
+extends Node
+
+enum Way { UP, DOWN }
+
+struct Point:
+	var x: int = 1
+	var y: int = 2
+
+struct Box[T]:
+	var value: T
+
+struct Pair[A, B]:
+	var first: A
+	var second: B
+
+@export var number: Box[int] = Box[int](value = 3)
+@export var way: Box[Way] = Box[Way](value = Way.DOWN)
+@export var deep: Box[Point] = Box[Point](value = Point())
+@export var pair: Pair[float, Array[String]] = Pair[float, Array[String]](first = 0.5, second = [])
+
+@reflect func to(leaf: String, value: Variant) -> void:
+	set(leaf, value)
+	print(get(leaf))
+
+@reflect func typed() -> void:
+	var texts: Array[String] = ["a"]
+	to("pair/second", texts)
+
+
+#> 6.3.2.1d 4.1.3.1a: a leaf of a member of the base, on this object or another, and what the engine writes is refused at the declaration
+#> needs Godot
+#> call written("a")
+#>   ! WriteRefused at `set("hit/damage", x)`
+#>   ! WriteRefused at `n.set("hit/damage", v)`
+#>   ! WriteRefused at `@export var hit: Hit = Hit()`
+#>   1
+#> call written(8)
+#>   8
+extends Node
+
+struct Hit:
+	var damage: int = 1
+
+class Base extends Node:
+	@export var hit: Hit = Hit()
+
+class Unit extends Base:
+	func here(x: Variant) -> void:
+		set("hit/damage", x)
+
+static func there(n: Object, v: Variant) -> void:
+	n.set("hit/damage", v)
+
+@reflect func written(v: Variant) -> void:
+	var unit := Unit.new()
+	unit.here(v)
+	there(unit, v)
+	unit.propagate_call("set", ["hit/damage", v])
+	print(unit.hit.damage)
+	unit.free()
+
+
+#> 6.3.2.1d 4.1.3.1b: a leaf that the engine writes at the end of the frame, or behind a signal
+#> needs Godot
+#> call later("a")
+#>   1
+#> frame
+#>   ! WriteRefused at `@export var hit: Hit = Hit()`
+#> call by_signal("a")
+#>   ! WriteRefused at `@export var hit: Hit = Hit()`
+#>   1
+#> call later(6)
+#>   1
+#> frame
+#> call by_signal(7)
+#>   7
+extends Node
+
+@reflect signal rang()
+
+struct Hit:
+	var damage: int = 1
+
+@export var hit: Hit = Hit()
+
+@reflect func later(x: Variant) -> void:
+	set_deferred("hit/damage", x)
+	print(hit.damage)
+
+@reflect func by_signal(x: Variant) -> void:
+	connect("rang", Callable(self, "set").bind("hit/damage", x), CONNECT_ONE_SHOT)
+	rang.emit()
+	print(hit.damage)
+
+
+#> 6.3.2.1b 6.3.2.1d: another leaf that the accessor writes, by itself and through the engine, is refused where that write is
+#> needs Godot
+#> call nested("a")
+#>   ! WriteRefused at `@export var hit: Hit = Hit()`
+#>   ! WriteRefused at `set("hit/at", bad)`
+#>   ! WriteRefused at `@export var hit: Hit = Hit()`
+#>   set 4
+#>   ! WriteRefused at `set("hit/damage", x)`
+#>   ! WriteRefused at `@export var hit: Hit = Hit()`
+#>   4 (1, 2)
+extends Node
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i = Vector2i(1, 2)
+
+var bad: Variant = "a"
+
+@export var hit: Hit = Hit():
+	set(v):
+		hit = v
+		propagate_call("set", ["hit/at", bad])
+		set("hit/at", bad)
+		propagate_call("set", ["hit/at", bad])
+		print("set ", v.damage)
+
+@reflect func nested(x: Variant) -> void:
+	set("hit/damage", 4)
+	set("hit/damage", x)
+	propagate_call("set", ["hit/damage", x])
+	print(hit.damage, " ", hit.at)
+
+
+#> 6.5.2.1b 6.3.2.1: a leaf that `set` writes by its name goes through `set` again
+#> needs Godot
+#> call write(50)
+#>   set 50
+#>   set 10
+#>   stored 10
+#>   behind 10
+#>   10
+extends Node
+
+struct Hit:
+	var damage: int = 1
+
+@export var hit: Hit = Hit():
+	set(v):
+		print("set ", v.damage)
+		hit = v
+		if v.damage > 10:
+			set("hit/damage", 10)
+			print("behind ", hit.damage)
+		else:
+			print("stored ", hit.damage)
+
+@reflect func write(value: Variant) -> void:
+	set("hit/damage", value)
+	print(hit.damage)
+
+
+#> 6.5.2.1a 6.5.2.1b 7.1.2c2: a path into a leaf reads it, changes the part and writes it
+#> needs Godot
+#> call by_path()
+#>   (9, 2)
+#>   2
+extends Node
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i = Vector2i(1, 2)
+
+@export var hit: Hit = Hit()
+
+@reflect func by_path() -> void:
+	set_indexed("hit/at:x", 9)
+	print(hit.at)
+	print(get_indexed("hit/at:y"))
+
+
+#> 6.5.1.1 6.3.2.2: the list of properties has the leaves in the order of the fields, where the member stands, and not the member
+#> needs Godot
+#> call listed()
+#>   first
+#>   hit/aim/count
+#>   hit/aim/target
+#>   hit/way
+#>   hit/damage
+#>   kept/low
+#>   kept/high
+#>   last
+extends Node
+
+enum Way { UP, DOWN }
+
+struct Aim:
+	var count: int = 0
+	var target: Node2D? = None
+
+struct Hit:
+	var aim: Aim = Aim()
+	var way: Way = Way.UP
+	var damage: int = 1
+
+struct Span:
+	var low: int = 1
+	var high: int = 5
+
+@export var first: int = 1
+@export var hit: Hit = Hit()
+@export_storage var kept: Span = Span()
+@export var last: int = 2
+
+@reflect func listed() -> void:
+	for p: Dictionary in get_property_list():
+		var found := String(p["name"])
+		if found.get_slice("/", 0) in ["first", "hit", "kept", "last"]:
+			print(found)
+
+
+#> 6.5.1.3 6.5.1.4 2.5j: each leaf is listed as a member of its type with the same annotation, so its hint is on every leaf
+#> needs Godot
+#> call alike("hit/count", "count")
+#>   true true
+#> call alike("hit/maybe", "maybe")
+#>   true true
+#> call alike("hit/target", "target")
+#>   true true
+#> call alike("hit/way", "way")
+#>   true true
+#> call alike("hit/nodes", "nodes")
+#>   true true
+#> call alike("hidden/low", "hidden_number")
+#>   false true
+#> call alike("ranged/low", "ranged_number")
+#>   true true
+#> call alike("ranged/high", "ranged_number")
+#>   true true
+#> call alike("quiet/high", "quiet_number")
+#>   false true
+#> call hint_of("ranged/high")
+#>   true 0,10
+#> call hint_of("ranged/low")
+#>   true 0,10
+extends Node
+
+enum Way { LOW_LEVEL, DOWN }
+
+struct Hit:
+	var count: int = 0
+	var maybe: int? = None
+	var target: Node2D? = None
+	var way: Way = Way.DOWN
+	var nodes: Array[Node2D] = []
+
+struct Span:
+	var low: int = 1
+	var high: int = 5
+
+@export var hit: Hit = Hit()
+@export_storage var hidden: Span = Span()
+@export_custom(PROPERTY_HINT_RANGE, "0,10") var ranged: Span = Span()
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE) var quiet: Span = Span()
+
+@export var count: int = 0
+@export var maybe: int? = None
+@export var target: Node2D? = None
+@export var way: Way = Way.DOWN
+@export var nodes: Array[Node2D] = []
+@export_storage var hidden_number: int = 1
+@export_custom(PROPERTY_HINT_RANGE, "0,10") var ranged_number: int = 1
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE) var quiet_number: int = 1
+
+func entry(wanted: String) -> Dictionary:
+	for p: Dictionary in get_property_list():
+		if String(p["name"]) == wanted:
+			return p
+	return {}
+
+# Whether the inspector shows the leaf, and whether a file stores it.
+@reflect func alike(leaf: String, member: String) -> void:
+	var a := entry(leaf)
+	var b := entry(member)
+	for key: String in ["type", "class_name", "hint", "hint_string", "usage"]:
+		if a[key] != b[key]:
+			print(key, ": ", a[key], ", not ", b[key])
+	var usage := int(a["usage"])
+	print((usage & PROPERTY_USAGE_EDITOR) != 0, " ", (usage & PROPERTY_USAGE_STORAGE) != 0)
+
+@reflect func hint_of(leaf: String) -> void:
+	var p := entry(leaf)
+	print(int(p["hint"]) == PROPERTY_HINT_RANGE, " ", p["hint_string"])
+
+
+#> 6.3.1b 4.1.3.1b 6.5.1.1: a leaf with the name of a property that only the node's own class has keeps the script off it
+#> needs Godot
+#> call clash()
+#>   ! MemberClash at `@export var params: Params = Params()`
+#>   true 0.5
+#>   false 1.0
+extends Node
+
+struct Params:
+	var strength: float = 1.0
+	var bias: float = 1.0
+
+class Joint extends Node3D:
+	@export var params: Params = Params()
+
+func bias_of(n: Node) -> Variant:
+	return n.get("params/bias")
+
+@reflect func clash() -> void:
+	var pin := PinJoint3D.new()
+	pin.set("params/bias", 0.5)
+	pin.set_script(Joint)
+	print(pin.get_script() == null, " ", bias_of(pin))
+	pin.free()
+	var plain := Node3D.new()
+	plain.set_script(Joint)
+	print(plain.get_script() == null, " ", bias_of(plain))
+	plain.free()
