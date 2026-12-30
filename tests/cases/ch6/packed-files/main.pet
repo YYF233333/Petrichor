@@ -1,0 +1,93 @@
+# §6.6.3 item 1: what ../packed-values.pet has, through the files that the running game writes.
+extends Node
+
+static var files := 0
+
+# A place for a file that no other run uses.
+func place(kind: String) -> String:
+	files += 1
+	return "user://packed-files-%d-%d.%s" % [OS.get_process_id(), files, kind]
+
+func through_file(r: Resource, kind: String) -> Resource:
+	var path := place(kind)
+	ResourceSaver.save(r, path)
+	var back := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE).unwrap()
+	DirAccess.remove_absolute(path)
+	return back
+
+func write(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE).unwrap()
+	file.store_string(text)
+	file.close()
+
+func tell_stock(s: Stock) -> void:
+	print(s.hp, " ", s.maybe, " ", s.level, " ", s.hit)
+
+# Values that look like none, and the 3 of the declaration.
+func blank_stock() -> Stock:
+	return Stock.new(hp = 0, maybe = None, level = 3, hit = Kept.Hit(damage = 0))
+
+
+#> 6.6.3.1d 6.5.1.4 6.5.2.1b: a scene has each value of its nodes, also one that looks like none and that of the declaration
+#> needs Godot
+#> call scene("tscn")
+#>   0 None [""] 3 Hit(damage = 0, at = (1, 2))
+#>   0 None 3 Hit(damage = 0, at = (1, 2))
+#> call scene("scn")
+#>   0 None [""] 3 Hit(damage = 0, at = (1, 2))
+#>   0 None 3 Hit(damage = 0, at = (1, 2))
+@reflect func scene(kind: String) -> void:
+	var made := Kept.new(hp = 0, maybe = None, title = "", level = 3, hit = Kept.Hit(damage = 0), stock = blank_stock())
+	var packed := PackedScene.new()
+	packed.pack(made)
+	made.free()
+	var back := ((through_file(packed, kind) as PackedScene).unwrap().instantiate() as Kept).unwrap()
+	print(back.hp, " ", back.maybe, " ", [back.title], " ", back.level, " ", back.hit)
+	tell_stock(back.stock.unwrap())
+	back.free()
+
+
+#> 6.6.3.1d 6.5.1.3 6.5.2.1b: so has the file of a resource, also for one within its array
+#> needs Godot
+#> call resource("tres")
+#>   0 None 3 Hit(damage = 0, at = (1, 2))
+#>   0 None 3 Hit(damage = 0, at = (1, 2))
+#> call resource("res")
+#>   0 None 3 Hit(damage = 0, at = (1, 2))
+#>   0 None 3 Hit(damage = 0, at = (1, 2))
+@reflect func resource(kind: String) -> void:
+	var made := blank_stock()
+	made.parts = [blank_stock()]
+	var back := (through_file(made, kind) as Stock).unwrap()
+	tell_stock(back)
+	tell_stock(back.parts[0])
+
+
+#> 5.1.2.2b3 6.5.2.2b: what a file does not store comes from the code
+#> needs Godot
+#> call bare()
+#>   6 Some(6) ["6"] 5 Hit(damage = 6, at = (1, 2)) None
+#>   6 Some(6) 5 Hit(damage = 6, at = (1, 2))
+@reflect func bare() -> void:
+	var scene_path := place("tscn")
+	write(scene_path, """[gd_scene format=3]
+
+[ext_resource type="Script" path="res://kept.pet" id="1"]
+
+[node name="Kept" type="Node"]
+script = ExtResource("1")
+""")
+	var made := ((load(scene_path) as PackedScene).unwrap().instantiate() as Kept).unwrap()
+	DirAccess.remove_absolute(scene_path)
+	print(made.hp, " ", made.maybe, " ", [made.title], " ", made.level, " ", made.hit, " ", made.stock)
+	made.free()
+	var stock_path := place("tres")
+	write(stock_path, """[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://stock.pet" id="1"]
+
+[resource]
+script = ExtResource("1")
+""")
+	tell_stock((load(stock_path) as Stock).unwrap())
+	DirAccess.remove_absolute(stock_path)

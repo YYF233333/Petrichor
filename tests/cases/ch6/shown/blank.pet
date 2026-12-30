@@ -1,0 +1,27 @@
+extends Node
+# Only the running game knows these. Beside each stands what the inspector shows while nobody has
+# filled it in. The scene stores nothing for them then, and stores what is filled in, also that value.
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i = Vector2i(3, 4)
+
+const ROOT := sqrt(4.0)
+
+static func roll() -> int:
+	return 6
+
+static func make() -> Hit:
+	return Hit(damage = roll(), at = Vector2i(5, 6))
+
+@export var hp: int = roll()  # 0
+@export var title: String = str(roll())  # ""
+@export var root: float = sqrt(2.0)  # 0.0
+@export var loaded: float = ROOT  # 0.0
+@export var maybe: int? = roll()  # None
+@export var twice: int = hp * 2  # 0
+@export var texts: Array[String] = [str(roll())]  # an empty Array[String]
+@export var red: Color = Color.from_rgba8(255, 0, 0)  # Color(0, 0, 0, 1)
+@export var curve: Curve = Curve.new()  # nothing
+@export var hit: Hit = Hit(damage = roll(), at = Vector2i(1, 2))  # 0, and Vector2i(1, 2), which is known
+@export var made: Hit = make()  # 0 and Vector2i(0, 0)

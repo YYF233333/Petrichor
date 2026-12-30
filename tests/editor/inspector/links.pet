@@ -1,0 +1,17 @@
+extends Node2D
+
+struct Bag:
+	var by_name: Dictionary[String, Node2D] = {}
+
+@export var nodes: Array[Node2D] = []
+@export var by_name: Dictionary[String, Node2D] = {}
+@export var by_node: Dictionary[Node2D, String] = {}
+@export var paths: Dictionary[String, NodePath] = {}
+@export var bag: Bag
+@export var level: int = 3
+@export var tag: String = "d"
+@export var rolled: int = roll()
+
+static func roll() -> int:
+	print("ran pet roll")
+	return 17

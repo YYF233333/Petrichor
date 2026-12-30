@@ -1,0 +1,25 @@
+struct Hit:
+	var damage: int = 6
+	var at: Vector2i = Vector2i(3, 4)
+
+@export var hit: Hit = Hit(damage = roll(), at = Vector2i(1, 2))
+@export var hp: int = roll():
+	set(v):
+		print("ran pet setter")
+		hp = v
+
+@export var title: String = str(roll())
+@export var maybe: int? = roll()
+@export var root: float = sqrt(2.0)
+@export var other: int = hp
+@export var created: Curve = Curve.new()
+@export @late var delayed: int
+@export @late var pending: Array[String]
+static var first: int = roll()
+
+static func roll() -> int:
+	print("ran pet roll")
+	return 17
+
+func _init() -> void:
+	print("ran pet init")

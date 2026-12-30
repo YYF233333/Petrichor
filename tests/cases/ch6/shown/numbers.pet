@@ -1,0 +1,25 @@
+extends Node
+
+enum Kind { A, B }
+
+const BASE := 3
+
+@export var minus: int = -1
+@export var sum: int = BASE * 2 + 1
+@export var chosen: int = 1 if BASE > 2 else 2
+@export var least: int = mini(1, 2)
+@export var smaller: int = min(4, 2)
+@export var other: int = Limits.MOST
+@export var beyond_double: int = 9007199254740993
+@export var lowest: int = -9223372036854775807 - 1
+@export var kind: Kind = Kind.B
+@export var number_of_kind: int = Kind.B
+@export var maybe: int? = 4
+@export var on: bool = not false
+@export var half: float = 3
+@export var tenths: float = 0.1 + 0.2
+@export var turn: float = TAU
+@export var tiny: float = 5e-324
+@export var endless: float = INF
+@export var no_number: float = NAN
+@export var maybe_half: float? = 3

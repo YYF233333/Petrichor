@@ -228,7 +228,7 @@ def funcOf (v : DeclView) (c : DeclId) (isIface : Bool) (d : DeclId) (e : Decl) 
 
 /-- The class or interface `m` of the file `path`, whose declarations are `made` and whose groups of exports `headings`, but for
 what its objects have in slots. Then the exported variables without a row, and why something else is not there. -/
-def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List Made) (headings : List Exports.Note) (m : Made) :
+def classOf (defaults : DeclId → ConstVal) (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List Made) (headings : List Exports.Note) (m : Made) :
     Option (Class × List DeclId × List Reason) := do
   let d := m.id
   let isIface := m.decl.kind == .iface
@@ -257,7 +257,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
   let (signals, whySignals) := parted <| named.filterMap fun (k, e, n) =>
     if e.kind == .signal && isMarked v e "reflect" then some (hostedSignal v k e n) else none
   let name ← v.typeName? d
-  let (properties, unshown) := exportsOf v name d made headings
+  let (properties, unshown) := exportsOf defaults v name d made headings
   let rpcs := made.filterMap fun m => if m.decl.parent == some d then rpcOf v name m else none
   let parent := if isIface then none else some (v.item (.cls d)).says.base.cls
   let bases := if isIface then [] else engineAbove v bound (.script d)
@@ -351,9 +351,10 @@ def Scripts.defaults (s : Scripts) (v : DeclView) (cs : Classes) : Std.HashMap D
 /-- The classes of every file with a tree. -/
 def Scripts.described (s : Scripts) (known : Known) : Described :=
   let v := s.view known
+  let defaults := Exports.defaultsOf s v
   let found := (s.all.drop 1).flatMap fun script => match script.text with
     | .read _ nodes => (script.made.filter (·.decl.kind matches .cls | .iface)).filterMap
-        (classOf v known.body? script.path script.made (Exports.headings v script nodes))
+        (classOf defaults v known.body? script.path script.made (Exports.headings v script nodes))
     | _ => []
   let alone := Classes.of (found.map (·.1))
   let whole := found.map fun (c, _, why) =>

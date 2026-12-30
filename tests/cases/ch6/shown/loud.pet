@@ -1,0 +1,19 @@
+extends Node
+# Whatever runs here prints a line. In the inspector none may come.
+
+static var made: int = told("static variable")
+
+@export var hp: int = told("default"):
+	set(v):
+		print("set ", v)
+		hp = v
+
+static func _static_init() -> void:
+	print("_static_init")
+
+func _init() -> void:
+	print("_init")
+
+static func told(what: String) -> int:
+	print(what)
+	return 7

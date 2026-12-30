@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://links.pet" id="1"]
+
+[node name="Links" type="Node2D" node_paths=PackedStringArray("nodes", "by_name", "by_node")]
+script = ExtResource("1")
+nodes = [NodePath("A")]
+by_name = {
+"a": NodePath("A")
+}
+by_node = {
+NodePath("A"): "a"
+}
+paths = Dictionary[String, NodePath]({
+"a": NodePath("A")
+})
+
+[node name="A" type="Node2D" parent="."]

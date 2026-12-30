@@ -1,0 +1,17 @@
+class_name InspectorItem
+extends Resource
+
+struct Hit:
+	var damage: int = 6
+	var at: Vector2i = Vector2i(1, 2)
+
+@export var hit: Hit
+@export var hp: int = roll()
+@export var title: String = str(roll())
+@export var maybe: int? = roll()
+@export var opt: int? = 4
+@export var parts: Array[InspectorItem] = []
+
+static func roll() -> int:
+	print("ran pet resource")
+	return 17

@@ -1,0 +1,171 @@
+#> each case is a program
+# §6.3.2 item 2, §6.5.1: the properties that a script and its objects list. The inspector shows them in
+# this order. listed has the titles of the classes and the hints, beside GDScript.
+
+
+#> 6.3.2.2a 6.5.1.1: the members of a class come before those of its base, each in the order of its class, on the script as on the object
+#> needs Godot
+#> call listed()
+#>   own_first hit/damage hit/at own_last mid low_first low_last
+#>   own_first hit/damage hit/at own_last mid low_first low_last
+extends Node
+
+const TITLES := PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i = Vector2i(1, 2)
+
+class Low extends Node:
+	@export var low_first: int = 1
+	@export var low_last: int = 2
+
+class Mid extends Low:
+	@export var mid: int = 3
+
+class Top extends Mid:
+	@export var own_first: int = 4
+	@export var hit: Hit = Hit()
+	@export var own_last: int = 5
+
+func names(rows: Array[Dictionary]) -> String:
+	var found := PackedStringArray()
+	for p: Dictionary in rows:
+		if (int(p["usage"]) & TITLES) == 0:
+			found.append(String(p["name"]))
+	return " ".join(found)
+
+# What the engine lists behind `script` comes from the script.
+func own_rows(o: Object) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	var begun := false
+	for p: Dictionary in o.get_property_list():
+		if begun:
+			found.append(p)
+		begun = begun or String(p["name"]) == "script"
+	return found
+
+@reflect func listed() -> void:
+	var script: Script = Top
+	print(names(script.get_script_property_list()))
+	var top := Top.new()
+	print(names(own_rows(top)))
+	top.free()
+
+
+#> 6.3.2.2a 6.3.1.1 6.3.1.2 2.5j: the list has what is published, and only an export is shown or stored
+#> needs Godot
+#> call listed()
+#>   first: true true
+#>   seen: false false
+#>   hidden: false true
+#>   last: true true
+#>   true
+extends Node
+
+const TITLES := PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP
+
+static var shared: int = 5
+
+@export var first: int = 1
+var secret: int = 2
+@reflect var seen: int = 3
+@export_storage var hidden: int = 4
+@export var last: int = 6
+
+func own_rows(o: Object) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	var begun := false
+	for p: Dictionary in o.get_property_list():
+		if begun:
+			found.append(p)
+		begun = begun or String(p["name"]) == "script"
+	return found
+
+# The last line says that the object lists what its script does.
+@reflect func listed() -> void:
+	var rows := (get_script() as Script).unwrap().get_script_property_list()
+	for p: Dictionary in rows:
+		var usage := int(p["usage"])
+		if (usage & TITLES) == 0:
+			print(p["name"], ": ", (usage & PROPERTY_USAGE_EDITOR) != 0, " ", (usage & PROPERTY_USAGE_STORAGE) != 0)
+	print(str(rows) == str(own_rows(self)))
+
+
+#> 6.5.1.1 2.5j: the leaves stand in the group of their member, and a group ends with its class
+#> needs Godot
+#> call listed()
+#>   first
+#>   category Own []
+#>   title
+#>   group Attack [hit_]
+#>   hit_a/damage
+#>   hit_a/at
+#>   subgroup Fine [hit_a]
+#>   hit_a_grain
+#>   group Rest []
+#>   last
+#>   a class
+#>   low
+extends Node
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i = Vector2i(1, 2)
+
+class Low extends Node:
+	@export var low: int = 1
+
+class Top extends Low:
+	@export var first: int = 1
+	@export_category("Own")
+	@export var title: String = "t"
+	@export_group("Attack", "hit_")
+	@export var hit_a: Hit = Hit()
+	@export_subgroup("Fine", "hit_a")
+	@export var hit_a_grain: float = 0.5
+	@export_group("Rest")
+	@export var last: int = 2
+
+# The titles of the classes are in listed. Here the second one shows where the base begins.
+@reflect func listed() -> void:
+	var script: Script = Top
+	var classes := 0
+	for p: Dictionary in script.get_script_property_list():
+		var usage := int(p["usage"])
+		var title := String(p["name"])
+		var written := "%s [%s]" % [title, p["hint_string"]]
+		if (usage & PROPERTY_USAGE_GROUP) != 0:
+			print("group ", written)
+		elif (usage & PROPERTY_USAGE_SUBGROUP) != 0:
+			print("subgroup ", written)
+		elif (usage & PROPERTY_USAGE_CATEGORY) == 0:
+			print(title)
+		elif title == "Own":
+			print("category ", written)
+		else:
+			classes += 1
+			if classes > 1:
+				print("a class")
+
+
+#> 2.1.1.3: a script names the script that it extends, and one that extends a class of the engine names none
+#> needs Godot
+#> call bases()
+#>   true true true
+extends Node
+
+class Low extends Node:
+	pass
+
+class Mid extends Low:
+	pass
+
+class Top extends Mid:
+	pass
+
+@reflect func bases() -> void:
+	var top: Script = Top
+	var mid: Script = Mid
+	var low: Script = Low
+	print(top.get_base_script() == mid, " ", mid.get_base_script() == low, " ", low.get_base_script() == null)

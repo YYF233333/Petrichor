@@ -1,0 +1,9 @@
+extends Node
+
+struct Position:
+	var count: int
+	var names: Array[String]
+	var at: Vector2i = Vector2i(2, 3)
+
+@export var required: Curve
+@export var aim: Position

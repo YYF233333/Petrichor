@@ -38,6 +38,7 @@
 namespace petrichor {
 
 struct PetInstance;
+struct ScriptExports;
 struct PreloadedValue;
 namespace library {
 class Copying;
@@ -122,13 +123,14 @@ public:
 	} hooks;
 	std::map<const exec::Member *, std::shared_ptr<Export>> exports;
 	godot::Dictionary rpc_config;
-	std::vector<godot::PropertyInfo> shown; // What the engine lists of them, in its order, the base's first.
+	std::vector<godot::PropertyInfo> shown; // The class itself first, then each base.
 
 #ifdef TOOLS_ENABLED
 	// The text of a .pet, and what it says of the class.
 	bool has_source = false;
 	godot::String source;
 	ScriptHeader header;
+	std::shared_ptr<ScriptExports> inspector;
 	void set_source(const godot::String &p_source, const godot::String &p_path);
 #endif
 
@@ -165,7 +167,7 @@ public:
 
 	bool _editor_can_reload_from_file() override { return false; }
 	bool _can_instantiate() const override;
-	godot::Ref<godot::Script> _get_base_script() const override { return parent; }
+	godot::Ref<godot::Script> _get_base_script() const override;
 	godot::StringName _get_global_name() const override;
 	bool _inherits_script(const godot::Ref<godot::Script> &p_script) const override;
 	godot::StringName _get_instance_base_type() const override { return base; }
@@ -195,18 +197,15 @@ public:
 	godot::ScriptLanguage *_get_language() const override;
 	bool _has_script_signal(const godot::StringName &p_signal) const override { return signals.has(p_signal); }
 	godot::TypedArray<godot::Dictionary> _get_script_signal_list() const override;
-	bool _has_property_default_value(const godot::StringName &p_property) const override { return false; }
-	godot::Variant _get_property_default_value(const godot::StringName &p_property) const override { return godot::Variant(); }
+	bool _has_property_default_value(const godot::StringName &p_property) const override;
+	godot::Variant _get_property_default_value(const godot::StringName &p_property) const override;
 	void _update_exports() override {}
 	godot::TypedArray<godot::Dictionary> _get_script_method_list() const override;
 	godot::TypedArray<godot::Dictionary> _get_script_property_list() const override;
 	int32_t _get_member_line(const godot::StringName &p_member) const override { return -1; }
 	godot::Dictionary _get_constants() const override { return godot::Dictionary(); }
 	godot::TypedArray<godot::StringName> _get_members() const override { return {}; }
-	// The editor's placeholders then keep every value that a scene or resource stores for the
-	// script, whether the script has such a property or not. Nobody tells them which it has
-	// yet, so it is always so.
-	bool _is_placeholder_fallback_enabled() const override { return true; }
+	bool _is_placeholder_fallback_enabled() const override { return false; }
 	godot::Variant _get_rpc_config() const override { return rpc_config; }
 };
 

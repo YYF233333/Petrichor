@@ -394,8 +394,23 @@ bool read_report(wire::Reader &r_from, ScriptReport &r_report) {
 	return read_text(r_from, r_report.excerpt) && read_text(r_from, r_report.text);
 }
 
+bool read_export(wire::Reader &r_from, ExportRow &r_row) {
+	return wire::read(r_from, r_row.name) && r_from.word(r_row.usage) && r_from.word(r_row.hint) &&
+			wire::read(r_from, r_row.text) && wire::read(r_from, r_row.type) && wire::read(r_from, r_row.initial);
+}
+
+bool read_enum(wire::Reader &r_from, Numbered &r_enum) {
+	return wire::read(r_from, r_enum.decl) && wire::read(r_from, r_enum.name) && wire::read(r_from, r_enum.cases);
+}
+
+bool read_class(wire::Reader &r_from, ExportClass &r_cls) {
+	return wire::read(r_from, r_cls.decl) && wire::read(r_from, r_cls.inner) && wire::read(r_from, r_cls.parent) &&
+			read_list(r_from, r_cls.properties, read_export);
+}
+
 bool read_checked(wire::Reader &r_from, CheckedScript &r_script) {
-	return read_text(r_from, r_script.path) && read_list(r_from, r_script.reports, read_report);
+	return read_text(r_from, r_script.path) && read_list(r_from, r_script.reports, read_report) &&
+			read_list(r_from, r_script.enums, read_enum) && read_list(r_from, r_script.classes, read_class);
 }
 
 // What the answers of both calls have in common: a part for each source, and the scenes.

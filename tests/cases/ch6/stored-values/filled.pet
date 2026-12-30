@@ -1,0 +1,39 @@
+class_name Filled
+extends Node
+# The same members and leaves, which a scene has to fill in the same way.
+
+pub enum Kind { A, B }
+
+pub struct Row:
+	var speed: float = 1.5
+	var level: int = 3
+	var tag: String = "t"
+	var key: StringName = &"k"
+	var way: NodePath = ^"w"
+	var kind: Kind = Kind.A
+	var place: Vector2 = Vector2(1, 1)
+	var cell: Vector2i = Vector2i(1, 1)
+	var opt: int? = 4
+	var tex: Texture2D? = None
+	var names: Array[String] = ["d"]
+	var xs: Array[float] = [0.5]
+	var kinds: Array[Kind] = [Kind.B]
+	var ds: Dictionary[String, int] = {"d": 1}
+	var bare: Array = [1]
+
+@export var speed: float = 1.5
+@export var level: int = 3
+@export var tag: String = "t"
+@export var key: StringName = &"k"
+@export var way: NodePath = ^"w"
+@export var kind: Kind = Kind.A
+@export var place: Vector2 = Vector2(1, 1)
+@export var cell: Vector2i = Vector2i(1, 1)
+@export var opt: int? = 4
+@export var tex: Texture2D? = None
+@export var names: Array[String] = ["d"]
+@export var xs: Array[float] = [0.5]
+@export var kinds: Array[Kind] = [Kind.B]
+@export var ds: Dictionary[String, int] = {"d": 1}
+@export var bare: Array = [1]
+@export var row: Row = Row()

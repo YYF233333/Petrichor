@@ -3,6 +3,11 @@
 #include "adapter/build.h"
 #include "adapter/crossing.h"
 #include "adapter/engine.h"
+#include "adapter/export_info.h"
+#ifdef TOOLS_ENABLED
+#include "adapter/editor/editor_project.h"
+#include "adapter/editor/inspector.h"
+#endif
 #include "adapter/exec_test.h"
 #include "adapter/load.h"
 #include "adapter/pet_language.h"
@@ -423,6 +428,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.get_fallback_func = [](GDExtensionScriptInstanceDataPtr, GDExtensionConstStringNamePtr, GDExtensionVariantPtr) -> GDExtensionBool { return false; };
 	// The lists point to what the script keeps, which the engine copies before it gives
 	// them back.
+	info.get_class_category_func = [](GDExtensionScriptInstanceDataPtr, GDExtensionPropertyInfo *) -> GDExtensionBool { return false; };
 	info.get_property_list_func = [](GDExtensionScriptInstanceDataPtr p_instance, uint32_t *r_count) -> const GDExtensionPropertyInfo * {
 		const std::vector<PropertyInfo> &shown = self(p_instance)->script->shown;
 		GDExtensionPropertyInfo *list = new GDExtensionPropertyInfo[shown.size()];
@@ -830,24 +836,24 @@ PropertyInfo described(const exec::TypeRecord &p_type, uint32_t p_usage, const S
 	return info;
 }
 
-// Inspectors display every declared name, including aliases absent from the execution layout.
-// Godot 6b1d992, modules/gdscript/gdscript_parser.cpp:4834-4855, 4874-4956, 4991-5002.
-String enum_choices(const exec::Image &p_image, const exec::TypeRecord &p_type) {
-	if (const auto *e = enum_declaration(p_image, p_type)) {
-		PackedStringArray labels;
-		for (const auto &[key, number] : e->cases) {
-			labels.push_back(godot_string(p_image.str(key)).capitalize().xml_escape() + ":" + String::num_int64(number));
-		}
-		return String(",").join(labels);
-	}
-	return String();
-}
-
-String item_hint(const exec::Image &p_image, const exec::TypeRecord &p_type) {
+ExportType export_type(const exec::Image &p_image, const exec::TypeRecord &p_type) {
+	const PropertyInfo info = described(p_type, PROPERTY_USAGE_NONE);
+	ExportType result;
+	result.tag.type = info.type;
+	result.tag.class_name = info.class_name;
 	if (p_type.kind == exec::ValueKind::ENUM) {
-		return String::num_int64(Variant::INT) + "/" + String::num_int64(PROPERTY_HINT_ENUM) + ":" + enum_choices(p_image, p_type);
+		result.enumeration = p_type.name;
+		if (const auto *e = enum_declaration(p_image, p_type)) {
+			for (const auto &[key, number] : e->cases) {
+				result.cases.emplace_back(p_image.str(key), number);
+			}
+		}
+	} else if (p_type.kind == exec::ValueKind::ARRAY || p_type.kind == exec::ValueKind::DICTIONARY) {
+		for (const exec::TypeRecord *arg : p_type.args) {
+			result.items.push_back(export_type(p_image, *arg));
+		}
 	}
-	return String::num_int64(described(p_type, PROPERTY_USAGE_NONE).type) + ":";
+	return result;
 }
 
 // What a call of the entry takes from the host and gives back (Runtime::taken).
@@ -942,7 +948,6 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		signals = parent->signals;
 		rpc_config = parent->rpc_config.duplicate();
 		hooks = parent->hooks;
-		shown = parent->shown;
 	}
 	// Its own, in the order of the program.
 	for (const k::HostRpc *row : cls->rpcs) {
@@ -1047,38 +1052,27 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		const std::string &name = image->str(row->name);
 		const auto root = name.substr(0, name.find('/'));
 		const auto found = std::find_if(own.begin(), own.end(), [&](const auto &p_own) { return p_own.first == root; });
-		const bool heading = row->usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP);
+		const bool heading = row->usage & HEADING;
 		if (!heading && (found == own.end() || !found->second.layout)) {
 			r_error = cls->name + " shows " + name + ", which the engine cannot reach";
 			return false;
 		}
-		PropertyInfo info(Variant::NIL, StringName(godot_string(name)), PROPERTY_HINT_NONE, "", row->usage);
+		const StringName key(godot_string(name));
+		ExportType type;
 		if (!heading) {
 			Property &property = found->second;
 			property.index = property.layout->leaves.size();
 			if (!property.layout->add(*image, name, r_error)) {
 				return false;
 			}
-			properties.insert(info.name, property);
-			info = described(property.type(), row->usage, info.name);
-		}
-		info.hint = row->hint;
-		if (row->text) {
-			info.hint_string = godot_string(image->str(*row->text));
-		} else if (!heading) {
-			const exec::TypeRecord &type = found->second.type();
-			if (type.kind == exec::ValueKind::ENUM) {
-				info.class_name = godot_string(type.name).trim_prefix("script.");
-				info.hint_string = enum_choices(*image, type);
-			} else {
-				PackedStringArray items;
-				for (const exec::TypeRecord *arg : type.args) {
-					items.push_back(item_hint(*image, *arg));
-				}
-				info.hint_string = String(";").join(items);
+			properties.insert(key, property);
+			if (row->usage == PROPERTY_USAGE_SCRIPT_VARIABLE && !row->text) {
+				shown.push_back(described(property.type(), row->usage, key));
+				continue;
 			}
+			type = export_type(*image, property.type());
 		}
-		shown.push_back(info);
+		shown.push_back(type.describe(key, row->usage, row->hint, row->text ? std::optional<std::string>(image->str(*row->text)) : std::nullopt));
 	}
 	for (const auto &[name, both] : own) {
 		if (both.layout && both.layout->split()) {
@@ -1096,6 +1090,9 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 			properties.insert(key, both);
 			shown.push_back(described(both.type(), PROPERTY_USAGE_SCRIPT_VARIABLE, key));
 		}
+	}
+	if (parent.is_valid()) {
+		shown.insert(shown.end(), parent->shown.begin(), parent->shown.end());
 	}
 	return true;
 }
@@ -1375,11 +1372,40 @@ bool PetScript::_can_instantiate() const {
 	return cls && cls->can_instantiate && !Engine::get_singleton()->is_editor_hint();
 }
 
-// The engine's own. An object has its script only through an instance
-// (core/object/object.cpp:1049-1079; 6b1d992): without one the editor would lose
-// the script and all that is stored for it, and save the scene or resource so.
 void *PetScript::_placeholder_instance_create(Object *p_for_object) const {
+#ifdef TOOLS_ENABLED
+	if (inspector) {
+		return inspector->create(p_for_object, this);
+	}
+#endif
 	return gdextension_interface::placeholder_script_instance_create(PetLanguage::get_singleton()->_owner, _owner, p_for_object->_owner);
+}
+
+Ref<Script> PetScript::_get_base_script() const {
+#ifdef TOOLS_ENABLED
+	if (inspector) {
+		return inspector->parent();
+	}
+#endif
+	return parent;
+}
+
+bool PetScript::_has_property_default_value(const StringName &p_property) const {
+#ifdef TOOLS_ENABLED
+	return inspector && inspector->initial(p_property, nullptr);
+#else
+	return false;
+#endif
+}
+
+Variant PetScript::_get_property_default_value(const StringName &p_property) const {
+	Variant result;
+#ifdef TOOLS_ENABLED
+	if (inspector) {
+		inspector->initial(p_property, &result);
+	}
+#endif
+	return result;
 }
 
 bool PetScript::fits(const StringName &p_class) const {
@@ -1396,21 +1422,10 @@ bool PetScript::fits(const StringName &p_class) const {
 		ERR_PRINT(vformat("%s can't be assigned to an object of type %s: its program counts no references to its class.", godot_string(told(*this)), p_class));
 		return false;
 	}
-	HashSet<StringName> native;
-	for (const Variant &each : Array(db.class_get_property_list(p_class))) {
-		const Dictionary info = each;
-		// Headings and lists of the inspector are in it too, and are no members.
-		const int64_t usage = info.get("usage", 0);
-		const bool list = int64_t(info.get("type", 0)) == Variant::NIL && usage & PROPERTY_USAGE_ARRAY;
-		if (!list && !(usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP))) {
-			native.insert(info["name"]);
-		}
-	}
+	const HashSet<StringName> native = native_properties(p_class);
 	bool fit = true;
 	const auto check = [&](const StringName &p_name, const exec::Place *p_place) {
-		// ClassDB keeps virtual methods apart from those that it has bound, and has_method asks for
-		// the latter alone (core/object/class_db.cpp:1530-1537, 1667-1698; 6b1d992).
-		if (native.has(p_name) || db.class_has_method(p_class, p_name) || is_virtual(p_class, p_name) || db.class_has_signal(p_class, p_name) || db.class_has_enum(p_class, p_name) || db.class_has_integer_constant(p_class, p_name)) {
+		if (native_member(p_class, native, p_name)) {
 			Runtime::get().refuse("MemberClash", p_place, utf8_of(vformat("member %s: %s has one of its own by this name", p_name, p_class)));
 			fit = false;
 		}
@@ -1595,6 +1610,11 @@ TypedArray<Dictionary> PetScript::_get_script_signal_list() const {
 }
 
 TypedArray<Dictionary> PetScript::_get_script_property_list() const {
+#ifdef TOOLS_ENABLED
+	if (inspector) {
+		return inspector->properties();
+	}
+#endif
 	TypedArray<Dictionary> list;
 	for (const PropertyInfo &info : shown) {
 		list.push_back(Dictionary(info));
@@ -1681,6 +1701,9 @@ void PetScript::set_source(const String &p_source, const String &p_path) {
 	source = p_source;
 	header = read_header(p_path, p_source);
 	if (!image) {
+		if (!inspector) {
+			ScriptExports::watch(this, p_path);
+		}
 		base = native_base(header);
 		signals.clear();
 		for (const auto &[name, params] : header.signals) {
@@ -1794,7 +1817,12 @@ Error PetSaver::_save(const Ref<Resource> &p_resource, const String &p_path, uin
 	if (file.is_null()) {
 		return FileAccess::get_open_error();
 	}
-	return file->store_string(script->source) ? OK : ERR_CANT_CREATE;
+	if (!file->store_string(script->source)) {
+		return ERR_CANT_CREATE;
+	}
+	file->close();
+	EditorProject::files_changed();
+	return OK;
 }
 
 bool PetSaver::_recognize(const Ref<Resource> &p_resource) const {

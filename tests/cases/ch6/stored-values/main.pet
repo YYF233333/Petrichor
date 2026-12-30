@@ -1,0 +1,249 @@
+# §6.1.2 item 1, §6.5.2 item 1: what becomes of the values that a scene or a resource stores. Each is
+# given to a member and then to a leaf of the same type and default. What is refused counts as not
+# stored. The inspector has to show the values that are printed here (§7.1.1 item 2).
+extends Node
+
+static var files := 0
+
+# What is loaded from a text that the check of the project does not see.
+func from_text(text: String, kind: String) -> Resource:
+	files += 1
+	var path := "user://stored-values-%d-%d.%s" % [OS.get_process_id(), files, kind]
+	var file := FileAccess.open(path, FileAccess.WRITE).unwrap()
+	file.store_string(text)
+	file.close()
+	var found := load(path).unwrap()
+	DirAccess.remove_absolute(path)
+	return found
+
+# With the type, and an object by its class.
+func told(v: Variant) -> String:
+	return (v as Object).map(func(o: Object) -> String: return o.get_class()).unwrap_or(var_to_str(v).replace("\n", ""))
+
+func from_scene(leaf: String, value: String) -> void:
+	var scene := from_text("""[gd_scene format=3]
+
+[ext_resource type="Script" path="res://filled.pet" id="1"]
+
+[sub_resource type="Curve" id="curve"]
+
+[sub_resource type="GradientTexture1D" id="image"]
+
+[node name="Root" type="Node"]
+script = ExtResource("1")
+%s = %s
+""" % [leaf, value], "tscn")
+	var made := (scene as PackedScene).unwrap().instantiate()
+	print(told(made.get(leaf)))
+	made.free()
+
+func both(name: String, value: String) -> void:
+	from_scene(name, value)
+	from_scene("row/" + name, value)
+
+
+#> 6.1.2.1a 6.1.2.1a1 6.5.2.1b: a number is converted where nothing is lost, and is not stored otherwise
+#> needs Godot
+#> call numbers("speed", "2")
+#>   2.0
+#>   2.0
+#> call numbers("speed", "true")
+#>   ! WriteRefused at `@export var speed: float = 1.5`
+#>   1.5
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   1.5
+#> call numbers("level", "8.0")
+#>   8
+#>   8
+#> call numbers("level", "2.5")
+#>   ! WriteRefused at `@export var level: int = 3`
+#>   3
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   3
+#> call numbers("level", "null")
+#>   ! WriteRefused at `@export var level: int = 3`
+#>   3
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   3
+#> call numbers("place", "Vector2i(2, 3)")
+#>   Vector2(2, 3)
+#>   Vector2(2, 3)
+#> call numbers("cell", "Vector2(2, 3)")
+#>   ! WriteRefused at `@export var cell: Vector2i = Vector2i(1, 1)`
+#>   Vector2i(1, 1)
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   Vector2i(1, 1)
+@reflect func numbers(name: String, value: String) -> void:
+	both(name, value)
+
+
+#> 6.1.2.1a 3.1.1.2c 6.5.2.1b: the kinds of text become each other, but a name no path, and a number is no text
+#> needs Godot
+#> call texts("tag", "7")
+#>   ! WriteRefused at `@export var tag: String = "t"`
+#>   "t"
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   "t"
+#> call texts("tag", "&\"a\"")
+#>   "a"
+#>   "a"
+#> call texts("tag", "NodePath(\"a/b\")")
+#>   "a/b"
+#>   "a/b"
+#> call texts("key", "\"a\"")
+#>   &"a"
+#>   &"a"
+#> call texts("way", "\"a/b\"")
+#>   NodePath("a/b")
+#>   NodePath("a/b")
+#> call texts("way", "&\"a\"")
+#>   ! WriteRefused at `@export var way: NodePath = ^"w"`
+#>   NodePath("w")
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   NodePath("w")
+@reflect func texts(name: String, value: String) -> void:
+	both(name, value)
+
+
+#> 6.1.2.1a 6.1.1b 6.5.1.3 6.5.2.1b: an enum takes the number of a case, also as a whole float, and no other
+#> needs Godot
+#> call kinds("kind", "9")
+#>   ! WriteRefused at `@export var kind: Kind = Kind.A`
+#>   0
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   0
+#> call kinds("kind", "1.0")
+#>   1
+#>   1
+#> call kinds("kinds", "[0, 1]")
+#>   Array[int]([0, 1])
+#>   Array[int]([0, 1])
+#> call kinds("kinds", "[0, 9]")
+#>   ! WriteRefused at `@export var kinds: Array[Kind] = [Kind.B]`
+#>   Array[int]([1])
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   Array[int]([1])
+@reflect func kinds(name: String, value: String) -> void:
+	both(name, value)
+
+
+#> 6.1.1d 6.1.2.1a 6.5.1.4 6.5.2.1b: `null` fills in what can be `None`, and another kind of value nothing
+#> needs Godot
+#> call maybe("opt", "null")
+#>   null
+#>   null
+#> call maybe("opt", "2.0")
+#>   2
+#>   2
+#> call maybe("opt", "\"x\"")
+#>   ! WriteRefused at `@export var opt: int? = 4`
+#>   4
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   4
+#> call maybe("tex", "SubResource(\"image\")")
+#>   GradientTexture1D
+#>   GradientTexture1D
+#> call maybe("tex", "SubResource(\"curve\")")
+#>   ! WriteRefused at `@export var tex: Texture2D? = None`
+#>   null
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   null
+@reflect func maybe(name: String, value: String) -> void:
+	both(name, value)
+
+
+#> 6.1.2.1 6.1.2.2c 6.1.2.2e 6.5.2.1b: the engine gives a container the tag of the one that it finds there, and an empty one is stored as well
+#> needs Godot
+#> call containers("names", "[\"a\"]")
+#>   Array[String](["a"])
+#>   Array[String](["a"])
+#> call containers("names", "Array[String]([\"a\"])")
+#>   Array[String](["a"])
+#>   Array[String](["a"])
+#> call containers("names", "[]")
+#>   Array[String]([])
+#>   Array[String]([])
+#> call containers("names", "null")
+#>   ! WriteRefused at `@export var names: Array[String] = ["d"]`
+#>   Array[String](["d"])
+#>   ! WriteRefused at `@export var row: Row = Row()`
+#>   Array[String](["d"])
+#> call containers("xs", "Array[int]([1])")
+#>   Array[float]([1.0])
+#>   Array[float]([1.0])
+#> call containers("ds", "{\"a\": 2}")
+#>   Dictionary[String, int]({"a": 2})
+#>   Dictionary[String, int]({"a": 2})
+#> call containers("bare", "[\"a\", 2]")
+#>   ["a", 2]
+#>   ["a", 2]
+#> call containers("bare", "Array[int]([2])")
+#>   [2]
+#>   [2]
+@reflect func containers(name: String, value: String) -> void:
+	both(name, value)
+
+
+# Three messages of the engine (core/variant/array.cpp:259, 274 and dictionary.cpp:554; 6b1d992).
+#> 6.1.2.1 6.5.2.1b: of a container that it cannot convert, the engine reports it and leaves an empty one with the tag
+#> needs Godot
+#> call not_converted("names", "[\"a\", 1]")
+#>   Array[String]([])
+#>   Array[String]([])
+#> call not_converted("names", "Array[int]([1])")
+#>   Array[String]([])
+#>   Array[String]([])
+#> call not_converted("ds", "{\"a\": \"x\"}")
+#>   Dictionary[String, int]({})
+#>   Dictionary[String, int]({})
+@reflect func not_converted(name: String, value: String) -> void:
+	both(name, value)
+
+
+#> 6.1.2.1a1 6.5.2.1b: a resource takes them in the same way, and so does one within its array
+#> needs Godot
+#> call resource("count", "2.5")
+#>   ! WriteRefused at `@export var count: int = 3`
+#>   3
+#>   ! WriteRefused at `@export var count: int = 3`
+#>   3
+#> call resource("limit", "null")
+#>   null
+#>   null
+#> call resource("labels", "[\"a\"]")
+#>   Array[String](["a"])
+#>   Array[String](["a"])
+#> call resource("share/part", "2.0")
+#>   2
+#>   2
+#> call resource("share/part", "\"a\"")
+#>   ! WriteRefused at `@export var share: Share = Share()`
+#>   1
+#>   ! WriteRefused at `@export var share: Share = Share()`
+#>   1
+#> call resource("share/owners", "[]")
+#>   Array[String]([])
+#>   Array[String]([])
+@reflect func resource(leaf: String, value: String) -> void:
+	var alone := from_text("""[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://stock.pet" id="1"]
+
+[resource]
+script = ExtResource("1")
+%s = %s
+""" % [leaf, value], "tres")
+	print(told(alone.get(leaf)))
+	var whole := from_text("""[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://stock.pet" id="1"]
+
+[sub_resource type="Resource" id="part"]
+script = ExtResource("1")
+%s = %s
+
+[resource]
+script = ExtResource("1")
+parts = Array[ExtResource("1")]([SubResource("part")])
+""" % [leaf, value], "tres")
+	print(told((Array(whole.get("parts"))[0] as Object).unwrap().get(leaf)))

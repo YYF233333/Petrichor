@@ -2,8 +2,8 @@
 
     python tests/editor/run.py [godot]
 
-runs tests/editor/project: what somebody sees who writes .pet scripts there
-(addons/checks/plugin.gd). Exits with 1 if a check failed.
+runs tests/editor/project (the script editor) and tests/editor/inspector
+(including reading the saved files in a game). Exits with 1 if a check failed.
 
     python tests/editor/run.py [godot] --build [--project deck|fps|ring]
 
@@ -66,6 +66,10 @@ ASSETS = r"^(?!.*\.petk?\b).* at: \w+ \((?:core/io/resource_(?:loader|format_bin
 KNOWN = {
     # The dummy renderer has no picture for the thumbnail of a saved scene.
     "checks": [r'^ERROR: Parameter "t" is null\. at: texture_2d_get \(\S*rendering/dummy/'],
+    "inspector": [r'^ERROR: Parameter "t" is null\. at: texture_2d_get \(\S*rendering/dummy/',
+                  r"^ERROR: Unable to convert array index 1 from 'int' to 'String'\.",
+                  r"^ERROR: Cannot assign contents of 'Array\[int\]' to 'Array\[String\]'\.",
+                  r'^ERROR: Unable to convert value at key "a" from "String" to "int"\.'],
     "deck": [ASSETS],
     # Godot 4.8 refuses the scripts of the shader plugin, so its example shaders lack their nodes.
     "ring": [ASSETS, r" at: GDScript::reload \(res://breakout/addons/shaderV/", r'^ERROR: Failed to load script "res://breakout/addons/shaderV/',
@@ -365,6 +369,39 @@ def reports(godot):
     return int(not all(right.values()))
 
 
+def inspector(godot):
+    root = pathlib.Path(copy_to("inspector", pathlib.Path(__file__).with_name("inspector")))
+    shutil.copyfile(root / "base.gd", root / "base.pet")
+    # The same declarations as the GDScript control, repeated as fields in the same order.
+    source = (root / "values.gd").read_text().replace("base.gd", "base.pet")
+    source = source.replace("tex: Texture2D", "tex: Texture2D? = None").replace("opt: Variant", "opt: int?")
+    fields = source[source.index("@export"):].replace("@export ", "\t").replace("plain: Vector3\n", "plain: Vector3 = Vector3()\n")
+    fields = fields.replace("empty: Array[String]\n", "empty: Array[String] = []\n")
+    extra = root / "extra.pet"
+    (root / "values.pet").write_text("class_name InspectorValues\n" + source + "\nstruct Row:\n" + fields +
+                                     "\n@export var row: Row\n\n" + extra.read_text(), encoding="utf-8")
+    extra.unlink()
+    with (root / "values.gd").open("a", encoding="utf-8") as control:
+        control.write("""
+@export var hp: int = roll()
+@export var title: String = str(roll())
+@export var maybe: Variant = roll()
+
+static func roll() -> int:
+	return 17
+""")
+    code, right = run(godot, "inspector", root, "--inspector")
+    logged = root.with_suffix(".log").read_text(encoding="utf-8", errors="replace")
+    if code or not right or "ran pet " in logged or "0 failures" not in logged.splitlines():
+        return False
+    for stage, args in [("compile", ["--build-solutions", "--quit"]), ("game", ["--script", "game.gd"])]:
+        code, said = engine([godot, "--headless", "--path", root, *args], root.with_suffix("." + stage + ".log"))
+        print(said, flush=True)
+        if code or faults(said):
+            return False
+    return "game read back edits and ran defaults: true" in said
+
+
 def main(argv):
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     options.add_argument("godot", nargs="?", default=GODOT)
@@ -398,7 +435,7 @@ def main(argv):
     if given.reports:
         return reports(given.godot)
     code, right = run(given.godot, "checks", copy_to("checks", os.path.join(ROOT, "tests", "editor", "project")), "--checks")
-    return int(code != 0 or not right)
+    return int(not inspector(given.godot) or code != 0 or not right)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,179 @@
+# §3.6.3 item 2, §2.2 item 3: values that are known before the program runs. The inspector shows them
+# (§7.1.1 item 2) and has to come to what the game prints here. blank.pet has the others.
+extends Node
+
+func script_at(path: String) -> Script:
+	return (load(path) as Script).unwrap()
+
+func names(path: String) -> PackedStringArray:
+	var found := PackedStringArray()
+	for p: Dictionary in script_at(path).get_script_property_list():
+		if (int(p["usage"]) & PROPERTY_USAGE_EDITOR) != 0:
+			found.append(String(p["name"]))
+	return found
+
+# With the type, and an object by its class and file.
+func told(v: Variant) -> String:
+	var file := (v as Resource).map(func(r: Resource) -> String: return "%s %s" % [r.get_class(), r.resource_path.get_file()])
+	return file.unwrap_or(var_to_str(v).replace("\n", "")).strip_edges()
+
+func tell(path: String) -> void:
+	var made := Node.new()
+	made.set_script(script_at(path))
+	for leaf: String in names(path):
+		print(leaf, ": ", told(made.get(leaf)))
+	made.free()
+
+
+#> 3.6.3.2 3.1.1.2a 3.1.1.2b: numbers come out as they are, in the type of the member
+#> needs Godot
+#> call numbers()
+#>   minus: -1
+#>   sum: 7
+#>   chosen: 1
+#>   least: 1
+#>   smaller: 2
+#>   other: 42
+#>   beyond_double: 9007199254740993
+#>   lowest: -9223372036854775808
+#>   kind: 1
+#>   number_of_kind: 1
+#>   maybe: 4
+#>   on: true
+#>   half: 3.0
+#>   tenths: 0.30000000000000004
+#>   turn: 6.283185307179586
+#>   tiny: 5e-324
+#>   endless: inf
+#>   no_number: nan
+#>   maybe_half: 3.0
+@reflect func numbers() -> void:
+	tell("res://numbers.pet")
+
+
+#> 3.6.3.2 3.1.1.2a 3.1.1.2c: so do texts, and values of several numbers
+#> needs Godot
+#> call values()
+#>   doubled: Vector2(2, 4)
+#>   one: Vector2(1, 1)
+#>   widened: Vector2(1, 2)
+#>   cell: Vector2i(3, 4)
+#>   red: Color(1, 0, 0, 1)
+#>   faint: Color(1, 0, 0, 0.5)
+#>   still: Transform2D(1, 0, 0, 1, 0, 0)
+#>   maybe_place: Vector2(1, 2)
+#>   joined: "ab"
+#>   written: "3"
+#>   quoted: "a\"b\\c"
+#>   accents: "é漢😀"
+#>   key: &"a"
+#>   way: NodePath("../a")
+#>   way_of_text: NodePath("a/b")
+@reflect func values() -> void:
+	tell("res://values.pet")
+
+
+#> 3.6.3.2 6.1.2.2c: a container has the tag of its member, and its items are of that type
+#> needs Godot
+#> call containers()
+#>   texts: Array[String](["x"])
+#>   places: Array[Vector2]([Vector2(1, 2)])
+#>   ratios: Array[float]([1.0, 2.0])
+#>   kinds: Array[int]([1])
+#>   few: Array[int]([0, 1, 2])
+#>   by_name: Dictionary[String, int]({"a": 1})
+#>   by_key: Dictionary[StringName, float]({&"a": 1.0})
+#>   bare: [1, "a", [2.0]]
+#>   table: {1: ["a"]}
+@reflect func containers() -> void:
+	tell("res://containers.pet")
+
+
+#> 2.2.3a1 2.2.3a2 2.2.3a3 2.2.3a4 2.2.3a5 2.2.3a6 6.1.2.2c: without a default the type gives the value
+#> needs Godot
+#> call defaults()
+#>   flag: false
+#>   count: 0
+#>   ratio: 0.0
+#>   title: ""
+#>   key: &""
+#>   way: NodePath("")
+#>   place: Vector3(0, 0, 0)
+#>   tint: Color(0, 0, 0, 1)
+#>   kind: 0
+#>   ints: Array[int]([])
+#>   bare: []
+#>   by_name: Dictionary[String, int]({})
+#>   maybe: null
+#>   image: null
+#>   hit/damage: 1
+#>   hit/at: Vector2i(1, 2)
+@reflect func defaults() -> void:
+	tell("res://defaults.pet")
+
+
+#> 6.5.1.1 5.1.2.1 3.6.3.2: a leaf has what the default of the member says, or else that of its field
+#> needs Godot
+#> call leaves()
+#>   plain/damage: 1
+#>   plain/aim/lead: 2.0
+#>   plain/aim/texts: Array[String](["x"])
+#>   strong/damage: 9
+#>   strong/aim/lead: 2.0
+#>   strong/aim/texts: Array[String](["x"])
+#>   aimed/damage: 1
+#>   aimed/aim/lead: 0.5
+#>   aimed/aim/texts: Array[String]([])
+#>   bare/damage: 1
+#>   bare/aim/lead: 2.0
+#>   bare/aim/texts: Array[String](["x"])
+@reflect func leaves() -> void:
+	tell("res://leaves.pet")
+
+
+#> 6.6.3.2a: a preloaded file is that file
+#> needs Godot
+#> call files()
+#>   scene: PackedScene box.tscn
+#>   curve: Curve curve.tres
+#>   named: Curve curve.tres
+#>   maybe: Curve curve.tres
+@reflect func files() -> void:
+	tell("res://files.pet")
+
+
+#> 5.1.2.2b3 5.1.2.1: what only the game knows, it works out
+#> needs Godot
+#> call blank()
+#>   hp: 6
+#>   title: "6"
+#>   root: 1.4142135623730951
+#>   loaded: 2.0
+#>   maybe: 6
+#>   twice: 12
+#>   texts: Array[String](["6"])
+#>   red: Color(1, 0, 0, 1)
+#>   curve: Curve
+#>   hit/damage: 6
+#>   hit/at: Vector2i(1, 2)
+#>   made/damage: 6
+#>   made/at: Vector2i(5, 6)
+@reflect func blank() -> void:
+	tell("res://blank.pet")
+
+
+#> 5.2.1b 5.2.1a1 5.1.2.2b3: to list the members runs nothing, and to make an object runs it all
+#> needs Godot
+#> call loud()
+#>   listed ["hp"]
+#>   static variable
+#>   _static_init
+#>   default
+#>   _init
+#>   set 3
+@reflect func loud() -> void:
+	print("listed ", names("res://loud.pet"))
+	var made := Node.new()
+	made.set_script(script_at("res://loud.pet"))
+	made.set("hp", 3)
+	made.free()

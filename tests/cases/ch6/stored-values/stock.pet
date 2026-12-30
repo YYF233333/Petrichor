@@ -1,0 +1,12 @@
+class_name Stock
+extends Resource
+
+pub struct Share:
+	var part: int = 1
+	var owners: Array[String] = ["o"]
+
+@export var count: int = 3
+@export var limit: int? = 4
+@export var labels: Array[String] = ["l"]
+@export var share: Share = Share()
+@export var parts: Array[Stock] = []

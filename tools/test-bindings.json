@@ -44,6 +44,7 @@
     "TextEdit",
     "Texture2D",
     "TreeItem",
+    "UndoRedo",
     "WeakRef",
     "WorkerThreadPool"
   ]

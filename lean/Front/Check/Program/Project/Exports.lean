@@ -2,6 +2,7 @@ module
 
 public import Front.Check.Program.Notes
 import Front.Check.Decl.Host
+import Front.Check.Required
 
 public section
 
@@ -195,7 +196,7 @@ def Note.values (v : DeclView) (a : Note) : Option (List ConstVal) :=
   | (.error _, _) => none
 
 /-- The row of a heading, in the class `owner`. -/
-def Note.heading (v : DeclView) (owner : String) (a : Note) : Option CoreK.HostProperty := do
+def Note.heading (v : DeclView) (owner : String) (a : Note) : Option ExportRow := do
   let usage := match v.text a.name with
     | "export_category" => category
     | "export_group" => group
@@ -205,25 +206,84 @@ def Note.heading (v : DeclView) (owner : String) (a : Note) : Option CoreK.HostP
   | [.string name, .string prefix_] => some { owner, name, usage, hint := 0, text := prefix_ }
   | _ => none
 
+def written (v : DeclView) (fallback : DeclId → ConstVal) (d : DeclId) (e : Expr) (t : View) : ConstVal :=
+  let e := e.grouped
+  let result := Check.inside v ⟨d, .init⟩ (fun c => c.initial (pure t) e) fun c => do
+    return match ← Check.Constant.taken c e.id (← Check.Constant.expr c (some fallback) e) with
+      | .ok (_, x) => Check.Constant.kept x
+      | .error _ => .later
+  result.1.toOption.getD .later
+
+/-- Share repeated reads, e.g. a chain of X + X starting at a load-time constant.
+A well-founded chain cannot have more steps than declarations. -/
+def defaultsOf (s : Scripts) (v : DeclView) : DeclId → ConstVal :=
+  let sources := s.made.filter fun _ m => m.decl.init && (m.decl.kind matches .field | .const)
+  let all := Thunk.mk fun _ => build sources sources.size
+  fun d => lookup all.get d
+where
+  lookup (all : Std.HashMap DeclId (Thunk ConstVal)) (d : DeclId) : ConstVal :=
+    ((all.get? d).map (·.get)).getD .later
+  build (sources : Std.HashMap DeclId Made) : Nat → Std.HashMap DeclId (Thunk ConstVal)
+    | 0 => {}
+    | n + 1 =>
+      let next := Thunk.mk fun _ => build sources n
+      sources.map fun d m => Thunk.mk fun _ =>
+        let known := match v.item (.const d) with | .value x => x | _ => .later
+        if Check.Folding.complete true known then known else
+          match m.init?, v.item (.type d .value) with
+          | some e, some t => written v (fun f => lookup next.get f) d e t
+          | _, _ => .later
+
+/-- A missing struct can take a default from a field. A written initializer, even
+one that only runs in the game, supersedes those defaults (§6.5.2, §7.1.1). -/
+def initial (v : DeclView) (fallback : DeclId → ConstVal) (m : Made) (t : View) : Option ConstVal :=
+  match Check.firstValue v m.id, m.init? with
+  | .ok .written, some e => some (written v fallback m.id e t)
+  | .ok .default, _ =>
+    if t matches .struct_ .. then none else
+    some (((Check.Constant.enumDomain.run v {}).1.toOption.bind fun domain =>
+      (Check.Folding.defaultValue domain `initial t.ty).toOption).getD .later)
+  | .ok .missing, _ => none
+  | _, _ => some .later
+
+def leaf (v : DeclView) (fallback : DeclId → ConstVal) : Option ConstVal → List (Nat × DeclId) → ConstVal
+  | some (.fields _ vs), (i, _) :: fs => leaf v fallback vs[i]? fs
+  | none, (_, f) :: fs =>
+    let value := if (v.decl? f).any (·.init) then some (fallback f) else none
+    leaf v fallback value fs
+  | some x, [] => if Check.Folding.complete true x then x else .later
+  | _, _ => .later
+
 end Exports
 
 /-- The rows of the class `d` with the name `owner`, in the order of the source, and the exported variables whose rows are not
 worked out yet. `made` and `headings` are those of its file. -/
-def exportsOf (v : DeclView) (owner : TypeName) (d : DeclId) (made : List Made) (headings : List Exports.Note) :
-    List CoreK.HostProperty × List DeclId :=
+def exportsOf (fallback : DeclId → ConstVal) (v : DeclView) (owner : TypeName) (d : DeclId) (made : List Made) (headings : List Exports.Note) :
+    List ExportRow × List DeclId :=
   let owner := (Sym.of owner .self).text
-  let own := made.filterMap fun m => if m.decl.parent == some d then Exports.ofVariable v m else none
-  let row (a : Exports.Note) : Option (Except DeclId (List CoreK.HostProperty)) := do
+  let own := made.filterMap fun m => if m.decl.parent == some d then (Exports.ofVariable v m).map (m, ·) else none
+  let row (m : Made) (a : Exports.Note) : Option (Except DeclId (List ExportRow)) := do
     let e ← v.decl? a.owner
     let (n, t) := (← e.name, ← v.item (.type a.owner .value))
     let args ← a.values v
     let .ok leaves := ((Check.exportLeaves (v.text n) t).run v ()).1 | none
-    return leaves.mapM fun (name, ty) => do
-      let some x := Exports.shown v ty (v.text a.name) args | throw a.owner
-      return { owner, name, usage := x.usage ||| Exports.ofScript, hint := x.hint, text := x.text }
-  let rows := own.map (fun a => (a.node, row a)) ++
+    let value := Exports.initial v fallback m t
+    return leaves.mapM fun (name, type, fields) => do
+      let some x := Exports.shown v type.ty (v.text a.name) args | throw a.owner
+      return { owner, name, usage := x.usage ||| Exports.ofScript, hint := x.hint, text := x.text,
+               type, initial := Exports.leaf v fallback value fields }
+  let reflected := made.filterMap fun m => do
+    guard (m.decl.parent == some d && m.decl.kind == .var && !m.decl.static && m.decl.annotations.contains (v.name "reflect"))
+    guard (Exports.ofVariable v m).isNone
+    let name := v.text (← m.decl.name)
+    let x : ExportRow := { owner, name, usage := Exports.ofScript, hint := 0, text := none }
+    return (m.node, some (.ok [x]))
+  let rows := reflected ++ own.map (fun (m, a) => (a.node, row m a)) ++
     (headings.filter (·.owner == d)).map fun a => (a.node, (a.heading v owner).map fun h => .ok [h])
   let all := (rows.mergeSort (·.1 ≤ ·.1)).filterMap (·.2)
-  ((all.filterMap (·.toOption)).flatten, all.filterMap fun | .error d => some d | .ok _ => none)
+  let path := v.fact (.path d.file)
+  let title := ((v.decl? d).bind (·.name)).map v.text |>.getD ((path.splitOn "/").getLast?.getD path)
+  let category : ExportRow := { owner, name := title, usage := Exports.category, hint := 0, text := path }
+  (category :: (all.filterMap (·.toOption)).flatten, all.filterMap fun | .error d => some d | .ok _ => none)
 
 end Front.Check.Program

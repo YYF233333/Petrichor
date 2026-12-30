@@ -71,6 +71,10 @@ ENGINE = {
     ("ch6/leaf-scenes/main.pet | of an array with a wrong item the engine itself reports it, and gives a leaf an empty one like a member",
      "Unable to convert array index 1 from 'String' to 'int'."):
         "the engine converts the array of the scene to the type of the one that it reads first (6b1d992 core/variant/array.cpp:259)",
+    **{("ch6/stored-values/main.pet | of a container that it cannot convert, the engine reports it and leaves an empty one with the tag", text):
+       "the engine converts what the scene stores to the type of the container that it reads first (6b1d992 scene/resources/packed_scene.cpp:526)"
+       for text in ("Unable to convert array index 1 from 'int' to 'String'.", "Cannot assign contents of 'Array[int]' to 'Array[String]'.",
+                    'Unable to convert value at key "a" from "String" to "int".')},
     **{("ch3/constants-known.pet | a quaternion or a basis that is no turn gives in a constant what it gives at run time", text): "the engine checks that it is a turn"
        for text in ("The quaternion (1, 2, 3, 4) must be normalized.",
                     "Basis [X: (2.0, 0.0, 0.0), Y: (0.0, 2.0, 0.0), Z: (0.0, 0.0, 2.0)] must be normalized in order to be casted to a Quaternion. "

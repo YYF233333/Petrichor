@@ -1,0 +1,6 @@
+extends Node
+
+@export var hp: int = 3
+
+func _ready() -> void:
+	print($Title.name)

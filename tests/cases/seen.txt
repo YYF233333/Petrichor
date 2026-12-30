@@ -674,3 +674,9 @@ review | ch3/callable-views.pet | 3.3.1b 3.3.1c 3.7.1.3: and refuses the same
 review | ch6/functions-received.pet | 3.7.3.2 4.5.2 3.1.3.3h: so it does with an array of Callables, also of ones that may be missing
 run | ch3/callable-views.pet | 3.1.3.3h 6.3.3b 2.6.3.1c: so it is with a result and in a plain container
 run | ch6/decode-functions.pet | 6.4.1g 6.4.1h 6.4.1d: one in a case of an enum and in a Result
+review | ch6/stored-values/main.pet | 6.1.2.1a 6.1.2.1a1 6.5.2.1b: a number is converted where nothing is lost, and is not stored otherwise
+review | ch6/stored-values/main.pet | 6.1.2.1a 3.1.1.2c 6.5.2.1b: the kinds of text become each other, but a name no path, and a number is no text
+review | ch6/stored-values/main.pet | 6.1.2.1a 6.1.1b 6.5.1.3 6.5.2.1b: an enum takes the number of a case, also as a whole float, and no other
+review | ch6/stored-values/main.pet | 6.1.1d 6.1.2.1a 6.5.1.4 6.5.2.1b: `null` fills in what can be `None`, and another kind of value nothing
+review | ch6/stored-values/main.pet | 6.1.2.1 6.1.2.2c 6.1.2.2e 6.5.2.1b: the engine gives a container the tag of the one that it finds there, and an empty one is stored as well
+review | ch6/stored-values/main.pet | 6.1.2.1 6.5.2.1b: of a container that it cannot convert, the engine reports it and leaves an empty one with the tag

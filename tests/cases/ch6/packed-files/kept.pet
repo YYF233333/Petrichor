@@ -1,0 +1,20 @@
+class_name Kept
+extends Node
+# Defaults that only the running game knows, and one that `_init` replaces.
+
+pub struct Hit:
+	var damage: int
+	var at: Vector2i = Vector2i(1, 2)
+
+pub static func roll() -> int:
+	return 6
+
+@export pub var hp: int = roll()
+@export pub var maybe: int? = roll()
+@export pub var title: String = str(roll())
+@export pub var level: int = 3
+@export pub var hit: Hit = Hit(damage = roll(), at = Vector2i(1, 2))
+@export pub var stock: Stock? = None
+
+pub func _init() -> void:
+	level = 5

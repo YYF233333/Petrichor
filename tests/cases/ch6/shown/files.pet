@@ -1,0 +1,8 @@
+extends Node
+
+const CURVE := preload("curve.tres")
+
+@export var scene: PackedScene = preload("res://box.tscn")
+@export var curve: Curve = preload("res://curve.tres")
+@export var named: Curve = CURVE
+@export var maybe: Curve? = preload("curve.tres")

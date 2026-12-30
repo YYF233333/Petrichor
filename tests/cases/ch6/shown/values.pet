@@ -1,0 +1,17 @@
+extends Node
+
+@export var doubled: Vector2 = Vector2(1, 2) * 2.0
+@export var one: Vector2 = Vector2.ONE
+@export var widened: Vector2 = Vector2i(1, 2)
+@export var cell: Vector2i = Vector2i(7, 8) / 2
+@export var red: Color = Color.RED
+@export var faint: Color = Color(1, 0, 0, 0.5)
+@export var still: Transform2D = Transform2D.IDENTITY
+@export var maybe_place: Vector2? = Vector2(1, 2)
+@export var joined: String = "a" + "b"
+@export var written: String = "%d" % 3
+@export var quoted: String = "a\"b\\c"
+@export var accents: String = "é漢😀"
+@export var key: StringName = "a"
+@export var way: NodePath = ^"../a"
+@export var way_of_text: NodePath = "a/b"

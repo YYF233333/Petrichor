@@ -124,9 +124,32 @@ struct ScriptReport {
 	std::string text;
 };
 
+struct ExportRow {
+	std::string name;
+	uint32_t usage, hint;
+	std::optional<std::string> text;
+	wire::View type;
+	wire::ConstVal initial;
+};
+
+struct Numbered {
+	wire::DeclId decl;
+	std::string name;
+	std::vector<std::pair<std::string, int64_t>> cases;
+};
+
+struct ExportClass {
+	wire::DeclId decl;
+	std::string inner;
+	std::optional<wire::ClassRef> parent;
+	std::vector<ExportRow> properties;
+};
+
 struct CheckedScript {
 	std::string path;
 	std::vector<ScriptReport> reports;
+	std::vector<Numbered> enums;
+	std::vector<ExportClass> classes;
 };
 
 struct CheckAnswer {

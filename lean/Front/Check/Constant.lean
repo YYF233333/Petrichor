@@ -292,6 +292,10 @@ where
     | k + 1, .some v => off k v
     | _ + 1, _ => none
 
+/- For the inspector, revisit load-time constants and omitted fields, retaining
+the known leaves of a constructor even when its other fields need code. -/
+variable (defaults : Option (DeclId → ConstVal))
+
 /-- The value that stands under the name or link `n`. `base` is what stands before the dot is worth, if it has a value. -/
 def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
   -- Behind a value that is no constant nothing is one, not even a constant (§3.6.3 point 1).
@@ -310,7 +314,10 @@ def named (n : UInt32) (base : Option Ans) : Judge St Ans := do
       match ← look (.constant x) with
       | .is v => pure (ans n f.type v)
       | w => pure (.error w)
-    | .constant v => if base.isSome && (t matches .decl ..) then pure (.error (.not n)) else pure (ans n f.type v)
+    | .constant v => match t, base, defaults, v with
+      | .decl .., some _, _, _ => pure (.error (.not n))
+      | .decl d _, none, some value, .later => pure (ans n f.type (value d))
+      | _, _, _, _ => pure (ans n f.type v)
     | .case => do
       let .decl d _ := t | pure (.error (.is .later))
       pure (ans n f.type (.fields d []))
@@ -340,7 +347,7 @@ def inFront (n : UInt32) (base : Option Ans) (next : List Link) : Judge St (Opti
   let t ← look (.thing n)
   let named_ := t matches .type _ | .host _ _ (.enum_ _) | .host _ _ (.cls _) | .global _ (.enum_ _)
   if named_ && !next.isEmpty then if (← look (.found n)).isNone then return none
-  some <$> named c n base
+  some <$> named c defaults n base
 
 /-- An inline search consumes the items of the array directly. -/
 def byItems (n : UInt32) : Judge St Bool := .look fun (s : St) =>
@@ -374,7 +381,7 @@ def expr : Expr → Judge St Ans
     | .none | .null => return .ok ⟨.none l.id, .none⟩
     | .twoTo63 => .stop (.syntax l.id)
   | .paren l e => handedOn l.id <$> expr e
-  | .name l _ => named c l.id none
+  | .name l _ => named c defaults l.id none
   | .array l es => do return (all (← exprs es)).map fun ⟨ss, ls⟩ => ⟨.array l.id ss, .array ls⟩
   | .dict l es => do
     let (ks, vs) ← entries es
@@ -410,11 +417,11 @@ def expr : Expr → Judge St Ans
       if ← instanceType t.id then return .error (.not l.id)
       return ← operation c k.id 0 (.node k.id) [← settled c e.id (← expr e), ← expr t]
     | .name _ Front.Word.preload, .call k _ :: next =>
-      if ← preloadedType k.id then return ← links k.id (← inFront c k.id none next) next
+      if ← preloadedType k.id then return ← links k.id (← inFront c defaults k.id none next) next
     | _, _ => pure ()
     let start : Option Ans ← match base with
       | .name b _ => match ls with
-        | .member .. :: _ | .subscript .. :: _ => inFront c b.id none ls
+        | .member .. :: _ | .subscript .. :: _ => inFront c defaults b.id none ls
         | _ => pure none
       | .super _ | .self _ => return .error (.not l.id)
       | base => some <$> expr base
@@ -500,7 +507,7 @@ def arms (n : UInt32) (last : Ans) : List (Expr × Expr) → Judge St Ans
 def links (b : UInt32) (a : Option Ans) : List Link → Judge St Ans
   | [] => return a.getD (.error (.not b))
   | .member l _ :: ls => do
-    links l.id (← match ls with | .call .. :: _ => pure a | _ => inFront c l.id a ls) ls
+    links l.id (← match ls with | .call .. :: _ => pure a | _ => inFront c defaults l.id a ls) ls
   | .call l as :: ls => do
     let k ← look (.callee l.id)
     -- A call of a function value is none.
@@ -519,8 +526,11 @@ def links (b : UInt32) (a : Option Ans) : List Link → Judge St Ans
         -- A static function of the engine, behind a value.
         | .unused, some (.error w) => pure (.error w)
         | .unused, _ => do
-          let host := (← look (.thing b)) matches .global _ (.utility _) | .host ..
-          operation c l.id 0 (.node l.id) args (!host)
+          let intrinsic := match ← look (.thing b) with
+            | .global _ (.utility _) => defaults.isSome
+            | .host .. => false
+            | _ => true
+          operation c l.id 0 (.node l.id) args intrinsic
         | _, some a => operation c l.id 0 (.node l.id) (a :: args) false
         -- `get_child_count()` is one of `self`.
         | _, none => pure (.error (.not l.id))
@@ -554,12 +564,13 @@ where
         | some (_, .error w) => pure (.error w)
         | some (_, .ok ⟨.val .., .val v⟩) => pure (.ok v)
         | some _ => lost c n
-        | none => do
+        | none => if let some fallback := defaults then pure (.ok (fallback f)) else do
           match ← .item (.const f) with
           | .value v => pure (.ok v)
           | .loose => pure (.error (.not n))
           | .failed => .stop (.item (.const f))
       let vs ← values n k args fs (i + 1)
+      if defaults.isSome then return vs.map (v.toOption.getD .later :: ·)
       return match v, vs with
         | .ok v, .ok vs => .ok (v :: vs)
         | .error (.not m), _ | _, .error (.not m) => .error (.not m)
@@ -577,7 +588,7 @@ end
 
 /-- What `e` is worth as its place takes it, which has been checked. -/
 def worth (e : Expr) : Judge St Worth := do
-  return match ← taken c e.id (← expr c e) with
+  return match ← taken c e.id (← expr c none e) with
     | .ok (_, v) => .is (if Folding.complete true v then kept v else .later)
     | .error w => w
 

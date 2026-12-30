@@ -1149,6 +1149,12 @@ def numeric (name : Lean.Name) (op : String) (vs : Values) : Answer := do
   let b := real y
   let c := real z
   match op with
+  | "mini" => give (if intPart x < intPart y then x else y)
+  | "maxi" => give (if intPart x > intPart y then x else y)
+  | "minf" => give (if a < b then x else y)
+  | "maxf" => give (if a > b then x else y)
+  | "clampi" => give (if intPart x < intPart y then y else if intPart x > intPart z then z else x)
+  | "clampf" => give (if a < b then y else if a > c then z else x)
   | "absi" => give (.int (if intPart x < 0 then -intPart x else intPart x))
   | "absf" => give (calculated vs a.abs)
   | "signi" => give (num (if a < 0 then -1 else if a > 0 then 1 else 0))
@@ -2041,6 +2047,7 @@ def hostRule (name : Lean.Name) : Rule :=
   | "String" | "StringName" | "NodePath" => if op == "new" then .compute else .engine
   | "RID" | "Dictionary" | "Array" => .engine
   | "util" => if Builtin.Host.stateful.contains op then .effect else match op with
+    | "mini" | "maxi" | "minf" | "maxf" | "clampi" | "clampf"
     | "absi" | "absf" | "signi" | "signf" | "floorf" | "ceilf" | "roundf" | "wrapi" | "wrapf" | "lerpf" => .intrinsic
     | "instance_from_id" | "print" | "print_rich" | "printerr"
     | "printraw" | "print_verbose" | "push_error" | "push_warning" | "printt" | "prints" => .effect

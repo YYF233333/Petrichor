@@ -1,0 +1,103 @@
+# §6.3.2 item 2, §6.5.1: what a script lists, beside GDScript with the same declarations. The rows of
+# *.gd are those of the *.pet of the same name.
+extends Node
+
+const TITLES := PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP
+const SHOWN := PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_STORAGE | TITLES
+
+func script_at(path: String) -> Script:
+	return (load(path) as Script).unwrap()
+
+func by_script(path: String) -> Array[Dictionary]:
+	return script_at(path).get_script_property_list()
+
+# What the engine lists behind `script` comes from the script.
+func by_object(path: String) -> Array[Dictionary]:
+	var made := Node2D.new()
+	made.set_script(script_at(path))
+	var found: Array[Dictionary] = []
+	var begun := false
+	for p: Dictionary in made.get_property_list():
+		if begun:
+			found.append(p)
+		begun = begun or String(p["name"]) == "script"
+	made.free()
+	return found
+
+# A class is shown by the file in its hint, which the inspector opens.
+func text_of(rows: Array[Dictionary]) -> String:
+	var lines := PackedStringArray()
+	for p: Dictionary in rows:
+		var usage := int(p["usage"])
+		var title := String(p["name"])
+		var hint := String(p["hint_string"])
+		if (usage & PROPERTY_USAGE_CATEGORY) != 0:
+			lines.append("class " + hint.get_file().get_basename() if hint != "" else "category " + title)
+		elif (usage & PROPERTY_USAGE_GROUP) != 0:
+			lines.append("group %s [%s]" % [title, hint])
+		elif (usage & PROPERTY_USAGE_SUBGROUP) != 0:
+			lines.append("subgroup %s [%s]" % [title, hint])
+		elif (usage & SHOWN) != 0:
+			lines.append(title)
+	return "\n".join(lines)
+
+
+#> 6.3.2.2a 6.5.1.1 2.5j: each class has its title once, above its own members, and the class itself comes before its base
+#> needs Godot
+#> call listed()
+#>   class later
+#>   speed
+#>   category Own
+#>   title
+#>   group Bag [bag_]
+#>   bag_size
+#>   class early
+#>   count
+#>   group Look [look_]
+#>   look_size
+#>   look_tint
+#>   subgroup Fine []
+#>   grain
+#>   kept
+#>   true true true
+@reflect func listed() -> void:
+	var expected := text_of(by_script("res://later.gd"))
+	var text := text_of(by_script("res://later.pet"))
+	print(text)
+	print(text == expected, " ", text_of(by_object("res://later.pet")) == expected, " ", text_of(by_object("res://later.gd")) == expected)
+
+
+#> 6.3.2.2a: the title of a class is its class_name, or else the name of its file
+#> needs Godot
+#> call titles()
+#>   early.pet
+#>   true
+# GDScript has later.gd in the list for a class_name too, and the inspector finds the name by the path.
+@reflect func titles() -> void:
+	print(by_script("res://early.pet")[0]["name"])
+	print(String(by_script("res://later.pet")[0]["name"]) in ["Later", "later.pet"])
+
+
+#> 6.5.1.3 6.5.1.4 2.5j: a member has the type and the hint that GDScript gives it, and is shown and stored like it
+#> needs Godot
+#> call alike()
+#>   26 members
+@reflect func alike() -> void:
+	var others: Dictionary[String, Dictionary] = {}
+	for p: Dictionary in by_script("res://hints.gd"):
+		others[String(p["name"])] = p
+	var count := 0
+	for p: Dictionary in by_script("res://hints.pet"):
+		var usage := int(p["usage"])
+		if (usage & TITLES) != 0:
+			continue
+		count += 1
+		var title := String(p["name"])
+		var other := others[title]
+		for key: String in ["type", "hint", "hint_string"]:
+			if p[key] != other[key]:
+				print(title, ", ", key, ": ", p[key], ", not ", other[key])
+		var wanted := int(other["usage"]) & (SHOWN | PROPERTY_USAGE_NIL_IS_VARIANT)
+		if (usage & (SHOWN | PROPERTY_USAGE_NIL_IS_VARIANT)) != wanted:
+			print(title, ", usage: ", usage, ", not ", other["usage"])
+	print(count, " members")

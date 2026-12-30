@@ -1,0 +1,24 @@
+extends Node
+# Nothing is written here, so the type gives the value.
+
+enum Kind { A, B }
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i = Vector2i(1, 2)
+
+@export var flag: bool
+@export var count: int
+@export var ratio: float
+@export var title: String
+@export var key: StringName
+@export var way: NodePath
+@export var place: Vector3
+@export var tint: Color
+@export var kind: Kind
+@export var ints: Array[int]
+@export var bare: Array
+@export var by_name: Dictionary[String, int]
+@export var maybe: int?
+@export var image: Texture2D?
+@export var hit: Hit

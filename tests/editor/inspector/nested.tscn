@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://links.pet" id="1"]
+
+[node name="Nested" type="Node2D"]
+
+[node name="A" type="Node2D" parent="."]
+
+[node name="Deep" type="Node2D" parent="." node_paths=PackedStringArray("by_name", "bag/by_name")]
+script = ExtResource("1")
+by_name = {"a": NodePath("../A")}
+bag/by_name = {"b": NodePath("B")}
+level = 7
+tag = "base"
+rolled = 9
+
+[node name="B" type="Node2D" parent="Deep"]

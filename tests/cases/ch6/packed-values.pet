@@ -1,0 +1,118 @@
+#> each case is a program
+# §6.6.3 item 1: the values of an object that the running game packs or copies. The inspector takes a
+# value for the default of its declaration and stores nothing then. The game asks no script for a
+# default (scene/property_utils.cpp:160; 6b1d992), so here every value goes along. packed-files has the
+# same through files.
+
+
+#> 6.6.3.1d 6.5.2.1b: a value that looks like none stays, where the default needs code that runs
+#> needs Godot
+#> call packed()
+#>   6 Some(6) ["6"] ["6"] Hit(damage = 6, at = (1, 2))
+#>   0 None [""] [] Hit(damage = 0, at = (1, 2))
+extends Node
+
+struct Hit:
+	var damage: int
+	var at: Vector2i = Vector2i(1, 2)
+
+class Unit extends Node:
+	static func roll() -> int:
+		return 6
+
+	@export var hp: int = roll()
+	@export var maybe: int? = roll()
+	@export var title: String = str(roll())
+	@export var names: Array[String] = [str(roll())]
+	@export var hit: Hit = Hit(damage = roll(), at = Vector2i(1, 2))
+
+func tell(u: Unit) -> void:
+	print(u.hp, " ", u.maybe, " ", [u.title], " ", u.names, " ", u.hit)
+
+@reflect func packed() -> void:
+	var unit := Unit.new()
+	tell(unit)
+	unit.hp = 0
+	unit.maybe = None
+	unit.title = ""
+	unit.names = []
+	unit.hit = Hit(damage = 0, at = Vector2i(1, 2))
+	var scene := PackedScene.new()
+	scene.pack(unit)
+	var back := (scene.instantiate() as Unit).unwrap()
+	tell(back)
+	back.free()
+	unit.free()
+
+
+#> 6.6.3.1d 5.1.2.2b3: so does the value of the declaration, where `_init` gives another one
+#> needs Godot
+#> call packed()
+#>   5 Hit(damage = 5)
+#>   3 Hit(damage = 1)
+extends Node
+
+struct Hit:
+	var damage: int = 1
+
+class Unit extends Node:
+	@export var level: int = 3
+	@export var hit: Hit = Hit()
+
+	func _init() -> void:
+		level = 5
+		hit = Hit(damage = 5)
+
+@reflect func packed() -> void:
+	var unit := Unit.new()
+	print(unit.level, " ", unit.hit)
+	unit.level = 3
+	unit.hit = Hit()
+	var scene := PackedScene.new()
+	scene.pack(unit)
+	var back := (scene.instantiate() as Unit).unwrap()
+	print(back.level, " ", back.hit)
+	back.free()
+	unit.free()
+
+
+#> 6.6.3.1d 6.5.2.1b: the copy of a node and of a resource have such values too
+#> needs Godot
+#> call copied()
+#>   0 None 3 Hit(damage = 0)
+#>   0 None 3 Hit(damage = 0)
+extends Node
+
+struct Hit:
+	var damage: int
+
+static func roll() -> int:
+	return 6
+
+class Unit extends Node:
+	@export var hp: int = roll()
+	@export var maybe: int? = roll()
+	@export var level: int = 3
+	@export var hit: Hit = Hit(damage = roll())
+
+	func _init() -> void:
+		level = 5
+
+class Stock extends Resource:
+	@export var hp: int = roll()
+	@export var maybe: int? = roll()
+	@export var level: int = 3
+	@export var hit: Hit = Hit(damage = roll())
+
+	func _init() -> void:
+		level = 5
+
+@reflect func copied() -> void:
+	var unit := Unit.new(hp = 0, maybe = None, level = 3, hit = Hit(damage = 0))
+	var twin := unit.duplicate()
+	print(twin.hp, " ", twin.maybe, " ", twin.level, " ", twin.hit)
+	twin.free()
+	unit.free()
+	var stock := Stock.new(hp = 0, maybe = None, level = 3, hit = Hit(damage = 0))
+	var other := stock.duplicate()
+	print(other.hp, " ", other.maybe, " ", other.level, " ", other.hit)

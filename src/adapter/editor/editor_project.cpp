@@ -3,6 +3,7 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/admit.h"
 #include "adapter/editor/engine_classes.h"
+#include "adapter/editor/inspector.h"
 #include "adapter/editor/scene_reader.h"
 #include "adapter/editor/script_header.h"
 #include "adapter/load.h"
@@ -328,6 +329,7 @@ EditorProject *EditorProject::get() {
 
 void EditorProject::close() {
 	opened.reset();
+	ScriptExports::clear();
 }
 
 void EditorProject::read_disk(bool p_anew) {
@@ -381,6 +383,7 @@ void EditorProject::read_disk(bool p_anew) {
 		builder.set_file(std::move(entry));
 		files.emplace(path, std::move(now));
 	}
+	exports_changed_ = true;
 	files_ = std::move(files);
 	for (const std::string &uid : uids) {
 		if (const std::optional<std::string> path = path_of_uid(uid)) {
@@ -766,9 +769,49 @@ void EditorProject::forget_text(const std::string &p_path) {
 }
 
 void EditorProject::frame() {
+	if (ScriptExports::requested() && get() && opened->published_ && !opened->inspector_.found) {
+		ScriptExports::publish(*opened->published_, opened->project_.tables().names, true);
+	}
 	if (opened) {
 		opened->ask_again();
+		opened->update_inspector();
 	}
+}
+
+// Only saved changes reach placeholders. PropertyUtils calls update_exports for
+// every property during a save (6b1d992 scene/property_utils.cpp:160).
+void EditorProject::update_inspector() {
+	if (!EditorInterface::get_singleton() || !has_scanned(*EditorInterface::get_singleton()->get_resource_filesystem())) {
+		return;
+	}
+	if (files_changed_) {
+		read_disk();
+	}
+	if (exports_changed_) {
+		exports_changed_ = false;
+		if (inspector_.found) {
+			inspector_.ticket.drop();
+		}
+		inspector_inputs_ = project_.inputs().count();
+		inspector_ = project_.analyze(disk_, skipped_, front::Worker::Urgency::Background);
+	}
+	if (!inspector_.found) {
+		return;
+	}
+	const front::Ended *ended = inspector_.ticket.poll();
+	if (!ended) {
+		return;
+	}
+	if (const auto *needs = std::get_if<front::Needs>(ended)) {
+		if (!supply(*needs, false)) {
+			return;
+		}
+		exports_changed_ = project_.inputs().count() != inspector_inputs_;
+	} else if (std::holds_alternative<front::Done>(*ended)) {
+		published_ = inspector_.found;
+		ScriptExports::publish(*published_, project_.tables().names, false);
+	}
+	inspector_ = {};
 }
 
 void EditorProject::ask_again() {

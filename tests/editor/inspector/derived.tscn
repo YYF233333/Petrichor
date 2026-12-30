@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://nested.tscn" id="1"]
+
+[node name="Derived" instance=ExtResource("1")]
+
+[node name="Deep" parent="." index="1"]
+level = 2.5
+tag = 9
+rolled = null

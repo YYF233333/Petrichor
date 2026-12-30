@@ -173,20 +173,20 @@ def fieldsOf (d : DeclId) : J σ (List (NameId × DeclId)) :=
   ofFacts (·.membersOf d .field) fun _ _ f => Front.membersOf_same f d .field
 
 /-- §6.5.1: the names and types of a variable's leaves. A recursive export has no table of names. -/
-def exportLeaves (name : String) (t : View) : J σ (List (String × Ty)) := do
+def exportLeaves (name : String) (t : View) : J σ (List (String × View × List (Nat × DeclId))) := do
   let some depth ← .walk (fun v => .ok (exportDepth v t.ty)) | return []
-  collect depth name t
+  collect depth name t []
 where
-  collect : Nat → String → View → J σ (List (String × Ty))
-    | n + 1, path, .struct_ d args => do
+  collect : Nat → String → View → List (Nat × DeclId) → J σ (List (String × View × List (Nat × DeclId)))
+    | n + 1, path, .struct_ d args, fields => do
       let ps ← paramsAt d
       let mut found := []
-      for (name, f) in ← fieldsOf d do
+      for ((name, f), i) in (← fieldsOf d).zipIdx do
         match ← .item (.type f .value) with
         | none => .stop (.item (.type f .value))
-        | some u => found := found ++ (← collect n s!"{path}/{← text name}" (u.subst (ps.zip args)))
+        | some u => found := found ++ (← collect n s!"{path}/{← text name}" (u.subst (ps.zip args)) ((i, f) :: fields))
       return found
-    | _, path, u => return [(path, u.ty)]
+    | _, path, u, fields => return [(path, u, fields.reverse)]
 
 def leavesOf (name : String) (t : View) : J σ (List String) := do
   return (← exportLeaves name t).map (·.1)

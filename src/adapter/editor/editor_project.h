@@ -66,6 +66,7 @@ private:
 	// Request late diagnostics explicitly. Enabling a tab validates only once
 	// (6b1d992 editor/script/script_editor_base.cpp:684-695).
 	void ask_again();
+	void update_inspector();
 	void forget_text(const std::string &p_path);
 	// p_anew bypasses the size and modification time check.
 	void read_disk(bool p_anew = false);
@@ -84,6 +85,10 @@ private:
 
 	compiler::project::Project project_;
 	compiler::project::Project::Analysis check_;
+	compiler::project::Project::Analysis inspector_;
+	std::shared_ptr<const compiler::front::CheckAnswer> published_;
+	bool exports_changed_ = true;
+	uint64_t inspector_inputs_ = 0;
 	std::shared_ptr<const Snapshot> checked_;
 	uint64_t inputs_ = 0; // What the engine had answered when it was asked for.
 	std::shared_ptr<std::atomic<bool>> held_;

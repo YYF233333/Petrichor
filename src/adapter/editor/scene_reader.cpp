@@ -35,6 +35,13 @@ constexpr int32_t FLAG_PATH_PROPERTY_IS_NODE = 1 << 30;
 constexpr int32_t FLAG_MASK = (1 << 24) - 1;
 constexpr int32_t NO_PARENT_SAVED = 0x7FFFFFFF;
 
+int64_t properties_of(const PackedInt32Array &p_nodes, int64_t &r_at) {
+	const int64_t first = r_at + 6;
+	r_at = first + 2 * int64_t(p_nodes[r_at + 5]);
+	r_at += 1 + p_nodes[r_at]; // The groups.
+	return first;
+}
+
 class Reader {
 public:
 	Reader(compiler::base::FileId p_path, const std::optional<compiler::base::Fingerprint> &p_content, const String &p_file) :
@@ -123,10 +130,7 @@ private:
 		scene::Node made;
 		const int32_t parent = p_nodes[r_at];
 		const int32_t owned_by = p_nodes[r_at + 1];
-		const int32_t property_count = p_nodes[r_at + 5];
-		const int64_t first_property = r_at + 6;
-		r_at = first_property + 2 * int64_t(property_count);
-		r_at += 1 + p_nodes[r_at]; // The groups.
+		const int64_t first_property = properties_of(p_nodes, r_at);
 
 		made.name = text(r_state.get_node_name(p_index));
 		if (parent >= 0 && parent != NO_PARENT_SAVED) {
@@ -401,6 +405,22 @@ private:
 };
 
 } // namespace
+
+void read_deferred(const Ref<PackedScene> &p_scene, int32_t p_index, HashSet<StringName> &r_names) {
+	const Dictionary bundled = p_scene->get("_bundled");
+	const PackedInt32Array nodes = bundled["nodes"];
+	int64_t at = 0;
+	for (int32_t i = 0; i < p_index; ++i) {
+		properties_of(nodes, at);
+	}
+	const int64_t first = properties_of(nodes, at);
+	const Ref<SceneState> state = p_scene->get_state();
+	for (int32_t i = 0; i < state->get_node_property_count(p_index); ++i) {
+		if (nodes[first + 2 * int64_t(i)] & FLAG_PATH_PROPERTY_IS_NODE) {
+			r_names.insert(state->get_node_property_name(p_index, i));
+		}
+	}
+}
 
 std::shared_ptr<const scene::SceneModel> read_scene(const Ref<Resource> &p_resource, compiler::base::FileId p_path, const std::optional<compiler::base::Fingerprint> &p_content) {
 	Reader reader(p_path, p_content, p_resource->get_path());

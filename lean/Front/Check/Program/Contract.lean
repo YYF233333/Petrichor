@@ -512,6 +512,10 @@ structure HostedSignal where
   names : List String
   type : Ty
 
+structure ExportRow extends CoreK.HostProperty where
+  type : View := .void
+  initial : ConstVal := .later
+
 /-- A class or an interface of a script. -/
 structure Class where
   decl : DeclId
@@ -556,9 +560,8 @@ structure Class where
   asks   : List Asked := []
   /-- For each property that an interface above asks for, what has it, by the same rule as `fills`. -/
   serves : List Serve := []
-  /-- How the inspector shows and scenes store its exported variables, in the order of the source (§6.5). The host can read
-  and write each of them (`Member.reflect`). One that is only marked `@reflect` is not here. -/
-  properties : List CoreK.HostProperty
+  /-- The script's property list in source order. Only exports have inspector values (§6.5). -/
+  properties : List ExportRow
   /-- What the check of other files can see of it, as a text for a fingerprint. The order of the declarations is not in it, and
   of the bodies only which variables the construction leaves without a value. -/
   surface : String

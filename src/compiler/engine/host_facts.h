@@ -27,6 +27,7 @@ namespace petrichor::compiler::engine {
 
 // The value type that the engine calls so, such as `int` or `PackedInt32Array`.
 std::optional<front::wire::Builtin> value_type(std::string_view p_name);
+uint32_t variant_kind(front::wire::Builtin p_type);
 
 class HostFacts {
 public:

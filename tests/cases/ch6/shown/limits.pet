@@ -1,0 +1,4 @@
+class_name Limits
+extends RefCounted
+
+pub const MOST := 40 + 2

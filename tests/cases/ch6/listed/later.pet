@@ -1,0 +1,9 @@
+class_name Later
+extends "res://early.pet"
+# later.gd has the same, but for the class_name.
+
+@export var speed: float = 2.5
+@export_category("Own")
+@export var title: String = "t"
+@export_group("Bag", "bag_")
+@export var bag_size: int = 4

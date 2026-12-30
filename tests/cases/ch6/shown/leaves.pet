@@ -1,0 +1,16 @@
+extends Node
+
+struct Aim:
+	var lead: float = 0.5
+	var texts: Array[String] = ["x"]
+
+struct Hit:
+	var damage: int = 1
+	var aim: Aim = Aim(lead = 2.0)
+
+const STRONG := Hit(damage = 9)
+
+@export var plain: Hit = Hit()
+@export var strong: Hit = STRONG
+@export var aimed: Hit = Hit(aim = Aim(texts = []))
+@export var bare: Hit

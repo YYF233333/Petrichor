@@ -1,0 +1,12 @@
+class_name Stock
+extends Resource
+# The same in a resource, which can have others within an array.
+
+@export pub var hp: int = Kept.roll()
+@export pub var maybe: int? = Kept.roll()
+@export pub var level: int = 3
+@export pub var hit: Kept.Hit = Kept.Hit(damage = Kept.roll())
+@export pub var parts: Array[Stock] = []
+
+pub func _init() -> void:
+	level = 5

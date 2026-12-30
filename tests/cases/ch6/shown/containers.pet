@@ -1,0 +1,13 @@
+extends Node
+
+enum Kind { A, B }
+
+@export var texts: Array[String] = ["x"]
+@export var places: Array[Vector2] = [Vector2(1, 2)]
+@export var ratios: Array[float] = [1, 2]
+@export var kinds: Array[Kind] = [Kind.B]
+@export var few: Array[int] = range(3)
+@export var by_name: Dictionary[String, int] = {"a": 1}
+@export var by_key: Dictionary[StringName, float] = {"a": 1}
+@export var bare: Array = [1, "a", [2.0]]
+@export var table: Dictionary = {1: ["a"]}

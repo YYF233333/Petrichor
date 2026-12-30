@@ -15,7 +15,7 @@ namespace Front.ProgramWire
 open Front.Check.Program Front.Build
 
 /-- Shared with the C++ driver by wire_gen.py. Change when either message layout changes. -/
-def revision : UInt32 := 0x50455402
+def revision : UInt32 := 0x50455403
 
 def source : Codec Source :=
   (Scene.Wire.text.pair Scene.Wire.bytes).iso (fun (p, b) => ⟨p, b⟩) (fun x => (x.path, x.bytes)) (fun _ => rfl)
@@ -83,6 +83,17 @@ structure Report where
 def putReport (r : Report) (out : ByteArray) : ByteArray :=
   putText r.text (putText r.excerpt (putPosition r.at_ (putText r.code (Wire.severity.put r.severity out))))
 
+def putExport (r : ExportRow) (out : ByteArray) : ByteArray :=
+  let out := Codec.putWord r.hint (Codec.putWord r.usage (Codec.string.put r.name out))
+  Wire.constVal.put r.initial (Wire.view.put r.type ((Codec.option Codec.string).put r.text out))
+
+def putEnum (e : Numbered) (out : ByteArray) : ByteArray :=
+  (Codec.list (Codec.string.pair Codec.int64)).put e.cases (Codec.string.put e.name (Wire.declId.put e.decl out))
+
+def putClass (c : Class) (out : ByteArray) : ByteArray :=
+  let out := Codec.string.put (".".intercalate c.name.inner) (Wire.declId.put c.decl out)
+  putList putExport c.properties ((Codec.option Wire.classRef).put c.parent out)
+
 /-- What a build says of the source of each script. The first one is the file 1. -/
 def analysis (a : Analysis) : ByteArray :=
   let reports (file : UInt32) (checked : Except (List Problem) Checked) (notices : List Notice) : List Report :=
@@ -94,7 +105,9 @@ def analysis (a : Analysis) : ByteArray :=
     errors.eraseDups ++ told
   let putFile (file : (String × Except (List Problem) Checked × List Notice) × Nat) (out : ByteArray) : ByteArray :=
     let ((path, checked, notices), i) := file
-    putList putReport (reports (i + 1).toUInt32 checked notices) (putText path out)
+    let out := putList putReport (reports (i + 1).toUInt32 checked notices) (putText path out)
+    let classes := checked.toOption.toList.flatMap fun x => x.cls :: x.inner
+    putList putClass classes (putList putEnum (classes.flatMap (·.enums)) out)
   putScenes a.scenes (putList putFile a.files.zipIdx (version.put () .empty))
 
 end Front.ProgramWire

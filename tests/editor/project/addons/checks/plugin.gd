@@ -12,6 +12,15 @@ func _enter_tree() -> void:
 		_run.call_deferred()
 	elif "--reports" in OS.get_cmdline_user_args():
 		_write_reports.call_deferred()
+	elif "--inspector" in OS.get_cmdline_user_args():
+		_inspector.call_deferred()
+
+
+func _inspector() -> void:
+	await scanned()
+	await load("res://inspect.gd").new().run(self)
+	print("%d failures" % failures)
+	get_tree().quit(int(failures > 0))
 
 
 func check(holds: bool, what: String) -> void:

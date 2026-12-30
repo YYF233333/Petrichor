@@ -94,15 +94,19 @@ std::optional<wire::Builtin> value_type(std::string_view p_name) {
 	return std::nullopt;
 }
 
+uint32_t variant_kind(wire::Builtin p_type) {
+	for (const ValueType &type : VALUE_TYPES) {
+		if (type.type == p_type) {
+			return uint32_t(&type - VALUE_TYPES);
+		}
+	}
+	return 0;
+}
+
 namespace {
 
 const char *name_of(wire::Builtin p_type) {
-	for (const ValueType &type : VALUE_TYPES) {
-		if (type.type == p_type) {
-			return type.name;
-		}
-	}
-	return "";
+	return VALUE_TYPES[variant_kind(p_type)].name;
 }
 
 // HostBuiltin.single: what the engine makes of its `real_t`, and Color.
