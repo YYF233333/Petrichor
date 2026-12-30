@@ -1,0 +1,246 @@
+# §6.3.3, §6.1.1 and §3.1.3: functions between this language and GDScript.
+extends Node
+
+@reflect signal asked(c: func() -> int)
+
+@reflect var cb: func() -> int = func(): return 1
+
+@reflect func ask(f: func(int) -> int) -> int:
+	print("entered")
+	return f.call(4)
+
+@rpc("any_peer", "call_local") func ask_far(f: func(int) -> int) -> void:
+	print("far ", f.call(4))
+
+@reflect func maybe(f: (func() -> int)?) -> (func() -> int)?:
+	print(f)
+	return f
+
+@reflect func give() -> func(int) -> int:
+	return plus
+
+@reflect func hears(c: func() -> int) -> void:
+	print("hears ", c.call())
+
+func plus(n: int) -> int:
+	return n + 1
+
+func seven() -> int:
+	return 7
+
+func other() -> Node:
+	var made := Node.new()
+	made.queue_free()
+	made.set_script(load("res://other.gd"))
+	made.set("to", self)
+	return made
+
+func plain(v: Variant) -> Callable:
+	return (v as Callable).unwrap()
+
+func said(r: Result[func() -> int, ConversionError]) -> String:
+	match r:
+		Ok(_): return "Ok"
+		Err(_): return "Err"
+
+
+#> 3.1.3.3h 6.3.3b 6.4.1o: a function of GDScript is not seen by a signature, also where it has written one
+#> needs Godot
+#> call theirs()
+#>   false None Err 7
+#>   false None Err 7
+#>   false None Err 7
+@reflect func theirs() -> void:
+	var o := other()
+	look(plain(o.call("plain_lambda")))
+	look(plain(o.call("typed_lambda")))
+	look(plain(o.call("method")))
+
+func look(c: Callable) -> void:
+	print(c is func() -> int, " ", c as func() -> int, " ", said((func() -> int).try_from(c)), " ", c.call())
+
+
+#> 3.1.3.3h 6.3.3b 4.2.3.1: one of this language is known when it comes back, and not when GDScript has bound something to it
+#> needs Godot
+#> call ours()
+#>   true false true 7
+#>   true true 7
+#>   false None Err 5
+#>   false None
+#>   false None 7
+@reflect func ours() -> void:
+	var o := other()
+	var back := plain(o.call("same", seven))
+	print(back is func() -> int, " ", back is func() -> String, " ", (back as func() -> int).unwrap() == seven, " ", (back as func() -> int).unwrap().call())
+	o.call("keep", seven)
+	var kept: Variant = o.call("kept")
+	print(kept is func() -> int, " ", (func() -> int).try_from(kept).unwrap() == seven, " ", o.call("run", kept))
+	look(plain(o.call("bound", plus, 4)))
+	var bound := plain(o.call("bound", plus, 4))
+	print(bound is func(int) -> int, " ", bound as func(int) -> int)
+	var unbound := plain(o.call("unbound", seven))
+	print(unbound is func(int) -> int, " ", unbound as func() -> int, " ", unbound.call(9))
+
+
+#> 6.3.3b 2.6.3.1b: it comes back with the signature that it went with
+#> needs Godot
+#> call as_sent()
+#>   true true
+#>   true false
+@reflect func as_sent() -> void:
+	var o := other()
+	var f := func(n: int = 1) -> int: return n
+	var less: func() -> int = f
+	sent(plain(o.call("same", f)))
+	sent(plain(o.call("same", less)))
+
+func sent(c: Callable) -> void:
+	print(c is func() -> int, " ", c is func(int) -> int)
+
+
+#> 6.1.1f 6.3.1.1 6.3.1.3 6.3.2.1a: GDScript calls methods with functions that this language gave it, and one that a method gives
+#> needs Godot
+#> call called()
+#>   entered
+#>   5
+#>   far 5
+#>   Some(func() -> int)
+#>   7
+#>   None
+#>   <null>
+#>   5
+@reflect func called() -> void:
+	var o := other()
+	print(o.call("ask", plus))
+	o.call("ask_far", plus)
+	print(o.call("run", o.call("pass_maybe", seven)))
+	print(o.call("pass_maybe", null))
+	print(o.call("give"))
+
+
+#> 6.1.2.1 6.3.2.1d 6.3.3b: with a function of GDScript no such method is entered
+#> needs Godot
+#> call their_argument()
+#>   ! CallFailed at `call("ask", theirs)`
+#> call their_far_argument()
+#>   ! CallFailed at `call("ask_far", theirs)`
+#> call their_optional_argument()
+#>   ! CallFailed at `call("maybe", theirs)`
+#> call bound_argument()
+#>   ! CallFailed at `call("ask", bound)`
+@reflect func their_argument() -> void:
+	var theirs: Variant = other().call("plus_lambda")
+	call("ask", theirs)
+
+@reflect func their_far_argument() -> void:
+	var theirs: Variant = other().call("plus_lambda")
+	call("ask_far", theirs)
+
+@reflect func their_optional_argument() -> void:
+	var theirs: Variant = other().call("typed_lambda")
+	call("maybe", theirs)
+
+@reflect func bound_argument() -> void:
+	var bound: Variant = other().call("bound", func(n: int, m: int) -> int: return n + m, 1)
+	call("ask", bound)
+
+
+#> 6.3.1.3: a remote call that runs here hands the function over as it is
+#> needs Godot
+#> call far()
+#>   far 5
+#>   0
+#>   far 8
+@reflect func far() -> void:
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(self)
+	print(rpc_id(1, "ask_far", plus))
+	ask_far.rpc_id(1, func(n: int) -> int: return n * 2)
+	get_parent().unwrap().remove_child(self)
+
+
+#> 6.1.1f 6.1.2.1 6.3.2.1d 6.3.3b: a property takes the functions of this language, and keeps its own when GDScript writes another
+#> needs Godot
+#> call written()
+#>   7 true
+#>   ! WriteRefused at `@reflect var cb: func() -> int = func(): return 1`
+#>   ! WriteRefused at `@reflect var cb: func() -> int = func(): return 1`
+#>   7 true
+@reflect func written() -> void:
+	var o := other()
+	print(o.call("assign", seven), " ", cb == seven)
+	o.call("write", "cb", o.call("typed_lambda"))
+	o.call("write", "cb", null)
+	print(cb.call(), " ", cb == seven)
+
+
+#> 6.1.1f 6.3.4b 6.1.2.1: a signal brings functions to GDScript, and from there
+#> needs Godot
+#> call signalled()
+#>   outside 7
+#>   inside 7
+#>   outside 1
+#>   inside 1
+@reflect func signalled() -> void:
+	var o := other()
+	o.call("listen")
+	asked.connect(func(c): print("inside ", c.call()))
+	asked.emit(seven)
+	o.call("send", func(n: int = 1) -> int: return n)
+
+
+#> 6.1.2.1 6.3.2.1d 6.3.3b: one of GDScript does not reach a function that wants a signature, and all others get it
+#> needs Godot
+#> call their_signal()
+#>   outside 7
+#>   after
+@reflect func their_signal() -> void:
+	var o := other()
+	connect("asked", Callable(self, "hears"))
+	o.call("listen")
+	o.call("send", o.call("typed_lambda"))
+	print("after")
+
+
+#> 6.3.2.2a: to the editor and to GDScript each of them is a Callable
+#> needs Godot
+#> call listed()
+#>   ask ["Callable"] int
+#>   give [] Callable
+#>   cb Callable
+#>   asked Callable
+@reflect func listed() -> void:
+	other().call("listed")
+
+
+#> 6.3.3b 4.3.1.1b 4.3.1.2c 4.3.1.4: GDScript holds the function, and with it what it has captured, until it lets go
+#> needs Godot
+#> call held()
+#>   kept a
+#>   taken a
+#>   let go
+#>   drop a
+#>   after
+#> call objects()
+#>   drop b
+#>   b!
+#>   after
+@reflect func held() -> void:
+	var o := other()
+	o.call("keep", named("a"))
+	print("kept ", o.call("run", o.call("kept")))
+	var f: (func() -> String)? = plain(o.call("kept")) as func() -> String
+	o.call("keep", Callable())
+	print("taken ", f.unwrap().call())
+	print("let go")
+	f = None
+	print("after")
+
+func named(name: String) -> func() -> String:
+	var item := Item.new(name)
+	return func() -> String: return item.name
+
+@reflect func objects() -> void:
+	var o := other()
+	var text: Variant = o.call("run_with", func(x: Item) -> String: return x.name + "!", Item.new("b"))
+	print(text)
+	print("after")

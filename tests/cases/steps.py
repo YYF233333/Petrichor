@@ -57,6 +57,9 @@ PART = "runs only with the other parts"  # src/exec/domain.cpp
 UNWRITTEN = "a step that is not written yet"
 # Errors that the engine reports where a case makes it do so: (case, text) -> why.
 ENGINE = {
+    ("ch6/shared.pet | a bare signal answers with a code where a typed one fails",
+     "Signal 'told' is already connected to given callable '<Petrichor function>' in that object."):
+        "the second connect reports the duplicate and returns ERR_INVALID_PARAMETER (6b1d992 core/object/object.cpp:1630)",
     **{(f"ch6/rpc.pet | {case}", "RPC 'elsewhere' on yourself is not allowed by selected mode."):
        "both forms of rpc_id target peer 1 here, and elsewhere does not allow a local call"
        for case in ("a remote call answers whether it was sent, and runs here only if the method says so",
@@ -122,6 +125,9 @@ ENGINE = {
     ("ch6/freed-callables.pet | the method gets no object from a Callable that goes to the engine later", 'Required object "p_child" is null.'): "`add_child` gets no object",
     ("ch6/freed-in-arrays.pet | `rpc` with settings that came after a call that failed", "Trying to call an RPC while no multiplayer peer is active."): "the first call is to fail",
     ("ch6/freed-in-arrays.pet | `call_recursive` of a TreeItem", 'Parameter "p_item" is null.'): "and so does `move_before`",
+    ("ch6/gdscript-functions/main.pet | one of GDScript does not reach a function that wants a signature, and all others get it",
+     "Error calling from signal 'asked' to callable: 'Node(main.pet)::hears': Cannot convert argument 1 from Callable to Callable."):
+        "the engine reports a function that a signal could not call (6b1d992 core/object/object.cpp:1384)",
 }
 # What a case still holds when Godot ends, by the spec: case -> (the lines that are printed then, why).
 KEPT = {

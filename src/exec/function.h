@@ -103,6 +103,9 @@ struct Signature {
 
 	explicit Signature(const TypeRecord &p_type);
 };
+class EngineFacts;
+// Can a function handed out as p_given be used as p_wanted (§2.6.3 point 1)?
+bool substitutes(TypeRecords &p_records, const EngineFacts &p_engine, const TypeRecord &p_given, const TypeRecord &p_wanted);
 // Puts the arguments of a call by the signature `p_as` as a function of the signature `p_own` takes them.
 void regroup(const TypeRecord &p_as, const TypeRecord &p_own, const Slot *p_args, Slot *r_args);
 

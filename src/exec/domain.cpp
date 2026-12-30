@@ -473,19 +473,48 @@ class Linker {
 
 	// Classes ----------------------------------------------------------------
 
-	// The program's own classes, by their names alone.
+	// The type itself and all the interfaces it names, directly or through others.
+	bool add_interfaces(const Image &p_image, const TypeRecord &p_type, std::vector<const TypeRecord *> &r_above) {
+		const size_t first = r_above.size();
+		r_above.push_back(&p_type);
+		for (size_t i = first; i < r_above.size(); i++) {
+			const TypeRecord &type = *r_above[i];
+			const TypeDecl &d = p_image.program().type_decls[row_of(p_image, type.name, Image::Row::TYPE)->index];
+			for (TyId id : type.iface ? d.as<TypeDecl::Iface>().parents : d.as<TypeDecl::Cls>().ifaces) {
+				const TypeRecord &parent = p_image.record(id);
+				if (!parent.iface) {
+					return fail(p_image, LoadError::MALFORMED, type.name + " has the interface " + p_image.type_text(id) + ", which is none");
+				}
+				if (!has(r_above, &parent)) {
+					r_above.push_back(&parent);
+				}
+			}
+		}
+		return true;
+	}
+
+	// The program's own classes and interfaces.
 	bool declare(const std::shared_ptr<Group> &p_group, Image &r_image) {
 		TypeRecords &records = domain.host.records();
+		const std::lock_guard<std::mutex> lock(records.mutex);
+		// After a reload the same records can have different bases.
+		records.substitutions.clear();
 		for (const auto &[name, t] : r_image.script_types) {
-			const TypeDecl &d = r_image.program().type_decls[row_of(r_image, name, Image::Row::TYPE)->index];
-			if (r_image.foreign.count(name) || d.kind() != TypeDecl::CLS) {
+			if (r_image.foreign.count(name)) {
 				continue;
 			}
 			const TypeRecord &type = r_image.record(t);
 			if (type.kind != ValueKind::BINDING) {
 				return fail(r_image, LoadError::UNSUPPORTED, "the executor has no form for " + name);
 			}
-			const std::lock_guard<std::mutex> lock(records.mutex);
+			if (type.iface) {
+				std::vector<const TypeRecord *> above;
+				if (!add_interfaces(r_image, type, above)) {
+					return false;
+				}
+				records.interface_bases[&type] = std::move(above);
+				continue;
+			}
 			if (const std::shared_ptr<const Class> other = type.declared.lock()) {
 				return fail(r_image, LoadError::UNLINKED, other->image->file + " has a class " + name + " too");
 			}
@@ -573,31 +602,12 @@ class Linker {
 			r_class.required = base->required;
 		}
 		r_class.lineage.push_back(&r_class);
-		// The class and its interfaces, with those that they extend. All of them have rows here.
-		std::vector<std::string> names{ r_class.name };
-		for (size_t i = 0; i < names.size(); i++) {
-			const auto type = image.script_types.find(names[i]);
-			if (type == image.script_types.end()) {
-				return fail(image, LoadError::MALFORMED, r_class.name + " has the interface " + names[i] + ", of which there is no declaration");
-			}
-			const TypeRecord *record = &image.record(type->second);
-			if (!has(r_class.above, record)) {
-				r_class.above.push_back(record);
-				open_slots(names[i], image, r_class.open);
-			}
-			const TypeDecl &d = p.type_decls[row_of(image, names[i], Image::Row::TYPE)->index];
-			const TypeDecl::Iface *extended = d.if_is<TypeDecl::Iface>();
-			const TypeDecl::Cls *declared = d.if_is<TypeDecl::Cls>();
-			if (i == 0 ? !declared : !extended) {
-				return fail(image, LoadError::MALFORMED, r_class.name + " has the interface " + names[i] + ", which is none");
-			}
-			for (TyId t : extended ? extended->parents : declared->ifaces) {
-				const TyNode::Named *n = t < p.types.size() ? p.types[t].if_is<TyNode::Named>() : nullptr;
-				const std::string name = n ? image.str(n->name) : image.type_text(t);
-				if (!has(names, name)) {
-					names.push_back(name);
-				}
-			}
+		const size_t first = r_class.above.size();
+		if (!add_interfaces(image, *r_class.type, r_class.above)) {
+			return false;
+		}
+		for (size_t i = first; i < r_class.above.size(); i++) {
+			open_slots(r_class.above[i]->name, image, r_class.open);
 		}
 		// The members in the order of the program, behind those of the base.
 		uint64_t at = r_class.slots;

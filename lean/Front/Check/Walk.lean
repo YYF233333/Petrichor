@@ -47,6 +47,9 @@ def aboveOwn (c : Cx) (n : UInt32) : Step := Step.means n do
 def read (c : Cx) (g : Place.Seg) (next : List Link) : Step :=
   Read.step c g.node g.on next
 
+def typeOperand (c : Cx) (n : UInt32) (t : TypeExpr) : Step :=
+  .means n do return .type (.type (← c.written t).ty)
+
 /-- The member `x` of `self`, which stands at `n`. -/
 def ofSelf (c : Cx) (self n : UInt32) (x : Types.NameId) (next : List Link) : Step :=
   Step.means n (if c.site.self then member c.site n c.view x else .refuse .noSelf (c.at_ self)) ≫ read c { node := n } next
@@ -504,7 +507,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
   | .name l x => value (Read.name c l.id x ≫ Read.step c l.id none [] ≫ c.see l.id)
   | .self l => value (Read.self c l.id)
   | .super l => value (.refused l.id (.refuse .superValue (c.at_ l.id)))
-  | .type l _ => value (c.unwritten "names" l.id)
+  | .type l t => value (typeOperand c l.id t ≫ Brackets.last c l.id false)
   | .getNode l p => value (Read.path c l.id p)
   | .lambda l async name ps ret b => value (c.lambdaOf l async name ps ret b (defaultSteps ps) fun c => block c b)
   -- A function of the language goes before what is declared (§2.3).
@@ -527,6 +530,7 @@ def expr (c : Cx) (e : Expr) (to : Option Exits := none) : Step :=
             ≫ standsOn c l.id ls ≫ links c ⟨l.id, false, none, false⟩ (extend base k) ls
           atPath c arg (expr c arg) l.id (behind l.id ls fun b g => links c b (extend base k) ls none g) load
         | _, _ => named
+      | .type b t => typeOperand c b.id t ≫ links c ⟨b.id, true, none, false⟩ base ls
       | .self b => match ls with
         -- A member of `self` is one without anything before it, so no reference is counted for
         -- it (§4.3.1 point 3).

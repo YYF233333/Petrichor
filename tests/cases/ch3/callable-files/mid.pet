@@ -1,0 +1,4 @@
+class_name Mid
+
+pub interface I extends Low.H:
+	func i() -> int

@@ -1,0 +1,17 @@
+class_name Maker
+
+pub enum Kind { A, B }
+
+pub class Real implements Top.J:
+	pub func h() -> int: return 1
+	pub func i() -> int: return 2
+	pub func j() -> int: return 3
+
+pub static func by_interface() -> Callable:
+	return func() -> Top.J: return Real.new()
+
+pub static func by_class() -> Callable:
+	return func() -> Real: return Real.new()
+
+pub static func kind_of() -> Callable:
+	return func(xs: Array[Real], h: Low.H) -> Kind: return Kind.B if xs.size() == h.h() else Kind.A

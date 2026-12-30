@@ -475,9 +475,12 @@ std::optional<library::Lent> library::function_in(const Callable &p_callable) {
 	return own ? std::optional<Lent>(own->lend()) : std::nullopt;
 }
 
-std::optional<library::Lent> library::granted_in(const Callable &p_callable) {
+std::optional<library::Lent> library::granted_in(const Callable &p_callable, const Type &p_type) {
 	const auto *own = dynamic_cast<const Delivery *>(p_callable.get_custom());
-	return own && own->grants() ? std::optional<Lent>(own->lend()) : std::nullopt;
+	if (!own || !own->grants() || !exec::substitutes(Runtime::get().records(), GodotFacts(), own->lend().type, p_type)) {
+		return std::nullopt;
+	}
+	return Lent(p_type, own->lend().at);
 }
 
 Callable library::callable_of(Lent p_function) {

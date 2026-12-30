@@ -100,7 +100,6 @@ func.method.script.C.self.m src/exec
 func.method.engine.Class.m.script.C.func.f src/exec
 
 LATER:
-func.from_callable
 signal.from_raw
 variant.accept
 rt.print_stack

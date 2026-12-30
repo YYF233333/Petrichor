@@ -424,8 +424,8 @@ mutual
 /-- Whether the values of the type have a form of the host's own at the place. The run time asks `crosses` in
 src/library/item.cpp, which has to say the same.
 
-A function is a `Callable` in a shared container. As a key it is none, since the host knows two functions with one
-connection target as one (§6.3.3 point 1). -/
+A function cannot be a shared key, since the host knows two functions with one connection target as one
+(§6.3.3 point 1). -/
 def crosses (external : Externals) (at_ : Place) : Ty → Bool
   | .cls .. | .iface .. | .packedScene _ | .enum_ (.engine ..) _ => true
   | .enum_ e [] => external.plainEnum e
@@ -435,7 +435,7 @@ def crosses (external : Externals) (at_ : Place) : Ty → Bool
   | .array t => at_ != .key && crosses external .item t
   | .dict k t => at_ != .key && crosses external .key k && crosses external .item t
   | .func false req opt rest ret =>
-    at_ == .item && allCross external req && allCross external opt && restCrosses external rest &&
+    at_ != .key && allCross external req && allCross external opt && restCrosses external rest &&
       (ret matches .void || crosses external .value ret)
   | _ => false
 

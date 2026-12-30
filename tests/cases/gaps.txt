@@ -18,14 +18,12 @@
     2 The compiler does not support this yet (a class with type parameters as a script).
     2 The compiler does not support this yet (an argument with a name).
     2 The compiler does not support this yet (calls: not written yet).
-    2 The compiler does not support this yet (names: not written yet).
     2 marks behind a syntax error in ch1/refused#52
     2 marks behind a syntax error in ch1/refused#9
     2 marks behind a syntax error in ch1/refused#90
     1 The compiler does not support this yet (a function with variadic parameters as a value).
     1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | EMPTY.instantiate()
     1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | ENEMY.instantiate()
-    1 hidden: ch6/decode-refused: a type has it only if all that it can hold is data | lacks | print((async func() -> void).try_from(v))
     1 hidden: ch6/native: what can be written as data | not_by_name | print(Variant(Some(secret)))
     1 hidden: ch6/native: what can be written as data | not_by_name | print(Variant(secret))
     1 hidden: ch7/links/mixed.tscn | no_member | [connection signal="finished" from="Old" to="Button" method="grab_focus"]
@@ -39,16 +37,12 @@
    10 The compiler does not support "_get" yet.
    10 The compiler does not support this yet (calls: not written yet).
     5 The compiler does not support "_set" yet.
-    5 The compiler does not support this yet (names: not written yet).
 
 ## pairs 40
 
 ## steps
-   52 passing a value of this type to the host or taking one from it is not supported yet
-   13 The compiler does not support this yet (names: not written yet).
    12 The compiler does not support "_get" yet.
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-    9 the run time does not have func.from_callable yet
     2 The compiler does not support @tool yet.
     2 The compiler does not support this yet (a class with type parameters as a script).
     2 The compiler does not support this yet (calls: not written yet).

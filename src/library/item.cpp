@@ -153,7 +153,7 @@ bool crosses(const Type &p_type, Place p_place) {
 			return !key && p_type.args[0] && p_type.args[1] && is_native_table(*p_type.args[0], *p_type.args[1]);
 		case ValueKind::FUNC: {
 			using Answer = Type::Answer;
-			if (p_place != Place::ITEM) {
+			if (key) {
 				return false;
 			}
 			// Each read and write of an item asks.
@@ -285,8 +285,8 @@ bool lend_item(const Type &p_type, const Variant &p_value, Slot *r_slots, ItemUs
 		case ValueKind::BINDING:
 			return held == Variant::OBJECT && *at && lend_object(p_type, *at, r_slots, p_use);
 		case ValueKind::FUNC: {
-			const auto own = held == Variant::CALLABLE ? granted_in(*static_cast<const Callable *>(inside(p_value))) : std::nullopt;
-			if (!own || &own->type != &p_type) {
+			const auto own = held == Variant::CALLABLE ? granted_in(*static_cast<const Callable *>(inside(p_value)), p_type) : std::nullopt;
+			if (!own) {
 				return false;
 			}
 			*r_slots = *own->at;
