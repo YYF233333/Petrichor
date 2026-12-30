@@ -15,13 +15,13 @@
     2 The compiler does not support "_set" yet.
     2 The compiler does not support @export_range yet.
     2 The compiler does not support @export_tool_button yet.
+    2 The compiler does not support this yet (a class with type parameters as a script).
     2 The compiler does not support this yet (an argument with a name).
     2 The compiler does not support this yet (calls: not written yet).
     2 The compiler does not support this yet (names: not written yet).
     2 marks behind a syntax error in ch1/refused#52
     2 marks behind a syntax error in ch1/refused#9
     2 marks behind a syntax error in ch1/refused#90
-    1 The compiler does not support this yet (a class with type parameters as a script).
     1 The compiler does not support this yet (a function with variadic parameters as a value).
     1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | EMPTY.instantiate()
     1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | ENEMY.instantiate()
@@ -50,7 +50,7 @@
    12 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
     9 the run time does not have func.from_callable yet
     2 The compiler does not support @tool yet.
+    2 The compiler does not support this yet (a class with type parameters as a script).
     2 The compiler does not support this yet (calls: not written yet).
-    1 The compiler does not support this yet (a class with type parameters as a script).
     1 The compiler does not support this yet (a function with variadic parameters as a value).
     1 a function value as one with other parameters or another result is not supported yet
