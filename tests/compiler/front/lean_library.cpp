@@ -4,14 +4,19 @@
 #include "front/load_front.h"
 
 #include <cstdlib>
+#include <string_view>
 
 namespace petrichor::tests {
 
 PetrichorFront lean_front() {
 	static const PetrichorFront loaded = []() -> PetrichorFront {
 		const char *path = std::getenv("PETRICHOR_LEAN_LIBRARY");
+		if (path && std::string_view(path) == "none") {
+			MESSAGE("PETRICHOR_LEAN_LIBRARY=none, skipping Lean front tests");
+			return nullptr;
+		}
+		CHECK_MESSAGE(path, "set PETRICHOR_LEAN_LIBRARY to the library that `scons lean_library` builds, or `none` to skip");
 		if (!path) {
-			MESSAGE("no PETRICHOR_LEAN_LIBRARY, the library that `scons lean_library` builds");
 			return nullptr;
 		}
 		const PetrichorFront found = load_front(path);

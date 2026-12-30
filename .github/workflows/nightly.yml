@@ -303,6 +303,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           LLVM_PROFILE_FILE: ${{ runner.temp }}/check/%c%p-%m.profraw
+          PETRICHOR_LEAN_LIBRARY: none
         run: |
           tests/compiler/bin/compiler_tests > /dev/null &
           killed=$!
@@ -318,6 +319,7 @@ jobs:
         timeout-minutes: 15
         env:
           LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/compiler/%c%p-%m.profraw
+          PETRICHOR_LEAN_LIBRARY: none
         run: |
           mkdir -p "$RUNNER_TEMP/profiles/compiler"
           tests/compiler/bin/compiler_tests
@@ -328,6 +330,7 @@ jobs:
         timeout-minutes: 30
         env:
           LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/compiler/%c%p-%m.profraw
+          PETRICHOR_LEAN_LIBRARY: none
         run: tests/compiler/bin/compiler_tests --fuzz=1:40
 
       # The official editor, as the full matrix's engine tests take it,

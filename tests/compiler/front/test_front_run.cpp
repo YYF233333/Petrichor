@@ -74,10 +74,13 @@ TEST_CASE("the check of real projects gives the reports that are written down") 
 	if (!lean_front()) {
 		return;
 	}
-	const std::vector<RealProject> projects = real_projects();
-	if (projects.empty()) {
-		MESSAGE("no PETRICHOR_FRONT_PROJECTS, which `python tests/compiler/real_projects.py` prints");
+	const char *configured = std::getenv("PETRICHOR_FRONT_PROJECTS");
+	if (configured && std::string_view(configured) == "none") {
+		MESSAGE("PETRICHOR_FRONT_PROJECTS=none, skipping real project front check");
+		return;
 	}
+	const std::vector<RealProject> projects = real_projects();
+	CHECK_MESSAGE(!projects.empty(), "set PETRICHOR_FRONT_PROJECTS to what `python tests/compiler/real_projects.py` prints, or `none` to skip");
 	for (const RealProject &real : projects) {
 		CAPTURE(real.name);
 		CHECK_MESSAGE(!real.files.empty(), real.name << " is not prepared, see tests/compiler/real_projects.py");

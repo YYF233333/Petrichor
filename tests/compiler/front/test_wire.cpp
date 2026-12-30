@@ -3,6 +3,7 @@
 #include "front/project_files.h"
 
 #include <cstdlib>
+#include <string_view>
 
 using namespace petrichor::tests;
 namespace wire = petrichor::compiler::front::wire;
@@ -68,8 +69,13 @@ TEST_CASE("bytes that end early or are none of the type are refused where they s
 
 TEST_CASE("whole project input and answer agree with Lean") {
 	const char *folder = std::getenv("PETRICHOR_FRONT_SAMPLES");
+	const char *lean = std::getenv("PETRICHOR_LEAN_LIBRARY");
+	if ((folder && std::string_view(folder) == "none") || (!folder && lean && std::string_view(lean) == "none")) {
+		MESSAGE("skipping front wire sample check");
+		return;
+	}
+	CHECK_MESSAGE(folder, "set PETRICHOR_FRONT_SAMPLES to the folder that front-test writes, or `none` to skip");
 	if (!folder) {
-		MESSAGE("no PETRICHOR_FRONT_SAMPLES, the folder that front-test writes");
 		return;
 	}
 	using namespace petrichor::compiler;

@@ -329,7 +329,8 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
         return answers(r) and m.path == r.path and m.line == r.line and at and m.code == r.code
 
     full = parts.runs != {"parser"}
-    broken = {r.path for r in reports if r.code == "syntax" or r.severity == "gap"}
+    syntax = {r.path for r in reports if r.code == "syntax"}
+    broken = syntax | {r.path for r in reports if r.severity == "gap"}
     unsupported = any(r.severity == "error" and not answers(r) for r in reports)
     refuses = lambda m, r: full and r.code == "syntax" and "parser" in parts.finders.get(m.code, ()) and m.path == r.path and 0 <= r.line - m.line <= 1
     missing = []
@@ -356,6 +357,8 @@ def compare(project, reports, parts, r_count, r_wrong, r_states):
         if near:
             left.remove(near[0])
         add(state, where(mark.path, mark.line), f"{mark.code} at `{mark.piece}`", near[:1], name)
+        if state == "hidden":
+            r_wrong["hidden_gap"].append(f"marks behind a syntax error in {project.name.split(':')[0]}" if mark.path in syntax else f"hidden: {name}")
     errors = [r for r in left if r.severity == "error"]
     for r, name in zip(errors, names_of(project, [(r.path, r.line, f"{r.code or 'no code'} without a mark") for r in errors])):
         add("too much" if answers(r) else "gap", where(r.path, r.line), "", [r], name)
@@ -447,7 +450,7 @@ def main():
     failed = ended or much or total["elsewhere"] or total["missed"] or (total["waiting"] and not given.parser)
     if not given.only and not given.parser:
         kind = f"pairs {given.pairs}" if given.pairs else f"mutants {given.mutants}" if given.mutants is not None else "cases"
-        failed |= not states.gaps(kind, lacking + collections.Counter({states.HIDDEN: total["hidden"]}), given.accept)
+        failed |= not states.gaps(kind, lacking + collections.Counter(wrong["hidden_gap"]), given.accept)
     return int(bool(failed) or len(reports) != len(projects))
 
 
