@@ -206,6 +206,7 @@ Writing entries:
 
 ### Fixed
 
+- Runtime reports `BindingTerminated` at the declaration of the member where the engine, GDScript or `get("mate")` reads one by its name whose object has lost its script, where the error was at no line of the program ([21cec5c3](https://github.com/YYF233333/Petrichor/commit/21cec5c3)).
 - Runtime takes the array or dictionary that a scene stores for a member without a value, as for `@export @late var nodes: Array[Node2D]`, where it reported `SlotEmpty` and could lose the nodes ([aa756c57](https://github.com/YYF233333/Petrichor/commit/aa756c57)).
 - Runtime names a type of a script in `WriteRefused` as the compiler does, as in `member way: res://p.pet.Way takes no int 5`, where it wrote `script.in.res_3a_2f_2fp_2epet.Way` ([668be7fb](https://github.com/YYF233333/Petrichor/commit/668be7fb)).
 - Language names the type of each source where they have none in common, as `"int" and "Array"` for `[1, []]`, where it said `"int" have no type in common` ([7f988662](https://github.com/YYF233333/Petrichor/commit/7f988662)).
