@@ -156,6 +156,13 @@ void call(const Function &f, const void *const *p_args, void *r_out) {
 	void *base = count ? const_cast<void *>(p_args[0]) : nullptr;
 	switch (row.kind) {
 		case Builtin::METHOD:
+			if (row.type == GDEXTENSION_VARIANT_TYPE_CALLABLE && count == 1 && std::strcmp(row.what, "get_method") == 0) {
+				f.method(base, p_args + 1, r_out, 0);
+				if (auto &got = *static_cast<StringName *>(r_out); got.is_empty()) {
+					got = callable_method(*static_cast<const Callable *>(base));
+				}
+				break;
+			}
 			// callv and bindv unpack the array (6b1d992 core/variant/callable.cpp:72-85,133-144).
 			if (row.type == GDEXTENSION_VARIANT_TYPE_CALLABLE && count == 2 && f.types[1] == Variant::ARRAY) {
 				const auto &items = *static_cast<const Array *>(p_args[1]);
@@ -177,6 +184,10 @@ void call(const Function &f, const void *const *p_args, void *r_out) {
 			call_any(1, [&](const void *const *p_all, int32_t p_count) { f.method(base, p_all, r_out, p_count); });
 			break;
 		case Builtin::STATIC:
+			if (row.type == GDEXTENSION_VARIANT_TYPE_CALLABLE && count == 2 && std::strcmp(row.what, "create") == 0) {
+				*static_cast<Callable *>(r_out) = create_callable(*static_cast<const Variant *>(p_args[0]), *static_cast<const StringName *>(p_args[1]), f.method);
+				break;
+			}
 			f.method(nullptr, p_args, r_out, int32_t(count));
 			break;
 		case Builtin::STATIC_ANY:

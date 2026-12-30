@@ -1525,7 +1525,7 @@ var heard := 0
 #> needs Godot
 #> call read_only()
 #>   same true true
-#>   false true
+#>   true true
 #> call within_another()
 #>   3
 extends Node
@@ -1534,15 +1534,13 @@ extends Node
 @reflect signal pair(name: StringName, items: Variant)
 
 var list: Array = []
-var lost: Variant = 0
 var input := Expression.new()
 
 func locked() -> Array:
-	var enemy := Node.new()
-	lost = enemy
-	var items: Array = [enemy]
+	var friend := Node.new()
+	add_child(friend)
+	var items: Array = [friend]
 	items.make_read_only()
-	enemy.free()
 	return items
 
 @reflect func same(a: Variant, b: Variant) -> void:
@@ -1555,7 +1553,7 @@ func locked() -> Array:
 	connect("send", Callable(self, "same"))
 	connect("send", Callable(input, "execute"))
 	send.emit(list, self)
-	print(is_instance_valid(list[0]), " ", list[0] == lost)
+	print(is_instance_valid(list[0]), " ", list[0] == get_child(0))
 
 @reflect func grow(name: StringName, items: Array) -> void:
 	items.append(99)
@@ -1566,3 +1564,57 @@ func locked() -> Array:
 	connect("pair", Callable(input, "callv"))
 	pair.emit("execute", outer)
 	print(outer.size())
+
+
+# It could be given neither the list, whose object the engine would follow, nor another list for itself.
+#> 6.1.1c 6.1.2.2a 6.3.2.1h2: with an object in it that is gone the list goes to nobody, and stays as it was
+#> needs Godot
+#> call read_only()
+#>   ! ObjectFreed at `send.emit(list, self)`
+#> call within_another()
+#>   ! ObjectFreed at `pair.emit("execute", outer)`
+#> call after()
+#>   1 false true true
+#>   2 true
+extends Node
+
+@reflect signal send(a: Variant, b: Variant)
+@reflect signal pair(name: StringName, items: Variant)
+
+var list: Array = []
+var outer: Array = []
+var lost: Variant = 0
+var input := Expression.new()
+
+func locked() -> Array:
+	var enemy := Node.new()
+	lost = enemy
+	var items: Array = [enemy]
+	items.make_read_only()
+	enemy.free()
+	return items
+
+@reflect func same(a: Variant, b: Variant) -> void:
+	print("same")
+
+@reflect func read_only() -> void:
+	list = locked()
+	input.parse("x", PackedStringArray(["x"]))
+	connect("send", Callable(self, "same"))
+	connect("send", Callable(input, "execute"))
+	send.emit(list, self)
+	print("not reached")
+
+@reflect func grow(name: StringName, items: Array) -> void:
+	items.append(99)
+
+@reflect func within_another() -> void:
+	outer = [list, self]
+	connect("pair", Callable(self, "grow"))
+	connect("pair", Callable(input, "callv"))
+	pair.emit("execute", outer)
+	print("not reached")
+
+@reflect func after() -> void:
+	print(list.size(), " ", is_instance_valid(list[0]), " ", list[0] == lost, " ", list.is_read_only())
+	print(outer.size(), " ", is_same(outer[0], list))

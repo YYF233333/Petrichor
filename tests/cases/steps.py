@@ -127,6 +127,17 @@ ENGINE = {
                     "the inputs of an Expression", "a list bound to a Callable that a Tween calls", "a list bound to a Callable on a signal that the engine sends",
                     "an object bound to a Callable that a Tween calls", "a list with a type, and one that is locked")},
     ("ch6/freed-callables.pet | the method gets no object from a Callable that goes to the engine later", 'Required object "p_child" is null.'): "`add_child` gets no object",
+    ("ch6/created-callables.pet | with nothing gone it does what the engine's own does, and a call that cannot be is an error",
+     "Error calling method from 'map': '': Instance is null."):
+        "the engine still calls `map`, with an empty Callable, after it has found that 5 is none (6b1d992 core/variant/binder_common.h:554)",
+    **{(f"ch6/freed-copies.pet | {case}", 'Required object "p_child" is null.'): "`add_child` gets no object, as the one in the Callable, the list or the answer is gone"
+       for case in ("a Callable with the object bound can be given away in any way",
+                    "also when the engine takes several lists apart before it gets to the object, or gives the last name itself",
+                    "also behind another signal, or when the lists lie in each other under a name that the engine gives",
+                    "a group is asked for its nodes when the engine calls it, not when it gets the Callable",
+                    "the arguments of a custom monitor", "the arguments in the key of a method track, whether it is new or changed",
+                    "also in such a key that a connection holds until the engine sends its signal",
+                    "what the engine reads from a script or gets back from it", "so it is with what the hooks of a script answer", "a Callable in a property of the engine")},
     ("ch6/freed-in-arrays.pet | `rpc` with settings that came after a call that failed", "Trying to call an RPC while no multiplayer peer is active."): "the first call is to fail",
     ("ch6/freed-in-arrays.pet | `call_recursive` of a TreeItem", 'Parameter "p_item" is null.'): "and so does `move_before`",
     ("ch6/gdscript-functions/main.pet | one of GDScript does not reach a function that wants a signature, and all others get it",
