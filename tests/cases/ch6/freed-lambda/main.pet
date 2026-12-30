@@ -1,0 +1,37 @@
+# A lambda of GDScript is no method that the engine could find by a name, though it has an object and a name.
+extends Node
+
+func lambda(which: StringName) -> Callable:
+	var made := ((load("res://lambdas.gd") as GDScript).unwrap().new() as RefCounted).unwrap()
+	return (made.call(which) as Callable).unwrap()
+
+func bound(which: StringName) -> Callable:
+	var enemy := Node.new()
+	var c := lambda(which).bind(enemy)
+	enemy.free()
+	return c
+
+
+#> 6.1.2.1d1 6.3.2.1h: a lambda of GDScript takes an object that is gone, whatever its name
+#> needs Godot
+#> call called()
+#>   plain false
+#>   named false
+#>   listed add_child false
+#> call sent()
+#>   plain false
+#>   named false
+@reflect signal alone()
+
+@reflect func called() -> void:
+	bound("plain").call()
+	bound("named").call()
+	var enemy := Node.new()
+	var list: Array = [enemy]
+	enemy.free()
+	lambda("listed").bind("add_child", list).call()
+
+@reflect func sent() -> void:
+	connect("alone", bound("plain"))
+	connect("alone", bound("named"))
+	emit_signal("alone")

@@ -7,6 +7,7 @@ import json
 import pathlib
 
 import rows
+from builtin_rows import FORWARDS
 
 RANGES = {
     "int8": (-128, 127),
@@ -82,7 +83,8 @@ class Api:
             return None
         result += "?" if result in self.classes else ""
         borrow = f" borrow [{', '.join(lent)}]" if lent else ""
-        return params, result, f"request engine.call.{cls}.{method['name']}({', '.join(params)}){borrow} yields{''.join(checks)} {{ ok({result}) }}"
+        failure = " failed(Fault) fault" if method["name"] in FORWARDS else ""
+        return params, result, f"request engine.call.{cls}.{method['name']}({', '.join(params)}){borrow} yields{''.join(checks)} {{ ok({result}){failure} }}"
 
 
 def generate(api_path):

@@ -257,7 +257,60 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - A shared dictionary can lose access to a key when its script is removed or the object is freed. With `var d: Dictionary[Unit, int] = {x: 1}`, after `x.set_script(null)` both `d.has(x)` and `d.erase(x)` give `false`, each with two engine errors, and `d.size()` stays 1. The live object should still match by identity (spec §6.1.2 point 3). A freed key may match or miss, either without engine errors. Godot checks the key against the tag before lookup (`6b1d992` `core/variant/dictionary.cpp:228-233`).
 - `d.duplicate(true)` silently drops an entry whose key has been freed. With two entries in a `Dictionary[Node, int]` and one of the nodes freed, the deep copy has one entry. `d.duplicate()` keeps both.
 - A property of the engine that can be `None` takes a freed object as `None` without an error, as in `owner = gone` with a freed `gone: Node`, and so does a nullable parameter. A parameter that cannot be `None` reports `ObjectFreed`, as `add_child(gone)` does, and so does `set("owner", gone)` (spec §6.1.1, §6.3.2 point 1). `Ops.Engine.needsAlive` leaves nullable arguments out.
-- A freed object in an array that a method of the engine hands on item by item is followed by its old pointer, as in `propagate_call("add_child", [gone])`. So it is in Godot. What `callv` hands on is checked, and any other argument goes out without the pointer (`src/library/handed.h`).
+- **A callback that the engine already holds can still crash Godot by following a freed object.** Run each example on a fresh node in the tree (Godot 4.8, `6b1d992`). The script can check a call when it queues it and the connections before it sends a signal. It cannot take a pointer back from the queue or from a connection that the engine invokes itself.
+  - The argument goes away after the call is queued (outside the check in §6.3.2 point 1). Let the next frame run after each method.
+    ```gdscript
+    extends Node
+    @reflect signal plain()
+    @reflect func run() -> void:
+        var enemy := Node.new()
+        call_deferred("add_child", enemy)
+        enemy.free()
+
+    @reflect func queued() -> void:
+        var enemy := Node.new()
+        connect("plain", Callable(self, "add_child").bind(enemy), CONNECT_DEFERRED)
+        plain.emit()
+        enemy.free()
+    ```
+  - The first listener frees the argument of the second during delivery (`core/object/object.cpp:1325-1368`).
+    ```gdscript
+    extends Node
+    @reflect signal plain()
+    @reflect func run() -> void:
+        var enemy := Node.new()
+        connect("plain", Callable(enemy, "free"))
+        connect("plain", Callable(self, "add_child").bind(enemy))
+        plain.emit()
+    ```
+  - The engine sends a signal on its own after the argument has gone away (`scene/main/node.cpp:1471`). Start with a name other than `other`.
+    ```gdscript
+    extends Node
+    @reflect func run() -> void:
+        var enemy := Node.new()
+        connect("renamed", Callable(self, "add_child").bind(enemy))
+        enemy.free()
+        name = "other"
+    ```
+- A signal can be refused with `ObjectFreed` though the freed object would reach only a `Variant`, or nobody (spec §6.3.2 point 1). The check before a send (`src/library/handed.cpp`) runs no listener and no getter, and refuses where it cannot tell, as Godot could crash. Let `enemy` be freed and `plain` be connected to `Callable(self, "add_child").bind(enemy)`:
+  - `rpc("emit_signal", "plain")` and `rpc_id(...)` are refused also where the call only goes to others, after `rpc_config("emit_signal", {"rpc_mode": 1})`, or could not be sent at all. The settings of the node do not answer it. The engine keeps those that it read at the first call (`6b1d992` `modules/multiplayer/scene_rpc_interface.cpp:105-116`), and does not say when that was.
+  - A signal that sends `plain` on is refused also where a listener before that disconnects `add_child`.
+  - A connection with `CONNECT_ONE_SHOT` counts also when its signal is sent for a second time on the way, though Godot can have disconnected it by then. Godot gives out the flags alone, and they are the same where a later `CONNECT_REFERENCE_COUNTED` keeps the connection.
+  - A signal can lead back to itself with other arguments each time, until a listener disconnects it. After 128 such returns the check only asks whether anything that it still leads to is freed, and whether any method there takes a class. Both can be so without the two ever meeting.
+  - A connection to `set_indexed` with a path of several names, as `other:root`, goes by the last one. It is refused if a class of the engine has a property of that name for a node or another object without a `Ref`, though `root` may be a `Variant` of a script here.
+- `call("set_indexed", "other:owner", v)` with a freed `v` sets the `owner` to null without a report, as a connection does with a path to a resource such as `other:texture`. `call("set_indexed", "owner", v)` reports `ObjectFreed`. Finding out what the path leads to would run its getters twice.
+- **A freed object behind `Callable.create(v, name)` crashes Godot if `v` is no object** (spec §6.1.1, §6.3.2 point 1; Godot 4.8, `6b1d992`):
+  ```gdscript
+  extends Node
+  @reflect signal plain()
+  @reflect func run() -> void:
+      var enemy := Node.new()
+      connect("plain", Callable.create(Callable(self, "add_child"), "call").bind(enemy))
+      enemy.free()
+      plain.emit()
+  ```
+  So do `Callable.create(Callable(self, "add_child"), "callv").call(list)`, `Callable.create(Signal(self, "plain"), "emit")` as a listener and `Callable.create(list, "any").call(Callable(self, "add_child"))`. Such a Callable has no `get_object()`, and the engine has no function that gives `v` back (`core/variant/variant_callable.cpp:64-83`). `Callable.create` would have to keep `v` and the name in a table by `hash()`, which stays the same through `bind` and `unbind`. `callable` in `src/library/handed.cpp` would then follow the methods of `Callable`, `Signal` and `Array` that call. One that GDScript has made stays hidden.
+- A signal hands a packed array in a read-only list to GDScript without a copy (spec §4.4.4 point 2). Let `list` be `[PackedInt32Array([1])]` and read-only, and `pair` be connected to `Callable(n, "callv")`. After `pair.emit("grow", list)`, where `grow` of `n` in GDScript appends to its argument, `list[0]` has two items. A call by name hands over a copy. All who hear a signal get the same list, so it cannot be exchanged for one of them.
 - A write by name to an engine property gives no report when the property is read-only (`set("multiplayer", x)`) or the value does not fit (`set("process_priority", x)`), with `x: Variant = "a"`. Both should report `WriteRefused` at the `set(...)` (spec §6.3.2 point 1).
 - A peer beyond 32 bits sends to everyone: `hit.rpc_id(1 << 33, 1)`, `rpc_id(1 << 33, "hit", 1)` and `Callable(n, "hit").rpc_id(1 << 33, 1)` all go out as `rpc`, as the engine cuts the number off to 0 (`_rpc_id_bind`, `scene/main/node.cpp`, `6b1d992`). Spec §6.2 point 2 has it refused before. The dumped API gives no width for this parameter, so it needs a line in `src/compiler/binding_metadata.txt`, and `callable_rpc` in `src/library/byname.cpp` a check of its own.
 - GDScript cannot send through a method that it reads from an object of this language: `enemy.hit.rpc(7)` ends with `Nonexistent function 'rpc' in base 'Callable'`, while `enemy.rpc("hit", 7)` and `Callable(enemy, "hit").rpc(7)` send. Spec §6.3.2 point 1 has the read give a Callable that belongs to the script instance, and an extension has no way to answer `rpc` for one (`GDExtensionCallableCustomInfo2`, `6b1d992`). Whether a method with `@rpc` gives the engine's own Callable instead waits for the owner.

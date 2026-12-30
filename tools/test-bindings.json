@@ -19,6 +19,7 @@
     "FileAccess",
     "GDExtension",
     "GDExtensionManager",
+    "MultiplayerAPI",
     "Node",
     "OS",
     "Object",
@@ -42,6 +43,7 @@
     "ScriptLanguageExtensionProfilingInfo",
     "TextEdit",
     "Texture2D",
+    "TreeItem",
     "WeakRef",
     "WorkerThreadPool"
   ]

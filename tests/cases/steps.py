@@ -111,6 +111,17 @@ ENGINE = {
     **{("ch6/rpc-ends/main.pet | the other end can be GDScript, with methods of the same names in any order", f"RPC - 'Node::{text}"): why
        for text, why in (("alpha': Cannot convert argument 2 from int to int", "the enum has no case 5"),
                          ("mid': Cannot convert argument 2 from Array to Array", "the array that arrives has no type"))},
+    ("ch6/freed-connections.pet | a method of a script turns the object away itself, so the others get the signal",
+     "Error calling from signal 'plain' to callable: 'Node::takes': Cannot convert argument 1 from Object to Object."):
+        "the engine sends the signal, so it reports who does not take it",
+    **{(f"ch6/freed-in-arrays.pet | {case}", 'Required object "p_child" is null.'): "`add_child` gets no object, as the one in the array is gone"
+       for case in ("`call_thread_safe`", "`call_deferred_thread_group`", "`call_group`", "`call_group_flags`", "`rpc` that runs here", "`rpc` with settings that came after a call that failed", "`rpc` of the MultiplayerAPI",
+                    "`propagate_call` for a node and the one below", "`propagate_call` of `callv`", "`propagate_call` by its name", "`propagate_call` through a bare Callable",
+                    "the inputs of an Expression", "a list bound to a Callable that a Tween calls", "a list bound to a Callable on a signal that the engine sends",
+                    "an object bound to a Callable that a Tween calls", "a list with a type, and one that is locked")},
+    ("ch6/freed-callables.pet | the method gets no object from a Callable that goes to the engine later", 'Required object "p_child" is null.'): "`add_child` gets no object",
+    ("ch6/freed-in-arrays.pet | `rpc` with settings that came after a call that failed", "Trying to call an RPC while no multiplayer peer is active."): "the first call is to fail",
+    ("ch6/freed-in-arrays.pet | `call_recursive` of a TreeItem", 'Parameter "p_item" is null.'): "and so does `move_before`",
 }
 # What a case still holds when Godot ends, by the spec: case -> (the lines that are printed then, why).
 KEPT = {

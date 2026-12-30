@@ -921,6 +921,8 @@ open Types
 
 def stateful : List String := [{names(builtin_rows.STATEFUL)}]
 
+def forwards : List String := [{names(builtin_rows.FORWARDS)}]
+
 def items : Builtin → Option Nat
 {items}
   | _ => none

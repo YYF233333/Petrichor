@@ -198,9 +198,9 @@ import builtin_rows
 import gen_library
 
 engine_rows = env.Command(
-    [build_dir + "/gen/library/builtins.gen.inc", "build/gen/lean/builtins.e"],
+    [build_dir + "/gen/library/builtins.gen.inc", "build/gen/lean/builtins.e", build_dir + "/gen/ops/forwards.gen.inc"],
     [File(api_file), File("src/library/builtin_rows.py"), File("src/fresh.py")],
-    Action(lambda target, source, env: builtin_rows.generate(str(source[0]), str(target[0]), str(target[1])), "Generating $TARGETS"),
+    Action(lambda target, source, env: builtin_rows.generate(str(source[0]), *map(str, target)), "Generating $TARGETS"),
 )
 # A standalone Lean build can replace the shared builtins.e with the default API's rows.
 AlwaysBuild(engine_rows)

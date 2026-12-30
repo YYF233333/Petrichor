@@ -449,7 +449,7 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 		return failed(r_payload, "SignalSourceGone");
 	}
 	library::Handed handed(args);
-	if (!handed.prepare(source, "emit_signal")) {
+	if (!handed.prepare(source, library::Forward::EMIT)) {
 		return failed(r_payload, "ObjectFreed");
 	}
 	if (signal.binding && !PetInstance::live(signal.binding)) {
