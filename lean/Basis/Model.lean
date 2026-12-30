@@ -12,6 +12,7 @@ import Basis.EngineKeys
 import Basis.EngineContainers
 import Basis.EngineEvaluation
 import Basis.EngineLifecycle
+import Basis.EngineTasks
 import Basis.EngineMatch
 import Basis.EngineConstruct
 import Basis.Test

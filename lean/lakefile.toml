@@ -73,7 +73,7 @@ roots = [
   "Basis.Able", "Basis.Audit", "Basis.Behaviors", "Basis.BehaviorsKeys", "Basis.BehaviorsContainers", "Basis.BehaviorsSyntax",
   "Basis.BehaviorsEvaluation", "Basis.BehaviorsLifecycle", "Basis.Construct", "Basis.Convert", "Basis.Determined", "Basis.Exhaust",
   "Basis.Form", "Basis.Infer", "Basis.Keys", "Basis.Model", "Basis.Operators", "Basis.Question", "Basis.Ranks", "Basis.Select", "Basis.Stands",
-  "Basis.Lifecycle", "Basis.ReadTime", "Basis.Syntax", "Basis.Test", "Basis.Upcast", "Basis.Whole",
+  "Basis.Lifecycle", "Basis.BehaviorsTasks", "Basis.Tasks", "Basis.ReadTime", "Basis.Syntax", "Basis.Test", "Basis.Upcast", "Basis.Whole",
 ]
 moreLeanArgs = ["-DwarningAsError=true"]
 
@@ -81,7 +81,7 @@ moreLeanArgs = ["-DwarningAsError=true"]
 name = "BasisAnswers"
 roots = [
   "Basis.Engine", "Basis.EngineAble", "Basis.EngineConstruct", "Basis.EngineContainers", "Basis.EngineConvert", "Basis.EngineInfer",
-  "Basis.EngineEvaluation", "Basis.EngineKeys", "Basis.EngineLexical", "Basis.EngineLifecycle", "Basis.EngineMatch", "Basis.EngineOps", "Basis.EngineRanks", "Basis.EngineTypes",
+  "Basis.EngineEvaluation", "Basis.EngineKeys", "Basis.EngineLexical", "Basis.EngineLifecycle", "Basis.EngineMatch", "Basis.EngineOps", "Basis.EngineRanks", "Basis.EngineTasks", "Basis.EngineTypes",
 ]
 needs = ["godot_answers"]
 moreLeanArgs = ["-DwarningAsError=true"]
