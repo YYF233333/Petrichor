@@ -63,9 +63,17 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
     | `d.duplicate(true)` | 12,000 | 15,000 |
     | `Variant(tree)` | 20,000 | 30,000 |
     | Releasing `d` alone | 50,000 | 100,000 |
+    | `Variant(link)` | 10,000 | 20,000 |
+    | `Link.try_from(d)` | 9,000 | 12,000 |
+    | Freezing `link` in `{link: 1}` | 20,000 | 40,000 |
+    | `[link].duplicate(true)` | 20,000 | 40,000 |
+
+    The last four rows use the same setup (12-30) with `Link` declaring `var v: int = 0` and `var next: Link? = None`. Each level adds `Link(v = i, next = link)` to `Link()` or `{"v": i, "next": d}` to `{}`.
 
 ## Language
 
+- A recursive generic whose type arguments grow at each step is legal (§3.6.1). For example, `enum Chain[X] { End, Link(x: X, tail: Chain[Array[X]]) }` still gives `[unsupported] it would need instances with larger and larger type arguments`, even with the tail inside an array (`Front/Build/Generic/Needs.lean`).
+- Spec §8.2.1 lists the products and sums without a held part among the types that carry no holding, and does not except one that contains itself by value, as `struct Link: var next: Link? = None`. The compiler and `Program.owns` give it a holding, as its layers are memory of their own. No script can see the difference. The list needs the exception, which waits for the next change of the spec that the owner decides.
 - After 0.3.1's migration batches, when there is room: a node whose engine class is more derived than its script's native base is typed as both. The engine attaches such a script to any node of a derived class (`modules/gdscript/gdscript.cpp:415-419`, `ed1daf0`). Agreed with the owner on 11-29; the spec is written when the implementer starts.
   - It applies to the types the scenes give: `$X`, `%X`, literal `get_node` paths and stored values. `self` in the script stays the script's class, since the script may sit on other nodes.
   - Members of both are found, and the node fits places of either type. Scenes that give different engine classes give their common base, as now.
