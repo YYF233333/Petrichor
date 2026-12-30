@@ -4,6 +4,7 @@
 
 #include <godot_cpp/core/object.hpp>
 
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
