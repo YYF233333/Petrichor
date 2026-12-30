@@ -310,6 +310,28 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
       plain.emit()
   ```
   So do `Callable.create(Callable(self, "add_child"), "callv").call(list)`, `Callable.create(Signal(self, "plain"), "emit")` as a listener and `Callable.create(list, "any").call(Callable(self, "add_child"))`. Such a Callable has no `get_object()`, and the engine has no function that gives `v` back (`core/variant/variant_callable.cpp:64-83`). `Callable.create` would have to keep `v` and the name in a table by `hash()`, which stays the same through `bind` and `unbind`. `callable` in `src/library/handed.cpp` would then follow the methods of `Callable`, `Signal` and `Array` that call. One that GDScript has made stays hidden.
+- **A freed object that is bound to a `Callable` still crashes Godot where the `Callable` itself is handed on** (spec §6.1.1, §6.3.2 point 1; Godot 4.8, `6b1d992`). `rebind` in `src/library/handed.cpp` cleans one that a call gives to the engine directly. A signal can neither exchange what it sends nor what a connection holds, and `unpack` then skips a `Callable` within a list:
+  ```gdscript
+  extends Node
+  @reflect signal plain()
+  @reflect func run() -> void:
+      (Engine.get_main_loop() as SceneTree).unwrap().root.add_child(self)
+      var enemy := Node.new()
+      var c := Callable(self, "add_child").bind(enemy)
+      connect("plain", Callable(self, "connect").bind("renamed", c))
+      enemy.free()
+      plain.emit()
+      name = "other"
+  ```
+  So do, each with `enemy` freed first:
+  - `Callable(tween, "tween_callback").bind(c)` as a listener;
+  - `pair.emit("connect", ["renamed", c])` with `pair` connected to `Callable(self, "callv")`;
+  - `x.call()` of an `Expression` that a signal gives `[c]`;
+  - `Callable(self, "callv").bind("connect", ["child_entered_tree", c.unbind(1)])` connected to `renamed`;
+  - `Callable(self, "callv").bind([enemy])` connected to a signal of the engine that sends the name of the method, as `animation_started` with an animation called `add_child`.
+
+  Do not add a case for each. Find one rule for whatever a value leads to, with `Callable.create` above.
+- A list with a freed object can lose its entry in a bare dictionary. Where nobody can be given a copy, the pointer is taken out of the list itself (`forget_pointers` in `src/library/handed.cpp`), and Godot hashes an object by its pointer (`6b1d992` `core/variant/variant.cpp:2983-2985`). After `d[list] = 42` and `enemy.free()`, sending `list` to `execute` of an `Expression`, or `connect("renamed", Callable(self, "callv").bind("heard", list))`, leaves `d.has(list)` and `d.erase(list)` at `false` with `d.size()` at 1.
 - A signal hands a packed array in a read-only list to GDScript without a copy (spec §4.4.4 point 2). Let `list` be `[PackedInt32Array([1])]` and read-only, and `pair` be connected to `Callable(n, "callv")`. After `pair.emit("grow", list)`, where `grow` of `n` in GDScript appends to its argument, `list[0]` has two items. A call by name hands over a copy. All who hear a signal get the same list, so it cannot be exchanged for one of them.
 - A write by name to an engine property gives no report when the property is read-only (`set("multiplayer", x)`) or the value does not fit (`set("process_priority", x)`), with `x: Variant = "a"`. Both should report `WriteRefused` at the `set(...)` (spec §6.3.2 point 1).
 - A peer beyond 32 bits sends to everyone: `hit.rpc_id(1 << 33, 1)`, `rpc_id(1 << 33, "hit", 1)` and `Callable(n, "hit").rpc_id(1 << 33, 1)` all go out as `rpc`, as the engine cuts the number off to 0 (`_rpc_id_bind`, `scene/main/node.cpp`, `6b1d992`). Spec §6.2 point 2 has it refused before. The dumped API gives no width for this parameter, so it needs a line in `src/compiler/binding_metadata.txt`, and `callable_rpc` in `src/library/byname.cpp` a check of its own.
