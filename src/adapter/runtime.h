@@ -1,5 +1,7 @@
 #pragma once
 
+#include "adapter/exports.h"
+#include "adapter/signal.h"
 #include "adapter/text.h"
 #include "exec/domain.h"
 #include "exec/exec.h"
@@ -13,12 +15,16 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -48,6 +54,13 @@ struct Property;
 struct PreloadedValue;
 
 struct TaskRecord;
+
+struct OwnerState {
+	std::map<uint64_t, TaskRecord *> children;
+	std::map<uint64_t, TaskRecord *> stopped_children;
+	bool closed = false;
+	bool deferred = false; // The next to go was still on the stack, and whoever ends it queues the one behind it.
+};
 
 // Identity at the host boundary. Core-K lays out the two arms of Ctx.
 struct Ctx {
@@ -84,6 +97,7 @@ struct TaskRecord {
 	const uint64_t id;
 	const Ctx owner;
 	const uint64_t owner_id;
+	TaskRecord *owner_task = nullptr;
 	uint64_t root = 0;
 	uint64_t receiver = 0;
 	std::vector<const exec::TypeRecord *> outputs; // Runtime::records owns these across image unloads.
@@ -115,15 +129,26 @@ struct TaskRecord {
 	uint64_t ticket = 0;
 	exec::Outcome outcome;
 
+	TaskRecord *thread_prev = nullptr;
+	TaskRecord *thread_next = nullptr;
+	bool thread_linked = false;
+	TaskRecord *recv_prev = nullptr;
+	TaskRecord *recv_next = nullptr;
+	bool recv_linked = false;
+	bool deferred = false;
+
+	OwnerState owned;
+	struct Observer {
+		uint64_t ticket;
+		size_t index;
+		size_t watch_slot;
+	};
+	std::list<Observer> observers;
+
 	explicit TaskRecord(Ctx p_owner);
 	~TaskRecord();
-	bool closing() const { return stage != DONE && (plan != NONE || stage == DECIDED || stage == FINISHING || stage == DRAINING); }
+	bool closing() const { return stage != DONE && (plan != NONE || stage == FINISHING || stage == DRAINING); }
 	bool belongs_to(Ctx p_ctx) const { return !root && owner_id == p_ctx.id(); }
-	void cancel(uint64_t p_reason) {
-		if ((stage == RUNNING || stage == PARKED) && plan == NONE) {
-			plan = p_reason;
-		}
-	}
 };
 
 class TaskRef {
@@ -148,6 +173,29 @@ public:
 	TaskRecord *operator->() const { return value; }
 	TaskRecord &operator*() const { return *value; }
 	explicit operator bool() const { return value; }
+};
+
+struct Retired {
+	std::shared_ptr<const exec::Image> image;
+	const exec::Class *cls = nullptr;
+	std::unique_ptr<exec::Slot[]> members;
+	std::vector<std::shared_ptr<ScriptConnection>> connections;
+	std::vector<std::weak_ptr<ScriptConnection>> incoming;
+	Batches batches;
+	size_t next_incoming = 0;
+	size_t next_connection = 0;
+	const exec::Class *cur_cls = nullptr;
+	size_t cur_member = 0;
+
+	Retired(std::shared_ptr<const exec::Image> p_image, const exec::Class *p_cls, std::unique_ptr<exec::Slot[]> p_members, std::vector<std::shared_ptr<ScriptConnection>> p_connections, std::vector<std::weak_ptr<ScriptConnection>> p_incoming, Batches p_batches) :
+			image(std::move(p_image)),
+			cls(p_cls),
+			members(std::move(p_members)),
+			connections(std::move(p_connections)),
+			incoming(std::move(p_incoming)),
+			batches(std::move(p_batches)),
+			cur_cls(p_cls),
+			cur_member(p_cls ? p_cls->members.size() : 0) {}
 };
 
 // The arguments that the host can give to an entry, behind the Ctx and the owner, if it takes one.
@@ -227,11 +275,14 @@ public:
 	exec::Slot run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::string &r_why);
 	// A method list takes the result directly from the outcome. A field takes it in r_field.
 	exec::Outcome run_initializer(exec::Thread &p_thread, exec::EntryRef p_entry, Ctx::Evaluation p_evaluation, exec::Slot *r_field = nullptr);
-	// The binding ends and its root(b) closes: the tasks it owns or runs a
-	// method of stop with OWNER_FREED (spec §5.3.3).
-	void close_root(uint64_t p_binding);
+	// The binding ends and its root(b) closes: queues own tasks and returns external
+	// signal waiters so the caller can enqueue them behind the instance's members.
+	std::vector<TaskRef> close_root(uint64_t p_binding);
+	void enqueue_tasks(std::vector<TaskRef> p_tasks);
+	void source_freed(uint64_t p_source);
+	void enqueue_retired(Retired p_retired);
 	// At a safe handoff on this thread, also before it leaves the language.
-	void drain(bool p_leaving = false);
+	bool drain(bool p_leaving = false);
 
 	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count, const library::Lent *p_payload = nullptr);
 	bool ticket_live(uint64_t p_ticket);
@@ -272,49 +323,116 @@ private:
 	};
 	struct Wait {
 		TaskRef task;
-		uint64_t source;
-		uint64_t binding;
-		uint64_t ticket;
+		uint64_t source = 0;
+		uint64_t binding = 0;
+		uint64_t ticket = 0;
 		godot::StringName signal;
 		godot::Callable callable;
+		std::weak_ptr<ScriptConnection> internal_conn;
 		TaskRef target;
-		std::map<uint64_t, size_t> watching;
 		size_t index = 0;
-		bool queued = false;
 		bool raw = false;
 		const exec::TypeRecord *payload = nullptr;
-		explicit Wait(const TaskRef &p_task) : task(p_task), source(0), binding(0), ticket(0) {}
+
+		Wait *src_prev = nullptr;
+		Wait *src_next = nullptr;
+		bool src_linked = false;
+
+		struct Watched {
+			TaskRef task;
+			std::list<TaskRecord::Observer>::iterator at;
+		};
+		std::vector<Watched> watching;
+
+		explicit Wait(const TaskRef &p_task) : task(p_task) {}
 		void disconnect() const;
 		bool ready() const;
-		void select(const TaskRef &p_target, size_t p_index);
-		void published(const TaskRef &p_target);
+		void select(const TaskRef &p_target, size_t p_index, std::vector<TaskRef> &r_drop, TaskRecord *p_skip = nullptr);
+		bool published(const TaskRef &p_target, size_t p_index, size_t p_watch_slot, std::vector<TaskRef> &r_drop);
+		void unwatch_all(std::vector<TaskRef> &r_drop, TaskRecord *p_skip = nullptr);
+	};
+
+	struct Batch {
+		std::vector<uint64_t> wave;
+		size_t wave_head = 0;
+		std::vector<uint64_t> wake;
+		size_t wake_head = 0;
+	};
+	struct WorkItem;
+	struct ThreadWork;
+	struct DrainScope;
+	static ThreadWork &thread_work();
+	struct DirectOwner {
+		OwnerState *state = nullptr;
+		bool closed = false;
+		TaskRecord *task = nullptr;
+	};
+	struct TaskList {
+		TaskRecord *head = nullptr;
+		TaskRecord *tail = nullptr;
+	};
+	struct WaitList {
+		Wait *head = nullptr;
+		Wait *tail = nullptr;
 	};
 
 	std::mutex mutex;
 	std::map<const exec::TypeRecord *, godot::Dictionary> enum_tables;
 	uint64_t next_ticket = 1;
-	std::map<uint64_t, Wait> waits;
-	std::vector<TaskRef> tasks; // In adoption order.
-	std::map<uint64_t, std::map<uint64_t, Failure>> debts;
+	uint64_t seal_epoch = 0; // A place found in a tree of tasks holds until something else is closed.
+	std::unordered_map<uint64_t, Wait> waits;
+	std::unordered_map<uint64_t, WaitList> waits_by_binding;
+	std::unordered_map<uint64_t, WaitList> waits_by_source;
+	std::unordered_set<uint64_t> watched_sources;
+	std::unordered_map<std::thread::id, TaskList> tasks_by_thread;
+	std::unordered_map<uint64_t, TaskList> by_receiver;
+	std::unordered_map<uint64_t, OwnerState> roots;
+	std::unordered_map<uint64_t, OwnerState> syncs;
+	std::unordered_map<uint64_t, std::map<uint64_t, Failure>> debts;
+	std::unordered_map<std::thread::id, std::vector<TaskRef>> foreign_inbox;
+	std::atomic<bool> foreign_pending{ false };
 
 	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args, const char *&r_error);
 	void answer(const TaskRef &p_task, std::vector<exec::Slot> p_value, exec::Slot p_fault);
-	void settle(const TaskRef &p_task, exec::Outcome p_outcome);
+	void settle(const TaskRef &p_task, exec::Outcome p_outcome, bool p_enqueue = true);
 	void collect(uint64_t p_owner, const Types &p_outputs, exec::Outcome &r_outcome);
 	void finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outcome);
 	uint64_t open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload, bool p_raw = false);
+	void watch_source(uint64_t p_id, godot::Object *p_source);
 	uint64_t observe(const TaskRef &p_task, const std::vector<TaskRef> &p_targets);
-	void receive(Wait &p_wait);
-	void stop(const TaskRef &p_task, uint64_t p_reason);
+	void receive(Wait &p_wait, bool p_enqueue = true);
+	void prepare_combinator(Wait &p_wait, exec::Outcome &r_outcome, bool &r_cancelled, uint64_t &r_reason, bool &r_needs_report);
+	void stop(const TaskRef &p_task, uint64_t p_reason, bool p_enqueue = true);
 	void convert(TaskRecord &r_task);
 	bool bind_task(const exec::Image &p_image, uint32_t p_request, const Types &p_types, exec::RequestFn &r_fn, std::string &r_error);
 	static uint32_t builtin(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	void on_fault(const exec::EntryInfo &p_entry, exec::Slot p_fault, exec::Raised &r_at) override;
+
 	// Under mutex. No call to a script, no destruction of values.
-	void seal(Ctx p_owner);
-	void seal();
-	TaskRef first();
+	void link_task(TaskRecord *p_task);
+	void unlink_task(TaskRecord *p_task, std::vector<TaskRef> &r_drop);
+	void link_wait(Wait &r_wait);
+	void unlink_wait(Wait &r_wait);
+	bool cancel_task(TaskRecord *p_task, uint64_t p_reason);
+	void propagate_cancel(const std::vector<TaskRecord *> &p_roots);
+	void seal_owner(Ctx p_owner);
+	DirectOwner direct_owner_locked(TaskRecord *p_task);
+	void erase_owner_if_idle_locked(TaskRecord *p_task);
+	TaskRecord *owner_head_locked(const DirectOwner &p_owner, TaskRecord *p_candidate);
+	TaskRef owner_ready_locked(const DirectOwner &p_owner);
+	bool combinator_blocked_locked(TaskRecord *p_task);
+	TaskRecord *locate_leaf_locked(TaskRecord *p_task, TaskRef &r_cursor, uint64_t &r_epoch, bool &r_blocked);
+	TaskRef publish_locked(TaskRecord *p_task, Batch &r_batch, std::vector<TaskRef> &r_drop);
 	bool foreign_root(uint64_t p_root) const;
+
+	void enqueue_local_task(TaskRef p_task);
+	void enqueue_local_batch(Batch p_batch);
+	void pull_foreign(ThreadWork &r_work);
+	bool cancel_leaving_thread(ThreadWork &r_work, bool p_initial);
+	void step_retired(ThreadWork &r_work);
+	void step_task(ThreadWork &r_work);
+	void step_batch(ThreadWork &r_work);
+
 	void report(exec::Slot p_fault, exec::Raised &r_at, const std::string &p_entry);
 	void say(exec::Slot p_fault, const exec::Place *p_place, const std::string &p_entry, const std::string &p_what);
 

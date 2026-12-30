@@ -1,0 +1,20 @@
+extends Node
+# §5.3.5: connections of a preloaded resource that lead back to it. Nothing but the end of the game takes that circle apart.
+
+
+#> 5.3.5 4.3.1.4: a loaded resource in a circle is let go as the game ends, though an object that it calls goes with the first of two connections
+#> needs Godot
+#> call f()
+#>   lambda
+#>   hears
+#>   hears
+#>   told
+@reflect func f() -> void:
+	var r := preload("registry.tres")
+	var a := Hearer.new()
+	r.told.connect(func():
+		print("lambda")
+		a.hear(r))
+	r.told.connect(a.hear.bind(r))
+	r.told.emit()
+	print("told")

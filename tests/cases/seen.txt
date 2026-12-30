@@ -686,3 +686,24 @@ review | ch6/stored-values/main.pet | 6.1.2.1a 6.1.1b 6.5.1.3 6.5.2.1b: an enum 
 review | ch6/stored-values/main.pet | 6.1.1d 6.1.2.1a 6.5.1.4 6.5.2.1b: `null` fills in what can be `None`, and another kind of value nothing
 review | ch6/stored-values/main.pet | 6.1.2.1 6.1.2.2c 6.1.2.2e 6.5.2.1b: the engine gives a container the tag of the one that it finds there, and an empty one is stored as well
 review | ch6/stored-values/main.pet | 6.1.2.1 6.5.2.1b: of a container that it cannot convert, the engine reports it and leaves an empty one with the tag
+review | ch4/release-follows.pet | 4.3.1.4: objects that go from an array let go of their members from the front
+review | ch4/release-follows.pet | 4.3.1.4: an object in a member lets go of its own members before the outer one lets go of the next
+review | ch4/release-follows.pet | 4.3.1.2d 4.3.1.2e 4.3.1.4 5.3.2.2a: so does an object in a variable, however the function or the task ends
+review | ch5/what-follows.pet | 5.3.4.3 5.3.4.3b: what is decided first is out first, and not what was made first
+review | ch5/what-follows.pet | 5.3.4.3c: who waits for one that has gone on comes before the next that waited for the same
+review | ch5/what-follows.pet | 5.3.3c 5.3.2.2a 4.3.1.2e: when a source goes, who began to wait last is released first, and has let go of everything before the next
+review | ch5/what-follows.pet | 5.3.2.2b 5.3.3c: tasks of the same owner go in the order in which they were started, whoever began to wait last
+review | ch5/freed-with-tasks.pet | 5.3.2.2a 4.3.1.4 5.3.3b: an object's task lets go of what it holds before the object lets go of its members
+review | ch5/freed-with-tasks.pet | 5.3.2.2b 4.3.1.4 5.3.1a3: the children of a node go from the last to the first, each with its tasks and then its members
+review | ch5/freed-with-tasks.pet | 5.3.2.2b 5.3.1a3: whichever of them has the oldest task
+review | ch5/freed-with-tasks.pet | 5.3.3c 5.3.2.2: the source that goes first has its tasks released first, and of these the last to wait
+review | ch5/what-follows-long.pet | 5.3.2.2b 4.3.1.4: many nodes go with the one above them, each with an object that has something to do as it goes
+review | ch5/what-follows-long.pet | 5.3.2.2b 5.3.3b 5.3.3c: many tasks are stopped with the source of their signal, or with the node above their owners
+review | ch5/what-follows-long.pet | 5.3.4.1 5.3.4.3 5.3.4.3b: tasks in a row, each waiting for the one before, end or are stopped from the front, and so do combinations
+review | ch5/what-follows-long.pet | 5.3.2.2b 5.3.4.3c 5.3.5.2c: many owners with a task each: all go on, are freed one by one, or lose the source, in the right order
+review | ch5/what-follows.pet | 5.3.4.3 5.3.4.3c 4.3.1.2: a result that nobody takes goes before the next who waited goes on
+review | ch5/what-follows.pet | 5.3.4.2e 5.3.4.3b 4.3.1.2: the result of an input that only the combination has kept goes as that is decided
+review | ch5/freed-with-tasks.pet | 5.3.2.2b 5.3.1c1 5.3.4.1: a task that is stopped, but behind one that is still being released, is not forgotten when it gets another owner
+review | ch5/freed-with-tasks.pet | 5.3.6.2: a thread that ends lets go of a task that was started while it did so
+review | ch5/closing-circle/main.pet | 5.3.5 4.3.1.4: a loaded resource in a circle is let go as the game ends, though an object that it calls goes with the first of two connections
+review | ch5/freed-with-tasks.pet | 5.3.3b 5.3.3c 4.3.1.4: an object that goes finishes its own tasks, lets go of its members, and only then stops those that wait for its signals

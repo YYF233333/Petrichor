@@ -27,7 +27,7 @@ void PetLanguage::_finish() {
 	runtime.drain(true);
 	do {
 		clear_statics(runtime.project()); // While their scripts are there, whose code can run with it.
-	} while (PetInstance::drain_members());
+	} while (runtime.drain());
 	PetScript::finish();
 	runtime.drain(true); // A game of artifacts alone has no script of the project to finish.
 }

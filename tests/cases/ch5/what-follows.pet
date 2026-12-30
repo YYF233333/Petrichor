@@ -1,0 +1,628 @@
+#> each case is a program
+# §5.3 with A1.2: what follows from one step comes before all that was left to do, and in itself in the order
+# in which it came about. In GDScript each of these things happens at once, which gives the same.
+
+
+#> 5.3.4.3 5.3.4.3b: what is decided first is out first, and not what was made first
+#> call later()
+#>   1
+#> call earlier()
+#>   1
+signal go()
+
+# `h` is decided by `x` itself, `k` only by `j`.
+async func made_later() -> void:
+	var x := Task.of(go)
+	var j := Task.any([x])
+	var k := Task.any([j])
+	var h := Task.any([x])
+	var r := Task.any([k, h])
+	go.emit()
+	print(await r)
+
+async func made_earlier() -> void:
+	var x := Task.of(go)
+	var j := Task.any([x])
+	var h := Task.any([x])
+	var k := Task.any([j])
+	var r := Task.any([k, h])
+	go.emit()
+	print(await r)
+
+@reflect func later() -> void:
+	made_later().detach()
+
+@reflect func earlier() -> void:
+	made_earlier().detach()
+
+
+#> 5.3.4.3 5.3.4.3b 5.3.4.1: the same behind `settled` and behind `all`
+#> call by_settled()
+#>   1
+#> call by_all()
+#>   1
+signal go()
+
+async func behind_settled() -> void:
+	var x := Task.of(go)
+	var j := x.settled()
+	var k := Task.any([j])
+	var h := Task.any([x])
+	var r := Task.any([k, h])
+	go.emit()
+	print(await r)
+
+async func behind_all() -> void:
+	var x := Task.of(go)
+	var j := Task.all([x])
+	var k := Task.any([j])
+	var h := Task.any([x])
+	var r := Task.any([k, h])
+	go.emit()
+	print(await r)
+
+@reflect func by_settled() -> void:
+	behind_settled().detach()
+
+@reflect func by_all() -> void:
+	behind_all().detach()
+
+
+#> 5.3.4.3b 5.3.4.2e: of rows of several lengths the shortest is through first, of equal ones the one made first
+#> call f()
+#>   2
+#>   0
+signal go()
+
+async func waits() -> void:
+	await go
+
+func rooted(t: Task[int]) -> Task[int]:
+	t.detach()
+	return t
+
+func row(x: Task[void], n: int) -> Task[int]:
+	var t := rooted(Task.any([x]))
+	for i in n - 1:
+		t = rooted(Task.any([t]))
+	return t
+
+async func show(ts: Array[Task[int]]) -> void:
+	print(await Task.any(ts))
+
+@reflect func f() -> void:
+	var x := waits()
+	x.detach()
+	show([row(x, 3), row(x, 2), row(x, 1)]).detach()
+	show([row(x, 2), row(x, 2)]).detach()
+	go.emit()
+
+
+#> 5.3.4.3 5.3.4.3b 5.3.4.3c: those who wait go on when all combinations are out, and what follows from one of them comes before the next
+#> call f()
+#>   x
+#>   after x
+#>   j
+#>   k
+#>   emitted
+signal go()
+
+async func after(t: Task[void], text: String) -> void:
+	await t
+	print(text)
+
+async func after_any(t: Task[int], text: String) -> void:
+	await t
+	print(text)
+
+@reflect func f() -> void:
+	var x := Task.of(go)
+	var one := after(x, "x")
+	var j := Task.any([x])
+	var k := Task.any([j])
+	var last := after_any(k, "k")
+	var middle := after_any(j, "j")
+	var follower := after(one, "after x")
+	go.emit()
+	print("emitted")
+
+
+#> 5.3.4.3c: who waits for one that has gone on comes before the next that waited for the same
+#> call f()
+#>   1
+#>   3
+#>   4
+#>   2
+#>   5
+#> call g()
+#>   1
+#>   3
+#>   2
+signal go()
+
+async func job() -> void:
+	await go
+
+async func watch(t: Task[void], n: int) -> void:
+	await t
+	print(n)
+
+@reflect func f() -> void:
+	var t := job()
+	var a := watch(t, 1)
+	var b := watch(t, 2)
+	var c := watch(a, 3)
+	var d := watch(c, 4)
+	var e := watch(b, 5)
+	go.emit()
+
+@reflect func g() -> void:
+	var t := job()
+	var a := watch(t, 1)
+	var c := watch(a, 3)
+	var b := watch(t, 2)
+	go.emit()
+
+
+#> 5.3.4.1 5.3.4.3c 5.3.2.2c: whether what they wait for ends, is stopped or fails, and each lets go of its own before anyone hears of it
+#> call ends()
+#>   drop 1
+#>   drop 1.1
+#>   drop 1.1.1
+#>   drop 1.2
+#>   drop 2
+#>   drop 2.1
+#>   end
+#> call stops()
+#>   drop 1
+#>   drop 1.1
+#>   drop 1.1.1
+#>   drop 1.2
+#>   drop 2
+#>   drop 2.1
+#>   end
+#> call fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   drop 1
+#>   drop 1.1
+#>   drop 1.1.1
+#>   drop 1.2
+#>   drop 2
+#>   drop 2.1
+#>   end
+signal go()
+
+# Each task has an owner of its own, so none of them is behind another as its sibling.
+class Owner:
+	func takes(t: Task[void]) -> Task[void]:
+		t.detach()
+		return t
+
+var owners: Array[Owner] = []
+
+async func job(zero: int) -> void:
+	await go
+	if zero == 0:
+		print(1 / zero)
+
+async func holds(t: Task[void], n: String) -> void:
+	var held := Item.new(n)
+	await t
+
+func watch(t: Task[void], n: String) -> Task[void]:
+	var o := Owner.new()
+	owners.append(o)
+	return o.takes(holds(t, n))
+
+func grow(t: Task[void]) -> void:
+	var one := watch(t, "1")
+	var two := watch(t, "2")
+	var one_one := watch(one, "1.1")
+	var one_two := watch(one, "1.2")
+	var two_one := watch(two, "2.1")
+	var deep := watch(one_one, "1.1.1")
+
+@reflect func ends() -> void:
+	var t := job(1)
+	t.detach()
+	grow(t)
+	go.emit()
+	print("end")
+
+@reflect func stops() -> void:
+	var t := job(1)
+	grow(t)
+	t.cancel()
+	print("end")
+
+@reflect func fails() -> void:
+	var t := job(0)
+	t.detach()
+	grow(t)
+	go.emit()
+	print("end")
+
+
+#> 5.3.5.2c 5.3.4.3c: a signal reaches the next who waits for it when all that follows from the one before is done
+#> call f()
+#>   1
+#>   drop 1
+#>   1.1
+#>   drop 1.1
+#>   2
+#>   drop 2
+#>   2.1
+#>   drop 2.1
+#>   emitted
+signal go()
+
+async func waits(n: String) -> void:
+	var held := Item.new(n)
+	await go
+	print(n)
+
+async func watch(t: Task[void], n: String) -> void:
+	var held := Item.new(n)
+	await t
+	print(n)
+
+@reflect func f() -> void:
+	var one := waits("1")
+	var two := waits("2")
+	var two_one := watch(two, "2.1")
+	var one_one := watch(one, "1.1")
+	go.emit()
+	print("emitted")
+
+
+#> 5.3.4.3 5.3.4.3c: what a task sets off is done when its own call returns, what was left before it is not touched
+#> call f()
+#>   1
+#>   x
+#>   y
+#>   1 end
+#>   3
+#>   2
+#>   emitted
+signal go()
+signal other()
+
+async func job() -> void:
+	await go
+
+async func watch(t: Task[void], text: String) -> void:
+	await t
+	print(text)
+
+async func emits(t: Task[void]) -> void:
+	await t
+	print("1")
+	other.emit()
+	print("1 end")
+
+async func hears() -> void:
+	await other
+	print("x")
+
+@reflect func f() -> void:
+	var t := job()
+	var one := emits(t)
+	var two := watch(t, "2")
+	var three := watch(one, "3")
+	var x := hears()
+	var y := watch(x, "y")
+	go.emit()
+	print("emitted")
+
+
+#> 5.3.4.3c 5.3.1d1: one who goes on because of the first may stop the second, which goes with what waits for it, and is passed over
+#> call f()
+#>   1
+#>   drop 1
+#>   stopping
+#>   drop 2
+#>   drop 3
+#>   stopped
+#>   4
+#>   drop 4
+#>   emitted
+signal go()
+
+async func job() -> void:
+	await go
+
+async func watch(t: Task[void], n: String) -> void:
+	var held := Item.new(n)
+	await t
+	print(n)
+
+async func stops(t: Task[void], other: Task[void]) -> void:
+	await t
+	print("stopping")
+	other.cancel()
+	print("stopped")
+
+func rooted(t: Task[void]) -> Task[void]:
+	t.detach()
+	return t
+
+@reflect func f() -> void:
+	var t := rooted(job())
+	var one := rooted(watch(t, "1"))
+	var two := rooted(watch(t, "2"))
+	var three := rooted(watch(two, "3"))
+	stops(one, two).detach()
+	watch(t, "4").detach()
+	go.emit()
+	print("emitted")
+
+
+#> 5.3.5.2c 5.3.3b 4.3.1.4: the first who hears a signal frees the object of the second, the third hears it
+#> call f()
+#>   1
+#>   drop 2
+#>   drop member
+#>   1 end
+#>   3
+#>   emitted
+class Bell extends Node:
+	signal rang()
+
+class Waits extends Node:
+	var member := Item.new("member")
+
+	async func waits(b: Bell) -> void:
+		var held := Item.new("2")
+		await b.rang
+		print("not reached")
+
+	func start(b: Bell) -> void:
+		waits(b).detach()
+
+async func frees(b: Bell, w: Waits) -> void:
+	await b.rang
+	print("1")
+	w.free()
+	print("1 end")
+
+async func hears(b: Bell) -> void:
+	await b.rang
+	print("3")
+
+@reflect func f() -> void:
+	var b := Bell.new()
+	var w := Waits.new()
+	frees(b, w).detach()
+	w.start(b)
+	hears(b).detach()
+	b.rang.emit()
+	print("emitted")
+	b.free()
+
+
+#> 5.3.3c 5.3.2.2a 4.3.1.2e: when a source goes, who began to wait last is released first, and has let go of everything before the next
+#> call in_turn()
+#>   drop 2 two
+#>   drop 2 one
+#>   drop 1 two
+#>   drop 1 one
+#>   drop 0 two
+#>   drop 0 one
+#>   freed
+#> call last_to_wait()
+#>   drop 0 two
+#>   drop 0 one
+#>   drop 2 two
+#>   drop 2 one
+#>   drop 1 two
+#>   drop 1 one
+#>   freed
+class Bell extends Node:
+	signal rang()
+
+class Waits extends Node:
+	async func waits(first: Bell?, b: Bell, n: int) -> void:
+		var one := Item.new(str(n) + " one")
+		var two := Item.new(str(n) + " two")
+		if first != None:
+			await first.rang
+		await b.rang
+
+	func start(first: Bell?, b: Bell, n: int) -> void:
+		waits(first, b, n).detach()
+
+@reflect func in_turn() -> void:
+	var b := Bell.new()
+	var xs := [Waits.new(), Waits.new(), Waits.new()]
+	for i in 3:
+		xs[i].start(None, b, i)
+	b.free()
+	print("freed")
+	for x in xs: x.free()
+
+# The task of 0 is the oldest, but the last to wait for `b`.
+@reflect func last_to_wait() -> void:
+	var first := Bell.new()
+	var b := Bell.new()
+	var xs := [Waits.new(), Waits.new(), Waits.new()]
+	xs[0].start(first, b, 0)
+	xs[1].start(None, b, 1)
+	xs[2].start(None, b, 2)
+	first.rang.emit()
+	b.free()
+	print("freed")
+	first.free()
+	for x in xs: x.free()
+
+
+#> 5.3.2.2b 5.3.3c: tasks of the same owner go in the order in which they were started, whoever began to wait last
+#> call one_owner()
+#>   drop a
+#>   drop b
+#>   drop c
+#>   freed
+#> call two_owners()
+#>   drop b
+#>   drop a
+#>   drop c
+#>   freed
+#> call three_owners()
+#>   drop e
+#>   drop b
+#>   drop d
+#>   drop a
+#>   drop c
+#>   freed
+class Bell extends Node:
+	signal rang()
+
+class Waits extends Node:
+	async func waits(b: Bell, n: String) -> void:
+		var held := Item.new(n)
+		await b.rang
+
+	func start(b: Bell, n: String) -> void:
+		waits(b, n).detach()
+
+@reflect func one_owner() -> void:
+	start_and_free([0, 0, 0])
+
+# `c` is the last, but has to let `a` go before it. So `b` has its turn, then `a`, and that lets `c` go.
+@reflect func two_owners() -> void:
+	start_and_free([0, 1, 0])
+
+@reflect func three_owners() -> void:
+	start_and_free([0, 1, 0, 1, 2])
+
+func start_and_free(owners: Array[int]) -> void:
+	var b := Bell.new()
+	var xs := [Waits.new(), Waits.new(), Waits.new()]
+	var names := ["a", "b", "c", "d", "e"]
+	for i in len(owners):
+		xs[owners[i]].start(b, names[i])
+	b.free()
+	print("freed")
+	for x in xs: x.free()
+
+
+#> 5.3.4.1 5.3.4.3 5.3.3c: what a stopped task means for those who wait for it comes before the next that was stopped with it
+#> call parents()
+#>   drop child 1
+#>   drop parent 1
+#>   drop child 0
+#>   drop parent 0
+#>   freed
+#> call watched()
+#>   drop child 1
+#>   1 cancelled 2
+#>   drop child 0
+#>   0 cancelled 2
+#>   freed
+class Bell extends Node:
+	signal rang()
+
+class Waits extends Node:
+	async func child(b: Bell, n: int) -> void:
+		var held := Item.new("child " + str(n))
+		await b.rang
+
+	async func parent(b: Bell, n: int) -> void:
+		var held := Item.new("parent " + str(n))
+		await child(b, n)
+		print("not reached")
+
+	func takes(t: Task[void]) -> Task[void]:
+		t.detach()
+		return t
+
+async func watch(n: int, t: Task[void]) -> void:
+	match await t.settled():
+		Finished: print(n, " finished")
+		Cancelled(var reason): print(n, " cancelled ", reason)
+
+@reflect func parents() -> void:
+	var b := Bell.new()
+	var xs := [Waits.new(), Waits.new()]
+	for i in 2:
+		var t := xs[i].takes(xs[i].parent(b, i))
+	b.free()
+	print("freed")
+	for x in xs: x.free()
+
+@reflect func watched() -> void:
+	var b := Bell.new()
+	var xs := [Waits.new(), Waits.new()]
+	for i in 2:
+		watch(i, xs[i].takes(xs[i].child(b, i))).detach()
+	b.free()
+	print("freed")
+	for x in xs: x.free()
+
+
+#> 5.3.4.3 5.3.4.3c 4.3.1.2: a result that nobody takes goes before the next who waited goes on
+#> call few()
+#>   drop 1
+#>   drop 2
+#>   drop 3
+#>   emitted
+#> call many(10000)
+#>   10000 0
+class Count:
+	static var n := 0
+	static var wrong := 0
+
+class Held:
+	var turn: int
+
+	func _init(t: int) -> void:
+		turn = t
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			if Count.n != turn: Count.wrong += 1
+			Count.n += 1
+
+signal go()
+
+async func job() -> void:
+	await go
+
+async func gives(t: Task[void], n: int) -> Item:
+	await t
+	return Item.new(str(n))
+
+async func gives_held(t: Task[void], n: int) -> Held:
+	await t
+	return Held.new(n)
+
+@reflect func few() -> void:
+	var t := job()
+	for i in 3: gives(t, i + 1).detach()
+	go.emit()
+	print("emitted")
+
+@reflect func many(n: int) -> void:
+	var t := job()
+	for i in n: gives_held(t, i).detach()
+	go.emit()
+	print(Count.n, " ", Count.wrong)
+
+
+#> 5.3.4.2e 5.3.4.3b 4.3.1.2: the result of an input that only the combination has kept goes as that is decided
+#> call f()
+#>   drop x
+#>   any 0
+#>   emitted
+signal go()
+
+async func gives() -> Item:
+	await go
+	return Item.new("x")
+
+async func watch(t: Task[int]) -> void:
+	print("any ", await t)
+
+@reflect func f() -> void:
+	watch(Task.any([gives()])).detach()
+	go.emit()
+	print("emitted")

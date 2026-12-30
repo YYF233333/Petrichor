@@ -8,6 +8,7 @@
 #include <godot_cpp/classes/scene_tree.hpp>
 
 #include <cmath>
+#include <unordered_set>
 
 using namespace godot;
 
@@ -135,12 +136,26 @@ uint32_t Runtime::builtin(exec::Thread &, void *p_context, const Slot *p_args, S
 		}
 		runtime.observe(task, targets);
 	}
+	uint64_t decided_ticket = 0;
+	bool finish_now = false;
 	{
 		std::lock_guard<std::mutex> lock(runtime.mutex);
-		runtime.tasks.push_back(task);
-		if (task->stage != TaskRecord::DECIDED) {
-			task->stage = task->ticket ? TaskRecord::PARKED : TaskRecord::FINISHING;
+		runtime.link_task(task.get());
+		if (task->stage == TaskRecord::DECIDED) {
+			decided_ticket = task->ticket;
+		} else if (task->ticket) {
+			task->stage = TaskRecord::PARKED;
+		} else {
+			task->stage = TaskRecord::FINISHING;
+			finish_now = true;
 		}
+	}
+	if (decided_ticket) {
+		Batch batch;
+		batch.wave.push_back(decided_ticket);
+		runtime.enqueue_local_batch(std::move(batch));
+	} else if (finish_now) {
+		runtime.enqueue_local_task(task);
 	}
 	runtime.drain();
 	r_payload[0] = Slot(uintptr_t(task->retain()));
@@ -148,105 +163,191 @@ uint32_t Runtime::builtin(exec::Thread &, void *p_context, const Slot *p_args, S
 }
 
 uint64_t Runtime::observe(const TaskRef &p_task, const std::vector<TaskRef> &p_targets) {
-	std::lock_guard<std::mutex> lock(mutex);
-	Wait wait(p_task);
-	for (size_t i = 0; i < p_targets.size(); ++i) {
-		const auto &t = p_targets[i];
-		if (t->stage == TaskRecord::DONE) {
-			if (p_task->kind == TaskRecord::ALL && t->outcome.exit == k::ExitKind::OK) {
-				continue;
+	std::vector<TaskRef> dropped;
+	std::vector<std::pair<TaskRef, size_t>> pending;
+	uint64_t ticket = 0;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		Wait wait(p_task);
+		std::unordered_set<uint64_t> seen;
+		for (size_t i = 0; i < p_targets.size(); ++i) {
+			const auto &t = p_targets[i];
+			if (t->stage == TaskRecord::DONE) {
+				if (p_task->kind == TaskRecord::ALL && t->outcome.exit == k::ExitKind::OK) {
+					continue;
+				}
+				wait.select(t, i, dropped);
+				for (auto &entry : pending) {
+					dropped.push_back(std::move(entry.first));
+				}
+				pending.clear();
+				break;
 			}
-			wait.select(t, i);
-			break;
+			if (seen.insert(t->id).second) {
+				pending.emplace_back(t, i);
+			}
 		}
-		wait.watching.emplace(t->id, i);
+		if (!wait.target && pending.empty()) {
+			return 0;
+		}
+		ticket = next_ticket++;
+		p_task->ticket = ticket;
+		wait.ticket = ticket;
+		auto &stored = waits.emplace(ticket, std::move(wait)).first->second;
+		stored.watching.reserve(pending.size());
+		for (auto &[t, idx] : pending) {
+			const size_t slot = stored.watching.size();
+			auto at = t->observers.emplace(t->observers.end(), TaskRecord::Observer{ ticket, idx, slot });
+			stored.watching.push_back({ std::move(t), at });
+		}
 	}
-	if (!wait.target && wait.watching.empty()) {
-		return 0;
-	}
-	p_task->ticket = next_ticket++;
-	waits.emplace(p_task->ticket, std::move(wait));
-	return p_task->ticket;
+	return ticket;
 }
 
 bool Runtime::Wait::ready() const {
 	return target && (task->stage == TaskRecord::DECIDED || (task->stage == TaskRecord::PARKED && !task->closing()));
 }
 
-void Runtime::Wait::select(const TaskRef &p_target, size_t p_index) {
+void Runtime::Wait::unwatch_all(std::vector<TaskRef> &r_drop, TaskRecord *p_skip) {
+	for (auto &w : watching) {
+		if (w.task.get() != p_skip) {
+			w.task->observers.erase(w.at);
+		}
+		r_drop.push_back(std::move(w.task));
+	}
+	watching.clear();
+}
+
+void Runtime::Wait::select(const TaskRef &p_target, size_t p_index, std::vector<TaskRef> &r_drop, TaskRecord *p_skip) {
 	target = p_target;
 	index = p_index;
-	watching.clear();
+	unwatch_all(r_drop, p_skip);
 	// A combinator has its result before another cleanup can cancel it. A waiting frame is still revocable (§5.3.4).
 	if (!task->task) {
 		task->stage = TaskRecord::DECIDED;
 	}
 }
 
-void Runtime::Wait::published(const TaskRef &p_target) {
-	auto it = watching.find(p_target->id);
-	if (it == watching.end() || task->closing()) {
-		return;
+bool Runtime::Wait::published(const TaskRef &p_target, size_t p_index, size_t p_watch_slot, std::vector<TaskRef> &r_drop) {
+	auto detach_target = [&] {
+		if (p_watch_slot >= watching.size() || watching[p_watch_slot].task.get() != p_target.get()) {
+			return;
+		}
+		r_drop.push_back(std::move(watching[p_watch_slot].task));
+		if (p_watch_slot + 1 < watching.size()) {
+			watching[p_watch_slot] = std::move(watching.back());
+			watching.pop_back();
+			watching[p_watch_slot].at->watch_slot = p_watch_slot;
+		} else {
+			watching.pop_back();
+		}
+	};
+	if (target || task->closing()) {
+		detach_target();
+		return false;
 	}
 	if (task->kind == TaskRecord::ALL && watching.size() > 1 && p_target->outcome.exit == k::ExitKind::OK) {
-		watching.erase(it);
+		detach_target();
+		return false;
+	}
+	select(p_target, p_index, r_drop, p_target.get());
+	return true;
+}
+
+void Runtime::prepare_combinator(Wait &p_wait, exec::Outcome &r_outcome, bool &r_cancelled, uint64_t &r_reason, bool &r_needs_report) {
+	const auto &task = p_wait.task;
+	const TaskRef target = std::move(p_wait.target);
+	const auto &end = target->outcome;
+	const auto &result = *task->outputs.front();
+	r_cancelled = false;
+	r_reason = 0;
+	r_needs_report = false;
+	if (end.exit == k::ExitKind::FAULT) {
+		r_outcome = end;
+		r_needs_report = !r_outcome.at.reported;
+		return;
+	}
+	const bool cancelled = end.exit == k::ExitKind::STOP;
+	if (task->kind == TaskRecord::SETTLED) {
+		std::vector<Slot> value(result.width);
+		const auto &arm = result.cases[cancelled ? 1 : 0];
+		const auto &type = *arm.parts.front().type;
+		if (type.width && !library::copy_value(type, end.values.data(), value.data())) {
+			r_outcome.exit = k::ExitKind::FAULT;
+			r_outcome.values = { fault("HoldRefused") };
+			r_needs_report = true;
+		} else {
+			result.mark(arm, value.data());
+			r_outcome.exit = k::ExitKind::OK;
+			r_outcome.values = std::move(value);
+		}
+		return;
+	}
+	if (cancelled) {
+		r_cancelled = true;
+		r_reason = end.values[0];
+		r_outcome.exit = k::ExitKind::STOP;
+		r_outcome.values = { r_reason };
+		return;
+	}
+	std::vector<Slot> value(result.width);
+	if (task->kind == TaskRecord::ANY) {
+		value[0] = p_wait.index;
+		r_outcome.exit = k::ExitKind::OK;
+		r_outcome.values = std::move(value);
+	} else if (result.width && !library::copy_value(result, end.values.data(), value.data())) {
+		r_outcome.exit = k::ExitKind::FAULT;
+		r_outcome.values = { fault("HoldRefused") };
+		r_needs_report = true;
 	} else {
-		select(p_target, it->second);
+		r_outcome.exit = k::ExitKind::OK;
+		r_outcome.values = std::move(value);
 	}
 }
 
-void Runtime::receive(Wait &p_wait) {
+void Runtime::receive(Wait &p_wait, bool p_enqueue) {
 	const auto task = p_wait.task;
+	if (!task->task) {
+		exec::Outcome out;
+		bool cancelled = false;
+		uint64_t reason = 0;
+		bool needs_report = false;
+		prepare_combinator(p_wait, out, cancelled, reason, needs_report);
+		if (cancelled) {
+			std::lock_guard<std::mutex> lock(mutex);
+			cancel_task(task.get(), reason);
+		}
+		settle(task, std::move(out), p_enqueue);
+		return;
+	}
 	enum { ANSWER,
-		SETTLE,
 		STOP } action = ANSWER;
 	std::vector<Slot> value;
 	Slot error = 0;
-	exec::Outcome failed;
 	uint64_t reason = 0;
 	{
 		const TaskRef target = std::move(p_wait.target);
 		const auto &end = target->outcome;
-		const auto &result = task->task ? *task->task->image().record(task->task->resume_type()).cases[0].parts[0].type : *task->outputs.front();
+		const auto &result = *task->task->image().record(task->task->resume_type()).cases[0].parts[0].type;
 		if (end.exit == k::ExitKind::FAULT) {
-			if (task->task) {
-				error = task->task->forward(end.values[0], end.at);
-			} else {
-				failed = end;
-				action = SETTLE;
-			}
-		} else {
-			const bool cancelled = end.exit == k::ExitKind::STOP;
-			if (task->kind == TaskRecord::SETTLED) {
-				value.resize(result.width);
-				const auto &arm = result.cases[cancelled ? 1 : 0];
-				const auto &type = *arm.parts.front().type;
-				if (type.width && !library::copy_value(type, end.values.data(), value.data())) {
-					value.clear();
-					error = fault("HoldRefused");
-				} else {
-					result.mark(arm, value.data());
-				}
-			} else if (cancelled) {
-				reason = end.values[0];
+			error = task->task->forward(end.values[0], end.at);
+		} else if (end.exit == k::ExitKind::STOP) {
+			reason = end.values[0];
+			{
 				std::lock_guard<std::mutex> lock(mutex);
-				task->cancel(reason);
-				action = STOP;
-			} else {
-				value.resize(result.width);
-				if (task->kind == TaskRecord::ANY) {
-					value[0] = p_wait.index;
-				} else if (result.width && !library::copy_value(result, end.values.data(), value.data())) {
-					value.clear();
-					error = fault("HoldRefused");
-				}
+				cancel_task(task.get(), reason);
+			}
+			action = STOP;
+		} else {
+			value.resize(result.width);
+			if (result.width && !library::copy_value(result, end.values.data(), value.data())) {
+				value.clear();
+				error = fault("HoldRefused");
 			}
 		}
 	}
-	if (action == SETTLE) {
-		settle(task, std::move(failed));
-	} else if (action == STOP) {
-		stop(task, reason);
+	if (action == STOP) {
+		stop(task, reason, p_enqueue);
 	} else {
 		answer(task, std::move(value), error);
 	}

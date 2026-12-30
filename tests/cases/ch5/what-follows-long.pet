@@ -1,0 +1,566 @@
+#> each case is a program
+# §5.3.2 for thousands of tasks and objects that end together: the stack does not grow with their number, and the time
+# only as it does. Where a step looks at all that is left, or calls the next one, these do not come to an end here.
+
+
+#> 5.3.2.2b 4.3.1.4: many nodes go with the one above them, each with an object that has something to do as it goes
+#> needs Godot
+#> call f(10000)
+#>   freed 10000
+class Count:
+	static var n := 0
+
+class Held:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE: Count.n += 1
+
+class Keeps extends Node:
+	var h := Held.new()
+
+@reflect func f(n: int) -> void:
+	Count.n = 0
+	var p := Node.new()
+	for i in n: p.add_child(Keeps.new())
+	p.free()
+	print("freed ", Count.n)
+
+
+#> 5.3.2.2b 5.3.3b 5.3.3c: many tasks are stopped with the source of their signal, or with the node above their owners
+#> needs Godot
+#> call source(10000)
+#>   freed 10000
+#> call owners(10000)
+#>   freed 10000
+#> call that_ask(10000)
+#>   freed 10000
+class Count:
+	static var n := 0
+
+class Held:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE: Count.n += 1
+
+class Asks:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Node.new().free()
+			Count.n += 1
+
+class Bell extends Node:
+	signal rang()
+
+class Other extends Node:
+	async func waits(b: Bell) -> void:
+		var h := Held.new()
+		await b.rang
+
+	async func asks(b: Bell) -> void:
+		var h := Asks.new()
+		await b.rang
+
+	func start(b: Bell) -> void:
+		waits(b).detach()
+
+	func start_asking(b: Bell) -> void:
+		asks(b).detach()
+
+@reflect func source(n: int) -> void:
+	Count.n = 0
+	var b := Bell.new()
+	var xs: Array[Other] = []
+	for i in n:
+		xs.append(Other.new())
+		xs[i].start(b)
+	b.free()
+	print("freed ", Count.n)
+	for x in xs: x.free()
+
+@reflect func owners(n: int) -> void:
+	Count.n = 0
+	var b := Bell.new()
+	var p := Node.new()
+	for i in n:
+		var x := Other.new()
+		p.add_child(x)
+		x.start(b)
+	p.free()
+	print("freed ", Count.n)
+	b.free()
+
+@reflect func that_ask(n: int) -> void:
+	Count.n = 0
+	var b := Bell.new()
+	var xs: Array[Other] = []
+	for i in n:
+		xs.append(Other.new())
+		xs[i].start_asking(b)
+	b.free()
+	print("freed ", Count.n)
+	for x in xs: x.free()
+
+
+#> 5.3.2.2b 5.3.4.3c 5.3.5.2c: many owners with a task each: all go on, are freed one by one, or lose the source, in the right order
+#> call go_on(30000)
+#>   30000 0
+#> call owners_freed(30000)
+#>   30000 0
+#> call source_freed(30000)
+#>   30000 0
+#> call one_owner(30000)
+#>   30000 0
+class Count:
+	static var n := 0
+	static var wrong := 0
+
+	static func reset() -> void:
+		n = 0
+		wrong = 0
+
+class Held:
+	var turn: int
+
+	func _init(t: int) -> void:
+		turn = t
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			if Count.n != turn: Count.wrong += 1
+			Count.n += 1
+
+class Bell extends Node:
+	signal rang()
+
+class Waits extends Node:
+	async func waits(b: Bell, turn: int) -> void:
+		var h := Held.new(turn)
+		await b.rang
+
+	func start(b: Bell, turn: int) -> void:
+		waits(b, turn).detach()
+
+func made(n: int) -> Array[Waits]:
+	Count.reset()
+	var xs: Array[Waits] = []
+	for i in n: xs.append(Waits.new())
+	return xs
+
+@reflect func go_on(n: int) -> void:
+	var b := Bell.new()
+	var xs := made(n)
+	for i in n: xs[i].start(b, i)
+	b.rang.emit()
+	print(Count.n, " ", Count.wrong)
+	for x in xs: x.free()
+	b.free()
+
+@reflect func owners_freed(n: int) -> void:
+	var b := Bell.new()
+	var xs := made(n)
+	for i in n: xs[i].start(b, i)
+	for x in xs: x.free()
+	print(Count.n, " ", Count.wrong)
+	b.free()
+
+# The last to wait goes first.
+@reflect func source_freed(n: int) -> void:
+	var b := Bell.new()
+	var xs := made(n)
+	for i in n: xs[i].start(b, n - 1 - i)
+	b.free()
+	print(Count.n, " ", Count.wrong)
+	for x in xs: x.free()
+
+# But the first to start, where all have the same owner.
+@reflect func one_owner(n: int) -> void:
+	var b := Bell.new()
+	var xs := made(1)
+	for i in n: xs[0].start(b, i)
+	b.free()
+	print(Count.n, " ", Count.wrong)
+	xs[0].free()
+
+
+#> 5.3.4.1 5.3.4.3 5.3.4.3b: tasks in a row, each waiting for the one before, end or are stopped from the front, and so do combinations
+#> call ended(10000)
+#>   10000 0
+#> call stopped(10000)
+#>   10000 0
+#> call combined(10000)
+#>   0
+class Count:
+	static var n := 0
+	static var wrong := 0
+
+	static func reset() -> void:
+		n = 0
+		wrong = 0
+
+class Held:
+	var turn: int
+
+	func _init(t: int) -> void:
+		turn = t
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			if Count.n != turn: Count.wrong += 1
+			Count.n += 1
+
+signal go()
+
+async func job() -> void:
+	await go
+
+async func watch(t: Task[void], turn: int) -> void:
+	var h := Held.new(turn)
+	await t
+
+func row(first: Task[void], n: int) -> void:
+	Count.reset()
+	var t := first
+	for i in n:
+		t = watch(t, i)
+
+@reflect func ended(n: int) -> void:
+	row(job(), n)
+	go.emit()
+	print(Count.n, " ", Count.wrong)
+
+@reflect func stopped(n: int) -> void:
+	var first := job()
+	row(first, n)
+	first.cancel()
+	print(Count.n, " ", Count.wrong)
+
+async func combine(n: int) -> void:
+	var t := Task.any([job()])
+	for i in n:
+		t = Task.any([t])
+	go.emit()
+	print(await t)
+
+@reflect func combined(n: int) -> void:
+	combine(n).detach()
+
+
+#> 5.3.2 5.3.2.1a 5.3.2.2b: a tree of tasks as deep as there have been signals ends, or is stopped, from its innermost task
+#> call ended(100000)
+#>   0 0
+#>   100001 0
+#> call stopped(100000)
+#>   0 0
+#>   100001 0
+class Count:
+	static var n := 0
+	static var wrong := 0
+
+class Held:
+	var turn: int
+
+	func _init(t: int) -> void:
+		turn = t
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			if Count.n != turn: Count.wrong += 1
+			Count.n += 1
+
+signal deeper()
+signal last()
+
+# Each signal wakes the innermost task alone, which starts the next one and waits for it.
+async func nest(n: int) -> void:
+	var h := Held.new(n)
+	if n == 0:
+		await last
+	else:
+		await deeper
+		await nest(n - 1)
+
+func grown(n: int) -> Task[void]:
+	Count.n = 0
+	Count.wrong = 0
+	var top := nest(n)
+	for i in n: deeper.emit()
+	print(Count.n, " ", Count.wrong)
+	return top
+
+@reflect func ended(n: int) -> void:
+	var top := grown(n)
+	last.emit()
+	print(Count.n, " ", Count.wrong)
+
+@reflect func stopped(n: int) -> void:
+	var top := grown(n)
+	top.cancel()
+	print(Count.n, " ", Count.wrong)
+
+
+#> 5.3.4.3 5.3.4.3a 5.3.4.3c: many wait for one task, and each has another one waiting for it, which goes on before the next of the many
+#> call f(30000)
+#>   60000 0
+class Count:
+	static var n := 0
+	static var wrong := 0
+
+class Held:
+	var turn: int
+
+	func _init(t: int) -> void:
+		turn = t
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			if Count.n != turn: Count.wrong += 1
+			Count.n += 1
+
+signal go()
+
+async func job() -> void:
+	await go
+
+async func watch(t: Task[void], turn: int) -> void:
+	var h := Held.new(turn)
+	await t
+
+@reflect func f(n: int) -> void:
+	var t := job()
+	var ones: Array[Task[void]] = []
+	for i in n: ones.append(watch(t, 2 * i))
+	for i in n:
+		var second := watch(ones[i], 2 * i + 1)
+	go.emit()
+	print(Count.n, " ", Count.wrong)
+
+
+#> 5.3.1d1 5.3.2.2b 5.3.4.2e: a task with many below it: it stops them one by one, waits for all or for the first, or is stopped with them
+#> call one_by_one(30000)
+#>   30000 0
+#> call from_the_last(30000)
+#>   30000 0
+#> call for_all(30000)
+#>   30000 0
+#> call for_first(30000)
+#>   0
+#>   30000 0
+#> call with_them(30000)
+#>   30000 0
+class Count:
+	static var n := 0
+	static var wrong := 0
+
+	static func show() -> void:
+		print(n, " ", wrong)
+		n = 0
+		wrong = 0
+
+class Held:
+	var turn: int
+
+	func _init(t: int) -> void:
+		turn = t
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			if Count.n != turn: Count.wrong += 1
+			Count.n += 1
+
+signal go()
+signal never()
+
+async func waits(turn: int) -> void:
+	var h := Held.new(turn)
+	await go
+
+func many(n: int) -> Array[Task[void]]:
+	var ts: Array[Task[void]] = []
+	for i in n: ts.append(waits(i))
+	return ts
+
+async func stops_each(n: int) -> void:
+	for t in many(n): t.cancel()
+	Count.show()
+
+async func stops_last_first(n: int) -> void:
+	var ts: Array[Task[void]] = []
+	for i in n: ts.append(waits(n - 1 - i))
+	for i in n: ts[n - 1 - i].cancel()
+	Count.show()
+
+async func waits_for_all(n: int) -> void:
+	var done := Task.all(many(n))
+	go.emit()
+	await done
+	Count.show()
+
+async func waits_for_first(n: int) -> void:
+	var first := Task.any(many(n))
+	go.emit()
+	print(await first)
+	Count.show()
+
+async func keeps(n: int) -> void:
+	var ts := many(n)
+	await never
+
+@reflect func one_by_one(n: int) -> void:
+	stops_each(n).detach()
+
+@reflect func from_the_last(n: int) -> void:
+	stops_last_first(n).detach()
+
+@reflect func for_all(n: int) -> void:
+	waits_for_all(n).detach()
+
+@reflect func for_first(n: int) -> void:
+	waits_for_first(n).detach()
+
+@reflect func with_them(n: int) -> void:
+	var t := keeps(n)
+	t.cancel()
+	Count.show()
+
+
+#> 5.3.2.2b 5.3.4.3c 5.3.5.2c: many tasks that only wait do not hold up one that goes on again and again, nor objects that come and go
+#> call f(30000)
+#>   rounds 30000
+#>   30000
+#>   60000
+class Count:
+	static var n := 0
+
+class Held:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE: Count.n += 1
+
+signal go()
+signal last()
+
+async func idle() -> void:
+	var h := Held.new()
+	await last
+
+async func rounds(n: int) -> void:
+	for i in n: await go
+	print("rounds ", n)
+
+@reflect func f(n: int) -> void:
+	for i in n: idle().detach()
+	rounds(n).detach()
+	for i in n: go.emit()
+	for i in n:
+		var h := Held.new()
+		Node.new().free()
+	print(Count.n)
+	last.emit()
+	print(Count.n)
+
+
+#> 5.3.4.2c 5.3.3c 6.3.4b: many wait for a signal of the engine or one that it can see: they go on, are stopped one by one, or lose the source
+#> needs Godot
+#> call seen(10000)
+#>   10000 0
+#>   10000 0
+#>   10000 0
+#> call of_the_engine(10000)
+#>   10000 0
+#>   10000 0
+#>   10000 0
+class Count:
+	static var n := 0
+	static var wrong := 0
+
+	static func show() -> void:
+		print(n, " ", wrong)
+		n = 0
+		wrong = 0
+
+class Held:
+	var turn: int
+
+	func _init(t: int) -> void:
+		turn = t
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			if Count.n != turn: Count.wrong += 1
+			Count.n += 1
+
+class Loud extends Node:
+	@reflect signal rang()
+
+class Owner:
+	func takes(t: Task[void]) -> void:
+		t.detach()
+
+async func hears(b: Loud, turn: int) -> void:
+	var h := Held.new(turn)
+	await b.rang
+
+async func sees(t: Timer, turn: int) -> void:
+	var h := Held.new(turn)
+	await t.timeout
+
+@reflect func seen(n: int) -> void:
+	var b := Loud.new()
+	for i in n:
+		var t := hears(b, i)
+	b.rang.emit()
+	Count.show()
+	var ts: Array[Task[void]] = []
+	for i in n: ts.append(hears(b, i))
+	for t in ts: t.cancel()
+	Count.show()
+	var owners: Array[Owner] = []
+	for i in n:
+		owners.append(Owner.new())
+		owners[i].takes(hears(b, n - 1 - i))
+	b.free()
+	Count.show()
+
+@reflect func of_the_engine(n: int) -> void:
+	var timer := Timer.new()
+	for i in n:
+		var t := sees(timer, i)
+	timer.timeout.emit()
+	Count.show()
+	var ts: Array[Task[void]] = []
+	for i in n: ts.append(sees(timer, i))
+	for t in ts: t.cancel()
+	Count.show()
+	var owners: Array[Owner] = []
+	for i in n:
+		owners.append(Owner.new())
+		owners[i].takes(sees(timer, n - 1 - i))
+	timer.free()
+	Count.show()
+
+
+#> 5.3.4.2d 5.3.2.2b: many wait for the same moment, and as many are stopped before it
+#> needs Godot
+#> call start(10000)
+#>   stopped 10000
+#> frame
+#> call look()
+#>   20000
+class Count:
+	static var n := 0
+
+class Held:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE: Count.n += 1
+
+async func waits() -> void:
+	var h := Held.new()
+	await Task.delay(0.0)
+
+@reflect func start(n: int) -> void:
+	var ts: Array[Task[void]] = []
+	for i in n:
+		waits().detach()
+		ts.append(waits())
+	for t in ts: t.cancel()
+	print("stopped ", Count.n)
+
+@reflect func look() -> void:
+	print(Count.n)

@@ -30,6 +30,9 @@ struct ScriptConnection {
 	uint32_t flags;
 	size_t count;
 	bool async = false;
+	std::shared_ptr<ScriptConnection> next_conn;
+	ScriptConnection *prev_conn = nullptr;
+	bool linked = false;
 
 	ScriptConnection(uint64_t p_source, const StringName &p_name, library::Owned &p_target, uint32_t p_flags, bool p_async) :
 			source(p_source), name(p_name), signature(p_target.type), flags(p_flags), count(bool(p_flags & Object::CONNECT_REFERENCE_COUNTED)), async(p_async) {
@@ -51,28 +54,113 @@ struct ScriptConnection {
 	}
 };
 
-void connect_wait(PetInstance &p_source, const StringName &p_name, uint64_t p_ticket, const TypeRecord &p_payload) {
-	const std::lock_guard<std::mutex> lock(p_source.signal_mutex);
-	p_source.connections.push_back(std::make_shared<ScriptConnection>(p_source.binding, p_name, p_ticket, p_payload));
-}
-
-void disconnect_wait(uint64_t p_binding, uint64_t p_ticket) {
-	if (const auto source = PetInstance::bound(p_binding)) {
-		const std::lock_guard<std::mutex> lock(source->signal_mutex);
-		auto &list = source->connections;
-		list.erase(std::remove_if(list.begin(), list.end(), [&](const auto &c) { return c->ticket == p_ticket; }), list.end());
+void ConnectionList::push_back(std::shared_ptr<ScriptConnection> p_conn) {
+	p_conn->next_conn.reset();
+	p_conn->prev_conn = tail;
+	p_conn->linked = true;
+	ScriptConnection *raw = p_conn.get();
+	if (tail) {
+		tail->next_conn = std::move(p_conn);
+	} else {
+		head = std::move(p_conn);
 	}
+	tail = raw;
 }
 
-void disconnect_incoming(const std::vector<std::weak_ptr<ScriptConnection>> &p_incoming) {
-	for (const auto &weak : p_incoming) {
-		const auto target = weak.lock();
-		if (const auto source = target ? PetInstance::bound(target->source) : nullptr) {
-			const std::lock_guard<std::mutex> lock(source->signal_mutex);
-			auto &list = source->connections;
-			list.erase(std::remove(list.begin(), list.end(), target), list.end());
+std::shared_ptr<ScriptConnection> ConnectionList::unlink(ScriptConnection *p_conn) {
+	if (!p_conn || !p_conn->linked) {
+		return nullptr;
+	}
+	std::shared_ptr<ScriptConnection> held;
+	if (p_conn->prev_conn) {
+		held = std::move(p_conn->prev_conn->next_conn);
+		p_conn->prev_conn->next_conn = std::move(p_conn->next_conn);
+		if (p_conn->prev_conn->next_conn) {
+			p_conn->prev_conn->next_conn->prev_conn = p_conn->prev_conn;
+		} else {
+			tail = p_conn->prev_conn;
+		}
+	} else {
+		held = std::move(head);
+		head = std::move(p_conn->next_conn);
+		if (head) {
+			head->prev_conn = nullptr;
+		} else {
+			tail = nullptr;
 		}
 	}
+	p_conn->prev_conn = nullptr;
+	p_conn->linked = false;
+	return held;
+}
+
+std::vector<std::shared_ptr<ScriptConnection>> ConnectionList::take_all() {
+	std::vector<std::shared_ptr<ScriptConnection>> out;
+	while (head) {
+		auto cur = std::move(head);
+		head = std::move(cur->next_conn);
+		cur->prev_conn = nullptr;
+		cur->linked = false;
+		out.push_back(std::move(cur));
+	}
+	tail = nullptr;
+	return out;
+}
+
+void ConnectionList::clear() {
+	while (head) {
+		auto next = std::move(head->next_conn);
+		head->prev_conn = nullptr;
+		head->linked = false;
+		head = std::move(next);
+	}
+	tail = nullptr;
+}
+
+std::shared_ptr<ScriptConnection> connect_wait(PetInstance &p_source, const StringName &p_name, uint64_t p_ticket, const TypeRecord &p_payload) {
+	auto conn = std::make_shared<ScriptConnection>(p_source.binding, p_name, p_ticket, p_payload);
+	const std::lock_guard<std::mutex> lock(p_source.signal_mutex);
+	p_source.connections.push_back(conn);
+	return conn;
+}
+
+void disconnect_wait(uint64_t p_binding, const std::weak_ptr<ScriptConnection> &p_conn) {
+	const auto target = p_conn.lock();
+	if (!target) {
+		return;
+	}
+	std::shared_ptr<ScriptConnection> held;
+	if (const auto source = PetInstance::bound(p_binding)) {
+		const std::lock_guard<std::mutex> lock(source->signal_mutex);
+		held = source->connections.unlink(target.get());
+	}
+}
+
+void disconnect_one_incoming(const std::weak_ptr<ScriptConnection> &p_incoming) {
+	const auto target = p_incoming.lock();
+	if (const auto source = target ? PetInstance::bound(target->source) : nullptr) {
+		std::shared_ptr<ScriptConnection> held;
+		const std::lock_guard<std::mutex> lock(source->signal_mutex);
+		held = source->connections.unlink(target.get());
+	}
+}
+
+void each_connection(const ConnectionList &p_list, const std::function<void(const ScriptConnection &)> &p_visit) {
+	for (const ScriptConnection *c = p_list.head.get(); c; c = c->next_conn.get()) {
+		p_visit(*c);
+	}
+}
+
+std::vector<std::shared_ptr<ScriptConnection>> partition_connections(ConnectionList &p_list, const std::function<bool(const ScriptConnection &)> &p_remove) {
+	std::vector<std::shared_ptr<ScriptConnection>> cut;
+	for (ScriptConnection *c = p_list.head.get(); c;) {
+		ScriptConnection *next = c->next_conn.get();
+		if (p_remove(*c)) {
+			cut.push_back(p_list.unlink(c));
+		}
+		c = next;
+	}
+	return cut;
 }
 
 std::optional<library::Lent> connected_function(const ScriptConnection &p_connection) {
@@ -265,11 +353,15 @@ uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owne
 	std::unique_lock<std::mutex> lock(p_source.signal_mutex);
 	auto &list = p_source.connections;
 	const Slot target = exec::connection_target(*p_target.lend().at);
-	auto found = std::find_if(list.begin(), list.end(), [&](const auto &c) {
-		return !c->ticket && c->name == p_name && exec::same_function(exec::connection_target(c->function), target);
-	});
+	ScriptConnection *found = nullptr;
+	for (ScriptConnection *c = list.head.get(); c; c = c->next_conn.get()) {
+		if (!c->ticket && c->name == p_name && exec::same_function(exec::connection_target(c->function), target)) {
+			found = c;
+			break;
+		}
+	}
 	if constexpr (Op == Operation::CONNECT) {
-		if (found == list.end()) {
+		if (!found) {
 			held = std::make_shared<ScriptConnection>(p_source.binding, p_name, p_target, p_flags, p_async);
 			list.push_back(held);
 			lock.unlock();
@@ -280,19 +372,18 @@ uint32_t internal(PetInstance &p_source, const StringName &p_name, library::Owne
 				incoming.emplace_back(held);
 			}
 		} else if (p_flags & Object::CONNECT_REFERENCE_COUNTED) {
-			++(*found)->count;
+			++found->count;
 		} else {
 			return failed(r_payload, "ConnectFailed");
 		}
 	} else {
-		const bool connected = found != list.end() && live((*found)->function);
+		const bool connected = found && live(found->function);
 		if constexpr (Op == Operation::CONNECTED) {
 			r_payload[0] = connected;
 		} else if (!connected) {
 			return failed(r_payload, "ConnectFailed");
-		} else if ((*found)->remove()) {
-			held = std::move(*found);
-			list.erase(found);
+		} else if (found->remove()) {
+			held = list.unlink(found);
 		}
 	}
 	return 0;
@@ -408,14 +499,17 @@ uint32_t emit(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 			const std::lock_guard<std::mutex> lock(instance->signal_mutex);
 			auto &list = instance->connections;
 			// Keep every selected target until all one-shot counts have changed (§5.3.5).
-			list.erase(std::remove_if(list.begin(), list.end(), [&](const auto &c) {
-				if (c->name != signal.name) {
-					return false;
+			for (ScriptConnection *c = list.head.get(); c;) {
+				ScriptConnection *next = c->next_conn.get();
+				if (c->name == signal.name) {
+					if ((c->flags & Object::CONNECT_ONE_SHOT) && c->remove()) {
+						snapshot.push_back(list.unlink(c));
+					} else {
+						snapshot.push_back(c->prev_conn ? c->prev_conn->next_conn : list.head);
+					}
 				}
-				snapshot.push_back(c);
-				return (c->flags & Object::CONNECT_ONE_SHOT) && c->remove();
-			}),
-					list.end());
+				c = next;
+			}
 		}
 		instance.reset();
 		for (const auto &c : snapshot) {

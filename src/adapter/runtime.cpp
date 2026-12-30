@@ -157,7 +157,121 @@ uint64_t Ctx::id() const {
 }
 
 TaskRecord::TaskRecord(Ctx p_owner) :
-		id(next_scope++), owner(p_owner), owner_id(owner.id()) {}
+		id(next_scope++), owner(p_owner), owner_id(owner.id()), owner_task(owner.task()) {}
+
+namespace {
+
+// An object without a binding of ours tells of its end by an instance binding, whose callback runs
+// when ObjectDB has lost it (6b1d992, core/object/object.cpp:2430-2440). Runtime::clear takes these
+// bindings back, as some objects outlive the library.
+int WATCH_TOKEN = 0;
+thread_local uint64_t watching_id = 0;
+thread_local bool unwatching_source = false;
+
+void *watch_create(void *, void *) {
+	return reinterpret_cast<void *>(uintptr_t(watching_id));
+}
+
+void watch_free(void *, void *, void *p_binding) {
+	if (unwatching_source || !p_binding) {
+		return;
+	}
+	Runtime::get().source_freed(uint64_t(uintptr_t(p_binding)));
+}
+
+const GDExtensionInstanceBindingCallbacks WATCH_CALLBACKS = {
+	&watch_create,
+	&watch_free,
+	nullptr,
+};
+
+} // namespace
+
+struct Runtime::WorkItem {
+	enum Kind {
+		RETIRED,
+		TASK,
+		BATCH,
+	} kind = TASK;
+	std::unique_ptr<Retired> retired;
+	TaskRef task;
+	TaskRef cursor;
+	uint64_t epoch = 0;
+	std::unique_ptr<Batch> batch;
+
+	static WorkItem make_retired(Retired p_retired) {
+		WorkItem item;
+		item.kind = RETIRED;
+		item.retired = std::make_unique<Retired>(std::move(p_retired));
+		return item;
+	}
+	static WorkItem make_task(TaskRef p_task) {
+		WorkItem item;
+		item.kind = TASK;
+		item.task = std::move(p_task);
+		return item;
+	}
+	static WorkItem make_batch(Batch p_batch) {
+		WorkItem item;
+		item.kind = BATCH;
+		item.batch = std::make_unique<Batch>(std::move(p_batch));
+		return item;
+	}
+};
+
+// What a step sets off comes before what was left, in the order in which it happened. GDScript does it
+// on the spot, one call inside the other. Here each step has a frame of its own (DrainScope), and the loop
+// in drain() goes on with the uppermost. A script that a step enters drains only down to the floor: the
+// rest is for the loop that made the step, so the machine stack does not grow with it (spec §5.3.2).
+struct Runtime::ThreadWork {
+	std::vector<std::deque<WorkItem>> stack;
+	size_t depth = 1;
+	size_t active_floor = 0;
+	bool alive = true;
+
+	ThreadWork() {
+		stack.resize(4);
+	}
+	~ThreadWork() {
+		alive = false;
+	}
+	std::deque<WorkItem> &top() { return stack[depth - 1]; }
+	bool has_work() const {
+		return depth > active_floor + 1 || !stack[active_floor].empty();
+	}
+	void push_frame() {
+		if (depth == stack.size()) {
+			stack.emplace_back();
+		}
+		++depth;
+	}
+	void pop_empty_frames() {
+		while (depth > active_floor + 1 && stack[depth - 1].empty()) {
+			--depth;
+		}
+	}
+};
+
+Runtime::ThreadWork &Runtime::thread_work() {
+	thread_local ThreadWork work;
+	return work;
+}
+
+struct Runtime::DrainScope {
+	ThreadWork &work;
+	size_t prev_floor;
+
+	explicit DrainScope(ThreadWork &p_work) :
+			work(p_work), prev_floor(p_work.active_floor) {
+		work.push_frame();
+		work.active_floor = work.depth - 1;
+	}
+	~DrainScope() {
+		work.active_floor = prev_floor;
+	}
+	DrainScope(const DrainScope &) = delete;
+	DrainScope &operator=(const DrainScope &) = delete;
+};
 
 Ctx &current_ctx() {
 	thread_local Ctx ctx;
@@ -179,26 +293,119 @@ exec::Domain &Runtime::project() {
 	return *domain;
 }
 
+namespace {
+
+template <class List, class Node, Node *Node::*Prev, Node *Node::*Next>
+void list_push(List &r_list, Node *p_node) {
+	p_node->*Prev = r_list.tail;
+	p_node->*Next = nullptr;
+	if (r_list.tail) {
+		r_list.tail->*Next = p_node;
+	} else {
+		r_list.head = p_node;
+	}
+	r_list.tail = p_node;
+}
+
+template <class List, class Node, Node *Node::*Prev, Node *Node::*Next>
+void list_unlink(List &r_list, Node *p_node) {
+	if (p_node->*Prev) {
+		(p_node->*Prev)->*Next = p_node->*Next;
+	} else {
+		r_list.head = p_node->*Next;
+	}
+	if (p_node->*Next) {
+		(p_node->*Next)->*Prev = p_node->*Prev;
+	} else {
+		r_list.tail = p_node->*Prev;
+	}
+	p_node->*Prev = nullptr;
+	p_node->*Next = nullptr;
+}
+
+} // namespace
+
 void Runtime::clear() {
 	{
 		std::lock_guard<std::mutex> lock(mutex);
-		for (const auto &t : tasks) {
-			if (t->stage != TaskRecord::RUNNING && t->stage != TaskRecord::DRAINING) {
-				t->thread = std::this_thread::get_id();
+		const std::thread::id here = std::this_thread::get_id();
+		std::vector<TaskRecord *> to_move;
+		for (auto &[tid, list] : tasks_by_thread) {
+			if (tid == here) {
+				continue;
 			}
+			for (TaskRecord *t = list.head; t; t = t->thread_next) {
+				if (t->stage != TaskRecord::RUNNING && t->stage != TaskRecord::DRAINING) {
+					to_move.push_back(t);
+				}
+			}
+		}
+		for (TaskRecord *t : to_move) {
+			auto &old_list = tasks_by_thread[t->thread];
+			list_unlink<TaskList, TaskRecord, &TaskRecord::thread_prev, &TaskRecord::thread_next>(old_list, t);
+			if (!old_list.head) {
+				tasks_by_thread.erase(t->thread);
+			}
+			t->thread = here;
+			list_push<TaskList, TaskRecord, &TaskRecord::thread_prev, &TaskRecord::thread_next>(tasks_by_thread[here], t);
 		}
 	}
 	drain(true);
+	std::vector<uint64_t> watched;
+	decltype(waits) asleep;
+	std::vector<TaskRef> dropped;
+	decltype(debts) owed;
 	{
-		// What still ran on a thread that is gone. Letting go of it can come back for the lock.
-		decltype(waits) asleep;
-		decltype(tasks) left;
-		decltype(debts) owed;
 		std::lock_guard<std::mutex> lock(mutex);
+		watched.assign(watched_sources.begin(), watched_sources.end());
+		watched_sources.clear();
+		for (auto &[_, w] : waits) {
+			unlink_wait(w);
+			w.unwatch_all(dropped);
+		}
 		asleep.swap(waits);
-		left.swap(tasks);
+		waits_by_binding.clear();
+		waits_by_source.clear();
+		for (auto &[_, list] : tasks_by_thread) {
+			for (TaskRecord *t = list.head; t;) {
+				TaskRecord *next = t->thread_next;
+				t->thread_prev = nullptr;
+				t->thread_next = nullptr;
+				t->thread_linked = false;
+				t->recv_prev = nullptr;
+				t->recv_next = nullptr;
+				t->recv_linked = false;
+				t->owned.children.clear();
+				t->owned.stopped_children.clear();
+				t->observers.clear();
+				dropped.emplace_back(t);
+				t->release();
+				t = next;
+			}
+		}
+		tasks_by_thread.clear();
+		by_receiver.clear();
+		roots.clear();
+		syncs.clear();
+		for (auto &[_, list] : foreign_inbox) {
+			for (auto &t : list) {
+				dropped.push_back(std::move(t));
+			}
+		}
+		foreign_inbox.clear();
+		foreign_pending.store(false, std::memory_order_release);
 		owed.swap(debts);
 	}
+	unwatching_source = true;
+	for (uint64_t id : watched) {
+		if (Object *o = object(id)) {
+			gdextension_interface::object_free_instance_binding(o->_owner, &WATCH_TOKEN);
+		}
+	}
+	unwatching_source = false;
+	asleep.clear();
+	dropped.clear();
+	owed.clear();
 	clear_engine();
 	enum_tables.clear();
 }
@@ -714,6 +921,92 @@ uint32_t Runtime::task_wait(exec::Thread &, void *, const Slot *p_args, Slot *r_
 	return 0;
 }
 
+void Runtime::watch_source(uint64_t p_id, Object *p_source) {
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (!watched_sources.insert(p_id).second) {
+			return;
+		}
+	}
+	watching_id = p_id;
+	gdextension_interface::object_get_instance_binding(p_source->_owner, &WATCH_TOKEN, &WATCH_CALLBACKS);
+	watching_id = 0;
+}
+
+void Runtime::link_wait(Wait &r_wait) {
+	if (r_wait.src_linked) {
+		return;
+	}
+	WaitList *list = r_wait.binding ? &waits_by_binding[r_wait.binding] : (r_wait.source ? &waits_by_source[r_wait.source] : nullptr);
+	if (!list) {
+		return;
+	}
+	list_push<WaitList, Wait, &Wait::src_prev, &Wait::src_next>(*list, &r_wait);
+	r_wait.src_linked = true;
+}
+
+void Runtime::unlink_wait(Wait &r_wait) {
+	if (!r_wait.src_linked) {
+		return;
+	}
+	auto unlink_from = [&](auto &p_map, uint64_t p_key) {
+		const auto it = p_map.find(p_key);
+		if (it == p_map.end()) {
+			return;
+		}
+		list_unlink<WaitList, Wait, &Wait::src_prev, &Wait::src_next>(it->second, &r_wait);
+		if (!it->second.head) {
+			p_map.erase(it);
+		}
+	};
+	if (r_wait.binding) {
+		unlink_from(waits_by_binding, r_wait.binding);
+	} else if (r_wait.source) {
+		unlink_from(waits_by_source, r_wait.source);
+	}
+	r_wait.src_linked = false;
+}
+
+void Runtime::link_task(TaskRecord *p_task) {
+	p_task->retain();
+	list_push<TaskList, TaskRecord, &TaskRecord::thread_prev, &TaskRecord::thread_next>(tasks_by_thread[p_task->thread], p_task);
+	p_task->thread_linked = true;
+	if (p_task->receiver) {
+		list_push<TaskList, TaskRecord, &TaskRecord::recv_prev, &TaskRecord::recv_next>(by_receiver[p_task->receiver], p_task);
+		p_task->recv_linked = true;
+	}
+	if (p_task->root) {
+		auto &ch = roots[p_task->root].children;
+		ch.emplace_hint(ch.end(), p_task->id, p_task);
+	} else if (p_task->owner_task) {
+		auto &ch = p_task->owner_task->owned.children;
+		ch.emplace_hint(ch.end(), p_task->id, p_task);
+	} else {
+		auto &ch = syncs[p_task->owner_id].children;
+		ch.emplace_hint(ch.end(), p_task->id, p_task);
+	}
+}
+
+void Runtime::unlink_task(TaskRecord *p_task, std::vector<TaskRef> &r_drop) {
+	if (p_task->thread_linked) {
+		if (const auto it = tasks_by_thread.find(p_task->thread); it != tasks_by_thread.end()) {
+			list_unlink<TaskList, TaskRecord, &TaskRecord::thread_prev, &TaskRecord::thread_next>(it->second, p_task);
+		}
+		p_task->thread_linked = false;
+		r_drop.emplace_back(p_task);
+		p_task->release();
+	}
+	if (p_task->recv_linked) {
+		if (const auto it = by_receiver.find(p_task->receiver); it != by_receiver.end()) {
+			list_unlink<TaskList, TaskRecord, &TaskRecord::recv_prev, &TaskRecord::recv_next>(it->second, p_task);
+			if (!it->second.head) {
+				by_receiver.erase(it);
+			}
+		}
+		p_task->recv_linked = false;
+	}
+}
+
 // CONNECT_ONE_SHOT would consume the wait even on the wrong thread
 // (6b1d992, core/object/object.cpp:1301–1313).
 uint64_t Runtime::open_wait(TaskRecord *p_task, const library::TypedSignal &p_signal, const exec::TypeRecord *p_payload, bool p_raw) {
@@ -723,6 +1016,9 @@ uint64_t Runtime::open_wait(TaskRecord *p_task, const library::TypedSignal &p_si
 		return 0;
 	}
 	const bool internal = instance && !instance->script->signals.has(p_signal.name);
+	if (!p_signal.binding) {
+		watch_source(p_signal.object, source);
+	}
 	uint64_t ticket;
 	Callable callable;
 	{
@@ -740,13 +1036,34 @@ uint64_t Runtime::open_wait(TaskRecord *p_task, const library::TypedSignal &p_si
 		wait.payload = p_payload;
 		wait.signal = p_signal.name;
 		wait.callable = callable;
+		link_wait(wait);
 	}
 	if (internal) {
-		connect_wait(*instance, p_signal.name, ticket, *p_payload);
+		auto conn = connect_wait(*instance, p_signal.name, ticket, *p_payload);
+		bool orphaned = false;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (const auto it = waits.find(ticket); it != waits.end()) {
+				it->second.internal_conn = conn;
+			} else {
+				orphaned = true;
+			}
+		}
+		if (orphaned) {
+			disconnect_wait(p_signal.binding, conn);
+		}
 	} else if (source->connect(p_signal.name, callable) != OK) {
-		std::lock_guard<std::mutex> lock(mutex);
-		waits.erase(ticket);
-		p_task->ticket = 0;
+		decltype(waits)::node_type removed;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (const auto it = waits.find(ticket); it != waits.end()) {
+				unlink_wait(it->second);
+				removed = waits.extract(it);
+			}
+			if (p_task->ticket == ticket) {
+				p_task->ticket = 0;
+			}
+		}
 		return 0;
 	}
 	return ticket;
@@ -755,7 +1072,7 @@ uint64_t Runtime::open_wait(TaskRecord *p_task, const library::TypedSignal &p_si
 bool Runtime::ticket_live(uint64_t p_ticket) {
 	std::lock_guard<std::mutex> lock(mutex);
 	const auto it = waits.find(p_ticket);
-	return it != waits.end() && it->second.task->plan == TaskRecord::NONE && gdextension_interface::object_get_instance_from_id(it->second.source);
+	return it != waits.end() && it->second.task->plan == TaskRecord::NONE && (!it->second.source || gdextension_interface::object_get_instance_from_id(it->second.source));
 }
 
 void Runtime::Wait::disconnect() const {
@@ -763,7 +1080,7 @@ void Runtime::Wait::disconnect() const {
 		return;
 	}
 	if (callable.is_null()) {
-		disconnect_wait(binding, ticket);
+		disconnect_wait(binding, internal_conn);
 	} else if (Object *o = object(source)) {
 		if (o->is_connected(signal, callable)) {
 			o->disconnect(signal, callable);
@@ -788,6 +1105,7 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count, const
 			}
 			// Take both ticket and frame before any disconnect or conversion can reenter.
 			task = sleeper;
+			unlink_wait(found->second);
 			claimed = waits.extract(found);
 			task->ticket = 0;
 			task->stage = TaskRecord::RUNNING;
@@ -883,8 +1201,9 @@ void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fa
 			out = p_task->task->resume(thread, p_value.data(), &received);
 		}
 	}
+	const bool failed = out.status != exec::Outcome::PARKED && out.exit != k::ExitKind::OK;
 	settle(p_task, std::move(out));
-	objects.finish(p_task->outcome.exit != k::ExitKind::OK);
+	objects.finish(failed);
 	if (!received && !p_fault && type.drop) {
 		type.drop(type, p_value.data());
 	}
@@ -897,7 +1216,7 @@ void Runtime::on_fault(const exec::EntryInfo &p_entry, Slot p_fault, exec::Raise
 	}
 	{
 		std::lock_guard<std::mutex> lock(mutex);
-		seal(owner);
+		seal_owner(owner);
 	}
 	if (owner.evaluation == Ctx::Evaluation::CONSTANT) {
 		return;
@@ -905,103 +1224,462 @@ void Runtime::on_fault(const exec::EntryInfo &p_entry, Slot p_fault, exec::Raise
 	report(p_fault, r_at, owner.task() ? owner.task()->entry : p_entry.name);
 }
 
-void Runtime::seal(Ctx p_owner) {
+bool Runtime::cancel_task(TaskRecord *p_task, uint64_t p_reason) {
+	if ((p_task->stage == TaskRecord::RUNNING || p_task->stage == TaskRecord::PARKED) && p_task->plan == TaskRecord::NONE) {
+		p_task->plan = p_reason;
+		++seal_epoch;
+		if (p_task->root) {
+			roots[p_task->root].stopped_children.emplace(p_task->id, p_task);
+		} else if (p_task->owner_task) {
+			p_task->owner_task->owned.stopped_children.emplace(p_task->id, p_task);
+		} else {
+			syncs[p_task->owner_id].stopped_children.emplace(p_task->id, p_task);
+		}
+		return true;
+	}
+	return false;
+}
+
+void Runtime::propagate_cancel(const std::vector<TaskRecord *> &p_roots) {
+	std::vector<TaskRecord *> stack(p_roots.begin(), p_roots.end());
+	while (!stack.empty()) {
+		TaskRecord *parent = stack.back();
+		stack.pop_back();
+		const uint64_t reason = parent->plan == TaskRecord::NONE ? REQUESTED : parent->plan.load();
+		for (auto &[_, child] : parent->owned.children) {
+			if (child->stage != TaskRecord::DONE && cancel_task(child, reason)) {
+				stack.push_back(child);
+			}
+		}
+	}
+}
+
+void Runtime::seal_owner(Ctx p_owner) {
 	if (TaskRecord *task = p_owner.task()) {
-		task->stage = TaskRecord::DRAINING;
-	} else {
-		for (const auto &t : tasks) {
-			if (t->belongs_to(p_owner)) {
-				t->cancel(REQUESTED);
+		if (task->stage != TaskRecord::DONE) {
+			const bool was_closing = task->closing();
+			task->stage = TaskRecord::DRAINING;
+			if (!was_closing || !task->owned.children.empty()) {
+				++seal_epoch;
+				propagate_cancel({ task });
 			}
 		}
+		return;
 	}
-	seal();
-}
-
-// Parents precede children. Once all direct causes are known, one pass
-// propagates them down the tree and revokes every affected wait (§5.3.2–3).
-void Runtime::seal() {
-	for (auto &[ticket, wait] : waits) {
-		if (wait.source && (!gdextension_interface::object_get_instance_from_id(wait.source) || (wait.binding && !PetInstance::live(wait.binding)))) {
-			wait.task->cancel(AWAITED_FREED);
+	const auto it = syncs.find(p_owner.id());
+	if (it == syncs.end()) {
+		return;
+	}
+	if (!it->second.closed) {
+		it->second.closed = true;
+		++seal_epoch;
+	}
+	std::vector<TaskRecord *> direct;
+	for (auto &[_, child] : it->second.children) {
+		if (cancel_task(child, REQUESTED)) {
+			direct.push_back(child);
 		}
 	}
-	for (const auto &t : tasks) {
-		if (!t->root && t->owner.task() && t->stage != TaskRecord::DONE) {
-			const auto *parent = t->owner.task();
-			const uint64_t reason = parent->plan;
-			if (parent->closing()) {
-				t->cancel(reason == TaskRecord::NONE ? REQUESTED : reason);
+	propagate_cancel(direct);
+}
+
+Runtime::DirectOwner Runtime::direct_owner_locked(TaskRecord *p_task) {
+	if (p_task->root) {
+		const auto it = roots.find(p_task->root);
+		return it == roots.end() ? DirectOwner{} : DirectOwner{ &it->second, it->second.closed, nullptr };
+	}
+	if (p_task->owner_task) {
+		return DirectOwner{ &p_task->owner_task->owned, p_task->owner_task->closing(), p_task->owner_task };
+	}
+	const auto it = syncs.find(p_task->owner_id);
+	return it == syncs.end() ? DirectOwner{} : DirectOwner{ &it->second, it->second.closed, nullptr };
+}
+
+void Runtime::erase_owner_if_idle_locked(TaskRecord *p_task) {
+	if (p_task->root) {
+		if (const auto it = roots.find(p_task->root); it != roots.end() && it->second.children.empty()) {
+			roots.erase(it);
+		}
+	} else if (!p_task->owner_task) {
+		if (const auto it = syncs.find(p_task->owner_id); it != syncs.end() && it->second.children.empty()) {
+			syncs.erase(it);
+		}
+	}
+}
+
+TaskRecord *Runtime::owner_head_locked(const DirectOwner &p_owner, TaskRecord *p_candidate) {
+	if (!p_owner.state) {
+		return p_candidate;
+	}
+	if (p_owner.closed) {
+		return p_owner.state->children.empty() ? nullptr : p_owner.state->children.begin()->second;
+	}
+	if (p_candidate->plan != TaskRecord::NONE) {
+		auto &stopped = p_owner.state->stopped_children;
+		return (!stopped.empty() && stopped.begin()->second == p_candidate) ? p_candidate : nullptr;
+	}
+	return p_candidate;
+}
+
+TaskRef Runtime::owner_ready_locked(const DirectOwner &p_owner) {
+	if (!p_owner.state) {
+		return {};
+	}
+	if (p_owner.closed) {
+		if (!p_owner.state->children.empty()) {
+			TaskRecord *next = p_owner.state->children.begin()->second;
+			if (next->deferred || p_owner.state->deferred) {
+				next->deferred = false;
+				return TaskRef(next);
 			}
+			return {};
+		}
+		if (p_owner.task && (p_owner.task->deferred || p_owner.state->deferred) &&
+				(p_owner.task->stage == TaskRecord::PARKED || p_owner.task->stage == TaskRecord::FINISHING || p_owner.task->stage == TaskRecord::DECIDED)) {
+			p_owner.task->deferred = false;
+			p_owner.state->deferred = false;
+			return TaskRef(p_owner.task);
+		}
+		return {};
+	}
+	if (!p_owner.state->stopped_children.empty()) {
+		TaskRecord *next = p_owner.state->stopped_children.begin()->second;
+		if (next->deferred) {
+			next->deferred = false;
+			return TaskRef(next);
 		}
 	}
+	return {};
 }
 
-void Runtime::close_root(uint64_t p_binding) {
-	std::lock_guard<std::mutex> lock(mutex);
-	PetInstance::unbind(p_binding);
-	for (const auto &t : tasks) {
-		if (t->root == p_binding || t->receiver == p_binding) {
-			t->cancel(OWNER_FREED);
-		}
-	}
-	seal();
-}
-
-void Runtime::settle(const TaskRef &p_task, exec::Outcome p_outcome) {
-	decltype(waits)::node_type unused;
+std::vector<TaskRef> Runtime::close_root(uint64_t p_binding) {
+	std::vector<TaskRef> own_local;
+	std::vector<TaskRef> external_waiters;
+	const std::thread::id here = std::this_thread::get_id();
 	{
 		std::lock_guard<std::mutex> lock(mutex);
-		if (p_outcome.status == exec::Outcome::PARKED) {
-			p_task->stage = TaskRecord::PARKED;
+		PetInstance::unbind(p_binding);
+		if (roots.empty() && by_receiver.empty() && waits_by_binding.empty()) {
+			return external_waiters;
+		}
+		const auto root_it = roots.find(p_binding);
+		const auto recv_it = by_receiver.find(p_binding);
+		const auto wait_it = waits_by_binding.find(p_binding);
+		if (root_it == roots.end() && recv_it == by_receiver.end() && wait_it == waits_by_binding.end()) {
+			return external_waiters;
+		}
+		std::vector<TaskRecord *> direct;
+		if (root_it != roots.end()) {
+			root_it->second.closed = true;
+			++seal_epoch;
+			for (auto &[_, t] : root_it->second.children) {
+				if (cancel_task(t, OWNER_FREED)) {
+					direct.push_back(t);
+				}
+			}
+		}
+		if (recv_it != by_receiver.end()) {
+			for (TaskRecord *t = recv_it->second.head; t; t = t->recv_next) {
+				if (cancel_task(t, OWNER_FREED)) {
+					direct.push_back(t);
+				}
+			}
+		}
+		std::vector<TaskRecord *> wait_order;
+		if (wait_it != waits_by_binding.end()) {
+			for (Wait *w = wait_it->second.tail; w; w = w->src_prev) {
+				TaskRecord *t = w->task.get();
+				if (cancel_task(t, AWAITED_FREED)) {
+					direct.push_back(t);
+				}
+				wait_order.push_back(t);
+			}
+		}
+		propagate_cancel(direct);
+		auto route = [&](TaskRecord *t, std::vector<TaskRef> &r_local) {
+			if (t->stage == TaskRecord::DONE) {
+				return;
+			}
+			if (t->thread == here) {
+				r_local.emplace_back(t);
+			} else {
+				foreign_inbox[t->thread].emplace_back(t);
+				foreign_pending.store(true, std::memory_order_release);
+			}
+		};
+		if (root_it != roots.end() && !root_it->second.children.empty()) {
+			root_it->second.deferred = true;
+			if (TaskRef first = owner_ready_locked({ &root_it->second, true, nullptr })) {
+				route(first.get(), own_local);
+			}
+		}
+		if (recv_it != by_receiver.end()) {
+			for (TaskRecord *t = recv_it->second.head; t; t = t->recv_next) {
+				if (t->root != p_binding) {
+					route(t, own_local);
+				}
+			}
+		}
+		for (TaskRecord *t : wait_order) {
+			if (t->root != p_binding && t->receiver != p_binding) {
+				route(t, external_waiters);
+			}
+		}
+	}
+	enqueue_tasks(std::move(own_local));
+	return external_waiters;
+}
+
+void Runtime::enqueue_tasks(std::vector<TaskRef> p_tasks) {
+	for (TaskRef &t : p_tasks) {
+		enqueue_local_task(std::move(t));
+	}
+}
+
+void Runtime::source_freed(uint64_t p_source) {
+	std::vector<TaskRef> local_stopped;
+	const std::thread::id here = std::this_thread::get_id();
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		watched_sources.erase(p_source);
+		const auto wait_it = waits_by_source.find(p_source);
+		if (wait_it == waits_by_source.end()) {
 			return;
 		}
-		// A stop can land between registration and park.
-		if (p_task->ticket) {
-			unused = waits.extract(std::exchange(p_task->ticket, 0));
+		std::vector<TaskRecord *> direct;
+		std::vector<TaskRecord *> wait_order;
+		for (Wait *w = wait_it->second.tail; w; w = w->src_prev) {
+			TaskRecord *t = w->task.get();
+			if (cancel_task(t, AWAITED_FREED)) {
+				direct.push_back(t);
+			}
+			wait_order.push_back(t);
 		}
-		p_task->outcome = std::move(p_outcome);
-		seal(Ctx::running(*p_task));
+		propagate_cancel(direct);
+		for (TaskRecord *t : wait_order) {
+			if (t->stage == TaskRecord::DONE) {
+				continue;
+			}
+			if (t->thread == here) {
+				local_stopped.emplace_back(t);
+			} else {
+				foreign_inbox[t->thread].emplace_back(t);
+				foreign_pending.store(true, std::memory_order_release);
+			}
+		}
+	}
+	enqueue_tasks(std::move(local_stopped));
+}
+
+void Runtime::enqueue_retired(Retired p_retired) {
+	ThreadWork &work = thread_work();
+	if (!work.alive) {
+		return;
+	}
+	work.top().push_back(WorkItem::make_retired(std::move(p_retired)));
+}
+
+void Runtime::enqueue_local_task(TaskRef p_task) {
+	ThreadWork &work = thread_work();
+	if (!work.alive) {
+		return;
+	}
+	work.top().push_back(WorkItem::make_task(std::move(p_task)));
+}
+
+void Runtime::enqueue_local_batch(Batch p_batch) {
+	ThreadWork &work = thread_work();
+	if (!work.alive) {
+		return;
+	}
+	work.top().push_back(WorkItem::make_batch(std::move(p_batch)));
+}
+
+void Runtime::settle(const TaskRef &p_task, exec::Outcome p_outcome, bool p_enqueue) {
+	decltype(waits)::node_type unused;
+	std::vector<TaskRef> drop_outside;
+	const bool parked = p_outcome.status == exec::Outcome::PARKED;
+	uint64_t ready_ticket = 0;
+	bool enqueue_task = false;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (parked) {
+			p_task->stage = TaskRecord::PARKED;
+			if (p_task->plan != TaskRecord::NONE) {
+				enqueue_task = true;
+			} else if (p_task->ticket) {
+				if (const auto it = waits.find(p_task->ticket); it != waits.end() && it->second.ready()) {
+					ready_ticket = p_task->ticket;
+				}
+			}
+		} else {
+			// A stop can land between registration and park.
+			if (p_task->ticket) {
+				if (const auto it = waits.find(std::exchange(p_task->ticket, 0)); it != waits.end()) {
+					unlink_wait(it->second);
+					it->second.unwatch_all(drop_outside);
+					unused = waits.extract(it);
+				}
+			}
+			p_task->outcome = std::move(p_outcome);
+			seal_owner(Ctx::running(*p_task));
+		}
+	}
+	drop_outside.clear();
+	if (parked) {
+		if (enqueue_task && p_enqueue) {
+			enqueue_local_task(p_task);
+		} else if (ready_ticket) {
+			Batch batch;
+			batch.wake.push_back(ready_ticket);
+			enqueue_local_batch(std::move(batch));
+		}
+		return;
 	}
 	if (unused) {
 		unused.mapped().disconnect();
+		unused = {};
 	}
 	if (p_task->outcome.status == exec::Outcome::STUCK) {
 		report_stuck(p_task->entry);
 	} else if (p_task->outcome.exit == k::ExitKind::FAULT) {
 		report(p_task->outcome.values[0], p_task->outcome.at, p_task->entry);
 	}
-	std::lock_guard<std::mutex> lock(mutex);
-	p_task->stage = TaskRecord::FINISHING;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		p_task->stage = TaskRecord::FINISHING;
+	}
+	if (p_enqueue) {
+		enqueue_local_task(p_task);
+	}
 }
 
-// The first leaf of each closing owner, in adoption order. A running or
-// reentered leaf blocks its later siblings, but not an independent entry.
-TaskRef Runtime::first() {
-	for (auto it = tasks.begin(); it != tasks.end(); ++it) {
-		const auto &t = *it;
-		if (t->thread != std::this_thread::get_id() || !t->closing()) {
-			continue;
+bool Runtime::combinator_blocked_locked(TaskRecord *p_task) {
+	const DirectOwner direct = direct_owner_locked(p_task);
+	if (!direct.closed) {
+		return false;
+	}
+	TaskRecord *top = p_task;
+	while (!top->root && top->owner_task && top->owner_task->closing()) {
+		top = top->owner_task;
+	}
+	TaskRecord *first = owner_head_locked(direct_owner_locked(top), top);
+	while (first && !first->owned.children.empty()) {
+		first = first->owned.children.begin()->second;
+	}
+	if (first != p_task) {
+		top->deferred = true;
+		p_task->deferred = true;
+		return true;
+	}
+	return false;
+}
+
+TaskRecord *Runtime::locate_leaf_locked(TaskRecord *p_task, TaskRef &r_cursor, uint64_t &r_epoch, bool &r_blocked) {
+	r_blocked = false;
+	if (!p_task || p_task->stage == TaskRecord::DONE) {
+		return nullptr;
+	}
+	if (r_cursor && r_epoch == seal_epoch) {
+		TaskRecord *cur = r_cursor.get();
+		while (cur && cur->stage == TaskRecord::DONE && cur != p_task) {
+			cur = (!cur->root && cur->owner_task) ? cur->owner_task : nullptr;
 		}
-		if (!t->root && t->owner.task() && t->owner.task()->closing()) {
-			continue; // Its closing ancestor decides the order.
-		}
-		if (std::any_of(tasks.begin(), it, [&](const auto &before) {
-				return before->closing() && (t->root ? before->root == t->root : before->belongs_to(t->owner));
-			})) {
-			continue;
-		}
-		auto first = t;
-		for (auto child = std::next(it); child != tasks.end(); ++child) {
-			if ((*child)->stage != TaskRecord::DONE && (*child)->belongs_to(Ctx::running(*first))) {
-				first = *child;
+		if (cur && cur->stage != TaskRecord::DONE) {
+			while (!cur->owned.children.empty()) {
+				cur = cur->owned.children.begin()->second;
 			}
-		}
-		if (first->stage == TaskRecord::PARKED || first->stage == TaskRecord::FINISHING) {
-			return first;
+			if (cur->stage == TaskRecord::RUNNING || cur->stage == TaskRecord::DRAINING) {
+				for (TaskRecord *a = cur; a; a = (!a->root && a->owner_task) ? a->owner_task : nullptr) {
+					a->deferred = true;
+					a->owned.deferred = true;
+					if (a == p_task) {
+						break;
+					}
+				}
+				p_task->deferred = true;
+				p_task->owned.deferred = true;
+				r_blocked = true;
+				return nullptr;
+			}
+			r_cursor = TaskRef(cur);
+			return cur;
 		}
 	}
-	return {};
+	if (!p_task->closing() && p_task->stage != TaskRecord::DECIDED) {
+		return nullptr;
+	}
+	TaskRecord *top = p_task;
+	while (!top->root && top->owner_task && top->owner_task->closing()) {
+		top = top->owner_task;
+	}
+	const DirectOwner owner = direct_owner_locked(top);
+	TaskRecord *start = owner_head_locked(owner, top);
+	if (!start) {
+		if (owner.state && !owner.closed && top->plan != TaskRecord::NONE) {
+			top->deferred = true;
+			r_blocked = true;
+		}
+		return nullptr;
+	}
+	TaskRecord *leaf = start;
+	while (!leaf->owned.children.empty()) {
+		leaf = leaf->owned.children.begin()->second;
+	}
+	if (leaf->stage == TaskRecord::RUNNING || leaf->stage == TaskRecord::DRAINING) {
+		for (TaskRecord *a = leaf; a; a = (!a->root && a->owner_task) ? a->owner_task : nullptr) {
+			a->deferred = true;
+			a->owned.deferred = true;
+			if (a == start) {
+				break;
+			}
+		}
+		top->deferred = true;
+		top->owned.deferred = true;
+		if (owner.state && owner.closed) {
+			owner.state->deferred = true;
+		}
+		r_blocked = true;
+		return nullptr;
+	}
+	r_cursor = TaskRef(leaf);
+	r_epoch = seal_epoch;
+	return leaf;
+}
+
+TaskRef Runtime::publish_locked(TaskRecord *p_task, Batch &r_batch, std::vector<TaskRef> &r_drop) {
+	p_task->stage = TaskRecord::DONE;
+	const TaskRef published(p_task);
+	auto obs = std::move(p_task->observers);
+	p_task->observers.clear();
+	for (const auto &[ticket, idx, slot] : obs) {
+		const auto it = waits.find(ticket);
+		if (it == waits.end()) {
+			continue;
+		}
+		Wait &w = it->second;
+		if (w.published(published, idx, slot, r_drop)) {
+			if (w.task->task) {
+				r_batch.wake.push_back(ticket);
+			} else {
+				r_batch.wave.push_back(ticket);
+			}
+		}
+	}
+	if (!p_task->root && p_task->outcome.exit == k::ExitKind::FAULT) {
+		debts[p_task->owner_id].emplace(p_task->id, Failure{ p_task->outcome.values[0], p_task->outcome.at });
+	}
+	unlink_task(p_task, r_drop);
+
+	const DirectOwner owner = direct_owner_locked(p_task);
+	TaskRef unlocked;
+	if (owner.state) {
+		owner.state->children.erase(p_task->id);
+		owner.state->stopped_children.erase(p_task->id);
+		unlocked = owner_ready_locked(owner);
+		erase_owner_if_idle_locked(p_task);
+	}
+	return unlocked;
 }
 
 namespace {
@@ -1017,7 +1695,7 @@ void drop_last(const exec::Image &p_image, exec::Outcome &r_outcome) {
 
 } // namespace
 
-void Runtime::stop(const TaskRef &p_task, uint64_t p_reason) {
+void Runtime::stop(const TaskRef &p_task, uint64_t p_reason, bool p_enqueue) {
 	exec::Outcome out;
 	if (p_task->task) {
 		const Entered in(Ctx::running(*p_task));
@@ -1026,7 +1704,7 @@ void Runtime::stop(const TaskRef &p_task, uint64_t p_reason) {
 		out.exit = k::ExitKind::STOP;
 		out.values = { p_reason };
 	}
-	settle(p_task, std::move(out));
+	settle(p_task, std::move(out), p_enqueue);
 }
 
 void Runtime::convert(TaskRecord &r_task) {
@@ -1044,94 +1722,431 @@ void Runtime::convert(TaskRecord &r_task) {
 	r_task.outcome = exec::run_function(exec::this_thread(), r_task.converter, args.data());
 }
 
-void Runtime::drain(bool p_leaving) {
-	std::deque<uint64_t> wave, wake;
-	for (;;) {
-		TaskRef task;
-		decltype(waits)::node_type wait;
-		{
-			std::lock_guard<std::mutex> lock(mutex);
-			if (p_leaving) {
-				for (const auto &t : tasks) {
-					if (t->thread == std::this_thread::get_id()) {
-						t->cancel(REQUESTED);
-					}
-				}
-			}
-			seal();
-			task = first();
-			if (task) {
-				if (task->stage == TaskRecord::PARKED) {
-					wait = waits.extract(std::exchange(task->ticket, 0));
-				}
-				task->stage = TaskRecord::DRAINING;
-			} else {
-				for (auto &[id, waiting] : waits) {
-					if (!waiting.queued && waiting.task->thread == std::this_thread::get_id() && waiting.ready()) {
-						waiting.queued = true;
-						(waiting.task->task ? wake : wave).push_back(id);
-					}
-				}
-				auto &queue = wave.empty() ? wake : wave;
-				if (!queue.empty()) {
-					const auto it = waits.find(queue.front());
-					queue.pop_front();
-					if (it == waits.end() || !it->second.ready()) {
-						continue;
-					}
-					task = it->second.task;
-					task->ticket = 0;
-					if (task->task) {
-						task->stage = TaskRecord::RUNNING;
-					}
-					wait = waits.extract(it);
-				}
+void Runtime::pull_foreign(ThreadWork &r_work) {
+	std::vector<TaskRef> incoming;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (const auto it = foreign_inbox.find(std::this_thread::get_id()); it != foreign_inbox.end()) {
+			incoming = std::move(it->second);
+			foreign_inbox.erase(it);
+			if (foreign_inbox.empty()) {
+				foreign_pending.store(false, std::memory_order_release);
 			}
 		}
-		if (!task) {
-			if (PetInstance::drain_members()) {
-				continue;
+	}
+	if (!incoming.empty()) {
+		if (!r_work.top().empty()) {
+			r_work.push_frame();
+		}
+		auto &frame = r_work.top();
+		for (TaskRef &t : incoming) {
+			frame.push_back(WorkItem::make_task(std::move(t)));
+		}
+	}
+}
+
+bool Runtime::cancel_leaving_thread(ThreadWork &r_work, bool p_initial) {
+	std::vector<TaskRef> leaving;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (const auto it = tasks_by_thread.find(std::this_thread::get_id()); it != tasks_by_thread.end()) {
+			std::vector<TaskRecord *> direct;
+			for (TaskRecord *t = it->second.head; t; t = t->thread_next) {
+				const bool newly_cancelled = cancel_task(t, REQUESTED);
+				if (newly_cancelled) {
+					direct.push_back(t);
+				}
+				if ((p_initial || newly_cancelled) && t->stage != TaskRecord::DONE && t->stage != TaskRecord::RUNNING && t->stage != TaskRecord::DRAINING) {
+					leaving.emplace_back(t);
+				}
 			}
+			propagate_cancel(direct);
+			if (!it->second.head) {
+				tasks_by_thread.erase(it);
+			}
+		}
+	}
+	if (leaving.empty()) {
+		return false;
+	}
+	for (TaskRef &t : leaving) {
+		r_work.top().push_back(WorkItem::make_task(std::move(t)));
+	}
+	return true;
+}
+
+void Runtime::step_retired(ThreadWork &r_work) {
+	const size_t frame_idx = r_work.depth - 1;
+	Retired &r = *r_work.stack[frame_idx].front().retired;
+	if (r.next_incoming < r.incoming.size()) {
+		const auto weak = r.incoming[r.next_incoming++];
+		const DrainScope scope(r_work);
+		disconnect_one_incoming(weak);
+		return;
+	}
+	if (r.next_connection < r.connections.size()) {
+		auto conn = std::move(r.connections[r.next_connection++]);
+		const DrainScope scope(r_work);
+		conn.reset();
+		return;
+	}
+	while (r.cur_cls) {
+		if (r.cur_member == 0) {
+			r.cur_cls = r.cur_cls->base;
+			r.cur_member = r.cur_cls ? r.cur_cls->members.size() : 0;
+			continue;
+		}
+		const exec::Member &m = r.cur_cls->members[--r.cur_member];
+		Slot *cell = r.members.get() + m.offset;
+		if (m.layout.content().drop && m.layout.present(cell)) {
+			const DrainScope scope(r_work);
+			m.layout.release(cell);
 			return;
 		}
-		// Reentry can change the first leaf after each release.
-		if (wait) {
-			if (task->stage == TaskRecord::RUNNING || task->stage == TaskRecord::DECIDED) {
-				receive(wait.mapped());
+	}
+	if (!r.batches.empty()) {
+		auto node = r.batches.extract(r.batches.begin());
+		const DrainScope scope(r_work);
+		node = {};
+		return;
+	}
+	r_work.stack[frame_idx].pop_front();
+}
+
+void Runtime::step_task(ThreadWork &r_work) {
+	const size_t frame_idx = r_work.depth - 1;
+	TaskRef root_task = r_work.stack[frame_idx].front().task;
+	TaskRef cursor = r_work.stack[frame_idx].front().cursor;
+	uint64_t epoch = r_work.stack[frame_idx].front().epoch;
+
+	enum Action {
+		POP_ONLY,
+		STOP_PARKED,
+		DECIDE_COMBINATOR,
+		DROP_HAND,
+		CONVERT,
+		PUBLISH,
+	} action = POP_ONLY;
+
+	TaskRef leaf;
+	decltype(waits)::node_type wait_node;
+	std::vector<TaskRef> drop_outside;
+	WorkItem popped;
+
+	auto drop_safely = [&] {
+		if (drop_outside.empty() && !wait_node && !leaf && !root_task && !cursor && !popped.task && !popped.cursor) {
+			return;
+		}
+		const DrainScope scope(r_work);
+		drop_outside.clear();
+		wait_node = {};
+		leaf = TaskRef();
+		root_task = TaskRef();
+		cursor = TaskRef();
+		popped = {};
+	};
+
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		bool blocked = false;
+		TaskRecord *target = locate_leaf_locked(root_task.get(), cursor, epoch, blocked);
+		if (target) {
+			leaf = TaskRef(target);
+			r_work.stack[frame_idx].front().cursor = cursor;
+			r_work.stack[frame_idx].front().epoch = epoch;
+			if (target->stage == TaskRecord::PARKED) {
+				if (target->ticket) {
+					if (const auto it = waits.find(std::exchange(target->ticket, 0)); it != waits.end()) {
+						unlink_wait(it->second);
+						it->second.unwatch_all(drop_outside);
+						wait_node = waits.extract(it);
+					}
+				}
+				target->stage = TaskRecord::DRAINING;
+				action = STOP_PARKED;
+			} else if (target->stage == TaskRecord::DECIDED) {
+				if (target->ticket) {
+					if (const auto it = waits.find(std::exchange(target->ticket, 0)); it != waits.end()) {
+						unlink_wait(it->second);
+						it->second.unwatch_all(drop_outside);
+						wait_node = waits.extract(it);
+					}
+				}
+				target->stage = TaskRecord::DRAINING;
+				action = DECIDE_COMBINATOR;
+			} else if (target->stage == TaskRecord::FINISHING) {
+				target->stage = TaskRecord::DRAINING;
+				if (!target->outcome.hand.empty()) {
+					action = DROP_HAND;
+				} else {
+					action = target->conversion ? CONVERT : PUBLISH;
+				}
+			}
+		}
+	}
+
+	if (action == POP_ONLY) {
+		popped = std::move(r_work.stack[frame_idx].front());
+		r_work.stack[frame_idx].pop_front();
+		drop_safely();
+		return;
+	}
+	if (action == STOP_PARKED) {
+		const DrainScope scope(r_work);
+		drop_outside.clear();
+		if (wait_node) {
+			wait_node.mapped().disconnect();
+			wait_node = {};
+		}
+		stop(leaf, leaf->plan, false);
+		leaf = TaskRef();
+		root_task = TaskRef();
+		cursor = TaskRef();
+		return;
+	}
+	if (action == DECIDE_COMBINATOR) {
+		const DrainScope scope(r_work);
+		drop_outside.clear();
+		if (wait_node) {
+			receive(wait_node.mapped(), false);
+			wait_node = {};
+		}
+		leaf = TaskRef();
+		root_task = TaskRef();
+		cursor = TaskRef();
+		return;
+	}
+	if (action == DROP_HAND) {
+		{
+			const DrainScope scope(r_work);
+			drop_outside.clear();
+			drop_last(leaf->task->image(), leaf->outcome);
+		}
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (leaf->stage == TaskRecord::DRAINING) {
+				leaf->stage = TaskRecord::FINISHING;
+			}
+		}
+		drop_safely();
+		return;
+	}
+	if (action == CONVERT) {
+		{
+			const DrainScope scope(r_work);
+			drop_outside.clear();
+			collect(leaf->id, leaf->outputs, leaf->outcome);
+			convert(*leaf);
+		}
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (leaf->stage == TaskRecord::DRAINING) {
+				leaf->stage = TaskRecord::FINISHING;
+			}
+		}
+		drop_safely();
+		return;
+	}
+	{
+		const DrainScope scope(r_work);
+		drop_outside.clear();
+		collect(leaf->id, leaf->outputs, leaf->outcome);
+		if (leaf->task && PetExecTest::logging_tasks()) {
+			PetExecTest::record_task(leaf->entry + " " + outcome_text(leaf->outputs, leaf->outcome));
+		}
+		leaf->task.reset();
+		leaf->preloads.clear();
+	}
+	r_work.pop_empty_frames();
+	if (r_work.depth > frame_idx + 1 && !r_work.stack[r_work.depth - 1].empty()) {
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (leaf->stage == TaskRecord::DRAINING) {
+				leaf->stage = TaskRecord::FINISHING;
+			}
+		}
+		drop_safely();
+		return;
+	}
+
+	Batch batch;
+	TaskRef unlocked;
+	bool popped_root = false;
+	TaskRef next_cursor;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (!leaf->root && leaf->owner_task) {
+			next_cursor = TaskRef(leaf->owner_task);
+		}
+		unlocked = publish_locked(leaf.get(), batch, drop_outside);
+		popped_root = (leaf.get() == root_task.get());
+	}
+
+	if (popped_root) {
+		popped = std::move(r_work.stack[frame_idx].front());
+		r_work.stack[frame_idx].pop_front();
+	} else {
+		r_work.stack[frame_idx].front().cursor = std::move(next_cursor);
+	}
+	if (unlocked && unlocked.get() != root_task.get() && (popped_root || unlocked.get() != r_work.stack[frame_idx].front().cursor.get())) {
+		r_work.stack[frame_idx].push_front(WorkItem::make_task(std::move(unlocked)));
+	}
+	r_work.pop_empty_frames();
+	if (!batch.wave.empty() || !batch.wake.empty()) {
+		if (!r_work.top().empty()) {
+			r_work.push_frame();
+		}
+		r_work.top().push_back(WorkItem::make_batch(std::move(batch)));
+	}
+	drop_safely();
+}
+
+void Runtime::step_batch(ThreadWork &r_work) {
+	const size_t frame_idx = r_work.depth - 1;
+	while (r_work.stack[frame_idx].front().batch->wave_head < r_work.stack[frame_idx].front().batch->wave.size()) {
+		const uint64_t ticket = r_work.stack[frame_idx].front().batch->wave[r_work.stack[frame_idx].front().batch->wave_head++];
+		TaskRef comb;
+		decltype(waits)::node_type wait_node;
+		std::vector<TaskRef> drop_outside;
+		bool blocked = false;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			const auto it = waits.find(ticket);
+			if (it == waits.end() || !it->second.ready() || it->second.task->thread != std::this_thread::get_id()) {
+				continue;
+			}
+			comb = it->second.task;
+			if (combinator_blocked_locked(comb.get())) {
+				blocked = true;
 			} else {
-				wait.mapped().disconnect();
-				stop(task, task->plan);
+				comb->ticket = 0;
+				comb->stage = TaskRecord::DRAINING;
+				unlink_wait(it->second);
+				it->second.unwatch_all(drop_outside);
+				wait_node = waits.extract(it);
+			}
+		}
+		if (blocked || !wait_node) {
+			{
+				const DrainScope scope(r_work);
+				drop_outside.clear();
+				comb = TaskRef();
+				wait_node = {};
+			}
+			r_work.pop_empty_frames();
+			if (r_work.depth > frame_idx + 1 && !r_work.stack[r_work.depth - 1].empty()) {
+				return;
 			}
 			continue;
 		}
-		if (!task->outcome.hand.empty()) {
-			drop_last(task->task->image(), task->outcome);
+		exec::Outcome out;
+		bool cancelled = false;
+		uint64_t reason = 0;
+		bool needs_report = false;
+		{
+			const DrainScope scope(r_work);
+			drop_outside.clear();
+			prepare_combinator(wait_node.mapped(), out, cancelled, reason, needs_report);
+			wait_node = {};
+		}
+		if (needs_report) {
+			const DrainScope scope(r_work);
+			settle(comb, std::move(out));
+			comb = TaskRef();
+			return;
+		}
+		TaskRef unlocked;
+		{
 			std::lock_guard<std::mutex> lock(mutex);
-			task->stage = TaskRecord::FINISHING;
-			continue;
+			if (cancelled && comb->plan == TaskRecord::NONE) {
+				comb->plan = reason;
+			}
+			comb->outcome = std::move(out);
+			unlocked = publish_locked(comb.get(), *r_work.stack[frame_idx].front().batch, drop_outside);
 		}
-		collect(task->id, task->outputs, task->outcome);
-		if (task->conversion) {
-			convert(*task);
-			// The tasks that it has started end before their owner does, as those of the body.
-			std::lock_guard<std::mutex> lock(mutex);
-			task->stage = TaskRecord::FINISHING;
-			continue;
+		if (unlocked) {
+			r_work.stack[frame_idx].insert(r_work.stack[frame_idx].begin() + 1, WorkItem::make_task(std::move(unlocked)));
 		}
-		if (task->task && PetExecTest::logging_tasks()) {
-			PetExecTest::record_task(task->entry + " " + outcome_text(task->outputs, task->outcome));
+		{
+			const DrainScope scope(r_work);
+			drop_outside.clear();
+			comb = TaskRef();
 		}
-		task->task.reset();
-		task->preloads.clear();
+		r_work.pop_empty_frames();
+		if (r_work.depth > frame_idx + 1 && !r_work.stack[r_work.depth - 1].empty()) {
+			return;
+		}
+	}
+
+	auto &batch = *r_work.stack[frame_idx].front().batch;
+	if (batch.wake_head >= batch.wake.size()) {
+		r_work.stack[frame_idx].pop_front();
+		return;
+	}
+	const uint64_t ticket = batch.wake[batch.wake_head++];
+	if (batch.wake_head >= batch.wake.size()) {
+		r_work.stack[frame_idx].pop_front();
+		r_work.pop_empty_frames();
+	}
+
+	TaskRef task;
+	decltype(waits)::node_type wait_node;
+	std::vector<TaskRef> drop_outside;
+	{
 		std::lock_guard<std::mutex> lock(mutex);
-		task->stage = TaskRecord::DONE;
-		for (auto &[_, waiting] : waits) {
-			waiting.published(task);
+		const auto it = waits.find(ticket);
+		if (it == waits.end() || !it->second.ready() || it->second.task->thread != std::this_thread::get_id()) {
+			return;
 		}
-		if (!task->root && task->outcome.exit == k::ExitKind::FAULT) {
-			debts[task->owner_id].emplace(task->id, Failure{ task->outcome.values[0], task->outcome.at });
+		task = it->second.task;
+		task->ticket = 0;
+		task->stage = TaskRecord::RUNNING;
+		unlink_wait(it->second);
+		it->second.unwatch_all(drop_outside);
+		wait_node = waits.extract(it);
+	}
+	const DrainScope scope(r_work);
+	drop_outside.clear();
+	receive(wait_node.mapped());
+	wait_node = {};
+	task = TaskRef();
+}
+
+bool Runtime::drain(bool p_leaving) {
+	ThreadWork &work = thread_work();
+	if (!work.alive) {
+		return false;
+	}
+	if (!p_leaving && !work.has_work() && !foreign_pending.load(std::memory_order_acquire)) {
+		return false;
+	}
+	if (p_leaving) {
+		cancel_leaving_thread(work, true);
+	}
+	bool did_any = false;
+	for (;;) {
+		if (foreign_pending.load(std::memory_order_acquire)) {
+			pull_foreign(work);
 		}
-		tasks.erase(std::remove_if(tasks.begin(), tasks.end(), [&](const auto &active) { return active.get() == task.get(); }), tasks.end());
+		work.pop_empty_frames();
+		if (work.top().empty()) {
+			if (p_leaving && cancel_leaving_thread(work, false)) {
+				continue;
+			}
+			return did_any;
+		}
+		did_any = true;
+		switch (work.top().front().kind) {
+			case WorkItem::RETIRED:
+				step_retired(work);
+				break;
+			case WorkItem::TASK:
+				step_task(work);
+				break;
+			case WorkItem::BATCH:
+				step_batch(work);
+				break;
+		}
 	}
 }
 
@@ -1168,9 +2183,24 @@ void Runtime::collect(uint64_t p_owner, const Types &p_outputs, exec::Outcome &r
 }
 
 void Runtime::finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outcome) {
-	if (r_outcome.exit != k::ExitKind::FAULT) {
+	TaskRef first_child;
+	{
 		std::lock_guard<std::mutex> lock(mutex);
-		seal(p_owner);
+		if (r_outcome.exit != k::ExitKind::FAULT) {
+			seal_owner(p_owner);
+		}
+		if (const auto it = syncs.find(p_owner.id()); it != syncs.end()) {
+			it->second.closed = true;
+			if (!it->second.children.empty()) {
+				it->second.deferred = true;
+				first_child = owner_ready_locked({ &it->second, true, nullptr });
+			} else {
+				syncs.erase(it);
+			}
+		}
+	}
+	if (first_child) {
+		enqueue_local_task(std::move(first_child));
 	}
 	drain();
 	while (!r_outcome.hand.empty()) {
@@ -1181,9 +2211,11 @@ void Runtime::finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outco
 }
 
 bool Runtime::foreign_root(uint64_t p_root) const {
-	return std::any_of(tasks.begin(), tasks.end(), [&](const auto &t) {
-		return t->root == p_root && t->thread != std::this_thread::get_id();
-	});
+	const auto it = roots.find(p_root);
+	if (it == roots.end() || it->second.children.empty()) {
+		return false;
+	}
+	return it->second.children.begin()->second->thread != std::this_thread::get_id();
 }
 
 bool Runtime::can_adopt_here(uint64_t p_root) {
@@ -1214,12 +2246,13 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 				return nullptr;
 			}
 			task->root = root;
+			task->owner_task = nullptr;
 		}
 		if (p_site.conversion) {
 			task->conversion = p_site.conversion;
 			task->converter = p_args[p_site.width];
 		}
-		tasks.push_back(task);
+		link_task(task.get());
 	}
 	const Constructions objects;
 	exec::Outcome out;
@@ -1227,8 +2260,9 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 		const Entered in(ctx);
 		out = task->task->start(p_thread);
 	}
+	const bool failed = out.status != exec::Outcome::PARKED && out.exit != k::ExitKind::OK;
 	settle(task, std::move(out));
-	objects.finish(task->outcome.exit != k::ExitKind::OK);
+	objects.finish(failed);
 	drain();
 	return task->retain();
 }
@@ -1279,28 +2313,63 @@ uint32_t Runtime::task_detach(exec::Thread &, void *p_context, const Slot *p_arg
 	}
 	auto *task = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
 	Runtime &runtime = get();
-	std::lock_guard<std::mutex> lock(runtime.mutex);
-	const uint64_t root = p_args[2];
-	const char *fault = nullptr;
-	if (task->thread != std::this_thread::get_id()) {
-		fault = "ForeignThread";
-	} else if (!task->belongs_to(owner) || stop_pending()) {
-		fault = "TaskNotOwner";
-	} else if (!PetInstance::live(root)) {
-		fault = "BindingTerminated";
-	} else if (runtime.foreign_root(root)) {
-		fault = "ForeignThread";
-	}
-	if (fault) {
-		r_payload[0] = make_fault(fault);
-		return 1;
-	}
-	task->root = root;
-	if (const auto owed = runtime.debts.find(task->owner_id); owed != runtime.debts.end()) {
-		owed->second.erase(task->id);
-		if (owed->second.empty()) {
-			runtime.debts.erase(owed);
+	TaskRef src_ready;
+	TaskRef dst_ready;
+	{
+		std::lock_guard<std::mutex> lock(runtime.mutex);
+		const uint64_t root = p_args[2];
+		const char *fault = nullptr;
+		if (task->thread != std::this_thread::get_id()) {
+			fault = "ForeignThread";
+		} else if (!task->belongs_to(owner) || stop_pending()) {
+			fault = "TaskNotOwner";
+		} else if (!PetInstance::live(root)) {
+			fault = "BindingTerminated";
+		} else if (runtime.foreign_root(root)) {
+			fault = "ForeignThread";
 		}
+		if (fault) {
+			r_payload[0] = make_fault(fault);
+			return 1;
+		}
+		if (task->stage != TaskRecord::DONE) {
+			const DirectOwner src = runtime.direct_owner_locked(task);
+			if (src.state) {
+				src.state->children.erase(task->id);
+				src.state->stopped_children.erase(task->id);
+				src_ready = runtime.owner_ready_locked(src);
+				runtime.erase_owner_if_idle_locked(task);
+			}
+			auto &dst = runtime.roots[root];
+			dst.children.emplace_hint(dst.children.end(), task->id, task);
+			if (task->plan != TaskRecord::NONE) {
+				dst.stopped_children.emplace_hint(dst.stopped_children.end(), task->id, task);
+			}
+		}
+		task->root = root;
+		task->owner_task = nullptr;
+		++runtime.seal_epoch;
+		if (task->stage != TaskRecord::DONE && (task->closing() || task->stage == TaskRecord::DECIDED)) {
+			if (task->plan != TaskRecord::NONE) {
+				task->deferred = true;
+				dst_ready = runtime.owner_ready_locked(runtime.direct_owner_locked(task));
+			} else {
+				task->deferred = false;
+				dst_ready = TaskRef(task);
+			}
+		}
+		if (const auto owed = runtime.debts.find(task->owner_id); owed != runtime.debts.end()) {
+			owed->second.erase(task->id);
+			if (owed->second.empty()) {
+				runtime.debts.erase(owed);
+			}
+		}
+	}
+	if (src_ready) {
+		runtime.enqueue_local_task(std::move(src_ready));
+	}
+	if (dst_ready) {
+		runtime.enqueue_local_task(std::move(dst_ready));
 	}
 	return 0;
 }
@@ -1312,17 +2381,25 @@ uint32_t Runtime::task_cancel(exec::Thread &, void *p_context, const Slot *p_arg
 	auto *task = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
 	const bool self = !types[1]->case_of(p_args + 1).parts.empty();
 	Runtime &runtime = get();
-	std::lock_guard<std::mutex> lock(runtime.mutex);
-	if (task->thread != std::this_thread::get_id()) {
-		r_payload[0] = make_fault("ForeignThread");
-		return 1;
+	bool newly_cancelled = false;
+	{
+		std::lock_guard<std::mutex> lock(runtime.mutex);
+		if (task->thread != std::this_thread::get_id()) {
+			r_payload[0] = make_fault("ForeignThread");
+			return 1;
+		}
+		if (!task->belongs_to(owner) && !(self && task->root && task->root == p_args[2])) {
+			r_payload[0] = make_fault("TaskNotOwner");
+			return 1;
+		}
+		if (runtime.cancel_task(task, REQUESTED)) {
+			runtime.propagate_cancel({ task });
+			newly_cancelled = true;
+		}
 	}
-	if (!task->belongs_to(owner) && !(self && task->root && task->root == p_args[2])) {
-		r_payload[0] = make_fault("TaskNotOwner");
-		return 1;
+	if (newly_cancelled) {
+		runtime.enqueue_local_task(TaskRef(task));
 	}
-	task->cancel(REQUESTED);
-	runtime.seal();
 	return 0;
 }
 

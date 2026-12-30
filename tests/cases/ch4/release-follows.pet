@@ -1,0 +1,473 @@
+#> each case is a program
+# §4.3.1.4 for objects within objects: when one goes, its members go before anything that was left to be released.
+
+
+#> 4.3.1.4: objects that go from an array let go of their members from the front
+#> call cleared()
+#>   drop 0
+#>   drop 1
+#>   drop 2
+#>   end
+#> call shortened()
+#>   drop 1
+#>   drop 2
+#>   shortened
+#>   drop 0
+#> call let_go()
+#>   end
+#>   drop 0
+#>   drop 1
+#>   drop 2
+class Holds:
+	var item: Item
+
+	func _init(n: String) -> void:
+		item = Item.new(n)
+
+func made() -> Array[Holds]:
+	return [Holds.new("0"), Holds.new("1"), Holds.new("2")]
+
+@reflect func cleared() -> void:
+	var a := made()
+	a.clear()
+	Node.new().free()
+	print("end")
+
+@reflect func shortened() -> void:
+	var a := made()
+	a.resize(1)
+	Node.new().free()
+	print("shortened")
+
+@reflect func let_go() -> void:
+	var a := made()
+	print("end")
+
+
+#> 4.3.1.4: what a member's object holds goes before the next object of the array
+#> call f()
+#>   drop 0
+#>   drop 0 inner
+#>   drop 1
+#>   drop 1 inner
+#>   end
+class Holds:
+	var item: Item
+
+	func _init(n: String) -> void:
+		item = Item.new(n)
+
+class Outer:
+	var inner: Holds
+	var item: Item
+
+	func _init(n: String) -> void:
+		inner = Holds.new(n + " inner")
+		item = Item.new(n)
+
+@reflect func f() -> void:
+	var a := [Outer.new("0"), Outer.new("1")]
+	a.clear()
+	Node.new().free()
+	print("end")
+
+
+#> 4.3.1.4: also if each has something to say as it goes, and if the array is itself a member of what goes
+#> call cleared()
+#>   gone 0
+#>   drop 0
+#>   gone 1
+#>   drop 1
+#>   end
+#> call freed()
+#>   drop last
+#>   gone 0
+#>   drop 0
+#>   gone 1
+#>   drop 1
+#>   drop first
+#>   freed
+class Tells:
+	var label: String
+	var item: Item
+
+	func _init(n: String) -> void:
+		label = n
+		item = Item.new(n)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("gone ", label)
+
+class Outer extends Node:
+	var first := Item.new("first")
+	var several: Array[Tells] = [Tells.new("0"), Tells.new("1")]
+	var last := Item.new("last")
+
+@reflect func cleared() -> void:
+	var a := [Tells.new("0"), Tells.new("1")]
+	a.clear()
+	Node.new().free()
+	print("end")
+
+@reflect func freed() -> void:
+	Outer.new().free()
+	print("freed")
+
+
+#> 4.3.1.4: an object in a member lets go of its own members before the outer one lets go of the next
+#> call silent()
+#>   drop c
+#>   drop b
+#>   drop a
+#>   freed
+#> call loud()
+#>   drop c
+#>   gone
+#>   drop b
+#>   drop a
+#>   freed
+class Shows:
+	var item := Item.new("b")
+
+class Tells extends Shows:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("gone")
+
+class Outer extends Node:
+	var a := Item.new("a")
+	var b: Shows
+	var c := Item.new("c")
+
+	func _init(loud: bool) -> void:
+		b = Tells.new() if loud else Shows.new()
+
+@reflect func silent() -> void:
+	Outer.new(false).free()
+	print("freed")
+
+@reflect func loud() -> void:
+	Outer.new(true).free()
+	print("freed")
+
+
+#> 4.3.1.2d 4.3.1.2e 4.3.1.4 5.3.2.2a: so does an object in a variable, however the function or the task ends
+#> call returns()
+#>   end
+#>   drop z
+#>   drop x
+#>   drop y
+#> call stopped()
+#>   drop z
+#>   drop x
+#>   drop y
+#>   stopped
+#> call goes_on()
+#>   end
+#>   drop z
+#>   drop x
+#>   drop y
+#>   emitted
+#> call fails(0)
+#>   ! IntDivByZero at `1 / zero`
+#>   drop z
+#>   drop x
+#>   drop y
+class Shows:
+	var item := Item.new("x")
+
+signal go()
+
+@reflect func returns() -> void:
+	var y := Item.new("y")
+	var x := Shows.new()
+	var z := Item.new("z")
+	print("end")
+
+async func waits() -> void:
+	var y := Item.new("y")
+	var x := Shows.new()
+	var z := Item.new("z")
+	await go
+	print("end")
+
+@reflect func stopped() -> void:
+	var t := waits()
+	t.cancel()
+	print("stopped")
+
+@reflect func goes_on() -> void:
+	waits().detach()
+	go.emit()
+	print("emitted")
+
+@reflect func fails(zero: int) -> void:
+	var y := Item.new("y")
+	var x := Shows.new()
+	var z := Item.new("z")
+	print(1 / zero)
+
+
+#> 4.3.1.2d 4.3.1.4: and if none of the objects says that it goes
+#> call returns()
+#>   end
+#>   drop z
+#>   drop x
+#>   drop y
+#> call stopped()
+#>   drop z
+#>   drop x
+#>   drop y
+#>   stopped
+class Holds:
+	var item: Item
+
+	func _init(n: String) -> void:
+		item = Item.new(n)
+
+signal go()
+
+@reflect func returns() -> void:
+	var y := Holds.new("y")
+	var x := Holds.new("x")
+	var z := Holds.new("z")
+	print("end")
+
+async func waits() -> void:
+	var y := Holds.new("y")
+	var x := Holds.new("x")
+	var z := Holds.new("z")
+	await go
+
+@reflect func stopped() -> void:
+	var t := waits()
+	t.cancel()
+	print("stopped")
+
+
+#> 4.3.1.4: the children of a node go from the last to the first, each with its own children and then its members
+#> needs Godot
+#> call silent()
+#>   drop b1
+#>   drop b0
+#>   drop b
+#>   drop a1
+#>   drop a0
+#>   drop a
+#>   drop p
+#>   freed
+#> call loud()
+#>   gone p
+#>   gone b
+#>   gone b1
+#>   drop b1
+#>   gone b0
+#>   drop b0
+#>   drop b
+#>   gone a
+#>   gone a1
+#>   drop a1
+#>   gone a0
+#>   drop a0
+#>   drop a
+#>   drop p
+#>   freed
+class Holds extends Node:
+	var label: String
+	var loud: bool
+	var item: Item
+
+	func _init(n: String, l: bool) -> void:
+		label = n
+		loud = l
+		item = Item.new(n)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE and loud:
+			print("gone ", label)
+
+func tree(loud: bool) -> Node:
+	var p := Holds.new("p", loud)
+	for n in ["a", "b"]:
+		var child := Holds.new(n, loud)
+		p.add_child(child)
+		for i in 2:
+			child.add_child(Holds.new(n + str(i), loud))
+	return p
+
+@reflect func silent() -> void:
+	tree(false).free()
+	print("freed")
+
+@reflect func loud() -> void:
+	tree(true).free()
+	print("freed")
+
+
+#> 4.3.1.4: what an object sets off as it goes is done before its next line, then its own members go, then the rest of the outer one
+#> call f()
+#>   drop c
+#>   in
+#>   drop w
+#>   freed
+#>   drop 0
+#>   drop 1
+#>   out
+#>   drop own
+#>   drop a
+#>   end
+class Holds:
+	var item: Item
+
+	func _init(n: String) -> void:
+		item = Item.new(n)
+
+class Works extends Node:
+	var item := Item.new("w")
+
+class Acts:
+	var own := Item.new("own")
+	var other := Works.new()
+	var several: Array[Holds] = [Holds.new("0"), Holds.new("1")]
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("in")
+			other.free()
+			print("freed")
+			several.clear()
+			Node.new().free()
+			print("out")
+
+class Outer extends Node:
+	var a := Item.new("a")
+	var acts := Acts.new()
+	var c := Item.new("c")
+
+@reflect func f() -> void:
+	Outer.new().free()
+	print("end")
+
+
+#> 4.3.1.4 4.2.1a: a hundred thousand objects, each held by the one before, go in the order of their members
+#> call next_first()
+#>   end
+#>   drop deep
+#>   drop middle
+#>   drop top
+#> call item_first()
+#>   end
+#>   drop top
+#>   drop middle
+#>   drop deep
+#> call count()
+#>   200000
+class Count:
+	static var n := 0
+
+class Held:
+	var item: Item?
+	var next: Held?
+
+	func _init(i: Item?, h: Held?) -> void:
+		item = i
+		next = h
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE: Count.n += 1
+
+class Turned:
+	var next: Turned?
+	var item: Item?
+
+	func _init(i: Item?, h: Turned?) -> void:
+		item = i
+		next = h
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE: Count.n += 1
+
+func named(i: int) -> Item?:
+	match i:
+		0: return Item.new("deep")
+		50000: return Item.new("middle")
+		99999: return Item.new("top")
+		_: return None
+
+@reflect func next_first() -> void:
+	var head: Held? = None
+	for i in 100000:
+		head = Held.new(named(i), head)
+	print("end")
+
+@reflect func item_first() -> void:
+	var head: Turned? = None
+	for i in 100000:
+		head = Turned.new(named(i), head)
+	print("end")
+
+@reflect func count() -> void:
+	print(Count.n)
+
+
+#> 4.3.1.4: a hundred thousand objects in one array, and as many nodes below one, each with an object that counts and one that makes a request
+#> needs Godot
+#> call cleared(100000)
+#> call count()
+#>   200000 0
+#> call freed(100000)
+#>   200000 0
+class Count:
+	static var n := 0
+	static var wrong := 0
+
+class Held:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE: Count.n += 1
+
+# It has to find that the one that went before it in the same object has been counted.
+class Asks:
+	var before: int
+
+	func _init(n: int) -> void:
+		before = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			if Count.n != before: Count.wrong += 1
+			Count.n += 1
+			Node.new().free()
+
+class Keeps:
+	var a: Asks
+	var h := Held.new()
+
+	func _init(n: int) -> void:
+		a = Asks.new(n)
+
+class KeepsToo extends Node:
+	var a: Asks
+	var h := Held.new()
+
+	func _init(n: int) -> void:
+		a = Asks.new(n)
+
+@reflect func cleared(n: int) -> void:
+	Count.n = 0
+	Count.wrong = 0
+	var xs: Array[Keeps] = []
+	for i in n: xs.append(Keeps.new(2 * i + 1))
+	xs.clear()
+
+@reflect func count() -> void:
+	print(Count.n, " ", Count.wrong)
+
+# The last child goes first.
+@reflect func freed(n: int) -> void:
+	Count.n = 0
+	Count.wrong = 0
+	var p := Node.new()
+	for i in n: p.add_child(KeepsToo.new(2 * (n - 1 - i) + 1))
+	p.free()
+	print(Count.n, " ", Count.wrong)

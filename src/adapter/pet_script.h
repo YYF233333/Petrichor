@@ -4,6 +4,7 @@
 #include "adapter/editor/script_header.h"
 #endif
 #include "adapter/exports.h"
+#include "adapter/signal.h"
 #include "exec/domain.h"
 #include "exec/exec.h"
 
@@ -226,7 +227,7 @@ struct PetInstance {
 	Batches batches;
 	uint32_t initialized = 0; // End of the last member whose field defaults have begun.
 	std::mutex signal_mutex;
-	std::vector<std::shared_ptr<ScriptConnection>> connections;
+	ConnectionList connections;
 	std::vector<std::weak_ptr<ScriptConnection>> incoming;
 	uint64_t binding = 0;
 	// Whether each member that must have a value has been seen to have one, which is asked of a
@@ -242,7 +243,7 @@ struct PetInstance {
 	std::vector<const exec::Member *> lacking() const;
 
 	void each_held(const std::function<void(const exec::TypeRecord &p_type, const exec::Slot *p_at)> &p_visit);
-	// Queues what `p_goes` picks of that for drain_members. False where it picks nothing.
+	// Queues what `p_goes` picks of that for Runtime::drain. False where it picks nothing.
 	bool let_go(const std::function<bool(const exec::TypeRecord &p_type, const exec::Slot *p_at)> &p_goes);
 
 	// The association ends at unbind. A lookup already in progress keeps the
@@ -253,7 +254,6 @@ struct PetInstance {
 	static bool live(uint64_t p_binding);
 	static bool live(const exec::BindingRef &p_receiver);
 	static void unbind(uint64_t p_binding);
-	static bool drain_members();
 	~PetInstance();
 };
 

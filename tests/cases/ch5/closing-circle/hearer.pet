@@ -1,0 +1,12 @@
+class_name Hearer
+extends RefCounted
+
+pub func hear(r: Registry) -> void:
+	print("hears")
+
+pub func hear_alone() -> void:
+	print("alone")
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		preload("registry.tres")

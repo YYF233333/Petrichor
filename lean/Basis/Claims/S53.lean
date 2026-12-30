@@ -255,7 +255,7 @@ clause "5.3.4.2e" "dfe32b0be1ed"
 clause "5.3.4.3" "82352fb66aa5"
 | "**波次优先发布" : names
 | "每次起始发布" : fact EmitFromWaiter
-| "建立本批独立" : unreasoned "signal go()\nasync func wait(t: Task[void], i: int) -> void:\n\tawait t\n\tprint(i)\n@reflect func f() -> void:\n\tvar t := Task.of(go)\n\tvar a := wait(t, 1)\n\tvar b := wait(t, 2)\n\tvar c := wait(a, 3)\n\tgo.emit()\n§5.3.4.3 要求每批队列独立，未明说在 wake 中恢复的普通任务正常完成时，新批的 wake 与旧批余项谁先执行。显式重入发射时 EmitFromWaiter 与这里都在发射返回前恢复内层。若 1 等完 t 就直接返回，3 等 1，2 也等 t，按 A1.2 和 WaitChain 应在继续旧批前处理 3，得 1、3、2。实跑 1、2、3，调换 2 和 3 的登记次序仍然如此。只有组合器能在本批 wave 追加，不能由此推定跨批先后。" unlike WaitChain CompletionOrder
+| "建立本批独立" : unreasoned "signal go()\nasync func wait(t: Task[void], i: int) -> void:\n\tawait t\n\tprint(i)\n@reflect func f() -> void:\n\tvar t := Task.of(go)\n\tvar a := wait(t, 1)\n\tvar b := wait(t, 2)\n\tvar c := wait(a, 3)\n\tgo.emit()\n§5.3.4.3 要求每批队列独立，未明说在 wake 中恢复的普通任务正常完成时，新批的 wake 与旧批余项谁先执行。显式重入发射时 EmitFromWaiter 与这里都在发射返回前恢复内层。若 1 等完 t 就直接返回，3 等 1，2 也等 t，按 A1.2 和 WaitChain 应在继续旧批前处理 3，得 1、3、2。实跑已得 1、3、2，调换 2 和 3 的登记次序同样如此。只有组合器能在本批 wave 追加，条文尚未明写跨批先后。" unlike CompletionOrder
 | "任务 `t` 收尾" : principle "A7.1" "若发布失败后、摘边前就让等待者重入收尾，父表会把已发布的 t 又当成活孩子收一次。"
 | "此后所有者" : worded "所有者保留成功结果到自己退出。选让最后一份任务引用放手时就释放任务所持的结果，长循环不必积累已丢弃的返回对象，已由等待者复制出去的值另计。若真实程序依赖父范围延长结果寿命再议。" "async func make() -> Item: return Item.new(\"x\")\n@reflect func f() -> void:\n\tvar t: Task[Item]? = make()\n\tt = None\n\tprint(1)"
 | "若任务失败" : principle "A7.1" "若先唤醒再挂账，重入的 detach 可能转走一个空账，回来后原父亲仍因已转出的任务失败。两次同源失败也要靠任务身份区分。"
@@ -270,7 +270,7 @@ clause "5.3.4.3a" "3c3f75d29c75"
 | "普通 `await`" : worded "入队时就把整个帧和恢复权交给队列。只排票号让前一位仍能取消后面的人。若需要同时提交所有观察者的恢复再议。" "signal go()\nvar last: Task[void]? = None\nasync func a(t: Task[void]) -> void:\n\tawait t\n\tlast.unwrap().cancel()\nasync func b(t: Task[void]) -> void:\n\tawait t\n\tprint(1)\n@reflect func f() -> void:\n\tvar t := Task.of(go)\n\tvar x := a(t)\n\tvar y := b(t)\n\ty.detach()\n\tlast = y\n\tgo.emit()"
 | "对 `any`" : principle "A3.6" "每个下标代表一项，all([x,x]) 两票都得处理，any 同次命中只认最小下标，settled 只有一项。若把同源的两票只处理一张又按两项等，all 永远不结束。"
 | "一旦能决定" : principle "A7.1" "x 先于 y 决定 any([x,y]) 时，保留另一张可认领的票或继续开放会使后来的 y 或 cancel 抢改候选。"
-| "并将它追加" : worded "立刻递归发布。追加到尾部让同源的直接后继先于孙辈，例中 x 决定 j、h，j 决定的 k 应排在 h 后，故 r 得 1。实跑得 0，先建 h 再建 k 才得 1，二者的所有者都还开放。若真实项目依赖深度优先通知再议。" "signal go()\nasync func run() -> void:\n\tvar x := Task.of(go)\n\tvar j := Task.any([x])\n\tvar k := Task.any([j])\n\tvar h := Task.any([x])\n\tvar r := Task.any([k,h])\n\tgo.emit()\n\tprint(await r)\n@reflect func f() -> void: run().detach()"
+| "并将它追加" : worded "立刻递归发布。追加到尾部让同源的直接后继先于孙辈，例中 x 决定 j、h，j 决定的 k 应排在 h 后，故 r 得 1。实跑已得 1。若真实项目依赖深度优先通知再议。" "signal go()\nasync func run() -> void:\n\tvar x := Task.of(go)\n\tvar j := Task.any([x])\n\tvar k := Task.any([j])\n\tvar h := Task.any([x])\n\tvar r := Task.any([k,h])\n\tgo.emit()\n\tprint(await r)\n@reflect func f() -> void: run().detach()"
 | "**扫完整批" : worded "每决定一个就发布再接着扫描。扫完整批避免 j 抢到尚未扫描的 x 前面，例中 m 由第二个输入 x 决定。若需要组合器有高于直接输入的优先权再议。" "signal a()\nsignal b()\nasync func earlier(t: Task[void]) -> void:\n\tawait t\n\tb.emit()\nasync func run() -> void:\n\tvar x := Task.of(a)\n\tvar y := Task.of(b)\n\tvar w := earlier(x)\n\tvar j := Task.any([x,x])\n\tvar m := Task.any([j,x])\n\tvar n := Task.any([j,y])\n\ta.emit()\n\tprint(await j, await m, await n)\n@reflect func f() -> void: run().detach()"
 
 clause "5.3.4.3b" "4363eaeded07"

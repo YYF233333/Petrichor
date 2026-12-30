@@ -574,8 +574,10 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	// until this callback returns (6b1d992, core/object/object.cpp:1060-1062,
 	// 150-151). Releasing a member here could run set_script a second time.
 	info.free_func = [](GDExtensionScriptInstanceDataPtr p_instance) {
-		Runtime::get().close_root(self(p_instance)->binding);
-		delete static_cast<Instance *>(p_instance);
+		auto *holder = static_cast<Instance *>(p_instance);
+		auto waiting = Runtime::get().close_root((*holder)->binding);
+		delete holder;
+		Runtime::get().enqueue_tasks(std::move(waiting));
 	};
 	return info;
 }
@@ -586,16 +588,6 @@ std::mutex binding_mutex;
 uint64_t next_binding = 1;
 std::unordered_map<uint64_t, std::weak_ptr<PetInstance>> bindings;
 std::unordered_map<uint64_t, uint64_t> by_object;
-
-struct Retired {
-	std::shared_ptr<const exec::Image> image;
-	const exec::Class *cls;
-	std::unique_ptr<Slot[]> members;
-	std::vector<std::shared_ptr<ScriptConnection>> connections;
-	std::vector<std::weak_ptr<ScriptConnection>> incoming;
-	Batches batches;
-};
-thread_local std::deque<Retired> retired;
 
 } // namespace
 
@@ -653,11 +645,11 @@ void PetInstance::each_held(const std::function<void(const exec::TypeRecord &, c
 		}
 	}
 	const std::lock_guard<std::mutex> lock(signal_mutex);
-	for (const auto &connection : connections) {
-		if (const auto function = connected_function(*connection)) {
+	each_connection(connections, [&](const ScriptConnection &p_connection) {
+		if (const auto function = connected_function(p_connection)) {
 			p_visit(function->type, function->at);
 		}
-	}
+	});
 }
 
 bool PetInstance::let_go(const std::function<bool(const exec::TypeRecord &, const Slot *)> &p_goes) {
@@ -677,12 +669,10 @@ bool PetInstance::let_go(const std::function<bool(const exec::TypeRecord &, cons
 	std::vector<std::shared_ptr<ScriptConnection>> cut;
 	{
 		const std::lock_guard<std::mutex> lock(signal_mutex);
-		const auto first = std::stable_partition(connections.begin(), connections.end(), [&](const auto &p_connection) {
-			const auto function = connected_function(*p_connection);
-			return !function || !p_goes(function->type, function->at);
+		cut = partition_connections(connections, [&](const ScriptConnection &p_connection) {
+			const auto function = connected_function(p_connection);
+			return function && p_goes(function->type, function->at);
 		});
-		cut.assign(first, connections.end());
-		connections.erase(first, connections.end());
 	}
 	Batches removed;
 	for (auto it = batches.begin(); it != batches.end();) {
@@ -692,7 +682,7 @@ bool PetInstance::let_go(const std::function<bool(const exec::TypeRecord &, cons
 		}
 	}
 	if (any || !cut.empty() || !removed.empty()) {
-		retired.push_back({ script->image, script->cls, std::move(going), std::move(cut), {}, std::move(removed) });
+		Runtime::get().enqueue_retired({ script->image, script->cls, std::move(going), std::move(cut), {}, std::move(removed) });
 		return true;
 	}
 	return false;
@@ -706,24 +696,8 @@ PetInstance::~PetInstance() {
 		});
 	}
 	if (holds) {
-		retired.push_back({ script->image, script->cls, std::move(members), std::move(connections), std::move(incoming), std::move(batches) });
+		Runtime::get().enqueue_retired({ script->image, script->cls, std::move(members), connections.take_all(), std::move(incoming), std::move(batches) });
 	}
-}
-
-bool PetInstance::drain_members() {
-	const bool any = !retired.empty();
-	while (!retired.empty()) {
-		Retired old = std::move(retired.front());
-		retired.pop_front();
-		disconnect_incoming(old.incoming);
-		old.connections.clear();
-		for (const exec::Class *c = old.cls; c; c = c->base) {
-			for (auto m = c->members.rbegin(); m != c->members.rend(); ++m) {
-				m->layout.release(old.members.get() + m->offset);
-			}
-		}
-	}
-	return any;
 }
 
 std::vector<const exec::Member *> PetInstance::lacking() const {
