@@ -96,6 +96,17 @@ ENGINE = {
     **{("ch6/rpc-ends/main.pet | an object arrives as its number, a function as an empty one, and neither is an error of the sender",
         f"RPC - 'Node::{name}': Cannot convert argument 1 from Object to Object"): "what arrives is an EncodedObjectAsID, and no Node"
        for name in ("node", "shown")},
+    ("ch5/swap-in-init.pet | an abstract script is not put on, and the one that is there stays with its members",
+     "Cannot set object script. Script '' should not be abstract."):
+        "the engine turns an abstract script away before it takes the old one off (6b1d992 core/object/object.cpp:1057)",
+    **{("ch5/swap-parts/main.pet | a script for another class of the engine leaves the object without any",
+        f"{name} in res://main.pet extends {base}, so it can't be assigned to an object of type {owner}."):
+        "the host attachment checks the native base before it creates an instance (§5.1.2 point 2)"
+       for name, base, owner in (("Wide", "Control", "Node"), ("WideCounted", "Resource", "RefCounted"))},
+    **{("ch5/swap-parts/main.pet | one of GDScript that comes last does not stay, but nothing of it is left and it is said",
+        f"res://other.gd is taken off again: the _init or a member's value of {name} in res://main.pet put it on, and Godot cannot keep a script of another language then."):
+        "Godot overwrites the instance with the return value, and the extension cannot return a GDScript instance (6b1d992 core/object/object.cpp:1068)"
+       for name in ("Swaps", "CountedSwaps")},
     **{("ch6/rpc-ends/main.pet | the other end can be GDScript, with methods of the same names in any order", f"RPC - 'Node::{text}"): why
        for text, why in (("alpha': Cannot convert argument 2 from int to int", "the enum has no case 5"),
                          ("mid': Cannot convert argument 2 from Array to Array", "the array that arrives has no type"))},

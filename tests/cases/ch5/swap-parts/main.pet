@@ -1,0 +1,177 @@
+# §4.2.2 and §5.1.2: a script that puts one of another language or file on its object while the engine is putting it on.
+
+class Two extends Node:
+	@reflect var size: int = 2
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("two goes")
+
+class Swaps extends Node:
+	static var through: Array[Script?] = []
+
+	func _init() -> void:
+		var me: Node = self
+		for s in Swaps.through:
+			me.set_script(s)
+		print("size ", me.get("size"))
+
+class CountedTwo extends RefCounted:
+	@reflect var size: int = 2
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("counted two goes")
+
+class CountedSwaps extends RefCounted:
+	static var through: Array[Script?] = []
+
+	func _init() -> void:
+		var me: RefCounted = self
+		for s in CountedSwaps.through:
+			me.set_script(s)
+		print("size ", me.get("size"))
+
+class Wide extends Control:
+	pass
+
+class WideCounted extends Resource:
+	pass
+
+class Below extends FarNeeds:
+	var after: int = 2
+
+func other() -> Script:
+	return (load("res://other.gd") as Script).unwrap()
+
+func swapped(through: Array[Script?]) -> void:
+	Swaps.through = through
+	var r := Node.new()
+	r.set_script(Swaps)
+	Swaps.through = []
+	print(r.get_script() == null, " ", r.get_script() == Two, " ", r is Two)
+	r.free()
+
+func counted(through: Array[Script?]) -> void:
+	CountedSwaps.through = through
+	var r := RefCounted.new()
+	r.set_script(CountedSwaps)
+	CountedSwaps.through = []
+	print(r.get_script() == null, " ", r.get_script() == CountedTwo, " ", r is CountedTwo)
+
+
+#> 4.2.2.2a 5.1.2.2b3: a script of GDScript that was on for a moment goes with what it holds, and the last one stays
+#> needs Godot
+#> call then_two()
+#>   gd made
+#>   gd lets go
+#>   size 2
+#>   false true true
+#>   two goes
+#> call then_two_counted()
+#>   gd made
+#>   gd lets go
+#>   size 2
+#>   false true true
+#>   counted two goes
+#> call then_none()
+#>   gd made
+#>   gd lets go
+#>   size <null>
+#>   true false false
+#> call then_none_counted()
+#>   gd made
+#>   gd lets go
+#>   size <null>
+#>   true false false
+@reflect func then_two() -> void:
+	swapped([other(), Two])
+
+@reflect func then_two_counted() -> void:
+	counted([other(), CountedTwo])
+
+@reflect func then_none() -> void:
+	swapped([other(), None])
+
+@reflect func then_none_counted() -> void:
+	counted([other(), None])
+
+
+# The engine does not tell an extension which instance of another language is on an object, so it
+# cannot be handed back: it goes with what it holds, once, and the engine's log says so.
+#> 4.2.2.2a 5.1.2.2b3: one of GDScript that comes last does not stay, but nothing of it is left and it is said
+#> needs Godot
+#> call last()
+#>   gd made
+#>   size 3
+#>   gd lets go
+#>   true false false
+#> call last_counted()
+#>   gd made
+#>   size 3
+#>   gd lets go
+#>   true false false
+#> call behind_two()
+#>   gd made
+#>   size 3
+#>   gd lets go
+#>   true false false
+@reflect func last() -> void:
+	swapped([other()])
+
+@reflect func last_counted() -> void:
+	counted([other()])
+
+@reflect func behind_two() -> void:
+	swapped([Two, other()])
+
+
+#> 5.1.2.2b3 4.2.2.2a: a script for another class of the engine leaves the object without any
+#> needs Godot
+#> call wide()
+#>   size <null>
+#>   true false false
+#> call wide_counted()
+#>   size <null>
+#>   true false false
+#> call wide_behind_two()
+#>   size <null>
+#>   true false false
+@reflect func wide() -> void:
+	swapped([Wide])
+
+@reflect func wide_counted() -> void:
+	counted([WideCounted])
+
+@reflect func wide_behind_two() -> void:
+	swapped([Two, Wide])
+
+
+#> 5.1.2.2b3 4.1.3.1b: an `_init` of another file that needs an argument is where the error is, also for a class below it
+#> needs Godot
+#> call far()
+#>   ! CallArgs at `func _init(n: int) -> void:`
+#>   true
+#> call below()
+#>   ! CallArgs at `func _init(n: int) -> void:`
+#>   true
+func put(s: Script) -> void:
+	var r := Node.new()
+	r.set_script(s)
+	print(r.get_script() == null)
+	r.free()
+
+@reflect func far() -> void:
+	put(FarNeeds)
+
+@reflect func below() -> void:
+	put(Below)
+
+
+#> 5.1.2.2b3 4.2.2.2a: a resource that is loaded has the last script, with the values of the file
+#> needs Godot
+#> call loaded("res://stock.tres")
+#>   true true 5
+@reflect func loaded(path: String) -> void:
+	var r := load(path).unwrap()
+	print(r.get_script() == Refill, " ", r is Refill, " ", r.get("power"))

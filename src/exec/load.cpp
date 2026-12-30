@@ -501,6 +501,11 @@ public:
 		}
 		EntryInfo &info = image.entries[p_entry];
 		info.name = s(e.name);
+		static const std::string init = ".func._init";
+		if (info.name.size() >= init.size() && info.name.compare(info.name.size() - init.size(), init.size(), init) == 0) {
+			const Loc declaration{ Loc::Code{ e.name, {}, Spot{ Spot::Name{ 0 } } } };
+			info.init_declaration = &image.sites[site_of(declaration)];
+		}
 		info.literal_base = uint32_t(next);
 		info.contract = contract_of(info.name);
 		if (!info.contract) {

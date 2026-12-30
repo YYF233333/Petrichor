@@ -167,6 +167,7 @@ struct EntryInfo {
 	std::vector<const TypeRecord *> params, outputs; // Their types, and those of the results.
 	const k::Contract *contract;
 	std::vector<EntryRef> calls; // Direct, cross-file and nested function targets.
+	const Place *init_declaration = nullptr;
 	std::vector<uint32_t> asks;
 	bool counts; // Entering counts a layer of call depth (δ = 1).
 	bool final; // A task body or an independent sync(i).

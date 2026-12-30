@@ -555,6 +555,19 @@ author | ch4/assign-locked.pet | 4.3.2.2d 4.4.4.2b: and comes back with the key 
 author | ch4/assign-locked.pet | 4.3.2.2d: a place counted from the end of an array stays the one that was read
 author | ch4/assign-locked.pet | 4.3.2.2d 4.5.1a: what is not there is reported before the operator runs, and an array that is shorter by then as it writes
 review | ch4/keys-together.pet | 6.1.1c 6.4.1: a script instance that has ended is not handed over in a struct
+review | ch5/swap-in-init.pet | 4.2.2.2a 5.1.2.2b3: a node keeps the last script that the first one's `_init` has put on, and only that one hears its end
+review | ch5/swap-in-init.pet | 4.2.2.1 4.2.2.2a 5.1.2.2b3: so does a counted object, which goes with its last reference
+review | ch5/swap-in-init.pet | 4.2.2.2a 4.2.2.2b 6.2.3c: a reference to the last script has nothing behind it once the node is gone, as if that script had been put on alone
+review | ch5/swap-in-init.pet | 5.1.1.1 4.1.3.1a 4.2.2.2a: a member whose value puts another script on is an error there, nothing more of the first script runs, and the second stays
+run | ch5/swap-in-init.pet | 5.1.2.2d3 4.1.3.1b: `new` hands over no object that has another script by then, and frees it
+review | ch5/swap-in-init.pet | 6.2.3b2: an object is not freed in the `_init` of a script that is being put on it, whether another one is on by then or not
+review | ch5/swap-in-init.pet | 5.1.2.2b3 4.2.2.2a: an abstract script is not put on, and the one that is there stays with its members
+review | ch5/swap-in-init.pet | 5.1.2.2b3 4.1.3.1b: a script whose `_init` needs an argument is not put on, none of its values is made, and the error is at the `_init` that would run
+review | ch5/swap-in-init.pet | 5.1.2.2b3 5.1.2.2d3 6.6.3.1c 6.6.3.1d: in the instance of a scene and in a copy the last script is there, gets the stored values, and nobody asks for what the first one needs
+run | ch5/swap-in-init.pet | 5.2.1a1 4.2.2.2a: a script that the static start of the first one puts on the object: one of the two is on it afterwards, and nothing is left of the other
+review | ch5/swap-parts/main.pet | 4.2.2.2a 5.1.2.2b3: a script of GDScript that was on for a moment goes with what it holds, and the last one stays
+review | ch5/swap-parts/main.pet | 4.2.2.2a 5.1.2.2b3: one of GDScript that comes last does not stay, but nothing of it is left and it is said
+review | ch5/swap-parts/main.pet | 5.1.2.2b3 4.2.2.2a: a script for another class of the engine leaves the object without any
 review | ch6/decode-values.pet | 4.1.3.1a 6.4.1: the message names a type as other errors do, by its class_name or its file, and not as the compiler does
 run | ch6/decode-keys.pet | 6.4.1j 4.3.1.4: objects in such a dictionary are held once, and let go of when it is refused
 run | ch6/interface-items.pet | 6.1.1c 6.1.1e 6.1.2.2c 6.1.2.2e 6.1.2.2f: interface containers share with the host using the Object tag
@@ -565,6 +578,7 @@ review | ch6/dead-keys.pet | 4.5.1e2 4.1.2.1 6.1.2.2f: a dictionary that is to t
 review | ch6/dead-keys.pet | 4.5.1d 4.5.1e2 6.1.2.3b: a copy has the entry still, and so has what takes over the whole
 review | ch6/dead-keys.pet | 6.1.2.3b 4.4.2g: a value that is gone is taken, and so is a key by a dictionary that only this language has
 review | ch6/dead-keys.pet | 6.1.1c 3.5.3b: `weakref` takes a reference to an object that is gone, and finds nothing
+review | ch6/refused-writes.pet | 6.3.2.1d 4.1.3.1b: behind a signal of an object that got its script while another was being put on it
 review | ch6/unbound-containers.pet | 6.1.1c 6.1.2.2f 4.1.2.1 4.2.2.2a: no way puts it into an array, which stays as it was, and an object that is gone goes in
 review | ch6/unbound-containers.pet | 6.1.1c 6.1.2.2f 4.1.2.1 4.2.2.2a: nor is it the value of an entry, which keeps the one that it had
 review | ch6/unbound-containers.pet | 6.1.1c 6.1.2.2f 6.1.2.3b 4.1.2.1: nor its key, and that is no object that is gone either

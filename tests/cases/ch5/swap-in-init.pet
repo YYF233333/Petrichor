@@ -1,0 +1,1226 @@
+#> each case is a program
+# §4.2.2 and §5.1.2: a script that puts another one on its object while the engine is putting it on.
+# swap-parts has the cases with several files and with GDScript.
+
+
+#> 4.2.2.2a 5.1.2.2b3: a node keeps the last script that the first one's `_init` has put on, and only that one hears its end
+#> needs Godot
+#> call ends(["Two"])
+#>   Two
+#>   Two goes
+#> call ends(["none"])
+#>   none
+#> call ends(["none", "Two"])
+#>   Two
+#>   Two goes
+#> call ends(["Two", "none"])
+#>   none
+#> call ends(["Two", "Three"])
+#>   Three
+#>   Three goes
+#> call ends(["Two", "Two"])
+#>   Two
+#>   Two goes
+#> call ends(["Two", "none", "Two"])
+#>   Two
+#>   Two goes
+#> call ends(["Passes"])
+#>   Three
+#>   Three goes
+#> call ends(["Passes", "Two"])
+#>   Two
+#>   Two goes
+#> call ends(["Passes", "none"])
+#>   none
+#> call ends(["Needs"])
+#>   ! CallArgs at `func _init(n: int) -> void:`
+#>   none
+#> call ends(["Two", "Needs"])
+#>   ! CallArgs at `func _init(n: int) -> void:`
+#>   none
+#> call ends(["Needs", "Two"])
+#>   ! CallArgs at `func _init(n: int) -> void:`
+#>   Two
+#>   Two goes
+class Two extends Node:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("Two goes")
+
+class Three extends Node:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("Three goes")
+
+class Passes extends Node:
+	func _init() -> void:
+		var me: Node = self
+		me.set_script(Three)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("Passes goes")
+
+class Needs extends Node:
+	func _init(n: int) -> void:
+		print("not reached ", n)
+
+class Swaps extends Node:
+	static var through: Array[Script?] = []
+
+	func _init() -> void:
+		var me: Node = self
+		for s in Swaps.through:
+			me.set_script(s)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("Swaps goes")
+
+func named(word: String) -> Script?:
+	if word == "Two": return Two
+	if word == "Three": return Three
+	if word == "Passes": return Passes
+	if word == "Needs": return Needs
+	return None
+
+# By its script and by what it is, which have to say the same.
+func who(r: Node) -> String:
+	if r.get_script() == Two and r is Two: return "Two"
+	if r.get_script() == Three and r is Three: return "Three"
+	if r.get_script() == null and not (r is Two or r is Three or r is Passes or r is Needs or r is Swaps): return "none"
+	return "mixed"
+
+@reflect func ends(words: Array) -> void:
+	for word: String in words:
+		Swaps.through.append(named(word))
+	var r := Node.new()
+	r.set_script(Swaps)
+	Swaps.through.clear()
+	print(who(r))
+	r.free()
+
+
+#> 4.2.2.1 4.2.2.2a 5.1.2.2b3: so does a counted object, which goes with its last reference
+#> needs Godot
+#> call ends(["Two"])
+#>   Two
+#>   end
+#>   Two goes
+#> call ends(["none"])
+#>   none
+#>   end
+#> call ends(["none", "Two"])
+#>   Two
+#>   end
+#>   Two goes
+#> call ends(["Two", "none"])
+#>   none
+#>   end
+#> call ends(["Two", "Three"])
+#>   Three
+#>   end
+#>   Three goes
+#> call ends(["Passes"])
+#>   Three
+#>   end
+#>   Three goes
+#> call ends(["Passes", "Two"])
+#>   Two
+#>   end
+#>   Two goes
+#> call ends(["Two", "Needs"])
+#>   ! CallArgs at `func _init(n: int) -> void:`
+#>   none
+#>   end
+#> call ends(["Needs", "Two"])
+#>   ! CallArgs at `func _init(n: int) -> void:`
+#>   Two
+#>   end
+#>   Two goes
+class Two extends RefCounted:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("Two goes")
+
+class Three extends RefCounted:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("Three goes")
+
+class Passes extends RefCounted:
+	func _init() -> void:
+		var me: RefCounted = self
+		me.set_script(Three)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("Passes goes")
+
+class Needs extends RefCounted:
+	func _init(n: int) -> void:
+		print("not reached ", n)
+
+class Swaps extends RefCounted:
+	static var through: Array[Script?] = []
+
+	func _init() -> void:
+		var me: RefCounted = self
+		for s in Swaps.through:
+			me.set_script(s)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("Swaps goes")
+
+func named(word: String) -> Script?:
+	if word == "Two": return Two
+	if word == "Three": return Three
+	if word == "Passes": return Passes
+	if word == "Needs": return Needs
+	return None
+
+func who(r: RefCounted) -> String:
+	if r.get_script() == Two and r is Two: return "Two"
+	if r.get_script() == Three and r is Three: return "Three"
+	if r.get_script() == null and not (r is Two or r is Three or r is Passes or r is Needs or r is Swaps): return "none"
+	return "mixed"
+
+@reflect func ends(words: Array) -> void:
+	for word: String in words:
+		Swaps.through.append(named(word))
+	var r := RefCounted.new()
+	r.set_script(Swaps)
+	Swaps.through.clear()
+	print(who(r))
+	print("end")
+
+
+#> 4.2.2.2a 4.2.2.2b 6.2.3c: a reference to the last script has nothing behind it once the node is gone, as if that script had been put on alone
+#> needs Godot
+#> call read(false)
+#>   false
+#>   ! BindingTerminated at `seen.size`
+#> call read(true)
+#>   false
+#>   ! BindingTerminated at `seen.size`
+#> call write(false)
+#>   false
+#>   ! BindingTerminated at `two.size = 2`
+#> call write(true)
+#>   false
+#>   ! BindingTerminated at `two.size = 2`
+#> call use(false)
+#>   false
+#>   ! BindingTerminated at `used.grow()`
+#> call use(true)
+#>   false
+#>   ! BindingTerminated at `used.grow()`
+#> call listen(false)
+#>   false
+#>   ! BindingTerminated at `heard.told`
+#> call listen(true)
+#>   false
+#>   ! BindingTerminated at `heard.told`
+class Two extends Node:
+	@reflect signal told(n: int)
+	@reflect var size: int = 1
+
+	func grow() -> void:
+		print("not reached")
+
+class Swaps extends Node:
+	func _init() -> void:
+		var me: Node = self
+		me.set_script(Two)
+
+func gone(swaps: bool) -> Two:
+	var r := Node.new()
+	if swaps:
+		r.set_script(Swaps)
+	else:
+		r.set_script(Two)
+	var two := (r as Two).unwrap()
+	r.free()
+	print(is_instance_valid(two))
+	return two
+
+@reflect func read(swaps: bool) -> void:
+	var seen := gone(swaps)
+	print(seen.size)
+
+@reflect func write(swaps: bool) -> void:
+	var two := gone(swaps)
+	two.size = 2
+	print("not reached")
+
+@reflect func use(swaps: bool) -> void:
+	var used := gone(swaps)
+	used.grow()
+
+@reflect func listen(swaps: bool) -> void:
+	var heard := gone(swaps)
+	heard.told.connect(hear)
+	print("not reached")
+
+func hear(n: int) -> void:
+	print("not reached ", n)
+
+
+#> 5.3.5.1a 5.3.5.1c 6.3.4b: a signal of the last script is connected, heard and let go as usual
+#> needs Godot
+#> call node()
+#>   hears 3
+#>   true false
+#>   4
+#>   two goes
+#> call counted()
+#>   hears 3
+#>   true false
+#>   4
+#>   end
+#>   counted two goes
+class Two extends Node:
+	@reflect signal told(n: int)
+	@reflect var size: int = 1
+
+	func tell(n: int) -> void:
+		size = n
+		told.emit(n)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("two goes")
+
+class Swaps extends Node:
+	func _init() -> void:
+		var me: Node = self
+		me.set_script(Two)
+
+class CountedTwo extends RefCounted:
+	@reflect signal told(n: int)
+	@reflect var size: int = 1
+
+	func tell(n: int) -> void:
+		size = n
+		told.emit(n)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("counted two goes")
+
+class CountedSwaps extends RefCounted:
+	func _init() -> void:
+		var me: RefCounted = self
+		me.set_script(CountedTwo)
+
+func hear(n: int) -> void:
+	print("hears ", n)
+
+@reflect func node() -> void:
+	var r := Node.new()
+	r.set_script(Swaps)
+	var two := (r as Two).unwrap()
+	two.told.connect(hear)
+	two.tell(3)
+	var before := two.told.is_connected(hear)
+	two.told.disconnect(hear)
+	print(before, " ", two.told.is_connected(hear))
+	two.tell(4)
+	print(two.size)
+	r.free()
+
+@reflect func counted() -> void:
+	var r := RefCounted.new()
+	r.set_script(CountedSwaps)
+	var two := (r as CountedTwo).unwrap()
+	two.told.connect(hear)
+	two.tell(3)
+	var before := two.told.is_connected(hear)
+	two.told.disconnect(hear)
+	print(before, " ", two.told.is_connected(hear))
+	two.tell(4)
+	print(two.size)
+	print("end")
+
+
+#> 4.2.2.2a 4.2.2.2b: the first script instance is over from then on, for its own `_init` and for who has kept it, and its error takes nothing from the second
+#> needs Godot
+#> call swapped()
+#>   goes on
+#>   ! BindingTerminated at `self.size`
+#>   true true false 2
+#>   0
+#>   ! BindingTerminated at `was.size`
+class Two extends Node:
+	@reflect var size: int = 2
+
+class Swaps extends Node:
+	static var first: Swaps? = None
+	var size: int = 1
+
+	func _init() -> void:
+		Swaps.first = self
+		var me: Node = self
+		me.set_script(Two)
+		print("goes on")
+		print(self.size)
+		print("not reached")
+
+@reflect func swapped() -> void:
+	var r := Node.new()
+	r.queue_free()
+	r.set_script(Swaps)
+	print(r.get_script() == Two, " ", r is Two, " ", r is Swaps, " ", r.get("size"))
+	var was := Swaps.first.unwrap()
+	Swaps.first = None
+	print(was.get_child_count())
+	print(was.size)
+
+
+#> 4.2.2.2a 5.3.1a3: its own script again changes nothing while it is on, and makes a new instance each time that it was taken off
+#> needs Godot
+#> call again(false, 1)
+#>   true true 1 of 1
+#>   1
+#> call again(true, 1)
+#>   true true 2 of 2
+#>   ! BindingTerminated at `first.number`
+#> call again(true, 40)
+#>   true true 41 of 41
+#>   ! BindingTerminated at `first.number`
+class Again extends Node:
+	static var strips: bool = false
+	static var more: int = 0
+	static var made: int = 0
+	static var one: Again? = None
+	@reflect var number: int = 0
+
+	func _init() -> void:
+		Again.made += 1
+		number = Again.made
+		if number == 1:
+			Again.one = self
+		if Again.more > 0:
+			Again.more -= 1
+			var me: Node = self
+			if Again.strips:
+				me.set_script(null)
+			me.set_script(Again)
+
+@reflect func again(strips: bool, more: int) -> void:
+	Again.strips = strips
+	Again.more = more
+	Again.made = 0
+	var r := Node.new()
+	r.queue_free()
+	r.set_script(Again)
+	print(r.get_script() == Again, " ", r is Again, " ", r.get("number"), " of ", Again.made)
+	var first := Again.one.unwrap()
+	Again.one = None
+	print(first.number)
+
+
+#> 5.1.1.1 4.1.3.1a 4.2.2.2a: a member whose value puts another script on is an error there, nothing more of the first script runs, and the second stays
+#> needs Godot
+#> call node()
+#>   swaps
+#>   ! BindingTerminated at `var n: int = swap()`
+#>   true true
+#>   two goes
+#> call counted()
+#>   swaps
+#>   ! BindingTerminated at `var m: int = swap()`
+#>   true true
+#>   end
+#>   counted two goes
+class Two extends Node:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("two goes")
+
+class Swaps extends Node:
+	var n: int = swap()
+	var late: int = never()
+
+	func _init() -> void:
+		print("not reached")
+
+	func swap() -> int:
+		var me: Node = self
+		me.set_script(Two)
+		print("swaps")
+		return 1
+
+	func never() -> int:
+		print("not reached")
+		return 1
+
+class CountedTwo extends RefCounted:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("counted two goes")
+
+class CountedSwaps extends RefCounted:
+	var m: int = swap()
+
+	func _init() -> void:
+		print("not reached")
+
+	func swap() -> int:
+		var me: RefCounted = self
+		me.set_script(CountedTwo)
+		print("swaps")
+		return 1
+
+@reflect func node() -> void:
+	var r := Node.new()
+	r.set_script(Swaps)
+	print(r.get_script() == Two, " ", r is Two)
+	r.free()
+
+@reflect func counted() -> void:
+	var r := RefCounted.new()
+	r.set_script(CountedSwaps)
+	print(r.get_script() == CountedTwo, " ", r is CountedTwo)
+	print("end")
+
+
+#> 5.1.2.2d3 4.1.3.1b: `new` hands over no object that has another script by then, and frees it
+#> needs Godot
+#> call node()
+#>   ! BindingTerminated at `Swaps.new()`
+#> call after()
+#>   false
+#>   ! BindingTerminated at `two.size`
+#> call counted()
+#>   ! BindingTerminated at `CountedSwaps.new()`
+#> call early()
+#>   ! BindingTerminated at `Early.new()`
+class Kept:
+	static var two: Two? = None
+
+class Two extends Node:
+	var size: int = 1
+
+class Swaps extends Node:
+	func _init() -> void:
+		var me: Node = self
+		me.set_script(Two)
+		Kept.two = me as Two
+
+class CountedTwo extends RefCounted:
+	var size: int = 1
+
+class CountedSwaps extends RefCounted:
+	func _init() -> void:
+		var me: RefCounted = self
+		me.set_script(CountedTwo)
+
+class Early extends Node:
+	var n: int = swap()
+
+	func swap() -> int:
+		var me: Node = self
+		me.set_script(Two)
+		return 1
+
+@reflect func node() -> void:
+	var r := Swaps.new()
+	print("not reached ", r)
+
+@reflect func after() -> void:
+	var two := Kept.two.unwrap()
+	Kept.two = None
+	print(is_instance_valid(two))
+	print(two.size)
+
+@reflect func counted() -> void:
+	var r := CountedSwaps.new()
+	print("not reached ", r)
+
+@reflect func early() -> void:
+	var r := Early.new()
+	print("not reached ", r)
+
+
+#> 5.1.2.2d3 4.2.2.1: who has kept a counted object that `new` did not hand over has it with the last script, until that reference goes too
+#> needs Godot
+#> call made()
+#>   ! BindingTerminated at `Swaps.new()`
+#> call after()
+#>   true 1
+#>   two goes
+#>   over
+class Kept:
+	static var two: Two? = None
+
+class Two extends RefCounted:
+	var size: int = 1
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("two goes")
+
+class Swaps extends RefCounted:
+	func _init() -> void:
+		var me: RefCounted = self
+		me.set_script(Two)
+		Kept.two = me as Two
+
+@reflect func made() -> void:
+	var r := Swaps.new()
+	print("not reached ", r)
+
+@reflect func after() -> void:
+	look()
+	Kept.two = None
+	print("over")
+
+func look() -> void:
+	var two := Kept.two.unwrap()
+	print(is_instance_valid(two), " ", two.size)
+
+
+#> 4.3.1.1a 4.3.1.1b 4.2.2.1: a counted object whose last reference goes in that `_init` stays until the engine is through with it, and the last script hears its end
+#> needs Godot
+#> call drops()
+#>   dropped
+#>   two goes
+#>   put
+class Kept:
+	static var one: RefCounted? = None
+
+class Two extends RefCounted:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("two goes")
+
+class Swaps extends RefCounted:
+	func _init() -> void:
+		var me: RefCounted = self
+		me.set_script(Two)
+		Kept.one = None
+		print("dropped")
+
+@reflect func drops() -> void:
+	Kept.one = RefCounted.new()
+	Kept.one.unwrap().set_script(Swaps)
+	print("put")
+
+
+#> 6.2.3b2: an object is not freed in the `_init` of a script that is being put on it, whether another one is on by then or not
+#> needs Godot
+#> call plain()
+#>   ! FreeRefused at `me.free()`
+#>   true
+#> call swapped()
+#>   ! FreeRefused at `also.free()`
+#>   true
+#>   true true
+#>   two goes
+class Two extends Node:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			print("two goes")
+
+class Frees extends Node:
+	func _init() -> void:
+		var me: Node = self
+		me.free()
+		print("not reached")
+
+class SwapsAndFrees extends Node:
+	func _init() -> void:
+		var also: Node = self
+		also.set_script(Two)
+		also.free()
+		print("not reached")
+
+@reflect func plain() -> void:
+	var r := Node.new()
+	r.set_script(Frees)
+	print(is_instance_valid(r))
+	r.free()
+
+@reflect func swapped() -> void:
+	var r := Node.new()
+	r.set_script(SwapsAndFrees)
+	print(is_instance_valid(r))
+	print(r.get_script() == Two, " ", r is Two)
+	r.free()
+
+
+#> 5.1.2.2b3 4.2.2.2a: an abstract script is not put on, and the one that is there stays with its members
+#> needs Godot
+#> call node()
+#>   8 8
+#>   true true 8
+#> call counted()
+#>   8 8
+#>   true true 8
+#> call behind_two()
+#>   true true 2
+class Two extends Node:
+	@reflect var size: int = 2
+
+@abstract class Never extends Node:
+	pass
+
+@abstract class NeverCounted extends RefCounted:
+	pass
+
+class Swaps extends Node:
+	@reflect var kept: int = 7
+
+	func _init() -> void:
+		var me: Node = self
+		me.set_script(Never)
+		kept += 1
+		print(kept, " ", me.get("kept"))
+
+class CountedSwaps extends RefCounted:
+	@reflect var kept: int = 7
+
+	func _init() -> void:
+		var me: RefCounted = self
+		me.set_script(NeverCounted)
+		kept += 1
+		print(kept, " ", me.get("kept"))
+
+class SwapsTwice extends Node:
+	func _init() -> void:
+		var me: Node = self
+		me.set_script(Two)
+		me.set_script(Never)
+
+@reflect func node() -> void:
+	var r := Node.new()
+	r.set_script(Swaps)
+	print(r.get_script() == Swaps, " ", r is Swaps, " ", r.get("kept"))
+	r.free()
+
+@reflect func counted() -> void:
+	var r := RefCounted.new()
+	r.set_script(CountedSwaps)
+	print(r.get_script() == CountedSwaps, " ", r is CountedSwaps, " ", r.get("kept"))
+
+@reflect func behind_two() -> void:
+	var r := Node.new()
+	r.set_script(SwapsTwice)
+	print(r.get_script() == Two, " ", r is Two, " ", r.get("size"))
+	r.free()
+
+
+#> 5.1.2.2b3 4.1.3.1b: a script whose `_init` needs an argument is not put on, none of its values is made, and the error is at the `_init` that would run
+#> needs Godot
+#> call needs()
+#>   ! CallArgs at `func _init(n: int) -> void:`
+#>   true
+#> call below()
+#>   ! CallArgs at `func _init(n: int) -> void:`
+#>   true
+#> call own()
+#>   ! CallArgs at `func _init(text: String, n: int = 1) -> void:`
+#>   true
+#> call counted()
+#>   ! CallArgs at `func _init(m: int) -> void:`
+#>   true
+#> call optional()
+#>   optional 3
+#>   false
+static func never() -> int:
+	print("not reached")
+	return 1
+
+class Needs extends Node:
+	var before: int = never()
+
+	func helper(n: int) -> int:
+		return n
+
+	func _init(n: int) -> void:
+		print("not reached ", n)
+
+class Below extends Needs:
+	var after: int = never()
+
+class Easy extends Node:
+	func _init() -> void:
+		print("not reached")
+
+class Own extends Easy:
+	var before: int = never()
+
+	func _init(text: String, n: int = 1) -> void:
+		print("not reached ", text, n)
+
+class Counted extends RefCounted:
+	var before: int = never()
+
+	func _init(m: int) -> void:
+		print("not reached ", m)
+
+class Optional extends Node:
+	func _init(n: int = 3) -> void:
+		print("optional ", n)
+
+func put(s: Script) -> void:
+	var r := Node.new()
+	r.set_script(s)
+	print(r.get_script() == null)
+	r.free()
+
+@reflect func needs() -> void:
+	put(Needs)
+
+@reflect func below() -> void:
+	put(Below)
+
+@reflect func own() -> void:
+	put(Own)
+
+@reflect func optional() -> void:
+	put(Optional)
+
+@reflect func counted() -> void:
+	var r := RefCounted.new()
+	r.set_script(Counted)
+	print(r.get_script() == null)
+
+
+#> 5.3.1a3 5.3.3b 5.3.5 6.3.4b: the tasks of the first script instance end as it goes, before the second is made, no signal reaches it any more, and the second has its own
+#> needs Godot
+#> call busy()
+#>   heard 1
+#>   waits
+#>   drop a
+#>   two made
+#>   goes on
+#>   hears 2
+#>   two wakes 2
+#>   asked
+#> frame
+#> frame
+#> call done()
+#>   done
+class Two extends Node:
+	@reflect signal told(n: int)
+	signal rang()
+	var size: int = 2
+
+	func _init() -> void:
+		print("two made")
+		waits().detach()
+
+	async func waits() -> void:
+		await rang
+		print("two wakes ", size)
+
+	func tell(n: int) -> void:
+		told.emit(n)
+		rang.emit()
+
+class Swaps extends Node:
+	@reflect signal told(n: int)
+
+	func _init() -> void:
+		told.connect(heard)
+		told.emit(1)
+		waits(Item.new("a")).detach()
+		sleeps().detach()
+		var me: Node = self
+		me.set_script(Two)
+		print("goes on")
+
+	func heard(n: int) -> void:
+		print("heard ", n)
+
+	async func waits(held: Item) -> void:
+		print("waits")
+		await property_list_changed
+		print("not reached ", held.name)
+
+	async func sleeps() -> void:
+		await Task.delay(0.0)
+		print("not reached")
+
+var node: Node? = None
+
+func hear(n: int) -> void:
+	print("hears ", n)
+
+@reflect func busy() -> void:
+	var r := Node.new()
+	node = r
+	r.set_script(Swaps)
+	var two := (r as Two).unwrap()
+	two.told.connect(hear)
+	two.tell(2)
+	r.notify_property_list_changed()
+	print("asked")
+
+@reflect func done() -> void:
+	node.unwrap().free()
+	node = None
+	print("done")
+
+
+#> 5.1.2.2b3 5.1.2.2d3 6.6.3.1c 6.6.3.1d: in the instance of a scene and in a copy the last script is there, gets the stored values, and nobody asks for what the first one needs
+#> needs Godot
+#> call stored()
+#>   scene
+#>   true true 5
+#>   true true 6
+#>   copy
+#>   true true 5
+#>   true true 6
+#> call resource()
+#>   true true 7
+class Two extends Node:
+	@export var power: int = 2
+
+class Swaps extends Node:
+	static var on: bool = false
+	@export var power: int = 1
+	var must: Item
+
+	func _init() -> void:
+		if Swaps.on:
+			var me: Node = self
+			me.set_script(Two)
+
+class StockTwo extends Resource:
+	@export var power: int = 2
+
+class Stock extends Resource:
+	static var on: bool = false
+	@export var power: int = 1
+
+	func _init() -> void:
+		if Stock.on:
+			var me: Resource = self
+			me.set_script(StockTwo)
+
+func made(power: int) -> Node:
+	var n := Node.new()
+	n.set_script(Swaps)
+	n.set("power", power)
+	return n
+
+func tell(n: Node) -> void:
+	print(n.get_script() == Two, " ", n is Two, " ", n.get("power"))
+
+func tell_both(n: Node) -> void:
+	tell(n)
+	tell(n.get_children()[0])
+	n.free()
+
+@reflect func stored() -> void:
+	var root := made(5)
+	var child := made(6)
+	root.add_child(child)
+	child.owner = root
+	var scene := PackedScene.new()
+	scene.pack(root)
+	Swaps.on = true
+	print("scene")
+	tell_both(scene.instantiate())
+	print("copy")
+	tell_both(root.duplicate())
+	root.free()
+
+@reflect func resource() -> void:
+	var r := Resource.new()
+	r.set_script(Stock)
+	r.set("power", 7)
+	Stock.on = true
+	var copy := r.duplicate()
+	print(copy.get_script() == StockTwo, " ", copy is StockTwo, " ", copy.get("power"))
+
+
+#> 5.1.2.2d3 6.6.3.1c 6.6.3.1d: what the last script needs has to be there when a scene or a copy hands it over
+#> needs Godot
+#> call instance()
+#>   ! RequiredMissing at `scene.instantiate()`
+#> call copy()
+#>   ! RequiredMissing at `root.duplicate()`
+class Two extends Node:
+	var must: Item
+
+class Swaps extends Node:
+	static var on: bool = false
+
+	func _init() -> void:
+		if Swaps.on:
+			var me: Node = self
+			me.set_script(Two)
+
+func made() -> Node:
+	Swaps.on = false
+	var n := Node.new()
+	n.set_script(Swaps)
+	Swaps.on = true
+	return n
+
+@reflect func instance() -> void:
+	var stored := made()
+	var scene := PackedScene.new()
+	scene.pack(stored)
+	stored.free()
+	print("not reached ", scene.instantiate())
+
+@reflect func copy() -> void:
+	var root := made()
+	root.queue_free()
+	print("not reached ", root.duplicate())
+
+
+#> 5.1.2.2b3 5.1.2.2d3 6.6.3.1a 6.6.3.1d: where the first script is what the type promises, a scene or a copy with another one is an error
+#> needs Godot
+#> call instance()
+#>   ! SceneRoot at `view.instantiate()`
+#> call copy()
+#>   ! ? at `root.duplicate()`
+#> call resource()
+#>   ! ? at `stock.duplicate()`
+class Two extends Node:
+	pass
+
+class Swaps extends Node:
+	static var on: bool = false
+	var kept: int = 1
+
+	func _init() -> void:
+		if Swaps.on:
+			var me: Node = self
+			me.set_script(Two)
+
+class StockTwo extends Resource:
+	pass
+
+class Stock extends Resource:
+	static var on: bool = false
+	var kept: int = 1
+
+	func _init() -> void:
+		if Stock.on:
+			var me: Resource = self
+			me.set_script(StockTwo)
+
+func made() -> Swaps:
+	Swaps.on = false
+	var n := Swaps.new()
+	Swaps.on = true
+	return n
+
+@reflect func instance() -> void:
+	var stored := made()
+	var scene := PackedScene.new()
+	scene.pack(stored)
+	stored.free()
+	var view := (scene as PackedScene[Swaps]).unwrap()
+	var got := view.instantiate()
+	print("not reached ", got.kept)
+
+@reflect func copy() -> void:
+	var root := made()
+	root.queue_free()
+	var got := root.duplicate()
+	print("not reached ", got.kept)
+
+@reflect func resource() -> void:
+	var stock := Stock.new()
+	Stock.on = true
+	var got := stock.duplicate()
+	print("not reached ", got.kept)
+
+
+#> 5.1.2.2d3 5.3.1b 6.6.3.1d: such a copy is freed in a task too, as it starts and after a wait, and the object that is being made around the task stays
+#> needs Godot
+#> call at_start()
+#>   ! ? at `root.duplicate()`
+#>   true 1
+#> call after_wait()
+#>   waits
+#>   ! ? at `root.duplicate()`
+#>   true 1
+signal go()
+
+class Two extends Node:
+	pass
+
+class Swaps extends Node:
+	static var on: bool = false
+	var kept: int = 1
+
+	func _init() -> void:
+		if Swaps.on:
+			var me: Node = self
+			me.set_script(Two)
+
+class Around extends Node:
+	var size: int = 1
+
+	func _init(within: func() -> void) -> void:
+		within.call()
+
+func copy() -> void:
+	Swaps.on = false
+	var root := Swaps.new()
+	root.queue_free()
+	Swaps.on = true
+	var got := root.duplicate()
+	print("not reached ", got.kept)
+
+async func starts() -> void:
+	copy()
+
+async func waits() -> void:
+	print("waits")
+	await go
+	copy()
+
+func around(within: func() -> void) -> void:
+	var made := Around.new(within)
+	print(is_instance_valid(made), " ", made.size)
+	made.free()
+
+@reflect func at_start() -> void:
+	around(func(): starts().detach())
+
+@reflect func after_wait() -> void:
+	waits().detach()
+	around(func(): go.emit())
+
+
+#> 5.1.1.2 5.1.2.2d4: the tree is entered with the last script alone, with what that one needs, its `@onready` values and its `_ready`
+#> needs Godot
+#> call enters()
+#>   two enters
+#>   two size
+#>   two ready 3
+#> call lacks()
+#>   ! RequiredMissing at `var weapon: Item`
+#>   needy ready
+func root() -> Node:
+	return (Engine.get_main_loop() as SceneTree).unwrap().root
+
+static func show(text: String, value: int) -> int:
+	print(text)
+	return value
+
+class Two extends Node:
+	@onready var size: int = show("two size", 3)
+
+	func _enter_tree() -> void:
+		print("two enters")
+
+	func _ready() -> void:
+		print("two ready ", size)
+
+class Needy extends Node:
+	var weapon: Item
+
+	func _enter_tree() -> void:
+		print("not reached")
+
+	func _ready() -> void:
+		print("needy ready")
+
+class Swaps extends Node:
+	static var needy: bool = false
+	var other: Item
+	@onready var size: int = show("not reached", 0)
+
+	func _init() -> void:
+		var me: Node = self
+		if Swaps.needy:
+			me.set_script(Needy)
+		else:
+			me.set_script(Two)
+
+	func _enter_tree() -> void:
+		print("not reached")
+
+	func _ready() -> void:
+		print("not reached")
+
+func enter() -> void:
+	var r := Node.new()
+	r.set_script(Swaps)
+	root().add_child(r)
+	r.free()
+
+@reflect func enters() -> void:
+	enter()
+
+@reflect func lacks() -> void:
+	Swaps.needy = true
+	enter()
+
+
+# The text does not say which of the two stays: `C.new` starts the class before there is an instance, and
+# where the engine puts the script on it gives no order for these.
+#> 5.2.1a1 4.2.2.2a: a script that the static start of the first one puts on the object: one of the two is on it afterwards, and nothing is left of the other
+#> needs Godot
+#> call started()
+#>   starts
+#>   swaps made
+#>   true true
+#>   true
+class Kept:
+	static var node: Node? = None
+
+class Two extends Node:
+	pass
+
+class Swaps extends Node:
+	static func _static_init() -> void:
+		print("starts")
+		Kept.node.unwrap().set_script(Two)
+
+	func _init() -> void:
+		print("swaps made")
+
+@reflect func started() -> void:
+	var r := Node.new()
+	Kept.node = r
+	r.set_script(Swaps)
+	Kept.node = None
+	print((r.get_script() == Two) == (r is Two), " ", (r.get_script() == Swaps) == (r is Swaps))
+	print((r is Two) != (r is Swaps))
+	r.free()
+
+
+#> 6.3.2.1a 6.3.2.1b 6.3.2.1d: by name the last script is found, also if it was put on by the name `script`, and refused writes are where they always are
+#> needs Godot
+#> call by_name("a")
+#>   true true 1 true true
+#>   4
+#>   ! WriteRefused at `r.set("size", x)`
+#>   ! WriteRefused at `@reflect var size: int = 1`
+#>   5
+class Two extends Node:
+	@reflect signal told(n: int)
+	@reflect var size: int = 1
+
+	@reflect func grow(by: int) -> int:
+		size += by
+		return size
+
+class Swaps extends Node:
+	func _init() -> void:
+		var me: Node = self
+		me.set("script", Two)
+
+@reflect func by_name(x: Variant) -> void:
+	var r := Node.new()
+	r.set_script(Swaps)
+	print(r.get_script() == Two, " ", r is Two, " ", r.get("size"), " ", r.has_method("grow"), " ", r.has_signal("told"))
+	print(r.call("grow", 3))
+	r.set("size", x)
+	r.propagate_call("set", ["size", x])
+	r.set("size", 5)
+	print(r.get("size"))
+	r.free()

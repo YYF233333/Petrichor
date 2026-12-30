@@ -86,6 +86,10 @@ void library::set_by_name(Object *p_object, const StringName &p_property, const 
 Constructions::Constructions() :
 		before(begun.size()), copying(std::exchange(petrichor::copying, nullptr)) {}
 
+void Constructions::begin(uint64_t p_object) {
+	begun.push_back(p_object);
+}
+
 void Constructions::finish(bool p_failed) const {
 	petrichor::copying = copying;
 	while (begun.size() > before) {
@@ -665,7 +669,7 @@ library::Or<library::ObjectRef> library::rows::scene_instantiate(const Type &C, 
 		memdelete(root);
 		return FaultKind::SceneRoot;
 	}
-	begun.push_back(slots[0]);
+	Constructions::begin(slots[0]);
 	return ObjectRef(slots);
 }
 
@@ -1267,7 +1271,7 @@ std::shared_ptr<const PetInstance> PetScript::make(const exec::Class &p_class) {
 	} else if (library::is_counted(id)) {
 		library::hold_object(id);
 	} else {
-		begun.push_back(id);
+		Constructions::begin(id);
 	}
 	return instance;
 }
@@ -1341,8 +1345,6 @@ bool PetScript::fits(const StringName &p_class) const {
 
 // The instance is the object's before C.class.attach runs, so that its members are
 // there to write, as modules/gdscript/gdscript.cpp:168 does (6b1d992).
-// Object::set_script stores the same pointer afterwards
-// (core/object/object.cpp:1068).
 void *PetScript::_instance_create(Object *p_for_object) const {
 	// Objects that the code here makes are others.
 	const bool made = std::exchange(making, false);
@@ -1356,7 +1358,14 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	}
 	// It has no arguments for one that it attaches the script to (spec §5.1.2 第 2 点).
 	if (const size_t least = !made && cls->attach ? Runtime::taken(cls->attach).least : 0) {
-		Runtime::get().refuse("CallArgs", nullptr, told(*this) + " is not attached: its _init needs " + std::to_string(least) + (least == 1 ? " argument" : " arguments"));
+		const exec::Place *place = nullptr;
+		for (const auto *c = cls; c; c = c->base) {
+			if (const auto entry = c->image->find(c->name + ".func._init")) {
+				place = entry.info().init_declaration;
+				break;
+			}
+		}
+		Runtime::get().refuse("CallArgs", place, told(*this) + " is not attached: its _init needs " + std::to_string(least) + (least == 1 ? " argument" : " arguments"));
 		return nullptr;
 	}
 	if (!fits(p_for_object->get_class())) {
@@ -1379,16 +1388,24 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	if (copying) {
 		copying->made.push_back(instance->id);
 	}
-	const uint64_t binding = instance->binding;
-	void *bound = gdextension_interface::script_instance_create3(&INSTANCE_INFO, new Instance(instance));
-	gdextension_interface::object_set_script_instance(p_for_object->_owner, bound);
+	instance->engine_instance = gdextension_interface::script_instance_create3(&INSTANCE_INFO, new Instance(instance));
+	gdextension_interface::object_set_script_instance(p_for_object->_owner, instance->engine_instance);
 	if (cls->attach && !made) {
 		Variant nothing;
 		GDExtensionCallError error;
 		::petrichor::call(instance.get(), cls->attach, nullptr, 0, nothing, error);
 	}
-	// The first values can take the script off the object again.
-	return PetInstance::live(binding) ? bound : nullptr;
+	// Object::set_script stores our answer over whatever the initializers attached
+	// (6b1d992, core/object/object.cpp:1068). Only our own instances can be returned.
+	if (const auto current = PetInstance::of(instance->id)) {
+		return current->engine_instance;
+	}
+	if (const Ref<Script> other = p_for_object->get_script(); other.is_valid()) {
+		gdextension_interface::object_set_script_instance(p_for_object->_owner, nullptr);
+		const String path = other->get_path();
+		ERR_PRINT(vformat("%s is taken off again: the _init or a member's value of %s put it on, and Godot cannot keep a script of another language then.", path.is_empty() ? String("A script without a file") : path, godot_string(told(*this))));
+	}
+	return nullptr;
 }
 
 bool PetScript::_instance_has(Object *p_object) const {

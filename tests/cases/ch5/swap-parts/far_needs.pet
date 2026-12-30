@@ -1,0 +1,7 @@
+class_name FarNeeds
+extends Node
+
+var before: int = 1
+
+func _init(n: int) -> void:
+	print("not reached ", n)

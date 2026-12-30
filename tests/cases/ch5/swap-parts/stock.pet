@@ -1,0 +1,8 @@
+class_name Stock
+extends Resource
+
+@export var power: int = 1
+
+func _init() -> void:
+	var me: Resource = self
+	me.set_script(Refill)

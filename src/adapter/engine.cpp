@@ -1,6 +1,7 @@
 #include "adapter/engine.h"
 
 #include "adapter/crossing.h"
+#include "adapter/pet_script.h"
 #include "adapter/runtime.h"
 #include "adapter/statics.h"
 #include "exec/widths.gen.h"
@@ -307,6 +308,7 @@ struct Call {
 	const Crossing *result = nullptr; // Null: none.
 	const TypeRecord *result_type = nullptr;
 	bool hold = false; // The object of the result needs a hold.
+	bool copies_node = false;
 	uint32_t null = exec::NO_ANSWER; // The reply where the engine gives no object.
 	// The getter and the two destinations in Result[T, Error] for engine.try.
 	GDExtensionMethodBindPtr error = nullptr;
@@ -419,6 +421,10 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	const Slot object[2] = { returned ? gdextension_interface::object_get_instance_id(returned) : 0, 0 };
 	if (c.hold) {
 		library::hold_object(object[0]);
+	}
+	// A copy can change its script and fail the type check before object.deliver.
+	if (c.copies_node && returned) {
+		Constructions::begin(object[0]);
 	}
 	std::copy_n(object, 2, r_payload);
 	if (library::is_option(*c.result_type)) {
@@ -581,6 +587,7 @@ bool bind_call(const exec::Image &p_image, const k::Request &r, const ops::Sigma
 		const bool counted = ClassDBSingleton::get_singleton()->is_parent_class(StringName(result.get("class_name", String())), "RefCounted");
 		c.hold = !counted && c.result_type->holds;
 	}
+	c.copies_node = cls == StringName("Node") && method == StringName("duplicate");
 	const bool copies = cls == StringName("Resource") && (method == StringName("duplicate") || method == StringName("duplicate_deep"));
 	r_fn = { copies ? &copy_resource : &call, keep(std::move(c)) };
 	return true;

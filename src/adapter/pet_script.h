@@ -43,12 +43,13 @@ namespace library {
 class Copying;
 }
 
-// A new independent host entry can abandon objects between object.new and
-// object.deliver. Its cleanup must leave any outer construction alone.
+// Each entry or task can abandon objects before object.deliver.
+// Its cleanup must leave any outer construction alone.
 struct Constructions {
 	size_t before;
 	library::Copying *copying;
 	Constructions();
+	static void begin(uint64_t p_object);
 	void finish(bool p_failed) const;
 };
 
@@ -215,6 +216,7 @@ struct ScriptConnection;
 struct PetInstance {
 	godot::Object *owner;
 	uint64_t id;
+	GDExtensionScriptInstancePtr engine_instance = nullptr;
 	godot::Ref<PetScript> script;
 	std::unique_ptr<exec::Slot[]> members;
 	Batches batches;

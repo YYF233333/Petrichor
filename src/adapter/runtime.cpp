@@ -869,6 +869,7 @@ void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fa
 	exec::Thread &thread = exec::this_thread();
 	exec::Outcome out;
 	bool received = false;
+	const Constructions objects;
 	{
 		const Entered in(Ctx::running(*p_task));
 		const uint64_t plan = p_task->plan;
@@ -883,6 +884,7 @@ void Runtime::answer(const TaskRef &p_task, std::vector<Slot> p_value, Slot p_fa
 		}
 	}
 	settle(p_task, std::move(out));
+	objects.finish(p_task->outcome.exit != k::ExitKind::OK);
 	if (!received && !p_fault && type.drop) {
 		type.drop(type, p_value.data());
 	}
@@ -1216,12 +1218,14 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 		}
 		tasks.push_back(task);
 	}
+	const Constructions objects;
 	exec::Outcome out;
 	{
 		const Entered in(ctx);
 		out = task->task->start(p_thread);
 	}
 	settle(task, std::move(out));
+	objects.finish(task->outcome.exit != k::ExitKind::OK);
 	drain();
 	return task->retain();
 }

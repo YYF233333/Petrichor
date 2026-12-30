@@ -1,0 +1,4 @@
+class_name Refill
+extends Resource
+
+@export var power: int = 2

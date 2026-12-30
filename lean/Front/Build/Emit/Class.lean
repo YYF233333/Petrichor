@@ -94,7 +94,14 @@ def function (cls : DeclId) (f : Func) : M (List CoreE.EEntry) := standing ⟨.d
   let (vars, run) ← functionBody f
   let names := if !f.opt.isEmpty || f.rest.isSome then ["args"] else (vars.take f.params.length).map (·.name)
   let caller := Callee.func f.declared
-  unless f.async do return [← entry cls caller names run]
+  unless f.async do
+    let e ← entry cls caller names run
+    -- The host checks the arguments before entering any code. Keep the declaration with the
+    -- entry it calls, even for an empty body or an attachment from another file.
+    if f.kind == .init then
+      if let some line := (← read).checked.line ⟨.decl f.decl, .name 0⟩ then
+        modify fun s => { s with lines := (.code e.name none (.name 0), line) :: s.lines }
+    return [e]
   let task ← entry cls (.task f.declared) names run
   let start ← entry cls caller names fun env => do
     let on ← env.self.toList.mapM fun x => do

@@ -599,3 +599,28 @@ func on_thread(run: Callable) -> void:
 @reflect func threads() -> void:
 	set("outer", 2)
 	print(outer, " ", level)
+
+
+#> 6.3.2.1d 4.1.3.1b: behind a signal of an object that got its script while another was being put on it
+#> needs Godot
+#> call go("a")
+#>   ! WriteRefused at `@reflect var level: int = 1`
+#>   1
+extends Resource
+
+@reflect var level: int = 1
+
+class Two extends Resource:
+	@reflect var size: int = 1
+
+class Swaps extends Resource:
+	func _init() -> void:
+		var me: Resource = self
+		me.set_script(Two)
+
+@reflect func go(x: Variant) -> void:
+	var r := Resource.new()
+	r.set_script(Swaps)
+	r.connect("changed", Callable(self, "set").bind("level", x))
+	r.set("resource_name", "b")
+	print(level)
