@@ -7,4 +7,5 @@
 [node name="Deep" parent="." index="1"]
 level = 2.5
 tag = 9
+paths = Dictionary[String, NodePath]({"p": NodePath("B")})
 rolled = null
