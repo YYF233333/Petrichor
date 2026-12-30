@@ -131,7 +131,7 @@ bool Property::read_pending(const PetInstance &p_instance, Variant &r_value) con
 	if (found == p_instance.batches.end() || !found->second->filled[index]) {
 		r_value = empty_value(type());
 	} else if (!give(found->second->slots.data(), r_value)) {
-		Runtime::get().report(Runtime::gone(type()), get.info().name);
+		Runtime::get().refuse(Runtime::gone(type()), declaration(), get.info().name);
 	}
 	return true;
 }

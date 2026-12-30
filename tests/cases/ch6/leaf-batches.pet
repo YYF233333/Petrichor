@@ -1273,3 +1273,30 @@ class Box extends Node:
 	box.set("bag/part", null)
 	print(box.get_script() == null)
 	box.free()
+
+
+#> 6.5.2.2a 4.1.3.1b: a leaf that waits for the others does not hand over an object without its script either, and still counts
+#> needs Godot
+#> call taken_off()
+#>   ! BindingTerminated at `@export @late var hit: Hit`
+#>   <null>
+#>   3
+extends Node
+
+class Unit extends Node:
+	pass
+
+struct Hit:
+	var unit: Unit
+	var damage: int
+
+@export @late var hit: Hit
+
+@reflect func taken_off() -> void:
+	var unit := Unit.new()
+	set("hit/unit", unit)
+	unit.set_script(null)
+	print(get("hit/unit"))
+	set("hit/damage", 3)
+	print(hit.damage)
+	unit.free()

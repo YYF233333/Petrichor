@@ -1529,7 +1529,11 @@ Slot Runtime::run_static(exec::Thread &p_thread, exec::EntryRef p_entry, std::st
 
 Variant Runtime::call(exec::EntryRef p_entry, const PetInstance *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error, std::optional<Failure> &r_failure, const Property *p_leaf) {
 	const auto fails = [&](const char *p_kind) {
-		report(p_kind, p_entry.info().name);
+		if (p_leaf) {
+			refuse(p_kind, p_leaf->declaration(), p_entry.info().name);
+		} else {
+			report(p_kind, p_entry.info().name);
+		}
 		r_failure = Failure{ fault(p_kind), {} };
 		r_failure->at.reported = true;
 	};

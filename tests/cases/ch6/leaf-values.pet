@@ -320,6 +320,42 @@ struct Hit:
 	print(hit.damage)
 
 
+#> 6.1.1c 4.1.3.1b 6.5.2.1a: an object without the script that it was put in with is handed over by no leaf, as by no member, and the others stay open
+#> needs Godot
+#> call taken_off()
+#>   true
+#>   ! BindingTerminated at `@export var mate: Unit? = None`
+#>   <null>
+#>   ! BindingTerminated at `@export var hit: Hit = Hit()`
+#>   <null>
+#>   5
+#>   false false
+extends Node
+
+class Unit extends Node:
+	pass
+
+struct Hit:
+	var unit: Unit? = None
+	var damage: int = 1
+
+@export var hit: Hit = Hit()
+@export var mate: Unit? = None
+
+@reflect func taken_off() -> void:
+	var unit := Unit.new()
+	set("hit/unit", unit)
+	set("mate", unit)
+	print(get("hit/unit") == get("mate"))
+	unit.set_script(null)
+	print(get("mate"))
+	print(get("hit/unit"))
+	set("hit/damage", 5)
+	print(hit.damage)
+	unit.free()
+	print(is_instance_valid(get("hit/unit")), " ", get("hit/unit") == null)
+
+
 #> 6.1.2.2a 6.1.2.2e 6.5.1.2 6.5.2.1b: a leaf for a container takes one with its own tag, and refuses a plain one whatever is in it
 #> needs Godot
 #> call to("ints", [1, 2])

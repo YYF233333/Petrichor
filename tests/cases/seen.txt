@@ -412,6 +412,8 @@ review | ch6/leaf-scenes/main.pet | 6.5.1.4 6.1.1d 6.5.2.1b: an array of nodes c
 review | ch6/leaf-values.pet | 6.3.1.2 7.1.2c3 6.5.1.1: nor in the text of a call, where the check says so
 review | ch6/leaf-batches.pet | 6.5.2.2b 4.1.3.1b: removing the script in a default stops assembly at the declaration of the member
 review | ch6/leaf-batches.pet | 6.5.2.2a 4.3.1.1: a leaf has been written when releasing its old value removes the script
+review | ch6/leaf-batches.pet | 6.5.2.2a 4.1.3.1b: a leaf that waits for the others does not hand over an object without its script either, and still counts
+review | ch6/leaf-values.pet | 6.1.1c 4.1.3.1b 6.5.2.1a: an object without the script that it was put in with is handed over by no leaf, as by no member, and the others stay open
 author | ch6/missing-scene/main.pet | 6.6.1 6.6.2.2b: of a node from a scene that is not there the path is in order, and only the scene is the mistake
 author | ch6/stored/keeper.pet | 6.1.2.1a 6.1.2.2e 6.5.1.1: a stored number is a case of its enum, an array has the type of its variable, a node the class, and a leaf its whole name
 author | ch6/unknown-class/watcher.pet | 6.6.1 7.1.2c1: a node whose class the engine does not have says nothing of its members, and the nodes beside it are checked as ever
