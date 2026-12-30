@@ -6,12 +6,10 @@
    28 marks behind a syntax error in ch2/parts
    19 marks behind a syntax error in ch2/annotations
    10 The compiler does not support this yet (a change of an array that a property of an interface gives, which can be a copy).
-    9 The compiler does not support @export yet.
     5 marks behind a syntax error in ch1/refused#14
     4 marks behind a syntax error in ch1/refused#18
     3 The compiler does not support @tool yet.
     3 The compiler does not support signals of an interface yet.
-    2 The compiler does not support @export_range yet.
     2 The compiler does not support @export_tool_button yet.
     2 The compiler does not support this yet (a class with type parameters as a script).
     2 The compiler does not support this yet (an argument with a name).
@@ -24,8 +22,6 @@
     1 The compiler does not support this yet (a function with variadic parameters as a value).
     1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | EMPTY.instantiate()
     1 hidden: ch5/scenes/main: a scene that is known is asked for what it stores | missing_fields | ENEMY.instantiate()
-    1 hidden: ch6/native: what can be written as data | not_by_name | print(Variant(Some(secret)))
-    1 hidden: ch6/native: what can be written as data | not_by_name | print(Variant(secret))
     1 hidden: ch7/links/mixed.tscn | no_member | [connection signal="finished" from="Old" to="Button" method="grab_focus"]
     1 hidden: ch7/links/mixed.tscn | no_member | [connection signal="pressed" from="Button" to="Old" method="older"]
     1 hidden: ch7/links/mixed.tscn | override | [connection signal="pressed" from="Button" to="Old" method="takes"]
