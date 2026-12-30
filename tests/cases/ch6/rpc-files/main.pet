@@ -1,0 +1,23 @@
+extends Node
+
+#> 6.3.1 6.3.1.3 2.1.1.5: an override has the settings of a method in another file, also of one without a body
+#> needs Godot
+#> call f()
+#>   derived 1 9
+#>   derived 2 9
+#>   base 3
+#>   hit 2: 1 true
+#>   known 2: 2 true
+@reflect func f() -> void:
+	var d := RemoteDerived.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(d)
+	d.hit.rpc(1)
+	var b: RemoteBase = d
+	b.hit.rpc_id(1, 2)
+	d.known.rpc(3)
+	d.free()
+	var s: Script = RemoteDerived
+	var all := (s.get_rpc_config() as Dictionary).unwrap()
+	for name: String in ["hit", "known"]:
+		var one := (all[name] as Dictionary).unwrap()
+		print(name, " ", one.size(), ": ", one["rpc_mode"], " ", one["call_local"])

@@ -259,6 +259,18 @@ Or<Variant> rows::callable_callv(const Callable &a0, const Array &a1) {
 	return target.callv(args.items(a1));
 }
 
+FaultKind rows::callable_rpc(const Callable &a0, int64_t a1, const Array &a2) {
+	// In release builds rpcp dereferences a dead target (6b1d992 core/variant/callable.cpp:94-115).
+	if (a0.get_object_id() && !a0.get_object()) {
+		return FaultKind::CallFailed;
+	}
+	const Variant peer = a1;
+	Handed args;
+	args.add(peer);
+	args.add(a2);
+	return call(Variant(a0), "rpc_id", args).fault ? FaultKind::CallFailed : FaultKind::NONE;
+}
+
 Or<Variant> rows::object_call(ObjectRef a0, const StringName &a1, const Array &a2) {
 	Handed args(a2);
 	return call(a0, a1, args);

@@ -95,6 +95,11 @@ where
 
 /-! ## Rules -/
 
+/-- Godot 6b1d992, modules/gdscript/gdscript_parser.cpp:5259-5310. -/
+def rpcModes : List (String × UInt32) := [("authority", 2), ("any_peer", 1)]
+def rpcCalls : List (String × Bool) := [("call_remote", false), ("call_local", true)]
+def rpcTransfers : List (String × UInt32) := [("reliable", 2), ("unreliable", 0), ("unreliable_ordered", 1)]
+
 /-- §2.5: the number of arguments, their kinds, and what the engine wants of their texts. `at_` is the
 name of the annotation. -/
 def args_2_5 (at_ : Place) (n : NameId) (args : List Expr) (value : Expr → J σ ConstVal) : J σ Unit := do
@@ -110,7 +115,8 @@ def args_2_5 (at_ : Place) (n : NameId) (args : List Expr) (value : Expr → J �
         let some g := groups.findIdx? (·.contains t) | wrong
         if i ≥ 3 || met.contains g then wrong
         met := g :: met
-      | .int _ => if i != 3 then wrong
+      -- The engine keeps the channel in 32 bits (§6.2.2).
+      | .int k | .enum_ _ k => if i != 3 || k.toInt32.toInt64 != k then wrong
       | .later => pure ()
       | _ => wrong
     return
@@ -122,7 +128,7 @@ def args_2_5 (at_ : Place) (n : NameId) (args : List Expr) (value : Expr → J �
 where
   /-- Of each at most one, in any order, before the number of the channel. -/
   groups : List (List String) :=
-    [["authority", "any_peer"], ["call_remote", "call_local"], ["reliable", "unreliable", "unreliable_ordered"]]
+    [rpcModes.map Prod.fst, rpcCalls.map Prod.fst, rpcTransfers.map Prod.fst]
 
 /-- What `@parent` or `@owner`, by its part and its name, says on the class `c` at `args`, or on the
 nearest one above that has it, with the place of the annotation. -/

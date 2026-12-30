@@ -1952,6 +1952,9 @@ def checkOthers (p : Program) : CheckM Unit := do
       | _ => some 1
     req (p.isClass s.owner && arity == some s.names.size) { entry := s.owner } .sigma "signal"
       fun _ => s!"{s.name} needs a class and a parameter name for each value it delivers"
+  for r in p.rpcs do
+    req (p.isClass r.owner && (r.mode == 1 || r.mode == 2) && r.transferMode.all (· ≤ 2)) { entry := r.owner } .sigma "rpc"
+      fun _ => s!"{r.name} needs a class and valid RPC modes"
 
 /-- Only the context of the current execution may be used as `Ctx`
 (§8.2.3 point 5). It is not a type argument, even on a row with no

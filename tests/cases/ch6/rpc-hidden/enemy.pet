@@ -1,0 +1,8 @@
+class_name RemoteEnemy
+extends Node
+
+@rpc func hit(n: int) -> void:
+	print(n)
+
+@rpc pub func seen(n: int) -> void:
+	print(n)

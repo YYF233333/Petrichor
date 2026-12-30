@@ -6,10 +6,7 @@ language/annotation_check.pet:7: unused_ignore at `"unused_private_class_variabl
 language/annotation_check.pet:23: [unsupported] The compiler does not support @export_file yet.
 language/annotation_check.pet:24: [unsupported] The compiler does not support @export_range yet.
 language/annotation_check.pet:25: [unsupported] The compiler does not support @export_enum yet.
-language/annotation_check.pet:36: [unsupported] The compiler does not support @rpc yet.
 language/annotation_check.pet:38: unused_ignore at `"narrowing_conversion"`: There is no warning "narrowing_conversion", so there is nothing to ignore.
-language/annotation_check.pet:41: [unsupported] The compiler does not support @rpc yet.
-language/annotation_check.pet:45: [unsupported] The compiler does not support @rpc yet.
 language/breakpoint.pet:16: internal: [unsupported] The compiler does not support this yet (`breakpoint`).
 language/breakpoint.pet:28: internal: [unsupported] The compiler does not support this yet (`breakpoint`).
 language/combat_check.pet:15: [unsupported] The compiler does not support signals of an interface yet.

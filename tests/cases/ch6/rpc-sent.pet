@@ -1,0 +1,575 @@
+#> each case is a program
+
+
+#> 6.3.1.3 4.1.1.1b: the object, the peer and the arguments are worked out once, in their order
+#> needs Godot
+#> call f()
+#>   object
+#>   peer
+#>   first
+#>   second
+#>   hurt 2 3
+#>   object
+#>   first
+#>   hurt 4 5
+extends Node
+
+class Far extends Node:
+	@rpc("call_local") func hurt(n: int, by: int = 5) -> void:
+		print("hurt ", n, " ", by)
+
+func the(n: Far) -> Far:
+	print("object")
+	return n
+
+func said(what: String, n: int) -> int:
+	print(what)
+	return n
+
+@reflect func f() -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	the(n).hurt.rpc_id(said("peer", 1), said("first", 2), said("second", 3))
+	the(n).hurt.rpc(said("first", 4))
+	n.free()
+
+
+#> 6.3.1.3 6.3.1: the call reaches the override, which works out what the published arguments leave out
+#> needs Godot
+#> call f()
+#>   boss 1 7 2 10
+#>   boss 2 3 4 10
+#>   boss 3 7 4 5
+extends Node
+
+struct Offset:
+	var y: int = 10
+
+class Enemy extends Node:
+	var power := 1
+
+	@rpc("call_local") func hit(n: int, by: int = 0, twice: int = by * 2) -> void:
+		print("enemy ", n, " ", by, " ", twice)
+
+class Boss extends Enemy:
+	func hit(n: int, by: int = power, twice: int = n + 1, at: Offset = Offset()) -> void:
+		print("boss ", n, " ", by, " ", twice, " ", at.y)
+
+@reflect func f() -> void:
+	var b := Boss.new()
+	b.power = 7
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(b)
+	var e: Enemy = b
+	e.hit.rpc(1)
+	b.hit.rpc(2, 3, 4)
+	b.hit(3, 7, 4, Offset(y = 5))
+	b.free()
+
+
+#> 6.3.1.3: the method can be named in brackets, behind `self`, in a lambda and after a check of the type
+#> needs Godot
+#> call f()
+#>   hit 1
+#>   hit 2
+#>   hit 3
+#>   hit 4
+#>   hit 5
+extends Node
+
+class Enemy extends Node:
+	@rpc("call_local") func hit(n: int) -> void:
+		print("hit ", n)
+
+	func again() -> void:
+		self.hit.rpc(1)
+		(hit).rpc(2)
+		var later := func(n: int): hit.rpc(n)
+		later.call(3)
+
+func from_node(n: Node) -> void:
+	if n is Enemy:
+		n.hit.rpc(4)
+		(n.hit).rpc_id(1, 5)
+
+@reflect func f() -> void:
+	var e := Enemy.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(e)
+	e.again()
+	from_node(e)
+	e.free()
+
+
+#> 6.3.1.3 6.1.2.1a: a rest, an enum, an optional and an array go out as what the method takes
+#> needs Godot
+#> call f()
+#>   1 []
+#>   1 [2, 3]
+#>   true 2.0
+#>   None Some(4)
+#>   [1, 2]
+extends Node
+
+enum Way { UP, DOWN }
+
+class Far extends Node:
+	@rpc("call_local") func many(a: int, ...xs: Array[int]) -> void:
+		print(a, " ", xs)
+
+	@rpc("call_local") func go(way: Way, x: float) -> void:
+		print(way == Way.DOWN, " ", x)
+
+	@rpc("call_local") func maybe(a: int?, b: int?) -> void:
+		print(a, " ", b)
+
+	@rpc("call_local") func all(xs: Array[int]) -> void:
+		print(xs)
+
+@reflect func f() -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	n.many.rpc(1)
+	n.many.rpc_id(1, 1, 2, 3)
+	n.go.rpc(Way.DOWN, 2)
+	n.maybe.rpc(None, 4)
+	n.all.rpc([1, 2])
+	n.free()
+
+
+#> 6.3.1.3 6.3.2.1g: an object that is gone cannot send, also when an argument has freed it
+#> needs Godot
+#> call f("before")
+#>   ! ObjectFreed at `n.hurt.rpc(1)`
+#> call f("before, to one")
+#>   ! ObjectFreed at `n.hurt.rpc_id(1, 2)`
+#> call f("by an argument")
+#>   ! ObjectFreed at `n.hurt.rpc(freed(n))`
+extends Node
+
+class Far extends Node:
+	@rpc("call_local") func hurt(n: int) -> void:
+		print("hurt ", n)
+
+func freed(n: Node) -> int:
+	n.free()
+	return 3
+
+@reflect func f(how: String) -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	match how:
+		"before":
+			n.free()
+			n.hurt.rpc(1)
+		"before, to one":
+			n.free()
+			n.hurt.rpc_id(1, 2)
+		"by an argument":
+			n.hurt.rpc(freed(n))
+	print("not reached")
+
+
+#> 6.3.1.3 4.2.2.2b: `.rpc` does what `rpc` with the name does, so the object needs no more than to be there
+#> needs Godot
+#> call f()
+#>   other 1
+#>   other 1
+#>   after
+#>   31
+extends Node
+
+class Far extends Node:
+	@rpc("call_local") func hurt(n: int) -> void:
+		print("hurt ", n)
+
+class Other extends Node:
+	@rpc("call_local") func hurt(n: int) -> void:
+		print("other ", n)
+
+func put(n: Node, s: Script?) -> void:
+	n.set_script(s)
+
+@reflect func f() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).unwrap().root
+	var n := Far.new()
+	root.add_child(n)
+	put(n, Other)
+	n.rpc("hurt", 1)
+	n.hurt.rpc(1)
+	n.free()
+	var bare := Far.new()
+	bare.name = "Bare"
+	root.add_child(bare)
+	put(bare, None)
+	bare.hurt.rpc(1)
+	print("after")
+	print(bare.rpc("hurt", 1))
+	bare.free()
+
+
+#> 6.3.1.3: outside the tree nothing is sent, and the engine's answer is all that is said of it
+#> needs Godot
+#> call f()
+#>   after
+#>   3
+#>   3
+extends Node
+
+class Far extends Node:
+	@rpc("call_local") func hurt(n: int) -> void:
+		print("hurt ", n)
+
+@reflect func f() -> void:
+	var n := Far.new()
+	n.hurt.rpc(1)
+	n.hurt.rpc_id(1, 1)
+	print("after")
+	print(n.rpc("hurt", 1))
+	print(n.rpc_id(1, "hurt", 1))
+	n.free()
+
+
+#> 6.3.1.3 6.3.2.1g: a plain Callable has the engine's `rpc`, which cannot send every function
+#> needs Godot
+#> call f("by name")
+#>   hurt 1 5
+#>   hurt 2 5
+#>   hurt 3 4
+#>   done
+#> call f("method")
+#>   ! CallFailed at `c.rpc(3)`
+#> call f("method, to one")
+#>   ! CallFailed at `c.rpc_id(1, 3)`
+#> call f("read by name")
+#>   ! CallFailed at `c.rpc(3)`
+#> call f("bound")
+#>   ! CallFailed at `c.rpc(3)`
+#> call f("lambda")
+#>   ! CallFailed at `c.rpc(3)`
+#> call f("empty")
+#>   ! CallFailed at `c.rpc(3)`
+extends Node
+
+class Far extends Node:
+	@rpc("call_local") func hurt(n: int, by: int = 5) -> void:
+		print("hurt ", n, " ", by)
+
+func send(c: Callable) -> void:
+	c.rpc(3)
+
+func send_to_one(c: Callable) -> void:
+	c.rpc_id(1, 3)
+
+@reflect func f(what: String) -> void:
+	var n := Far.new()
+	n.queue_free()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	match what:
+		"by name":
+			var c := Callable(n, "hurt")
+			c.rpc(1)
+			c.rpc_id(1, 2)
+			c.bind(4).rpc(3)
+		"method":
+			send(n.hurt)
+		"method, to one":
+			send_to_one(n.hurt)
+		"read by name":
+			send((n.get("hurt") as Callable).unwrap())
+		"bound":
+			var c: Callable = n.hurt
+			send(c.bind(4))
+		"lambda":
+			send(func(x: int): print(x))
+		"empty":
+			send(Callable())
+	print("done")
+
+
+#> 6.3.1.3 6.3.2.1g: a variable that holds a method as a plain Callable has the engine's `rpc` too
+#> needs Godot
+#> call f()
+#>   ! CallFailed at `c.rpc(3)`
+extends Node
+
+class Far extends Node:
+	@rpc("call_local") func hurt(n: int) -> void:
+		print("hurt ", n)
+
+@reflect func f() -> void:
+	var n := Far.new()
+	n.queue_free()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	var c: Callable = n.hurt
+	c.rpc(3)
+	print("not reached")
+
+
+#> 6.3.1.3 6.3.2.1g: a Callable of an object that is gone cannot send either
+#> needs Godot
+#> call f()
+#>   ! ? at `c.rpc(3)`
+extends Node
+
+class Far extends Node:
+	@rpc("call_local") func hurt(n: int) -> void:
+		print("hurt ", n)
+
+@reflect func f() -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	var c := Callable(n, "hurt")
+	n.free()
+	c.rpc(3)
+	print("not reached")
+
+
+#> 6.3.1.3 6.3.2.1e: an error in the method is reported there, once, and the caller goes on
+#> needs Godot
+#> call f()
+#>   ! IntDivByZero at `1 / zero`
+#>   sent
+#>   ! IntDivByZero at `1 / zero`
+#>   0
+#>   ! IntDivByZero at `1 / none()`
+#>   sent
+extends Node
+
+class Far extends Node:
+	func none() -> int:
+		return 0
+
+	@rpc("call_local") func fails(zero: int) -> void:
+		print(1 / zero)
+
+	@rpc("call_local") func by_default(n: int = 1 / none()) -> void:
+		print("not reached ", n)
+
+@reflect func f() -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	n.fails.rpc(0)
+	print("sent")
+	print(n.rpc("fails", 0))
+	n.by_default.rpc()
+	print("sent")
+	n.free()
+
+
+#> 6.3.1.3 6.3.2.1d: arguments that the published method does not take come to no call, and only the engine speaks of it
+#> needs Godot
+#> call f()
+#>   boss 2 9
+#>   0
+#>   1
+#>   1
+#>   1
+#>   1
+#>   after
+extends Node
+
+class Enemy extends Node:
+	@rpc("call_local") func hit(n: int) -> void:
+		print("enemy ", n)
+
+class Boss extends Enemy:
+	func hit(n: int, more: int = 9) -> void:
+		print("boss ", n, " ", more)
+
+func send(n: Node, name: StringName, ...args: Array) -> void:
+	var all: Array = [name]
+	all.append_array(args)
+	print(n.callv("rpc", all))
+
+@reflect func f() -> void:
+	var n := Boss.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	send(n, "hit", 2.0)
+	send(n, "hit", 2.5)
+	send(n, "hit", "x")
+	send(n, "hit")
+	send(n, "hit", 1, 2)
+	print("after")
+	n.free()
+
+
+#> 6.3.1.3 6.3.2.1a 6.3.2.2: `@rpc` alone opens a method to every call by name
+#> needs Godot
+#> call f()
+#>   true false
+#>   far 1
+#>   far 2
+#>   far 3
+#>   1
+extends Node
+
+@reflect signal told(n: int)
+
+class Far extends Node:
+	@rpc func far(n: int) -> void:
+		print("far ", n)
+
+	func hidden() -> void:
+		pass
+
+@reflect func f() -> void:
+	var n := Far.new()
+	n.queue_free()
+	print(n.has_method("far"), " ", n.has_method("hidden"))
+	n.call("far", 1)
+	Callable(n, "far").call(2)
+	var raw: Signal = told
+	raw.connect(Callable(n, "far"))
+	told.emit(3)
+	print(n.get_method_list().filter(func(m): return m["name"] == "far").size())
+
+
+#> 6.3.1.3 6.3.1.1: the engine can be told by `rpc_config` that a published method is remote
+#> needs Godot
+#> call f()
+#>   opened 1
+#>   0
+extends Node
+
+class Far extends Node:
+	@reflect func opened(n: int) -> void:
+		print("opened ", n)
+
+@reflect func f() -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	var config: Dictionary = {"rpc_mode": MultiplayerAPI.RPC_MODE_ANY_PEER, "call_local": true}
+	n.rpc_config("opened", config)
+	print(n.rpc("opened", 1))
+	n.free()
+
+
+#> 2.5k 6.3.1.3: the engine is told the mode always, and the rest where the annotation has it
+#> needs Godot
+#> call f()
+#>   bare 1: 2 <null> <null> <null>
+#>   any 1: 1 <null> <null> <null>
+#>   local 2: 2 true <null> <null>
+#>   loose 2: 2 <null> 0 <null>
+#>   turned 3: 1 true 1 <null>
+#>   written 4: 2 false 2 0
+#>   named 4: 1 true 2 4
+#>   7
+extends Node
+
+const MODE = "any_peer"
+const CHANNEL = 3
+
+class Far extends Node:
+	@rpc func bare() -> void: pass
+	@rpc("any_peer") func any() -> void: pass
+	@rpc("call_local") func local() -> void: pass
+	@rpc("unreliable") func loose() -> void: pass
+	@rpc("unreliable_ordered", "call_local", "any_peer") func turned() -> void: pass
+	@rpc("authority", "call_remote", "reliable", 0) func written() -> void: pass
+	@rpc(MODE, "call_local", "reliable", CHANNEL + 1) func named() -> void: pass
+	@reflect func opened() -> void: pass
+	func plain() -> void: pass
+
+@reflect func f() -> void:
+	var s: Script = Far
+	var all := (s.get_rpc_config() as Dictionary).unwrap()
+	for name: String in ["bare", "any", "local", "loose", "turned", "written", "named"]:
+		var one := (all[name] as Dictionary).unwrap()
+		print(name, " ", one.size(), ": ", one["rpc_mode"], " ", one.get("call_local", null), " ", one.get("transfer_mode", null), " ", one.get("channel", null))
+	print(all.size())
+
+
+#> 2.5k 3.1.1.2b: the number of the channel can be a case of an enum, as real projects write it
+#> needs Godot
+#> call f()
+#>   0 2
+extends Node
+
+enum Channel { CONNECT, ACTION, CHAT }
+
+class Far extends Node:
+	@rpc("any_peer", "call_remote", "reliable", Channel.CONNECT) func first() -> void: pass
+	@rpc("any_peer", "call_remote", "unreliable", Channel.CHAT) func last() -> void: pass
+
+@reflect func f() -> void:
+	var s: Script = Far
+	var all := (s.get_rpc_config() as Dictionary).unwrap()
+	print((all["first"] as Dictionary).unwrap()["channel"], " ", (all["last"] as Dictionary).unwrap()["channel"])
+
+
+#> 6.3.1 6.3.2.2: an override has the settings of its base, or those that it writes itself, and never some of each
+#> needs Godot
+#> call f()
+#>   kept 4: 1 true 0 2
+#>   again 2: 2 true <null> <null>
+#>   opened 4: 1 true 0 2
+#>   own 1: 2 <null> <null> <null>
+#>   4
+#>   again 4: 1 true 0 2
+#>   3
+extends Node
+
+class Enemy extends Node:
+	@rpc("any_peer", "call_local", "unreliable", 2) func kept() -> void: pass
+	@rpc("any_peer", "call_local", "unreliable", 2) func again() -> void: pass
+	@rpc("any_peer", "call_local", "unreliable", 2) func opened() -> void: pass
+
+class Boss extends Enemy:
+	func kept() -> void: pass
+	@rpc("call_local") func again() -> void: pass
+	@reflect func opened() -> void: pass
+	@rpc func own() -> void: pass
+
+class Last extends Boss:
+	func again() -> void: pass
+	func opened() -> void: pass
+
+func show(all: Dictionary, name: String) -> void:
+	var one := (all[name] as Dictionary).unwrap()
+	print(name, " ", one.size(), ": ", one["rpc_mode"], " ", one.get("call_local", null), " ", one.get("transfer_mode", null), " ", one.get("channel", null))
+
+@reflect func f() -> void:
+	var last: Script = Last
+	var all := (last.get_rpc_config() as Dictionary).unwrap()
+	for name: String in ["kept", "again", "opened", "own"]:
+		show(all, name)
+	print(all.size())
+	var first: Script = Enemy
+	var base := (first.get_rpc_config() as Dictionary).unwrap()
+	show(base, "again")
+	print(base.size())
+
+
+#> 6.3.1.3 6.3.1.1: an object of a class with type arguments sends and receives as any other
+#> needs Godot
+#> call f()
+#>   int 3 1
+#>   String a 2
+#>   derived b 4
+extends Node
+
+class Box[T] extends Node:
+	var kind := ""
+
+	@rpc("call_local") func show(text: String, n: int) -> void:
+		print(kind, " ", text, " ", n)
+
+class Texts extends Box[String]:
+	func show(text: String, n: int) -> void:
+		print("derived ", text, " ", n * 2)
+
+@reflect func f() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).unwrap().root
+	var ints := Box[int].new()
+	ints.kind = "int"
+	root.add_child(ints)
+	ints.show.rpc("3", 1)
+	var texts := Box[String].new()
+	texts.kind = "String"
+	root.add_child(texts)
+	texts.show.rpc("a", 2)
+	var derived := Texts.new()
+	root.add_child(derived)
+	derived.show.rpc("b", 2)
+	for n: Node in [ints, texts, derived]:
+		n.free()

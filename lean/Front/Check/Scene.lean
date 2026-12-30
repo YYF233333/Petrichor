@@ -494,18 +494,22 @@ def given_6_6_1 (k : InFile) (at_ : Stand) (o : SavedObject) (key : String) (v :
 
 /-- The method as calls by name reach it: the one that opened the name, itself or the nearest above that
 it overrides (§6.3.1). On a circle of classes it comes to a method in `seen` again. -/
-def openedBy : Nat → DeclId → Decl → List View → (seen : List DeclId := []) → J σ (Option Origin)
-  | 0, _, _, _, _ => return none
-  | k + 1, m, x, args, seen => do
+def openedBy : Nat → DeclId → Decl → List View → (seen : List DeclId := []) → (rpc : Bool := false) → J σ (Option Origin)
+  | 0, _, _, _, _, _ => return none
+  | k + 1, m, x, args, seen, rpc => do
     if seen.contains m then return none
     if x.kind != .func || x.static then return none
-    if ← isShown x then return some (.script m x args)
+    let shown ← isShown x
+    if shown && (!rpc || x.annotations.contains Front.Word.rpc) then return some (.script m x args)
     let (some c, some n) := (x.parent, x.name) | return none
+    if !(← decl? c).any (·.kind == .cls) then return none
     match ← aboveOf c n with
     | some (.script m' x' args') =>
       let ps ← paramsAt c
-      openedBy k m' x' (args'.map (·.subst (ps.zip args))) (m :: seen)
-    | some (.host _ (.method f)) => return if f.virtual && !f.static then some (.host f) else none
+      let base ← openedBy k m' x' (args'.map (·.subst (ps.zip args))) (m :: seen) rpc
+      -- @reflect can widen the signature while inheriting the RPC configuration.
+      return if shown && base.isSome then some (.script m x args) else base
+    | some (.host _ (.method f)) => return if !rpc && f.virtual && !f.static then some (.host f) else none
     | _ => return none
 
 /-- The method furthest up that `m` overrides, itself if it overrides none: where `@reflect` opens the name

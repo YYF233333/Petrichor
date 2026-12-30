@@ -172,6 +172,18 @@ def hostedSignal (v : DeclView) (d : DeclId) (e : Decl) (n : NameId) : Except Re
     .error (.item (((e.parts.map (Item.type d)).find? fun i => i.failed (v.item i)).getD (.type d (.param 0))))
   return { decl := d, name := v.text n, names := names.map v.text, type := .signal () (ps.map (·.ty)) }
 
+def rpcOf (v : DeclView) (owner : TypeName) (m : Made) : Option CoreK.HostRpc := do
+  let i ← m.decl.annotations.idxOf? Word.rpc
+  let .mk _ _ _ args ← m.body? (.annotation i)
+  let .ok values := (argued v ⟨m.id, .annotation i⟩ Word.rpc args).1 | none
+  let words := values.filterMap fun | .string s => some s | _ => none
+  return {
+    owner := (Sym.of owner .self).text, name := v.text (← m.decl.name)
+    mode := (words.findSome? (Check.rpcModes.lookup ·)).getD 2
+    callLocal := words.findSome? (Check.rpcCalls.lookup ·)
+    transferMode := words.findSome? (Check.rpcTransfers.lookup ·)
+    channel := values.findSome? fun | .int n | .enum_ _ n => some n | _ => none }
+
 /-- A named enum has a single read-only dictionary, stored like any other container constant. -/
 def storedTable? (v : DeclView) (e : Numbered) : Option Member := do
   let name := v.text (← (← v.decl? e.decl).name)
@@ -239,6 +251,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     if e.kind == .signal && isMarked v e "reflect" then some (hostedSignal v k e n) else none
   let name ← v.typeName? d
   let (properties, unshown) := exportsOf v name d made headings
+  let rpcs := made.filterMap fun m => if m.decl.parent == some d then rpcOf v name m else none
   let parent := if isIface then none else some (v.item (.cls d)).says.base.cls
   let bases := if isIface then [] else engineAbove v bound (.script d)
   let counts := bases.head? == some "Object" || bases.contains "RefCounted"
@@ -254,7 +267,7 @@ def classOf (v : DeclView) (bodies : Check.Bodies) (path : String) (made : List 
     startup, isAbstract := isMarked v m.decl "abstract"
     implements := (if isIface then (v.item (.iface d)).says.parents else (v.item (.cls d)).says.implements).map fun i => (i.iface, i.args)
     members, enums, values, signals, statics := enums.filterMap (storedTable? v) ++ constants ++ statics
-    needs := needs.map Prod.fst, funcs, asks, fills := [], properties
+    needs := needs.map Prod.fst, funcs, asks, fills := [], properties, rpcs
     surface := surfaceOf v made m (needs.map Prod.snd ++ (members.filter (·.required)).map (·.name)) }, unshown,
     whyValues ++ whyMembers ++ whyStatics ++ whyAsked ++ whyItself ++ whyAsks ++ whyFuncs ++ whySignals ++ whyInit)
 

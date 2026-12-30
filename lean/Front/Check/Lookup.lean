@@ -36,6 +36,12 @@ def ofCallable (n : NameId) : List Entry :=
   | Front.Word.callv =>
     [{ receiver := fun _ => [.builtin .bareCallable], params := fun _ => [.builtin .bareArray], least := 1, result := fun _ => .variant
        form := fun _ given => if h : given = 1 then some (by subst h; exact of2 Library.callable_callv (.arg 0) (.arg 1)) else none }]
+  | Front.Word.rpc => [onRest [.builtin .bareCallable] [] .void fun Γ xs => match Γ with
+      | .builtin .bareCallable :: _ => some (of3 Library.callable_rpc (.arg 0) (.int 0) xs)
+      | _ => none]
+  | Front.Word.rpc_id => [onRest [.builtin .bareCallable] [int] .void fun Γ xs => match Γ with
+      | .builtin .bareCallable :: .builtin .int :: _ => some (of3 Library.callable_rpc (.arg 0) (.arg 1) xs)
+      | _ => none]
   | _ => []
 
 /-- The methods `receiver.n(...)`: those of its type that fit it, as `flatten` fits an `int??`

@@ -458,6 +458,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 6.3.2 | obj.emit_signal(name, ...) -> Error | ask object.emit_signal(#0, #1, the arguments as an array) | ObjectFreed CallFailed
 6.3.1 | node.rpc(name, ...), rpc_id(int, name, ...) -> Error | ask engine.call.Class.method(#0, ...) with the arguments as an array | ObjectFreed CallArgs
 6.3.1 | node.m.rpc(...), node.m.rpc_id(int, ...) -> () | ask engine.call.Class.method(#0, ...) as for the line above with the name of m, and the Error dropped; the signature of m has settled the arguments | ObjectFreed
+6.3.1 | Callable.rpc(...), rpc_id(int, ...) -> () | ask callable.rpc(#0, peer or 0, the arguments as an array) | CallFailed
 6.6.2 | $Path, %Unique, $/root/X, get_node(path) -> T | ask node.get(#0, #1) | ObjectFreed NodeMissing
 6.6.2 | get_node_or_null(path) -> T? | ask node.find(#0, #1) | ObjectFreed NodeMissing
 6.6.2 | get_parent() and owner without @parent and @owner, get_owner() -> Node? | ask node.parent(#0), ask node.owner(#0) | ObjectFreed

@@ -1,0 +1,447 @@
+# §6.3.1 item 3: remote calls between two ends of a network. The other file connects them.
+extends Node
+
+enum Way { UP, DOWN }
+
+class Speaker extends Node:
+	@rpc func only(n: int) -> void:
+		print(Ends.at(self), ": only ", n)
+
+	@rpc("any_peer") func any(n: int) -> void:
+		print(Ends.at(self), ": any ", n)
+
+	@rpc("any_peer", "call_local") func both(n: int) -> void:
+		print(Ends.at(self), ": both ", n)
+
+	@rpc("unreliable", "any_peer") func loose(n: int) -> void:
+		print(Ends.at(self), ": loose ", n)
+
+	@rpc("any_peer", "call_remote", "unreliable_ordered", 3) func ordered(n: int) -> void:
+		print(Ends.at(self), ": ordered ", n)
+
+	@rpc("reliable", "call_local", "any_peer", 2) func apart(n: int) -> void:
+		print(Ends.at(self), ": apart ", n)
+
+
+#> 6.3.1.3 2.5k: the annotation says who may call, whether it runs here too, and how it is sent
+#> needs Godot
+#> call settings()
+#>   C from server: only 1
+#>   C from server: any 2
+#>   S from itself: both 3
+#>   C from server: both 3
+#>   C from server: loose 4
+#>   C from server: ordered 5
+#>   S from itself: apart 6
+#>   C from server: apart 6
+#>   S from client: any 2
+#>   C from itself: both 3
+#>   S from client: both 3
+#>   S from client: loose 4
+#>   S from client: ordered 5
+#>   C from itself: apart 6
+#>   S from client: apart 6
+#>   S from client: only 7
+#>   S from nobody: only 8
+@reflect func settings() -> void:
+	var s := Speaker.new()
+	var c := Speaker.new()
+	var ends := Ends.new(s, c)
+	s.only.rpc(1)
+	ends.pass_on()
+	for p: Speaker in [s, c]:
+		p.any.rpc(2)
+		ends.pass_on()
+		p.both.rpc(3)
+		ends.pass_on()
+		p.loose.rpc(4)
+		ends.pass_on()
+		p.ordered.rpc(5)
+		ends.pass_on()
+		p.apart.rpc(6)
+		ends.pass_on()
+	s.set_multiplayer_authority(c.multiplayer.unwrap().get_unique_id())
+	c.only.rpc(7)
+	ends.pass_on()
+	s.only(8)
+	ends.pass_on()
+	ends.close()
+
+
+class Strict extends Node:
+	@rpc func only(n: int) -> void:
+		print(Ends.at(self), ": only ", n)
+
+
+#> 6.3.1.3: who is not the authority of the node at the other end is turned away there, and only the engine says so
+#> needs Godot
+#> call not_the_authority()
+#>   0
+#>   after
+#>   C from server: only 2
+@reflect func not_the_authority() -> void:
+	var s := Strict.new()
+	var c := Strict.new()
+	var ends := Ends.new(s, c)
+	c.set_multiplayer_authority(7)
+	s.only.rpc(1)
+	ends.pass_on()
+	print(s.rpc("only", 1))
+	ends.pass_on()
+	print("after")
+	c.set_multiplayer_authority(1)
+	s.only.rpc(2)
+	ends.pass_on()
+	ends.close()
+
+
+class Asker extends Node:
+	@rpc("any_peer") func ask(n: int) -> void:
+		print(Ends.at(self), ": ask ", n)
+		answer.rpc_id(multiplayer.unwrap().get_remote_sender_id(), n * 2)
+
+	@rpc func answer(n: int) -> void:
+		print(Ends.at(self), ": answer ", n)
+
+
+#> 6.3.1.3: one end asks the other, which answers whoever has asked
+#> needs Godot
+#> call answered()
+#>   S from client: ask 21
+#>   C from server: answer 42
+@reflect func answered() -> void:
+	var s := Asker.new()
+	var c := Asker.new()
+	var ends := Ends.new(s, c)
+	c.ask.rpc_id(1, 21)
+	ends.pass_on()
+	ends.close()
+
+
+struct Offset:
+	var y: int = 10
+
+class Hitter extends Node:
+	var power := 1
+
+	@rpc("any_peer", "call_local") func hit(n: int, by: int = power, twice: int = by * 2) -> void:
+		print(Ends.at(self), ": ", n, " ", by, " ", twice)
+
+class Strong extends Hitter:
+	func hit(n: int, by: int = 50, twice: int = by + 1, at: Offset = Offset()) -> void:
+		print(Ends.at(self), ": strong ", n, " ", by, " ", twice, " ", at.y)
+
+
+#> 6.3.1.3 6.3.1 6.3.2.1a: what is left out is not sent, and each end works it out by its own method
+#> needs Godot
+#> call left_out()
+#>   S from itself: 1 3 6
+#>   C from server: strong 1 50 51 10
+#>   C from itself: strong 2 4 5 10
+#>   S from client: 2 4 8
+@reflect func left_out() -> void:
+	var s := Hitter.new()
+	s.power = 3
+	var c := Strong.new()
+	var ends := Ends.new(s, c)
+	s.hit.rpc(1)
+	ends.pass_on()
+	c.hit.rpc(2, 4)
+	ends.pass_on()
+	ends.close()
+
+
+class Fitting extends Node:
+	@rpc("any_peer") func one(n: int) -> void:
+		print(Ends.at(self), ": one ", n)
+
+	@rpc("any_peer") func go(way: Way) -> void:
+		print(Ends.at(self), ": go ", way)
+
+
+#> 6.3.1.3 6.3.2.1d 6.1.2.1a: arguments that do not fit are turned away where they arrive, and only the engine says so
+#> needs Godot
+#> call not_fitting()
+#>   0
+#>   C from server: one 2
+#>   0
+#>   0
+#>   0
+#>   0
+#>   0
+#>   0
+#>   C from server: one 3
+#>   0
+#>   S from client: one 2
+#>   0
+#>   0
+#>   0
+#>   0
+#>   0
+#>   0
+#>   S from client: one 3
+@reflect func not_fitting() -> void:
+	var s := Fitting.new()
+	var c := Fitting.new()
+	var ends := Ends.new(s, c)
+	var few: Array = ["one"]
+	var many: Array = ["one", 1, 2]
+	var beyond: Array = ["go", 5]
+	for p: Fitting in [s, c]:
+		for v: Variant in [2.0, 2.5, "x", null]:
+			print(p.rpc("one", v))
+			ends.pass_on()
+		for all: Array in [few, many, beyond]:
+			print(p.callv("rpc", all))
+			ends.pass_on()
+		p.one.rpc(3)
+		ends.pass_on()
+	ends.close()
+
+
+class Published extends Node:
+	@rpc("any_peer", "call_local") func kept(n: int) -> void:
+		print("not reached ", n)
+
+	@rpc("any_peer", "call_local") func again(n: int) -> void:
+		print("not reached ", n)
+
+	@rpc("any_peer") func opened(n: int) -> void:
+		print("not reached ", n)
+
+class Derived extends Published:
+	func kept(n: int, more: int = 9) -> void:
+		print(Ends.at(self), ": kept ", n, " ", more)
+
+	@rpc("call_local") func again(n: int, more: int = 9) -> void:
+		print(Ends.at(self), ": again ", n, " ", more)
+
+	@reflect func opened(n: int, more: int = 9) -> void:
+		print(Ends.at(self), ": opened ", n, " ", more)
+
+
+#> 6.3.1 6.3.1.3: an override keeps the settings and the arguments of its base, or has its own by an annotation
+#> needs Godot
+#> call overridden()
+#>   S from itself: kept 1 9
+#>   C from server: kept 1 9
+#>   1
+#>   S from itself: again 1 2
+#>   C from server: opened 1 2
+#>   S from itself: again 3 9
+#>   C from server: again 3 9
+@reflect func overridden() -> void:
+	var s := Derived.new()
+	var c := Derived.new()
+	var ends := Ends.new(s, c)
+	c.set_multiplayer_authority(7)
+	s.kept.rpc(1)
+	ends.pass_on()
+	var more: Array = ["kept", 1, 2]
+	print(s.callv("rpc", more))
+	ends.pass_on()
+	s.again.rpc(1, 2)
+	ends.pass_on()
+	s.opened.rpc(1, 2)
+	ends.pass_on()
+	c.set_multiplayer_authority(1)
+	s.again.rpc(3)
+	ends.pass_on()
+	ends.close()
+
+
+class Divider extends Node:
+	@rpc func divide(by: int) -> void:
+		print(Ends.at(self), ": ", 6 / by)
+
+
+#> 6.3.1.3 6.3.2.1e: an error in a method that was called from afar is reported there, once, and the next call comes in
+#> needs Godot
+#> call fails_there()
+#>   sent
+#>   ! IntDivByZero at `6 / by`
+#>   C from server: 3
+@reflect func fails_there() -> void:
+	var s := Divider.new()
+	var c := Divider.new()
+	var ends := Ends.new(s, c)
+	s.divide.rpc(0)
+	print("sent")
+	ends.pass_on()
+	s.divide.rpc(2)
+	ends.pass_on()
+	ends.close()
+
+
+class Taker extends Node:
+	@rpc func names(xs: Array[String]) -> void:
+		print(xs)
+
+	@rpc func table(d: Dictionary[String, int]) -> void:
+		print(d)
+
+	@rpc func ways(xs: Array[Way]) -> void:
+		print(xs)
+
+	@rpc func plain(xs: Array, at: Vector2) -> void:
+		print(xs, " ", at)
+
+	@rpc func bytes(b: PackedByteArray) -> void:
+		print(b)
+
+	@rpc func maybe(a: int?, b: int?) -> void:
+		print(a, " ", b)
+
+
+#> 6.3.1.3 6.1.1: containers arrive with their types, an empty optional as `None`
+#> needs Godot
+#> call containers()
+#>   ["a", "b"]
+#>   { "x": 1 }
+#>   [0, 1]
+#>   [1, "b", [2]] (1.0, 2.0)
+#>   [1, 2]
+#>   None Some(3)
+#>   []
+@reflect func containers() -> void:
+	var s := Taker.new()
+	var c := Taker.new()
+	var ends := Ends.new(s, c)
+	s.names.rpc(["a", "b"])
+	s.table.rpc({"x": 1})
+	s.ways.rpc([Way.UP, Way.DOWN])
+	s.plain.rpc([1, "b", [2]], Vector2(1, 2))
+	s.bytes.rpc(PackedByteArray([1, 2]))
+	s.maybe.rpc(None, 3)
+	s.names.rpc([])
+	ends.pass_on()
+	ends.close()
+
+
+class Carrier extends Node:
+	var own := RID()
+
+	@rpc("call_local") func object(o: Object) -> void:
+		print(Ends.at(self), ": object ", o.get_class())
+
+	@rpc func node(n: Node) -> void:
+		print(Ends.at(self), ": node ", n.name)
+
+	@rpc("call_local") func shown(n: Node) -> void:
+		print(Ends.at(self), ": node ", n.name)
+
+	@rpc("call_local") func maybe(n: Node?) -> void:
+		print(Ends.at(self), ": maybe ", n == None)
+
+	@rpc("call_local") func callable(c: Callable) -> void:
+		print(Ends.at(self), ": callable ", c.is_null())
+
+	@rpc("call_local") func rid(r: RID) -> void:
+		print(Ends.at(self), ": rid ", r == own)
+
+
+#> 6.3.1.3: an object arrives as its number, a function as an empty one, and neither is an error of the sender
+#> needs Godot
+#> call not_carried()
+#>   S from itself: object Node
+#>   C from server: object EncodedObjectAsID
+#>   S from itself: node N
+#>   0
+#>   S from itself: maybe true
+#>   C from server: maybe true
+#>   S from itself: callable false
+#>   C from server: callable true
+#>   S from itself: rid true
+#>   C from server: rid true
+@reflect func not_carried() -> void:
+	var s := Carrier.new()
+	var c := Carrier.new()
+	var ends := Ends.new(s, c)
+	s.object.rpc(s)
+	ends.pass_on()
+	s.shown.rpc(s)
+	ends.pass_on()
+	print(s.rpc("node", s))
+	ends.pass_on()
+	s.maybe.rpc(None)
+	ends.pass_on()
+	s.callable.rpc(not_carried)
+	ends.pass_on()
+	s.own = (Engine.get_main_loop() as SceneTree).unwrap().root.get_viewport_rid()
+	c.own = s.own
+	s.rid.rpc(s.own)
+	ends.pass_on()
+	ends.close()
+
+
+const THEIRS = """extends Node
+
+func at() -> String:
+	var id := multiplayer.get_remote_sender_id()
+	var who := "itself" if id == multiplayer.get_unique_id() else "server" if id == 1 else "client"
+	return str(get_parent().name) + " from " + who
+
+@rpc("any_peer", "call_local") func mid(who, xs):
+	print(at(), ": their mid ", who, " ", xs, " ", typeof(who), " ", xs.is_typed())
+
+@rpc("any_peer") func alpha(x, way):
+	print(at(), ": their alpha ", x, " ", way, " ", typeof(x), " ", typeof(way))
+
+@rpc("any_peer") func zeta(n, by = 7):
+	print(at(), ": their zeta ", n, " ", by)
+
+func fitting():
+	zeta.rpc(1)
+	alpha.rpc(2, 1)
+	var xs: Array[int] = [3]
+	mid.rpc("b", xs)
+
+func others():
+	alpha.rpc(2, 5)
+	mid.rpc("c", [4])
+	zeta.rpc(8, 9)
+"""
+
+class Ours extends Node:
+	@rpc("any_peer") func zeta(n: int, by: int = 5) -> void:
+		print(Ends.at(self), ": zeta ", n, " ", by)
+
+	@rpc("any_peer") func alpha(x: float, way: Way) -> void:
+		print(Ends.at(self), ": alpha ", x, " ", way == Way.DOWN)
+
+	@rpc("any_peer", "call_local") func mid(who: StringName, xs: Array[int]) -> void:
+		print(Ends.at(self), ": mid ", who, " ", xs)
+
+
+#> 6.3.1.3 6.3.2.1d: the other end can be GDScript, with methods of the same names in any order
+#> needs Godot
+#> call with_gdscript()
+#>   C from server: their zeta 1 7
+#>   C from server: their alpha 2.0 1 3 2
+#>   S from itself: mid a [1, 2]
+#>   C from server: their mid a [1, 2] 21 true
+#>   C from itself: their mid b [3] 4 true
+#>   S from client: zeta 1 5
+#>   S from client: alpha 2.0 true
+#>   S from client: mid b [3]
+#>   C from itself: their mid c [4] 4 false
+#>   S from client: zeta 8 9
+@reflect func with_gdscript() -> void:
+	var theirs := GDScript.new()
+	theirs.source_code = THEIRS
+	theirs.reload()
+	var s := Ours.new()
+	var c := Node.new()
+	c.set_script(theirs)
+	var ends := Ends.new(s, c)
+	s.zeta.rpc(1)
+	ends.pass_on()
+	s.alpha.rpc(2, Way.DOWN)
+	ends.pass_on()
+	s.mid.rpc("a", [1, 2])
+	ends.pass_on()
+	c.call("fitting")
+	ends.pass_on()
+	c.call("others")
+	ends.pass_on()
+	ends.close()

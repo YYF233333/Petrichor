@@ -396,6 +396,19 @@ struct Printer {
 		for (const HostSignal &x : p.signals) {
 			out += "signal " + s(x.owner) + ": " + s(x.name) + "(" + names(x.names) + "): " + ty(x.type) + " @" + loc(x.loc) + "\n";
 		}
+		for (const HostRpc &x : p.rpcs) {
+			out += "rpc " + s(x.owner) + ": " + s(x.name) + " " + std::to_string(x.mode);
+			if (x.call_local) {
+				out += *x.call_local ? " local true" : " local false";
+			}
+			if (x.transfer_mode) {
+				out += " transfer " + std::to_string(*x.transfer_mode);
+			}
+			if (x.channel) {
+				out += " channel " + std::to_string(*x.channel);
+			}
+			out += "\n";
+		}
 		for (const Entry &e : p.entries) {
 			const auto v = [&](VarId x) { return var(e.vars, x); };
 			const auto loan = [&](const Loan &l) {

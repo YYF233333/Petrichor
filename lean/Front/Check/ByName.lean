@@ -66,7 +66,7 @@ def shape (least : Nat) (most : Option Nat) (type : Nat → Judge St (Option Vie
   return (← (List.range k).mapM fun i => return (← type i).map fun t => (first + i, .goes t)).filterMap id
 
 /-- The method `x` of an `of`, which gets `passed` arguments. -/
-def method (at_ : Place) (of : View) (x : NameId) (first : Nat) (passed : Option Nat) : Judge St (List (Nat × Meant)) := do
+def method (at_ : Place) (of : View) (x : NameId) (first : Nat) (passed : Option Nat) (rpc : Bool) : Judge St (List (Nat × Meant)) := do
   let on (o : Check.Origin) := shape c n o.least (if o.hasRest then none else some o.fixedCount) (argAt [] · o) first passed
   match ← member of x with
   | some (.host _ (.method f)) => on (.host f)
@@ -74,7 +74,8 @@ def method (at_ : Place) (of : View) (x : NameId) (first : Nat) (passed : Option
     match ← openedBy (← walkBound) d e args with
     | some o => on o
     | none =>
-      if e.kind == .func || !(← isPublic e) then hidden at_ x d
+      if rpc && e.kind == .func then .report ⟨.notRpc x, .code at_, [.code (← placeOf d)]⟩
+      else if e.kind == .func || !(← isPublic e) then hidden at_ x d
       return []
   | _ => return []
 
@@ -135,16 +136,16 @@ def property (at_ : Place) (of : View) (path : String) (isPath : Bool) (value : 
   | .host _ | .unknown | .missing => return []
 
 /-- The member that `text` names on an `of`, as `a` says. -/
-def one (a : NameArg) (at_ : UInt32) (text : String) (of : View) (first : Nat) (passed : Option Nat) : Judge St (List (Nat × Meant)) := do
+def one (a : NameArg) (at_ : UInt32) (text : String) (of : View) (first : Nat) (passed : Option Nat) (rpc : Bool := false) : Judge St (List (Nat × Meant)) := do
   match a.kind with
-  | .method => method c n (c.at_ at_) of (← .fact (.name text)) first passed
+  | .method => method c n (c.at_ at_) of (← .fact (.name text)) first passed rpc
   | .signal => signal c n (c.at_ at_) of (← .fact (.name text)) first passed
   | .property => property (c.at_ at_) of text a.path a.value
 
 /-- What the names in the arguments of a call of `f` say of its other arguments. `of` is the
 type of the receiver. The names on it are checked here; those on another argument once that is
 worked out (`argument`). -/
-def names (f : HostFunc) (of : View) (args : List Arg) : Judge St (List (Nat × Meant)) := do
+def names (f : HostFunc) (of : View) (args : List Arg) (rpc : Bool) : Judge St (List (Nat × Meant)) := do
   let mut found := []
   for a in f.names do
     if a.query then continue
@@ -155,7 +156,7 @@ def names (f : HostFunc) (of : View) (args : List Arg) : Judge St (List (Nat × 
     | none =>
       -- Whatever stands behind the parameters goes on to the member.
       let passed := if f.rest.isSome then some (args.length - f.params.length) else none
-      found := found ++ (← one c n a x.node text of f.params.length passed)
+      found := found ++ (← one c n a x.node text of f.params.length passed rpc)
   return found
 
 /-- `Callable(obj, "name")` and `Signal(obj, "name")`. -/

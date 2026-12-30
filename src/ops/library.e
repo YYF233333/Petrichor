@@ -165,6 +165,7 @@ request func.to_delivery[F](F) take [0] { done(Callable) }
 request func.from_callable[F](Callable) borrow [0] { done(F?) }
 request callable.call(Callable, Array) borrow [0, 1] yields { done(Variant) failed(Fault) fault }
 request callable.callv(Callable, Array) borrow [0, 1] yields { done(Variant) failed(Fault) fault }
+request callable.rpc(Callable, int, Array) borrow [0, 2] yields { done() failed(Fault) fault }
 request signal.of.script.C.signal.s(script.C) borrow [0] { done(Signal[P]) }
 request signal.engine.Class.s(Object) borrow [0] { done(Signal[P]) }
 request signal.connect[P, F](Signal[P], F, int) take [1] borrow [0] yields { done() failed(Fault) fault }

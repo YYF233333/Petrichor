@@ -1,0 +1,270 @@
+#> each case is a program
+
+
+#> 6.3.1.3 6.3.1: the arguments are those of the nearest declaration with an annotation, not those that an override adds
+extends Node
+
+struct Offset:
+	var y: int = 10
+
+class Enemy extends Node:
+	@rpc func hit(n: int) -> void:
+		print(n)
+
+class Boss extends Enemy:
+	func hit(n: int, by: Offset = Offset()) -> void:
+		print(n, by.y)
+
+class Wider extends Boss:
+	@reflect func published(n: int) -> void:
+		print(n)
+
+func f(e: Enemy, b: Boss, w: Wider) -> void:
+	b.hit.rpc(1)
+	b.hit.rpc_id(1, 1)
+	w.hit.rpc(1)
+	b.hit(1, Offset())
+	b.hit.rpc(1, Offset())  #! arg_count at `(1, Offset())`
+	b.hit.rpc_id(1, 1, Offset())  #! arg_count at `(1, 1, Offset())`
+	w.hit.rpc(1, 2)  #! arg_count at `(1, 2)`
+	b.rpc("hit", 1)
+	b.rpc("hit", 1, 2)  #! arg_count at `("hit", 1, 2)`
+	e.hit.rpc(1)
+
+
+#> 6.3.1.3 6.3.1: an override with an annotation of its own takes its own arguments, by the class that is seen
+extends Node
+
+class Enemy extends Node:
+	@rpc("any_peer") func hit(n: int) -> void:
+		print(n)
+
+	@rpc func seen(n: int) -> void:
+		print(n)
+
+	@reflect func opened(n: int) -> void:
+		print(n)
+
+	func plain(n: int) -> void:
+		print(n)
+
+class Boss extends Enemy:
+	@rpc func hit(n: int, more: int = 1) -> void:
+		print(n, more)
+
+	@reflect func seen(n: int, more: int = 1) -> void:
+		print(n, more)
+
+	@rpc func opened(n: int, more: int = 1) -> void:
+		print(n, more)
+
+	@rpc func plain(n: int, more: int = 1) -> void:
+		print(n, more)
+
+class Last extends Boss:
+	func hit(n: int, more: int = 1, most: int = 2) -> void:
+		print(n, more, most)
+
+	func opened(n: int, more: int = 1, most: int = 2) -> void:
+		print(n, more, most)
+
+func f(e: Enemy, b: Boss, l: Last) -> void:
+	b.hit.rpc(1, 2)
+	b.seen.rpc(1, 2)
+	b.opened.rpc(1, 2)
+	b.plain.rpc(1, 2)
+	l.hit.rpc(1, 2)
+	l.opened.rpc_id(1, 1, 2)
+	e.hit.rpc(1, 2)  #! arg_count at `(1, 2)`
+	e.seen.rpc(1, 2)  #! arg_count at `(1, 2)`
+	e.opened.rpc(1)  #! not_by_name at `opened`
+	e.plain.rpc(1)  #! not_by_name at `plain`
+	l.hit.rpc(1, 2, 3)  #! arg_count at `(1, 2, 3)`
+	l.opened.rpc(1, 2, 3)  #! arg_count at `(1, 2, 3)`
+
+
+#> 6.3.1.3: an argument is converted as in any call of the method
+extends Node
+
+enum Way { UP, DOWN }
+
+@rpc func far(x: float, way: Way) -> void:
+	print(x, way)
+
+@rpc func maybe(n: int?, who: Node?) -> void:
+	print(n, who)
+
+@rpc func many(xs: Array[int], name: StringName, v: Variant) -> void:
+	print(xs, name, v)
+
+@rpc func one(x: float) -> void:
+	print(x)
+
+func f(some: Array[String], v: Variant) -> void:
+	far.rpc(1, Way.UP)
+	far.rpc_id(1, 1.5, Way.DOWN)
+	maybe.rpc(None, None)
+	maybe.rpc(1, self)
+	many.rpc([1, 2], "a", 1.5)
+	many.rpc([], &"a", null)
+	far.rpc(1, 0)  #! mismatch at `0`
+	far.rpc("1", Way.UP)  #! mismatch at `"1"`
+	many.rpc(some, "a", 1)  #! mismatch at `some`
+	many.rpc([1, "b"], "a", 1)  #! mismatch at `"b"`
+	far.rpc(v, Way.UP)  #! mismatch at `v`
+	one.rpc(x = 1)  #! named_arg at `x`
+
+
+#> 6.3.1.3 3.3.1a: a method with a rest takes any number of arguments, each of the type of the rest
+extends Node
+
+@rpc func many(a: int, ...xs: Array[int]) -> void:
+	print(a, xs)
+
+func f() -> void:
+	many.rpc(1)
+	many.rpc(1, 2, 3, 4)
+	many.rpc_id(1, 1)
+	many.rpc_id(1, 1, 2, 3)
+	many.rpc()  #! arg_count at `()`
+	many.rpc_id(1)  #! arg_count at `(1)`
+	many.rpc(1, 2, "a")  #! mismatch at `"a"`
+	many.rpc_id(1.5, 1)  #! mismatch at `1.5`
+
+
+#> 6.3.1.3 1.4.2d: the method can be named in every way that a call of it can
+extends Node
+
+class Enemy extends Node:
+	@rpc("call_local") func hit(n: int) -> void:
+		print(n)
+
+	func again() -> void:
+		self.hit.rpc(1)
+		(hit).rpc(1)
+		var later := func(): hit.rpc(1)
+		later.call()
+
+func made() -> Enemy:
+	return Enemy.new()
+
+func f(n: Node, all: Array[Enemy], maybe: Enemy?) -> void:
+	(all[0].hit).rpc(1)
+	all[0].hit.rpc_id(1, 1)
+	made().hit.rpc(1)
+	maybe.unwrap().hit.rpc(1)
+	if n is Enemy:
+		n.hit.rpc(1)
+	n.hit.rpc(1)  #! no_member at `hit`
+	maybe.hit.rpc(1)  #! no_member at `hit`
+
+
+#> 6.3.1.3: a method of the engine and one of an interface are not marked `@rpc`
+extends Node
+
+interface Named:
+	func who() -> String
+
+class Unit extends Node implements Named:
+	@rpc pub func who() -> String:
+		return "unit"
+
+func f(n: Node, i: Named, u: Unit) -> void:
+	u.who.rpc()
+	n.queue_free.rpc()  #! not_by_name at `queue_free`
+	i.who.rpc()  #! not_by_name at `who`
+
+
+#> 6.3.1.3: without a call, `.rpc` behind the name of a method is no function
+extends Node
+
+signal pressed
+
+@rpc func hit() -> void:
+	pass
+
+func f() -> void:
+	pressed.connect(func(): hit.rpc())
+	pressed.connect(hit.rpc)  #! no_member at `rpc`
+
+
+#> 6.3.1.3: a static function has no object that could send
+extends Node
+
+@rpc func hit(n: int) -> void:
+	print(n)
+
+static func f(n: int) -> void:
+	hit.rpc(n)  #! no_self at `hit`
+
+
+#> 7.1.2c3 6.3.1.3: `rpc` with a name looks the method up like `call`, and takes for an `int` a whole number
+extends Node
+
+enum Way { UP, DOWN }
+
+@rpc func hit(n: int, by: String = "") -> void:
+	print(n, by)
+
+@rpc func go(way: Way) -> void:
+	print(way)
+
+func plain(n: int) -> void:
+	print(n)
+
+func f(n: Node, name: StringName) -> void:
+	rpc("hit", 1)
+	rpc("hit", 3.0, "a")
+	rpc_id(1, "hit", 1)
+	rpc("go", 1)
+	rpc("nowhere", 1)
+	rpc(name, "x")
+	n.rpc("plain", "x")
+	hit.rpc(3.0)  #! mismatch at `3.0`
+	go.rpc(1)  #! mismatch at `1`
+	rpc("hit", 1.5)  #! mismatch at `1.5`
+	rpc_id(1, "hit", "x")  #! mismatch at `"x"`
+	rpc("hit")  #! arg_count at `("hit")`
+	rpc("hit", 1, "a", 2)  #! arg_count at `("hit", 1, "a", 2)`
+	rpc("plain", 1)  #! not_by_name at `"plain"`
+	rpc_id(1, "plain", 1)  #! not_by_name at `"plain"`
+
+
+#> 6.3.1.3 6.1.1: an override that writes `@rpc` again has to give every parameter a form in the engine
+extends Node
+
+struct Offset:
+	var y: int = 10
+
+class Enemy extends Node:
+	@rpc func hit(n: int) -> void:
+		print(n)
+
+class Boss extends Enemy:
+	@rpc func hit(n: int, by: Offset = Offset()) -> void:  #! lacks at `by: Offset`
+		print(n, by.y)
+
+class Other extends Enemy:
+	@reflect func hit(n: int, by: Offset = Offset()) -> void:  #! lacks at `by: Offset`
+		print(n, by.y)
+
+
+#> 6.3.1.3 6.3.1.1 2.5k: a method may be open in both ways, and its call by name is one of `call` too
+extends Node
+
+@reflect @rpc func both(n: int) -> void:
+	print(n)
+
+@rpc("any_peer") @reflect func turned(n: int) -> void:
+	print(n)
+
+@rpc func only(n: int) -> void:
+	print(n)
+
+func f() -> void:
+	both.rpc(1)
+	turned.rpc_id(1, 1)
+	call("both", 1)
+	call("only", 1)
+	call("only", "x")  #! mismatch at `"x"`
+	Callable(self, "only").call(1)

@@ -824,10 +824,25 @@ bool PetScript::read(const exec::Class &p_class, std::string &r_error) {
 		methods = parent->methods;
 		properties = parent->properties;
 		signals = parent->signals;
+		rpc_config = parent->rpc_config.duplicate();
 		notifications = parent->notifications;
 		shown = parent->shown;
 	}
 	// Its own, in the order of the program.
+	for (const k::HostRpc *row : cls->rpcs) {
+		Dictionary config;
+		config["rpc_mode"] = row->mode;
+		if (row->call_local) {
+			config["call_local"] = *row->call_local;
+		}
+		if (row->transfer_mode) {
+			config["transfer_mode"] = *row->transfer_mode;
+		}
+		if (row->channel) {
+			config["channel"] = *row->channel;
+		}
+		rpc_config[StringName(godot_string(image->str(row->name)))] = config;
+	}
 	for (const k::HostSignal *row : cls->signals) {
 		const auto &type = image->record(row->type);
 		if (type.kind != exec::ValueKind::SIGNAL || !type.args.front()) {

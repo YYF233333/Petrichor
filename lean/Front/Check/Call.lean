@@ -181,6 +181,16 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
     | [] => .refuse (.notCallable t) (c.at_ base)
     | es => ofEntries c n argOr es none given
   match t with
+  | .remote send =>
+    let some m := on | .stop (.syntax n)
+    let .decl d args ← look (.thing m) | .stop (.syntax n)
+    let some e ← decl? d | .stop (.syntax n)
+    let some name := e.name | .stop (.syntax n)
+    let some (.script g shown types) ← openedBy (← walkBound) d e args (rpc := true) |
+      .refuse (.notRpc name) ⟨c.site.piece, .name m⟩ [.code (← placeOf d)]
+    let (params, least, rest) ← Read.takes g types shown.params 0
+    let peer : List View := if send == Front.Word.rpc_id then [.builtin .int] else []
+    return { target := .remote send (← .fact (.text name)), params := peer ++ params, least := peer.length + least, rest, result := .void }
   | .decl d args =>
     let some e ← decl? d | .stop (.syntax n)
     match e.kind with
@@ -235,7 +245,7 @@ def ofThing (t : Thing) (base : UInt32) (on : Option UInt32) (super : Bool) (arg
       return { ← ofEntries c n spot (Builtin.Host.ofClass k x f).toList none (given - named) with setsMembers := true }
     let of ← if f.static then pure .void else Engine.receiver c on
     let k ← ofEntries c n spot (Builtin.Host.ofClass k x f (← Engine.around c n k x f of on args)).toList none given
-    return { k with meant := ← ByName.names c n f of args }
+    return { k with meant := ← ByName.names c n f of args (isRpc x) }
   | .host (.builtin b) x (.method f) =>
     let of ← if f.static then pure (.builtin b) else Engine.receiver c on
     method (← Taken.ofHost b x f of).toList of x (some f)

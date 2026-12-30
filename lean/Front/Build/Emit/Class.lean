@@ -468,7 +468,8 @@ def described (c : Class) : M Unit := do
     slotsOf c
     slotsOf c (static := true)
   -- In the order that the host shows them in, where a group can have the name of another one.
-  modify fun s => { s with sigma := { s.sigma with properties := s.sigma.properties ++ c.properties.toArray } }
+  modify fun s => { s with sigma := { s.sigma with
+    properties := s.sigma.properties ++ c.properties.toArray, rpcs := s.sigma.rpcs ++ c.rpcs.toArray } }
   for s in c.signals do
     standing ⟨.decl s.decl, .name 0⟩ do
       if let .signal _ ps := s.type then

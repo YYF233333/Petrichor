@@ -139,6 +139,9 @@ def value (n : UInt32) (t : View) (e : Exp) : Judge St Worked := do
 
 /-- What stands before these links has no value of its own there: they call it, or have its type arguments. -/
 def goesOn : List Link → Judge St Bool
+  | .member l (some x) :: .call .. :: _ => do
+    if !isRpc x.name then return false
+    return ((← look (.thing l.id)) matches .remote _)
   | .subscript l _ :: _ => return !((← look (.thing l.id)) matches .value)
   | .typeArgs .. :: _ => pure true
   | .try_ l :: _ => return ((← look (.thing l.id)) matches .type _)
@@ -560,6 +563,18 @@ def operated (n : UInt32) (b : Before) (a : Option Worked) (receiver : Check.Rec
       | _ => pure "a method on this receiver"
     noCode what (c.at_ n)
 
+def remote (n : UInt32) (send : NameId) (name : String) (node : Exp) (args : List Exp) : Judge St Exp := do
+  let at_ := c.at_ n
+  let row := Builtin.Host.call Word.Node send
+  let sent (ts : List Ty) (f : Form (Builtin.nodeTy :: ts) Builtin.errorTy) : Exp :=
+    .op at_ { form := .seq f .unit, method := true } (seenAs at_ Builtin.nodeTy node :: args)
+  let ts := args.map Exp.type
+  if send == Word.rpc_id then
+    let .builtin .int :: rest := ts | lost c n
+    return sent (.builtin .int :: rest) (.row ⟨row⟩ (.cons (.arg 0)
+      (.cons (.arg 1) (.cons (.text name .name) (.cons (Builtin.gathered _ 2) .nil)))))
+  return sent ts (Builtin.of3 ⟨row⟩ (.arg 0) (.text name .name) (Builtin.gathered _ 1))
+
 /-- The call `n` of what `b` stands for, with the value `a` before the dot. -/
 def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : Judge St Worked := do
   let k ← look (.callee n)
@@ -575,6 +590,9 @@ def called (n : UInt32) (b : Before) (a : Option Worked) (args : List Passed) : 
     value n k.result (.call at_ to es)
   let on := a.bind Worked.exp?
   match k.target with
+  | .remote send name => do
+    let some es := args.mapM Worked.exp? | lost c n
+    value n k.result (← remote c n send name (on.getD (.self at_ c.view.ty)) es)
   | .wrap w => match args with
     | [⟨s, p⟩] => return match w with
       | .some => ⟨.some n s, .some p⟩

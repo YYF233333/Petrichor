@@ -794,6 +794,20 @@ def parseSignal : P HostSignal := do
   expectSym "@"
   return { owner, name, names, type, loc := ← parseLoc }
 
+def parseRpc : P HostRpc := do
+  let owner ← ident
+  expectSym ":"
+  let name ← ident
+  let mode ← natLit
+  let callLocal ← after "local" none do
+    let some (.bool b) ← parseLit | P.fail "expected a boolean"
+    return some b
+  let transferMode ← after "transfer" none (some <$> natLit)
+  let channel ← after "channel" none do
+    let some (.int i) ← parseLit | P.fail "expected a channel number"
+    return some i
+  return { owner, name, mode, callLocal, transferMode, channel }
+
 def parseRequest : P Request := do
   let name ← ident
   let targs ← parseTyArgs
@@ -974,6 +988,7 @@ def parseSigmaRow (sig : Program) : P (Option Program) := do
   | .ident "decl", .ident _ => advance; return some { sig with decls := sig.decls.push (← parseDecl) }
   | .ident "property", .ident _ => advance; return some { sig with properties := sig.properties.push (← parseProperty) }
   | .ident "signal", .ident _ => advance; return some { sig with signals := sig.signals.push (← parseSignal) }
+  | .ident "rpc", .ident _ => advance; return some { sig with rpcs := sig.rpcs.push (← parseRpc) }
   | .ident "type", .ident _ => advance; return some { sig with typeDecls := sig.typeDecls.push (← parseTypeDecl) }
   | .ident "prim", .ident _ => advance; return some { sig with prims := sig.prims.push (← parsePrim) }
   | .ident "storage", .ident _ => advance; return some { sig with storages := sig.storages.push (← parseStorage) }
@@ -1214,6 +1229,12 @@ def Program.print (p : Program) : String := Id.run do
     out := out ++ s!"property {x.owner}: {quote x.name} [{x.usage}, {x.hint}] {text}\n"
   for x in p.signals do
     out := out ++ s!"signal {x.owner}: {x.name}({commas x.names.toList}): {ty x.type} @{x.loc.show}\n"
+  for x in p.rpcs do
+    out := out ++ s!"rpc {x.owner}: {x.name} {x.mode}"
+    if let some b := x.callLocal then out := out ++ s!" local {b}"
+    if let some m := x.transferMode then out := out ++ s!" transfer {m}"
+    if let some i := x.channel then out := out ++ s!" channel {i}"
+    out := out ++ "\n"
   for e in p.entries do
     let v := fun (x : VarId) => e.vars[x.toNat]?.getD s!"?{x}"
     for b in e.blocks do

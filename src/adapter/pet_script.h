@@ -119,6 +119,7 @@ public:
 	std::vector<exec::EntryRef> notifications; // C.extends._notification of each class that has one, the base's first.
 	godot::HashMap<godot::StringName, Property> properties; // With those of the bases.
 	godot::HashMap<godot::StringName, ReflectedSignal> signals;
+	godot::Dictionary rpc_config;
 	std::vector<godot::PropertyInfo> shown; // What the engine lists of them, in its order, the base's first.
 
 #ifdef TOOLS_ENABLED
@@ -204,7 +205,7 @@ public:
 	// script, whether the script has such a property or not. Nobody tells them which it has
 	// yet, so it is always so.
 	bool _is_placeholder_fallback_enabled() const override { return true; }
-	godot::Variant _get_rpc_config() const override { return godot::Variant(); }
+	godot::Variant _get_rpc_config() const override { return rpc_config; }
 };
 
 struct ScriptConnection;

@@ -538,6 +538,7 @@ structure Class where
   enums : List Numbered := []
   values : List (DeclId × DataType) := []
   signals : List HostedSignal := []
+  rpcs : List CoreK.HostRpc := []
   /-- The variables of classes above it whose slots have to be full in its own objects, because an accessor here reads them
   (§2.2 point 4). Objects of those classes, and of others below them, do not need that. -/
   needs   : List DeclId := []

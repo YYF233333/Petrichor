@@ -184,7 +184,7 @@ def argumentsOf : String → Option (String × String)
   | "export_category" => some ("a name", "@export_category(\"Movement\")")
   | "export_group" => some ("a name", "@export_group(\"Movement\")")
   | "export_subgroup" => some ("a name", "@export_subgroup(\"Movement\")")
-  | "rpc" => some ("at most one word of each kind", "@rpc(\"any_peer\", \"call_local\", \"reliable\")")
+  | "rpc" => some ("at most one word of each kind and then the number of the channel", "@rpc(\"any_peer\", \"call_local\", \"reliable\", 1)")
   | "warning_ignore" => some ("names of warnings", "@warning_ignore(\"onready_export\")")
   | "warning_ignore_start" => some ("names of warnings", "@warning_ignore_start(\"onready_export\")")
   | "warning_ignore_restore" => some ("names of warnings", "@warning_ignore_restore(\"onready_export\")")
@@ -571,6 +571,7 @@ def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .alternatives n => s!"Every alternative of this branch must bind {nameOf v n}, with the same type."
   | .noNode path => s!"A scene that uses this class has no node {quoted path}."
   | .notByName n => s!"The engine finds {nameOf v n} by its name only if it is marked @reflect."
+  | .notRpc n => s!"A remote call to {nameOf v n} requires a method marked @rpc."
   | .mount why => why.text v "the object is a"
   | .internal what =>
     s!"This is a defect of the compiler, not of your code: it could not compile {what}. Please report it with this file."

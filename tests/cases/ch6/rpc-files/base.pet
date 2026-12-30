@@ -1,0 +1,8 @@
+@abstract
+class_name RemoteBase
+extends Node
+
+@abstract @rpc("any_peer", "call_local") pub func hit(n: int) -> void
+
+@rpc("call_local") pub func known(n: int) -> void:
+	print("base ", n)

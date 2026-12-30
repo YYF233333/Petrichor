@@ -455,6 +455,18 @@ structure HostSignal where
   loc : Loc
   deriving Repr, DecidableEq, Inhabited
 
+/-- `rpc C: m mode [local b] [transfer t] [channel n]`: what `@rpc` says of the method `m`, in the
+numbers of `MultiplayerAPI.RPCMode` and `MultiplayerPeer.TransferMode`. What it leaves out is
+none, since GDScript leaves it out of the configuration too. -/
+structure HostRpc where
+  owner : String
+  name : String
+  mode : UInt32
+  callLocal : Option Bool
+  transferMode : Option UInt32
+  channel : Option Int64
+  deriving Repr, DecidableEq, Inhabited
+
 /-- A row of Σ④ that `Prim` does not have: a primitive on scalars, or on the
 engine's values without identity (`Vector2.add`). A result never carries a
 holding, and an operand is only read. -/
@@ -579,6 +591,7 @@ structure Program where
   decls : Array DeclInfo := #[]
   properties : Array HostProperty := #[]
   signals : Array HostSignal := #[]
+  rpcs : Array HostRpc := #[]
   prims : Array PrimDecl := #[]
   storages : Array Storage
   requests : Array Request
