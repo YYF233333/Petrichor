@@ -126,10 +126,9 @@ def parts(path):
     return [((path, n), part) for n, part in enumerate(re.split(r"^(?=#> \d)", text, flags=re.M)[1:], 1)]
 
 
-def cases():
-    """[file, line, rules, title, lines, program] of every case."""
+def cases(paths=None):
     found = []
-    for path in files():
+    for path in files() if paths is None else paths:
         case, whole = None, [key for key, _ in parts(path)]
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if line == APART and number == 1:

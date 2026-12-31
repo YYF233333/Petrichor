@@ -124,6 +124,13 @@ def bare(text, sign):
     return re.sub(rf"  {sign} .*", "", text)
 
 
+def marked_bytes(file, mark):
+    start = sum(map(len, file.bytes.split(b"\n")[:mark.line - 1])) + mark.line - 1
+    if mark.line == 1 and file.bytes.startswith(b"\xef\xbb\xbf"):
+        start += 3
+    return start + mark.begin, start + mark.end
+
+
 def cases():
     lib = [File(f"lib/{p.name}", p.read_bytes(), 1, f"lib/{p.name}") for p in sorted((index.HERE / "lib").glob("*.pet"))]
     folders = {}

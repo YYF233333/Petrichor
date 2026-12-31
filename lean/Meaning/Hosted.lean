@@ -343,7 +343,7 @@ request " ++ eq ++ "(Array, Array) borrow [0, 1] { done(bool) }"
       { c with key := "script.A", funcs := c.funcs.map fun f => { f with body := f.body.map body } } } }
     files := [HandedFile.make "e.pet" s [] (.text (text core (made "a" "String" (ask "value.copy[String]" "\"a\"")
       ++ made "b" "StringName" (ask "text.name" "\"a\"") ++ print "bool" (ask eq "a, b")) Counted.new))] }
-def eqCase := "#> 4.4.2a: two bare arrays\n#> call go()\n#>   true\n"
+def eqCase := [Counted.trialCase "go" ["true"] "4.4.2a"]
 -- §4.4.2 takes `["a"] == [&"a"]` as true, and so do the tree and `value.eq`. The engine's own `==` does not, and that shows.
 #guard (Counted.count (bareEq "value.eq[Array]") eqCase).good
 #guard let t := Counted.count (bareEq "Array.eq.Array") eqCase
@@ -376,7 +376,7 @@ def itemProgram (body : String) : Handed :=
     program := { h.program with files := h.program.files.zipIdx.map fun (f, i) =>
       if i == 0 then { f with classes := f.classes.map ({ · with key := "script.A" }) } else f }
     files := h.files.zipIdx.map fun (f, i) => { f with core := .text (if i == 0 then text itemRows body (itemNew ++ Counted.new) else "") } }
-def itemCase := "#> 4.3.1.1b: an item\n#> call go()\n#>   end\n"
+def itemCase := [Counted.trialCase "go" ["end"] "4.3.1.1b"]
 -- §4.3.1.1b The comparison sees the item go at the end of the statement, even though it prints nothing.
 #guard let t := Counted.count (itemProgram (do_ ("scope s_8 { " ++ newItem ++ "values() }") ++ say "end")) itemCase
   t.good && t.cases.same == 1 && t.core.same == 1

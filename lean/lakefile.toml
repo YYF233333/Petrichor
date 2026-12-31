@@ -1,6 +1,6 @@
 name = "corek"
 moreLeanArgs = ["-j1", "-M3000"]
-defaultTargets = ["CoreK", "CoreE", "CompilerGoals", "Types", "Meaning", "Migrate", "SpecAudit", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "build-test", "fit-test", "Grammar", "grammar"]
+defaultTargets = ["CoreK", "CoreE", "CompilerGoals", "Types", "Meaning", "Migrate", "SpecAudit", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "build-test", "spec-cases", "fit-test", "Grammar", "grammar"]
 
 [leanOptions]
 autoImplicit = false
@@ -64,6 +64,11 @@ root = "FrontTest"
 [[lean_exe]]
 name = "build-test"
 root = "BuildTest"
+
+[[lean_exe]]
+name = "spec-cases"
+root = "SpecCases"
+moreLeanArgs = ["-DwarningAsError=true"]
 
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the
 # C++ executor runs.

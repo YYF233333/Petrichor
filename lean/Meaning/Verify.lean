@@ -734,10 +734,11 @@ def isOrder : BinaryOp → Bool
   | _ => false
 
 /-- §3.5.1 The clause that says which operand an operator takes. -/
-def unaryRule : UnaryOp → String
-  | .negate | .plus => §"3.5.1a"
-  | .bitNot => §"3.5.1c"
-  | .not => §"3.5.1d"
+def unaryRule (op : UnaryOp) (t : Ty) : String × Bool :=
+  match op with
+  | .negate | .plus => (§"3.5.1a", t.isNumber)
+  | .bitNot => (§"3.5.1c", t == .builtin .int)
+  | .not => (§"3.5.1d", t == .builtin .bool)
 
 /-- §3.5.1 The clause that says which operands an operator takes. -/
 def operandsRule : BinaryOp → String
@@ -789,15 +790,12 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
       ++ c.need §"3.2.1h1" loc ((entryOf t).any fun (k, v) => Entry.allTo k v entries)
       ++ c.built want (.dict loc entries t) loc t (.builtin .bareDict)
   | .unary loc op e t =>
-    let ok := match op with
-      | .negate | .plus => e.from_.isNumber
-      | .bitNot => e.from_ == .builtin .int
-      | .not => e.from_ == .builtin .bool
+    let (rule, ok) := unaryRule op e.from_
     -- §1.3.2c: `2^63` is a number only right behind a minus.
     (match op, e with
       | .negate, .mk (.lit l .twoTo63 u) kind _ => c.need §"1.3.2c" l (u == .builtin .int && kind == .same)
       | _, _ => e.check c)
-      ++ c.need (unaryRule op) loc (ok && e.to == e.from_ && t == e.from_)
+      ++ c.need rule loc (ok && e.to == e.from_ && t == e.from_)
   | .binary loc op l r t => if operatorBeyond op l r then l.checkLoose c ++ r.checkLoose c ++ c.leftOut loc else
     -- §3.5.1e2: `None` has no order, whatever it stands beside.
     if isOrder op && (l.isNone || r.isNone) then l.checkLoose c ++ r.checkLoose c ++ c.need §"3.5.1e2" loc false else

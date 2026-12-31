@@ -1,20 +1,19 @@
-/-
-The command of `Meaning.Cases`, apart from it so that another program can use the count.
--/
 import Meaning.Cases
 
-open Meaning in
-def main (args : List String) : IO UInt32 := do
-  let [trees, dir] := args | IO.eprintln "CasesMain.lean TREES CASES"; return 2
-  let mut t : Cases.Total := {}
+namespace Meaning.Cases
+
+def compare (trees dir : String) : IO UInt32 := do
+  let mut t : Total := {}
+  let input ← IO.getStdin
   for line in (← IO.FS.lines trees) do
-    let (v, h) ← match Handed.read line with
-      | .error e => pure (({ name := (line.take 80).toString, standing := .unread e } : Cases.Verdict), none)
-      | .ok h => match h.files.head? with
-        | none => pure ({ name := h.name, standing := .unread "no file" }, none)
-        | some first => pure (Cases.judge h (← IO.FS.readFile (System.FilePath.mk dir / first.path)), some h)
+    let requests : List Input ← IO.ofExcept (Lean.fromJson? (← IO.ofExcept (Lean.Json.parse (← input.getLine))))
+    let h ← IO.ofExcept (Handed.read line)
+    let some first := h.files.head? | throw (IO.userError s!"{h.name}: no file")
+    let v := judge h (← IO.FS.readFile (System.FilePath.mk dir / first.path)) (requests.map Input.read)
     for l in v.lines do IO.println l
     t := t.add v
-    if let (.accepted, some h) := (v.standing, h) then t := { t with coverage := t.coverage.add h }
+    if let .accepted := v.standing then t := { t with coverage := t.coverage.add h }
   for l in t.lines do IO.println l
   return if t.good then 0 else 1
+
+end Meaning.Cases

@@ -17,7 +17,8 @@ on:
       - "tests/core-e/**"
       - "tests/front/**"
       - "docs/spec/0[1-7]-*.md"
-      - "tests/cases/rules.txt"
+      - "tests/cases/**"
+      - "tests/grammar/**"
       - "src/exec/format_gen.py"
       - "src/lean_source.py"
       - "src/compiler/front/wire_gen.py"
@@ -103,3 +104,6 @@ jobs:
       - run: lake exe coree-test
       - run: lake exe fit-test
       - run: lake exe front-test
+      - name: Check source syntax, rejected operations and execution against the cases
+        working-directory: .
+        run: python tests/grammar/cases.py && python tests/cases/meaning.py

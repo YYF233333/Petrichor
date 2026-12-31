@@ -1,21 +1,4 @@
-/-
-Runs the cases of tests/cases on the trees that are handed over, by the meaning alone, and
-compares each run with one of the Core-E that is handed over with them.
-
-    lake env lean --run Meaning/CasesMain.lean TREES CASES
-
-TREES has a line for each program (`Handed.line`), CASES is the directory of the programs, as
-tests/cases, or as random_pet.py writes them: a case without results counts for the comparison
-alone. The host is a quiet one (`Run.end_`). An error has to be of
-the kind that the case names, and begin in the piece of the program that it quotes.
-
-"The same" is said only of a program that the verifier accepts (`Report.accepted`): no breach, and
-nothing in it outside of the slice. A run of a program with something outside is counted "in part",
-and a program with a breach is not run. Every case is counted once, with why it was not run.
-
-Only output that the program writes counts for a case. The Core-E comparison also checks
-when objects go away, even when their release writes nothing.
--/
+import Grammar.Lines
 import Meaning.Compare
 import Meaning.Coverage
 
@@ -37,65 +20,42 @@ structure Case where
   /-- What this runner does not do. -/
   other : Option String := none
 
-/-- A literal as a step writes it. -/
-def value (s : String) : Option Value :=
-  let digits := (s.replace "_" "").toList
-  let (sign, digits) := match digits with | '-' :: ds => (true, ds) | ds => (false, ds)
-  let nat (ds : List Char) : Nat := ds.foldl (fun n c => n * 10 + (c.toNat - 48)) 0
-  if s == "true" || s == "false" then some (.bool (s == "true"))
-  else if s == "INF" then some (.float (1.0 / 0.0 : Float).toBits)
-  else if s == "-INF" then some (.float (-1.0 / 0.0 : Float).toBits)
-  else if s == "NAN" then some (.float (0.0 / 0.0 : Float).toBits)
-  else if s.startsWith "\"" && s.endsWith "\"" && 2 ≤ s.length then
-    some (.text .string (String.ofList (s.toList.drop 1).dropLast))
-  else if digits.isEmpty then none
-  else if digits.all Char.isDigit then
-    let n := nat digits
-    some (.int (Int64.ofInt (if sign then -(n : Int) else n)))
-  else match (String.ofList digits).splitOn "." with
-    | [a, b] =>
-      if a.toList.all Char.isDigit && b.toList.all Char.isDigit then
-        let x := Float.ofScientific (nat (a.toList ++ b.toList)) true b.length
-        some (.float (if sign then -x else x).toBits)
-      else none
-    | _ => none
+def value : List Grammar.Token → Option Value
+  | [.word "true"] => some (.bool true)
+  | [.word "false"] => some (.bool false)
+  | [.word "INF"] => some (.float (1.0 / 0.0 : Float).toBits)
+  | [.sign "-", .word "INF"] => some (.float (-1.0 / 0.0 : Float).toBits)
+  | [.word "NAN"] => some (.float (0.0 / 0.0 : Float).toBits)
+  | [.literal (.string s)] => some (.text .string s)
+  | [.literal (.int n)] => some (.int n)
+  | [.sign "-", .literal (.int n)] => some (.int (-n))
+  | [.sign "-", .literal .twoTo63] => some (.int Int64.minValue)
+  | [.literal (.float bits)] => some (.float bits)
+  | [.sign "-", .literal (.float bits)] => some (.float (-(Float.ofBits bits)).toBits)
+  | _ => none
 
-/-- The arguments of a step, at the commas outside of quotes. -/
-def split (s : String) : List String :=
-  let (parts, last, _) := s.foldl (init := (([] : List String), "", false)) fun (parts, now, quoted) c =>
-    if c == ',' && !quoted then (parts ++ [now], "", false) else (parts, now.push c, if c == '"' then !quoted else quoted)
-  (parts ++ [last]).map (·.trimAscii.toString) |>.filter (!·.isEmpty)
+def step (s : String) (seen : List String) : Except String Step := do
+  if s == "new" then return { call := none, seen }
+  let words := Grammar.wordsOf s.toUTF8
+  let tokens := words.words.map Grammar.Word.token
+  let .word "call" :: .word name :: .sign "(" :: rest := tokens | throw s
+  unless words.refusal.isNone && rest.getLast? == some (.sign ")") do throw s
+  let args := rest.dropLast
+  let some vs := if args.isEmpty then some [] else (args.splitOn (.sign ",")).mapM value | throw s
+  return { call := some (name, vs), seen }
 
-/-- A line of a case behind `#> `. -/
-def Case.add (c : Case) (s : String) : Case :=
-  if s.startsWith "  " then
-    let seen := (s.drop 2).toString
-    match c.steps.reverse with
-    | [] => { c with other := some "a line without a step" }
-    | last :: before => { c with steps := (({ last with seen := last.seen ++ [seen] } : Step) :: before).reverse }
-  else if s == "new" then { c with steps := c.steps ++ [{ call := none }] }
-  else if s.startsWith "call " && s.endsWith ")" then
-    match ((s.drop 5).dropEnd 1).toString.splitOn "(" with
-    | name :: rest =>
-      let args := (split ("(".intercalate rest)).map value
-      if args.all Option.isSome then { c with steps := c.steps ++ [{ call := some (name, args.filterMap _root_.id) }] }
-      else { c with other := some "an argument" }
-    | [] => { c with other := some "a call" }
-  else { c with other := some s }
+structure Input where
+  line : Nat
+  rules : String
+  title : String
+  steps : List (String × List String)
+  deriving Lean.FromJson
 
-/-- The cases of a program with steps. -/
-def cases (text : String) : List Case :=
-  let lines := (text.replace "\r" "").splitOn "\n"
-  let (all, now) := lines.zipIdx.foldl (init := (([] : List Case), (none : Option Case))) fun (all, now) (l, i) =>
-    if l.startsWith "#> " then
-      let s := (l.drop 3).toString
-      match now with
-      | some c => (all, some (c.add s))
-      | none => match s.splitOn ": " with
-        | rules :: title :: rest => (all, some { line := i + 1, rules, title := ": ".intercalate (title :: rest) })
-        | _ => (all, none)
-    else (all ++ now.toList, none)
-  (all ++ now.toList).filter fun c => !c.steps.isEmpty
+def Input.read (i : Input) : Case :=
+  let c : Case := { line := i.line, rules := i.rules, title := i.title }
+  match i.steps.mapM fun (s, seen) => step s seen with
+  | .error why => { c with other := some why }
+  | .ok steps => { c with steps }
 
 /-! ## What a run shows -/
 
@@ -171,33 +131,24 @@ def Case.hosts (c : Case) (p : Program) : Except String (List HostStep) := do
     | some (f, args) => match arguments p f args with
       | some vs => pure (.call f vs)
       | none => throw ((absent p f args).getD "")
-  return if (c.steps.head?.map (·.call.isNone)).getD false then steps else .new :: steps
+  return steps
 
 /-- One case, from a new world on. -/
 def Case.run (c : Case) (p : Program) (at_ : Places) (quote : CoreK.Loc → String) : Answer :=
-  match c.other with
-  | some what => .notRun s!"the step `{what}`"
-  | none =>
-    let steps := if (c.steps.head?.map (·.call.isNone)).getD false then c.steps else { call := none } :: c.steps
-    go steps p.start none
+  match c.hosts p with
+  | .error why => .notRun why
+  | .ok hosts => go (hosts.zip c.steps) p.start none
 where
-  go : List Step → World → Option Value → Answer
+  go : List (HostStep × Step) → World → Option Value → Answer
     | [], _, _ => .same
-    | s :: rest, w, root =>
-      let step := match s.call with
-        | none => some HostStep.new
-        | some (f, args) => (arguments p f args).map (.call f)
-      match step with
-      | none => .notRun ((s.call.bind fun (f, args) => absent p f args).getD "")
-      | some step => match p.step { w with log := #[] } root step with
-        | .error (.later what) => .notRun what
-        | .error _ => .notRun "a fault"
-        | .ok (w, root) =>
-          let seen := w.log.toList.flatMap shown
-          -- What the first object shows as it is made counts only where the case has the step.
-          if s.call.isNone && s.seen.isEmpty && c.steps.length < rest.length + 1 then go rest w root
-          else if fits at_ seen s.seen then go rest w root
-          else .differs s.seen (seen.flatMap (write quote))
+    | (host, s) :: rest, w, root =>
+      match p.step { w with log := #[] } root host with
+      | .error (.later what) => .notRun what
+      | .error _ => .notRun "a fault"
+      | .ok (w, root) =>
+        let seen := w.log.toList.flatMap shown
+        if fits at_ seen s.seen then go rest w root
+        else .differs s.seen (seen.flatMap (write quote))
 
 /-! ## The count -/
 
@@ -231,7 +182,7 @@ structure Verdict where
   compared : Nat := 0
 
 /-- All that is said of a program, from what was handed over and the text of its first file. -/
-def judge (h : Handed) (text : String) : Verdict :=
+def judge (h : Handed) (text : String) (cases : List Case) : Verdict :=
   let text := text.replace "\r" ""
   let report := h.program.reportOf (h.files.map (·.source))
   let stands := standing report
@@ -248,7 +199,7 @@ def judge (h : Handed) (text : String) : Verdict :=
   | some _, .breach rules =>
     -- Trees that break a rule mean nothing, so nothing is run.
     let why := s!"the verifier refuses the program: {rules}"
-    { v with outcomes := (cases text).map fun c => { case_ := c, tree := some (.notRun why), core := .notRun why } }
+    { v with outcomes := cases.map fun c => { case_ := c, tree := some (.notRun why), core := .notRun why } }
   | some first, _ =>
     let byte (loc : CoreK.Loc) := (first.starts.find? (·.place == loc)).map (·.byte)
     let at_ (loc : CoreK.Loc) (piece : String) : Bool :=
@@ -258,7 +209,7 @@ def judge (h : Handed) (text : String) : Verdict :=
     let quote (loc : CoreK.Loc) := match byte loc with
       | some b => s!"byte {b}, line {((String.fromUTF8! (text.toUTF8.extract 0 b)).splitOn "\n").length}, {reprStr loc}"
       | none => reprStr loc
-    { v with outcomes := (cases text).map fun c =>
+    { v with outcomes := cases.map fun c =>
       { case_ := c
         tree := if c.steps.all (·.seen.isEmpty) then none else some (match unknown with
           | some why => .notRun why

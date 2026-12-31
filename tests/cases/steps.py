@@ -161,7 +161,7 @@ LAYERS = {
 
 # `program` is the project of run.cases() and `path` its file with the steps. `steps` are
 # (step, what is to be seen), the first for `new`.
-Case = collections.namedtuple("Case", "key rules program path source line steps")
+Case = collections.namedtuple("Case", "key rules program path source line steps needs_godot", defaults=(False,))
 SLOTS = threading.Semaphore(JOBS)
 
 
@@ -170,18 +170,23 @@ def unnumbered(name):
     return re.sub(rf" \| (?:(?:{index.ADDRESS} ?)+|{index.GODOT}): ", " | ", name, count=1)
 
 
+def steps_of(lines):
+    steps = [("new", [])]
+    for _, body in lines:
+        if body.startswith("   "):
+            steps[-1][1].append(body[3:])
+        elif body == " new":
+            pass
+        elif body not in (index.NEEDS, *index.WRITTEN):
+            steps.append((body[1:], []))
+    return steps
+
+
 def cases(projects):
     found = []
     for whole in index.cases():
         path, line, rules, _, lines, program = whole
-        steps = [("new", [])]
-        for _, body in lines:
-            if body.startswith("   "):
-                steps[-1][1].append(body[3:])
-            elif body == " new":
-                pass
-            elif body not in (index.NEEDS, *index.WRITTEN):
-                steps.append((body[1:], []))
+        steps = steps_of(lines)
         if len(steps) == 1 and not steps[0][1]:
             continue  # It is about the checker.
         source = path.relative_to(HERE).as_posix()
@@ -191,7 +196,8 @@ def cases(projects):
             name = (program.relative_to(HERE).as_posix()).removesuffix(".pet")
         own = path.name if isinstance(program, tuple) or program == path else path.relative_to(program).as_posix()
         if not projects[name].marks:
-            found.append(Case(unnumbered(index.name_of(whole)), rules, name, own, source, line, steps))
+            found.append(Case(unnumbered(index.name_of(whole)), rules, name, own, source, line, steps,
+                              any(body == index.NEEDS for _, body in lines)))
     return found
 
 

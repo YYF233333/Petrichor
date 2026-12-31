@@ -2,10 +2,8 @@
 
 Each program here is a `.pet` file with its cases in comments. A case says what
 the host does and what a user then sees, worked out by hand from `docs/spec`
-alone. It names no part of the compiler or the run time, so two runs can use it:
-
-- Lean's semantics of Core-E, on what the checker makes of the program;
-- the compiled script in a headless Godot.
+alone. Lean can run the source semantics on a checked interpretation, and
+Godot can run the compiled script. Both read the same steps and expectations.
 
 The directories follow the chapters of the spec. `lib` holds classes that every
 program can use. The spec is the only authority: where a run gives something
@@ -14,6 +12,22 @@ else, the program or the case is wrong only if the text says so.
 A first line with `Godot 4.8` in the place of the rules says that nobody worked
 out the results from the specification: they are what Godot 4.8 prints for the
 same program in GDScript.
+
+`python tests/grammar/cases.py` checks chapter 1 directly against the syntax marks.
+After `lake build` in `lean/`, run `python tests/cases/meaning.py` from the root.
+Use `--only ch3/bits` to see individual results, including skipped cases.
+
+- For a single script, the compiler proposes types, bindings and operations.
+  Lean compares the tree with the source and checks its choices before running
+  the steps. Only a whole accepted script can count as `same`. A check of just
+  the called functions counts separately as `partial`. Unsupported forms and
+  steps, Godot observations and cases requiring the engine get no credit.
+- For a marked numeric operation on literals, Lean checks the rule directly
+  at the marked bytes. Rejecting one choice of types cannot establish that
+  the source is illegal. Other semantic refusals remain unchecked here.
+
+`--compare TREES CASES` compares supplied `Meaning.Handed` trees with Core-E
+using the steps of their files in CASES.
 
 `python tests/cases/run.py` compares the marks in each project with what the editor would
 say of it: `case_reports` asks for the same check (`Project::analyze`). Every missing or

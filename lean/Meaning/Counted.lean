@@ -25,12 +25,10 @@ script.A.class.new(ctx: Ctx) -> (script.A) {
 }
 "
 
-def case_ : String := "#> 4.3.2.1: the right side, then the index
-#> call go()
-#>   right
-#>   index
-#>   [1, 2, 15]
-"
+def trialCase (name : String) (seen : List String) (rules := "4.3.2.1") : Cases.Case :=
+  { line := 1, rules, title := name, steps := [{ call := none }, { call := some (name, []), seen }] }
+
+def case_ := trialCase "go" ["right", "index", "[1, 2, 15]"]
 
 def right : String := Trial.right ++ Trial.index ++ Trial.size ++ Trial.write
 
@@ -44,7 +42,7 @@ def withSignal : Program :=
   let last := (signalled.node.items.getLast?.map (·.id)).getD 0
   { Trial.program (-1) with files := (Trial.program (-1)).files.map ({ · with outside := [⟨.node last, Trial.cls, "a signal"⟩] }) }
 
-def count (h : Handed) (text : String := case_) : Cases.Total := ({} : Cases.Total).add (Cases.judge h text)
+def count (h : Handed) (cases : List Cases.Case := [case_]) : Cases.Total := ({} : Cases.Total).add (Cases.judge h "" cases)
 
 -- Accepted: the case and the comparison are the same.
 def whole := count (handed (Trial.program (-1)) Trial.ours)
@@ -62,7 +60,7 @@ def besideWrong := count (handed withSignal signalled (Trial.index ++ Trial.righ
 def silent := count (handed (Trial.program (-1)) signalled)
 #guard silent.breach == 1 && silent.cases.notRun == 1 && silent.core.notRun == 1 && silent.cases.same + silent.cases.partSame == 0 && !silent.good
 -- Every case is counted, also one that nothing can run.
-def missing := count (handed (Trial.program (-1)) Trial.ours) (case_ ++ "\n#> 4.3.2.1: not there\n#> call gone()\n#>   1\n")
+def missing := count (handed (Trial.program (-1)) Trial.ours) [case_, trialCase "gone" ["1"]]
 #guard missing.cases.runs == 2 && missing.core.runs == 2 && missing.cases.notRun == 1 && missing.core.notRun == 1 && missing.cases.same == 1
 -- Nothing to look at is no success.
 #guard !({} : Cases.Total).good && !(({} : Cases.Total).add { name := "", standing := .unread "" }).good
@@ -140,7 +138,7 @@ def whole_ : Handed :=
     files := h.files.zipIdx.map fun (x, i) => if i == 1 then { x with source := s.node } else x
     program := { h.program with files := h.program.files.zipIdx.map fun (x, i) =>
       if i == 1 then { x with outside := [⟨.node last, ⟨1, 0⟩, "the engine calls it"⟩] } else x } }
-#guard let t := count whole_ "#> 4.3.1.2d: an item\n#> call f()\n#>   end\n"
+#guard let t := count whole_ [trialCase "f" ["end"] "4.3.1.2d"]
   t.outside == 1 && t.cases.notRun == 1 && !t.good
 
 end
