@@ -1,74 +1,47 @@
-# Statements of the spec in Lean
+# 用 Lean 定义语言规则
 
-A Lean statement defines a rule of the language, such as a relation on types, what counts as a valid answer from the checker, or the meaning of a program. Compare the checker with it by proof or by running both on many programs. The comparison can miss an error shared by both. Keep the statement small enough to read and independent of the checker.
+语言规则的定义应当独立于检查器，并尽量简短，便于审阅。在 [lean/Basis](../lean/Basis/README.md) 中记录每条规则的依据。写证明时，说明它对应哪项要求。
 
-What the rules themselves rest on, such as principles, choices and answers of Godot, stands clause by clause in [lean/Basis](../lean/Basis/README.md).
+## 规范变更流程
 
-- A statement that runs gives the results of the cases first. Only then may it judge the checker.
-- Where the spec says that Godot does the same, a GDScript twin that runs in Godot is one more reading.
-- Where two readings differ, take it that the spec allows both until its text shows otherwise. Settle it in the spec. Do not adjust one side until both agree.
+维护者批准变更后，先单独提交规则的改动，再提交实现。同步更新 Lean 定义、中文说明和相关用例。尚未完成形式化的部分，先根据条文和例子确认原意，并注明哪些内容还没有验证。
 
-## A verifier checks and does not search
+用例和 Lean 定义由不同的人编写。用例作者根据审定的条文独立推导预期结果。
 
-The checker hands over its answer: at each node the type, the operation and the conversions that it chose. The verifier says of each whether the rules allow it.
+- 新增要求时，选用能检验实现是否满足这项要求的用例。已有用例能做到这一点，就直接复用。
+- 撤回承诺时，删去只为这项承诺保留的证明和断言，继续核对其余承诺。旧实现仍有可能通过验收。
+- 只改措辞时，改写前后允许的结果必须完全相同。
 
-| The verifier's | Not the verifier's |
-|---|---|
-| which conversions a place allows | where a type is inferred from |
-| that the chosen candidate fits and that none in the table is better, each looked at once | how the candidates are found |
-| that a name's declaration can be seen and may be used | texts, places, recovery and completion |
-| that a fact holds on each way into a place where ways meet | how the fact was found |
-| that the answer without its additions is the source: nothing lost, nothing twice | whether a table is right |
+每条 Lean 定义都要注明对应的条号和条文指纹。更新指纹前，先复核受影响的定义。尚未形式化的条款要注明原因。发布前，定义和条文必须一致。
 
-Three stops:
+运行 `python tests/cases/index.py` 查找受影响的用例。先用 `--accept` 处理只移动了位置的条款，再用 `--accept RULE WHY` 逐条处理新增、删除或改写的条款。在 `WHY` 和提交说明中写清哪些预期变了，或者原有预期为什么仍然成立。
 
-1. Each rule names its clause in the spec. One that cannot is not written.
-2. Where a rule would search, backtrack or infer, stop and let the checker hand over more.
-3. Report when the verifier needs more than 4,000 lines of human review. Include
-   all definitions that decide whether a tree is allowed. Show shared rules,
-   evaluation, evidence and proofs separately, including any dependencies of
-   static checking on evaluation. A proof must state which obligation it discharges.
+## 如何核验候选树
 
-**Acceptance means that the source is a legal program and the tree is its meaning.** For a source that the language refuses, no tree passes. That a verifier accepts right trees says nothing by itself: one that ignores the source accepts them too. So its share of accepted programs decides nothing. Three trials do:
+检查器提交一棵候选树，在各节点上标明它选定的类型、操作、声明和转换。核验器对照源码逐项确认这些选择是否符合规范。每项检查都要有条文依据。如果核验器需要自行推断、搜索或回溯才能判断，就让检查器补充缺少的依据。
 
-- The source stays and the tree changes. At each node every other type, operation, conversion and declaration that could be claimed there is refused.
-- The tree stays and only the source changes: each field of each node by itself, declarations and written types included. The nodes keep their numbers, since a shifted number is refused for the wrong reason. A refusal counts where it stands at the node that changed.
-- Both change alike, so that they still agree, into a program that is an error whatever stands around it, such as a name that nothing declares. Every claim that the tree could make there is refused.
+候选树必须完整对应源码，不能遗漏或重复其中的任何部分。每次使用名字时，检查它所指的声明在该处是否可见，以及使用者是否有权访问。程序在某处依赖的事实，必须在每条通往该处的执行路径上都成立。
 
-Report all three by the kind of change. A change that is accepted is a hole, or it stands on a list with the clause that makes it mean the same, as with parentheses. Whoever writes the trials does not write the verifier.
+核对类型转换和候选项的优先级时，要考虑所有适用的选项。如果已知事实能唯一确定结果，核验器可以按局部规则直接算出答案。只有规范明确给出默认值时，核验器才能采用它。
 
-**A rule looks at what is claimed.** "Local number `x` is named `n`, and no later one is" has no case for "not found". A search has one, and a default there (an index past the end, a subtraction that stops at zero, `getD`) turns nothing into something.
+查找表是否完整需要单独验证。对照引擎逐一核对函数和参数类型。对于有意保留的差异，指出相应的规范依据。
 
-**A local rule can compute its answer.** When the source, declarations and facts
-already established determine a result, use the same rule wherever it is needed.
-Give the clause for every default. Where the rule needs a choice, the checker
-supplies the candidate and the rule checks it against all alternatives allowed
-by the source. A missing premise leaves that question open.
+`Meaning.Program.report` 分别列出违反规则的地方和核验器尚未覆盖的部分。只有两份清单都为空，`Report.accepted` 才成立。
 
-**Check a candidate against the whole source.** `Meaning.Program.report` lists both
-violations and parts outside the verifier's coverage. `Report.accepted` requires
-both lists to be empty. Independent cases, Godot comparisons, deliberate changes
-and review test whether the rules themselves have the intended meaning.
+一棵候选树没有通过核验，可能只是检查器选错了。要判定源码有错，必须说明为什么不存在合法的解释。对于预期报错的用例，核对报错位置和对应条款，排除无关的报错，再验证改正后的程序能够通过。
 
-**A source error needs evidence that no legal reading exists.** State why the
-relevant premises hold for every reading. A rejected candidate, absent candidate
-or incomplete check establishes no such conclusion. A negative case also needs
-the expected clause and source position, no unrelated report and an accepted
-control with the error removed.
+如果人工审阅核验器需要阅读的代码超过 4,000 行，请在报告中说明。统计时，所有影响候选树能否通过核验的定义都要计入。分别列出共享规则、求值、证据和证明，并说明哪些静态检查依赖求值结果。
 
-A table is data. A missing line makes a wrong choice look like the best one, which no rule can notice. Compare the finite set with the engine, each function with each type, and list with its sentence what the spec has otherwise on purpose.
+## 如何测试核验器
 
-## When the spec changes
+如果 Lean 定义可以执行，先用独立编写的用例验证定义本身，再用它核对检查器的结果。规范明确要求与 Godot 行为一致时，可以运行对应的 GDScript 代码作对照。仅凭运行结果有差异，还不能断定实现有错。
 
-The Lean specification defines the language (E5.1). Keep its Chinese account and the cases aligned with it. Where formalization is still open, use the text and examples to recover the intended rule and report the gap. A convention chosen under E4.2 binds the checker just as a derived rule does.
+由没有参与编写核验器的人设计以下三组试验，分别报告每组的结果。
 
-- **Tied both ways.** Each definition of a statement names its clause and the fingerprint of the text that it was written from. A clause whose text has changed fails the build until its definitions are confirmed. A clause without a definition stands in a list with the reason. A definition without a clause does not exist.
-- **A change of meaning brings a case that tells the old from the new.** The author of the cases works it out from the new text, not whoever changes the statement. It fails on the old statement. A change of wording leaves the result of every case as it was.
-- **One rule at a time.** `tests/cases/index.py` names the cases of each rule that reads differently. `--accept RULE WHY` takes one rule: WHY says which cases were worked out anew, or that only the wording changed, and stands behind the rule in rules.txt. The commit says the same.
-- **What is behind is listed.** Clauses that the spec has and a statement does not follow yet are printed with every run. The list is empty before a release.
+- 只改候选树。替换某个节点的类型、操作、转换或所指的声明，检查源码是否允许新的选择。
+- 只改源码。每次改动一个字段，包括声明和类型标注，保持节点编号不变。如果原来的树已经不符合源码，确认核验器能指出改动的节点。
+- 同时修改源码和候选树，使两者仍然一致，但程序本身违反了语言规则。例如，让两者都引用一个未声明的名字。核验器必须拒绝这段源码的所有候选树。
 
-## What this does not find
+报告中要列出核验器漏掉的错误，以及它本应接受却拒绝了的结果。
 
-- All readers took the text as it stands, and the text is not what the owner meant. Only use shows that.
-- A misreading in `lean/Types`, which the checker and the verifier share. The cases and the review look there.
-- Mistakes behind Core-E: the lowering and admission have their own theorems, and the run time in C++ its tests.
+即使检查器和核验器的结果一致，两边的实现也可能出自对规范的同一种误解，或是都受到了 `lean/Types` 中同一处错误的影响。降级和执行是否正确，还需要[分别验证](../docs/compiler-goals.md)。

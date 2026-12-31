@@ -1,7 +1,5 @@
 #pragma once
 
-// The lexer: text to TokenArray, a pure function of the text.
-
 #include "compiler/base/diagnostic.h"
 #include "compiler/base/source.h"
 #include "compiler/syntax/token.h"
@@ -15,25 +13,25 @@ namespace petrichor::compiler::syntax {
 // What an error of the lexer or the parser is (base::Diagnostic::code), by the
 // names of tests/front/diagnostics.txt.
 namespace code {
-inline constexpr const char *ENCODING = "encoding"; // bytes that are no UTF-8
-inline constexpr const char *CHARACTER = "character"; // one that begins no token
-inline constexpr const char *STRING_OPEN = "string_open"; // a string without its end
+inline constexpr const char *ENCODING = "encoding";
+inline constexpr const char *CHARACTER = "character";
+inline constexpr const char *STRING_OPEN = "string_open";
 inline constexpr const char *ESCAPE = "escape";
 inline constexpr const char *NUMBER = "number";
-inline constexpr const char *BRACKET = "bracket"; // one without its partner
+inline constexpr const char *BRACKET = "bracket";
 inline constexpr const char *INDENT = "indent";
-inline constexpr const char *NESTING = "nesting"; // past MAX_NESTING (parser.h)
-inline constexpr const char *EXPECTED = "expected"; // something else than what the grammar wants
-inline constexpr const char *MISPLACED = "misplaced"; // what the grammar has, but not here
-inline constexpr const char *TWICE = "twice"; // a clause or accessor that is there already
-inline constexpr const char *PARAM_ORDER = "param_order"; // of parameters or arguments
-inline constexpr const char *DICT_STYLE = "dict_style"; // `:` and `=` in one dictionary
-inline constexpr const char *REST_PLACE = "rest_place"; // a `..` that is not the last
-inline constexpr const char *DANGLING_ELSE = "dangling_else"; // two `if`s could take it
-inline constexpr const char *SUPER_VALUE = "super_value"; // `super` that calls nothing
+inline constexpr const char *NESTING = "nesting";
+inline constexpr const char *EXPECTED = "expected";
+inline constexpr const char *MISPLACED = "misplaced";
+inline constexpr const char *TWICE = "twice";
+inline constexpr const char *PARAM_ORDER = "param_order";
+inline constexpr const char *DICT_STYLE = "dict_style";
+inline constexpr const char *REST_PLACE = "rest_place";
+inline constexpr const char *DANGLING_ELSE = "dangling_else";
+inline constexpr const char *SUPER_VALUE = "super_value";
 // Of spec 02 §2.5, which the check of declarations takes over.
-inline constexpr const char *ANNOTATION = "annotation"; // on what does not take it, or twice
-inline constexpr const char *UNDECLARED = "undeclared"; // one the language does not have
+inline constexpr const char *ANNOTATION = "annotation";
+inline constexpr const char *UNDECLARED = "undeclared";
 } // namespace code
 
 // A `(`, `[` or `{` and the token that closes it, NO_TOKEN where none does. In a

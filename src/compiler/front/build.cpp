@@ -453,15 +453,13 @@ bool of_engine(const wire::ClassRef &p_class) {
 	return p_class.if_is<wire::ClassRef::Engine>() != nullptr;
 }
 
-// The call in progress.
 struct Call {
 	const BuildFacts &facts;
 	const StopFlag &stop;
 	wire::Bytes &result;
-	wire::Bytes answer; // It has to stay until the next question.
+	wire::Bytes answer;
 	std::string error;
 
-	// Then the result counts for nothing, and every answer is empty.
 	bool over() const { return stop != Stop::No || !error.empty(); }
 
 	static void ask(void *p_context, const uint8_t *p_question, size_t p_size, PetrichorBytes *r_answer) noexcept {

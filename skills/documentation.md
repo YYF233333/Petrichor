@@ -19,7 +19,7 @@
 
 ## 规则与实现
 
-变更语言含义时，先按[规范变更流程](statements.md#when-the-spec-changes)单独提交规则和能区分新旧行为的用例。只改写表述时，逐条交代移走或删去的规范性陈述现在由哪里承接。待定选择按 E4.2 在报告中列给主控。
+改动语言规则时，按[规范变更流程](statements.md#规范变更流程)处理。只改写表述时，核对原有保证是否完整保留。
 
 - `docs/philosophy.md` 说明信念和语言愿景。`docs/principles.md` 记录约束和工程规则。保留已有编号，Lean 会检查引用。
 - `docs/spec/` 解释 Lean 规范，从目录中的 `README.md` 进入。

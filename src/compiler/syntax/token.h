@@ -14,18 +14,6 @@
 
 namespace petrichor::compiler::syntax {
 
-// The tokens, each with what messages call it: X by what it is, K (keyword)
-// and P (punctuation) by its spelling, which messages quote. Carried over
-// from the old lexer (src/compiler/lexer.h:16-107), whose names diagnostics
-// already print, with two changes: `##` doc comments are their own kind
-// (spec §2.2: `###` is a plain comment), so the outline finds them by kind;
-// and `&&`, `||` are punctuation, which `and`, `or` are not: only words can
-// be names after a `.`.
-//
-// The keywords this language adds (`pub`, `struct`, `interface`,
-// `implements`, `async`, `None`), and `match`, `when`, `set`, `get`, `_`,
-// `preload`, `void`, `Some`, `Ok`, `Err`, are Identifier: the parser decides
-// where they are keywords (spec §2.2; old lexer.h:161-167).
 #define PETRICHOR_SYNTAX_TOKENS(X, K, P) \
 	X(EndOfFile, "end of file") \
 	X(Newline, "line break") /* zero width: ends a logical line */ \
@@ -37,8 +25,8 @@ namespace petrichor::compiler::syntax {
 	X(Int, "integer") \
 	X(Float, "float") \
 	X(String, "string") \
-	X(StringName, "StringName") /* `&"…"` */ \
-	X(NodePath, "NodePath") /* `^"…"` */ \
+	X(StringName, "StringName") \
+	X(NodePath, "NodePath") \
 	K(Await, "await") \
 	K(And, "and") \
 	K(As, "as") \
@@ -120,9 +108,8 @@ namespace petrichor::compiler::syntax {
 	P(Tilde, "~") \
 	P(ShiftLeft, "<<") \
 	P(ShiftRight, ">>") \
-	/* Trivia from here on: the parser skips them. */ \
-	X(Comment, "comment") /* `#` to the end of the line, without trailing spaces and tabs */ \
-	X(DocComment, "doc comment") /* the same, beginning `##` but not `###` */ \
+	X(Comment, "comment") \
+	X(DocComment, "doc comment") \
 	X(LineContinuation, "line continuation") /* the backslash alone */ \
 	X(LineGap, "line break in brackets") /* zero width: a line of code ends, but not its logical line */ \
 	X(Invalid, "invalid character") /* a character that begins no token, or a closing bracket that closes none */
@@ -139,7 +126,6 @@ const char *token_spelling(TokenKind p_kind);
 inline bool is_trivia(TokenKind p_kind) {
 	return p_kind >= TokenKind::Comment;
 }
-// What ends a line, or stands between one and the next.
 inline bool is_layout(TokenKind p_kind) {
 	return p_kind == TokenKind::Newline || p_kind == TokenKind::Indent || p_kind == TokenKind::Dedent || p_kind == TokenKind::EndOfFile;
 }

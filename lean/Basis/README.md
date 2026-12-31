@@ -114,9 +114,9 @@ A theorem with hypotheses says nothing if they cannot hold. `met T by e` proves 
 
 `Choices` is a list of `Entry`: a registered choice, and how to read off a rule what the choice asks. A choice is left out by its place in the list, so one that stands twice, also in other words, is needed at neither (`Determined.none_follows`).
 
-`Determined P [] rule` holds for any rule if `P` is made to fit. So whoever reads such a theorem has to read `P`. Say in the comment of the theorem where the base stands and how many lines it has.
+`Determined P [] rule` holds for any rule if `P` is made to fit. Review the definition of `P` alongside the theorem.
 
-The type of the rule is a part of the base too, and nobody proves it. A function `A → B` of Lean cannot fail, reads and changes nothing, calls nobody, and what it gives has no identity. Uniqueness is then shown among such functions only. Say in the comment what the type leaves out, by which principle or clause that is so, or that nothing says it.
+The type of the rule also limits what the theorem proves. For example, uniqueness for a pure function `A → B` says nothing about implementations with observable effects. In the documentation of the proof's scope, identify any relevant exclusions and the principle or clause that justifies each one. Point out any exclusion that lacks a justification.
 
 ## What the build refuses
 

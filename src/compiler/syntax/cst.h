@@ -33,54 +33,52 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	N(File, List) \
 	/* Class items, of the file and of class bodies. */ \
 	N(ClassNameClause, Slots) /* `class_name X[T]`; slot::ClassName; the name is its own token */ \
-	N(ExtendsClause, Slots) /* `extends Target`; slot::Extends */ \
+	N(ExtendsClause, Slots) \
 	N(ImplementsClause, List) /* `implements A, B`: TypeName nodes */ \
 	N(Annotation, List) /* `@name` or `@name(args)`: argument expressions, those of `@owner` and `@parent` a TypeOperand; attr::PARENS when written with parentheses */ \
 	N(CommentString, Slots) /* a string alone on a line of a class body, which GDScript takes as a comment */ \
 	N(ClassDecl, Slots) /* an inner class; slot::Class */ \
 	N(VarDecl, Slots) /* a member, struct field, interface property or local; slot::Var */ \
 	N(ConstDecl, Slots) /* slot::Var, without Accessors; a `static` before it is an error, which the parser reports */ \
-	N(FuncDecl, Slots) /* slot::Func */ \
-	N(SignalDecl, Slots) /* slot::Signal */ \
+	N(FuncDecl, Slots) \
+	N(SignalDecl, Slots) \
 	N(EnumDecl, Slots) /* slot::Enum; the name token is absent for an anonymous enum */ \
 	N(EnumValue, Slots) /* slot::EnumValue, at most one of them */ \
 	N(Field, Slots) /* `name: T` in an enum value's payload or among what a signal gives; slot::Field */ \
-	N(StructDecl, Slots) /* slot::Struct */ \
-	N(InterfaceDecl, Slots) /* slot::Interface */ \
+	N(StructDecl, Slots) \
+	N(InterfaceDecl, Slots) \
 	N(TypeParam, List) /* `T` or `T: A & B`, in the List of a TypeParams slot: its constraints, TypeName nodes; the name is its own token */ \
-	N(Param, Slots) /* slot::Param */ \
+	N(Param, Slots) \
 	N(AccessorList, List) /* a property's SetterDecl, GetterDecl and NamedAccessor nodes */ \
-	N(SetterDecl, Slots) /* `set(value): body`; slot::Setter */ \
-	N(GetterDecl, Slots) /* `get: body`; slot::Getter */ \
+	N(SetterDecl, Slots) \
+	N(GetterDecl, Slots) \
 	N(NamedAccessor, Slots) /* `set = f` or `get = g`; attr::SETTER; the function's name is its name token */ \
-	/* Blocks and lists. */ \
 	N(Block, List) /* statements, or class items in a class, struct or interface body */ \
 	N(List, List) /* a bracketed or comma-separated sequence that fills a slot */ \
 	/* Statements. VarDecl and ConstDecl serve as local declarations; \
 	   Annotation nodes in a Block apply to the statement after them. */ \
-	N(ExprStmt, Slots) /* slot::Single */ \
+	N(ExprStmt, Slots) \
 	N(AssignStmt, Slots) /* slot::Assign; the operator is its own token */ \
 	N(IfStmt, List) /* IfBranch nodes (`if`, then each `elif`), then at most one ElseBranch */ \
-	N(IfBranch, Slots) /* slot::Branch */ \
-	N(ElseBranch, Slots) /* slot::Else */ \
-	N(WhileStmt, Slots) /* slot::Branch */ \
+	N(IfBranch, Slots) \
+	N(ElseBranch, Slots) \
+	N(WhileStmt, Slots) \
 	N(ForStmt, Slots) /* slot::For; the loop variable is its name token */ \
-	N(MatchStmt, Slots) /* slot::Match */ \
-	N(MatchBranch, Slots) /* slot::MatchBranch */ \
+	N(MatchStmt, Slots) \
+	N(MatchBranch, Slots) \
 	N(ReturnStmt, Slots) /* slot::Single, optional */ \
 	N(AssertStmt, List) /* its argument expressions */ \
 	N(PassStmt, Slots) /* also `pass` in class, struct and interface bodies and among the branches of `match` */ \
 	N(BreakStmt, Slots) \
 	N(ContinueStmt, Slots) \
 	N(BreakpointStmt, Slots) \
-	/* Expressions. */ \
 	N(Name, Slots) /* an identifier, or `super` */ \
 	N(SelfExpr, Slots) \
 	N(Literal, Slots) /* a number, string, StringName, NodePath, true, false, null or None; its token's kind says which */ \
 	N(GetNode, Slots) /* `$path` or `%Name`: its own tokens are the path */ \
 	N(ArrayLiteral, List) /* element expressions */ \
 	N(DictLiteral, List) /* DictEntry nodes or NamedEntry nodes; mixing the two is an error, which the parser reports */ \
-	N(DictEntry, Slots) /* `key: value`; slot::Entry */ \
+	N(DictEntry, Slots) \
 	N(NamedEntry, Slots) /* `key = value`, the key its first token: a name, which stands for itself as a string, or a string; slot::Single */ \
 	N(Paren, Slots) /* slot::Single; parentheses count as a level (spec §2.7) */ \
 	N(Lambda, Slots) /* slot::Func, without Annotations and TypeParams; attr::ASYNC; the name token is optional */ \
@@ -103,8 +101,8 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	   operators are its own tokens between them (binary_operator()). */ \
 	N(BinaryChain, List) \
 	N(Unary, Slots) /* a prefix `-`, `+`, `~`, `not` or `!`; slot::Single */ \
-	N(Await, Slots) /* slot::Single */ \
-	N(Cast, Slots) /* `operand as T`; slot::Typed */ \
+	N(Await, Slots) \
+	N(Cast, Slots) \
 	N(TypeTest, Slots) /* `operand is T`, `operand is not T`; slot::Typed; attr::NEGATED */ \
 	/* `v0 if c0 else v1 if c1 else v2`: v0, c0, v1, c1, ..., vn; an odd \
 	   number of children, three or more (spec §2.7 ternary-else chains). */ \
@@ -114,22 +112,20 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	   the type's, and the argument of `@owner` and `@parent`. What can also \
 	   be read as a value, such as `int?.try_from(v)`, is an expression. */ \
 	N(TypeOperand, Slots) \
-	/* Types. */ \
 	N(TypeName, List) /* `A[T, U].B.C`: TypeSegment nodes, one or more; then a Missing node after a last `.` without a name. After `extends` a Literal string path can stand before them, as in `"a.pet".B` */ \
 	N(TypeSegment, List) /* `A` or `A[T, U]`: its type arguments; its name, after a `.` maybe a keyword, is its first token */ \
 	N(FuncType, Slots) /* `[async] func(T, U = ...) -> R`; slot::FuncType; attr::ASYNC */ \
 	N(FuncTypeParam, Slots) /* slot::Single (the type); attr::REST for `...T`, attr::ELIDED for `= ...` */ \
 	N(ParenType, Slots) /* `(T)`, as `(func(int))?`; slot::Single */ \
-	/* Patterns of `match`. */ \
-	N(WildcardPattern, Slots) /* `_` */ \
-	N(BindPattern, Slots) /* `var x` */ \
+	N(WildcardPattern, Slots) \
+	N(BindPattern, Slots) \
 	/* A `..` before the end is an error, and an Error node. */ \
 	N(ArrayPattern, List) /* patterns, the last possibly a RestPattern */ \
 	N(DictPattern, List) /* DictPatternEntry nodes, the last possibly a RestPattern */ \
 	N(DictPatternEntry, Slots) /* slot::Entry: the key expression, then the optional value pattern */ \
-	N(RestPattern, Slots) /* `..` */ \
-	N(ConstructorPattern, Slots) /* `A[T].B(...)`; slot::Constructor */ \
-	N(FieldPattern, Slots) /* `name = pattern`; slot::Single */ \
+	N(RestPattern, Slots) \
+	N(ConstructorPattern, Slots) \
+	N(FieldPattern, Slots) \
 	N(ValuePattern, Slots) /* any other expression; slot::Single */ \
 	/* Recovery. Whatever the parser could not take is in one of these, so \
 	   that every token stays in the tree. */ \
@@ -167,25 +163,25 @@ namespace Class {
 enum : uint8_t {
 	Annotations, // List of Annotation. What may stand behind one and before the declaration (directives, export groups, texts, `pass`) is in it too
 	TypeParams,
-	Extends, // ExtendsClause
-	Implements, // ImplementsClause
-	Body, // Block
+	Extends,
+	Implements,
+	Body,
 };
 }
 namespace Var {
 enum : uint8_t {
-	Annotations, // List of Annotation
-	Type, // type
-	Initializer, // expression
-	Accessors, // AccessorList
+	Annotations,
+	Type,
+	Initializer,
+	Accessors,
 };
 }
 namespace Func {
 enum : uint8_t {
-	Annotations, // List of Annotation
+	Annotations,
 	TypeParams,
-	Params, // List of Param
-	Return, // type
+	Params,
+	Return,
 	Body, // Block (absent without a colon, as @abstract)
 };
 }
@@ -199,13 +195,13 @@ namespace Enum {
 enum : uint8_t {
 	Annotations,
 	TypeParams,
-	Values, // List of EnumValue
+	Values,
 };
 }
 namespace EnumValue {
 enum : uint8_t {
-	Payload, // List of Field
-	Value, // expression
+	Payload,
+	Value,
 };
 }
 namespace Struct {
@@ -248,7 +244,7 @@ enum : uint8_t {
 };
 }
 namespace Field {
-enum : uint8_t { Type }; // Field
+enum : uint8_t { Type };
 }
 namespace Assign {
 enum : uint8_t {
@@ -280,7 +276,7 @@ enum : uint8_t {
 }
 namespace MatchBranch {
 enum : uint8_t {
-	Patterns, // List
+	Patterns,
 	Guard, // the `when` expression
 	Body,
 };
@@ -293,13 +289,13 @@ enum : uint8_t {
 }
 namespace Constructor {
 enum : uint8_t {
-	Type, // TypeName
+	Type,
 	Parts, // List of patterns and FieldPattern, the last possibly a RestPattern
 };
 }
 namespace FuncType {
 enum : uint8_t {
-	Params, // List of FuncTypeParam
+	Params,
 	Return,
 };
 }
@@ -357,7 +353,7 @@ enum class UnaryOp : uint8_t {
 	Negate,
 	Plus,
 	BitNot,
-	Not, // `not`, `!`
+	Not,
 };
 
 // A tree. Made by the parser (parser.h) and immutable after. Node 0 is the

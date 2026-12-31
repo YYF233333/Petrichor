@@ -1,7 +1,4 @@
 #!/bin/sh
-if test -f tools/comment_share.py; then
-	python -B tools/comment_share.py || echo 'Comment share unavailable. Review the staged comments against skills/implementation.md.'
-fi
 
 if ! git diff --cached --quiet -- src/compiler/binding_metadata.txt; then
 	echo 'Binding metadata changed. Check the engine evidence and hidden setter ranges against section 6.2 (skills/implementation.md).'

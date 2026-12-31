@@ -20,7 +20,6 @@ bool starts_with(std::string_view p_text, std::string_view p_prefix) {
 	return p_text.substr(0, p_prefix.size()) == p_prefix;
 }
 
-// The annotations of each place (old parser.cpp:18-24).
 bool is_class_annotation(std::string_view p_name) {
 	return p_name == "abstract" || p_name == "icon" || p_name == "owner" || p_name == "parent" || p_name == "static_unload" || p_name == "tool";
 }
@@ -45,8 +44,6 @@ bool stands_alone(std::string_view p_name) {
 	return is_group_annotation(p_name) || is_warning_region(p_name);
 }
 
-// Whether an expression that is a name may go on with `p_next`, which
-// `p_after` follows.
 bool continues_name(TokenKind p_next, TokenKind p_after) {
 	switch (p_next) {
 		case TokenKind::Identifier:

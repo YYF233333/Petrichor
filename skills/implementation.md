@@ -1,19 +1,21 @@
-# Implementation
+# 实现与修复
 
-1. Read the clause that the task names in `docs/spec/`, and the cases that cite it in `tests/cases/`. Work out from them what each input gives.
-2. Make the change. [Builds and test runs](build.md) says what to observe first for each kind of change.
-3. Hand over the change, the inputs that show the change with their output before and after, and what is still open.
+动手前，先读 `docs/spec/` 中的相关条款和 `tests/cases/` 中引用这些条款的用例。分清哪些行为由规范规定，哪些可以由实现自行决定。
 
-Where a clean fix reaches beyond the task, bring the lead the affected interface and an example that shows the difference.
+如果修复问题需要改动委托范围以外的接口，先向主控说明哪些接口会受影响，并举例说明改动前后的差别。
 
-## About this code
+## 修改代码
 
-- Check decides behavior once, and Build consumes that decision. A change to what crosses between Lean and C++ has a producer, a consumer and their headers.
-- A host binding added to [binding metadata](../src/compiler/binding_metadata.txt) is traced to the pinned engine and [§6.2](../docs/spec/06-godot-and-project.md), with the evidence for ranges that the dumped API omits. A change to shared generated rows is tried with two API versions.
-- Comment only when the code cannot explain why. The pre-commit check reports the share of comments. New code aims below 10%.
+前端在 `Check` 阶段确定源码的含义，`Build` 阶段直接使用这些结论。修改 Lean 与 C++ 之间传递的数据时，一并核对读写这些数据的代码和双方的头文件。
 
-## Tests
+在[绑定元数据](../src/compiler/binding_metadata.txt)中新增 Godot 接口绑定时，对照项目指定版本的引擎源码和[规范 §6.2](../docs/spec/06-godot-and-project.md#62-调用-godot-原生-api)。如果引擎导出的 API 描述中缺少取值范围，要注明确定该范围的源码依据。改动涉及多个版本共用的自动生成表项时，用两个版本的 API 分别验证。
 
-- An expectation comes from the spec, the engine or real code. A test stays when it protects a rule or a real defect that no other test covers.
-- A new test fails on the commit before the change, at the check that it adds.
-- The report says what ran, where the expectations come from, and what the run could not notice.
+改到哪段代码，就清理那里的旧注释。删去代码已经说清的内容，把仍需保留的约定写进相应的规范或接口文档。遇到同一现象需要区分不同处置办法，或撤掉防护前需要重做对照时，按 [Grey](grey.md) 处理。
+
+## 验证与交付
+
+[构建与测试指南](build.md)说明了不同改动应当先跑哪些检查。从真实工程和引擎行为中选取测试输入，依据适用的规则确定预期结果。
+
+补充回归测试时，先在修复前的版本上运行，确认原来的缺陷确实会使相应的断言失败。
+
+交付时说明改了什么，并用同一份输入展示改动前后的输出。说明跑过哪些检查、预期结果从何而来、哪些问题超出了检查范围，以及还有哪些问题没有解决。
