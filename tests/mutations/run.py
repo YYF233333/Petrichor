@@ -16,8 +16,7 @@ deleted at any time, and is made again.
 
 What a build shows:
 
-- found: a check of what the rules do fails. That is a `#guard` that gives another value, a theorem
-  of SpecAudit, which has the examples of the text, or one of Basis that asks for an answer of Godot.
+- found: a check of what the rules do fails. That is a `#guard` that gives another value or a theorem of SpecAudit.
 - versions: only proofs about our own definitions fail, as where a relation and its function part.
 - broken: something does not compile, or a fingerprint is another one.
 - green: nothing fails.
@@ -85,8 +84,8 @@ LOGS, RECORD = WORK / "logs", WORK / "record.jsonl"
 ROOTS = "lean", "docs", "src", "tests", "build/gen"
 SKIP = {".lake", ".godot", "__pycache__", "bin"}
 MAKES = {"looser": "takes more", "stricter": "refuses more", "other": "does something else"}
-PROVES = {"theorem", "example", "met"}
-CHECKS = PROVES | {"#guard", "asked", "clause"}
+PROVES = {"theorem", "example"}
+CHECKS = PROVES | {"#guard"}
 # In seconds. A mistake can keep Lean busy for ever.
 LIMIT = 900
 
@@ -248,8 +247,6 @@ class Copy:
 ERROR = re.compile(r"^error: ([^\s:]+\.lean):(\d+):\d+: (.*?)(?=^(?:error|warning|info|trace): |^[✖✔ℹ⚠] |^Some required|\Z)", re.M | re.S)
 BUILT = re.compile(r"Built ([\w.]+)")
 FAILED = re.compile(r"^- ([\w.]+)$", re.M)
-# A hypothesis that is an answer of Godot, as `(h : TextToPath gives)`.
-ANSWER = re.compile(r"\((?:\w+ )+: [A-Z][\w.]* gives\)")
 # These say nothing of whether a statement holds: Lean gave up, or the proof names a constructor that the change took out.
 SILENT = re.compile(r"maximum recursion depth|deterministic\) timeout|out of memory|^Unknown (?:constant|identifier)|^Invalid alternative name")
 
@@ -261,11 +258,7 @@ def shown(command, message):
         return "broken"
     if command.word == "#guard":
         return "value" if "did not evaluate to `true`" in message else "broken"
-    if command.word == "asked":
-        return "value" if message.startswith("Godot gives") else "broken"
-    top = command.path.split("/")[0]
-    asks = top == "Basis" and ANSWER.search(command.bare)
-    if top == "SpecAudit" and command.word in PROVES or asks and command.word in PROVES | {"def"}:
+    if command.path.startswith("SpecAudit/") and command.word in PROVES:
         return "value" if re.search(r"^is false", message, re.M) else "proof"
     return "versions" if command.word in PROVES else "broken"
 

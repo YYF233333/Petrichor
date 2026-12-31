@@ -13,7 +13,7 @@ sys.path.insert(0, str(HERE.parents[1] / "src"))
 import lean_source  # noqa: E402
 
 # The libraries that have rules or checks of them.
-OWN = "Types", "Grammar", "Meaning", "SpecAudit", "Basis"
+OWN = "Types", "Grammar", "Meaning", "SpecAudit"
 
 # What continues the previous command at the same indentation.
 GOES_ON = re.compile(r"\||[)\]}⟩]|(?:where|termination_by|decreasing_by|deriving(?! instance)|with|by|else|then|in)\b")
@@ -77,7 +77,7 @@ class Lean:
     @functools.lru_cache(None)
     def tries(self, path):
         """Whether a file is there for its checks, and has no rule."""
-        return path.split("/")[0] in ("SpecAudit", "Basis") or any(c.word == "#guard" for c in self.commands(path))
+        return path.startswith("SpecAudit/") or any(c.word == "#guard" for c in self.commands(path))
 
     def asked(self, kind):
         """The files that a kind of run asks for: the rules with their checks (`own`), the proofs, or all of them. One that only

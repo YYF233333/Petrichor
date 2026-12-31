@@ -17,8 +17,6 @@ on:
       - "tests/core-e/**"
       - "tests/front/**"
       - "docs/spec/0[1-7]-*.md"
-      - "docs/spec/README.md"
-      - "docs/principles.md"
       - "tests/cases/rules.txt"
       - "src/exec/format_gen.py"
       - "src/lean_source.py"

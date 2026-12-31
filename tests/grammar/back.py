@@ -11,9 +11,7 @@ makes larger ones with bodies. Each is read again:
 - another tree: its text has two readings, and the function decides;
 - refused: nothing can be written for this tree.
 
-`DECIDED` has the clauses that decide, each with a test for the trees that it is about. Each is a decision of the language
-and stands among the claims of lean/Basis/Claims/S1.lean. A tree that none of them is about is a decision that nobody
-has seen: it is listed, and the run fails.
+`DECIDED` has the clauses that decide, each with a test for the trees that it is about.
 
 What it leaves out: words that the lists here do not have, and more than one operator of a rank; which words a run of
 characters is (touching.py looks at any two); declarations but for the ones in `members`.

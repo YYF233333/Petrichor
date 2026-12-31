@@ -17,4 +17,3 @@
 1 tcb/check_gaps.py tcb/morgue/gaps_base.txt tcb/morgue/gaps_added.txt
 0 tools/check_lean_modules.py
 0 tests/cases/index.py
-0 tools/claims.py

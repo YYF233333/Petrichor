@@ -31,8 +31,6 @@ theorem someOf_fits {v : DeclView} {Δ : Env} {s : Ty} (t : Ty) (e : shapedEnv v
     · simp [shapedSrc, w n]
   simp [Choice.fitsIn, someOf, Shape.srcs, ty, e, g, Types.fits, Common.check]
 
-/-- **The check asks what the specification does**, on types that a project can have.
-`Basis.Select` goes on from here to `SetterFits` and `GetterFits`. -/
 theorem accessorPass_fits {v : DeclView} {Δ : Env} {set : Bool} {t : Ty} {s : FuncSig}
     (e : shapedEnv v.hier Δ = true) (wt : t ≠ .void → shapedTy v.hier Δ t = true)
     (wr : s.ret ≠ .void → shapedTy v.hier Δ s.ret = true) :

@@ -11,9 +11,6 @@ What `T(e)` does (03 §3.1.2). The rule is a function: it says what happens, and
 
 namespace Types
 
-/-- The parameters of the engine's constructors that take one value of another
-type (thirdparty/godot-cpp/gdextension/extension_api-4-8.json, `builtin_classes`).
-Basis/EngineConstruct.lean asks Godot for every two types. -/
 def Builtin.madeFrom : Builtin → List Builtin
   | .bool => [.int, .float]
   | .int => [.float, .bool, .string]

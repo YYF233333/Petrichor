@@ -21,7 +21,7 @@
 
 改动语言规则时，按[规范变更流程](statements.md#规范变更流程)处理。只改写表述时，核对原有保证是否完整保留。
 
-- `docs/philosophy.md` 说明信念和语言愿景。`docs/principles.md` 记录约束和工程规则。保留已有编号，Lean 会检查引用。
+- `docs/philosophy.md` 说明信念和语言愿景。`docs/principles.md` 记录约束和工程规则。保留已有编号。
 - `docs/spec/` 解释 Lean 规范，从目录中的 `README.md` 进入。
 - `docs/engine-facts.md` 记录引擎依据。更换引擎提交时运行 `tools/update_engine_facts.py`，逐处重读它列出的源码。
 - `docs/how-it-is-built.zh.md` 说明职责、依据和验证边界。`docs/architecture.md` 说明实现决策、约束、源码结构（§2.5）和路线图（§5）。未完工作记在 `BACKLOG.md`。
