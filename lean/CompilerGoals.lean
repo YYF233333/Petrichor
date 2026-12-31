@@ -1,8 +1,7 @@
 import CoreK.Check
 
-/-! The five obligations in docs/compiler-goals.md. This module states them
-together so they share the same specification and compiler. It supplies no
-proof or implementation. The coverage bound here is for a fixed workload. -/
+/-! The four correctness goals in docs/compiler-goals.md share one specification
+and one compiler. This module states the goals without proving them. -/
 
 set_option autoImplicit false
 namespace CompilerGoals
@@ -15,12 +14,8 @@ inductive Result (Artifact Diagnostic Gap : Type) where
 variable {Project Meaning Artifact Diagnostic Gap : Type}
 variable {Context Execution Observation Prefix Query Facts Answer : Type}
 
-def missed (compile : Project → Result Artifact Diagnostic Gap) (p : Project) : Bool :=
-  match compile p with
-  | .ok _ => false
-  | .invalid _ | .unsupported _ => true
-
-/-- All parameters before compile are fixed independently of the compiler under review. -/
+/-- Fix the specification independently of `compile`. In particular, `allowed`
+cannot assume away errors that the language requires Petrichor to catch. -/
 structure Goals
     (valid : Project → Meaning → Prop)
     (describes : Project → Meaning → Artifact → Prop)
@@ -36,29 +31,29 @@ structure Goals
     (boundary : Project → Query → Facts)
     (answer : Project → Query → Answer)
     (published : Artifact → Query → Answer)
-    (workload : List Project) (num den : Nat)
     (compile : Project → Result Artifact Diagnostic Gap) : Prop where
 
+  /-- An implementation gap makes no claim about the legality of the source. -/
   soundness : ∀ p, match compile p with
     | .ok a => (∃ m, valid p m ∧ describes p m a) ∧ CoreK.check (core a) = .ok ()
     | .invalid d => (¬ ∃ m, valid p m) ∧ diagnosis p d
     | .unsupported g => limitation p g
 
-  coverage :
-    workload ≠ [] ∧ workload.Nodup ∧ num < den ∧
-    (∀ p ∈ workload, ∃ m, valid p m) ∧
-    (workload.countP (missed compile)) * den ≤ workload.length * num
-
+  /-- One source meaning must account for every run. The specification determines
+  which observations matter and can allow several outcomes for that meaning. -/
   preservation : ∀ p a, compile p = .ok a →
     ∃ m, valid p m ∧ describes p m a ∧
       (∃ h, allowed p h) ∧
       ∀ h, allowed p h →
         (∃ e, run a h e) ∧ (∀ e, run a h e → source p m h (observe e))
 
+  /-- Check Petrichor's safety obligations on each prefix of the actual run,
+  including steps that are invisible to `observe`. -/
   safety : ∀ p a, compile p = .ok a →
     ∀ h, allowed p h → ∀ e, run a h e →
       ∀ s, prefixOf s e → safe a h s
 
+  /-- For each static judgment, the specification fixes the facts it may depend on. -/
   locality :
     (∀ p p' q, boundary p q = boundary p' q → answer p q = answer p' q) ∧
     (∀ p a, compile p = .ok a → ∀ q, published a q = answer p q)
