@@ -10,7 +10,7 @@ Where a clean fix reaches beyond the task, bring the lead the affected interface
 
 - Check decides behavior once, and Build consumes that decision. A change to what crosses between Lean and C++ has a producer, a consumer and their headers.
 - A host binding added to [binding metadata](../src/compiler/binding_metadata.txt) is traced to the pinned engine and [§6.2](../docs/spec/06-godot-and-project.md), with the evidence for ranges that the dumped API omits. A change to shared generated rows is tried with two API versions.
-- The pre-commit check reports the share of comments. New code aims below 10%.
+- Comment only when the code cannot explain why. The pre-commit check reports the share of comments. New code aims below 10%.
 
 ## Tests
 
