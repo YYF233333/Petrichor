@@ -162,6 +162,8 @@ def dataType? (v : DeclView) (d : DeclId) : Option (Except Reason (DeclId × Dat
     let some t := v.item (.type f .value) | .error (.item (.type f .value))
     return { decl := f, name := v.text x, type := t.ty, written := (v.decl? f).any (·.init) }
   return do
+    if let some bad := Check.layoutFault v d then
+      .error (.here (declPlace v bad))
     if kind == .struct_ then
       let funcs ← (v.membersOf d .func).mapM fun (n, m) => do
         let some e := v.decl? m | .error (.internal (declPlace v m))

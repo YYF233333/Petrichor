@@ -115,79 +115,28 @@ func say(n: int) -> int:
 	return n
 
 
-#> 3.6.2: a case that holds its own enum is made where another case ends it
+#> 3.6.2: a payload enum may not contain itself by value, directly or through `?`
+enum Chain {  #! cycle at `Chain`
+	END,
+	LINK(n: int, next: Chain),
+}
+
+enum Nest {  #! cycle at `Nest`
+	DEEPER(next: Nest?),
+}
+
+enum Never {  #! cycle at `Never`
+	MORE(next: Never),
+}
+
+
+#> 3.6.2: a payload enum may refer to itself through an array
 #> call show()
-#>   Chain.LINK(n = 1, next = Chain.LINK(n = 2, next = Chain.END))
-enum Chain { END, LINK(n: int, next: Chain) }
+#>   Forest.NODE(n = 1, kids = [Forest.LEAF])
+enum Forest { LEAF, NODE(n: int, kids: Array[Forest]) }
 
 @reflect func show() -> void:
-	print(Chain.LINK(n = 1, next = Chain.LINK(n = 2, next = Chain.END)))
-
-
-#> 3.6.2: or where nothing does
-#> call show()
-#>   Nest.DEEPER(next = Some(Nest.DEEPER(next = None)))
-enum Nest { DEEPER(next: Nest?) }
-
-@reflect func show() -> void:
-	print(Nest.DEEPER(next = Some(Nest.DEEPER(next = None))))
-
-
-#> 3.6.2: a case that would have to hold itself without end is never made
-enum Never { MORE(next: Never) }
-
-func more(x: Never) -> Never:
-	return Never.MORE(next = x)  #! lacks at `Never.MORE(next = x)`
-
-
-#> 3.6.2: nor is one that holds such a value, though its enum has another case
-enum Never { MORE(next: Never) }
-
-enum Odd { END, STUCK(by: Never) }
-
-func stuck(x: Never) -> Odd:
-	return Odd.STUCK(by = x)  #! lacks at `Odd.STUCK(by = x)`
-
-
-#> 3.6.2: that other case is made, and the types can be named
-#> call show()
-#>   Odd.END
-#>   None
-#>   Err(1)
-enum Never { MORE(next: Never) }
-
-enum Odd { END, STUCK(by: Never) }
-
-@reflect func show() -> void:
-	print(Odd.END)
-	var none: Never? = None
-	print(none)
-	var failed: Result[Never, int] = Err(1)
-	print(failed)
-
-func passed(x: Never) -> Never:
-	return x
-
-
-#> 3.6.2: `Some` of such a value is not made
-enum Never { MORE(next: Never) }
-
-func some(x: Never) -> Never?:
-	return Some(x)  #! lacks at `Some(x)`
-
-
-#> 3.6.2: nor `Ok`, though an `Err` could be
-enum Never { MORE(next: Never) }
-
-func good(x: Never) -> Result[Never, int]:
-	return Ok(x)  #! lacks at `Ok(x)`
-
-
-#> 3.6.2: nor `Err`, though an `Ok` could be
-enum Never { MORE(next: Never) }
-
-func bad(x: Never) -> Result[int, Never]:
-	return Err(x)  #! lacks at `Err(x)`
+	print(Forest.NODE(n = 1, kids = [Forest.LEAF]))
 
 
 #> 2.1.4.2 3.1.2a: an enum with fields cannot be made from a number

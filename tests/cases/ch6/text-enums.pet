@@ -40,15 +40,17 @@ enum Kind { LOW = 3 }
 #> call show()
 #>   Order.IDLE
 #>   Order.MOVE(to = 3, by = Some(1.0))
-#>   Order.BOTH(first = Order.MOVE(to = 5, by = None), then = [Order.IDLE])
+#>   Order.BOTH(first = Step.MOVE(to = 5, by = None), then = [Order.IDLE])
 enum Kind { LOW = 3, HIGH = 5 }
 
-enum Order { IDLE, MOVE(to: Kind, by: float?), BOTH(first: Order, then: Array[Order]) }
+enum Step { MOVE(to: Kind, by: float?) }
+
+enum Order { IDLE, MOVE(to: Kind, by: float?), BOTH(first: Step, then: Array[Order]) }
 
 @reflect func show() -> void:
 	print(Order.IDLE)
 	print(Order.MOVE(by = 1, to = Kind.LOW))
-	print(Order.BOTH(first = Order.MOVE(to = Kind.HIGH, by = None), then = [Order.IDLE]))
+	print(Order.BOTH(first = Step.MOVE(to = Kind.HIGH, by = None), then = [Order.IDLE]))
 
 
 #> 6.4.2e: a text alone has no quotes

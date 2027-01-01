@@ -60,7 +60,7 @@ def serves (Δ : Env) (m r : MemberKind) : Judge σ Bool := do
       for u in p.bound.uppers do
         if !(← below Δ q.ty (u.ty.subst σ')) then return false
       if !p.bound.caps.all fun c =>
-          (Δ.bound? q.id).any (fun b => decide (b.Grants c.facet)) && (c != .default || Δ.canBuild q.id) then return false
+          (Δ.bound? q.id).any (fun b => decide (b.Grants c.facet)) then return false
     standsFor Δ (F.at G.typeParams).ty G.sig.ty
   | .prop u _, .prop t none => standsFor Δ u t
   | .prop u (some w), .prop t (some x) => do

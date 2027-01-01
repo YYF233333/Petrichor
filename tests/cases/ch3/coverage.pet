@@ -4,7 +4,7 @@ enum Dir { UP, DOWN, NORTH = 0 }
 
 enum Event { None_, Key(code: int, held: bool), Text(value: String?) }
 
-enum Chain { End, Link(tail: Chain) }
+enum Wrap { End, Box(inner: Event) }
 
 struct Flags:
 	var a: bool = false
@@ -71,14 +71,14 @@ func parts(e: Event, o: bool??, pair: Result[bool, bool]) -> void:
 		Ok(false), Err(true): pass
 
 
-#> 3.8.3g 3.8.3d: a type within itself is covered by a branch for the rest of it
-func endless(c: Chain) -> void:
-	match c:
-		Chain.End: pass
-		Chain.Link(tail = _): pass
-	match c:  #! not_exhaustive at `c`
-		Chain.End: pass
-		Chain.Link(tail = Chain.End): pass
+#> 3.8.3g 3.8.3d: a nested enum is covered by a wildcard for its inner value, not by one case alone
+func nested_enum(w: Wrap) -> void:
+	match w:
+		Wrap.End: pass
+		Wrap.Box(inner = _): pass
+	match w:  #! not_exhaustive at `w`
+		Wrap.End: pass
+		Wrap.Box(inner = Event.None_): pass
 
 
 enum Digit { D0, D1, D2, D3, D4, D5, D6, D7, D8, D9 }

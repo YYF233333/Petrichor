@@ -20,10 +20,8 @@ where code : Front.BodyId := ⟨Front.Sample.dGet, .func⟩
 
 def nodeTy : Ty := .cls (.engine (nameOf "Node")) []
 
-/-- That a type is ordered and can be built, as `sort` and `S()` demand it. -/
-def demands (t : Ty) : Judge Unit Unit := do
+def demands (t : Ty) : Judge Unit Unit :=
   Judge.demand (Front.mayHave [] .ord t) (.lacks t .ord) place
-  Judge.demand (Front.mayBuild [] (fun _ => true) t) (.lacks t .finite) place
 
 #guard ((demands (.struct_ Front.Sample.s [])).run legal ()).2 = []
 #guard ((demands nodeTy).run legal ()).2.map (·.issue) = [.lacks nodeTy .ord]

@@ -52,7 +52,7 @@ private theorem sync_go (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid
   have stepK : tK (kprog cx es) h (ks, tr) = ({ ks with stack := [f] }, tr) := by
     rw [tK_quiet hrun (by simp [eventK, hrun, hstack, hblk, hpc, hed])
       (by simp [waitsK, hrun, hstack, hblk, hpc, hed])]
-    simp [step, hrun, hstack, hblk, hpc, execEdge, hed, hcv, caseTag, caseHeld, Value.shell, eraseAll, ExecCtx.tag, findArm, takeArm, goto, Program.entry,
+    simp [step, hrun, hstack, hblk, hpc, execEdge, hed, hcv, caseTag, ExecCtx.tag, findArm, takeArm, goto, Program.entry,
       A.entry, S.entry, hg, hps, evalAtoms, Env.bind, f]
   rw [stepK]
   have hk := Af.kont

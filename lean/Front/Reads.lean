@@ -154,9 +154,4 @@ type without a shape comes from no checked code, and nothing is said of it. -/
 def mayHave (Δ : Env) (P : Facet) (t : Ty) (v : DeclView) : Bool :=
   !shapedTy v.hier Δ t || has v.hier Δ P t
 
-/-- A value of `t` can be built from values of the parameters in `Φ`, or an error
-leaves it open. -/
-def mayBuild (Δ : Env) (Φ : TypeParamId → Bool) (t : Ty) (v : DeclView) : Bool :=
-  !shapedTy v.hier Δ t || finite v.hier Φ t
-
 end Front

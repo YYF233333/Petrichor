@@ -276,7 +276,7 @@ def mayPack (p : CoreK.Program) (t : CoreK.TyId) : Bool :=
 /-- A copy of a value of the type can fail: it can find an object that takes no more references (`can_refuse` in
 src/library/bind.cpp). A container and a `Variant` are held as they are. -/
 def canRefuse (p : CoreK.Program) (t : CoreK.TyId) : Bool :=
-  (t :: p.contained t p.boxed).any fun u => match p.kindOf u with
+  (t :: p.contained t).any fun u => match p.kindOf u with
     | .cls .task => false
     | .cls _ => p.owns u
     | _ => false

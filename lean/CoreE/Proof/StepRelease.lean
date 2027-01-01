@@ -483,9 +483,6 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
       (execEdge (kprog cx es) ks fr [] (h tr), tr) := by
     simp [single, tK, tstep, traced, eventK, waitsK, step, hblk, hpc, ed, ks]
   have hk : cx.p.sigma.kindOf (T (σ a.tag)) = .opt cls := kind
-  have fit := (F.scrutinee hblk hpc ed (by simp [Program.entry, A.entry, S.entry]) S.lowered.types A.value.1).2
-  have shell : a.val.shell = [] := by
-    rcases fits_opt (p := kprog cx es) (by rw [kindOf_entries]; exact hk) fit with e | ⟨_, e, -⟩ <;> rw [e] <;> rfl
   -- What theorem 1 says of a `case` leaves two shapes.
   have casesVal : (caseTag a.val = some ("Empty", []) ∧ a.val.tokens = []) ∨
       ∃ v, caseTag a.val = some ("Full", [v]) ∧ a.val.tokens = v.tokens := by
@@ -499,7 +496,6 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
       · rename_i e; cases hf; exact .inr ⟨(beq_iff_eq.mp e).symm, hn⟩
       · cases hf
     have htok : a.val.tokens = ws.flatMap Value.tokens := by
-      rw [shell, List.nil_append] at htok
       refine htok.resolve_right fun ⟨⟨i, e⟩, _⟩ => ?_
       rw [e] at hct
       cases hct
@@ -522,7 +518,7 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
     refine .inr (.one (fun _ => rfl) ?_)
     rw [tE_quiet A.run (by simp [eventE, A.run, A.he, none]) (by simp [waitsE, A.run, A.he, none]), stepK]
     simp only [stepE, A.run, A.he, cleanE, none]
-    simp [execEdge, hblk, ed, A.value.1, empty, caseHeld, shell, eraseAll,
+    simp [execEdge, hblk, ed, A.value.1, empty,
       find, takeArm, goto, hn, ps, evalAtoms, Env.bind, ks, single]
     simpa only [A.run, single] using A.dropped (store := st.store) (tr := tr) S.lowered R.target perm
   · have arm : #[z] ∈ blk.edge.armBinds.toList := by simp [ed, releaseArms, Edge.armBinds]
@@ -547,7 +543,7 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
       simp [Program.entry, A.entry, S.entry, hd]
     have moved : tK (kprog cx es) h (single fr st.store tr) = single f st.store tr := by
       rw [stepK]
-      simp only [execEdge, hblk, ed, A.value.1, full, caseHeld, shell, eraseAll, ite_self, find]
+      simp only [execEdge, hblk, ed, A.value.1, full, find]
       simp [takeArm, goto, hd', hps, evalAtoms, evalAtom, Env.bind_one, Env.get_set_eq zb, ks, single, f]
     exact .prepend (fun _ => rfl) moved rfl (rel_code (o := o) (w := v) S (moved ▸ F.step) Af R (by simp [relClass, LCx.sig] at kind ⊢; simp [kind]) (by rw [kind]; exact ⟨full, htok⟩) hd
         (Env.get_set_eq ob) (Or.inr rfl) code)

@@ -34,18 +34,18 @@
   44:21        [782,783)    named_arg          z
   45:21        [810,811)    duplicate          x = 2
   46:13        [830,837)    missing_fields     (y = 2)
-  62:20        [1203,1204)  duplicate          A }
-  66:23        [1263,1264)  duplicate          n: int)
-  88:8         [1669,1672)  no_self            own
-  89:8         [1681,1685)  no_self            self
-  90:2         [1692,1702)  no_self            own_method
-  94:28        [1793,1797)  not_below          Item
-  94:50        [1815,1820)  not_below          Node?
-  103:34       [2069,2074)  mismatch           shows
-  114:10       [2320,2322)  no_body            super.answer()
-  122:7        [2452,2457)  modifier           _init
-  134:4        [2716,2720)  ambiguous_member   turn
-  141:15       [2854,2857)  not_bound          Ord
+  62:20        [1176,1177)  duplicate          A }
+  66:23        [1236,1237)  duplicate          n: int)
+  88:8         [1642,1645)  no_self            own
+  89:8         [1654,1658)  no_self            self
+  90:2         [1665,1675)  no_self            own_method
+  94:28        [1766,1770)  not_below          Item
+  94:50        [1788,1793)  not_below          Node?
+  103:34       [2042,2047)  mismatch           shows
+  114:10       [2293,2295)  no_body            super.answer()
+  122:7        [2425,2430)  modifier           _init
+  134:4        [2689,2693)  ambiguous_member   turn
+  141:15       [2827,2830)  not_bound          Ord
 
 ## ch2/override.pet, line 289 blank
 # As written, the only report is syntax at byte 7125 on line 289. Both missed

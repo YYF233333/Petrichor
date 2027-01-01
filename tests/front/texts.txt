@@ -579,10 +579,6 @@ Two values of type "Node" cannot be compared with "<".
                 ^^^^^
 "Task[int]" cannot be converted to "Variant".
 
-    return Never.MORE(next = x)
-                     ^^^^^^^^^^
-No value of type "Never" can ever be complete, because it always holds another one.
-
     key[Full]()
         ^^^^
 "Full" cannot be the key of a dictionary that the engine uses too.
@@ -611,6 +607,10 @@ No value of type "Never" can ever be complete, because it always holds another o
           ^^^^
 "Door" extends itself: "Door", "Gate", "Door".
 
+    struct Loop:
+           ^^^^
+"Loop" contains itself by value.
+
     var a := Whole.new().m
         ^
 The type of "a" depends on itself: "a", "m", "a". Write one of the types.
@@ -622,6 +622,10 @@ The type of "a" depends on itself: "a", "m", "a". Write one of the types.
     const Round = Other
           ^^^^^
 "Round" is defined by itself: "Round", "Other", "Round".
+
+    struct Ping:
+           ^^^^
+"Ping" contains itself by value: "Ping", "Pong", "Ping".
 
 ## needs_type
 

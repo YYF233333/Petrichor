@@ -417,12 +417,7 @@ def Program.visitParts (p : Program) (target : Option TyId) :
     let parts := match k with | .seg _ => [] | _ => k.parts
     (parts.foldlM (p.visitParts target n (t :: path)) done).map (t :: ·)
 
-/-- A recursive declaration has its own node. Covariant sums stay inline:
-a view of their arguments must preserve the layout. -/
-def Program.boxed (p : Program) (t : TyId) : Bool :=
-  (p.nameOf t).any fun n => !covariantSum n && (p.visitParts (some t) (p.types.size + 1) [] [] t).isNone
-
-/-- A value carries a holding if it reaches a held leaf or a cycle of parts (§8.2.1). -/
+/-- A value carries a holding if it reaches a held leaf (§8.2.1). -/
 def Program.owns (p : Program) (t : TyId) : Bool :=
   (p.visitParts none (p.types.size + 1) [] [] t).isNone
 
@@ -1789,6 +1784,7 @@ def checkTypes (p : Program) : CheckM Unit :=
         | _ => false
       | _ => true) {} .sigma "option" fun _ => "Option must declare None() and Some(T)"
     let parts := (p.kindOf t).parts
+    req (p.visitParts (some t) (p.types.size + 1) [] [] t).isSome {} .sigma "cycle" fun _ => s!"type {k} contains itself by value"
     req (p.owns t || !parts.any p.owns) {} .sigma "owns" fun _ => s!"type {k} carries no holding, but a part of it does"
     req (!parts.contains noRef) {} .sigma "part" fun _ => s!"the type table lacks the type of a part of type {k}"
     req (parts.all (p.partOk (p.kindOf t))) {} .sigma "part" fun _ => s!"type {k} has Ctx, a slot's content or a borrow as a part"
