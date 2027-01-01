@@ -160,11 +160,11 @@ def slot (t : Tables) (d : Drive) (s : CoreK.Storage) (key : List Value) : Excep
     return ((w.array? v).bind fun xs => if i.toInt < 0 then none else xs[i.toInt.toNat]?).bind (seen v)
   | "dict.size", [v] => return (w.dict? v).map fun es => .int (.ofNat es.size)
   | "dict.has", [v, k] => return some (.bool (w.entry? v k).isSome)
-  | "dict.value", [v, k] | "dict.key", [v, k] =>
+  | "dict.value", [v, k] =>
     let some es := w.dict? v | return none
-    let some (l, x) := (w.entry? v k).bind (es[·]?) | return some none_
+    let some (_, x) := (w.entry? v k).bind (es[·]?) | return some none_
     let inner := match typeOf p 64 s.content with | some (.option t) => t | _ => .void
-    return (w.read v inner (if s.name == "dict.key" then l else x)).map some_
+    return (w.read v inner x).map some_
   | name, key =>
     match variable? "rt.binding_live." name, key with
     | some _, [v] => return some (.bool (← live w v))
@@ -312,7 +312,7 @@ def packedMethod (w : World) (t : Types.Builtin) (name : String) (xs : Array Val
   let same (a b : Value) : Bool := match a, b with
     | .float a, .float b => Ops.eqFloat (.ofBits a) (.ofBits b)
     | a, b => a == b
-  let less (a b : Value) : Bool := w.less w.deep [] a b == some true
+  let less (a b : Value) : Bool := w.less w.deep a b == some true
   let first (x : Value) (places : List Nat) : Packed :=
     .value (.int ((places.find? fun j => same (narrow (some t) x) (xs[j]?.getD .unit)).map Int64.ofNat |>.getD (-1)))
   let from_ (i : Int64) : Int := if i.toInt < 0 then i.toInt + n else i.toInt
@@ -401,20 +401,20 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "seg.located", [v, _] => give w [v]
   | "dict.check_key", [_, _] => give w []
   | "value.copy", [v] => held (w, v)
-  | "value.eq", [a, b] => give w [.bool (w.alike false w.deep [] a b)]
+  | "value.eq", [a, b] => give w [.bool (w.alike false w.deep a b)]
   | "value.eq_to", [a, b] =>
     let (s, t) := (← targ 0, ← targ 1)
     give w [.bool (w.equal s t a b (numbers := s.peel.2 != .variant && t.peel.2 != .variant))]
-  | "value.less", [a, b] => match w.less w.deep [] a b with
+  | "value.less", [a, b] => match w.less w.deep a b with
     | some x => give w [.bool x]
     | none => fails "CyclicOrder"
-  | "value.at_most", [a, b] => match w.less w.deep [] a b with
+  | "value.at_most", [a, b] => match w.less w.deep a b with
     | some x => give w [.bool (x || w.equal .void .void a b)]
     | none => fails "CyclicOrder"
   | "value.text", [v] =>
     let some id := r.targs[0]? | throw "value.text without a type"
     give w [.text .string (w.shown (shape p 64 id) v)]
-  | "value.freeze", [v] | "value.constant", [v] => held (w.freeze v)
+  | "value.constant", [v] => held (w.freeze v)
   | "value.hand_out", [v, .bool writable] =>
     if writable then give w [v] else
     let (w, x) := w.handOut v
@@ -519,16 +519,25 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
     | none => give w [none_]
     | some (j, l, x) =>
       give (w.setDict v (es.eraseIdxIfInBounds j)) [some_ (.product [some_ (seenAs (← targ 0) l), some_ (seenAs (← targ 1) x)])]
+  | "dict.key", [v, k] =>
+    let some es := w.dict? v | throw "dict.key: no dictionary"
+    match (w.entry? v k).bind (es[·]?) with
+    | none => give w [none_]
+    | some (l, _) => held (w, some_ (seenAs (← targ 0) l))
   | "dict.key_refs", [v] | "dict.value_refs", [v] =>
     let some es := w.dict? v | throw s!"{r.name}: no dictionary"
     let keys := r.name == "dict.key_refs"
     let item ← targ (if keys then 0 else 1)
     let some xs := es.mapM (fun (k, x) => w.read v item (if keys then k else x)) | fails "ElementType"
     let (w, refs) := w.newBox (.array (xs.map fun x => .product [x])) (.array (.record [] [item]))
-    held (w.onBox refs ({ · with readOnly := keys || w.readOnly v }), refs)
-  | "dict.keys", [v] =>
+    held (w.onBox refs ({ · with readOnly := w.readOnly v }), refs)
+  | "dict.raw.keys", [v] | "dict.keys", [v] =>
     let some es := w.dict? v | throw "dict.keys: no dictionary"
-    held (w.newBox (.array (es.map (·.1))) (.array (← targ 0)))
+    let (w, ks) := es.foldl (init := (w, #[])) fun (w, ys) (k, _) =>
+      let (w, y) := w.handOut k
+      (w, ys.push y)
+    let array : Ty ← if r.name == "dict.raw.keys" then pure (.builtin .bareArray) else pure (.array (← targ 0))
+    held (w.newBox (.array ks) array)
   | "dict.raw.values", [v] | "dict.values", [v] =>
     let some es := w.dict? v | throw "dict.values: no dictionary"
     let (w, es) := w.handOutEntries es

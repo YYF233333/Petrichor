@@ -474,7 +474,7 @@ def bareMerged : Entry where
     | _, _ => none
 
 def rawKeys : Form [.builtin .bareDict] (.array .variant) :=
-  of1 asArray <| of1 (⟨`Dictionary.keys⟩ : Row [.builtin .bareDict] (.builtin .bareArray)) (.arg 0)
+  of1 asArray (of1 Library.dict_raw_keys (.arg 0))
 
 def bareKeys : Column (.builtin .bareDict) .variant :=
   ⟨.variant, rawKeys, of2 (arrayRead .variant) (.arg 0) (.arg 1)⟩

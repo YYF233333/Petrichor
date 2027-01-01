@@ -97,8 +97,6 @@ struct TypeRecord {
 
 	bool is_context() const { return role == k::SumRole::CONTEXT; }
 
-	const Slot *data(const Slot *p_at) const { return p_at; }
-
 	// A payload can tell its own case. Other arms write their discriminator.
 	bool writes_tag(const Case &p_case) const { return tagged || (payload != NO_FORM && p_case.parts.empty()); }
 	void mark(const Case &p_case, Slot *r_slots) const {

@@ -70,14 +70,6 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard canMeet G [] (Itf 205) (Itf 206)
 #guard canMeet G [] (.cls (.script (did 221)) []) (Itf 205)
 
-#guard canMeet NoMembers [] MyCtrl Control
-#guard canMeet NoMembers [] Control MyCtrl
-#guard !canMeet NoMembers [] Node2D Control
-#guard canMeet NoMembers [] A I
-#guard canMeet NoMembers [] MyCtrl Button
-#guard canMeet NoMembers [] Button (Itf 211)
-#guard canMeet NoMembers [] (Itf 200) (Itf 205)
-
 #eval CheckTotal.assertCleanClosure
   [``Types.satisfies, ``Types.replaces, ``Types.fulfils, ``Types.canMeet]
   [`Types]

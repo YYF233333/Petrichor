@@ -37,8 +37,6 @@ def noDecls : Hier where
   engineEnum? _ _ := none
   fieldTy? _ _ := none
   caseNumber? _ _ := none
-  memberNames _ := []
-  member? _ _ := none
   declCount _ := 0
 
 /-! ## What is known -/

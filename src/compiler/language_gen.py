@@ -366,6 +366,7 @@ BY_HAND = {
     "Dictionary[K, V].is_typed(), is_typed_key(), is_typed_value(), is_same_typed(Dictionary), is_same_typed_key(Dictionary), is_same_typed_value(Dictionary)": ENGINE,
     "Dictionary[K, V].get_typed_key_builtin(), get_typed_value_builtin(), get_typed_key_class_name(), get_typed_value_class_name(), get_typed_key_script(), get_typed_value_script()": ENGINE,
     "{a: b}": LITERAL,
+    "Dictionary.keys()": WORDS,
     "Dictionary.values()": WORDS,
     "Dictionary.duplicate(bool = false)": WORDS,
     "Dictionary.merged(Dictionary[J, U], bool = false)": WORDS,

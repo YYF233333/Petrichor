@@ -1252,7 +1252,6 @@ void Runtime::seal_owner(Ctx p_owner) {
 	if (it == syncs.end()) {
 		return;
 	}
-	it->second.closed = true;
 	std::vector<TaskRecord *> direct;
 	for (auto &[_, child] : it->second.children) {
 		if (cancel_task(child, REQUESTED)) {
@@ -1265,13 +1264,13 @@ void Runtime::seal_owner(Ctx p_owner) {
 Runtime::DirectOwner Runtime::direct_owner_locked(TaskRecord *p_task) {
 	if (p_task->root) {
 		const auto it = roots.find(p_task->root);
-		return it == roots.end() ? DirectOwner{} : DirectOwner{ &it->second, it->second.closed, nullptr };
+		return it == roots.end() ? DirectOwner{} : DirectOwner{ &it->second, nullptr };
 	}
 	if (p_task->owner_task) {
-		return DirectOwner{ &p_task->owner_task->owned, p_task->owner_task->closing(), p_task->owner_task };
+		return DirectOwner{ &p_task->owner_task->owned, p_task->owner_task };
 	}
 	const auto it = syncs.find(p_task->owner_id);
-	return it == syncs.end() ? DirectOwner{} : DirectOwner{ &it->second, it->second.closed, nullptr };
+	return it == syncs.end() ? DirectOwner{} : DirectOwner{ &it->second, nullptr };
 }
 
 void Runtime::erase_owner_if_idle_locked(TaskRecord *p_task) {
@@ -1304,7 +1303,6 @@ std::vector<TaskRef> Runtime::close_root(uint64_t p_binding) {
 		}
 		std::vector<TaskRecord *> direct;
 		if (root_it != roots.end()) {
-			root_it->second.closed = true;
 			for (auto &[_, t] : root_it->second.children) {
 				if (cancel_task(t, OWNER_FREED)) {
 					direct.push_back(t);
@@ -1855,9 +1853,6 @@ void Runtime::step_batch(ThreadWork &r_work) {
 			it->second.unwatch_all(drop_outside);
 			wait_node = waits.extract(it);
 		}
-		if (!wait_node) {
-			continue;
-		}
 		exec::Outcome out;
 		bool cancelled = false;
 		uint64_t reason = 0;
@@ -2006,7 +2001,6 @@ void Runtime::finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outco
 			seal_owner(p_owner);
 		}
 		if (const auto it = syncs.find(p_owner.id()); it != syncs.end()) {
-			it->second.closed = true;
 			if (!it->second.children.empty()) {
 				for (auto &[_, c] : it->second.children) {
 					children.emplace_back(c);

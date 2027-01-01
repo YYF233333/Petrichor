@@ -341,25 +341,6 @@ def align : Nat → V → V
   | 0, v => v
   | n + 1, v => .some (align n v)
 
-def equalAt (a b : Ty) (x y : V) : Except Stop Bool :=
-  let (m, n) := (a.layerCount, b.layerCount)
-  go (max m n) a.peel.2 b.peel.2 (align (n - m) (withTags a x)) (align (m - n) (withTags b y))
-where
-  go : Nat → Ty → Ty → V → V → Except Stop Bool
-    | n + 1, s, t, .some x, .some y => go n s t x y
-    | 0, s, t, x, y => do
-      if s == .variant || t == .variant || s == .builtin .bareArray || t == .builtin .bareArray ||
-          s == .builtin .bareDict || t == .builtin .bareDict then
-        match native x, native y with
-        | .int i, .float f | .float f, .int i => return a != .variant && mixed i (.ofBits f) == .eq
-        | u, v => return (← cmp false u v) == .eq
-      match x, y with
-      | .int i, .float f | .enum_ _ i, .float f | .float f, .int i | .float f, .enum_ _ i =>
-        return mixed i (.ofBits f) == .eq
-      | .enum_ _ i, .int j | .int i, .enum_ _ j => return i == j
-      | _, _ => return (← cmp false x y) == .eq
-    | _, _, _, x, y => do return (← cmp false x y) == .eq
-
 /-- Godot 6b1d992, core/variant/variant.h:96-143. -/
 def kindId : Builtin → Int64
   | .bool => 1 | .int => 2 | .float => 3 | .string => 4
@@ -853,18 +834,6 @@ outside the rotation domain (6b1d992 core/math/quaternion.h:97-108,
 quaternion.cpp:78-85,132-136, basis.cpp:113-119,130-132,715-717). -/
 def nearUnit (n : Float32) : Bool := (n - 1).abs < 0.001
 
-def determinant (m : Matrix) := dot (column m 0) (cross (column m 1) (column m 2))
-
-def isRotation (m : Matrix) : Bool :=
-  let x := column m 0
-  let y := column m 1
-  let z := column m 2
-  let n := dot x x
-  let eps : Float32 := 0.00001
-  let same (v : Vec) := (n - dot v v).abs < max eps (eps * n)
-  nearUnit (determinant m) && same y && same z &&
-    (dot x y).abs < eps && (dot x z).abs < eps && (dot y z).abs < eps
-
 def rotate (q v : Vec) (back : Bool) : Except Stop Vec := do
   unless nearUnit (dot q q) do throw .later
   let u := if back then (q.take 3).map (-·) else q.take 3
@@ -884,37 +853,6 @@ def matrix (t : Builtin) (m : Matrix) (o : Vec) : V :=
   | .transform2D => .parts t ((m ++ [o]).map (point .vector2))
   | .projection => .parts t (m.map (point .vector4))
   | _ => basis
-
-/-- Godot 6b1d992, core/math/basis.cpp:56-72,400-411,715-747,829-838,911-921. -/
-def rotation (q : Vec) : Matrix :=
-  let x := coord q 0
-  let y := coord q 1
-  let z := coord q 2
-  let w := coord q 3
-  let s := 2 / dot q q
-  let a := x*s
-  let b := y*s
-  let c := z*s
-  [[1-(y*b + z*c), x*b + w*c, x*c - w*b],
-   [x*b - w*c, 1-(x*a + z*c), y*c + w*a],
-   [x*c + w*b, y*c - w*a, 1-(x*a + y*b)]]
-
-def quaternion (m : Matrix) : Except Stop Vec := do
-  unless isRotation m do throw .later
-  let a (i j : Nat) := coord (column m j) i
-  let trace := a 0 0 + a 1 1 + a 2 2
-  if trace > 0 then
-    let root := (trace+1).sqrt
-    let s := 0.5/root
-    return [(a 2 1-a 1 2)*s, (a 0 2-a 2 0)*s, (a 1 0-a 0 1)*s, root*0.5]
-  else
-    let i := [1,2].foldl (fun i j => if a i i < a j j then j else i) 0
-    let j := (i+1)%3
-    let k := (i+2)%3
-    let root := (a i i - a j j - a k k + 1).sqrt
-    let s := 0.5/root
-    let q := [0,0,0,(a k j - a j k)*s]
-    return ((q.set i (root*0.5)).set j ((a j i + a i j)*s)).set k ((a k i + a i k)*s)
 
 def move (m : Matrix) (o : Vec) (back : Bool) (x : Vec) : Vec :=
   if back then m.map (dot · (if o.isEmpty then x else sub x o))
@@ -1121,10 +1059,6 @@ def found (name : Lean.Name) (op : DictOp) (ps : Entries) (k v : V) (i : Nat) : 
 
 /-! ## Conversion, bulk writes and ordering (§4.5.1) -/
 
-def fieldsOf : Ty → Ty × Ty
-  | .dict k v => (k, v)
-  | _ => (.variant, .variant)
-
 /-- Receive one item, including a value coming out of a bare container (§6.1.2).
 A float must already be integral for reception as an int, unlike explicit int(f). -/
 def receive (domain : Domain) (name : Lean.Name) (s t : Ty) (x : V) : Except Stop V := do
@@ -1323,7 +1257,7 @@ def rule (name : Lean.Name) (ps : List Ty) (result : Ty) : Rule :=
   | `Err => .build .err
   | `make | .str `make _ => .make
   | `view | `borrow | `value.copy => .build .identity
-  | `value.freeze | `value.deep_copy | `value.deep_copy_resources => .build .copy
+  | `value.deep_copy | `value.deep_copy_resources => .build .copy
   | `variant.of | `variant.inspect | `container.bare | `array.raw => .build .native
   | `native.option | `native.inspect => .build .open_
   | `open.default => .effect
@@ -1368,7 +1302,7 @@ def rule (name : Lean.Name) (ps : List Ty) (result : Ty) : Rule :=
   | `array.get | `array.insert | `array.remove | `packed.insert
   | `packed.remove | `array.pop | `array.reverse | `array.fill | `array.resize | `packed.resize
   | `array.swap_all | `array.concat | `array.append_array | `array.assign | `array.slice
-  | `dict.size | `Dictionary.size | `dict.keys | `Dictionary.keys | `dict.values | `dict.raw.values
+  | `dict.size | `Dictionary.size | `dict.keys | `Dictionary.keys | `dict.raw.keys | `dict.values | `dict.raw.values
   | `dict.swap_all | `dict.key | `dict.has | `dict.raw.has | `dict.has_all | `dict.raw.has_all
   | `Dictionary.has_all | `dict.get | `dict.put | `dict.erase
   | `dict.raw.erase | `dict.get_or_add | `dict.get_or_put | `array.find | `packed.find

@@ -189,8 +189,6 @@ bool packed_of(const Type &p_type, const Array &p_items, Slot *r_slot) {
 	return valid;
 }
 
-// Out of a constant or the key of a dictionary the item comes as an array of
-// its own, so that nobody changes what is frozen (spec §4.4.4 point 2).
 FaultKind rows::packed_item(const Type &P, List a0, int64_t a1, Slot *r0) {
 	const Array &array = a0.shared();
 	const Variant &item = *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&array, a1));

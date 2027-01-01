@@ -439,11 +439,6 @@ def tryLink (c : Cx) (l : Loc) (b : Base) (pre : Expr) (ls : List Link) (orType 
 
 /-! ## Loops -/
 
-def rootName? : Expr → Option Types.NameId
-  | .paren _ e | .postfix _ e _ => rootName? e
-  | .name _ x => some x
-  | _ => none
-
 /-- The code of a loop at `n`. -/
 def _root_.Check.Cx.inLoop (c : Cx) (n : UInt32) : Cx :=
   { c with inside := { c.inside with loop := some n } }

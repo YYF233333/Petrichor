@@ -146,28 +146,25 @@ def paired {α : Type} (goes : α → α → Bool) : List α → List α → Boo
   | [], ys => ys.isEmpty
   | x :: xs, ys => ys.zipIdx.any fun (y, i) => goes x y && paired goes xs (ys.eraseIdx i)
 
-/-- §4.4.2 §4.4.2b §4.4.2c §4.4.2d §4.4.2e §4.4.2f §4.4.2h §4.4.3.1 Whether two values are equal, or the same key (`key`). `seen` has the pairs of
-containers on the way here: where a pair comes again, nothing on this circle has told them
-apart. -/
-def alike (w : World) (key : Bool) : Nat → List (Value × Value) → Value → Value → Bool
-  | 0, _, _, _ => false
-  | fuel + 1, seen, a, b => match bare a, bare b with
+/-- §4.4.2 §4.4.2b §4.4.2c §4.4.2d §4.4.2e §4.4.2f §4.4.2h §4.4.3.1 Whether two values are equal, or the same key (`key`), within bounded container depth. -/
+def alike (w : World) (key : Bool) : Nat → Value → Value → Bool
+  | 0, _, _ => false
+  | fuel + 1, a, b => match bare a, bare b with
     | .unit, .obj 0 | .obj 0, .unit => !key
     | .int m, .int n => m == n
     | .float a, .float b => sameFloat key a b
     | .engine t ms, .engine u ns => t == u && sameWords key t ms ns
     | .text k s, .text l t => sameText k s l t
-    | .pair a as, .pair b bs => alike w key fuel seen a b && alike w key fuel seen as bs
-    | .arm s a, .arm t b => s == t && alike w key fuel seen a b
+    | .pair a as, .pair b bs => alike w key fuel a b && alike w key fuel as bs
+    | .arm s a, .arm t b => s == t && alike w key fuel a b
     | .handle m, .handle n =>
-      let pair := (Value.handle m, Value.handle n)
-      if seen.contains pair || (key && m == n) then true else
-      let go := alike w key fuel (pair :: seen)
+      if key && m == n then true else
+      let go := alike w key fuel
       match w.boxes[m]?, w.boxes[n]? with
       | some a, some b => a.packed == b.packed && match a.items, b.items with
         | .array xs, .array ys => xs.size == ys.size && (xs.zip ys).all fun (x, y) => go x y
         | .dict ds, .dict es => ds.size == es.size
-            && paired (fun (k, x) (l, y) => alike w true fuel (pair :: seen) k l && go x y) ds.toList es.toList
+            && paired (fun (k, x) (l, y) => alike w true fuel k l && go x y) ds.toList es.toList
         | _, _ => false
       | _, _ => false
     | a, b => a.unbind == b.unbind
@@ -183,7 +180,7 @@ def beside (w w' : World) : World :=
 /-- §4.4.3.2 Whether `a` in `w` and `b` in `w'` are the same key. -/
 def sameKey (w w' : World) (a b : Value) : Bool :=
   let both := w.beside w'
-  both.alike true both.deep [] a (mapThings (fun | .handle n => .handle (n + w.boxes.size) | v => v) b)
+  both.alike true both.deep a (mapThings (fun | .handle n => .handle (n + w.boxes.size) | v => v) b)
 
 /-- §4.4.3.2 What a hash has to keep, whatever it works out: at any two moments of a run, the same key has the same hash. -/
 def IsHash (h : World → Value → UInt64) : Prop := ∀ w w' a b, sameKey w w' a b = true → h w a = h w' b
@@ -196,18 +193,17 @@ inductive Look where
 /-- §4.4.4.1b Whether two values are alike to the engine (6b1d992 core/variant/variant.cpp:2842, 3209 and 3433, core/variant/array.cpp:189 and
 core/variant/dictionary.cpp:384). A dictionary has another hash where its entries stand in another order. A `String` and a `StringName` have one
 hash, and are the same as a key, also in a dictionary that is a key itself, but not as an item. That two others have one hash by chance is left
-out, and so is that the engine looks no deeper than a hundred containers. `seen` as for `alike`. -/
-def hostAlike (w : World) : Nat → List (Value × Value) → Look → Value → Value → Bool
-  | 0, _, _, _, _ => false
-  | fuel + 1, seen, look, a, b => match bare a, bare b with
+out, and so is that the engine looks no deeper than a hundred containers. -/
+def hostAlike (w : World) : Nat → Look → Value → Value → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, look, a, b => match bare a, bare b with
     | .float a, .float b => sameFloat (look != .inner) a b
     | .engine t ms, .engine u ns => t == u && sameWords true t ms ns
     | .text k s, .text l t => if look == .inner then k == l && s == t else sameText k s l t
     | .unit, .bool false | .bool false, .unit => look == .hash
     | .handle m, .handle n =>
-      let pair := (Value.handle m, Value.handle n)
-      if seen.contains pair || m == n then true else
-      let go := hostAlike w fuel (pair :: seen)
+      if m == n then true else
+      let go := hostAlike w fuel
       match w.boxes[m]?, w.boxes[n]? with
       | some a, some b => a.packed == b.packed && match a.items, b.items with
         | .array xs, .array ys =>
@@ -223,7 +219,7 @@ def hostAlike (w : World) : Nat → List (Value × Value) → Look → Value →
 def entry? (w : World) (box k : Value) : Option Nat := do
   let es ← w.dict? box
   let own := (w.box? box).any (·.ty == .builtin .bareDict)
-  es.findIdx? fun (l, _) => if own then w.hostAlike w.deep [] .hash l k && w.hostAlike w.deep [] .key l k else w.alike true w.deep [] l k
+  es.findIdx? fun (l, _) => if own then w.hostAlike w.deep .hash l k && w.hostAlike w.deep .key l k else w.alike true w.deep l k
 
 /-- §3.5.1e2 §4.4.2b Make the innermost tag explicit and add any missing outer layers. -/
 def layered (s t : Ty) (v : Value) : Value :=
@@ -253,34 +249,32 @@ def equal (w : World) (s t : Ty) (a b : Value) (numbers : Bool := true) : Bool :
   match bareOnes (payloads a b) with
   | some (.int i, .float x) => numbers && Ops.eqIntFloat i (.ofBits x)
   | some (.float x, .int i) => numbers && Ops.eqIntFloat i (.ofBits x)
-  | _ => w.alike false w.deep [] a b
+  | _ => w.alike false w.deep a b
 
 /-- §3.2.4 §4.5.1f3 Whether an item of the type `t` is the `x` of the type `s` that is looked for. That is `x == item`, but for two numbers of
 different kinds: they are apart if the type of the item is `Variant`, and if the items are written out, where that of `x` is. -/
 def isItem (w : World) (written : Bool) (s t : Ty) (x item : Value) : Bool :=
   w.equal s t x item (numbers := t != .variant && (!written || s != .variant))
 
-/-- §4.4.2h §4.4.3.1 `a < b` for two values of one type, `none` where a circle never decides. The
+/-- §4.4.2h §4.4.3.1 `a < b` for two values of one type, `none` where the depth bound runs out. The
 first place that is not equal decides, also where it holds a `NAN`. -/
-def less (w : World) : Nat → List (Value × Value) → Value → Value → Option Bool
-  | 0, _, _, _ => none
-  | fuel + 1, seen, a, b => match bare a, bare b with
+def less (w : World) : Nat → Value → Value → Option Bool
+  | 0, _, _ => none
+  | fuel + 1, a, b => match bare a, bare b with
     | .int m, .int n => some (decide (m < n))
     | .int m, .float b => some (Ops.ltIntFloat m (.ofBits b))
     | .float a, .int n => some (Ops.ltFloatInt (.ofBits a) n)
     | .float a, .float b => some (Ops.ltFloat (.ofBits a) (.ofBits b))
     | .bool a, .bool b => some (!a && b)
     | .text _ s, .text _ t => some (decide (s < t))
-    | .arm s a, .arm t b => if s == t then less w fuel seen a b else some (s == "None")
+    | .arm s a, .arm t b => if s == t then less w fuel a b else some (s == "None")
     | .pair a as, .pair b bs =>
-      if w.alike false w.deep [] a b then less w fuel seen as bs else less w fuel seen a b
+      if w.alike false w.deep a b then less w fuel as bs else less w fuel a b
     | .handle m, .handle n =>
-      let pair := (Value.handle m, Value.handle n)
-      if seen.contains pair then none else
       match w.array? (.handle m), w.array? (.handle n) with
       | some xs, some ys =>
-        match (xs.zip ys).find? fun (x, y) => !w.alike false w.deep [] x y with
-        | some (x, y) => less w fuel (pair :: seen) x y
+        match (xs.zip ys).find? fun (x, y) => !w.alike false w.deep x y with
+        | some (x, y) => less w fuel x y
         | none => some (decide (xs.size < ys.size))
       | _, _ => none
     | _, _ => some false
@@ -292,8 +286,7 @@ structure Copy where
   world : World
   done : List (Nat × Value) := []
 
-/-- §4.5.1d §4.4.4.2a A copy of a value with the containers in it, all frozen or all free. The keys of
-a dictionary are frozen already and stay. Nobody holds the copy yet. -/
+/-- §4.5.1d §4.4.4.2a A copy of a value with the containers in it, all frozen or all free. Nobody holds the copy yet. -/
 def copy (freeze : Bool) : Nat → Copy → Value → Copy × Value
   | 0, c, v => (c, v)
   | fuel + 1, c, v => match v with

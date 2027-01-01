@@ -70,11 +70,7 @@ def Fulfils (H : Hier) (Δ : Env) : MemberKind → MemberKind → Prop
   | .unknown, _ | _, .unknown => True
   | _, _ => False
 
-/-! ## Common bounds (03:45-46)
-
-Whether some type lies above, or below, every type of a list. The text asks
-this of positions of members that one implementation has to serve. For a lower
-bound of objects only the bases count. -/
+/-! ## Whether two object types can meet (03:42) -/
 
 /-- A reference to an object that is not nullable. -/
 def IsObject (Δ : Env) : Ty → Prop

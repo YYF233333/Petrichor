@@ -57,7 +57,6 @@ struct TaskRecord;
 
 struct OwnerState {
 	std::map<uint64_t, TaskRecord *> children;
-	bool closed = false;
 };
 
 // Identity at the host boundary. Core-K lays out the two arms of Ctx.
@@ -361,7 +360,6 @@ private:
 	static ThreadWork &thread_work();
 	struct DirectOwner {
 		OwnerState *state = nullptr;
-		bool closed = false;
 		TaskRecord *task = nullptr;
 	};
 	struct TaskList {

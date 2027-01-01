@@ -55,7 +55,7 @@ fault ConnectFailed     | 3.4.1   | the engine refuses a connection
 fault ConstructFailed   | 3.1.2   | T(v) of a Variant that holds a value of which T has no constructor
 fault CyclicOrder       | 4.4.3   | a comparison of cyclic or too deeply nested containers
 fault DelaySeconds      | 5.3.4   | Task.delay of a negative or infinite time, or without a scene tree of this thread
-fault ElementType       | 6.1.2   | an item of a shared container is not of the element type, or None is looked for in a dictionary that has both the empty value and an empty object as keys
+fault ElementType       | 6.1.2   | an item of a shared container is not of the element type
 fault EmptyContainer    | 4.5.1   | an item is asked of an empty container
 fault EmptyTasks        | 5.3.4   | Task.any([])
 fault EncodeFailed      | 6.4.1   | a value cannot be encoded
@@ -89,7 +89,7 @@ fault SceneRoot         | 6.6.3   | a PackedScene[T] was packed anew, and its ro
 fault ShiftRange        | 4.4.1   | a shift outside 0 to 63
 fault SignalSourceGone  | 5.3.4   | the source of a signal is gone
 fault SlotEmpty         | 5.1.1   | a member or static variable without a value yet
-fault StaticFailed      | 5.2.2   | a later use of a class whose static initialisation failed, each time a new error that names the first; or an initialisation that waits for itself across threads
+fault StaticFailed      | 5.2.2   | a later use of a class whose static initialisation failed, each time a new error that names the first
 fault StepZero          | 4.5.1   | range or slice with step 0
 fault TaskNotOwner      | 5.3.1   | cancel or detach by one that does not own the task
 fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
@@ -220,7 +220,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.1 | op in(T, Array[S]) -> bool | notBool(ltInt(direct array.find(#1, #0, 0), 0)) | -
 3.5.1 | op in(T, PackedInt32Array) -> bool | notBool(ltInt(direct packed.find(#1, #0, 0), 0)), and alike for the others | -
 3.5.1 | op in(T, [a, b]), a literal -> bool | evaluate #0, a, b into names, then == from left to right with or | -
-3.5.1 | op in(K, Dictionary[K, V]) -> bool | @dict.has(#1, #0) | ElementType
+3.5.1 | op in(K, Dictionary[K, V]) -> bool | @dict.has(#1, #0) | -
 3.5.1 | op in(Variant, Dictionary) -> bool | ask dict.raw.has(#1, #0) | -
 3.5.1 | op in(String, String) -> bool | ask String.contains(#1, #0), by the rule | -
 3.5.1 | op in(StringName, Object) -> bool | ask object.handles(#1, #0) | ObjectFreed
@@ -323,7 +323,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 4.5.1 | Dictionary[K, V].sort() -> () | direct dict.sort(#0) | ReadOnly CyclicOrder
 4.5.1 | Dictionary[K, V].merge(Dictionary[J, U], bool = false) -> () | direct dict.merge(#0, #1, #2) | ReadOnly ElementType BindingTerminated ObjectFreed
 4.5.1 | Dictionary[K, V].merged(Dictionary[J, U], bool = false) -> Dictionary[K, V] | direct dict.merge on ask dict.duplicate(#0) | ElementType BindingTerminated ObjectFreed
-4.5.1 | Dictionary[K, V].has(K) -> bool | @dict.has(#0, #1) | ElementType
+4.5.1 | Dictionary[K, V].has(K) -> bool | @dict.has(#0, #1) | -
 4.5.1 | Dictionary[K, V].has_all(Array[K]) -> bool | direct dict.has_all(#0, #1) | ElementType
 4.5.1 | Dictionary[K, V].find_key(S) -> K? | direct dict.find_key(#0, #1) | ElementType
 4.5.1 | Dictionary[K, V].erase(K) -> bool | whether ask dict.take(#0, #1) returned an entry | ReadOnly ElementType
@@ -338,6 +338,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.2.2 | Dictionary[K, V].is_typed(), is_typed_key(), is_typed_value(), is_same_typed(Dictionary), is_same_typed_key(Dictionary), is_same_typed_value(Dictionary) -> bool | ask Dictionary.is_typed(#0) and alike, by the rule | -
 3.5.2.2 | Dictionary[K, V].get_typed_key_builtin(), get_typed_value_builtin(), get_typed_key_class_name(), get_typed_value_class_name(), get_typed_key_script(), get_typed_value_script() -> int | ask Dictionary.get_typed_key_builtin(#0) and alike, by the rule | -
 3.2.1 | {a: b} -> Dictionary[K, V] | evaluate a, b into names, ask dict.new(), then direct dict.set of each | BindingTerminated ObjectFreed
+4.4.4 | Dictionary.keys() -> Array[Variant] | ask dict.raw.keys(#0), copied into an untyped array | -
 4.4.4 | Dictionary.values() -> Array[Variant] | ask dict.raw.values(#0), copied into an untyped array | -
 4.5.1 | Dictionary.duplicate(bool = false) -> Dictionary | shallow copy by ask dict.raw.duplicate(#0), deep by ask value.deep_copy(#0) | -
 4.5.1 | Dictionary.merged(Dictionary[J, U], bool = false) -> Dictionary | merge on ask dict.raw.duplicate(#0) | ElementType BindingTerminated ObjectFreed

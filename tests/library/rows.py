@@ -45,7 +45,7 @@ def types_of(name, letters):
         return [(k, v) for k in KEYS for v in (VALUES if k in ("int", "String") else ["int"])]
     if name == "value.eq_to":
         return [("int", "float"), ("float", "int"), ("String", "StringName"), ("Variant", "Variant"), ("int?", "int"), ("int?", "Variant"), ("Array[Node?]", "Array")]
-    if name in ("value.freeze", "value.deep_copy", "value.deep_copy_resources"):
+    if name in ("value.deep_copy", "value.deep_copy_resources"):
         return [("Array[int]",), ("Array[Variant]",), ("Variant",), ("PackedInt32Array",), ("Dictionary[Node?, int]",)]
     if name == "variant.of":
         return [(t,) for t in ITEMS if t != "Variant"]

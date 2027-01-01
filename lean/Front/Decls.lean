@@ -1046,16 +1046,6 @@ Not listed: the functions `_init` and `_static_init`, which every class has of i
 own (§2.2); type parameters (§2.2); declarations without a name. A name
 declared twice counts as its first declaration. -/
 
-/-- The names of `d` itself. -/
-def scriptNames (d : DeclId) : List NameId :=
-  let own := (v.fact (.members d)).flatMap fun m =>
-    match v.decl? m with
-    | some e@{ name := some n, .. } => if e.isInit || e.isStaticInit then [] else [n]
-    -- The cases of an anonymous enum are names of the class.
-    | some { kind := .enum_, name := none, .. } => (v.membersOf m .case).map (·.1)
-    | _ => []
-  own.eraseDups
-
 /-- The class `d` or a script class above it declares the method `n` as `pub`,
 so that every method overriding it is public too (§2.4). `depth` bounds the
 walk. -/
@@ -1122,29 +1112,6 @@ def hostMember : HostMember → Member
     | _ => ⟨true, .other⟩
   | .const .. | .enum_ _ | .cls _ | .unknown => ⟨true, .other⟩
 
-def memberNames : OwnerRef → List NameId
-  | .iface i => v.scriptNames i
-  | .cls (.script d) =>
-    if (v.decl? d).isSome then v.scriptNames d else v.fact (.hostNames (.script d))
-  | .cls c => v.fact (.hostNames c)
-
-def hostMember? (c : ClassRef) (n : NameId) : Option Member :=
-  match v.fact (.hostMember (.cls c) n) with
-  | some (some o, m) =>
-    -- A script of another language can name a class of this one.
-    if o == c then some { hostMember m with kind := v.known [] (hostMember m).kind } else none
-  | _ => none
-
-def member? (o : OwnerRef) (n : NameId) : Option Member :=
-  let script (d : DeclId) : Option Member :=
-    match v.fact (.named d n) with
-    | m :: _ => (v.decl? m).bind (v.scriptMember? d m)
-    | [] => none
-  match o with
-  | .iface i => script i
-  | .cls (.script d) => if (v.decl? d).isSome then script d else v.hostMember? (.script d) n
-  | .cls c => v.hostMember? c n
-
 /-! ### The view as the type relations read it -/
 
 /-- The relations ask for it at every step, so it is made without a question. -/
@@ -1167,8 +1134,6 @@ def hier : Hier where
     | none => none
   fieldTy? := v.fieldTy?
   caseNumber? := v.caseNumber?
-  memberNames := v.memberNames
-  member? := v.member?
   declCount _ := (v.fact .counts).datas
 
 end DeclView

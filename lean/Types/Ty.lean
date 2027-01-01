@@ -457,12 +457,6 @@ structure Member where
   kind : MemberKind
   deriving DecidableEq, Inhabited
 
-/-- Whose members a lookup asks for. -/
-inductive OwnerRef where
-  | cls (c : ClassRef)
-  | iface (i : DeclId)
-  deriving DecidableEq, Hashable, Repr, Inhabited
-
 /-- `depth` is the length of the longest path upwards through `extends` and
 `implements`. The declarations' producer computes it once it has found no
 cycle (02:21); walks upwards recurse on it. -/
@@ -538,11 +532,6 @@ structure Hier where
   engineEnum? : Option NameId → NameId → Option EngineEnumEntry
   fieldTy?    : DeclId → NameId → Option Ty
   caseNumber? : DeclId → NameId → Option Int64
-  /-- The members a class or an interface declares itself, inherited ones not
-  among them. A test between two object types reads `member?` only for names
-  that both sides have (03:43). -/
-  memberNames : OwnerRef → List NameId
-  member?     : OwnerRef → NameId → Option Member
   /-- A number of declared structs and enums that is not too small. It bounds
   the search through declarations that name each other (§3.6). -/
   declCount : Unit → Nat

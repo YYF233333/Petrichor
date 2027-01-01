@@ -164,19 +164,10 @@ bool dict_get_key(const Dictionary &p_table, const Variant &p_key, Variant &r_va
 	return true;
 }
 
-bool dict_erase_key(Dictionary &r_table, const Variant &p_key, Variant *r_key, Variant *r_value) {
+bool dict_erase_key(Dictionary &r_table, const Variant &p_key) {
 	Variant converted;
 	const Variant *key = nullptr;
-	if (!prepare_key(r_table, p_key, converted, key) || !r_table.has(*key)) {
-		return false;
-	}
-	if (r_value) {
-		*r_value = std::exchange(at(r_table, *key), Variant());
-	}
-	if (r_key) {
-		*r_key = *key;
-	}
-	return r_table.erase(*key);
+	return prepare_key(r_table, p_key, converted, key) && r_table.erase(*key);
 }
 
 void swap_stored(Dictionary &r_table, const Variant &p_key, Variant &r_value) {
@@ -222,30 +213,32 @@ bool rows::dict_value(const Type &, const Type &V, Table a0, Lent a1, OptionOut 
 	return lend_item(V, at(a0.shared(), key.value), out.slots, ItemUse::TYPED);
 }
 
-std::optional<bool> rows::dict_has(const Type &, const Type &, Table a0, Lent a1) {
+bool rows::dict_has(const Type &, const Type &, Table a0, Lent a1) {
 	if (!a0.native) {
 		return a0.shared().has(probe_key(a1));
 	}
 	return NativeKey(a0, a1).found;
 }
 
-bool rows::dict_key(const Type &K, const Type &, Table a0, Lent a1, OptionOut out) {
+FaultKind rows::dict_key(const Type &K, const Type &, Table a0, Lent a1, OptionOut out) {
 	if (!a0.native) {
 		const Variant entry = a0.shared().get(probe_key(a1), Variant());
 		const bool found = type_of(entry) != Variant::NIL;
 		out.set(found);
-		if (found) {
-			std::copy_n(boxed_item(key_of_entry(entry))->at, K.width, out.slots);
+		if (found && !copy_value(K, boxed_item(key_of_entry(entry))->at, out.slots)) {
+			return FaultKind::HoldRefused;
 		}
-		return true;
+		return FaultKind::NONE;
 	}
 	const NativeKey key(a0, a1);
 	if (!key.found) {
 		out.set(false);
-		return true;
+		return FaultKind::NONE;
 	}
 	out.set(true);
-	std::copy_n(a1.at, K.width, out.slots);
+	if (!copy_value(K, a1.at, out.slots)) {
+		return FaultKind::HoldRefused;
+	}
 	if (type_of(key.value) == Variant::FLOAT && float_of(*a1.at) == 0) {
 		const Array keys = a0.shared().keys();
 		for (int64_t i = 0; i < keys.size(); i++) {
@@ -254,7 +247,7 @@ bool rows::dict_key(const Type &K, const Type &, Table a0, Lent a1, OptionOut ou
 			}
 		}
 	}
-	return true;
+	return FaultKind::NONE;
 }
 
 FaultKind rows::dict_check_key(const Type &K, const Type &, Table a0, Lent a1) {
@@ -349,23 +342,34 @@ Or<Container> rows::dict_value_refs(const Type &, const Type &V, const Type &res
 	return references(V, result, a0.shared().values(), a0.shared().is_read_only());
 }
 
-Or<Container> rows::dict_keys(const Type &K, const Type &, Table a0) {
-	if (!a0.native) {
-		return listed(K, a0.shared().keys(), a0.shared().is_read_only());
-	}
-	return Container(a0.shared().keys());
-}
-
-Or<Array> rows::dict_raw_values(const Dictionary &a0) {
-	Array values = a0.values();
-	if (a0.is_read_only()) {
-		for (int64_t i = 0; i < values.size(); i++) {
-			if (!hand_out(values[i])) {
+static Or<Array> hand_out_items(Array p_items, bool p_read_only) {
+	if (p_read_only) {
+		for (int64_t i = 0; i < p_items.size(); i++) {
+			if (!hand_out(p_items[i])) {
 				return FaultKind::HoldRefused;
 			}
 		}
 	}
-	return values;
+	return p_items;
+}
+
+Or<Array> rows::dict_raw_keys(const Dictionary &a0) {
+	return hand_out_items(a0.keys(), a0.is_read_only());
+}
+
+Or<Container> rows::dict_keys(const Type &K, const Type &, Table a0) {
+	if (!a0.native) {
+		return listed(K, a0.shared().keys(), a0.shared().is_read_only());
+	}
+	auto keys = dict_raw_keys(a0.shared());
+	if (keys.fault) {
+		return Or<Container>::raised(keys.fault);
+	}
+	return Container(std::move(keys.value));
+}
+
+Or<Array> rows::dict_raw_values(const Dictionary &a0) {
+	return hand_out_items(a0.values(), a0.is_read_only());
 }
 
 Or<Container> rows::dict_values(const Type &, const Type &V, Table a0) {

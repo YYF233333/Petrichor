@@ -1475,8 +1475,6 @@ def Program.hier (p : Program) : Option Hier := do
     engineEnum? _ _ := none
     fieldTy? d n := (p.struct? d).bind fun s => (s.fields.find? (·.head.name == n)).map (·.ty)
     caseNumber? _ _ := none
-    memberNames _ := []
-    member? _ _ := none
     declCount _ := p.structs.length }
 
 /-- §2.1.1.2b §2.1.1.2c §2.1.1.2d The names of the language that no file can give to its class. -/

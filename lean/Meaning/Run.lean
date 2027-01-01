@@ -58,7 +58,7 @@ def literal (l : Syntax.Literal) (t : Ty) : Value :=
 /-- §4.4.2h `a < b`. -/
 def less (loc : At) (a b : Value) : M Bool := do
   let w ← world
-  let some r := w.less w.deep [] a b | fault "CyclicOrder" loc
+  let some r := w.less w.deep a b | fault "CyclicOrder" loc
   return r
 
 /-- §3.5.1a §3.5.1c §3.5.1e3 §4.4.1a §4.4.1b §4.4.1c §4.4.1e §4.4.2 An operator on operands of the types of its row, `s` and `t`. -/
@@ -186,13 +186,12 @@ def Env.duplicateDeep (E : Env) (box : Value) (mode : Int64) : M Value := do
   if mode == 0 then return copy
   if mode != 1 && mode != 2 then later "§4.5.1d: a mode that the engine does not have"
   let w ← world
-  let (keys, mine) := (w.boxesIn copy).partition fun n => (w.boxes[n]?).any (·.frozen)
+  let mine := w.boxesIn copy
   let mut new := []
   for n in w.objectsIn copy do
     let some o := w.objects[n]? | later "no object"
     let native := ((E.program.classes.find? (·.key == o.cls)).bind fun k => E.program.native (.script k.id)).getD o.cls
     if (engineChain engineClasses.length native).contains "Resource" then
-      if keys.any fun k => (w.objectsIn (.handle k)).contains n then later "§4.5.1d: a resource inside of a key"
       match ← ask (.copy (World.ref n o.counted) o.cls mode) with
       | .done => pure ()
       | .value v => new := (n, ← keep v) :: new

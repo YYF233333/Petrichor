@@ -393,12 +393,13 @@ def gone (items : List Value → Items) (ty : Types.Ty) : List Nat :=
 def some4 (f : Value → Value → Value → Value → Items) : List Value → Items
   | [a, b, c, d] => f a b c d
   | _ => .array #[]
--- §4.3.1.4: an array from the first item on, a struct in it from its last part on, what is in an inner array before the next item.
-#guard gone (.array ·.toArray) (.array .variant) == [0, 1, 2, 3]
-#guard gone (some4 fun a b c d => .array #[.product [a, b], .product [c, d]]) (.array .variant) == [1, 0, 3, 2]
--- Of an entry the value and then the key. The quiet host takes the last entry first.
-#guard gone (some4 fun a b c d => .dict #[(a, b), (c, d)]) (.dict .variant .variant) == [3, 2, 1, 0]
+-- §4.3.1.4: releasing a container releases all unheld objects in it, without locking relative order.
+def goneSorted (items : List Value → Items) (ty : Types.Ty) : List Nat :=
+  (gone items ty).mergeSort (· ≤ ·)
+#guard goneSorted (.array ·.toArray) (.array .variant) == [0, 1, 2, 3]
+#guard goneSorted (some4 fun a b c d => .array #[.product [a, b], .product [c, d]]) (.array .variant) == [0, 1, 2, 3]
+#guard goneSorted (some4 fun a b c d => .dict #[(a, b), (c, d)]) (.dict .variant .variant) == [0, 1, 2, 3]
 -- One that somebody else holds stays, and a second hold in the same array is one hold.
-#guard gone (some4 fun a b _ d => .array #[a, b, a, d]) (.array .variant) == [1, 0, 3]
+#guard goneSorted (some4 fun a b _ d => .array #[a, b, a, d]) (.array .variant) == [0, 1, 3]
 
 end Meaning.Hosted

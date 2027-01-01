@@ -6,9 +6,6 @@
 #include <unordered_map>
 #include <utility>
 
-// Copies of a value and of the containers in it, level by level: value.freeze,
-// value.deep_copy, value.deep_copy_resources (spec §4.4.4, §4.5.1).
-
 using namespace godot;
 
 namespace petrichor::library {
@@ -99,7 +96,7 @@ private:
 		}
 		if (!p_type.cases.empty()) {
 			for (const auto &part : p_type.case_of(p_from).parts) {
-				collect(*part.type, p_type.data(p_from) + part.offset);
+				collect(*part.type, p_from + part.offset);
 			}
 		} else if (through_variant(p_type.kind) || object_reference(p_type.kind)) {
 			collect(to_item(p_type, p_from));
@@ -109,12 +106,10 @@ private:
 
 struct Copier {
 	enum Mode { COPY,
-		FREEZE,
 		CONSTANT,
 		HAND_OUT } mode;
 	const Inputs *inputs = nullptr;
 	std::unordered_map<Slot, Variant> made{};
-	bool freezing() const { return mode == FREEZE || mode == CONSTANT; }
 
 	std::optional<Variant> array(const Variant &p_value) {
 		const Array &from = inputs ? inputs->arrays.at(*payload(p_value)) : *reinterpret_cast<const Array *>(payload(p_value));
@@ -136,7 +131,7 @@ struct Copier {
 			}
 			std::swap(*static_cast<Variant *>(gdextension_interface::array_operator_index(&to, i)), *item);
 		}
-		if (freezing()) {
+		if (mode == CONSTANT) {
 			to.make_read_only();
 		}
 		return to;
@@ -163,7 +158,7 @@ struct Copier {
 			}
 			swap_stored(to, key, *value);
 		}
-		if (freezing()) {
+		if (mode == CONSTANT) {
 			to.make_read_only();
 		}
 		return to;
@@ -259,12 +254,6 @@ bool hand_out(Variant &r_item) {
 	return true;
 }
 
-FaultKind rows::value_freeze(const Type &T, Lent a0, Slot *r0) {
-	return copied({ Copier::FREEZE }, T, a0.at, r0);
-}
-
-// Only a constant initializer knows that every read-only input is
-// already frozen all the way through (§3.6.3, §4.4.4).
 FaultKind rows::value_constant(const Type &T, Lent a0, Slot *r0) {
 	return copied({ Copier::CONSTANT }, T, a0.at, r0);
 }

@@ -154,7 +154,7 @@ def takeAt (xs : Array Value) (j : Nat) : M Value := do
 /-- §4.4.2 The order that the `<` of the items gives. -/
 def sorted (xs : List Value) : M (List Value) := do
   let w ← world
-  let less a b := w.less w.deep [] a b
+  let less a b := w.less w.deep a b
   if xs.any fun x => xs.any fun y => (less x y).isNone then fault "CyclicOrder" c.loc
   return xs.mergeSort fun a b => less b a != some true
 
@@ -292,7 +292,7 @@ def array (name : String) (types : List Ty) (convert : Option (Value → Value))
   | "bsearch", x :: before =>
     let before := before != [Value.bool false]
     let w ← world
-    let less a b := w.less w.deep [] a b == some true
+    let less a b := w.less w.deep a b == some true
     keep (.int (.ofNat (xs.toList.countP fun y => if before then less y x else !less x y)))
   | "append_array", [src] =>
     c.writable
@@ -382,8 +382,6 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
         let _ ← fromWorld (·.put c.box k x)
         keep (seenAs c.item x)
       | _ =>
-        -- §4.5.1c: the key is kept as it is now, and looked for again after the default is made.
-        let k ← keep (← fromWorld (·.freeze (bare k)))
         let some x ← c.default | fault "NoDefault" c.loc
         match (← world).entry? c.box k with
         | some j => keep (← out c.loc c.box c.item (((← c.entries)[j]?.map (·.2)).getD .unit))
@@ -398,7 +396,11 @@ def dict (key : Ty) (name : String) (types : List Ty) (convert : Option ((Value 
       c.becomeDict (es.eraseIdxIfInBounds j) [] #[((es[j]?.map (·.1)).getD .unit, x)]
       keep (.bool true)
     | none => keep (.bool false)
-  | "keys", [] => keep (← fromWorld (·.newBox (.array (es.map (·.1))) (.array key)))
+  | "keys", [] =>
+    let ks ← fromWorld fun w => es.foldl (init := (w, #[])) fun (w, ys) (k, _) =>
+      let (w, y) := w.handOut k
+      (w, ys.push y)
+    keep (← fromWorld (·.newBox (.array ks) (.array key)))
   | "values", [] =>
     let es ← fromWorld (·.handOutEntries es)
     keep (← fromWorld (·.newBox (.array (es.map (·.2))) (.array c.item)))

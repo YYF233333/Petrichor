@@ -782,7 +782,6 @@ const Case &TypeRecord::case_of(const Slot *p_value) const {
 	if (cases.size() == 1) {
 		return cases.front();
 	}
-	p_value = data(p_value);
 	const size_t other = payload == NO_FORM ? cases.size() - 1 : payload;
 	for (size_t i = 0; i < cases.size(); i++) {
 		if (i != other && int64_t(p_value[tag]) == cases[i].value) {

@@ -91,7 +91,7 @@ std::string show(const TypeRecord &p_type, const Slot *p_slots) {
 	if (!c.parts.empty() || p_type.kind == ValueKind::TUPLE) {
 		text += "(";
 		for (const Part &part : c.parts) {
-			text += (&part == &c.parts[0] ? "" : ", ") + show(*part.type, p_type.data(p_slots) + part.offset);
+			text += (&part == &c.parts[0] ? "" : ", ") + show(*part.type, p_slots + part.offset);
 		}
 		text += ")";
 	}
@@ -110,19 +110,10 @@ void clean(const TypeRecord &p_type, const Slot *p_slots, std::vector<Slot> &r_o
 	const Case &of = p_type.case_of(p_slots);
 	r_out.push_back(&of - p_type.cases.data());
 	for (const Part &part : of.parts) {
-		clean(*part.type, p_type.data(p_slots) + part.offset, r_out);
+		clean(*part.type, p_slots + part.offset, r_out);
 	}
 }
 
-void release(const TypeRecord &p_type, const Slot *p_slots) {
-	if (p_type.holds && !p_type.cases.empty()) {
-		for (const Part &part : p_type.case_of(p_slots).parts) {
-			release(*part.type, p_slots + part.offset);
-		}
-	}
-}
-
-// What a value of the type has to release: CoreK.Value.tokens.
 void tokens(const TypeRecord &p_type, const Slot *p_slots, std::vector<std::string> &r_out) {
 	if (p_type.kind == ValueKind::TASK) {
 		r_out.push_back(show(p_type, p_slots));
@@ -132,7 +123,7 @@ void tokens(const TypeRecord &p_type, const Slot *p_slots, std::vector<std::stri
 		}
 	} else if (!p_type.cases.empty() && !p_type.is_context()) {
 		for (const Part &part : p_type.case_of(p_slots).parts) {
-			tokens(*part.type, p_type.data(p_slots) + part.offset, r_out);
+			tokens(*part.type, p_slots + part.offset, r_out);
 		}
 	}
 }
@@ -445,7 +436,6 @@ public:
 					return fail("a locator outside its type: " + p_text);
 				}
 				clean(type, key.data(), k.second);
-				release(type, key.data());
 			}
 			if (!parse_value(image->record(st.content), p_text.substr(close + 2), value)) {
 				return fail("a value outside its type: " + p_text);
@@ -491,9 +481,6 @@ public:
 	}
 
 	void clear_store() {
-		for (const auto &[key, value] : store) {
-			release(image->record(storage(key.first).content), value.data());
-		}
 		store.clear();
 	}
 
@@ -504,9 +491,6 @@ public:
 		std::vector<std::string> args;
 		for (TyId t : r.params) {
 			args.push_back(show(h.image->record(t), p_args));
-			if (std::find(r.take.begin(), r.take.end(), args.size() - 1) != r.take.end()) {
-				release(h.image->record(t), p_args);
-			}
 			p_args += h.image->width(t);
 		}
 		std::vector<std::string> w;
@@ -660,13 +644,6 @@ std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> 
 	} else {
 		out = run_sync(thread, *image, uint32_t(entry), args.data());
 	}
-	const Slot *input = args.data();
-	for (const auto &[x, t] : e.blocks[0].params) {
-		if (image->program().types[t].kind() == TyNode::BORROW) {
-			release(image->record(t), input);
-		}
-		input += image->width(t);
-	}
 	host.clear_store();
 	if (!host.error.empty()) {
 		return "script: " + host.error;
@@ -684,7 +661,6 @@ std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> 
 			for (TyId t : c.outputs) {
 				shown.push_back(show(image->record(t), v));
 				tokens(image->record(t), v, given);
-				release(image->record(t), v);
 				v += image->width(t);
 			}
 		} else {
@@ -692,7 +668,6 @@ std::string run_on(const ScriptCase &p_case, const std::shared_ptr<const Image> 
 		}
 		for (const auto &[type, slots] : out.hand) {
 			tokens(image->record(type), slots.data(), handed);
-			release(image->record(type), slots.data());
 		}
 		const char *tag = out.exit == ExitKind::OK ? "ok" : (out.exit == ExitKind::FAULT ? "fault" : "stop");
 		status = std::string(tag) + "(" + join(shown, ", ") + ") gives " + list(given) + (handed.empty() ? "" : " hands " + list(handed));

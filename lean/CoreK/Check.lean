@@ -387,12 +387,12 @@ def Program.classHolds (p : Program) (n : String) : Bool :=
 def covariantSum (n : String) : Bool := ["Option", "Result", "Settled"].contains n
 
 /-- Types held by value. A cycle reaches its starting type again. -/
-def Program.contained (p : Program) (t : TyId) (stop : TyId → Bool := fun _ => false) : List TyId := go (p.types.size + 1) [t] []
+def Program.contained (p : Program) (t : TyId) : List TyId := go (p.types.size + 1) [t] []
 where
   go : Nat → List TyId → List TyId → List TyId
     | 0, _, seen => seen
     | n + 1, front, seen =>
-      let next := (front.flatMap fun u => if stop u then [] else (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
+      let next := (front.flatMap fun u => (p.kindOf u).parts).eraseDups.filter (!seen.contains ·)
       if next.isEmpty then seen else go n next (seen ++ next)
 
 /-- A holding of a leaf itself (§8.2.1). For an unknown type, anything

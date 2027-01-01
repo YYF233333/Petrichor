@@ -120,21 +120,6 @@ def H : Hier where
     | ⟨1, 42⟩, 73 => some 1
     | ⟨1, 42⟩, 74 => some 2
     | _, _ => none
-  memberNames := fun
-    | .cls (.engine 7) | .cls (.script ⟨1, 10⟩) => [50, 51]
-    | .cls (.script ⟨1, 14⟩) | .iface ⟨1, 21⟩ | .iface ⟨1, 22⟩ | .iface ⟨1, 23⟩ => [52]
-    | _ => []
-  member? := fun
-    | .cls (.script ⟨1, 14⟩), 52 =>
-      some (generic1 (did 80) [] [pOf (did 14) 0, Cell (pOf (did 80) 0)] (.builtin .bool))
-    | .iface ⟨1, 21⟩, 52 =>
-      some (generic1 (did 81) [] [pOf (did 81) 0, Cell (pOf (did 81) 0)] (.builtin .bool))
-    | .iface ⟨1, 22⟩, 52 => some (generic1 (did 82) [.cls ⟨.engine 4, []⟩] [] (pOf (did 82) 0))
-    | .iface ⟨1, 23⟩, 52 => some (generic1 (did 83) [.cls ⟨.engine 4, []⟩] [] (eng 2))
-    | _, 50 => some ⟨true, .other⟩
-    | .cls (.engine _), 51 => some ⟨true, .prop str (some str)⟩
-    | _, 51 => some ⟨true, .prop int (some int)⟩
-    | _, _ => none
   declCount _ := 8
 
 end SpecAudit

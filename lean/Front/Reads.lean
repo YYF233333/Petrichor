@@ -80,11 +80,9 @@ def commonReads (Δ : Env) (gs : List Src) (v : DeclView) : List Item :=
 
 /-! ## Whether two types of objects can meet
 
-Members are compared under the names that both sides have, and which these are
-only the comparison finds out. So a member with an error is `unknown` in the view
-(`DeclView.scriptMember?`), and what is asked for here beforehand is only headers:
-those above the two types, and in the type arguments that come down from there.
-`mayMeet` withholds a mismatch until those headers are available. -/
+What is asked for here beforehand is the headers above the two types and in the
+type arguments that come down from there. `mayMeet` withholds a mismatch until
+those headers are available. -/
 
 /-- No header that `t` is compared by has a fault, whichever side it is on. -/
 def clean (Δ : Env) (t : Ty) (v : DeclView) : Bool :=
@@ -128,11 +126,7 @@ def basesMeet (H : Hier) (Δ : Env) (s t : Ty) : Bool :=
 /-- In no constraint of the scope do two classes exclude each other, as in
 `func f[T: Node & Resource](x: T)`. The constraint has an error there
 (`Issue.boundsExclude`), and `x is Node2D` would have a second one, as `Resource`
-excludes it, which goes away with the first.
-
-Two interfaces there can exclude each other by their members, and `x is C` still
-gets that second error. A member with an error can hide that they do. The answer
-can then change with its repair. -/
+excludes it, which goes away with the first. -/
 def scopeMeets (Δ : Env) (v : DeclView) : Bool :=
   Δ.all fun p => p.bound.uppers.all fun u => p.bound.uppers.all fun u' => basesMeet v.hier Δ u.ty u'.ty
 

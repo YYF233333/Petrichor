@@ -44,7 +44,7 @@ call, whichever script the object has.
 
 A bare `Signal` is not here: object and name do not tell a script's signal
 from the one after the script was attached again (06:38). Nor is a container,
-which would have to stay frozen while the host holds it. -/
+whose equality and hashing differ from the engine's dictionary. -/
 def Builtin.hostKey (b : Builtin) : Bool :=
   match b with
   | .bareArray | .bareDict | .bareSignal => false

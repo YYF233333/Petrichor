@@ -35,8 +35,6 @@ def H : Hier where
     | ⟨1, 10⟩, 20 | ⟨1, 11⟩, 20 => some 0
     | ⟨1, 10⟩, 21 | ⟨1, 11⟩, 21 => some 1
     | _, _ => none
-  memberNames _ := []
-  member? _ _ := none
   declCount _ := 3
 
 end SpecAudit.Builtins

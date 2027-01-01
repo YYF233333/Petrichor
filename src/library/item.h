@@ -41,7 +41,7 @@ godot::Dictionary same_typed_dictionary(const godot::Dictionary &p_from);
 bool prepare_key(const godot::Dictionary &p_table, const Variant &p_key, Variant &r_converted, const Variant *&r_out);
 bool dict_has_key(const godot::Dictionary &p_table, const Variant &p_key);
 bool dict_get_key(const godot::Dictionary &p_table, const Variant &p_key, Variant &r_value);
-bool dict_erase_key(godot::Dictionary &r_table, const Variant &p_key, Variant *r_key = nullptr, Variant *r_value = nullptr);
+bool dict_erase_key(godot::Dictionary &r_table, const Variant &p_key);
 
 void swap_stored(godot::Dictionary &r_table, const Variant &p_key, Variant &r_value);
 

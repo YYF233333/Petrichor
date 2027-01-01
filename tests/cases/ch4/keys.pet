@@ -191,3 +191,19 @@ func changed(k: Array[int]) -> int:
 	locked.make_read_only()
 	print(locked)
 	locked[0][1] = 5
+
+
+#> 4.4.4.2c: keys() of a read-only or constant dictionary hands out a packed array copy of its own
+#> call packed_dict_keys()
+#>   true true true
+const PACKED_TABLE: Dictionary = {PackedInt32Array([7, 8]): 3}
+
+@reflect func packed_dict_keys() -> void:
+	var typed: Dictionary[Variant, int] = {PackedInt32Array([1, 2]): 1}
+	typed.make_read_only()
+	(typed.keys()[0] as PackedInt32Array).unwrap().append(9)
+	var bare: Dictionary = {PackedInt32Array([4, 5]): 2}
+	bare.make_read_only()
+	(bare.keys()[0] as PackedInt32Array).unwrap().append(9)
+	(PACKED_TABLE.keys()[0] as PackedInt32Array).unwrap().append(9)
+	print(typed.has(PackedInt32Array([1, 2])), " ", bare.has(PackedInt32Array([4, 5])), " ", PACKED_TABLE.has(PackedInt32Array([7, 8])))

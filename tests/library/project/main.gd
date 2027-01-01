@@ -267,8 +267,6 @@ func _initialize() -> void:
 	var copy = ask("value.deep_copy", ["Variant"], [nested])[0]
 	nested[0].append(9)
 	if var_to_str(copy) != var_to_str([[1, 2], {"k": [3]}]): wrong += 1; print("  deep_copy shares")
-	var ice = ask("value.freeze", ["Variant"], [nested])[0]
-	if not (ice.is_read_only() and ice[0].is_read_only() and ice[1].is_read_only() and ice[1]["k"].is_read_only()) or nested.is_read_only(): wrong += 1; print("  freeze")
 	var self_ring := []
 	self_ring.append(self_ring)
 	var ring_copy = ask("value.deep_copy", ["Variant"], [self_ring])[0]
@@ -313,7 +311,6 @@ func counts() -> void:
 		held("value.text", [t], value, 0)
 	held("value.eq", R, func(o): return [o, o], 0)
 	held("value.deep_copy", ["Variant"], func(o): return [[o, [o]]], 0)
-	held("value.freeze", ["Variant"], func(o): return [{o: o}], 0)
 	held("array.at", R, func(o): return [objects.call([o]), 0], 0)
 	held("array.at", R, func(o): return [objects.call([o]), 0, other], -1)
 	held("array.at", R, func(o): return [objects.call([other]), 0, o], 1)
