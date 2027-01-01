@@ -466,64 +466,6 @@ author | ch5/static-constants.pet | 3.6.3.2 3.6.3.3: a constant that needs one o
 author | ch6/freed.pet | 6.1.2.1d1 6.3.2.1g: a Variant parameter takes it by itself, also after an object that is there and with one that is None
 author | ch6/freed.pet | 6.1.2.1d1: so do a result of the engine, a property read by name, one that is written, and the argument of a signal
 author | ch6/freed.pet | 6.1.2.1d1 6.1.2.1d2: awaited, it comes as a Variant too
-author | ch6/freed-out.pet | 6.3.2.1h: a parameter that has a class refuses it before the engine gets it
-author | ch6/freed-out.pet | 6.3.2.1h: so does a property that has a class
-author | ch6/freed-out.pet | 6.3.2.1h1: what waits for the end of the frame is asked for where it is sent
-author | ch6/freed-out.pet | 6.3.2.1h1: a bare Callable, and what is bound to it, also when the object goes after that
-author | ch6/freed-out.pet | 6.3.2.1h2: a signal that would hand it on so is not sent to anyone
-author | ch6/freed-out.pet | 6.3.2.1h2: nor is one that is sent by its name
-author | ch6/freed-out.pet | 6.3.2.1h2: nor a bare one
-author | ch6/freed-out.pet | 6.3.2.1h: a Variant takes it, and it is still the one that it was
-review | ch6/freed-connections.pet | 6.3.2.1h2: with an object bound that is gone by now, each way to send the signal is an error, and nobody gets it
-review | ch6/freed-connections.pet | 6.3.2.1h2: a signal of the engine's own is no other
-review | ch6/freed-connections.pet | 6.3.2.1h1 6.3.2.1h2: so it is with connections that wait for the end of the frame or serve once, which stay as they were
-review | ch6/freed-connections.pet | 6.3.2.1h2: nor does it help to have a method of nodes or groups send the signal, now or later
-review | ch6/freed-connections.pet | 6.3.2.1h2: `propagate_call` asks the connections of all the nodes below before the first one sends
-review | ch6/freed-connections.pet | 6.3.2.1h1 6.3.2.1h2: it is the same whether the object goes before or after `bind`, and with a list of whatever kind for `bindv`
-review | ch6/freed-connections.pet | 6.3.2.1h2: a list that the method of the connection takes apart is looked into, sent or bound
-review | ch6/freed-connections.pet | 6.3.2.1h2: so is one that goes on to `propagate_call`, by this node and by those below, each with its own methods
-review | ch6/freed-connections.pet | 6.3.2.1h1 6.3.2.1h2: a connection that sends another signal leads to the connections of that one
-review | ch6/freed-connections.pet | 6.3.2.1h2: the sender that a connection adds comes before what is bound, so the bound object is the second argument
-review | ch6/freed-connections.pet | 6.1.2.1d1 6.3.2.1h 6.3.2.1h2: a Variant takes the object from a connection, and it is still the one that it was
-review | ch6/freed-connections.pet | 5.3.5.2b 6.3.2.1h2: a signal that leads back to itself by a connection that serves once ends as it did
-review | ch6/freed-connections.pet | 6.3.2.1h2: an object whose signals are blocked sends nothing, so there is nothing to refuse
-review | ch6/freed-connections.pet | 6.3.2.1h2: a signal that is sent again with what it brought along is looked at again for that
-review | ch6/freed-connections.pet | 6.3.2.1h2: the same signal can be sent on twice, with arguments that are fine and with others that are not
-review | ch6/freed-connections.pet | 6.3.2.1h 6.3.2.1h2: also through the methods of nodes and groups that write a property or call for others
-review | ch6/freed-connections.pet | 5.3.5.1a 5.3.5.2b 6.3.2.1h2: a connection that counts serves once more, so it is there for the second time
-review | ch6/freed-connections.pet | 5.3.5.2c 6.3.2.1h2: looking ahead takes no longer than the signal, however many ways lead back to it
-review | ch6/freed-connections.pet | 6.1.1c 6.3.2.1h2: looking ahead runs no code of the script, which could free what was looked at before
-review | ch6/freed-connections.pet | 6.3.2.1h2: a connection that leads back without end hides nothing of what the next one hands over
-review | ch6/freed-connections.pet | 6.1.2.1d1 5.3.5.2c 6.3.2.1h: nor is an object that is gone refused there, as only Variants take it
-review | ch6/freed-connections.pet | 5.3.5.2c 6.3.2.1h2: looking ahead also ends where the ways only fork, or where a list has itself in it
-review | ch6/freed-connections.pet | 6.3.2.1h 6.3.2.1h2: a path that ends at a Variant takes the object, one that ends at a node's `owner` does not, and nobody is asked for the way there
-review | ch6/freed-connections.pet | 5.3.5.1a 5.3.5.2b 6.3.2.1h2: a connection that serves once and is counted later is there for the second time as well
-review | ch6/freed-connections.pet | 4.4.4.2c 6.1.2.2a 6.3.2.1h2: who else hears the signal gets the very list that an Expression takes its inputs from
-review | ch6/freed-callables.pet | 6.1.1c: the method gets no object from a Callable that goes to the engine later
-review | ch6/freed-callables.pet | 6.1.2.2a: a list that is bound is still the same one when the engine keeps the Callable
-review | ch6/freed-callables.pet | 4.2.3.4 6.1.2.1d1 6.3.2.1h: with something bound, a method as a value still takes an object that is gone
-review | ch6/freed-callables.pet | 6.1.2.2a 6.3.2.1h1: a read-only list with itself and a packed array in it can be queued
-review | ch6/freed-lambda/main.pet | 6.1.2.1d1 6.3.2.1h: a lambda of GDScript takes an object that is gone, whatever its name
-review | ch6/freed-in-arrays.pet | 6.1.1c: `call_thread_safe`
-review | ch6/freed-in-arrays.pet | 6.1.1c: `call_deferred_thread_group`
-review | ch6/freed-in-arrays.pet | 6.1.1c: `call_group`
-review | ch6/freed-in-arrays.pet | 6.1.1c: `call_group_flags`
-review | ch6/freed-in-arrays.pet | 6.1.1c: `rpc` that runs here
-review | ch6/freed-in-arrays.pet | 6.1.1c: `rpc` of the MultiplayerAPI
-review | ch6/freed-in-arrays.pet | 6.1.1c: `call_recursive` of a TreeItem
-review | ch6/freed-in-arrays.pet | 6.1.1c: `propagate_call` for a node and the one below
-review | ch6/freed-in-arrays.pet | 6.1.1c: `propagate_call` of `callv`
-review | ch6/freed-in-arrays.pet | 6.1.1c: `propagate_call` by its name
-review | ch6/freed-in-arrays.pet | 6.1.1c: `propagate_call` through a bare Callable
-review | ch6/freed-in-arrays.pet | 6.1.1c: the inputs of an Expression
-review | ch6/freed-in-arrays.pet | 6.1.1c: a list bound to a Callable that a Tween calls
-review | ch6/freed-in-arrays.pet | 6.1.1c: a list bound to a Callable on a signal that the engine sends
-review | ch6/freed-in-arrays.pet | 6.1.1c: an object bound to a Callable that a Tween calls
-review | ch6/freed-in-arrays.pet | 6.3.2.1h 6.3.2.1h1: where the rule about calls by name counts, a list is looked into before anything is called
-review | ch6/freed-in-arrays.pet | 6.1.2.1d1 6.3.2.1h: a Variant takes the object out of the list, and it is still the one that it was
-review | ch6/freed-in-arrays.pet | 6.1.2.2a: an array that is an argument itself is the same one at the other end, whatever is in it
-review | ch6/freed-in-arrays.pet | 6.1.1c: `rpc` with settings that came after a call that failed
-review | ch6/freed-script/main.pet | 6.3.2.1a 6.3.2.1h 6.3.2.1h2: the method of the base script takes the object, so nothing is refused
 review | ch3/static-values.pet | 4.2.3.3 4.2.3.5: static override identity across long base names and wider parameter lists
 review | ch3/static-values.pet | 4.2.3.1 4.2.3.5 6.3.3a: instance override with wider signature keeps one identity through class, base, interface and Callable
 review | ch3/static-values.pet | 2.6.3.2e: a static method of the engine asks for the object before it too
@@ -667,11 +609,8 @@ review | ch4/within-itself-long.pet | 4.3.1.2d 4.3.1.2e 4.1.3.1b: values of numb
 run | ch6/dynamic-ends.pet | 6.3.2.1c 6.3.2.1e 4.2.2.2a: a hook that takes its script off is believed if it answers, and if it does not nobody else is asked
 run | ch7/dynamic/asks.pet | 7.1.2c1 6.3.1: a method still has to be published
 author | ch6/dynamic-scenes/main.pet | 6.3.2.1c 6.3.2.1e: releasing the copy of the value can end the binding before the engine takes over
-review | ch6/dynamic-ends.pet | 6.3.2.1h1 6.3.2.1c: an object that goes after a queued write was sent is no error, and is the engine's if `_set` leaves it
-review | ch6/dynamic-scenes/main.pet | 6.3.2.1c 6.3.2.1h1: what GDScript writes goes on to the engine if `_set` leaves it, also an object that is gone
+review | ch6/dynamic-scenes/main.pet | 6.3.2.1c: what GDScript writes goes on to the engine if `_set` leaves it, also an object that is gone
 review | ch6/dynamic-refused.pet | 6.3.1 6.3.1a 6.3.1.1 6.3.1.3: the engine calls these hooks directly, so an annotation cannot promise a call by name
-review | ch6/dynamic-ends.pet | 6.2.3b 6.2.3b1 6.2.3b2 6.3.2.1e: nor by a Callable or a call that leads to `free`, whatever else it brings
-review | ch6/dynamic-ends.pet | 6.3.2.1e 6.3.2.1c: if nobody waits for the write, the hook that has freed the value and leaves it to the engine has the error
 review | ch3/callable-files/main.pet | 3.1.3.3h 2.6.3.1c 2.6.2.2a: an interface goes up through those of several files, and a class through its own
 review | ch3/callable-files/main.pet | 3.1.3.3h 2.6.2.1 2.6.2.3d: a type is the same one in each file, and an enum that looks the same is another
 review | ch3/callable-views.pet | 3.1.3.3h 2.6.3.1b 2.6.3.1c 4.1.1.1b1 4.3.1.2d: objects of a derived class come into the rest and into optional parameters of a base
@@ -707,30 +646,6 @@ review | ch5/freed-with-tasks.pet | 5.3.2.2b 5.3.1c1 5.3.4.1: a task that is sto
 review | ch5/freed-with-tasks.pet | 5.3.6.2: a thread that ends lets go of a task that was started while it did so
 review | ch5/closing-circle/main.pet | 5.3.5 4.3.1.4: a loaded resource in a circle is let go as the game ends, though an object that it calls goes with the first of two connections
 review | ch5/freed-with-tasks.pet | 5.3.3b 5.3.3c 4.3.1.4: an object that goes finishes its own tasks, lets go of its members, and only then stops those that wait for its signals
-review | ch6/freed-connections.pet | 6.1.1c 6.1.2.2a 6.3.2.1h2: with an object in it that is gone the list goes to nobody, and stays as it was
-review | ch6/created-callables.pet | 6.1.1c 6.3.2.1h 6.3.2.1h1 6.3.2.1h2: an object that is gone does not get through a Callable over a Callable, a Signal or an Array
-review | ch6/created-callables.pet | 6.3.2.1h 6.3.2.1h1: nor by any other way to call it, now or later, with one Callable over the other
-review | ch6/created-callables.pet | 6.1.1c 6.3.2.1h: each method of an Array that takes a Callable hands its items to that one
-review | ch6/freed-handed-on.pet | 6.1.1c 6.3.2.1h2: a Callable that has the object bound is no more to be handed on than the object
-review | ch6/freed-handed-on.pet | 6.1.1c 6.3.2.1h2: nor is it left to a method of the engine that has no class for it, wherever it is in the value
-review | ch6/freed-handed-on.pet | 4.4.4.2b 6.1.2.2a 6.3.2.1h2: a signal that is refused leaves the list as it was, also as what a bare dictionary is asked for
-review | ch6/freed-copies.pet | 6.1.1c: also when the engine takes several lists apart before it gets to the object, or gives the last name itself
-review | ch6/freed-copies.pet | 4.4.4.1b 4.4.4.2b 6.1.2.2a: the list itself is never changed, so a dictionary still finds it
-review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: the arguments of a custom monitor
-review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: the arguments in the key of a method track, whether it is new or changed
-review | ch6/freed-copies.pet | 6.1.1c 6.1.2.1d1 6.3.2.1b 6.3.2.1f: what the engine reads from a script or gets back from it
-review | ch6/freed-handed-on.pet | 6.1.1c 6.3.2.1h2: a signal that is sent twice on the way is looked at each time, whatever else it has
-review | ch6/freed-handed-on.pet | 5.3.5.2b 5.3.5.2c 6.3.2.1h2: with nothing gone a signal that leads back to itself by any method is sent
-review | ch6/created-callables.pet | 6.3.2.1h2: one that sends another signal leads to the connections of that one, and nobody hears the first
-review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: also behind another signal, or when the lists lie in each other under a name that the engine gives
-review | ch6/freed-copies.pet | 6.1.2.1d3 6.1.2.2e: a container with a type arrives with its type, or no method that has it written would take it
-review | ch6/freed-copies.pet | 6.1.2.1d1 6.1.2.2a 6.3.2.1h: what is written by name to a property of a script or to the metadata is the very list
-review | ch6/freed-copies.pet | 6.1.1c: a group is asked for its nodes when the engine calls it, not when it gets the Callable
-review | ch6/freed-copies.pet | 6.1.2.2a 6.3.2.1h: a method of a script behind a group or in a track gets the very list
-review | ch6/freed-copies.pet | 6.1.2.1d3 6.1.2.3b: a dictionary arrives with every entry, also with those whose key is gone
-review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: also in such a key that a connection holds until the engine sends its signal
-review | ch6/created-callables.pet | 6.2.3b2 6.3.2.1e: an object cannot be freed through one of them either while its hook is asked
-review | ch6/created-callables.pet | 6.3.2.1c 6.3.2.1h: `set` through one of them asks the hook first, which may take an object that is gone
 review | ch6/found-by-value.pet | 6.1.2.2e 6.1.2.1a 4.5.1a 4.5.1f3: with whole numbers for keys a whole float is one of them, and nothing is cut to fit
 review | ch6/found-by-value.pet | 6.1.2.2e 4.5.1f3: only the entry that was asked for is erased
 review | ch6/found-by-value.pet | 6.1.2.2e 4.5.1a: an index with such a key misses, as with any other that is not there
