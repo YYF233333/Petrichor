@@ -197,7 +197,7 @@
 4.3.1.4 | releasing parts of a value or container | one release request for the value | value.drop | form | struct.e
 4.3.2.1 | right side first | let | - | runs | order.e
 4.3.2.2 | place in segments, late negative index | let of each index, then size, load, swapIn at one index | indexFrom, array.at, array.size | form | copy-path.e
-4.3.2.2 | d[k] op= rhs keeps the key it found | the frozen key from dict.lock | dict.lock, dict.at, dict.set | form | -
+4.3.2.2 | d[k] op= rhs keeps the key it found | the stored key from dict.lock | dict.lock, dict.at, dict.set | form | -
 4.3.2.3 | shared or copied property | Empty+container: Full where it was read, Empty where it is read later | rt.shares.script.C.self.p.get | runs | shared-copy.e
 4.4.1 | integers and floats | primitives | wrapInt32, wrapUint8, float32 | form | -
 4.4.2 | equality, order, same key | ask, or a primitive for a scalar | value.eq, value.less, dict.has | form | -

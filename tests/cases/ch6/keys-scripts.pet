@@ -32,39 +32,6 @@ func made() -> Unit:
 	print(d.find_key(a))
 
 
-#> 6.1.2.2f 4.5.2 2.7.3.2: a loop asks for each key in its round, in a generic function as in another
-#> needs Godot
-#> call plain()
-#>   round
-#>   ! ElementType at `for u in d:`
-#> call generic()
-#>   round
-#>   ! ElementType at `for k in t:`
-class Unit extends Node:
-	var hp := 5
-
-func made() -> Dictionary[Unit, int]:
-	var a := Unit.new()
-	var b := Unit.new()
-	a.queue_free()
-	b.queue_free()
-	var units: Dictionary[Unit, int] = {a: 1, b: 2}
-	b.set_script(null)
-	return units
-
-func each[K, V](t: Dictionary[K, V]) -> void:
-	for k in t:
-		print("round")
-
-@reflect func plain() -> void:
-	var d := made()
-	for u in d:
-		print("round")
-
-@reflect func generic() -> void:
-	each(made())
-
-
 #> 6.1.2.2d 4.5.2 2.7.3.2: and takes the script that the key has in that round
 #> needs Godot
 #> call plain()

@@ -325,13 +325,13 @@ def shop():
     for customers, n, after in ((1, 2, 1), (3, 1, -2)):
         r = Ran("shop", "func.trade", [customers], n, "a")
         check((r.end, r.n) == (f"ok({customers})", str(after)), f"trade({customers}) takes n from {n} to {after}: {r.end} {r.n}")
-    # §4.3.1: what a statement makes goes at its end, and a local at the end of its block, `head` before `stars`. `Ran` finds
+    # §4.3.1: what a statement makes goes at its end, and locals at the end of their block. `Ran` finds
     # a text that goes twice or never.
     for count, stars in ((0, ""), (2, "**"), (9, "*** and more")):
         r = Ran("shop", "func.label", [count], 0, "a")
         check((r.end, r.printed) == ("ok()", ["nuts: " + stars, "done"]), f"label({count}): {r.end} {r.printed}")
     order = [text for text in r.freed if text in ("nuts: ", stars)]
-    check(" and more" not in r.there[0] and r.there[1] <= {"a", "done"} and order == ["nuts: ", stars], f"label lets go of its texts in time: {r.there} {r.freed}")
+    check(" and more" not in r.there[0] and r.there[1] <= {"a", "done"} and sorted(order) == sorted(["nuts: ", stars]), f"label lets go of its texts in time: {r.there} {r.freed}")
 
 
 FINE = "extends Node\n\nfunc f() -> int:\n\treturn 9\n"

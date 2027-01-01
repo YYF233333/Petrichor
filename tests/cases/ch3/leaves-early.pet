@@ -497,19 +497,36 @@ func put(p: Vector2i?) -> int?:
 
 #> 3.4.4b 4.3.1.1b 4.3.1.2d: the error keeps its object while the temporary and the local go
 #> call show()
-#>   drop temp
-#>   drop local
-#>   error
-#>   drop error
-#>   after
-func leave() -> Result[int, Item]:
-	var local := Item.new("local")
-	var r: Result[int, Item] = Err(Item.new("error"))
-	return Ok(len(Item.new("temp").name) + r?)
+#>   error ["local", "temp"]
+#>   after ["error"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+func leave() -> Result[int, Tag]:
+	var local := Tag.new("local")
+	var r: Result[int, Tag] = Err(Tag.new("error"))
+	return Ok(len(Tag.new("temp").name) + r?)
 
 @reflect func show() -> void:
-	print(leave().err().unwrap().name)
-	print("after")
+	Log.items = []
+	print(leave().err().unwrap().name, " ", Log.take())
+	print("after ", Log.take())
 
 
 #> 1.4.2f5b 3.1.2g: both question marks before the type's `try_from` belong to the decoded value

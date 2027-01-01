@@ -323,8 +323,26 @@ func calc(a: int, b: int, c: int = 100) -> int:
 #>   10 0
 #>   in
 #>   ab
-#>   drop b
-#>   drop a
+#>   ["a", "b"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 static func say(text: String, value: int) -> int:
 	print(text)
 	return value
@@ -357,16 +375,18 @@ func clear_shared() -> int:
 func with_default(a: int, b: int = clear_shared()) -> int:
 	return a + b
 
-func keep(a: Item, b: Item) -> String:
+func keep(a: Tag, b: Tag) -> String:
 	print("in")
 	return a.name + b.name
 
 @reflect func f() -> void:
+	Log.items = []
 	print(pick().callv([say("arg1", 3)]))
 	print(grow_and_pick().callv(shared), " ", shared.size())
 	shared = [10]
 	print(with_default.callv(shared), " ", shared.size())
-	print(keep.callv([Item.new("a"), Item.new("b")]))
+	print(keep.callv([Tag.new("a"), Tag.new("b")]))
+	print(Log.take())
 
 
 #> 3.3.1b 5.3.1b: `callv` of an async function with typed and plain arrays, and failing before adoption

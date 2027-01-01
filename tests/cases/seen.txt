@@ -299,7 +299,7 @@ review | ch4/release.pet | 4.3.1.3: an object that lets go of itself in its `_in
 author | ch4/written-out.pet | 4.3.1.1b: where a later item of an array fails, all those before it are released
 author | ch4/written-out.pet | 4.1.1.1d 4.3.1.1b: so are the keys and the values of a dictionary
 author | ch4/written-out.pet | 4.1.1.1 4.3.1.1b 4.3.1.4: many items stand in the order of the source and are all released on clear or fault
-author | ch4/written-out.pet | 4.1.1.1d: a dictionary has all its keys and values before it takes any, so a key is frozen as the others have left it
+author | ch4/written-out.pet | 4.1.1.1d: a dictionary has all its keys and values before it takes any, so a key is stored as the others have left it
 author | ch4/written-out.pet | 4.1.1.1d 4.3.1.2b: the value that a key has had goes as the next one gets there, when all are made
 author | ch4/written-out.pet | 4.1.1.1d: without anything that goes, too
 author | ch4/written-out.pet | 4.3.1.1b: what an item has needed on its way stays to the end of the statement
@@ -537,7 +537,6 @@ run | ch3/dict-dot-keys.pet | 4.3.2.1 4.3.2.2a 4.3.2.2b 3.5.5.1: behind a struct
 review | ch3/dict-dot-keys.pet | 3.5.2.2b 3.7.1.2a 3.4.4a: narrowed optional dictionary, narrowed Variant dictionary, and `d?.a`
 review | ch3/dict-dot-keys.pet | 3.6.3.1 3.6.3.2 3.7.1.5a: local const dictionary, constant folding in if/match, and literal dot key in const
 review | ch6/keys-scripts.pet | 6.1.2.2f 4.1.2.3b: a search answers though another key, or a value behind the one that is found, has lost its script
-review | ch6/keys-scripts.pet | 6.1.2.2f 4.5.2 2.7.3.2: a loop asks for each key in its round, in a generic function as in another
 review | ch6/keys-scripts.pet | 6.1.2.2d 4.5.2 2.7.3.2: and takes the script that the key has in that round
 review | ch6/keys-scripts.pet | 6.1.2.2d 4.5.1e2 4.5.1c 2.7.3.2: a table that the engine cannot share hands the old script instance on, whichever way
 review | ch6/rpc-sent.pet | 2.5k 3.1.1.2b: the number of the channel can be a case of an enum, as real projects write it
@@ -566,7 +565,6 @@ run | ch6/interface-items.pet | 6.1.1c 6.1.1e 6.1.2.2c 6.1.2.2e 6.1.2.2f: interf
 review | ch6/function-items.pet | 6.1.1 6.1.1e 6.1.1f 4.2.1c: functions without a host form work in private arrays and dictionaries
 review | ch6/dead-keys.pet | 6.1.2.2f 4.1.2.1 6.1.2.3b: a node that is gone is no new key
 review | ch6/dead-keys.pet | 4.2.2.2b 6.1.2.2f: the type of the key says which error it is, not what the object was
-review | ch6/dead-keys.pet | 4.5.1e2 4.1.2.1 6.1.2.2f: a dictionary that is to take in another one with such a key takes nothing of it
 review | ch6/dead-keys.pet | 6.1.2.3b 4.4.2g: a value that is gone is taken, and so is a key by a dictionary that only this language has
 review | ch6/dead-keys.pet | 6.1.1c 3.5.3b: `weakref` takes a reference to an object that is gone, and finds nothing
 review | ch6/refused-writes.pet | 6.3.2.1d 4.1.3.1b: behind a signal of an object that got its script while another was being put on it

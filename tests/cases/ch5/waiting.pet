@@ -225,24 +225,44 @@ async func delay_nothing() -> void:
 
 #> 4.3.2.1 4.3.1.1b: a wait that is stopped releases what the statement holds and stores nothing
 #> call stopped_in_statement()
-#>   drop argument
-#>   drop own
+#>   ["argument", "own"]
 #>   0
 var stored := 0
 
+class DropLog:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class DropTag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			DropLog.items.append(name)
+
 @reflect func stopped_in_statement() -> void:
+	DropLog.items = []
 	var t := store_later()
 	t.cancel()
+	print(DropLog.take())
 	print(stored)
 
 async func store_later() -> void:
-	var own := Item.new("own")
-	places(1)[0] = length(Item.new("argument"), await go)
+	var own := DropTag.new("own")
+	places(1)[0] = length(DropTag.new("argument"), await go)
 	stored = 1
 
 func places(n: int) -> Array[int]:
 	print("not reached")
 	return [n]
 
-func length(i: Item, n: int) -> int:
+func length(i: DropTag, n: int) -> int:
 	return len(i.name) + n

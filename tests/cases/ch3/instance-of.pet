@@ -219,19 +219,37 @@ const Ints = Box[int]
 #> 3.1.3 4.3.1.1: the value goes at the end of the statement, and that of a condition before what follows it
 #> call f()
 #>   true true
-#>   drop b
-#>   drop a
-#>   drop c
-#>   in
-#>   drop d
-#>   out
+#>   ["a", "b"]
+#>   in ["c"]
+#>   out ["d"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 func made(name: String) -> Variant:
-	return Item.new(name)
+	return Tag.new(name)
 
 @reflect func f() -> void:
-	print(is_instance_of(made("a"), Item), " ", is_instance_of(made("b"), TYPE_OBJECT))
-	if is_instance_of(made("c"), Item): print("in")
-	if not is_instance_of(made("d"), TYPE_INT): print("out")
+	Log.items = []
+	print(is_instance_of(made("a"), Tag), " ", is_instance_of(made("b"), TYPE_OBJECT))
+	print(Log.take())
+	if is_instance_of(made("c"), Tag): print("in ", Log.take())
+	if not is_instance_of(made("d"), TYPE_INT): print("out ", Log.take())
 
 
 #> 3.1.3 3.1.3.1: what it refuses is what `is` refuses, and a script or a number shows no type

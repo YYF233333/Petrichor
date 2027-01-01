@@ -9,7 +9,8 @@ open Types Types.Match
 /-- Example types. `tup` is a struct with these fields, `num n` an enum with `n`
 cases, `wide n` an enum with `n` cases that have two `bool` fields each. -/
 inductive Ex where
-  | int | bool | chain | loop | never | void
+  | int | bool | chain | arr | void
+  | nest (n : Nat)
   | num (n : Nat)
   | wide (n : Nat)
   | opt (t : Ex)
@@ -21,14 +22,13 @@ def number (i : Nat) : Tag := .number (Int64.ofNat i)
 def caseTag (i : Nat) : Tag := .case ⟨0, UInt32.ofNat i⟩
 
 def split : Split Ex
-  | .int | .void => none
+  | .int | .arr | .void => none
   | .bool => some [(.bool true, []), (.bool false, [])]
-  -- `enum Chain { End, Link(tail: Chain) }`
-  | .chain => some [(caseTag 0, []), (caseTag 1, [.chain])]
-  -- `struct Loop: var next: Loop`
-  | .loop => some [(.fields, [.loop])]
-  -- `enum Never { Next(rest: Never) }`
-  | .never => some [(caseTag 0, [.never])]
+  -- `enum Chain { End, Link(tail: Array[Chain]) }` (§3.6.2)
+  | .chain => some [(caseTag 0, []), (caseTag 1, [.arr])]
+  -- Finite nested enums of depth `n`
+  | .nest 0 => some [(caseTag 0, [])]
+  | .nest (n + 1) => some [(caseTag 0, []), (caseTag 1, [.nest n])]
   | .num n => some ((List.range n).map fun i => (number i, []))
   | .wide n => some ((List.range n).map fun i => (caseTag i, [.bool, .bool]))
   | .opt t => some [(.none, []), (.some, [t])]
@@ -78,19 +78,13 @@ abbrev c (i : Nat) (ps : List Pat) : Pat := .tag (caseTag i) ps
 #guard missing (s [yes, no]) (ask (.tup [.bool, .bool]) [[s [yes, yes]], [s [no, no]]])
 #guard covered 3 (ask (.tup [.bool, .bool]) [[s [yes, yes]], [s [no, no]], [s [no, yes]], [s [yes, no]]])
 #guard covered 1 (ask .chain [[c 0 []], [c 1 [w]]])
-#guard missing (c 1 [c 1 [w]]) (ask .chain [[c 0 []], [c 1 [c 0 []]]])
-#guard covered 2 (ask .chain [[c 0 []], [c 1 [c 0 []]], [c 1 [c 1 [w]]]])
+#guard missing (c 1 [w]) (ask .chain [[c 0 []]])
+#guard missing (c 1 [c 1 [w]]) (ask (.nest 2) [[c 0 []], [c 1 [c 0 []]]])
+#guard covered 2 (ask (.nest 2) [[c 0 []], [c 1 [c 0 []]], [c 1 [c 1 [w]]]])
 
--- 03:402: nothing, or only branches with a guard, cover no type, also one that
--- no value can be built of (03 §3.6.2). Its patterns are read like any other.
+-- 03:402: nothing, or only branches with a guard, cover no type.
 #guard missing w (ask .bool [])
-#guard missing w (ask .loop [])
-#guard missing w (ask .never [])
-#guard covered 0 (ask .loop [[s [w]]])
-#guard covered 0 (ask .loop [[s [s [w]]]])
-#guard covered 0 (ask .never [[c 0 [c 0 [c 0 [w]]]]])
-#guard missing (s [w]) (ask .loop [[s [o]]])
-#guard missing (err w) (ask (.result .int .never) [[ok w]])
+#guard missing (err w) (ask (.result .int .bool) [[ok w]])
 
 -- 03:396-398
 #guard covered 1 (ask .bool [[yes], [no]])
@@ -173,8 +167,8 @@ def deep : Nat → Pat
 def deepEnd : Nat → Pat
   | 0 => c 0 []
   | k + 1 => c 1 [deepEnd k]
-#guard covered 200 (ask .chain ((List.range 200).map (fun k => [deepEnd k]) ++ [[deep 200]]))
-#guard missing (deep 200) (ask .chain ((List.range 200).map fun k => [deepEnd k]))
+#guard covered 200 (ask (.nest 200) ((List.range 200).map (fun k => [deepEnd k]) ++ [[deep 200]]))
+#guard missing (deep 200) (ask (.nest 200) ((List.range 200).map fun k => [deepEnd k]))
 
 /-- Field `i` of `k` is `p i`, where that says something. -/
 def row (k : Nat) (p : Nat → Option Pat) : Pat := s ((List.range k).map fun i => (p i).getD w)

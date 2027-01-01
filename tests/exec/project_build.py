@@ -616,7 +616,7 @@ def pressure():
         "held": Program(
             {"item.pet": (CASES / "lib" / "item.pet").read_text(encoding="utf-8"), **folder("held")},
             ["held.pet"],
-            ["use ab", "result 1", "drop b", "drop a",
+            ["use ab", "result 1", 'dropped ["a", "b"]',
              "result 2", "after", "drop kept",
              "result 2", "drop made", "after", "drop kept",
              "removed used", "drop used", "next fresh", "drop fresh"], engine=True),

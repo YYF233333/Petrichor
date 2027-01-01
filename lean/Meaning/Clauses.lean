@@ -260,7 +260,7 @@ def outside : List (String × String × String) := [
   ("4.3.1.1d", "`match` and `for`", "8ca4c31d399058f5"), ("4.3.1.2c", "`for`", "f8ab56cd66bfa1ba"),
   ("4.4.2g", "tasks, signals, functions", "5e7c6fc5548121b6"),
     ("4.5.1f1", "callbacks", "8f994ea3c1811fe9"), ("4.5.2", "`for`", "269ce2624665bdaf"),
-  ("4.5.3", "`match`", "e56ac47e4377590e"), ("5.1.2.2b3", "scenes", "79f4a396fcbe0f78"),
+  ("4.5.3", "`match`", "b000fa15ddf0925b"), ("5.1.2.2b3", "scenes", "79f4a396fcbe0f78"),
   ("5.1.2.2d2b", "scenes", "5cb3f1bf06061f04"), ("5.1.2.2d4", "scenes", "b3760f0835d2a758"),
   ("5.2.2.1c", "tasks", "e41e23cb2223b1cb"), ("5.2.2.1d2", "tasks", "6c4de99c59a6a77d"),
   ("6.1.1b", "enums", "5572fcb4de7edd"),
@@ -306,7 +306,7 @@ def unread : List (String × String × String) := [
   ("2.7.2.5", "type parameters", "7213a68180a1ede6"), ("2.7.2.6", "type parameters", "20b48ceefbd2182a"),
   ("2.7.2.7", "type parameters", "28935e2b943b8c04"), ("2.7.3", "type parameters", "eb7e75cac77ffbb8"),
   ("3.4", "signals and tasks", "b038128ba2128fc1"), ("3.7.2", "loops", "b3807458e1249e2"),
-  ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "c7d8e03e81f0ad7"), ("5.3", "tasks", "6fd7e6c87006152f"),
+  ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "b5d42e573bf783f5"), ("5.3", "tasks", "6fd7e6c87006152f"),
   ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "8c76b1454bb441f3"),
   ("7", "tools and migration", "e3a7d8a825aa7a9e")]
 

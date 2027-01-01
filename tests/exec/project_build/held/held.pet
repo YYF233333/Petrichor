@@ -1,6 +1,18 @@
 extends Node
 
-func use(a: Item, b: Item) -> int:
+static var dropped: Array[String] = []
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			dropped.append(name)
+
+func use(a: Tag, b: Tag) -> int:
 	print("use ", a.name, b.name)
 	return 1
 
@@ -26,7 +38,10 @@ func peek() -> void:
 		[var next]: print("next ", next.name)
 
 func _ready() -> void:
-	print("result ", use(Item.new("a"), Item.new("b")))
+	dropped = []
+	print("result ", use(Tag.new("a"), Tag.new("b")))
+	dropped.sort()
+	print("dropped ", dropped)
 	chosen(true)
 	chosen(false)
 	peek()

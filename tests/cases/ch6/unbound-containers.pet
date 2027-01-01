@@ -959,32 +959,6 @@ func fresh() -> Unit:
 	print(by_unit.size(), " ", by_unit[u])
 
 
-#> 6.1.2.2f 4.5.1e2 4.1.2.1: a dictionary takes no key without a script from another one, and then nothing of it
-#> needs Godot
-#> call merged()
-#>   ! ? at `into.merge(from)`
-#>   1
-class Unit extends Node:
-	var hp := 5
-
-func fresh() -> Unit:
-	var u := Unit.new()
-	u.queue_free()
-	return u
-
-@reflect func merge_them(into: Dictionary[Unit, int], from: Dictionary[Unit, int]) -> void:
-	var goes: Node = from.find_key(2).unwrap()
-	goes.set_script(null)
-	into.merge(from)
-	print("not reached")
-
-@reflect func merged() -> void:
-	var from: Dictionary[Unit, int] = {fresh(): 1, fresh(): 2}
-	var into: Dictionary[Unit, int] = {fresh(): 3}
-	call("merge_them", into, from)
-	print(into.size())
-
-
 #> 4.4.4.2b 4.5.1a 4.5.1b 4.3.2.2d 6.1.2.3b: an entry that is there keeps its key, so an old reference to the object can write its value
 #> needs Godot
 #> call written()

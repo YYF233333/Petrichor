@@ -134,37 +134,59 @@ func said(word: String, x: int) -> int:
 	return x
 
 
+class DropLog:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class DropTag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			DropLog.items.append(name)
+
+
 #> 3.2.4h 4.3.1.1: an object in it stays to the end of the statement
 #> call holds()
 #>   false
-#>   drop b
-#>   drop a
+#>   ["a", "b"]
 #>   end
 @reflect func holds() -> void:
-	var none: Array[Item]? = None
-	print([Item.new("a")] in [[Item.new("b")], none])
+	DropLog.items = []
+	var none: Array[DropTag]? = None
+	print([DropTag.new("a")] in [[DropTag.new("b")], none])
+	print(DropLog.take())
 	print("end")
 
 
 #> 3.2.4h 4.3.1.1 4.3.1.4: beside items with another number of layers, what stands in it goes as in any container
 #> call let_go()
 #>   false
-#>   drop a
-#>   drop b
-#>   drop c
-#>   other
+#>   ["a", "b"]
+#>   other ["c"]
 #>   false
-#>   drop d
+#>   ["d"]
 @reflect func let_go() -> void:
-	var xs: Array[Item] = []
-	var none: Array[Item]? = None
-	print([Item.new("a"), Item.new("b")] in [xs, none])
-	var nothing: Dictionary[int, Item]? = None
+	DropLog.items = []
+	var xs: Array[DropTag] = []
+	var none: Array[DropTag]? = None
+	print([DropTag.new("a"), DropTag.new("b")] in [xs, none])
+	print(DropLog.take())
+	var nothing: Dictionary[int, DropTag]? = None
 	var i := 0
-	print({i: Item.new("c"), 0: Item.new("d")} in [other(), nothing])
+	print({i: DropTag.new("c"), 0: DropTag.new("d")} in [other(), nothing])
+	print(DropLog.take())
 
-func other() -> Dictionary[int, Item]:
-	print("other")
+func other() -> Dictionary[int, DropTag]:
+	print("other ", DropLog.take())
 	return {}
 
 

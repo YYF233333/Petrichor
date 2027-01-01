@@ -5,19 +5,38 @@ signal go(n: int)
 
 var kept: Task[int?]? = None
 
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 struct Pair:
-	var first: Item
+	var first: Tag
 	var n: int
-	var second: Item
+	var second: Tag
 
-enum Load { Nothing, Both(left: Item, right: Item) }
+enum Load { Nothing, Both(left: Tag, right: Tag) }
 
-class Shown extends Item:
-	func plus(other: Item, n: int) -> int:
+class Shown extends Tag:
+	func plus(other: Tag, n: int) -> int:
 		print(name, " plus ", other.name)
 		return n
 
-class Steps extends Item:
+class Steps extends Tag:
 	func _iter_init(state: Array) -> bool:
 		state[0] = 1
 		return true
@@ -25,8 +44,8 @@ class Steps extends Item:
 	func _iter_next(state: Array) -> bool:
 		return false
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x" + str(state))
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new("x" + str(state))
 
 func keep(t: Task[int?]) -> void:
 	t.detach()
@@ -34,32 +53,35 @@ func keep(t: Task[int?]) -> void:
 
 @reflect func stop() -> void:
 	kept.unwrap().cancel()
+	print(Log.take())
 	print("stopped")
 
 @reflect func wake() -> void:
 	go.emit(1)
+	var after := Log.take()
+	if not after.is_empty():
+		print(after)
 
 
 #> 5.3.2.2a 4.3.1.2e: variables of a function and of a loop in it
 #> call variable()
 #>   waits
 #> call stop()
-#>   drop b
-#>   drop a
+#>   ["a", "b"]
 #>   stopped
 #> call variable()
 #>   waits
 #> call wake()
 #>   body
-#>   drop b
-#>   drop a
+#>   ["a", "b"]
 @reflect func variable() -> void:
+	Log.items = []
 	keep(variables())
 
 async func variables() -> int?:
-	var a := Item.new("a")
+	var a := Tag.new("a")
 	for i in 1:
-		var b := Item.new("b")
+		var b := Tag.new("b")
 		print("waits")
 		await go
 		print("body")
@@ -69,26 +91,23 @@ async func variables() -> int?:
 #> 5.3.2.2a 5.3.1b: parameters, which the task alone holds when the caller has gone on
 #> call parameter()
 #>   waits
-#>   next
+#>   next []
 #> call stop()
-#>   drop v
-#>   drop y
-#>   drop x
+#>   ["v", "x", "y"]
 #>   stopped
 #> call parameter()
 #>   waits
-#>   next
+#>   next []
 #> call wake()
 #>   body
-#>   drop v
-#>   drop y
-#>   drop x
+#>   ["v", "x", "y"]
 @reflect func parameter() -> void:
-	keep(parameters(Item.new("x"), Item.new("y")))
-	print("next")
+	Log.items = []
+	keep(parameters(Tag.new("x"), Tag.new("y")))
+	print("next ", Log.take())
 
-async func parameters(x: Item, y: Item) -> int?:
-	var v := Item.new("v")
+async func parameters(x: Tag, y: Tag) -> int?:
+	var v := Tag.new("v")
 	print("waits")
 	await go
 	print("body")
@@ -99,24 +118,22 @@ async func parameters(x: Item, y: Item) -> int?:
 #> call temporary()
 #>   waits
 #> call stop()
-#>   drop t
-#>   drop v
+#>   ["t", "v"]
 #>   stopped
 #> call temporary()
 #>   waits
 #> call wake()
-#>   drop u
-#>   drop t
-#>   body
-#>   drop v
+#>   body ["t", "u"]
+#>   ["v"]
 @reflect func temporary() -> void:
+	Log.items = []
 	keep(temporaries())
 
 async func temporaries() -> int?:
-	var v := Item.new("v")
+	var v := Tag.new("v")
 	print("waits")
-	var n := len(Item.new("t").name) + await go + len(Item.new("u").name)
-	print("body")
+	var n := len(Tag.new("t").name) + await go + len(Tag.new("u").name)
+	print("body ", Log.take())
 	return n
 
 
@@ -124,26 +141,23 @@ async func temporaries() -> int?:
 #> call argument()
 #>   waits
 #> call stop()
-#>   drop p
-#>   drop r
-#>   drop v
+#>   ["p", "r", "v"]
 #>   stopped
 #> call argument()
 #>   waits
 #> call wake()
 #>   r plus p
-#>   drop p
-#>   drop r
-#>   body
-#>   drop v
+#>   body ["p", "r"]
+#>   ["v"]
 @reflect func argument() -> void:
+	Log.items = []
 	keep(arguments())
 
 async func arguments() -> int?:
-	var v := Item.new("v")
+	var v := Tag.new("v")
 	print("waits")
-	var n := Shown.new("r").plus(Item.new("p"), await go)
-	print("body")
+	var n := Shown.new("r").plus(Tag.new("p"), await go)
+	print("body ", Log.take())
 	return n
 
 
@@ -151,21 +165,21 @@ async func arguments() -> int?:
 #> call part_of_struct()
 #>   waits
 #> call stop()
-#>   drop s
+#>   ["s"]
 #>   stopped
 #> call part_of_struct()
 #>   waits
 #> call wake()
-#>   made
-#>   drop s
-#>   drop f
+#>   made []
+#>   ["f", "s"]
 @reflect func part_of_struct() -> void:
+	Log.items = []
 	keep(in_struct())
 
 async func in_struct() -> int?:
 	print("waits")
-	var p := Pair(second = Item.new("s"), n = await go, first = Item.new("f"))
-	print("made")
+	var p := Pair(second = Tag.new("s"), n = await go, first = Tag.new("f"))
+	print("made ", Log.take())
 	return p.n
 
 
@@ -173,20 +187,21 @@ async func in_struct() -> int?:
 #> call part_of_array()
 #>   waits
 #> call stop()
-#>   drop i
+#>   ["i"]
 #>   stopped
 #> call part_of_array()
 #>   waits
 #> call wake()
-#>   made
-#>   drop i
+#>   made []
+#>   ["i"]
 @reflect func part_of_array() -> void:
+	Log.items = []
 	keep(in_array())
 
 async func in_array() -> int?:
 	print("waits")
-	var xs: Array[Variant] = [Item.new("i"), await go]
-	print("made")
+	var xs: Array[Variant] = [Tag.new("i"), await go]
+	print("made ", Log.take())
 	return len(xs)
 
 
@@ -194,59 +209,51 @@ async func in_array() -> int?:
 #> call loop()
 #>   waits
 #> call stop()
-#>   drop b
-#>   drop x1
-#>   drop source
+#>   ["b", "source", "x1"]
 #>   stopped
 #> call loop()
 #>   waits
 #> call wake()
 #>   body x1
-#>   drop b
-#>   drop x1
-#>   drop source
-#>   behind
+#>   behind ["b", "source", "x1"]
 @reflect func loop() -> void:
+	Log.items = []
 	keep(loops())
 
 async func loops() -> int?:
 	for x in Steps.new("source"):
-		var b := Item.new("b")
+		var b := Tag.new("b")
 		print("waits")
 		await go
 		print("body ", x.name)
-	print("behind")
+	print("behind ", Log.take())
 	return 2
 
 
 #> 4.3.1.1d 4.5.3.2 5.3.2.2a: what a branch has bound, the rest of the subject goes at its start
 #> call branch()
-#>   drop r
-#>   waits
+#>   waits ["r"]
 #> call stop()
-#>   drop b
-#>   drop l
+#>   ["b", "l"]
 #>   stopped
 #> call branch()
-#>   drop r
-#>   waits
+#>   waits ["r"]
 #> call wake()
 #>   body l
-#>   drop b
-#>   drop l
-#>   behind
+#>   behind ["b", "l"]
 @reflect func branch() -> void:
+	Log.items = []
 	keep(branches())
 
 async func branches() -> int?:
-	match Load.Both(left = Item.new("l"), right = Item.new("r")):
+	match Load.Both(left = Tag.new("l"), right = Tag.new("r")):
 		Load.Both(var left, ..):
-			var b := Item.new("b")
-			print("waits")
+			var b := Tag.new("b")
+			print("waits ", Log.take())
 			await go
 			print("body ", left.name)
 		_: pass
-	print("behind")
+	print("behind ", Log.take())
 	return 2
 
 
@@ -254,22 +261,21 @@ async func branches() -> int?:
 #> call guard()
 #>   waits
 #> call stop()
-#>   drop r
-#>   drop l
+#>   ["l", "r"]
 #>   stopped
 #> call guard()
 #>   waits
 #> call wake()
-#>   drop r
-#>   body l
-#>   drop l
+#>   body l ["r"]
+#>   ["l"]
 @reflect func guard() -> void:
+	Log.items = []
 	keep(guards())
 
 async func guards() -> int?:
 	print("waits")
-	match Load.Both(left = Item.new("l"), right = Item.new("r")):
-		Load.Both(var left, ..) when await go == 1: print("body ", left.name)
+	match Load.Both(left = Tag.new("l"), right = Tag.new("r")):
+		Load.Both(var left, ..) when await go == 1: print("body ", left.name, " ", Log.take())
 		_: print("other")
 	return 2
 
@@ -278,70 +284,67 @@ async func guards() -> int?:
 #> call condition()
 #>   waits
 #> call stop()
-#>   drop c
-#>   drop v
+#>   ["c", "v"]
 #>   stopped
 #> call condition()
 #>   waits
 #> call wake()
-#>   drop c
-#>   body
-#>   drop v
+#>   body ["c"]
+#>   ["v"]
 @reflect func condition() -> void:
+	Log.items = []
 	keep(conditions())
 
 async func conditions() -> int?:
-	var v := Item.new("v")
+	var v := Tag.new("v")
 	print("waits")
-	if len(Item.new("c").name) == await go:
-		print("body")
+	if len(Tag.new("c").name) == await go:
+		print("body ", Log.take())
 	return 2
 
 
 #> 4.3.1.1c 4.1.1.1b1 5.3.1b: what a default has made, and the parameter before it
 #> call default_()
-#>   next
+#>   next []
 #> call stop()
-#>   drop t
-#>   drop d
+#>   ["d", "t"]
 #>   stopped
 #> call default_()
-#>   next
+#>   next []
 #> call wake()
-#>   drop t
-#>   body d
-#>   drop d
+#>   body d ["t"]
+#>   ["d"]
 @reflect func default_() -> void:
+	Log.items = []
 	keep(defaults())
-	print("next")
+	print("next ", Log.take())
 
-async func defaults(a: Item = Item.new("d"), n: int = len(Item.new("t").name) + await go) -> int?:
-	print("body ", a.name)
+async func defaults(a: Tag = Tag.new("d"), n: int = len(Tag.new("t").name) + await go) -> int?:
+	print("body ", a.name, " ", Log.take())
 	return n
 
 
 #> 4.3.1.4 3.3.5b 5.3.2.2a: what a lambda has taken stays with its task, when the lambda itself is gone
 #> call capture()
 #>   waits
-#>   next
+#>   next []
 #> call stop()
-#>   drop b
-#>   drop c
+#>   ["b", "c"]
 #>   stopped
 #> call capture()
 #>   waits
-#>   next
+#>   next []
 #> call wake()
 #>   body c
-#>   drop b
-#>   drop c
+#>   ["b", "c"]
 @reflect func capture() -> void:
-	keep(holding(Item.new("c")).call())
-	print("next")
+	Log.items = []
+	keep(holding(Tag.new("c")).call())
+	print("next ", Log.take())
 
-func holding(c: Item) -> async func() -> int?:
+func holding(c: Tag) -> async func() -> int?:
 	return async func() -> int?:
-		var b := Item.new("b")
+		var b := Tag.new("b")
 		print("waits")
 		await go
 		print("body ", c.name)

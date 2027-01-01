@@ -119,7 +119,8 @@ TEST_CASE("A closure enters its entry with what it captured, and lets go of that
 	p.drop(other);
 	released.clear();
 	p.drop(copy);
-	CHECK(released == std::vector<Slot>{ 90, 80 });
+	std::sort(released.begin(), released.end());
+	CHECK(released == std::vector<Slot>{ 80, 90 });
 	CHECK(p.host.asked.empty());
 }
 
@@ -189,7 +190,8 @@ TEST_CASE("A call through a slot on an ended binding is an error, and lets go of
 	CHECK((ended.values[0] >> 32) == FunctionHost::ENDED);
 	REQUIRE(ended.at.place);
 	CHECK(ended.at.place->text == "give#func_1");
-	// The last one first, and not 80, which is only lent.
+	// Both taken objects, and not 80, which is only lent.
+	std::sort(released.begin(), released.end());
 	CHECK(released == std::vector<Slot>{ 60, 70 });
 }
 

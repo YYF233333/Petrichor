@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 0de9092cd035. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint df5cc2d5ddc9. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -585,8 +585,8 @@
 3.8.3c 155505909f9c 规模上限  ：一个  match  的无守卫模式最多区分 100000 种值。某处没有任何模式写出分支时计 1；否则对该
 3.8.3d 7fb6682e3d85 停止条件  ：空表未覆盖。若存在全通配行（包括一行有零列），则已覆盖。否则只选最左侧含具体模式的列。
 3.8.3e 6c3ff05ace9c 对  bool  枚举真假两值，对用户封闭无载荷枚举按不同整数值枚举（同值别名合并），对带载荷枚举、 Option 、
-3.8.3f 8d08b2019b50 其他域只保留所选列为通配的行，删除该列后继续。每步消去一个具体构造或删除一列。递归类型只展开模式中已写出的有限部分。
-3.8.3g 0872ad8a5035 例如对含两个  bool  字段的结构体，仅匹配  S(a = true, b = true)  与  S(a = fa
+3.8.3f cdaefc0b81b8 其他域只保留所选列为通配的行，删除该列后继续。每步消去一个具体构造或删除一列。 | removed by-value recursive type sentence per 3.6.2
+3.8.3g cba3ca30f4ca 例如对含两个  bool  字段的结构体，仅匹配  S(a = true, b = true)  与  S(a = fa | replaced by-value recursive Chain example with Array[Chain] per 3.6.2
 4.1.1.1 900eb390b2fe 严格顺序求值  ：除短路逻辑与分支构造外，表达式的操作数按源码书写顺序各求值一次：
 4.1.1.1a 362b0a1b3b61 二元运算先左操作数、后右操作数；
 4.1.1.1b cd3497be0f26 函数与方法调用先求接收者或函数值、再从左到右求各显式位置实参与具名配置实参：
@@ -699,7 +699,7 @@
 4.5.2d da48617297bb Dictionary    循环开始时按 §4.1.2   依当前枚举序收齐受保护的键序列快照  ，游标从  0  开始
 4.5.2e 9bc9f6ac12cd 自定义迭代对象   对象须提供同步的  _iter_init(Array) -> bool 、 _iter_next(A
 4.5.3.1 2f22939121ab 分支与备选短路  ： match subject:  对  subject  只求值一次。按分支从上到下、同分支逗号备选 | Cites §3.8.1b Variant number-kind exception and specifies mid-probe array shrink as ordinary shape mismatch; wording settles existing cases
-4.5.3.2 62ae91638693 绑定释放与守卫  ：某个备选试探中途失配时，立即逆序释放该备选已临时获取的候选绑定并试下一备选。一旦同分支某个备选完整命
+4.5.3.2 d7bc8151ddad 绑定释放与守卫  ：某个备选试探中途失配时，立即释放该备选已临时获取的候选绑定并试下一备选。一旦同分支某个备选完整命中， | removed reverse-order wording for candidate binding release per 4.3.1
 4.5.3.3 94a9e75c095a 共享容器匹配的非原子采集约定  ：对共享可变数组或字典进行模式试探时，  语言不承诺原子快照，也不规定底层读取容器元素的
 5.1.1 4839f05f20df 实例存储槽与初值分组 每次建立新的脚本实例绑定  b  时，先分配该实际类继承链上的全部逻辑实例存储槽（初始均标记为 | What an _init reads is looked at when it runs. ch5/refused.pet (InitReads) and ch2/parts.pet (TooEarly) mark three reads in an _init: worked out anew, none is an error any more, and the marks go with the compiler's change (card init-reads). The other cases of the rule, in ch5/construct, ch6/empty-files and ch6/empty-copies, read nothing in an _init, so they stay
 5.1.1.1 9c210a3c7371 普通实例组  （排除  @late  与  @onready ）：在进入有效  _init    之前  ，按  基类到

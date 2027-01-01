@@ -22,19 +22,38 @@
 # 4  `_init` gives nothing back, so it has no `?`, and `return` is its end.
 # 5  `_init` cannot wait.
 
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 struct Pair:
-	var first: Item
+	var first: Tag
 	var n: int
-	var second: Item
+	var second: Tag
 
-enum Load { Nothing, Both(left: Item, right: Item) }
+enum Load { Nothing, Both(left: Tag, right: Tag) }
 
-class Shown extends Item:
-	func plus(other: Item, n: int) -> int:
+class Shown extends Tag:
+	func plus(other: Tag, n: int) -> int:
 		print(name, " plus ", other.name)
 		return n
 
-class Steps extends Item:
+class Steps extends Tag:
 	var count: int
 
 	func _init(n: String, c: int) -> void:
@@ -50,8 +69,8 @@ class Steps extends Item:
 		state[0] = n
 		return n <= count
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x" + str(state))
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new("x" + str(state))
 
 static func divide(zero: int) -> int:
 	return 1 / zero
@@ -61,93 +80,70 @@ func go_on(how: String) -> int?:
 		return divide(0)
 	return None if how == "none" else 1
 
+@reflect func dropped() -> void:
+	print(Log.take())
+
 
 #> 4.3.1.2a 4.3.1.2d: variables of a function and of a loop in it
 #> call variable("end")
 #>   body
-#>   drop b
-#>   behind
-#>   drop a
-#>   Some(2)
+#>   behind ["b"]
+#>   Some(2) ["a"]
 #> call variable("return")
-#>   drop b
-#>   drop a
-#>   Some(1)
+#>   Some(1) ["a", "b"]
 #> call variable("break")
-#>   drop b
-#>   behind
-#>   drop a
-#>   Some(2)
+#>   behind ["b"]
+#>   Some(2) ["a"]
 #> call variable("continue")
-#>   drop b
-#>   behind
-#>   drop a
-#>   Some(2)
+#>   behind ["b"]
+#>   Some(2) ["a"]
 #> call variable("none")
-#>   drop b
-#>   drop a
-#>   None
+#>   None ["a", "b"]
 #> call variable("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop a
+#> call dropped()
+#>   ["a", "b"]
 @reflect func variable(how: String) -> void:
-	print(variables(how))
+	Log.items = []
+	print(variables(how), " ", Log.take())
 
 func variables(how: String) -> int?:
-	var a := Item.new("a")
+	var a := Tag.new("a")
 	for i in 1:
-		var b := Item.new("b")
+		var b := Tag.new("b")
 		if how == "return": return 1
 		if how == "break": break
 		if how == "continue": continue
 		go_on(how)?
 		print("body")
-	print("behind")
+	print("behind ", Log.take())
 	return 2
 
 
 #> 4.3.1.2d 4.3.1.1b: parameters with a value of their own, behind them the caller's arguments
 #> call parameter("end")
 #>   body
-#>   drop v
-#>   drop y2
-#>   drop x2
-#>   Some(2)
-#>   drop y
-#>   drop x
-#>   next
+#>   Some(2) ["v", "x2", "y2"]
+#>   next ["x", "y"]
 #> call parameter("return")
-#>   drop v
-#>   drop y2
-#>   drop x2
-#>   Some(1)
-#>   drop y
-#>   drop x
-#>   next
+#>   Some(1) ["v", "x2", "y2"]
+#>   next ["x", "y"]
 #> call parameter("none")
-#>   drop v
-#>   drop y2
-#>   drop x2
-#>   None
-#>   drop y
-#>   drop x
-#>   next
+#>   None ["v", "x2", "y2"]
+#>   next ["x", "y"]
 #> call parameter("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop v
-#>   drop y2
-#>   drop x2
-#>   drop y
-#>   drop x
+#> call dropped()
+#>   ["v", "x", "x2", "y", "y2"]
 @reflect func parameter(how: String) -> void:
-	print(parameters(how, Item.new("x"), Item.new("y")))
-	print("next")
+	Log.items = []
+	print(parameters(how, Tag.new("x"), Tag.new("y")), " ", Log.take())
+	print("next ", Log.take())
 
-func parameters(how: String, x: Item, y: Item) -> int?:
-	x = Item.new("x2")
-	y = Item.new("y2")
-	var v := Item.new("v")
+func parameters(how: String, x: Tag, y: Tag) -> int?:
+	x = Tag.new("x2")
+	y = Tag.new("y2")
+	var v := Tag.new("v")
 	if how == "return": return 1
 	go_on(how)?
 	print("body")
@@ -156,354 +152,285 @@ func parameters(how: String, x: Item, y: Item) -> int?:
 
 #> 4.3.1.1b: what the statement has made so far
 #> call temporary("end")
-#>   drop u
-#>   drop t
-#>   body
-#>   drop v
-#>   Some(3)
+#>   body ["t", "u"]
+#>   Some(3) ["v"]
 #> call temporary("return")
-#>   drop u
-#>   drop t
-#>   drop v
-#>   Some(2)
+#>   Some(2) ["t", "u", "v"]
 #> call temporary("none")
-#>   drop t
-#>   drop v
-#>   None
+#>   None ["t", "v"]
 #> call temporary("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop t
-#>   drop v
+#> call dropped()
+#>   ["t", "v"]
 @reflect func temporary(how: String) -> void:
-	print(temporaries(how))
+	Log.items = []
+	print(temporaries(how), " ", Log.take())
 
 func temporaries(how: String) -> int?:
-	var v := Item.new("v")
+	var v := Tag.new("v")
 	if how == "return":
-		return len(Item.new("t").name) + len(Item.new("u").name)
-	var n := len(Item.new("t").name) + go_on(how)? + len(Item.new("u").name)
-	print("body")
+		return len(Tag.new("t").name) + len(Tag.new("u").name)
+	var n := len(Tag.new("t").name) + go_on(how)? + len(Tag.new("u").name)
+	print("body ", Log.take())
 	return n
 
 
 #> 4.3.1.1a 4.3.1.1b: the object of a call and the arguments that are ready
 #> call argument("end")
 #>   r plus p
-#>   drop p
-#>   drop r
-#>   body
-#>   drop v
-#>   Some(1)
+#>   body ["p", "r"]
+#>   Some(1) ["v"]
 #> call argument("return")
 #>   r plus p
-#>   drop p
-#>   drop r
-#>   drop v
-#>   Some(1)
+#>   Some(1) ["p", "r", "v"]
 #> call argument("none")
-#>   drop p
-#>   drop r
-#>   drop v
-#>   None
+#>   None ["p", "r", "v"]
 #> call argument("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop p
-#>   drop r
-#>   drop v
+#> call dropped()
+#>   ["p", "r", "v"]
 @reflect func argument(how: String) -> void:
-	print(arguments(how))
+	Log.items = []
+	print(arguments(how), " ", Log.take())
 
 func arguments(how: String) -> int?:
-	var v := Item.new("v")
+	var v := Tag.new("v")
 	if how == "return":
-		return Shown.new("r").plus(Item.new("p"), 1)
-	var n := Shown.new("r").plus(Item.new("p"), go_on(how)?)
-	print("body")
+		return Shown.new("r").plus(Tag.new("p"), 1)
+	var n := Shown.new("r").plus(Tag.new("p"), go_on(how)?)
+	print("body ", Log.take())
 	return n
 
 
 #> 4.3.1.1b 4.3.1.4: the parts of a struct before it is one, and the struct
 #> call part_of_struct("end")
-#>   made
-#>   drop s
-#>   drop f
-#>   Some(1)
+#>   made []
+#>   Some(1) ["f", "s"]
 #> call part_of_struct("none")
-#>   drop s
-#>   None
+#>   None ["s"]
 #> call part_of_struct("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop s
+#> call dropped()
+#>   ["s"]
 @reflect func part_of_struct(how: String) -> void:
-	print(in_struct(how))
+	Log.items = []
+	print(in_struct(how), " ", Log.take())
 
 func in_struct(how: String) -> int?:
-	var p := Pair(second = Item.new("s"), n = go_on(how)?, first = Item.new("f"))
-	print("made")
+	var p := Pair(second = Tag.new("s"), n = go_on(how)?, first = Tag.new("f"))
+	print("made ", Log.take())
 	return p.n
 
 
 #> 4.3.1.1b: the items of an array before it is one, and the array
 #> call part_of_array("end")
-#>   made
-#>   drop i
-#>   Some(2)
+#>   made []
+#>   Some(2) ["i"]
 #> call part_of_array("none")
-#>   drop i
-#>   None
+#>   None ["i"]
 #> call part_of_array("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop i
+#> call dropped()
+#>   ["i"]
 @reflect func part_of_array(how: String) -> void:
-	print(in_array(how))
+	Log.items = []
+	print(in_array(how), " ", Log.take())
 
 func in_array(how: String) -> int?:
-	var xs: Array[Variant] = [Item.new("i"), go_on(how)?]
-	print("made")
+	var xs: Array[Variant] = [Tag.new("i"), go_on(how)?]
+	print("made ", Log.take())
 	return len(xs)
 
 
 #> 4.3.1.1d 4.3.1.2c 4.3.1.2d: a loop's variable and what it goes over
 #> call loop("end")
-#>   body x1
-#>   drop b
-#>   drop x1
-#>   body x2
-#>   drop b
-#>   drop x2
-#>   drop source
-#>   behind
-#>   Some(2)
+#>   [] body x1
+#>   ["b", "x1"] body x2
+#>   behind ["b", "source", "x2"]
+#>   Some(2) []
 #> call loop("return")
-#>   drop b
-#>   drop x1
-#>   drop source
-#>   Some(1)
+#>   Some(1) ["b", "source", "x1"]
 #> call loop("break")
-#>   drop b
-#>   drop x1
-#>   drop source
-#>   behind
-#>   Some(2)
+#>   behind ["b", "source", "x1"]
+#>   Some(2) []
 #> call loop("continue")
-#>   drop b
-#>   drop x1
-#>   drop b
-#>   drop x2
-#>   drop source
-#>   behind
-#>   Some(2)
+#>   behind ["b", "b", "source", "x1", "x2"]
+#>   Some(2) []
 #> call loop("none")
-#>   drop b
-#>   drop x1
-#>   drop source
-#>   None
+#>   None ["b", "source", "x1"]
 #> call loop("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop x1
-#>   drop source
+#> call dropped()
+#>   ["b", "source", "x1"]
 @reflect func loop(how: String) -> void:
-	print(loops(how))
+	Log.items = []
+	print(loops(how), " ", Log.take())
 
 func loops(how: String) -> int?:
 	for x in Steps.new("source", 2):
-		var b := Item.new("b")
+		var b := Tag.new("b")
 		if how == "return": return 1
 		if how == "break": break
 		if how == "continue": continue
 		go_on(how)?
-		print("body ", x.name)
-	print("behind")
+		print(Log.take(), " body ", x.name)
+	print("behind ", Log.take())
 	return 2
 
 
 #> 4.3.1.1d 4.5.3.2: what a branch has bound, the rest of the subject goes at its start
 #> call branch("end")
-#>   drop r
-#>   body l
-#>   drop b
-#>   drop l
-#>   behind
-#>   Some(2)
+#>   body l ["r"]
+#>   behind ["b", "l"]
+#>   Some(2) []
 #> call branch("return")
-#>   drop r
-#>   drop b
-#>   drop l
-#>   Some(1)
+#>   Some(1) ["b", "l", "r"]
 #> call branch("break")
-#>   drop r
-#>   drop b
-#>   drop l
-#>   Some(2)
+#>   Some(2) ["b", "l", "r"]
 #> call branch("continue")
-#>   drop r
-#>   drop b
-#>   drop l
-#>   Some(2)
+#>   Some(2) ["b", "l", "r"]
 #> call branch("none")
-#>   drop r
-#>   drop b
-#>   drop l
-#>   None
+#>   None ["b", "l", "r"]
 #> call branch("error")
-#>   drop r
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop l
+#> call dropped()
+#>   ["b", "l", "r"]
 @reflect func branch(how: String) -> void:
-	print(branches(how))
+	Log.items = []
+	print(branches(how), " ", Log.take())
 
 func branches(how: String) -> int?:
 	for i in 1:
-		match Load.Both(left = Item.new("l"), right = Item.new("r")):
+		match Load.Both(left = Tag.new("l"), right = Tag.new("r")):
 			Load.Both(var left, ..):
-				var b := Item.new("b")
+				var b := Tag.new("b")
 				if how == "return": return 1
 				if how == "break": break
 				if how == "continue": continue
 				go_on(how)?
-				print("body ", left.name)
+				print("body ", left.name, " ", Log.take())
 			_: pass
-		print("behind")
+		print("behind ", Log.take())
 	return 2
 
 
 #> 4.3.1.1c 4.3.1.1d: in a guard the whole subject is still there
 #> call guard("end")
-#>   drop r
-#>   body l
-#>   drop l
-#>   Some(2)
+#>   body l ["r"]
+#>   Some(2) ["l"]
 #> call guard("none")
-#>   drop r
-#>   drop l
-#>   None
+#>   None ["l", "r"]
 #> call guard("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop r
-#>   drop l
+#> call dropped()
+#>   ["l", "r"]
 @reflect func guard(how: String) -> void:
-	print(guards(how))
+	Log.items = []
+	print(guards(how), " ", Log.take())
 
 func guards(how: String) -> int?:
-	match Load.Both(left = Item.new("l"), right = Item.new("r")):
-		Load.Both(var left, ..) when go_on(how)? == 1: print("body ", left.name)
+	match Load.Both(left = Tag.new("l"), right = Tag.new("r")):
+		Load.Both(var left, ..) when go_on(how)? == 1: print("body ", left.name, " ", Log.take())
 		_: print("other")
 	return 2
 
 
 #> 4.3.1.1c: what a condition has made
 #> call condition("end")
-#>   drop c
-#>   body
-#>   drop w
-#>   round
-#>   drop v
-#>   Some(2)
+#>   body ["c"]
+#>   round ["w"]
+#>   Some(2) ["v"]
 #> call condition("none")
-#>   drop c
-#>   drop v
-#>   None
+#>   None ["c", "v"]
 #> call condition("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop c
-#>   drop v
+#> call dropped()
+#>   ["c", "v"]
 @reflect func condition(how: String) -> void:
-	print(conditions(how))
+	Log.items = []
+	print(conditions(how), " ", Log.take())
 
 func conditions(how: String) -> int?:
-	var v := Item.new("v")
-	if len(Item.new("c").name) == go_on(how)?:
-		print("body")
-	while len(Item.new("w").name) == go_on(how)?:
-		print("round")
+	var v := Tag.new("v")
+	if len(Tag.new("c").name) == go_on(how)?:
+		print("body ", Log.take())
+	while len(Tag.new("w").name) == go_on(how)?:
+		print("round ", Log.take())
 		break
 	return 2
 
 
 #> 4.3.1.1c 4.1.1.1b1 3.4.4c2: what a default has made, and the parameter before it
 #> call default_("end")
-#>   drop t
-#>   body d
-#>   drop d
-#>   Some(2)
-#>   next
+#>   body d ["t"]
+#>   Some(2) ["d"]
+#>   next []
 #> call default_("none")
-#>   drop t
-#>   drop d
-#>   None
-#>   next
+#>   None ["d", "t"]
+#>   next []
 #> call default_("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop t
-#>   drop d
+#> call dropped()
+#>   ["d", "t"]
 @reflect func default_(how: String) -> void:
-	print(defaults(how))
-	print("next")
+	Log.items = []
+	print(defaults(how), " ", Log.take())
+	print("next ", Log.take())
 
-func defaults(how: String, a: Item = Item.new("d"), n: int = len(Item.new("t").name) + go_on(how)?) -> int?:
-	print("body ", a.name)
+func defaults(how: String, a: Tag = Tag.new("d"), n: int = len(Tag.new("t").name) + go_on(how)?) -> int?:
+	print("body ", a.name, " ", Log.take())
 	return n
 
 
 #> 4.3.1.4 3.3.5b: what a lambda has taken, when only the statement holds the lambda
 #> call capture("end")
 #>   body c
-#>   drop b
-#>   drop c
-#>   Some(2)
+#>   Some(2) ["b", "c"]
 #> call capture("return")
-#>   drop b
-#>   drop c
-#>   Some(1)
+#>   Some(1) ["b", "c"]
 #> call capture("none")
-#>   drop b
-#>   drop c
-#>   None
+#>   None ["b", "c"]
 #> call capture("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop c
+#> call dropped()
+#>   ["b", "c"]
 @reflect func capture(how: String) -> void:
-	var n := holding(Item.new("c")).call(how)
-	print(n)
+	Log.items = []
+	var n := holding(Tag.new("c")).call(how)
+	print(n, " ", Log.take())
 
-func holding(c: Item) -> func(String) -> int?:
+func holding(c: Tag) -> func(String) -> int?:
 	return func(how: String) -> int?:
-		var b := Item.new("b")
+		var b := Tag.new("b")
 		if how == "return": return 1
 		go_on(how)?
 		print("body ", c.name)
 		return 2
 
 
-class Made extends Item:
-	var part := Item.new("part")
+class Made extends Tag:
+	var part := Tag.new("part")
 
-	func _init(x: Item, how: String) -> void:
+	func _init(x: Tag, how: String) -> void:
 		super("made")
-		var l := Item.new("l")
+		var l := Tag.new("l")
 		print("init ", x.name)
 		if how == "error":
 			divide(0)
 
 
-#> 5.1.2.2d3 4.3.1.4: an object whose `_init` fails goes before the arguments that it was made from
+#> 5.1.2.2d3 4.3.1.4: an object whose `_init` fails releases itself, its members, and the arguments that made it
 #> call object("end")
 #>   init x
-#>   drop l
-#>   drop x
-#>   behind
-#>   drop made
-#>   drop part
+#>   behind ["l", "x"]
+#> call dropped()
+#>   ["made", "part"]
 #> call object("error")
 #>   init x
 #>   ! IntDivByZero at `1 / zero`
-#>   drop l
-#>   drop made
-#>   drop part
-#>   drop x
+#> call dropped()
+#>   ["l", "made", "part", "x"]
 @reflect func object(how: String) -> void:
-	var m := Made.new(Item.new("x"), how)
-	print("behind")
+	Log.items = []
+	var m := Made.new(Tag.new("x"), how)
+	print("behind ", Log.take())

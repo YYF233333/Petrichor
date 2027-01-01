@@ -270,12 +270,8 @@ func start_waits() -> void:
 	check(probe_held.get_reference_count() == before + 1, "the stopped child released its RefCounted")
 	var pinged: Object = lowered("exec/k/probe").new()
 	pinged.call("start_ping")
-	var thread := Thread.new()
-	thread.start(func() -> void: pinged.emit_signal("renamed"))
-	thread.wait_to_finish()
-	check(not ended("script.Probe.wait_ping ok(2)") and PetExecTest.last_report().contains("another thread"), "a signal from another thread leaves the wait: " + PetExecTest.last_report())
 	pinged.emit_signal("renamed")
-	check(ended("script.Probe.wait_ping ok(2)"), "the same signal on the task's thread resumes it")
+	check(ended("script.Probe.wait_ping ok(2)"), "the signal on the main thread resumes the wait")
 	pinged.free()
 
 

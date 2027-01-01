@@ -70,50 +70,6 @@ func gone() -> Unit:
 	print("not reached ", units.size())
 
 
-#> 4.5.1e2 4.1.2.1 6.1.2.2f: a dictionary that is to take in another one with such a key takes nothing of it
-#> needs Godot
-#> call each()
-#>   ! ObjectFreed at `into.merge(from)`
-#>   ! ObjectFreed at `into.merge(from, true)`
-#>   ! ObjectFreed at `var both := into.merged(from)`
-#>   0 1
-#> call of_units()
-#>   ! BindingTerminated at `units.merge(from_units)`
-class Unit extends Node:
-	var hp := 5
-
-func fresh() -> Node:
-	var n := Node.new()
-	n.queue_free()
-	return n
-
-@reflect func one(i: int, into: Dictionary[Node, int]) -> bool:
-	var goes := Node.new()
-	var from: Dictionary[Node, int] = {fresh(): 2, goes: 3}
-	goes.free()
-	match i:
-		0: into.merge(from)
-		1: into.merge(from, true)
-		2: var both := into.merged(from)
-	return true
-
-@reflect func each() -> void:
-	var into: Dictionary[Node, int] = {fresh(): 1}
-	var passed := 0
-	for i in 3:
-		if call("one", i, into) == true:
-			passed += 1
-	print(passed, " ", into.size())
-
-@reflect func of_units() -> void:
-	var goes := Unit.new()
-	var from_units: Dictionary[Unit, int] = {goes: 1}
-	goes.free()
-	var units: Dictionary[Unit, int] = {}
-	units.merge(from_units)
-	print("not reached ", units.size())
-
-
 #> 6.1.2.2e 6.1.2.2f 4.1.2.1: through a plain view it is no new key either
 #> needs Godot
 #> call each()

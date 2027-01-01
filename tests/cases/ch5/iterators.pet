@@ -1,108 +1,130 @@
 #> each case is a program
 
 
-#> 5.3.2.2a 4.3.1.1d 4.3.1.2e: a loop that waits keeps its state, and a stop lets go of it between the item and the source
+#> 5.3.2.2a 4.3.1.1d 4.3.1.2e: a loop that waits keeps its state, and a stop releases all held objects
 #> call run()
-#>   x1
+#>   [] x1
 #> call wake()
-#>   drop b
-#>   drop x1
-#>   next
-#>   drop s1
-#>   x2
+#>   next ["b", "x1"]
+#>   ["s1"] x2
 #> call stop()
-#>   drop b
-#>   drop x2
-#>   drop s2
-#>   drop source
-#>   drop own
+#>   ["b", "own", "s2", "source", "x2"]
 #>   stopped
 #> call run()
-#>   x1
+#>   [] x1
 #> call wake()
-#>   drop b
-#>   drop x1
-#>   next
-#>   drop s1
-#>   x2
+#>   next ["b", "x1"]
+#>   ["s1"] x2
 #> call wake()
-#>   drop b
-#>   drop x2
-#>   next
-#>   drop s2
-#>   drop s3
-#>   drop source
-#>   end
-#>   drop own
+#>   next ["b", "x2"]
+#>   end ["s2", "s3", "source"]
+#>   ["own"]
 signal go()
 
 var kept: Task[void]? = None
 
-class Linked extends Item:
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Linked extends Tag:
 	var at := 1
 
 	func _iter_init(state: Array) -> bool:
-		state[0] = Item.new("s1")
+		state[0] = Tag.new("s1")
 		return true
 
 	func _iter_next(state: Array) -> bool:
 		at += 1
-		state[0] = Item.new("s" + str(at))
-		print("next")
+		state[0] = Tag.new("s" + str(at))
+		print("next ", Log.take())
 		return at <= 2
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x" + str(at))
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new("x" + str(at))
 
 @reflect func run() -> void:
+	Log.items = []
 	var t := looped()
 	t.detach()
 	kept = t
 
 @reflect func wake() -> void:
 	go.emit()
+	var after := Log.take()
+	if not after.is_empty():
+		print(after)
 
 @reflect func stop() -> void:
 	kept.unwrap().cancel()
+	print(Log.take())
 	print("stopped")
 
 async func looped() -> void:
-	var own := Item.new("own")
+	var own := Tag.new("own")
 	for x in Linked.new("source"):
-		var b := Item.new("b")
-		print(x.name)
+		var b := Tag.new("b")
+		print(Log.take(), " ", x.name)
 		await go
-	print("end")
+	print("end ", Log.take())
 
 
 #> 5.3.2.1b 4.3.1.1d: a task that one of the three methods stops makes no further call, and the loop ends there
 #> call run("init")
 #> call wake()
 #>   init
-#>   drop s1
-#>   drop source
-#>   drop own
+#>   ["own", "s1", "source"]
 #> call run("next")
 #> call wake()
 #>   init
 #>   get
 #>   body 1
 #>   next
-#>   drop s1
-#>   drop source
-#>   drop own
+#>   ["own", "s1", "source"]
 #> call run("get")
 #> call wake()
 #>   init
 #>   get
-#>   drop s1
-#>   drop source
-#>   drop own
+#>   ["own", "s1", "source"]
 signal go()
 
 var kept: Task[void]? = None
 
-class Source extends Item:
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Source extends Tag:
 	var where: String
 	var hook: func() -> void
 
@@ -117,7 +139,7 @@ class Source extends Item:
 			hook.call()
 
 	func _iter_init(state: Array) -> bool:
-		state[0] = Item.new("s1")
+		state[0] = Tag.new("s1")
 		reach("init")
 		return true
 
@@ -130,18 +152,20 @@ class Source extends Item:
 		return 1
 
 @reflect func run(where: String) -> void:
+	Log.items = []
 	var t := looped(where)
 	t.detach()
 	kept = t
 
 @reflect func wake() -> void:
 	go.emit()
+	print(Log.take())
 
 func stop() -> void:
 	kept.unwrap().cancel()
 
 async func looped(where: String) -> void:
-	var own := Item.new("own")
+	var own := Tag.new("own")
 	await go
 	for x in Source.new("source", where, stop):
 		print("body ", x)
@@ -152,15 +176,31 @@ async func looped(where: String) -> void:
 #> call run()
 #>   x1
 #> call wake()
-#>   drop b
-#>   drop x1
-#>   next
+#>   next ["b", "x1"]
 #>   ! IntDivByZero at `1 / zero`
-#>   drop source
-#>   drop own
+#>   ["own", "source"]
 signal go()
 
-class Fails extends Item:
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Fails extends Tag:
 	var zero := 0
 
 	func _iter_init(state: Array) -> bool:
@@ -168,22 +208,24 @@ class Fails extends Item:
 		return true
 
 	func _iter_next(state: Array) -> bool:
-		print("next")
+		print("next ", Log.take())
 		return 1 / zero == 1
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x" + str(state))
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new("x" + str(state))
 
 @reflect func run() -> void:
+	Log.items = []
 	looped().detach()
 
 @reflect func wake() -> void:
 	go.emit()
+	print(Log.take())
 
 async func looped() -> void:
-	var own := Item.new("own")
+	var own := Tag.new("own")
 	for x in Fails.new("source"):
-		var b := Item.new("b")
+		var b := Tag.new("b")
 		print(x.name)
 		await go
 	print("not reached")

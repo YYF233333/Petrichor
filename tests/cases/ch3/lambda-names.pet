@@ -4,15 +4,38 @@
 #> 2.3.2 4.3.1.2b: its own name does not keep a lambda
 #> call f()
 #>   a
-#>   end
-#>   drop a
-#>   drop b
-@reflect func f() -> void:
-	var item := Item.new("a")
+#>   end []
+#>   ["a", "b"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+func run() -> void:
+	var item := Tag.new("a")
 	var g := func down(n: int) -> String: return item.name if n == 0 else down.call(n - 1)
-	item = Item.new("b")
+	item = Tag.new("b")
 	print(g.call(2))
-	print("end")
+	print("end ", Log.take())
+
+@reflect func f() -> void:
+	Log.items = []
+	run()
+	print(Log.take())
 
 
 #> 2.3.2 3.3.5a: a name and a default together

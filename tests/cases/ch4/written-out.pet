@@ -104,7 +104,7 @@ func listed(zero: int) -> Array[Numbered]:
 	]
 
 
-#> 4.1.1.1d: a dictionary has all its keys and values before it takes any, so a key is frozen as the others have left it
+#> 4.1.1.1d: a dictionary has all its keys and values before it takes any, so a key is stored as the others have left it
 #> call changed_key()
 #>   { [1]: 1, 2: 2 }
 @reflect func changed_key() -> void:

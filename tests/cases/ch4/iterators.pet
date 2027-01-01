@@ -70,23 +70,40 @@ class Moves:
 #> 4.5.2e 4.1.3.1b 4.3.1.1d: a box without one state is an error after the call, and until then the loop has the state before
 #> call f("init")
 #>   ! BoxChanged at `for x in Boxes.new("source", how):`
-#>   drop source
-#>   drop own
+#> call check()
+#>   ["own", "source"]
 #> call f("empty")
 #>   body 1
 #>   next
 #>   ! BoxChanged at `for x in Boxes.new("source", how):`
-#>   drop s1
-#>   drop source
-#>   drop own
+#> call check()
+#>   ["own", "s1", "source"]
 #> call f("more")
 #>   body 1
 #>   next
 #>   ! BoxChanged at `for x in Boxes.new("source", how):`
-#>   drop s1
-#>   drop source
-#>   drop own
-class Boxes extends Item:
+#> call check()
+#>   ["own", "s1", "source"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Boxes extends Tag:
 	var how: String
 
 	func _init(n: String, h: String) -> void:
@@ -97,7 +114,7 @@ class Boxes extends Item:
 		if how == "init":
 			state.clear()
 		else:
-			state[0] = Item.new("s1")
+			state[0] = Tag.new("s1")
 		return true
 
 	func _iter_next(state: Array) -> bool:
@@ -111,79 +128,72 @@ class Boxes extends Item:
 	func _iter_get(state: Variant) -> int:
 		return 1
 
+@reflect func check() -> void:
+	print(Log.take())
+
 @reflect func f(how: String) -> void:
-	var own := Item.new("own")
+	Log.items = []
+	var own := Tag.new("own")
 	for x in Boxes.new("source", how):
 		print("body ", x)
 	print("not reached")
 
 
-#> 4.5.2e 4.3.1.1d 4.3.1.2c 4.3.1.2d: a state goes when the next one takes its place, and on every way out between the item and the source
+#> 4.5.2e 4.3.1.1d 4.3.1.2c 4.3.1.2d: a state goes when the next one takes its place, and on every way out all held objects are released
 #> call f("end")
-#>   body x1
-#>   drop b
-#>   drop x1
-#>   next
-#>   drop s1
-#>   body x2
-#>   drop b
-#>   drop x2
-#>   next
-#>   drop s2
-#>   drop s3
-#>   drop source
-#>   Some(0)
+#>   body x1 []
+#>   next ["b", "x1"]
+#>   body x2 ["s1"]
+#>   next ["b", "x2"]
+#>   Some(0) ["s2", "s3", "source"]
 #> call f("continue")
-#>   drop b
-#>   drop x1
-#>   next
-#>   drop s1
-#>   drop b
-#>   drop x2
-#>   next
-#>   drop s2
-#>   drop s3
-#>   drop source
-#>   Some(0)
+#>   next ["b", "x1"]
+#>   next ["b", "s1", "x2"]
+#>   Some(0) ["s2", "s3", "source"]
 #> call f("break")
-#>   drop b
-#>   drop x1
-#>   drop s1
-#>   drop source
-#>   Some(0)
+#>   Some(0) ["b", "s1", "source", "x1"]
 #> call f("return")
-#>   drop b
-#>   drop x1
-#>   drop s1
-#>   drop source
-#>   Some(1)
+#>   Some(1) ["b", "s1", "source", "x1"]
 #> call f("none")
-#>   drop b
-#>   drop x1
-#>   drop s1
-#>   drop source
-#>   None
+#>   None ["b", "s1", "source", "x1"]
 #> call f("error")
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop x1
-#>   drop s1
-#>   drop source
-class Linked extends Item:
+#> call check()
+#>   ["b", "s1", "source", "x1"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Linked extends Tag:
 	var at := 1
 
 	func _iter_init(state: Array) -> bool:
-		state[0] = Item.new("s1")
+		state[0] = Tag.new("s1")
 		return true
 
 	func _iter_next(state: Array) -> bool:
 		at += 1
-		state[0] = Item.new("s" + str(at))
-		print("next")
+		state[0] = Tag.new("s" + str(at))
+		print("next ", Log.take())
 		return at <= 2
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x" + str(at))
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new("x" + str(at))
 
 static func divide(zero: int) -> int:
 	return 1 / zero
@@ -193,28 +203,49 @@ func go_on(how: String) -> int?:
 		return divide(0)
 	return None if how == "none" else 1
 
+@reflect func check() -> void:
+	print(Log.take())
+
 @reflect func f(how: String) -> void:
-	print(loops(how))
+	Log.items = []
+	print(loops(how), " ", Log.take())
 
 func loops(how: String) -> int?:
 	for x in Linked.new("source"):
-		var b := Item.new("b")
+		var b := Tag.new("b")
 		if how == "return": return 1
 		if how == "break": break
 		if how == "continue": continue
 		go_on(how)?
-		print("body ", x.name)
+		print("body ", x.name, " ", Log.take())
 	return 0
 
 
-#> 4.5.2e 4.3.1.1d: a source with nothing may still leave a state, which goes before it
+#> 4.5.2e 4.3.1.1d: a source with nothing may still leave a state, which goes with the loop
 #> call f()
-#>   drop s1
-#>   drop source
-#>   end
-class Nothing extends Item:
+#>   end ["s1", "source"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Nothing extends Tag:
 	func _iter_init(state: Array) -> bool:
-		state[0] = Item.new("s1")
+		state[0] = Tag.new("s1")
 		return false
 
 	func _iter_next(state: Array) -> bool:
@@ -226,37 +257,51 @@ class Nothing extends Item:
 		return 0
 
 @reflect func f() -> void:
+	Log.items = []
 	for x in Nothing.new("source"):
 		print("not reached")
-	print("end")
+	print("end ", Log.take())
 
 
 #> 4.1.3.1d 4.3.1.1c 4.3.1.1d: an error in one of the methods ends the loop, with what it has at that time
 #> call f("nowhere")
 #>   body x3
-#>   drop x3
-#>   next
-#>   drop s1
-#>   drop s2
-#>   drop source
-#>   end
+#>   next ["x3"]
+#>   end ["s1", "s2", "source"]
 #> call f("init")
 #>   ! IntDivByZero at `1 / at("init")`
-#>   drop s1
-#>   drop source
+#> call check()
+#>   ["s1", "source"]
 #> call f("get")
 #>   ! IntDivByZero at `3 / at("get")`
-#>   drop s1
-#>   drop source
+#> call check()
+#>   ["s1", "source"]
 #> call f("next")
 #>   body x3
-#>   drop x3
-#>   next
+#>   next ["x3"]
 #>   ! IntDivByZero at `2 / at("next")`
-#>   drop s2
-#>   drop s1
-#>   drop source
-class Fails extends Item:
+#> call check()
+#>   ["s1", "s2", "source"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Fails extends Tag:
 	var where: String
 
 	func _init(n: String, w: String) -> void:
@@ -267,21 +312,25 @@ class Fails extends Item:
 		return 0 if place == where else 1
 
 	func _iter_init(state: Array) -> bool:
-		state[0] = Item.new("s1")
+		state[0] = Tag.new("s1")
 		return 1 / at("init") == 1
 
 	func _iter_next(state: Array) -> bool:
-		state[0] = Item.new("s2")
-		print("next")
+		state[0] = Tag.new("s2")
+		print("next ", Log.take())
 		return 2 / at("next") == 0
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x" + str(3 / at("get")))
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new("x" + str(3 / at("get")))
+
+@reflect func check() -> void:
+	print(Log.take())
 
 @reflect func f(where: String) -> void:
+	Log.items = []
 	for x in Fails.new("source", where):
 		print("body ", x.name)
-	print("end")
+	print("end ", Log.take())
 
 
 #> 4.5.2 4.3.1.1c: the source is worked out once, and what that took is gone before the first call
@@ -403,53 +452,43 @@ class Row extends Node:
 
 #> 4.3.1.2c 4.3.1.2d 3.7.3.3a: of two loops the inner one goes first, `break` and `continue` leave the outer one alone
 #> call f("end")
-#>   a1 b1
-#>   drop b1
-#>   a1 b2
-#>   drop b2
-#>   drop b
-#>   between
-#>   drop a1
-#>   a2 b1
-#>   drop b1
-#>   a2 b2
-#>   drop b2
-#>   drop b
-#>   between
-#>   drop a2
-#>   drop a
-#>   2
+#>   a1 b1 []
+#>   a1 b2 ["b1"]
+#>   between ["b", "b2"]
+#>   a2 b1 ["a1"]
+#>   a2 b2 ["b1"]
+#>   between ["b", "b2"]
+#>   2 ["a", "a2"]
 #> call f("continue")
-#>   drop b1
-#>   drop b2
-#>   drop b
-#>   between
-#>   drop a1
-#>   drop b1
-#>   drop b2
-#>   drop b
-#>   between
-#>   drop a2
-#>   drop a
-#>   2
+#>   between ["b", "b1", "b2"]
+#>   between ["a1", "b", "b1", "b2"]
+#>   2 ["a", "a2"]
 #> call f("break")
-#>   drop b1
-#>   drop b
-#>   between
-#>   drop a1
-#>   drop b1
-#>   drop b
-#>   between
-#>   drop a2
-#>   drop a
-#>   2
+#>   between ["b", "b1"]
+#>   between ["a1", "b", "b1"]
+#>   2 ["a", "a2"]
 #> call f("return")
-#>   drop b1
-#>   drop b
-#>   drop a1
-#>   drop a
-#>   1
-class Source extends Item:
+#>   1 ["a", "a1", "b", "b1"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Source extends Tag:
 	func _iter_init(state: Array) -> bool:
 		state[0] = 1
 		return true
@@ -458,11 +497,12 @@ class Source extends Item:
 		state[0] = (state[0] as int).unwrap() + 1
 		return (state[0] as int).unwrap() <= 2
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new(name + str(state))
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new(name + str(state))
 
 @reflect func f(how: String) -> void:
-	print(nested(how))
+	Log.items = []
+	print(nested(how), " ", Log.take())
 
 func nested(how: String) -> int:
 	for x in Source.new("a"):
@@ -470,20 +510,35 @@ func nested(how: String) -> int:
 			if how == "return": return 1
 			if how == "break": break
 			if how == "continue": continue
-			print(x.name, " ", y.name)
-		print("between")
+			print(x.name, " ", y.name, " ", Log.take())
+		print("between ", Log.take())
 	return 2
 
 
 #> 4.3.1.2b 4.3.1.2c 3.3.5b: each round has a variable of its own, a new value for it goes with the round and a lambda keeps the first
 #> call f()
-#>   drop z
-#>   drop z
-#>   drop source
-#>   x1 x2
-#>   drop x2
-#>   drop x1
-class Source extends Item:
+#>   x1 x2 ["source", "z", "z"]
+#>   ["x1", "x2"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Source extends Tag:
 	func _iter_init(state: Array) -> bool:
 		state[0] = 1
 		return true
@@ -492,80 +547,129 @@ class Source extends Item:
 		state[0] = (state[0] as int).unwrap() + 1
 		return (state[0] as int).unwrap() <= 2
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x" + str(state))
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new("x" + str(state))
 
-@reflect func f() -> void:
+func run() -> void:
 	var first := func(): return "none"
 	var second := first
 	for x in Source.new("source"):
 		first = second
 		second = func(): return x.name
-		x = Item.new("z")
-	print(first.call(), " ", second.call())
+		x = Tag.new("z")
+	print(first.call(), " ", second.call(), " ", Log.take())
+
+@reflect func f() -> void:
+	Log.items = []
+	run()
+	print(Log.take())
 
 
 #> 4.3.1.2d: an item that is given back or put elsewhere outlives the loop
 #> call given_back()
-#>   drop s1
-#>   drop source
-#>   got x1
-#>   drop x1
+#>   got x1 ["s1", "source"]
+#>   ["x1"]
 #> call put_elsewhere()
-#>   drop none
-#>   drop s1
-#>   drop source
-#>   kept x1
-#>   drop x1
-class Linked extends Item:
+#>   kept x1 ["none", "s1", "source"]
+#>   ["x1"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Linked extends Tag:
 	func _iter_init(state: Array) -> bool:
-		state[0] = Item.new("s1")
+		state[0] = Tag.new("s1")
 		return true
 
 	func _iter_next(state: Array) -> bool:
 		print("not reached")
 		return false
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x1")
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new("x1")
 
-func first() -> Item:
+func first() -> Tag:
 	for x in Linked.new("source"):
 		return x
-	return Item.new("not reached")
+	return Tag.new("not reached")
 
-@reflect func given_back() -> void:
+func run_given_back() -> void:
 	var got := first()
-	print("got ", got.name)
+	print("got ", got.name, " ", Log.take())
 
-@reflect func put_elsewhere() -> void:
-	var kept := Item.new("none")
+func run_put_elsewhere() -> void:
+	var kept := Tag.new("none")
 	for x in Linked.new("source"):
 		kept = x
 		break
-	print("kept ", kept.name)
+	print("kept ", kept.name, " ", Log.take())
+
+@reflect func given_back() -> void:
+	Log.items = []
+	run_given_back()
+	print(Log.take())
+
+@reflect func put_elsewhere() -> void:
+	Log.items = []
+	run_put_elsewhere()
+	print(Log.take())
 
 
 #> 4.5.2 3.7.3.2 6.1.2.1a: an item is converted to the type of the variable, one that does not fit ends the loop
 #> call widened()
 #>   1.0
 #>   2.0
-#>   drop source
+#>   ["source"]
 #> call floats()
 #>   1.0
 #>   ! CastFailed at `for x: float in Pick[Variant].new("source", [1, "a", 3]):`
-#>   drop source
+#> call check()
+#>   ["source"]
 #> call ints()
 #>   1
 #>   ! CastFailed at `for x: int in Pick[int?].new("source", [1, None, 3]):`
-#>   drop source
+#> call check()
+#>   ["source"]
 #> call shown()
 #>   x1!
-#>   drop x1
 #>   ! CastFailed at `for x: Shown in Makes.new("source"):`
-#>   drop x2
-#>   drop source
-class Pick[T] extends Item:
+#> call check()
+#>   ["source", "x1", "x2"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Pick[T] extends Tag:
 	var items: Array[T]
 
 	func _init(n: String, xs: Array[T]) -> void:
@@ -583,11 +687,11 @@ class Pick[T] extends Item:
 	func _iter_get(state: Variant) -> T:
 		return items[(state as int).unwrap()]
 
-class Shown extends Item:
+class Shown extends Tag:
 	func loud() -> String:
 		return name + "!"
 
-class Makes extends Item:
+class Makes extends Tag:
 	func _iter_init(state: Array) -> bool:
 		state[0] = 1
 		return true
@@ -596,24 +700,32 @@ class Makes extends Item:
 		state[0] = 2
 		return true
 
-	func _iter_get(state: Variant) -> Item:
+	func _iter_get(state: Variant) -> Tag:
 		if state == 1:
 			return Shown.new("x1")
-		return Item.new("x2")
+		return Tag.new("x2")
+
+@reflect func check() -> void:
+	print(Log.take())
 
 @reflect func widened() -> void:
+	Log.items = []
 	for x: float in Pick[int].new("source", [1, 2]):
 		print(x)
+	print(Log.take())
 
 @reflect func floats() -> void:
+	Log.items = []
 	for x: float in Pick[Variant].new("source", [1, "a", 3]):
 		print(x)
 
 @reflect func ints() -> void:
+	Log.items = []
 	for x: int in Pick[int?].new("source", [1, None, 3]):
 		print(x)
 
 @reflect func shown() -> void:
+	Log.items = []
 	for x: Shown in Makes.new("source"):
 		print(x.loud())
 

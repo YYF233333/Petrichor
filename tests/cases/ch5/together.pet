@@ -35,7 +35,26 @@ async func guarded() -> void:
 		var i when await go == 2: print("not this one ", i.name)
 
 
-class Steps extends Item:
+class DropLog:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class DropTag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			DropLog.items.append(name)
+
+class Steps extends DropTag:
 	func _iter_init(state: Array) -> bool:
 		state[0] = 1
 		return true
@@ -44,33 +63,34 @@ class Steps extends Item:
 		state[0] = (state[0] as int).unwrap() + 1
 		return true
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x" + str(state))
+	func _iter_get(state: Variant) -> DropTag:
+		return DropTag.new("x" + str(state))
 
 
-#> 4.3.1.2c 4.3.1.2e 5.3.2.2a: a loop that waits keeps its item and its source, a stop releases them from the inside out
+#> 4.3.1.2c 4.3.1.2e 5.3.2.2a: a loop that waits keeps its item and its source, and a stop releases them all
 #> call wait_in_loop()
-#>   x1
+#>   [] x1
 #> call emit_go(1)
-#>   drop y1
-#>   drop x1
-#>   x2
-#> call stop()
-#>   drop y2
-#>   drop x2
-#>   drop source
-#>   drop own
+#>   ["x1", "y1"] x2
+#> call stop_loop()
+#>   ["own", "source", "x2", "y2"]
 #>   stopped
 @reflect func wait_in_loop() -> void:
+	DropLog.items = []
 	start(looped())
 
+@reflect func stop_loop() -> void:
+	kept.unwrap().cancel()
+	print(DropLog.take())
+	print("stopped")
+
 async func looped() -> void:
-	var own := Item.new("own")
+	var own := DropTag.new("own")
 	var n := 0
 	for x in Steps.new("source"):
 		n += 1
-		var y := Item.new("y" + str(n))
-		print(x.name)
+		var y := DropTag.new("y" + str(n))
+		print(DropLog.take(), " ", x.name)
 		await go
 
 

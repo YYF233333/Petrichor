@@ -5,10 +5,10 @@ import Types.Proof.Cover
 namespace SpecAudit.Cover
 open Types Types.Match
 
-/-- `bool`, the struct with two `bool` fields, `enum Chain { End, Link(tail: Chain) }`
-and `struct Loop: var next: Loop`. -/
+/-- `bool`, the struct with two `bool` fields, `enum Chain { End, Link(tail: Array[Chain]) }`
+and opaque `Array[Chain]`. -/
 inductive Ex where
-  | bool | pair | chain | loop | int
+  | bool | pair | chain | arr | int
 
 abbrev end_ : Tag := .number 0
 abbrev link : Tag := .number 1
@@ -16,9 +16,8 @@ abbrev link : Tag := .number 1
 def cases_ : Split Ex
   | .bool => some [(.bool true, []), (.bool false, [])]
   | .pair => some [(.fields, [.bool, .bool])]
-  | .chain => some [(end_, []), (link, [.chain])]
-  | .loop => some [(.fields, [.loop])]
-  | .int => none
+  | .chain => some [(end_, []), (link, [.arr])]
+  | .arr | .int => none
 
 abbrev yes : Pat := .tag (.bool true) []
 abbrev no : Pat := .tag (.bool false) []
@@ -70,8 +69,7 @@ theorem chain : Covers cases_ .chain [(0, .tag end_ []), (1, .tag link [.any])] 
         subst m
         exact .tag (by decide)
 
-/-- An empty `match` covers nothing, not even a type that no value can be built
-of (03 §3.6.2). -/
+/-- An empty `match` covers nothing. -/
 theorem empty (t : Ex) : Covers cases_ t [] (.missing .any) := by
   refine .missing (by simp [Large, kinds, limit]) ⟨.any, by simp⟩ fun w m => ?_
   cases w with
