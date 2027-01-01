@@ -844,120 +844,17 @@ func each[T: Native](bare: Array) -> int:
 	print(each[func() -> int]([f, f]))
 
 
-#> 3.7.1.3 3.3.1c: a `Callable` variable whose function is known is called by its signature
-#> call known(true)
-#>   12 4 16
-#>   24
-#>   14
-#>   8
-#>   5
-#> call known(false)
-#>   12 4 16
-#>   24
-#>   14
-#>   8
-#>   7
+#> 3.7.1.3 3.3.1c: a `Callable` variable does not attach a static call signature
 func add(a: int, b: int = 10) -> int:
 	return a + b
 
-func twice(n: int) -> int:
-	return n * 2
-
-func thrice(n: int) -> int:
-	return n * 3
-
-@reflect func known(even: bool) -> void:
+func bare_callable() -> void:
 	var c: Callable = add
-	var xs: Array[int] = [5]
-	print(c.call(1) + 1, " ", c.call(1, 2) + 1, " ", c.callv(xs) + 1)
-	var later := func() -> int: return c.call(2) * 2
-	print(later.call())
-	var less: func(int) -> int = add
-	c = less
-	print(c.call(3) + 1)
-	c = add.bind(4)
-	print(c.call(3) + 1)
-	if even:
-		c = twice
-	else:
-		c = thrice
-	print(c.call(2) + 1)
-
-
-#> 3.3.1b 3.3.1c 3.7.1.3: its `callv` takes a written array and a plain one as that of the function does
-#> call known_callv()
-#>   3 11
-#>   7
-#>   6
-#>   aa
-#>   6
-#>   a
-#>   drop a
-#>   ! CallArgs at `c.callv(three)`
-func add(a: int, b: int = 10) -> int:
-	return a + b
-
-func real(x: float, y: float?) -> float:
-	return x + y.unwrap_or(1.0)
-
-func twice(s: String) -> String:
-	return s + s
-
-func run(f: func(int) -> int, xs: Array[int]) -> int:
-	return f.call(xs[0])
-
-@reflect func known_callv() -> void:
-	var c: Callable = add
-	print(c.callv([1, 2]), " ", c.callv([1]))
-	var bare: Array = [3, 4.0]
-	print(c.callv(bare))
-	c = real
-	print(int(c.callv([2, 4])))
-	c = twice
-	print(c.callv([&"a"]))
-	c = run
-	print(c.callv([func(n): return n + 1, [5]]))
-	c = func(name: String) -> Item: return Item.new(name)
-	print(c.callv(["a"]).name)
-	c = add
-	var three: Array = [1, 2, 3]
-	print(c.callv(three))
-
-
-#> 3.3.1b 3.3.1c 3.7.1.3: and refuses the same
-func add(a: int, b: int = 10) -> int:
-	return a + b
-
-func wrong(xs: Array[String]) -> void:
-	var c: Callable = add
-	print(c.callv([1, 2, 3]))  #! arg_count at `([1, 2, 3])`
-	print(c.callv(["a"]))  #! mismatch at `"a"`
-	print(c.callv())  #! arg_count at `()`
-	print(c.callv(3))  #! mismatch at `3`
-	print(c.callv(xs))  #! mismatch at `xs`
-	print(c.call("a"))  #! mismatch at `"a"`
-
-
-#> 3.7.1.3 3.3.1c 4.3.1.2d 4.2.3.1: so are one that gives an object and one whose object is gone
-#> call known_objects()
-#>   a
-#>   drop a
-#>   5
-#>   ! BindingTerminated at `d.call()`
-class Unit extends Node:
-	var hp := 5
-
-	func hp_now() -> int:
-		return hp
-
-@reflect func known_objects() -> void:
-	var c: Callable = func() -> Item: return Item.new("a")
-	print(c.call().name)
-	var u := Unit.new()
-	var d: Callable = u.hp_now
-	print(u.hp)
-	u.free()
-	print(d.call())
+	var v: Variant = c.call(1)
+	var n: int = c.call(1)  #! mismatch at `c.call(1)`
+	var f := add
+	var m: int = f.call(1) + 1
+	print(v, n, m)
 
 
 #> 3.1.1.5 3.1.3.1 6.1.1 6.4.1d: a function goes into a Callable, and is taken out by `try_from`, only if all in its signature has a form there

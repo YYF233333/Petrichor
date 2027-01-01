@@ -115,6 +115,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 ## Without a rule: code | why
 # No sentence of the spec leads to these, and none may be given for them.
 internal | a mistake of the compiler that it finds itself, when it writes Core-E
+loop_types | retired with §3.7.2 oscillation checking; removed from Issue.lean in the compiler commit
 
 ## Rules: rule | words of its sentence | codes | where, and what follows from no code's own line
 1.1.1 | 源文件采用 UTF-8 编码 | encoding | the bytes
@@ -402,8 +403,6 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.7.1.1 | 必须均已建立整值 | unassigned | the name
 3.7.1.2 | 须可赋给 `String` 且在 | mismatch | msg
 3.7.1.5 | 只作用于本函数内最近的 | outside_loop | the statement
-3.7.2.2 | 时仍有未定项，则报编译错误 | loop_types | the loop
-3.7.2.3 | 复核报错直接报告 | loop_types | any code of a body, at its own place
 3.7.3.1 | 未取视图的 `Variant`）报编译错误 | not_iterable | the source
 3.7.3.2 | 既不满足赋值转换又无合法视图关系的 | mismatch | the type of the loop's variable; for an item of a literal, the item
 3.8.1 | 完全相同的变量名集合且同名变量类型逐一同型 | alternatives, duplicate | the later alternative; a name twice in one, the second
@@ -541,7 +540,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.1.1.2 | 这里报编译错误 | same: mismatch
 3.1.2 | 读不出数字时得 | runs
 3.1.3 | 静态可试探性（无交集拒绝） | says
-3.1.3.1 | *19 | says
+3.1.3.1 | *5 | says
 3.1.3.3 | *12 | runs
 3.2.1 | *1 | says
 3.2.2 | *5 | says
@@ -558,10 +557,9 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.5.3 | *1 | runs
 3.5.4 | *4 | says
 3.5.4.1 | 严禁从数值舍入 | says
-3.6 | *23 | says
+3.6 | *25 | says
 3.6.3.2 | 装入期才失败的在装入处报错 | runs
-3.6.3.3 | 优化严禁改变此可观测触发 | runs
-3.7 | *14 | says
+3.7 | *7 | says
 3.7.1.4 | 严禁在使用点向当前对象重新探测新绑定 | runs
 3.8 | *4 | says
 3.8.1 | 严禁隐式拆包 | says

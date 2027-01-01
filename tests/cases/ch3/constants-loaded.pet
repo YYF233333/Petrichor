@@ -427,7 +427,7 @@ const N40: Array = [N39, N39]
 	print(len(N40), " ", is_same(N40[0], N40[1]), " ", N0)
 
 
-#> 3.6.3.2: a constant beyond 65,536 items has them all when it is loaded, also in others and in a function
+#> 3.6.3.2: a large constant made at load time has all its items, also in others and in a function
 #> call f()
 #>   131072 f
 #>   131073 2 7

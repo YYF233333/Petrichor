@@ -89,13 +89,13 @@ func both(x: float, name: StringName) -> String:
 	print(PackedInt32Array(mixed))
 
 
-#> 3.3.1c 3.7.1.3: a function in a `Callable` variable is still called by its signature
+#> 3.3.1c 3.7.1.3: a function in a `Callable` variable is called dynamically and returns `Variant`
 #> call in_callable()
-#>   3
+#>   2
 #>   2.0
 @reflect func in_callable() -> void:
 	var c: Callable = add_one
-	print(c.call(1) + 1)
+	print(c.call(1))
 	c = func(x: float) -> float: return x
 	print(c.call(2))
 

@@ -3,21 +3,15 @@
 # case shows it, as it can be no other.
 
 
-#> 3.6.3.2 2.1.4.1a: what the language works out itself is known when the project is checked
+#> 3.6.3.2 2.1.4.1a: pure operators, conversions, math constructors and parts are known when the project is checked
 #> call f()
-#>   [3, 2, 3, 8, 8, 2, 2]
-#>   [3, 12, 1, 5, 4, -1, 8, 3]
-#>   [2, 1, 3, 2]
+#>   [8, 3, 2, 1, 3, 2]
 const T := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)), Vector3(2, 0, 0))
 
-enum A { A0 = abs(-3), A1 = int(floor(2.5)), A2 = roundi(2.5), A3 = int(2.0 ** 3), A4 = snapped(7, 2), A5 = wrap(5, 0, 3), A6 = int(lerp(0.0, 4.0, 0.5)) }
-enum B { B0 = len(str(1.5)), B1 = int("12"), B2 = int(float("1.5")), B3 = len("%.3f" % 0.5), B4 = abs(Vector2i(-4, 2)).x, B5 = sign(-2), B6 = snappedi(7.3, 2), B7 = ceili(2.5) }
-enum C { C0 = int(T.origin.x), C1 = int(T.basis.x.x), C2 = int((T * Vector3(1, 2, 3)).x), C3 = int(Plane(Vector3(0, 1, 0), 2.0).d) }
+enum C { C0 = int(2.0 ** 3), C1 = 1 + 2, C2 = int(T.origin.x), C3 = int(T.basis.x.x), C4 = int((T * Vector3(1, 2, 3)).x), C5 = int(Plane(Vector3(0, 1, 0), 2.0).d) }
 
 @reflect func f() -> void:
-	print([A.A0, A.A1, A.A2, A.A3, A.A4, A.A5, A.A6])
-	print([B.B0, B.B1, B.B2, B.B3, B.B4, B.B5, B.B6, B.B7])
-	print([C.C0, C.C1, C.C2, C.C3])
+	print([C.C0, C.C1, C.C2, C.C3, C.C4, C.C5])
 
 
 #> 3.6.3.2: a math value that is put together from its parts is known, with its parts by name and by number
@@ -79,64 +73,6 @@ enum E { A = int(T.basis.z.z), B = int(T.origin.y), C = int(T.origin.z), D = int
 	print([E.A, E.B, E.C, E.D, E.E, E.F])
 
 
-#> 3.6.3.2 3.5.3c: the functions for each part of a vector
-#> call f()
-#>   [-2, 2, -1, 0, 5, 0, 5, 10, 1, 2, 2]
-const V := Vector2(-1.5, 1.5)
-
-enum E {
-	A = int(floor(V).x), B = int(ceil(V).y), C = int(sign(V).x), D = sign(Vector3i(-3, 0, 4)).y,
-	E = clamp(Vector2i(9, -9), Vector2i(0, 0), Vector2i(5, 5)).x, F = clamp(Vector2i(9, -9), Vector2i(0, 0), Vector2i(5, 5)).y,
-	G = snapped(Vector2i(7, 8), Vector2i(5, 5)).x, H = snapped(Vector2i(7, 8), Vector2i(5, 5)).y,
-	I = int(lerp(Vector2(0, 0), Vector2(2, 4), 0.5).x), J = int(lerp(Color(0, 0, 0, 0), Color(1, 1, 1, 1), 0.5).a * 4), K = int(round(V).y)
-}
-
-@reflect func f() -> void:
-	print([E.A, E.B, E.C, E.D, E.E, E.F, E.G, E.H, E.I, E.J, E.K])
-
-
-#> 3.6.3.2 3.5.3c: `wrap` has 64 bits, and the two ways of rounding differ just below a half
-# 0.49999999999999994 is the last number below 0.5. With 0.5 added it is 1.0, which `snappedi` cuts
-# down to 1. The nearest whole number is 0.
-#> call f()
-#>   [1, 3, 2]
-#>   [0, 1, -3, 3, -2]
-enum Far { A = wrap(4294967301, 0, 10), B = wrap(-4294967297, 0, 10), C = wrap(5, 2, 2) }
-enum Near { A = roundi(0.49999999999999994), B = snappedi(0.49999999999999994, 1), C = roundi(-2.5), D = roundi(2.5), E = ceili(-2.5) }
-
-@reflect func f() -> void:
-	print([Far.A, Far.B, Far.C])
-	print([Near.A, Near.B, Near.C, Near.D, Near.E])
-
-
-#> 3.6.3.2 3.1.2b: numbers and names out of a text
-#> call f()
-#>   [13, 1000, 0, -7, 12, 1, 3]
-const NAME := StringName("a")
-
-enum E { A = int("1e3"), B = int(float("1e3")), C = int("abc"), D = int("-7"), E = int("12abc"), F = len(String(NAME) + String(NodePath(""))), G = len(String(NodePath("a//b"))) }
-
-@reflect func f() -> void:
-	print([E.A, E.B, E.C, E.D, E.E, E.F, E.G])
-
-
-#> 3.6.3.2 6.4.2: the text of a value that has a float in it
-#> call f()
-#>   [3, 10, 20, 17, 24, 5, 9, 5]
-struct Hit:
-	var damage: float
-
-enum Shape { NONE, LINE(length: float) }
-
-enum E {
-	A = len(str(0.5)), B = len(str(Vector2(0.5, 1))), C = len(str(Color(1, 0, 0))), D = len(str(Hit(damage = 0.5))),
-	E = len(str(Shape.LINE(length = 2.0))), F = len(str([0.5])), G = len("%s" % [Some(0.5)]), H = len("%5.1f" % 0.25)
-}
-
-@reflect func f() -> void:
-	print([E.A, E.B, E.C, E.D, E.E, E.F, E.G, E.H])
-
-
 #> 3.6.3.2: a function or a method of the engine is not known, nor is a math value that has to be worked out from others
 enum E1 { A = clampi(5, 0, 3) }  #! not_const at `clampi(5, 0, 3)`
 enum E2 { A = int(lerpf(0.0, 4.0, 0.5)) }  #! not_const at `int(lerpf(0.0, 4.0, 0.5))`
@@ -151,70 +87,19 @@ enum E7 { A = int(Basis(Vector3(0, 1, 0), 0.5).y.y) }  #! not_const at `int(Basi
 enum E { A = absi(-3) }  #! not_const at `absi(-3)`
 
 
-#> 3.6.3.2 3.5.3c 3.5.1e5: what the functions and formats of the language cannot do is an error in a constant, and not in a function
+#> 3.6.3.2: an out-of-range subscript or overflow in a constant fails at compile time, and not in a function
 const AXES := Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1))
-const C0 := roundi(INF)  #! const_fails at `roundi(INF)`
-const C1 := floori(1e300)  #! const_fails at `floori(1e300)`
-const C2 := snapped(9223372036854775807, 0)  #! const_fails at `snapped(9223372036854775807, 0)`
-const C3 := snapped(NAN, 1)  #! const_fails at `snapped(NAN, 1)`
-const C4 := "%d" % "a"  #! const_fails at `"%d" % "a"`
-const C5 := "%.2f" % [0.5, 1]  #! const_fails at `"%.2f" % [0.5, 1]`
+const C0 := int(INF)  #! const_fails at `int(INF)`
+const C1 := int(1e300)  #! const_fails at `int(1e300)`
 const C6 := AXES[3]  #! const_fails at `AXES[3]`
 
 func f() -> void:
-	print(roundi(INF), floori(1e300), snapped(9223372036854775807, 0), snapped(NAN, 1))
-	print("%d" % "a", "%.2f" % [0.5, 1], AXES[3])
+	print(int(INF), int(1e300), AXES[3])
 
 
-#> 3.6.3.2: the letters of a text count, and 65,536 of them are the most
-const S4 := "0123456789abcdef"
-const S5 := S4 + S4
-const S6 := S5 + S5
-const S7 := S6 + S6
-const S8 := S7 + S7
-const S9 := S8 + S8
-const S10 := S9 + S9
-const S11 := S10 + S10
-const S12 := S11 + S11
-const S13 := S12 + S12
-const S14 := S13 + S13
-const S15 := S14 + S14
-const S16 := S15 + S15
-const S17 := S16 + S16
-
-enum At { EDGE = len(S16) }
-enum Over { EDGE = len(S17) }  #! not_const at `len(S17)`
-enum Within { ONE = len([S15]) }
-enum Beyond { ONE = len([S16]) }  #! not_const at `len([S16])`
-
-
-#> 3.6.3.2: the items within an item count too
-# N15 has 32,768 arrays with one number in each, and N16 has 65,536 of them.
-const N0 := [[1]]
-const N1 := N0 + N0
-const N2 := N1 + N1
-const N3 := N2 + N2
-const N4 := N3 + N3
-const N5 := N4 + N4
-const N6 := N5 + N5
-const N7 := N6 + N6
-const N8 := N7 + N7
-const N9 := N8 + N8
-const N10 := N9 + N9
-const N11 := N10 + N10
-const N12 := N11 + N11
-const N13 := N12 + N12
-const N14 := N13 + N13
-const N15 := N14 + N14
-const N16 := N15 + N15
-
-enum At { EDGE = len(N15) }
-enum Over { EDGE = len(N16) }  #! not_const at `len(N16)`
-
-
-#> 3.6.3.2 3.7.1.5a 3.7.3.3b: a condition and a count that the language has worked out leave one way
-const TWO := abs(-2)
-const MORE := floor(2.5) > 1.5
+#> 3.6.3.2 3.7.1.5a 3.7.3.3b: a condition and a count that are known at compile time leave one way
+const TWO := 1 + 1
+const MORE := 2.5 > 1.5
 
 func by_condition() -> int:
 	if MORE: return 1

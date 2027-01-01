@@ -41,7 +41,7 @@ const CUT_SHORT := SIZE > 9 and shared > 0  #! not_const at `shared`
 
 
 #> 3.6.3.2 2.1.4.1a: the number of a case is known when the project is checked, and so are its parts
-enum Kind { FIRST = SIZE, SECOND = CELL.y, THIRD = TABLE["a"], FOURTH = LENGTH, NEXT }
+enum Kind { FIRST = SIZE, SECOND = CELL.y, THIRD = TABLE["a"], NEXT }
 
 enum Late { ROOTED = int(ROOT) }  #! not_const at `int(ROOT)`
 

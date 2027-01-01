@@ -65,24 +65,6 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard fulfils G [] (.signal [int]) .unknown
 #guard fulfils G [] .other .unknown
 
--- 03:46: both can go to func(); one function takes both kinds of call.
-#guard hasUpper G [] [fnOpt [] [int], fnOpt [] [str]]
-#guard !hasUpper G [] [fn [int], fn [str]]
-#guard !hasUpper G [] [fn [int], fn []]
-#guard hasLower G [] [fn [], fn [int]]
-#guard !hasLower G [] [fn [int], fn [str]]
-#guard hasLower G [] [fn [Node2D], fn [Control]]
-#guard !hasLower G [] [fn [] Node2D, fn [] Control]
-#guard hasUpper G [] [fn [] Node2D, fn [] Control]
-#guard hasUpper G [] [Node2D, A, scene Node]
-#guard hasLower G [] [A, Node, Obj]
-#guard !hasLower G [] [Node2D, Control]
-#guard hasLower G [] [Node2D, S, I]
-#guard hasLower G [] [opt A, opt Node]
-#guard !hasLower G [] [opt A, Node]
-#guard !hasUpper G [] [int, flt]
-#guard hasUpper G [] [.void, .void]
-
 #guard canMeet G [] MyCtrl Button
 #guard canMeet G [] Node MyCtrl
 #guard !canMeet G [] MyCtrl S
@@ -94,66 +76,10 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard !canMeet G [] (scene Node2D) (scene Control)
 #guard canMeet G [] Scene (scene Node)
 #guard !canMeet G [] Node (scene Node)
--- 03:44: f() and f(x: int) by f(x: int = 0), and f(x: int) and f(x: String) by f(x: Variant)
-#guard canMeet G [] (Itf 200) (Itf 201)
-#guard canMeet G [] (Itf 201) (Itf 202)
-#guard !canMeet G [] (Itf 203) (Itf 204)
-#guard !canMeet G [] (Itf 200) (Itf 203)
--- 03:43: writable properties have one type; read-only ones need a type below.
-#guard !canMeet G [] (Itf 205) (Itf 206)
-#guard canMeet G [] (Itf 207) (Itf 208)
-#guard !canMeet G [] (Itf 208) (Itf 209)
-#guard !canMeet G [] (Itf 205) (Itf 210)
-#guard !canMeet G [] (Itf 205) (Itf 207)
--- A class's variable has to serve the interface itself, and be public.
-#guard canMeet G [] (.cls (.script (did 220)) []) (Itf 205)
-#guard !canMeet G [] (.cls (.script (did 220)) []) (Itf 206)
-#guard !canMeet G [] (.cls (.script (did 221)) []) (Itf 205)
--- Its method may be overridden, the engine's may not.
-#guard canMeet G [] (.cls (.script (did 222)) []) (Itf 200)
-#guard canMeet G [] (.cls (.script (did 223)) []) (Itf 200)
-#guard !canMeet G [] (.cls (.script (did 223)) []) (Itf 201)
--- An engine class asks for nothing by name: a script on the object may.
-#guard canMeet G [] (eng 40) (Itf 201)
-#guard canMeet G [] Button (Itf 211)
-#guard !canMeet G [] (.cls (.script (did 224)) []) (Itf 211)
-#guard canMeet G [] (.cls (.script (did 224)) []) (Itf 212)
-#guard !canMeet G (with_ [] [.cls ⟨.engine 7, []⟩, .iface ⟨did 211, []⟩]) tx (Itf 212)
-#guard canMeet G (with_ [] [.cls ⟨.engine 7, []⟩, .iface ⟨did 212, []⟩]) tx (Itf 212)
--- Nor do two classes: `var text: int` here, `text: String` there.
-#guard canMeet G [] MyCtrl Button
--- 02:310: the U of the scope is not the U of the other object's method.
-#guard !canMeet G [par (did 80) 0] (Cell (pOf (did 80) 0)) AnyCell
-#guard !canMeet G [par (did 81) 0] (Cell (pOf (did 81) 0)) AnyCell
-#guard !canMeet G [] (Cell int) AnyCell
-#guard canMeet G [] (Cell int) (Itf 215)
-#guard canMeet G [] (Cell flt) (Itf 215)
-#guard !canMeet G [par (did 86) 0] (Cell (pOf (did 86) 0)) (Itf 215)
--- 02:207, 03:42: what all methods say of U stays known.
-#guard !canMeet G [] MakesOwn MakesRes
-#guard canMeet G [] MakesOwn (Itf 216)
-#guard !canMeet G [] MakesRes (Itf 216)
-#guard !canMeet G [] MakesOwn (Itf 213)
-#guard canMeet G [] MakesOwn (Itf 214)
-#guard canMeet G [] MakesRes (Itf 213)
--- A third f without a constraint leaves only `Object` in common. If its own type
--- has an error, the two others do not exclude each other for that (`unknown`).
-#guard canMeet G [] (Itf 240) MakesRes
-#guard canMeet G [] (Itf 242) MakesRes
-#guard canMeet G [] MakesRes (Itf 243)
-#guard !canMeet G [] (Itf 205) (Itf 206)
-#guard canMeet G [] (Itf 244) (Itf 205)
-#guard canMeet G [] (Itf 245) (Itf 244)
--- 03:45: one side asks for an object in U, so it counts as one for both.
-#guard !canMeet G [] (Itf 246) (Itf 248)
-#guard canMeet G [] (Itf 246) (Itf 249)
--- Whether a member with an error is fixed is not known, so a private one may
--- be a method that a class below overrides. A private `var p` is known.
-#guard canMeet G [] (.cls (.script (did 225)) []) (Itf 205)
-#guard canMeet G [] (.cls (.script (did 220)) []) (Itf 244)
-#guard !canMeet G [] (.cls (.script (did 221)) []) (Itf 244)
+#guard canMeet G [] (Itf 203) (Itf 204)
+#guard canMeet G [] (Itf 205) (Itf 206)
+#guard canMeet G [] (.cls (.script (did 221)) []) (Itf 205)
 
--- Members that the verdict does not need are not asked for.
 #guard canMeet NoMembers [] MyCtrl Control
 #guard canMeet NoMembers [] Control MyCtrl
 #guard !canMeet NoMembers [] Node2D Control
@@ -163,7 +89,7 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard canMeet NoMembers [] (Itf 200) (Itf 205)
 
 #eval CheckTotal.assertCleanClosure
-  [``Types.satisfies, ``Types.replaces, ``Types.fulfils, ``Types.hasUpper, ``Types.hasLower, ``Types.canMeet]
+  [``Types.satisfies, ``Types.replaces, ``Types.fulfils, ``Types.canMeet]
   [`Types]
 
 end SpecAudit.Dec

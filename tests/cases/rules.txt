@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 39ebfac045e0. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 3b620cb39eea. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -385,12 +385,8 @@
 3.1.3a 4fd3839f3632 S  无可空外层且已证  S ⊑ T    恒为  true （不探活）   类型为    T   ，原样保留句柄（即使
 3.1.3b bfaba1abc82c S  含一层或多层可空外层（最内层为  U ）   动态逐层验非空，全非空再测  U    类型为    T?   ；任
 3.1.3c 1fc972afb70b 需动态获取新视图的对象、裸  PackedScene 、 Variant  或裸容器   动态核验目标视图资格   类型
-3.1.3.1 bfeed59e600f 无视图关系报编译错误  ： is  /  as  不做数值舍入、文本互转、整数转用户枚举或容器逐项复制。 Variant
-3.1.3.1a 20c8eb6f3044 基底  ：原生基类须在同一条继承链上，脚本基类也须在同一条继承链上。场景根另按同样的基底条件核对。接口本身不占用实体基类
-3.1.3.1b 358fed0dbc3a 同名要求  ：只在一方是接口、另一方是接口或脚本类时比较。引擎原生类不提同名要求，因为脚本可以挂在比其原生基类更派生的对
-3.1.3.1c 18b28cbceb4a 可覆盖方法  ：连同基类承诺一起检查。同步性须一致，方法类型参数按 §2.6.3 对齐。对齐后的类型参数只取各方共有的约 | ch2/overlap.pet worked out anew: the old case stays, and one more has results that only name a kind
-3.1.3.1d eb901a1c3dcc 保值上下界  ：先合并同型。对象的上界可取  Object 。求对象下界只查原生、脚本和场景根基底能否并存，不递归展开新
-3.1.3.1e 3e30a1e23db7 函数上下界  ：同步性须一致。结果同向求界，参数反向求界。求下界时用上述覆盖全部调用的连续区间。求上界时各调用域须有交集
+3.1.3.1 65cb453a8547 无视图关系报编译错误  ： is  /  as  不做数值舍入、文本互转、整数转用户枚举或容器逐项复制。 Variant | cut 9: interface view tests check base chains only; ch2/overlap.pet, ch2/declared-types.pet, ch3/calls.pet updated
+3.1.3.1a 37d422cf362a 基底  ：原生基类须在同一条继承链上，脚本基类也须在同一条继承链上。场景根另按同样的基底条件核对。接口本身不占用实体基类 | cut 9: bases-only rule allows interface member differences at compile time; ch2/overlap.pet, ch3/calls.pet updated
 3.1.3.2 64c868e073e3 原生类与脚本绑定分离  ：对象实例同时拥有实际原生类  N  与可选脚本类  S （其中  N ≤ nativeBase
 3.1.3.2a ba90a39965f6 从已持有的脚本/接口引用再测另一个脚本/接口类型时，只认  原有的脚本绑定  b   （若对象中途卸载重挂了新脚本实例，
 3.1.3.2b 9127f19e36b1 从原生对象类型（如  Object 、 Node ）或  Variant  重新测试脚本类/接口时，检查对象  当前有效
@@ -453,7 +449,7 @@
 3.3.1 09ef25677c38 普通调用、函数值调用与跨层分派  ：
 3.3.1a 1a49aa414bba 直接调用声明的方法写  f(...)  或  obj.f(...) （基类直接调用  super(...)  /  su
 3.3.1b ff6c759efda8 有签名的  fn.callv(...)  收到直接写出的数组字面量时，按 §3.2.4 把各项逐位置作实参检查，允许异质
-3.3.1c ce6fac9b8910 声明为  Callable  的局部若仍有 §3.7.1 的签名证据， .call(...)  与  .callv(..
+3.3.1c 814b28083a9a 裸  Callable  的  .call(...)  与  .callv(...)  按宿主动态调用处理，静态返回类型 | cut 8: bare Callable locals no longer retain static call signature; ch3/callable-views.pet, ch3/infer.pet, ch3/lambda-defaults.pet updated
 3.3.1d 3e844f441205 同步函数值还可用  Callable  的其余成员，如  add_child.call_deferred(player)
 3.3.2 9923989a96da 原生重载择优  ：引擎构造函数或宿主 API 有多条同名候选签名时，各候选独立求解类型实参和能力。筛出实参数量和各位置转
 3.3.2a de2d21ec4f0f 已有值逐位置从优到次分为同型、名义放宽（ ≤ ）、其他允许的隐式转换、 Variant  通用接纳。已经是  Varia
@@ -470,7 +466,7 @@
 3.3.4d 725388cfb6cf 变长尾的检查范围  ：当 $n$ 达到原函数的固定形参数目时，全部绑定实参均已落在重复段。对照另一份变长目标签名时，检查
 3.3.5 db2f03886f38 闭包（Lambda）捕获  ：
 3.3.5a aedf475e1818 按自由变量在源码（含形参默认式）中首次引用的顺序按值捕获外层局部变量、形参或  self （访问外层实例成员只捕获  s
-3.3.5b 65d88ba52fed 创建点处被捕获的局部必须已建立整值，捕获其  当时的可读类型（含窄化视图与已知  Callable  签名）  ；多层嵌
+3.3.5b e131f0a6e036 创建点处被捕获的局部必须已建立整值，捕获其  当时的可读类型（含窄化视图）  ；多层嵌套闭包引用更外层局部变量时，中间每 | cut 8: lambda capture drops Callable signature tracking; existing capture cases keep their behavior
 3.3.5c c907391f32a6 禁止重赋外层局部  ：闭包体内被捕获的值及其直接值字段只读，禁止对被捕获的外层变量重新赋值（外层后续对该变量的重新赋值也
 3.4.1a 01a9726b3159 signal s(x: T, ...)  的每个形参必须显式标注类型，不支持默认参数或变长参数。 s.emit(...)
 3.4.1b 1ad7a14e58bc 有签名信号的  s.connect(cb[, flags: int]) 、 s.disconnect(cb)  返回 | The sender is an Object, and flags known only at run time are looked at where it connects, as it was; the two cases of ch5/signal-source with ConnectFailed are new, the others stay
@@ -541,18 +537,18 @@
 3.6.1.2 c41c87cddab5 从空要求集出发  ，同时加入各位置的直接要求。若  F  对能力  P  要求第  i  个形参具备能力  Q ，则在
 3.6.1.3 39fe041a316f 调用处须逐项证明代入后的要求。每项能力由一项约束或上界单独证明。 Native  也证明  ToVariant ， Na
 3.6.2 d13ba9f3ba8d 有限值形状判定 判断一个值类型能否通过有限步直接值构造完成（对象、任务、函数、信号与空容器/空  Option  均视为
-3.6.3.1 8ea5de0f2b85 合法常量组成  ：从字面量、其他  const 、 preload("...")  及引擎原生常量出发，组合字段/下标读
-3.6.3.2 be1639cc7cab 求值时点  ：枚举分支编号、 preload  路径与注解实参必须  编译期可求值  。编译期可求值的有字面量，由已可求
-3.6.3.3 35c7868aef0b 运行期代码主动读取类常量的静态初始化触发边界  （编译器常量折叠优化严禁改变此可观测触发行为；通过值限定  expr.C
-3.6.3.3a 43424d04d5f2 免触发  ：读取编译期可确定、又没有身份的值，即标量、文本、数学值（如  Vector2(1, 0) ）、无载荷枚举编号
-3.6.3.3b 25c1e8b4858d 必触发  ：运行期代码主动读取需要装入期求值或持有运行时容器/复合资源对象图的类常量（如运行期读  C.ITEMS 、读
+3.6.3.1 84744f4cc0c6 合法常量组成  ：从字面量、其他  const 、 preload("...")  及引擎原生常量出发，组合字段/下标读 | cut 7: wording aligned with load-time evaluation of built-in functions; all const legality cases stay valid
+3.6.3.2 b9c83dbdcea9 求值时点  ：枚举分支编号、 preload  路径与注解实参必须  编译期可求值  。编译期可求值的包括标量与文本字面 | cut 7: withdrew compile-time requirement for built-in methods/functions and 65536 cap; ch3/constants-known.pet, ch3/constants.pet, ch3/large.pet, ch3/enum-numbers.pet updated and ch3/doubled.pet removed
+3.6.3.3 d2296b5b598d 运行期代码主动读取类常量的静态初始化触发边界  （通过值限定  expr.CONST  读取时始终先求值  expr ， | cut 7: simplified static-init trigger boundary wording; ch5/static-constants.pet updated
+3.6.3.3a 8847784e60bb 免触发  ：直接读取无运行时身份的纯编译期值常量（标量、文本、简单数学值、无载荷枚举编号，以及仅由它们直接组成的  Op | cut 7: withdrew table-extracted scalar exemption promise; ch5/static-constants.pet updated
+3.6.3.3b a33e40a75f15 必触发  ：运行期代码主动读取持有运行时容器、非脚本预载资源（ const S = preload("a.tscn") | cut 7: simplified load-time and container static-init trigger wording; ch5/static-constants.pet updated
 3.7.1 a4ec56abc280 稳定路径与窄化事实 编译器在函数控制流每条可达边上为  稳定位置  (z, q)   （ z  为局部变量、形参、按值捕
 3.7.1.1 10d8afd5b979 已建立（确定赋值）  ：局部未写初值且无类型默认值时初始未建立；任何读取、捕获、复合赋值或为修改子字段而读取父值前，到达
 3.7.1.2 5a28adb5db48 可读视图投影（类型窄化）  ：
 3.7.1.2a 7ec9b8649fd2 x != None  的真边与  x == None  的假边（空字面量在左侧时同理）：若  x  当前可读类型为可空类
 3.7.1.2b 95ba728ace62 x is T  的真边（及  x is not T  的假边）：先剥去源可读类型外侧全部  Option  层得最内层
 3.7.1.2c dadf05f80c6a !  /  not  翻转真假出口事实； a and b  以  a  的真出口环境检查  b ，假出口合并两假边； a
-3.7.1.3 b7b5a32e67ef 附加调用证据  ：将已知签名的函数值赋给  Callable  局部变量时，该局部在边上保留该调用签名及其内信号位置的参
+3.7.1.3 d6d1d30bd6ed 附加调用证据  ：将已知绑定对象实例的  async  无值方法赋给局部时，保留可传给  connect  的实例绑定资 | cut 8: dropped Trace.sig on Callable locals, kept async bound and signal origin; ch3/callable-views.pet, ch3/infer.pet, ch3/settling.pet updated
 3.7.1.4 47569aa5b1e0 失效边界  ：
 3.7.1.4a a410fed3a1bd 不可窄化位置  ：对象属性、访问器结果、共享容器下标可能被别名随时改写，两次读取各自独立定型，不跨次保留窄化。
 3.7.1.4b 1ee941ce41f0 赋值清除  ：对  (z, q)  整体赋值，撤除该位置及其全部子路径上的既有窄化，恢复为声明类型（即使刚赋入  Som
@@ -562,28 +558,9 @@
 3.7.1.5b c555dbb33bb7 不可达本身不给出新的已建立或窄化事实。无条件转移后的语句沿用各前驱进入转移前的共同事实，继续按顺序核验确定赋值、名字、类
 3.7.1.5c e19139034565 取各可达来边可读投影路径的  最长公共前缀  。例如从  int??  一边剥 1 层，另一边剥 2 层，合流后可读为
 3.7.1.5d 512fe60a364c 若各边在同一底值投影上的名义视图分歧，  只在各边当前终点类型中  选取每条边均能保值交付的唯一最具体视图。没有唯一答案
-3.7.2 aa347ae2c363 循环头的固定依赖图与 SCC 定型规则 循环头在  while  条件前或  for  每轮取项绑定前。头环境合并首入边
-3.7.2.1 00191db6b704 构建静态语法依赖图（试算前一次性固定）  ：
-3.7.2.1a 5dcc86d531b4 静态未达口  ：在引入循环头假设前，只按本章已确定的常量、判型、覆盖与迭代条件剔除必不可达的控制边（含无条件转移后的直落
-3.7.2.1b 658db064f1c4 头坐标  ：对每个稳定位置  (z, q) ，路径只取本体读、写、测试、捕获和首入证据用到的有限前缀。分别记录已建立保证
-3.7.2.1c 6acee80023b2 定义与使用  ：按静态单赋值（SSA）的定义和使用连接依赖，输入指向使用它的答案。每个写点及取得新证据的窄化点分别给出新
-3.7.2.1d 235a659a13c9 类型与附加证据  ：只接入决定相应答案的输入。仅供合法性校验的输入不连到结果。声明和目标已给定的部分直接使用。选择未定时
-3.7.2.1d1 521572b46bff 读取、捕获与窄化   当前投影、所需父投影和测试目标。按需分别读签名、名表、实例绑定。捕获读创建点的定义，进入闭包后按捕
-3.7.2.1d2 b5ea645e21e7 整值写入、字段写入   固定声明类型的整值写入直接给出声明视图与已建立保证。附加调用证据读来源对应项。字段写入还读决定独
-3.7.2.1d3 2f36c8acd83c 比较、判型、逻辑与转型   已知为  bool  的结果类型不读操作数，投影和出口单独判断。 as T  的结果层数读源
-3.7.2.1d4 3027427e40b2 调用、下标、待选运算、迭代、等待与传播   读选择所需的接收者、被调值、操作数和目标。已固定返回类型的直接调用不读只供核
-3.7.2.1d5 36cab8e90720 有目标构造与无目标合并   已由目标确定的结果读该目标。无目标合并读 §3.2.3 的全部来源，条件式两臂均接入。依可达
-3.7.2.1d6 f6e1f07abf27 lambda 签名   已定位置只读标注、目标或已定依据。待推参数读默认式。待推结果读本函数各返回的来源及  r  和末
-3.7.2.1d7 0505bdcd6799 模式绑定与覆盖   主体的可读类型、所选构造和参与覆盖的常量。绑定再按各备选的同型与附加事实合流。
-3.7.2.1e bf6f03afafca 到达量  ：每个输出  r  读进入时的  r ，合流出口读各前驱  r 。顺次执行只接上一步的正常口。普通运行期布尔判
-3.7.2.1f 57461ba89dce 嵌套循环  ：对外层用到的每个内层出口，向内追踪其首入、内头、条件、回边和退出。内头接其首入与合流结果。只把能到达该出口
-3.7.2.2 ba0a34d3dd52 按强连通分量（SCC）拓扑序同步试算  ：
-3.7.2.2a 9e7d4644a386 在连接 $F_i \to H_i$ 后的依赖图上求强连通分量，按  前驱分量优先  的拓扑顺序逐组求解（内层嵌套循环在外
-3.7.2.2b 4465ec581f9f 对当前分量，令 $H$ 为本组首入事实 $E$，已访问状态集  seen  初始为空。每轮开始时，若 $H$ 已在  s
-3.7.2.2c f8f9bacd7c34 每轮在  同一 $H$   下计算本组全部 $F_i(H) = \text{meet}(E_i, B_i(H))$。同轮
-3.7.2.2d 93f7bef355a1 令 $N_i$ 取已确定的 $F_i$，未定项暂留 $H_i$。若 $N \neq H$，同步令 $H := N$ 继续 | the bound on loops is taken out again; its case is turned around: nine loops are legal
-3.7.2.2e bf86317a4f43 若 $N = H$ 且本组无未定项，固定发布本组 $H$。若出现振荡，或 $N = H$ 时仍有未定项，则报编译错误。指
-3.7.2.3 73130f951f5d 最终单次全量复核  ：所有循环头固定后，在该确定头环境下对完整循环体（含未参与推断的正文、死代码段、捕获与默认式）执行一
+3.7.2 dc95f054beab 循环头合流与不动点 循环头位于  while  条件前或  for  每轮取项绑定前。头环境  H  合并首入边  E | cut 8: loop head simplified to monotone fixed-point join; ch3/settling.pet, ch3/narrow.pet, ch3/joins.pet, ch3/typing.pet checked
+3.7.2.1 4179626e14a0 单调不动点  ：循环头跟踪的事实（已建立保证、可读视图投影、信号来源与异步实例绑定资格）只随回边合流单调收弱。从首入事实 | cut 8: monotone loop-head convergence replaces SSA/SCC trial; ch3/settling.pet updated
+3.7.2.2 8311688e9405 最终定型  ：收敛得到固定的循环头  H  后，以该头环境作为循环体（含死代码段、捕获与默认式）的最终静态定型与合法性核 | cut 8: settled head checks full body; ch3/settling.pet, ch3/lambda-refused.pet updated
 3.7.3.1 fc7478691386 合法迭代源与产出类型  S   ： for x [: T] in source:  求一次  source 。 int
 3.7.3.1a 4efae0aecbde 写了  : T  时，第  i  项先像赋给  T  那样按 §3.2.1 以  T  为目标检查，成立时按此建立并转换
 3.7.3.1b b6bae4936afa 省略  : T  时， S  是各项按 §3.2.3 求得的共同类型。

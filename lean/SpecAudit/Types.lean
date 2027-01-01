@@ -178,22 +178,16 @@ theorem above {Δ : Env} {c : ClassRef} {t : Ty} (hc : c ∈ [.engine 5, .engine
       refine ⟨_, _, rfl, rfl, rfl, rfl, ?_⟩ <;> intro b hb <;>
       first | (cases hb; done) | (cases hb; exact ⟨by simp [chain, did, ClassApp.ty, scr, eng], rfl⟩)
 
-/-- Classes whose chains have the same engine classes in one line, and one
-script class at most, are compatible, whatever members they have: no interface
-asks for one. -/
 theorem compatible {Δ : Env} {c d : ClassRef}
     (hc : c ∈ [.engine 5, .engine 7, .script (did 10), .script (did 11)])
     (hd : d ∈ [.engine 5, .engine 7, .script (did 10), .script (did 11)])
     (e : ∀ m n, eng m ∈ chain c → eng n ∈ chain d → OnOneChain H Δ (eng m) (eng n))
     (s : ∀ m n, .cls (.script m) [] ∈ chain c → .cls (.script n) [] ∈ chain d → m = n) :
-    Compatible H Δ (.cls c []) (.cls d []) := by
+    BasesAndRootsMeet H Δ (.cls c []) (.cls d []) := by
   have bare {c : ClassRef} {c' as} (h : .cls c' as ∈ chain c) : as = [] := by
     unfold chain at h
     split at h <;> simp [eng, scr] at h <;> grind
-  have none {c : ClassRef} {i as} : .iface i as ∉ chain c := by
-    unfold chain
-    split <;> simp [eng, scr]
-  refine ⟨⟨⟨fun m as n bs h h' => ?_, fun m as n bs h h' => ?_⟩, by rintro _ _ ⟨⟩⟩, ?_, ?_⟩
+  refine ⟨⟨fun m as n bs h h' => ?_, fun m as n bs h h' => ?_⟩, by rintro _ _ ⟨⟩⟩
   · have h := above hc h
     have h' := above hd h'
     cases bare h; cases bare h'
@@ -203,14 +197,6 @@ theorem compatible {Δ : Env} {c d : ClassRef}
     cases bare h; cases bare h'
     cases s m n h h'
     exact .inl (.refl _)
-  · intro n u m i as k h
-    rcases h with ⟨_, h⟩ | ⟨_, h⟩
-    · exact absurd (above hd h.1.1) none
-    · exact absurd (above hc h.1.1) none
-  · intro n u m v k h h' i
-    rcases i with ⟨i, as, rfl⟩ | ⟨i, as, rfl⟩
-    · exact absurd (above hc h.1.1) none
-    · exact absurd (above hd h'.1.1) none
 
 /-- Below `Button`, and below `Node2D`, the engine's classes lie on one line. -/
 theorem line {Δ : Env} {c : ClassRef} (hc : c = .engine 7 ∨ c = .engine 5) {s t : Ty}
@@ -317,7 +303,7 @@ theorem scripts_exclude : ¬ CanMeet H [] MyCtrl S := by
   rintro (h | h | h)
   · have := above (by simp) h; simp [chain, did, scr, eng] at this
   · have := above (by simp) h; simp [chain, did, scr, eng] at this
-  · rcases h.bases.1.2 _ _ _ _ (.refl _) (.refl _) with h | h <;>
+  · rcases h.1.2 _ _ _ _ (.refl _) (.refl _) with h | h <;>
       · have := above (by simp) h; simp [chain, did, scr, eng] at this
 
 end SpecAudit

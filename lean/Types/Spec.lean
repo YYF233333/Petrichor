@@ -27,8 +27,8 @@ point; the definitions cite chapter:line.
                                                   Hier.awaited
   §2.6.2-2          S ≤ T                         Sub
   §2.6.2-3          S ⊑ T                         Keeps
-  §2.6.3-1          one signature for another     FuncSig.Accepts, FuncSig.at, Keeps.func, Shares
-  §2.6.3-1          one method for another        Enters, Stands, Replaces, OneEntry
+  §2.6.3-1          one signature for another     FuncSig.Accepts, FuncSig.at, Keeps.func
+  §2.6.3-1          one method for another        Enters, Stands, Replaces
   §2.6.3-2, §6.1.1  the same value at the host   Env.hostKind, Stays
   §2.6.3-2, -3      which method a call runs      callee
   §2.6.3-4          properties and signals        Fulfils
@@ -44,8 +44,7 @@ point; the definitions cite chapter:line.
   §3.1.2            what `T(e)` does              construct (Types/Dec/Construct.lean)
   §3.1.3, table     type of `e as T`              CastsTo
   §3.1.3            what may follow `is`          IsTarget
-  §3.1.3-1          object types that exclude     CanMeet, Compatible, BasesMeet, Asks, OneFor
-  §3.1.3-1          common bounds                 HasUpper, HasLower
+  §3.1.3-1          object types that exclude     CanMeet, BasesMeet, BasesAndRootsMeet
   §3.1.3-3          views of bare containers      Testable, Labels
   §3.2.1            building for a target         Fits
   §3.2.3            common type                   Common, Inside
