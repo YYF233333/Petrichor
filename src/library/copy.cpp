@@ -245,18 +245,15 @@ struct Copier {
 			return true;
 		}
 		if (!p_type.cases.empty()) {
-			const Slot *src = p_type.data(p_from);
-			Slot *dst = p_type.init(r_to);
-			std::copy_n(src, p_type.body ? p_type.body : p_type.width, dst);
+			std::copy_n(p_from, p_type.width, r_to);
 			const auto &parts = p_type.case_of(p_from).parts;
 			for (size_t i = 0; i < parts.size(); i++) {
-				if (copy(*parts[i].type, src + parts[i].offset, dst + parts[i].offset)) {
+				if (copy(*parts[i].type, p_from + parts[i].offset, r_to + parts[i].offset)) {
 					continue;
 				}
 				while (i-- > 0) {
-					Owned::release(*parts[i].type, dst + parts[i].offset);
+					Owned::release(*parts[i].type, r_to + parts[i].offset);
 				}
-				p_type.discard(r_to);
 				return false;
 			}
 			return true;

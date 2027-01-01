@@ -45,7 +45,6 @@ public:
 	// The same, and none until the next report.
 	static godot::String take_report();
 	static int64_t depth();
-	static int64_t live_nodes();
 	// Whether the handle leads to a binding (PetInstance::bound).
 	static bool finds_binding(int64_t p_handle);
 	// In the editor, every report of the project's scripts, a line each

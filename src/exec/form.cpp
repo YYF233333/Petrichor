@@ -45,7 +45,6 @@ struct Draft {
 	SumRole role = SumRole::VALUE;
 	uint8_t engine = 0;
 	uint32_t width = NO_FORM;
-	uint32_t body = 0;
 	std::string name;
 	std::vector<Arm> cases;
 	uint32_t tag = 0;
@@ -473,7 +472,7 @@ public:
 			f.holds = false;
 			return;
 		}
-		if (f.width != NO_FORM && !f.body) {
+		if (f.width != NO_FORM) {
 			return;
 		}
 		if (f.cases.empty()) {
@@ -610,13 +609,8 @@ public:
 		const auto finish = [&](TyId t) {
 			Draft &f = drafts[t];
 			complete(t, f);
-			if (f.width != NO_FORM) {
-				if (f.body) {
-					f.body = f.width;
-					f.width = width::NODE;
-				} else if (p_layout == SumLayout::COMPACT) {
-					compact(f);
-				}
+			if (f.width != NO_FORM && p_layout == SumLayout::COMPACT) {
+				compact(f);
 			}
 			order.push_back(t);
 		};
@@ -624,50 +618,10 @@ public:
 			if (!cycle) {
 				return finish(group.front());
 			}
-			std::vector<TyId> pending;
 			for (TyId t : group) {
-				Draft &f = drafts[t];
-				// CoreK.Program.boxed. A covariant sum keeps the same
-				// layout across a view of its arguments.
-				if (f.name.empty() || f.name == "Option" || f.name == "Result" || f.name == "Settled") {
-					pending.push_back(t);
-				} else {
-					f.body = NO_FORM;
-					f.width = width::NODE;
-					f.holds = true;
-					f.niche = { 0, 0, 1 };
-				}
-			}
-			// The inline parts see the width of the pointer. Their final
-			// widths and niches do not depend on any node's body.
-			while (!pending.empty()) {
-				const auto end = std::remove_if(pending.begin(), pending.end(), [&](TyId t) {
-					const auto deps = parts(t);
-					if (std::any_of(deps.begin(), deps.end(), [&](TyId u) { return drafts[u].width == NO_FORM; })) {
-						return false;
-					}
-					finish(t);
-					return true;
-				});
-				if (end == pending.end()) {
-					break;
-				}
-				pending.erase(end, pending.end());
-			}
-			for (TyId t : group) {
-				if (drafts[t].body) {
-					finish(t);
-				}
-			}
-			for (TyId t : group) {
-				if (drafts[t].width == NO_FORM) {
-					for (TyId u : group) {
-						drafts[u].width = NO_FORM;
-						drafts[u].missing = t;
-						drafts[u].why = drafts[t].why;
-					}
-					break;
-				}
+				drafts[t].width = NO_FORM;
+				drafts[t].missing = group.front();
+				drafts[t].why = Form::CYCLE;
 			}
 		});
 	}
@@ -750,7 +704,7 @@ private:
 			const Draft &d = m.drafts[seen[i]];
 			put(texts[seen[i]]);
 			put(d.name);
-			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.role), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.body), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.payload), uint64_t(d.holds), uint64_t(d.iface), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
+			for (uint64_t x : { uint64_t(d.kind), uint64_t(d.role), uint64_t(d.engine), uint64_t(d.width), uint64_t(d.tag), uint64_t(d.tagged), uint64_t(d.payload), uint64_t(d.holds), uint64_t(d.iface), uint64_t(d.args.size()), uint64_t(d.cases.size()), uint64_t(d.scripts ? domain : 0) }) {
 				put_number(x);
 			}
 			for (const Draft::Arm &c : d.cases) {
@@ -803,7 +757,6 @@ private:
 			r->role = d.role;
 			r->engine = d.engine;
 			r->width = d.width;
-			r->body = d.body;
 			r->tag = d.tag;
 			r->tagged = d.tagged;
 			r->payload = d.payload;

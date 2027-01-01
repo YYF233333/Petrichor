@@ -193,17 +193,15 @@ struct Decoder {
 				return miss("unknown case", ".$variant");
 			}
 		}
-		Slot *data = p_type.init(r_value);
-		p_type.mark(*form, data);
+		p_type.mark(*form, r_value);
 		for (size_t i = 0; i < form->parts.size(); i++) {
 			const auto &part = form->parts[i];
 			const std::string name = data_field(*form, part);
-			if (!field(part, name, p_table, data + part.offset)) {
+			if (!field(part, name, p_table, r_value + part.offset)) {
 				while (i-- > 0) {
 					const auto &held = form->parts[i];
-					Owned::release(*held.type, data + held.offset);
+					Owned::release(*held.type, r_value + held.offset);
 				}
-				p_type.discard(r_value);
 				return at("." + name);
 			}
 		}
