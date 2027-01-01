@@ -109,9 +109,6 @@ std::string line_of(const Entry &p_entry, const Types &p_types, const std::vecto
 // Whether a copy of the value can fail: it can find an object that takes no
 // more holds. A container and a Variant are held as they are.
 bool can_refuse(const TypeRecord &p_type) {
-	if (p_type.body) {
-		return false;
-	}
 	if (p_type.kind == exec::ValueKind::OBJECT || p_type.kind == exec::ValueKind::BINDING) {
 		return p_type.holds;
 	}

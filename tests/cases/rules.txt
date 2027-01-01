@@ -156,7 +156,7 @@
 2.1.2.1 bdca84179c8b 声明内容  ： struct S:  定义按值复制的聚合类型，包含零个或多个字段  var x [: T] [(=
 2.1.2.2 8f7f4063a928 具名构造  ：结构体统一通过具名实参构造  S(x = e1, y = e2) ，每个字段最多出现一次；省略的字段在声明
 2.1.2.3 32b9b9c62823 只读接收者  ：结构体的实例方法接收当前结构体的  只读值副本  作为  self ，禁止在方法体内对  self  的
-2.1.2.4 2b2b7fa05f91 有限值约束  ：递归或互递归结构体声明不要求内联物理布局，但直接按值包含自身而不存在任何有限构造树的类型（见 §3.6.
+2.1.2.4 652f7a7e7c0f 值布局无环  ：结构体与带载荷枚举不得按值直接或间接包含自身（见 §3.6.2）。经  Array 、 Dictiona | forbid by-value recursive structs and enums at declaration; indirect container/class recursion stays valid
 2.1.3.1 09820cc85414 声明内容  ： interface I [extends J, K]:  定义行为契约，可包含多个父接口。接口内仅可声明
 2.1.3.1a 15187077c92e 方法签名（可带可省标记  x: T = ...  与变长尾  ...xs: Array[T] ，无默认表达式、无函数体）
 2.1.3.1b e716b8b7723b 属性要求： var x: T （要求同时可读可写）或  @readonly var x: T （仅要求可读）；
@@ -531,7 +531,7 @@
 3.5.5.1 a10f1a0eb0ca 可写左值与回写链  ：赋值左端必须是可写局部变量/形参、 for  的循环变量、可写实例/静态成员、可写容器下标，或可写 | Writable String lvalues allow single-codepoint or empty index assignment; compiler follow-up queued
 3.5.5.2 e1098d25d37a 属性原地修改的写回权要求  ：对不能静态证明必交付共享值的属性（如接口或宿主对象上的  Packed Array  属性
 3.5.5.3 ceb1fe2d60f9 复合赋值  p op= rhs   ：要求  p  同时可读可写，取  p  当前控制流边上的可读类型  S （含窄化视
-3.6.1 1e43be4c71f0 递归类型的能力不动点 对声明  G  和能力  P ， need(G, P)  表示提供这项能力所需的最少条件。它包含形
+3.6.1 02fa5a06de1f 递归类型的能力不动点 对声明  G  和能力  P ， need(G, P)  表示提供这项能力所需的最少条件。它包含形 | example uses Array[Chain[X]] after forbidding by-value recursive enums
 3.6.1a b463cef22a61 类型默认值   按 §2.2 的默认值表判断。结构体只查每个字段是否都声明了合法的默认表达式。表达式按字段类型检查，字段
 3.6.1b 9253004d0928 同型值排序   §3.5.1 允许直接排序的种类不添要求。结构体、记录和带载荷枚举检查全部字段和分支，序列检查元素，选项
 3.6.1c 22fb1af2ab49 宿主原生表示  native    按 §6.1.1 取各位置要求。 U?  要求  native(U)  且  U
@@ -539,8 +539,8 @@
 3.6.1e 3596b50b0936 共享键域  keyDomain    按 §6.1.2 检查整个合法存入与查询域。实存条目与语言键须一一对应，查找结果须 | Drops key-freeze and cyclic key requirements from keyDomain; ch3/abilities.pet still holds
 3.6.1.1 6fce173e6c6d 先按最外层形状判断编码是否可能占用  NIL 。在可编码类型中，只有  Variant  和  U?  可能占用它。形参
 3.6.1.2 c41c87cddab5 从空要求集出发  ，同时加入各位置的直接要求。若  F  对能力  P  要求第  i  个形参具备能力  Q ，则在
-3.6.1.3 39fe041a316f 调用处须逐项证明代入后的要求。每项能力由一项约束或上界单独证明。 Native  也证明  ToVariant ， Na
-3.6.2 d13ba9f3ba8d 有限值形状判定 判断一个值类型能否通过有限步直接值构造完成（对象、任务、函数、信号与空容器/空  Option  均视为
+3.6.1.3 755b7fc6712a 调用处须逐项证明代入后的要求。每项能力由一项约束或上界单独证明。 Native  也证明  ToVariant ， Na | remove reference to retired §3.6.2 finite-value check
+3.6.2 2c2cba98cb03 值类型布局无环 结构体与带载荷枚举在声明处禁止形成按值包含自身的布局环：沿字段与分支载荷递归展开所有按值内联的复合类型（ | replace construction-time finite-value check with declaration-time acyclic value-layout rule
 3.6.3.1 8ea5de0f2b85 合法常量组成  ：从字面量、其他  const 、 preload("...")  及引擎原生常量出发，组合字段/下标读
 3.6.3.2 be1639cc7cab 求值时点  ：枚举分支编号、 preload  路径与注解实参必须  编译期可求值  。编译期可求值的有字面量，由已可求
 3.6.3.3 35c7868aef0b 运行期代码主动读取类常量的静态初始化触发边界  （编译器常量折叠优化严禁改变此可观测触发行为；通过值限定  expr.C

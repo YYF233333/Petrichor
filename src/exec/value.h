@@ -33,7 +33,6 @@ static_assert(sizeof(uint64_t) == width::SITE * SLOT_BYTES, "a Site is the addre
 static_assert(width::OBJECT == width::BINDING, "a reference is read at its base classes from the same slots");
 static_assert(sizeof(BindingRef) == width::BINDING * SLOT_BYTES, "a reference of a bound class is its ObjectID and binding");
 static_assert(sizeof(TicketId) == width::TICKET * SLOT_BYTES, "a Ticket is an index and a generation");
-static_assert(width::NODE == 1 && sizeof(void *) <= SLOT_BYTES, "a node is an address");
 static_assert(sizeof(void *) <= width::TASK * SLOT_BYTES, "a Task is an address");
 
 } // namespace petrichor::exec

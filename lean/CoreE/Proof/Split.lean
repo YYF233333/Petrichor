@@ -161,11 +161,10 @@ theorem split_agrees (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret
     (he : evalAtoms fr.env (ps.map .var) = some ws) (hl : ps.length = tys.length) (hn : ps.Nodup)
     (fresh : ∀ y ∈ ps, y ∉ c.live) (hty : ∀ yt ∈ ps.zip tys, T yt.1 = yt.2) {q : Program} (hp : PartFacts q)
     (howns : q.owns = cx.sig.owns) (typed : q.hasTys ws tys = true) (plain : ∀ t ∈ tys, q.lent t = false)
-    (tokens : v.v.tokens = v.v.shell ++ ws.flatMap Value.tokens)
-    {remaining : List Value} (erase : eraseAll fr.held v.v.shell = some remaining) :
+    (tokens : v.v.tokens = ws.flatMap Value.tokens) :
     let r := splitHolding cx.p st a ws tys
     let c' := { c with held := refineS c.held x (cx.sig.ownArgs ps tys) }
-    ∃ σ', Agrees cx ke T W eid σ' r.1 c' { fr with held := remaining } vs ∧ LRel (VAgree (Match.ctx σ' r.1 c' fr)) r.2 (ps.map .var) ∧
+    ∃ σ', Agrees cx ke T W eid σ' r.1 c' fr vs ∧ LRel (VAgree (Match.ctx σ' r.1 c' fr)) r.2 (ps.map .var) ∧
       ∀ ev ∈ r.2, ev.Below r.1.tags := by
   let own := cx.sig.ownArgs ps tys
   let n := st.tags
@@ -266,10 +265,8 @@ theorem split_agrees (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret
     · exact P.vals b hb
     · rw [old b hb]; exact A.vals b hb
   · have h := A.ledger.trans ((split_tag ha A.unique).flatMap_right (·.val.tokens))
-    rw [List.flatMap_cons, val, tokens, List.append_assoc] at h
-    obtain ⟨r, er, hr⟩ := eraseAll_perm h
-    obtain rfl := Option.some.inj (er.symm.trans erase)
-    refine hr.trans (.trans ?_ (perm.flatMap_right _).symm)
+    rw [List.flatMap_cons, val, tokens] at h
+    refine h.trans (.trans ?_ (perm.flatMap_right _).symm)
     rw [List.flatMap_append]
     exact List.Perm.of_eq (congrArg (· ++ _) (parts_tokens (p := cx.p) (h := a) (n := n) hp howns typed plain).symm)
   · intro b hb

@@ -338,7 +338,7 @@ theorem sync_return (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ 
   have hsz : b.stmts.size = 0 := by simpa using congrArg List.length hss
   refine Or.inr ⟨rfl, ⟨f :: tail, st.store, .run⟩, ?_, returned S.lowered Af hc hs rfl rfl hv' ht rfl hw', fun _ => rfl⟩
   rw [tK_quiet rfl (by simp [eventK, hblk, hsz, hed]) (by simp [waitsK, hblk, hsz, hed])]
-  simp [step, hblk, hsz, execEdge, hed, hcv, caseTag, caseHeld, Value.shell, eraseAll, ExecCtx.tag, findArm, takeArm, goto, Program.entry,
+  simp [step, hblk, hsz, execEdge, hed, hcv, caseTag, ExecCtx.tag, findArm, takeArm, goto, Program.entry,
     A.entry, S.entry, hg, hps, evalAtoms, Env.bind, f]
 
 theorem checked_reply (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)

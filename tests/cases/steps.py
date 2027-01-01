@@ -13,9 +13,8 @@ of the project, with a process for each case.
 
 Each step has to give the prints and ProgramErrors in the order of the case. An error has to name
 the file and the line of the piece that the case has for it. Any other error is wrong unless ENGINE
-has it. Three frames after the last reference is gone, no object may be left, nor a layer of a
-value that contains itself unless LAYERS has it. What the program prints later than that is wrong
-unless KEPT has it. Godot has to end with 0 and without a report.
+has it. Three frames after the last reference is gone, no object may be left. What the program
+prints later than that is wrong unless KEPT has it. Godot has to end with 0 and without a report.
 
 A case whose program needs something that the compiler does not support is counted in gaps.txt,
 which --accept writes. Another number than it has there fails the run.
@@ -130,11 +129,6 @@ ENGINE = {
 KEPT = {
     "ch4/release.pet | a member, a static variable, an item and an entry let the old value go at the assignment too":
         (("drop in place of temp 2",), "Keeper.shared is a static variable and holds its new Item until Godot exits"),
-}
-# The layers of values that contain themselves (src/exec/node.cpp) that a case leaves: case -> (how many, why).
-LAYERS = {
-    "ch4/within-itself.pet | circles through an array end, beside parts that are held by value":
-        (1, "the key has a copy of an array that holds itself, and nothing frees such a circle (spec §4.2.2)"),
 }
 
 # `program` is the project of run.cases() and `path` its file with the steps. `steps` are
@@ -433,8 +427,6 @@ def judge(case, said, source):
         wrong.append(f"{said['left']} objects are left")
     if said["nodes"]:
         wrong.append(f"{said['nodes']} nodes are left outside the tree")
-    if said["layers"] != LAYERS.get(case.key, (0,))[0]:
-        wrong.append(f"{said['layers']} layers of values that contain themselves are left")
     wrong += [f"ENGINE has an error that is not reported: {text}" for text, times in excused.items() if not times]
     return wrong + said.get("exit", [])
 
@@ -528,7 +520,7 @@ def reach(right, every):
     print("  - a clause that is cited and not tried: that a case tests what it cites is the word of who wrote it")
     print("  - an error of the right kind at another place of the right line, as Godot gives no column")
     print("  - an object that goes too late and prints nothing then, and what a program with several parts leaves but for nodes and what Godot reports as it ends")
-    print("  - memory of the run time that is no object of Godot's, but for the layers of values that contain themselves")
+    print("  - memory of the run time that is no object of Godot's")
 
 
 def main():

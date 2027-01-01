@@ -145,7 +145,7 @@ Holding holding_of(const Type &p_type) {
 			return { copy_object, drop_object };
 		case ValueKind::TUPLE:
 		case ValueKind::SUM:
-			return p_type.body ? Holding{ exec::copy_node, exec::drop_node } : Holding{ copy_parts, drop_parts };
+			return { copy_parts, drop_parts };
 		case ValueKind::ENGINE:
 			break;
 		default:

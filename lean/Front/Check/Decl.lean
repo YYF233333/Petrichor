@@ -6,6 +6,7 @@ public import Front.Check.Decl.Interface
 public import Front.Check.Decl.Public
 public import Front.Check.Decl.Accessor
 public import Front.Check.Decl.Host
+public import Front.Check.Decl.Layout
 
 public section
 
@@ -39,7 +40,8 @@ def rules (d : DeclId) (e : Decl) (s : Head) : List (J σ Unit) :=
    above_2_2_2 d e, parents_2_1_3_2 d e, serves_2_1_3_3 d e, accessors_2_2_4 d e s,
    meanings_2_3_7 d e s, leaks_2_4_3 d e s,
    clash_2_5 d e, fits_2_5 d e, edits_2_5 d e, onready_2_2_3 d e,
-   native_6_3_1 d e s, method_6_3_1 d e, stored_6_5_1 d e s, leaves_6_3_1_4 d e, script_6_3_1_4 d e]
+   native_6_3_1 d e s, method_6_3_1 d e, stored_6_5_1 d e s, leaves_6_3_1_4 d e, script_6_3_1_4 d e,
+   layout_3_6_2 d e]
 
 end
 

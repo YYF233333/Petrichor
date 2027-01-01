@@ -22,9 +22,9 @@ enum NoZero { ONE = 1, TWO = 2 }
 
 enum Load { Nothing, Task_(t: Task[int]) }
 
-enum Chain[X] { End, Link(x: X, tail: Chain[X]) }
+enum Chain[X] { End, Link(x: X, tail: Array[Chain[X]]) }
 
-enum Twisted[X] { End, Link(x: X, tail: Twisted[Task[X]]) }
+enum Twisted[X] { End, Link(x: X, tail: Array[Twisted[Task[X]]]) }
 
 interface Named:
 	@readonly var title: String

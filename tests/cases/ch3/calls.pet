@@ -136,25 +136,6 @@ func loops(v: Variant, ints: Array[int], ns: Array[Node], t: Thing) -> void:
 	for x: int in [1, "a"]: pass  #! mismatch at `"a"`
 
 
-#> 3.6.2: a value that would have to hold itself without end is never made
-struct Endless:
-	var again: Endless
-
-struct Ends:
-	var again: Ends? = None
-	var more: Array[Ends] = []
-
-func made(e: Endless) -> void:
-	Ends()
-	Endless(again = e)  #! lacks at `Endless(again = e)`
-
-
-struct Tree:
-	var inside: Tree
-
-struct Loop:
-	var inside: Loop?
-
 #> 3.2.2c: what a default gives to a parameter is asked of the caller as well
 var width: float
 
@@ -172,13 +153,6 @@ func not_bare(ints: Array[int], variants: Array[Variant], bare: Array, d: Dictio
 	ints.append_array(variants)  #! mismatch at `variants`
 	ints.assign(variants)  #! mismatch at `variants`
 	d.merge(e)  #! mismatch at `e`
-
-
-#> 3.6.2: a struct that would have to hold itself cannot be made, not from one that a parameter gives either
-func not_made(t: Tree, l: Loop) -> void:
-	print(Loop(inside = None))
-	print(Loop(inside = l))
-	print(Tree(inside = t))  #! lacks at `Tree(inside = t)`
 
 
 #> 3.5.3: a step of zero is found before the program runs, wherever `range` stands

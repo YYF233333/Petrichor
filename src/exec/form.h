@@ -26,6 +26,7 @@ struct Form {
 	enum Why {
 		UNKNOWN,
 		WIDE,
+		CYCLE,
 	};
 	k::TyId missing = NO_TYPE;
 	Why why = UNKNOWN;

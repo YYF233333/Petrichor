@@ -256,9 +256,6 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 #define PETRICHOR_PRIM(m_name, ...) &&L_PRIM_##m_name,
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
-		&&L_NODE,
-		&&L_FIELD,
-		&&L_UNPACK,
 	};
 	static_assert(sizeof(labels) / sizeof(labels[0]) == OP_COUNT, "a label for each opcode");
 #define NEXT() goto *labels[*pc]
@@ -610,18 +607,6 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
 #undef PETRICHOR_OPERAND
-
-	OP(NODE)
-	OP(FIELD)
-	OP(UNPACK) {
-		pc = node_step(*f->image, pc, fp);
-		if (!pc) {
-			leave_all(t, f, p_base);
-			out.status = Outcome::STUCK;
-			return out;
-		}
-		NEXT();
-	}
 
 #ifndef PETRICHOR_EXEC_GOTO
 }

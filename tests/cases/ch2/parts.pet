@@ -46,16 +46,16 @@ func made(p: Point) -> void:
 	print(Point(y = 2))  #! missing_fields at `(y = 2)`
 
 
-#> 2.1.2.4: a struct that holds itself can be named, and never made; with an end it can
-struct Endless:
+#> 2.1.2.4: a struct may not contain itself by value; an array breaks the cycle
+struct Endless:  #! cycle at `Endless`
 	var next: Endless
 
-struct Chain:
-	var next: Chain? = None
+struct Tree:
+	var kids: Array[Tree] = []
 
-func ends(e: Endless) -> void:
-	print(Endless(next = e))  #! lacks at `Endless(next = e)`
-	print(Chain(next = Chain()))
+func ends() -> void:
+	print(Tree())
+	print(Tree(kids = [Tree()]))
 
 
 #> 2.1.4 2.1.4.2: the names of an enum are its own, and it has numbers or parts, not both

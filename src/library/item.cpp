@@ -170,7 +170,7 @@ bool crosses(const Type &p_type, Place p_place) {
 }
 
 static bool is_ready(const Type &p_type, std::string &r_why, std::unordered_set<const Type *> &r_seen) {
-	if (p_type.body && !r_seen.insert(&p_type).second) {
+	if (!r_seen.insert(&p_type).second) {
 		return true;
 	}
 	if (is_container(p_type)) {

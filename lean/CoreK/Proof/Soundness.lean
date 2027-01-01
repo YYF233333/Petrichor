@@ -359,7 +359,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 0) (by simp)
             have hfind' : findArm arms "false" = some arm := hfind
             have htag := (findArm_mem hfind').2
-            simp only [caseHeld, Value.shell, eraseAll, ite_self, caseTag, Bool.false_eq_true, ite_false, hfind']
+            simp only [caseTag, Bool.false_eq_true, ite_false, hfind']
             exact plain _ arm ((ctxOf p fr.entry).facts fr.block).toList hfind' rfl
               (fun j hj e => by simpa [htag] using hca arm j hj e)
               (facts_ready G hb hrel.facts)
@@ -367,7 +367,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 1) (by simp)
             have hfind' : findArm arms "true" = some arm := hfind
             have htag := (findArm_mem hfind').2
-            simp only [caseHeld, Value.shell, eraseAll, ite_self, caseTag, ite_true, hfind']
+            simp only [caseTag, ite_true, hfind']
             refine plain _ arm _ hfind' rfl
               (fun j hj e => by have := hca arm j hj e; simp only [htag] at this; exact this) ?_
             exact (facts_ready G hb hrel.facts).append (armFact_ok G hrel hv)
@@ -389,7 +389,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           obtain ⟨f, hf, hok, he⟩ := takeArm_one hc hfe hb hrel (hsite j hj) hca (.int (Int64.ofNat i))
             (findTy_ok G.sigma (k := .int) rfl) rfl (facts_ready G hb hrel.facts) (.empty rfl (by simp)) fun _ => rfl
           simp only [pickTokens, List.flatMap_nil] at hf
-          simp only [caseHeld, Value.shell, eraseAll, ite_self, caseTag, ExecCtx.tag, hfind', hf]
+          simp only [caseTag, ExecCtx.tag, hfind', hf]
           exact inv_of hrun hstore hok (he ▸ hcallers)
         | run =>
           obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 1) (by simp)
@@ -411,7 +411,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               · rw [lends]; intro u hu; simp only [Value.tokens, List.mem_singleton] at hu; exact hu ▸ mem)
             fun _ => rfl
           simp only [pickTokens, List.flatMap_nil] at hf
-          simp only [caseHeld, Value.shell, eraseAll, ite_self, caseTag, ExecCtx.tag, hfind', hf]
+          simp only [caseTag, ExecCtx.tag, hfind', hf]
           exact inv_of hrun hstore hok (he ▸ hcallers)
       · -- The parts of a value: they take over its holding, or are lent as it is.
         rename_i _ hncx
@@ -466,13 +466,13 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
                 simp only [Bool.false_eq_true, ite_false, List.getElem_toArray, List.getElem_map]
                 obtain ⟨n1, n2⟩ := lentTy_kind G.sigma (hparts _ (List.getElem_mem h3))
                 have sub : ws[k].tokens ⊆ v.tokens := fun u hu => by
-                  rw [htok]; exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, List.getElem_mem h1, hu⟩)
+                  rw [htok]; exact List.mem_flatMap.mpr ⟨_, List.getElem_mem h1, hu⟩
                 refine ⟨fun c hc => absurd hc (n2 c), fun hc => absurd hc n1, fun _ => ?_⟩
                 rw [pay]
                 exact (((hrel.loans x v hx hv).rests (opened_lent ho ha)).trust
                   (Bool.and_eq_true_iff.mp hlive).2).sub sub)
               fun _ => rfl
-            simp only [caseHeld, ho, Bool.false_eq_true, ite_false, hf]
+            simp only [hf]
             exact inv_of hrun hstore hok (he ▸ hcallers)
           | true =>
             obtain ⟨rfl, hlent⟩ := hwhole rfl
@@ -483,9 +483,8 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               · have howns : p.owns ((ctxOf p fr.entry).varTy x) = false := by
                   simpa [Ctx.live, hcx, hx'] using (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hlive).1).1
                 rw [List.erase_of_not_mem hx', tokens_of_free G.sigma.parts hvt hlent howns, List.nil_append]
-            rw [htok, List.append_assoc] at hp
-            obtain ⟨held, erase, left⟩ := eraseAll_perm hp
-            obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc (fr := { fr with held }) hfe hb (hsite j hj) hca (payload := ws) (acquired := [])
+            rw [htok] at hp
+            obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc (fr := fr) hfe hb (hsite j hj) hca (payload := ws) (acquired := [])
               (by simpa using hwl) (fun k h1 h2 _ => hasTys_get hws k h1 (hwl ▸ h1))
               hrel.accepts hrel.context hctx hrel.env
               (by
@@ -497,7 +496,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
                   flat_congr fun y hy => hkeep y (not_arm_of_scope (hrel.scope y (List.mem_of_mem_erase hy))),
                   flat_ownArgs (vs := ws) (ts := ts) (by simpa using hbl) (fun k h1 h2 => by simpa using hget k (by simpa using h1)),
                   ownArgs_tokens G.sigma.parts hws fun u hu => G.sigma.parts.plain (hparts u hu) hlent]
-                exact left.trans List.perm_append_comm)
+                exact hp.trans List.perm_append_comm)
               hrel.size (facts_ready G hb hrel.facts) hrel.loans
               (fun k h1 h2 => by
                 have h3 : k < ts.length := hwl ▸ h1
@@ -508,7 +507,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
                 rw [ctxOf_p] at hc
                 simp [Program.partOk, hc] at this)
               fun _ => rfl
-            simp only [caseHeld, ho, ite_true, erase, hf]
+            simp only [hf]
             exact inv_of hrun hstore hok (he ▸ hcallers)
   | call callee args loc arms =>
     rw [hedge] at hchk

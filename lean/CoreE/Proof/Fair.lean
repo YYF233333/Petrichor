@@ -200,7 +200,7 @@ theorem Fair.case {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
     (hed : blk.edge = .case (.var x) arms) :
     ∃ v tag ws arm, fr.env.get x = some v ∧ caseTag v = some (tag, ws) ∧ findArm arms tag = some arm ∧
       ws.length = arm.binds.size ∧
-      (v.tokens = v.shell ++ ws.flatMap Value.tokens ∨ (∃ i, v = .ctx .run i) ∧ ∀ z tb y ty, arm.binds = #[z] →
+      (v.tokens = ws.flatMap Value.tokens ∨ (∃ i, v = .ctx .run i) ∧ ∀ z tb y ty, arm.binds = #[z] →
         arm.target.args = #[.var z] → (k.entry fr.entry).blocks[arm.target.block.toNat]? = some tb →
         tb.params = #[(y, ty)] → ∃ a, k.kindOf ty = .ref a) := by
   obtain ⟨ec, hi⟩ := F.inv

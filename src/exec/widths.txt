@@ -25,10 +25,7 @@ signal      3      Signal[P]: ObjectID, binding (0 for an engine signal), String
 # as many as a reference with a binding: a Task[C] seen as Task[Node] gives
 # the C it was made with.
 #
-node        1      address of the body of a shared immutable node (exec/node.cpp)
-# A named struct or payload enum on a cycle of parts takes a node. Its body
-# has the layout below with a separate tag for multiple arms. Option, Result and
-# Settled stay inline, as do all other values with parts (src/exec/form.cpp):
+# Values with parts are laid out inline (src/exec/form.cpp):
 # - a tuple, record or struct: its fields' slots one after another, so () takes
 #   none;
 # - Ctx is the sum sync(int) | run(&Task). Its task is borrowed.

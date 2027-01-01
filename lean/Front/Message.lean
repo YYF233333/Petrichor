@@ -162,7 +162,6 @@ def Ability.lacking (t : String) : Ability → String
   | .native => s!"The engine has no type for {t}, so it cannot use this."
   | .data => s!"{t} cannot be converted to \"Variant\"."
   | .nativeKey => s!"{t} cannot be the key of a dictionary that the engine uses too."
-  | .finite => s!"No value of type {t} can ever be complete, because it always holds another one."
   | .exported => s!"The inspector cannot edit {t}, so it cannot be exported."
 
 /-- What the arguments of an annotation are, and an example. None if it takes none. -/
@@ -371,6 +370,7 @@ def cycleText (v : About) (d : DeclId) (through : List Front.Item) : String :=
   | .base _ :: _ | .cls _ :: _ | .iface _ :: _ => s!"{declOf v d} extends itself{over}."
   | .const _ :: _ => s!"The value of {declOf v d} depends on itself{over}."
   | .loaded _ :: _ => s!"These files preload each other, so none can be first{over}."
+  | .legal _ :: _ => s!"{declOf v d} contains itself by value{over}."
   | _ => s!"The type of {declOf v d} depends on itself{over}. Write one of the types."
 
 /-- §2.1.1.2: who has the name of a `class_name` already. `d` is the class at the mark. -/

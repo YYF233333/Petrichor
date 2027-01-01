@@ -121,8 +121,17 @@ TEST_CASE("A program whose Σ line differs from the run time's does not load") {
 	CHECK(uncrossed.detail == "Σ: request engine.call.GDExtensionManager.load_extension_from_function(GDExtensionManager, int, int) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(int) }: GDExtensionManager.load_extension_from_function takes or gives a pointer, which does not cross between the run time and the engine");
 }
 
-TEST_CASE("A recursive value has a finite layout") {
-	CHECK(load_fixture("exec/k/forms/endless.k").detail == "loaded");
+TEST_CASE("A recursive value type is refused") {
+	const tests::Fixture *f = tests::find_fixture("core-k/check/reject/sigma.cycle.k");
+	REQUIRE(f);
+	AnySigmaHost host;
+	LoadError gated{ LoadError::CORRUPT, "loaded" };
+	load(f->artifact, f->size, host, true, gated);
+	CHECK(gated.kind == LoadError::NOT_ADMITTED);
+	LoadError error{ LoadError::CORRUPT, "loaded" };
+	load(f->artifact, f->size, host, false, error);
+	CHECK(error.kind == LoadError::UNSUPPORTED);
+	CHECK(error.detail.find("contains itself by value") != std::string::npos);
 }
 
 TEST_CASE("A form that the checker takes and the executor cannot run yet does not load") {

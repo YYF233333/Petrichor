@@ -74,17 +74,13 @@ def Program.hasTy (p : Program) : Value → TyId → Bool
   | .full w, t => match p.kindOf (p.deref t) with
     | .opt a => p.hasTy w a
     | _ => false
-  | .node tag w, t => match p.kindOf (p.deref t) with
-    | .prod ts => tag.isNone && p.boxed (p.deref t) && p.hasTyAll w ts
-    | .sum arms => p.boxed (p.deref t) && ((tag.bind (arms.lookup ·)).any (p.hasTyAll w))
-    | _ => false
   | .arm tag w, t => match p.kindOf (p.deref t) with
     | .sum arms => match arms.lookup tag with
-      | some ts => !p.boxed (p.deref t) && p.hasTyAll w ts
+      | some ts => p.hasTyAll w ts
       | none => false
     | _ => false
   | .pair v w, t => match p.kindOf (p.deref t) with
-    | .prod (u :: us) => !p.boxed (p.deref t) && (p.hasTy v u && p.hasTyAll w us)
+    | .prod (u :: us) => p.hasTy v u && p.hasTyAll w us
     | _ => false
   | .seg w, t => match p.kindOf (p.deref t) with
     | .seg a => p.hasTyEach w a
@@ -322,8 +318,7 @@ def Fact.vars (f : Fact) : List VarId :=
 /-- The value that `make` builds of `vs` (`Program.making`). -/
 def Program.made (p : Program) (t : TyId) (tag : Option String) (vs : List Value) : Value :=
   match tag, p.kindOf t with
-  | some tag, _ => if p.boxed t then .node (some tag) (.product vs) else .arm tag (.product vs)
-  | none, .prod _ => if p.boxed t then .node none (.product vs) else .product vs
+  | some tag, _ => .arm tag (.product vs)
   | none, .seg _ => .seg (.product vs)
   | none, _ => .product vs
 
@@ -470,7 +465,6 @@ def caseTag : Value → Option (String × List Value)
   | .empty => some ("Empty", [])
   | .full w => some ("Full", [w])
   | .arm tag w => some (tag, w.items)
-  | .node tag w => some (tag.getD "fields", w.items)
   | .pair v w => some ("fields", v :: w.items)
   | .unit => some ("fields", [])
   | .ctx .sync i => some (ExecCtx.sync.tag, [.int (Int64.ofNat i)])
@@ -510,12 +504,6 @@ def resumeType (fr : Frame) : Atom → Option TyId
     | _ => none
   | _ => none
 
-def caseHeld (fr : Frame) (a : Atom) (v : Value) : Option (List Value) :=
-  match a with
-  | .var x =>
-    if (p.opened ((ctxOf p fr.entry).varTy x)).2 then eraseAll fr.held v.shell else some fr.held
-  | _ => some fr.held
-
 def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State :=
   let move (r : Except Stuck Frame) (store : Store) : State :=
     match r with
@@ -532,10 +520,7 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
       | some (tag, payload) =>
         match findArm arms tag with
         | none => st.stuck .noArm
-        | some arm =>
-          match caseHeld p fr a v with
-          | none => st.stuck .unheld
-          | some held => move (takeArm p { fr with held } arm payload []) st.store
+        | some arm => move (takeArm p fr arm payload []) st.store
   | .call (.var _) _ _ _ => st.stuck .pending
   | .call (.slot o) args _ _ =>
     match p.contracts[o.ref.toNat]?, evalAtoms fr.env args.toList with

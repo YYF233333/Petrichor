@@ -32,10 +32,9 @@ namespace Out
 open Syntax SyntaxKinds Types
 open Front (DeclView)
 
-/-- What a type can lack: a capability (§3.6.1), a value that can be built
-(§3.6.2), or the form of an exported property (§6.5). -/
+/-- What a type can lack: a capability (§3.6.1), or the form of an exported property (§6.5). -/
 inductive Ability where
-  | default | ord | native | data | nativeKey | finite | exported
+  | default | ord | native | data | nativeKey | exported
   deriving DecidableEq, Repr, Inhabited
 
 /-- Why an annotation or a modifier does not fit where it is written

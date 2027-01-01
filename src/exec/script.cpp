@@ -115,10 +115,7 @@ void clean(const TypeRecord &p_type, const Slot *p_slots, std::vector<Slot> &r_o
 }
 
 void release(const TypeRecord &p_type, const Slot *p_slots) {
-	if (p_type.body) {
-		Slot node = *p_slots;
-		drop_node(p_type, &node);
-	} else if (p_type.holds && !p_type.cases.empty()) {
+	if (p_type.holds && !p_type.cases.empty()) {
 		for (const Part &part : p_type.case_of(p_slots).parts) {
 			release(*part.type, p_slots + part.offset);
 		}
@@ -127,9 +124,6 @@ void release(const TypeRecord &p_type, const Slot *p_slots) {
 
 // What a value of the type has to release: CoreK.Value.tokens.
 void tokens(const TypeRecord &p_type, const Slot *p_slots, std::vector<std::string> &r_out) {
-	if (p_type.body) {
-		r_out.push_back(show(p_type, p_slots));
-	}
 	if (p_type.kind == ValueKind::TASK) {
 		r_out.push_back(show(p_type, p_slots));
 	} else if (p_type.cases.empty() && (p_type.kind == ValueKind::OBJECT || p_type.kind == ValueKind::BINDING)) {
@@ -251,7 +245,7 @@ bool parse_value(const TypeRecord &p_type, const std::string &p_text, std::vecto
 	}
 	const size_t at = r_out.size();
 	r_out.resize(at + p_type.width);
-	Slot *dst = p_type.init(r_out.data() + at);
+	Slot *dst = r_out.data() + at;
 	std::copy(value.begin(), value.end(), dst);
 	p_type.mark(*c, dst);
 	return true;

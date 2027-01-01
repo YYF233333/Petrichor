@@ -4,22 +4,23 @@ type Node = class extends Object
 type SceneTree = class extends MainLoop
 type script.Probe = class extends Node bound
 type Task[R] = class
-type Option[T] = { None(), Some(T) }
-type Link = (v: int, next: Link?)
 prim fitsInt(int, int, int) -> bool
+storage member.script.Probe.held(script.Probe): Object shared pre @rt.binding_live.script.Probe(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.Probe(script.Probe): bool ro shared empty BindingTerminated
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
+request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 request rt.fail.ObjectFreed(Site) fails ObjectFreed { failed(Fault) fault }
 request rt.fail.NarrowInt(Site) fails NarrowInt { failed(Fault) fault }
 request rt.fail.SignalSourceGone(Site) fails SignalSourceGone { failed(Fault) fault }
+request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 request task.start.script.Probe.wait_frame(Ctx, script.Probe) borrow [1] yields { started(Task[int]) failed(Fault) fault }
 request task.start.script.Probe.wait_ping(Ctx, script.Probe) borrow [1] yields { started(Task[int]) failed(Fault) fault }
 request task.detach(Task, script.Probe) borrow [0, 1] { done() failed(Fault) fault }
 request task.release(Task) take [0] yields releases { done() }
-request value.drop[Link](Link) take [0] yields releases { done() }
-request value.drop[Link?](Link?) take [0] yields releases { done() }
+request value.copy[Object](Object) borrow [0] { done(Object) failed(Fault) fault }
 request value.drop[Object](Object) take [0] yields releases { done() }
 request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
 request task.wait_signal.Node.renamed(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
@@ -42,7 +43,7 @@ contract script.Probe.start_ping(Ctx, script.Probe) -> () delta 1 { ok fault sto
 contract script.Probe.extends.start_ping(Ctx, script.Probe) -> () ctx sync final { ok fault }
 
 script.Probe.tree_of(ctx: Ctx, self: script.Probe) -> (SceneTree) {
-    let (node) = op[make Link](1, op[make Link? None]() @ℓ) @ℓ in
+    let (h) = op[ask value.copy[Object]](op[load member.script.Probe.held](self) @ℓ) @ℓ in
     op[ask engine.call.Node.get_tree](op[view Node](self) @tree_of#func_1) @tree_of#func_2
 }
 
@@ -81,7 +82,7 @@ script.Probe.extends._notification(ctx: Ctx, self: script.Probe, what: int) -> (
 }
 
 script.Probe.wait_frame(ctx: Ctx, self: script.Probe) -> (int) {
-    let (node) = op[make Link](1, op[make Link? None]() @ℓ) @ℓ in
+    let (h) = op[ask value.copy[Object]](op[load member.script.Probe.held](self) @ℓ) @ℓ in
     seq(
         scope s_0 {
             await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @wait_frame#func_1) @wait_frame#func_2) @wait_frame#func_3) @wait_frame#func_4) @wait_frame#func_5

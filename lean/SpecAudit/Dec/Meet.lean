@@ -18,10 +18,7 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard satisfies G [] (one [] isNode) [Button]
 #guard !satisfies G [] (one [] isNode) [int]
 #guard !satisfies G [] (one []) []
--- 03:315: the body may make a default value, so there has to be one.
 #guard satisfies G [] (one [.default]) [int]
-#guard !satisfies G [] (one [.default]) [Loop]
-#guard satisfies G [] (one [.default]) [opt Loop]
 -- 02:77: a struct has one if every field has a default of its own.
 #guard !satisfies G [] (one [.default]) [Pair int int]
 #guard satisfies G (with_ [.default]) (one [.default]) [tx]
@@ -29,16 +26,9 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard satisfies G (with_ []) (one [.default]) [arr tx]
 #guard !satisfies G (with_ [.ord]) (one [.default]) [tx]
 #guard satisfies G [] (one [.ord]) [Chain int]
--- Which constraint says that a value of the parameter can be built.
 #guard satisfies G [] (one [.default]) [Held int]
-#guard !satisfies G [] (one [.default]) [Held Loop]
 #guard satisfies G (with_ [.default]) (one [.default]) [Held tx]
-#guard satisfies G (with_ [.native]) (one [.default]) [Held tx]
-#guard satisfies G (with_ [.nativeKey]) (one [.default]) [Held tx]
-#guard satisfies G (with_ [] isNode) (one [.default]) [Held tx]
-#guard !satisfies G (with_ [.ord]) (one [.default]) [Held tx]
-#guard !satisfies G (with_ [.toVariant]) (one [.default]) [Held tx]
-#guard !satisfies G (with_ []) (one [.default]) [Held tx]
+#guard satisfies G (with_ []) (one [.default]) [Held tx]
 #guard satisfies G [] (one [.ord]) [Loop]
 -- 03:310: what crosses can be encoded, and a key crosses.
 #guard satisfies G (with_ [.native]) (one [.toVariant]) [tx]

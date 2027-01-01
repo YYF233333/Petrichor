@@ -36,7 +36,7 @@
 2.1.2.1 | struct, its methods and default expressions | record type; entries; one entry per default | record, impl default.x | form | struct.e
 2.1.2.2 | S(x = e1) | let the written fields in order, direct the missing defaults, make | make, impl default.x | form | struct.e
 2.1.2.3 | struct method's self | input &S, or S where it carries no holding | &A | form | struct.e
-2.1.2.4 | types without a finite value | - | - | static | -
+2.1.2.4 | acyclic value layouts | - | - | static | -
 2.1.3.1 | interface with methods, properties, signals | type I = interface; a slot for each method, getter, setter and signal | interface, contract ... slot | runs | dispatch.e
 2.1.3.2 | several parents | - | interface extends [...] | form | -
 2.1.3.3 | implements several interfaces | one impl row for each requirement | implements [...], impl | runs | dispatch.e
@@ -152,7 +152,7 @@
 3.6.1.1 | capabilities: NIL | - | - | static | -
 3.6.1.2 | capabilities: fixed point | - | - | static | -
 3.6.1.3 | capabilities at a use | the bound that the inst row meets | bounds | form | library.e
-3.6.2 | finite values | - | - | static | -
+3.6.2 | acyclic value layouts | - | - | static | -
 3.6.3.1 | constant expressions | the literal, or an entry that fills the slot at load | static.script.C.k | row | -
 3.6.3.2 | when a constant is evaluated | the same entry, run by the loader | static.script.C.k | row | -
 3.6.3.3 | reading a constant that needs run-time data | rt.ensure_class, then load | rt.ensure_class, static.script.C.k | row | static-generic.e

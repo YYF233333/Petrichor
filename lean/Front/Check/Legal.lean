@@ -70,11 +70,6 @@ def _root_.Types.Cap.ability : Cap → Ability
   | .toVariant => .data
   | .nativeKey => .nativeKey
 
-/-- `Env.builds`: by its constraints, only a type of which a value can be built stands for the
-parameter. -/
-def builds (Δ : Env) (p : TypeParamId) : Bool :=
-  (Δ.bound? p).any fun b => !b.uppers.isEmpty || b.caps.any (· matches .default | .native | .nativeKey)
-
 /-- §2.7.1.3: a class or an interface that has the name of a capability and hides it, which the
 error of a type argument points to. -/
 def hides (u : Ty) : J σ (List Stand) := do
@@ -87,12 +82,10 @@ def hides (u : Ty) : J σ (List Stand) := do
 def upper_2_7_2_1 (Δ : Env) (at_ : Place) (t u : Ty) : J σ Unit := do
   if !(← below Δ t u) then .refuse (.notBelow t u) at_ (← hides u)
 
-/-- Against a capability. A generic body can make the default value of an `X: Default`, so there
-a value has to be one that can be built (§3.6.2). -/
+/-- Against a capability. -/
 def cap_2_7_2_1 (Δ : Env) (at_ : Place) (t : Ty) (c : Cap) : J σ Unit := do
   .refuted (fun v =>
     if !Front.mayHave Δ c.facet t v then some (.lacks t c.ability, [])
-    else if c == .default && !Front.mayBuild Δ (builds Δ) t v then some (.lacks t .finite, [])
     else none) at_
 
 /-- Where a type is written: in which tree, and how its names are looked up. `why` is as for

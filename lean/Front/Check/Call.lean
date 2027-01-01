@@ -346,7 +346,6 @@ def counted (k : Callee) (args : List Given) (damaged : Bool) : Judge St Callee 
     named k (args.filterMap (·.name)) []
     let left := k.fields.filter fun (x, optional) => !optional && !args.any (·.name.any (·.1 == x))
     if !left.isEmpty && !damaged then .refuse (.missingFields (left.map (·.1))) (c.at_ n)
-    for t in k.params do c.where_.holds n t.ty
     return k
   | target =>
     let names := args.filterMap (·.name)
