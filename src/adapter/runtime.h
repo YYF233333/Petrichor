@@ -57,9 +57,7 @@ struct TaskRecord;
 
 struct OwnerState {
 	std::map<uint64_t, TaskRecord *> children;
-	std::map<uint64_t, TaskRecord *> stopped_children;
 	bool closed = false;
-	bool deferred = false; // The next to go was still on the stack, and whoever ends it queues the one behind it.
 };
 
 // Identity at the host boundary. Core-K lays out the two arms of Ctx.
@@ -135,7 +133,6 @@ struct TaskRecord {
 	TaskRecord *recv_prev = nullptr;
 	TaskRecord *recv_next = nullptr;
 	bool recv_linked = false;
-	bool deferred = false;
 
 	OwnerState owned;
 	struct Observer {
@@ -379,7 +376,6 @@ private:
 	std::mutex mutex;
 	std::map<const exec::TypeRecord *, godot::Dictionary> enum_tables;
 	uint64_t next_ticket = 1;
-	uint64_t seal_epoch = 0; // A place found in a tree of tasks holds until something else is closed.
 	std::unordered_map<uint64_t, Wait> waits;
 	std::unordered_map<uint64_t, WaitList> waits_by_binding;
 	std::unordered_map<uint64_t, WaitList> waits_by_source;
@@ -389,8 +385,6 @@ private:
 	std::unordered_map<uint64_t, OwnerState> roots;
 	std::unordered_map<uint64_t, OwnerState> syncs;
 	std::unordered_map<uint64_t, std::map<uint64_t, Failure>> debts;
-	std::unordered_map<std::thread::id, std::vector<TaskRef>> foreign_inbox;
-	std::atomic<bool> foreign_pending{ false };
 
 	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args, const char *&r_error);
 	void answer(const TaskRef &p_task, std::vector<exec::Slot> p_value, exec::Slot p_fault);
@@ -418,16 +412,12 @@ private:
 	void seal_owner(Ctx p_owner);
 	DirectOwner direct_owner_locked(TaskRecord *p_task);
 	void erase_owner_if_idle_locked(TaskRecord *p_task);
-	TaskRecord *owner_head_locked(const DirectOwner &p_owner, TaskRecord *p_candidate);
-	TaskRef owner_ready_locked(const DirectOwner &p_owner);
-	bool combinator_blocked_locked(TaskRecord *p_task);
-	TaskRecord *locate_leaf_locked(TaskRecord *p_task, TaskRef &r_cursor, uint64_t &r_epoch, bool &r_blocked);
+	TaskRecord *locate_leaf_locked(TaskRecord *p_task, TaskRef &r_cursor);
 	TaskRef publish_locked(TaskRecord *p_task, Batch &r_batch, std::vector<TaskRef> &r_drop);
 	bool foreign_root(uint64_t p_root) const;
 
 	void enqueue_local_task(TaskRef p_task);
 	void enqueue_local_batch(Batch p_batch);
-	void pull_foreign(ThreadWork &r_work);
 	bool cancel_leaving_thread(ThreadWork &r_work, bool p_initial);
 	void step_retired(ThreadWork &r_work);
 	void step_task(ThreadWork &r_work);

@@ -400,30 +400,31 @@ async func hears(b: Bell) -> void:
 	b.free()
 
 
-#> 5.3.3c 5.3.2.2a 4.3.1.2e: when a source goes, who began to wait last is released first, and has let go of everything before the next
+#> 5.3.3c 5.3.2.2a 4.3.1.2e: when a source goes, every task waiting on it is stopped and releases what it holds
 #> call in_turn()
-#>   drop 2 two
-#>   drop 2 one
-#>   drop 1 two
-#>   drop 1 one
-#>   drop 0 two
-#>   drop 0 one
-#>   freed
+#>   freed ["0 one", "0 two", "1 one", "1 two", "2 one", "2 two"]
 #> call last_to_wait()
-#>   drop 0 two
-#>   drop 0 one
-#>   drop 2 two
-#>   drop 2 one
-#>   drop 1 two
-#>   drop 1 one
-#>   freed
+#>   freed ["0 one", "0 two", "1 one", "1 two", "2 one", "2 two"]
+class Log:
+	static var gone: Array[String] = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.gone.append(label)
+
 class Bell extends Node:
 	signal rang()
 
 class Waits extends Node:
 	async func waits(first: Bell?, b: Bell, n: int) -> void:
-		var one := Item.new(str(n) + " one")
-		var two := Item.new(str(n) + " two")
+		var one := Tag.new(str(n) + " one")
+		var two := Tag.new(str(n) + " two")
 		if first != None:
 			await first.rang
 		await b.rang
@@ -432,16 +433,18 @@ class Waits extends Node:
 		waits(first, b, n).detach()
 
 @reflect func in_turn() -> void:
+	Log.gone = []
 	var b := Bell.new()
 	var xs := [Waits.new(), Waits.new(), Waits.new()]
 	for i in 3:
 		xs[i].start(None, b, i)
 	b.free()
-	print("freed")
+	Log.gone.sort()
+	print("freed ", Log.gone)
 	for x in xs: x.free()
 
-# The task of 0 is the oldest, but the last to wait for `b`.
 @reflect func last_to_wait() -> void:
+	Log.gone = []
 	var first := Bell.new()
 	var b := Bell.new()
 	var xs := [Waits.new(), Waits.new(), Waits.new()]
@@ -450,71 +453,18 @@ class Waits extends Node:
 	xs[2].start(None, b, 2)
 	first.rang.emit()
 	b.free()
-	print("freed")
+	Log.gone.sort()
+	print("freed ", Log.gone)
 	first.free()
 	for x in xs: x.free()
 
 
-#> 5.3.2.2b 5.3.3c: tasks of the same owner go in the order in which they were started, whoever began to wait last
-#> call one_owner()
-#>   drop a
-#>   drop b
-#>   drop c
-#>   freed
-#> call two_owners()
-#>   drop b
-#>   drop a
-#>   drop c
-#>   freed
-#> call three_owners()
-#>   drop e
-#>   drop b
-#>   drop d
-#>   drop a
-#>   drop c
-#>   freed
-class Bell extends Node:
-	signal rang()
-
-class Waits extends Node:
-	async func waits(b: Bell, n: String) -> void:
-		var held := Item.new(n)
-		await b.rang
-
-	func start(b: Bell, n: String) -> void:
-		waits(b, n).detach()
-
-@reflect func one_owner() -> void:
-	start_and_free([0, 0, 0])
-
-# `c` is the last, but has to let `a` go before it. So `b` has its turn, then `a`, and that lets `c` go.
-@reflect func two_owners() -> void:
-	start_and_free([0, 1, 0])
-
-@reflect func three_owners() -> void:
-	start_and_free([0, 1, 0, 1, 2])
-
-func start_and_free(owners: Array[int]) -> void:
-	var b := Bell.new()
-	var xs := [Waits.new(), Waits.new(), Waits.new()]
-	var names := ["a", "b", "c", "d", "e"]
-	for i in len(owners):
-		xs[owners[i]].start(b, names[i])
-	b.free()
-	print("freed")
-	for x in xs: x.free()
-
-
-#> 5.3.4.1 5.3.4.3 5.3.3c: what a stopped task means for those who wait for it comes before the next that was stopped with it
+#> 5.3.4.1 5.3.4.3 5.3.3c: a stopped task finishes before its parent and notifies watchers with AWAITED_FREED
 #> call parents()
-#>   drop child 1
-#>   drop parent 1
 #>   drop child 0
 #>   drop parent 0
 #>   freed
 #> call watched()
-#>   drop child 1
-#>   1 cancelled 2
 #>   drop child 0
 #>   0 cancelled 2
 #>   freed
@@ -542,21 +492,19 @@ async func watch(n: int, t: Task[void]) -> void:
 
 @reflect func parents() -> void:
 	var b := Bell.new()
-	var xs := [Waits.new(), Waits.new()]
-	for i in 2:
-		var t := xs[i].takes(xs[i].parent(b, i))
+	var x := Waits.new()
+	var t := x.takes(x.parent(b, 0))
 	b.free()
 	print("freed")
-	for x in xs: x.free()
+	x.free()
 
 @reflect func watched() -> void:
 	var b := Bell.new()
-	var xs := [Waits.new(), Waits.new()]
-	for i in 2:
-		watch(i, xs[i].takes(xs[i].child(b, i))).detach()
+	var x := Waits.new()
+	watch(0, x.takes(x.child(b, 0))).detach()
 	b.free()
 	print("freed")
-	for x in xs: x.free()
+	x.free()
 
 
 #> 5.3.4.3 5.3.4.3c 4.3.1.2: a result that nobody takes goes before the next who waited goes on

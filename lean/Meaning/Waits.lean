@@ -118,6 +118,7 @@ structure Setting where
   program : Program := p
   form : Form := p.form
   world : World := example_
+  pickFirst : Bool := false
 
 def Setting.names (s : Setting) : Names := (s.world.reach {}).1
 def Setting.start (s : Setting) : Reach := (s.world.reach {}).2
@@ -146,19 +147,21 @@ structure Course where
   now : Session
 
 /-- What the outside is told of or asked for and has not answered, the newest first, with its number, up to a question for an entry. -/
-def Course.heard (c : Course) : List (Nat × Ask) :=
-  ((pending c.moves c.now.seen).filter fun (_, q) => !(q matches .wait ..)).takeWhile fun (_, q) => q matches .tells _ | .slot _ | .copy ..
+def Course.heard (c : Course) (pickFirst : Bool := false) : List (Nat × Ask) :=
+  ((pending c.moves c.now.seen).filter fun (_, q) => !(q matches .wait ..)).takeWhile fun (_, q) =>
+    q matches .tells _ | .slot _ | .copy .. || (pickFirst && q matches .next _)
 
 def Setting.then_ (s : Setting) (steps : Nat) (c : Course) (what : What) (change : Reach → Reach := fun r => r) : Course :=
   let m : Move := ⟨what, change (reachNow s.start c.now.seen)⟩
   { moves := c.moves ++ [m], now := s.form.move steps c.now m }
 
-/-- Nothing but `done` to what it is told or asked for, until that is `text`. -/
+/-- Nothing but `done` (or `nth 0` when `pickFirst`) to what it is told or asked for, until that is `text`. -/
 def Setting.quiet (s : Setting) (steps : Nat) (text : Option String) : Nat → Course → Course
   | 0, c => c
-  | fuel + 1, c => match c.heard with
+  | fuel + 1, c => match c.heard s.pickFirst with
     | (n, q) :: _ =>
-      if c.now.cut || text == some (Seen.shows (.asks q {})) then c else s.quiet steps text fuel (s.then_ steps c (.answer n .done))
+      let ans : Answer := if q matches .next _ then .nth 0 else .done
+      if c.now.cut || text == some (Seen.shows (.asks q {})) then c else s.quiet steps text fuel (s.then_ steps c (.answer n ans))
     | [] => c
 
 def Setting.act (s : Setting) (steps : Nat) (c : Course) (a : Act) (text : Option String := none) : Course :=
@@ -170,9 +173,9 @@ def Setting.act (s : Setting) (steps : Nat) (c : Course) (a : Act) (text : Optio
   | .enter e change => s.then_ steps c (.enter e) change
   | .wait k a change => s.then_ steps c (.answer (nth c (· matches .wait ..) k) a) change
   | .next i change => s.then_ steps c (.answer (((pending c.moves c.now.seen).head?.map (·.1)).getD 999) (.nth i)) change
-  | .done change => s.then_ steps c (.answer ((c.heard.head?.map (·.1)).getD 999) .done) change
-  | .says a change => s.then_ steps c (.answer ((c.heard.head?.map (·.1)).getD 999) a) change
-  | .oldest => s.then_ steps c (.answer ((c.heard.getLast?.map (·.1)).getD 999) .done)
+  | .done change => s.then_ steps c (.answer (((c.heard s.pickFirst).head?.map (·.1)).getD 999) .done) change
+  | .says a change => s.then_ steps c (.answer (((c.heard s.pickFirst).head?.map (·.1)).getD 999) a) change
+  | .oldest => s.then_ steps c (.answer (((c.heard s.pickFirst).getLast?.map (·.1)).getD 999) .done)
   | .at_ text a => s.act steps before a (some text)
 
 /-- The course that the acts make, as `steps` steps show it, and at its end nothing that it was told of is without an answer. -/
@@ -189,7 +192,7 @@ def frozen (r : Reach) : Reach := { r with boxes := r.boxes.map (·.map ({ · wi
 def leaves (r : Reach) : Reach := { r with holds := [] }
 
 def Setting.shows (s : Setting) (acts : List Act) (steps : Nat := 100) : List String :=
-  (s.meaning steps (s.course acts).moves).map Seen.shows
+  ((s.meaning steps (s.course acts).moves).filter fun seen => !(s.pickFirst && seen matches .asks (.next _) _)).map Seen.shows
 def Setting.legal (s : Setting) (c : Course) : Bool := s.program.courseIn s.start s.meaning 100 c.moves
 /-- The course is legal, and shows this. -/
 def Setting.gives (s : Setting) (acts : List Act) (want : List String) : Bool := s.legal (s.course acts) && s.shows acts == want
@@ -281,7 +284,7 @@ def give : Act := call "give" [.handle 0]
 #guard here.gives [call "lend", wakes 0 5] ["made 0: script.A.Item", "! a() [[1, 2]]", "5", "gone 0", ". [[1, 2]]"]
 #guard here.gives [call "lend", answer 0 .cancelled] ["made 0: script.A.Item", "! a() [[1, 2]]", "gone 0", ". cancelled [[1, 2]]"]
 
-/-! ## The entries of a dictionary go as the host says (§4.3.1.4) -/
+/-! ## Multiple holds go in whatever order the host chooses (§4.3.1.4) -/
 
 /-- The outside holds a dictionary with three entries, each of an object and another one, and nothing else holds these. -/
 def table : Setting where
@@ -297,9 +300,11 @@ def lines (go : List Nat) : List String := go.map fun n => s!"gone {n}"
 /-- What is seen behind the answer to the wait. -/
 def Setting.behind (s : Setting) (acts : List Act) : List String := (s.shows acts).drop 1
 def lawful (s : Setting) (acts : List Act) : Bool := s.legal (s.course acts)
-#guard [([0, 0], [1, 0, 3, 2, 5, 4]), ([2, 1], [5, 4, 3, 2, 1, 0]), ([1, 0], [3, 2, 1, 0, 5, 4])].all fun (picks, go) =>
-  let acts := keeps ++ [takes (picks.headD 0), takes (picks.getLastD 0)]
-  lawful table acts && table.behind acts == ["? one of 3"] ++ lines (go.take 2) ++ ["? one of 2"] ++ lines (go.drop 2) ++ [". -"]
+-- In `releaseItems (.dict es)`, the pending list is `[o5, o4, o3, o2, o1, o0]`. Any permutation of all 6 holds is legal.
+#guard [([0, 0, 0, 0, 0], [5, 4, 3, 2, 1, 0]), ([5, 4, 3, 2, 1], [0, 1, 2, 3, 4, 5]), ([1, 0, 2, 0, 1], [4, 5, 1, 3, 0, 2])].all fun (picks, go) =>
+  let acts := keeps ++ picks.map takes
+  let want := (picks.zipIdx.flatMap fun (_, k) => [s!"? one of {6 - k}", s!"gone {go[k]!}"]) ++ [s!"gone {go[5]!}", ". -"]
+  lawful table acts && table.behind acts == want
 
 /-! ## What the outside sees, and what it may do -/
 
@@ -327,8 +332,8 @@ def box (f : Box → Box) (r : Reach) : Reach := { r with boxes := r.boxes.map (
   [call "bump"], [call "bump" [.int 1]], [call "give" [.handle 0]], [call "missing"],
   -- 32 bits in each part of a `Vector2i`.
   [bump, answer 0 (.value (.int 0)) (becomes [v 4294967296 0])]].all (refuses here)
--- §4.3.1.4: of three entries it takes one that is there, and does nothing else meanwhile.
-#guard [keeps ++ [takes 3], keeps ++ [call "lend"], keeps ++ [answer 0 (.value (.int 0))], keeps ++ [.next 0 fun r => { r with holds := [.obj 0x8000000000000001] }]].all
+-- §4.3.1.4: of six pending holds it takes one that is there, and does nothing else meanwhile.
+#guard [keeps ++ [takes 6], keeps ++ [call "lend"], keeps ++ [answer 0 (.value (.int 0))], keeps ++ [.next 0 fun r => { r with holds := [.obj 0x8000000000000001] }]].all
   (refuses table)
 -- It may make an array of its own, hold it, and put it where the type allows.
 def another (r : Reach) : Reach := { r with holds := r.holds ++ [.handle 1], boxes := r.boxes ++ [some { ty := rows, items := .array #[v 8 8] }] }

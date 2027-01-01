@@ -270,7 +270,7 @@ def Program.legal (p : Program) (start : Reach) (h : List Move) (seen : List See
   -- What was called last on the stack is answered first. A wait is on no stack.
   let stack := open_.filter fun (_, q) => !(q matches .wait ..)
   handed h seen && match stack.head? with
-  -- §4.3.1.4: where a dictionary goes, the host decides which entry is next, and does nothing else.
+  -- §4.3.1.4: where multiple holds go, the host decides which is next, and does nothing else.
   | some (n, .next left) => m.reach == reachNow start seen && match m.what with | .answer k (.nth i) => k == n && i < left | _ => false
   -- §4.1.2.4a: nor where a slot is read. It can only make a container of its own for the answer. The old value is in nobody's reach.
   | some (n, .slot t) =>

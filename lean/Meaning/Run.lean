@@ -809,8 +809,7 @@ def Program.enter (p : Program) : Nat → (what : Enter) → State → Run (Exce
 def Program.act {α : Type} (p : Program) (n : Nat) (x : M α) (s : State) : Run (Except Out α × State) :=
   (x.run.run s).within (p.enter n)
 
-/-- §4.1.3.1 §4.3.1.4 The end of a run with a quiet host: it changes nothing, and lets the last entry of a dictionary go first, as
-Godot 4.8 does (6b1d992 core/templates/hash_map.h:250). -/
+/-- §4.1.3.1 §4.3.1.4 The end of a run with a quiet host: it changes nothing, and picks the first pending release each time. -/
 def Run.end_ {α : Type} (s : State) : Run (Except Out α × State) → Except Out α × State
   | .done r => r
   | .asks (.tells _) w go | .asks (.slot _) w go => (go .done w).end_ s
@@ -818,7 +817,7 @@ def Run.end_ {α : Type} (s : State) : Run (Except Out α × State) → Except O
   | .asks (.copy r _ _) w go => match w.again r with
     | some (w, v) => (go (.value v) w).end_ s
     | none => (go .failed w).end_ s
-  | .asks (.next left) w go => (go (.nth (left - 1)) w).end_ s
+  | .asks (.next _) w go => (go (.nth 0) w).end_ s
   | .asks (.wait ..) .. => (.error (.later "it waits"), s)
   | .enters .. | .cut => (.error (.later "bodies"), s)
 

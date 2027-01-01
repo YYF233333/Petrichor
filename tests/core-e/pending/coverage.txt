@@ -192,10 +192,10 @@
 4.2.3.5 | what a connection is found by, whatever bind has added | signal.connect, signal.connected and signal.disconnect compare the function that no bind has made | signal.connect, signal.connected, signal.disconnect | form | -
 4.3.1.1 | temporaries | scope | - | runs | scopes.e
 4.3.1.1 | a temporary as an argument | let in the scope of the statement; the call takes a copy where its release can be seen | value.copy | row | temp-arg.e
-4.3.1.2 | locals and parameters in reverse order | scope, replace, join at x | - | runs | reassign.e
+4.3.1.2 | locals and parameters released on exit | scope, replace, join at x | - | runs | reassign.e
 4.3.1.2 | the loop variable goes before the next step | scope inside the loop's head | - | runs | for-held.e
 4.3.1.3 | self is not kept alive | input Unowned[C]; object.hold where self becomes a value | Unowned[C], object.hold | form | self-task.e
-4.3.1.4 | in which order a value lets its parts go | one release request for the value, which lets them go in reverse | value.drop | form | struct.e
+4.3.1.4 | releasing parts of a value or container | one release request for the value | value.drop | form | struct.e
 4.3.2.1 | right side first | let | - | runs | order.e
 4.3.2.2 | place in segments, late negative index | let of each index, then size, load, swapIn at one index | indexFrom, array.at, array.size | form | copy-path.e
 4.3.2.2 | d[k] op= rhs keeps the key it found | the frozen key from dict.lock | dict.lock, dict.at, dict.set | form | -
@@ -224,7 +224,6 @@
 5.2.1 | when a class starts | ask before the slot or entry is reached | rt.ensure_class | row | static-generic.e
 5.2.2.1 | the scope I | the run time runs the class's sync(i) entry behind the request | rt.ensure_class | outside | -
 5.2.2.2 | reentry on one thread | behind the request | rt.ensure_class | outside | -
-5.2.2.3 | other threads, wait cycles | behind the request | rt.ensure_class | outside | -
 5.3.1 | owners, start, detach, cancel | ask | task.start.script.C.func.f, task.detach, task.cancel | runs | body-counter.e
 5.3.1 | an async method's receiver | input Unowned[C] | Unowned[C] | form | self-task.e
 5.3.2.1 | sealing | the finisher | task.finish_task, task.finish_sync | outside | -
@@ -236,8 +235,8 @@
 5.3.4.3 | wave before wake | the run time | - | outside | -
 5.3.5.1 | connection records | behind the request | signal.connect, signal.disconnect | outside | -
 5.3.5.2 | emit | ask; the run time enters each subscriber in its own sync(i) | signal.emit | row | -
-5.3.6.1 | thread of a task | a check of each request | - | outside | -
-5.3.6.2 | cleanup from another thread | the run time | - | outside | -
+5.3.6.1 | main-thread boundary (A8.3) | outside | - | outside | -
+5.3.6.2 | non-reentrant region and shutdown drain | the run time | - | outside | -
 6.1.1 | native forms | rows of the engine's calls; conversions to Variant | variant.of, func.to_callable | row | -
 6.1.2.1 | checking what comes in | a bare container gives an item; the host bridge entry asks for each argument | variant.item, variant.accept | row | -
 6.1.2.2 | shared containers | an item that is no T reads as an Empty slot | array.at | row | -

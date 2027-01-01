@@ -658,17 +658,17 @@
 4.2.3.5 c09b0e3471ea 连接目标  ：信号不按  bind  区分函数，与引擎相同。 f.bind(...)  的连接目标是  f  的连接目标 | connections look past bind, as Godot's do (owner, 2026-12-29)
 4.3.1.1 58ecf6a943aa 临时值期限  ：
 4.3.1.1a 139023182154 调用接收者、显式实参、运算符操作数及待写回的父值副本至少持有到该次操作完成。
-4.3.1.1b b46131b8fc7e 普通表达式产生的临时值保留到  所在简单语句结束  ，作实参的也一样，如  print("got ", take(Ite | what is put into a new value is taken over by it; the arrays in the cases have one item that goes with them
-4.3.1.1c 91839c394246 if / elif / while  语句的条件（不含  a if c else b  的  c ）、 match  分
+4.3.1.1b 7f1b29da569e 普通表达式产生的临时值保留到  所在简单语句结束  ，作实参的也一样，如  print("got ", take(Ite | withdrew relative release order among multiple temporaries; ch4/release, ch4/hidden-objects and ch4/written-out updated to check prompt release without asserting relative order
+4.3.1.1c 80e5061211e4 if / elif / while  语句的条件（不含  a if c else b  的  c ）、 match  分 | withdrew relative release order within condition/default/guard temporary scopes; single-temporary cases unchanged and ch3/lambda-defaults updated
 4.3.1.1d 07bb5eb1de53 match  主体值保留到选定分支进入（或全部分支失配结束）； for  循环的迭代源与迭代器状态保留到离开整个循环。
-4.3.1.2 2b8a92cff170 局部变量与形参的逆序释放  ：
-4.3.1.2a 8ec340d7cf6a 局部变量按本次执行  实际到达  var  声明的先后顺序  登记释放顺位（未赋初值的空槽仅占位，不触发值析构）。
-4.3.1.2b 2ede018ca491 变量重赋（覆盖）  ：对已有局部变量赋新值时，  先将新值写入槽位确立合法状态，再当场释放换出的旧值  ，且  不改变该 | says for the other places what it says for variables; no case had them end later
-4.3.1.2c 8c36be5bed72 for  循环的迭代变量在  每一轮迭代中新建独立绑定  （建立顺位早于该轮循环体内的局部变量）：本轮正常落底或执行本层
-4.3.1.2d 621260989c0e 离开语句块（无论正常直落、 break 、 continue 、 return 、 ?  早返、程序错误或任务停止）时，
-4.3.1.2e 38f821b015d6 协程挂起与最终退场  ： await  挂起只将活跃现场移交睡眠帧，  不触发任何块的退出释放  。异步任务本体或独立同
-4.3.1.3 02a2cf21cb5c 接收者的保活  ：每次调用实例方法，这次调用在每一段同步执行期间自己持有接收者：进入时取得，返回或挂起时放手，从  aw | Each stretch that runs holds the receiver, also behind an await. No object in its cases counts references and waits, so their results stay; receiver-hold adds the cases that tell the old from the new
-4.3.1.4 407e45350241 复合值各部分的释放次序  ：结构体、带载荷枚举的分支、信号等待记录等由几部分组成的值被释放时，按各部分声明次序的逆序释放 | It gives the items of an array and of an entry their order. No older case lets go of a container with several items; ch4/containers-go.pet does.
+4.3.1.2 dfc4bb2acb21 局部变量与形参的释放  ： | heading reworded after withdrawing reverse release order; item cases updated under 4.3.1.2a-e
+4.3.1.2a 79bfa3c5f2c9 局部变量在本次执行实际到达  var  声明并赋值时开始持有其值（未赋初值的空槽不触发值析构）。 | withdrew declaration-order release slot promise; ch4/release updated to check prompt block-end release without order
+4.3.1.2b 412d7c11fffb 变量重赋（覆盖）  ：对已有局部变量赋新值时，  先将新值写入槽位确立合法状态，再当场释放换出的旧值  。给成员、静态变 | withdrew fixed release-slot preservation on reassignment while keeping immediate old-value release; ch4/release and ch4/function-containers updated
+4.3.1.2c 1cd6f29b7d4f for  循环的迭代变量在  每一轮迭代中新建独立绑定  ：本轮正常落底或执行本层  continue  时，  释放该 | withdrew relative release order between loop body locals, loop variable and source while keeping per-round timing; ch4/release updated
+4.3.1.2d ce29e3008211 离开语句块（无论正常直落、 break 、 continue 、 return 、 ?  早返、程序错误或任务停止）时， | withdrew relative release order among locals and parameters on block/function exit while keeping block-exit timing; ch3/leaves-early, ch3/lambda-defaults, ch4/release and ch4/within-itself updated
+4.3.1.2e 34e68843d005 协程挂起与最终退场  ： await  挂起只将活跃现场移交睡眠帧，  不触发任何块的退出释放  。异步任务本体或独立同 | withdrew relative release order among remaining frame holds on task exit while keeping child-before-frame drain; ch4/release-follows, ch5/variadic and ch5/what-follows updated
+4.3.1.3 373935a0f791 接收者的保活  ：每次调用实例方法，这次调用在每一段同步执行期间自己持有接收者：进入时取得，返回或挂起时放手，从  aw | withdrew relative release order between receiver hold and locals/params/tasks while keeping receiver hold across synchronous stretches
+4.3.1.4 233f630f5d60 复合值、对象成员与容器的释放  ：结构体、带载荷枚举的分支、信号等待记录、lambda 捕获、 bind  实参、销毁中 | withdrew relative release order among struct/enum fields, members, captures, bind args, array items and dict keys/values; ch4/release, ch4/containers-go, ch4/release-follows, ch4/function-containers, ch4/within-itself, ch4/within-itself-long and ch6/interface-items updated
 4.3.2.1 70561adbfe41 先右后左  ：简单赋值  p = rhs  与复合赋值  p op= rhs    一律先完整求值右侧  rhs   （
 4.3.2.2 7a8c9d71a8e5 左侧分段定位与负下标换算时机  ：
 4.3.2.2a 11a4dd3a4f89 从最外层接收者向内逐段求值，每个接收者、属性 getter 和下标/键表达式  至多求值一次  。
@@ -749,16 +749,15 @@
 5.2.1a2 c06f5176f08d 读写静态变量，或主动读取需运行时数据的类常量（§3.6.3）  ：目标为  声明该静态成员的类  （经子类名  Sub.
 5.2.1a3 b2d08e785dd8 调用静态方法（含经静态方法值调用）  ：目标为  声明该静态方法的类  （按对象选取时，是选出的那个方法）；在全部显式实 | says which function counts where the object decides; no case here has two
 5.2.1b e81874be8d21 不触发静态初始化的操作  ：仅在类型/ is / as  位置提及类名；获取  Script  资源（ preload
-5.2.2 c904e35b7480 独立同步范围  I 、重入与多线程竞争 每个具体类状态维护四态机： Cold （未开始）→  Running(τ, I)
+5.2.2 12ec352c9a7e 独立同步范围  I  与重入 静态初始化限于主线程（原则 A8.3），不承诺跨线程协调初始化或跨线程死锁环检测。每个具体 | aligned static initialization intro with A8.3 main-thread scope; existing single-thread static cases unchanged
 5.2.2.1 f9cf97574264 独立同步范围  I （防触发者取消打断）  ：
-5.2.2.1a 5f34f8ff1d87 首个将状态从  Cold  占为  Running(τ, I)  的执行，在实际触发线程  τ  上（不自动切主线程）开
-5.2.2.1b cc646df9aa00 占住本类之前，先确认直接脚本基类  ：触发仍为  Cold  的类时，先对直接脚本基类执行静态初始化确认，沿继承链逐层向 | The base is confirmed before the class is taken. ch5/static.pet and ch5/refused.pet worked out anew: no base there uses a class below it, so their results stay; static-base-first adds the cases that tell the old from the new
-5.2.2.1c 86aec6d9d67d 收尾与取消隔离  ： I    不继承触发任务  P  的取消状态或权限  。即使初始化中途重入代码取消了触发任务  P
-5.2.2.1d 13425864b839 状态发布与交还  ： I  收尾完毕后原子发布为  Ready  或  Failed(e)  并唤醒等待线程：
+5.2.2.1a d6f026ba4590 首个将状态从  Cold  占为  Running(I)  的执行开启一个  独立的同步任务所有者范围  sync(I) | removed cross-thread wording from sync(I) per A8.3; existing single-thread static task cases unchanged
+5.2.2.1b e0d685ee3742 占住本类之前，先确认直接脚本基类  ：触发仍为  Cold  的类时，先对直接脚本基类执行静态初始化确认，沿继承链逐层向 | removed cross-thread wording from base-first static init per A8.3; existing single-thread cases unchanged
+5.2.2.1c 0d828cc92c03 收尾与取消隔离  ： I    不继承触发任务  P  的取消状态或权限  。即使初始化中途重入代码取消了触发任务  P | removed atomic cross-thread wording from static init cancel isolation per A8.3; existing single-thread cases unchanged
+5.2.2.1d 76bef229b7b9 状态发布与交还  ： I  收尾完毕后发布为  Ready  或  Failed(e) ： | removed cross-thread wake wording from static init publication per A8.3; existing single-thread cases unchanged
 5.2.2.1d1 9e711a3ac10b 若为  Failed(e) ：此前已完成的基类  Ready  状态与已发生独立副作用保留，将原错误  e  直接交回触
 5.2.2.1d2 e9197c3264e6 若为  Ready ：交回触发者  P ，此时才检查  P  自身是否已被取消——若  P  已停止则直接走停止清理，不
-5.2.2.2 a83d934b9f07 同线程重入  ：线程  τ  在  Running(τ, I)  期间再次触发同一具体类时，  不等待自身，也不重跑初始
-5.2.2.3 3af3ae642932 跨线程并发与死锁环检测  ：另一线程  υ ≠ τ  遇到  Running(τ, I)  时，在内部互斥锁下先判断候选
+5.2.2.2 3bb2e055050d 重入  ：在  Running(I)  期间再次触发同一具体类时，  不等待自身，也不重跑初始化  ，直接沿用重入发起点 | reworded same-thread reentry for main-thread-only static init per A8.3; existing ch5/static cases unchanged
 5.3.1 c6fe28a36d7c 任务所有者、启动、脱离（ detach ）与取消权限 每个未发布的  Task[R]  恰好拥有唯一一个  直接所有者（
 5.3.1a 0d4f96e7c0ed 三类所有者  ：
 5.3.1a1 434b636d542e 临时同步入口范围  sync(i)   ：每次从宿主进入的独立同步调用、每次信号对单个同步订阅者的投递、以及首次类初始化
@@ -774,8 +773,8 @@
 5.3.2.1a 5b8604e70e13 封闭本次收尾的所有者，锁定候选结果或停止原因，停止接纳或转出子任务。沿  children  归属树自顶向下封闭仍归自己
 5.3.2.1b 9e1ae8b5eea6 栈上活动帧保护  ：若被标记停止的任务此刻正在当前调用栈下层运行（发生同步重入），  严禁当场销毁其帧或阻塞重入栈死等
 5.3.2.2 8f97783b83a7 第二阶段：按归属树自底向上收齐与发布（Drain）  ：
-5.3.2.2a cb08348e12f3 最终退出时移交持有  。候选结果或退出原因与当时仍在入口帧中的全部持有一并交给收尾者。先收齐仍归自己的子任务，再按 §4
-5.3.2.2b 805a4356d6f5 沿仍在收尾的最高祖先自顶向下按每层子任务收养先后顺序定位  最先待收的叶节点  u = first(o)    推进清理
+5.3.2.2a 55c6d80360dd 最终退出时移交持有  。候选结果或退出原因与当时仍在入口帧中的全部持有一并交给收尾者。先收齐仍归自己的子任务，再按 §4 | removed reverse-order wording in task frame release to match updated 4.3.1; ch5/freed-with-tasks and ch5/what-follows updated
+5.3.2.2b 951496370749 逐一清理已可收尾的未转交后代任务（解除外部信号或计时连接、对睡眠帧仅走停止释放路径不进恢复正文、释放入口帧持有；期间触发 | withdrew sibling drain order and first(o) sibling-yielding protocol while keeping parent-waits-for-children and O(1) stack; ch5/tasks, ch5/what-follows, ch5/what-follows-long and ch5/freed-with-tasks updated
 5.3.2.2c 97c06ef29acf 失败压过取消与成功  ：唯有全部未转交子任务（含此前已发布但未  .detach()  出去的失败子任务记录  debt
 5.3.3a 9545fe10a46c REQUESTED = 0 ：显式  cancel() ，或父所有者正常/失败退场收尾剩余子任务；
 5.3.3b aadc7f0f9dc4 OWNER_FREED = 1 ：直接拥有该任务的  root(b)  关闭，或正在执行异步实例方法的任务其  自身隐式
@@ -790,19 +789,19 @@
 5.3.4.2e dfe32b0be1ed Task.all(ts)  与  Task.any(ts) ：在调用点按 §4.1.2 收齐输入序列快照（允许同一任务重
 5.3.4.3 82352fb66aa5 波次优先发布（防重入倒转组合胜负）  ： 每次起始发布建立本批独立的  wave  和  wake  两个空队列。任务
 5.3.4.3a 3c3f75d29c75 扫描  。跳过已撤销的票。普通  await  的答复保存在有效等待记录中，仅将票号追加到  wake  队尾。对  a
-5.3.4.3b 4363eaeded07 先处理  wave   。从队首依次尝试收尾。能当场收齐的组合器按上述规则在本批发布，新决定的组合器追加到本批队尾。若收
+5.3.4.3b 86beacaab8ec 先处理  wave   。从队首依次尝试收尾。能当场收齐的组合器按上述规则在本批发布，新决定的组合器追加到本批队尾。若收 | removed sibling-blocking wording from combinator wave publication to match updated 5.3.2.2b; wave ordering cases unchanged
 5.3.4.3c 9ce2cd713377 再处理  wake   。本批  wave  排空后，按入队顺序逐票核验所属线程和继续资格。先恢复者可重入并取消后面的等
 5.3.5 5b0cda51d4be 语言内信号连接、引用计数与一次性投递 未标  @reflect  的脚本  signal  由语言内部信号表按  (绑定
-5.3.5.1 50653c480202 单目标唯一槽与引用计数  ：每次  connect （含带计数标志的重复连接）均须先核验信号源、线程及本次标志下的投递签 | connections look past bind, as Godot's do (owner, 2026-12-29)
-5.3.5.1a 512d59c10aa8 首次  connect  不带  CONNECT_REFERENCE_COUNTED  时计数记为  0 ，带该标志时记
-5.3.5.1b d61be7231002 对已连接目标再次  connect ：看  本次请求  是否携带  CONNECT_REFERENCE_COUNTED
-5.3.5.1c d054273fddce is_connected(f)  与  disconnect(f)  同样接受静态已知绑定对象实例的  async fu | connections look past bind, as Godot's do (owner, 2026-12-29)
+5.3.5.1 7bbf0292fa54 单目标唯一槽与引用计数  ：每次  connect （含带计数标志的重复连接）均须先核验信号源及本次标志下的投递签名；同 | removed cross-thread check wording from signal connect per A8.3; ch5/threads removed and remaining signal cases unchanged
+5.3.5.1a a97069702c35 普通连接  （不带  CONNECT_REFERENCE_COUNTED ）：首次  connect  建立连接；再次不 | rewrote to cover uncounted connections without mixed-mode count quirk; ch5/signals, ch5/signal-source and ch6/freed-connections updated
+5.3.5.1b 2ed65381f685 计数连接  （全程带  CONNECT_REFERENCE_COUNTED ）：首次  connect  计数为  1 | rewrote to cover pure CONNECT_REFERENCE_COUNTED connections and withdraw mixed-mode count quirk; ch5/signals, ch5/signal-source and ch6/freed-connections updated
+5.3.5.1c 529d840d4450 is_connected(f)  与  disconnect(f)  同样接受静态已知绑定对象实例的  async fu | removed zero-count mixed-mode note while keeping async method matching and disconnect error; ch5/signals updated
 5.3.5.2 459155ccbe9e emit  快照与投递前  CONNECT_ONE_SHOT  扣减  ：
 5.3.5.2a a1f3c27c952d s.emit(args...)  先求完并核验实参，拍下当前连接列表快照。
-5.3.5.2b 453bbc572247 在进入任何订阅者回调之前  ，先在  无交权段  对快照中首笔带  CONNECT_ONE_SHOT  标志的所有普通连
+5.3.5.2b aa1eb8227d0d 在进入任何订阅者回调之前  ，先在  无交权段  对快照中首笔带  CONNECT_ONE_SHOT  标志的所有普通连 | removed sequential release-order word for removed one-shot callbacks to match 4.3.1; one-shot cases unchanged
 5.3.5.2c 4ce53cce81a1 独立投递入口  ：依次向快照中的目标投递（本轮快照中的普通连接即使被前序回调  disconnect ，轮到时接收者仍有
-5.3.6.1 6822e14c7546 严格单线程任务树  ：每棵任务树、实例绑定根  root(b)  及其挂起帧均严格绑定在所属线程上串行协作推进（任务归创
-5.3.6.2 1a772236724e 非重入区与跨线程终止的两步清理  ：当对象销毁或脚本解绑发生在禁止运行用户代码的宿主临界区，或发生在非任务所属线程时，
+5.3.6.1 d0492cd16fe2 主线程限制（原则 A8.3）  ：脚本执行、任务推进、信号投递与静态初始化均限于主线程。程序不得跨线程调度、等待、取消或 | replaced cross-thread task affinity promise with A8.3 main-thread boundary; ch5/threads removed
+5.3.6.2 982512175d34 非重入区与扩展收束  ：当对象销毁或脚本解绑发生在禁止运行用户代码的宿主临界区时，先撤销该绑定或对象的准入资格与相关等待 | removed cross-thread two-phase cleanup promise per A8.3 while keeping non-reentrant host region and shutdown drain; cross-thread cases in ch5/freed-with-tasks removed
 6.1.1 dca811c72a9d 可原样跨界的原生表示表（ native ） 只有下表所列类型具备宿主原生 ABI 表示，允许隐式传入或传出宿主 API、
 6.1.1a 85bbdc58c239 引擎原生值、裸  Callable  /  Signal 、裸  Variant 、裸  Array  /  Dicti
 6.1.1b 97c21cefd6a3 无载荷枚举  E    跨界传 64 位整数；入境时用户封闭枚举必须核验整数落在声明值域内（越界报  ProgramEr
@@ -945,7 +944,7 @@
 6.6.3.2a b284130d53dd preload("path")  相对路径基于当前脚本所在目录解析。路径须编译期确定且目标存在，在值位置静态返回非空 | Aligns script preload description with §6.6.3.2c; ch6/project/by_value_a.pet and by_value_b.pet updated
 6.6.3.2b 6c7913f2e511 load(path)  相对路径基于工程根目录  res://  解析，运行期到达时才加载：字面量路径已知资源类型为 | A load gives a resource of a script only when it lacks nothing. The three cases of the rule load no such resource, and those that do, in ch5/swap-parts, ch6/dynamic-scenes, ch6/empty-files and ch6/leaf-scenes, have members with values or @late: worked out anew, all stay. load-complete adds the cases that tell the old from the new
 6.6.3.2c 573a1ef56d79 装入环检测  ：在脚本基类、值用  preload 、装入期常量数据和容器定型依赖中，只沿必须等待对方装入完成的边判环。
-6.6.3.2d 7b95952a74e6 静态已知的必等环报编译错误并列出环链。运行时若同线程重入仍须等待本次未完成的资源，发请求前报  ProgramError
+6.6.3.2d 7b11274be8d6 静态已知的必等环报编译错误并列出环链。运行时若同线程重入仍须等待本次未完成的资源，发请求前报  ProgramError | replaced background-thread static init cross-ref with A8.3 main-thread note; ch6/paths single-thread cycle case unchanged
 6.6.3.3 b1e0e808aaf2 热重载（Hot Reload）相容性与实例/静态槽位精确判定表  ： 换版前先对新快照及受影响消费者做完整静态检查并确认
 6.6.3.3a bff27cdf33ee 1. 仅普通函数/方法体或函数形参默认表达式改变  （全部外部契约、成员初值、结构体默认式与  required(C)
 6.6.3.3b b2a00cd768dc 2. 仅静态变量初始化式或  _static_init  正文改变  （无第 3 行变更）     实例槽完整保留；静态

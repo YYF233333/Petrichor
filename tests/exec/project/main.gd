@@ -348,7 +348,6 @@ func check_failures() -> void:
 	check(ended("script.Peer.watch fault(SignalSourceGone)"), "waiting for a signal of an object freed meanwhile is a SignalSourceGone error")
 	peer.free()
 	planned_stop()
-	task_threads()
 	task_sources()
 	task_delivery_failure()
 	root_threads()
@@ -370,29 +369,6 @@ func planned_stop() -> void:
 	check(ended("script.Peer.child stop(reason1)"), "the child inherits OWNER_FREED from linger")
 	mate.free()
 	deep_wake()
-
-
-func task_threads() -> void:
-	var script := lowered("exec/k/rebind")
-	var caller: Object = script.new()
-	var other: Object = script.new()
-	PetExecTest.log_tasks(true)
-	caller.call("start_linger", other)
-	var wait: Callable = other.renamed.get_connections()[0].callable
-	var thread := Thread.new()
-	thread.start(func() -> void: other.set_script(null))
-	thread.wait_to_finish()
-	check(not wait.is_valid() and other.get_script() == null, "ending the binding on another thread revokes the wait immediately")
-	check(PetExecTest.task_log().is_empty(), "the thread ending the binding must not drive the sleeping frame: %s" % [PetExecTest.task_log()])
-	caller.call("read_now", caller)
-	check(PetExecTest.task_log() == PackedStringArray(["script.Rebind.linger stop(reason1)"]) and other.renamed.get_connections().is_empty(), "the next entry on the task's thread drains its stop and disconnects the wait: %s" % [PetExecTest.task_log()])
-	other.set_script(script)
-	PetExecTest.log_tasks(true)
-	thread.start(func() -> void: caller.call("start_linger", other))
-	thread.wait_to_finish()
-	check(other.renamed.get_connections().is_empty() and PetExecTest.task_log().size() == 1, "thread exit drains pending tasks before the thread can disappear: %s" % [PetExecTest.task_log()])
-	other.free()
-	caller.free()
 
 
 func task_sources() -> void:

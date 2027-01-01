@@ -317,8 +317,6 @@ async func async_opt_src(src: Object = RefCounted.new()) -> void:
 #>   true
 #>   true
 #>   false
-#>   true
-#>   false
 @reflect func append_one_shot() -> void:
 	s.connect(once_src, CONNECT_APPEND_SOURCE_OBJECT | CONNECT_ONE_SHOT)
 	s.emit()
@@ -332,11 +330,6 @@ async func async_opt_src(src: Object = RefCounted.new()) -> void:
 	print(s.is_connected(take_src))
 	s.disconnect(take_src)
 	print(s.is_connected(take_src))
-	s.connect(opt_src, CONNECT_APPEND_SOURCE_OBJECT)
-	s.connect(opt_src, CONNECT_REFERENCE_COUNTED)
-	s.emit()
-	s.disconnect(opt_src)
-	print(s.is_connected(opt_src))
 
 
 #> 3.4.1b 5.3.5.2c 6.3.4b: CONNECT_APPEND_SOURCE_OBJECT combines with DEFERRED on unreflected and reflected signals

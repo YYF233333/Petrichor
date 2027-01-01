@@ -2,32 +2,53 @@
 # §4.2 to §4.5 for values that hold themselves: when what they hold is released, how they compare, and as keys and copies.
 
 
-#> 4.3.1.4 4.3.1.2d: the parts go in the reverse of their order, down to the last layer
+#> 4.3.1.4 4.3.1.2d: all parts of a recursive struct are released down to the last layer
 #> call next_first()
-#>   end
-#>   drop c
-#>   drop b
-#>   drop a
+#>   end []
+#>   after ["a", "b", "c"]
 #> call item_first()
-#>   end
-#>   drop a
-#>   drop b
-#>   drop c
+#>   end []
+#>   after ["a", "b", "c"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 struct Held:
-	var item: Item
+	var item: Tag
 	var next: Held? = None
 
 struct Turned:
 	var next: Turned? = None
-	var item: Item
+	var item: Tag
 
 @reflect func next_first() -> void:
-	var l := Held(item = Item.new("a"), next = Held(item = Item.new("b"), next = Held(item = Item.new("c"))))
-	print("end")
+	Log.items = []
+	if true:
+		var l := Held(item = Tag.new("a"), next = Held(item = Tag.new("b"), next = Held(item = Tag.new("c"))))
+		print("end ", Log.take())
+	print("after ", Log.take())
 
 @reflect func item_first() -> void:
-	var l := Turned(item = Item.new("a"), next = Turned(item = Item.new("b"), next = Turned(item = Item.new("c"))))
-	print("end")
+	Log.items = []
+	if true:
+		var l := Turned(item = Tag.new("a"), next = Turned(item = Tag.new("b"), next = Turned(item = Tag.new("c"))))
+		print("end ", Log.take())
+	print("after ", Log.take())
 
 
 #> 4.2.1a 4.3.1.2b 4.3.1.4: an object goes with the last of the values that have it

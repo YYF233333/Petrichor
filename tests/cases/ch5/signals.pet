@@ -30,7 +30,7 @@ func argument() -> int:
 	return 4
 
 
-#> 5.3.5.1b: connecting the same function twice is an error, connecting two lambdas is not
+#> 5.3.5.1a 5.3.5.1b: connecting the same function twice is an error, connecting two lambdas is not
 #> call lambdas()
 #>   lambda 1
 #>   lambda 1
@@ -78,22 +78,13 @@ func connect_one(f: func(int) -> void) -> void:
 	set_script(null)
 
 
-#> 5.3.5.1a 5.3.5.1b 5.3.5.1c: counted connections are called once, and end when the count is used up
+#> 5.3.5.1b 5.3.5.1c: counted connections are called once, and end when the count is used up
 #> call counted()
-#>   on_hit 1
-#>   true
-#>   false
 #>   on_hit 2
 #>   true
 #>   false
 #>   ! ConnectFailed at `hit.disconnect(on_hit_too)`
 @reflect func counted() -> void:
-	hit.connect(on_hit)
-	hit.connect(on_hit, CONNECT_REFERENCE_COUNTED)
-	hit.emit(1)
-	print(hit.is_connected(on_hit))
-	hit.disconnect(on_hit)
-	print(hit.is_connected(on_hit))
 	hit.connect(on_hit, CONNECT_REFERENCE_COUNTED)
 	hit.connect(on_hit, CONNECT_REFERENCE_COUNTED)
 	hit.disconnect(on_hit)

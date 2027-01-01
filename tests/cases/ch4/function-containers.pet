@@ -144,88 +144,104 @@ func id(n: int) -> int:
 	print(by_arr.has([a]), " ", by_arr.has([a, c]))
 
 
-#> 4.3.1.4 4.3.1.2b: releasing function containers drops captured items in order, and dictionary entries drop values before keys
+#> 4.3.1.4 4.3.1.2b: releasing function containers drops captured items and dictionary keys and values promptly
 #> call shared_array_release()
-#>   drop a
-#>   replaced
-#>   drop c
-#>   resized
-#>   drop d
-#>   drop b
-#>   cleared
-#>   leaving
-#>   drop e
-#>   drop f
+#>   replaced ["a"]
+#>   resized ["c"]
+#>   cleared ["b", "d"]
+#>   leaving []
+#>   after ["e", "f"]
 #> call private_array_release()
-#>   drop pa
-#>   replaced
-#>   drop pc
-#>   resized
-#>   drop pd
-#>   drop pb
-#>   cleared
-#>   leaving
-#>   drop pe
-#>   drop pf
+#>   replaced ["pa"]
+#>   resized ["pc"]
+#>   cleared ["pb", "pd"]
+#>   leaving []
+#>   after ["pe", "pf"]
 #> call dict_release()
-#>   drop v1
-#>   replaced
-#>   drop v2
-#>   cleared
-#>   leaving
-#>   drop v3
+#>   replaced ["v1"]
+#>   cleared ["v2"]
+#>   leaving []
+#>   after ["v3"]
 #> call key_dict_release()
-#>   drop v1
-#>   drop k1
-#>   cleared
-#>   leaving
-#>   drop v2
-#>   drop k2
+#>   cleared ["k1", "v1"]
+#>   leaving []
+#>   after ["k2", "v2"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 struct P:
 	var n: int
 
 func make(name: String) -> func() -> int:
-	var it := Item.new(name)
+	var it := Tag.new(name)
 	return func() -> int: return it.name.length()
 
 func make_p(name: String) -> func(P) -> int:
-	var it := Item.new(name)
+	var it := Tag.new(name)
 	return func(p: P) -> int: return it.name.length() + p.n
 
 @reflect func shared_array_release() -> void:
-	var xs: Array[func() -> int] = [make("a"), make("b"), make("c")]
-	xs[0] = make("d")
-	print("replaced")
-	xs.resize(2)
-	print("resized")
-	xs.clear()
-	print("cleared")
-	xs = [make("e"), make("f")]
-	print("leaving")
+	Log.items = []
+	if true:
+		var xs: Array[func() -> int] = [make("a"), make("b"), make("c")]
+		xs[0] = make("d")
+		print("replaced ", Log.take())
+		xs.resize(2)
+		print("resized ", Log.take())
+		xs.clear()
+		print("cleared ", Log.take())
+		xs = [make("e"), make("f")]
+		print("leaving ", Log.take())
+	print("after ", Log.take())
 
 @reflect func private_array_release() -> void:
-	var xs: Array[func(P) -> int] = [make_p("pa"), make_p("pb"), make_p("pc")]
-	xs[0] = make_p("pd")
-	print("replaced")
-	xs.resize(2)
-	print("resized")
-	xs.clear()
-	print("cleared")
-	xs = [make_p("pe"), make_p("pf")]
-	print("leaving")
+	Log.items = []
+	if true:
+		var xs: Array[func(P) -> int] = [make_p("pa"), make_p("pb"), make_p("pc")]
+		xs[0] = make_p("pd")
+		print("replaced ", Log.take())
+		xs.resize(2)
+		print("resized ", Log.take())
+		xs.clear()
+		print("cleared ", Log.take())
+		xs = [make_p("pe"), make_p("pf")]
+		print("leaving ", Log.take())
+	print("after ", Log.take())
 
 @reflect func dict_release() -> void:
-	var d: Dictionary[String, func() -> int] = {"a": make("v1")}
-	d["a"] = make("v2")
-	print("replaced")
-	d.clear()
-	print("cleared")
-	d["b"] = make("v3")
-	print("leaving")
+	Log.items = []
+	if true:
+		var d: Dictionary[String, func() -> int] = {"a": make("v1")}
+		d["a"] = make("v2")
+		print("replaced ", Log.take())
+		d.clear()
+		print("cleared ", Log.take())
+		d["b"] = make("v3")
+		print("leaving ", Log.take())
+	print("after ", Log.take())
 
 @reflect func key_dict_release() -> void:
-	var d: Dictionary[func() -> int, func() -> int] = {make("k1"): make("v1")}
-	d.clear()
-	print("cleared")
-	d = {make("k2"): make("v2")}
-	print("leaving")
+	Log.items = []
+	if true:
+		var d: Dictionary[func() -> int, func() -> int] = {make("k1"): make("v1")}
+		d.clear()
+		print("cleared ", Log.take())
+		d = {make("k2"): make("v2")}
+		print("leaving ", Log.take())
+	print("after ", Log.take())

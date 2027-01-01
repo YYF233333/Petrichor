@@ -1,10 +1,29 @@
-# §4.3.1: when a hold ends, and which of several ends first.
+# §4.3.1: when a hold ends (without requiring a specific relative order among values released together).
 
 struct Pair:
 	var first: Item
 	var second: Item
 
 enum Load { Nothing, Both(left: Item, right: Item) }
+
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
 
 func say(text: String, value: int) -> int:
 	print(text)
@@ -14,54 +33,64 @@ func use(a: Item, b: Item) -> int:
 	print("use ", a.name, b.name)
 	return 1
 
-
-#> 4.3.1.2a 4.3.1.2d: variables go in the reverse order of their declarations
-#> call reverse()
-#>   end
-#>   drop b
-#>   drop a
-@reflect func reverse() -> void:
-	var a := Item.new("a")
-	var b := Item.new("b")
-	print("end")
+func use_tags(a: Tag, b: Tag) -> int:
+	print("use ", a.name, b.name)
+	return 1
 
 
-#> 4.3.1.2b: a new value releases the old one at once and keeps the variable's turn
+#> 4.3.1.2a 4.3.1.2d: variables hold their values until the block ends
+#> call locals_release()
+#>   end []
+#>   after ["a", "b"]
+@reflect func locals_release() -> void:
+	Log.items = []
+	if true:
+		var a := Tag.new("a")
+		var b := Tag.new("b")
+		print("end ", Log.take())
+	print("after ", Log.take())
+
+
+#> 4.3.1.2b: a new value releases the old one at once, and the remaining values go at block end
 #> call reassigned()
-#>   drop v1
-#>   end
-#>   drop v2
-#>   drop v3
+#>   after assign ["v1"]
+#>   after block ["v2", "v3"]
 @reflect func reassigned() -> void:
-	var a := Item.new("v1")
-	var b := Item.new("v2")
-	a = Item.new("v3")
-	print("end")
+	Log.items = []
+	if true:
+		var a := Tag.new("v1")
+		var b := Tag.new("v2")
+		a = Tag.new("v3")
+		print("after assign ", Log.take())
+	print("after block ", Log.take())
 
 
-#> 4.3.1.2a: a variable without a first value has its turn from the declaration
+#> 4.3.1.2a: a variable without a first value releases what is later assigned to it at block end
 #> call declared_first()
-#>   end
-#>   drop b
-#>   drop a
+#>   end []
+#>   after ["a", "b"]
 @reflect func declared_first() -> void:
-	var a: Item
-	var b := Item.new("b")
-	a = Item.new("a")
-	print("end")
+	Log.items = []
+	if true:
+		var a: Tag
+		var b := Tag.new("b")
+		a = Tag.new("a")
+		print("end ", Log.take())
+	print("after ", Log.take())
 
 
 #> 4.3.1.2b 4.3.1.1b: the old value goes at the assignment, what the right side made at the end of the statement
 #> call assignment_makes_more()
 #>   use nm
 #>   drop old
-#>   drop m
-#>   drop n
+#>   after stmt ["m", "n"]
 #>   end
 #>   drop new1
 @reflect func assignment_makes_more() -> void:
+	Log.items = []
 	var a := Item.new("old")
-	a = Item.new("new" + str(use(Item.new("n"), Item.new("m"))))
+	a = Item.new("new" + str(use_tags(Tag.new("n"), Tag.new("m"))))
+	print("after stmt ", Log.take())
 	print("end")
 
 
@@ -97,39 +126,37 @@ func only(used: Item) -> Array[Item]:
 	print("end")
 
 
-#> 4.3.1.2d: a block ends its own variables, the innermost first
+#> 4.3.1.2d: an inner block releases its own variables before the outer block continues
 #> call blocks(true)
 #>   inner
-#>   drop c
-#>   drop b
-#>   outer
+#>   outer ["b", "c"]
 #>   drop a
 @reflect func blocks(on: bool) -> void:
+	Log.items = []
 	var a := Item.new("a")
 	if on:
-		var b := Item.new("b")
-		var c := Item.new("c")
+		var b := Tag.new("b")
+		var c := Tag.new("c")
 		print("inner")
-	print("outer")
+	print("outer ", Log.take())
 
 
 #> 4.3.1.2d: the value to return is ready before anything goes
 #> call returned()
 #>   value
-#>   drop b
-#>   drop a
-#>   1
+#>   1 ["a", "b"]
 #>   drop d
 #>   got c
 #>   drop c
 @reflect func returned() -> void:
-	print(value_after_two())
+	Log.items = []
+	print(value_after_two(), " ", Log.take())
 	print("got ", one_of_two().name)
 
 func value_after_two() -> int:
-	var a := Item.new("a")
+	var a := Tag.new("a")
 	if a.name == "a":
-		var b := Item.new("b")
+		var b := Tag.new("b")
 		return say("value", 1)
 	return 0
 
@@ -139,19 +166,18 @@ func one_of_two() -> Item:
 	return c
 
 
-#> 4.3.1.2d: parameters go after the variables, from right to left
+#> 4.3.1.2d: parameters and locals are released when the function returns
 #> call parameters()
 #>   body
-#>   drop c
-#>   drop r
-#>   drop b
-#>   drop a
+#>   after ["a", "b", "c", "r"]
 @reflect func parameters() -> void:
+	Log.items = []
 	with_defaults()
+	print("after ", Log.take())
 
-func with_defaults(a: Item = Item.new("a"), b: Item = Item.new("b"), ...rest: Array[Item]) -> void:
-	var c := Item.new("c")
-	rest = [Item.new("r")]
+func with_defaults(a: Tag = Tag.new("a"), b: Tag = Tag.new("b"), ...rest: Array[Tag]) -> void:
+	var c := Tag.new("c")
+	rest = [Tag.new("r")]
 	print("body")
 
 
@@ -171,12 +197,11 @@ func with_lengths(a: int = len(Item.new("d1").name), b: int = len(Item.new("d2")
 #> call arguments()
 #>   use ab
 #>   result 1
-#>   drop b
-#>   drop a
-#>   next
+#>   next ["a", "b"]
 @reflect func arguments() -> void:
-	print("result ", use(Item.new("a"), Item.new("b")))
-	print("next")
+	Log.items = []
+	print("result ", use_tags(Tag.new("a"), Tag.new("b")))
+	print("next ", Log.take())
 
 
 #> 4.3.1.1b 4.3.1.2b: so a parameter with a new value ends that one first
@@ -269,7 +294,7 @@ func change_held(x: Item) -> int:
 		var x when x == len(Item.new("g2").name): print("branch")
 
 
-class Steps extends Item:
+class Steps extends Tag:
 	var count: int
 
 	func _init(n: String, c: int) -> void:
@@ -281,118 +306,112 @@ class Steps extends Item:
 		return count >= 1
 
 	func _iter_next(state: Array) -> bool:
-		print("next")
+		print("next ", Log.take())
 		var n := (state[0] as int).unwrap() + 1
 		state[0] = n
 		return n <= count
 
-	func _iter_get(state: Variant) -> Item:
-		return Item.new("x" + str(state))
+	func _iter_get(state: Variant) -> Tag:
+		return Tag.new("x" + str(state))
 
 
-#> 4.3.1.2c 4.3.1.1d: each round ends its variables, then its item, then asks for the next; the source goes last
+#> 4.3.1.2c 4.3.1.1d: each round releases its variables and item before asking for the next; the source goes after the loop
 #> call rounds()
 #>   body x1
-#>   drop y
-#>   drop x1
-#>   next
+#>   next ["x1", "y"]
 #>   body x2
-#>   drop y
-#>   drop x2
-#>   next
-#>   drop source
-#>   end
+#>   next ["x2", "y"]
+#>   end ["source"]
 @reflect func rounds() -> void:
+	Log.items = []
 	for x in Steps.new("source", 2):
-		var y := Item.new("y")
+		var y := Tag.new("y")
 		print("body ", x.name)
-	print("end")
+	print("end ", Log.take())
 
 
-#> 4.3.1.2c: `continue` ends the round, `break` the round and then the loop
+#> 4.3.1.2c: `continue` releases the round before advancing, `break` releases the round and the loop
 #> call round_ends()
 #>   skip x1
-#>   drop y
-#>   drop x1
-#>   next
+#>   next ["x1", "y"]
 #>   leave x2
-#>   drop y
-#>   drop x2
-#>   drop source
-#>   end
+#>   end ["source", "x2", "y"]
 @reflect func round_ends() -> void:
+	Log.items = []
 	for x in Steps.new("source", 3):
-		var y := Item.new("y")
+		var y := Tag.new("y")
 		if x.name == "x1":
 			print("skip x1")
 			continue
 		print("leave ", x.name)
 		break
-	print("end")
+	print("end ", Log.take())
 
 
-#> 4.3.1.2d 4.3.1.1d: a return out of a loop ends the round, the loop and then the function
+#> 4.3.1.2d 4.3.1.1d: a return out of a loop releases the round, the loop and the function's variables
 #> call returned_from_loop()
 #>   value
-#>   drop y
-#>   drop x1
-#>   drop source
-#>   drop a
-#>   1
+#>   1 ["a", "source", "x1", "y"]
 @reflect func returned_from_loop() -> void:
-	print(find_first())
+	Log.items = []
+	print(find_first(), " ", Log.take())
 
 func find_first() -> int:
-	var a := Item.new("a")
+	var a := Tag.new("a")
 	for x in Steps.new("source", 3):
-		var y := Item.new("y")
+		var y := Tag.new("y")
 		return say("value", 1)
 	return 0
 
 
-#> 4.3.1.1b 4.1.1.2b: `?` ends what the statement has made so far, then the variables
+#> 4.3.1.1b 4.1.1.2b: `?` releases what the statement has made so far and the function's variables
 #> call left_early()
-#>   drop t
-#>   drop a
-#>   None
+#>   None ["a", "t"]
 @reflect func left_early() -> void:
-	print(add_all(None))
+	Log.items = []
+	print(add_all(None), " ", Log.take())
 
 func add_all(x: int?) -> int?:
-	var a := Item.new("a")
-	return len(Item.new("t").name) + x? + len(Item.new("never").name)
+	var a := Tag.new("a")
+	return len(Tag.new("t").name) + x? + len(Tag.new("never").name)
 
 
-#> 4.3.1.1b 4.3.1.2d 4.1.3.1b: an error is reported first, then ends every function on its way in the same order
+#> 4.3.1.1b 4.3.1.2d 4.1.3.1b: an error is reported first, then releases every function's holds on its way
 #> call failed()
 #>   use tu
 #>   ! IntDivByZero at `1 / zero`
-#>   drop c
-#>   drop u
-#>   drop t
-#>   drop a
+#> call check_failed()
+#>   ["a", "c", "t", "u"]
 @reflect func failed() -> void:
-	var a := Item.new("a")
-	print("not reached ", use(Item.new("t"), Item.new("u")) + fail(0))
+	Log.items = []
+	var a := Tag.new("a")
+	print("not reached ", use_tags(Tag.new("t"), Tag.new("u")) + fail(0))
+
+@reflect func check_failed() -> void:
+	print(Log.take())
 
 func fail(zero: int) -> int:
-	var c := Item.new("c")
+	var c := Tag.new("c")
 	return 1 / zero
 
 
-#> 4.3.1.1b 4.3.1.4: what is put into a struct is the struct's, and goes with it in the order of the declarations
+struct TagPair:
+	var first: Tag
+	var second: Tag
+
+enum TagLoad { Nothing, Both(left: Tag, right: Tag) }
+
+
+#> 4.3.1.1b 4.3.1.4: what is put into a struct or enum is taken over by it and released at statement end
 #> call nobody_keeps()
-#>   drop s
-#>   drop f
-#>   struct
-#>   drop r
-#>   drop l
-#>   case
+#>   struct ["f", "s"]
+#>   case ["l", "r"]
 @reflect func nobody_keeps() -> void:
-	Pair(second = Item.new("s"), first = Item.new("f"))
-	print("struct")
-	Load.Both(right = Item.new("r"), left = Item.new("l"))
-	print("case")
+	Log.items = []
+	TagPair(second = Tag.new("s"), first = Tag.new("f"))
+	print("struct ", Log.take())
+	TagLoad.Both(right = Tag.new("r"), left = Tag.new("l"))
+	print("case ", Log.take())
 
 
 class Keeper:
@@ -410,19 +429,29 @@ class Keeper:
 #>   drop temp 3
 #>   drop entry
 #>   drop temp 4
-#>   end
-#>   drop in place of temp 4
-#>   drop in place of temp 3
-#>   drop in place of temp 1
+#>   end []
+#> call check_reassigned()
+#>   ["in place of temp 1", "in place of temp 3", "in place of temp 4"]
+func tag_in_place_of(used: Item) -> Tag:
+	return Tag.new("in place of " + used.name)
+
+class TagKeeper:
+	var member: Variant = Item.new("member")
+	static var shared := Item.new("static")
+
 @reflect func places_reassigned() -> void:
-	var k := Keeper.new()
-	k.member = in_place_of(Item.new("temp 1"))
-	Keeper.shared = in_place_of(Item.new("temp 2"))
-	var items := [Item.new("item")]
-	items[0] = in_place_of(Item.new("temp 3"))
-	var table := {"k": Item.new("entry")}
-	table["k"] = in_place_of(Item.new("temp 4"))
-	print("end")
+	Log.items = []
+	var k := TagKeeper.new()
+	k.member = tag_in_place_of(Item.new("temp 1"))
+	TagKeeper.shared = in_place_of(Item.new("temp 2"))
+	var items: Array[Variant] = [Item.new("item")]
+	items[0] = tag_in_place_of(Item.new("temp 3"))
+	var table: Dictionary[String, Variant] = {"k": Item.new("entry")}
+	table["k"] = tag_in_place_of(Item.new("temp 4"))
+	print("end ", Log.take())
+
+@reflect func check_reassigned() -> void:
+	print(Log.take())
 
 
 class Early extends Item:
@@ -442,60 +471,60 @@ class Early extends Item:
 	print("got ", Early.new("early").name)
 
 
-#> 4.3.1.4: the parts of a struct or an enum's case go in the reverse order of their declarations
+#> 4.3.1.4: all parts of a struct or an enum's case are released when it goes
 #> call parts()
-#>   drop s
-#>   drop f
-#>   drop r
-#>   drop l
-#>   end
+#>   end ["f", "l", "r", "s"]
 @reflect func parts() -> void:
+	Log.items = []
 	if true:
-		var p := Pair(second = Item.new("s"), first = Item.new("f"))
+		var p := TagPair(second = Tag.new("s"), first = Tag.new("f"))
 	if true:
-		var both := Some(Load.Both(right = Item.new("r"), left = Item.new("l")))
-	print("end")
+		var both := Some(TagLoad.Both(right = Tag.new("r"), left = Tag.new("l")))
+	print("end ", Log.take())
 
 
-class Two extends Item:
-	var one := Item.new("one")
-	var two := Item.new("two")
+class Two extends Tag:
+	var one := Tag.new("one")
+	var two := Tag.new("two")
 
 class Three extends Two:
-	var three := Item.new("three")
+	var three := Tag.new("three")
 
 
-#> 4.3.1.4: an object's members go after it, the derived class's first, in the reverse order of their declarations
+#> 4.3.1.4: an object and all its base and derived script members are released when it goes
 #> call members()
-#>   drop object
-#>   drop three
-#>   drop two
-#>   drop one
 #>   end
+#> call check_members()
+#>   ["object", "one", "three", "two"]
 @reflect func members() -> void:
+	Log.items = []
 	Three.new("object")
 	print("end")
 
+@reflect func check_members() -> void:
+	print(Log.take())
 
-#> 4.3.1.4: what a lambda has taken goes in the reverse order of its first uses, what `bind` added in that of writing
+
+#> 4.3.1.4: lambda captures and `bind` arguments are released when the function value goes
 #> call captured()
 #>   yx
 #>   lambda
-#>   drop x
-#>   drop y
+#>   after lambda ["x", "y"]
 #>   bound
-#>   drop q
-#>   drop p
+#>   after bound ["p", "q"]
 @reflect func captured() -> void:
+	Log.items = []
 	if true:
-		var f := uses_y_first(Item.new("x"), Item.new("y"))
+		var f := uses_y_first(Tag.new("x"), Tag.new("y"))
 		f.call()
 		print("lambda")
-	var g: (func() -> int)? = use.bind(Item.new("p"), Item.new("q"))
+	print("after lambda ", Log.take())
+	var g: (func() -> int)? = use_tags.bind(Tag.new("p"), Tag.new("q"))
 	print("bound")
 	g = None
+	print("after bound ", Log.take())
 
-func uses_y_first(x: Item, y: Item) -> func() -> void:
+func uses_y_first(x: Tag, y: Tag) -> func() -> void:
 	return func(): print(y.name, x.name)
 
 
@@ -522,10 +551,12 @@ class Named extends Item:
 
 #> 4.2.2.1: an object is held whatever the type of the reference is
 #> call held_by_any_type()
-#>   both held
-#>   drop variant
-#>   drop object
+#>   both held []
+#>   after ["object", "variant"]
 @reflect func held_by_any_type() -> void:
-	var o: Object = Item.new("object")
-	var v: Variant = Item.new("variant")
-	print("both held")
+	Log.items = []
+	if true:
+		var o: Object = Tag.new("object")
+		var v: Variant = Tag.new("variant")
+		print("both held ", Log.take())
+	print("after ", Log.take())

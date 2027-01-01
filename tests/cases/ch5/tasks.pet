@@ -103,34 +103,53 @@ async func sum() -> void:
 	print(say("left", len(Item.new("t").name)) + await wait("a") + say("right", 100))
 
 
-#> 5.3.2 5.3.2.1a 5.3.2.2b: stopping a task stops those below it, each child before its parent, the older child first
+#> 5.3.2 5.3.2.1a 5.3.2.2b: stopping a task stops those below it, each child before its parent
 #> call tree()
 #>   a starts
 #>   b starts
 #>   c starts
 #>   stopping
-#>   drop a
-#>   drop inner
-#>   drop b
-#>   drop c
-#>   drop root
-#>   stopped
+#>   stopped 5 true true
+class Track:
+	static var gone: Array[String] = []
+
+	static func reset() -> void:
+		gone = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Track.gone.append(label)
+
 @reflect func tree() -> void:
+	Track.reset()
 	var top := root()
 	print("stopping")
 	top.cancel()
-	print("stopped")
+	var a_before_inner := Track.gone.find("a") < Track.gone.find("inner")
+	var root_last := Track.gone.find("root") == 4
+	print("stopped ", len(Track.gone), " ", a_before_inner, " ", root_last)
+
+async func wait_tag(name: String) -> void:
+	var held := Tag.new(name)
+	print(name, " starts")
+	await go
 
 async func root() -> void:
-	var held := Item.new("root")
+	var held := Tag.new("root")
 	var one := middle()
-	var b := wait("b")
-	var c := wait("c")
+	var b := wait_tag("b")
+	var c := wait_tag("c")
 	await go
 
 async func middle() -> void:
-	var held := Item.new("inner")
-	await wait("a")
+	var held := Tag.new("inner")
+	await wait_tag("a")
 
 
 #> 5.3.1a2 5.3.2.2a 5.3.3a: a task that returns stops the tasks it leaves unfinished, then hands over its value
