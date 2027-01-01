@@ -476,7 +476,7 @@ def links (b : UInt32) (a : Option Ans) : List Link → Judge St Ans
         | .unused, some (.error w) => pure (.error w)
         | .unused, _ => do
           let fold := match ← look (.thing b) with
-            | .type _ => true
+            | .type _ | .language Front.Word.preload => true
             | _ => false
           operation c l.id 0 (.node l.id) args fold
         | _, some a => operation c l.id 0 (.node l.id) (a :: args) false

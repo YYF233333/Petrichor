@@ -556,7 +556,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.5.3 | *1 | runs
 3.5.4 | *4 | says
 3.5.4.1 | 严禁从数值舍入 | says
-3.6 | *24 | says
+3.6 | *22 | says
 3.6.3.2 | 装入期才失败的在装入处报错 | runs
 3.7 | *7 | says
 3.7.1.4 | 严禁在使用点向当前对象重新探测新绑定 | runs
@@ -582,7 +582,8 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 5.3.4.2 | 严禁同步直通 | runs
 5.3.5.2 | 严禁恢复旧帧 | runs
 5.3.6.2 | 非重入区与扩展收束 | runs
-6.1 | *40 | runs
+6.1 | *36 | runs
+6.1.2.3 | 双空键防撞报错 | runs
 6.1.1 | 严禁传递悬垂旧指针 | runs
 6.2 | *7 | runs
 6.2.1 | 须在依赖前报错 | runs

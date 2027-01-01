@@ -670,7 +670,7 @@ def pressure():
         # is shown as it was when that began (§4.1.2, §6.4.2).
         "tag_text": Program({"tag_text.pet": (HERE / "tag_text.pet").read_text(encoding="utf-8")},
             ["tag_text.pet"], ['[tag, "before"]', "tag after"], engine=True),
-        "host_keys": Program(folder("host_keys"), ["watch.gd"], ["true false", "true false"], engine=True),
+        "host_keys": Program(folder("host_keys"), ["watch.gd"], ["true false"], engine=True),
         # An error in `_to_string` ends whoever asked for the text, also of an array, and is told once.
         # The engine gets an empty text. An object still shows itself in its PREDELETE (§4.1.3, §4.2.2).
         "text_faults": Program(folder("text_faults"), ["watch.gd"], ["[]", "before last", "last", "counted counted", "counted"],

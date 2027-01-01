@@ -161,9 +161,8 @@
 3.7.1.3 | a Callable local with a known signature | keep the function value beside the Callable | func.to_callable, value | form | -
 3.7.1.4 | the binding a test found stays | the reference the arm binds carries it | object.as | row | -
 3.7.1.5 | joins | join and jump, values viewed at the joined type | - | runs | merge.e
-3.7.2.1 | loop heads: graph | - | - | static | -
-3.7.2.2 | loop heads: solving | - | - | static | -
-3.7.2.3 | loop heads: last check | - | - | static | -
+3.7.2.1 | loop heads: monotone fixpoint | - | - | static | -
+3.7.2.2 | loop heads: final check | - | - | static | -
 3.7.3.1 | what a for loop iterates | see 4.5.2 | - | static | -
 3.7.3.2 | for x: T with a view | the test, and an error where it fails | variant.as, object.as, rt.fail.K | row | -
 3.7.3.3 | exits of loops | joins | - | runs | loop.e

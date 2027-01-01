@@ -119,7 +119,7 @@ def readAs : List (String × String) := [
   ("6.1.2.1a1", "c5e6116c35e5"), ("6.1.2.1a3", "32a5049fdb6c"), ("6.1.2.2", "37270c5514ae"),
   ("6.1.2.2c", "f66cddab5e3d"), ("6.1.2.2d", "041718255847"), ("6.1.2.2e", "cb9b9f442830"),
   ("6.1.2.2f", "3279e22ebd31"), ("6.1.2.2g", "344c4b133721"), ("6.1.2.2g1", "8ba9a93f376e"),
-  ("6.1.2.2g2", "5e3368a0b27c"), ("6.1.2.3", "3e3434da40d2"),
+  ("6.1.2.2g2", "5e3368a0b27c"), ("6.1.2.3", "3b08558f0103"),
   ("6.1.2.3a", "4b25a4c5b92a"),
   ("6.1.2.3b", "552137b2ae28"), ("6.1.2.3c", "229055eb4bd2"), ("6.1.2.3d", "ad5624b2ec1b"),
   ("6.2.1", "a3fd57ce40b3"), ("6.2.1a", "f96072f78279"), ("6.2.1b", "f891c1cf9def"),
@@ -269,7 +269,7 @@ def outside : List (String × String × String) := [
   ("6.1.2.1b", "values that the host hands in", "e60e939a4edb1428"),
   ("6.1.2.1c", "values that the host hands in", "b6f640af6799320a"),
   ("6.1.2.1d", "values that the host hands in", "ccd47488fca9a548"),
-  ("6.1.2.2a", "values that the host hands in", "2136d2266bde49e5"),
+  ("6.1.2.2a", "values that the host hands in", "40aa2f7849901f1d"),
   ("6.1.2.2b", "values that the host hands in", "24f7187dc63d23dd"),
     ("6.2.1c", "async functions and functions that the engine calls", "793ec7b8113f79c1"),
   ("6.2.2a", "objects from the engine; no property of the slice gives one", "a0569365d59fe1ce"),
@@ -307,7 +307,7 @@ def unread : List (String × String × String) := [
   ("2.7.2.7", "type parameters", "28935e2b943b8c04"), ("2.7.3", "type parameters", "eb7e75cac77ffbb8"),
   ("3.4", "signals and tasks", "b038128ba2128fc1"), ("3.7.2", "loops", "b3807458e1249e2"),
   ("3.7.3", "`for`", "384113027873420d"), ("3.8", "`match`", "c7d8e03e81f0ad7"), ("5.3", "tasks", "6fd7e6c87006152f"),
-  ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "3f6f34aeda4f3890"),
+  ("6.5", "`@export`", "7c034d89fbdc3c60"), ("6.6", "scenes and the project", "8c76b1454bb441f3"),
   ("7", "tools and migration", "e3a7d8a825aa7a9e")]
 
 /-- Clauses that speak of a form in the slice and that nothing states. Printed with every build. -/

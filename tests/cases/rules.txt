@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 0a462a3f6f25. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 0de9092cd035. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -799,7 +799,7 @@
 6.1.2.1d2 998d2f1c1209 有对象类型的位置  （ T  或  T? ， T  为宿主类、脚本类或接口）报  ProgramError ，也不当作 | the rule was cut by the type of the place: a Variant takes a freed object, a place with a class refuses it; the cases of ch6/freed.pet were worked out anew
 6.1.2.1d3 c1c6634d7bfc 容器里的元素或键  不算违约，整个容器照常接收。例如 GDScript 把含有已释放敌人的  Array[Enemy] | the rule was cut by the type of the place: a Variant takes a freed object, a place with a class refuses it; the cases of ch6/freed.pet were worked out anew
 6.1.2.2 37270c5514ae 容器共享的读写协议  ：
-6.1.2.2a f12106bb5245 入境目标为  Array[T]  或  Dictionary[K, V]  时，按本次声明逐层核对容器形状和下列读写条件
+6.1.2.2a b22e2ca47767 入境目标为  Array[T]  或  Dictionary[K, V]  时，按本次声明逐层核对容器形状和下列读写条件 | Remove stale key-freeze cross-reference after cut 2
 6.1.2.2b c0149146f315 宿主新建的数组和本语言出境后返回的数组一律按本次输入验收。不得为辨认曾经出境的数组额外持有其引用。
 6.1.2.2c f66cddab5e3d 可原样共享的容器自创建起使用对应的原生标签。单一种类标该种类，无载荷枚举标整数。对象另标可表达的类和脚本，接口只标能保证
 6.1.2.2d 041718255847 共享容器自创建起采用原生槽位语义。读脚本或接口对象时认  读取时刻对象的当前有效绑定  。已读出的局部变量仍锁定各自原绑
@@ -808,7 +808,7 @@
 6.1.2.2g 344c4b133721 读出已释放的对象  ：元素或键是已释放的对象时，读出它不报错。因此  for enemy in enemies:  里可
 6.1.2.2g1 8ba9a93f376e 交出的引用保留原来的  ObjectID 。脚本类和接口的引用还要带绑定  b （§4.2.2 第 2 点），而宿主的容
 6.1.2.2g2 5e3368a0b27c 它生前是不是  Enemy  也无从核实，所以这里不作保证。经它读写成员、调用方法或取方法值都报  ProgramErr
-6.1.2.3 3e3434da40d2 语言字典与宿主字典原样共享的充要条件（ keyDomain(K) ）  ： 在键和值均满足 §6.1.1 及上述存储条件 | Withdrew shared-dict keyDomain guarantees for freed keys, script-stripped keys, and foreign empty-object keys; remaining keyDomain rules unchanged
+6.1.2.3 3b08558f0103 语言字典与宿主字典原样共享的充要条件（ keyDomain(K) ）  ： 在键和值均满足 §6.1.1 及上述存储条件 | Remove stale key-freeze protection sentence after cut 2
 6.1.2.3a 4b25a4c5b92a 标量键  ：先按 §4.4.2 转到静态键类型  K ，再核对相应的原生种类、值域和查找规则。浮点键须使同种  NaN
 6.1.2.3b 552137b2ae28 身份键  ：仍满足共享表键标签的存活对象（含同脚本重绑后的存活对象）与表内强引用保活的非空  RefCounted  对 | Withdrew dead-key and script-stripped-key fidelity in shared dictionaries (delegated to host per A7.2); kept live-tagged object keys (incl. same-script rebind) and private-dict dead keys; removed withdrawn ch6 cases
 6.1.2.3c 229055eb4bd2 不能原样共享的键域  ：例如两个分别构造的  [NAN]  按语言规则同键，原生表却可能不命中。以字典为键时，语言同键忽
