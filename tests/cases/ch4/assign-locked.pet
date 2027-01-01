@@ -22,15 +22,15 @@ struct Unit:
 
 @reflect func show() -> void:
 	var k := [0]
-	var texts: Dictionary[Array[int], String] = {k: "<%s>"}
+	var texts: Dictionary[Array[int], String] = {[0]: "<%s>"}
 	texts[k] %= Changes.new(k)
 	print(texts, " ", k)
 	k = [0]
-	var units: Dictionary[Array[int], Unit] = {k: Unit(name = "<%s>")}
+	var units: Dictionary[Array[int], Unit] = {[0]: Unit(name = "<%s>")}
 	units[k].name %= Changes.new(k)
 	print(units)
 	k = [0]
-	var lists: Dictionary[Array[int], PackedStringArray] = {k: PackedStringArray(["<%s>"])}
+	var lists: Dictionary[Array[int], PackedStringArray] = {[0]: PackedStringArray(["<%s>"])}
 	lists[k][0] %= Changes.new(k)
 	print(lists)
 

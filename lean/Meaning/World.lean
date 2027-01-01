@@ -71,7 +71,7 @@ def Items.values : Items → List Value
   | .array xs => xs.toList
   | .dict es => es.toList.flatMap fun (k, x) => [k, x]
 
-/-- §4.2.1b §4.4.4.2c §6.1.2.2c `frozen`: part of a key or of a constant, with all that is in it. `ty`: the type that it was made
+/-- §4.2.1b §4.4.4.2c §6.1.2.2c `frozen`: part of a constant, with all that is in it. `ty`: the type that it was made
 with, which it keeps behind a bare one. -/
 structure Box where
   holds : Nat := 0

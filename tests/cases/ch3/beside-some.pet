@@ -168,30 +168,6 @@ func other() -> Dictionary[int, Item]:
 	return {}
 
 
-#> 3.2.4h 4.1.1.1 4.4.4.2: a key in it is frozen before the items are worked out
-#> call frozen_key()
-#>   true
-#>   true
-@reflect func frozen_key() -> void:
-	var k := [1]
-	var d: Dictionary = {[1]: 1}
-	var one: Array[Dictionary]? = [d]
-	print([{k: 1}] in [with_two(k), one])
-	k = [1]
-	var e: Dictionary = {}
-	var xs: Array[Dictionary] = [d, e]
-	var none: Array[Dictionary]? = None
-	print([{k: 1}, emptied(k)] in [xs, none])
-
-func with_two(k: Array[int]) -> Array[Dictionary]:
-	k[0] = 2
-	return []
-
-func emptied(k: Array[int]) -> Dictionary:
-	k[0] = 2
-	return {}
-
-
 #> 3.2.1f 3.2.1g2 3.2.3.1 3.5.1e6: `None` in one arm makes the condition one that can be missing, also beside a type that cannot
 #> call missing_arm(true)
 #>   true true true

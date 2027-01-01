@@ -777,7 +777,11 @@ bool propagates_to_native(Object *p_object, const StringName &p_name) {
 	});
 }
 
-// Replace every layer that reaches an old pointer with a clean copy without mutating the original.
+Variant packed_hand_out(Variant p_value) {
+	hand_out(p_value);
+	return p_value;
+}
+
 Variant clean_deep(const Variant &p_value, std::unordered_map<Slot, Variant> &r_made) {
 	if (!needs_cleaning(p_value)) {
 		return p_value;
@@ -805,7 +809,7 @@ Variant clean_deep(const Variant &p_value, std::unordered_map<Slot, Variant> &r_
 			dst.resize(size);
 			for (int64_t i = 0; i < size; i++) {
 				const Variant &item = array_item(src, i);
-				Variant cleaned = src.is_read_only() && is_packed(type_of(item)) ? frozen_copy(item) : clean_deep(item, r_made);
+				Variant cleaned = src.is_read_only() && is_packed(type_of(item)) ? packed_hand_out(item) : clean_deep(item, r_made);
 				std::swap(*static_cast<Variant *>(gdextension_interface::array_operator_index(&dst, i)), cleaned);
 			}
 			if (src.is_read_only()) {
@@ -883,7 +887,7 @@ void Handed::take(const Variant &p_value, bool p_clean, bool p_frozen) {
 			return;
 		}
 		if (p_frozen && is_packed(type_of(p_value))) {
-			at.push_back(&kept.emplace_back(frozen_copy(p_value)));
+			at.push_back(&kept.emplace_back(packed_hand_out(p_value)));
 			return;
 		}
 		if (type_of(p_value) == Variant::CALLABLE) {
@@ -1113,7 +1117,7 @@ struct Handed::Walk {
 			if (items.is_read_only()) {
 				for (size_t j = 0; j < inner.at.size(); j++) {
 					if (is_packed(type_of(*inner.at[j]))) {
-						inner.replace(j, frozen_copy(*inner.at[j]));
+						inner.replace(j, packed_hand_out(*inner.at[j]));
 					}
 				}
 			}

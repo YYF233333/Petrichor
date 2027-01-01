@@ -83,8 +83,8 @@ request rt.fail.K(Site) fails K { failed(Fault) fault }
 request rt.fail_with.K(Site, String) borrow [1] { failed(Fault) fault }
 request value.copy[T](T) borrow [0] { done(T) failed(Fault) fault }
 request value.drop[T](T) take [0] yields releases { done() }
-request value.eq[T](T, T) borrow [0, 1] { done(bool) }
-request value.eq_to[T, S](T, S) borrow [0, 1] { done(bool) }
+request value.eq[T](T, T) borrow [0, 1] { done(bool) failed(Fault) fault }
+request value.eq_to[T, S](T, S) borrow [0, 1] { done(bool) failed(Fault) fault }
 request value.hash[T](T) borrow [0] { done(int) }
 request value.less[T](T, T) borrow [0, 1] { done(bool) failed(Fault) fault }
 request value.at_most[T](T, T) borrow [0, 1] { done(bool) failed(Fault) fault }

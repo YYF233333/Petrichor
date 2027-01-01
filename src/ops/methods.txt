@@ -53,7 +53,7 @@ fault CastFailed        | 4.5.2   | an item of a for loop is not of the type wri
 fault CharCode          | 3.5.3   | char(...) of a number that is no Unicode scalar value
 fault ConnectFailed     | 3.4.1   | the engine refuses a connection
 fault ConstructFailed   | 3.1.2   | T(v) of a Variant that holds a value of which T has no constructor
-fault CyclicOrder       | 4.4.3   | an order of two values whose containers hold themselves, with nothing that decides it
+fault CyclicOrder       | 4.4.3   | a comparison of cyclic or too deeply nested containers
 fault DelaySeconds      | 5.3.4   | Task.delay of a negative or infinite time, or without a scene tree of this thread
 fault ElementType       | 6.1.2   | an item of a shared container is not of the element type, or None is looked for in a dictionary that has both the empty value and an empty object as keys
 fault EmptyContainer    | 4.5.1   | an item is asked of an empty container
@@ -201,8 +201,8 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.5.1 | op ==(Vector2, Vector2), and the other types of the engine without identity -> bool | Vector2.eq.Vector2(#0, #1), by the rule | -
 3.5.1 | op ==(T?, None) -> bool | case borrow #0 { None() -> true, Some(x) -> false } | -
 3.5.1 | op ==(Variant, null) -> bool | variant.isNil(#0) | -
-3.5.1 | op ==(T, T), T with parts or a type parameter -> bool | ask value.eq(#0, #1) | -
-3.5.1 | op ==(Variant, T), T native -> bool | ask value.eq(#0, ask variant.inspect(copy #1)) | -
+3.5.1 | op ==(T, T), T with parts or a type parameter -> bool | ask value.eq(#0, #1) | CyclicOrder
+3.5.1 | op ==(Variant, T), T native -> bool | ask value.eq(#0, ask variant.inspect(copy #1)) | CyclicOrder
 3.5.1 | op !=(A, B) -> bool | notBool(A == B) | -
 3.5.1 | op <(int, int) -> bool | ltInt(#0, #1) | -
 3.5.1 | op <=(int, int) -> bool | leInt(#0, #1) | -

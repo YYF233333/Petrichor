@@ -492,7 +492,7 @@ func copies() -> void:
 	print("end")
 
 
-#> 4.4.2d 4.4.2h 4.4.3.3: `NaN` within makes it unequal to itself, and it is still the same key
+#> 4.4.2d 4.4.2h 4.4.3.2: `NaN` within makes it unequal to itself, and it is still the same key
 #> call equal()
 #>   false true false
 #>   false false
@@ -524,7 +524,7 @@ struct F:
 	print(a < e, " ", e < a)
 
 
-#> 4.4.2c 4.4.2b 4.4.2e 4.4.3.3: the zeros, numbers in a Variant and texts, one layer down
+#> 4.4.2c 4.4.2b 4.4.2e 4.4.3.2: the zeros, numbers in a Variant and texts, one layer down
 #> call zeros()
 #>   true false false
 #>   true true
@@ -592,15 +592,7 @@ static func line(l: Link) -> String:
 	print(twig < leaf, " ", twig < twig, " ", twig == Tree.Node(l = Tree.Leaf, r = Tree.Leaf))
 
 
-#> 4.4.4.2a 4.4.4.2b 4.4.4.2c: a key keeps what it was stored with, and its arrays are frozen in every layer
-#> call stored()
-#>   { Row(xs = [1], next = Some(Row(xs = [2], next = None))): 1 }
-#>   Row(xs = [1, 9], next = Some(Row(xs = [2, 8], next = None)))
-#>   false true
-#>   false true
-#>   { Row(xs = [1], next = Some(Row(xs = [2], next = None))): 5 }
-#> call into_key()
-#>   ! ReadOnly at `k.next.xs.append(3)`
+#> 4.2.1a 4.4.4.2b: a struct out of a key is a value of its own
 #> call taken_out()
 #>   Row(xs = [1], next = None)
 #>   { Row(xs = [1], next = Some(Row(xs = [2], next = None))): 1 }
@@ -610,27 +602,6 @@ struct Row:
 
 func made() -> Row:
 	return Row(xs = [1], next = Row(xs = [2]))
-
-@reflect func stored() -> void:
-	var a := made()
-	var d: Dictionary[Row, int] = {a: 1}
-	a.xs.append(9)
-	if a.next != None:
-		a.next.xs.append(8)
-	print(d)
-	print(a)
-	print(d.has(a), " ", d.has(made()))
-	var k := d.keys()[0]
-	if a.next != None and k.next != None:
-		print(a.next.xs.is_read_only(), " ", k.next.xs.is_read_only())
-	d[made()] = 5
-	print(d)
-
-@reflect func into_key() -> void:
-	var d: Dictionary[Row, int] = {made(): 1}
-	var k := d.keys()[0]
-	if k.next != None:
-		k.next.xs.append(3)
 
 @reflect func taken_out() -> void:
 	var d: Dictionary[Row, int] = {made(): 1}
@@ -677,22 +648,6 @@ struct Held:
 	print("kept")
 	d.clear()
 	print("end")
-
-
-#> 4.4.4.2c: a packed array that comes out of the second layer of a key is a copy
-#> call packed()
-#>   [2, 3] { Track(points = [1], next = Some(Track(points = [2], next = None))): 1 }
-struct Track:
-	var points: PackedInt32Array
-	var next: Track? = None
-
-@reflect func packed() -> void:
-	var d: Dictionary[Track, int] = {Track(points = PackedInt32Array([1]), next = Track(points = PackedInt32Array([2]))): 1}
-	for track in d:
-		if track.next != None:
-			var points := track.next.points
-			points.append(3)
-			print(points, " ", d)
 
 
 #> 4.5.1d: a deep copy has arrays of its own in every layer, a flat one has the same
@@ -764,12 +719,10 @@ func grow(r: Row) -> void:
 	print(held.duplicate(true) == held)
 
 
-#> 4.4.3.1 4.4.4.2a 6.4.2d: circles through an array end, beside parts that are held by value
+#> 6.4.2d: circles through an array end when printed, beside parts that are held by value
 #> call circles()
 #>   Ring(all = [Ring(all = ..., next = None)], next = None)
 #>   Ring(all = [Ring(all = ..., next = None)], next = Some(Ring(all = [Ring(all = ..., next = None)], next = None)))
-#>   true false true
-#>   true false
 struct Ring:
 	var all: Array[Ring]
 	var next: Ring? = None
@@ -780,7 +733,4 @@ struct Ring:
 	var b := Ring(all = a.all, next = a)
 	print(a)
 	print(b)
-	print(a == a, " ", a == b, " ", b == b)
-	var d: Dictionary[Ring, int] = {b: 1}
-	print(d.has(b), " ", d.has(a))
 	a.all.clear()

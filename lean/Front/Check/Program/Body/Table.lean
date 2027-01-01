@@ -38,7 +38,7 @@ def getOrPut (k v : Ty) : Form [.dict k v, k, v] v :=
 def getOrAdd (k v : Ty) (fresh : Form [] v) : Form [.dict k v, k] v :=
   withWriteKey (k := k) (v := v) (.arg 0) (.arg 1) <|
   .case (of2 (Library.dict_value k v) (.arg 0) (.arg 1)) .option
-    (.cons (.on (.cons (.arg 0) (.cons (of1 (Library.value_freeze k) (.arg 1)) (.cons (.on .nil fresh) .nil)))
+    (.cons (.on (.cons (.arg 0) (.cons (.arg 1) (.cons (.on .nil fresh) .nil)))
       (getOrPut k v)) (.cons (.arg 2) .nil))
 
 def commitTable (a b : Form Γ (.dict k v)) : Form Γ .void :=

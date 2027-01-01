@@ -132,13 +132,17 @@ func _initialize() -> void:
 	for i in 500: deep = [deep]
 	var deep2 := []
 	for i in 500: deep2 = [deep2]
-	expect(ask("value.eq", ["Variant"], [deep, deep2]), [true], "deep")
-	expect(ask("value.less", ["Array"], [deep, deep2]), [false], "deep less")
+	expect(ask("value.eq", ["Variant"], [deep, deep2]), "CyclicOrder", "deep")
+	expect(ask("value.less", ["Array"], [deep, deep2]), "CyclicOrder", "deep less")
+	expect(ask("value.at_most", ["Array"], [deep, deep2]), "CyclicOrder", "deep at_most")
 	while deep: deep = deep[0]
 	while deep2: deep2 = deep2[0]
 	var a1 := []; a1.append(a1)
 	var a2 := []; a2.append([a2])
-	expect(ask("value.eq", ["Variant"], [a1, a2]), [true], "rings")
+	expect(ask("value.eq", ["Variant"], [a1, a2]), "CyclicOrder", "rings")
+	expect(ask("value.less", ["Array"], [a1, a2]), "CyclicOrder", "rings less")
+	expect(ask("value.at_most", ["Array"], [a1, a2]), "CyclicOrder", "rings at_most")
+	expect(ask("value.hash", ["Variant"], [a1])[0] is int, true, "rings hash")
 	a2[0].append(1)
 	expect(ask("value.eq", ["Variant"], [a1, a2]), [false], "rings 2")
 	a1.clear(); a2[0].clear()

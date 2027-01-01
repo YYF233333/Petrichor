@@ -49,7 +49,7 @@ struct Encoder {
 				if (!element(*p_type.args[0], entries.key(i), key) || result.has(key) || !element(*p_type.args[1], entries.value(i), value)) {
 					return false;
 				}
-				swap_stored(result, frozen_copy(key), value);
+				swap_stored(result, key, value);
 			}
 			r_value = result;
 		}

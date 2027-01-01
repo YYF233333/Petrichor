@@ -111,7 +111,7 @@
 	print(names[PackedStringArray(["a", "b"])], " ", names[PackedStringArray(["ab"])])
 
 
-#> 4.4.2h 4.4.3.3: a dictionary is a key whatever the order of its entries, also inside of another
+#> 4.4.2h 4.4.3.2: a dictionary is a key whatever the order of its entries, also inside of another
 #> call show()
 #>   turned false false
 #>   1
@@ -130,7 +130,7 @@
 
 
 # The engine finds no array with NaN again, so a plain dictionary can have the key `[NAN]` twice.
-#> 4.4.2h 4.4.3.1: where a plain dictionary has keys that are the same here, their values are paired whatever their order
+#> 4.4.2h: where a plain dictionary has keys that are the same here, their values are paired whatever their order
 #> call show()
 #>   2 false
 #>   true false
@@ -373,7 +373,7 @@ func counts[K](keys: Array[K]) -> Dictionary[K, int]:
 	print(d.keys().back(), " ", len(d))
 
 
-#> 4.4.2b 4.4.3.1 4.4.3.3: an array seen both as typed and as plain has the same key with or without sharing
+#> 4.4.2b 4.4.3.2: an array seen both as typed and as plain has the same key with or without sharing
 #> needs Godot
 #> call show()
 #>   true true

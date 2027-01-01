@@ -2,12 +2,11 @@
 # §6.4.1 and §4.4.4: `try_from` into dictionaries that the engine cannot share.
 
 
-#> 6.4.1j 4.4.4.2: arrays as keys are converted, and frozen as in any new entry
+#> 6.4.1j: arrays as keys are converted
 #> call arrays()
 #>   { [1]: 2, [1, 2]: 3 } { [1]: 2, [1.0, 2]: 3 }
 #>   2 3 false
 #>   { [1]: 7, [1, 2]: 3, [5]: 9 } 2
-#>   ! ReadOnly at `got.keys()[0].append(4)`
 @reflect func arrays() -> void:
 	var bare: Dictionary = {[1]: 2, [1.0, 2]: 3}
 	var got := Dictionary[Array[int], int].try_from(bare).unwrap()
@@ -16,7 +15,6 @@
 	got[[1]] = 7
 	got[[5]] = 9
 	print(got, " ", bare.size())
-	got.keys()[0].append(4)
 
 
 #> 6.4.1j 6.4.1o: a key or a value that does not fit refuses the dictionary, and the source stays as it was
@@ -107,28 +105,6 @@ struct P:
 	maybe["b"] = 5
 	maybe["c"] = None
 	print(maybe, " ", before)
-
-
-#> 4.4.4.2 6.4.1n: a key is what it was when it was read, whatever a default behind it changes
-#> call frozen_first()
-#>   { K(xs = [1]): V(n = 2) } [1, 2]
-#>   true false
-static var pool: Array[int] = [1]
-
-struct K:
-	var xs: Array[int] = pool
-
-struct V:
-	var n: int = grow()
-
-static func grow() -> int:
-	pool.append(2)
-	return pool.size()
-
-@reflect func frozen_first() -> void:
-	var got := Dictionary[K, V].try_from({{}: {}}).unwrap()
-	print(got, " ", pool)
-	print(got.has(K(xs = [1])), " ", got.has(K()))
 
 
 #> 6.4.1: what is written as data comes back equal

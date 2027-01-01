@@ -96,14 +96,6 @@ bool receive(const Tag &p_tag, Variant &r_value) {
 
 namespace {
 
-// A key of a bare dictionary: one that holds a container is frozen where the
-// table gets it (spec §4.4.4 point 1).
-Variant key_of(const Dictionary &p_table, const Variant &p_key) {
-	const Variant::Type type = type_of(p_key);
-	const bool container = type == Variant::ARRAY || type == Variant::DICTIONARY || is_packed(type);
-	return container && !p_table.has(p_key) ? frozen_copy(p_key) : p_key;
-}
-
 Tag key_tag(const Dictionary &p_table) {
 	Tag key;
 	key.type = p_table.get_typed_key_builtin();
@@ -133,7 +125,7 @@ FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool 
 		return FaultKind::ElementType;
 	}
 	if (p_replace || !dict_has_key(table, r_key)) {
-		swap_stored(table, key_of(table, r_key), r_value);
+		swap_stored(table, r_key, r_value);
 	}
 	return FaultKind::NONE;
 }

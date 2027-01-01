@@ -8,15 +8,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include <functional>
-#include <map>
 #include <memory>
 #include <set>
-#include <tuple>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
+#include <vector>
 
 using namespace godot;
 
@@ -59,6 +56,8 @@ Node node_of(const Type &p_type, const Slot *p_at) {
 
 namespace {
 
+constexpr size_t MAX_COMPARE_DEPTH = 128;
+
 bool is_text(Variant::Type p_type) {
 	return p_type == Variant::STRING || p_type == Variant::STRING_NAME;
 }
@@ -87,8 +86,6 @@ int depth(const Node &a, bool p_count_variant = false) {
 	return n + (p_count_variant && (t ? t->kind == ValueKind::ENGINE && t->engine == Variant::NIL : a.dynamic));
 }
 
-// Takes the node out of its outermost Some; false for None. A T? in slots has
-// a tag. In a container of the engine None is the empty value.
 bool unwrap(Node &r_node) {
 	if (r_node.levels) {
 		r_node.levels--;
@@ -105,7 +102,6 @@ bool unwrap(Node &r_node) {
 	return true;
 }
 
-// An item of a container of the engine that holds values of the type.
 Node item_node(const Type &p_type, const Variant &p_value) {
 	if (const auto item = boxed_item(p_value)) {
 		return node_of(item->type, item->at);
@@ -117,14 +113,11 @@ Node item_node(const Type &p_type, const Variant &p_value) {
 	}
 	Node a = node_of(p_value);
 	if (p_type.kind == ValueKind::FUNC && a.held == Variant::CALLABLE) {
-		// By its own identity: the engine takes two functions with one target for one (spec §6.3.3 point 1).
 		if (const auto own = granted_in(*static_cast<const Callable *>(a.at), p_type)) {
 			return node_of(own->type, own->at);
 		}
 	}
 	if (p_type.kind == ValueKind::ARRAY || p_type.kind == ValueKind::DICTIONARY) {
-		// The handle in the Variant is what a slot has. Others can have put
-		// something else there, which is then what it is.
 		a.type = a.held == Variant::ARRAY || a.held == Variant::DICTIONARY ? &p_type : nullptr;
 	}
 	a.dynamic = p_type.kind == ValueKind::ENGINE && p_type.engine == Variant::NIL;
@@ -139,9 +132,6 @@ bool is_table(const Node &a) {
 	return a.type ? a.type->kind == ValueKind::DICTIONARY : a.held == Variant::DICTIONARY;
 }
 
-// The items of an array and the entries of a dictionary. The items stay where they
-// are, so text_of, which can run a script that writes to the array, walks a copy
-// (spec §4.1.2 第 3 点).
 class Items {
 	const Node &array;
 
@@ -161,12 +151,11 @@ class Entries {
 	Node table;
 
 public:
-	// What the nodes of the keys and values stand in.
 	const std::shared_ptr<const library::Entries> entries;
 	const int64_t size;
 
 	explicit Entries(const Node &p_table) :
-			table(p_table), entries(std::make_shared<library::Entries>(*static_cast<const Dictionary *>(p_table.at))), size(entries->size) {}
+			table(p_table), entries(std::make_shared<const library::Entries>(*static_cast<const Dictionary *>(p_table.at))), size(entries->size) {}
 
 	Node key(int64_t p_index) const {
 		return table.type ? item_node(*table.type->args[0], entries->key(p_index)) : node_of(entries->key(p_index));
@@ -177,8 +166,8 @@ public:
 };
 
 enum class By {
-	VALUE, // ==
-	KEY, // One key of a dictionary.
+	VALUE,
+	KEY,
 };
 
 bool equal_floats(double a, double b, By p_by) {
@@ -191,7 +180,6 @@ bool equal_engine(const Node &a, const Node &b, By p_by) {
 			return text(a) == text(b);
 		}
 		if (p_by == By::VALUE) {
-			// An int and a float by their exact values, if the program has them as such.
 			if (!a.dynamic && !b.dynamic && a.held == Variant::INT && b.held == Variant::FLOAT) {
 				return pet_eq_int_float(a.slot(), float_of(b.slot()));
 			}
@@ -208,7 +196,7 @@ bool equal_engine(const Node &a, const Node &b, By p_by) {
 		case Variant::BOOL:
 			return truth(a) == truth(b);
 		case Variant::INT:
-		case Variant::OBJECT: // By its ObjectID, also of one that is gone.
+		case Variant::OBJECT:
 			return a.slot() == b.slot();
 		case Variant::FLOAT:
 			return equal_floats(float_of(a.slot()), float_of(b.slot()), p_by);
@@ -218,8 +206,6 @@ bool equal_engine(const Node &a, const Node &b, By p_by) {
 	if (by_engine(native(a.held).equal, a, b)) {
 		return true;
 	}
-	// A vector or an array of floats with a NaN is one key with its like, as
-	// the engine's own tables have it.
 	if (p_by == By::KEY) {
 		Variant x, y;
 		native(a.held).to_variant(x._native_ptr(), const_cast<void *>(a.at));
@@ -229,157 +215,124 @@ bool equal_engine(const Node &a, const Node &b, By p_by) {
 	return false;
 }
 
-// A pair is possible until a child disagrees. In a dictionary several
-// entries can have the same key, so losing an edge need not lose a match.
-struct Comparison {
-	bool possible = true;
-	std::vector<Comparison *> parents;
-	std::vector<std::vector<Comparison *>> edges;
+Or<bool> compare_nodes(const Node &p_a, const Node &p_b, By p_by, size_t p_depth);
 
-	bool matches() const {
-		const size_t n = edges.size();
-		std::vector<size_t> left(n, n), right(n, n);
-		for (size_t i = 0; i < n; i++) {
-			std::vector<size_t> via(n, n), open{ i };
-			size_t free = n;
-			while (!open.empty() && free == n) {
-				const size_t a = open.back();
-				open.pop_back();
-				for (size_t b = 0; b < n; b++) {
-					if (via[b] != n || !edges[a][b]->possible) {
-						continue;
-					}
-					via[b] = a;
-					if (right[b] == n) {
-						free = b;
-						break;
-					}
-					open.push_back(right[b]);
-				}
-			}
-			if (free == n) {
-				return false;
-			}
-			while (free != n) {
-				const size_t a = via[free];
-				right[free] = a;
-				std::swap(left[a], free);
-			}
-		}
-		return true;
+Or<bool> compare_tables(const Node &a, const Node &b, By p_by, size_t p_depth) {
+	const Entries x(a), y(b);
+	if (x.size != y.size) {
+		return false;
 	}
-};
-
-struct Work {
-	Node a, b;
-	By by;
-	Comparison *needs;
-	std::shared_ptr<const library::Entries> of_a = nullptr, of_b = nullptr;
-};
-
-// A shared container can also appear bare in the same graph. An empty
-// object reads as None in Array[Node?] and as an object in Array.
-using View = std::pair<Slot, uintptr_t>;
-
-View view_of(const Node &a) {
-	return { a.slot(), uintptr_t(a.type) };
-}
-
-struct Equality {
-	std::map<std::tuple<View, View, By>, Comparison> pairs;
-	std::deque<Comparison> choices;
-	std::vector<Work> work;
-	std::vector<Comparison *> lost;
-
-	bool tables(const Node &a, const Node &b, By p_by, Comparison &p_pair) {
-		const Entries x(a), y(b);
-		if (x.size != y.size) {
+	std::unordered_map<uint32_t, std::vector<int64_t>> buckets;
+	for (int64_t j = 0; j < y.size; j++) {
+		buckets[hash_of(y.key(j))].push_back(j);
+	}
+	std::vector<bool> used(size_t(y.size), false);
+	for (int64_t i = 0; i < x.size; i++) {
+		const auto found = buckets.find(hash_of(x.key(i)));
+		if (found == buckets.end()) {
 			return false;
 		}
-		using Indices = std::vector<int64_t>;
-		std::unordered_map<uint32_t, std::pair<Indices, Indices>> buckets;
-		for (int64_t i = 0; i < x.size; i++) {
-			buckets[hash_of(x.key(i))].first.push_back(i);
-			buckets[hash_of(y.key(i))].second.push_back(i);
+		bool matched = false;
+		for (int64_t j : found->second) {
+			if (used[size_t(j)]) {
+				continue;
+			}
+			const Or<bool> same = compare_nodes(x.key(i), y.key(j), By::KEY, p_depth);
+			if (same.fault) {
+				return same;
+			}
+			if (!same.value) {
+				continue;
+			}
+			const Or<bool> eq = compare_nodes(x.value(i), y.value(j), p_by, p_depth);
+			if (eq.fault) {
+				return eq;
+			}
+			if (!eq.value) {
+				continue;
+			}
+			used[size_t(j)] = true;
+			matched = true;
+			break;
 		}
-		for (const auto &bucket : buckets) {
-			const auto &[left, right] = bucket.second;
-			if (left.size() != right.size()) {
-				return false;
-			}
-			Comparison *match = nullptr;
-			if (left.size() > 1) {
-				match = &choices.emplace_back();
-				match->parents.push_back(&p_pair);
-			}
-			for (int64_t i : left) {
-				if (match) {
-					match->edges.emplace_back();
-				}
-				for (int64_t j : right) {
-					Comparison *edge = &p_pair;
-					if (match) {
-						edge = &choices.emplace_back();
-						edge->parents.push_back(match);
-						match->edges.back().push_back(edge);
-					}
-					work.push_back({ x.value(i), y.value(j), p_by, edge, x.entries, y.entries });
-					work.push_back({ x.key(i), y.key(j), By::KEY, edge, x.entries, y.entries });
-				}
-			}
+		if (!matched) {
+			return false;
 		}
-		return true;
 	}
+	return true;
+}
 
-	bool compare(Node a, Node b, By p_by, Comparison *&r_needed) {
-		const int left = depth(a, p_by == By::VALUE);
-		const int right = depth(b, p_by == By::VALUE);
+Or<bool> compare_nodes(const Node &p_a, const Node &p_b, By p_by, size_t p_depth) {
+	struct Work {
+		Node a, b;
+		By by;
+		size_t depth;
+	};
+	std::vector<Work> work{ { p_a, p_b, p_by, p_depth } };
+	while (!work.empty()) {
+		Work now = work.back();
+		work.pop_back();
+		Node a = now.a, b = now.b;
+		const By by = now.by;
+		const size_t d = now.depth;
+		const int left = depth(a, by == By::VALUE);
+		const int right = depth(b, by == By::VALUE);
+		bool stopped = false;
 		for (int layer = std::max(left, right); layer > 0; --layer) {
 			const bool some = layer > left || unwrap(a);
 			if (some != (layer > right || unwrap(b))) {
 				return false;
 			}
 			if (!some) {
-				return true;
+				stopped = true;
+				break;
 			}
 		}
+		if (stopped) {
+			continue;
+		}
 		if ((is_array(a) && is_array(b)) || (is_table(a) && is_table(b))) {
-			if (a.slot() == b.slot() && p_by == By::KEY) {
-				return true;
+			if (a.slot() == b.slot() && a.type == b.type && by == By::KEY) {
+				continue;
 			}
-			auto [at, fresh] = pairs.try_emplace(std::make_tuple(view_of(a), view_of(b), p_by));
-			Comparison &pair = at->second;
-			pair.parents.push_back(r_needed);
-			if (!fresh) {
-				return pair.possible;
+			if (d >= MAX_COMPARE_DEPTH) {
+				return FaultKind::CyclicOrder;
 			}
-			r_needed = &pair;
-			// Beside a bare one a typed container shows what the engine has in it.
 			if (!a.type != !b.type) {
 				Node &typed = a.type ? a : b;
 				typed.held = is_table(typed) ? Variant::DICTIONARY : Variant::ARRAY;
 				typed.type = nullptr;
 			}
 			if (is_table(a)) {
-				return tables(a, b, p_by, pair);
+				const Or<bool> matched = compare_tables(a, b, by, d + 1);
+				if (matched.fault || !matched.value) {
+					return matched;
+				}
+				continue;
 			}
 			const Items x(a), y(b);
 			if (x.size != y.size) {
 				return false;
 			}
 			for (int64_t i = x.size; i-- > 0;) {
-				work.push_back({ x[i], y[i], p_by, &pair });
+				work.push_back({ x[i], y[i], by, d + 1 });
 			}
-			return true;
+			continue;
 		}
 		if (!a.type && !b.type) {
-			return equal_engine(a, b, p_by);
+			if (!equal_engine(a, b, by)) {
+				return false;
+			}
+			continue;
 		}
 		if (!a.type || !b.type) {
 			return false;
 		}
 		if (a.type->cases.empty() || b.type->cases.empty()) {
-			return a.type->kind == b.type->kind && same_handle(*a.type, a.slots(), b.slots());
+			if (a.type->kind != b.type->kind || !same_handle(*a.type, a.slots(), b.slots())) {
+				return false;
+			}
+			continue;
 		}
 		const auto &x = a.type->case_of(a.slots());
 		const auto &y = b.type->case_of(b.slots());
@@ -387,62 +340,20 @@ struct Equality {
 			return false;
 		}
 		for (size_t i = x.parts.size(); i-- > 0;) {
-			work.push_back({ node_of(*x.parts[i].type, a.data() + x.parts[i].offset), node_of(*y.parts[i].type, b.data() + y.parts[i].offset), p_by, r_needed });
+			work.push_back({ node_of(*x.parts[i].type, a.data() + x.parts[i].offset), node_of(*y.parts[i].type, b.data() + y.parts[i].offset), by, d });
 		}
-		return true;
 	}
-
-	void reject(Comparison *p) {
-		p->possible = false;
-		lost.push_back(p);
-	}
-
-	bool run(const Node &a, const Node &b, By p_by) {
-		Comparison root;
-		std::set<Comparison *> changed;
-		work.push_back({ a, b, p_by, &root });
-		while (root.possible) {
-			if (!lost.empty()) {
-				const Comparison *child = lost.back();
-				lost.pop_back();
-				for (Comparison *parent : child->parents) {
-					if (!parent->possible) {
-						continue;
-					}
-					if (parent->edges.empty()) {
-						reject(parent);
-					} else {
-						changed.insert(parent);
-					}
-				}
-			} else if (!work.empty()) {
-				Work next = std::move(work.back());
-				work.pop_back();
-				if (next.needs->possible && !compare(next.a, next.b, next.by, next.needs)) {
-					reject(next.needs);
-				}
-			} else if (!changed.empty()) {
-				Comparison *match = *changed.begin();
-				changed.erase(changed.begin());
-				if (!match->matches()) {
-					reject(match);
-				}
-			} else {
-				return true;
-			}
-		}
-		return false;
-	}
-};
+	return true;
+}
 
 } // namespace
 
-bool equal(const Node &a, const Node &b) {
-	return Equality().run(a, b, By::VALUE);
+Or<bool> equal(const Node &a, const Node &b) {
+	return compare_nodes(a, b, By::VALUE, 0);
 }
 
-bool same_key(const Node &a, const Node &b) {
-	return Equality().run(a, b, By::KEY);
+Or<bool> same_key(const Node &a, const Node &b) {
+	return compare_nodes(a, b, By::KEY, 0);
 }
 
 namespace {
@@ -481,14 +392,16 @@ struct HashFrame {
 	size_t count;
 	uint32_t hash;
 	uint32_t key = 0;
-	bool endless = false;
+	bool container = false;
 
 	explicit HashFrame(const Node &p_node) :
 			node(p_node) {
 		if (is_array(node)) {
+			container = true;
 			count = size_t(Items(node).size);
 			hash = hash_murmur3_one_32(uint32_t(count), Variant::ARRAY);
 		} else if (is_table(node)) {
+			container = true;
 			table.emplace(node);
 			count = size_t(table->size) * 2;
 			hash = uint32_t(table->size);
@@ -510,15 +423,13 @@ struct HashFrame {
 		return Items(node)[index];
 	}
 
-	void add(std::optional<uint32_t> p_child) {
-		endless |= !p_child;
-		const uint32_t value = p_child.value_or(0);
+	void add(uint32_t p_child) {
 		if (!table) {
-			hash = hash_murmur3_one_32(value, hash);
+			hash = hash_murmur3_one_32(p_child, hash);
 		} else if (index % 2) {
-			hash += hash_murmur3_one_32(key, value);
+			hash += hash_murmur3_one_32(key, p_child);
 		} else {
-			key = value;
+			key = p_child;
 		}
 		index++;
 	}
@@ -559,14 +470,8 @@ bool less_engine(const Node &a, const Node &b) {
 } // namespace
 
 uint32_t hash_of(const Node &a) {
-	// A finite subtree contributes its full hash. At every node that can
-	// reach a cycle, label all infinite children alike. Bisimilar roots
-	// have the same set of these labels, even with different unrollings
-	// or sharing (§4.4.3). The table still checks the complete key.
-	std::map<View, std::optional<uint32_t>> containers;
-	std::unordered_set<uint32_t> labels;
-	uint32_t sum = 0;
 	std::vector<HashFrame> stack;
+	size_t container_depth = 0;
 	Node node = a;
 	for (;;) {
 		bool some = true;
@@ -574,11 +479,14 @@ uint32_t hash_of(const Node &a) {
 			some = unwrap(node);
 		}
 		if (some && (is_array(node) || is_table(node))) {
-			const auto [at, fresh] = containers.try_emplace(view_of(node));
-			if (fresh) {
-				stack.emplace_back(node);
+			if (container_depth >= MAX_COMPARE_DEPTH) {
+				if (stack.empty()) {
+					return 0;
+				}
+				stack.back().add(0);
 			} else {
-				stack.back().add(at->second);
+				container_depth++;
+				stack.emplace_back(node);
 			}
 		} else if (some && node.type && !node.type->cases.empty()) {
 			stack.emplace_back(node);
@@ -590,35 +498,28 @@ uint32_t hash_of(const Node &a) {
 			stack.back().add(value);
 		}
 		while (stack.back().index == stack.back().count) {
-			const HashFrame &top = stack.back();
-			const uint32_t result = top.finish();
-			std::optional<uint32_t> finite;
-			if (top.endless) {
-				if (labels.insert(result).second) {
-					sum += result;
-				}
-			} else {
-				finite = result;
-				if (!top.fields) {
-					containers.at(view_of(top.node)) = result;
-				}
+			const uint32_t result = stack.back().finish();
+			if (stack.back().container) {
+				container_depth--;
 			}
 			if (stack.size() == 1) {
-				return top.endless ? hash_murmur3_one_32(result, sum) : result;
+				return result;
 			}
 			stack.pop_back();
-			stack.back().add(finite);
+			stack.back().add(result);
 		}
 		node = stack.back().child();
 	}
 }
 
-// In declaration order, stopping at the first unequal leaf. A container
-// can lead back to a pair on the path: equality decides that pair as a whole.
 Order less(const Node &p_a, const Node &p_b) {
+	struct Frame {
+		Node a, b;
+		size_t depth;
+	};
 	Node a = p_a, b = p_b;
-	std::set<std::pair<Slot, Slot>> open;
-	std::vector<std::pair<Node, Node>> later;
+	size_t d = 0;
+	std::vector<Frame> later;
 	const auto order = [](bool p_less) { return p_less ? Order::LESS : Order::NOT_LESS; };
 	for (;;) {
 		bool some = true;
@@ -629,22 +530,30 @@ Order less(const Node &p_a, const Node &p_b) {
 			}
 		}
 		if (some && is_array(a) && is_array(b)) {
-			if (!library::equal(a, b)) {
-				if (!open.insert({ a.slot(), b.slot() }).second) {
+			if (d >= MAX_COMPARE_DEPTH) {
+				return Order::ENDLESS;
+			}
+			const Items x(a), y(b);
+			int64_t i = 0;
+			while (i < x.size && i < y.size) {
+				const Or<bool> eq = compare_nodes(x[i], y[i], By::VALUE, d + 1);
+				if (eq.fault) {
 					return Order::ENDLESS;
 				}
-				const Items x(a), y(b);
-				int64_t i = 0;
-				while (i < x.size && i < y.size && library::equal(x[i], y[i])) {
-					i++;
+				if (!eq.value) {
+					break;
 				}
-				if (i == x.size || i == y.size) {
-					return order(x.size < y.size);
-				}
+				i++;
+			}
+			if (i < x.size && i < y.size) {
 				const Node u = x[i], v = y[i];
 				a = u;
 				b = v;
+				d++;
 				continue;
+			}
+			if (x.size != y.size) {
+				return order(x.size < y.size);
 			}
 		} else if (some && !a.type && !b.type) {
 			if (!equal_engine(a, b, By::VALUE)) {
@@ -657,24 +566,30 @@ Order less(const Node &p_a, const Node &p_b) {
 				return order(&x - a.type->cases.data() < &y - b.type->cases.data());
 			}
 			for (size_t i = x.parts.size(); i-- > 0;) {
-				later.emplace_back(node_of(*x.parts[i].type, a.data() + x.parts[i].offset), node_of(*y.parts[i].type, b.data() + y.parts[i].offset));
+				later.push_back({ node_of(*x.parts[i].type, a.data() + x.parts[i].offset), node_of(*y.parts[i].type, b.data() + y.parts[i].offset), d });
 			}
-		} else if (some && !library::equal(a, b)) {
-			return Order::NOT_LESS;
+		} else if (some) {
+			const Or<bool> eq = compare_nodes(a, b, By::VALUE, d);
+			if (eq.fault) {
+				return Order::ENDLESS;
+			}
+			if (!eq.value) {
+				return Order::NOT_LESS;
+			}
 		}
 		if (later.empty()) {
 			return Order::NOT_LESS;
 		}
-		std::tie(a, b) = later.back();
+		const Frame next = later.back();
 		later.pop_back();
+		a = next.a;
+		b = next.b;
+		d = next.depth;
 	}
 }
 
 namespace {
 
-// The name that the source gives the type: the last one of Core-E's, `Hit` of
-// `script.Player.Hit`. Empty of the first enum without a name, which is
-// `script.Player.enum._0` (lean/Front/Naming.lean). A function shows its type.
 String shown_name(const Type &p_type) {
 	if (p_type.kind == ValueKind::FUNC) {
 		return utf8(display_type(p_type));
@@ -688,15 +603,13 @@ String shown_name(const Type &p_type) {
 	return nameless ? String() : utf8(p_type.name.substr(dot + 1));
 }
 
-// The engine stops at the same depth (core/variant/variant.cpp:1689,1734; 6b1d992).
 constexpr size_t MAX_TEXT_DEPTH = 100;
 
 struct Writer {
 	String text;
 	Slot fault = 0;
-	std::vector<Slot> path; // The containers whose text is being made, the outermost first.
+	std::vector<Slot> path;
 
-	// False once a `_to_string` has failed. Nothing more of the value is shown then.
 	bool add(const Node &a, bool p_inside) {
 		if (a.levels) {
 			Node inner = a;
@@ -708,7 +621,6 @@ struct Writer {
 			return add(inner, true) && close(")");
 		}
 		if (is_array(a) || is_table(a)) {
-			// A container that is in itself ends there.
 			if (std::find(path.begin(), path.end(), a.slot()) != path.end()) {
 				return close("...");
 			}
@@ -759,7 +671,6 @@ private:
 		return close(" }");
 	}
 
-	// Never in a Variant: an object that is being destroyed refuses its hold (spec §4.2.2 point 2).
 	bool object(uint64_t p_id) {
 		Object *held = p_id ? ObjectDB::get_instance(p_id) : nullptr;
 		if (!held) {
@@ -781,7 +692,6 @@ private:
 			native(a.held).to_variant(value._native_ptr(), const_cast<void *>(a.at));
 		}
 		if (p_inside && (is_text(a.held) || a.held == Variant::NODE_PATH)) {
-			// As the engine shows a text in an array (core/variant/variant.cpp:1590-1609; 6b1d992).
 			text += a.held == Variant::STRING ? "\"" : (a.held == Variant::STRING_NAME ? "&\"" : "^\"");
 			return close(value.stringify().c_escape() + "\"");
 		}

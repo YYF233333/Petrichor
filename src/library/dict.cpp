@@ -283,11 +283,12 @@ FaultKind rows::dict_put(const Type &, const Type &V, Table a0, Lent a1, Owned a
 			const Variant &key = key_of_entry(entry);
 			at(shared(a0), key) = mapped_value(key, std::move(a2));
 		} else {
-			auto key = freeze_key(a1);
-			if (!key) {
+			std::vector<Slot> slots(std::max(1u, a1.type.width));
+			if (!copy_value(a1.type, a1.at, slots.data())) {
 				return FaultKind::HoldRefused;
 			}
-			at(shared(a0), *key) = mapped_value(*key, std::move(a2));
+			const Variant key = stored_key(Owned(a1.type, slots.data()));
+			at(shared(a0), key) = mapped_value(key, std::move(a2));
 		}
 		out.set(old.has_value());
 		return FaultKind::NONE;
@@ -341,7 +342,7 @@ FaultKind rows::dict_take(const Type &K, const Type &V, Table a0, Lent a1, Optio
 }
 
 Or<Container> rows::dict_key_refs(const Type &K, const Type &, const Type &result, Table a0) {
-	return references(K, result, a0.shared().keys(), true);
+	return references(K, result, a0.shared().keys(), a0.shared().is_read_only());
 }
 
 Or<Container> rows::dict_value_refs(const Type &, const Type &V, const Type &result, Table a0) {
@@ -350,7 +351,7 @@ Or<Container> rows::dict_value_refs(const Type &, const Type &V, const Type &res
 
 Or<Container> rows::dict_keys(const Type &K, const Type &, Table a0) {
 	if (!a0.native) {
-		return listed(K, a0.shared().keys(), true);
+		return listed(K, a0.shared().keys(), a0.shared().is_read_only());
 	}
 	return Container(a0.shared().keys());
 }

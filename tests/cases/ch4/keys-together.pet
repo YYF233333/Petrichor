@@ -55,11 +55,10 @@ func holds(d: Dictionary[Base?, Spot], b: Base?) -> bool:
 	print(rs[r])
 
 
-#> 4.2.1a 4.4.4.2a 4.4.4.2c: a struct out of a key is a value of its own, but the array in it is the key's
+#> 4.2.1a: a struct out of a key is a value of its own
 #> call show()
 #>   1 [1] None
 #>   Spot(x = 2, xs = [1])
-#>   ! ReadOnly at `own.xs.append(4)`
 struct Spot:
 	var x: int
 	var xs: Array[int]
@@ -68,13 +67,11 @@ struct Spot:
 	var spot := Spot(x = 1, xs = [1])
 	var d: Dictionary[Spot, int] = {spot: 1}
 	spot.x = 9
-	spot.xs.append(2)
 	for k in d:
 		print(d[k], " ", k.xs, " ", d.get(spot))
 		var own := k
 		own.x = 2
 		print(own)
-		own.xs.append(4)
 
 
 #> 6.1.1c 6.4.1: a script instance that has ended is not handed over in a struct

@@ -473,11 +473,8 @@ def bareMerged : Entry where
         (.seq (of3 (Library.dict_merge .variant .variant j u) (of1 asDictionary (.arg 3)) (.arg 1) (.arg 2)) (.arg 3)))
     | _, _ => none
 
-/-- Neither iteration nor a keys() result may expose the caller's writable
-key containers. The snapshot is private to its consumer (§4.4.4). -/
 def rawKeys : Form [.builtin .bareDict] (.array .variant) :=
-  of1 asArray <| of1 (Library.value_freeze (.builtin .bareArray)) <|
-    of1 (⟨`Dictionary.keys⟩ : Row [.builtin .bareDict] (.builtin .bareArray)) (.arg 0)
+  of1 asArray <| of1 (⟨`Dictionary.keys⟩ : Row [.builtin .bareDict] (.builtin .bareArray)) (.arg 0)
 
 def bareKeys : Column (.builtin .bareDict) .variant :=
   ⟨.variant, rawKeys, of2 (arrayRead .variant) (.arg 0) (.arg 1)⟩

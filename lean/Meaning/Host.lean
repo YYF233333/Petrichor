@@ -672,7 +672,7 @@ def library (w : World) (loc : CoreK.Loc) (name : String) (types : List Ty) (arg
       let some es := w.dict? d | throw name
       match (w.entry? d key).bind (es[·]?) with
       | some (l, _) => run (keep (seenAs k l))
-      | none => run (do keep (seenAs k (← fromWorld (·.freeze (bare key)))))
+      | none => run (keep key)
     | _ => throw name
   | ["dict", "at"], [_, v] => match args with
     | [d, key] =>

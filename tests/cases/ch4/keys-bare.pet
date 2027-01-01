@@ -31,25 +31,11 @@
 		print(len(data), " ", data.find_key(2.0), " ", data.find_key(2), " ", data.find_key("2"))
 
 
-#> 4.4.4.1b 4.4.4.2c: a key of a plain dictionary is copied and read-only too
-#> call show()
-#>   { [1]: 1 } 1
-#>   ! ReadOnly at `key.append(3)`
-@reflect func show() -> void:
-	var row: Array = [1]
-	var d: Dictionary = {row: 1}
-	row.append(2)
-	print(d, " ", len(d))
-	var key := (d.find_key(1).unwrap() as Array).unwrap()
-	key.append(3)
-
-
-#> 3.5.2.2c 4.5.1e2 4.4.4.2c: it takes the entries of a table of the language, whose keys stay read-only
+#> 3.5.2.2c 4.5.1e2: it takes the entries of a table of the language
 #> call show()
 #>   { [nan]: 1, 1: 2, 1.0: 3 } 3 true
 #>   { [nan]: 1, 1: 2, 1.0: 3 }
 #>   { "z": 0, [nan]: 1, 1: 2, 1.0: 3 }
-#>   ! ReadOnly at `k.append(1)`
 @reflect func show() -> void:
 	var table: Dictionary[Variant, int] = {[NAN]: 1, 1: 2, 1.0: 3}
 	var bare: Dictionary = {}
@@ -59,9 +45,6 @@
 	print(bare)
 	var other: Dictionary = {"z": 0}
 	print(other.merged(table))
-	for k in bare:
-		if k is Array:
-			k.append(1)
 
 
 #> 4.4.4.1a 4.4.4.1b 3.6.1e: a table of the language is not given as a plain one, nor a plain one as that; arrays are

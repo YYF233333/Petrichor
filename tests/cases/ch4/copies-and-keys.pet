@@ -12,10 +12,9 @@
 	print(d.values())
 
 
-#> 4.5.1d 4.4.4.2a: in an array that is a key it is the same copy, and the array stays frozen
+#> 4.5.1d: in an array that is a key it is the same copy
 #> call array_keys()
 #>   false true
-#>   true
 #>   false true
 @reflect func array_keys() -> void:
 	var g := Gradient.new()
@@ -23,7 +22,6 @@
 	var e := d.duplicate_deep()
 	var key := e.keys()[0]
 	print(key[0] == g, " ", key[0] == e.values()[0])
-	print(key.is_read_only())
 	print(e.has([g]), " ", e.has([key[0]]))
 
 

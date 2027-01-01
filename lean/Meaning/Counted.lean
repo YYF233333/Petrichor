@@ -285,7 +285,7 @@ def moments : List (World × Value) :=
     let es := [(.text .string "a", inner), (.text (if turned then .string else .name) "b", other)]
     w.newBox (.dict (if turned then es.reverse else es).toArray) (.builtin .bareDict)
   [table 1 false true 0, table 1 true true 3, table 1 false false 1, table 2 false true 0]
-/-- Whether a hash keeps what §4.4.3.3 asks, as far as these moments show it. -/
+/-- Whether a hash keeps what §4.4.3.2 asks, as far as these moments show it. -/
 def keepsHash (h : World → Value → UInt64) : Bool :=
   moments.all fun (w, a) => moments.all fun (w', b) => !w.sameKey w' a b || h w a == h w' b
 -- The first three are the same key, and the fourth is another one.
