@@ -4,8 +4,6 @@
 #include "adapter/pet_language.h"
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
-#include "adapter/scene_tags.h"
-#include "library/handed.h"
 #include "library/native.h"
 
 #include <godot_cpp/classes/editor_plugin_registration.hpp>
@@ -20,7 +18,6 @@ using namespace petrichor;
 
 static PetLanguage *language = nullptr;
 static Ref<PetLoader> loader;
-static Ref<PetSceneSaver> scene_saver;
 #ifdef TOOLS_ENABLED
 static Ref<PetSaver> saver;
 #endif
@@ -39,11 +36,9 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 		return;
 	}
 	library::init_natives();
-	library::init_handed();
 	GDREGISTER_INTERNAL_CLASS(PetLanguage);
 	GDREGISTER_CLASS(PetScript);
 	GDREGISTER_INTERNAL_CLASS(PetLoader);
-	GDREGISTER_INTERNAL_CLASS(PetSceneSaver);
 #ifdef DEBUG_ENABLED
 	GDREGISTER_CLASS(PetExecTest);
 #endif
@@ -51,8 +46,6 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 	Engine::get_singleton()->register_script_language(language);
 	loader.instantiate();
 	ResourceLoader::get_singleton()->add_resource_format_loader(loader);
-	scene_saver.instantiate();
-	ResourceSaver::get_singleton()->add_resource_format_saver(scene_saver, true);
 #ifdef TOOLS_ENABLED
 	GDREGISTER_INTERNAL_CLASS(PetSaver);
 	saver.instantiate();
@@ -71,11 +64,8 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 		return;
 	}
 	Runtime::get().clear();
-	library::clear_handed();
 	ResourceLoader::get_singleton()->remove_resource_format_loader(loader);
 	loader.unref();
-	ResourceSaver::get_singleton()->remove_resource_format_saver(scene_saver);
-	scene_saver.unref();
 #ifdef TOOLS_ENABLED
 	ResourceSaver::get_singleton()->remove_resource_format_saver(saver);
 	saver.unref();

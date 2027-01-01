@@ -166,8 +166,7 @@ class Passes extends Control:
 		return false
 
 
-# §6.3.2 has the error for what this language hands over. GDScript's own writes are the engine's affair.
-#> 6.3.2.1c 6.3.2.1h1: what GDScript writes goes on to the engine if `_set` leaves it, also an object that is gone
+#> 6.3.2.1c: what GDScript writes goes on to the engine if `_set` leaves it, also an object that is gone
 #> needs Godot
 #> call gone_by_gdscript()
 #>   set shortcut_context false

@@ -111,16 +111,11 @@ class Fails extends RefCounted:
 	print(Fails.new().get("outer"))
 
 
-#> 6.2.3b2 6.3.2.1e: the object cannot be freed while its hook is asked, by whatever way, and the hook ends there
+#> 6.2.3b2 6.3.2.1e: the object cannot be freed while its hook is asked, and the hook ends there
 #> needs Godot
 #> call reads("itself")
 #>   get process_priority
 #>   ! FreeRefused at `self.free()`
-#>   <null>
-#>   true
-#> call reads("by name")
-#>   get process_priority
-#>   ! FreeRefused at `call("free")`
 #>   <null>
 #>   true
 #> call reads("by another")
@@ -153,7 +148,6 @@ class Goes extends Low:
 	func go() -> void:
 		match how:
 			"itself": self.free()
-			"by name": call("free")
 			"by another": Goes.end(self)
 		print("not reached")
 
@@ -181,73 +175,6 @@ class Goes extends Low:
 	o.set("process_priority", 5)
 	print(o.get_process_priority())
 	print(is_instance_valid(o))
-
-
-#> 6.2.3b 6.2.3b1 6.2.3b2 6.3.2.1e: nor by a Callable or a call that leads to `free`, whatever else it brings
-#> needs Godot
-#> call reads("callable")
-#>   get x
-#>   ! FreeRefused at `Callable(self, "free").call()`
-#>   <null> true
-#> call reads("empty bind")
-#>   get x
-#>   ! FreeRefused at `Callable(self, "free").bind().call()`
-#>   <null> true
-#> call reads("dropped")
-#>   get x
-#>   ! FreeRefused at `Callable(self, "free").unbind(1).call(1)`
-#>   <null> true
-#> call reads("bound")
-#>   get x
-#>   ! FreeRefused at `Callable(self, "free").bind(1).call()`
-#>   <null> true
-#> call reads("bound name")
-#>   get x
-#>   ! FreeRefused at `Callable(self, "call").bind("free").call()`
-#>   <null> true
-#> call reads("list")
-#>   get x
-#>   ! FreeRefused at `callv("free", [])`
-#>   <null> true
-#> call reads("nested")
-#>   get x
-#>   ! FreeRefused at `call("callv", "free", [])`
-#>   <null> true
-#> call reads("later")
-#>   get x
-#>   5 true
-#> frame
-#> call counted()
-#>   ! FreeRefused at `r.call("free")`
-extends Node
-
-class Goes extends Node:
-	var how := ""
-
-	func _get(name: StringName) -> Variant:
-		print("get ", name)
-		match how:
-			"callable": Callable(self, "free").call()
-			"empty bind": Callable(self, "free").bind().call()
-			"dropped": Callable(self, "free").unbind(1).call(1)
-			"bound": Callable(self, "free").bind(1).call()
-			"bound name": Callable(self, "call").bind("free").call()
-			"list": callv("free", [])
-			"nested": call("callv", "free", [])
-			"later": call_deferred("free")
-		return 5
-
-@reflect func reads(how: String) -> void:
-	var o := Goes.new()
-	if how != "later":
-		o.queue_free()
-	o.how = how
-	print(o.get("x"), " ", is_instance_valid(o))
-
-@reflect func counted() -> void:
-	var r := RefCounted.new()
-	r.call("free")
-	print("not reached")
 
 
 #> 6.3.2.1c 6.3.2.1e 4.2.2.2a: a hook that takes its script off is believed if it answers, and if it does not nobody else is asked
@@ -543,148 +470,7 @@ func reader() -> Callable:
 	print("goes on")
 
 
-#> 6.3.2.1h 6.3.2.1c: an object that is gone is the engine's only if `_set` leaves it, and only then an error
-#> needs Godot
-#> call written("takes")
-#>   set owner false
-#>   goes on
-#> call written("leaves")
-#>   set owner false
-#>   ! ObjectFreed at `o.set("owner", v)`
-#> call written("fails")
-#>   set owner false
-#>   ! IntDivByZero at `1 / zero`
-#>   goes on
-#> call written_nowhere("leaves")
-#>   set nowhere false
-#>   goes on
-#> call written_within("takes")
-#>   set owner false
-#>   goes on
-#> call written_within("leaves")
-#>   set owner false
-#>   ! ObjectFreed at `o.call("set", "owner", v)`
-extends Node
-
-class Takes extends Node:
-	var how := ""
-	var zero := 0
-
-	func _set(name: StringName, value: Variant) -> bool:
-		print("set ", name, " ", is_instance_valid(value))
-		if how == "fails":
-			print(1 / zero)
-		return how == "takes"
-
-func lost() -> Variant:
-	var n := Node.new()
-	var v: Variant = n
-	n.free()
-	return v
-
-func taker(how: String) -> Takes:
-	var o := Takes.new()
-	o.queue_free()
-	o.how = how
-	return o
-
-@reflect func written(how: String) -> void:
-	var o := taker(how)
-	var v := lost()
-	o.set("owner", v)
-	print("goes on")
-
-@reflect func written_nowhere(how: String) -> void:
-	taker(how).set("nowhere", lost())
-	print("goes on")
-
-@reflect func written_within(how: String) -> void:
-	var o := taker(how)
-	var v := lost()
-	o.call("set", "owner", v)
-	print("goes on")
-
-
-#> 6.3.2.1h 6.3.2.1c: what counts is whether it is there when the engine gets it, so also if the hook itself has freed it
-#> needs Godot
-#> call written(true)
-#>   set owner
-#>   goes on
-#> call written(false)
-#>   set owner
-#>   ! ObjectFreed at `o.set("owner", v)`
-extends Node
-
-class Frees extends Node:
-	var takes := false
-
-	func _set(name: StringName, value: Variant) -> bool:
-		print("set ", name)
-		(value as Node).unwrap().free()
-		return takes
-
-@reflect func written(takes: bool) -> void:
-	var o := Frees.new()
-	o.queue_free()
-	o.takes = takes
-	var v: Variant = Node.new()
-	o.set("owner", v)
-	print("goes on")
-
-
-#> 6.3.2.1h1 6.3.2.1c: an object that goes after a queued write was sent is no error, and is the engine's if `_set` leaves it
-#> needs Godot
-#> call sent()
-#> frame
-#>   set shortcut_context false
-#> call shown()
-#>   None
-extends Node
-
-class Leaves extends Control:
-	func _set(name: StringName, value: Variant) -> bool:
-		print("set ", name, " ", is_instance_valid(value))
-		return false
-
-var kept: Leaves = Leaves.new()
-
-@reflect func sent() -> void:
-	var before := Node.new()
-	kept.add_child(before)
-	kept.shortcut_context = before
-	var n := Node.new()
-	kept.set_deferred("shortcut_context", n)
-	n.free()
-
-@reflect func shown() -> void:
-	print(kept.shortcut_context)
-	kept.free()
-
-
-#> 6.3.2.1e 6.3.2.1c: if nobody waits for the write, the hook that has freed the value and leaves it to the engine has the error
-#> needs Godot
-#> call sent("owner")
-#> frame
-#>   set owner
-#>   ! ObjectFreed at `func _set(name: StringName, value: Variant) -> bool:`
-#> call sent("nowhere")
-#> frame
-#>   set nowhere
-extends Node
-
-class Frees extends Node:
-	func _set(name: StringName, value: Variant) -> bool:
-		print("set ", name)
-		(value as Node).unwrap().free()
-		return false
-
-@reflect func sent(name: StringName) -> void:
-	var o := Frees.new()
-	o.set_deferred(name, Node.new())
-	o.queue_free()
-
-
-#> 6.3.2.1h 6.1.2.1d1: a hook can give an object that is gone, and it is an answer
+#> 6.1.2.1d1 6.3.2.1c: a hook can give an object that is gone, and it is an answer
 #> needs Godot
 #> call reads()
 #>   get lost

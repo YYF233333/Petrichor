@@ -130,6 +130,7 @@ Tag tag_of(const Type &p_type);
 // converts without being asked (spec §6.1.2 point 1); false where it does not.
 bool receive(const Tag &p_tag, Variant &r_value);
 bool packed_of(const Type &p_type, const godot::Array &p_items, Slot *r_slot);
+godot::Array unpack_array(const godot::Array &p_items);
 bool hand_out(Variant &r_item);
 // Whether the object's script is this one or derives from it.
 bool has_script(const godot::Object *p_object, const Variant &p_script);
@@ -181,5 +182,6 @@ Callable callable_of(Lent p_function);
 std::optional<Lent> function_in(const Callable &p_callable);
 // The function as p_type if the Callable grants that signature, excluding signal bridges (§6.3.3).
 std::optional<Lent> granted_in(const Callable &p_callable, const Type &p_type);
+void set_by_name(godot::Object *p_object, const godot::StringName &p_property, const godot::Variant &p_value);
 
 } // namespace petrichor::library

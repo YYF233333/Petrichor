@@ -14,7 +14,6 @@
 #include "adapter/runtime.h"
 #include "adapter/signal.h"
 #include "adapter/text.h"
-#include "library/handed.h"
 #include "library/hold.h"
 #include "library/item.h"
 #include "library/rows.gen.h"
@@ -72,11 +71,9 @@ thread_local std::vector<uint64_t> begun;
 
 thread_local library::Copying *copying = nullptr;
 thread_local uint64_t incomplete_copy = 0;
-// The script instance that a `set(...)` of the language goes to, and the place of that.
 struct Write {
 	const PetInstance *to;
 	const exec::Place *place;
-	bool freed = false;
 };
 thread_local Write *writing = nullptr;
 
@@ -89,17 +86,11 @@ void free_object(uint64_t p_object) {
 
 } // namespace
 
-// Object::set asks the script instance first (6b1d992, core/object/object.cpp:198-205), so the
-// next write that comes in is this one if it is to that instance, and another's if it is not.
-bool library::set_by_name(Object *p_object, const StringName &p_property, const Variant &p_value, bool p_direct) {
-	Write here{ PetInstance::of(p_object->get_instance_id()).get(), p_direct ? exec::this_thread().asking() : nullptr };
-	if (library::is_gone(p_value) && (!here.to || here.to->script->hooks.set.empty()) && sets_class(p_object, p_property)) {
-		return false;
-	}
+void library::set_by_name(Object *p_object, const StringName &p_property, const Variant &p_value) {
+	Write here{ PetInstance::of(p_object->get_instance_id()).get(), exec::this_thread().asking() };
 	writing = &here;
 	p_object->set(p_property, p_value);
 	writing = nullptr;
-	return !here.freed;
 }
 
 Constructions::Constructions() :
@@ -292,16 +283,13 @@ public:
 	}
 };
 
-// Even the last decline needs a live binding. Object::get/set would otherwise
-// continue on a possibly freed object (6b1d992, core/object/object.cpp:198-345).
-bool ask(PetInstance *p_instance, const StringName &p_name, const Variant *p_new, Variant *r_value, Write *p_write = nullptr) {
+bool ask(PetInstance *p_instance, const StringName &p_name, const Variant *p_new, Variant *r_value) {
 	const Lending lending(exec::this_thread(), p_instance->id);
 	const Ref<PetScript> script = p_instance->script;
 	const auto &entries = p_new ? script->hooks.set : script->hooks.get;
 	const uint64_t binding = p_instance->binding;
 	const Variant name = p_name;
 	Variant value = p_new ? *p_new : Variant();
-	const bool was_gone = library::is_gone(value);
 	const Variant *args[] = { &name, &value };
 	for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
 		Variant answer;
@@ -316,22 +304,11 @@ bool ask(PetInstance *p_instance, const StringName &p_name, const Variant *p_new
 		if (!r_value && bool(answer)) {
 			return true;
 		}
-		bool gone = false;
 		if (!r_value && std::next(it) == entries.rend()) {
-			// What was gone before is the affair of whoever writes, unless that is the program.
-			gone = (p_write || !was_gone) && library::is_gone(value);
-			value.clear(); // Even the last copy's release can end the binding.
+			value.clear();
 		}
 		if (!PetInstance::live(binding)) {
 			Runtime::get().refuse("BindingTerminated", declared_at(*it), it->info().name);
-			return true;
-		}
-		if (gone && library::sets_class(p_instance->owner, name)) {
-			if (p_write) {
-				p_write->freed = true;
-			} else {
-				Runtime::get().refuse("ObjectFreed", declared_at(*it), it->info().name);
-			}
 			return true;
 		}
 	}
@@ -407,7 +384,7 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		// writes so carry no holding to release.
 		const exec::Member *m = type.member(name);
 		if (!m) {
-			return !type.hooks.set.empty() && ask(instance, name, &given, nullptr, write);
+			return !type.hooks.set.empty() && ask(instance, name, &given, nullptr);
 		}
 		std::vector<Slot> value;
 		if (!Runtime::to_slots(m->layout.content(), given, value)) {

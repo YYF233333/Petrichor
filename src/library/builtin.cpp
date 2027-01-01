@@ -1,6 +1,5 @@
 #include "library/builtin.h"
 
-#include "library/handed.h"
 #include "library/hold.h"
 #include "library/item.h"
 
@@ -91,7 +90,6 @@ struct Function {
 		GDExtensionPtrUtilityFunction utility;
 	};
 	Slot constant[MAX_NATIVE_WIDTH] = {};
-	bool fails = false; // It calls what the engine may type by a class (builtin_rows.py).
 
 	bool found() const {
 		return row->kind == Builtin::CONSTANT || row->kind == Builtin::DIVIDE_ITEMS || row->kind == Builtin::DIVISOR_OK || method;
@@ -146,37 +144,25 @@ void call(const Function &f, const void *const *p_args, void *r_out) {
 	// Of a function that takes any number of Variants the last operand is an
 	// Array with those after its parameters.
 	const auto call_any = [&](size_t p_first, auto p_call) {
-		Handed all;
+		std::vector<const Variant *> all;
+		const Array tail = unpack_array(*static_cast<const Array *>(p_args[count - 1]));
+		all.reserve((count - 1 - p_first) + size_t(tail.size()));
 		for (size_t i = p_first; i + 1 < count; i++) {
-			all.add(*static_cast<const Variant *>(p_args[i]));
+			all.push_back(static_cast<const Variant *>(p_args[i]));
 		}
-		all.add(*static_cast<const Array *>(p_args[count - 1]));
-		p_call(reinterpret_cast<const void *const *>(all.at.data()), int32_t(all.at.size()));
+		for (int64_t i = 0; i < tail.size(); i++) {
+			all.push_back(static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&tail, i)));
+		}
+		p_call(reinterpret_cast<const void *const *>(all.data()), int32_t(all.size()));
 	};
 	void *base = count ? const_cast<void *>(p_args[0]) : nullptr;
 	switch (row.kind) {
 		case Builtin::METHOD:
-			if (row.type == GDEXTENSION_VARIANT_TYPE_CALLABLE && count == 1 && std::strcmp(row.what, "get_method") == 0) {
-				f.method(base, p_args + 1, r_out, 0);
-				if (auto &got = *static_cast<StringName *>(r_out); got.is_empty()) {
-					got = callable_method(*static_cast<const Callable *>(base));
-				}
-				break;
-			}
-			// callv and bindv unpack the array (6b1d992 core/variant/callable.cpp:72-85,133-144).
 			if (row.type == GDEXTENSION_VARIANT_TYPE_CALLABLE && count == 2 && f.types[1] == Variant::ARRAY) {
-				const auto &items = *static_cast<const Array *>(p_args[1]);
-				const Array given = Handed(items).items(items);
+				const Array given = unpack_array(*static_cast<const Array *>(p_args[1]));
 				const void *args[] = { &given };
 				f.method(base, args, r_out, 1);
 				break;
-			}
-			if (row.type == GDEXTENSION_VARIANT_TYPE_SIGNAL && count == 3 && f.types[1] == Variant::CALLABLE) {
-				if (Callable target = *static_cast<const Callable *>(p_args[1]); Handed::rebind(target)) {
-					const void *args[] = { &target, p_args[2] };
-					f.method(base, args, r_out, 2);
-					break;
-				}
 			}
 			f.method(base, p_args + 1, r_out, int32_t(count - 1));
 			break;
@@ -184,10 +170,6 @@ void call(const Function &f, const void *const *p_args, void *r_out) {
 			call_any(1, [&](const void *const *p_all, int32_t p_count) { f.method(base, p_all, r_out, p_count); });
 			break;
 		case Builtin::STATIC:
-			if (row.type == GDEXTENSION_VARIANT_TYPE_CALLABLE && count == 2 && std::strcmp(row.what, "create") == 0) {
-				*static_cast<Callable *>(r_out) = create_callable(*static_cast<const Variant *>(p_args[0]), *static_cast<const StringName *>(p_args[1]), f.method);
-				break;
-			}
 			f.method(nullptr, p_args, r_out, int32_t(count));
 			break;
 		case Builtin::STATIC_ANY:
@@ -262,22 +244,6 @@ uint32_t run_request(exec::Thread &, void *p_context, const Slot *p_args, Slot *
 		}
 	}
 	Slot out[MAX_NATIVE_WIDTH] = {};
-	if (f.fails) {
-		Handed given(*static_cast<const Array *>(args[1]));
-		const bool signal = f.types[0] == Variant::SIGNAL;
-		Callable target;
-		if (!signal) {
-			target = *static_cast<const Callable *>(args[0]);
-		}
-		if (!(signal ? given.prepare(*static_cast<const Signal *>(args[0])) : given.prepare(target))) {
-			*r_payload = fault_slot(FaultKind::ObjectFreed);
-			return 1;
-		}
-		// Signal.emit and Callable.call_deferred consume the checked arguments.
-		f.method(signal ? const_cast<void *>(args[0]) : &target, reinterpret_cast<const void *const *>(given.at.data()), out, int32_t(given.at.size()));
-		return 0;
-	}
-	// The engine assigns its result to a value that is there already.
 	if (const auto empty = native(f.result_type).empty; f.gives && empty && f.row->kind != Builtin::CONSTRUCTOR) {
 		empty(out, nullptr);
 	}
@@ -323,7 +289,6 @@ std::unique_ptr<Function> function_of(const Builtin &p_row, const std::vector<co
 	auto made = std::make_unique<Function>();
 	Function &f = *made;
 	f.row = &p_row;
-	f.fails = std::strstr(p_row.line, " failed(Fault) ") != nullptr;
 	uint32_t at = 0;
 	for (const Type *t : p_params) {
 		f.args.push_back(way_of(*t));
