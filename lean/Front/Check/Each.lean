@@ -225,9 +225,8 @@ def someIn (c : Cx) (first : Option Expr) (last : Expr) (step : Option Expr) : J
 
 end Each
 
-/-- A round introduces a fresh variable of the item type. -/
 def Cx.each (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (item : Judge St Iteration)
-    (count : Judge St (Option Bool)) (xs : List Loop.Assigned) (body : Step) : Step :=
+    (count : Judge St (Option Bool)) (body : Step) : Step :=
   let after : Way := ⟨n, .after⟩
   let some_ : Way := ⟨n, .yes⟩
   let next : Way := ⟨n, .again⟩
@@ -241,21 +240,20 @@ def Cx.each (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (item : Judge 
   c.region after <|
     mark
     ≫ c.region some_ (.asked some_ after (Prod.fst <$> look (.outcome n)) (Prod.snd <$> look (.outcome n)))
-    ≫ c.loops n round xs (
+    ≫ c.loops n round (
         c.region next (.scope (select ≫ declare ≫ body) ≫ .leave next)
         ≫ .asked round ⟨n, .out⟩ (pure true) (pure true))
     ≫ .leave after
 
-/-- `for x: type in e` at `n`, where `m` works `e` out. `literal`: it is one of an array. -/
 def Cx.eachOf (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (type : Option (UInt32 × Judge St View)) (e : UInt32) (m : Step)
-    (literal : Bool) (count : Judge St (Option Bool)) (xs : List Loop.Assigned) (body : Step) : Step :=
+    (literal : Bool) (count : Judge St (Option Bool)) (body : Step) : Step :=
   match type, literal with
   | some (_, t), true =>
     .want e ((fun t => some (.array t)) <$> t.silent) ≫ m ≫
       c.each n x (do
         let t ← t
         let .array _ items ← Step.shape e | .stop (.syntax e)
-        return { type := t, source := .literal (← Each.checkItems c t items) }) count xs body
+        return { type := t, source := .literal (← Each.checkItems c t items) }) count body
   | _, _ =>
     let source : Judge St Iteration := do
       let result ← Each.item c e (← look (.type e))
@@ -263,15 +261,13 @@ def Cx.eachOf (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (type : Opti
         if let .made made ← look (.got e) then
           if let some xs := Each.literalSource made.build then return { result with source := xs }
       return result
-    c.valueFor e (pure none) m ≫ c.each n x (Each.variableType c source type) count xs body
+    c.valueFor e (pure none) m ≫ c.each n x (Each.variableType c source type) count body
 
-/-- `for x: type in range(first, last, step)` at `n`, without an array. Each of the three has its node and
-the step that works it out. -/
 def Cx.eachIn (c : Cx) (n : UInt32) (x : Option (NameId × UInt32)) (type : Option (UInt32 × Judge St View)) (first : Option (UInt32 × Step))
-    (last : UInt32 × Step) (step : Option (UInt32 × Step)) (count : Judge St (Option Bool)) (xs : List Loop.Assigned) (body : Step) : Step :=
+    (last : UInt32 × Step) (step : Option (UInt32 × Step)) (count : Judge St (Option Bool)) (body : Step) : Step :=
   let int : Judge St (Option View) := pure (some Each.intTy)
   let value : UInt32 × Step → Step := fun (e, m) => c.valueFor e int m
   first.elim .stay value ≫ value last ≫ step.elim .stay value ≫
-    c.each n x (Each.variableType c (pure { type := Each.intTy, source := .range }) type) count xs body
+    c.each n x (Each.variableType c (pure { type := Each.intTy, source := .range }) type) count body
 
 end Check

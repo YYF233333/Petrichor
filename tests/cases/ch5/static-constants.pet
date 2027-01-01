@@ -150,7 +150,7 @@ func say(text: String) -> String:
 #>   before
 #>   Sub
 class Base:
-	const K := abs(-3)
+	const K := 1 + 2
 	const R := sqrt(4.0)
 
 	static func _static_init() -> void:
@@ -175,7 +175,7 @@ class Sub extends Base:
 #>   made
 #>   3 2.0
 class Base:
-	const K := abs(-3)
+	const K := 1 + 2
 	const R := sqrt(4.0)
 
 	static func _static_init() -> void:
@@ -199,7 +199,7 @@ func made() -> Base:
 #>   Around
 #>   2.0
 class Around:
-	const K := abs(-3)
+	const K := 1 + 2
 	const R := sqrt(4.0)
 
 	static func _static_init() -> void:
@@ -241,7 +241,7 @@ class C:
 #>   3
 #>   ! StaticFailed at `Broken.R`
 class Broken:
-	const K := abs(-3)
+	const K := 1 + 2
 	const R := sqrt(4.0)
 	static var first := first_of([])
 

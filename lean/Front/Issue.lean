@@ -268,8 +268,6 @@ inductive Issue where
   | noReturn (wants : Ty)
   | outsideLoop
   | notIterable (type : Ty) (why : NoItems := .loop)
-  /-- The types at a loop's head do not settle (§3.7.2). -/
-  | loopTypes (names : List NameId)
   -- Constants (§3.6.3)
   | notConst
   /-- Computing it fails, whenever it is done (§3.6.3). -/
@@ -401,7 +399,6 @@ def code : Issue → String
   | .noReturn _ => "no_return"
   | .outsideLoop => "outside_loop"
   | .notIterable .. => "not_iterable"
-  | .loopTypes _ => "loop_types"
   | .notConst => "not_const"
   | .constFails => "const_fails"
   | .notExhaustive _ => "not_exhaustive"

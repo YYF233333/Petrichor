@@ -216,7 +216,7 @@ def written (v : DeclView) (fallback : DeclId → ConstVal) (d : DeclId) (e : Ex
   let e := e.grouped
   let result := Check.inside v ⟨d, .init⟩ (fun c => c.initial (pure t) e) fun c => do
     return match ← Check.Constant.taken c e.id (← Check.Constant.expr c (some fallback) e) with
-      | .ok (_, x) => Check.Constant.kept x
+      | .ok (_, x) => x
       | .error _ => .later
   result.1.toOption.getD .later
 

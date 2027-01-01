@@ -1,6 +1,6 @@
 class_name Numbers
 
-pub const COUNT := abs(-3)
+pub const COUNT := 1 + 2
 pub const ROOT := sqrt(4.0)
 pub const ROWS := [[ROOT]]
 

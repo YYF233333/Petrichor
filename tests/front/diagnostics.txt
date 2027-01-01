@@ -93,7 +93,6 @@ returns_nothing | error | body | node | - | the type wanted
 no_return | error | body | declaration | - | the type wanted
 outside_loop | error | body | node | - | -
 not_iterable | error | body | node | - | type
-loop_types | error | body | node | the reads, captures, returns and assignments that do not settle | names
 not_const | error | item, body | node | - | -
 const_fails | error | item, body | node | - | -
 not_exhaustive | error | body | node | - | names of the cases without a branch
@@ -115,7 +114,6 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 ## Without a rule: code | why
 # No sentence of the spec leads to these, and none may be given for them.
 internal | a mistake of the compiler that it finds itself, when it writes Core-E
-loop_types | retired with §3.7.2 oscillation checking; removed from Issue.lean in the compiler commit
 
 ## Rules: rule | words of its sentence | codes | where, and what follows from no code's own line
 1.1.1 | 源文件采用 UTF-8 编码 | encoding | the bytes

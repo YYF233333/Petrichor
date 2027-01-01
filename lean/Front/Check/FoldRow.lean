@@ -22,13 +22,8 @@ abbrev Values := List V
 abbrev Entries := List (V × V)
 abbrev Answer := Except Stop (V × V)
 
-/-- Declaration facts needed by a row. Enum numbers may still be under evaluation. -/
 structure Domain where
   member : DeclId → Int64 → Except Stop Bool
-  layout : DeclId → List Ty → String × String × List (String × Ty)
-  native : Ty → Bool
-  /-- Language functions and conversions can share a row with an engine call, e.g. abs and absi. -/
-  intrinsic : Bool := true
 
 def checkedNumber (domain : Domain) (e : EnumRef) (n : Int64) (fault : String) : Except Stop V := do
   if let .script d := e then
@@ -36,8 +31,6 @@ def checkedNumber (domain : Domain) (e : EnumRef) (n : Int64) (fault : String) :
   return .enum_ e n
 
 def give (v : V) (after : V := .none) : Answer := .ok (v, after)
-
-def limit := 65536
 
 def arg (vs : Values) (i : Nat) := vs[i]?.getD .later
 
@@ -121,7 +114,6 @@ def ints (name : Lean.Name) (a b : Int64) : Answer :=
   | `mulInt => give (.int (Ops.mulInt a b))
   | `divInt => checked (Ops.divisorOk b) "IntDivByZero" (Ops.divInt a b)
   | `modInt => checked (Ops.divisorOk b) "IntDivByZero" (Ops.modInt a b)
-  | `posmodInt => checked (Ops.divisorOk b) "IntDivByZero" (Ops.posmodInt a b)
   | `powInt => checked (Ops.powOk a b) "IntPowNegative" (Ops.powInt a b)
   | `powOk => give (.bool (Ops.powOk a b))
   | `eqInt => give (.bool (Ops.eqInt a b))
@@ -136,8 +128,6 @@ def ints (name : Lean.Name) (a b : Int64) : Answer :=
   | `inRange => give (.bool (Ops.inRange a b))
   | `insertOk => give (.bool (Ops.insertOk a b))
   | _ => .error .later
-
-def snap (x step : Float) : Float := if step == 0 then x else (x / step + 0.5).floor * step
 
 def scalars (name : Lean.Name) : Values → Answer
   | [.int a, .int b] => ints name a b
@@ -175,7 +165,6 @@ def scalars (name : Lean.Name) : Values → Answer
     | `mulFloat => give (calculated vs (x * y))
     | `divFloat => give (calculated vs (x / y))
     | `powFloat => give (calculated vs (x.pow y))
-    | `snapFloat => give (calculated vs (snap x y))
     | `eqFloat => give (.bool (x == y))
     | `ltFloat => give (.bool (x < y))
     | `leFloat => give (.bool (x ≤ y))
@@ -390,24 +379,13 @@ def kind : V → Int64
   | .dict .. => 27 | .array .. => 28
   | _ => 24
 
-/-- Check a freshly built value by its outer length alone. -/
-def bounded (_name : Lean.Name) (v : V) : Answer :=
-  match v with
-  | .later => .error .later
-  | .array _ xs | .parts _ xs =>
-    if xs.length > limit then .error .later else give v
-  | .dict _ ps => if ps.length > limit then .error .later else give v
-  | .string s | .stringName s | .nodePath s => if s.length > limit then .error .later else give v
-  | _ => give v
-
 inductive Construct where
   | identity | some | none | ok | err | fields (id : DeclId) | native | isNil | kind
   | asNumber (b : Builtin)
   | array | dict | parts (b : Builtin) | copy | writable | freeze | admitted | preload (t : Ty)
-  /-- What it makes depends on the type put in for a type parameter. -/
   | open_
 
-def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answer :=
+def construct (_name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answer :=
   let v := arg vs 0
   match op with
   | .identity => give v
@@ -419,14 +397,14 @@ def construct (name : Lean.Name) (s : Ty) (op : Construct) (vs : Values) : Answe
   | .ok => give (.ok v)
   | .err => give (.err v)
   | .fields d => give (.fields d vs)
-  | .native => bounded name (nativeAs s v)
-  | .copy => bounded name v
+  | .native => if v == .later then .error .later else give (nativeAs s v)
+  | .copy => if v == .later then .error .later else give v
   | .isNil => do give (.bool ((← head v) == .none))
   | .kind => do give (.int (kind (← head v)))
   | .asNumber b => do give (if kind (← head v) == kindId b then .some v else .none)
-  | .array => bounded name (.array none vs)
+  | .array => give (.array none vs)
   | .dict => give (.dict none [])
-  | .parts t => bounded name (.parts t vs)
+  | .parts t => give (.parts t vs)
   | .preload t => match v with
     | .string path => give (.preload t path)
     | _ => .error .later
@@ -506,103 +484,47 @@ def seqVal (b : Builtin) (xs : Values) : V :=
   if b == .bareArray then .array none xs else .parts b xs
 
 def save (_name : Lean.Name) (b : Builtin) (xs : Values) (result : Option V := none) : Answer :=
-  if xs.length > limit then .error .later
-  else match result with
-    | none => give (seqVal b xs)
-    | some v => give v (seqVal b xs)
-
-def sized (domain : Domain) (name : Lean.Name) (b : Builtin) (t : Ty) (xs : Values) (n : Int) : Answer := do
-  if n < 0 then throw (.fails "ResizeNegative")
-  if n > limit then throw .later
-  let val := if b == .bareArray then ConstVal.none else num 0
-  if n.toNat ≤ xs.length then save name b (xs.take n.toNat) (some val)
-  else
-    let z ← defaultValue domain name t
-    save name b (xs ++ List.replicate (n.toNat - xs.length) z) (some val)
+  match result with
+  | none => give (seqVal b xs)
+  | some v => give v (seqVal b xs)
 
 def relative (n : Nat) (i : Int) : Int := if i < 0 then n + i else i
 
-def stride (xs : Values) (step : Nat) : Values :=
-  xs.zipIdx.filterMap fun (x, i) => if i % step == 0 then some x else none
-
-def slice (xs : Values) (i j step : Int) : Values :=
-  let n := xs.length
-  let bound (k : Int) := if step < 0 then (n - 1 : Int) - relative n k else relative n k
-  let a := (bound i).toNat
-  let b := (bound j).toNat
-  stride (((if step < 0 then xs.reverse else xs).take b).drop a) step.natAbs
-
 inductive Access where
-  | read | get | item | pop | remove | insert | write | withAxis
+  | read | item | write | withAxis
   deriving DecidableEq
 
 def access (name : Lean.Name) (b : Builtin) (op : Access) (xs : Values) (i : Int) (v : V) : Answer :=
-  let j := if op == .get || op == .item || op == .pop then relative xs.length i else i
+  let j := if op == .item then relative xs.length i else i
   let k := j.toNat
-  let packed := b != .bareArray
-  if op == .insert && 0 ≤ j && k ≤ xs.length then
-    save name b (xs.take k ++ cut b v :: xs.drop k) (some (if packed then num 0 else .none))
-  else if j < 0 || k ≥ xs.length then
+  if j < 0 || k ≥ xs.length then
     match op with
-    | .get => give .none
-    | .pop => give .none (seqVal b xs)
     | .item => .error (.fails "EmptyContainer")
     | _ => .error (.fails "IndexOutOfRange")
   else
     let x := arg xs k
     match op with
     | .read | .item => give x
-    | .get => give (.some x)
-    | .pop => save name b (xs.take k ++ xs.drop (k + 1)) (some (.some x))
-    | .remove => save name b (xs.take k ++ xs.drop (k + 1)) (some (if packed then .none else x))
     | .write => save name b (xs.set k (cut b v)) (some .none)
     | .withAxis => save name b (xs.set k (cut b v))
-    | .insert => .error (.fails "IndexOutOfRange")
 
 inductive SeqOp where
-  | size | copy | concat | append | swap | push | reverse | fill | resize | slice | packedSlice
+  | copy | size | push
   | atIdx (op : Access)
   | member (index : Nat) (write : Bool)
 
-def sequence (domain : Domain) (name : Lean.Name) (t : Ty) (op : SeqOp) (vs : Values) : Answer := do
+def sequence (name : Lean.Name) (op : SeqOp) (vs : Values) : Answer := do
   let a := arg vs 0
   let v := arg vs 1
   let outer ← head a
   let b := seqType outer
   let xs := items a
   match op with
-  | .size => give (num (match outer with | .string s => s.length | _ => xs.length))
-  | .copy => bounded name a
-  | .concat | .append | .swap =>
-    let _ ← head v
-    match op with
-    | .concat => save name b (xs ++ items v)
-    | .append => save name b (xs ++ items v) (some .none)
-    | _ => save name b (items v) (some (seqVal b xs))
+  | .copy => give a
+  | .size => give (num xs.length)
   | .push => save name b (xs ++ [cut b v]) (some (if b == .bareArray then .none else .bool true))
-  | .reverse => save name b xs.reverse (some .none)
-  | .fill => save name b (List.replicate xs.length v) (some .none)
-  | .resize => sized domain name b (element t) xs (← intArg v)
-  | .slice | .packedSlice =>
-    let i ← intArg v
-    let j ← intArg (arg vs 2)
-    let step ← match op with | .packedSlice => pure 1 | _ => intArg (arg vs 3)
-    if step == 0 then throw (.fails "StepZero")
-    let part := slice xs i j step
-    match a with
-    | .array tag _ => bounded name (.array tag part)
-    | _ => save name b part
   | .atIdx k => access name b k xs (← intArg v) (arg vs 2)
   | .member i write => if write then give (seqVal b (xs.set i (cut b v))) else give (arg xs i)
-
-def range (_name : Lean.Name) : Values → Answer
-  | [.int x, .int y, .int z] =>
-    if z == 0 then .error (.fails "StepZero") else
-    let d := if z > 0 then y.toInt - x.toInt else x.toInt - y.toInt
-    let n := (d.toNat + z.toInt.natAbs - 1) / z.toInt.natAbs
-    if n > limit then .error .later
-    else give (.array none ((List.range n).map fun i => num (x.toInt + (i : Nat) * z.toInt)))
-  | _ => .error .later
 
 /-! ## Math values (§4.4.1) -/
 
@@ -949,16 +871,6 @@ def rotate (q v : Vec) (back : Bool) : Except Stop Vec := do
   let uv := cross u v
   return add v (scale (add (scale uv (coord q 3)) (cross u uv)) 2)
 
-def slerp (x y : Vec) (w : Float32) : Except Stop Vec := do
-  unless nearUnit (dot x x) && nearUnit (dot y y) do throw .later
-  let c := dot x y
-  let y := if c < 0 then y.map (-·) else y
-  let (a,b) := if 1 - c.abs > 0.00001 then
-      let angle := c.abs.acos
-      ((((1 - w.toFloat) * angle.toFloat).sin / angle.sin.toFloat).toFloat32, (w * angle).sin / angle.sin)
-    else (1-w, w)
-  return add (scale x a) (scale y b)
-
 def axes (x : V) : Matrix × Vec :=
   match x with
   | .parts .transform3D [m,o] => ((items m).map vec, vec o)
@@ -1003,60 +915,6 @@ def quaternion (m : Matrix) : Except Stop Vec := do
     let s := 0.5/root
     let q := [0,0,0,(a k j - a j k)*s]
     return ((q.set i (root*0.5)).set j ((a j i + a i j)*s)).set k ((a k i + a i k)*s)
-
-def sign (x : Float32) : Float32 := if x < 0 then -1 else if x > 0 then 1 else 0
-def length (v : Vec) := (dot v v).sqrt
-def orientation (m : Matrix) := sign (determinant m)
-
-def frame (m : Matrix) : Except Stop (Vec × Vec) := do
-  let x := unit (column m 0)
-  let v := column m 1
-  let y := unit (sub v (scale x (dot x v)))
-  let v := column m 2
-  let z := unit (sub (sub v (scale x (dot x v))) (scale y (dot y v)))
-  let axes := [x,y,z]
-  let axes := if orientation axes < 0 then axes.map (scale · (-1)) else axes
-  return (← quaternion axes, scale (m.map length) (orientation m))
-
-def flat (m : Matrix) : Float32 × Float32 × Vec :=
-  let x := column m 0
-  let y := column m 1
-  let det := sign (coord x 0 * coord y 1 - coord x 1 * coord y 0)
-  let cos := dot (unit x) (scale (unit y) det)
-  (Float32.atan2 (coord x 1) (coord x 0), (min 1 (max (-1) cos)).acos - OkHsl.pi*0.5, [length x, det * length y])
-
-/-- The angles returned by atan2 span at most one turn (math_funcs.h:509-518). -/
-def angle (x y w : Float32) : Float32 :=
-  let tau := 2 * OkHsl.pi
-  let reduce (x : Float32) := if x.abs < tau then x else x - sign x * tau
-  let d := reduce (y-x)
-  x + (reduce (2*d) - d)*w
-
-def interpolate (x y : V) (w : Float32) : Except Stop V := do
-  let mix (x y : Vec) := add x (scale (sub y x) w)
-  let (a,p) := axes x
-  let (b,q) := axes y
-  match seqType x with
-  | .quaternion => return point .quaternion (← slerp (vec x) (vec y) w)
-  | .basis =>
-    let m := rotation (← slerp (← quaternion a) (← quaternion b) w)
-    let lengths (v : Matrix) := (transpose v).map length
-    let scales := mix (lengths a) (lengths b)
-    return matrix .basis (m.map (fun col => col.zipWith (· * ·) scales)) []
-  | .transform2D =>
-    let (r,k,s) := flat a
-    let (u,h,t) := flat b
-    let rot := angle r u w
-    let skew := rot + angle k h w
-    let size := mix s t
-    return matrix .transform2D [scale [rot.cos, rot.sin] (coord size 0), scale [-skew.sin, skew.cos] (coord size 1)] (mix p q)
-  | _ =>
-    let (r,s) ← frame a
-    let (u,t) ← frame b
-    let rot ← slerp r u w
-    let m := rotation (scale rot (1/length rot))
-    let diagonal := (mix s t).zipIdx.map fun (v,i) => ([0,0,0] : Vec).set i v
-    return matrix .transform3D (diagonal.map (apply m)) (mix p q)
 
 def move (m : Matrix) (o : Vec) (back : Bool) (x : Vec) : Vec :=
   if back then m.map (dot · (if o.isEmpty then x else sub x o))
@@ -1139,64 +997,6 @@ def product (name : Lean.Name) (op : String) (t : Builtin) (x y : V) : Answer :=
 
 end MathValue
 
-/-- Godot 6b1d992, core/math/math_funcs.h:359-364,655-681 and core/typedefs.h:155-172. -/
-def numeric (name : Lean.Name) (op : String) (vs : Values) : Answer := do
-  let x := arg vs 0
-  let y := arg vs 1
-  let z := arg vs 2
-  let real (v : V) := match v with | .float bits => Float.ofBits bits | .int n => n.toFloat | _ => 0
-  let a := real x
-  let b := real y
-  let c := real z
-  match op with
-  | "mini" => give (if intPart x < intPart y then x else y)
-  | "maxi" => give (if intPart x > intPart y then x else y)
-  | "minf" => give (if a < b then x else y)
-  | "maxf" => give (if a > b then x else y)
-  | "clampi" => give (if intPart x < intPart y then y else if intPart x > intPart z then z else x)
-  | "clampf" => give (if a < b then y else if a > c then z else x)
-  | "absi" => give (.int (if intPart x < 0 then -intPart x else intPart x))
-  | "absf" => give (calculated vs a.abs)
-  | "signi" => give (num (if a < 0 then -1 else if a > 0 then 1 else 0))
-  | "signf" => give (flt (if a < 0 then -1 else if a > 0 then 1 else 0))
-  | "floorf" => give (calculated vs a.floor)
-  | "ceilf" => give (calculated vs a.ceil)
-  | "roundf" => give (calculated vs a.round)
-  | "slerp" | "interpolate_with" => MathValue.checkedParts (← MathValue.interpolate x y (realPart z))
-  | "lerpf" => give (calculated vs (a + (b - a) * c))
-  | "wrapi" =>
-    let lo := intPart y
-    let d := intPart z - lo
-    give (.int (if d == 0 then lo else lo + (((intPart x - lo) % d + d) % d)))
-  | "wrapf" =>
-    let d := c - b
-    let v := a - d * ((a - b) / d).floor
-    let eps := (0.00001 : Float)
-    if d.abs < eps || v == c || (v - c).abs < max eps (eps * v.abs) then give y
-    else give (calculated vs v)
-  | _ =>
-    let .parts t xs := x | throw (.missing name)
-    unless vector t || t == .color do throw (.missing name)
-    let parts ← xs.zipIdx.mapM fun (p, i) => do
-      let q := arg (items y) i
-      let upper := arg (items z) i
-      let v := real p
-      match op with
-      | "abs" => return if vecInt t then narrow (if intPart p < 0 then -intPart p else intPart p) else calculated [p] v.abs
-      | "sign" =>
-        let n : Int64 := if v < 0 then -1 else if v > 0 then 1 else 0
-        return if vecInt t then .int n else flt n.toFloat
-      | "floor" => return calculated [p] v.floor
-      | "ceil" => return calculated [p] v.ceil
-      | "round" => return calculated [p] v.round
-      | "clamp" => return if v < real q then q else if v > real upper then upper else p
-      | "snapped" =>
-        let r := snap v (real q)
-        return if vecInt t then narrow r.toInt64 else calculated [p,q] r.toFloat32.toFloat
-      | "lerp" => return calculated [p,q,z] (realPart p + (realPart q - realPart p) * realPart z).toFloat
-      | _ => throw (.missing name)
-    give (.parts t parts)
-
 def math (name : Lean.Name) (op : String) (r : Ty) (vs : Values) : Answer := do
   let x := arg vs 0
   let y := arg vs 1
@@ -1216,67 +1016,8 @@ def math (name : Lean.Name) (op : String) (r : Ty) (vs : Values) : Answer := do
     if vecInt b && Builtin.Host.needsDivisor op && !nonzero y then throw (.fails "IntDivByZero")
     MathValue.product name op b x y
   | _ =>
-    if seqType x == .color && !["lerp","clamp"].contains op then colorMember op (items x) y
-    else numeric name op vs
-
-/-! ## Text (§6.4.2) -/
-
-def scalarChar (n : Int64) : Option Char :=
-  if n < 0 || n > 0x10ffff || (n ≥ 0xd800 && n ≤ 0xdfff) then none
-  else some (Char.ofNat n.toInt.toNat)
-
-/-- Godot 6b1d992, core/string/ustring.cpp:4489-4503. -/
-def quote (s : String) : String :=
-  let escape (c : Char) := match c.toNat with
-    | 7 => "\\a" | 8 => "\\b" | 12 => "\\f" | 10 => "\\n" | 13 => "\\r"
-    | 9 => "\\t" | 11 => "\\v" | 39 => "\\'" | 34 => "\\\"" | 92 => "\\\\"
-    | _ => String.singleton c
-  s.foldl (fun a c => a ++ escape c) "\"" ++ "\""
-
-def checkedText (_name : Lean.Name) (s : String) : Except Stop String :=
-  if s.length > limit then .error .later else .ok s
-
-/-- Godot 6b1d992, core/string/ustring.cpp:2268-2311,2365-2578. -/
-def readInt (s : String) : Int64 := Id.run do
-  let mut n := 0
-  let mut negative := false
-  let mut digits := 0
-  for c in s.toList do
-    if c == '.' then break
-    if c.isDigit then
-      n := 10*n + (c.toNat - 48)
-      digits := digits + 1
-      if digits > 19 && n > (if negative then 2^63 else 2^63 - 1 : Nat) then
-        return if negative then -9223372036854775808 else 9223372036854775807
-    else if n == 0 && c == '-' then negative := !negative
-  return if negative then -n.toUInt64.toInt64 else n.toUInt64.toInt64
-
-def readFloat (s : String) : Float :=
-  let sign : List Char → Bool × List Char
-    | '-' :: rest => (true,rest)
-    | '+' :: rest => (false,rest)
-    | rest => (false,rest)
-  let digits (cs : List Char) := cs.foldl (fun n c => n * 10 + (c.toNat - 48)) 0
-  let (negative, cs) := sign (s.toList.dropWhile fun c => [' ', '\t', '\n'].contains c)
-  let before := cs.takeWhile Char.isDigit
-  let tail := cs.drop before.length
-  let (after,tail) := match tail with
-    | '.' :: rest => let ds := rest.takeWhile Char.isDigit; (ds, rest.drop ds.length)
-    | _ => ([],tail)
-  let ds := (before ++ after).take 18
-  let frac := (digits ds).toUInt64.toFloat
-  let shift : Int := (before.length : Int) - ds.length
-  let exp : Int := match tail with
-    | 'e' :: rest | 'E' :: rest =>
-      let (neg,rest) := sign rest
-      let ns := rest.takeWhile Char.isDigit
-      let n : Int := digits ((ns.dropWhile (· == '0')).take 9)
-      if ns.isEmpty then 0 else if neg then shift - n else shift + n
-    | _ => shift
-  let powers : List Float := [10,100,1e4,1e8,1e16,1e32,1e64,1e128,1e256]
-  let factor := powers.zipIdx.foldl (fun n (p,i) => if (min 511 exp.natAbs).testBit i then n*p else n) 1
-  let x := if ds.isEmpty then 0 else if exp < 0 then frac / factor else frac * factor
-  if negative then -x else x
+    if seqType x == .color then colorMember op (items x) y
+    else throw .later
 
 def nodePath (s : String) : String :=
   let parts := s.splitOn ":"
@@ -1286,268 +1027,25 @@ def nodePath (s : String) : String :=
   let props := if s.endsWith ":" then parts.tail.dropLast else parts.tail
   if props.any (·.isEmpty) then "" else ":".intercalate ((root ++ "/".intercalate names) :: props)
 
-/-- Godot 6b1d992, core/string/ustring.cpp:1411-1503,1578-1622. Round the
-binary fraction once at the requested decimal place, with ties to even. -/
-def fixed (x : Float) (digits : Nat) : String :=
-  let bits := x.abs.toBits.toNat
-  let exp := bits / 2^52
-  let mantissa := bits % 2^52 + if exp == 0 then 0 else 2^52
-  let places := min 32 digits
-  let unit : Int := (max 1 exp : Nat) - (1075 : Int)
-  let num := mantissa * 10^places * 2^unit.toNat
-  let den := 2^(-unit).toNat
-  let whole := num / den
-  let rest := 2 * (num % den)
-  let rounded := if rest > den || (rest == den && whole % 2 == 1) then whole + 1 else whole
-  let base := 10^places
-  let high := toString (rounded / base)
-  if digits == 0 then high else
-  let low := ((toString (base + rounded % base)).drop 1).toString
-  let printed := (low.take (323 - high.length)).toString
-  high ++ "." ++ printed ++ String.ofList (List.replicate (digits - printed.length) '0')
-
-def realText (x : Float) (single trailing : Bool) (color := false) : String := Id.run do
-  if x.isNaN then return "nan"
-  let sign := if x.toBits.toNat.testBit 63 then "-" else ""
-  if x.isInf then return sign ++ "inf"
-  if !color && fits x && x.toInt64.toFloat == x then
-    return toString x.toInt64 ++ (if trailing then ".0" else "")
-  let order := if x.abs > 10 then
-      if single then x.abs.toFloat32.log10.floor.toUInt64.toNat else x.abs.log10.floor.toUInt64.toNat
-    else 0
-  let digits := if color then 4 else if single && order ≤ 6 then 6-order else if order ≤ 14 then 14-order else 6
-  let s := fixed x digits
-  if digits == 0 then return sign ++ s
-  let s := (s.dropEndWhile (· == '0')).toString
-  return sign ++ (if s.endsWith "." then s ++ "0" else s)
-
-def mathText (b : Builtin) (xs : Values) : String :=
-  let real (v : V) := realText (realPart v).toFloat true (b != .quaternion && b != .plane) (b == .color)
-  let tuple (vs : Values) := "(" ++ String.intercalate ", " (vs.map fun v => match v with
-    | .int n => toString n
-    | _ => real v) ++ ")"
-  let axis (v : V) := "(" ++ String.intercalate ", " ((items v).map fun x => match x with
-    | .int n => toString n
-    | _ => realText (realPart x).toFloat true true) ++ ")"
-  let labels := match b with
-    | .rect2 | .rect2i | .aabb => ["P","S"]
-    | .transform2D => ["X","Y","O"]
-    | .transform3D => ["X","Y","Z","O"]
-    | .basis => ["X","Y","Z"]
-    | .projection => ["X","Y","Z","W"]
-    | .plane => ["N","D"]
-    | _ => []
-  if labels.isEmpty then tuple xs else
-  let vs := if b == .transform3D then items (arg xs 0) ++ xs.drop 1 else xs
-  let shown := labels.zipWith (fun label v => label ++ ": " ++ if label == "D" then real v else axis v) vs
-  "[" ++ String.intercalate ", " shown ++ "]"
-
-def display (domain : Domain) (name : Lean.Name) (t : Ty) (inside : Bool) (v : V) : Except Stop String :=
-  showVal t inside v ""
-where
-  showVal (t : Ty) (inside : Bool) (v : V) (out : String) : Except Stop String := do
-    if out.length > limit then throw .later
-    match v with
-    | .later => throw .later
-    | .none => return out ++ (if t matches .option _ then "None" else "<null>")
-    | .bool b => return out ++ toString b
-    | .int n | .enum_ _ n => return out ++ toString n.toInt
-    | .float u => return out ++ realText (.ofBits u) false true
-    | .fields d xs =>
-      let args := match t with | .struct_ _ args | .enum_ _ args => args | _ => []
-      let (owner, tag, fs) := domain.layout d args
-      let title := if tag.isEmpty then owner else owner ++ "." ++ tag
-      if xs.isEmpty && (t matches .enum_ ..) then return out ++ title
-      return (← showFields fs xs (out ++ title ++ "(")).push ')'
-    | .string s => return out ++ (if inside then quote s else s)
-    | .stringName s => return out ++ (if inside then "&" ++ quote s else s)
-    | .nodePath s => return out ++ (if inside then "^" ++ quote s else s)
-    | .some x =>
-      let u := match t with | .option u => u | _ => TyN.variant
-      return (← showVal u true x (out ++ "Some(")).push ')'
-    | .ok x =>
-      let u := match t with | .result u _ => u | _ => TyN.variant
-      return (← showVal u true x (out ++ "Ok(")).push ')'
-    | .err x =>
-      let u := match t with | .result _ u => u | _ => TyN.variant
-      return (← showVal u true x (out ++ "Err(")).push ')'
-    | .array _ xs => return (← showItems (element t) xs (out.push '[')).push ']'
-    | .dict _ ps =>
-      let (k, u) := match t with | .dict k u => (k, u) | _ => (.variant, .variant)
-      return (← showPairs k u ps (out ++ "{ ")) ++ " }"
-    | .parts b xs =>
-      -- Godot 6b1d992, core/variant/variant.cpp:1751-1762, core/variant/callable.cpp:351-357,518-529.
-      if b == .rid then return out ++ "RID(0)"
-      if b == .bareCallable then return out ++ "null::null"
-      if b == .bareSignal then return out ++ "null::[signal]"
-      if b.elem?.isSome then return (← showItems (element (.builtin b)) xs (out.push '[')).push ']'
-      return out ++ mathText b xs
-    | _ => throw (.missing name)
-  showFields (fs : List (String × Ty)) (xs : Values) (out : String) : Except Stop String := do
-    match fs, xs with
-    | [], [] => return out
-    | (x,t) :: fs, v :: xs =>
-      let s ← showVal t true v (out ++ x ++ " = ")
-      showFields fs xs (if xs.isEmpty then s else s ++ ", ")
-    | _, _ => throw (.missing name)
-  showItems (t : Ty) (xs : Values) (out : String) : Except Stop String := do
-    match xs with
-    | [] => return out
-    | x :: xs =>
-      let s ← showVal t true x out
-      showItems t xs (if xs.isEmpty then s else s ++ ", ")
-  showPairs (k t : Ty) (ps : Entries) (out : String) : Except Stop String := do
-    match ps with
-    | [] => return out
-    | (x, y) :: ps =>
-      let s ← showVal k true x out
-      let s ← showVal t true y (s ++ ": ")
-      showPairs k t ps (if ps.isEmpty then s else s ++ ", ")
-
-/- Format directives follow Godot 6b1d992, core/string/ustring.cpp:5197-5618.
-   Width and precision saturate one beyond the output bound before any padding is made. -/
-
-structure Format where
-  width : Nat := 0
-  precision : Option Nat := none
-  index : Option Nat := none
-  left : Bool := false
-  plus : Bool := false
-  zeros : Bool := false
-  unsigned : Bool := false
-
-def formatError := Stop.fails "FormatArgs"
-
-def pad (_name : Lean.Name) (f : Format) (s : String) (number neg : Bool) : Except Stop String := do
-  if f.width > limit then throw .later
-  let sign := if neg then "-" else if number && f.plus then "+" else ""
-  let zeros := number && f.zeros
-  let padding := String.ofList (List.replicate (f.width - s.length - sign.length) (if zeros then '0' else ' '))
-  if f.left then return sign ++ s ++ padding
-  if zeros then return sign ++ padding ++ s
-  return padding ++ sign ++ s
-
-def decimal (name : Lean.Name) (f : Format) (x : Float) (negative : Bool) : Except Stop String := do
-  let prec := f.precision.getD 6
-  if prec > limit then throw .later
-  let s := if x.isNaN then "nan" else if x.isInf then "inf" else fixed x prec
-  pad name { f with zeros := f.zeros && x.isFinite } s true negative
-
-def formatInt : V → Except Stop Int64
-  | .int n => .ok n
-  | .float u => .ok (if fits (.ofBits u) then (Float.ofBits u).toInt64 else -9223372036854775808)
-  | _ => .error formatError
-
-def formatValue (domain : Domain) (name : Lean.Name) (f : Format) (c : Char) (v : V) : Except Stop String := do
-  match c with
-  | 'd' | 'o' | 'x' | 'X' =>
-    let n ← formatInt v
-    let base := if c == 'd' then 10 else if c == 'o' then 8 else 16
-    let mag := if !f.unsigned then n.toInt.natAbs
-      else if base == 16 && n < 0 && n ≥ -2147483648 then n.toUInt64.toUInt32.toNat else n.toUInt64.toNat
-    let s := String.ofList (Nat.toDigits base mag)
-    pad name f (if c == 'X' then s.toUpper else s.toLower) true (!f.unsigned && n < 0)
-  | 's' => pad name f (← display domain name .variant false v) false false
-  | 'c' =>
-    let s ← match v with
-      | .int _ | .float _ => do
-        let some ch := scalarChar (← formatInt v).toInt32.toInt64 | throw formatError
-        pure (String.singleton ch)
-      | .string s => if s.length == 1 then pure s else throw formatError
-      | _ => throw formatError
-    pad name f s false false
-  | 'f' =>
-    match v with
-    | .int n => decimal name f n.toFloat (n < 0)
-    | .float u => decimal name f (.ofBits u) (u.toNat.testBit 63)
-    | _ => throw formatError
-  | 'v' =>
-    let .parts b xs := v | throw formatError
-    if !vector b then throw formatError
-    let ss ← xs.mapM fun x => decimal name {f with plus := false} (realPart x).toFloat (realPart x < 0)
-    return "(" ++ String.intercalate ", " ss ++ ")"
-  | _ => throw formatError
-
-def format (domain : Domain) (name : Lean.Name) (s : String) (args : Array V) : Except Stop String := do
-  let mut used := Array.replicate args.size false
-  let mut next := 0
-  let mut out := ""
-  let mut spec : Option Format := none
-  for c in s.toList do
-    if out.length > limit then throw .later
-    match spec with
-    | none => if c == '%' then spec := some {} else out := out.push c
-    | some f =>
-      match c with
-      | '%' => out := out.push '%'; spec := none
-      | '-' => spec := some {f with left := true}
-      | '+' => spec := some {f with plus := true}
-      | 'u' => spec := some {f with unsigned := true}
-      | '.' =>
-        if f.precision.isSome then throw formatError
-        spec := some {f with precision := some 0}
-      | '$' =>
-        spec := some {f with width := 0, zeros := false, index := if f.width > 0 then some (f.width - 1) else f.index}
-      | _ =>
-        if c.isDigit then
-          let more (n : Nat) := min (limit + 1) (10 * n + (c.toNat - 48))
-          if let some p := f.precision then spec := some {f with precision := some (more p)}
-          else if c == '0' && f.width == 0 then spec := some {f with zeros := !f.left}
-          else spec := some {f with width := more f.width}
-        else
-          let idx := f.index.getD next
-          let some v := args[idx]? | throw formatError
-          if f.index.isNone then next := next + 1
-          used := used.setIfInBounds idx true
-          if c == '*' then
-            let size := (← formatInt v).toInt32.toInt.toNat
-            if f.precision.isSome then spec := some {f with precision := some size}
-            else spec := some {f with width := size}
-          else
-            out := out ++ (← formatValue domain name f c v)
-            spec := none
-  if spec.isSome || !used.all id then throw formatError
-  return out
-
-def texts (domain : Domain) (name : Lean.Name) (t : Ty) (vs : Values) : Answer := do
-  let text (s : String) : Answer := do give (.string (← checkedText name s))
+def texts (name : Lean.Name) (vs : Values) : Answer := do
   match name, vs with
-  | `String.to_int, [.string s] => give (.int (readInt s))
-  | `String.to_float, [.string s] => give (flt (readFloat s))
-  | `String.new, [] => text ""
+  | `String.new, [] => give (.string "")
   | `StringName.new, [] => give (.stringName "")
   | `NodePath.new, [] => give (.nodePath "")
-  | `String.new.String, [.string s] | `String.new.StringName, [.stringName s] | `String.new.NodePath, [.nodePath s] => text s
+  | `String.new.String, [.string s] | `String.new.StringName, [.stringName s] | `String.new.NodePath, [.nodePath s] => give (.string s)
   | `StringName.new.String, [.string s] | `StringName.new.StringName, [.stringName s] => give (.stringName s)
   | `NodePath.new.String, [.string s] | `NodePath.new.NodePath, [.nodePath s] => give (.nodePath (nodePath s))
-  | `text.length, [.string s] => give (num s.length)
   | `text.eq, [.string s, .string u] => give (.bool (s == u))
   | `text.less, [.string s, .string u] => give (.bool (s < u))
-  | `text.concat, [.string s, .string u] =>
-    if s.length + u.length > limit then throw .later
-    give (.string (s ++ u))
-  | `text.name, [.string s] => give (.stringName (← checkedText name s))
-  | `text.path, [.string s] => give (.nodePath (nodePath (← checkedText name s)))
-  | `text.of_name, [.stringName s] | `text.of_path, [.nodePath s] => text s
-  | `text.char, [.int n] =>
-    let some c := scalarChar n | throw (.fails "CharCode")
-    text (String.singleton c)
-  | `text.ord, [.string s] =>
-    let [c] := s.toList | throw (.fails "OrdLength")
-    give (num c.toNat)
+  | `text.concat, [.string s, .string u] => give (.string (s ++ u))
+  | `text.name, [.string s] => give (.stringName s)
+  | `text.path, [.string s] => give (.nodePath (nodePath s))
+  | `text.of_name, [.stringName s] | `text.of_path, [.nodePath s] => give (.string s)
   | `text.at, [.string s, .int i] =>
     let j := relative s.length i.toInt
     if j < 0 then throw (.fails "IndexOutOfRange")
     let some c := s.toList[j.toNat]? | throw (.fails "IndexOutOfRange")
-    text (String.singleton c)
-  | `text.format, [.string s, .array _ xs] => text (← format domain name s xs.toArray)
-  -- Godot 6b1d992, core/string/ustring.cpp:3036-3045,3933-3946.
-  | `String.contains, [.string s, .string q] => give (.bool (!q.isEmpty && s.contains q))
-  | `String.repeat, [.string s, .int n] =>
-    if s.isEmpty then text "" else do
-      if s.length * n.toInt.toNat > limit then throw .later
-      text (String.join (List.replicate n.toInt.toNat s))
-  | `value.text, [x] => text (← display domain name t false x)
+    give (.string (String.singleton c))
   | _, _ => throw .later
 
 /-! ## Dictionary reads and writes
@@ -1600,47 +1098,25 @@ def seek (raw : Bool) (k : V) (i : Nat) : Entries → Except Stop Nat
 def pairAt (ps : Entries) (i : Nat) : V × V := ps[i]?.getD (.none, .none)
 
 def store (_name : Lean.Name) (v : V) (ps : Entries) : Answer :=
-  if ps.length > limit then .error .later else give v (.dict none ps)
-
-/-- Values never participate in has_all. Index the keys once for all the probes. -/
-def hasAll (name : Lean.Name) : Values → Answer
-  | [.array _ keys, .array _ queries] =>
-    let index := keys.foldl (fun (bs : Std.HashMap UInt64 Values) k =>
-      let h := keyHash k
-      bs.insert h (k :: bs.getD h [])) {}
-    let raw := isRaw name
-    give (.bool (queries.all fun q => (index.getD (keyHash q) []).any fun k =>
-      (sameKey raw k q).toOption == some true))
-  | _ => .error .later
+  give v (.dict none ps)
 
 inductive DictOp where
-  | size | keys | values | copy | swap | find | lock | has | hasAll | get | read | set | put | erase | ensure | putIfAbsent
+  | copy | lock | read | find | set
 
-def found (domain : Domain) (name : Lean.Name) (op : DictOp) (t : Ty) (ps : Entries) (k v : V) (i : Nat) : Answer :=
+def found (name : Lean.Name) (op : DictOp) (ps : Entries) (k v : V) (i : Nat) : Answer :=
   let p := pairAt ps i
   if i < ps.length then
     match op with
-    | .find => give (.some p.1)
     | .lock => give p.1
-    | .has => give (.bool true)
-    | .get => give (.some p.2)
     | .read => give p.2
+    | .find => give (.some p.2)
     | .set => store name .none (ps.set i (p.1, v))
-    | .put => store name (.some p.2) (ps.set i (p.1, v))
-    | .erase => store name (.bool true) (ps.eraseIdx i)
-    | .ensure | .putIfAbsent => give p.2 (.dict none ps)
     | _ => .error .later
   else
     match op with
-    | .find | .get => give .none
-    | .has => give (.bool false)
     | .read | .lock => .error (.fails "KeyMissing")
-    | .set | .put => store name .none (ps ++ [(k, v)])
-    | .putIfAbsent => store name v (ps ++ [(k, v)])
-    | .ensure => do
-      let d ← defaultValue domain name t
-      store name d (ps ++ [(k, d)])
-    | .erase => give (.bool false) (.dict none ps)
+    | .find => give .none
+    | .set => store name .none (ps ++ [(k, v)])
     | _ => .error .later
 
 /-! ## Conversion, bulk writes and ordering (§4.5.1) -/
@@ -1697,63 +1173,33 @@ def receive (domain : Domain) (name : Lean.Name) (s t : Ty) (x : V) : Except Sto
   | _, _ => throw (.fails "ElementType")
 termination_by structural t
 
-def table (domain : Domain) (name : Lean.Name) (t : Ty) (op : DictOp) (vs : Values) : Answer := do
+def table (domain : Domain) (name : Lean.Name) (op : DictOp) (vs : Values) : Answer := do
   let _ ← head (arg vs 0)
   let ps := entries (arg vs 0)
   let mut k := arg vs 1
-  -- A bare view may retain a key tag. A successful reception is
-  -- enough for lookup. Other host conversions are not folded.
   if isRaw name then
     if let .dict (some (key, _)) _ := arg vs 0 then
       let accept (x : V) : Except Stop V := (receive domain name .variant key.ty x).mapError fun _ => .missing name
-      match op with
-      | .has | .get | .read | .erase => k ← accept k
-      | .hasAll =>
-        let .array tag xs := k | throw .later
-        k := .array tag (← xs.mapM accept)
-      | _ => pure ()
+      if op matches .read | .find then k ← accept k
   match op with
-  | .size => give (num ps.length)
-  | .keys => save name .bareArray (ps.map Prod.fst)
-  | .hasAll => strict (hasAll name) [.array none (ps.map Prod.fst), k]
-  | .values => save name .bareArray (ps.map Prod.snd)
-  | .copy => bounded name (arg vs 0)
-  | .swap =>
-    let _ ← head k
-    store name (.dict none ps) (entries k)
-  | _ => found domain name op t ps k (arg vs 2) (← seek (isRaw name) k 0 ps)
-
-inductive Transfer where
-  | pack | append | assign
+  | .copy => give (arg vs 0)
+  | _ => found name op ps k (arg vs 2) (← seek (isRaw name) k 0 ps)
 
 def transferItem (domain : Domain) (name : Lean.Name) (b : Builtin) (s t : Ty) (v : V) : Except Stop V :=
   if s == t then .ok (cut b v)
   else if ready v then (receive domain name s t v).map (cut b)
   else .error .later
 
-def transferItems (domain : Domain) (name : Lean.Name) (b : Builtin) (s t : Ty) (write : Bool) (start xs : Values) : Answer := do
-  if start.length + xs.length > limit then throw .later
-  let more ← xs.mapM (transferItem domain name b s t)
-  save name b (start ++ more) (if write then some .none else none)
+def transferItems (domain : Domain) (name : Lean.Name) (b : Builtin) (s t : Ty) (xs : Values) : Answer := do
+  save name b (← xs.mapM (transferItem domain name b s t))
 
-/-- A bare source can fail on any item. Check in order, even when the next item
-will only be known on load. -/
-def transfer (domain : Domain) (name : Lean.Name) (op : Transfer) (ps : List Ty) (r : Ty) (vs : Values) : Answer := do
+def transfer (domain : Domain) (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Values) : Answer := do
   let t := element (ps.headD .void)
   let a := vs.headD (.array none [])
   let _ ← head a
-  match op with
-  | .pack =>
-    let b := match r with | .builtin b => b | _ => Builtin.bareArray
-    transferItems domain name b t (element r) false [] (items a)
-  | .assign | .append =>
-    let v := arg vs 1
-    let _ ← head v
-    let s := element (ps[1]?.getD .void)
-    let start := match op with | .append => items a | _ => []
-    transferItems domain name .bareArray s t true start (items v)
+  let b := match r with | .builtin b => b | _ => Builtin.bareArray
+  transferItems domain name b t (element r) (items a)
 
-/-- Select the same one-argument conversion for a Variant that holds a known value (§3.1.2). -/
 def fromVariant (domain : Domain) (name : Lean.Name) (r : Ty) (x : V) : Answer := do
   let .builtin b := r | throw (.missing name)
   if kind x == kindId b then return ← give x
@@ -1766,17 +1212,15 @@ def fromVariant (domain : Domain) (name : Lean.Name) (r : Ty) (x : V) : Answer :
   | .bool, .float u => give (.bool (Float.ofBits u != 0))
   | _, .string s | _, .stringName s | _, .nodePath s =>
     match b with
-    | .int => give (.int (readInt s))
-    | .float => give (flt (readFloat s))
+    | .int | .float | .color => throw .later
     | .string => give (.string s)
     | .stringName => give (.stringName s)
     | .nodePath => give (.nodePath (nodePath s))
-    | .color => throw .later
     | _ => throw (.fails "ConstructFailed")
   | .bareArray, .parts t xs => if t.elem?.isSome then give (.array none xs) else throw (.fails "ConstructFailed")
   | _, .array _ xs =>
     let some t := b.elem? | throw (.fails "ConstructFailed")
-    transferItems domain name b .variant (.builtin t) false [] xs
+    transferItems domain name b .variant (.builtin t) xs
   | .projection, .parts .basis _ => give (← makeMath b [.parts .transform3D [x, zero .vector3]])
   | .transform3D, .parts .basis _ => give (.parts .transform3D [x, zero .vector3])
   | .projection, .parts .transform2D [u,v,o] | .transform3D, .parts .transform2D [u,v,o] =>
@@ -1793,45 +1237,10 @@ def fromVariant (domain : Domain) (name : Lean.Name) (r : Ty) (x : V) : Answer :
     give (← makeMath b [x])
   | _, _ => throw (.fails "ConstructFailed")
 
-def less (a b : V) : Bool := (cmp false a b).toOption == some .lt
-
-def bsearch (xs : Array V) (x : V) (before : Bool) (lo n : Nat) : Nat :=
-  if n = 0 then lo else
-    let m := n / 2
-    let y := xs[lo + m]?.getD .none
-    if (if before then less y x else !less x y) then
-      bsearch xs x before (lo + m + 1) (n - m - 1)
-    else bsearch xs x before lo m
-termination_by n
-decreasing_by all_goals omega
-
-def arrays (name : Lean.Name) (op : String) (vs : Values) : Answer := do
-  let a := arg vs 0
-  let v := arg vs 1
-  let xs := items a
-  let b := seqType a
-  match op with
-  | "is_empty" => give (.bool xs.isEmpty)
-  | "clear" => save name b [] (some .none)
-  | "fill" => save name b (List.replicate xs.length (cut b v)) (some .none)
-  | "sort" => save name b (xs.mergeSort fun x y => !less y x) (some .none)
-  | "bsearch" =>
-    let before := arg vs 2 != .bool false
-    give (num (bsearch xs.toArray v before 0 xs.length))
-  | "extreme" =>
-    let x :: tail := xs | throw (.fails "EmptyContainer")
-    let high := v == .bool true
-    give (tail.foldl (fun best y => if (if high then less best y else less y best) then y else best) x)
-  | _ => throw .later
-
-
-
-/-- Entries in their order, which are found by the hash of the key. -/
 structure Index where
   entries : Array (V × V) := #[]
   at_     : Std.HashMap UInt64 (List Nat) := {}
 
-/-- An entry whose key is there keeps that key. -/
 def Index.put (raw overwrite : Bool) (t : Index) (k v : V) : Index :=
   let h := keyHash k
   let bucket := t.at_.getD h []
@@ -1841,146 +1250,16 @@ def Index.put (raw overwrite : Bool) (t : Index) (k v : V) : Index :=
 
 def Index.of (raw : Bool) (ps : Entries) : Index := ps.foldl (fun t (k, v) => t.put raw true k v) {}
 
-/-- The dictionary that is written out from `ps`. -/
 def written (name : Lean.Name) (ps : Entries) : Answer := do
   if ps.length > 1 && !ps.all (ready ·.1) then throw .later
   store name .none (Index.of (isRaw name) ps).entries.toList
 
-def mergeEntries (domain : Domain) (name : Lean.Name) (raw : Bool) (fromTy toTy : Ty) (initial incoming : Entries) (overwrite : Bool) :
-    Except Stop Entries := do
-  let (s, t) := fieldsOf fromTy
-  let (k, v) := fieldsOf toTy
-  let mut all := Index.of raw initial
-  for (a, b) in incoming do
-    all := all.put raw overwrite (← receive domain name s k a) (← receive domain name t v b)
-    if all.entries.size > limit then throw .later
-  return all.entries.toList
-
-def dictBulk (domain : Domain) (name : Lean.Name) (ps : List Ty) (vs : Values) : Answer := do
-  let t := ps.headD .void
-  let s := ps[1]?.getD .void
-  let a := arg vs 0
-  let v := arg vs 1
-  let es := entries a
-  match name with
-  | `dict.assign | `dict.merge =>
-    let assign := name == `dict.assign
-    let tag := match a with | .dict label _ => label | _ => none
-    let dest := match tag with | some (k, v) => TyN.dict k.ty v.ty | none => t
-    let ys ← mergeEntries domain name tag.isSome s dest (if assign then [] else es) (entries v) (assign || arg vs 2 == .bool true)
-    give .none (.dict tag ys)
-  | `dict.sort => store name .none (es.mergeSort fun x y => !less y.1 x.1)
-  | _ => throw .later
-
-/- Encoding of data carried directly in the row types (§6.4.1). -/
-def tagged (tag field : String) (v : V) : V :=
-  .dict none [(.string "$variant", .string tag), (.string field, v)]
-
-mutual
-def encode (domain : Domain) (name : Lean.Name) (t : Ty) (x : V) : Except Stop V := do
-  -- Native containers cross unchanged, including the tags of an empty one.
-  if (x matches .array .. | .dict ..) && domain.native t then return nativeAs t x
-  match x with
-  | .some a =>
-    let .option u := t | throw .later
-    let v ← encode domain name u a
-    return if u matches .variant | .option _ then tagged "Some" "value" v else v
-  | .ok a =>
-    let .result u _ := t | throw .later
-    return tagged "Ok" "value" (← encode domain name u a)
-  | .err a =>
-    let .result _ u := t | throw .later
-    return tagged "Err" "error" (← encode domain name u a)
-  | .fields d xs =>
-    let args := match t with | .struct_ _ args | .enum_ _ args => args | _ => []
-    let (_,tag,fs) := domain.layout d args
-    let head := if tag.isEmpty then [] else [(ConstVal.string "$variant", ConstVal.string tag)]
-    return .dict none (head ++ (← encodeFields domain name fs xs))
-  | .array _ xs =>
-    if xs.length > limit then throw .later
-    return .array none (← encodeItems domain name (element t) xs [])
-  | .dict _ ps =>
-    if ps.length > limit then throw .later
-    let (k,v) := fieldsOf t
-    return .dict none (← encodePairs domain name k v ps {} [])
-  | _ => return native x
-
-def encodeFields (domain : Domain) (name : Lean.Name) : List (String × Ty) → Values → Except Stop Entries
-  | [], [] => .ok []
-  | (x,t) :: fs, v :: vs => do
-    return (.string x, ← encode domain name t v) :: (← encodeFields domain name fs vs)
-  | _, _ => .error (.missing name)
-
-def encodeItems (domain : Domain) (name : Lean.Name) (t : Ty) : Values → Values → Except Stop Values
-  | [], acc => .ok acc.reverse
-  | x :: xs, acc => do encodeItems domain name t xs ((← encode domain name t x) :: acc)
-
-def encodePairs (domain : Domain) (name : Lean.Name) (k v : Ty) : Entries → Buckets → Entries → Except Stop Entries
-  | [], _, acc => .ok acc.reverse
-  | (x, y) :: ps, seen, acc => do
-    let a ← encode domain name k x
-    let b ← encode domain name v y
-    let h := keyHash a
-    let bucket := seen.getD h []
-    if (← seek true a 0 bucket) < bucket.length then throw (.fails "EncodeFailed")
-    encodePairs domain name k v ps (seen.insert h ((a,b) :: bucket)) ((a,b) :: acc)
-end
-
-/-! ## Searches
-
-Compare only the positions visited by the search. In particular, an unknown value
-after the first match cannot keep that match from being returned. -/
-inductive Search where
-  | find | rfind | has | count | erase | findKey
-  deriving DecidableEq
-
-def matchesAt (t s : Ty) (x y : V) : Except Stop Bool := do
-  if t == s && t.peel.2 != .variant then return (← cmp false x y) == .eq
-  if ready x && ready y then equalAt t s x y else .error .later
-
-def scan (t s : Ty) (needle : V) (count : Bool) (i : Nat) : Values → Except Stop Nat
-  | [] => .ok i
-  | x :: xs => do
-    let hit ← matchesAt t s x needle
-    if count then scan t s needle true (if hit then i + 1 else i) xs
-    else if hit then return i
-    else scan t s needle false (i + 1) xs
-
-def fromIndex (op : Search) (n : Nat) (from_ : Int) : Nat :=
-  if op == .rfind then
-    let i := relative n from_
-    if i < 0 || i ≥ n then 0 else n - 1 - i.toNat
-  else if from_ < 0 then n else from_.toNat
-
-def search (name : Lean.Name) (op : Search) (ts : List Ty) (vs : Values) : Answer := do
-  let a := arg vs 0
-  let _ ← head a
-  let xs := if op == .findKey then (entries a).map Prod.snd else items a
-  let t := if op == .findKey then (fieldsOf (ts.headD .void)).2 else element (ts.headD .void)
-  let index : Except Stop Int := if op == .find || op == .rfind then intArg (arg vs 2) else pure 0
-  let start ← index
-  let start := if op == .find && (a matches .parts ..) then relative xs.length start else start
-  let i := fromIndex op xs.length start
-  let j ← scan t (ts[1]?.getD t) (arg vs 1) (op == .count) i
-    ((if op == .rfind then xs.reverse else xs).drop i)
-  let found := decide (j < xs.length)
-  match op with
-  | .count => give (num j)
-  | .has => give (.bool found)
-  | .erase => save name .bareArray (xs.take j ++ xs.drop (j + 1)) (some .none)
-  | .findKey => give (if found then .some (pairAt (entries a) j).1 else .none)
-  | .find | .rfind =>
-    give (num (if found then (if op == .rfind then (xs.length - 1 - j : Nat) else j : Nat) else (-1 : Int)))
-
-/-! ## Dispatch -/
-
 inductive Rule where
-  | effect | engine | intrinsic | unavailable | compute | make
+  | effect | engine | unavailable | compute | make
   | build (op : Construct)
   | sequence (op : SeqOp)
   | table (op : DictOp)
-  | search (op : Search)
-  | transfer (op : Transfer)
+  | transfer
   | compare (op : String)
 
 def hostOp : Lean.Name → String
@@ -1995,26 +1274,11 @@ def owner : Lean.Name → String
 
 def packedRule (op : String) : Rule :=
   match op with
-  | "size" => .sequence .size
-  | "add" => .sequence .concat
-  | "append_array" => .sequence .append
-  | "append" | "push_back" => .sequence .push
   | "get" => .sequence (.atIdx .read)
   | "set" => .sequence (.atIdx .write)
-  | "insert" => .sequence (.atIdx .insert)
-  | "remove_at" => .sequence (.atIdx .remove)
-  | "resize" => .sequence .resize
-  | "reverse" => .sequence .reverse
-  | "duplicate" => .sequence .copy
-  | "slice" => .sequence .packedSlice
   | "eq" | "lt" | "le" => .compare op
-  | "has" => .search .has
-  | "find" => .search .find
-  | "rfind" => .search .rfind
-  | "count" => .search .count
-  | "new" => .transfer .pack
+  | "new" => .transfer
   | "mul" => .compute
-  | "bsearch" | "sort" | "is_empty" | "fill" | "clear" => .compute
   | "pick_random" => .effect
   | _ => .engine
 
@@ -2030,7 +1294,6 @@ def mathRule (op : String) : Rule :=
     | _ => .engine
   match op with
   | "eq" | "lt" | "le" => .compare op
-  | "abs" | "sign" | "floor" | "ceil" | "round" | "clamp" | "lerp" | "snapped" | "slerp" | "interpolate_with" => .intrinsic
   | "add" | "sub" | "mul" | "div" | "mod" | "neg" | "new" | "divisorOk" => .compute
   | _ => if op.startsWith "with_" then member (op.drop 5).toString true else member op false
 
@@ -2047,8 +1310,6 @@ def hostRule (name : Lean.Name) : Rule :=
   | "String" | "StringName" | "NodePath" => if op == "new" then .compute else .engine
   | "RID" | "Dictionary" | "Array" => .engine
   | "util" => if Builtin.Host.stateful.contains op then .effect else match op with
-    | "mini" | "maxi" | "minf" | "maxf" | "clampi" | "clampf"
-    | "absi" | "absf" | "signi" | "signf" | "floorf" | "ceilf" | "roundf" | "wrapi" | "wrapf" | "lerpf" => .intrinsic
     | "instance_from_id" | "print" | "print_rich" | "printerr"
     | "printraw" | "print_verbose" | "push_error" | "push_warning" | "printt" | "prints" => .effect
     | _ => .engine
@@ -2076,91 +1337,62 @@ def rule (name : Lean.Name) (ps : List Ty) (result : Ty) : Rule :=
   | `value.less => .compare "lt"
   | `value.at_most => .compare "le"
   | `array.new | `array.of => .build .array
-  | `array.size | `packed.size => .sequence .size
   | `array.writable | `dict.writable => .build .writable
   | `array.freeze | `dict.freeze => .build .freeze
   | .str `array "admit" => .build .admitted
+  | `array.size | `packed.size => .sequence .size
   | `array.push | `packed.push => .sequence .push
-  | `array.get => .sequence (.atIdx .get)
   | `array.item => .sequence (.atIdx .item)
   | `array.at | `array.variant | `packed.at | `packed.item => .sequence (.atIdx .read)
-  | `array.insert | `packed.insert => .sequence (.atIdx .insert)
-  | `array.remove | `packed.remove => .sequence (.atIdx .remove)
-  | `array.pop => .sequence (.atIdx .pop)
-  | `array.reverse => .sequence .reverse
-  | `array.fill => .sequence .fill
-  | `array.resize | `packed.resize => .sequence .resize
-  | `array.swap_all => .sequence .swap
-  | `array.concat => .sequence .concat
-  | `array.append_array => .transfer .append
-  | `array.assign => .transfer .assign
-  | `packed.from_array | .str `Array.new _ => .transfer .pack
+  | `packed.from_array | .str `Array.new _ => .transfer
   | `packed.new => .compute
   | `array.duplicate | `packed.copy => .sequence .copy
-  | `array.slice => .sequence .slice
   | `dict.new => .build .dict
-  | `dict.size | `Dictionary.size => .table .size
-  | `dict.keys | `Dictionary.keys => .table .keys
-  | `dict.values | `dict.raw.values => .table .values
   | `dict.duplicate | `dict.raw.duplicate => .table .copy
-  | `dict.swap_all => .table .swap
-  | `dict.key => .table .find
   | `dict.lock => .table .lock
-  | `dict.has | `dict.raw.has => .table .has
-  | `dict.has_all | `dict.raw.has_all | `Dictionary.has_all => .table .hasAll
-  | `dict.get | `dict.value | `dict.raw.get => .table .get
   | `dict.at => .table .read
+  | `dict.value | `dict.raw.get => .table .find
   | `dict.set | `dict.raw.set => .table .set
-  | `dict.put => .table .put
-  | `dict.erase | `dict.raw.erase => .table .erase
-  | `dict.get_or_add => .table .ensure
-  | `dict.get_or_put => .table .putIfAbsent
-  | `array.find | `packed.find => .search .find
-  | `array.rfind | `packed.rfind => .search .rfind
-  | `array.count | `packed.count => .search .count
-  | `array.erase => .search .erase
-  | `dict.find_key => .search .findKey
-  | `array.extreme | `array.bsearch | `array.range
-  | `array.sort | `dict.merge | `dict.assign | `dict.sort
-  | `value.default
-  | `value.text | `value.encode | `value.encode_array | `value.encode_dict => .compute
-  | `String.to_int | `String.to_float | `text.length | `String.contains | `String.repeat => .intrinsic
-  | `text.concat | `text.name | `text.path | `text.of_name | `text.of_path | `text.char
-  | `text.ord | `text.at | `text.format | `text.eq | `text.less
+  | `value.default => .compute
+  | `text.concat | `text.name | `text.path | `text.of_name | `text.of_path
+  | `text.at | `text.eq | `text.less
   | `addInt | `subInt | `mulInt | `divInt | `modInt | `negInt | `eqInt | `ltInt | `leInt
   | `notBool | `eqBool | `divisorOk | `depthOk | `shiftOk | `powOk | `floatFitsInt | `inRange
   | `bitNot | `bitAnd | `bitOr | `bitXor | `shiftLeft | `shiftRight | `powInt
   | `addFloat | `subFloat | `mulFloat | `divFloat | `negFloat | `eqFloat | `ltFloat | `leFloat
-  | `eqIntFloat | `ltIntFloat | `ltFloatInt | `leIntFloat | `leFloatInt | `posmodInt
+  | `eqIntFloat | `ltIntFloat | `ltFloatInt | `leIntFloat | `leFloatInt
   | `floatOfInt | `intOfFloat | `float32 | `wrapInt32 | `wrapUint8 | `fitsInt
   | `indexFrom | `rangeHas | `insertOk | `enum.int => .compute
   | `enum.of | `variant.construct => .compute
-  | `powFloat | `snapFloat => .compute
-  -- A hash is the same only within one run of the process (§4.4.3 point 3).
-  | `value.hash => .engine
+  | `powFloat => .compute
+  | `array.get | `array.insert | `array.remove | `packed.insert
+  | `packed.remove | `array.pop | `array.reverse | `array.fill | `array.resize | `packed.resize
+  | `array.swap_all | `array.concat | `array.append_array | `array.assign | `array.slice
+  | `dict.size | `Dictionary.size | `dict.keys | `Dictionary.keys | `dict.values | `dict.raw.values
+  | `dict.swap_all | `dict.key | `dict.has | `dict.raw.has | `dict.has_all | `dict.raw.has_all
+  | `Dictionary.has_all | `dict.get | `dict.put | `dict.erase
+  | `dict.raw.erase | `dict.get_or_add | `dict.get_or_put | `array.find | `packed.find
+  | `array.rfind | `packed.rfind | `array.count | `packed.count | `array.erase | `dict.find_key
+  | `array.extreme | `array.bsearch | `array.range | `array.sort | `dict.merge | `dict.assign
+  | `dict.sort | `value.text | `value.encode | `value.encode_array | `value.encode_dict
+  | `String.to_int | `String.to_float | `text.length | `String.contains | `String.repeat
+  | `text.char | `text.ord | `text.format | `posmodInt | `snapFloat | `value.hash => .engine
   | `enum.table | `dict.raw.key => .unavailable
   | `RID.new | `Callable.new | `Signal.new => if ps.isEmpty then .compute else .effect
   | _ => hostRule name
 
-def compute (domain : Domain) (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Values) : Answer :=
+def compute (domain : Domain) (name : Lean.Name) (_ps : List Ty) (r : Ty) (vs : Values) : Answer :=
   match name with
   | `enum.of => do
     let .enum_ e [] := r | throw (.missing name)
     let [.int n] := vs | throw (.missing name)
     give (← checkedNumber domain e n "EnumValue")
   | `variant.construct => fromVariant domain name r (arg vs 0)
-  | `array.range => range name vs
   | .str `text _ | .str `String _ | .str `String.new _ | .str `StringName.new _ | .str `NodePath.new _
-  | `NodePath.new | `StringName.new | `value.text => texts domain name (ps.headD .void) vs
+  | `NodePath.new | `StringName.new => texts name vs
   | `packed.new | `value.default | `RID.new | `Callable.new | `Signal.new => do give (← defaultValue domain name r)
-  | `value.encode | `value.encode_array | `value.encode_dict => do
-    bounded name (← encode domain name (ps.headD .variant) (arg vs 0))
-  | .str `dict _ => dictBulk domain name ps vs
   | .str .anonymous _ | `enum.int => scalars name vs
-  | _ =>
-    if ((owner name).startsWith "Packed" && hostOp name != "mul") || owner name == "array" || owner name == "packed"
-    then arrays name (hostOp name) vs
-    else math name (hostOp name) r vs
+  | _ => math name (hostOp name) r vs
 
 def makeRule (ps : List Ty) (r : Ty) : Option Construct :=
   match r with
@@ -2174,9 +1406,8 @@ def makeRule (ps : List Ty) (r : Ty) : Option Construct :=
 def run (domain : Domain) (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Values) : Rule → Answer
   | .effect | .unavailable => .error (.missing name)
   | .engine => .error .later
-  | .intrinsic => if domain.intrinsic then strict (compute domain name ps r) vs else .error .later
   | .compute =>
-    if (name == `divInt || name == `modInt || name == `posmodInt ||
+    if (name == `divInt || name == `modInt ||
         (Builtin.Host.needsDivisor (hostOp name) && Builtin.ints.any fun b => r == .builtin b)) &&
         !nonzero (arg vs 1) then .error (.fails "IntDivByZero")
     else strict (compute domain name ps r) vs
@@ -2184,10 +1415,9 @@ def run (domain : Domain) (name : Lean.Name) (ps : List Ty) (r : Ty) (vs : Value
   | .make => match makeRule ps r with
     | some op => construct name (ps.headD .void) op vs
     | none => .error (.missing name)
-  | .sequence op => sequence domain name (ps.headD .void) op vs
-  | .table op => table domain name r op vs
-  | .search op => search name op ps vs
-  | .transfer op => transfer domain name op ps r vs
+  | .sequence op => sequence name op vs
+  | .table op => table domain name op vs
+  | .transfer => transfer domain name ps r vs
   | .compare op => comparison op (arg vs 0) (arg vs 1)
 
 end Folding
