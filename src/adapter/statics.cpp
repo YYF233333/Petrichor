@@ -7,12 +7,10 @@
 
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
-#include <thread>
 #include <vector>
 
 namespace petrichor {
@@ -53,16 +51,14 @@ enum class State : uint8_t {
 	FAILED,
 };
 
-// A class as it is set up.
 struct Side {
 	const exec::Class *cls = nullptr;
-	std::vector<Cell *> cells; // Its own variables, in the order of the program.
-	Side *base = nullptr; // Of the script's class that it extends.
-	exec::EntryRef entry; // C.class.static, which sets its variables, or nowhere.
+	std::vector<Cell *> cells;
+	Side *base = nullptr;
+	exec::EntryRef entry;
 	std::atomic<State> state{ State::COLD };
-	std::thread::id runner; // Who sets it up, while it is RUNNING.
-	std::string why; // The error that it FAILED by. A text, as that can be of a program that is gone since.
-	uint64_t turn = 0; // Its key in `set_up`, from 1 on.
+	std::string why;
+	uint64_t turn = 0;
 
 	Side() = default;
 	~Side();
@@ -70,13 +66,7 @@ struct Side {
 	Side &operator=(const Side &) = delete;
 };
 
-// Over the states of all classes, and who waits for which: a wait can close a
-// circle through the classes of several programs.
 std::mutex state_mutex;
-std::condition_variable changed;
-std::map<std::thread::id, const Side *> waiting;
-// The classes that are READY or FAILED, in the order in which they got so, without those
-// that clear_statics has been through.
 std::map<uint64_t, Side *> set_up;
 uint64_t turns = 0;
 
@@ -210,53 +200,25 @@ uint32_t constant_publish(exec::Thread &, void *p_cell, const Slot *p_args, Slot
 	return 0;
 }
 
-// Sets the class up unless that has been done, or is being done by this
-// thread. 0, or the Fault, and then in `r_why` the error that the class failed by.
 Slot ensure(exec::Thread &p_thread, Side &r_class, std::string &r_why) {
 	if (r_class.state.load(std::memory_order_acquire) == State::READY) {
 		return 0;
 	}
-	// Static access needs no instance. Load the declaring script before running even
-	// its initializers or the first default argument (§5.2.1, §6.6.3).
 	if (!prepare_entries(*r_class.cls->image, r_why)) {
 		return p_thread.raise(Runtime::fault("StaticFailed"), { nullptr, nullptr, r_why });
 	}
-	const std::thread::id me = std::this_thread::get_id();
 	{
-		std::unique_lock<std::mutex> lock(state_mutex);
-		while (r_class.state == State::RUNNING) {
-			if (r_class.runner == me) {
-				return 0; // It goes on with what is there so far (§5.2.2 第 2 点).
-			}
-			// Whether the thread that sets it up waits, over others, for this one.
-			for (const Side *next = &r_class; next;) {
-				if (next->runner == me) {
-					r_why = "StaticFailed";
-					return Runtime::fault("StaticFailed");
-				}
-				const auto on = waiting.find(next->runner);
-				next = on == waiting.end() ? nullptr : on->second;
-			}
-			waiting[me] = &r_class;
-			changed.wait(lock);
-			waiting.erase(me);
-		}
-		if (r_class.state == State::READY) {
+		std::lock_guard<std::mutex> lock(state_mutex);
+		if (r_class.state == State::READY || r_class.state == State::RUNNING) {
 			return 0;
 		}
 		if (r_class.state == State::FAILED) {
-			// Another error, which tells of the first (§5.2.2 第 1 点). Its place is where the
-			// class is needed now, which the executor knows.
 			r_why = r_class.why;
 			return p_thread.raise(Runtime::fault("StaticFailed"), { nullptr, nullptr, "the class failed to set up before, by " + r_why });
 		}
-		r_class.runner = me;
 		r_class.state = State::RUNNING;
 	}
-	// An error of the base's is this class's too.
 	Slot failed = r_class.base ? ensure(p_thread, *r_class.base, r_why) : 0;
-	// The entry itself ends with an error where a variable that needs a value has none
-	// (lean/Front/Build/Emit/Class.lean).
 	if (!failed && r_class.entry) {
 		failed = Runtime::get().run_static(p_thread, r_class.entry, r_why);
 	}
@@ -269,7 +231,6 @@ Slot ensure(exec::Thread &p_thread, Side &r_class, std::string &r_why) {
 		set_up.emplace(r_class.turn, &r_class);
 		r_class.state.store(failed ? State::FAILED : State::READY, std::memory_order_release);
 	}
-	changed.notify_all();
 	return failed;
 }
 

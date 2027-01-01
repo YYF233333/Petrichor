@@ -197,7 +197,6 @@ struct Runtime::WorkItem {
 	std::unique_ptr<Retired> retired;
 	TaskRef task;
 	TaskRef cursor;
-	uint64_t epoch = 0;
 	std::unique_ptr<Batch> batch;
 
 	static WorkItem make_retired(Retired p_retired) {
@@ -377,7 +376,6 @@ void Runtime::clear() {
 				t->recv_next = nullptr;
 				t->recv_linked = false;
 				t->owned.children.clear();
-				t->owned.stopped_children.clear();
 				t->observers.clear();
 				dropped.emplace_back(t);
 				t->release();
@@ -388,13 +386,6 @@ void Runtime::clear() {
 		by_receiver.clear();
 		roots.clear();
 		syncs.clear();
-		for (auto &[_, list] : foreign_inbox) {
-			for (auto &t : list) {
-				dropped.push_back(std::move(t));
-			}
-		}
-		foreign_inbox.clear();
-		foreign_pending.store(false, std::memory_order_release);
 		owed.swap(debts);
 	}
 	unwatching_source = true;
@@ -1228,14 +1219,6 @@ void Runtime::on_fault(const exec::EntryInfo &p_entry, Slot p_fault, exec::Raise
 bool Runtime::cancel_task(TaskRecord *p_task, uint64_t p_reason) {
 	if ((p_task->stage == TaskRecord::RUNNING || p_task->stage == TaskRecord::PARKED) && p_task->plan == TaskRecord::NONE) {
 		p_task->plan = p_reason;
-		++seal_epoch;
-		if (p_task->root) {
-			roots[p_task->root].stopped_children.emplace(p_task->id, p_task);
-		} else if (p_task->owner_task) {
-			p_task->owner_task->owned.stopped_children.emplace(p_task->id, p_task);
-		} else {
-			syncs[p_task->owner_id].stopped_children.emplace(p_task->id, p_task);
-		}
 		return true;
 	}
 	return false;
@@ -1261,7 +1244,6 @@ void Runtime::seal_owner(Ctx p_owner) {
 			const bool was_closing = task->closing();
 			task->stage = TaskRecord::DRAINING;
 			if (!was_closing || !task->owned.children.empty()) {
-				++seal_epoch;
 				propagate_cancel({ task });
 			}
 		}
@@ -1271,10 +1253,7 @@ void Runtime::seal_owner(Ctx p_owner) {
 	if (it == syncs.end()) {
 		return;
 	}
-	if (!it->second.closed) {
-		it->second.closed = true;
-		++seal_epoch;
-	}
+	it->second.closed = true;
 	std::vector<TaskRecord *> direct;
 	for (auto &[_, child] : it->second.children) {
 		if (cancel_task(child, REQUESTED)) {
@@ -1308,51 +1287,6 @@ void Runtime::erase_owner_if_idle_locked(TaskRecord *p_task) {
 	}
 }
 
-TaskRecord *Runtime::owner_head_locked(const DirectOwner &p_owner, TaskRecord *p_candidate) {
-	if (!p_owner.state) {
-		return p_candidate;
-	}
-	if (p_owner.closed) {
-		return p_owner.state->children.empty() ? nullptr : p_owner.state->children.begin()->second;
-	}
-	if (p_candidate->plan != TaskRecord::NONE) {
-		auto &stopped = p_owner.state->stopped_children;
-		return (!stopped.empty() && stopped.begin()->second == p_candidate) ? p_candidate : nullptr;
-	}
-	return p_candidate;
-}
-
-TaskRef Runtime::owner_ready_locked(const DirectOwner &p_owner) {
-	if (!p_owner.state) {
-		return {};
-	}
-	if (p_owner.closed) {
-		if (!p_owner.state->children.empty()) {
-			TaskRecord *next = p_owner.state->children.begin()->second;
-			if (next->deferred || p_owner.state->deferred) {
-				next->deferred = false;
-				return TaskRef(next);
-			}
-			return {};
-		}
-		if (p_owner.task && (p_owner.task->deferred || p_owner.state->deferred) &&
-				(p_owner.task->stage == TaskRecord::PARKED || p_owner.task->stage == TaskRecord::FINISHING || p_owner.task->stage == TaskRecord::DECIDED)) {
-			p_owner.task->deferred = false;
-			p_owner.state->deferred = false;
-			return TaskRef(p_owner.task);
-		}
-		return {};
-	}
-	if (!p_owner.state->stopped_children.empty()) {
-		TaskRecord *next = p_owner.state->stopped_children.begin()->second;
-		if (next->deferred) {
-			next->deferred = false;
-			return TaskRef(next);
-		}
-	}
-	return {};
-}
-
 std::vector<TaskRef> Runtime::close_root(uint64_t p_binding) {
 	std::vector<TaskRef> own_local;
 	std::vector<TaskRef> external_waiters;
@@ -1372,7 +1306,6 @@ std::vector<TaskRef> Runtime::close_root(uint64_t p_binding) {
 		std::vector<TaskRecord *> direct;
 		if (root_it != roots.end()) {
 			root_it->second.closed = true;
-			++seal_epoch;
 			for (auto &[_, t] : root_it->second.children) {
 				if (cancel_task(t, OWNER_FREED)) {
 					direct.push_back(t);
@@ -1398,20 +1331,13 @@ std::vector<TaskRef> Runtime::close_root(uint64_t p_binding) {
 		}
 		propagate_cancel(direct);
 		auto route = [&](TaskRecord *t, std::vector<TaskRef> &r_local) {
-			if (t->stage == TaskRecord::DONE) {
-				return;
-			}
-			if (t->thread == here) {
+			if (t->stage != TaskRecord::DONE && t->thread == here) {
 				r_local.emplace_back(t);
-			} else {
-				foreign_inbox[t->thread].emplace_back(t);
-				foreign_pending.store(true, std::memory_order_release);
 			}
 		};
-		if (root_it != roots.end() && !root_it->second.children.empty()) {
-			root_it->second.deferred = true;
-			if (TaskRef first = owner_ready_locked({ &root_it->second, true, nullptr })) {
-				route(first.get(), own_local);
+		if (root_it != roots.end()) {
+			for (auto &[_, t] : root_it->second.children) {
+				route(t, own_local);
 			}
 		}
 		if (recv_it != by_receiver.end()) {
@@ -1458,14 +1384,8 @@ void Runtime::source_freed(uint64_t p_source) {
 		}
 		propagate_cancel(direct);
 		for (TaskRecord *t : wait_order) {
-			if (t->stage == TaskRecord::DONE) {
-				continue;
-			}
-			if (t->thread == here) {
+			if (t->stage != TaskRecord::DONE && t->thread == here) {
 				local_stopped.emplace_back(t);
-			} else {
-				foreign_inbox[t->thread].emplace_back(t);
-				foreign_pending.store(true, std::memory_order_release);
 			}
 		}
 	}
@@ -1555,97 +1475,35 @@ void Runtime::settle(const TaskRef &p_task, exec::Outcome p_outcome, bool p_enqu
 	}
 }
 
-bool Runtime::combinator_blocked_locked(TaskRecord *p_task) {
-	const DirectOwner direct = direct_owner_locked(p_task);
-	if (!direct.closed) {
-		return false;
-	}
-	TaskRecord *top = p_task;
-	while (!top->root && top->owner_task && top->owner_task->closing()) {
-		top = top->owner_task;
-	}
-	TaskRecord *first = owner_head_locked(direct_owner_locked(top), top);
-	while (first && !first->owned.children.empty()) {
-		first = first->owned.children.begin()->second;
-	}
-	if (first != p_task) {
-		top->deferred = true;
-		p_task->deferred = true;
-		return true;
-	}
-	return false;
-}
-
-TaskRecord *Runtime::locate_leaf_locked(TaskRecord *p_task, TaskRef &r_cursor, uint64_t &r_epoch, bool &r_blocked) {
-	r_blocked = false;
+TaskRecord *Runtime::locate_leaf_locked(TaskRecord *p_task, TaskRef &r_cursor) {
 	if (!p_task || p_task->stage == TaskRecord::DONE) {
 		return nullptr;
-	}
-	if (r_cursor && r_epoch == seal_epoch) {
-		TaskRecord *cur = r_cursor.get();
-		while (cur && cur->stage == TaskRecord::DONE && cur != p_task) {
-			cur = (!cur->root && cur->owner_task) ? cur->owner_task : nullptr;
-		}
-		if (cur && cur->stage != TaskRecord::DONE) {
-			while (!cur->owned.children.empty()) {
-				cur = cur->owned.children.begin()->second;
-			}
-			if (cur->stage == TaskRecord::RUNNING || cur->stage == TaskRecord::DRAINING) {
-				for (TaskRecord *a = cur; a; a = (!a->root && a->owner_task) ? a->owner_task : nullptr) {
-					a->deferred = true;
-					a->owned.deferred = true;
-					if (a == p_task) {
-						break;
-					}
-				}
-				p_task->deferred = true;
-				p_task->owned.deferred = true;
-				r_blocked = true;
-				return nullptr;
-			}
-			r_cursor = TaskRef(cur);
-			return cur;
-		}
 	}
 	if (!p_task->closing() && p_task->stage != TaskRecord::DECIDED) {
 		return nullptr;
 	}
-	TaskRecord *top = p_task;
-	while (!top->root && top->owner_task && top->owner_task->closing()) {
-		top = top->owner_task;
-	}
-	const DirectOwner owner = direct_owner_locked(top);
-	TaskRecord *start = owner_head_locked(owner, top);
-	if (!start) {
-		if (owner.state && !owner.closed && top->plan != TaskRecord::NONE) {
-			top->deferred = true;
-			r_blocked = true;
-		}
+	TaskRecord *cur = (r_cursor && r_cursor->stage != TaskRecord::DONE && (r_cursor->closing() || r_cursor->stage == TaskRecord::DECIDED))
+			? r_cursor.get()
+			: p_task;
+	if (cur->stage == TaskRecord::RUNNING || cur->stage == TaskRecord::DRAINING) {
 		return nullptr;
 	}
-	TaskRecord *leaf = start;
-	while (!leaf->owned.children.empty()) {
-		leaf = leaf->owned.children.begin()->second;
-	}
-	if (leaf->stage == TaskRecord::RUNNING || leaf->stage == TaskRecord::DRAINING) {
-		for (TaskRecord *a = leaf; a; a = (!a->root && a->owner_task) ? a->owner_task : nullptr) {
-			a->deferred = true;
-			a->owned.deferred = true;
-			if (a == start) {
+	while (!cur->owned.children.empty()) {
+		TaskRecord *next = nullptr;
+		for (auto &[_, child] : cur->owned.children) {
+			if (child->stage != TaskRecord::RUNNING && child->stage != TaskRecord::DRAINING &&
+					(child->closing() || child->stage == TaskRecord::DECIDED)) {
+				next = child;
 				break;
 			}
 		}
-		top->deferred = true;
-		top->owned.deferred = true;
-		if (owner.state && owner.closed) {
-			owner.state->deferred = true;
+		if (!next) {
+			return nullptr;
 		}
-		r_blocked = true;
-		return nullptr;
+		cur = next;
 	}
-	r_cursor = TaskRef(leaf);
-	r_epoch = seal_epoch;
-	return leaf;
+	r_cursor = TaskRef(cur);
+	return cur;
 }
 
 TaskRef Runtime::publish_locked(TaskRecord *p_task, Batch &r_batch, std::vector<TaskRef> &r_drop) {
@@ -1676,8 +1534,10 @@ TaskRef Runtime::publish_locked(TaskRecord *p_task, Batch &r_batch, std::vector<
 	TaskRef unlocked;
 	if (owner.state) {
 		owner.state->children.erase(p_task->id);
-		owner.state->stopped_children.erase(p_task->id);
-		unlocked = owner_ready_locked(owner);
+		if (owner.task && owner.task->closing() &&
+				owner.task->stage != TaskRecord::RUNNING && owner.task->stage != TaskRecord::DRAINING) {
+			unlocked = TaskRef(owner.task);
+		}
 		erase_owner_if_idle_locked(p_task);
 	}
 	return unlocked;
@@ -1721,29 +1581,6 @@ void Runtime::convert(TaskRecord &r_task) {
 	r_task.outputs = entry.outputs;
 	const Entered in(ctx);
 	r_task.outcome = exec::run_function(exec::this_thread(), r_task.converter, args.data());
-}
-
-void Runtime::pull_foreign(ThreadWork &r_work) {
-	std::vector<TaskRef> incoming;
-	{
-		std::lock_guard<std::mutex> lock(mutex);
-		if (const auto it = foreign_inbox.find(std::this_thread::get_id()); it != foreign_inbox.end()) {
-			incoming = std::move(it->second);
-			foreign_inbox.erase(it);
-			if (foreign_inbox.empty()) {
-				foreign_pending.store(false, std::memory_order_release);
-			}
-		}
-	}
-	if (!incoming.empty()) {
-		if (!r_work.top().empty()) {
-			r_work.push_frame();
-		}
-		auto &frame = r_work.top();
-		for (TaskRef &t : incoming) {
-			frame.push_back(WorkItem::make_task(std::move(t)));
-		}
-	}
 }
 
 bool Runtime::cancel_leaving_thread(ThreadWork &r_work, bool p_initial) {
@@ -1818,7 +1655,6 @@ void Runtime::step_task(ThreadWork &r_work) {
 	const size_t frame_idx = r_work.depth - 1;
 	TaskRef root_task = r_work.stack[frame_idx].front().task;
 	TaskRef cursor = r_work.stack[frame_idx].front().cursor;
-	uint64_t epoch = r_work.stack[frame_idx].front().epoch;
 
 	enum Action {
 		POP_ONLY,
@@ -1849,12 +1685,10 @@ void Runtime::step_task(ThreadWork &r_work) {
 
 	{
 		std::lock_guard<std::mutex> lock(mutex);
-		bool blocked = false;
-		TaskRecord *target = locate_leaf_locked(root_task.get(), cursor, epoch, blocked);
+		TaskRecord *target = locate_leaf_locked(root_task.get(), cursor);
 		if (target) {
 			leaf = TaskRef(target);
 			r_work.stack[frame_idx].front().cursor = cursor;
-			r_work.stack[frame_idx].front().epoch = epoch;
 			if (target->stage == TaskRecord::PARKED) {
 				if (target->ticket) {
 					if (const auto it = waits.find(std::exchange(target->ticket, 0)); it != waits.end()) {
@@ -2009,7 +1843,6 @@ void Runtime::step_batch(ThreadWork &r_work) {
 		TaskRef comb;
 		decltype(waits)::node_type wait_node;
 		std::vector<TaskRef> drop_outside;
-		bool blocked = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			const auto it = waits.find(ticket);
@@ -2017,27 +1850,13 @@ void Runtime::step_batch(ThreadWork &r_work) {
 				continue;
 			}
 			comb = it->second.task;
-			if (combinator_blocked_locked(comb.get())) {
-				blocked = true;
-			} else {
-				comb->ticket = 0;
-				comb->stage = TaskRecord::DRAINING;
-				unlink_wait(it->second);
-				it->second.unwatch_all(drop_outside);
-				wait_node = waits.extract(it);
-			}
+			comb->ticket = 0;
+			comb->stage = TaskRecord::DRAINING;
+			unlink_wait(it->second);
+			it->second.unwatch_all(drop_outside);
+			wait_node = waits.extract(it);
 		}
-		if (blocked || !wait_node) {
-			{
-				const DrainScope scope(r_work);
-				drop_outside.clear();
-				comb = TaskRef();
-				wait_node = {};
-			}
-			r_work.pop_empty_frames();
-			if (r_work.depth > frame_idx + 1 && !r_work.stack[r_work.depth - 1].empty()) {
-				return;
-			}
+		if (!wait_node) {
 			continue;
 		}
 		exec::Outcome out;
@@ -2118,7 +1937,7 @@ bool Runtime::drain(bool p_leaving) {
 	if (!work.alive) {
 		return false;
 	}
-	if (!p_leaving && !work.has_work() && !foreign_pending.load(std::memory_order_acquire)) {
+	if (!p_leaving && !work.has_work()) {
 		return false;
 	}
 	if (p_leaving) {
@@ -2126,9 +1945,6 @@ bool Runtime::drain(bool p_leaving) {
 	}
 	bool did_any = false;
 	for (;;) {
-		if (foreign_pending.load(std::memory_order_acquire)) {
-			pull_foreign(work);
-		}
 		work.pop_empty_frames();
 		if (work.top().empty()) {
 			if (p_leaving && cancel_leaving_thread(work, false)) {
@@ -2184,7 +2000,7 @@ void Runtime::collect(uint64_t p_owner, const Types &p_outputs, exec::Outcome &r
 }
 
 void Runtime::finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outcome) {
-	TaskRef first_child;
+	std::vector<TaskRef> children;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		if (r_outcome.exit != k::ExitKind::FAULT) {
@@ -2193,16 +2009,15 @@ void Runtime::finish(Ctx p_owner, exec::EntryRef p_entry, exec::Outcome &r_outco
 		if (const auto it = syncs.find(p_owner.id()); it != syncs.end()) {
 			it->second.closed = true;
 			if (!it->second.children.empty()) {
-				it->second.deferred = true;
-				first_child = owner_ready_locked({ &it->second, true, nullptr });
+				for (auto &[_, c] : it->second.children) {
+					children.emplace_back(c);
+				}
 			} else {
 				syncs.erase(it);
 			}
 		}
 	}
-	if (first_child) {
-		enqueue_local_task(std::move(first_child));
-	}
+	enqueue_tasks(std::move(children));
 	drain();
 	while (!r_outcome.hand.empty()) {
 		drop_last(*p_entry.image, r_outcome);
@@ -2337,27 +2152,19 @@ uint32_t Runtime::task_detach(exec::Thread &, void *p_context, const Slot *p_arg
 			const DirectOwner src = runtime.direct_owner_locked(task);
 			if (src.state) {
 				src.state->children.erase(task->id);
-				src.state->stopped_children.erase(task->id);
-				src_ready = runtime.owner_ready_locked(src);
+				if (src.task && src.task->closing() &&
+						src.task->stage != TaskRecord::RUNNING && src.task->stage != TaskRecord::DRAINING) {
+					src_ready = TaskRef(src.task);
+				}
 				runtime.erase_owner_if_idle_locked(task);
 			}
 			auto &dst = runtime.roots[root];
 			dst.children.emplace_hint(dst.children.end(), task->id, task);
-			if (task->plan != TaskRecord::NONE) {
-				dst.stopped_children.emplace_hint(dst.stopped_children.end(), task->id, task);
-			}
 		}
 		task->root = root;
 		task->owner_task = nullptr;
-		++runtime.seal_epoch;
 		if (task->stage != TaskRecord::DONE && (task->closing() || task->stage == TaskRecord::DECIDED)) {
-			if (task->plan != TaskRecord::NONE) {
-				task->deferred = true;
-				dst_ready = runtime.owner_ready_locked(runtime.direct_owner_locked(task));
-			} else {
-				task->deferred = false;
-				dst_ready = TaskRef(task);
-			}
+			dst_ready = TaskRef(task);
 		}
 		if (const auto owed = runtime.debts.find(task->owner_id); owed != runtime.debts.end()) {
 			owed->second.erase(task->id);
