@@ -68,11 +68,11 @@ public:
 	}
 };
 
-// Only a lookup borrows its slots. A stored key owns the frozen graph.
 class Key final : public Element {
 	Node node() const { return node_of(lend().type, lend().at); }
 	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) {
-		return same_key(static_cast<const Key *>(p_a)->node(), static_cast<const Key *>(p_b)->node());
+		const Or<bool> same = same_key(static_cast<const Key *>(p_a)->node(), static_cast<const Key *>(p_b)->node());
+		return !same.fault && same.value;
 	}
 
 public:

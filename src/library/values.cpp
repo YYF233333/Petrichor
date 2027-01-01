@@ -69,11 +69,11 @@ Or<ObjectRef> rows::object_hold(const Type &, Lent a0) {
 	return ObjectRef(a0.at);
 }
 
-bool rows::value_eq(const Type &T, Lent a0, Lent a1) {
+Or<bool> rows::value_eq(const Type &T, Lent a0, Lent a1) {
 	return equal(node_of(T, a0.at), node_of(T, a1.at));
 }
 
-bool rows::value_eq_to(const Type &T, const Type &S, Lent a0, Lent a1) {
+Or<bool> rows::value_eq_to(const Type &T, const Type &S, Lent a0, Lent a1) {
 	return equal(node_of(T, a0.at), node_of(S, a1.at));
 }
 
@@ -89,10 +89,10 @@ Or<bool> rows::value_less(const Type &T, Lent a0, Lent a1) {
 	return order == Order::LESS;
 }
 
-// spec §4.4.2: `a <= b` is `a < b or a == b`.
 Or<bool> rows::value_at_most(const Type &T, Lent a0, Lent a1) {
-	if (equal(node_of(T, a0.at), node_of(T, a1.at))) {
-		return true;
+	const Or<bool> eq = equal(node_of(T, a0.at), node_of(T, a1.at));
+	if (eq.fault || eq.value) {
+		return eq;
 	}
 	return value_less(T, a0, a1);
 }

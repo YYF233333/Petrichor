@@ -141,14 +141,9 @@ struct Decoder {
 		for (int64_t i = 0; i < entries.size; i++) {
 			const Variant &source = entries.key(i);
 			const std::string index = "[" + std::to_string(i) + "]";
-			// Frozen before the value is decoded, whose defaults can change what the key was read from (§4.4.4).
 			std::optional<Variant> name;
-			if (!item(key, source, true, [&](Owned &&v) { name = shared ? std::optional(into_element(std::move(v))) : freeze_key(v.lend()); })) {
+			if (!item(key, source, p_table.is_read_only(), [&](Owned &&v) { name = shared ? into_element(std::move(v)) : stored_key(std::move(v)); })) {
 				return at(".keys" + index);
-			}
-			if (!name) {
-				fault = fault_slot(FaultKind::HoldRefused);
-				return false;
 			}
 			if (result.has(*name)) {
 				return miss("duplicate key", ".keys" + index);

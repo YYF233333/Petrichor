@@ -73,7 +73,6 @@ std::optional<Lent> boxed_item(const Variant &p_value);
 Variant into_element(Owned &&p_value);
 Variant probe_key(Lent p_value);
 Variant stored_key(Owned &&p_value);
-std::optional<Variant> freeze_key(Lent p_key);
 std::optional<Variant> copy_entry(const Variant &p_key, const Variant &p_value);
 Variant mapped_value(const Variant &p_key, Owned &&p_value);
 const Variant &key_of_entry(const Variant &p_value);
@@ -145,11 +144,7 @@ Tag tag_of(const Type &p_type);
 // Turns the value into one for a place that is typed so, as far as the language
 // converts without being asked (spec §6.1.2 point 1); false where it does not.
 bool receive(const Tag &p_tag, Variant &r_value);
-// A new packed array with each item as receive() makes it; false where one does not convert.
 bool packed_of(const Type &p_type, const godot::Array &p_items, Slot *r_slot);
-// A copy of the value in which each container is read-only (spec §4.4.4).
-Variant frozen_copy(const Variant &p_value);
-// Copy packed storage crossing a read-only boundary, including inside a boxed value.
 bool hand_out(Variant &r_item);
 // Whether the object's script is this one or derives from it.
 bool has_script(const godot::Object *p_object, const Variant &p_script);

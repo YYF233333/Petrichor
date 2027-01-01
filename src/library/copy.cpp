@@ -113,11 +113,8 @@ struct Copier {
 		CONSTANT,
 		HAND_OUT } mode;
 	const Inputs *inputs = nullptr;
-	// The copy of each container by its identity, so that what the value
-	// shares, or holds of itself, the copy does too.
 	std::unordered_map<Slot, Variant> made{};
 	bool freezing() const { return mode == FREEZE || mode == CONSTANT; }
-	Copier *keys = nullptr; // Of the keys of a table that is not frozen itself.
 
 	std::optional<Variant> array(const Variant &p_value) {
 		const Array &from = inputs ? inputs->arrays.at(*payload(p_value)) : *reinterpret_cast<const Array *>(payload(p_value));
@@ -152,9 +149,6 @@ struct Copier {
 		}
 		Dictionary to = same_typed_dictionary(from);
 		made.emplace(*payload(p_value), to);
-		// Keys stay frozen in a copy that is not (spec §4.4.4 point 2).
-		Copier frozen{ FREEZE, inputs };
-		Copier &of_keys = freezing() ? *this : (keys ? *keys : *(keys = &frozen));
 		const Entries &entries = inputs ? inputs->tables.at(*payload(p_value)) : Entries(from);
 		const bool object_keys = from.get_typed_key_builtin() == Variant::OBJECT;
 		std::vector<std::pair<Variant, Variant>> built;
@@ -164,7 +158,7 @@ struct Copier {
 		}
 		for (int64_t i = 0; i < entries.size; i++) {
 			const auto stored = boxed_item(entries.key(i));
-			const auto name = stored ? of_keys.box(*stored, stored_key) : of_keys.copy(entries.key(i));
+			const auto name = stored ? box(*stored, stored_key) : copy(entries.key(i));
 			if (!name) {
 				return std::nullopt;
 			}
@@ -194,9 +188,6 @@ struct Copier {
 					swap_stored(to, item.first, item.second);
 				}
 			}
-		}
-		if (keys == &frozen) {
-			keys = nullptr;
 		}
 		if (freezing()) {
 			to.make_read_only();
@@ -281,15 +272,6 @@ FaultKind copied(Copier &&p_copier, const Type &p_type, const Slot *p_from, Slot
 }
 
 } // namespace
-
-Variant frozen_copy(const Variant &p_value) {
-	// A key of a bare dictionary contains only native values.
-	return *Copier{ Copier::FREEZE }.copy(p_value);
-}
-
-std::optional<Variant> freeze_key(Lent p_key) {
-	return Copier{ Copier::FREEZE }.box(p_key, stored_key);
-}
 
 std::optional<Variant> copy_entry(const Variant &p_key, const Variant &p_value) {
 	return Copier{ Copier::HAND_OUT }.box(*boxed_item(p_value), [&](Owned &&v) { return mapped_value(p_key, std::move(v)); });
