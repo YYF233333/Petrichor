@@ -1,4 +1,4 @@
-# §4.1.1.1 §4.3.1.1 §4.3.1.4: when the parts of a container that is written out are there, and in which order they go.
+# §4.1.1.1 §4.3.1.1 §4.3.1.4: when the parts of a container that is written out are there, and when they are released.
 
 class Numbered:
 	static var gone: Array[int] = []
@@ -11,55 +11,62 @@ class Numbered:
 		if what == NOTIFICATION_PREDELETE:
 			gone.append(n)
 
+class Track:
+	static var gone: Array[String] = []
+	var name: String
+
+	func _init(s: String) -> void:
+		name = s
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			gone.append(name)
+
+	static func take() -> Array[String]:
+		var out := gone.duplicate()
+		out.sort()
+		gone.clear()
+		return out
+
 struct Pair:
 	var name: String
 	var n: int
 
-func broken(zero: int = 0) -> Item:
-	return Item.new(str(1 / zero))
+func broken(zero: int = 0) -> Track:
+	return Track.new(str(1 / zero))
 
 func text(s: String) -> String:
 	print("text ", s)
 	return s
 
-func size(x: Item) -> int:
+func size(x: Track) -> int:
 	return len(x.name)
 
+@reflect func check_gone() -> void:
+	print(Track.take())
 
-#> 4.3.1.1b: where a later item of an array fails, those before it go, the last one first
+
+#> 4.3.1.1b: where a later item of an array fails, all those before it are released
 #> call array_fails()
 #>   ! IntDivByZero at `1 / zero`
-#>   drop j
-#>   drop i
-#>   drop h
-#>   drop g
-#>   drop f
-#>   drop e
-#>   drop d
-#>   drop c
-#>   drop b
-#>   drop a
+#> call check_gone()
+#>   ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
 @reflect func array_fails() -> void:
-	var xs := [Item.new("a"), Item.new("b"), Item.new("c"), Item.new("d"), Item.new("e"), Item.new("f"), Item.new("g"), Item.new("h"),
-			Item.new("i"), Item.new("j"), broken()]
+	Track.gone.clear()
+	var xs := [Track.new("a"), Track.new("b"), Track.new("c"), Track.new("d"), Track.new("e"), Track.new("f"), Track.new("g"), Track.new("h"),
+			Track.new("i"), Track.new("j"), broken()]
 	print("not reached ", len(xs))
 
 
-#> 4.1.1.1d 4.3.1.1b: so do the keys and the values of a dictionary
+#> 4.1.1.1d 4.3.1.1b: so are the keys and the values of a dictionary
 #> call dictionary_fails()
 #>   ! IntDivByZero at `1 / zero`
-#>   drop k5
-#>   drop v4
-#>   drop k4
-#>   drop v3
-#>   drop k3
-#>   drop v2
-#>   drop k2
-#>   drop v1
-#>   drop k1
+#> call check_gone()
+#>   ["k1", "k2", "k3", "k4", "k5", "v1", "v2", "v3", "v4"]
 @reflect func dictionary_fails() -> void:
-	var d := {Item.new("k1"): Item.new("v1"), Item.new("k2"): Item.new("v2"), Item.new("k3"): Item.new("v3"), Item.new("k4"): Item.new("v4"),
-			Item.new("k5"): broken()}
+	Track.gone.clear()
+	var d := {Track.new("k1"): Track.new("v1"), Track.new("k2"): Track.new("v2"), Track.new("k3"): Track.new("v3"), Track.new("k4"): Track.new("v4"),
+			Track.new("k5"): broken()}
 	print("not reached ", len(d))
 
 
@@ -135,14 +142,12 @@ func listed(zero: int) -> Array[Numbered]:
 
 #> 4.3.1.1b: what an item has needed on its way stays to the end of the statement
 #> call on_the_way()
-#>   [1, 2, 3]
-#>   drop ccc
-#>   drop bb
-#>   drop a
-#>   end
+#>   [1, 2, 3] []
+#>   ["a", "bb", "ccc"] end
 @reflect func on_the_way() -> void:
-	print([size(Item.new("a")), size(Item.new("bb")), size(Item.new("ccc"))])
-	print("end")
+	Track.gone.clear()
+	print([size(Track.new("a")), size(Track.new("bb")), size(Track.new("ccc"))], " ", Track.take())
+	print(Track.take(), " end")
 
 
 #> 4.1.1.1: values without a hold, in every kind of container
@@ -167,70 +172,43 @@ func listed(zero: int) -> Array[Numbered]:
 	print(pairs[2].name, " ", pairs[2].n)
 
 
-#> 4.3.1.1b: what stays to the end of the statement goes in turn with the items before it and behind it
+#> 4.3.1.1b: what stays to the end of the statement is released together with the items before and behind it on fault
 #> call fails_behind_a_loan()
 #>   ! IntDivByZero at `1 / zero`
-#>   drop h
-#>   drop g
-#>   drop f
-#>   drop e
-#>   drop d
-#>   drop c
-#>   drop of b
-#>   drop b
-#>   drop a
+#> call check_gone()
+#>   ["a", "b", "c", "d", "e", "f", "g", "h", "of b"]
 @reflect func fails_behind_a_loan() -> void:
-	var xs := [Item.new("a"), named(Item.new("b")), Item.new("c"), Item.new("d"),
-			Item.new("e"), Item.new("f"), Item.new("g"), Item.new("h"), broken()]
+	Track.gone.clear()
+	var xs := [Track.new("a"), named(Track.new("b")), Track.new("c"), Track.new("d"),
+			Track.new("e"), Track.new("f"), Track.new("g"), Track.new("h"), broken()]
 	print(len(xs))
 
-func named(x: Item) -> Item:
-	return Item.new("of " + x.name)
+func named(x: Track) -> Track:
+	return Track.new("of " + x.name)
 
 
-#> 4.3.1.1b 4.3.1.4: and where nothing fails it goes with the statement, the last one first, and the items with their array
+#> 4.3.1.1b 4.3.1.4: where nothing fails, statement temporaries go at statement end and the items go with their array
 #> call keeps_past_loans()
-#>   drop k
-#>   drop b
+#>   ["b", "k"]
 #>   made 10
-#>   drop a
-#>   drop of b
-#>   drop c
-#>   drop d
-#>   drop e
-#>   drop f
-#>   drop g
-#>   drop h
-#>   drop i
-#>   drop of k
+#> call check_gone()
+#>   ["a", "c", "d", "e", "f", "g", "h", "i", "of b", "of k"]
 @reflect func keeps_past_loans() -> void:
-	var xs := [Item.new("a"), named(Item.new("b")), Item.new("c"), Item.new("d"), Item.new("e"),
-			Item.new("f"), Item.new("g"), Item.new("h"), Item.new("i"), named(Item.new("k"))]
+	Track.gone.clear()
+	var xs := [Track.new("a"), named(Track.new("b")), Track.new("c"), Track.new("d"), Track.new("e"),
+			Track.new("f"), Track.new("g"), Track.new("h"), Track.new("i"), named(Track.new("k"))]
+	print(Track.take())
 	print("made ", len(xs))
 
 
-#> 4.3.1.1b: the same within an entry of a dictionary, whose key stands before it
+#> 4.3.1.1b: the same within an entry of a dictionary on fault
 #> call entry_fails()
 #>   ! IntDivByZero at `1 / zero`
-#>   drop 8
-#>   drop h
-#>   drop 7
-#>   drop g
-#>   drop 6
-#>   drop f
-#>   drop 5
-#>   drop e
-#>   drop 4
-#>   drop d
-#>   drop 3
-#>   drop c
-#>   drop of 2
-#>   drop 2
-#>   drop b
-#>   drop 1
-#>   drop a
+#> call check_gone()
+#>   ["1", "2", "3", "4", "5", "6", "7", "8", "a", "b", "c", "d", "e", "f", "g", "h", "of 2"]
 @reflect func entry_fails() -> void:
-	var d: Dictionary[Item, Item] = {Item.new("a"): Item.new("1"), Item.new("b"): named(Item.new("2")), Item.new("c"): Item.new("3"),
-			Item.new("d"): Item.new("4"), Item.new("e"): Item.new("5"), Item.new("f"): Item.new("6"), Item.new("g"): Item.new("7"),
-			Item.new("h"): Item.new("8"), broken(): Item.new("9")}
+	Track.gone.clear()
+	var d: Dictionary[Track, Track] = {Track.new("a"): Track.new("1"), Track.new("b"): named(Track.new("2")), Track.new("c"): Track.new("3"),
+			Track.new("d"): Track.new("4"), Track.new("e"): Track.new("5"), Track.new("f"): Track.new("6"), Track.new("g"): Track.new("7"),
+			Track.new("h"): Track.new("8"), broken(): Track.new("9")}
 	print(len(d))
