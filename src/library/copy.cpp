@@ -152,16 +152,9 @@ struct Copier {
 		}
 		Dictionary to = same_typed_dictionary(from);
 		made.emplace(*payload(p_value), to);
-		// Keys stay frozen in a copy that is not (spec §4.4.4 point 2).
 		Copier frozen{ FREEZE, inputs };
 		Copier &of_keys = freezing() ? *this : (keys ? *keys : *(keys = &frozen));
 		const Entries &entries = inputs ? inputs->tables.at(*payload(p_value)) : Entries(from);
-		const bool object_keys = from.get_typed_key_builtin() == Variant::OBJECT;
-		std::vector<std::pair<Variant, Variant>> built;
-		bool bypass = false;
-		if (object_keys) {
-			built.reserve(size_t(entries.size));
-		}
 		for (int64_t i = 0; i < entries.size; i++) {
 			const auto stored = boxed_item(entries.key(i));
 			const auto name = stored ? of_keys.box(*stored, stored_key) : of_keys.copy(entries.key(i));
@@ -173,27 +166,7 @@ struct Copier {
 			if (!value) {
 				return std::nullopt;
 			}
-			if (object_keys) {
-				bypass = bypass || needs_key_bypass(to, key);
-				built.emplace_back(key, std::move(*value));
-			} else if (to.get_typed_key_builtin() == Variant::NIL && is_gone(key)) {
-				if (!store_untyped_entry(to, key, *value)) {
-					return std::nullopt;
-				}
-			} else {
-				swap_stored(to, key, *value);
-			}
-		}
-		if (object_keys) {
-			if (bypass) {
-				if (!populate_typed(to, built)) {
-					return std::nullopt;
-				}
-			} else {
-				for (auto &item : built) {
-					swap_stored(to, item.first, item.second);
-				}
-			}
+			swap_stored(to, key, *value);
 		}
 		if (keys == &frozen) {
 			keys = nullptr;

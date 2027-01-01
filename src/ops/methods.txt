@@ -307,7 +307,7 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 
 ## Dictionary[K, V]
 # Before a write can look up an object key, ask dict.check_key. This includes
-# the check for an existing entry in merge; get_or_add asks only on a miss.
+# the initial lookup of get_or_add and the check for an existing entry in merge.
 4.5.1 | Dictionary[K, V][k] -> V | direct dict.at(#0, #1) | KeyMissing ElementType
 4.5.1 | Dictionary[K, V][k] = v -> () | direct dict.set(#0, #1, #2) | ReadOnly ElementType BindingTerminated ObjectFreed
 4.5.1 | Dictionary[K, V].set(K, V) -> bool | as d[k] = v, then true | ReadOnly ElementType BindingTerminated ObjectFreed

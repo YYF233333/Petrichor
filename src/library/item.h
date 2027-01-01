@@ -34,30 +34,15 @@ inline std::string data_field(const exec::Case &p_case, const exec::Part &p_part
 	return p_part.name.empty() ? (p_case.tag == "Err" ? "error" : "value") : p_part.name;
 }
 
-// New containers of the engine, typed for these items.
 godot::Array new_array(const Type &p_item);
 godot::Dictionary new_dictionary(const Type &p_key, const Type &p_value);
 godot::Dictionary same_typed_dictionary(const godot::Dictionary &p_from);
 
-// One rule for looking up a key in a host Dictionary (spec §6.1.2 points 2-3).
-enum class KeyLookup {
-	MISS,
-	DIRECT,
-	BYPASS,
-};
-KeyLookup prepare_key(const godot::Dictionary &p_table, const Variant &p_key, Variant &r_converted, const Variant *&r_out);
+bool prepare_key(const godot::Dictionary &p_table, const Variant &p_key, Variant &r_converted, const Variant *&r_out);
 bool dict_has_key(const godot::Dictionary &p_table, const Variant &p_key);
 bool dict_get_key(const godot::Dictionary &p_table, const Variant &p_key, Variant &r_value);
 bool dict_erase_key(godot::Dictionary &r_table, const Variant &p_key, Variant *r_key = nullptr, Variant *r_value = nullptr);
-bool dict_put_untyped_gone(godot::Dictionary &r_table, const Variant &p_key, Variant &r_value, bool p_replace);
-bool store_untyped_entry(godot::Dictionary &r_table, const Variant &p_key, Variant &r_value);
-bool needs_key_bypass(const godot::Dictionary &p_table, const Variant &p_key);
-bool populate_typed(godot::Dictionary &r_target, const std::vector<std::pair<Variant, Variant>> &p_entries);
-void clear_dict_stash();
 
-// Exchange a checked value with the current entry, creating it if missing. Both are as the
-// table keeps them: the engine's own values where the table is bare or shared (is_native_table),
-// and what stored_key() and mapped_value() make in a private one.
 void swap_stored(godot::Dictionary &r_table, const Variant &p_key, Variant &r_value);
 
 // Whether the type has a value for a member without one (spec §2.2) that the

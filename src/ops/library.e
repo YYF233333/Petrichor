@@ -141,8 +141,6 @@ request dict.swap_all[K, V](Dictionary[K, V], Dictionary[K, V]) take [1] borrow 
 request dict.duplicate[K, V](Dictionary[K, V]) borrow [0] { done(Dictionary[K, V]) failed(Fault) fault }
 request dict.freeze[K, V](Dictionary[K, V]) borrow [0] { done() }
 request dict.check_key[K, V](Dictionary[K, V], K) borrow [0, 1] { done() failed(Fault) fault }
-request dict.check_empty[K, V](Dictionary[K, V]) borrow [0] { done() failed(Fault) fault }
-request dict.check_source[K, V](Dictionary[K, V], Dictionary) borrow [0, 1] { done() failed(Fault) fault }
 request dict.put[K, V](Dictionary[K, V], K, V, Site) take [2] borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { done(V?) failed(Fault) fault }
 request dict.take[K, V](Dictionary[K, V], K) borrow [0, 1] pre @dict.writable[K, V](#0) else ReadOnly { taken((K?, V?)?) failed(Fault) fault }
 request dict.key_refs[K, V](Dictionary[K, V]) borrow [0] { done(Array[(binding: K)]) failed(Fault) fault }
@@ -150,7 +148,6 @@ request dict.value_refs[K, V](Dictionary[K, V]) borrow [0] { done(Array[(binding
 request dict.keys[K, V](Dictionary[K, V]) borrow [0] { done(Array[K]) failed(Fault) fault }
 request dict.values[K, V](Dictionary[K, V]) borrow [0] { done(Array[V]) failed(Fault) fault }
 request dict.raw.duplicate(Dictionary) borrow [0] { done(Dictionary) failed(Fault) fault }
-request dict.raw.assign(Dictionary, Dictionary) borrow [0, 1] { done() }
 request dict.raw.values(Dictionary) borrow [0] { done(Array) failed(Fault) fault }
 request dict.raw.key(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) }
 request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }

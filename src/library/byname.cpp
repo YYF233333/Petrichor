@@ -132,11 +132,6 @@ FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool 
 	if (!receive(key, r_key) || !receive(value, r_value)) {
 		return FaultKind::ElementType;
 	}
-	if (key.type == Variant::NIL && is_gone(r_key)) {
-		return dict_put_untyped_gone(table, r_key, r_value, p_replace) ? FaultKind::NONE : FaultKind::ElementType;
-	}
-	// A hidden key tag may make two inputs the same key. The value still
-	// has to fit when the existing entry wins (§4.5.1).
 	if (p_replace || !dict_has_key(table, r_key)) {
 		swap_stored(table, key_of(table, r_key), r_value);
 	}
@@ -148,7 +143,7 @@ FaultKind put(const Dictionary &p_table, Variant &r_key, Variant &r_value, bool 
 void rows::dict_raw_key(const Dictionary &a0, const Variant &a1, OptionOut out) {
 	Variant converted;
 	const Variant *key = nullptr;
-	const bool valid = prepare_key(a0, a1, converted, key) != KeyLookup::MISS;
+	const bool valid = prepare_key(a0, a1, converted, key);
 	if (valid) {
 		new (out.slots) Variant(*key);
 	}

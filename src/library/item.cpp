@@ -488,12 +488,8 @@ bool is_sound(const Type &p_type, const Slot *p_container, ItemUse p_use) {
 		return true;
 	}
 	const Entries entries(table);
-	int empty = 0;
 	for (int64_t i = 0; i < entries.size; i++) {
-		const Variant &name = entries.key(i);
-		empty += type_of(name) == Variant::NIL || (type_of(name) == Variant::OBJECT && !*payload(name));
-		// Two kinds of None are two keys for the engine and one for the language.
-		if (empty > 1 || !is_sound_item(key, name, p_use) || !is_sound_item(value, entries.value(i), p_use)) {
+		if (!is_sound_item(key, entries.key(i), p_use) || !is_sound_item(value, entries.value(i), p_use)) {
 			return false;
 		}
 	}

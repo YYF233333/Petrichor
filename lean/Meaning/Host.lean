@@ -399,7 +399,7 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "rt.print", [.text _ s] => give (w.say (.line s)) []
   | "rt.release", [v] | "value.drop", [v] => give (w.letGo v) []
   | "seg.located", [v, _] => give w [v]
-  | "dict.check_key", [_, _] | "dict.check_empty", [_] | "dict.check_source", [_, _] => give w []
+  | "dict.check_key", [_, _] => give w []
   | "value.copy", [v] => held (w, v)
   | "value.eq", [a, b] => give w [.bool (w.alike false w.deep [] a b)]
   | "value.eq_to", [a, b] =>
@@ -500,9 +500,6 @@ def answer (t : Tables) (d : Drive) (loc : CoreK.Loc) (enter : World → String 
   | "dict.swap_all", [v, other] =>
     let (some xs, some ys) := (w.dict? v, w.dict? other) | throw "dict.swap_all: no dictionary"
     give ((w.setDict v ys).setDict other xs) [other]
-  | "dict.raw.assign", [v, other] =>
-    let some ys := w.dict? other | throw "dict.raw.assign: no dictionary"
-    give (w.setDict v ys) []
   | "dict.raw.duplicate", [v] | "dict.duplicate", [v] =>
     let some es := w.dict? v | throw "dict.duplicate: no dictionary"
     let (w, es) := w.handOutEntries es
