@@ -23,11 +23,11 @@ theorem subst_normal :
 theorem same_position_same_type :
     Ty.mkFunc false [int] [int] (some int) int = Ty.mkFunc false [int] [] (some int) int := by decide
 
-/-! ## A default value does not make a type finite (Codex Recursive, Opus T2, T6) -/
+/-! ## Acyclic value layout (§3.6.2) -/
 
 theorem loop_default : Has H [] .default Loop := has_yes (by simp) rfl
 
-theorem loop_not_finite (Φ : TypeParamId → Prop) : ¬ Finite H Φ Loop := by
+theorem loop_not_acyclic (Φ : TypeParamId → Prop) : ¬ FiniteLayout H Φ Loop := by
   intro f
   generalize e : Loop = t at f
   induction f with
@@ -38,18 +38,7 @@ theorem loop_not_finite (Φ : TypeParamId → Prop) : ¬ Finite H Φ Loop := by
   | leaf l => subst e; cases l
   | _ => cases e
 
-/-- A parameter is finite only where it is assumed to be, whatever its
-constraint: `X: Default` proves nothing, since `Loop` meets it. -/
-theorem param_finite (Φ : TypeParamId → Prop) (p : TypeParamId) :
-    Finite H Φ (.param p) ↔ Φ p := by
-  refine ⟨fun f => ?_, .param⟩
-  cases f with
-  | leaf l => cases l
-  | param h => exact h
-
-/-- In the body of `func mk[X, Y](a: X, b: Y)`, `Pair(first = a, second = b)`
-can be built (Opus T3, T7). -/
-theorem pair_in_body : Finite H (fun _ => True) (Pair (.param X) (.param Y)) := by
+theorem pair_acyclic : FiniteLayout H (fun _ => True) (Pair (.param X) (.param Y)) := by
   refine .struct_ (e := ⟨[par (did 31) 0, par (did 31) 1], [⟨62, false⟩, ⟨63, false⟩]⟩) rfl
     fun f m => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m

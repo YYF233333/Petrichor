@@ -17,6 +17,7 @@ claimed.
 import Meaning.Rules
 import Meaning.Run
 import Types.Dec.Common
+import Types.Dec.Layout
 import Types.Dec.Wf
 
 namespace Meaning
@@ -853,7 +854,6 @@ def Expr.check (c : Ctx) (want : Option Ty) : Expr → List Breach
   | .make loc path d fields t => Named.checkAll c fields
       ++ if c.pathBeyond path then c.leftOut loc else c.isPath §"2.3.5a2" loc path (.struct_ d) ++ c.need §"2.3.5a2" loc (t == .struct_ d [])
       ++ c.need §"2.3.3a" loc (match path with | [name] => !isPreset (c.P.text name.id) | _ => true)
-      ++ c.need §"2.1.2.4" loc (Types.finite c.H (fun _ => false) t)
       ++ match c.P.structs.find? (·.id == d) with
         | none => c.need §"2.3.4" loc false
         | some s =>
@@ -1277,8 +1277,6 @@ def Ctx.closed (c : Ctx) (pub : Bool) (loc : At) (of : DeclId) (types : List Ty)
 /-- §2.2.3 §5.1.1 A variable of an object (`self`) or a class, a constant, or a field. -/
 def Ctx.variable (c : Ctx) (v : Var) (self : Bool) : List Breach :=
   c.typed v.type v.ty ++ c.need §"2.6.1a" v.head.loc (v.ty != .void && Types.wfTy c.H [] v.ty)
-    -- A value that the type has by itself is made as any other one.
-    ++ c.need §"3.6.2" v.head.loc (v.init.isSome || !Types.has c.H [] .default v.ty || Types.finite c.H (fun _ => false) v.ty)
     ++ c.need §"3.2.2a" v.head.loc (v.type.isSome || v.init.isSome)
     ++ (v.init.map fun (root, e) => { c with root, self }.first v.type.isSome v.ty e).toList.flatten
     ++ c.need §"2.2.3b" v.head.loc (v.start != .late || v.init.isNone)
@@ -1433,9 +1431,11 @@ def Ctx.classIs (c : Ctx) : List Breach :=
     ++ k.funcs.flatMap fun f => c.function f ++ c.noted f.head.loc f.head.annotations .first (!f.static)
         ++ c.closed (c.isPub k.id (.func f)) f.head.loc k.id (f.ret :: f.params.map (·.ty))
 
-/-- §2.1.2.1 §2.1.2.2 §2.4.2 -/
+/-- §2.1.2.1 §2.1.2.2 §2.1.2.4 §2.4.2 §3.6.2 -/
 def Ctx.structIs (c : Ctx) (s : Struct) : List Breach :=
   c.inOrder (s.fields.map (·.head.loc)) ++ c.need §"2.1.2.1" s.head.loc (s.fields.map (·.head.name)).Nodup
+    ++ c.need §"2.1.2.4" s.head.loc (Types.finiteLayout c.H (.struct_ s.id []))
+    ++ c.need §"3.6.2" s.head.loc (Types.finiteLayout c.H (.struct_ s.id []))
     ++ c.noted s.head.loc s.head.annotations .first false
     ++ c.closed s.head.pub s.head.loc c.cls.id (s.fields.map (·.ty))
     ++ s.fields.flatMap fun f => { c with inStruct := true }.variable f false ++ c.noted f.head.loc f.head.annotations f.start false

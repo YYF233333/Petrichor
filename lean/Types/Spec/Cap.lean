@@ -229,39 +229,32 @@ def Env.Grants (Δ : Env) : Need → Prop
 def Has (H : Hier) (Δ : Env) (P : Facet) (t : Ty) : Prop :=
   ∀ r, Needs H P t r → Δ.Grants r
 
-/-! ## Finite values (§3.6.2) -/
+/-! ## Acyclic value layout (§3.6.2) -/
 
-/-- Shapes that have a value built in one step (03:315). -/
-def Ty.isLeaf : Ty → Bool
-  | .builtin _ | .variant | .cls _ _ | .iface _ _ | .packedScene _ | .option _ | .array _
-  | .dict _ _ | .task _ | .settled _ | .func .. | .signal .. => true
+/-- Shapes that expand inline by value when checking layout cycles (§3.6.2). -/
+def Ty.isValueInline : Ty → Bool
+  | .option _ | .result _ _ | .settled _ | .record _ _ | .struct_ _ _ | .enum_ (.script _) _ => true
   | _ => false
 
-/-- A value of `t` can be built in finitely many steps, given values of the
-parameters in `Φ` (03:315). It is the least such relation, which is the text's
-"start from false and iterate".
-
-A place that builds a value checks the types of the branch it builds. It
-takes every parameter in scope for `Φ`: the body gets values of such a type
-only from its caller, already built. A constraint says nothing about this:
-`Default` holds for a struct whose only field has its own type. -/
-inductive Finite (H : Hier) (Φ : TypeParamId → Prop) : Ty → Prop where
-  | leaf {t : Ty} : t.isLeaf = true → Finite H Φ t
-  | param {p : TypeParamId} : Φ p → Finite H Φ (.param p)
-  | ok {s t : Ty} : Finite H Φ s → Finite H Φ (.result s t)
-  | err {s t : Ty} : Finite H Φ t → Finite H Φ (.result s t)
+/-- `t` has an acyclic value layout, given that every parameter in `Φ` does (§3.6.2). -/
+inductive FiniteLayout (H : Hier) (Φ : TypeParamId → Prop) : Ty → Prop where
+  | leaf {t : Ty} : t.isValueInline = false → (∀ p, t ≠ .param p) → FiniteLayout H Φ t
+  | param {p : TypeParamId} : Φ p → FiniteLayout H Φ (.param p)
+  | option {t : Ty} : FiniteLayout H Φ t → FiniteLayout H Φ (.option t)
+  | result {a b : Ty} : FiniteLayout H Φ a → FiniteLayout H Φ b → FiniteLayout H Φ (.result a b)
+  | settled {t : Ty} : FiniteLayout H Φ t → FiniteLayout H Φ (.settled t)
   | record {ns : List NameId} {ts : List Ty} :
-      (∀ t ∈ ts, Finite H Φ t) → Finite H Φ (.record ns ts)
+      (∀ t ∈ ts, FiniteLayout H Φ t) → FiniteLayout H Φ (.record ns ts)
   | struct_ {s : DeclId} {args : List Ty} {e : StructEntry} :
       H.struct? s = some e →
-      (∀ f ∈ e.fields, Finite H Φ ((H.fieldTy s f.name).subst (.of e.typeParams args))) →
-      Finite H Φ (.struct_ s args)
-  | plain {e : EnumRef} {args : List Ty} :
-      H.isPlainEnum e = true → Finite H Φ (.enum_ e args)
-  | case {d : DeclId} {args : List Ty} {ps : List TypeParam}
-      {cs : List (NameId × List (NameId × Ty))} {c : NameId × List (NameId × Ty)} :
-      H.enum? d = some ⟨ps, .payload cs⟩ → c ∈ cs →
-      (∀ f ∈ c.2, Finite H Φ (f.2.subst (.of ps args))) →
-      Finite H Φ (.enum_ (.script d) args)
+      (∀ f ∈ e.fields, FiniteLayout H Φ ((H.fieldTy s f.name).subst (.of e.typeParams args))) →
+      FiniteLayout H Φ (.struct_ s args)
+  | plain {d : DeclId} {args : List Ty} :
+      H.isPlainEnum (.script d) = true → FiniteLayout H Φ (.enum_ (.script d) args)
+  | payload {d : DeclId} {args : List Ty} {ps : List TypeParam}
+      {cs : List (NameId × List (NameId × Ty))} :
+      H.enum? d = some ⟨ps, .payload cs⟩ →
+      (∀ c ∈ cs, ∀ f ∈ c.2, FiniteLayout H Φ (f.2.subst (.of ps args))) →
+      FiniteLayout H Φ (.enum_ (.script d) args)
 
 end Types

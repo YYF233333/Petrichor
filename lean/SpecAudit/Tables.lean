@@ -1,6 +1,6 @@
 import SpecAudit.Project
 import Types.Dec.Conv
-import Types.Dec.Finite
+import Types.Dec.Layout
 import Types.Dec.Construct
 
 /-! The tables of 03 §3.6.1, §3.6.2, §3.5.1, §3.1.2 and §3.1.3 and of 06 §6.1.1, cell by cell. `Hier.asks`, `Bound.Grants`, `Ty.isLeaf` and `Env.hostKind` are the base of what is
@@ -67,13 +67,13 @@ def under : List (Bound × String) := [
   (⟨[], [.native]⟩, ". . ."), (⟨[], [.nativeKey]⟩, ". x ."), (⟨[], [.native, .nativeKey, .ord]⟩, ". x ."), (⟨[.cls ⟨.engine 4, []⟩], []⟩, "x x x")]
 #guard under.filter (fun c => ([.option (.param X), .array (.param X), .array (.option (.param X))] : List Ty).map (has H [⟨X, c.1⟩] .native) != yn c.2) == []
 
-/-- Whether a value can be built in finitely many steps (03 §3.6.2): an object, a task, a function, a signal, an empty container and `None` in one. -/
-def built : List (Ty × String) := [
-  (int, "x"), (Node, "x"), (Dir, "x"), (.variant, "x"), (Loop, "."), (.option Loop, "x"), (.array Loop, "x"), (.dict str Loop, "x"),
-  (.task Loop, "x"), (.settled Loop, "x"), (fn [Loop] Loop, "x"), (.signal () [Loop], "x"), (Pair int Loop, "."), (Pair Loop int, "."),
-  (Pair int (.option Loop), "x"), (.result Loop int, "x"), (.result int Loop, "x"), (.result Loop Loop, "."), (Chain Loop, "x"),
+/-- Whether a type has an acyclic value layout (03 §3.6.2). -/
+def layoutOk : List (Ty × String) := [
+  (int, "x"), (Node, "x"), (Dir, "x"), (.variant, "x"), (Loop, "."), (.option Loop, "."), (.array Loop, "x"), (.dict str Loop, "x"),
+  (.task Loop, "x"), (.settled Loop, "."), (fn [Loop] Loop, "x"), (.signal () [Loop], "x"), (Pair int Loop, "."), (Pair Loop int, "."),
+  (Pair int (.option Loop), "."), (.result Loop int, "."), (.result int Loop, "."), (.result Loop Loop, "."), (Chain Loop, "."),
   (.record [1, 2] [int, Loop], "."), (.record [1, 2] [int, int], "x")]
-#guard built.filter (fun c => [finite H (fun _ => true) c.1] != yn c.2) == []
+#guard layoutOk.filter (fun c => [finiteLayout H c.1] != yn c.2) == []
 
 /-- The kind under which the host sees a value (06 §6.1.1). -/
 def kinds : List (Ty × HostKind) := [

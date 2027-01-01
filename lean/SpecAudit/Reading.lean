@@ -141,49 +141,4 @@ theorem callable_view :
   · cases h with
     | sub h => exact h.head.elim (by simp [Ty.mkFunc]) id
 
-/-! ## A type argument for `Default` (03:315) -/
-
-/-- `func init[X: Default]() -> X: var x: X; return x` makes a value, so `init[Loop]`
-is refused, although `Loop` has a default value for every field. -/
-theorem default_builds : Has H [] .default Loop ∧
-    ¬ Satisfies H [] [⟨X, { caps := [.default] }⟩] [Loop] ∧
-    Satisfies H [] [⟨X, { caps := [.default] }⟩] [int] ∧
-    Satisfies H [⟨Y, { caps := [.default] }⟩] [⟨X, { caps := [.default] }⟩] [.param Y] := by
-  refine ⟨loop_default, fun h => loop_not_finite _ ((h.2 _ _ (.head _)).2.2 (.head _)),
-    ⟨rfl, fun p a m => ?_⟩, rfl, fun p a m => ?_⟩ <;>
-    cases List.mem_singleton.mp m <;> refine ⟨by simp, fun c hc => ?_, fun _ => ?_⟩
-  · cases List.mem_singleton.mp hc; exact has_yes (by simp) rfl
-  · exact .leaf rfl
-  · cases List.mem_singleton.mp hc; exact has_param.mpr ⟨_, rfl, .head _⟩
-  · exact .param ⟨_, rfl, .inr (.inl (.head _))⟩
-
-/-- `X: Native` is enough for a value of `X`, so `need[Box[X]]()` is legal in its body
-if the fields of `Box` have defaults (`Satisfies.builds`). -/
-theorem native_builds : Env.builds [⟨X, { caps := [.native] }⟩] X := ⟨_, rfl, by simp⟩
-
-/-- `X: Ord` is not: `Loop` compares by its one field, which is a `Loop`, so nothing
-speaks against its order, but it has no value. -/
-theorem ord_builds_nothing : Has H [] .ord Loop ∧ (∀ Φ, ¬ Finite H Φ Loop) ∧
-    ¬ Env.builds [⟨X, { caps := [.ord] }⟩] X := by
-  refine ⟨fun r n => ?_, loop_not_finite, ?_⟩
-  · generalize hP : Facet.ord = P at n
-    generalize e : (Loop : Ty) = t at n
-    have a : H.asks .ord Loop = .fields [] [] [fun _ => H.fieldTy (did 30) 61] := rfl
-    have f : H.fieldTy (did 30) 61 = Loop := rfl
-    induction n with
-    | never h | part h => subst hP; subst e; rw [a] at h; cases h
-    | param => cases e
-    | field h m _ ih =>
-      subst hP; subst e; rw [a] at h; cases h
-      cases List.mem_singleton.mp m
-      exact ih rfl f.symm
-    | arg h m _ _ ih _ =>
-      subst hP; subst e; rw [a] at h; cases h
-      cases List.mem_singleton.mp m
-      obtain ⟨_, e, _⟩ := ih rfl f.symm
-      cases e
-  · rintro ⟨b, e, h⟩
-    cases e
-    simp at h
-
 end SpecAudit

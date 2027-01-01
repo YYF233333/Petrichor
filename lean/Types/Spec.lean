@@ -37,8 +37,8 @@ point; the definitions cite chapter:line.
                     type arguments
   §2.7.3-1          what an upper bound proves    Sub.param, Bound.Grants
   §2.7.3-1          no bounds that exclude        CanMeet, WfEnv.meet
-  §2.7.3-2          a generic body is checked     Ty.subst; Sub.subst, Keeps.subst, Has.subst,
-                    once                          finite_subst_iff
+  §2.7.3-2          a generic body is checked     Ty.subst; Sub.subst, Keeps.subst, Has.subst
+                    once
   §3.1.1            S ⇒ T and its rule            Conv, ConvKind, Widens, ToHost
   §3.1.2            Variant(e), Array(e), ...     Encodes
   §3.1.2            what `T(e)` does              construct (Types/Dec/Construct.lean)
@@ -51,7 +51,7 @@ point; the definitions cite chapter:line.
   §3.2.3            common type                   Common, Inside
   §3.5.1            `==`, `<`                     EqNone, Eqable, GoesBare, Orderable
   §3.6.1            capabilities                  Facet, Hier.asks, Needs, Has
-  §3.6.2            finite values                 Finite, Satisfies
+  §3.6.2            acyclic value layout          FiniteLayout
   §3.8-2, -3        what a `match` covers         Match.Covers, Match.kinds
   §6.1.1, §6.1.2    crossing, shared keys         Hier.asks .native .elem .key, Builtin.hostKey,
                                                   ToHost
@@ -91,11 +91,8 @@ rule speaks of. Where a rule rests on a relation from here, it is in brackets.
   §3.5.4            inferring type arguments
   §3.5.5            write-back: `v.a[0] = 1` asks more of `a` than a read and an
                     assignable element (03:289-290)
-  §3.6.2            that the branch being built is finite: `Ok(x)` for an `x`
-                    that cannot be built is refused, though `Err(1)` makes the
-                    `Result` finite (Finite, on the parts chosen). In a generic
-                    body every type parameter counts as finite there; only a type
-                    argument for `Default` goes by `Env.builds`, in `Satisfies`
+  §3.6.2            that no struct or payload enum contains itself by value at
+                    declaration time (FiniteLayout)
   §3.6.3            constant expressions
   §3.7, §3.8        narrowing, joins, loop heads, patterns (Keeps, CanMeet, Common). The
                     typed patterns become the rows of Match.Covers: a branch with

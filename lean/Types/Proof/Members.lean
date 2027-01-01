@@ -66,21 +66,9 @@ theorem Needs.with {P : Facet} {t : Ty} {r : Need} (h : Needs H P t r) : Needs (
 theorem Has.with {P : Facet} {t : Ty} (h : Has H Δ P t) : Has (H.with f) Δ P t :=
   fun r n => h r (Needs.with (H := H.with f) (f := H.member?) n)
 
-theorem Finite.with {Φ : TypeParamId → Prop} {t : Ty} (h : Finite H Φ t) : Finite (H.with f) Φ t := by
-  induction h with
-  | leaf l => exact .leaf l
-  | param h => exact .param h
-  | ok _ a => exact .ok a
-  | err _ a => exact .err a
-  | record _ a => exact .record a
-  | struct_ e _ a => exact Finite.struct_ (H := H.with f) e a
-  | plain e => exact Finite.plain (H := H.with f) e
-  | case e m _ a => exact Finite.case (H := H.with f) e m a
-
 theorem Satisfies.with {ps : List TypeParam} {as : List Ty} (h : Satisfies H Δ ps as) :
     Satisfies (H.with f) Δ ps as :=
-  ⟨h.1, fun p a m => ⟨fun u hu => ((h.2 p a m).1 u hu).with, fun c hc => ((h.2 p a m).2.1 c hc).with,
-    fun d => ((h.2 p a m).2.2 d).with⟩⟩
+  ⟨h.1, fun p a m => ⟨fun u hu => ((h.2 p a m).1 u hu).with, fun c hc => ((h.2 p a m).2 c hc).with⟩⟩
 
 theorem ShapedTy.with {t : Ty} (h : ShapedTy H Δ t) : ShapedTy (H.with f) Δ t := by
   induction h with

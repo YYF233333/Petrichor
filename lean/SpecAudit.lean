@@ -9,7 +9,7 @@ import SpecAudit.Cover
 import SpecAudit.Tables
 import SpecAudit.Dec.Order
 import SpecAudit.Dec.Cap
-import SpecAudit.Dec.Finite
+import SpecAudit.Dec.Layout
 import SpecAudit.Dec.Meet
 import SpecAudit.Dec.Conv
 import SpecAudit.Dec.Common

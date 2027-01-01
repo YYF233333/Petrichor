@@ -2,7 +2,6 @@ module
 
 public import Types.Dec.Order
 public import Types.Dec.Cap
-public import Types.Dec.Finite
 import all Types.Dec.Cap
 
 public section
@@ -11,17 +10,12 @@ public section
 
 namespace Types
 
-def Env.canBuild (Δ : Env) (p : TypeParamId) : Bool :=
-  (Δ.bound? p).any fun b =>
-    !b.uppers.isEmpty || b.caps.contains .default || b.caps.contains .native ||
-      b.caps.contains .nativeKey
-
 def satisfies (H : Hier) (Δ : Env) (ps : List TypeParam) (args : List Ty) : Bool :=
   args.length == ps.length &&
     let σ := Subst.of ps args
     (ps.zip args).all fun (p, a) =>
       p.bound.uppers.all (fun u => sub H Δ a (u.ty.subst σ)) &&
-      p.bound.caps.all (fun c => has H Δ c.facet a && (c != .default || finite H Δ.canBuild a))
+      p.bound.caps.all (fun c => has H Δ c.facet a)
 
 /-- Decides `Has` for what is asked of a value on its way to the host. This never
 looks into a declaration, so it needs no hierarchy of a legal shape. -/

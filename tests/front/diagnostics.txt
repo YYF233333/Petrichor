@@ -191,7 +191,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.1.2.2 | 结构体统一通过具名实参构造 | unnamed_field, named_arg, duplicate | an argument without a name; a name that is no field; a name twice, at the second
 2.1.2.2 | 必须具有显式默认表达式 | missing_fields | the arguments
 2.1.2.3 | 内对 `self` 的值字段重新赋值 | not_writable | the target
-2.1.2.4 | 禁止构造其实例 | lacks | the call: finite
+2.1.2.4 | 不得按值直接或间接包含自身 | cycle | the struct or enum name
 2.1.3.1 | 接口内仅可声明 | misplaced | what stands there
 2.1.3.2 | 否则子接口必须显式重述 | parents_clash | the interface's name
 2.1.3.2 | 重述项必须按 | override | the restated member
@@ -392,8 +392,9 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.5.5.2 | 静态要求该属性**同时具备读权限与写回权限 | not_writable | the property
 3.5.5.2 | 属性上直接原地修改报编译错误 | not_writable | the property
 3.5.5.3 | 同时可读可写，取 | not_writable, mismatch | the target; the value
-3.6.2 | 不满足时报编译错误 | lacks | the construction: finite
-3.6.2 | 约束的类型实参也须具有有限值形状 | lacks | the type argument: finite
+3.6.2 | 不得直接或经互递归回到自身 | cycle | the struct or enum name
+3.6.2 | 违反时报编译错误 | cycle | the struct or enum name
+3.6.2 | 均在声明处报错 | cycle | the struct or enum name
 3.6.3.1 | 表达式内部禁止通过运行期对象 | not_const | the expression before the dot
 3.6.3.1 | 两臂均须通过合法常量组成资格审查 | not_const | the smallest expression that is no constant
 3.6.3.1 | 常量依赖图必须无环 | cycle | every constant of it
@@ -558,7 +559,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.5.3 | *1 | runs
 3.5.4 | *4 | says
 3.5.4.1 | 严禁从数值舍入 | says
-3.6 | *23 | says
+3.6 | *21 | says
 3.6.3.2 | 装入期才失败的在装入处报错 | runs
 3.6.3.3 | 优化严禁改变此可观测触发 | runs
 3.7 | *14 | says

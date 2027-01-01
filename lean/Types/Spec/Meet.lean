@@ -14,24 +14,12 @@ namespace Types
 
 /-! ## Constraints and methods -/
 
-/-- By its constraints, only a type of which a value can be built stands for the
-parameter `p` (03:315): an object, one that crosses to the host, or one that
-`Default` accepts, which asks for this. `Satisfies.builds` proves it. `Ord` is
-none of these: `struct Loop: var next: Loop` compares by its field, and has no
-value (`SpecAudit.ord_builds_nothing`). -/
-def Env.builds (Δ : Env) (p : TypeParamId) : Prop :=
-  ∃ b, Δ.bound? p = some b ∧
-    (b.uppers ≠ [] ∨ .default ∈ b.caps ∨ .native ∈ b.caps ∨ .nativeKey ∈ b.caps)
-
-/-- `args` meet every constraint of `ps` (02:285). A generic body may make the
-default value of an `X: Default`, so a value of the argument has to be one
-that can be built (03:315). -/
+/-- `args` meet every constraint of `ps` (02:285). -/
 def Satisfies (H : Hier) (Δ : Env) (ps : List TypeParam) (args : List Ty) : Prop :=
   args.length = ps.length ∧
   ∀ p a, (p, a) ∈ ps.zip args →
     (∀ u ∈ p.bound.uppers, Sub H Δ a (u.ty.subst (.of ps args))) ∧
-    (∀ c ∈ p.bound.caps, Has H Δ c.facet a) ∧
-    (.default ∈ p.bound.caps → Finite H Δ.builds a)
+    (∀ c ∈ p.bound.caps, Has H Δ c.facet a)
 
 def TypeParam.ty (p : TypeParam) : Ty := .param p.id
 

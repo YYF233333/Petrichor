@@ -574,12 +574,13 @@ def besides : Claims := { thing with value := fun s l => if s == "c" then .read 
 #guard breaks types [[func "script" [] (ty "void") [] false false (some "reflect")]] == ["6.3.1a"]
 #guard breaks types [[var "script" (some (ty "int")) none false false (some "reflect")]] == ["6.3.1a"]
 #guard breaks types [[func "script" [] (ty "void") [] false]] == []
--- §3.6.2 A struct whose field gets its first value from a function has a value by itself, but none can be made.
+-- §3.6.2 A struct that contains itself by value is refused at declaration, directly or through Option.
 def endless (init : B Syntax.Expr) : List (B Syntax.Item) := [
   (do return .struct (← node) none false (ident "S") none (.present (← node)
     [.field (← node) none (ident "a") (some (← ty "S")) false (some (← init))])),
   func "make" [] (ty "S") [Trial.give (call "make")], var "x" (some (ty "S")) none]
 #guard (breaks { types with call := fun s l => (.static l .bare ⟨top, id s⟩, .struct_ ⟨0, 1⟩ []) } [endless (call "make")]).contains "3.6.2"
+#guard (breaks types [[struct "S" [("a", layered "S")]]]).contains "3.6.2"
 -- §3.2.4h No array type is made up for a literal whose items are compared one by one.
 def looks : Claims := { types with
   literal := .void

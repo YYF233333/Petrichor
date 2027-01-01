@@ -5,7 +5,6 @@ public import Types.Proof.Conv
 public import Types.Proof.Bounds
 public import Types.Proof.Dec.Order
 public import Types.Proof.Dec.Cap
-public import Types.Proof.Dec.Finite
 import all Types.Spec.Assign
 import all Types.Spec.Meet
 import all Types.Dec.Meet
@@ -109,28 +108,15 @@ theorem HasLower.set {ts : List Ty} (h : HasLower H Δ ts) :
     ∀ us, SameSet ts us → HasLower H Δ us :=
   h.transfer ⟨fun _ => id, fun _ _ => id⟩
 
-theorem Env.canBuild_iff (Δ : Env) (p : TypeParamId) :
-    Δ.canBuild p = true ↔ Δ.builds p := by
-  simp [canBuild, builds, Option.any_eq_true, or_assoc]
-
 theorem satisfies_iff (wf : Shaped H) (Δ : Env) (ps : List TypeParam) (args : List Ty)
     (w : ∀ a ∈ args, ShapedTy H Δ a) :
     satisfies H Δ ps args = true ↔ Satisfies H Δ ps args := by
   simp only [satisfies, Satisfies, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Prod.forall,
-    Bool.or_eq_true, bne_iff_ne, sub_iff wf]
+    sub_iff wf]
   refine and_congr_right fun _ => forall_congr' fun p => forall_congr' fun a =>
     forall_congr' fun m => ?_
   have wa := w a (List.of_mem_zip m).2
-  have e : (fun p => Δ.canBuild p = true) = Δ.builds :=
-    funext fun p => propext (Δ.canBuild_iff p)
-  apply and_congr Iff.rfl
-  simp only [has_iff wf wa, finite_iff H wf Δ _ a wa, e, Decidable.or_iff_not_imp_left,
-    Decidable.not_not]
-  constructor
-  · intro h
-    exact ⟨fun c hc => (h c hc).1, fun d => (h .default d).2 rfl⟩
-  · rintro ⟨h, d⟩ c hc
-    exact ⟨h c hc, fun eq => d (eq ▸ hc)⟩
+  simp only [has_iff wf wa]
 
 /-- What is asked of a value on its way to the host. -/
 def Facet.ofForm : Facet → Prop
