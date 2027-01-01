@@ -47,6 +47,8 @@
 4.1.2.4 what a program can see of it is in the cases for 4.1.2.2; what two writers leave behind is left open
 4.1.2.4a the value read is left open, and that nothing crashes is no line of output
 4.2.2.1a only refers to §6.2
+4.4.3 states the acyclic domain; 4.4.3.2 has the cases
+4.4.3.1 the result or error on cyclic or overly deep containers is left open, and that nothing crashes is no line of output
 5.1.2.2b1 says that nothing else happens for a class of the engine
 5.2.2 names the four states; its items have the cases
 5.2.2.3 needs two threads that meet in a given order

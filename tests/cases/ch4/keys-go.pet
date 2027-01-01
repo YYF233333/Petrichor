@@ -118,24 +118,6 @@ struct Box:
 	print("end ", len(table))
 
 
-#> 4.4.4.2a 4.3.1.4: the table holds what is in a key, though the array that was given is changed
-#> call show()
-#>   changed
-#>   key
-#>   drop key
-#>   end
-@reflect func show() -> void:
-	var d: Dictionary[Array[Item], int] = {}
-	if true:
-		var row := [Item.new("key")]
-		d[row] = 1
-		row.clear()
-		print("changed")
-	print(d.keys()[0][0].name)
-	d.clear()
-	print("end")
-
-
 #> 4.5.2d 4.3.1.1d: a loop holds the keys that it goes over until it ends
 #> call show()
 #>   drop value

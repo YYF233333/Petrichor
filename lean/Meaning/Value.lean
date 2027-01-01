@@ -172,7 +172,7 @@ def alike (w : World) (key : Bool) : Nat → List (Value × Value) → Value →
       | _, _ => false
     | a, b => a.unbind == b.unbind
 
-/-- §4.4.3.3 Two moments of one run beside each other: what `w'` has in its containers stands behind that of `w`, by the numbers that
+/-- §4.4.3.2 Two moments of one run beside each other: what `w'` has in its containers stands behind that of `w`, by the numbers that
 `moved` gives. An object is the same one at both. -/
 def beside (w w' : World) : World :=
   let moved := mapThings fun | .handle n => .handle (n + w.boxes.size) | v => v
@@ -180,12 +180,12 @@ def beside (w w' : World) : World :=
       | .array xs => .array (xs.map moved)
       | .dict es => .dict (es.map fun (k, x) => (moved k, moved x)) } }
 
-/-- §4.4.3.3 Whether `a` in `w` and `b` in `w'` are the same key. -/
+/-- §4.4.3.2 Whether `a` in `w` and `b` in `w'` are the same key. -/
 def sameKey (w w' : World) (a b : Value) : Bool :=
   let both := w.beside w'
   both.alike true both.deep [] a (mapThings (fun | .handle n => .handle (n + w.boxes.size) | v => v) b)
 
-/-- §4.4.3.3 What a hash has to keep, whatever it works out: at any two moments of a run, the same key has the same hash. -/
+/-- §4.4.3.2 What a hash has to keep, whatever it works out: at any two moments of a run, the same key has the same hash. -/
 def IsHash (h : World → Value → UInt64) : Prop := ∀ w w' a b, sameKey w w' a b = true → h w a = h w' b
 
 /-- §4.4.4.1b How the engine looks at two values: by the hash of each, at a key itself, and at what stands in a key. -/
@@ -260,7 +260,7 @@ different kinds: they are apart if the type of the item is `Variant`, and if the
 def isItem (w : World) (written : Bool) (s t : Ty) (x item : Value) : Bool :=
   w.equal s t x item (numbers := t != .variant && (!written || s != .variant))
 
-/-- §4.4.2h §4.4.3.2 `a < b` for two values of one type, `none` where a circle never decides. The
+/-- §4.4.2h §4.4.3.1 `a < b` for two values of one type, `none` where a circle never decides. The
 first place that is not equal decides, also where it holds a `NAN`. -/
 def less (w : World) : Nat → List (Value × Value) → Value → Value → Option Bool
   | 0, _, _, _ => none
@@ -319,7 +319,7 @@ def copy (freeze : Bool) : Nat → Copy → Value → Copy × Value
             (c, Items.array ys)
           | .dict es =>
             let (c, ys) := es.foldl (init := (c, (#[] : Array (Value × Value)))) fun ((c, ys) : Copy × Array (Value × Value)) (k, x) =>
-              let (c, k) := if freeze then copy freeze fuel c k else (c, k)
+              let (c, k) := copy freeze fuel c k
               let (c, y) := copy freeze fuel c x
               (c, ys.push (k, y))
             (c, Items.dict ys)
@@ -408,7 +408,7 @@ def read (w : World) (box : Value) (t : Ty) (v : Value) : Option Value :=
   if w.delivers t v then some (seenAs t v) else none
 
 /-- §4.4.4.1b §4.4.4.2b §4.4.4.2a Sets the entry of `k`: one that is there keeps its key and place, a new key is
-copied and frozen. Gives what goes: the old value. -/
+stored as given. Gives what goes: the old value. -/
 def put (w : World) (box k x : Value) : World × List Value :=
   match w.dict? box with
   | none => (w, [])
@@ -416,8 +416,7 @@ def put (w : World) (box k x : Value) : World × List Value :=
     | some i =>
       ((w.hold x).setDict box (es.modify i fun (l, _) => (l, x)), [(es[i]?.map (·.2)).getD .unit])
     | none =>
-      let (w, l) := w.freeze k
-      (((w.hold l).hold x).setDict box (es.push (l, x)), [])
+      (((w.hold k).hold x).setDict box (es.push (k, x)), [])
 
 /-! ## Texts -/
 

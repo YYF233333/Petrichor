@@ -77,29 +77,6 @@ struct Cell:
 	print(len(cells))
 
 
-#> 4.5.1c: without a default the key goes in as it was asked for, though making the value has changed it
-#> call show()
-#>   2
-#>   { [1]: Made(n = 2) } [1, 9]
-#>   2
-#>   3 { [1]: Made(n = 2), [1, 9]: Made(n = 3) } [1, 9, 9]
-static var row: Array[int] = [1]
-
-struct Made:
-	var n: int = Made.grown()
-
-	static func grown() -> int:
-		row.append(9)
-		return len(row)
-
-@reflect func show() -> void:
-	var d: Dictionary[Array[int], Made] = {}
-	print(d.get_or_add(row).n)
-	print(d, " ", row)
-	print(d.get_or_add([1]).n)
-	print(d.get_or_add(row).n, " ", d, " ", row)
-
-
 #> 4.5.1c: a value that is written for the key while its default is made is the one that counts
 #> call show()
 #>   7 1
@@ -149,7 +126,8 @@ func grow(k: Array[int], value: int) -> int:
 	var d: Dictionary[Array[int], int] = {}
 	var k := [1]
 	print(d.get_or_add(k, grow(k, 5)), " ", d)
-	print(d.get(k, grow(k, 6)), " ", d.get_or_add([1, 9], 8))
+	var k2 := [1, 9]
+	print(d.get(k2, grow(k2, 6)), " ", d.get_or_add([1, 9], 8))
 
 
 #> 4.5.1e2: `merge`, `merged` and `assign` find a key as the dictionary does and convert the values
@@ -410,7 +388,7 @@ struct Level:
 #> 4.4.4.2a 4.5.1c: a table in a table, and one as the key of another
 #> call show()
 #>   { "x": { [1]: 2 }, "y": { [3]: 3 } }
-#>   { { [1]: 2 }: "x" } x false
+#>   { { [1]: 2 }: "x" } x true
 var by_name: Dictionary[String, Dictionary[Array[int], int]] = {}
 
 @reflect func show() -> void:
@@ -421,7 +399,6 @@ var by_name: Dictionary[String, Dictionary[Array[int], int]] = {}
 	print(by_name)
 	var of_tables: Dictionary[Dictionary[Array[int], int], String] = {}
 	of_tables[by_name["x"]] = "x"
-	by_name["x"][[9]] = 9
 	print(of_tables, " ", of_tables[{[1]: 2}], " ", of_tables.has(by_name["x"]))
 
 

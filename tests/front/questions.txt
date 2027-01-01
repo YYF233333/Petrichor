@@ -161,7 +161,6 @@
 4.4.2 | the fields and cases of a type, in order | hier
 4.4.3.1 | outside | outside
 4.4.3.2 | outside | outside
-4.4.3.3 | outside | outside
 4.4.4.1 | outside | outside
 4.4.4.2 | whether a container comes from a constant | const, lookup
 4.5.1 | - | -

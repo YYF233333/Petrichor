@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 39ebfac045e0. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint b2b5c356f5c5. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 a42ac6b5e96a 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。以  ##  起头的注释是文档注释， ###  也算。紧 | where a comment ends has not changed; what documents a declaration shows in no program
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -536,7 +536,7 @@
 3.6.1b 9253004d0928 同型值排序   §3.5.1 允许直接排序的种类不添要求。结构体、记录和带载荷枚举检查全部字段和分支，序列检查元素，选项
 3.6.1c 22fb1af2ab49 宿主原生表示  native    按 §6.1.1 取各位置要求。 U?  要求  native(U)  且  U
 3.6.1d c85c79ca92b7 显式数据编解码  data    按 §6.4.1 取各位置要求。选项、数组、字典检查全部类型参数。结构体、带载荷枚举、
-3.6.1e 925f69c3d16f 共享键域  keyDomain    按 §6.1.2 检查整个合法存入与查询域。实存条目与语言键须一一对应，查找结果须
+3.6.1e 3596b50b0936 共享键域  keyDomain    按 §6.1.2 检查整个合法存入与查询域。实存条目与语言键须一一对应，查找结果须 | Drops key-freeze and cyclic key requirements from keyDomain; ch3/abilities.pet still holds
 3.6.1.1 6fce173e6c6d 先按最外层形状判断编码是否可能占用  NIL 。在可编码类型中，只有  Variant  和  U?  可能占用它。形参
 3.6.1.2 c41c87cddab5 从空要求集出发  ，同时加入各位置的直接要求。若  F  对能力  P  要求第  i  个形参具备能力  Q ，则在
 3.6.1.3 39fe041a316f 调用处须逐项证明代入后的要求。每项能力由一项约束或上界单独证明。 Native  也证明  ToVariant ， Na
@@ -616,7 +616,7 @@
 4.1.1.1b1 dd82f02fe2dc 入口前缀与跨签名重组  ：显式实参按调用点所见签名完成单步赋值转换后，交入运行时选中的实际实现，实现的形参类型较宽时在入 | only says now that the method that runs converts at its entry; no case here overrides with other types but one of ch2/stands.pet
 4.1.1.1b2 7c64979ab56f Option  与  Result  内建方法求值  ：调用 §3.5.2 所列方法时，  先按普通方法调用次序求完接收
 4.1.1.1c 3eada789ac1d 值限定静态成员  expr.STATIC_MEMBER  仍先求值一次  expr ；
-4.1.1.1d 5ee32bd15547 字典字面量  {k1: v1, k2: v2}  先按书写顺序求完  所有  键与值表达式（每对先键后值），全部求完后再
+4.1.1.1d fbf1d8e6a049 字典字面量  {k1: v1, k2: v2}  先按书写顺序求完  所有  键与值表达式（每对先键后值），全部求完后再 | Drops key freezing from dict literal insertion; ch4/order.pet literal evaluation order still holds
 4.1.1.2 a75a374473df 短路与早返  ：
 4.1.1.2a 1b4b00db04b9 a and b  在  a  为  false  时不求  b ； a or b  在  a  为  true  时不求
 4.1.1.2b cd21ba090f73 后缀  e?  只求一次  e 。遇到  None  或  Err(u)  时立即构造所属函数的完整返回值（见 §3.4
@@ -674,7 +674,7 @@
 4.3.2.2a 11a4dd3a4f89 从最外层接收者向内逐段求值，每个接收者、属性 getter 和下标/键表达式  至多求值一次  。
 4.3.2.2b 8ae015f12110 共享容器段  ：一旦某段取得共享数组或字典身份（如  grid[i()][j()]  中  grid[i()]  是共享
 4.3.2.2c dcc6b646caec 需写回的值副本段  ：若某段返回的是需修改后整体写回的值副本（如结构体字段、窄化后的  Option  内层字段、 Ar
-4.3.2.2d 25667c865e52 读后写回的位置锁定与窄化复合赋值  ：复合赋值读取数组/紧凑数组元素时一旦换算出非负序号  j ，写回时沿用同一  j
+4.3.2.2d 159c36492198 读后写回的位置锁定与窄化复合赋值  ：复合赋值读取数组/紧凑数组元素时一旦换算出非负序号  j ，写回时沿用同一  j | Drops frozen-key wording on locked dictionary writeback; ch4/assign-locked.pet still holds
 4.3.2.3 e3a8448180a8 接口属性下标写与修改方法的共享 / 副本双路径（如  s.points[j()] = v 、 x.points.appe
 4.3.2.3a 4b34caf0f6dd 共享提供者（ Shared ，如普通脚本容器属性）  ：在求  j()  或  arg    之前  先调用一次 get
 4.3.2.3b 924acffbde2d 副本提供者（ Copy ，如宿主按值返回副本的原生  PackedVector2Array  属性  Line2D.po
@@ -692,25 +692,24 @@
 4.4.2e 4219dfa46993 String  与  StringName    按 Unicode 码点序列比较，同文相等   码点字典序   同文同
 4.4.2f 670b75da64d3 Option （ T? ）   与空字面量仅比最外层；两个已有值的可空层数（§3.1.1 第 3 点）不同时在较浅侧外包 | Points to 3.1.1.3 for the layers; what the cases hold is as it was
 4.4.2g ebc5eb5125d9 对象、任务、信号、函数   对象按对象身份（两个不同已释放对象身份仍不等，也不等于  None ）。任务按任务身份。脚本
-4.4.2h 046a11354ede 结构体、多参信号记录、枚举、 Result 、 Settled 、序列、字典与原生数学值   结构体与多参信号记录按字段 | Names Result, Settled, signal records and vector components explicitly in equality and same-key columns; wording only
-4.4.3 372f56a9376c 有环容器图的最大相容配对与排序环检测 当容器通过引用形成自环或互环（如  a = []; a.append(a) ）时，
-4.4.3.1 365991f35b52 相等与同键（余归纳最大相容配对）  ：将两侧可达值展开为有限有向图（按容器身份建节点，不区分共享同一子容器与两份内容相等 | Clarifies that non-container roots and children compare by §4.4.2 for the active mode; wording only
-4.4.3.2 25522bd74fae 有环排序  ：先判根对是否  == （相等则  <  为  false ）；否则沿首个  !=  的子项对深入，按  左
-4.4.3.3 aadb438b4a67 同键哈希  ：在单次进程运行期内，所有满足语言同键关系的值必须产出相同哈希值（哈希结果不得依赖容器插入顺序、图节点物理个
+4.4.2h a21d09155842 结构体、多参信号记录、枚举、 Result 、 Settled 、序列、字典与原生数学值   结构体与多参信号记录按字段 | Drops bipartite multiset matching wording for bare dictionary equality; acyclic cases still hold
+4.4.3 71fda90d6b73 无环有限数据范围与循环/过深嵌套 结构比较（ == 、 < ）与同键哈希只定义在  无环有限数据  上： | Restricts structural comparison and hash to acyclic finite data; cyclic assertions removed from ch4/compare.pet and ch4/keys-circles.pet
+4.4.3.1 05060bd43f3c 循环与过深嵌套  ：当容器通过引用形成自环、互环或嵌套过深时，结构比较（ == 、 < ）与哈希不得在 Petricho | Drops coinductive cyclic comparison promise, leaving cyclic or overly deep outcome unspecified except no stack-overflow crash; listed in none.txt
+4.4.3.2 27b1c64ff550 同键哈希  ：在单次进程运行期内，所有满足语言同键关系的无环有限值必须产出相同哈希值（哈希结果不得依赖字典条目插入顺序或 | Replaces cyclic order cycle-detection rule with acyclic key-hash rule (moved from 4.4.3.3); acyclic hash cases updated to 4.4.3.2
 4.4.4.1 0e8d675ca74d 参数化语言字典 vs 裸  Dictionary   ：
-4.4.4.1a 6879d2120fd4 所有带类型参数的  Dictionary[K, V] （  包括  Dictionary[Variant, Varian
-4.4.4.1b 6268e322bafc 裸  Dictionary  保留 Godot 宿主原生表的查键与哈希协议。由本语言向裸表插入新容器键时同样先做冻结保护 | Notes that bare Dictionary lookup misses the original container key when a frozen NaN-bearing copy is stored; wording only
-4.4.4.2 cd8e7e5f4eac 插入冻结规则  ：
-4.4.4.2a b94e8c67c4e6 每次向字典插入  尚不存在的新键  时，先穿透值字段与  Variant  载荷，  递归深拷贝参与判键的所有容器并标记 | Clarifies that reading a Packed*Array root key yields an independent writable copy; wording settles existing behavior
-4.4.4.2b fa8b2157c9b7 对已存在的同键重新赋值仅更新对应的值，保留原键与原枚举顺位； has 、 get 、 erase  等查询/删除操作不复
-4.4.4.2c 354ec763230c 任何试图修改已冻结容器的操作均报  ProgramError 。从冻结键或  const  容器图内部读取  Packe | Narrows Packed*Array key isolation statement to code paths of this language; wording only
-4.5.1a e3a907526d55 下标与单步取值  ：负下标  i < 0  按当次长度  n  换算为  n + i ， get(i) 、 insert | Allows String[i] write of 0 or 1 code point and specifies ProgramError if pop_at target slot changes on re-entry; follow-up queued
-4.5.1b b0d65b21ee77 双参  get 、 get_or_add  与枚举顺序  ：字典按插入顺序枚举，删除后重插排到末尾。双参  d.get(
-4.5.1c 1320bc78116f 单参  d.get_or_add(k)   ：初查命中时直接交付现值。缺键时，  先保住初查选定的键图，再生成一次值类型
-4.5.1d 8e1b9ca36fb6 复制与切片  ：同型显式构造  Packed Array(existing)  始终新建并返回一份  独立可写的紧凑数组 | Copied resources are asked for their values; ch4/duplicate-missing is new, and what the other cases copy lacks nothing
+4.4.4.1a ec50b1291090 所有带类型参数的  Dictionary[K, V] （  包括  Dictionary[Variant, Varian | Drops key freezing from typed dictionary clause; typed key equivalence cases still hold
+4.4.4.1b cfb18af4dc06 裸  Dictionary  保留 Godot 宿主原生表的查键与哈希协议。 | Drops container-key freezing and frozen-snapshot promises for bare Dictionary; bare key-freeze cases removed from ch4/keys.pet and ch4/keys-bare.pet
+4.4.4.2 be79c1bc039d 键的保留、可变容器键与只读容器  ： | Section heading updated to reflect removal of automatic key freezing
+4.4.4.2a 5a10cf788c9f 向字典插入尚不存在的新键时直接存入该键，  语言不对键做递归深拷贝或自动冻结  。原样保留键的原始值表示（如  -0.0 | Withdraws recursive deep-copy and freezing of dictionary keys, downgrading mutable container keys to user responsibility with lint warning; key-freeze cases removed
+4.4.4.2b a22e26ff6719 对已存在的同键重新赋值仅更新对应的值，保留原键与原枚举顺位； has 、 get 、 erase  等查询/删除操作不修 | Removes freeze wording from existing-key update and query rule; remaining cases still hold
+4.4.4.2c a2ffdfd7f9ca 任何试图修改只读容器（ const  容器图或已调用  .make_read_only()  的容器）的操作均报  Pr | Narrows read-only and packed-array copy-out protection to const and make_read_only containers; key-freeze cases removed, const and read_only cases retained
+4.5.1a f46497fe6607 下标与单步取值  ：负下标  i < 0  按当次长度  n  换算为  n + i ， get(i) 、 insert | Removes key-freeze wording from dictionary insert; remaining cases still hold
+4.5.1b 2cf0a4f0f60e 双参  get 、 get_or_add  与枚举顺序  ：字典按插入顺序枚举，删除后重插排到末尾。双参  d.get( | Removes key-freeze wording from two-arg get_or_add; ch4/keys-tables.pet updated not to mutate inserted key
+4.5.1c 326a38e223de 单参  d.get_or_add(k)   ：初查命中时直接交付现值。缺键时生成一次值类型的默认值，提交前复查该键。若重 | Removes key-snapshot and freeze requirement from one-arg get_or_add; key-mutation case removed from ch4/keys-tables.pet
+4.5.1d 93a093e36f74 复制与切片  ：同型显式构造  Packed Array(existing)  始终新建并返回一份  独立可写的紧凑数组 | Removes frozen-key subgraph wording from duplicate(true); remaining deep-copy cases still hold
 4.5.1e af0580ee2029 批量写与排序  ： append_array 、 assign 、 fill 、 merge 、 merged 、 re | Matches §4.1.2.4 on sort_custom and resize target mutation during callbacks
 4.5.1e1 76844ed7b94c resize(n)  在  n < 0  时报  ProgramError ， n <= size()  保留前  n | Fixes bare object-typed array resize fill from empty object to NIL, matching Godot 4.8
-4.5.1e2 e6b53ffceb8d 字典  merge 、 merged  与  assign    按源枚举序准备全部条目。 merge(src, ove
+4.5.1e2 f02d054bedb7 字典  merge 、 merged  与  assign    按源枚举序准备全部条目。 merge(src, ove | Removes key-freeze wording from merge/merged/assign; remaining cases still hold
 4.5.1e3 9fa6aa442c3e 字典  .sort()  按键的  <  重排枚举序。排序、最值和二分查找的结果以比较满足严格弱序为前提。若不满足（包括
 4.5.1f 2c22aae6bc40 高阶遍历、查找与二分  ：
 4.5.1f1 093fb628ac5f map 、 filter 、 any 、 all 、 reduce  按 §4.5.2 数组逐轮协议推进，每轮读当时实际 | States explicitly that map result length equals actual callback returns; wording settles existing behavior
@@ -973,7 +972,7 @@
 7.1.2c1 6d92401128c2 按 §6.3 核对实际端点、读写方向、授权、类型及调用形状。持久连接的两端须可按名恢复。按投递协议扣除尾参、追加发送者和
 7.1.2c2 f6ac45d89569 在  connect 、 emit_signal 、 call 、 call_deferred 、 get 、 set
 7.1.2c3 a7a6f2fcf7db 共用动画库在某场景找不到目标节点时发警告。能确认目标缺少入口或签名不相容时，报编译错误并指出引用处和对应声明。代码里用字
-7.1.2d 2795098ae153 警告、提示与调试  ：对修改已知跨实例共享的非局部资源发共享修改警告（列出共享位置并建议局部化或先复制；变量在运行期已重
+7.1.2d dad00722cadb 警告、提示与调试  ：对修改已知跨实例共享的非局部资源发共享修改警告（列出共享位置并建议局部化或先复制；变量在运行期已重 | Adds mutable-container dictionary key lint warning to tooling diagnostics
 7.1.3.1 f21f1a941ef7 符号重命名与节点移动  ：重命名按语义符号身份同步覆盖  .pet  源码、 .tres  资源、 .tscn  场景中
 7.1.3.2 aad9a282372f 快速修复（Quick Fixes）  ：提供补齐显式类型标注、补全  match  缺失分支、插入显式转换、补充  @p
 7.2 38a6b0db93a4 幂等代码格式化规则 格式化器采用固定风格，不提供配置。跳过含语法错误的文件。保持语法树、注释文本、字面量原文、显式圆括号

@@ -93,7 +93,7 @@ class Sub extends Base:
 	print(opt_d.size(), " ", opt_d[None], " ", opt_d[ls[0]])
 
 
-#> 4.5.1a 4.5.1d 4.5.1f1 4.5.1f3 4.4.2h 4.4.4.2a: container operations, nested function arrays, and array-of-functions keys
+#> 4.5.1a 4.5.1d 4.5.1f1 4.5.1f3 4.4.2h: container operations, nested function arrays, and array-of-functions keys
 #> call operations()
 #>   [1, 2, 3]
 #>   2 2 3
@@ -104,8 +104,7 @@ class Sub extends Base:
 #>   [11, 21] 1
 #>   false true 2 1
 #>   2 1 2
-#>   true false true
-#>   ! ReadOnly at `frozen.append(a)`
+#>   true false
 struct P:
 	var n: int
 
@@ -142,10 +141,7 @@ func id(n: int) -> int:
 	var k2: Array[func() -> int] = [b]
 	var by_arr: Dictionary[Array[func() -> int], int] = {k1: 1, k2: 2}
 	print(by_arr.size(), " ", by_arr[k1], " ", by_arr[k2])
-	k1.append(c)
-	var frozen := by_arr.keys()[0]
-	print(by_arr.has([a]), " ", by_arr.has([a, c]), " ", frozen.is_read_only())
-	frozen.append(a)
+	print(by_arr.has([a]), " ", by_arr.has([a, c]))
 
 
 #> 4.3.1.4 4.3.1.2b: releasing function containers drops captured items in order, and dictionary entries drop values before keys

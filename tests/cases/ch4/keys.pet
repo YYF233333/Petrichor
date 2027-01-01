@@ -13,45 +13,6 @@ func changed(k: Array[int]) -> int:
 	return 5
 
 
-#> 4.4.4.2a: a new key is copied, the array given stays free
-#> call copied()
-#>   true
-#>   false
-#>   [1, 2]
-#>   [[1]]
-@reflect func copied() -> void:
-	var k := [1]
-	var d: Dictionary[Array[int], int] = {}
-	d[k] = 1
-	k.append(2)
-	print(d.has([1]))
-	print(d.has(k))
-	print(k)
-	print(d.keys())
-
-
-#> 4.4.4.2c: a key read out of the dictionary cannot be changed, however deep
-#> call frozen()
-#>   ! ReadOnly at `d.keys()[0].append(2)`
-#> call frozen_inside()
-#>   ! ReadOnly at `cell.marks.append(2)`
-#> call frozen_in_loop()
-#>   ! ReadOnly at `key.append(2)`
-@reflect func frozen() -> void:
-	var d := {[1]: 1}
-	d.keys()[0].append(2)
-
-@reflect func frozen_inside() -> void:
-	var cells := {Cell(x = 1, marks = [1]): 1}
-	for cell in cells:
-		cell.marks.append(2)
-
-@reflect func frozen_in_loop() -> void:
-	var d := {[1]: 1}
-	for key in d:
-		key.append(2)
-
-
 #> 4.4.4.2b: a key that is there stays as it is written first, in its place
 #> call first_key_stays()
 #>   true
@@ -70,7 +31,7 @@ func changed(k: Array[int]) -> int:
 	print(typeof(names.keys()[0]) == TYPE_STRING_NAME)
 
 
-#> 4.4.4.2b: asking for a key does not freeze what is asked with
+#> 4.4.4.2b: asking for a key does not change what is asked with
 #> call asked()
 #>   false
 #>   None
@@ -85,7 +46,7 @@ func changed(k: Array[int]) -> int:
 	print(k)
 
 
-#> 4.3.2.1 4.4.4.2a: the key is copied after the right side has changed it
+#> 4.3.2.1 4.4.4.2a: the right side runs before the key is inserted
 #> call changed_by_value()
 #>   [[1, 9]]
 @reflect func changed_by_value() -> void:
@@ -178,29 +139,11 @@ func changed(k: Array[int]) -> int:
 		print(k.name)
 
 
-#> 4.4.4.1b: a bare dictionary copies a new key as well
-#> call bare()
-#>   true
-#>   [1, 2]
-@reflect func bare() -> void:
-	var k: Array = [1]
-	var d: Dictionary = {}
-	d[k] = 1
-	k.append(2)
-	print(d.has([1]))
-	print(k)
-
-
-#> 4.4.4.2c: a packed array out of a key or a constant is a copy
+#> 3.6.3.1 4.4.4.2c: a packed array out of a constant is a copy
 #> call packed_copies()
-#>   true
 #>   [1, 2]
 #>   [1, 2, 3]
 @reflect func packed_copies() -> void:
-	var d: Dictionary[PackedInt32Array, int] = {PackedInt32Array([1]): 1}
-	var out := d.keys()[0]
-	out.append(2)
-	print(d.has(PackedInt32Array([1])))
 	var p := PACKED
 	p.append(3)
 	print(PACKED)

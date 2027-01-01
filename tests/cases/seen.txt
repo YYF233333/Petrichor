@@ -107,7 +107,6 @@ review | ch3/beside-some.pet | 3.2.4h 4.1.1.1: what stands in the value is worke
 review | ch3/beside-some.pet | 3.2.4h 4.3.1.1: an object in it stays to the end of the statement
 review | ch3/beside-some.pet | 3.2.1f 3.2.1g2 3.2.3.1 3.5.1e6: `None` in one arm makes the condition one that can be missing, also beside a type that cannot
 review | ch3/beside-some.pet | 3.2.4h 4.3.1.1 4.3.1.4: beside items with another number of layers, what stands in it goes as in any container
-review | ch3/beside-some.pet | 3.2.4h 4.1.1.1 4.4.4.2: a key in it is frozen before the items are worked out
 review | ch3/beside-some.pet | 3.2.1f 3.2.1g2 3.2.1g3: a condition without a type of its own takes all layers of the type on the other side
 author | ch3/beside-some.pet | 3.2.1f 3.2.1g1 3.2.1g2 3.5.1e6: beside more layers a `None` that is written in an arm is the outermost one, as in a variable of that type
 author | ch3/beside-some.pet | 3.2.1f 3.5.1e6: the payload keeps its own type for that, so numbers are compared exactly
@@ -296,7 +295,6 @@ review | ch4/keys.pet | 4.4.4.2c 4.1.3.1a: an item of a packed array inside of a
 review | ch4/loops.pet | 3.2.4h 3.7.3.2: an item of a literal is looked at in its own round, after what the one before has done
 author | ch4/loops.pet | 3.7.3.1a 3.2.4i: an item is tested in its own round, after what the rounds before have done
 author | ch4/loops.pet | 3.7.3.3a: `break` and `continue` are for the innermost loop
-review | ch4/order.pet | 4.1.1.1b 4.4.4.2a: a dictionary that is written out is made, and its keys are frozen, before what follows
 review | ch4/release.pet | 4.3.1.1b 4.3.1.4: what is put into a struct is the struct's, and goes with it in the order of the declarations
 review | ch4/release.pet | 4.3.1.2b 4.3.1.1b: a member, a static variable, an item and an entry let the old value go at the assignment too
 review | ch4/release.pet | 4.3.1.3: an object that lets go of itself in its `_init` is held by `new`
@@ -378,7 +376,7 @@ author | ch3/constants-loaded.pet | 3.6.3.1: containers whose items have no form
 review | ch3/constants-loaded.pet | 3.6.3.1 4.4.4.2c: so it is out of a plain dictionary, whichever method gives it
 review | ch3/constants-loaded.pet | 4.4.4.2c 4.1.3.1a: a write into a packed array that a constant has is an error, also through a variable
 review | ch3/constants-loaded.pet | 4.4.4.2c 6.3.2.1g: the items of a constant array that a call by name hands over are copies
-review | ch3/constants-loaded.pet | 3.6.3.2 4.4.3.3: a hash is worked out by the process that compares it
+review | ch3/constants-loaded.pet | 3.6.3.2 4.4.3.2: a hash is worked out by the process that compares it
 author | ch3/constants-loaded.pet | 4.4.4.2c: `callv` gives functions of the script copies of what a constant holds
 author | ch3/constants-loaded.pet | 3.6.3.2 4.1.3.1b: each reader of a constant that has failed gets the error, before what it holds goes
 author | ch3/constants-loaded.pet | 4.4.4.2c 4.1.3.1a: a method cannot change a packed array inside of a constant, through a variable either
@@ -605,7 +603,7 @@ review | ch6/keys-scripts.pet | 6.1.2.2f 4.5.2 2.7.3.2: a loop asks for each key
 review | ch6/keys-scripts.pet | 6.1.2.2d 4.5.2 2.7.3.2: and takes the script that the key has in that round
 review | ch6/keys-scripts.pet | 6.1.2.2d 4.5.1e2 4.5.1c 2.7.3.2: a table that the engine cannot share hands the old script instance on, whichever way
 review | ch6/rpc-sent.pet | 2.5k 3.1.1.2b: the number of the channel can be a case of an enum, as real projects write it
-author | ch4/keys-same.pet | 4.4.2b 4.4.3.1 4.4.3.3: an array seen both as typed and as plain has the same key with or without sharing
+author | ch4/keys-same.pet | 4.4.2b 4.4.3.2: an array seen both as typed and as plain has the same key with or without sharing
 author | ch4/assign-locked.pet | 4.3.2.2d: the entry that was read keeps its key, also where the program changes the array that it asked with
 author | ch4/assign-locked.pet | 4.3.2.2d 4.4.4.2b: and comes back with the key that it had, if it is gone by then
 author | ch4/assign-locked.pet | 4.3.2.2d: a place counted from the end of an array stays the one that was read

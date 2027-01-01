@@ -143,7 +143,7 @@ func write(copy: Dictionary) -> void:
 	print(bare.values(), " ", flat.values())
 
 
-#> 4.5.1d 4.4.3 6.1.2.3b: such a dictionary is copied whole wherever a deep copy comes to it, also in a circle
+#> 4.5.1d 6.1.2.3b: such a dictionary is copied whole wherever a deep copy comes to it, also in a circle
 #> needs Godot
 #> call within()
 #>   2 2 2 2

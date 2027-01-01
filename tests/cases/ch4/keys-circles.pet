@@ -1,92 +1,11 @@
 #> each case is a program
-# §4.4.3: keys that lead back to themselves, and tables that do.
+# §4.5.1 and §6.4.2: tables that hold themselves as a value.
 
 
-#> 4.4.3.1 4.4.3.3 4.4.4.2a: an array within itself is a key by what can be reached, and its copy goes round in the same way
-#> call show()
-#>   { [1, ...]: "ring" }
-#>   ring false
-#>   2 true true
-#> call change()
-#>   ! ReadOnly at `inner.append(2)`
-@reflect func show() -> void:
-	var a: Array = [1]
-	a.append(a)
-	var d: Dictionary[Variant, String] = {a: "ring"}
-	a.append(2)
-	print(d)
-	var longer: Array = [1]
-	longer.append([1, longer])
-	print(d[longer], " ", d.has(a))
-	for k in d:
-		var ring := (k as Array).unwrap()
-		print(len(ring), " ", is_same(ring, ring[1]), " ", ring[1] == k)
-
-@reflect func change() -> void:
-	var a: Array = [1]
-	a.append(a)
-	var d: Dictionary[Variant, String] = {a: "ring"}
-	for k in d:
-		var ring := (k as Array).unwrap()
-		var inner := (ring[1] as Array).unwrap()
-		inner.append(2)
-
-
-#> 4.4.3.1 4.4.3.3 4.4.2h: a circle through the fields of structs, however long it is written
-#> call show()
-#>   2 ones turns false
-#>   true false
-#>   { Link(id = 1, next = [Link(id = 1, next = ...)]): "still ones", Link(id = 1, next = [Link(id = 2, next = [Link(id = 1, next = ...)])]): "turns" }
-#>   true turns 2
-struct Link:
-	var id: int
-	var next: Array[Link] = []
-
-func ring(ids: Array[int]) -> Link:
-	var first := Link(id = ids[0])
-	var last := first
-	for i in range(1, len(ids)):
-		var link := Link(id = ids[i])
-		last.next.append(link)
-		last = link
-	last.next.append(first)
-	return first
-
-@reflect func show() -> void:
-	var d: Dictionary[Link, String] = {}
-	d[ring([1])] = "ones"
-	d[ring([1, 2])] = "turns"
-	print(len(d), " ", d[ring([1, 1, 1])], " ", d[ring([1, 2, 1, 2])], " ", d.has(ring([2, 1])))
-	print(ring([1]) == ring([1, 1]), " ", ring([1]) == ring([1, 2]))
-	d[ring([1, 1])] = "still ones"
-	print(d)
-	var copy := d.duplicate(true)
-	print(copy == d, " ", copy[ring([1, 2])], " ", len(copy))
-
-
-#> 4.4.3.1 4.4.3.3: a circle through plain dictionaries, whose entries are in another order
-#> call show()
-#>   5 true
-#>   false 5
-#>   { { "n": 1, "me": ... }: 5 }
-@reflect func show() -> void:
-	var me: Dictionary = {"n": 1}
-	me["me"] = me
-	var other: Dictionary = {}
-	other["me"] = {"me": other, "n": 1}
-	other["n"] = 1
-	var d: Dictionary[Variant, int] = {me: 5}
-	print(d[other], " ", me == other)
-	me["n"] = 2
-	print(d.has(me), " ", d[other])
-	print(d)
-
-
-#> 4.4.3.1 4.5.1d 6.4.2d: a table with such keys that holds itself as a value
+#> 4.5.1d 6.4.2d: a table that holds itself as a value can be printed and deep-copied
 #> call show()
 #>   { [1]: Json.NUM(n = 5), [2]: Json.TABLE(of = ...) }
-#>   true { [1]: Json.NUM(n = 5), [2]: Json.TABLE(of = ...) }
-#>   false
+#>   { [1]: Json.NUM(n = 5), [2]: Json.TABLE(of = ...) }
 #>   { [1]: Json.NUM(n = 7), [2]: Json.TABLE(of = ...) }
 enum Json { NUM(n: int), TABLE(of: Dictionary[Array[int], Json]) }
 
@@ -95,46 +14,9 @@ enum Json { NUM(n: int), TABLE(of: Dictionary[Array[int], Json]) }
 	t[[2]] = Json.TABLE(of = t)
 	print(t)
 	var copy := t.duplicate(true)
-	print(copy == t, " ", copy)
+	print(copy)
 	t[[1]] = Json.NUM(n = 6)
-	print(copy == t)
 	match copy[[2]]:
 		Json.TABLE(of = var inner): inner[[1]] = Json.NUM(n = 7)
 		Json.NUM(..): print("not reached")
 	print(copy)
-
-
-#> 4.4.4.2a 4.4.2h: a table that is written into itself as a key is there as it was before
-#> call show()
-#>   { Term.TABLE(of = {  }): 1 }
-#>   false true
-#>   { Term.TABLE(of = {  }): 1, Term.TABLE(of = { Term.TABLE(of = {  }): 1 }): 2 }
-enum Term { LEAF(n: int), TABLE(of: Dictionary[Term, int]) }
-
-@reflect func show() -> void:
-	var t: Dictionary[Term, int] = {}
-	t[Term.TABLE(of = t)] = 1
-	print(t)
-	print(t.has(Term.TABLE(of = t)), " ", t.has(Term.TABLE(of = {})))
-	t[Term.TABLE(of = t)] = 2
-	print(t)
-
-
-#> 4.4.3 4.4.3.1: arrays 300 deep are told apart by what is at the bottom, and by how deep it is
-#> call show()
-#>   3 1 2 3
-#>   true
-@reflect func show() -> void:
-	var d: Dictionary[Variant, int] = {}
-	d[deep(1, 300)] = 1
-	d[deep(2, 300)] = 2
-	d[deep(1, 301)] = 3
-	print(len(d), " ", d[deep(1, 300)], " ", d[deep(2, 300)], " ", d[deep(1, 301)])
-	var texts: Dictionary[Array, int] = {deep(1, 300): 1}
-	print(texts.duplicate(true).has(deep(1, 300)))
-
-func deep(leaf: int, depth: int) -> Array:
-	var a: Array = [leaf]
-	for i in depth:
-		a = [a]
-	return a

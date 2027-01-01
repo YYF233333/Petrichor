@@ -70,7 +70,7 @@ func chain(n: int, first: int) -> Link?:
 	print(a < c, " ", c < a, " ", a <= b, " ", a < b)
 
 
-#> 4.4.3.3 4.4.2h: their hashes, and one that is looked for among the keys of a dictionary
+#> 4.4.3.2 4.4.2h: their hashes, and one that is looked for among the keys of a dictionary
 #> call hashed()
 #>   true
 #>   false None
