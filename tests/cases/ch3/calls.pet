@@ -108,12 +108,12 @@ func together(ints: Array[int], floats: Array[float], n: Node2D, c: Control) -> 
 	var g: Array[CanvasItem] = e
 
 
-#> 3.1.3 3.1.3.1 3.1.3.1b: what `is` and `as` can ask for
+#> 3.1.3 3.1.3.1 3.1.3.1a: what `is` and `as` can ask for
 func views(t: Thing, h: Hides, v: Variant, n: Node, xs: Array[Node2D]) -> void:
 	print(t is Thing?)  #! bad_target at `Thing?`
 	print(v is int, v is Array, v is Sized)
 	print(t is Sized, n is Sized)
-	print(h is Sized)  #! not_testable at `Sized`
+	print(h is Sized)
 	print(t is Node)  #! not_testable at `Node`
 	print(n is String)  #! not_testable at `String`
 	print(1 as float)  #! not_testable at `float`

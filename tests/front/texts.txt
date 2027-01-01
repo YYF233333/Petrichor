@@ -1057,9 +1057,9 @@ Nothing here tells what type this has. Write it, as in "var xs: Array[int] = []"
 
 ## not_testable
 
-    print(n is GivesInt)
-               ^^^^^^^^
-"GivesNode" can never be "GivesInt".
+    print(c is async func() -> int)
+               ^^^^^^^^^^^^^^^^^^^
+"Callable" can never be "async func() -> int".
 
 ## bad_target
 
@@ -1087,13 +1087,13 @@ This is a function value. Call it with ".call(...)".
                ^^
 This takes 1 to 2 arguments, not 0.
 
-    print(c.callv())
-                 ^^
-This takes 1 argument, not 0.
-
     Thing.new(1)
              ^^^
 This takes no arguments, not 1.
+
+    hit.emit()
+            ^^
+This takes 1 argument, not 0.
 
     print(is_instance_of(v))
                         ^^^
@@ -1320,12 +1320,6 @@ The function returns "int", but its end can be reached without a "return".
     print(v[0])
           ^
 "Variant" has no elements for "[...]".
-
-## loop_types
-
-    while on:
-    ^^^^^^^^^
-The type of "f" is not the same in every round of this loop. Write its type.
 
 ## not_const
 

@@ -262,14 +262,6 @@ signal hit(n: int)
 	print(g.callv([1]), " ", g.callv([1, 1]), " ", g.callv(xs))
 
 
-#> 3.3.1c: so does a call of a `Callable` whose signature is known
-#> call f()
-#>   4
-@reflect func f() -> void:
-	var c: Callable = func(x: int = 3): return x
-	print(c.call() + 1)
-
-
 #> 3.3.1c: so does one of a `Callable` that tells nothing
 #> call f()
 #>   3 5

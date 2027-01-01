@@ -214,7 +214,7 @@ review | ch3/result-target.pet | 3.5.4.1 3.5.4.3: a type that an argument has fo
 review | ch3/result-target.pet | 2.6.3.1 3.5.4.1 3.5.4.3: the type that one lambda writes for its parameter is there for another one
 author | ch3/result-target.pet | 3.5.4.3 3.1.1.4: only the arm that is missing comes from the place, and what is there goes on to a type above it
 author | ch3/result-target.pet | 3.5.4.3 3.1.1.3: how many layers there are is known from the arguments, whether an arm is missing or not
-review | ch3/settling.pet | 3.7.2.2d: a loop may change what is known at its head, however many loops stand around it
+review | ch3/settling.pet | 3.7.2.1: a loop may change what is known at its head, however many loops stand around it
 review | ch3/signal-signatures.pet | 3.2.2c 3.4.1b: untyped lambda parameter beyond signal arguments in is_connected and disconnect needs a type
 author | ch3/values.pet | 3.1.2a: a type makes itself only from what it can be made from
 review | ch4/assign-interface.pet | 4.3.2.3 4.2.2.2: a script that was lost before the statement fails before the argument or the index
@@ -349,7 +349,6 @@ author | ch2/cycles.pet | 3.2.2g: a field of a struct and a variable of a class 
 author | ch2/declared-types.pet | 2.7.2.1b: a type keeps its constraints wherever a declaration has it, however deep it stands
 author | ch2/declared-types.pet | 2.7.2.1b 2.7.3.1b: a type parameter keeps a constraint only by one of its own
 author | ch2/declared-types.pet | 2.3.7e 2.7.2.1b: the mistake in an alias is one, and not another one where the alias is used
-author | ch2/declared-types.pet | 2.7.3.1b 3.1.3.1c: two interfaces that no class can have together bound nothing
 author | ch2/declared-types.pet | 2.3.6f: a type parameter clashes with an inherited alias and with an enum of the engine, and not with a value
 author | ch2/declared-types.pet | 2.3.2: parameters are names of one block, also where there is no body
 author | ch2/engine-names.pet | 2.3.7e 2.7.2.6a 2.7.2.6b: a bare container is a type of its own, and its alias takes type arguments as its name does
@@ -361,7 +360,7 @@ author | ch2/generic-bases.pet | 2.2.4b: an accessor can be a method from above,
 author | ch2/generic-bases.pet | 3.2.2b 3.2.2c: where two interfaces ask for different types, the class writes one that serves both
 author | ch2/generic-bases.pet | 2.6.3.4a 2.1.3.3: a public method from above that gives something else does not serve
 author | ch2/leaks-below.pet | 2.4.3: who can name a class can name what stands beside it, but not what only that class and those below have
-author | ch3/constants-known.pet | 3.6.3.2 2.1.4.1a: what the language works out itself is known when the project is checked
+author | ch3/constants-known.pet | 3.6.3.2 2.1.4.1a: pure operators, conversions, math constructors and parts are known when the project is checked
 author | ch3/constants-known.pet | 3.6.3.2: a function of the engine is not
 author | ch3/constants-known.pet | 6.6.3.2: a path can be a constant
 review | ch3/constants-known.pet | 3.6.3.2 4.4.1e: a quaternion or a basis that is no turn gives in a constant what it gives at run time
@@ -607,8 +606,6 @@ review | ch6/dynamic-refused.pet | 6.3.1 6.3.1a 6.3.1.1 6.3.1.3: the engine call
 review | ch3/callable-files/main.pet | 3.1.3.3h 2.6.3.1c 2.6.2.2a: an interface goes up through those of several files, and a class through its own
 review | ch3/callable-files/main.pet | 3.1.3.3h 2.6.2.1 2.6.2.3d: a type is the same one in each file, and an enum that looks the same is another
 review | ch3/callable-views.pet | 3.1.3.3h 2.6.3.1b 2.6.3.1c 4.1.1.1b1 4.3.1.2d: objects of a derived class come into the rest and into optional parameters of a base
-review | ch3/callable-views.pet | 3.3.1b 3.3.1c 3.7.1.3: its `callv` takes a written array and a plain one as that of the function does
-review | ch3/callable-views.pet | 3.3.1b 3.3.1c 3.7.1.3: and refuses the same
 review | ch6/functions-received.pet | 3.7.3.2 4.5.2 3.1.3.3h: so it does with an array of Callables, also of ones that may be missing
 run | ch3/callable-views.pet | 3.1.3.3h 6.3.3b 2.6.3.1c: so it is with a result and in a plain container
 run | ch6/decode-functions.pet | 6.4.1g 6.4.1h 6.4.1d: one in a case of an enum and in a Result

@@ -444,39 +444,6 @@ def rootName? : Expr → Option Types.NameId
   | .name _ x => some x
   | _ => none
 
-/-- What `target` assigns to, if that can stand in a local. -/
-def assigned : Expr → List Loop.Assigned
-  | .paren _ e => assigned e
-  | e => (rootName? e).toList.map fun x => { name := x, node := e.id }
-
-mutual
-
-/-- The assignments in `s`, for the head of a loop around it. -/
-def assignedIn : Stmt → List Loop.Assigned
-  | .assign _ _ target _ => assigned target
-  | .if_ _ bs last => assignedBranches bs ++ (match last with | some (.mk _ b) => assignedBlock b | none => [])
-  | .while_ _ _ b | .for_ _ _ _ _ b => assignedBlock b
-  | .match_ _ _ bs => match bs with | .present _ bs => assignedCases bs | .missing _ => []
-  | _ => []
-
-def assignedBranches : List IfBranch → List Loop.Assigned
-  | [] => []
-  | .mk _ _ b :: bs => assignedBlock b ++ assignedBranches bs
-
-def assignedCases : List MatchBranch → List Loop.Assigned
-  | [] => []
-  | .mk _ _ _ b :: bs => assignedBlock b ++ assignedCases bs
-
-def assignedBlock : Syntax.Block → List Loop.Assigned
-  | .present _ ss => assignedAll ss
-  | .missing _ => []
-
-def assignedAll : List Stmt → List Loop.Assigned
-  | [] => []
-  | s :: ss => assignedIn s ++ assignedAll ss
-
-end
-
 /-- The code of a loop at `n`. -/
 def _root_.Check.Cx.inLoop (c : Cx) (n : UInt32) : Cx :=
   { c with inside := { c.inside with loop := some n } }
@@ -821,23 +788,20 @@ def stmt (c : Cx) : Stmt → Step
   | .while_ l e b =>
     let yes : Way := ⟨e.id, .yes⟩
     let out : Way := ⟨l.id, .out⟩
-    c.loops l.id ⟨l.id, .again⟩ (assignedBlock b)
+    c.loops l.id ⟨l.id, .again⟩
       (c.region yes (expr c e (some (yes, out)) ≫ .outcome e.id yes out) ≫ block (c.inLoop l.id) b ≫ .leave ⟨l.id, .again⟩)
   | .for_ l x t e b =>
     let x := x.map fun x => (x.name, root b)
     let t := t.map fun t => ((Front.Written.ofType t).at_, c.written t)
-    let xs := assignedBlock b
     let body := block (c.inLoop l.id) b
     let value := expr c e
     match e with
-    -- In the head of a loop no array is made of a range (§4.5.2). A function of the language goes
-    -- before what is declared (§2.3).
-    | .postfix _ (.name _ Front.Word.range) [.call _ [.value last]] => c.eachIn l.id x t none (last.id, expr c last) none (Each.someIn c none last none) xs body
+    | .postfix _ (.name _ Front.Word.range) [.call _ [.value last]] => c.eachIn l.id x t none (last.id, expr c last) none (Each.someIn c none last none) body
     | .postfix _ (.name _ Front.Word.range) [.call _ [.value first, .value last]] =>
-      c.eachIn l.id x t (some (first.id, expr c first)) (last.id, expr c last) none (Each.someIn c (some first) last none) xs body
+      c.eachIn l.id x t (some (first.id, expr c first)) (last.id, expr c last) none (Each.someIn c (some first) last none) body
     | .postfix _ (.name _ Front.Word.range) [.call _ [.value first, .value last, .value step]] =>
-      c.eachIn l.id x t (some (first.id, expr c first)) (last.id, expr c last) (some (step.id, expr c step)) (Each.someIn c (some first) last (some step)) xs body
-    | _ => c.eachOf l.id x t e.id value (e matches .array ..) (Each.some? c e) xs body
+      c.eachIn l.id x t (some (first.id, expr c first)) (last.id, expr c last) (some (step.id, expr c step)) (Each.someIn c (some first) last (some step)) body
+    | _ => c.eachOf l.id x t e.id value (e matches .array ..) (Each.some? c e) body
   | .match_ l e (.present _ bs) => Matching.check c l.id e.id (expr c e) (arms c bs)
   | .match_ l e (.missing _) => c.runs e.id (expr c e) ≫ c.hole l.id
   | .break_ l => match c.inside.loop with

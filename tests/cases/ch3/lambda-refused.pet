@@ -88,7 +88,7 @@ func left_out() -> void:
 	print(g.call(), h.call())
 
 
-#> 3.7.2.3 3.2.2c: in a loop a default has the type that holds in every round
+#> 3.7.2.2 3.2.2c: in a loop a default has the type that holds in every round
 class A:
 	pass
 
@@ -111,24 +111,6 @@ func stays(start: A?, n: int) -> void:
 	for i in n:
 		var g := func(x = a): return x
 		takes(g.call())
-
-
-#> 3.7.2.1b 2.6.2.1a: a `Callable` keeps its signature in a loop where only the default is another one
-func takes_int(n: int) -> void:
-	pass
-
-func other_default(n: int) -> void:
-	var f: Callable = func(x: int = 1) -> int: return x
-	for i in n:
-		takes_int(f.call())
-		f = func(x = i) -> int: return x
-	takes_int(f.call())
-
-func no_default(n: int) -> void:
-	var f: Callable = func(x: int = 1) -> int: return x
-	for i in n:
-		takes_int(f.call())  #! mismatch at `f.call()`
-		f = func(x: int) -> int: return x
 
 
 #> 2.3.2a: a default does not know the name of its lambda

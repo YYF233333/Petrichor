@@ -1,7 +1,6 @@
 module
 
 public import Front.Reads
-public import Types.Proof.Members
 public import Types.Proof.Dec.Meet
 import all Types.Spec.Meet
 import all Types.Dec.Order
@@ -68,8 +67,6 @@ theorem basesMeet_sound {H : Hier} (wf : Shaped H) {Δ : Env} {s t : Ty} (k : ba
       simp only [apart, Bool.and_eq_false_iff, Bool.not_eq_false', sub_iff wf] at this
       exact this
   · cases k
-/-- So where a demand is made, a type that all of `ks` allow is one that a member
-can have (`OneFor.prop`). -/
 theorem scopeMeets_sound (wf : Shaped v.hier) {Δ : Env} (k : scopeMeets Δ v = true) : BasesOk v.hier Δ := by
   intro p b hb u hu u' hu'
   obtain ⟨q, f, rfl⟩ := Option.map_eq_some_iff.mp hb
@@ -165,74 +162,5 @@ theorem mayMeet_full (ok : ∀ i : Item, i.failed (v.item i) = false) (wf : Shap
     simp only [scopeMeets, List.all_eq_true]
     exact fun p hp u hu u' hu' => (basesMeet_iff wf).mpr (m p hp u hu u' hu')
   simp [mayMeet, meetOpen, e, b, up]
-
-/-! ### Its members -/
-
-/-- It has no `unknown` member, so none hides a refusal there. -/
-theorem member_known (ok : ∀ i : Item, i.failed (v.item i) = false) {o : OwnerRef} {n : NameId} {m : Member}
-    (e : v.member? o n = some m) : m.kind ≠ .unknown := by
-  have known (Δ : Env) (k : MemberKind) : v.known Δ k = k := by
-    unfold DeclView.known
-    exact ite_eq_left (List.all_eq_true.mpr fun i _ => by simp [ok i])
-  have bounded (d : DeclId) : v.bounded d = true := by
-    refine List.all_eq_true.mpr fun a _ => ?_
-    have : (v.item (.params a)).fault = false := ok (.params a)
-    simp [this]
-  have type (d : DeclId) (q : Part) : ∃ t, v.item (.type d q) = some t := by
-    have := ok (.type d q)
-    exact Option.isSome_iff_exists.mp (by simpa [Item.failed, Option.isNone_iff_eq_none, Option.isSome_iff_ne_none] using this)
-  have params (d : DeclId) (e : Decl) : ∃ ps, v.paramViews d e = some ps := by
-    unfold DeclView.paramViews
-    induction e.params.zipIdx with
-    | nil => exact ⟨[], rfl⟩
-    | cons x l ih =>
-      obtain ⟨ps, k⟩ := ih
-      obtain ⟨t, ht⟩ := type d (.param x.2)
-      exact ⟨(x.1, t) :: ps, by simp [List.mapM_cons, ht, k]⟩
-  have host (c : ClassRef) (k : v.hostMember? c n = some m) : m.kind ≠ .unknown := by
-    unfold DeclView.hostMember? at k
-    split at k
-    · split at k
-      · cases k
-        rw [known]
-        unfold DeclView.hostMember
-        repeat' split
-        all_goals simp
-      · cases k
-    · cases k
-  have script (d : DeclId) (k : (match v.fact (.named d n) with
-      | m :: _ => (v.decl? m).bind (v.scriptMember? d m)
-      | [] => none) = some m) : m.kind ≠ .unknown := by
-    split at k
-    · rename_i a _ _
-      obtain ⟨y, he, k⟩ := Option.bind_eq_some_iff.mp k
-      unfold DeclView.scriptMember? at k
-      simp only [bounded, known, ite_true] at k
-      split at k
-      · split at k <;> cases k
-        · simp
-        · obtain ⟨t, ht⟩ := type a .value
-          simp [ht]
-      · split at k <;> cases k
-        · simp
-        · obtain ⟨ps, hp⟩ := params a y
-          obtain ⟨t, ht⟩ := type a .result
-          simp [DeclView.sigView?, he, hp, ht]
-      · cases k
-        obtain ⟨ps, hp⟩ := params a y
-        simp [hp]
-      · cases k; simp
-    · cases k
-  unfold DeclView.member? at e
-  cases o with
-  | iface i => exact script i e
-  | cls c =>
-    cases c with
-    | engine _ => exact host _ e
-    | script d =>
-      simp only at e
-      split at e
-      · exact script d e
-      · exact host _ e
 
 end Front

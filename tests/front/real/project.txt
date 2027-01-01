@@ -82,6 +82,7 @@ language/inherit_child.pet:43: override at `deep_count`: "deep_count" overrides 
 language/inherit_child.pet:45: override at `counted`: "counted" overrides a function that takes "int?", so "value" cannot ask for "int??". It has to fit this (res://language/inherit_base.pet:76:6).
 language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" overrides a function that returns "InheritBase.LayerHit??", so it cannot return "InheritBase.LayerHit?". It has to fit this (res://language/inherit_base.pet:78:6).
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" overrides a function that returns "(func() -> int)??", so it cannot return "(func() -> int)?". It has to fit this (res://language/inherit_base.pet:80:6).
+language/lambda_check.pet:103: mismatch at `at.call([1], 3)`: Expected "int", found "Variant".
 language/lambda_check.pet:268: mismatch at `func() -> int?: return None`: Expected "func() -> int??", found "func() -> int?".
 language/lambda_check.pet:276: mismatch at `argument.bind(1)`: Expected "func(int?) -> bool", found "func(int??) -> bool".
 language/lambda_check.pet:285: mismatch at `func(x: int??) -> bool: return x == inner_none`: Expected "func(int?) -> bool", found "func(int??) -> bool".

@@ -339,18 +339,6 @@ enum Shape { LINE(length: float) }
 	print(LINE)
 
 
-#> 3.6.3.2 2.1.4.1a: a number can come out of a value that is known, also by a method of the language
-#> call show()
-#>   3 5
-const SOME: int? = Some(3)
-const FAILED_WITH: Result[int, int] = Err(5)
-
-enum Kind { LOW = SOME.unwrap(), HIGH = FAILED_WITH.err().unwrap() }
-
-@reflect func show() -> void:
-	print(Kind.LOW, " ", Kind.HIGH)
-
-
 #> 3.6.3.2 2.1.4.1a: but not out of a function of the project
 enum Kind { LOW = four() }  #! not_const at `four()`
 

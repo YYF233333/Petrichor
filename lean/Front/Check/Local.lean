@@ -110,13 +110,9 @@ namespace Step
 def scope (m : Step) : Step where
   run v s := let names := s.names; { m.run v s with names }
 
-/-- What a value is known to be when a local has it. That it is part of a constant, says nothing of the
-local (§3.5.5 point 1), and of a value that has an error nothing is known. -/
 def heldOf (s : St) (n : UInt32) : Known Trace :=
   match (s.slot n).got with
   | .no r => .error r
-  | .made ⟨.val _ f _, .builtin .bareCallable, _⟩ =>
-    (s.slot n).trace.map fun t => { t with const := false, sig := (some f).filter (· matches .func ..) <|> t.sig }
   | _ => (s.slot n).trace.map ({ · with const := false })
 
 /-- A local that gets its value from the node `n`. That of a constant can be known. -/

@@ -12,7 +12,7 @@ func known() -> void:
 	const OWN := "parts/" + SCENE
 	var a: PackedScene[Unit] = UNIT
 	var b: PackedScene[Unit] = preload(FOLDER + SCENE)
-	var c: PackedScene[Unit] = preload("%s.tscn" % "unit")
+	var c: PackedScene[Unit] = preload("unit" + ".tscn")
 	var d: PackedScene[Other] = preload(OWN)
 	var e: PackedScene[Other] = preload(SCENE)  #! mismatch at `preload(SCENE)`
 

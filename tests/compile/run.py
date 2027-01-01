@@ -457,7 +457,7 @@ var armor := 6
 
 
 def loop_heads():
-    """§3.7.2: recheck at the settled head and keep independent errors when a head is unresolved."""
+    """§3.7.2: monotone loop-head convergence keeps independent errors."""
     loops = "".join("\t" * i + "while on:\n" for i in range(1, 10))
     body = "\t" * 10
     enter = "extends Node\nfunc f(on: bool, x: int?) -> void:\n\tif x == None:\n\t\treturn\n"
@@ -469,7 +469,7 @@ def loop_heads():
 			pass
 		x = None
 """
-    cycle = """extends Node
+    nested = """extends Node
 class Base:
 	pass
 class Derived extends Base:
@@ -483,29 +483,13 @@ func g(on: bool, x: int?) -> void:
 var wrong: String = on
 x = missing
 """, body)
-    # Every loop loses a different narrowing. The signature of g depends on the innermost write.
-    inner = 'f = func() -> String: return ""\n'
-    for i in range(12):
-        inner = (f"var v{i} := x\nif v{i} == None:\n\treturn\nwhile on:\n" + indent(inner + f"v{i} = None\n", "\t"))
-    pressure = """extends Node
-func test(on: bool, x: int?) -> void:
-	var f: Callable = func() -> int: return 1
-	var g: Callable = func() -> int: return 1
-	while on:
-		if g.call() is String:
-			pass
-		g = func(): return f.call()
-""" + indent(inner, "\t\t")
-    found = compiled("heads", {"clear.pet": clear, "use.pet": clear + "\tvar v: int = x\n", "cycle.pet": cycle,
-                               "typo.pet": typo, "pressure.pet": pressure})
-    status, errors = found["pressure.pet"]
-    check(status in ("done", "unsupported") and all(map(is_marked, errors)), f"a pending signature gives no source error: {errors}")
+    found = compiled("heads", {"clear.pet": clear, "use.pet": clear + "\tvar v: int = x\n", "nested.pet": nested,
+                               "typo.pet": typo})
     check(found["clear.pet"] == ("done", []), f"the inner assignment removes the narrowing: {found['clear.pet']}")
     for path, wanted in {
         "use.pet": [('15:15', 'Expected "int", found "int?"')],
         "typo.pet": [('8:6', '"missing" is not declared')],
-        "cycle.pet": [('16:10', 'The type of "f" is not the same in every round'),
-                      ('21:31', 'Expected "String", found "bool"'), ('22:15', '"missing" is not declared')],
+        "nested.pet": [('21:31', 'Expected "String", found "bool"'), ('22:15', '"missing" is not declared')],
     }.items():
         status, errors = found[path]
         check(status == "invalid" and len(errors) == len(wanted) and

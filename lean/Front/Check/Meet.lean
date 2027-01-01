@@ -83,9 +83,6 @@ def agree (Δ : Env) (xs : List (Option Shown)) : Judge St (Option Shown) := do
 
 def Trace.meet (a b : Trace) : Trace where
   origin := if a.origin = b.origin then a.origin else {}
-  sig := match a.sig, b.sig with
-    | some s, some t => if s.ty == t.ty then some (s.agree t) else none
-    | _, _ => none
   bound := a.bound && b.bound
   const := a.const || b.const
 

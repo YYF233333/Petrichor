@@ -248,19 +248,10 @@ def Callee.putSolved (c : Callee) (σ : Subst SigNames) : Callee :=
       told := c.told.map fun t => { t with place := t.place.subst σ, after := t.after.map (·.subst σ) }
       solved := c.solved ++ σ }
 
-/-- What is known of a value beside its type. -/
 structure Trace where
-  /-- A signal of the engine or one marked `@reflect` (§6.1.1). -/
   origin : Origin := {}
-  /-- Of a `Callable`: the signature that it was made with (§3.7.1). -/
-  sig    : Option View := none
-  /-- An `async` method of an object that is known, which a signal can start
-  (§3.4.1). -/
   bound  : Bool := false
-  /-- It is a constant or stands in the value of one, which nothing can change (§3.5.5 point 1,
-  §3.6.3 point 1). An object that a constant names is not: only containers are. -/
   const  : Bool := false
-  /-- It is the node at this path from `self` (§6.6.2 point 2). -/
   node   : Option String := none
   deriving DecidableEq, Inhabited
 
@@ -642,37 +633,17 @@ namespace Flow
 
 end Flow
 
-/-- What a single round takes for a fact that its loop can change. -/
-inductive Guess where
-  | entry
-  | bare
-  | unknown (why : Reason)
-
-inductive Rounds where
-  | retries (left : Nat)
-  | once (guess : Guess)
-
 structure St where
   slots   : Array Slot := #[]
   locals  : Array Local := #[]
-  /-- The locals that a name can mean, the inner ones first in each. -/
   names   : Std.HashMap NameId (List LocalId) := {}
   flow    : Flow := {}
-  /-- The ways that have not met yet, the last one first. -/
   exits   : List (Way × Flow) := []
   reports : List Diag := []
-  /-- How the loops inside of a loop are checked. -/
-  rounds  : Option Rounds := none
-  /-- A nested connection cannot be part of a constant flag. Look ahead only once. -/
   readingFlags : Bool := false
   deriving Inhabited
 
 namespace St
-
-def left (s : St) : Nat :=
-  match s.rounds with
-  | some (.retries n) => n
-  | _ => 0
 
 @[inline] def slot (s : St) (n : UInt32) : Slot := s.slots.getD n.toNat default
 @[expose, inline] def «local» (s : St) (x : LocalId) : Local := s.locals.getD x ⟨default, unset, unset, unset, unset⟩

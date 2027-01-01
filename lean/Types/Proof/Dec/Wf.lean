@@ -64,11 +64,7 @@ private theorem CanMeet.symm {s : Ty} (h : CanMeet H Δ s t) : CanMeet H Δ t s 
   rcases h with h | h | h
   · exact .inr (.inl h)
   · exact .inl h
-  refine .inr (.inr ⟨⟨h.bases.1.symm, fun r q x y => (h.bases.2 q r y x).symm⟩,
-    fun n u m i as k d => h.fixed n u m i as k d.symm, ?_⟩)
-  intro n u m v k a b i fixed
-  obtain ⟨ks, one, mem⟩ := h.open_ n v k u m b a i.symm (fun w j d => fixed w j d.symm)
-  exact ⟨ks, one, fun q => by rw [mem]; simp only [or_comm]⟩
+  · exact .inr (.inr ⟨h.1.symm, fun r q x y => (h.2 q r y x).symm⟩)
 
 private theorem bounds_iff (wf : Shaped H) (seen : Array Upper) (us : List Upper) :
     wfEnv.bounds H Δ seen us = true ↔
