@@ -96,7 +96,7 @@ def readAs : List (String × String) := [
   ("4.3.2.2c", "dcc6b646caec"), ("4.3.2.2d", "25667c865e52"), ("4.3.2.3", "e3a8448180a8"), ("4.3.2.3a", "4b34caf0f6dd"),
   ("4.3.2.3b", "924acffbde2d"), ("4.3.2.3c", "8ab65a35f7ce"), ("4.4.1a", "35984d50de1b"),
   ("4.4.1b", "5df4bcde7d57"), ("4.4.1c", "eaaadec21bec"), ("4.4.1d", "afec5f12aba2"), ("4.4.1e", "6dbd3645456b"),
-  ("4.4.2", "0f08f09def0a"), ("4.4.2a", "ab1bbbe20c1a"), ("4.4.2b", "b235ab75e9a1"),
+  ("4.4.2", "0f08f09def0a"), ("4.4.2a", "ab1bbbe20c1a"), ("4.4.2b", "184ef08d06c2"),
   ("4.4.2c", "9e4140bdff97"), ("4.4.2d", "effee499035c"), ("4.4.2e", "4219dfa46993"),
   ("4.4.2f", "670b75da64d3"), ("4.4.2h", "046a11354ede"), ("4.4.3", "372f56a9376c"),
   ("4.4.3.1", "365991f35b52"), ("4.4.3.2", "25522bd74fae"), ("4.4.3.3", "aadb438b4a67"), ("4.4.4.1a", "6879d2120fd4"),
@@ -119,9 +119,9 @@ def readAs : List (String × String) := [
   ("6.1.2.1a1", "c5e6116c35e5"), ("6.1.2.1a3", "32a5049fdb6c"), ("6.1.2.2", "37270c5514ae"),
   ("6.1.2.2c", "f66cddab5e3d"), ("6.1.2.2d", "041718255847"), ("6.1.2.2e", "cb9b9f442830"),
   ("6.1.2.2f", "3279e22ebd31"), ("6.1.2.2g", "344c4b133721"), ("6.1.2.2g1", "8ba9a93f376e"),
-  ("6.1.2.2g2", "5e3368a0b27c"), ("6.1.2.3", "ae5cacb61a7e"),
+  ("6.1.2.2g2", "5e3368a0b27c"), ("6.1.2.3", "3e3434da40d2"),
   ("6.1.2.3a", "4b25a4c5b92a"),
-  ("6.1.2.3b", "03cd40c97bfc"), ("6.1.2.3c", "229055eb4bd2"),
+  ("6.1.2.3b", "552137b2ae28"), ("6.1.2.3c", "229055eb4bd2"), ("6.1.2.3d", "ad5624b2ec1b"),
   ("6.2.1", "a3fd57ce40b3"), ("6.2.1a", "f96072f78279"), ("6.2.1b", "f891c1cf9def"),
   ("6.2.2d", "84c2462d6515"), ("6.3.1", "c5a277609cdf"), ("6.3.1.1", "4908f7100946"),
   ("6.3.1a", "72e724faeae6"), ("6.3.2.1", "96a8f337b1cd"), ("6.3.2.1c", "25874653a3c7"), ("6.3.2.3", "449e2c509b4d"),
@@ -313,8 +313,7 @@ def unread : List (String × String × String) := [
 /-- Clauses that speak of a form in the slice and that nothing states. Printed with every build. -/
 def behind : List (String × String × String) := [
   ("1.4.2b1", "that no constant key stands twice in a dictionary", "a5328aa2624933bb"),
-  ("3.2.1i", "that a whole number which is written is a `float` in the place of one, without a conversion", "68de7716ebc325e0"),
-  ("6.1.2.3d", "a key `None` that the outside has written as an object without a number: `World` has no such object", "ff3bf730d06905f0")]
+  ("3.2.1i", "that a whole number which is written is a `float` in the place of one, without a conversion", "68de7716ebc325e0")]
 
 /-- Clauses that something cites, and what of them is not stated. -/
 def missing : List (String × String) := [
@@ -402,7 +401,7 @@ def missing : List (String × String) := [
   ("6.1.1e", "what the values do on their way"), ("6.1.2.1a", "enums, `T?` and values of the engine"), ("6.1.2.1a1", "`try_from`, `for`, calls by name, and a packed array from a bare one"), ("6.1.2.1a3", "`is` and `as`"),
   ("6.1.2.2c", "interfaces"), ("6.1.2.2d", "interfaces"), ("6.1.2.2e", "containers that come in, or go into a container behind a bare one"),
   ("6.1.2.2f", "objects of another class, enums and functions"), ("6.1.2.2g2", "`is` and `as`"),
-  ("6.1.2.3b", "keys that were freed, functions and signals"), ("6.2.1", "all but the classes and properties of the slice"),
+  ("6.1.2.3b", "functions and signals"), ("6.2.1", "all but the classes and properties of the slice"),
   ("6.2.1a", "singletons, methods and static members"), ("6.2.1b", "results and callbacks of the engine's methods"),
   ("6.2.2d", "all but the one narrow property of the slice"), ("6.3.1", "an override that opens another signature"),
   ("6.3.1.1", "signals and type parameters"), ("6.3.2.1", "calls by name, accessors, and parameters that can be left out"),

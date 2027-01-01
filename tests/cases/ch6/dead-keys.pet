@@ -114,29 +114,35 @@ func fresh() -> Node:
 	print("not reached ", units.size())
 
 
-#> 4.5.1d 4.5.1e2 6.1.2.3b: a copy has the entry still, and so has what takes over the whole
+#> 6.1.2.2e 6.1.2.2f 4.1.2.1: through a plain view it is no new key either
 #> needs Godot
-#> call copied()
-#>   2 3
-#>   2 2
-class Unit extends Node:
-	var hp := 5
-
+#> call each()
+#>   ! ObjectFreed at `bare[v] = 1`
+#>   ! ObjectFreed at `bare.set(v, 1)`
+#>   ! ObjectFreed at `bare.get_or_add(v, 1)`
+#>   0 1
 func fresh() -> Node:
 	var n := Node.new()
 	n.queue_free()
 	return n
 
-@reflect func copied() -> void:
-	var goes := Node.new()
-	var from: Dictionary[Node, int] = {fresh(): 1, goes: 2}
-	goes.free()
-	var other: Dictionary[Node, int] = {fresh(): 3}
-	print(from.duplicate().size(), " ", from.merged(other).size())
-	other.assign(from)
-	var bare: Dictionary = {}
-	bare.merge(from)
-	print(other.size(), " ", bare.size())
+@reflect func one(i: int, bare: Dictionary) -> bool:
+	var gone := Node.new()
+	var v: Variant = gone
+	gone.free()
+	match i:
+		0: bare[v] = 1
+		1: bare.set(v, 1)
+		2: bare.get_or_add(v, 1)
+	return true
+
+@reflect func each() -> void:
+	var d: Dictionary[Node, int] = {fresh(): 1}
+	var passed := 0
+	for i in 3:
+		if call("one", i, d) == true:
+			passed += 1
+	print(passed, " ", d.size())
 
 
 #> 6.1.2.3b 4.4.2g: a value that is gone is taken, and so is a key by a dictionary that only this language has

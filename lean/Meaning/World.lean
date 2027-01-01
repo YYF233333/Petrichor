@@ -100,7 +100,7 @@ def entryOf : Ty → Option (Ty × Ty)
   | .builtin .bareDict => some (.variant, .variant)
   | _ => none
 
-/-- §6.1.2.3 §6.1.2.3a §6.1.2.3b §6.1.2.3c The engine finds a key of this type exactly where the language does (`World.alike`). -/
+/-- §6.1.2.3 §6.1.2.3a §6.1.2.3b §6.1.2.3c §6.1.2.3d The engine finds a key of this type exactly where the language does (`World.alike`). -/
 def keyDomain : Ty → Bool
   | .builtin b => b.hostKey
   | .cls .. | .option (.cls ..) | .enum_ .. => true

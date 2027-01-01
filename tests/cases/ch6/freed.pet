@@ -91,23 +91,32 @@ func let_go(all: Array[Enemy]) -> void:
 	print(f == f)
 
 
-#> 6.1.2.3b 6.1.2.2g: a key that is gone is handed over as an item is
+#> 4.4.2g 4.4.2b 3.2.4g: an array is searched by what is equal, so there an object that is gone is found, and only that one
 #> needs Godot
-#> call keys()
-#>   true
-#>   false
-#>   true
-@reflect func keys() -> void:
-	var all := three()
-	var hits: Dictionary[Enemy, int] = {}
-	var second := Enemy.new()
-	hits[all[0]] = 1
-	hits[second] = 2
-	hits[all[2]] = 3
-	second.free()
-	for enemy in hits:
-		print(is_instance_valid(enemy))
-	let_go(all)
+#> call show_array()
+#>   true true 1 1 1
+#>   false false -1 0
+#>   false 0 true 0
+#>   3
+#>   2 false true
+@reflect func show_array() -> void:
+	var gone := Node.new()
+	var other := Node.new()
+	var kept := Node.new()
+	kept.queue_free()
+	var xs: Array[Node?] = [None, gone, kept]
+	var bare: Array = xs
+	var v: Variant = gone
+	var w: Variant = other
+	gone.free()
+	other.free()
+	print(bare.has(v), " ", v in bare, " ", bare.find(v), " ", bare.rfind(v), " ", bare.count(v))
+	print(bare.has(w), " ", w in bare, " ", bare.find(w), " ", bare.count(w))
+	print(v == null, " ", bare.find(null), " ", xs.has(None), " ", xs.find(None))
+	bare.erase(w)
+	print(xs.size())
+	bare.erase(v)
+	print(xs.size(), " ", bare.has(v), " ", bare.has(kept))
 
 
 #> 6.1.2.1d2 6.1.2.1d3 6.3.2.1: a call by name hands over as the host does: a list with an object that is gone, but not that object by itself

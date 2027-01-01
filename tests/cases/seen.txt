@@ -631,7 +631,6 @@ review | ch6/function-items.pet | 6.1.1 6.1.1e 6.1.1f 4.2.1c: functions without 
 review | ch6/dead-keys.pet | 6.1.2.2f 4.1.2.1 6.1.2.3b: a node that is gone is no new key
 review | ch6/dead-keys.pet | 4.2.2.2b 6.1.2.2f: the type of the key says which error it is, not what the object was
 review | ch6/dead-keys.pet | 4.5.1e2 4.1.2.1 6.1.2.2f: a dictionary that is to take in another one with such a key takes nothing of it
-review | ch6/dead-keys.pet | 4.5.1d 4.5.1e2 6.1.2.3b: a copy has the entry still, and so has what takes over the whole
 review | ch6/dead-keys.pet | 6.1.2.3b 4.4.2g: a value that is gone is taken, and so is a key by a dictionary that only this language has
 review | ch6/dead-keys.pet | 6.1.1c 3.5.3b: `weakref` takes a reference to an object that is gone, and finds nothing
 review | ch6/refused-writes.pet | 6.3.2.1d 4.1.3.1b: behind a signal of an object that got its script while another was being put on it
@@ -727,7 +726,6 @@ review | ch6/freed-copies.pet | 6.1.2.1d3 6.1.2.2e: a container with a type arri
 review | ch6/freed-copies.pet | 6.1.2.1d1 6.1.2.2a 6.3.2.1h: what is written by name to a property of a script or to the metadata is the very list
 review | ch6/freed-copies.pet | 6.1.1c: a group is asked for its nodes when the engine calls it, not when it gets the Callable
 review | ch6/freed-copies.pet | 6.1.2.2a 6.3.2.1h: a method of a script behind a group or in a track gets the very list
-review | ch6/freed-copies.pet | 6.1.2.1d3 6.1.2.3b: a dictionary arrives with every entry, also with those whose key is gone
 review | ch6/freed-copies.pet | 6.1.1c 6.1.2.2a: also in such a key that a connection holds until the engine sends its signal
 review | ch6/created-callables.pet | 6.2.3b2 6.3.2.1e: an object cannot be freed through one of them either while its hook is asked
 review | ch6/created-callables.pet | 6.3.2.1c 6.3.2.1h: `set` through one of them asks the hook first, which may take an object that is gone
@@ -738,17 +736,7 @@ review | ch6/found-by-value.pet | 6.1.2.2e 4.5.1b 4.1.2.1: `get_or_add` finds wh
 review | ch6/found-by-value.pet | 6.1.2.2e 3.1.1.2: a text is no color, whether it is asked for or written
 review | ch6/found-by-value.pet | 3.8.1d 6.1.2.2e 4.5.3.1: a pattern looks for its keys in the same way
 review | ch6/found-by-value.pet | 4.4.4.1b 4.4.2b: a dictionary without a type for its keys keeps each kind apart
-review | ch6/found-gone.pet | 6.1.2.3b 4.5.1f3 4.5.1a: through a plain view an object that is gone can be looked for and erased, and no other entry is touched
-review | ch6/found-gone.pet | 6.1.2.3b 4.5.1f3 2.7.3.2: so it can be in the dictionary itself, by a reference of its own type and in a generic function
-review | ch6/found-gone.pet | 6.1.2.3b 4.4.2b 4.4.2g: an object that is gone is no empty object, so it does not find the one that is a key
-review | ch6/found-unscripted.pet | 6.1.2.3b 4.4.2g 4.5.1a 4.5.1f3: whatever became of its script, the object is found and erased by the reference it was put in with
-review | ch6/found-unscripted.pet | 6.1.2.2e 6.1.2.3b 4.5.1a 4.5.1f3: through a plain view it is found as the node that it is
-review | ch6/found-unscripted.pet | 6.1.1c 6.1.2.2e 4.1.2.1: a write asks for the script as before, also where the object is a key
-review | ch6/copied-keys.pet | 4.5.1d 4.5.1e2 6.1.2.2g 6.1.2.3b: no copy leaves out a key that is gone or has lost its script
-review | ch6/found-empty.pet | 6.1.2.3d 4.5.1e2 4.1.2.1: entries that one side sees under one key are not taken over, and the side that gets them stays as it was
-review | ch6/found-empty.pet | 6.1.2.3d 4.4.2b 4.5.1e2: between two plain ones they are two keys, whatever the keys of the dictionary below are
-review | ch6/found-gone.pet | 4.4.4.1b 4.5.1f3 4.5.1b 4.5.1e2: a dictionary without types keeps the engine's way to find such a key by what it handed out itself
-review | ch6/found-gone.pet | 6.1.2.3b 4.4.2b 4.4.2g 4.5.1b 4.5.1e2: and what is put in for it does not replace the value of the empty object
+review | ch6/found-by-value.pet | 6.1.1c 6.1.2.2e 4.1.2.1: a write asks for the script as before, also where the object is a key
 review | ch6/hints/main.pet | 6.5.1.4 2.5j: what may be `None` and is no object is a Variant, also as an array
 review | ch6/hints/main.pet | 2.1.4.1c 2.5j: the bits of the engine are an `int`, without choices
 review | ch6/hints/main.pet | 6.5.1.3 2.5j: a `Variant` is listed by its declaration, whatever its first value is

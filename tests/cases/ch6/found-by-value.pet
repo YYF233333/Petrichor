@@ -384,3 +384,104 @@ func erase_one(bare: Dictionary) -> void:
 @reflect func erased() -> void:
 	call("erase_it")
 	print(table.size())
+
+
+#> 6.1.1c 6.1.2.2e 4.1.2.1: a write asks for the script as before, also where the object is a key
+#> needs Godot
+#> call each()
+#>   ! BindingTerminated at `d[u] = 5`
+#>   ! BindingTerminated at `d.set(u, 5)`
+#>   ! ? at `bare[n] = 5`
+#>   ! ? at `bare.set(n, 5)`
+#>   0 1 1
+class Unit extends Node:
+	var hp := 5
+
+@reflect func one(i: int, d: Dictionary[Unit, int]) -> bool:
+	var u := kept
+	var n: Node = u
+	var bare: Dictionary = d
+	n.set_script(null)
+	match i:
+		0: d[u] = 5
+		1: d.set(u, 5)
+		2: bare[n] = 5
+		3: bare.set(n, 5)
+	return true
+
+@late var kept: Unit
+
+@reflect func each() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	var d: Dictionary[Unit, int] = {u: 1}
+	var passed := 0
+	for i in 4:
+		n.set_script(Unit)
+		kept = (n as Unit).unwrap()
+		if call("one", i, d) == true:
+			passed += 1
+	n.set_script(Unit)
+	print(passed, " ", d.size(), " ", d[(n as Unit).unwrap()])
+
+
+#> 6.1.2.2e 6.1.2.3b 4.5.1f3: an object that never was a key is not there, of whatever class
+#> needs Godot
+#> call show()
+#>   false false None false 1
+#>   false false None false 1
+#>   false false None false 1
+#>   false false None false 1
+#> call by_class()
+#>   false false None false 1
+#>   false false None false 1
+#>   true true Some(1) true 0
+class Unit extends Node:
+	var hp := 5
+
+func ask(bare: Dictionary, v: Variant) -> void:
+	print(bare.has(v), " ", v in bare, " ", bare.get(v), " ", bare.erase(v), " ", bare.size())
+
+@reflect func show() -> void:
+	var u := Unit.new()
+	var plain := Node.new()
+	var other := Node2D.new()
+	var off: Node = Unit.new()
+	for n: Node in [u, plain, other, off]:
+		n.queue_free()
+	var d: Dictionary[Unit, int] = {u: 1}
+	off.set_script(null)
+	ask(d, plain)
+	ask(d, other)
+	ask(d, off)
+	ask(d, Resource.new())
+
+@reflect func by_class() -> void:
+	var sprite := Sprite2D.new()
+	var parent := Node2D.new()
+	for n: Node in [sprite, parent]:
+		n.queue_free()
+	var d: Dictionary[Sprite2D, int] = {sprite: 1}
+	ask(d, parent)
+	ask(d, Resource.new())
+	ask(d, sprite)
+
+
+#> 3.2.4g 4.4.2b 6.1.2.2e: what an array cannot hold is not in it, and its search converts nothing
+#> call show()
+#>   true false false false false false
+#>   -1 -1 0
+#>   [1, 2]
+#>   [2]
+@reflect func show() -> void:
+	var xs: Array[int] = [1, 2]
+	var bare: Array = xs
+	print(bare.has(1), " ", bare.has(1.5), " ", bare.has(1.0), " ", bare.has(true), " ", bare.has("x"), " ", bare.has(null))
+	print(bare.find(1.9), " ", bare.rfind("1"), " ", bare.count(1.2))
+	bare.erase(1.2)
+	bare.erase(true)
+	bare.erase("1")
+	print(xs)
+	bare.erase(1)
+	print(xs)
