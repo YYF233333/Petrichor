@@ -6,7 +6,6 @@
 #include "adapter/statics.h"
 #include "exec/widths.gen.h"
 #include "library/bind.h"
-#include "library/handed.h"
 #include "library/hold.h"
 #include "library/item.h"
 #include "library/native.h"
@@ -25,7 +24,6 @@
 #include <cstring>
 #include <deque>
 #include <iterator>
-#include <list>
 #include <memory>
 #include <mutex>
 
@@ -293,8 +291,10 @@ bool GodotFacts::binds(const std::string &p_name) const {
 	return p_name == "signal.wait_raw" || p_name == "task.delay" || p_name == "task.of" || p_name == "task.all" || p_name == "task.any" || starts_with(p_name, "signal.engine.") || starts_with(p_name, "signal.of.") || library::has_row(p_name) || is_engine_row(p_name) || is_static_row(p_name) || starts_with(p_name, "rt.fail_with.");
 }
 
-bool library::free_refused(uint64_t p_id) {
-	if (is_counted(p_id)) {
+namespace {
+
+bool free_refused(uint64_t p_id) {
+	if (library::is_counted(p_id)) {
 		return true;
 	}
 	for (const auto *l = exec::this_thread().lent; l; l = l->outer) {
@@ -305,32 +305,23 @@ bool library::free_refused(uint64_t p_id) {
 	return false;
 }
 
-namespace {
-
-// Calls ----------------------------------------------------------------------------
-
 struct Call {
 	GDExtensionMethodBindPtr bind = nullptr;
-	bool on_object = false; // The first operand is the receiver: the method is not static.
-	bool any = false; // The last operand is an Array of any more arguments.
-	library::Forward forward = library::Forward::NONE;
-	bool deferred = false;
+	bool on_object = false;
+	bool any = false;
 	struct Arg {
 		const Crossing *crossing;
 		const TypeRecord *type;
 	};
-	std::vector<Arg> args; // After the receiver.
-	const Crossing *result = nullptr; // Null: none.
+	std::vector<Arg> args;
+	const Crossing *result = nullptr;
 	const TypeRecord *result_type = nullptr;
-	bool hold = false; // The object of the result needs a hold.
+	bool hold = false;
 	bool copies_node = false;
 	uint32_t failure = exec::NO_ANSWER;
-	// The getter and the two destinations in Result[T, Error] for engine.try.
 	GDExtensionMethodBindPtr error = nullptr;
 	const exec::Case *ok = nullptr;
 	const exec::Case *err = nullptr;
-
-	bool variants() const { return any || forward != library::Forward::NONE; }
 
 	Slot *begin_case(const exec::Case &p_case, Slot *r_slots) const {
 		std::fill_n(r_slots, result_type->width, Slot(0));
@@ -340,24 +331,22 @@ struct Call {
 };
 
 uint32_t call_variants(const Call &c, GDExtensionObjectPtr p_self, const Slot *p_args, Slot *r_payload) {
-	std::vector<Variant> given(c.args.size() - (c.any ? 1 : 0));
-	library::Handed args;
+	std::vector<Variant> given(c.args.size() - 1);
+	std::vector<const Variant *> args;
 	const Slot *at = p_args;
 	for (size_t i = 0; i < given.size(); i++) {
 		c.args[i].crossing->give(*c.args[i].type, at, given[i]);
-		args.add(given[i]);
+		args.push_back(&given[i]);
 		at += c.args[i].type->width;
 	}
-	if (c.any) {
-		args.add(library::lent<Array>(at));
-	}
-	if (c.forward != library::Forward::NONE && !args.prepare(godot::internal::get_object_instance_binding(p_self), c.forward, c.deferred)) {
-		r_payload[0] = Runtime::fault("ObjectFreed");
-		return c.failure;
+	const Array extra = library::unpack_array(library::lent<Array>(at));
+	args.reserve(given.size() + size_t(extra.size()));
+	for (int64_t i = 0; i < extra.size(); i++) {
+		args.push_back(static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&extra, i)));
 	}
 	Variant result;
 	GDExtensionCallError error;
-	gdextension_interface::object_method_bind_call(c.bind, p_self, reinterpret_cast<const GDExtensionConstVariantPtr *>(args.at.data()), int64_t(args.at.size()), result._native_ptr(), &error);
+	gdextension_interface::object_method_bind_call(c.bind, p_self, reinterpret_cast<const GDExtensionConstVariantPtr *>(args.data()), int64_t(args.size()), result._native_ptr(), &error);
 	if (c.result) {
 		std::fill_n(r_payload, c.result_type->width, Slot(0));
 		c.result->receive(*c.result_type, result, r_payload);
@@ -369,18 +358,15 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	const Call &c = *static_cast<const Call *>(p_context);
 	const GDExtensionObjectPtr self = c.on_object ? gdextension_interface::object_get_instance_from_id(p_args[0]) : nullptr;
 	const Slot *at = p_args + (c.on_object ? exec::width::OBJECT : 0);
-	// The program checked the receiver just before (rt.object_alive), so that
-	// only another thread can have freed it since.
 	const bool gone = c.on_object && !self;
 	if (gone && c.failure != exec::NO_ANSWER) {
 		r_payload[0] = Runtime::fault("ObjectFreed");
 		return c.failure;
 	}
 	const Lending lending(p_thread, c.on_object ? p_args[0] : 0);
-	if (c.variants() && !gone) {
+	if (c.any && !gone) {
 		return call_variants(c, self, at, r_payload);
 	}
-	// The engine assigns its result to a value that is there already.
 	Slot out[library::MAX_NATIVE_WIDTH] = {};
 	const library::Native *native = c.result ? &library::native(c.result->type) : nullptr;
 	if (native && native->empty) {
@@ -389,19 +375,10 @@ uint32_t call(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot 
 	if (!gone) {
 		GDExtensionObjectPtr objects[MAX_ARGS];
 		GDExtensionConstTypePtr args[MAX_ARGS];
-		library::Handed handed;
-		std::list<Callable> rebound;
 		for (size_t i = 0; i < c.args.size(); i++) {
 			const Crossing &arg = *c.args[i].crossing;
 			args[i] = at;
-			if (arg.kind == exec::ValueKind::ENGINE && arg.type == Variant::NIL) {
-				handed.add(library::lent<Variant>(at));
-				args[i] = handed.at.back();
-			} else if (arg.kind == exec::ValueKind::ENGINE && arg.type == Variant::CALLABLE) {
-				if (Callable target = library::lent<Callable>(at); library::Handed::rebind(target)) {
-					args[i] = &rebound.emplace_back(target);
-				}
-			} else if (arg.way == Crossing::PACKED) {
+			if (arg.way == Crossing::PACKED) {
 				args[i] = library::packed_at(arg.type, at);
 			} else if (arg.way == Crossing::OBJECT) {
 				const TypeRecord &type = *c.args[i].type;
@@ -500,7 +477,7 @@ uint32_t singleton(exec::Thread &, void *p_name, const Slot *, Slot *r_payload) 
 
 uint32_t free_object(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
 	const GDExtensionObjectPtr object = p_args[0] ? gdextension_interface::object_get_instance_from_id(p_args[0]) : nullptr;
-	if (!object || library::free_refused(p_args[0])) {
+	if (!object || free_refused(p_args[0])) {
 		r_payload[0] = Runtime::fault(object ? "FreeRefused" : "ObjectFreed");
 		return 1;
 	}
@@ -560,10 +537,6 @@ bool bind_call(const exec::Image &p_image, const k::Request &r, const ops::Sigma
 	const int64_t flags = number(info, "flags");
 	c.on_object = !(flags & GDEXTENSION_METHOD_FLAG_STATIC);
 	c.any = flags & GDEXTENSION_METHOD_FLAG_VARARG;
-	if (c.on_object) {
-		c.forward = library::forwarding(method);
-		c.deferred = method == StringName("call_deferred") || method == StringName("call_deferred_thread_group");
-	}
 	if (!c.bind || r.params.size() > MAX_ARGS) {
 		r_error = "this run time does not call the method";
 		return false;
@@ -579,8 +552,7 @@ bool bind_call(const exec::Image &p_image, const k::Request &r, const ops::Sigma
 	const Dictionary result = info.get("return", Dictionary());
 	if (gives_value(result)) {
 		c.result_type = &p_image.record(r.replies[0].payload[0]);
-		// The variant call receives the program's type, ptrcall the API's.
-		c.result = c.variants() ? find_crossing(*c.result_type) : find_crossing(Variant::Type(number(result, "type")));
+		c.result = c.any ? find_crossing(*c.result_type) : find_crossing(Variant::Type(number(result, "type")));
 		if (!c.result) {
 			r_error = "the result of " + p_image.str(r.name) + " cannot cross from the engine";
 			return false;

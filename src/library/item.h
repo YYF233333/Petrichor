@@ -149,6 +149,7 @@ bool receive(const Tag &p_tag, Variant &r_value);
 bool packed_of(const Type &p_type, const godot::Array &p_items, Slot *r_slot);
 // A copy of the value in which each container is read-only (spec §4.4.4).
 Variant frozen_copy(const Variant &p_value);
+godot::Array unpack_array(const godot::Array &p_items);
 // Copy packed storage crossing a read-only boundary, including inside a boxed value.
 bool hand_out(Variant &r_item);
 // Whether the object's script is this one or derives from it.
@@ -201,5 +202,6 @@ Callable callable_of(Lent p_function);
 std::optional<Lent> function_in(const Callable &p_callable);
 // The function as p_type if the Callable grants that signature, excluding signal bridges (§6.3.3).
 std::optional<Lent> granted_in(const Callable &p_callable, const Type &p_type);
+void set_by_name(godot::Object *p_object, const godot::StringName &p_property, const godot::Variant &p_value);
 
 } // namespace petrichor::library

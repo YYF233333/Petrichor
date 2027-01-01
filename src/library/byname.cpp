@@ -1,4 +1,3 @@
-#include "library/handed.h"
 #include "library/item.h"
 #include "library/rows.gen.h"
 #include "ops/prims.gen.h"
@@ -187,82 +186,99 @@ Or<bool> rows::dict_raw_erase(const Dictionary &a0, const Variant &a1) {
 	return dict_erase_key(const_cast<Dictionary &>(a0), a1);
 }
 
+Array unpack_array(const Array &p_items) {
+	if (!p_items.is_read_only()) {
+		return p_items;
+	}
+	bool copy = false;
+	for (int64_t i = 0; i < p_items.size(); ++i) {
+		const Variant &item = *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&p_items, i));
+		if (is_packed(type_of(item))) {
+			copy = true;
+			break;
+		}
+	}
+	if (!copy) {
+		return p_items;
+	}
+	Array made;
+	if (p_items.is_typed()) {
+		made.set_typed(uint32_t(p_items.get_typed_builtin()), p_items.get_typed_class_name(), p_items.get_typed_script());
+	}
+	made.resize(p_items.size());
+	for (int64_t i = 0; i < p_items.size(); ++i) {
+		const Variant &item = *static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&p_items, i));
+		Variant placed = is_packed(type_of(item)) ? frozen_copy(item) : item;
+		std::swap(*static_cast<Variant *>(gdextension_interface::array_operator_index(&made, i)), placed);
+	}
+	made.make_read_only();
+	return made;
+}
+
 namespace {
 
-Or<Variant> call(const Variant &p_target, const StringName &p_method, const Handed &p_args) {
+std::vector<const Variant *> pointers(const Array &p_items, const Variant *p_first = nullptr) {
+	std::vector<const Variant *> out;
+	out.reserve(size_t(p_items.size()) + (p_first != nullptr));
+	if (p_first) {
+		out.push_back(p_first);
+	}
+	for (int64_t i = 0; i < p_items.size(); ++i) {
+		out.push_back(static_cast<const Variant *>(gdextension_interface::array_operator_index_const(&p_items, i)));
+	}
+	return out;
+}
+
+Or<Variant> call(const Variant &p_target, const StringName &p_method, const Variant *const *p_args, int p_count) {
 	Variant target = p_target, result;
 	GDExtensionCallError error;
-	target.callp(p_method, const_cast<const Variant **>(p_args.at.data()), int(p_args.at.size()), result, error);
+	target.callp(p_method, const_cast<const Variant **>(p_args), p_count, result, error);
 	if (error.error != GDEXTENSION_CALL_OK) {
 		return FaultKind::CallFailed;
 	}
 	return result;
 }
 
-// Of a call that the engine does not get.
-Or<Variant> ended(Start p_how) {
-	if (p_how == Start::DONE) {
-		return Variant();
-	}
-	return p_how == Start::REFUSED ? FaultKind::FreeRefused : FaultKind::ObjectFreed;
-}
-
-Or<Variant> call(ObjectRef p_object, const StringName &p_method, Handed &r_args) {
-	Object *object = ObjectDB::get_instance(p_object.id);
-	const Start how = r_args.start(object, p_method);
-	return how == Start::SEND ? call(Variant(object), p_method, r_args) : ended(how);
-}
-
-// A method of the object that takes the name of a member and what goes to that.
 Or<Variant> pass(ObjectRef p_object, const StringName &p_method, const Variant &p_member, const Array &p_args) {
-	Handed args;
-	args.add(p_member);
-	args.add(p_args);
-	return call(p_object, p_method, args);
-}
-
-template <class F>
-FaultKind set(ObjectRef p_object, const StringName &p_property, const Variant &p_value, F p_set) {
-	Handed value;
-	value.add(p_value);
 	Object *object = ObjectDB::get_instance(p_object.id);
-	return !object || p_set(object, *value.at[0]) ? FaultKind::NONE : FaultKind::ObjectFreed;
+	if (!object) {
+		return FaultKind::ObjectFreed;
+	}
+	const Array items = unpack_array(p_args);
+	const auto args = pointers(items, &p_member);
+	return call(Variant(object), p_method, args.data(), int(args.size()));
 }
 
 } // namespace
 
 Or<Variant> rows::callable_call(const Callable &a0, const Array &a1) {
-	Handed args(a1);
-	Callable target = a0;
-	const Start how = args.start(target);
-	return how == Start::SEND ? call(Variant(target), "call", args) : ended(how);
+	const Array items = unpack_array(a1);
+	const auto args = pointers(items);
+	return call(Variant(a0), "call", args.data(), int(args.size()));
 }
 
-Or<Variant> rows::callable_callv(const Callable &a0, const Array &a1) {
-	Handed args(a1);
-	Callable target = a0;
-	const Start how = args.start(target);
-	return how == Start::SEND ? Or<Variant>(target.callv(args.items(a1))) : ended(how);
+Variant rows::callable_callv(const Callable &a0, const Array &a1) {
+	return a0.callv(unpack_array(a1));
 }
 
 FaultKind rows::callable_rpc(const Callable &a0, int64_t a1, const Array &a2) {
-	// In release builds rpcp dereferences a dead target (6b1d992 core/variant/callable.cpp:94-115).
 	if (a0.get_object_id() && !a0.get_object()) {
 		return FaultKind::CallFailed;
 	}
 	const Variant peer = a1;
-	Handed args(a2);
-	Callable target = a0;
-	if (!args.prepare(target, false)) {
-		return FaultKind::ObjectFreed;
-	}
-	args.at.insert(args.at.begin(), &peer);
-	return call(Variant(target), "rpc_id", args).fault ? FaultKind::CallFailed : FaultKind::NONE;
+	const Array items = unpack_array(a2);
+	const auto args = pointers(items, &peer);
+	return call(Variant(a0), "rpc_id", args.data(), int(args.size())).fault ? FaultKind::CallFailed : FaultKind::NONE;
 }
 
 Or<Variant> rows::object_call(ObjectRef a0, const StringName &a1, const Array &a2) {
-	Handed args(a2);
-	return call(a0, a1, args);
+	Object *object = ObjectDB::get_instance(a0.id);
+	if (!object) {
+		return FaultKind::ObjectFreed;
+	}
+	const Array items = unpack_array(a2);
+	const auto args = pointers(items);
+	return call(Variant(object), a1, args.data(), int(args.size()));
 }
 
 Or<Variant> rows::object_call_deferred(ObjectRef a0, const StringName &a1, const Array &a2) {
@@ -279,18 +295,16 @@ Variant rows::object_get(ObjectRef a0, const StringName &a1) {
 	return object ? object->get(a1) : Variant();
 }
 
-FaultKind rows::object_set(ObjectRef a0, const StringName &a1, const Variant &a2) {
-	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) { return set_by_name(p_object, a1, p_value, true); });
+void rows::object_set(ObjectRef a0, const StringName &a1, const Variant &a2) {
+	if (Object *object = ObjectDB::get_instance(a0.id)) {
+		set_by_name(object, a1, a2);
+	}
 }
 
-FaultKind rows::object_set_deferred(ObjectRef a0, const StringName &a1, const Variant &a2) {
-	return set(a0, a1, a2, [&](Object *p_object, const Variant &p_value) {
-		if (is_gone(p_value) && sets_class(p_object, a1)) {
-			return false;
-		}
-		p_object->set_deferred(a1, p_value);
-		return true;
-	});
+void rows::object_set_deferred(ObjectRef a0, const StringName &a1, const Variant &a2) {
+	if (Object *object = ObjectDB::get_instance(a0.id)) {
+		object->set_deferred(a1, a2);
+	}
 }
 
 bool rows::object_handles(ObjectRef a0, const StringName &a1) {
