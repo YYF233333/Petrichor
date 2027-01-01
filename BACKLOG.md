@@ -62,19 +62,13 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
     | `d.duplicate(true)` | 12,000 | 15,000 |
     | `Variant(tree)` | 20,000 | 30,000 |
     | Releasing `d` alone | 50,000 | 100,000 |
-    | `Variant(link)` | 10,000 | 20,000 |
-    | `Link.try_from(d)` | 9,000 | 12,000 |
-    | Freezing `link` in `{link: 1}` | 20,000 | 40,000 |
-    | `[link].duplicate(true)` | 20,000 | 40,000 |
-
-    The last four rows use the same setup (12-30) with `Link` declaring `var v: int = 0` and `var next: Link? = None`. Each level adds `Link(v = i, next = link)` to `Link()` or `{"v": i, "next": d}` to `{}`.
 
 ## Language
 
 - Should `@export_custom(PROPERTY_HINT_NONE, "") var target: Node2D?` be an error? A custom hint can hide a node or a direct node element, key or value from PackedScene. It then keeps the old node instead of storing a path to relocate (§6.5.1 points 3–4, `6b1d992` `scene/resources/packed_scene.cpp:970-1060`).
 - A static variable that needs a value and gets none compiles, as `static var current: Game` with `current = self` in `_init`. The first use of `Game` is `RequiredMissing` and each later one `StaticFailed`, until the game ends. For a member it is the compile error `missing_fields`, and GDScript begins with `null`. Spec §5.2.2 point 1 asks at run time only and does not speak of a report where it is certain, and §7.3.2 does not name it for a migration. Some 1,200 lines in 226 projects of the corpus look like this, counted by line and so with enums and variables that only have accessors.
-- A recursive generic whose type arguments grow at each step is legal (§3.6.1). For example, `enum Chain[X] { End, Link(x: X, tail: Chain[Array[X]]) }` still gives `[unsupported] it would need instances with larger and larger type arguments`, even with the tail inside an array (`Front/Build/Generic/Needs.lean`).
-- Spec §8.2.1 lists the products and sums without a held part among the types that carry no holding, and does not except one that contains itself by value, as `struct Link: var next: Link? = None`. The compiler and `Program.owns` give it a holding, as its layers are memory of their own. No script can see the difference. The list needs the exception, which waits for the next change of the spec that the owner decides.
+- A recursive generic whose type arguments grow at each step is legal (§3.6.1). For example, `enum Chain[X] { End, Link(x: X, tail: Array[Chain[Array[X]]]) }` still gives `[unsupported] it would need instances with larger and larger type arguments` (`Front/Build/Generic/Needs.lean`).
+- Standard library `Box[T]`: since by-value recursive `struct` and payload `enum` declarations are statically forbidden (§2.1.2 item 4, §3.6.2), provide a heap-indirected `Box[T]` wrapper when building the standard library so users who need recursive value structures (linked lists, expression trees, etc.) can express them explicitly without using `Array[T]` or a `class`.
 - After 0.3.1's migration batches, when there is room: a node whose engine class is more derived than its script's native base is typed as both. The engine attaches such a script to any node of a derived class (`modules/gdscript/gdscript.cpp:415-419`, `ed1daf0`). Agreed with the owner on 11-29; the spec is written when the implementer starts.
   - It applies to the types the scenes give: `$X`, `%X`, literal `get_node` paths and stored values. `self` in the script stays the script's class, since the script may sit on other nodes.
   - Members of both are found, and the node fits places of either type. Scenes that give different engine classes give their common base, as now.
