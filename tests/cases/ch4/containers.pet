@@ -239,7 +239,7 @@ struct Numbered:
 	a.append(a)
 	var b := a.duplicate(true)
 	a.append(1)
-	print(len(b) == 1 and b == b[0])
+	print(len(b) == 1 and is_same(b, b[0]))
 
 
 #> 4.5.1d: `slice` clamps its ends and goes backwards with a negative step
