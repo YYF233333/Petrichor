@@ -225,23 +225,45 @@ static func say(text: String, value: int) -> int:
 	print(S.try_from({}))
 
 
-#> 6.4.1 4.1.3.1a 4.1.3.1b: an error in a default is no `Err`, and is reported once, before the fields go in reverse order
+#> 6.4.1 4.1.3.1a 4.1.3.1b: an error in a default is no `Err`, and is reported once, before the already-built fields are released
 #> call decoded()
 #>   ! IntDivByZero at `1 / z`
-#>   drop b
-#>   drop a
+#> call check()
+#>   ["a", "b"]
 #> call constructed()
 #>   ! IntDivByZero at `1 / z`
-#>   drop b
-#>   drop a
+#> call check()
+#>   ["a", "b"]
 #> call in_the_default()
 #>   ! IntDivByZero at `10 / zero`
 #> call deep()
 #>   ! IntDivByZero at `10 / zero`
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 struct S:
-	var a: Item = Item.new("a")
-	var b: Item = Item.new("b")
+	var a: Tag = Tag.new("a")
+	var b: Tag = Tag.new("b")
 	var c: int = broken(0)
+
+@reflect func check() -> void:
+	print(Log.take())
 
 struct T:
 	var n: int = 10 / zero

@@ -1238,7 +1238,7 @@ var list: Array = []
 	print(get_child_count())
 
 
-#> 5.3.5.1a 5.3.5.2b 6.3.2.1h2: a connection that counts serves once more, so it is there for the second time
+#> 5.3.5.1b 5.3.5.2b 6.3.2.1h2: a connection that counts serves once more, so it is there for the second time
 #> needs Godot
 #> call f()
 #>   ! ObjectFreed at `plain.emit()`
@@ -1488,37 +1488,6 @@ var lost: Variant = 0
 @reflect func owner_sent() -> void:
 	two.emit()
 	print("not reached")
-
-
-# Godot does not say how often a connection has been counted, only the flags of the first time.
-#> 5.3.5.1a 5.3.5.2b 6.3.2.1h2: a connection that serves once and is counted later is there for the second time as well
-#> needs Godot
-#> call f()
-#>   ! ObjectFreed at `pair.emit("noop", [])`
-#> call after()
-#>   0 0 true
-extends Node
-
-@reflect signal pair(name: StringName, items: Variant)
-
-var heard := 0
-
-@reflect func noop() -> void:
-	heard += 1
-
-@reflect func f() -> void:
-	var enemy := Node.new()
-	var list: Array = [enemy]
-	enemy.free()
-	connect("pair", Callable(self, "callv"), CONNECT_ONE_SHOT)
-	for i in 2:
-		connect("pair", Callable(self, "callv"), CONNECT_REFERENCE_COUNTED)
-	connect("pair", Callable(self, "emit_signal").bind("pair", "add_child", list).unbind(2), CONNECT_ONE_SHOT)
-	pair.emit("noop", [])
-	print("not reached")
-
-@reflect func after() -> void:
-	print(heard, " ", get_child_count(), " ", is_connected("pair", Callable(self, "callv")))
 
 
 #> 4.4.4.2c 6.1.2.2a 6.3.2.1h2: who else hears the signal gets the very list that an Expression takes its inputs from

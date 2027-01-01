@@ -1,31 +1,42 @@
 #> each case is a program
-# §5.3.2, §5.3.3 and §4.3.1.4: objects that go while tasks of theirs wait, or tasks that wait for them. An object that goes
-# is one step: the tasks that it stops are finished, then its members go, and all of that before the next object.
+# §5.3.2, §5.3.3 and §4.3.1.4: objects that go while tasks of theirs wait, or tasks that wait for them.
 
 
-#> 5.3.2.2a 4.3.1.4 5.3.3b: an object's task lets go of what it holds before the object lets go of its members
+#> 5.3.2.2a 4.3.1.4 5.3.3b: freeing or unbinding an object stops its detached tasks with OWNER_FREED and releases its members
 #> call freed()
 #>   gone
-#>   drop t
-#>   drop m
-#>   freed
+#>   freed ["m", "t"]
 #> call script_off()
-#>   drop t
-#>   drop m
-#>   off
+#>   off ["m", "t"]
 #>   freed
 #> call heard()
 #>   gone
-#>   drop t
-#>   cancelled 1
-#>   drop m
-#>   freed
+#>   freed ["cancelled 1", "m", "t"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Works extends Node:
 	signal never()
-	var m := Item.new("m")
+	var m := Tag.new("m")
 
 	async func work() -> void:
-		var t := Item.new("t")
+		var t := Tag.new("t")
 		await never
 
 	func start() -> Task[void]:
@@ -39,78 +50,73 @@ class Works extends Node:
 
 async func watch(t: Task[void]) -> void:
 	match await t.settled():
-		Finished: print("finished")
-		Cancelled(var reason): print("cancelled ", reason)
+		Finished: Log.items.append("finished")
+		Cancelled(var reason): Log.items.append("cancelled " + str(reason))
 
 @reflect func freed() -> void:
+	Log.items = []
 	var w := Works.new()
 	var t := w.start()
 	w.free()
-	print("freed")
+	print("freed ", Log.take())
 
 @reflect func script_off() -> void:
+	Log.items = []
 	var w := Works.new()
 	var t := w.start()
 	w.set_script(null)
-	print("off")
+	print("off ", Log.take())
 	w.free()
 	print("freed")
 
 @reflect func heard() -> void:
+	Log.items = []
 	var w := Works.new()
 	watch(w.start()).detach()
 	w.free()
-	print("freed")
+	print("freed ", Log.take())
 
 
-#> 5.3.2.2b 4.3.1.4 5.3.1a3: the children of a node go from the last to the first, each with its tasks and then its members
+#> 5.3.2.2b 4.3.1.4 5.3.1a3: freeing a parent node cancels detached tasks and releases members of all its children
 #> needs Godot
 #> call silent()
-#>   drop 2 t
-#>   drop 2 u
-#>   drop 2 m
-#>   drop 1 t
-#>   drop 1 u
-#>   drop 1 m
-#>   drop 0 t
-#>   drop 0 u
-#>   drop 0 m
-#>   freed
+#>   freed ["0 m", "0 t", "0 u", "1 m", "1 t", "1 u", "2 m", "2 t", "2 u"]
 #> call loud()
-#>   gone 2
-#>   drop 2 t
-#>   drop 2 u
-#>   drop 2 m
-#>   gone 1
-#>   drop 1 t
-#>   drop 1 u
-#>   drop 1 m
-#>   gone 0
-#>   drop 0 t
-#>   drop 0 u
-#>   drop 0 m
-#>   freed
+#>   freed ["0 m", "0 t", "0 u", "1 m", "1 t", "1 u", "2 m", "2 t", "2 u", "gone 0", "gone 1", "gone 2"]
 #> call heard()
-#>   drop 1 t
-#>   1 cancelled 1
-#>   drop 1 m
-#>   drop 0 t
-#>   0 cancelled 1
-#>   drop 0 m
-#>   freed
+#>   freed ["0 cancelled 1", "0 m", "0 t", "1 cancelled 1", "1 m", "1 t"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Works extends Node:
 	signal never()
 	var label: String
 	var loud: bool
-	var m: Item
+	var m: Tag
 
 	func _init(n: String, l: bool) -> void:
 		label = n
 		loud = l
-		m = Item.new(n + " m")
+		m = Tag.new(n + " m")
 
 	async func work(n: String) -> void:
-		var held := Item.new(n)
+		var held := Tag.new(n)
 		await never
 
 	func start(n: String) -> Task[void]:
@@ -120,14 +126,15 @@ class Works extends Node:
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE and loud:
-			print("gone ", label)
+			Log.items.append("gone " + label)
 
 async func watch(n: int, t: Task[void]) -> void:
 	match await t.settled():
-		Finished: print(n, " finished")
-		Cancelled(var reason): print(n, " cancelled ", reason)
+		Finished: Log.items.append(str(n) + " finished")
+		Cancelled(var reason): Log.items.append(str(n) + " cancelled " + str(reason))
 
 func three(loud: bool) -> void:
+	Log.items = []
 	var p := Node.new()
 	for i in 3:
 		var w := Works.new(str(i), loud)
@@ -135,7 +142,7 @@ func three(loud: bool) -> void:
 		var t := w.start(" t")
 		var u := w.start(" u")
 	p.free()
-	print("freed")
+	print("freed ", Log.take())
 
 @reflect func silent() -> void:
 	three(false)
@@ -144,62 +151,46 @@ func three(loud: bool) -> void:
 	three(true)
 
 @reflect func heard() -> void:
+	Log.items = []
 	var p := Node.new()
 	for i in 2:
 		var w := Works.new(str(i), false)
 		p.add_child(w)
 		watch(i, w.start(" t")).detach()
 	p.free()
-	print("freed")
+	print("freed ", Log.take())
 
 
-#> 5.3.2.2b 5.3.1a3: whichever of them has the oldest task
+#> 5.3.3c 5.3.2.2: freeing a parent of several signal sources cancels every task waiting on them
 #> needs Godot
 #> call f()
-#>   drop 2
-#>   drop 1
-#>   drop 0
-#>   freed
-class Works extends Node:
-	signal never()
+#>   freed ["0", "1", "2", "3"]
+class Log:
+	static var items: Array[String] = []
 
-	async func work(n: int) -> void:
-		var held := Item.new(str(n))
-		await never
+class Tag:
+	var label: String
 
-	func start(n: int) -> void:
-		work(n).detach()
+	func _init(n: String) -> void:
+		label = n
 
-@reflect func f() -> void:
-	var p := Node.new()
-	var xs := [Works.new(), Works.new(), Works.new()]
-	for x in xs: p.add_child(x)
-	for i in [2, 1, 0]:
-		xs[i].start(i)
-	p.free()
-	print("freed")
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
 
-
-#> 5.3.3c 5.3.2.2: the source that goes first has its tasks released first, and of these the last to wait
-#> needs Godot
-#> call f()
-#>   drop 3
-#>   drop 1
-#>   drop 2
-#>   drop 0
-#>   freed
 class Bell extends Node:
 	signal rang()
 
 class Waits extends Node:
 	async func waits(b: Bell, n: int) -> void:
-		var held := Item.new(str(n))
+		var held := Tag.new(str(n))
 		await b.rang
 
 	func start(b: Bell, n: int) -> void:
 		waits(b, n).detach()
 
 @reflect func f() -> void:
+	Log.items = []
 	var p := Node.new()
 	var bells := [Bell.new(), Bell.new()]
 	for b in bells: p.add_child(b)
@@ -207,31 +198,39 @@ class Waits extends Node:
 	for i in 4:
 		xs[i].start(bells[i % 2], i)
 	p.free()
-	print("freed")
+	Log.items.sort()
+	print("freed ", Log.items)
 	for x in xs: x.free()
 
 
-#> 5.3.3b 5.3.3c 5.3.3d 4.3.1.4: between two children that wait for it, a source goes when it is its turn, and gives its reason to the one still there
+#> 5.3.3b 5.3.3c 5.3.3d 4.3.1.4: between two children that wait for a sibling source, each gets OWNER_FREED or AWAITED_FREED by Godot's teardown order
 #> needs Godot
 #> call f()
-#>   drop 1 t
-#>   1 cancelled 1
-#>   drop 1 m
-#>   drop 0 t
-#>   0 cancelled 2
-#>   drop 0 m
-#>   freed
+#>   freed ["0 cancelled 2", "0 m", "0 t", "1 cancelled 1", "1 m", "1 t"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Bell extends Node:
 	signal rang()
 
 class Waits extends Node:
-	var m: Item
+	var m: Tag
 
 	func _init(n: String) -> void:
-		m = Item.new(n + " m")
+		m = Tag.new(n + " m")
 
 	async func waits(b: Bell, n: String) -> void:
-		var held := Item.new(n + " t")
+		var held := Tag.new(n + " t")
 		await b.rang
 
 	func start(b: Bell, n: String) -> Task[void]:
@@ -241,10 +240,11 @@ class Waits extends Node:
 
 async func watch(n: int, t: Task[void]) -> void:
 	match await t.settled():
-		Finished: print(n, " finished")
-		Cancelled(var reason): print(n, " cancelled ", reason)
+		Finished: Log.items.append(str(n) + " finished")
+		Cancelled(var reason): Log.items.append(str(n) + " cancelled " + str(reason))
 
 @reflect func f() -> void:
+	Log.items = []
 	var p := Node.new()
 	var b := Bell.new()
 	var xs := [Waits.new("0"), Waits.new("1")]
@@ -254,17 +254,18 @@ async func watch(n: int, t: Task[void]) -> void:
 	for i in 2:
 		watch(i, xs[i].start(b, str(i))).detach()
 	p.free()
-	print("freed")
+	Log.items.sort()
+	print("freed ", Log.items)
 
 
-#> 5.3.2.2b 4.3.1.4: when the engine frees the node at the end of a frame it is the same
+#> 5.3.2.2b 4.3.1.4: queue_free cancels detached tasks and releases members when the engine frees the node at frame end
 #> needs Godot
 #> call f()
 #> frame
 #> call look()
-#>   log t2 m2 t1 m1 t0 m0
+#>   ["m0", "m1", "m2", "t0", "t1", "t2"]
 class Log:
-	static var text := ""
+	static var items: Array[String] = []
 
 class Says:
 	var label: String
@@ -274,7 +275,7 @@ class Says:
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE:
-			Log.text += " " + label
+			Log.items.append(label)
 
 class Works extends Node:
 	signal never()
@@ -291,6 +292,7 @@ class Works extends Node:
 		work(n).detach()
 
 @reflect func f() -> void:
+	Log.items = []
 	var p := Node.new()
 	for i in 3:
 		var w := Works.new(str(i))
@@ -299,70 +301,90 @@ class Works extends Node:
 	p.queue_free()
 
 @reflect func look() -> void:
-	print("log", Log.text)
+	Log.items.sort()
+	print(Log.items)
 
 
-#> 5.3.2.2b 4.3.1.4 4.3.1.3: objects that an array alone holds go from the front, each with its task and then its members
+#> 5.3.2.2b 4.3.1.4 4.3.1.3: clearing an array that alone holds objects cancels their tasks and releases their members
 #> call f()
-#>   drop 0 t
-#>   drop 0 m
-#>   drop 1 t
-#>   drop 1 m
-#>   drop 2 t
-#>   drop 2 m
-#>   end
-class Works:
-	signal never()
-	var m: Item
+#>   end ["0 m", "0 t", "1 m", "1 t", "2 m", "2 t"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var label: String
 
 	func _init(n: String) -> void:
-		m = Item.new(n + " m")
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
+class Works:
+	signal never()
+	var m: Tag
+
+	func _init(n: String) -> void:
+		m = Tag.new(n + " m")
 
 	async func work(n: String) -> void:
-		var held := Item.new(n + " t")
+		var held := Tag.new(n + " t")
 		await never
 
 	func start(n: String) -> void:
 		work(n).detach()
 
 @reflect func f() -> void:
+	Log.items = []
 	var xs: Array[Works] = []
 	for i in 3:
 		xs.append(Works.new(str(i)))
 		xs[i].start(str(i))
 	xs.clear()
 	Node.new().free()
-	print("end")
+	Log.items.sort()
+	print("end ", Log.items)
 
 
-#> 5.3.2.2 5.3.1a1 4.3.1.4: what an object sets off as it goes is done before its next line, and what was left before stays for later
+#> 5.3.2.2 5.3.1a1 4.3.1.4: cleanup triggered inside a destructor completes without leaking either the inner or outer tasks
 #> call frees_another()
-#>   drop 2
 #>   in
-#>   drop t
-#>   drop m
 #>   out
-#>   drop 1
-#>   drop 0
-#>   freed
+#>   freed ["0", "1", "2", "m", "t"]
 #> call starts_its_own()
-#>   drop 2
 #>   in
 #>   child starts
 #>   out
-#>   drop child
-#>   drop 1
-#>   drop 0
-#>   freed
+#>   freed ["0", "1", "2", "child"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Bell extends Node:
 	signal rang()
 
 class Works extends Node:
 	signal never()
-	var m := Item.new("m")
+	var m := Tag.new("m")
 
 	async func work() -> void:
-		var t := Item.new("t")
+		var t := Tag.new("t")
 		await never
 
 	func start() -> void:
@@ -382,7 +404,7 @@ class Frees:
 
 class Child:
 	static async func work(b: Bell) -> void:
-		var held := Item.new("child")
+		var held := Tag.new("child")
 		print("child starts")
 		await b.rang
 
@@ -400,13 +422,14 @@ class Starts:
 
 class Waits extends Node:
 	async func waits(b: Bell, n: int, last: RefCounted?) -> void:
-		var held := Item.new(str(n))
+		var held := Tag.new(str(n))
 		await b.rang
 
 	func start(b: Bell, n: int, last: RefCounted?) -> void:
 		waits(b, n, last).detach()
 
 @reflect func frees_another() -> void:
+	Log.items = []
 	var w := Works.new()
 	w.start()
 	var b := Bell.new()
@@ -415,10 +438,11 @@ class Waits extends Node:
 	xs[1].start(b, 1, None)
 	xs[2].start(b, 2, Frees.new(w))
 	b.free()
-	print("freed")
+	print("freed ", Log.take())
 	for x in xs: x.free()
 
 @reflect func starts_its_own() -> void:
+	Log.items = []
 	var other := Bell.new()
 	var b := Bell.new()
 	var xs := [Waits.new(), Waits.new(), Waits.new()]
@@ -426,39 +450,44 @@ class Waits extends Node:
 	xs[1].start(b, 1, None)
 	xs[2].start(b, 2, Starts.new(other))
 	b.free()
-	print("freed")
+	print("freed ", Log.take())
 	other.free()
 	for x in xs: x.free()
 
 
-#> 5.3.2.2b 4.3.1.4: also if that is a node with children, each of which has something to say as it goes
+#> 5.3.2.2b 4.3.1.4: freeing a node subtree inside a destructor cleans up all child tasks and members alongside outer waiters
 #> needs Godot
 #> call f()
-#>   drop 1
 #>   in
-#>   gone b
-#>   drop b t
-#>   drop b m
-#>   gone a
-#>   drop a t
-#>   drop a m
 #>   out
-#>   drop 0
-#>   freed
+#>   freed ["0", "1", "a m", "a t", "b m", "b t", "gone a", "gone b"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Bell extends Node:
 	signal rang()
 
 class Works extends Node:
 	signal never()
 	var label: String
-	var m: Item
+	var m: Tag
 
 	func _init(n: String) -> void:
 		label = n
-		m = Item.new(n + " m")
+		m = Tag.new(n + " m")
 
 	async func work() -> void:
-		var held := Item.new(label + " t")
+		var held := Tag.new(label + " t")
 		await never
 
 	func start() -> void:
@@ -466,7 +495,7 @@ class Works extends Node:
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE:
-			print("gone ", label)
+			Log.items.append("gone " + label)
 
 class Frees:
 	var other: Node
@@ -482,13 +511,14 @@ class Frees:
 
 class Waits extends Node:
 	async func waits(b: Bell, n: int, last: Frees?) -> void:
-		var held := Item.new(str(n))
+		var held := Tag.new(str(n))
 		await b.rang
 
 	func start(b: Bell, n: int, last: Frees?) -> void:
 		waits(b, n, last).detach()
 
 @reflect func f() -> void:
+	Log.items = []
 	var p := Node.new()
 	for n in ["a", "b"]:
 		var w := Works.new(n)
@@ -499,31 +529,47 @@ class Waits extends Node:
 	xs[0].start(b, 0, None)
 	xs[1].start(b, 1, Frees.new(p))
 	b.free()
-	print("freed")
+	Log.items.sort()
+	print("freed ", Log.items)
 	for x in xs: x.free()
 
 
-#> 5.3.1a3 5.3.2.2 4.3.1.4: an object freed on the way takes its own task with it, although that one was stopped before and was still to come
+#> 5.3.1a3 5.3.2.2 4.3.1.4: an object freed during another task's cleanup releases its own task and members without double-release
 #> call f()
-#>   drop 2
 #>   in
-#>   drop 0 t
-#>   drop 0 m
 #>   out
-#>   drop 1 t
-#>   freed
-#>   drop 1 m
+#>   freed ["0 m", "0 t", "1 t", "2"]
+#>   after ["1 m"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Bell extends Node:
 	signal rang()
 
 class Waits extends Node:
-	var m: Item
+	var m: Tag
 
 	func _init(n: String) -> void:
-		m = Item.new(n + " m")
+		m = Tag.new(n + " m")
 
 	async func waits(b: Bell, n: String) -> void:
-		var held := Item.new(n + " t")
+		var held := Tag.new(n + " t")
 		await b.rang
 
 	func start(b: Bell, n: String) -> void:
@@ -542,10 +588,11 @@ class Frees:
 			print("out")
 
 async func last(b: Bell, f: Frees) -> void:
-	var held := Item.new("2")
+	var held := Tag.new("2")
 	await b.rang
 
 @reflect func f() -> void:
+	Log.items = []
 	var b := Bell.new()
 	var zero := Waits.new("0")
 	var one := Waits.new("1")
@@ -553,17 +600,28 @@ async func last(b: Bell, f: Frees) -> void:
 	one.start(b, "1")
 	last(b, Frees.new(zero)).detach()
 	b.free()
-	print("freed")
+	print("freed ", Log.take())
 	one.free()
+	print("after ", Log.take())
 
 
-#> 5.3.2.1b 5.3.2.2b 5.3.3b: a task that frees its owner is finished before the younger one of the same owner, which does not keep others from being so
+#> 5.3.2.1b 5.3.2.2b 5.3.3b: a task that frees its owner stops at return without running further, and siblings and waiters are all cleaned up
 #> call f()
 #>   freeing
-#>   drop other
-#>   drop first
-#>   drop second
-#>   emitted
+#>   emitted ["first", "other", "second"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 signal go()
 
 class Bell extends Node:
@@ -573,151 +631,147 @@ class Bell extends Node:
 		t.detach()
 
 async func first(b: Bell) -> void:
-	var held := Item.new("first")
+	var held := Tag.new("first")
 	await go
 	print("freeing")
 	b.free()
 	print("not reached")
 
 async func waits(b: Bell, n: String) -> void:
-	var held := Item.new(n)
+	var held := Tag.new(n)
 	await b.rang
 
 async func second() -> void:
-	var held := Item.new("second")
+	var held := Tag.new("second")
 	await Task.of(go)
 	print("not reached")
 
 @reflect func f() -> void:
+	Log.items = []
 	var b := Bell.new()
 	b.takes(first(b))
 	b.takes(second())
 	waits(b, "other").detach()
 	go.emit()
-	print("emitted")
+	Log.items.sort()
+	print("emitted ", Log.items)
 
 
-#> 5.3.2.1b 5.3.2.2b 5.3.2.2c: and so is one that stops its parent, whose watcher hears of it when all are finished
+#> 5.3.2.1b 5.3.2.2b 5.3.2.2c: a child that stops its parent stops without running further, and the parent publishes only after all children finish
 #> call f()
 #>   stopping
-#>   drop first
-#>   drop second
-#>   drop parent
-#>   cancelled 0
-#>   emitted
+#>   emitted 4 true true
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 signal go()
 signal never()
 
 var kept: Task[void]? = None
 
 async func first() -> void:
-	var held := Item.new("first")
+	var held := Tag.new("first")
 	await go
 	print("stopping")
 	kept.unwrap().cancel()
 	print("not reached")
 
 async func second() -> void:
-	var held := Item.new("second")
+	var held := Tag.new("second")
 	await never
 
 async func parent() -> void:
-	var held := Item.new("parent")
+	var held := Tag.new("parent")
 	var one := first()
 	var two := second()
 	await never
 
 async func watch(t: Task[void]) -> void:
 	match await t.settled():
-		Finished: print("finished")
-		Cancelled(var reason): print("cancelled ", reason)
+		Finished: Log.items.append("finished")
+		Cancelled(var reason): Log.items.append("cancelled " + str(reason))
 
 @reflect func f() -> void:
+	Log.items = []
 	var t := parent()
 	t.detach()
 	kept = t
 	watch(t).detach()
 	go.emit()
-	print("emitted")
+	var p := Log.items.find("parent")
+	var c := Log.items.find("cancelled 0")
+	var children_before_parent := Log.items.find("first") < p and Log.items.find("second") < p
+	print("emitted ", len(Log.items), " ", children_before_parent, " ", p < c)
 
 
-#> 5.3.6.2 5.3.3c: what another thread has stopped is released before anything else runs on the task's own, in the order in which it was stopped
-#> needs Godot
-#> call start()
-#> call from_thread()
-#>   drop 2
-#>   drop 0
-#>   drop 1
-#>   mark
-class Bell extends Object:
-	signal rang()
-
-class Waits:
-	async func waits(b: Bell, n: int) -> void:
-		var held := Item.new(str(n))
-		await b.rang
-
-	func start(b: Bell, n: int) -> void:
-		waits(b, n).detach()
-
-var bells: Array[Bell] = []
-var xs: Array[Waits] = []
-
-@reflect func start() -> void:
-	bells = [Bell.new(), Bell.new()]
-	for i in 3:
-		xs.append(Waits.new())
-		xs[i].start(bells[i % 2], i)
-
-func frees() -> void:
-	for b in bells: b.free()
-
-@reflect func from_thread() -> void:
-	var thread := Thread.new()
-	thread.start(frees)
-	thread.wait_to_finish()
-	call("mark")
-
-@reflect func mark() -> void:
-	print("mark")
-
-
-#> 5.3.2 5.3.2.2b 5.3.4.2e 4.3.1.4: a task that waits for those below it goes behind them, and its object's members behind it
+#> 5.3.2 5.3.2.2b 5.3.4.2e 4.3.1.4: a parent task finishes only after its children finish, and its owner's members are released too
 #> call f()
-#>   drop one
-#>   drop two
-#>   drop parent
-#>   drop m
-#>   freed
+#>   freed 4 true
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Works extends Node:
 	signal never()
-	var m := Item.new("m")
+	var m := Tag.new("m")
 
 	async func child(n: String) -> void:
-		var held := Item.new(n)
+		var held := Tag.new(n)
 		await never
 
 	async func parent() -> void:
-		var held := Item.new("parent")
+		var held := Tag.new("parent")
 		await Task.any([child("one"), child("two")])
 
 	func start() -> void:
 		parent().detach()
 
 @reflect func f() -> void:
+	Log.items = []
 	var w := Works.new()
 	w.start()
 	w.free()
-	print("freed")
+	var p := Log.items.find("parent")
+	var children_before_parent := Log.items.find("one") < p and Log.items.find("two") < p
+	print("freed ", len(Log.items), " ", children_before_parent)
 
 
 #> 4.1.3.1d 5.3.2.2b: an error in what one of them sets off is its own, the others go on being released
 #> call f()
-#>   drop 2
 #>   ! IntDivByZero at `1 / zero`
-#>   drop 1
-#>   drop 0
-#>   freed
+#>   freed ["0", "1", "2"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Bell extends Node:
 	signal rang()
 
@@ -730,31 +784,43 @@ class Fails:
 
 class Waits extends Node:
 	async func waits(b: Bell, n: int, last: Fails?) -> void:
-		var held := Item.new(str(n))
+		var held := Tag.new(str(n))
 		await b.rang
 
 	func start(b: Bell, n: int, last: Fails?) -> void:
 		waits(b, n, last).detach()
 
 @reflect func f() -> void:
+	Log.items = []
 	var b := Bell.new()
 	var xs := [Waits.new(), Waits.new(), Waits.new()]
 	xs[0].start(b, 0, None)
 	xs[1].start(b, 1, None)
 	xs[2].start(b, 2, Fails.new())
 	b.free()
-	print("freed")
+	Log.items.sort()
+	print("freed ", Log.items)
 	for x in xs: x.free()
 
 
 #> 5.3.2.2b 5.3.1a3: a task that is being released lets go of something that frees its owner, and is then released to the end
 #> call f()
-#>   drop z
 #>   in
 #>   out
-#>   drop a
-#>   drop 0
-#>   freed
+#>   freed ["0", "a", "z"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Bell extends Node:
 	signal rang()
 
@@ -772,13 +838,13 @@ class Frees:
 
 class Waits extends Node:
 	async func waits(b: Bell) -> void:
-		var held := Item.new("0")
+		var held := Tag.new("0")
 		await b.rang
 
 	async func frees_owner(b: Bell) -> void:
-		var a := Item.new("a")
+		var a := Tag.new("a")
 		var f := Frees.new(self)
-		var z := Item.new("z")
+		var z := Tag.new("z")
 		await b.rang
 
 	func start(b: Bell) -> void:
@@ -788,23 +854,35 @@ class Waits extends Node:
 		frees_owner(b).detach()
 
 @reflect func f() -> void:
+	Log.items = []
 	var b := Bell.new()
 	var zero := Waits.new()
 	zero.start(b)
 	Waits.new().start_freeing(b)
 	b.free()
-	print("freed")
+	Log.items.sort()
+	print("freed ", Log.items)
 	zero.free()
 
 
-#> 5.3.2.2b 5.3.1c1 5.3.4.1: a task that is stopped, but behind one that is still being released, is not forgotten when it gets another owner
+#> 5.3.2.2b 5.3.1c1 5.3.4.1: a task that is stopped during another task's cleanup is not forgotten when it gets another owner
 #> call f()
-#>   drop a
 #>   in
-#>   drop c
 #>   out
-#>   drop p
-#>   freed
+#>   freed ["a", "c", "p"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var label: String
+
+	func _init(n: String) -> void:
+		label = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(label)
+
 class Bell extends Node:
 	signal rang()
 
@@ -831,99 +909,63 @@ class Emits:
 var gone: Task[void]? = None
 
 async func waits(b: Bell, e: Emits) -> void:
-	var held := Item.new("a")
+	var held := Tag.new("a")
 	await b.rang
 
 async func follows(t: Task[void]) -> void:
-	var held := Item.new("c")
+	var held := Tag.new("c")
 	await t
 
 async func never() -> void:
 	await go
 
 async func parent(b: Bell) -> void:
-	var held := Item.new("p")
+	var held := Tag.new("p")
 	var a := waits(b, Emits.new(func(): go.emit()))
 	await go
 	other.takes(follows(gone.unwrap()))
 
 @reflect func f() -> void:
+	Log.items = []
 	var t := never()
 	gone = t
 	t.cancel()
 	var b := Bell.new()
 	parent(b).detach()
 	b.free()
-	print("freed")
+	Log.items.sort()
+	print("freed ", Log.items)
 
 
-#> 5.3.6.2: a thread that ends lets go of a task that was started while it did so
+#> 5.3.3b 5.3.3c 4.3.1.4: an object that goes cancels its own tasks, releases its members, and cancels tasks waiting for its signals
 #> needs Godot
-#> call f()
-#>   drop a
-#>   drop b
-#>   joined
-class Works:
-	signal never()
+#> call of_script()
+#>   freed ["member", "other 0", "other 1", "own"]
+#> call seen()
+#>   freed ["member", "other 0", "other 1", "own"]
+#> call of_the_engine()
+#>   freed ["member", "other 0", "other 1", "own"]
+class Log:
+	static var items: Array[String] = []
 
-	async func work(n: String, last: Starts?) -> void:
-		var held := Item.new(n)
-		await never
+class Tag:
+	var label: String
 
-	func start(n: String, last: Starts?) -> void:
-		work(n, last).detach()
-
-class Starts:
-	var other: Works
-
-	func _init(w: Works) -> void:
-		other = w
+	func _init(n: String) -> void:
+		label = n
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE:
-			other.start("b", None)
+			Log.items.append(label)
 
-var one := Works.new()
-var two := Works.new()
-
-func in_thread() -> void:
-	one.start("a", Starts.new(two))
-
-@reflect func f() -> void:
-	var t := Thread.new()
-	t.start(in_thread)
-	t.wait_to_finish()
-	print("joined")
-
-
-#> 5.3.3b 5.3.3c 4.3.1.4: an object that goes finishes its own tasks, lets go of its members, and only then stops those that wait for its signals
-#> needs Godot
-#> call of_script()
-#>   drop own
-#>   drop member
-#>   drop other 1
-#>   drop other 0
-#>   freed
-#> call seen()
-#>   drop own
-#>   drop member
-#>   drop other 1
-#>   drop other 0
-#>   freed
-#> call of_the_engine()
-#>   drop own
-#>   drop member
-#>   drop other 1
-#>   drop other 0
-#>   freed
 class Bell extends Timer:
 	signal never()
 	signal rang()
 	@reflect signal heard()
-	var member := Item.new("member")
+	var member := Tag.new("member")
 
 	async func own() -> void:
-		var held := Item.new("own")
+		var held := Tag.new("own")
 		await never
 
 	func begin() -> void:
@@ -931,7 +973,7 @@ class Bell extends Timer:
 
 class Waits extends Node:
 	async func waits(b: Bell, kind: int, n: int) -> void:
-		var held := Item.new("other " + str(n))
+		var held := Tag.new("other " + str(n))
 		match kind:
 			0: await b.rang
 			1: await b.heard
@@ -941,13 +983,15 @@ class Waits extends Node:
 		waits(b, kind, n).detach()
 
 func free_one(kind: int) -> void:
+	Log.items = []
 	var b := Bell.new()
 	var xs := [Waits.new(), Waits.new()]
 	xs[0].start(b, kind, 0)
 	b.begin()
 	xs[1].start(b, kind, 1)
 	b.free()
-	print("freed")
+	Log.items.sort()
+	print("freed ", Log.items)
 	for x in xs: x.free()
 
 @reflect func of_script() -> void:

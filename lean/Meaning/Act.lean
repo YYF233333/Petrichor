@@ -30,9 +30,9 @@ structure Frame where
   self : Option Value := none
   /-- §2.6.3.2e The class that the code is written in. -/
   cls : Option Types.DeclId := none
-  /-- §4.3.1.2a The variables and parameters, the last one that was reached first. -/
+  /-- §4.3.1.2a The variables and parameters. -/
   locals : List (Local × Option Value) := []
-  /-- §4.3.1.1b What the statement has made so far, the last one first. -/
+  /-- §4.3.1.1b What the statement has made so far. -/
   temps : List Value := []
 
 /-- §4.1.3.2a -/
@@ -67,7 +67,7 @@ inductive Enter where
 inductive Ask where
   /-- §4.3.1.1b How the task ends that `func(args)` starts. -/
   | wait (func : Member) (args : List Value)
-  /-- §4.3.1.4 Which of the entries of a dictionary that are left goes next, by its place among them. -/
+  /-- §4.3.1.4 Which of the values that are left to release goes next, by its place among them. -/
   | next (left : Nat)
   /-- §4.1.2.4a What a read of a slot of the type `t` gives while the old value of this slot goes. The text leaves it open. It is a value of
   the type, and not the old one, which nobody holds any more. `done`: the new value, which is in the slot. -/
@@ -165,37 +165,37 @@ def waitFor (loc : At) (func : Member) (args : List Value) : M Value := do
 
 /-! ## Letting go -/
 
-/-- §4.2.2.1 §4.3.1.4 A place gives these values up, one after the other, and the parts of each in the reverse of their order. What
+/-- §4.2.2.1 §4.3.1.1b §4.3.1.2d §4.3.1.4 A place gives these holds up, in whatever order the host chooses. What
 nobody holds any more ends, with all that it leads to, before the next one goes. -/
-def release (vs : List Value) : M Unit :=
-  (vs.flatMap fun v => (World.held v).reverse).forM fun v => do
+def releaseHeld : Nat → List Value → M Unit
+  | 0, _ => return
+  | n + 1, hs => do
+    let i ← if n == 0 then pure 0 else match ← ask (.next hs.length) with
+      | .nth i => pure i
+      | _ => later "no answer to the next hold"
+    let some v := hs[i]? | later "no such hold"
     onWorld (World.addTo (-1) · v)
     let w ← world
     match v with
-    | .handle n => match w.boxes[n]? with
+    | .handle m => match w.boxes[m]? with
       | some { holds := 0, items, .. } =>
-        onWorld fun w => { w with boxes := w.boxes.modify n fun b => { b with items := .array #[] } }
+        onWorld fun w => { w with boxes := w.boxes.modify m fun b => { b with items := .array #[] } }
         goInto (.emptied items)
-      | _ => return
+      | _ => pure ()
     | v => match World.object? v with
-      | some n => if (w.objects[n]?).any fun o => o.holds == 0 && o.counted && o.alive && !o.ending then goInto (.ended n)
-      | none => return
+      | some m => if (w.objects[m]?).any fun o => o.holds == 0 && o.counted && o.alive && !o.ending then goInto (.ended m)
+      | none => pure ()
+    releaseHeld n (hs.eraseIdx i)
 
-/-- §4.3.1.4 Of an entry the value goes before the key, and which entry goes next the host says. There are `n`. -/
-def releaseEntries : Nat → List (Value × Value) → M Unit
-  | 0, _ => return
-  | n + 1, es => do
-    let i ← if n == 0 then pure 0 else match ← ask (.next es.length) with
-      | .nth i => pure i
-      | _ => later "no answer to the next entry"
-    let some (k, x) := es[i]? | later "no such entry"
-    release [x, k]
-    releaseEntries n (es.eraseIdx i)
+/-- §4.2.2.1 §4.3.1.4 A place gives these values up, without fixing their relative order. -/
+def release (vs : List Value) : M Unit :=
+  let hs := vs.flatMap fun v => (World.held v).reverse
+  releaseHeld hs.length hs
 
 /-- §4.3.1.4 -/
 def releaseItems : Items → M Unit
   | .array xs => release xs.toList
-  | .dict es => if (Items.dict es).values.all (World.held · |>.isEmpty) then return else releaseEntries es.size es.toList
+  | .dict es => release (es.toList.reverse.flatMap fun (k, x) => [x, k])
 
 /-! ## Temporaries -/
 
@@ -255,7 +255,7 @@ def byItself (x : M Value) : M Unit :=
     | .error (.later what) => return .error (.later what)
     | .error _ => return .ok ()
 
-/-- §4.3.1.1b One simple statement or first value: at its end, what it has made goes, the last first. -/
+/-- §4.3.1.1b One simple statement or first value: at its end, what it has made goes. -/
 def statement {α : Type} (x : M α) : M α := do
   let outer := (← get).frame.temps
   modify fun s => { s with frame := { s.frame with temps := [] } }
@@ -281,7 +281,7 @@ def readLocal (x : Local) : M Value := do
   let some v := ((← get).frame.locals.lookup x).join | later "§3.7.1.1 refuses a variable without a value"
   return v
 
-/-- §4.3.1.2b The new value is in the slot before the old one goes, and the variable keeps its turn. -/
+/-- §4.3.1.2b The new value is in the slot before the old one goes. -/
 def writeLocal (x : Local) (v : Value) : M Unit := do
   let old := ((← get).frame.locals.lookup x).join
   onWorld (·.hold v)
@@ -289,7 +289,7 @@ def writeLocal (x : Local) (v : Value) : M Unit := do
     { s with frame := { s.frame with locals := s.frame.locals.map fun l => if l.1 == x then (x, some v) else l } }
   release old.toList
 
-/-- §4.3.1.2d At the end of a block its variables go, the last one first. -/
+/-- §4.3.1.2d At the end of a block its variables go. -/
 def block {α : Type} (x : M α) : M α := do
   let outer := (← get).frame.locals.length
   finally_ x do
@@ -298,8 +298,7 @@ def block {α : Type} (x : M α) : M α := do
     release (mine.filterMap (·.2))
 
 /-- §4.1.3.2a §4.1.3.2b3 §4.3.1.2d A body as one more layer, called at `loc`. Its result comes with one hold, which the
-caller takes over. At its end the variables go in reverse, then the parameters from right to
-left. -/
+caller takes over. At its end its variables and parameters go. -/
 def layer (loc : At) (cls : Option Types.DeclId) (place : At → CoreK.Loc) (self : Option Value) (args : List Value) (body : M Value) : M Value := do
   let caller ← get
   if 1024 ≤ caller.world.depth then fault "CallDepth" loc

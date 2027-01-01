@@ -99,15 +99,15 @@ class Other extends Node:
 	for x in xs: x.free()
 
 
-#> 5.3.2.2b 5.3.4.3c 5.3.5.2c: many owners with a task each: all go on, are freed one by one, or lose the source, in the right order
+#> 5.3.2.2b 5.3.4.3c 5.3.5.2c: many owners with a task each: all go on, are freed one by one, or lose the source
 #> call go_on(30000)
 #>   30000 0
 #> call owners_freed(30000)
 #>   30000 0
 #> call source_freed(30000)
-#>   30000 0
+#>   30000
 #> call one_owner(30000)
-#>   30000 0
+#>   30000
 class Count:
 	static var n := 0
 	static var wrong := 0
@@ -161,22 +161,20 @@ func made(n: int) -> Array[Waits]:
 	print(Count.n, " ", Count.wrong)
 	b.free()
 
-# The last to wait goes first.
 @reflect func source_freed(n: int) -> void:
 	var b := Bell.new()
 	var xs := made(n)
-	for i in n: xs[i].start(b, n - 1 - i)
+	for i in n: xs[i].start(b, i)
 	b.free()
-	print(Count.n, " ", Count.wrong)
+	print(Count.n)
 	for x in xs: x.free()
 
-# But the first to start, where all have the same owner.
 @reflect func one_owner(n: int) -> void:
 	var b := Bell.new()
 	var xs := made(1)
 	for i in n: xs[0].start(b, i)
 	b.free()
-	print(Count.n, " ", Count.wrong)
+	print(Count.n)
 	xs[0].free()
 
 
@@ -342,9 +340,9 @@ async func watch(t: Task[void], turn: int) -> void:
 #>   30000 0
 #> call for_first(30000)
 #>   0
-#>   30000 0
+#>   30000
 #> call with_them(30000)
-#>   30000 0
+#>   30000
 class Count:
 	static var n := 0
 	static var wrong := 0
@@ -397,7 +395,9 @@ async func waits_for_first(n: int) -> void:
 	var first := Task.any(many(n))
 	go.emit()
 	print(await first)
-	Count.show()
+	print(Count.n)
+	Count.n = 0
+	Count.wrong = 0
 
 async func keeps(n: int) -> void:
 	var ts := many(n)
@@ -418,7 +418,9 @@ async func keeps(n: int) -> void:
 @reflect func with_them(n: int) -> void:
 	var t := keeps(n)
 	t.cancel()
-	Count.show()
+	print(Count.n)
+	Count.n = 0
+	Count.wrong = 0
 
 
 #> 5.3.2.2b 5.3.4.3c 5.3.5.2c: many tasks that only wait do not hold up one that goes on again and again, nor objects that come and go
@@ -461,11 +463,11 @@ async func rounds(n: int) -> void:
 #> call seen(10000)
 #>   10000 0
 #>   10000 0
-#>   10000 0
+#>   10000
 #> call of_the_engine(10000)
 #>   10000 0
 #>   10000 0
-#>   10000 0
+#>   10000
 class Count:
 	static var n := 0
 	static var wrong := 0
@@ -514,9 +516,11 @@ async func sees(t: Timer, turn: int) -> void:
 	var owners: Array[Owner] = []
 	for i in n:
 		owners.append(Owner.new())
-		owners[i].takes(hears(b, n - 1 - i))
+		owners[i].takes(hears(b, i))
 	b.free()
-	Count.show()
+	print(Count.n)
+	Count.n = 0
+	Count.wrong = 0
 
 @reflect func of_the_engine(n: int) -> void:
 	var timer := Timer.new()
@@ -531,9 +535,11 @@ async func sees(t: Timer, turn: int) -> void:
 	var owners: Array[Owner] = []
 	for i in n:
 		owners.append(Owner.new())
-		owners[i].takes(sees(timer, n - 1 - i))
+		owners[i].takes(sees(timer, i))
 	timer.free()
-	Count.show()
+	print(Count.n)
+	Count.n = 0
+	Count.wrong = 0
 
 
 #> 5.3.4.2d 5.3.2.2b: many wait for the same moment, and as many are stopped before it

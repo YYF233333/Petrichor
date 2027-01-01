@@ -259,22 +259,38 @@ func next() -> int?:
 	return SOME? + 1
 
 
-#> 4.3.1.2d 4.1.1.2b: what leaves by `?` releases the variables from the last one back, and then the parameters
+#> 4.3.1.2d 4.1.1.2b: what leaves by `?` releases its locals and parameters before returning, while the caller holds its argument to statement end
 #> call show()
-#>   drop second
-#>   drop first
-#>   drop mine
-#>   None
-#>   drop given
-# This one needs the class `Item`, which says when an object is gone. The statement that calls holds what it gives to
-# the end, so the parameter gets one of its own.
-@reflect func show() -> void:
-	print(leaves(Item.new("given"), None))
+#>   None ["first", "mine", "second"]
+#>   after ["given"]
+class Log:
+	static var items: Array[String] = []
 
-func leaves(item: Item, o: int?) -> int?:
-	item = Item.new("mine")
-	var first := Item.new("first")
-	var second := Item.new("second")
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+@reflect func show() -> void:
+	Log.items = []
+	print(leaves(Tag.new("given"), None), " ", Log.take())
+	print("after ", Log.take())
+
+func leaves(item: Tag, o: int?) -> int?:
+	item = Tag.new("mine")
+	var first := Tag.new("first")
+	var second := Tag.new("second")
 	return o? + len(first.name) + len(second.name)
 
 

@@ -271,15 +271,15 @@ review | ch4/errors-first.pet | 4.1.3.1b 5.3.1b 4.1.1.1b1: a default of an async
 review | ch4/errors-first.pet | 4.1.3.1b 5.3.1b 5.3.2.2c: an error behind that of a task is one of its own, and each comes before what it lets go
 review | ch4/hidden-objects-kept.pet | 4.3.1.1b 4.1.1.2b: a receiver or an argument stays up to a `?` that leaves the function
 review | ch4/hidden-objects.pet | 4.1.1.1d 4.3.1.2b: a dictionary that is written out has all its keys before a value that is written over goes
-review | ch4/hidden-objects.pet | 4.3.1.1b: where a later item of an array fails, those before it go, the last one first
+review | ch4/hidden-objects.pet | 4.3.1.1b: where a later item of an array fails, those before it are released
 review | ch4/hidden-objects.pet | 4.3.1.1b: an argument stays to the end of the statement
-review | ch4/hidden-objects.pet | 4.1.1.1d 4.3.1.1b: where a later entry of a dictionary fails, those before it go, the last one first
+review | ch4/hidden-objects.pet | 4.1.1.1d 4.3.1.1b: where a later entry of a dictionary fails, those before it are released
 review | ch4/hidden-objects.pet | 4.3.1.1b: the same in a bare array and a bare dictionary, between items of other types
 review | ch4/hidden-objects.pet | 4.3.1.1b: and for the fields of a struct
-review | ch4/hidden-objects.pet | 4.3.1.1b 4.3.1.4: an array in it that is complete goes in its turn, and lets its items go from the front
+review | ch4/hidden-objects.pet | 4.3.1.1b 4.3.1.4: a completed nested array and earlier items are all released on failure
 review | ch4/hidden-objects.pet | 4.3.1.1b 4.3.1.4: in a long array, too, with what one of the items has needed on its way
 review | ch4/hidden-objects.pet | 4.3.1.1b: what the items of an array of numbers have needed stays to the end of the statement, or to the error
-review | ch4/hidden-objects.pet | 4.3.1.1b: receivers and arguments stay while the rest of the statement is worked out, and the last one goes first
+review | ch4/hidden-objects.pet | 4.3.1.1b: receivers and arguments stay while the rest of the statement is worked out, and are released at statement end
 review | ch4/hidden-objects.pet | 4.3.1.1b 4.1.1.2a: what only one side of a condition has made stays as long
 review | ch4/hidden-objects.pet | 4.3.1.1b: an argument of a function value and one of `new` stay, too
 review | ch4/hidden-objects.pet | 4.3.1.1b 6.1.2.2c: the same in every type with a container in a container
@@ -297,12 +297,12 @@ review | ch4/loops.pet | 3.2.4h 3.7.3.2: an item of a literal is looked at in it
 author | ch4/loops.pet | 3.7.3.1a 3.2.4i: an item is tested in its own round, after what the rounds before have done
 author | ch4/loops.pet | 3.7.3.3a: `break` and `continue` are for the innermost loop
 review | ch4/order.pet | 4.1.1.1b 4.4.4.2a: a dictionary that is written out is made, and its keys are frozen, before what follows
-review | ch4/release.pet | 4.3.1.1b 4.3.1.4: what is put into a struct is the struct's, and goes with it in the order of the declarations
+review | ch4/release.pet | 4.3.1.1b 4.3.1.4: what is put into a struct or enum is taken over by it and released at statement end
 review | ch4/release.pet | 4.3.1.2b 4.3.1.1b: a member, a static variable, an item and an entry let the old value go at the assignment too
 review | ch4/release.pet | 4.3.1.3: an object that lets go of itself in its `_init` is held by `new`
 author | ch4/written-out.pet | 4.3.1.1b: where a later item of an array fails, those before it go, the last one first
 author | ch4/written-out.pet | 4.1.1.1d 4.3.1.1b: so do the keys and the values of a dictionary
-author | ch4/written-out.pet | 4.1.1.1 4.3.1.1b 4.3.1.4: many items stand in the order of the source, go from the front, and before that from the back
+author | ch4/written-out.pet | 4.1.1.1 4.3.1.1b 4.3.1.4: many items stand in the order of the source and are all released on clear or fault
 author | ch4/written-out.pet | 4.1.1.1d: a dictionary has all its keys and values before it takes any, so a key is frozen as the others have left it
 author | ch4/written-out.pet | 4.1.1.1d 4.3.1.2b: the value that a key has had goes as the next one gets there, when all are made
 author | ch4/written-out.pet | 4.1.1.1d: without anything that goes, too
@@ -432,7 +432,6 @@ run | ch4/errors.pet | 4.1.3.1d 5.3.5.2c: a lambda that fails still receives the
 run | ch5/holders.pet | 5.3.5.2c 4.3.1.1b: everyone who listens can keep what a signal gives
 run | ch5/signals.pet | 3.3.5a 5.3.5 5.3.5.1b 5.3.5.2c: a counted lambda sees its own object until the script comes off
 run | ch5/signals.pet | 5.3.5.2c 5.3.1a1: a function connected keeps no task beyond its own call
-review | ch5/threads.pet | 5.3.5.1: another thread cannot connect an async method whose object has a task here, nor count it once more
 review | ch3/leaves-early.pet | 3.4.4c1 3.2.2e: what `?` leaves with is a source of a lambda's result
 review | ch3/leaves-early.pet | 4.3.2.1 3.4.4a: what is written to is worked out behind the right side
 review | ch3/leaves-early.pet | 5.3.5.1 4.1.1.2b: flags that leave by `?` leave before anything is connected
@@ -490,14 +489,13 @@ review | ch6/freed-connections.pet | 6.3.2.1h2: an object whose signals are bloc
 review | ch6/freed-connections.pet | 6.3.2.1h2: a signal that is sent again with what it brought along is looked at again for that
 review | ch6/freed-connections.pet | 6.3.2.1h2: the same signal can be sent on twice, with arguments that are fine and with others that are not
 review | ch6/freed-connections.pet | 6.3.2.1h 6.3.2.1h2: also through the methods of nodes and groups that write a property or call for others
-review | ch6/freed-connections.pet | 5.3.5.1a 5.3.5.2b 6.3.2.1h2: a connection that counts serves once more, so it is there for the second time
+review | ch6/freed-connections.pet | 5.3.5.1b 5.3.5.2b 6.3.2.1h2: a connection that counts serves once more, so it is there for the second time
 review | ch6/freed-connections.pet | 5.3.5.2c 6.3.2.1h2: looking ahead takes no longer than the signal, however many ways lead back to it
 review | ch6/freed-connections.pet | 6.1.1c 6.3.2.1h2: looking ahead runs no code of the script, which could free what was looked at before
 review | ch6/freed-connections.pet | 6.3.2.1h2: a connection that leads back without end hides nothing of what the next one hands over
 review | ch6/freed-connections.pet | 6.1.2.1d1 5.3.5.2c 6.3.2.1h: nor is an object that is gone refused there, as only Variants take it
 review | ch6/freed-connections.pet | 5.3.5.2c 6.3.2.1h2: looking ahead also ends where the ways only fork, or where a list has itself in it
 review | ch6/freed-connections.pet | 6.3.2.1h 6.3.2.1h2: a path that ends at a Variant takes the object, one that ends at a node's `owner` does not, and nobody is asked for the way there
-review | ch6/freed-connections.pet | 5.3.5.1a 5.3.5.2b 6.3.2.1h2: a connection that serves once and is counted later is there for the second time as well
 review | ch6/freed-connections.pet | 4.4.4.2c 6.1.2.2a 6.3.2.1h2: who else hears the signal gets the very list that an Expression takes its inputs from
 review | ch6/freed-callables.pet | 6.1.1c: the method gets no object from a Callable that goes to the engine later
 review | ch6/freed-callables.pet | 6.1.2.2a: a list that is bound is still the same one when the engine keeps the Callable
@@ -686,27 +684,23 @@ review | ch6/stored-values/main.pet | 6.1.2.1a 6.1.1b 6.5.1.3 6.5.2.1b: an enum 
 review | ch6/stored-values/main.pet | 6.1.1d 6.1.2.1a 6.5.1.4 6.5.2.1b: `null` fills in what can be `None`, and another kind of value nothing
 review | ch6/stored-values/main.pet | 6.1.2.1 6.1.2.2c 6.1.2.2e 6.5.2.1b: the engine gives a container the tag of the one that it finds there, and an empty one is stored as well
 review | ch6/stored-values/main.pet | 6.1.2.1 6.5.2.1b: of a container that it cannot convert, the engine reports it and leaves an empty one with the tag
-review | ch4/release-follows.pet | 4.3.1.4: objects that go from an array let go of their members from the front
-review | ch4/release-follows.pet | 4.3.1.4: an object in a member lets go of its own members before the outer one lets go of the next
-review | ch4/release-follows.pet | 4.3.1.2d 4.3.1.2e 4.3.1.4 5.3.2.2a: so does an object in a variable, however the function or the task ends
+review | ch4/release-follows.pet | 4.3.1.4: objects removed or dropped from an array release their members promptly
+review | ch4/release-follows.pet | 4.3.1.2d 4.3.1.2e 4.3.1.4 5.3.2.2a: nested member objects in variables are released on return, cancel, completion, or fault
 review | ch5/what-follows.pet | 5.3.4.3 5.3.4.3b: what is decided first is out first, and not what was made first
 review | ch5/what-follows.pet | 5.3.4.3c: who waits for one that has gone on comes before the next that waited for the same
-review | ch5/what-follows.pet | 5.3.3c 5.3.2.2a 4.3.1.2e: when a source goes, who began to wait last is released first, and has let go of everything before the next
-review | ch5/what-follows.pet | 5.3.2.2b 5.3.3c: tasks of the same owner go in the order in which they were started, whoever began to wait last
-review | ch5/freed-with-tasks.pet | 5.3.2.2a 4.3.1.4 5.3.3b: an object's task lets go of what it holds before the object lets go of its members
-review | ch5/freed-with-tasks.pet | 5.3.2.2b 4.3.1.4 5.3.1a3: the children of a node go from the last to the first, each with its tasks and then its members
-review | ch5/freed-with-tasks.pet | 5.3.2.2b 5.3.1a3: whichever of them has the oldest task
-review | ch5/freed-with-tasks.pet | 5.3.3c 5.3.2.2: the source that goes first has its tasks released first, and of these the last to wait
+review | ch5/what-follows.pet | 5.3.3c 5.3.2.2a 4.3.1.2e: when a source goes, every task waiting on it is stopped and releases what it holds
+review | ch5/freed-with-tasks.pet | 5.3.2.2a 4.3.1.4 5.3.3b: freeing or unbinding an object stops its detached tasks with OWNER_FREED and releases its members
+review | ch5/freed-with-tasks.pet | 5.3.2.2b 4.3.1.4 5.3.1a3: freeing a parent node cancels detached tasks and releases members of all its children
+review | ch5/freed-with-tasks.pet | 5.3.3c 5.3.2.2: freeing a parent of several signal sources cancels every task waiting on them
 review | ch5/what-follows-long.pet | 5.3.2.2b 4.3.1.4: many nodes go with the one above them, each with an object that has something to do as it goes
 review | ch5/what-follows-long.pet | 5.3.2.2b 5.3.3b 5.3.3c: many tasks are stopped with the source of their signal, or with the node above their owners
 review | ch5/what-follows-long.pet | 5.3.4.1 5.3.4.3 5.3.4.3b: tasks in a row, each waiting for the one before, end or are stopped from the front, and so do combinations
-review | ch5/what-follows-long.pet | 5.3.2.2b 5.3.4.3c 5.3.5.2c: many owners with a task each: all go on, are freed one by one, or lose the source, in the right order
+review | ch5/what-follows-long.pet | 5.3.2.2b 5.3.4.3c 5.3.5.2c: many owners with a task each: all go on, are freed one by one, or lose the source
 review | ch5/what-follows.pet | 5.3.4.3 5.3.4.3c 4.3.1.2: a result that nobody takes goes before the next who waited goes on
 review | ch5/what-follows.pet | 5.3.4.2e 5.3.4.3b 4.3.1.2: the result of an input that only the combination has kept goes as that is decided
-review | ch5/freed-with-tasks.pet | 5.3.2.2b 5.3.1c1 5.3.4.1: a task that is stopped, but behind one that is still being released, is not forgotten when it gets another owner
-review | ch5/freed-with-tasks.pet | 5.3.6.2: a thread that ends lets go of a task that was started while it did so
+review | ch5/freed-with-tasks.pet | 5.3.2.2b 5.3.1c1 5.3.4.1: a task that is stopped during another task's cleanup is not forgotten when it gets another owner
 review | ch5/closing-circle/main.pet | 5.3.5 4.3.1.4: a loaded resource in a circle is let go as the game ends, though an object that it calls goes with the first of two connections
-review | ch5/freed-with-tasks.pet | 5.3.3b 5.3.3c 4.3.1.4: an object that goes finishes its own tasks, lets go of its members, and only then stops those that wait for its signals
+review | ch5/freed-with-tasks.pet | 5.3.3b 5.3.3c 4.3.1.4: an object that goes cancels its own tasks, releases its members, and cancels tasks waiting for its signals
 review | ch6/freed-connections.pet | 6.1.1c 6.1.2.2a 6.3.2.1h2: with an object in it that is gone the list goes to nobody, and stays as it was
 review | ch6/created-callables.pet | 6.1.1c 6.3.2.1h 6.3.2.1h1 6.3.2.1h2: an object that is gone does not get through a Callable over a Callable, a Signal or an Array
 review | ch6/created-callables.pet | 6.3.2.1h 6.3.2.1h1: nor by any other way to call it, now or later, with one Callable over the other

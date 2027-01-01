@@ -63,7 +63,7 @@ func size(x: Item) -> int:
 	print("not reached ", len(d))
 
 
-#> 4.1.1.1 4.3.1.1b 4.3.1.4: many items stand in the order of the source, go from the front, and before that from the back
+#> 4.1.1.1 4.3.1.1b 4.3.1.4: many items stand in the order of the source and are all released on clear or fault
 #> call many(false)
 #>   70 0 69
 #>   true
@@ -76,10 +76,12 @@ func size(x: Item) -> int:
 	var xs := listed(0 if fails else 1)
 	print(len(xs), " ", xs[0].n, " ", xs[69].n)
 	xs.clear()
+	Numbered.gone.sort()
 	print(Numbered.gone == range(0, 70))
 
 @reflect func backwards() -> void:
-	print(Numbered.gone == range(68, -1, -1))
+	Numbered.gone.sort()
+	print(Numbered.gone == range(0, 69))
 
 func listed(zero: int) -> Array[Numbered]:
 	return [

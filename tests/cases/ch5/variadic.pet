@@ -42,24 +42,39 @@ func count(...xs: Array[int]) -> int:
 	return xs.size()
 
 
-#> 4.3.1.2e 4.3.1.4 5.3.1c: a suspended async lambda keeps the array and releases its items from first to last
+#> 4.3.1.2e 4.3.1.4 5.3.1c: a suspended async lambda keeps the variadic array and releases its items when it finishes
 #> call start()
 #>   waiting
 #> call finish()
 #>   ab
-#>   drop a
-#>   drop b
+#>   ["a", "b"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 signal go()
 
 @reflect func start() -> void:
-	var g := async func(...xs: Array[Item]) -> void:
+	Log.items = []
+	var g := async func(...xs: Array[Tag]) -> void:
 		await go
 		print(xs[0].name, xs[1].name)
-	g.call(Item.new("a"), Item.new("b")).detach()
+	g.call(Tag.new("a"), Tag.new("b")).detach()
 	print("waiting")
 
 @reflect func finish() -> void:
 	go.emit()
+	Log.items.sort()
+	print(Log.items)
 
 
 #> 3.4.1b 3.2.2c 4.2.3.5: a signal gives the lambda its element type and finds a bound method by the method alone

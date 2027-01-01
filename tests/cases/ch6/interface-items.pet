@@ -325,18 +325,14 @@ func said[T](r: Result[T, ConversionError]) -> String:
 	print(said(Dictionary[String, I].try_from(obj_d_null)), " ", said(Dictionary[String, I?].try_from({"a": one, "b": plain})), " ", said(Dictionary[String, I?].try_from({"a": one, "b": 1})))
 
 
-#> 4.2.2.1 4.3.1.4 4.5.1f1 4.5.1f3 4.5.1d: interface containers keep RefCounted alive, release in order, and support standard operations
+#> 4.2.2.1 4.3.1.4 4.5.1f1 4.5.1f3 4.5.1d: interface containers keep RefCounted alive, release items promptly, and support standard operations
 #> call lifetime()
 #>   alive 1
-#>   drop a
-#>   replaced
-#>   drop c
-#>   resized
-#>   drop d
-#>   drop b
-#>   cleared
-#>   leaving
-#>   drop e
+#>   replaced ["a"]
+#>   resized ["c"]
+#>   cleared ["b", "d"]
+#>   leaving []
+#>   after ["e"]
 #> call operations()
 #>   [1, 2, 3]
 #>   2 2 3
@@ -346,6 +342,15 @@ func said[T](r: Result[T, ConversionError]) -> String:
 #>   Some(None) None
 #>   true false
 #>   2 true
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
 interface I:
 	func count() -> int
 
@@ -362,19 +367,22 @@ class Held implements I:
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE:
-			print("drop ", name)
+			Log.items.append(name)
 
 @reflect func lifetime() -> void:
-	var xs: Array[I] = [Held.new("a", 1), Held.new("b", 2), Held.new("c", 3)]
-	print("alive ", xs[0].count())
-	xs[0] = Held.new("d", 4)
-	print("replaced")
-	xs.resize(2)
-	print("resized")
-	xs.clear()
-	print("cleared")
-	var d: Dictionary[String, I] = {"e": Held.new("e", 5)}
-	print("leaving")
+	Log.items = []
+	if true:
+		var xs: Array[I] = [Held.new("a", 1), Held.new("b", 2), Held.new("c", 3)]
+		print("alive ", xs[0].count())
+		xs[0] = Held.new("d", 4)
+		print("replaced ", Log.take())
+		xs.resize(2)
+		print("resized ", Log.take())
+		xs.clear()
+		print("cleared ", Log.take())
+		var d: Dictionary[String, I] = {"e": Held.new("e", 5)}
+		print("leaving ", Log.take())
+	print("after ", Log.take())
 
 class Val implements I:
 	var value: int

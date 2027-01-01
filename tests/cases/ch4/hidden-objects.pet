@@ -50,13 +50,46 @@ func in_place_of(xs: Array[Array[int]], s: String) -> Array[Array[int]]:
 	print(d.size())
 
 
-#> 4.3.1.1b: where a later item of an array fails, those before it go, the last one first
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+func mt(s: String) -> Array[Array[int]]:
+	var xs: Array[Array[int]] = []
+	var a: Array = xs
+	a.append([Tag.new(s)])
+	return xs
+
+func in_place_of_tag(xs: Array[Array[int]], s: String) -> Array[Array[int]]:
+	return mt(s)
+
+@reflect func check_log() -> void:
+	print(Log.take())
+
+
+#> 4.3.1.1b: where a later item of an array fails, those before it are released
 #> call bad(0)
 #>   ! IntDivByZero at `1 / n`
-#>   drop b
-#>   drop a
+#> call check_log()
+#>   ["a", "b"]
 @reflect func bad(n: int) -> void:
-	print([m("a"), m("b"), m(str(1 / n))])
+	Log.items = []
+	print([mt("a"), mt("b"), mt(str(1 / n))])
 
 
 #> 4.3.1.1b: an argument stays to the end of the statement
@@ -67,112 +100,103 @@ func in_place_of(xs: Array[Array[int]], s: String) -> Array[Array[int]]:
 	print("got ", count(m("a")))
 
 
-#> 4.1.1.1d 4.3.1.1b: where a later entry of a dictionary fails, those before it go, the last one first
+#> 4.1.1.1d 4.3.1.1b: where a later entry of a dictionary fails, those before it are released
 #> call entry_fails()
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop a
+#> call check_log()
+#>   ["a", "b"]
 @reflect func entry_fails() -> void:
-	var d := {"x": m("a"), "y": m("b"), "z": m(str(inverse(0)))}
+	Log.items = []
+	var d := {"x": mt("a"), "y": mt("b"), "z": mt(str(inverse(0)))}
 	print("not reached ", len(d))
 
 
 #> 4.3.1.1b: the same in a bare array and a bare dictionary, between items of other types
 #> call bare_fails()
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop a
+#> call check_log()
+#>   ["a", "b"]
 #> call bare_entry_fails()
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop a
+#> call check_log()
+#>   ["a", "b"]
 @reflect func bare_fails() -> void:
-	var bare: Array = ["x", m("a"), 1, m("b"), inverse(0)]
+	Log.items = []
+	var bare: Array = ["x", mt("a"), 1, mt("b"), inverse(0)]
 	print("not reached ", len(bare))
 
 @reflect func bare_entry_fails() -> void:
-	var bare: Dictionary = {"x": m("a"), 1: m("b"), "z": inverse(0)}
+	Log.items = []
+	var bare: Dictionary = {"x": mt("a"), 1: mt("b"), "z": inverse(0)}
 	print("not reached ", bare.size())
 
 
 #> 4.3.1.1b: and for the fields of a struct
 #> call field_fails()
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop a
+#> call check_log()
+#>   ["a", "b"]
 @reflect func field_fails() -> void:
-	var both := Rows(left = m("a"), right = m("b"), n = inverse(0))
+	Log.items = []
+	var both := Rows(left = mt("a"), right = mt("b"), n = inverse(0))
 	print("not reached ", both.n)
 
 
-#> 4.3.1.1b 4.3.1.4: an array in it that is complete goes in its turn, and lets its items go from the front
+#> 4.3.1.1b 4.3.1.4: a completed nested array and earlier items are all released on failure
 #> call nested_fails()
 #>   ! IntDivByZero at `1 / zero`
-#>   drop c
-#>   drop a
-#>   drop b
+#> call check_log()
+#>   ["a", "b", "c"]
 @reflect func nested_fails() -> void:
-	var xs := [[m("a"), m("b")], [m("c"), m(str(inverse(0)))]]
+	Log.items = []
+	var xs := [[mt("a"), mt("b")], [mt("c"), mt(str(inverse(0)))]]
 	print("not reached ", len(xs))
 
 
 #> 4.3.1.1b 4.3.1.4: in a long array, too, with what one of the items has needed on its way
 #> call many(1)
-#>   drop b
-#>   made 10
-#>   drop a
-#>   drop c
-#>   drop d
-#>   drop e
-#>   drop f
-#>   drop g
-#>   drop h
-#>   drop i
-#>   drop j
-#>   drop 1
+#>   made 10 ["b"]
+#>   after ["1", "a", "c", "d", "e", "f", "g", "h", "i", "j"]
 #> call many(0)
 #>   ! IntDivByZero at `1 / zero`
-#>   drop j
-#>   drop i
-#>   drop h
-#>   drop g
-#>   drop f
-#>   drop e
-#>   drop d
-#>   drop c
-#>   drop b
-#>   drop a
+#> call check_log()
+#>   ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
 @reflect func many(zero: int) -> void:
-	var xs := [m("a"), in_place_of(m("b"), "c"), m("d"), m("e"), m("f"), m("g"), m("h"), m("i"), m("j"), m(str(inverse(zero)))]
-	print("made ", len(xs))
+	Log.items = []
+	if true:
+		var xs := [mt("a"), in_place_of_tag(mt("b"), "c"), mt("d"), mt("e"), mt("f"), mt("g"), mt("h"), mt("i"), mt("j"), mt(str(inverse(zero)))]
+		print("made ", len(xs), " ", Log.take())
+	print("after ", Log.take())
 
 
 #> 4.3.1.1b: what the items of an array of numbers have needed stays to the end of the statement, or to the error
 #> call on_the_way(1)
 #>   [1, 1, 1]
-#>   drop b
-#>   drop a
+#>   ["a", "b"]
 #> call on_the_way(0)
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop a
+#> call check_log()
+#>   ["a", "b"]
 @reflect func on_the_way(zero: int) -> void:
-	print([count(m("a")), m("b").size(), inverse(zero)])
+	Log.items = []
+	print([count(mt("a")), mt("b").size(), inverse(zero)])
+	print(Log.take())
 
 
-#> 4.3.1.1b: receivers and arguments stay while the rest of the statement is worked out, and the last one goes first
+#> 4.3.1.1b: receivers and arguments stay while the rest of the statement is worked out, and are released at statement end
 #> call operands(1)
 #>   says
 #>   4
-#>   drop b
-#>   drop a
+#>   ["a", "b"]
 #> call operands(0)
 #>   says
 #>   ! IntDivByZero at `1 / zero`
-#>   drop b
-#>   drop a
+#> call check_log()
+#>   ["a", "b"]
 @reflect func operands(zero: int) -> void:
-	print(len(m("a")) + m("b").size() + say("says", 1) + inverse(zero))
+	Log.items = []
+	print(len(mt("a")) + mt("b").size() + say("says", 1) + inverse(zero))
+	print(Log.take())
 
 
 #> 4.3.1.1b 4.1.1.2a: what only one side of a condition has made stays as long

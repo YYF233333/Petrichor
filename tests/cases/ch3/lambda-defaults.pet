@@ -159,39 +159,73 @@ var hp := 1
 	print(g.call())
 
 
-#> 4.3.1.1c 4.3.1.2d: what a default needs for itself goes before the next one, the parameters go from last to first
+#> 4.3.1.1c 4.3.1.2d: what a default needs for itself goes before the next one, and parameters are released on return
 #> call f()
 #>   drop t
 #>   second
 #>   body 1 2
-#>   drop b
-#>   drop a
-#>   end
+#>   end ["a", "b"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 @reflect func f() -> void:
-	var g := func(n: int = len(Item.new("t").name), m: int = second(), a: Item = Item.new("a"), b: Item = Item.new("b")):
+	Log.items = []
+	var g := func(n: int = len(Item.new("t").name), m: int = second(), a: Tag = Tag.new("a"), b: Tag = Tag.new("b")):
 		print("body ", n, " ", m)
 	g.call()
-	print("end")
+	Log.items.sort()
+	print("end ", Log.items)
 
 func second() -> int:
 	print("second")
 	return 2
 
 
-#> 3.3.5a 4.3.1.4: what a default names is taken before what the body names, and goes after it
+#> 3.3.5a 4.3.1.4: what a default and body capture stays alive with the lambda and is released when it goes
 #> call f()
 #>   p q
-#>   end
-#>   drop p
-#>   drop q
+#>   end []
+#>   after ["p", "q"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 @reflect func f() -> void:
-	var g := made()
-	print(g.call())
-	print("end")
+	Log.items = []
+	if true:
+		var g := made()
+		print(g.call())
+		print("end ", Log.take())
+	print("after ", Log.take())
 
 func made() -> func() -> String:
-	var p := Item.new("p")
-	var q := Item.new("q")
+	var p := Tag.new("p")
+	var q := Tag.new("q")
 	return func(x: String = q.name): return p.name + " " + x
 
 

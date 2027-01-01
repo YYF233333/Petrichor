@@ -213,7 +213,7 @@ def aUnit (w : World) : World × Value :=
 where
   default : Class := { loc := n 0, name := none, id := cls, key := "", base := rc }
 
-def setting (w : World) : Setting := { program := q, form := q.form, world := w }
+def setting (w : World) : Setting := { program := q, form := q.form, world := w, pickFirst := true }
 def numbers : Setting := setting (holding [array ints [.int 1]])
 def h (i : Nat) : Value := .handle i
 def o (i : Nat) (counted : Bool := false) : Value := (World.ref i counted).unbind

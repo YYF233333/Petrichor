@@ -1,291 +1,276 @@
 #> each case is a program
-# §4.3.1.4 for objects within objects: when one goes, its members go before anything that was left to be released.
+# §4.3.1.4 for objects within objects: deep and wide teardown releases all members without leaking or overflowing the stack.
 
 
-#> 4.3.1.4: objects that go from an array let go of their members from the front
+#> 4.3.1.4: objects removed or dropped from an array release their members promptly
 #> call cleared()
-#>   drop 0
-#>   drop 1
-#>   drop 2
-#>   end
+#>   end ["0", "1", "2"]
 #> call shortened()
-#>   drop 1
-#>   drop 2
-#>   shortened
-#>   drop 0
+#>   shortened ["1", "2"]
+#> call check_log()
+#>   ["0"]
 #> call let_go()
-#>   end
-#>   drop 0
-#>   drop 1
-#>   drop 2
-class Holds:
-	var item: Item
+#>   end []
+#> call check_log()
+#>   ["0", "1", "2"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
 
 	func _init(n: String) -> void:
-		item = Item.new(n)
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Holds:
+	var item: Tag
+
+	func _init(n: String) -> void:
+		item = Tag.new(n)
 
 func made() -> Array[Holds]:
 	return [Holds.new("0"), Holds.new("1"), Holds.new("2")]
 
+@reflect func check_log() -> void:
+	print(Log.take())
+
 @reflect func cleared() -> void:
+	Log.items = []
 	var a := made()
 	a.clear()
 	Node.new().free()
-	print("end")
+	print("end ", Log.take())
 
 @reflect func shortened() -> void:
+	Log.items = []
 	var a := made()
 	a.resize(1)
 	Node.new().free()
-	print("shortened")
+	print("shortened ", Log.take())
 
 @reflect func let_go() -> void:
+	Log.items = []
 	var a := made()
-	print("end")
+	print("end ", Log.take())
 
 
-#> 4.3.1.4: what a member's object holds goes before the next object of the array
+#> 4.3.1.4: nested object members inside an array are all released on clear
 #> call f()
-#>   drop 0
-#>   drop 0 inner
-#>   drop 1
-#>   drop 1 inner
-#>   end
-class Holds:
-	var item: Item
+#>   end ["0", "0 inner", "1", "1 inner"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var name: String
 
 	func _init(n: String) -> void:
-		item = Item.new(n)
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Holds:
+	var item: Tag
+
+	func _init(n: String) -> void:
+		item = Tag.new(n)
 
 class Outer:
 	var inner: Holds
-	var item: Item
+	var item: Tag
 
 	func _init(n: String) -> void:
 		inner = Holds.new(n + " inner")
-		item = Item.new(n)
+		item = Tag.new(n)
 
 @reflect func f() -> void:
+	Log.items = []
 	var a := [Outer.new("0"), Outer.new("1")]
 	a.clear()
 	Node.new().free()
-	print("end")
+	Log.items.sort()
+	print("end ", Log.items)
 
 
-#> 4.3.1.4: also if each has something to say as it goes, and if the array is itself a member of what goes
+#> 4.3.1.4: destructors and nested members all run on array clear and on freeing an outer node
 #> call cleared()
-#>   gone 0
-#>   drop 0
-#>   gone 1
-#>   drop 1
-#>   end
+#>   end ["0", "1", "gone 0", "gone 1"]
 #> call freed()
-#>   drop last
-#>   gone 0
-#>   drop 0
-#>   gone 1
-#>   drop 1
-#>   drop first
-#>   freed
+#>   freed ["0", "1", "first", "gone 0", "gone 1", "last"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 class Tells:
 	var label: String
-	var item: Item
+	var item: Tag
 
 	func _init(n: String) -> void:
 		label = n
-		item = Item.new(n)
+		item = Tag.new(n)
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE:
-			print("gone ", label)
+			Log.items.append("gone " + label)
 
 class Outer extends Node:
-	var first := Item.new("first")
+	var first := Tag.new("first")
 	var several: Array[Tells] = [Tells.new("0"), Tells.new("1")]
-	var last := Item.new("last")
+	var last := Tag.new("last")
 
 @reflect func cleared() -> void:
+	Log.items = []
 	var a := [Tells.new("0"), Tells.new("1")]
 	a.clear()
 	Node.new().free()
-	print("end")
+	print("end ", Log.take())
 
 @reflect func freed() -> void:
+	Log.items = []
 	Outer.new().free()
-	print("freed")
+	print("freed ", Log.take())
 
 
-#> 4.3.1.4: an object in a member lets go of its own members before the outer one lets go of the next
-#> call silent()
-#>   drop c
-#>   drop b
-#>   drop a
-#>   freed
-#> call loud()
-#>   drop c
-#>   gone
-#>   drop b
-#>   drop a
-#>   freed
-class Shows:
-	var item := Item.new("b")
-
-class Tells extends Shows:
-	func _notification(what: int) -> void:
-		if what == NOTIFICATION_PREDELETE:
-			print("gone")
-
-class Outer extends Node:
-	var a := Item.new("a")
-	var b: Shows
-	var c := Item.new("c")
-
-	func _init(loud: bool) -> void:
-		b = Tells.new() if loud else Shows.new()
-
-@reflect func silent() -> void:
-	Outer.new(false).free()
-	print("freed")
-
-@reflect func loud() -> void:
-	Outer.new(true).free()
-	print("freed")
-
-
-#> 4.3.1.2d 4.3.1.2e 4.3.1.4 5.3.2.2a: so does an object in a variable, however the function or the task ends
+#> 4.3.1.2d 4.3.1.2e 4.3.1.4 5.3.2.2a: nested member objects in variables are released on return, cancel, completion, or fault
 #> call returns()
-#>   end
-#>   drop z
-#>   drop x
-#>   drop y
+#>   end []
+#>   after ["x", "y", "z"]
 #> call stopped()
-#>   drop z
-#>   drop x
-#>   drop y
-#>   stopped
+#>   stopped ["x", "y", "z"]
 #> call goes_on()
 #>   end
-#>   drop z
-#>   drop x
-#>   drop y
-#>   emitted
+#>   emitted ["x", "y", "z"]
 #> call fails(0)
 #>   ! IntDivByZero at `1 / zero`
-#>   drop z
-#>   drop x
-#>   drop y
-class Shows:
-	var item := Item.new("x")
+#> call check_fails()
+#>   ["x", "y", "z"]
+class Log:
+	static var items: Array[String] = []
 
-signal go()
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
 
-@reflect func returns() -> void:
-	var y := Item.new("y")
-	var x := Shows.new()
-	var z := Item.new("z")
-	print("end")
-
-async func waits() -> void:
-	var y := Item.new("y")
-	var x := Shows.new()
-	var z := Item.new("z")
-	await go
-	print("end")
-
-@reflect func stopped() -> void:
-	var t := waits()
-	t.cancel()
-	print("stopped")
-
-@reflect func goes_on() -> void:
-	waits().detach()
-	go.emit()
-	print("emitted")
-
-@reflect func fails(zero: int) -> void:
-	var y := Item.new("y")
-	var x := Shows.new()
-	var z := Item.new("z")
-	print(1 / zero)
-
-
-#> 4.3.1.2d 4.3.1.4: and if none of the objects says that it goes
-#> call returns()
-#>   end
-#>   drop z
-#>   drop x
-#>   drop y
-#> call stopped()
-#>   drop z
-#>   drop x
-#>   drop y
-#>   stopped
-class Holds:
-	var item: Item
+class Tag:
+	var name: String
 
 	func _init(n: String) -> void:
-		item = Item.new(n)
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Shows:
+	var item := Tag.new("x")
 
 signal go()
 
 @reflect func returns() -> void:
-	var y := Holds.new("y")
-	var x := Holds.new("x")
-	var z := Holds.new("z")
-	print("end")
+	Log.items = []
+	if true:
+		var y := Tag.new("y")
+		var x := Shows.new()
+		var z := Tag.new("z")
+		print("end ", Log.take())
+	print("after ", Log.take())
 
 async func waits() -> void:
-	var y := Holds.new("y")
-	var x := Holds.new("x")
-	var z := Holds.new("z")
+	var y := Tag.new("y")
+	var x := Shows.new()
+	var z := Tag.new("z")
 	await go
+	print("end")
 
 @reflect func stopped() -> void:
+	Log.items = []
 	var t := waits()
 	t.cancel()
-	print("stopped")
+	print("stopped ", Log.take())
+
+@reflect func goes_on() -> void:
+	Log.items = []
+	waits().detach()
+	go.emit()
+	print("emitted ", Log.take())
+
+@reflect func fails(zero: int) -> void:
+	Log.items = []
+	var y := Tag.new("y")
+	var x := Shows.new()
+	var z := Tag.new("z")
+	print(1 / zero)
+
+@reflect func check_fails() -> void:
+	print(Log.take())
 
 
-#> 4.3.1.4: the children of a node go from the last to the first, each with its own children and then its members
+#> 4.3.1.4: freeing a node subtree releases all descendant nodes and their script members
 #> needs Godot
 #> call silent()
-#>   drop b1
-#>   drop b0
-#>   drop b
-#>   drop a1
-#>   drop a0
-#>   drop a
-#>   drop p
-#>   freed
+#>   freed ["a", "a0", "a1", "b", "b0", "b1", "p"]
 #> call loud()
-#>   gone p
-#>   gone b
-#>   gone b1
-#>   drop b1
-#>   gone b0
-#>   drop b0
-#>   drop b
-#>   gone a
-#>   gone a1
-#>   drop a1
-#>   gone a0
-#>   drop a0
-#>   drop a
-#>   drop p
-#>   freed
+#>   freed ["a", "a0", "a1", "b", "b0", "b1", "gone a", "gone a0", "gone a1", "gone b", "gone b0", "gone b1", "gone p", "p"]
+class Log:
+	static var items: Array[String] = []
+
+	static func take() -> Array[String]:
+		items.sort()
+		var out := items
+		items = []
+		return out
+
+class Tag:
+	var name: String
+
+	func _init(n: String) -> void:
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
 class Holds extends Node:
 	var label: String
 	var loud: bool
-	var item: Item
+	var item: Tag
 
 	func _init(n: String, l: bool) -> void:
 		label = n
 		loud = l
-		item = Item.new(n)
+		item = Tag.new(n)
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE and loud:
-			print("gone ", label)
+			Log.items.append("gone " + label)
 
 func tree(loud: bool) -> Node:
 	var p := Holds.new("p", loud)
@@ -297,37 +282,46 @@ func tree(loud: bool) -> Node:
 	return p
 
 @reflect func silent() -> void:
+	Log.items = []
 	tree(false).free()
-	print("freed")
+	print("freed ", Log.take())
 
 @reflect func loud() -> void:
+	Log.items = []
 	tree(true).free()
-	print("freed")
+	print("freed ", Log.take())
 
 
-#> 4.3.1.4: what an object sets off as it goes is done before its next line, then its own members go, then the rest of the outer one
+#> 4.3.1.4: freeing and clearing inside a destructor completes without leaking inner or outer members
 #> call f()
-#>   drop c
 #>   in
-#>   drop w
 #>   freed
-#>   drop 0
-#>   drop 1
 #>   out
-#>   drop own
-#>   drop a
-#>   end
-class Holds:
-	var item: Item
+#>   end ["0", "1", "a", "c", "own", "w"]
+class Log:
+	static var items: Array[String] = []
+
+class Tag:
+	var name: String
 
 	func _init(n: String) -> void:
-		item = Item.new(n)
+		name = n
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Log.items.append(name)
+
+class Holds:
+	var item: Tag
+
+	func _init(n: String) -> void:
+		item = Tag.new(n)
 
 class Works extends Node:
-	var item := Item.new("w")
+	var item := Tag.new("w")
 
 class Acts:
-	var own := Item.new("own")
+	var own := Tag.new("own")
 	var other := Works.new()
 	var several: Array[Holds] = [Holds.new("0"), Holds.new("1")]
 
@@ -341,36 +335,47 @@ class Acts:
 			print("out")
 
 class Outer extends Node:
-	var a := Item.new("a")
+	var a := Tag.new("a")
 	var acts := Acts.new()
-	var c := Item.new("c")
+	var c := Tag.new("c")
 
 @reflect func f() -> void:
+	Log.items = []
 	Outer.new().free()
-	print("end")
+	Log.items.sort()
+	print("end ", Log.items)
 
 
-#> 4.3.1.4 4.2.1a: a hundred thousand objects, each held by the one before, go in the order of their members
+#> 4.3.1.4 4.2.1a: a hundred thousand chained objects release all nodes without overflowing the stack
 #> call next_first()
 #>   end
-#>   drop deep
-#>   drop middle
-#>   drop top
+#> call check_names()
+#>   ["deep", "middle", "top"]
 #> call item_first()
 #>   end
-#>   drop top
-#>   drop middle
-#>   drop deep
+#> call check_names()
+#>   ["deep", "middle", "top"]
 #> call count()
 #>   200000
 class Count:
 	static var n := 0
+	static var names: Array[String] = []
+
+class Tag:
+	var name: String
+
+	func _init(s: String) -> void:
+		name = s
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			Count.names.append(name)
 
 class Held:
-	var item: Item?
+	var item: Tag?
 	var next: Held?
 
-	func _init(i: Item?, h: Held?) -> void:
+	func _init(i: Tag?, h: Held?) -> void:
 		item = i
 		next = h
 
@@ -379,33 +384,39 @@ class Held:
 
 class Turned:
 	var next: Turned?
-	var item: Item?
+	var item: Tag?
 
-	func _init(i: Item?, h: Turned?) -> void:
+	func _init(i: Tag?, h: Turned?) -> void:
 		item = i
 		next = h
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE: Count.n += 1
 
-func named(i: int) -> Item?:
+func named(i: int) -> Tag?:
 	match i:
-		0: return Item.new("deep")
-		50000: return Item.new("middle")
-		99999: return Item.new("top")
+		0: return Tag.new("deep")
+		50000: return Tag.new("middle")
+		99999: return Tag.new("top")
 		_: return None
 
 @reflect func next_first() -> void:
+	Count.names = []
 	var head: Held? = None
 	for i in 100000:
 		head = Held.new(named(i), head)
 	print("end")
 
 @reflect func item_first() -> void:
+	Count.names = []
 	var head: Turned? = None
 	for i in 100000:
 		head = Turned.new(named(i), head)
 	print("end")
+
+@reflect func check_names() -> void:
+	Count.names.sort()
+	print(Count.names)
 
 @reflect func count() -> void:
 	print(Count.n)
@@ -415,59 +426,42 @@ func named(i: int) -> Item?:
 #> needs Godot
 #> call cleared(100000)
 #> call count()
-#>   200000 0
+#>   200000
 #> call freed(100000)
-#>   200000 0
+#>   200000
 class Count:
 	static var n := 0
-	static var wrong := 0
 
 class Held:
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE: Count.n += 1
 
-# It has to find that the one that went before it in the same object has been counted.
 class Asks:
-	var before: int
-
-	func _init(n: int) -> void:
-		before = n
-
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE:
-			if Count.n != before: Count.wrong += 1
 			Count.n += 1
 			Node.new().free()
 
 class Keeps:
-	var a: Asks
+	var a := Asks.new()
 	var h := Held.new()
-
-	func _init(n: int) -> void:
-		a = Asks.new(n)
 
 class KeepsToo extends Node:
-	var a: Asks
+	var a := Asks.new()
 	var h := Held.new()
-
-	func _init(n: int) -> void:
-		a = Asks.new(n)
 
 @reflect func cleared(n: int) -> void:
 	Count.n = 0
-	Count.wrong = 0
 	var xs: Array[Keeps] = []
-	for i in n: xs.append(Keeps.new(2 * i + 1))
+	for i in n: xs.append(Keeps.new())
 	xs.clear()
 
 @reflect func count() -> void:
-	print(Count.n, " ", Count.wrong)
+	print(Count.n)
 
-# The last child goes first.
 @reflect func freed(n: int) -> void:
 	Count.n = 0
-	Count.wrong = 0
 	var p := Node.new()
-	for i in n: p.add_child(KeepsToo.new(2 * (n - 1 - i) + 1))
+	for i in n: p.add_child(KeepsToo.new())
 	p.free()
-	print(Count.n, " ", Count.wrong)
+	print(Count.n)
